@@ -71,7 +71,7 @@ import {
 } from './cellformula.ts'
 import { emptyArgumentTo, FormulaError, FUNCTIONS, hasOwnFormulas } from './formula.ts'
 import { numberIn } from './xlrules.ts'
-import { needsArray, readsOf, respell, settle, tableCells, unreachable, withoutTables, type LiveCell, type TableAt, type Reads, type Spelling, type Stored } from './xlsxlive.ts'
+import { COUNTS_PLACES, needsArray, readsOf, respell, settle, tableCells, unreachable, withoutTables, type LiveCell, type TableAt, type Reads, type Spelling, type Stored } from './xlsxlive.ts'
 import { boundNames, fromXlsxFormula, toXlsxFormula, XLFN_LIVE } from './xlfn.ts'
 import { seenColumns } from './seencolumns.ts'
 import { flattenPlaced } from './tableize.ts'
@@ -1384,7 +1384,9 @@ function shiftNamesForImport(
     if (drop <= 0) continue
     for (const def of Object.values(names)) {
       if (typeof def.ref !== 'string') continue
-      def.ref = shiftRefsForInsert(def.ref, 'row', 0, -drop, { on: sheet })
+      const was = def.ref
+      def.ref = shiftRefsForInsert(was, 'row', 0, -drop, { on: sheet })
+      if (readsOf(was, '').some((r) => r.sheet === sheet.toLowerCase() && !r.whole && r.r0 < drop)) def.xlsx = { now: def.ref, was }
     }
   }
 }
@@ -1452,17 +1454,30 @@ function besideOwn(doc: DashDoc, sheets: DashDoc['sheets'], names?: Record<strin
     if (tables.size) f = renameTables(f, tables)
     return called.size ? mapNames(f, (w) => called.get(low(w)) ?? w) : f
   }
+  /** A formula kept as Excel wrote it may name another file, which stays, or a stack of sheets, renamed at both ends. */
+  const fixKept = (src: string): string => {
+    const held: string[] = [], hold = (x: string): string => `"\u0002${held.push(x) - 1}"`
+    const renamed = (n: string): string => [...moved].find(([a]) => low(a) === low(n))?.[1] ?? n
+    const f = src.replace(/"(?:[^"]|"")*"|'(?:[^']|'')*\[(?:[^']|'')*'![\p{L}\p{N}_.$]+(?::[\p{L}\p{N}_.$]+)?|\[[^\]]*\][\p{L}\p{N}_.]*![\p{L}\p{N}_.$]+(?::[\p{L}\p{N}_.$]+)?|(?:'((?:[^':]|'')+):((?:[^':]|'')+)'|([\p{L}\p{N}_.]+):([\p{L}\p{N}_.]+))!/gu,
+      (m, qa?: string, qb?: string, a?: string, b?: string) => {
+        const from = qa?.replace(/''/g, "'") ?? a, to = qb?.replace(/''/g, "'") ?? b
+        if (from === undefined || to === undefined) return hold(m)
+        const x = `${renamed(from)}:${renamed(to)}`
+        return `${hold(x === `${from}:${to}` ? m.slice(0, -1) : `'${x.replace(/'/g, "''")}'`)}!`
+      })
+    return fix(f).replace(/"\u0002(\d+)"/g, (_, i: string) => held[Number(i)] ?? '')
+  }
   const copy = structuredClone(sheets)
   for (const s of copy) {
     s.name = moved.get(s.name) ?? s.name
     for (const c of Object.values((s as CanvasSheet).cells ?? {}) as Array<{ f?: string; xlsxF?: string }>) {
       if (typeof c?.f === 'string') c.f = fix(c.f)
-      if (typeof c?.xlsxF === 'string') c.xlsxF = fix(c.xlsxF)
+      if (typeof c?.xlsxF === 'string') c.xlsxF = fixKept(c.xlsxF)
     }
     if (s.kind === 'table' && (s as TableSheet).tableName) (s as TableSheet).tableName = tables.get(low((s as TableSheet).tableName!)) ?? (s as TableSheet).tableName
   }
   const out: Record<string, DefinedName> = {}
-  for (const [k, d] of Object.entries(names ?? {})) out[called.get(low(k)) ?? k] = typeof d.ref === 'string' ? { ...d, ref: fix(d.ref) } : d
+  for (const [k, d] of Object.entries(names ?? {})) out[called.get(low(k)) ?? k] = typeof d.ref === 'string' ? { ...d, ref: fix(d.ref), ...(d.xlsx ? { xlsx: { now: fix(d.xlsx.now), was: fix(d.xlsx.was) } } : {}) } : d
   return { sheets: copy, ...(names ? { names: out } : {}) }
 }
 
@@ -1782,7 +1797,7 @@ export async function importXlsx(
     const sr = text(resolvePart(partPath, `_rels/${partPath.split('/').pop()}.rels`))
     if (sr) for (const rr of relTargets(sr).values()) { const tx = rr.type.endsWith('/table') ? text(resolvePart(partPath, rr.target)) : undefined; if (tx) tables.push(tx) }
     if (tables.length === 1) { const own = readTable(tables[0]); if (own) tableNames.add(own.name.toLowerCase()) }
-    for (const c of parsed.cells) if (c.f !== undefined) { c.said = c.f; c.f = respell(c.f, name, spelling); note(c.f, name) }
+    for (const c of parsed.cells) if (c.f !== undefined) { const f = c.f; c.f = respell(f, name, spelling); c.said = c.f === respell(f, name, { sheets: order }) ? f : c.f; note(c.f, name) }
     ahead.set(attr(s.a, 'id') ?? '', { xml, partPath, parsed, tables })
   }
   if (carryNames) for (const d of Object.values(nameImport.names)) if (d.ref) note(d.ref, '')
@@ -1801,6 +1816,9 @@ export async function importXlsx(
       const name = attr(s.a, 'name') ?? '', a = ahead.get(attr(s.a, 'id') ?? ''), mine = [...at].filter(([, x]) => x.sheet === name)
       if (!a || !mine.length || a.parsed.cells.length > GRID_CELL_LIMIT) continue
       const reads = readBy.get(name.toLowerCase()) ?? [], said: XlsxFinding[] = [], was = new Map<string, number>()
+      // `=ROW()-1` numbers the rows of many a table
+      const counts = a.parsed.cells.some((c) => c.f !== undefined && (/\b(?:ROW|CELL)\s*\(\s*\)/i.test(c.f) || (COUNTS_PLACES.test(c.f) && readsOf(withoutTables(c.f), name).some((r) => r.sheet === name.toLowerCase() && (r.whole || r.r0 <= mine[0][1].box.top)))))
+      if (counts) { cellwise.add(name); continue }
       if (!reads.length && !mine.some(([n]) => used.has(n))) continue
       readOneSheet(a.xml, name, 'trial', shared, styles, epoch1904, said, opts, { liveNames: new Set(), drops: was, tables: a.tables, parsed: a.parsed, reach: NOWHERE, live: [] })
       const first = was.get(name) ?? 0, t = mine[0][1], last = t.box.bottom - t.totalsRows
@@ -1809,7 +1827,7 @@ export async function importXlsx(
     }
     const gone = new Map([...at].filter(([, x]) => cellwise.has(x.sheet)))
     for (const n of gone.keys()) tableNames.delete(n)
-    if (gone.size) for (const s of elements(wbXml, 'sheet')) for (const c of ahead.get(attr(s.a, 'id') ?? '')?.parsed.cells ?? []) if (c.f?.includes('[')) c.f = tableCells(c.f, attr(s.a, 'name') ?? '', c.row, gone)
+    if (gone.size) for (const s of elements(wbXml, 'sheet')) for (const c of ahead.get(attr(s.a, 'id') ?? '')?.parsed.cells ?? []) if (c.f?.includes('[')) { const f = tableCells(c.f, attr(s.a, 'name') ?? '', c.row, gone); if (f !== c.f) c.said = c.f = f }
   }
   // A table may be called what another SHEET is called; then its formulas get a name for it that is only its own.
   const calls = new Map<string, string>()
@@ -1821,7 +1839,7 @@ export async function importXlsx(
     calls.set(own.name.toLowerCase(), `${own.name}_${i}`)
     tableNames.add(`${own.name}_${i}`.toLowerCase())
   }
-  if (calls.size) for (const a of ahead.values()) for (const c of a.parsed.cells) if (c.f?.includes('[')) c.f = renameTables(c.f, calls)
+  if (calls.size) for (const a of ahead.values()) for (const c of a.parsed.cells) if (c.f?.includes('[')) { const f = renameTables(c.f, calls); if (f !== c.f) c.said = c.f = f }
   const reach: Reach = { sheets: new Set([...elements(wbXml, 'sheet')].filter((s) => ahead.has(attr(s.a, 'id') ?? '')).map((s) => (attr(s.a, 'name') ?? '').toLowerCase())), tables: tableNames }
   /** Would a formula elsewhere miss the row of headings, which a dataset does not number? */
   const needsHeadings = (name: string, drop: number): boolean => !!readBy.get(name.toLowerCase())?.some((r) => r.whole || r.r0 < drop)
@@ -1903,7 +1921,7 @@ export async function importXlsx(
       continue
     }
     // (a sheet with a chart on it stays one a chart can sit on)
-    if (cellwise.has(name)) findings.push({ code: 'table-flattened', sheet: name, message: t('“{sheet}” held an Excel table. It came in as a spreadsheet, with every cell where Excel had it, because formulas read its headings, its totals row or a column of mixed values.', { sheet: name }) })
+    if (cellwise.has(name)) findings.push({ code: 'table-flattened', sheet: name, message: t('“{sheet}” held an Excel table. It came in as a spreadsheet, with every cell where Excel had it, because formulas count its rows or read its headings, its totals row or a column of mixed values. It no longer grows by itself, and goes back to Excel as plain cells.', { sheet: name }) })
     if (layout === 'auto' && !cellwise.has(name) && !drawn.charts.length && looksTabular(parsed)) {
       // The trial: read it as a dataset into SCRATCH findings and drops, and
       // keep that only if the dataset import had nothing to apologise for.
@@ -1937,6 +1955,7 @@ export async function importXlsx(
   const scope = documentNames(carryNames ? nameImport.names : {}), rowsOn = new Map(sheets.map((s) => [s.name.toLowerCase(), s.kind === 'table' ? s.rids.reduce((n, [, k]) => n + k, 0) : Infinity]))
   for (const [on, drop] of drops) if (drop > 0) for (const c of live) {
     const cell = c.sheet.cells![c.key] as { f: string }
+    if (c.sheet.name === on && (/\b(?:ROW|CELL)\s*\(\s*\)/i.test(c.src) || (COUNTS_PLACES.test(c.src) && readsOf(withoutTables(c.src), on).some((r) => r.sheet === on.toLowerCase() && (r.whole || r.r0 < drop))))) c.loose = true
     if (!cell.f.includes('!') && !Object.keys(nameImport.names).length) continue
     const hit = readsOf(expandNames(cell.f.slice(1), scope).expr, '').filter((r) => r.sheet === on.toLowerCase())
     if (!hit.length) continue
@@ -3222,7 +3241,8 @@ function namesXml(doc: DashDoc, refs: ExcelRefs): string {
   for (const [name, d] of Object.entries(doc.names ?? {})) {
     if (validateDefinedName(name)) continue
     let body: string | undefined
-    if (typeof d?.ref === 'string' && d.ref.trim()) body = mapRefs(toExcelFormula(d.ref.trim(), '', refs), (u) => {
+    const kept = d?.xlsx && typeof d.xlsx.was === 'string' && d.xlsx.now === d.ref && QUALIFIED_REF.test(d.xlsx.was) ? refs.renamed.reduce((f, r) => renameSheetRefs(f, r.from, r.to), d.xlsx.was) : null
+    if (typeof d?.ref === 'string' && d.ref.trim()) body = mapRefs(kept ?? toExcelFormula(d.ref.trim(), '', refs), (u) => {
       const pin = (r: typeof u.from): string => formatRef({ ...r, absCol: true, absRow: true }), at = u.text.lastIndexOf('!') + 1
       if (u.whole) return u.text.slice(0, at) + u.text.slice(at).split('$').join('').split(':').map((x) => `$${x}`).join(':')
       return u.text.slice(0, at) + pin(u.from) + (u.to ? `:${pin(u.to)}` : '')
@@ -3293,7 +3313,9 @@ export async function exportXlsx(
       && !Object.keys(doc.names ?? {}).some((n) => n.toLowerCase() === s.tableName!.toLowerCase())) asTables.set(s.id, s.tableName)
   }
   const index = tableIndex(doc, new Map()), named = new Set([...asTables.values()].map((n) => n.toLowerCase()))
+  const words = documentNames(doc.names)
   const refs: ExcelRefs = {
+    spelled: (src) => expandNames(src, words).expr,
     results: whole.sheets.some((s) => Object.values((s as CanvasSheet).cells ?? {}).some((c) => typeof c?.f === 'string')) ? recalcWorkbook(workbookSources(whole), whole.modified) : undefined,
     tables: asTables,
     plain: (src, sheet, row) => (src.includes('[') ? mapStructured(src, (name, spec, text) => (named.has(name.toLowerCase()) ? text : resolveStructured(index, name, spec, { sheetId: sheet, row }) ?? text)) : src),
@@ -3433,6 +3455,8 @@ interface ExcelRefs {
   renamed: ReadonlyArray<{ from: string; to: string }>
   /** what every formula comes to, for the programs that show a file without working it out */
   results?: ReadonlyMap<string, CellRecalc>
+  /** a formula with the workbook's names written out */
+  spelled(src: string): string
   /** the sheets that go out as an Excel table, by id: what it is called there */
   tables: ReadonlyMap<string, string>
   /** `Sales[Amount]` as cells, for a formula at this row of this sheet, where Excel gets no such table */
@@ -3565,7 +3589,7 @@ function writeSheet(
         if (spark) sparklines++
         const cachedXml = spark || cached === null || cached === undefined || cached === ''
           ? '' : cachedValue(cached, col.type)
-        cells.push(`<c r="${ref}" s="${style}">${formulaXml(body, ref, live ? (live === over?.xlsxF && over.xlsxArray) || refs.results?.get(sheet.id)?.arrays?.has(cellKey(r, sheet.columns.indexOf(col))) || needsArray(body) ? ref : undefined : over?.xlsxArray)}${cachedXml}</c>`)
+        cells.push(`<c r="${ref}" s="${style}">${formulaXml(body, ref, live ? (live === over?.xlsxF && over.xlsxArray) || refs.results?.get(sheet.id)?.arrays?.has(cellKey(r, sheet.columns.indexOf(col))) || needsArray(refs.spelled(body)) ? ref : undefined : over?.xlsxArray)}${cachedXml}</c>`)
         continue
       }
 
@@ -3803,7 +3827,7 @@ function writeGridSheet(
         const body = toExcelFormula(refs.plain(live.replace(/^=/, ''), sheet.id, r), sheet.name, refs)
         const spark = /\bSPARKLINE\s*\(/i.test(body), res = refs.results?.get(sheet.id), claim = res?.spills.get(cellKey(r, col))
         if (spark) sparklines++
-        const block = claim && claim.rows * claim.cols > 1 ? `${ref}:${colToLetters(col + claim.cols - 1)}${r + claim.rows}` : cell.f === cell.xlsxF && typeof cell.xlsxArray === 'string' ? cell.xlsxArray : res?.arrays?.has(cellKey(r, col)) || needsArray(body) ? ref : undefined
+        const block = claim && claim.rows * claim.cols > 1 ? `${ref}:${colToLetters(col + claim.cols - 1)}${r + claim.rows}` : cell.f === cell.xlsxF && typeof cell.xlsxArray === 'string' ? cell.xlsxArray : res?.arrays?.has(cellKey(r, col)) || needsArray(refs.spelled(body)) ? ref : undefined
         cells.push(resultXml(ref, style, formulaXml(body, ref, block), spark ? null : res?.values.get(cellKey(r, col)) ?? null, cell.format))
         continue
       }

@@ -804,7 +804,12 @@ export class Grid {
     // landed; neither rig could see it, because each mounts one sheet.
     document.querySelector('.dx-pop')?.remove()
     // What is being typed belongs to the sheet that is left.
-    if (this.editing || this.cvEditing) { const open = this.table.querySelector<HTMLElement>('.dg-editing'); open?.onblur?.(new FocusEvent('blur')); this.dropRefusalTip() }
+    if ((this.editing || this.cvEditing) && this.store.doc.sheets.some((s) => s.id === this.sheetId)) {
+      this.table.querySelector<HTMLElement>('.dg-editing')?.onblur?.(new FocusEvent('blur'))
+      // Refused (`=A11+`): it says why, and the sheet stays until it is put right, as in Excel.
+      if ((this.editing || this.cvEditing) && id !== this.sheetId && this.table.querySelector('.dg-editing.dv-refused')) return
+    }
+    this.dropRefusalTip()
     this.sheetId = id
     this.sort = null
     this.filters = []
@@ -2143,7 +2148,8 @@ export class Grid {
         const had = s.cells?.[`${c.id}:${rid}`]
         if (holdsContent(had) && !done.has(`${c.id}:${rid}`)) { own.push(`${c.id}:${rid}`); left.push(withoutContent(had)) }
         const e = byCol.get(c.id) ?? { rids: [], v: [] }
-        e.rids.push(rid); e.v.push(val)
+        // (text from another program: `777` in a column of numbers is a number, as it is typed)
+        e.rids.push(rid); e.v.push(typeof val === 'string' && c.type !== 'text' && !c.kind ? coerceForColumn(val, c.type) : val)
         byCol.set(c.id, e)
       })
     })

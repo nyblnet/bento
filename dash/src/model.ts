@@ -699,6 +699,9 @@ export interface DocMeta {
 // defined that", which is a lie about what happened.
 
 export interface DefinedName {
+  /** From an .xlsx: a range that took in a dataset's headings, which have no row here. `was`
+   *  goes back to Excel for as long as `ref` is still `now`. */
+  xlsx?: { now: string; was: string }
   /** A literal — `TaxRate` = 0.2. Mutually exclusive with `ref`; `ref` wins. */
   v?: number | string
   /** An A1 reference or range, sheet-qualified where it needs to be. */

@@ -7,7 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
-  "“{sheet}” held an Excel table. It came in as a spreadsheet, with every cell where Excel had it, because formulas read its headings, its totals row or a column of mixed values.": "“{sheet}”包含一个 Excel 表格。由于有公式读取其标题、汇总行或包含混合值的列，它作为电子表格导入，每个单元格都在 Excel 中的原位置。",
+  "“{sheet}” held an Excel table. It came in as a spreadsheet, with every cell where Excel had it, because formulas count its rows or read its headings, its totals row or a column of mixed values. It no longer grows by itself, and goes back to Excel as plain cells.": "“{sheet}”包含一个 Excel 表格。由于有公式计算其行数，或读取其标题、汇总行或包含混合值的列，它作为电子表格导入，每个单元格都在 Excel 中的原位置。它不再自动扩展，并会以普通单元格返回 Excel。",
+  "Cells in “{sheet}” that kept the value Excel calculated, because they read a sheet that is a dataset here and came to something else: {n}. They are marked: {list}.": "“{sheet}”中有 {n} 个单元格保留了 Excel 计算的值，因为它们读取的工作表在此处是数据集，且得到了不同的结果。它们已标记：{list}。",
   "Excel had {value} here.": "Excel 中此处为 {value}。",
   "The value Excel calculated. dash does not work this formula out, so it does not change: {formula}": "Excel 计算的值。dash 不计算此公式，因此它不会改变：{formula}",
   "Formulas in “{sheet}” that kept the value Excel calculated, because dash came to an error or to several cells: {n}. They are marked: {list}.": "“{sheet}”中有 {n} 个公式保留了 Excel 计算的值，因为 dash 得到了错误或多个单元格。它们已标记：{list}。",

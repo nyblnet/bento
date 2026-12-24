@@ -125,22 +125,47 @@ export function tableCells(src: string, self: string, row: number, tables: Reado
 /** The structured references taken out, so that what is in their brackets is not read as calls. */
 export const withoutTables = (src: string): string => mapStructured(src, () => '0')
 
+/** Which arguments of a function expect ONE value, where it is not all of them (`answersByRow`). */
+const ONE_VALUE: Record<string, (i: number) => boolean> = {
+  COUNTIF: (i) => i === 1, SUMIF: (i) => i === 1, AVERAGEIF: (i) => i === 1, COUNTIFS: (i) => i % 2 === 1,
+  SUMIFS: (i) => i > 0 && i % 2 === 0, AVERAGEIFS: (i) => i > 0 && i % 2 === 0, MINIFS: (i) => i > 0 && i % 2 === 0, MAXIFS: (i) => i > 0 && i % 2 === 0,
+  MATCH: (i) => i !== 1, XMATCH: (i) => i !== 1, VLOOKUP: (i) => i !== 1, HLOOKUP: (i) => i !== 1, XLOOKUP: (i) => i === 0, LOOKUP: (i) => i === 0,
+  LARGE: (i) => i === 1, SMALL: (i) => i === 1, INDEX: (i) => i > 0, RANK: (i) => i === 0,
+}
 /**
  * Must Excel be told that this is an ARRAY formula? Written as a plain one, `SUM(A1:A3*B1:B3)`
  * is read with one cell of each range (`@A1:A3`), which is another number. SUMPRODUCT takes
- * its arguments as arrays anyway.
+ * its arguments as arrays anyway, though not through an IF. The evaluator knows for certain
+ * (`CellResult.array`), but only of what it ran: this also reads the branches it did not.
+ * `body` has its names expanded.
  */
 export function needsArray(body: string): boolean {
-  let s = mapRefs(body, (u) => (u.to || u.whole ? '\u0001' : 'A')).replace(/"(?:[^"]|"")*"/g, '""')
-  for (let i = s.search(/\bSUMPRODUCT\s*\(/i); i >= 0; i = s.search(/\bSUMPRODUCT\s*\(/i)) {
-    let j = s.indexOf('(', i), depth = 0
-    do { if (s[j] === '(') depth++; else if (s[j] === ')') depth--; j++ } while (depth && j < s.length)
-    s = `${s.slice(0, i)}A${s.slice(j)}`
+  const R = '\u0001'
+  let s = mapRefs(body, (u) => (u.to || u.whole ? R : 'A')).replace(/"(?:[^"]|"")*"/g, '""')
+  for (let from = 0; ;) {
+    const m = /\bSUMPRODUCT\s*\(/i.exec(s.slice(from))
+    if (!m) break
+    const i = from + m.index
+    let j = i + m[0].length, depth = 1
+    while (depth && j < s.length) { if (s[j] === '(') depth++; else if (s[j] === ')') depth--; j++ }
+    if (/\b(?:IF|IFS|IFERROR|IFNA|SWITCH|CHOOSE)\s*\(/i.test(s.slice(i, j))) { from = i + m[0].length; continue }
+    s = `${s.slice(0, i)} A ${s.slice(j)}`
+    from = i
   }
-  if (!s.includes('\u0001')) return false
-  if (/\u0001\s*[-+*/^&=<>]|[-+*/^&=<>]\s*\u0001/.test(s)) return true
-  for (const m of s.matchAll(/([A-Za-z][A-Za-z0-9_.]*)\s*\(\s*\u0001\s*[,)]/g)) if (answersByRow(m[1]) && !/^(?:AND|OR|XOR|IF|IFERROR|IFNA|CHOOSE|CONCATENATE)$/i.test(m[1])) return true
-  return false
+  if (!s.includes(R)) return false
+  for (let was = ''; was !== s;) { was = s; s = s.replace(/(^|[^A-Za-z0-9_.])\(\s*\u0001\s*\)/g, `$1${R}`) }
+  // inside out: a call of ranges and values is judged and becomes a value
+  for (let n = 0; n < 2000; n++) {
+    const m = /([A-Za-z_][A-Za-z0-9_.]*)?\s*\(([^()]*)\)/.exec(s)
+    if (!m) break
+    const fn = (m[1] ?? '').toUpperCase(), inner = m[2], args = inner.split(',')
+    const lifts = /\u0001\s*(?:[-+*/^&=<>%])|[-+*/^&=<>]\s*\u0001/.test(inner)
+    if (lifts) return true
+    if (fn && args.some((a, i) => a.trim() === R && (ONE_VALUE[fn] ? ONE_VALUE[fn](i) : answersByRow(fn) && !/^(?:AND|OR|XOR|IF|IFS|IFERROR|IFNA|CHOOSE|SWITCH|CONCATENATE)$/.test(fn)))) return true
+    // what a plain bracket holds may still be a range to what is around it
+    s = s.slice(0, m.index) + (!fn && inner.trim() === R ? R : ' A ') + s.slice(m.index + m[0].length)
+  }
+  return /\u0001\s*[-+*/^&=<>%]|[-+*/^&=<>]\s*\u0001/.test(s)
 }
 
 // --- which cells a formula reads -------------------------------------------------------
@@ -183,7 +208,7 @@ function agrees(v: unknown, had: NonNullable<Stored>, epoch1904: boolean): boole
 
 const said = (v: unknown, other?: unknown): string => {
   const text = typeof v === 'string' && typeof other === 'number' // (4, and the text “4”)
-  const s = text ? `“${v}”` : isErr(v) ? v.code : v === null || v === undefined || v === '' ? t('empty') : typeof v === 'number' ? numberText(Math.round(v * 1e6) / 1e6) : typeof v === 'boolean' ? (v ? 'TRUE' : 'FALSE') : String(v)
+  const s = text ? `“${v}”` : isErr(v) ? v.code : v === null || v === undefined || v === '' ? t('empty') : typeof v === 'number' ? numberText(Number(v.toPrecision(9))) : typeof v === 'boolean' ? (v ? 'TRUE' : 'FALSE') : String(v)
   return s.length > 40 ? `${s.slice(0, 39)}…` : s
 }
 
@@ -203,7 +228,7 @@ export function settle(
   const read = serial > 20_000 && serial < 200_000 ? new Date(1899, 11, 30 + Math.floor(serial), 0, 0, Math.round((serial % 1) * 86400) + (/NOW/i.test(clock!.src) ? 0 : 43200)) : null
   const saved = read ? read.toISOString() : opts.saved ?? new Date().toISOString()
   const doc = { format: 'bento/dash', version: 1, docId: 'import', title: '', sheets, names, modified: saved } as unknown as DashDoc
-  const left = new Set(live), froze: LiveCell[] = []
+  const left = new Set(live), froze: LiveCell[] = [], instead = new Map<LiveCell, unknown>()
   const cellOf = (c: LiveCell): CanvasCell | CellOverride | undefined => c.sheet.cells?.[c.key] as CanvasCell | undefined
   const scope = documentNames(names)
   const reads = new Map<LiveCell, Reads[]>()
@@ -232,10 +257,19 @@ export function settle(
     for (const k of c.covers ?? []) cells[k.key] = k.cell as Record<string, unknown>
   }
   let differ: Array<{ c: LiveCell; v: unknown }> = []
+  const moves = live.some((c) => VOLATILE.test(c.src))
   for (let round = 0; ; round++) {
     const all = recalcWorkbook(workbookSources(doc), doc.modified)
     const wrong: LiveCell[] = []
     differ = []
+    // The day may have turned between Excel's last calculation and the save. A cell that agrees
+    // on the day before or after only moved with the date.
+    let near: Array<ReturnType<typeof recalcWorkbook>> | null = null
+    const turned = (c: LiveCell): boolean => {
+      if (!moves) return false
+      near ??= [-1, 1].map((d) => { const day = new Date(Date.parse(saved) + d * 86_400_000).toISOString(); return recalcWorkbook(workbookSources({ ...doc, modified: day } as DashDoc), day) })
+      return near.some((a) => agrees(a.get(c.sheet.id)?.values.get(cellKey(c.row, c.col)) ?? null, c.had!, opts.epoch1904))
+    }
     for (const c of left) {
       const res = all.get(c.sheet.id), k = cellKey(c.row, c.col), v = res?.values.get(k) ?? null
       const claim = res?.spills.get(k), size = claim ? claim.rows * claim.cols : 1
@@ -244,7 +278,7 @@ export function settle(
       if (!c.had) { if (isErr(v)) wrong.push(c); continue }
       if (isErr(v) && !('e' in c.had)) { wrong.push(c); continue }
       const bad = !agrees(v, c.had, opts.epoch1904) || c.covers?.some((x) => x.had && !agrees(res?.values.get(cellKey(x.row, x.col)) ?? null, x.had, opts.epoch1904))
-      if (bad) { if (c.loose || c.far || c.covers) wrong.push(c); else differ.push({ c, v }) }
+      if (bad && !turned(c)) { if (c.loose || c.far || c.covers) { wrong.push(c); instead.set(c, v) } else differ.push({ c, v }) }
     }
     if (!wrong.length) break
     for (const c of round < 12 ? roots(wrong) : wrong) freeze(c)
@@ -261,14 +295,12 @@ export function settle(
   }
   const place = (c: LiveCell): string => (c.sheet.kind === 'canvas' ? c.key : `${c.sheet.columns[c.col]?.name ?? ''} ${c.row + 1}`)
   const list = (l: string[]): string => `${l.slice(0, 5).join('; ')}${l.length > 5 ? '; …' : ''}`
-  for (const [sheet, l] of bySheet(froze, (c) => c)) {
-    out.push({ code: 'formula-not-live', sheet, message: t('Formulas in “{sheet}” that kept the value Excel calculated, because dash came to an error or to several cells: {n}. They are marked: {list}.', { n: l.length, sheet, list: list(l.map(place)) }) })
+  const lost = froze.filter((c) => !instead.has(c)), moved = froze.filter((c) => instead.has(c))
+  for (const [sheet, l] of bySheet(moved, (c) => c)) {
+    out.push({ code: 'formula-not-live', sheet, message: t('Cells in “{sheet}” that kept the value Excel calculated, because they read a sheet that is a dataset here and came to something else: {n}. They are marked: {list}.', { n: l.length, sheet, list: list(l.map((c) => t('{cell} (Excel {was}, here {now})', { cell: place(c), was: said(c.shown, instead.get(c)), now: said(instead.get(c), c.shown) }))) }) })
   }
-  // The day may have turned between Excel's last calculation and the save. A cell that agrees
-  // on the day before or after only moved with the date.
-  if (differ.length && live.some((c) => VOLATILE.test(c.src))) for (const d of [-1, 1]) {
-    const day = new Date(Date.parse(saved) + d * 86_400_000).toISOString(), all = recalcWorkbook(workbookSources({ ...doc, modified: day } as DashDoc), day)
-    differ = differ.filter(({ c }) => !agrees(all.get(c.sheet.id)?.values.get(cellKey(c.row, c.col)) ?? null, c.had!, opts.epoch1904))
+  for (const [sheet, l] of bySheet(lost, (c) => c)) {
+    out.push({ code: 'formula-not-live', sheet, message: t('Formulas in “{sheet}” that kept the value Excel calculated, because dash came to an error or to several cells: {n}. They are marked: {list}.', { n: l.length, sheet, list: list(l.map(place)) }) })
   }
   const real = differ, first = new Set(roots(real.map((d) => d.c)))
   for (const { c } of real) Object.assign(cellOf(c)!, { xlsxF: (cellOf(c) as { f?: string }).f, xlsxV: c.shown ?? null })

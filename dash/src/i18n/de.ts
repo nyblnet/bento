@@ -7,7 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
-  "“{sheet}” held an Excel table. It came in as a spreadsheet, with every cell where Excel had it, because formulas read its headings, its totals row or a column of mixed values.": "„{sheet}“ enthielt eine Excel-Tabelle. Sie kam als Tabellenblatt herein, jede Zelle dort, wo Excel sie hatte, weil Formeln ihre Überschriften, ihre Ergebniszeile oder eine Spalte mit gemischten Werten lesen.",
+  "“{sheet}” held an Excel table. It came in as a spreadsheet, with every cell where Excel had it, because formulas count its rows or read its headings, its totals row or a column of mixed values. It no longer grows by itself, and goes back to Excel as plain cells.": "„{sheet}“ enthielt eine Excel-Tabelle. Sie kam als Tabellenblatt herein, jede Zelle dort, wo Excel sie hatte, weil Formeln ihre Zeilen zählen oder ihre Überschriften, ihre Ergebniszeile oder eine Spalte mit gemischten Werten lesen. Sie wächst nicht mehr von selbst und geht als einfache Zellen zu Excel zurück.",
+  "Cells in “{sheet}” that kept the value Excel calculated, because they read a sheet that is a dataset here and came to something else: {n}. They are marked: {list}.": "Zellen in „{sheet}“, die den Wert aus Excel behalten, weil sie ein Blatt lesen, das hier ein Datensatz ist, und etwas anderes ergaben: {n}. Sie sind markiert: {list}.",
   "Excel had {value} here.": "Excel hatte hier {value}.",
   "The value Excel calculated. dash does not work this formula out, so it does not change: {formula}": "Der Wert, den Excel berechnet hat. dash rechnet diese Formel nicht, daher ändert er sich nicht: {formula}",
   "Formulas in “{sheet}” that kept the value Excel calculated, because dash came to an error or to several cells: {n}. They are marked: {list}.": "Formeln in „{sheet}“, die den Wert aus Excel behalten, weil dash auf einen Fehler oder auf mehr als eine Zelle kam: {n}. Sie sind markiert: {list}.",

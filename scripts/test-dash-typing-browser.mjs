@@ -177,6 +177,8 @@ try {
     eq([await held(p, 'n:2', 't'), await at(p, 1, 'n').innerText()], [null, 'new'], 'filled down in a dataset')
     await at(p, 1, 'p').click(); await at(p, 2, 'p').click({ modifiers: ['Shift'] }); await p.keyboard.press('Control+d'); await p.waitForTimeout(100)
     eq([await held(p, 'p:3', 't'), await at(p, 2, 'p').innerText()], [null, '2'], '…and over a corrected cell')
+    await at(p, 4, 'p').click(); await p.evaluate(() => { const dt = new DataTransfer(); dt.setData('text/plain', '777'); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt })) }); await p.waitForTimeout(120)
+    eq(await stored(p, 'p', 4), 777, 'a number pasted from another program is a number')
     await p.close()
   })
   await part('a record of a placed table that moves', async () => {
@@ -188,6 +190,19 @@ try {
     await cell(p, 'B4').click(); await p.keyboard.type('5', PACE); await p.evaluate(() => window.bento.commit({ op: 'deleteRows', sheet: 't', rids: [2] })); await p.waitForTimeout(120); await p.keyboard.press('Enter')
     eq([/deleted while you were typing/.test(await p.locator('.dg-refuse-tip').innerText()), await p.evaluate(() => window.bento.doc.sheets.find((s) => s.id === 't').data.p.v)], [true, [null, 1, 3]], 'and to no other when that is deleted'); await p.keyboard.press('Escape')
     await p.close()
+  })
+  await part('the sheet itself goes, or another is opened', async () => {
+    const p = await open(write([table(), grid()]))
+    await p.locator('.dx-tab', { hasText: 'Sheet1' }).click(); await cell(p, 'B2').click(); await p.keyboard.type('9', PACE)
+    await p.evaluate(() => window.bento.commit({ op: 'setSheet', id: 'g' })); await p.waitForTimeout(150)
+    eq([await p.evaluate(() => window.bento.doc.sheets.length), await p.locator('.dg-cell[data-col="k"]').count() > 0], [1, true], 'deleted by somebody else while it is typed in: the next sheet is shown')
+    await at(p, 0, 'n').click(); await p.keyboard.type('works', PACE); await p.keyboard.press('Enter'); eq(await stored(p, 'n', 0), 'works', 'and can be typed in')
+    await p.close()
+    const q = await open(write([grid(), grid({}, { id: 'h', name: 'Other' })]))
+    await cell(q, 'B2').click(); await q.keyboard.type('=SUM(1', PACE); await q.locator('.dx-tab', { hasText: 'Other' }).click(); await q.waitForTimeout(150)
+    eq([await editor(q) ?? await q.evaluate(() => document.querySelector('.dg-editing')?.textContent ?? null), await q.locator('.dg-refuse-tip').count()], ['=SUM(1', 1], 'an unfinished formula keeps its sheet, and says why')
+    await q.keyboard.press('Escape'); await q.locator('.dx-tab', { hasText: 'Other' }).click(); await cell(q, 'B2').click(); await q.keyboard.type('7', PACE); await q.keyboard.press('Enter'); eq((await held(q, 'B2', 'h'))?.v, 7, '…until it is let go')
+    await q.close()
   })
   await part('TRUE and FALSE', async () => {
     const p = await open(write([grid({ C1: { v: true, check: true }, C2: { v: false, check: true }, D1: { v: false } })]))
