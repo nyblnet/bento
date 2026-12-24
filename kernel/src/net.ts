@@ -271,6 +271,7 @@ const switchListeners = new Set<(offline: boolean) => void>()
 /** Told when the switch is turned, in this tab or another one: a connection hangs up
  *  and says so at once, and comes back when it is off again. Returns the unsubscribe. */
 export function onOfflineSwitch(fn: (offline: boolean) => void): () => void {
+  startNetGuard()
   switchListeners.add(fn)
   return () => { switchListeners.delete(fn) }
 }
@@ -351,9 +352,12 @@ function untilRead(res: Response, done: () => void): Response {
   }
   const body = res.body, getReader = body.getReader?.bind(body) as ((o?: unknown) => ReadableStreamDefaultReader) | undefined
   if (getReader) Object.defineProperty(body, 'getReader', { configurable: true, value: (o?: unknown) => {
-    const reader = getReader(o)
+    const reader = getReader(o), release = reader.releaseLock?.bind(reader)
     reading()
-    reader.closed.then(done, done)
+    // released, the body can be read on by another reader: that is not the end of it
+    let released = false
+    if (release) Object.defineProperty(reader, 'releaseLock', { configurable: true, value: () => { released = true; release() } })
+    reader.closed.then(done, () => { if (!released) done() })
     return reader
   } })
   if (typeof body.cancel === 'function') {
