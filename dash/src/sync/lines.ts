@@ -80,6 +80,18 @@ function laid(known: readonly Mark[], words: readonly Mark[]): Mark[] {
   }
   return out
 }
+/** the lines that are in both */
+function both(x: readonly LineRun[], y: readonly LineRun[]): LineRun[] {
+  const out: LineRun[] = []
+  for (const [a, n] of x) {
+    const [src, k] = splitId(a)
+    for (const [b, m] of y) {
+      const [s, i] = splitId(b), from = Math.max(k, i), to = Math.min(k + n, i + m)
+      if (s === src && from < to) out.push([lineId(src, from), to - from])
+    }
+  }
+  return out
+}
 const isDead = (m: Mark | undefined): boolean => !!m && newer(m.off, m.on)
 
 export interface AxisJSON {
@@ -323,12 +335,24 @@ export class Axis {
   /** A block put in so that its first line is at `pos`, by somebody who sees this. */
   blockAt(pos: number, n: number, id: string, l: number, a: string): Block {
     const after = pos > 0 ? this.at(pos - 1) : TOP
-    const beside: LineRun[] = [], o = this.order()
-    // the dead lines between its two neighbours: right before the first live stretch at `pos`
-    for (let i = this.last(pos); i >= 0 && o[i].pos >= pos; i--) if (o[i].dead && o[i].pos === pos) {
-      const n1 = o[i].to - o[i].from + 1, b = beside[0], [bs, bk] = b ? splitId(b[0]) : ['', -1]
-      if (b && bs === o[i].src && o[i].to + 1 === bk) beside[0] = [lineId(bs, o[i].from), b[1] + n1]
-      else { if (beside.length > 5000) break; beside.unshift([lineId(o[i].src, o[i].from), n1]) }
+    // The deleted lines whose ranges have ended, for somebody who sees this, before `pos`:
+    // those right here, and those behind lines that were put beside them knowing the same.
+    // (Two rows put in one after the other where the last row of a total was deleted: the
+    // second goes in front of the first, and is no more in the total than that one.)
+    const beside: LineRun[] = [], o = this.stretches(), at = pos > 0 ? this.stretch(after) : null
+    /** what every live line passed so far knew was gone, and the clock of the earliest */
+    let common: readonly LineRun[] | null = null, since = Infinity
+    const pass = (s: Stretch): boolean => { common = !s.block?.beside ? [] : common ? both(common, s.block.beside) : s.block.beside; since = Math.min(since, s.block?.l ?? 0); return common.length > 0 }
+    let i = at ? at[0].i + 1 : 0
+    if (!this.plain && (!at || at[1] === at[0].to || pass(at[0]))) for (; i < o.length && beside.length < 5000; i++) {
+      const s = o[i]
+      if (!s.dead) { if (!pass(s)) break; continue }
+      if (s.dead.on && s.dead.on[0] > since) continue // brought back since, and deleted again: then they were inside
+      const run: LineRun = [lineId(s.src, s.from), s.to - s.from + 1]
+      for (const r of common ? both([run], common) : [run]) {
+        const p = beside[beside.length - 1], [src, k] = splitId(r[0]), [ps, pk] = p ? splitId(p[0]) : ['', 0]
+        if (p && ps === src && pk + p[1] === k) p[1] += r[1]; else beside.push([r[0], r[1]])
+      }
     }
     return { id, n, after, l, a, ...(beside.length ? { beside } : {}) }
   }

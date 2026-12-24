@@ -393,6 +393,8 @@ charts, placed tables. A reference to a deleted line is `#REF!` and a range shri
 then no longer says where the range ended, so the state keeps what was cut (`lost`): somebody
 else may have put a row inside that end at the same moment. A block remembers the dead lines it
 was put beside: a row put in after a delete is outside a range that ended there, as in Excel.
+So is the next one put in front of that row, and one in the middle of it: a block takes over
+what the lines between it and the dead ones knew.
 
 **Together:**
 
@@ -423,7 +425,8 @@ passes. The clock of a copy is never behind the clocks in its file's `lines`: a 
 opening would otherwise lose to an undo made before.
 
 Rigs: `test-dash-lines.ts` (every value and reference is checked against the names of the row and
-column its author saw, not only that copies agree), `test-dash-lines-browser.mjs`,
+column its author saw, not only that copies agree), `test-dash-lines-exact.ts` (edits one
+after another, every range against two plain numbers: a new row has no name to be missed by), `test-dash-lines-browser.mjs`,
 `test-dash-addresses.ts`, `test-dash-gridshift.ts`, `test-dash-canvassync.ts`.
 
 ### 6.9a A dataset override is TWO registers, for the same reason

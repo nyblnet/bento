@@ -1217,6 +1217,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-lines.ts
 
+    - name: dash — a range has exactly the rows and columns Excel's would
+      # Inserts, deletes, undo and reopening one after another, against two
+      # numbers per range: a new row has no name for the step above to miss.
+      shell: bento-step {0}
+      run: node scripts/test-dash-lines-exact.ts
+
     - name: dash — everything that holds an address moves with its cells
       # Each field of the one list, on rows and columns, undone exactly; and no
       # field of a sheet is missing from the list.
