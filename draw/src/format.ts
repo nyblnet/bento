@@ -100,6 +100,55 @@ export function createFormat(deps: FormatDeps): Format {
   let seq = 0
   const release = (): void => { hold = Math.max(0, hold - 1); if (!hold && pending) { pending = false; paint() } }
 
+  // What the controls on show are for: the page, and what was selected on it.
+  let shownFor = { page: '', ids: new Set<string>() }
+  /** Is what a control was drawn for still what it would change? Not after its
+   *  shape or its page was deleted: a value typed for it must reach no other.
+   *  (One of several deleted: the rest still take it.) */
+  const stillFor = (on: typeof shownFor): boolean => store.pageId === on.page && (on.ids.size
+    ? store.selection.size > 0 && [...store.selection].every((id) => on.ids.has(id))
+    : store.selection.size === 0)
+
+  /**
+   * A text field whose words are the person's until they confirm them.
+   *
+   * Half typed (or in the middle of a composition) it holds the repaint, or
+   * somebody else's edit would replace the field under the typing. It is
+   * confirmed by Enter or by leaving it, never by being taken off the page:
+   * the browser fires `change` on a field that is REMOVED with something typed
+   * in it, before it is gone, so the event alone cannot tell. The answer waits
+   * for the end of the task (a microtask): a field that is no longer in the
+   * page by then was not left, it was taken away, whatever took it.
+   */
+  let typing: HTMLInputElement | null = null
+  const textField = (input: HTMLInputElement, take: () => void): { typed: () => boolean; drop: () => void } => {
+    const on = shownFor
+    let typed = false
+    const busy = (): void => { typed = true; typing = input }
+    /** typed and not wanted, or taken already */
+    const drop = (): void => { typed = false; if (typing === input) typing = null }
+    const left = (e: Event): void => {
+      queueMicrotask(() => {
+        // another window in front: the field is not left, it is waiting
+        if (e.type === 'blur' && document.activeElement === input) return
+        if (typing !== input && !typed) return
+        const mine = typed && input.isConnected && stillFor(on)
+        drop()
+        if (mine) take()
+        if (!hold && !typing && pending) { pending = false; paint() }
+      })
+    }
+    input.addEventListener('input', busy)
+    input.addEventListener('compositionstart', busy)
+    input.addEventListener('change', left)
+    input.addEventListener('blur', left)
+    return { typed: () => typed, drop }
+  }
+  // Pressing anywhere else leaves the field BEFORE the press does its work: a
+  // press on another shape selects it first and moves the focus after, and the
+  // width would be that shape's.
+  addEventListener('pointerdown', (e) => { if (typing && e.target !== typing) typing.blur() }, true)
+
   // ── builders
 
   const tool = (ico: string, tip: string, on: () => void, pressed?: boolean): HTMLButtonElement => {
@@ -231,6 +280,7 @@ export function createFormat(deps: FormatDeps): Format {
     const w = el('label', 'd-mini')
     w.title = tip
     const lab = el('span', 'd-scrub', label)
+    const on = shownFor
     const input = el('input')
     input.type = 'text'
     input.inputMode = 'decimal'
@@ -244,18 +294,18 @@ export function createFormat(deps: FormatDeps): Format {
       const v = parseFloat(input.value.replace(',', '.'))
       return Number.isFinite(v) ? clampV(v) : null
     }
-    // typed and not committed yet: then undo is the field's own
-    let typed = false
-    input.addEventListener('input', () => { typed = true })
-    input.addEventListener('change', () => { typed = false; const v = read(); if (v === null) show(value); else commit(v) })
+    const words = textField(input, () => { const v = read(); if (v === null) show(value); else commit(v) })
     input.addEventListener('keydown', (e) => {
       // (integration) the key is the field's: once it blurs, the focus is on
       // <body>, where draw-commands' forward() would hand it to the canvas
       // (Enter would open the label, Escape drop the selection)
+      // (an input method's own Enter and Escape are about its word)
+      if (e.isComposing) return
       if (e.key === 'Enter') { e.preventDefault(); input.blur(); return }
-      if (e.key === 'Escape') { e.preventDefault(); show(value); input.blur(); return }
+      if (e.key === 'Escape') { e.preventDefault(); words.drop(); show(value); input.blur(); if (!hold && pending) { pending = false; paint() } return }
       const k = e.key.toLowerCase()
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !typed && (k === 'z' || k === 'y')) {
+      // typed and not committed yet: then undo is the field's own
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !words.typed() && (k === 'z' || k === 'y')) {
         e.preventDefault(); e.stopPropagation()
         if (k === 'y' || e.shiftKey) store.redo()
         else store.undo()
@@ -263,6 +313,8 @@ export function createFormat(deps: FormatDeps): Format {
       }
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault()
+        words.drop() // what is typed is taken by the step
+        if (!stillFor(on)) return
         const by = (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1)
         const from = read() ?? value
         // "Mixed" is no number to step from: each item steps from its own
@@ -357,8 +409,12 @@ export function createFormat(deps: FormatDeps): Format {
       name.value = page.name
       name.dir = 'auto'
       name.setAttribute('aria-label', t('Page name'))
-      name.addEventListener('change', () => { const v = name.value.trim(); if (v && v !== page.name) deps.renamePage(v) })
-      name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); name.blur() } })
+      const words = textField(name, () => { const v = name.value.trim(); if (v && v !== store.page.name) deps.renamePage(v) })
+      name.addEventListener('keydown', (e) => {
+        if (e.isComposing) return
+        if (e.key === 'Enter') { e.preventDefault(); name.blur() }
+        if (e.key === 'Escape') { e.preventDefault(); words.drop(); name.value = store.page.name; name.blur(); if (!hold && pending) { pending = false; paint() } }
+      })
       b.append(row(t('Name'), name))
       const bg = page.bg ?? PAPER
       const paper = (v: string): void => {
@@ -498,10 +554,13 @@ export function createFormat(deps: FormatDeps): Format {
   }
 
   function paint(): void {
-    if (hold) { pending = true; return }
+    if (hold || typing?.isConnected) { pending = true; return }
+    typing = null
     // a repaint must not take the focus from the control that caused it
     const at = document.activeElement
     const had = at && content.contains(at) ? at.getAttribute('aria-label') : null
+    const caret = had && at instanceof HTMLInputElement && at.type === 'text' ? [at.selectionStart ?? 0, at.selectionEnd ?? 0, at.value.length] : null
+    shownFor = { page: store.pageId, ids: new Set(store.selection) }
     const scroll = content.scrollTop
     content.replaceChildren()
     const items = store.page.shapes.filter((s) => store.selection.has(s.id))
@@ -515,7 +574,10 @@ export function createFormat(deps: FormatDeps): Format {
       host?.append(presets)
     }
     content.scrollTop = scroll
-    if (had) ([...content.querySelectorAll('[aria-label]')].find((n) => n.getAttribute('aria-label') === had) as HTMLElement | undefined)?.focus()
+    const next = had ? [...content.querySelectorAll<HTMLElement>('[aria-label]')].find((n) => n.getAttribute('aria-label') === had) : undefined
+    next?.focus()
+    // and the caret stays where it was (all of it selected stays all of it)
+    if (caret && next instanceof HTMLInputElement) next.setSelectionRange(caret[0], caret[1] === caret[2] ? next.value.length : caret[1])
   }
 
   return { panel, paint }

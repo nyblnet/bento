@@ -697,7 +697,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     if (p.shapes.length && !confirm(t('Delete "{name}" and the {n} items on it?', { name: p.name, n: String(p.shapes.length) }))) return
     store.changeDoc(() => { removePage(store.doc, p.id) })
   }
+  /** A page being renamed in its tab: the strip waits for it (somebody else
+   *  adding a page would take the box away, with half a name in it). */
+  let renaming: { page: string; input: HTMLInputElement } | null = null
   const paintPages = (): void => {
+    if (renaming?.input.isConnected && store.doc.pages.some((p) => p.id === renaming!.page)) return
+    if (renaming) { const { input } = renaming; renaming = null; input.dispatchEvent(new Event('d-gone')) }
     const word = pagesMenu.trigger.querySelector('.bkm-label') as HTMLElement
     word.textContent = store.page.name
     word.dir = 'auto'
@@ -718,17 +723,23 @@ function mount(doc: DrawDoc, repaired: string[]): void {
         b.replaceWith(input)
         input.focus()
         input.select()
+        renaming = { page: p.id, input }
         let done = false
+        // its page was deleted: the name is nobody's
+        input.addEventListener('d-gone', () => { done = true })
         const end = (keep: boolean): void => {
           if (done) return
           done = true
+          renaming = null
           const v = input.value.trim().slice(0, 80)
-          if (keep && v && v !== p.name) store.changeDoc(() => { p.name = v })
+          const page = store.doc.pages.find((g) => g.id === p.id)
+          if (keep && page && v && v !== page.name) store.changeDoc(() => { page.name = v })
           else paintPages()
         }
         input.addEventListener('blur', () => end(true))
         input.addEventListener('keydown', (e) => {
           e.stopPropagation()
+          if (e.isComposing) return
           if (e.key === 'Enter') end(true)
           if (e.key === 'Escape') end(false)
         })
