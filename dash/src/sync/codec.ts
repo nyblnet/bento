@@ -12,15 +12,22 @@
 // something the state keeps the identities it had (`Lost`), and what the document shows is
 // worked out from those: the same on every copy, whichever edit it heard of first.
 
-import { formatRef, formatSpan, mapRefs, parseRef, qualify, REF_ERR, type RefUnit } from '../a1.ts'
+import { formatRef, formatSpan, mapAll, parseRef, qualify, REF_ERR, type RefUnit } from '../a1.ts'
+import { columnInTable, columnWord, tableWord } from '../colnames.ts'
+import { mapSpec } from '../structured.ts'
 import type { DefinedName, Sheet } from '../model.ts'
-import { CELL_FIELDS, SHEET_FIELDS, fieldOf, mapCell, mapName, mapProp, type Reader, type SheetNames } from '../addresses.ts'
+import { CELL_FIELDS, SHEET_FIELDS, fieldOf, formulaKey, mapCell, mapName, mapProp, type Reader, type SheetNames } from '../addresses.ts'
 import { MAX_LINES, isLineId, lineId, splitId, type Axis, type AxisName, type LineId, type LineRun, Lines } from './lines.ts'
 
 /** one reference by identity: [sheet ('' = the formula's own), corner, corner, whole] */
 type Corner = [LineId, LineId, number] // row, column, 1 = $row + 2 = $column
-export type Canon = [string, Corner, (Corner | 0)?, ('row' | 'col')?]
-/** which references of a formula, counted from the left, `#REF!` too, and what they are */
+type Place = [string, Corner, (Corner | 0)?, ('row' | 'col')?]
+/** …or columns: [dataset, the text between the brackets with each column as `COL` id `COL`], and in a formula of
+ *  the dataset itself ['', one of them]. With `LOOSE`: a word that was no dataset, or no column, when it was written. */
+type Named = [string, string]
+export type Canon = Place | Named
+/** which references of a formula, counted from the left (what may name something is counted: a place, `#REF!`,
+ *  `Sales[…]`, a word, a `[name]`), and what they are */
 export type Lost = Array<[number, Canon]>
 /** of one cell or correction, per field */
 export type LostCell = Partial<Record<typeof CELL_FIELDS[number], Lost>>
@@ -34,11 +41,15 @@ export const LOOSE = '\u0002'
 /** stands where a reference of the list goes */
 const HERE = REF_ERR
 const isCorner = (c: unknown): c is Corner => Array.isArray(c) && isLineId(c[0]) && isLineId(c[1]) && Number.isInteger(c[2])
-const isCanon = (c: unknown): c is Canon => Array.isArray(c) && typeof c[0] === 'string' && isCorner(c[1]) && (!c[2] || isCorner(c[2])) && (!c[3] || c[3] === 'row' || c[3] === 'col')
+const COL = '\u0003', COLS = /\u0003([^\u0003]*)\u0003/g
+const isCanon = (c: unknown): c is Canon => Array.isArray(c) && typeof c[0] === 'string' && (typeof c[1] === 'string' ? c.length === 2 && c[1].length < 4000 && (c[1].includes(COL) || c[1][0] === LOOSE) : isPlace(c))
+const isPlace = (c: unknown[]): boolean => isCorner(c[1]) && (!c[2] || isCorner(c[2])) && (!c[3] || c[3] === 'row' || c[3] === 'col')
 export const isLost = (v: unknown): v is Lost => Array.isArray(v) && v.every((x) => Array.isArray(x) && Number.isInteger(x[0]) && isCanon(x[1]))
 
 /** may a field say a sheet's name? Only the formula of a rule does; the rest are places on their own sheet */
-const names = (key: string, v: unknown, mark: string): boolean => key === 'validations' && !!v && JSON.stringify(v).includes(mark)
+const names = (key: string, v: unknown): boolean => (key === 'validations' && !!v && /[![]/.test(JSON.stringify(v).slice(1))) || byColumn(key)
+/** fields with expressions about columns */
+const byColumn = (key: string): boolean => key === 'condfmt' || key === 'steps' || key.startsWith('formula:')
 export class Codec {
   private readonly lines: Lines
   readonly names: SheetNames
@@ -49,41 +60,88 @@ export class Codec {
    *  sheet of that name had put in while it was a spreadsheet do not count. */
   axis(sheet: string, a: AxisName): Axis { return this.names.flat?.(sheet) ? FLAT.of('', a) : this.lines.of(sheet, a) }
   private moved(sheet: string): boolean { return !this.names.flat?.(sheet) && this.lines.moved(sheet) }
+  /** does a formula on this sheet name columns by a word? */
+  private worded(self: string): boolean { return !!this.names.columns?.(self) }
+  /** Each thing that a formula may name, in its turn. `column`: the column language, which has no places. */
+  private each(src: string, self: string, to: { ref(u: RefUnit, i: number): string; err(i: number): string; /** `loose`: not all of it is known here */
+    named(c: Named | null, text: string, i: number, loose: boolean): string }, column = false, but?: ReadonlySet<string>): string {
+    let i = -1
+    const own = this.names.columns?.(self), word = (w: string, text: string): string => {
+      const id = but?.has(w.toLowerCase()) ? undefined : own?.at(w)
+      if (id !== undefined) return to.named(['', COL + id + COL], text, ++i, false)
+      return to.named(own && !/^(?:true|false)$/i.test(w) && !but?.has(w.toLowerCase()) ? ['', LOOSE + text] : null, text, ++i, true)
+    }
+    return mapAll(src, {
+      ref: (u) => (column && u.sheet === undefined && !u.to ? word(u.text, u.text) : to.ref(u, ++i)),
+      err: (e) => (e === REF_ERR ? to.err(++i) : e),
+      struct: (t, spec, text) => {
+        const id = this.names.table?.(t), cols = id === undefined ? undefined : this.names.columns?.(id)
+        let any = false, loose = !cols
+        const c = mapSpec(spec, (n, _w, was) => { const x = cols?.at(n); if (x === undefined) { loose = true; return COL + LOOSE + was + COL } any = true; return COL + x + COL })
+        // (`Sales[[Price]]` is `Sales[Price]`, and is written so)
+        return to.named([id ?? LOOSE + t, any ? c.replace(/^\[(\u0003[^\u0003\u0002]*\u0003)\]$/, '$1') : c.includes(COL) ? c : COL + COL + c], text, ++i, loose)
+      },
+      word,
+    })
+  }
+  /** the words of a formula that are no columns: a name, or what LET calls something */
+  private busy(src: string, self: string, column: boolean, but?: ReadonlySet<string>, all = false): ReadonlySet<string> {
+    const out = new Set<string>(but)
+    this.each(src, self, { ref: (u) => u.text, err: () => REF_ERR, named: (_c, text, _i, loose) => { if (loose || all) out.add(text.replace(/^\[|\]$/g, '').toLowerCase()); return text } }, column, but)
+    return out
+  }
   private on(u: RefUnit, self: string): string | undefined { return u.sheet === undefined ? self : this.names.id(u.sheet) }
 
-  private canon(u: RefUnit, self: string): Canon {
+  private canon(u: RefUnit, self: string): Place {
     const on = this.on(u, self) ?? LOOSE + u.sheet!, r = this.axis(on, 'row'), c = this.axis(on, 'col')
     const full = (ax: AxisName): boolean => !!u.to && Math.min(ax === 'row' ? u.from.row : u.from.col, ax === 'row' ? u.to.row : u.to.col) === 0
       && Math.max(ax === 'row' ? u.from.row : u.from.col, ax === 'row' ? u.to.row : u.to.col) === MAX_LINES[ax] - 1
     const fr = full('row'), fc = full('col')
     const corner = (x: RefUnit['from']): Corner => [fr ? x.row : r.at(x.row), fc ? x.col : c.at(x.col), (x.absRow ? 1 : 0) + (x.absCol ? 2 : 0) + (x.twice ? 4 : 0)]
-    return [u.sheet === undefined ? '' : on, corner(u.from), ...(u.to ? [corner(u.to), ...(u.whole ? [u.whole] as const : [])] as [Corner, ('row' | 'col')?] : [])] as Canon
+    return [u.sheet === undefined ? '' : on, corner(u.from), ...(u.to ? [corner(u.to), ...(u.whole ? [u.whole] as const : [])] as [Corner, ('row' | 'col')?] : [])] as Place
   }
 
   /** a formula in identities; `kept`: what is known of it that the text no longer says */
-  encText(src: string, self: string, kept?: Lost): string {
+  encText(src: string, self: string, kept?: Lost, column = false, but?: ReadonlySet<string>): string {
     // (which sheet, and not what it is called: somebody may be giving that name to another)
-    if (src.indexOf('!') < 0 && !this.moved(self) && !kept) return src
+    if (src.indexOf('!') < 0 && src.indexOf('[') < 0 && !this.moved(self) && !kept && !this.worded(self)) return src
     const list: Lost = []
-    let i = -1
-    const err = (text: string): string => { if (text === REF_ERR) { i++; const k = kept?.find((x) => x[0] === i); if (k) { list.push(k); return HERE } } return text }
-    const out = mapRefs(src, (u) => {
-      i++
-      const k = kept?.find((x) => x[0] === i)
-      if (k) { list.push(k); return HERE }
-      const on = this.on(u, self)
-      if (on === undefined) { list.push([i, this.canon(u, self)]); return HERE }
-      if (u.sheet === undefined && !this.moved(on)) return u.text
-      const c = this.canon(u, self), at = (x: Corner): boolean => typeof x[0] === 'number' && typeof x[1] === 'number' && x[0] < MAX_LINES.row && x[1] < MAX_LINES.col
-      if (!at(c[1]) || (c[2] && !at(c[2])) || c[0]) { list.push([i, c]); return HERE }
-      const ref = (x: Corner): RefUnit['from'] => ({ row: x[0] as number, col: x[1] as number, absRow: !!(x[2] & 1), absCol: !!(x[2] & 2), ...(x[2] & 4 ? { twice: true as const } : {}) })
-      return qualify(u.sheet, c[2] ? formatSpan(ref(c[1]), ref(c[2]), u.whole) : formatRef(ref(c[1])), !!u.to?.twice)
-    }, err)
+    const had = (i: number): boolean => { const k = kept?.find((x) => x[0] === i); if (k) list.push(k); return !!k }
+    const out = this.each(src, self, {
+      ref: (u, i) => {
+        if (had(i)) return HERE
+        const on = this.on(u, self)
+        if (on === undefined) { list.push([i, this.canon(u, self)]); return HERE }
+        if (u.sheet === undefined && !this.moved(on)) return u.text
+        const c = this.canon(u, self), at = (x: Corner): boolean => typeof x[0] === 'number' && typeof x[1] === 'number' && x[0] < MAX_LINES.row && x[1] < MAX_LINES.col
+        if (!at(c[1]) || (c[2] && !at(c[2])) || c[0]) { list.push([i, c]); return HERE }
+        const ref = (x: Corner): RefUnit['from'] => ({ row: x[0] as number, col: x[1] as number, absRow: !!(x[2] & 1), absCol: !!(x[2] & 2), ...(x[2] & 4 ? { twice: true as const } : {}) })
+        return qualify(u.sheet, c[2] ? formatSpan(ref(c[1]), ref(c[2]), u.whole) : formatRef(ref(c[1])), !!u.to?.twice)
+      },
+      err: (i) => { had(i); return HERE },
+      named: (c, text, i) => { if (had(i)) return HERE; if (!c) return text; list.push([i, c]); return HERE },
+    }, column, but)
     return list.length ? MARK + JSON.stringify([out, list]) : out
   }
 
   /** what a reference says now, and whether all of it is there */
-  private show(c: Canon, self: string): { text: string; whole: boolean } {
+  private show(c: Canon, self: string, busy: () => ReadonlySet<string>): { text: string; whole: boolean } {
+    if (typeof c[1] === 'string') return this.showNamed(c as Named, self, busy)
+    return this.showPlace(c as Place, self)
+  }
+  private showNamed([on, spec]: Named, self: string, busy: () => ReadonlySet<string>): { text: string; whole: boolean } {
+    if (!on && spec[0] === LOOSE) return { text: spec.slice(1), whole: false }
+    const cols = this.names.columns?.(on || self), gone = { text: REF_ERR, whole: false } // kept: it may come back
+    if (!cols && on[0] !== LOOSE) return gone
+    let there = true, whole = on[0] !== LOOSE
+    const name = (id: string): string => { const n = cols?.name(id); if (n === undefined) there = false; return n ?? '' }
+    if (!on) { const id = spec.slice(1, -1), n = name(id); return there ? { text: columnWord(n, id, busy()), whole } : gone }
+    const word = on[0] === LOOSE ? tableWord(on.slice(1)) : this.names.word?.(on)
+    if (word === undefined) return gone
+    const text = spec.startsWith(COL + COL) ? spec.slice(2) : mapSpec(spec, (_n, where, was) => was.replace(COLS, (_, id) => { if (id[0] === LOOSE) { whole = false; return id.slice(1) } return columnInTable(name(id), id, where) }))
+    return there ? { text: `${word}[${text}]`, whole } : gone
+  }
+  private showPlace(c: Place, self: string): { text: string; whole: boolean } {
     const on = c[0] || self, loose = c[0][0] === LOOSE, name = loose ? c[0].slice(1) : c[0] ? this.names.name(c[0]) : undefined
     if (c[0] && name === undefined) return { text: REF_ERR, whole: false } // kept: the sheet may come back
     const r = this.axis(on, 'row'), k = this.axis(on, 'col')
@@ -113,19 +171,20 @@ export class Codec {
   spelled(src: string, self: string): string {
     if (src[0] === MARK) return src
     const list: Lost = []
-    let i = -1
     const c = (x: RefUnit['from']): Corner => [x.row, x.col, (x.absRow ? 1 : 0) + (x.absCol ? 2 : 0) + (x.twice ? 4 : 0)]
-    const out = mapRefs(src, (u) => {
-      i++
-      const on = this.on(u, self) ?? LOOSE + u.sheet!
-      list.push([i, [u.sheet === undefined ? '' : on, c(u.from), ...(u.to ? [c(u.to), ...(u.whole ? [u.whole] as const : [])] as [Corner, ('row' | 'col')?] : [])] as Canon])
-      return HERE
-    }, (e) => { if (e === REF_ERR) i++; return e })
+    const out = this.each(src, self, {
+      ref: (u, i) => {
+        const on = this.on(u, self) ?? LOOSE + u.sheet!
+        list.push([i, [u.sheet === undefined ? '' : on, c(u.from), ...(u.to ? [c(u.to), ...(u.whole ? [u.whole] as const : [])] as [Corner, ('row' | 'col')?] : [])] as Place])
+        return HERE
+      },
+      err: () => REF_ERR, named: (n, text, i) => { if (!n) return text; list.push([i, n]); return HERE },
+    })
     return list.length ? MARK + JSON.stringify([out, list]) : out
   }
 
   /** …and back, as places. `lost` is what the text cannot say, or empty. */
-  decText(src: string, self: string): { text: string; lost: Lost } {
+  decText(src: string, self: string, column = false, but?: ReadonlySet<string>): { text: string; lost: Lost } {
     const lost: Lost = []
     let kept: Lost = [], body = src
     if (src[0] === MARK) {
@@ -134,37 +193,69 @@ export class Codec {
         if (typeof b === 'string' && isLost(l)) { body = b; kept = l } else return { text: '', lost }
       } catch { return { text: '', lost } }
     } else if (this.lines.plain || (src.indexOf('!') < 0 && !this.moved(self))) return { text: src, lost }
-    let i = -1
-    const put = (c: Canon): string => {
-      const s = this.show(c, self)
-      if (!s.whole) lost.push([i, c])
-      return s.text
-    }
+    let words: ReadonlySet<string> | undefined
+    const busy = (): ReadonlySet<string> => (words ??= this.busy(body, self, column, but, true))
+    const put = (i: number, c: Canon): string => { const s = this.show(c, self, busy); if (!s.whole) lost.push([i, c]); return s.text }
     const said = new Map(kept)
-    const text = mapRefs(body, (u) => {
-      i++
-      const k = said.get(i)
-      if (k) return put(k)
-      const on = this.on(u, self)
-      if (on === undefined || !this.moved(on)) return u.text
-      const c = (x: RefUnit['from']): Corner => [x.row, x.col, (x.absRow ? 1 : 0) + (x.absCol ? 2 : 0) + (x.twice ? 4 : 0)]
-      return put([u.sheet === undefined ? '' : on, c(u.from), ...(u.to ? [c(u.to), ...(u.whole ? [u.whole] as const : [])] as [Corner, ('row' | 'col')?] : [])] as Canon)
-    }, (e) => { if (e !== REF_ERR) return e; i++; const k = said.get(i); return k ? put(k) : e })
+    const text = this.each(body, self, {
+      ref: (u, i) => {
+        const k = said.get(i)
+        if (k) return put(i, k)
+        const on = this.on(u, self)
+        if (on === undefined || !this.moved(on)) return u.text
+        const c = (x: RefUnit['from']): Corner => [x.row, x.col, (x.absRow ? 1 : 0) + (x.absCol ? 2 : 0) + (x.twice ? 4 : 0)]
+        return put(i, [u.sheet === undefined ? '' : on, c(u.from), ...(u.to ? [c(u.to), ...(u.whole ? [u.whole] as const : [])] as [Corner, ('row' | 'col')?] : [])] as Place)
+      },
+      err: (i) => { const k = said.get(i); return k ? put(i, k) : REF_ERR },
+      named: (_c, t) => t,
+    }, column, but)
     return { text, lost }
   }
 
-  /** A text of this document as it is by `to`: `to.decText(this.encText(src))`, in one pass. */
-  retext(to: Codec, src: string, self: string, kept?: Lost): { text: string; lost: Lost } {
+  /** A text of this document as it is by `to`: `to.decText(this.encText(src))`, in one pass.
+   *  `only`: just the datasets and the columns; the places are said by `to` already. */
+  retext(to: Codec, src: string, self: string, kept?: Lost, column = false, but?: ReadonlySet<string>, only = false): { text: string; lost: Lost } {
     const lost: Lost = [], said = kept?.length ? new Map(kept) : null, here = this.moved(self)
-    if (src.indexOf('!') < 0 && !here && !said) return { text: src, lost }
-    let i = -1
-    const put = (c: Canon): string => { const s = to.show(c, self); if (!s.whole) lost.push([i, c]); return s.text }
-    const text = mapRefs(src, (u) => {
-      i++
-      const k = said?.get(i)
-      return k ? put(k) : u.sheet === undefined && !here ? u.text : put(this.canon(u, self))
-    }, (e) => { if (e !== REF_ERR) return e; i++; const k = said?.get(i); return k ? put(k) : e })
+    if (src.indexOf('!') < 0 && src.indexOf('[') < 0 && !here && !said && !this.worded(self)) return { text: src, lost }
+    let words: ReadonlySet<string> | undefined
+    const busy = (): ReadonlySet<string> => (words ??= this.busy(src, self, column, but))
+    const put = (i: number, c: Canon): string => { const s = to.show(c, self, busy); if (!s.whole) lost.push([i, c]); return s.text }
+    const text = this.each(src, self, {
+      ref: (u, i) => { const k = said?.get(i); return k ? put(i, k) : only || (u.sheet === undefined && !here) ? u.text : put(i, this.canon(u, self)) },
+      err: (i) => { const k = said?.get(i); return k ? put(i, k) : REF_ERR },
+      named: (c, t, i) => { const k = said?.get(i) ?? c; return k ? put(i, k) : t },
+    }, column, but)
     return { text, lost }
+  }
+  /** Was something in this (of a cell, or any value with formulas in it) a name of nothing when it was written, and
+   *  is one of something now? */
+  binds(lost: unknown, self: string, off?: (sheet: string) => boolean): boolean {
+    if (typeof lost === 'string') {
+      if (lost[0] !== MARK || lost.indexOf('\\u0002') < 0) return false
+      try { return this.binds((JSON.parse(lost.slice(1)) as unknown[])[1], self, off) } catch { return false }
+    }
+    if (!Array.isArray(lost) || !isLost(lost)) return !!lost && typeof lost === 'object' && Object.values(lost).some((v) => this.binds(v, self, off))
+    return lost.some(([, c]) => {
+      const [on, x] = c, loose = on[0] === LOOSE
+      if (typeof x !== 'string') { const id = loose ? this.names.id(on.slice(1)) : undefined; return id !== undefined && this.names.name(id) !== undefined && !off?.(id) }
+      if (loose) { const id = this.names.table?.(on.slice(1)); return id !== undefined && !off?.(id) }
+      const cols = this.names.columns?.(on || self)
+      if (x[0] === LOOSE) return cols?.at(x.slice(1).replace(/^\[|\]$/g, '')) !== undefined
+      let is = false
+      x.replace(COLS, (m, id: string) => { if (id[0] === LOOSE && cols?.at(id.slice(1).replace(/^\[|\]$/g, '').replace(/'(['[\]#@])/g, '$1')) !== undefined) is = true; return m })
+      return is
+    })
+  }
+  /** …without those, so that the text says what they are */
+  unbound(lost: Lost): Lost { return lost.filter(([, c]) => (typeof c[1] === 'string' ? !JSON.stringify(c).includes('\\u0002') || this.show(c, '', () => new Set()).text === REF_ERR : c[0][0] !== LOOSE || this.names.name(this.names.id(c[0].slice(1)) ?? '') === undefined)) }
+  /** Does it say a dataset or a column that there is here, and not by `to`? */
+  formerly(to: Codec, src: string, self: string): boolean {
+    if (src.indexOf('[') < 0 && !this.worded(self)) return false
+    let is = false
+    const has = (cx: Codec): boolean[] => { const l: boolean[] = []; cx.each(src, self, { ref: (u) => u.text, err: () => REF_ERR, named: (_c, t, _i, loose) => { l.push(!loose); return t } }); return l }
+    const now = has(to)
+    has(this).forEach((x, i) => { if (x && !now[i]) is = true })
+    return is
   }
   /** …of a whole cell */
   recell<T extends object>(to: Codec, cell: T, self: string, kept?: LostCell): { cell: T; lost?: LostCell } {
@@ -186,6 +277,7 @@ export class Codec {
     return {
       lost: 0, ids: true, still: () => false,
       text: (s, self) => this.encText(s, self),
+      column: (s, on, but) => this.encText(s, on, undefined, true, but), from: this.names.from,
       span: (sh, a, lo, hi) => (n(lo) && n(hi) ? (lo === 0 && hi === MAX_LINES[a] - 1 ? [lo, hi] : [this.axis(sh, a).at(lo), this.axis(sh, a).at(hi)] as unknown as [number, number]) : [lo, hi]),
       // a run by its first and last line, both of one source
       lines: (sh, a, lo, hi) => this.axis(sh, a).runs(lo, hi - lo + 1).map(([id, k]) => { const [src, i] = splitId(id); return [id, lineId(src, i + k - 1)] as unknown as [number, number] }),
@@ -198,6 +290,7 @@ export class Codec {
     const m: Reader = {
       lost: 0, still: () => false,
       text: (s, self) => { const d = this.decText(s, self); m.lost += d.lost.length; return d.text },
+      column: (s, on, but) => { const d = this.decText(s, on, true, but); m.lost += d.lost.length; return d.text }, from: this.names.from,
       span: (sh, a, lo, hi) => {
         if (!isLineId(lo) || !isLineId(hi) || (lo === 0 && hi === MAX_LINES[a] - 1)) return [lo, hi]
         const x = this.axis(sh, a), p = x.pos(lo), q = x.pos(hi)
@@ -227,9 +320,8 @@ export class Codec {
       const src = (cell as Record<string, unknown>)[f]
       if (typeof src !== 'string') continue
       const list: Lost = []
-      let i = -1
-      const old = (): boolean => { const k = had?.[f]?.find((x) => x[0] === i); if (k) list.push(k); return !!k }
-      mapRefs(src, (u) => { i++; if (!old() && this.on(u, self) !== undefined) list.push([i, this.canon(u, self)]); return u.text }, (e) => { if (e === REF_ERR) { i++; old() } return e })
+      const old = (i: number): boolean => { const k = had?.[f]?.find((x) => x[0] === i); if (k) list.push(k); return !!k }
+      this.each(src, self, { ref: (u, i) => { if (!old(i) && this.on(u, self) !== undefined) list.push([i, this.canon(u, self)]); return u.text }, err: (i) => { old(i); return REF_ERR }, named: (c, t, i) => { if (!old(i) && c) list.push([i, c]); return t } })
       if (list.length) out[f] = list
     }
     return out
@@ -251,10 +343,10 @@ export class Codec {
     }
     return { cell: (out ?? cell) as T, ...(lost ? { lost } : {}) }
   }
-  encProp(sheet: string, key: string, v: unknown): unknown { return this.lines.plain && !names(key, v, '!') ? v : mapProp(sheet, key, v, this.encoder()) }
+  encProp(sheet: string, key: string, v: unknown): unknown { return this.lines.plain && !names(key, v) ? v : mapProp(sheet, key, v, this.encoder()) }
   /** `gone`: takes the hidden lines that are not all there */
   decProp(sheet: string, key: string, v: unknown, gone?: LineRun[]): { v: unknown; lost: boolean } {
-    if (this.lines.plain && !names(key, v, '\\u0001')) return { v, lost: false }
+    if (this.lines.plain && !names(key, v)) return { v, lost: false }
     const m = this.decoder(gone), out = mapProp(sheet, key, v, m)
     return { v: out, lost: m.lost > 0 }
   }
@@ -275,11 +367,12 @@ export class Codec {
       for (const [f, a] of [['cols', 'w'], ['rows', 'h']] as const) if (s[f]) out[f] = Object.fromEntries(Object.entries(s[f]).map(([k, v]) => [this.sizeKey(s.id, a + k).slice(1), v]))
     } else if (s.kind === 'table' && s.cells) out.cells = Object.fromEntries(Object.entries(s.cells).map(([k, c]) => [k, kept('over', k, c)]))
     for (const k of Object.keys(out)) if (SHEET_FIELDS[fieldOf(k)] === 'address') out[k] = kept('prop', k, out[k])
+    if (s.kind === 'table' && s.columns.some((c) => c.formula)) out.columns = s.columns.map((c) => (c.formula ? { ...c, formula: kept('prop', formulaKey(c.id), c.formula) } : c))
     return out as unknown as T
   }
   decSheet<T extends Sheet>(s: T, gone?: (key: string) => LineRun[]): { sheet: T; lost: Array<['cell' | 'over' | 'prop', string, unknown]> } {
     const lost: Array<['cell' | 'over' | 'prop', string, unknown]> = []
-    if (this.lines.plain && !Object.values((s as { cells?: Record<string, object> }).cells ?? {}).some((c) => c && CELL_FIELDS.some((f) => (c as Record<string, unknown>)[f]?.toString()[0] === MARK))) return { sheet: s, lost }
+    if (this.lines.plain && s.kind === 'canvas' && !names('validations', s.validations) && !Object.values((s as { cells?: Record<string, object> }).cells ?? {}).some((c) => c && CELL_FIELDS.some((f) => (c as Record<string, unknown>)[f]?.toString()[0] === MARK))) return { sheet: s, lost }
     const out = { ...s } as Record<string, unknown>
     if (s.kind === 'canvas' || s.kind === 'table') {
       const cells: Record<string, unknown> = {}
@@ -303,6 +396,12 @@ export class Codec {
       if (d.v === undefined) delete out[k]; else out[k] = d.v
       if (d.lost) lost.push(['prop', k, v])
     }
+    if (s.kind === 'table' && s.columns.some((c) => c.formula)) out.columns = s.columns.map((c) => {
+      if (!c.formula) return c
+      const d = this.decProp(s.id, formulaKey(c.id), c.formula)
+      if (d.lost) lost.push(['prop', formulaKey(c.id), c.formula])
+      return { ...c, formula: d.v as string }
+    })
     return { sheet: out as unknown as T, lost }
   }
 

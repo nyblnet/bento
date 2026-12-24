@@ -21,6 +21,7 @@
 // miss), a part of a table that does not exist is #REF!.
 
 import { colToLetters, mapStructured, quoteSheet } from './a1.ts'
+import { columnWords } from './colnames.ts'
 import type { DashDoc, TableSheet } from './model.ts'
 import { hasTotals, tableRows, type Judged } from './placement.ts'
 
@@ -31,11 +32,11 @@ const ITEMS: Record<string, Item> = {
   '#data': 'data', '#headers': 'headers', '#totals': 'totals', '#all': 'all', '#this row': 'thisrow',
 }
 
-/** `[Amount]` → `Amount`; `Amount` → `Amount`. Excel escapes `]` as `']`. */
+/** `[Amount]` → `Amount`; `Amount` → `Amount`. Excel escapes `]` as `']`; before any other letter a `'` is one (`It's`). */
 const unbracket = (s: string): string => {
   const t = s.trim()
   const inner = t.startsWith('[') && t.endsWith(']') ? t.slice(1, -1) : t
-  return inner.replace(/'(.)/g, '$1').trim()
+  return inner.replace(/'(['[\]#@])/g, '$1').trim()
 }
 
 /** Split on commas at bracket depth zero. */
@@ -44,7 +45,8 @@ function topLevel(spec: string): string[] {
   let depth = 0
   let start = 0
   for (let i = 0; i < spec.length; i++) {
-    if (spec[i] === '[') depth++
+    if (spec[i] === "'") i++
+    else if (spec[i] === '[') depth++
     else if (spec[i] === ']') depth--
     else if (spec[i] === ',' && depth === 0) { out.push(spec.slice(start, i)); start = i + 1 }
   }
@@ -65,19 +67,19 @@ export function parseSpec(raw: string): Spec | null {
     const item = ITEMS[spec.toLowerCase()]
     return item ? { item } : null
   }
-  if (!spec.startsWith('[')) return { item: 'data', from: spec, to: spec }
+  if (!spec.startsWith('[')) return { item: 'data', from: unbracket(spec), to: unbracket(spec) }
   let item: Item = 'data'
   let from: string | undefined
   let to: string | undefined
   for (const part of topLevel(spec)) {
     const inner = unbracket(part.includes(']:[') ? part.slice(0, part.indexOf(']:[') + 1) : part)
-    if (inner.startsWith('#')) {
+    if (inner.startsWith('#') && !part.startsWith("['")) {
       const it = ITEMS[inner.toLowerCase()]
       if (!it) return null
       item = it
       continue
     }
-    if (inner.startsWith('@')) { item = 'thisrow'; from = to = unbracket(inner.slice(1)); continue }
+    if (inner.startsWith('@') && !part.startsWith("['")) { item = 'thisrow'; from = to = unbracket(inner.slice(1)); continue }
     if (part.includes(']:[')) {
       const at = part.indexOf(']:[')
       from = unbracket(part.slice(0, at + 1))
@@ -87,6 +89,28 @@ export function parseSpec(raw: string): Spec | null {
     }
   }
   return { item, from, to }
+}
+
+/** The text inside the brackets with each column put through `to`, which is told where it stands: alone
+ *  (`Amount`), after an `@`, or in brackets of its own. The rest stays as it is. */
+export function mapSpec(raw: string, to: (name: string, where: '' | '@' | '[', text: string) => string): string {
+  const spec = raw.trim()
+  if (!spec || spec.startsWith('#')) return raw
+  const own = (s: string): boolean => s.startsWith('[') && s.endsWith(']')
+  if (spec.startsWith('@')) { const x = spec.slice(1).trim(); return x ? `@${to(unbracket(x), '@', x)}` : raw }
+  if (!own(spec) && !spec.startsWith('[')) return to(unbracket(spec), '', spec)
+  let out = '', depth = 0, start = 0
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === "'") { if (!depth) out += raw.slice(i, i + 2); i++; continue }
+    if (raw[i] === '[' && depth++ === 0) { start = i + 1; continue }
+    if (raw[i] === ']' && --depth === 0) {
+      const x = raw.slice(start, i), t = x.trim(), at = t.startsWith('@')
+      out += t.startsWith('#') || !t ? `[${x}]` : `[${at ? '@' : ''}${to(unbracket(at ? t.slice(1) : t), '[', x)}]`
+      continue
+    }
+    if (!depth) out += raw[i]
+  }
+  return depth ? raw : out
 }
 
 /** Where every table lives, for one recalculation. */
@@ -129,8 +153,7 @@ export function resolveStructured(idx: TableIndex, table: string, rawSpec: strin
   const t = hit.table
   const spec = parseSpec(rawSpec)
   if (!spec) return '#REF!'
-  const colIndex = (name: string | undefined): number =>
-    name === undefined ? -1 : t.columns.findIndex((c) => c.name.toLowerCase() === name.toLowerCase() || c.id === name)
+  const words = columnWords(t.columns), colIndex = (name: string | undefined): number => (name === undefined ? -1 : words.get(name.toLowerCase()) ?? -1)
   let c0 = 0
   let c1 = t.columns.length - 1
   if (spec.from !== undefined) {

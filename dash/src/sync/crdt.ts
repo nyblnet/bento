@@ -120,8 +120,9 @@
 // `setSheetProps` refuses `undefined` on purpose — and the CRDT must be able
 // to.)
 
-import { mapRefs, renameSheetRefs, sheetQualifiers } from '../a1.ts'
-import { CELL_FIELDS, SHEET_FIELDS, fieldOf, type SheetNames } from '../addresses.ts'
+import { mapNames, mapRefs, renameSheetRefs, sheetQualifiers } from '../a1.ts'
+import { CELL_FIELDS, SHEET_FIELDS, fieldOf, formulaKey, readField, writeField, type ColumnNames, type SheetNames } from '../addresses.ts'
+import { columnWords, formulaNames, tableWord } from '../colnames.ts'
 import { applyCanvasShift, cutsOf, type CanvasShift } from '../gridshift.ts'
 import { applyPatch, readCell, type Patch } from '../store.ts'
 import { applyHide, outlineOf } from '../outline.ts'
@@ -1261,7 +1262,8 @@ export class DashSync {
     this.priors = new Map()
     this.wholes = new Set()
     this.healed.clear()
-    this.named = patches.some((p) => isName(p) || p.op === 'setSheet' || p.op === 'reorderSheets') ? this.names() : null
+    this.named = patches.some((p) => isName(p) || p.op === 'setSheet' || p.op === 'reorderSheets' || ofColumns(p)) ? this.names() : null
+    this.after = columnsAfter(doc, patches)
     this.renamed = this.naming(patches, attic)
     this.newNames = this.renamed.flatMap((s) => (s.back ? [] : [s.id]))
     this.asNow(patches)
@@ -1287,6 +1289,7 @@ export class DashSync {
       this.cmBatch = null
       this.namesSeen = undefined
       this.renamed = null
+      this.after = null
       this.prior = null
       this.gives.clear()
       this.undoing = false
@@ -1296,26 +1299,46 @@ export class DashSync {
   /** A tab given a name that another has gets the next one that is free, and has it for good: what becomes of
    *  the other says nothing about it. (Two at the same moment: `apart`.) */
   private free(doc: DashDoc, patches: Patch[]): void {
-    if (!patches.some(isName)) return
-    const low = (n: unknown): string => String(n).toLowerCase(), by = new Map(doc.sheets.map((s) => [s.id, low(s.name)]))
+    if (patches.some((p) => p.op === 'setColumn' && 'name' in p.patch)) this.freeColumns(doc, patches)
+    const low = (n: unknown): string => String(n).toLowerCase(), by = new Map(doc.sheets.map((s) => [s.id, low(s.name)])), named = new Set<string>()
+    const of = (p: Patch): [string, string | null] | null => (isName(p) ? [p.sheet, p.props.name as string] : p.op === 'setSheet' && !(p as { und?: boolean }).und ? [p.id, p.sheet ? String(p.sheet.name) : null] : null)
+    // (what there is in the end counts: another may be going, or getting a name of its own, in this very commit)
+    for (const p of patches) { const x = of(p); if (!x) continue; if (x[1] === null) by.delete(x[0]); else { by.set(x[0], low(x[1])); named.add(x[0]) } }
+    if (!named.size || new Set(by.values()).size === by.size) return
+    const taken = new Set([...by].flatMap(([id, n]) => (named.has(id) ? [] : [n])))
     patches.forEach((p, i) => {
-      if (p.op === 'setSheet') { if (!p.sheet) by.delete(p.id); else by.set(p.id, low(p.sheet.name)) }
-      if (!isName(p) || !by.has(p.sheet)) return
-      by.delete(p.sheet)
-      const taken = new Set(by.values()), name = p.props.name as string
-      let to = name
-      for (let k = 2; taken.has(low(to)); k++) to = `${name} (${k})`
-      by.set(p.sheet, low(to))
-      if (to !== name) patches[i] = { ...p, props: { name: to } }
+      const x = of(p)
+      if (!x || x[1] === null || by.get(x[0]) !== low(x[1])) return
+      let to = x[1]
+      for (let k = 2; taken.has(low(to)); k++) to = `${x[1]} (${k})`
+      taken.add(low(to))
+      if (to !== x[1]) patches[i] = isName(p) ? { ...p, props: { name: to } } : { ...p, sheet: { ...(p as { sheet: Sheet }).sheet, name: to } } as Patch
     })
   }
+  /** A column too, with a figure after it, as in Excel: "Amount2". Taken is also a defined
+   *  name that a formula of the dataset uses: it would mean the column from now on. */
+  private freeColumns(doc: DashDoc, patches: Patch[]): void {
+    patches.forEach((p, i) => {
+      if (p.op !== 'setColumn' || typeof p.patch.name !== 'string') return
+      const t = tableOf(doc, p.sheet), me = t?.columns.find((c) => c.id === p.col), name = p.patch.name.trim(), low = name.toLowerCase()
+      if (!t || !me || low === me.name.trim().toLowerCase()) return
+      const cols = columnsAfter(doc, patches.slice(0, i))?.get(t.id)?.columns ?? t.columns, taken = new Set(cols.filter((c) => c.id !== p.col).map((c) => c.name.trim().toLowerCase()))
+      const names = new Set(Object.keys(doc.names ?? {}).map((n) => n.toLowerCase()))
+      if (names.size) for (const c of Object.values(t.cells ?? {})) if (typeof c?.f === 'string') mapNames(c.f, (w) => { const k = w.toLowerCase(); if (names.has(k) && !cols.some((x) => x.id.toLowerCase() === k)) taken.add(k); return w })
+      let to = name
+      for (let k = 2; taken.has(to.toLowerCase()); k++) to = `${name}${k}`
+      if (to !== name) patches[i] = { ...p, patch: { ...p.patch, name: to } }
+    })
+  }
+  /** the columns of datasets as this commit leaves them */
+  private after: Map<string, Pick<Named, 'columns' | 'tableName'>> | null = null
   /** the names that a commit gives, or shows again */
   private naming(patches: Patch[], attic: Record<string, Sheet>): Coming[] {
     return patches.flatMap((p): Coming[] => {
       if (isName(p)) return [{ id: p.sheet, name: p.props.name as string }]
       if (p.op !== 'setSheet' || !p.sheet) return []
-      if (!(p as { und?: boolean }).und) return [{ id: p.id, name: p.sheet.name, kind: p.sheet.kind, put: true }]
-      return attic[p.id] ? [{ id: p.id, name: this.called(attic[p.id]), kind: attic[p.id].kind, put: true, back: true }] : [] // (under the name it has)
+      if (!(p as { und?: boolean }).und) return [{ ...tableIn(p.sheet), id: p.id, name: p.sheet.name, kind: p.sheet.kind, put: true }]
+      return attic[p.id] ? [{ ...tableIn(attic[p.id]), id: p.id, name: this.called(attic[p.id]), kind: attic[p.id].kind, put: true, back: true }] : [] // (under the name it has)
     })
   }
   /** who had which name before this commit, when it changes that */
@@ -1332,9 +1355,9 @@ export class DashSync {
     for (const at of [...this.loose]) {
       const i = at.indexOf(' '), node = at.slice(0, i), key = at.slice(i + 1), lost = this.lost[node]?.[key]
       if (lost === undefined || !isLoose(lost)) { this.loose.delete(at); continue }
-      const found = looseIn(lost).some((n) => names.id(n) !== undefined && !off.has(names.id(n)!) && names.name(names.id(n)!) !== undefined)
-      if (!found) continue
-      const kind = this.kindOf(node, key), self = this.self(node), s = doc.sheets.find((x) => x.id === self)
+      const kind = this.kindOf(node, key), self = this.self(node)
+      if (!cx.binds(lost, key === 'steps' ? names.from!(self) ?? '' : self, (id) => off.has(id))) continue
+      const s = doc.sheets.find((x) => x.id === self)
       if (kind === 'name') {
         const k = key.slice('names.'.length), d = doc.names?.[k], e = d && cx.encName(d)
         if (!d) { this.loose.delete(at); continue }
@@ -1347,12 +1370,19 @@ export class DashSync {
         const row = node[0] === 'r', a1 = row ? `${keyCol(key)}:${nodeTail(node)}` : cx.addr(self, cvAddr(key)), c = a1 === null ? undefined : (s as { cells?: Record<string, object> }).cells?.[a1]
         if (!c) { this.loose.delete(at); continue }
         // (the text says a place in that sheet as it is; what else is known of it goes along)
-        const e = cx.encCell(c, self, Object.fromEntries(Object.entries(lost as LostCell).map(([f, l]) => [f, l!.filter(([, [on]]) => on[0] !== LOOSE || names.name(names.id(on.slice(1)) ?? '') === undefined)])))
+        const e = cx.encCell(c, self, Object.fromEntries(Object.entries(lost as LostCell).map(([f, l]) => [f, cx.unbound(l!)])))
         this.note(node, key, cx.decCell(e, self).lost)
         const base = this.stamp(), o = (row ? { ...base, op: 'ovr', sh: self, keys: [a1!], v: [e], m: [1] } : { ...base, op: 'cvc', sh: self, keys: [cvAddr(key)], v: [e], m: [1] }) as Op
         this.setReg(node, key, [o.l, o.a])
         const named = [...blocksIn(o)].filter((b) => this.blocks.has(b))
         ops.push(named.length ? { ...o, b: named } : o)
+      } else if (kind === 'prop' && s) {
+        const v = readField(s, key), col = key.startsWith('formula:'), n = col ? colNode(self, key.slice(8)) : node, k = col ? 'formula' : key
+        if (v === undefined) { this.loose.delete(at); continue }
+        const e = cx.encProp(self, key, v), o: SetOp = { ...this.stamp(), op: 'set', n, k, v: clone(e) }
+        this.note(node, key, cx.decProp(self, key, e).lost ? e : undefined)
+        this.setReg(n, k, [o.l, o.a])
+        ops.push(o)
       } else this.loose.delete(at)
     }
   }
@@ -1911,6 +1941,7 @@ export class DashSync {
    *  type rewrote: the new type alone left everybody else's as they were. */
   private mintColumn(sh: string, column: Column, data: ColumnData | undefined, ord: string, push: <T extends Op>(o: T) => T): void {
     const n = colNode(sh, column.id)
+    this.wrote.add(`${n} formula`)
     const o = push<InsOp>({
       ...this.stamp(), op: 'ins', n, ord, node: clone(column),
       // `pack` is an author-chosen archive encoding that cannot be written
@@ -2222,12 +2253,12 @@ export class DashSync {
     // names a row somebody else put in, and that has not arrived
     const wait = op.b?.find((b) => !this.blocks.has(b))
     if (wait !== undefined) { this.pend(blockNode(wait), op); return }
-    if ((op.op === 'set' ? op.k === 'name' : op.op === 'ins' || op.op === 'del' || op.op === 'und' || op.op === 'ord') && (op as { n?: string }).n?.[0] === 's') {
+    if ((op.op === 'set' ? op.k === 'name' || op.k === 'tableName' : op.op === 'ins' || op.op === 'del' || op.op === 'und' || op.op === 'ord') && /^[sc]/.test((op as { n?: string }).n ?? '')) {
       // it may change which sheet has a name; what waits for the sheet comes after that
       const old = this.names(), later = this.later
       this.later = []
       // (a sheet that this puts in was read by the names as they are with it)
-      try { this.takeEffect(doc, op, res); this.rename(doc, old, op.op === 'ins' ? new Set([op.n]) : undefined) } finally {
+      try { this.takeEffect(doc, op, res); this.rename(doc, old, op.op === 'ins' && op.n[0] === 's' ? new Set([op.n]) : undefined) } finally {
         const l = this.later
         this.later = later
         for (const f of l) f()
@@ -2402,7 +2433,7 @@ export class DashSync {
     let target: Record<string, unknown> | undefined
     if (node[0] === 's') target = sheet as unknown as Record<string, unknown>
     else {
-      if (sheet.kind !== 'table') return
+      if (sheet.kind !== 'table') { this.pend(node, op); return } // (it is a spreadsheet by now, and may be a dataset again)
       target = sheet.columns.find((c) => c.id === nodeTail(node)) as unknown as Record<string, unknown> | undefined
       if (!target) { this.pend(node, op); return }
     }
@@ -3371,7 +3402,7 @@ export class DashSync {
       const t = this.tombs[node]
       // (somebody has renamed it since: its formulas are read by the name it will have)
       const since = this.reg(node, 'name'), had = doc.sheets.find((s) => s.id === raw.id), called = since && regNewer(since, stamp) ? this.stash[node]?.name?.v ?? (had && this.called(had)) : undefined
-      this.coming = [{ id: raw.id, name: typeof called === 'string' ? called : raw.name, kind: raw.kind, put: !t || newer(op.l, op.a, t), r: typeof called === 'string' ? since! : stamp }]
+      this.coming = [{ ...tableIn(raw), id: raw.id, name: typeof called === 'string' ? called : raw.name, kind: raw.kind, put: !t || newer(op.l, op.a, t), r: typeof called === 'string' ? since! : stamp }]
       const e = this.sheetIn(raw, stamp)
       this.coming = []
       op = { ...op, node: e.sheet }
@@ -3445,7 +3476,7 @@ export class DashSync {
       this.drainSheet(doc, src.id)
     } else {
       const sheet = host!
-      const src = op.node as Column
+      const src = typeof (op.node as Column).formula === 'string' ? { ...op.node, formula: this.inward(node, 'formula', (op.node as Column).formula) } as Column : op.node as Column
       const existing = sheet.columns.find((c) => c.id === src.id)
       if (existing) {
         this.assignNode(existing as unknown as Record<string, unknown>, src as unknown as Record<string, unknown>, node, stamp, ['id'])
@@ -3760,7 +3791,13 @@ export class DashSync {
 
   /** rebuild sheet and column order from pos registers (rows are maintained
    *  incrementally by the RGA — a global row sort would be O(rows) per op) */
-  private rematerialize(doc: DashDoc): void {
+  private rematerialize(doc: DashDoc, named = false): void {
+    // (of two columns with one name the first is meant by it: colnames.ts)
+    const old = !named && doc.sheets.some((s) => s.kind === 'table' && new Set(s.columns.map((c) => String(c.name).trim().toLowerCase())).size < s.columns.length) ? this.names() : null
+    this.reorder(doc)
+    if (old) this.rename(doc, old)
+  }
+  private reorder(doc: DashDoc): void {
     const ord = (n: string) => (this.pos[n] ? this.pos[n].o : '')
     const cmp = (x: string, y: string) => {
       const a = ord(x)
@@ -3873,7 +3910,7 @@ export class DashSync {
       if (rstate.regs?.[n]?.name) this.setReg(n, 'name', clone(rstate.regs[n].name))
       res.changed = res.structure = true
     }
-    this.coming = rdoc.sheets.filter((s) => !doc.sheets.some((x) => x.id === s.id && (x.kind === s.kind || !rebirths.includes(shNode(s.id))))).map((s) => ({ id: s.id, name: ((x) => (x ? this.called(x) : s.name))(doc.sheets.find((x) => x.id === s.id)), kind: s.kind, ...(doc.sheets.some((x) => x.id === s.id) ? {} : { r: nameOf(rstate, shNode(s.id)) }) }))
+    this.coming = rdoc.sheets.filter((s) => !doc.sheets.some((x) => x.id === s.id && (x.kind === s.kind || !rebirths.includes(shNode(s.id))))).map((s) => ({ ...tableIn(s), id: s.id, name: ((x) => (x ? this.called(x) : s.name))(doc.sheets.find((x) => x.id === s.id)), kind: s.kind, ...(doc.sheets.some((x) => x.id === s.id) ? {} : { r: nameOf(rstate, shNode(s.id)) }) }))
     this.rename(doc, old)
     const mid = this.names()
     rdoc = theirs.inFrameOf(this, mid)
@@ -3903,7 +3940,7 @@ export class DashSync {
       if (s.kind !== 'table') continue
       const rsheet = rById.get(s.id)
       const rt = rsheet && rsheet.kind === 'table' ? rsheet : undefined
-      this.mergeColumns(doc, s, rt, res)
+      this.mergeColumns(doc, s, rt, res, (n) => theirs.take(this, n, 'formula'))
       this.mergeRows(doc, s, rt, res, mixed.has(s.id))
     }
 
@@ -3915,7 +3952,12 @@ export class DashSync {
       if (!src || !dst) continue
       if (came.includes(id)) continue
       this.assignNode(dst, src, id, this.births[id], id[0] !== 's' ? ['id'] : dst.kind === 'canvas' ? [...SHEET_STRUCTURAL, 'cols', 'rows'] : SHEET_STRUCTURAL)
-      if (id[0] === 's') theirs.takeProps(this, id, (k) => this.said(id, k))
+      // (its columns are assigned with it, but for what was set on one since)
+      if (id[0] === 's' && dst.kind === 'table') for (const c of dst.columns as Column[]) {
+        const rc = (src.columns as Column[]).find((x) => x.id === c.id), n = colNode(nodeSheet(id), c.id), b = this.births[n]
+        if (rc && !(b && regNewer(b, this.births[id]))) this.assignNode(c as unknown as Record<string, unknown>, rc as unknown as Record<string, unknown>, n, this.births[id], ['id'])
+      }
+      if (id[0] === 's') theirs.takeProps(this, id, (k) => (k.startsWith('formula:') ? this.said(colNode(nodeSheet(id), k.slice(8)), 'formula') : this.said(id, k)))
       res.changed = true
       if (id[0] === 's') res.structure = true
     }
@@ -3944,6 +3986,8 @@ export class DashSync {
         if (node !== DOC_NODE) {
           const b = this.births[node]
           if (b && !regNewer(rr, b)) continue // superseded by a whole-node assignment
+          const sb = node[0] === 'c' && !isCmNode(node) ? this.births[shNode(nodeSheet(node))] : undefined
+          if (sb && !regNewer(rr, sb)) continue // …and a column of a sheet that was put in again (`applySet`)
         }
         if (node[0] === 'r') { this.mergeCellReg(doc, rdoc, theirs, rstate, node, key, rr); continue }
         if (isCmNode(node)) {
@@ -3996,7 +4040,7 @@ export class DashSync {
     for (const ps of Object.values(rstate.pending ?? {})) for (const op of ps) this.applyEffect(doc, clone(op), res)
     this.reconcileParked(doc)
     if (reconcileComments(this, doc)) res.changed = true
-    if (res.structure) this.rematerialize(doc)
+    if (res.structure) this.rematerialize(doc, true)
     this.hideNow(doc)
     this.rename(doc, mid)
     this.unparkAll(doc, res)
@@ -4092,7 +4136,7 @@ export class DashSync {
     }
   }
 
-  private mergeColumns(doc: DashDoc, sheet: TableSheet, rsheet: TableSheet | undefined, res: ApplyResult): void {
+  private mergeColumns(doc: DashDoc, sheet: TableSheet, rsheet: TableSheet | undefined, res: ApplyResult, took: (node: string) => void): void {
     for (let i = sheet.columns.length - 1; i >= 0; i--) {
       const n = colNode(sheet.id, sheet.columns[i].id)
       if (!this.dead(n)) continue
@@ -4106,6 +4150,7 @@ export class DashSync {
       if (this.dead(colNode(sheet.id, rc.id))) continue
       if (sheet.columns.some((c) => c.id === rc.id)) continue
       sheet.columns.push(clone(rc))
+      took(colNode(sheet.id, rc.id))
       const rd = rsheet.data[rc.id]
       if (rd) sheet.data[rc.id] = alignColumnData(rd, rleExpand(rsheet.rids), myRids)
       res.changed = res.structure = true
@@ -4180,7 +4225,7 @@ export class DashSync {
   /** Which sheet has which name (docs/dash-collab.md §6.9c, rule 6): as this commit leaves them, the
    *  visible ones in tab order, then the deleted ones. */
   private names(): SheetNames {
-    const by = new Map<string, Coming>(this.doc.sheets.map((s) => [s.id, { id: s.id, name: this.called(s), kind: s.kind }]))
+    const by = new Map<string, Coming>(this.doc.sheets.map((s) => [s.id, { ...tableIn(s), ...this.after?.get(s.id), id: s.id, name: this.called(s), kind: s.kind }]))
     for (const s of this.coming) by.set(s.id, { ...by.get(s.id), ...s, kind: s.kind ?? by.get(s.id)?.kind })
     this.renamed?.forEach((s, i) => by.set(s.id, { ...by.get(s.id), ...s, kind: s.kind ?? by.get(s.id)?.kind, ...(s.back ? {} : { r: [later(i), ''] as Reg }) })) // (a new name is later than all there is)
     const all = [...by.values()].map((s) => ({ ...s, shown: !!s.put || !this.hidden(s.id), r: s.r ?? this.auth(shNode(s.id), 'name') }))
@@ -4223,15 +4268,15 @@ export class DashSync {
     for (const s of doc.sheets) { const n = old.name(s.id); if (n !== undefined && n !== now.name(s.id)) this.former.set(n.toLowerCase(), s.id) }
     const a = new Codec(this.lines, old), b = new Codec(this.lines, now), turn = turned(old, now, this.strays ??= strays(doc, old)), says = turn.says
     // (in what was written just now a name that no sheet has is one from before)
-    const past = (f: unknown): boolean => typeof f === 'string' && f.indexOf('!') >= 0 && sheetQualifiers(f).some((q) => now.id(q.sheet) === undefined && old.id(q.sheet) !== undefined)
+    const past = (f: unknown, self: string): boolean => typeof f === 'string' && ((f.indexOf('!') >= 0 && sheetQualifiers(f).some((q) => now.id(q.sheet) === undefined && old.id(q.sheet) !== undefined)) || (turn.tables.size > 0 && a.formerly(b, f, self)))
     const cell = (node: string, key: string, self: string, c: object): object => {
       const lost = this.lost[node]?.[key] as LostCell | undefined, mine = !!wrote?.size && wrote.has(`${node} ${key}`), r = c as Record<string, unknown>
-      if (!CELL_FIELDS.some((f) => (mine ? past(r[f]) : says(r[f]))) && (mine || !lost || !about(lost, self, turn.ids, turn.names))) return c
+      if (!CELL_FIELDS.some((f) => (mine ? past(r[f], self) : says(r[f]) || (turn.tables.has(self) && typeof r[f] === 'string'))) && (mine || !lost || !about(lost, self, turn.ids, turn.names))) return c
       let out = r, left: LostCell | undefined
       for (const f of CELL_FIELDS) {
         const v = r[f]
         if (typeof v !== 'string') continue
-        const from = !mine || past(v) ? a : b, d = from.retext(b, v, self, lost?.[f])
+        const from = !mine || past(v, self) ? a : b, d = from.retext(b, v, self, lost?.[f])
         if (d.text !== v) out = { ...out, [f]: d.text }
         if (d.lost.length) (left ??= {})[f] = d.lost
       }
@@ -4241,11 +4286,14 @@ export class DashSync {
     for (const s of doc.sheets) {
       const n = shNode(s.id)
       if (wrote?.has(n)) continue
-      const rules = (s as { validations?: unknown }).validations, known = this.lost[n]?.validations, mine = wrote?.has(`${n} validations`) ?? false
-      if (Array.isArray(rules) && rules.some((e) => { const f = (e as { rule?: { formula?: unknown } } | null)?.rule?.formula; return mine ? past(f) : says(f) }) || (known !== undefined && !mine)) {
-        const e = known ?? a.encProp(s.id, 'validations', rules), d = b.decProp(s.id, 'validations', e)
-        writeKey(s as unknown as Record<string, unknown>, 'validations', d.v === undefined ? undefined : clone(d.v))
-        this.note(n, 'validations', d.lost ? e : undefined)
+      for (const key of ['validations', ...(s.kind === 'table' ? ['condfmt', 'steps', ...s.columns.flatMap((c) => (c.formula ? [formulaKey(c.id)] : []))] : [])]) {
+        const v = readField(s, key), known = this.lost[n]?.[key], mine = wrote?.has(key.startsWith('formula:') ? `${colNode(s.id, key.slice(8))} formula` : `${n} ${key}`) ?? false
+        if (v === undefined && known === undefined) continue
+        const on = key === 'steps' ? now.from!(s.id) ?? '' : key === 'validations' ? '' : s.id
+        if (known !== undefined ? mine : mine ? !JSON.stringify(v).includes('!') || !(v as unknown[]).some?.((e) => past((e as { rule?: { formula?: unknown } } | null)?.rule?.formula, s.id)) : !turn.tables.has(on) && !(key === 'validations' && Array.isArray(v) && v.some((e) => says((e as { rule?: { formula?: unknown } } | null)?.rule?.formula)))) continue
+        const e = known ?? a.encProp(s.id, key, v), d = b.decProp(s.id, key, e)
+        if (d.v !== v) writeField(s, key, d.v === undefined ? undefined : clone(d.v))
+        this.note(n, key, d.lost ? e : undefined)
       }
       if (s.kind === 'canvas') {
         // (each formula that says one of the names, and each of which something is known about one of the sheets)
@@ -4261,7 +4309,7 @@ export class DashSync {
     }
     for (const [k, d] of Object.entries(doc.names ?? {})) {
       const key = `names.${k}`, known = this.lost[DOC_NODE]?.[key], mine = wrote?.has(`${DOC_NODE} ${key}`) ?? false
-      if (!d || typeof d !== 'object' || !(mine ? past(d.ref) : says(d.ref) || known !== undefined)) continue
+      if (!d || typeof d !== 'object' || !(mine ? past(d.ref, '') : says(d.ref) || known !== undefined)) continue
       const e = known ?? a.encName(d), x = b.decName(e)
       if (!same(x.v, d)) doc.names = { ...doc.names, [k]: x.v as NonNullable<DashDoc['names']>[string] }
       this.note(DOC_NODE, key, x.lost ? e : undefined)
@@ -4287,12 +4335,14 @@ export class DashSync {
   types(on: boolean): void { this.typing = on ? this.typing ?? this.names() : null }
   private nowOf(some: Patch[], patches: Patch[], older: boolean): void {
     const now = this.names(), cx = new Codec(this.lines, now)
-    const off = (f: unknown): boolean => typeof f === 'string' && f.indexOf('!') >= 0 && (OWN_WAY.test(f) || namedIn(f).some((q) => { const id = now.id(q); return id === undefined || now.name(id) !== q || (typed(q) ?? id) !== id }))
+    const off = (f: unknown, self = ''): boolean => typeof f === 'string' && (f.indexOf('[') >= 0 || !!now.columns!(self) || (f.indexOf('!') >= 0 && (OWN_WAY.test(f) || namedIn(f).some((q) => { const id = now.id(q); return id === undefined || now.name(id) !== q || (typed(q) ?? id) !== id }))))
     // (somebody is typing: the names are those there were when they began, whatever a colleague renamed since)
     const typed = (n: string): string | undefined => { const id = older ? undefined : this.typing?.id(n); return id !== undefined && now.name(id) !== undefined ? id : undefined }
-    const was: SheetNames = { id: (n) => typed(n) ?? now.id(n) ?? (older ? now.gone!(n) ?? this.former.get(n.toLowerCase()) : undefined), name: () => undefined, flat: now.flat }, before = new Codec(this.lines, was)
+    const was: SheetNames = { id: (n) => typed(n) ?? now.id(n) ?? (older ? now.gone!(n) ?? this.former.get(n.toLowerCase()) : undefined), name: () => undefined, flat: now.flat, from: now.from, word: now.word,
+      table: (w) => { const id = older ? undefined : this.typing?.table!(w); return id !== undefined && now.word!(id) !== undefined ? id : now.table!(w) },
+      columns: (id) => { const n = now.columns!(id), t = older ? undefined : this.typing?.columns!(id); return n && t ? { ...n, at: (w) => { const c = t.at(w); return c !== undefined && n.name(c) !== undefined ? c : n.at(w) } } : n } }, before = new Codec(this.lines, was)
     const cell = <T extends object>(c: T, node: string, key: string, on: string): T => {
-      if (!c || typeof c !== 'object' || !CELL_FIELDS.some((f) => off((c as Record<string, unknown>)[f]))) return c
+      if (!c || typeof c !== 'object' || !CELL_FIELDS.some((f) => off((c as Record<string, unknown>)[f], on))) return c
       // (a step's formula that named no sheet does not mean the one that was called that in between)
       const none = looseIn(this.prior?.get(`${node} ${key}`)), by = none.length ? new Codec(this.lines, { ...was, id: (n) => now.id(n) ?? (none.includes(n) ? undefined : was.id(n)) }) : before
       const d = by.recell(cx, c, on)
@@ -4306,7 +4356,16 @@ export class DashSync {
     }
     some.forEach((p, k) => {
       const i = some.length === patches.length ? k : patches.indexOf(p)
-      if (p.op === 'setCanvasCells') { const n = shNode(p.sheet); for (const [k, c] of Object.entries(p.cells)) if (c) { const x = cell(c, n, cvKey(cx.key(p.sheet, k)), p.sheet); if (x !== c) (patches[i] as typeof p).cells = { ...(patches[i] as typeof p).cells, [k]: x } } }
+      const prop = (sh: string, k: string, v: unknown): unknown => {
+        if (v === undefined || !['validations', 'condfmt', 'steps', 'formula:'].includes(fieldOf(k))) return v
+        const e = before.encProp(sh, k, v), d = cx.decProp(sh, k, e)
+        if (d.lost && !same(d.v, v)) this.asked(shNode(sh), k, e)
+        return d.v
+      }
+      if (p.op === 'setColumn' && typeof p.patch.formula === 'string') patches[i] = { ...p, patch: { ...p.patch, formula: prop(p.sheet, formulaKey(p.col), p.patch.formula) } }
+      else if (p.op === 'addColumn' && typeof p.column.formula === 'string') patches[i] = { ...p, column: { ...p.column, formula: prop(p.sheet, formulaKey(p.column.id), p.column.formula) as string } }
+      else if (p.op === 'setSheetProps' && !('name' in p.props)) patches[i] = { ...p, props: Object.fromEntries(Object.entries(p.props).map(([k, v]) => [k, prop(p.sheet, k, v)])) }
+      else if (p.op === 'setCanvasCells') { const n = shNode(p.sheet); for (const [k, c] of Object.entries(p.cells)) if (c) { const x = cell(c, n, cvKey(cx.key(p.sheet, k)), p.sheet); if (x !== c) (patches[i] as typeof p).cells = { ...(patches[i] as typeof p).cells, [k]: x } } }
       else if (p.op === 'setOverrides') (patches[i] as typeof p).v = p.v.map((c, j) => (c ? cell(c, rowNode(p.sheet, Number(p.keys[j].slice(p.keys[j].indexOf(':') + 1))), oKey(p.keys[j].slice(0, p.keys[j].indexOf(':'))), p.sheet) : c))
       else if (p.op === 'setSheet' && p.sheet && !(p as { und?: boolean }).und && 'cells' in p.sheet && p.sheet.cells) {
         const cells = p.sheet.cells as Record<string, object>, next: Record<string, object> = {}
@@ -4327,24 +4386,79 @@ export class DashSync {
     })
   }
   /** A step's formulas say what the sheets were called when it was made (`then`: after it). */
-  private renameStep(patches: Patch[], then: Array<[string, string, boolean?]> | undefined): Patch[] {
+  private renameStep(doc: DashDoc, patches: Patch[], m: Mark): Patch[] {
+    const then = m.names
     if (!then) return patches
     const own = new Map(patches.filter(isName).map((p) => [p.sheet, p.props.name as string])) // the step gives these back
     const back = new Map(patches.flatMap((p) => (p.op === 'setSheet' && p.sheet ? [[p.id, p.sheet.name] as const] : [])))
     const goes = new Set(patches.flatMap((p) => (p.op === 'setSheet' && !p.sheet ? [p.id] : [])))
-    const table = (l: Array<{ id: string; name: string; hidden: boolean; kind?: string }>): SheetNames => {
+    const table = (l: Array<Named & { hidden: boolean }>): SheetNames => {
       const all = l.filter((s) => !goes.has(s.id)).map((s) => ({ ...s, name: own.get(s.id) ?? s.name }))
       return owners(all.filter((s) => !s.hidden || back.has(s.id)), all.filter((s) => s.hidden && !back.has(s.id)))
     }
-    const l = then.map(([id, name, hidden]) => ({ id, name: back.get(id) ?? name, hidden: !!hidden }))
-    for (const [id, name] of back) if (!l.some((s) => s.id === id)) l.push({ id, name, hidden: false })
+    // (its datasets too, with the columns they had, and those that it puts back)
+    const put = new Map(patches.flatMap((p) => (p.op === 'setSheet' && p.sheet ? [[p.id, p.sheet] as const] : [])))
+    const cols = m.tables ?? new Map<string, Pick<Named, 'columns' | 'tableName'>>(), had = { sheets: [...cols].map(([id, c]) => ({ id, kind: 'table', ...c })) } as unknown as DashDoc, given = columnsAfter(had, patches)
+    const l: Array<Named & { hidden: boolean }> = then.map(([id, name, hidden]) => ({ ...(put.has(id) ? { kind: put.get(id)!.kind, ...tableIn(put.get(id)!) } : cols.has(id) ? { kind: 'table', ...cols.get(id), ...given?.get(id) } : {}), id, name: back.get(id) ?? name, hidden: !!hidden }))
+    for (const [id, name] of back) if (!l.some((s) => s.id === id)) l.push({ kind: put.get(id)!.kind, ...tableIn(put.get(id)!), id, name, hidden: false })
     // …and they are to say what the sheets will be called after this one, "(2)" and all
     const was = table(l), renamed = this.renamed
     this.renamed = this.naming(patches.filter((p) => !goes.has((p as { id?: string }).id ?? '')), this.attic)
+    this.after = columnsAfter(doc, patches)
     const after = this.names(), now: SheetNames = { ...after, name: (id) => (goes.has(id) ? undefined : after.name(id)) }
     this.renamed = renamed
+    this.after = null
+    if (turned(was, after, new Set()).tables.size) patches = this.reworded(patches, m, was, { ...was, table: after.table, word: after.word, columns: after.columns, from: after.from })
     if ([...was.all!.values()].every(([id, name]) => name === undefined || now.name(id) === name)) return patches
     return patches.map((p) => inFormulas(p, (f) => respelled(f, was, now)))
+  }
+  /** …with its datasets and columns under the names of now; a column that is gone is remembered (`asked`) */
+  private reworded(patches: Patch[], m: Mark, was: SheetNames, now: SheetNames): Patch[] {
+    const V = m.of === this ? this.linesAt(m.n) : this.lines, a = new Codec(V, was), b = new Codec(V, now)
+    const cell = <T,>(c: T, self: string, node: string, key: string): T => {
+      if (!c || typeof c !== 'object') return c
+      let out = c as Record<string, unknown>, left: LostCell | undefined
+      const had = this.prior?.get(`${node} ${key}`) as LostCell | undefined
+      for (const f of CELL_FIELDS) {
+        const v = out[f]
+        if (typeof v !== 'string') continue
+        const d = a.retext(b, v, self, undefined, false, undefined, true)
+        if (d.text !== v) out = { ...out, [f]: d.text }
+        const l = [...(had?.[f] ?? []).filter(([i]) => !d.lost.some(([j]) => i === j)), ...d.lost].sort((x, y) => x[0] - y[0])
+        if (l.length) (left ??= {})[f] = l
+      }
+      if (left && out !== c) this.asked(node, key, left)
+      return out as T
+    }
+    const over = (k: string, c: unknown, sh: string): unknown => cell(c, sh, rowNode(sh, Number(k.slice(k.indexOf(':') + 1))), oKey(k.slice(0, k.indexOf(':'))))
+    const all = <T,>(o: Record<string, T> | undefined, f: (k: string, v: T) => unknown): Record<string, T> => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k, f(k, v)])) as Record<string, T>
+    const prop = (sh: string, k: string, v: unknown): unknown => {
+      if (v === undefined || this.kindOf(shNode(sh), k) !== 'prop' || !['validations', 'condfmt', 'steps', 'formula:'].includes(fieldOf(k))) return v
+      const e = a.encProp(sh, k, v), d = b.decProp(sh, k, e)
+      if (d.lost && !same(d.v, v)) this.asked(shNode(sh), k, e)
+      return d.v
+    }
+    const formula = <T extends { formula?: unknown }>(sh: string, id: string, c: T): T => (typeof c.formula === 'string' ? { ...c, formula: prop(sh, formulaKey(id), c.formula) } : c)
+    return patches.map((p): Patch => {
+      switch (p.op) {
+        case 'setCanvasCells': return { ...p, cells: all(p.cells, (k, c) => cell(c, p.sheet, shNode(p.sheet), cvKey(a.key(p.sheet, k)))) }
+        case 'shiftCanvas': return p.restore ? { ...p, restore: all(p.restore, (k, c) => cell(c, p.sheet, shNode(p.sheet), cvKey(a.key(p.sheet, k)))) } : p
+        case 'setOverrides': return { ...p, v: p.v.map((c, i) => over(p.keys[i], c, p.sheet) as CellOverride) }
+        case 'insertRows': return p.overrides ? { ...p, overrides: all(p.overrides, (k, c) => over(k, c, p.sheet)) } : p
+        case 'addColumn': return { ...p, column: formula(p.sheet, p.column.id, p.column), ...(p.overrides ? { overrides: all(p.overrides, (k, c) => over(k, c, p.sheet)) } : {}) }
+        case 'setColumn': return { ...p, patch: formula(p.sheet, p.col, p.patch) }
+        case 'setSheetProps': return { ...p, props: all(p.props, (k, v) => prop(p.sheet, k, v)) }
+        case 'setDocProps': return p.props.names && typeof p.props.names === 'object' ? { ...p, props: { ...p.props, names: all(p.props.names as Record<string, unknown>, (_k, d) => b.decName(a.encName(d)).v) } } : p
+        case 'setSheet': {
+          if (!p.sheet || (p as { und?: boolean }).und) return p
+          const t = p.sheet as unknown as Record<string, unknown>, next = all(t, (k, v) => prop(p.id, k, v))
+          if (p.sheet.kind === 'canvas') next.cells = all(p.sheet.cells, (k, c) => cell(c, p.id, '', k))
+          else if (p.sheet.kind === 'table') { next.columns = p.sheet.columns.map((c) => formula(p.id, c.id, c)); if (p.sheet.cells) next.cells = all(p.sheet.cells, (k, c) => cell(c, p.id, '', k)) }
+          return { ...p, sheet: next as unknown as Sheet }
+        }
+        default: return p
+      }
+    })
   }
   /** every block there is, whatever sheet it is on */
   private blocks = new Set<string>()
@@ -4381,7 +4495,7 @@ export class DashSync {
   private beside(node: string, run: string, cx: Codec): string {
     const kind = this.kindOf(node, run), self = this.self(node), doc = this.doc, s = doc.sheets.find((x) => x.id === self)
     if (kind === 'name') return textHash(JSON.stringify(doc.names?.[run.slice('names.'.length)]))
-    if (kind !== 'cell') return textHash(JSON.stringify(bare(run, (s as unknown as Record<string, unknown> | undefined)?.[run])))
+    if (kind !== 'cell') return textHash(JSON.stringify(bare(run, s && readField(s, run))))
     const cells = (s as { cells?: Record<string, object> } | undefined)?.cells
     return textHash((keysOf(run) ?? []).map((k) => {
       const at = node[0] === 'r' ? `${keyCol(k)}:${nodeTail(node)}` : s ? cx.addr(self, cvAddr(k)) : null, c = (at === null ? undefined : cells?.[at]) as Record<string, unknown> | undefined
@@ -4413,7 +4527,7 @@ export class DashSync {
           return !!d.lost && d.cell === c && JSON.stringify(d.lost) === JSON.stringify(lost)
         }
         if (kind === 'name') { const d = doc.names?.[key.slice('names.'.length)]; return !!d && same(cx.decName(lost).v, d) }
-        return kind === 'prop' && !!s && same(cx.decProp(self, key, lost).v ?? null, bare(key, (s as unknown as Record<string, unknown>)[key]) ?? null)
+        return kind === 'prop' && !!s && same(cx.decProp(self, key, lost).v ?? null, bare(key, readField(s, key)) ?? null)
       } catch { return false } // (a file may say anything there)
     }
     this.known = {}
@@ -4501,6 +4615,7 @@ export class DashSync {
   // Values, by what register they are under.
   private self(node: string): string { return node === DOC_NODE ? '' : nodeSheet(node) }
   private kindOf(node: string, key: string): 'cell' | 'prop' | 'name' | null {
+    [node, key] = spot(node, key)
     if (node === DOC_NODE) return key.startsWith('names.') ? 'name' : null
     if (node[0] === 'r') return key[1] === NS && (key[0] === 'o' || key[0] === 'q') ? 'cell' : null
     if (node[0] !== 's') return null
@@ -4509,11 +4624,12 @@ export class DashSync {
   /** Something in identities, for the document. Notes what it cannot say in full. */
   private inward(node: string, key: string, v: unknown): unknown { return this.inFrame(node, key, v) }
   private inFrame(node: string, key: string, v: unknown): unknown {
+    [node, key] = spot(node, key)
     const kind = this.kindOf(node, key)
     if (!kind) return v
     // the formatting half of a cell carries a whole one, of which only that half is used
     const says = key[0] !== 'p' && key[0] !== 'q' || key[1] !== NS
-    if (v === null || v === undefined || typeof v !== 'object') { if (says) this.note(node, key, undefined); return v }
+    if (v === null || v === undefined || !holds(v, key)) { if (says) this.note(node, key, undefined); return v }
     const cx = this.cx()
     if (kind === 'cell') {
       const d = cx.decCell(v as object, this.self(node))
@@ -4527,8 +4643,9 @@ export class DashSync {
   }
   /** Something in the document at this place, in identities, with what is known of it. */
   private kept(node: string, key: string, v: unknown): unknown {
+    [node, key] = spot(node, key)
     const kind = this.kindOf(node, key)
-    if (!kind || v === null || v === undefined || typeof v !== 'object') return v
+    if (!kind || v === null || v === undefined || !holds(v, key)) return v
     const lost = this.lost[node]?.[key[1] === NS && key[0] === 'p' ? cvKey(key.slice(2)) : key[1] === NS && key[0] === 'q' ? oKey(key.slice(2)) : key]
     if (kind === 'cell') return this.cx().encCell(v as object, this.self(node), lost as LostCell | undefined)
     return lost !== undefined ? withHidden(key, clone(lost), kind === 'prop' ? this.cx().encProp(this.self(node), key, v) : undefined) : kind === 'name' ? this.cx().encName(v) : this.cx().encProp(this.self(node), key, v)
@@ -4539,6 +4656,7 @@ export class DashSync {
     return { ...l, ref: f(l.ref), ...(l.xlsx ? { xlsx: { ...l.xlsx, now: f(l.xlsx.now), was: f(l.xlsx.was) } } : {}) }
   }
   private note(node: string, key: string, lost: unknown): void {
+    [node, key] = spot(node, key)
     lost = this.plainly(node, bare(key, lost))
     const had = this.lost[node]?.[key]
     if (had !== undefined) this.asked(node, key, had)
@@ -4552,11 +4670,12 @@ export class DashSync {
    * is left of something known of this place, that is what is meant.
    */
   private told(cx: Codec, node: string, key: string, v: unknown, self: string): unknown {
+    [node, key] = spot(node, key)
     const kind = this.kindOf(node, key)
-    if (!kind || v === null || (v === undefined ? kind !== 'prop' : typeof v !== 'object')) return v
+    if (!kind || v === null || (v === undefined ? kind !== 'prop' : !holds(v, key))) return v
     const at = key[1] === NS && key[0] === 'p' ? cvKey(key.slice(2)) : key[1] === NS && key[0] === 'q' ? oKey(key.slice(2)) : key
     const was = this.prior?.get(`${node} ${at}`)
-    const known = was === undefined && this.prior && (this.prior.has(`${node} ${at}`) || this.sure.has(node)) ? [] : [was, this.lost[node]?.[at], ...(this.oldLost.get(`${node} ${at}`) ?? []).slice().reverse()].filter((x) => x !== undefined && (x === was || !looseIn(x).some((n) => cx.names.id(n) !== undefined))) // (of a name that a sheet has now, that sheet is meant)
+    const known = was === undefined && this.prior && (this.prior.has(`${node} ${at}`) || this.sure.has(node)) ? [] : [was, this.lost[node]?.[at], ...(this.oldLost.get(`${node} ${at}`) ?? []).slice().reverse()].filter((x) => x !== undefined && (x === was || !cx.binds(x, key === 'steps' ? cx.names.from!(self) ?? '' : self))) // (of a name that a sheet, or a column, has now, that one is meant)
     if (kind === 'cell') {
       const plain = cx.encCell(v as object, self)
       if (was !== undefined) { // what the step's text means, for certain
@@ -4604,6 +4723,7 @@ export class DashSync {
   private outward(o: Op): Op {
     const cx = this.cx()
     const say = (node: string, key: string, v: unknown, writes = true): unknown => {
+      [node, key] = spot(node, key)
       const e = this.told(cx, node, key, v, this.self(node))
       if (writes) {
         if (!this.priors.has(`${node} ${key}`)) this.priors.set(`${node} ${key}`, this.lost[node]?.[key])
@@ -4611,7 +4731,7 @@ export class DashSync {
         const healed = this.healed.get(`${node} ${key}`)
         if (healed !== undefined) { this.note(node, key, healed); this.backIn.add('') }
         else if (kind === 'cell') this.note(node, key, e && typeof e === 'object' ? cx.decCell(e, this.self(node)).lost : undefined)
-        else if (kind) this.note(node, key, e && typeof e === 'object' && (kind === 'name' ? cx.decName(e) : cx.decProp(this.self(node), key, e)).lost ? e : undefined)
+        else if (kind) this.note(node, key, e && holds(e, key) && (kind === 'name' ? cx.decName(e) : cx.decProp(this.self(node), key, e)).lost ? e : undefined)
       }
       return e
     }
@@ -4635,6 +4755,7 @@ export class DashSync {
         break
       }
       case 'ins': {
+        if (o.n[0] === 'c' && typeof (o.node as Column).formula === 'string') o = { ...o, node: { ...o.node, formula: say(o.n, 'formula', (o.node as Column).formula) } as Column }
         if (o.n[0] !== 's') break
         this.stale = true // (a duplicate starts afresh)
         const n = o.n, id = nodeSheet(n)
@@ -4841,8 +4962,7 @@ export class DashSync {
         const s = by.get(self) as unknown as Record<string, unknown> | undefined
         if (!s) continue
         const d = cx.decProp(self, key, lost)
-        const to = withHidden(key, d.v === undefined ? undefined : clone(d.v), s[key])
-        writeKey(s, key, to)
+        writeField(s, key, withHidden(key, d.v === undefined ? undefined : clone(d.v), readField(s, key)))
         left = d.lost ? lost : undefined
       } else if (kind === 'cell') {
         const cells = (by.get(self) as { cells?: Record<string, object> } | undefined)?.cells
@@ -5061,7 +5181,7 @@ export class DashSync {
   lineMark(run?: unknown): unknown {
     this.prior = null
     const began = (run as Mark | undefined)?.of === this ? (run as Mark) : { from: this.began.l, before: this.began.roots } // (of a run of typing: where it began)
-    return { of: this, actor: this.actor, from: began.from, l: this.lamport, before: began.before, roots: this.roots(), prior: this.priors, sure: this.wholes, n: this.done.length, sheets: this.versions.length, names: [...this.doc.sheets, ...Object.values(this.attic)].map((s) => [s.id, s.name, this.hidden(s.id)]) } satisfies Mark
+    return { of: this, actor: this.actor, from: began.from, l: this.lamport, before: began.before, roots: this.roots(), prior: this.priors, sure: this.wholes, n: this.done.length, sheets: this.versions.length, names: [...this.doc.sheets, ...Object.values(this.attic)].map((s) => [s.id, s.name, this.hidden(s.id)]), tables: new Map([...this.doc.sheets, ...Object.values(this.attic)].flatMap((s) => (s.kind === 'table' ? [[s.id, { columns: s.columns.map((c) => ({ id: c.id, name: c.name })), tableName: s.tableName }] as const] : []))) } satisfies Mark
   }
   /** when this commit began, and what the sheets were then */
   private began: { l: number; roots: Record<string, string> } = { l: 0, roots: {} }
@@ -5261,7 +5381,7 @@ export class DashSync {
       const n = shNode(p.id), cut = Object.fromEntries([...this.prior ?? []].flatMap(([k, v]) => (v !== undefined && k.startsWith(`${n} `) ? [[k.slice(n.length + 1), v]] : [])))
       return Object.keys(old.parked).length || Object.keys(cut).length ? { ...p, away: old.parked, mine: old.mine, cut } as Patch : p
     })
-    patches = this.renameStep(patches, m.names)
+    patches = this.renameStep(doc, patches, m)
     const still = m.of === this && this.others <= m.n
     // (a line that somebody else has written in since stays, whether this takes back an insert or deletes it again: it is asked whenever there is somebody else)
     if (still && (!Object.keys(this.vv).some((x) => x !== this.actor) || !patches.some((p) => p.op === 'shiftCanvas' && p.count < 0))) return patches
@@ -5457,7 +5577,7 @@ interface Placing { sh: string; n: string; cx: Codec; sheet: CanvasSheet | undef
 /** what an undo step left where it is: rows, columns or cells that somebody else has written in */
 export interface Kept { axis: AxisName | 'cell'; count: number }
 /** what is kept with an undo step (`lineMark`) */
-interface Mark { of: DashSync; actor: string; /** the first and the last stamp of the step */ from: number; l: number; before: Record<string, string>; roots: Record<string, string>; n: number; sheets: number; names?: Array<[string, string, boolean?]>; prior?: Map<string, unknown>; sure?: Set<string> }
+interface Mark { of: DashSync; actor: string; /** the first and the last stamp of the step */ from: number; l: number; before: Record<string, string>; roots: Record<string, string>; n: number; sheets: number; names?: Array<[string, string, boolean?]>; tables?: Map<string, Pick<Named, 'columns' | 'tableName'>>; prior?: Map<string, unknown>; sure?: Set<string> }
 type LineStep = { fresh: true } | { ids: readonly LineRun[]; dead: boolean; l: number; a: string } | { block: Block } | { blocks: readonly Block[] } | { src: string; from: number; to: number; dead: boolean; l: number; a: string }
 const stepped = (l: Lines, sh: string, ax: AxisName, s: LineStep): Lines => {
   if ('fresh' in s) return l.having(sh, {})
@@ -5509,8 +5629,34 @@ const same = (x: unknown, y: unknown): boolean => {
 /** Names and their sheets: of two with one name the first has it. A deleted one is found by its name
  *  when no other has that, but nothing is called by it: `name(id)` is of those that are shown, and
  *  of a sheet whose name another has it is nothing. */
-interface Named { id: string; name: string; kind?: string }
+interface Named { id: string; name: string; kind?: string; columns?: ReadonlyArray<{ id: string; name: string }>; tableName?: string; from?: unknown }
 /** …one that is about to be there: shown, whatever is known of it so far, and named when */
+const tableIn = (s: Sheet): Pick<Named, 'columns' | 'tableName' | 'from'> => (s.kind === 'table' ? { columns: s.columns, tableName: s.tableName, from: s.from } : {})
+/** does a patch change what the columns of a dataset are called, or which there are? */
+const ofColumns = (p: Patch): boolean => p.op === 'addColumn' || p.op === 'removeColumn' || p.op === 'reorderColumns' || (p.op === 'setColumn' && 'name' in p.patch) || (p.op === 'setSheetProps' && ('tableName' in p.props || !!p.drop?.includes('tableName')))
+/** the datasets that these patches do that to, as they will be */
+function columnsAfter(doc: DashDoc, patches: Patch[]): Map<string, Pick<Named, 'columns' | 'tableName'>> | null {
+  if (!patches.some(ofColumns)) return null
+  const out = new Map<string, { columns: Array<{ id: string; name: string }>; tableName?: string }>()
+  for (const p of patches) {
+    if (p.op === 'setSheet') { out.delete(p.id); continue }
+    if (!ofColumns(p)) continue
+    const id = (p as { sheet: string }).sheet, s = tableOf(doc, id) ?? patches.flatMap((q) => (q.op === 'setSheet' && q.id === id && q.sheet?.kind === 'table' ? [q.sheet as TableSheet] : []))[0]
+    if (!s) continue
+    const t = out.get(id) ?? { columns: s.columns.map((c) => ({ id: c.id, name: c.name })), tableName: s.tableName }
+    out.set(id, t)
+    if (p.op === 'addColumn') t.columns.splice(p.at ?? t.columns.length, 0, { id: p.column.id, name: p.column.name })
+    else if (p.op === 'removeColumn') t.columns = t.columns.filter((c) => c.id !== p.col)
+    else if (p.op === 'reorderColumns') t.columns = p.order.flatMap((c) => t.columns.find((x) => x.id === c) ?? [])
+    else if (p.op === 'setColumn') { const c = t.columns.find((x) => x.id === p.col); if (c) c.name = String(p.patch.name) }
+    else if (p.op === 'setSheetProps') t.tableName = p.props.tableName as string | undefined
+  }
+  return out
+}
+/** A column's formula is known as a field of its sheet (addresses.ts `formulaKey`). */
+const spot = (node: string, key: string): [string, string] => (key === 'formula' && node[0] === 'c' ? [shNode(nodeSheet(node)), formulaKey(nodeTail(node))] : [node, key])
+/** may a value at this key say a reference? */
+const holds = (v: unknown, key: string): boolean => typeof v === 'object' || (typeof v === 'string' && key.startsWith('formula:'))
 interface Coming extends Named { put?: boolean; /** shown again: its name is no new one */ back?: true; r?: Reg }
 /** Two people can give two sheets one name at the same moment. The sheet that got it first keeps it, by
  *  the stamp of the naming and then by id (`all` is in that order), and the next is "Report (2)": the
@@ -5537,11 +5683,22 @@ function owners(shown: readonly Named[], gone: readonly Named[]): SheetNames {
     if (l === shown) of.set(s.id, s.name)
   }
   const flat = new Set([...shown, ...gone].filter((s) => s.kind !== undefined && s.kind !== 'canvas').map((s) => s.id))
-  const said = JSON.stringify([[...by].map(([k, id]) => [k, id, of.get(id)]).sort(), [...flat].sort()])
-  return { flat: (id) => flat.has(id), id: (n) => { const id = by.get(n.toLowerCase()); return id !== undefined && of.has(id) ? id : undefined }, gone: (n) => by.get(n.toLowerCase()), name: (id) => of.get(id), all: new Map([...by].map(([k, id]) => [k, [id, of.get(id)] as const])), said, same: (o) => o.said === said }
+  // datasets, by the word before `[…]`: what Excel calls it, else its name, else its id (structured.ts `tableIndex`)
+  const cols = new Map<string, ColumnNames>(), tables = shown.filter((s) => s.columns && s.kind !== 'canvas'), words = new Map<string, string>(), at = new Map<string, string>(), from = new Map<string, string>()
+  for (const f of [(s: Named) => s.tableName, (s: Named) => s.name, (s: Named) => s.id]) for (const s of tables) { const w = f(s); if (typeof w === 'string' && w && !words.has(w.toLowerCase())) { words.set(w.toLowerCase(), s.id); if (!at.has(s.id)) at.set(s.id, tableWord(w)) } }
+  for (const s of [...tables, ...gone.filter((s) => s.columns)]) { cols.set(s.id, columnsOf(s.columns!)); if (typeof s.from === 'string') from.set(s.id, s.from) }
+  const said = JSON.stringify([[...by].map(([k, id]) => [k, id, of.get(id)]).sort(), [...flat].sort(), [...cols].map(([id, c]) => [id, at.get(id), c.said]).sort()])
+  return { flats: [...cols.keys()], words, table: (w) => words.get(w.toLowerCase()), word: (id) => at.get(id), columns: (id) => cols.get(id), from: (id) => from.get(id), flat: (id) => flat.has(id), id: (n) => { const id = by.get(n.toLowerCase()); return id !== undefined && of.has(id) ? id : undefined }, gone: (n) => by.get(n.toLowerCase()), name: (id) => of.get(id), all: new Map([...by].map(([k, id]) => [k, [id, of.get(id)] as const])), said, same: (o) => o.said === said }
+}
+function columnsOf(list: ReadonlyArray<{ id: string; name: string }>): ColumnNames {
+  const l = list.map((c) => ({ id: c.id, name: String(c.name) }))
+  let words: Map<string, number> | undefined, names: Map<string, string> | undefined
+  return { said: l.map((c) => `${c.id}\u0000${c.name}`).join('\u0001'),
+    at: (w) => l[(words ??= columnWords(l)).get(w.toLowerCase()) ?? -1]?.id,
+    name: (id) => (names ??= new Map(formulaNames(l).map((n, i) => [l[i].id, n]))).get(id) }
 }
 /** What is another sheet, or is called otherwise, by the second list than by the first. */
-interface Turned { names: ReadonlySet<string>; ids: ReadonlySet<string>; /** nobody had these names, and no formula says one of them */ news: boolean; /** does a formula say one of these names? It may answer yes too often */ says(f: unknown): boolean }
+interface Turned { names: ReadonlySet<string>; ids: ReadonlySet<string>; /** nobody had these names, and no formula says one of them */ news: boolean; /** datasets whose columns, or whose word, are others */ tables: ReadonlySet<string>; /** does a formula say one of these names? It may answer yes too often */ says(f: unknown): boolean }
 function turned(old: SheetNames, now: SheetNames, strays: ReadonlySet<string>): Turned {
   const names = new Set<string>(), ids = new Set<string>()
   for (const l of [old.all!, now.all!]) for (const n of l.keys()) {
@@ -5551,10 +5708,17 @@ function turned(old: SheetNames, now: SheetNames, strays: ReadonlySet<string>): 
     if (x) ids.add(x[0])
     if (y) ids.add(y[0])
   }
+  // …and the datasets that `Sales[…]` may mean, or meant
+  const tables = new Set<string>(), words = new Set<string>()
+  for (const id of new Set([...old.flats!, ...now.flats!])) if (old.word!(id) !== now.word!(id) || old.columns!(id)?.said !== now.columns!(id)?.said) tables.add(id)
+  for (const o of [old, now]) for (const [w, id] of o.words!) if (tables.has(id)) words.add(w)
   // (`Jan!`, `'It''s'!`)
   const marks = [...names].flatMap((n) => { const q = n.split("'").join("''"); return [`${q}!`, `${q}'!`] })
-  return { names, ids, news: [...names].every((n) => !old.all!.has(n) && !strays.has(n)), says: (f) => {
-    if (typeof f !== 'string' || f.indexOf('!') < 0) return false
+  for (const id of tables) ids.add(id)
+  return { names, ids, tables, news: !words.size && [...names].every((n) => !old.all!.has(n) && !strays.has(n)), says: (f) => {
+    if (typeof f !== 'string') return false
+    if (words.size && f.indexOf('[') >= 0) { const low = f.toLowerCase(); for (const w of words) if (low.includes(`${w}[`) || low.includes(`${w.split("'").join("''")}'[`)) return true }
+    if (f.indexOf('!') < 0) return false
     if (marks.length > 40 || /\s!/.test(f)) return sheetQualifiers(f).some((q) => names.has(q.sheet.toLowerCase()))
     const low = f.toLowerCase()
     return marks.some((m) => low.includes(m))
@@ -5582,12 +5746,17 @@ const about = (lost: unknown, self: string, ids: ReadonlySet<string>, names?: Re
   for (const f in lost as LostCell) for (const [, c] of (lost as Record<string, Lost>)[f] ?? []) if (c[0] && (c[0][0] === LOOSE ? !!names?.has(c[0].slice(1).toLowerCase()) : ids.has(c[0]))) return true
   return false
 }
-/** Does it name a sheet there was not? */
+/** Does it name something there was not? (asked for a hundred thousand cells) */
 const isLoose = (lost: unknown): boolean => {
-  if (typeof lost !== 'object' || lost === null || Array.isArray(lost)) return looseIn(lost).length > 0
-  for (const f in lost) { // (of a cell: the same as `looseIn`, for a hundred thousand of them)
+  if (typeof lost === 'string') return lost.indexOf('\\u0002') >= 0
+  if (!lost || typeof lost !== 'object') return false
+  for (const f in lost) {
     const l = (lost as Record<string, unknown>)[f]
-    if (!Array.isArray(l)) { if (looseIn(l).length) return true } else for (const e of l) if (Array.isArray(e) && Array.isArray(e[1]) && typeof e[1][0] === 'string' && e[1][0][0] === LOOSE) return true
+    if (!Array.isArray(l)) { if (isLoose(l)) return true; continue }
+    for (const e of l) {
+      const c = Array.isArray(e) ? e[1] : undefined
+      if (!Array.isArray(c)) { if (isLoose(e)) return true } else if ((typeof c[0] === 'string' && c[0][0] === LOOSE) || (typeof c[1] === 'string' && c[1].indexOf(LOOSE) >= 0)) return true
+    }
   }
   return false
 }
@@ -5631,7 +5800,7 @@ const withHidden = (key: string, v: unknown, of: unknown): unknown => {
 
 /** the fields of a sheet of which nothing is left on it, but something is known */
 const unsaid = (lost: Record<string, unknown> | undefined, s: object): Record<string, unknown> =>
-  Object.fromEntries(Object.entries(lost ?? {}).filter(([k]) => !isCvKey(k) && !(k in s)).map(([k, v]) => [k, clone(v)]))
+  Object.fromEntries(Object.entries(lost ?? {}).filter(([k]) => !isCvKey(k) && !(k in s) && !k.startsWith('formula:')).map(([k, v]) => [k, clone(v)]))
 
 /** Another copy's document and state in a merge, whose places are not ours. */
 class Theirs {
@@ -5723,6 +5892,7 @@ class Theirs {
   }
   /** our copy took this value of theirs, and with it what is known of it */
   take(sync: DashSync, node: string, key: string): void {
+    [node, key] = spot(node, key)
     this.hide(sync, node, key)
     const v = this.framed[node]?.[key]
     if (v !== undefined) (sync.lost[node] ??= {})[key] = sync.plainly(node, clone(v))

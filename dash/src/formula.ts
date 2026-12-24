@@ -25,6 +25,7 @@
 import type { TableSheet } from './model.ts'
 import { readCell } from './store.ts'
 import { sheetQualifiers } from './a1.ts'
+import { columnWords } from './colnames.ts'
 // TEXT() is the column panel's own format engine, and VALUE()/DATEVALUE() are
 // import's own reading of a string. Both are IMPORTS rather than second
 // implementations, deliberately: two answers to "what does #,##0.00 mean", or
@@ -3983,19 +3984,20 @@ export function recalc(sheet: TableSheet, now?: string, fix?: Fix): RecalcResult
   const n = sheet.rids.reduce((a, [, c]) => a + c, 0)
 
   // both id and name resolve, so `[Unit price]` and `unit_price` both work
-  const base = new Map<string, Vec>()
-  const put = (k: string, v: Vec) => { base.set(k, v); base.set(k.toLowerCase(), v) }
+  const base = new Map<string, Vec>(), words = new Map<string, string[]>()
+  for (const [w, i] of columnWords(sheet.columns)) { const id = sheet.columns[i].id; words.set(id, [...words.get(id) ?? [], w]) }
+  const put = (id: string, v: Vec) => { for (const w of words.get(id) ?? []) base.set(w, v) }
   for (const c of sheet.columns) {
     if (c.formula) continue
     const d = sheet.data[c.id]
     const vals: Vec = Array.from({ length: n }, (_, i) => readCell(d, i) as Cell)
     for (const [row, v] of corrected.get(c.id) ?? []) vals[row] = v
-    put(c.id, vals); put(c.name, vals)
+    put(c.id, vals)
   }
 
   const formulas = sheet.columns.filter((c) => c.formula)
-  const byKey = new Map<string, string>()   // id or name (lowercased) -> colId
-  for (const c of formulas) { byKey.set(c.id.toLowerCase(), c.id); byKey.set(c.name.toLowerCase(), c.id) }
+  const byKey = new Map<string, string>()   // name or id (lowercased) -> colId
+  for (const c of formulas) for (const w of words.get(c.id) ?? []) byKey.set(w, c.id)
 
   const deps = new Map<string, Set<string>>()
   for (const c of formulas) {
@@ -4037,7 +4039,7 @@ export function recalc(sheet: TableSheet, now?: string, fix?: Fix): RecalcResult
     // (a copy: `=Price` answers with Price's own list)
     if (own) { v = v.slice(); for (const [row, x] of own) v[row] = x }
     values.set(id, v)
-    put(id, v); put(col.name, v)
+    put(id, v)
   }
   for (const id of cycles) {
     values.set(id, Array.from({ length: n }, () => ERR.cycle()))

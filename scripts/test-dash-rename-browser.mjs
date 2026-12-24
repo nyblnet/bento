@@ -52,8 +52,25 @@ try {
     await rename(B, 'o', "It's 2025"); await back(B); await same([A, B], K, N, 'one with a space, an apostrophe and a figure')
     await rename(A, 's', 'Third'); await back(A); await same([A, B], K, N, 'renamed once more')
     await A.keyboard.press('ControlOrMeta+z'); await A.waitForTimeout(300); await back(A); await same([A, B], K, N, 'taken back')
-    await A.bringToFront(); await A.locator('.dg-cell[data-key="C3"]').click(); await A.keyboard.type('=Oth'); await rename(B, 's', 'Mine'); await back(B); await A.keyboard.type('er!B4+1'); await A.keyboard.press('Enter'); await A.waitForTimeout(300)
+    await A.bringToFront(); await A.locator('.dg-cell[data-key="C3"]').click(); await A.keyboard.type("='Other"); await rename(B, 's', 'Mine'); await back(B); await A.keyboard.type(" (2)'!B4+1"); await A.keyboard.press('Enter'); await A.waitForTimeout(300)
     await same([A, B], [...K, 'C3'], `${N} 151`, 'the colleague renames the tab in the middle of a formula that says it')
+    await A.close(); await B.close()
+  })
+  await part('a dataset and its columns', async () => {
+    const col = (id, name, v, more) => [{ id, name, type: 'number', ...more }, v], cols = [col('c1', 'Price', [2, 3, 5]), col('c2', 'Qty', [10, 20, 30]), col('c3', 'Total', null, { formula: 'Price*Qty' })]
+    const [A, B] = await pair({ names: { q: { ref: 'Sales[Qty]' } }, sheets: [
+      { id: 'x', name: 'Sum', kind: 'canvas', cells: { A1: { f: '=SUM(Sales[Price])' }, A2: { f: '=SUM(q)' }, A3: { f: '=SUM(Sales[Total])' }, A4: { f: '=SUM(Costs[Price])' }, A5: { f: '=Sales!B2' } } },
+      { id: 't', name: 'Sales', kind: 'table', rids: [[1, 3]], nextRid: 4, steps: [], columns: cols.map(([c]) => c), data: Object.fromEntries(cols.flatMap(([c, v]) => (v ? [[c.id, { enc: 'raw', v }]] : []))) },
+      { id: 'u', name: 'Costs', kind: 'table', rids: [[1, 2]], nextRid: 3, steps: [], columns: [{ id: 'c1', name: 'Price', type: 'number' }], data: { c1: { enc: 'raw', v: [100, 200] } } } ] })
+    const K = ['A1', 'A2', 'A3', 'A4', 'A5'], N = '10 60 230 300 20', back = async (p) => { await p.locator('.dx-tab[data-sheet="x"]').click(); await p.waitForTimeout(150) }
+    const head = async (p, id, n) => { await p.bringToFront(); await p.locator('.dx-tab[data-sheet="t"]').click(); await p.locator(`.dg-h[data-col="${id}"] .dg-name`).dblclick(); await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.type(n); await p.keyboard.press('Enter'); await p.waitForTimeout(400) }
+    const third = (p) => p.evaluate(() => [...document.querySelectorAll('.dg-row .dg-cell[data-col="c3"]')].map((c) => c.textContent).join(' ').trim())
+    eq([await say(A, K), await say(B, K)], [N, N], 'as it was opened')
+    await head(A, 'c1', 'Unit price'); eq(await say(B, K), N, 'a column renamed: the colleague’s screen, untouched'); eq(await third(A), '20 60 150', '…and the calculated column on this one'); await back(A); await same([A, B], K, N, 'both')
+    await head(A, 'c1', 'x'); await head(A, 'c2', 'Price'); await head(A, 'c1', 'Qty'); eq(await third(A), '20 60 150', 'two columns change names'); await back(A); await same([A, B], K, N, '…and no number does')
+    await head(B, 'c1', 'Price'); await back(B); await same([A, B], K, N, 'a name that is taken'); eq(await A.evaluate(() => window.bento.doc.sheets[1].columns.map((c) => c.name)), ['Price2', 'Price', 'Total'], '…is “Price2”')
+    await rename(A, 't', 'Costs'); await back(A); await same([A, B], K, N, 'the dataset gets the name of another'); await rename(B, 'u', 'Q3 deals'); await back(B); await same([A, B], K, N, '…and that one a name of two words')
+    await A.bringToFront(); await A.locator('.dg-cell[data-key="C3"]').click(); await A.keyboard.type("=SUM('Q3 deals'[Price])+1"); await A.keyboard.press('Enter'); await A.waitForTimeout(300); await same([A, B], [...K, 'C3'], `${N} 301`, 'which can be typed')
     await A.close(); await B.close()
   })
   eq(errors, [], 'no errors on the way')

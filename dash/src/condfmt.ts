@@ -53,6 +53,7 @@
 // stack somewhere past ~125k of them, which is inside the row target the format
 // was sized for. Every reduction here is a loop.
 
+import { columnWords } from './colnames.ts'
 import { evaluate, isErr, type Cell, type EvalCtx, type Vec } from './formula.ts'
 import { safeColor } from './color.ts'
 import { localWallClock, readTemporal, writeTemporal } from './datetime.ts'
@@ -806,8 +807,8 @@ function formulaMask(expr: string, values: unknown[], cols?: Record<string, unkn
  * The sheet's columns BY NAME, for `formula` rules — `value > [Target]`
  * compares one column with another, and nothing else binds `[Target]`. Built
  * only when some rule on the sheet is a formula (the common sheet has none,
- * and every column read here is a whole-column copy). A name two columns
- * share is left out rather than bound to whichever came last.
+ * and every column read here is a whole-column copy). A word means the column
+ * it means in any formula of the dataset (colnames.ts).
  */
 export function cfNamedCols<C extends { id: string; name: string }>(
   sheet: { columns: readonly C[] },
@@ -818,16 +819,8 @@ export function cfNamedCols<C extends { id: string; name: string }>(
   const any = Object.values(rules).some((rs) => Array.isArray(rs) &&
     rs.some((r) => !!r && typeof r === 'object' && (r as { kind?: unknown }).kind === 'formula'))
   if (!any) return undefined
-  const seen = new Map<string, number>()
-  for (const c of sheet.columns) {
-    const k = String(c.name).toLowerCase()
-    seen.set(k, (seen.get(k) ?? 0) + 1)
-  }
-  const out: Record<string, unknown[]> = {}
-  for (const c of sheet.columns) {
-    if (seen.get(String(c.name).toLowerCase()) !== 1) continue
-    out[c.name] = values(c)
-  }
+  const out: Record<string, unknown[]> = {}, have = new Map<number, unknown[]>()
+  for (const [w, i] of columnWords(sheet.columns)) { if (!have.has(i)) have.set(i, values(sheet.columns[i])); out[w] = have.get(i)! }
   return out
 }
 

@@ -65,6 +65,7 @@ import {
   shiftRefsForInsert, parseRef, sheetQualifiers, RANGE_CELL_MAX, REF_ERR, SHEET_COLS, SHEET_ROWS,
   type CellRef, type RangeRef, type ShiftScope,
 } from './a1.ts'
+import { columnWords } from './colnames.ts'
 import { bindingSpans } from './xlfn.ts'
 import { isTimeOnlyPattern, readTemporal } from './datetime.ts'
 import { readCell } from './store.ts'
@@ -157,6 +158,8 @@ interface TableGraph {
   /** the columns a cell formula names */
   named(src: string): number[]
   keys: string[][]
+  /** …and their ids */
+  ids: string[]
   /** a value typed over a calculated cell */
   typed(ci: number, row: number): Cell | undefined
   /** one row of a calculated column, from the cells of that row and its `part`s */
@@ -1356,8 +1359,8 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     const fixOf = (at: number): Fix | undefined => {
       const g = sheets[at]?.graph
       if (!g || !own.has(at)) return undefined
-      const ci = new Map(g.keys.map((k, i) => [k[0], i]))
-      return (col, row) => { const c = ci.get(col.toLowerCase()); return c === undefined ? undefined : values.get(node(at, row, c)) }
+      const ci = new Map(g.ids.map((k, i) => [k, i]))
+      return (col, row) => { const c = ci.get(col); return c === undefined ? undefined : values.get(node(at, row, c)) }
     }
     /** A whole column of a dataset as it now is. Asked for after its `barrier`. */
     const wholeMemo = new Map<string, Vec>()
@@ -1978,16 +1981,16 @@ export function columnVectors(
   const n = sheet.rids.reduce((a, [, c]) => a + c, 0)
   const resolved = typeof computed === 'function' ? computed() : computed
   const out = new Map<string, Vec>()
-  const put = (k: string, v: Vec) => { out.set(k, v); out.set(k.toLowerCase(), v) }
-  for (const c of sheet.columns) {
+  const words = sheet.columns.map((): string[] => [])
+  for (const [w, i] of columnWords(sheet.columns)) words[i].push(w)
+  sheet.columns.forEach((c, i) => {
     let v = resolved?.get(c.id)
     if (!v) {
       v = Array.from({ length: n }, (_, i) => readCell(sheet.data[c.id], i) as Cell)
       for (const [row, x] of corrected.get(c.id) ?? []) v[row] = x
     }
-    put(c.id, v)
-    put(c.name, v)
-  }
+    for (const w of words[i]) out.set(w, v)
+  })
   return out
 }
 
@@ -2034,8 +2037,10 @@ export function workbookSources(
   // names removed — a column wins, see the DEFINED NAMES block in model.ts.
   // Only the column NAMES are read, never their values, so a workbook of
   // hundred-thousand-row datasets pays a set of strings and nothing else.
+  // (a name may stand for a column of a table: `Sales[Amount]`)
+  let named: DashDoc['names'] | null = null
   const namesFor = (shadow?: ReadonlySet<string>): NameScope =>
-    documentNames(doc.names, shadow)
+    documentNames(named ??= Object.fromEntries(Object.entries(doc.names ?? {}).map(([k, d]) => [k, typeof d?.ref === 'string' && d.ref.includes('[') ? { ...d, ref: desugar(tables, d.ref, { sheetId: '', row: -1 }) } : d])), shadow)
   // The table's computed columns: the caller's cache, else a real recalc, and
   // only when something reads them. One definition for both places a table is
   // read from — its own sheet, and a grid it is placed on.
@@ -2052,13 +2057,11 @@ export function workbookSources(
   }
   const graphing = (doc.sheets ?? []).some((s) => s.kind === 'table' && hasOwnFormulas(s as TableSheet))
   const graphOf = (t: TableSheet): TableGraph => {
-    const keys = t.columns.map((c) => [c.id.toLowerCase(), c.name.toLowerCase()])
-    const indexOf = (names: string[]): number[] => {
-      const d = names.map((x) => x.toLowerCase())
-      return d.length ? keys.flatMap((k, i) => (d.includes(k[0]) || d.includes(k[1]) ? [i] : [])) : []
-    }
+    const words = columnWords(t.columns), keys: string[][] = t.columns.map(() => [])
+    for (const [w, i] of words) keys[i].push(w)
+    const indexOf = (names: string[]): number[] => [...new Set(names.flatMap((x) => words.get(x.toLowerCase()) ?? []))].sort((a, b) => a - b)
     const named = (src: string): number[] => indexOf(dependencies(src))
-    const keyAt = (d: string): number => keys.findIndex((k) => k.includes(d.toLowerCase()))
+    const keyAt = (d: string): number => words.get(d.toLowerCase()) ?? -1
     const forms = new Map<number, ReturnType<typeof byRows>>()
     const formOf = (ci: number): ReturnType<typeof byRows> | null => {
       const f = t.columns[ci]?.formula
@@ -2088,7 +2091,7 @@ export function workbookSources(
     }
     const rows = t.rids.reduce((a, [, n]) => a + n, 0)
     return {
-      keys, named,
+      keys, named, ids: t.columns.map((c) => c.id),
       parts: (ci) => { if (!memo.has(ci)) memo.set(ci, parts(ci)); return memo.get(ci)! },
       typed: (ci, row) => typed.get(ci)?.get(row),
       cell: (ci, _row, readAt, part) => { const f = formOf(ci)!; return f.run({ cols: read(f.names, readAt, (v) => [v]), n: 1, now: doc.modified }, f.parts.map((_, i) => { const v = part(i); return Array.isArray(v) ? v[_row] ?? null : v })) },
@@ -2124,11 +2127,7 @@ export function workbookSources(
       // 100k-row datasets pays nothing for the ones no formula reaches, which
       // is nearly all of them, and pays once for the ones it does.
       const comp = compFor(t)
-      const shadow = new Set<string>()
-      for (const c of t.columns) {
-        shadow.add(c.id.toLowerCase())
-        shadow.add(c.name.toLowerCase())
-      }
+      const shadow = new Set(columnWords(t.columns).keys())
       return {
         id: t.id,
         name: t.name,

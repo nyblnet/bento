@@ -96,16 +96,17 @@ console.log('\nwhat a reference points to: every way to write one, and every pla
   const { REFERENCES } = await import('../dash/src/addresses.ts'), { Person } = await import('./lib/dash-people.ts')
   const people = (): Any[] => ['ann', 'bob'].map((n) => new Person(n, { format: 'bento/dash', version: 1, docId: 'd', title: 't', names: { TaxRate: { ref: 'O!B5' } }, sheets: [
     { id: 's', name: 'S', kind: 'canvas', cells: {} }, { id: 'o', name: 'O', kind: 'canvas', cells: { B5: { v: 5 } } },
-    { id: 't', name: 'T', kind: 'table', rids: [[1, 6]], nextRid: 7, columns: [{ id: 'x', name: 'Amount', type: 'number' }], data: { x: { enc: 'raw', v: [1, 2, 3, 4, 5, 6] } }, steps: [] }] }))
-  // Ann writes it; at the same moment Bob puts in a row above and a column before. (`O!` before those of a cell's own sheet.)
-  const to: Record<string, string> = { B5: 'O!C6', $B$5: 'O!$C$6', 'B5:B7': 'O!C6:C8', 'B:B': 'O!C:C', '5:5': 'O!6:6', 'B5:B1048576': 'O!C6:C1048576', 'O!B5': 'O!C6', 'O!B5:O!B7': 'O!C6:O!C8', 'B5#': 'O!C6#' }
+    { id: 't', name: 'T', kind: 'table', rids: [[1, 6]], nextRid: 7, columns: [{ id: 'x', name: 'Amount', type: 'number' }], data: { x: { enc: 'raw', v: [1, 2, 3, 4, 5, 6] } }, steps: [] },
+    { id: 'u', name: 'Sales', kind: 'table', rids: [[1, 1]], nextRid: 2, columns: [{ id: 'x', name: 'Amount', type: 'number' }], data: { x: { enc: 'raw', v: [1] } }, steps: [] }] }))
+  // Ann writes it; at the same moment Bob puts in a row above and a column before, and gives a dataset and its column other names. (`O!` before those of a cell's own sheet.)
+  const to: Record<string, string> = { B5: 'O!C6', $B$5: 'O!$C$6', 'B5:B7': 'O!C6:C8', 'B:B': 'O!C:C', '5:5': 'O!6:6', 'B5:B1048576': 'O!C6:C1048576', 'O!B5': 'O!C6', 'O!B5:O!B7': 'O!C6:O!C8', 'B5#': 'O!C6#', 'Sales[Amount]': 'Deals[Value]' }
   const wrote: string[] = []
   for (const [k, { by }] of Object.entries(REFERENCES)) {
     if (/^[A-Za-z]+\.\S+$/.test(k)) continue
     wrote.push(k)
     if (k === '#REF!') continue // (below)
     const [a, b] = people(), own = /^[$\dB]/.test(k), f = `=SUM(${own ? `O!${k}` : k})`
-    a.c({ op: 'setCanvasCells', sheet: 's', cells: { A1: { f } } }); b.c([{ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 0, count: 1 }, { op: 'shiftCanvas', sheet: 'o', axis: 'col', at: 0, count: 1 }])
+    a.c({ op: 'setCanvasCells', sheet: 's', cells: { A1: { f } } }); b.c([{ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 0, count: 1 }, { op: 'shiftCanvas', sheet: 'o', axis: 'col', at: 0, count: 1 }]); b.c({ op: 'setSheetProps', sheet: 'u', props: { name: 'Deals' } }); b.c({ op: 'setColumn', sheet: 'u', col: 'x', patch: { name: 'Value' } })
     const m = a.mail(), n = b.mail(); a.hear(n); b.hear(m)
     eq([a, b].map((p) => p.sh('s').cells.A1.f), Array(2).fill(`=SUM(${by === 'identity' ? to[k] : k})`), `${k}: by ${by}`)
   }
@@ -135,7 +136,7 @@ console.log('\nwhat a reference points to: every way to write one, and every pla
   })
   eq(missing(model), [], 'every field that could hold one says whether it does')
   eq(missing('export interface Tile {\n  source?: string\n  zoom?: number\n}'), ['Tile.source'], 'CONTROL: a new one is noticed')
-  eq(Object.keys(SHEET_FIELDS).filter((k) => SHEET_FIELDS[k] === 'address' && REFERENCES[`sheet.${k}`]?.by !== 'identity'), [], 'every field of a sheet that is read by addresses.ts is by identity')
+  eq(Object.keys(SHEET_FIELDS).filter((k) => SHEET_FIELDS[k] === 'address' && (REFERENCES[`sheet.${k}`] ?? REFERENCES[`TableSheet.${k}`] ?? REFERENCES[k === 'formula:' ? 'Column.formula' : ''])?.by !== 'identity'), [], 'every field of a sheet that is read by addresses.ts is by identity')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

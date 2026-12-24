@@ -24,6 +24,10 @@ export interface Reader {
   ids?: true
   /** a formula, or a reference by itself: `=SUM(B2:B9)`, `B2:C4,E5`, `1:2` */
   text(src: string, self: string): string
+  /** an expression in the column language, about the columns of dataset `on`; `but`: words that are something else */
+  column?(src: string, on: string, but?: ReadonlySet<string>): string
+  /** the dataset that a derived one is made from */
+  from?(sheet: string): string | undefined
   span(sheet: string, axis: AxisName, lo: number, hi: number): [number, number] | null
   /** these lines and no others: what is put in among them later is not one of them */
   lines(sheet: string, axis: AxisName, lo: number, hi: number): Array<[number, number]>
@@ -41,13 +45,16 @@ export const SHEET_FIELDS: Readonly<Record<string, 'address' | 'none' | 'cells' 
   cells: 'cells', cols: 'sizes', rows: 'sizes',
   merges: 'address', validations: 'address', protectedRanges: 'address', rowOutline: 'address', colOutline: 'address',
   pageSetup: 'address', frozen: 'address', 'chartAt:': 'address', 'chartData:': 'address',
+  // a dataset's: the columns that an expression names. `formula:` is no field: it stands for `Column.formula`,
+  // by the column's id (`formulaKey`).
+  condfmt: 'address', steps: 'address', 'formula:': 'address',
   // a table's place on one
   placed: 'address',
   // where they are kept in a file (sync/session.ts)
   lines: 'none',
   id: 'none', name: 'none', kind: 'none', comments: 'none', protect: 'none', 'chart:': 'none', tabColor: 'none', hidden: 'none',
   // a dataset's: rows and columns by identity already
-  columns: 'none', rids: 'none', nextRid: 'none', data: 'none', steps: 'none', source: 'none', totals: 'none', condfmt: 'none',
+  columns: 'none', rids: 'none', nextRid: 'none', data: 'none', source: 'none', totals: 'none',
   tableName: 'none', tableViews: 'none', view: 'none', views: 'none', filters: 'none', sort: 'none', from: 'none', query: 'none', pivot: 'none', derived: 'none',
 }
 /**
@@ -73,7 +80,7 @@ export const REFERENCES: Readonly<Record<string, { by: 'identity' | 'text' | 'no
   '#REF!': { by: 'identity', why: 'what is gone, for as long as it may come back' },
   'Costs!B5': { by: 'text', why: 'there is no sheet of that name yet; the next edit of somebody who has one ties it (crdt.ts `bind`)' },
   'TaxRate': { by: 'text', why: 'a name is a word; what it stands for is by identity (names)' },
-  'Sales[Amount]': { by: 'text', why: 'a table and a column by their names: renaming either writes the formula' },
+  'Sales[Amount]': { by: 'identity', why: 'the dataset and the column, whatever they are called; `#REF!` while one of them is deleted' },
   'T!A5': { by: 'text', why: 'the fifth row of a dataset, whichever that is: it is sorted and filtered, and its cells have no address' },
   '[1]Jan!B2': { by: 'text', why: 'another workbook' },
   // where they stand
@@ -83,14 +90,24 @@ export const REFERENCES: Readonly<Record<string, { by: 'identity' | 'text' | 'no
   'sheet.merges': { by: 'identity', why: 'both corners' }, 'sheet.validations': { by: 'identity', why: 'the cells, and the formula of the rule' }, 'sheet.protectedRanges': { by: 'identity', why: 'the cells' },
   'sheet.rowOutline': { by: 'identity', why: 'groups by both ends, hidden rows one by one' }, 'sheet.colOutline': { by: 'identity', why: 'the same for columns' }, 'sheet.pageSetup': { by: 'identity', why: 'print area, and rows and columns on every page' },
   'sheet.frozen': { by: 'identity', why: 'the last row and column that stay' }, 'sheet.chartAt:': { by: 'identity', why: 'the cell it sits on' }, 'sheet.chartData:': { by: 'identity', why: 'what it is drawn from' }, 'sheet.placed': { by: 'identity', why: 'the cell a table begins at' },
-  'Column.formula': { by: 'text', why: 'it names columns of its own dataset; renaming one writes it' }, 'Column.format': { by: 'none', why: 'a pattern' }, 'Column.parsed': { by: 'none', why: 'a pattern' },
+  'Column.formula': { by: 'identity', why: 'the columns of its own dataset that it names' }, 'Column.format': { by: 'none', why: 'a pattern' }, 'Column.parsed': { by: 'none', why: 'a pattern' },
   'Column.to': { by: 'identity', why: 'a dataset by its id' }, 'Column.via': { by: 'identity', why: 'a column by its id' }, 'Column.field': { by: 'identity', why: 'a column by its id' },
-  'TableSheet.from': { by: 'identity', why: 'a sheet by its id' }, 'TableSheet.steps': { by: 'text', why: 'expressions about its own columns' }, 'TableSheet.totals': { by: 'text', why: 'the same' }, 'TableSheet.condfmt': { by: 'identity', why: 'columns by their ids; a rule’s own formula is about them' },
+  'TableSheet.from': { by: 'identity', why: 'a sheet by its id' }, 'TableSheet.steps': { by: 'identity', why: 'the columns of the dataset it is made from that a filter or a new column names, up to a grouping or a join; after that, and in a query (SQL), the words' }, 'TableSheet.totals': { by: 'text', why: 'the same' }, 'TableSheet.condfmt': { by: 'identity', why: 'columns by their ids; a rule’s own expression names them by identity too' },
   'TableView.by': { by: 'identity', why: 'a column by its id' }, 'TableView.cover': { by: 'identity', why: 'a column by its id' },
   'Measure.expr': { by: 'text', why: 'an expression about the columns of its dataset' }, 'Measure.grain': { by: 'identity', why: 'a sheet by its id' },
   'Tile.bind': { by: 'identity', why: 'a sheet and columns by their ids' }, 'OpenChart.sheet': { by: 'identity', why: 'a sheet by its id' }, 'OpenChart.binding': { by: 'identity', why: 'columns by their ids' },
   'StoryStep.sheet': { by: 'identity', why: 'a sheet by its id' }, 'StoryStep.chart': { by: 'identity', why: 'columns by their ids' }, 'StoryStep.viz': { by: 'identity', why: 'columns by their ids' },
   'Comment.anchor': { by: 'identity', why: 'a column and a row by their ids' }, 'DataRule.formula': { by: 'identity', why: 'see validations; in a dataset it is about its own columns' }, 'RangeValidation.ref': { by: 'identity', why: 'see validations' },
+}
+export const formulaKey = (col: string): string => `formula:${col}`
+/** the field of a sheet that a key means, a column's formula too */
+export function readField(s: object, key: string): unknown {
+  if (!key.startsWith('formula:')) return (s as Record<string, unknown>)[key]
+  return (s as { columns?: Array<{ id: string; formula?: string }> }).columns?.find((c) => c.id === key.slice(8))?.formula
+}
+export function writeField(s: object, key: string, v: unknown): void {
+  const at = key.startsWith('formula:') ? (s as { columns?: Array<{ id: string }> }).columns?.find((c) => c.id === key.slice(8)) : s, k = at === s ? key : 'formula'
+  if (at) if (v === undefined) delete (at as Record<string, unknown>)[k]; else (at as Record<string, unknown>)[k] = v
 }
 /** the field a key is, `chartAt:x3` being `chartAt:` */
 export const fieldOf = (key: string): string => key.slice(0, key.indexOf(':') + 1) || key
@@ -132,6 +149,22 @@ function read(sheet: string, key: string, v: unknown, m: Reader): unknown {
   }
   const ref = (s: string, on = sheet): string => (m.ids ? m.text(s, on) : areas(m.text(s, on)))
   switch (fieldOf(key)) {
+    case 'formula:': return typeof v === 'string' && m.column ? m.column(v, sheet) : v
+    case 'condfmt': return isObj(v) && m.column ? Object.fromEntries(Object.entries(v).map(([c, l]) => [c, Array.isArray(l) ? l.map((r) => (isObj(r) && typeof r.expr === 'string' ? { ...r, expr: m.column!(r.expr, sheet) } : r)) : l])) : v
+    case 'steps': {
+      const on = m.from?.(sheet)
+      if (on === undefined || !m.column) return v
+      // (what an earlier step made is called what it says, and after a grouping or a join the columns are others)
+      const made = new Set<string>()
+      let ours = true
+      const say = (x: unknown): string => (ours ? m.column!(x as string, on, made) : x as string)
+      return list((e) => {
+        const to = { ...e, ...(typeof e.where === 'string' ? { where: say(e.where) } : {}), ...(e.op === 'derive' && typeof e.expr === 'string' ? { expr: say(e.expr) } : {}) }
+        if (e.op === 'derive' || e.op === 'split') for (const x of e.op === 'derive' ? [e.name, e.col] : Array.isArray(e.into) ? e.into.flatMap((c) => (isObj(c) ? [c.name, c.id] : [])) : []) made.add(String(x).toLowerCase())
+        else if (!['import', 'filter', 'sort', 'limit', 'type'].includes(String(e.op))) ours = false
+        return to
+      })
+    }
     case 'merges': return list((e) => {
       if (!isN(e.r0) || !isN(e.r1) || !isN(e.c0) || !isN(e.c1)) return e
       const r = m.span(sheet, 'row', e.r0, e.r1), c = m.span(sheet, 'col', e.c0, e.c1)
@@ -236,7 +269,15 @@ export type SheetNames = { id(name: string): string | undefined; name(id: string
   /** …or one that is deleted, which a step from before may mean (`id` does not know it) */
   gone?(name: string): string | undefined
   /** is it another kind of sheet than a spreadsheet? */
-  flat?(id: string): boolean }
+  flat?(id: string): boolean
+  /** the dataset that a word before `[…]` means, and the word for one that is shown */
+  table?(word: string): string | undefined
+  word?(id: string): string | undefined
+  words?: ReadonlyMap<string, string>; flats?: readonly string[]
+  columns?(id: string): ColumnNames | undefined
+  from?(id: string): string | undefined }
+/** the columns of a dataset: which one a word means, and what it is called */
+export interface ColumnNames { at(word: string): string | undefined; name(id: string): string | undefined; readonly said: string }
 export function sheetNames(sheets: ReadonlyArray<Pick<Sheet, 'id' | 'name'>>): SheetNames {
   let byName: Map<string, string> | undefined, byId: Map<string, string> | undefined
   const read = (): void => { // when somebody asks: most never do

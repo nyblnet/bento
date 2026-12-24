@@ -47,6 +47,7 @@
 // assuming it.
 
 import { dependencies, givesTime, isErr, recalc } from './formula.ts'
+import { columnWords } from './colnames.ts'
 import { readTemporal } from './datetime.ts'
 import { readCell } from './store.ts'
 import { inferColumn } from './import.ts'
@@ -133,7 +134,7 @@ export function inferComputedType(
   if (judged.type !== 'number' || judged.carry) return judged
   // …and hours worked out from two times are shown as hours
   const isTime = (name: string): boolean => {
-    const c = sheet.columns.find((x) => x.id.toLowerCase() === name.toLowerCase() || x.name.toLowerCase() === name.toLowerCase())
+    const c = sheet.columns[columnWords(sheet.columns).get(name.toLowerCase()) ?? -1]
     if (!c) return false
     if (/^\[h+\]/i.test(c.format ?? '')) return true
     const n = sheet.rids.reduce((k, [, x]) => k + x, 0)
@@ -159,9 +160,8 @@ export function carryMoney(sheet: TableSheet, expr: string, judged: ComputedType
   if (judged.type !== 'number') return judged
   let refs: string[]
   try { refs = dependencies(expr) } catch { return judged }
-  const byKey = new Map<string, Column>()
-  for (const c of sheet.columns) { byKey.set(c.id.toLowerCase(), c); byKey.set(c.name.toLowerCase(), c) }
-  const money = refs.map((r) => byKey.get(r.toLowerCase())).find((c) => c?.type === 'money')
+  const at = columnWords(sheet.columns)
+  const money = refs.map((r) => sheet.columns[at.get(r.toLowerCase()) ?? -1] as Column | undefined).find((c) => c?.type === 'money')
   if (!money) return judged
   const carry: Pick<Column, 'format' | 'unit'> = {}
   if (typeof money.format === 'string' && money.format) carry.format = money.format

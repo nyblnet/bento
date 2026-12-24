@@ -397,6 +397,12 @@ export function mapStructured(src: string, map: MapStruct): string {
   return rewrite(src, null, undefined, undefined, undefined, map)
 }
 
+/** What a formula can name, each in its turn from the left: a reference, an error, a structured reference, and a
+ *  word or a `[bracketed name]` that may be a column of the formula's own dataset (`text` is all of it). */
+export function mapAll(src: string, on: { ref: MapUnit; err: (text: string) => string; struct: MapStruct; word?: (name: string, text: string) => string }): string {
+  return rewrite(src, on.ref, on.word && ((w) => on.word!(w, w)), undefined, undefined, on.struct, on.err, on.word)
+}
+
 /** A sheet a source named, and the text that followed the `!`. */
 export interface SheetQualifier {
   sheet: string
@@ -486,16 +492,19 @@ function rewrite(
   renameSheet?: { from: string; to: string },
   mapStruct?: MapStruct,
   mapErr?: (text: string) => string,
+  mapBracket?: (name: string, text: string) => string,
 ): string {
   const n = src.length
-  /** The index after the `]` matching the `[` at `j`, nesting counted; -1 if unclosed. */
-  const bracketEnd = (j: number): number => {
+  /** The index after the `]` matching the `[` at `j`, nesting counted; -1 if unclosed. A `'` stands before
+   *  a bracket that is part of a name (`Sales[Price '[USD']]`). */
+  const bracketEnd = (j: number, quotes = true): number => {
     let depth = 0
     for (let p = j; p < n; p++) {
-      if (src[p] === '[') depth++
+      if (quotes && src[p] === "'") p++
+      else if (src[p] === '[') depth++
       else if (src[p] === ']' && --depth === 0) return p + 1
     }
-    return -1
+    return quotes ? bracketEnd(j, false) : -1
   }
   const skipSpace = (j: number): number => {
     while (j < n && (src[j] === ' ' || src[j] === '\t' || src[j] === '\n' || src[j] === '\r')) j++
@@ -661,6 +670,11 @@ function rewrite(
           out += quoteSheet(renameSheet.to); i = q; continue
         }
       }
+      // `'Q3 deals'[Amount]`: a dataset whose name is not one word
+      if (q > 0 && src[q] === '[') {
+        const close = bracketEnd(q)
+        if (close > 0) { const text = src.slice(i, close); out += mapStruct ? mapStruct(name, src.slice(q + 1, close - 1), text) : text; i = close; continue }
+      }
       const hit = q > 0 ? qualified(name, i, q) : null
       if (hit) { out += hit.text; i = hit.end; continue }
       out += c
@@ -684,6 +698,7 @@ function rewrite(
       // `[1]Jan!B2` is in another workbook: none of its rows are ours
       const w = word(end)
       if (w > end && src[w] === '!') end = refAt(w + 1)?.end ?? w + 1
+      else if (mapBracket && close > 0) { out += mapBracket(src.slice(i + 1, close), src.slice(i, end)); i = end; continue }
       out += src.slice(i, end)
       i = end
       continue

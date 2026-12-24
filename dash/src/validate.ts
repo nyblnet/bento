@@ -46,6 +46,7 @@
 // they round-trip untouched by design, and reporting them as damage would teach
 // authors to delete the parts of their file this build is too old to read.
 
+import { columnWords } from './colnames.ts'
 import {
   FORMAT, FORMAT_VERSION, CANVAS_CELL_MAX,
   type CanvasSheet, type Column, type ColumnData, type DashDoc,
@@ -125,13 +126,7 @@ function unknownCalls(src: string): string[] {
  * retries lowercased).
  */
 function columnKeys(sheet: TableSheet): Set<string> {
-  const out = new Set<string>()
-  for (const c of arr(sheet.columns) as Column[]) {
-    if (!isObj(c)) continue
-    if (typeof c.id === 'string') out.add(c.id.toLowerCase())
-    if (typeof c.name === 'string') out.add(c.name.toLowerCase())
-  }
-  return out
+  return new Set(columnWords((arr(sheet.columns) as Column[]).filter((c) => isObj(c))).keys())
 }
 
 /**

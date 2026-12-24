@@ -20,6 +20,7 @@
 // apart HERE, where the DOM is still visible, or an oversized workbook opens
 // as the starter and saves over itself.
 
+import { columnWords } from './colnames.ts'
 import { csvOf } from './csvout.ts'
 import './styles.css'
 import { configureApp, appConfig } from '../../kernel/src/app.ts'
@@ -3184,9 +3185,9 @@ function formulaProblem(sheet: TableSheet, expr: string): string | null {
   // Names AND ids: the evaluator resolves both, and the starter's own Weighted
   // column is written against ids (`value * prob`) — checking names alone
   // refused the product's example the moment anyone opened it to edit.
-  const known = new Set(sheet.columns.flatMap((c) => [c.name, c.id]))
+  const known = columnWords(sheet.columns)
   const fns = new Set(FUNCTIONS)
-  const unknown = dependencies(expr).filter((d) => !known.has(d) && !fns.has(d.toUpperCase()))
+  const unknown = dependencies(expr).filter((d) => !known.has(d.toLowerCase()) && !fns.has(d.toUpperCase()))
   if (!unknown.length) return null
   return t('No column called {name} on this sheet.', { name: `“${unknown[0]}”` })
 }

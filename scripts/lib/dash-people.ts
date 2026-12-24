@@ -36,9 +36,12 @@ export class Person {
   reopen(name: string): Person { return new Person(name, copy(this.store.doc), copy(this.sync.toJSON())) }
 }
 const { recalcWorkbook, workbookSources } = await import('../../dash/src/cellformula.ts') as Any
+const { recalc } = await import('../../dash/src/formula.ts') as Any
+const { columnInTable, tableWord } = await import('../../dash/src/colnames.ts') as Any
 /** every number of a workbook, calculated from nothing */
 export const numbers = (doc: Any): Map<string, string> => {
   const out = new Map<string, string>()
+  for (const t of doc.sheets) if (t.kind === 'table') for (const [c, l] of recalc(t).values) l.forEach((v: Any, i: number) => out.set(`${t.id} ${c} ${i}`, v?.code ?? JSON.stringify(v) ?? ''))
   for (const [id, r] of recalcWorkbook(workbookSources(doc))) for (const [k, v] of r.values) out.set(`${id} ${k}`, v?.code ?? JSON.stringify(v) ?? '')
   return out
 }
@@ -99,6 +102,7 @@ export function anyStep(doc: Any, d: { R: () => number; I: (n: number) => number
     if (x < 0.58) return `SUM(${on}${colToLetters(I(3))}:${colToLetters(2 + I(3))})`
     if (x < 0.66) return `SUM(${on}${1 + I(4)}:${4 + I(4)})`
     if (x < 0.72) return ['tot', 'one', 'nu'][I(3)]
+    if (x < 0.8 && t?.columns.length) { const c = t.columns[I(t.columns.length)], e = t.columns[I(t.columns.length)], w = tableWord(R() < 0.1 ? t.name.toLowerCase() : t.name); return R() < 0.7 ? `SUM(${w}[${columnInTable(c.name, c.id, '')}])` : `SUM(${w}[[${columnInTable(c.name, c.id, '[')}]:[${columnInTable(e.name, e.id, '[')}]])` }
     return `${on}${at(I(ROWS + 1), I(COLS + 1))}`
   }
   const f = (): string => `=${one()}${R() < 0.3 ? `+${one()}` : ''}${R() < 0.1 ? '&" O!A1"' : ''}`
@@ -122,6 +126,9 @@ export function anyStep(doc: Any, d: { R: () => number; I: (n: number) => number
     case 'tcols': { if (!t) return null; if (R() < 0.45 || t.columns.length < 2) { const id = `c${n}`, len = t.rids.reduce((a: number, [, k]: Any) => a + k, 0); return [{ op: 'addColumn', sheet: t.id, column: { id, name: id, type: 'text' }, at: I(t.columns.length + 1), data: { enc: 'raw', v: Array.from({ length: len }, (_, i) => (R() < 0.5 ? null : `${n}:${i}`)) } }] } if (R() < 0.3) return moveColumn(t, t.columns[0].id, I(t.columns.length)); return deleteColumn(t, t.columns[I(t.columns.length)].id) }
     case 'tover': { if (!t || !t.columns.length) return null; const c = t.columns[I(t.columns.length)], rids = t.rids.flatMap(([a, k]: Any) => Array.from({ length: k }, (_, i) => a + i)); if (!rids.length) return null; const k = `${c.id}:${rids[I(rids.length)]}`; const had = t.cells?.[k]; return [{ op: 'setOverrides', sheet: t.id, keys: [k], v: [R() < 0.25 ? null : R() < 0.5 ? { ...had, bold: true } : { ...had, v: n }] }] }
     case 'ttype': { if (!t) return null; const c = t.columns[I(t.columns.length)]; if (!c) return null; return [{ op: 'setColumn', sheet: t.id, col: c.id, patch: R() < 0.5 ? { name: `N${uid}` } : { type: c.type === 'number' ? 'text' : 'number' } }] }
+    case 'cname': { if (!t || !t.columns.length) return null; const c = t.columns[I(t.columns.length)]; return [{ op: 'setColumn', sheet: t.id, col: c.id, patch: { name: R() < 0.35 ? t.columns[I(t.columns.length)].name : ['Alpha', 'Beta', 'Unit price', "It's", 'Q3', 'a[b]', 'nu'][I(7)] } }] }
+    case 'tform': { if (!t || !t.columns.length) return null; const w = (): string => { const c = t.columns[I(t.columns.length)]; return /^\w+$/.test(c.name) && R() < 0.7 ? c.name : c.name.includes(']') ? `[${c.id}]` : `[${c.name}]` }, c = t.columns[I(t.columns.length)], rids = t.rids.flatMap(([a, k]: Any) => Array.from({ length: k }, (_, i) => a + i))
+      return R() < 0.5 && rids.length ? [{ op: 'setOverrides', sheet: t.id, keys: [`${c.id}:${rids[I(rids.length)]}`], v: [{ f: `=${R() < 0.5 ? one() : w()}+${w()}` }] }] : [{ op: 'setColumn', sheet: t.id, col: c.id, patch: { formula: R() < 0.2 ? undefined : `${w()}*2+${w()}` } }] }
     case 'comment': { const s = doc.sheets[I(doc.sheets.length)], l = s.comments ?? []; if (l.length && R() < 0.6) { const c = l[I(l.length)]; const x = R(); return [{ op: 'setComment', sheet: s.id, id: c.id, comment: x < 0.3 ? undefined : x < 0.6 ? { ...c, text: n } : { ...c, replies: [...(c.replies ?? []), { id: n, author: 'a', at: '2026-01-01T00:00:00Z', text: n }] } }] } return [{ op: 'setComment', sheet: s.id, id: n, comment: { id: n, author: 'a', at: '2026-01-01T00:00:00Z', text: n } }] }
   }
   return null
