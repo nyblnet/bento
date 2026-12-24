@@ -50,7 +50,7 @@ function comments(id: string, from: Bag, to: Bag, out: Patch[]): void {
 }
 
 const TABLE = new Set(['id', 'kind', 'columns', 'data', 'rids', 'cells', 'nextRid', 'comments'])
-const CANVAS = new Set(['id', 'kind', 'cells', 'cols', 'rows', 'comments'])
+const CANVAS = new Set(['id', 'kind', 'cells', 'cols', 'rows', 'comments', 'lines'])
 
 function table(from: TableSheet, to: TableSheet, out: Patch[], loose: boolean): boolean {
   const sheet = to.id

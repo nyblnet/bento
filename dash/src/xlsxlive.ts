@@ -142,6 +142,18 @@ const ONE_VALUE: Record<string, (i: number) => boolean> = {
 export function needsArray(body: string): boolean {
   const R = '\u0001'
   let s = mapRefs(body, (u) => (u.to || u.whole ? R : 'A')).replace(/"(?:[^"]|"")*"/g, '""')
+  // a call that answers with a range when it runs: INDEX with a 0 for the row or the
+  // column, OFFSET with a height or a width
+  for (let from = 0; ;) {
+    const m = /\b(INDEX|OFFSET)\s*\(/i.exec(s.slice(from))
+    if (!m) break
+    const i = from + m.index, a0 = i + m[0].length, args: string[] = ['']
+    let j = a0, depth = 1
+    for (; depth && j < s.length; j++) { const c = s[j]; if (c === '(') depth++; else if (c === ')') depth--; if (c === ',' && depth === 1) args.push(''); else if (depth) args[args.length - 1] += c }
+    const a = args.map((x) => x.trim()), none = (x: string | undefined): boolean => x === '0' || x === ''
+    const wide = m[1].toUpperCase() === 'INDEX' ? a[0].includes(R) && (none(a[1]) || (a.length > 2 && none(a[2]))) : [a[3], a[4]].some((x) => x !== undefined && x !== '' && x !== '1') || a[0] === R
+    if (wide) { s = `${s.slice(0, i)}${R}${s.slice(j)}`; from = i + 1 } else from = a0
+  }
   for (let from = 0; ;) {
     const m = /\bSUMPRODUCT\s*\(/i.exec(s.slice(from))
     if (!m) break

@@ -23754,3 +23754,23 @@ trusted functions and `HELD_ON_IMPORT`. Code: `dash/src/xlsxlive.ts`, called by 
 - **The export writes results beside formulas**, and `t="array"` where a plain formula would be read with one cell of each range.
 
 **A large range is one step of the graph and one list** (`RefScope.shared`, 32 cells and up), however many formulas read it.
+
+## 2026-12-24 — dash: a spreadsheet's rows and columns have identities
+
+Supersedes, for dash, "nothing may move a spreadsheet cell" (dash-collab.md §6.9 as it was) and #1135's position writes; its
+menu, planner, translations and rigs are kept. Design and limits: dash-collab.md §6.9.
+
+- **An insert or delete is one op about lines, never writes to cells.** Copies that agree on a wrong row pass a test that only
+  compares copies, so the rig checks each value against the names of the row and column its author saw.
+- **`dash/src/addresses.ts` is the one list of what holds an address.** Shifting, sending and receiving all read it. A new field
+  of a sheet has to be entered there; `test-dash-addresses.ts` fails otherwise.
+- **The record of lines is a field of the sheet (`CanvasSheet.lines`), additive, in every file.** It must never be made part of
+  `collab.sync`, which unshared files do not have and earlier builds drop.
+- **SYNC_V stays 3.** No release has it, and main has 2.
+- **Through a placed table it is Excel's rule:** the row put in or taken out is a row of the table too. Refused, with the reason:
+  its heading alone, its totals row, a table whose rows are calculated, two tables at once.
+- **A delete beats typing in the same row**; the text is parked, comes back with the row, and its author is told. **Undoing an
+  insert keeps the lines somebody else has filled.**
+- **A protected range moves with its cells.** An insert before it is allowed now (its reference used not to follow, which is why
+  it was refused); one into it, or a delete of part of it, is refused.
+- **New rows look like the row above, new columns like the one to the left**, as in Excel.

@@ -1458,7 +1458,7 @@ function besideOwn(doc: DashDoc, sheets: DashDoc['sheets'], names?: Record<strin
   const fixKept = (src: string): string => {
     const held: string[] = [], hold = (x: string): string => `"\u0002${held.push(x) - 1}"`
     const renamed = (n: string): string => [...moved].find(([a]) => low(a) === low(n))?.[1] ?? n
-    const f = src.replace(/"(?:[^"]|"")*"|'(?:[^']|'')*\[(?:[^']|'')*'![\p{L}\p{N}_.$]+(?::[\p{L}\p{N}_.$]+)?|\[[^\]]*\][\p{L}\p{N}_.]*![\p{L}\p{N}_.$]+(?::[\p{L}\p{N}_.$]+)?|(?:'((?:[^':]|'')+):((?:[^':]|'')+)'|([\p{L}\p{N}_.]+):([\p{L}\p{N}_.]+))!/gu,
+    const f = src.replace(/"(?:[^"]|"")*"|'(?:[^']|'')*\[(?:[^']|'')*'![\p{L}\p{N}_.$]+(?::[\p{L}\p{N}_.$]+)?|\[[^\]]*\][\p{L}\p{N}_.]*![\p{L}\p{N}_.$]+(?::[\p{L}\p{N}_.$]+)?|(?<![!$\p{L}\p{N}_.'])(?:'((?:[^':]|'')+):((?:[^':]|'')+)'|([\p{L}\p{N}_.]+):([\p{L}\p{N}_.]+))!/gu,
       (m, qa?: string, qb?: string, a?: string, b?: string) => {
         const from = qa?.replace(/''/g, "'") ?? a, to = qb?.replace(/''/g, "'") ?? b
         if (from === undefined || to === undefined) return hold(m)

@@ -10,15 +10,17 @@
 
 import { readCell } from '../store.ts'
 import type { DashDoc, TableSheet } from '../model.ts'
+import { readLines } from './lines.ts'
 import { LOCAL_ONLY_DOC_KEYS, MAX_L, SYNC_V, hasUnsafeKeys, validOp, type Op, type SyncStateJSON } from './crdt.ts'
 
 /** The shared content: no identity, no keys, and none of what is worked out again
  *  on opening (the row watermark, an empty overlay). */
-function shared(doc: DashDoc): Record<string, unknown> {
+function shared(doc: DashDoc, lines = false): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   const from = doc as unknown as Record<string, unknown>
   for (const k of Object.keys(from).sort()) if (!LOCAL_ONLY_DOC_KEYS.has(k)) out[k] = from[k]
   out.sheets = doc.sheets.map((s) => {
+    if (s.kind === 'canvas' && s.lines && !lines) { const { lines: _l, ...rest } = s; return rest }
     if (s.kind !== 'table') return s
     const { nextRid: _n, cells, ...rest } = s as TableSheet & { nextRid?: number }
     return cells && Object.keys(cells).length ? { ...rest, cells } : rest
@@ -28,7 +30,7 @@ function shared(doc: DashDoc): Record<string, unknown> {
 
 /** 106 bits of a plain string hash: it tells documents apart, it does not prove anything. */
 export function contentHash(doc: DashDoc): string {
-  const s = JSON.stringify(shared(doc))
+  const s = JSON.stringify(shared(doc, true))
   let a = 0xdeadbeef, b = 0x41c6ce57, c = 0x9e3779b9, d = 0x7f4a7c15
   for (let i = 0; i < s.length; i++) {
     const ch = s.charCodeAt(i)
@@ -112,6 +114,9 @@ export function readState(j: unknown): SavedSync | null {
     && each(s.born, (b) => obj(b) && reg(b.r) && rle(b.rids) && Array.isArray(b.cols) && b.cols.every((c) => typeof c === 'string'))
     && each(s.pending, (p) => p !== undefined && ops(p))
     && ops(s.log)
+    && (s.lines === undefined || (obj(s.lines) && Object.values(s.lines).every((l) => readLines(l) !== null)))
+    && each(s.away, (l) => Array.isArray(l) && l.length <= 8 && l.every((n) => Array.isArray(n) && typeof n[0] === 'string' && int(n[1]))) && Object.keys(s.away ?? {}).length <= 5000
+    && each(s.lost, (l) => Array.isArray(l) && l.length <= 200_000 && l.every((e) => Array.isArray(e) && typeof e[0] === 'string' && e[0].length < 400))
     && (s.o === undefined || typeof s.o === 'string') && (s.h === undefined || typeof s.h === 'string')
   return fine ? s : null
 }

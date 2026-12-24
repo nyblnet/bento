@@ -98,7 +98,8 @@ import { mountHelp } from './help.ts'
 // drawn in. They live outside main.ts because main.ts BOOTS ON EVALUATION and
 // so can never be imported by a rig — and a context menu whose items nothing
 // asserts is exactly how findings 5 and 8 shipped. See gridmenu.ts's header.
-import { popover, installGridMenus, type MenuHooks } from './gridmenu.ts'
+import { sheetNames, shiftReader } from './addresses.ts'
+import { popover, installGridMenus, openCanvasMenu, openCellMenu, type MenuHooks } from './gridmenu.ts'
 import { keyToAction, normalize } from './select.ts'
 import {
   appearancePatch, overrideKeys, ridAt, toggleTarget,
@@ -497,6 +498,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `<div class="dx-menu-sep"></div>` +
     barBtn('flashfill', ICON.flash, t('Flash Fill'), t('Fill the column from the example typed beside your data (⌘E)')) +
     `<div class="dx-menu-sep"></div>` +
+    barBtn('lines', ICON.table, t('Insert or delete…'), t('Insert or delete rows and columns at the selection')) +
     barBtn('group', ICON.group, t('Group'), t('Group the selected rows or columns (Alt+Shift+→)')) +
     barBtn('ungroup', ICON.ungroup, t('Ungroup'), t('Ungroup the selected rows or columns (Alt+Shift+←)')) +
     `</div></div>` +
@@ -1826,6 +1828,35 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     else if (n.code === 'room-full') toast(t('The live session is full, so your latest changes are not reaching the others. They are kept in this workbook.'))
     else if (n.code === 'storage-failed') toast(t('Your latest changes have not reached the others yet. Trying again.'))
   })
+  // Rows and columns that come and go under this person's hands (gridshift.ts).
+  const quoted = (list: string[]): string => list.slice(0, 3).map((s) => `“${s}”`).join(', ') + (list.length > 3 ? ' …' : '')
+  sync.onLines((s, own) => {
+    const at = grid.sel.cursor[s.axis], typing = !own && document.activeElement === fxEl
+    grid.linesMoved(s, own)
+    if (!typing) return
+    if (s.count < 0 && s.sheet === grid.showingId() && at >= s.at && at < s.at - s.count) {
+      // the cell in the bar is gone: Enter would write into the one that took its place
+      const text = fxEl.value, typed = text !== fxValueAtFocus
+      fxTipClear()
+      fxEl.blur()
+      if (typed) grid.onEditLost?.(s.axis, text)
+      return
+    }
+    if (!fxEl.value.startsWith('=')) return
+    // a formula being typed in the bar points there too
+    const m = shiftReader(s.sheet, s.axis, s.at, s.count, sheetNames(store.doc.sheets)), to = (x: string): string => m.text(x, grid.showingId())
+    const [a, b] = [fxEl.selectionStart ?? 0, fxEl.selectionEnd ?? 0], v = fxEl.value
+    fxEl.value = to(v)
+    fxValueAtFocus = to(fxValueAtFocus)
+    fxEl.setSelectionRange(to(v.slice(0, a)).length, to(v.slice(0, b)).length)
+  })
+  sync.onTaken = (s) => showFindings(findingsEl, [{ message: (s.axis === 'row' ? t('Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.') : t('Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.')).replace('{what}', () => quoted(s.said)) }])
+  grid.onEditLost = (axis, text) => {
+    if (text.trim()) showFindings(findingsEl, [{ message: (axis === 'row' ? t('Somebody else deleted the row you were typing in. You had typed: {what}') : t('Somebody else deleted the column you were typing in. You had typed: {what}')).replace('{what}', () => `“${text}”`) }])
+    grid.focusGrid()
+  }
+  sync.onKept = (s) => toast((s.axis === 'row' ? t('Rows kept because somebody else has filled them in: {n}') : t('Columns kept because somebody else has filled them in: {n}')).replace('{n}', String(s.count)))
+  sync.onApart = (names) => showFindings(findingsEl, [{ message: t('Rows or columns were moved in this copy without a record of it, so it cannot be merged safely with the shared one. Your version is a tab of its own: {names}').replace('{names}', () => quoted(names)) }])
   ;(window as unknown as Record<string, unknown>).__sync = sync
   // Cell history + Show changes: read the version timeline and these registers.
   mountCellHistory({ store, grid, sync, app })
@@ -2201,6 +2232,12 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       return
     }
     openGoalSeek({ store, sheetId: sheet.id, cursor: grid.sel?.cursor })
+  })
+  // Rows and columns without a right click: on a phone, and from the keyboard.
+  app.querySelector('[data-act="lines"]')!.addEventListener('click', () => {
+    const r = app.querySelector('.dg-cell.dg-cursor')?.getBoundingClientRect(), x = r ? r.left : 80, y = r ? Math.min(r.bottom, innerHeight - 320) : 80
+    if (grid.canvas) openCanvasMenu(store, grid, 'lines', x, y, menuHooks)
+    else if (shownKind() === 'table') openCellMenu(store, grid, grid.sel.cursor.row, grid.sel.cursor.col, x, y, menuHooks)
   })
   app.querySelector('[data-act="group"]')!.addEventListener('click', () => { grid.outlineCommand('group') })
   app.querySelector('[data-act="ungroup"]')!.addEventListener('click', () => { grid.outlineCommand('ungroup') })

@@ -160,6 +160,9 @@ const GUARDED: Record<string, [Patch, Patch]> = {
   deleteRows: [
     { op: 'deleteRows', sheet: 't1', rids: [1] },
     { op: 'deleteRows', sheet: 't3', rids: [1] }],
+  shiftCanvas: [
+    { op: 'shiftCanvas', sheet: 'c1', axis: 'row', at: 1, count: 1 },
+    { op: 'shiftCanvas', sheet: 'c3', axis: 'row', at: 0, count: 1 }],
   setColumn: [
     { op: 'setColumn', sheet: 't1', col: 'b', patch: { name: 'Renamed' } },
     { op: 'setColumn', sheet: 't3', col: 'b', patch: { name: 'Renamed' } }],
@@ -325,20 +328,29 @@ const EXEMPT: Record<string, Patch> = {
 }
 
 {
-  // Review finding: open PR #1135 adds a spreadsheet row/column shift op
-  // (`shiftCanvas`, 0-based `at`, `axis`). An unclassified op takes the
-  // 'structure' policy, which refuses a shift that would move or delete cells
-  // of a protected range (whose ref is not shifted) — not only a protected sheet.
+  // A spreadsheet's row/column shift moves the fence WITH its cells (addresses.ts), so
+  // one that lands before a range leaves the same cells fenced and is free, as in Sheets.
+  // What puts lines INTO a range, or takes some of it away, is refused. (Until the ref
+  // moved too, every shift before a range was refused: it unfenced the cells.)
   console.log('a structural shift is judged against protected ranges, and an unknown op defaults to it…')
   const doc = baseDoc()
-  const shift = (sheet: string, axis: string, at: number): Patch =>
-    ({ op: 'shiftCanvas', sheet, axis, at, count: 1 }) as unknown as Patch
+  const shift = (sheet: string, axis: string, at: number, count = 1): Patch =>
+    ({ op: 'shiftCanvas', sheet, axis, at, count }) as unknown as Patch
   const ids = (hs: Hit[]) => hs.map((h) => h.range?.id ?? h.by).sort().join(',')
-  ok(ids(protectionHits(doc, [shift('c2', 'row', 0)])) === 'r1,r2', 'a row shift at row 1 of Plan reaches both ranges')
+  ok(ids(protectionHits(doc, [shift('c2', 'row', 0, -6)])) === 'r1,r2', 'deleting rows 1 to 6 of Plan reaches both ranges')
+  ok(ids(protectionHits(doc, [shift('c2', 'row', 1)])) === 'r1', 'a row put into A1:B2 reaches it, and not Totals below, which moves whole')
+  ok(protectionHits(doc, [shift('c2', 'row', 2, -2)]).length === 0, 'deleting rows 3 and 4, between the two: free')
+  {
+    const { changed, refused, store } = attempt(shift('c2', 'row', 0))
+    const ref = (id: string): unknown => (store.doc.sheets[1] as unknown as { protectedRanges: Array<{ id: string; ref: string }> }).protectedRanges.find((r) => r.id === id)?.ref
+    ok(changed && !refused && ref('r1') === 'A2:B3' && store.doc.names?.Totals?.ref === 'Plan!$C$6:$C$7', `a row put in above both is free, and the fences move with their cells (${ref('r1')}, ${store.doc.names?.Totals?.ref})`)
+    ok(ids(protectionHits(store.doc, [{ op: 'setCanvasCells', sheet: 'c2', cells: { C7: { v: 1 } } }])) === 'r2' && protectionHits(store.doc, [{ op: 'setCanvasCells', sheet: 'c2', cells: { C5: { v: 1 } } }]).length === 0, '…so C7 is fenced now and C5 is not')
+  }
   ok(ids(protectionHits(doc, [shift('c2', 'row', 5)])) === 'r2', 'at row 6: only Totals (C5:C6) moves')
   ok(decide(protectionHits(doc, [shift('c2', 'row', 5)])) === 'block', '…and Totals is block')
   ok(protectionHits(doc, [shift('c2', 'row', 6)]).length === 0, 'at row 7, below every range: free')
-  ok(ids(protectionHits(doc, [shift('c2', 'col', 2)])) === 'r2', 'a column shift at C reaches Totals, not A1:B2')
+  ok(ids(protectionHits(doc, [shift('c2', 'col', 2, -1)])) === 'r2', 'deleting column C reaches Totals, not A1:B2')
+  ok(protectionHits(doc, [shift('c2', 'col', 2)]).length === 0, 'a column put in at C: Totals moves whole, free')
   ok(protectionHits(doc, [shift('c2', 'col', 3)]).length === 0, 'at D: free')
   ok(ids(protectionHits(doc, [{ op: 'someFutureOp', sheet: 'c2' } as unknown as Patch])) === 'r1,r2',
     'an unknown op with no position crosses every range on its sheet')

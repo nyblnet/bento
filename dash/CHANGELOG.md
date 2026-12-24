@@ -1154,6 +1154,19 @@ The version that came out of watching somebody use 0.2.0.
   single row, Insert ▸ Table still places a new empty table. In a browser tab
   ⌘T stays the browser's; the toolbar's Table button does the same thing.
 
+- **Rows and columns can be inserted and deleted in a spreadsheet.** Right-click a
+  cell, a row number or a column letter; or use Data ▸ Insert or delete…, which
+  also works on a phone and from the keyboard. Formulas and names in the whole
+  workbook move with the cells, and so do merged cells, validation, protected
+  ranges, groups, the print area, charts and the "Excel had" marks. New rows look
+  like the row above. One Undo puts it all back. Through a table on the sheet, a
+  row is added to or taken from the table too, as in Excel.
+- **Two people can do it at the same time.** What somebody types stays in the row
+  they see, also while another person inserts above it: the open cell, the
+  selection and the formula being typed move along. If somebody deletes the row
+  you were typing in, you are told, with your text. Undo finds its cell after
+  somebody else's insert.
+
 ## [0.2.0] — 2026-08-03 (tagged, not published)
 
 The first tagged version — a development milestone, never published. A workbook is one self-contained HTML file: the data, the grid,

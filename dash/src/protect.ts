@@ -132,6 +132,7 @@ export const PATCH_POLICY: Record<Patch['op'], OpPolicy> = {
   reorderColumns: 'sheet',
   applySteps: 'sheet',
   refreshBinding: 'sheet',
+  shiftCanvas: 'structure',
   setCanvasCells: 'cells',
   setCanvasSizes: 'sheet',
   setSheetProps: 'props',
@@ -397,8 +398,14 @@ function rangesOverTable(doc: DashDoc, table: TableSheet, p: Patch): Hit[] {
  * cells. An op without a readable position crosses every range.
  */
 function shiftReaches(p: Patch, box: Box): boolean {
-  const { axis, at } = p as { axis?: unknown; at?: unknown }
+  const { axis, at, count } = p as { axis?: unknown; at?: unknown; count?: unknown }
   if (typeof at !== 'number' || !Number.isFinite(at)) return true
+  // A spreadsheet's shift moves the fence with its cells (addresses.ts): only one that
+  // puts lines into it, or takes some of it away, reaches it.
+  if (p.op === 'shiftCanvas' && typeof count === 'number' && (axis === 'row' || axis === 'col')) {
+    const [lo, hi] = axis === 'row' ? [box.top, box.bottom] : [box.left, box.right]
+    return count > 0 ? at > lo && at <= hi : at <= hi && at - count - 1 >= lo
+  }
   if (axis === 'row') return at <= box.bottom
   if (axis === 'col') return at <= box.right
   return true

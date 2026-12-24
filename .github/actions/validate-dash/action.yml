@@ -1197,3 +1197,28 @@ runs:
       # record card opens pickers for links and reads 1:30:00.
       shell: bento-step {0}
       run: node scripts/test-dash-together.ts
+
+    - name: dash — grid rows and columns insert and delete
+      # Insert/delete rows and columns on a grid: cells, sizes, every formula
+      # and name in the workbook, and placed tables move together; undo is
+      # exact; through a table the table gets the row too, or it says why not.
+      shell: bento-step {0}
+      run: node scripts/test-dash-gridshift.ts
+
+    - name: dash — a grid shift reaches every replica
+      # A row insert reaches another replica, and a concurrent edit still
+      # converges — measured, because the snapshot fallback did neither.
+      shell: bento-step {0}
+      run: node scripts/test-dash-gridshift-sync.ts
+
+    - name: dash — three people insert and delete rows and columns at once
+      # Every value and reference is checked against the names of the row and
+      # column its author saw: copies that agree on a wrong place fail too.
+      shell: bento-step {0}
+      run: node scripts/test-dash-lines.ts
+
+    - name: dash — everything that holds an address moves with its cells
+      # Each field of the one list, on rows and columns, undone exactly; and no
+      # field of a sheet is missing from the list.
+      shell: bento-step {0}
+      run: node scripts/test-dash-addresses.ts

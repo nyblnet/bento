@@ -21,12 +21,13 @@
 // store applies them (crdt.ts `local()` explains why it has to be that way).
 
 import type { Store, Patch } from '../store.ts'
-import type { DashDoc } from '../model.ts'
+import type { CanvasSheet, DashDoc, Sheet } from '../model.ts'
 import { withUsedWords } from '../words.ts'
 import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, type Op, type SyncStateJSON } from './crdt.ts'
 import { collabOf, copyCanWrite, mintCollab } from './online.ts'
 import { contentHash, readState, sameContent, type SavedSync } from './origin.ts'
 import { mintDiff } from './restore.ts'
+import { shiftReader } from '../addresses.ts'
 import { lsGet, lsJson } from '../../../kernel/src/storage.ts'
 import { actorColor, cleanPresence, isActor, sameSel, throttle, type PresenceSel } from './presence.ts'
 
@@ -211,6 +212,17 @@ export class SyncSession {
       this.state = new DashSync(this.actor)
     }
     this.state.adopt(doc)
+    this.state.onLines = (s, own) => {
+      // their cursors are on the cells they were on; each says so itself in a moment
+      const m = shiftReader(s.sheet, s.axis, s.at, s.count, { id: () => undefined, name: () => undefined }), k = s.axis === 'row' ? 'r' as const : 'c' as const
+      for (const p of this.peersMap.values()) {
+        if (p.sheet !== s.sheet || p.sel?.k !== 'cv') continue
+        p.sel = { ...p.sel, [k]: m.near(s.sheet, s.axis, p.sel[k]), [`${k}0`]: m.near(s.sheet, s.axis, p.sel[`${k}0`]), [`${k}1`]: m.near(s.sheet, s.axis, p.sel[`${k}1`]) }
+      }
+      for (const f of this.lineListeners) f(s, own)
+    }
+    this.state.onTaken = (s) => this.onTaken?.(s)
+    this.state.onKept = (s) => this.onKept?.(s)
     this.peersMap.clear()
     this.emitPeers()
     for (const tr of this.transports) tr.close()
@@ -312,6 +324,13 @@ export class SyncSession {
     }
     this.broadcast({ t: 'ops', a: this.actor, ops })
   }
+  /** rows or columns were put in on screen, or taken out; `own`: by this person */
+  onLines(fn: (s: { sheet: string; axis: 'row' | 'col'; at: number; count: number }, own: boolean) => void) { this.lineListeners.add(fn) }
+  private lineListeners = new Set<(s: { sheet: string; axis: 'row' | 'col'; at: number; count: number }, own: boolean) => void>()
+  /** …with something in them that this person had just typed */
+  onTaken?: (s: { sheet: string; axis: 'row' | 'col'; at: number; said: string[] }) => void
+  /** an undo left rows or columns that somebody else has filled */
+  onKept?: (s: { axis: 'row' | 'col'; count: number }) => void
   /** the room has been replayed into this workbook */
   onJoined?: () => void
 
@@ -340,6 +359,7 @@ export class SyncSession {
    * predates the hook.
    */
   private tapStore() {
+    this.store.lineKeeper = { mark: () => this.state.lineMark(), now: (p, m) => this.state.remap(this.store.doc, p, m) }
     const store = this.store as Store & {
       beforePatch?: (fn: (patches: Patch[]) => Patch[] | void, opts?: { undo?: boolean }) => () => void
       afterPatch?: (fn: () => void) => () => void
@@ -413,6 +433,8 @@ export class SyncSession {
       // …and one that was not joins if the copy says it is shared, as on opening
       const other = from !== to || !!will?.sync || (from === undefined && store.doc.docId !== next.docId) || (was?.on === false && will?.on !== false)
       if (!other && !swapping) {
+        // (its rows and columns are named as it says)
+        if (next !== store.doc) this.state.readLinesOf(next, true)
         if (next !== store.doc) { this.edited = true; this.tainted = true; this.begun = true; this.state.origin = undefined }
         replace(next)
         return
@@ -858,19 +880,53 @@ export class SyncSession {
           if (r) { this.become(r); return }
         }
       }
+      const mine = this.setAside(rdoc, rstate)
       const res = this.state.mergeSnapshot(this.store.doc, rdoc, rstate)
-      if (res.changed) this.afterRemoteChange()
+      if (res.changed || mine.length) this.afterRemoteChange()
+      if (mine.length) queueMicrotask(() => this.putAside(mine))
       this.applyTail(tail)
       // Began from another version of the file, and the same as the room now: from
       // here on it began where the room did, and can come back as above.
       if (state.o && !this.tainted && state.o !== this.state.origin) {
         const r = this.rebuilt(rdoc, state)
-        if (r && sameContent(r.doc, this.store.doc)) this.state = r.state
+        if (r && sameContent(r.doc, this.store.doc)) { r.state.succeed(this.state, this.store.doc); this.state = r.state }
       }
     } finally {
       this.applying = false
     }
   }
+
+  /**
+   * Two copies of a spreadsheet with no common start (`DashSync.unrelated`) are not merged:
+   * this one's becomes a second tab, and what it wrote on the first goes nowhere.
+   */
+  private setAside(rdoc: DashDoc, rstate: SyncStateJSON): Sheet[] {
+    const doc = this.store.doc, out: Sheet[] = []
+    for (const id of this.state.unrelated(doc, rdoc, rstate)) {
+      // (each keeps its number, or everybody would wait for it: `modified` no copy writes)
+      const about = (o: Op): boolean => { const { sh, n } = o as { sh?: unknown; n?: unknown }; return sh === id || (typeof n === 'string' && n.split('\u001f')[1] === id) }
+      this.log = this.log.map((o) => (about(o) ? { a: o.a, s: o.s, l: o.l, op: 'set', k: 'modified' } : o))
+      const i = doc.sheets.findIndex((s) => s.id === id)
+      out.push(JSON.parse(JSON.stringify(doc.sheets[i])) as Sheet)
+      doc.sheets.splice(i, 1)
+      this.state.forget(id)
+    }
+    return out
+  }
+  private putAside(mine: Sheet[]) {
+    const names = new Set(this.store.doc.sheets.map((s) => s.name.toLowerCase())), said: string[] = []
+    for (const s of mine) {
+      let name = s.name
+      for (let n = 2; names.has(name.toLowerCase()); n++) name = `${s.name} (${n})`
+      names.add(name.toLowerCase())
+      const { lines: _l, ...rest } = s as CanvasSheet
+      this.store.commit({ op: 'setSheet', id: `${s.id}-${this.actor}`, sheet: { ...rest, id: `${s.id}-${this.actor}`, name } as Sheet })
+      said.push(name)
+    }
+    this.onApart?.(said)
+  }
+  /** this copy's version of these sheets could not be merged, and is a tab of its own */
+  onApart?: (names: string[]) => void
 
   private applyTail(tail: Op[]) {
     if (tail.length && this.state.apply(this.store.doc, tail).changed) this.afterRemoteChange()
@@ -892,7 +948,13 @@ export class SyncSession {
     for (const k of Object.keys(doc)) if (!LOCAL_ONLY_DOC_KEYS.has(k) && !(k in next)) delete doc[k]
     for (const k of Object.keys(next)) if (!LOCAL_ONLY_DOC_KEYS.has(k)) doc[k] = next[k]
     r.state.lamport = Math.max(r.state.lamport, this.state.lamport)
+    r.state.succeed(this.state, this.store.doc)
+    const was = this.state
     this.state = r.state
+    // the editor, the selection and what is copied go with their rows, as for any insert
+    for (const s of this.store.doc.sheets) if (s.kind === 'canvas') for (const axis of ['row', 'col'] as const) {
+      for (const m of was.lines.of(s.id, axis).stepsTo(r.state.lines.of(s.id, axis))) r.state.onLines?.({ sheet: s.id, axis, ...m }, false)
+    }
     this.afterRemoteChange()
   }
 

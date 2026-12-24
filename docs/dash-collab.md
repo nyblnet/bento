@@ -360,37 +360,71 @@ write into. Row inserts and deletes do not maintain it, so a sheet holding a
 packed column should not be edited structurally under collab. Pre-existing in
 the store; named here because collab makes it easier to hit.
 
-### 6.9 A spreadsheet cell is keyed by its ADDRESS, so nothing may move one
+### 6.9 Rows and columns of a spreadsheet have identities
 
-`kind:'canvas'` cells are properties of the SHEET node keyed by A1 address
-(`g␟B7` content, `p␟B7` presentation, `w␟C` a width, `h␟4` a
-height), minted from `setCanvasCells` and `setCanvasSizes`. Per-cell LWW, and
-the two halves are independent — bolding a cell while someone else retypes it
-keeps both. `v` and `f` deliberately share ONE register: split, they would show
-a formula from one replica beside a cached number from another, which is a cell
-that existed nowhere.
+The file says `B7`. That is a place: a row put in above it makes it another cell. So what
+travels and what is kept (`g␟B7` content, `p␟B7` presentation, `w␟C`, `h␟4`, on the sheet's
+node; per cell and half, last writer wins) names the row and the column, and each copy works
+out the place. `v` and `f` share one register: split, they would show a formula from one copy
+beside a number from another.
 
-The address is the key because the FILE offers no cell identity. A dataset row
-carries a `rid` — minted at insert, never reused, IN the document — which is
-what makes `r␟s1␟7` mean the same row on two replicas that have never
-spoken. A spreadsheet cell carries only its address, so a minted id would have
-to be a stored address→id map: one entry per non-empty cell whether or not
-anyone ever edited it, riding in `collab.sync`, which is O(cells) against this
-engine's O(edits) invariant.
+**The lines** (`sync/lines.ts`). A sheet's first lines are their own numbers and cost nothing.
+An insert is a block, "n lines after line X". A deleted line stays in the order, dead; the last
+delete and the last undelete of a line are kept, and the later one stands. The order is a tree
+(an RGA): after X come the blocks put after X, latest first, then what always followed X. Two
+inserts at one spot stay whole, in one order on every copy.
 
-The cost is stated rather than hidden. A patch that MOVES cells — a row or
-column insert, a cut-and-shift, none of which exist today — **cannot** be minted
-as cell ops over the addresses it lands on: two replicas shifting concurrently
-renumber each other's writes, and no register ordering repairs that. Such a
-patch must keep falling through to the snapshot fallback until there is an
-explicit shift op that transforms the key space, or a real per-sheet row/column
-order (at which point the keys become (rowId, colId) and stop being positions).
-`localOne`'s default arm sets `unsynced` for exactly this reason, and the rig
-pins it with a hypothetical `insertCanvasRows` that must mint ZERO ops.
+**The ops.** `lin` puts a block in, `lst` takes lines out or brings them back with what was in
+them. Any op that names a line of a block carries the block's name in `b` and waits until that
+block has arrived. A sync state is still O(edits).
 
-Rig: `scripts/test-dash-canvassync.ts` — the spreadsheet's own convergence rig,
-separate from `test-dash-sync.ts` on purpose, because this is a different
-convergence problem and not a wider one.
+**Where a line is written down.** On the sheet itself, `CanvasSheet.lines`, in every file,
+shared or not. Not in `collab.sync`: an unshared file has none, an earlier build drops it, and
+past 2 MB it is left out. A field of a sheet that a build does not know is kept by every
+build, and no earlier build can move a spreadsheet's rows, so it stays true. It holds no text.
+About 40 bytes an insert or delete; rows deleted one after another are one entry.
+
+**It is never shortened.** A copy that was away may name any line there ever was. "Save as new
+workbook" starts afresh. 5,000 scattered single deletes: 84 KB, 1 ms each, 0.1 µs to find a cell.
+
+**Addresses in values** (`dash/src/addresses.ts` is the one list; `sync/codec.ts` translates).
+Formulas, names, merges, validation, protected ranges, groups, the freeze line, page setup,
+charts, placed tables. A reference to a deleted line is `#REF!` and a range shrinks. The text
+then no longer says where the range ended, so the state keeps what was cut (`lost`): somebody
+else may have put a row inside that end at the same moment. A block remembers the dead lines it
+was put beside: a row put in after a delete is outside a range that ended there, as in Excel.
+
+**Together:**
+
+- *Typing in a row somebody deletes:* the delete stands. The text is parked and comes back when
+  the delete is undone; its author is told.
+- *Undoing one's own insert that somebody else has filled:* those lines stay, the rest go, and it is said.
+- *Undo after somebody else's insert:* an undo step notes which lines its addresses meant
+  (`Store.lineKeeper`, `DashSync.remap`).
+- *A copy whose rows moved with no record of it* (a script wrote the file): one copy has a record
+  and the other none, and more of what both hold is at the same place than in the same line. That
+  sheet is not merged. The copy that notices keeps its version as a second tab.
+
+**Limits.** Two people writing the merges, validation or protected ranges of one sheet at once
+keep one list. References to a DATASET's rows by address (`=Sales!D5`) are rewritten by the
+person who inserts and sent as cell writes, as before: a formula typed at that moment by
+somebody else is not. A cell pushed past the last row by somebody else's insert is parked.
+
+- *A sheet deleted while somebody works in it:* its lines and names go on being followed
+  (`away`), so the formulas that point into it are right when it comes back.
+- *A renamed sheet:* a reference that names a sheet travels with the sheet's id, always: the name
+  may be on its way to another sheet. What a copy still says by an old name is read by that name
+  (`away` holds the earlier ones, latest first). Two sheets given ONE name at the same moment
+  both keep it until somebody changes one, and a formula reads the first of them.
+
+**Many at once** (`DashSync.relay`). One insert walks the workbook. Six or more in one message,
+merge or scattered delete are made together: everything into identities and out again, in two
+passes. The clock of a copy is never behind the clocks in its file's `lines`: a delete made after
+opening would otherwise lose to an undo made before.
+
+Rigs: `test-dash-lines.ts` (every value and reference is checked against the names of the row and
+column its author saw, not only that copies agree), `test-dash-lines-browser.mjs`,
+`test-dash-addresses.ts`, `test-dash-gridshift.ts`, `test-dash-canvassync.ts`.
 
 ### 6.9a A dataset override is TWO registers, for the same reason
 

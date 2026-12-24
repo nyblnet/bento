@@ -201,9 +201,9 @@ console.log('\nthe matrix')
     'Insert ▸ Table on a dataset says the sheet is already a dataset')
   // Both kinds of SHEET, and no other: Flash Fill writes a column of cells,
   // which a dataset and a spreadsheet each have and a pivot does not.
-  const sheets: ActionId[] = ['flashfill']
+  const sheets: ActionId[] = ['flashfill', 'lines']
   ok(sheets.every((a) => actionApplies(a, 'table') && actionApplies(a, 'canvas')),
-    'Flash Fill runs on a dataset AND a spreadsheet')
+    'Flash Fill and Insert or delete run on a dataset AND a spreadsheet')
   ok(sheets.every((a) => !actionApplies(a, 'pivot') && !actionApplies(a, '')),
     'but not on a pivot sheet, nor when the grid points at nothing')
   // CELL tools: both grid kinds hold cells to clean (Data ▸ Remove duplicates,

@@ -340,7 +340,7 @@ const isWord = (c: string): boolean => isAlpha(c) || isDigit(c) || c === '_' || 
  * definition of what counts as a reference, and the two would disagree about a
  * quoted string or a `[bracketed name]` on some Tuesday.
  */
-export function mapRefs(src: string, map: MapUnit): string { return rewrite(src, map) }
+export function mapRefs(src: string, map: MapUnit, mapErr?: (text: string) => string): string { return rewrite(src, map, undefined, undefined, undefined, undefined, mapErr) }
 export type { Unit as RefUnit }
 
 /**
@@ -464,6 +464,7 @@ function rewrite(
   onQualifier?: (sheet: string, after: string) => void,
   renameSheet?: { from: string; to: string },
   mapStruct?: MapStruct,
+  mapErr?: (text: string) => string,
 ): string {
   const n = src.length
   /** The index after the `]` matching the `[` at `j`, nesting counted; -1 if unclosed. */
@@ -644,7 +645,7 @@ function rewrite(
     // sheet qualifier by the branch below.
     if (c === '#') {
       const m = ERR_LITERAL.exec(src.slice(i))
-      if (m) { out += m[0]; i += m[0].length; continue }
+      if (m) { out += mapErr ? mapErr(m[0]) : m[0]; i += m[0].length; continue }
     }
 
     // [Bracketed name] — formula.ts's column escape, and the way to say "the

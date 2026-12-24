@@ -412,6 +412,10 @@ export interface CanvasSheet {
   /** Data ▸ Group: outline levels, hidden (collapsed) rows/columns and the
    *  collapsed flags, per axis, run-length and 0-based. Optional and additive —
    *  absent means no outline; an older build shows every row. See outline.ts. */
+  /** Which rows and columns were put in and taken out, by identity (sync/lines.ts), so
+   *  that copies edited apart still mean the same row by the same name. Written by the
+   *  app; absent until somebody inserts or deletes. It holds no text. */
+  lines?: { r?: unknown; c?: unknown }
   rowOutline?: { levels?: Array<[number, number, number]>; hidden?: Array<[number, number]>; collapsed?: number[]; [extra: string]: unknown }
   colOutline?: { levels?: Array<[number, number, number]>; hidden?: Array<[number, number]>; collapsed?: number[]; [extra: string]: unknown }
   [extra: string]: unknown

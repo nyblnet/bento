@@ -17,7 +17,8 @@
 import { diffDocs } from '../docdiff.ts'
 import type { DashDoc, TableSheet } from '../model.ts'
 import { Store, readCell, type Patch } from '../store.ts'
-import { DOC_NODE, DashSync, colNode, committableList, rowNode, shNode, type Op, type SyncStateJSON } from './crdt.ts'
+import { Lines, readLines } from './lines.ts'
+import { DOC_NODE, DashSync, colNode, committableList, heard, rowNode, shNode, type Op, type SyncStateJSON } from './crdt.ts'
 import { sameContent } from './origin.ts'
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
@@ -44,9 +45,18 @@ function touches(o: Op): { needs: string[]; does: string[] } {
     case 'cvc': case 'cvz': return { needs: [shNode(o.sh)], does: o.keys.map((k) => `${o.sh} ${o.op}${k}`) }
     case 'rins': return { needs: [shNode(o.sh), ...Object.keys(o.vals ?? {}).map((c) => colNode(o.sh, c))], does: o.rids.map((r) => rowNode(o.sh, r)) }
     case 'rdel': return { needs: [shNode(o.sh)], does: o.rids.map((r) => rowNode(o.sh, r)) }
+    case 'lin': return { needs: [shNode(o.sh)], does: [o.id] }
+    case 'lst': return { needs: [shNode(o.sh)], does: o.ids.map(([id]) => `${o.sh} ${o.ax}${id}`) }
     case 'ord': return { needs: [o.n], does: [`${o.n} ord`] }
     default: return { needs: o.n[0] === 'c' ? [shNode(o.n.split('\u001f')[1])] : [], does: [o.n, `${o.n} ord`] }
   }
+}
+
+/** the latest clock in the rows and columns of a document */
+const rowsClock = (doc: DashDoc): number => {
+  let l = new Lines()
+  for (const s of doc.sheets) { const j = s.kind === 'canvas' && s.lines ? readLines(s.lines) : null; if (j) l = l.having(s.id, j) }
+  return heard(l.clock)
 }
 
 /**
@@ -54,12 +64,15 @@ function touches(o: Op): { needs: string[]; does: string[] } {
  * it. `after`: they take these back, and so come later than them and than nobody else's.
  */
 export function mintDiff(base: DashDoc, state: SyncStateJSON | null, clock: number, target: DashDoc, after: Op[] = []): Op[] | null {
-  const patches = diffDocs(base, target)
-  if (!patches) return null
+  // (a row that was put in comes back with the clock it had, and an edit is not older than what it brings)
+  clock = Math.max(clock, rowsClock(target) + 1)
   const id = Math.random().toString(36).slice(2, 10), actor = `${PRE}${id}`
   const store = new Store(copy(base)), sync = stateOf(actor, state)
   sync.adopt(store.doc)
-  const ops: Op[] = []
+  // rows and columns first, so that the rest is what was written in them
+  const ops: Op[] = sync.follow(store.doc, target)
+  const patches = diffDocs(store.doc, target)
+  if (!patches) return null
   for (const p of patches) {
     const p1 = copy(p) as Patch
     // JSON has no undefined, which is how a column's property is taken away
@@ -75,6 +88,7 @@ export function mintDiff(base: DashDoc, state: SyncStateJSON | null, clock: numb
   const from = after.reduce((l, o) => Math.max(l, levelOf(o) + 1), 0)
   for (const o of ops) {
     const { needs, does } = touches(o)
+    needs.push(...(o.b ?? []))
     let l = 0
     for (const k of needs) l = Math.max(l, level.get(k) ?? 0)
     for (const k of does) l = Math.max(l, level.get(k) ?? 0)
@@ -169,8 +183,20 @@ function places(patches: Patch[], from: DashDoc, to: DashDoc, all = false): Map<
   return out
 }
 
+/** The same workbooks, each with every row and column that any of them has or took out. */
+function aligned(docs: DashDoc[]): DashDoc[] {
+  const out = docs.map(copy)
+  return out.map((d) => {
+    const s = new DashSync('look')
+    s.adopt(d)
+    for (const o of docs) s.learn(d, o)
+    return d
+  })
+}
+
 /** Where the restored work changed the file and `now` still says something else. */
 export function overlaps(base: DashDoc, backup: DashDoc, now: DashDoc): Overlap[] {
+  if ([base, backup, now].some((d) => d.sheets.some((s) => s.kind === 'canvas' && s.lines))) [base, backup, now] = aligned([base, backup, now])
   const mine = places(diffDocs(base, backup) ?? [], base, backup)
   const still = places(diffDocs(now, backup, true) ?? [], now, backup, true)
   const seen = new Set<string>(), out: Overlap[] = []

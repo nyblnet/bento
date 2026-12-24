@@ -1939,3 +1939,19 @@ button.dx-pitem:hover { background: var(--hover); }
 }
 /* A table anchored on row 1 has no room above it: the tab sits inside, right. */
 .dg-pt-name.dg-pt-name-in { bottom: auto; top: 0; left: auto; right: 0; border-radius: 0 0 0 4px; border: 0; }
+
+/* --- at work (working.ts): on screen before a long calculation begins. The ring is
+   turned by a transform, which goes on while the page itself is busy. */
+.dx-working {
+  position: fixed; z-index: 9999; left: 50%; top: 88px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px;
+  max-width: calc(100vw - 32px); padding: 10px 16px;
+  border-radius: 10px; background: var(--toast-bg); color: var(--toast-ink);
+  font-size: 13px; line-height: 1.4; box-shadow: 0 6px 24px rgb(0 0 0 / .25);
+}
+.dx-working-spin {
+  flex: 0 0 auto; width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid currentColor; border-top-color: transparent;
+  animation: dx-working-turn .9s linear infinite; will-change: transform;
+}
+@keyframes dx-working-turn { to { transform: rotate(360deg); } }

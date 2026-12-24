@@ -248,6 +248,34 @@ console.log('\ninto a workbook that has the same names')
   eq([at(next, 'Sheet1 (2)', 'A1'), at(next, 'Sheet1 (2)', 'A2'), at(next, 'data', 'B1')], [20, 21, 499.5], '…and its formulas read its own sheets and its own rate, as those that were there do theirs')
 }
 {
+  // a second book beside a first, with a sheet of the same name and formulas dash keeps as they are
+  const k = (): Promise<Any> => book({ sheets: [['Jan', { B2: 1, C1: 'x' }], ['Main', { A1: '=NOPE(Jan!B2:Jan!B4) → 1', A2: "=NOPE('Jan'!B2:'Jan'!B4) → 1", A3: '=NOPE(Jan:Main!B2,Jan!A:A) → 1', C1: 'x' }]] }).then(read)
+  const one = await k(), two = await k()
+  two.sheets.forEach((s: Any) => { s.id = `y${s.id}` })
+  const main = (importPatches(docOf(one), two.sheets, two.names) as Any[]).find((x) => x.op === 'setSheet' && x.sheet.name === 'Main (2)').sheet
+  eq(['A1', 'A2', 'A3'].map((c) => main.cells[c].xlsxF), ["=NOPE('Jan (2)'!B2:'Jan (2)'!B4)", "=NOPE('Jan (2)'!B2:'Jan (2)'!B4)", "=NOPE('Jan (2):Main (2)'!B2,'Jan (2)'!A:A)"], 'a kept formula that names a sheet at both ends of a range is renamed at both, and stays a formula')
+}
+{
+  // a name over a table with its headings, after rows went in
+  const { insertRowsAt } = await import('../dash/src/rowcol.ts') as Any, { shiftTableRefs } = await import('../dash/src/gridshift.ts'), { Store } = await import('../dash/src/store.ts')
+  const DEALS: Cells = { A1: 'Item', B1: 'Qty', C1: 'Net (USD)', A2: 'a', B2: 2, C2: '=Sales[[#This Row],[Qty]]*10 → 20', A3: 'b', B3: 3, C3: '=Sales[[#This Row],[Qty]]*10 → 30', A4: 'c', B4: 4, C4: '=B4*10 → 40' }
+  const heads = await importXlsx(await book({ sheets: [['Deals', DEALS], ['Sum', { A1: 'H', A2: '=INDEX(Tab,3,2) → 3', A3: 1 }]], tables: { Deals: TABLE }, names: name('Tab', 'Deals!$A$1:$B$4') }), { layout: 'dataset', names: true, idPrefix: 'h' }) as Any
+  const out: Any[] = [], dec = new TextDecoder()
+  for (const i of [0, 1, 3]) {
+    const st = new Store(JSON.parse(JSON.stringify(docOf(heads)))) as Any, t = st.doc.sheets.find((s: Any) => s.name === 'Deals')
+    st.commit([...insertRowsAt(t, i, 1), ...shiftTableRefs(st.doc, t, 'row', i, 1)])
+    out.push(/<definedName[^>]*name="Tab"[^>]*>([^<]*)</.exec(dec.decode((await readZip((await exportXlsx(st.doc)).bytes)).get('xl/workbook.xml')!))?.[1])
+  }
+  eq(out, ['Deals!$A$1:$B$5', 'Deals!$A$1:$B$5', 'Deals!$A$1:$B$4'], 'a name over a table keeps its headings, and takes in a new row where Excel would: at the top, in the middle, and not below it')
+  // arrays in a branch that did not run
+  const f = { 'SUM(INDEX(A1:A5,0)*2)': true, 'SUM(OFFSET(A1,0,0,5)*2)': true, 'SUM(INDEX(A1:A5,2)*2)': false, 'SUM(INDEX(A1:B5,2,0)*2)': true, 'SUM(OFFSET(A1,1,1)*2)': false, 'SUM(OFFSET(A1:A5,0,1)*2)': true, 'SUM(INDEX(A1:A5,0))': false }
+  const cells: Any = {}
+  ;[1, 2, 2, 3, 5].forEach((v, i) => { cells[`A${i + 1}`] = { v }; cells[`B${i + 1}`] = { v: i } })
+  Object.keys(f).forEach((x, i) => { cells[`D${i + 1}`] = { f: `=IF(A1=99,${x},0)` } })
+  const w = dec.decode((await readZip((await exportXlsx(docOf({ sheets: [{ id: 'g', name: 'G', kind: 'canvas', cells }] }))).bytes)).get('xl/worksheets/sheet1.xml')!)
+  eq(Object.keys(f).map((_, i) => new RegExp(`<c r="D${i + 1}"[^>]*><f t="array"`).test(w)), Object.values(f), 'a formula that has to go out as an array does, though the part that needs it did not run here')
+}
+{
   // a hostile file: nothing here may hang, throw, or be evaluated by anything but the engine
   const big = `=${'('.repeat(3000)}1${')'.repeat(3000)} → 1`, t0 = performance.now()
   const r = await read(await book({ sheets: [['S', { A1: big, A2: "=''!A1 → 1", A3: '=SUM(S:S!A1) → 2', A4: '=A5 → 1', A5: '=A4 → 1', A6: '=Jan:!B2 → 3', C1: '=<img src=x onerror=alert(1)>!A1 → 4' }]], names: name('x', "'") + name('constructor', '1') + name('__proto__', '2') }))

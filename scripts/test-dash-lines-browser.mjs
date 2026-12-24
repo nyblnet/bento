@@ -1,0 +1,189 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// ROWS AND COLUMNS COME AND GO UNDER SOMEBODY'S HANDS. Two windows of one workbook, in the
+// built app: one inserts and deletes through the menus, the other is typing, has something
+// selected or copied, or deletes the same row. Then the file: saved, opened again, and as
+// an unshared copy. And the menu without a right click, on a phone.
+//
+//   node scripts/test-dash-lines-browser.mjs      (needs dash/dist-single)
+
+import { createRequire } from 'node:module'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const require = createRequire(import.meta.url)
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
+const shell = readFileSync(process.env.DASH_SHELL ?? fileURLToPath(new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url)), 'utf8')
+const BLOCK = /(<script type="application\/bento\+json" id="bento-doc">)([\s\S]*?)(<\/script>)/
+let checks = 0, failures = 0
+const eq = (a, b, m) => { checks++; const x = JSON.stringify(a), y = JSON.stringify(b); if (x !== y) failures++; console.log(`  ${x === y ? 'ok  ' : 'FAIL'}  ${m}${x === y ? '' : `: got ${x}, wanted ${y}`}`) }
+const part = async (name, f) => { console.log(name); try { await f() } catch (e) { checks++; failures++; console.log(`  FAIL  ${name}: ${String(e.message).split('\n')[0]}`) } }
+const dir = mkdtempSync(join(tmpdir(), 'dash-li-'))
+let made = 0
+const put = (html) => { const f = join(dir, `${++made}.bento.html`); writeFileSync(f, html); return pathToFileURL(f).href }
+const write = (sheets, more = {}) => put(shell.replace(BLOCK, (_, a, _b, c) => a + JSON.stringify({ format: 'bento/dash', version: 1, docId: `li-${made}-${process.pid}`, title: 'Lines', sheets, ...more }).replace(/</g, '\\u003c') + c))
+const b = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+const errors = []
+const cells = () => ({ A1: { v: 'Item' }, B1: { v: 'Cost' }, A2: { v: 'Rent' }, B2: { v: 1200 }, A3: { v: 'Food' }, B3: { v: 400 }, A4: { v: 'Travel' }, B4: { v: 150 }, A6: { v: 'Total' }, B6: { f: '=SUM(B2:B4)' }, D2: { f: '=B4*2' } })
+const book = () => [{ id: 'g', name: 'Budget', kind: 'canvas', cells: cells() }, { id: 'o', name: 'Other', kind: 'canvas', cells: { A1: { f: '=Budget!B4' } } }]
+try {
+  const context = async (opts = {}) => { const ctx = await b.newContext({ viewport: { width: 1300, height: 800 }, locale: 'en-US', ...opts }); await ctx.route(/^https?:/, (r) => r.abort()); await ctx.routeWebSocket(/.*/, (ws) => ws.close()); return ctx }
+  const open = async (ctx, url) => { const p = await ctx.newPage(); p.setDefaultTimeout(6000); p.on('pageerror', (e) => errors.push(e.message)); p.on('dialog', (d) => d.accept().catch(() => {})); await p.goto(url); await p.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-sizer .dg-cell')); return p }
+  const pair = async (sheets, more) => { const ctx = await context(), url = write(sheets, more), A = await open(ctx, url), B = await open(ctx, url); await A.waitForTimeout(300); return [A, B, ctx] }
+  const cell = (p, k) => p.locator(`.dg-cell[data-key="${k}"]`)
+  const held = (p, k, id = 'g') => p.evaluate(([k, id]) => { const c = window.bento.doc.sheets.find((s) => s.id === id).cells[k]; return c ? c.f ?? c.v ?? null : null }, [k, id])
+  const until = async (p, k, v, id) => { for (let i = 0; i < 80; i++) { if (JSON.stringify(await held(p, k, id)) === JSON.stringify(v)) return true; await p.waitForTimeout(50) } return held(p, k, id) }
+  const all = (p) => p.evaluate(() => JSON.stringify(window.bento.doc.sheets.map((s) => [s.id, Object.entries(s.cells ?? {}).sort(), s.lines ?? null])))
+  const same = async (A, B) => { for (let i = 0; i < 80; i++) { if (await all(A) === await all(B)) return true; await A.waitForTimeout(50) } return false }
+  const menu = async (p, row, what) => { await p.locator(`[data-rowhead="${row - 1}"]`).click({ button: 'right' }); await p.locator(`.dx-pop [data-a="${what}"]`).click() }
+  const editor = (p) => p.evaluate(() => { const e = document.querySelector('.dg-editing'); return e ? [e.textContent, e.dataset.key ?? null, document.activeElement === e] : null })
+  const said = (p) => p.evaluate(() => document.body.innerText)
+
+  await part('one inserts a row while the other types below it', async () => {
+    const [A, B, ctx] = await pair(book())
+    await B.bringToFront(); await cell(B, 'C4').click(); await B.keyboard.type('half a wo', { delay: 25 })
+    await menu(A, 3, 'row-above')
+    eq(await until(B, 'A5', 'Travel'), true, 'the row reached the other window')
+    eq(await editor(B), ['half a wo', 'C5', true], 'the open editor went down with its cell, with what was typed')
+    await B.keyboard.type('rd', { delay: 25 }); await B.keyboard.press('Enter')
+    eq([await until(A, 'C5', 'half a word'), await held(A, 'A5')], [true, 'Travel'], 'and it lands beside Travel on both')
+    eq([await held(B, 'B7'), await held(B, 'D2'), await held(B, 'A1', 'o')], ['=SUM(B2:B5)', '=B5*2', '=Budget!B5'], 'every formula follows, on the other sheet too')
+    eq(await same(A, B), true, 'both windows hold the same')
+    await cell(B, 'E2').click(); await B.keyboard.type('=B5+', { delay: 25 })
+    await menu(A, 2, 'row-above'); await until(B, 'A6', 'Travel')
+    eq((await editor(B))?.slice(0, 2), ['=B6+', 'E3'], 'a formula being typed points at the same cell')
+    await B.keyboard.type('1', { delay: 25 }); await B.keyboard.press('Enter')
+    eq(await until(A, 'E3', '=B6+1'), true, 'and is written so')
+    await ctx.close()
+  })
+
+  await part('one deletes the row the other is typing in, or has just typed in', async () => {
+    const [A, B, ctx] = await pair(book())
+    await cell(B, 'C3').click(); await B.keyboard.type('Lidl', { delay: 25 }); await B.keyboard.press('Enter'); await until(A, 'C3', 'Lidl')
+    await cell(B, 'D3').click(); await B.keyboard.type('and more', { delay: 25 })
+    await menu(A, 3, 'row-del')
+    eq(await until(B, 'A3', 'Travel'), true, 'the row is gone in the other window')
+    eq(await editor(B), null, 'the editor is closed, and nothing is written elsewhere')
+    const text = await said(B)
+    eq([/typing in\. You had typed: “and more”/.test(text), /deleted a row you had just typed in: “Lidl”/.test(text) || /You had typed/.test(text)], [true, true], 'its author is told, with the text')
+    eq(await held(B, 'B5'), '=SUM(B2:B3)', 'the total shrinks')
+    await A.keyboard.press('ControlOrMeta+z')
+    eq([await until(B, 'C3', 'Lidl'), await held(B, 'B6'), await held(A, 'C3')], [true, '=SUM(B2:B4)', 'Lidl'], 'undoing the delete brings back what the other had typed, and the total')
+    eq(await same(A, B), true, 'both windows hold the same')
+    await ctx.close()
+  })
+
+  await part('undo after somebody else’s insert', async () => {
+    const [A, B, ctx] = await pair(book())
+    await cell(A, 'B4').click(); await A.keyboard.type('999', { delay: 25 }); await A.keyboard.press('Enter'); await until(B, 'B4', 999)
+    await menu(B, 2, 'row-above'); await until(A, 'B5', 999)
+    await A.locator('.dg-scroll').click({ position: { x: 700, y: 400 } }); await A.keyboard.press('ControlOrMeta+z')
+    eq([await until(A, 'B5', 150), await held(A, 'B4')], [true, 400], 'it takes back its own cell, one row further down')
+    eq(await until(B, 'B5', 150), true, 'for both')
+    // an insert somebody has filled
+    await menu(A, 3, 'row-above'); await until(B, 'A4', 'Rent') // (Rent is in row 3 since B's insert)
+    await cell(B, 'A3').click(); await B.keyboard.type('Mine', { delay: 25 }); await B.keyboard.press('Enter'); await until(A, 'A3', 'Mine')
+    await A.locator('.dg-scroll').click({ position: { x: 700, y: 400 } }); await A.keyboard.press('ControlOrMeta+z')
+    await A.waitForTimeout(200)
+    eq([await held(A, 'A3'), /Rows kept because somebody else has filled them in: 1/.test(await said(A))], ['Mine', true], 'undoing an insert keeps the row that somebody else has filled, and says so')
+    eq(await same(A, B), true, 'both windows hold the same')
+    await ctx.close()
+  })
+
+  await part('the selection, the copy and the other’s cursor', async () => {
+    const [A, B, ctx] = await pair(book())
+    await cell(B, 'B3').click(); await B.waitForTimeout(250)
+    await cell(A, 'D2').click(); await A.keyboard.press('ControlOrMeta+c')
+    await menu(B, 2, 'row-above'); await until(A, 'A4', 'Food')
+    await A.waitForTimeout(400)
+    const box = await A.evaluate(() => { const r = (q) => { const e = document.querySelector(q)?.getBoundingClientRect(); return e ? Math.round(e.top) : null }; return { ants: r('.dg-ants'), d3: r('.dg-cell[data-key="D3"]'), cursor: document.querySelector('.dg-cursor')?.dataset.key ?? null } })
+    eq([Math.abs(box.ants - box.d3) <= 2, box.cursor], [true, 'D3'], 'the marching ants and the selection stay on their cell')
+    await ctx.close()
+  })
+
+  await part('the file: unshared, saved and opened again, by copies that began apart', async () => {
+    const ctx = await context(), url = write(book()), A = await open(ctx, url)
+    await menu(A, 3, 'row-above'); await A.waitForTimeout(100)
+    const doc = await A.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc)))
+    eq([!!doc.sheets[0].lines?.r?.ins, JSON.stringify(doc.sheets[0].lines).length < 80], [true, true], `the sheet says which rows were put in (${JSON.stringify(doc.sheets[0].lines)})`)
+    await A.close()
+    const later = put(shell.replace(BLOCK, (_, a, _b, c) => a + JSON.stringify(doc).replace(/</g, '\\u003c') + c))
+    // the older file and the newer one, open side by side: they meet as two windows do
+    const B = await open(ctx, later), C = await open(ctx, url); await C.waitForTimeout(300)
+    await cell(C, 'C4').click(); await C.keyboard.type('beside Travel', { delay: 20 }); await C.keyboard.press('Enter')
+    eq([await until(B, 'C5', 'beside Travel'), await held(B, 'A5')], [true, 'Travel'], 'what is typed in the older copy lands in the same row of the newer one')
+    await ctx.close()
+  })
+
+  await part('without a right click: a phone, and the keyboard', async () => {
+    const ctx = await context({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true }), p = await open(ctx, write(book()))
+    await cell(p, 'A3').tap()
+    await p.locator('.dx-more-dd .dx-dd-trig').first().tap(); await p.waitForTimeout(100)
+    const data = p.locator('.dx-data-dd .dx-dd-trig'); if (await data.isVisible()) await data.tap()
+    await p.locator('[data-act="lines"]').tap()
+    const box = await p.locator('.dx-pop').boundingBox()
+    eq([box.x >= 0, box.x + box.width <= 390, box.y + box.height <= 800], [true, true, true], 'the menu is all on the screen')
+    await p.locator('.dx-pop [data-a="row-above"]').tap()
+    eq(await until(p, 'A4', 'Food'), true, 'Data ▸ Insert or delete puts a row in')
+    await ctx.close()
+    const k = await context(), q = await open(k, write(book()))
+    await cell(q, 'B3').click(); await q.keyboard.press('ControlOrMeta+k'); await q.keyboard.type('insert row', { delay: 15 }); await q.keyboard.press('Enter')
+    await q.locator('.dx-pop [data-a="row-below"]').focus(); await q.keyboard.press('Enter')
+    eq([await until(q, 'A5', 'Travel'), await held(q, 'A3')], [true, 'Food'], 'and so does the command palette, with keys alone')
+    await k.close()
+  })
+
+  await part('protected, view-only, and a table in the way', async () => {
+    const ctx = await context()
+    const p = await open(ctx, write([{ ...book()[0], protect: {} }]))
+    await menu(p, 3, 'row-above'); await p.waitForTimeout(150)
+    eq(await held(p, 'A3'), 'Food', 'a protected sheet does not move')
+    const t = await open(ctx, write([{ ...book()[0] }, { id: 't', name: 'Sales', kind: 'table', rids: [[1, 2]], nextRid: 3, steps: [], placed: { on: 'g', r: 8, c: 0 }, columns: [{ id: 'x', name: 'X', type: 'number' }], data: { x: { enc: 'raw', v: [7, 9] } } }]))
+    await menu(t, 11, 'row-above'); await t.waitForTimeout(150)
+    eq(await t.evaluate(() => window.bento.doc.sheets[1].data.x.v), [7, null, 9], 'a row put in through a placed table is a row of the table')
+    await menu(t, 9, 'row-del')
+    eq(/heading of the table “Sales”/.test(await said(t)), true, 'deleting only its heading is refused, with the reason')
+    await ctx.close()
+  })
+
+  await part('the formula bar, a reconnect, and a copied formula', async () => {
+    const [A, B, ctx] = await pair(book())
+    await B.bringToFront(); await cell(B, 'B3').click(); await B.locator('.dx-fx-input').click(); await B.locator('.dx-fx-input').fill('999')
+    await menu(A, 3, 'row-del'); await until(B, 'A3', 'Travel')
+    await B.bringToFront(); await B.keyboard.press('Enter'); await B.waitForTimeout(150)
+    eq([await held(B, 'B3'), (await said(B)).includes('999')], [150, true], 'the row in the bar is deleted: Enter does not write into the next one, and what was typed is said')
+    await ctx.close()
+    const [E, F, ctx1] = await pair(book())
+    await ctx1.grantPermissions(['clipboard-read', 'clipboard-write']); await F.bringToFront()
+    await F.locator('.dx-tab', { hasText: 'Other' }).first().click(); await cell(F, 'A1').click(); await F.keyboard.press('ControlOrMeta+c'); await F.waitForTimeout(150)
+    await menu(E, 3, 'row-above'); await until(F, 'A1', '=Budget!B5', 'o')
+    await F.bringToFront(); await cell(F, 'C1').click(); await F.keyboard.press('ControlOrMeta+v')
+    eq(await until(F, 'C1', '=Budget!D5', 'o'), true, 'a formula copied before somebody else’s insert is pasted for the rows as they are now')
+    await ctx1.close()
+    const [C, D, ctx2] = await pair(book())
+    await cell(D, 'C4').click(); await D.keyboard.type('half', { delay: 20 })
+    await D.evaluate(() => { window.__sync.onFrame = () => {} }) // it hears nothing for a while
+    const snap = await C.evaluate(() => { window.bento.commit({ op: 'shiftCanvas', sheet: 'g', axis: 'row', at: 1, count: 1 }); return JSON.parse(JSON.stringify(window.__sync.snapshot())) })
+    await D.evaluate((s) => window.__sync.applySnapshot(s.doc, s.state), snap); await D.waitForTimeout(200)
+    await D.keyboard.press('Enter')
+    eq([await until(D, 'C5', 'half'), await held(D, 'A5')], [true, 'Travel'], 'back after a while without the others: what is being typed stays beside its row')
+    await ctx2.close()
+  })
+
+  await part('a file nobody shares: delete, undo, save, open, delete again', async () => {
+    const ctx = await context(), p = await open(ctx, write(book()))
+    await cell(p, 'E1').click(); await p.keyboard.type('x'); await p.keyboard.press('Enter')
+    await menu(p, 4, 'row-del'); await p.keyboard.press('ControlOrMeta+z'); await until(p, 'A4', 'Travel')
+    const doc = await p.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc))), q = await open(ctx, put(shell.replace(BLOCK, (_, a, _b, c) => a + JSON.stringify({ ...doc, docId: `${doc.docId}-2` }).replace(/</g, '\\u003c') + c)))
+    await menu(q, 4, 'row-del'); await cell(q, 'E2').click(); await q.keyboard.type('y'); await q.keyboard.press('Enter')
+    eq([await held(q, 'B5'), await cell(q, 'B5').innerText()], ['=SUM(B2:B3)', '1600'], 'the total ends above the deleted row and is right')
+    await ctx.close()
+  })
+
+  eq(errors, [], 'no errors on the way')
+} finally { await b.close(); rmSync(dir, { recursive: true, force: true }) }
+console.log(`\n${checks - failures}/${checks} checks passed`)
+process.exit(failures ? 1 : 0)

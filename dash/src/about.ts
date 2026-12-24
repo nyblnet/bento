@@ -153,6 +153,8 @@ export function duplicateWorkbook(doc: DashDoc, docId: string = newDocId()): Das
   // `template: true` means "every open starts a fresh document". A duplicate is
   // a document, not a template.
   delete clone.template
+  // which rows are which is between the copies of ONE workbook (sync/lines.ts)
+  for (const s of clone.sheets) if (s.kind === 'canvas') delete s.lines
   return clone
 }
 

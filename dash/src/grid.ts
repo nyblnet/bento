@@ -19,7 +19,7 @@
 // is only honest if changing the type is one click away, so the header carries
 // the type as a control, not a label.
 
-import { chartsOn, shiftCharts } from './sheetchart.ts'
+import { chartsOn } from './sheetchart.ts'
 import { formatValue, codeColor, alignFor, TYPE_LABEL, AGG_SHORT } from './format.ts'
 import { liveSheet, isDerived } from './derived.ts'
 import { computedColumns } from './links.ts'
@@ -39,6 +39,8 @@ import { buildOrder, type ColumnFilter } from './filter.ts'
 import { evaluateRules, condCellCss, dataBarHtml, cfIconSlot, cfIconOnly, cfNamedCols, type CellStyle } from './condfmt.ts'
 import { hydrateCfIcons } from './cficons.ts'
 import { colToLetters, parseRef } from './a1.ts'
+import { sheetNames, shiftReader } from './addresses.ts'
+import { shiftTableRefs } from './gridshift.ts'
 import type { PresenceSel } from './sync/presence.ts'
 import { acceptsRef, refText, type Pos } from './pointref.ts'
 import { attachFormulaAssist } from './fnassist.ts'
@@ -48,7 +50,7 @@ import { outlineOf, runAt, visibleFrom, spanShowing, planGroup, planUngroup, pla
 import { OutlineBar, type BarAct } from './outlinebar.ts'
 import {
   cellKey, isFormula, recalcWorkbook, spillExtent, translateCellFormula,
-  shiftSheetFormulas, shiftDefinedNames, workbookSources,
+  workbookSources,
 } from './cellformula.ts'
 import { mountFind, type FindUI, type Hit } from './find.ts'
 import { coerceInput, enteredForm, enteredNumber, isTextFormat, DATE_PATTERN } from './cellprops.ts'
@@ -627,6 +629,14 @@ export class Grid {
   onRowMenu?: (row: number, x: number, y: number) => void
   onColMenu?: (colId: string, x: number, y: number) => void
   /**
+   * A SPREADSHEET's right-click — cell, row gutter or column letter. One hook
+   * with a `where`, not the three above: those carry dataset coordinates (a
+   * canonical row, a column ID) that a grid does not have. By the time it
+   * fires, the selection already covers what was clicked, so the menu reads
+   * its rows and columns straight off `sel.bounds()`.
+   */
+  onCanvasMenu?: (where: 'cell' | 'row' | 'col', x: number, y: number) => void
+  /**
    * The `+` at the right end of the header strip — the column counterpart of
    * the appender row. Routed out rather than handled here because a new column
    * needs a NAME, and asking for one is the app's dialog, not the grid's.
@@ -680,7 +690,9 @@ export class Grid {
       // The next edit ends the copy marks, as in every spreadsheet: what the
       // ants outline is "what a paste would bring", and an edit (a paste
       // included) is the moment that stops being a promise worth drawing.
-      this.copyMark = null
+      // (a row somebody else puts in is not one: `linesMoved` moves them)
+      if (!this.keepMark) this.copyMark = null
+      this.keepMark = false
       // The workbook was swapped (loadDoc, a restored version, a peer's
       // snapshot) and the sheet on screen is not in the new one: every read
       // below would throw, and take the load down with it.
@@ -729,45 +741,9 @@ export class Grid {
    * of wrong numbers that each look perfectly reasonable.
    */
   shiftFormulas(axis: 'row' | 'col', at: number, count: number): Patch[] {
-    const on = this.sheet
-    const out: Patch[] = []
-    // EVERY SHEET, not just this one. `=SUM(Pipeline!D1:D8)` on Scratch names
-    // rows on Pipeline, so a row inserted on Pipeline moves it exactly as it
-    // moves Pipeline's own formulas — and until this walked the workbook it
-    // stayed `D1:D8` over nine deals, a wrong total wearing a right one's
-    // clothes. `scope` is what keeps a reference to any OTHER sheet still.
-    for (const s of this.store.doc.sheets) {
-      const cells = (s as { cells?: Record<string, { f?: unknown }> }).cells
-      if (!cells) continue
-      const pairs: Array<[string, string]> = []
-      for (const k in cells) {
-        const f = cells[k]?.f
-        if (typeof f === 'string') pairs.push([k, f])
-      }
-      const moved = shiftSheetFormulas(pairs, axis, at, count, { on: on.name, self: s.name })
-      if (!moved.length) continue
-      if (s.kind === 'canvas') {
-        const next: Record<string, CanvasCell> = {}
-        for (const [k, f] of moved) next[k] = { ...(cells[k] as CanvasCell), f }
-        out.push({ op: 'setCanvasCells', sheet: s.id, cells: next })
-      } else {
-        out.push({
-          op: 'setOverrides', sheet: s.id,
-          keys: moved.map(([k]) => k),
-          v: moved.map(([k, f]) => ({ ...(cells[k] as CellOverride), f })),
-        })
-      }
-    }
-    // A defined name that points INTO this sheet by qualifier moves with it;
-    // an unqualified one has no sheet of its own and is left where it is.
-    const names = shiftDefinedNames(this.store.doc.names, axis, at, count, { on: on.name })
-    if (names.length) {
-      const next = { ...this.store.doc.names }
-      for (const [k, ref] of names) next[k] = { ...next[k], ref }
-      out.push({ op: 'setDocProps', props: { names: next } })
-    }
-    out.push(...shiftCharts(this.store.doc, on.id, axis, at, count))
-    return out
+    // EVERY SHEET, not just this one: `=SUM(Pipeline!D1:D8)` on Scratch names rows on
+    // Pipeline, so a row inserted there moves it as it moves Pipeline's own formulas.
+    return shiftTableRefs(this.store.doc, this.sheet, axis, at, count)
   }
 
   /**
@@ -1519,6 +1495,7 @@ export class Grid {
     }
     const drawn = row >= 0 && ci >= 0 ? this.cellEl(row, ci) : null
     if (drawn) {
+      Object.assign(cell.dataset, drawn.dataset) // its row may have moved
       const refused = cell.classList.contains('dv-refused')
       cell.className = `${drawn.className} dg-editing${refused ? ' dv-refused' : ''}`
       cell.style.cssText = drawn.style.cssText
@@ -2294,6 +2271,9 @@ export class Grid {
    * anything had been copied was pasting it somewhere.
    */
   private copyMark: { sheet: string; box: Box } | null = null
+  private keepMark = false
+  /** the sheet the clip was taken from */
+  private clipSheet = ''
 
   /** Is something marked as copied? (the rig's and Escape's question) */
   hasCopyMark(): boolean { return this.copyMark !== null }
@@ -2303,6 +2283,72 @@ export class Grid {
     this.copyMark = null
     this.paint()
     return true
+  }
+
+  /** What the open editor began with has moved too (`linesMoved`). */
+  private editorMoved: ((f: (text: string) => string) => void) | null = null
+  /** Somebody deleted the row or column this person was typing in. */
+  onEditLost?: (axis: 'row' | 'col', text: string) => void
+
+  /**
+   * Rows or columns were put into a spreadsheet or taken out of it. Everything on screen
+   * that says WHERE goes with its cells: the editor and what is typed in it, the selection,
+   * the copy marks and the clip, and the part of the sheet in view. `own`: this person did
+   * it, and the selection is already where they want it.
+   */
+  linesMoved(s: { sheet: string; axis: 'row' | 'col'; at: number; count: number }, own = false): void {
+    this.cvDirty = true
+    const { axis, at, count } = s, row = axis === 'row'
+    const m = shiftReader(s.sheet, axis, at, count, sheetNames(this.store.doc.sheets))
+    // a formula being typed, on whichever sheet, may point there
+    const cell = this.editing || this.cvEditing ? this.table.querySelector<HTMLElement>('.dg-editing') : null
+    if (cell) {
+      const text = cell.textContent ?? '', to = (x: string): string => (x.startsWith('=') ? m.text(x, this.sheetId) : x)
+      if (to(text) !== text) {
+        const c = this.caretIn(cell)
+        cell.textContent = to(text)
+        if (c) this.setCaret(cell, to(text.slice(0, c.start)).length, to(text.slice(0, c.end)).length)
+      }
+      this.editorMoved?.(to)
+      this.point = null
+    }
+    if (this.copyMark?.sheet === s.sheet) {
+      const b = this.copyMark.box, x = m.span(s.sheet, axis, row ? b.top : b.left, row ? b.bottom : b.right)
+      this.copyMark = x ? { sheet: s.sheet, box: row ? { ...b, top: x[0], bottom: x[1] } : { ...b, left: x[0], right: x[1] } } : null
+      this.keepMark = !own
+    }
+    if (this.clip && this.clipSheet) {
+      // (what was copied on another sheet may point here)
+      for (const l of this.clip.block) for (const c of l) if (c.f !== undefined) c.f = m.text(c.f, this.clipSheet)
+      if (this.clipSheet === s.sheet) {
+        if (row) this.clipTop = m.near(s.sheet, axis, this.clipTop ?? 0); else this.clipLeft = m.near(s.sheet, axis, this.clipLeft ?? 0)
+      }
+    }
+    if (own) { if (this.copyMark) this.paint(); return }
+    if (s.sheet !== this.sheetId || !this.canvas) return
+    const e = this.cvEditing
+    if (e && !e.pt) {
+      const to = m.span(s.sheet, axis, row ? e.row : e.col, row ? e.row : e.col)
+      if (to) { if (row) e.row = to[0]; else e.col = to[0] } else {
+        this.cvEditing = null
+        this.editorMoved = null
+        if (cell) { cell.onblur = null; cell.remove(); this.onEditLost?.(axis, cell.textContent ?? '') }
+      }
+    }
+    const go = (p: { row: number; col: number }): void => { if (row) p.row = m.near(s.sheet, axis, p.row); else p.col = m.near(s.sheet, axis, p.col) }
+    // (whole rows and columns reach the edge of the sheet, and still do)
+    this.sel.rows = Math.max(this.sel.rows, this.sel.rows + (row ? count : 0))
+    this.sel.cols = Math.max(this.sel.cols, this.sel.cols + (row ? 0 : count))
+    for (const p of [this.sel.cursor, ...this.sel.ranges().flatMap((x) => [x.anchor, x.head])]) go(p)
+    // what is read stays where it is on the screen
+    const cv = this.canvas, n = Math.abs(count), d = count > 0 ? 1 : -1
+    if (row) {
+      const rs = this.rowSizes(cv, at + n + 1)
+      if (rs.top(at) < this.scroller.scrollTop) this.scroller.scrollTop += d * n * (rs.top(at + 1) - rs.top(at) || ROW_H)
+    } else {
+      const l = this.colLefts(cv, at + n + 1)
+      if (l[at] - GUTTER_W < this.scroller.scrollLeft) this.scroller.scrollLeft += d * (l[at + n] - l[at])
+    }
   }
 
   /** The ants, as a box over the rows; `place` turns a Box into geometry. */
@@ -2344,6 +2390,7 @@ export class Grid {
 
   copyTsv(): string {
     const b = this.sel.bounds()
+    this.clipSheet = this.sheetId
     const tsv = tsvFromRange((r, c) => this.valueAt(r, c),
       { anchor: { row: b.top, col: b.left }, head: { row: b.bottom, col: b.right } } as Range)
     const cv = this.canvas
@@ -4316,19 +4363,40 @@ export class Grid {
     // The whole letter cell selects the column, shift extends, ⌘ adds — the
     // same gesture as a dataset header (see `wire`).
     this.head.querySelectorAll<HTMLElement>('.dg-h[data-ci]').forEach((el) => {
+      const ci = Number(el.dataset.ci)
       el.onmousedown = (e) => {
         if (e.button !== 0) return
         if ((e.target as HTMLElement).dataset.cgrip !== undefined) return
-        this.headerSelect(Number(el.dataset.ci), e)
+        this.headerSelect(ci, e)
+      }
+      el.oncontextmenu = (e) => {
+        e.preventDefault()
+        const b = this.sel.bounds()
+        if (!(ci >= b.left && ci <= b.right && b.top === 0)) {
+          this.sel.selectCol(ci); this.paint(); this.announce()
+        }
+        this.onCanvasMenu?.('col', e.clientX, e.clientY)
       }
     })
     const corner = this.head.querySelector<HTMLElement>('.dg-corner')
     if (corner) corner.onclick = () => { this.sel.selectAll(); this.paint(); this.announce() }
     this.table.querySelectorAll<HTMLElement>('[data-rowhead]').forEach((el) => {
+      const row = Number(el.dataset.rowhead)
       el.onmousedown = (e) => {
+        // a right button must not collapse a selection the menu is about to
+        // describe — the dataset gutter's rule (see `wire`)
+        if (e.button !== 0) return
         if ((e.target as HTMLElement).dataset.rgrip !== undefined) return
-        this.sel.selectRow(Number(el.dataset.rowhead))
+        this.sel.selectRow(row)
         this.paint(); this.announce(); this.focusGrid()
+      }
+      el.oncontextmenu = (e) => {
+        e.preventDefault()
+        const b = this.sel.bounds()
+        if (!(row >= b.top && row <= b.bottom && b.left === 0)) {
+          this.sel.selectRow(row); this.paint(); this.announce()
+        }
+        this.onCanvasMenu?.('row', e.clientX, e.clientY)
       }
     })
     // COLUMN WIDTH and ROW HEIGHT: live on the DOM through the drag, one commit
@@ -4418,12 +4486,16 @@ export class Grid {
         document.addEventListener('mousemove', move)
         document.addEventListener('mouseup', up)
       }
-      // NO `onContextMenu` HERE, deliberately. The cell menu (main.ts
-      // `openCellMenu`) is a menu about a DATASET — insert row, delete row,
-      // add a note keyed by rid — and it opens by reading `grid.sheet`, which
-      // throws on this kind. Handing it a spreadsheet would crash the menu;
-      // pretending with a menu of items that cannot work would be worse. The
-      // browser's own menu is left in place until this kind has one of its own.
+      // NOT `onContextMenu`: that menu is about a DATASET (it reads
+      // `grid.sheet`, which throws on this kind). A grid has its own,
+      // gridmenu.ts `openCanvasMenu`, built on gridshift's row/column ops.
+      el.oncontextmenu = (e) => {
+        e.preventDefault()
+        if (!this.sel.ranges().some((rg) => contains(rg, row, ci))) {
+          this.sel.moveTo(row, ci); this.paint(); this.announce()
+        }
+        this.onCanvasMenu?.('cell', e.clientX, e.clientY)
+      }
       el.ondblclick = () => this.editCanvas(row, ci, el)
     })
   }
@@ -4609,12 +4681,12 @@ export class Grid {
     if (ph) { this.editPlaced(ph, row, col, cell, seed); return }
     if (this.editGate && !this.editGate(s.id, canvasKey(row, col))) return
     this.cvEditing = { row, col }
-    const key = canvasKey(row, col)
     cell.classList.add('dg-editing')
     cell.contentEditable = 'true'
     // A formula cell edits its SOURCE. Showing the computed value would make
     // every edit of a formula silently replace it with its own last result.
-    const was = this.cvSourceAt(row, col)
+    let was = this.cvSourceAt(row, col)
+    this.editorMoved = (f) => { was = f(was) }
     cell.textContent = seed !== undefined ? seed : was
     cell.focus({ preventScroll: true }) // a scroll repaints, and the editor with it
     const range = document.createRange()
@@ -4629,6 +4701,8 @@ export class Grid {
     const finish = (write: boolean, move?: 'down' | 'up' | 'right' | 'left') => {
       if (done || !this.cvEditing) return
       const typed = cell.textContent ?? ''
+      // where its cell is NOW: somebody else may have put a row in above it
+      const { row, col } = this.cvEditing, key = canvasKey(row, col)
       // (opened, and left as it was: nothing was said about it, nor about where it came from)
       if (seed === undefined && typed === was) write = false
       // The refusal, on this kind. Same shape as the dataset path's, and

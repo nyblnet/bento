@@ -81,6 +81,7 @@ export const ENTRIES = [
   { rig: 'test-dash-excel-docs.ts', tier: 'fast', why: 'every function against Microsoft\'s own examples, node only (about 1 s here)' },
   { rig: 'test-dash-corrected.ts', tier: 'fast', why: 'corrected dataset cells in everything that reads the column, node only (about 1 s here)' },
   { rig: 'test-dash-xlsx-live-browser.mjs', tier: 'full', why: 'drives a browser (about 10 s here): the import doors, the marks and typing over them. The answers are fast rows in test-dash-xlsx-live.ts' },
+  { rig: 'test-dash-lines-browser.mjs', tier: 'full', why: 'drives two windows of the built app with real keys (about 25 s here). The rules are fast rows in test-dash-lines.ts' },
   { rig: 'test-dash-typing-browser.mjs', tier: 'full', why: 'drives a browser and types every value with real keys at a person\'s pace (about 45 s here), which is the point of it' },
   { rig: 'test-dash-excelresults-browser.mjs', tier: 'full', why: 'drives a browser (about 12 s here). The answers are fast rows in test-dash-excel-docs.ts' },
   { rig: 'test-dash-restore.ts', tier: 'fast', why: 'work restored after a crash, whole windows against the real relay code (about 12 s here, nearly all of it waiting for frames)' },

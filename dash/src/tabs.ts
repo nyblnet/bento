@@ -585,7 +585,7 @@ export type ActionId =
   | 'goalseek'
   | 'flashfill'
   | 'dedupe' | 'trim'
-  | 'group' | 'ungroup'
+  | 'lines' | 'group' | 'ungroup'
   | 'save' | 'about' | 'help'
 
 /**
@@ -707,6 +707,10 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
   print: { on: 'workbook' },
   // A query reads any sheet by name, whichever one is on screen.
   sql: { on: 'workbook' },
+  lines: {
+    on: ['table', 'canvas'],
+    why: () => t('Rows and columns are put into a spreadsheet or a dataset. This sheet is worked out from another one.'),
+  },
   // Data ▸ Group: an outline groups a spreadsheet's rows and columns by
   // position. A dataset's rows have no fixed place to bracket — they sort.
   group: {

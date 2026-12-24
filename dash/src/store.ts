@@ -29,6 +29,7 @@
 // means rewriting the store.
 
 import { revertThread } from './commentparts.ts'
+import { applyCanvasShift, type CanvasShift } from './gridshift.ts'
 import { t } from './i18n.ts'
 import { applySheetProps } from './rowcol.ts'
 // The one definition of "what counts as a number" — import's. A second
@@ -235,6 +236,8 @@ export type Patch =
    * survives JSON, which is what a collaborator receives.
    */
   | { op: 'setCanvasCells'; sheet: string; cells: Record<string, CanvasCell | null> }
+  /** Insert (count > 0) or delete (count < 0) grid rows/columns — gridshift.ts. */
+  | ({ op: 'shiftCanvas' } & CanvasShift)
   /**
    * Column widths and row heights on a SPREADSHEET sheet.
    *
@@ -310,6 +313,8 @@ interface Entry {
   inverse: Patch[]
   touched: Touched
   bytes: number
+  /** live editing: which rows and columns its addresses meant (`lineKeeper`) */
+  mark?: unknown
 }
 
 // --- Column encoding -------------------------------------------------------
@@ -516,6 +521,12 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         inverse: { op: 'setCanvasCells', sheet: p.sheet, cells: was },
         touched: { sheet: p.sheet },
       }
+    }
+
+    case 'shiftCanvas': {
+      canvas(doc, p.sheet)
+      const inverse = applyCanvasShift(doc, p)
+      return { inverse, touched: { sheet: p.sheet, structural: true } }
     }
 
     case 'setCanvasSizes': {
@@ -994,7 +1005,7 @@ export class Store {
   private listeners = new Map<StoreEvent, Set<Listener>>()
   private runCell: string | null = null
   private runTimer: ReturnType<typeof setTimeout> | undefined
-  private pending: { inverse: Patch[]; touched: Touched; bytes: number } | null = null
+  private pending: { inverse: Patch[]; touched: Touched; bytes: number; mark?: unknown } | null = null
   /**
    * Set while a document change is being applied and broadcast.
    *
@@ -1130,6 +1141,13 @@ export class Store {
    * threw with half the undo applied, or landed here and on nobody else's copy.
    * The session's hook says which (`{ undo: true }`), and the rest lands.
    */
+  /**
+   * An undo step says `B7`, and in a live session somebody else may have put a row in
+   * above it since. The session notes which lines a step's addresses meant (`mark`, taken
+   * once the edit is in the document), and says what they are now (`now`).
+   */
+  lineKeeper: { mark(): unknown; now(patches: Patch[], mark: unknown): Patch[] } | null = null
+
   private runBefore(list: Patch[], substitute = true): Patch[] {
     let out = list
     for (const fn of this.patchHooks) {
@@ -1158,7 +1176,7 @@ export class Store {
       bytes += patchBytes(r.inverse)
       merge(touched, r.touched)
     }
-    this.push({ inverse, touched, bytes })
+    this.push({ inverse, touched, bytes, mark: this.lineKeeper?.mark() })
     this.touch()
     this.lastTouched = touched
     // The reader's last action is a document edit again, so undo has something
@@ -1205,6 +1223,7 @@ export class Store {
       inverses.reverse()
       this.pending!.inverse.push(...inverses)
       this.pending!.bytes = inverses.reduce((n, p) => n + patchBytes(p), 0)
+      this.pending!.mark = this.lineKeeper?.mark()
     }
     merge(this.pending!.touched, r.touched)
     this.touch()
@@ -1317,7 +1336,7 @@ export class Store {
     // edit does, and a collaborator has to hear about it. Without this the
     // session could not see them at all and fell back to broadcasting a whole
     // state snapshot. `substitute: false` — see runBefore.
-    for (const p of this.runBefore(e.inverse, false)) {
+    for (const p of this.runBefore(this.lineKeeper ? this.lineKeeper.now(e.inverse, e.mark) : e.inverse, false)) {
       const r = applyPatch(this.doc, p)
       inverse.unshift(r.inverse)
       bytes += patchBytes(r.inverse)
@@ -1330,7 +1349,7 @@ export class Store {
       this.emit('doc')
       this.runAfter()
     } finally { this.inDocChange-- }
-    return { inverse, touched, bytes }
+    return { inverse, touched, bytes, mark: this.lineKeeper?.mark() }
   }
 
   /**
