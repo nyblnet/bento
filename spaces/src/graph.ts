@@ -41,7 +41,7 @@
 // on the first frame, which is the same picture, immediately.
 
 import type { SpacesDoc, SpaceIndex } from './model.ts'
-import { buildTagIndex } from './tags.ts'
+import { buildTagIndex, type TagIndex } from './tags.ts'
 import { ICONS } from './icons.ts'
 import { t } from './i18n.ts'
 import { enablePinchZoom } from './touch.ts'
@@ -118,11 +118,11 @@ function seedPosition(i: number): { x: number; y: number } {
  * They stay searchable and linkable, exactly as the sidebar has them, and a
  * link INTO one simply has no edge to draw.
  */
-export function buildGraph(doc: SpacesDoc, index: SpaceIndex): Graph {
+export function buildGraph(doc: SpacesDoc, index: SpaceIndex, tags?: TagIndex): Graph {
   const nodes: GraphNode[] = []
   const at = new Map<string, number>()
   for (const p of doc.pages) {
-    if (p.archived) continue
+    if (p.archived || index.trashed.has(p.id)) continue
     at.set(p.id, nodes.length)
     const seed = seedPosition(nodes.length)
     nodes.push({
@@ -188,7 +188,9 @@ export function buildGraph(doc: SpacesDoc, index: SpaceIndex): Graph {
   // anything. Past the cap the tag is saying "these are notes", not "these two
   // specifically", and the tag sheet is the right way to read it. Below it,
   // co-tagging is exactly the weak association a graph is for.
-  const tix = buildTagIndex(doc)
+  // the store's own tag index when the caller has one (it is cached until the
+  // next edit); a scan of the whole document otherwise
+  const tix = tags ?? buildTagIndex(doc)
   for (const entry of tix.tags.values()) {
     if (entry.pages.length < 2 || entry.pages.length > TAG_EDGE_MAX) continue
     for (let i = 0; i < entry.pages.length; i++) {
@@ -240,41 +242,236 @@ const DAMPING = 0.74
 const TICKS = 460
 
 /**
+ * The repulsion between nodes i < j — one pair, both ends. Shared by the two
+ * ways of finding the pairs below, so they cannot disagree about the force.
+ */
+export function repelPair(nodes: GraphNode[], i: number, j: number): void {
+  const a = nodes[i]
+  const b = nodes[j]
+  let dx = a.x - b.x
+  let dy = a.y - b.y
+  let d2 = dx * dx + dy * dy
+  if (d2 > REPULSION_RANGE * REPULSION_RANGE) return
+  if (d2 < 0.25) {
+    // two nodes exactly on top of each other have no direction to separate
+    // along; give them one that depends only on their positions in the
+    // array, so the layout stays reproducible
+    dx = ((i * 7 + j) % 11) - 5
+    dy = ((i * 5 + j * 3) % 11) - 5
+    d2 = dx * dx + dy * dy || 1
+  }
+  const d = Math.sqrt(d2)
+  const f = REPULSION / (d2 * d)
+  const fx = dx * f
+  const fy = dy * f
+  a.vx += fx
+  a.vy += fy
+  b.vx -= fx
+  b.vy -= fy
+}
+
+/**
+ * Past this many pages the repulsion is APPROXIMATED (repelFar, below). Under
+ * it the all-pairs loop runs exactly as it always has, so a space of ordinary
+ * size lays out to the same picture, bit for bit.
+ */
+export const FAR_FROM = 600
+/**
+ * Barnes–Hut's opening angle: a group of pages whose box is smaller than this
+ * fraction of its distance is pushed on as one body at its centre. 0.9 is
+ * d3-force's default and the usual trade; the error it buys is in where a far
+ * page sits to within a node's width, which is not a thing a picture of five
+ * thousand pages can show.
+ */
+const THETA = 0.9
+
+/**
+ * The repulsion for a large space, Barnes–Hut on a quadtree rebuilt per tick.
+ *
+ * The all-pairs loop was the whole cost of opening the graph on a large
+ * space: 460 ticks of n²/2 pairs is 5.7 billion distance tests at 5,000 pages
+ * — about a minute in the built shell and several at 10,000, a frozen tab. A
+ * uniform grid of REPULSION_RANGE cells (exact, because pairs out of range
+ * contribute nothing) was tried first and did not save it: the
+ * range is several node spacings wide, so a cell holds hundreds of pages and
+ * the pair count barely falls. Grouping far pages is the only thing that
+ * changes the order of growth.
+ *
+ * Kept faithful where it can be: pages in the same leaf, and any page whose
+ * box is near, are pushed pairwise with the very same force (repelPair's
+ * arithmetic, including its deterministic separation of coincident pages);
+ * a box wholly out of range is skipped, as its pages would be; a far group
+ * beyond the range is skipped by its centre. Every page receives its own sum,
+ * which is what the pairwise loop's equal-and-opposite pushes add up to.
+ */
+export function repelFar(nodes: GraphNode[]): void {
+  for (const _ of repelSlices(nodes)) { /* to completion */ }
+}
+
+/** Pages worked out between two chances to stop. */
+const SLICE_PAGES = 128
+
+/**
+ * repelFar with places to stop. ONE tick of a 5,000-page graph is most of half
+ * a second on a slow machine, so a budget checked between ticks was no budget:
+ * the tab stood still for a whole tick at a time.
+ */
+function* repelSlices(nodes: GraphNode[]): Generator<void> {
+  const n = nodes.length
+  const R2 = REPULSION_RANGE * REPULSION_RANGE
+  // Positions do not move during the repulsion pass (only velocities do), so
+  // they are read once into flat arrays, and the pushes summed into two more.
+  const X = new Float64Array(n)
+  const Y = new Float64Array(n)
+  const FX = new Float64Array(n)
+  const FY = new Float64Array(n)
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+  for (let i = 0; i < n; i++) {
+    const x = (X[i] = nodes[i].x)
+    const y = (Y[i] = nodes[i].y)
+    if (x < x0) x0 = x
+    if (x > x1) x1 = x
+    if (y < y0) y0 = y
+    if (y > y1) y1 = y
+  }
+  // ——— build: a quadtree in flat arrays, at most one page per leaf except at
+  // the depth floor, where coincident pages share a leaf through `next`.
+  const cap = 8 * n + 16
+  const child = new Int32Array(cap * 4).fill(-1) // cell → 4 children (cells), -1 none
+  const first = new Int32Array(cap).fill(-1)     // leaf → first page, -1 none
+  const cnt = new Float64Array(cap)
+  const mx = new Float64Array(cap)
+  const my = new Float64Array(cap)
+  const cx0 = new Float64Array(cap)
+  const cy0 = new Float64Array(cap)
+  const csz = new Float64Array(cap)
+  const next = new Int32Array(n).fill(-1)
+  let cells = 1
+  cx0[0] = x0; cy0[0] = y0; csz[0] = Math.max(x1 - x0, y1 - y0, 1) + 1
+  const MAX_DEPTH = 40
+  const childOf = (c: number, x: number, y: number): number => {
+    const h = csz[c] / 2
+    const q = (x >= cx0[c] + h ? 1 : 0) + (y >= cy0[c] + h ? 2 : 0)
+    let k = child[c * 4 + q]
+    if (k < 0) {
+      k = cells++
+      cx0[k] = cx0[c] + (q & 1 ? h : 0)
+      cy0[k] = cy0[c] + (q & 2 ? h : 0)
+      csz[k] = h
+      child[c * 4 + q] = k
+    }
+    return k
+  }
+  const leaf = (c: number) => child[c * 4] < 0 && child[c * 4 + 1] < 0 && child[c * 4 + 2] < 0 && child[c * 4 + 3] < 0
+  for (let i = 0; i < n; i++) {
+    const x = X[i]
+    const y = Y[i]
+    let c = 0
+    for (let depth = 0; ; depth++) {
+      cnt[c]++
+      mx[c] += x
+      my[c] += y
+      if (leaf(c)) {
+        if (first[c] < 0) { first[c] = i; break }
+        // (…or when splitting could outgrow the arrays: a split makes at most
+        // one cell for the resident, and each page still to come at most one)
+        if (depth >= MAX_DEPTH || cells + (n - i) + 2 > cap) { next[i] = first[c]; first[c] = i; break }
+        // split: move the resident page(s) one level down, then go on
+        for (let j = first[c]; j >= 0;) {
+          const after = next[j]
+          const k = childOf(c, X[j], Y[j])
+          cnt[k]++
+          mx[k] += X[j]
+          my[k] += Y[j]
+          next[j] = first[k]
+          first[k] = j
+          j = after
+        }
+        first[c] = -1
+      }
+      c = childOf(c, x, y)
+    }
+  }
+  for (let c = 0; c < cells; c++) if (cnt[c]) { mx[c] /= cnt[c]; my[c] /= cnt[c] }
+
+  // ——— apply: each page takes its own sum
+  const stack = new Int32Array(cells + 64)
+  const T2 = THETA * THETA
+  for (let i = 0; i < n; i++) {
+    if (i && i % SLICE_PAGES === 0) yield
+    const ax = X[i]
+    const ay = Y[i]
+    let fx = 0
+    let fy = 0
+    let sp = 0
+    stack[sp++] = 0
+    while (sp) {
+      const c = stack[--sp]
+      // nearest point of the box: a box wholly out of range holds no page in range
+      const bx = cx0[c], by = cy0[c], bs = csz[c]
+      const nx = ax < bx ? bx : ax > bx + bs ? bx + bs : ax
+      const ny = ay < by ? by : ay > by + bs ? by + bs : ay
+      if ((ax - nx) * (ax - nx) + (ay - ny) * (ay - ny) > R2) continue
+      if (first[c] >= 0) {
+        // a leaf: its pages one by one, with the pairwise force
+        for (let j = first[c]; j >= 0; j = next[j]) {
+          if (j === i) continue
+          // repelPair's arithmetic for the pair (lo, hi), from i's end
+          const lo = i < j ? i : j
+          const hi = i < j ? j : i
+          let dx = X[lo] - X[hi]
+          let dy = Y[lo] - Y[hi]
+          let d2 = dx * dx + dy * dy
+          if (d2 > R2) continue
+          if (d2 < 0.25) {
+            dx = ((lo * 7 + hi) % 11) - 5
+            dy = ((lo * 5 + hi * 3) % 11) - 5
+            d2 = dx * dx + dy * dy || 1
+          }
+          const f = REPULSION / (d2 * Math.sqrt(d2))
+          // repelPair pushes the lower index by +f and the higher by −f
+          if (i === lo) { fx += dx * f; fy += dy * f } else { fx -= dx * f; fy -= dy * f }
+        }
+        continue
+      }
+      const dx = ax - mx[c]
+      const dy = ay - my[c]
+      const d2 = dx * dx + dy * dy
+      if (bs * bs < T2 * d2) {
+        if (d2 > R2) continue
+        const f = (REPULSION * cnt[c]) / (d2 * Math.sqrt(d2))
+        fx += dx * f
+        fy += dy * f
+        continue
+      }
+      for (let q = 0; q < 4; q++) { const k = child[c * 4 + q]; if (k >= 0) stack[sp++] = k }
+    }
+    FX[i] = fx
+    FY[i] = fy
+  }
+  for (let i = 0; i < n; i++) { nodes[i].vx += FX[i]; nodes[i].vy += FY[i] }
+}
+
+/**
  * One step. Exported so the rig can watch the energy fall rather than trust
  * that it does.
  *
- * O(n²) in the repulsion, deliberately: at 200 pages that is 20k pairs, and
- * measured at 500 pages the whole 460-tick layout runs in well under half a
- * second, once, on open. A quadtree would be another 80 lines of code that can
- * be subtly wrong in ways a picture does not reveal.
+ * O(n²) in the repulsion below FAR_FROM pages, deliberately: at 200 pages
+ * that is 20k pairs, and measured at 500 pages the whole 460-tick layout runs
+ * in well under half a second, once, on open. Past FAR_FROM the far pages
+ * are grouped (repelFar), because n² stops being a cost and becomes a hang.
  */
 export function stepLayout(g: Graph, alpha: number): void {
+  for (const _ of stepSlices(g, alpha)) { /* to completion */ }
+}
+
+function* stepSlices(g: Graph, alpha: number): Generator<void> {
   const { nodes, edges } = g
   const n = nodes.length
-  for (let i = 0; i < n; i++) {
-    const a = nodes[i]
-    for (let j = i + 1; j < n; j++) {
-      const b = nodes[j]
-      let dx = a.x - b.x
-      let dy = a.y - b.y
-      let d2 = dx * dx + dy * dy
-      if (d2 > REPULSION_RANGE * REPULSION_RANGE) continue
-      if (d2 < 0.25) {
-        // two nodes exactly on top of each other have no direction to separate
-        // along; give them one that depends only on their positions in the
-        // array, so the layout stays reproducible
-        dx = ((i * 7 + j) % 11) - 5
-        dy = ((i * 5 + j * 3) % 11) - 5
-        d2 = dx * dx + dy * dy || 1
-      }
-      const d = Math.sqrt(d2)
-      const f = REPULSION / (d2 * d)
-      const fx = dx * f
-      const fy = dy * f
-      a.vx += fx
-      a.vy += fy
-      b.vx -= fx
-      b.vy -= fy
+  if (n >= FAR_FROM) yield* repelSlices(nodes)
+  else {
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) repelPair(nodes, i, j)
     }
   }
   for (const e of edges) {
@@ -314,27 +511,55 @@ export function stepLayout(g: Graph, alpha: number): void {
  * are the things being laid out.
  */
 export function layoutGraph(g: Graph, ticks = TICKS): Graph {
-  let alpha = 1
-  for (let i = 0; i < ticks; i++) {
-    stepLayout(g, alpha)
-    alpha *= 0.99
-  }
-  if (!g.nodes.length) return g
-  let cx = 0
-  let cy = 0
-  for (const p of g.nodes) {
-    cx += p.x
-    cy += p.y
-  }
-  cx /= g.nodes.length
-  cy /= g.nodes.length
-  for (const p of g.nodes) {
-    p.x -= cx
-    p.y -= cy
-    p.vx = 0
-    p.vy = 0
-  }
+  const run = layoutRun(g, ticks)
+  while (!run.step(Infinity)) { /* to completion */ }
   return g
+}
+
+/**
+ * The same layout, resumable: `step(ms)` runs until the budget is spent, stopping
+ * inside a tick when it must,
+ * and answers whether the layout is finished. `layoutGraph` is this run to
+ * completion, so the sliced and the synchronous layouts are one computation
+ * and land on the same picture.
+ */
+export function layoutRun(g: Graph, ticks = TICKS): { step: (ms: number) => boolean } {
+  let alpha = 1
+  let i = 0
+  let done = false
+  let tick: Generator<void> | null = null
+  const centre = () => {
+    if (!g.nodes.length) return
+    let cx = 0
+    let cy = 0
+    for (const p of g.nodes) {
+      cx += p.x
+      cy += p.y
+    }
+    cx /= g.nodes.length
+    cy /= g.nodes.length
+    for (const p of g.nodes) {
+      p.x -= cx
+      p.y -= cy
+      p.vx = 0
+      p.vy = 0
+    }
+  }
+  return {
+    step(ms: number): boolean {
+      if (done) return true
+      const until = ms === Infinity ? Infinity : performance.now() + ms
+      while (i < ticks) {
+        tick ??= stepSlices(g, alpha)
+        if (tick.next().done) { tick = null; alpha *= 0.99; i++ }
+        if (performance.now() >= until) break
+      }
+      if (i < ticks) return false
+      centre()
+      done = true
+      return true
+    },
+  }
 }
 
 /** The box the settled graph occupies, node radii included. */
@@ -461,6 +686,8 @@ function palette(): Palette {
 export interface GraphViewOpts {
   doc: SpacesDoc
   index: SpaceIndex
+  /** the derived tag index, if the caller keeps one (store.tags) */
+  tags?: TagIndex
   /** the page being read, ringed so you can find yourself */
   currentId: string
   /** clicking a node: the caller closes the overlay and goes there */
@@ -489,10 +716,22 @@ export function openGraphView(opts: GraphViewOpts): GraphView {
   css()
   const reduced = prefersReducedMotion()
 
-  const g = buildGraph(opts.doc, opts.index)
+  const g = buildGraph(opts.doc, opts.index, opts.tags)
   const t0 = performance.now()
-  layoutGraph(g)
-  const layoutMs = performance.now() - t0
+  // A LARGE SPACE IS LAID OUT IN SLICES. Even grouped (repelFar), the layout
+  // of thousands of pages is seconds of arithmetic, and done in one go it
+  // froze the tab that long with nothing on screen. So the dialog opens at
+  // once, says what it is doing, and the layout runs a slice at a time
+  // between frames — the same computation, to the same picture — and the
+  // reveal plays when it lands. An ordinary space is laid out before the
+  // first frame, exactly as before.
+  const sliced = g.nodes.length >= FAR_FROM
+  let ready = !sliced
+  let layoutMs = 0
+  if (!sliced) {
+    layoutGraph(g)
+    layoutMs = performance.now() - t0
+  }
 
   // The CONTENT only. The modal around it — scrim, trap, Escape, focus return —
   // is the kernel's dialog, which the editor wraps this in.
@@ -518,6 +757,15 @@ export function openGraphView(opts: GraphViewOpts): GraphView {
       t('Nothing to draw yet — link two pages with [[ and they will appear here.')))
   }
 
+  // what the stage says while a sliced layout runs
+  const arranging = sliced
+    ? mk('div', 'sp-graph-empty', t('Arranging {n} pages…', { n: g.nodes.length.toLocaleString() }))
+    : null
+  if (arranging) {
+    arranging.setAttribute('role', 'status')
+    stage.append(arranging)
+  }
+
   const foot = mk('div', 'sp-graph-foot',
     t('Click a page to open it · drag to move · scroll to zoom'))
 
@@ -532,6 +780,7 @@ export function openGraphView(opts: GraphViewOpts): GraphView {
   let pal = palette()
 
   const fit = () => {
+    if (!ready) return
     const b = graphBounds(g)
     const bw = Math.max(b.x1 - b.x0, 1)
     const bh = Math.max(b.y1 - b.y0, 1)
@@ -576,6 +825,8 @@ export function openGraphView(opts: GraphViewOpts): GraphView {
     ctx.save()
     ctx.fillStyle = pal.bg
     ctx.fillRect(0, 0, W, H)
+    // nothing is placed yet: the ground, and the status line over it
+    if (!ready) { ctx.restore(); return }
 
     const dim = hover >= 0
     // edges first, so a node always sits on top of what it is joined to
@@ -643,17 +894,18 @@ export function openGraphView(opts: GraphViewOpts): GraphView {
       .map((l, i) => ({ l, i }))
       .sort((p, q) => (Number(q.l.lit) - Number(p.l.lit)) || (q.l.deg - p.l.deg) || (p.i - q.i))
     const placed: Array<[number, number, number, number]> = []
+    const clashes = (x0: number, y0: number, x1: number, y1: number): boolean => {
+      for (const b of placed) if (x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1]) return true
+      return false
+    }
     for (const { l } of order) {
+      // A label whose MIDDLE is already covered cannot fit whatever its width,
+      // and measuring is the slow part: 5,000 of them was a third of a second.
+      if (!l.lit && clashes(l.x - 0.5, l.y - 7, l.x + 0.5, l.y + 7)) continue
       const text = l.text.length > 34 ? `${l.text.slice(0, 33)}…` : l.text
       const w = ctx.measureText(text).width
       const box: [number, number, number, number] = [l.x - w / 2 - 2, l.y - 7, l.x + w / 2 + 2, l.y + 7]
-      if (!l.lit) {
-        let clash = false
-        for (const b of placed) {
-          if (box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]) { clash = true; break }
-        }
-        if (clash) continue
-      }
+      if (!l.lit && clashes(...box)) continue
       placed.push(box)
       ctx.globalAlpha = dim && !l.lit ? 0.25 : 1
       // a halo in the ground colour: the only thing that keeps a label legible
@@ -687,7 +939,8 @@ export function openGraphView(opts: GraphViewOpts): GraphView {
     reveal = 1
     draw()
   }
-  if (!reduced) {
+  const startReveal = () => {
+    if (reduced) return
     const start = performance.now()
     const tick = () => {
       const p = Math.min(1, (performance.now() - start) / DUR)
@@ -700,9 +953,36 @@ export function openGraphView(opts: GraphViewOpts): GraphView {
     raf = requestAnimationFrame(tick)
     settle = window.setTimeout(land, DUR + 260)
   }
+  if (ready) startReveal()
+
+  // ——— the sliced layout ———
+  //
+  // Slices are scheduled through a MessageChannel, not a timer or a frame: a
+  // hidden tab throttles rAF to nothing and timers to once a second, and a
+  // graph opened in a background window must still arrive (see the reveal's
+  // settle guarantee above, for the same reason).
+  let stopped = false
+  if (sliced) {
+    const run = layoutRun(g)
+    const ch = new MessageChannel()
+    ch.port1.onmessage = () => {
+      if (stopped) return
+      if (!run.step(24)) { ch.port2.postMessage(0); return }
+      ch.port1.close()
+      layoutMs = performance.now() - t0
+      ready = true
+      arranging?.remove()
+      fit()
+      // no draw here: the reveal's first frame is the first drawing, and doing
+      // both made the landing the longest task of the whole layout
+      startReveal()
+    }
+    ch.port2.postMessage(0)
+  }
 
   // ——— pointer ———
   const hitTest = (px: number, py: number): number => {
+    if (!ready) return -1
     let best = -1
     let bestD = Infinity
     for (let i = 0; i < g.nodes.length; i++) {
@@ -831,6 +1111,7 @@ export function openGraphView(opts: GraphViewOpts): GraphView {
   queueMicrotask(mount)
 
   const destroy = () => {
+    stopped = true
     if (raf) cancelAnimationFrame(raf)
     if (settle) clearTimeout(settle)
     ro.disconnect()
@@ -846,7 +1127,9 @@ export function openGraphView(opts: GraphViewOpts): GraphView {
   // `frames: 0` beside `reveal: 1` is the proof that a graph opened in a
   // background tab still arrives. Six numbers on a node thrown away at close.
   ;(card as unknown as { __graph: unknown }).__graph = {
-    nodes: g.nodes.length, edges: g.edges.length, layoutMs, reduced,
+    nodes: g.nodes.length, edges: g.edges.length, reduced, sliced,
+    get layoutMs() { return layoutMs },
+    get ready() { return ready },
     get reveal() { return reveal },
     get frames() { return frames },
   }

@@ -47,6 +47,14 @@ jobs:
         # Real UI and serialization, offline; delayed mock writes expose save races.
         run: |
           node scripts/test-spaces-save-browser.mjs
+      - name: The Trash in Chromium (spaces)
+        # Trusted input on the built shell: a page's ⋯ → Move to Trash takes
+        # it and its subpage out of the tree (rows measured gone), the link to
+        # it is drawn struck through with "in Trash" (the link's box measured
+        # wider, the model untouched), ⌘Z/⌘⇧Z are one step each, the panel
+        # restores it in place with its subpage indented, Delete forever and
+        # Empty trash ask first and come back with one ⌘Z.
+        run: node scripts/test-spaces-trash-browser.mjs
       - name: A sealed space writes nothing readable (spaces, Chromium)
         # The build:sealtest shell booted identity-sealed through the shared
         # helper, plus a password space: no recovery snapshot or version in
@@ -61,8 +69,157 @@ jobs:
         # the shared field look and amber focus ring in light, dark and
         # OS-dark, never the UA's dress. "Also known as" shipped in it.
         run: node scripts/test-spaces-fields-browser.mjs
+      - name: Checkbox, url, email and phone fields in Chromium (spaces)
+        # Trusted input on the built shell, light and dark: a box ticked in a
+        # table cell, on a card (which moves column on a board grouped by
+        # it) and in the header strip — value and html in one commit, and
+        # ONE undo restores the pages' JSON exactly. A javascript: url typed
+        # into the picker is refused in place; a bare host is stored as
+        # https and opens with rel=noopener. No anchor anywhere leaves the
+        # http/https/mailto/tel allowlist, the reading view links the value
+        # and disables the box, and "New property" offers all eleven types.
+        run: node scripts/test-spaces-field-types-browser.mjs
+      - name: Favorites, Recent, the outline and the toc block in Chromium (spaces)
+        # Trusted input on the built shell: stars from a tree row, ⇧⌘F and the
+        # page ⋯ menu, reordered by drag, kept across a reload and absent in a
+        # fresh profile, ids only in storage; Recent in ⌘K; the outline beside
+        # the column, following real wheel scrolling and landing a clicked
+        # heading at the top (getBoundingClientRect); the toc block's links and
+        # its / menu insert; the unknown-type path an older build takes; and a
+        # sealed space (build:sealtest) writing nothing to localStorage.
+        run: node scripts/test-spaces-nav-browser.mjs
+      - name: Block selection and keyboard block operations (spaces, Chromium)
+        # Trusted keyboard and mouse on the built shell: Esc selects and lets
+        # go, Shift+arrows and shift-click extend, a margin drag draws a
+        # marquee (checked against the blocks' rects), ⌘A twice; group delete,
+        # duplicate, move, indent, turn-into and cut each undone by ONE ⌘Z;
+        # ⌘C writes Markdown and plain html; the caret's own block moves with
+        # its caret; no block ops in the reading view; a selected block deleted
+        # underneath (an agent verb, a remote-style write) throws nothing.
+        run: node scripts/test-spaces-blocksel-browser.mjs
+      - name: Relation and rollup properties in Chromium (spaces)
+        # Trusted input on the built shell, light and dark: a page added
+        # through the relation picker (scope-limited, the [[ search) is one
+        # commit and one undo; the chip navigates; the target shows the way
+        # back with nothing stored on it; a rollup's text and its bar's
+        # measured width move when a related task's box is ticked; × and
+        # Backspace remove; a card dragged between project columns moves;
+        # "New property" makes a relation and a rollup.
+        run: node scripts/test-spaces-relation-browser.mjs
+      - name: Page types (collections) in Chromium (spaces)
+        # Trusted input on the built shell, light and dark: a type made in
+        # the Types manager (name, icon, colour, fields ticked and reordered)
+        # is one commit; a new page of it from the page list's ＋ shows
+        # exactly its fields, in its order, with every other value behind
+        # "More properties"; the Type menu sets and clears a type (one undo
+        # each); a view of the type lists the page with the type's columns.
+        run: node scripts/test-spaces-collections-browser.mjs
+      - name: Formula properties in Chromium (spaces)
+        # Trusted input on the built shell, light and dark: "New property" →
+        # Formula opens the editor; prop("Du completes to Due; the preview
+        # shows the value on this page; Save writes one schema entry and no
+        # page value, and ONE undo restores the document exactly. The header
+        # and a table column show Days left; editing Due in a cell or the
+        # header moves it live (one undo each); the column sorts numerically,
+        # measured as drawn row positions; an error says what and where and
+        # keeps Save disabled; a filter on it lands in `computed`.
+        run: node scripts/test-spaces-formula-browser.mjs
+      - name: Columns in Chromium (spaces)
+        # Blocks side by side, driven with trusted mouse input on the built
+        # shell: a block dragged by its grip to another's edge becomes a
+        # column beside it (measured side by side), a third joins an existing
+        # layout, the gap handle resizes by the distance dragged, the last
+        # block dragged out dissolves the layout — each ONE undo step; a phone
+        # stacks, reading view keeps the row; /columns, arrows across columns,
+        # Tab and Shift-Tab never leave a column; and the older-build path
+        # (unknown container types) draws every block in order and saves the
+        # file it opened byte for byte.
+        run: node scripts/test-spaces-columns-browser.mjs
+      - name: '@-mentions in Chromium (spaces)'
+        # Trusted input on the built shell: @tom ⏎ draws a Tomorrow chip
+        # (measured as geometry) while the model holds only @2026-12-22; a
+        # pick is one ⌘Z; "meet me @ home" loses no words; a date opens its
+        # journal entry, made on that click; a reminder rings once on a mocked
+        # clock (page.clock) and nothing asks for notification permission.
+        # Also: a pick still replaces its @ after the blur's #tag settle or a
+        # repaint replaced the line; AltGr (Ctrl+Alt) @ opens the picker; ⏎ on
+        # a chip in reading view opens it and edits nothing; a file left open
+        # past midnight relabels its chips.
+        run: node scripts/test-spaces-mentions-browser.mjs
+      - name: Two pages side by side in Chromium (spaces)
+        # Trusted input on the built shell: Ctrl-click a link opens it in a
+        # second pane to the right (getBoundingClientRect), the divider drag
+        # resizes by what the hand moved, a reload restores the split for this
+        # reader, typing in either pane edits its page and the same page in
+        # both stays in step, undo lands in the pane it belongs to, no id is
+        # duplicated, × and Ctrl+\ close, a phone gets a peek with Back, and a
+        # sealed space (build:sealtest) stores nothing.
+        run: node scripts/test-spaces-split-browser.mjs
       - name: An encrypted space opens (one password gate, no loader failure)
         run: node scripts/test-spaces-encrypted-browser.mjs
+      - name: Toggle headings and section folds in Chromium (spaces)
+        # Trusted input on the built shell, measured by rendered boxes: the
+        # chevron (page.mouse) folds a section to height 0 without touching
+        # the document, a reload keeps this reader's fold and a fresh profile
+        # does not have it, ⌘F and a followed link unfold it, ⌘⏎ folds a
+        # section or opens a toggle heading (one commit, one ⌘Z), `> ` `## `
+        # makes one, Fold all / Unfold all, the reading view, and the blocks
+        # without `toggle` (an older build's view) drawn flat.
+        run: node scripts/test-spaces-toggle-headings-browser.mjs
+      - name: The diagram block in Chromium (spaces)
+        # Trusted input on the built shell: / → Diagram inserts after the
+        # caret with its source open; nodes are measured boxes inside the svg,
+        # none overlapping; typing redraws (TD runs top-down); a half-typed
+        # line keeps the last drawing and names the line; ⌘Z/⌘⇧Z through the
+        # store back to the pristine page; reading view draws only the svg;
+        # dark redraws in the dark palette; a hostile label stays text; a type
+        # this build does not know shows a diagram's html one statement to a
+        # line and saves it back byte for byte (an older build's path).
+        run: node scripts/test-spaces-diagram-browser.mjs
+      - name: Present a page in Chromium (spaces)
+        # ⌥⌘P opens the show on the page in view; slide 1 fills a 16:9 stage
+        # the width (or height) of the window, centred (getBoundingClientRect);
+        # → advances; the laser's dot sits on the pointer; Esc ends the show
+        # at the same scroll position and the document is byte-identical.
+        run: node scripts/test-spaces-present-browser.mjs
+      - name: Present a page, every row (spaces)
+        # The rest of present mode: click, swipe, Home/End and number + ↵; a
+        # toggle opens as a build step; a long section is fitted, then
+        # scrolls, never clipped; T, B and W; the HUD leaves when idle; the
+        # Present pill and the page ⋯ menu; follow-me across two tabs of one
+        # space over the real presence channel; a sealed copy, German,
+        # reduced motion and dark.
+        run: node scripts/test-spaces-present-browser.mjs --full
+      - name: Page and block exports in Chromium (spaces)
+        # Triggered from the built shell's own menus with trusted input, the
+        # downloads opened and measured: a board's PNG is twice its FULL width
+        # (lanes scrolled out of view included) and not blank; a timeline's
+        # SVG is native vectors with its titles as text and nothing on the
+        # network; the page's HTML, opened in its own tab, runs no script,
+        # makes no request, has the right headings, decodes every picture and
+        # resolves every internal link; the .docx tests clean in python's
+        # zipfile with every XML part parsing. Light and dark: a block picture
+        # keeps the reader's theme, a page export's drawing is light. A
+        # gallery's generated covers sit under their letters in the SVG, a
+        # calendar's print-hidden arrows stay out, and in the HTML a board
+        # wider than the column keeps its size and scrolls, fitted on paper.
+        run: node scripts/test-spaces-export-browser.mjs
+      - name: A 5,000-page space in Chromium, against time budgets (spaces)
+        # A seeded 5,000-page space (a tree six deep, thirty blocks a page,
+        # links, #tags, half the pages tracker issues, three 2,000-block pages,
+        # a board over every issue) spliced into the built shell and opened
+        # from file://. Boot, page switch, the big page, trusted keystrokes
+        # (input to the laid-out frame, p95), ⌘K, the board, the graph, a
+        # commit and its undo each stay inside a budget about three times what
+        # was measured when the budgets were set (a whole-document pass per
+        # keystroke and the graph's all-pairs layout are far outside). Also: the
+        # windowed page list keeps aria-setsize/posinset, its full height and a
+        # focused row however far it scrolls, and Tab goes on from
+        # that row; one sidebar drop is one undo step; undo takes back the step
+        # asked for; the sanitizer's plain-text shortcut matches the browser's
+        # parser on a random corpus; the graph lays out in slices, none of
+        # which holds the tab for long.
+        run: node scripts/test-spaces-perf-browser.mjs
       - name: Spaces recovery banner and recovery-off notice in Chromium
         # An older recovery snapshot gets the warning with "Keep the file" the
         # focused default (keeping deletes nothing; "Restore anyway" restores);
@@ -70,6 +227,94 @@ jobs:
         # that refuses the recovery copy gets the notice once, held to read;
         # pt and de show slides' words. Planted in bento-spaces-autosave.
         run: node scripts/test-spaces-recovery-browser.mjs
+      - name: Spaces editing under a real keyboard (Chromium)
+        # Nothing typed into a page before this: every rig drove the model or
+        # the chrome. Trusted page.keyboard/page.mouse on the built shell,
+        # asserting on the model (window.bento) and on rendered geometry:
+        # typing is one undo step, every markdown trigger in blocks.ts (the
+        # list is read from the registry, so a new one without a row fails),
+        # ⏎ splits and leaves an empty list item, ⌫ merges, the / menu, [[,
+        # ⌘B/⌘I and the colour swatch, and reading view refusing every edit.
+        run: node scripts/test-spaces-editing-browser.mjs
+      - name: Spaces finding, dragging and views under a real mouse (Chromium)
+        # ⌘K and ⌘F land on the match (in view, measured); a block dragged by
+        # its grip and a page dragged in the tree move in the model AND on
+        # screen, one undo step each; a board card dropped in another column
+        # changes its status; ⇥ and ⏎ walk the table view and the table block.
+        run: node scripts/test-spaces-views-browser.mjs
+      - name: Structured paste and copy out in Chromium (spaces)
+        # The html corpus on the browser's own parser — Google Docs' not-bold
+        # <b> wrapper and ARIA checklists, Word's list paragraphs, GitHub and
+        # Notion — and hostile markup (script, frames, handlers, javascript:
+        # and data:text/html hrefs, nested tables, 10,000 nested lists, 50,000
+        # paragraphs) inside a time budget. Then the built shell: a multi-block
+        # paste is ONE ⌘Z, a hostile paste runs nothing and fetches nothing,
+        # the block menu's Copy round-trips losslessly into a second space
+        # through a real ⌘V, and a cross-block ⌘X is one commit.
+        run: node scripts/test-spaces-paste-browser.mjs
+      - name: Block references in Chromium (spaces)
+        # Trusted input on the built shell: the block menu's "Copy link to
+        # block" and ⌥⇧L put [[Page#^id]] (plain) and the in-space link (html)
+        # on the clipboard; ⌘V makes a LINK, one ⌘Z removes it; clicking it
+        # lands on the target with the block inside the viewport by
+        # getBoundingClientRect and flashed; a deleted target opens its page
+        # with a note; [[Alpha#^ and [[Alpha# list blocks and headings; a
+        # one-block embed draws that block and its child only; the count
+        # badge and grouped backlinks — light and dark.
+        run: node scripts/test-spaces-blockrefs-browser.mjs
+      - name: Spaces features that meet, in Chromium
+        # what exists only where two features meet: a copied page card or block
+        # link pasted once and as what it was, one .zip drop, one duplicate.
+        run: node scripts/test-spaces-together-browser.mjs
+      - name: Spaces right-click menus in Chromium
+        # Trusted input on the built shell: a block's menu opens at the
+        # pointer (getBoundingClientRect), Duplicate and Colour are one ⌘Z,
+        # Shift+F10 / the ContextMenu key open it under the caret and Escape
+        # puts focus and caret back; selected text, Shift and reading view keep
+        # the browser's menu; tree rows, board cards, table rows and a canvas
+        # get theirs; a phone gets a sheet.
+        run: node scripts/test-spaces-ctxmenu-browser.mjs
+      - name: Spaces accessibility tree in Chromium
+        # CDP Accessibility.getFullAXTree: landmarks (main named for the page),
+        # the page tree as role=tree with levels, expanded/selected, one tab
+        # stop and the arrow/Home/End/type-ahead/Enter keys; every control
+        # named, every img with alt, no duplicate ids or dangling aria refs, on
+        # five page shapes and with a menu and a dialog open.
+        run: node scripts/test-spaces-a11y-browser.mjs
+      - name: Equations and inline maths in Chromium (spaces)
+        # The built shell, trusted input, light and dark: an equation from the
+        # / menu, TeX typed into its source with the formula redrawn and
+        # MEASURED, a broken formula showing its source, ⌘Z in one step each,
+        # `$x^2$` drawn on its closing `$` with the model unchanged, a price
+        # left alone, ⇧⌘E on a selection, a chip unfolded and redrawn, the
+        # reading view with no source field, and a save with no chip in it.
+        run: node scripts/test-spaces-math-browser.mjs
+      - name: A Notion export and an Obsidian vault import into the built shell (spaces, Chromium)
+        # A .zip dropped on the window opens with the app's own bounded
+        # reader (no network): pages in the tree, the database a table of 3
+        # measured rows, hostile entries (`../`, `C:/`, a ~1000:1 run) refused
+        # and named in the report, ONE undo removes the pages and the fields
+        # together; a vault picked as a folder brings its frontmatter as
+        # fields, aliases and #tags. Light and dark.
+        run: node scripts/test-spaces-import-browser.mjs
+      - name: Word, web-page and Google Docs import in Chromium (spaces)
+        # Generated packages dropped on the built shell as real Files: a .docx
+        # becomes one titled page (headings, nested lists, marks, a link, a
+        # table, a quote, code, a page break, a footnote, its picture stored
+        # in the file) and ONE ⌘Z takes it all back; a hostile web page runs
+        # nothing and fetches nothing; a Google Docs zip, LibreOffice and
+        # pandoc html, an .odt; a bomb and a traversal package refused by
+        # name; every block a type and field the format already has.
+        run: node scripts/test-spaces-word-import-browser.mjs
+      - name: The command palette in Chromium (spaces)
+        # Trusted keys on the built shell: ⇧⌘P opens a combobox over a
+        # listbox; Esc gives back the focus AND the caret offset; "h2" ⏎
+        # turns the caret's block into a heading as one undo step; the last
+        # command leads an empty list; ">" in ⌘K switches to commands and
+        # deleting it switches back; in reading view an editing command is
+        # listed off and ⏎ on it changes nothing, while Go to page… runs;
+        # the ? sheet links to it; dark mode toggles; 390px fits.
+        run: node scripts/test-spaces-palette-browser.mjs
       - name: id.bento.page passkey association files never publish a placeholder
         # scripts/well-known.mjs fills /.well-known/apple-app-site-association
         # and assetlinks.json from site-src/id-host/well-known/ for the rp,

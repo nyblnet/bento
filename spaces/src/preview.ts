@@ -59,6 +59,7 @@ import type { SpacesDoc, Page } from './model'
 import { renderPage } from './render'
 import { homePage } from './model'
 import { resolvePageDesign, previewRules, applyPreviewRules } from './designs.ts'
+import { livePages } from './trash.ts'
 
 /** Above this the preview is trimmed, then dropped to a title card. A preview
  *  is a courtesy; it must never be why a file is large. */
@@ -132,6 +133,11 @@ const SHEET = (doc: SpacesDoc): string => {
     `.bp .sp-media-badge{font-size:13px;color:#5B6472}`,
     `.bp .sp-media-empty{margin:0 0 14px;padding:12px;border-radius:8px;`,
     `border:1px dashed #E3E8EF;color:#5B6472;font-size:13px;text-align:center}`,
+    // COLUMNS (columns.ts) stay side by side in the still; the share is the
+    // number render.ts put on each column, and a renderer that cannot read the
+    // variable still splits the row evenly
+    `.bp .sp-columns-body{display:flex;gap:28px}`,
+    `.bp .sp-b-column{flex:1 1 0;flex:var(--sp-share,1) 1 0;min-width:0}`,
     `.bp code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em}`,
     `.bp a{color:inherit;text-decoration:none;border-bottom:1px solid ${accent}}`,
     // A table with no rules is four columns of words running together, which is
@@ -219,7 +225,8 @@ function titleCard(doc: SpacesDoc): HTMLElement {
   h.textContent = doc.title || 'Untitled space'
   col.appendChild(h)
   const p = document.createElement('p')
-  const pages = doc.pages?.length ?? 0
+  // the pages a reader of the space would count — not the Trash (trash.ts)
+  const pages = Array.isArray(doc.pages) ? livePages(doc).length : 0
   p.textContent = `${pages} page${pages === 1 ? '' : 's'}`
   p.setAttribute('style', 'color:#5B6472')
   col.appendChild(p)

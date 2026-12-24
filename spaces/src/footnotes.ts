@@ -160,11 +160,13 @@ export function allNotes(doc: SpacesDoc): Array<[string, string]> {
  * table is its cells and everything else is its html, which is the same
  * either/or buildIndex makes about links, decided from the same fact.
  *
- * A `code` block is EXCLUDED. Its html is escaped literal text; `[^1]` in a
+ * A `code` block is EXCLUDED, and so is a `diagram` (its html is Mermaid
+ * source). A code block's html is escaped literal text; `[^1]` in a
  * shell snippet is a shell snippet.
  */
 export function proseOf(b: Block): string[] {
-  if (b.type === 'code') return []
+  // nor an equation: its html is TeX, where `[^1]` is a superscript
+  if (b.type === 'code' || b.type === 'diagram' || b.type === 'math') return []
   if (b.type === 'table' && Array.isArray(b.rows)) {
     const out: string[] = []
     for (const row of b.rows as unknown[]) {

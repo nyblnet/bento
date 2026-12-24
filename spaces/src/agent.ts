@@ -30,17 +30,29 @@
 // an undo entry that undoes nothing. Planning first also makes the whole write
 // path testable in node, where there is no store and no DOM.
 
-import { type SpacesDoc, type Page, type Block, buildIndex, isRemote, newBlock, newPage, uid, descendantsOf, linkCard, commentsOn, pageAssetKeys } from './model.ts'
+import { type SpacesDoc, type Page, type Block, buildIndex, isRemote, newBlock, newPage, uid, descendantsOf, linkCard, commentsOn, pageAssetKeys, refTarget } from './model.ts'
 import { SPECS, SPEC } from './blocks.ts'
 import { aliasesOf, nameKey } from './mentions.ts'
 import { sanitizeInline, textOf, inertBody, esc, UNWRAP } from './sanitize.ts'
 import { orphanAssets, humanBytes } from './assets.ts'
 import { designProblems, designAssetKeys, BUILT_IN_NAMES } from './designs.ts'
-import { isPageRef, anchorOf, sectionOf, embedReaches } from './embed.ts'
+import { isPageRef, anchorOf, sectionOf, embedReaches, blockOf, embedLoops } from './embed.ts'
 import { danglingRefs, orphanNotes, LABEL_OK } from './footnotes.ts'
 import {
-  type FieldSpec, ISSUE_FIELDS, fieldsOf, fieldByKey, optionOf, propBlock, propHtml, valuesOf, isIssue, headerLength,
+  trashedIds, trashMark, trashPage, restorePage, purgePage, emptyTrash, entryPages, trashEntries,
+} from './trash.ts'
+import {
+  type FieldSpec, ISSUE_FIELDS, FIELD_TYPES, fieldsOf, fieldByKey, optionOf, propBlock, propHtml, valuesOf, isIssue, headerLength,
 } from './fields.ts'
+import { coerceValue, hrefOf, isLinkType, isChecked, initialValue, relIds } from './fieldkinds.ts'
+import {
+  typesOf, typeById, typeByName, typeOfPage, typeFields, pagesOfType, typeFindings, freeTypeId, putType, removeType,
+  setPageType, newPageOfType, cleanType, typeColor, pageTypeId, type TypeEntry, type PageType,
+} from './collections.ts'
+import {
+  relCtx, danglingIds, outOfScope, rollupSpecOf, relationField, titleResolver, titleIn, relationRefsTo, type RelCtx,
+} from './relations.ts'
+import { isFormula, compiledFormulas, errorEnglish, exprOf, withFormulas, valueField } from './formula.ts'
 
 // ---------------------------------------------------------------------------
 // shared helpers
@@ -51,6 +63,40 @@ import {
 // precisely what the registry exists to prevent, and validate() reporting a
 // real type as unknown would have an agent 'fix' working documents.
 const KNOWN_BLOCK_TYPES = SPECS.map((s) => s.type)
+/** What each shaped type accepts, in the agent surface's own words — English,
+ *  like every other message here, never the reader's locale. */
+const SHAPE_RULE: Record<string, string> = {
+  checkbox: 'A checkbox takes true or false.',
+  url: 'A url must be an http:, https: or mailto: address with no spaces or invisible characters (a bare host like example.com gets https://).',
+  email: 'An email field takes an address like name@example.com.',
+  phone: 'A phone field takes digits, spaces, + ( ) - . / and an extension.',
+  relation: 'A relation takes page ids: one id, or an array of them (bento.outline() lists every page with its id).',
+  rollup: 'A rollup is worked out from its relation and stores no value: set the relation it rolls up over instead.',
+}
+
+/**
+ * A RELATION'S VALUE, checked against the document: every id must be a page,
+ * and a page its field's `to` admits. A refusal, like a bad address — an id
+ * that names nothing is a mistake in the argument, never data to keep. Null
+ * when it is fine. (A value already IN a file is another matter: validate()
+ * reports a page deleted since as `relation-dangling` and every reader skips
+ * it.)
+ */
+function relationRefusal(doc: SpacesDoc, f: FieldSpec, k: string, value: unknown): PlanError | null {
+  if (f.vt !== 'relation') return null
+  const ids = relIds(value)
+  const missing = ids.filter((id) => !doc.pages.some((p) => p.id === id))
+  if (missing.length) {
+    return fail('bad-value', `"${k}" is a relation, and ${missing.map((m) => JSON.stringify(m).slice(0, 40)).join(', ')} ${missing.length > 1 ? 'are not pages' : 'is not a page'} in this space. ${SHAPE_RULE.relation}`)
+  }
+  const outside = outOfScope(doc, f, ids)
+  if (outside.length) {
+    return fail('bad-value', `"${k}" may only point at the pages its field's \`to\` admits (${JSON.stringify(f.to)}), and ${outside.map((m) => JSON.stringify(m)).join(', ')} ${outside.length > 1 ? 'are' : 'is'} not among them.`)
+  }
+  return null
+}
+/** The field types this build edits — fields.ts FIELD_TYPES, as strings. */
+const KNOWN_FIELD_TYPES: string[] = [...FIELD_TYPES]
 const KNOWN = new Set<string>(KNOWN_BLOCK_TYPES)
 
 /** A media block whose kind is audio — anything else is drawn as video, which
@@ -109,6 +155,9 @@ export function jsonSafe(v: unknown, depth = 0): boolean {
   return false
 }
 
+/** Types whose html is source TEXT, html-escaped — never inline markup. */
+const SOURCE = new Set(['code', 'math'])
+
 const hasElements = (html: string): boolean =>
   typeof document === 'undefined'
     ? /<[a-z][a-z0-9]*(\s|\/|>)/i.test(html)
@@ -126,7 +175,8 @@ const hasElements = (html: string): boolean =>
  * (a patch replayed twice must not double-escape).
  */
 export function normalizeHtml(html: string, type: string): string {
-  if (type === 'code') return hasElements(html) ? esc(html) : html
+  // an equation's source is stored exactly as a code block's is (maths.ts)
+  if (type === 'code' || type === 'math') return hasElements(html) ? esc(html) : html
   return sanitizeInline(html)
 }
 
@@ -196,10 +246,58 @@ const LINK_RE = /href\s*=\s*["']([^"']*)["']/gi
  * them would fire on documents that are working exactly as designed, and a
  * validator that cries wolf on good documents is one an agent learns to skip.
  */
+/**
+ * What can be wrong with ONE RELATION VALUE. Separate from the generic chain
+ * because a relation's readable form is about other pages: it names them by
+ * their titles at the moment it was written, so a rename makes it STALE
+ * without making it wrong — info, refreshed by the next write. The rest:
+ *
+ *  · relation-dangling (warning): an id whose page is gone. Every reader skips
+ *    it; the id stays because deleting a page must not edit every page that
+ *    pointed at it. setField without it tidies up.
+ *  · relation-not-list (info for text — an older build's text box writes the
+ *    ids back as "a,b", which reads as the same list — a warning otherwise).
+ *  · relation-out-of-scope (info): a page the field's `to` does not admit,
+ *    because the scope was narrowed after it was linked. Kept and shown.
+ */
+function relationFindings(
+  doc: SpacesDoc, ctx: RelCtx, f: FieldSpec, b: Block, value: unknown,
+  add: (x: Omit<Finding, 'page' | 'block'>) => void,
+): void {
+  const key = String(f.key)
+  const list = Array.isArray(value) && value.every((x) => typeof x === 'string')
+  if (!list && value !== undefined && value !== null && value !== '') {
+    const text = typeof value === 'string'
+    add({ code: 'relation-not-list', severity: text ? 'info' : 'warning', path: 'value',
+      message: `"${key}" is a relation holding ${text ? 'the TEXT ' : ''}${JSON.stringify(value).slice(0, 60)}${text ? `, read as the page ids ${JSON.stringify(relIds(value)).slice(0, 60)}` : ', which names no pages'}; the format's value is an array of page ids.`,
+      fix: `bento.setField(page, '${key}', [ids…]) writes the list and its readable html together.` })
+  }
+  const gone = danglingIds(ctx, value)
+  if (gone.length) {
+    add({ code: 'relation-dangling', severity: 'warning', path: 'value',
+      message: `"${key}" names ${gone.length === 1 ? 'a page that no longer exists' : `${gone.length} pages that no longer exist`} (${gone.map((g) => JSON.stringify(g).slice(0, 30)).join(', ')}). They are skipped everywhere: no chip, no count, no way back.`,
+      fix: `Set it again without them: bento.setField(page, '${key}', [ids that exist]).` })
+  }
+  const outside = outOfScope(doc, f, value)
+  if (outside.length) {
+    add({ code: 'relation-out-of-scope', severity: 'info', path: 'value',
+      message: `"${key}" points at ${outside.map((o) => JSON.stringify(o)).join(', ')}, which its field's \`to\` (${JSON.stringify(f.to)}) does not admit — linked before the scope was narrowed. It is kept and shown.`,
+      fix: 'Leave it, or set the relation again with pages inside the scope.' })
+  }
+  const want = propHtml(f, value, titleIn(ctx))
+  if (b.html !== want) {
+    add({ code: 'prop-html-stale', severity: 'info', path: 'html',
+      message: `This relation's readable form says ${JSON.stringify(b.html ?? '')} where its pages are now ${JSON.stringify(want)} — a page was renamed, removed or the value was written without it. This build shows the pages themselves; an older build, a thumbnail and a grep read the html.`,
+      fix: `bento.setField(page, '${key}', value) rewrites it; so does the next edit in the app.` })
+  }
+}
+
 export function validateDoc(doc: SpacesDoc): ValidateResult {
   const findings: Finding[] = []
   const add = (f: Finding) => findings.push(f)
   const pages = Array.isArray(doc.pages) ? doc.pages : []
+  // built on the first relation value met, once for the whole sweep
+  let relCheck: RelCtx | undefined
   const assets = doc.assets ?? {}
 
   if (!pages.length) {
@@ -311,7 +409,55 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
     if (f && typeof f.key === 'string' && f.key && typeof f.label === 'string') { fieldOf.set(f.key, f); continue }
     add({ code: 'bad-field-schema', severity: 'error', path: 'fields',
       message: `A field in doc.fields has no string key and label (${JSON.stringify(f ?? null).slice(0, 60)}). Writing a value for it THROWS while building its readable form, so the editor's field picker fails on click and the page does not repaint.`,
-      fix: 'Give every entry a string `key`, a string `label`, and a `vt` of select | person | number | date | text | labels.' })
+      fix: `Give every entry a string \`key\`, a string \`label\`, and a \`vt\` of ${KNOWN_FIELD_TYPES.join(' | ')}.` })
+  }
+  // A TYPE THIS BUILD DOES NOT KNOW is how a newer build's field arrives, so
+  // it is INFO, never a warning: the field keeps working here as text — its
+  // values show as written and round-trip untouched — it just gets no editor
+  // of its own. Worth saying, because the other way to get here is a typo.
+  // A ROLLUP THAT CANNOT BE WORKED OUT shows nothing at all — no figure, no
+  // error — so it is worth a warning: the usual cause is a relation renamed
+  // or removed after the rollup was defined over it.
+  for (const f of fieldOf.values()) {
+    if (f.vt !== 'rollup') continue
+    const spec = rollupSpecOf(f)
+    const rel = spec && relationField(doc, spec.rel)
+    if (!spec || !rel) {
+      add({ code: 'bad-rollup', severity: 'warning', path: 'fields',
+        message: `Rollup "${f.key}" ${!spec ? 'has no usable `rollup` definition' : `rolls up over "${spec.rel}", which is not a relation field`}, so it shows nothing anywhere.`,
+        fix: 'Give it `rollup: { rel: <a relation field key>, fn: count | checked | percent | sum | avg | min | max | earliest | latest | unique, of?: <a field key>, back?: true }`.' })
+    } else if (spec.fn !== 'count' && (!spec.of || !fieldOf.has(spec.of))) {
+      add({ code: 'bad-rollup', severity: 'warning', path: 'fields',
+        message: `Rollup "${f.key}" works out ${spec.fn} of ${spec.of ? `"${spec.of}", which is not a field` : 'no property (`of` is missing)'}, so it reads as empty.`,
+        fix: 'Set `of` to the key of the property it reads on the related pages.' })
+    }
+  }
+  for (const f of fieldOf.values()) {
+    if (f.vt === undefined || KNOWN_FIELD_TYPES.includes(String(f.vt))) continue
+    add({ code: 'unknown-field-type', severity: 'info', path: 'fields',
+      message: `Field "${f.key}" has vt "${String(f.vt).slice(0, 24)}", which this build does not know, so its values are shown and edited as text.`,
+      fix: `If you meant a type this build has, use one of: ${KNOWN_FIELD_TYPES.join(', ')}. A newer build's type is kept as it is.` })
+  }
+
+  // A FORMULA THAT CANNOT BE COMPUTED shows "Error" wherever it applies and
+  // nothing a view can sort or filter by. A warning, not an error: nothing is
+  // lost, and the editor will not save one — so the usual way here is a hand
+  // edit, or a property renamed or removed from under it.
+  const compiledFx = compiledFormulas([...fieldOf.values()])
+  for (const f of fieldOf.values()) {
+    if (!isFormula(f)) continue
+    const c = compiledFx.get(f.key)
+    if (typeof (f as { formula?: unknown }).formula !== 'string') {
+      add({ code: 'bad-formula', severity: 'warning', path: 'fields',
+        message: `Field "${f.key}" is a formula with no \`formula\` string, so it computes nothing.`,
+        fix: 'Give it an expression, e.g. "formula": "dateBetween(prop(\\"Due\\"), today(), \\"days\\")". docs/spaces-agents.md lists the functions.' })
+    } else if (c && !c.ok && c.error) {
+      add({ code: c.error.code === 'cycle' ? 'formula-cycle' : 'bad-formula', severity: 'warning', path: 'fields',
+        message: `Formula "${f.key}" (${JSON.stringify(exprOf(f).slice(0, 80))}) cannot be computed: ${errorEnglish(c.error)} It shows as "Error" and sorts and filters as empty.`,
+        fix: c.error.code === 'cycle'
+          ? 'Break the loop: a formula may read other formulas, but never one that reads it back.'
+          : 'Fix the expression. A property is named by its label (or key) as prop("Name") or {Name}; docs/spaces-agents.md lists the functions.' })
+    }
   }
 
   // ---- pages and blocks ---------------------------------------------------
@@ -381,11 +527,11 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
           if (UNWRAPPED.has(tag)) { if (!unwrapped.includes(tag)) unwrapped.push(tag) }
           else if (!dropped.includes(tag)) dropped.push(tag)
         }
-        if (b.type === 'code' && (unwrapped.length || dropped.length)) {
+        if ((b.type === 'code' || b.type === 'math') && (unwrapped.length || dropped.length)) {
           add({ ...at, code: 'markup-in-code', severity: 'warning', path: 'html',
             message: `A code block's html is plain TEXT — the renderer shows its textContent, so <${(unwrapped[0] ?? dropped[0])}> disappears and takes its markup with it.`,
             fix: 'Escape it: write &lt;div&gt; rather than <div>. That is what typing into a code block stores.' })
-        } else if (b.type !== 'code') {
+        } else if (b.type !== 'code' && b.type !== 'math') {
           if (unwrapped.length) {
             add({ ...at, code: 'block-markup', severity: 'warning', path: 'html',
               message: `html is inline only, and carries block markup (<${unwrapped.join('>, <')}>). The tags are unwrapped at render and the structure is lost.`,
@@ -412,13 +558,18 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
             // every block anchor as a broken link, at severity ERROR, with a fix
             // ("remove the link") that would destroy a working link. An agent
             // acting on a false error does more damage than one told nothing.
-            const raw = href.slice(3)
-            const cut = raw.lastIndexOf('/')
-            const target = pageIx.has(raw) || cut <= 0 ? raw : raw.slice(0, cut)
+            const ref = refTarget(href.slice(3), (id) => pageIx.has(id))
+            const target = ref.page
             if (!pageIx.has(target)) {
               add({ ...at, code: 'broken-link', severity: 'error', path: 'html',
                 message: `Links to page "${target}", which does not exist — the link renders and does nothing when clicked.`,
                 fix: 'Point it at a real page id, create that page, or remove the link.' })
+            } else if (ref.block && !pageIx.get(target)!.blocks.some((x) => x.id === ref.block)) {
+              // A WARNING, not an error: the link still works — it opens the
+              // page and says the block is gone (src/blockrefsui.ts).
+              add({ ...at, code: 'missing-block', severity: 'warning', path: 'html',
+                message: `Links to block "${ref.block}" on "${pageIx.get(target)!.title}", which is no longer there — the link opens the page instead.`,
+                fix: 'Point it at a block that is on that page (#p/<pageId>/<blockId>), or link the page itself.' })
             }
           } else if (!/^(https?:|mailto:)/i.test(href)) {
             add({ ...at, code: 'dead-href', severity: 'warning', path: 'html',
@@ -448,7 +599,7 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
           add({ ...at, code: 'broken-embed', severity: 'error', path: 'page',
             message: `An embed points at "${target || '(nothing)'}", which is not a page — it renders as a note saying so instead of the content.`,
             fix: 'Set page to a real page id, or remove the block.' })
-        } else if (embedReaches(doc, p.id, target)) {
+        } else if (blockOf(b) ? embedLoops(doc, p, b) : embedReaches(doc, p.id, target)) {
           // NAMED, not merely counted: the renderer stops the loop safely (a
           // placeholder where the repeat would be), so this is not a crash
           // waiting to happen — it is content the author believes is on the
@@ -456,6 +607,10 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
           add({ ...at, code: 'embed-cycle', severity: 'error', path: 'page',
             message: `This embed of "${pageIx.get(target)?.title ?? target}" leads back to this page, so the loop is cut short and the rest of the embed is not shown.`,
             fix: 'Point the embed at a page that does not embed this one, or narrow it to a section with anchor.' })
+        } else if (blockOf(b) && !pageIx.get(target)!.blocks.some((x) => x.id === blockOf(b))) {
+          add({ ...at, code: 'no-block', severity: 'warning', path: 'block',
+            message: `No block "${blockOf(b)}" on "${pageIx.get(target)?.title ?? target}" — the embed shows a note instead of that block.`,
+            fix: 'Set block to a block id on that page, or remove block to embed the whole page.' })
         } else if (anchor && !sectionOf(pageIx.get(target)!, anchor)) {
           add({ ...at, code: 'no-section', severity: 'warning', path: 'anchor',
             message: `No heading named "${anchor}" on "${pageIx.get(target)?.title ?? target}" — the embed shows a note instead of that section.`,
@@ -498,6 +653,12 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
           add({ ...at, code: 'prop-no-key', severity: 'warning', path: 'key',
             message: 'A prop block has no `key`, so it names no field: nothing reads it, the header strip cannot label it, and a board cannot group by it.',
             fix: `Set key to one of: ${[...fieldOf.keys()].join(', ')}.` })
+        } else if (isFormula(f)) {
+          // a value written for a COMPUTED field — the text picker of a build
+          // that predates formulas can leave one. It is ignored, not wrong.
+          add({ ...at, code: 'formula-has-value', severity: 'info', path: 'value',
+            message: `"${key}" is a formula, so the value stored here is ignored: the page shows what the formula computes.`,
+            fix: 'Remove the block if you like; nothing reads it.' })
         } else if (!f) {
           // INFO, not a warning: `doc.fields` is additive, so a key this
           // schema does not declare is how a NEWER build's field arrives. The
@@ -515,6 +676,15 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
           add({ ...at, code: 'unknown-field-value', severity: 'info', path: 'value',
             message: `"${String(value)}" is not one of ${key}'s options, so it is shown verbatim and grouped apart from the rest.`,
             fix: `Use an option id — ${(f.options ?? []).map((o) => o.id).join(', ')} — or declare this one in doc.fields. The value is kept either way.` })
+        } else if (f.vt === 'rollup') {
+          // INFO: an older build's text box is how a stored value gets here —
+          // the rollup is worked out all the same, and the text is kept
+          add({ ...at, code: 'rollup-has-value', severity: 'info', path: 'value',
+            message: `"${key}" is a rollup, which is worked out from its relation and stores nothing; this page's stored ${JSON.stringify(value).slice(0, 40)} is ignored.`,
+            fix: 'Remove this prop block; the rollup shows wherever its relation applies.' })
+        } else if (f.vt === 'relation') {
+          relCheck ??= relCtx(doc)
+          relationFindings(doc, relCheck, f, b, value, (x) => add({ ...at, ...x }))
         } else if (b.html !== propHtml(f, value)) {
           // THE ONE THAT MATTERS. `html` is what an older build, a
           // thumbnailer, a grep and the markdown export see, and it is ALL
@@ -528,6 +698,25 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
           add({ ...at, code: 'prop-html-stale', severity: 'warning', path: 'html',
             message: `This value's readable form disagrees with its value: html is ${JSON.stringify(b.html ?? '')} where the value reads "${propHtml(f, value)}". An older build, a thumbnailer, a grep and the markdown export show the html — so they all show the wrong value.`,
             fix: 'Write both together: bento.setField(page, key, value) does, and so does the editor. Never assign `value` on its own.' })
+        }
+        // THE FOUR TYPES WHOSE VALUE HAS A SHAPE (fieldkinds.ts). Separate from
+        // the chain above on purpose: a value can be the wrong shape AND carry
+        // stale html, and both are worth knowing.
+        if (f && !unset && (f.vt === 'checkbox' || isLinkType(f.vt))) {
+          if (f.vt === 'checkbox' && typeof value !== 'boolean') {
+            // INFO for text: an older build edits a box it does not know
+            // through a text box, and "true"/"false" is what that leaves
+            // behind — it still reads as the box it spells. Anything else
+            // (a number, a list) is a writer's mistake: a warning.
+            const text = typeof value === 'string'
+            add({ ...at, code: 'checkbox-not-boolean', severity: text ? 'info' : 'warning', path: 'value',
+              message: `"${key}" is a checkbox holding ${text ? 'the TEXT ' : ''}${JSON.stringify(value).slice(0, 40)}, which reads as ${isChecked(value) ? 'checked' : 'unchecked'}; the format's value is a JSON boolean.`,
+              fix: `Write true or false: bento.setField(page, '${key}', true) writes the readable html with it.` })
+          } else if (f.vt !== 'checkbox' && !hrefOf(f, value)) {
+            add({ ...at, code: 'field-not-a-link', severity: 'warning', path: 'value',
+              message: `"${key}" is a ${String(f.vt)} field holding ${JSON.stringify(String(value)).slice(0, 60)}, which is not ${f.vt === 'url' ? 'a web address this app will open (http:, https: or mailto: only)' : f.vt === 'email' ? 'an email address' : 'a phone number'}, so it shows as plain text and opens nothing.`,
+              fix: `${SHAPE_RULE[String(f.vt)]} bento.setField refuses anything else.` })
+          }
         }
         if (key) {
           if (propKeys.has(key)) {
@@ -668,6 +857,58 @@ export function validateDoc(doc: SpacesDoc): ValidateResult {
     }
   }
 
+  // ---- the Trash -----------------------------------------------------------
+  // A deleted page is still in the file (trash.ts), so everything above
+  // checked it like any other. What only shows from here: the entries
+  // themselves, a landing page that is one of them, and a live page still
+  // pointing into the Trash — a reader sees that link struck through.
+  const trash = trashedIds(doc)
+  if (trash.size) {
+    for (const p of pages) {
+      const mark = trashMark(p)
+      if (!mark) continue
+      const n = entryPages(doc, p.id).length - 1
+      add({ page: p.id, code: 'in-trash', severity: 'info', path: 'trashed',
+        message: `"${p.title}" is in the Trash${n ? ` with ${n} subpage(s)` : ''}${mark.at ? ` since ${mark.at}` : ''}. It is in the file, and in no tree, search, view, export or reading copy.`,
+        fix: `Restore it with bento.restorePage("${p.id}"), or leave it; it leaves the file only when the Trash is emptied.` })
+    }
+    if (doc.home && trash.has(doc.home)) {
+      add({ code: 'home-in-trash', severity: 'warning', path: 'home',
+        message: `home names "${doc.home}", which is in the Trash. Readers land on the first page outside it instead.`,
+        fix: 'Restore that page, or set home to a page that is not in the Trash.' })
+    }
+    for (const p of pages) {
+      if (trash.has(p.id)) continue
+      for (const b of Array.isArray(p.blocks) ? p.blocks : []) {
+        const targets = new Set<string>()
+        if (isPageRef(b) && typeof b.page === 'string') targets.add(b.page)
+        for (const m of String(b.html ?? '').matchAll(/href="#p\/([^"]+)"/g)) {
+          const raw = m[1]
+          const cut = raw.lastIndexOf('/')
+          targets.add(pageIx.has(raw) || cut <= 0 ? raw : raw.slice(0, cut))
+        }
+        for (const target of targets) {
+          if (!trash.has(target)) continue
+          add({ page: p.id, block: b.id, code: 'link-to-trash', severity: 'warning', path: isPageRef(b) ? 'page' : 'html',
+            message: `Points at "${pageIx.get(target)?.title ?? target}", which is in the Trash — readers see the link struck through, and a reading copy drops it.`,
+            fix: `Restore the page (bento.restorePage), or remove the link.` })
+        }
+      }
+    }
+  }
+
+  // ---- page types (collections.ts) --------------------------------------
+  // Never an error: a type that is gone, or a field a type lists that the
+  // schema lacks, costs a page its layout and never a value.
+  for (const f of typeFindings(doc)) {
+    add({
+      code: f.code,
+      severity: f.code === 'type-bad-template' || f.code === 'type-bad-parent' ? 'info' : 'warning',
+      message: f.message, fix: f.fix,
+      ...(f.page ? { page: f.page, path: 'type' } : { path: f.type ? `types.${f.type}` : 'types' }),
+    })
+  }
+
   const counts: Record<Severity, number> = { error: 0, warning: 0, info: 0 }
   for (const f of findings) counts[f.severity]++
   return { ok: counts.error === 0, counts, findings }
@@ -687,8 +928,12 @@ export interface OutlineNode {
   parent?: string
   icon?: string
   archived?: true
+  /** only with `outline({ trashed: true })`: this page is in the Trash */
+  trashed?: true
   /** the landing page */
   home?: true
+  /** the id of the page's TYPE (collections.ts), when it has one that exists */
+  type?: string
   blocks: number
   words: number
   headings?: OutlineHeading[]
@@ -699,10 +944,15 @@ export interface OutlineNode {
 export interface OutlineResult {
   title: string
   docId: string
+  /** pages in the tree — the Trash is counted apart (`inTrash`) */
   pages: number
+  /** pages in the Trash, listed in `tree` only when asked for */
+  inTrash: number
   blocks: number
   words: number
   tree: OutlineNode[]
+  /** the space's page types, when it has any — see types() */
+  types?: TypeReport[]
 }
 
 /**
@@ -714,7 +964,16 @@ export interface OutlineResult {
  * answer is directly actionable: what comes back can be passed straight to
  * updateBlock or moveBlock.
  */
-export function outlineDoc(doc: SpacesDoc): OutlineResult {
+export interface OutlineOpts {
+  /**
+   * Include the pages in the Trash, each marked `trashed: true`, after the
+   * tree. Off by default: a deleted page is not part of the space an agent is
+   * orienting in, and an outline that listed it would invite edits to it.
+   */
+  trashed?: boolean
+}
+
+export function outlineDoc(doc: SpacesDoc, opts: OutlineOpts = {}): OutlineResult {
   const ix = buildIndex(doc)
   const tree: OutlineNode[] = []
   const emitted = new Set<string>()
@@ -732,8 +991,10 @@ export function outlineDoc(doc: SpacesDoc): OutlineResult {
       // pagelink AND embed: both name a page, and an outline that listed only
       // the first would under-report exactly the dependency that hurts most.
       if (isPageRef(b) && !links.includes(String(b.page))) links.push(String(b.page))
+      // PAGE ids, as documented: a block link names its page here
       for (const m of (b.html ?? '').matchAll(/href\s*=\s*["']#p\/([^"']+)["']/g)) {
-        if (!links.includes(m[1])) links.push(m[1])
+        const pid = refTarget(m[1], (id) => ix.page.has(id)).page
+        if (!links.includes(pid)) links.push(pid)
       }
     }
     return {
@@ -741,7 +1002,9 @@ export function outlineDoc(doc: SpacesDoc): OutlineResult {
       ...(p.parent ? { parent: p.parent } : {}),
       ...(p.icon ? { icon: p.icon } : {}),
       ...(p.archived ? { archived: true as const } : {}),
+      ...(ix.trashed.has(p.id) ? { trashed: true as const } : {}),
       ...(doc.home === p.id ? { home: true as const } : {}),
+      ...(typeOfPage(doc, p) ? { type: pageTypeId(p) } : {}),
       blocks: p.blocks.length,
       words: w,
       ...(headings.length ? { headings } : {}),
@@ -761,15 +1024,34 @@ export function outlineDoc(doc: SpacesDoc): OutlineResult {
   // A page inside its own subtree is in no walk from the root. It is still in
   // the file and still linkable, so it must appear here — an outline that
   // silently omits pages is worse than no outline. validate() names the cycle.
-  for (const p of doc.pages) if (!emitted.has(p.id)) tree.push(node(p, 0))
+  // The Trash is not in a walk from the root either — on purpose, so it is
+  // skipped here unless asked for.
+  for (const p of doc.pages) if (!emitted.has(p.id) && !ix.trashed.has(p.id)) tree.push(node(p, 0))
+  if (opts.trashed) {
+    // each entry with its subpages under it, newest first, depth from the entry
+    for (const e of trashEntries(doc)) {
+      const depthOf = new Map<string, number>([[e.page.id, 0]])
+      for (const id of entryPages(doc, e.page.id)) {
+        const p = ix.page.get(id)
+        if (!p || emitted.has(id)) continue
+        const d = id === e.page.id ? 0 : (depthOf.get(String(p.parent)) ?? 0) + 1
+        depthOf.set(id, d)
+        emitted.add(id)
+        tree.push(node(p, d))
+      }
+    }
+  }
 
+  const live = doc.pages.filter((p) => !ix.trashed.has(p.id))
   return {
     title: doc.title,
     docId: doc.docId,
-    pages: doc.pages.length,
-    blocks: doc.pages.reduce((n, p) => n + p.blocks.length, 0),
+    pages: live.length,
+    inTrash: ix.trashed.size,
+    blocks: live.reduce((n, p) => n + p.blocks.length, 0),
     words: tree.reduce((n, t) => n + t.words, 0),
     tree,
+    ...(typesOf(doc).length ? { types: typesReport(doc) } : {}),
   }
 }
 
@@ -780,8 +1062,11 @@ export function outlineDoc(doc: SpacesDoc): OutlineResult {
 export interface AssetStat { key: string; bytes: number; mime: string; used: number }
 
 export interface StatsResult {
+  /** every page in the file, the Trash included — this call is about weight */
   pages: number
   archived: number
+  /** pages in the Trash: still in the file, still weighing what they weigh */
+  trashed: number
   blocks: number
   words: number
   characters: number
@@ -846,6 +1131,7 @@ export function statsDoc(doc: SpacesDoc): StatsResult {
   return {
     pages: doc.pages.length,
     archived: doc.pages.filter((p) => p.archived).length,
+    trashed: trashedIds(doc).size,
     blocks,
     words: wordCount,
     characters,
@@ -877,6 +1163,10 @@ export interface PlanError {
 }
 
 const fail = (err: string, detail?: string): PlanError => ({ ok: false, err, ...(detail ? { detail } : {}) })
+
+/** A formula is COMPUTED: there is no value to write (formula.ts). */
+const computedField = (f: FieldSpec): PlanError =>
+  fail('computed', `"${f.key}" is a formula (${JSON.stringify(exprOf(f).slice(0, 80))}): its value is computed from the page's other properties, so it cannot be set. Set the properties it reads, or change the formula in doc.fields.`)
 
 const isPatch = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v)
@@ -930,7 +1220,7 @@ function syncProp(doc: SpacesDoc, b: Block): void {
   const key = String((b as Record<string, unknown>).key ?? '')
   const f = key ? fieldByKey(doc, key) : undefined
   if (!f || typeof f.label !== 'string') return
-  ;(b as Record<string, unknown>).html = propHtml(f, (b as Record<string, unknown>).value)
+  ;(b as Record<string, unknown>).html = propHtml(f, (b as Record<string, unknown>).value, titleResolver(doc))
 }
 
 export function planInsertBlocks(
@@ -1001,8 +1291,8 @@ export function planUpdateBlock(doc: SpacesDoc, id: string, patch: unknown): Pla
   if (dels.includes('type')) return fail('bad-patch', 'type cannot be deleted; set it to another type instead')
 
   if (typeof sets.html === 'string') sets.html = normalizeHtml(sets.html, type)
-  else if (sets.type && typeof block.html === 'string' && (sets.type === 'code') !== (block.type === 'code')) {
-    // code stores escaped text and everything else stores inline html, so a
+  else if (sets.type && typeof block.html === 'string' && SOURCE.has(String(sets.type)) !== SOURCE.has(block.type)) {
+    // code and math store escaped text and everything else stores inline html, so a
     // retype in either direction has to re-normalize what is already there
     sets.html = normalizeHtml(block.html, type)
   }
@@ -1140,6 +1430,7 @@ export function planUpdatePage(doc: SpacesDoc, id: string, patch: unknown): Plan
   if (!page) return fail('no-such-page', id)
   if ('id' in patch) return fail('immutable', 'a page id never changes — every #p/ link and backlink keys on it')
   if ('blocks' in patch) return fail('immutable', 'use insertBlocks / updateBlock / removeBlocks / moveBlock for block structure')
+  if ('trashed' in patch) return fail('immutable', 'use trashPage / restorePage: they keep the last-page rule and say where a restored page lands')
 
   const split = splitPatch(patch)
   if ('ok' in split) return split
@@ -1154,6 +1445,8 @@ export function planUpdatePage(doc: SpacesDoc, id: string, patch: unknown): Plan
     const owner = String(sets.parent)
     if (owner === id) return fail('cycle', 'a page cannot contain itself')
     if (!doc.pages.some((p) => p.id === owner)) return fail('no-such-page', `parent "${owner}"`)
+    // under a deleted page IS in the Trash — a move that silently deletes
+    if (trashedIds(doc).has(owner)) return fail('in-trash', `parent "${owner}" is in the Trash`)
     // BOUNDED. A cycle already in the document (A.parent=B, B.parent=A)
     // survives parseDoc — it only drops parents that name no page — so it
     // arrives from any hand-edited or mailed file, and this walk ran forever:
@@ -1185,6 +1478,73 @@ export function planUpdatePage(doc: SpacesDoc, id: string, patch: unknown): Plan
   }
 }
 
+// ---------------------------------------------------------------------------
+// the Trash (trash.ts) — a deleted page stays in the file until it is emptied
+// ---------------------------------------------------------------------------
+
+/** One Trash entry, as data. */
+export interface TrashReportEntry {
+  id: string
+  title: string
+  /** ISO, '' when the file does not say */
+  at: string
+  by?: string
+  /** pages that went with it, and come back with it */
+  subpages: number
+  /** where Restore puts it; '' = the top level */
+  restoresUnder: string
+  /** roughly what deleting it forever frees */
+  bytes: number
+}
+
+/** What is in the Trash, most recently deleted first. */
+export function trashReport(doc: SpacesDoc): TrashReportEntry[] {
+  return trashEntries(doc).map((e) => ({
+    id: e.page.id, title: e.page.title, at: e.at, ...(e.by ? { by: e.by } : {}),
+    subpages: e.subpages, restoresUnder: e.restoresUnder, bytes: e.bytes,
+  }))
+}
+
+/**
+ * Move a page, with everything under it, to the Trash — the editor's Delete.
+ * Nothing leaves the file; links to it render struck through until it is
+ * restored or the Trash is emptied. `by` is a name to record, if any.
+ */
+export function planTrashPage(
+  doc: SpacesDoc, id: string, opts: { by?: string; at?: string } = {},
+): Plan<{ id: string; pages: number }> {
+  const mark = { at: typeof opts.at === 'string' && opts.at ? opts.at : new Date().toISOString(),
+    ...(typeof opts.by === 'string' && opts.by.trim() ? { by: opts.by } : {}) }
+  const pre = trashPage(doc, id, mark, true)
+  if (!pre.ok) return fail(pre.err, pre.detail)
+  return { ok: true, id, pages: pre.pages, apply() { trashPage(doc, id, mark) } }
+}
+
+/**
+ * Bring a Trash entry back with its subpages: under its old parent when that
+ * page is still in the space, else at the top level (`parent` says which).
+ */
+export function planRestorePage(doc: SpacesDoc, id: string): Plan<{ id: string; parent: string; pages: number }> {
+  const pre = restorePage(doc, id, true)
+  if (!pre.ok) return fail(pre.err, pre.detail)
+  return { ok: true, id, parent: pre.parent, pages: pre.pages, apply() { restorePage(doc, id) } }
+}
+
+/** Delete one Trash entry forever. Only a Trash entry: removePage is the
+ *  direct, permanent delete for a page that is not in it. */
+export function planPurgePage(doc: SpacesDoc, id: string): Plan<{ removed: string[] }> {
+  const pre = purgePage(doc, id, true)
+  if (!pre.ok) return fail(pre.err, pre.detail)
+  return { ok: true, removed: pre.removed, apply() { purgePage(doc, id) } }
+}
+
+/** Empty the Trash: every entry, forever, as one undoable step. */
+export function planEmptyTrash(doc: SpacesDoc): Plan<{ removed: string[] }> {
+  const pre = emptyTrash(doc, true)
+  if (!pre.ok) return fail(pre.err, pre.detail)
+  return { ok: true, removed: pre.removed, apply() { emptyTrash(doc) } }
+}
+
 export interface RemovePageOpts {
   /** delete the pages nested under it too; default re-homes them a level up */
   descendants?: boolean
@@ -1206,6 +1566,11 @@ export function planRemovePage(doc: SpacesDoc, id: string, opts: RemovePageOpts 
   const page = doc.pages.find((p) => p.id === id)
   if (!page) return fail('no-such-page', id)
   if (doc.pages.length <= 1) return fail('last-page', 'a space needs at least one page')
+  // A TRASH ENTRY'S SUBPAGES ARE IN THE TRASH ONLY BECAUSE OF IT. Re-homing
+  // them a level up would quietly bring deleted pages back into the space.
+  if (trashMark(page) && !opts.descendants && doc.pages.some((p) => p.parent === id)) {
+    return fail('in-trash', `"${id}" is in the Trash with its subpages — purgePage deletes the entry forever, or pass { descendants: true }`)
+  }
 
   const doomed = new Set<string>([id])
   if (opts.descendants) {
@@ -1218,6 +1583,10 @@ export function planRemovePage(doc: SpacesDoc, id: string, opts: RemovePageOpts 
     }
   }
   if (doomed.size >= doc.pages.length) return fail('last-page', 'that would remove every page in the space')
+  const binned = trashedIds(doc)
+  if (!doc.pages.some((p) => !doomed.has(p.id) && !binned.has(p.id))) {
+    return fail('last-page', 'that would leave only pages in the Trash')
+  }
 
   const rehome = opts.descendants ? [] : doc.pages.filter((p) => p.parent === id)
   const ix = buildIndex(doc)
@@ -1225,6 +1594,8 @@ export function planRemovePage(doc: SpacesDoc, id: string, opts: RemovePageOpts 
   for (const gone of doomed) {
     for (const ref of ix.backlinks.get(gone) ?? []) if (!doomed.has(ref.pageId)) links++
   }
+  // a relation naming a removed page stops showing it too (relations.ts)
+  links += relationRefsTo(doc, doomed)
 
   return {
     ok: true, removed: [...doomed], rehomed: rehome.length, links,
@@ -1335,8 +1706,21 @@ export function planSetField(doc: SpacesDoc, pageId: string, key: unknown, value
   const schema = fieldsOf(doc)
   const f = schema.find((x) => x.key === k)
   if (!f) return noSuchField(k, schema)
+  if (isFormula(f)) return computedField(f)
   if (value !== null && value !== undefined && !jsonSafe(value)) {
     return fail('not-serializable', `the value for "${k}" holds something JSON cannot carry (a function, a DOM node, a Date, a cycle). It would vanish or throw at save time.`)
+  }
+  // A VALUE WITH A SHAPE is checked before it is written: a box takes a
+  // boolean, an address must be one this app will open. A REFUSAL, unlike an
+  // unknown select option, because nothing a newer build wrote is at stake —
+  // this is an argument, and `javascript:` in a url field is a mistake or an
+  // attack, never data to keep.
+  if (value !== null && value !== undefined) {
+    const c = coerceValue(f, value)
+    if (!c.ok) return fail('bad-value', `"${k}" is a ${f.vt} field, and ${JSON.stringify(value).slice(0, 60)} is not a value for it. ${SHAPE_RULE[c.reason]}`)
+    value = c.value
+    const r = relationRefusal(doc, f, k, value)
+    if (r) return r
   }
 
   // Normally exactly one. A page carrying TWO prop blocks for one key is a
@@ -1353,8 +1737,9 @@ export function planSetField(doc: SpacesDoc, pageId: string, key: unknown, value
     }
   }
 
-  const html = propHtml(f, value)
-  const fresh = mine.length ? null : propBlock(f, value, uid('b'))
+  const titleOf = titleResolver(doc)
+  const html = propHtml(f, value, titleOf)
+  const fresh = mine.length ? null : propBlock(f, value, uid('b'), titleOf)
   const warning = optionWarning(f, value)
   return {
     ok: true,
@@ -1433,11 +1818,15 @@ export function issuesReport(doc: SpacesDoc, query: IssueQuery = {}): IssueRepor
   const want = query.group == null ? null
     : (Array.isArray(query.group) ? query.group : [query.group]).map(String)
   const out: IssueReport[] = []
+  // a deleted issue is on nobody's backlog, archived or not
+  const binned = trashedIds(doc)
 
   for (const page of doc.pages) {
-    if (!isIssue(page)) continue
+    if (!isIssue(page) || binned.has(page.id)) continue
     if (page.archived && !query.archived) continue
-    const values = valuesOf(page)
+    // the page's FORMULAS too, computed now — an agent reads Days left the
+    // way the table shows it, and can ask `where` about it
+    const values = withFormulas([{ page, values: valuesOf(page) }], fieldsOf(doc))[0].values
     const raw = values.get('status')
     const opt = status && optionOf(status, raw)
     // An UNSET status is not an UNKNOWN one. Reporting 'unknown' for a field
@@ -1456,7 +1845,18 @@ export function issuesReport(doc: SpacesDoc, query: IssueQuery = {}): IssueRepor
 
     let keep = true
     for (const [k, w] of Object.entries(query.where ?? {})) {
-      if (!matches(values.get(k), w)) { keep = false; break }
+      // a box is true or false even when absent, so `{ done: false }` finds
+      // the unticked ones — the same reading the board and the filters give
+      const box = valueField(fieldsOf(doc), fieldByKey(doc, k))?.vt === 'checkbox' && typeof w === 'boolean'
+      // a relation is a LIST of pages: `{ project: id }` asks whether it
+      // names that page, `null` whether it names none that exist
+      if (fieldByKey(doc, k)?.vt === 'relation') {
+        const live = relIds(values.get(k)).filter((id) => doc.pages.some((p) => p.id === id))
+        const wants = Array.isArray(w) ? w : [w]
+        if (!wants.some((x) => (x === null || x === undefined ? !live.length : live.includes(String(x))))) { keep = false; break }
+        continue
+      }
+      if (box ? isChecked(values.get(k)) !== w : !matches(values.get(k), w)) { keep = false; break }
     }
     if (!keep) continue
 
@@ -1496,21 +1896,42 @@ export function planNewIssue(doc: SpacesDoc, spec: unknown): Plan<NewIssueResult
   if (badTitle(src.title)) return fail('bad-title', 'title must be a string')
   const parent = src.parent == null ? '' : String(src.parent)
   if (parent && !doc.pages.some((p) => p.id === parent)) return fail('no-such-page', `parent "${parent}"`)
+  if (parent && trashedIds(doc).has(parent)) return fail('in-trash', `parent "${parent}" is in the Trash`)
 
   const schema = fieldsOf(doc)
+  // A PAGE TYPE (collections.ts), as `pageType` — or as `type` when the schema
+  // declares no FIELD called `type`, which keeps every call written before
+  // types existed meaning what it meant.
+  const typeArg = typeArgOf(src, schema)
+  let ty: TypeEntry | undefined
+  if (typeArg !== undefined) {
+    ty = typeByName(doc, typeArg)
+    if (!ty) return noSuchType(doc, typeArg)
+  }
   const values: Record<string, unknown> = {}
   const warnings: FieldWarning[] = []
   for (const [k, v] of Object.entries(src)) {
-    if (k === 'title' || k === 'parent') continue
+    if (k === 'title' || k === 'parent' || k === 'pageType' || (k === 'type' && typeArg !== undefined && !schema.some((f) => f.key === 'type'))) continue
     const f = schema.find((x) => x.key === k)
     if (!f) return noSuchField(k, schema)
+    if (isFormula(f)) return computedField(f)
     if (v !== null && v !== undefined && !jsonSafe(v)) return fail('not-serializable', `the value for "${k}" holds something JSON cannot carry`)
-    values[k] = v ?? ''
+    let val: unknown = v ?? ''
+    if (v !== null && v !== undefined) {
+      const c = coerceValue(f, v)
+      if (!c.ok) return fail('bad-value', `"${k}" is a ${f.vt} field, and ${JSON.stringify(v).slice(0, 60)} is not a value for it. ${SHAPE_RULE[c.reason]}`)
+      val = c.value
+      const r = relationRefusal(doc, f, k, val)
+      if (r) return r
+    }
+    values[k] = val
     const w = optionWarning(f, values[k])
     if (w) warnings.push(w)
   }
 
-  const page = newPage(plainTitle(src.title) || 'New issue', parent ? { parent } : {})
+  const page = ty
+    ? newPageOfType(doc, ty, { title: plainTitle(src.title) || 'New issue', ...(parent ? { parent } : {}) })
+    : newPage(plainTitle(src.title) || 'New issue', parent ? { parent } : {})
   // The SEED LIST is fields.ts's, never a second copy here: a fresh issue from
   // an agent and a fresh issue from ⌘⇧I must carry the same fields, or one of
   // them makes an issue a human cannot assign — there is no "add a field"
@@ -1529,8 +1950,18 @@ export function planNewIssue(doc: SpacesDoc, spec: unknown): Plan<NewIssueResult
   }
 
   const props = seed
-    .map((f) => propBlock(f, f.key in values ? values[f.key] : (f.def ?? ''), uid('b')))
-  page.blocks = [...props, newBlock('p')]
+    .map((f) => propBlock(f, f.key in values ? values[f.key] : initialValue(f), uid('b'), titleResolver(doc)))
+  if (ty) {
+    // the type already seeded its own fields (and a template its body): the
+    // issue fields and the values given join the header, overriding a seed
+    const keys = new Set(props.map((b) => String((b as { key?: unknown }).key)))
+    const kept = page.blocks.filter((b) => !(b.type === 'prop' && keys.has(String((b as { key?: unknown }).key))))
+    const head = headerLength({ ...page, blocks: kept })
+    page.blocks = [...kept.slice(0, head), ...props, ...kept.slice(head)]
+    if (!page.blocks.some((b) => b.type !== 'prop')) page.blocks.push(newBlock('p'))
+  } else {
+    page.blocks = [...props, newBlock('p')]
+  }
 
   return {
     ok: true, id: page.id, blocks: page.blocks.map((b) => b.id),
@@ -1611,4 +2042,143 @@ export function commentsReport(doc: SpacesDoc, query: CommentQuery = {}): Commen
     }
   }
   return out
+}
+
+
+// ---------------------------------------------------------------------------
+// page types (collections.ts)
+// ---------------------------------------------------------------------------
+
+export interface TypeReport {
+  id: string
+  name: string
+  icon?: string
+  color?: string
+  /** the field keys it shows, in order — only those the schema declares */
+  fields: string[]
+  template?: string
+  parent?: string
+  overview?: string
+  /** how many pages are of it, archived ones included */
+  pages: number
+}
+
+/** Every type, as data — what `types()` returns and `outline().types` carries. */
+export function typesReport(doc: SpacesDoc): TypeReport[] {
+  return typesOf(doc).map((t) => ({
+    id: t.id, name: t.name,
+    ...(t.icon ? { icon: t.icon } : {}),
+    ...(typeColor(t) ? { color: typeColor(t) } : {}),
+    fields: typeFields(doc, t).map((f) => f.key),
+    ...(t.template ? { template: t.template } : {}),
+    ...(t.parent ? { parent: t.parent } : {}),
+    ...(t.overview ? { overview: t.overview } : {}),
+    pages: pagesOfType(doc, t.id).length,
+  }))
+}
+
+/** The type an argument names: `pageType`, or `type` when no FIELD is called that. */
+function typeArgOf(src: Record<string, unknown>, schema: FieldSpec[]): string | undefined {
+  if (src.pageType != null) return String(src.pageType)
+  if (src.type != null && !schema.some((f) => f.key === 'type')) return String(src.type)
+  return undefined
+}
+
+const noSuchType = (doc: SpacesDoc, want: unknown): PlanError =>
+  fail('no-such-type', `"${String(want)}" is not a type in this space. Its types are: ${typesOf(doc).map((t) => `${t.name} (${t.id})`).join(', ') || 'none yet — bento.putType({ name, fields }) makes one'}.`)
+
+export interface SetTypeResult {
+  pageId: string
+  /** the type id now set, or null when it was cleared */
+  type: string | null
+  /** the value blocks added for the type's fields the page did not have */
+  added: string[]
+}
+
+/**
+ * Give a page a type, or take it away (`null`). By id or by name.
+ *
+ * NEVER REMOVES A VALUE. The page gets a value block for each field the type
+ * lists that it lacks; a value for a field the type does not list stays on the
+ * page and is drawn behind "More properties".
+ */
+export function planSetType(doc: SpacesDoc, pageId: string, type: unknown): Plan<SetTypeResult> {
+  const page = doc.pages.find((p) => p.id === pageId)
+  if (!page) return fail('no-such-page', String(pageId))
+  if (type === null || type === undefined || type === '') {
+    return { ok: true, pageId: page.id, type: null, added: [], apply() { setPageType(doc, page, undefined, () => uid('b')) } }
+  }
+  const ty = typeByName(doc, type)
+  if (!ty) return noSuchType(doc, type)
+  // the ids are minted HERE so the result can name them before apply runs
+  const probe: Page = JSON.parse(JSON.stringify(page)) as Page
+  const added = setPageType(doc, probe, ty.id, () => uid('b'))
+  return {
+    ok: true, pageId: page.id, type: ty.id, added,
+    apply() {
+      const ids = [...added]
+      setPageType(doc, page, ty.id, () => ids.shift() ?? uid('b'))
+    },
+  }
+}
+
+export interface PutTypeResult { id: string; created: boolean }
+
+/**
+ * Define a type, or redefine one (`id` given and existing). `fields` are keys
+ * of doc.fields, in the order the type shows them; an unknown key is REFUSED,
+ * as newIssue refuses one — a typo is not data. A redefinition replaces the
+ * entry whole: pass every key you want it to keep.
+ */
+export function planPutType(doc: SpacesDoc, spec: unknown): Plan<PutTypeResult> {
+  if (!isPatch(spec)) return fail('bad-patch', 'pass { name, fields?, icon?, color?, template?, parent?, id? }')
+  const name = typeof spec.name === 'string' ? plainTitle(spec.name).trim() : ''
+  if (!name) return fail('bad-name', 'a type needs a name (a string)')
+  if (!jsonSafe(spec)) return fail('not-serializable', 'the type holds something JSON cannot carry')
+  const schema = fieldsOf(doc)
+  const fields = spec.fields === undefined ? undefined : spec.fields
+  if (fields !== undefined && (!Array.isArray(fields) || fields.some((k) => typeof k !== 'string'))) {
+    return fail('bad-patch', '`fields` is an array of field keys, in order')
+  }
+  for (const k of (fields ?? []) as string[]) if (!schema.some((f) => f.key === k)) return noSuchField(k, schema)
+  if (spec.color !== undefined && !typeColor({ color: spec.color })) return fail('bad-patch', '`color` is a #rrggbb hex colour')
+  for (const k of ['parent', 'overview'] as const) {
+    if (spec[k] != null && !doc.pages.some((p) => p.id === String(spec[k]))) return fail('no-such-page', `${k} "${String(spec[k])}"`)
+  }
+  if (spec.template != null && !(Array.isArray(doc.templates) && doc.templates.some((x) => x?.id === spec.template))) {
+    return fail('no-such-template', `"${String(spec.template)}" is not in doc.templates`)
+  }
+  const given = typeof spec.id === 'string' && spec.id ? spec.id : ''
+  if (given && /^(__proto__|constructor|prototype)$/.test(given)) return fail('bad-patch', 'that id is reserved')
+  const created = !given || !typeById(doc, given)
+  const id = given || freeTypeId(doc, name)
+  // ONE TYPE PER NAME, as the Types manager insists: `type: Task` in a note,
+  // setType(page, 'Task') and newPage(…, { type: 'Task' }) all look a type up
+  // by its name, and two Tasks would make every one of them a coin toss
+  const clash = typesOf(doc).find((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase())
+  if (clash) return fail('name-taken', `there is already a type called "${clash.name}" (${clash.id}); pass id: '${clash.id}' to redefine it`)
+  const entry: PageType = cleanType({ ...(spec as Partial<PageType>), name })
+  return { ok: true, id, created, apply() { putType(doc, id, entry) } }
+}
+
+/** Remove a type. Its pages become ordinary pages with every value kept. */
+export function planRemoveType(doc: SpacesDoc, id: unknown): Plan<{ id: string; untyped: number }> {
+  const ty = typeByName(doc, id)
+  if (!ty) return noSuchType(doc, id)
+  return { ok: true, id: ty.id, untyped: pagesOfType(doc, ty.id).length, apply() { removeType(doc, ty.id) } }
+}
+
+/**
+ * A new page of a type — the editor's own recipe (collections.ts
+ * newPageOfType): the type's template, its home page as the parent unless one
+ * is named, and a value for each of its fields.
+ */
+export function planNewTypedPage(doc: SpacesDoc, title: unknown, parent: unknown, type: unknown): Plan<{ id: string }> {
+  if (badTitle(title)) return fail('bad-title', 'title must be a string')
+  const ty = typeByName(doc, type)
+  if (!ty) return noSuchType(doc, type)
+  const owner = parent == null || parent === '' ? undefined : String(parent)
+  if (owner && !doc.pages.some((p) => p.id === owner)) return fail('no-such-page', `parent "${owner}"`)
+  const page = newPageOfType(doc, ty, { ...(plainTitle(title) ? { title: plainTitle(title) } : {}), ...(owner ? { parent: owner } : {}) })
+  return { ok: true, id: page.id, apply() { doc.pages.push(page) } }
 }

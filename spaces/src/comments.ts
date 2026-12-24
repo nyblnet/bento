@@ -286,7 +286,15 @@ export function commentBadge(count: number): HTMLElement | null {
   if (!count) return null
   const b = document.createElement('span')
   b.className = 'sp-cm-badge'
-  b.textContent = String(count)
   b.title = t('{n} unresolved comment(s)', { n: count })
+  // The digit is for the eye; a screen reader hears the sentence. Without this
+  // a page row read as "Sharing & limits1" — the count fused onto the title.
+  const n = document.createElement('span')
+  n.setAttribute('aria-hidden', 'true')
+  n.textContent = String(count)
+  const said = document.createElement('span')
+  said.className = 'sp-vh'
+  said.textContent = `, ${b.title}`
+  b.append(n, said)
   return b
 }

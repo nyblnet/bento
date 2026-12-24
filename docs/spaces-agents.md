@@ -128,6 +128,8 @@ unique ids the first time.
 | `quote` | `html` | `<blockquote>` |
 | `code` | `html` (plain text), `lang` | `<pre><code>`, syntax-coloured |
 | `divider` | — | `<hr>` |
+| `diagram` | `html` (the Mermaid source as escaped plain text) | an inline svg flowchart drawn from the source (`graph`/`flowchart`); an older build shows the source as text |
+| `math` | `html` (the TeX source as escaped plain text) | an equation drawn as MathML; an older build shows the source as text. Inline maths is TEXT, `$…$` inside any block's `html` (no space just inside the dollars, no digit straight after the closing one, so "$5 and $10" stays prose) |
 | `image` | `src` (see below), `alt`, `caption`, `width` (10–100 **%**), `w`/`h` (intrinsic px) | `<figure>` |
 | `pagelink` | `page` | a card linking to another page |
 | `embed` | `page`, `anchor`, `html` | a live view of another page, or one section of it — see **Embeds** |
@@ -344,6 +346,8 @@ which everything else shows as code.
 | block | Markdown |
 |---|---|
 | `p`, `h1`–`h3`, lists, `todo`, `quote`, `code`, `divider` | CommonMark / GFM, as you would write it |
+| `diagram` | a `` ```mermaid `` fence holding the source, which GitHub and Obsidian draw too; the importer reads it back as a diagram |
+| `math` | `$$` on its own lines around the TeX source; `$…$` inline — what GitHub, Obsidian, Pandoc and KaTeX-based tools read |
 | `table` | a GFM pipe table; an empty header row means `header: false` |
 | `callout` | a GitHub alert, `> [!WARNING]`, with the body inside the blockquote |
 | `toggle` | `<details open>` (or `<details>` when folded), `<summary>text</summary>`, the children, then `</details>` |
@@ -384,8 +388,6 @@ Markdown form is this one, so every branch reads the same file the same way:
 
 | feature | Markdown | why |
 |---|---|---|
-| math | `$…$` inline, `$$…$$` on its own lines for a display block | what GitHub, Obsidian, Pandoc and KaTeX-based tools read |
-| diagram | a `` ```mermaid `` fence holding the source | GitHub and Obsidian render it, and it is a `code` block with `lang: "mermaid"` today, so nothing changes in the format |
 | chart | `` ```chart bar `` (or `line`, `pie` …), holding a GFM table or CSV of the data | everything else shows the data as a readable table. The chart type is the word after `chart` |
 | transclusion | `![[Page]]`, or `![[Page#Section]]` for part of a page, alone on its line | Obsidian's embed. `![[picture.png]]` stays an image |
 | footnotes | `[^1]` in the text and `[^1]: the note.` below | GFM footnotes, which GitHub renders |
@@ -431,12 +433,154 @@ document-level** — `doc.fields`, absent means the built-in seven.
 }
 ```
 
+**Field types (`vt`)**: `text`, `select`, `number`, `date`, `person`, `labels`,
+`checkbox`, `url`, `email`, `phone`, `relation`, `rollup` and `formula`
+(computed — below). Six have a value SHAPE:
+
+| `vt` | `value` | `html` |
+|---|---|---|
+| `checkbox` | `true` or `false`. No block means **unchecked**, not unset | `Done: true` / `Done: false` |
+| `url` | an `https:`, `http:` or `mailto:` address | `Website: https://example.com` |
+| `email` | the bare address, no `mailto:` | `Email: ana@example.com` |
+| `phone` | the number as written (`+49 30 1234 567`) | `Phone: +49 30 1234 567` |
+| `relation` | an ARRAY of page ids, in order (`[]` points at nothing) | `Project: [[Website relaunch]], [[Docs]]` |
+| `rollup` | **nothing** — never stored on a page; worked out at render | — |
+
+A url, email or phone is a LINK only if it is one: the href is rebuilt from the
+value at every render (`mailto:` for an email, `tel:` plus the digits for a
+phone), and anything else, `javascript:` included, shows as plain text, as
+does an address holding spaces or invisible characters (a right-to-left
+override, a zero-width space), which could make it read as another. A build
+older than these types shows them as text and saves them back untouched.
+
+**A `formula` field is COMPUTED and never stored on a page.** Its expression
+lives once, in the schema:
+
+```jsonc
+{ "key": "days-left", "label": "Days left", "vt": "formula",
+  "formula": "dateBetween(prop(\"Due\"), today(), \"days\")" }
+```
+
+There is **no `prop` block for it anywhere** — do not write one (`setField`
+refuses with `computed`; one an older build left behind is ignored, and
+`validate()` says so as `formula-has-value`, info). The value is derived every
+time a page, a view or an export is drawn, from the page's other properties.
+A formula appears on the pages that carry a property it reads (Days left where
+there is a Due); one that reads none (`today()`, `title()`) appears on every
+page that has properties. One that cannot be computed shows "Error" on the pages
+carrying any property it still names, or on every page with properties when it
+names none.
+
+The language, which has no `eval` behind it and is bounded (2,000 characters,
+64 levels of nesting, 600 parts, 20,000 evaluation steps per page):
+
+- **Properties**: `prop("Due")`, `{Due}`, or a bare one-word name (`Estimate`).
+  A name is a property's **label**, case-insensitively, else its key. A select
+  reads as its option's label (`prop("Status") == "Done"`), labels as text
+  joined with `, `, a checkbox as `true`/`false`, a date as a date.
+- **Literals and operators**: numbers, `"text"` or `'text'`, `true`, `false`;
+  `+ - * / % ^` (`^` is right-associative; `+` with text on either side joins);
+  `== != < <= > >=` (`=` and `<>` also work); `and or not` (or `&& || !`);
+  `cond ? a : b`. Method syntax works: `prop("Name").lower()`.
+- **Functions**: `if(cond, a, b)` (lazy), `concat(…)`, `length`, `contains`,
+  `lower`, `upper`, `round(n, places?)`, `floor`, `ceil`, `abs`, `min(…)`,
+  `max(…)`, `now()`, `today()`, `dateAdd(date, n, unit)`,
+  `dateSubtract(date, n, unit)`, `dateBetween(a, b, unit)` (a − b, whole units,
+  truncated), `formatDate(date, "YYYY-MM-DD")` (YYYY YY MMMM MMM MM M DD D dddd
+  ddd HH H hh h mm A, `[literal]`), `empty(x)` (`""`, `0`, `false` and unset
+  are empty), `toNumber(x)`, `format(x)`, `title()`. Units: `minutes hours days
+  weeks months quarters years` (singular too). `formatDate`'s month and weekday
+  NAMES are in the reader's language (`issues()` gives English), so compare
+  numbers (`formatDate(d, "M")`), never names.
+- **Types** are inferred: number, text, date or checkbox. Both branches of an
+  `if` must agree, except that `""` means "nothing" in either branch.
+- **Empty in, empty out**: arithmetic over an unset value is empty; division by
+  zero is empty (not an error); a comparison with nothing is `false`.
+- **Dates** are calendar days (`YYYY-MM-DD`, `THH:MM` when there is a time):
+  `today()` and `now()` are the READER's day and minute, one instant per paint.
+- A formula may read other formulas; **a cycle is an error** on every formula of
+  the loop.
+
+Views read a formula as what it returns: sort it, filter it with that type's
+operators (a number formula gets `lt`/`gt`, a date one gets `in`), group a board
+by it when it returns text or a checkbox. A table shows a column for it. A
+condition on a formula is stored in the filter's **`computed`** list rather than
+`where` (see below). `issues()` carries every page's computed values in
+`fields`, and the Markdown export writes `**Days left:** 4`.
+
+**Relations and rollups.** A relation field may declare which pages it may
+point at, `to` (the same `has` / `under` / `tag` a view's `source` takes; absent
+means any page), and `back`, what the pages it points at call the way back:
+
+```json
+{ "key": "project", "label": "Project", "vt": "relation",
+  "to": { "under": "<the Projects page id>" }, "back": "Tasks" }
+```
+
+The way back is **not stored**. A project page shows "Tasks: …" because the
+tasks' `project` values name it — read off them at every render — so never
+write anything onto the target to "link it back": there is nothing to write, and
+the one stored fact is all a collaborator can change. A rollup is a field entry
+and nothing else:
+
+```json
+{ "key": "progress", "label": "Progress", "vt": "rollup",
+  "rollup": { "rel": "project", "back": true, "of": "done", "fn": "percent" } }
+```
+
+`rel` is a relation field's key; `back: true` rolls up over the pages that point
+HERE through it (the project's tasks) rather than the pages it points at. `fn`
+is `count`, `checked`, `percent` (both count a ticked box, or a status whose
+phase is `done`), `sum`, `avg`, `min`, `max` (a number `of`), `earliest`,
+`latest` (a date `of`) or `unique`. It shows on every page that carries `rel` —
+or, with `back`, every page something points at — and the Markdown export
+writes its worked-out text (`**Progress:** 50%`). A relation exports as
+`**Project:** [[Website relaunch]]`, by the pages' titles at export time; an id
+whose page has been deleted is skipped everywhere and reported by `validate()`. A
+page that leaves as its own space keeps the relation ids of pages that travel
+with it and drops the rest; a space imported into this one renames colliding
+ids in relation values exactly as in links (the readable html keeps every
+title either way).
+
+**Page types (collections).** A page can be a **Task**, a **Project**, a
+**Book**: `doc.types` is a map by type id, and a page names its type in its own
+`type` key.
+
+```json
+"types": {
+  "ty-task": { "name": "Task", "icon": "todo", "color": "#5B8DEF",
+               "fields": ["status", "priority", "due"],
+               "template": "tpl-…", "parent": "p-tasks", "overview": "p-tasks" }
+},
+"pages": [{ "id": "p-1", "title": "Write the spec", "type": "ty-task", "blocks": [ … ] }]
+```
+
+A type is a **name, a look and an ordered SUBSET of `doc.fields`** — never a
+second schema: the Status on a Task and the Status on a Bug are one field with
+one set of options. `fields` lists the keys the page shows, in order;
+`template` (a `doc.templates` id) is what a new page of the type starts from;
+`parent` is where new pages of it go; `overview` is the page holding the table of
+all of them. Every key but `name` is optional, and an empty one is ABSENT, never
+`""` or `[]`. A typed page shows its type's fields, in the type's order, and
+**keeps every other value**, drawn behind "More properties" — a type never
+removes a value, and neither does changing or clearing one. A page with no
+`type` behaves exactly as before. Use the verbs (`putType`, `setType`,
+`newPage(…, { type })`, below) rather than writing the keys by hand: they seed a
+value block for each of the type's fields and keep the map well-formed.
+
+In Markdown a page's type is front matter — `type: Task` — in a single page's
+export, and a `**Page type:** Task` line under each page in a whole-space
+export. Importing a note whose front matter says `type: Task` gives the page
+the space's type of that name (any case); a type the space does not have is
+kept as the front matter it came as.
+
 **`value` is the option `id`; `html` is the readable form, and you write BOTH.**
 `html` is what an older build, a file-manager thumbnail, a `grep` and the
 markdown export see, and it is *all* they see — a value written without it is
 invisible to every one of them. The form is exactly `<Label>: <shown>`, where
 `shown` is the option's **label** for a select, the values joined by `, ` for
-`labels`, the value as text otherwise, and `—` when it is unset. Use
+`labels`, `true`/`false` for a checkbox, the value as text otherwise, and `—`
+when it is unset. Use
 `bento.setField()` and this is not something you can get wrong; hand-editing the
 file, it is the thing to get right. `bento.validate()` reports a mismatch as
 `prop-html-stale`.
@@ -493,8 +637,11 @@ being rolled into some other day. Month names, weekday names and the first day
 of the week come from the reader's locale at display time; nothing formatted is
 ever stored.
 A view's `source` says which pages it holds: `{ "has": "<fieldKey>" }`,
-`{ "under": "<pageId>" }`, or `{ "tag": "<tagKey>" }`. Absent means the
-backlog. The tag key is **lower-case** and reaches nested tags, so
+`{ "under": "<pageId>" }`, `{ "tag": "<tagKey>" }`, or `{ "type": "<typeId>" }`
+(the pages of a type — a table of them has the type's fields as its columns, in
+the type's order, empty ones included). Several keys are ANDed. Absent means
+the backlog. A relation field's `to` takes the same keys, so
+`"to": { "type": "ty-project" }` limits it to Projects. The tag key is **lower-case** and reaches nested tags, so
 `{"tag":"project"}` also holds the pages carrying `#project/bento`.
 
 ### Tags
@@ -521,6 +668,22 @@ What is and is not a tag, since a `#` means several things:
 | `<a href="#p/abc">…</a>` | a page link — the href is an attribute, never text |
 
 Tags are case-folded for matching and keep the casing you typed for display.
+### Mentions of dates and people
+
+Write the mention as text in a block's `html`; there is no element and no field.
+
+| Written | Means |
+|---|---|
+| `@2026-12-24` | a date, shown as "Tomorrow", "Dec 24" … in the reader's language |
+| `@2026-12-24 09:00` | the same with a wall-clock time (24-hour, no zone) |
+| `⏰@2026-12-24 09:00` | a reminder. It rings only while the file is open in a browser; without a time, at 09:00 |
+| `@Ana Lima` | a person, once the space knows the name (a person field, a comment author) |
+
+The `@` must open a word and the token must end one: `x@2026-12-24` and
+`@2026-12-24x` are plain text, as is a date that does not exist. Inside `code`
+or a link's words a token is not a mention. To mention a page, use the ordinary
+page link.
+
 ### Narrowing a view
 
 `filter` is optional and every key inside it is too. **Absent means everything**,
@@ -546,6 +709,14 @@ Write no `filter` key at all rather than an empty object.
   OR them instead; `any` reaches `where` only, and `open`/`is` always AND.
 - Each condition is `{ key, op, v? }`. `key` is a field key, or `":title"` for
   the page title.
+- `computed` — conditions on **formula** fields, same shape, read together with
+  `where` (and combined by the same `any`). They live apart because a build
+  that predates formulas would evaluate one in `where` against a value no page
+  stores and hide every row; `computed` is a key it does not know, so it shows
+  a superset under its "newer than this build" banner instead. This build
+  evaluates a formula condition in `where` too, but write it in `computed`.
+  With `any: true` and at least one formula condition, put the **whole** list in
+  `computed`, so an older build never shows fewer rows than were asked for.
 
 | `op` | means | `v` |
 |---|---|---|
@@ -644,10 +815,11 @@ and it is the cheapest way to make a space find things for its reader.
 ```js
 // read
 bento.doc                                  // the live document
-bento.pages()                              // [{id, title, parent, archived, blocks}]
+bento.pages()                              // [{id, title, parent, archived, blocks, trashed?}] — every page in the file
+bento.trash()                              // the Trash: [{id, title, at, by?, subpages, restoresUnder, bytes}]
 bento.getPage(id)                          // one page, with its blocks
 bento.search(q)                            // [{pageId, title, blockId}]
-bento.outline()                            // the whole space as a tree
+bento.outline()                            // the whole space as a tree; outline({trashed: true}) adds the Trash
 bento.mentions(pageId?)                    // where a page is named but not linked
 bento.validate()                           // what is wrong or suspect
 bento.stats()                              // pages, blocks, words, bytes, biggest assets
@@ -667,6 +839,10 @@ bento.removeBlocks([ids])                  // → {ok:true, removed, missing, ad
 bento.moveBlock(id, {pageId?, afterId?, beforeId?, parent?})
 bento.updatePage(id, patch)                // → {ok:true, id} | {ok:false, err}
 bento.removePage(id, {descendants?})       // → {ok:true, removed, rehomed, links}
+bento.trashPage(id, {by?})                 // → {ok:true, id, pages} — the editor's Delete
+bento.restorePage(id)                      // → {ok:true, id, parent, pages}
+bento.purgePage(id)                        // → {ok:true, removed} — one Trash entry, forever
+bento.emptyTrash()                         // → {ok:true, removed}
 bento.loadDoc(json)                        // replace the content (one undo step); docId, collab, readonly, template and revisions stay
 
 bento.serialize()                          // the whole .bento.html file
@@ -687,7 +863,7 @@ empty step for someone to undo.
 The verbs added after 0.1.0 return `{ok: true, …}` or `{ok: false, err, detail}`
 rather than `null`. `err` is one of `readonly`, `no-such-block`, `no-such-page`,
 `no-such-field`, `bad-patch`, `immutable`, `not-serializable`, `cycle`,
-`last-page`.
+`last-page`, `in-trash`, `not-in-trash`, `bad-value`, `computed`.
 `insertBlocks` and `newPage` keep their original shapes (ids, or `null`),
 because files and scripts already depend on them.
 
@@ -721,9 +897,28 @@ so it is never numbered and never printed — it is kept, never deleted) and
 no `[^label]` can ever match).
 
 On the tracker it adds: `prop-html-stale` (a value whose readable `html` says
-something else — the check worth running after any hand edit),
-`unknown-field-value` and `unknown-field-key` (**info**, because that is how a
-newer build's data arrives — the value is kept), `duplicate-prop` (two values
+something else — the check worth running after any hand edit; **info** for a
+relation, whose html names its pages by the titles they had when it was written,
+so a rename makes it stale without making it wrong),
+`unknown-field-value`, `unknown-field-key` and `unknown-field-type` (**info**,
+because that is how a newer build's data arrives — the value is kept),
+`checkbox-not-boolean` (**info** for the text `"true"`/`"false"`, which an older
+build's text box can leave behind, a **warning** for anything else),
+`field-not-a-link` (**warning**: a `url`, `email` or `phone` value that is not
+one, so it shows as text and opens nothing), `relation-dangling` (**warning**:
+a relation names a page that no longer exists — it is skipped everywhere),
+`relation-not-list` (**info** for text, which an older build's text box writes
+back as the ids joined by commas and which still reads as that list, a
+**warning** otherwise), `relation-out-of-scope` (**info**: a page its field's
+`to` no longer admits), `bad-rollup` (**warning**: a rollup whose `rel` is not a
+relation, or that needs an `of` it does not have — it shows nothing),
+`rollup-has-value` (**info**: a value stored for a rollup, which is ignored),
+`bad-formula` (**warning**: a
+formula that cannot be computed — the message says why and where, in the
+editor's words — or one with no `formula` string), `formula-cycle`
+(**warning**: a formula that reads itself back, reported on each one of the
+loop), `formula-has-value` (**info**: a stored value for a formula, which is
+ignored), `duplicate-prop` (two values
 for one field on one page; a reader takes the last), `prop-no-key`, and
 `bad-field-schema` for a `doc.fields` entry with no string `key` and `label`,
 which is an **error**: writing a value for that field throws.
@@ -732,6 +927,13 @@ which is an **error**: writing a value for that field throws.
 Severity is meant literally, so that a clean document is silent: **`validate()`
 reports nothing at all on the space a fresh file opens with**, and the rig
 enforces that. If you get findings, they are about your document.
+
+Page types add `type-dangling` (**warning**: a page names a type `doc.types`
+does not declare — it shows as an ordinary page, every value kept),
+`type-unknown-field` (**warning**: a type lists a field key the schema lacks;
+it is skipped), `type-malformed` (**warning**: an entry with no name, or
+`doc.types` that is not a map), and `type-bad-template` / `type-bad-parent`
+(**info**: a template, home page or overview that is not there).
 
 It only reads. A finding is advice, never a refusal — `parseDoc` remains the
 thing that decides whether a document opens at all.
@@ -746,10 +948,16 @@ The whole space in one call instead of one `getPage` per page:
 
 ```js
 bento.outline()
-// { title, docId, pages, blocks, words,
-//   tree: [{ id, title, depth, parent?, icon?, archived?, home?,
-//            blocks, words, headings: [{id, level, text}], links: [pageId] }] }
+// { title, docId, pages, inTrash, blocks, words,
+//   tree: [{ id, title, depth, parent?, icon?, archived?, trashed?, home?, type?,
+//            blocks, words, headings: [{id, level, text}], links: [pageId] }],
+//   types?: [{ id, name, icon?, color?, fields, template?, parent?, overview?, pages }] }
 ```
+
+The Trash is left out (`pages` and `blocks` count what is outside it, `inTrash`
+how many pages are in it). `bento.outline({ trashed: true })` appends each Trash
+entry after the tree, newest first, its subpages under it, every one marked
+`trashed: true`.
 
 In sidebar order (depth-first). Headings carry their **block id**, so what comes
 back can be handed straight to `updateBlock` or `moveBlock`. `links` is what
@@ -771,7 +979,9 @@ spliced in exactly where the words are rather than found again by string search
 
 It never reports a name inside a code block, a code span, a link that already
 exists, a URL or a mail address; nor in a block that already links to the
-target; nor in the page's own text; nor as part of a longer word. Names under
+target; nor in the page's own text; nor in a property's readable form (a `prop`
+block's html is rewritten from its value on every write — a relation's names
+its pages as `[[Title]]`); nor as part of a longer word. Names under
 three characters (two, for a name written in Han, kana or Hangul) are not
 scanned for at all.
 
@@ -860,7 +1070,38 @@ bento.removePage(id, {descendants: false})
 ```
 By default the pages inside it move up a level rather than disappearing with it;
 `{descendants: true}` takes the subtree. `links` in the result counts the
-inbound links that just went dead. Removing every page is refused.
+inbound links that just went dead, relation values naming a removed page
+included (their ids are kept, and skipped, see `relation-dangling`). Removing
+every page is refused, and so is
+leaving only pages in the Trash, and so is removing a Trash entry that has
+subpages without `{descendants: true}` (re-homing them would bring deleted
+pages back into the space; `purgePage` is the verb for an entry). This is the
+direct, PERMANENT delete — what a person's Delete does is `trashPage`.
+
+### The Trash
+
+A deleted page stays in the file: one field on it, `trashed: { at, by? }`, and
+it and every page under it are in the Trash. Nothing moves — `parent` and its
+place in `doc.pages` are kept — so restoring is deleting the key. It is left out
+of the tree, search, `[[…]]` resolution, views, tags, the graph, backlinks,
+journal, `outline()`, `issues()`, every export and a reading copy (which carries
+no byte of it). A link to it still resolves, and is drawn struck through.
+
+```js
+bento.trashPage(id, {by?})   // the page and its subpages; refused for the last page outside the Trash
+bento.restorePage(id)        // a Trash ENTRY (the page that was deleted, not a subpage of it):
+                             // back under its old parent if that is still in the space, else top level
+bento.purgePage(id)          // one entry, forever; a subpage deleted on its own stays its own entry
+bento.emptyTrash()           // every entry, forever — one undo step
+bento.trash()                // the entries, newest first, with what each weighs
+```
+
+Do not write `trashed` through `updatePage` — it is refused, because the verbs
+keep the last-page rule and say where a restored page lands. Moving a page
+under a page in the Trash (`updatePage` with `parent`, `newIssue`, `newPage`) is
+refused too: it would delete it. `validate()` reports each entry (`in-trash`,
+info), a `home` in the Trash (`home-in-trash`) and every live link into it
+(`link-to-trash`).
 
 ### The tracker verbs, exactly
 
@@ -889,8 +1130,19 @@ value for a field the page does not carry yet is created in the header strip
 (`created: true`). `null` **clears** the field, block and all — clear the status
 and the page is an ordinary document again, body intact.
 
-It refuses `no-such-page`, `no-such-field` (the key is in no schema) and
-`not-serializable`, and returns `err: 'readonly'` on a locked file. A value that
+It refuses `no-such-page`, `no-such-field` (the key is in no schema),
+`not-serializable`, `bad-value` (a value of the wrong shape for a `checkbox`,
+`url`, `email` or `phone`; for a `relation`, an id that is not a page in this
+space or one outside its `to`; ANY value for a `rollup`, which is worked out and
+never stored; the detail says what the field takes) and
+`computed` (a `formula` field: set what it reads instead), and returns
+`err: 'readonly'` on a locked file. A value it accepts may be stored
+normalised: the text `"false"` as `false`, `example.com` as
+`https://example.com`, `mailto:ana@example.com` as `ana@example.com`, one page id
+as a list of one (`setField(task, 'project', id)` stores `[id]`, with the html
+`Project: [[Its title]]`). The
+result's `value` is what was stored. `newIssue` checks its field values the same
+way. A value that
 is not one of a select's options is **written, not refused** — the format is
 permanent and additive, so a status a newer build declared has to survive this
 one — but it comes back with `warning: {code:'unknown-option', options:[…]}`.
@@ -902,7 +1154,10 @@ bento.issues({ where, group, archived })
 // [{ id, title, url:'#p/<id>', archived?, group, fields:{status, priority, …} }]
 ```
 `where` is field equality: a value, an array for any-of, or `null` for **not
-set** (which covers both an absent field and an empty one). `group` is the
+set** (which covers both an absent field and an empty one). For a checkbox,
+`true` or `false` asks about the box, and `false` includes pages that carry no
+box at all. For a relation, a page id asks whether it NAMES that page (an array
+asks for any of them) and `null` whether it names no page that exists. `group` is the
 status **phase** — `unstarted` `started` `done` `cancelled`, plus `unknown` for a
 status no option declares, and **`open`, which means "not finished"** and is the
 one you want. Archived issues are excluded unless you ask for them.
@@ -915,6 +1170,32 @@ and `parent` are the page's; every other key is a **field key**, and one that is
 not in the schema is refused rather than parked on the page (an unknown key in
 an argument is a typo, not additivity). It does not navigate — make twenty and
 the person's cursor stays where it was.
+`type` (or `pageType`, which always means the page type — use it when the space
+has a FIELD called `type`, which `type` then keeps meaning) makes the issue a
+page of that type: by id or name, with the type's fields seeded beside the
+issue fields, in the type's home page unless `parent` says otherwise.
+
+### Page types, exactly
+
+```js
+bento.types()
+// [{ id: 'ty-task', name: 'Task', icon, color, fields: ['status', 'due'], template?, parent?, overview?, pages: 12 }]
+bento.putType({ name: 'Book', fields: ['author', 'rating'], icon: 'book', color: '#A97BE0' })
+// → {ok:true, id:'ty-book', created:true}   (pass `id` to redefine one — the entry is replaced whole)
+bento.setType(pageId, 'Book')        // by name or id → {ok:true, pageId, type:'ty-book', added:[blockIds]}
+bento.setType(pageId, null)          // clear it — every value stays
+bento.newPage('Dune', parentId?, { type: 'Book' })   // → the new page's id, or null
+bento.removeType('Book')             // → {ok:true, id, untyped: n} — its pages become ordinary pages
+```
+Each is one undoable step. `putType` refuses a field key the schema does not
+declare (`no-such-field`), a colour that is not `#rrggbb`, a `parent`,
+`overview` or `template` that does not exist, and a name another type already
+has, in any case (`name-taken`: one type per name, because `setType`, `newPage`
+and a note's `type:` look types up by name); `setType` and `newPage` refuse a
+type that does not exist (`no-such-type`, which lists the ones that do).
+`setType` adds a value block for each of the type's fields the page lacks and
+names them in `added`; it removes nothing. `newPage` with a type follows the
+type's template and home page, exactly as the page list's ＋ does.
 
 ### Triage, worked
 

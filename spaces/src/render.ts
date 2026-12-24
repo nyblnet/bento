@@ -13,16 +13,29 @@ import { type SpacesDoc, type Page, type Block, loadsRemotely, assetValue, table
 import { proceduralCoverSvg, proceduralCoverFor } from './procedural'
 import { sanitizeInline, inertBody, esc } from './sanitize'
 import { decorateTags } from './tags.ts'
+import { decorateAt } from './atmentionui.ts'
 import { tokenize } from './highlight'
 import { t, locale } from './i18n'
-import { TAG_OF, LIST_OF, SPEC, TONE, mediaPlayback } from './blocks'
+import { TAG_OF, LIST_OF, SPEC, TONE, mediaPlayback, isToggleHeading } from './blocks'
 import {
   fieldByKey, fieldsOf, optionOf, viewRows, headerLength, propBlockOf,
   passesFilter, filterCount, unknownFilterKeys, unknownSourceKeys,
   sortRows, unknownSortKeys, sortDirOf, layoutOf, nextLayout,
-  type ViewSort, type FieldSpec, type ViewLayout, type IssueRow,
+  type ViewSort, type FieldSpec, type ViewLayout, type IssueRow, type FieldOption,
 } from './fields'
 import { ganttModel } from './gantt.ts'
+import { isLinkType, checkWord, columnsOf, columnIdOf } from './fieldkinds.ts'
+import { checkBox, checkChip, valueLink, openMark } from './fieldui.ts'
+import { renderToc } from './toc.ts'
+import {
+  relCtx, pagesOf, linkedFrom, backLabel, relationColumns, inColumn, rollupOf, rollupApplies,
+  relationLabel, type RelCtx,
+} from './relations.ts'
+import { relationProp, computedRows, chipRow, rollupNode } from './relationui.ts'
+import { typeOfPage, typeById, typeColumns } from './collections.ts'
+import { typedStrip } from './collectionsui.ts'
+import { isFormula, valueField, withFormulas, formulaColumns } from './formula.ts'
+import { appendFormulaChips, formulaPropBlock, formulaCell } from './formulaui.ts'
 import { workloadModel, workloadOption, bucketField } from './workload.ts'
 import { todayISO } from './journal.ts'
 // THE SHARED CHART ENGINE, from the kernel and not from this app. dash already
@@ -35,13 +48,26 @@ import { answer, feed, freshContext, type CalcCtx } from './calc.ts'
 import { ICONS, type IconName } from './icons'
 import { applyDesign, resolvePageDesign, type Resolved } from './designs.ts'
 import { renderCanvasHead, placeCard } from './canvas.ts'
+import { columnsOf as layoutColumns, shareOf } from './columns.ts'
 import { viewEmbed, anchorOf } from './embed.ts'
+import { blockPreview } from './blockrefs.ts'
+import { trashedIds } from './trash.ts'
 import { markRefs, notesOnPage, noteOf, noteId, refId, type PageNotes } from './footnotes.ts'
 import { renderChartBlock } from './charts.ts'
+import { renderDiagram } from './diagram/block.ts'
+import { renderMathBlock, decorateMath } from './maths.ts'
 
 export interface RenderOpts {
   /** editable per-block hosts (the editor); false for reader/print */
   editable?: boolean
+  /**
+   * One relation context (relations.ts) shared by a caller that renders MANY
+   * pages of one unchanging document — printing the space. Each page's
+   * worked-out lines (the way back, rollups) otherwise rebuild it, which makes
+   * printing N pages cost N whole-document walks. Omit it everywhere else: a
+   * context is a snapshot, and the editor's document changes between renders.
+   */
+  relCtx?: RelCtx
   /** resolve a page id to its title, for link chips and pagelink blocks */
   titleOf?: (pageId: string) => string | undefined
   /**
@@ -89,6 +115,11 @@ export interface RenderOpts {
    *  print draws every page at once, so a label's ids are scoped by page */
   footnoteScope?: string
   /**
+   * DERIVED, set by `renderBlocks`: the pages in the Trash (trash.ts), so a
+   * card to one says so instead of opening a deleted page as if it were live.
+   */
+  trash?: ReadonlySet<string>
+  /**
    * The design the PAGE ROOT carries (renderPage only). Absent = this page's
    * own resolved design (designs.ts resolvePageDesign); `null` = none, for a
    * caller that styles the result itself (the static preview's inline rules).
@@ -119,6 +150,7 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
   // page you are ON is a cycle at depth zero. Seeded rather than mutated: the
   // caller's opts object is not ours to write to.
   if (!opts.embedChain) opts = { ...opts, embedChain: [page.id] }
+  if (!opts.trash) opts = { ...opts, trash: trashedIds(doc) }
   // FOOTNOTE NUMBERING IS COMPUTED ONCE, HERE. It is order-of-appearance over
   // the whole page, so no block can work it out on its own — and it is derived
   // every paint rather than stored, so inserting a reference renumbers
@@ -136,7 +168,7 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
   // "where on the surface" only inside a surface — so the placement decision
   // belongs here, where the open container is known, rather than to a test on
   // the child that would also fire on a stray `x` anywhere else in a document.
-  const stack: Array<[string, HTMLElement, string]> = []
+  const stack: Array<[string, HTMLElement | DocumentFragment, string]> = []
   let list: { el: HTMLElement; kind: 'ul' | 'ol'; under: string } | null = null
 
   const hostFor = (parent: string | undefined): HTMLElement | DocumentFragment => {
@@ -154,7 +186,15 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
   // a container.
   const head = headerLength(page)
   let strip: HTMLElement | null = null
-  if (head > 0) {
+  // WHAT THE PAGE SHOWS AND DOES NOT STORE — the way back of a relation that
+  // points here, a rollup over one (relations.ts). Drawn at the END of the
+  // strip, after every stored value, and the strip exists for them even on a
+  // page that stores none: a project nobody has given a property still lists
+  // the tasks that name it.
+  const computed = computedRows(page, doc, opts.relCtx ?? relCtx(doc))
+  // …and a TYPED page always has one: its type's chip leads it (collections.ts)
+  const typed = !!typeOfPage(doc, page)
+  if (head > 0 || computed.length || typed) {
     strip = document.createElement('div')
     strip.className = 'sp-props'
     frag.appendChild(strip)
@@ -203,12 +243,25 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
     // is registry data (blocks.ts `container`), not a name test here — the
     // second container type is what turned `b.type === 'toggle'` from a fact
     // into a bug waiting for the third one.
-    const container = SPEC.get(b.type)?.container
+    //
+    // A TOGGLE HEADING is the one container whose answer is per block rather
+    // than per type (blocks.ts containerOf), and the one whose body goes AFTER
+    // it instead of inside: a heading holds phrasing content only, and a
+    // paragraph inside an <h2> would be read as part of the heading's name and
+    // set in its size and weight. `data-fold-of` ties the body to its heading.
+    const th = isToggleHeading(b)
+    const container = SPEC.get(b.type)?.container ?? (th ? 'fold' : undefined)
     if (container) {
       const body = document.createElement('div')
-      body.className = `sp-${b.type}-body`
+      body.className = th ? 'sp-th-body' : `sp-${b.type}-body`
       if (container === 'fold' && !(opts.forceOpen || b.open)) body.hidden = true
-      node.appendChild(body)
+      if (th) {
+        body.dataset.foldOf = b.id
+        // …except as a CARD on a canvas, which is one box placed by itself:
+        // there the body rides inside it, as a toggle card's does
+        if (node.classList.contains('sp-cv-card')) node.appendChild(body)
+        else node.after(body)
+      } else node.appendChild(body)
       stack.push([b.id, body, b.type])
       list = null
     } else if (kind) {
@@ -225,8 +278,25 @@ export function renderBlocks(page: Page, doc: SpacesDoc, opts: RenderOpts = {}):
       // div, it takes children directly, and the gutter/inline-host rules that
       // `container` implies are wrong for it.
       stack.push([b.id, node, b.type])
+    } else if (!(stack.length && stack[stack.length - 1][0] === b.parent && stack[stack.length - 1][2] === 'canvas')) {
+      // ANY OTHER BLOCK still owns what names it as `parent` — Tab writes that
+      // under a paragraph too (nesting.ts) — and has no body to put it in, so
+      // its children are drawn BESIDE it, in the host it is in. They used to be
+      // thrown out to the page's top level instead, which inside a container
+      // (a callout, a column) dropped a Tab-indented line out of the box it was
+      // typed in. At the top level nothing changes: that host is the page.
+      // NOT for a canvas's card: a canvas body places what is in it, and a
+      // card's child drawn there unplaced would land under the cards — it
+      // keeps the old way, after the canvas.
+      stack.push([b.id, host, b.type])
     }
   })
+  if (strip) strip.append(...computed)
+  // the page's FORMULAS close its header strip — computed, never stored
+  if (strip) appendFormulaChips(strip, doc, page, opts.editable === true)
+  // A TYPED PAGE's strip shows its type's fields in its order and keeps every
+  // other value behind "More properties" — read-time only (collectionsui.ts)
+  if (strip && typed) typedStrip(strip, page, doc, opts)
   return frag
 }
 
@@ -256,6 +326,12 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
       el.appendChild(pre)
       return el
     }
+
+    // a displayed formula: the formula on every surface, and in the editor its
+    // TeX source under it (maths.ts)
+    case 'math':
+      renderMathBlock(el, b, !!opts.editable)
+      return el
 
     case 'image': {
       const fig = document.createElement('figure')
@@ -428,12 +504,34 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
       const title = opts.titleOf?.(target)
       a.textContent = title ?? '(missing page)'
       if (!title) a.classList.add('sp-dead')
+      // A CARD TO A DELETED PAGE says where the page went. It still opens it —
+      // that is how somebody finds the page to restore — but struck through and
+      // muted, with the reason in words for a reader who cannot see the style.
+      else if ((opts.trash ?? trashedIds(doc)).has(target)) {
+        a.classList.add('sp-in-trash')
+        // the title in its own span: a card is a flex box, and a line through
+        // the card would run through the label beside it too
+        const name = document.createElement('span')
+        name.className = 'sp-trash-title'
+        name.textContent = title
+        a.replaceChildren(name)
+        const why = document.createElement('span')
+        why.className = 'sp-trash-tag'
+        why.textContent = t('in Trash')
+        a.appendChild(why)
+      }
       el.appendChild(a)
       return el
     }
 
     case 'embed': {
       renderEmbed(el, b, doc, opts)
+      return el
+    }
+
+    // the page's own headings as links, derived every paint (src/toc.ts)
+    case 'toc': {
+      renderToc(el, b, doc, opts)
       return el
     }
 
@@ -534,6 +632,9 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
       box.type = 'checkbox'
       box.checked = !!b.done
       box.className = 'sp-check'
+      // named, or a screen reader says only "checkbox, not checked" — the
+      // item's words follow it in reading order, so the name is the state
+      box.setAttribute('aria-label', t('Done'))
       // the checkbox is a control, not text: it must not be inside the
       // editable host or typing would land in it
       el.appendChild(box)
@@ -551,11 +652,49 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
       const value = (b as { value?: unknown }).value
       el.classList.add('sp-prop')
       el.dataset.field = key
+      // a value an older build left for a FORMULA: the formula wins (formulaui.ts)
+      if (isFormula(f)) {
+        return formulaPropBlock(el, doc, doc.pages.find((p) => p.blocks.includes(b)), f!, opts.editable === true)
+      }
 
       const label = document.createElement('span')
       label.className = 'sp-prop-key'
       label.textContent = f?.label ?? key
       el.appendChild(label)
+
+      // A RELATION is its pages, as chips that navigate (relationui.ts), and
+      // the picker button beside them where there is an editor.
+      if (f?.vt === 'relation') {
+        relationProp(el, f, value, doc, opts.editable === true)
+        return el
+      }
+      // A ROLLUP stores nothing, so a prop block for one is a value an older
+      // build's text box put there. It shows what the rollup WORKS OUT, never
+      // what was typed — the stored text is kept, and validate() says so.
+      if (f?.vt === 'rollup') {
+        const page = doc.pages.find((p) => p.blocks.includes(b))
+        const ctx = relCtx(doc)
+        const r = page && rollupApplies(ctx, page, f) ? rollupOf(ctx, page, f) : undefined
+        el.appendChild(r ? rollupNode(r) : Object.assign(document.createElement('span'), { className: 'sp-prop-val', textContent: '—' }))
+        return el
+      }
+
+      // A BOX IS A BOX: a real checkbox, ticked from here in one click. The
+      // editor's field-chip wiring finds it by the same `data-edit-field` the
+      // value button carries, so it is the same writer and the same undo step.
+      if (f?.vt === 'checkbox') {
+        const box = checkBox(f, value, opts.editable === true, 'sp-prop-check')
+        if (opts.editable) box.dataset.editField = key
+        el.appendChild(box)
+        return el
+      }
+      // AN ADDRESS OPENS. With nothing to edit it, the value IS the link; with
+      // an editor, the value stays the button that edits it (every type keeps
+      // the same gesture) and a small mark beside it opens the address.
+      if (f && isLinkType(f.vt) && !opts.editable) {
+        const a = valueLink(f, value, 'sp-prop-val sp-prop-link')
+        if (a) { el.appendChild(a); return el }
+      }
 
       const val = document.createElement(opts.editable ? 'button' : 'span')
       val.className = 'sp-prop-val'
@@ -576,6 +715,10 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
       text.textContent = shownValue(f, value)
       val.appendChild(text)
       el.appendChild(val)
+      if (opts.editable && f && isLinkType(f.vt)) {
+        const open = openMark(f, value)
+        if (open) el.appendChild(open)
+      }
       return el
     }
 
@@ -592,9 +735,39 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
       return el
     }
 
+    case 'columns':
+    case 'column': {
+      // BLOCKS SIDE BY SIDE (columns.ts). The BODY is opened by renderBlocks
+      // (registry `container`), and the stylesheet lays the layout's body out
+      // as a row — or as a stack where the row would not fit, which is a
+      // rendering choice and never a change to the file. What is drawn here is
+      // the arithmetic: how many columns (the stacking threshold depends on
+      // it) and each column's share of the row. Both are NUMBERS computed
+      // from the model, never strings out of it.
+      const page = doc.pages.find((p) => p.blocks.includes(b))
+      if (type === 'columns') {
+        el.dataset.n = String(page ? layoutColumns(page.blocks, b.id).length : 0)
+      } else {
+        const share = page ? shareOf(page.blocks, b) : undefined
+        if (share !== undefined) el.style.setProperty('--sp-share', share.toFixed(4))
+      }
+      // An `html` only an older build could have written — it drew these as
+      // ordinary lines, and someone typed into one. Kept and shown, never
+      // dropped: it is the first line of what it belongs to.
+      if (b.html) hostAndAnswer(el, b, opts, calc)
+      return el
+    }
+
     case 'view': {
       el.classList.add('sp-view')
       renderView(el, b, doc, opts)
+      return el
+    }
+
+    case 'diagram': {
+      // Mermaid source → an inline svg (diagram/block.ts). The source is the
+      // block's html; editing it is diagramedit.ts's, on top of this.
+      renderDiagram(el, b, opts.editable === true)
       return el
     }
 
@@ -641,18 +814,18 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
     }
 
     case 'toggle': {
-      const twist = document.createElement('button')
-      twist.className = 'sp-twist'
-      twist.type = 'button'
-      twist.setAttribute('aria-expanded', String(!!(opts.forceOpen || b.open)))
-      twist.setAttribute('aria-label', t('Toggle section'))
-      twist.textContent = '▸'
-      el.appendChild(twist)
+      el.appendChild(twistFor(b, opts))
       hostAndAnswer(el, b, opts, calc)
       return el
     }
 
     default:
+      // a toggle heading is its heading, with the toggle's twist in front of
+      // the words (the body is opened by renderBlocks, after the heading)
+      if (isToggleHeading(b)) {
+        el.classList.add('sp-b-th')
+        el.appendChild(twistFor(b, opts))
+      }
       hostAndAnswer(el, b, opts, calc)
       return el
   }
@@ -724,6 +897,8 @@ function renderTable(b: Block, opts: RenderOpts): HTMLElement {
       td.innerHTML = opts.editable || !opts.footnotes
         ? cleanCell
         : markRefs(cleanCell, opts.footnotes, opts.footnoteScope ?? '')
+      decorateAt(td, opts)
+      decorateMath(td, !!opts.editable)
       decorateTags(td)
       tr.appendChild(td)
     })
@@ -768,7 +943,23 @@ function renderEmbed(el: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpts
   const head = document.createElement(view.page ? 'a' : 'div')
   head.className = 'sp-embed-src'
   const anchor = anchorOf(b)
-  if (view.page) {
+  if (view.page && !view.ok && view.why === 'trashed') head.classList.add('sp-in-trash')
+  if (view.page && view.block) {
+    // ONE BLOCK: the header names where it lives and IS the way there — the
+    // link is `#p/<page>/<block>`, which the editor follows to the source and
+    // flashes (blockrefsui.ts). A block that is gone links its page.
+    box.classList.add('sp-embed-one')
+    const shown = view.ok ? blockPreview(view.blocks[0], 48) : ''
+    ;(head as HTMLAnchorElement).href = view.ok ? `#p/${view.page.id}/${view.block}` : `#p/${view.page.id}`
+    head.textContent = shown ? `${view.page.title} › ${shown}` : view.page.title
+    head.setAttribute('aria-label', t('Jump to the source of this block on {page}', { page: view.page.title }))
+    head.title = t('Jump to source')
+    const go = document.createElement('span')
+    go.className = 'sp-embed-go'
+    go.setAttribute('aria-hidden', 'true')
+    go.textContent = '↗'
+    head.appendChild(go)
+  } else if (view.page) {
     ;(head as HTMLAnchorElement).href = `#p/${view.page.id}`
     head.textContent = anchor ? `${view.page.title} › ${anchor}` : view.page.title
     head.setAttribute('aria-label', t('Embedded from {page}', { page: view.page.title }))
@@ -785,7 +976,9 @@ function renderEmbed(el: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpts
       view.why === 'cycle' ? t('This embed is inside itself — the loop stops here.')
         : view.why === 'depth' ? t('Embeds are not followed deeper than this.')
           : view.why === 'no-section' ? t('No section named {name} on this page.', { name: view.anchor ?? '' })
-            : t('This embed points at a page that is not here.')
+            : view.why === 'no-block' ? t('The block this embed showed is no longer on this page.')
+              : view.why === 'trashed' ? t('This page is in the Trash.')
+                : t('This embed points at a page that is not here.')
     box.appendChild(note)
     el.appendChild(box)
     return
@@ -796,7 +989,8 @@ function renderEmbed(el: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpts
   body.appendChild(renderBlocks({ ...view.page, blocks: view.blocks }, doc, {
     ...opts,
     editable: false,
-    embedChain: [...(opts.embedChain ?? []), view.page.id],
+    // the view's KEY: the page, or `page/block` for one block (embed.ts)
+    embedChain: [...(opts.embedChain ?? []), view.key],
   }))
   for (const node of body.querySelectorAll<HTMLElement>('[data-block-id]')) {
     delete node.dataset.blockId
@@ -853,6 +1047,18 @@ function calloutMark(host: HTMLElement, b: Block, known: string): void {
   host.innerHTML = ICONS[(TONE.get(known) ?? TONE.get('note')!).icon]
 }
 
+/** A fold's twist: a toggle's, and a toggle heading's — ONE control, so the
+ *  editor's `.sp-twist` wiring (one commit of `open`) serves both. */
+function twistFor(b: Block, opts: RenderOpts): HTMLButtonElement {
+  const twist = document.createElement('button')
+  twist.className = 'sp-twist'
+  twist.type = 'button'
+  twist.setAttribute('aria-expanded', String(!!(opts.forceOpen || b.open)))
+  twist.setAttribute('aria-label', t('Toggle section'))
+  twist.textContent = '▸'
+  return twist
+}
+
 /**
  * The editable host, plus the ANSWER when the line asks for one.
  *
@@ -901,6 +1107,14 @@ function inlineHost(b: Block, opts: RenderOpts): HTMLElement {
   // wiped (the September integration bug). Chips skip <a>, so a footnote
   // marker is never decorated, and tags.ts readInline strips chips back out
   // of whatever an editable host commits.
+  // @-mention chips (atmentionui.ts): drawn the same way and taken back out by
+  // the same readInline; before tags, so a chip's token is one text node.
+  decorateAt(inner, opts)
+  //
+  // FORMULAS BEFORE TAGS: a `$…$` is drawn from one text node, and a tag chip
+  // drawn first would split the text a formula needed (maths.ts settleInline
+  // settles them in the same order).
+  decorateMath(inner, !!opts.editable)
   decorateTags(inner)
   if (!b.html) inner.dataset.empty = '1'
   return inner
@@ -1285,6 +1499,10 @@ function shownValue(f: FieldSpec | undefined, value: unknown): string {
   if (value === undefined || value === null || value === '') return '—'
   if (f?.vt === 'select') return optionOf(f, value)?.label ?? String(value)
   if (f?.vt === 'labels') return Array.isArray(value) ? value.join(', ') : String(value)
+  if (f?.vt === 'checkbox') return checkWord(value)
+  // never an id: a surface that can show a relation's titles does so itself
+  // (it holds the document); one that cannot says nothing rather than an id
+  if (f?.vt === 'relation' || f?.vt === 'rollup') return ''
   return String(value)
 }
 
@@ -1320,11 +1538,15 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
   const layout = String((b as { layout?: unknown }).layout ?? 'board')
   const calSpan = (b as { span?: unknown }).span
   const groupKey = String((b as { groupBy?: unknown }).groupBy ?? 'status')
-  const field = fieldByKey(doc, groupKey)
+  // a formula groups, filters and sorts as what it RETURNS (formula.ts)
+  const computedGroup = isFormula(fieldByKey(doc, groupKey))
+  const field = valueField(fieldsOf(doc), fieldByKey(doc, groupKey))
   const filter = (b as { filter?: unknown }).filter
   const sort = (b as { sort?: unknown }).sort
-  const all = viewRows(doc, (b as { source?: unknown }).source)
+  const all = withFormulas(viewRows(doc, (b as { source?: unknown }).source), fieldsOf(doc), undefined, locale())
   const rows = sortRows(doc, all.filter((r) => passesFilter(doc, r.values, filter, r.page)), sort)
+  // one walk for every relation question this view asks (relations.ts)
+  const rctx: RelCtx = relCtx(doc)
 
   const head = document.createElement('div')
   head.className = 'sp-view-head'
@@ -1447,21 +1669,38 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     // WHICH PAGES. Named after what it answers rather than "Source", because
     // the question in the reader's head is "what is in this?" — and it says the
     // answer, not the word, when there is one.
-    const src = (b as { source?: { has?: unknown; under?: unknown; tag?: unknown } }).source
+    const src = (b as { source?: { has?: unknown; under?: unknown; tag?: unknown; type?: unknown } }).source
     const hasKey = typeof src?.has === 'string' ? src.has : ''
     const underId = typeof src?.under === 'string' ? src.under : ''
     const tagKey = typeof src?.tag === 'string' ? src.tag : ''
-    const srcLabel = hasKey ? (fieldByKey(doc, hasKey)?.label ?? hasKey)
+    const typeKey = typeof src?.type === 'string' ? src.type : ''
+    // a TYPE names itself; one that is gone says so rather than showing an id
+    const srcLabel = typeKey ? (typeById(doc, typeKey)?.name ?? t('A type that is gone'))
+      : hasKey ? (fieldByKey(doc, hasKey)?.label ?? hasKey)
       : underId ? (doc.pages.find((p) => p.id === underId)?.title || t('Untitled'))
         // the tag SAYS ITSELF — no lookup, and the hash is what makes it read
         // as a tag rather than as a page somebody happened to call "recipe"
         : tagKey ? '#' + tagKey
           : t('Issues')
     const sourceB = btn('viewSource', `${t('Pages')} · ${srcLabel}`,
-      t('Choose which pages this view holds'), !!(hasKey || underId || tagKey))
+      t('Choose which pages this view holds'), !!(hasKey || underId || tagKey || typeKey))
+
+    // A VIEW OF A TYPE MAKES ONE — "New Book", a database's New button — so
+    // a type's overview is where its pages are started, not only listed. The
+    // page goes where the type's pages go (collectionsui.ts wires it).
+    const ofType = typeKey ? typeById(doc, typeKey) : undefined
+    const newB = ofType ? btn('viewNewType', t('New {type}', { type: ofType.name }), t('A new page of this type')) : undefined
+    if (newB && ofType) {
+      newB.dataset.viewNewType = ofType.id
+      // the app's own plus — markup this file owns, never the type's name
+      const plus = document.createElement('span')
+      plus.className = 'sp-view-newico'
+      plus.innerHTML = ICONS.plus
+      newB.prepend(plus)
+    }
 
     head.append(layoutB, ...(spanB ? [spanB] : []), sourceB,
-      ...(grouped ? [groupB] : []), sortB, openB, filterB)
+      ...(grouped ? [groupB] : []), sortB, openB, filterB, ...(newB ? [newB] : []))
   }
   host.appendChild(head)
 
@@ -1511,9 +1750,11 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     // says how to fix it, because an empty board with no explanation reads as
     // broken rather than as empty — and an empty board with issues behind a
     // filter is a DIFFERENT thing to fix
+    const ofType = typeById(doc, (b as { source?: { type?: unknown } }).source?.type)
     empty.textContent = all.length
       ? t('No issues match this filter.')
-      : t('No issues yet. Add a status field to any page and it appears here.')
+      : ofType ? t('No {type} pages yet.', { type: ofType.name })
+        : t('No issues yet. Add a status field to any page and it appears here.')
     host.appendChild(empty)
     return
   }
@@ -1539,11 +1780,22 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     // picker and the same writer the issue's own header strip uses — one path,
     // so `value` and `html` can never fall out of step.
     const own = opts.editable && field && propBlockOf(page, groupKey)
-    if (own) {
+    // never for a FORMULA: a block an older build left for one is not its value
+    const mine = computedGroup ? undefined : own
+    // grouped by a RELATION, the column already names the page — the chips
+    // on the card would only say it again
+    if (field?.vt === 'relation') {
+      // nothing
+    // grouped by a BOX, the group chip is the box itself
+    } else if (field?.vt === 'checkbox') {
+      if (values.has(groupKey)) {
+        meta.appendChild(checkChip(field, values.get(groupKey), !!mine, mine ? { setField: mine.id } : {}))
+      }
+    } else if (mine) {
       const set = document.createElement('button')
       set.type = 'button'
       set.className = 'sp-issue-chip sp-issue-set'
-      set.dataset.setField = own.id
+      set.dataset.setField = mine.id
       set.title = t('Change {field}', { field: field!.label })
       set.setAttribute('aria-label', t('Change {field}', { field: field!.label }))
       const cur = optionOf(field, values.get(groupKey))
@@ -1569,6 +1821,14 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
       }
       chip.append(document.createTextNode(shownValue(f2, v)))
       meta.appendChild(chip)
+    }
+    // EVERY BOX THE PAGE CARRIES, ticked or not, as a box you can tick from
+    // the board — the reason a checkbox is worth having on a tracker at all.
+    // Only the ones the page carries: a card is not a form for the schema.
+    for (const f2 of fieldsOf(doc)) {
+      if (f2?.vt !== 'checkbox' || f2.key === groupKey || !values.has(f2.key)) continue
+      const mine = opts.editable ? propBlockOf(page, f2.key) : undefined
+      meta.appendChild(checkChip(f2, values.get(f2.key), !!mine, mine ? { setField: mine.id } : {}))
     }
     if (meta.childElementCount) a.appendChild(meta)
     return a
@@ -1655,8 +1915,23 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
       // be the board wearing a different shape.
       const meta = document.createElement('span')
       meta.className = 'sp-issue-meta'
-      for (const f of fieldsOf(doc)) {
+      for (const f0 of fieldsOf(doc)) {
+        const f = valueField(fieldsOf(doc), f0)!
         const v = r.values.get(f.key)
+        if (f?.vt === 'checkbox') {
+          if (!r.values.has(f.key)) continue
+          const mine = opts.editable ? propBlockOf(r.page, f.key) : undefined
+          meta.appendChild(checkChip(f, v, !!mine, mine ? { setField: mine.id } : {}))
+          continue
+        }
+        // a relation reads as its pages' titles, a rollup as its figure —
+        // plain chips, because the whole tile is already the link to its page
+        if (f?.vt === 'relation' || f?.vt === 'rollup') {
+          const text = f.vt === 'relation' ? relationLabel(rctx, v)
+            : rollupApplies(rctx, r.page, f) ? (rollupOf(rctx, r.page, f)?.text ?? '') : ''
+          if (text && text !== '—') meta.appendChild(Object.assign(document.createElement('span'), { className: 'sp-issue-chip', textContent: text }))
+          continue
+        }
         if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) continue
         const chip = document.createElement('span')
         chip.className = 'sp-issue-chip'
@@ -1684,7 +1959,18 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
   // because the vocabulary happens to contain one, and a page that has a field
   // the others lack should not be the reason everyone gets an empty column.
   if (layout === 'table') {
-    const keys = fieldsOf(doc).map((f) => f.key).filter((k) => rows.some((r) => r.values.has(k)))
+    // A ROLLUP stores nothing, so "carries it" means its relation applies;
+    // and every relation that points INTO these rows adds a read-only column
+    // for the way back, after the stored ones (relations.ts).
+    const carried = fieldsOf(doc).map((f) => f.key).filter((k) => rows.some((r) => r.values.has(k))
+      || (fieldByKey(doc, k)?.vt === 'rollup' && rows.some((r) => rollupApplies(rctx, r.page, fieldByKey(doc, k)!))))
+    // A VIEW OF A TYPE shows the type's fields as its columns, every one, in
+    // the type's order — a schema, as a Notion database shows one — and then
+    // anything else its rows carry (collections.ts typeColumns)
+    const srcType = (b as { source?: { type?: unknown } }).source?.type
+    const keys = typeof srcType === 'string' && srcType ? typeColumns(doc, srcType, carried) : carried
+    const backs = fieldsOf(doc).filter((f) => f.vt === 'relation'
+      && rows.some((r) => linkedFrom(rctx, r.page.id, f.key).length))
     const wrap = document.createElement('div')
     // its own scroller: a wide table must not make the PAGE scroll sideways
     wrap.className = 'sp-view-tablewrap'
@@ -1734,6 +2020,12 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
       }
       hr.appendChild(th)
     }
+    for (const f of backs) {
+      const th = document.createElement('th')
+      th.textContent = backLabel(f)
+      th.className = 'sp-view-th-back'
+      hr.appendChild(th)
+    }
     thead.appendChild(hr)
     table.appendChild(thead)
 
@@ -1743,6 +2035,12 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
     // reading. An unset value is an em dash, so an empty cell is still a place
     // you can aim at.
     const fill = (into: HTMLElement, f: FieldSpec | undefined, v: unknown): void => {
+      // with no editor an address is its link; with one, the cell is the
+      // button that edits it and the link sits beside it (below)
+      if (f && isLinkType(f.vt) && !opts.editable) {
+        const a = valueLink(f, v, 'sp-view-link')
+        if (a) { into.appendChild(a); return }
+      }
       const opt = optionOf(f, v)
       if (opt) {
         const chip = document.createElement('span')
@@ -1776,24 +2074,85 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
         const td = document.createElement('td')
         const f = fieldByKey(doc, k)
         const v = r.values.get(k)
+        // COMPUTED: shown, never a control — there is nothing to set
+        if (f && isFormula(f)) { td.appendChild(formulaCell(doc, f, v)); tr.appendChild(td); continue }
+        // A ROLLUP CELL is read-only: there is nothing in the file to edit
+        if (f?.vt === 'rollup') {
+          const rv = rollupApplies(rctx, r.page, f) ? rollupOf(rctx, r.page, f) : undefined
+          if (rv) td.appendChild(rollupNode(rv))
+          else fill(td, undefined, undefined)
+          tr.appendChild(td)
+          continue
+        }
+        // A RELATION CELL is its chips, which navigate, and — with an editor —
+        // the cell button beside them that opens the picker. The chips are
+        // OUTSIDE the button: a link inside a button is neither.
+        const relPages = f?.vt === 'relation' ? pagesOf(rctx, v) : null
+        const relRow = relPages ? document.createElement('span') : null
+        if (relRow && relPages) {
+          relRow.className = 'sp-view-rel'
+          if (relPages.length) relRow.appendChild(chipRow(relPages, true))
+        }
         // A CELL IS A CONTROL where there is an editor — a real <button>, so it
         // is in the tab order and answers Enter and Space without a key handler
         // of its own. It is emitted even for a page carrying no such prop block:
         // an empty cell is how the field gets ONTO that page, exactly as
         // dropping a card into a column is.
+        //
+        // A BOX IN A CELL is the box, not a button holding the word "true": the
+        // checkbox itself carries the cell's address, so the table's own cell
+        // wiring toggles it — one click, one commit, one undo. Without an
+        // editor it is the same box, disabled.
+        const box = f?.vt === 'checkbox' ? checkBox(f, v, opts.editable === true, 'sp-view-check') : null
         if (opts.editable && f) {
-          const cell = document.createElement('button')
-          cell.type = 'button'
-          cell.className = 'sp-view-cell'
+          const cell: HTMLElement = box ?? document.createElement('button')
           cell.dataset.cellPage = r.page.id
           cell.dataset.cellField = k
-          cell.title = t('Change {field}', { field: f.label })
-          cell.setAttribute('aria-label', t('Change {field}', { field: f.label }))
-          fill(cell, f, v)
-          td.appendChild(cell)
+          if (!box) {
+            ;(cell as HTMLButtonElement).type = 'button'
+            cell.className = 'sp-view-cell'
+            cell.title = t('Change {field}', { field: f.label })
+            cell.setAttribute('aria-label', t('Change {field}', { field: f.label }))
+            // an address is capped and may end in an ellipsis (styles.css), so
+            // its tooltip is the whole of it; the name stays the control's
+            if (isLinkType(f.vt) && typeof v === 'string' && v) cell.title = v
+            // a relation's button is a quiet "+" beside its chips, or the dash
+            if (relPages) {
+              cell.classList.add('sp-rel-edit')
+              if (relPages.length) cell.innerHTML = ICONS.plus
+              else fill(cell, undefined, undefined)
+            } else {
+              fill(cell, f, v)
+            }
+          }
+          const open = isLinkType(f.vt) ? openMark(f, v) : null
+          if (relRow) {
+            relRow.appendChild(cell)
+            td.appendChild(relRow)
+          } else if (open) {
+            // the address and its way out stay on one line together
+            const pair = document.createElement('span')
+            pair.className = 'sp-view-addr'
+            pair.append(cell, open)
+            td.appendChild(pair)
+          } else {
+            td.appendChild(cell)
+          }
+        } else if (box) {
+          td.appendChild(box)
+        } else if (relRow && relPages) {
+          if (!relPages.length) fill(relRow, undefined, undefined)
+          td.appendChild(relRow)
         } else {
           fill(td, f, v)
         }
+        tr.appendChild(td)
+      }
+      for (const f of backs) {
+        const td = document.createElement('td')
+        const from = linkedFrom(rctx, r.page.id, f.key)
+        if (from.length) td.appendChild(chipRow(from, true))
+        else fill(td, undefined, undefined)
         tr.appendChild(td)
       }
       tb.appendChild(tr)
@@ -1839,20 +2198,37 @@ function renderView(host: HTMLElement, b: Block, doc: SpacesDoc, opts: RenderOpt
   // does not follow it is a board you have to read rather than glance at.
   const board = document.createElement('div')
   board.className = 'sp-board'
-  const cols = field?.options ?? []
+  // a select's options, or a box's two columns (fieldkinds.ts columnsOf) —
+  // or, grouped by a RELATION, one column per page it can point at and one for
+  // the cards that point at none (relations.ts relationColumns). A card that
+  // names two pages is in both columns: a board that showed it once would be
+  // hiding half of what it says.
+  const rel = field?.vt === 'relation' ? field : undefined
+  const cols: FieldOption[] = rel ? relationColumns(rctx, rel, rows.map((r) => r.values)) : (columnsOf(field)
+    // …or a text formula's distinct values
+    ?? (computedGroup ? formulaColumns(rows, groupKey) : []))
   const seen = new Set<string>()
   for (const opt of cols) {
-    const mine = rows.filter((r) => String(r.values.get(groupKey) ?? '') === opt.id)
+    const mine = rows.filter((r) => rel
+      ? inColumn(rctx, r.values.get(groupKey), opt.id)
+      : columnIdOf(field, r.values.get(groupKey)) === opt.id)
     mine.forEach((r) => seen.add(r.page.id))
     const col = document.createElement('div')
     col.className = 'sp-col'
-    col.dataset.group = opt.id
+    // a computed column takes no drop: there is no value a card could be given
+    if (!computedGroup) col.dataset.group = opt.id
     const ch = document.createElement('div')
     ch.className = 'sp-col-head'
     const dot = document.createElement('span')
     dot.className = 'sp-prop-dot'
     if (opt.color) dot.style.background = opt.color
-    ch.append(dot, document.createTextNode(opt.label))
+    // a page's column is headed by the page, as a link to it
+    if (rel && opt.id) {
+      const pg = rctx.byId.get(opt.id)
+      if (pg) ch.append(chipRow([pg], opts.editable !== false))
+    } else {
+      ch.append(dot, document.createTextNode(opt.label))
+    }
     const n = document.createElement('span')
     n.className = 'sp-col-count'
     n.textContent = String(mine.length)
