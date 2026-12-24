@@ -27,8 +27,10 @@ import { revisionsRecover } from './history.ts'
 type Listener = () => void
 /** 'incoming' and 'remote' are the two ends of a collaborator's edit landing
  *  (sync/session.ts): just before it is applied, and once `arrival` says what
- *  it changed. The editor turns 'remote' into 'page' for everybody else. */
-type Event = 'doc' | 'page' | 'tree' | 'selection' | 'dirty' | 'incoming' | 'remote'
+ *  it changed. The editor turns 'remote' into 'page' for everybody else.
+ *  'typed' is one keystroke of a run: for the session, so that others see it
+ *  before the run ends, and for nobody who would call it an edit of its own. */
+type Event = 'doc' | 'page' | 'tree' | 'selection' | 'dirty' | 'incoming' | 'remote' | 'typed'
 
 /** Idle that closes a run. Autosave debounces longer, so no snapshot lands mid-run. */
 const RUN_IDLE_MS = 600
@@ -423,6 +425,7 @@ export class Store {
     if (indexHolds(this.index, this.doc, pages)) this.tagIx = null
     else this.reindex()
     if (wasClean) this.emit('doc')
+    this.emit('typed')
   }
 
   /**
