@@ -256,6 +256,9 @@ try {
     && !/allow-top-navigation/.test(sandbox))
   check('the view is still present under the frame', !!live.querySelector('svg rect#pic'))
 
+  // It is loaded before it fails: removed in the task that made it, a frame often never
+  // asks for its page, and the request log below could not show that it had.
+  if (frame) await new Promise((r) => { frame.addEventListener('load', r, { once: true }); setTimeout(r, 3000) })
   // 3. the frame fails: the handler removes it and the view shows
   frame?.dispatchEvent(new Event('error'))
   check('after error the frame is gone and the view remains',
