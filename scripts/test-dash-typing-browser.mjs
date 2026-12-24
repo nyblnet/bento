@@ -44,6 +44,8 @@ try {
   const held = (p, k, id = 'g') => p.evaluate(([k, id]) => window.bento.doc.sheets.find((s) => s.id === id || s.name === id).cells?.[k] ?? null, [k, id])
   const stored = (p, col, i) => p.evaluate(([c, i]) => window.bento.doc.sheets.find((s) => s.kind === 'table').data[c].v[i], [col, i])
   const editor = (p) => p.evaluate(() => { const e = document.querySelector('.dg-editing'); return e && document.activeElement === e ? e.textContent : null })
+  /** (as an event: the headless shell has no clipboard to read) */
+  const paste = (p, text) => p.evaluate((text) => { const dt = new DataTransfer(); dt.setData('text/plain', text); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt })) }, text)
   /** where the browser says a cell is cut off */
   const cut = (p, sel) => p.evaluate((sel) => { const c = document.querySelector(sel).getBoundingClientRect(), s = document.querySelector('.dg-scroll'), r = s.getBoundingClientRect(); return { right: c.left < r.left + s.clientWidth && c.right > r.left + s.clientWidth, bottom: c.top < r.top + s.clientHeight && c.bottom > r.top + s.clientHeight } }, sel)
 
@@ -75,10 +77,13 @@ try {
     await p.close()
   })
   await part('a dataset, and a table placed on a sheet', async () => {
-    let p = await open(write([table()]), { viewport: { width: 1000, height: 700 } })
-    eq((await cut(p, '.dg-row[data-row="2"] .dg-cell[data-col="p"]')).right || (await cut(p, '.dg-row[data-row="2"] .dg-cell[data-col="n"]')).right || (await cut(p, '.dg-row[data-row="2"] .dg-cell[data-col="z"]')).right, true, 'one of its columns is cut off')
-    await at(p, 2, 'n').click({ position: { x: 5, y: 5 }, force: true }); await p.keyboard.type('Quarterly total', PACE); await p.keyboard.press('Enter')
-    eq(await stored(p, 'n', 2), 'Quarterly total', 'a note typed in the last column')
+    const text = ['a', 'b', 'c', 'd', 'e']
+    let p = await open(write([table({ columns: text.map((id) => ({ id, name: id, type: 'text', w: 190 })), data: Object.fromEntries(text.map((id) => [id, { enc: 'raw', v: Array(60).fill('x') }])) })]), { viewport: { width: 1000, height: 700 } })
+    // (a mouse at the place: a click by name scrolls the cell into view first, and the cut-off cell is the point)
+    const edge = await p.evaluate(() => { const s = document.querySelector('.dg-scroll'), end = s.getBoundingClientRect().left + s.clientWidth; for (const c of document.querySelectorAll('.dg-row[data-row="2"] .dg-cell[data-col]')) { const r = c.getBoundingClientRect(); if (r.left < end - 10 && r.right > end) return [c.dataset.col, r.left + 5, r.top + 5] } return null })
+    eq(!!edge, true, 'one of its columns is cut off')
+    await p.mouse.click(edge[1], edge[2]); await p.keyboard.type('Quarterly total', PACE); await p.keyboard.press('Enter')
+    eq(await stored(p, edge[0], 2), 'Quarterly total', 'and holds what is typed there')
     await p.close()
     p = await open(write([grid(), table({ rids: [[1, 3]], placed: { on: 'g', r: 2, c: 3 }, data: { k: { enc: 'raw', v: ['a', 'b', 'c'] }, p: { enc: 'raw', v: [1, 2, 3] }, n: { enc: 'raw', v: [null, null, null] } } })]), { viewport: { width: 860, height: 700 } })
     const last = await p.evaluate(() => { const r = document.querySelector('.dg-scroll').getBoundingClientRect(); return [...document.querySelectorAll('.dg-row[data-row="3"] .dg-pt')].map((c) => [c.dataset.key, c.getBoundingClientRect()]).filter(([, x]) => x.left < r.right).pop()?.[0] })
@@ -166,7 +171,7 @@ try {
     const undoable = () => p.evaluate(() => window.bento.store?.canUndo ?? null)
     for (const k of ['B1', 'C1']) { const was = await held(p, k); await cell(p, k).dblclick(); await cell(p, 'G9').click(); eq(await held(p, k), was, `${k}, opened and left as it was, keeps where it came from`) }
     eq(await undoable() === true, false, 'and leaves no step to undo')
-    await cell(p, 'A1').click(); await p.keyboard.press('Control+c'); await cell(p, 'C1').click(); await p.keyboard.press('Control+v'); await p.waitForTimeout(150)
+    await cell(p, 'A1').click(); await p.keyboard.press('Control+c'); await cell(p, 'C1').click(); await paste(p, '777'); await p.waitForFunction(() => !window.bento.doc.sheets[0].cells.C1?.f, null, { timeout: 4000 }).catch(() => {})
     eq(await held(p, 'C1'), { v: 777 }, 'a value pasted over an array formula is only the value')
     await cell(p, 'A1').click(); await cell(p, 'B1').click({ modifiers: ['Shift'] }); await p.keyboard.press('Control+r'); await p.waitForTimeout(100)
     eq(await held(p, 'B1'), { v: 777 }, 'and so is one filled over a kept formula')
@@ -177,7 +182,7 @@ try {
     eq([await held(p, 'n:2', 't'), await at(p, 1, 'n').innerText()], [null, 'new'], 'filled down in a dataset')
     await at(p, 1, 'p').click(); await at(p, 2, 'p').click({ modifiers: ['Shift'] }); await p.keyboard.press('Control+d'); await p.waitForTimeout(100)
     eq([await held(p, 'p:3', 't'), await at(p, 2, 'p').innerText()], [null, '2'], '…and over a corrected cell')
-    await at(p, 4, 'p').click(); await p.evaluate(() => { const dt = new DataTransfer(); dt.setData('text/plain', '777'); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt })) }); await p.waitForTimeout(120)
+    await at(p, 4, 'p').click(); await paste(p, '777'); await p.waitForTimeout(120)
     eq(await stored(p, 'p', 4), 777, 'a number pasted from another program is a number')
     await p.close()
   })
