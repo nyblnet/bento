@@ -186,7 +186,7 @@ console.log('\n— a receive-only copy takes no edits, and still receives —');
   {
     const { stopSharing } = await import('../kernel/src/sync/online.ts');
     st = new Store(reader());
-    stopSharing({ removeTransport() {} } as never, hostStore(st));
+    stopSharing({ removeTransport() {}, chose() {} } as never, hostStore(st));
     ok(st.doc.collab?.on === false,
        'a READER can turn its own sharing off (bento.sync.unshare) — connection state is not a content edit');
   }
@@ -222,7 +222,7 @@ console.log('\n— undo and redo move content, never identity —');
   // place; docId and readonly change only when a document is loaded over this
   // one, so those rows go through replace.
   const { stopSharing, rotateKeys } = await import('../kernel/src/sync/online.ts');
-  const ses = { removeTransport() {} } as never;
+  const ses = { removeTransport() {}, chose() {} } as never;
   // Through parseDoc, like the section above, and fresh per call.
   const docOf = (collab?: object): TypeDoc => {
     const d: TypeDoc = { ...emptyDoc(), body: [{ id: 'p1', kind: 'para', text: 'agreed' }] };

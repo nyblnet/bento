@@ -133,6 +133,7 @@ export function createCollab(host: CollabHost): Collab {
   if (presence) presence.onFollow = () => paintBar()
 
   const repaintPeople = (): void => { paintBar(); presence?.peersChanged(); if (dlg?.isOpen) fill() }
+  live.onSharing((on) => host.toast(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file')))
   live.onChange(() => { tabs?.refresh(); repaintPeople() })
   if (tabs) tabs.onChange = repaintPeople
   paintBar()

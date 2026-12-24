@@ -772,6 +772,8 @@ export const ja: Catalog = {
   "View-only copy…": "閲覧専用のコピー…",
   "Go live": "ライブを開始",
   "Stop sharing": "共有を停止",
+  "Sharing was stopped in another tab of this file": "このファイルの別のタブで共有が停止されました",
+  "Sharing was started in another tab of this file": "このファイルの別のタブで共有が開始されました",
   "Reset access…": "アクセスをリセット…",
   "Saves a copy to send. Whoever opens it edits this document live with you; you stay the owner and can remove them from the People list.": "送信用のコピーを保存します。それを開いた人はこの文書をあなたとライブで編集できます。所有者はあなたのままで、ユーザー一覧から削除できます。",
   "A live viewer: follows every edit as it happens but can never change the document.": "ライブの閲覧者です。すべての編集をリアルタイムで追いますが、文書を変更することはできません。",

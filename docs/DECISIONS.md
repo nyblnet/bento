@@ -23299,3 +23299,106 @@ next joined nobody. slides and spaces already keep the open document's session.
 - `scripts/test-type-never-shared-browser.mjs` holds the rule for every way to replace the document: a
   template, Start from scratch, a .docx, Markdown, JSON, an earlier version and a password, each from a file
   nobody shared (0 connections) and from a live one (same room, same key).
+## 2026-12-24 — kernel: a live show sends its audience edits of its own, not the room's
+
+The audience was sent the room's ops, each passed through the app's projection. They are numbered per person, and the
+audience had neither the earlier ones nor those the projection hides, so it waited for a number that was never sent and took
+nothing more. A text edit names letters by a history that the snapshot leaves out on purpose. And the snapshot had no stamps,
+so a copy kept its own version of every slide it already had: an older handout never got newer text, title or order.
+
+- **A frame to the audience says it twice.** `view` is what changed in the audience's view of the document, by anyone
+  (`SyncEngine.editsFor`): whole values, text included, and this room's own order keys for each list that changed. An edit the
+  audience may not see changes nothing in it. An audience copy from now on reads only this.
+- **`ops`, the room's own ops through `projectOp`, stays exactly as it was, for audience copies on slides up to 1.3.2.** They read
+  nothing else and get the live edits they always got. **Do not improve what they are sent.** Such a copy hands it on, ops and
+  snapshot, to an editor in the same browser, and from there it reaches the room and files. Two better ideas were built and
+  taken back. Stamped with the time, the show blanked that editor's notes and made it deaf to later edits. At clock 0, under
+  marks that lose to every edit, it still blanked a slide the room has no stamp for, and the marks in a file made other copies
+  refuse its offline work. Only a person's real edits are safe there.
+- **The snapshot is a plain adopt, as before,** so sending it again (a large picture, a reconnect) tells an old copy nothing new.
+  The relay drops the edits it kept when it gets one, so the show's `ops` so far follow it, up to 150 KB.
+- **`ops` tells what it always did:** the ids of who edited, and by gaps in their numbers that something was left out. `view` does
+  not, but both are in the frame.
+- **An audience copy takes a snapshot as the deck, whatever it held** (`takeSnapshot`), numbers what it is sent itself, and
+  takes frames in turn. It has no edits of its own to lose, and no local channel, and its file keeps no sync state, so it hands
+  nothing on. A batch without a `view` means a presenter who sends none; the two are never mixed.
+- **What the edits cannot carry goes as a new snapshot:** a picture over 64 KB (the differ leaves it to the room's blob store,
+  which the audience has no key to), a batch over 150 KB (`view` and `ops` together), and anything once the relay says `show-full`. A deck past one frame
+  is sent without the pictures that do not fit, first those sent before; a viewer lacks one only if its handout does.
+- **Cost.** Each batch of edits copies and compares the deck: about 60 ms for 10 MB and 1,600 elements, while a show is on.
+
+## 2026-12-24 — kernel: a live show goes on after a lost connection
+
+The relay keeps a show for 60 s after its presenter's connection is gone, and only a new `live` keeps it longer. The presenter
+reconnected and never sent one, so a short drop ended the show for good while the presenter still read "live".
+
+- **Back online, the presenter says `live` again**, then sends a new snapshot, the slide and the black screen. Nothing goes out
+  between. An audience copy up to 1.3.2 gets the room's edits made while away after the snapshot. If the relay had ended the show, that starts it again: an audience copy now waits after an end by `grace`.
+- **Not after 10 minutes** (`SHOW_AWAY_MAX_MS`). A computer that slept through the talk would take the audience from whoever
+  presents now. The app is told (`over`). Both limits here count from when the relay was last heard, not from when the loss was
+  noticed: a computer that slept notices on waking.
+- **An `end` that could not be sent goes out on coming back, within 60 s.** Later the relay has ended the show itself, and an
+  `end` could only hit someone else's.
+
+No relay or format change; `view` is an addition inside the sealed frame. Guarded by `scripts/test-show-edits.ts`, `scripts/test-show-handback.ts`, `scripts/test-show-reconnect.ts` and
+`scripts/test-slides-show-reconnect-browser.mjs`.
+
+## 2026-12-24 — kernel: starting or stopping sharing holds in every open tab of the document
+
+"Stop sharing" told no other tab: they stayed live, and saved the file switched on. After a stop, starting again reached none
+of them. This replaces "Tabs of one browser follow each other" (2026-12-22), which knew only the first start.
+
+- **The newest choice a person makes wins in every tab of the browser, a stop on a tie.** It goes over the BroadcastChannel as
+  `sharing`: on or off, when, and the room, never a key. One browser has one clock, so nothing is stored in the file; what is
+  pressed now counts as newer than all before it, also when that clock was set back.
+- **A `hello` is answered with the choice and its own time,** so a tab opened later follows, and no answer undoes a later stop.
+  A tab that is live only because its file is has made no choice: as before, it switches on only a file nobody has shared.
+- **Not over the relay.** A collaborator can switch nobody's sharing on or off.
+- **A share action under way tells nobody until it is settled** (`sharingOpen`, `settleShare`), not even a tab opened meanwhile.
+  One that is cancelled puts back what was, or does as another tab chose meanwhile. A file saved while its dialog is up is
+  still switched on, since the document is: that needs each app to go live only once the copy exists.
+- **A file loaded over an open document has its own switch, and the choice still holds** (`newCollab`). **A view-only copy**
+  follows, and speaks for nobody.
+- **A tab that is presenting ends its show**, for the audience too. **Reset access** stops the other tabs, which hold the old
+  keys; the new ones are not sent to them, so the tab where it was pressed is the one to save.
+- **`collab.on` is the one switch.** An app keeps no flag beside it, and follows with `session.onSharing`. The known limit in bento/talk's
+  entry above is gone. `stopSharing` is for a person's Stop and tells the other tabs; code that
+  only follows the switch uses `switchOff`, which does not.
+- **Versions up to slides 1.3.2 ignore the message**: such a tab stays live, and can save the file switched on. It cannot undo a
+  stop in a newer tab. **With no tab left open** after a stop that was not saved, the file goes live as it says. bento/dash has its own copy of the session and does not follow yet.
+
+Guarded by `scripts/test-sharing-tabs.ts` and `scripts/test-sharing-tabs-browser.mjs`.
+
+## 2026-12-21 — kernel: readZip caps the whole archive, not just each entry
+
+- **Decision.** `readZip` (kernel/src/convert/zip.ts) parses and checks the whole central directory before
+  inflating anything, and refuses with `ZipLimitError` (a `ZipError`, `limit` naming which) when:
+  the entry count passes `maxEntries` (default `MAX_ENTRIES` = 100,000); the summed DECLARED size of the
+  entries being read passes `maxTotalBytes` (default `MAX_TOTAL_BYTES` = 256 MiB); or two entries' local data
+  spans overlap. While inflating, each entry is capped at the smallest of its declared size, the per-entry
+  ceiling and what is left of the total. `maxRatio` exists but is OFF by default. `want`/`onSkip` read only
+  the named entries (skipped ones are never inflated and do not count toward the total; overlap is still
+  checked across all). `safeEntryPath(name)` gives an importer a relative path or null.
+- **Why.** The per-entry cap did not bound an archive. Many central records can point at one local header,
+  so one ~8 KB deflate stream is inflated once per record, each under every per-entry cap: a few-KB file
+  declared and inflated to gigabytes. Overlap is refused outright because honest writers lay entries end to
+  end (a data descriptor sits between one entry's data and the next header, so it never overlaps).
+- **The defaults.** 256 MiB total matches the existing per-entry ceiling: far above any OPC package a tab
+  can use, below where a tab dies. 100,000 entries, not 50,000: the reader honours ZIP64 entry counts (Excel
+  writes them past 65,535 parts) and `scripts/test-dash-zip.ts` reads a 70,001-entry archive to prove it.
+  Ratio is opt-in because deflate on repetitive XML legitimately runs into the hundreds; convert's own
+  preflight (200:1 above 1 MiB) stays where it is.
+- **Compatibility.** Every existing caller gets the defaults with no code change, and that IS a behaviour
+  change: an archive whose parts together pass 256 MiB, none of them alone, used to open and is now refused
+  (a .pptx with three 100 MB videos, say). In practice convert's preflight already refuses any input over
+  100 MB, and media does not compress, so such a .pptx never reached readZip; its 300 MiB declared-total
+  limit does let a .pptx declaring 256–300 MiB through to a refusal here, and convert can pass its own
+  `maxTotalBytes` if that range matters. A caller that raises `maxEntryBytes` gets a default total at least
+  that large, never a silent lower one. Refusals of different faults can now arrive in a different order
+  (the whole-directory checks run before a later entry's encryption or method error). type, talk, spaces and
+  draw keep their own guards for now and can become thin wrappers over these options.
+- **safeEntryPath** also refuses a colon (drive letters, NTFS streams), C1 controls and bidi overrides, and a
+  segment ending in a dot or space (Windows strips them, so `.. ` resolves to `..`), and keeps a trailing `/`
+  so a directory entry never collapses onto a file of the same name.
+- **Damage stays a ZipError.** A central record, extra field or ZIP64 offset that points outside the file
+  used to throw a bare RangeError from a DataView read; callers that catch `instanceof ZipError` missed it.

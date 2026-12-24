@@ -947,6 +947,8 @@ export const zh_Hant: Catalog = {
   "Stop sharing": "停止共用",
   "Stop widening every page": "不再加寬所有頁面",
   "Stopped sharing": "已停止分享",
+  "Sharing was stopped in another tab of this file": "已在此檔案的另一個分頁中停止分享",
+  "Sharing was started in another tab of this file": "已在此檔案的另一個分頁中開始分享",
   "Strikethrough": "刪除線",
   "Strikethrough — ⇧⌘S": "刪除線 — ⇧⌘S",
   "Table": "表格",

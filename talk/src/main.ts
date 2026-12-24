@@ -21,7 +21,7 @@ import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } fr
 import { putRecovery, getRecovery, clearRecovery, pruneOld } from '../../kernel/src/autosave.ts'
 import { APP_VERSION, checkForUpdates, applyUpdate, offlineEnabled } from '../../kernel/src/update.ts'
 import { docContentKey, FROM_LIVE } from '../../kernel/src/docfields.ts'
-import { joinFromDoc, startSharing, stopSharing, sharingOn, neverShared, onlineTransport, mintInvite } from '../../kernel/src/sync/online.ts'
+import { joinFromDoc, startSharing, stopSharing, switchOff, sharingOn, neverShared, onlineTransport, mintInvite } from '../../kernel/src/sync/online.ts'
 import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale, setLocale, localeChoices } from './i18n.ts'
@@ -216,11 +216,12 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     if (sharingOn(store) && session.shareEligible() && !onlineTransport()) joinFromDoc(session, store)
     watchTransport()
   }
-  /** The switch may have been turned from outside, by another tab: join, or
-   *  let go of the relay, as it says now. */
+  /** Join, or let go of the relay, as the switch says now. This only follows it:
+   *  nobody pressed Stop here, so the other tabs are told nothing (switchOff, not
+   *  stopSharing). */
   const followSwitch = (): void => {
     if (session && !sharingOn(store) && onlineTransport()) {
-      stopSharing(session, store)
+      switchOff(session, store)
       watched = null
       view.refreshLive()
     }
@@ -383,23 +384,23 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
    * dialog is cancelled takes none of that back.
    */
   let inviting = false
-  /** how many times Stop was pressed here: one pressed during the dialog stands */
-  let stops = 0
   const saveInvite = async (): Promise<void> => {
     if (!session || !isOwner(store.doc)) { view.status(t('Only the copy that started this talk can make invites.')); return }
     if (inviting) return
     const off = !sharingOn(store)
     if (off && offlineEnabled()) { view.status(t('Offline mode is on in this browser.')); return }
     inviting = true
-    const stopped = stops
+    const since = Date.now()
     try {
       const copy = inviteCopy(store.doc, await mintInvite(store.doc.collab!.ownerPriv!, 'writer'))
       if (copy) await writeCopy(copy, 'invite', async () => {
-        const start = off && stops === stopped
+        // what was pressed during the dialog stands, in this tab or another, also a
+        // Stop that found this one off already
+        const start = off && !session.cancelled(since)
         if (start) await goLive()
         else tryJoin() // it was on: only the connection may be missing
         if (start && !sharingOn(store)) return t('Offline mode is on in this browser.') + ' ' + t('Not live: what you write here reaches nobody else until you start a live session.')
-        return start ? t('Live now. Send the invite copy, and save this talk too.') : t('Invite copy saved — send it to bring someone in')
+        return off && sharingOn(store) ? t('Live now. Send the invite copy, and save this talk too.') : t('Invite copy saved — send it to bring someone in')
       })
     } catch (err) {
       view.status(t('Could not save: {why}', { why: (err as Error)?.message ?? String(err) }))
@@ -442,7 +443,6 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     },
     stopLive: () => {
       if (!session) return
-      stops++
       stopSharing(session, store)
       watched = null
       view.refreshLive()
@@ -491,6 +491,12 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
 
   if (session) {
     let here = 0
+    session.onSharing((on) => {
+      if (on) tryJoin()
+      else watched = null
+      view.refreshLive()
+      view.status(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'))
+    })
     session.onPeers(() => {
       view.refreshLive()
       const n = session.peers().length

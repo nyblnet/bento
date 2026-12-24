@@ -553,6 +553,8 @@ export const PACKED: Record<string, ReadonlyArray<string | 0>> = {
   "Share": ["共有","共享","共用","Compartir","Partager","Teilen","Condividi","Compartilhar"],
   "Share a copy": ["コピーを共有","共享副本","共用副本","Compartir una copia","Partager une copie","Eine Kopie teilen","Condividi una copia","Compartilhar uma cópia"],
   "Share this drawing": ["この図面を共有","共享此绘图","共用此繪圖","Compartir este dibujo","Partager ce dessin","Diese Zeichnung teilen","Condividi questo disegno","Compartilhar este desenho"],
+  "Sharing was started in another tab of this file": ["このファイルの別のタブで共有が開始されました","已在此文件的另一个标签页中开始共享","已在此檔案的另一個分頁中開始分享","Se empezó a compartir en otra pestaña de este archivo","Le partage a été lancé dans un autre onglet de ce fichier","Das Teilen wurde in einem anderen Tab dieser Datei gestartet","La condivisione è stata avviata in un’altra scheda di questo file","O compartilhamento foi iniciado em outra aba deste arquivo"],
+  "Sharing was stopped in another tab of this file": ["このファイルの別のタブで共有が停止されました","已在此文件的另一个标签页中停止共享","已在此檔案的另一個分頁中停止分享","Se dejó de compartir en otra pestaña de este archivo","Le partage a été arrêté dans un autre onglet de ce fichier","Das Teilen wurde in einem anderen Tab dieser Datei beendet","La condivisione è stata interrotta in un’altra scheda di questo file","O compartilhamento foi encerrado em outra aba deste arquivo"],
   "Shift-click": ["Shift+クリック","Shift+点按","Shift+按一下","Shift+clic","Shift+clic","Shift+Klick","Shift+clic","Shift+clique"],
   "Shift-drag": ["Shift+ドラッグ","Shift+拖动","Shift+拖曳","Shift+arrastrar","Shift+glisser","Shift+Ziehen","Shift+trascina","Shift+arrastar"],
   "Shortcut: {key}": ["ショートカット: {key}","快捷键：{key}","快速鍵：{key}","Atajo: {key}","Raccourci : {key}","Tastenkürzel: {key}","Scorciatoia: {key}","Atalho: {key}"],

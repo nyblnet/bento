@@ -772,6 +772,8 @@ export const zhHant: Catalog = {
   "View-only copy…": "唯讀副本…",
   "Go live": "開始即時協作",
   "Stop sharing": "停止共用",
+  "Sharing was stopped in another tab of this file": "已在此檔案的另一個分頁中停止分享",
+  "Sharing was started in another tab of this file": "已在此檔案的另一個分頁中開始分享",
   "Reset access…": "重設存取權…",
   "Saves a copy to send. Whoever opens it edits this document live with you; you stay the owner and can remove them from the People list.": "儲存一個可傳送的副本。開啟它的人可以與你即時協作編輯這份文件；你仍是擁有者，並可從協作者清單中移除他們。",
   "A live viewer: follows every edit as it happens but can never change the document.": "即時檢視者：會即時跟隨每一次編輯，但永遠無法變更文件。",

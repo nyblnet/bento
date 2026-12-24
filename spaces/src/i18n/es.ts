@@ -947,6 +947,8 @@ export const es: Catalog = {
   "Stop sharing": "Dejar de compartir",
   "Stop widening every page": "Dejar de ensanchar todas las páginas",
   "Stopped sharing": "Has dejado de compartir",
+  "Sharing was stopped in another tab of this file": "Se dejó de compartir en otra pestaña de este archivo",
+  "Sharing was started in another tab of this file": "Se empezó a compartir en otra pestaña de este archivo",
   "Strikethrough": "Tachado",
   "Strikethrough — ⇧⌘S": "Tachado — ⇧⌘S",
   "Table": "Tabla",

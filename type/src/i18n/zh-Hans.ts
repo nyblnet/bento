@@ -772,6 +772,8 @@ export const zhHans: Catalog = {
   "View-only copy…": "只读副本…",
   "Go live": "开始实时协作",
   "Stop sharing": "停止共享",
+  "Sharing was stopped in another tab of this file": "已在此文件的另一个标签页中停止共享",
+  "Sharing was started in another tab of this file": "已在此文件的另一个标签页中开始共享",
   "Reset access…": "重置访问权限…",
   "Saves a copy to send. Whoever opens it edits this document live with you; you stay the owner and can remove them from the People list.": "保存一个可发送的副本。打开它的人可以与你实时协作编辑本文档；你仍是所有者，并可从协作者列表中移除他们。",
   "A live viewer: follows every edit as it happens but can never change the document.": "实时查看者：会实时跟随每一次编辑，但永远无法更改文档。",

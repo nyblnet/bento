@@ -947,6 +947,8 @@ export const ja: Catalog = {
   "Stop sharing": "共有を停止",
   "Stop widening every page": "すべてのページを広げるのをやめる",
   "Stopped sharing": "共有を停止しました",
+  "Sharing was stopped in another tab of this file": "このファイルの別のタブで共有が停止されました",
+  "Sharing was started in another tab of this file": "このファイルの別のタブで共有が開始されました",
   "Strikethrough": "取り消し線",
   "Strikethrough — ⇧⌘S": "取り消し線 — ⇧⌘S",
   "Table": "表",

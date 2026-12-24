@@ -359,7 +359,13 @@ export class View {
   }
 
   /** Repaint everything that depends on who is here or how the link is. */
-  refreshLive(): void { this.paintChrome(); this.paintPeople(); this.paintTyping() }
+  /** the open Live session dialog: gone when sharing is stopped, here or in another tab */
+  private liveDialog: { close(): void } | null = null
+  refreshLive(): void {
+    if (this.liveDialog && this.host.liveState() === 'off') { this.liveDialog.close(); this.liveDialog = null }
+    this.paintAll()
+  }
+  private paintAll(): void { this.paintChrome(); this.paintPeople(); this.paintTyping() }
 
   private wire(): void {
     const side = this.$('tkSide')
@@ -1883,7 +1889,7 @@ export class View {
     stop.type = 'button'
     const close = el('button', 'tk-btn tk-primary', t('Done'))
     close.type = 'button'
-    const d = createDialog({ title: t('Live session'), content: body, actions: [stop, invite, close] })
+    const d = this.liveDialog = createDialog({ title: t('Live session'), content: body, actions: [stop, invite, close] })
     invite.onclick = () => { d.close(); this.host.saveCopy('invite') }
     stop.onclick = () => { d.close(); this.host.stopLive() }
     close.onclick = () => d.close()
