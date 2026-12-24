@@ -21958,6 +21958,24 @@ flag did not follow, so such a tab stayed offline and saved a file that was swit
 
 Guarded by section Xd of `scripts/test-draw-editor-browser.mjs`.
 
+## 2026-12-24 — bento/draw: two people at once
+
+Measured with two tabs of one file, then fixed. What other work on draw should keep:
+
+- **A field being typed in holds the panel's repaint**, and is confirmed by Enter or by leaving it. The browser fires `change` on
+  a field that is removed with something typed in it, so that event alone never commits; the value goes only to the shape or page
+  the field was drawn for.
+- **Only the page shown being deleted may end what somebody is doing**, and then it is said. A page's own settings repaint its paper.
+- **A label is shared as it is typed**, not when it is closed: letters get their ids from the sync engine, which finds what changed
+  since it last looked as one run, so a second place typed in is sent apart. The remaining comparison of texts is in undo, whose
+  history keeps texts: a label is taken back letter by letter, and among equal letters it cannot tell whose is whose.
+- **Words outlive what they were typed in.** Its shape deleted, a label being typed goes on as free text where the shape was; its
+  page deleted, on the page now open. Free text, not a new copy of the shape: the shape was deleted on purpose.
+- **Undo takes away only what is still as the step left it.** A shape, page or comment somebody else has worked on since stays, and
+  that is said; what they deleted does not come back by undo or redo; of an order, only what the step moved goes back.
+
+Guarded by sections AR to AV of `scripts/test-draw-editor-browser.mjs` and by `scripts/test-draw-sync.ts` (4 and 7).
+
 ## 2026-12-21 — bento/mail: a year of mail in one file (proposed, needs maintainer; unreleased)
 
 Design and measurements in `docs/mail-large-mailboxes.md`, numbers from

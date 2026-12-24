@@ -68,6 +68,19 @@
 //      socket. Shared in one tab, every tab of that file is live and saves a
 //      shared file, and a copy of it joins from another machine. Mutant: in
 //      live.ts keep `armed` as a flag of its own, or drop tellTabs().
+//   AR to AV. TWO PEOPLE AT ONCE, two tabs of one saved file. AR: a number or a
+//      name being typed in the Format panel, or in a page's tab, is neither
+//      taken nor lost when somebody else edits (typed or composed); Escape
+//      shows the present value; its shape or page deleted, no other takes it.
+//      AS: somebody renaming or recolouring the page, or adding, moving and
+//      deleting others, ends no stroke, eraser, lasso, open picker or keyboard
+//      connection; the page itself deleted ends it with a sentence. AT: both
+//      type in one label, at several places and among equal letters: every
+//      letter once, live, the caret where it was, one undo step, undo taking
+//      back only one's own; a composed word is whole. AU: the shape or the page
+//      typed in is deleted: the words go on, as free text or as a comment, with
+//      a sentence, one undo step. AV: undo and redo leave the other's work.
+//      (The orders and mixtures of undo are in scripts/test-draw-sync.ts.)
 //   AQ. THE WHOLE BUILD (integration). What an audit of every branch together
 //      found: presets inside the panel, one bar row at 1024 px, undo and a page
 //      turn putting back a drag, Shift holding an axis off the grid, Save and
@@ -662,6 +675,14 @@
 //      not stop the keys at the picker (an arrow key also nudges the source);
 //      drop the cut/paste and Alt/Ctrl+Left/Right preventDefault line in
 //      DropPicker.onKey (a paste lands under the open picker) -> AN goes red.
+//  AR. in format.ts paint(), do not wait for `typing`; or in textField, take
+//      the value without asking isConnected and stillFor -> AR goes red.
+//  AS. in canvas.ts onRemote, rebuild on `c.look` -> AS goes red.
+//  AT. in canvas.ts editText, do not send on beforeinput (two places are then
+//      one run); or in takeLabel, always use rebaseText -> AT goes red.
+//  AU. return at once from canvas.ts keepWords -> AU goes red.
+//  AV. in store.ts travel, always delete what the step made -> AV goes red,
+//      and so does test-draw-sync.ts.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { GOLDEN } from './lib/draw-golden.mjs'
@@ -4554,7 +4575,8 @@ try {
       b.select([])
       // every change from here on, as the page stood after it
       window.__hist = []
-      b.store.on('doc', () => window.__hist.push(JSON.stringify(b.store.page.shapes)))
+      // (a letter typed is announced too, and is no change of its own)
+      b.store.on('doc', () => b.store.lastChange.typing || window.__hist.push(JSON.stringify(b.store.page.shapes)))
     })
     const start = await snap()
     await p.getByRole('button', { name: 'More', exact: true }).click()
@@ -5521,12 +5543,14 @@ try {
     await a.evaluate(() => { const s = window.bento.store; s.change(() => { s.page.shapes = s.page.shapes.filter((x) => x.id !== 'receipt' && x.id !== 'done') }) })
     const goneB = await seen(b, () => !window.bento.store.page.shapes.some((x) => x.id === 'receipt'))
     await frames(b)
-    const after = await b.evaluate(() => ({ sel: [...window.bento.store.selection], edit: !!document.querySelector('.d-edit'), node: !!document.querySelector('.d-world .d-item[data-id="receipt"]') }))
-    ok(editing && goneB && !after.edit && !after.node, `a shape deleted in one tab ends a text edit on it in the other, and leaves the screen (${JSON.stringify(after)})`)
+    const after = await b.evaluate(() => ({ sel: [...window.bento.store.selection], edit: !!document.querySelector('.d-edit'), node: !!document.querySelector('.d-world .d-item[data-id="receipt"]'), real: [...window.bento.store.selection].every((id) => window.bento.store.page.shapes.some((x) => x.id === id && x.kind === 'text')) }))
+    ok(editing && goneB && after.edit && !after.node, `a shape deleted in one tab leaves the other's screen, and what is being typed in it goes on (section AU: as free text) (${JSON.stringify(after)})`)
     await b.keyboard.press('Escape')
     await frames(b)
     const back = await b.evaluate(() => window.bento.store.page.shapes.some((x) => x.id === 'receipt' || x.id === 'done'))
-    ok(!back && after.sel.length === 0, 'nothing selected is left that does not exist, and nothing comes back')
+    ok(!back && after.sel.length === 1 && after.real, 'nothing selected is left that does not exist, and nothing deleted comes back')
+    await b.evaluate(() => window.bento.store.undo()) // the words kept, away again
+    await frames(b)
 
     // a page deleted under the reader
     await a.evaluate(() => { const s = window.bento.store; s.changeDoc(() => { s.doc.pages.push({ id: 'p-x', name: 'Second', shapes: [{ id: 'q', kind: 'rect', x: 0, y: 0, w: 80, h: 40 }] }) }) })
@@ -8649,6 +8673,13 @@ try {
       await B.keyboard.press('Escape'); await settle(w)
       const ime = await textAt(A)
       ok(during !== null && await same(w) && ime.includes('nihon') && ime.includes('gogo') && ime.length === 'one twonihongogoQQRR'.length && ime.endsWith('one twoQR'), `composed while they type at both ends: each word whole, once ("${ime}")`)
+
+      // which of several equal letters: by what it is, not by how the label reads
+      await byA(w, (g) => { g.shapes[0].text = 'aaaa' })
+      await openLabel(B, 'b1'); await B.keyboard.press('Control+Home'); for (let i = 0; i < 3; i++) await B.keyboard.press('ArrowRight')
+      await compose(B, ['ZZ'], async () => { for (const v of ['aaxaa', 'aaaxaa', 'aaaaa']) await byA(w, (g, v) => { g.shapes[0].text = v }, v) })
+      await B.keyboard.press('Escape'); await settle(w)
+      ok(await textAt(A) === 'aaaaZZa', `a word composed after the third "a", while they put one before it, is still after that one ("${await textAt(A)}")`)
       await ctx.close()
     }
     quiet()
