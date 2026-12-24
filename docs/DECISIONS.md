@@ -23435,3 +23435,9 @@ letters typed next were lost, silently. scripts/test-spaces-remote-edit-browser.
   still last-writer-wins: that needs the kernel.
 - **Not changed, and worth knowing:** a typing run is sent when it pauses for 0.6 s (store.ts `runEdit`), so somebody
   who types without stopping is seen all at once.
+- **Undo takes back a step whole, or refuses it with a sentence.** A step stays a snapshot of a page or the space, and what
+  collaborators changed since is made again in it on the way back: text by a three-way merge, a table cell by cell. Where
+  they changed the very thing the step would change back (one value, a line or a page I made that they wrote in), the
+  step is refused, counts as part of the document for the steps before it, and is gone from the list. Redo is the same.
+  Slides leaves out the clashing value and does the rest (`undodelta.ts`); a half-done undo was judged harder to
+  understand than a refused one.

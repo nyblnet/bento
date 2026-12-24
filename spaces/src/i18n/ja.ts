@@ -796,6 +796,7 @@ export const ja: Catalog = {
   "Someone deleted the page you were on.": "開いていたページはほかの人に削除されました。",
   "Someone moved the line you were in to another page.": "カーソルのあった行はほかの人が別のページに移動しました。",
   "Someone deleted this line. What you wrote in it is kept as a new line.": "この行はほかの人に削除されました。あなたが書いた部分は新しい行として残しました。",
+  "Someone has changed this since, so it was left as it is.": "その後ほかの人が変更したため、そのままにしました。",
   "Save this file too, so it is live the next time you open it.": "次に開いたときもライブになるよう、このファイルも保存してください。",
   "Not loaded — opening it would tell that site you opened this space.": "未読み込み — 読み込むと、このスペースを開いたことがそのサイトに伝わります。",
   "Not sharing yet — click to start a live session": "まだ共有していません — クリックしてライブセッションを開始",

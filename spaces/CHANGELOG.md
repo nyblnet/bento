@@ -23,6 +23,13 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 - **If somebody deletes the line you are writing in, what you wrote stays**, as a
   new line in the same place, and you are told. If they split it, join it to
   another or move it, your cursor goes with your words.
+- **Undo takes back only what you did.** ⌘Z used to take back what other people
+  had written on the page since, too. If somebody has changed the same thing
+  since, it is left as it is and you are told.
+- **The file is about 143 KB smaller.** The app inside each space is packed more
+  tightly: an empty space is 627 KB instead of 770 KB. Opening takes a little
+  longer (about a tenth of a second). Spaces saved before this open
+  and update as they always did.
 - **After switching the interface language, a shortcut does its work once.**
   ⌥⌘N made two pages, `[` did nothing and a dropped file was imported twice,
   until the file was opened again.

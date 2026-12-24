@@ -796,6 +796,7 @@ export const zh_Hant: Catalog = {
   "Someone deleted the page you were on.": "有人刪除了你所在的頁面。",
   "Someone moved the line you were in to another page.": "有人把你所在的那一行移到了另一個頁面。",
   "Someone deleted this line. What you wrote in it is kept as a new line.": "有人刪除了這一行。你在其中寫的內容已保留為新的一行。",
+  "Someone has changed this since, so it was left as it is.": "之後有人改動過這裡，因此保持原樣。",
   "Save this file too, so it is live the next time you open it.": "請同時儲存此檔案，這樣下次開啟時仍會即時連線。",
   "Not loaded — opening it would tell that site you opened this space.": "未載入 — 載入會讓該網站知道你開啟了這個空間。",
   "Not sharing yet — click to start a live session": "尚未共享 — 點擊開始即時協作",

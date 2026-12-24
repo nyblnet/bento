@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-// Where a caret goes when somebody else edits the line.
+// Where a caret goes when somebody else edits the line, and what undo takes back.
 //
 //   node scripts/test-spaces.mjs remote-text
 //
@@ -11,11 +11,15 @@
 //      engine: two copies edit one line at random, every letter unlike every
 //      other, and the caret must stay beside its own letter, or beside the
 //      nearest one left of it when that letter is deleted;
-//   2. two, three and four people in one table, which travels as one value:
-//      edits crossing at random, and every letter of all on every side;
-//   3. planted: a caret kept by NUMBER fails these rows.
+//   2. a change of theirs made again in an undo step's text: all of what they
+//      typed is in it, and nothing of mine that they did not delete is lost;
+//   3. undo through the Store with a collaborator's changes in between, against
+//      the document as it would be had I never taken the step;
+//   4. planted: a caret kept by NUMBER, and an undo that puts back its snapshot,
+//      both fail these rows.
 import { SyncState, elKey } from '../spaces/src/sync/crdt.ts'
-import type { SpacesDoc } from '../spaces/src/model.ts'
+import { Store } from '../spaces/src/store.ts'
+import type { Block, SpacesDoc } from '../spaces/src/model.ts'
 
 let checks = 0, failures = 0
 const ok = (c: unknown, m: string): void => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
@@ -32,9 +36,10 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 // caught, so that a tree from before this existed says so in a row
 const arrival = await import('../spaces/src/arrival.ts').catch(() => null)
 const text = await import('../spaces/src/remotetext.ts').catch(() => null)
-if (!arrival || !text) { ok(false, 'spaces keeps a caret by letter'); process.exit(1) }
+if (!arrival || !text) { ok(false, 'spaces keeps a caret by letter, and undoes only its own steps'); process.exit(1) }
+const { capture, compare } = arrival
 const { TableWatch } = (await import('../spaces/src/tablewatch.ts').catch(() => null))!
-const { htmlUnits, letterBefore, moveUnit, unitAfter, unitsOf, writtenSince } = text
+const { htmlUnits, letterBefore, moveUnit, rebaseGrid, rebaseText, unitAfter, unitsOf, writtenSince } = text
 
 console.log('\nunits\n')
 ok(unitsOf('<b>') === 0 && unitsOf('<br>') === 1 && unitsOf('&amp;') === 1 && unitsOf('&#x1f600;') === 2 && unitsOf('a') === 1, 'a tag is nothing, a <br> and an entity one, an astral entity two')
@@ -86,6 +91,37 @@ console.log('\na caret kept by letter, through the engine\n')
 }
 
 ok(JSON.stringify(writtenSince([{ id: 's3.me.0', t: 'a' }, { id: '9.me.0', t: 'b' }, { id: '9.you.0', t: 'c' }, { id: '4.me.0', t: 'd' }, { id: '10.me.0', t: 'e', d: 1 }, { id: '11.me.0', t: 'f' }], 'me', 5, '9.you.0')) === '{"html":"bf","before":1}', 'what I wrote since: not what the line started with, not theirs, not older, not what I took out again')
+
+console.log('\ntheir change made again in my step\n')
+{
+  let lost = 0, dropped = 0
+  for (let k = 0; k < 4000; k++) {
+    const mine = Array.from({ length: rnd(14) }, letter)
+    const before = [...mine]
+    before.splice(rnd(before.length + 1), rnd(4), ...Array.from({ length: rnd(5) }, letter))
+    const after = [...before]
+    const typed = Array.from({ length: rnd(4) }, letter)
+    const gone = after.splice(rnd(after.length + 1), rnd(3), ...typed)
+    const out = rebaseText(before.join(''), after.join(''), mine.join(''))
+    if (!out.includes(typed.join(''))) lost++
+    if (mine.some((c) => !gone.includes(c) && !out.includes(c))) dropped++
+  }
+  ok(lost === 0, `4,000 random changes: everything they typed is in it (${lost} not)`)
+  ok(dropped === 0, `and nothing of mine they left alone is missing (${dropped})`)
+  ok(rebaseText('Bravo: mine', 'Theirs. Bravo: mine', 'Bravo: ') === 'Theirs. Bravo: ', 'words put in front of a line whose end I take back')
+  ok(rebaseText('a <b>bold</b> x', 'a <b>bold</b> xy', 'a bold x') === 'a bold xy', 'a mark I take off, a letter they add')
+}
+
+{
+  const line = 'pick these words out', bold = `<b>${line}</b>`
+  let now = bold, step = line
+  for (const c of 'HELLO') { const next = now.replace(/(these[A-Z]*)/, `$1${c}`); step = rebaseText(now, next, step); now = next }
+  ok(step === 'pick theseHELLO words out', `letters arriving one at a time under a mark I take off: in place, in order (${step})`)
+  ok(rebaseText(bold, bold.replace(' out', ''), line) === 'pick these words', 'and what they delete stays deleted')
+  let w = 'one two', m = 'one '
+  for (const c of '123') { const next = w.replace(/w([0-9]*)/, `w$1${c}`); m = rebaseText(w, next, m); w = next }
+  ok(m === 'one 123', `inside a word I take back, theirs stay in order (${m})`)
+}
 
 console.log('\na table, which travels whole\n')
 {
@@ -161,8 +197,124 @@ console.log('\na table, which travels whole\n')
     const q = sim(n)
     ok(!q.lost && !q.rows && !q.apart && q.edits < 60, `${n} people in one table, 250 random crossings: every letter, every row once, the same everywhere, and then quiet (${JSON.stringify(q)})`)
   }
-
+  ok(S(rebaseGrid(g('a1,b/c,d'), g('a1,b/n,n/c,dX'), g('a,b/c,d'))) === S(g('a,b/n,n/c,dX')), 'my cell taken back under a row and a letter of theirs')
 }
 
+console.log('\nundo with somebody else in the space\n')
+{
+  type Move = (d: SpacesDoc) => void
+  const theirs: Array<[string, Move]> = [
+    ['a line of text', (d) => { d.pages[0].blocks.find((b) => b.id === 'c')!.html += ' more' }],
+    ['a new line', (d) => { d.pages[0].blocks.push({ id: 'new' + rnd(1e6), type: 'p', html: 'theirs' } as Block) }],
+    ['a deleted line', (d) => { d.pages[0].blocks = d.pages[0].blocks.filter((b) => b.id !== 'e') }],
+    ['a page title', (d) => { d.pages[0].title += '!' }],
+    ['another page', (d) => { d.pages[1].blocks[0].html += '?' }],
+    ['a new page', (d) => { d.pages.push({ id: 'pg' + rnd(1e6), title: 'New', blocks: [] } as never) }],
+    ['the look', (d) => { (d as unknown as { design: unknown }).design = { name: 'ink' + rnd(9) } }],
+  ]
+  const steps: Array<[string, (s: Store) => void]> = [
+    ['typing', (s) => { for (const c of 'xyz') s.runEdit('b', () => { s.block('b')!.html += c }) }],
+    ['a structural step', (s) => s.commit(() => { s.page!.blocks.splice(1, 0, { id: 'mine', type: 'p', html: 'mine' } as Block) })],
+    ['a page of mine', (s) => s.commit(() => { s.doc.pages.push({ id: 'mp', title: 'Mine', blocks: [] } as never) })],
+  ]
+  const land = (s: Store, m: Move): void => {
+    const cap = capture(s.doc, null)
+    m(s.doc)
+    s.reindex()
+    s.noteArrival(compare(cap, s.doc), cap)
+    s.emit('remote')
+  }
+  const view = (d: SpacesDoc): string => { const { modified: _m, collab: _c, ...r } = d as unknown as Record<string, unknown>; return JSON.stringify(r) }
+  let bad: string[] = [], redo: string[] = [], naive = 0
+  for (const [mine, step] of steps) for (const [t1, m1] of theirs) for (const [t2, m2] of theirs) {
+    const at = seed
+    const s = new Store(doc('first')), plain = doc('first')
+    step(s); s.endRun()
+    const withMine = clone(s.doc)
+    seed = at; land(s, m1); land(s, m2)
+    seed = at; m1(plain); m2(plain)
+    seed = at; m1(withMine); m2(withMine)
+    s.undo()
+    if (view(s.doc) !== view(plain)) bad.push(`${mine} / ${t1}, ${t2}`)
+    if (view(s.doc) !== view(doc('first'))) naive++
+    s.redo()
+    if (view(s.doc) !== view(withMine)) redo.push(`${mine} / ${t1}, ${t2}`)
+  }
+  ok(!bad.length, `my step undone with two changes of theirs after it, 147 ways: the space as if I had never taken it (${bad.length} not${bad.length ? ': ' + bad.slice(0, 3).join('; ') : ''})`)
+  ok(!redo.length, `and redone: mine and theirs (${redo.length} not${redo.length ? ': ' + redo.slice(0, 3).join('; ') : ''})`)
+  ok(naive === 147, `planted: putting the snapshot back loses theirs (${naive} of 147)`)
+
+  // two steps of mine with letters of theirs before, between and after
+  const s = new Store(doc('one'))
+  const type = (w: string): void => { for (const c of w) s.runEdit('b', () => { s.block('b')!.html += c }); s.endRun() }
+  const them = (w: string): void => { for (const c of w) land(s, (d) => { d.pages[0].blocks[0].html = c + d.pages[0].blocks[0].html }) }
+  type(' two'); them('ab'); type(' three'); them('cd')
+  ok(s.block('b')!.html === 'dcbaone two three', 'two steps in one line, with theirs around them')
+  s.undo(); ok(s.block('b')!.html === 'dcbaone two', 'the second goes')
+  s.undo(); ok(s.block('b')!.html === 'dcbaone', 'then the first')
+  s.redo(); s.redo(); ok(s.block('b')!.html === 'dcbaone two three', 'and both come back')
+
+  // what I made and they have written in stays
+  const k = new Store(doc('one'))
+  k.commit(() => { k.page!.blocks.push({ id: 'made', type: 'p', html: 'I made this' } as Block) })
+  land(k, (d) => { d.pages[0].blocks.find((b) => b.id === 'made')!.html += ' and I wrote here' })
+  k.undo()
+  ok(k.block('made')?.html === 'I made this and I wrote here', 'a line I made that somebody wrote in since stays when I undo making it')
+
+  // whole, or refused and said
+  const say = (s: Store): (() => number) => { let n = 0; s.onRefused = () => { n++ }; return () => n }
+  const both = new Store(doc('one'))
+  const told = say(both)
+  both.commit(() => { both.page!.blocks[1].html = 'older step' })
+  both.commit(() => { const b = both.page!.blocks[0] as Block & { done?: boolean; tone?: string }; b.done = true; b.tone = 'tip' })
+  both.commit(() => { both.doc.pages.push({ id: 'mine', title: 'Mine', blocks: [{ id: 'mb', type: 'p', html: 'x' }] } as never) })
+  land(both, (d) => { d.pages.find((p) => p.id === 'mine')!.blocks[0].html += ' theirs' })
+  land(both, (d) => { (d.pages[0].blocks[0] as Block & { tone?: string }).tone = 'warning' })
+  land(both, (d) => { d.pages[0].blocks[2].html += ' and theirs' })
+  both.undo()
+  ok(told() === 1 && both.block('mb')?.html === 'x theirs', 'a page I made and they wrote on: refused, and said')
+  both.undo()
+  const b0 = both.page!.blocks[0] as Block & { done?: boolean; tone?: string }
+  ok(told() === 2 && b0.done === true && b0.tone === 'warning', 'two values in one step, one of them changed by them: neither moves')
+  both.undo()
+  ok(told() === 2 && both.page!.blocks[1].html === 'second' && both.block('mb')?.html === 'x theirs' && b0.tone === 'warning' && (both.page!.blocks[0] as { done?: boolean }).done === true && both.page!.blocks[2].html === 'third and theirs', 'the step before them is still undone, and only that')
+  both.redo()
+  ok(both.page!.blocks[1].html === 'older step' && both.block('mb')?.html === 'x theirs', 'and redone')
+
+  const r2 = new Store(doc('one')), told2 = say(r2)
+  r2.commit(() => { r2.page!.blocks.splice(1, 1) }) // I delete a line
+  r2.undo()
+  land(r2, (d) => { d.pages[0].blocks.find((b) => b.id === 'c')!.html += ' theirs' })
+  r2.redo()
+  ok(told2() === 1 && r2.block('c')?.html === 'second theirs', 'a redo that would delete what they have written is refused too')
+
+  const gone = new Store(doc('one')), told3 = say(gone)
+  for (const c of 'abc') gone.runEdit('b', () => { gone.block('b')!.html += c })
+  gone.endRun()
+  land(gone, (d) => { d.pages[0].blocks.shift() })
+  gone.undo()
+  ok(told3() === 1 && !gone.block('b'), 'typing in a line they have deleted: nothing left to take back, and it is said')
+
+  // what is put right at once was never theirs: it is not in what undo makes again
+  const right = new Store(doc('one'))
+  right.on('remote', () => { right.block('c')!.html = 'second, mine'; right.mended = true })
+  right.commit(() => { right.block('c')!.html = 'second, mine' }, { scope: 'page' })
+  for (const c of 'abc') right.runEdit('b', () => { right.block('b')!.html += c })
+  right.endRun()
+  land(right, (d) => { d.pages[0].blocks[1].html = 'second'; d.pages[0].blocks[2].html = 'third, theirs' })
+  right.undo()
+  ok(right.block('b')!.html === 'one' && right.block('c')!.html === 'second, mine' && right.block('e')!.html === 'third, theirs', 'undoing one line leaves alone what was put right in another')
+
+  // a step on a page I have left is redone on that page
+  const away = new Store(doc('one'))
+  for (const c of 'abc') away.runEdit('b', () => { away.block('b')!.html += c })
+  away.endRun(); away.goToPage('q', { push: false }); away.undo(); away.redo()
+  ok(away.block('b')!.html === 'oneabc', 'undone from another page, a step redoes the page it was made on')
+  // a long typing run of theirs is one entry, not one per letter
+  const l = new Store(doc('one'))
+  l.commit(() => { l.page!.title = 'T' })
+  for (let i = 0; i < 500; i++) land(l, (d) => { d.pages[0].blocks[1].html += 'z' })
+  ok((l as unknown as { sinceUndo: { items: unknown[] } }).sinceUndo.items.length === 1, 'five hundred letters of theirs in one line are kept as one change')
+}
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

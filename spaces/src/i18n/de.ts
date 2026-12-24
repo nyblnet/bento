@@ -796,6 +796,7 @@ export const de: Catalog = {
   "Someone deleted the page you were on.": "Jemand hat die Seite gelöscht, auf der du warst.",
   "Someone moved the line you were in to another page.": "Jemand hat die Zeile, in der du warst, auf eine andere Seite verschoben.",
   "Someone deleted this line. What you wrote in it is kept as a new line.": "Jemand hat diese Zeile gelöscht. Was du darin geschrieben hast, bleibt als neue Zeile erhalten.",
+  "Someone has changed this since, so it was left as it is.": "Jemand hat das inzwischen geändert, deshalb bleibt es, wie es ist.",
   "Save this file too, so it is live the next time you open it.": "Speichern Sie auch diese Datei, damit sie beim nächsten Öffnen live ist.",
   "Not loaded — opening it would tell that site you opened this space.": "Nicht geladen — beim Laden erfährt diese Website, dass du diesen Space geöffnet hast.",
   "Not sharing yet — click to start a live session": "Noch nicht geteilt — zum Starten einer Live-Sitzung klicken",

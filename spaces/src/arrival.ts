@@ -4,15 +4,16 @@
 //
 // The sync engine writes a collaborator's edit straight into the document and
 // says only "something moved". Two things here need to know what: the page on
-// screen, to redraw those blocks and no others (remotepaint.ts), and a table
-// two people are in (tablewatch.ts).
+// screen, to redraw those blocks and no others (remotepaint.ts), and undo, so
+// that taking back my step does not take back theirs (store.ts).
 //
 // So the pages an edit names, and the page in view, are captured before it is
 // applied and compared after.
 
-import type { Page, SpacesDoc } from './model.ts'
+import { tableOf, writeTable, type Block, type Page, type SpacesDoc } from './model.ts'
 import { DOC_MAPS } from './docmaps.ts'
 import { SPACES_FIELDS } from './docclass.ts'
+import { rebaseGrid, rebaseText } from './remotetext.ts'
 
 type Rec = Record<string, unknown>
 
@@ -130,4 +131,149 @@ export function compare(cap: Capture, doc: SpacesDoc): Arrival {
 export const nothing = (a: Arrival): boolean =>
   !a.pages.length && !a.added.length && !a.gone.length && !a.order && !a.doc.length
 
+// ---- undo ------------------------------------------------------------------
+
+/** `items` in the order `after` gives the ids it knows; the others stay behind what they followed. */
+function reorder<T extends { id: string }>(items: T[], after: string[]): T[] {
+  const at = new Map(after.map((id, i) => [id, i]))
+  const known = items.filter((x) => at.has(x.id)).sort((x, y) => at.get(x.id)! - at.get(y.id)!)
+  let i = 0
+  return items.map((x) => (at.has(x.id) ? known[i++] : x))
+}
+
+const insertAfter = <T extends { id: string }>(items: T[], item: T, prev: string | undefined): void => {
+  const at = prev === undefined ? -1 : items.findIndex((x) => x.id === prev)
+  items.splice(prev === undefined ? 0 : at < 0 ? items.length : at + 1, 0, item)
+}
+
+const set = (o: Rec, k: string, v: unknown): void => { if (v === undefined) delete o[k]; else o[k] = v }
+
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+
+/** One value of theirs into a step's version. Two edits of one text are merged;
+ *  of anything else there can be only one, and it is theirs. False when that
+ *  means the step cannot be done as it was meant: both changed this value. */
+const take = (o: Rec, k: string, before: unknown, after: unknown, text = false): boolean => {
+  const mine = o[k]
+  if (text && typeof before === 'string' && typeof after === 'string' && typeof mine === 'string') { o[k] = rebaseText(before, after, mine); return true }
+  const clash = !same(mine, before) && !same(mine, after)
+  set(o, k, after === undefined ? after : structuredClone(after))
+  return !clash
+}
+
+/** Make a collaborator's change to one page in a step's copy of that page.
+ *  False when the step and the change cannot both be had whole. */
+export function replayPage(page: Page, ch: PageChange): boolean {
+  let whole = true
+  for (const [k, before, after] of ch.head) {
+    whole = take(page as unknown as Rec, k, before, after, k === 'title') && whole
+  }
+  for (const b of ch.blocks) {
+    const at = page.blocks.findIndex((x) => x.id === b.id)
+    if (b.after === undefined) { if (at >= 0) page.blocks.splice(at, 1); continue }
+    const after = JSON.parse(b.after) as Rec
+    if (at < 0) {
+      // new — or one my step made that they have written in since: taking the
+      // step back would take their words too
+      if (b.before !== undefined) whole = false
+      insertAfter(page.blocks, after as unknown as Block, b.prev)
+      continue
+    }
+    if (b.before === undefined) { page.blocks[at] = after as unknown as Block; continue }
+    const before = JSON.parse(b.before) as Rec
+    const mine = page.blocks[at] as unknown as Rec
+    // a table is one value, and two people in it are in two cells of it
+    const table = mine.type === 'table' && !same(before.rows, after.rows)
+    if (table) {
+      const T = (x: Rec) => tableOf(x as unknown as Block)
+      const rows = rebaseGrid(T(before).rows, T(after).rows, T(mine).rows)
+      if (!rows && !same(mine.rows, before.rows)) whole = false
+      const at = T(after)
+      for (const k of ['cols', 'colAlign', 'header']) if (same(before[k], after[k]) && at.w === T(mine).w) (at as unknown as Rec)[k] = (T(mine) as unknown as Rec)[k]
+      writeTable(mine as unknown as Block, { ...at, rows: rows ?? at.rows })
+    }
+    for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      if (table && (k === 'rows' || k === 'html' || k === 'cols' || k === 'colAlign' || k === 'header')) continue
+      if (!same(before[k], after[k])) whole = take(mine, k, before[k], after[k], k === 'html') && whole
+    }
+  }
+  if (ch.order) page.blocks = reorder(page.blocks, ch.order)
+  return whole
+}
+
+/** …and in a step's copy of the whole document. */
+export function replayDoc(doc: SpacesDoc, a: Arrival): boolean {
+  let whole = true
+  const gone = new Set(a.gone)
+  if (gone.size) doc.pages = doc.pages.filter((p) => !gone.has(p.id))
+  for (const x of a.added) if (!doc.pages.some((p) => p.id === x.id)) insertAfter(doc.pages, JSON.parse(x.json) as Page, x.prev)
+  for (const ch of a.pages) {
+    const p = doc.pages.find((x) => x.id === ch.id)
+    // a page my step made, that they have written on since
+    if (!p) { if (!gone.has(ch.id)) whole = false; continue }
+    whole = replayPage(p, ch) && whole
+  }
+  if (a.order) doc.pages = reorder(doc.pages, a.order)
+  for (const [key, before, after] of a.doc) {
+    const [k, entry] = key.split('\u001f')
+    if (k === 'assets' || k === 'blobs') continue // a step carries no pictures (store.ts snapshot)
+    let o = doc as unknown as Rec
+    if (entry !== undefined) o = (o[k] && typeof o[k] === 'object' ? o[k] : (o[k] = {})) as Rec
+    whole = take(o, entry ?? k, before, after) && whole
+  }
+  return whole
+}
+
+/**
+ * The log undo reads: what arrived since each step. A colleague typing a
+ * paragraph arrives a letter at a time, and the letters of one block follow
+ * each other here as one change — until a step of mine is taken between them
+ * (`seal`), which has seen the first half and not the second.
+ */
+export class ArrivalLog {
+  items: Arrival[] = []
+  /** items dropped from the front, so a step's position stays true */
+  private from = 0
+  private sealed = true
+
+  get at(): number { this.sealed = true; return this.from + this.items.length }
+
+  push(a: Arrival): void {
+    if (nothing(a)) return
+    const last = this.items[this.items.length - 1]
+    const x = !this.sealed && last ? joined(last, a) : null
+    if (x) this.items[this.items.length - 1] = x
+    else this.items.push(a)
+    this.sealed = false
+  }
+  since(at: number): Arrival[] { return this.items.slice(Math.max(0, at - this.from)) }
+  /**
+   * A step that could not be taken back is part of the document from now on:
+   * for the steps before it, it is one more change they did not make. `whole`
+   * is everything from that step's state to now — of page `only`, for a step
+   * of one page — and stands for what was logged since.
+   */
+  settle(at: number, whole: Arrival, only?: string): void {
+    const rest = only === undefined ? [] : this.since(at).map((a) => ({ ...a, pages: a.pages.filter((p) => p.id !== only) })).filter((a) => !nothing(a))
+    this.items.splice(Math.max(0, at - this.from), this.items.length, ...rest)
+    if (!nothing(whole)) this.items.push(whole)
+    this.sealed = true
+  }
+  clear(): void { this.from += this.items.length; this.items = [] }
+  /** nothing before `at` will be asked for again */
+  trim(at: number): void {
+    const n = at - this.from
+    if (n > 0) { this.items.splice(0, n); this.from = at }
+  }
+}
+
+/** Two changes to the text of the same one block, the second on top of the first. */
+function joined(a: Arrival, b: Arrival): Arrival | null {
+  const one = (x: Arrival): BlockChange | null =>
+    x.pages.length === 1 && !x.added.length && !x.gone.length && !x.order && !x.doc.length &&
+    !x.pages[0].head.length && !x.pages[0].order && x.pages[0].blocks.length === 1 ? x.pages[0].blocks[0] : null
+  const p = one(a), q = one(b)
+  if (!p || !q || p.id !== q.id || a.pages[0].id !== b.pages[0].id) return null
+  if (p.before === undefined || p.after === undefined || q.after === undefined || p.after !== q.before) return null
+  return { ...a, pages: [{ ...a.pages[0], blocks: [{ id: p.id, before: p.before, after: q.after }] }] }
+}

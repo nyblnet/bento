@@ -246,7 +246,7 @@ jobs:
       - name: Two people on one page, every row (spaces, Chromium)
         # The rest: an input method composing, the / and @ menus, table cells,
         # code, a title, footnotes, find, selections, comments, a line deleted
-        # or moved under the caret; 160 random edits after each of which
+        # or moved under the caret, undo; 160 random edits after each of which
         # the patched page equals one drawn whole; and at 2,000 blocks a letter
         # that arrives costs no more than one typed here.
         run: node scripts/test-spaces-remote-edit-browser.mjs --full --fuzz --long

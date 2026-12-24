@@ -114,6 +114,35 @@ export function matchTokens(a: readonly string[], b: readonly string[]): Int32Ar
   return map
 }
 
+/**
+ * Make the change `before` → `after` in `mine`, a third version of the same
+ * text. Used on an undo step: `mine` is the text as the step will put it back,
+ * and what somebody else did to it since has to be done to it too. What they
+ * deleted goes; what they typed goes after the last letter before it that this
+ * version still has; everything else of `mine` stays where it is.
+ */
+export function rebaseText(before: string, after: string, mine: string): string {
+  if (mine === before) return after
+  if (before === after) return mine
+  const b = tokenize(before), a = tokenize(after), m = tokenize(mine)
+  const inAfter = matchTokens(b, a), inMine = matchTokens(b, m)
+  const gone = new Set<number>()
+  inAfter.forEach((to, i) => { if (to < 0 && inMine[i] >= 0) gone.add(inMine[i]) })
+  const old = new Map<number, number>()
+  inAfter.forEach((to, i) => { if (to >= 0) old.set(to, i) })
+  // what they typed, by the token of `mine` it follows (-1: the start)
+  const typed = new Map<number, string>()
+  let last = -1, seen = 0
+  a.forEach((tok, j) => {
+    const i = old.get(j)
+    if (i === undefined) { typed.set(last, (typed.get(last) ?? '') + tok); return }
+    for (; seen <= i; seen++) if (inMine[seen] >= 0) last = inMine[seen]
+  })
+  let out = typed.get(-1) ?? ''
+  m.forEach((tok, k) => { if (!gone.has(k)) out += tok; out += typed.get(k) ?? '' })
+  return out
+}
+
 // ---- tables ----------------------------------------------------------------
 //
 // A table travels as one value (Block.rows); where a row or a column went, for
@@ -144,4 +173,17 @@ export function alignGrids(a: Grid, b: Grid): (Align & { cells: number }) | null
   let best: (Align & { cells: number }) | null = null
   for (const al of all) { const cells = differ(a, b, al); if (!best || cells < best.cells) best = { ...al, cells } }
   return best
+}
+
+/** Make their change `before` → `after` in `mine`, cell by cell. Null when the grids cannot be laid over each other. */
+export function rebaseGrid(before: Grid, after: Grid, mine: Grid): string[][] | null {
+  if (mine.length !== before.length || mine[0]?.length !== before[0]?.length) return null
+  const al = alignGrids(before, after)
+  if (!al) return null
+  const out = after.map((r) => [...r])
+  before.forEach((row, r) => row.forEach((v, c) => {
+    const to = al.row[r], tc = al.col[c]
+    if (to >= 0 && tc >= 0) out[to][tc] = rebaseText(v, after[to][tc], mine[r][c])
+  }))
+  return out
 }

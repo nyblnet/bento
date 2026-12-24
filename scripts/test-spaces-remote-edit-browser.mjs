@@ -22,7 +22,7 @@
 //   (alone)  two people typing: seconds, in the quick check
 //   --full   everything they can be in the middle of: an input method, menus,
 //            tables, code, a title, comments, selections, a line deleted under
-//            the caret
+//            the caret, undo
 //   --fuzz   160 edits of every kind on one side; the other side's page, patched
 //            each time, is compared with the page drawn whole
 //   --long   2,000 blocks: a letter from the other side may not cost more than
@@ -180,6 +180,8 @@ try {
     for (let i = 0; i < 6; i++) { await A.keyboard.press('Backspace'); await pause(25) }
     await writing
     ok(await both(A, B, 'last', `Last line${LET.slice(0, 14)}`), 'A adds lines above and takes them away while B types')
+    await B.keyboard.press(`${MOD}+z`)
+    ok(await both(A, B, 'last', 'Last line') && await both(A, B, 'a', `Alpha:hello${DIG.slice(0, 20)}`), 'B\'s undo takes back B\'s words and none of A\'s')
     await agree(A, B, 'and both have the same page, shown as it is stored')
     ok(!A.errors.length && !B.errors.length, `no errors (${[...A.errors, ...B.errors].slice(0, 2).join(' | ')})`)
     await close()
@@ -368,7 +370,7 @@ try {
     await close()
   }
 
-  console.log('\nselected blocks, a comment\n')
+  console.log('\nselected blocks, a comment, undo\n')
   {
     const { A, B, close } = await pair()
     await sit(B, 's1'); await B.keyboard.press('Escape'); await B.keyboard.press('Shift+ArrowDown'); await B.keyboard.press('Shift+ArrowDown')
@@ -387,6 +389,43 @@ try {
     ok(await B.evaluate(() => document.querySelector('.sp-cm-pop textarea')?.value) === 'a reply', 'a comment being written')
     await B.keyboard.press('Escape')
 
+    // my undo takes back my typing, and leaves theirs
+    await sit(B, 'b'); await B.keyboard.type('mine')
+    await both(A, B, 'b', 'Bravo:mine')
+    await sit(A, 'a'); await A.keyboard.type('theirs')
+    await sit(A, 'b', 0); await A.keyboard.type('Theirs too. ')
+    ok(await both(A, B, 'b', 'Theirs too. Bravo:mine'), 'A writes in another line, and in front of what B wrote')
+    await B.keyboard.press(`${MOD}+z`)
+    ok(await both(A, B, 'b', 'Theirs too. Bravo:') && await both(A, B, 'a', 'Alpha:theirs'), 'B\'s undo takes back what B typed, and nothing of A\'s')
+    await B.keyboard.press(`${MOD}+Shift+z`)
+    await agree(A, B, 'redo is on both sides')
+    ok(await both(A, B, 'b', 'Theirs too. Bravo:mine') && await both(A, B, 'a', 'Alpha:theirs'), 'and redo puts it back')
+    // several steps of A's, B writing in the same line and in another between them; then all the way back and forth
+    const shot = () => A.evaluate(() => window.bento.doc.pages[0].blocks.map((b) => b.html ?? '').join('\n').replace(/&nbsp;/g, ' '))
+    await sit(A, 'last'); await sit(B, 'last', 0)
+    const steps = ['one ', 'two ', 'three ']
+    for (const [i, w] of steps.entries()) {
+      await A.keyboard.type(w); await pause(750) // a pause closes a typing run
+      await B.keyboard.type(`B${i} `); await pause(350)
+    }
+    await sit(B, 's2'); await B.keyboard.type(' by B'); await pause(400)
+    const full = await shot()
+    for (let i = 0; i < 6; i++) { await A.keyboard.press(`${MOD}+z`); await pause(120) }
+    await agree(A, B, 'A undoes six times')
+    const back = await shot()
+    ok(back.includes('B0 B1 B2 Last line') && back.includes('second of three! by B') && !/one |three $/m.test(back.split('B2 ')[1] ?? ''), 'all of A\'s steps are gone, and every word of B\'s is there')
+    for (let i = 0; i < 6; i++) { await A.keyboard.press(`${MOD}+Shift+z`); await pause(120) }
+    await agree(A, B, 'and redoes as often')
+    ok(await shot() === full, 'the page is what it was before the first undo')
+    // what cannot be taken back without taking B's work with it is not
+    await A.keyboard.press(`${MOD}+Alt+n`); await pause(400)
+    const pg = await A.evaluate(() => window.bento.doc.pages.at(-1).id)
+    await until(B, (id) => window.bento.doc.pages.some((p) => p.id === id), pg)
+    await B.evaluate((id) => window.bento.insertBlocks(id, null, [{ type: 'p', html: 'B wrote this here' }]), pg)
+    await until(A, (id) => window.bento.getPage(id)?.blocks.some((b) => b.html === 'B wrote this here'), pg)
+    await A.keyboard.press(`${MOD}+z`); await pause(300)
+    ok(await A.evaluate((id) => !!window.bento.getPage(id)?.blocks.some((b) => b.html === 'B wrote this here'), pg), 'a page A made, that B has written on, is not undone away')
+    ok(/changed this since/.test(await A.evaluate(() => document.querySelector('.sp-notice.sp-on')?.textContent ?? '')), 'and A is told')
     for (const p of [A, B]) await p.evaluate(() => { location.hash = '#p/pg' })
     await agree(A, B, 'and both have the same page')
     ok(!A.errors.length && !B.errors.length, `no errors (${[...A.errors, ...B.errors].slice(0, 2).join(' | ')})`)
@@ -417,6 +456,11 @@ try {
     // rows in another order are not letters gone missing
     await A.evaluate(() => { const r = window.B('tb').rows; window.bento.updateBlock('tb', { rows: [r[0], r[2], r[1]] }) })
     ok(await wait(JSON.stringify([first, ['r1c0', 'r1c1abcd'], ['n0', 'n1']])), 'rows put in another order stay in it')
+    // undo of one cell, with theirs in another
+    await cell(B, 1, 0).click(); await B.keyboard.press('End'); await B.keyboard.type('MINE'); await pause(900)
+    await cell(A, 2, 0).click(); await A.keyboard.press('End'); await A.keyboard.type('YOURS'); await pause(500)
+    await B.keyboard.press(`${MOD}+z`)
+    ok(await wait(JSON.stringify([first, ['r1c0', 'r1c1abcd'], ['n0YOURS', 'n1']])), 'undo in one cell leaves the other person\'s cell alone, and does undo')
     // the whole table goes while somebody writes in it
     await cell(B, 1, 1).click(); await B.keyboard.press('End'); await B.keyboard.type(' keep me'); await pause(400)
     await gone(A, 'tb')
@@ -442,6 +486,14 @@ try {
       const want = round === 'joined' ? got[0] === 'joined firstthen this and on' && !/then|and on/.test(got[1]) : got[0] === 'split first' && got[1].trim() === 'then' && got[2].trim() === 'this and on'
       ok(want, `a line ${round} while B writes at its end: B's words stay with it, once (${JSON.stringify(got)})`)
     }
+    // undo through formatting: letters keep their place and their order
+    await B.locator('[data-edit="sel"]').click(); await B.keyboard.press('Home'); await B.keyboard.press('Shift+End'); await B.keyboard.press(`${MOD}+b`); await pause(500)
+    const bold = await read(B, 'sel')
+    await sit(A, 'sel', 10); await A.keyboard.type('HEL'); await pause(500)
+    await sit(B, 'last'); await B.keyboard.type('!'); await pause(800)
+    await A.keyboard.type('LO'); await pause(500)
+    await B.keyboard.press(`${MOD}+z`); await pause(200); await B.keyboard.press(`${MOD}+z`)
+    ok(/strong|<b>/.test(bold) && await both(A, B, 'sel', 'pick theseHELLO words out'), 'bold undone after they typed in the bold words: every letter where it was put')
     // three people, one line, one of them behind: the letters are put back once
     const C = await A.context().newPage()
     await C.route(/^https?:/, (r) => r.abort()); await C.routeWebSocket(/.*/, (w) => { w.close() })
