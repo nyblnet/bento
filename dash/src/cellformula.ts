@@ -62,7 +62,7 @@ import {
 } from './formula.ts'
 import {
   expandRange, formatRef, isNameLike, mapNames, mapRefs, mapStructured, rewriteFormulaRefs,
-  shiftRefsForInsert, parseRef, sheetQualifiers, RANGE_CELL_MAX, REF_ERR,
+  shiftRefsForInsert, parseRef, sheetQualifiers, RANGE_CELL_MAX, REF_ERR, SHEET_COLS, SHEET_ROWS,
   type CellRef, type RangeRef, type ShiftScope,
 } from './a1.ts'
 import { bindingSpans } from './xlfn.ts'
@@ -681,8 +681,11 @@ export function bindRefs(src: string, scope: RefScope = NO_SHEETS): { expr: stri
     }
     // A WHOLE column or row (`A:A`, `1:1`) is the sheet's edge by definition,
     // not a typo, so the cap is asked of what it CLIPS to — which is what the
-    // sheet holds, and the same work as the explicit range over those cells.
-    if (!u.whole && rectSize(u.from, u.to) > RANGE_CELL_MAX) {
+    // sheet holds, and the same work as the explicit range over those cells. So is
+    // `A2:A1048576`, which is how "all of it but the heading" is written.
+    // (To both edges it is a typo still.)
+    const toEdge = Math.max(u.from.row, u.to.row) === SHEET_ROWS - 1 !== (Math.max(u.from.col, u.to.col) === SHEET_COLS - 1)
+    if (!u.whole && !toEdge && rectSize(u.from, u.to) > RANGE_CELL_MAX) {
       deps.push({ name, sheet, cells: [], tooBig: true })
       return name
     }

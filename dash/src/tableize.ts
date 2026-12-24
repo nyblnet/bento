@@ -11,7 +11,7 @@
 // replica through the ops the sync engine already has (setSheet,
 // setCanvasCells, setOverrides). Neither mutates the document it is given.
 
-import { colToLetters, formatRef, mapNames, mapRefs, quoteSheet, sameSheet, type RefUnit } from './a1.ts'
+import { SHEET_COLS, SHEET_ROWS, colToLetters, formatRef, formatSpan, mapNames, mapRefs, qualify, sameSheet, type RefUnit } from './a1.ts'
 import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, TableSheet } from './model.ts'
 import { judgePlacements, overlaps, placedOn, tableRect, hasTotals, tableRows, type Judged } from './placement.ts'
@@ -270,9 +270,8 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
     // the table's name, so running this second would shift those again.
     let out = mapRefs(src, (u: RefUnit) => {
       if (!u.sheet || !sameSheet(u.sheet, table.name)) return u.text
-      const move = (ref: RefUnit['from']) => formatRef({ ...ref, row: ref.row + anchor.r + 1, col: ref.col + anchor.c })
-      const text = u.to ? `${move(u.from)}:${move(u.to)}` : move(u.from)
-      return `${quoteSheet(hostName)}!${text}`
+      const move = (ref: RefUnit['from']) => ({ ...ref, row: ref.row + anchor.r + 1, col: ref.col + anchor.c })
+      return qualify(hostName, u.to ? formatSpan(move(u.from), inGrid(move(u.to))) : formatRef(move(u.from)), u.to?.twice)
     })
     out = mapStructured(out, (tw, spec, text) =>
       tw.toLowerCase() === table.name.toLowerCase()
@@ -441,13 +440,16 @@ function posOfKey(k: string): { row: number; col: number } {
   return { row: Number(m[2]) - 1, col: col - 1 }
 }
 
+/** A whole column (or row) of the table ends where the grid does. */
+const inGrid = (r: RefUnit['from']): RefUnit['from'] => ({ ...r, row: Math.min(r.row, SHEET_ROWS - 1), col: Math.min(r.col, SHEET_COLS - 1) })
+
 /** Shift every relative reference in a grid formula by (dRow, dCol). */
 function shiftFormula(src: string, dRow: number, dCol: number): string {
   if (!dRow && !dCol) return src
   return mapRefs(src, (u) => {
     if (u.sheet) return u.text
-    const mv = (r: RefUnit['from']) => formatRef({ ...r, row: r.absRow ? r.row : r.row + dRow, col: r.absCol ? r.col : r.col + dCol })
-    return u.to ? `${mv(u.from)}:${mv(u.to)}` : mv(u.from)
+    const mv = (r: RefUnit['from']) => ({ ...r, row: r.absRow ? r.row : r.row + dRow, col: r.absCol ? r.col : r.col + dCol })
+    return u.to ? formatSpan(mv(u.from), inGrid(mv(u.to))) : formatRef(mv(u.from))
   })
 }
 

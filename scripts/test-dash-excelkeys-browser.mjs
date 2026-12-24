@@ -22,6 +22,7 @@
 // trusted key or mouse event — never a style it wrote itself.
 // DASH_SHELL=<path> runs it against another build (the fails-on-old-code check).
 import { sampleShell } from './lib/dash-sample-shell.mjs'
+import { watchScreen } from './lib/dash-exact.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -37,6 +38,7 @@ const SHELL = process.env.DASH_SHELL
 const MOD = 'Control'
 
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
+await watchScreen(browser)
 const errors = []
 const SCRATCH = 'sheet-scratch'
 

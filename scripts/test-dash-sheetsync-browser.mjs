@@ -19,6 +19,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { watchScreen } from './lib/dash-exact.mjs'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
@@ -30,6 +31,7 @@ const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}
 
 const dir = mkdtempSync(join(tmpdir(), 'dash-sheetsync-'))
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+await watchScreen(browser)
 try {
   const ctx = await browser.newContext()
   // file:// only: the relay is never reached, the BroadcastChannel is the wire

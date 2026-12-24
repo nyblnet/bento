@@ -14,6 +14,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { watchScreen } from './lib/dash-exact.mjs'
 
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
@@ -27,6 +28,7 @@ const dir = mkdtempSync(join(tmpdir(), 'dash-ty-'))
 let made = 0
 const write = (sheets) => { const f = join(dir, `${++made}.bento.html`); writeFileSync(f, sheets ? shell.replace(BLOCK, (_, a, _b, c) => a + JSON.stringify({ format: 'bento/dash', version: 1, docId: `ty-${made}`, title: 'Typing', sheets }).replace(/</g, '\\u003c') + c) : shell); return pathToFileURL(f).href }
 const b = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+await watchScreen(b)
 const errors = []
 const PACE = { delay: 35 }
 const grid = (cells = {}, x = {}) => ({ id: 'g', name: 'Sheet1', kind: 'canvas', cells, ...x })

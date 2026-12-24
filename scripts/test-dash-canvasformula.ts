@@ -189,6 +189,10 @@ console.log('\n--- sparse ranges cost what the sheet holds ---------------------
   ok(isErr(cell(book(s), 'S', 'A2')),
     'a range far past any sheet is still refused rather than clipped into an answer — it is a typo whichever sheet it lands on')
 }
+{
+  const r = book(canvas('S', { A1: 'Costs', A2: 4, A3: 6, B1: '=SUM(A2:A1048576)' }))
+  ok(cell(r, 'S', 'B1') === 10, 'a column from its second row to the last one of the grid is all of it but the heading')
+}
 
 console.log('\n--- across sheets ------------------------------------------------')
 {

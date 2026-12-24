@@ -10,6 +10,7 @@
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { watchScreen } from './lib/dash-exact.mjs'
 
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
@@ -18,6 +19,7 @@ const model = (n) => fileURLToPath(new URL(`./fixtures/dash-models/${n}`, import
 let checks = 0, failures = 0
 const eq = (a, b, m) => { checks++; const x = JSON.stringify(a), y = JSON.stringify(b); if (x !== y) failures++; console.log(`  ${x === y ? 'ok  ' : 'FAIL'}  ${m}${x === y ? '' : `: got ${x}, wanted ${y}`}`) }
 const b = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+await watchScreen(b)
 const errors = []
 try {
   const open = async (opts = {}) => {

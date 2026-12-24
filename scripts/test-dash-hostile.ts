@@ -1,0 +1,168 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// What a peer, a relay or a file says may be anything: nothing of it may stop or change this copy.
+//
+//   node scripts/test-dash-hostile.ts            (RUNS=n SEED=n)
+//
+// One wrong edit at a time; claims of many million rows; real edits with something wrong put into them;
+// and snapshots and saved states the same way. Each time: nothing throws, nothing takes long, the edit
+// that comes after it is made, an honest colleague's edits land, and this person can type, put in a row,
+// undo, save and open the file again. (sync/check.ts holds the rules; docs/dash-collab.md §6.9d.)
+import { Person, anyStep, book, copy, dice, failed, type Any } from './lib/dash-people.ts'
+import { COLLAB, Copy } from './lib/dash-bus.ts'
+const { isSheet, maySet, rowCount, MAX_ROWS } = await import('../dash/src/sync/check.ts') as Any
+const { contentHash } = await import('../dash/src/sync/origin.ts') as Any
+let checks = 0, failures = 0
+const ok = (cond: boolean, msg: string, more?: unknown): void => { checks++; if (!cond) failures++; console.log(`  ${cond ? 'ok   ' : 'FAIL '} ${msg}${cond || more === undefined ? '' : `\n        ${typeof more === 'string' ? more : JSON.stringify(more)}`}`) }
+console.warn = () => {}
+const RUNS = Number(process.env.RUNS ?? 250), SEED = Number(process.env.SEED ?? 1)
+/** how long one thing may take here, in ms (a hang is a minute) */
+const SLOW = 1500
+
+console.log('One wrong edit at a time')
+{
+const page = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', sheets: [
+ { id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 'mine' }, B1: { f: '=SUM(A1:A3)' } } },
+ { id: 't', name: 'T', kind: 'table', columns: [{ id: 'k', name: 'K', type: 'text' }], rids: [[1, 3]], nextRid: 4, steps: [], data: { k: { enc: 'raw', v: ['a', 'b', 'c'] } } }] })
+const S = 's\u001fs', T = 's\u001ft'
+const cases: Array<[string, Any]> = [
+ ['set doc sheets=null', { op: 'set', k: 'sheets', v: null }], ['set doc sheets=[]', { op: 'set', k: 'sheets', v: [] }], ['set names=5', { op: 'set', k: 'names', v: 5 }], ['set names.x=5', { op: 'set', k: 'names.x', v: 5 }], ['set names.x=null', { op: 'set', k: 'names.x', v: null }],
+ ['set measures=5', { op: 'set', k: 'measures', v: 5 }],
+ ['sheet cells=null', { op: 'set', n: S, k: 'cells', v: null }], ['sheet id=zz', { op: 'set', n: S, k: 'id', v: 'zz' }], ['sheet kind=table', { op: 'set', n: S, k: 'kind', v: 'table' }], ['sheet name=null', { op: 'set', n: S, k: 'name', v: null }], ['sheet name=5', { op: 'set', n: S, k: 'name', v: 5 }], ['sheet name deleted', { op: 'set', n: S, k: 'name' }],
+ ['sheet lines=junk', { op: 'set', n: S, k: 'lines', v: 5 }], ['cols=junk', { op: 'set', n: S, k: 'cols', v: 5 }],
+ ['table rids=null', { op: 'set', n: T, k: 'rids', v: null }], ['table rids huge', { op: 'set', n: T, k: 'rids', v: [[1, 1e8]] }], ['table columns=null', { op: 'set', n: T, k: 'columns', v: null }], ['table data', { op: 'set', n: T, k: 'data', v: {} }],
+ ['col id', { op: 'set', n: 'c\u001ft\u001fk', k: 'id', v: 'zz' }], ['col name null', { op: 'set', n: 'c\u001ft\u001fk', k: 'name', v: null }],
+ ['merges junk', { op: 'set', n: S, k: 'merges', v: 5 }], ['rowOutline junk', { op: 'set', n: S, k: 'rowOutline', v: { hidden: 5 } }], ['rowOutline junk2', { op: 'set', n: S, k: 'rowOutline', v: { hidden: [[0, 1e15]] } }],
+ ['ins sheet cells null', { op: 'ins', n: 's\u001fz', ord: 'V', node: { id: 'z', name: 'Z', kind: 'canvas', cells: null } }], ['ins sheet id mismatch', { op: 'ins', n: 's\u001fz', ord: 'V', node: { id: 's', name: 'Z', kind: 'canvas', cells: {} } }], ['ins sheet no name', { op: 'ins', n: 's\u001fz', ord: 'V', node: { id: 'z', kind: 'canvas', cells: {} } }], ['ins sheet no kind', { op: 'ins', n: 's\u001fz', ord: 'V', node: { id: 'z', name: 'Z' } }], ['ins canvas cells of numbers', { op: 'ins', n: 's\u001fz', ord: 'V', node: { id: 'z', name: 'Z', kind: 'canvas', cells: { A1: 5, B1: null } } }],
+ ['ins table null column', { op: 'ins', n: 's\u001fz', ord: 'V', node: { id: 'z', name: 'Z', kind: 'table', rids: [[1, 1]], columns: [null], data: {} } }], ['ins table rids junk', { op: 'ins', n: 's\u001fz', ord: 'V', node: { id: 'z', name: 'Z', kind: 'table', rids: [5], columns: [], data: {} } }], ['ins table rids 1e8', { op: 'ins', n: 's\u001fz', ord: 'V', node: { id: 'z', name: 'Z', kind: 'table', rids: [[1, 1e8]], columns: [], data: {} } }],
+ ['ins column id mismatch', { op: 'ins', n: 'c\u001ft\u001fz', ord: 'V', node: { id: 'k', name: 'Z' }, enc: 'raw' }],
+ ['cell v objects', { op: 'cell', sh: 't', col: 'k', rids: [1], v: [{ a: 1 }] }], ['cell rid neg', { op: 'cell', sh: 't', col: 'k', rids: [-1], v: [1] }],
+ ['cvc junk key', { op: 'cvc', sh: 's', keys: ['junk!!'], v: [{ v: 1 }], m: [3] }], ['cvc junk value', { op: 'cvc', sh: 's', keys: ['A1'], v: ['x'], m: [3] }], ['cvc f num', { op: 'cvc', sh: 's', keys: ['A1'], v: [{ f: 5 }], m: [3] }], ['cvc v obj', { op: 'cvc', sh: 's', keys: ['A1'], v: [[1, 2]], m: [3] }],
+ ['cvc huge addr', { op: 'cvc', sh: 's', keys: ['ZZZZZZ99999999999'], v: [{ v: 1 }], m: [3] }],
+ ['cvc on table', { op: 'cvc', sh: 't', keys: ['A1'], v: [{ v: 1 }], m: [3] }], ['cell on canvas', { op: 'cell', sh: 's', col: 'k', rids: [1], v: [1] }], ['ovr on canvas', { op: 'ovr', sh: 's', keys: ['k:1'], v: [{ v: 1 }], m: [3] }], ['ovr junk', { op: 'ovr', sh: 't', keys: ['k:1'], v: [5], m: [3] }], ['ovr junk key', { op: 'ovr', sh: 't', keys: ['nocolon'], v: [{ v: 1 }], m: [3] }],
+ ['cvz junk', { op: 'cvz', sh: 's', keys: ['', 'x', 'wZZ', 'h0'], v: ['a', {}, -5, null] }], ['cvz bad size', { op: 'cvz', sh: 's', keys: ['wA'], v: ['abc'] }],
+ ['rins huge vals', { op: 'rins', sh: 't', rids: [9007199254740991], ord: ['V'] }], ['rins neg', { op: 'rins', sh: 't', rids: [-5], ord: ['V'] }], ['rins ord junk', { op: 'rins', sh: 't', rids: [10], ord: ['!!!'] }],
+ ['ord junk', { op: 'ord', n: S, ord: '' }], ['set cm junk', { op: 'set', n: 'm\u001fs\u001fx', k: 'zz', v: 5 }],
+]
+
+const bad: string[] = []
+for (const [name, o] of cases) {
+  const p = new Person('ann', page()), notes: string[] = []
+  failed.length = 0
+  const step = (w: string, f: () => void): void => { const t = performance.now(); try { f() } catch (e) { notes.push(`${w}: threw ${String(e).slice(0, 90)}`) } const ms = performance.now() - t; if (ms > SLOW) notes.push(`${w}: ${Math.round(ms)} ms`) }
+  step('hearing it', () => p.hear([{ a: 'eve', s: 1, l: 5, ...o }, { a: 'eve', s: 2, l: 6, op: 'set', k: 'title', v: 'after' }]))
+  if (p.store.doc.title !== 'after') notes.push('the edit after it is lost')
+  step('a colleague’s edit', () => p.hear([{ a: 'bob', s: 1, l: 7, op: 'cvc', sh: 's', keys: ['C1'], v: [{ v: 'bob' }], m: [1] }]))
+  if (p.sh('s')?.cells?.C1?.v !== 'bob') notes.push('a colleague’s edit is not there')
+  step('own edit', () => p.c({ op: 'setCanvasCells', sheet: 's', cells: { D1: { v: 'me' } } }))
+  if (p.sh('s')?.cells?.D1?.v !== 'me') notes.push('own edit is not there')
+  step('own row', () => p.c({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 1, count: 1 }))
+  step('edit of the dataset', () => p.c({ op: 'setCells', sheet: 't', col: 'k', rids: [2], v: ['Q'] }))
+  step('undo', () => { p.store.undo(); p.store.undo(); p.store.undo() })
+  step('save and open', () => { p.reopen('ann2') })
+  if (failed.length) notes.push(`threw while it was made: ${failed[0]}`)
+  if (notes.length) bad.push(`${name}: ${notes.join('; ')}`)
+}
+ok(!bad.length, `${cases.length} wrong edits: each is left out or does no harm`, bad.join('\n        '))
+}
+
+console.log('\nWhat counts as a sheet, and what may be set')
+{
+const table = (o: Any): Any => ({ id: 'z', name: 'Z', kind: 'table', columns: [{ id: 'k', name: 'K', type: 'text' }], rids: [[1, 2]], nextRid: 3, steps: [], data: { k: { enc: 'raw', v: ['a', 'b'] } }, ...o })
+ok(isSheet(table({})) && isSheet(table({ columns: [], data: {}, rids: [[1, 1_048_576]] })) && isSheet({ id: 'p', name: 'P', kind: 'something new', anything: 1 }), 'a dataset, an empty one with a million rows, and a sheet of a kind this build does not know')
+ok(!isSheet(table({ rids: [[1, 1_048_577]] })) && isSheet(table({ rids: [[1, 1_048_577]], data: { k: { enc: 'raw', v: { length: 1_048_577, __proto__: Array.prototype } } } })) === false && isSheet(table({ rids: [[1, 1_048_577]], data: { k: { enc: 'raw', v: new Array(1_048_577).fill(null) } } })), 'more rows than that only where a column has as many values')
+ok(rowCount([[1, MAX_ROWS]]) === MAX_ROWS && rowCount([[1, MAX_ROWS + 1]]) === -1 && rowCount([[1, 3], [3, 2]]) === -1 && rowCount([[5, 2], [1, 3]]) === 5 && rowCount([[1, 0], [1, 2]]) === 2, `rows: up to ${MAX_ROWS}, none of them twice`)
+ok(!isSheet(table({ columns: [{ id: 'k', name: 'K' }, { id: 'k', name: 'K2' }] })), 'two columns with one id are no dataset')
+ok(maySet(undefined, 'something new', 5) && maySet('s\u001fs', 'something new', [1]) && maySet('c\u001ft\u001fk', 'something new', null), 'a field this build does not know is a newer build’s, and passes')
+}
+
+console.log('\nA few letters that claim very many rows')
+{
+const base = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', collab: { ...COLLAB }, sheets: [{ id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 1 }, B1: { f: '=SUM(A1:A9)' } } }, { id: 't', name: 'T', kind: 'table', columns: [{ id: 'k', name: 'K', type: 'text' }], rids: [[1, 3]], nextRid: 4, steps: [], data: { k: { enc: 'raw', v: ['a', 'b', 'c'] } } }] })
+for (const N of [2e7, 3e8]) {
+const T = { id: 'z', name: 'Z', kind: 'table', columns: [], rids: [[1, N]], nextRid: 4, steps: [], data: {} }
+const edit = (o: Any) => (p: Any): void => p.ses.applyRemote([{ a: 'eve', s: 1, l: 5, ...o }]), snap = (f: (s: Any) => void) => (p: Any): void => { const e = new Copy('eve', base()); e.store.commit({ op: 'setCanvasCells', sheet: 's', cells: { C1: { v: 1 } } }); const s = e.ses.snapshot(); s.state.o = 'other'; f(s); p.ses.applySnapshot(s.doc, s.state); e.shut() }
+for (const [name, f] of [
+  ['an edit that puts in such a dataset', edit({ op: 'ins', n: 's\u001fz', ord: 'V', node: T })],
+  ['a snapshot with one', snap((s) => { s.doc.sheets.push(copy(T)) })],
+  ['a snapshot in which a known dataset has so many', snap((s) => { s.doc.sheets[1].rids = [[1, N]] })],
+  ['a snapshot with one among its deleted sheets', snap((s) => { s.state.attic = { z: copy(T) }; s.state.tombs['s\u001fz'] = [3, 'eve'] })],
+] as Array<[string, (p: Any) => void]>) {
+  const p = new Copy('ann', base()), t = performance.now()
+  let e = ''
+  try { f(p); p.store.commit({ op: 'setCanvasCells', sheet: 's', cells: { D1: { v: 'me' } } }) } catch (x) { e = String(x).slice(0, 100) }
+  const ms = performance.now() - t
+  ok(!e && ms < SLOW && p.store.doc.sheets.length === 2 && p.store.doc.sheets[0].cells.D1?.v === 'me', `${name} (${N} rows)`, `${Math.round(ms)} ms ${e}`)
+  p.shut()
+} } }
+
+console.log('\nReal edits with something wrong in them')
+{
+const JUNK: Any[] = [null, 0, -1, 1, 1.5, 1e9, 2 ** 50, 2 ** 53, '', 'x', 'A1', 'ZZZZ99999999', '\u0001[]', '\u0001["A1",[[0,["s",[0,0,0]]]]]', '\u0001["A1",[[0,["",["p.1.5",1e8,0],["q.1.0",0,0],"row"]]]]', [], {}, [null], { a: 1 }, true, [[0, 1e6]], [['p0.1.0', 3]], 's', 't', 'o', 's\u001fs', 's\u001ft', 'c\u001ft\u001fk', 'r\u001ft\u001f1', '1|2', 'p0.1.0|0', 'constructor2', { f: '=SUM(A1:A1048576)' }, { f: 5 }, { v: { x: 1 } }, 'NaN']
+const KINDS = 'type formula shift shifts size hide props names drop dup tcell trows tcols tover ttype comment rename move convert'.split(' ')
+const kinds = new Map<string, [number, string]>(); let slowest = 0
+const note = (w: string, e: string): void => { const h = kinds.get(w); kinds.set(w, [(h?.[0] ?? 0) + 1, h?.[1] ?? e]) }
+for (let seed = SEED; seed < SEED + RUNS; seed++) {
+  const d = dice(seed), { R, I } = d, o = { names: true, props: true, over: true }, eve = new Person('eve', book(o)), p = new Person('ann', book(o)), bob = new Person('bob', book(o)), versions = copy(eve.store.doc.sheets)
+  for (let i = 0; i < 4; i++) { const l = anyStep(eve.store.doc, d, 'e', KINDS, versions); if (l?.length) try { eve.c(l) } catch { /* refused */ } }
+  const ops = eve.mail().map((x) => copy(x)), bad: Any[] = []
+  for (const op of ops) { if (R() < 0.6) { // one thing in it is something else
+      const walk: Array<[Any, string | number]> = []; const go = (v: Any, depth: number): void => { if (!v || typeof v !== 'object' || depth > 4) return; for (const k of Object.keys(v)) { walk.push([v, k]); go(v[k], depth + 1) } }; go(op, 0)
+      const [at, k] = walk[I(walk.length)]; if (at === op && (k === 's' || k === 'a')) continue
+      if (R() < 0.15) delete at[k]; else at[k] = copy(JUNK[I(JUNK.length)]); bad.push(op) } }
+  
+  bob.c({ op: 'setCanvasCells', sheet: 's', cells: { F6: { v: 'bob 1' } } }); const m1 = bob.mail(); bob.c({ op: 'setCanvasCells', sheet: 's', cells: { F7: { v: 'bob 2' } } }); const m2 = bob.mail()
+  failed.length = 0
+  const t0 = performance.now(), what = JSON.stringify(bad).slice(0, 400)
+  const step = (w: string, f: () => void): boolean => { try { f(); return true } catch (e) { note(`${w}: ${String((e as Error).stack).split('\n').slice(0, 3).join(' ').replace(/file:\S+\//g, '').slice(0, 220)}`, `seed ${seed} ${what}`); return false } }
+  step('hearing them', () => p.hear([...m1, ...ops]))
+  step('hearing the next honest edit', () => p.hear(m2))
+  step('own edit', () => { if (p.sh('s')?.kind === 'canvas') p.c({ op: 'setCanvasCells', sheet: 's', cells: { F8: { v: 'me' } } }) })
+  step('own row', () => { if (p.sh('s')?.kind === 'canvas') p.c({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 1, count: -1 }) })
+  step('undo', () => { p.store.undo(); p.store.undo() })
+  step('save and open', () => { p.reopen('ann2') })
+  step('snapshot to another', () => { const c = new Person('cat', book(o)); c.merge(p) })
+  if (failed.length) note(`threw while it was made: ${failed[0].slice(0, 200)}`, `seed ${seed} ${what}`)
+  const ms = performance.now() - t0; slowest = Math.max(slowest, ms); if (ms > SLOW) { note('slow', `seed ${seed} ${Math.round(ms)} ms ${what}`) }
+  if (p.sh('s')?.kind === 'canvas' && !eve.sync.births['s\u001fs'] && !ops.some((x) => x.op === 'lst' || x.op === 'ins' || x.op === 'del' || JSON.stringify(x).includes('F'))) { const v = Object.values(p.sh('s').cells).map((c: Any) => c?.v); if (!v.includes('bob 1') || !v.includes('bob 2')) note("an honest edit is not there", `seed ${seed} ${what}`) }
+}
+ok(!kinds.size, `${RUNS} times three or four edits (slowest ${Math.round(slowest)} ms)`, [...kinds].slice(0, 8).map(([k, [n, e]]) => `${n}x ${k}\n          ${e}`).join('\n        '))
+}
+
+for (const FILE of [false, true]) {
+console.log(FILE ? '\nFiles with something wrong in what they saved of live editing' : '\nSnapshots with something wrong in them')
+const JUNK: Any[] = [null, 0, -1, 1, 1.5, 1e9, 2 ** 50, 2 ** 53, '', 'x', 'A1', '\u0001["A1",[[0,["s",[0,0,0]]]]]', [], {}, [null], { a: 1 }, true, [[0, 1e6]], [[1, 4000000]], [5, 'eve'], [2 ** 50, 'eve'], [['p0.1.0', 3]], 's\u001fs', 'p0.1.0|0', { f: 5 }]
+const KINDS = 'type formula shift shifts size hide props names drop dup tcell trows tcols tover comment rename convert'.split(' ')
+const kinds = new Map<string, [number, string]>(); let slowest = 0
+const note = (w: string, e: string): void => { const h = kinds.get(w); kinds.set(w, [(h?.[0] ?? 0) + 1, h?.[1] ?? e]) }
+for (let seed = SEED; seed < SEED + RUNS; seed++) {
+  const d = dice(seed), { R, I } = d, o = { names: true, props: true, over: true }, base = (): Any => ({ ...book(o), collab: { ...COLLAB } }), eve = new Copy('eve', base()), versions = copy(eve.store.doc.sheets)
+  for (let i = 0; i < 5; i++) { const l = anyStep(eve.store.doc, d, 'e', KINDS, versions); if (l?.length) try { eve.store.commit(l) } catch { /* refused */ } }
+  const snap = eve.ses.snapshot(), bad: string[] = []
+  const file = FILE ? eve.save() : null
+  failed.length = 0
+  if (R() < 0.5 && !FILE) snap.state.o = 'other' // merged, not rebuilt
+  for (let i = 0; i <= I(2); i++) { const walk: Array<[Any, string, string]> = []; const go = (v: Any, depth: number, at: string): void => { if (!v || typeof v !== 'object' || depth > 6) return; for (const k of Object.keys(v)) { walk.push([v, k, `${at}.${k}`]); go(v[k], depth + 1, `${at}.${k}`) } }; go(FILE ? (file.collab as Any).sync : R() < 0.7 ? snap.state : snap.doc, 0, ''); if (!walk.length) continue; const [at, k, path] = walk[I(walk.length)]; const v = R() < 0.15 ? undefined : JUNK[I(JUNK.length)]; if (v === undefined && !Array.isArray(at)) delete at[k]; else at[k] = copy(v) ?? null; bad.push(`${path.replace(/\u001f/g, '/')}=${JSON.stringify(v)}`) }
+  const what = `seed ${seed} ${bad.join('  ')}`, t0 = performance.now()
+  const step = (w: string, f: () => void): void => { try { f() } catch (e) { note(`${w}: ${String((e as Error).stack).split('\n').slice(0, 4).join(' ').replace(/file:\S+\//g, '').slice(0, 260)}`, what) } }
+  let p: Any = null
+  if (FILE) { if (file.collab.sync.h) { const { collab: _c, ...rest } = file; void rest; file.collab.sync.h = contentHash(file) } step('opening the file', () => { p = new Copy('ann', file) }) }
+  else { p = new Copy('ann', base()); p.store.commit({ op: 'setCanvasCells', sheet: 's', cells: { F6: { v: 'mine' } } }); step('taking the snapshot', () => p.ses.applySnapshot(snap.doc, snap.state)) }
+  if (!p) continue
+  const at = p.store.doc.sheets?.find((s: Any) => s?.kind === 'canvas')?.id
+  if (!Array.isArray(p.store.doc.sheets)) note('no sheets', what)
+  step('own edits', () => { if (at) { p.store.commit({ op: 'setCanvasCells', sheet: at, cells: { F8: { v: 'me' } } }); p.store.commit({ op: 'shiftCanvas', sheet: at, axis: 'row', at: 1, count: 1 }); p.store.commit({ op: 'shiftCanvas', sheet: at, axis: 'row', at: 3, count: -1 }); if (!Object.values(p.store.doc.sheets.find((s: Any) => s.id === at).cells).some((c: Any) => c.v === 'me')) note('own edit is not there', what) } })
+  step('an honest edit', () => { if (at) p.ses.applyRemote([{ a: 'bob', s: 1, l: 90, op: 'cvc', sh: at, keys: ['F9'], v: [{ v: 'bob' }], m: [1] }]) })
+  step('undo', () => { p.store.undo(); p.store.undo(); p.store.undo() })
+  step('saving and opening', () => { const f = p.save(); new Copy('again', f).shut() })
+  step('a colleague takes hers', () => { const s = p.ses.snapshot(), q = new Copy('cat', base()); q.ses.applySnapshot(s.doc, s.state); q.shut() })
+  p.shut(); eve.shut()
+  if (failed.length) note(`threw while it was made: ${failed[0].slice(0, 200)}`, what)
+  const ms = performance.now() - t0; slowest = Math.max(slowest, ms); if (ms > SLOW) note('slow', `${Math.round(ms)} ms ${what}`)
+}
+ok(!kinds.size, `${RUNS} ${FILE ? 'files' : 'snapshots'} (slowest ${Math.round(slowest)} ms)`, [...kinds].slice(0, 8).map(([k, [n, e]]) => `${n}x ${k}\n          ${e}`).join('\n        '))
+}
+
+console.log(`\n${failures ? `FAILED ${failures} of ${checks}` : `ok: ${checks}`} checks`)
+process.exit(failures ? 1 : 0)

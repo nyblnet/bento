@@ -15,7 +15,7 @@
 import { formatRef, formatSpan, mapRefs, parseRef, qualify, REF_ERR, type RefUnit } from '../a1.ts'
 import type { DefinedName, Sheet } from '../model.ts'
 import { CELL_FIELDS, SHEET_FIELDS, fieldOf, mapCell, mapName, mapProp, type Reader, type SheetNames } from '../addresses.ts'
-import { MAX_LINES, isLineId, lineId, splitId, type Axis, type AxisName, type LineId, type LineRun, type Lines } from './lines.ts'
+import { MAX_LINES, isLineId, lineId, splitId, type Axis, type AxisName, type LineId, type LineRun, Lines } from './lines.ts'
 
 /** one reference by identity: [sheet ('' = the formula's own), corner, corner, whole] */
 type Corner = [LineId, LineId, number] // row, column, 1 = $row + 2 = $column
@@ -25,35 +25,43 @@ export type Lost = Array<[number, Canon]>
 /** of one cell or correction, per field */
 export type LostCell = Partial<Record<typeof CELL_FIELDS[number], Lost>>
 
+const FLAT = new Lines()
 const MARK = '\u0001'
+/** Before a name in place of a sheet's id: no sheet had that name when it was written. It stays the
+ *  name for everybody, whatever is called that later, until somebody's edit says which it is
+ *  (crdt.ts `bind`). No id begins with this (model.ts `isSafeId`). */
+export const LOOSE = '\u0002'
 /** stands where a reference of the list goes */
-const HERE = 'A1'
+const HERE = REF_ERR
 const isCorner = (c: unknown): c is Corner => Array.isArray(c) && isLineId(c[0]) && isLineId(c[1]) && Number.isInteger(c[2])
 const isCanon = (c: unknown): c is Canon => Array.isArray(c) && typeof c[0] === 'string' && isCorner(c[1]) && (!c[2] || isCorner(c[2])) && (!c[3] || c[3] === 'row' || c[3] === 'col')
 export const isLost = (v: unknown): v is Lost => Array.isArray(v) && v.every((x) => Array.isArray(x) && Number.isInteger(x[0]) && isCanon(x[1]))
 
 export class Codec {
   private readonly lines: Lines
-  private readonly names: SheetNames
+  readonly names: SheetNames
   constructor(lines: Lines, names: SheetNames) { this.lines = lines; this.names = names }
 
   get plain(): boolean { return this.lines.plain }
-  axis(sheet: string, a: AxisName): Axis { return this.lines.of(sheet, a) }
+  /** A dataset's rows are its own business (rowcol.ts): an address into one is a plain place. Lines a
+   *  sheet of that name had put in while it was a spreadsheet do not count. */
+  axis(sheet: string, a: AxisName): Axis { return this.names.flat?.(sheet) ? FLAT.of('', a) : this.lines.of(sheet, a) }
+  private moved(sheet: string): boolean { return !this.names.flat?.(sheet) && this.lines.moved(sheet) }
   private on(u: RefUnit, self: string): string | undefined { return u.sheet === undefined ? self : this.names.id(u.sheet) }
 
   private canon(u: RefUnit, self: string): Canon {
-    const on = this.on(u, self)!, r = this.axis(on, 'row'), c = this.axis(on, 'col')
+    const on = this.on(u, self) ?? LOOSE + u.sheet!, r = this.axis(on, 'row'), c = this.axis(on, 'col')
     const full = (ax: AxisName): boolean => !!u.to && Math.min(ax === 'row' ? u.from.row : u.from.col, ax === 'row' ? u.to.row : u.to.col) === 0
       && Math.max(ax === 'row' ? u.from.row : u.from.col, ax === 'row' ? u.to.row : u.to.col) === MAX_LINES[ax] - 1
     const fr = full('row'), fc = full('col')
-    const corner = (x: RefUnit['from']): Corner => [fr ? x.row : r.at(x.row), fc ? x.col : c.at(x.col), (x.absRow ? 1 : 0) + (x.absCol ? 2 : 0)]
+    const corner = (x: RefUnit['from']): Corner => [fr ? x.row : r.at(x.row), fc ? x.col : c.at(x.col), (x.absRow ? 1 : 0) + (x.absCol ? 2 : 0) + (x.twice ? 4 : 0)]
     return [u.sheet === undefined ? '' : on, corner(u.from), ...(u.to ? [corner(u.to), ...(u.whole ? [u.whole] as const : [])] as [Corner, ('row' | 'col')?] : [])] as Canon
   }
 
   /** a formula in identities; `kept`: what is known of it that the text no longer says */
   encText(src: string, self: string, kept?: Lost): string {
     // (which sheet, and not what it is called: somebody may be giving that name to another)
-    if (src.indexOf('!') < 0 && !this.lines.moved(self) && !kept) return src
+    if (src.indexOf('!') < 0 && !this.moved(self) && !kept) return src
     const list: Lost = []
     let i = -1
     const err = (text: string): string => { if (text === REF_ERR) { i++; const k = kept?.find((x) => x[0] === i); if (k) { list.push(k); return HERE } } return text }
@@ -62,25 +70,27 @@ export class Codec {
       const k = kept?.find((x) => x[0] === i)
       if (k) { list.push(k); return HERE }
       const on = this.on(u, self)
-      if (on === undefined || (u.sheet === undefined && !this.lines.moved(on))) return u.text
+      if (on === undefined) { list.push([i, this.canon(u, self)]); return HERE }
+      if (u.sheet === undefined && !this.moved(on)) return u.text
       const c = this.canon(u, self), at = (x: Corner): boolean => typeof x[0] === 'number' && typeof x[1] === 'number' && x[0] < MAX_LINES.row && x[1] < MAX_LINES.col
       if (!at(c[1]) || (c[2] && !at(c[2])) || c[0]) { list.push([i, c]); return HERE }
-      const ref = (x: Corner): RefUnit['from'] => ({ row: x[0] as number, col: x[1] as number, absRow: !!(x[2] & 1), absCol: !!(x[2] & 2) })
-      return qualify(u.sheet, c[2] ? formatSpan(ref(c[1]), ref(c[2]), u.whole) : formatRef(ref(c[1])))
+      const ref = (x: Corner): RefUnit['from'] => ({ row: x[0] as number, col: x[1] as number, absRow: !!(x[2] & 1), absCol: !!(x[2] & 2), ...(x[2] & 4 ? { twice: true as const } : {}) })
+      return qualify(u.sheet, c[2] ? formatSpan(ref(c[1]), ref(c[2]), u.whole) : formatRef(ref(c[1])), !!u.to?.twice)
     }, err)
     return list.length ? MARK + JSON.stringify([out, list]) : out
   }
 
   /** what a reference says now, and whether all of it is there */
   private show(c: Canon, self: string): { text: string; whole: boolean } {
-    const on = c[0] || self, name = c[0] ? this.names.name(c[0]) : undefined
+    const on = c[0] || self, loose = c[0][0] === LOOSE, name = loose ? c[0].slice(1) : c[0] ? this.names.name(c[0]) : undefined
     if (c[0] && name === undefined) return { text: REF_ERR, whole: false } // kept: the sheet may come back
     const r = this.axis(on, 'row'), k = this.axis(on, 'col')
-    let whole = true
+    let whole = !loose
     const sp = (x: Axis, a: LineId, b: LineId, one: boolean): [number, number] | null => {
       if ((a === 0 && b === x.max - 1) || (b === 0 && a === x.max - 1)) return [a as number, b as number]
       const p = x.pos(a), q = one ? p : x.pos(b)
-      if (p >= 0 && q >= 0) return [p, q]
+      // (all of it, at the moment: written so it would mean all of it whatever comes and goes)
+      if (p >= 0 && q >= 0) { if (!one && Math.min(p, q) === 0 && Math.max(p, q) === x.max - 1) whole = false; return [p, q] }
       whole = false
       if (one) return null
       const s = x.span(a, b)
@@ -90,8 +100,8 @@ export class Codec {
     const rows = w === 'col' ? [0, MAX_LINES.row - 1] : sp(r, f[0], t ? t[0] : f[0], !t)
     const cols = w === 'row' ? [0, MAX_LINES.col - 1] : sp(k, f[1], t ? t[1] : f[1], !t)
     if (!rows || !cols) return { text: REF_ERR, whole }
-    const at = (i: 0 | 1, x: Corner): RefUnit['from'] => ({ row: rows[i], col: cols[i], absRow: !!(x[2] & 1), absCol: !!(x[2] & 2) })
-    return { text: qualify(name, t ? formatSpan(at(0, f), at(1, t), w) : formatRef(at(0, f))), whole }
+    const at = (i: 0 | 1, x: Corner): RefUnit['from'] => ({ row: rows[i], col: cols[i], absRow: !!(x[2] & 1), absCol: !!(x[2] & 2), ...(x[2] & 4 ? { twice: true as const } : {}) })
+    return { text: qualify(name, t ? formatSpan(at(0, f), at(1, t), w) : formatRef(at(0, f)), !!t && !!(t[2] & 4)), whole }
   }
   /** (a range written from its far end keeps the way it was written) */
   private backwards(x: Axis, a: LineId, b: LineId): boolean { return x.near(a) > x.near(b) }
@@ -102,11 +112,10 @@ export class Codec {
     if (src[0] === MARK) return src
     const list: Lost = []
     let i = -1
-    const c = (x: RefUnit['from']): Corner => [x.row, x.col, (x.absRow ? 1 : 0) + (x.absCol ? 2 : 0)]
+    const c = (x: RefUnit['from']): Corner => [x.row, x.col, (x.absRow ? 1 : 0) + (x.absCol ? 2 : 0) + (x.twice ? 4 : 0)]
     const out = mapRefs(src, (u) => {
       i++
-      const on = this.on(u, self)
-      if (on === undefined) return u.text
+      const on = this.on(u, self) ?? LOOSE + u.sheet!
       list.push([i, [u.sheet === undefined ? '' : on, c(u.from), ...(u.to ? [c(u.to), ...(u.whole ? [u.whole] as const : [])] as [Corner, ('row' | 'col')?] : [])] as Canon])
       return HERE
     }, (e) => { if (e === REF_ERR) i++; return e })
@@ -122,7 +131,7 @@ export class Codec {
         const [b, l] = JSON.parse(src.slice(1)) as [unknown, unknown]
         if (typeof b === 'string' && isLost(l)) { body = b; kept = l } else return { text: '', lost }
       } catch { return { text: '', lost } }
-    } else if (this.lines.plain || (src.indexOf('!') < 0 && !this.lines.moved(self))) return { text: src, lost }
+    } else if (this.lines.plain || (src.indexOf('!') < 0 && !this.moved(self))) return { text: src, lost }
     let i = -1
     const put = (c: Canon): string => {
       const s = this.show(c, self)
@@ -135,8 +144,8 @@ export class Codec {
       const k = said.get(i)
       if (k) return put(k)
       const on = this.on(u, self)
-      if (on === undefined || !this.lines.moved(on)) return u.text
-      const c = (x: RefUnit['from']): Corner => [x.row, x.col, (x.absRow ? 1 : 0) + (x.absCol ? 2 : 0)]
+      if (on === undefined || !this.moved(on)) return u.text
+      const c = (x: RefUnit['from']): Corner => [x.row, x.col, (x.absRow ? 1 : 0) + (x.absCol ? 2 : 0) + (x.twice ? 4 : 0)]
       return put([u.sheet === undefined ? '' : on, c(u.from), ...(u.to ? [c(u.to), ...(u.whole ? [u.whole] as const : [])] as [Corner, ('row' | 'col')?] : [])] as Canon)
     }, (e) => { if (e !== REF_ERR) return e; i++; const k = said.get(i); return k ? put(k) : e })
     return { text, lost }
@@ -273,14 +282,14 @@ export class Codec {
   // `B7` while both its lines are the sheet's own; else `<row>|<column>`, 0-based.
 
   key(sheet: string, a1: string): string {
-    if (!this.lines.moved(sheet)) return a1
+    if (!this.moved(sheet)) return a1
     const r = parseRef(a1)
     if (!r) return a1
     return keyOf(this.axis(sheet, 'row').at(r.row), this.axis(sheet, 'col').at(r.col))
   }
   /** the address, or null: its row or column is not there now */
   addr(sheet: string, key: string): string | null {
-    if (!this.lines.moved(sheet)) return key.indexOf('|') < 0 ? key : null
+    if (!this.moved(sheet)) return key.indexOf('|') < 0 ? key : null
     const id = idsOf(key)
     if (!id) return key
     const row = this.axis(sheet, 'row').pos(id[0]), col = this.axis(sheet, 'col').pos(id[1])
@@ -288,7 +297,7 @@ export class Codec {
   }
   /** `wC`, `h4`: a width or a height */
   sizeKey(sheet: string, k: string): string {
-    if (!this.lines.moved(sheet)) return k
+    if (!this.moved(sheet)) return k
     if (k[0] === 'w') { const r = parseRef(`${k.slice(1)}1`); return r ? sizeOf('w', this.axis(sheet, 'col').at(r.col)) : k }
     const i = Number(k.slice(1)) - 1
     return i >= 0 && Number.isInteger(i) ? sizeOf('h', this.axis(sheet, 'row').at(i)) : k

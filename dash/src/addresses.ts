@@ -50,6 +50,48 @@ export const SHEET_FIELDS: Readonly<Record<string, 'address' | 'none' | 'cells' 
   columns: 'none', rids: 'none', nextRid: 'none', data: 'none', steps: 'none', source: 'none', totals: 'none', condfmt: 'none',
   tableName: 'none', tableViews: 'none', view: 'none', views: 'none', filters: 'none', sort: 'none', from: 'none', query: 'none', pivot: 'none', derived: 'none',
 }
+/**
+ * WHAT A REFERENCE POINTS TO, for every way to write one and every place it can stand (docs/dash-collab.md §6.9c).
+ *
+ * `identity`: the sheet, the row and the column themselves. Whoever renames, inserts or deletes at the same
+ * moment, for everybody it says the same cells, and it is whole again when a row that it lost is back.
+ * `text`: the words as they stand. They go along with what the same person does; what two people do at the
+ * same moment changes nothing in them.
+ * test-dash-addresses.ts tries each one, and fails when the model has a field with text in it that is not here.
+ */
+export const REFERENCES: Readonly<Record<string, { by: 'identity' | 'text' | 'none'; why: string }>> = {
+  // the ways to write one
+  'B5': { by: 'identity', why: 'a cell of this sheet' },
+  '$B$5': { by: 'identity', why: 'the $ says what filling down does, not which cell it is' },
+  'B5:B7': { by: 'identity', why: 'both ends, and it is cut short while one of them is deleted' },
+  'B:B': { by: 'identity', why: 'a whole column: the column; it has no last row' },
+  '5:5': { by: 'identity', why: 'a whole row' },
+  'B5:B1048576': { by: 'identity', why: 'to the last row, which stays the last one' },
+  'O!B5': { by: 'identity', why: 'the sheet too, whatever it is called' },
+  'O!B5:O!B7': { by: 'identity', why: 'the sheet named at both ends is one range, and stays written so' },
+  'B5#': { by: 'identity', why: 'what spills from a cell, by that cell' },
+  '#REF!': { by: 'identity', why: 'what is gone, for as long as it may come back' },
+  'Costs!B5': { by: 'text', why: 'there is no sheet of that name yet; the next edit of somebody who has one ties it (crdt.ts `bind`)' },
+  'TaxRate': { by: 'text', why: 'a name is a word; what it stands for is by identity (names)' },
+  'Sales[Amount]': { by: 'text', why: 'a table and a column by their names: renaming either writes the formula' },
+  'T!A5': { by: 'text', why: 'the fifth row of a dataset, whichever that is: it is sorted and filtered, and its cells have no address' },
+  '[1]Jan!B2': { by: 'text', why: 'another workbook' },
+  // where they stand
+  'cell.f': { by: 'identity', why: 'a formula in a spreadsheet' }, 'cell.xlsxF': { by: 'identity', why: 'Excel’s own formula, kept beside a value' }, 'cell.xlsxArray': { by: 'identity', why: 'the block it filled' }, 'cell.hereF': { by: 'identity', why: 'what dash would work out instead' },
+  'over.f': { by: 'identity', why: 'a formula in one cell of a dataset' },
+  'DefinedName.ref': { by: 'identity', why: 'and it stays, as #REF!, when all of it is deleted' }, 'DefinedName.xlsx': { by: 'identity', why: 'the same as Excel wrote it' },
+  'sheet.merges': { by: 'identity', why: 'both corners' }, 'sheet.validations': { by: 'identity', why: 'the cells, and the formula of the rule' }, 'sheet.protectedRanges': { by: 'identity', why: 'the cells' },
+  'sheet.rowOutline': { by: 'identity', why: 'groups by both ends, hidden rows one by one' }, 'sheet.colOutline': { by: 'identity', why: 'the same for columns' }, 'sheet.pageSetup': { by: 'identity', why: 'print area, and rows and columns on every page' },
+  'sheet.frozen': { by: 'identity', why: 'the last row and column that stay' }, 'sheet.chartAt:': { by: 'identity', why: 'the cell it sits on' }, 'sheet.chartData:': { by: 'identity', why: 'what it is drawn from' }, 'sheet.placed': { by: 'identity', why: 'the cell a table begins at' },
+  'Column.formula': { by: 'text', why: 'it names columns of its own dataset; renaming one writes it' }, 'Column.format': { by: 'none', why: 'a pattern' }, 'Column.parsed': { by: 'none', why: 'a pattern' },
+  'Column.to': { by: 'identity', why: 'a dataset by its id' }, 'Column.via': { by: 'identity', why: 'a column by its id' }, 'Column.field': { by: 'identity', why: 'a column by its id' },
+  'TableSheet.from': { by: 'identity', why: 'a sheet by its id' }, 'TableSheet.steps': { by: 'text', why: 'expressions about its own columns' }, 'TableSheet.totals': { by: 'text', why: 'the same' }, 'TableSheet.condfmt': { by: 'identity', why: 'columns by their ids; a rule’s own formula is about them' },
+  'TableView.by': { by: 'identity', why: 'a column by its id' }, 'TableView.cover': { by: 'identity', why: 'a column by its id' },
+  'Measure.expr': { by: 'text', why: 'an expression about the columns of its dataset' }, 'Measure.grain': { by: 'identity', why: 'a sheet by its id' },
+  'Tile.bind': { by: 'identity', why: 'a sheet and columns by their ids' }, 'OpenChart.sheet': { by: 'identity', why: 'a sheet by its id' }, 'OpenChart.binding': { by: 'identity', why: 'columns by their ids' },
+  'StoryStep.sheet': { by: 'identity', why: 'a sheet by its id' }, 'StoryStep.chart': { by: 'identity', why: 'columns by their ids' }, 'StoryStep.viz': { by: 'identity', why: 'columns by their ids' },
+  'Comment.anchor': { by: 'identity', why: 'a column and a row by their ids' }, 'DataRule.formula': { by: 'identity', why: 'see validations; in a dataset it is about its own columns' }, 'RangeValidation.ref': { by: 'identity', why: 'see validations' },
+}
 /** the field a key is, `chartAt:x3` being `chartAt:` */
 export const fieldOf = (key: string): string => key.slice(0, key.indexOf(':') + 1) || key
 
@@ -186,7 +228,11 @@ export function mapName(d: DefinedName, m: Reader): DefinedName {
 }
 
 /** the name of a sheet, or '' */
-export type SheetNames = { id(name: string): string | undefined; name(id: string): string | undefined }
+export type SheetNames = { id(name: string): string | undefined; name(id: string): string | undefined
+  /** all of it in one text, for `same` (sync/crdt.ts `owners`) */
+  said?: string; same?(o: SheetNames): boolean
+  /** is it another kind of sheet than a spreadsheet? */
+  flat?(id: string): boolean }
 export function sheetNames(sheets: ReadonlyArray<Pick<Sheet, 'id' | 'name'>>): SheetNames {
   let byName: Map<string, string> | undefined, byId: Map<string, string> | undefined
   const read = (): void => { // when somebody asks: most never do
@@ -215,7 +261,7 @@ export function moveUnit(u: RefUnit, span: (axis: AxisName, lo: number, hi: numb
   const r = u.whole === 'col' ? [u.from.row, u.to.row] as const : go('row', u.from.row, u.to.row)
   const c = u.whole === 'row' ? [u.from.col, u.to.col] as const : go('col', u.from.col, u.to.col)
   if (!r || !c) return null
-  return qualify(u.sheet, formatSpan({ ...u.from, row: r[0], col: c[0] }, { ...u.to, row: r[1], col: c[1] }, u.whole))
+  return qualify(u.sheet, formatSpan({ ...u.from, row: r[0], col: c[0] }, { ...u.to, row: r[1], col: c[1] }, u.whole), u.to.twice)
 }
 
 /** A row or column insert (`count` > 0) or delete, as a reader: what each address becomes. */
@@ -229,7 +275,8 @@ export function shiftReader(sheet: string, axis: AxisName, at: number, count: nu
       if (s !== sheet || ax !== axis || (lo === 0 && hi === end - 1)) return [lo, hi]
       if (!gone) {
         const a = lo >= at ? lo + count : lo, b = hi >= at ? hi + count : hi
-        if (b >= end) m.lost++
+        // (…and it is all of it now, which its text would go on saying whatever comes)
+        if (b >= end || (a === 0 && b === end - 1)) m.lost++
         return a >= end ? null : [a, Math.min(b, end - 1)]
       }
       const inLo = lo >= at && lo < at + gone, inHi = hi >= at && hi < at + gone

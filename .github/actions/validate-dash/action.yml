@@ -1221,6 +1221,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-parked.ts
 
+    - name: several people and one alone do everything the app lets them, and nothing is lost or different
+      shell: bento-step {0}
+      run: node scripts/test-dash-people.ts
+
+    - name: what a peer, a relay or a file says may be anything, and nothing of it stops or changes this copy
+      shell: bento-step {0}
+      run: node scripts/test-dash-hostile.ts
+
     - name: dash — a range has exactly the rows and columns Excel's would
       # Inserts, deletes, undo and reopening one after another, against two
       # numbers per range: a new row has no name for the step above to miss.

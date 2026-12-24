@@ -11,6 +11,7 @@
 import { readCell } from '../store.ts'
 import type { DashDoc, TableSheet } from '../model.ts'
 import { readLines } from './lines.ts'
+import { rowCount } from './check.ts'
 import { LOCAL_ONLY_DOC_KEYS, MAX_L, SYNC_V, hasUnsafeKeys, isBook, validOp, type Op, type SyncStateJSON } from './crdt.ts'
 
 /** The shared content: no identity, no keys, and none of what is worked out again
@@ -87,11 +88,7 @@ const int = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number
 // (negative: what an old comment list said, commentsync.ts)
 const reg = (v: unknown): boolean => Array.isArray(v) && v.length >= 2 && Number.isSafeInteger(v[0]) && (v[0] as number) <= MAX_L && typeof v[1] === 'string'
 /** rows as runs; bounded, because they are written out one by one */
-const rle = (b: unknown): boolean => {
-  let n = 0
-  return Array.isArray(b) && b.every((r) => Array.isArray(r) && int(r[0]) && int(r[1]) && (n += r[1]) <= MAX_ROWS)
-}
-const MAX_ROWS = 5_000_000
+const rle = (b: unknown): boolean => rowCount(b) >= 0
 const each = (v: unknown, ok: (x: unknown) => boolean): boolean => v === undefined || (obj(v) && Object.values(v).every(ok))
 const ops = (v: unknown): boolean => v === undefined || (Array.isArray(v) && v.every(validOp))
 
@@ -108,6 +105,7 @@ export function readState(j: unknown): SavedSync | null {
     && each(s.pos, (p) => obj(p) && typeof p.p === 'string' && typeof p.o === 'string' && reg(p.r))
     && each(s.births, reg) && each(s.tombs, reg) && each(s.backs, reg) && (s.cut === undefined || s.cut === 1)
     && (s.attic === undefined || isBook({ sheets: [] }, s))
+    && each(s.want, (k) => typeof k === 'string')
     && each(s.rpos, (k) => typeof k === 'string')
     && each(s.rnamed, (l) => Array.isArray(l) && l.every((c) => typeof c === 'string'))
     && each(s.base, rle)
@@ -116,9 +114,8 @@ export function readState(j: unknown): SavedSync | null {
     && each(s.pending, (p) => p !== undefined && ops(p))
     && ops(s.log)
     && (s.lines === undefined || (obj(s.lines) && Object.values(s.lines).every((l) => readLines(l) !== null)))
-    && each(s.away, (l) => Array.isArray(l) && l.length > 0 && l.length <= 8 && l.every((n) => Array.isArray(n) && typeof n[0] === 'string' && int(n[1]) && (n[2] === undefined || typeof n[2] === 'string'))) && Object.keys(s.away ?? {}).length <= 5000
     && (s.hid === undefined || (obj(s.hid) && Object.values(s.hid).every((l) => readLines(l, true) !== null)))
     && each(s.lost, (l) => Array.isArray(l) && l.length <= 200_000 && l.every((e) => Array.isArray(e) && typeof e[0] === 'string' && e[0].length < 400))
     && (s.o === undefined || typeof s.o === 'string') && (s.h === undefined || typeof s.h === 'string')
-  return fine ? s : null
+  return fine ? { ...s, vv: s.vv ?? {} } : null
 }

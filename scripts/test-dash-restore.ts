@@ -168,16 +168,18 @@ console.log('what says the same as nothing')
 }
 console.log('a made-up clock')
 {
+  /** as soon as it is so; false when it is not after a while (a busy machine takes longer than a fixed wait) */
+  const within = async (f: () => boolean): Promise<boolean> => { for (const end = Date.now() + 8000; ;) { if (f()) return true; if (Date.now() > end) return false; await settle(20) } }
   for (const l of [2 ** 49, 2 ** 49 + 2 ** 20, 2 ** 50 - 1000, 2 ** 53 - 1]) {
     const file = await sharedBook(), a = new Win(file).join(), b = new Win(file).join(); await settle(80)
     const op = { a: 'evil', s: 1, l, op: 'cvc', sh: 'g', keys: ['Z9'], v: [{ v: 'EVIL' }], m: [3] }
     a.session.applyRemote([copy(op)]); b.session.applyRemote([copy(op)])
-    a.set('Z8', 'a'); await settle(60); const saved = a.file()
-    const c = new Win(saved).join(), n = new Win(file).join(); await settle(150) // one from a file saved since, one new
+    a.set('Z8', 'a'); await within(() => b.cell('Z8') === 'a'); const saved = a.file()
+    const c = new Win(saved).join(), n = new Win(file).join(); await within(() => c.cell('Z8') === 'a' && n.cell('Z8') === 'a') // one from a file saved since, one new
     const all = [a, b, c, n]
-    for (const [i, w] of all.entries()) { w.set('Z8', `z${i}`); w.set(`Y${i + 1}`, i); await settle(60) }
-    c.set('Z9', 'repaired'); await settle(80)
-    ok(all.every((w) => w.see() === a.see()) && b.cell('Z8') === 'z3' && b.cell('Z9') === 'repaired' && a.cell('Y4') === 3, `after an edit with clock ${l}, everybody’s next edits still count, in a file saved since and for a newcomer`)
+    for (const [i, w] of all.entries()) { w.set('Z8', `z${i}`); w.set(`Y${i + 1}`, i); await within(() => all.every((x) => x.cell(`Y${i + 1}`) === i)) }
+    c.set('Z9', 'repaired')
+    ok(await within(() => all.every((w) => w.cell('Z9') === 'repaired' && w.see() === a.see())) && b.cell('Z8') === 'z3' && b.cell('Z9') === 'repaired' && a.cell('Y4') === 3, `after an edit with clock ${l}, everybody’s next edits still count, in a file saved since and for a newcomer`)
     for (const w of all) w.close()
   }
 }

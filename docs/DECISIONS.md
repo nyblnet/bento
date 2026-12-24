@@ -24152,3 +24152,20 @@ Guarded by `scripts/test-sharing-tabs.ts` and `scripts/test-sharing-tabs-browser
 - **Converting a dataset to a spreadsheet in its place is an insert for everybody.** As a snapshot it never reached the others. Undoing it is
   refused once somebody else has worked in the result.
 - **`Store` runs its after-hooks before it says `doc`.** What live editing adds to an edit was drawn and calculated one edit late.
+
+## 2026-12-24 — dash: a formula points to a sheet, a row and a column, and its text says which
+
+- **A reference in a formula or a defined name is an identity;** its text is worked out from it whenever rows or sheet names
+  change. `docs/dash-collab.md` §6.9c has the ten rules, and `REFERENCES` in `dash/src/addresses.ts` the one list of what is by identity
+  and what by text. Repairing the text after each kind of move had failed four times, each time in another order of events.
+- **The text wins.** Where it cannot say everything (a range cut short, `#REF!`) the file has a small top-level `refs` beside it, with a hash of
+  the text each entry belongs to. Whoever changes a formula without knowing of `refs` is believed. Additive; an earlier build keeps it.
+- **No two sheets are shown under one name.** The one that was named first keeps it (stamp, then id); the next is "Report (2)", which every
+  copy derives and nobody writes. Not by tab order: moving a tab would have changed what formulas read.
+- **A name no sheet has is the same name for everybody** until an edit of somebody who has such a sheet says which it is.
+- **Replacing a sheet in place is an insert for everybody, whatever kind it is and becomes** ("Start from scratch", a conversion). It
+  replaces the snapshot fallback that an entry above still names for datasets.
+- **An edit from another copy is checked like a whole document, by rules about the edit alone** (`dash/src/sync/check.ts`, §6.9d): never by what this
+  copy holds, or copies would leave out different ones. At most 5,000,000 rows, for edits, snapshots and files alike.
+- **An undo step carries what its formulas meant** (`prior`), and does not infer it from text that looks the same.
+- **Not done here:** the values of a dataset when somebody catches up by a snapshot (§6.9b, limits). It is the next step.

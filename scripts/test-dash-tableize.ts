@@ -142,6 +142,14 @@ console.log('\nan UNPLACED table converts on its own sheet, header in row 1')
     `=Sales!A2 (second DATA row, 6) still reads 6 once row 1 is the header (got ${JSON.stringify([val(after, 'o', 'A1'), val(after, 'o', 'A2')])})`)
 }
 
+{
+  const o = { id: 'o', name: 'Out', kind: 'canvas', cells: { A3: { f: '=SUM(Sales!A:A)' }, A4: { f: '=SUM(Sales!A1:Sales!A2)' } } }
+  const d = { format: 'bento/dash', version: 1, docId: 'd', title: 't', sheets: [{ id: 's', name: 'Sales', kind: 'table', rids: [[1, 2]], nextRid: 3, steps: [], columns: [{ id: 'a', name: 'Amount', type: 'number' }], data: { a: { enc: 'raw', v: [4, 6] } } }, o] } as unknown as DashDoc
+  const r = convertToRange(d, 's'), after = apply(d, r.ok ? r.patches : []), c = (after.sheets.find((x) => x.id === 'o') as unknown as typeof o).cells
+  ok(c.A3.f === '=SUM(Sales!A2:A1048576)' && val(after, 'o', 'A3') === 10, `a whole column of it ends where the grid does (got ${c.A3.f})`)
+  ok(c.A4.f === '=SUM(Sales!A2:Sales!A3)' && val(after, 'o', 'A4') === 10, `a range that names it at both ends (got ${c.A4.f})`)
+}
+
 console.log('\nround trip: table → range → table leaves the workbook answering the same')
 {
   const back = convertToRange(tabled, 'inv')

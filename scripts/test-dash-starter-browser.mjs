@@ -28,6 +28,7 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { watchScreen } from './lib/dash-exact.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -58,6 +59,7 @@ async function section(name, run) {
 }
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+await watchScreen(browser)
 
 async function open(lang = 'en', url = SHELL) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })

@@ -98,6 +98,8 @@ export interface CellRef {
   row: number
   absCol: boolean
   absRow: boolean
+  /** the last cell of a range, with the sheet named before it too (`qualify`) */
+  twice?: true
 }
 
 export interface RangeRef { from: CellRef; to: CellRef }
@@ -231,8 +233,12 @@ export function quoteSheet(name: string): string {
 }
 
 /** `Sheet1!A1`, `'Q3 pipeline'!A1:B10`, or just `A1` when there is no sheet. */
-export const qualify = (sheet: string | undefined, ref: string): string =>
-  sheet === undefined ? ref : `${quoteSheet(sheet)}!${ref}`
+/** `twice`: a range that names its sheet at both ends, `Jan!B2:Jan!B9`. */
+export const qualify = (sheet: string | undefined, ref: string, twice?: boolean): string => {
+  if (sheet === undefined) return ref
+  const name = `${quoteSheet(sheet)}!`
+  return name + (twice ? ref.split(':').join(`:${name}`) : ref)
+}
 
 /** The inverse of `quoteSheet`, for the quoted form only. */
 const unquoteSheet = (text: string): string =>
@@ -592,8 +598,15 @@ function rewrite(
   const qualified = (name: string, at: number, q: number): { text: string; end: number } | null => {
     const k = skipSpace(q)
     if (src[k] !== '!') return null
-    const r = refAt(skipSpace(k + 1))
+    let r = refAt(skipSpace(k + 1))
     if (!r) return null
+    // `Jan!B2:Jan!B9`: Excel takes the name at both ends, and it is one range
+    const m = r.unit.to ? -1 : skipSpace(r.end)
+    if (src[m] === ':') {
+      const s = skipSpace(m + 1), e = src[s] === "'" ? quoted(s) : word(s), bang = e > s ? skipSpace(e) : -1
+      const other = src[bang] === '!' && sameSheet(src[s] === "'" ? unquoteSheet(src.slice(s, e)) : src.slice(s, e), name) ? refAt(skipSpace(bang + 1)) : null
+      if (other && !other.unit.to) r = { unit: { from: r.unit.from, to: { ...other.unit.from, twice: true }, text: '' }, end: other.end }
+    }
     const text = src.slice(at, r.end)
     return { text: map ? map({ ...r.unit, sheet: name, text }) : text, end: r.end }
   }
@@ -652,7 +665,10 @@ function rewrite(
     // column called REV2024, not the cell".
     if (c === '[') {
       const close = src.indexOf(']', i)
-      const end = close < 0 ? n : close + 1
+      let end = close < 0 ? n : close + 1
+      // `[1]Jan!B2` is in another workbook: none of its rows are ours
+      const w = word(end)
+      if (w > end && src[w] === '!') end = refAt(w + 1)?.end ?? w + 1
       out += src.slice(i, end)
       i = end
       continue
@@ -767,12 +783,12 @@ export function rewriteFormulaRefs(src: string, dRow: number, dCol: number): str
         ? { ...r, col: r.absCol ? r.col : r.col + dCol }
         : { ...r, row: r.absRow ? r.row : r.row + dRow })
       const s = formatSpan(mv(u.from), mv(u.to), u.whole)
-      return s === REF_ERR ? REF_ERR : qualify(u.sheet, s)
+      return s === REF_ERR ? REF_ERR : qualify(u.sheet, s, u.to.twice)
     }
     const a = shifted(u.from, dRow, dCol)
     if (!u.to) return a === REF_ERR ? REF_ERR : qualify(u.sheet, a)
     const b = shifted(u.to, dRow, dCol)
-    return a === REF_ERR || b === REF_ERR ? REF_ERR : qualify(u.sheet, `${a}:${b}`)
+    return a === REF_ERR || b === REF_ERR ? REF_ERR : qualify(u.sheet, `${a}:${b}`, u.to.twice)
   })
 }
 
@@ -857,6 +873,6 @@ export function shiftRefsForInsert(
     const fb = b ?? (lowFirst ? at - 1 : at)
     if (fa < 0 || fb < 0) return REF_ERR
     const span = formatSpan(put(u.from, fa), put(u.to, fb), u.whole)
-    return span === REF_ERR ? REF_ERR : qualify(u.sheet, span)
+    return span === REF_ERR ? REF_ERR : qualify(u.sheet, span, u.to.twice)
   })
 }

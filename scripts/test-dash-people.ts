@@ -1,0 +1,441 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// Several people, and one alone, do everything the app lets them, and nothing is lost or different.
+//
+//   node scripts/test-dash-people.ts            (RUNS=n SEED=n; PART=a,b; MIN=<part>:<seed> takes a failing run apart)
+//
+// The cases came from a review that had not seen the engine before: each lost or changed something
+// (formulas, tabs, datasets, comments) that the checks of cell text (test-dash-parked.ts) do not look at.
+// The random part makes edits of every kind with the app's own planners (lib/dash-people.ts). One person:
+// every undo gives exactly the workbook before the step, every redo the one after it. Several: at the end
+// everybody has the same, by edits, by snapshots, and through real sessions with files and a relay.
+
+import { DashSync, Person, Store, afresh, anyStep, book, canon, copy, dice, diff, failed, shown, shrink, twice, type Any } from './lib/dash-people.ts'
+import { COLLAB, Copy, World, mode, names as NAMES, pump } from './lib/dash-bus.ts'
+const { convertToRange } = await import('../dash/src/tableize.ts') as Any
+const { blankSheet, renameSheetPatches } = await import('../dash/src/tabs.ts') as Any
+const { deleteRowsAt, deleteColumn, setRidBlock } = await import('../dash/src/rowcol.ts') as Any
+let checks = 0, failures = 0
+/** What is not right yet: the rows and values of a dataset, when somebody catches up by a snapshot. It is
+ *  the next piece of work (docs/dash-excel-gap-2026-12.md), and the row says so when it is done. */
+const LATER = new Set(['Dataset: Ann types in a row, deletes it and undoes that; Bob catches up by her snapshot', 'Dataset: Ann marks a value, then deletes that column; Bob catches up by her snapshot',
+  'Ann types in a row, deletes it, undoes the delete', 'Ann deletes a column that has a correction in it'])
+const ok = (cond: boolean, msg: string, more?: unknown): void => {
+  const later = LATER.has(msg)
+  checks++; if (cond === later) failures++
+  console.log(`  ${later ? (cond ? 'FAIL ' : 'later') : cond ? 'ok   ' : 'FAIL '} ${msg}${later && cond ? ' (it is right now: take it off the list LATER)' : ''}${cond || later || more === undefined ? '' : `\n        ${typeof more === 'string' ? more : JSON.stringify(more)}`}`)
+}
+const warn = console.warn; console.warn = () => {}
+
+console.log('One person: the steps, then all of them undone')
+{
+const base1 = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', sheets: [
+  { id: 's', name: 'Totals', kind: 'canvas', cells: { A1: { f: '=SUM(Data!A1:A3)' }, B2: { v: 'x' }, C3: { v: 'y' }, D1: { f: '=SUM(E1:E3)' } }, merges: [{ r0: 1, c0: 1, r1: 2, c1: 2 }], frozen: { rows: 2, cols: 1 } },
+  { id: 'o', name: 'Data', kind: 'canvas', cells: { A1: { v: 1 }, A2: { v: 10 }, A3: { v: 100 }, A4: { v: 5000 }, A5: { v: 90000 } } },
+  { id: 'z', name: 'Other', kind: 'canvas', cells: { A1: { v: 'z' } } } ] })
+const older = (id: string): Any => { const s = copy(base1().sheets.find((x: Any) => x.id === id)); s.cells.B9 = { v: 'an older version' }; return s }
+const alone: Array<[string, Any[]]> = [
+  ['a tab deleted; two rows put in on another tab; the tab brought back from an older version; undo x3', [{ op: 'setSheet', id: 's' }, { op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 0, count: 2 }, { op: 'setSheet', id: 's', sheet: older('s'), at: 0 }]],
+  ['the same with a row deleted on the other tab', [{ op: 'setSheet', id: 's' }, { op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 2, count: -1 }, { op: 'setSheet', id: 's', sheet: older('s'), at: 0 }]],
+  ['columns deleted through merged cells; an older version of the tab put in its place; undo x2', [{ op: 'shiftCanvas', sheet: 's', axis: 'col', at: 1, count: -2 }, { op: 'setSheet', id: 's', sheet: older('s') }]],
+  ['frozen rows deleted; an older version put in its place; undo x2', [{ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 0, count: -2 }, { op: 'setSheet', id: 's', sheet: older('s') }]],
+  ['rows of a total deleted (its last ones); older version of that tab; undo x2', [{ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 1, count: -2 }, { op: 'setSheet', id: 's', sheet: older('s') }]],
+  ['rows and the total deleted in one step', [[{ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 1, count: -2 }, { op: 'shiftCanvas', sheet: 's', axis: 'row', at: 0, count: -1 }]]],
+  ['tab deleted, another tab moved, undo x2 (order of tabs)', [{ op: 'setSheet', id: 'o' }, { op: 'reorderSheets', order: ['z', 's'] }]],
+  ['Totals renamed Report and deleted; Data renamed Report; undo x3', 'names'],
+] as Any
+for (const [name, steps] of alone) {
+  const names = steps as Any === 'names'; const st = new Store(base1()), p = new Person('ann', base1()), b = new Person('bob', base1())
+  const f = (d: Any): string => canon(d.sheets.map(({ lines: _l, ...s }: Any) => s)), want = f(base1())
+  if (names) for (const x of [st, p.store]) {
+    const at = (id: string): Any => x.doc.sheets.find((s: Any) => s.id === id)
+    x.commit(renameSheetPatches(x.doc, at('s'), 'Report')); x.commit({ op: 'setSheet', id: 's' }); x.commit(renameSheetPatches(x.doc, at('o'), 'Report')); x.undo(); x.undo(); x.undo()
+  } else for (const x of [st, p.store]) { for (const s of steps) x.commit(copy(s)); for (const _ of steps) x.undo() }
+  b.hear(p.mail())
+  const me = f(p.store.doc) === want, okS = f(st.doc) === want, okB = f(b.store.doc) === want
+  ok(me && okB && okS, name, { store: okS, me, colleague: okB, now: p.store.doc.sheets.map((x: Any) => [x.name, x.cells?.A1, x.cells?.D1, x.merges]) })
+}
+}
+
+{
+  const book2 = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', sheets: [{ id: 's', name: 'S', kind: 'canvas', cells: { D1: { f: '=SUM(B2:B5)' }, B2: { v: 1 }, B3: { v: 10 }, B4: { v: 100 }, B5: { v: 1000 } } }] })
+  const a = new Person('ann', book2()), b = new Person('bob', book2()), c = new Person('cat', book2()), f = (p: Any): string => p.sh().cells.D1.f
+  a.c([{ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 3, count: -2 }, { op: 'shiftCanvas', sheet: 's', axis: 'row', at: 0, count: -1 }]); a.store.undo(); b.hear(a.mail()); c.merge(a)
+  ok([a, b, c].every((p) => f(p) === '=SUM(B2:B5)'), 'the last rows of a total and the total itself deleted in one step, and undone: the total is whole', [a, b, c].map(f))
+  a.store.redo(); a.store.undo(); ok(f(a) === '=SUM(B2:B5)', '…and after redo and undo', f(a))
+}
+
+console.log('\n“Start from scratch…” with a dataset on screen')
+{
+  const bk = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', collab: { ...COLLAB }, sheets: [
+    { id: 't', name: 'Sales', kind: 'table', columns: [{ id: 'k', name: 'K', type: 'text' }], rids: [[1, 3]], nextRid: 4, steps: [], data: { k: { enc: 'raw', v: ['a', 'b', 'c'] } } },
+    { id: 'o', name: 'Other', kind: 'canvas', cells: { A1: { v: 1 } } }] })
+  const say = (c: Any): string => c.store.doc.sheets.map((s: Any) => `${s.name}(${s.kind}) ${s.kind === 'table' ? JSON.stringify([s.columns.map((x: Any) => x.id), s.rids, Object.entries(s.data).map(([k, d]: Any) => [k, d.enc === 'dict' ? d.idx.map((i: Any) => d.dict[i]) : d.v])]) : JSON.stringify(s.cells)}`).join(' | ')
+  const scratch = (c: Any): void => c.store.commit([{ op: 'setSheet', id: 't', sheet: blankSheet('t', 'Sheet', '2026-01-01T00:00:00Z') }, { op: 'setSheet', id: 'o', sheet: undefined }])
+  const a0 = new Copy('ann', bk())
+  a0.store.commit({ op: 'setCells', sheet: 't', col: 'k', rids: [1], v: ['typed yesterday'] })
+  const file = a0.save(); a0.shut()
+  const a = new Copy('ann again', file), was = say(a); scratch(a); a.store.undo()
+  ok(say(a) === was && !a.notes.length, 'undone by the one who typed in it before the file was opened again: all is back', [say(a), a.notes]); a.shut()
+  const x = new Copy('ann', bk()), y = new Copy('bob', bk()); pump([x, y])
+  y.store.commit({ op: 'setCells', sheet: 't', col: 'k', rids: [1], v: ['BOB'] }); pump([x, y]); const before = say(x)
+  scratch(x); pump([x, y]); ok(say(x) === say(y) && say(x).startsWith('Sheet(table)') && !say(x).includes('Other'), 'a colleague gets the blank sheet too', [say(x), say(y)])
+  x.store.undo(); pump([x, y]); ok(say(x) === say(y) && say(x) === before, 'and all of it back when it is undone', [say(x), say(y)])
+  x.shut(); y.shut()
+}
+
+console.log('\nTwo or three people; at the end everybody has heard everything')
+{
+const base = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', sheets: [
+  { id: 's', name: 'Totals', kind: 'canvas', cells: { A1: { f: '=SUM(Data!A1:A3)' }, A2: { f: '=T!B2' }, B2: { v: 'x' } } },
+  { id: 'o', name: 'Data', kind: 'canvas', cells: { A1: { v: 1 }, A2: { v: 10 }, A3: { v: 100 }, A4: { v: 5000 } } },
+  { id: 't', name: 'T', kind: 'table', columns: [{ id: 'k', name: 'K', type: 'text' }, { id: 'm', name: 'M', type: 'number' }], rids: [[1, 4]], nextRid: 5, steps: [], data: { k: { enc: 'raw', v: ['a', 'b', 'c', 'd'] }, m: { enc: 'raw', v: [1, 2, 3, 4] } } } ] })
+const at = (p: Any, id: string): Any => p.store.doc.sheets.find((s: Any) => s.id === id)
+const rename = (p: Any, id: string, n: string): void => p.c(renameSheetPatches(p.store.doc, at(p, id), n))
+const convert = (p: Any): void => p.c(convertToRange(p.store.doc, 't').patches)
+const comment = (p: Any, id: string, text: string): void => p.c({ op: 'setComment', sheet: 't', id, comment: { id, author: p.name, at: '2026-01-01T00:00:00Z', text } })
+const show = (p: Any): string => canon(p.store.doc.sheets.map(({ lines: _l, nextRid: _n, ...s }: Any) => (s.kind === 'table' ? { ...s, data: Object.fromEntries(Object.entries(s.data).map(([k, d]: Any) => [k, d.enc === 'dict' ? d.idx.map((i: Any) => (i === null ? null : d.dict[i])) : d.v])) } : s)))
+type Case = [string, (a: Any, b: Any, c: Any) => void, ((p: Any) => string)?]
+const swap = (...ps: Any[]): void => { const m = ps.map((p) => p.mail()); ps.forEach((p, i) => m.forEach((x, j) => { if (i !== j) p.hear(x) })) }
+const cases: Case[] = [
+  ['Cat makes the dataset a spreadsheet; Ann hears it and types in it; Bob gets Ann’s text before Cat’s conversion', (a, b, c) => { convert(c); const m = c.mail(); a.hear(m); a.c({ op: 'setCanvasCells', sheet: 't', cells: { D2: { v: 'ANN' } } }); const x = a.mail(); b.hear(x); c.hear(x); b.hear(m) }, (p) => `D2 = ${JSON.stringify(at(p, 't').cells?.D2)}`],
+  ['…and Ann puts in a row instead', (a, b, c) => { convert(c); const m = c.mail(); a.hear(m); a.c({ op: 'shiftCanvas', sheet: 't', axis: 'row', at: 1, count: 1 }); const x = a.mail(); b.hear(x); c.hear(x); b.hear(m) }, (p) => `Totals!A2 = ${at(p, 's').cells.A2.f}`],
+  ['Ann makes the dataset a spreadsheet; Bob writes a comment on it meanwhile, and catches up by her snapshot', (a, b, c) => { convert(a); b.c({ op: 'setCanvasCells', sheet: 's', cells: { C5: { v: 1 } } }); b.c({ op: 'setCanvasCells', sheet: 's', cells: { C6: { v: 1 } } }); comment(b, 'c1', 'BOB’S COMMENT'); const x = a.mail(), y = b.mail(); b.merge(a); a.hear(y); b.hear(x); c.hear(x); c.hear(y) }, (p) => `comments ${JSON.stringify(at(p, 't').comments?.map((x: Any) => x.text))}`],
+  ['Ann and Bob both make the dataset a spreadsheet, Bob undoes his and does it again; Ann has typed in hers meanwhile (the same moment as his last)', (a, b, c) => { const again = (): Any => convertToRange(b.store.doc, 't').patches.filter((q: Any) => q.op === 'setSheet'); b.c({ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 1, count: 1 }); convert(a); b.c(again()); b.store.undo(); a.c({ op: 'setSheetProps', sheet: 'o', props: { frozen: { rows: 1 } } }); b.c(again()); a.c({ op: 'setCanvasCells', sheet: 't', cells: { F8: { f: '=SUM(A2:C6)' } } }) }, (p) => `F8 = ${JSON.stringify(at(p, 't').cells?.F8)}`],
+  ['The same with the names the other way round', (b, a, c) => { const again = (): Any => convertToRange(b.store.doc, 't').patches.filter((q: Any) => q.op === 'setSheet'); b.c({ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 1, count: 1 }); convert(a); b.c(again()); b.store.undo(); a.c({ op: 'setSheetProps', sheet: 'o', props: { frozen: { rows: 1 } } }); b.c(again()); a.c({ op: 'setCanvasCells', sheet: 't', cells: { F8: { f: '=SUM(A2:C6)' } } }) }, (p) => `F8 = ${JSON.stringify(at(p, 't').cells?.F8)}`],
+  ['Ann calls the dataset "Summary" and undoes that; Bob has called the tab Totals "Summary" meanwhile', (a, b, c) => { rename(a, 't', 'Summary'); a.store.undo(); rename(b, 's', 'Summary'); swap(a, b, c) }, (p) => `A2 = ${at(p, 's').cells.A2.f}`],
+  ['Ann and Bob call two tabs "Summary" at the same moment; then Ann undoes hers', (a, b, c) => { rename(a, 't', 'Summary'); rename(b, 'o', 'Summary'); swap(a, b, c); a.store.undo(); swap(a, b, c) }, (p) => `${p.store.doc.sheets.map((s: Any) => s.name)}: A1 = ${at(p, 's').cells.A1.f}, A2 = ${at(p, 's').cells.A2.f}`],
+  ['…then Bob renames his to "Numbers"', (a, b, c) => { rename(a, 't', 'Summary'); rename(b, 'o', 'Summary'); swap(a, b, c); rename(b, 'o', 'Numbers'); swap(a, b, c) }, (p) => `${p.store.doc.sheets.map((s: Any) => s.name)}: A1 = ${at(p, 's').cells.A1.f}, A2 = ${at(p, 's').cells.A2.f}`],
+  ['Dataset: Ann types in a row, deletes it and undoes that; Bob catches up by her snapshot', (a, b, c) => { a.c({ op: 'setCells', sheet: 't', col: 'k', rids: [2], v: ['ANN'] }); a.c(deleteRowsAt(at(a, 't'), 1, 1)); a.store.undo(); const x = a.mail(); b.merge(a); b.hear(x); c.hear(x) }, (p) => `K of row 2 = ${JSON.stringify(at(p, 't').data.k.v?.[1] ?? null)}`],
+  ['Dataset: Ann marks a value, then deletes that column; Bob catches up by her snapshot', (a, b, c) => { a.c({ op: 'setOverrides', sheet: 't', keys: ['k:2'], v: [{ v: 'corrected', bold: true }] }); c.hear(a.mail()); b.merge(a); a.c(deleteColumn(at(a, 't'), 'k')); const x = a.mail(); b.merge(a); b.hear(x); c.hear(x) }, (p) => `corrections ${JSON.stringify(at(p, 't').cells)}`],
+  ['Dataset: Ann deletes a column and undoes it; Bob typed in it before he heard, and catches up by her snapshot', (a, b, c) => { b.c({ op: 'setCells', sheet: 't', col: 'k', rids: [3], v: ['BOB'] }); a.c({ op: 'setCells', sheet: 't', col: 'm', rids: [1], v: [7] }); a.c(deleteColumn(at(a, 't'), 'k')); a.store.undo(); const x = a.mail(), y = b.mail(); b.merge(a); a.hear(y); b.hear(x); c.hear(x); c.hear(y) }, (p) => `K = ${JSON.stringify(at(p, 't').data.k)}`],
+  ['Totals renamed "Report" and deleted by Ann; Bob renames Data to "Report", then to "Final"; Ann undoes her delete', (a, b, c) => { rename(a, 's', 'Report'); a.c({ op: 'setSheet', id: 's' }); swap(a, b, c); rename(b, 'o', 'Report'); rename(b, 'o', 'Final'); swap(a, b, c); a.store.undo(); swap(a, b, c) }, (p) => `${p.store.doc.sheets.map((s: Any) => s.name)}: A1 = ${at(p, 's')?.cells.A1.f}`],
+  ['Ann calls the dataset "Summary"; at the same moment Bob calls Totals "Summary" and undoes it: at the end no two tabs share a name', (a, b, c) => { rename(a, 't', 'Summary'); rename(b, 's', 'Summary'); b.store.undo(); swap(a, b, c) }, (p) => `${p.store.doc.sheets.map((s: Any) => s.name)}: A2 = ${at(p, 's').cells.A2.f}`],
+  ['The same, and Bob gives it another name instead of undoing', (a, b, c) => { rename(a, 't', 'Summary'); rename(b, 's', 'Summary'); rename(b, 's', 'All'); swap(a, b, c) }, (p) => `${p.store.doc.sheets.map((s: Any) => s.name)}: A2 = ${at(p, 's').cells.A2.f}`],
+  ['Both add a tab "Summary" (same moment) with a formula to it; then Ann renames hers "Costs"', (a, b, c) => { for (const [p, id, k] of [[a, 'x1', 'C1'], [b, 'x2', 'C2']] as Any) { p.c({ op: 'setSheet', id, sheet: { id, name: 'Summary', kind: 'canvas', cells: { A1: { v: id } } } }); p.c({ op: 'setCanvasCells', sheet: 's', cells: { [k]: { f: '=Summary!A1' } } }) } swap(a, b, c); rename(a, 'x1', 'Costs'); swap(a, b, c) }, (p) => `${p.store.doc.sheets.map((s: Any) => `${s.id}=${s.name}`)}: C1 (Ann's) = ${at(p, 's').cells.C1?.f}, C2 (Bob's) = ${at(p, 's').cells.C2?.f}`],
+  ['Rows 2-3 and 1 deleted in one step by Ann, and undone; Cat catches up by her snapshot', (a, b, c) => { a.c([{ op: 'setCanvasCells', sheet: 'o', cells: { C1: { f: '=SUM(A1:A3)' } } }, { op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 1, count: -2 }, { op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 0, count: -1 }]); b.merge(a); a.store.undo(); const x = a.mail(); b.hear(x); c.hear(x) }, () => ''],
+]
+cases.forEach(([name, f, look]) => {
+  const ps = ['ann', 'bob', 'cat'].map((n) => new Person(n, base())); let e = ''
+  try { f(ps[0], ps[1], ps[2]); swap(...ps) } catch (x) { e = String((x as Error).stack).slice(0, 300) }
+  ok(!e && ps.every((p) => show(p) === show(ps[0])), name, e || ps.map((p) => (look ? look(p) : show(p))))
+})
+}
+
+console.log('\nOne rule each: what is known beside the text')
+{
+  const page = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', names: { one: { ref: 'O!A1' } }, sheets: [
+    { id: 's', name: 'S', kind: 'canvas', cells: { A1: { f: '=SUM(O!B2:B5)' }, A2: { f: '=O!B3' }, C3: { v: 'c' } } }, { id: 'o', name: 'O', kind: 'canvas', cells: { A1: { f: '=S!C3' }, B2: { v: 1 }, B3: { v: 10 }, B4: { v: 100 }, B5: { v: 1000 } } }, { id: 'x', name: 'X', kind: 'canvas', cells: {} }] })
+  const people = (n = 3): Person[] => ['ann', 'bob', 'cat'].slice(0, n).map((k) => new Person(k, page()))
+  const f = (p: Person, sheet: string, at: string): Any => p.sh(sheet)?.cells[at]?.f
+  const all = (ps: Person[], sheet: string, at: string, want: string, name: string): void => ok(ps.every((p) => f(p, sheet, at) === want), name, ps.map((p) => `${p.name}: ${f(p, sheet, at)}`))
+  const swap = (...ps: Person[]): void => { const m = ps.map((p) => p.mail()); ps.forEach((p, i) => m.forEach((x, j) => { if (i !== j) p.hear(x) })) }
+  {
+    const [a] = people(1); a.c({ op: 'setCanvasCells', sheet: 'o', cells: { B4: { v: 'typed' } } }); a.c({ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 3, count: -1 }); a.mail()
+    const b = new Person('bob', copy(a.store.doc), { ...copy(a.sync.toJSON()), stash: {}, regs: {}, cut: 1 }) // (a file that had no room for it)
+    a.store.undo(); b.hear(a.mail())
+    ok(b.sh('o').cells.B4?.v === 'typed' && b.sh('o').cells.B5?.v === 1000, 'a row comes back for somebody who has never seen what was in it: the undo brings that along', b.sh('o').cells)
+  }
+  {
+    const [a, b, c] = people(); b.c({ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 3, count: -2 }); swap(a, b, c)
+    a.c({ op: 'setSheet', id: 's', sheet: { id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 'another version' } } } }); swap(a, b, c)
+    b.store.undo(); swap(a, b, c); a.store.undo(); swap(a, b, c)
+    all([a, b, c], 's', 'A1', '=SUM(O!B2:B5)', 'a version of a tab from while rows of its total were deleted; they are back when it comes back: the total is whole')
+  }
+  {
+    const [a, b, c] = people(); b.c({ op: 'setSheet', id: 's' }); swap(a, b, c); a.c({ op: 'setCanvasCells', sheet: 'o', cells: { A1: { v: 'over it' } } }); swap(a, b, c)
+    b.store.undo(); swap(a, b, c); a.store.undo(); swap(a, b, c)
+    all([a, b, c], 'o', 'A1', '=S!C3', 'a formula typed over while the tab it reads was deleted; the tab is back, and then the typing is undone')
+  }
+  {
+    const [a, b, c] = people(); a.c({ op: 'setSheet', id: 'o' }); swap(a, b, c)
+    b.c({ op: 'setSheet', id: 's', sheet: { ...copy(page().sheets[0]), cells: { A1: { f: '=SUM(O!B2:B5)' }, C3: { v: 'older' } } } }); swap(a, b, c)
+    all([a, b, c], 's', 'A1', '=SUM(#REF!)', 'an older version that reads a tab which is deleted')
+    a.store.undo(); swap(a, b, c); all([a, b, c], 's', 'A1', '=SUM(O!B2:B5)', '…and the tab is back')
+  }
+  {
+    const [a, b, c] = people(); a.c(renameSheetPatches(a.store.doc, a.sh('o'), 'Numbers')); swap(a, b, c)
+    b.c({ op: 'setSheet', id: 's', sheet: { ...copy(page().sheets[0]), cells: { A1: { f: '=SUM(O!B2:B5)' } } } }); swap(a, b, c)
+    all([a, b, c], 's', 'A1', '=SUM(Numbers!B2:B5)', 'an older version that says what a tab was called before')
+  }
+  {
+    const [a, b] = people(2); a.c([{ op: 'setSheetProps', sheet: 'o', props: { name: 'N' } }, { op: 'setDocProps', props: { names: { one: { ref: 'N!A1' } } } }]); a.store.undo(); a.c({ op: 'setSheet', id: 'o' })
+    b.merge(a); a.mail(); a.store.undo(); b.hear(a.mail())
+    ok(b.store.doc.names.one.ref === 'O!A1' && a.store.doc.names.one.ref === 'O!A1', 'a name for a cell of a deleted tab, heard of by snapshot, and the tab back', [a, b].map((p) => p.store.doc.names))
+  }
+  {
+    const [a, b] = people(2), say = (text: string): Any => ({ id: 'c', author: 'a', at: '2026-01-01T00:00:00Z', text })
+    a.c({ op: 'setSheet', id: 'x', sheet: { id: 'x', name: 'X', kind: 'canvas', cells: { A1: { v: 1 } } } }); a.c({ op: 'setComment', sheet: 'x', id: 'c', comment: say('one') }); a.store.undo(); a.store.redo()
+    a.c({ op: 'setSheet', id: 'x', sheet: { id: 'x', name: 'X', kind: 'canvas', cells: { A1: { v: 2 } } } }); b.hear(a.mail())
+    ok(!a.sh('x').comments?.length && !b.sh('x').comments?.length, 'a comment taken back and made again, and then another version of the tab: it is gone for the colleague too', [a, b].map((p) => p.sh('x').comments))
+  }
+  {
+    // The text wins: a file whose formula somebody changed who knows nothing of what is kept beside it.
+    const [a] = people(1); a.c({ op: 'setSheet', id: 's' })
+    const doc = copy(a.store.doc), state = copy(a.sync.toJSON()); doc.refs = a.sync.refs(a.store.doc, true); delete state.lost
+    ok(!!doc.refs && doc.sheets[0].cells.A1.f === '=#REF!', 'the file says #REF!, and beside it what that was', doc.refs)
+    const as = (text: string): Person => { const d = copy(doc); d.sheets[0].cells.A1 = { f: text }; const p = new Person('bob', d, copy(state)); p.hear([{ a: 'zed', s: 1, l: 90, op: 'und', n: 's\u001fs' }]); return p }
+    ok(f(as('=#REF!'), 'o', 'A1') === '=S!C3', 'nobody changed it: it reads on when the tab is back')
+    ok(f(as('=A5+B2'), 'o', 'A1') === '=A5+B2' && f(as('=#REF!+1'), 'o', 'A1') === '=#REF!+1', 'somebody wrote another formula there: that is what it says', [f(as('=A5+B2'), 'o', 'A1'), f(as('=#REF!+1'), 'o', 'A1')])
+  }
+  {
+    const [a, b] = people(2); a.c({ op: 'setCanvasCells', sheet: 's', cells: { A1: { f: '=SUM(O!B2:B1048576)' } } }); a.c([{ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 0, count: -1 }, { op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 5, count: 1 }]); b.hear(a.mail())
+    const there = f(b, 's', 'A1'); a.store.undo(); b.hear(a.mail()); ok(there === '=SUM(O!B1:B1048576)' && f(a, 's', 'A1') === '=SUM(O!B2:B1048576)' && f(b, 's', 'A1') === f(a, 's', 'A1'), 'all of a column but its heading; the heading’s row deleted, a row put in, and undone: all but its heading again', [there, f(a, 's', 'A1'), f(b, 's', 'A1')])
+  }
+  {
+    // Which cells a text means that was written without knowing of a row: the ones its author saw, where that is known.
+    const [a, b, c] = people(); a.c({ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 0, count: 1 }); b.c({ op: 'setCanvasCells', sheet: 's', cells: { A2: { f: '=O!B4' } } }); swap(a, b, c)
+    all([a, b, c], 's', 'A2', '=O!B5', 'written in a window that has not heard of a new row: the cell its author saw')
+    const doc = copy(a.store.doc), state = copy(a.sync.toJSON()); delete state.lost; doc.sheets[0].cells.A2 = { f: '=O!B3' }
+    const d = new Person('dan', doc, state); a.c({ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 0, count: 1 }); d.hear(a.mail())
+    ok(f(d, 's', 'A2') === '=O!B4', 'written into the file by a script, and a row put in since: the same', f(d, 's', 'A2'))
+  }
+  {
+    // Two tabs given one name at the same moment: the one that had it first has it, the other is "(2)", for everybody.
+    const tabs = (ps: Person[]): string[] => ps.map((p) => p.store.doc.sheets.map((s: Any) => `${s.id}:${s.name}`).sort().join(' ')), one = (l: string[], want: string): boolean => l.every((x) => x === want)
+    const [a, b, c] = people(); c.c({ op: 'setCanvasCells', sheet: 'x', cells: { B1: { f: '=O!B2' }, B2: { f: '=S!C3' } } }); swap(a, b, c)
+    b.c({ op: 'setCanvasCells', sheet: 'x', cells: { Z9: { v: 1 } } }); a.c(renameSheetPatches(a.store.doc, a.sh('o'), 'Report')); b.c(renameSheetPatches(b.store.doc, b.sh('s'), 'report')); swap(a, b, c)
+    ok(one(tabs([a, b, c]), 'o:Report s:report (2) x:X') && [a, b, c].every((p) => f(p, 'x', 'B1') === '=Report!B2' && f(p, 'x', 'B2') === "='report (2)'!C3"), 'two tabs renamed “Report” at once: the second is “report (2)” in its tab and in every formula', [tabs([a, b, c]), f(a, 'x', 'B2')])
+    c.c({ op: 'reorderSheets', order: ['x', 's', 'o'] }); swap(a, b, c); ok(one(tabs([a, b, c]), 'o:Report s:report (2) x:X'), '…moving the tabs changes no name', tabs([a, b, c]))
+    const d = new Person('dan', page()); d.merge(a); const e = c.reopen('cat2'); ok(one(tabs([d, e]), 'o:Report s:report (2) x:X') && f(d, 'x', 'B2') === "='report (2)'!C3", '…nor does joining by snapshot or opening the file', tabs([d, e]))
+    a.c({ op: 'setSheet', id: 'o' }); swap(a, b, c); const alone = tabs([a, b, c]); a.store.undo(); swap(a, b, c)
+    ok(one(alone, 's:report x:X') && one(tabs([a, b, c]), 'o:Report s:report (2) x:X'), '…the first one deleted, the other has the name it was given; undone, all is as before', [alone, tabs([a, b, c])])
+    c.c(renameSheetPatches(c.store.doc, c.sh('o'), 'Costs')); swap(a, b, c); ok(one(tabs([a, b, c]), 'o:Costs s:report x:X') && f(b, 'x', 'B2') === '=report!C3', '…the first one renamed: the same', tabs([a, b, c]))
+    const two = page(); two.sheets[1].name = 'S'; two.sheets[2].cells.A1 = { f: '=S!B2' }; const h = new Person('ann', two); ok(tabs([h])[0] === 'o:S s:S (2) x:X' && f(h, 'x', 'A1') === "='S (2)'!B2", 'a file made by hand with two tabs of one name: names of their own, and its formulas read the tab they read before', [tabs([h]), f(h, 'x', 'A1')])
+  }
+  {
+    // Filled down, 20,000 formulas lose the same column: a few short entries in the file, and quick to read.
+    const N = 20_000, big = page(); big.sheets[0].cells = Object.fromEntries(Array.from({ length: N }, (_, i) => [`A${i + 1}`, { f: `=SUM(O!A${i + 1}:C${i + 1})+O!$C$1` }]))
+    const a = new Person('ann', big); a.c({ op: 'shiftCanvas', sheet: 'o', axis: 'col', at: 2, count: -1 })
+    const doc = copy(a.store.doc), state = copy(a.sync.toJSON()), refs = doc.refs = copy(a.sync.refs(a.store.doc, true)); delete state.lost
+    const t = performance.now(), b = new Person('bob', doc, state); a.store.undo(); b.hear(a.mail()); const ms = performance.now() - t
+    ok(b.sh('s').cells.A17777.f === '=SUM(O!A17777:C17777)+O!$C$1' && Object.keys(b.sh('s').cells).length === N && canon(b.sh('s').cells) === canon(a.sh('s').cells), 'a column that 20,000 formulas read is deleted, the file opened by somebody else, and the column is back: every formula is whole', b.sh('s').cells.A17777)
+    ok(JSON.stringify(refs).length < 60_000 && ms < 8000, 'what the file says of them is short, and read in no time', [JSON.stringify(refs).length, Math.round(ms)])
+    a.store.redo(); const d2 = copy(a.store.doc); d2.refs = copy(a.sync.refs(a.store.doc, true)); d2.sheets[0].cells.A5 = { f: '=1+1' };
+    const s2 = copy(a.sync.toJSON()); delete s2.lost; const c = new Person('cat', d2, s2); a.mail(); a.store.undo(); c.hear(a.mail())
+    ok(c.sh('s').cells.A5.f === '=1+1' && c.sh('s').cells.A9000.f === a.sh('s').cells.A9000.f, 'and one of them written over by a script: that one says what it was given, the others are whole', [c.sh('s').cells.A5, c.sh('s').cells.A9000])
+  }
+  {
+    const [a] = people(1), take = a.sync.takeEffect; failed.length = 0
+    a.sync.takeEffect = function (d: Any, o: Any, r: Any) { if (o.k === 'boom') throw new Error('a fault of ours'); return take.call(this, d, o, r) }
+    a.hear([{ a: 'bob', s: 1, l: 1, op: 'set', k: 'boom', v: 1 }, { a: 'bob', s: 2, l: 2, op: 'cvc', sh: 's', keys: ['D4'], v: [{ v: 'after' }], m: [1] }])
+    ok(a.sh('s').cells.D4?.v === 'after' && failed.length === 1, 'an edit that this copy fails to make takes none of the others along', failed); failed.length = 0
+  }
+  {
+    // A formula about a tab that is not there yet.
+    const [a, b, c] = people(), at = (ps: Person[]): Any[] => ps.map((p) => f(p, 'x', 'A1')), put = (p: Person): void => p.c({ op: 'setSheet', id: 'n', sheet: { id: 'n', name: 'Costs', kind: 'canvas', cells: { B2: { v: 7 }, B3: { v: 8 } } } })
+    a.c({ op: 'setCanvasCells', sheet: 'x', cells: { A1: { f: '=SUM(Costs!B2:B3)' } } }); swap(a, b, c)
+    put(a); a.c({ op: 'shiftCanvas', sheet: 'n', axis: 'row', at: 0, count: 1 }); a.c(renameSheetPatches(a.store.doc, a.sh('n'), 'Spend')); swap(a, b, c)
+    ok(at([a, b, c]).every((x) => x === '=SUM(Spend!B3:B4)'), 'typed, then the tab is made, gets a row and another name: the formula goes along', at([a, b, c]))
+    a.store.undo(); a.store.undo(); swap(a, b, c); ok(at([a, b, c]).every((x) => x === '=SUM(Costs!B2:B3)'), '…and back', at([a, b, c]))
+    { const [p] = people(1); p.c({ op: 'setCanvasCells', sheet: 'x', cells: { A1: { f: '=Costs!B2' } } }); p.c(renameSheetPatches(p.store.doc, p.sh('o'), 'Costs')); p.c(renameSheetPatches(p.store.doc, p.sh('o'), 'Spend')); const on = f(p, 'x', 'A1'); p.store.undo(); p.store.undo()
+      ok(on === '=Spend!B2' && f(p, 'x', 'A1') === '=Costs!B2', 'typed, a tab gets that name and then another, and both undone: it names no tab again', [on, f(p, 'x', 'A1')]) }
+    const [d, e, g] = people(); d.c({ op: 'setCanvasCells', sheet: 'x', cells: { A1: { f: '=Costs!B2' } } })
+    put(e); e.c({ op: 'shiftCanvas', sheet: 'n', axis: 'row', at: 0, count: 1 }); e.c(renameSheetPatches(e.store.doc, e.sh('n'), 'Spend')); swap(d, e, g)
+    ok(new Set(at([d, e, g])).size === 1, 'typed while a colleague makes that tab, puts in a row and renames it: the same for everybody', at([d, e, g]))
+    g.c(renameSheetPatches(g.store.doc, g.sh('n'), 'Costs')); swap(d, e, g); e.c({ op: 'shiftCanvas', sheet: 'n', axis: 'row', at: 0, count: 2 }); swap(d, e, g)
+    ok(at([d, e, g]).every((x) => x === '=Costs!B4'), '…the tab has that name again and gets two rows: it goes along for everybody', at([d, e, g]))
+  }
+  {
+    const [a, b, c] = people(), last = 'B1048576'
+    b.c({ op: 'setCanvasCells', sheet: 'o', cells: { [last]: { v: 'the last row' } } }); a.c({ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 0, count: 1 }); swap(a, b, c)
+    const gone = [a, b, c].every((p) => !Object.values(p.sh('o').cells).some((x: Any) => x?.v === 'the last row'))
+    a.store.undo(); swap(a, b, c)
+    ok(gone && [a, b, c].every((p) => p.sh('o').cells[last]?.v === 'the last row'), 'text in the very last row, pushed off by a colleague’s new row, is back when that is undone', [gone, ...[a, b, c].map((p) => p.sh('o').cells[last])])
+  }
+  {
+    const [a, b, c] = people(), ids = (p: Person): string => p.store.doc.sheets.map((x: Any) => x.id).join('')
+    for (const id of ['1', '2', '3']) a.c({ op: 'setSheet', id, sheet: { id, name: `N${id}`, kind: 'canvas', cells: {} } })
+    const was = ids(a)
+    a.c({ op: 'setSheet', id: '1' }); a.c({ op: 'reorderSheets', order: ['3', 's', 'o', 'x', '2'] }); a.c({ op: 'reorderSheets', order: ['3', '2', 's', 'o', 'x'] })
+    a.store.undo(); a.store.undo(); a.store.undo(); swap(a, b, c)
+    ok([a, b, c].every((p) => ids(p) === was), 'a tab deleted, others moved, and all of it undone: the tabs are in their order for everybody', [was, ...[a, b, c].map(ids)])
+  }
+}
+
+console.log('\nA file whose sync state was too large to be saved')
+{
+const bk = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', collab: { ...COLLAB }, sheets: [
+  { id: 't', name: 'Sales', kind: 'table', columns: [{ id: 'k', name: 'K', type: 'text' }, { id: 'm', name: 'M', type: 'number' }], rids: [[1, 3]], nextRid: 4, steps: [], data: { k: { enc: 'raw', v: ['a', 'b', 'c'] }, m: { enc: 'raw', v: [1, 2, 3] } } }, { id: 'o', name: 'O', kind: 'canvas', cells: {} }] })
+const t = (c: Any): Any => c.store.doc.sheets.find((s: Any) => s.id === 't')
+const look = (c: Any): string => { const s = t(c); return JSON.stringify({ rows: s.rids, data: s.data ? Object.fromEntries(Object.entries(s.data).map(([k, d]: Any) => [k, d.enc === 'dict' ? d.idx.map((i: Any) => d.dict[i] ?? null) : d.v])) : 'spreadsheet', cells: s.kind === 'table' ? s.cells : undefined, comments: s.comments?.map((x: Any) => x.text) }) }
+const go = (name: string, before: (a: Any) => void, ann: (a: Any) => void, cat: (c: Any) => void = () => {}): void => {
+  const a = new Copy('ann', bk()); a.store.commit({ op: 'setCanvasCells', sheet: 'o', cells: { B1: { v: 'before the file was saved' } } }); before(a)
+  const c = new Copy('cat', a.save({ budget: 0 })) // (as when the state is over 2 MB)
+  c.ch.box.length = a.ch.box.length = 0; const cb = c.ch.box, on = c.ch.dead; c.ch.dead = true // Cat is away
+  ann(a); cat(c)
+  c.ch.dead = on; void cb
+  const s = a.ses.snapshot(), mine = copy(c.ses.log)
+  c.ses.applySnapshot(copy(s.doc), copy(s.state), true); c.ses.onRelayReady(new Set(), true)
+  a.ses.applyRemote(mine)
+  pump([a, c])
+  ok(look(a) === look(c), name, [look(a), look(c)]); a.shut(); c.shut()
+}
+go('Ann types in a row, deletes it, undoes the delete', () => {}, (a) => { a.store.commit({ op: 'setCells', sheet: 't', col: 'k', rids: [2], v: ['ANN'] }); a.store.commit(deleteRowsAt(t(a), 1, 1)); a.store.undo() })
+go('Ann deletes a column that has a correction in it', (a) => { a.store.commit({ op: 'setOverrides', sheet: 't', keys: ['k:2'], v: [{ v: 'corrected' }] }) }, (a) => { a.store.commit(deleteColumn(t(a), 'k')) })
+go('Cat comments on the dataset; Ann makes it a spreadsheet', () => {}, (a) => { a.store.commit(convertToRange(a.store.doc, 't').patches) }, (c) => { c.store.commit({ op: 'setCanvasCells', sheet: 'o', cells: { A1: { v: 1 } } }); c.store.commit({ op: 'setComment', sheet: 't', id: 'c1', comment: { id: 'c1', author: 'cat', at: '2026-01-01T00:00:00Z', text: 'CAT’S COMMENT' } }) })
+  {
+    // A file with everything but its deleted sheets (as when it is too large with them) does not have what somebody
+    // wrote in one before; that a colleague puts another version in under its name does not bring it back, so it asks.
+    mode.actors = 2; mode.attic = true
+    const w = new World({}), [ann] = w.ps, act = (i: number, k: string, more: Any = {}): void => w.act({ i, k, ...more })
+    act(0, 'p', { p: [{ op: 'hideLines', sheet: 's', axis: 'row', show: [[0, 0]] }] }); act(0, 'p', { p: [{ op: 'setCanvasCells', sheet: 'o', cells: { B7: { f: '=T!F1' } } }] })
+    act(0, 'p', { p: [{ op: 'setSheet', id: 'o' }] }); act(0, 'save'); act(0, 'open', { f: 1 })
+    act(1, 'p', { p: [{ op: 'setSheet', id: 'o', sheet: { ...copy(book({}).sheets[1]), cells: { A1: { v: 'Bob’s version' } } } }] })
+    void ann; const why = w.end(), b7 = w.ps.map((p) => p.store.doc.sheets.find((s: Any) => s.id === 'o')?.cells.B7?.f)
+    ok(!why && b7.every((x) => x === '=T!F1'), 'a formula in a deleted tab, a file too full for it, and a colleague’s other version of that tab: everybody has the formula', why ?? b7)
+  }
+  {
+    // What a deleted tab's formulas pointed to goes into the file with it.
+    mode.actors = 2; mode.attic = false
+    const w = new World({}), act = (i: number, k: string, more: Any = {}): void => w.act({ i, k, ...more })
+    act(1, 'net'); act(0, 'p', { p: [{ op: 'setSheet', id: 'o' }] }); act(0, 'p', { p: [{ op: 'shiftCanvas', sheet: 's', axis: 'col', at: 0, count: -1 }] })
+    act(1, 'hear'); act(1, 'hear'); act(1, 'save'); act(1, 'open', { f: 1 }); act(0, 'u'); act(0, 'u')
+    const why = w.end(), b3 = w.ps.map((p) => p.store.doc.sheets.find((s: Any) => s.id === 'o')?.cells.B3?.f)
+    ok(!why && b3.every((x) => x === '=SUM(S!A2:C4)'), 'a deleted tab whose total was cut short, saved and opened, and both undone by a colleague: the total is whole', why ?? b3)
+  }
+  {
+    // …and into no file without that tab.
+    const page = (on: boolean): Any => ({ ...book({}), collab: { ...COLLAB, on } }), gone = (c: Copy): void => { c.store.commit({ op: 'setCanvasCells', sheet: 'o', cells: { D1: { f: '=Payroll2027!A1' } } }); c.store.commit({ op: 'setSheet', id: 'o' }) }
+    const a = new Copy('ann', page(false)), b = new Copy('bob', page(true)); gone(a); gone(b); b.ses.delivered(b.ses.log) // (an edit that nobody has yet is in the file whatever it says)
+    const alone = JSON.stringify(a.save()), room = JSON.stringify(b.save()), full = JSON.stringify(b.save({ budget: JSON.stringify((b.save() as Any).collab.sync).length - 1 }))
+    ok(!alone.includes('Payroll2027') && room.includes('Payroll2027') && !full.includes('Payroll2027') && alone.includes('"refs"'), 'what a deleted tab named is in the file of a shared workbook with the tab, and in no other', [alone.includes('Payroll2027'), room.includes('Payroll2027'), full.includes('Payroll2027')]); a.shut(); b.shut()
+  }
+  for (const budget of [2 << 20, 0]) {
+    const bb = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', collab: { ...COLLAB }, sheets: [{ id: 's', name: 'S', kind: 'canvas', cells: { D1: { f: '=SUM(B2:B5)' }, B2: { v: 1 }, B3: { v: 10 }, B4: { v: 100 }, B5: { v: 1000 } } }] })
+    const b = new Copy('bob', bb()); b.store.commit({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 3, count: -2 })
+    const a = new Copy('ann', b.save({ budget })); pump([a, b]); b.store.undo(); pump([a, b])
+    const f = (c: Any): string => c.store.doc.sheets[0].cells.D1.f; ok(f(a) === '=SUM(B2:B5)' && f(b) === f(a), `a delete undone after somebody opened the file ${budget ? 'with' : 'without'} its state: the total is whole for both`, [f(a), f(b)]); a.shut(); b.shut()
+  }
+}
+
+// --- random edits -------------------------------------------------------------------------------
+const RUNS = Number(process.env.RUNS ?? 120), SEED = Number(process.env.SEED ?? 1), MIN = process.env.MIN ?? ''
+const NOD = 'type type formula formula shift shifts plan size hide props names rename drop move dup comment', MORE = `${NOD} convert`
+/** what an edit may say no to */
+const refused = (e: unknown): boolean => /cannot be read as/.test(String(e))
+const settings = (R: () => number): Any => ({ names: R() < 0.5, props: R() < 0.5, over: R() < 0.5 })
+type Part = { name: string; make: (seed: number) => { o: Any; acts: Any[]; why: string | null }; play: (o: Any, acts: Any[], seed: number) => string | null; say?: (a: Any) => string }
+const says = (f: () => string | null): string | null => { failed.length = 0; try { return f() ?? (failed.length ? `an edit threw: ${failed[0]}` : null) } catch (e) { return `THREW ${String((e as Error).stack).slice(0, 700)}` } }
+
+/** one person; a colleague hears it bit by bit; at the end one joins by snapshot and one opens the file */
+const alone = (name: string, kinds: string, snapshots: boolean, steps: number): Part => {
+  const play = (o: Any, acts: Any[]): string | null => says(() => {
+    const p = new Person('me', book(o)), b = new Person('you', book(o)), start = shown(p), past: string[] = [], future: string[] = [], sent: Any[] = []
+    let now = start
+    const tell = (q: Person): void => { const m = p.mail(); sent.push(...m); q.hear(m) }
+    for (const a of acts) {
+      if (a === 'U') { if (!past.length) continue; p.store.undo(); future.push(now); now = past.pop()!; if (shown(p) !== now) return `an undo does not give what was before${diff(shown(p), now)}` }
+      else if (a === 'R') { if (!future.length) continue; p.store.redo(); past.push(now); now = future.pop()!; if (shown(p) !== now) return `a redo does not give what was after${diff(shown(p), now)}` }
+      else if (a === 'T') { tell(b); if (shown(b) !== now) return `a colleague has something else${diff(shown(b), now)}` }
+      else { const n = p.store.undoStack.length; try { p.c(copy(a)) } catch (e) { if (refused(e)) continue; throw e } if (p.store.undoStack.length === n) continue; past.push(now); future.length = 0; now = shown(p) }
+    }
+    tell(b); if (shown(b) !== now) return `a colleague has something else at the end${diff(shown(b), now)}`
+    const c = new Person('cat', book(o)); if (snapshots) c.merge(p); else c.hear(sent)
+    if (shown(c) !== now) return `one who joins ${snapshots ? 'by snapshot' : 'by all edits at once'} has something else${diff(shown(c), now)}`
+    const r = p.reopen('me2'); if (shown(r) !== now) return `the reopened file says something else${diff(shown(r), now)}`
+    while (past.length) { p.store.undo(); now = past.pop()!; if (shown(p) !== now) return `an undo at the end does not give what was before${diff(shown(p), now)}` }
+    const m = p.mail(); for (const [q, w] of [[b, 'the colleague'], [c, 'the one who joined'], [r, 'the reopened file']] as const) { q.hear(m); if (shown(q) !== start) return `after undoing all, ${w} has something else${diff(shown(q), start)}` }
+    return null
+  })
+  return { name, play, make: (seed) => {
+    afresh()
+    const d = dice(seed), { R } = d, o = settings(R), p = new Person('me', book(o)), acts: Any[] = [], versions: Any[] = copy(p.store.doc.sheets)
+    const why = says(() => { for (let t = 0; t < steps; t++) {
+      const x = R()
+      if (x < 0.22) { p.store.undo(); acts.push('U') } else if (x < 0.36) { p.store.redo(); acts.push('R') }
+      else { const l = anyStep(p.store.doc, d, 'v', kinds.split(' '), versions); if (!l?.length) continue; acts.push(copy(l)); try { p.c(l) } catch (e) { if (!refused(e)) throw e } if (R() < 0.3) versions.push(...copy(p.store.doc.sheets)) }
+      if (R() < 0.4) acts.push('T')
+    } return null })
+    return { o, acts, why: why ?? play(o, acts) }
+  } }
+}
+
+/** several people without a room: each hears each other's edits in any order between the others' */
+const several = (name: string, kinds: string, actors: number, snap: number, open: number): Part => {
+  class Room {
+    n = 0; ps: Person[]; mail: Any[][][]
+    constructor(o: Any) { this.ps = Array.from({ length: actors }, (_, i) => new Person(`p${i}`, book(o))); this.mail = this.ps.map(() => this.ps.map(() => [])) }
+    post(i: number): void { const m = this.ps[i].mail(); if (m.length) this.ps.forEach((_, j) => { if (j !== i) this.mail[j][i].push(m) }) }
+    act(a: Any): void {
+      const i = a.i, p = this.ps[i]
+      if (a.u) p.store.undo(); else if (a.r) p.store.redo(); else if ('m' in a) p.merge(this.ps[a.m])
+      else if ('d' in a) { const m = this.mail[i][a.d].shift(); if (m) p.hear(m) }
+      else if (a.o) { this.post(i); this.ps[i] = p.reopen(`p${i}x${this.n++}`) }
+      else try { p.c(copy(a.p)) } catch (e) { if (!refused(e)) throw e }
+      this.post(i)
+    }
+    end(): string | null {
+      for (let k = 0; k < 4; k++) this.ps.forEach((_, i) => this.ps.forEach((_, j) => { while (this.mail[i][j].length) this.act({ i, d: j }) }))
+      const s0 = shown(this.ps[0]), q = this.ps.find((p) => shown(p) !== s0)
+      if (!q && twice(this.ps[0].store.doc)) return twice(this.ps[0].store.doc)
+      return q ? `copies differ (${q.name} above, p0 below)${diff(shown(q), s0)}` : null
+    }
+  }
+  const many = (seed: number): void => { DashSync.many = seed % 3 ? 6 : 1 }
+  const say = (a: Any): string => `${NAMES[a.i]} ${a.u ? 'undoes' : a.r ? 'redoes' : 'm' in a ? `catches up by ${NAMES[a.m]}'s snapshot` : 'd' in a ? `hears the next of ${NAMES[a.d]}` : a.o ? 'closes and reopens the file' : JSON.stringify(a.p)}`
+  return { name, say, play: (o, acts, seed) => says(() => { many(seed); const w = new Room(o); for (const a of acts) w.act(a); return w.end() }), make: (seed) => {
+    afresh()
+    const d = dice(seed), { R, I } = d, o = settings(R), w = new Room(o), acts: Any[] = [], versions: Any[] = copy(w.ps[0].store.doc.sheets)
+    many(seed)
+    const go = (a: Any): void => { acts.push(a); w.act(a) }
+    const read = (i: number): void => { for (;;) { const from = w.mail[i].flatMap((q, j) => (q.length ? [j] : [])); if (!from.length) return; go({ i, d: from[I(from.length)] }); if (R() < 0.5) return } }
+    let n = 0
+    return { o, acts, why: says(() => { for (let t = 0; t < 14; t++) {
+      const i = I(actors), p = w.ps[i], x = R()
+      if (x < 0.2) go(R() < 0.7 ? { i, u: 1 } : { i, r: 1 })
+      else if (x < 0.2 + snap) go({ i, m: (i + 1 + I(actors - 1)) % actors })
+      else if (x < 0.2 + snap + open) go({ i, o: 1 })
+      else { setRidBlock(1000 * (i + 1) + 10 * ++n); const l = anyStep(p.store.doc, d, 'abcd'[i], kinds.split(' '), versions); if (!l?.length) continue; go({ i, p: copy(l) }); if (R() < 0.2) versions.push(...copy(p.store.doc.sheets)) }
+      if (R() < 0.5) read(I(actors))
+    } return w.end() }) }
+  } }
+}
+
+/** real sessions and a relay: people go away and come back, save files and open them, new and old ones */
+const inRoom = (name: string, kinds: string, actors: number, attic: boolean): Part => {
+  // (who is who decides which of two edits of one moment is the later: the same in every run of a seed)
+  const set = (seed: number): void => { mode.actors = actors; mode.attic = attic; DashSync.many = 6; Math.random = dice(seed + 7e6).R }
+  const say = (a: Any): string => `${NAMES[a.i]} ${a.k === 'p' ? JSON.stringify(a.p) : ({ net: 'goes offline / comes back', up: 'uploads the snapshot', save: 'saves a file', open: `opens file ${a.f}`, u: 'undoes', r: 'redoes', hear: 'hears one message' } as Any)[a.k]}`
+  return { name, say, play: (o, acts, seed) => says(() => { set(seed); const w = new World(o); for (const a of acts) w.act(a); return w.end() }), make: (seed) => {
+    afresh()
+    set(seed)
+    const d = dice(seed), { R, I } = d, o = settings(R), w = new World(o), acts: Any[] = [], versions: Any[] = copy(w.ps[0].store.doc.sheets)
+    const go = (a: Any): void => { acts.push(a); w.act(a) }
+    let n = 0
+    return { o, acts, why: says(() => { for (let t = 0; t < 30; t++) {
+      const i = I(actors), p = w.ps[i], x = R()
+      if (x < 0.12) go({ i, k: 'net' }); else if (x < 0.17) go({ i, k: 'up' }); else if (x < 0.24) go({ i, k: 'save' })
+      else if (x < 0.30) { let f = I(w.files.length); if (R() >= 0.5) { go({ i, k: 'save' }); f = w.files.length - 1 } go({ i, k: 'open', f }) }
+      else if (x < 0.44) go({ i, k: R() < 0.7 ? 'u' : 'r' })
+      else { setRidBlock(1000 * (i + 1) + 10 * ++n); const l = anyStep(p.store.doc, d, 'abcd'[i], kinds.split(' '), versions); if (!l?.length) continue; go({ i, k: 'p', p: copy(l) }) }
+      const j = I(actors); if (R() < 0.6) do { if (!w.ps[j].box.length) break; go({ i: j, k: 'hear' }) } while (R() < 0.7)
+    } return w.end() }) }
+  } }
+}
+// (Values of a dataset come over by edits here and never by snapshot: that is a step of its own, and the
+// four cases above say what is missing.)
+const parts: Record<string, Part> = {
+  alone: alone('one person, every kind of edit', `${MORE} old`, true, 14), long: alone('one person, thirty steps', `${MORE} old`, true, 30), data: alone('one person, and the dataset too', `${MORE} old tcell tcols trows tover ttype`, false, 12),
+  three: several('three people, a dataset that is converted again and again', `${MORE} convert tcell trows tcols comment`, 3, 0, 0), snaps: several('two people, snapshots and reopened files', MORE, 2, 0.15, 0.1),
+  room: inRoom('two people in a room, with files', `${MORE} old`, 2, false), room3: inRoom('three people in a room', MORE, 3, false), attic: inRoom('files too full for the deleted sheets', `${MORE} old`, 2, true),
+}
+if (MIN) {
+  const [k, s] = MIN.split(':'), P = parts[k], seed = Number(s), m = P.make(seed)
+  if (!m.why) console.log(`${MIN} passes`)
+  else { const kind = m.why.slice(0, 24), f = (a: Any[]): boolean => !!P.play(m.o, a, seed)?.startsWith(kind), l = f(m.acts) ? shrink(m.acts, f) : m.acts; console.log(`${MIN} ${JSON.stringify(m.o)}\n  ${l.map((a) => (P.say ? P.say(a) : JSON.stringify(a))).join('\n  ')}\n  ${P.play(m.o, l, seed) ?? `(does not fail when it is played again) ${m.why}`}`) }
+  process.exit(1)
+}
+console.log('\nRandom edits')
+for (const [k, P] of Object.entries(parts)) {
+  if (process.env.PART && !process.env.PART.split(',').includes(k)) continue
+  const n = Math.ceil(RUNS * (k === 'long' || k.startsWith('room') || k === 'attic' ? 0.5 : 1)), bad: string[] = []
+  let first = ''
+  for (let seed = SEED; seed < SEED + n; seed++) { const { why } = P.make(seed); if (why) { first ||= why; bad.push(`${k}:${seed}`) } }
+  ok(!bad.length, `${P.name}: ${n - bad.length} of ${n}`, `${bad.slice(0, 12).join(' ')}\n        ${first}`)
+}
+
+console.warn = warn
+console.log(`\n${failures ? `FAILED ${failures} of ${checks}` : `ok: ${checks}`} checks`)
+process.exit(failures ? 1 : 0)

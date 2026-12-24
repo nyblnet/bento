@@ -13,6 +13,7 @@
 //
 // node scripts/test-dash-merge.ts holds the model, the patches, the formula
 // rule, the old-build round trip and the sync rows; this proves the grid.
+import { watchScreen } from './lib/dash-exact.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 const SHELL = new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
@@ -38,6 +39,7 @@ const DOC = {
 }
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+await watchScreen(browser)
 try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: 'en-US' })
   const page = await ctx.newPage()

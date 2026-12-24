@@ -723,6 +723,9 @@ export interface DashDoc {
   format: typeof FORMAT
   version: number
   policy?: Policy
+  /** In a FILE only: what formulas point to where their text cannot say it, a range cut short by a
+   *  delete for instance (docs/dash-collab.md §6.9c). No text and no values; the text wins. */
+  refs?: unknown
   /** Minted once at creation/load and NEVER regenerated (PLATFORM §3). */
   docId: string
   title: string

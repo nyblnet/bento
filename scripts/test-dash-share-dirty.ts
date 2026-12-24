@@ -71,7 +71,7 @@ function fakeSession() {
     enableSharing() {}, announceSharing() {}, declineSharing() {}, forgetRoom() {},
     addTransport(factory: (docId: string, onFrame: () => void) => unknown) { made.push(factory('d', () => {})) },
     removeTransport() {},
-    applySnapshot() {}, snapshot() { return null }, hello() {}, onRelayReady() {}, refused() {},
+    applySnapshot() {}, snapshot() { return null }, hello() {}, onRelayReady() {}, refused() {}, keepBack() {},
   }
 }
 const watch = (s: InstanceType<typeof Store>) => {

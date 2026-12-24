@@ -12,6 +12,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { watchScreen } from './lib/dash-exact.mjs'
 
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
@@ -27,6 +28,7 @@ const cells = {}
 for (let r = 1; r <= 90; r++) for (let c = 0; c < 30; c++) cells[L(c) + r] = r === 1 ? { v: `Col ${c + 1}` } : c === 0 ? { v: `Row ${r}` } : { v: r * c }
 const write = (sheet, more = {}) => { const f = join(dir, `${++made}.bento.html`); writeFileSync(f, shell.replace(BLOCK, (_, a, _b, c) => a + JSON.stringify({ format: 'bento/dash', version: 1, docId: `pn-${made}-${process.pid}`, title: 'Panes', sheets: [{ id: 'g', name: 'Sheet', kind: 'canvas', cells, ...sheet }], ...more }).replace(/</g, '\\u003c') + c)); return pathToFileURL(f).href }
 const b = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+await watchScreen(b)
 try {
   const open = async (url, opts = {}) => { const ctx = await b.newContext({ viewport: { width: 1200, height: 700 }, locale: 'en-US', ...opts }); await ctx.route(/^https?:/, (r) => r.abort()); await ctx.routeWebSocket(/.*/, (ws) => ws.close()); const p = await ctx.newPage(); p.setDefaultTimeout(6000); p.on('pageerror', (e) => errors.push(e.message)); await p.goto(url); await p.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-sizer .dg-cell')); return p }
   /** left, top, and whether the cell itself is what one sees at its middle */

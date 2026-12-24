@@ -413,10 +413,9 @@ const replicaOf = (actor: string, ids: string[]): Replica => {
   ok((B.doc as unknown as { views: unknown[] }).views?.length === 2 && !!(B.doc as unknown as { chart: unknown }).chart, 'dashboards and the chart arrive too')
   B.receive(A.undo())
   ok(A.fingerprint() === B.fingerprint() && !(B.doc as unknown as { chart?: unknown }).chart, 'and so does undoing them')
-  // The safety net stays for what the engine cannot express: a dataset's rows
-  // and columns have keys of their own, which a replacement would have to retire.
+  // (it stayed on the snapshot fallback once, which reached nobody: a snapshot merges what has a register)
   const armed = A.commit([{ op: 'setSheet', id: 't1', sheet: tableOf('t1') }])
-  ok(A.snaps === 1 && armed.some((m) => 'snap' in m), 'replacing a DATASET in place still falls back to the snapshot')
+  ok(A.snaps === 0 && armed.length === 1 && !('snap' in armed[0]), 'replacing a DATASET in place is an insert too')
   const none = A.commit([{ op: 'setSheet', id: 'nope', sheet: undefined }])
   ok(none.length === 0, 'removing a sheet that is not there mints nothing')
 }

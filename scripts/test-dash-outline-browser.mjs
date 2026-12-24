@@ -25,6 +25,7 @@
 //   8. a column picked by its letter is still that column after scrolling;
 //   9. a crafted outline of 8,000 runs scrolls without freezing the page.
 // DASH_SHELL=<path> runs it against another build (the fails-on-old-code check).
+import { watchScreen } from './lib/dash-exact.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -39,6 +40,7 @@ const SHELL = process.env.DASH_SHELL
   : new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
 
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
+await watchScreen(browser)
 const errors = []
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } })
 const page = await ctx.newPage()

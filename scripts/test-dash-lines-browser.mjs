@@ -14,6 +14,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+import { watchScreen } from './lib/dash-exact.mjs'
+
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
 const shell = readFileSync(process.env.DASH_SHELL ?? fileURLToPath(new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url)), 'utf8')
@@ -26,6 +28,7 @@ let made = 0
 const put = (html) => { const f = join(dir, `${++made}.bento.html`); writeFileSync(f, html); return pathToFileURL(f).href }
 const write = (sheets, more = {}) => put(shell.replace(BLOCK, (_, a, _b, c) => a + JSON.stringify({ format: 'bento/dash', version: 1, docId: `li-${made}-${process.pid}`, title: 'Lines', sheets, ...more }).replace(/</g, '\\u003c') + c))
 const b = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+const exact = await watchScreen(b)
 const errors = []
 const cells = () => ({ A1: { v: 'Item' }, B1: { v: 'Cost' }, A2: { v: 'Rent' }, B2: { v: 1200 }, A3: { v: 'Food' }, B3: { v: 400 }, A4: { v: 'Travel' }, B4: { v: 150 }, A6: { v: 'Total' }, B6: { f: '=SUM(B2:B4)' }, D2: { f: '=B4*2' } })
 const book = () => [{ id: 'g', name: 'Budget', kind: 'canvas', cells: cells() }, { id: 'o', name: 'Other', kind: 'canvas', cells: { A1: { f: '=Budget!B4' } } }]
@@ -234,7 +237,7 @@ try {
     eq(await cell(B, 'A1').innerText(), '150', 'brought back, the formula reads it again')
     await B.bringToFront(); await B.locator('.dx-tab', { hasText: 'Budget' }).first().click(); await cell(B, 'C4').click(); await B.locator('.dx-fx-input, #dx-fx, .dx-fx input').first().click(); await B.keyboard.type('in the bar', { delay: 15 })
     await A.bringToFront(); await drop()
-    eq([/You had typed: “in the bar”/.test(await said(B)), await held(B, 'A1', 'o')], [true, '=Budget!B4'], 'from the formula bar too, and nothing is written elsewhere')
+    eq([/You had typed: “in the bar”/.test(await said(B)), await held(B, 'A1', 'o')], [true, '=#REF!'], 'from the formula bar too, and nothing is written elsewhere')
     await ctx.close()
   })
 
@@ -248,6 +251,12 @@ try {
     await ctx.close()
   })
 
+  await part('CONTROL: a screen that is wrong is noticed', async () => {
+    const ctx = await context(), p = await open(ctx, write(book()))
+    await p.evaluate(() => { window.bento.doc.sheets[0].cells.B2.v = 1 /* past the app: nothing is calculated */ })
+    await exact.look(p); eq((await exact.take()).map((x) => x.replace(/ shows.*/, '')), ['B6'], 'a total that is not what the workbook says')
+    await ctx.close()
+  })
   eq(errors, [], 'no errors on the way')
 } finally { await b.close(); rmSync(dir, { recursive: true, force: true }) }
 console.log(`\n${checks - failures}/${checks} checks passed`)

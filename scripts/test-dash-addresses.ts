@@ -91,5 +91,52 @@ console.log('\nno field is missing from the list')
   eq(missing("{ op: 'setSheetProps', sheet: s.id, props: { highlights: v } }", 'export interface CanvasSheet {\n  regions?: string[]\n}'), ['highlights', 'regions'], 'CONTROL: a new one is noticed')
 }
 
+console.log('\nwhat a reference points to: every way to write one, and every place it can stand (REFERENCES)')
+{
+  const { REFERENCES } = await import('../dash/src/addresses.ts'), { Person } = await import('./lib/dash-people.ts')
+  const people = (): Any[] => ['ann', 'bob'].map((n) => new Person(n, { format: 'bento/dash', version: 1, docId: 'd', title: 't', names: { TaxRate: { ref: 'O!B5' } }, sheets: [
+    { id: 's', name: 'S', kind: 'canvas', cells: {} }, { id: 'o', name: 'O', kind: 'canvas', cells: { B5: { v: 5 } } },
+    { id: 't', name: 'T', kind: 'table', rids: [[1, 6]], nextRid: 7, columns: [{ id: 'x', name: 'Amount', type: 'number' }], data: { x: { enc: 'raw', v: [1, 2, 3, 4, 5, 6] } }, steps: [] }] }))
+  // Ann writes it; at the same moment Bob puts in a row above and a column before. (`O!` before those of a cell's own sheet.)
+  const to: Record<string, string> = { B5: 'O!C6', $B$5: 'O!$C$6', 'B5:B7': 'O!C6:C8', 'B:B': 'O!C:C', '5:5': 'O!6:6', 'B5:B1048576': 'O!C6:C1048576', 'O!B5': 'O!C6', 'O!B5:O!B7': 'O!C6:O!C8', 'B5#': 'O!C6#' }
+  const wrote: string[] = []
+  for (const [k, { by }] of Object.entries(REFERENCES)) {
+    if (/^[A-Za-z]+\.\S+$/.test(k)) continue
+    wrote.push(k)
+    if (k === '#REF!') continue // (below)
+    const [a, b] = people(), own = /^[$\dB]/.test(k), f = `=SUM(${own ? `O!${k}` : k})`
+    a.c({ op: 'setCanvasCells', sheet: 's', cells: { A1: { f } } }); b.c([{ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 0, count: 1 }, { op: 'shiftCanvas', sheet: 'o', axis: 'col', at: 0, count: 1 }])
+    const m = a.mail(), n = b.mail(); a.hear(n); b.hear(m)
+    eq([a, b].map((p) => p.sh('s').cells.A1.f), Array(2).fill(`=SUM(${by === 'identity' ? to[k] : k})`), `${k}: by ${by}`)
+  }
+  {
+    const [a, b] = people(); a.c({ op: 'setCanvasCells', sheet: 's', cells: { A1: { f: '=O!B5' } } }); b.hear(a.mail()); b.c({ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 4, count: -1 }); a.hear(b.mail())
+    const gone = a.sh('s').cells.A1.f; b.store.undo(); a.hear(b.mail()); eq([gone, a.sh('s').cells.A1.f], ['=#REF!', '=O!B5'], '#REF!: by identity')
+  }
+  eq(wrote.length, 15, 'CONTROL: that many ways')
+  // Copying takes the text as it stands where it is put: nothing of what the formula has lost goes along.
+  {
+    const { duplicateSheetPatches } = await import('../dash/src/tabs.ts')
+    const [a, b] = people(); a.c({ op: 'setCanvasCells', sheet: 's', cells: { A1: { f: '=SUM(O!B2:B5)' } } }); b.hear(a.mail()); b.c({ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 3, count: -2 }); a.hear(b.mail())
+    const text = a.sh('s').cells.A1.f; a.c({ op: 'setCanvasCells', sheet: 's', cells: { C7: { ...a.sh('s').cells.A1 } } }) // (paste and fill write cells, as here)
+    a.c(duplicateSheetPatches(a.store.doc, 's')!.patches as Any); b.hear(a.mail()); b.store.undo(); a.hear(b.mail())
+    const two = [a, b].map((p) => { const d = p.store.doc.sheets.find((x: Any) => x.kind === 'canvas' && !['s', 'o'].includes(x.id)); return [p.sh('s').cells.A1.f, p.sh('s').cells.C7.f, d?.cells.A1.f, d?.cells.C7.f] })
+    eq([text, ...two], ['=SUM(O!B2:B3)', ...Array(2).fill(['=SUM(O!B2:B5)', '=SUM(O!B2:B3)', '=SUM(O!B2:B3)', '=SUM(O!B2:B3)'])], 'a copy of a formula that was cut short, and a duplicate of its tab, are what they said: the rows come back to the first one only')
+  }
+  // the places
+  const model = readFileSync(new URL('../dash/src/model.ts', import.meta.url), 'utf8')
+  /** text that is no reference: names, labels, looks, dates and ids of the thing itself */
+  const PLAIN = 'id name type unit role kind note color bg align border borderColor borderStyle format froze againstHash by at why why was v xlsxV hereV title text author desc owner since caption notes transition fallback compare chart agg x y w h message on list min max mode tabColor background accent fontFamily headingFamily dir company subject event keywords rids tableName comments columns data cells cols rows lines view tableViews filter sort group hidden options inverseOf policy docId modified meta sheets measures story names views theme assets collab blobs refs replies viz camera highlight filters sorts option tiles resolved mentions edited rule blank noDropdown pageSetup additive resolvedBy resolvedAt'.split(' ')
+  const known = (type: string, field: string): boolean => `${type}.${field}` in REFERENCES || (field in SHEET_FIELDS && `sheet.${field}` in REFERENCES) || (['CanvasCell', 'CellOverride'].includes(type) && (`cell.${field}` in REFERENCES)) || PLAIN.includes(field)
+  const missing = (src: string): string[] => ['DashDoc', 'CanvasSheet', 'TableSheet', 'Column', 'CanvasCell', 'CellOverride', 'DefinedName', 'Measure', 'Tile', 'View', 'TableView', 'OpenChart', 'StoryStep', 'Comment', 'DataRule', 'RangeValidation'].flatMap((type) => {
+    const body = new RegExp(`export interface ${type} \\{([\\s\\S]*?)\\n\\}`).exec(src)?.[1] ?? '', out: string[] = []
+    for (const m of body.matchAll(/^  ([A-Za-z]+)\??: ?(.*)/gm)) if (!/^(number|boolean|true|false)\s*(\/\/.*)?$/.test(m[2].trim()) && !known(type, m[1])) out.push(`${type}.${m[1]}`)
+    return out
+  })
+  eq(missing(model), [], 'every field that could hold one says whether it does')
+  eq(missing('export interface Tile {\n  source?: string\n  zoom?: number\n}'), ['Tile.source'], 'CONTROL: a new one is noticed')
+  eq(Object.keys(SHEET_FIELDS).filter((k) => SHEET_FIELDS[k] === 'address' && REFERENCES[`sheet.${k}`]?.by !== 'identity'), [], 'every field of a sheet that is read by addresses.ts is by identity')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

@@ -1061,7 +1061,10 @@ export class SyncSession {
    * state does: a workbook that will not open is a worse outcome.
    */
   stampInto(doc: DashDoc, { edits = true, budget = SYNC_STAMP_BUDGET } = {}) {
-    const c = collabOf(doc)
+    // (in every file, shared or not: the text of a total cut short does not say what it was)
+    delete doc.refs
+    const c = collabOf(doc), known = (deleted: boolean): void => { const refs = this.state.refs(this.store.doc, deleted); if (refs) doc.refs = JSON.parse(JSON.stringify(refs)) }
+    known(false)
     if (!c) return
     delete c.sync
     if (c.on === false || !copyCanWrite(c)) return
@@ -1072,7 +1075,8 @@ export class SyncSession {
     if (this.tainted) { c.sync = bare; return }
     this.begin()
     const log = edits ? this.log.filter((o) => !this.isStored(o)) : []
-    const whole: SavedSync = { ...this.state.toJSON(), h, ...(log.length ? { log } : {}) }
+    const { lost: _l, ...state } = this.state.toJSON()
+    const whole: SavedSync = { ...state, h, ...(log.length ? { log } : {}) }
     let text = JSON.stringify(whole)
     // (what a deleted sheet had in it is the first to go)
     if (text.length > budget && whole.attic) text = JSON.stringify(withoutSheets(whole, Object.keys(whole.attic)))
@@ -1082,6 +1086,7 @@ export class SyncSession {
       return
     }
     c.sync = JSON.parse(text) as SavedSync
+    if (c.sync.attic) known(true)
   }
 
   // --- plumbing -------------------------------------------------------------

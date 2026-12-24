@@ -222,12 +222,14 @@ else had written meanwhile was gone: every rule about what was newer than that s
 an exception, and most of the text lost in this engine was lost there.
 
 Only a sheet that is REPLACED comes with its content (`ins` over a live one: a pivot's new
-settings, a dataset converted to a spreadsheet, a tab brought back from an older version). What
-others wrote there before they heard is superseded. Taking a replacement back is refused, and said,
+settings, a dataset converted to a spreadsheet, a tab brought back from an older version, "Start
+from scratch"). What others wrote there before they heard is superseded: cells, comments, and what was
+kept of its deleted comments. What is newer than the replacement but was heard first waits for it, for
+a sheet can be converted, taken back and converted again (`waits`, `wait`). Taking a replacement back is refused, and said,
 once somebody else has worked in the new version.
 
 - *Its name taken meanwhile:* it comes back as "Budget (2)". Two people doing both at the same moment
-  leave two sheets of one name, as two renames do (§6.9).
+  are told apart as two renames are (§6.9c, rule 6).
 - *Two people deleting the last two sheets together:* the one deleted last stays, for everybody
   (`spare`), and who may write says so (`rescue`), or it would go when the other one comes back.
 - *Typing in it when that arrives:* the person is told, with the unfinished text, as for rows.
@@ -240,7 +242,8 @@ window keeps of deleted rows and sheets is marked (`keepBack`): it serves the un
 file and no message. Undoing such a delete puts the sheet in, for everybody.
 
 A file whose sync state is too large leaves the attic out first (`withoutSheets`). A copy opened from
-one asks for the sheet when somebody shows it again (`lacking`, the `lack` of a `need` frame).
+one asks for the sheet when somebody shows it again, or puts another version in under its name
+(`lacking`, `thin`; the `lack` of a `need` frame).
 
 ### 6.4 Undo under collaboration
 
@@ -444,9 +447,8 @@ copy and without a sign.
 - *A sheet deleted while somebody works in it* (§6.3): its rows, columns and names go on being
   followed, so the formulas that point into it are right when it comes back.
 - *A renamed sheet:* a reference that names a sheet travels with the sheet's id, always: the name
-  may be on its way to another sheet. What a copy still says by an old name is read by that name
-  (`away` holds the earlier ones, latest first). Two sheets given ONE name at the same moment
-  both keep it until somebody changes one, and a formula reads the first of them.
+  may be on its way to another sheet (§6.9c). Two sheets given ONE name at the same moment are
+  "Report" and "Report (2)".
 
 **Hidden lines** (`hid`). Hiding is a word on each line, "hidden" or "shown", and the later one
 counts. The file's field is the same one as before (`rowOutline.hidden`), so earlier builds show
@@ -510,7 +512,71 @@ last write to every cell beside the copies, which knows nothing of deleting, and
 of every copy with it. For one person, undoing everything has to give exactly the start.
 
 **Limits.** A DATASET's rows and columns are older than this and keep their own rules (§6.1–6.2): a row
-that is deleted and brought back comes as its deleter saw it.
+that is deleted and brought back comes as its deleter saw it, and somebody who catches up by a snapshot
+may keep an older value of it (`LATER` in `test-dash-people.ts`; the next piece of work).
+
+### 6.9c What a formula points to: the rules
+
+A formula is text, `=SUM(Data!B2:B5)`, and text cannot say everything: that the range went on to a row
+which is deleted at the moment, or that "Data" is a sheet whose name another sheet has now. So:
+
+1. **A reference is a sheet, a row and a column, by identity.** It is part of the formula's value and
+   obeys §6.9b like the rest of it: same stamp, parked with it, moved with it, never written by a move.
+2. **The text is worked out from it,** by one function (`Codec`), from the lines and the sheet names as
+   they are. Nothing changes a formula's text because of a move by looking at the text alone.
+3. **It is worked out again at every step that changes lines or names** (`recut`, `rename`), each step by
+   itself, also in the middle of a commit: rows put in, deleted, brought back; a sheet renamed,
+   deleted, shown, put in, moved among the tabs. The deleted sheets are worked out like the others.
+4. **What the text says in full is not written down twice.** Only where text and identities differ (a
+   range cut short, `#REF!`, a name that is somebody else's now) the identities are kept beside it: in
+   the engine (`lost`), and in every file, shared or not, in the document's `refs`. They hold no text and
+   no value. A run of cells down a column is one entry (`pack.ts`).
+5. **The text wins.** With each entry of `refs` goes a hash of the text it stands beside. If the cell
+   says anything else, somebody wrote it who does not know of them (a script, an AI edit, an earlier
+   build, a JSON put in place): the entry is dropped, and the identities are made anew from what is
+   written. They are read when something is first changed, not when the file is opened.
+   *Which cells such a text means, when somebody else has put rows in meanwhile:* the positions its
+   author saw, where they are known, and otherwise the positions as they are now. Known: every edit in a
+   window (it goes by that window's lines, whatever has not arrived there), and what was written into a
+   file that still has the `lines` it was saved with. Not known, so as they are now: "Replace from JSON", a
+   script in an open window, and a file whose `lines` were taken out or which an earlier build moved rows in.
+6. **A name belongs to one sheet, and no two are shown under one** (`apart`). When two people give one name
+   at the same moment, the sheet that got it first keeps it, by the stamp of the naming and then by id.
+   The next one is "Report (2)": in its tab, in every formula, in the file and in .xlsx. Nobody writes
+   that. Every copy works it out from what was asked for (`want`), so there is nothing to fight about, and
+   moving a tab changes no name. When the first one is deleted or renamed, the second has the name it was
+   given. A sheet put in whole is named by that. A reference to a deleted sheet says `#REF!`, never another
+   sheet's numbers, and reads on when it is back.
+7. **A name that no sheet has stays a name** (`LOOSE`), the same for everybody, whatever is called that
+   later. It works at once for whoever has such a sheet, and the next edit of a person who has one says,
+   as an edit, which sheet it is (`bind`). Until then rows put in there do not move it.
+8. **Copying makes new references.** Copy, cut and paste, fill, and duplicating a sheet take the text
+   as it stands at the target. No identities go along.
+9. **An undo step knows what its text meant** (`prior`): what was known of every place it wrote, at the
+   moment before it. It is not guessed from text that looks the same.
+10. **One list** (`REFERENCES` in `addresses.ts`) says of every way to write a reference, and of every
+    field that can hold one, whether it is kept by identity or by its text, and why.
+
+The checks: `scripts/test-dash-people.ts` makes edits of every kind, with the app's own planners, for one
+person (each undo gives exactly the workbook before the step), for several, and in rooms with files and a
+relay. `test-dash-addresses.ts` holds the list. In the browser rigs `lib/dash-exact.mjs` compares every
+formula on screen with a calculation from nothing after every step.
+
+**Limits.** A formula that names a tab which a colleague makes, moves rows in or renames at that very
+moment keeps the text. Column formulas and the rules of a dataset are by text. What a script changes in the
+FILE of a shared workbook is not an edit: it is in that file, the others do not hear of it, and the copies
+differ there until somebody writes the cell. A file without its `lines`, joining a room that has put rows
+in since it was made, may have them put in twice.
+
+### 6.9d What another copy may say
+
+A peer, a relay and a file are untrusted, and an edit is looked at as closely as a whole document
+(`sync/check.ts`): what is a sheet, a column, a name; that a field which only edits of their own kind change
+(`cells`, `rids`, `kind`, …) is not set as a property; that a dataset has at most five million rows, and
+more than a million only where a column has as many values. The rules look at the edit alone and never at
+what this copy holds, so every copy leaves out the same ones. A field this build does not know passes: it is
+a newer build's. One edit that cannot be made takes none of the others along (`onFailed`).
+Rig: `scripts/test-dash-hostile.ts`.
 
 ### 6.9a A dataset override is TWO registers, for the same reason
 

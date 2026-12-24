@@ -189,7 +189,8 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   const F = await sharedBook(); F.sheets[0].cells.Z1 = { v: words(2_000_000) }
   let A: any = new Win(F), B: any = new Win(F)
   A.set('B1', 'A'); B.set('C1', 'B'); A = reopen(A); B = reopen(B)
-  A.join(); await settle(300); A.close(); B.join(); await settle(300)
+  const sent = (w: any) => until(() => w.session.log.length > 0 && w.session.log.every((o: any) => w.session.isStored(o)), 8000) // (a busy machine takes longer than a fixed wait)
+  A.join(); await sent(A); A.close(); B.join(); await sent(B)
   const C = new Win(F).join()
   ok(await until(() => C.cell('B1') === 'A' && C.cell('C1') === 'B' && C.see() === B.see(), 8000), 'a workbook too large for a snapshot comes together the same way')
 }

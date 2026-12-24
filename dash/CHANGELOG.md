@@ -1174,6 +1174,23 @@ The version that came out of watching somebody use 0.2.0.
   typed there after you deleted them. Who is typing in a sheet that somebody else
   deletes is told, with the text. Two people cannot delete the last two sheets
   together.
+- **A formula goes on meaning the same cells.** `=SUM(Data!B2:B5)` with its last
+  rows deleted ends earlier, and is whole again when they come back: after undo,
+  after saving and opening, for a colleague, and in whatever order you and others
+  rename, delete and bring back rows and tabs. A formula never slips to another tab that
+  took a deleted one's name; it says `#REF!` until its own is back. If a script, an
+  AI edit or an earlier version changes the formula in the file, what it wrote counts.
+- **Two people can name two tabs the same at once.** The first keeps the name, the
+  other becomes "Report (2)" for everyone, and every formula reads the tab it was
+  written for.
+- **"Start from scratch…", and turning a dataset into a spreadsheet, reach everyone**,
+  and undo brings all of it back, comments too.
+- **A whole column of a dataset keeps working** when the dataset becomes a
+  spreadsheet, and `=SUM(A2:A1048576)`, a column without its heading, is
+  calculated. It said the range was too large.
+- **A damaged or hostile edit cannot stop a workbook.** What arrives from others is
+  checked as closely as a file, and one edit that makes no sense is left out
+  without the ones after it.
 - **Hide and show rows and columns** from the same menu, on a phone too. Hidden rows
   are not printed, SUBTOTAL(109) leaves them out, and they go to Excel and come
   back, with groups. Two people hiding different rows both have their way.

@@ -23,6 +23,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { watchScreen } from './lib/dash-exact.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 const SHELL = process.env.DASH_SHELL
@@ -42,6 +43,7 @@ const docIn = (html) => { const t = BLOCK.exec(html)[2].trim(); return t ? JSON.
 const withDoc = (doc) => shell.replace(BLOCK, (_, a, _b, c) => a + JSON.stringify(doc).replace(/</g, '\\u003c') + c)
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+await watchScreen(browser)
 const errors = []
 /** Each file is opened by somebody else: a new context, nothing remembered. */
 async function open(url) {

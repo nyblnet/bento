@@ -87,8 +87,8 @@ const evilOps = (from = 1) => [
   { op: 'set' as const, a: 'evil', s: from + HOSTILE.length, l: 20_000, k: 'title', v: 'Retitled by a peer' },
 ]
 
-ok([...LOCAL_ONLY_DOC_KEYS].sort().join() === 'collab,docId,format,modified,policy,readonly,revisions,template,trail,version',
-  'ten keys belong to the copy, not the room; adding or removing one is a decision')
+ok([...LOCAL_ONLY_DOC_KEYS].sort().join() === 'collab,docId,format,modified,policy,readonly,refs,revisions,template,trail,version',
+  'eleven keys belong to the copy, not the room; adding or removing one is a decision')
 
 console.log('\n1. a relay op (any writer) — the engine')
 {

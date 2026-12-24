@@ -15,6 +15,7 @@
 // a 100k-row placed table scrolls to its last row, Insert ▸ Table places a new
 // one (asking first over a filled cell), and a file with no `placed` opens
 // with every sheet a tab, unchanged.
+import { watchScreen } from './lib/dash-exact.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 const SHELL = new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
@@ -24,6 +25,7 @@ const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}
 const near = (a, b, tol = 1.5) => Math.abs(a - b) <= tol
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+await watchScreen(browser)
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
   const page = await ctx.newPage()
