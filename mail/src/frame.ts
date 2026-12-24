@@ -16,13 +16,25 @@
 import { t } from './i18n.ts';
 import type { SafeHtml } from './sanitize.ts';
 
+// The first block is what a sender may not undo: the body stays a place Tab can
+// stop at, and the ring stays on screen, whatever the message's own <style>
+// says. An !important in a layer beats one outside any layer, however specific,
+// and the sanitizer drops @layer. A transform and the like are on the list
+// because they would tie the fixed ring to the page and scroll it away.
 const FRAME_CSS = `
+@layer keys{
+html,body{display:block!important;visibility:visible!important;opacity:1!important;transform:none!important;translate:none!important;
+rotate:none!important;scale:none!important;zoom:1!important;perspective:none!important;filter:none!important;backdrop-filter:none!important;
+clip-path:none!important;mask:none!important;will-change:auto!important;contain:none!important;container-type:normal!important;
+content-visibility:visible!important;animation:none!important;transition:none!important}
+html::before,html::after{content:none!important}
+body:focus{outline:none!important}
+body:focus-visible::after{all:initial!important;content:""!important;display:block!important;position:fixed!important;inset:0!important;
+z-index:2147483647!important;border:2px solid #2459c4!important;pointer-events:none!important}
+}
 html{color-scheme:light}
 body{margin:0;padding:16px 20px;font:14px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
 color:#1e2a3a;background:#fff;overflow-wrap:anywhere}
-body:focus{outline:none}
-body:focus-visible::after{content:""!important;display:block!important;position:fixed!important;inset:0!important;z-index:2147483647!important;
-border:2px solid #2459c4!important;pointer-events:none!important}
 img{max-width:100%;height:auto}
 img[data-blocked]{display:inline-block;min-width:18px;min-height:18px;border:1px dashed #c3cad5;border-radius:4px;background:#f3f5f8}
 blockquote{margin:0 0 0 .6em;padding-left:.9em;border-left:3px solid #d5dbe5;color:#4a5668}

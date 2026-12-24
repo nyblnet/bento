@@ -12,7 +12,11 @@
 //   const net = await startRecorder((q) => answer | undefined)
 //   ENGINE.launch({ ...net.launch })
 //   net.requests        every http(s) and WebSocket address asked for, in order
-//   net.own             the browser's own, kept apart (OWN below)
+//   net.own             the browser's own, kept apart (OWN below) and never
+//                       passed to the answer function
+//   net.tunnels         every host:port a tunnel was opened to: a connection
+//                       alone (preconnect) asks for no address, and still tells
+//                       the host someone is there
 //   await net.close()
 //
 // `q` is { url, method, headers, body }; `answer` is { status, type, body }.
@@ -29,7 +33,7 @@ import { join } from 'node:path'
 
 // Full Chrome asks this itself, once it has started: who is signed in to the
 // browser. No page can be the cause. This one address and no other.
-const OWN = /^https:\/\/accounts\.google\.com\/ListAccounts\?gpsia=1&source=ChromiumBrowser&/
+const OWN = /^https:\/\/accounts\.google\.com\/ListAccounts\?gpsia=1&source=ChromiumBrowser[A-Za-z]*&/
 
 export async function startRecorder(respond = () => undefined) {
   const dir = mkdtempSync(join(tmpdir(), 'bento-net-'))
@@ -42,6 +46,7 @@ export async function startRecorder(respond = () => undefined) {
 
   const requests = []
   const own = []
+  const tunnels = []
   const sockets = new Set()
   const track = (s) => { sockets.add(s); s.on('close', () => sockets.delete(s)); s.on('error', () => {}) }
   const handler = (scheme) => (req, res) => {
@@ -51,7 +56,7 @@ export async function startRecorder(respond = () => undefined) {
     const chunks = []
     req.on('data', (c) => chunks.push(c))
     req.on('end', () => {
-      const a = respond({ url, method: req.method, headers: req.headers, body: Buffer.concat(chunks).toString('utf8') })
+      const a = OWN.test(url) ? undefined : respond({ url, method: req.method, headers: req.headers, body: Buffer.concat(chunks).toString('utf8') })
       res.writeHead(a?.status ?? (a ? 200 : 404), { 'content-type': a?.type ?? 'text/plain', 'cache-control': 'no-store' })
       res.end(a?.body ?? '')
     })
@@ -67,6 +72,7 @@ export async function startRecorder(respond = () => undefined) {
   // TLS hello; anything else (ws: through a tunnel) is plain.
   plain.on('connect', (req, client, head) => {
     track(client)
+    if (req.url !== 'accounts.google.com:443') tunnels.push(req.url)
     client.write('HTTP/1.1 200 Connection established\r\n\r\n')
     const start = (first) => {
       const up = connect(first[0] === 0x16 ? tlsPort : port, '127.0.0.1', () => { up.write(first); client.pipe(up); up.pipe(client) })
@@ -75,7 +81,7 @@ export async function startRecorder(respond = () => undefined) {
     if (head.length) start(head); else client.once('data', (d) => { client.pause(); start(d) })
   })
   return {
-    requests, own,
+    requests, own, tunnels,
     launch: { proxy: { server: `http://127.0.0.1:${port}` } },
     chromiumArgs: ['--ignore-certificate-errors'],
     async close() { for (const s of sockets) s.destroy(); await Promise.all([inner, plain].map((s) => new Promise((r) => s.close(r)))) },

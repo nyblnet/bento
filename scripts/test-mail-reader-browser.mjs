@@ -140,7 +140,7 @@ try {
   await p.frameLocator('iframe.m-frame').locator('text=Visible text of the message.').waitFor()
   await p.waitForTimeout(400)
 
-  ok(requests.length === 0, `opening the message makes no network request (${JSON.stringify(requests)})`)
+  ok(requests.length === 0 && net.tunnels.length === 0, `opening the message makes no network request, nor so much as a connection (${JSON.stringify([requests, net.tunnels])})`)
 
   const outside = await p.evaluate(() => {
     const f = document.querySelector('iframe.m-frame')
@@ -254,7 +254,8 @@ try {
   const TAB = ENGINE === webkit ? 'Alt+Tab' : 'Tab'
   /** how many of the frame's four edges carry the ring's colour, on screen */
   const ring = async (loc) => {
-    const png = await loc.screenshot()
+    // of the window as it stands: a locator's own screenshot scrolls first
+    const png = await p.screenshot({ clip: await loc.boundingBox() })
     return p.evaluate(async (b64) => {
       const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
       const c = new OffscreenCanvas(img.width, img.height).getContext('2d')
@@ -484,6 +485,36 @@ try {
     ok(seen.filter((x) => x).join() === 'th1:true,th2:true,th3:true' && gone, `Tab stops once in each, in order, brings it into view, Page Down scrolls that one, and Tab goes on after the last (${seen.filter((x) => x)}, ${gone})`)
   }
 
+  // ── a sender's own style cannot take the keyboard or the ring away
+  {
+    const SHEETS = { contents: 'body{display:contents!important}', hidden: 'html body{visibility:hidden!important} body *{visibility:visible}', faded: 'body::after{opacity:0!important;border:0!important}',
+      covered: 'html::after{content:"";position:absolute;inset:0;background:#fff;z-index:2147483647}', moved: 'body{transform:translateX(0);will-change:transform;filter:blur(0)}' }
+    for (const [name, css] of Object.entries(SHEETS)) {
+      const m = stored(`css-${name}`, ['From: C <c@else.example>', 'To: you@example.com', `Subject: Sheet ${name}`, 'Date: Mon, 01 Dec 2025 10:00:00 +0000', `Message-ID: <css-${name}@x.example>`, 'MIME-Version: 1.0',
+        'Content-Type: text/html; charset=utf-8', '', `<html><head><style>${css}</style></head><body><p>Styled.</p><div style="height:2000px"></div></body></html>`, ''].join('\r\n'), { seen: true })
+      await p.evaluate((m) => {
+        const d = JSON.parse(window.bento.serialize())
+        for (const f of d.folders) f.messages = []
+        d.folders.find((f) => f.role === 'inbox').messages.push(m)
+        window.bento.loadDoc(JSON.stringify(d))
+      }, m)
+      await p.locator('.mv-row', { hasText: `Sheet ${name}` }).click()
+      await p.frameLocator('iframe.m-frame').locator('text=Styled.').waitFor({ state: 'attached' })
+      const kept = await (await mf()).evaluate(() => [...document.querySelectorAll('body style')].map((s) => s.textContent).join('').length)
+      await p.locator('.mv-msg-side button').last().focus()
+      let hit = false
+      for (let i = 0; i < 6 && !hit; i++) { await p.keyboard.press(TAB); hit = await p.evaluate(() => !!document.activeElement?.matches('iframe.m-frame')) }
+      const first = await ring(p.locator('iframe.m-frame'))
+      await p.keyboard.press('PageDown')
+      let y = 0
+      for (let k = 0; k < 30 && y <= 100; k++) { await p.waitForTimeout(50); y = await (await mf()).evaluate(() => document.scrollingElement.scrollTop) }
+      const after = await ring(p.locator('iframe.m-frame'))
+      await p.keyboard.press(TAB)
+      const gone = await p.evaluate(() => !document.activeElement?.matches('iframe.m-frame'))
+      ok(kept > 0 && hit && first === 3 && y > 100 && after === 3 && gone, `a message styled "${css}": Tab still reaches it, the ring stays on screen as it scrolls, Tab leaves (${[kept > 0, hit, first, y > 100, after, gone]})`)
+    }
+  }
+
   // ── list mail: named trackers and unsubscribe
   const MC = 'https://us1.list-manage.com/track/open.php?u=1&id=2'
   const listMsg = (id, subject, unsub, post, html) => stored(id, [
@@ -535,11 +566,17 @@ try {
   const ask = await p.evaluate(() => ({ host: document.querySelector('.mv-unsubdlg .mv-link-host')?.textContent, all: document.querySelector('.mv-unsubdlg').textContent }))
   ok(ask.host === 'unsub.example' && !ask.all.includes('secret-token') && !ask.all.includes('/u/abc'), `U asks first, naming the host and not the address (${ask.host})`)
   ok(requests.length === 0 && posts.length === 0, 'asking sends nothing')
+  // Offline, the browser refuses a request before the proxy could see it. This
+  // one would be the app's own page asking, which route() does see.
+  const tried = []
+  const spy = (r) => { tried.push(r.request().url()); return r.abort() }
+  await context.route(/^https?:/, spy)
   await context.setOffline(true)
   await p.locator('.mv-unsubdlg button', { hasText: /^Unsubscribe$/ }).click()
   await p.waitForTimeout(300)
-  ok(posts.length === 0 && requests.length === 0 && await toast() === 'You are offline. Nothing was sent.', `offline, nothing is sent and it says so (${await toast()})`)
+  ok(tried.length === 0 && posts.length === 0 && requests.length === 0 && await toast() === 'You are offline. Nothing was sent.', `offline, nothing is even tried and it says so (${JSON.stringify(tried)}, ${await toast()})`)
   await context.setOffline(false)
+  await context.unroute(/^https?:/, spy)
   await p.locator('.mv-msg[data-id="m-list"] .mv-unsub').click()
   await p.waitForSelector('.mv-unsubdlg')
   await p.locator('.mv-unsubdlg button', { hasText: /^Unsubscribe$/ }).click()
