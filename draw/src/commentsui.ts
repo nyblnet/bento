@@ -114,7 +114,14 @@ export class CommentsUI {
     let shown = store.pageId
     store.on('view', () => {
       // another page: what was open there is not on this one
-      if (store.pageId !== shown) { shown = store.pageId; this.close(false) }
+      if (store.pageId !== shown) {
+        // …unless the page was deleted by somebody else: then what is being
+        // written goes on, about the page that is open now
+        const words = store.doc.pages.some((p) => p.id === shown) ? '' : this.pop?.querySelector('textarea')?.value ?? ''
+        shown = store.pageId
+        this.close(false)
+        if (words.trim() && this.editable) queueMicrotask(() => this.goOn(words))
+      }
       this.queue()
       this.queuePanel()
     })
@@ -353,6 +360,21 @@ export class CommentsUI {
     this.host.stage.append(pop)
     this.pop = pop
     return { pop, head }
+  }
+
+  /** Words begun on a page that is gone, in a new comment on this one. */
+  private goOn(words: string): void {
+    const { store, canvas, toast } = this.host
+    const v = canvas.viewBox()
+    const key = `new ${store.pageId} `
+    const had = this.drafts.get(key)
+    this.drafts.set(key, had ? `${had}\n${words}` : words)
+    this.compose({ page: store.pageId, x: round(v.x + v.w / 2), y: round(v.y + v.h / 2) })
+    // at once: the next key typed is a letter of it, not a shortcut
+    const ta = this.pop?.querySelector('textarea')
+    ta?.focus({ preventScroll: true })
+    ta?.setSelectionRange(ta.value.length, ta.value.length)
+    toast(t('The page you were on was deleted. What you were writing goes on here.'))
   }
 
   /** Write a new comment at `draft`. */

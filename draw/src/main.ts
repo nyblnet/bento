@@ -278,6 +278,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let repaintStyle = (): void => {}
   const canvas = new Canvas(store, stage, {
     onLabel: (id) => mind?.onLabel(id),
+    onSay: (text) => toast(text),
     onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)); paintInk(); repaintStyle(); comments?.toolChanged(); toolHook(tool) },
     onCamera: (cam) => {
       comments?.onCamera()

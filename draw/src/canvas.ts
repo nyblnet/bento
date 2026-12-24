@@ -82,6 +82,8 @@ interface Editing {
   /** the letters of `seen`, from just before somebody else's change or the
    *  start of a composition */
   letters?: Letter[]
+  /** where the label is on the page */
+  box?: Box
 }
 
 /** What the canvas asks the sync session about a label (main.ts). */
@@ -106,6 +108,8 @@ export interface CanvasHooks {
   /** a label was committed: called inside that change, so what it does to
    *  the page (a mind-map topic fitting its words) is the same undo step */
   onLabel?(id: string): void
+  /** something happened to what this person is doing that they must be told */
+  onSay?(text: string): void
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -558,6 +562,7 @@ export class Canvas {
    *  and let go of a gesture whose item they deleted. A gesture on what still
    *  exists runs on; it commits as this person's change on release. */
   private onRemote(): void {
+    this.keepWords()
     const c = this.store.lastChange
     const d = this.drag
     const on = (id: string): boolean => !!itemOf(this.page, id)
@@ -594,6 +599,7 @@ export class Canvas {
   }
 
   private onView(): void {
+    this.keepWords()
     if (this.store.pageId !== this.pageShown) { this.rebuild(); return }
     if (this.editing && !this.store.selection.has(this.editing.id)) this.closeEditor(true)
     if (this.way && !this.store.selection.has(this.way.id)) this.way = null
@@ -1705,6 +1711,7 @@ export class Canvas {
       middle = look.valign === 'middle'
       ta.style.textAlign = look.align
     }
+    ed.box = box
     const p = this.toScreen({ x: box.x, y: box.y })
     ta.style.width = `${Math.max(40, box.w * z)}px`
     ta.style.font = `${look.bold ? 600 : 400} ${size * z}px/${LINE_HEIGHT} ${FONT}`
@@ -1783,6 +1790,44 @@ export class Canvas {
       if (ed.at === b) ed.at = nb
     }
     this.placeEditor()
+  }
+
+  /**
+   * Somebody else deleted what this person is typing in: the shape, or the page
+   * it is on. What was typed is not lost with it. It goes on as free text, where
+   * the shape was, or in the middle of the page now open; the text box is the
+   * same one, so the caret, a word being composed and the next key are where
+   * they were (put away, that key would be a shortcut). One undo step, when it
+   * is closed. Opened and not typed in, it is only said.
+   */
+  private keepWords(): void {
+    const ed = this.editing
+    if (!ed || itemOf(this.page, ed.id)) return
+    const { ta, box } = ed
+    const typed = (ed.typed || ta.value !== ed.seen) && !!ta.value.trim()
+    const moved = this.store.pageId !== this.pageShown
+    this.editing = null
+    if (!typed) { ta.remove(); this.root.focus({ preventScroll: true }) }
+    // after this change is in and drawn: what is made here is this person's
+    queueMicrotask(() => {
+      if (!typed) { if (!moved) this.hooks.onSay?.(t('The shape you were typing in was deleted.')); return }
+      const v = this.viewBox()
+      const s = newShape(uid('s'), 'text', v.x + v.w / 2, v.y + v.h / 2)
+      if (box) {
+        s.w = Math.max(s.w, Math.round(box.w))
+        if (moved) s.x = Math.round(v.x + (v.w - s.w) / 2)
+        else { s.x = Math.round(box.x); s.y = Math.round(box.y) }
+      }
+      s.text = ta.value
+      this.page.shapes.push(s)
+      Object.assign(ed, { id: s.id, base: '', seen: ta.value, typed: true, unsent: true, letters: undefined })
+      this.editing = ed
+      this.store.typing(s.id, true)
+      this.store.select([s.id])
+      this.nodes.get(s.id)?.classList.add('d-editing')
+      this.placeEditor()
+      this.hooks.onSay?.(moved ? t('The page you were on was deleted. What you were writing goes on here.') : t('The shape you were typing in was deleted. Your words go on here as text.'))
+    })
   }
 
   private closeEditor(commit: boolean): void {

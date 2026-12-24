@@ -11,6 +11,9 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "The shape you were typing in was deleted.": "La forme dans laquelle vous écriviez a été supprimée.",
+  "The shape you were typing in was deleted. Your words go on here as text.": "La forme dans laquelle vous écriviez a été supprimée. Votre texte continue ici, en texte libre.",
+  "The page you were on was deleted. What you were writing goes on here.": "La page où vous étiez a été supprimée. Ce que vous écriviez continue ici.",
   "The page you were on was deleted.": "La page où vous étiez a été supprimée.",
   "File type": "Type de fichier",
   "Export picture": "Exporter une image",

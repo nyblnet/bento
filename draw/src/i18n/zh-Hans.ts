@@ -11,6 +11,9 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "The shape you were typing in was deleted.": "你正在输入的形状已被删除。",
+  "The shape you were typing in was deleted. Your words go on here as text.": "你正在输入的形状已被删除。你的文字作为文本保留在这里。",
+  "The page you were on was deleted. What you were writing goes on here.": "你所在的页面已被删除。你正在写的内容保留在这里。",
   "The page you were on was deleted.": "你所在的页面已被删除。",
   "File type": "文件类型",
   "Export picture": "导出图片",

@@ -8653,6 +8653,53 @@ try {
     }
     quiet()
   }
+  // ─────────── AU. two people: what I type in is deleted
+  if (section('AU. two people: what I type in is deleted')) {
+    const { quiet, world, same, byA, docByA, settle, depthOf, toastOf, editing, openLabel, pressOn } = twoPeople()
+    {
+      const w = await world(), { A, B, ctx } = w
+      await openLabel(B, 'b1'); await B.keyboard.press('Control+End'); await B.keyboard.type(' and my')
+      const d0 = await depthOf(B)
+      await byA(w, (g) => { g.shapes = g.shapes.filter((s) => s.id !== 'b1') })
+      const still = await editing(B)
+      const said = await toastOf(B)
+      await B.keyboard.type(' words'); await B.keyboard.press('Escape'); await settle(w)
+      const kept = await A.evaluate(() => window.bento.store.page.shapes.filter((s) => s.kind === 'text').map((s) => [s.text, s.x, s.y]))
+      ok(still !== null && kept.length === 1 && kept[0][0] === 'one two six and my words', `the shape deleted while I type in it: the text goes on as free text, on both (${JSON.stringify([still, kept])})`)
+      ok(kept[0] && near(kept[0][1], 40, 40) && near(kept[0][2], 80, 50) && /deleted/.test(said), `where the shape was, with a sentence ("${said}")`)
+      ok(await depthOf(B) - d0 === 1, `one undo step (${await depthOf(B) - d0})`)
+      await B.evaluate(() => window.bento.store.undo()); await settle(w)
+      ok(await A.evaluate(() => window.bento.store.page.shapes.map((s) => s.id).join()) === 'b2,a1,n', 'which undo takes away, on both')
+
+      // opened and not typed in: nothing is made of it
+      await openLabel(B, 'b2')
+      await byA(w, (g) => { g.shapes = g.shapes.filter((s) => s.id !== 'b2') })
+      ok(await B.evaluate(() => window.bento.store.page.shapes.map((s) => s.id).join()) === 'a1,n' && await editing(B) === null && /deleted/.test(await toastOf(B)), `opened but not typed in: nothing is left behind, and it is said ("${await toastOf(B)}")`)
+
+      // the page
+      await openLabel(B, 'n'); await B.keyboard.press('Control+End'); await B.keyboard.type('ew words')
+      await docByA(w, (d) => { d.pages.shift() })
+      const on = await editing(B)
+      await B.keyboard.type('!'); await B.keyboard.press('Escape'); await settle(w)
+      const there = await A.evaluate(() => window.bento.doc.pages.map((g) => g.shapes.map((s) => s.text)))
+      const inView = await B.evaluate(() => { const n = [...document.querySelectorAll('.d-world .d-item')].at(-1)?.getBoundingClientRect(); return !!n && n.x > 0 && n.y > 0 && n.right < innerWidth && n.bottom < innerHeight })
+      ok(on !== null && JSON.stringify(there) === '[["other","new words!"]]' && inView && /page/.test(await toastOf(B)), `the page deleted while I type on it: the text goes on, on the page now open, in view (${JSON.stringify([there, inView, await toastOf(B)])})`)
+      ok(await same(w), 'both have the same drawing')
+      await ctx.close()
+    }
+    {
+      // a comment being written on a page that is deleted
+      const w = await world(), { B, ctx } = w
+      await B.evaluate(() => window.bento.select(['b2'])); await pressOn(B, 'Alt+Shift+C'); await B.waitForTimeout(120)
+      await B.keyboard.type('Look at')
+      await docByA(w, (d) => { d.pages.shift() })
+      await B.waitForTimeout(80); await B.keyboard.type(' this')
+      const box = await B.evaluate(() => [document.querySelector('.d-cpop textarea')?.value ?? null, document.activeElement?.tagName, window.bento.store.pageId])
+      ok(JSON.stringify(box) === '["Look at this","TEXTAREA","p2"]', `a comment half written on a page that is deleted is still being written, on the page now open (${JSON.stringify(box)})`)
+      await ctx.close()
+    }
+    quiet()
+  }
 } finally {
   await browser.close()
   rmSync(dir, { recursive: true, force: true })
