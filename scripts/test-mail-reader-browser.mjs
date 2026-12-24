@@ -41,10 +41,15 @@
 //      Drafts, opened for review; a page without one-click opens only from
 //      its dialog, with noopener and noreferrer. At 375px the date and the
 //      Unsubscribe button both stay inside the message card;
-//   9. a 5,000-message document goes from loadDoc to a drawn list within a
+//   9. the keyboard reaches each message in one Tab: the ring is on screen
+//      (pixels, in a frame no app rule reaches), Page Down scrolls it, Tab and
+//      Shift+Tab leave it, and in a conversation of three each is one stop,
+//      brought into view. A click draws no ring;
+//  10. a 5,000-message document goes from loadDoc to a drawn list within a
 //      bound (measured 45 ms on the build machine; the bound is about 3x).
 //
-// Every http(s) request is aborted and recorded: the rig never touches the
+// Every request goes to a recording proxy in this process (net-recorder.mjs
+// says why not route()) and is answered there: the rig never touches the
 // network, and any attempt is a failure unless a step expects it.
 //
 // Mutations (each judged by exit code, on a build that succeeded; run on both
@@ -61,12 +66,18 @@
 //     rows on the saved and reopened file;
 //   - mail-compose.ts quoting the raw HTML (Chromium): all four quoting rows.
 //
+// CHROME_PATH set to a full Chrome runs them where a sandboxed frame has a
+// process of its own; the headless shell keeps it in the page's. Both matter:
+// on 811482864 rows of 9 are red on each, and Tab passes over the message
+// altogether in full Chrome.
+//
 // BENTO_BROWSER=webkit runs the same rows on WebKit.
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { buildMessage, summarize } from '../mail/src/mime.ts'
+import { startRecorder } from './lib/net-recorder.mjs'
 import { SUBJECT, SENDER, LABEL, hostileRaw, greenPixels } from './lib/mail-hostile.mjs'
 
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -86,32 +97,29 @@ const picture = (id, from, subject) => stored(id, [
 ].join('\r\n'))
 const OTHERS = [picture('same-sender', 'mallory@evil.example', 'Same sender'), picture('other-sender', 'trent@else.example', 'Other sender')]
 
-const browser = await ENGINE.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const posts = []
+const net = await startRecorder((q) => {
+  // the one-click unsubscribe endpoint, recorded whole
+  if (q.url.startsWith('https://unsub.example/u/') && q.method === 'POST') { posts.push(q); return { status: 200, body: 'ok' } }
+  // the one page the rig opens on purpose; everything else is refused
+  if (q.url === 'https://evil.example/login' && q.headers['sec-fetch-dest'] !== 'iframe') return { type: 'text/html', body: '<title>opened</title>' }
+})
+const browser = await ENGINE.launch({ executablePath: process.env.CHROME_PATH, headless: true, ...net.launch, ...(ENGINE === chromium ? { args: net.chromiumArgs } : {}) })
 try {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ignoreHTTPSErrors: true })
   const p = await context.newPage()
   const errors = []
-  const requests = []
+  const requests = net.requests
   const popups = []
-  const posts = []
   p.on('pageerror', (e) => errors.push(e.message))
   context.on('page', (pg) => { if (pg !== p) popups.push(pg.url()) })
-  await context.route(/^https?:/, (r) => {
-    const url = r.request().url()
-    requests.push(url)
-    // the one-click unsubscribe endpoint, recorded whole
-    if (url.startsWith('https://unsub.example/u/') && r.request().method() === 'POST') {
-      posts.push({ url, body: r.request().postData(), headers: r.request().headers() })
-      return r.fulfill({ status: 200, body: 'ok' })
-    }
-    // the one page the rig opens on purpose; everything else is refused
-    return url === 'https://evil.example/login' && r.request().isNavigationRequest()
-      ? r.fulfill({ contentType: 'text/html', body: '<title>opened</title>' }) : r.abort()
-  })
-  await context.routeWebSocket(/.*/, (ws) => { requests.push(ws.url()); ws.close() })
   await p.goto(SHELL)
   await p.waitForFunction(() => window.bento?.doc)
   const shellUrl = p.url()
+  // The app's own wordmark is a <b>. Held as the node it is, before the hostile
+  // mailbox is loaded: a message could carry its class, never be this node.
+  await p.evaluate(() => { const b = document.querySelectorAll('#app b'); window.__logo = b.length === 1 && b[0].matches('.m-logo .m-logo-word') ? b[0] : null })
+  ok(await p.evaluate(() => !!window.__logo), 'before any message is loaded the app holds one <b>, its wordmark')
 
   // ── the hostile document
   await p.evaluate(({ hostile, others, label }) => {
@@ -180,10 +188,20 @@ try {
 
   // ── the deceptive link
   const inFrame = p.frameLocator('iframe.m-frame').locator('a', { hasText: 'mybank' })
+  // where the frame is, asked of the frame: Playwright's own url() for one in
+  // another process stays empty until it navigates
+  const frameAt = async () => (await mf()).evaluate(() => location.href)
+  const link = await (await mf()).evaluate(() => {
+    const a = [...document.querySelectorAll('a')].find((x) => x.textContent.includes('mybank'))
+    a.scrollIntoView({ block: 'nearest' })
+    const b = a.getBoundingClientRect()
+    return a.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+  })
   for (const how of [{}, { modifiers: ['ControlOrMeta'] }, { modifiers: ['Shift'] }, { button: 'middle' }]) await inFrame.click(how)
   await p.waitForTimeout(300)
-  ok(p.url() === shellUrl && popups.length === 0 && requests.length === 0 && (await mf()).url() === 'about:srcdoc' && await p.locator('.mv-linkdlg').count() === 0,
-    `clicking the link in the frame, four ways, goes nowhere (${popups.length}, ${JSON.stringify(requests)}, ${(await mf()).url()})`)
+  const at = await frameAt()
+  ok(link && p.url() === shellUrl && popups.length === 0 && requests.length === 0 && at === 'about:srcdoc' && await p.locator('.mv-linkdlg').count() === 0,
+    `clicking the link in the frame, four ways, goes nowhere (on the link: ${link}, ${popups.length}, ${JSON.stringify(requests)}, ${at})`)
   const listed = await p.locator('.mv-link-item').allTextContents()
   ok(listed.length === 2 && listed[0].includes('evil.example') && listed[1].includes('someone@example.com'),
     `the reader lists the web link and the mailto: one with where each really goes, and not the javascript: one (${JSON.stringify(listed)})`)
@@ -233,17 +251,45 @@ try {
   await p.waitForTimeout(500)
   const y1 = await (await mf()).evaluate(() => document.scrollingElement.scrollTop)
   ok(reached && y0 === 0 && y1 > 100, `Tab reaches the message (${reached}, ${tabs} presses) and Page Down scrolls it (${y0} to ${y1})`)
+  const TAB = ENGINE === webkit ? 'Alt+Tab' : 'Tab'
+  /** how many of the frame's four edges carry the ring's colour, on screen */
+  const ring = async (loc) => {
+    const png = await loc.screenshot()
+    return p.evaluate(async (b64) => {
+      const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
+      const c = new OffscreenCanvas(img.width, img.height).getContext('2d')
+      c.drawImage(img, 0, 0)
+      const blue = (x, y) => { const [r, g, b] = c.getImageData(x, y, 1, 1).data; return Math.abs(r - 36) < 40 && Math.abs(g - 89) < 40 && Math.abs(b - 196) < 40 }
+      const w = img.width, h = img.height
+      // Clear of the corners (rounded) and of the scroll bar on the right.
+      return [[w >> 1, 1], [w >> 1, h - 2], [1, h >> 1]].filter(([x, y]) => blue(x, y)).length
+    }, png.toString('base64'))
+  }
+  const edges = await ring(p.locator('iframe.m-frame'))
+  ok(edges === 3, `the ring is on screen around the message, scrolled as it is (${edges} of the 3 edges looked at)`)
+  const named = await (await mf()).evaluate(() => { const b = document.activeElement; return [b.localName, b.getAttribute('role'), b.getAttribute('aria-label'), b.tabIndex].join() })
+  ok(named === 'body,document,Message,0', `what has the focus in there is the document, by name (${named})`)
+  await p.keyboard.press(TAB)
+  const left = await p.evaluate(() => !document.activeElement?.matches('iframe.m-frame'))
+  const edgesLeft = await ring(p.locator('iframe.m-frame'))
+  await p.keyboard.press(`Shift+${TAB}`)
+  const back = await p.evaluate(() => !!document.activeElement?.matches('iframe.m-frame'))
+  await p.keyboard.press(`Shift+${TAB}`)
+  const out = await p.evaluate(() => !document.activeElement?.matches('iframe.m-frame'))
+  ok(left && edgesLeft === 0 && back && out, `one Tab leaves it, one Shift+Tab comes back, one more leaves the other way: one stop, no trap (${[left, edgesLeft, back, out]})`)
   await p.frameLocator('iframe.m-frame').locator('a', { hasText: 'javascript' }).click()
   await p.waitForTimeout(150)
-  ok(await p.locator('.mv-linkdlg').count() === 0 && p.url() === shellUrl && await p.evaluate(() => typeof window.PWNED) === 'undefined',
+  ok(await p.locator('.mv-linkdlg').count() === 0 && p.url() === shellUrl && await frameAt() === 'about:srcdoc' && await p.evaluate(() => typeof window.PWNED) === 'undefined',
     'the javascript: link is dead text: no dialog, no navigation, nothing ran')
+  const clicked = await ring(p.locator('iframe.m-frame'))
+  ok(clicked === 0, `a click in the message draws no ring (${clicked})`)
 
   // ── message-derived strings are text in the app document
-  const app = await p.evaluate(() => {
+  const inApp = () => p.evaluate(() => {
     const all = Array.from(document.querySelectorAll('#app *, .mv-overlay *, .mv-menu *'))
     return {
       imgs: document.querySelectorAll('img').length,
-      bolds: document.querySelectorAll('#app b').length,
+      bolds: [...document.querySelectorAll('#app b')].filter((b) => b !== window.__logo).length,
       scripts: document.querySelectorAll('#app script').length,
       handlers: all.filter((e) => Array.from(e.attributes).some((a) => /^on/i.test(a.name))).length,
       rowSubject: document.querySelector('.mv-row-subject').textContent,
@@ -253,8 +299,13 @@ try {
       att: document.querySelector('.mv-att-name').textContent,
     }
   })
+  const app = await inApp()
   ok(app.imgs === 0 && app.bolds === 0 && app.scripts === 0 && app.handlers === 0,
-    `no element in the app document was made from message text (img ${app.imgs}, b ${app.bolds}, script ${app.scripts}, on* ${app.handlers})`)
+    `no element in the app document was made from message text (img ${app.imgs}, b ${app.bolds} beside the wordmark, script ${app.scripts}, on* ${app.handlers})`)
+  await p.evaluate(() => document.querySelector('.mv-subject').insertAdjacentHTML('beforeend', '<b class="m-logo-word" id="planted">x</b>'))
+  const planted = await inApp()
+  await p.evaluate(() => document.getElementById('planted').remove())
+  ok(planted.bolds === 1 && (await inApp()).bolds === 0, `control: a <b> put into the subject is counted, even with the wordmark's class (${planted.bolds})`)
   ok(app.rowSubject === SUBJECT && app.readSubject === SUBJECT, `a subject that is markup is shown as its characters (${app.rowSubject})`)
   ok(app.rowFrom === SENDER.replace(/"/g, ''), `so is a sender name (${app.rowFrom})`)
   ok(app.label === LABEL, `and a label name (${app.label})`)
@@ -395,6 +446,44 @@ try {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+  // ── a conversation of several messages: each open one is one stop
+  {
+    const part = (n) => stored(`th${n}`, [`From: P${n} <p${n}@else.example>`, 'To: you@example.com', `Subject: ${n > 1 ? 'Re: ' : ''}Long thread`, `Date: Mon, 0${n} Dec 2025 10:00:00 +0000`,
+      `Message-ID: <th${n}@x.example>`, ...(n > 1 ? ['In-Reply-To: <th1@x.example>', 'References: <th1@x.example>'] : []), 'MIME-Version: 1.0', 'Content-Type: text/html; charset=utf-8', '',
+      `<p>Part ${n}.</p><div style="height:2000px"></div><p>End.</p>`, ''].join('\r\n'), { seen: true })
+    await p.evaluate((list) => {
+      const d = JSON.parse(window.bento.serialize())
+      for (const f of d.folders) f.messages = []
+      d.folders.find((f) => f.role === 'inbox').messages.push(...list)
+      window.bento.loadDoc(JSON.stringify(d))
+    }, [1, 2, 3].map(part))
+    await p.locator('.mv-row', { hasText: 'Long thread' }).click()
+    await p.locator('.mv-msg').nth(2).waitFor()
+    for (const id of ['th1', 'th2', 'th3']) if (await p.locator(`.mv-msg[data-id="${id}"][data-open="false"]`).count()) await p.locator(`.mv-msg[data-id="${id}"] .mv-from`).click()
+    for (const n of [1, 2, 3]) await p.frameLocator(`.mv-msg[data-id="th${n}"] iframe.m-frame`).locator('text=End.').waitFor()
+    ok(await p.locator('iframe.m-frame').count() === 3, 'three messages of a conversation are open, each in a frame')
+    await p.locator('.mv-msg').first().locator('.mv-msg-side button').last().focus()
+    const seen = []
+    for (let i = 0; i < 40 && seen.filter((x) => x).length < 3; i++) {
+      await p.keyboard.press(TAB)
+      const id = await p.evaluate(() => { const a = document.activeElement; return a?.matches('iframe.m-frame') ? a.closest('.mv-msg').dataset.id : '' })
+      if (id) {
+        await p.keyboard.press('PageDown')
+        const inner = await (await p.$(`.mv-msg[data-id="${id}"] iframe.m-frame`)).contentFrame()
+        let y = 0
+        for (let k = 0; k < 30 && y <= 100; k++) { await p.waitForTimeout(50); y = await inner.evaluate(() => document.scrollingElement.scrollTop) }
+        const inView = await p.evaluate(() => {
+          const r = document.activeElement.getBoundingClientRect(), s = document.querySelector('.mv-read-scroll').getBoundingClientRect()
+          return Math.min(r.bottom, s.bottom) - Math.max(r.top, s.top)
+        })
+        seen.push(`${id}:${y > 100 && inView > 100}`)
+      } else seen.push('')
+    }
+    await p.keyboard.press(TAB)
+    const gone = await p.evaluate(() => !document.activeElement?.matches('iframe.m-frame'))
+    ok(seen.filter((x) => x).join() === 'th1:true,th2:true,th3:true' && gone, `Tab stops once in each, in order, brings it into view, Page Down scrolls that one, and Tab goes on after the last (${seen.filter((x) => x)}, ${gone})`)
+  }
+
   // ── list mail: named trackers and unsubscribe
   const MC = 'https://us1.list-manage.com/track/open.php?u=1&id=2'
   const listMsg = (id, subject, unsub, post, html) => stored(id, [
@@ -547,6 +636,7 @@ try {
   await p.close()
 } finally {
   await browser.close()
+  await net.close()
 }
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

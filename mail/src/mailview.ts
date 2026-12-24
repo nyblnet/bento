@@ -315,6 +315,16 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   const emptyRead = el('div', 'mv-read-empty');
   const replyBar = el('div', 'mv-replybar');
   readPane.append(toolbar, scroller, emptyRead);
+  // Tab into a message's frame: Chrome and Firefox bring it into view, WebKit
+  // leaves it where it is, so the page keys would scroll one nobody can see.
+  // The window's blur is the only sign of it this page gets. Only when none of
+  // it shows, which a click can never be.
+  addEventListener('blur', () => {
+    const f = document.activeElement;
+    if (!f?.matches('iframe.m-frame') || !scroller.contains(f)) return;
+    const a = f.getBoundingClientRect(), b = scroller.getBoundingClientRect();
+    if (a.bottom <= b.top || a.top >= b.bottom) f.scrollIntoView({ block: 'nearest' });
+  });
 
   const readerEnv: Omit<ReaderEnv, 'act'> = {
     ctx, parse,
