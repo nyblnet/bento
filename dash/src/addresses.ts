@@ -115,7 +115,9 @@ function read(sheet: string, key: string, v: unknown, m: Reader): unknown {
           const s = m.span(sheet, axis, e[0], e[1])
           return s ? [[...s, ...e.slice(2)]] : []
         })
-        if (runs.length) out[k] = m.ids ? runs : joined(runs); else delete out[k]
+        const one = m.ids ? runs : joined(runs)
+        if (one.length < runs.length) m.lost++ // (that they were two, for when a row comes back between them)
+        if (runs.length) out[k] = one; else delete out[k]
       }
       if (Array.isArray(v.collapsed)) {
         const c = v.collapsed.flatMap((i) => (isN(i) ? m.span(sheet, axis, i, i)?.slice(0, 1) ?? [] : [i]))

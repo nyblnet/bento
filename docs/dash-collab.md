@@ -395,6 +395,8 @@ else may have put a row inside that end at the same moment. A block remembers th
 was put beside: a row put in after a delete is outside a range that ended there, as in Excel.
 So is the next one put in front of that row, and one in the middle of it: a block takes over
 what the lines between it and the dead ones knew.
+Where that is mostly what a block near by was put beside, the list begins with `["thatblock.0", 0]`
+and says only the rest: 300 rows put in beside a hundred deleted ones are 21 KB, not 540.
 
 **Together:**
 
@@ -403,6 +405,10 @@ what the lines between it and the dead ones knew.
 - *Undoing one's own insert that somebody else has filled:* those lines stay, the rest go, and it is said.
 - *Undo after somebody else's insert:* an undo step notes which lines its addresses meant
   (`Store.lineKeeper`, `DashSync.remap`).
+- *Catching up by a snapshot* (`mergeLines`): a line that is there in the end is never taken out
+  on the way, or what is in it and in no register would go. A sheet that was put in again comes
+  with what the other copy keeps for lines that are deleted there, and what it has in lines that
+  are deleted here is kept. The random runs of `scripts/test-dash-lines.ts` do this too.
 - *A copy whose rows moved with no record of it* (a script wrote the file): one copy has a record
   and the other none, and more of what both hold is at the same place than in the same line. That
   sheet is not merged. The copy that notices keeps its version as a second tab.
@@ -411,6 +417,9 @@ what the lines between it and the dead ones knew.
 keep one list. References to a DATASET's rows by address (`=Sales!D5`) are rewritten by the
 person who inserts and sent as cell writes, as before: a formula typed at that moment by
 somebody else is not. A cell pushed past the last row by somebody else's insert is parked.
+A block that arrives before the delete its author already knew of (the relay keeps the order;
+asking several people for what was missed need not) can end a range just before itself, though
+whoever wrote that range saw it inside. All copies show the same.
 
 - *A sheet deleted while somebody works in it:* its lines and names go on being followed
   (`away`), so the formulas that point into it are right when it comes back.

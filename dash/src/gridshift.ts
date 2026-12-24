@@ -48,6 +48,8 @@ export interface CanvasShift {
   ids?: LineRun[]
   /** live editing: `restore` is for these too, which earlier patches of the step brought back */
   all?: LineRun[]
+  /** live editing: cells of `restore` whose other line somebody else has deleted since, by identity */
+  away?: Record<string, CanvasCell>
   /** this takes back an insert: rows somebody else has filled since stay */
   undoes?: boolean
 }

@@ -130,7 +130,7 @@ import { idOf, keyComments, keyable } from '../commentparts.ts'
 import { isUnsafeKey } from './safekey.ts'
 import { MAX_L } from './limits.ts'
 import { Codec, blocksIn, idsOf, sizeLine, type LostCell } from './codec.ts'
-import { MAX_LINES, OWN_LINES, TOP, isBlockId, isLineId, isRuns, overlap, lineId, readLines, splitId, Lines, Axis, type AxisName, type Block, type LineId, type LineRun, type LinesJSON } from './lines.ts'
+import { MAX_LINES, OWN_LINES, TOP, isBlockId, isLineId, isBeside, holds, overlap, lineId, readLines, splitId, Lines, Axis, type AxisName, type Block, type LineId, type LineRun, type LinesJSON } from './lines.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, Comment, DashDoc, Sheet, TableSheet } from '../model.ts'
 
 /**
@@ -231,7 +231,7 @@ export function validOp(x: unknown): x is Op {
     case 'ovr': case 'cvc': return str(o.sh) && keys && list(o.v, o.keys.length) && list(o.m, o.keys.length)
     case 'cvz': return str(o.sh) && keys && list(o.v, o.keys.length)
     case 'lin': return str(o.sh) && (o.ax === 'row' || o.ax === 'col') && isBlockId(o.id) && Number.isSafeInteger(o.n) && o.n > 0 && o.n <= MAX_LINES[o.ax as AxisName]
-      && (o.after === TOP || isLineId(o.after)) && (o.beside === undefined || isRuns(o.beside)) && (o.at === undefined || (Number.isSafeInteger(o.at) && o.at <= o.l))
+      && (o.after === TOP || isLineId(o.after)) && (o.beside === undefined || isBeside(o.beside)) && (o.at === undefined || (Number.isSafeInteger(o.at) && o.at <= o.l))
     case 'lst': return str(o.sh) && (o.ax === 'row' || o.ax === 'col') && (o.dead === 0 || o.dead === 1) && list(o.ids) && o.ids.every((r) => list(r)) && !overlap(o.ids as unknown[][])
       && [o.ids, o.all ?? [], o.cross ?? []].every((l, i) => list(l) && l.every((x) => Array.isArray(x) && isLineId(x[0]) && Number.isSafeInteger(x[1]) && x[1] > 0 && x[1] <= (i ? OWN_LINES : MAX_LINES).row))
       && (o.sb === undefined || (list(o.sb, 2) && Number.isSafeInteger(o.sb[0]) && (o.sb[0] as number) <= MAX_L && str(o.sb[1])))
@@ -720,7 +720,7 @@ export interface SyncStateJSON {
    *  The others carry their own (`CanvasSheet.lines`), in every file, shared or not. */
   lines?: LinesJSON
   /** sheets' other names, with their clocks: what still says one */
-  away?: Record<string, Array<[string, number]>>
+  away?: Away
   /** what a delete cut short, by identity (codec.ts): node, then the places that lost the
    *  same thing, and that */
   lost?: Record<string, Array<[string, unknown]>>
@@ -1231,7 +1231,12 @@ export class DashSync {
           const cx = this.cx()
           for (const [id, n] of p.ids) { const [src, k] = splitId(id); this.put(p.sheet, p.axis, { src, from: k, to: k + n - 1, dead: !!dead, l: st.l, a: st.a }, false) }
           const now = dead ? cx : this.cx()
-          const cells = dead || !p.restore ? null : Object.fromEntries(Object.entries(p.restore).map(([k, c]) => { const key = now.key(p.sheet, k); return [key, this.told(now, shNode(p.sheet), cvKey(key), c, p.sheet) as CanvasCell] }))
+          if (!dead && p.restore && this.births[shNode(p.sheet)]) { // (put in again by somebody else since: with what that has)
+            const n = shNode(p.sheet), has = Object.entries(p.restore).filter(([k]) => { const key = now.key(p.sheet, k); return this.parked(n, cvKey(key)) || this.parked(n, cvPKey(key)) })
+            if (has.length < Object.keys(p.restore).length) { if (has.length) p.restore = Object.fromEntries(has); else delete p.restore }
+          }
+          const cells = dead || (!p.restore && !p.away) ? null : { ...p.away, ...Object.fromEntries(Object.entries(p.restore ?? {}).map(([k, c]) => { const key = now.key(p.sheet, k); return [key, this.told(now, shNode(p.sheet), cvKey(key), c, p.sheet) as CanvasCell] })) }
+          delete p.away
           const sizes = dead || !p.restoreSizes ? null : Object.fromEntries([...Object.entries(p.restoreSizes.cols ?? {}).map(([k, v]) => [now.sizeKey(p.sheet, `w${k}`), v]), ...Object.entries(p.restoreSizes.rows ?? {}).map(([k, v]) => [now.sizeKey(p.sheet, `h${k}`), v])])
           push<LstOp>({ ...st, op: 'lst', sh: p.sheet, ax: p.axis, ids: clone(p.ids), dead, ...(cross.length ? { cross } : {}), ...(cells ? { cells } : {}), ...(sizes ? { sizes } : {}), ...(p.all && !dead ? { all: clone(p.all) } : {}), ...(!dead && this.births[shNode(p.sheet)] ? { sb: clone(this.births[shNode(p.sheet)]) } : {}) })
           // the state knows what was cut short, whoever has written there since
@@ -1938,7 +1943,7 @@ export class DashSync {
     if (node[0] === 's' && op.k === 'name' && typeof op.v === 'string') { // heard, whether it stands or not
       const id = nodeSheet(node)
       if (!this.away[id]?.some(([n]) => n === op.v)) this.had = new Map()
-      this.heardName(id, [[op.v, op.l]])
+      this.heardName(id, [[op.v, op.l, op.a]])
     }
     if (node[0] === 's' && op.k === 'comments') { this.applyOldComments(doc, op, res); return }
     if (older(op.l, op.a, this.reg(node, op.k))) return
@@ -1958,7 +1963,7 @@ export class DashSync {
     const sb = node[0] === 's' ? undefined : this.births[shNode(nodeSheet(node))]
     if (sb && !newer(op.l, op.a, sb)) { this.setReg(node, op.k, [op.l, op.a]); return }
     if (this.dead(node)) {
-      if (node[0] === 's' && op.k === 'name' && typeof op.v === 'string') this.heardName(nodeSheet(node), [[op.v, op.l]])
+      if (node[0] === 's' && op.k === 'name' && typeof op.v === 'string') this.heardName(nodeSheet(node), [[op.v, op.l, op.a]])
       this.setReg(node, op.k, [op.l, op.a])
       ;(this.stash[node] ??= {})[op.k] =
         op.v === undefined ? { r: [op.l, op.a] } : { v: clone(op.v), r: [op.l, op.a] }
@@ -1984,8 +1989,9 @@ export class DashSync {
       target = sheet.columns.find((c) => c.id === nodeTail(node)) as unknown as Record<string, unknown> | undefined
       if (!target) { this.pend(node, op); return }
     }
+    const had = this.reg(node, op.k)
     this.setReg(node, op.k, [op.l, op.a])
-    if (node[0] === 's' && op.k === 'name' && typeof op.v === 'string') this.nameNow(doc, sheet, op.v)
+    if (node[0] === 's' && op.k === 'name' && typeof op.v === 'string') this.nameNow(doc, sheet, op.v, had)
     writeKey(target, op.k, this.inward(node, op.k, op.v))
     res.changed = true
     if (node[0] === 's') res.structure = true // sheet name/frozen/condfmt all relayout
@@ -2870,6 +2876,7 @@ export class DashSync {
       // stashNode), and the replays below put exactly those back.
       const at = doc.sheets.findIndex((s) => s.id === src.id)
       if (at >= 0) {
+        this.leave(doc.sheets[at])
         this.stashNode(doc.sheets[at] as unknown as Record<string, unknown>, node)
         this.stashSheetCells(doc.sheets[at])
         doc.sheets.splice(at, 1)
@@ -3328,13 +3335,13 @@ export class DashSync {
     for (const [id, l] of Object.entries(rstate.away ?? {})) this.heardName(id, l)
     this.had = new Map()
     // (their formulas say their names, some of which are news)
-    for (const t of rdoc.sheets) if (doc.sheets.some((x) => x.id === t.id && x.name !== t.name) ) this.heardName(t.id, [[t.name, rstate.regs?.[shNode(t.id)]?.name?.[0] ?? 0]])
+    for (const t of rdoc.sheets) if (doc.sheets.some((x) => x.id === t.id && x.name !== t.name) || this.dead(shNode(t.id))) this.heardName(t.id, [[t.name, ...(rstate.regs?.[shNode(t.id)]?.name ?? [0, ''] as Reg)]])
     this.mergeLines(doc, theirs, res)
     for (const [n, st] of Object.entries({ ...this.stash })) if (rebirths.includes(n)) { // what the file had is not what was put in again
       for (const k of Object.keys(st)) if (isCvKey(k) && cmpReg(st[k].r, this.births[n]) === 0) delete st[k]
     }
     for (const [n, st] of Object.entries(rstate.stash ?? {})) if (n[0] === 's' && cmpReg(rstate.births?.[n] ?? [0, ''], this.births[n] ?? [0, '']) === 0) {
-      for (const [k, e] of Object.entries(st)) if (isCvKey(k) && !this.stash[n]?.[k] && this.where(nodeSheet(n), k) === null && cmpReg(e.r, this.auth(n, k)) === 0) (this.stash[n] ??= {})[k] = clone(e)
+      for (const [k, e] of Object.entries(st)) if (isCvKey(k) && !this.parked(n, k) && this.where(nodeSheet(n), k) === null && cmpReg(e.r, this.auth(n, k)) === 0) (this.stash[n] ??= {})[k] = clone(e)
     }
     this.stale = true
     rdoc = theirs.inFrameOf(this)
@@ -3351,11 +3358,16 @@ export class DashSync {
         res.changed = res.structure = true
       }
     }
+    const came: string[] = []
     for (const rs of rdoc.sheets) {
       if (this.dead(shNode(rs.id))) continue
       if (doc.sheets.some((s) => s.id === rs.id)) continue
       doc.sheets.push(clone(rs))
+      came.push(shNode(rs.id))
       theirs.takeSheet(this, rs.id)
+      // …with what was written in it since, and kept while it was deleted here (as in `applyIns`)
+      const n = shNode(rs.id), born = this.births[n] ?? [0, '']
+      if (this.stash[n]) { this.replayCvStash(doc, rs.id, born); this.replayStash(doc.sheets[doc.sheets.length - 1] as unknown as Record<string, unknown>, n, born) }
       this.seedColumnPos(rs)
       if (rs.kind === 'table') {
         this.rids[rs.id] = clone(rs.rids)
@@ -3378,10 +3390,12 @@ export class DashSync {
       const src = remoteNode(rdoc, id)
       const dst = localNode(doc, id)
       if (!src || !dst) continue
-      this.assignNode(dst, src, id, this.births[id], id[0] === 's' ? SHEET_STRUCTURAL : ['id'])
-      if (id[0] === 's') theirs.takeProps(this, id)
+      if (id[0] === 's') this.leave(dst as unknown as Sheet) // (it may be called something else now)
       const cv = id[0] === 's' ? canvasOf(doc, nodeSheet(id)) : undefined, from = src as unknown as CanvasSheet
-      if (cv && from.kind === 'canvas') {
+      const both = !!cv && from.kind === 'canvas'
+      this.assignNode(dst, src, id, this.births[id], id[0] !== 's' ? ['id'] : both ? [...SHEET_STRUCTURAL, 'cols', 'rows'] : SHEET_STRUCTURAL)
+      if (id[0] === 's') theirs.takeProps(this, id, (k) => this.said(id, k))
+      if (both) {
         // …and its cells and sizes, as `applyIns` does: ours stay where they are later than that
         this.stashSheetCells(cv)
         cv.cells = clone(from.cells)
@@ -3391,6 +3405,14 @@ export class DashSync {
       }
       res.changed = true
       if (id[0] === 's') res.structure = true
+    }
+
+    // …and what they keep of it for lines that are deleted there and not here (`fillBack` puts it in),
+    // or have in lines that are deleted here and not there
+    for (const id of new Set([...rebirths, ...came])) {
+      if (id[0] !== 's' || this.dead(id) || !canvasOf(doc, nodeSheet(id))) continue
+      for (const [k, e] of Object.entries(rstate.stash?.[id] ?? {})) if (isCvKey(k) && this.where(nodeSheet(id), k) !== null && cmpReg(e.r, this.auth(id, k)) === 0) (this.stash[id] ??= {})[k] = clone(e)
+      this.keepAway(theirs.sheet(nodeSheet(id))!, this.births[id] ?? [0, ''])
     }
 
     // --- property registers: the winning side's value lives in its document
@@ -3409,6 +3431,7 @@ export class DashSync {
           this.mergeOldComments(doc, mine.id, mine, theirs.comments, rr, res, (n, k) => !!rstate.regs?.[n]?.[k])
           continue
         }
+        const mine = this.reg(node, key)
         this.setReg(node, key, clone(rr))
         if (node !== DOC_NODE) {
           const b = this.births[node]
@@ -3433,15 +3456,26 @@ export class DashSync {
         if (node !== DOC_NODE && this.dead(node)) {
           const src = remoteNode(rdoc, node)
           const rstash = rstate.stash?.[node]?.[key]
-          if (src && src[key] !== undefined) (this.stash[node] ??= {})[key] = { v: clone(theirs.value(node, key) ?? src[key]), r: clone(rr) }
+          if (src) { // (nothing: taken off, or gone with the lines it was about)
+            const v = theirs.value(node, key) ?? src[key]
+            ;(this.stash[node] ??= {})[key] = v === undefined ? { r: clone(rr) } : { v: clone(v), r: clone(rr) }
+          }
           else if (rstash) (this.stash[node] ??= {})[key] = clone(rstash)
           continue
         }
         const src = node === DOC_NODE ? (rdoc as unknown as Record<string, unknown>) : remoteNode(rdoc, node)
         const dst = node === DOC_NODE ? (doc as unknown as Record<string, unknown>) : localNode(doc, node)
+        if (!src && dst && node !== DOC_NODE) { // it is deleted over there, and what was set of it kept
+          const e = rstate.stash?.[node]?.[key]
+          if (!e || cmpReg(e.r, rr) !== 0) continue
+          if (node[0] === 's' && key === 'name' && typeof e.v === 'string') this.nameNow(doc, dst as unknown as Sheet, e.v, mine)
+          writeKey(dst, key, clone(this.inward(node, key, e.v)))
+          res.changed = res.structure = true
+          continue
+        }
         if (!src || !dst) continue
         if (node === DOC_NODE) writeDocKey(doc, key, readDocKey(rdoc, key))
-        else { if (node[0] === 's' && key === 'name' && typeof src[key] === 'string') this.nameNow(doc, dst as unknown as Sheet, src[key] as string); writeKey(dst, key, src[key]) }
+        else { if (node[0] === 's' && key === 'name' && typeof src[key] === 'string') this.nameNow(doc, dst as unknown as Sheet, src[key] as string, mine); writeKey(dst, key, src[key]) }
         theirs.take(this, node, key)
         res.changed = true
         if (node === DOC_NODE || node[0] === 's') res.structure = true
@@ -3451,6 +3485,8 @@ export class DashSync {
       if (key.startsWith('names.')) this.foldNameCase(doc, key)
     }
     for (const ps of Object.values(rstate.pending ?? {})) for (const op of ps) this.applyEffect(doc, clone(op), res)
+    // …and what waited here for the sheet to be put in again
+    for (const id of new Set([...rebirths, ...came])) if (id[0] === 's' && !this.dead(id)) { this.drainPending(doc, id, res); this.drainSheet(doc, nodeSheet(id)) }
     this.reconcileParked(doc)
     if (reconcileComments(this, doc)) res.changed = true
     if (res.structure) this.rematerialize(doc)
@@ -3637,13 +3673,14 @@ export class DashSync {
   private renamed: Array<{ id: string; name: string }> | null = null
   /** what sheets were called before, the latest first: those deleted, and those renamed
    *  (somebody who had not heard may write the old name) */
-  private away: Record<string, Array<[string, number]>> = {}
-  private leave(s: Pick<Sheet, 'id' | 'name'> | undefined, l = s ? this.reg(shNode(s.id), 'name')?.[0] ?? 0 : 0): void { if (s) this.heardName(s.id, [[s.name, l]]) }
-  private heardName(id: string, list: ReadonlyArray<[string, number]>): void {
-    const by = new Map(this.away[id])
-    for (const [n, l] of list) by.set(n, Math.max(l, by.get(n) ?? 0))
-    const l = [...by].sort(([p, x], [q, y]) => y - x || (p < q ? -1 : 1)).slice(0, 8)
-    if (l[0][0] !== this.away[id]?.[0][0]) this.had = new Map() // (what points into a deleted sheet says its last name)
+  private away: Away = {}
+  private leave(s: Pick<Sheet, 'id' | 'name'> | undefined, r = s ? this.reg(shNode(s.id), 'name') : undefined): void { if (s) this.heardName(s.id, [[s.name, ...(r ?? [0, ''] as Reg)]]) }
+  /** (two people may rename it at the same time: who did decides, as it does for the name itself) */
+  private heardName(id: string, list: Away[string]): void {
+    const by = new Map((this.away[id] ?? []).map((e) => [e[0], e]))
+    for (const e of list) { const had = by.get(e[0]); if (!had || newer(e[1], e[2] ?? '', [had[1], had[2] ?? ''])) by.set(e[0], e) }
+    const l = [...by.values()].sort(([p, x, a = ''], [q, y, b = '']) => y - x || (a === b ? (p < q ? -1 : 1) : a < b ? 1 : -1)).slice(0, 8)
+    if (l[0][0] !== this.away[id]?.[0][0]) { this.had = new Map(); this.otherLast = true } // (what points into a deleted sheet says its last name)
     this.away[id] = l
     this.formerly = undefined
   }
@@ -3662,6 +3699,8 @@ export class DashSync {
   }
   private liveNames: SheetNames | undefined
   private had: Map<string, string> | null = null
+  /** another name than before is the last one a sheet had */
+  private otherLast = false
   /** An undo from before a sheet was renamed writes its old name: so would everybody else read it. */
   private asNow(patches: Patch[]): void {
     if (!Object.keys(this.away).length) return
@@ -3681,16 +3720,18 @@ export class DashSync {
   }
   /** Somebody else renames a sheet: every formula here that says the name it has goes along,
    *  before anything says the new one, or gives the old one to another sheet. */
-  private nameNow(doc: DashDoc, sheet: Sheet, to: string): void {
-    this.leave(sheet)
+  private nameNow(doc: DashDoc, sheet: Sheet, to: string, was: Reg | undefined): void {
+    this.leave(sheet, was ?? [0, ''])
     if (sheet.name !== to && sheetNames(doc.sheets).id(sheet.name) === sheet.id) this.rewrite(doc, (f) => renameSheetRefs(f, sheet.name, to))
   }
   /** …everywhere: somebody renamed a sheet, and wrote again the formulas they knew of */
   private recall(doc: DashDoc): void {
     const now = new Map(doc.sheets.map((s) => [s.id, s.name])), had = this.had
+    const other = this.otherLast
     this.had = now
-    if (!had || [...now].every(([id, n]) => (had.has(id) ? had.get(id) === n : !this.away[id]))) return // (nothing has another name)
-    for (const [id, n] of had) if (now.has(id) && now.get(id) !== n) this.leave({ id, name: n })
+    this.otherLast = false
+    if (!had || !other && [...now].every(([id, n]) => (had.has(id) ? had.get(id) === n : !this.away[id]))) return // (nothing has another name)
+    for (const [id, n] of had) if (now.has(id) && now.get(id) !== n) this.leave({ id, name: n }, [0, ''])
     this.liveNames = undefined
     this.rewrite(doc, (f) => this.called(f))
   }
@@ -3833,7 +3874,7 @@ export class DashSync {
    */
   private told(cx: Codec, node: string, key: string, v: unknown, self: string): unknown {
     const kind = this.kindOf(node, key)
-    if (!kind || v === null || v === undefined || typeof v !== 'object') return v
+    if (!kind || v === null || (v === undefined ? kind !== 'prop' : typeof v !== 'object')) return v
     const at = key[1] === NS && key[0] === 'p' ? cvKey(key.slice(2)) : key[1] === NS && key[0] === 'q' ? oKey(key.slice(2)) : key
     const known = [this.lost[node]?.[at], ...(this.oldLost.get(`${node} ${at}`) ?? []).slice().reverse()].filter((x) => x !== undefined)
     if (kind === 'cell') {
@@ -3843,6 +3884,12 @@ export class DashSync {
         if (d.lost && JSON.stringify(d.lost) === JSON.stringify(k) && same(d.cell, v)) return e
       }
       return plain
+    }
+    // (nothing: of a field that went with the rows it was about, or one that is taken off)
+    if (v === undefined) {
+      for (const k of known) if (cx.decProp(self, key, k).v === undefined) return clone(k)
+      this.oldLost.delete(`${node} ${at}`)
+      return v
     }
     for (const k of known) if (same((kind === 'name' ? cx.decName(k) : cx.decProp(self, key, k)).v, v)) return clone(k)
     return kind === 'name' ? cx.encName(v) : cx.encProp(self, key, v)
@@ -3861,7 +3908,11 @@ export class DashSync {
       return e
     }
     switch (o.op) {
-      case 'set': o = { ...o, ...('v' in o ? { v: say(o.n ?? DOC_NODE, o.k, o.v) } : (say(o.n ?? DOC_NODE, o.k, undefined), {})) } as Op; break
+      case 'set': {
+        const v = say(o.n ?? DOC_NODE, o.k, o.v)
+        o = { ...o, ...('v' in o || v !== undefined ? { v } : {}) } as Op
+        break
+      }
       case 'ovr': {
         const { sh, m } = o, at = (k: string): [string, string] => [rowNode(sh, Number(k.slice(k.indexOf(':') + 1))), oKey(k.slice(0, k.indexOf(':')))]
         const keys = o.keys
@@ -3914,13 +3965,16 @@ export class DashSync {
     delete this.lost[n]
     for (const node of Object.keys(this.lost)) if (node.startsWith(rowNode(s.id, 0).slice(0, -1))) delete this.lost[node]
     for (const [kind, k, v] of d.lost) this.noteOf(s.id, kind, k, v)
-    if (s.kind === 'canvas') { // in a line that is deleted here
-      const cx = this.cx(), keep = (key: string, v: unknown): void => { const e = this.stash[n]?.[key]; if (!e || regNewer(at, e.r)) (this.stash[n] ??= {})[key] = { v: clone(v), r: clone(at) } }
-      for (const [k, c] of Object.entries(s.cells ?? {})) if (idsOf(k) && cx.addr(s.id, k) === null) { keep(cvKey(k), c); keep(cvPKey(k), c) }
-      for (const [f, w] of [['cols', 'w'], ['rows', 'h']] as const) for (const [k, v] of Object.entries(s[f] ?? {})) if (cx.sizeAt(s.id, w + k) === null) keep(cvZKey(w, k), v)
-    }
+    this.keepAway(s, at)
     }
     return { sheet: clone(d.sheet), known }
+  }
+  /** Of a sheet that arrives (its addresses are identities): what is in lines that are deleted here. */
+  private keepAway(s: Sheet, at: Reg): void {
+    if (s.kind !== 'canvas') return
+    const cx = this.cx(), n = shNode(s.id), keep = (key: string, v: unknown): void => { const e = this.stash[n]?.[key]; if (!e || regNewer(at, e.r)) (this.stash[n] ??= {})[key] = { v: clone(v), r: clone(at) } }
+    for (const [k, c] of Object.entries(s.cells ?? {})) if (idsOf(k) && cx.addr(s.id, k) === null) { keep(cvKey(k), c); keep(cvPKey(k), c) }
+    for (const [f, w] of [['cols', 'w'], ['rows', 'h']] as const) for (const [k, v] of Object.entries(s[f] ?? {})) if (cx.sizeAt(s.id, w + k) === null) keep(cvZKey(w, k), v)
   }
   noteOf(sh: string, kind: 'cell' | 'over' | 'prop', k: string, v: unknown): void {
     if (kind === 'over') this.note(rowNode(sh, Number(k.slice(k.indexOf(':') + 1))), oKey(k.slice(0, k.indexOf(':'))), v)
@@ -4157,19 +4211,20 @@ export class DashSync {
   private fill(doc: DashDoc, sh: string, cells: Record<string, CanvasCell>, sizes: Record<string, number>, ids: readonly LineRun[], ax: AxisName): void {
     const n = shNode(sh), sheet = canvasOf(doc, sh), cx = this.cx(), st = this.stash[n] ?? {}
     if (!sheet || this.dead(n)) return
-    const back = (id: LineId): boolean => { const [src, k] = splitId(id); return ids.some(([f, c]) => { const [s, i] = splitId(f); return s === src && k >= i && k < i + c }) }
+    const back = (id: LineId): boolean => holds(ids, id)
     const put: Record<string, CanvasCell | null> = {}
     for (const [k, c] of Object.entries(cells)) {
       const at = cx.addr(sh, k), id = idsOf(k)
       if (!id || !back(id[ax === 'row' ? 0 : 1])) continue
       if (at === null) { // its other line is deleted: it waits for that one
-        for (const key of [cvKey(k), cvPKey(k)]) if (!this.said(n, key) && !this.parked(n, key)) (this.stash[n] ??= st)[key] = { v: clone(c), r: clone(this.auth(n, key)) }
+        for (const key of [cvKey(k), cvPKey(k)]) if (!this.said(n, key) && !this.births[n] && !this.parked(n, key)) (this.stash[n] ??= st)[key] = { v: clone(c), r: clone(this.auth(n, key)) }
         continue
       }
       for (const half of [1, 2]) {
         const key = half === 1 ? cvKey(k) : cvPKey(k)
         const e = this.parked(n, key)
-        if (this.said(n, key) && !e) continue // it had been cleared, or it is here
+        // it had been cleared, or it is here. (Of a sheet that was put in again all is kept: what is not was not in it.)
+        if (!e && (this.said(n, key) || this.births[n])) continue
         const v = e ? e.v : c
         put[at] = cvMerge(at in put ? put[at] ?? undefined : sheet.cells[at], (half === 1 ? this.inward(n, key, v) : v ?? null) as CanvasCell | null, half)
         delete st[key]
@@ -4314,12 +4369,15 @@ export class DashSync {
       if (blocks.length >= DashSync.many) { take({ blocks }); many = true } else for (const block of blocks) take({ block })
       for (const b of blocks) back.push([lineId(b.id, 0), b.n])
       const by = new Map<string, { ids: LineRun[]; dead: boolean; l: number; a: string }>()
-      for (const m of from.news_(from, true)) {
-        if ('block' in m) continue
+      // Lines that are there in the end are never taken out on the way: what is in them would go.
+      // So first what stays back, then what is deleted, then what was back only for a while.
+      const end = x.withAll(from), words = [...from.news_(from, true)].flatMap((m) => ('block' in m ? [] : m.dead ? [{ ...m, turn: 1 }] : end.parts(m.run).map((p) => ({ ...m, run: p.run, turn: p.live ? 0 : 2 }))))
+      for (const m of words.sort((p, q) => p.turn - q.turn)) {
         const news = x.affected([m.run], m.dead, m.l, m.a)
+        // (with their text; also what was back here already, if the message with the text is what they had and we did not)
+        if (m.turn === 0) back.push(m.run)
         if (!news.length) continue
-        if (!m.dead) for (const g of news) if (!g.live && g.will) back.push([lineId(g.src, g.from), g.to - g.from + 1])
-        const k = `${m.dead} ${m.l} ${m.a}`
+        const k = `${m.turn} ${m.l} ${m.a}`
         ;(by.get(k) ?? by.set(k, { ids: [], dead: m.dead, l: m.l, a: m.a }).get(k)!).ids.push(m.run)
       }
       for (const s of by.values()) take(s)
@@ -4409,8 +4467,11 @@ export class DashSync {
         if (i === groups.length - 1 && !dead) {
           if (groups.length > 1) q.all = groups.flatMap((x) => x.ids)
           const a = this.cx(V), b = this.cx(W)
-          const r = Object.entries(p.restore ?? {}).flatMap(([k, c]) => { const to = b.addr(p.sheet, a.key(p.sheet, k)); return to === null ? [] : [[to, this.cut(b, p.sheet, cvKey(b.key(p.sheet, to)), this.told(a, shNode(p.sheet), cvKey(a.key(p.sheet, k)), c, p.sheet) as CanvasCell)] as const] })
+          // (where its other line is deleted it has no place yet: it goes along, and waits for that one)
+          const away: Record<string, CanvasCell> = {}
+          const r = Object.entries(p.restore ?? {}).flatMap(([k, c]) => { const to = b.addr(p.sheet, a.key(p.sheet, k)); if (to === null) away[a.key(p.sheet, k)] = this.told(a, shNode(p.sheet), cvKey(a.key(p.sheet, k)), c, p.sheet) as CanvasCell; return to === null ? [] : [[to, this.cut(b, p.sheet, cvKey(b.key(p.sheet, to)), this.told(a, shNode(p.sheet), cvKey(a.key(p.sheet, k)), c, p.sheet) as CanvasCell)] as const] })
           if (r.length) q.restore = Object.fromEntries(r)
+          if (Object.keys(away).length) q.away = away
           const z = (bag: Record<string, number> | undefined, w: 'w' | 'h'): Record<string, number> => Object.fromEntries(Object.entries(bag ?? {}).flatMap(([k, v]) => { const to = b.sizeAt(p.sheet, a.sizeKey(p.sheet, w + k)); return to === null ? [] : [[to.slice(1), v]] }))
           const cols = z(p.restoreSizes?.cols, 'w'), rows = z(p.restoreSizes?.rows, 'h')
           if (Object.keys(cols).length || Object.keys(rows).length) q.restoreSizes = { ...(Object.keys(cols).length ? { cols } : {}), ...(Object.keys(rows).length ? { rows } : {}) }
@@ -4434,10 +4495,11 @@ export class DashSync {
   }
   /** a cell for the lines as they are now; what they cut short of it is remembered, for when it goes out */
   private cut(b: Codec, sh: string, key: string, c: CanvasCell): CanvasCell {
-    const d = b.decCell(c, sh), at = `${shNode(sh)} ${key}`
-    if (d.lost) this.oldLost.set(at, [...this.oldLost.get(at) ?? [], d.lost].slice(-4))
+    const d = b.decCell(c, sh)
+    if (d.lost) this.asked(shNode(sh), key, d.lost)
     return d.cell
   }
+  private asked(node: string, key: string, lost: unknown): void { const at = `${node} ${key}`; this.oldLost.set(at, [...this.oldLost.get(at) ?? [], lost].slice(-4)) }
   /** one patch, from the places it was made in to those of now; null when nothing is left */
   private reframe(p: Patch, a: Codec, b: Codec): Patch | null {
     // (with what is known of a range that was cut short when the step was made: a line of it may be back)
@@ -4458,16 +4520,21 @@ export class DashSync {
       }
       case 'setSheetProps': {
         const props: Record<string, unknown> = {}, drop = [...(p.drop ?? [])]
-        for (const [k, v] of Object.entries(p.props)) { const d = b.decProp(p.sheet, k, known(p.sheet, 'prop', k, v)); if (d.v === undefined && v !== undefined) drop.push(k); else props[k] = d.v }
+        for (const [k, v] of Object.entries(p.props)) { const e = known(p.sheet, 'prop', k, v), d = b.decProp(p.sheet, k, e); if (d.lost) this.asked(shNode(p.sheet), k, e); if (d.v === undefined && v !== undefined) drop.push(k); else props[k] = d.v }
         return { ...p, props, ...(drop.length ? { drop } : {}) }
       }
       case 'setOverrides': return { ...p, v: p.v.map((c) => cell(c, p.sheet)) }
       case 'insertRows': case 'addColumn': return p.overrides ? { ...p, overrides: Object.fromEntries(Object.entries(p.overrides).map(([k, c]) => [k, cell(c, p.sheet)!])) } : p
       case 'setDocProps': {
         const names = p.props.names as Record<string, unknown> | undefined
-        return names ? { ...p, props: { ...p.props, names: Object.fromEntries(Object.entries(names).map(([k, d]) => [k, b.decName(this.told(a, DOC_NODE, `names.${k}`, d, '')).v])) } } : p
+        return names ? { ...p, props: { ...p.props, names: Object.fromEntries(Object.entries(names).map(([k, d]) => { const e = this.told(a, DOC_NODE, `names.${k}`, d, ''), to = b.decName(e); if (to.lost) this.asked(DOC_NODE, `names.${k}`, e); return [k, to.v] })) } } : p
       }
-      case 'setSheet': return p.sheet ? { ...p, sheet: b.decSheet(a.encSheet(p.sheet, (kind, k, v) => known(p.id, kind, k, v))).sheet } : p
+      case 'setSheet': {
+        if (!p.sheet) return p
+        const d = b.decSheet(a.encSheet(p.sheet, (kind, k, v) => known(p.id, kind, k, v)))
+        for (const [kind, k, v] of d.lost) this.asked(kind === 'over' ? rowNode(p.id, Number(k.slice(k.indexOf(':') + 1))) : shNode(p.id), kind === 'cell' ? cvKey(k) : kind === 'over' ? oKey(k.slice(0, k.indexOf(':'))) : k, v)
+        return { ...p, sheet: d.sheet }
+      }
       default: return p
     }
   }
@@ -4535,7 +4602,9 @@ const same = (x: unknown, y: unknown): boolean => {
   return JSON.stringify(x, s) === JSON.stringify(y, s)
 }
 
-const namesOf = (away: Record<string, Array<[string, number]>>): Array<{ id: string; name: string }> => Object.entries(away).flatMap(([id, l]) => l.map(([name]) => ({ id, name })))
+/** by sheet: a name, when it got it, and from whom */
+type Away = Record<string, Array<[string, number, string?]>>
+const namesOf = (away: Away): Array<{ id: string; name: string }> => Object.entries(away).flatMap(([id, l]) => l.map(([name]) => ({ id, name })))
 
 /** the fields of a sheet of which nothing is left on it, but something is known */
 const unsaid = (lost: Record<string, unknown> | undefined, s: object): Record<string, unknown> =>
@@ -4617,7 +4686,8 @@ class Theirs {
     if (v !== undefined) (sync.lost[node] ??= {})[key] = sync.plainly(node, clone(v))
     else if (sync.lost[node]?.[key] !== undefined) delete sync.lost[node][key]
   }
-  takeProps(sync: DashSync, node: string): void { for (const k of new Set([...Object.keys(sync.lost[node] ?? {}), ...Object.keys(this.framed[node] ?? {})])) if (!isCvKey(k)) this.take(sync, node, k) }
+  /** (but not of a field that somebody here has set since) */
+  takeProps(sync: DashSync, node: string, mine: (key: string) => boolean): void { for (const k of new Set([...Object.keys(sync.lost[node] ?? {}), ...Object.keys(this.framed[node] ?? {})])) if (!isCvKey(k) && !mine(k)) this.take(sync, node, k) }
   takeCells(sync: DashSync, node: string): void {
     for (const k of new Set([...Object.keys(sync.lost[node] ?? {}), ...Object.keys(this.framed[node] ?? {})])) if (isCvKey(k)) this.take(sync, node, k)
   }

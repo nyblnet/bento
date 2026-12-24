@@ -166,6 +166,11 @@ function run(seed0: number): string | null {
       mail[i] = people.map((_, j) => log[j].filter((o) => o.s > (q.sync.vv[o.a] ?? 0)).map((o) => [o]))
     }
     post(i)
+    if (step % 23 === seed0 % 23) { // somebody was away, and catches up by a snapshot; what is under way arrives after that
+      const [x, y] = [(seed0 + step) % ACTORS, (seed0 + step + 1 + (seed0 >> 3) % (ACTORS - 1)) % ACTORS], from = people[y]
+      people[x].sync.mergeSnapshot(people[x].store.doc, copy(from.store.doc), copy(from.sync.toJSON()))
+      post(x)
+    }
     if (R() < 0.6) read(I(ACTORS))
   }
   people.forEach((_, i) => read(i, true))
@@ -214,6 +219,7 @@ const swap = (a: Person, b: Person): void => { const x = a.out.splice(0), y = b.
 const f = (p: Person, k: string, id = 's'): Any => { const c = p.store.doc.sheets.find((s: Any) => s.id === id)?.cells[k]; return c?.f ?? c?.v ?? null }
 const put = (p: Person, cells: Any, id = 's'): void => p.store.commit({ op: 'setCanvasCells', sheet: id, cells })
 const lines = (p: Person, axis: string, at: number, count: number): void => p.store.commit({ op: 'shiftCanvas', sheet: 's', axis, at, count })
+const rename = (p: Person, id: string, n: string): void => p.store.commit(renameSheetPatches(p.store.doc, p.store.doc.sheets.find((x: Any) => x.id === id), n))
 const same2 = (a: Person, b: Person): boolean => canon(a.store.doc.sheets) === canon(b.store.doc.sheets) && canon(a.store.doc.names) === canon(b.store.doc.names)
 
 console.log('\ntwo at once')
@@ -347,7 +353,6 @@ console.log('\na sheet gets another name')
   ok(same2(a, b) && f(b, 'A2', 'o') === '=SUM(Data!B3:D12)' && b.store.doc.names.box.ref === 'Data!$B$3:$D$10' && f(a, 'B9') === '=Data!A3', `the others’ formulas read the same cells (${f(b, 'A2', 'o')}, ${b.store.doc.names.box.ref}, ${f(a, 'B9')})`)
   a.store.undo(); swap(a, b)
   ok(same2(a, b) && f(b, 'A2', 'o') === '=SUM(S!B3:D12)', 'and after an undo')
-  const rename = (p: Person, id: string, n: string): void => p.store.commit(renameSheetPatches(p.store.doc, p.store.doc.sheets.find((x: Any) => x.id === id), n))
   const [c, d] = pairOf()
   rename(c, 's', 'Old'); rename(c, 'o', 'S') // the name goes to another sheet
   put(d, { G1: { f: '=S!A3' } }); swap(c, d) // by somebody who means the one that had it
@@ -363,6 +368,98 @@ console.log('\na sheet gets another name')
   i.sync.mergeSnapshot(i.store.doc, copy(j.store.doc), copy(j.sync.toJSON())); swap(i, j)
   ok(same2(i, j) && i.store.doc.names.z.ref === 'Plan!A5', `and a name that comes with a snapshot (${i.store.doc.names.z.ref})`)
 }
+console.log('\nsomebody who was away catches up by a snapshot')
+for (const many of [1, 6]) for (const order of ['before', 'between', 'after']) {
+  DashSync.many = many
+  const [a, b] = pairOf()
+  lines(b, 'row', 8, -3); const del = b.out.splice(0)
+  lines(a, 'row', 9, 1); b.hear(a.out.splice(0))
+  b.store.undo(); const undo = b.out.splice(0) // (two pieces, one after the other: a row lies between them)
+  const snap = (): void => { a.sync.mergeSnapshot(a.store.doc, copy(b.store.doc), copy(b.sync.toJSON())) }
+  if (order === 'before') snap()
+  a.hear(del)
+  if (order === 'between') snap()
+  a.hear(undo)
+  if (order === 'after') snap()
+  const got = ['A9', 'A10', 'A11', 'A12'].map((k) => f(a, k)).join()
+  ok(same2(a, b) && got === 'r8,,r9,r10', `three rows deleted and brought back, the snapshot ${order} the messages${many === 1 ? ', one step at a time' : ''}: their text is there (${got})`)
+}
+console.log('\n…and the sheet was deleted and brought back meanwhile')
+{
+  const trio = (): [Person, Person, Person] => [new Person('ann', copy(book())), new Person('bob', copy(book())), new Person('cat', copy(book()))]
+  const back = (p: Person): Any[] => { p.store.commit({ op: 'setSheet', id: 's' }); p.store.undo(); return p.out.splice(0) }
+  const take = (p: Person, q: Person): void => { p.sync.mergeSnapshot(p.store.doc, copy(q.store.doc), copy(q.sync.toJSON())) }
+  { // rows that are deleted here, and brought back later by the one who deleted them
+    const [a, b, c] = trio()
+    lines(b, 'row', 1, -3); const del = b.out.splice(0); b.store.undo(); const undo = b.out.splice(0)
+    const whole = back(c)
+    a.hear(del); a.hear([whole[0]]); take(a, c); a.hear(undo); b.hear(whole); c.hear(del); c.hear(undo)
+    ok(same2(a, b) && same2(b, c) && f(a, 'A3') === 'r2', `rows deleted before, and back after: with their text (${f(a, 'A3')})`)
+  }
+  { // what was written after it, by the one who takes the snapshot
+    const [a, , c] = trio()
+    put(c, { B9: { v: 1 } }); put(c, { B9: { v: 2 } }); a.hear(c.out.splice(0))
+    const whole = back(c)
+    put(a, { B2: { v: 'x' } }); put(a, { B3: { v: 'y' } }); put(a, { B4: { v: 'z' } })
+    a.store.commit({ op: 'setCanvasSizes', sheet: 's', rows: { 7: 77 } }); a.store.commit({ op: 'setSheetProps', sheet: 's', props: { merges: [{ r0: 5, r1: 6, c0: 2, c1: 3 }] } }); lines(a, 'row', 10, -1); lines(a, 'col', 1, -1)
+    const mine = a.out.splice(0)
+    take(a, c); a.hear(whole); c.hear(mine)
+    ok(same2(a, c) && a.s.rows['7'] === 77 && canon(a.s.merges) === '[{"c0":1,"c1":2,"r0":5,"r1":6}]', `a height and a merge set since stay (${JSON.stringify([a.s.rows, a.s.merges])})`)
+  }
+  { // renamed by somebody who then hears that it is deleted, and is asked for a snapshot
+    const [a, b, c] = trio()
+    const whole = back(a) // (at 2, ann)
+    rename(b, 's', 'Before'); rename(b, 's', 'Plan'); b.hear([whole[0]])
+    const named = b.out.splice(0)
+    take(a, b); b.hear(whole); c.hear(whole); c.hear(named)
+    ok(same2(a, b) && same2(b, c) && a.s.name === 'Plan' && f(a, 'A1', 'o') === '=Plan!C4', `a name given to it is kept, though the sheet is deleted where the snapshot is from (${a.s.name}, ${f(a, 'A1', 'o')})`)
+  }
+  { // deleted and undone, while the row a formula reads goes
+    const [a, b] = trio()
+    put(a, { D3: { f: '=B11*2' } }); b.hear(a.out.splice(0))
+    lines(b, 'row', 10, -1); const del = b.out.splice(0); b.store.undo(); const undo = b.out.splice(0)
+    a.store.commit({ op: 'setSheet', id: 's' }); a.hear(del); a.store.undo(); b.hear(a.out.splice(0)); a.hear(undo)
+    ok(same2(a, b) && f(a, 'D3') === '=B11*2', `a formula whose row went while its sheet was deleted reads it again when both are back (${f(a, 'D3')})`)
+  }
+}
+console.log('\na field that went with its rows')
+{
+  const fields: Any = {
+    merges: [{ r0: 2, r1: 3, c0: 0, c1: 1 }], validations: [{ ref: 'B3:B4', rule: { kind: 'number', min: 0 } }],
+    pageSetup: { printArea: 'A3:B4' }, protectedRanges: [{ id: 'p', ref: 'A3:B4' }], rowOutline: { levels: [[2, 3, 1]] },
+  }
+  for (const [k, v] of Object.entries(fields)) {
+    const b0 = copy(book()); for (const x of ['merges', 'validations', 'frozen', 'rowOutline']) delete b0.sheets[0][x]
+    const a = new Person('ann', copy(b0)), b = new Person('bob', copy(b0)), set = (x: Any): void => a.store.commit({ op: 'setSheetProps', sheet: 's', ...(x === undefined ? { props: {}, drop: [k] } : { props: { [k]: x } }) })
+    set(v); lines(a, 'row', 2, -2)
+    const went = a.s[k] === undefined
+    set(JSON.parse(JSON.stringify(v).replace(/B4/g, 'B8').replace(/B3/g, 'B7').replace(/A3/g, 'A7')))
+    swap(a, b); a.store.undo(); a.store.undo(); swap(a, b)
+    ok(went && canon(a.s[k]) === canon(v) && same2(a, b), `${k}: deleted with its rows, set again, and both undone: it is back (${JSON.stringify(b.s[k])})`)
+    set(undefined); swap(a, b); lines(a, 'row', 2, -2); set(v); a.store.undo(); a.store.undo(); swap(a, b)
+    ok(a.s[k] === undefined && same2(a, b), '…and one that was taken off stays off')
+  }
+}
+console.log('\ntwo groups, and the row between them')
+for (const at of [5, 6]) {
+  const b0 = copy(book()); b0.sheets[0].rowOutline = { levels: [[1, 4, 1], [6, 8, 1]] }
+  const a = new Person('ann', copy(b0)), b = new Person('bob', copy(b0))
+  lines(a, 'row', 5, -1); lines(b, 'row', at, 1); swap(a, b)
+  ok(same2(a, b) && canon(b.s.rowOutline.levels) === '[[1,4,1],[6,8,1]]', `deleted by one while another puts one in ${at === 5 ? 'above' : 'below'} it: two groups for both (${JSON.stringify(a.s.rowOutline)}, ${JSON.stringify(b.s.rowOutline)})`)
+}
+console.log('\nthousands of rows put in where others were deleted')
+{
+  const [a, b] = pairOf()
+  put(a, { F12: { f: '=SUM(A3:A4)' } })
+  for (let i = 0; i < 100; i++) { lines(a, 'row', 4, 1); lines(a, 'row', 4, -1) }
+  const t = performance.now()
+  for (let i = 0; i < 300; i++) lines(a, 'row', 4, 1)
+  const ms = performance.now() - t, kb = JSON.stringify(a.s.lines).length / 1024
+  swap(a, b)
+  const late = new Person('late', copy(a.store.doc))
+  ok(same2(a, b) && canon(late.sync.toJSON().lost ?? null) === canon(a.sync.toJSON().lost ?? null) && f(b, 'F312') === '=SUM(A3:A4)', `100 put in and deleted, then 300 put in there: the range is still two rows for everybody (${f(b, 'F312')})`)
+  ok(ms < 4000 && kb < 60, `…${ms.toFixed(0)} ms and ${kb.toFixed(0)} KB in the file (was 23 s and 538 KB)`)
+}
 console.log('\na sheet deleted while somebody inserts in it')
 {
   const [a, b] = pairOf()
@@ -375,6 +472,13 @@ console.log('\na sheet deleted while somebody inserts in it')
   lines(p, 'row', 4, -1); p.store.commit({ op: 'setSheet', id: 's' }); p.store.commit({ op: 'shiftCanvas', sheet: 'z', axis: 'row', at: 5, count: 1 })
   for (let i = 0; i < 3; i++) p.store.undo()
   ok(f(p, 'A1', 'z') === '=SUM(S!A3:A5)', `a shortened range into a sheet that was away is whole after undoing everything (${f(p, 'A1', 'z')})`)
+  for (const first of ['ann', 'bob']) {
+    const [a, b] = pairOf()
+    rename(b, 's', 'Plan'); rename(a, 's', 'Data'); a.store.commit({ op: 'setSheet', id: 's' })
+    if (first === 'bob') a.hear(b.out.splice(0))
+    swap(a, b); swap(a, b)
+    ok(same2(a, b) && /^=(Plan|Data)!C4$/.test(f(a, 'A1', 'o')), `two people name it at once and one deletes it: what pointed into it says one name for both (${f(a, 'A1', 'o')}, ${f(b, 'A1', 'o')})`)
+  }
   const c = new Person('cat', copy(book())), d = new Person('dan', copy(book()))
   c.store.commit({ op: 'setSheet', id: 's' }); c.store.undo()
   put(c, { B2: { v: 'later' } })

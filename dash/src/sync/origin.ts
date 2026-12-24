@@ -115,7 +115,7 @@ export function readState(j: unknown): SavedSync | null {
     && each(s.pending, (p) => p !== undefined && ops(p))
     && ops(s.log)
     && (s.lines === undefined || (obj(s.lines) && Object.values(s.lines).every((l) => readLines(l) !== null)))
-    && each(s.away, (l) => Array.isArray(l) && l.length <= 8 && l.every((n) => Array.isArray(n) && typeof n[0] === 'string' && int(n[1]))) && Object.keys(s.away ?? {}).length <= 5000
+    && each(s.away, (l) => Array.isArray(l) && l.length <= 8 && l.every((n) => Array.isArray(n) && typeof n[0] === 'string' && int(n[1]) && (n[2] === undefined || typeof n[2] === 'string'))) && Object.keys(s.away ?? {}).length <= 5000
     && each(s.lost, (l) => Array.isArray(l) && l.length <= 200_000 && l.every((e) => Array.isArray(e) && typeof e[0] === 'string' && e[0].length < 400))
     && (s.o === undefined || typeof s.o === 'string') && (s.h === undefined || typeof s.h === 'string')
   return fine ? s : null

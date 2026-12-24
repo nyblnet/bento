@@ -30,7 +30,9 @@ export type LineId = number | string
 export type LineRun = [LineId, number]
 export type AxisName = 'row' | 'col'
 export interface Block { id: string; n: number; after: LineId; l: number; a: string
-  /** the deleted lines it was put beside: its author knew that they were gone */
+  /** The deleted lines it was put beside: its author knew that they were gone. A first entry
+   *  of no lines, ['b.0', 0], stands for all that block b was put beside: rows put in one
+   *  after another beside the same hundred deleted ones say those once. */
   beside?: LineRun[] }
 type Stamp = readonly [number, string]
 /** What is known of lines `from`..`to` of a source, beyond their being there: the last
@@ -83,18 +85,41 @@ function laid(known: readonly Mark[], words: readonly Mark[]): Mark[] {
 /** Was the deleted line there again while the block was? `l`: when that was put in, knowing the
  *  line was gone; `back`: when it came back itself. Then a range over the line has had it inside. */
 const wasBack = (m: Mark, l: number, back: number): boolean => !!m.on && m.on[0] > l && !(m.off && back > m.off[0])
+/** A list of lines by source, for looking up. A list is never changed once it is a block's. */
+const looked = new WeakMap<readonly LineRun[], Map<string, Array<[number, number]>>>()
+function bySource(x: readonly LineRun[]): Map<string, Array<[number, number]>> {
+  const had = looked.get(x)
+  if (had) return had
+  const m = new Map<string, Array<[number, number]>>()
+  for (const [id, n] of x) { const [src, k] = splitId(id); (m.get(src) ?? m.set(src, []).get(src)!).push([k, k + n]) }
+  // (in order and without overlaps, which another's list need not be)
+  for (const [src, l] of m) {
+    if (l.length < 2) continue
+    const out: Array<[number, number]> = []
+    for (const [f, t] of l.sort((p, q) => p[0] - q[0])) { const p = out[out.length - 1]; if (p && f <= p[1]) p[1] = Math.max(p[1], t); else out.push([f, t]) }
+    m.set(src, out)
+  }
+  looked.set(x, m)
+  return m
+}
+/** the first of these that ends after `k` */
+const firstAfter = (l: ReadonlyArray<[number, number]>, k: number): number => { let lo = 0, hi = l.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (l[mid][1] <= k) lo = mid + 1; else hi = mid } return lo }
+/** is this line one of these? */
+export const holds = (x: readonly LineRun[], id: LineId): boolean => { const [src, k] = splitId(id), l = bySource(x).get(src), e = l?.[firstAfter(l, k)]; return !!e && e[0] <= k }
 /** the lines that are in both */
-function both(x: readonly LineRun[], y: readonly LineRun[]): LineRun[] {
-  const out: LineRun[] = []
+function both(x: readonly LineRun[], y: readonly LineRun[]): readonly LineRun[] {
+  if (x === y) return x
+  const out: LineRun[] = [], by = bySource(y)
   for (const [a, n] of x) {
-    const [src, k] = splitId(a)
-    for (const [b, m] of y) {
-      const [s, i] = splitId(b), from = Math.max(k, i), to = Math.min(k + n, i + m)
-      if (s === src && from < to) out.push([lineId(src, from), to - from])
-    }
+    const [src, k] = splitId(a), l = by.get(src)
+    if (l) for (let i = firstAfter(l, k); i < l.length && l[i][0] < k + n; i++) out.push([lineId(src, Math.max(k, l[i][0])), Math.min(k + n, l[i][1]) - Math.max(k, l[i][0])])
   }
   return out
 }
+const lines = (x: readonly LineRun[]): number => { let n = 0; for (const l of bySource(x).values()) for (const [f, t] of l) n += t - f; return n }
+/** How many blocks may say "beside what that one is beside", one after another. */
+const CHAIN = 32
+const said = new WeakMap<Block, readonly [readonly LineRun[], number]>()
 const isDead = (m: Mark | undefined): boolean => !!m && newer(m.off, m.on)
 
 export interface AxisJSON {
@@ -146,6 +171,20 @@ export class Axis {
       ;(by.get(src) ?? by.set(src, []).get(src)!).push({ from: k, to: k + n - 1, ...(dead ? { off: w } : { on: w }) })
     }
     return this.withWords(by)
+  }
+  /** …and everything another copy has heard of them */
+  withAll(from: Axis): Axis { return this.withWords(new Map([...from.marks].map(([src, ms]) => [src, [...ms]]))) }
+  /** a run, cut where lines that are there meet lines that are not */
+  parts([id, n]: LineRun): Array<{ run: LineRun; live: boolean }> {
+    const [src, k0] = splitId(id), out: Array<{ run: LineRun; live: boolean }> = []
+    for (let k = k0; k < k0 + n;) {
+      const s = this.stretch(lineId(src, k))?.[0]
+      if (!s) break
+      const to = Math.min(k0 + n - 1, s.to)
+      out.push({ run: [lineId(src, k), to - k + 1], live: !s.dead })
+      k = to + 1
+    }
+    return out
   }
   /** Any number of words at once, in one pass over what is known. */
   private withWords(by: ReadonlyMap<string, Mark[]>): Axis {
@@ -297,8 +336,7 @@ export class Axis {
     let lo = pa, hi = b[0].dead ? pb - 1 : pb
     const o = this.order()
     const knew = (s: Stretch, id: LineId, m: Mark): boolean => {
-      const [src, k] = splitId(id)
-      return !!s.block?.beside?.some(([f, n]) => { const [x, i] = splitId(f); return x === src && k >= i && k < i + n }) && !wasBack(m, s.block.l, this.returned(s))
+      return !!s.block?.beside && holds(this.beside(s.block)[0], id) && !wasBack(m, s.block.l, this.returned(s))
     }
     if (a[0].dead) for (let i = a[0].i + 1, m = a[0].dead; i < o.length && lo <= hi; i++) {
       if (o[i].dead) continue
@@ -343,10 +381,13 @@ export class Axis {
     // second goes in front of the first, and is no more in the total than that one.)
     const beside: LineRun[] = [], o = this.stretches(), at = pos > 0 ? this.stretch(after) : null
     /** what every live line passed so far knew was gone, and the clock of the earliest */
-    let common: readonly LineRun[] | null = null
+    let common: readonly LineRun[] | null = null, like: [Block, readonly LineRun[]] | null = null
     const since: Array<[number, number]> = []
+    const most = (s: Stretch): void => { const its = s.block?.beside && this.beside(s.block)[0]; if (its && its.length > Math.max(1, like?.[1].length ?? 0)) like = [s.block!, its] }
     const pass = (s: Stretch): boolean => {
-      common = !s.block?.beside ? [] : common ? both(common, s.block.beside) : s.block.beside
+      const its = s.block?.beside ? this.beside(s.block)[0] : []
+      most(s)
+      common = common ? both(common, its) : its
       const l = s.block?.l ?? 0, back = this.returned(s)
       if (!since.some(([x, y]) => x <= l && y <= back)) since.push([l, back])
       return common.length > 0
@@ -356,6 +397,7 @@ export class Axis {
       const s = o[i]
       if (!s.dead) { if (!pass(s)) break; continue }
       const m = s.dead
+      most(s)
       if (since.some(([x, y]) => wasBack(m, x, y))) continue
       const run: LineRun = [lineId(s.src, s.from), s.to - s.from + 1]
       for (const r of common ? both([run], common) : [run]) {
@@ -363,7 +405,38 @@ export class Axis {
         if (p && ps === src && pk + p[1] === k) p[1] += r[1]; else beside.push([r[0], r[1]])
       }
     }
-    return { id, n, after, l, a, ...(beside.length ? { beside } : {}) }
+    return { id, n, after, l, a, ...(beside.length ? { beside: this.short(beside, like, l) } : {}) }
+  }
+  /** …said by way of a block that knew most of them */
+  private short(all: LineRun[], like: [Block, readonly LineRun[]] | null, l: number): LineRun[] {
+    if (!like || like[0].l >= l || this.beside(like[0])[1] >= CHAIN || lines(both(like[1], all)) < lines(like[1])) return all
+    const rest: LineRun[] = [], by = bySource(like[1])
+    for (const [id, n] of all) {
+      const [src, k] = splitId(id), l = by.get(src) ?? []
+      let at = k
+      for (let i = firstAfter(l, k); i < l.length && l[i][0] < k + n; i++) { if (l[i][0] > at) rest.push([lineId(src, at), l[i][0] - at]); at = Math.max(at, l[i][1]) }
+      if (at < k + n) rest.push([lineId(src, at), k + n - at])
+    }
+    const b = like[0].beside!
+    return !rest.length && b.length === 1 && b[0][1] === 0 ? b : [[lineId(like[0].id, 0), 0], ...rest]
+  }
+  /** what a block was put beside, in full, and over how many others that is said */
+  private beside(b: Block): readonly [readonly LineRun[], number] {
+    const had = said.get(b)
+    if (had) return had
+    let out: LineRun[] = [], n = 0
+    for (let c: Block | undefined = b; c?.beside;) {
+      const first: LineRun = c.beside[0]
+      if (!first || first[1] !== 0) { if (n && !out.length) { const r = [c.beside, n] as const; said.set(b, r); return r } out = out.concat(c.beside); break }
+      out = out.concat(c.beside.slice(1))
+      const next: Block | undefined = this.blocks.get(splitId(first[0])[0])
+      if (++n > CHAIN || (next && next.l >= c.l)) break
+      if (!next) return [out, n] // (not here yet)
+      c = next
+    }
+    const r = [out, n] as const
+    said.set(b, r)
+    return r
   }
   /** when the first of these live lines came back, if all were gone once (an undone insert, made again); else 0 */
   private returned(s: Stretch): number {
@@ -553,6 +626,8 @@ export function overlap(runs: readonly (readonly unknown[])[]): boolean {
   return all.some((r, i) => i > 0 && all[i - 1][0] === r[0] && all[i - 1][2] > r[1])
 }
 export const isRuns = (v: unknown): v is LineRun[] => Array.isArray(v) && v.length <= 50_000 && v.every((x) => Array.isArray(x) && isLineId(x[0]) && count(x[1]))
+/** …of which the first may stand for those of a block */
+export const isBeside = (v: unknown): v is LineRun[] => (Array.isArray(v) && Array.isArray(v[0]) && v[0][1] === 0 && typeof v[0][0] === 'string' && isLineId(v[0][0]) ? isRuns(v.slice(1)) : isRuns(v))
 /** What one sheet's file or a peer says of its lines: is it that at all, and does it hang together? */
 export function readLines(v: unknown): { r?: AxisJSON; c?: AxisJSON } | null {
   if (!obj(v)) return null
@@ -564,7 +639,7 @@ export function readLines(v: unknown): { r?: AxisJSON; c?: AxisJSON } | null {
     if (!Array.isArray(ins) || ins.length > 200_000) return null
     const size = new Map<string, number>()
     for (const b of ins) {
-      if (!Array.isArray(b) || !isBlockId(b[0]) || !count(b[1]) || !(b[2] === TOP || isLineId(b[2])) || !clock(b[3]) || (b[4] !== undefined && !isRuns(b[4])) || size.has(b[0])) return null
+      if (!Array.isArray(b) || !isBlockId(b[0]) || !count(b[1]) || !(b[2] === TOP || isLineId(b[2])) || !clock(b[3]) || (b[4] !== undefined && !isBeside(b[4])) || size.has(b[0])) return null
       size.set(b[0], b[1] as number)
     }
     const known = (id: LineId, n: number): boolean => { const [s, i] = splitId(id); return s === OWN ? i + n <= OWN_LINES[k === 'r' ? 'row' : 'col'] : i + n <= (size.get(s) ?? 0) }
