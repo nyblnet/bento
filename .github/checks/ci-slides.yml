@@ -355,6 +355,11 @@ jobs:
         # long enough to read; the dot stops claiming a backup; a host that
         # keeps the copy gets no message; never for an encrypted deck.
         run: node scripts/test-slides-recovery-off-browser.mjs
+      - name: Going live while the relay does not answer, in Chromium
+        # The speaker view says it is connecting and can cancel; no connection is
+        # said plainly and can be tried again; nothing is broadcast after a cancel
+        # or after leaving the show, and sharing is as it was.
+        run: node scripts/test-slides-show-start-browser.mjs
       - name: Save a copy and the older-snapshot banner in Chromium
         # "Save a copy…" says "Copy saved — you are still editing the original",
         # keeps the chip, title and dot on the original, and the next ⌘S writes

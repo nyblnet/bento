@@ -238,12 +238,26 @@ export interface Transport {
   readonly audience?: boolean
   /** import (or clear, with null) the per-show key Ke */
   setShowKey?(rawB64: string | null): Promise<void>
+  /** resolves once the present connection may carry a show; false = never will */
+  showReady?(): Promise<boolean>
+  // The three below resolve false when the frame did not go out.
   /** an op batch to the audience, sealed under Ke */
-  sendAud?(ops: Op[]): void | Promise<void>
+  sendAud?(ops: Op[]): void | Promise<unknown>
   /** the whole projected document to the audience, under Ke */
-  sendAudSnap?(doc: SyncDoc, state: SyncStateJSON): void | Promise<void>
+  sendAudSnap?(doc: SyncDoc, state: SyncStateJSON): void | Promise<unknown>
   /** a control verb: live/end (signed literal) or nav/black/laser (under Ke) */
-  sendVerb?(kind: 'live' | 'end' | 'nav' | 'black' | 'laser', payload?: unknown): void | Promise<void>
+  sendVerb?(kind: 'live' | 'end' | 'nav' | 'black' | 'laser', payload?: unknown): void | Promise<unknown>
+}
+
+/** Why a show did not start. `no-connection`: the relay could not be reached in
+ *  time, or was lost while starting; trying again can work. `cancelled`: ended,
+ *  replaced by another start, or its connection was taken away. */
+export class ShowStartError extends Error {
+  code: 'no-connection' | 'cancelled'
+  constructor(code: 'no-connection' | 'cancelled') {
+    super(`the show did not start: ${code}`)
+    this.code = code
+  }
 }
 
 /** What a broadcast surfaces to the app. The audience acts on `verb` and
@@ -365,6 +379,11 @@ const OFFLOAD_HOLD_MS = 5000
 const OFFLOAD_HOLD_MAX_MS = 5 * 60_000
 /** How long an offload pass waits for the socket's `ready` (write ticket). */
 const OFFLOAD_READY_WAIT_MS = 10_000
+/** How long a show waits for a connection that may carry it. A lost connection is
+ *  tried again after at most 30 s (OnlineTransport.retry), so this leaves at least
+ *  one new attempt, and 15 s for it to connect, replay the room and be proven. The
+ *  presenter sees that it is connecting, and can cancel. */
+const SHOW_READY_WAIT_MS = 45_000
 /** One upload's ceiling before it is aborted (see offloadPass). */
 const OFFLOAD_PUT_TIMEOUT_MS = 120_000
 type BlobCredsT = { base: string; room: string; tok: string; rawKey: Uint8Array }
@@ -555,6 +574,7 @@ export class SyncSession {
     this.ids.reset()
     this.clearIdentity()
     this.emitPeers()
+    this.dropShow()
     for (const tr of this.transports) tr.close()
     this.transports = [new BroadcastTransport(this.docId, (f) => this.onFrame(f))]
     for (const mk of this.makeExtraTransports) this.transports.push(mk(this.docId, (f) => this.onFrame(f)))
@@ -585,6 +605,7 @@ export class SyncSession {
   }
 
   removeTransport(tr: Transport) {
+    if (tr === this.showTransport()) this.dropShow()
     tr.close()
     this.transports = this.transports.filter((x) => x !== tr)
     this.makeExtraTransports = []
@@ -1388,33 +1409,77 @@ export class SyncSession {
   /**
    * Begin broadcasting. The caller is already sharing (a proven writer); this
    * installs the show key, waits until the socket may write, sends the first
-   * audsnap, and opens the verb surface. Ops flow to the audience from the next
-   * flush on. Idempotent-ish: a second call replaces the config.
+   * audsnap, and opens the verb surface. Ops flow to the audience from that
+   * audsnap on; nothing does before it.
+   *
+   * Rejects with a ShowStartError when no connection is ready in time, and at once
+   * when endShow, a second start, or the end of this transport cancels it. Then
+   * nothing of it is sent any more, and a show the relay was already told of ends
+   * (by `end`, or by the relay's grace period when the connection is gone).
    */
   async startShow(cfg: ShowConfig): Promise<void> {
     const tr = this.showTransport()
     if (!tr?.setShowKey) throw new Error('startShow: no online transport to broadcast on')
     if (tr.audience) throw new Error('startShow: an audience copy cannot present')
-    this.showCfg = cfg
-    await tr.setShowKey(cfg.showKey)
-    await tr.writeReady?.()
-    await tr.sendVerb?.('live')
-    const snap = cfg.snapshot()
-    await tr.sendAudSnap?.(snap.doc, this.freshAudState(snap.doc))
+    this.dropShow()
+    let cancel = () => {}
+    const cancelled = new Promise<never>((_, no) => { cancel = () => no(new ShowStartError('cancelled')) })
+    cancelled.catch(() => {})
+    this.cancelStart = cancel
+    // false = it did not happen. Asked again after each step: a cancel and the
+    // step's own answer can arrive together.
+    const step = async (p: unknown) => {
+      if (await Promise.race([p, cancelled]) === false) throw new ShowStartError('no-connection')
+    }
+    const still = () => { if (this.cancelStart !== cancel) throw new ShowStartError('cancelled') }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await step(tr.setShowKey(cfg.showKey)); still()
+      await step(Promise.race([
+        tr.showReady ? tr.showReady() : tr.writeReady?.(),
+        new Promise<boolean>((r) => { timer = setTimeout(() => r(false), this.showReadyWaitMs) }),
+      ])); still()
+      await step(tr.sendVerb?.('live')); still()
+      const snap = cfg.snapshot()
+      this.showCfg = cfg // from here on an edit is newer than the snapshot
+      await step(tr.sendAudSnap?.(snap.doc, this.freshAudState(snap.doc))); still()
+    } catch (err) {
+      if (this.cancelStart === cancel) await this.endShow()
+      else await this.showEnding // the caller may close the connection next
+      throw err
+    } finally { clearTimeout(timer) }
     this.show = {
       nav: (p) => { void this.showTransport()?.sendVerb?.('nav', p) },
       black: (p) => { void this.showTransport()?.sendVerb?.('black', p) },
       laser: (p) => { void this.showTransport()?.sendVerb?.('laser', p) },
     }
   }
+  showReadyWaitMs = SHOW_READY_WAIT_MS
+  /** the latest start's own cancel; also what tells it that it is still the latest */
+  private cancelStart: (() => void) | null = null
+  private showEnding: Promise<unknown> | undefined
 
-  /** End the show: a signed `end`, then the key is dropped. */
-  async endShow(): Promise<void> {
-    const tr = this.showTransport()
+  /** No show, and none starting: nothing more goes to the audience. */
+  private dropShow() {
     this.show = null
     this.showCfg = null
-    await tr?.sendVerb?.('end')
-    await tr?.setShowKey?.(null)
+    const cancel = this.cancelStart
+    this.cancelStart = null
+    cancel?.()
+    void this.showTransport()?.setShowKey?.(null)
+  }
+
+  /** End the show, or cancel its start: a signed `end` goes out (the transport
+   *  leaves it out when no `live` did), and the key is dropped. What a show that
+   *  was on has just sent still goes first (the laser lifted, a last edit); of a
+   *  start, nothing more does. */
+  async endShow(): Promise<void> {
+    const tr = this.showTransport(), on = !!this.show
+    if (on) this.show = this.showCfg = this.cancelStart = null
+    else this.dropShow()
+    this.showEnding = Promise.resolve(tr?.sendVerb?.('end'))
+    await this.showEnding
+    if (on && !this.cancelStart) await tr?.setShowKey?.(null) // else a newer start's
   }
 
   /** Each local op batch, projected onto the aud stream. An op the app maps to

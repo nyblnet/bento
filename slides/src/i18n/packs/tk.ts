@@ -894,6 +894,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Oflaýn tertipde ýaýlym ret edildi",
   "Broadcast ended": "Ýaýlym tamamlandy",
   "Broadcast failed": "Ýaýlym şowsuz boldy",
+  "Connecting — press the button again to cancel": "Baglanýar… Ýatyrmak üçin düwmä ýene basyň",
+  "The broadcast did not start: no connection. Try again.": "Ýaýlym başlamady: baglanyşyk ýok. Gaýtadan synanyşyň.",
   "Hide slide": "Slaýdy gizle",
   "Number hidden slides": "Gizlin slaýdlary belgile",
   "Hidden — skipped while presenting and left out of PDF export": "Gizlin — görkezişde geçilýär we PDF eksportyna girmeýär",

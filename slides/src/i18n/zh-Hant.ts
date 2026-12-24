@@ -746,6 +746,8 @@ export const zhHant: Catalog = {
   "Broadcast refused in offline mode": "離線模式下無法廣播",
   "Broadcast ended": "廣播已結束",
   "Broadcast failed": "廣播失敗",
+  "Connecting — press the button again to cancel": "正在連線… 再按一次按鈕即可取消",
+  "The broadcast did not start: no connection. Try again.": "廣播未開始：沒有連線。請再試一次。",
   "Hide slide": "隱藏投影片",
   "Number hidden slides": "為隱藏投影片編號",
   "Hidden — skipped while presenting and left out of PDF export": "已隱藏 — 放映時略過，且不包含在 PDF 匯出中",

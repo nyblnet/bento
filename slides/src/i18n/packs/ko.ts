@@ -866,6 +866,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "오프라인 모드에서는 방송이 거부됩니다",
   "Broadcast ended": "방송이 끝났습니다",
   "Broadcast failed": "방송에 실패했습니다",
+  "Connecting — press the button again to cancel": "연결 중… 취소하려면 버튼을 다시 누르세요",
+  "The broadcast did not start: no connection. Try again.": "방송이 시작되지 않았습니다. 연결이 없습니다. 다시 시도하세요.",
   "Hide slide": "슬라이드 숨기기",
   "Number hidden slides": "숨긴 슬라이드에 번호 매기기",
   "Hidden — skipped while presenting and left out of PDF export": "숨김 — 발표 시 건너뛰고 PDF 내보내기에서 제외",

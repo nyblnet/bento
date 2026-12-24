@@ -870,6 +870,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Uitzending geweigerd in offlinemodus",
   "Broadcast ended": "Uitzending beëindigd",
   "Broadcast failed": "Uitzending mislukt",
+  "Connecting — press the button again to cancel": "Verbinden… Druk nogmaals op de knop om te annuleren",
+  "The broadcast did not start: no connection. Try again.": "De uitzending is niet gestart: geen verbinding. Probeer het opnieuw.",
   "Hide slide": "Dia verbergen",
   "Number hidden slides": "Verborgen dia's nummeren",
   "Hidden — skipped while presenting and left out of PDF export": "Verborgen — overgeslagen tijdens presenteren en weggelaten uit de PDF-export",

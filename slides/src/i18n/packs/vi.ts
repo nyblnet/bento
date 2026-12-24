@@ -872,6 +872,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Phát trực tiếp bị từ chối ở chế độ ngoại tuyến",
   "Broadcast ended": "Phát trực tiếp đã kết thúc",
   "Broadcast failed": "Phát trực tiếp thất bại",
+  "Connecting — press the button again to cancel": "Đang kết nối… Nhấn lại nút để hủy",
+  "The broadcast did not start: no connection. Try again.": "Phát trực tiếp chưa bắt đầu: không có kết nối. Hãy thử lại.",
   "Hide slide": "Ẩn trang chiếu",
   "Number hidden slides": "Đánh số trang chiếu ẩn",
   "Hidden — skipped while presenting and left out of PDF export": "Ẩn — bị bỏ qua khi trình chiếu và không có trong bản xuất PDF",
