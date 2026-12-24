@@ -122,10 +122,15 @@ try {
   await A.evaluate(() => window.bento.undo())
   ok(await agree((s) => s === before), `undo restored it in place on both (A ${await ids(A)} / B ${await ids(B)})`)
 
-  // 6. undo the reorder and the add: B follows, the added sheet is gone from both
+  // 6. undo the reorder and the add: B follows. B has written in the added sheet, so it stays (docs/dash-collab.md §6.4)…
   await A.evaluate(() => window.bento.undo())
   await A.evaluate(() => { for (let i = 0; i < 6; i++) window.bento.undo() })
-  ok(await agree((s) => !s.split(',').includes(added)), `undoing the add removed it from B too (A ${await ids(A)} / B ${await ids(B)})`)
+  ok(await agree((s) => s.split(',').includes(added)) && await A.evaluate((id) => window.bento.doc.sheets.find((s) => s.id === id)?.cells?.B2?.v === 4242, added), `undoing the add left the sheet that B has written in, on both (A ${await ids(A)} / B ${await ids(B)})`)
+  // …and one that nobody has touched is gone from both
+  await A.evaluate(() => window.bento.commit({ op: 'setSheet', id: 'fresh-1', sheet: { id: 'fresh-1', name: 'Fresh', kind: 'canvas', cells: {} } }))
+  const came = await agree((s) => s.split(',').includes('fresh-1'))
+  await A.evaluate(() => window.bento.undo())
+  ok(came && await agree((s) => !s.split(',').includes('fresh-1')), `undoing the add of an untouched sheet removed it from B too (A ${await ids(A)} / B ${await ids(B)})`)
 
   // 7. two sheets deleted in ONE commit (Start from scratch's shape), then
   // undone: the undo re-adds both in one batch, and each re-insert needs its
@@ -148,6 +153,7 @@ try {
   // the tab strips show what the documents say
   const tabs = async (p) => p.evaluate(() => [...document.querySelectorAll('.dx-tab')].map((t) => t.textContent.trim()).join('|'))
   ok((await tabs(A)) === (await tabs(B)), `both tab strips show the same tabs in the same order (${await tabs(A)} / ${await tabs(B)})`)
+  await A.click('.dx-tab[data-sheet="sheet-scratch"]') // (its formulas are looked at, at the end)
   ok(!errors.length, `no page errors: ${errors.join(' | ')}`)
 } finally {
   await browser.close()

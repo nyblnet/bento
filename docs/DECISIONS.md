@@ -24186,3 +24186,16 @@ Guarded by `scripts/test-sharing-tabs.ts` and `scripts/test-sharing-tabs-browser
   it takes in most of the grid in BOTH directions; otherwise its cost is that of the cells that are there.
 - **A made-up clock is followed by the kernel's rule and its numbers** (`dash/src/sync/limits.ts`). This replaces "counts up to 2^50 and not above".
 - **`scripts/switch-dash-sync.mjs` is the list of rules with the test that must notice each.** Whoever adds a rule to `dash/src/sync` adds it there.
+
+## 2026-12-24 — dash: a new name is one edit, for a tab, a dataset and a column
+
+- **Renaming sends the name and nothing else.** Formulas, defined names, rules, conditional formats and calculated columns point to the sheet, the
+  dataset and the column by identity, and every copy works the text out. Writing the formulas as well made the numbers wrong when the name was
+  taken, when two names changed places, and when a colleague worked at that moment. Chosen for datasets and columns too, over writing the
+  formulas: a formula that somebody else is just sending is then right as well. `docs/dash-collab.md` §6.9c; the limits there list what still goes by words.
+- **One place says what a word means** (`dash/src/colnames.ts`): a column by its name, of two with one name the first, and else by its id. Formulas say
+  a name the shortest way: `[Qty]` typed is `Qty`, `Sales[[Qty]]` is `Sales[Qty]`. A dataset whose name is not one word is quoted: `'Q3 deals'[Amount]`.
+- **A name that is taken gets the next free one, and has it for good:** "Budget (2)" for a tab, "Amount2" for a column.
+- **`Sales[Amount]` says `#REF!` while the dataset or the column is deleted,** as Excel does, and reads on when it is back. It used to keep the words, and a
+  new column of that name would have taken its place.
+- **What an undo puts back goes to its place among what is there now,** and takes along what a colleague typed there while it was gone.

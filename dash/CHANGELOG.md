@@ -114,6 +114,22 @@ The version that came out of watching somebody use 0.2.0.
   pasted, the one they changed stays, the others go back, and you are told how
   many stayed. The next Undo goes on with your step before that. What they did beside it stays: you typed, they coloured the cell,
   and undo takes back your text and leaves their colour.
+- **A deleted row, column or tab comes back to its place** when you undo, between
+  the rows it stood between, whoever has put rows in or taken some out since. A
+  column comes back with each value in its own row, and a tab that you moved goes
+  back although somebody has added another.
+- **A new name changes no number.** Give a tab, a dataset or a column another
+  name, one that is taken too ("Budget (2)", "Amount2"), or let two change names:
+  every formula, defined name, rule and conditional format goes along, in every
+  open copy, also one that a colleague is typing at that moment. Renaming a
+  dataset or a column used to leave `#REF!`, `#NAME?` or, when names changed
+  places, the other column's total. A dataset with a name of two words can be used
+  in formulas: `='Q3 deals'[Amount]`.
+- **What you type in a dataset is never lost without a word.** If a colleague deletes
+  the row, the column or the dataset at that moment, or makes a spreadsheet of it,
+  dash tells you what it was, and it is there again when they undo that.
+- **One bad cell from somebody else no longer stops the page,** and a file that has
+  one opens again.
 - **Changing a column's type converts its values for everybody.** The others
   kept the old values under the new type.
 - **The automatic save writes a change of sharing or keys** when nothing else

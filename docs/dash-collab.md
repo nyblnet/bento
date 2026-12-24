@@ -256,6 +256,7 @@ takes away what somebody else wrote, and never leaves a wrong number. It is refu
 - somebody else has written in a tab, a dataset's row or a column that the step would take away;
 - a tab it is about is gone, or is another version than it was then (`root`: the insert that put it in
   whole; a version that an undo puts back is what it was before);
+- a tab or a column that it moved is gone, or somebody else has moved it; a table made since stands on the lines it would take away;
 - a cell of it is in a row or column that is gone, or a patch of it cannot be made any more (`committable`);
 - it would put another version of a tab in place, and this window has taken over somebody else's state since
   (a reconnect): what was parked for that version is not known any more.
@@ -265,10 +266,17 @@ nothing but `setCanvasCells`, `setCells` and `setOverrides`) each cell is a thin
 has changed, or whose row is gone, stays as it is, the other 999 go back, and it is said how many stayed. When
 none is left to undo the step is refused. Cells that belong together, as after Remove duplicates or Text to columns,
 say so (`whole` on the patch) and go all or none. A row or column of a SPREADSHEET that the step put in and somebody else has
-filled stays where it is, the rest goes, and that is said. And what somebody else wrote beside the step stays:
+filled, or given a size, stays where it is, the rest goes, and that is said. And what somebody else wrote beside the step stays:
 of a cell that one typed in and the other coloured, each half is its own; of the names, each name.
 A step that is refused is gone from the undo list, and those before it are asked in the same way.
-A tab that somebody else renamed goes out with the formulas that name it; that is not writing over them (`echo`).
+A new name for a tab, a dataset or a column writes no formula (§6.9c, rule 2), so nobody's is written over by one.
+
+**What it puts back goes back to its place** (`beside_`), not to the number it had. A dataset's row has the order key it
+had, so it is between the rows it stood between, whichever of them are there; a column too, with each value in its own
+row, and what was in rows that are deleted is kept for them (`mintAway`). A tab, or a column, that was moved goes back
+behind the one it stood behind; only when somebody else has moved that same one since is it refused. What a colleague
+typed in a dataset, a row or a column of one while it was gone goes back with it (`withTyped`). Rows that a table stands on which
+somebody has made since are not taken from under it: that is refused.
 
 *It never shrinks a dictionary back.* `setCells`'s inverse carries
 `dictLen`, and `applyPatch` honours it by truncating the column's dictionary to
@@ -535,10 +543,13 @@ may keep an older value of it (`LATER` in `test-dash-people.ts`; the next piece 
 A formula is text, `=SUM(Data!B2:B5)`, and text cannot say everything: that the range went on to a row
 which is deleted at the moment, or that "Data" is a sheet whose name another sheet has now. So:
 
-1. **A reference is a sheet, a row and a column, by identity.** It is part of the formula's value and
+1. **A reference is a sheet, a row and a column, by identity,** and so is `Sales[Amount]`, and a word in a formula of a
+   dataset that names one of its columns (`colnames.ts` says which word means which). It is part of the formula's value and
    obeys §6.9b like the rest of it: same stamp, parked with it, moved with it, never written by a move.
 2. **The text is worked out from it,** by one function (`Codec`), from the lines and the sheet names as
-   they are. Nothing changes a formula's text because of a move by looking at the text alone.
+   they are. Nothing changes a formula's text because of a move by looking at the text alone. **A new name of a
+   tab, a dataset or a column is therefore ONE edit, the name;** the planners' own formulas (`follows`, for a store
+   without this engine) are left out of it.
 3. **It is worked out again at every step that changes lines or names** (`recut`, `rename`), each step by
    itself, also in the middle of a commit: rows put in, deleted, brought back; a sheet renamed,
    deleted, shown, put in, moved among the tabs. The deleted sheets are worked out like the others.
@@ -560,13 +571,16 @@ which is deleted at the moment, or that "Data" is a sheet whose name another she
    The next one is "Report (2)": in its tab, in every formula, in the file and in .xlsx. Nobody writes
    that. Every copy works it out from what was asked for (`want`), so there is nothing to fight about, and
    moving a tab changes no name. When the first one is deleted or renamed, the second has the name it was
-   given. A sheet put in whole is named by that. A reference to a deleted sheet says `#REF!`, never another
+   given. (One person who gives a name that is taken sees that: "Report (2)" is then written, and is its name for good. A column
+   gets a figure, "Amount2", as in Excel. Two columns with one name, made at one moment or brought in: the first of them
+   is meant by it, the next is `Total2` in formulas.) A sheet put in whole is named by that. A reference to a deleted sheet says `#REF!`, never another
    sheet's numbers, and reads on when it is back.
 7. **A name that no sheet has stays a name** (`LOOSE`), the same for everybody, whatever is called that
    later. A sheet that was renamed or deleted does not have its old name: typed or brought in, that is
    `#REF!`, with the text as it was typed. Only an undo step, and an older version of a sheet that is here,
    mean the sheet that was called that then (`asNow`). It works at once for whoever has such a sheet, and the next edit of a person who has one says,
-   as an edit, which sheet it is (`bind`). Until then rows put in there do not move it.
+   as an edit, which sheet it is (`bind`). Until then rows put in there do not move it. The same goes for a word that is
+   no column yet. Whoever is typing a formula while a colleague renames means what was called that when they began (`types`).
 8. **Copying makes new references.** Copy, cut and paste, fill, and duplicating a sheet take the text
    as it stands at the target. No identities go along.
 9. **An undo step knows what its text meant** (`prior`): what was known of every place it wrote, at the
@@ -580,13 +594,16 @@ relay. `test-dash-addresses.ts` holds the list. In the browser rigs `lib/dash-ex
 formula on screen with a calculation from nothing after every step.
 
 **Limits.** A formula that names a tab which a colleague makes, moves rows in or renames at that very
-moment keeps the text. Column formulas and the rules of a dataset are by text. What a script changes in the
+moment keeps the text. By the words, and not by identity: a defined name in a formula (renaming one writes the formulas that say
+it), a query (SQL), a dataset's filters and new columns after a grouping or a join, the columns that a union matches, a measure,
+and `T!A5`, the fifth row of a dataset whichever that is. What a script changes in the
 FILE of a shared workbook is not an edit: it is in that file, the others do not hear of it, and the copies
 differ there until somebody writes the cell. A file without its `lines`, joining a room that has put rows
 in since it was made, may have them put in twice. A file too full for its deleted tabs forgets, with such a
-tab, that it was renamed: when it comes back from another copy, copies can show another NAME for it. A dataset
-column deleted at the moment somebody converts the dataset and takes that back: what is typed in the column
-afterwards may be missing for one of them (with the values of a dataset, §6.9b). A dataset brought in before
+tab, that it was renamed: when it comes back from another copy, copies can show another NAME for it. Such a file too: a tab that one person
+replaces and another deletes at the same moment, shown again later, can hold a cell or a comment more for somebody who
+opens an older file. Two windows of an unshared file, each with tabs made and moved in it, can keep the tabs in another order.
+`=SUM(Data!A1:Data!A3)` keeps its value and does not calculate after a trip through .xlsx. A dataset brought in before
 2026-12-24 with a heading "Constructor" or "Prototype" keeps the id it got, and is not sent to others.
 
 ### 6.9d What another copy may say
@@ -594,7 +611,8 @@ afterwards may be missing for one of them (with the values of a dataset, §6.9b)
 A peer, a relay and a file are untrusted, and an edit is looked at as closely as a whole document
 (`sync/check.ts`): what is a sheet, a column, a name; that a field which only edits of their own kind change
 (`cells`, `rids`, `kind`, …) is not set as a property; that a dataset has at most five million rows, and
-more than 50,000 only where a column has as many values; that a list of lines names no more than a sheet has. The rules look at the edit alone and never at
+more than 50,000 only where a column has as many values; that a cell's pattern is text (one that was not stopped every page
+that drew it, and a file that has one opens without it); that a list of lines names no more than a sheet has. The rules look at the edit alone and never at
 what this copy holds, so every copy leaves out the same ones. A field this build does not know passes: it is
 a newer build's. One edit that cannot be made takes none of the others along (`onFailed`), and one that is
 no edit at all keeps its number and nothing else, also in the file of whoever heard it.
