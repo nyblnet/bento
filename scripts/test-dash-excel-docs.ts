@@ -292,12 +292,18 @@ column('AND(e,v>5)', [true, true, false, true]); column('AND(e)', [true, '#VALUE
   const N = 100_000, V = Array.from({ length: N }, (_, i) => (i * 7919) % 100_003), K = V.map((x) => `k${x % 1000}`), D = V.map((x) => new Date(1.6e12 + (x % 900) * 864e5).toISOString().slice(0, 10))
   for (const f of ['COUNTIF(V,"<>"&V)', 'SUMIF(V,"<>"&V,V)', 'AVERAGEIF(V,">"&V)', 'COUNTIFS(K,K,V,"<="&V)', 'MAXIFS(V,K,K,V,"<"&V)', 'RANK(V,V)', 'PERCENTRANK(V,V)', 'COUNTIF(V,">"&V)', 'COUNTIF(K,K)', 'SUMIFS(V,K,K,D,"<="&D)', 'VLOOKUP(V,V,1)', 'XLOOKUP(V+0.5,V,K,,-1)', 'COUNTIF(K,K&"*")']) {
     checks++
-    const t0 = performance.now(); evaluate(f, { cols: new Map<string, never>([['V', V as never], ['K', K as never], ['D', D as never]]), n: N }); const ms = performance.now() - t0
+    const run = (n: number): number => { const t0 = performance.now(), cut = (v: unknown[]): never => (n < N ? v.slice(0, n) : v) as never; evaluate(f, { cols: new Map([['V', cut(V)], ['K', cut(K)], ['D', cut(D)]]), n }); return performance.now() - t0 }
+    // (a few thousand first: where those are slow, a hundred thousand would never end)
+    const few = run(8000)
+    if (few > 1500) { failures++; console.log(`  FAIL  a column of ${f} over 8,000 rows takes ${Math.round(few)} ms`); break }
+    const ms = run(N)
     if (ms > 6000) { failures++; console.log(`  FAIL  a column of ${f} over 100,000 rows takes ${Math.round(ms)} ms`) }
   }
   checks++
+  if (!failures) { // (forty deep would not end where each level is worked out twice)
   const deep = `${'IFERROR('.repeat(40)}V${',0)'.repeat(40)}`, t0 = performance.now(); evaluate(deep, { cols: new Map([['V', V as never]]), n: N }); const nest = recalcCells(canvasCellSource({ cells: { A1: { f: `=${'('.repeat(20_000)}1${')'.repeat(20_000)}` }, A2: { v: 1 } } } as never)).values
   if (performance.now() - t0 > 6000 || nest.size !== 1) { failures++; console.log('  FAIL  a formula nested forty deep, or twenty thousand') }
+  }
 }
 
 {
@@ -311,8 +317,11 @@ column('AND(e,v>5)', [true, true, false, true]); column('AND(e)', [true, '#VALUE
     if (bad >= 0) { failures++; console.log(`  FAIL  ${src} for a list gives ${show(all[bad])} in row ${bad + 1}, and not what it gives alone`) }
   }
   checks++
+  if (failures) console.log('  (the long list was not tried)')
+  else {
   const W = Array.from({ length: 20_000 }, (_, i) => i), over = evaluate('COUNTIFS(W,"<"&W,Z,">"&Z)', { cols: new Map([['W', W as never], ['Z', W as never]]), n: 20_000 })
   if (over.some((x) => !isErr(x))) { failures++; console.log('  FAIL  a list too long to compare is an error in some rows and a number in others') }
+  }
 }
 
 // ---------------------------------------------------------------- every function has a row
