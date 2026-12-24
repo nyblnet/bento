@@ -32,7 +32,9 @@ talking.
   joins live under its own device key; *Save a view-only copy…* writes one that
   follows and can never write; *Save a reading copy…* writes the conversation
   with no way back in.
-- **Two tabs of one file talk to each other** with no server at all.
+- **Two tabs of one file talk to each other** with no server at all. When one
+  goes live the others go live with it, so a file saved from any of them is a
+  live one.
 
 ## What is here
 

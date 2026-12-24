@@ -23047,3 +23047,14 @@ did not answer had the deck sent to the audience once it did, with nobody presen
 - **No wire change.** The frames of a normal show are the same; slides 1.3.2 was run on both sides.
 
 Guarded by `scripts/test-show-start.ts` and `scripts/test-slides-show-start-browser.mjs`.
+
+## 2026-12-24 — bento/talk: who a chat is shared with is one switch, the same in every tab
+
+Follows "Saving is not sharing" (2026-12-22) through in talk.
+
+- **`collab.on` is the only switch.** Talk kept its own flag beside it, so a second tab ignored the kernel's word that
+  the chat had been shared, stayed off, and saved the file with sharing off: the owner who opened that file was cut off
+  from their own chat with nothing said. Going live now tells the other tabs, they join, and a file saved from any of
+  them is a live one. When the switch is turned off from outside, the tab lets go of the relay.
+- **A file already saved off by that fault opens off**, because its bytes are those of a chat that was stopped. *Start live
+  session* brings its owner back into the same room, with what both sides wrote meanwhile.

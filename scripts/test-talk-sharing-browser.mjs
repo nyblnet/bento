@@ -1,0 +1,184 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// bento/talk: who a chat is shared with, in the built file, in a browser.
+//
+//   cd talk && npm run build:single
+//   PLAYWRIGHT_MODULE=… node scripts/test-talk-sharing-browser.mjs
+//
+// Live sessions run through the real relay code in this process
+// (scripts/lib/relay-route.mjs). No socket leaves the machine: any other one is
+// closed and counted, and the last row says there was none.
+//
+//  1. two tabs of one chat file: one goes live, the other, open already or
+//     opened later, goes live too; a file saved from either is a live one, and
+//     its owner is back in the chat on opening it.
+//  2. a file an earlier build saved with sharing off while its chat was live:
+//     the owner opens it, is told it is not live, and one press brings them
+//     back with everything written since.
+//  3. stopping: this tab leaves and its file stays off; and when the switch is
+//     turned off from outside (the kernel, for another tab), the tab lets go.
+//  4. a view-only copy still follows and still cannot write.
+
+import { createServer } from 'node:http'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { relayWorld } from './lib/relay-route.mjs'
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+let checks = 0, failures = 0
+const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
+
+const shell = readFileSync(process.env.TALK_SHELL || fileURLToPath(new URL('../talk/dist-single/Bento_Talk.bento.html', import.meta.url)), 'utf8')
+const OPEN = '<script type="application/bento+json" id="bento-doc">', CLOSE = '</scr' + 'ipt>'
+const docOf = (html) => { const at = html.indexOf(OPEN) + OPEN.length; return JSON.parse(html.slice(at, html.indexOf(CLOSE, at))) }
+const withDoc = (doc) => { const at = shell.indexOf(OPEN) + OPEN.length; return shell.slice(0, at) + JSON.stringify(doc).replace(/</g, '\\u003c') + shell.slice(shell.indexOf(CLOSE, at)) }
+
+const pages = new Map()
+const server = createServer((req, res) => {
+  const body = pages.get(new URL(req.url, 'http://x').pathname)
+  body == null ? res.writeHead(404).end() : res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(body)
+})
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+const ORIGIN = `http://127.0.0.1:${server.address().port}`
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const world = relayWorld()
+const errors = [], outside = []
+
+/** one person: a browser of their own, joined to the one relay */
+const person = async (name, init) => {
+  const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, acceptDownloads: true })
+  await c.route((u) => u.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+  await c.addInitScript((n) => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', n) }, name)
+  if (init) await c.addInitScript(init)
+  await world.attach(c, name)
+  return c
+}
+let served = 0
+const open = async (c, html) => {
+  const path = `/t${++served}.html`
+  pages.set(path, html)
+  const p = await c.newPage()
+  p.on('pageerror', (e) => errors.push(e.message))
+  await p.goto(ORIGIN + path)
+  await p.waitForFunction(() => window.bento?.doc?.collab)
+  return p
+}
+const download = async (p, act) => { const [d] = await Promise.all([p.waitForEvent('download', { timeout: 8000 }), act()]); return readFileSync(await d.path(), 'utf8') }
+const save = (p) => download(p, () => p.click('#tkSave'))
+const menu = async (p, label) => { await p.click('#tkRight .bkm-trigger'); await p.locator('.bkm-item', { hasText: label }).first().click({ timeout: 4000 }) }
+const live = (p, ms = 5000) => p.waitForFunction(() => window.bento.live() === 'open', null, { timeout: ms }).then(() => true, () => false)
+const goLive = async (p) => { await p.click('#tkLive'); return live(p) }
+const says = (p, text) => p.evaluate((x) => window.bento.post(x), text)
+const hears = (p, text) => p.waitForFunction((x) => JSON.stringify(window.bento.doc.channels).includes(x), text, { timeout: 5000 }).then(() => true, () => false)
+const sharing = (p) => p.evaluate(() => { const c = window.bento.doc.collab; return { on: c.on, shared: c.shared, live: window.bento.live() } })
+const J = JSON.stringify
+
+/** a chat nobody has shared, saved once: the file most chats start as */
+const savedChat = async (c, words = 'first words') => {
+  const p = await open(c, shell)
+  await says(p, words)
+  const file = await save(p)
+  await p.close()
+  return file
+}
+
+console.log('bento/talk — who a chat is shared with\n')
+try {
+  // ---- 1. two tabs of one chat ----------------------------------------------------------
+  {
+    const ana = await person('Ana'), ben = await person('Ben')
+    const file = await savedChat(ana)
+    ok(docOf(file).collab.on === false && world.log.sockets.length === 0, 'a chat nobody shared is saved off, and asked for no socket')
+    const one = await open(ana, file), two = await open(ana, file)
+    ok(await goLive(one), 'one tab goes live')
+    ok(await live(two), `the other, already open, goes live with it (${J(await sharing(two))})`)
+    const later = await open(ana, file)
+    ok(await live(later), `and so does one opened later from the file as it was (${J(await sharing(later))})`)
+    const invite = await download(one, () => menu(one, 'Save an invite copy…'))
+    const b = await open(ben, invite)
+    ok(await live(b), 'an invited copy joins')
+    const files = {}
+    for (const [name, p] of [['the tab that went live', one], ['the tab already open', two], ['the tab opened later', later]]) {
+      await says(p, 'said in ' + name)
+      files[name] = await save(p)
+    }
+    ok(Object.values(files).every((f) => docOf(f).collab.on === true && !('shared' in docOf(f).collab)), `a file saved from any of them is a live one (${J(Object.fromEntries(Object.entries(files).map(([k, f]) => [k, docOf(f).collab.on])))})`)
+    for (const p of [one, two, later]) await p.close()
+    for (const [name, f] of Object.entries(files)) {
+      await says(b, 'to whoever opens ' + name)
+      const back = await open(ana, f)
+      ok(await live(back) && await hears(back, 'to whoever opens ' + name), `saved from ${name} and reopened, its owner is in the chat and hears what was said meanwhile`)
+      await back.close()
+    }
+    await ana.close(); await ben.close()
+  }
+
+  // ---- 2. a file saved off while its chat was live ------------------------------------------
+  {
+    const ana = await person('Ana'), ben = await person('Ben')
+    const a = await open(ana, await savedChat(ana))
+    await goLive(a)
+    const b = await open(ben, await download(a, () => menu(a, 'Save an invite copy…')))
+    await live(b)
+    await says(a, 'before the bad save')
+    await hears(b, 'before the bad save')
+    const bad = docOf(await save(a))
+    // as an earlier build's second tab wrote it: off, and with no sync state
+    bad.collab.on = false; delete bad.collab.shared; delete bad.collab.sync
+    await a.close()
+    await says(b, 'while Ana was out')
+    const back = await open(ana, withDoc(bad))
+    await back.waitForTimeout(600)
+    ok((await sharing(back)).live === 'off', 'such a file opens off: nothing is sent for its owner behind their back')
+    await says(back, 'written while cut off')
+    ok(await goLive(back) && await hears(back, 'while Ana was out') && await hears(b, 'written while cut off'), 'one press of Start live session brings the owner back, and both sides get what they missed')
+    const same = (p) => p.evaluate(() => window.bento.doc.channels[0].messages.map((m) => m.text))
+    const [ta, tb] = [await same(back), await same(b)]
+    ok(J(ta) === J(tb) && new Set(ta).size === ta.length, `with every message once, in one order (${ta.length} and ${tb.length} messages)`)
+    ok(docOf(await save(back)).collab.on === true, 'and saving it now saves a live file')
+    await ana.close(); await ben.close()
+  }
+
+  // ---- 3. stopping ---------------------------------------------------------------------------
+  {
+    const ana = await person('Ana')
+    const a = await open(ana, await savedChat(ana))
+    await goLive(a)
+    await a.click('#tkLive')
+    await a.locator('.bkd-card button', { hasText: 'Stop sharing' }).click()
+    await a.waitForTimeout(300)
+    ok((await sharing(a)).live === 'off' && docOf(await save(a)).collab.on === false, 'stopped, this copy is off and is saved off')
+    const back = await open(ana, await save(a))
+    const n = world.log.sockets.length
+    await back.waitForTimeout(600)
+    ok((await sharing(back)).live === 'off' && world.log.sockets.length === n, 'and opened again it asks for no socket')
+    await back.close()
+    await goLive(a)
+    // what the kernel does to a tab when another one stops: the switch, then 'doc'
+    await a.evaluate(() => { window.bento.doc.collab.on = false; window.bento.post('after the switch was turned off') })
+    await a.waitForTimeout(400)
+    ok((await sharing(a)).live === 'off' && docOf(await save(a)).collab.on === false, `a tab whose switch is turned off from outside lets go of the relay (${J(await sharing(a))})`)
+    await ana.close()
+  }
+
+  // ---- 4. view-only copies -------------------------------------------------------------------------
+  {
+    const ana = await person('Ana'), cy = await person('Cy')
+    const a = await open(ana, await savedChat(ana))
+    await goLive(a)
+    const v = await open(cy, await download(a, () => menu(a, 'Save a view-only copy…')))
+    await says(a, 'for the reader')
+    ok(await live(v) && await hears(v, 'for the reader') && await v.evaluate(() => window.bento.post('no')) === null, 'a view-only copy follows the chat and cannot write to it')
+    await ana.close(); await cy.close()
+  }
+
+  ok(errors.length === 0, `no page error (${J(errors)})`)
+  ok(world.log.other.length === 0 && outside.length === 0, `and nothing left this machine (${J([world.log.other, outside])})`)
+} finally {
+  await browser.close()
+  server.close()
+}
+
+console.log(`\n${checks - failures}/${checks} checks passed`)
+process.exit(failures ? 1 : 0)
