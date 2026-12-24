@@ -78,7 +78,6 @@ export const SWITCHES = [
   { off: "a version that is put back is a new one", find: "if (this.gives.has(p.id)) this.again.set(", put: "if (false) this.again.set(" },
   { off: "a step loses a cell and goes on", find: "if (to === null) this.halved = true;", put: "" },
   { off: "a step loses a patch and goes on", find: "out = can.length === out.length || patches.some(isName) ? can : null", put: "out = can" },
-  { off: "a step about a deleted sheet goes on", find: "      return here.has(id) ? same(id) : patches.some(isName)", put: "      return here.has(id) ? same(id) : true" },
   { off: "a renamed tab writes over the formulas that name it", find: "if (again) { this.echo.set(at, r);", put: "if (false) { this.echo.set(at, r);" },
   { off: "a refusal is not said", find: "      this.onRefused?.()\n", put: "" },
   { off: "an undo that would put back a version after a reconnect", find: "(!p.sheet || m.of === this)", put: "true" },

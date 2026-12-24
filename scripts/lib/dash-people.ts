@@ -129,13 +129,13 @@ export function shrink(acts: Any[], fails: (a: Any[]) => boolean): Any[] {
  *  first one that is not. (`mark`: the step's, store.ts.) And a step that is refused changes nothing. */
 export function undone(p: Person, mark: Any, go: () => void): string | null {
   const old = (r: Any): boolean => r[1] === p.name || !mark || r[0] < mark.l || (r[0] === mark.l && r[1] <= mark.actor)
-  const theirs = (): Map<string, string> => {
+  const theirs = (all = false): Map<string, string> => {
     const out = new Map<string, string>(), y = p.sync
     for (const s of p.store.doc.sheets) {
       const n = `s\u001f${s.id}`, b = y.births[n]
-      if (s.kind === 'canvas') { const at = y.placing(p.store.doc, s.id); for (const [k, r] of Object.entries(y.regs[n] ?? {}) as Any) { if (!/^[gpwh]\u001f/.test(k) || old(r) || (b && (b[0] > r[0] || (b[0] === r[0] && b[1] >= r[1])))) continue; const w = y.where(s.id, k); if (w !== null) out.set(`${s.id} ${k}`, canon(y.shows(at, k, w) ?? null)) } } else if (s.kind === 'table') {
+      if (s.kind === 'canvas') { const at = y.placing(p.store.doc, s.id); for (const [k, r] of Object.entries(y.regs[n] ?? {}) as Any) { if (!/^[gpwh]\u001f/.test(k) || (!all && old(r)) || (b && (b[0] > r[0] || (b[0] === r[0] && b[1] >= r[1])))) continue; const w = y.where(s.id, k); if (w === null || (!all && y.echo.get(`${n} ${k}`)?.[0] === r[0])) continue; const v = y.shows(at, k, w); if (v === null || v === undefined) continue; out.set(`${s.id} ${k}`, canon(typeof v.f === 'string' ? { ...v, f: at.cx.spelled(v.f, s.id) } : v)) } } else if (s.kind === 'table') {
         const l = s.rids.flatMap(([a, c]: Any) => Array.from({ length: c }, (_, i) => a + i))
-        l.forEach((rid: number, i: number) => { for (const [k, r] of Object.entries(y.regs[`r\u001f${s.id}\u001f${rid}`] ?? {}) as Any) { const c = k.slice(2), born = [b, y.births[`r\u001f${s.id}\u001f${rid}`], y.births[`c\u001f${s.id}\u001f${c}`]]; if (k[0] !== 'v' || old(r) || !s.data[c] || born.some((x) => x && (x[0] > r[0] || (x[0] === r[0] && x[1] >= r[1])))) continue; out.set(`${s.id} ${rid} ${c}`, canon(vals(s.data[c])[i] ?? null)) } })
+        l.forEach((rid: number, i: number) => { for (const [k, r] of Object.entries(y.regs[`r\u001f${s.id}\u001f${rid}`] ?? {}) as Any) { const c = k.slice(2), born = [b, y.births[`r\u001f${s.id}\u001f${rid}`], y.births[`c\u001f${s.id}\u001f${c}`]]; if (k[0] !== 'v' || (!all && old(r)) || !s.data[c] || born.some((x) => x && (x[0] > r[0] || (x[0] === r[0] && x[1] >= r[1])))) continue; out.set(`${s.id} ${rid} ${c}`, canon(vals(s.data[c])[i] ?? null)) } })
       }
     }
     return out
@@ -144,7 +144,7 @@ export function undone(p: Person, mark: Any, go: () => void): string | null {
   go()
   if (p.refusedN > said && shown(p) !== all) return `a refused undo changed something${diff(shown(p), all)}`
   if (p.refusedN > said + 1) return 'a refused undo was said more than once'
-  const now = theirs()
+  const now = theirs(true)
   for (const [k, v] of was) if (now.get(k) !== v) return `an undo changed what somebody else wrote: ${JSON.stringify(k)} was ${v}, is ${now.get(k)}`
   return null
 }

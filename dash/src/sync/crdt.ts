@@ -1258,8 +1258,7 @@ export class DashSync {
     this.wholes = new Set()
     this.healed.clear()
     this.named = patches.some((p) => isName(p) || p.op === 'setSheet' || p.op === 'reorderSheets') ? this.names() : null
-    this.renamed = patches.flatMap((p) => (isName(p) ? [{ id: p.sheet, name: p.props.name as string }] : p.op !== 'setSheet' || !p.sheet ? []
-      : !(p as { und?: boolean }).und ? [{ id: p.id, name: p.sheet.name, kind: p.sheet.kind, put: true }] : attic[p.id] ? [{ id: p.id, name: this.called(attic[p.id]), kind: attic[p.id].kind, put: true, back: true }] : [])) // (shown again, under the name it has)
+    this.renamed = this.naming(patches, attic)
     this.newNames = this.renamed.flatMap((s) => (s.back ? [] : [s.id]))
     this.asNow(patches)
     this.bindWith(doc, patches)
@@ -1289,6 +1288,15 @@ export class DashSync {
       this.undoing = false
     }
     return ops
+  }
+  /** the names that a commit gives, or shows again */
+  private naming(patches: Patch[], attic: Record<string, Sheet>): Coming[] {
+    return patches.flatMap((p): Coming[] => {
+      if (isName(p)) return [{ id: p.sheet, name: p.props.name as string }]
+      if (p.op !== 'setSheet' || !p.sheet) return []
+      if (!(p as { und?: boolean }).und) return [{ id: p.id, name: p.sheet.name, kind: p.sheet.kind, put: true }]
+      return attic[p.id] ? [{ id: p.id, name: this.called(attic[p.id]), kind: attic[p.id].kind, put: true, back: true }] : [] // (under the name it has)
+    })
   }
   /** who had which name before this commit, when it changes that */
   private named: SheetNames | null = null
@@ -3344,7 +3352,9 @@ export class DashSync {
     if (isSheet) {
       // (it is read as what it will be)
       const t = this.tombs[node]
-      this.coming = [{ id: raw.id, name: raw.name, kind: raw.kind, put: !t || newer(op.l, op.a, t), r: stamp }]
+      // (somebody has renamed it since: its formulas are read by the name it will have)
+      const since = this.reg(node, 'name'), had = doc.sheets.find((s) => s.id === raw.id), called = since && regNewer(since, stamp) ? this.stash[node]?.name?.v ?? (had && this.called(had)) : undefined
+      this.coming = [{ id: raw.id, name: typeof called === 'string' ? called : raw.name, kind: raw.kind, put: !t || newer(op.l, op.a, t), r: typeof called === 'string' ? since! : stamp }]
       const e = this.sheetIn(raw, stamp)
       this.coming = []
       op = { ...op, node: e.sheet }
@@ -4309,9 +4319,13 @@ export class DashSync {
     }
     const l = then.map(([id, name, hidden]) => ({ id, name: back.get(id) ?? name, hidden: !!hidden }))
     for (const [id, name] of back) if (!l.some((s) => s.id === id)) l.push({ id, name, hidden: false })
-    const was = table(l), put = new Set(patches.flatMap((p) => (p.op === 'setSheet' && p.sheet && !(p as { und?: boolean }).und ? [p.id] : [])))
-    const now = table([...this.doc.sheets, ...Object.values(this.attic)].map((s) => ({ id: s.id, name: put.has(s.id) ? back.get(s.id)! : s.name, hidden: this.hidden(s.id) })))
-    return was.same!(now) ? patches : patches.map((p) => inFormulas(p, (f) => respelled(f, was, now)))
+    // …and they are to say what the sheets will be called after this one, "(2)" and all
+    const was = table(l), renamed = this.renamed
+    this.renamed = this.naming(patches.filter((p) => !goes.has((p as { id?: string }).id ?? '')), this.attic)
+    const after = this.names(), now: SheetNames = { ...after, name: (id) => (goes.has(id) ? undefined : after.name(id)) }
+    this.renamed = renamed
+    if ([...was.all!.values()].every(([id, name]) => name === undefined || now.name(id) === name)) return patches
+    return patches.map((p) => inFormulas(p, (f) => respelled(f, was, now)))
   }
   /** every block there is, whatever sheet it is on */
   private blocks = new Set<string>()
@@ -4795,7 +4809,7 @@ export class DashSync {
     const cx = this.cx(), by = new Map(doc.sheets.map((s) => [s.id, s]))
     for (const [node, keys] of Object.entries(this.lost)) for (const key in keys) {
       const lost = keys[key], kind = this.kindOf(node, key), self = this.self(node)
-      if (on && kind === 'cell' && !about(lost, self, on)) continue // (it is of other sheets than those that changed)
+      if (on && kind === 'cell' && !about(lost, self, on) && !isLoose(lost)) continue // (it is of other sheets than those that changed)
       let left: unknown
       if (kind === 'name') {
         const name = key.slice('names.'.length)
@@ -5060,6 +5074,7 @@ export class DashSync {
     this.halved = false
     this.undoing = true
     let out: Patch[] | null = patches.length && this.possible(doc, patches, m) ? this.remapped(doc, patches, m) : null
+    this.renamed = null
     if (this.halved) out = null
     out &&= this.unclaimed(doc, out, m)
     if (out) {
@@ -5090,7 +5105,7 @@ export class DashSync {
       }
       const id = (p as { sheet?: unknown }).sheet
       if (typeof id !== 'string' || puts.has(id)) return true
-      return here.has(id) ? same(id) : patches.some(isName)
+      return !here.has(id) || same(id) // (one that is gone: `committable`)
     })
   }
   /** Who wrote here since a step? `clash`: somebody else, over what the step (or one after it) wrote.
@@ -5209,6 +5224,8 @@ export class DashSync {
     const still = m.of === this && this.others <= m.n
     // (a line that somebody else has written in since stays, whether this takes back an insert or deletes it again: it is asked whenever there is somebody else)
     if (still && (!Object.keys(this.vv).some((x) => x !== this.actor) || !patches.some((p) => p.op === 'shiftCanvas' && p.count < 0))) return patches
+    // (what the step says names the sheets as they are called after it)
+    this.renamed = this.naming(patches, this.attic)
     let V = m.of.linesAt(m.n), W = this.lines, late = 0 // not stamps: these are only asked where things are
     const out: Patch[] = []
     const set = (l: Lines, p: CanvasShift, ids: readonly LineRun[], dead: boolean): Lines => ids.reduce((x, [id, n]) => { const [src, k] = splitId(id); return stepped(x, p.sheet, p.axis, { src, from: k, to: k + n - 1, dead, l: later(late++), a: '' }) }, l)

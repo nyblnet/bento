@@ -382,6 +382,17 @@ console.log('\nOne rule each: what is known beside the text')
     }
   }
   {
+    // (found by the random runs) names, at the moment a step is taken back
+    const [a, b] = people(2), col: Any = { op: 'shiftCanvas', sheet: 's', axis: 'col', at: 0, count: 1 }; a.c(renameSheetPatches(a.store.doc, a.sh('s'), 'N')); swap(a, b); b.c(col); swap(a, b); a.store.undo(); swap(a, b); const one = [a, b].map((p) => f(p, 'o', 'A1')); a.c({ op: 'setCanvasCells', sheet: 'x', cells: { A1: { v: 1 } } }); swap(a, b); b.store.undo(); swap(a, b)
+    ok(one.every((x) => x === '=S!D3') && [a, b].every((p) => f(p, 'o', 'A1') === '=S!C3' && !p.refusedN), 'a tab renamed, a column put in there by a colleague, the name undone: the formulas still know the tab', [one, f(b, 'o', 'A1')])
+    const [c, d] = people(2); c.c({ op: 'setCanvasCells', sheet: 's', cells: { E8: { f: '=S!A3' } } }); swap(c, d); c.c({ op: 'setSheet', id: 's', sheet: { id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 'other' } } } }); swap(c, d); c.store.undo(); d.c({ op: 'setCanvasCells', sheet: 'x', cells: { A1: { v: 1 } } }); d.c({ op: 'setCanvasCells', sheet: 'x', cells: { A1: { v: 2 } } }); d.c(renameSheetPatches(d.store.doc, d.sh('s'), 'N')); swap(c, d)
+    all([c, d], 's', 'E8', '=N!A3', 'a tab replaced and brought back, and renamed by a colleague at that moment: its formulas say the new name')
+    const [k, l] = people(2); k.c({ op: 'setCanvasCells', sheet: 'o', cells: { C1: { f: '=S!C3&X!A1' } } }); swap(k, l); l.c(renameSheetPatches(l.store.doc, l.sh('x'), 'N')); k.c(renameSheetPatches(k.store.doc, k.sh('s'), 'N')); swap(k, l); const both2 = f(k, 'o', 'C1'); k.store.undo(); swap(k, l); const back = [k, l].map((p) => f(p, 'o', 'C1')); l.c({ op: 'shiftCanvas', sheet: 'x', axis: 'row', at: 0, count: 1 }); swap(k, l)
+    ok(both2 === "=N!C3&'N (2)'!A1" && back.every((x) => x === '=S!C3&N!A1') && [k, l].every((p) => f(p, 'o', 'C1') === '=S!C3&N!A2' && !Object.keys(p.sync.lost).length), 'two tabs called the same at one moment, and one of them takes that back: the formulas know both, and none says “(2)”', [both2, back, f(k, 'o', 'C1'), k.sync.lost])
+    const [g, h] = people(2); g.c({ op: 'setCanvasCells', sheet: 'x', cells: { A1: { f: '=N!B3' } } }); h.c([...renameSheetPatches(h.store.doc, h.sh('o'), 'N')]); h.c({ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 0, count: 2 }); swap(g, h)
+    all([g, h], 'x', 'A1', '=N!B3', 'a name typed that a tab gets at that moment, and rows put in there: the text stands for both')
+  }
+  {
     // Two tabs given one name at the same moment: the one that had it first has it, the other is "(2)", for everybody.
     const tabs = (ps: Person[]): string[] => ps.map((p) => p.store.doc.sheets.map((s: Any) => `${s.id}:${s.name}`).sort().join(' ')), one = (l: string[], want: string): boolean => l.every((x) => x === want)
     const [a, b, c] = people(); c.c({ op: 'setCanvasCells', sheet: 'x', cells: { B1: { f: '=O!B2' }, B2: { f: '=S!C3' } } }); swap(a, b, c)
