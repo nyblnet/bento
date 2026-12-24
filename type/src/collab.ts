@@ -92,6 +92,10 @@ function blockLabel(doc: TypeDoc, blockId: string): string {
 
 // ───────────────────────────────────────────────────────────────── the wire
 
+/** Bring the sync state in the document up to date, before the file is written: the timer
+ *  below may be half a second behind, and hold what was just deleted. */
+export let stampNow = (): void => {};
+
 export function initCollab(store: Store, editor: Editor): void {
   const paper = document.getElementById('paper');
 
@@ -131,6 +135,7 @@ export function initCollab(store: Store, editor: Editor): void {
   // a stamp that is at most a beat stale is exactly as good as one taken at
   // the instant of the click — the state itself is already flushed/diffed.
   let stampT: number | undefined;
+  stampNow = () => { clearTimeout(stampT); session.stampInto(store.doc); };
   store.on(() => {
     clearTimeout(stampT); // stampInto itself leaves a file whose sharing was stopped alone
     stampT = setTimeout(() => session.stampInto(store.doc), 500) as unknown as number;

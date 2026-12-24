@@ -991,9 +991,12 @@ ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
   const id = a.doc.channels[0].messages[0].id
   const oa = local(a, (d) => { setTtl(d, GENERAL, DAY, ANA.by, Date.now()); expire(d); deleteMessage(d, kept.id) })
   const late = (d: TalkDoc, mid: string, w: string): void => { const m = d.channels.flatMap((c) => c.messages).find((x) => x.id === mid)!; m.name = `${w}-NAME`; m.text = `${w}-TEXT` }
+  // edits the delete had not seen and that are newer by the clock: the engine keeps those (older ones it drops itself)
+  const obs: Op[] = []
+  for (let i = 0; i < 9; i++) { const was = clone(b.doc); b.doc.title = `t${i}`; obs.push(...(b.engine.diff(was as never, b.doc as never) as Op[])) }
   const before = clone(b.doc)
   late(b.doc, id, 'EXPIRED'); late(b.doc, kept.id, 'DELETED')
-  const ob = b.engine.diff(before as never, b.doc as never) as Op[] // whole values, as for a large edit
+  const ob = [...obs, ...(b.engine.diff(before as never, b.doc as never) as Op[])] // whole values, as for a large edit
   deliver(a, ob); deliver(b, oa)
   for (const r of [a, b]) {
     const saved = clone(r.doc)

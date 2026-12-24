@@ -23404,3 +23404,28 @@ Guarded by `scripts/test-sharing-tabs.ts` and `scripts/test-sharing-tabs-browser
   so a directory entry never collapses onto a file of the same name.
 - **Damage stays a ZipError.** A central record, extra field or ZIP64 offset that points outside the file
   used to throw a bare RangeError from a DataView read; callers that catch `instanceof ZipError` missed it.
+
+## 2026-12-24 — kernel: what was deleted leaves its identity behind, never its content
+
+A saved file held every letter that was typed and deleted, and the last values of a deleted slide, its notes included, in plain
+text in `collab.sync`: also in a file nobody had shared (slides, spaces, type), and in every invite copy. The rule is in PLATFORM.md §5.
+
+- **A deleted letter keeps its id and loses the letter** (`withoutDeleted`). Its id is where an older copy anchors what it typed
+  beside it; nothing reads the letter again. A copy that still has it cannot bring it back: a merge takes the ids, and the next save
+  empties what came along.
+- **A deleted node's last values go when the delete is newer than they are.** They are kept for a re-insert that is older than they
+  are, and such a one is older than the delete too, so it does not bring the node back. Newer ones stay: they are needed.
+- **A file whose sharing was stopped keeps its state, brought up to date.** One without a state still gets none.
+- **Not yet: edits that go out late.** Going live sends the edits made since the file was opened as they were made, with what was
+  deleted since. Emptying them was built and held back: with the letters of a living text blanked, copies that type before the later
+  edits arrive count from different texts, and one side's words are lost. An emptied edit can also outgrow the frame limit, or leave
+  another waiting for it, and waiting edits are not saved. Nobody's words may be lost for this.
+- **Not yet: pictures.** One whose element was deleted stays in the document's list of pictures.
+- **What stays.** That something was deleted, when, and by which random id. A 32-bit hash of the text that a paragraph's letters were
+  first counted from: two copies that begin at the same text have to name its letters alike, and 1.3.2 reads that name, so it cannot
+  be salted; a very short text can be guessed from it. Version history that an app keeps in the document (spaces, type) is content.
+  Files saved before stay as they are until a version with this saves them, and slides 1.3.2 goes on saving it all.
+
+The saved state was held to the engine before it by random lives, some copies on slides 1.3.2: equal documents after every step.
+Guarded by `scripts/test-deleted-content.ts`, `scripts/test-deleted-content-browser.mjs`, `scripts/test-share-opt-in.ts` and
+`scripts/test-sync-equiv.ts`.
