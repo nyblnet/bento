@@ -1517,7 +1517,8 @@ export class Grid {
       const refused = cell.classList.contains('dv-refused')
       cell.className = `${drawn.className} dg-editing${refused ? ' dv-refused' : ''}`
       cell.style.cssText = drawn.style.cssText
-      drawn.replaceWith(cell)
+      drawn.parentElement!.insertBefore(cell, drawn)
+      drawn.remove()
     } else {
       // scrolled out of the part that is drawn, or its row has gone: it keeps its place
       const box: Box = { top: row, bottom: row, left: ci, right: ci }
