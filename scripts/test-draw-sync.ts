@@ -657,6 +657,42 @@ H('7. a label typed into while somebody else types into it (textmerge.ts)')
   ok(t0 === 'their label mine' && t0 === t1, `through the engine both replicas hold both ("${t0}", "${t1}")`)
 }
 
+H('7. letters by identity, and undo of a label two people typed in')
+{
+  const { rebaseText: rb, placeEdit, placeByText, editAt, lettersOf } = await import('../draw/src/textmerge.ts')
+  ok(rb('one two six', 'Xone two sixY', 'one twoPQ six') === 'Xone twoPQ sixY', 'typed at both ends around theirs: all three stay')
+  ok(rb('one two six', 'two sixY', 'one twoPQ sixR') === 'twoPQ sixYR', 'a word deleted in front and a letter typed behind, around theirs')
+  ok(rb('Xone twoPQ sixY', 'one two six', 'Xone twoPQ siRxY') === 'one two siRx', 'and taking that back leaves what they typed since')
+  const L = (s: string, from = 0): Array<{ id: string; t: string; d?: 1 }> => [...s].map((t, i) => ({ id: `s1.h.${i + from}`, t }))
+  const was = L('aaaa')
+  const now = [{ id: '5.x.0', t: 'a' }, ...was]
+  ok(placeEdit(was, now, 2, 2, '')?.at === 3, 'a caret among equal letters goes by which letter it stood after')
+  ok(J(placeEdit(was, now, 1, 3, 'Z')) === J({ text: 'aaZa', at: 3 }), 'an edit takes the letters it replaced, wherever they are now')
+  ok(placeEdit(was, was.map((l, i) => (i === 1 ? { ...l, d: 1 as const } : l)), 2, 2, 'Z')?.text === 'aZaa', 'typed after a letter they deleted: it goes where that was')
+  ok(placeEdit(lettersOf(undefined, 'abc', (x) => [...x]), [L('abc')[0], { id: '4.x.0', t: '!' }, ...L('abc').slice(1)], 2, 2, 'Z')?.text === 'a!bZc', 'a label the engine had not numbered yet: by the number it then gives')
+  ok(placeEdit(was, L('bbbb', 9), 2, 2, 'Z') === null, 'other letters altogether: no place is made up')
+  ok(placeByText('one two', 'XXone two', 3) === 5 && placeByText('one two', 'one', 7) === 3 && placeByText('ab', 'Xab', 0) === 0, 'by the texts, then: after the same character')
+  ok(J(editAt('aa', 'aaa', 1)) === J({ start: 0, end: 0, ins: 'a' }) && J(editAt('aa', 'aaa', 3)) === J({ start: 2, end: 2, ins: 'a' }), 'which of three equal letters was typed is where the caret is')
+
+  // typed in place, letter by letter, while they type and recolour
+  const { s } = store()
+  itemAt(s, 's1').text = 'one two six'; s.change(() => {})
+  const d0 = s.undoDepth
+  itemAt(s, 's1').text = 'Xone two six'; s.typing('s1')
+  ok(s.undoDepth === d0 && s.lastChange.typing === true, 'typing is announced and is no step yet')
+  remote(s, (d) => { const t = d.pages[0].shapes[1] as Shape; t.text = 'Xone twoPQ six'; t.fill = '#ff0000' })
+  itemAt(s, 's1').text = 'Xone twoPQ sixY'
+  ok(s.change(() => {}) && s.undoDepth === d0 + 1, 'its end is one step')
+  s.undo()
+  ok(itemAt(s, 's1').text === 'one twoPQ six' && itemAt(s, 's1').fill === '#ff0000', `undo takes my letters, not theirs (${itemAt(s, 's1').text})`)
+  s.redo()
+  remote(s, (d) => { (d.pages[0].shapes[1] as Shape).text = 'Xone twoPQ siRxY' })
+  s.undo()
+  ok(itemAt(s, 's1').text === 'one twoPQ siRx', `also when they typed on after me (${itemAt(s, 's1').text})`)
+  s.redo()
+  ok(itemAt(s, 's1').text === 'Xone twoPQ siRxY', `and redo puts back mine alone (${itemAt(s, 's1').text})`)
+}
+
 H('8. your own other tab (tabs.ts): known from this browser\'s storage, never from the wire')
 {
   const T = await import('../draw/src/tabs.ts')

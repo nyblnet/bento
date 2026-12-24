@@ -8601,6 +8601,58 @@ try {
     }
     quiet()
   }
+  // ─────────── AT. two people: one label
+  if (section('AT. two people: one label')) {
+    const { quiet, world, same, byA, settle, shapeOf, depthOf, editing, openLabel, compose } = twoPeople()
+    {
+      const w = await world(), { A, B, ctx } = w
+      const textAt = async (pg, id = 'b1') => (await shapeOf(pg, id))?.text
+      await openLabel(B, 'b1')
+      const d0 = await depthOf(B)
+      await B.keyboard.press('Control+Home'); await B.keyboard.type('X')
+      await byA(w, (g) => { const s = g.shapes[0]; s.text = s.text.replace('two', 'twoPQ') })
+      const seen = await editing(B)
+      await B.keyboard.press('Control+End'); await B.keyboard.type('Y'); await settle(w)
+      const live = await textAt(A)
+      await B.keyboard.press('Escape'); await settle(w)
+      const done = [await textAt(A), await textAt(B), await depthOf(B) - d0]
+      ok(seen?.v === 'Xone twoPQ six' && seen.at === 1, `their letters show in the open label, my caret stays where it was (${JSON.stringify(seen)})`)
+      ok(live === 'Xone twoPQ sixY', `mine reach them while I type ("${live}")`)
+      ok(JSON.stringify(done) === '["Xone twoPQ sixY","Xone twoPQ sixY",1]', `typed at both ends around theirs: every letter once, one undo step (${JSON.stringify(done)})`)
+      // undo and redo of that, with more of theirs since
+      await byA(w, (g) => { const s = g.shapes[0]; s.text = s.text.replace('six', 'siRx') })
+      await B.evaluate(() => window.bento.store.undo()); await settle(w)
+      const un = await textAt(A)
+      await B.evaluate(() => window.bento.store.redo()); await settle(w)
+      ok(un === 'one twoPQ siRx' && await textAt(A) === 'Xone twoPQ siRxY', `undo takes my letters and only mine, redo brings back only them ("${un}", "${await textAt(A)}")`)
+
+      // letters that all look alike: the caret goes by which letter, not by what it says
+      await byA(w, (g) => { g.shapes[0].text = 'aaaa' })
+      await openLabel(B, 'b1'); await B.keyboard.press('Control+Home'); await B.keyboard.press('ArrowRight'); await B.keyboard.press('ArrowRight')
+      await byA(w, (g) => { g.shapes[0].text = 'baaaa' })
+      await byA(w, (g) => { g.shapes[0].text = 'baaaaa' })
+      await B.keyboard.type('X'); await settle(w)
+      const like = await textAt(A)
+      ok(like === 'baaXaaa', `the caret keeps its letter among equal ones ("${like}")`)
+      // typed in two places with no pause, before anything is sent
+      await B.keyboard.press('Control+Home'); await B.keyboard.type('1'); await B.keyboard.press('Control+End'); await B.keyboard.type('2')
+      await byA(w, (g) => { const s = g.shapes[0]; s.text = s.text.replace('X', 'XK') })
+      await B.keyboard.press('Escape'); await settle(w)
+      ok(await textAt(A) === '1baaXKaaa2' && await same(w), `two places typed at once ("${await textAt(A)}")`)
+
+      // an input method: their letters wait for the word to be finished
+      await byA(w, (g) => { g.shapes[0].text = 'one two' })
+      await openLabel(B, 'b1'); await B.keyboard.press('Control+Home')
+      let turn = 0
+      await compose(B, ['nihon', 'gogo'], () => byA(w, (g, c) => { const s = g.shapes[0]; s.text = `${c}${s.text}${c}` }, ['Q', 'R'][turn++]))
+      const during = await editing(B)
+      await B.keyboard.press('Escape'); await settle(w)
+      const ime = await textAt(A)
+      ok(during !== null && await same(w) && ime.includes('nihon') && ime.includes('gogo') && ime.length === 'one twonihongogoQQRR'.length && ime.endsWith('one twoQR'), `composed while they type at both ends: each word whole, once ("${ime}")`)
+      await ctx.close()
+    }
+    quiet()
+  }
 } finally {
   await browser.close()
   rmSync(dir, { recursive: true, force: true })

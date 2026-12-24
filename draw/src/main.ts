@@ -40,6 +40,7 @@ import { isInkTool } from './inktools.ts'
 import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
+import { elKey } from './sync/crdt.ts'
 import { wireLive } from './live.ts'
 import { createCollab } from './collab.ts'
 import { decorate, readStyle, type NewStyle } from './presets.ts'
@@ -925,7 +926,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     requestAnimationFrame(() => { outlineQueued = false; paintOutline() })
   }
 
-  store.on('doc', () => { paintStatus(); paintProps(); queueOutline(); if (store.lastChange.full) paintPages() })
+  store.on('doc', () => { paintStatus(); if (!store.lastChange.typing) paintProps(); queueOutline(); if (store.lastChange.full) paintPages() })
   store.on('dirty', paintStatus)
   store.on('view', () => {
     if (store.pageId !== lastPage) { lastPage = store.pageId; paintPages(); placeCamera(); saveView() }
@@ -1481,6 +1482,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   // ── somebody else's change (sync/session.ts): the chrome follows the drawing
   // without calling it this person's edit
   const live = wireLive(store)
+  const session = live.session
+  if (session) canvas.labels = { flush: () => session.flush(), toks: (page, id) => session.state.txt[elKey(page, id)]?.toks }
   // Share, the faces of who is here, and their pointers on the canvas
   const collab = createCollab({ store, canvas, live, toast })
   status.before(collab.root)

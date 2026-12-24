@@ -41,6 +41,7 @@
 // `router` (re-routing is an edit), the page list, the items and the review
 // comments, so that holds by construction.
 
+import { rebaseText } from './textmerge.ts'
 import type { DrawDoc, Item, Page } from './model.ts'
 import { FIRST_PAGE, frozenBy } from './model.ts'
 import { settleRemoved } from './comments.ts'
@@ -60,6 +61,9 @@ export interface Change {
   /** a remote change also changed the title or the page list (never set by a
    *  local change, whose page-list changes are `full`) */
   pages?: boolean
+  /** a label being typed into (Store.typing): not a step yet, and the panels
+   *  need not follow every letter */
+  typing?: boolean
   /** a remote change to the page shown itself (its name, its colour), not to
    *  what is on it: its paper is painted again, and nothing under way ends */
   look?: boolean
@@ -109,13 +113,23 @@ export function mergeOrder(want: readonly string[], live: readonly string[], has
 
 const jsonEq = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
+const textIn = (o: Record<string, unknown>): string => (typeof o.text === 'string' ? o.text : '')
+/** An emptied label is no label (model.ts). */
+const putText = (o: Record<string, unknown>, v: string): void => { if (v) o.text = v; else delete o.text }
+
 /**
  * Revert, on `cur`, the fields that still hold `from`'s value to `to`'s. A
- * field somebody else changed since keeps their value. In place.
+ * field somebody else changed since keeps their value, except an item's label:
+ * there the letters that are this person's go or come back, and the ones
+ * somebody else typed or took away stay as they are. In place.
  */
-function revertFields(cur: Record<string, unknown>, from: Record<string, unknown>, to: Record<string, unknown>): void {
+function revertFields(cur: Record<string, unknown>, from: Record<string, unknown>, to: Record<string, unknown>, label = false): void {
   for (const k of new Set([...Object.keys(from), ...Object.keys(to)])) {
-    if (k === 'id' || jsonEq(from[k], to[k]) || !jsonEq(cur[k], from[k])) continue
+    if (k === 'id' || jsonEq(from[k], to[k])) continue
+    if (!jsonEq(cur[k], from[k])) {
+      if (label && k === 'text') putText(cur, rebaseText(textIn(from), textIn(to), textIn(cur)))
+      continue
+    }
     if (k in to) cur[k] = JSON.parse(JSON.stringify(to[k])) as unknown
     else delete cur[k]
   }
@@ -471,7 +485,7 @@ export class Store {
       // all). Changed since by somebody else: only the fields still as the step
       // left them.
       if (prior !== null && JSON.stringify(it) === prior) byId.set(id, JSON.parse(json) as Item)
-      else revertFields(it as Record<string, unknown>, (prior === null ? {} : JSON.parse(prior)) as Record<string, unknown>, JSON.parse(json) as Record<string, unknown>)
+      else revertFields(it as Record<string, unknown>, (prior === null ? {} : JSON.parse(prior)) as Record<string, unknown>, JSON.parse(json) as Record<string, unknown>, true)
     }
     const order = side === 'before' ? step.orderBefore : step.orderAfter
     const ids = order ?? live
@@ -527,6 +541,17 @@ export class Store {
     this.doc.pages = mergeOrder(sk.pages.map((m) => m.id), [...live.keys()], new Set(keep.keys())).map((id) => keep.get(id)!)
   }
 
+  /**
+   * This person is typing into item `id`: its label is already changed in
+   * place, so that it is sent letter by letter. Announced as 'doc' (the session
+   * sends it, the autosave hears it), with no step: that is the `change` that
+   * ends the typing, as for any gesture that edits in place.
+   */
+  typing(id: string, order = false): void {
+    if (this.readOnly) return
+    this.announce({ pageId: this.pageId, ids: new Set([id]), order, full: false, typing: true })
+  }
+
   // ───────────────────────────────────────────────────────────── remote
 
   /**
@@ -535,6 +560,7 @@ export class Store {
    * `settleRemote` once the change is in.
    */
   markRemote(): RemoteMark {
+    this.emit('marking')
     const pages = new Map<string, Map<string, string>>()
     for (const p of this.doc.pages) {
       const m = new Map<string, string>()
@@ -615,6 +641,8 @@ export class Store {
         const n = JSON.parse(j) as Record<string, unknown>
         for (const k of new Set([...Object.keys(m), ...Object.keys(n)])) {
           if (jsonEq(m[k], n[k])) continue
+          // a label this person is typing in: their letters, not this person's too
+          if (k === 'text') { putText(s, rebaseText(textIn(m), textIn(n), textIn(s))); continue }
           if (k in n) s[k] = n[k]
           else delete s[k]
         }
