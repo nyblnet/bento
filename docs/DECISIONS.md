@@ -18678,6 +18678,468 @@ and its mutant rig.
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
 
+## 2026-12-21 — bento/talk: a time a Date cannot hold is unknown, and kept as written (provisional, recommended; unreleased)
+
+- **The case.** A message's `at` and `edited`, a pin's `at` and a reaction's
+  time are the sending copy's numbers, and JSON carries any finite one. On
+  `1e300` the view threw (`toISOString`), so one peer or one hand-made file
+  stopped the channel from being drawn for everyone.
+- **One test, `timeOf` in talk/src/model.ts.** A finite number within ±8.64e15
+  ms is itself; anything else is 0, "unknown", which is what parseDoc already
+  makes of a time that is not a number. The view (talk/src/when.ts), search,
+  the pin list and the Markdown export all ask it. Unknown is shown as
+  "Unknown time", orders as the oldest, and exports under "No date".
+- **Nothing is rewritten.** parseDoc still repairs only non-numbers; a number
+  out of range stays in the file exactly as written (additivity), and a newer
+  build that gives such numbers a meaning loses nothing.
+- **The export now dates a time before 1970**, as the view does. It used to
+  call any time at or below 0 "No date"; the two now agree on which times are
+  known.
+## 2026-12-21 — bento/talk: attention signals are the reader's, and a sealed talk says nothing (provisional, recommended; unreleased)
+
+- **Nothing new in the file.** The tab title's count, the app badge, the
+  notification switch and Shift+Esc's "everything read" all come from, or
+  write, the read marks this browser keeps by `docId` (`talk/src/viewer.ts`).
+  The format does not change.
+- **The title follows Slack:** `(N) ` for unread messages that mention the
+  reader (muted channels included, as their sidebar badge is), `* ` for any
+  other unread in a channel not muted, nothing otherwise. Not Discord's
+  all-unread count: a number for every message in a busy talk is never zero
+  and soon ignored.
+- **Notifications are opt-in per talk and per browser**, asked for by the
+  click that turns them on and never before. Only a mention of the reader or
+  a reply to the reader's message, only while the tab is hidden, never from a
+  muted channel, and only for what arrived after the talk was opened (a
+  message its sender dates over 15 minutes back is history, not news). The
+  body is plain text (`md.ts plain`), one line, cut short.
+- **A sealed talk (`isBodySealed`) stays neutral everywhere this leaks**: the
+  title is `bento/talk`, no badge is set, and a notification says only "New
+  mention" / "New reply" under `bento/talk`. A notification leaves the page
+  for the system's history, lock screen and other devices, out of reach of
+  the password. Guarded by `scripts/test-talk-attention.ts` and section 18 of
+  `scripts/test-talk-browser.mjs`.
+## 2026-12-21 — bento/talk: saved items and reminders are the reader's; `#m=<id>` links to a message (provisional, recommended; unreleased)
+
+- **Saved items and reminders are viewer state**, like a read mark or a mute:
+  `localStorage` key `bento-talk-saved-<docId>`, `{ v: 1, items: { <message id>: { at, remind? } } }`,
+  message ids and times only, never text (so a sealed talk leaves nothing
+  readable there through it). Nothing is added to the document, so there is no
+  format change and no doc map. A reminder saves its message (Slack's "Later");
+  unsaving drops the reminder. A reminder fires only while the file is open, as
+  an in-page banner; one that came due while it was closed fires at the next
+  open. It is cleared in storage before it is shown, so a second tab of the talk
+  does not show it again. Nothing is surfaced outside the page.
+- **A saved message that is not in the talk is listed as deleted and is never
+  dropped by absence** (the rule of *a missing message is not a deleted one*);
+  the reader removes it.
+- **`#m=<id>` is the message-link fragment** of a talk file, and the only hash
+  talk reads. It is read strictly (`^#m=[A-Za-z0-9_-]{1,64}$`); a message
+  whose id falls outside that set gets no link. The link is only the fragment:
+  a file cannot know its address on another disk. Later features that put
+  state in the hash must not reuse `m=`.
+- **A locked copy draws no message controls** (unchanged), so the bookmark and
+  ⋯ are not offered there; its Saved list and links still work.
+- Guarded by `scripts/test-talk-saved.ts` and §18 of `scripts/test-talk-browser.mjs`.
+## 2026-12-21 — bento/talk: undo of a deleted message is the same message re-inserted (provisional, recommended; unreleased)
+
+- **Decision.** Deleting your own message in bento/talk deletes it at once, as before, and shows "Message
+  deleted · Undo" (8 s, paused while hovered or focused; ⌘Z / Ctrl+Z outside a field). Undo is a NEW local
+  change that re-inserts the SAME message (same id, same place, its files' bytes, its pin and every reaction key
+  it had). The sync engine already allows this: an insert stamped after a tombstone out-ranks it
+  (kernel/src/sync/crdt.ts "undo-of-delete is a fresh ins carrying the full node"), so every copy brings the
+  message back under its id and replies' `re`, the pin and the reactions resolve again. `talk/src/undo.ts`,
+  rows in `scripts/test-talk-undo.ts` (alone and on the engine) and section 18 of `scripts/test-talk-browser.mjs`.
+- **Refused: delay the delete (hide locally, commit when the toast expires).** Until then the message would still
+  be in the talk: in a save, in the recovery copy, at every other copy, and a crash or closed tab would keep a
+  message its author deleted. Re-posting under a NEW id was refused too: replies, the pin and the reactions name
+  the old id and would orphan. The cost of the chosen way is that other people see the message go and come back.
+- **No format change.** Nothing new is stored in the talk; what Undo needs is held in the tab's memory only,
+  never in the file or browser storage, and dropped with the toast.
+- **No "undo send".** A delayed send needs an outbox the save, recovery and live paths would all have to treat
+  as not-yet-the-talk; delete (now undoable) is how a sent message is taken back. Revisit with a design for that
+  outbox, not as a timer in the composer.
+## 2026-12-21 — bento/talk: a reaction is any one emoji (provisional, recommended; unreleased)
+
+- **The `reacts` key is unchanged**: `<message> <emoji> <person>`, one per key, merged per key (`DOC_MAPS`). What
+  changes is which emoji a copy writes: any ONE emoji grapheme, not only the six of `REACTIONS` (now the quick
+  row and the order drawn first). `isReactionEmoji` in `talk/src/model.ts` is the rule: ONE emoji written the
+  way Unicode's fully qualified form writes it (a pictograph, VS16 only on a text-default one, at most one skin
+  tone, tags only on 🏴 as a subdivision flag, ZWJ only between such pieces; a pair of regional indicators; a
+  keycap), one grapheme by `Intl.Segmenter` where there is one, at most 32 UTF-16 units. No space can enter a key
+  that way, so a reaction cannot forge another key, and no invisible tail (a spare VS16, a stray tag, a trailing
+  ZWJ) can make a key that draws like another and splits its chip. The rule is a pattern, so a browser with no
+  segmenter applies it too.
+- **20 different emoji a message**, checked by the copy that reacts, like the pin cap: a race can pass it by one.
+  Joining an emoji already there, and taking one's own back, is always allowed.
+- **Draw order is the quick row, then the earliest `at` of each other emoji, then the emoji's code units**, so
+  every copy draws the same row. A key whose emoji fails the rule is kept, never drawn.
+- **Older builds** (`reactionsOf` filtered to `REACTIONS`) show only the six and keep every other key through
+  load, sync and save; deleting the message drops them as before. Nothing to fold: the map is the same map.
+- **Frequently used emoji are the reader's** (browser storage by `docId`), never in the file. The emoji list
+  (`talk/src/emoji-data.ts`, gemoji's names, MIT) is checked in and bundled: nothing is fetched, no images, the
+  system's emoji font.
+## 2026-12-21 — bento/talk: polls, and votes as a map (provisional, recommended; unreleased)
+
+- **A poll is a typed field of its message**: `poll: { q, options, multi? }`,
+  2 to 10 options of at most 200 characters (rule 1 of `talk/src/model.ts`: a
+  richer message adds a field, never markup). The message's `text` is the
+  question as plain text, so a build without polls shows it.
+- **The options are fixed once posted.** A vote names an option by its INDEX,
+  so an option that changed or moved would move votes with it. An edit changes
+  `text` only; a poll whose question was edited shows the new text above the
+  card, and the export writes both.
+- **Votes are a doc-level map, `votes`**, one key per
+  `"<messageId> <optionIndex> <voterId>"` → when, exactly as `reacts` (rule 5).
+  As a field of the message (or one value) two people voting at the same
+  moment would lose one vote; as keys both survive. It is in `DOC_MAPS` and
+  `TALK_FIELDS`, so an older build writes a literal `votes.<key>` that
+  `foldDottedMapKeys` puts back (the pins precedent).
+- **A vote is a claim**, like a reaction: the voter id is whatever the copy
+  says, and anyone who can write the document can write any key. A poll is a
+  show of hands, never a ballot.
+- **Single choice is enforced by the voting copy**: a vote removes that
+  person's other keys for the poll. Two of one person's copies voting at once
+  can still leave two keys; the tally counts one, their latest (on equal
+  times, the lower option), so every copy counts the same. Pressing an option
+  acts on what the tally counts, not on which keys exist: the counted one is
+  taken back (all their keys go), any other becomes their only vote.
+- **Deleting the message drops its votes**, and so does deleting its channel;
+  a fresh talk carries none. A vote that races its poll's delete leaves a key
+  nothing counts, as a reaction does (not tidied, unlike a pin).
+- **What a peer wrote is read, never trusted**: a `poll` this build cannot read
+  whole (one option, a non-text one, more than 10) is not a poll and the
+  message shows its text; a vote key naming no option counts for nothing and
+  is kept. View-only and reading copies show results and cannot vote.
+
+Guarded by the POLLS rows of `scripts/test-talk-model.ts`, the votes rows of
+`scripts/test-talk-sync.ts` (with a not-a-map mutant and an older-shape copy),
+the poll rows of `scripts/test-talk-export.ts`, and section 18 of
+`scripts/test-talk-browser.mjs`.
+## 2026-12-21 — bento/talk: disappearing messages are deleted in the file (provisional, recommended; unreleased)
+
+- **Format (additive).** A channel gets optional `ttl` (ms) and `ttlSet`
+  (`{ ttl, by, at }`: the value the last change set, 0 for off; who, an
+  author id and a claim; when, their clock). The control writes off, 1, 7, 30
+  or 90 days; a reader obeys any finite value of at least a minute (a newer
+  build's choices) and reads a smaller or broken one as off, so a damaged
+  field cannot empty a channel. Off removes `ttl` and keeps `ttlSet`. They
+  are channel (parent-node) properties: the engine merges each as its own
+  register, already for every build, so no `DOC_MAPS` change.
+- **Who and when are ONE value.** The first shape had `ttlBy` and `ttlAt` as
+  fields of their own. Each is its own register, and the differ sends only
+  the fields that changed, so two people changing the setting at once could
+  leave the value from one and the name from the other ("Ben turned off…"
+  when Ana did; `scripts/test-talk-sync.ts` keeps that shape as a mutant).
+  `ttlSet` merges whole. It still races `ttl` itself, so the line names
+  someone only while `ttlSet.ttl` is the value in force (`ttlChange`), and
+  otherwise names nobody; the badge always shows the rule in force.
+- **Semantics: a retention rule over the document.** A message whose time plus
+  its channel's ttl is not in the future is deleted (`model.ts expire`), with
+  its reaction keys, its pin and the bytes of files no other message carries
+  (`dropUnusedAssets`). Not a view filter: the delete is an ordinary change.
+  It applies to what is already there: turning it on or shortening it deletes
+  older messages at once for everyone, and the dialog says how many first.
+  Signal's "only messages sent after the change" would need a per-message
+  ttl and would leave the file holding text its channel says has gone.
+- **When it runs.** On load, before the first paint; before every write, as
+  part of `disarm()` in main.ts, which already precedes ⌘S, the quiet save,
+  every copy kind, the update download, `serialize()` and `serializeAuto()`;
+  in `read()`, *Copy talk JSON* and the Markdown export; on the next task after
+  every change, local or remote; on a whole document swapped in (Replace from
+  JSON, `loadDoc`, a recovered snapshot) before the swap paints it; and once a
+  minute.
+- **The clock.** A message's time is its `at`, the sender's claim, never
+  `edited`: an edit restarting the clock would let anyone keep a message by
+  editing it, and the ttl is about when it was said. A message dated more than
+  `FUTURE_SLACK` (10 minutes) ahead of the reader runs from the reader's first
+  sight of it, kept in this browser by docId and never in the file, so a wrong
+  or hostile clock cannot keep it alive here (another reader keeps their own
+  first sight). Limits: a sender whose clock is behind sees its messages go
+  early; a reader whose clock is far ahead deletes early, for everyone. Each
+  copy's clock is trusted to be roughly right. A message whose `at` is not a
+  number (which only a peer's op can carry: `parseDoc` already reads it as 0)
+  is due at once, never kept forever.
+- **Sync and merge.** The engine's delete is a tombstone that beats a
+  concurrent edit, and a restored fork's snapshot does not revive it (rows in
+  `scripts/test-talk-sync.ts`, including a saved file merged by snapshot). What
+  the merge can still bring is a message posted offline with an old time and
+  never seen here, or a reaction made to a message while it expired elsewhere
+  (its own map key). So the rule re-runs after every remote merge, and that
+  run also drops reaction keys whose message the engine knows is deleted
+  (`danglingReacts`, the `messageGone` test pins use). The rig's mutant shows
+  the reaction surviving without the re-run.
+- **Copies that cannot write** (a reading copy, a view-only copy) apply the
+  rule in memory only: they show nothing expired and save nothing expired, and
+  send nothing. A newer build's file (frozen) is not touched.
+- **Known limit: an older build does not enforce it.** It keeps the fields
+  (additivity) and deletes nothing until a newer build opens the file or
+  merges with it. Documented in `talk/README.md`.
+## 2026-12-21 — bento/talk: importing another messenger's history (provisional, recommended; unreleased)
+
+- **What.** *⋯ → Import history…* and `window.bento.importHistory()` read a Slack export ZIP, a
+  DiscordChatExporter JSON, a WhatsApp chat (.txt or .zip) or a Telegram result.json (`talk/src/import.ts`, pure)
+  and add each source channel as a NEW talk channel. Existing channels are never touched.
+- **Format: one additive message field.** An imported message carries `imported: { from: 'slack' | 'discord' |
+  'whatsapp' | 'telegram' }`. It is a field of a message node, not a doc-level map, so `DOC_MAPS` and
+  `TALK_FIELDS` do not change, and an older build keeps it as an unknown key (PLATFORM §3). Nothing grants or
+  refuses on it: it only draws an "imported" badge.
+- **Authors: deterministic synthetic ids.** Each source person writes under `imp-` + a 14-character hash of
+  (source, scope, their id there), e.g. Slack team + user id. The same export imported twice names the same
+  people the same way, and an imported author can never equal a local `u…` id, so nothing imported is "yours" to
+  edit. `name` and `at` are what the export says. Like every author, it is a claim.
+- **Text stays text.** Slack markup is converted to the plain text it stands for (`<@U1>` → `@Name`,
+  `<url|label>` → `label (url)`, one-pass entity decode). Files are listed as `📎 name` lines. Nothing an export
+  names is ever fetched (`url_private`, CDN addresses).
+- **Bounds, each counted rather than silent:** talk's own ZIP reader (stored and deflate only; ZIP64 and
+  encryption refused; path-out names ignored), 64 MB unpacked counted while streaming, 50,000 entries, 500
+  channels and 100,000 messages per import (the oldest dropped), text cut at `MAX_TEXT`.
+- **Not while live.** One import is one local change. A live session sends a change as one relay frame (about
+  1 MB ceiling), and the kernel drops a refused change for the others, so the copies would diverge. Import is
+  refused while a live session is on, until the session can send a large change in parts (a kernel change, not
+  made here). The history starts read for the importing reader (viewer state, never in the file).
+## 2026-12-21 — bento/talk: the file preview, and messages in it are opt-in (provisional, recommended; unreleased)
+
+- **What.** bento/talk registers a static preview with the kernel (`talk/src/preview.ts` → `registerPreview`),
+  under every rule slides set: shell furniture, not document data; script-free; one constant `<style>`; replaced on
+  every save; none for a sealed talk (the kernel's veto, plus a second check in the builder). It draws the title and
+  the channel names, in the suite's light palette, and the last four messages of the most recently active channel
+  (by sender clock) as author + one line of plain text (`md.ts plain`, 140 characters) — never an image, a link, a
+  file's name or bytes. Budget 16 KB, falling back to fewer messages, then none.
+- **Ruling needed (maintainer): messages are OPT-IN.** A thumbnail shows message text to anyone who can browse the
+  folder, without opening the file — a privacy exposure a messenger's users would not expect. So the default draws
+  the title and channels only; *About → Show messages in the file preview* turns messages on. Recommended; the
+  alternative (on by default) is one line in `previewShowsMessages`.
+- **Format (additive).** `previewText?: boolean` at the top level of the talk, classed `content` in
+  `TALK_FIELDS`: the choice is the talk's, so it syncs as one whole-value register (two writers at once converge
+  on one value), every copy (reading, view-only, invite) carries it, and a copy that cannot write shows it
+  disabled. Only `true` means yes; absent, `false` or any other value (a newer build's shape) means title and
+  channels only, and is kept as it is. Turning it off writes `false`, not a delete. An older build keeps the key
+  through load and save, applies it from the wire, and never emits it (allowlist sync). Not a `DOC_MAPS` map: it
+  has one value, nothing to merge per key.
+- **Escaping.** Peer text reaches the preview only as text nodes; the kernel's serializer writes `&`, `<`, `>` as
+  entities. Quotes in a text node are inert and left as characters; no peer text is ever in an attribute or the
+  style sheet (asserted by `scripts/test-talk-browser.mjs` 18).
+## 2026-12-21 — bento/talk: a People panel that asks no identity agent (provisional, recommended; unreleased)
+
+- **What it shows.** Each person here now: the typed name (text, ticks stripped by slides' `claimedName`), a role
+  only where `session.keyProven(actor, pub)` holds in a v2 room (a presence `role` alone is never shown), and the
+  bento/id state with slides' words and rules (`talk/src/vouchstate.ts` is a copy of slides' decision module,
+  with the kernel's `RESOLVED_FIELDS` and `isVoucher` copied and held equal to the kernel's by
+  `scripts/test-talk-people.ts`).
+- **No agent.** `identityAgent()` stays with its one pinned caller, slides' People panel (the bento/id P1 entry
+  and `scripts/test-identity.ts`, whose walk does not cover `talk/src`). Talk neither calls it nor imports a value
+  from `identity.ts` (type-only imports), sends no identity of its own (`useIdentity` is never called), and a
+  peer that proves an identity anyway reads "couldn't check" (`failed`, why `noagent`), never ✓. Letting talk ask
+  is the maintainer's ruling, and should come with talk in the pin's walk.
+- **A ✓ on a message row** may mean only: someone verified is here now under this author id, and the message is
+  one that was not in the talk when they arrived and does not claim an earlier time. Because `by` is a claim any
+  writer can make, the message must also have been CREATED by that verified session (the actor of its birth op in
+  the sync engine, `state.births`) and be unedited (nothing says whose a text edit was). Never on history; two
+  people here claiming one author with different (or missing) verification is no ✓. The author name on a message
+  row is shown with tick marks stripped (`claimedName`), so no typed name can pose as that ✓; the file keeps the
+  name as typed.
+- **Joined / left** wrap slides' `PresenceToasts` (copied): nobody already here when the file opens, or when a
+  file that arrived shared first joins, is announced; this person's own other tabs (same claimed author id) are
+  not announced but are listed; at most three announcements in 20 s.
+- `presencetoasts.ts` and the vouch state machine are now copied in two apps; they belong in `kernel/src/ui`
+  (a serialized kernel change).
+## 2026-12-21 — bento/talk: an archived channel is the talk's, and it is not a lock (provisional, recommended; unreleased)
+
+- **`archived: { by, at }` is an optional field of a CHANNEL**, not a doc-level
+  map. The sync engine already keeps a parent node's props one register per
+  (channel, key), so archiving one channel cannot lose another's archive, and
+  a post racing it is a child node beside the prop: both land
+  (`scripts/test-talk-sync.ts`). `DOC_MAPS` and `TALK_FIELDS` do not change.
+  `by` is a claim, as a pin's is; a value that is not an object is not an
+  archive and is kept as written.
+- **Archiving is refused in the UI only.** `post()` into an archived channel
+  succeeds (`window.bento`, an older build, a post in flight): a refusal in the
+  model could not bind those copies, so the format says "archived" and the
+  screen stops writing (composer replaced, message controls off). Unarchive
+  restores the channel exactly; delete stays available. The last channel that
+  is not archived cannot be archived (checked by the copy that archives, so a
+  race can archive every channel; the screen then offers Unarchive).
+- **Older builds show an archived channel as a normal one** and keep the field
+  through their saves (unknown keys are preserved). A fresh talk keeps which
+  channels are archived: it keeps the channels.
+- **Starred is viewer state**, in the browser by `docId` beside mute, never in
+  the file.
+## 2026-12-21 — bento/talk: a private conversation is another talk, born live (provisional, recommended; unreleased)
+
+*Start a private talk…* / *Message <name> privately…* makes a NEW talk rather than a private channel, because one
+talk is one membership: every holder of a talk's file or invite holds every channel's key, so a channel cannot be
+private from the rest of its talk without per-channel keys (a kernel and format change nobody has designed).
+
+- **It is built from `emptyDoc`, never projected from the open talk** (`talk/src/private.ts`): a fresh `docId`, fresh
+  credentials from the kernel's own `mintCollab`, the app's note, and the optional first message. Nothing of the open
+  talk (messages, channels, people, files, keys, unknown fields) is in it, and nothing about it is committed to the
+  open talk unless the person ticks the note, which is one plain sentence with no link, room or key.
+- **It is born live** (`collab.on: true`), unlike a fresh talk, which is saved dormant until *Start live session*:
+  its only purpose is the person it was made for, whose invite copy (minted from the private talk's own owner key
+  with `mintInvite`, built by the existing `inviteCopy`) joins on open.
+- **It is written plain** (`serializeFile`), whatever seals the open talk. The kernel holds one password per page and
+  has no way to encrypt a second document under another; a private talk under the open talk's password would hand
+  that password to the other person. Setting one is the private talk's own About.
+- No format change: both files are ordinary `bento/talk` v1 documents.
+## 2026-12-21 — bento/talk: audio is played, decided from its bytes (provisional, recommended; unreleased)
+
+Amends "bento/talk: files in messages" (2026-11-30), which drew images only.
+Voice messages (`talk/src/voice.ts`) add a recorder and a player; the format
+does not change.
+
+- **A recording is an ordinary file.** The composer's microphone records with
+  MediaRecorder (webm/opus where the browser can, else mp4), at most five
+  minutes and within the 7 MB file limit, and attaches the result through the
+  same path as a picked file: `files`, the asset pool by content hash, the
+  blob offload when live, the password envelope when sealed. No `voice` field,
+  no duration, no waveform is stored. Its name, `Voice message <date> <time>`,
+  is English in every interface language: it is the sender's content, like a
+  camera's file name, and it ends up in the file and in the Markdown export.
+- **What is played is decided from the first bytes** (`audioType` in
+  `talk/src/audio.ts`), never from the name or the `mime` a sender wrote:
+
+  | bytes | played as |
+  | --- | --- |
+  | `1A45DFA3` EBML header whose DocType element (walked, not searched) is `webm` | `audio/webm` |
+  | `OggS` | `audio/ogg` |
+  | `....ftyp` with `M4A ` or `M4B ` as major or compatible brand | `audio/mp4` |
+  | `....ftyp` of another brand whose `moov` has tracks, every one with handler `soun` (moov → trak → mdia → hdlr, walked as boxes) | `audio/mp4` |
+  | `ID3` v2.2–2.4, or an MPEG-1/2 layer III frame header (not ADTS, not JPEG) | `audio/mpeg` |
+  | `RIFF....WAVE` | `audio/wav` |
+
+  A webm with a video track also passes (proving "audio only" means walking
+  the tracks) and plays as sound. An MP4 can be proved sound-only cheaply,
+  so it is: a browser's audio/mp4 recording (brand `isom`) plays, and an MP4
+  with a video track, or whose `moov` is not where a walk finds it (after a
+  large `mdat`, or cut off), does not. Matroska, QuickTime and 3GP do not
+  either. Video stays a download, as SVG and HTML do. Images are sniffed first (a WEBP is RIFF too).
+- **Why playing audio is safe on this origin.** The bytes reach an `<audio>`
+  element (created in script, never in the DOM) from a `blob:` URL that this
+  page makes of its own bytes under the `audio/*` type it sniffed. A media
+  element only decodes: it builds no document, runs no script and follows no
+  reference inside the file, and bytes it cannot decode fire `error`. The URL
+  is never navigated to, put in a link or a frame, or opened in a window, which
+  is the only way a `blob:` URL becomes a document of the talk's origin. So
+  the sniff decides which bytes reach a decoder; it is not what stops script.
+  Both directions are rows: `scripts/test-talk-voice.ts` (each magic, and
+  HTML/SVG/script bytes, a different DocType, a generic MP4 refused) and
+  section 18 of `scripts/test-talk-browser.mjs` (no frame, no element, no
+  `blob:` link, a hostile `.webm` name stays text, an HTML file named
+  `.webm` is a download).
+- **One player per pool entry, outliving its row.** A row is rebuilt whenever
+  a reaction or an edit lands; the `<audio>` is kept per blob URL so playback
+  does not stop then. It pauses when no row showing it is on screen, and is
+  emptied before files.ts revokes its URL (when the pool no longer holds those
+  bytes). One plays at a time.
+- **Limits.** An audio file this table does not know (flac, aac in ADTS,
+  opus in Matroska) is a download. A view-only copy has no microphone (its
+  composer is hidden); it can listen. Calls and live voice stay a kernel and
+  relay design (`docs/briefs/talk.md`), not this.
+## 2026-12-21 — bento/talk: read receipts are opt-in, reciprocal, and in the file (provisional; unreleased)
+
+- **Off by default, per reader.** Nothing is written for a reader who has not
+  turned receipts on. The choice is the reader's, in the browser by `docId`
+  (as mute is). A copy that cannot write shares none and shows none.
+- **Reciprocal, as in Signal: if you do not share, you do not see.** A reader
+  who shares sees "Seen by" for the others who share. A copy that ignores this
+  rule can still read the map: reciprocity is a courtesy of the interface,
+  not a secret. **Maintainer ruling wanted.**
+- **Stored in the file, not in presence.** A doc-level map `seen`, keyed
+  `"<channelId> <authorId>"` → `{ m, at, name? }`, in `DOC_MAPS`, classed
+  content. One key per reader per channel, so concurrent readers never
+  collide; last writer wins per key. Every copy of the file keeps it, and the
+  opt-in says so in words ("Saved copies of the file keep it."). Turning it
+  off deletes the reader's keys; copies saved earlier keep them. A
+  presence-based design (nothing persisted) would need a kernel change.
+  **Maintainer ruling wanted** on keeping receipts in the file at all.
+- **Written sparingly.** Only when the reader's read mark moves, at most once
+  every 10 seconds a channel (the newest one waits), never from inside a
+  remote change, never on a locked copy. Each write is an ordinary change:
+  it makes the talk unsaved and goes out live like any other.
+- **A receipt is a claim.** A copy can write a key under anyone's author id,
+  exactly as it can write a message as anyone. It changes what is drawn and
+  nothing else. Names are one line of text, on screen by `textContent`.
+- **Lifecycle.** A channel's delete takes its keys; a receipt that raced it is
+  dropped once the channel is known deleted (tombstone), as pins are. A fresh
+  talk drops `seen`. A build from before the map keeps a received receipt as a
+  literal `seen.<key>`, which `foldDottedMapKeys` folds back on open.
+
+Guarded by `scripts/test-talk-receipts.ts`, the read-receipt rows of
+`scripts/test-talk-sync.ts` (with a not-a-map mutant), and section 18 of
+`scripts/test-talk-browser.mjs` (two live people).
+## 2026-12-21 — bento/talk: a forward is a message with `fwd`, and its files are its own (provisional, recommended; unreleased)
+
+- **The field.** A forward is an ordinary message of the channel it was sent to,
+  written by whoever forwarded it, with an optional, additive
+  `fwd: { from, id, name, at, text, ch }`: the source channel id and message id,
+  the original author's name and time, the original's text when it was forwarded
+  (at most `MAX_TEXT`), and the channel's name then. `ch` is beyond the brief's
+  list because the fallback below must be derivable from `fwd` alone, and a
+  renamed or deleted channel would otherwise change it. Like `by` and `name`, all
+  of it is a claim by the forwarding copy: it decides how a message is drawn and
+  must never grant anything. A message field, not a doc-level map: it is written
+  once with its message and never merged per key.
+- **Forwarded files go in the forward's own `files`, not in `fwd.files`.** Same
+  refs, same pool keys, no bytes copied. Everything that counts the pool reads
+  `files` (`dropUnusedAssets`, `keep.ts`), in this build and every older one, so
+  deleting the original keeps the bytes the forward names on any copy; an older
+  build shows the files; and the copy that forwarded puts the bytes back if a
+  delete races the forward, as it does for a file it attached. `fwd.files` would
+  have needed every older build's accounting to know about it, and they cannot.
+- **`text` is the comment, then an English fallback.** An older build shows a
+  message's `text` and nothing else, so a forward's text is the comment followed
+  by `↪ Forwarded from Ana in #design:` and the first 600 characters of the
+  original as a `> ` quote. It is computed from `fwd` alone and is English
+  whatever the forwarder's interface language (as the export's structure words
+  are), so every build writes the same bytes and this one recognises them and
+  strips them (`talk/src/forward.ts` `commentOf`); editing a forward edits the
+  comment and keeps the fallback. Text an older build rewrote no longer ends with
+  the fallback and is shown whole, beside the card: nothing is lost either way.
+- **Forwarding a forward with no comment forwards the original** (its `fwd` is
+  copied), so a chain of forwards still names who wrote the words.
+- **`#name` is drawn, not stored.** Like a mention, a link to a channel is found
+  in plain text at render time (`splitChannels`), for names of channels that
+  exist when it is drawn, and opens the channel of that name when clicked.
+  Nothing new is in the format for it.
+
+## 2026-12-22 — bento/talk: a disappearing message disappears wherever its words were copied (provisional, recommended; unreleased)
+
+Settled when the disappearing-messages, forward, polls and notification changes
+were first merged together.
+
+- **A forward keeps the original's time.** `expire()` deletes a forward when its
+  original's `at` plus the ttl of the channel it came from has passed, whatever
+  channel the forward is in, and whether the timer was set before or after the
+  forward was made. `fwd.ttl` (optional) records that ttl when forwarding, for
+  when the source channel is later deleted. The whole message goes, its
+  sender's comment with it: the comment is about words that are gone, and the
+  message's `text` quotes them for older builds. A comment forwarded on its own
+  is its writer's words and is not affected.
+- **Whose words a forward carries.** Forwarding a commented forward takes the
+  comment only, under its own channel's rule, and none of the original's files.
+  A forward whose text an older build edited keeps the original's time as a
+  whole, since the original's words cannot be told from the rest. Deleting a
+  channel first writes its current ttl (or none) into the forwards made from it.
+- **What is unread stays unread** when the last message read disappears: the
+  reader's mark also keeps the time of the newest message seen (`readAt`, in the
+  browser, never in the file).
+- **An expired poll takes its votes**, as it takes its reactions, and Undo of a
+  deleted poll brings them back.
+- **Known limit, mixed versions.** A build whose map list lacks `votes` or `seen`
+  keeps their changes as literal `votes.<key>` entries and never removes one, so
+  a vote or a receipt taken back can return from a file it saved. talk is
+  unreleased, so no such build is in anyone's hands but a tester's.
+- **A notification for a message that will disappear is the sealed talk's**: "New
+  mention" or "New reply", no name and no quote. The operating system keeps
+  notifications, and no page can reach one after its tab is closed.
+- **The saved sync state is cleaned in any talk that has a timer**, not only in
+  the channels that have one, because a parked edit of an expired forward sits
+  under a channel that keeps its messages. Known cost: if a deleted message is
+  brought back with Undo on one copy while another copy edits it, a file saved
+  in between and reopened may miss that one edit.
+- **Still true:** nobody can take back what a person already saw, saved or
+  exported, and a build from before the timer enforces none of this.
+
 ## 2026-12-21 — kernel sync: a text seed out-ranks the register it was derived from
 
 - **Decision.** When a text generation (seed `sd`) duels a whole-value set of the same text key (register
@@ -20438,6 +20900,909 @@ flag did not follow, so such a tab stayed offline and saved a file that was swit
 - draw leaves `stateBeforeSharing` out: an unshared drawing's file never held the sync state, and that state holds deleted text.
 
 Guarded by section Xd of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/mail: a year of mail in one file (proposed, needs maintainer; unreleased)
+
+Design and measurements in `docs/mail-large-mailboxes.md`, numbers from
+`mail/scripts/measure-size.ts`. Nothing is built; the format is unchanged.
+
+- **Today's format stops near 6,600 messages** of ordinary mail (76 KB mean):
+  the save makes the document, then the file, one string, and V8 caps a string
+  at 2^29 - 24 characters. At 10,000 messages the save fails and writes nothing.
+- **Recommended: attachments and message skeletons leave `#bento-doc`** for
+  their own `application/bento+json` blocks (a type every host already
+  accepts): parts decoded to bytes, named by hash, stored once, base86;
+  skeletons deflated, 500 messages a block. `#bento-doc` keeps what the list
+  needs (0.46 MB per 1,000 messages). Measured: 54 / 499 / 2,478 MB for 1k /
+  10k / 50k messages. Compressing sources in place (30% smaller) and a sidecar
+  (not one file) are rejected.
+- **Format version 2, written only when something is shelved.** Taking `raw`
+  off a message makes a v1 `parseDoc` drop it (measured: 0 of 1,000 kept), so
+  a v1 build must refuse such a file, which its version check does, on screen,
+  with nothing changed. Small mailboxes stay version 1. A missing block never
+  drops a message (summary kept, loss reported). References are one syntax,
+  `blob:<id>`; garbage collection's roots are every live shelf's cuts and any
+  whole string `blob:<id>` in `#bento-doc` outside message-derived text, so it
+  cannot drop a blob a newer field names and a hostile subject cannot pin one.
+- **Blocks are written last, so a save waits for the parser**: the app mounts
+  before the parser reaches them, and a save, autosave or update serializes
+  only once `document.readyState !== 'loading'`. PLATFORM section 1's byte
+  order is amended by the kernel PR that does it.
+- **`outgoing()` runs before compression**: at ingest on the source and the
+  decoded parts (a token inside a base64 attachment becomes visible), and again
+  for messages checked before a token was added. Under a password every block
+  is sealed, ids are keyed (HMAC), compression is per message only.
+- **Needs kernel changes first** (save in parts, blocks managed by id prefix
+  and written after the payloads, a pristine shell without them, sealed
+  blocks, recovery for large documents, base86 in the kernel), each its own
+  kernel PR. Mail lands v2 before its first release.
+
+## 2026-12-21 — bento/mail: trackers are classified by name and never loaded; unsubscribe sends only on a dialog (unreleased)
+
+- **A tracker never loads, even after "Load for this message".** sanitize.ts
+  drops it before the frame sees it: images of 2px or less or hidden, images
+  from a short built-in list of tracking-only hosts and paths
+  (`mail/src/trackers.ts`), and known pixel path shapes. Host and path text
+  only, nothing looked up. A host that also serves newsletter pictures
+  (mcusercontent.com, hubspotusercontent, Marketing Cloud's image.*.exct.net,
+  go.pardot.com) is never on the list, or allowing images would break the
+  newsletter: such a company is named by its pixel path instead. A long
+  address is still judged by its host. The reader names who runs them and lists
+  hosts, never paths.
+- **Unsubscribe (RFC 2369/8058) acts only from a dialog naming the host.**
+  One-click needs https and a `List-Unsubscribe-Post` of exactly
+  `List-Unsubscribe=One-Click`; it is one `fetch` POST with `credentials:
+  'omit'`, `mode: 'no-cors'`, `referrerPolicy: 'no-referrer'`,
+  `redirect: 'follow'` (no-cors refuses any other redirect mode; a redirect
+  turns the POST into a bodiless GET, still cookieless). Offline, nothing is
+  tried. http is never posted to: it is a page to open. A mailto: becomes a
+  draft in Drafts for review. Header URIs are validated strictly (no userinfo,
+  no port, named public hosts only: never .localhost, .local, .internal,
+  .home.arpa and the like, so a header cannot aim the POST at a device on the
+  reader's own network; one plain address). Under a served host's CSP
+  (`connect-src` closed) the POST fails and says the host could not be reached.
+
+## 2026-12-21 — bento/mail: quick add owns `n` in the calendar; what "busy" means for shared availability (provisional; unreleased)
+
+- **Keys.** In the calendar view `n` opens quick add (one line of words, a live preview, Enter adds it as one
+  undo step named "Quick add event", Shift+Enter opens the full editor on the same draft). The full New event
+  dialog moved to `N` (Shift+N) and stays on the toolbar button. Both are Command entries (`cal.quick`,
+  `cal.new`). A palette or another feature should not rebind `n` in the calendar view.
+- **Reading words (`mail/src/quickadd.ts`, pure).** Output is exactly a stored event: wall time plus an IANA
+  zone ('' when all day), an ISO duration, a simple RRULE. Defaults a person can predict: 1 to 7 without am/pm
+  is the afternoon, a leading zero is a 24-hour clock, a bare number is a time only after "at"/"@"; a weekday
+  is the next one (today only while its time is ahead; "next" never today); a date without a year is the next
+  such date; no date means today while the time is ahead, else tomorrow; a date without a time is all day; the
+  zone is the viewer's unless an IANA name, "<city> time" or an abbreviation after a time says otherwise.
+  English words only for now; a translated catalogue will need its own word lists, not translated regexes.
+- **Busy (`mail/src/availability.ts`, pure).** Busy is every timed occurrence except TRANSP:TRANSPARENT,
+  cancelled, and ones the viewer (the composer's From address) declined. All-day entries are free unless
+  marked TRANSP:OPAQUE. Working hours 09:00 to 17:00, Monday to Friday, as wall times in the viewer's zone;
+  today counts only while some of it is ahead; slots under 30 minutes are not offered. The result is plain
+  text inserted into the message body; nothing about the calendar is attached or sent elsewhere.
+
+## 2026-12-21 — bento/mail: crash recovery and the password envelope (provisional, recommended; unreleased)
+
+- **Recovery is one copy, no timeline.** mail keeps the kernel's single
+  recovery snapshot per docId (autosave.ts putRecovery, 2 s after the last
+  edit) and no version history: a mailbox can be hundreds of megabytes, and
+  twenty copies in IndexedDB with no screen to browse them cost more than they
+  give. A version timeline needs its own design (size-capped, or a delta).
+- **The copy is a way out.** It is made from what `outgoing('doc', …)`
+  returns, like a save; a copy that would carry a held token is not written.
+  On open it passes `mail/src/recoverygate.ts` (bounded, parseDoc, this docId,
+  identity from the open file) and is offered only when it differs.
+- **Sealed means no plaintext beside the file.** While a password is held no
+  copy is written or offered, and protecting or opening a protected mailbox
+  deletes this docId's copies and versions. Turning a password on awaits
+  `cache.sealDocument()` first; if that rejects the password is NOT set and
+  the person is told (DECISIONS 2026-11-30).
+- **Identity-sealed envelopes (`kdf: 'hkdf-kdoc'`) are refused**, not asked a
+  password: mail has no identity unlock, and a gate that can never open would
+  read as a wrong password.
+- **Copies are paced by their cost** (`recoverygate.ts copyDelay`): never
+  sooner than 2 s after an edit nor than twenty times the last copy's cost
+  after it, so copies take at most 5% of the time. Reading a message marks it
+  read, which is an edit: a 180 MB mailbox paused about a second every few
+  messages. A write the kernel never answers (Chromium aborts values over about
+  130 MB without firing the request's handlers) is given up on after
+  max(5 s, 10 x its cost) instead of stopping copies for the session.
+- **Remove password is not unprotected until the plain file is saved.** Until
+  then no plaintext copy is written and the cache's sealed marker stays.
+- Guarded by `scripts/test-mail-save-browser.mjs` (full), rows in
+  `test-mail-model.ts`, `test-mail-outgoing-browser.mjs` and `test-mail-grants.ts`.
+
+## 2026-12-21 — bento/mail: server mail is a cache, shown in the document and never written to the file (provisional, recommended; unreleased)
+
+Settled with the first read-only JMAP sync (`mail/src/sync.ts`, `remote.ts`,
+`accounts.ts`).
+
+- **The provider is the record.** A JMAP account's mail lives on its server
+  and, on this device, in the mail cache (`cache.ts`: memory only on
+  `file://`, IndexedDB on https, cleared by a password). The file holds the
+  account's descriptor `{ id, kind: 'jmap', name, address, session }` and
+  nothing else of it. Writing server mail into the file would make every copy
+  of the file a copy of the mailbox, defeat the password's cache clear, and
+  grow the file with mail the server already keeps. A later "keep a copy in
+  this file" is a separate, explicit action.
+- **Projected, not stored.** So that the views, the reader and search work
+  unchanged, synced mail is put into the open document's folders by role
+  (a mailbox with no role becomes a folder `rf:<account>:<mailbox>`), as a
+  StoredMessage with `acct` set and id `r:<account>:<email>`. `Store.project`
+  does it with no undo step and without marking the document unsaved.
+  `outgoing()` leaves every projected message and every projected folder left
+  empty out of whatever is written; projection remembers ids for the life of
+  the page, so a snapshot an undo brings back is still recognised. Recognition
+  is by what this page projected, never by an id prefix, so a future build that
+  does store such mail in a file is not stripped by this one.
+- **Read-only for now.** Marking, moving and archiving synced mail changes it
+  in this window only; a sync keeps where the person filed it and follows the
+  server's own moves and flags. Sending changes back is the next step.
+- **Status, never dialogs.** Each account is connected, syncing, offline,
+  signed out (no token on this device: always so after reopening a local
+  file) or an error, worded by the app from the error's kind; a server's own
+  text is never shown.
+- **Other hosts are asked about.** When the session sends the token to a host
+  other than its own origin (jmap.ts' endpoint rule), connecting stops and
+  names the host; allowing it is a per-device choice kept in localStorage by
+  document and account, never in the file.
+- Guarded by `scripts/test-mail-jmap-browser.mjs` (fast) and the projection
+  rows of `scripts/test-mail-model.ts`.
+
+## 2026-12-21 — bento/mail: sending is send-now, with an undo held in memory (provisional, recommended; unreleased)
+
+Settled with the first Send (`mail/src/send.ts`, `sync.ts`, `mail-compose.ts`),
+on top of "server mail is a cache" above.
+
+- **Send now only, and still no outbox.** The cache cannot promise to keep
+  unsent mail (2026-11-30: a password clears it), so nothing is queued to go
+  later. A Send either reaches the server in this tab or comes back to the
+  person.
+- **Undo send holds the message in memory, before any request.** For N
+  seconds (5, 10, 20 or 30; 10 unless the viewer chose otherwise, a viewer
+  preference in localStorage, never in the file) the built message exists
+  only in this page. Nothing is uploaded until the hold ends, so Undo (the
+  toast's button, `z`, or ⌘Z while it shows) reopens the composer with
+  everything as it was and the server never heard of it. Not FUTURERELEASE:
+  a server-side hold needs the server to offer it and leaves a copy there.
+- **Closing the tab during the hold does not send.** The leave warning says
+  so. A draft the message was opened from stays in Drafts (it is removed only
+  after the server accepts the message); a message never saved as a draft is
+  lost with the tab, as any unsaved composer is.
+- **A failure comes back to Drafts with a status, never a silent retry.** The
+  message is put in the document's Drafts (one named step) and a message that
+  stays on screen says why. When it is not known whether the server accepted
+  it (jmap.ts' `maybeSent`), the status says to check Sent before sending
+  again.
+- **Send appears only when it can work.** The From address must belong to a
+  JMAP account this device is signed in to, whose session offers submission
+  and has an Identity for that address (exact, or a `*@domain` identity).
+  Otherwise the composer keeps Save draft and Download .eml and says why.
+- **The bytes are checked like every way out.** The source is built by the
+  composer, passed through `outgoing()` (with its decoded parts, as a `.eml`
+  download is), and what it returns is what is uploaded. The upload, an
+  Email/import into the account's Drafts mailbox, then EmailSubmission/set
+  whose onSuccessUpdateEmail moves it to Sent and clears `$draft` (jmap.ts
+  `send()`); Email/import rather than Email/set create because the message
+  already exists as bytes. A sync then shows it in Sent, and the local draft,
+  if any, is removed in one named step.
+- Guarded by `scripts/test-mail-jmap-browser.mjs` (the send rows).
+
+## 2026-12-21 — bento/mail: one live region, a list with one tab stop, arrows are the calendar's day cursor (unreleased)
+
+- **One live region.** Everything mail says to a screen reader without moving focus goes through
+  `announce()` (`mail/src/announce.ts`), one polite visually hidden region. The toast is drawn for the eye and
+  is NOT a live region: `ctx.toast()` hands its text to `announce()`, so a toast is read once. Actions with no
+  toast (star, mark unread, labels, delete for good) announce directly. Do not give a toast, a menu or any
+  other element role=status or aria-live for the same news (an undo button on the toast is fine: it is not a
+  live region).
+- **The conversation list is a listbox with a roving tabindex.** One option is in the Tab order (the cursor
+  row); aria-selected follows the cursor, aria-current marks the open conversation; every option carries
+  aria-posinset/aria-setsize of the whole list because it is drawn in windows. The row's star is out of the Tab
+  order (`s` stars). A multiselect must keep a single tab stop (aria-multiselectable, selection in
+  aria-selected), not one per row.
+- **In the calendar's month and week views, the arrows move a day cursor; PageUp/PageDown change the period.**
+  ← and → no longer step the period there (they still do in the agenda, which has no grid). Month is
+  role=grid of gridcells named "Monday 21 December, 3 events"; the event chips over it are mouse-only
+  (aria-hidden, tabindex -1) and Enter on a day lists them as real buttons. The sidebar's mini month is
+  mouse-only for the same reason. Keys: do not bind Home, End, PageUp or PageDown to anything else in the
+  calendar view.
+- **Enter and Space on a focused button outside the lists belong to that button** (views.ts' global keydown
+  returns before any single-key command). Commands bound to Enter (`mail.open`) run only from the list or the
+  page.
+- **Undo and redo are spoken from the store, not from a key.** `speakUndo(store)` announces "Undone: Archive" /
+  "Redone: …" on the store's undo and redo events, so ⌘Z, the bar's buttons and a command all say it. An undo
+  button on a toast needs no announcement of its own.
+- **Focus on a calendar day or event moves the day cursor there** (a click, Tab), so the next arrow and Enter act
+  on what has focus.
+
+## 2026-12-21 — bento/mail: triage speed, auto-advance, and what an edit may share (unreleased)
+
+- **Archive or delete of the OPEN conversation opens the next one** (the row below, else the one above), as
+  Superhuman does. Opening it reads it, and that read is folded into the SAME commit as the archive, so one undo
+  takes back the one thing the person did. Archive from the list keeps the cursor on the next row, as before.
+- **A commit from mailview may carry a hint** (what it touched, what it moved where). The refresh then patches
+  the conversations (`thread.ts` `moveInThreads`, which refuses, and so forces a rebuild, whenever a rebuild
+  could differ: anything out of Trash or Spam, part of a conversation into them, a merge there, or a tie in time,
+  which buildThreads breaks by file order) and redraws
+  only the touched rows (`listsync.ts`). A commit without a hint (undo, import, drafts, other views, other
+  branches' features) rebuilds everything as before. New code that commits needs no hint to be correct.
+- **Undo snapshots share each message's `sum`** with the live document (`store.ts` clone). A summary is
+  REPLACED when the source changes, never edited in place; search.ts already caches by its identity. Code that
+  mutates `m.sum.*` in place would corrupt undo: replace the object instead.
+- **Search runs on the next frame, not after a pause**, and narrows the previous results when the new query
+  can only match a subset (`search.ts` `narrows`: positive text/from/to/subject terms only).
+- Guarded by `scripts/test-mail-speed-browser.mjs` (keypress-to-paint p50/p95 on 20,000 messages) and the
+  moveInThreads/narrows rows of `scripts/test-mail-thread.ts`.
+
+## 2026-12-21 — bento/mail: snooze, reminders and Reply later live on the messages; time passing is not an undo step (unreleased)
+
+- **Where.** Per message, written on every message of the conversation when set: `snooze` and `remind` are
+  `{ wall, tz, set }` (a wall time and the IANA zone it was picked in, as calendar events keep time, never an
+  instant; `set` is when it was set), `later` is `{ set }`, `back` is `{ why, at }`. A conversation's state is read
+  from its messages outside Trash and Spam. Per-conversation storage was rejected: a conversation is derived
+  (thread.ts) and has no stable home in the file. Additive: parseDoc validates them and reports what it drops;
+  older builds keep them as unknown fields.
+- **Snoozed is not a folder.** A snoozed conversation stays filed where it is; the inbox list leaves it out until
+  its time. "Snoozed" and "Reply later" in the sidebar are lists computed from these fields. A conversation that
+  came back (`back`) is shown in the inbox even if none of its mail is filed there (a reminder on mail in Sent),
+  until it is archived (`e`, which then only clears the marker) or moved. Opening it clears the marker only when
+  it has mail in the inbox; one that is there only by its marker keeps it, so it never drops out of the inbox
+  while it is being read.
+- **Coming back.** A snooze ends at its time, or early when someone other than the viewer writes (a message
+  added to the file after `set`; the sender's Date header is not trusted, so mail dated in the future does not end
+  a snooze). A reminder at its time comes back marked "No reply" if no one else has written,
+  and ends quietly if someone has. Moving to Trash or Spam ends all of it.
+- **Time passing is not an undo step.** The wake is applied with `Store.settle()`, which changes the document
+  and every undo and redo snapshot alike and records no step: ⌘Z still takes back what the person did last, and
+  no undo restores a snooze whose time has passed. Clearing the "back" marker on open uses it too.
+- **Keys.** `h` snooze, `b` remind me if no reply, `l` Reply later (on and off). Search `is:snoozed` (snoozed or
+  waiting on a reply) and `is:later`.
+
+## 2026-12-21 — bento/mail: rules, splits and new-sender screening live in the file (provisional, recommended; unreleased)
+
+- **Where.** Rules are the reserved `doc.rules[]`: `{ id, match: { from?, query? }, action: { split?, label?,
+  folder?, screen? } }`. `match.from` is an address or `@domain` (subdomains included); `match.query` is search
+  words read by `search.ts` (a rule is a query). User splits are an optional top-level `splits[]` (`{ id, name }`);
+  the built-in `people`, `news` and `receipts` are not stored and a stored split may not take those ids. Screening
+  new senders is an optional top-level `screening: { on, since }`, absent meaning off: it is mailbox behaviour,
+  so it rides in the file, not in viewer storage. Both are written only once used, so older files read unchanged. Repair is in
+  `parseDoc` and reported; unknown fields on rules, match, action, splits and screening ride along.
+- **Names are Bento's own; ids are neutral.** The feature is like HEY's Screener and split inbox, but none of
+  HEY's product names are used. The stored ids (`people`, `news`, `receipts`; the `screening` key; rule
+  `action.screen` values `in` / `out`) are plain words, and what the person reads ("People", "Newsletters",
+  "Receipts", "New senders", "Screened out") lives in i18n, so a label can change without touching the format.
+  The format is unreleased, so the ids this branch first used need no migration.
+- **A rule with a match condition this build does not know is kept and never applied** (it may be narrower than
+  what this build reads). So is one whose known condition (`from`, `query`) is not text: it is kept as written, not
+  repaired by dropping the condition, which would widen it. Unknown action keys are ignored; known ones still apply.
+- **A decision names a plain address only.** A From that is not `local@domain` (`@gmail.com`, `foo`) has no sender
+  to sort by: screening does not hold it and Yes/No/Move sender are refused, so a hostile `From: @gmail.com`
+  cannot turn one No into a rule for a whole domain.
+- **Precedence:** exact address, then domain (longer first), then query; later in the list wins among equals.
+  One "sender rule" (match exactly `{ from }`) per address carries both the screen answer and the split, so
+  Yes-into-Newsletters and a later Move sender update one rule.
+- **Screened-out mail is never moved or deleted.** It stays where it is filed and leaves the inbox's view (and
+  appears in the virtual Screened out list); undo or a later Yes loses nothing. Screened out applies with
+  screening off too; only "waiting" needs it on. First-time = no screen decision for the address or its domain, no
+  mail from me to them (Sent, or From = my address), none of theirs added to the file before `since`, and no
+  message of mine in the conversation.
+- **Built-in splits read the header lazily** (List-Id, List-Unsubscribe, List-Post, Precedence bulk/list/junk for
+  `news`; notifications@/receipts@-style senders, receipt subjects, no-reply senders and Auto-Submitted for
+  `receipts`), cached in memory by message id. Nothing is added to the stored summary.
+- **Keys (mail view):** `y` lets the sender in, `n` screens out (only while the target conversation is waiting;
+  `n` in the calendar is quick add, scoped by view). `}` / `{` are next / previous split from anywhere in the mail
+  view (ordinary commands, in the sheet). **Tab and Shift+Tab are never taken.** An earlier cut made Tab change
+  split while focus was on the list, which meant Tab could never leave the list in the inbox: a keyboard trap
+  (WCAG 2.1.2), found when the list became one Tab stop. Rejected for good; do not bring back a Tab binding.
+- **The strip is a WAI-ARIA tablist** (automatic activation): tabs with `role=tab`, `aria-selected`,
+  `aria-controls` on the list (which the open tab labels), and a roving tabindex, so the tabs are one Tab stop;
+  with focus on a tab ←/→ (wrapping) and Home/End move and open, Enter/Space open. New split and Edit sit beside
+  the tablist, not in it (a tablist owns only tabs).
+- **Verdicts are kept across refreshes** (`screener.ts`), keyed per conversation by its messages' ids, source
+  lengths, folders, flags and labels, and valid only while the classifier's `rev` is unchanged (rules, splits,
+  labels, folders, screening with who I wrote to and who was in before, my address, the zone). A replace, undo
+  or redo forgets them. An unrelated refresh no longer re-runs the classification of every inbox conversation
+  (about 5 ms of 6 at 5,000).
+
+## 2026-12-21 — bento/mail: how search reads OR, groups and relative dates (unreleased)
+
+- **OR binds tighter than the space, as in Gmail.** `a b OR c` is a and (b or c). `OR` is a keyword only in
+  capitals; lower-case `or` is a word. `{a b}` is any of them, `(a b)` groups, `-` negates a term or a group,
+  and an operator may take a group (`from:(ana OR bo)`). `AND` may be written and changes nothing. Malformed
+  input never throws: an unclosed group runs to the end, a bracket past the depth cap (6) or with nothing open is
+  a letter, a leading or trailing OR is dropped. A query without OR or groups parses to exactly the flat
+  `{ terms }` it always did; one with them adds `root` (mail/src/search.ts).
+- **Relative dates are days in the viewer's zone, like before:/after:.** `newer_than:Nd` is `after:` the day N
+  days before today and `older_than:Nd` is `before:` it, so the two split the mail exactly. w = 7 days, m and y are
+  calendar months and years (31 March less a month is the last day of February).
+- **What a summary does not keep is read lazily and never stored.** cc:, bcc:, list: (List-Id) read the top header
+  block, filename: the MIME tree in summary mode, once per message object and source, in memory only. Stored
+  summaries are unchanged. `to:` also matches Cc, as the shortcut sheet already said. larger:/smaller: compare the
+  source size; K = 1,024 bytes, M = 1,048,576; `size:` is larger:.
+- **Matches are marked in the list rows only, as text nodes and <mark> elements; never inside the sealed message
+  frame.** The reader shows a count instead.
+
+## 2026-12-21 — bento/mail: conversation annotations are keyed by Message-ID (provisional, recommended; unreleased)
+
+- **Decision.** A note, a person's own subject and a hand merge on a conversation are stored in an optional
+  top-level `doc.threads: [{ key, note?, subject?, merge? }]`, absent until the first one (a file with none is
+  written exactly as before). Unknown fields on an entry ride along; `parseDoc` drops entries without a key,
+  fields of the wrong type, and folds a second entry for the same key into the first (notes joined), each
+  reported.
+- **The key.** Conversations are computed by `thread.ts` on every load and have no id in the file, so an entry is
+  keyed by a Message-ID: a new one takes the conversation's root (the first id the oldest message references,
+  else its own Message-ID, else `id:` + the stored message id). An entry belongs to EVERY conversation holding
+  its key as a message's own id or as a reference, so it survives the root being deleted, an older message
+  arriving, and a reply joining two conversations. When several match, file order decides: the first carries
+  the subject, notes show joined, and the next edit writes to the first and clears the rest.
+- **Merges** are `merge: [key]` on the merged conversation's entry; `buildThreads(folders, joins)` unions them
+  like a shared reference, in the ordinary key space only (never Trash or Spam). Unmerge removes every hand
+  join inside the conversation. None of the three ever touches `raw` or `sum`: a renamed subject is display
+  only (search reads both).
+- **Keys (mail view):** `w` note, `⇧T` rename, `⇧M` merge into…; Unmerge is a More-menu item.
+
+## 2026-12-21 — bento/mail: saved searches are `doc.views`; the Files list is derived, never stored (provisional; unreleased)
+
+- **`views` is an OPTIONAL top-level list** of `{ id, name, query }`, `query`
+  being the search text exactly as typed (search.ts's language). A file from
+  before it has no `views` key, and parseDoc leaves it absent: lacking it is
+  not damage, so it is not a repair and nothing is invented on save. Present
+  but not a list reads as `[]`, reported. An entry without a non-empty
+  `query` is dropped; a missing id is derived (`v-<i>-<hash of query>`); a
+  name that is not text, or is blank, becomes the query; duplicates are dropped keeping the
+  first. Unknown fields ride along. A saved search is a query, never a copy
+  of mail or a list of ids: whoever adds rules or smart folders later should
+  not store results in it.
+- **Its count is unread messages the query matches now**, by the search's own
+  rules (Trash and Spam only when an `in:` term asks), like a folder's count.
+- **Files is derived from the sources and kept in memory only**, by message
+  id, and read lazily in slices when the view opens. A message whose summary
+  counts no attachment is not parsed (the summary is what `has:attachment`
+  and the list's clip already trust). Only `attachments` are listed, not
+  inline parts.
+- **A file name from a message is made safe once, for showing and saving**
+  (`fileName` in files.ts, which `safeName` now uses): bidi and zero-width
+  controls become `_` along with path and control characters, so
+  `invoice<RLO>fdp.exe` saves and shows as `invoice_fdp.exe`. A long name is
+  cut to 120 characters keeping its extension.
+- Keys: Shift+F opens Files, `d` saves the file under its cursor (only in
+  Files), Esc with nothing left to clear leaves Files for the folder. Saving a search has a button and a command, no key.
+- Guarded by `scripts/test-mail-model.ts` (format rows), `test-mail-files.ts`
+  (fast) and `test-mail-files-browser.mjs` (full).
+
+## 2026-12-21 — bento/mail: people are derived from the file, never stored or looked up (unreleased)
+
+- **Decision.** The contact index (`mail/src/people.ts`) is worked out from the stored messages' From, To, Cc
+  and Bcc headers and thrown away; nothing about people is written to the document (no `contacts` list), and
+  nothing is looked up on a network. Trash, Spam and drafts never make anyone known. The viewer is the given
+  addresses plus whoever wrote the mail in Sent, and is never offered as a person.
+- **Names.** What the viewer called someone (mail they sent) beats what that person calls themselves, which beats
+  what a third party wrote in To or Cc; control and direction-override characters are removed and names are cut
+  to 80 characters before they are shown or written back into a field.
+- **Viewer state.** Whether the person pane is open is localStorage `bento-mail-people-<docId>`; on a phone it
+  opens for one conversation only and never by itself. Key `i` (lower case) is the pane's.
+- **Beside only where it fits.** The pane is a column beside the conversation only from a 1440px-wide window
+  (`BESIDE` in `people-pane.ts`): below that the conversation's message headers collapse to a sliver. Between
+  800px and that it is a drawer over the reader's edge, under its toolbar, with the phone sheet's rules (one
+  conversation, never by itself, Esc closes it).
+- **Addresses.** An address with a separator, quote, bracket or control character in it (`"a,b"@x`) is not a
+  person: written back into a To line it would read as other people.
+- **Starter data.** The starter calendar's Ana Ruiz now has the same address as the starter mail's
+  (`ana@example.org`), so the two halves of a new file agree.
+
+## 2026-12-21 — bento/mail: snippets and signatures live in the file (unreleased)
+
+- **Shapes (format v1, additive).** `templates[]` holds snippets `{ id, name, shortcut?, subject?, body, to?, cc? }`,
+  `signatures[]` holds `{ id, name, body, from?, default? }`. Bodies are plain text (the composer is plain text).
+  `parseDoc` repairs rather than drops: an object entry keeps its text and unknown fields, a missing or duplicate
+  id is derived from position and name, a body that is not text reads as empty, and a second `default` for the
+  same address (case-insensitive) loses it. Every repair is reported. Rules stay a reserved list.
+- **Variables.** `{first_name} {last_name} {name} {email}` come from the first To recipient, `{my_name}
+  {my_email}` from the From, `{date} {weekday}` from the viewer's zone, and `{cursor}` places the caret. A
+  variable that is unknown, or has no value (a recipient with no display name), stays as typed so the writer sees
+  it; it is never replaced by an empty string. Values are inserted once, as text, never expanded again.
+- **Trigger.** `;` at the start of a word in the composer body opens the search (Superhuman's key). It is a
+  `shown: ';'` command (`compose.snippet`) for the sheet; it is not a global key.
+- **Signatures.** Chosen by From address (that address's default, else its first, else the any-address default,
+  else its first). Put after a `-- ` line: at the end of a new message, above the quoted text of a reply or
+  forward. Switching replaces the block this composer put in, only while it stands whole (nothing typed onto
+  it); one the writer changed is theirs and stays. An edited draft is matched against the file's signatures, so
+  the one it carries is the one a switch replaces. Inserting a snippet and swapping a signature go through the
+  text field's own edit history (`execCommand('insertText')`), so the field's ⌘Z takes them back; the store's
+  ⌘Z is for store commits, as before.
+  Code: `mail/src/snippets.ts` (pure, `scripts/test-mail-snippets.ts`), `mail/src/snippets-ui.ts`.
+
+## 2026-12-21 — bento/mail: what "Save as new mailbox" hands over (provisional, recommended; unreleased)
+
+- **A new document, never a copy of this one.** It gets a fresh docId
+  (PLATFORM §3, the "duplicate as new" case) and none of the source's other
+  top-level fields: sharing, modes and recovery bookkeeping belong to the
+  source, and an unknown one could be a capability. Kept messages, folders,
+  labels and events keep their unknown fields (formats are additive).
+- **No accounts.** Only the local descriptor every file has. Where the mail
+  came from is not handed over. Rules, templates and signatures only when
+  ticked; calendars only when ticked, and then only events an invitation in a
+  kept message is about, by UID.
+- **Role folders always, empty if need be**, so the new file needs no repair
+  on open (parseDoc would re-add an inbox and report it).
+- **Written through outgoing('doc', …), then the kernel's plain
+  serializeFile() into the pristine shell and writeUpdatedFileAs(…, purpose
+  'share').** The open document's state, handle and unsaved flag are not
+  touched. **No password on the new file**: the kernel encrypts only with the
+  open document's password; a per-call password needs a kernel export
+  (kernel need, not worked around by swapping the page's password).
+- **Print renders text only**: an HTML body is read as words (print-text.ts)
+  into a print-only box built with textContent; the sealed frame is never
+  printed and mail content never runs in the app's page. ⌘P is taken only
+  when a conversation is open in the mail view with no dialog over it;
+  elsewhere it stays the browser's own.
+- Guarded by `scripts/test-mail-handover.ts` (fast) and
+  `scripts/test-mail-handover-browser.mjs` (full), and a held-token row in
+  `scripts/test-mail-outgoing-browser.mjs`.
+
+## 2026-12-21 — bento/mail: an invitation answer is sent through the account it was sent to (provisional, recommended; unreleased)
+
+Settled with invitation replies over JMAP (`mail/src/invite.ts`, `send.ts`),
+on top of "sending is send-now" and "what an invitation may do to the
+calendar" above.
+
+- **Who answers.** The first attendee address of the invitation that a
+  connected account can send as (the viewer's own From first when it is one
+  of them), else the viewer's own From if an account sends as it. The same
+  route as the composer's Send (sync.ts `sender()`): signed in, submission
+  offered, an Identity for the address. For an attendee address other than
+  the viewer's own From the Identity must be exactly that address (or the
+  account's own): a `*@domain` Identity covers every colleague on the
+  invitation, and must never answer on their behalf. The name sent is the
+  viewer's own, never the invitation's CN for that address.
+- **Undo send drops the redo step** of the answer: redoing it would put the
+  answer back in the calendar with no reply sent.
+- **With such an account, Accept / Maybe / Decline send.** The calendar change
+  is one named step ("Answer invitation"); the reply waits in the Undo send
+  hold ("Sending your reply…"). Undo (button, `z`, ⌘Z) during the hold takes
+  back both: nothing is requested, and the calendar is as it was (the step is
+  undone, or put back as a named step if other edits came after). After the
+  hold it is submitted once; a failure puts it in Drafts with a status, as
+  for any message. If the answer was undone another way during the hold, the
+  reply is not sent. A second answer to the same event during the hold
+  replaces the first: only one reply ever goes.
+- **Without one, nothing changes:** the reply is a draft in the same step, and
+  the card says "Your reply is saved as a draft; connect an account to send it".
+- **The reply** is RFC 5546 REPLY: ORGANIZER, the one ATTENDEE answering with
+  PARTSTAT, UID, SEQUENCE, RECURRENCE-ID for one date, a fresh DTSTAMP, and
+  an optional note as COMMENT and body text (text only). It goes To the
+  organiser only, never the other attendees, and through `outgoing()` like
+  the composer's Send.
+- **Nothing is sent on open**, and an update, a cancellation, a move or a
+  decline that removes a stored event still asks first.
+- Guarded by `scripts/test-mail-jmap-browser.mjs` (the invitation rows) and
+  `scripts/test-mail-invite-browser.mjs` (no account: a draft, with a note).
+
+## 2026-12-21 — bento/mail: send later is held by the server, never by the file or the page (provisional, recommended; unreleased)
+
+Settled with Send later (`mail/src/sendlater.ts`, `scheduled.ts`, `sync.ts`,
+`jmap.ts`), on top of "sending is send-now" above, which it does not undo.
+
+- **Allowed because the SERVER holds it; still no local outbox.** A time is
+  asked for with FUTURERELEASE (RFC 4865 via RFC 8621 §7: `HOLDUNTIL` in the
+  envelope's mailFrom parameters, with the whole envelope given), and the
+  server keeps the message until then. Nothing waits in the page, the cache
+  or the file; once the server has accepted it the tab can close.
+- **Unavailable where the server cannot hold mail.** Offered only when the
+  sending account's submission capability says `maxDelayedSend > 0`, and
+  only for times within it (presets past it are shown disabled; a custom
+  time past it is refused in words). No fallback that "sends later while a
+  tab is open".
+- **Same way out as Send.** The same `outgoing()` check and the same Undo
+  send hold come first; the hold ends in one EmailSubmission/set. As for a
+  send now, onSuccessUpdateEmail files the message in Sent and clears
+  `$draft` when the submission is created.
+- **Scheduled is the server's list, read live.** EmailSubmission/query
+  (undoStatus `pending`) + /get + the Emails' subject, To and preview in one
+  request, after each sync and each Send later. Memory only; forgotten when
+  the account goes offline or is signed out, and the list then says the
+  server holds them instead of showing times it cannot vouch for.
+- **Cancel send** is EmailSubmission/set update `undoStatus: 'canceled'` with
+  onSuccessUpdateEmail putting the Email back in the account's Drafts as a
+  `$draft` (and out of Sent), in one request. Too late (`cannotUnsend`): it
+  says the server has already sent it.
+- Guarded by `scripts/test-mail-jmap.ts` and `scripts/test-mail-jmap-browser.mjs` (the send later rows).
+
+## 2026-12-21 — bento/mail: Answer Reply later answers by draft, in one step with the flag (unreleased)
+
+- **What it is.** `Shift+L` (or Answer all at the top of the Reply later list) opens one screen with every
+  Reply later conversation, in the order they were set aside, the newest message of each (shown by the
+  ordinary reader, history folded) above a reply box. It is a snapshot taken on opening: a conversation
+  answered there stays on the screen, marked, so the progress line counts up. Answered is read from the
+  file (no live message keeps `later`), never remembered, so Undo reopens it.
+- **Answer and clear is one commit.** The reply is kept as a draft through `drafts.ts`, the composer's own
+  path, and `later` is cleared on every message of the conversation in the same `Store.commit`: one ⌘Z takes
+  back both. No new field in the file. With a send path present, sending would replace the draft; until
+  then it is a draft. "Clear without replying" clears the flag only.
+- **Keys.** Inside the screen, Tab/⇧Tab move between reply boxes, j/k between conversations when no box has
+  focus, ⌘↵ answers, Esc in a box goes to its conversation and Esc again leaves (asking first when a reply
+  written there is unsaved). The mail view reports itself busy while the screen is open, so list keys
+  (e, #, s...) cannot act on the hidden list.
+- **Rendering.** Message bodies go only through `createReader` (sanitizer and sealed frame), drawn lazily
+  as each conversation nears the view, so a stack of a hundred opens at once.
+
+
+## 2026-12-21 — bento/mail: sender trust warnings, and which Authentication-Results header is believed (unreleased)
+
+- **Local only.** `mail/src/trust.ts` decides from the message and the file: no DNS, no reputation lookup, no
+  network, nothing remembered. The reader never says "verified"; results are shown "as reported by
+  <authserv-id>".
+- **Which header is believed.** Any sender can write Authentication-Results headers into its own message, below
+  the ones the receiving server prepends. Exactly ONE header is ever read, the TOPMOST: never a lower one, even
+  one naming the viewer's own domain, which a sender can write too (it would hide a real fail above it). It is
+  believed when its authserv-id is in the organisation of one of the viewer's own servers (a non-local account's
+  address domain or session host), or when every Received header above it has a `by` host in that authserv-id's
+  organisation, or a bare IP beside at least one that does (Gmail's internal hops). Below a hop from another
+  organisation, or one whose host cannot be read, it may predate delivery, and nothing is read. Semicolons
+  inside quotes do not separate results, and DMARC reported twice counts as the failure. A header with no authserv-id (Microsoft's) is read
+  only with no Received above it. Residual risk, accepted: a receiver that adds no results and does not strip a
+  forged header naming its own id (RFC 8601 says it must). Believed results only ever ADD a warning (DMARC
+  fail) or fill Details; a pass never suppresses another finding.
+- **Banner only for strong findings:** reported DMARC fail; a display name holding another address or domain, or
+  a listed brand from an organisation not listed for it; a sender domain mixing alphabets in a label or with the
+  same visual skeleton as a correspondent's domain (recipients in Sent, and the viewer's own) or a brand domain;
+  a link whose text is a web address (scheme or www.) or a known domain on another organisation's site.
+  Absence of results is never a warning. Notes only (Details, Check sender): an honest IDN, a generic "Security
+  Team" name from a first-time sender, Reply-To on another domain from a first-time sender, and a bare-domain
+  link text routed through a click counter (newsletters do this), and the sender's OWN site through a click
+  counter even when written as a web address (text https://www.shop.example from shop.example), unless that
+  site is a listed brand's. A display name and link text are read after NFKC with invisible format characters
+  (zero-width spaces, bidi marks) removed, so Pay\u200bPal and full-width letters still read as PayPal; in a value
+  that is SHOWN they become a visible mark.
+- **Mailing lists and bulk mail are ordinary mail.** Quiet, not strong: a DMARC fail with a List-Id where the
+  domain's own policy is p=none (a list breaks the author's signature); "ana@studio.example via Garden list" from
+  the List-Id's own organisation, unless the address is a brand's or a domain the viewer writes to; and, in
+  mail with List-Id or List-Unsubscribe, link text naming another site through a host that at least three of its
+  links use (a click counter), unless the text names a listed brand (social pages excepted) or a domain the
+  viewer writes to. Links wrapped by a mail filter (Safe Links, URL Defense) or Google's or Facebook's redirect
+  are judged by the address inside. A sender can write list headers itself; the cost is a quiet flag in place of
+  the banner, for a name that is neither a brand nor a domain the viewer uses.
+- **The brand list is data**, short on purpose (`BRANDS` in trust.ts): ten of the most impersonated senders
+  with every domain they send from. Extending it is a data change; anything wider needs a source other than a
+  hand list.
+
+## 2026-12-21 — bento/mail: what an attachment preview may show (provisional; unreleased)
+
+- **The bytes decide, never the label.** `mail/src/attsniff.ts` classifies an attachment from its magic bytes.
+  An image is previewed only when its bytes are PNG, JPEG, GIF, WebP, AVIF or BMP, and its blob is made with the
+  SNIFFED type. Bytes that claim to be an image or a PDF (by Content-Type or name) but are not are refused.
+- **HTML is never rendered**, not even in the sealed message frame: it can only be saved. **SVG is never drawn**,
+  not even as `<img src=blob:>`: it is shown as source text. Text, CSV, JSON and code are `textContent` (CSV as a
+  table of text nodes), capped.
+- **PDF is not drawn inside the app.** Measured on Chrome for Testing 158: a blob: PDF in a sandboxed iframe
+  (`sandbox=""` or `allow-same-origin`) gets no viewer at all; only an unsandboxed frame shows it, and that frame
+  is the app's own origin. So a PDF is offered in the browser's viewer in a new tab, after a confirm, with
+  `noopener` (verified: `window.opener` is null there). Its blob URL is revoked after 60 s.
+- **Every blob: URL a preview makes is revoked** when it moves on or closes; thumbnails are canvases drawn from
+  `createImageBitmap` and hold no URL. Over 15 MB, or a header claiming over 50 megapixels, waits for "Show it".
+- **A header size is only believed when a decoder would agree.** Where a file can state two sizes (a GIF's screen
+  and first frame, several AVIF `ispe` boxes) the larger counts, and an unreadable size counts as large. Thumbnails
+  are decoded without being asked for, so they run one at a time and never over 25 megapixels.
+- **A format that is not shown is not a lie.** HEIC, TIFF and the like have no preview but no warning; "not the kind
+  of file it claims to be" is said only when the claim is a format the sniffer knows, or the bytes are markup.
+- **Keys:** Space previews the focused attachment chip, ← → move inside the open preview (commands
+  `mail.att-preview`, `mail.att-next`, `mail.att-prev`). A chip with no preview still saves on click, as before.
+- **File names** are shown with direction overrides, isolates and control characters removed, and cut in the
+  middle; the end sits in its own box that never clips, so padding cannot hide the extension on a phone; the saved name has the overrides removed too.
+
+## 2026-12-21 — bento/mail: trimmed content folds in the drawing only, and HTML quotes fold inside the frame (unreleased)
+
+- **Only the drawing changes.** `mail/src/quotes.ts` finds the quoted history
+  and signature at the END of a plain-text body; the reader folds them behind
+  "•••" (key `.`, command `mail.trimmed`). Stored bytes, search, export, reply
+  quoting and the body index never see it.
+- **Conservative.** One trailing piece only, never fewer than three non-blank
+  lines, never the only content, never an answer written between or below
+  quotes, never what a forward forwards (a forward header line, or a subject
+  starting Fwd:/FW:/WG:/TR:/RV:/I:/ENC:). Attribution patterns require a digit
+  ("On Monday she wrote:" is prose). Defaults: signatures fold; a quote folds
+  when it repeats an earlier message in the conversation (half its five-word
+  runs) or is 8+ lines; a short quote of something not here stays open.
+- **HTML: the sanitizer wraps, the frame toggles.** `sanitizeHtml(..., { trim })`
+  marks quote blocks from SOURCE attributes (gmail_quote, blockquote[type=cite],
+  moz-cite-prefix, yahoo_quoted, Outlook's #divRplyFwdMsg / #appendonsend and
+  what follows them) with its own `data-q`, then wraps the trailing ones in
+  `<details data-trim><summary>•••</summary>`, created by the sanitizer and
+  removed of every marker. A message's own `<details>` stays unwrapped (not on
+  the allowlist). `<details>` opens by Tab and Enter inside the empty-sandbox
+  srcdoc frame in Chromium with no script (measured; WebKit not installed
+  here). The frame cannot report its state, so a control outside it (and `.`)
+  draws the frame again with the fold open. HTML quotes always fold by default.
+- Guarded by `scripts/test-mail-quotes.ts` (fast) and
+  `scripts/test-mail-quotes-browser.mjs` (full).
+
+## 2026-12-21 — bento/mail: a Google Takeout import (unreleased)
+
+- **Detection.** An imported mbox message carrying Gmail's `X-Gmail-Labels` header is a Takeout message (the first
+  such header wins; Takeout writes its own at the top; one below the first `Received` header is the sender's and is
+  not read, so a stranger's message in an Apple Mail or Thunderbird export cannot place, star or label itself). Any such message makes the import ask first, with a summary
+  (messages, labels, starred, unread); other `.mbox` and `.eml` imports are added at once, to the inbox, as before.
+- **What a Gmail label means.** Trash, Spam, Inbox, Drafts, Sent, in that precedence, pick the folder (a missing
+  folder of that role is added); none of them means Archive. `Starred` is the star; `Unread` means unread and every
+  other Takeout message is read. `Important`, `Opened`, `Archived`, `Chat` and `Category …` are read for their
+  meaning and are NOT made into labels (categories belong to the screener's own splits). Every other label is a label
+  of the file, by exact name, nested names kept with `/`; a new one gets id `l-g-<FNV-1a of the name>` (`~` while
+  taken), so the same export gives the same ids in every file. An existing label of the same name is reused.
+- **Hostile names.** Names lose controls and direction/invisible characters, are capped at 225 characters; a message
+  keeps at most 100 labels and one import creates at most 500; what is left out is counted in the summary.
+- **Threads.** References alone split some of Gmail's conversations (replies whose mailer left References out).
+  `sum.gthr` (Gmail's X-GM-THRID, digits only) is an ADDITIVE summary field: thread.ts joins messages that share it
+  (Trash and Spam still apart); parseDoc drops a non-digit value and reports it; older builds keep it as an unknown
+  summary field.
+- **Duplicates.** An import skips a message the file holds with the same Message-ID AND the same size (no
+  Message-ID: the same size and bytes). This replaces Message-ID alone for every import, so a different message
+  reusing a Message-ID is no longer lost.
+- **Streaming.** An mbox is read in 4 MB slices of the File, cut where a message starts. A 207 MB, 50,000-message
+  Takeout read in 5.3 s in headless Chromium with no main-thread gap over 55 ms; under node the peak RSS fell from
+  938 MB (whole-file read) to 739 MB.
+
+## 2026-12-21 — bento/mail: an import never leaves a mailbox that cannot be saved (unreleased)
+
+- **Why.** A save makes the document JSON, then the whole file, as one JS string, and V8 caps a string at
+  2^29 - 24 chars (docs/mail-large-mailboxes.md, #1290: today's format fails near 6,600 messages of ordinary mail,
+  about 5,000 under a password). An import that took a file past that left an open mailbox whose every Save failed.
+- **The estimate** (`mail/src/capacity.ts`, pure): the saved file's length in chars, from the document, without
+  making it. Plain: shell + `JSON.stringify(outgoing('doc'))` + 5 per `<` (the kernel's `\u003c` escape); every
+  source is costed in one pass (`"` and `\` 2 chars, `\b\f\n\r\t` 2, other controls 6; chars 0x80-0xFF are not
+  escaped), the rest by stringifying the document with sources emptied. Exact against the kernel's `docText` (0
+  off at 40 and 1,500 messages); the shell is a 1 MiB bound (the built shell is about 130 KB). Password (or an
+  identity seal, `isBodySealed()`): base64 of the UTF-8 bytes of the JSON plus the 16-byte GCM tag, no compression
+  (kernel `encryptBody`/`sealBody`), plus 256 for the envelope's fields: never under the real envelope, 146 over.
+- **The limit.** `LIMIT` = 448 MiB of chars, 7/8 of the engine's cap, with 256 KiB reserved per import for the
+  folders and labels it adds. Measured with real saves (downloads) of the built shell in headless Chromium, 76 KB
+  messages: 5,500 messages (98% of LIMIT) saved, 461,159,037 chars, the estimate 915,041 over (the shell bound);
+  6,200 (111% of LIMIT, 97% of the cap) still saved; 6,400 and 6,450, whose files would pass the cap, are refused
+  before the kernel is called ("Not saved. This mailbox is too big to save as one file…"). The margin covers mail
+  written after an import, and the bar warns from 90% of LIMIT (after an import, and on every Save).
+- **What an import keeps.** Before it commits (Takeout, plain `.mbox`, `.eml`), `readMailFiles` is given what the
+  file costs now and keeps the NEWEST messages that fit, by Date (no date is oldest; the same date, later in the
+  file is newer); once one is left out every older one is too. While streaming it holds at most about the limit:
+  the oldest kept message is dropped as newer ones arrive. The Takeout question, or for a plain import a question of
+  its own, says "This mailbox can hold about N more messages before it is too big to save. K of T will be imported,
+  the newest first; the rest are left out." When nothing fits, a dialog says nothing was imported, and nothing is.
+- **Hostile files (mime.ts `IMPORT_CAPS`).** An import skips WHOLE (a stored source is never cut short) and counts a
+  message over 50 MB, with more than 1,000 header fields, a field over 1 MB unfolded, over 2 MB of headers, MIME
+  nesting deeper than 20, or more than 1,000 entities; the dialog (or the toast) says "N messages were too large or
+  malformed and were skipped". A message that runs past 50 MB with no next `From ` line is skipped while it
+  streams, holding none of it. The parser's own caps (depth 50, 20,000 nodes) stay for mail already stored.
+- **Test hook.** `window.__bentoMailLimit`, set before the app starts, can only LOWER the limit
+  (`limitInForce`); `scripts/test-mail-takeout-browser.mjs` uses it to import past a limit of a few megabytes.
+- **Not a fix for large mailboxes.** This keeps every file saveable; holding a year of mail needs #1290's format.
+
+## 2026-12-21 — bento/mail: working hours live in the file; find-a-time is local and partial (unreleased)
+
+- **Where.** The owner's working hours are a top-level, optional `workHours: { tz, days: { mon: [["09:00","17:00"]], … } }`
+  in the `bento/mail` document, not a viewer preference and not per calendar: they describe the mailbox's owner (who
+  may have several calendars) and travel with the file. Absent means "not set". `tz: ''` reads in the viewer's zone.
+  `parseDoc` repairs deterministically and reports (unknown zone → `''`; a range that is not two `HH:MM` times with
+  the start first is dropped, `24:00` allowed as an end; the rest sorted and overlapping ones joined); unknown keys on
+  the object and in `days` are kept. Older builds already carry the field through as an unknown top-level key.
+  Edited in Preferences, under its own heading that says it is saved in the mailbox.
+- **Busy, from the file only.** The owner is busy in every non-cancelled event of every calendar they did not decline
+  (their addresses are the accounts' `address`es); anyone else only in events that name them as organiser or as a
+  non-declining attendee, and the UI calls that partial. `TRANSP:TRANSPARENT` never blocks; an all-day event blocks
+  only with an explicit `TRANSP:OPAQUE` (holidays and birthdays must not hide whole days). An attendee's zone is the
+  zone of the latest timed event they organised. No free/busy server is asked.
+- **Slot arithmetic is `mail/src/findtime.ts`** (pure; instants via ical.ts only). The availability insert of the
+  `claude/mail-quickadd` change (`availability.ts`) should be merged onto it rather than grow a second copy.
+- **Key.** `⌥F` (by `KeyboardEvent.code`, so it works on a Mac) opens Find a time in the event dialog; it is the
+  command `cal.find-time` and the sheet lists it. Inside the slot list the arrows, Home, End, Enter and Space are the
+  listbox's own keys.
+
+
+## 2026-12-21 — bento/mail: calendar view keys and the calendar's own search (unreleased)
+
+- **Keys, calendar view only:** `d` Day, `x` 3 days, `w` Week, `m` Month, `a` Agenda, `t` today, `/` search
+  events (Google Calendar's letters). They are view-scoped Commands, so `d` (Files, #1288) and `x` (select,
+  #1140) in the mail view do not clash; a future calendar key must not take these.
+- **Day and 3 days are the week grid with 1 or 3 columns** (`weekSpan()` in calview.ts), never a second grid.
+  They start on the anchor day; only Week snaps to the locale's first weekday.
+- **The mode is viewer state** (`bento-mail-cal-<docId>` in localStorage), written only once the viewer picks
+  one. With none picked, under 600 px the calendar opens on Day, otherwise Month. Nothing in the file.
+- **Event search** (`mail/src/calsearch.ts`, pure) searches every calendar including hidden ones, every
+  occurrence a year either side of today, title/place/notes (an override's own where it has one) and organiser
+  and attendee names and addresses; every word must match, case and accents ignored; at most 300 hits, the ones
+  around today (never just the oldest), said when cut. Opening a hit from a hidden calendar shows that calendar again.
+
+## 2026-12-21 — bento/mail: joining a meeting asks first; reminders are local timers, off by default (unreleased)
+
+- **A join link is opened only after a dialog that shows its host.** Events can come from a stranger's
+  invitation and the file does not record which events did, so a join link (from an event's place, notes, URL
+  or conference property) gets the mail reader's link treatment: `inspectLink`'s host and warnings, then a Join
+  button, then `window.open(url, '_blank', 'noopener,noreferrer')`. Join is focused, so Shift+J then Enter is
+  the whole gesture. Do not add a path that opens a join link without the dialog (a "trusted calendar" bypass
+  needs per-event provenance first).
+- **A service is named only for its own host.** `mail/src/meetings.ts`: https only, parsed with `URL`, no
+  userinfo, no port but 443, no IP literal; "Zoom", "Google Meet" etc. only when the parsed host is the
+  service's host or a subdomain of it. Anything else https is a plain "Join meeting" link showing its real host.
+- **Reminders are viewer state and page timers.** `localStorage['bento-mail-remind']` (off by default; never in
+  the file). An event's own VALARMs are used when it has any, else the chosen default. They fire only while the
+  file is open, via `setTimeout`, recomputed on store and visibility changes, and make no request. With
+  notification permission they are `Notification`s; otherwise the in-window toast. A reminder missed while the
+  file was closed shows once if the meeting has not started.
+- **Shift+J (`meet.join`) is global**, in both views. `j` stays "next conversation".
+
+## 2026-12-21 — bento/mail: formatted writing is a contenteditable behind an allowlist, never markup passed through (provisional, recommended; unreleased)
+
+- **(a) contenteditable with a strict allowlist, not Markdown with a preview.**
+  The allowlist is b, strong, i, em, u, a (href https: or mailto: only), ul,
+  ol, li, p, br, blockquote; no attribute but a checked href. Chosen because
+  the paste path can be made airtight: a paste or a drop is CANCELLED, its
+  HTML is parsed in a detached document (DOMParser: no browsing context, so an
+  `<img>` in it fetches nothing and a script never runs), read into a tree of
+  plain objects (`mail/src/richtext.ts`), and only that tree's own escaped
+  HTML is inserted. `beforeinput` refuses any insertion from paste or drop
+  that skipped the event. A stored draft takes the same road. The rig shows
+  the same markup put into the page the ordinary way IS fetched.
+- **What is sent is rebuilt from the tree**, never the element's markup:
+  multipart/alternative, text/plain first (*bold*, _italic_, "text <url>",
+  "- " and "1. " items, "> " quotes), then text/html with a line written as
+  `<div>` and no `<style>`. A message with neither formatting nor HTML stays
+  one text/plain part. http: links are not kept (https: and mailto: only).
+- **Replies and forwards still quote text.** A reply's quote is the message's
+  text in a `<blockquote>`; a forward carries the message's text as lines;
+  nothing from a received message's markup reaches the composer. This refines the 2026-11-30 "the composer has no HTML" line: the
+  composer now has HTML, only its own.
+- **Formatting keys run only inside the formatted body** and stop there
+  (`stopPropagation`): ⌘K there is "link". An app-wide ⌘K (a command palette)
+  must still check `e.target` for a text field before it runs, so that Ctrl+K
+  in a field keeps its meaning. The keys are Command entries (`compose.*`),
+  listed in the sheet. Plain text is a per-device choice (localStorage), never
+  in the file.
+- **Every insertion takes the allowlist road, a drag within the text too.**
+  A drag that starts in the text is read through the allowlist like any drop
+  and then removed from where it was (a move); the browser's own drop never
+  runs, so no flag can let outside markup in. A paste goes in through the
+  editor's own insertion so ⌘Z takes it back whole, except past 200
+  paragraphs, where that insertion slows with their square (5,000 took half
+  a minute) and the same nodes go in directly, without an undo step.
+
+## 2026-12-21 — bento/mail: two-key sequences ("g then i") are commands, and a plain key always wins
+
+- **A sequence is declared on its Command** (`seq: ['g', 'i']`, additive on the Command type in
+  `mail/src/commands.ts`), so the `?` sheet lists it ("g then i") and nothing keyed is unlisted. The rules live
+  in `mail/src/keyseq.ts` (pure; `scripts/test-mail-keyseq.ts`); `mail/src/goto.ts` draws the hint and holds
+  mail's go-to commands; `views.ts`' keydown only calls it.
+- **A first key never shadows a plain key.** It waits only when no single-key command in the current view
+  uses it. Anyone binding a plain `g` (or any first key of a sequence) takes it from the sequences in that view;
+  do not add a plain `g`.
+- **The wait is 1.2 s.** Esc while waiting cancels and is used up (it does not also close the open
+  conversation). A second key that completes nothing ends the wait and runs NOTHING: `g e` must not archive.
+  Typing in a field, any modifier, or an open dialog cancels the wait.
+- **Keys taken:** `g` then `i s t d a l f c m`; `]` / `[` (open the next / previous conversation, mail view);
+  `z` (undo, beside ⌘Z, Superhuman's habit). "Starred" is the search `is:starred`, not a virtual folder.
+
+## 2026-12-21 — bento/mail: a context menu acts on what it names; the clipboard is a way out; key tips are rationed
+
+- **The target is explicit.** A right-click (long press, Shift+F10) menu on a conversation, message, event,
+  folder or label acts on exactly that item, names it in the menu's first line and outlines it while open. It
+  does not move the list cursor or change the open conversation; an action that removes the item moves the
+  cursor only if the cursor was on it. Menu rows run the view's commands by id, aimed at the item for the length
+  of one run (`aimed` in mailview.ts), so a row and its key cannot diverge. Multiselect (#1140), when it lands,
+  should make a menu opened on a selected row act on the selection and say so in the same first line.
+- **The clipboard is a way out of the app.** Copy address of sender goes through `exportOut()` (outgoing.ts)
+  and is listed in `test-mail-grants.ts`; any later copy to the clipboard must do the same.
+- **Keyboard tips** (the "press e to Archive" hint after a mouse click on a keyed control) show at most once per
+  command a session and at most 5 a day per device (localStorage `bento-mail-keytips-day`), never after a touch
+  or a keyboard-activated click, and are off when Preferences ▸ Show keyboard tips is off
+  (`bento-mail-keytips`). Viewer state, never in the file. Controls say which command they run with `data-cmd`;
+  tooltips and tips read label and key from the command.
+
+## 2026-12-21 — bento/mail: swipe to triage, and what a touch screen gets (unreleased)
+
+- **A swipe runs a command, on the swiped row.** A completed swipe runs a command by id (`mail.archive`,
+  `mail.delete`, `mail.star`, or the keyless `mail.read-toggle`) with the mail view's target pinned to the swiped
+  conversation for that one run, never the open one, so undo, the toast and the cursor behave as for the key.
+  Other triage that lands later (snooze, reply later) joins by adding its command id to `SWIPE_CHOICES` in
+  `mail/src/swipe.ts`; a stored choice a build does not know falls back to that side's default.
+- **Touch and pen only; nothing runs before release.** Rows are `touch-action: pan-y`; 10px slop, then the angle
+  decides once (within 30 degrees of horizontal is a swipe, anything steeper is a scroll for good); a command runs
+  only on pointerup past 35% of the row (72 to 160px), or a flick past half that. pointercancel snaps back.
+- **The choice is viewer state.** `localStorage['bento-mail-swipe']` = `{ right, left }`, defaults Archive and
+  Delete, never in the file (like the time zone).
+- **Coarse pointers get 44px targets** (`@media (pointer: coarse)`, not a width): a phone's bar keeps Undo and
+  drops the shortcut sheet and Help buttons (About is in the File menu); a tablet upright (coarse, portrait, 800 to 1100px; held sideways it keeps the three panes)
+  shows the list and the reader, with the folders behind the list's back button. Desktop layouts are unchanged.
+
+## 2026-12-21 — bento/mail: the layout is viewer state, global, and the list measures its rows
+
+- **Where it lives.** The reading pane (right, bottom, off), density (comfortable, compact), preview lines (0, 1,
+  2) and the splitter's size are viewer preferences in localStorage under global keys (`bento-mail-reading-pane`,
+  `bento-mail-density`, `bento-mail-preview-lines`, `bento-mail-list-width`, `bento-mail-list-height`), never in
+  the document and never an undo step. Global, not per docId: a layout is how a person reads mail. `mail/src/layout.ts`
+  owns them; Preferences shows them live.
+- **The list assumes no row height.** Rows change height with density and preview lines, so anything that
+  needs one (the list's window growth today; a future virtual list) measures a drawn row (`rowHeight()`), never a
+  constant. Rows of one setting can still differ: with none or one preview line, a row with label chips is taller
+  and one with no text shorter. Two preview lines reserve both lines, so those rows are one height.
+- **A phone-width window (< 800px) ignores the reading-pane choice**: one pane at a time, as before. Off reuses
+  the same `data-pane` list/reader switch at any width.
+
+## 2026-12-21 — bento/mail: mutes and blocks are doc-level lists; a mute is a conversation, a block is an address (provisional; unreleased)
+
+- **Format (additive).** Two top-level lists: `mutes: [{ key, subject?, at? }]` and `blocks: [{ address, at? }]`.
+  Absent (every older file) reads as empty and is not a repair; bad entries are dropped and reported, a block's
+  address is stored trimmed and lower case, unknown fields ride along. An older build keeps both as unknown
+  top-level fields.
+- **A mute is a conversation, not a sender and not a rule.** Its key is the conversation's root Message-ID (the
+  first References entry of its oldest message, else that message's Message-ID). New mail is muted when its
+  Message-ID or any id it references is a key or belongs to a message already in a muted conversation, the same
+  reference-chain rule as thread.ts, never the subject; Trash and Spam never join. Muted new mail is filed in
+  Archive. Overlap: #1289 (notes) annotates conversations in `doc.threads`; a mute stays in `doc.mutes` so a file
+  without notes can still be muted, and if both land, `doc.threads` may carry a `muted` mirror only as a view,
+  never as the source.
+- **A block is an exact From address, without regard to case; never a display name.** It moves existing mail
+  from Inbox, Archive and user folders to Spam in one commit, and files new mail from it in Spam. A block wins
+  over a mute. Not spam moves a conversation back to the inbox and unblocks its senders. If #1246 (screener,
+  `doc.rules`) merges, a block should become the rule `{ match: { from: address }, action: { folder: 'spam' } }`,
+  with a pure, tested migration from `blocks` that keeps the old list readable; until then `rules` stays
+  reserved and untouched by this.
+- **Where it applies.** Every path that adds received mail to the file must file through `fileNew()` in
+  `mail/src/mute.ts` (today: .eml/.mbox import). A sync path (#1200) should call the same function.
+
+## 2026-12-21 — bento/mail: follow-up nudges (provisional; unreleased)
+
+- **Local and explainable.** `mail/src/nudges.ts` decides from the file alone: *waiting on them* is a conversation
+  whose newest message (drafts, Trash and Spam left out) is mine (filed in Sent, or from one of my addresses), to
+  someone other than me who is not a noreply-style address, at least 3 calendar days old; *waiting on me* is one
+  whose newest message is from a person, names me in To, asks something (a `?` or a few request phrases), is still
+  in the Inbox, has no Answered flag, and is at least 5 days old. Never past 30 days. Days are calendar days in the
+  viewer's zone. "Automated" is List-Id, List-Unsubscribe, Auto-Submitted other than `no`, Precedence
+  bulk/list/junk, or a noreply-style From; if `rules.ts` (claude/mail-screener) merges, these heuristics should
+  share one helper with its splits.
+- **On/off is a viewer preference** (localStorage `bento-mail-nudges`), not a mailbox setting: no format change for
+  how one person likes to read.
+- **Dismissals are in the file**, additively: `doc.nudges = { dismissed: [conversation key, ...] }`, the key being
+  the conversation's root Message-ID (first References entry of the oldest message held, else its Message-ID).
+  Absent stays absent; a non-object is dropped and a bad entry removed, both reported; unknown keys beside
+  `dismissed` ride along. **If #1289 (claude/mail-notes, `doc.threads` annotations keyed the same way) merges, the
+  dismissal should fold into that per-conversation record**, reading `doc.nudges.dismissed` on load for files
+  already written.
+- **Key `D` (Shift+D)** dismisses the nudge on the conversation under the cursor (mail view). `e` on a nudged
+  conversation with nothing in the Inbox (my own unanswered mail) dismisses instead of moving Sent mail to Archive.
+  `e` on a nudged *waiting on them* conversation that does have Inbox mail archives that mail and dismisses the
+  nudge in one undo step (otherwise the row stays at the top of the Inbox, looking unarchived). A conversation with
+  any list or machine mail in it (the same header test) is never *waiting on them*: a post to a mailing list waits
+  on no one.
+
+## 2026-12-22 — bento/mail: what the mail branches settle when they run together (provisional; unreleased)
+
+Where two of the entries above meet, this one says which holds.
+
+- **One field layer.** Snippets, signatures and Insert availability write to the composer's body only through
+  `mail/src/textfield.ts`, which has a plain-text and a formatted form. A feature that puts text in the body uses it, so
+  it works in both editors and the browser's own undo takes it back.
+- **Shared keys.** When several enabled commands hold one key, the one added last wins (`forKey` in commands.ts). `z` is
+  Undo send while a message is held, scheduled ones too, and Undo otherwise. ⌘Z follows the same order.
+- **Where new mail is filed.** One order, in `placeImport`: a block, then a mute, then the placement an import carries
+  (Gmail's labels) or the file's rules. A server's mail is a cache and is not moved by any of them.
+- **Dealt with means not nudged.** A conversation that is muted, snoozed, on Reply later, has a reminder of its own, or
+  comes from a sender screened out or still waiting is not nudged. A mute clears the snooze and the reminder. Nudged
+  rows float to the top of the split they belong to.
+- **Blocked or muted mail stays findable.** Muted conversations have their own list and are in Archive; blocked mail is in
+  Spam, and Blocked senders lists the addresses.
+- **One set of working hours.** Insert availability reads `workHours` from the file; 09:00 to 17:00, Monday to Friday, is
+  only the default. This replaces the fixed hours in the quick add entry.
+- **Calendar keys.** Arrows move the day cursor; PageUp and PageDown move a period; a view opens on the cursor's day.
+- **A key acts on what the list shows.** The cursor counts only while its conversation is in the list on screen.
+  A conversation opened by auto-advance is marked read without an undo step of its own.
+- **When the bar is too narrow** the meeting title shrinks first. On phones and tablets reader buttons fold into More, and
+  Save as moves to the File menu while the Save caret is hidden.
+- **What the person marks on a server's mail lasts as long as the window.** Snooze, reminders, Reply later and mute on
+  synced mail are not saved, as moves and flags are not; the message that confirms them says so, and Block says the
+  server does not know. A mute of synced mail stores the conversation's key and not its subject. An edit of a server's
+  draft is saved as a draft of the file's own.
+- **Save as new mailbox holds synced mail**, as `.eml` export does: the person chose those conversations. The copies get
+  ids of their own and name no account. This narrows "never written to the file" to files nobody asked it into.
+  Snoozes, reminders and Reply later marks stay with the owner.
+- **A mute covers a conversation merged by hand**, all of it. Unmerged, the half that holds the key stays muted.
+- **Rows for features that meet** are in `scripts/test-mail-together.ts` and `scripts/test-mail-together-browser.mjs`.
 
 ## 2026-12-21 — bento/form: the Results filter is view state; charts are app-local
 

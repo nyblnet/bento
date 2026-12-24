@@ -32,9 +32,9 @@ export function starterEvents(now: number, tz: string): CalEvent[] {
     }),
     ev(4, {
       title: 'Quarterly review', start: at(today + 2, '14:00'), dur: 'PT1H30M', location: 'Room 4',
-      organizer: { addr: 'ana@example.com', name: 'Ana Ruiz' },
+      organizer: { addr: 'ana@example.org', name: 'Ana Ruiz' },
       attendees: [
-        { addr: 'ana@example.com', name: 'Ana Ruiz', status: 'accepted' },
+        { addr: 'ana@example.org', name: 'Ana Ruiz', status: 'accepted' },
         { addr: 'bo@example.com', name: 'Bo Lindqvist', status: 'tentative' },
         { addr: 'chidi@example.com', name: 'Chidi Okafor', status: 'needs-action' },
       ],
