@@ -1256,6 +1256,10 @@ The version that came out of watching somebody use 0.2.0.
 - **A damaged or hostile edit cannot stop a workbook.** What arrives from others is
   checked as closely as a file, and one edit that makes no sense is left out
   without the ones after it.
+- **Large workbooks calculate faster.** The workbook is worked out once for each
+  change, and no longer once for the grid, once for each chart and once for the
+  region label. Many formulas that read one cell no longer take many times longer.
+- **Charts of a dataset follow a colleague's edit** at once.
 - **Hide and show rows and columns** from the same menu, on a phone too. Hidden rows
   are not printed, SUBTOTAL(109) leaves them out, and they go to Excel and come
   back, with groups. Two people hiding different rows both have their way.

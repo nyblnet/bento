@@ -3,7 +3,8 @@
 // The cells of any sheet of a workbook as a chart reads them: computed, with a table
 // placed on a spreadsheet read where it sits. Nothing is calculated until asked for.
 
-import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
+import { calculated, type Calculated } from './calc.ts'
+import { cellKey, workbookSources } from './cellformula.ts'
 import { canvasKey, canvasUsed } from './canvascell.ts'
 import { linkedColumns, seenColumns } from './seencolumns.ts'
 import type { CanvasSheet, DashDoc, Sheet, TableSheet } from './model.ts'
@@ -14,10 +15,10 @@ export interface SheetRead { sheet: Sheet; rd: CellReader; used: { rows: number;
 
 /** `shown`: the sheet on screen, which the grid has already calculated. */
 export function workbookReader(doc: DashDoc, shown: { id: string; value: (r: number, c: number) => unknown } | null): (id: string) => SheetRead | null {
-  let calc: ReturnType<typeof recalcWorkbook> | undefined
+  let calc: Calculated | undefined // (asked for cell by cell)
   let sources: ReturnType<typeof workbookSources> | undefined
   const src = () => (sources ??= workbookSources(doc, linkedColumns(doc)))
-  const values = (id: string) => (calc ??= recalcWorkbook(src(), doc.modified)).get(id)?.values
+  const values = (id: string) => (calc ??= calculated(doc)).get(id)?.values
   const memo = new Map<string, SheetRead | null>()
   const make = (id: string): SheetRead | null => {
     const sheet = doc.sheets.find((s) => s.id === id)

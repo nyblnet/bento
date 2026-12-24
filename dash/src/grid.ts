@@ -23,7 +23,7 @@ import { chartsOn } from './sheetchart.ts'
 import { formatValue, codeColor, alignFor, TYPE_LABEL, typeLabel, AGG_SHORT } from './format.ts'
 import { liveSheet, isDerived } from './derived.ts'
 import { computedColumns } from './links.ts'
-import { linkedColumns, needsWorkbook, seenColumns } from './seencolumns.ts'
+import { needsWorkbook, seenColumns } from './seencolumns.ts'
 import { workbookReader } from './sheetchartread.ts'
 import { isTemporal, readTemporal } from './datetime.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnType, Sheet, TableSheet } from './model.ts'
@@ -50,8 +50,7 @@ import { resizeColumn, autoFitWidth, hiddenSet, readFrozen, insertRowsAt } from 
 import { outlineOf, runAt, visibleFrom, spanShowing, planGroup, planUngroup, planToggle, planShowLevel, type Axis } from './outline.ts'
 import { OutlineBar, type BarAct } from './outlinebar.ts'
 import {
-  cellKey, isFormula, recalcWorkbook, spillExtent, translateCellFormula,
-  workbookSources,
+  cellKey, isFormula, spillExtent, translateCellFormula,
 } from './cellformula.ts'
 import { mountFind, type FindUI, type Hit } from './find.ts'
 import { coerceInput, enteredForm, enteredNumber, isTextFormat, DATE_PATTERN } from './cellprops.ts'
@@ -59,6 +58,7 @@ import { autoSumRange, dateStamp, fillHandleReach, timeStamp } from './excelkeys
 import { readEntryNumber } from './import.ts'
 import { derivedFor, withDerived, decorateKinds, kindEdit, kindName, parseDuration, formatDuration } from './fieldkinds.ts'
 import { viewerDecimal } from './format.ts'
+import { calculated, docChanged } from './calc.ts'
 import { cellFormulaProblem, formulaGivesTime } from './cellformula.ts'
 import { openLink, safeLink } from './hyperlink.ts'
 import { drawSparkline, sparkKey, type SparkSpec } from './sparkline.ts'
@@ -1639,7 +1639,7 @@ export class Grid {
     // Worked out too when a table this one is linked to has such cells.
     const doc = this.store.doc
     if (needsWorkbook(doc, s)) {
-      const all = recalcWorkbook(workbookSources(doc, (tb, fix, fixFor) => (tb.id === s.id && !fix ? this.computed : linkedColumns(doc)(tb, fix, fixFor))), doc.modified)
+      const all = calculated(doc)
       this.cellValues = this.hasCellFormulas() ? all.get(s.id)?.values ?? EMPTY_CELLS : EMPTY_CELLS
       // …and the columns again, with those and with the cells corrected by hand: the footer,
       // sorting, filtering and every chart read them from here.
@@ -2338,6 +2338,7 @@ export class Grid {
    * it, and the selection is already where they want it.
    */
   linesMoved(s: { sheet: string; axis: 'row' | 'col'; at: number; count: number }, own = false): void {
+    docChanged(this.store.doc)
     this.cvDirty = true
     const { axis, at, count } = s, row = axis === 'row'
     const m = shiftReader(s.sheet, axis, at, count, sheetNames(this.store.doc.sheets))
@@ -3573,7 +3574,7 @@ export class Grid {
     // 100-row spill would otherwise paint 40 rows and stop, with no sign
     // that the rest of the answer exists.
     const rc = canvasHasFormulas(s)
-      ? recalcWorkbook(workbookSources(this.store.doc, linkedColumns(this.store.doc)), this.store.doc.modified).get(s.id)
+      ? calculated(this.store.doc).get(s.id)
       : undefined
     this.cellValues = rc?.values ?? EMPTY_CELLS
     this.cellLinks = rc?.links ?? EMPTY_LINKS

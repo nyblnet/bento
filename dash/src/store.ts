@@ -29,6 +29,7 @@
 // means rewriting the store.
 
 import { revertThread } from './commentparts.ts'
+import { docChanged } from './edition.ts'
 import { applyCanvasShift, type CanvasShift } from './gridshift.ts'
 import { t } from './i18n.ts'
 import { applySheetProps } from './rowcol.ts'
@@ -1084,6 +1085,7 @@ export class Store {
 
   constructor(doc: DashDoc) {
     this.doc = doc
+    docChanged(doc)
   }
 
   on(ev: StoreEvent, fn: Listener): () => void {
@@ -1123,6 +1125,7 @@ export class Store {
    */
   changedRemotely(touched: Touched = { all: true }): void {
     this.doc.modified = new Date().toISOString()
+    docChanged(this.doc)
     this.lastTouched = touched
     // NOT a barrier reset: somebody else's edit is not the reader's last
     // action, exactly as it is not an entry in their undo history.
@@ -1199,6 +1202,9 @@ export class Store {
     return out
   }
 
+  /** What live editing has to add to an edit (a cell somebody typed in a row that is back) is
+   *  in the document before anybody draws or calculates it. */
+  private settled(): void { try { this.runAfter() } finally { docChanged(this.doc) } }
   private runAfter(): void {
     for (const fn of this.appliedHooks) fn()
   }
@@ -1226,7 +1232,7 @@ export class Store {
     this.viewBarrier = false
     this.inDocChange++
     try {
-      this.runAfter() // (first: what live editing adds to an edit is drawn and calculated with it)
+      this.settled()
       this.emit('doc')
     } finally { this.inDocChange-- }
   }
@@ -1272,7 +1278,7 @@ export class Store {
     this.viewBarrier = false
     this.inDocChange++
     try {
-      this.runAfter() // (first: what live editing adds to an edit is drawn and calculated with it)
+      this.settled()
       this.emit('doc')
     } finally { this.inDocChange-- }
     clearTimeout(this.runTimer)
@@ -1356,6 +1362,7 @@ export class Store {
   touch(): void {
     this.revision++
     this.doc.modified = new Date().toISOString()
+    docChanged(this.doc)
   }
 
   private push(e: Entry): void {
@@ -1388,7 +1395,7 @@ export class Store {
     this.lastTouched = touched
     this.inDocChange++
     try {
-      this.runAfter() // (first: what live editing adds to an edit is drawn and calculated with it)
+      this.settled()
       this.emit('doc')
     } finally { this.inDocChange-- }
     return { inverse, touched, bytes, mark: this.lineKeeper?.mark() }
@@ -1451,6 +1458,7 @@ export class Store {
     this.order = {}
     this.viewBarrier = false
     this.lastTouched = { all: true }
+    docChanged(next)
     this.emit('doc')
     this.emit('view')
   }

@@ -85,6 +85,7 @@ export const ENTRIES = [
   { rig: 'test-dash-people.ts', tier: 'fast', why: 'dash with every kind of edit at random, one person with undo and several with files, snapshots and a pretend relay; formulas, tabs, datasets, comments; node only (about 20 s)' },
   { rig: 'test-dash-hostile.ts', tier: 'fast', why: 'dash hears wrong edits, snapshots and saved states, one and hundreds; node only (about 6 s)' },
   { rig: 'test-dash-lines-exact.ts', tier: 'fast', why: 'dash inserts and deletes one after another, every range against a plain positional model; node only (about 2 s)' },
+  { rig: 'test-dash-calc.ts', tier: 'fast', why: 'dash one calculation of a workbook for all that show it, kept until it changes by any route, and its cost; node only (about 5 s)' },
   { rig: 'test-dash-hide.ts', tier: 'fast', why: 'dash rows and columns hidden, shown, frozen, on paper and through .xlsx, and the step from Excel\'s kept value to dash\'s; node only (under 1 s)' },
   { rig: 'test-dash-panes-browser.mjs', tier: 'full', why: 'drives the built app (about 20 s here): frozen panes and hidden rows measured on the screen, selecting by row number, the sign on a large .xlsx. The rules are fast rows in test-dash-hide.ts' },
   { rig: 'test-dash-lines-browser.mjs', tier: 'full', why: 'drives two windows of the built app with real keys (about 45 s here), and after every step each formula on screen against a calculation from nothing. The rules are fast rows in test-dash-lines.ts' },

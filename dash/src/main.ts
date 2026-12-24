@@ -89,7 +89,8 @@ import {
   promoteRange, flattenToSpreadsheet, describeBox, detectHeader, trimBox, currentRegion,
   type CellBox, type CanvasView, type PromoteFinding,
 } from './promote.ts'
-import { cellKey, isFormula, recalcWorkbook, workbookSources } from './cellformula.ts'
+import { calculated, editionOf } from './calc.ts'
+import { cellKey, isFormula } from './cellformula.ts'
 import { Store, type Patch, setColumnType } from './store.ts'
 import { starterDoc } from './starter.ts'
 import { asNamed, inferComputedType, retypePatch } from './computedtype.ts'
@@ -593,9 +594,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   const seenMemo = new Map<string, { rev: number; shown: unknown; v: Map<string, unknown[]> }>()
   const seenColumns = (sheet: TableSheet): Map<string, unknown[]> => {
     const shown = sheet.id === grid.showingId() ? grid.computed as Map<string, unknown[]> : undefined, had = seenMemo.get(sheet.id)
-    if (had && had.rev === store.revision && had.shown === shown) return had.v
+    if (had && had.rev === editionOf(store.doc) && had.shown === shown) return had.v
     const v = shown ?? columnsSeen(store.doc, sheet)
-    seenMemo.set(sheet.id, { rev: store.revision, shown, v })
+    seenMemo.set(sheet.id, { rev: editionOf(store.doc), shown, v })
     return v
   }
 
@@ -722,14 +723,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         // columns for its cell formulas. A workbook with a 100k-row dataset in it
         // would pay that scan to re-letter a label.
         const live = Object.keys(cv.cells).some((k) => isFormula(cv.cells[k]?.f))
-        return (rc = !live ? undefined : recalcWorkbook(
-          // The dataset on screen supplies its computed columns, so
-          // `=Sales!C2` into a calculated column promotes as its number. The
-          // other sheets' are a cache this build does not have — the same gap
-          // `Grid.cvRefresh` documents, and the same one call site.
-          workbookSources(store.doc, (tb) => (tb.id === grid.showingId() ? grid.computed : undefined)),
-          store.doc.modified,
-        ).get(cv.id))
+        return (rc = !live ? undefined : calculated(store.doc).get(cv.id))
       }
       cvValues = {
         id: cv.id, values: lazyMap(() => compute()?.values ?? new Map()),
@@ -2458,10 +2452,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // four cells.
     const live = !!s.cells && Object.keys(s.cells).some((k) => isFormula(s.cells![k]?.f))
     const results = live
-      ? recalcWorkbook(
-        workbookSources(store.doc, (tb) => (tb.id === grid.showingId() ? grid.computed : undefined)),
-        store.doc.modified,
-      ).get(s.id)?.values ?? new Map<string, unknown>()
+      ? calculated(store.doc).get(s.id)?.values ?? new Map<string, unknown>()
       : new Map<string, unknown>()
     const rows: ClipCell[][] = []
     for (let r = b.top; r <= b.bottom; r++) {

@@ -1529,8 +1529,9 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     const order: string[] = []
     const sparks = new Map<string, SparkSpec>(), arrays = new Set<string>()
     const live = new Map<string, SpillClaim>()
-    while (queue.length) {
-      const k = queue.shift()!
+    // (by a number that goes up: `shift` moves everything behind it, 100,000 times 100,000)
+    for (let at = 0; at < queue.length; at++) {
+      const k = queue[at]
       const next = (): void => {
         for (const d of feeds.get(k) ?? []) {
           const rem = (left.get(d) ?? 1) - 1

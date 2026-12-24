@@ -5,7 +5,8 @@
 // rollups, cells corrected by hand, and cells with a formula of their own, which are kept
 // beside the columns and need the whole workbook to be worked out.
 
-import { cellKey, recalcWorkbook, workbookSources, type ColumnsOf } from './cellformula.ts'
+import { calculated } from './calc.ts'
+import { cellKey } from './cellformula.ts'
 import { hasOwnFormulas, type Cell, type Fix, type Vec } from './formula.ts'
 import { computedColumns } from './links.ts'
 import type { DashDoc, TableSheet } from './model.ts'
@@ -22,9 +23,7 @@ export const fixesFrom = (doc: DashDoc, all: ReadonlyMap<string, { values: Reado
   return t && r && hasOwnFormulas(t) ? fixFrom(t, r.values) : undefined
 }
 
-/** What `workbookSources` is given for the columns no formula makes. */
-export const linkedColumns = (doc: DashDoc): ColumnsOf => (t, fix, fixFor) =>
-  (t.columns.some((c) => c.kind) ? computedColumns(doc, t, fix, fixFor) : undefined)
+export { linkedColumns } from './linkedcols.ts'
 
 /** Does showing `t` need the workbook worked out: has it such cells, or a table it is linked to? */
 export const needsWorkbook = (doc: DashDoc, t: TableSheet): boolean =>
@@ -33,6 +32,6 @@ export const needsWorkbook = (doc: DashDoc, t: TableSheet): boolean =>
 /** `all`: the workbook, when it has been worked out already. */
 export function seenColumns(doc: DashDoc, t: TableSheet, all?: ReadonlyMap<string, { values: ReadonlyMap<string, unknown> }>): Map<string, Vec> {
   if (!needsWorkbook(doc, t)) return computedColumns(doc, t)
-  const got = all ?? recalcWorkbook(workbookSources(doc, linkedColumns(doc)), doc.modified), fixFor = fixesFrom(doc, got)
+  const got = all ?? calculated(doc), fixFor = fixesFrom(doc, got)
   return computedColumns(doc, t, fixFor(t.id), fixFor)
 }

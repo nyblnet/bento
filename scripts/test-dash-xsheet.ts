@@ -333,7 +333,9 @@ console.log('\nthe dataset grid actually recalculates through the workbook')
   // one week, which is why it gets its own check rather than a comment.
   const grid = readFileSync(new URL('../dash/src/grid.ts', import.meta.url), 'utf8')
   // (once for a spreadsheet and once for a dataset; test-dash-excelresults-browser.mjs types one)
-  ok(grid.split('recalcWorkbook(workbookSources(').length === 3 && !grid.includes('recalcCells('),
+  // (`calculated`, calc.ts, is that recalculation, kept until the workbook changes)
+  const calc = readFileSync(new URL('../dash/src/calc.ts', import.meta.url), 'utf8')
+  ok(grid.split(/\bcalculated\((?:this\.store\.)?doc\)/).length === 3 && calc.includes('recalcWorkbook(workbookSources(') && !grid.includes('recalcCells('),
     'grid.ts recalculates the dataset kind through the workbook, so a cross-sheet reference resolves on screen')
   ok(!/\brecalcCells\(/.test(grid),
     'and the one-sheet recalc is gone from it entirely — leaving it is how the two kinds drift apart again')

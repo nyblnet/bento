@@ -1257,6 +1257,11 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-hide.ts
 
+    - name: dash — one calculation for everything on screen, and never an old one
+      # Kept until the workbook changes, by whatever route; complete before anybody draws it.
+      shell: bento-step {0}
+      run: node scripts/test-dash-calc.ts
+
     - name: dash — everything that holds an address moves with its cells
       # Each field of the one list, on rows and columns, undone exactly; and no
       # field of a sheet is missing from the list.

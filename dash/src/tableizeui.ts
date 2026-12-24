@@ -19,7 +19,7 @@ import { t } from './i18n.ts'
 import { openDialog } from './dialog.ts'
 import { parseRange, parseRef } from './a1.ts'
 import { mintSheetId } from './tabs.ts'
-import { recalcWorkbook, workbookSources } from './cellformula.ts'
+import { calculated } from './calc.ts'
 import { currentRegion, describeBox, detectHeader, trimBox, type CanvasView, type CellBox, type PromoteFinding } from './promote.ts'
 import { newTableName, placedHit, placedList } from './placedgrid.ts'
 import { convertToRange, formatAsTable, type TableizeRefusal } from './tableize.ts'
@@ -50,7 +50,7 @@ export function refusalText(code: TableizeRefusal, cells: string[] = []): string
 /** The grid's cells with what its formulas compute, as promote.ts reads them. */
 function viewOf(doc: DashDoc, cv: CanvasSheet): CanvasView {
   const live = Object.values(cv.cells).some((c) => typeof c?.f === 'string')
-  return { cells: cv.cells, computed: live ? recalcWorkbook(workbookSources(doc)).get(cv.id)?.values : new Map() }
+  return { cells: cv.cells, computed: live ? calculated(doc).get(cv.id)?.values : new Map() }
 }
 
 /**
