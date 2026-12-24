@@ -23132,7 +23132,8 @@ of them. This replaces "Tabs of one browser follow each other" (2026-12-22), whi
 - **A tab that is presenting ends its show**, for the audience too. **Reset access** stops the other tabs, which hold the old
   keys; the new ones are not sent to them, so the tab where it was pressed is the one to save.
 - **`collab.on` is the one switch.** An app keeps no flag beside it, and follows with `session.onSharing`. The known limit in bento/talk's
-  entry above is gone. A tab that is off because of the file loaded in it, and not because someone pressed Stop, tells nobody (`switchOff`).
+  entry above is gone. `stopSharing` is for a person's Stop and tells the other tabs; code that
+  only follows the switch uses `switchOff`, which does not.
 - **Versions up to slides 1.3.2 ignore the message**: such a tab stays live, and can save the file switched on. It cannot undo a
   stop in a newer tab. **With no tab left open** after a stop that was not saved, the file goes live as it says. bento/dash has its own copy of the session and does not follow yet.
 

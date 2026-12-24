@@ -17,7 +17,7 @@
 //     the owner opens it, is told it is not live, and one press brings them
 //     back with everything written since.
 //  3. stopping: this tab leaves and its file stays off; and when the switch is
-//     turned off from outside (the kernel, for another tab), the tab lets go.
+//     turned off without a Stop, the tab lets go and tells no other tab.
 //  4. a view-only copy still follows and still cannot write.
 //  5. the line by the composer says who can see what is written: only you,
 //     until the chat is first shared; nobody else, once it was stopped;
@@ -169,7 +169,7 @@ try {
     await goLive(a)
     const other = await open(ana, await save(a))
     await live(other)
-    // the switch, then 'doc': as when another file is loaded over this one
+    // the switch alone, then 'doc': nobody pressed Stop
     await a.evaluate(() => { window.bento.doc.collab.on = false; window.bento.post('after the switch was turned off') })
     await a.waitForTimeout(400)
     ok((await sharing(a)).live === 'off' && docOf(await save(a)).collab.on === false, `a tab whose switch is turned off from outside lets go of the relay (${J(await sharing(a))})`)
@@ -416,9 +416,28 @@ try {
     {
       const f = await savedChat(plain), p = await open(ana, f), q = await open(ana, f)
       await dialog(p, 'ok')
+      await p.evaluate(() => { delete window.__wrote })
       await goLive(q); await stop(q)
-      await p.waitForTimeout(1900)
-      ok((await sharing(p)).on === false && (await sharing(q)).on === false, `and so it does when both were pressed in another tab (${J([await sharing(p), await sharing(q)])})`)
+      const early = await p.evaluate(() => !!window.__wrote)
+      await p.waitForFunction(() => window.__wrote, null, { timeout: 4000 }).catch(() => {})
+      await p.waitForTimeout(400)
+      ok(!early && await p.evaluate(() => !!window.__wrote) && (await sharing(p)).on === false && (await sharing(q)).on === false, `and so it does when both were pressed in another tab (${J([await sharing(p), await sharing(q)])})`)
+      await p.close(); await q.close()
+    }
+    {
+      // q is live because its file says so; nobody chose that, so p, off, stays off
+      const f = await savedChat(plain), was = await open(ana, f)
+      await goLive(was)
+      const on = docOf(await was.evaluate(() => window.bento.serialize()))
+      await was.close()
+      const p = await open(ana, f), q = await open(ana, withDoc(on)), before = [await live(q), (await sharing(p)).on]
+      await p.evaluate(() => { delete window.__wrote })
+      await dialog(p, 'ok'); await stop(q)
+      const early = await p.evaluate(() => !!window.__wrote)
+      await p.waitForFunction(() => window.__wrote, null, { timeout: 4000 }).catch(() => {})
+      await p.waitForTimeout(400)
+      const s = await p.evaluate(() => document.getElementById('tkStatus').textContent)
+      ok(J(before) === '[true,false]' && !early && await p.evaluate(() => !!window.__wrote) && (await sharing(p)).on === false && (await sharing(q)).on === false && !/live now/i.test(s), `a Stop in another tab stands when this one was off already (${J([await sharing(p), await sharing(q), s])})`)
       await p.close(); await q.close()
     }
 
