@@ -120,7 +120,7 @@
 // `setSheetProps` refuses `undefined` on purpose — and the CRDT must be able
 // to.)
 
-import { mapNames, mapRefs, renameSheetRefs, sheetQualifiers } from '../a1.ts'
+import { formatRef, mapNames, mapRefs, renameSheetRefs, sheetQualifiers } from '../a1.ts'
 import { CELL_FIELDS, SHEET_FIELDS, fieldOf, formulaKey, readField, writeField, type ColumnNames, type SheetNames } from '../addresses.ts'
 import { judgePlacements } from '../placement.ts'
 import { columnWords, formulaNames, tableWord } from '../colnames.ts'
@@ -3123,6 +3123,7 @@ export class DashSync {
       this.drainPending(doc, node)
     }
     if (gone.length) {
+      this.takenIn(sheet!, 'row', (rid) => gone.includes(rid))
       dropRowOverrides(doc, sheet!, gone)
       applyPatch(doc, { op: 'deleteRows', sheet: op.sh, rids: gone })
     }
@@ -3462,6 +3463,7 @@ export class DashSync {
       for (const k of Object.keys(this.stash[node] ?? {})) if (isCvKey(k)) delete this.stash[node][k]
       if (src.kind !== 'canvas') this.wait(node, later)
       if (at >= 0) {
+        if (doc.sheets[at].kind === 'table' && src.kind === 'canvas') this.takenIn(doc.sheets[at] as TableSheet, 'range', () => true, src)
         this.stashNode(doc.sheets[at] as unknown as Record<string, unknown>, node)
         this.stashMembers(doc.sheets[at])
         doc.sheets.splice(at, 1)
@@ -3575,6 +3577,7 @@ export class DashSync {
         const colId = nodeTail(node)
         const col = sheet?.columns.find((c) => c.id === colId)
         if (sheet && col) {
+          this.takenIn(sheet, 'col', (_, c) => c === colId)
           this.stashNode(col as unknown as Record<string, unknown>, node)
           this.killColumn(doc, sheet, colId)
         }
@@ -3946,6 +3949,7 @@ export class DashSync {
       const n = shNode(rs.id), i = doc.sheets.findIndex((s) => s.id === rs.id)
       // (put in again as another kind of sheet: that one takes the place of ours)
       if (i >= 0 && (doc.sheets[i].kind === rs.kind || !rebirths.includes(n))) continue
+      if (i >= 0 && doc.sheets[i].kind === 'table' && rs.kind === 'canvas') this.takenIn(doc.sheets[i] as TableSheet, 'range', () => true, rs)
       if (i >= 0) { if (doc.sheets[i].kind === 'canvas') this.wait(n, this.since(doc.sheets[i] as CanvasSheet, this.births[n])); this.stashNode(doc.sheets[i] as unknown as Record<string, unknown>, n); this.stashMembers(doc.sheets[i]); doc.sheets.splice(i, 1) }
       doc.sheets.push(clone(rs))
       if (i >= 0) this.replayStash(doc.sheets[doc.sheets.length - 1] as unknown as Record<string, unknown>, n, this.births[n]) // (what was set on it since)
@@ -4636,7 +4640,7 @@ export class DashSync {
   /** Called with every insert or delete made on screen; `own`: by this person. */
   onLines?: (s: { sheet: string; axis: AxisName; at: number; count: number }, own: boolean) => void
   /** …and with what this person typed not long ago in a line, or a sheet, that is deleted */
-  onTaken?: (s: { sheet: string; axis: AxisName | 'sheet'; at: number; said: string[] }) => void
+  onTaken?: (s: { sheet: string; axis: AxisName | 'sheet' | 'range'; at: number; said: string[] }) => void
   /** cells written here, and when */
   private typed = new Map<string, number>()
 
@@ -4773,9 +4777,11 @@ export class DashSync {
       case 'ovr': {
         const { sh, m } = o, at = (k: string): [string, string] => [rowNode(sh, Number(k.slice(k.indexOf(':') + 1))), oKey(k.slice(0, k.indexOf(':')))]
         const keys = o.keys
+        this.remember(o)
         o = { ...o, v: o.v.map((v, i) => say(...at(keys[i]), v, !!(m[i] & 1)) as CellOverride | null) }
         break
       }
+      case 'cell': this.remember(o); break
       case 'cvc': {
         const { sh, m, keys } = o
         this.remember(o)
@@ -4808,8 +4814,10 @@ export class DashSync {
     const named = o.op === 'lin' ? (typeof o.after === 'string' ? [splitId(o.after)[0]] : []).concat((o.beside ?? []).flatMap(([id]) => (typeof id === 'string' ? [splitId(id)[0]] : []))) : [...blocksIn(o)].filter((b) => this.blocks.has(b))
     return named.length ? { ...o, b: named } : o
   }
-  private remember(o: CvCellOp): void {
-    const now = Date.now()
+  private remember(o: CvCellOp | CellOp | OvrOp): void {
+    const now = Date.now(), cells = o.op === 'cvc' ? null : o.op === 'cell' ? o.rids.map((r, i) => [`${o.col}:${r}`, o.v[i]] as const) : o.keys.map((k, i) => [k, o.v[i]?.f ?? o.v[i]?.v] as const)
+    if (cells) for (const [k, v] of cells.slice(0, 50)) if (v !== undefined && v !== null) { const at = `${o.sh} \u0004${k}`; this.typed.delete(at); this.typed.set(at, now) }
+    if (o.op === 'cvc')
     for (let i = 0; i < Math.min(o.keys.length, 50); i++) if (o.v[i]?.v !== undefined || o.v[i]?.f !== undefined) { this.typed.delete(`${o.sh} ${o.keys[i]}`); this.typed.set(`${o.sh} ${o.keys[i]}`, now) }
     for (const k of this.typed.keys()) { if (this.typed.size <= 200) break; this.typed.delete(k) }
   }
@@ -5025,8 +5033,24 @@ export class DashSync {
     if (said.length) this.onTaken({ sheet: sh, axis, at, said })
   }
 
+  /** …and in a dataset: what goes with these rows or columns, or is not in the spreadsheet that somebody made of it (`now`). */
+  private takenIn(t: TableSheet, axis: 'row' | 'col' | 'sheet' | 'range', gone: (rid: number, col: string) => boolean, now?: CanvasSheet): void {
+    if (!this.onTaken || !this.typed.size) return
+    const said: string[] = [], when = Date.now(), rids = rleExpand(t.rids)
+    for (const [k, at] of this.typed) {
+      const m = k.startsWith(`${t.id} \u0004`) ? k.slice(t.id.length + 2) : '', i = m.lastIndexOf(':'), col = m.slice(0, i), rid = Number(m.slice(i + 1))
+      if (i < 0 || when - at > 120_000 || !gone(rid, col)) continue
+      const node = rowNode(t.id, rid), c = t.cells?.[m], r = rids.indexOf(rid), v = c?.f ?? c?.v ?? (t.data[col] && r >= 0 ? readCell(t.data[col], r) : undefined)
+      if (v === undefined || v === null || v === '' || (this.reg(node, vKey(col))?.[1] !== this.actor && this.reg(node, oKey(col))?.[1] !== this.actor)) continue
+      if (now) { const there = now.cells[formatRef({ row: r + 1, col: t.columns.findIndex((x) => x.id === col), absRow: false, absCol: false })]; if (there && (c?.f !== undefined ? there.f !== undefined : String(there.v) === String(v))) continue }
+      said.push(String(v).slice(0, 80))
+      this.typed.delete(k)
+    }
+    if (said.length) this.onTaken({ sheet: t.id, axis, at: 0, said })
+  }
   private takenSheet(sh: string): void {
     if (!this.onTaken || !this.typed.size) return
+    if (this.attic[sh]?.kind === 'table') { this.takenIn(this.attic[sh] as TableSheet, 'sheet', () => true); return }
     const s = this.attic[sh], cx = this.cx(), said: string[] = [], now = Date.now()
     for (const [k, when] of this.typed) {
       if (k.slice(0, k.indexOf(' ')) !== sh) continue
@@ -5271,6 +5295,7 @@ export class DashSync {
    * would go that a table somebody has made since stands on.
    */
   private beside_(doc: DashDoc, patches: Patch[], m: Mark): Patch[] | null {
+    this.typedBack.clear()
     if (m.of !== this || !Object.keys(this.vv).some((a) => a !== this.actor)) return patches
     const late = (r: Reg | undefined): boolean => !!r && r[1] !== this.actor && r[1] !== m.actor && regNewer(r, [m.l, m.actor])
     /** the rows and columns of a dataset, as they were when each patch was made and as they are by now */
@@ -5294,7 +5319,7 @@ export class DashSync {
     }
     const news = new Set<string>(), out: Patch[] = []
     for (let p of patches) {
-      if (p.op === 'setSheet') news.add(p.id)
+      if (p.op === 'setSheet') { news.add(p.id); if (p.sheet?.kind === 'table') p = { ...p, sheet: this.withTypedOn(p.sheet as TableSheet) } }
       const id = (p as { sheet?: unknown }).sheet, t = typeof id === 'string' && !news.has(id) ? table(id) : null
       if (p.op === 'reorderSheets' && m.names) {
         const order = moved(p.order, m.names.filter(([, , gone]) => !gone).map(([x]) => x), doc.sheets.map((s) => s.id), shNode)
@@ -5318,6 +5343,7 @@ export class DashSync {
           at[i] = n
           t.rows.splice(n, 0, q.rids[i])
         }
+        p = this.withTyped(p, t.cols)
         p.rids.map((rid, i) => [q.at?.[i] ?? t.then.length, rid]).sort((x, y) => x[0] - y[0]).forEach(([n, rid]) => t.then.splice(n, 0, rid))
         p = { ...p, at, ...(p.overrides ? { overrides: Object.fromEntries(Object.entries(p.overrides).filter(([k]) => t.cols.includes(k.slice(0, k.indexOf(':'))))) } : {}) }
       } else if (t && p.op === 'deleteRows') {
@@ -5333,6 +5359,7 @@ export class DashSync {
         t.was.splice(p.at ?? t.was.length, 0, p.column.id)
         t.cols.splice(at, 0, p.column.id)
         p = { ...p, at, ...(same || !p.data ? {} : { data: alignColumnData(p.data, t.then, t.rows) }), ...(p.overrides ? { overrides: Object.fromEntries(stay) } : {}), ...(away.rids.length || Object.keys(away.cells).length ? { away } : {}) }
+        p = this.withTypedIn(p, t.rows)
       } else if (t && p.op === 'removeColumn') {
         const c = p.col
         t.cols = t.cols.filter((x) => x !== c)
@@ -5344,11 +5371,52 @@ export class DashSync {
         const col = [...out].reverse().find((x) => x.op === 'addColumn' && x.sheet === q.sheet) as Extract<Patch, { op: 'addColumn' }> | undefined
         if (col && Object.keys(cells).length) out[out.indexOf(col)] = { ...col, away: { rids: col.away?.rids ?? [], v: col.away?.v ?? [], cells: { ...col.away?.cells, ...cells } } }
         if (!on.some((x) => x)) continue
-        p = { ...p, keys: p.keys.filter((_, i) => on[i]), v: p.v.filter((_, i) => on[i]) }
+        const typed = (k: string, c: CellOverride | null | undefined): CellOverride | null | undefined => { const x = this.typedBack.get(`${q.sheet} ${k}`); return x ? ovMerge(c ?? undefined, x[0], x[1]) : c }
+        p = { ...p, keys: p.keys.filter((_, i) => on[i]), v: p.v.map((c, i) => typed(q.keys[i], c)).filter((_, i) => on[i]) }
       }
       out.push(p)
     }
     return out
+  }
+  /** (by `<sheet> <column>:<row>`: the correction, and which halves of it) */
+  private typedBack = new Map<string, [CellOverride | null, number]>()
+  // What a colleague typed in a row, a column or a dataset while it was gone goes back with it.
+  private withTyped(p: Extract<Patch, { op: 'insertRows' }>, cols: string[]): Extract<Patch, { op: 'insertRows' }> {
+    const values: Record<string, unknown[]> = { ...p.values }, over: Record<string, CellOverride> = { ...p.overrides }
+    p.rids.forEach((rid, i) => {
+      const n = rowNode(p.sheet, rid)
+      for (const [k, e] of Object.entries(this.stash[n] ?? {})) {
+        const col = keyCol(k), r = this.reg(n, k)
+        if (!cols.includes(col) || !r || r[1] === this.actor || cmpReg(e.r, r) !== 0) continue
+        if (isVKey(k)) { const l = (values[col] ?? p.rids.map(() => null)).slice(); l[i] = e.v ?? null; values[col] = l; continue }
+        const at = `${col}:${rid}`, c = ovMerge(over[at], e.v ? this.cx().decCell(e.v as CellOverride, p.sheet).cell : null, oHalf(k))
+        if (c) over[at] = c; else delete over[at]
+        this.typedBack.set(`${p.sheet} ${at}`, [c, (this.typedBack.get(`${p.sheet} ${at}`)?.[1] ?? 0) | oHalf(k)])
+      }
+    })
+    return { ...p, values, ...(Object.keys(over).length ? { overrides: over } : {}) }
+  }
+  private withTypedIn(p: Extract<Patch, { op: 'addColumn' }>, rows: number[]): Extract<Patch, { op: 'addColumn' }> {
+    const late = this.pending[colNode(p.sheet, p.column.id)]
+    if (!late?.length) return p
+    const sheet = { id: p.sheet, name: '', kind: 'table', columns: [p.column], rids: rleCompress(rows), nextRid: 0, steps: [], data: p.data ? { [p.column.id]: p.data } : {}, cells: p.overrides ?? {} } as unknown as TableSheet, to = this.typedOn(sheet, late)
+    return { ...p, ...(p.data ? { data: to.data[p.column.id] } : {}), ...(Object.keys(to.cells ?? {}).length ? { overrides: to.cells } : {}) }
+  }
+  private withTypedOn(s: TableSheet): TableSheet { const late = this.pending[shNode(s.id)]; return late?.length ? this.typedOn(s, late) : s }
+  private typedOn(s: TableSheet, late: readonly Op[]): TableSheet {
+    const to = clone(s), doc = { sheets: [to] } as unknown as DashDoc
+    for (const o of late) {
+      if (o.a === this.actor) continue
+      if (o.op === 'cell' && to.data[o.col]) { const on = o.rids.flatMap((r, i) => (rleHas(to.rids, r) ? [i] : [])); if (on.length) applyPatch(doc, { op: 'setCells', sheet: s.id, col: o.col, rids: on.map((i) => o.rids[i]), v: on.map((i) => clone(o.v[i] ?? null)) }) }
+      else if (o.op === 'ovr') o.keys.forEach((k, i) => {
+        const col = k.slice(0, k.indexOf(':'))
+        if (!to.columns.some((c) => c.id === col) || !rleHas(to.rids, Number(k.slice(col.length + 1)))) return
+        const c = ovMerge(to.cells?.[k], o.v[i] ? this.cx().decCell(o.v[i]!, s.id).cell : null, o.m[i])
+        applyPatch(doc, { op: 'setOverrides', sheet: s.id, keys: [k], v: [c], dropEmpty: true })
+        this.typedBack.set(`${s.id} ${k}`, [c, (this.typedBack.get(`${s.id} ${k}`)?.[1] ?? 0) | o.m[i]])
+      })
+    }
+    return to
   }
   private keptNow: Kept[] = []
   /** how many cells of this step have no place any more? */
@@ -5413,7 +5481,7 @@ export class DashSync {
           const t = tableOf(doc, p.sheet)
           p.keys.forEach((k, i) => {
             if (each && !(t && rleHas(t.rids, Number(k.slice(k.indexOf(':') + 1))) && t.columns.some((c) => c.id === k.slice(0, k.indexOf(':'))))) { kept++; return }
-            const col = k.slice(0, k.indexOf(':')), x = halves(cur[k], p.v[i] ?? null, ovMask(cur[k], p.v[i] ?? null), rowNode(p.sheet, Number(k.slice(col.length + 1))), [oKey(col), oPKey(col)], ovMerge)
+            const col = k.slice(0, k.indexOf(':')), mask = ovMask(cur[k], p.v[i] ?? null) & ~(this.typedBack.get(`${p.sheet} ${k}`)?.[1] ?? 0), x = halves(cur[k], p.v[i] ?? null, mask, rowNode(p.sheet, Number(k.slice(col.length + 1))), [oKey(col), oPKey(col)], ovMerge)
             if (x !== undefined) { keys.push(k); v.push(x) }
           })
           if (keys.length) out.push({ ...p, keys, v })
@@ -5438,7 +5506,9 @@ export class DashSync {
           const all = 'names' in p.props || !!p.drop?.includes('names'), cur = (doc.names ?? {}) as Record<string, unknown>
           if (all) for (const k of new Set([...Object.keys(cur), ...Object.keys(names ?? {})])) {
             const mine = Object.hasOwn(names ?? {}, k) ? names![k] : undefined, now = Object.hasOwn(cur, k) ? cur[k] : undefined
-            if (JSON.stringify(mine) === JSON.stringify(now) || !ask(DOC_NODE, `names.${k}`)) continue
+            // (the step wrote the whole table: what somebody else made of a name it did not touch stays, also at the same moment)
+            const r = this.reg(DOC_NODE, `names.${k}`)
+            if (JSON.stringify(mine) === JSON.stringify(now) || (!ask(DOC_NODE, `names.${k}`) && (!r || r[1] === this.actor || r[1] === m.actor))) continue
             names = { ...names }
             if (now === undefined) delete names[k]; else names[k] = now
           }

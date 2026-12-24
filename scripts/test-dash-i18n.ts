@@ -192,10 +192,11 @@ const INDIRECT: Array<{ arg: string; file: string; name: string; pick: 'values' 
   // The column header renders the SAME table panels.ts wraps in t(); it used to
   // render it raw, so the type chip read "Money" in a Japanese workbook.
   { arg: 'TYPE_LABEL[c.type]', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
+  { arg: 'typeLabel({ type: c.type })', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
   // The dataset Cell section shows the column's type READ-ONLY beside the
   // cell's appearance — the type boundary made visible, so it has to be
   // localized like every other reading of this table.
-  { arg: 'TYPE_LABEL[col.type]', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
+  { arg: 'typeLabel({ type: col.type })', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
   // …and the "this pattern does nothing" note names the type it is refusing to
   // format, so it reads the same table again — a fourth spelling of the same
   // indirection rather than a fourth table.

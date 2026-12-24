@@ -9,6 +9,7 @@ import type { Catalog } from '../i18n.ts'
 export const de: Catalog = {
   "Somebody else deleted the sheet you were typing in. You had typed: {what}": "Jemand anderes hat das Blatt gelöscht, in das Sie gerade schreiben. Ihr Text: {what}",
   "Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.": "Jemand anderes hat ein Blatt gelöscht, in das Sie gerade geschrieben hatten: {what}. Wird das rückgängig gemacht, ist es wieder da.",
+  "Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.": "Jemand anderes hat aus dem Datensatz, in den Sie gerade geschrieben hatten, ein Tabellenblatt gemacht. Nicht darin: {what}. Wird das rückgängig gemacht, ist es wieder da.",
   "That was not undone: what it was about has been changed, replaced or deleted since.": "Das wurde nicht rückgängig gemacht: Was es betraf, wurde seitdem geändert, ersetzt oder gelöscht.",
   "Hidden columns of “{sheet}” are in the file, hidden there too, and anybody can show them: {list}. Delete them first if they should not go along.": "Ausgeblendete Spalten von „{sheet}“ sind in der Datei, auch dort ausgeblendet, und jeder kann sie einblenden: {list}. Löschen Sie sie vorher, wenn sie nicht mitgehen sollen.",
   "It holds more than 256 MB once unpacked, which is more than dash opens. In Excel, save the sheets you need as a workbook of their own.": "Entpackt enthält sie mehr als 256 MB, mehr als dash öffnet. Speichern Sie in Excel die benötigten Blätter als eigene Arbeitsmappe.",

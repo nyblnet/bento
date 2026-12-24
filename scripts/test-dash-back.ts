@@ -75,5 +75,21 @@ start('A row under a table that somebody has made since')
   { const [a, b] = people(); a.c(copy(row)); swap(a, b); b.c(table(8)); swap(a, b); undo(a); swap(a, b); ok(!a.refusedN && [a, b].every((p) => p.sh('p').placed.r === 6), 'a table made below them goes up with the rest', [a.refusedN, a.sh('p').placed]) }
   { const [a, b] = people(); a.c({ ...row, axis: 'col', at: 1 }); swap(a, b); b.c(table(8, 1)); swap(a, b); undo(a); swap(a, b); ok(a.refusedN === 1 && b.sh('p').placed.c === 1, 'the same for columns', [a.refusedN, a.sh('p').placed]) }
 }
+start('Names defined at the same moment')
+for (const flip of [false, true]) {
+  const ps = people(3), [a, b, c] = flip ? [ps[1], ps[0], ps[2]] : ps, def = (p: Any, k: string, ref: string): void => p.c({ op: 'setDocProps', props: { names: { ...p.store.doc.names, [k]: { ref } } } }), N = (p: Any): string => Object.entries(p.store.doc.names ?? {}).map(([k, d]: Any) => `${k}=${d.ref}`).sort().join(' ')
+  def(a, 'mine', 'S!A1'); def(b, 'yours', 'S!A2'); swap(...ps); undo(a); swap(...ps); all([a, b, c], N, 'yours=S!A2', `${a.name} takes hers back: ${b.name}'s stays`)
+  a.store.redo(); swap(...ps); all([a, b, c], N, 'mine=S!A1 yours=S!A2', '…and done again both are there')
+}
+start('What is typed in a dataset at the moment it goes')
+{
+  const told = (p: Any): Any[] => { const l: Any[] = []; p.sync.onTaken = (s: Any) => l.push([s.axis, ...s.said]); return l }, type = (p: Any, rid: number, v: string): void => p.c({ op: 'setCells', sheet: 't', col: 'k', rids: [rid], v: [v] })
+  { const [a, b] = people(), l = told(b), m = told(a); a.c(convertToRange(a.store.doc, 't').patches); type(b, 2, 'BOB'); b.c({ op: 'setOverrides', sheet: 't', keys: ['m:4'], v: [{ v: 777 }] }); swap(a, b); ok(JSON.stringify(l) === '[["range","BOB","777"]]' && !m.length, 'made a spreadsheet: Bob is told what is not in it', [l, m]); undo(a); swap(a, b); ok([a, b].every((p) => vals(p, 'k')[1] === 'BOB' && p.sh('t').cells['m:4']?.v === 777), '…and it is there when Ann undoes that', [vals(b, 'k'), b.sh('t').cells]) }
+  { const [a, b] = people(), l = told(b); type(b, 2, 'BOB'); swap(a, b); a.c(convertToRange(a.store.doc, 't').patches); swap(a, b); ok(!l.length && b.sh('t').cells.A3?.v === 'BOB', 'typed before, and in it: nothing is said', [l, b.sh('t').cells]) }
+  { const [a, b] = people(), l = told(b); del(a, 'b'); type(b, 2, 'BOB'); swap(a, b); ok(JSON.stringify(l) === '[["row","BOB"]]', 'its row deleted: he is told', l); undo(a); swap(a, b); all([a, b], (p) => vals(p, 'k').join(''), 'aBOBcdef', '…and it comes back') }
+  { const [a, b] = people(); a.c({ op: 'setOverrides', sheet: 't', keys: ['m:3'], v: [{ v: 33, was: 3, bold: true }] }); swap(a, b); del(a, 'c'); b.c({ op: 'setOverrides', sheet: 't', keys: ['m:3'], v: [{ f: '=K+1', bold: true }] }); swap(a, b); undo(a); swap(a, b); all([a, b], (p) => JSON.stringify(Object.entries(p.sh('t').cells?.['m:3'] ?? {}).sort()), '[["bold",true],["f","=K+1"]]', 'a correction written at that moment in a row that comes back') }
+  { const [a, b] = people(), l = told(b); a.c(deleteColumn(a.sh('t'), 'k')); type(b, 2, 'BOB'); swap(a, b); ok(JSON.stringify(l) === '[["col","BOB"]]', 'its column deleted: he is told', l); undo(a); swap(a, b); all([a, b], (p) => vals(p, 'k').join(''), 'aBOBcdef', '…and it comes back') }
+  { const [a, b] = people(), l = told(b); a.c({ op: 'setSheet', id: 't' }); type(b, 2, 'BOB'); swap(a, b); ok(JSON.stringify(l) === '[["sheet","BOB"]]', 'its tab deleted: he is told', l); undo(a); swap(a, b); all([a, b], (p) => vals(p, 'k').join(''), 'aBOBcdef', '…and it comes back') }
+}
 console.log(`\n${failures ? `FAILED ${failures} of ${checks}` : `ok: ${checks}`} checks`)
 process.exit(failures ? 1 : 0)

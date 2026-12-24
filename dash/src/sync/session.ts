@@ -339,7 +339,7 @@ export class SyncSession {
   onLines(fn: (s: { sheet: string; axis: 'row' | 'col'; at: number; count: number }, own: boolean) => void) { this.lineListeners.add(fn) }
   private lineListeners = new Set<(s: { sheet: string; axis: 'row' | 'col'; at: number; count: number }, own: boolean) => void>()
   /** …with something in them that this person had just typed */
-  onTaken?: (s: { sheet: string; axis: 'row' | 'col' | 'sheet'; at: number; said: string[] }) => void
+  onTaken?: (s: { sheet: string; axis: 'row' | 'col' | 'sheet' | 'range'; at: number; said: string[] }) => void
   /** an undo left rows or columns that somebody else has filled */
   onKept?: (s: { axis: 'row' | 'col' | 'cell'; count: number }) => void
   /** an undo step was not made: it would take away what somebody else did since */
