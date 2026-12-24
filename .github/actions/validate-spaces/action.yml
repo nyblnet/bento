@@ -96,6 +96,25 @@ runs:
           --outfile="$RUNNER_TEMP/test-spaces-reading.mjs"
         node "$RUNNER_TEMP/test-spaces-reading.mjs"
 
+    - name: Spaces page export (HTML and Word) rig
+      # Save ▾ → "Export page as HTML…" and "Export page as Word (.docx)…".
+      # Over the BYTES the two writers return, for a document built to attack
+      # its own export: no <script> and no on* attribute anywhere in the HTML,
+      # every tag and attribute from a closed list, every href https/mailto or
+      # an anchor the file minted, every src a data: picture, every hostile
+      # string present as escaped text, and a remote picture named rather than
+      # fetched. The .docx: [Content_Types].xml first, every XML part parsed by
+      # python3's own parser, every r:id and numbering reference resolving,
+      # Heading 1-3, footnotes, a repeating table header, every external link
+      # target a URI in normal form (Word rejects the file over one that is
+      # not), file names in the page's own script, and the ZIP read back
+      # by the kernel's CRC-checking reader and against zlib's CRC-32. Where
+      # python-docx or LibreOffice is installed they open the file too; the
+      # runner has neither and the rig says so (ci-skips.mjs allows exactly
+      # those two lines).
+      shell: bento-step {0}
+      run: node scripts/test-spaces-export.ts
+
     - name: Spaces undo rig
       # Every checkpoint used to stringify the WHOLE document: measured on a
       # 200-page, 2.5 MB handbook, fifty edits left an undo depth of NINE,
@@ -254,6 +273,50 @@ runs:
           --outfile="$RUNNER_TEMP/test-spaces-md-strict.mjs"
         node "$RUNNER_TEMP/test-spaces-md-strict.mjs"
 
+    - name: Spaces block references rig
+      # A link, an embed and a backlink that name ONE block (#p/<page>/<block>,
+      # an embed's `block`): the href split and a deleted target degrading to
+      # its page, backlinks grouped by the block they name, what the [[Page#
+      # and [[Page#^ picker offers, an embed of one block and its cycle guard,
+      # and Obsidian's ^id coming in — [[Note#^id]], ![[Note#^id]], ` ^id` on
+      # the target, collisions, hostile ids, no ^ left as visible text — plus
+      # extract/graft following both renames. The export's rows, which need
+      # the bundled about.ts, are in the Markdown strict rig above.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-blockrefs.ts
+
+    - name: Spaces columns rig
+      # Blocks side by side (spaces/src/columns.ts). Every operation — a side
+      # drop that wraps or adds a column, a move out of a column that tidies
+      # the empty column away and dissolves a layout left with one, unwrap,
+      # delete — leaves the page well-formed by the RENDERER's rule, and a
+      # refused one changes nothing; widths normalise from anything a file
+      # holds and equal ones store nothing; `::: columns` Markdown out and
+      # back (and every other `:::` left as text); an older build without the
+      # two types keeps the blocks and their parents through load and save;
+      # two people editing two columns converge on the kernel CRDT; a deck
+      # gets them side by side. (Bundled: the exporter reaches the kernel.)
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-spaces-columns.ts --bundle --platform=node --format=esm \
+          --outfile="$RUNNER_TEMP/test-spaces-columns.mjs"
+        node "$RUNNER_TEMP/test-spaces-columns.mjs"
+
+    - name: Spaces diagram block rig
+      # The diagram block (spaces/src/diagram/, diagramedit.ts): Mermaid
+      # source stored as the block's html (escaped lines joined by <br>) round
+      # trips for hostile text; an older build keeps the block byte for byte
+      # and shows the source one statement to a line; the svg is built through
+      # a recording document (labels are text, no url(/javascript: reaches an
+      # attribute or a paint, planted defects flagged); labels fit their boxes
+      # and connectors end on diamond and circle outlines; ```mermaid in and
+      # out; todeck emits slides shapes and connectors that slides' parseDoc
+      # keeps attached; two replicas typing into one diagram converge. Run
+      # directly: it registers scripts/lib/ts-resolve-hooks.mjs for the app's
+      # extensionless imports.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-diagram.ts
+
     - name: Spaces model rig
       # Properties that fail SILENTLY, and that a shipped file cannot be
       # talked out of once it exists:
@@ -282,6 +345,27 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-spaces-caret.ts
 
+    - name: spaces block selection arithmetic
+      # What a block selection is (a range over the blocks you can see) and
+      # what each group operation does to the page's pre-order block array:
+      # delete, duplicate, move, indent, outdent — at two levels at once, at
+      # the edge of a parent, over a merged document's forward "parent", and a
+      # seeded fuzz holding every result to the pre-order invariant the
+      # renderer draws by (spaces/src/blockops.ts).
+      shell: bento-step {0}
+      run: node scripts/test-spaces-blockops.ts
+
+    - name: spaces side-by-side pages (split rules)
+      # Two pages side by side (spaces/src/splitstate.ts), the pure half:
+      # reader storage is untrusted (wrong shapes, stray fields, ratios out
+      # of range), what "open to the side" does from either pane, what a
+      # closing pane leaves, that the address wins a restored split's focused
+      # pane, the divider held to two usable columns or a peek, the clicks and
+      # keys that mean the split, and the second pane's renamed ids with
+      # every reference that follows them.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-split.ts
+
     - name: Spaces chrome rig
       # Every spaces menu is the kernel's createMenu (through
       # spaces/src/menus.ts). This drives the BUILT shell with trusted CDP
@@ -296,6 +380,17 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-spaces-chrome.ts
 
+    - name: spaces favorites, recents, outline and the toc block
+      # The pure half of getting around a space (spaces/src/nav.ts): the
+      # reader's lists read back from storage as UNTRUSTED (any shape becomes a
+      # bounded state), Recent's order and cap, a deleted favorite skipped but
+      # not forgotten, the outline's exclusions (empty, shut-fold and canvas
+      # headings) and its cycle safety, GitHub's heading anchors, and the toc
+      # block out to Markdown and back as ONE live block. Plus a source guard
+      # that the lists never reach the document.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-nav.ts
+
     - name: spaces aliases and unlinked mentions
       # The assertions that matter in this one are the NEGATIVES: a page
       # title found inside a code block, an existing link, a bare URL or the
@@ -306,6 +401,47 @@ runs:
       # zh-Hans and zh-Hant rather than a partial one.
       shell: bento-step {0}
       run: node scripts/test-spaces-mentions.ts
+
+    - name: spaces maths (equations and inline $…$)
+      # The `$…$` rule that keeps "it costs $5 and $10" prose; the engine's
+      # MathML (slides/src/maths) read back against an allowlist — every
+      # formula in the engine's own fixtures passes and hostile MathML is
+      # refused whole; hostile TeX (\href{javascript:…}, 100,000 characters,
+      # 4,000 nested braces, a macro bomb, a seeded fuzz) never throws and is
+      # bounded; `$$…$$` and `$…$` through Markdown both ways; an equation to
+      # a bento/slides deck that slides' own resolver renders; and what a
+      # build without the `math` type does with one: shows its source, loses
+      # nothing.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-math.ts
+
+    - name: spaces Notion export and Obsidian properties import
+      # Leaving Notion is one drag: ids off every name, a page and its folder
+      # as one page, %20 links resolved to page links, a database CSV as row
+      # pages with typed values and a table view, frontmatter as fields only
+      # where the type is not in doubt (the rest stays verbatim). Hostile
+      # names, cells and keys (`__proto__`, `../`, markup) and the zip
+      # reader's bounds (count, total, ratio, under-declared size, CRC) are
+      # all asserted here; the browser half is test-spaces-import-browser.mjs.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-import-notion.ts
+
+    - name: spaces @-mentions of dates, reminders and people (several timezones)
+      # The mention is a TEXT TOKEN (@2026-12-24, ⏰@2026-12-24 09:00, @Ana),
+      # so what counts as one is a format question, and the negatives matter
+      # most: an address, @@, an impossible date or a run-on number must never
+      # become a date. The parser reads the reader's language through Intl and
+      # must cost nothing on hostile input; labels ("Tomorrow") come from the
+      # READER'S day and reminders ring in floating local time, so this runs in
+      # the journal's timezones, UTC+14 and UTC-11 included. Also: a token is
+      # kept byte for byte by the canonicaliser, never split by unlinked
+      # mentions, and leaves Markdown as [[YYYY-MM-DD]].
+      shell: bento-step {0}
+      run: |
+        for tz in UTC Europe/Berlin America/Los_Angeles Pacific/Kiritimati Pacific/Niue Australia/Lord_Howe; do
+          echo "--- $tz"
+          TZ=$tz node scripts/test-spaces-date-mentions.ts
+        done
 
     - name: Mermaid flowchart ⇄ diagram rig
       # spaces/src/diagram/: our own Mermaid flowchart parser and layered
@@ -318,6 +454,14 @@ runs:
       # (needs slides' esbuild, installed above).
       shell: bento-step {0}
       run: node scripts/test-diagram-mermaid.ts
+
+    - name: Spaces context menus and page-tree keys (pure)
+      # When a right-click is ours and when the browser keeps its menu
+      # (selected text, a link in prose, Shift), the WAI-ARIA tree keys over
+      # the sidebar's flat rows (folded branches skipped, type-ahead, RTL),
+      # and Duplicate / Move to over doc.pages (fresh ids, never into itself).
+      shell: bento-step {0}
+      run: node scripts/test-spaces-ctxmenu.ts
 
     - name: spaces rig manifest
       # Bookkeeping, not a ninth run of the eight steps above. scripts/
@@ -344,3 +488,165 @@ runs:
       # The last section is two real sessions over a real BroadcastChannel.
       shell: bento-step {0}
       run: node --no-warnings scripts/test-sync-spaces-session.ts
+
+    - name: Spaces structured paste and copy out
+      # What a clipboard becomes (spaces/src/paste.ts), where a wrong answer
+      # is silent: plain text read as Markdown only when it is (a sentence
+      # with two asterisks stays a sentence), a pasted `# Heading` kept as a
+      # heading rather than eaten as a page title, a web picture kept as a
+      # link and never loaded, and the bento flavour REBUILT field by field —
+      # fresh ids, javascript: and remote sources refused, unknown types as
+      # their text, no comments carried. Plus the splice and the cut that run
+      # inside one commit, and the 2000-block cap. The html corpus needs a
+      # DOM parser and runs in Chromium (ci-spaces.yml).
+      shell: bento-step {0}
+      run: node scripts/test-spaces-paste.ts
+
+    - name: Spaces field types rig (checkbox, url, email, phone)
+      # Four field types and the two value shapes they add to the format
+      # (docs/DECISIONS.md, 2026-12-21). A url, an email and a phone become
+      # links only through an allowlist rebuilt from the stored value, so
+      # javascript:, data: and every spelling of them a URL parser forgives
+      # are refused at entry AND rendered as text when a file already holds
+      # them. "is checked" is eq 'true' (no new operator), and an absent box
+      # is unchecked in filters, sort, columns and issues(). Markdown carries
+      # `**Reviewed:** true` and the url as text; the agent verbs refuse a
+      # value of the wrong shape. And what an OLDER build does — frozen copies
+      # of its readable form, text picker and filter from 2fffc69 — agrees
+      # with this one, so a newer file degrades to readable text, losslessly.
+      # (It loads the app through scripts/lib/ts-resolve-hooks.mjs, because the
+      # Markdown exporter reaches store.ts, whose imports are extensionless.)
+      shell: bento-step {0}
+      run: node scripts/test-spaces-field-types.ts
+
+    - name: Spaces Trash rig
+      # A deleted page stays in the file with one field on it (`trashed`), so
+      # every surface that walks the pages has to leave it out. This plants one
+      # (with a subpage, a tag, an issue, a picture, a footnote and links into
+      # it) and asks each surface: the tree, search, names, mentions, tags,
+      # views, the graph, journal, embeds, the agent outline/validate/stats and
+      # verbs, a SEALED reading copy (no byte of it, searched for a marker) and
+      # a page exported as a space. Plus restore to the old parent or the top
+      # level, delete forever and empty, one ⌘Z each, two CRDT replicas
+      # converging with a colleague's edit kept, and the field surviving every
+      # path an older build takes. (It loads store.ts through the esbuild
+      # resolve hooks, scripts/lib/ts-resolve-hooks.mjs, as the session rigs do.)
+      shell: bento-step {0}
+      run: node scripts/test-spaces-trash.ts
+
+    - name: Spaces relation and rollup rig
+      # Two field types (docs/DECISIONS.md, 2026-12-21): a relation is an
+      # array of page ids in the prop value, its readable html the pages'
+      # titles as [[wikilinks]]; a rollup stores nothing. The way back on the
+      # target is WORKED OUT from the one stored fact, so collaborators cannot
+      # make the halves disagree. Every rollup over a relation and its way
+      # back — empty, with deleted pages, with an unusable definition — and
+      # none throws. Filters (contains a page / is empty) answer as an older
+      # build does; sort by a rollup; a board grouped by a relation and what a
+      # drop writes; Markdown wikilinks by current titles; setField refuses ids
+      # that are not pages; and frozen copies of an older build's text paths
+      # read back losslessly.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-relation.ts
+
+    - name: Spaces page types (collections) rig
+      # docs/DECISIONS.md, 2026-12-21, "collections": `doc.types` is a map by
+      # id (synced per key), `page.type` names one; a type is an ordered
+      # subset of doc.fields, never a second schema. Type CRUD (hostile keys
+      # are no type); the header plan; setting, changing, clearing and
+      # removing a type drops no value; views of a type (ANDed, archived
+      # out, an unknown type selects nothing) and their columns; relations
+      # scoped to a type; `type: Task` front matter out and back in (kept when
+      # the space has no such type); the agent verbs; validate; an older
+      # build's parse → save and an older sync peer (the dotted key folded
+      # back); two replicas defining types at once both keep theirs.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-collections.ts
+
+    - name: Formula properties (several timezones)
+      # The expression language is a security boundary — no eval, and a
+      # megabyte of '(' must be refused before it costs a stack frame — so
+      # every hostile shape is a row: length, depth, size and step bounds,
+      # constructor/__proto__ as names. Cycles are errors on every formula of
+      # the loop. Dates are civil-day arithmetic and must give the same answer
+      # in every zone, hence the loop (Kiritimati UTC+14 and Niue UTC-11
+      # bracket every hour where "which day is it" has two answers; Berlin has
+      # a DST night). Views read a formula as its result type; a
+      # condition on one is kept in `computed`, which an older build skips out
+      # loud. setField refuses a formula, validate() reports a broken one, and
+      # the Markdown export carries the computed value as text.
+      shell: bento-step {0}
+      run: |
+        for tz in UTC Europe/Berlin Pacific/Kiritimati Pacific/Niue; do
+          echo "--- $tz"
+          TZ=$tz node scripts/test-spaces-formula.ts
+        done
+
+    - name: Spaces toggle headings and section folds rig
+      # A heading's section (the next heading of the same or a higher level
+      # at the same depth ends it, a container's edge ends it), what a set of
+      # this reader's folds hides and that a stale one hides nothing, where ⏎
+      # lands around a fold, the `> ` `# ` shortcut, Turn into a toggle heading
+      # taking its section in pre-order, the <details><summary><hN> Markdown
+      # round trip byte for byte, and what an older build does with `toggle`:
+      # keeps it on load, draws the children at the top level after a plain
+      # heading, imports the export as a toggle. (Bundled: about.ts and the
+      # store import extensionless.)
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-spaces-toggle-headings.ts --bundle --platform=node --format=esm \
+          --outfile="$RUNNER_TEMP/test-spaces-toggle-headings.mjs"
+        node "$RUNNER_TEMP/test-spaces-toggle-headings.mjs"
+
+    - name: Spaces Word, OpenDocument and web-page import
+      # What a .docx or .odt MEANS (spaces/src/docread.ts), on packages the
+      # rig writes itself: headings by style NAME through localised ids, lists
+      # nested from numbering.xml, run marks, links only to http(s)/mailto,
+      # tables, pictures as placeholders and web pictures as links, page
+      # breaks, footnotes and comments. And the package bounds
+      # (spaces/src/docpkg.ts): ratio and lying-size bombs, entry and size
+      # ceilings, traversal and duplicate part names, a DOCTYPE entity bomb.
+      # The tree → blocks half needs a DOM and runs in Chromium (ci-spaces.yml).
+      shell: bento-step {0}
+      run: node scripts/test-spaces-word-import.ts
+
+    - name: Spaces present-mode split rig
+      # Present a page splits it where "Export page as slides…" does — h1,
+      # h2 and dividers, nothing inside a container — by CALLING todeck.ts's
+      # rule, and this holds the two to the same breaks on every starter
+      # page. Also: a heading's children travel with it, empty slides are
+      # dropped and a lone heading is not, the fields strip rides on the
+      # title slide, planning writes nothing, and the follow-me token in a
+      # peer's presence refuses every malformed shape. Run directly: it
+      # registers scripts/lib/ts-resolve-hooks.mjs for the app's
+      # extensionless imports.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-present.ts
+
+    - name: Spaces command registry
+      # The palette's one list (spaces/src/commands.ts): every / menu item,
+      # text type and Save ▾ row is a command; every label, section and
+      # "why it is off" is in every catalogue of the generated packed table;
+      # ids unique; "h2" ranks Turn into Heading 2 with a block in hand and
+      # Insert without; in reading view, a sealed copy or a read-only file
+      # every editing command is off; Duplicate page is one commit with fresh
+      # ids. Plain node: commands.ts holds no DOM.
+      shell: bento-step {0}
+      run: node scripts/test-spaces-commands.ts
+
+    - name: Spaces live index rig
+      # A keystroke used to rebuild the whole derived index (id maps, page
+      # tree, backlink scan) — at 5,000 pages that was the entire cost of the
+      # keystroke. liveindex.ts keeps the index when one pass over the edited
+      # page proves nothing it derives from moved. This checks the claim the
+      # only way it can be checked: after every edit of long random sequences
+      # (pure, and through runEdit/commit/undo/redo), a kept index equals a full
+      # rebuild, map for map and object for object; a plain keystroke keeps it;
+      # links, blocks and parents changing rebuild it; the cached page tree
+      # equals the recursive walk it replaced. A planted link-blind check must
+      # fail. (Bundled: store.ts imports './model' extensionless.)
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-spaces-liveindex.ts --bundle --platform=node --format=esm \
+          --outfile="$RUNNER_TEMP/test-spaces-liveindex.mjs"
+        node "$RUNNER_TEMP/test-spaces-liveindex.mjs"

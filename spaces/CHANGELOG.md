@@ -14,6 +14,723 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **The file is about 143 KB smaller.** The app inside each space is packed more
+  tightly: an empty space is 627 KB instead of 770 KB. Opening takes a little
+  longer (about a tenth of a second). Spaces saved before this open
+  and update as they always did.
+- **After switching the interface language, a shortcut does its work once.**
+  ⌥⌘N made two pages, `[` did nothing and a dropped file was imported twice,
+  until the file was opened again.
+- **Editing fixes found by typing into the page.** ⏎ on an empty bullet,
+  numbered item or to-do now leaves the list — a nested item steps out one
+  level, a top-level one becomes a paragraph — where it used to make another
+  empty item. ⌘Z and ⇧⌘Z keep the caret in the block you were typing in, so you
+  can carry on typing (and ⌘Y redo works after an undo). Dragging a page onto
+  the empty part of the sidebar below the page list makes it a top-level page
+  again, as intended, and one drag is one undo step. Reading view now ignores
+  ⌘Z, ⇧⌘Z, ⌘⌥N, ⇧⌘I and ⇧⌘J too, and its find bar (⌘F) finds without
+  offering Replace all, so nothing changes the space while you read; Esc in
+  that find bar closes the bar and leaves you reading.
+  Behind all of it: two new browser checks that type, click and drag through
+  the built file the way a person does — typing and undo, every markdown
+  shortcut, ⏎ and ⌫, the / menu, `[[` links, bold, italic and colour, ⌘K, ⌘F,
+  dragging blocks, pages and board cards, and both kinds of table.
+
+- **Import Word, OpenDocument, web pages and Google Docs.** *Import…* (it was
+  *Import Markdown…*) now takes `.docx`, `.odt` and `.html` files and a Google
+  Docs *Download → Web page (.html, zipped)* as well as Markdown — choose them
+  with *Choose documents…*, or drop them anywhere on the window. Each file
+  becomes a page, titled by the document's own Title (or its title, or the file
+  name), with its headings, bulleted and numbered lists at their nesting,
+  bold, italic, underline, strikethrough, superscript, highlight and code,
+  links, tables with their header row and merged cells, quotes, code blocks,
+  page breaks as dividers, and footnotes as footnotes. Pictures inside the
+  document are stored in the file, downscaled as any inserted picture is, and
+  a picture's caption (Word's *Caption* style) becomes its caption. Headings
+  are recognised in a Word file written in any language. An empty document
+  still arrives as a page you can type on.
+
+  The whole import is **one ⌘Z**, and a report says what came across and what
+  could not: review comments, equations, charts and embedded objects are left
+  out and counted, a picture in a format a browser cannot show (EMF, TIFF)
+  keeps its file name, and a file that could not be read is named with the
+  reason.
+
+  **Nothing is fetched and nothing runs.** A picture a document links to on
+  the web arrives as a link; scripts, frames, styles and `javascript:` links
+  in a web page are dropped. A file built to overwhelm whatever opens it — a
+  zip bomb (one huge entry, many small ones, or entries sharing their bytes),
+  a package naming paths outside itself, XML entity expansion — is refused,
+  and never unpacked past what it says it holds. A web page and a
+  paste of the same text make the same blocks, and no new block type or field
+  is added: an older build reads an imported page like any other.
+
+- **Paste brings structure in, and copy takes it out.** Pasting several
+  paragraphs, a list or a whole document used to land as one run of text, or
+  as whatever markup the browser felt like keeping. Now what you paste becomes
+  real blocks — headings, paragraphs, bulleted and numbered lists with their
+  nesting, to-dos with their ticks, quotes, code blocks with their language,
+  dividers, tables, and bold, italic, code, strikethrough and links inside the
+  text — from Google Docs, Word, Notion, GitHub and ordinary web pages, and
+  from Markdown pasted as plain text. Plain text that is not Markdown becomes
+  one paragraph per line; a single line pasted into a sentence still goes in
+  at the caret, as it always did. ⇧⌘V (Ctrl+Shift+V) pastes as plain text:
+  the lines as they are, Markdown left as typed.
+
+  The paste splits the line at the caret and puts the blocks in between, and
+  the whole paste is **one ⌘Z**. Lines pasted into a list item become items of
+  that list, and a canvas card you paste into keeps its place on the canvas
+  while the rest of the paste lands as new cards beside it. Pasting a web
+  address over selected words turns them into a link. A pasted `[[Page]]`
+  links to that page when this space has it.
+
+  **Nothing is fetched.** A picture that lives on the web arrives as a link to
+  it, never as an image the file would load when someone opens it; a picture
+  embedded in what you copied is stored in the file like any inserted image.
+  Scripts, frames, styles, event handlers and `javascript:` links in pasted
+  html are dropped, and a paste too big to take at once stops at 2,000 blocks
+  and says so.
+
+  **Copy out.** *Copy* in a block's menu puts the block and everything nested
+  in it on the clipboard three ways: as Markdown for plain-text apps, as clean
+  html for word processors and mail, and as blocks another space pastes back
+  exactly —
+  a callout's icon and a toggle's open state included, which Markdown cannot
+  carry. In reading view, dragging across several lines and pressing ⌘C
+  copies them the same three ways; a selection inside one line is copied as
+  the browser always copied it. Review comments never leave with them. Pasted
+  blocks always get new ids, and every field is checked on the way in, as a
+  file's are.
+
+  No new block type and no new field: everything a paste makes, an older
+  build already reads.
+
+- **Page types: a Task, a Project, a Book — each page knows what it is.** Make a
+  type in the new **Types** manager (in the page list's ▾, the ⌘K palette, or
+  "Manage types…" on any page): give it a name, an icon and a colour, tick the
+  properties it has and put them in order (drag them, or use the arrows), and
+  optionally choose a template its pages start from and the page they go inside.
+  Then make a page of it from the page list's ＋, from ⌘K ("new task"), or from
+  the manager — or give an existing page a type from its ⋯ menu, from the
+  Properties panel, or by clicking the type chip under its title. A typed page
+  shows its type's properties, in the type's order, with an empty slot for each
+  one it has no value for yet. **No value is ever lost:** anything the page holds
+  that its type does not list waits behind "More properties", and changing or
+  clearing a type, or deleting it, keeps every value on every page. Adding a
+  property to a typed page adds it to the type, too.
+
+  Views understand types: choose a type under **Pages** on any view to list
+  every page of it, and a table of a type shows that type's properties as its
+  columns; the view's **New Book** button makes another. "Make overview" in the manager makes a page holding a table of all
+  of a type's pages, where new ones then go — like a database page. A relation
+  property can point at pages of one type ("Project" → Projects). Every action
+  is one undo step, and types work in shared spaces: two people adding
+  different types at once both keep theirs.
+
+  **Markdown and older versions.** A page exported on its own carries
+  `type: Task` in its front matter (the Obsidian and Capacities convention), and
+  a note imported with `type: Task` becomes a Task when the space has that type —
+  otherwise the line is kept. An older version opens a space with types, shows
+  every property on every page, keeps the types and each page's type when it
+  saves, and says a view of a type is one it cannot read. Agents can use
+  `bento.types()`, `putType`, `setType`, `removeType`, and `newPage`/`newIssue`
+  with a type; `bento.validate()` reports pages of a type that no longer exists.
+  **Also fixed:** a space's property definitions now travel with read-only copies
+  and invitations, and reach everyone in a shared space — before, a copy fell
+  back to the default properties, and a property one collaborator added never
+  arrived for the others. Two people adding a property at the same moment both
+  keep theirs.
+
+- **Relations and rollups: properties that link pages, and figures worked out
+  over the pages they link.** A **Relation** property points a page at other
+  pages: pick them from a search over the space (the same search as `[[`),
+  limited if you like to the pages under one page or carrying one tag, and they
+  show as chips that open the page they name — in the page's header, in table
+  cells, as a board's columns and in the reading view. The picker stays open
+  for the next page; × or Backspace takes one off, and every pick and removal
+  is one undo step. **It works both ways without being stored twice:** a page
+  that others point at shows them automatically, under a name you choose
+  ("Tasks" on a project for a task's "Project"), and it is read off the pages
+  that point at it, so it can never disagree with them, even when several
+  people edit at once.
+
+  A **Rollup** works something out over a relation, or over its way back:
+  count, count checked, percent checked (a progress bar — over a checkbox, or
+  over a status, where Done counts), sum, average, minimum, maximum, earliest or
+  latest date, or the unique values. It is never typed and never stored: tick a
+  task's box and its project's progress moves at once. Views understand both:
+  filter by "contains" a page or "is empty", sort by a rollup, group a board by
+  a relation (a card linked to two projects is in both columns, and dragging it
+  moves it from one to the other), and tables add the rollup and the way back as
+  columns. A page that is deleted simply drops out of every relation that named
+  it, and the delete warning counts those relations with its links. A page
+  saved as its own space, or a space brought into another, keeps its relations
+  pointing at the right pages.
+
+  **Markdown and older versions.** A relation exports as Obsidian-style
+  `[[Page]]` links, by the pages' current titles, and the way back and each
+  rollup export as their worked-out text. An older version shows a relation as
+  text, keeps everything when it saves, and what its text box can write back
+  still reads as the same pages here. Agents can set a relation to page ids with
+  `bento.setField`, which refuses an id that is not a page, and
+  `bento.validate()` reports links to pages that are gone.
+
+- **Formula properties.** Choose **Formula** in "New property" and write an
+  expression over the page's other properties — `dateBetween(prop("Due"),
+  today(), "days")` for *Days left*, `if({Days left} < 0, "Late", "On time")`,
+  `prop("Estimate") * 2`. The editor completes property and function names as
+  you type, shows the result on the page you are on as you type it, and says
+  what is wrong and where, in a sentence, before anything is saved: an unknown
+  property, a date where a number belongs (with the way out: `dateAdd()`,
+  `dateBetween()`), a formula that would refer back to itself. Division by zero
+  gives an empty value with a hint, never an error. There are the functions
+  you would expect — `if`, `concat`, `length`, `contains`, `lower`, `upper`,
+  `round`, `floor`, `ceil`, `abs`, `min`, `max`, `now`, `today`, `dateAdd`,
+  `dateBetween`, `formatDate`, `empty`, `toNumber`, `format` — and a Notion
+  formula written with `prop("…")` and these functions works as it is.
+
+  The value is **computed, never stored**: change Due and Days left follows at
+  once, on the page and in every view. A formula shows in a page's header
+  (where the page has what it reads), as a column in a table, and on gallery
+  cards; sort by it (numbers as numbers, dates in order), filter it with the
+  conditions of what it returns ("is less than" for a number, "this week" for a
+  date), and group a board by it when it returns text or a checkbox. A
+  checkbox result is a tick you can read but not change. Click a formula's name
+  to edit it; renaming it updates the formulas that use it. Markdown exports
+  the value as text (`**Days left:** 4`), and agents read it in
+  `bento.issues()`.
+
+  **An older version opens these spaces without losing anything.** It shows
+  no formula (there is no stored value to show), keeps the definition, and
+  saves it back untouched; a view filtered by a formula shows everything else
+  it filters by, with its "newer than this build" note.
+
+- **Four more property types: Checkbox, URL, Email and Phone.** "New property"
+  now shows every type as its icon and its name, and the four new ones work
+  everywhere a property does. A **checkbox** is a real checkbox in the page's
+  header, in a table cell and on a board or gallery card, and one click (or
+  Space) ticks it, with one undo to put it back. Filter by "is checked" or "is
+  not checked", sort by it (unticked first), or group a board by it into two
+  columns, Checked and Unchecked, and drag cards between them; a workload
+  grouped by it shows the same two bars. In the reading view it shows ticked or
+  not at full strength, and cannot be changed. A **URL**, an **email address** and a
+  **phone number** are checked as you type them: a bare `example.com` becomes
+  `https://example.com`, an address that is not one is refused in place with a
+  sentence saying what would be accepted, and each opens from a small mark
+  beside it (in the reading view the value itself is the link). Filter them with
+  contains, does not contain, is empty and is not empty.
+
+  **Only web, mail and phone links ever open.** A `javascript:` or `data:`
+  address, in any spelling, is refused when typed and shown as plain text if a
+  file already holds one, and so is an address hiding invisible characters
+  (such as a right-to-left override) that could make it read as somewhere it
+  does not go. A phone number dials as its digits alone.
+
+  **An older version opens these spaces without losing anything.** It shows the
+  new properties as text ("true", the address as written), lets you edit every
+  other property, and saves them back untouched; Markdown exports them the same
+  way (`**Done:** true`). Agents get the same checks: `bento.setField` refuses a
+  value of the wrong shape and `bento.validate()` reports one already in a file.
+
+- **Links to one block, not just one page.** "Copy link to block" in a
+  block's menu (or ⌥⇧L, Notion's key) copies a link that opens the page
+  scrolled to that block and flashes it; pasted into a block it becomes a link,
+  and pasted anywhere else it is the wikilink an Obsidian vault reads,
+  `[[Page#^id]]`. In the `[[` picker, `Page#` lists the page's headings and
+  `Page#^` its blocks, by their words. A link whose block was deleted still
+  opens the page, and says quietly that the block is gone.
+
+  **A block that is linked to shows how many places link to it**, in the end
+  margin beside it, and the count opens the list. The page's "Linked from"
+  panel groups references by the block they name, so before rewriting a
+  paragraph you can see who quotes exactly that paragraph.
+
+  **An embed can show one block** (and what is nested in it) instead of a page
+  or a section — type `Page#^` in the embed picker. It is live and read-only,
+  and its header jumps to the source. A page can embed one of its own blocks;
+  an embed inside its own target is stopped like any other loop.
+
+  **Obsidian's block references survive the trip both ways.** Importing a vault
+  reads ` ^id` markers, `[[Note#^id]]`, `[[Note#Heading]]`, `[[#^id]]` and
+  `![[Note#^id]]` into real block links and embeds, and the `^id` never stays
+  behind as text (an exponent such as `E = mc ^2` stays as written); exporting
+  writes them back the same way. Two notes using the same `^id` each keep their
+  own.
+
+  Nothing new is stored for a link. An embed of one block adds one optional
+  key, `block`; an older build shows the whole source page there instead and
+  keeps the key when it saves.
+
+- **A Trash for pages.** Deleting a page — the page's ⋯ → **Move to Trash**,
+  which used to be a permanent *Delete…* that left every link to it dead — now
+  moves it, with everything under it, to a **Trash** at the foot of the page
+  list (dragging a page onto that row does the same). It leaves the tree, ⌘K, ⌘F, the `[[` and embed pickers, every view and
+  board, tags, the graph, backlinks, the journal, unlinked mentions, the
+  Markdown and slides exports, print, a page exported as its own space and a
+  reading copy; it stays in the file. A link to it is drawn struck through with
+  **in Trash** after it instead of going dead, a card to it says the same, and
+  an embed of it shows a placeholder rather than its content.
+
+  The Trash panel lists each deleted page newest first — when, by whom when a
+  live session knows the name, how many subpages went with it, and where it
+  would go back — with search, **Restore** (under its old parent if that page is
+  still in the space, otherwise at the top level), **Delete forever** and
+  **Empty trash**, both of which ask first (Delete forever says how many links
+  stop working). Opening a deleted page shows it read-only under a band with
+  Restore beside it: nothing on it can be typed into or inserted.
+  Every one of these is a single ⌘Z. Nothing is ever purged by age: the file is
+  yours, so the panel says what the Trash weighs and leaves emptying it to you.
+
+  **A sealed reading copy carries no trace of the Trash** — not the pages, not a
+  picture or a footnote only they used, not even a link to one, which becomes
+  its own words. The format change is one optional field on the deleted page,
+  `trashed: { at, by? }`; nothing moves, so a colleague typing in a page while
+  you delete it keeps every word, and an older build shows the page as an
+  ordinary page in its old place and keeps the field through a save (see
+  `docs/DECISIONS.md`, 2026-12-21). For agents: `bento.trash()`,
+  `trashPage`, `restorePage`, `purgePage`, `emptyTrash`, and
+  `outline({ trashed: true })`; `validate()` names links that point into the
+  Trash.
+
+- **Favorites, Recent and an outline — the three ways around a space people
+  look for first.** Star a page from its row in the page list (the star beside
+  ⋯), from the page's ⋯ menu, or with ⇧⌘F, and it appears under **Favorites**
+  at the top of the page list — drag to reorder, collapse when you like, drop a
+  page from the tree onto it to add one. **⌘K with nothing typed** now lists the
+  pages you opened last. And a long page carries its **outline** in the margin:
+  its headings, the one you are reading marked as you scroll, a click to jump.
+  Where there is less room it is a slim rail that opens on hover; on a phone it
+  is in the page's ⋯ menu as **Outline**.
+
+  **Your stars and your Recent list are yours, not the file's.** They live in
+  this browser, beside the panel widths and the theme, keyed to the space — a
+  space you mail to someone does not carry your favorites, and theirs never
+  reach you. Only page ids are kept, never titles; a page that is deleted drops
+  out of the list (and comes back with ⌘Z). A space with a password or the
+  identity seal keeps both lists for the open tab only and writes nothing, and
+  setting a password removes what was already stored.
+
+- **A table of contents block.** `/` → Table of contents (also under Text ▾)
+  puts a live list of the page's headings in the page; it follows every edit and
+  a click scrolls to the heading. In Markdown it is a list of links to GitHub's
+  heading anchors under an invisible `<!-- bento:toc -->` marker, which this app
+  reads back as the live block rather than a stale list; in a page exported as
+  slides it becomes the agenda. A build from before this one shows the block as
+  the line "Table of contents" and keeps it through a save — checked on a real
+  older build, not assumed.
+
+- **Right-click menus, and a page list you can drive from the keyboard.**
+  Right-click a block and its menu opens where you clicked — the same menu
+  as the block's grip, plus **Colour** (the whole block's text or background,
+  in the format bar's nine colours) and **Copy link to block**. A page in the
+  list gets open, new page inside, rename in place, duplicate (with its
+  subpages), move to…, copy link, archive and delete; a board or gallery card
+  and a table row get open, change status, copy link and delete; an empty
+  spot on a canvas gets **Add a card here**, exactly where you clicked, a
+  page card, or paste. Every action is one undo. **Shift+F10** or the menu key
+  opens the same menus from the keyboard, under the caret, and Escape puts
+  you back where you were. Over **selected text** and on a **link** in your
+  writing, the browser keeps its own menu — that is where spelling
+  suggestions, Look Up and "open in new tab" live — and holding **Shift**
+  always gives you the browser's. On a phone, Android's long press opens the
+  same menu as a bottom sheet.
+
+  **The page list is a real tree.** It is one stop for Tab; then ↑ and ↓
+  move, → opens a branch or steps into it, ← folds it or steps out, Home and
+  End jump, typing a few letters finds a page, Enter opens it, **F2**
+  renames it in place and Delete asks to delete it. Pages with subpages can
+  be **folded** — with ←, or the arrow that appears over the page's icon —
+  and the fold is yours: it is remembered in this browser, never saved into
+  the file. Screen readers hear the list as a tree with levels, "3 of 7",
+  expanded or collapsed and the page you are on; the page itself is a main
+  region named after its title, to-do checkboxes are named, a page's
+  unresolved-comment count is read as a sentence rather than fused onto its
+  title, and the icons inside buttons are no longer announced as unnamed
+  images. **Nothing in the file format changed.**
+
+- **Select blocks, then act on all of them at once.** Press Esc in a block to
+  select it, and Esc again to let go. ↑ and ↓ move the selection, Shift+↑/↓ or
+  a shift-click select a run of blocks, a drag that starts in the page margin
+  draws a box that selects every block it touches, and ⌘A pressed twice in a
+  block selects the whole page. A selection is drawn the way slides draws one —
+  a blue tint and outline, never confused with highlighted text — and a screen
+  reader hears "3 blocks selected". Enter puts the caret back in the first
+  block; a click into text ends the selection.
+
+  Then: ⌫ deletes the blocks, ⌘D duplicates them, ⌘⇧↑/↓ moves them past their
+  neighbour, Tab and Shift+Tab nest and un-nest them, and ⌘C or ⌘X copies them
+  as Markdown (with plain formatted text for apps that take it). The grip menu
+  of a selected block acts on the whole selection, including its row of block
+  types. A block carries what is nested inside it everywhere it goes, and
+  every one of these is a single ⌘Z.
+
+- **Keyboard moves for the block you are typing in.** ⌘⇧↑/↓ moves it (the
+  caret stays where it was), ⌘D duplicates it, and ⌘⌥0–8 turns it — or a
+  selection — into text, heading 1–3, to-do, bullet, numbered, toggle or code:
+  Notion's keys, so hands that know them need nothing new (Ctrl+Alt on Windows
+  and Linux, where a chord that types a character, such as AltGr+7 for `{`, is
+  left alone). The shortcut sheet (?) lists them all, and the block menu shows
+  them beside Move up, Move down and Duplicate.
+
+  Shift+Tab on a selection that sits in the middle of a list moves it out to
+  just after its old parent's items rather than adopting the items below it,
+  so no block you did not select changes its nesting. Nothing here is a format
+  change: a selection is never saved, and every operation writes the same
+  fields an older build already reads.
+
+- **Columns: blocks side by side.** Drag a block by its handle onto the left
+  or right edge of another and the two become columns — a blue line on that
+  edge shows where it will land. Drop onto the edge of a block that is already
+  in a column and it becomes a new column beside it, up to five. `/columns` (or
+  Text ▾ in the bar) makes a layout of two, three or four empty columns, and
+  turns the line you typed it on into the first thing in column one. Drag the
+  gap between two columns to make one wider; click the gap for *Add a column*,
+  *Make the columns even*, *Unwrap the columns* and *Delete the columns*.
+  Dragging the last block out of a column takes the empty column away, and a
+  layout left with one column turns back into plain blocks. Each of these is
+  one step for ⌘Z.
+
+  Inside a column the keys stay put: ↑ ↓ ← → walk on into the next column,
+  Tab nests a line under the one above it in the same column, ⇧⇥ never moves a
+  line out (it says so), and ⌫ never merges a line into the column beside it —
+  on a column's only, empty line it removes that column. Below a layout, Tab
+  does not slip a line in beside the columns (it says to drag it into one),
+  and ⌫ at the start of the next line never pulls it up into the last column.
+  Click the gap's options for *Add a block below* when a layout ends the page.
+  On a phone the columns
+  stack, column one first; reading view, embeds and print keep them side by
+  side where they fit. Markdown carries them as Pandoc fenced divs —
+  `::: columns`, then `::: column` (or `::: {.column width="40%"}` when the
+  widths differ) for each, closed by `:::` — and a deck made from the page puts
+  them side by side on one slide.
+
+  **The format gains two block types, `columns` and `column`**, and a `weight`
+  on each column for its width. Everything inside a column is an ordinary
+  block, so search, links, comments and collaboration treat it like any other;
+  two people typing in two columns at once both keep their words. A space
+  saved with columns and opened in an **older version** shows every block,
+  in order — column one's, then column two's — with an empty line where each
+  column began, and saving it there keeps the columns intact for the next
+  version that can draw them.
+
+- **A line indented with Tab stays inside its box.** Tab under a paragraph in
+  a callout used to draw the line outside the callout; it is now drawn in
+  place, where it was typed.
+
+- **Toggle headings, and folding any section.** Two folds, for two different
+  people.
+
+  A **toggle heading** is the author's: Heading 1, 2 or 3 with a twist in front
+  of it that folds everything nested under it, like a toggle. Make one from the
+  `/` menu or Text ▾ (Toggle heading 1–3), from Turn into, or by typing `> `
+  then `# ` on an empty line (`## ` and `### ` for the smaller ones). Turning an
+  existing heading into a toggle heading takes its section with it — every
+  block up to the next heading of the same level moves inside — so "make this
+  part collapsible" is one step. Whether it starts open or shut is saved in the
+  file, is one undo step, and is the same for everyone in a live session.
+
+  **Folding a section** is the reader's: hover any heading and a chevron in the
+  margin folds everything after it up to the next heading of the same or a
+  higher level, as in Obsidian. A line under the heading says how much is
+  folded and opens it again. This is a view of the page, not an edit: it is
+  kept for you, per space and page, on this computer, survives a reload, never
+  goes into the file, never marks it unsaved, and never folds anything for the
+  person editing beside you. The page's ⋯ menu has **Fold all sections** and
+  **Unfold all sections**; on a phone a heading's block menu folds it.
+
+  **⌘⏎** folds or opens whatever holds the caret: the section of a heading, or
+  a toggle or toggle heading. **⌘F** opens any fold a hit is inside, and a
+  link to a block inside a folded section opens it and scrolls to the block.
+  Printing shows everything — paper has no chevron.
+
+  ⏎ around a fold now lands where you can see it: inside an open toggle or
+  toggle heading as its first line, and after the whole body of a shut one. ⏎
+  at the end of a folded heading unfolds it and starts the line right under
+  it, and ⏎ at the start of a heading or a toggle opens an empty line above
+  it instead of moving its words. (A shut toggle's new line used to land
+  between the toggle and its body, which drew the body outside the toggle.)
+
+  In Markdown a toggle heading is a `<details>` whose summary is the heading,
+  `<summary><h2>…</h2></summary>`, which GitHub and Obsidian draw collapsible;
+  it comes back as the same toggle heading, and GitHub's own collapsible
+  sections in that spelling import as toggle headings. In a deck it is its
+  heading and its content. A file with toggle headings opened in an older
+  version shows each one as an ordinary heading with its content under it,
+  and keeps the fold through a save there (checked against the previous
+  build).
+
+- **Diagrams, written in Mermaid and drawn in the page.** Insert ▸ Diagram (or
+  `/diagram`, or ```` ```mermaid ```` and a space) adds a flowchart. Click it to
+  edit its Mermaid source in a monospace box above the drawing, which redraws a
+  moment after you stop typing; press Escape or Done, or click away, to close
+  it. Backspace in an emptied source turns the block back into a paragraph,
+  and a diagram turned into a code block keeps one line per line. A half-typed line never blanks the picture: the last drawing that worked
+  stays, dimmed, and the line that could not be read is named under the
+  source. The reading view, print and a sealed copy show only the drawing, in
+  the reader's light or dark theme and the page's design; colours set in the
+  source (`style A fill:#…`) are kept, with label ink chosen to read on them.
+
+  Flowcharts are what is drawn — `flowchart`/`graph` in any direction, the
+  node shapes, edge labels, dotted and thick links, subgraphs and `style`
+  colours. Another kind of Mermaid diagram (a sequence diagram, a pie) is kept
+  exactly as written and shown as its source with a note, never as a broken
+  picture; text that does not start like a diagram yet says how to start one.
+
+  **The source is the block's text**, so two people typing into one diagram at
+  once merge like two people typing in one paragraph, and one typing run is
+  one undo. **A Markdown export writes it as a ```` ```mermaid ```` fence**,
+  which GitHub and Obsidian draw, and importing one brings it back as a
+  diagram. **Exported to a bento/slides deck, a diagram is real slides
+  shapes, text and connectors** — every node can be moved and restyled there,
+  and the arrows stay attached — rather than a picture of a diagram.
+
+  **Older builds lose nothing.** A build that predates diagrams shows the
+  source as text, one statement to a line, and saves the block back unchanged
+  — checked against a build of the previous main, not asserted.
+
+- **Maths: equations, and formulas in a line.** Type `$$ ` on an empty line,
+  or pick **Equation** from `/` or the Code menu, and write TeX: the formula
+  draws above the source as you type. ⏎ moves on to the next line and ⇧⏎ adds a
+  line for a multi-line formula. Click a formula to edit it again; on paper, in
+  the reading view and in a sealed copy only the formula shows. In any line,
+  `$x^2$` becomes the formula the moment you type its closing `$`, and ⇧⌘E turns
+  selected words into one; click it to edit its TeX. "It costs $5 and $10"
+  stays prose. Typst (`typst:` first) and chemistry (`\ce{…}`) work too — the
+  same engine bento/slides uses, built into the file, with nothing fetched.
+  A formula with a mistake shows its source and says what is wrong instead of
+  vanishing, and so does one that asks for an absurd size (`\hspace{3000em}`)
+  rather than stretching the page sideways. Markdown carries both ways:
+  `$$…$$` blocks and `$…$`, as
+  Obsidian and GitHub write them, and a page sent to bento/slides keeps its
+  formulas. An older copy of the app shows an equation as its TeX source, and
+  saving there keeps it.
+
+- **Leaving Notion is one drag.** Drop a Notion "Markdown & CSV" export on the
+  window — the .zip exactly as it downloaded, or its unzipped folder — and it
+  arrives as pages. The 32-character ids come off every name; a page and the
+  folder of its children become one page with its subpages under it; links
+  between pages (Notion writes them as relative, %20-encoded paths) become
+  real page links; images inside the export are embedded like any other
+  imported image, and other attachments (a PDF, a recording) are named in the
+  text and in the report rather than carried. **A database arrives as a database:** its CSV becomes a page
+  holding a table view, with one page per row carrying the row's values as
+  typed properties — a "Status" column lands on the tracker's own Status (so
+  "In progress" is In progress), dates are dates (a date range gets a start
+  and an end field), numbers are numbers, checkboxes and multi-selects keep
+  their options, and the rows keep the CSV's order. A plain CSV dropped on its
+  own becomes a database the same way.
+
+  The .zip is opened by the file itself — no network, no library — and it is
+  opened warily: names that point outside the export, password-protected
+  entries and anything that expands far past its size (a "zip bomb") are left
+  out, along with caps on the number of files and the total size.
+
+- **Obsidian properties become fields.** Imported frontmatter is no longer
+  only kept as a folded block: a key whose type is not in doubt becomes a
+  property on the page — a key with a few values used across many notes (a
+  status) becomes a select, dates become dates, numbers numbers, lists labels;
+  a key that is a number in one note and a word in another stays text.
+  `aliases` become the page's aliases (and `[[links]]` by alias inside the
+  same vault now resolve), and `tags` become #tags in the page. Whatever
+  cannot be mapped — nested values, Obsidian's own settings like
+  `cssclasses` — stays in the folded block exactly as written, so nothing is
+  lost. Relative `[text](other.md)` links between notes become page links too.
+
+- **An import report that says what happened.** After any Markdown, Notion or
+  CSV import: how many pages, databases and resolved links arrived, which
+  `[[links]]` named notes that were not in the import (by name), which files
+  were not imported and why, and which new fields were added. One ⌘Z still
+  takes the whole import back — pages, values and the fields it added.
+
+  Nothing new enters the file format: an imported space is pages, `prop` and
+  `view` blocks, `doc.fields` and page aliases, all of which earlier builds
+  already read.
+
+- **Present a page.** ⌥⌘P (or F5, or the Present pill beside Reading view, or
+  Present in a page's ⋯ menu) turns the page into a fullscreen talk, from the
+  same file, offline. The page splits where "Export page as slides…" splits it
+  — every `h1` and `h2` opens a slide, a divider opens one with no title — and
+  each slide is the page's REAL blocks in the page's own design, scaled to a
+  16:9 stage: a board is a board, a toggle a toggle, a table a table. A section
+  too long for one slide is shrunk to fit, and past a floor it scrolls rather
+  than cutting anything off. Toggles start folded and → opens them in place
+  before moving on.
+
+  → , Space, a click or a swipe go forward; ← back; Home and End; type a number
+  and ↵ to jump. **L** is a laser pointer, **T** a running clock (click it to
+  reset), **B** and **W** a black or white room. The counter and progress bar
+  leave when the pointer is still. Esc ends the show at the same place in the
+  page. A sealed reading copy presents too, and reduced motion turns the slide
+  fade off.
+
+  **Follow the presenter.** In a live session, everyone else sees "Ana is
+  presenting" with a Follow button, and their show then moves when the
+  presenter's does, toggles the presenter opens included — on their own copy
+  of the page, so nothing streams but a slide number. A key of their own lets them look around; one click follows
+  again.
+
+  Presenting writes nothing: no field, no block type, no setting. A file that
+  has been presented is byte for byte the file it was, so every older build
+  opens it unchanged.
+
+- **A page out as a web page, a page out as Word, and a board out as a
+  picture.** Save ▾ has two new exports beside Markdown. **Export page as
+  HTML…** writes one standalone `.html` file of the page — and, if you ask, the
+  pages nested under it, with a contents list — in the page's own design, its
+  pictures inside the file, and links between the exported pages turned into
+  links within the file. It opens anywhere, follows a reader's dark mode on
+  screen, and prints on white. **Export page as Word (.docx)…** writes a real
+  Word document: Heading 1–3 that the navigation pane finds, bulleted and
+  numbered lists that nest and restart, Word footnotes, a table whose header
+  row repeats on every page, pictures, code in a monospace box, quotes, callouts
+  that say their kind in words, to-dos as ☐ and ☑. Nothing new is added to the
+  file you download for either: both are written in the browser, offline.
+
+  On a board, a gallery, a calendar, a timeline, a workload chart, a progress
+  chart, a canvas or a table, the ⋯ menu now has **Export as PNG** and **Export
+  as SVG**. The picture holds the WHOLE board, every lane, including the ones
+  you would have to scroll to on screen, at twice the size for a sharp print. A
+  timeline or a chart comes out as real vectors a design tool can edit; a board
+  comes out as the board, without the month arrows or buttons that would do
+  nothing on paper. Boards, charts and canvases also come across as pictures
+  in the two page exports; in the web page a board wider than the page keeps
+  its own size and scrolls sideways, as it does here, and is fitted to the
+  paper when printed. Every exported file is named after its page, in the
+  page's own script.
+
+  What the exports will not do, on purpose. The web page carries **no script at
+  all** and a policy that forbids one, every word in it is escaped text, and a
+  link goes only to the web, to mail, or to another exported page — a
+  `javascript:` link keeps its words and loses the link. Nothing in either file
+  reaches the network: a picture that lives on the web is named, not fetched.
+  And exporting changes nothing in your space — no undo step, nothing to sync.
+
+- **A command palette for everything: ⇧⌘P.** Every command the app has, by
+  name, from the keyboard: insert any block, turn the block you are in into
+  another type, move, duplicate or delete it; new page, page inside, duplicate
+  page, move page to…, rename, archive, design and width; every row of Save ▾
+  (save a copy, export, password, version history, import); the page list,
+  properties, reading view, dark mode and the graph; go to a page, back and
+  forward, today's journal; find and replace; the shortcut sheet and About.
+  Type a few letters of a name — `h2`, `tdm`, `dup page` — and the letters that
+  matched are marked; ⏎ runs it, Esc closes it and puts the caret back exactly
+  where it was. Each shortcut is shown at the end of its row, so the palette
+  teaches the keys as you use it.
+
+  Typing `>` at the start of ⌘K's search switches it to commands, as in VS Code,
+  and deleting the `>` goes back to searching pages. With nothing typed, the
+  commands you used last come first. That list lives in this browser only —
+  it is never written into the space, so a file you send does not carry it.
+
+  Nothing that edits runs where editing is off: in reading view, a reading copy
+  or a read-only file those commands are left out of the list, and if you type
+  one's name it shows dimmed with the reason rather than doing nothing silently.
+  Go to page…, Move page to… and Language take one more step in the same box
+  (Backspace on an empty query steps back). Every command is one undo step. The
+  palette is a combobox over a list for screen readers, announces how many
+  commands matched, and at phone width fills the column with finger-sized rows.
+  The `?` sheet lists ⇧⌘P and opens the palette from its own button.
+
+  The palette's Back stays inside the space: on the page the file opened on it
+  is off, because the step before that is whatever page you opened the file
+  from, and leaving would take unsaved work with it. Going back to that first
+  page — from the palette or the browser's own Back — now shows it again;
+  before, the address changed and the page you had left stayed on screen.
+
+  Rebinding the keys is the next step; the registry the palette reads
+  (`spaces/src/commands.ts`) is the list a key map will be built from.
+
+- **Mention a date, a person or a page with `@`.** Type `@` in any line and a
+  picker offers dates, the people the space knows and its pages, filtered as
+  you type. Dates are understood the way you would say them — `tom`, `fri 3pm`,
+  `next monday`, `dec 24`, `in 3 days`, `24.12.`, ISO — in your own language as
+  well as English (`morgen`, `demain 14h30`, `来週の月曜日`, `下周五`, …).
+  A date shows as **Tomorrow**, **Friday**, **3 days ago** in your language,
+  with the full date on hover; clicking it opens that day's journal entry,
+  made only when you click. A person shows with their coloured initial, and
+  clicking them lists the pages that mention them and the ones assigned to
+  them. A page mention is an ordinary page link, exactly what `[[` makes.
+  Copy, cut and paste carry a mention, and a letter typed against one never
+  breaks it. Words typed after an `@` that were not meant as a mention ("meet me @ home")
+  stay in the line.
+
+  **Reminders.** Add `remind` (`@tomorrow 9am remind`) and the date carries a
+  reminder. While the file is open, a reminder that comes due shows a notice
+  you can open or dismiss, once; a system notification too, but only if you
+  turn that on from **Upcoming…** — nothing asks for permission on its own.
+  There is no server, so reminders ring only while the file is open in a
+  browser, and the app says so where you set them. A reminder missed while the
+  file was closed rings when you next open it, if that is within a week; older
+  ones stay in the file as dates but do not ring, so a file someone mails you
+  does not greet you with its whole past. Which reminders you have already
+  seen is kept in this browser, never in the file; for a password-protected
+  space only the time you last left it is kept, and a system notification says
+  that a reminder is due without quoting the space. Left open overnight, the
+  chips relabel themselves: yesterday's **Tomorrow** reads **Today**.
+
+  **Upcoming.** Today's journal entry lists what is due and coming up this
+  week, every journal entry lists the lines anywhere in the space that mention
+  its day, and **Upcoming…** in the journal's date strip lists the next two
+  weeks and this week's reminders.
+
+  **What is in the file is text**: `@2026-12-24`, `@2026-12-24 09:00`,
+  `⏰@2026-12-24 09:00` for a reminder, and `@Ana`. A build from before this
+  release shows exactly those words and keeps them through an edit and a save —
+  checked against a shell built from the previous main, not assumed. Times are
+  wall-clock: nine o'clock is nine o'clock wherever the file is opened. In
+  Markdown a date leaves as `[[2026-12-24]]` — the journal's own title and
+  Obsidian's daily note — and a person as `@Ana`.
+
+- **Two pages side by side.** ⌘-click (Ctrl-click on Windows and Linux) or
+  middle-click any page link — in the prose, the page list, a breadcrumb, a
+  backlink, a card — and it opens beside the page you are on; the page list's
+  ⋯ menu has **Open to the side**, and **⌘\\** splits the page in view (press
+  it again to go back to one). Each pane is the whole editor on its page: type
+  in either, and the same page open in both stays in step as you write. Drag
+  the divider to share the width (or focus it and use the arrow keys;
+  double-click resets it), **⌥⌘← / →** moves between the panes, and the ×
+  in a pane's header closes it. The pane you are in is the one the properties
+  panel, find, ⌘K, the page list's highlight and what collaborators see of
+  you follow; ⌘Z puts an edit back in the pane it was made in.
+
+  On a phone — or a window with both side panels open, too narrow for two
+  readable columns — the second page opens as a full-screen peek with **Back**
+  at the top; the phone's own back gesture closes it too. In ⌘K, ⌘↵ (or a
+  ⌘-click) opens a result to the side.
+
+  **The layout is yours, not the file's.** It is remembered per space in this
+  browser, as the panel widths are, so reopening the space puts the same two
+  pages back; it is never written into the document, so nobody you send the
+  file to opens it split. Only page ids are kept, and a password-protected or
+  sealed space keeps the layout in memory and stores nothing at all.
+
+- **A space of thousands of pages stays quick to write in.**
+  Typing used to slow down with the size of the whole space, not the page in
+  front of you: every keystroke re-read every page to keep the backlinks
+  current. Now a keystroke checks only the page it lands on, and the rest of
+  the space is re-read only when something it depends on actually changed (a
+  link typed or removed, a block added). Measured on a 5,000-page space, a
+  keystroke in a 2,000-block page went from about 116 ms to 18.
+
+  **The page list draws only the rows you can see.** From 400 pages up, the
+  sidebar keeps its full height and its scrollbar, and draws just the part in
+  view. It still tells a screen reader how long the whole list is, and the row
+  that has focus stays put, however far the list scrolls. Switching pages in a
+  5,000-page space went from about 1.3 seconds to about half a second.
+
+  **The graph opens right away on a big space.** It used to compare every page
+  with every other page before drawing anything: about a minute of a frozen
+  window at 5,000 pages. Far-away pages are now pushed on as a group, the
+  layout runs between frames while the graph says what it is doing, and the
+  picture arrives in about ten seconds at that size. Spaces under 600 pages
+  lay out exactly as before.
+
+  Also: undo in a very large space takes back the step you just made (it could
+  take back the one before it); dropping a page below the list makes one undo
+  step, not one per time the list had been drawn; and opening a page and the
+  "Unlinked mentions" search skip work they did not need. Nothing about the
+  file changes.
+
 - **A timeline and a workload chart, as view layouts.** The one layout control
   cycles through two more shapes. `gantt` draws a bar per page from its start
   date to its due date, with today marked and overdue work outlined; `workload`

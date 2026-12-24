@@ -68,10 +68,19 @@ import { parseRuns } from './marks.ts'
 import type { Run } from './marks.ts'
 import { SPEC } from './blocks.ts'
 import { cardPos } from './canvas.ts'
+import { columnsOf, shares } from './columns.ts'
 import {
-  viewRows, sortRows, passesFilter, fieldsOf, fieldByKey, optionOf,
+  viewRows, sortRows, passesFilter, fieldsOf, fieldByKey,
 } from './fields.ts'
-import { esc } from './sanitize.ts'
+import { chipText } from './fieldkinds.ts'
+import { relCtx, exportGroups, labelFor } from './relations.ts'
+import { withFormulas, valueField, isFormula, formulaColumns } from './formula.ts'
+import { locale } from './i18n.ts'
+import { esc, escText } from './sanitize.ts'
+import { outlineOf } from './nav.ts'
+import { mermaidToDiagram, PALETTE, type DElement, type Palette } from './diagram/mermaid.ts'
+import { diagramSource, diagramKind } from './diagram/source.ts'
+import { sourceOf } from './mathtex.ts'
 // TYPE-ONLY, and that is the whole cross-zone contract — see the header.
 import type {
   BentoDoc, Slide, SlideElement, TextElement, ShapeElement, ImageElement,
@@ -161,6 +170,7 @@ export type DeckNoteCode =
   | 'toggle-open'       // a fold cannot fold on a slide
   | 'callout-plain'     // a callout kept its words and tone label, lost its box
   | 'canvas-flattened'  // a canvas became a slide of placed cards, sized by us
+  | 'column-picture'    // a picture or clip inside a column stayed behind
   | 'table-split'       // a table too tall for one slide, continued on the next
   | 'view-derived'      // a board became a table of the rows it stood for
   | 'unknown-block'     // a type this build has never heard of
@@ -168,6 +178,8 @@ export type DeckNoteCode =
   | 'rtl'               // the space is right-to-left; a deck has no such switch
   | 'comments'          // review threads stay behind
   | 'icon-glyph'        // a page icon from the app's own set, not an emoji
+  | 'diagram-source'    // a Mermaid diagram of a kind this build cannot draw went as its source
+  | 'diagram-partial'   // a line of a diagram's source could not be read and is not drawn
 
 export interface DeckNote {
   code: DeckNoteCode
@@ -355,7 +367,16 @@ export interface DeckOpts {
  */
 export function pageToDeck(doc: SpacesDoc, pageId: string, opts: DeckOpts = {}): DeckResult {
   seq = 0
-  const page = doc.pages.find((p) => p.id === pageId)
+  diagramSeq = 0
+  const found = doc.pages.find((p) => p.id === pageId)
+  // A RELATION SAYS ITS PAGES AS THEY ARE CALLED NOW: the text stored beside it
+  // is what an older build draws, wikilink brackets and old titles included
+  const rel = relCtx(doc)
+  const defs = new Map(fieldsOf(doc).filter((f) => f.vt === 'relation').map((f) => [f.key, f]))
+  const page = found && defs.size ? { ...found, blocks: found.blocks.map((b) => {
+    const f = b.type === 'prop' ? defs.get(String(b.key ?? '')) : undefined
+    return f ? { ...b, html: `${escText(String(f.label || f.key))}: ${escText(labelFor(rel, f, b.value) ?? '') || '—'}` } : b
+  }) } : found
   const theme = doc.theme ?? {}
   const bg = safeColor(theme.background, '#FFFFFF')
   const ink = safeColor(theme.color, isLight(bg) ? '#1E2A3A' : '#F5F7FA')
@@ -438,15 +459,6 @@ export function pageToDeck(doc: SpacesDoc, pageId: string, opts: DeckOpts = {}):
   const ctx: Ctx = { doc, page, note, where: () => current.title }
   const eff = effectiveParents(page)
   const byId = new Map(page.blocks.map((b) => [b.id, b]))
-  /** the nearest ancestor that OWNS its descendants (callout, toggle, canvas) */
-  const containerOf = (b: Block): Block | undefined => {
-    for (let id = eff.get(b.id); id; id = eff.get(id)) {
-      const owner = byId.get(id)
-      if (!owner) break
-      if (SPEC.get(owner.type)?.container) return owner
-    }
-    return undefined
-  }
   /** list nesting depth, counting only list ancestors */
   const listDepth = (b: Block): number => {
     let d = 0
@@ -466,22 +478,15 @@ export function pageToDeck(doc: SpacesDoc, pageId: string, opts: DeckOpts = {}):
   }
   const start = (title: string): void => { flush(); current.title = title }
 
-  // Blocks a container owns are drawn by the container, and a nested list item
-  // is drawn by the list run it belongs to.
-  const top = page.blocks.filter((b) => {
-    if (containerOf(b)) return false
-    const parent = b.parent ? byId.get(eff.get(b.id) ?? '') : undefined
-    if (parent && LIST_TYPES.has(parent.type) && LIST_TYPES.has(b.type)) return false
-    return true
-  })
+  const top = deckTopBlocks(page)
 
   for (let i = 0; i < top.length; i++) {
     const b = top[i]
     const inline = inlineForDeck(b.html)
     if (inline.links) note('link-flattened', current.title)
 
-    if (b.type === 'h1' || b.type === 'h2') { start(inline.text.trim() || 'Untitled'); continue }
-    if (b.type === 'divider') { start(''); continue }
+    const brk = deckBreak(b)
+    if (brk !== null) { start(brk); continue }
 
     // whole-slide blocks: they get the current title and the body continues
     // under the same title on the slide after.
@@ -490,6 +495,21 @@ export function pageToDeck(doc: SpacesDoc, pageId: string, opts: DeckOpts = {}):
     if (b.type === 'image') { flush(); imageSlide(deck, slides, current.title, b, ctx, ink, accent, headFamily); continue }
     if (b.type === 'media') { flush(); mediaSlide(deck, slides, current.title, b, ctx, ink, accent, headFamily); continue }
     if (b.type === 'canvas') { flush(); canvasSlide(deck, slides, current.title, b, page, eff, byId, ctx, ink, accent, headFamily); continue }
+    // COLUMNS STAY SIDE BY SIDE: one chunk holding a text box per column,
+    // packed onto the current slide like any other chunk — or, when the
+    // tallest column would not fit on a slide at all, each column in turn.
+    if (b.type === 'columns') { current.chunks.push(...columnsChunks(b, ctx)); continue }
+    if (b.type === 'diagram') {
+      const src = diagramSource(b.html)
+      const kind = diagramKind(src).kind
+      if (kind === 'flowchart') { flush(); diagramSlide(deck, slides, current.title, src, ctx, ink, accent, headFamily, bg); continue }
+      if (kind === 'empty') { ctx.note('empty-block', ctx.where()); continue }
+      // a kind this build cannot draw: its source, as a code block would go
+      ctx.note('diagram-source', ctx.where())
+      const chunk = blockChunk({ ...b, type: 'code', html: escText(src) }, inlineForDeck(escText(src)), ctx)
+      if (chunk) current.chunks.push(chunk)
+      continue
+    }
 
     // a run of adjacent list items becomes ONE text element with real <ul>/<ol>
     if (LIST_TYPES.has(b.type)) {
@@ -521,6 +541,51 @@ export function pageToDeck(doc: SpacesDoc, pageId: string, opts: DeckOpts = {}):
   const notes = [...tally.values()]
   writeSlideNotes(slides, notes)
   return { doc: deck, notes, slides: slides.length }
+}
+
+/**
+ * The blocks the SECTIONING RULE walks, in page order.
+ *
+ * Blocks a container owns (callout, toggle, canvas) are drawn by the
+ * container, and a nested list item is drawn by the list run it belongs to —
+ * so neither can start a slide, however it is typed. A heading inside a toggle
+ * is part of the toggle.
+ *
+ * Exported because this rule has TWO readers: the deck export below, and the
+ * present mode (present.ts via presentplan.ts), which must split a page where
+ * the exported deck splits it. A second copy of the rule is how the two would
+ * start to disagree about where slide 3 begins.
+ */
+export function deckTopBlocks(page: Page): Block[] {
+  const eff = effectiveParents(page)
+  const byId = new Map(page.blocks.map((b) => [b.id, b]))
+  /** the nearest ancestor that OWNS its descendants (callout, toggle, canvas) */
+  const containerOf = (b: Block): Block | undefined => {
+    for (let id = eff.get(b.id); id; id = eff.get(id)) {
+      const owner = byId.get(id)
+      if (!owner) break
+      if (SPEC.get(owner.type)?.container) return owner
+    }
+    return undefined
+  }
+  return page.blocks.filter((b) => {
+    if (containerOf(b)) return false
+    const parent = b.parent ? byId.get(eff.get(b.id) ?? '') : undefined
+    if (parent && LIST_TYPES.has(parent.type) && LIST_TYPES.has(b.type)) return false
+    return true
+  })
+}
+
+/**
+ * Does this TOP-LEVEL block (see `deckTopBlocks`) start a slide — and under
+ * what title? `null` means no break; `''` a break with no title (a divider);
+ * anything else the heading's words. The reasons for exactly these three are
+ * on `pageToDeck`.
+ */
+export function deckBreak(b: Block): string | null {
+  if (b.type === 'h1' || b.type === 'h2') return inlineForDeck(b.html).text.trim() || 'Untitled'
+  if (b.type === 'divider') return ''
+  return null
 }
 
 function mintId(): string {
@@ -660,6 +725,30 @@ function blockChunk(b: Block, inline: Inline, ctx: Ctx): Chunk | null {
     }
   }
 
+  if (b.type === 'math') {
+    // A FORMULA IN A DECK IS `$$…$$` IN A TEXT ELEMENT'S html: slides finds
+    // and renders it at draw time with the same engine (slides render.ts
+    // resolveMath), so the deck stores the source and nothing is lost. Lines
+    // are joined with <br>, which slides lets a display formula span (#540);
+    // `typst:` rides along, since slides reads that marker too. A `$$` inside
+    // the source would end the formula early, so such a block (which the
+    // engine could not render anyway) goes over as monospace text.
+    const src = sourceOf(b.html).trim()
+    if (!src) { ctx.note('empty-block', ctx.where()); return null }
+    const lines = src.split('\n')
+    const h = Math.max(72, lines.length * 44 + 24)
+    const ok = !src.includes('$$')
+    const html = ok ? `$$${lines.map(esc).join('<br>')}$$` : lines.map(esc).join('<br>')
+    return {
+      h,
+      make: (y, ink) => [text({
+        x: M, y, w: BODY_W, h, html, color: ink, fontSize: 28,
+        align: ok ? 'center' : 'left', valign: 'middle',
+        ...(ok ? {} : { fontFamily: "ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" }),
+      })],
+    }
+  }
+
   if (b.type === 'callout' || b.type === 'toggle') {
     if (b.type === 'toggle') ctx.note('toggle-open', ctx.where())
     else ctx.note('callout-plain', ctx.where())
@@ -679,6 +768,28 @@ function blockChunk(b: Block, inline: Inline, ctx: Ctx): Chunk | null {
         text({ x: M + 24, y: y + 16, w: BODY_W - 48, h: h - 32, html: bodyHtml, color: ink }),
       ],
     }
+  }
+
+  // A TABLE OF CONTENTS becomes the agenda: the page's headings as a nested
+  // list (nav.ts outlineOf, the list the page draws). Not its fallback line —
+  // "Table of contents" alone on a slide is a heading with nothing under it.
+  if (b.type === 'toc') {
+    const heads = outlineOf(ctx.page)
+    if (!heads.length) return null
+    const top = Math.min(...heads.map((x) => x.level))
+    let html = ''
+    let plain = ''
+    let depth = -1
+    for (const head of heads) {
+      const d = head.level - top
+      while (depth < d) { html += '<ul>'; depth++ }
+      while (depth > d) { html += '</ul>'; depth-- }
+      html += `<li>${esc(head.text)}</li>`
+      plain += `${'  '.repeat(d)}• ${head.text}\n`
+    }
+    while (depth >= 0) { html += '</ul>'; depth-- }
+    const h = textHeight(plain.trimEnd(), BODY_W - LIST_INSET, BODY_FS) + 8
+    return { h, make: (y, ink) => [text({ x: M, y, w: BODY_W, h, html, color: ink })] }
   }
 
   if (b.type === 'pagelink') {
@@ -713,6 +824,64 @@ function blockChunk(b: Block, inline: Inline, ctx: Ctx): Chunk | null {
 
   const h = textHeight(inline.text, BODY_W, BODY_FS)
   return { h, make: (y, ink) => [text({ x: M, y, w: BODY_W, h, html: inline.html, color: ink })] }
+}
+
+/**
+ * A layout's columns as chunks.
+ *
+ * SIDE BY SIDE when it fits: each column is a text box as wide as its share of
+ * the body (columns.ts `shares`, the numbers the page itself is drawn with),
+ * all at one y, the chunk as tall as the tallest. The type steps down as the
+ * columns narrow, because a 24px line in a 200px box is three words. When the
+ * tallest column would not fit on any slide, the columns come one after
+ * another at full width instead — every word arrives either way, which is the
+ * whole contract; only the arrangement is the estimate's to decide.
+ */
+function columnsChunks(b: Block, ctx: Ctx): Chunk[] {
+  const cols = columnsOf(ctx.page.blocks, b.id)
+  if (!cols.length) return []
+  const f = shares(cols)
+  const n = cols.length
+  const gap = 36
+  const fs = n <= 2 ? BODY_FS : n === 3 ? 20 : 18
+  const avail = BODY_W - gap * (n - 1)
+  const bodies = cols.map((c) => {
+    // a picture or a clip has no words for a text box to carry
+    if (descendants(c, ctx).some((x) => x.type === 'image' || x.type === 'media')) ctx.note('column-picture', ctx.where())
+    const lines = childLines(c, ctx)
+    return { html: lines.map((l) => l.html).join('<br>'), text: lines.map((l) => l.text).join('\n') }
+  })
+  const widths = f.map((x) => Math.max(60, Math.round(avail * x)))
+  const heights = bodies.map((x, i) => (x.text ? textHeight(x.text, widths[i], fs) : 0))
+  const h = Math.max(...heights)
+  if (!h) return []
+  if (h <= BODY_H) {
+    return [{
+      h,
+      make: (y, ink) => {
+        const out: SlideElement[] = []
+        let x = M
+        bodies.forEach((body, i) => {
+          if (body.html) out.push(text({ x, y, w: widths[i], h, html: body.html, fontSize: fs, color: ink }))
+          x += widths[i] + gap
+        })
+        return out
+      },
+    }]
+  }
+  return bodies.filter((x) => x.html).map((body) => {
+    const ch = textHeight(body.text, BODY_W, BODY_FS)
+    return { h: ch, make: (y: number, ink: string) => [text({ x: M, y, w: BODY_W, h: ch, html: body.html, color: ink })] }
+  })
+}
+
+/** Every block nested under `owner`, at any depth, in document order. */
+function descendants(owner: Block, ctx: Ctx): Block[] {
+  const eff = effectiveParents(ctx.page)
+  return ctx.page.blocks.filter((b) => {
+    for (let id = eff.get(b.id); id; id = eff.get(id)) if (id === owner.id) return true
+    return false
+  })
 }
 
 /** A container's descendants, flattened to lines in document order. */
@@ -880,27 +1049,29 @@ function viewSlides(
   const doc = ctx.doc
   const groupKey = String((b as { groupBy?: unknown }).groupBy ?? 'status')
   const grouped = String((b as { layout?: unknown }).layout ?? 'board') !== 'list'
-  const field = fieldByKey(doc, groupKey)
+  // formulas computed first, and read as what they return, as on screen
+  const field = valueField(fieldsOf(doc), fieldByKey(doc, groupKey))
   const rows = sortRows(
     doc,
-    viewRows(doc, (b as { source?: unknown }).source)
+    withFormulas(viewRows(doc, (b as { source?: unknown }).source), fieldsOf(doc), undefined, locale())
       .filter((r) => passesFilter(doc, r.values, (b as { filter?: unknown }).filter)),
     (b as { sort?: unknown }).sort)
-  const order = new Map((field?.options ?? []).map((o, i) => [o.id, i]))
-  const seat = (r: (typeof rows)[number]): number =>
-    order.get(String(r.values.get(groupKey) ?? '')) ?? Number.MAX_SAFE_INTEGER
+  // the board's columns, in its order — a select's, a box's or a relation's
+  // (relations.ts exportGroups) — and every value in words, never an id
+  const rctx = relCtx(doc)
+  const groups = exportGroups(rctx, field, rows.map((r) => r.values),
+    isFormula(fieldByKey(doc, groupKey)) ? formulaColumns(rows, groupKey) : undefined)
+  const seat = (r: (typeof rows)[number]): number => groups.seat(r.values.get(groupKey))
   const ordered = grouped
     ? rows.map((r, i) => ({ r, i })).sort((a, c) => (seat(a.r) - seat(c.r)) || (a.i - c.i)).map((x) => x.r)
     : rows
-  const others = fieldsOf(doc).filter((f) => f.key !== groupKey)
+  const others = fieldsOf(doc).filter((f) => f.key !== groupKey).map((f) => valueField(fieldsOf(doc), f)!)
   const lines = ordered.map((r) => ({
     title: r.page.title,
-    group: grouped ? (optionOf(field, r.values.get(groupKey))?.label ?? '—') : '',
-    fields: others.map((f) => {
-      const v = r.values.get(f.key)
-      if (v === undefined || v === null || v === '') return ''
-      return optionOf(f, v)?.label ?? (Array.isArray(v) ? v.join(', ') : String(v))
-    }).filter(Boolean).join(' · '),
+    group: grouped ? (groups.label(r.values.get(groupKey)) ?? '—') : '',
+    // a ticked box reads as its name, an unticked one as nothing (fieldkinds.ts)
+    fields: others.map((f) => chipText(f, r.values.get(f.key), labelFor(rctx, f, r.values.get(f.key))))
+      .filter(Boolean).join(' · '),
   }))
   const heading = title || inlineForDeck(b.html).text.trim()
   const columns = grouped ? [{ w: 1.5 }, { w: 1 }, { w: 1.6 }] : [{ w: 1.7 }, { w: 2 }]
@@ -1055,6 +1226,73 @@ function canvasSlide(
   out.push(newSlide(deck, c.els))
 }
 
+/**
+ * A Mermaid flowchart → a slide of REAL shapes, labels and connectors.
+ *
+ * Not a picture of a diagram, which is what Notion and Obsidian hand over: the
+ * very elements mermaid.ts lays out (diagram/), so in slides every node is a
+ * shape you can restyle and move, every label is text you can edit, and every
+ * edge is a connector whose `from`/`to` keep it attached — its ends sit
+ * exactly where slides' syncConnectors puts them, so nothing jumps on the
+ * first edit. The diagram is laid out INTO the body area (scaled down to fit,
+ * never up, and centred), under the slide's title.
+ *
+ * Ids are prefixed per diagram, so two diagrams naming a node `A` stay two
+ * nodes, and every connector end and group is renamed with them. Colours an
+ * author set in the source go through only if slides' colour policy takes
+ * them (hex or rgb); anything else becomes the palette's colour for that role.
+ */
+let diagramSeq = 0
+function diagramSlide(
+  deck: BentoDoc, out: Slide[], title: string, src: string, ctx: Ctx,
+  ink: string, accent: string, headFamily: string, bg: string,
+): void {
+  const c = chrome(title, ink, accent, headFamily)
+  const light = isLight(bg)
+  const P: Palette = light
+    ? { ...PALETTE, ink }
+    : { fill: '#26303D', stroke: '#9AA8BC', ink, edge: '#9AA8BC', groupFill: 'rgba(255,255,255,0.05)', groupStroke: '#4A5668' }
+  const { elements, warnings } = mermaidToDiagram(src, { w: BODY_W, h: BODY_BOTTOM - c.top, palette: P, fontFamily: DECK_FAMILY })
+  if (warnings.some((w) => /could not read/.test(w))) ctx.note('diagram-partial', title)
+  const pre = `sp-dg${++diagramSeq}-`
+  const ok = (v: string, fallback: string): string =>
+    /^#[0-9a-f]{3,8}$/i.test(v) || /^rgba?\([\d\s.,%]+\)$/i.test(v) || v === 'transparent' || v === 'none' ? v : fallback
+  const ref = <T extends { el: string }>(end: T | undefined): T | undefined => (end ? { ...end, el: pre + end.el } : undefined)
+  for (const e of elements as DElement[]) {
+    const at = { id: pre + e.id, x: Math.round((e.x + M) * 100) / 100, y: Math.round((e.y + c.top) * 100) / 100, ...(e.groupId ? { groupId: pre + e.groupId } : {}) }
+    if (e.type === 'text') {
+      const t: TextElement = {
+        ...at, type: 'text', w: e.w, h: e.h, rotation: e.rotation, opacity: e.opacity, html: e.html,
+        fontSize: e.fontSize, fontFamily: DECK_FAMILY, fontWeight: e.fontWeight, color: ok(e.color, P.ink),
+        align: e.align, valign: e.valign, lineHeight: e.lineHeight,
+      }
+      c.els.push(t)
+    } else {
+      const edge = !!e.from || e.shape === 'line'
+      const group = e.role === 'subgraph'
+      // FIELD BY FIELD, not a spread: what reaches another app's format is
+      // exactly what mermaid.ts writes and slides reads
+      const s: ShapeElement = {
+        ...at, type: 'shape', shape: e.shape, w: e.w, h: e.h, rotation: e.rotation, opacity: e.opacity,
+        fill: ok(e.fill, edge ? (e.shape === 'line' ? P.edge : 'none') : group ? P.groupFill : P.fill),
+        stroke: ok(e.stroke, edge ? P.edge : group ? P.groupStroke : P.stroke),
+        strokeWidth: e.strokeWidth, radius: e.radius,
+        ...(e.strokeStyle ? { strokeStyle: e.strokeStyle } : {}),
+        ...(e.lineStart ? { lineStart: e.lineStart } : {}),
+        ...(e.lineEnd ? { lineEnd: e.lineEnd } : {}),
+        ...(e.d !== undefined ? { d: e.d } : {}),
+        ...(e.pathBox ? { pathBox: e.pathBox } : {}),
+        ...(e.role ? { role: e.role } : {}),
+        from: ref(e.from), to: ref(e.to),
+      }
+      if (!s.from) delete s.from
+      if (!s.to) delete s.to
+      c.els.push(s)
+    }
+  }
+  out.push(newSlide(deck, c.els))
+}
+
 // --- assets ------------------------------------------------------------------
 
 /**
@@ -1130,6 +1368,7 @@ const NOTE_TEXT: Record<DeckNoteCode, string> = {
   'toggle-open': 'a fold is shown open — a slide cannot fold',
   'callout-plain': 'a callout kept its words and its kind, in a plain panel',
   'canvas-flattened': 'a canvas became a slide; card sizes were chosen here',
+  'column-picture': 'a picture or clip inside a column stayed behind',
   'table-split': 'a table was too tall for one slide and continues on the next',
   'view-derived': 'a board became a table of the rows it stood for',
   'unknown-block': 'a block this build does not know became its text',
@@ -1137,4 +1376,6 @@ const NOTE_TEXT: Record<DeckNoteCode, string> = {
   rtl: 'this space reads right-to-left; a deck has no such setting',
   comments: 'review comments stayed behind, on purpose',
   'icon-glyph': 'the page’s icon is one of this app’s own glyphs and did not travel',
+  'diagram-source': 'a diagram of a kind this app cannot draw travelled as its Mermaid source',
+  'diagram-partial': 'a line of a diagram’s Mermaid source could not be read and is not drawn',
 }

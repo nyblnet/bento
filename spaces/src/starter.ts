@@ -335,7 +335,7 @@ export function starterDoc(): SpacesDoc {
           b('h2', 'Saving'),
           b('p', 'On Chrome and Edge, <code>⌘S</code> writes back to the file you opened. Everywhere else — Safari, Firefox, and every browser on iOS — the browser gives a page no way to write to its own file, so each save downloads a <strong>new copy</strong>. That is a browser limitation, not a setting.'),
           b('h2', 'Archived is not deleted'),
-          b('p', 'This space ships one archived page, called <strong>The archived page</strong>. Archiving takes a page out of the sidebar and leaves it in the file: still found by <code>⌘K</code>, still linkable, still there when you send the file to somebody. Archiving is the delete this app offers, because the file is the only copy there is.'),
+          b('p', 'This space ships one archived page, called <strong>The archived page</strong>. Archiving takes a page out of the sidebar and leaves it in the file: still found by <code>⌘K</code>, still linkable, still there when you send the file to somebody. Deleting a page puts it in the <strong>Trash</strong> at the foot of the page list, and that is in the file too, until you empty it — because the file is the only copy there is. A reading copy leaves the Trash behind; the file itself does not.'),
           b('h2', 'Two copies and no session'),
           b('p', 'If two people edit their own copy with no session between them, there is no merge. They are two files. Putting them back together means importing one into the other and reading the result — which works, and is not the same as it having merged.'),
           b('h2', 'Size'),

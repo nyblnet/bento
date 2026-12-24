@@ -551,7 +551,10 @@ const tracker = () => {
     'a foreign periods value is never folded over')
 
   // THE SHAPE: periods per key, trail not at all
-  ok(DOC_MAPS.length === 1 && DOC_MAPS[0] === 'periods', 'DOC_MAPS is exactly [periods]')
+  // `types` joined it (collections.ts, DECISIONS 2026-12-21): the list is
+  // still exact, so anything else added to it has to come through here
+  ok(DOC_MAPS.length === 2 && DOC_MAPS[0] === 'periods' && DOC_MAPS[1] === 'types' && !(DOC_MAPS as readonly string[]).includes('trail'),
+    'DOC_MAPS is exactly [periods, types] — and never trail')
   ok(SPACES_SHAPE.maps.has('periods') && !SPACES_SHAPE.maps.has('trail'),
     'the sync shape merges periods per key, and does not map trail')
   ok(SPACES_SHAPE.skipDoc.has('trail') && SPACES_SHAPE.skipDoc.has('revisions'),

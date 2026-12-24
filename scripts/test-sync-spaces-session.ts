@@ -524,6 +524,60 @@ H('Duplicate as a new space never syncs with its ancestor')
 }
 
 // ---------------------------------------------------------------------------
+H('the property schema: one person adding a property never removes another\'s')
+{
+  type F = { key: string; label: string; vt: string }
+  const f = (key: string): F => ({ key, label: key, vt: 'text' })
+  const setFields = (s: AnyStore, v: F[]) => { (s.doc as unknown as { fields: F[] }).fields = v }
+  const keys = (s: AnyStore) => ((s.doc as unknown as { fields?: F[] }).fields ?? []).map((x) => x.key).sort().join()
+
+  // an invite made by a build that did not carry `fields`: this copy has none
+  const own = space('schema'), inv = space('schema')
+  setFields(own, [f('stage'), f('budget')])
+  const so = new SyncSession(own), si = new SyncSession(inv)
+  await settle()
+  let said = 0
+  own.on('doc', () => { said++ })
+  // the same batch carries a new page and a text edit: the repair must not send
+  // them back as the owner's own
+  inv.commit(() => {
+    setFields(inv, [f('status'), f('room')])
+    inv.doc.pages.push({ id: 'from-inv', title: 'New', blocks: [{ id: 'fi-1', type: 'p', html: 'one' }] })
+    inv.doc.pages[0].blocks[0].html = 'hello there'
+  }, { structure: true })
+  await settle(600)
+  ok(keys(own) === 'budget,room,stage,status', `the owner keeps every property and gains the new ones (${keys(own)})`)
+  ok(keys(inv) === keys(own), `and the copy that had no schema learns it (${keys(inv)})`)
+  ok(own.doc.pages[0].blocks[0].html === 'hello there' && inv.doc.pages[0].blocks[0].html === 'hello there',
+    `the text in the same batch is not applied twice ("${own.doc.pages[0].blocks[0].html}")`)
+  ok(own.doc.pages.filter((p: { id: string }) => p.id === 'from-inv').length === 1, 'nor is the page')
+  ok(JSON.stringify(own.doc.pages) === JSON.stringify(inv.doc.pages), 'the pages converge')
+  ok(said === 0 && !own.canUndo, `the repair is nobody's edit: no "Edited", no undo step (${said})`)
+
+  // both add one at the same instant
+  const both = (own.doc as unknown as { fields: F[] }).fields
+  own.commit(() => setFields(own, [...both, f('mine')]))
+  inv.commit(() => setFields(inv, [...both, f('theirs')]))
+  await settle(900)
+  ok(keys(own).includes('mine') && keys(own).includes('theirs') && keys(own) === keys(inv), `two properties added at once: both stay, on both sides (${keys(own)} / ${keys(inv)})`)
+  const lam = priv(so).state.lamport
+  await settle(600)
+  ok(priv(so).state.lamport === lam, 'and the two copies stop: no repair answers a repair')
+
+  // a removal nothing uses — an undo — is a removal
+  inv.commit(() => setFields(inv, (inv.doc as unknown as { fields: F[] }).fields.filter((x) => x.key !== 'theirs')))
+  await settle(600)
+  ok(!keys(own).includes('theirs') && !keys(inv).includes('theirs'), 'undoing an added property removes it for everybody')
+
+  // a reading copy repairs nothing: it may not write
+  own.readOnly = true
+  inv.commit(() => setFields(inv, [f('only')]))
+  await settle(600)
+  ok(keys(own) === 'only', `a read-only copy takes what it is sent (${keys(own)})`)
+  closeTab(so); closeTab(si)
+}
+
+// ---------------------------------------------------------------------------
 H('the people UI: who is on which page')
 {
   // Only the pure part. The panel, the dots and the three button states were

@@ -18678,6 +18678,847 @@ and its mutant rig.
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
 
+## 2026-12-21 — bento/spaces: structured paste, and the clipboard flavour between spaces
+
+- **What a paste makes.** Clipboard html (Google Docs, Word, Notion, GitHub, the web), Markdown and plain text
+  become blocks of types and fields the format already has (`spaces/src/paste.ts`). No new type and no new field,
+  so an older build reads a space somebody pasted into like any other. One paste is one store commit, so one ⌘Z.
+- **Nothing is fetched, and a web picture is a LINK.** The format allows an image block with an `https:` src behind
+  the reader's consent, but a paste does not make one: the picture arrives as a paragraph linking to it. Only a
+  `data:` picture (interned into `assets`, as an inserted image is) or an `asset:` the payload carries becomes an
+  image block. A mailed space must not gain a remote load because someone pasted a web page into it.
+- **The bento flavour is an interchange format, and v1 is permanent.** MIME `application/x-bento-spaces+json`,
+  payload `{ bento: "spaces-blocks", v: 1, from?, blocks, assets?, footnotes? }` (`from` is reserved and NOT
+  written: the docId would be a stable fingerprint on a clipboard every app can read). Every later build keeps
+  reading v1; a payload with another `v` is not read (the paste falls back to html and Markdown, which every copy
+  also carries). The reader REBUILDS each block from a per-type field allowlist (`CARRY` in paste.ts), mints
+  fresh ids, keeps a `parent` only when it names an earlier block of the payload, sanitizes all html, and keeps a
+  source only when it is local. A type outside the allowlist (view, chart, prop, anything newer) arrives as a
+  paragraph of its own `html` fallback. Review comments are never written to the clipboard: it is readable by
+  every app, and a comment is workspace.
+- **Copy out writes three flavours** from the exporters the app already has: text/plain is the page exporter's
+  Markdown (about.ts `markdownContext` is shared, so a copied block and a downloaded page say the same thing),
+  text/html is built with the DOM in an inert document, and the bento flavour above.
+- **Which blocks a copy takes.** Every block is its own contenteditable host, so while EDITING a mouse cannot
+  drag a native selection across blocks (measured: Chrome clamps it to one host); in reading view and a locked
+  space nothing is editable and a drag does cross them. Copy and cut therefore take, in order: the block menu's
+  *Copy*, a selection that does cross blocks (a reading-view drag; one that only touches the edge of a line —
+  a triple-click ends at offset 0 of the next — does not take that line, and what is left of one line is the
+  browser's own copy), then `store.selection`. Block
+  selection (Esc, Shift+arrows, marquee) is separate work; once it sets `store.selection`, ⌘C and ⌘X carry blocks
+  with no change here. A selection inside one block's text is left to the browser.
+
+
+## 2026-12-21 — bento/spaces: four more field types (checkbox, url, email, phone), additive
+
+- **Decision.** `doc.fields[].vt` gains four words: `checkbox`, `url`, `email`, `phone`. They are format and
+  permanent. Their values in a `prop` block are: `checkbox` a JSON **boolean**, with an ABSENT block meaning
+  unchecked (not unset: it sorts, filters and groups as `false`); `url` a string, an `http:`, `https:` or `mailto:`
+  address (a bare host is stored with `https://`); `email` the bare address, no `mailto:`; `phone` the number as
+  typed. The readable `html` is `<Label>: true|false` for a box (frontmatter's words, never a dash) and the value
+  as text for the other three. No other key is added, to the schema or to a value.
+- **Why these shapes.** Each is the shape an older build already handles losslessly. A build that predates them
+  treats an unknown `vt` as text everywhere: it shows `String(value)`, edits through a text box, filters with the
+  text operators, sorts as strings, and its `propHtml` writes `<Label>: <String(value)>`, which is exactly what
+  this build writes, so its `validate()` reports no stale html. Parse and save keep the schema entry and every
+  value byte for byte, and editing other fields there touches nothing. The one thing it can do to a box is write
+  the STRING `"true"`/`"false"` through its text picker. This build reads those strings as the booleans they
+  spell, and `validate()` reports them as info (`checkbox-not-boolean`). A board grouped by a box draws its pages
+  in one "Other" column there. All of this was measured on a build of 2fffc69 in Chromium, and is held in
+  `scripts/test-spaces-field-types.ts` by frozen copies of that build's functions.
+- **"Is checked" is `eq 'true'`, not a new operator.** An older build evaluates `{op:'eq', v:'true'}` against a
+  stored `true` as an exact match and gives the same rows, where a new operator would be skipped as unknown and the
+  view would show everything. `ne 'true'` is "is not checked", and includes pages with no box.
+- **A box's board columns are derived, never stored.** They are `true` / `false` (labels Checked / Unchecked), the
+  words the value already spells, so `filter.is` and a dropped card speak the format's own language. Writing them
+  into `doc.fields` as options would be a second copy of what `true` means.
+- **Links are an allowlist rebuilt at render.** A url opens only if it passes `externalHref` (http, https, mailto)
+  and parses as a URL. An email becomes `mailto:` only after validation, and a phone becomes `tel:` plus its digits
+  only. A stored value is never trusted as an href: `javascript:` in any spelling is drawn as text, and so is an
+  address holding whitespace, a control or an invisible formatting character (bidi overrides and isolates,
+  zero-width characters, the soft hyphen), because the link text is the value and those make it read as one
+  address while opening another. Entry (the
+  picker, `setField`, `newIssue`) refuses a value of the wrong shape. Unlike an unknown select option, nothing a
+  newer build wrote is at stake in an argument.
+- **Not decided here.** Relations, rollups, formulas, files and per-collection schemas (brief item 5, steps b and
+  c). Mapping Markdown frontmatter or `**Label:** value` lines back onto fields on import is also not decided here:
+  the export writes the readable form, and import reads it as prose, as it does for every field today.
+
+
+## 2026-12-21 — bento/spaces: block references — links are `#p/<page>/<block>`, an embed of one block is `block`
+
+- **A link to one block stores nothing new.** Its href is `#p/<page>/<block>`, which `sanitize.ts` has admitted,
+  `buildIndex` has keyed by page and `editor.resolveAnchor` has navigated to the page since before this feature.
+  So a block link written by this build is a working page link in every shipped build. Not a `data-` attribute,
+  not a new href scheme: sanitize.ts records why a new fragment form is a one-way hazard (a stricter build strips
+  it on the next edit). Targets are block ids, never positions or text, so concurrent edits cannot misdirect
+  one; deleting the block is the only way to break it, and then the link opens the page with a quiet note.
+- **An embed of one block is the existing `embed` type plus `block: "<blockId>"`** (additive, optional, absent
+  = the old behaviour). Not `anchor: "^id"`: `anchor` is matched as a heading NAME, and overloading it would make
+  a heading literally named `^x` ambiguous. The `html` fallback links `#p/<page>/<block>`. Measured on a shell
+  built from main (2fffc69) loading such a file: it shows the whole source page under the same attributed
+  header (more than was asked for, nothing lost), keeps `block` byte-for-byte through an edit and a save, and
+  its fallback link navigates to the page. That build's picker can re-point `page` and rewrite `html` while
+  leaving `block` behind; a gone `block` whose own fallback names the page alone is read as that case and the
+  embed shows the page (embed.ts `viewEmbed`).
+- **The cycle guard keys a one-block embed as `page/block`,** not as its page, so a page may embed its own block
+  (Obsidian's `![[#^id]]`); an embed inside its own target is still cut, and `embedLoops` tells the validator.
+- **Markdown is Obsidian's spelling.** A block link exports as `[[Page#^id|words]]`, a one-block embed as
+  `![[Page#^id]]`, and the target as ` ^id` on its last line (text blocks) or `^id` alone on the line after it
+  (a top-level table, fence, image…). A link to a heading whose name is unique on its page exports as
+  `[[Page#Heading]]` and needs no marker. Where Obsidian cannot spell it (a title with `[ ] | # ^`, an id with
+  `_` or a short all-digit id like `12`, which an importer must read as an exponent) the old `[words](#p/…)`
+  link and `{#id}` stay. A nested non-text block (a fence in a toggle) cannot carry a ` ^id` either: it keeps
+  `{#id}` while its link is still `[[Page#^id]]` (Obsidian opens the note), and the importer resolves `#^id`
+  to a block that arrived with `{#id}` as well as to a ` ^id` marker. This replaces `{#id}` for link
+  targets that can carry `^id`; `{#id}` remains for comment anchors and the fallbacks, and the importer reads
+  both to the same id.
+- **Imported `^name`s map to block ids without a new field.** The name becomes the block's id when it can be one
+  (a plain identifier free in the space), exactly as `{#id}` already did, so this app's own export round-trips
+  its ids; otherwise (a digit-first Obsidian id, a collision with an earlier note or the space) the block keeps a
+  fresh id and the note's links are resolved through the per-note name map, first holder wins. The `^name` text
+  never stays in a block — except a name of under four characters with no letter (`E = mc ^2`, `x ^-1`),
+  which is an exponent somebody typed and stays words (`blockrefs.ts CARET_OK`, one rule for import and export;
+  Obsidian mints six characters). No block-alias field was added: the format is unchanged for imports.
+
+
+## 2026-12-21 — bento/spaces: a deleted page goes to a Trash, as one field on the page
+
+- **Decision.** Deleting a page no longer removes it. It gets one optional field, `Page.trashed = { at, by? }`
+  (ISO time; `by` only when a live session knows a name), and it and every page under it are "in the Trash".
+  Nothing else changes: `parent` and the page's place in `doc.pages` are untouched, so Restore is deleting the
+  key. A bare ISO string or `true` in a hand-written file means the same. `spaces/src/trash.ts` holds the rules
+  (`trashedIds` is the one answer to "is this page in the Trash"); `buildIndex` keeps trashed pages in `page` and
+  `block` (a link still resolves, the panel can open one) and out of `children` and the backlinks.
+- **Why a field on the page and not a doc-level collection** (the shape `doc.templates` chose, for its reason —
+  a surface that does not know the collection cannot leak it). Two things decided it, both measured:
+  - *Collaboration.* A page field is one last-writer-wins register in the kernel CRDT. Trashing converges, and a
+    colleague typing in the page at the same moment keeps every keystroke (their ops land on blocks that never
+    moved). Moving a page between two arrays is a delete plus an insert, and the concurrent typing would land
+    on a deleted node. `scripts/test-spaces-trash.ts` runs two replicas through exactly that.
+  - *Older builds.* `parseDoc` keeps unknown page keys and the engine syncs page-level keys, so a build that
+    predates this shows a deleted page as an ordinary page in its old place — readable, editable, and saved with
+    the field intact (checked on a shell built from main before this change). A doc-level key would be worse
+    twice over: doc-level keys sync by allowlist (`SPACES_SHAPE`), so an older peer would not carry it, and its
+    pages would be invisible there.
+- **The cost, paid once.** Every surface that walks `doc.pages` has to ask. They ask `trashedIds` /
+  `livePages` / `store.live()` / `index.trashed`: the tree, ⌘K, ⌘F, the pickers, `bento.search`, name
+  resolution and unlinked mentions, tags, `viewRows`/`issuesOf` (so every view, chart, trail count and the slides
+  export), the graph, journal lookups, embeds, reading order, `homePage`, print, the Markdown export, the agent's
+  outline / issues. `test-spaces-trash.ts` plants one deleted page and asks each of them, with a live control.
+  A new surface that walks `doc.pages` must do the same.
+- **Copies for somebody else carry none of it.** `readingCopy` (sealed) and `extractSpace` run `dropTrash`: the
+  pages go, so does any asset or footnote only they used, a card or embed of one is dropped, and an inline link to
+  one becomes its own words (not even the id travels). The file itself, Copy document JSON, a duplicate, an
+  invite and a live viewer keep the Trash: they are the space, and a viewer would receive it from the room anyway.
+  Version history is unaffected.
+- **Nothing is purged by age.** There is no server and the file is the user's: a page leaves the file only by
+  Delete forever or Empty trash, each confirmed and each one ⌘Z. The panel says what the Trash weighs.
+- **Agents.** `outline()` leaves the Trash out (counted as `inTrash`; `outline({ trashed: true })` lists it,
+  marked), `validate()` reports `in-trash` (info), `home-in-trash` and `link-to-trash`, and the verbs are
+  `trashPage`, `restorePage`, `purgePage`, `emptyTrash`, `trash()`. `updatePage` refuses `trashed` (the verbs keep
+  the last-page rule) and a `parent` inside the Trash. `removePage` stays the direct, permanent delete.
+
+
+## 2026-12-21 — spaces: favorites and Recent are the reader's; the `toc` block stores no contents
+
+- **Favorites and Recent never enter the document.** They are reader state, like the pane width and the theme:
+  `localStorage` key `bento-sp-nav:<docId>`, value `{ fav: string[], recent: string[] }`, PAGE IDS ONLY (no
+  titles), written through the kernel's storage facade (`kernel/src/storage.ts`) so an origin without storage
+  still opens the space. Read back as untrusted (`spaces/src/nav.ts parseNav`: any shape becomes a bounded,
+  de-duplicated state; Recent ≤ 10, stars ≤ 200). A page that no longer exists is skipped at display and
+  pruned only when the reader next changes the list, so ⌘Z or a version restore brings its star back.
+  Rationale: a mailed file must not carry one reader's stars, and the bytes must not depend on who last looked.
+- **Opening a space writes nothing.** The page it opened on is held in memory and written with the reader's
+  first real change (a navigation, a star): a never-saved space mints a new docId on every load, and a write on
+  boot left one key per load behind. **At most 100 spaces' lists are kept** per browser origin (on `file://`,
+  every file on the disk): past that, lists with no stars go first, then the least recently used.
+- **A sealed space (`isBodySealed()`: password or identity seal) keeps both lists in memory only** and deletes
+  whatever an unsealed session stored under its docId. Ids are not titles, but "nothing about a sealed space
+  lingers in plaintext storage" is the rule every other path follows (autosave, versions), and the cost is only
+  that stars on a locked space last for the tab.
+- **`toc` is a block type: `{ id, type: 'toc', html }`, and `html` is a readable LINE ("Table of contents", in
+  the author's language at insert), never a copy of the links.** The contents are derived from the page's h1–h3
+  on every paint (`nav.ts outlineOf`). A build without the type shows `html` (render.ts default case) and keeps
+  the block through a save — measured on a build of main@2fffc69 (scripts/test-spaces-nav-browser.mjs with
+  `SPACES_OLD_SHELL`). A snapshot of the links was rejected: headings change after insertion, and an old build
+  presenting a stale list as the contents is a quiet lie; the line loses nothing, since the headings are still
+  on the page.
+- **Markdown: `<!-- bento:toc -->` (or `<!-- bento:toc text="…" -->` when the line is not the default) followed by
+  a list of `[Heading](#github-anchor)` links.** Anchors follow github-slugger, numbered per exported FILE (one
+  slugger over every heading the export writes). The importer reads the marker and the anchor-link lines under it
+  back as ONE `toc` block; an anchor list without the marker stays an ordinary list. A toc something points at
+  (a review thread, a `#p/<page>/<block>` link) writes its `{#id}` on the MARKER line (blocks.ts `ID_ON_FIRST`):
+  on the last line, the importer read it as a stray bullet holding the toc's id.
+- **Setting a password deletes the space's stored lists at once** (doccmds.ts, beside the versions and the
+  recovery copy), not at the reader's next star.
+- **⇧⌘F stars the page in view.** It fell through to find before (no shift test); ⌘F keeps find.
+
+
+## 2026-12-21 — Spaces: whose menu a right-click opens; the page tree is a flat ARIA tree; folds are the reader's
+
+- **Right-click is ours on a block, a page-tree row, a card, a table row and a canvas — except** over a
+  non-empty selection under the pointer, on a link inside prose, in a text field, and whenever Shift is
+  held. Those keep the browser's menu, because that is where spelling suggestions, Look Up, Translate,
+  the platform's Copy/Paste and "Open link in new tab" live, and no app menu can offer them. Shift is the
+  escape hatch for a spelling fix on an unselected word (Google Docs and VS Code spend the same modifier).
+  "Selected" is measured at the right-button PRESS, because macOS selects the word under a right-click
+  before `contextmenu` fires. Tree rows, cards and table rows are links too, but they ARE the target, so
+  they get ours. The rule is `spaces/src/ctxrules.ts`, rigged by `scripts/test-spaces-ctxmenu.ts`.
+- **A block's context menu is the block menu** (`openBlockMenu`, the grip's), plus two rows only a
+  pointer menu wants: Colour (the format bar's `sp-fg-*`/`sp-bg-*` marks over the whole block's text —
+  no new field) and Copy link to block (`#p/<page>/<block>`, already admissible per model.ts). One list,
+  so the grip and the right-click cannot drift. Every menu is the kernel menu through `menus.ts` `row()`.
+- **The sidebar stays a FLAT list** and is exposed as a tree with `aria-level`/`aria-setsize`/
+  `aria-posinset` on each `treeitem` (ARIA allows a flat tree; drag, drop, presence dots and badges are
+  all wired to the flat rows, and nesting `<ul role=group>` would rewrite each for markup a screen
+  reader does not need). One tab stop (roving tabindex); the WAI-ARIA keys are `spaces/src/treenav.ts`.
+  The row's ⋯ button is `tabindex=-1` (the same menu is Shift+F10 on the row), and the treeitem carries
+  an explicit name — title, who else is on the page, unresolved threads — so it never reads ⋯'s label.
+- **Folding a branch is a VIEWER preference** (`localStorage` `bento-sp-folded:<docId>`), never the
+  document: one reader folding a section must not fold it for everyone they send the file to, and a
+  fold is not content. The page in view is always unfolded to.
+
+
+## 2026-12-21 — bento/spaces: relation and rollup field types, additive; the way back is computed
+
+- **Decision.** `doc.fields[].vt` gains two words, `relation` and `rollup`. Format and permanent. A `relation`'s value
+  in a `prop` block is a JSON **array of page id strings**, in the order they were added (`[]` is "points at
+  nothing"; an absent block is "the page does not carry the field"). Its field entry may carry two new keys: `to`, the
+  pages it may point at, in exactly the shape of a view's `source` (`has` / `under` / `tag`; absent = any page), and
+  `back`, the name the pages it points at give the way back (absent = "Linked from <label>"). Its readable `html` is
+  `<Label>: [[Title]], [[Title]]` — titles as Obsidian wikilinks at the moment of writing, a deleted page left out,
+  `—` when empty. A `rollup` stores **no value on any page**: its field entry carries `rollup: { rel, back?, of?, fn }`
+  — over relation `rel` (or, with `back: true`, over the pages pointing HERE through it), work out `fn` of property
+  `of`. `fn` is one of `count checked percent sum avg min max earliest latest unique`; `checked`/`percent` count a
+  ticked box, or a select option whose phase is `done`.
+- **The way back is computed at render, never stored.** A two-way relation that wrote the inverse onto the target
+  pages would be two CRDT registers for one fact: a peer linking A→B while another unlinks B←A both win and the halves
+  disagree forever. Here A's value is the only fact and B's "Linked from" is read off it every render (and by the
+  Markdown export, and by rollups with `back`). gantt.ts's note asked for exactly this: edges live on the pages.
+- **A rollup shows where its relation does**, since nothing is stored to say "this page has one": on every page that
+  carries `rel` (even empty — `count` 0 is an answer), or, with `back`, on every page something points at. It is never
+  editable, never a filter operand (it sorts), and an aggregate of nothing is `—`, not 0% (a `sum` over related pages
+  with no number is 0).
+- **A deleted page is skipped, never thrown on, and its id is kept.** Deleting a page does not edit every page that
+  named it. Readers skip the id (no chip, no count, no column); `validate()` reports `relation-dangling` (warning);
+  `setField` refuses an id that is not a page, or one outside `to` (`bad-value`).
+- **Filters use `eq`/`ne`, not a new operator**, because `eq` on a list value is already membership: a build that
+  predates relations answers `{key, op:'eq', v:<pageId>}` and `empty` with the same rows (measured in the rig against
+  frozen copies of its functions). `contains` on a relation matches titles.
+- **A board grouped by a relation** has a column per page `to` admits (or, unscoped, per page some card names), then
+  "No <label>" (`data-group=""`, clears on drop). A card naming two pages is in both columns; a drag MOVES it (the
+  source column's id is replaced by the target's). Columns are derived, never stored.
+- **What an older build does — measured** on a build of origin/claude/spaces-field-types @ 72a482c in Chromium. It
+  treats both words as text: the header shows the ids as `web,docs`, there is no way back and no rollup (a rollup has
+  no prop block to show), it edits other fields and saves with every schema key (`to`, `back`, `rollup`) and every
+  array kept byte for byte. Its text box opened on a relation and closed with Enter writes the STRING `"web,docs"`;
+  this build reads a string as the comma-separated ids it spells (`validate()`: `relation-not-list`, info). Its own
+  validate() reports `prop-html-stale` (warning) on relations, because its `propHtml` writes `String(value)`; following
+  its fix rewrites only `html`. Here, a relation's html that names old titles is `prop-html-stale` at **info**: a rename
+  makes it stale without making it wrong, and the next write refreshes it.
+- **A relation value is a page reference, wherever references are handled** (verifier, same day). Extracting a page
+  as its own space drops the ids of pages that did not travel; grafting a space into another renames them with the
+  page ids (`planGraft`'s idMap) and drops ids of pages that did not arrive — the treatment a `#p/` link gets, for its
+  reason: a kept id names nothing, or after a graft a STRANGER page holding that id. Only fields the SOURCE document
+  declares `relation` are touched; the readable html keeps every title. Deleting a page counts relation values naming
+  it in the confirmation and in `removePage`'s `links`. A `prop` block's html is derived, so it is never offered as an
+  "unlinked mention" (mentions.ts) — a relation's `[[Title]]` would otherwise list every task on its project.
+- **Older build re-measured on origin/main @ 2fffc69d** (no checkbox type either): the same as 72a482c — ids shown as
+  text, board in "Other", `prop-html-stale` warnings on relations, and the fields and every relation array kept byte
+  for byte through an edit in it and a reload here.
+- **Not decided here.** Formulas, files, per-collection schemas (brief item 5 step c), a relation that limits itself to
+  one page (Notion's "limit 1"), and mapping Notion's exported relations onto this type in the Notion importer (it maps
+  them to labels today; a follow-up can map them here).
+
+## 2026-12-21 — bento/spaces: collections (page types), additive; `doc.fields` and `doc.types` are synced content
+
+- **Decision.** Two additive keys. `doc.types` is a MAP, type id → `{ name, icon?, color?, fields?, template?, parent?,
+  overview? }`; `page.type` is the id of the type a page is. A type is a **name, a look and an ordered subset of
+  `doc.fields`** — `fields` lists field keys, in display order — never a second schema: the one field registry stays
+  `doc.fields`, so the Status on a Task and on a Bug are one field, a board can hold both, and the tracker and every
+  file written before this mean what they meant. `template` names a `doc.templates` entry new pages of the type start
+  from, `parent` the page they are made inside, `overview` the page holding the type's table. Every key but `name` is
+  optional and an empty one is ABSENT (never `""`/`[]`); clearing a page's type DELETES `page.type`; removing the last
+  type deletes `doc.types`. Ids derive from the name (`ty-task`, suffixed when taken) so two people who each create
+  "Task" converge on one type. `color` is read only as `#rrggbb`; every lookup is `Object.hasOwn`.
+- **Values are never dropped.** A typed page's header strip draws the type's fields in the type's order (an empty slot
+  for one it has no value for yet), and every other value behind "More properties". This is READ-TIME layout
+  (collectionsui.ts `typedStrip`, collections.ts `headerPlan`): nothing about order or hiding is written, so reordering a
+  type reorders every page of it, and setting, changing or clearing a page's type, or removing the type, edits no prop
+  block. Setting a type ADDS a value block for each of its fields the page lacks (a rollup stores nothing, so none for
+  it); adding a property to a typed page through "Add property" adds it to the type in the same commit, or it would
+  vanish behind "More properties" as it appeared. Print and a forced-open render show every value.
+- **A view's `source` gains `type`**, a fourth selector ANDed with `has`/`under`/`tag`, compared as stored (a type that
+  was removed selects nothing, never everything). A table of a type has the type's fields as its columns, in order,
+  empty ones included (a schema, as a Notion database shows one), then anything else its rows carry. A relation's `to`
+  takes it too (`relations.ts scopeOf`), so "Project" can mean "a page of type Project". The Markdown export of a view
+  now uses the view's source (it used the backlog whatever the source said).
+- **Markdown.** One page's export carries `type: <Name>` in its front matter (merged into a design's fence); the
+  whole-space file says `**Page type:** <Name>` under each typed page. Import reads `type:` from front matter: front
+  matter holding only `type:`/`design:` is consumed, and the page takes the space's type of that name (any case); a
+  type the space does not have is kept as front matter, never dropped.
+- **Sync.** `types` joins `DOC_MAPS` (per-key merge, like `periods`): two people defining two types both keep theirs;
+  two edits to the SAME type converge on one whole entry (one register per type — accepted, as for a table's `rows`).
+  `page.type` is an ordinary page register, so typing a page while someone edits its status keeps both. **`fields` is
+  now declared** (`SpacesDoc.fields`, `docclass.ts`: content). It was read since the tracker shipped but never declared,
+  so the kernel's copy table treated it as an unclassified key: reader copies and invites arrived WITHOUT the schema
+  (falling back to the defaults), and collaborators never exchanged it — a property one person added did not exist for
+  the other. A type's field list names fields, so the two have to travel together. Both are whole-value content in
+  every copy that carries content.
+- **What an older build does — measured** on a build of origin/main @ 2fffc69d in Chromium, with a space made here
+  (a Book type, a Book page with an extra Status value, a table view of the type): it opens it, draws every property
+  of the Book page in page order (the type is invisible), and the view shows its banner "This view chooses its pages in
+  a way this build does not understand, so it is showing the backlog instead" over the backlog. A rename and a
+  `setField` there, then its own `serialize()`, keep `doc.types` and `doc.fields` byte for byte, `page.type`, and the
+  view's `source`; reopened here the page is a Book again with the old build's edit in it. **Its sync** (a replica
+  bound to the shape it shipped with: no `types` map, no `types`/`fields` class) applies an incoming `types.<id>` as a
+  literal dotted top-level key and never re-emits it; `parseDoc`'s `foldDottedMapKeys` folds it back when this build
+  opens that file (scripts/test-spaces-collections.ts). It applies `fields` as an unknown key (the kernel's
+  `APPLY_UNKNOWN_DOC_KEYS`) and never emits it — so a mixed room exchanges schema edits in one direction only until
+  everyone updates.
+- **A schema replaced whole is repaired, in the session binding.** `fields` is one register, so the last writer wins it
+  whole, and declaring it exposed two losses, both measured before the fix: two people each adding a property at the
+  same moment lost one of them; and a collaborator whose copy never had the schema (an invite made by a build that did
+  not carry `fields`) added a property and replaced every custom field in the space with the defaults plus theirs.
+  `keepFields` (fields.ts) decides what goes back after a remote change: an incoming list that ADDS a field was not
+  written to remove the others, so all of them are kept; a list that only removes is taken (an undo), except for a field
+  a page still holds a value for or a type still lists; an option a page still uses is kept. It only ever adds, so peers
+  that each repair converge and stop. It runs in a microtask AFTER the remote change, as a plain local op: not in the
+  host's `heal()`, which flushes against a shadow taken before the remote batch and would mint that batch a second time.
+  No undo step, no "Edited", and nothing on a read-only copy. An older peer neither repairs nor sends its schema, so a
+  property added there still reaches nobody, and its own definition is replaced by the next schema edit it receives (the
+  value keeps its readable text).
+- **A dotted `types.<id>` outranks the placed entry when folded** (docmaps.ts), the opposite of `periods`. A build that
+  does not know the map can only hold the entry its file came with, so the dotted key beside it is always the later
+  edit; keeping the placed one lost a rename made while an older peer was in the room. A type REMOVED meanwhile is not
+  seen by that peer's file and is back when it is opened on its own.
+- **One type per name.** The manager and `putType` (`name-taken`) refuse a second type of the same name in any case,
+  because a note's `type:`, `setType` and `newPage` look a type up by name.
+- **Not decided here.** Carrying types and fields along when one space is imported into another (neither travels today:
+  a page keeps its values and its `type`, which takes effect if the host has that type id). A per-type default view layout or sort, a type carried by a page template (a template saved
+  from a typed page does not remember the type), types in the graph and the sidebar beyond the page's icon, and mapping
+  a Notion export's databases onto types.
+
+
+## 2026-12-21 — bento/spaces: formula properties, computed and never stored, additive
+
+- **Decision.** `doc.fields[].vt` gains `formula`, and a formula entry carries one more key, `formula`, the expression
+  as typed (`{ "key": "days-left", "label": "Days left", "vt": "formula", "formula": "dateBetween(prop(\"Due\"),
+  today(), \"days\")" }`). Both are format and permanent. **No page stores a value for a formula**: there is no `prop`
+  block, and none is ever written. The value is derived at every paint, view, export and `issues()` call from the
+  page's other values — the rule magic notes (calc.ts) settled: the answer cannot go stale on disk, and nothing
+  downstream has to be kept in step when Due changes.
+- **A condition on a formula is stored in `filter.computed`, not `filter.where`.** Same clause shape, read together
+  with `where` (and combined by the same `any`). The reason is an older build: it would evaluate `days-left < 5` in
+  `where` against a value no page stores and hide every row, silently. `computed` is a filter key it does not know, so
+  it applies the rest, shows a superset, and says "A filter here is newer than this build and was not applied." This
+  build evaluates a formula condition in `where` too (an agent may write one); the editor writes `computed`. Under
+  `any`, one formula condition takes the whole list into `computed`: an older build ORing only the `where` half would
+  show fewer rows than were asked for.
+- **What an older build does**, measured in Chromium on a build of 72a482c (origin/claude/spaces-field-types) with a
+  formula field, a table sorted by it and filtered on it: the table draws no formula column (no row carries a value),
+  the header strip draws none, the sort leaves page order, the filter shows the banner and applies its `where` part,
+  `validate()` reports `unknown-field-type` as info only, and editing another property then saving keeps the schema
+  entry and the view block byte for byte. No page error. The one thing it can do is offer "Days left" as a Text
+  property in "Add a property" and write a `prop` block for it; this build ignores that block's value (the formula
+  wins, drawn in its place) and `validate()` reports it as `formula-has-value`, info. Held in
+  `scripts/test-spaces-formula.ts` by frozen copies of that build's functions.
+- **The language is a fixed grammar with no `eval`**, bounded four ways: 2,000 characters (checked before lexing, so a
+  megabyte of `(` costs one compare), 64 levels of nesting, 600 AST nodes, and 20,000 evaluation steps per page
+  (formulas reading formulas are memoised within a page, so a diamond is linear). Names are looked up in Maps and
+  arrays, never on objects. Errors are values with a code and a position, never exceptions; division by zero and
+  overflow make the value EMPTY with a hint, not an error. Notion's syntax where it has one: `prop("Name")`, `if()`,
+  `dateBetween`, `formatDate`; `{Name}` and bare one-word names also resolve, label first (case-insensitively), then
+  key. Renaming a formula in the editor rewrites references to it in the other formulas, in the same commit.
+- **Dates are civil-day integer arithmetic** (Hinnant's days-from-civil), never `new Date(iso)`; months clamp to the
+  month's end. `today()`/`now()` are the reader's local day and minute from one instant held per paint, so a table
+  cannot show two rows computed a minute apart.
+- **Where a formula appears**: on the pages that carry a property it reads (Days left where there is a Due), and,
+  for one that reads none, on every page that has properties. A schema is one flat vocabulary for a whole space, so
+  "every page" would put Days left on every book. A formula that cannot be computed is on the pages carrying any
+  property it still names, else on every page with properties, so its "Error" is always somewhere to be clicked.
+- **formatDate's month and weekday names are the READER'S language**, in the header, views and exports alike (an
+  agent's `issues()` gets English). So a filter or a comparison against a month NAME answers differently for readers of
+  different languages; compare `formatDate(d, "M")` instead.
+- **Not decided here.** Relations and rollups (a sibling branch), list values, per-collection schemas, a number
+  format for a formula's result, and formulas over other pages.
+
+
+## 2026-12-21 — bento/spaces: columns are two container block types, and a width is a weight on each column
+
+Settled while building blocks side by side (`spaces/src/columns.ts`,
+`columnsui.ts`). Owner: spaces. Honours §2 of the 2026-08-03 spaces format
+entry ("containers are one mechanism, declared once") and the `:::columns`
+syntax `docs/spaces-agents.md` reserved.
+
+**The shape.** `{type:'columns'}` is a layout; `{type:'column', parent:<layout>}`
+is a column; anything at all is a block whose `parent` is a column. Both are
+`container: 'always'` in the registry, so render.ts opens a body for each and
+nothing in the renderer tests their names. A layout's body is a flex row; a
+column's `--sp-share` is a number render.ts computes from the model.
+
+**A width is `weight` on the COLUMN, relative, never an array on the layout.**
+A table's `cols: number[]` is one last-writer-wins register: a column added
+by one person while another drags a gap yields an array of the wrong length.
+A weight per column is one register per column, so adding, removing and
+resizing concurrently each touch their own. Weights are read only through
+`shares()`: missing, zero, negative, NaN or a string counts as the mean of
+the valid ones (an even share when none has one), no share comes out under
+10%, and EVEN shares are written as no field at all — a gap dragged back to
+the middle is byte-identical to one never dragged. Not `width` (an image's
+percentage) and not `w` (an image's pixels).
+
+**What an older build does — measured, not assumed.** A pre-columns shell
+(built from the merge-base of this branch) was given a space with a two-column
+layout: it drew every block in document order at the top level — the layout
+and each column as an empty line (an unknown type renders its `html`, which is
+''), then column one's blocks, then column two's — because render.ts opens no
+body for an unregistered type. Edited there (a word typed, ⏎ for a new line)
+and saved, the file kept both types, both weights and every `parent`, and the
+new line was born with `parent` = its column, so it appears in that column
+when a newer build opens the file. Lossless and readable. The browser rig
+re-measures the same render on every run with the two types renamed to names
+no build knows; the node rig pins load and re-save. A column's own `html`
+(only an older build's editor can put text there) is drawn as the column's
+first line and exported, never dropped.
+
+**Rules every operation keeps** (one pure function each, one `store.commit` per
+gesture, so one ⌘Z): layouts never nest (asked for inside a column, a new
+layout goes after the outer one); 2–5 columns (a sixth is refused, visibly
+nothing moves); the last block dragged out of a column takes the column with
+it and a layout left with one column dissolves into plain blocks; a block
+dragged out of a column stops belonging to it (the editor's own move keeps the
+old `parent`, which is right for plain blocks and wrong here, so drops that
+touch a layout are handled in `columnsui.ts`, capture phase). ⇧⇥ does not
+apply to a block directly in a column (`nesting.ts canOutdent` takes the page's
+blocks for this) and ⌫ never merges a line into a column. A layout is never a
+Tab target either (`indentTarget` answers `why: 'layout'`): a line Tabbed under
+the layout above it would sit in the layout's row in no column. ⌫ at the start
+of the line BELOW a layout does not merge it up into the last column (or into
+an empty column's own `html`): an empty line goes, a line with words stays.
+
+**What an older build's editor can make of a layout** (measured on the
+merge-base shell): ⏎ on the empty line it draws for a layout splits off a
+second, columnless `columns` block before the first column, and a newer build
+then draws that layout's columns one under the other, full width. Every word
+is still there and nothing is lost on save; it is untidy, not destructive, and
+no newer-build change can prevent what an older build's editor does.
+
+**One renderer fix the feature needed.** A block that owns children but has no
+body (a paragraph someone pressed Tab under) used to send them to the page's
+top level, which drew a Tab-indented line OUT of the column — or callout — it
+was typed in. Such children are now drawn in their parent's host. At the top
+level nothing changes.
+
+**Markdown** is Pandoc's own spelling, which its beamer and reveal.js writers
+already lay out as columns: `::: columns`, `::: column` or
+`::: {.column width="40%"}` (only when the widths differ), each closed by
+`:::` (`mdFence` in the registry). The importer reads exactly those two
+classes, takes the width as a number and nothing else from the attributes,
+and leaves every other `:::` line as the text it was (`:::hero`/`:::card`
+stay reserved). Both types are byte-identical in test-spaces-md-strict.
+
+**A deck** gets a text box per column side by side on one slide in the page's
+proportions, or the columns one after another when the tallest would not fit;
+a picture inside a column is reported (`column-picture`), not dropped silently.
+
+
+## 2026-12-21 — bento/spaces: a toggle heading is a heading with `toggle: true`; a section fold is the reader's
+
+- **The format addition.** A toggle heading is `{ type: 'h1'|'h2'|'h3', toggle: true, open }`, owning the blocks
+  whose `parent` is its id, exactly as a `toggle` owns its body. `open` has the toggle's meaning (absent or
+  false = shut). `toggle` means nothing on any other type and must be literally `true`. `blocks.ts containerOf(b)`
+  is now the one answer to "is this block a container": the registry's per-TYPE `container`, plus `'fold'` for a
+  toggle heading. render.ts, mdLayout, the editor's find reveal and ⏎ ask it; todeck.ts keeps asking the type, so
+  a deck shows a toggle heading as its heading followed by its content.
+- **Why a field and not a type (`toggle-h2`, or a `toggle` with a `level`).** An older build: (1) draws `h2` as a
+  real `<h2>` (every build since 0.1.0 knows the type) where an unknown type draws as one unstyled line; (2) opens
+  no container for a heading, so its forward pass draws every child at the top level straight after the heading,
+  which is the page the author wrote with the fold open; (3) keeps `toggle`, `open` and each child's `parent`
+  through load and re-save, like any field it does not know. Checked against a real build of main @ 2fffc69, not
+  only asserted: the children render, an edit to one and a ⌘S keep all three fields. The node rig pins the same
+  three facts (`scripts/test-spaces-toggle-headings.ts`, "what an older build does with it").
+- **The body goes AFTER the heading, not inside it** (render.ts, `.sp-th-body[data-fold-of]`): a heading holds
+  phrasing content only, and blocks inside an `<h2>` would be read as part of its name and set in its size.
+- **Markdown follows the toggle's precedent.** `<details[ open]>` + `<summary><hN>text</hN></summary>`, the children
+  between, `</details>` after the last (mdLayout). The import reads a summary that is exactly one `<h1>`–`<h6>` as a
+  toggle heading (h4–h6 → h3, as `####` does), reading only the level from the tag. An older importer drops the
+  `<hN>` it does not allow and keeps a toggle with the same words and children. A plain heading's export is
+  unchanged (`## text`).
+- **A section fold on an ordinary heading is VIEW state**, not a format change: `localStorage`
+  `bento-sp-folds:<docId>` → `{ pageId: [headingId, …] }`, beside the pane width and the other viewer
+  preferences. Never in the document, the store, the undo stack or a peer's view. A fold naming a block that is
+  no longer an ordinary heading with a section hides nothing and is dropped. The section is POSITIONAL: it ends
+  at the next heading of the same or higher level at the same depth (effective parent), or at its container's
+  edge; deeper headings and nested blocks are inside it (`sections.ts sectionRange`, the one rule).
+- **Turn into a toggle heading takes the section.** Converting a heading that has words makes the blocks of its
+  section at its own depth its children (deeper blocks keep their parents, so pre-order holds). Turning it back
+  leaves the children on a heading that owns nothing, which draws identically, so the two conversions undo
+  each other. A toggle heading being typed (`> ` then `# `, or `# ` then `> `) takes nothing.
+- **⏎ around a fold** (`sections.ts splitPlacement`): an OPEN toggle or toggle heading puts the new line inside as
+  its first child; a SHUT one puts it after its whole subtree (it used to land between the toggle and its body,
+  which drew the body outside the toggle). ⏎ at the START of a heading or fold title that has words opens an empty
+  line ABOVE it and keeps the title. A heading whose section this reader folded gets the plain next line, and the
+  editor opens any section fold that would hide a new line (⏎, Add below, a drop): a section is positional, so
+  "after a folded section" is still inside it until the next heading, and a line put there was born invisible
+  with the caret in it. Headings that are canvas cards have no section (the blocks after them are other cards),
+  and a toggle heading card holds its body inside the card.
+  This extends to OPEN folds what splitBlock's callout rule ("⏎ inside an always-open container goes in")
+  deliberately left out for toggles; the reason given there (a shut fold would swallow the line) still holds,
+  and is why a shut fold puts it after.
+- **Print, find, links.** Folded sections print expanded (the print render never applies view state, and the print
+  stylesheet hides `.sp-fold-away` on screen only, so a printout keeps every block's own layout), as toggles always have. ⌘F and a followed `#p/<page>/<block>` link open the
+  section folds hiding the target (view state) and, as before, the toggles above it. That toggle reveal still
+  writes `open` directly rather than through a commit (editor.revealBlock, unchanged here: "searching never lands
+  on the undo stack"); it now also reaches toggle headings.
+
+
+## 2026-12-21 — bento/spaces: the `diagram` block — Mermaid source in `html`, one escaped line per `<br>`
+
+- **A new block type, `diagram`** (spaces/src/blocks.ts, `diagram/`, `diagramedit.ts`). Its Mermaid source is the
+  block's `html`, so the kernel CRDT merges two people's typing in it as text (SPACES_SHAPE's `text` is `html`);
+  a separate field would have been a last-writer-wins register. This settles the reserved row in
+  docs/spaces-agents.md ("```mermaid … is a `code` block with `lang: "mermaid"` today"): a ```` ```mermaid ````
+  fence now imports as a `diagram` block, and a diagram exports as that fence. A `code` block that already has
+  `lang: "mermaid"` stays a code block; only new imports change.
+- **The stored form is each source line escaped (`&`, `<`, `>`) and the lines joined with `<br>`**, not a raw `\n`
+  as a code block has. Why: a build without the type renders an unknown block's html inline (render.ts
+  `default:`), where `\n` collapses to a space and a whole flowchart became one run-on line. `<br>` is in every
+  build's inline allowlist, so an older build shows the source one statement to a line and saves the block back
+  byte for byte — checked by splicing a diagram space into a build of the previous main, and held by
+  scripts/test-spaces-diagram.ts (load → save) and scripts/test-spaces-diagram-browser.mjs (an unknown type
+  holding a diagram's html renders three line boxes and re-serializes unchanged). A literal `<br>` in the source
+  (Mermaid's label break) is text, stored `&lt;br&gt;`. Readers are lenient: a raw `\n` is a line break and any
+  other tag is dropped with its text kept (diagram/source.ts). Agents writing `html` by hand should follow the
+  stored form.
+- **Drawn as an inline svg built with createElementNS from mermaid.ts's elements** — the same shapes, text and
+  connectors a page sends to a bento/slides deck, so the page and the deck cannot disagree. On the page each
+  connector end is pulled from the node's bounding box onto its outline (diamond, circle, hexagon…); the deck keeps
+  mermaid.ts's box ends, which slides re-routes on its first edit. Owner: spaces. The kernel need (a shape-aware
+  `borderPoint`) is unchanged from the 2026-10-09 entry.
+- **Only flowcharts draw.** Another Mermaid kind is kept verbatim and shown as its source with a note; a deck
+  carries it as monospace text with the `diagram-source` note.
+
+
+## 2026-12-21 — bento/spaces maths: an equation block, inline `$…$` as text, and slides' engine imported read-only
+
+- **The format.** An equation is a `math` block whose `html` is its TeX source as html-escaped plain text, the
+  storage a `code` block has: what is stored is what was typed, so collaboration merges the typing and an older
+  build, which renders an unknown type's `html` as inline text, shows the source and loses nothing on a re-save.
+  An inline formula is the TEXT `$…$` (or `$$…$$` for display maths inside a line) in any block's `html`, the way
+  a tag is the `#` and a footnote is `[^1]` (2026-09-10): nothing is added to the format, an older build shows the
+  source as typed, and the CRDT merges it as the text it is. A mark or an element for inline maths was rejected:
+  an older build's sanitizer unwraps an unknown span and the re-save would keep the TeX without its delimiters.
+- **The `$…$` rule is slides'** (`slides/src/maths/delimiters.ts`): no space just inside the dollars, no digit
+  straight after the closing one, `\$` never a delimiter. "It costs $5 and $10" is prose in the editor, in a
+  Markdown import and in a deck. Live conversion as a `$` is typed is stricter still: a source starting with a
+  digit converts only when the caret leaves, so "$5-$" is never maths one keystroke before the "10".
+- **Markdown** is the syntax reserved on 2026-09-26: `$$` on its own lines around the source (or `$$…$$` as a
+  whole line) is an equation block, `$…$` is held away from the emphasis and backslash rules on import.
+- **The engine is `slides/src/maths`, imported read-only from spaces** (`spaces/src/mathtex.ts`), as
+  `convert/src/export.ts` already imports its delimiters. PROVISIONAL, pending a lift to `kernel/src/maths` as its
+  own serialized kernel change. Spaces depends on two entry points only (`renderMath`, `mathError`).
+- **Spaces does not trust the engine's string.** Slides inserts its MathML as markup, on the strength of the
+  engine building every attribute itself. Spaces reads the string back into a tree against an allowlist of
+  elements, attributes and CSS properties and functions (`parseMathML`), refuses the whole formula on anything
+  else, and builds DOM with `createElementNS`/`createTextNode`. Every formula in the engine's fixtures (1,738) passes;
+  `scripts/test-spaces-math.ts` holds both halves. Limits before the engine: 10,000 characters a block, 1,000 inline,
+  brace nesting 64; after it, 400,000 characters of MathML, 20,000 elements, depth 160, and a size bound
+  (`mathFits`): no length past 24em forwards or 6em backwards, no type more than 6.25× the text around it (the
+  engine's whole corpus stays under 3.5em). Rendering is lenient, as
+  slides renders (2026-09-24); a malformed formula shows its source, monospace, and the editor says why.
+- **Keys.** In an equation's source ⏎ is done (on to a new line after it) and ⇧⏎ is the newline a multi-line
+  formula needs; ⇧⌘E (Notion's key) wraps a selection as `$…$`. In an editable block a formula is a chip whose
+  light DOM is its source text and whose drawing is in a shadow root, so every offset the editor counts, and
+  `readInline`, see the text; a click unfolds it into text, and leaving the block draws it again.
+
+
+## 2026-12-21 — bento/spaces: imported frontmatter becomes fields; a Notion export imports whole
+
+- **The 2026-08-03 ruling is adopted, as it said it would be.** "Imported frontmatter is kept verbatim" named what
+  would reopen it: "a properties model shipping. At that point these blocks are the migration input." It shipped
+  (`doc.fields`, `prop` blocks, views). `spaces/src/frontprops.ts` now maps a frontmatter key onto a field when its
+  TYPE is unambiguous across every note in the import, and the `frontmatter: true` code block keeps exactly the
+  lines of the keys that were not mapped, verbatim. Nothing is lost: an unmappable key is still the author's text.
+- **What "unambiguous" means, so nobody re-derives it differently.** Judged per key across the whole import,
+  case-blind: all numbers → `number`; all `YYYY-MM-DD` → `date` (a datetime is TEXT — the field has no time, and
+  dropping it is a loss nobody would see); all lists → `labels`; all `true`/`false` → a Yes/No `select`; strings
+  with at least 3 values, at most 12 distinct and distinct ≤ 60% of the values, none over 40 characters → `select`;
+  other scalar mixes → `text` as written; anything nested, block-scalar, anchored or a list beside scalars → NOT
+  MAPPED (stays yaml). A key matching an existing field (key or label) reuses it when compatible (a select gains
+  the options it lacks, up to 12; text and person take any scalar); otherwise a new field under a free key.
+  `tags` → `#tags` in the prose (DECISIONS 2026-09-10: a tag is the `#` in the text, nothing else), only if every
+  tag is one this app can spell; `aliases` → `page.aliases`. Configuration keys (`cssclass(es)`, `publish`,
+  `permalink`, `layout`, `title`, `design(s)`) are never mapped. Database CSV columns use the same engine with a
+  select threshold of 2. Frontmatter keys are decided most-used first and add at most 100 new fields per import
+  (`MAX_FRONT_FIELDS`); a key past that stays yaml, which is lossless.
+- **A Notion database is a page with a table view of the pages under it** (`source: { under }`, a selector views
+  already had), the rows are pages with `prop` blocks, and the CSV order is the page order. No new block type, page
+  key or document key: everything an import writes, a build from before this change already reads. The node rig
+  (`scripts/test-spaces-import-notion.ts`) asserts that every block type written is registered and every `prop`
+  carries readable html.
+- **Hostile input.** Every name, cell and key goes through Maps; field and option keys are slugged and refused if
+  they name anything on `Object.prototype`. The zip reader is spaces' own (`spaces/src/zipin.ts`), not kernel
+  `readZip`, because an export needs a bounded count and total, per-entry refusals with reasons, path-traversal
+  refusal and lazy inflation; folding those options into the kernel reader is a serialized kernel change, not
+  made here.
+
+
+## 2026-12-21 — bento/spaces: importing Word, OpenDocument and web pages goes through the paste mapping
+
+- **One mapping.** A `.docx` or `.odt` is read (`spaces/src/docread.ts`) into a small html-shaped tree whose tags
+  and attributes are an allowlist (`TAGS`, `ATTRS`: a checked http(s)/mailto href, a `bento-media:<n>` picture
+  placeholder, alt, colspan). The importer builds that tree as DOM with createElement in an inert document and hands
+  it to paste.ts's walker (`fromBody`, the same code `fromHtml` runs); a web page is parsed inert and goes to the
+  same walker. What a heading, list, table or mark becomes is therefore decided in ONE place for paste and import.
+  A dialect fix belongs in that walker (LibreOffice's list-inside-a-list levels and `<font face>` monospace went
+  there, so a paste from LibreOffice gains them too); a FILE-only convention (Google Docs' class styles and
+  sibling-list levels, footnote sections, page footers) is a pre-pass in `docimport.ts`.
+- **No format change.** Everything an import makes is a block type and field a paste already makes; footnotes are
+  `[^n]` text with the words in `doc.footnotes`, merged (renamed on a clash) as a paste's are. One import is one
+  store commit, so one ⌘Z; picture bytes are interned before it, as every image insert's are.
+- **The XML reader is ours, not DOMParser.** `docpkg.ts parseXml` is a linear scanner for the subset OOXML and ODF
+  use, so the node rig runs the parser people get. It refuses any DOCTYPE (entity expansion and external entities
+  live there; no word processor writes one) and caps elements (2,000,000) and depth (256).
+- **Package bounds** (`PKG_LIMITS`), checked on the central directory BEFORE anything is inflated: file 64 MB,
+  2,000 entries, 64 MB declared per entry, 256 MB declared in all, and an entry over 1 MB may not declare more than
+  200× its compressed size — nor may the package as a whole (many entries under 1 MB each are a bomb together), and
+  no two entries may start at the same offset (the overlapping-entry bomb). kernel `readZip` (imported read-only) then
+  caps each inflate at the declared size, so an entry that lies about its size stops at the lie. The XML scanner's
+  end-tag handling is linear (a stray end tag closes nothing, in O(1)), so a part of stray end tags under a deep stack
+  is not a CPU bomb. A package with a traversal, absolute, backslash or duplicate
+  part name is refused whole. A relationship target that resolves outside the package is nothing.
+- **Routing.** `Import…` (renamed from `Import Markdown…`; the chrome rig's slides equivalence follows it) and a
+  drop on the window take `.docx .odt .html .htm .zip`. Documents are imported as documents only when the selection
+  has no Markdown notes: beside notes they stay what they always were, attachments. A lone `.html` that carries
+  `#bento-doc` is a SPACE and goes to the space importer. A `.zip` is read here when it holds a `.docx`/`.odt`
+  package or `.html` pages (Google Docs' "web page, zipped"); a zip of notes is refused here by name — the
+  Notion/Obsidian import work owns that one.
+- **Title**, first that exists: a Title-styled paragraph opening the document (then not repeated in the body), the
+  document's own title (core properties, ODF meta, `<title>`), a single `h1` opening the page, the file name. A
+  first line that only repeats the title is dropped. A document with no content is still a page with one empty
+  paragraph (as the Markdown import does). A paragraph in a caption style (Word's `caption`, pandoc's `Image
+  Caption`, ODF `Caption`/`Figure`/`FigureCaption`) right after a picture-only paragraph is that image block's
+  `caption` (a `<figure>` in the tree, which the walker already reads); anywhere else it is a paragraph.
+- **Not imported, and said so**: review comments (counted), equations, charts/SmartArt and embedded objects
+  (counted), a picture a browser cannot show (EMF, WMF, TIFF: kept as its file name), headers and footers. A web
+  picture is a link, never an image block, as in paste.
+
+
+## 2026-12-21 — bento/spaces presents a page; follow-me rides on presence `sel`, and nothing enters the format
+
+- **Present is a VIEW.** ⌥⌘P / F5 / the Present pill / the page ⋯ menu open a fullscreen show of the page in
+  view (`spaces/src/present.ts`). No document field, block type or setting is written, so there is no
+  additivity question: a presented file is byte for byte the file it was, and every older build opens it
+  unchanged. `scripts/test-spaces-present-browser.mjs` asserts the document JSON identical and the file not
+  dirty after a show.
+- **One sectioning rule, two readers.** The split is the deck export's: `deckTopBlocks` and `deckBreak` are
+  exported from `spaces/src/todeck.ts` and `presentplan.ts` CALLS them (h1/h2 open a slide, a divider opens an
+  untitled one, nothing owned by a container breaks). `scripts/test-spaces-present.ts` holds the two to the
+  same breaks on every starter page. Present differs only where it draws real blocks rather than text boxes:
+  the heading is on its slide, a divider is not drawn, a heading with nothing under it is a section-header
+  slide (the export has nothing to pack and skips it), a slide of only empty lines is dropped, and a heading
+  with no words breaks as a divider does (no blank slide, no English 'Untitled' stand-in). Anyone
+  changing the rule changes it in todeck.ts, for both.
+- **Follow-me without a kernel change: a token in presence `sel`.** The kernel's presence frame carries what
+  `SyncHost.presence()` returns, `at` and `sel`, and nothing an app can add. Spaces' peers never read another
+  peer's `sel`, so a presenter appends one string to it: `"\u0001present:<index>/<total>"`, with `+<k>` once
+  → has opened k toggles on that slide (its build steps, so a follower sees what was revealed)
+  (`spaces/src/presentmark.ts`, no imports, because the node sync rigs load the session). A follower reads it
+  with `readPresentMark`, which refuses every other shape; the page is the frame's own `slide` (= `at`), and a
+  token naming a page this copy lacks is ignored. Only a show GIVEN in a tab is announced: a follower who
+  looks around on its own is still a viewer and carries no token. The beat goes out on the store's `selection` event, which is
+  already a `presenceEvents` entry. An older build carries the token in a peer record and never looks at it.
+  Not sent: the laser (presence is a beat, not a stream). **Kernel need, if follow-me grows** (remote laser,
+  a presenter-only lock like slides' broadcast rooms): an app-extensible presence field
+  (`SyncHost.presence()` returning an opaque, size-capped `x` object that `touchPeer` keeps), so an app stops
+  borrowing `sel`. Owner: spaces.
+- **The stage is the editor's type, scaled.** Slides draw at the app's 16px body in an 864×486 stage scaled to
+  the window, so every block keeps its proportions; a long section shrinks (laid out wider as it shrinks) to a
+  0.6 floor and then scrolls inside the slide. The overlay is pinned `direction: ltr` (PLATFORM §8: placed by
+  coordinates); the page inside keeps its own `theme.dir` and `dir=auto`; the controls follow the viewer.
+
+
+## 2026-12-21 — bento/spaces: one command registry; the palette is ⇧⌘P and `>` in ⌘K
+
+- **One list.** `spaces/src/commands.ts` declares every command spaces offers — id, label, section, icon,
+  shortcut, `edits` (off when read-only, in reading view or sealed), `enabled`, `run` — and the palette
+  (`spaces/src/palette.ts`) reads it. A new command, from any branch, is added THERE, not only as a menu row, or
+  the palette silently lacks it. Context menus, a rebindable key map and the `?` sheet are meant to read the same
+  list later; until then the existing rows stay where they are and the registry calls the same functions
+  (doccmds.ts exports its row functions for this).
+- **Labels are `label: (t) => t('<English>')`.** Called with t() they paint in the reader's language; called with
+  the identity they give the catalogue key, which the fuzzy match also tries. Written as a literal t() call so
+  `build-spaces-i18n.mjs` sweeps it — a bare string label would ship untranslated, as the block specs once did.
+  `scripts/test-spaces-commands.ts` holds every label, section and off-reason to every catalogue.
+- **Ids are stable** (`section:name`): the reader's recently-used list stores them.
+- **Recently used is reader-local**: localStorage `bento-sp-recent-commands` through the kernel's guarded
+  accessors, never the document (PLATFORM §8's rule for viewer state).
+- **`>` at the start of ⌘K's query is the palette**, as in VS Code; deleting it returns to page search. So ⌘K can no
+  longer search for text that begins with `>`.
+- **Off is shown, not hidden, once you ask.** An empty query lists only what runs; a query also lists matching
+  commands that are off, dimmed with the reason, and ⏎ on one does nothing.
+- **The palette's Back never leaves the document.** palette.ts tags the history entry the file opened on
+  (`history.state = { 'bento-sp-opened-on': true }`, state only, never the URL) and Back is off there; every later
+  in-space entry is the store's untagged pushState. Nothing else may write `history.state` without keeping that
+  tag. An empty fragment means that opening entry, so `fromHash` shows the home page for it.
+
+
+## 2026-12-21 — bento/spaces: an @-mention is a TEXT TOKEN; dates are ISO, times float, reminders ring only while open
+
+**Decided by** the spaces date-and-person-mentions branch (`claude/spaces-date-person-mentions`).
+
+- **Storage.** A date mention is the literal text `@YYYY-MM-DD`, optionally followed by one space and a
+  24-hour `HH:MM`; a `⏰` (U+23F0) directly before the `@` marks a reminder. A person mention is `@` plus the
+  name, recognised only against the names the space knows (person-field values, comment authors, the reader's
+  own name, people live in the session) — never any `@word`. A page mention is the existing `<a href="#p/<id>">`
+  that `[[` writes. No element, attribute, class or href form was added: sanitize.ts's allowlist is frozen into
+  every shipped build, and its own comment on `HREF_OK` records why a new form there is a one-way hazard (a
+  `#d/2026-12-24` link would be unwrapped by every older build on the first edit, losing the date). Text is
+  the one thing every build keeps byte for byte; this was checked by loading a block of mentions into a shell
+  built from main before this change, editing it and saving — the words came back unchanged. Same ruling as
+  footnotes (`[^1]`) and tags (`#tag`), 2026-09-10.
+- **The chip** is a `span.sp-at` whose light DOM is the token and whose label lives in a shadow root, with
+  `contenteditable=false`. `tags.ts readInline` unwraps it, a clone never carries the shadow root, and a static
+  serialization (the file-manager still) shows the token. DOM text therefore equals model text, so every offset
+  the editor computes over a host stays an offset into `html`. `readInline` puts a space between a token and a
+  letter typed against the chip, and copy, cut and drag write the token themselves (the browser serializes what
+  is drawn, which leaves the light DOM out). Any future inline chip should follow this shape.
+- **Dates are ISO, labels are the reader's.** "Tomorrow", "Friday", "3 days ago" come from Intl in the
+  reader's locale at render time; a hand-built "last Friday" was rejected because it is ungrammatical in
+  several catalogue languages. Relative labels are computed from the READER'S local day with arithmetic day
+  numbers, so they hold in every timezone (the rig runs the journal's six).
+- **Times are floating** (wall-clock, like an iCalendar floating time): `09:00` rings at nine wherever the file
+  is opened. An offset would make a mailed file ring at 3am for the person it was mailed to.
+- **Reminders ring only while the file is open**, and the UI says so; there is no server and none is implied.
+  The record of which reminders a reader has seen is reader-local (`localStorage`, keyed by `docId`), never in
+  the file. For a sealed space (`isBodySealed()`) that record is one number, when the reader last left it, never
+  a date or a block id, and a system notification carries no words of the space. A system notification needs a permission granted from an explicit click in Upcoming; nothing
+  prompts on load. A reminder this reader has not seen rings on open only if it came due within the last
+  seven days (`RING_WINDOW_MS`, the same week Upcoming lists): a mailed or year-old file must not ring its
+  whole past at once.
+- **Markdown.** A date exports as `[[YYYY-MM-DD]]` (the journal entry's own title, and Obsidian's daily note),
+  then the time, with `⏰` before a reminder; a person stays `@Name`. Importing `[[YYYY-MM-DD]]` stays a page
+  link (or the literal wikilink), never a guessed date mention.
+- **Unlinked mentions never match inside a date token** (`mentions.ts scanRuns` masks it), so linking a
+  journal title can never split `@2026-12-24` into `@` plus a link.
+- **Pointers.** `spaces/src/atmention.ts` (model), `spaces/src/atmentionui.ts` (chip, picker, reminders,
+  Upcoming), `scripts/test-spaces-date-mentions.ts`, `scripts/test-spaces-mentions-browser.mjs`.
+
+
+## 2026-12-21 — bento/spaces: side-by-side pages are one editor driving two surfaces, and the layout is the reader's
+
+- **Decision.** Two pages side by side (spaces/src/split.ts, rules in splitstate.ts) do NOT run a second
+  editor. The pane with the focus is the one `Editor` drives: `editor.main` and `store.pageId` are re-pointed
+  when the focus moves (capture phase on the app root, before anything inside a pane hears the event), and the
+  pane without the focus is painted from the store on every change (`paintPage(aside)`). So every feature keyed
+  on "the page in view" — the keymap, ⌘K, find, the properties panel, comments, undo's page-scoped checkpoints,
+  presence — follows the focused pane with no per-feature work. A later PageView refactor of editor.ts must keep
+  that contract: the split owns layout and focus, never a copy of page state.
+- **Focus moves announce 'selection', never 'page'.** 'page' repaints the driven surface, which would replace
+  the DOM under the click that is moving the focus. The properties panel and the presence channel already listen
+  to 'selection'. `store.restoring` (true while undo/redo announces) lets the split put an undone edit back in
+  the pane it was made in instead of navigating the focused pane there.
+- **The layout is reader-local view state**, never in the document: `bento-sp-split:<docId>` in reader storage
+  (kernel storage.ts), `{ pages: [id, id], focus, ratio }`, page ids only, parsed as untrusted. A sealed space
+  (`isBodySealed`) keeps it in memory, deletes any stored copy at boot, and setting a password deletes it
+  (doccmds.ts), as favorites do. No format change: an older build opens the same file exactly as before.
+- **One `<main>`.** The window's own `main.sp-main` is always the first pane; the second is a `role="region"`
+  named by its page. Ids inside the second pane get a `--side` suffix with every in-pane reference (`href="#…"`,
+  `url(#…)`, ARIA IDREFS) following, so the same page open twice never duplicates an id.
+- **Keys.** ⌘\ (Ctrl+\ off Mac) toggles the split (Obsidian's "split right"; unused by the app and browsers);
+  ⌥⌘←/→ moves between panes while split (on GNOME Ctrl+Alt+arrows may be taken by the desktop — a click, Tab
+  or the pane header still moves the focus). ⌘W is not used: browsers do not let a page have it.
+- **Owner:** spaces (claude/spaces-split-view). Guarded by scripts/test-spaces-split.ts and
+  scripts/test-spaces-split-browser.mjs.
+
+
+## 2026-12-22 — spaces at 10,000 pages: what a keystroke, the page list and the graph may cost
+
+Settled while making bento/spaces fast at large sizes (branch `claude/spaces-large-space-perf`). Each point is
+something a later change could undo without noticing.
+
+- **A typing run writes ONE page, and the index now depends on it.** `store.touch()` no longer rebuilds the
+  derived index per keystroke: `spaces/src/liveindex.ts` keeps it when one pass over the run's page (and the
+  page in view) proves the page and block objects, the parent and the links are what `buildIndex` recorded.
+  Other pages are not re-checked. That was already the undo contract (a run's checkpoint is the page), and it
+  is now also the index's: a new `runEdit` caller that writes a second page, or replaces a block object, gets
+  a stale backlink panel, not just a wrong undo. Structural change goes through `commit`, which always
+  rebuilds. `scripts/test-spaces-liveindex.ts` holds a kept index equal to a full rebuild.
+- **The page list is windowed past 400 rows (`spaces/src/treeview.ts`), never below.** A small space renders
+  every row exactly as before. The windowed list keeps its full height as padding, gives every drawn row
+  `aria-setsize`/`aria-posinset`, moves only by trimming and adding rows at its ends (a focused or dragged row is
+  never removed or moved by a scroll: outside the window it is pinned at its own place, with a neighbour each side
+  for Tab), and is placed from remembered geometry without a forced layout. Rows have ONE height,
+  measured, not assumed: a design that gives rows different heights breaks the arithmetic.
+- **The graph is exact below 600 pages and approximate above.** At 600 pages and more, repulsion is
+  Barnes-Hut (theta 0.9) and the layout runs in slices through a MessageChannel (timers and rAF are throttled
+  in a hidden tab), with an "Arranging N pages…" status until it lands. Below 600 the all-pairs loop and the
+  synchronous layout are unchanged, so every existing graph lays out to the same picture. A grid with the
+  exact range cutoff was tried first and rejected: at this density a cell holds hundreds of pages, so the pair
+  count barely falls. The quadtree stops splitting before its arrays are full; without that, a few hundred pages
+  a hair apart loop forever.
+- **Undo keeps the step it just took, whatever the budget.** A whole-document checkpoint larger than the
+  24 MB budget evicted itself, so ⌘Z took back the step before (measured at 10,000 pages in the built shell).
+  The newest entry is never evicted; a 42 MB space therefore holds one 42 MB checkpoint.
+- **Not done here, and why.** `content-visibility: auto` on blocks would skip layout of a long page's offscreen
+  blocks, but it implies paint containment, which clips the hover gutter (it sits outside the block's box);
+  wrapping runs of blocks in chunks would change the DOM the editor walks. The cost that remains largest at
+  this size is the kernel's: the sync session's flush diffs the whole document a quarter second after every
+  local change (one task of about 0.6 s at 5,000 pages, 1.3 s at 10,000), and that is a kernel
+  change, reported rather than worked around.
+
+
+## 2026-12-22 — spaces: where two features meet, which one gives way
+
+Settled while combining the open spaces branches (branch `claude/spaces-integration`). Each point is a place where
+two features were right alone and wrong together; scripts/test-spaces-together-browser.mjs holds the ones that show
+in a browser.
+
+- **"What is in the space" is `livePages` / `index.trashed`, never `doc.pages`.** A deleted page stays in the
+  file, so every list, picker, relation, rollup, reminder, export and import asks trash.ts. A copy for somebody
+  else (reading copy, page as a space, HTML, Word, slides) names it nowhere: relation ids and their stored text,
+  view and period scopes and filters, page types, templates and drawn pictures included — and a page deleted
+  forever is named no more than one in the Trash. A link into it keeps its own words, as before. An invite, a
+  view-only copy, a duplicate and the file itself still carry the Trash: they are the space (2026-12-21).
+  Undo and New page keep working while a deleted page is on screen; what would write on it does not.
+- **One of each.** One clipboard writer for blocks (clipboard.ts), used by block selection, the block menu and
+  ⌘C; one duplicate and one move for pages (pageops.ts), used by the page list and the command palette; one
+  "Copy link to block" (the one that scrolls); one `.zip` entry point (importui.ts `archiveHolds` looks at the names
+  inside: notes, or a document); one copy listener for chips, formulas and mentions alike (atmentionui.ts).
+- **A block link always arrives.** `followAnchor` opens the reader's folds and the toggle headings in the way, for
+  the outline, contents, backlinks, reminders and the side pane, without editing the document.
+- **A feature that listens on the page surface attaches to each pane** (`SplitHost.attach`), and one that keeps
+  state about it lets go when the focus moves (`SplitHost.drive`). Painting the pane without the focus touches
+  neither. What listens on the document does so once: the window is built again by a language change.
+- **The windowed page list is the accessible tree.** Folds, arrows, type-ahead and "3 of 40" come from the whole
+  list, whatever rows are drawn; the one tab stop is always drawn. The keyboard moves with the arrows, not Tab.
+- **What runs on every key, page switch or timer does not search the page or the space.** Each feature's one search
+  was fast enough alone; together they doubled a page switch at 5,000 pages. The block selection answers plain typing
+  before it looks at anything; the outline refreshes once per frame, whatever asked; reminders re-read the space only
+  when its revision has moved. scripts/test-spaces-perf-browser.mjs holds the total.
+- **A formula cannot name a relation or a rollup, and a rollup cannot add up a formula.** Both are refused with a
+  message, rather than settled by an evaluation order.
+- **A column layout is not nesting** for Tab on selected blocks either: a block leaves a column by being dragged.
+
+## 2026-12-22 — bento/spaces packs its runtime with LZMA, in base91
+
+Follows 2026-11-20 ("Other apps stay on deflate until each is built and measured") for spaces: the same block type
+(`bento/lzma-b91`), the same flags, the same pinned `lzma1` 0.8.0 as a devDependency. Dash and type stay on deflate.
+
+- **Measured, spaces** (branch `claude/spaces-integration`, node 24, local): 770,033 B → 627,463 B, 142,570 B or 19% off.
+  Two builds of the same tree are byte-identical.
+- **Cost: opening time.** File opened to page list drawn, starter space, median of 30, builds interleaved: headless
+  Chromium 389 → 446 ms, full Chrome 418 → 553 ms. For scale, main's smaller app takes 283 and 303 ms.
+- **The splice contract holds in both directions.** Each build's own updater, driven through its own About dialog
+  against a stand-in release server (only the signature check was stubbed): 0.1.0, main and the deflate build of this
+  branch each update into the LZMA shell, and the LZMA shell updates into each of them and itself. The document that
+  opens is the one that went in, plus the sync state every updater since stamps on purpose; it can be edited, saved and
+  opened again. The same with a password set. Every copy (save a copy, duplicate, page as a space, invite, view-only,
+  reading copy), with and without a password, opens from the LZMA shell.
+- **Hosts.** Nothing new to ship: the type is already in every host's allowlist, since slides (2026-11-21).
+
 ## 2026-12-21 — bento/talk: a time a Date cannot hold is unknown, and kept as written (provisional, recommended; unreleased)
 
 - **The case.** A message's `at` and `edited`, a pin's `at` and a reaction's

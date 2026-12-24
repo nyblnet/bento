@@ -24,11 +24,11 @@ There are three such types and every reader accepts all three, forever — a
 file saved by any release stays readable:
 - `bento/deflate-b86` — raw deflate in base86 (86 printable ASCII symbols
   chosen so a payload can never close or comment out its own block, and safe
-  inside an attribute or a JS string). What spaces, dash and type ship.
+  inside an attribute or a JS string). What dash and type ship.
 - `bento/lzma-b91` — raw LZMA1 (lc=3, lp=0, pb=0, a 4-byte length first) in
   base91 (the same guarantee against closing or commenting out its block; it
   keeps `&` `"` `'` `\` `-`, so it is safe as SCRIPT TEXT only). What slides
-  ships: about 12% off the file for a decode about twice as slow.
+  and spaces ship: 12% to 19% off the file for a decode about twice as slow.
 - `bento/deflate-b64` — the blocks of 1.1.0 and earlier.
 The list is `DATA_TYPES` in kernel `gate1.ts`, mirrored by hand in each host's
 verifier (webext, iOS, Android, desktop) and held to the corpus in

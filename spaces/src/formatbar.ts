@@ -155,7 +155,9 @@ export class FormatBar {
     // A code block's host holds TEXT, not inline html — its `innerHTML` is
     // syntax colouring that must never reach the model (see wireCode). Marks
     // inside source code are meaningless anyway.
-    if (this.app.store.block(id)?.type === 'code') return null
+    // An equation's source is text for the same reason (maths.ts).
+    const type = this.app.store.block(id)?.type
+    if (type === 'code' || type === 'math') return null
     const at = offsetsOf(host, range)
     if (!at || at.end <= at.start) return null
     return { id, host, start: at.start, end: at.end }

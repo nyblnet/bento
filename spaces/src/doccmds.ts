@@ -22,6 +22,11 @@
 
 import { setEncryptionPassword, isEncryptionActive, isBodySealed } from '../../kernel/src/save.ts'
 import { setTabTitle } from './tabtitle.ts'
+import { navKey } from './nav.ts'
+import { lsDel } from '../../kernel/src/storage.ts'
+import { splitKey } from './splitstate.ts'
+import { foldKey } from './ctxmenu.ts'
+import { foldsKey } from './foldui.ts'
 import { clearVersions, clearRecovery, listVersions, type Snapshot } from '../../kernel/src/autosave.ts'
 import type { Dialog } from '../../kernel/src/ui/dialog.ts'
 import { t } from './i18n'
@@ -85,23 +90,26 @@ export function saveRows(m: Menu, h: DocHost): void {
     run: () => copyJson(h) })
   row(m, { icon: ICONS.code, label: t('Replace from JSON…'), desc: t('Replaces every page — ⌘Z undoes'),
     off: ro, run: () => openReplaceJson(h) })
-  row(m, { icon: ICONS.markdown, label: t('Import Markdown…'), off: ro, desc: t('A folder of .md files becomes pages, with the folder tree and the [[wikilinks]] intact.'), run: () => h.importMarkdown() })
+  row(m, { icon: ICONS.markdown, label: t('Import…'), off: ro, desc: t('Notes, a folder of them, a Notion export, Word, OpenDocument and web pages become pages.'), run: () => h.importMarkdown() })
 }
 
 /** The labels, in order — what the chrome rig holds the menu to. */
 export const SAVE_ORDER = [
   'Save a copy…', 'Duplicate as new space…', 'Export as Markdown…', 'Export page as a space…', 'Export page as Markdown…',
-  'Encrypt with password…', 'Version history…', 'Versions in this file…', 'Copy document JSON', 'Replace from JSON…', 'Import Markdown…',
+  'Export page as HTML…', 'Export page as Word (.docx)…',
+  'Encrypt with password…', 'Version history…', 'Versions in this file…', 'Copy document JSON', 'Replace from JSON…', 'Import…',
 ]
 
 // ---- the commands ---------------------------------------------------------
+// Exported: the command palette (palette.ts) is this list's third home, and
+// runs these very functions rather than a copy of them.
 
 /**
  * A DUPLICATE, not a copy: a fresh docId and no collaboration credentials, so
  * it can never sync with the space it came from. You keep editing this one —
  * the writer holds no handle (portable.ts).
  */
-function duplicate(h: DocHost): void {
+export function duplicate(h: DocHost): void {
   // share.ts duplicateAsNew: the stamped `sync` goes with `collab`.
   const clone: SpacesDoc = duplicateAsNew(h.store.doc, uid('doc'))
   void h.writeCopy(clone)
@@ -111,7 +119,7 @@ function duplicate(h: DocHost): void {
  * The clipboard copy is a HAND-OUT: every field under `collab` is a bearer
  * capability, so model.docForExport strips the block outright.
  */
-function copyJson(h: DocHost): void {
+export function copyJson(h: DocHost): void {
   const text = JSON.stringify(docForExport(h.store.doc), null, 2)
   const p = navigator.clipboard?.writeText(text)
   if (!p) { h.notice(t('Couldn’t access the clipboard')); return }
@@ -145,7 +153,7 @@ const actions = (...kids: HTMLElement[]): HTMLElement => {
  * Plaintext snapshots written BEFORE encryption was turned on would defeat it,
  * so both local stores are cleared; main.ts writes neither from here on.
  */
-function openPassword(h: DocHost): void {
+export function openPassword(h: DocHost): void {
   narrow(h.openOverlay(t('Encrypt with password…').replace(/…$/, ''), (body, close) => {
     body.append(el('p', 'sp-note', t('The password cannot be recovered — if it is lost, the file is lost.')))
     const field = (label: string) => {
@@ -170,6 +178,15 @@ function openPassword(h: DocHost): void {
       setTabTitle(h.store.doc.title)
       await clearVersions(h.store.doc.docId)
       await clearRecovery(h.store.doc.docId)
+      // the reader's favorites and Recent for it too (page ids): from now on
+      // they live in memory only, as on any sealed space (navui.ts)
+      lsDel(navKey(h.store.doc.docId))
+      // the reader's side-by-side layout too (page ids): from now on it lives
+      // in memory only, as on any sealed space (split.ts)
+      lsDel(splitKey(h.store.doc.docId))
+      // …and what they have folded, in the page list and on a page
+      lsDel(foldKey(h.store.doc.docId))
+      lsDel(foldsKey(h.store.doc.docId))
       close()
       h.notice(t('Password set. Save to write the space encrypted.'))
     }
@@ -179,7 +196,7 @@ function openPassword(h: DocHost): void {
   }))
 }
 
-function openRemovePassword(h: DocHost): void {
+export function openRemovePassword(h: DocHost): void {
   narrow(h.openOverlay(t('Remove the password?'), (body, close) => {
     body.append(el('p', 'sp-note', t('The next save writes this space as plain, readable JSON — anybody who opens the file can read every page.')))
     body.append(actions(button(t('Cancel'), close), button(t('Remove the password'), () => {
@@ -196,7 +213,7 @@ function openRemovePassword(h: DocHost): void {
  * in this browser's IndexedDB — never in the file, never online — and the note
  * says so, because a space carried to another machine does not bring it.
  */
-function openHistory(h: DocHost): void {
+export function openHistory(h: DocHost): void {
   narrow(h.openOverlay(t('Version history'), (body, close) => {
     const list = el('div', 'sp-ab-versions')
     body.append(list, el('p', 'sp-note', t('Versions are kept in this browser only — never in the file, never online. Restoring is undoable.')))
@@ -247,7 +264,7 @@ function openHistory(h: DocHost): void {
  * document's own, but what is applied is still parsed, sanitized and given the
  * live identity, and replaceDoc checkpoints undo so ⌘Z walks it back.
  */
-function openFileHistory(h: DocHost): void {
+export function openFileHistory(h: DocHost): void {
   narrow(h.openOverlay(t('Versions in this file'), (body, close) => {
     const list = el('div', 'sp-ab-versions')
     const foot = el('div')
@@ -362,7 +379,7 @@ function renderDiff(rep: ChangeReport): HTMLElement {
  * belongs to THIS document, not to the pasted text: content is imported,
  * identity and capability are not.
  */
-function openReplaceJson(h: DocHost): void {
+export function openReplaceJson(h: DocHost): void {
   narrow(h.openOverlay(t('Replace from JSON'), (body, close) => {
     body.append(el('p', 'sp-note', t('Everything in this space is replaced by what you paste. ⌘Z undoes it, but only while this window stays open.')))
     const ta = el('textarea', 'sp-ab-json')
