@@ -11,8 +11,8 @@
 // earlier version, a password. Each is run twice, through the app's own menus:
 //   - from a file nobody shared: no connection, then or when the file it saves is
 //     opened in a browser that has never seen it;
-//   - from a file that is live: it stays live, with the same room and key. Only a
-//     template is a new document, which is not shared and leaves the room.
+//   - from a file that is live: it stays live, with the same room and key. A template
+//     and the JSON of another document are new documents: not shared, and out of the room.
 // Every request is refused and every WebSocket is answered in the page and
 // counted, so nothing reaches a relay.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -34,7 +34,7 @@ async function open(href, ready = true) {
   const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 900 } })
   const p = await ctx.newPage(), sockets = []
   await p.route(/^https?:/, (r) => r.abort())
-  await p.routeWebSocket(/^wss?:/, (ws) => { const s = { open: true }; sockets.push(s); ws.onClose(() => { s.open = false }) }) // never connectToServer
+  await p.routeWebSocket(/^wss?:/, (ws) => { const s = { open: true, sent: 0 }; sockets.push(s); ws.onMessage(() => { s.sent++ }); ws.onClose(() => { s.open = false }) }) // never connectToServer
   await p.addInitScript(() => { delete window.showSaveFilePicker; delete window.showOpenFilePicker })
   p.on('dialog', (d) => d.accept())
   await p.goto(href)
@@ -99,6 +99,10 @@ const ROUTES = {
     const d = JSON.parse(window.bento.serialize()); delete d.collab; d.body = [{ id: 'j1', kind: 'para', text: 'From JSON.' }]
     window.bento.loadDoc(JSON.stringify(d))
   }) },
+  'JSON of another document': { fresh: true, run: (p) => p.evaluate(() => {
+    const d = JSON.parse(window.bento.serialize()); delete d.collab; d.docId = 'another-document-0001'; d.body = [{ id: 'j2', kind: 'para', text: 'Somebody else’s.' }]
+    window.bento.loadDoc(JSON.stringify(d))
+  }) },
   'an earlier version': { async run(p) {
     await row(p, 'Version history')
     await p.getByRole('button', { name: 'Name current version…' }).click()
@@ -138,6 +142,10 @@ async function route(name, r, plain) {
       await x.p.waitForFunction(() => window.bento.sync.transports().includes('online'))
       const was = await now(x.p)
       await r.run(x.p); await x.p.waitForTimeout(700)
+      const sent = x.sockets.reduce((a, k) => a + k.sent, 0)
+      if (r.fresh) { await x.p.evaluate(() => { const d = window.bento.doc.body[0].id; window.bento.store.commit((doc) => { doc.body.find((b) => b.id === d).text += ' private' }); window.bento.sync.flush() }); await x.p.waitForTimeout(500) }
+      const after = x.sockets.reduce((a, k) => a + k.sent, 0)
+      if (r.fresh) say(after === sent && (await now(x.p)).text.includes(' private'), `${name}, over a live file: an edit to it sends nothing to the room (${after - sent} frames)`)
       const s = await now(x.p), live = x.sockets.filter((k) => k.open).length
       if (r.fresh) say(s.on === false && s.shared === false && s.room !== was.room && s.key !== was.key && !s.online && live === 0, `${name}, from a live file: the new document is not shared, and has left the room (on ${s.on}, ${live} open)`)
       else say(s.on === true && s.room === was.room && s.key === was.key && s.online && live === 1, `${name}, from a live file: still live, in the same room (on ${s.on}, ${live} open)`)

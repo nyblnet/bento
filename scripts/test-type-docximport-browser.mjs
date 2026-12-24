@@ -107,7 +107,10 @@ try {
   // REPLACE IN PLACE: this tab's ⌘S writes back to the file it came from, so
   // the import must not change who the document is or drop its sharing keys
   ok(seen.doc.docId === before.docId, `the docId is unchanged (${seen.doc.docId})`)
-  ok(JSON.stringify(seen.doc.collab ?? null) === JSON.stringify(before.collab ?? null) && before.collab, 'the live collab credentials are kept, byte for byte')
+  // `collab.sync` is not a credential: it is the saved sync STATE, which
+  // collab.ts stamps 500 ms after an edit — whether it has landed yet is timing.
+  const creds = ({ sync, ...c } = {}) => JSON.stringify(c)
+  ok(!!before.collab?.key && creds(seen.doc.collab) === creds(before.collab), 'the live collab credentials are kept, byte for byte')
   const cm = Object.values(seen.doc.comments ?? {})
   ok(cm.length === 1 && cm[0].quote === 'payable in advance' && cm[0].messages[0].author === 'Alex', 'its comment thread, anchored to the commented words')
 
@@ -121,9 +124,6 @@ try {
   const after = await pg.evaluate(() => window.bento.doc.body.map((b) => b.text).join('\n'))
   ok(after === before.text, 'one ⌘Z restores the document that was open')
   const id2 = await pg.evaluate(() => ({ docId: window.bento.doc.docId, collab: window.bento.doc.collab }))
-  // `collab.sync` is not a credential: it is the saved sync STATE, which
-  // collab.ts stamps 500 ms after an edit — whether it has landed yet is timing.
-  const creds = ({ sync, ...c } = {}) => JSON.stringify(c)
   ok(id2.docId === before.docId && !!before.collab?.key && creds(id2.collab) === creds(before.collab), 'and after the undo it is still the same document with the same keys')
 
   // ---- a dropped .docx opens; a dropped text file is left alone
