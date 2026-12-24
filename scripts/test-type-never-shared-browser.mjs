@@ -13,8 +13,9 @@
 //     opened in a browser that has never seen it;
 //   - from a file that is live: it stays live, with the same room and key. A template
 //     and the JSON of another document are new documents: not shared, and out of the room.
-// Every request is refused and every WebSocket is answered in the page and
-// counted, so nothing reaches a relay.
+// Every request is refused and every WebSocket is answered here and counted, so
+// nothing reaches a relay. The answers are the relay's `ready` and `ack`: without
+// them an edit waits in the page, and “sends nothing” would be true of anything.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -36,7 +37,7 @@ async function open(href, ready = true) {
   const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 900 } })
   const p = await ctx.newPage(), sockets = []
   await p.route(/^https?:/, (r) => r.abort())
-  await p.routeWebSocket(/^wss?:/, (ws) => { const s = { open: true, sent: 0 }; sockets.push(s); ws.onMessage((m) => { if (m !== 'ping') s.sent++ }); setTimeout(() => { try { ws.send('{"ctl":"ready","q":0}') } catch { /* closed already */ } }, 50); ws.onClose(() => { s.open = false }) }) // never connectToServer
+  await p.routeWebSocket(/^wss?:/, (ws) => { const s = { open: true, sent: 0, q: 0 }; sockets.push(s); ws.onMessage((m) => { if (m === 'ping') return; s.sent++; if (JSON.parse(m).p) ws.send(`{"ctl":"ack","q":${++s.q}}`) }); setTimeout(() => { try { ws.send('{"ctl":"ready","q":0}') } catch { /* closed already */ } }, 50); ws.onClose(() => { s.open = false }) }) // never connectToServer
   await p.addInitScript(() => { delete window.showSaveFilePicker; delete window.showOpenFilePicker; navigator.clipboard.writeText = async (x) => { window.__clip = x } })
   p.on('dialog', (d) => d.accept(d.type() === 'prompt' ? paste.get(p) : undefined))
   await p.goto(href)
