@@ -21,7 +21,7 @@ import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } fr
 import { putRecovery, getRecovery, clearRecovery, pruneOld } from '../../kernel/src/autosave.ts'
 import { APP_VERSION, checkForUpdates, applyUpdate, offlineEnabled } from '../../kernel/src/update.ts'
 import { docContentKey, FROM_LIVE } from '../../kernel/src/docfields.ts'
-import { joinFromDoc, startSharing, stopSharing, sharingOn, onlineTransport, mintInvite } from '../../kernel/src/sync/online.ts'
+import { joinFromDoc, startSharing, stopSharing, sharingOn, neverShared, onlineTransport, mintInvite } from '../../kernel/src/sync/online.ts'
 import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale, setLocale, localeChoices } from './i18n.ts'
@@ -233,6 +233,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     watched = tr
     const prev = tr.onStatus
     tr.onStatus = (s) => { prev?.(s); view.refreshLive() }
+    view.refreshLive()
   }
   const liveState = (): LiveState => {
     const tr = session ? onlineTransport() : null
@@ -407,6 +408,9 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       view.status(t('Stopped sharing'))
     },
     canInvite: () => !!session && isOwner(store.doc) && sharingOn(store),
+    // (until the kernel has minted the credentials there are none, and nobody has them)
+    reach: () => !store.doc.collab || neverShared(store) ? 'alone'
+      : !sharingOn(store) ? 'stopped' : offlineEnabled() ? 'offline' : 'shared',
     peers,
     typing: (channelId) => session?.setEditing(channelId),
     nameChanged: () => store.emit('view'), // a presence event: peers see the new name

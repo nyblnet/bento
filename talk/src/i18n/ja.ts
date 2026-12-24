@@ -8,6 +8,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Offline mode is on in this browser: what you write here waits in this file until it is off.": "このブラウザーはオフラインモードです。解除するまで、ここに書いた内容はこのファイルに保管されます。",
+  "Only you can see this. Start a live session to talk with others.": "これを見られるのはあなただけです。ほかの人と話すには、ライブセッションを開始してください。",
+  "Not live: what you write here reaches nobody else until you start a live session.": "ライブではありません。ライブセッションを開始するまで、ここに書いた内容はほかの誰にも届きません。",
   "This message disappears, and so does its forward, at the same time.": "このメッセージは消えます。転送したものも同時に消えます。",
   "Unknown time": "不明な時刻",
   "After a day": "指定日より後",

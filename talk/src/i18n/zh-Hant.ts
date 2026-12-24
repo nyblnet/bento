@@ -8,6 +8,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Offline mode is on in this browser: what you write here waits in this file until it is off.": "此瀏覽器已開啟離線模式：在關閉之前，你在這裡寫的內容會留在此檔案中等待傳送。",
+  "Only you can see this. Start a live session to talk with others.": "只有你能看到這些內容。要與他人聊天，請開始即時工作階段。",
+  "Not live: what you write here reaches nobody else until you start a live session.": "未處於即時狀態：在你開始即時工作階段之前，你在這裡寫的內容不會送達任何人。",
   "This message disappears, and so does its forward, at the same time.": "此訊息會自動消失，轉傳的副本也會同時消失。",
   "Unknown time": "時間不明",
   "After a day": "某天之後",

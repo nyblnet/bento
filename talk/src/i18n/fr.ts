@@ -8,6 +8,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "Offline mode is on in this browser: what you write here waits in this file until it is off.": "Le mode hors ligne est activé dans ce navigateur : ce que vous écrivez ici attend dans ce fichier jusqu’à ce que vous le désactiviez.",
+  "Only you can see this. Start a live session to talk with others.": "Vous seul pouvez voir ceci. Démarrez une session en direct pour parler avec d’autres personnes.",
+  "Not live: what you write here reaches nobody else until you start a live session.": "Hors direct : ce que vous écrivez ici ne parvient à personne tant que vous n’avez pas démarré une session en direct.",
   "This message disappears, and so does its forward, at the same time.": "Ce message disparaît, et son transfert aussi, en même temps.",
   "Unknown time": "Heure inconnue",
   "After a day": "Après un jour",

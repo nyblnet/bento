@@ -19,6 +19,11 @@
 //  3. stopping: this tab leaves and its file stays off; and when the switch is
 //     turned off from outside (the kernel, for another tab), the tab lets go.
 //  4. a view-only copy still follows and still cannot write.
+//  5. the line by the composer says who can see what is written: only you,
+//     until the chat is first shared; nobody else, once it was stopped;
+//     nothing while it is live. It is on screen on a phone and with a second
+//     tab open, a screen reader hears it with the field and not with every
+//     message, and a copy that cannot write has none.
 
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -61,7 +66,7 @@ const open = async (c, html) => {
   const p = await c.newPage()
   p.on('pageerror', (e) => errors.push(e.message))
   await p.goto(ORIGIN + path)
-  await p.waitForFunction(() => window.bento?.doc?.collab)
+  await p.waitForFunction(() => window.bento?.doc && (window.bento.doc.collab || window.bento.doc.readonly))
   return p
 }
 const download = async (p, act) => { const [d] = await Promise.all([p.waitForEvent('download', { timeout: 8000 }), act()]); return readFileSync(await d.path(), 'utf8') }
@@ -170,6 +175,70 @@ try {
     const v = await open(cy, await download(a, () => menu(a, 'Save a view-only copy…')))
     await says(a, 'for the reader')
     ok(await live(v) && await hears(v, 'for the reader') && await v.evaluate(() => window.bento.post('no')) === null, 'a view-only copy follows the chat and cannot write to it')
+    await ana.close(); await cy.close()
+  }
+
+  // ---- 5. who can see this ----------------------------------------------------------------------------
+  {
+    const ALONE = 'Only you can see this. Start a live session to talk with others.'
+    const CUT = 'Not live: what you write here reaches nobody else until you start a live session.'
+    const ana = await person('Ana'), cy = await person('Cy')
+    /** the line as it is on screen, and as the message field is described */
+    const line = (p, id = 'tkReach') => p.evaluate((id) => {
+      const n = document.getElementById(id), r = n?.getBoundingClientRect()
+      const f = document.getElementById('tkInput'), d = f.getAttribute('aria-describedby')
+      const at = r && r.width && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      return {
+        shown: at && n.contains(at) && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight ? n.textContent : '',
+        by: r?.width ? Math.round(f.form.getBoundingClientRect().top - r.bottom) : null,
+        said: d ? d.split(' ').map((i) => document.getElementById(i)?.textContent ?? '').join(' ').trim() : '',
+        loud: !!n?.closest('[aria-live], [role="log"], [role="status"], [role="alert"]'),
+      }
+    }, id)
+    const is = (l, text) => l.shown === text && l.said === text && !l.loud
+    const fresh = await open(ana, shell)
+    const l0 = await line(fresh)
+    ok(is(l0, ALONE) && l0.by >= 0 && l0.by < 40, `a new chat says, right above the message field, that only you can see it (${J(l0)})`)
+    const small = await browser.newContext({ viewport: { width: 360, height: 640 } })
+    await world.attach(small, 'phone')
+    const ph = await open(small, shell)
+    ok(is(await line(ph), ALONE), `also on a phone, with no drawer to open (${J(await line(ph))})`)
+    await ph.locator('#tkList .tk-msg').first().hover()
+    const id = await says(ph, 'a message to answer')
+    await ph.evaluate((re) => window.bento.post('an answer', undefined, re), id)
+    await ph.locator('#tkList .tk-thread-link').first().click()
+    await ph.waitForTimeout(400)
+    ok((await line(ph, 'tkThreadReach')).shown === ALONE, `and above a reply, where the thread covers the channel (${J(await line(ph, 'tkThreadReach'))})`)
+    await small.close()
+    // how often its words change on the page while messages are written
+    await fresh.evaluate(() => { window.__said = 0; const n = document.getElementById('tkReach'); if (n) new MutationObserver((m) => { window.__said += m.length }).observe(n, { childList: true, characterData: true, subtree: true, attributes: true }) })
+    for (let i = 0; i < 3; i++) await says(fresh, 'message ' + i)
+    ok(is(await line(fresh), ALONE) && await fresh.evaluate(() => window.__said) === 0, 'it stays as it is while messages are written, so it is not read out with each')
+    const file = await save(fresh)
+    await fresh.evaluate(() => { window.bento.addChannel('spare'); window.bento.archive('c-general') })
+    ok((await line(fresh)).shown === '', 'an archived channel, where nothing is written, has no such line')
+    await fresh.close()
+    const one = await open(ana, file), two = await open(ana, file)
+    await two.waitForTimeout(500)
+    ok(is(await line(one), ALONE) && is(await line(two), ALONE), 'a second tab of it hides nothing: both say so')
+    await goLive(one); await live(two)
+    ok((await line(one)).said === '' && (await line(one)).shown === '' && (await line(two)).shown === '', `live, neither says it any more (${J([await line(one), await line(two)])})`)
+    const liveFile = await save(one)
+    const offline = await person('Offline', () => { localStorage.setItem('bento-offline', 'on') })
+    const lo = await line(await open(offline, liveFile))
+    ok(is(lo, 'Offline mode is on in this browser: what you write here waits in this file until it is off.'), `a live talk opened in offline mode says that, and not that it is not shared (${J(lo)})`)
+    await offline.close()
+    const v = await open(cy, await download(one, () => menu(one, 'Save a view-only copy…')))
+    await two.close()
+    await one.click('#tkLive')
+    await one.locator('.bkd-card button', { hasText: 'Stop sharing' }).click()
+    await one.waitForTimeout(300)
+    ok(is(await line(one), CUT), `stopped, it says what is true then, not that only you can see it (${J(await line(one))})`)
+    const back = await open(ana, await save(one))
+    ok(is(await line(back), CUT), 'and so does the file saved after that')
+    ok((await line(v)).shown === '', 'a view-only copy, which writes nothing, has no such line')
+    const reading = await open(ana, await download(one, () => menu(one, 'Save a reading copy…')))
+    ok((await line(reading)).shown === '', 'nor has a reading copy')
     await ana.close(); await cy.close()
   }
 

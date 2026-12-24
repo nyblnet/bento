@@ -23058,3 +23058,6 @@ Follows "Saving is not sharing" (2026-12-22) through in talk.
   them is a live one. When the switch is turned off from outside, the tab lets go of the relay.
 - **A file already saved off by that fault opens off**, because its bytes are those of a chat that was stopped. *Start live
   session* brings its owner back into the same room, with what both sides wrote meanwhile.
+- **The composer says who can see what is written**, while that is not "everyone with a copy": only you, until the chat is
+  first shared; nobody else, when it is not live but has been, or may have been, shared (a file from before `shared` was
+  kept cannot tell, and the words are true of both); waiting in the file, when offline mode is on. It is the message field's description, not a live region.
