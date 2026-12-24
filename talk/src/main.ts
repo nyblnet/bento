@@ -353,11 +353,54 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
 
   // Every copy goes through serializeAuto, the encryption-aware path: a copy
   // taken out of a password-protected talk is written under the same password.
-  const writeCopy = async (copy: TalkDoc, suffix: string, done: string): Promise<void> => {
+  const writeCopy = async (copy: TalkDoc, suffix: string, done: string | (() => Promise<string>)): Promise<void> => {
     const html = await serializeAuto(copy)
     const ok = await writeUpdatedFileAs(html, copy, { suffix })
     const n = missingKeys(copy).length
-    if (ok) view.status(n ? done + ' · ' + t('It lacks the contents of {n} file(s) that are not in this tab.', { n }) : done)
+    if (!ok) return
+    const said = typeof done === 'string' ? done : await done()
+    view.status(n ? said + ' · ' + t('It lacks the contents of {n} file(s) that are not in this tab.', { n }) : said)
+  }
+
+  /** Switch sharing on, here and in this browser's other tabs of the talk. */
+  const goLive = async (): Promise<void> => {
+    if (!session) return
+    session.enableSharing()
+    await startSharing(session, store)
+    session.tellTabs()
+    watchTransport()
+    view.refreshLive()
+  }
+
+  /**
+   * An invite copy, in one step: a talk that is not live goes live with it, and
+   * the menu and the switcher say so beforehand.
+   *
+   * THE COPY FIRST, THEN LIVE. The copy is written switched on (inviteCopy), and
+   * the talk itself is not touched until there is one. The other way round, a
+   * talk is live while the save dialog is up: any tab opened then joins, ⌘S saves
+   * it live, its messages reach the relay, and putting the switch back when the
+   * dialog is cancelled takes none of that back.
+   */
+  let inviting = false
+  const saveInvite = async (): Promise<void> => {
+    if (!session || !isOwner(store.doc)) { view.status(t('Only the copy that started this talk can make invites.')); return }
+    if (inviting) return
+    const off = !sharingOn(store)
+    if (off && offlineEnabled()) { view.status(t('Offline mode is on in this browser.')); return }
+    inviting = true
+    try {
+      const copy = inviteCopy(store.doc, await mintInvite(store.doc.collab!.ownerPriv!, 'writer'))
+      if (copy) await writeCopy(copy, 'invite', async () => {
+        if (off) await goLive()
+        else tryJoin() // it was on: only the connection may be missing
+        return off && sharingOn(store) ? t('Live now. Send the invite copy, and save this talk too.') : t('Invite copy saved — send it to bring someone in')
+      })
+    } catch (err) {
+      view.status(t('Could not save: {why}', { why: (err as Error)?.message ?? String(err) }))
+    } finally {
+      inviting = false
+    }
   }
 
   const saveCopy = async (kind: CopyKind): Promise<void> => {
@@ -367,11 +410,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       stampSync(store, session)
       await writeCopy(JSON.parse(JSON.stringify(store.doc)) as TalkDoc, 'copy', t('Copy saved — you are still in the original'))
     } else if (kind === 'invite') {
-      const copy = isOwner(store.doc)
-        ? inviteCopy(store.doc, await mintInvite(store.doc.collab!.ownerPriv!, 'writer'))
-        : null
-      if (!copy) { view.status(t('Only the copy that started this talk can make invites.')); return }
-      await writeCopy(copy, 'invite', t('Invite copy saved — send it to bring someone in'))
+      await saveInvite()
     } else if (kind === 'viewonly') {
       const copy = readerCopy(store.doc)
       if (copy) await writeCopy(copy, 'view-only', t('View-only copy saved'))
@@ -392,11 +431,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     startLive: () => {
       if (!session) return
       if (offlineEnabled()) { view.status(t('Offline mode is on in this browser.')); return }
-      session.enableSharing()
-      void startSharing(session, store).then(() => {
-        session.tellTabs() // this browser's other tabs of the talk go live too
-        watchTransport()
-        view.refreshLive()
+      void goLive().then(() => {
         view.status(t('Live — send someone an invite copy to bring them in'))
       })
     },
@@ -407,7 +442,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       view.refreshLive()
       view.status(t('Stopped sharing'))
     },
-    canInvite: () => !!session && isOwner(store.doc) && sharingOn(store),
+    canInvite: () => !!session && !store.readOnly && isOwner(store.doc),
     // (until the kernel has minted the credentials there are none, and nobody has them)
     reach: () => !store.doc.collab || neverShared(store) ? 'alone'
       : !sharingOn(store) ? 'stopped' : offlineEnabled() ? 'offline' : 'shared',

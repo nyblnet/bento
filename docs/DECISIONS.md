@@ -23061,3 +23061,10 @@ Follows "Saving is not sharing" (2026-12-22) through in talk.
 - **The composer says who can see what is written**, while that is not "everyone with a copy": only you, until the chat is
   first shared; nobody else, when it is not live but has been, or may have been, shared (a file from before `shared` was
   kept cannot tell, and the words are true of both); waiting in the file, when offline mode is on. It is the message field's description, not a live region.
+- **Inviting is one step: the copy first, then live.** *Save an invite copy…* makes a talk live if it is not, and the menu
+  and the switcher say so beforehand. The copy is written switched on, and only once it is on disk does the talk itself
+  go live. slides, spaces and type go live first and put it back with `settleShare` when no copy is written. Talk does not:
+  while a dialog is up a live talk tells any tab opened then, is saved live by ⌘S, and reaches the relay, and putting it
+  back undid none of that. Cancelled, nothing has happened at all. A view-only copy still needs a live talk first.
+- **Known limit, until the kernel changes it.** A tab takes the word that its chat was shared only when its file says
+  `shared: false`. A file from before that key, or a chat stopped and started again, still leaves other tabs off.

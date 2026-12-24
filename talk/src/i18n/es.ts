@@ -9,6 +9,9 @@ import type { Catalog } from '../i18n.ts'
 
 export const es: Catalog = {
   "Offline mode is on in this browser: what you write here waits in this file until it is off.": "El modo sin conexión está activado en este navegador: lo que escribas aquí espera en este archivo hasta que lo desactives.",
+  "Makes this talk live. The copy joins it and can write": "Pone esta conversación en vivo. La copia se une y puede escribir",
+  "Go live and save an invite copy…": "Ponerla en vivo y guardar una copia de invitación…",
+  "Live now. Send the invite copy, and save this talk too.": "Ya está en vivo. Envía la copia de invitación y guarda también esta conversación.",
   "Only you can see this. Start a live session to talk with others.": "Solo tú puedes ver esto. Inicia una sesión en vivo para hablar con otras personas.",
   "Not live: what you write here reaches nobody else until you start a live session.": "No está en vivo: lo que escribas aquí no le llega a nadie hasta que inicies una sesión en vivo.",
   "This message disappears, and so does its forward, at the same time.": "Este mensaje desaparece, y su reenvío también, al mismo tiempo.",

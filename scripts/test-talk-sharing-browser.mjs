@@ -24,6 +24,13 @@
 //     nothing while it is live. It is on screen on a phone and with a second
 //     tab open, a screen reader hears it with the field and not with every
 //     message, and a copy that cannot write has none.
+//  6. inviting is one step: "Save an invite copy…" says beforehand that it
+//     makes the talk live, does it, and writes a copy that joins. The dialog
+//     cancelled, or the write failing, the talk is as it was: the same
+//     credentials, not live, nothing to save, other tabs untouched. It is not
+//     live while the dialog is up either, so what happens meanwhile (a tab
+//     opened, a tab going live, a save, a Stop, a message) stands as it was
+//     done. Only the owner is offered it, and offline mode is respected.
 
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -240,6 +247,159 @@ try {
     const reading = await open(ana, await download(one, () => menu(one, 'Save a reading copy…')))
     ok((await line(reading)).shown === '', 'nor has a reading copy')
     await ana.close(); await cy.close()
+  }
+
+  // ---- 6. inviting in one step -----------------------------------------------------------------------
+  {
+    // a save dialog that answers as the page is told to: saved, cancelled, or a disk that fails
+    const picker = () => {
+      window.__picked = []
+      window.showSaveFilePicker = async (o) => {
+        window.__picked.push({ name: o.suggestedName, live: window.bento.live(), on: window.bento.doc.collab.on })
+        await new Promise((r) => setTimeout(r, window.__wait ?? 400))
+        if (window.__answer === 'cancel') throw new DOMException('cancelled', 'AbortError')
+        let text = '', at = Date.now()
+        return { name: o.suggestedName, kind: 'file', queryPermission: async () => 'granted', requestPermission: async () => 'granted',
+          getFile: async () => new File([text], o.suggestedName, { lastModified: at }),
+          createWritable: async () => ({
+            write: async (d) => { if (window.__answer === 'fail') throw new DOMException('disk full', 'QuotaExceededError'); text += typeof d === 'string' ? d : await new Response(d).text() },
+            close: async () => { window.__wrote = text; at = Date.now() }, abort: async () => {} }) }
+      }
+    }
+    const ana = await person('Ana', picker), ben = await person('Ben'), plain = await person('Dee')
+    const file = await savedChat(plain)
+    const a = await open(ana, file), other = await open(ana, file)
+    const state = (p) => p.evaluate(() => ({ collab: JSON.stringify(Object.entries(window.bento.doc.collab).sort()), live: window.bento.live(), save: document.getElementById('tkSave').textContent, line: document.getElementById('tkReach')?.textContent }))
+    const answer = (p, x) => p.evaluate((v) => { window.__answer = v }, x)
+    const offers = async (p) => {
+      await p.click('#tkRight .bkm-trigger')
+      const it = p.locator('.bkm-item', { hasText: 'Save an invite copy…' }).first()
+      const r = { text: await it.textContent(), off: await it.evaluate((n) => n.disabled || n.getAttribute('aria-disabled') === 'true') }
+      await p.keyboard.press('Escape')
+      return r
+    }
+    const o = await offers(a)
+    ok(!o.off && /makes this talk live/i.test(o.text), `off, the menu offers an invite copy and says that it makes the talk live (${J(o)})`)
+    await a.keyboard.press('Control+k')
+    await a.fill('#tkPalInput', 'invite')
+    const cmd = await a.$$eval('[role="option"]', (ns) => ns.map((n) => n.textContent).join(' | '))
+    ok(/go live and save an invite copy/i.test(cmd), `and so does the switcher's command (${J(cmd)})`)
+    await a.keyboard.press('Escape')
+
+    const was = await state(a), otherWas = await state(other)
+    for (const how of ['cancel', 'fail']) {
+      await answer(a, how)
+      const n = await a.evaluate(() => window.__picked.length)
+      await menu(a, 'Save an invite copy…').catch(() => {})
+      await a.waitForFunction((k) => window.__picked.length > k, n, { timeout: 3000 }).catch(() => {})
+      const during = await a.evaluate(() => window.__picked.at(-1))
+      await a.waitForTimeout(1500)
+      const now = await state(a)
+      ok(during?.on === false && during.live === 'off' && J(now) === J(was), `${how === 'cancel' ? 'cancelled' : 'the write failed'}: the talk is exactly as it was (${J({ during, live: now.live, save: now.save, line: now.line, credentials: now.collab === was.collab ? 'the same' : 'changed' })})`)
+    }
+    ok(J(await state(other)) === J(otherWas), 'and its other tab never went live')
+    await a.waitForTimeout(3000)
+    ok(J(await state(a)) === J(was), 'nor does it change afterwards')
+
+    await answer(a, 'ok')
+    await a.evaluate(() => { delete window.__wrote })
+    await menu(a, 'Save an invite copy…').catch(() => {})
+    await a.waitForFunction(() => window.__wrote, null, { timeout: 5000 }).catch(() => {})
+    const wrote = await a.evaluate(() => window.__wrote ?? null)
+    ok(!!wrote && docOf(wrote).collab.on === true && !docOf(wrote).collab.ownerPriv && !('shared' in docOf(wrote).collab) && await live(a) && await live(other), 'saved: the talk is live, in its other tab too, and the copy is a live invite')
+    const said = await a.evaluate(() => document.getElementById('tkStatus').textContent)
+    ok(/save this talk too/i.test(said), `and its owner is told to save their own file as well (${J(said)})`)
+    const b = wrote && await open(ben, wrote)
+    ok(!!b && await live(b) && (await says(b, 'hello from Ben'), await hears(a, 'hello from Ben')) && (await says(a, 'hello back'), await hears(b, 'hello back')), 'whoever opens it is in the chat, and both hear each other')
+    ok(!!b && (await offers(b)).off, 'someone who was invited is not offered to invite: only the owner can')
+
+    const list = (p) => p.evaluate(() => window.bento.doc.channels[0].messages.map((m) => m.id).join())
+    ok(!!b && await list(a) === await list(b), 'with the same messages, each once, on both sides')
+
+    // ---- what else happens while the save dialog is up
+    const dialog = async (p, how) => {
+      await answer(p, how)
+      await p.evaluate(() => { window.__wait = 1500 })
+      const n = await p.evaluate(() => window.__picked.length)
+      await menu(p, 'Save an invite copy…').catch(() => {})
+      await p.waitForFunction((k) => window.__picked.length > k, n, { timeout: 2000 }).catch(() => {})
+    }
+    const stop = async (p) => { await p.click('#tkLive'); await p.locator('.bkd-card button', { hasText: 'Stop sharing' }).click() }
+    const unsaved = (p) => p.evaluate(() => document.getElementById('tkSave').textContent.includes('•'))
+    {
+      const f = await savedChat(plain), p = await open(ana, f), n = world.log.sockets.length
+      await dialog(p, 'cancel')
+      const q = await open(ana, f)
+      await says(q, 'not for anyone else')
+      await p.waitForTimeout(2000)
+      ok((await sharing(p)).live === 'off' && (await sharing(q)).on === false && (await sharing(q)).live === 'off' && world.log.sockets.length === n, `a tab opened during a cancelled invite does not go live, and nothing reaches the relay (${J([await sharing(p), await sharing(q)])})`)
+      await p.close(); await q.close()
+    }
+    {
+      const f = await savedChat(plain), p = await open(ana, f), q = await open(ana, f)
+      await dialog(p, 'cancel')
+      await goLive(q)
+      await p.waitForTimeout(2000)
+      ok(await live(p) && await live(q) && (await state(p)).line === '', `another tab going live during a cancelled invite stands, here too (${J([await sharing(p), await sharing(q)])})`)
+      await p.close(); await q.close()
+    }
+    {
+      const p = await open(ana, await savedChat(plain))
+      await answer(p, 'ok'); await p.evaluate(() => { window.__wait = 0 })
+      await says(p, 'to be saved')
+      await p.click('#tkSave')
+      await p.waitForFunction(() => window.__wrote, null, { timeout: 4000 }).catch(() => {})
+      await says(p, 'written before the dialog')
+      await dialog(p, 'cancel')
+      // into the file this tab holds, while the dialog is up
+      await p.evaluate(() => { window.__answer = 'ok'; delete window.__wrote })
+      await p.keyboard.press('Control+s')
+      await p.waitForFunction(() => window.__wrote, null, { timeout: 1200 }).catch(() => {})
+      await p.evaluate(() => { window.__answer = 'cancel' })
+      const f = await p.evaluate(() => window.__wrote ?? null)
+      await p.waitForTimeout(1800)
+      ok(!!f && docOf(f).collab.on === false && f.includes('written before the dialog'), 'a save during it writes the talk as it is: not live')
+      await dialog(p, 'cancel')
+      await says(p, 'written during the dialog')
+      await p.waitForTimeout(1700)
+      const kept = await unsaved(p) || await p.evaluate(() => (window.__wrote ?? '').includes('written during the dialog'))
+      ok(kept, 'a message written during a cancelled one is still to be saved, or saved')
+      await p.close()
+    }
+    {
+      const p = await open(ana, await savedChat(plain))
+      await goLive(p)
+      await dialog(p, 'cancel')
+      await stop(p)
+      await p.waitForTimeout(1900)
+      ok((await sharing(p)).on === false && await unsaved(p), 'Stop sharing during a cancelled invite holds, and is still to be saved')
+      await goLive(p)
+      await dialog(p, 'ok')
+      await stop(p)
+      await p.waitForTimeout(1900)
+      const s = await p.evaluate(() => document.getElementById('tkStatus').textContent)
+      ok((await sharing(p)).live === 'off' && !/live now/i.test(s), `and during one that is saved: it does not start again, or say that it is live (${J(s)})`)
+      await p.close()
+    }
+
+    // twice at once
+    const c2 = await open(ana, await savedChat(plain))
+    await answer(c2, 'cancel')
+    await c2.evaluate(() => { window.__wait = 900 })
+    await menu(c2, 'Save an invite copy…').catch(() => {})
+    await c2.waitForTimeout(150)
+    await answer(c2, 'ok').catch(() => {})
+    await menu(c2, 'Save an invite copy…').catch(() => {})
+    await c2.waitForTimeout(2200)
+    const end = await c2.evaluate(() => ({ asked: window.__picked.length, wrote: !!window.__wrote, on: window.bento.doc.collab.on }))
+    ok(end.asked === 1 && end.wrote === end.on, `asked for twice at once, it is done once, and the talk is live only if a copy was written (${J(end)})`)
+
+    const off = await person('Off', () => { localStorage.setItem('bento-offline', 'on') })
+    const d = await open(off, file)
+    let got = null
+    await Promise.all([d.waitForEvent('download', { timeout: 1500 }).then((x) => { got = x }, () => {}), menu(d, 'Save an invite copy…').catch(() => {})])
+    ok(got === null && (await sharing(d)).on === false && /offline mode/i.test(await d.evaluate(() => document.getElementById('tkStatus').textContent)), 'in offline mode nothing is written and nothing goes live, and it says why')
+    for (const x of [ana, ben, plain, off]) await x.close()
   }
 
   ok(errors.length === 0, `no page error (${J(errors)})`)

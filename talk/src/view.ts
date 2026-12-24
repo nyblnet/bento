@@ -476,7 +476,7 @@ export class View {
     m.menu.replaceChildren()
     const live = this.host.liveState() !== 'off'
     m.item(t('Save a copy…'), () => this.host.saveCopy('copy'))
-    m.item(t('Save an invite copy…'), () => this.host.saveCopy('invite'), { off: !this.host.canInvite(), hint: t('Joins this talk live and can write') })
+    m.item(t('Save an invite copy…'), () => this.host.saveCopy('invite'), { off: !this.host.canInvite(), hint: this.host.reach() === 'shared' || this.host.reach() === 'offline' ? t('Joins this talk live and can write') : t('Makes this talk live. The copy joins it and can write') })
     m.item(t('Save a view-only copy…'), () => this.host.saveCopy('viewonly'), { off: !live, hint: t('Follows this talk live and cannot write') })
     m.item(t('Save a reading copy…'), () => this.host.saveCopy('reading'), { hint: t('The conversation so far, with no way back in') })
     m.item(t('Start a fresh talk from this one…'), () => this.host.saveCopy('fresh'), { hint: t('The same channels, no messages, a new identity') })

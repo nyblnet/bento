@@ -486,7 +486,8 @@ mark.tk-hl { padding: 0 1px; border-radius: 3px; background: rgb(247 166 0 / 0.3
      composer, so "Saved" and "Invite copy saved" are still said */
   .tk-status {
     position: fixed; z-index: 70; left: 50%; bottom: 84px; transform: translateX(-50%);
-    max-width: 90vw; padding: 6px 12px; border-radius: 14px;
+    width: max-content; max-width: 90vw; padding: 6px 12px; border-radius: 14px;
+    white-space: normal; text-align: center; /* the end of a message matters too */
     background: var(--ink); color: var(--chrome); box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
   }
   .tk-status:empty { display: none; }

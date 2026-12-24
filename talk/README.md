@@ -31,7 +31,8 @@ talking.
   Until it is live, a line above the message field says who can see what is
   written: only you, or, once it was stopped, nobody else for now.
 - **The file is the invitation.** *Save an invite copy…* writes a copy that
-  joins live under its own device key; *Save a view-only copy…* writes one that
+  joins live under its own device key, and makes the talk live if it is not (it
+  says so; cancelled, the talk is as it was); *Save a view-only copy…* writes one that
   follows and can never write; *Save a reading copy…* writes the conversation
   with no way back in.
 - **Two tabs of one file talk to each other** with no server at all. When one
