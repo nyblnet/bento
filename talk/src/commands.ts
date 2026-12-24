@@ -88,6 +88,7 @@ export interface ViewActions {
     liveState(): string
     startLive(): void
     canInvite(): boolean
+    reach(): string
     about(): void
   }
   newChannel(): void
@@ -138,7 +139,7 @@ export function talkCommands(h: CommandHost): Command[] {
     { id: 'channel-mute', label: () => (v.muted() ? t('Unmute this channel') : t('Mute this channel')), run: () => v.toggleMute() },
     { id: 'pins', label: () => t('Pinned messages'), enabled: () => v.pinCount() > 0, run: () => v.openPins() },
     { id: 'live-start', label: () => t('Start live session'), enabled: () => writes() && v.host.liveState() === 'off', run: () => v.host.startLive() },
-    { id: 'copy-invite', label: () => t('Save an invite copy…'), enabled: () => v.host.canInvite(), run: () => v.host.saveCopy('invite') },
+    { id: 'copy-invite', label: () => (['alone', 'stopped'].includes(v.host.reach()) ? t('Go live and save an invite copy…') : t('Save an invite copy…')), enabled: () => v.host.canInvite(), run: () => v.host.saveCopy('invite') },
     { id: 'copy', label: () => t('Save a copy…'), run: () => v.host.saveCopy('copy') },
     { id: 'export-markdown', label: () => t('Export as Markdown…'), run: () => v.exportMarkdown() },
     { id: 'theme', label: () => (h.dark() ? t('Switch to the light theme') : t('Switch to the dark theme')), run: () => h.toggleTheme() },
