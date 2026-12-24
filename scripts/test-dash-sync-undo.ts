@@ -44,10 +44,11 @@ await check('a column rename, the column gone', (A) => A.commit({ op: 'setColumn
   let threw = ''
   try { A.store.undo() } catch (e) { threw = String((e as Error).message) }
   await settle(30)
-  ok(!threw && A.see() === B.see() && vals(A, 'c')[0] === 'p', `half of an undo has nowhere to go: the other half lands, for both ${threw}`)
+  // (dash-collab.md §6.4, 2026-12-24: never part of a step. Until then the other half was undone.)
+  ok(!threw && A.see() === B.see() && vals(A, 'c')[0] === 'mine' && !A.store.canRedo, `half of an undo has nowhere to go: none of it is done, for both ${threw}`)
   try { A.store.redo() } catch (e) { threw = String((e as Error).message) }
   await settle(30)
-  ok(!threw && A.see() === B.see() && vals(B, 'c')[0] === 'mine', `and so does redoing it ${threw}`)
+  ok(!threw && A.see() === B.see() && vals(B, 'c')[0] === 'mine', `and there is nothing to redo ${threw}`)
 }
 {
   const [A, B] = await pair()
@@ -76,9 +77,10 @@ await check('undoing an added column that was corrected since', (A) => A.commit(
   A.commit({ op: 'addColumn', sheet: T, column: { id: 'z', name: 'Z', type: 'text' }, data: { enc: 'raw', v: ['1', '2', '3', '4'] } }); await settle(20)
   B.commit({ op: 'setOverrides', sheet: T, keys: ['z:1'], v: [{ v: 'x', why: 'w' }] }); await settle(20)
   A.store.undo(); await settle(20)
-  ok(A.see() === B.see() && !t(A).cells, 'the correction goes with the column, for both')
+  // (the same: what somebody else has written is not taken away)
+  ok(A.see() === B.see() && t(A).cells?.['z:1']?.v === 'x' && vals(A, 'z')?.length === 4, 'the other’s correction stays, and so does the column, for both')
   A.store.redo(); await settle(20)
-  ok(A.see() === B.see() && t(B).cells?.['z:1']?.v === 'x', 'and comes back with it, for both')
+  ok(A.see() === B.see() && t(B).cells?.['z:1']?.v === 'x', 'and there is nothing to redo')
 }
 await check('undoing a deleted row that held a correction', (A) => A.commit({ op: 'setOverrides', sheet: T, keys: ['b:2'], v: [{ v: 99, bold: true }] }),
   (A) => { A.commit({ op: 'deleteRows', sheet: T, rids: [2] }); A.store.undo() }, (_A, B) => t(B).cells?.['b:2']?.bold === true)

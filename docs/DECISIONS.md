@@ -24169,3 +24169,18 @@ Guarded by `scripts/test-sharing-tabs.ts` and `scripts/test-sharing-tabs-browser
   copy holds, or copies would leave out different ones. At most 5,000,000 rows, for edits, snapshots and files alike.
 - **An undo step carries what its formulas meant** (`prior`), and does not infer it from text that looks the same.
 - **Not done here:** the values of a dataset when somebody catches up by a snapshot (§6.9b, limits). It is the next step.
+
+## 2026-12-24 — dash: undo is whole or refused
+
+- **When undo cannot be done whole and for certain, it is refused and says so.** It never does part of a step, never writes over or removes
+  what somebody else wrote, and never leaves a wrong number. A clear refusal is fine in every rare case (a conversion, a replaced tab, after a
+  reconnect); nothing is built to restore those. Typing, clearing, formatting, inserting, deleting, hiding, moving and renaming with nobody else
+  in the way are never refused. `docs/dash-collab.md` §6.4 has the conditions. This ends "undo can revert a collaborator's edit", which dash
+  had from slides.
+- **One exception, both ways round.** A row or column of a spreadsheet that the step put in and somebody else has filled stays, and only that.
+- **What somebody types means the sheet that is called that now, or none** (`#REF!`, with the text as typed). Never the one that was called that
+  before it was renamed or deleted. Only an undo step and an older version of a sheet that is here mean the sheet of that time.
+- **"To the last row" stays that** when a formula is filled or pasted, and in .xlsx: `=SUM(A2:A1048576)`. A range is refused as too large only when
+  it takes in most of the grid in BOTH directions; otherwise its cost is that of the cells that are there.
+- **A made-up clock is followed by the kernel's rule and its numbers** (`dash/src/sync/limits.ts`). This replaces "counts up to 2^50 and not above".
+- **`scripts/switch-dash-sync.mjs` is the list of rules with the test that must notice each.** Whoever adds a rule to `dash/src/sync` adds it there.

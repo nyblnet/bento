@@ -579,16 +579,24 @@ formula on screen with a calculation from nothing after every step.
 moment keeps the text. Column formulas and the rules of a dataset are by text. What a script changes in the
 FILE of a shared workbook is not an edit: it is in that file, the others do not hear of it, and the copies
 differ there until somebody writes the cell. A file without its `lines`, joining a room that has put rows
-in since it was made, may have them put in twice.
+in since it was made, may have them put in twice. A file too full for its deleted tabs forgets, with such a
+tab, that it was renamed: when it comes back from another copy, copies can show another NAME for it. A dataset
+column deleted at the moment somebody converts the dataset and takes that back: what is typed in the column
+afterwards may be missing for one of them (with the values of a dataset, §6.9b). A dataset brought in before
+2026-12-24 with a heading "Constructor" or "Prototype" keeps the id it got, and is not sent to others.
 
 ### 6.9d What another copy may say
 
 A peer, a relay and a file are untrusted, and an edit is looked at as closely as a whole document
 (`sync/check.ts`): what is a sheet, a column, a name; that a field which only edits of their own kind change
 (`cells`, `rids`, `kind`, …) is not set as a property; that a dataset has at most five million rows, and
-more than a million only where a column has as many values. The rules look at the edit alone and never at
+more than 50,000 only where a column has as many values; that a list of lines names no more than a sheet has. The rules look at the edit alone and never at
 what this copy holds, so every copy leaves out the same ones. A field this build does not know passes: it is
-a newer build's. One edit that cannot be made takes none of the others along (`onFailed`).
+a newer build's. One edit that cannot be made takes none of the others along (`onFailed`), and one that is
+no edit at all keeps its number and nothing else, also in the file of whoever heard it.
+
+A heading may be any word. The id a column gets from it (`columnId`) is never one that every object has
+(`constructor`, `prototype`), because an edit that names those is refused.
 Rig: `scripts/test-dash-hostile.ts`.
 
 ### 6.9a A dataset override is TWO registers, for the same reason

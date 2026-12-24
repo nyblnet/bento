@@ -108,9 +108,11 @@ The version that came out of watching somebody use 0.2.0.
   changed only the copy they were made in. Two people changing one pivot, or
   the dashboards, at the same moment: the last one wins. An import can now be
   undone.
-- **Undo is safe in a live workbook.** Undoing an edit to something another
-  person had deleted could fail half way, or change only your copy. What still
-  has a place is undone, for everybody.
+- **Undo is safe in a live workbook.** It never takes away what somebody else
+  wrote, and never does half of a step. If a colleague has typed over your cells
+  since, or deleted or replaced what the step was about, nothing is undone and
+  dash says so. What they did beside it stays: you typed, they coloured the cell,
+  and undo takes back your text and leaves their colour.
 - **Changing a column's type converts its values for everybody.** The others
   kept the old values under the new type.
 - **The automatic save writes a change of sharing or keys** when nothing else
@@ -1168,7 +1170,8 @@ The version that came out of watching somebody use 0.2.0.
   they see, also while another person inserts above it: the open cell, the
   selection and the formula being typed move along. If somebody deletes the row
   you were typing in, you are told, with your text. Undo finds its cell after
-  somebody else's insert.
+  somebody else's insert. A row you put in and somebody else has filled stays when
+  you undo it, and you are told.
 - **Undoing a delete never writes over newer work.** The rows, columns or sheet
   come back with the last thing anybody wrote in them, also what a colleague
   typed there after you deleted them. Who is typing in a sheet that somebody else
@@ -1178,7 +1181,8 @@ The version that came out of watching somebody use 0.2.0.
   rows deleted ends earlier, and is whole again when they come back: after undo,
   after saving and opening, for a colleague, and in whatever order you and others
   rename, delete and bring back rows and tabs. A formula never slips to another tab that
-  took a deleted one's name; it says `#REF!` until its own is back. If a script, an
+  took a deleted one's name; it says `#REF!` until its own is back. The name of a tab that
+  was renamed or deleted, typed anew, is `#REF!` too, as Excel would refuse it. If a script, an
   AI edit or an earlier version changes the formula in the file, what it wrote counts.
 - **Two people can name two tabs the same at once.** The first keeps the name, the
   other becomes "Report (2)" for everyone, and every formula reads the tab it was
@@ -1187,7 +1191,11 @@ The version that came out of watching somebody use 0.2.0.
   and undo brings all of it back, comments too.
 - **A whole column of a dataset keeps working** when the dataset becomes a
   spreadsheet, and `=SUM(A2:A1048576)`, a column without its heading, is
-  calculated. It said the range was too large.
+  calculated, also after a row is deleted, filled down or across, and to and from
+  Excel. It said the range was too large.
+- **A validation rule that reads another tab** follows when that tab is renamed.
+- **Columns called "Constructor" or "Prototype"** reach the others in a shared
+  workbook. The whole table did not.
 - **A damaged or hostile edit cannot stop a workbook.** What arrives from others is
   checked as closely as a file, and one edit that makes no sense is left out
   without the ones after it.

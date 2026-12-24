@@ -241,6 +241,45 @@ try {
     await ctx.close()
   })
 
+  await part('Ctrl+Z when a colleague has written there', async () => {
+    const [A, B, ctx] = await pair(book()), z = async (p) => { await p.bringToFront(); await p.keyboard.press('ControlOrMeta+z'); await p.waitForTimeout(350) }, no = /That was not undone: what it was about has been changed, replaced or deleted since\./
+    const type = async (p, k, v) => { await p.bringToFront(); await cell(p, k).click(); await p.keyboard.type(v, { delay: 10 }); await p.keyboard.press('Enter') }
+    await type(A, 'B3', '500'); await until(B, 'B3', 500); await type(B, 'B3', '600'); await until(A, 'B3', 600)
+    await z(A); eq([await held(A, 'B3'), await held(B, 'B3'), no.test(await said(A)), no.test(await said(B)), await cell(A, 'B6').innerText()], [600, 600, true, false, '1950'], 'typed over: it stays for both, and only who pressed is told')
+    await type(A, 'C2', 'mine'); await until(B, 'C2', 'mine'); await type(B, 'C3', 'theirs'); await until(A, 'C3', 'theirs')
+    await z(A); eq([await until(B, 'C2', null), await held(A, 'C2'), await held(A, 'C3')], [true, null, 'theirs'], 'the next cell: hers goes, the other’s stays')
+    await menu(A, 3, 'row-above'); await until(B, 'B4', 600); await type(B, 'A3', 'Bob here'); await until(A, 'A3', 'Bob here')
+    await z(A); eq([await held(A, 'A3'), await held(B, 'A3'), await held(B, 'B4'), /Rows kept because somebody else has filled them in: 1/.test(await said(A))], ['Bob here', 'Bob here', 600, true], 'a row put in, and filled by the other: it stays, and that is said')
+    eq(await same(A, B), true, 'both windows hold the same'); await ctx.close()
+  })
+
+  await part('paste, fill and duplicate, with the keys: copies say what they show', async () => {
+    // (paste reads the clipboard)
+    const [A, B, ctx] = await pair(book()), press = async (p, ...keys) => { for (const k of keys) await p.keyboard.press(k) }; await ctx.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await A.bringToFront(); await cell(A, 'F1').click(); await A.keyboard.type('=SUM(Other!B2:B5)', { delay: 5 }); await press(A, 'Enter')
+    await A.locator('.dx-tab', { hasText: 'Other' }).first().click(); await cell(A, 'B2').click(); for (const v of ['1', '10', '100', '1000']) { await A.keyboard.type(v); await press(A, 'Enter') }
+    await until(B, 'B5', 1000, 'o'); await B.bringToFront(); await B.locator('.dx-tab', { hasText: 'Other' }).first().click(); await menu(B, 5, 'row-del'); await until(A, 'F1', '=SUM(Other!B2:B4)')
+    await A.bringToFront(); await A.locator('.dx-tab', { hasText: 'Budget' }).first().click(); await cell(A, 'F1').click(); await press(A, 'ControlOrMeta+c'); await cell(A, 'H1').click(); await press(A, 'ControlOrMeta+v'); await until(B, 'H1', '=SUM(Other!D2:D4)')
+    await cell(A, 'F1').click(); await press(A, 'Shift+ArrowDown', 'Shift+ArrowDown', 'ControlOrMeta+d'); await until(B, 'F3', '=SUM(Other!B4:B6)')
+    await A.locator('.dx-tab', { hasText: 'Budget' }).first().click({ button: 'right' }); await A.locator('.dx-tab-menu').getByText('Duplicate', { exact: true }).click(); await A.waitForTimeout(400)
+    const texts = (p) => p.evaluate(() => window.bento.doc.sheets.filter((s) => /Budget/.test(s.name)).map((s) => ['F1', 'F2', 'F3', 'H1'].map((k) => s.cells[k]?.f)))
+    const cut = ['=SUM(Other!B2:B4)', '=SUM(Other!B3:B5)', '=SUM(Other!B4:B6)', '=SUM(Other!D2:D4)']
+    eq([await texts(A), await texts(B)], [[cut, cut], [cut, cut]], 'pasted, filled down and on the copy of the tab: what they show')
+    await B.bringToFront(); await press(B, 'ControlOrMeta+z'); await until(A, 'F1', '=SUM(Other!B2:B5)')
+    const back = [['=SUM(Other!B2:B5)', '=SUM(Other!B3:B6)', '=SUM(Other!B4:B7)', '=SUM(Other!D2:D4)'], ['=SUM(Other!B2:B4)', '=SUM(Other!B3:B6)', '=SUM(Other!B4:B7)', '=SUM(Other!D2:D4)']]
+    eq([await texts(A), await texts(B)], [back, back], 'the row is back: only the formula it was taken from has it again, the copies go on as copies')
+    await A.bringToFront(); await A.locator('.dx-tab', { hasText: 'Budget' }).first().click(); eq([await cell(A, 'F1').innerText(), await same(A, B)], ['1111', true], 'and the total is right, in both windows')
+    await ctx.close()
+  })
+
+  await part('a whole column but its heading, filled along, and a row deleted', async () => {
+    const [A, B, ctx] = await pair(book()), press = async (p, ...keys) => { for (const k of keys) await p.keyboard.press(k) }; await ctx.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await A.bringToFront(); await cell(A, 'F1').click(); await A.keyboard.type('=SUM(B2:B1048576)-SUM(B6:B1048576)', { delay: 5 }); await press(A, 'Enter'); await cell(A, 'F1').click(); await press(A, 'Shift+ArrowDown', 'ControlOrMeta+d'); await until(B, 'F2', '=SUM(B3:B1048576)-SUM(B7:B1048576)')
+    await B.bringToFront(); await menu(B, 8, 'row-del'); await A.waitForTimeout(400)
+    eq([await held(A, 'F2'), await cell(A, 'F1').innerText(), await cell(A, 'F2').innerText(), await cell(B, 'F2').innerText()], ['=SUM(B3:B1048575)-SUM(B7:B1048575)', '1750', '2300', '2300'], 'numbers, and the right ones')
+    await ctx.close()
+  })
+
   await part('a file nobody shares: delete, undo, save, open, delete again', async () => {
     const ctx = await context(), p = await open(ctx, write(book()))
     await cell(p, 'E1').click(); await p.keyboard.type('x'); await p.keyboard.press('Enter')
