@@ -14,19 +14,32 @@
 //     offers nothing.
 //   - Every string from the invitation (title, place, names) is text.
 //
-// This file has no account to send from yet, so the answer is written to
-// Drafts as a real iTIP REPLY (RFC 5546) and the card says exactly that.
+// The answer is a real iTIP REPLY (RFC 5546): METHOD:REPLY, the organiser,
+// one ATTENDEE (the person answering) with their PARTSTAT, the UID, SEQUENCE,
+// RECURRENCE-ID for one date, DTSTAMP, and an optional note as COMMENT and as
+// body text. It goes to the organiser only, never to the other attendees.
+//
+// Where it goes (DECISIONS 2026-12-21, "an invitation answer is sent through
+// the account it was sent to"): when an address the invitation names as an
+// attendee (or the viewer's own From) can be sent from by a connected
+// account (send.ts route()), the reply goes through the same Undo send hold
+// as a message. The calendar change is one named step, and Undo during the
+// hold takes back both. Otherwise the reply is written to Drafts, and the
+// card says so. Nothing is ever sent on open, and a change to a stored event
+// still asks first.
 
 import './invite.css';
 import { el } from './chrome.ts';
 import { t, locale } from './i18n.ts';
 import type { AppContext } from './ctx.ts';
 import { uid, type MailDoc, type StoredMessage } from './model.ts';
-import { buildMessage, summarize, type Address, type ParsedMessage } from './mime.ts';
+import { buildMessage, summarize, parseMessage, type Address, type ParsedMessage } from './mime.ts';
 import { makeReply, describeRule, zonedToInstant, addDuration, type CalEvent, type Attendee } from './ical.ts';
 import { registerMessageCard } from './mailview.ts';
 import { myAddress, askFrom } from './mail-compose.ts';
-import { textButton, openDialog } from './mail-ui.ts';
+import { textButton, openDialog, exportOut, decoded } from './mail-ui.ts';
+import { route, hold, withdraw, holdSeconds, onRouteChange } from './send.ts';
+import type { SendRoute } from './sync.ts';
 
 type Answer = 'accepted' | 'tentative' | 'declined';
 
@@ -138,35 +151,136 @@ function senderText(parsed: ParsedMessage): string {
     : t('This message does not say who sent it. The sender is not verified.');
 }
 
-/** Record an answer: the event in a calendar (or out of it), and the reply in Drafts. One undo step. */
-export function answer(ctx: AppContext, inv: Invitation, parsed: ParsedMessage, me: Address, how: Answer, calendarId: string): void {
+/** The note to the organiser, as text: no control characters but line breaks, and not endless. */
+export function cleanNote(note: string): string {
+  // eslint-disable-next-line no-control-regex
+  return String(note ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim().slice(0, 2000);
+}
+
+/** The reply message (RFC 5546 REPLY), to the organiser only; null with no organiser. */
+export function replyMessage(inv: Invitation, parsed: ParsedMessage, me: Address, how: Answer, note = ''): string | null {
   const organiser = inv.event.organizer;
+  if (!organiser?.addr) return null;
+  const text = cleanNote(note);
+  return buildMessage({
+    from: me, to: [{ name: organiser.name, addr: organiser.addr }],
+    subject: `${SUBJECT[how]}: ${inv.event.title}`,
+    text: `${me.name || me.addr}: ${SUBJECT[how].toLowerCase()}.\n${text ? `\n${text}\n` : ''}`,
+    date: Date.now(),
+    inReplyTo: parsed.messageId || undefined,
+    references: parsed.messageId ? [...parsed.references, parsed.messageId] : undefined,
+    calendar: { method: 'REPLY', text: makeReply(inv.event, me.addr, how, me.name, text) },
+  });
+}
+
+type Sendable = Extract<SendRoute, { ok: true }>;
+
+/**
+ * Who answers, and whether a connected account can send it: the first address
+ * the invitation names as an attendee that an account sends as (the viewer's
+ * own From first, if it is one of them), else the viewer's own From. Null:
+ * no account can send the answer, so it is a draft.
+ */
+export function sendingAs(ev: CalEvent): { me: Address; via: Sendable } | null {
+  const known = myAddress();
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const people = (ev.attendees ?? []).filter((a) => a.addr.includes('@'));
+  // An attendee address counts only when an account has exactly that address
+  // (exact): a `*@domain` identity covers every colleague on the invitation,
+  // and answering as one of them would accept on their behalf.
+  const order: [string, boolean][] = [
+    ...people.filter((a) => known && same(a.addr, known.addr)).map((a): [string, boolean] => [a.addr, false]),
+    ...people.map((a): [string, boolean] => [a.addr, true]),
+    ...(known ? [[known.addr, false] as [string, boolean]] : []),
+  ];
+  for (const [addr, exact] of order) {
+    const via = route(addr, exact);
+    // The name is the viewer's own, never the invitation's CN for that
+    // address: what the sender of the invitation wrote must not become the
+    // display name of mail sent from the viewer's account.
+    if (via.ok) return { me: { name: known?.name ?? '', addr }, via };
+  }
+  return null;
+}
+
+/** Does the document hold `how` as the answer of `addr` to event `uid`? */
+function holds(doc: MailDoc, uid: string, addr: string, how: Answer): boolean {
+  const copies = copiesOf(doc, uid);
+  if (how === 'declined') return copies.length === 0;
+  const a = addr.toLowerCase();
+  return copies.length > 0 && copies.every(({ event }) => event.attendees?.find((x) => x.addr.toLowerCase() === a)?.status === how);
+}
+
+const ANSWER_STEP = 'Answer invitation';
+
+/**
+ * Record an answer: the event in a calendar (or out of it), and the reply. One
+ * undo step. With `via`, the reply is sent through that account after the
+ * Undo send hold; without, it is put in Drafts in the same step.
+ */
+export function answer(ctx: AppContext, inv: Invitation, parsed: ParsedMessage, me: Address, how: Answer, calendarId: string, note = '', via: Sendable | null = null): void {
+  const key = `rsvp:${inv.event.uid}`;
+  // A second answer to the same event while the first waits replaces it: the
+  // first is taken back (calendar and reply), so only one is ever sent.
+  if (withdraw(key)) inv = readInvitation(parsed, ctx.store.doc) ?? inv;
+  const raw = replyMessage(inv, parsed, me, how, note);
+  // What is sent is checked like every way out, before anything changes.
+  const out = via && raw ? exportOut(ctx, { raw, decoded: decoded(parseMessage(raw)) }, 'message') : null;
+  if (via && raw && !out) return;
+  const uidOf = inv.event.uid;
+  const before = copiesOf(ctx.store.doc, uidOf).map(({ calendar, event }) => ({ cal: calendar.id, event: structuredClone(event) }));
   ctx.store.commit((doc) => {
-    for (const c of doc.calendars) c.events = c.events.filter((e) => e.uid !== inv.event.uid);
+    for (const c of doc.calendars) c.events = c.events.filter((e) => e.uid !== uidOf);
     if (how !== 'declined') {
       const cal = doc.calendars.find((c) => c.id === calendarId) ?? doc.calendars[0];
       if (cal) {
         const attendees: Attendee[] = (inv.event.attendees ?? []).map((a) => ({ ...a }));
-        const mine = attendees.find((a) => a.addr === me.addr);
+        const mine = attendees.find((a) => a.addr.toLowerCase() === me.addr.toLowerCase());
         if (mine) mine.status = how; else attendees.push({ addr: me.addr, name: me.name, status: how });
         cal.events.push({ ...inv.event, id: inv.stored?.id ?? uid('e'), attendees });
       }
     }
-    if (organiser?.addr) {
-      const raw = buildMessage({
-        from: me, to: [{ name: organiser.name, addr: organiser.addr }],
-        subject: `${SUBJECT[how]}: ${inv.event.title}`,
-        text: `${me.name || me.addr}: ${SUBJECT[how].toLowerCase()}.\n`,
-        inReplyTo: parsed.messageId || undefined,
-        references: parsed.messageId ? [...parsed.references, parsed.messageId] : undefined,
-        calendar: { method: 'REPLY', text: makeReply(inv.event, me.addr, how, me.name) },
-      });
-      storeDraft(doc, raw);
-    }
-  }, 'Answer invitation');
-  ctx.toast(how === 'declined'
-    ? t('Declined. The reply is in Drafts: this file has no account to send from yet.')
-    : t('Added to your calendar. The reply is in Drafts: this file has no account to send from yet.'));
+    if (raw && !out) storeDraft(doc, raw);
+  }, ANSWER_STEP);
+
+  if (!out || !via) {
+    ctx.toast(how === 'declined'
+      ? t('Declined. The reply is in Drafts: this file has no account to send from yet.')
+      : t('Added to your calendar. The reply is in Drafts: this file has no account to send from yet.'));
+    return;
+  }
+  const rev = ctx.store.rev;
+  hold({
+    raw: out.raw, accountId: via.accountId, identityId: via.identityId, key,
+    label: t('Sending your reply…'),
+    sent: t('Reply sent to {organiser}', { organiser: inv.event.organizer?.addr ?? '' }),
+    // the Edit menu's undo took the answer back meanwhile: then nothing goes
+    stillWanted: () => holds(ctx.store.doc, uidOf, me.addr, how),
+    reopen: () => {
+      // one undo: the reply is not sent, and the calendar is as it was
+      if (ctx.store.rev === rev && ctx.store.undoLabel === ANSWER_STEP) {
+        ctx.store.undo();
+        // a redo would answer again without a reply: the step is gone
+        ctx.store.dropRedo(ANSWER_STEP);
+      }
+      else {
+        ctx.store.commit((doc) => {
+          for (const c of doc.calendars) c.events = c.events.filter((e) => e.uid !== uidOf);
+          for (const b of before) (doc.calendars.find((c) => c.id === b.cal) ?? doc.calendars[0])?.events.push(b.event);
+        }, 'Take back answer');
+      }
+      ctx.toast(t('Reply not sent. Your answer is taken back.'));
+    },
+    toDrafts: (label) => ctx.store.commit((doc) => storeDraft(doc, out.raw), label),
+  });
+  ctx.toast(how === 'declined' ? t('Declined.') : t('Added to your calendar.'));
+}
+
+/** The card's sentence about where the answer goes. */
+function whereText(ev: CalEvent): string {
+  const s = sendingAs(ev);
+  if (!s) return t('Your reply is saved as a draft; connect an account to send it.');
+  return t('Your reply goes to the organiser through {account}, as {addr}. You have {n} seconds to undo it.', { account: s.via.account, addr: s.me.addr, n: holdSeconds() });
 }
 
 function row(label: string, value: string): HTMLElement {
@@ -182,6 +296,12 @@ function card(parsed: ParsedMessage, stored: StoredMessage, ctx: AppContext): HT
   const ev = inv.event;
   const box = el('section', 'iv-card');
   box.setAttribute('aria-label', t('Invitation'));
+  // Enter on the card's own buttons presses them: the list's Enter (open the
+  // conversation) must not take it first.
+  box.addEventListener('keydown', (e) => {
+    const tag = (e.target as HTMLElement | null)?.tagName ?? '';
+    if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.altKey && /^(?:BUTTON|SELECT|TEXTAREA)$/.test(tag)) e.stopPropagation();
+  });
 
   const main = el('div', 'iv-main');
   const own = inv.method === 'REPLY' && (!!stored.flags.draft || (parsed.from[0]?.addr ?? '') === (myAddress()?.addr ?? '-'));
@@ -251,13 +371,33 @@ function card(parsed: ParsedMessage, stored: StoredMessage, ctx: AppContext): HT
       if (c.id === inv.storedIn?.id) o.selected = true;
       pick.append(o);
     }
+    // An optional note to the organiser, text only: COMMENT and body text.
+    const note = el('textarea', 'mv-input iv-note');
+    note.rows = 2;
+    note.maxLength = 2000;
+    note.placeholder = t('A note to the organiser (optional)');
+    note.setAttribute('aria-label', t('Note to the organiser'));
+    note.hidden = true;
+    const addNote = textButton(t('Add a note'), () => {
+      note.hidden = false;
+      addNote.hidden = true;
+      note.focus();
+    }, 'iv-btn iv-add-note');
+    addNote.title = t('Write a few words with your answer');
     const go = (how: Answer) => () => {
-      const run = (who: Address) => {
+      const words = note.value;
+      const run = (who: Address, via: Sendable | null) => {
         const to = pick.value;
-        confirmEffect(ctx, parsed, how, to, answerable, (now) => answer(ctx, now, parsed, who, how, to));
+        confirmEffect(ctx, parsed, how, to, answerable, (now) => {
+          // judged again at the moment it is sent: an account may have gone
+          const s = via ? sendingAs(now.event) : null;
+          answer(ctx, now, parsed, s?.me ?? who, how, to, words, s?.via ?? null);
+        });
       };
+      const s = sendingAs(ev);
+      if (s) { run(s.me, s.via); return; }
       const known = myAddress();
-      if (known) run(known); else askFrom(run);
+      if (known) run(known, null); else askFrom((who) => run(who, null));
     };
     const chosen = mine && mine.status !== 'needs-action' ? mine.status : 'accepted';
     const cls = (how: Answer) => (how === chosen ? 'iv-btn iv-primary' : 'iv-btn');
@@ -267,9 +407,18 @@ function card(parsed: ParsedMessage, stored: StoredMessage, ctx: AppContext): HT
       textButton(t('Decline'), go('declined'), cls('declined')),
     );
     if (ctx.store.doc.calendars.length > 1) acts.append(pick);
+    acts.append(addNote);
+    const where = el('div', 'iv-where', whereText(ev));
+    where.setAttribute('aria-live', 'polite');
+    // an account may finish connecting while the card is open
+    const off = onRouteChange(() => {
+      if (!where.isConnected && !box.isConnected) { off(); return; }
+      where.textContent = whereText(ev);
+    });
+    main.append(acts, note, where);
   }
   if (inv.stored) acts.append(textButton(t('Open calendar'), () => ctx.show('calendar'), 'iv-btn'));
-  if (acts.childNodes.length) main.append(acts);
+  if (acts.childNodes.length && !acts.parentNode) main.append(acts);
 
   // that day, beside it
   const side = el('div', 'iv-day');

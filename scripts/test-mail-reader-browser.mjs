@@ -31,7 +31,17 @@
 //   7. a reply and a forward, written while the images are allowed, quote text
 //      only, save plain-text drafts and request nothing; a hostile .eml that is
 //      imported and opened requests and runs nothing;
-//   8. a 5,000-message document goes from loadDoc to a drawn list within a
+//   8. list mail: the tracker line names who runs the trackers ("Blocked 3
+//      trackers from Mailchimp, HubSpot and 1 more"); after "Load for this
+//      message" only the ordinary picture is requested, never the Mailchimp
+//      image at an ordinary size or the pixels; Details lists each by host.
+//      Unsubscribe (U) asks first, naming only the host; offline it sends
+//      nothing; then exactly one cookieless, referrerless POST of
+//      "List-Unsubscribe=One-Click". A mailto: header makes a draft in
+//      Drafts, opened for review; a page without one-click opens only from
+//      its dialog, with noopener and noreferrer. At 375px the date and the
+//      Unsubscribe button both stay inside the message card;
+//   9. a 5,000-message document goes from loadDoc to a drawn list within a
 //      bound (measured 45 ms on the build machine; the bound is about 3x).
 //
 // Every http(s) request is aborted and recorded: the rig never touches the
@@ -83,11 +93,17 @@ try {
   const errors = []
   const requests = []
   const popups = []
+  const posts = []
   p.on('pageerror', (e) => errors.push(e.message))
   context.on('page', (pg) => { if (pg !== p) popups.push(pg.url()) })
   await context.route(/^https?:/, (r) => {
     const url = r.request().url()
     requests.push(url)
+    // the one-click unsubscribe endpoint, recorded whole
+    if (url.startsWith('https://unsub.example/u/') && r.request().method() === 'POST') {
+      posts.push({ url, body: r.request().postData(), headers: r.request().headers() })
+      return r.fulfill({ status: 200, body: 'ok' })
+    }
     // the one page the rig opens on purpose; everything else is refused
     return url === 'https://evil.example/login' && r.request().isNavigationRequest()
       ? r.fulfill({ contentType: 'text/html', body: '<title>opened</title>' }) : r.abort()
@@ -156,7 +172,7 @@ try {
   // ── notices
   const notices = await p.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll('.mv-notice')).map((n) => [n.dataset.kind, n.querySelector('.mv-notice-text').textContent])))
   ok(notices.remote === '2 remote images were not loaded', `the notice counts the blocked images (${notices.remote})`)
-  ok(notices.trackers === '1 tracking image was removed', `the tracking pixel is reported as removed (${notices.trackers})`)
+  ok(notices.trackers === 'Blocked a tracker', `the tracking pixel is reported as blocked (${notices.trackers})`)
   ok(/^Replies go to a different address: other@evil\.example$/.test(notices.replyto ?? ''), `a different Reply-To is shown (${notices.replyto})`)
   ok(notices.first === undefined, 'a sender with two messages here is not marked as new')
   const shown = await p.evaluate(() => document.querySelector('.mv-msg .mv-from').textContent)
@@ -261,10 +277,14 @@ try {
   const drafts = () => p.evaluate(() => window.bento.doc.folders.find((f) => f.role === 'drafts')?.messages.map((m) => ({ raw: m.raw, subject: m.sum.subject })) ?? [])
   const inComposer = () => p.evaluate(() => {
     const c = document.querySelector('.mv-compose')
-    return { text: c.querySelector('textarea').value, made: c.querySelectorAll('img, iframe, a, style, link, script, svg:not([aria-hidden]) script, object, embed').length, frames: document.querySelectorAll('.mv-compose iframe').length }
+    // plain text, or the formatted body read as the text it shows
+    return { text: c.querySelector('textarea')?.value ?? c.querySelector('.mv-rt-body').innerText, made: c.querySelectorAll('img, iframe, a, style, link, script, svg:not([aria-hidden]) script, object, embed').length, frames: document.querySelectorAll('.mv-compose iframe').length }
   })
   const noMarkup = (text) => !/https?:\/\/(?:img|track|evil)\.example|<img|<a\s|href\s*=|<style|style\s*=|url\(|@import|javascript:/i.test(text)
-  for (const [key, prefix] of [['r', 'Re:'], ['f', 'Fwd:']]) {
+  // formatted (the default) and plain text: the composer's two bodies
+  for (const [key, prefix0, mode] of [['r', 'Re:', 'rich'], ['f', 'Fwd:', 'rich'], ['r', 'Re:', 'plain'], ['f', 'Fwd:', 'plain']]) {
+    const prefix = mode === 'plain' ? `${prefix0} (plain text)` : prefix0
+    await p.evaluate((m) => localStorage.setItem('bento-mail-compose-format', m), mode)
     await p.locator('.mv-subject').click()
     requests.length = 0
     await p.keyboard.press(key)
@@ -281,8 +301,19 @@ try {
     const decoded = raw.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
     const content = decoded.slice(decoded.indexOf('\r\n\r\n'))
       .split(/\r?\n/).filter((l) => !/^(Subject|From|Date|To|Content-[A-Za-z-]+): |filename/.test(l)).join('\n')
-    ok(saved.length === 1 && raw.includes('text/plain') && !/text\/html/i.test(raw) && content.includes('Visible text of the message.') && noMarkup(content),
-      `${prefix} the saved draft is plain text: no HTML part, remote address, href or style`)
+    if (mode === 'plain' || key === 'f') {
+      // a forward has no quote marks, so in the formatted body it has no
+      // formatting either, and a message with none stays one text/plain part
+      ok(saved.length === 1 && raw.includes('text/plain') && !/text\/html/i.test(raw) && content.includes('Visible text of the message.') && noMarkup(content),
+        `${prefix} the saved draft is plain text: no HTML part, remote address, href or style`)
+    } else {
+      // the HTML part is the composer's own: the allowlist, with the message as text in a quote
+      const html = content.slice(content.indexOf('<!DOCTYPE html>'))
+      const tags = [...html.matchAll(/<\/?([a-zA-Z0-9]+)/g)].map((m) => m[1].toLowerCase())
+      ok(saved.length === 1 && raw.includes('text/plain') && /text\/html/i.test(raw) && html.includes('Visible text of the message.') && noMarkup(content)
+        && tags.includes('blockquote') && tags.every((t) => ['html', 'head', 'meta', 'body', 'div', 'br', 'blockquote'].includes(t)),
+        `${prefix} the saved draft's HTML is the composer's own (${[...new Set(tags)].join(' ')}): the message as text, no remote address, href or style`)
+    }
     await p.waitForTimeout(300)
     ok(requests.length === 0, `${prefix} writing and saving it requested nothing (${JSON.stringify(requests)})`)
   }
@@ -364,6 +395,117 @@ try {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+  // ── list mail: named trackers and unsubscribe
+  const MC = 'https://us1.list-manage.com/track/open.php?u=1&id=2'
+  const listMsg = (id, subject, unsub, post, html) => stored(id, [
+    'From: Shop News <news@shop.example>', 'To: you@example.com', `Subject: ${subject}`, 'Date: Tue, 1 Dec 2026 10:00:00 +0000',
+    `Message-ID: <${id}@shop.example>`, `List-Unsubscribe: ${unsub}`, ...(post ? [`List-Unsubscribe-Post: ${post}`] : []),
+    'MIME-Version: 1.0', 'Content-Type: text/html; charset=utf-8', '', html, '',
+  ].join('\r\n'))
+  const LIST = [
+    listMsg('m-list', 'Weekly sale', '<mailto:leave@lists.shop.example?subject=unsubscribe>,\r\n <https://unsub.example/u/abc?t=secret-token>', 'List-Unsubscribe=One-Click',
+      `<p>Visible text of the sale.</p><img src="https://img.example/news.png" width="300" height="80"><img src="${MC}" width="600" height="20">` +
+      '<img src="https://t.hubspotemail.net/e2t/to/abc" width="1" height="1"><img src="https://px.example/p.gif" width="1" height="1">'),
+    listMsg('m-list-mail', 'Other list', '<mailto:leave@lists.other.example?subject=Remove%20me&body=Please%20remove%20me.>', '', '<p>Visible text of the other list.</p>'),
+    listMsg('m-list-page', 'Page list', '<http://unsub.example/page/xyz?who=you>', 'List-Unsubscribe=One-Click', '<p>Visible text of the page list.</p>'),
+  ]
+  await p.evaluate((list) => {
+    const d = JSON.parse(window.bento.serialize())
+    for (const f of d.folders) f.messages = []
+    d.folders.find((f) => f.role === 'inbox').messages.push(...list)
+    window.bento.loadDoc(JSON.stringify(d))
+  }, LIST)
+  // list mail is in the inbox's Newsletters split (screener.ts), not People
+  await p.click('.mv-split[data-split="news"]')
+  await p.locator('.mv-row', { hasText: 'Weekly sale' }).waitFor()
+  const toast = () => p.evaluate(() => document.querySelector('.m-toast')?.textContent ?? '')
+  const sale = await openMsg(p, 'Weekly sale', 'Visible text of the sale.')
+  const line = await p.locator('.mv-notice[data-kind="trackers"] .mv-notice-text').textContent()
+  ok(line === 'Blocked 3 trackers from Mailchimp, HubSpot and 1 more', `the tracker line names who runs them (${line})`)
+  ok(sale.length === 0, `opening list mail requests nothing (${JSON.stringify(sale)})`)
+  requests.length = 0
+  await p.click('.mv-notice[data-kind="remote"] button:has-text("Load for this message")')
+  await p.frameLocator('iframe.m-frame').locator('img[src="https://img.example/news.png"]').waitFor({ state: 'attached' })
+  await p.waitForTimeout(500)
+  const allowed = [...new Set(requests)]
+  ok(JSON.stringify(allowed) === JSON.stringify(['https://img.example/news.png']),
+    `after "Load for this message" only the ordinary picture is requested: not the Mailchimp image at 600×20, nor the HubSpot or unknown pixel (${JSON.stringify(allowed)})`)
+  ok(await p.locator('.mv-notice[data-kind="trackers"]').count() === 1, 'and the tracker line stays')
+  await p.click('.mv-notice[data-kind="trackers"] button:has-text("Details")')
+  await p.waitForSelector('.mv-trkdlg')
+  const listed2 = await p.evaluate(() => Array.from(document.querySelectorAll('.mv-trk-item')).map((li) => [li.querySelector('.mv-trk-name').textContent, li.querySelector('.mv-trk-host').textContent, li.dataset.why]))
+  ok(JSON.stringify(listed2) === JSON.stringify([['Mailchimp', 'us1.list-manage.com', 'host'], ['HubSpot', 't.hubspotemail.net', 'host'], ['Unknown tracker', 'px.example', 'pixel']]),
+    `Details lists each tracker by name and host, never its path (${JSON.stringify(listed2)})`)
+  await p.keyboard.press('Escape')
+
+  ok(await p.locator('.mv-msg[data-id="m-list"] .mv-unsub').textContent() === 'Unsubscribe', 'list mail has an Unsubscribe button in its header')
+  await p.locator('.mv-subject').click()
+  requests.length = 0
+  await p.keyboard.press('Shift+U')
+  await p.waitForSelector('.mv-unsubdlg')
+  const ask = await p.evaluate(() => ({ host: document.querySelector('.mv-unsubdlg .mv-link-host')?.textContent, all: document.querySelector('.mv-unsubdlg').textContent }))
+  ok(ask.host === 'unsub.example' && !ask.all.includes('secret-token') && !ask.all.includes('/u/abc'), `U asks first, naming the host and not the address (${ask.host})`)
+  ok(requests.length === 0 && posts.length === 0, 'asking sends nothing')
+  await context.setOffline(true)
+  await p.locator('.mv-unsubdlg button', { hasText: /^Unsubscribe$/ }).click()
+  await p.waitForTimeout(300)
+  ok(posts.length === 0 && requests.length === 0 && await toast() === 'You are offline. Nothing was sent.', `offline, nothing is sent and it says so (${await toast()})`)
+  await context.setOffline(false)
+  await p.locator('.mv-msg[data-id="m-list"] .mv-unsub').click()
+  await p.waitForSelector('.mv-unsubdlg')
+  await p.locator('.mv-unsubdlg button', { hasText: /^Unsubscribe$/ }).click()
+  await p.waitForFunction(() => document.querySelector('.m-toast')?.textContent.startsWith('Asked'))
+  await p.waitForTimeout(200)
+  const post = posts[0] ?? { headers: {} }
+  ok(posts.length === 1 && post.url === 'https://unsub.example/u/abc?t=secret-token' && post.body === 'List-Unsubscribe=One-Click',
+    `one POST of List-Unsubscribe=One-Click to the header's https address (${JSON.stringify(posts.map((x) => [x.url, x.body]))})`)
+  ok(!post.headers.cookie && !post.headers.referer && /x-www-form-urlencoded/.test(post.headers['content-type'] ?? ''),
+    `with no cookie and no referrer, as a form (${JSON.stringify(post.headers)})`)
+  ok(await toast() === 'Asked unsub.example to unsubscribe you', `and says so (${await toast()})`)
+
+  await openMsg(p, 'Other list', 'Visible text of the other list.')
+  const draftsBefore = (await drafts()).length
+  await p.locator('.mv-subject').click()
+  await p.keyboard.press('Shift+U')
+  await p.waitForSelector('.mv-compose')
+  const draft = await p.evaluate(() => {
+    const c = document.querySelector('.mv-compose')
+    return { fields: Array.from(c.querySelectorAll('input.mv-input-line')).map((i) => i.value), text: c.querySelector('textarea').value, title: c.querySelector('.mv-dialog-title').textContent }
+  })
+  const saved = (await drafts()).slice(draftsBefore)
+  ok(draft.fields[0] === 'leave@lists.other.example' && draft.fields[2] === 'Remove me' && draft.text === 'Please remove me.\n' && draft.title === 'Unsubscribe by email',
+    `a mailto: header opens a draft to its address with its subject and body, for review (${JSON.stringify(draft)})`)
+  ok(saved.length === 1 && saved[0].subject === 'Remove me' && /^To: leave@lists\.other\.example/m.test(saved[0].raw), `and it is already in Drafts (${saved.length})`)
+  await p.keyboard.press('Escape')
+  await p.locator('.mv-compose').waitFor({ state: 'detached' })
+
+  await openMsg(p, 'Page list', 'Visible text of the page list.')
+  await p.evaluate(() => { window.__opens = []; window.open = (...a) => { window.__opens.push(a); return null } })
+  requests.length = 0
+  const postsBefore = posts.length
+  await p.locator('.mv-subject').click()
+  await p.keyboard.press('Shift+U')
+  await p.waitForSelector('.mv-unsubdlg')
+  const page2 = await p.evaluate(() => ({ host: document.querySelector('.mv-unsubdlg .mv-link-host')?.textContent, warns: Array.from(document.querySelectorAll('.mv-unsubdlg .mv-link-warn')).map((n) => n.textContent), opens: window.__opens.length }))
+  ok(page2.host === 'unsub.example' && page2.warns.some((w) => w.includes('not encrypted')) && page2.opens === 0,
+    `an http address is never posted to: it is a page to open, with a warning, and nothing opens yet (${JSON.stringify(page2)})`)
+  await p.locator('.mv-unsubdlg button', { hasText: /^Open$/ }).click()
+  const opens2 = await p.evaluate(() => window.__opens)
+  ok(JSON.stringify(opens2) === JSON.stringify([['http://unsub.example/page/xyz?who=you', '_blank', 'noopener,noreferrer']]) && posts.length === postsBefore && requests.length === 0,
+    `Open asks for that address with noopener and noreferrer, and nothing is posted (${JSON.stringify(opens2)})`)
+  // On a phone the Unsubscribe button must not push the date off the card.
+  await p.setViewportSize({ width: 375, height: 760 })
+  await p.waitForTimeout(200)
+  const phone = await p.evaluate(() => {
+    const card = document.querySelector('.mv-msg[data-id="m-list-page"]').getBoundingClientRect()
+    const date = document.querySelector('.mv-msg[data-id="m-list-page"] .mv-msg-date').getBoundingClientRect()
+    const unsub = document.querySelector('.mv-msg[data-id="m-list-page"] .mv-unsub').getBoundingClientRect()
+    return { card: [card.left, card.right], date: [date.left, date.right], unsub: [unsub.left, unsub.right], visible: date.width > 0 && unsub.width > 0 }
+  })
+  ok(phone.visible && phone.date[0] >= phone.card[0] && phone.date[1] <= phone.card[1] && phone.unsub[0] >= phone.card[0] && phone.unsub[1] <= phone.card[1],
+    `at 375px the date and Unsubscribe both fit inside the message card (${JSON.stringify(phone)})`)
+  await p.setViewportSize({ width: 1440, height: 900 })
+
   // WebKit reports the rig's own contentDocument probe above as one page error.
   const probe = ENGINE === webkit ? errors.filter((e) => /^Blocked a frame .*lacks the "allow-same-origin" flag/.test(e)) : []
   ok(probe.length <= 1 && errors.length === probe.length, `no page error (${JSON.stringify(errors)})`)
@@ -378,6 +520,8 @@ try {
       date: Date.UTC(2026, 0, 1) + i * 600_000, messageId: `big-${i}@example.org`, inReplyTo: reply ? `big-${i - 1}@example.org` : undefined,
     }), { seen: i % 4 === 0 }))
   }
+  // back to the People split (the list mail above was read under Newsletters)
+  await p.click('.mv-split[data-split="people"]')
   const before = requests.length
   const timing = await p.evaluate(async (messages) => {
     const d = JSON.parse(window.bento.serialize())

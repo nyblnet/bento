@@ -1,0 +1,31 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+/* Save as new mailbox (the dialog) and Print (the paper). handover-ui.ts. */
+
+.mh-dialog { width: min(100%, 480px); }
+.mh-field { display: flex; flex-direction: column; gap: 4px; }
+.mh-field-k { font-size: 12px; font-weight: 600; color: var(--muted); }
+.mh-check { display: flex; align-items: center; gap: 8px; min-height: 28px; color: var(--ink-2); cursor: pointer; }
+.mh-check-box { width: 16px; height: 16px; margin: 0; accent-color: var(--blue); }
+.mh-note { font-size: 12.5px; color: var(--muted); }
+.mv-list-head .mh-save-list { align-self: center; margin-inline-start: 0; }
+
+/* The paper: never on screen; in print, the only thing there is. */
+.mh-print { display: none; }
+@media print {
+  html.mh-printing, html.mh-printing body {
+    height: auto !important; overflow: visible !important; background: #fff !important; color: #000 !important;
+  }
+  html.mh-printing body > :not(.mh-print) { display: none !important; }
+  html.mh-printing .mh-print {
+    display: block; color: #000; background: #fff;
+    font: 11pt/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .mh-print-subject { margin: 0 0 2pt; font-size: 16pt; font-weight: 700; }
+  .mh-print-meta { margin: 0 0 12pt; color: #555; font-size: 9.5pt; }
+  .mh-print-msg { padding: 10pt 0 12pt; border-top: 1px solid #999; break-inside: auto; }
+  .mh-print-head { display: grid; grid-template-columns: max-content 1fr; gap: 1pt 10pt; margin: 0 0 8pt; font-size: 9.5pt; }
+  .mh-print-head dt { color: #555; }
+  .mh-print-head dd { margin: 0; overflow-wrap: anywhere; }
+  .mh-print-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+}

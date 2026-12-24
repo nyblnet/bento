@@ -9,10 +9,11 @@
 
 import { el } from './chrome.ts';
 import { t, locale } from './i18n.ts';
-import { wallTime } from './search.ts';
+import { wallTime, dayStart } from './search.ts';
 import type { AppContext } from './ctx.ts';
 import { outgoing, HeldTokenError } from './outgoing.ts';
 import { bytesToBinary, type ParsedMessage } from './mime.ts';
+import { fileName } from './files.ts';
 
 // ─────────────────────────────────────────────────────────────────── icons
 
@@ -46,14 +47,32 @@ const PATHS: Record<string, string[]> = {
   image: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z', 'M21 15l-5-5L5 21'],
   info: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 16v-4', 'M12 8h.01'],
   check: ['M20 6 9 17l-5-5'],
+  print: ['M6 9V2h12v7', 'M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2', 'M6 14h12v8H6z'],
   edit: ['M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z'],
   keyboard: ['M4.5 6h15a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z', 'M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10'],
+  lock: ['M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z', 'M7 11V7a5 5 0 0 1 10 0v4'],
+  clock: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 6v6l4 2'],
+  bell: ['M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9', 'M13.73 21a2 2 0 0 1-3.46 0'],
+  later: ['M9 14 4 9l5-5', 'M20 20v-7a4 4 0 0 0-4-4H4', 'M17 2v4', 'M15 4h4'],
+  screen: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M16 11l2 2 4-4'],
+  screenout: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M17 8l5 5', 'M22 8l-5 5'],
+  note: ['M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5z', 'M15 3v6h6', 'M7 13h8', 'M7 17h5'],
+  merge: ['M6 3v18', 'M6 9a9 9 0 0 0 9 9h3', 'M15 15l3 3-3 3'],
+  person: ['M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2', 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'],
+  mute: ['M13.73 21a2 2 0 0 1-3.46 0', 'M18.63 13A17.89 17.89 0 0 1 18 8', 'M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14', 'M18 8a6 6 0 0 0-9.33-5', 'M1 1l22 22'],
+  block: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M4.93 4.93l14.14 14.14'],
   link: ['M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71', 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'],
+  schedule: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 6v6l4 2'],
 };
 
 const SVG = 'http://www.w3.org/2000/svg';
 
+// A list draws an icon or two per row: each is built once, then copied.
+const iconMade = new Map<string, SVGSVGElement>();
 export function icon(name: string, size = 16): SVGSVGElement {
+  const key = `${name}|${size}`;
+  const made = iconMade.get(key);
+  if (made) return made.cloneNode(true) as SVGSVGElement;
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('width', String(size));
@@ -70,6 +89,7 @@ export function icon(name: string, size = 16): SVGSVGElement {
     p.setAttribute('d', d);
     svg.appendChild(p);
   }
+  iconMade.set(key, svg.cloneNode(true) as SVGSVGElement);
   return svg;
 }
 
@@ -161,10 +181,12 @@ export function openDialog(opts: {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dismiss(); return; }
     // keep Tab inside the dialog
     if (e.key === 'Tab') {
-      const f = Array.from(box.querySelectorAll<HTMLElement>('button, input, textarea, select, [tabindex]')).filter((n) => !n.hasAttribute('disabled'));
+      const f = Array.from(box.querySelectorAll<HTMLElement>('button, input, textarea, select, [tabindex]'))
+        // a hidden control cannot take the focus, so it is not an end of the ring
+        .filter((n) => !n.hasAttribute('disabled') && n.tabIndex >= 0 && n.getClientRects().length > 0);
       if (!f.length) return;
       const first = f[0], last = f[f.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === box)) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }
   });
@@ -262,12 +284,27 @@ function dateFormat(kind: string, tz: string, o: Intl.DateTimeFormatOptions): In
   return f;
 }
 
+/** Where today and this year begin and end in `tz`, worked out once per `now`:
+ *  a list then dates each row by comparing numbers, not by asking Intl. */
+let todayFor = { now: NaN, tz: '', d0: 0, d1: 0, y0: 0, y1: 0 };
+function today(now: number, tz: string) {
+  if (todayFor.now === now && todayFor.tz === tz) return todayFor;
+  const w = wallTime(now, tz);
+  const next = new Date(Date.UTC(w.y, w.mo - 1, w.d + 1));
+  todayFor = {
+    now, tz,
+    d0: dayStart(w.y, w.mo, w.d, tz), d1: dayStart(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), tz),
+    y0: dayStart(w.y, 1, 1, tz), y1: dayStart(w.y + 1, 1, 1, tz),
+  };
+  return todayFor;
+}
+
 /** A list date: the time today, the day this year, the full date before that. */
 export function listDate(ms: number, tz: string, now: number): string {
   if (!(ms > 0)) return '';
-  const a = wallTime(ms, tz), b = wallTime(now, tz);
-  if (a.y === b.y && a.mo === b.mo && a.d === b.d) return dateFormat('time', tz, { hour: 'numeric', minute: '2-digit' }).format(ms);
-  if (a.y === b.y) return dateFormat('day', tz, { month: 'short', day: 'numeric' }).format(ms);
+  const b = today(now, tz);
+  if (ms >= b.d0 && ms < b.d1) return dateFormat('time', tz, { hour: 'numeric', minute: '2-digit' }).format(ms);
+  if (ms >= b.y0 && ms < b.y1) return dateFormat('day', tz, { month: 'short', day: 'numeric' }).format(ms);
   return dateFormat('date', tz, { year: 'numeric', month: 'short', day: 'numeric' }).format(ms);
 }
 
@@ -279,16 +316,33 @@ export function fullDate(ms: number, tz: string): string {
   }).format(ms);
 }
 
+// One formatter per language: making an Intl.NumberFormat costs more than
+// drawing the row it is for, and a list draws hundreds.
+const numbers = new Map<string, Intl.NumberFormat>();
 export function count(n: number): string {
-  try { return new Intl.NumberFormat(intlLocale()).format(n); } catch { return String(n); }
+  try {
+    const key = locale();
+    let f = numbers.get(key);
+    if (!f) numbers.set(key, f = new Intl.NumberFormat(intlLocale()));
+    return f.format(n);
+  } catch { return String(n); }
 }
 
+const sizeFormats = new Map<string, Intl.NumberFormat>();
 export function byteSize(n: number): string {
   const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte'];
   let u = 0, v = n;
   while (v >= 1000 && u < units.length - 1) { v /= 1000; u++; }
   try {
-    return new Intl.NumberFormat(intlLocale(), { style: 'unit', unit: units[u], unitDisplay: u ? 'short' : 'long', maximumFractionDigits: v < 10 && u ? 1 : 0 }).format(v);
+    // one formatter per shape: making one per call is what a long list pays for
+    const loc = intlLocale(), digits = v < 10 && u ? 1 : 0;
+    const key = `${loc ?? ''}|${u}|${digits}`;
+    let f = sizeFormats.get(key);
+    if (!f) {
+      f = new Intl.NumberFormat(loc, { style: 'unit', unit: units[u], unitDisplay: u ? 'short' : 'long', maximumFractionDigits: digits });
+      sizeFormats.set(key, f);
+    }
+    return f.format(v);
   } catch { return `${Math.round(v)} ${['B', 'kB', 'MB', 'GB'][u]}`; }
 }
 
@@ -335,15 +389,10 @@ export function download(bytes: Uint8Array, filename: string, type: string): voi
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-/** A file name made safe to save under: no path, no control characters, never empty. */
+/** A file name made safe to save under: no path, no control or
+ *  bidirectional-control characters, never empty (files.ts `fileName`). */
 export function safeName(name: string, fallback: string): string {
-  let out = '';
-  for (const ch of name) {
-    const c = ch.codePointAt(0)!;
-    out += c < 32 || c === 127 || '/\\:*?"<>|'.includes(ch) ? '_' : ch;
-  }
-  out = out.trim().replace(/^\.+/, '').slice(0, 120);
-  return out || fallback;
+  return fileName(name, fallback);
 }
 
 // ─────────────────────────────────────────────────────────── viewer settings

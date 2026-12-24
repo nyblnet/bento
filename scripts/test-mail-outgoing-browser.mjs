@@ -14,8 +14,12 @@
 // Ways out today, each with a clean control and a held token:
 //   save as a download; save in place and Save as (a fake file picker); the
 //   Save button and Cmd/Ctrl+S; bento.serialize(); .ics export, all calendars
-//   and one; a message as .eml, the mailbox as .mbox, a draft as .eml, and an attachment. There is no password save, recovery snapshot or clipboard copy
-//   yet; scripts/test-mail-grants.ts fails when a new way out appears.
+//   and one; a message as .eml, the mailbox as .mbox, a draft as .eml (formatted:
+//   both parts), an attachment, a PDF attachment opened in a new tab, conversations saved as a
+//   new mailbox, and the crash-recovery copy in IndexedDB. A password save is a
+//   save (the same path); and a sender's address copied from the message's
+//   right-click menu (the clipboard);
+//   scripts/test-mail-grants.ts fails when a new way out appears.
 //
 // For each: nothing is written and no file picker opens, the document stays
 // unsaved, and the place is named and the token is not. Also: JSON escapes and
@@ -202,6 +206,27 @@ try {
   }
   await p.close()
 
+  H('Save as new mailbox')
+  p = await start(true)
+  p.setDefaultTimeout(5000)
+  await hold(p)
+  const handOver = async () => {
+    await p.evaluate(() => document.querySelector('.m-alert-x').click())
+    await p.click('.m-logo')
+    await p.locator('.mv-menu-item', { hasText: 'Save as new mailbox' }).click()
+    await p.locator('.mh-dialog .mv-primary').click()
+    await settle(p)
+  }
+  try {
+  await handOver()
+  const ho = await p.evaluate(() => [window.__picks, window.__written.length, window.bento.store.dirty])
+  ok(JSON.stringify(ho) === '[1,1,false]', `control: a clean mailbox is handed over, one file picked and written, and the open one is not marked changed (${ho})`)
+  await p.evaluate((token) => window.bento.store.commit((d) => { d.folders.find((f) => f.role === 'inbox').messages[0].sum.subject = `About ${token}` }, 'plant'), TOKEN)
+  await handOver()
+  await stopped(p, 'Save as new mailbox', 'folders[0].messages[0].sum.subject', JSON.stringify(await p.evaluate(() => [window.__picks, window.__written.length])) === '[1,1]')
+  } catch (e) { ok(false, `Save as new mailbox: ${String(e.message).split('\n')[0]}`) }
+  await p.close()
+
   H('.eml and attachments, with the token hidden by base64')
   p = await start(false)
   const b64 = (t) => Buffer.from(t, 'latin1').toString('base64').replace(/(.{76})/g, '$1\r\n')
@@ -233,9 +258,13 @@ try {
     await p.locator('.mv-subject').click()
     await p.keyboard.press('c')
     await p.waitForSelector('.mv-compose')
-    await p.fill('.mv-compose textarea', text)
+    await p.fill('.mv-compose .mv-compose-text', text)
+    await boldAll()
     await p.locator('.mv-compose button', { hasText: 'Download .eml' }).click()
   })
+  // a draft with no formatting is one text/plain part: bold it, so the draft
+  // has an HTML part for the token rows to cover
+  const boldAll = async () => { await p.keyboard.press('Control+a'); await p.keyboard.press('Control+b') }
   await hold(p)
   await openEml(eml('clean body', 'clean file'))
   ok((await saveEml()).made === 1 && (await saveFile()).made === 1, 'control: a clean message and a clean attachment are saved')
@@ -246,8 +275,36 @@ try {
     ok(hidden && r.made === 0 && r.alert.up && r.alert.text.includes(place) && !PIECES.some((x) => r.alert.text.includes(x)),
       `${what}: the token is only there once decoded, and nothing is saved (${place})`)
   }
+  // A PDF opened in the browser's own viewer leaves the page like a save does.
+  const pdfEml = (file) => eml('a pdf', file).replace('Content-Type: application/octet-stream', 'Content-Type: application/pdf').replace('filename="f.bin"', 'filename="f.pdf"')
+  const openPdfTab = async () => {
+    await p.evaluate(() => document.querySelector('.m-alert-x').click())
+    const before = context.pages().length
+    // a build with no previews has no PDF chip: the row is red, not a stalled run
+    if (!await p.locator('.mv-att[data-kind="pdf"]').count()) return { opened: -1, alert: await shown(p) }
+    await p.locator('.mv-att[data-kind="pdf"]').click()
+    await p.locator('.mv-attp .mv-btn', { hasText: 'Open in a new tab' }).click()
+    await p.locator('.mv-dialog .mv-btn', { hasText: /^Open$/ }).click()
+    await settle(p)
+    const opened = context.pages().length - before
+    for (const pg of context.pages().slice(before)) await pg.close()
+    await p.keyboard.press('Escape')
+    return { opened, alert: await shown(p) }
+  }
+  await openEml(pdfEml('%PDF-1.4\nclean\n%%EOF'))
+  ok((await openPdfTab()).opened === 1, 'control: a clean PDF attachment opens in a new tab')
+  await openEml(pdfEml(`%PDF-1.4\n${TOKEN}\n%%EOF`))
+  {
+    const r = await openPdfTab()
+    ok(r.opened === 0 && r.alert.up && r.alert.text.includes('attachment.content') && !PIECES.some((x) => r.alert.text.includes(x)),
+      'a PDF attachment opened in a new tab: the token is only there once decoded, and no tab opens (attachment.content)')
+  }
   ok((await saveDraftEml('a clean draft \u00fc')).made === 1, 'control: a clean draft downloads')
-  await p.fill('.mv-compose textarea', `a draft \u00fc ${TOKEN}`)
+  const draftFile = readFileSync(await p.downloads[p.downloads.length - 1].path(), 'latin1')
+  ok(/^Content-Type: multipart\/alternative;/m.test(draftFile) && draftFile.includes('Content-Type: text/html; charset=utf-8'),
+    'and it is the formatted body: a plain part and an HTML part, so the token row below covers the HTML part too')
+  await p.fill('.mv-compose .mv-compose-text', `a draft \u00fc ${TOKEN}`)
+  await boldAll()
   const draft = await made(() => p.locator('.mv-compose button', { hasText: 'Download .eml' }).click())
   ok(draft.made === 0 && draft.alert.up && draft.alert.text.includes('message') && !PIECES.some((x) => draft.alert.text.includes(x)) && await p.locator('.mv-compose').count() === 1,
     'a draft as .eml: not downloaded, and the draft stays open')
@@ -256,6 +313,60 @@ try {
     return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.m-alert')
   })
   ok(onTop, 'and the message is really on top of the open draft, not behind it')
+  await p.close()
+
+  H('the crash-recovery copy')
+  p = await start(false)
+  await hold(p)
+  const copies = () => p.evaluate(() => new Promise((resolve) => {
+    const rq = indexedDB.open('bento-mail-autosave')
+    rq.onerror = () => resolve([])
+    rq.onsuccess = () => {
+      const db = rq.result
+      if (!db.objectStoreNames.contains('recovery')) { db.close(); resolve([]); return }
+      const g = db.transaction('recovery', 'readonly').objectStore('recovery').getAll()
+      g.onsuccess = () => { db.close(); resolve(g.result.filter((r) => r.docId === window.bento.doc.docId).map((r) => r.json)) }
+      g.onerror = () => { db.close(); resolve([]) }
+    }
+  }))
+  await plant(p, 'title')
+  await p.waitForTimeout(2600)
+  const heldCopies = await copies()
+  ok(heldCopies.length === 0 && await p.evaluate(() => window.bento.store.dirty), 'an edit that put a held token in the document writes no recovery copy')
+  await p.evaluate(() => window.bento.store.commit((d) => { d.title = 'Clean copy' }))
+  await p.waitForTimeout(2600)
+  const clean = await copies()
+  ok(clean.length === 1 && clean[0].includes('Clean copy') && !PIECES.some((x) => clean[0].includes(x)), 'control: with the token taken out, the next edit writes one, without it')
+  H('the clipboard: Copy address of sender')
+  p = await start(false)
+  p.setDefaultTimeout(4000) // a missing menu fails its row in seconds
+  await hold(p)
+  const copyFrom = async (from) => {
+    await p.evaluate((from) => {
+      window.__copied = []
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (s) => { window.__copied.push(s) } } })
+      document.execCommand = () => { window.__copied.push('execCommand'); return true }
+      const raw = `From: ${from}\r\nTo: you@example.com\r\nSubject: Copy\r\nMessage-ID: <copy@x>\r\n\r\nbody\r\n`
+      const d = JSON.parse(JSON.stringify(window.bento.doc))
+      for (const f of d.folders) f.messages = []
+      d.folders.find((f) => f.role === 'inbox').messages.push({ id: 'm-copy', raw, sum: { from, fromName: '', to: [], subject: 'Copy', date: 1, snippet: '', msgid: 'copy@x', refs: [], att: 0, cal: false }, flags: { seen: true }, labels: [], added: 1 })
+      window.bento.loadDoc(JSON.stringify(d))
+      window.bento.show('mail')
+      document.querySelector('.m-alert-x')?.click()
+    }, from)
+    await p.locator('.mv-row').click()
+    await p.locator('.mv-msg-head').last().click({ button: 'right', position: { x: 120, y: 12 } })
+    await p.locator('.m-ctx-item', { hasText: 'Copy address of sender' }).click()
+    await settle(p)
+    return { copied: await p.evaluate(() => window.__copied), alert: await shown(p) }
+  }
+  try {
+  const clean = await copyFrom('ana@example.com')
+  ok(JSON.stringify(clean.copied) === '["ana@example.com"]' && !clean.alert.up, `control: a clean address is copied (${JSON.stringify(clean.copied)})`)
+  const held = await copyFrom(`x${TOKEN}@example.com`)
+  ok(held.copied.length === 0 && held.alert.up && held.alert.text.includes('sender address') && !PIECES.some((x) => held.alert.text.includes(x)),
+    `an address holding the token: nothing reaches the clipboard, and the message names the place and never the token (${JSON.stringify(held.copied)})`)
+  } catch (e) { ok(false, `the clipboard: ${String(e.message).split('\n')[0]}`) }
   await p.close()
 
   H('ordinary mail is never stopped')
