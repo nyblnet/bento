@@ -50,6 +50,10 @@ export const SWITCHES = [
   { off: "rehide nothing", by: "people", method: "rehide", start: "if (1) return false;" },
   { off: "order after undo", by: "people", find: "p.at = typeof p.at === 'number' && p.at >= 0 && p.at <= order.length ? p.at : by", put: "p.at = by" },
   { off: "untie nothing", by: "people", method: "untie", start: "if (1) return [];" },
+  { off: "a rename writes the formulas too", by: "rename", find: "    if (said.length < patches.length) patches.splice(0, patches.length, ...said)\n", put: "" },
+  { off: "a taken name is only wanted", by: "rename", method: "free", start: "if (1) return;" },
+  { off: "a colleague renames what is being typed", by: "rename", method: "types", start: "if (1) return;" },
+  { off: "a step's later patches say places as they are now", by: "people", find: "          cx = this.cx(W)\n", put: "" },
   // what a reviewer of 2026-12-24 switched off
   { off: "a name without a sheet is never tied by a later edit", by: "people", find: "    if (!this.loose.size) return\n    // (not to a sheet", put: "    return\n    // (not to a sheet" },
   { off: "nor by naming the sheet", by: "people", find: "    if (!this.loose.size || !new_.size) return", put: "    return" },

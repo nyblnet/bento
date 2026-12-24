@@ -227,6 +227,10 @@ jobs:
         # Two windows, real keys: letters typed in every place there is, an input
         # method, a drag, the selection and the scroll, between a colleague's edits.
         run: node scripts/test-dash-two-typing-browser.mjs
+      - name: a name changes in dash and no number on screen does
+        # Two windows, real keys: tabs, datasets and columns renamed, to taken names
+        # too; the cells of both are read as they stand, and in a copy opened afresh.
+        run: node scripts/test-dash-rename-browser.mjs
       - name: rows come and go in dash while somebody else is typing
         # Two windows of one workbook in the built app: the open editor, the undo
         # and the file follow; and the menu without a right click, on a phone.

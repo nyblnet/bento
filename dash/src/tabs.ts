@@ -108,6 +108,10 @@ export function renameSheetPatch(sheet: { id: string; name: string }, name: stri
  * Cell formulas on both kinds of sheet, column expressions and defined names
  * are the three places a qualifier can be written. Each is rewritten through
  * the op that owns it, so undo puts the name AND the formulas back together.
+ *
+ * All but the name are marked `follows`: where live editing keeps the workbook (always, in the app) only
+ * the name is written and sent, and every copy works the text out from which sheet each formula reads. A
+ * name that is taken becomes "Other (2)" there, which a text written here would not know.
  */
 export function renameSheetPatches(doc: DashDoc, sheet: { id: string; name: string }, name: string): Patch[] {
   const head = renameSheetPatch(sheet, name)
@@ -123,7 +127,7 @@ export function renameSheetPatches(doc: DashDoc, sheet: { id: string; name: stri
   for (const s of doc.sheets) {
     const rules = (s as { validations?: Array<{ rule?: { formula?: unknown } }> }).validations
     if (Array.isArray(rules) && rules.some((r) => fix(r?.rule?.formula) !== null)) {
-      out.push({ op: 'setSheetProps', sheet: s.id, props: { validations: rules.map((r) => { const f = fix(r?.rule?.formula); return f === null ? r : { ...r, rule: { ...r.rule, formula: f } } }) } })
+      out.push({ op: 'setSheetProps', sheet: s.id, props: { validations: rules.map((r) => { const f = fix(r?.rule?.formula); return f === null ? r : { ...r, rule: { ...r.rule, formula: f } } }) }, follows: true })
     }
     if (s.kind === 'canvas') {
       const cells: Record<string, CanvasSheet['cells'][string]> = {}
@@ -132,12 +136,12 @@ export function renameSheetPatches(doc: DashDoc, sheet: { id: string; name: stri
         const f = fix(c?.f)
         if (f !== null) { cells[k] = { ...c, f }; n++ }
       }
-      if (n) out.push({ op: 'setCanvasCells', sheet: s.id, cells })
+      if (n) out.push({ op: 'setCanvasCells', sheet: s.id, cells, follows: true })
     } else if (s.kind === 'table') {
       const t = s as TableSheet
       for (const c of t.columns) {
         const f = fix(c.formula)
-        if (f !== null) out.push({ op: 'setColumn', sheet: t.id, col: c.id, patch: { formula: f } })
+        if (f !== null) out.push({ op: 'setColumn', sheet: t.id, col: c.id, patch: { formula: f }, follows: true })
       }
       const keys: string[] = []
       const v: NonNullable<TableSheet['cells']>[string][] = []
@@ -145,7 +149,7 @@ export function renameSheetPatches(doc: DashDoc, sheet: { id: string; name: stri
         const f = fix(c?.f)
         if (f !== null) { keys.push(k); v.push({ ...c, f }) }
       }
-      if (keys.length) out.push({ op: 'setOverrides', sheet: t.id, keys, v })
+      if (keys.length) out.push({ op: 'setOverrides', sheet: t.id, keys, v, follows: true })
     }
   }
   if (doc.names) {
@@ -155,7 +159,7 @@ export function renameSheetPatches(doc: DashDoc, sheet: { id: string; name: stri
       const ref = fix(d?.ref)
       if (ref !== null) { names[k] = { ...d, ref }; changed = true }
     }
-    if (changed) out.push({ op: 'setDocProps', props: { names } })
+    if (changed) out.push({ op: 'setDocProps', props: { names }, follows: true })
   }
   return out
 }

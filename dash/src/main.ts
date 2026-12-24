@@ -1851,6 +1851,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     fxValueAtFocus = to(fxValueAtFocus)
     fxEl.setSelectionRange(to(v.slice(0, a)).length, to(v.slice(0, b)).length)
   })
+  // A formula being typed says the tabs as they were called when it was begun, also when a colleague renames one meanwhile.
+  grid.onTyping = (on) => sync.state.types(on || document.activeElement === fxEl)
+  fxEl.addEventListener('focus', () => sync.state.types(true))
+  fxEl.addEventListener('blur', () => sync.state.types(false))
   sync.onTaken = (s) => showFindings(findingsEl, [{ message: (s.axis === 'sheet' ? t('Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.') : s.axis === 'row' ? t('Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.') : t('Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.')).replace('{what}', () => quoted(s.said)) }])
   grid.onEditLost = (axis, text) => {
     if (text.trim()) showFindings(findingsEl, [{ message: (axis === 'sheet' ? t('Somebody else deleted the sheet you were typing in. You had typed: {what}') : axis === 'row' ? t('Somebody else deleted the row you were typing in. You had typed: {what}') : t('Somebody else deleted the column you were typing in. You had typed: {what}')).replace('{what}', () => `“${text}”`) }])

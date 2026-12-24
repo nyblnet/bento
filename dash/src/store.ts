@@ -66,6 +66,8 @@ const UNDO_BYTES = 24 * 1024 * 1024
  * Every variant is INVERTIBLE: `applyPatch` returns the patch that undoes it,
  * built from the values it displaced. Nothing here reads the whole document.
  */
+/** `follows` (below): what a new name of a tab, a dataset or a column makes of a formula. A live copy needs none of
+ *  it, since every one works out its formulas from what they point to (sync/crdt.ts `local`); a store by itself does. */
 export type Patch =
   /** `dictLen` truncates a dictionary that this edit grew. Without it, undo
    *  restores the values and leaves the orphaned strings behind — the document
@@ -80,7 +82,7 @@ export type Patch =
   | {
       op: 'setOverrides'; sheet: string; keys: string[]
       /** `null` and `undefined` both DELETE; null is the one that survives JSON. */
-      v: Array<CellOverride | null | undefined>; dropEmpty?: boolean; whole?: true
+      v: Array<CellOverride | null | undefined>; dropEmpty?: boolean; whole?: true; follows?: true
     }
   /**
    * `at[i]` is the row POSITION rids[i] takes; omitted means append.
@@ -109,7 +111,7 @@ export type Patch =
       dropEmptyCells?: boolean
     }
   | { op: 'deleteRows'; sheet: string; rids: number[] }
-  | { op: 'setColumn'; sheet: string; col: string; patch: Record<string, unknown>;
+  | { op: 'setColumn'; sheet: string; col: string; patch: Record<string, unknown>; follows?: true;
       /** the pre-conversion bytes, set only on the INVERSE of a type change */
       data?: ColumnData }
   /** `at` is the position; omitted appends. `data` is omitted for a FORMULA
@@ -145,7 +147,7 @@ export type Patch =
    * transit. `props: {k: undefined}` is REFUSED rather than treated as a
    * second spelling of delete.
    */
-  | { op: 'setSheetProps'; sheet: string; props: Record<string, unknown>; drop?: string[] }
+  | { op: 'setSheetProps'; sheet: string; props: Record<string, unknown>; drop?: string[]; follows?: true }
   /**
    * Top-level document fields — the story, a dashboard layout, anything
    * additive that belongs to the WORKBOOK rather than to a sheet.
@@ -155,7 +157,7 @@ export type Patch =
    * as a second spelling, because `JSON.stringify` erases it and the delete
    * would reach no other replica.
    */
-  | { op: 'setDocProps'; props: Record<string, unknown>; drop?: string[] }
+  | { op: 'setDocProps'; props: Record<string, unknown>; drop?: string[]; follows?: true }
   /**
    * One dashboard view, by id. `view: undefined` removes it.
    *
@@ -239,7 +241,7 @@ export type Patch =
    * nor equal to the same sheet reached another way. `null` is the spelling that
    * survives JSON, which is what a collaborator receives.
    */
-  | { op: 'setCanvasCells'; sheet: string; cells: Record<string, CanvasCell | null>; whole?: true }
+  | { op: 'setCanvasCells'; sheet: string; cells: Record<string, CanvasCell | null>; whole?: true; follows?: true }
   /** Insert (count > 0) or delete (count < 0) grid rows/columns — gridshift.ts. */
   | ({ op: 'shiftCanvas' } & CanvasShift)
   /** rows or columns of a spreadsheet hidden and shown, 0-based and inclusive */

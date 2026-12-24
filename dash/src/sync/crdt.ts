@@ -1225,6 +1225,10 @@ export class DashSync {
    */
   local(doc: DashDoc, patches: Patch[]): Op[] {
     this.readNow()
+    // (a name is all that is written of a new name: `rename` works out the formulas, here as everywhere)
+    const said = patches.filter((p) => !('follows' in p))
+    if (said.length < patches.length) patches.splice(0, patches.length, ...said)
+    this.free(doc, patches)
     const ops: Op[] = []
     // Every patch in the batch is minted against the PRE-batch doc, so the
     // sheet list is the one structure whose intermediate states matter here:
@@ -1288,6 +1292,22 @@ export class DashSync {
       this.undoing = false
     }
     return ops
+  }
+  /** A tab given a name that another has gets the next one that is free, and has it for good: what becomes of
+   *  the other says nothing about it. (Two at the same moment: `apart`.) */
+  private free(doc: DashDoc, patches: Patch[]): void {
+    if (!patches.some(isName)) return
+    const low = (n: unknown): string => String(n).toLowerCase(), by = new Map(doc.sheets.map((s) => [s.id, low(s.name)]))
+    patches.forEach((p, i) => {
+      if (p.op === 'setSheet') { if (!p.sheet) by.delete(p.id); else by.set(p.id, low(p.sheet.name)) }
+      if (!isName(p) || !by.has(p.sheet)) return
+      by.delete(p.sheet)
+      const taken = new Set(by.values()), name = p.props.name as string
+      let to = name
+      for (let k = 2; taken.has(low(to)); k++) to = `${name} (${k})`
+      by.set(p.sheet, low(to))
+      if (to !== name) patches[i] = { ...p, props: { name: to } }
+    })
   }
   /** the names that a commit gives, or shows again */
   private naming(patches: Patch[], attic: Record<string, Sheet>): Coming[] {
@@ -1713,9 +1733,6 @@ export class DashSync {
         for (const [k, v] of Object.entries(p.props)) {
           if (k === 'comments') continue // minted above, thread by thread
           this.wrote.add(`${n} ${k}`)
-          // (a renamed tab, in the rules that name it: every copy does that, and nobody's new rule is written over)
-          const cur = (doc.sheets.find((s) => s.id === p.sheet) as Record<string, unknown> | undefined)?.[k]
-          if (k === 'validations' && this.named && rank(new Codec(this.lines, this.named).encProp(p.sheet, k, cur)) === rank(this.cx().encProp(p.sheet, k, v))) continue
           const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, v: clone(v) })
           this.setReg(n, k, [o.l, o.a])
         }
@@ -4241,7 +4258,6 @@ export class DashSync {
       }
       if (s.kind !== 'table') continue
       for (const k in s.cells ?? {}) { const c = s.cells![k], i = k.indexOf(':'); if (c && typeof c === 'object') { const x = cell(rowNode(s.id, Number(k.slice(i + 1))), oKey(k.slice(0, i)), s.id, c); if (x !== c) s.cells![k] = x as CellOverride } }
-      for (const c of s.columns) if (says(c.formula) && !(wrote?.has(`${colNode(s.id, c.id)} formula`) && !past(c.formula))) c.formula = respelled(c.formula!, old, now)
     }
     for (const [k, d] of Object.entries(doc.names ?? {})) {
       const key = `names.${k}`, known = this.lost[DOC_NODE]?.[key], mine = wrote?.has(`${DOC_NODE} ${key}`) ?? false
@@ -4266,10 +4282,15 @@ export class DashSync {
     if (back.length) this.nowOf(back, patches, true)
   }
   private undoing = false
+  /** what the sheets were called when somebody here began to type what they are typing */
+  private typing: SheetNames | null = null
+  types(on: boolean): void { this.typing = on ? this.typing ?? this.names() : null }
   private nowOf(some: Patch[], patches: Patch[], older: boolean): void {
     const now = this.names(), cx = new Codec(this.lines, now)
-    const off = (f: unknown): boolean => typeof f === 'string' && f.indexOf('!') >= 0 && (OWN_WAY.test(f) || namedIn(f).some((q) => { const id = now.id(q); return id === undefined || now.name(id) !== q }))
-    const was: SheetNames = { id: (n) => now.id(n) ?? (older ? now.gone!(n) ?? this.former.get(n.toLowerCase()) : undefined), name: () => undefined, flat: now.flat }, before = new Codec(this.lines, was)
+    const off = (f: unknown): boolean => typeof f === 'string' && f.indexOf('!') >= 0 && (OWN_WAY.test(f) || namedIn(f).some((q) => { const id = now.id(q); return id === undefined || now.name(id) !== q || (typed(q) ?? id) !== id }))
+    // (somebody is typing: the names are those there were when they began, whatever a colleague renamed since)
+    const typed = (n: string): string | undefined => { const id = older ? undefined : this.typing?.id(n); return id !== undefined && now.name(id) !== undefined ? id : undefined }
+    const was: SheetNames = { id: (n) => typed(n) ?? now.id(n) ?? (older ? now.gone!(n) ?? this.former.get(n.toLowerCase()) : undefined), name: () => undefined, flat: now.flat }, before = new Codec(this.lines, was)
     const cell = <T extends object>(c: T, node: string, key: string, on: string): T => {
       if (!c || typeof c !== 'object' || !CELL_FIELDS.some((f) => off((c as Record<string, unknown>)[f]))) return c
       // (a step's formula that named no sheet does not mean the one that was called that in between)
@@ -4307,8 +4328,6 @@ export class DashSync {
   }
   /** A step's formulas say what the sheets were called when it was made (`then`: after it). */
   private renameStep(patches: Patch[], then: Array<[string, string, boolean?]> | undefined): Patch[] {
-    // (the rules that name a tab go with its name by themselves, whoever has added one since)
-    if (patches.some(isName)) patches = patches.filter((p) => !(p.op === 'setSheetProps' && Object.keys(p.props).every((k) => k === 'validations') && !p.drop?.length))
     if (!then) return patches
     const own = new Map(patches.filter(isName).map((p) => [p.sheet, p.props.name as string])) // the step gives these back
     const back = new Map(patches.flatMap((p) => (p.op === 'setSheet' && p.sheet ? [[p.id, p.sheet.name] as const] : [])))
@@ -4432,6 +4451,7 @@ export class DashSync {
     this.onKept = was.onKept
     this.onRefused = was.onRefused
     this.heir = true
+    this.typing = was.typing
     this.over = was.over
     this.under = was.under
     this.echo = was.echo
@@ -5121,7 +5141,9 @@ export class DashSync {
   /** The patches less what somebody else has written since that the step never touched; null when it did. */
   private unclaimed(doc: DashDoc, patches: Patch[], m: Mark, each: boolean): Patch[] | null {
     if (!Object.keys(this.vv).some((a) => a !== this.actor)) return patches
-    const cx = this.cx(), out: Patch[] = [], news = new Set<string>()
+    const now = this.cx(), out: Patch[] = [], news = new Set<string>()
+    // (after a patch that puts lines in or takes them out, the next one says places as they are then)
+    let cx = now, W = this.lines, late = 0
     let clash = false, kept = this.halved
     const ask = (node: string, key: string): boolean => { const s = this.whose(m, node, key); if (s === 'clash') clash = true; return s !== null }
     /** has anybody else written in a node, of these keys? */
@@ -5141,7 +5163,9 @@ export class DashSync {
         case 'setCanvasCells': {
           const n = shNode(p.sheet), cur = canvasOf(doc, p.sheet)?.cells ?? {}, cells: typeof p.cells = {}
           for (const [k, c] of Object.entries(p.cells)) {
-            const key = cx.key(p.sheet, k), v = halves(cur[k], c ?? null, cvMask(cur[k], c ?? null), n, [cvKey(key), cvPKey(key)], cvMerge)
+            const key = cx.key(p.sheet, k), at = cx === now ? k : now.addr(p.sheet, key)
+            if (at === null) { if (ask(n, cvKey(key)) || ask(n, cvPKey(key))) clash = true; cells[k] = c; continue } // (in a line that this step brings back)
+            const v = halves(cur[at], c ?? null, cvMask(cur[at], c ?? null), n, [cvKey(key), cvPKey(key)], cvMerge)
             if (v !== undefined) cells[k] = v
           }
           if (Object.keys(cells).length) out.push({ ...p, cells })
@@ -5198,6 +5222,12 @@ export class DashSync {
           const at = (n: string): boolean => { const r = this.pos[n]?.r; return !!r && r[1] !== this.actor && r[1] !== m.actor && regNewer(r, [m.l, m.actor]) }
           if (p.order.some((x) => at(p.op === 'reorderSheets' ? shNode(x) : colNode(p.sheet, x)))) clash = true
           out.push(p)
+          break
+        }
+        case 'shiftCanvas': {
+          out.push(p)
+          for (const [id, n] of p.ids ?? (p.count < 0 ? W.of(p.sheet, p.axis).runs(p.at, -p.count) : [])) { const [src, from] = splitId(id); W = stepped(W, p.sheet, p.axis, { src, from, to: from + n - 1, dead: p.count < 0, l: later(late++), a: '' }) }
+          cx = this.cx(W)
           break
         }
         default: out.push(p)

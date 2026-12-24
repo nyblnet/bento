@@ -1225,6 +1225,10 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-people.ts
 
+    - name: a tab, a dataset or a column gets another name, and no number changes
+      shell: bento-step {0}
+      run: node scripts/test-dash-rename.ts
+
     - name: what a peer, a relay or a file says may be anything, and nothing of it stops or changes this copy
       shell: bento-step {0}
       run: node scripts/test-dash-hostile.ts

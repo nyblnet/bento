@@ -684,6 +684,14 @@ if (MIN) {
   else { const kind = m.why.slice(0, 24), f = (a: Any[]): boolean => !!P.play(m.o, a, seed)?.startsWith(kind), l = f(m.acts) ? shrink(m.acts, f) : m.acts; console.log(`${MIN} ${JSON.stringify(m.o)}\n  ${l.map((a) => (P.say ? P.say(a) : JSON.stringify(a))).join('\n  ')}\n  ${P.play(m.o, l, seed) ?? `(does not fail when it is played again) ${m.why}`}`) }
   process.exit(1)
 }
+{
+  // (found by the random runs) A step of several patches says places as they are after each of them.
+  for (const [v, said] of [[null, 0], [{ v: 'ann' }, 1]] as Any) {
+    const bk = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', sheets: [{ id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 1 }, D6: { v: 'six' } } }] }), a = new Person('ann', bk()), b = new Person('bob', bk())
+    a.c([{ op: 'setCanvasCells', sheet: 's', cells: { D8: v } }, { op: 'shiftCanvas', sheet: 's', axis: 'row', at: 1, count: -2 }]); b.hear(a.mail()); b.c({ op: 'setCanvasCells', sheet: 's', cells: { D6: { v: 'bob' } } }); a.hear(b.mail()); a.store.undo(); b.hear(a.mail())
+    ok([a, b].every((p) => p.sh().cells[said ? 'D6' : 'D8']?.v === 'bob') && a.refusedN === said, `a cell ${v ? 'written' : 'cleared'} and rows above it deleted in one step, and a colleague writes there: the undo ${v ? 'is refused' : 'leaves it'}`, [a.refusedN, a.sh().cells, b.sh().cells])
+  }
+}
 console.log('\nRandom edits')
 for (const [k, P] of Object.entries(parts)) {
   if (process.env.PART && !process.env.PART.split(',').includes(k)) continue

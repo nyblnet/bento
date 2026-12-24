@@ -30,10 +30,27 @@ export class Person {
   }
   hear(ops: Any[]): void { this.sync.apply(this.store.doc, copy(ops)) }
   merge(o: Person): void { this.sync.mergeSnapshot(this.store.doc, copy(o.store.doc), copy(o.sync.toJSON())) }
-  c(p: Any): void { this.store.commit(p) }
+  c(p: Any): void { kept(this.store, p) }
   sh(id = 's'): Any { return this.store.doc.sheets?.find?.((s: Any) => s?.id === id) }
   mail(): Any[] { return this.out.splice(0) }
   reopen(name: string): Person { return new Person(name, copy(this.store.doc), copy(this.sync.toJSON())) }
+}
+const { recalcWorkbook, workbookSources } = await import('../../dash/src/cellformula.ts') as Any
+/** every number of a workbook, calculated from nothing */
+export const numbers = (doc: Any): Map<string, string> => {
+  const out = new Map<string, string>()
+  for (const [id, r] of recalcWorkbook(workbookSources(doc))) for (const [k, v] of r.values) out.set(`${id} ${k}`, v?.code ?? JSON.stringify(v) ?? '')
+  return out
+}
+/** An edit; and when it is a new name for a tab, a dataset or a column, every number is afterwards what it was. (What
+ *  was an error may have found what it names.) */
+export const kept = (store: Any, p: Any): void => {
+  const l = Array.isArray(p) ? p : [p], naming = l.some((x: Any) => (x.op === 'setSheetProps' && typeof x.props.name === 'string') || (x.op === 'setColumn' && Object.keys(x.patch).join() === 'name'))
+  const was = naming ? numbers(store.doc) : null
+  store.commit(p)
+  if (!was) return
+  const now = numbers(store.doc)
+  for (const [k, v] of was) if (v[0] !== '#' && now.get(k) !== v) { failed.push(`a new name changed a number: ${k} was ${v}, is ${now.get(k)} (${JSON.stringify(l[0]).slice(0, 120)})`); return }
 }
 const vals = (d: Any): Any => d.enc === 'dict' ? d.idx.map((i: Any) => (i === null ? null : d.dict[i])) : d.v
 export const show1 = (s: Any, lines = false): Any => { if (s.kind === 'table') { const { nextRid: _n, ...r } = s; return { ...r, data: Object.fromEntries(Object.entries(s.data).map(([k, d]: Any) => [k, vals(d)])) } } if (lines) return s; const { lines: _l, ...r } = s; return r }
@@ -94,7 +111,7 @@ export function anyStep(doc: Any, d: { R: () => number; I: (n: number) => number
     case 'hide': { if (!g) return null; const a = I(6), b = a + I(3); return [{ op: 'hideLines', sheet: g.id, axis: R() < 0.6 ? 'row' : 'col', ...(R() < 0.6 ? { hide: [[a, b]] } : { show: [[a, b]] }) }] }
     case 'props': { if (!g) return null; const x = R(), a = I(5), b = I(4); const [k, v]: [string, Any] = x < 0.4 ? ['merges', [{ r0: a, c0: b, r1: a + 1 + I(2), c1: b + 1 }]] : x < 0.6 ? ['frozen', { rows: 1 + a, cols: b }] : x < 0.8 ? ['protectedRanges', [{ id: 'x', ref: `${A(a, b)}:${A(a + 2, b + 1)}` }]] : ['rowOutline', { levels: [[a, a + 2, 1]] }]; return [R() < 0.25 && k in g ? { op: 'setSheetProps', sheet: g.id, props: {}, drop: [k] } : { op: 'setSheetProps', sheet: g.id, props: { [k]: v } }] }
     case 'names': { const names = copy(doc.names ?? {}); const k = ['tot', 'one', 'nu'][I(3)]; if (R() < 0.25 && k in names) delete names[k]; else names[k] = { ref: `${doc.sheets[I(doc.sheets.length)].name}!${A(I(4), I(3))}:${A(4 + I(3), 3)}` }; return [Object.keys(names).length ? { op: 'setDocProps', props: { names } } : { op: 'setDocProps', props: {}, drop: ['names'] }] }
-    case 'rename': { const s = doc.sheets[I(doc.sheets.length)], nn = `N_${I(9)}_`; if (doc.sheets.some((x: Any) => x.name === nn)) return null; const p = renameSheetPatches(doc, s, nn); return p.length ? p : null }
+    case 'rename': { const s = doc.sheets[I(doc.sheets.length)], nn = R() < 0.3 ? doc.sheets[I(doc.sheets.length)].name : `N_${I(9)}_`; const p = renameSheetPatches(doc, s, nn); return p.length ? p : null }
     case 'drop': { if (doc.sheets.length < 2) return null; return [{ op: 'setSheet', id: doc.sheets[I(doc.sheets.length)].id }] }
     case 'dup': { const s = doc.sheets[I(doc.sheets.length)]; if (doc.sheets.length > 6) return null; const id = `d${n}`, c = copy(s); return [{ op: 'setSheet', id, sheet: { ...c, id, name: `Dup_${uid}` }, at: I(doc.sheets.length + 1) }] }
     case 'move': { const o = doc.sheets.map((s: Any) => s.id), i = I(o.length), [x] = o.splice(i, 1); o.splice(I(o.length + 1), 0, x); return [{ op: 'reorderSheets', order: o }] }

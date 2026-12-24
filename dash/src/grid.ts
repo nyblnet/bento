@@ -556,14 +556,24 @@ export class Grid {
   private sheetId: string
   private scroller!: HTMLElement
   private table!: HTMLElement
-  private editing: { rid: number; col: string } | null = null
+  private get editing(): { rid: number; col: string } | null { return this.editing_ }
+  private set editing(e) { this.editing_ = e; this.typing() }
+  private editing_: { rid: number; col: string } | null = null
+  /** Somebody begins to type here, or has done (said when what they typed is written). */
+  onTyping?: (on: boolean) => void
+  private typing(): void {
+    if (this.editing_ || this.cvEditing_) this.onTyping?.(true)
+    else queueMicrotask(() => { if (!this.editing_ && !this.cvEditing_) this.onTyping?.(false) })
+  }
   /**
    * The canvas cell being edited. A separate field because the table path keys
    * an edit by (rid, colId) and a canvas sheet has neither — and because both
    * guards have to be checked before a keystroke is treated as navigation.
    */
   /** `pt`: the record and column of a placed table, which may move while it is typed in */
-  private cvEditing: { row: number; col: number; pt?: { table: string; rid: number; col: string } } | null = null
+  private get cvEditing(): { row: number; col: number; pt?: { table: string; rid: number; col: string } } | null { return this.cvEditing_ }
+  private set cvEditing(e) { this.cvEditing_ = e; this.typing() }
+  private cvEditing_: { row: number; col: number; pt?: { table: string; rid: number; col: string } } | null = null
   /** The canvas sheet's used range, recomputed on `doc` and not on every scroll. */
   private cvUsed = { rows: 0, cols: 0 }
   /** Does the spreadsheet hold any cell at all? Cached with `cvUsed`. */
