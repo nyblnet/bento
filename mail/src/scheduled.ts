@@ -118,7 +118,7 @@ export function mountScheduled(ctx: AppContext, engine: SyncEngine): void {
   engine.onStatus(() => {
     const { list, unknown } = engine.scheduled();
     const key = JSON.stringify([engine.accounts().length > 0 && engine.canSchedule(), list.map((s) => [s.id, s.sendAt]),
-      unknown.map((id) => engine.status(id).state)]);
+      unknown.map((id) => [engine.status(id).state, engine.status(id).reason])]);
     if (key === last) return;
     last = key;
     sideListsChanged();

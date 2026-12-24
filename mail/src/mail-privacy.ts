@@ -27,7 +27,7 @@ import './privacy.css';
 import { el } from './chrome.ts';
 import { t } from './i18n.ts';
 import type { AppContext } from './ctx.ts';
-import { netFetch } from '../../kernel/src/net.ts';
+import { netFetch, SandboxedError } from '../../kernel/src/net.ts';
 import { uid } from './model.ts';
 import { buildMessage, summarize } from './mime.ts';
 import { openDialog, icon, count } from './mail-ui.ts';
@@ -118,13 +118,12 @@ async function postOneClick(ctx: AppContext, web: UnsubWeb): Promise<void> {
     });
     sent.add(web.url);
     ctx.toast(t('Asked {host} to unsubscribe you', { host: web.host }));
-  } catch {
-    // On now and off when it started: the switch cut the request on its way,
-    // and the site may have it.
+  } catch (e) {
+    // Refused before it started (an embedded view), nothing left. Any other
+    // failure is an answer that did not come: the site may have the request.
+    if (e instanceof SandboxedError) { ctx.toast(t('Could not reach {host}. Nothing changed.', { host: web.host })); return; }
     ctx.toast(offlineEnabled() ? t('Offline mode came on while asking {host}. It is not known whether the request arrived.', { host: web.host })
-      : navigator.onLine === false
-      ? t('You are offline. Nothing was sent.')
-      : t('Could not reach {host}. Nothing changed.', { host: web.host }));
+      : t('No answer from {host}. It is not known whether the request arrived.', { host: web.host }));
   }
 }
 

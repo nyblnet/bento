@@ -23438,4 +23438,6 @@ Guarded by `scripts/test-offline.ts`, `scripts/test-offline-tabs-browser.mjs`, `
 - **A cut request is never called unsent.** Cut during EmailSubmission/set, a cancel or a one-click unsubscribe, the app says
   that it is not known, as it does when the network is lost; it never sends again by itself. Refused before it started, it says that nothing was sent.
 - **Off again, every account that was offline syncs**, once. Nothing that was refused is retried.
+  An error only the person can end (a refused sign-in, a host to allow) stays said while offline mode is on.
+- **Nothing promises a send while it is on.** The composer, the hold bar and an invitation's card say that Send goes to Drafts.
 - Guarded by `scripts/test-mail-offline-browser.mjs` (full) and the kernel's `scripts/test-offline.ts`.

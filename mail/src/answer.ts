@@ -305,6 +305,7 @@ export function mountAnswer(env: AnswerEnv): Answer {
         }
       }, { root: scroll, rootMargin: '600px 0px' })
       : null;
+    for (const r of rows) r.reader?.dispose();        // asked again while it is open
     rows = items.map((it, i) => build(it, i, items.length));
     stack.replaceChildren(...rows.map((r) => r.box));
     screen.hidden = false;

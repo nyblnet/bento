@@ -12,7 +12,8 @@ import { t } from './i18n.ts';
 import { el } from './chrome.ts';
 import type { AppContext } from './ctx.ts';
 import { offlineEnabled, startNetGuard } from '../../kernel/src/net.ts';
-import { exportOut, type DialogAction } from './mail-ui.ts';
+import type { DialogAction } from './mail-ui.ts';
+import { outgoing, HeldTokenError } from './outgoing.ts';
 import { copyText } from './mailctx.ts';
 
 export { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts';
@@ -48,7 +49,11 @@ function copyUrl(url: string): void {
   if (!ctx) return;
   const c = ctx;
   // the clipboard is a way out of the app: checked like every other (outgoing.ts)
-  const out = exportOut(c, url, 'web address');
-  if (out === null) return;
+  let out: string;
+  try { out = outgoing('part', url, 'web address'); } catch (e) {
+    if (!(e instanceof HeldTokenError)) throw e;
+    c.toast(t('Not copied. A sign-in token is in this address.'));
+    return;
+  }
   void copyText(out).then((ok) => c.toast(ok ? t('Address copied') : t('Could not copy. The address is {address}', { address: out })));
 }

@@ -19,7 +19,8 @@
 //                       the host someone is there
 //   await net.close()
 //
-// `q` is { url, method, headers, body }; `answer` is { status, type, body }.
+// `q` is { url, method, headers, body }; `answer` is { status, type, body }, or
+// { drop: true } to take the request and cut the connection.
 // Without one the reply is an empty 404. It may be a promise: an answer held
 // back until the rig has done something. `startRecorder(respond, { direct:
 // ['127.0.0.1'] })` leaves those hosts to a server of the rig's own. https is answered with a certificate
@@ -59,6 +60,7 @@ export async function startRecorder(respond = () => undefined, { direct = [] } =
     req.on('data', (c) => chunks.push(c))
     req.on('end', async () => {
       const a = OWN.test(url) ? undefined : await respond({ url, method: req.method, headers: req.headers, body: Buffer.concat(chunks).toString('utf8') })
+      if (a?.drop) { req.socket.destroy(); return }
       res.writeHead(a?.status ?? (a ? 200 : 404), { 'content-type': a?.type ?? 'text/plain', 'cache-control': 'no-store' })
       res.end(a?.body ?? '')
     })

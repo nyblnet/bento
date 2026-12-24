@@ -220,6 +220,8 @@
 .mv-notice-warn { color: var(--ink); background: color-mix(in srgb, var(--warnc) 16%, var(--field)); }
 .mv-notice-warn .mv-ico { color: var(--warnc); }
 .mv-notice-btn { min-height: 24px; padding: 2px 8px; color: var(--blue); font-weight: 600; }
+.mv-notice-btn[aria-disabled="true"] { opacity: .5; cursor: default; }
+.mv-notices:empty { display: none; }
 
 .mv-body { padding: 0 14px 12px; }
 .mv-links { margin-top: 8px; color: var(--muted); font-size: 12.5px; }
