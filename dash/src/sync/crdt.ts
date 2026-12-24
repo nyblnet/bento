@@ -129,7 +129,7 @@ import { APPEARANCE_FIELDS } from '../model.ts'
 import { CM_GONE, applyCommentPart, cmNode, isCmNode, isPartOp, mergeOldList, mintComment, parkThread, reconcileComments, remotePart, trueReg } from './commentsync.ts'
 import { idOf, keyComments, keyable } from '../commentparts.ts'
 import { isUnsafeKey } from './safekey.ts'
-import { MAX_L } from './limits.ts'
+import { MAX_L, heard, later } from './limits.ts'
 import { isColumn, isSheet, maySet } from './check.ts'
 import { keysOf, lostCell, packLost, pieces, unpackLost } from './pack.ts'
 import { Codec, LOOSE, blocksIn, idsOf, sizeLine, type LostCell } from './codec.ts'
@@ -183,7 +183,7 @@ export const DOC_NODE = '@doc'
  * a node id, `col:rid`). Values are never inspected — a cell may say
  * "constructor".
  */
-export { isUnsafeKey, MAX_L }
+export { heard, isUnsafeKey, MAX_L }
 
 /** Any own object KEY at any depth that is unsafe, or any `id` that is (ids become keys later). */
 export function hasUnsafeKeys(v: unknown): boolean {
@@ -213,8 +213,6 @@ export function isUnsafeOp(op: Op): boolean {
   return false
 }
 
-/** the clock a saved or a peer's state claims; one past the highest is not believed, and leaves room */
-export const heard = (l: unknown): number => (!Number.isSafeInteger(l) ? 0 : (l as number) > MAX_L ? 2 ** 49 : l as number)
 
 /** the stamp of an edit no later than `l` */
 const isStamp = (r: unknown, l: number): boolean => Array.isArray(r) && r.length === 2 && Number.isSafeInteger(r[0]) && r[0] >= 0 && r[0] <= l && typeof r[1] === 'string'
@@ -1069,7 +1067,8 @@ export class DashSync {
   static fromJSON(actor: string, j: SyncStateJSON): DashSync {
     const s = new DashSync(actor)
     if (!j || j.v !== SYNC_V) return s // unreadable state: rejoin as a fresh adopt
-    s.lamport = heard(j.lamport)
+    // (our own: where the steps have brought it, as long as there is room to go on)
+    s.lamport = Number.isSafeInteger(j.lamport) && j.lamport >= 0 && j.lamport <= MAX_L - 2 ** 40 ? j.lamport : heard(j.lamport)
     s.vv = j.vv ?? {}
     s.seq = s.vv[actor] ?? 0
     s.regs = j.regs ?? {}
@@ -1275,6 +1274,7 @@ export class DashSync {
       this.renamed = null
       this.prior = null
       this.gives.clear()
+      this.undoing = false
     }
     return ops
   }
@@ -2161,7 +2161,7 @@ export class DashSync {
   /** Move our clock past theirs; false for one no edit can have (it is delivered, with no effect). */
   private hear(l: unknown): boolean {
     if (!Number.isSafeInteger(l) || (l as number) > MAX_L) return false
-    this.lamport = Math.max(this.lamport, l as number)
+    this.lamport = heard(l, this.lamport)
     return true
   }
 
@@ -3749,7 +3749,7 @@ export class DashSync {
     // an optimisation; ops still converge without it.
     if (hasUnsafeKeys(rstate)) return res
     rdoc.sheets.forEach((s) => keyComments(s))
-    this.lamport = Math.max(this.lamport, heard(rstate.lamport))
+    this.lamport = heard(rstate.lamport, this.lamport)
     if (rstate.cut) this.partial = true
     for (const [a, s] of Object.entries(rstate.vv ?? {})) {
       if ((this.vv[a] ?? 0) < s) {
@@ -4134,7 +4134,7 @@ export class DashSync {
   private names(): SheetNames {
     const by = new Map<string, Coming>(this.doc.sheets.map((s) => [s.id, { id: s.id, name: this.called(s), kind: s.kind }]))
     for (const s of this.coming) by.set(s.id, { ...by.get(s.id), ...s, kind: s.kind ?? by.get(s.id)?.kind })
-    this.renamed?.forEach((s, i) => by.set(s.id, { ...by.get(s.id), ...s, kind: s.kind ?? by.get(s.id)?.kind, ...(s.back ? {} : { r: [MAX_L * 2 + i, ''] as Reg }) })) // (a new name is later than all there is)
+    this.renamed?.forEach((s, i) => by.set(s.id, { ...by.get(s.id), ...s, kind: s.kind ?? by.get(s.id)?.kind, ...(s.back ? {} : { r: [later(i), ''] as Reg }) })) // (a new name is later than all there is)
     const all = [...by.values()].map((s) => ({ ...s, shown: !!s.put || !this.hidden(s.id), r: s.r ?? this.auth(shNode(s.id), 'name') }))
     if (all.length > 1) all.sort((x, y) => cmpReg(x.r, y.r) || (x.id < y.id ? -1 : 1))
     return owners(apart(all.filter((s) => s.shown)), all.filter((s) => !s.shown))
@@ -4214,9 +4214,17 @@ export class DashSync {
   /** What this commit writes, for the sheets as they are: a name from before is the name of now, and
    *  a deleted sheet is `#REF!`, with what is meant remembered for when it is back (`told`). */
   private asNow(patches: Patch[]): void {
+    // Only a step taken back, or an older version of a sheet that is here, says a name from before:
+    // what is typed or brought in means the sheet that is called that now, or none.
+    const back = this.undoing ? patches : patches.filter((p) => p.op === 'setSheet' && p.sheet && (this.births[shNode(p.id)] || this.attic[p.id] || this.doc.sheets.some((s) => s.id === p.id)))
+    if (back.length < patches.length) this.nowOf(back.length ? patches.filter((p) => !back.includes(p)) : patches, patches, false)
+    if (back.length) this.nowOf(back, patches, true)
+  }
+  private undoing = false
+  private nowOf(some: Patch[], patches: Patch[], older: boolean): void {
     const now = this.names(), cx = new Codec(this.lines, now)
     const off = (f: unknown): boolean => typeof f === 'string' && f.indexOf('!') >= 0 && (OWN_WAY.test(f) || namedIn(f).some((q) => { const id = now.id(q); return id === undefined || now.name(id) !== q }))
-    const was: SheetNames = { id: (n) => now.id(n) ?? this.former.get(n.toLowerCase()), name: () => undefined, flat: now.flat }, before = new Codec(this.lines, was)
+    const was: SheetNames = { id: (n) => now.id(n) ?? (older ? now.gone!(n) ?? this.former.get(n.toLowerCase()) : undefined), name: () => undefined, flat: now.flat }, before = new Codec(this.lines, was)
     const cell = <T extends object>(c: T, node: string, key: string, on: string): T => {
       if (!c || typeof c !== 'object' || !CELL_FIELDS.some((f) => off((c as Record<string, unknown>)[f]))) return c
       // (a step's formula that named no sheet does not mean the one that was called that in between)
@@ -4230,7 +4238,8 @@ export class DashSync {
       }
       return d.cell
     }
-    patches.forEach((p, i) => {
+    some.forEach((p, k) => {
+      const i = some.length === patches.length ? k : patches.indexOf(p)
       if (p.op === 'setCanvasCells') { const n = shNode(p.sheet); for (const [k, c] of Object.entries(p.cells)) if (c) { const x = cell(c, n, cvKey(cx.key(p.sheet, k)), p.sheet); if (x !== c) (patches[i] as typeof p).cells = { ...(patches[i] as typeof p).cells, [k]: x } } }
       else if (p.op === 'setOverrides') (patches[i] as typeof p).v = p.v.map((c, j) => (c ? cell(c, rowNode(p.sheet, Number(p.keys[j].slice(p.keys[j].indexOf(':') + 1))), oKey(p.keys[j].slice(0, p.keys[j].indexOf(':'))), p.sheet) : c))
       else if (p.op === 'setSheet' && p.sheet && !(p as { und?: boolean }).und && 'cells' in p.sheet && p.sheet.cells) {
@@ -4277,7 +4286,7 @@ export class DashSync {
   /** how many of those were done when the last one by somebody else was */
   private others = 0
   private begin(l: Lines): void {
-    this.lamport = Math.max(this.lamport, heard(l.clock)) // what is done next is later than all of it
+    this.lamport = heard(l.clock, this.lamport) // what is done next is later than all of it
     this.lines = this.first = l
     this.marks_ = []
     this.done = []
@@ -4935,7 +4944,7 @@ export class DashSync {
 
   /** Two states: every insert and delete the other knows of and we do not. */
   private mergeLines(doc: DashDoc, theirs: Theirs, res: ApplyResult): void {
-    this.lamport = Math.max(this.lamport, heard(theirs.lines.clock))
+    this.lamport = heard(theirs.lines.clock, this.lamport)
     const steps: Array<{ sh: string; ax: AxisName; s: LineStep }> = []
     let many = false
     for (const sh of theirs.lines.sheets()) for (const ax of ['row', 'col'] as const) {
@@ -4998,6 +5007,7 @@ export class DashSync {
     const m = (mark ?? { of: this, actor: this.actor, from: 0, l: 0, before: {}, roots: {}, n: 0, sheets: 0 }) as Mark // (from before the workbook was shared)
     this.keptNow = []
     this.halved = false
+    this.undoing = true
     let out: Patch[] | null = patches.length && this.possible(doc, patches, m) ? this.remapped(doc, patches, m) : null
     if (this.halved) out = null
     out &&= this.unclaimed(doc, out, m)
@@ -5011,7 +5021,7 @@ export class DashSync {
       this.others = this.done.length
       this.onRefused?.()
     } else for (const k of this.keptNow) this.onKept?.(k)
-    if (!out?.length) this.prior = null
+    if (!out?.length) { this.prior = null; this.undoing = false }
     return out ?? []
   }
   private keptNow: Array<{ axis: AxisName; count: number }> = []
@@ -5148,9 +5158,9 @@ export class DashSync {
     const still = m.of === this && this.others <= m.n
     // (a line of ours that somebody else has written in stays: it is asked whenever there is somebody else)
     if (still && (!Object.keys(this.vv).some((x) => x !== this.actor) || !patches.some((p) => p.op === 'shiftCanvas' && p.undoes))) return patches
-    let V = m.of.linesAt(m.n), W = this.lines, late = MAX_L * 2 // not stamps: these are only asked where things are
+    let V = m.of.linesAt(m.n), W = this.lines, late = 0 // not stamps: these are only asked where things are
     const out: Patch[] = []
-    const set = (l: Lines, p: CanvasShift, ids: readonly LineRun[], dead: boolean): Lines => ids.reduce((x, [id, n]) => { const [src, k] = splitId(id); return stepped(x, p.sheet, p.axis, { src, from: k, to: k + n - 1, dead, l: ++late, a: '' }) }, l)
+    const set = (l: Lines, p: CanvasShift, ids: readonly LineRun[], dead: boolean): Lines => ids.reduce((x, [id, n]) => { const [src, k] = splitId(id); return stepped(x, p.sheet, p.axis, { src, from: k, to: k + n - 1, dead, l: later(late++), a: '' }) }, l)
     for (const p of patches) {
       if (p.op !== 'shiftCanvas') {
         const q = still ? p : this.reframe(p, this.cx(V), this.cx(W))
@@ -5417,7 +5427,7 @@ function owners(shown: readonly Named[], gone: readonly Named[]): SheetNames {
   }
   const flat = new Set([...shown, ...gone].filter((s) => s.kind !== undefined && s.kind !== 'canvas').map((s) => s.id))
   const said = JSON.stringify([[...by].map(([k, id]) => [k, id, of.get(id)]).sort(), [...flat].sort()])
-  return { flat: (id) => flat.has(id), id: (n) => by.get(n.toLowerCase()), name: (id) => of.get(id), said, same: (o) => o.said === said }
+  return { flat: (id) => flat.has(id), id: (n) => { const id = by.get(n.toLowerCase()); return id !== undefined && of.has(id) ? id : undefined }, gone: (n) => by.get(n.toLowerCase()), name: (id) => of.get(id), said, same: (o) => o.said === said }
 }
 /** Does it name a sheet there was not? */
 const isLoose = (lost: unknown): boolean => looseIn(lost).length > 0

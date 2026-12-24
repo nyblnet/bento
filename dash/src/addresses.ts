@@ -231,6 +231,8 @@ export function mapName(d: DefinedName, m: Reader): DefinedName {
 export type SheetNames = { id(name: string): string | undefined; name(id: string): string | undefined
   /** all of it in one text, for `same` (sync/crdt.ts `owners`) */
   said?: string; same?(o: SheetNames): boolean
+  /** …or one that is deleted, which a step from before may mean (`id` does not know it) */
+  gone?(name: string): string | undefined
   /** is it another kind of sheet than a spreadsheet? */
   flat?(id: string): boolean }
 export function sheetNames(sheets: ReadonlyArray<Pick<Sheet, 'id' | 'name'>>): SheetNames {

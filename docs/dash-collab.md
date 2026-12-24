@@ -336,8 +336,10 @@ Limits. Restoring the same backup again after "Undo restore" loses to the undo, 
 is later among edits of one clock; the bar names the cells. That needs a second crash
 within the 2.5 seconds before the next backup. Thousands of scattered new rows in a
 workbook of several hundred thousand cells take many seconds to put back.
-An edit made on purpose with the highest clock there is (2^50) cannot be followed by
-any other: from then on copies can stay different.
+A made-up clock moves everybody's by the kernel's rule (`limits.ts`): freely up to 2^52, past that
+only within 2^24, and anything further by 2^20. So no edit stops the others. One that was sent on
+purpose with a clock further ahead than that keeps the one thing it wrote: who types over it sees what
+they typed, and the others go on seeing the made-up one.
 
 They then join the log and go out like any edit. `overlaps` lists what is not on screen
 because of a later edit. In a workbook that is not shared the same ops stay in the
@@ -557,7 +559,9 @@ which is deleted at the moment, or that "Data" is a sheet whose name another she
    given. A sheet put in whole is named by that. A reference to a deleted sheet says `#REF!`, never another
    sheet's numbers, and reads on when it is back.
 7. **A name that no sheet has stays a name** (`LOOSE`), the same for everybody, whatever is called that
-   later. It works at once for whoever has such a sheet, and the next edit of a person who has one says,
+   later. A sheet that was renamed or deleted does not have its old name: typed or brought in, that is
+   `#REF!`, with the text as it was typed. Only an undo step, and an older version of a sheet that is here,
+   mean the sheet that was called that then (`asNow`). It works at once for whoever has such a sheet, and the next edit of a person who has one says,
    as an edit, which sheet it is (`bind`). Until then rows put in there do not move it.
 8. **Copying makes new references.** Copy, cut and paste, fill, and duplicating a sheet take the text
    as it stands at the target. No identities go along.

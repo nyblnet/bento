@@ -312,6 +312,23 @@ console.log('\nOne rule each: what is known beside the text')
       }
   }
   {
+    // What somebody types means the tab that is called that now, or none: never one that was called that once.
+    const { cellKey, recalcWorkbook, workbookSources } = await import('../dash/src/cellformula.ts') as Any, value = (p: Person, id: string, k: string): Any => { const v = recalcWorkbook(workbookSources(p.store.doc)).get(id)?.values.get(cellKey(Number(k[1]) - 1, k.charCodeAt(0) - 65)); return v?.code ?? v }
+    const both = (ps: Person[], id: string, k: string): string => { const l = ps.map((p) => `${f(p, id, k)} ${value(p, id, k)}`); return new Set(l).size === 1 ? l[0] : l.join(' / ') }, tab = (id: string, v: number): Any => ({ op: 'setSheet', id, sheet: { id, name: 'O', kind: 'canvas', cells: { B2: { v } } } })
+    const type = (k: string): Any => ({ op: 'setCanvasCells', sheet: 'x', cells: { [k]: { f: '=O!B2' } } })
+    for (const [what, away] of [['has another name', (p: Person) => renameSheetPatches(p.store.doc, p.sh('o'), 'O 2025')], ['is deleted', () => ({ op: 'setSheet', id: 'o' })]] as Array<[string, (p: Person) => Any]>) {
+      const [a, b] = people(2); a.c(away(a)); b.hear(a.mail()); const n: string[] = []
+      a.c(type('A1')); b.hear(a.mail()); n.push(both([a, b], 'x', 'A1'))
+      a.c({ op: 'setSheet', id: 'y', sheet: { id: 'y', name: 'Y', kind: 'canvas', cells: { A1: { f: '=O!B2+1' } } } }); b.hear(a.mail()); n.push(both([a, b], 'y', 'A1'))
+      a.c(tab('n', 100)); a.c({ op: 'setCanvasCells', sheet: 'x', cells: { C9: { v: 1 } } }); b.hear(a.mail()); n.push(both([a, b], 'x', 'A1'), both([a, b], 'y', 'A1'))
+      ok(JSON.stringify(n) === JSON.stringify(['=O!B2 #REF!', '=O!B2+1 #REF!', '=O!B2 100', '=O!B2+1 101']), `a tab ${what}; its old name typed, and in a tab brought in: #REF!, as typed; then there is a tab of that name: it is meant`, n)
+      const [c, d] = people(2); c.c(type('A1')); c.c(away(c)); c.c({ op: 'setCanvasCells', sheet: 'x', cells: { A1: null } }); c.store.undo(); c.store.undo(); c.store.undo(); c.store.redo(); c.store.redo(); c.store.redo(); c.store.undo(); d.hear(c.mail())
+      ok(both([c, d], 'x', 'A1') === (what === 'is deleted' ? '=#REF! #REF!' : "='O 2025'!B2 1") && !c.refusedN, '…but an undo step means the tab it was about', [both([c, d], 'x', 'A1'), c.refusedN])
+      const [g, h] = people(2), was = copy(g.sh('s')); g.c(away(g)); g.c({ op: 'setSheet', id: 's', sheet: was }); h.hear(g.mail())
+      ok(both([g, h], 's', 'A2') === (what === 'is deleted' ? '=#REF! #REF!' : "='O 2025'!B3 10"), '…and so does an older version of a tab that is here', both([g, h], 's', 'A2'))
+    }
+  }
+  {
     // Two tabs given one name at the same moment: the one that had it first has it, the other is "(2)", for everybody.
     const tabs = (ps: Person[]): string[] => ps.map((p) => p.store.doc.sheets.map((s: Any) => `${s.id}:${s.name}`).sort().join(' ')), one = (l: string[], want: string): boolean => l.every((x) => x === want)
     const [a, b, c] = people(); c.c({ op: 'setCanvasCells', sheet: 'x', cells: { B1: { f: '=O!B2' }, B2: { f: '=S!C3' } } }); swap(a, b, c)
