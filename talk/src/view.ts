@@ -307,6 +307,8 @@ export class View {
     })
     this.store.on('remote', () => this.paint(false))
     this.store.on('view', () => this.onView())
+    // never 'view', which opens the channel afresh: somebody may be writing in it
+    this.store.on('name', () => this.paint(false))
     this.store.on('dirty', () => this.paintChrome())
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.maybeRead() })
     // what asks for the reader's attention (attentionui.ts): before the first paint
@@ -2157,7 +2159,6 @@ export class View {
       if (!v.trim()) return
       setAuthorName(v)
       this.host.nameChanged()
-      this.paint(false)
       then?.()
     })
   }

@@ -43,6 +43,11 @@ jobs:
         # The quick check's headless load for talk: the built shell on the
         # loader's inline path, offline, and a save round trip.
         run: node scripts/test-talk-boot-browser.mjs
+      - name: Writing while other people change the talk, the worst cases
+        # A deleted channel must not send the rest of a sentence to another one,
+        # the edit box keeps its cursor, a reply stays with its thread, a first
+        # message keeps its file. Every other case: talk-typing-browser below.
+        run: node scripts/test-talk-typing-browser.mjs
 
   talk-browser:
     runs-on: ubuntu-latest
@@ -141,4 +146,4 @@ jobs:
       - name: Writing while other people change the talk, in a browser
         # A change by somebody else after every letter: no field loses one, the
         # caret stays, a composition is not cut off, a reader keeps their place.
-        run: node scripts/test-talk-typing-browser.mjs
+        run: node scripts/test-talk-typing-browser.mjs --full
