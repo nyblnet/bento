@@ -214,7 +214,7 @@ export class SyncSession {
       // offline edits carry real registers, relay replay dedups by version
       // vector, and a snapshot exchange can merge the fork BOTH ways
       const { h: _h, log, ...state } = saved
-      this.state = DashSync.fromJSON(this.actor, state)
+      this.state = DashSync.fromJSON(this.actor, state, doc)
       this.remember(log ?? [])
       this.begun = true
     } else {

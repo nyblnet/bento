@@ -85,6 +85,12 @@ console.log('\nA few letters that cost seconds')
     const p = new Copy('ann', start()), t = performance.now(); p.ses.applyRemote(Array.from({ length: 20 }, (_, i) => ({ a: 'eve', s: i + 1, l: i + 1, ...f(i) }))); p.store.commit({ op: 'setCanvasCells', sheet: 's', cells: { D1: { v: 'me' } } }); p.store.commit({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 0, count: 1 }); p.store.undo(); const file = p.save(), ms = performance.now() - t
     ok(ms < SLOW && p.store.doc.sheets[0].cells.D1?.v === 'me' && JSON.stringify(file).length < 20_000, `${name}, twenty times: no wait, and a small file`, `${Math.round(ms)} ms, ${JSON.stringify(file).length} letters`); p.shut()
   }
+  {
+    // what is known of formulas goes as runs: here each names a million cells, of a sheet that has three
+    const e = new Copy('eve', start()); e.store.commit({ op: 'setCanvasCells', sheet: 's', cells: { B1: { v: 1 } } }); const x = copy(e.ses.snapshot()); x.state.lost = { 's\u001fs': [...'ABCDEFGHIJ'].map((c) => [`g\u001f${c}1:${M}/1`, { f: [[0, ['s', [0, 0, 0]]]] }]) }
+    for (const o of [x.state.o, 'other']) { const p = new Copy('ann', start()), t = performance.now(); x.state.o = o; p.ses.applySnapshot(copy(x.doc), copy(x.state)); const n = Object.keys(p.ses.state.lost['s\u001fs'] ?? {}).length, ms = performance.now() - t; ok(ms < SLOW && n <= 200 && p.store.doc.sheets[0].cells.B1?.v === 1, 'ten million cells named in 300 letters: no wait', `${Math.round(ms)} ms, ${n}`); p.shut() }
+    e.shut()
+  }
   const p = new Copy('ann', start()); p.ses.applyRemote([{ a: 'eve', s: 1, l: 3 }, { a: 'eve', s: 2, l: 4, op: 'cvc', sh: 's', keys: ['E1'], v: [{ v: 'eve' }], m: [1] }]); p.store.commit({ op: 'setCanvasCells', sheet: 's', cells: { D1: { v: 'me' } } })
   const q = new Copy('again', p.save()); ok(Object.keys(q.ses.state.vv).length === 2 && q.ses.state.vv.eve === 2, 'an edit that is none is counted, and the file of whoever heard it keeps its state', q.ses.state.vv); p.shut(); q.shut()
 }

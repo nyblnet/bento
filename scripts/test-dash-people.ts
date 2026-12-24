@@ -350,6 +350,26 @@ console.log('\nOne rule each: what is known beside the text')
     ok(Object.keys(p.ses.state.lost['s\u001fs']).length === 336 && p.store.doc.sheets[0].cells.A70.f === '=SUM(O!A71:B71)+1', '…and where a script has written, the text stands, with those saved beside it', Object.keys(p.ses.state.lost['s\u001fs']).length); a.shut(); p.shut()
   }
   {
+    // Rules that a reviewer switched off and no test noticed (scripts/switch-dash-sync.mjs).
+    const cell = (sheet: string, k: string, x: string): Any => ({ op: 'setCanvasCells', sheet, cells: { [k]: { f: x } } }), row = (sheet: string, at: number, count: number): Any => ({ op: 'shiftCanvas', sheet, axis: 'row', at, count })
+    {
+      const [a, b, c] = people(); b.c(cell('x', 'A1', '=Costs!B2')); a.c(renameSheetPatches(a.store.doc, a.sh('o'), 'Costs')); swap(a, b, c); a.c({ op: 'setCanvasCells', sheet: 'x', cells: { C1: { v: 1 } } }); swap(a, b, c); c.c(row('o', 0, 1)); swap(a, b, c)
+      all([a, b, c], 'x', 'A1', '=Costs!B3', 'a name typed at the moment a tab gets it: the next edit of somebody ties the two, and the formula goes with its cell')
+    }
+    {
+      const [a, b] = people(2); a.c(row('o', 3, -2)); b.hear(a.mail()); b.c(cell('s', 'A1', '=O!B2+1')); a.hear(b.mail()); a.store.undo(); b.hear(a.mail())
+      all([a, b], 's', 'A1', '=O!B2+1', 'rows of a total deleted, the total written anew by a colleague, the rows brought back: what the colleague wrote stands')
+    }
+    {
+      const [a, b] = people(2); a.c(cell('x', 'A1', '=SUM(O!B5:B2)')); a.c(row('o', 1, -1)); swap(a, b); const cut = [f(a, 'x', 'A1'), f(b, 'x', 'A1')]; a.store.undo(); swap(a, b)
+      ok(cut.every((x) => x === '=SUM(O!B4:B2)') && [a, b].every((p) => f(p, 'x', 'A1') === '=SUM(O!B5:B2)'), 'a range written from its far end keeps the way it was written, cut short and whole', cut)
+    }
+    {
+      const [a, b] = people(2); let threw = false; try { a.c([{ op: 'setCanvasCells', sheet: 'x', cells: { A1: { v: 'lost' } } }, { op: 'setCanvasCells', sheet: 'x', cells: { A3: { get v() { throw new Error('unreadable') } } } }]) } catch { threw = true }
+      a.mail(); a.c({ op: 'setCanvasCells', sheet: 'x', cells: { A2: { v: 'next' } } }); b.hear(a.mail()); ok(threw && b.sh('x').cells.A2?.v === 'next' && !b.sync.gappedActors.length, 'a commit that fails uses up no number: nobody waits for an edit that was never made', [threw, b.sync.gappedActors])
+    }
+  }
+  {
     // Two tabs given one name at the same moment: the one that had it first has it, the other is "(2)", for everybody.
     const tabs = (ps: Person[]): string[] => ps.map((p) => p.store.doc.sheets.map((s: Any) => `${s.id}:${s.name}`).sort().join(' ')), one = (l: string[], want: string): boolean => l.every((x) => x === want)
     const [a, b, c] = people(); c.c({ op: 'setCanvasCells', sheet: 'x', cells: { B1: { f: '=O!B2' }, B2: { f: '=S!C3' } } }); swap(a, b, c)

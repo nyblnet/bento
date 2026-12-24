@@ -71,15 +71,20 @@ function* each(key: string, v: unknown, n: number): Generator<[string, unknown]>
 }
 const down = (v: LostCell, mask: string, d: number): LostCell => (d ? mapRows(v, (r, k) => (mask[k] === '1' ? Math.min(r + d, MAX_LINES.row - 1) : r)) : v)
 
-export function unpackLost(j: Packed | undefined): Known {
-  const out: Known = {}
-  let left = 1_000_000 // (a few letters in a file can name a million cells each)
+/** `doc`: the workbook it is about, deleted sheets too. A few letters can name a million cells each, and
+ *  no more of a sheet's can be known than it has. */
+export function unpackLost(j: Packed | undefined, doc?: { sheets: ReadonlyArray<{ id: string }> }): Known {
+  const out: Known = {}, has = new Map((doc?.sheets ?? []).map((s) => [`s\u001f${s.id}`, s as { cells?: object }]))
+  let all = 1_000_000
   for (const [node, list] of Object.entries(j ?? {})) {
-    const keys: Record<string, unknown> = out[node] = {}
+    const keys: Record<string, unknown> = out[node] = {}, s = has.get(node)
+    let left = doc && node[0] === 's' ? Math.min(all, Object.keys(s?.cells ?? {}).length + 100) : all // (and its fields)
+    const had = left
     for (const [k, v] of list) {
       if ((node[0] === 'r' || k[1] === '\u001f') && !lostCell(v)) continue
       for (const [at, x] of each(k, v, left)) { keys[at] = x; left-- }
     }
+    all -= had - left
   }
   return out
 }

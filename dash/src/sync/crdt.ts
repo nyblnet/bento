@@ -964,11 +964,11 @@ export class DashSync {
   private inside = 0
   /** Every time a sheet was put in whole: which, and what was parked for the version before it. An
    *  undo step may bring that version back, and says nothing of what was in its deleted lines. */
-  private versions: Array<{ id: string; parked: Gone; /** which of it nobody else has (`own`) */ mine: string[]; lost: Record<string, unknown> }> = []
+  private versions: Array<{ id: string; parked: Gone; /** which of it nobody else has (`own`) */ mine: string[] }> = []
   private version(id: string): void {
     const n = shNode(id)
     const parked = Object.entries(this.stash[n] ?? {}).filter(([k]) => isCvKey(k) && this.parked(n, k))
-    this.versions.push({ id, parked: Object.fromEntries(parked.map(([k, e]) => [k, e.v])), mine: parked.filter(([k, e]) => this.own.get(`${n} ${k}`) === e).map(([k]) => k), lost: clone(this.lost[n] ?? {}) })
+    this.versions.push({ id, parked: Object.fromEntries(parked.map(([k, e]) => [k, e.v])), mine: parked.filter(([k, e]) => this.own.get(`${n} ${k}`) === e).map(([k]) => k) })
   }
   /** dead iff the latest delete out-stamps the latest insert; a sheet never is (`hidden`) */
   dead(node: string): boolean {
@@ -1076,7 +1076,7 @@ export class DashSync {
     }
   }
 
-  static fromJSON(actor: string, j: SyncStateJSON): DashSync {
+  static fromJSON(actor: string, j: SyncStateJSON, doc?: DashDoc): DashSync {
     const s = new DashSync(actor)
     if (!j || j.v !== SYNC_V) return s // unreadable state: rejoin as a fresh adopt
     // (our own: where the steps have brought it, as long as there is room to go on)
@@ -1098,7 +1098,7 @@ export class DashSync {
     s.origin = j.o
     s.pending = j.pending ?? {}
     s.begin(Lines.fromJSON(j.lines))
-    s.lost = unpackLost(j.lost)
+    s.lost = unpackLost(j.lost, doc && { sheets: [...doc.sheets, ...Object.values(j.attic ?? {})] })
     s.want = { ...j.want }
     s.hid = Lines.fromJSON(j.hid)
     return s
@@ -1113,7 +1113,7 @@ export class DashSync {
    * through the same code as the copies that were there.
    */
   static replay(actor: string, rdoc: DashDoc, rstate: SyncStateJSON, log: Op[]): { doc: DashDoc; state: DashSync } {
-    const state = DashSync.fromJSON(actor, rstate)
+    const state = DashSync.fromJSON(actor, rstate, rdoc)
     state.adopt(rdoc)
     state.replaying = true
     state.apply(rdoc, log)
@@ -5589,7 +5589,7 @@ class Theirs {
     for (const s of doc.sheets) { const j = s.kind === 'canvas' && s.lines ? readLines(s.lines) : null; if (j) l = l.having(s.id, j) }
     this.lines = l
     this.cx = new Codec(this.lines, owners(doc.sheets.filter((s) => !state.attic?.[s.id]), doc.sheets.filter((s) => state.attic?.[s.id])))
-    this.lost = unpackLost(state.lost)
+    this.lost = unpackLost(state.lost, { sheets: [...doc.sheets, ...Object.values(state.attic ?? {})] })
   }
   /** one of their sheets in identities */
   sheet(id: string): Sheet | undefined {

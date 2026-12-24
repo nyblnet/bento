@@ -54,7 +54,6 @@ export const SWITCHES = [
   { off: "nor by naming the sheet", find: "    if (!this.loose.size || !new_.size) return", put: "    return" },
   { off: "one stamp, two values: the first heard wins", find: "rank(halfOf(key, v)) <= rank(halfOf(key, mine))", put: "true" },
   { off: "hidden lines of a deleted row are forgotten", find: "    if (going.length) this.hid = ", put: "    if (false) this.hid = " },
-  { off: "a replaced version forgets what its formulas had lost", find: "lost: clone(this.lost[n] ?? {}) })", put: "lost: {} })" },
   { off: "and does not get it back", find: "if (cut) this.lost[n] = clone(cut)", put: "if (false) this.lost[n] = clone(cut)" },
   { off: "offer also when the state was cut", find: "if (this.births[n] || this.partial) return out", put: "if (this.births[n]) return out" },
   { off: "former names forgotten", find: "?? this.former.get(n.toLowerCase())", put: "" },
@@ -71,7 +70,7 @@ export const SWITCHES = [
   { off: "undoing an insert takes lines that others have filled", find: "if (dead && full?.has(id)) { kept++; continue }", put: "" },
   { off: "who typed in a deleted sheet is not told", find: "if (!had.has(s.id)) this.takenSheet(s.id)", put: "" },
   { off: "refs of deleted tabs in every file", find: "n === DOC_NODE || deleted || !this.hidden(nodeSheet(n))", put: "true" },
-  { off: "a file may name any number of cells", file: "pack", find: "let left = 1_000_000", put: "let left = Infinity" },
+  { off: "a file may name any number of cells", file: "pack", find: "Math.min(all, Object.keys(s?.cells ?? {}).length + 100)", put: "all" },
   // undo is whole or refused (dash-collab.md §6.4)
   { off: "undo writes over what others typed since", find: "if ((this.over.get(at) ?? -1) >= m.from) return 'clash'", put: "" },
   { off: "undo takes along what others wrote beside it", find: "return left === mask ? next :", put: "return 1 ? next :" },
