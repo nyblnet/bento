@@ -125,6 +125,7 @@ export function shrink(acts: Any[], fails: (a: Any[]) => boolean): Any[] {
   return cur
 }
 
+const LOOK = new Set([...(await import('../../dash/src/model.ts') as Any).APPEARANCE_FIELDS, 'format', 'note'])
 /** An undo or a redo by one person: what others wrote since that step is there after it, cell by cell and by identity, or the
  *  first one that is not. (`mark`: the step's, store.ts.) And a step that is refused changes nothing. */
 export function undone(p: Person, mark: Any, go: () => void): string | null {
@@ -133,7 +134,7 @@ export function undone(p: Person, mark: Any, go: () => void): string | null {
     const out = new Map<string, string>(), y = p.sync
     for (const s of p.store.doc.sheets) {
       const n = `s\u001f${s.id}`, b = y.births[n]
-      if (s.kind === 'canvas') { const at = y.placing(p.store.doc, s.id); for (const [k, r] of Object.entries(y.regs[n] ?? {}) as Any) { if (!/^[gpwh]\u001f/.test(k) || (!all && old(r)) || (b && (b[0] > r[0] || (b[0] === r[0] && b[1] >= r[1])))) continue; const w = y.where(s.id, k); if (w === null || (!all && y.echo.get(`${n} ${k}`)?.[0] === r[0])) continue; const v = y.shows(at, k, w); if (v === null || v === undefined) continue; out.set(`${s.id} ${k}`, canon(typeof v.f === 'string' ? { ...v, f: at.cx.spelled(v.f, s.id) } : v)) } } else if (s.kind === 'table') {
+      if (s.kind === 'canvas') { const at = y.placing(p.store.doc, s.id); for (const [k, r] of Object.entries(y.regs[n] ?? {}) as Any) { if (!/^[gpwh]\u001f/.test(k) || (!all && old(r)) || (b && (b[0] > r[0] || (b[0] === r[0] && b[1] >= r[1])))) continue; const w = y.where(s.id, k); if (w === null || (!all && y.echo.get(`${n} ${k}`)?.[0] === r[0])) continue; const whole = y.shows(at, k, w), v = whole && typeof whole === 'object' ? Object.fromEntries(Object.entries(whole).filter(([x]) => LOOK.has(x) === (k[0] === 'p'))) as Any : whole; if (v === null || v === undefined) continue; out.set(`${s.id} ${k}`, canon(typeof v.f === 'string' ? { ...v, f: at.cx.allOf(s.cells[w], s.id, y.lost[n]?.[k]).f ?? s.cells[w].f } : v)) } } else if (s.kind === 'table') {
         const l = s.rids.flatMap(([a, c]: Any) => Array.from({ length: c }, (_, i) => a + i))
         l.forEach((rid: number, i: number) => { for (const [k, r] of Object.entries(y.regs[`r\u001f${s.id}\u001f${rid}`] ?? {}) as Any) { const c = k.slice(2), born = [b, y.births[`r\u001f${s.id}\u001f${rid}`], y.births[`c\u001f${s.id}\u001f${c}`]]; if (k[0] !== 'v' || (!all && old(r)) || !s.data[c] || born.some((x) => x && (x[0] > r[0] || (x[0] === r[0] && x[1] >= r[1])))) continue; out.set(`${s.id} ${rid} ${c}`, canon(vals(s.data[c])[i] ?? null)) } })
       }
