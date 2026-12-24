@@ -37,6 +37,8 @@ const isCorner = (c: unknown): c is Corner => Array.isArray(c) && isLineId(c[0])
 const isCanon = (c: unknown): c is Canon => Array.isArray(c) && typeof c[0] === 'string' && isCorner(c[1]) && (!c[2] || isCorner(c[2])) && (!c[3] || c[3] === 'row' || c[3] === 'col')
 export const isLost = (v: unknown): v is Lost => Array.isArray(v) && v.every((x) => Array.isArray(x) && Number.isInteger(x[0]) && isCanon(x[1]))
 
+/** may a field say a sheet's name? Only the formula of a rule does; the rest are places on their own sheet */
+const names = (key: string, v: unknown, mark: string): boolean => key === 'validations' && !!v && JSON.stringify(v).includes(mark)
 export class Codec {
   private readonly lines: Lines
   readonly names: SheetNames
@@ -223,10 +225,10 @@ export class Codec {
     }
     return { cell: (out ?? cell) as T, ...(lost ? { lost } : {}) }
   }
-  encProp(sheet: string, key: string, v: unknown): unknown { return this.lines.plain ? v : mapProp(sheet, key, v, this.encoder()) }
+  encProp(sheet: string, key: string, v: unknown): unknown { return this.lines.plain && !names(key, v, '!') ? v : mapProp(sheet, key, v, this.encoder()) }
   /** `gone`: takes the hidden lines that are not all there */
   decProp(sheet: string, key: string, v: unknown, gone?: LineRun[]): { v: unknown; lost: boolean } {
-    if (this.lines.plain) return { v, lost: false }
+    if (this.lines.plain && !names(key, v, '\\u0001')) return { v, lost: false }
     const m = this.decoder(gone), out = mapProp(sheet, key, v, m)
     return { v: out, lost: m.lost > 0 }
   }

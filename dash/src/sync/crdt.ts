@@ -1693,6 +1693,10 @@ export class DashSync {
         }
         for (const [k, v] of Object.entries(p.props)) {
           if (k === 'comments') continue // minted above, thread by thread
+          this.wrote.add(`${n} ${k}`)
+          // (a renamed tab, in the rules that name it: every copy does that, and nobody's new rule is written over)
+          const cur = (doc.sheets.find((s) => s.id === p.sheet) as Record<string, unknown> | undefined)?.[k]
+          if (k === 'validations' && this.named && rank(new Codec(this.lines, this.named).encProp(p.sheet, k, cur)) === rank(this.cx().encProp(p.sheet, k, v))) continue
           const o = push<SetOp>({ ...this.stamp(), op: 'set', n, k, v: clone(v) })
           this.setReg(n, k, [o.l, o.a])
         }
@@ -4200,6 +4204,12 @@ export class DashSync {
     for (const s of doc.sheets) {
       const n = shNode(s.id)
       if (wrote?.has(n)) continue
+      const rules = (s as { validations?: unknown }).validations, known = this.lost[n]?.validations, mine = wrote?.has(`${n} validations`) ?? false
+      if (Array.isArray(rules) && rules.some((e) => { const f = (e as { rule?: { formula?: unknown } } | null)?.rule?.formula; return mine ? past(f) : says(f) }) || (known !== undefined && !mine)) {
+        const e = known ?? a.encProp(s.id, 'validations', rules), d = b.decProp(s.id, 'validations', e)
+        writeKey(s as unknown as Record<string, unknown>, 'validations', d.v === undefined ? undefined : clone(d.v))
+        this.note(n, 'validations', d.lost ? e : undefined)
+      }
       if (s.kind === 'canvas') for (const k in s.cells) { const c = s.cells[k]; if (c && typeof c === 'object') { const x = cell(n, cvKey(a.key(s.id, k)), s.id, c); if (x !== c) s.cells[k] = x as CanvasCell } }
       if (s.kind !== 'table') continue
       for (const k in s.cells ?? {}) { const c = s.cells![k], i = k.indexOf(':'); if (c && typeof c === 'object') { const x = cell(rowNode(s.id, Number(k.slice(i + 1))), oKey(k.slice(0, i)), s.id, c); if (x !== c) s.cells![k] = x as CellOverride } }
@@ -4267,6 +4277,8 @@ export class DashSync {
   }
   /** A step's formulas say what the sheets were called when it was made (`then`: after it). */
   private renameStep(patches: Patch[], then: Array<[string, string, boolean?]> | undefined): Patch[] {
+    // (the rules that name a tab go with its name by themselves, whoever has added one since)
+    if (patches.some(isName)) patches = patches.filter((p) => !(p.op === 'setSheetProps' && Object.keys(p.props).every((k) => k === 'validations') && !p.drop?.length))
     if (!then) return patches
     const own = new Map(patches.filter(isName).map((p) => [p.sheet, p.props.name as string])) // the step gives these back
     const back = new Map(patches.flatMap((p) => (p.op === 'setSheet' && p.sheet ? [[p.id, p.sheet.name] as const] : [])))

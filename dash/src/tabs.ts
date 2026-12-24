@@ -121,6 +121,10 @@ export function renameSheetPatches(doc: DashDoc, sheet: { id: string; name: stri
     return next === f ? null : next
   }
   for (const s of doc.sheets) {
+    const rules = (s as { validations?: Array<{ rule?: { formula?: unknown } }> }).validations
+    if (Array.isArray(rules) && rules.some((r) => fix(r?.rule?.formula) !== null)) {
+      out.push({ op: 'setSheetProps', sheet: s.id, props: { validations: rules.map((r) => { const f = fix(r?.rule?.formula); return f === null ? r : { ...r, rule: { ...r.rule, formula: f } } }) } })
+    }
     if (s.kind === 'canvas') {
       const cells: Record<string, CanvasSheet['cells'][string]> = {}
       let n = 0

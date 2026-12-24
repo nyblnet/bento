@@ -329,6 +329,17 @@ console.log('\nOne rule each: what is known beside the text')
     }
   }
   {
+    // A rule of a cell that reads another tab goes with it like a formula, for everybody and in every way to catch up.
+    const [a, b] = people(2), rule = (p: Person): Any => p.sh('s').validations?.map((v: Any) => v.rule.formula).join(' '), n: string[] = []
+    const say = (): void => { swap(a, b); const c = new Person('cat', page()); c.merge(a); const l = [a, b, a.reopen('new'), c].map(rule); n.push(new Set(l).size === 1 ? l[0] : l.join(' / ')) }
+    a.c({ op: 'setSheetProps', sheet: 's', props: { validations: [{ ref: 'A2:A6', rule: { kind: 'custom', formula: '=A2>O!B3' } }] } }); say()
+    a.c({ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 0, count: 1 }); say(); a.c(renameSheetPatches(a.store.doc, a.sh('o'), 'P')); b.c({ op: 'setSheetProps', sheet: 's', props: { validations: [...b.sh('s').validations, { ref: 'C1', rule: { kind: 'custom', formula: '=C1>1' } }] } }); say()
+    b.c({ op: 'setSheet', id: 'o' }); say(); b.store.undo(); say(); a.store.undo(); say()
+    ok(JSON.stringify(n) === JSON.stringify(['=A2>O!B3', '=A2>O!B4', '=A2>P!B4 =C1>1', '=A2>#REF! =C1>1', '=A2>P!B4 =C1>1', '=A2>O!B4 =C1>1']) && !a.refusedN, 'a rule that reads another tab: rows put in there, the tab renamed while a colleague adds a rule, deleted, back, and the name undone', n)
+    const x = new Store(page()); x.commit({ op: 'setSheetProps', sheet: 's', props: { validations: [{ ref: 'A2', rule: { kind: 'custom', formula: '=A2>O!B3' } }] } }); x.commit(renameSheetPatches(x.doc, x.doc.sheets[1], 'P')); const f1 = x.doc.sheets[0].validations[0].rule.formula; x.undo()
+    ok(f1 === '=A2>P!B3' && x.doc.sheets[0].validations[0].rule.formula === '=A2>O!B3', '…and in a workbook by itself', f1)
+  }
+  {
     // Two tabs given one name at the same moment: the one that had it first has it, the other is "(2)", for everybody.
     const tabs = (ps: Person[]): string[] => ps.map((p) => p.store.doc.sheets.map((s: Any) => `${s.id}:${s.name}`).sort().join(' ')), one = (l: string[], want: string): boolean => l.every((x) => x === want)
     const [a, b, c] = people(); c.c({ op: 'setCanvasCells', sheet: 'x', cells: { B1: { f: '=O!B2' }, B2: { f: '=S!C3' } } }); swap(a, b, c)
