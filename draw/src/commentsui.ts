@@ -117,7 +117,7 @@ export class CommentsUI {
       if (store.pageId !== shown) {
         // …unless the page was deleted by somebody else: then what is being
         // written goes on, about the page that is open now
-        const words = store.doc.pages.some((p) => p.id === shown) ? '' : this.pop?.querySelector('textarea')?.value ?? ''
+        const words = !store.lastChange.gone || store.doc.pages.some((p) => p.id === shown) ? '' : this.pop?.querySelector('textarea')?.value ?? ''
         shown = store.pageId
         this.close(false)
         if (words.trim() && this.editable) queueMicrotask(() => this.goOn(words))

@@ -314,7 +314,7 @@ export function createFormat(deps: FormatDeps): Format {
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         e.preventDefault()
         words.drop() // what is typed is taken by the step
-        if (!stillFor(on)) return
+        if (!stillFor(on)) { if (!hold && pending) { pending = false; paint() } return }
         const by = (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1)
         const from = read() ?? value
         // "Mixed" is no number to step from: each item steps from its own

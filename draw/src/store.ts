@@ -402,7 +402,7 @@ export class Store {
       bytes += JSON.stringify(p.shapes).length
     }
     const held = new Map<string, string>()
-    for (const p of this.doc.pages) if (!pagesBefore.has(p.id)) { const j = canon(p); held.set(p.id, j); bytes += j.length }
+    for (const p of this.doc.pages) if (!pagesBefore.has(p.id)) { const j = this.workOn(p); held.set(p.id, j); bytes += j.length }
     this.push({ t: 'doc', before, after, stash, held, at: Date.now(), bytes })
     for (const p of this.doc.pages) this.shadowOf(p)
     for (const id of stash.keys()) this.shadow.delete(id)
@@ -598,13 +598,13 @@ export class Store {
       const p = live.get(id)
       if (!this.takeAway(step, id, !!p)) continue
       const held = step.held.get(id)
-      if (held !== undefined && canon(p) !== held) kept.add(id)
+      if (held !== undefined && this.workOn(p!) !== held) kept.add(id)
       else step.stash.set(id, p!)
     }
     /** a page the step took away, back with what it held */
     const back = (meta: PageMeta): Page => {
       const p = { ...JSON.parse(JSON.stringify(meta)), shapes: step.stash.get(meta.id)?.shapes ?? [] } as Page
-      step.held.set(meta.id, canon(p))
+      step.held.set(meta.id, this.workOn(p))
       return p
     }
     if (!kept.size && !sk.pages.some((m) => !live.has(m.id) && step.gone?.has(m.id)) && JSON.stringify(skeletonOf(this.doc)) === JSON.stringify(prior)) {
@@ -638,6 +638,13 @@ export class Store {
     for (const [id, p] of live) if (kept.has(id) || !priorMeta.has(id) && !sk.pages.some((m) => m.id === id)) keep.set(id, p)
     this.doc.pages = orderFor(sk.pages.map((m) => m.id), prior.pages.map((m) => m.id), [...live.keys()], new Set(keep.keys())).map((id) => keep.get(id)!)
     return kept.size > 0
+  }
+
+  /** All that is on a page, and said about it. */
+  private workOn(p: Page): string {
+    return canon([p, Object.entries(this.doc.comments ?? {})
+      .filter(([, c]) => (c.parent ? this.doc.comments![c.parent]?.page : c.page) === p.id)
+      .map(([id, c]) => [id, saidIn(c)]).sort()])
   }
 
   /** Is `id` still there for a step to take away? What somebody else had already

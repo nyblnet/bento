@@ -46,6 +46,14 @@ const placeIn = (now: readonly Letter[], id: string): number => {
  * are compared instead.
  */
 export function placeEdit(was: readonly Letter[], now: readonly Letter[], start: number, end: number, ins: string): { text: string; at: number } | null {
+  // Only a part of a token (a "<…>" of the label's own words) is changed: no
+  // letter has an id for that place, so the texts are compared.
+  let edge = 0
+  for (const l of was) {
+    const to = edge + l.t.length
+    if ((ins || start < end) && [start, end].some((x) => x > edge && x < to)) return null
+    edge = to
+  }
   let pos = 0
   let before: string | null = null
   let next: string | null = null
@@ -76,6 +84,19 @@ export function placeEdit(was: readonly Letter[], now: readonly Letter[], start:
     if (i === after) put()
   })
   return { text, at: ins || start < end ? at : Math.min(text.length, at + inside) }
+}
+
+/** Is the edit from `start` to `end` in or at the edge of a token of several
+ *  characters? */
+export function inToken(text: string, start: number, end: number, split: (s: string) => string[]): boolean {
+  let pos = 0
+  for (const t of split(text)) {
+    const to = pos + t.length
+    if (t.length > 1 && start < to && end > pos) return true
+    if (pos > end) return false
+    pos = to
+  }
+  return false
 }
 
 /** What one edit did, `from` to `to`, with the caret now at `caret`: the

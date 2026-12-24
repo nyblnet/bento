@@ -831,7 +831,7 @@ function twoPeople() {
     }
   }
   const quiet = () => ok(outside.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([outside, errors])})`)
-  return { quiet, world, stateOf, same, byA, docByA, settle, moveOther, shapeOf, depthOf, toastOf, field, editing, openLabel, pressOn, compose }
+  return { errors, quiet, world, stateOf, same, byA, docByA, settle, moveOther, shapeOf, depthOf, toastOf, field, editing, openLabel, pressOn, compose }
 }
 
 /** An animated PNG of noise, `frames` frames of w x h: it does not compress, and only an acTL chunk says it moves. */
@@ -8627,7 +8627,7 @@ try {
   }
   // ─────────── AT. two people: one label
   if (section('AT. two people: one label')) {
-    const { quiet, world, same, byA, settle, shapeOf, depthOf, editing, openLabel, compose } = twoPeople()
+    const { errors, quiet, world, same, byA, settle, shapeOf, depthOf, editing, openLabel, compose } = twoPeople()
     {
       const w = await world(), { A, B, ctx } = w
       const textAt = async (pg, id = 'b1') => (await shapeOf(pg, id))?.text
@@ -8679,7 +8679,34 @@ try {
       await openLabel(B, 'b1'); await B.keyboard.press('Control+Home'); for (let i = 0; i < 3; i++) await B.keyboard.press('ArrowRight')
       await compose(B, ['ZZ'], async () => { for (const v of ['aaxaa', 'aaaxaa', 'aaaaa']) await byA(w, (g, v) => { g.shapes[0].text = v }, v) })
       await B.keyboard.press('Escape'); await settle(w)
-      ok(await textAt(A) === 'aaaaZZa', `a word composed after the third "a", while they put one before it, is still after that one ("${await textAt(A)}")`)
+      const equal = await textAt(A)
+      // The engine takes "<…>" as ONE letter: sent key by key, each key somebody
+      // else types in it at the same moment would leave another copy of it.
+      await byA(w, (g) => { g.shapes[0].text = 'a < b and c > d' })
+      await openLabel(B, 'b1'); await B.keyboard.press('Control+Home'); for (let i = 0; i < 11; i++) await B.keyboard.press('ArrowRight')
+      for (const [m, t] of [['W', '1'], ['X', '2'], ['Y', '3'], ['Z', '4']]) {
+        await Promise.all([B.keyboard.type(m), A.evaluate((t) => { const st = window.bento.store; st.change(() => { const s = st.page.shapes[0]; s.text = s.text.replace(' and', `${t} and`) }) }, t)])
+        await settle(w)
+      }
+      await B.keyboard.press('Escape'); await settle(w)
+      const angle = await textAt(A)
+      ok(angle === 'a < b1234 and cWXYZ > d' && await same(w), `both typing inside "<…>": once each ("${angle}")`)
+      await byA(w, (g) => { g.shapes[0].text = 'if a<b then c>d end' })
+      await openLabel(B, 'b1'); await B.evaluate(() => document.querySelector('.d-edit').setSelectionRange(7, 11))
+      await compose(B, ['else'], () => byA(w, (g) => { g.shapes[0].text += '!' }))
+      await B.keyboard.press('Escape'); await settle(w)
+      const word = await textAt(A)
+      ok(/^if a<b .*c>d end!$/.test(word) && !word.includes('then') && [...'else'].every((c) => word.slice(7).includes(c)), `a word composed over one inside "<…>" takes only that word ("${word}")`)
+      // a label that is no text, from a peer: the editor still closes
+      await openLabel(B, 'b1')
+      await A.evaluate(() => { window.bento.store.page.shapes[0].text = 5; window.bento.sync.flush() }); await settle(w)
+      await B.keyboard.press('Escape'); await frames(B)
+      const closed = await editing(B) === null && await B.evaluate(() => !document.querySelector('.d-edit'))
+      const turned = await B.evaluate(() => { window.bento.store.openPage('p2'); return window.bento.store.pageId })
+      // (drawing such a label fails, and is caught and said in the console, as before)
+      const thrown = errors.splice(0).filter((m) => !/a view failed/.test(m))
+      ok(closed && turned === 'p2' && thrown.length === 0, `a label sent as a number does not jam the open editor (${JSON.stringify([closed, turned, thrown])})`)
+      ok(equal === 'aaaaZZa', `a word composed after the third "a", while they put one before it, is still after that one ("${equal}")`)
       await ctx.close()
     }
     quiet()

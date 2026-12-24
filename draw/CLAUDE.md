@@ -194,7 +194,9 @@ only known kinds, checked colours, bounded numbers, plain text, fresh ids.
   editor is the one `change`. The sync engine finds what was typed since it last
   looked as ONE run, so typing in a second place flushes first (`beforeinput`).
   A remote change moves the caret by letter id (`textmerge.ts placeEdit`). A
-  composition is neither sent nor touched until it ends. Its shape or page
+  composition is neither sent nor touched until it ends, nor is typing inside
+  a `<…>` or `&…;` until it moves on (`held`): the engine takes that as ONE
+  letter, and each key would replace it whole. Its shape or page
   deleted, the same text box goes on over a new free text (`keepWords`).
 - **A remote change to the page's own settings is `lastChange.look`**, never
   `full`: paper only. `full` for a remote change on the page shown redraws the

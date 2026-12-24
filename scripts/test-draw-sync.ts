@@ -609,6 +609,12 @@ H('4. undo and redo never take or return somebody else\'s work')
   q.undo()
   ok(q.doc.pages.map((g) => g.id).join() === theirs && theirs !== rev && q.doc.title !== 'Mine', 'undoing my title leaves the page order they made')
 
+  // a page I added and they only commented on
+  const { s: k } = store()
+  k.changeDoc(() => { k.doc.pages.push({ id: 'new', name: 'New', shapes: [] }) })
+  remote(k, (d) => { d.comments = { c9: { id: 'c9', page: 'new', x: 1, y: 1, author: 'They', at: '2026-01-01T00:00:00.000Z', text: 'nice' } } })
+  k.undo()
+  ok(k.doc.pages.some((g) => g.id === 'new') && k.lastChange.kept === true, 'a page I added and they commented on stays through my undo')
   // comments: answered or resolved by them
   const { s: c } = store()
   c.changeComments(() => { c.doc.comments = { c1: { id: 'c1', page: 'p-1', x: 1, y: 1, author: 'Me', at: '2026-01-01T00:00:00.000Z', text: 'hm' } } })
@@ -783,6 +789,8 @@ H('7. letters by identity, and undo of a label two people typed in')
   ok(placeEdit(was, was.map((l, i) => (i === 1 ? { ...l, d: 1 as const } : l)), 2, 2, 'Z')?.text === 'aZaa', 'typed after a letter they deleted: it goes where that was')
   ok(placeEdit(lettersOf(undefined, 'abc', (x) => [...x]), [L('abc')[0], { id: '4.x.0', t: '!' }, ...L('abc').slice(1)], 2, 2, 'Z')?.text === 'a!bZc', 'a label the engine had not numbered yet: by the number it then gives')
   ok(placeEdit(was, L('bbbb', 9), 2, 2, 'Z') === null, 'other letters altogether: no place is made up')
+  const group = [{ id: 's1.h.0', t: 'a' }, { id: 's1.h.1', t: '<b c>' }, { id: 's1.h.2', t: 'd' }]
+  ok(placeEdit(group, group, 3, 4, 'X') === null && placeEdit(group, group, 3, 3, 'X') === null, 'part of a token of several characters is not taken as the whole of it')
   ok(placeByText('one two', 'XXone two', 3) === 5 && placeByText('one two', 'one', 7) === 3 && placeByText('ab', 'Xab', 0) === 0, 'by the texts, then: after the same character')
   ok(J(editAt('aa', 'aaa', 1)) === J({ start: 0, end: 0, ins: 'a' }) && J(editAt('aa', 'aaa', 3)) === J({ start: 2, end: 2, ins: 'a' }), 'which of three equal letters was typed is where the caret is')
 

@@ -49,7 +49,7 @@ import { InkTools, isInkTool, type InkTool } from './inktools.ts'
 import { AssetUrls } from './imagein.ts'
 import { assetRefs, captionBounds, lockAspect } from './images.ts'
 import { POINTER_FRESH_MS, freeSpot, overlaps } from './place.ts'
-import { editAt, lettersOf, placeByText, placeEdit, rebaseText } from './textmerge.ts'
+import { editAt, inToken, lettersOf, placeByText, placeEdit, rebaseText } from './textmerge.ts'
 import type { Letter } from './textmerge.ts'
 import { tokenize } from './sync/crdt.ts'
 import { describeEdge, describeLinks, joinedTo, linkable, linkTargets, nameAndKind, nameOf, stepTarget, wayOfKey } from './keylink.ts'
@@ -77,6 +77,8 @@ interface Editing {
   /** they did since the engine last looked */
   unsent: boolean
   composing: boolean
+  /** typed inside a "<…>" and not taken yet (takeLabel) */
+  held: boolean
   /** the caret after the last letter typed */
   at: number
   /** the letters of `seen`, from just before somebody else's change or the
@@ -95,7 +97,7 @@ export interface Labels {
 }
 
 /** A label as a text box holds it. */
-const lines = (s: string | undefined): string => (s ?? '').replace(/\r\n?/g, '\n')
+const lines = (s: string | undefined): string => (typeof s === 'string' ? s : '').replace(/\r\n?/g, '\n')
 
 export interface CanvasHooks {
   /** the tool changed (a placed shape returns to Select) */
@@ -323,7 +325,7 @@ export class Canvas {
     store.on('doc', () => this.onDoc())
     store.on('view', () => this.onView())
     store.on('remote', () => this.onRemote())
-    store.on('marking', () => { const ed = this.editing; if (ed && !ed.composing) ed.letters = this.lettersNow(ed) })
+    store.on('marking', () => { const ed = this.editing; if (ed && !ed.composing && !ed.held) ed.letters = this.lettersNow(ed) })
     this.rebuild()
     this.relabel()
   }
@@ -1659,7 +1661,7 @@ export class Canvas {
     ta.setAttribute('aria-label', t('Text'))
     ta.dir = 'auto'
     // a text box has its own line ends; from here on, what it says is `seen`
-    this.editing = { id, ta, base: ta.value, seen: ta.value, typed: false, unsent: false, composing: false, at: -1 }
+    this.editing = { id, ta, base: ta.value, seen: ta.value, typed: false, unsent: false, composing: false, held: false, at: -1 }
     this.root.append(ta)
     this.nodes.get(id)?.classList.add('d-editing')
     this.placeEditor()
@@ -1668,12 +1670,12 @@ export class Canvas {
       // Letters typed in two places are sent apart: the engine finds what was
       // typed since it last looked as ONE run, and two of them with somebody
       // else's letters between would take those along.
-      if (!ed.composing && (ta.selectionStart !== ed.at || ta.selectionEnd !== ed.at)) this.sendLabel(ed)
+      if (!ed.composing && (ta.selectionStart !== ed.at || ta.selectionEnd !== ed.at)) { if (ed.held) this.takeLabel(true); this.sendLabel(ed) }
     })
     ta.addEventListener('input', () => { if (!ed.composing) this.takeLabel(); this.placeEditor() })
     // A word being composed is the input method's until it is finished: it is
     // neither sent nor touched, and then goes where it was begun.
-    ta.addEventListener('compositionstart', () => { this.takeLabel(); this.sendLabel(ed); ed.letters = this.lettersNow(ed); ed.composing = true })
+    ta.addEventListener('compositionstart', () => { this.takeLabel(true); this.sendLabel(ed); ed.letters = this.lettersNow(ed); ed.composing = true })
     ta.addEventListener('compositionend', () => { ed.composing = false; this.takeLabel(); this.placeEditor() })
     ta.addEventListener('keydown', (e) => {
       // Save and Present are the app's here too, and take the label as typed.
@@ -1737,8 +1739,16 @@ export class Canvas {
     ed.unsent = false
   }
 
-  /** What is in the text box into the model. */
-  private takeLabel(): void {
+  /**
+   * What is in the text box into the model.
+   *
+   * The engine takes a "<…>" or a "&…;" in the words as ONE letter, so every
+   * key typed in one replaces all of it, and two people typing in one at the
+   * same moment would leave a copy per key. What is typed there waits in the
+   * text box, until typing goes on somewhere else or the label is closed
+   * (`all`), and goes as one change.
+   */
+  private takeLabel(all = false): void {
     const ed = this.editing
     const it = ed && itemOf(this.page, ed.id)
     if (!ed || !it) return
@@ -1746,8 +1756,17 @@ export class Canvas {
     const value = ta.value
     const now = lines(it.text)
     let next = now
-    let at = ta.selectionEnd
+    let at = ed.held ? ed.at : ta.selectionEnd
     if (value !== ed.seen) {
+      if (!all && !ed.held && now === ed.seen) {
+        const cut = editAt(ed.seen, value, at)
+        if (inToken(value, cut.start, cut.start + cut.ins.length, tokenize) || inToken(ed.seen, cut.start, cut.end, tokenize)) {
+          this.sendLabel(ed)
+          ed.letters = this.lettersNow(ed)
+          ed.held = true
+        }
+      }
+      if (!all && ed.held) { ed.at = ta.selectionEnd; return }
       if (now === ed.seen) next = value
       else {
         // they changed it while this word was composed: it goes after the
@@ -1762,7 +1781,13 @@ export class Canvas {
       ed.typed = ed.unsent = true
     } else if (now !== value) at = this.placeNow(ed, at, now)
     ed.seen = next
-    if (value !== next) { ta.value = next; ta.setSelectionRange(at, at) }
+    if (value !== next) {
+      // typing went on somewhere else: the caret is there, not after this edit
+      const [a, b] = ed.held ? [ta.selectionStart, ta.selectionEnd].map((x) => placeByText(value, next, x)) : [at, at]
+      ta.value = next
+      ta.setSelectionRange(a, b)
+    }
+    ed.held = false
     ed.at = at
     if (ed.unsent && next !== now) this.store.typing(ed.id)
   }
@@ -1778,7 +1803,7 @@ export class Canvas {
   private followLabel(): void {
     const ed = this.editing
     const it = ed && itemOf(this.page, ed.id)
-    if (!ed || !it || ed.composing) return
+    if (!ed || !it || ed.composing || ed.held) return
     const now = lines(it.text)
     if (now !== ed.seen) {
       const { ta } = ed
@@ -1820,7 +1845,7 @@ export class Canvas {
       }
       s.text = ta.value
       this.page.shapes.push(s)
-      Object.assign(ed, { id: s.id, base: '', seen: ta.value, typed: true, unsent: true, letters: undefined })
+      Object.assign(ed, { id: s.id, base: '', seen: ta.value, typed: true, unsent: true, held: false, letters: undefined })
       this.editing = ed
       this.store.typing(s.id, true)
       this.store.select([s.id])
@@ -1834,7 +1859,7 @@ export class Canvas {
     const ed = this.editing
     if (!ed) return
     ed.composing = false
-    if (commit) this.takeLabel()
+    if (commit) this.takeLabel(true)
     this.editing = null
     ed.ta.remove()
     this.nodes.get(ed.id)?.classList.remove('d-editing')

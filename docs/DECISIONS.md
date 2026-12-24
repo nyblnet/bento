@@ -21969,6 +21969,9 @@ Measured with two tabs of one file, then fixed. What other work on draw should k
 - **A label is shared as it is typed**, not when it is closed: letters get their ids from the sync engine, which finds what changed
   since it last looked as one run, so a second place typed in is sent apart. The remaining comparison of texts is in undo, whose
   history keeps texts: a label is taken back letter by letter, and among equal letters it cannot tell whose is whose.
+- **A `<…>` or `&…;` in a label is one letter to the engine** (its tokens are made for slides' HTML). What is typed inside one is held
+  and goes as one change, so two people typing there at the same moment can leave one copy of it, not one per key. Labels whose `<`
+  and `&` do not group would end that, but change what is sent: to be decided before the first release.
 - **Words outlive what they were typed in.** Its shape deleted, a label being typed goes on as free text where the shape was; its
   page deleted, on the page now open. Free text, not a new copy of the shape: the shape was deleted on purpose.
 - **Undo takes away only what is still as the step left it.** A shape, page or comment somebody else has worked on since stays, and
