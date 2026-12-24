@@ -77,6 +77,14 @@ await run('my paragraph split, then joined again', async () => {
   ok(t.every((x) => x === 'Paragraphxyzuvw three has some words abcdefin it.'), `nothing I typed went astray (${t[0]})`)
 })
 
+await run('undo', async () => {
+  await put(A, 'two', 0); await type(A, 'mine '); await settle()
+  await put(B, 'two', (await text(B, 'two')).length); await type(B, ' theirs'); await settle()
+  await A.keyboard.press('ControlOrMeta+z')
+  const t = await both('two')
+  ok(t.every((x) => x.endsWith(' theirs') && !x.startsWith('mine')), `takes back what I typed, and not what they did (${t[0]})`)
+})
+
 ok(errors.length === 0, `no page errors (${errors.join('; ')})`)
 await close(); void para
 done()

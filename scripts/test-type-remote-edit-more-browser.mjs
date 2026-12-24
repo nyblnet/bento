@@ -187,6 +187,16 @@ await run('two people in a paragraph a third deletes', async () => {
   await C.close(); await A.waitForTimeout(100)
 })
 
+await run('undo that would take their words', async () => {
+  const id = 'list2'
+  await put(B, id, 7); await B.keyboard.press('Enter'); await settle()
+  const c = await sel(B)
+  await put(A, c.id, 4); await type(A, 'THEIRS'); await settle()
+  const was = (await body(B)).map((b) => b.text).join('|')
+  await B.keyboard.press('ControlOrMeta+z'); await B.waitForTimeout(200)
+  ok((await body(B)).map((b) => b.text).join('|') === was && /take their work away/.test(await B.evaluate(() => document.body.innerText)), 'is refused, and says why')
+})
+
 await run('letters they had not seen when they split or joined', async () => {
   // what A does waits outside B's window while B types on
   await put(A, 'last', 15); await put(B, 'last', 24); await hold(B)

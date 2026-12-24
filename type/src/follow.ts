@@ -626,3 +626,58 @@ export class RemoteChange {
   /** And this place in it: are not even the letters around it anywhere? */
   goneFrom(p: Pos): boolean { return this.lost(p.id) && !this.#byWords(p); }
 }
+
+type Splice = (b: Block, at: number, removed: number, added: string) => Block;
+const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** `b` with its text made into `text`, and what counts its letters moved along. */
+function retext(b: Block, text: string, splice: Splice): Block {
+  let out = b;
+  for (const e of edits(b.text, text).reverse()) out = splice(out, e.from, e.to - e.from, e.text);
+  return out;
+}
+
+/**
+ * `mine`, an earlier version of a block kept for undo, with a peer's edit made in
+ * it too: the change from `was` to `now`. Undo then takes back what I did since,
+ * and leaves what they did. Null when both changed the same thing, so that there is
+ * no version with mine undone and theirs kept. For a step that holds the `whole`
+ * document that includes writing inside words this block did not have yet: they stand
+ * in another block there (I had joined two), and theirs would end up outside its sentence.
+ */
+export function rebase(mine: Block, was: Block, now: Block, splice: Splice, whole = false): Block | null {
+  // their edits to the text, made in mine
+  let out: Block = mine;
+  const back = edits(was.text, mine.text);
+  for (const e of edits(was.text, now.text).reverse()) {
+    if (whole && back.some(x => x.from < e.from && e.from < x.to && x.to - x.from > 1)) return null;
+    const from = along(back, e.from), to = Math.max(from, along(back, e.to));
+    out = splice(out, from, to - from, e.text);
+  }
+  out = { ...out };
+  const moved = retext(was, mine.text, splice), theirs = retext(now, out.text, splice);
+  const get = (b: Block, k: string) => (b as unknown as Record<string, unknown>)[k];
+  const only = retext(was, now.text, splice);                  // theirs, had they only typed
+  for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
+    if (k === 'id' || k === 'text' || eq(get(only, k), get(now, k))) continue;
+    if (!eq(get(moved, k), get(mine, k))) return null;
+    const v = get(theirs, k);
+    if (v === undefined) delete (out as unknown as Record<string, unknown>)[k];
+    else (out as unknown as Record<string, unknown>)[k] = structuredClone(v);
+  }
+  return out;
+}
+
+/** The same for a field of the document. A map (comments, footnotes) goes entry by entry. */
+export function rebaseField(mine: unknown, was: unknown, now: unknown): { value: unknown } | null {
+  if (eq(mine, was)) return { value: structuredClone(now) };
+  const map = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+  if (!map(mine) || !map(was) || !map(now)) return null;
+  const out = { ...mine };
+  for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
+    if (eq(was[k], now[k])) continue;
+    if (!eq(mine[k], was[k])) return null;
+    if (now[k] === undefined) delete out[k]; else out[k] = structuredClone(now[k]);
+  }
+  return { value: out };
+}

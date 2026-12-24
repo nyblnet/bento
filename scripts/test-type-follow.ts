@@ -6,6 +6,7 @@
 //   node --no-warnings scripts/test-type-follow.ts
 import { edits, shift, captureView, RemoteChange, type Pos } from '../type/src/follow.ts';
 import { SyncState } from '../type/src/sync/crdt.ts';
+import { Store } from '../type/src/store.ts';
 import { spliceText } from '../type/src/model.ts';
 import { trackEdit } from '../type/src/track.ts';
 import type { Block, TypeDoc } from '../type/src/model.ts';
@@ -202,6 +203,53 @@ console.log('\n=== deleted by somebody else ===');
   ok(JSON.stringify(c.typed({ ...visit, since: b.engine.lamport })) === '[]', 'and nothing, had I come to it afterwards');
   const p = c.map({ id: 'p1', at: 9 });
   ok(p.id === 'p0' && p.at === 5, `with nothing kept, the cursor waits at the end of the one before (${p.id}:${p.at})`);
+}
+
+console.log('\n=== undo takes back mine only ===');
+{
+  const store = new Store(doc([{ text: 'one two' }, { text: 'three' }]));
+  const engine = new SyncState('me'); engine.adopt(store.doc as never);
+  const theirs = (fn: (d: TypeDoc) => void) => { const v = captureView(store.doc, engine, []); fn(store.doc); store.touch(new RemoteChange(v, store.doc, engine)); };
+  store.commit(d => { d.body[0].text = 'one MINE two'; }, { scope: { block: 'p0' }, run: 'r' });
+  theirs(d => { d.body[0].text += ' THEIRS'; });
+  store.commit(d => { d.body[0].text = d.body[0].text.replace('MINE', 'MINE!'); }, { scope: { block: 'p0' }, run: 'r' });
+  store.undo();
+  ok(store.doc.body[0].text === 'one two THEIRS', `a typing run around their edit (${store.doc.body[0].text})`);
+  store.redo();
+  ok(store.doc.body[0].text === 'one MINE! two THEIRS', `and redo puts back mine beside theirs (${store.doc.body[0].text})`);
+  store.commit(d => { d.body.splice(1, 1); });                       // a whole-document step
+  theirs(d => { d.body.unshift({ id: 'new', kind: 'para', text: 'new' } as Block); d.title = 'their title'; (d as unknown as Record<string, unknown>).assets = { pic: 'data:x' }; });
+  store.undo();
+  ok(store.doc.body.map(b => b.text).join('|') === 'new|one MINE! two THEIRS|three' && store.doc.title === 'their title', `a paragraph of theirs, and their title, survive undoing a deletion of mine (${store.doc.body.map(b => b.text).join('|')})`);
+  ok((store.doc as unknown as { assets?: Record<string, string> }).assets?.pic === 'data:x', 'and so does a picture they added');
+}
+
+{
+  // done whole, or refused: never at the cost of what they wrote
+  const run = (body: Partial<Block>[], mine: (s: Store) => void, theirs: (d: TypeDoc) => void) => {
+    const store = new Store(doc(body)), engine = new SyncState('me'); engine.adopt(store.doc as never);
+    let said = 0; store.onRefused = () => { said++; };
+    store.commit(d => { d.body[1].text += ' first'; }, { scope: { block: 'p1' } });
+    mine(store);
+    const v = captureView(store.doc, engine, []); theirs(store.doc); store.touch(new RemoteChange(v, store.doc, engine));
+    const was = JSON.stringify(store.doc.body), done = store.undo();
+    return { store, done, said, same: JSON.stringify(store.doc.body) === was, text: () => store.doc.body.map(b => b.text).join('|') };
+  };
+  const cut = (s: Store) => s.commit(d => { const b = d.body[0]; d.body.splice(0, 1, { ...b, text: 'one ' }, { ...b, id: 'n', text: 'two' }); });
+  let r = run([{ text: 'one two' }, { text: 'last' }], cut, d => { d.body[1].text += ' THEIRS'; });
+  ok(!r.done && r.said === 1 && r.same, `I split a paragraph, they write in the new half: refused, and said (${r.text()})`);
+  ok(r.store.undo() && r.text() === 'one |two THEIRS|last', `and the next one takes back the step before (${r.text()})`);
+  r = run([{ text: 'one two' }, { text: 'last' }], cut, d => { d.body[0].text = `THEIRS ${d.body[0].text}`; });
+  ok(r.done && r.text() === 'THEIRS one two|last first', `they write in the first half: joined again, theirs kept (${r.text()})`);
+  const bold = (from: number, to: number) => [{ t: 'b', from, to }] as never;
+  const mark = (b: Block) => (b.marks ?? []).map(m => b.text.slice(m.from, m.to)).join();
+  r = run([{ text: 'one two' }, { text: 'last' }], s => s.commit(d => { d.body[0].text = 'MINE one two'; }, { scope: { block: 'p0' } }), d => { d.body[0].marks = bold(9, 12); });
+  ok(r.done && r.text() === 'one two|last first' && mark(r.store.doc.body[0]) === 'two', `their bold stays on its word when my typing goes (${mark(r.store.doc.body[0])})`);
+  r = run([{ text: 'one two' }, { text: 'last' }], s => s.commit(d => { d.body[0].kind = 'h1'; }, { scope: { block: 'p0' } }), d => { d.body[0].kind = 'h2'; });
+  ok(!r.done && r.said === 1 && r.store.doc.body[0].kind === 'h2', 'we both changed the style: refused');
+  const note = (id: string) => (d: TypeDoc) => { d.comments = { ...d.comments, [id]: { id } } as never; };
+  r = run([{ text: 'one two' }, { text: 'last' }], s => s.commit(note('mine')), note('theirs'));
+  ok(r.done && Object.keys(r.store.doc.comments ?? {}).join() === 'theirs', `a comment of mine goes, theirs beside it stays (${Object.keys(r.store.doc.comments ?? {})})`);
 }
 
 const p: Pos = { id: 'p0', at: 0 }; void p;

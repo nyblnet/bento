@@ -23424,6 +23424,9 @@ browser put the next letter at the top of the document: two people typing at onc
   `editor.undisturbed` is for passes that rewrite markup (micro.ts): they wait as well.
 - **Anything that acts later on a place takes it from `editor.caret()`, `pin()` or `range()`** and keeps the object.
   The editor moves it. A copied number goes stale with the next letter somebody types.
+- **Undo takes back what I did, whole, or says that it cannot.** Undo steps are rebased on every remote edit. A step that
+  would remove a paragraph others have written in since (the second half of one I split), or undo a setting we both
+  changed, is refused with a sentence and dropped; the next press takes the step before it.
 - **If my paragraph is deleted by somebody else**, what I typed there since I came to it stays, as a paragraph in the same
   place with the cursor in it, and a message says so. Older text goes, mine included, as they meant. It is kept once: if
   they delete that one too, only what I typed in it since stays. If they take the deletion back, the copy goes.
