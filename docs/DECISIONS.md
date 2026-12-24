@@ -23722,3 +23722,30 @@ Guarded by `scripts/test-show-start.ts` and `scripts/test-slides-show-start-brow
 - **`valuePatches` (`placedgrid.ts`) is the one way a typed value reaches a dataset cell.** It drops the cell's own formula,
   its old override and the kept Excel source (`xlsxF`), which used to be exported over the new value.
 - **A boolean is TRUE or FALSE wherever it is not a checkbox** or in a Yes/No column.
+
+## 2026-12-24 — dash: an imported .xlsx stays alive, and is held to what Excel stored
+
+Replaces, for the import, "cross-sheet references stay not-live", "array formulas are never live", `XLFN_LIVE` as a list of
+trusted functions and `HELD_ON_IMPORT`. Code: `dash/src/xlsxlive.ts`, called by `importXlsx`.
+
+- **Try, then compare.** A formula is refused before the fact only when dash cannot reach what it names (another file, a sheet
+  that is not there, a table or name the import does not carry) or lacks the function. Everything else goes live, the workbook is
+  worked out once, for the moment the file was saved, and each result is held to the stored one.
+- **An error, or a spill where Excel had one cell, never replaces a value.** The cell keeps `v`, `xlsxF` and `xlsxV`, and is
+  marked. Roots are put back first, then the rest is worked out again, so one missing function does not freeze what uses it.
+- **A result that is merely different stays live and is told.** The stored one may be the stale one, and a frozen cell in the
+  middle of a model is worse than a marked one. The cell has `f` === `xlsxF` and Excel's value in `xlsxV`; any edit ends that. The
+  message names the cells a difference starts from, with both numbers, and counts the ones that only use them.
+- **Numbers agree to 9 digits**, or to 1e-7 where that is under a hundred-thousandth of the number. TODAY and NOW moving on is
+  not a difference.
+- **A clean list whose headings a formula elsewhere reads is a spreadsheet**, because a dataset does not number its heading row
+  (`Data!A:A` with COUNTA or MATCH). One that is read only from under them stays a dataset, and references into it are shifted.
+- **`TableSheet.tableName`** (additive) is what Excel called the table, so `Sales[Amount]` keeps its meaning both ways. A sheet's
+  own name wins over it.
+- **A name of one sheet only** becomes a workbook name, with a number if the word is taken. `Jan:Mar!B9` inside a sum becomes the
+  list of cells. Both are respelled for good: they go back to Excel that way.
+- **Importing beside a sheet or name of the same spelling renames the incoming one** and its formulas. The first sheet of a name
+  used to answer for both.
+- **The export writes results beside formulas**, and `t="array"` where a plain formula would be read with one cell of each range.
+
+**A large range is one step of the graph and one list** (`RefScope.shared`, 32 cells and up), however many formulas read it.

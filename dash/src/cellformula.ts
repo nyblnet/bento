@@ -306,6 +306,9 @@ export interface RefScope {
    * that was never deleted.
    */
   workbook?: boolean
+  /** OPTIONAL. A range of at least this many cells is bound as a box, and whoever asked
+   *  reads it (`evalCellArray`'s `range`). Absent = every cell of every range is listed. */
+  shared?: number
 }
 
 const NO_SHEETS: RefScope = { has: () => false, clip: (r) => r, workbook: false }
@@ -601,6 +604,9 @@ interface Dep {
   cells: ScopedRef[]
   /** how wide the (clipped) rectangle is, so a lookup can read its shape */
   width?: number
+  /** the rectangle itself, in place of `cells`, for a large range of a workbook: a hundred
+   *  SUMIFS over the same column read it once (`RefScope.shared`) */
+  box?: { r0: number; c0: number; r1: number; c1: number }
   /** the range was too large to expand, so the whole formula is an error */
   tooBig?: boolean
   /** the source already carried a `#REF!` from an earlier structural edit */
@@ -685,6 +691,11 @@ export function bindRefs(src: string, scope: RefScope = NO_SHEETS): { expr: stri
   })
   for (const r of ranges) {
     const box = alike(r, ranges)
+    if (scope.shared && box && rectSize(box.from, box.to) >= scope.shared && rectSize(box.from, box.to) <= RANGE_CELL_MAX && box.from.row >= 0 && box.from.col >= 0) {
+      r.dep.box = { r0: Math.min(box.from.row, box.to.row), r1: Math.max(box.from.row, box.to.row), c0: Math.min(box.from.col, box.to.col), c1: Math.max(box.from.col, box.to.col) }
+      r.dep.width = r.dep.box.c1 - r.dep.box.c0 + 1
+      continue
+    }
     const cells = box === null ? [] : expandRange(box)
     if (cells === null) { r.dep.tooBig = true; continue }
     if (r.sheet !== undefined) for (const c of cells as ScopedRef[]) c.sheet = r.sheet
@@ -695,7 +706,7 @@ export function bindRefs(src: string, scope: RefScope = NO_SHEETS): { expr: stri
   if (/\b(?:ROWS?|COLUMNS?)\s*\(/i.test(expr)) {
     for (const m of expr.matchAll(/\b(?:ROWS?|COLUMNS?)\s*\(\s*(_a1_\d+)\s*\)/gi)) {
       const d = deps.find((x) => x.name === m[1])
-      if (d && !d.missing) { d.positional = true; d.cells = [] }
+      if (d && !d.missing) { d.positional = true; d.cells = []; d.box = undefined }
     }
   }
   // The scanner leaves `#REF!` alone (it is not a reference), so look for it in
@@ -834,10 +845,17 @@ export interface CellResult {
 export type Mark = (r: ScopedRef) => { subtotal: boolean; folded: boolean }
 const TOTALS = /\b(?:SUBTOTAL|AGGREGATE)\s*\(/i
 
+/** The cells of a dependency that was bound as a box. */
+function cellsIn(d: Dep): ScopedRef[] {
+  const { r0, c0, r1, c1 } = d.box!, out: ScopedRef[] = []
+  for (let row = r0; row <= r1; row++) for (let col = c0; col <= c1; col++) out.push({ row, col, absCol: false, absRow: false, ...(d.sheet !== undefined ? { sheet: d.sheet } : {}) })
+  return out
+}
+
 export function evalCellArray(
   src: string,
   read: (r: ScopedRef) => Cell,
-  opts: { now?: string; cols?: Map<string, Vec>; scope?: RefScope; at?: { row: number; col: number }; link?: boolean; mark?: Mark } = {},
+  opts: { now?: string; cols?: Map<string, Vec>; scope?: RefScope; at?: { row: number; col: number }; link?: boolean; mark?: Mark; range?: (d: Dep) => Vec } = {},
 ): CellResult {
   const one = (v: Cell): CellResult => ({ value: v, rows: 1, cols: 1 })
   const { expr, deps } = bindRefs(formulaBody(src), opts.scope)
@@ -858,6 +876,8 @@ export function evalCellArray(
   const cols = new Map<string, Vec>(opts.cols ?? [])
   const marked = opts.mark && TOTALS.test(expr) ? opts.mark : null
   for (const d of deps) {
+    if (d.box && opts.range && !marked) { cols.set(d.name, opts.range(d)); continue }
+    if (d.box) d.cells = cellsIn(d)
     const vec: Vec = d.cells.map(read)
     if (marked) {
       const m = d.cells.map(marked)
@@ -1206,6 +1226,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
         return at < 0 ? null : clipOn(at, r)
       },
       names: sheets[self]?.names,
+      shared: 32,
     })
 
     const scopes = new Map<number, RefScope>()
@@ -1244,15 +1265,42 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       return [...whole, ...p.row.flatMap((c) => before(at, row, c, seen))]
     }
     const placedAt = (at: number, row: number, col: number) => (graphs ? sheets[at].source.placed?.(row, col) : null)
-    for (const [k, f] of formulas) {
+    const link = (d: string, k: string): void => { let s = feeds.get(d); if (!s) feeds.set(d, (s = new Set())); s.add(k) }
+    /** A large range as one step, however many formulas read it: done when every formula in it is. */
+    const boxKey = (at: number, b: NonNullable<Dep['box']>): string => `${at}${NODE_SEP}@${b.r0},${b.c0},${b.r1},${b.c1}`
+    const boxStep = (at: number, d: Dep): string => {
+      const k = boxKey(at, d.box!)
+      if (needs.has(k)) return k
       const n = new Set<string>()
-      for (const ref of cellDeps(formulaBody(f.src), scopeOf(f.at))) {
+      needs.set(k, n)
+      for (const ref of cellsIn(d)) for (const o of ownersOf(ref, at)) n.add(o)
+      for (const o of n) link(o, k)
+      return k
+    }
+    /** The steps before the cell at this position of sheet `at` is known. */
+    const ownersOf = (ref: ScopedRef, at: number): string[] => {
+      const dk = node(at, ref.row, ref.col)
+      if (formulas.has(dk)) return [dk]
+      const p = placedAt(at, ref.row, ref.col), pt = p ? atOf.get(p.id) : undefined
+      if (p && pt !== undefined) return 'total' in p ? (touched(pt, p.ci) ? [barrier(pt, p.ci)] : []) : before(pt, p.row, p.ci)
+      if (graphs && sheets[at].graph) return before(at, ref.row, ref.col)
+      const a = prior.get(dk)?.anchor
+      return a === undefined ? [] : [a]
+    }
+    for (const [k, f] of [...formulas]) {
+      const n = new Set<string>()
+      const deps = bindRefs(formulaBody(f.src), scopeOf(f.at)).deps
+      for (const d of deps) if (d.box) {
+        const at = d.sheet === undefined ? f.at : byName.get(sheetKey(d.sheet)) ?? -1
+        if (at < 0) continue
+        const b = boxStep(at, d)
+        // (nothing in the range is worked out: there is nothing to wait for)
+        if (needs.get(b)!.size) { n.add(b); link(b, k) }
+      }
+      for (const ref of deps.flatMap((d) => d.cells)) {
         const at = targetAt(ref, f.at)
         if (at < 0) continue
-        const dk = node(at, ref.row, ref.col), p = placedAt(at, ref.row, ref.col), pt = p ? atOf.get(p.id) : undefined
-        const owners = formulas.has(dk) ? [dk] : p && pt !== undefined ? ('total' in p ? (touched(pt, p.ci) ? [barrier(pt, p.ci)] : []) : before(pt, p.row, p.ci))
-          : graphs && sheets[at].graph ? before(at, ref.row, ref.col) : [prior.get(dk)?.anchor].filter((x) => x !== undefined)
-        for (const owner of owners) {
+        for (const owner of ownersOf(ref, at)) {
         if (owner === k) {
           // A self-reference is a cycle of one, and so is a formula reading its
           // own spill. Neither can be an edge (Kahn would never dequeue it and
@@ -1446,6 +1494,22 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       }
     }
 
+    // A large range as a list, read once: whoever asks does so after its step, so every
+    // later reader would see the same. (A list is never changed once it is bound.)
+    const lists = new Map<string, Vec>()
+    const listOf = (self: number) => (d: Dep): Vec => {
+      const at = d.sheet === undefined ? self : byName.get(sheetKey(d.sheet)) ?? -1, w = d.at!
+      const k = `${boxKey(at, d.box!)}/${w.row},${w.col},${w.rows},${w.cols}`
+      let v = lists.get(k)
+      if (!v) {
+        v = cellsIn(d).map(readerOf(self))
+        ;(v as Vec & Shaped).__cols = d.width
+        ;(v as Vec & Shaped).__at = w
+        lists.set(k, v)
+      }
+      return v
+    }
+
     const order: string[] = []
     const sparks = new Map<string, SparkSpec>()
     const live = new Map<string, SpillClaim>()
@@ -1462,14 +1526,14 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       if (!f) { next(); continue } // a whole column: nothing to work out, it is ready
       order.push(k)
       const res = evalCellArray(f.src, readerOf(f.at), {
-        now, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, mark: markOf(f.at),
+        now, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, mark: markOf(f.at), range: listOf(f.at),
       })
       values.set(k, res.value)
       // A HYPERLINK cell is evaluated a second time in link mode, so the
       // address is whatever the formula computes — `HYPERLINK(A1, "Open")`.
       if (namesHyperlink(f.src)) {
         const to = evalCellArray(f.src, readerOf(f.at), {
-          now, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, link: true,
+          now, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, link: true, range: listOf(f.at),
         }).value
         if (typeof to === 'string' && to) links.set(k, to)
       }

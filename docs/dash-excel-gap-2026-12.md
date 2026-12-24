@@ -3,6 +3,9 @@
 A repeat of the bounce test in `dash-excel-gap.md` (18 August), on `claude/dash-integration` with charts from cells
 in it. **This is a report. Nothing in it has been built or decided.**
 
+> **Step 2 is built** (24 December 2026): workbooks of several sheets calculate after import, and are compared with what
+> Excel stored. See `docs/DECISIONS.md` of that day.
+>
 > **Step 1 of the build order is done** (24 December 2026): the formulas below, times, corrected cells, and a test of
 > every function against Microsoft's examples. The rest of this page is as it was found.
 

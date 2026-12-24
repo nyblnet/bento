@@ -31,6 +31,17 @@ The version that came out of watching somebody use 0.2.0.
   view-only copy for somebody else included. Undo still brings it back. The file
   of a shared workbook is the exception: what lets copies combine includes text
   that was deleted. A view-only or reading copy never has it.
+- **An Excel workbook goes on calculating.** Formulas that read other sheets,
+  defined names, Excel tables and array formulas arrived as fixed numbers. They
+  are live now: change an input on one sheet and the summary on another follows.
+  Every result is compared with the one Excel stored. Where dash comes to an
+  error, or has no such function, Excel's value stays and the cell is marked.
+  Where the result is a different one, the cell is marked with Excel's value, and
+  the import says which cells and both numbers. Names, tables and array formulas
+  go back to Excel, and so do the results, for programs that only show a file. A
+  second import with the same sheet names gets names of its own.
+- **Totals over whole columns are faster.** A hundred SUMIFS over the same 20,000
+  rows read them once.
 - **Formulas give Excel's answers.** Every function is checked against
   Microsoft's own examples. Results that change: MOD with a negative, `^` twice
   in a row, ROUND, ROUNDUP and ROUNDDOWN of negatives, FLOOR and CEILING with a

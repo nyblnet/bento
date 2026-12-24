@@ -296,8 +296,7 @@ const err = (src: string, want: string, cols?: Record<string, Vec>, why = ''): v
   }
   for (const f of ['TREND(A1:A3,B1:C3)', 'GROWTH(A1:A3,B1:C3,B4:C4)', '1+TREND(A1:A3)']) {
     const r = liveFormula(f)
-    ok(!r.ok && 'inexact' in r && /^(TREND|GROWTH)$/.test(r.inexact ?? ''),
-      `${f} keeps Excel's value: dash's TREND/GROWTH fit one x, and multiple regression would go live as #REF! (${JSON.stringify(r)})`)
+    ok(r.ok, `${f} is tried: its result is then held to Excel's (${JSON.stringify(r)})`)
   }
   // Through the real importer: Excel saved "ID" for =ROMAN(499,FALSE) and
   // "XDIX" for =ROMAN(499,2); both now go live and recompute to the same text.
