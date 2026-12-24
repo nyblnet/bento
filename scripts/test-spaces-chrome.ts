@@ -184,6 +184,11 @@ const EQUIV: Record<string, string | null> = {
   // slides' print of every click step (#1133); a space has no click steps,
   // so there is nothing for it to print step by step
   'Print with click steps…': null,
+  // slides' File menu since #1387: starter decks, slides made from an outline,
+  // deck themes, the accessibility checker and the deck-wide font swap. Spaces'
+  // Save menu has no command for any of them
+  'New from template…': null, 'Slides from outline…': null, 'Themes…': null,
+  'Check accessibility': null, 'Replace fonts…': null,
 }
 const unmapped = slidesSave.filter((l) => !(l in EQUIV))
 ok(slidesSave.length >= 9 && unmapped.length === 0, `every row of slides' Save menu has an entry in the equivalence table (${slidesSave.length} rows; new: ${unmapped.join(', ') || 'none'})`)
