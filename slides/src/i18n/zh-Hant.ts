@@ -746,6 +746,8 @@ export const zhHant: Catalog = {
   "Broadcast refused in offline mode": "離線模式下無法廣播",
   "Broadcast ended": "廣播已結束",
   "Broadcast failed": "廣播失敗",
+  "Sharing was stopped in another tab of this file": "已在此檔案的另一個分頁中停止分享",
+  "Sharing was started in another tab of this file": "已在此檔案的另一個分頁中開始分享",
   "Connecting — press the button again to cancel": "正在連線… 再按一次按鈕即可取消",
   "The broadcast did not start: no connection. Try again.": "廣播未開始：沒有連線。請再試一次。",
   "Hide slide": "隱藏投影片",

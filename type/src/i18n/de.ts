@@ -438,6 +438,8 @@ export const de: Catalog = {
   "View-only copy…": "Schreibgeschützte Kopie …",
   "Go live": "Live gehen",
   "Stop sharing": "Freigabe beenden",
+  "Sharing was stopped in another tab of this file": "Das Teilen wurde in einem anderen Tab dieser Datei beendet",
+  "Sharing was started in another tab of this file": "Das Teilen wurde in einem anderen Tab dieser Datei gestartet",
   "Reset access…": "Zugriff zurücksetzen …",
   "Saves a copy to send. Whoever opens it edits this document live with you; you stay the owner and can remove them from the People list.": "Speichert eine Kopie zum Versenden. Wer sie öffnet, bearbeitet dieses Dokument live mit Ihnen; Sie bleiben Besitzer und können die Person aus der Personenliste entfernen.",
   "A live viewer: follows every edit as it happens but can never change the document.": "Ein Live-Betrachter: folgt jeder Änderung in Echtzeit, kann das Dokument aber nie ändern.",

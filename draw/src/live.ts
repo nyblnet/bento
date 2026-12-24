@@ -51,6 +51,8 @@ export interface Live {
   start(): Promise<boolean>
   /** stop sharing: this copy goes offline and is written disarmed again */
   stop(): void
+  /** another tab of this drawing started or stopped sharing, and this one followed */
+  onSharing(fn: (on: boolean) => void): void
   /** the connection or the people changed */
   onChange(fn: () => void): () => void
   /** what presence adds after the selection (presence.ts sets it) */
@@ -114,6 +116,9 @@ export function wireLive(store: Store): Live {
       stopSharing(session, store)
       watched = null
       changed()
+    },
+    onSharing(fn: (on: boolean) => void): void {
+      session?.onSharing((on) => { if (!on) watched = null; watch(); changed(); fn(on) })
     },
     onChange(fn: () => void): () => void { listeners.add(fn); return () => listeners.delete(fn) },
     get where() { return where.fn },

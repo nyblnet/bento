@@ -121,10 +121,10 @@ for (const app of APPS) {
     // two tabs of one browser on one unshared file
     const A = app.open(file), B = app.open(file), other = app.open({ ...copy(file), collab: { ...copy(file).collab, room: 'wss://sync.bento.page/d/wother' } })
     const wire: any[] = []; for (const t of A.s.transports) t.send = (f: any) => { wire.push(copy(f)) }
-    const stopped = app.open(file); stopSharing(stopped.s, stopped.host); delete stopped.store.doc.collab.shared
+    const stopped = app.open(file); stopSharing(stopped.s, stopped.host); delete stopped.store.doc.collab.shared; await settle(5)
     A.s.enableSharing(); await startSharing(A.s, A.host); A.s.tellTabs?.(); close(A)
-    n = await dialled(() => { for (const f of wire.filter((f) => f.t === 'shared')) for (const o of [B, other, stopped]) o.s.onFrame(f); tryJoin(B); tryJoin(other); tryJoin(stopped) }, 1)
-    ok(n === 1 && B.store.doc.collab.on === true && !('shared' in B.store.doc.collab) && other.store.doc.collab.on === false && stopped.store.doc.collab.on === false, `shared in one tab: another tab of that file follows, another file and a stopped one do not (${n})`)
+    n = await dialled(() => { for (const f of wire.filter((f) => f.t === 'shared' || f.t === 'sharing')) for (const o of [B, other, stopped]) (o.s.onTabFrame ?? o.s.onFrame).call(o.s, f); tryJoin(B); tryJoin(other); tryJoin(stopped) }, 1)
+    ok(n === 1 && B.store.doc.collab.on === true && !('shared' in B.store.doc.collab) && other.store.doc.collab.on === false && stopped.store.doc.collab.on === true, `shared in one tab: other tabs of that file follow, one stopped before included; another file does not (${n})`)
     close(B)
   }
   {

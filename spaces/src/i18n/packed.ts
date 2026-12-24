@@ -941,6 +941,8 @@ export const PACKED: Record<string, ReadonlyArray<string | 0>> = {
   "Shadows": ["影","阴影","陰影","Sombras","Ombres","Schatten","Ombre","Sombras"],
   "Share": ["共有","共享","共用","Compartir","Partager","Teilen","Condividi","Compartilhar"],
   "Share a copy": ["コピーを共有","分享副本","分享副本","Compartir una copia","Partager une copie","Kopie teilen","Condividi una copia","Compartilhar uma cópia"],
+  "Sharing was started in another tab of this file": ["このファイルの別のタブで共有が開始されました","已在此文件的另一个标签页中开始共享","已在此檔案的另一個分頁中開始分享","Se empezó a compartir en otra pestaña de este archivo","Le partage a été lancé dans un autre onglet de ce fichier","Das Teilen wurde in einem anderen Tab dieser Datei gestartet","La condivisione è stata avviata in un’altra scheda di questo file","O compartilhamento foi iniciado em outra aba deste arquivo"],
+  "Sharing was stopped in another tab of this file": ["このファイルの別のタブで共有が停止されました","已在此文件的另一个标签页中停止共享","已在此檔案的另一個分頁中停止分享","Se dejó de compartir en otra pestaña de este archivo","Le partage a été arrêté dans un autre onglet de ce fichier","Das Teilen wurde in einem anderen Tab dieser Datei beendet","La condivisione è stata interrotta in un’altra scheda di questo file","O compartilhamento foi encerrado em outra aba deste arquivo"],
   "Shift-click": ["Shift + クリック","Shift + 点击","Shift + 點按","Mayús-clic","Maj-clic","Umschalt-Klick","Maiusc-clic","Shift-clique"],
   "Short bar": ["短い線","短横线","短橫線","Barra corta","Barre courte","Kurzer Balken","Barra corta","Barra curta"],
   "Short bar below": ["下に短い線","下方短横线","下方短橫線","Barra corta debajo","Barre courte dessous","Kurzer Balken darunter","Barra corta sotto","Barra curta abaixo"],

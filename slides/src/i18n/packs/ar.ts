@@ -882,6 +882,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "رُفض البث في وضع عدم الاتصال",
   "Broadcast ended": "انتهى البث",
   "Broadcast failed": "فشل البث",
+  "Sharing was stopped in another tab of this file": "أُوقفت المشاركة في علامة تبويب أخرى لهذا الملف",
+  "Sharing was started in another tab of this file": "بدأت المشاركة في علامة تبويب أخرى لهذا الملف",
   "Connecting — press the button again to cancel": "جارٍ الاتصال… اضغط الزر مرة أخرى للإلغاء",
   "The broadcast did not start: no connection. Try again.": "لم يبدأ البث: لا يوجد اتصال. حاول مرة أخرى.",
   "Hide slide": "إخفاء الشريحة",

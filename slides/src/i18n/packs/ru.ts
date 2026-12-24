@@ -874,6 +874,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Трансляция отклонена в автономном режиме",
   "Broadcast ended": "Трансляция завершена",
   "Broadcast failed": "Трансляция не удалась",
+  "Sharing was stopped in another tab of this file": "Общий доступ остановлен в другой вкладке этого файла",
+  "Sharing was started in another tab of this file": "Общий доступ включён в другой вкладке этого файла",
   "Connecting — press the button again to cancel": "Подключение… Нажмите кнопку ещё раз, чтобы отменить",
   "The broadcast did not start: no connection. Try again.": "Трансляция не началась: нет соединения. Попробуйте ещё раз.",
   "Hide slide": "Скрыть слайд",

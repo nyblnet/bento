@@ -875,6 +875,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "השידור נדחה במצב לא מקוון",
   "Broadcast ended": "השידור הסתיים",
   "Broadcast failed": "השידור נכשל",
+  "Sharing was stopped in another tab of this file": "השיתוף הופסק בכרטיסייה אחרת של הקובץ הזה",
+  "Sharing was started in another tab of this file": "השיתוף הופעל בכרטיסייה אחרת של הקובץ הזה",
   "Connecting — press the button again to cancel": "מתחבר… לחצו שוב על הכפתור לביטול",
   "The broadcast did not start: no connection. Try again.": "השידור לא התחיל: אין חיבור. נסו שוב.",
   "Hide slide": "הסתרת שקופית",

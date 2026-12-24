@@ -212,6 +212,11 @@ export function initCollab(store: Store, editor: Editor): void {
   }
 
   let known = new Map(session.peers().map(p => [p.actor, p.name]));
+  session.onSharing((on) => {
+    wireOnlineStatus();
+    renderPanel();
+    toast(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'));
+  });
   session.onPeers(() => {
     repaint();
     const now = new Map(session.peers().map(p => [p.actor, p.name]));
@@ -505,7 +510,7 @@ export function initCollab(store: Store, editor: Editor): void {
       peers: () => session.peers(),
       flush: () => session.flush(),
       transports: () => session.transportKinds,
-      share: () => { void goLive(); return store.doc.collab; },
+      share: () => { void goLive().then(() => session.tellTabs()); return store.doc.collab; },
       unshare: () => stopSharing(session, hostStore(store)),
       online: () => onlineTransport()?.status ?? 'off',
     };

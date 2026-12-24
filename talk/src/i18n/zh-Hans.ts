@@ -480,6 +480,8 @@ export const zhHans: Catalog = {
   "Start live session": "开始实时会话",
   "Stop sharing": "停止共享",
   "Stopped sharing": "已停止共享",
+  "Sharing was stopped in another tab of this file": "已在此文件的另一个标签页中停止共享",
+  "Sharing was started in another tab of this file": "已在此文件的另一个标签页中开始共享",
   "Talk JSON": "对话 JSON",
   "Talk JSON copied": "已复制对话 JSON",
   "Talk replaced": "对话已替换",

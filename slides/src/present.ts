@@ -812,6 +812,7 @@ export function startPresentation(
   let showOn = false        // presenter: live
   let showWait = 0          // presenter: the start still connecting (0 = none)
   let showFailed = false    // presenter: the last start found no connection
+  let showStopped = false   // presenter: sharing was stopped in another tab
   let showStarts = 0
   let showLock = false      // presenter: the audience is held on my slide
   let showCount = 0         // presenter: audience sockets, coarse
@@ -903,7 +904,8 @@ export function startPresentation(
     const said = d.querySelector<HTMLElement>('.sv-bcast-said')
     if (said) {
       said.textContent = showWait ? t('Connecting — press the button again to cancel')
-        : showFailed ? t('The broadcast did not start: no connection. Try again.') : ''
+        : showFailed ? t('The broadcast did not start: no connection. Try again.')
+          : showStopped ? t('Sharing was stopped in another tab of this file') : ''
     }
     const lockBtn = nav('lock')
     if (lockBtn) {
@@ -953,6 +955,7 @@ export function startPresentation(
   const toggleShow = async () => {
     if (!bc?.presenter) return
     showFailed = false
+    showStopped = false
     if (showWait) { await stopShow(); return }
     if (showOn) {
       await stopShow()
@@ -978,8 +981,11 @@ export function startPresentation(
     } catch (err) {
       if (showWait !== mine) return // cancelled
       showWait = 0
-      showFailed = (err as { code?: string }).code === 'no-connection'
+      const { code } = err as { code?: string }
+      showFailed = code === 'no-connection'
+      showStopped = code === 'cancelled' // not here: that returned above
       updateSpeakerControls()
+      if (showStopped) return
       console.error('[bento-broadcast] go live failed', err)
       flashPresentMsg(t('Broadcast failed'))
     }
@@ -1604,6 +1610,11 @@ export function startPresentation(
     unShow = bc.onShow((e) => {
       if (e.t === 'count') { showCount = e.n; updateSpeakerControls(); return }
       if (e.t === 'checkpoint') return // the session re-sends the audsnap itself
+      if (e.t === 'stopped') {
+        showOn = false; showLock = false; showCount = 0; showStopped = true
+        updateSpeakerControls()
+        return
+      }
       if (e.t === 'closed') {
         if (!bc.audience) return
         if (e.code === 4001) { follow.applyLock(false); updateFollowChip(); showCard(t('The show has ended — this copy stays a working deck')) }

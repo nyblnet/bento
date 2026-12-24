@@ -480,6 +480,8 @@ export const ja: Catalog = {
   "Start live session": "ライブセッションを開始",
   "Stop sharing": "共有を停止",
   "Stopped sharing": "共有を停止しました",
+  "Sharing was stopped in another tab of this file": "このファイルの別のタブで共有が停止されました",
+  "Sharing was started in another tab of this file": "このファイルの別のタブで共有が開始されました",
   "Talk JSON": "トークの JSON",
   "Talk JSON copied": "トークの JSON をコピーしました",
   "Talk replaced": "トークを置き換えました",

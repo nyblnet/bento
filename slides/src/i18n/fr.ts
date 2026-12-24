@@ -746,6 +746,8 @@ export const fr: Catalog = {
   "Broadcast refused in offline mode": "Diffusion refusée en mode hors ligne",
   "Broadcast ended": "Diffusion terminée",
   "Broadcast failed": "Échec de la diffusion",
+  "Sharing was stopped in another tab of this file": "Le partage a été arrêté dans un autre onglet de ce fichier",
+  "Sharing was started in another tab of this file": "Le partage a été lancé dans un autre onglet de ce fichier",
   "Connecting — press the button again to cancel": "Connexion… Appuyez de nouveau sur le bouton pour annuler",
   "The broadcast did not start: no connection. Try again.": "La diffusion n’a pas démarré : pas de connexion. Réessayez.",
   "Hide slide": "Masquer la diapositive",

@@ -480,6 +480,8 @@ export const de: Catalog = {
   "Start live session": "Live-Sitzung starten",
   "Stop sharing": "Freigabe beenden",
   "Stopped sharing": "Teilen beendet",
+  "Sharing was stopped in another tab of this file": "Das Teilen wurde in einem anderen Tab dieser Datei beendet",
+  "Sharing was started in another tab of this file": "Das Teilen wurde in einem anderen Tab dieser Datei gestartet",
   "Talk JSON": "JSON der Unterhaltung",
   "Talk JSON copied": "JSON der Unterhaltung kopiert",
   "Talk replaced": "Unterhaltung ersetzt",

@@ -480,6 +480,8 @@ export const es: Catalog = {
   "Start live session": "Iniciar sesión en vivo",
   "Stop sharing": "Dejar de compartir",
   "Stopped sharing": "Has dejado de compartir",
+  "Sharing was stopped in another tab of this file": "Se dejó de compartir en otra pestaña de este archivo",
+  "Sharing was started in another tab of this file": "Se empezó a compartir en otra pestaña de este archivo",
   "Talk JSON": "JSON de la conversación",
   "Talk JSON copied": "JSON de la conversación copiado",
   "Talk replaced": "Conversación reemplazada",

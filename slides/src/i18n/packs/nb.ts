@@ -876,6 +876,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Kringkasting avvist i frakoblet modus",
   "Broadcast ended": "Kringkastingen er avsluttet",
   "Broadcast failed": "Kringkastingen mislyktes",
+  "Sharing was stopped in another tab of this file": "Delingen ble stoppet i en annen fane av denne filen",
+  "Sharing was started in another tab of this file": "Delingen ble startet i en annen fane av denne filen",
   "Connecting — press the button again to cancel": "Kobler til … Trykk på knappen igjen for å avbryte",
   "The broadcast did not start: no connection. Try again.": "Kringkastingen startet ikke: ingen tilkobling. Prøv igjen.",
   "Hide slide": "Skjul lysbilde",

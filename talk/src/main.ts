@@ -202,17 +202,16 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   // credentials at creation switched off (`on: false, shared: false`), and a
   // file joins the relay on opening only when they are on. "Start live
   // session" is what switches this talk on, after which every copy joins on
-  // open. `armed` is that switch as this tab knows it, and disarm() (below, run
-  // before every write) writes a talk that is not live with `on: false`.
-  let armed = !!doc.collab && doc.collab.on !== false
+  // open. `collab.on` is the ONE switch, never kept in a flag beside it: another
+  // tab of this talk turns it on and off too (the session's onSharing).
   // disarm() runs before EVERY write of this talk, so it is also where expired
   // messages leave the document first (disappear.ts; set once the store is up)
   let sweep = (): void => {}
-  const disarm = (): void => { sweep(); if (!armed && store.doc.collab) store.doc.collab.on = false }
+  const disarm = (): void => { sweep() }
 
   const tryJoin = (): void => {
     if (!session || offlineEnabled()) return
-    if (armed && sharingOn(store) && session.shareEligible() && !onlineTransport()) joinFromDoc(session, store)
+    if (sharingOn(store) && session.shareEligible() && !onlineTransport()) joinFromDoc(session, store)
     watchTransport()
   }
   let watched: unknown = null
@@ -380,9 +379,9 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     startLive: () => {
       if (!session) return
       if (offlineEnabled()) { view.status(t('Offline mode is on in this browser.')); return }
-      armed = true
       session.enableSharing()
       void startSharing(session, store).then(() => {
+        session.tellTabs()
         watchTransport()
         view.refreshLive()
         view.status(t('Live — send someone an invite copy to bring them in'))
@@ -391,12 +390,11 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     stopLive: () => {
       if (!session) return
       stopSharing(session, store)
-      armed = false
       watched = null
       view.refreshLive()
       view.status(t('Stopped sharing'))
     },
-    canInvite: () => !!session && armed && isOwner(store.doc) && sharingOn(store),
+    canInvite: () => !!session && isOwner(store.doc) && sharingOn(store),
     peers,
     typing: (channelId) => session?.setEditing(channelId),
     nameChanged: () => store.emit('view'), // a presence event: peers see the new name
@@ -436,6 +434,12 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
 
   if (session) {
     let here = 0
+    session.onSharing((on) => {
+      if (on) tryJoin()
+      else watched = null
+      view.refreshLive()
+      view.status(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'))
+    })
     session.onPeers(() => {
       view.refreshLive()
       const n = session.peers().length
@@ -456,7 +460,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   // agent: identityAgent() has one pinned caller, slides' People panel
   // (scripts/test-identity.ts), so talk asks none until that is ruled on, and a
   // proven identity reads "couldn't check", never a ✓ (vouch.ts).
-  attachPeople({ session, store, liveState, agent: null, repaint: () => view.refreshLive(), joinsOnOpen: armed })
+  attachPeople({ session, store, liveState, agent: null, repaint: () => view.refreshLive(), joinsOnOpen: sharingOn(store) })
 
   // A private talk is ANOTHER talk, made and written from here; this one is
   // not touched (privateui.ts).

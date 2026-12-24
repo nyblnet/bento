@@ -873,6 +873,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Çevrimdışı modda yayın reddedildi",
   "Broadcast ended": "Yayın sona erdi",
   "Broadcast failed": "Yayın başarısız oldu",
+  "Sharing was stopped in another tab of this file": "Paylaşım bu dosyanın başka bir sekmesinde durduruldu",
+  "Sharing was started in another tab of this file": "Paylaşım bu dosyanın başka bir sekmesinde başlatıldı",
   "Connecting — press the button again to cancel": "Bağlanıyor… İptal etmek için düğmeye yeniden basın",
   "The broadcast did not start: no connection. Try again.": "Yayın başlamadı: bağlantı yok. Yeniden deneyin.",
   "Hide slide": "Slaytı gizle",

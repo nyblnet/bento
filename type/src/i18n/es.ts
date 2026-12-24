@@ -438,6 +438,8 @@ export const es: Catalog = {
   "View-only copy…": "Copia de solo lectura…",
   "Go live": "Iniciar sesión en directo",
   "Stop sharing": "Dejar de compartir",
+  "Sharing was stopped in another tab of this file": "Se dejó de compartir en otra pestaña de este archivo",
+  "Sharing was started in another tab of this file": "Se empezó a compartir en otra pestaña de este archivo",
   "Reset access…": "Restablecer acceso…",
   "Saves a copy to send. Whoever opens it edits this document live with you; you stay the owner and can remove them from the People list.": "Guarda una copia para enviar. Quien la abra editará este documento en directo contigo; tú sigues siendo el propietario y puedes quitarle el acceso desde la lista de personas.",
   "A live viewer: follows every edit as it happens but can never change the document.": "Un lector en directo: sigue cada edición en el momento, pero nunca puede cambiar el documento.",

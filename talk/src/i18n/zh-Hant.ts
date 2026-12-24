@@ -480,6 +480,8 @@ export const zhHant: Catalog = {
   "Start live session": "開始即時工作階段",
   "Stop sharing": "停止共用",
   "Stopped sharing": "已停止分享",
+  "Sharing was stopped in another tab of this file": "已在此檔案的另一個分頁中停止分享",
+  "Sharing was started in another tab of this file": "已在此檔案的另一個分頁中開始分享",
   "Talk JSON": "對話 JSON",
   "Talk JSON copied": "已複製對話 JSON",
   "Talk replaced": "對話已取代",

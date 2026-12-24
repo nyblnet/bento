@@ -236,6 +236,8 @@ export const zhHans: Catalog = {
   "Stop sharing": "停止共享",
   "This copy goes offline. The others carry on.": "此副本将离线。其他人可以继续。",
   "Stopped sharing": "已停止共享",
+  "Sharing was stopped in another tab of this file": "已在此文件的另一个标签页中停止共享",
+  "Sharing was started in another tab of this file": "已在此文件的另一个标签页中开始共享",
   "Share this drawing": "共享此绘图",
   "What they do": "行为",
   "A team as a tree: who leads, and who reports to whom.": "以树状呈现团队：谁来领导，谁向谁汇报。",
