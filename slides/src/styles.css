@@ -876,6 +876,67 @@ body.ed-scrubbing, body.ed-scrubbing * { cursor: ew-resize; }
 .ed-notes-grip { position: absolute; inset-inline: 0; top: -3px; height: 6px; cursor: ns-resize; touch-action: none; z-index: 5; transition: background .12s ease .08s; }
 .ed-notes-grip:hover, body.ed-row-resizing .ed-notes-grip { background: color-mix(in srgb, var(--blue) 45%, transparent); }
 .ed-notespane.closed .ed-notes-grip { display: none; }
+/* ————— FIND AND REPLACE (editor/findbar.ts) — ⌘F, ⌥⌘F / Ctrl+H ——————————————
+   A card floating at the top inline-end of the canvas, in the zoom pill's
+   surface, hairline and shadow. Logical insets keep it on the end side in
+   RTL; at a phone's width the toggles wrap under the query rather than
+   pushing the bar off the canvas. Matches on the slide are painted with the
+   CSS Custom Highlight API over the canvas's own text nodes (no markup is
+   added to the slide); the current one wears the accent. */
+.ed-find {
+  position: absolute; top: 8px; inset-inline-end: 16px; z-index: 11;
+  display: flex; flex-direction: column; gap: 6px;
+  width: 380px; max-width: calc(100% - 32px); padding: 6px;
+  background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 6px 20px rgb(20 30 45 / 0.14);
+  animation: var(--ed-pop-in);
+}
+.ed-find[hidden], .ed-find [hidden] { display: none; }
+.ed-find-row { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.ed-find-field { position: relative; flex: 1 1 140px; min-width: 0; display: flex; }
+.ed-find-q { flex: 1; min-width: 0; height: 28px; }
+/* the replacement keeps a usable width: below it, the buttons wrap under it */
+.ed-find-r { flex: 1 1 150px; min-width: 0; height: 28px; }
+.ed-find-tools { flex: none; display: flex; align-items: center; gap: inherit; margin-inline-start: auto; }
+.ed-find-q { padding-inline-end: 76px; }
+.ed-find-miss .ed-find-q:not(:focus-visible) { border-color: var(--danger); }
+.ed-find-count {
+  position: absolute; inset-inline-end: 8px; top: 50%; transform: translateY(-50%);
+  max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
+  font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--muted);
+}
+.ed-find-miss .ed-find-count { color: var(--danger); }
+.ed-find-opts { display: flex; gap: 2px; }
+.ed-find-btn {
+  flex: none; display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 4px;
+  font: 600 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-2);
+  background: transparent; border: 1px solid transparent; border-radius: 6px; cursor: pointer;
+}
+.ed-find-btn:hover:not(:disabled) { background: var(--chrome-2); }
+.ed-find-btn:disabled { opacity: .4; cursor: default; }
+.ed-find-btn:focus-visible, .ed-find .ed-btn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -1px; }
+.ed-find-opt[aria-pressed='true'] {
+  color: var(--accent-ink);
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+.ed-find-expand svg { transition: transform .15s ease; }
+.ed-find-expand[aria-expanded='true'] svg { transform: rotate(90deg); }
+:root[dir='rtl'] .ed-find-expand svg { transform: scaleX(-1); }
+:root[dir='rtl'] .ed-find-expand[aria-expanded='true'] svg { transform: rotate(90deg); }
+/* the Replace row lines up under the query, past the chevron */
+.ed-find-rrow { gap: 4px; padding-inline-start: 30px; }
+.ed-find-rrow .ed-btn { padding: 4px 9px; height: 28px; font-size: 12.5px; border-color: var(--line); }
+.ed-find-rrow .ed-btn:disabled { opacity: .45; cursor: default; background: transparent; }
+.ed-find-where { padding-inline: 32px 4px; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .ed-find { animation: none; } .ed-find-expand svg { transition: none; } }
+::highlight(bento-find) { background-color: color-mix(in srgb, var(--accent) 32%, transparent); }
+::highlight(bento-find-current) { background-color: var(--accent); color: var(--accent-on); }
+/* a hit in the speaker notes: the pane says where to look */
+.ed-notespane.ed-find-flash { animation: ed-find-flash .7s ease; }
+@keyframes ed-find-flash { 0%, 60% { box-shadow: inset 0 0 0 2px var(--accent); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
+@media (prefers-reduced-motion: reduce) { .ed-notespane.ed-find-flash { animation: none; outline: 2px solid var(--accent); outline-offset: -2px; } }
 /* The pane's one control (notespane.ts): a round toggle at the head of the
    bottom-end cluster, [notes] [Slideshow] [zoom], wearing the pills' surface,
    hairline and shadow at their height. It stays put whether the pane is open
@@ -920,6 +981,27 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
 }
 .ed-hint code { font-size: 10.5px; word-break: break-all; }
 .ed-morph-warn { color: #C0392B; background: rgba(192, 57, 43, 0.08); }
+
+/* File ▸ Replace fonts… (editor/fontswap.ts): one row per family */
+.ed-fontswap-card { width: min(560px, 100%); }
+/* the LIST scrolls, inside the card: the kernel body shrinks (min-height:0)
+   but does not clip, so a long list would spill under the actions row */
+.ed-fontswap-card .ed-fontswap { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.ed-fontswap-list { display: flex; flex-direction: column; gap: 2px; }
+.ed-fontswap-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.ed-fontswap-row:last-child { border-bottom: 0; }
+.ed-fontswap-info { flex: 1 1 220px; min-width: 0; }
+.ed-fontswap-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ed-fontswap-sample { font-size: 19px; line-height: 1.3; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ed-fontswap-meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.ed-fontswap-chip { flex: none; font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--chrome-2); color: var(--ink-2); }
+.ed-fontswap-not-embedded { background: var(--danger-tint); color: var(--danger); cursor: help; }
+.ed-fontswap-controls { display: flex; flex-direction: column; align-items: stretch; gap: 6px; flex: 0 0 210px; }
+.ed-fontswap-select { width: 100%; min-height: 30px; }
+.ed-fontswap-quick { font-size: 11.5px; justify-content: center; border-color: var(--line); }
+.ed-fontswap-cancel { border-color: var(--line); }
+.ed-fontswap-card .ed-btn-primary:disabled { opacity: 0.4; cursor: default; }
+@media (max-width: 480px) { .ed-fontswap-controls { flex-basis: 100%; } }
 
 .ed-btn-update {
   background: #FF9E8A !important;
@@ -1091,6 +1173,16 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
 .ed-about-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ed-about-actions .ed-btn { max-width: 100%; }
 .ed-about-json { width: 100%; font: 11px/1.4 ui-monospace, Menlo, monospace; }
+/* Slides from outline (outlinedialog.ts): the kernel card sizes to its
+   content, so the field states its own width — a 20-column textarea is no
+   place to paste notes. Monospace: indentation is grammar here. */
+.ed-outline-text {
+  display: block;
+  width: min(520px, calc(100vw - 92px));
+  min-height: 220px;
+  font: 12.5px/1.5 ui-monospace, Menlo, monospace;
+}
+.ed-outline .ed-hint { margin: 10px 0 0; }
 .ed-about-fine {
   font-size: 10.5px;
   line-height: 1.5;
@@ -1262,6 +1354,7 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
 
 /* --- live viewer (read-only collaborator) -------------------------------- */
 .ed-reader .ed-insert { display: none; }        /* no add-content tools */
+.ed-reader .ed-theme-gallery-btn { display: none; } /* a panel built before reader mode began */
 .ed-reader .moveable-control-box { display: none !important; }  /* no resize/move handles */
 .ed-reader-banner {
   position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 60;
@@ -1599,6 +1692,112 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
   box-shadow: 0 0 0 2px #fff;
 }
 
+/* slide status + assignee chip (editor/slidestatus.ts) — bottom-left, leaving
+   the bottom-right corner to the comment badge. UI tokens only, never the
+   deck's theme: it is chrome laid over a picture of the slide. */
+.ed-thumb-status {
+  position: absolute;
+  bottom: 5px;
+  inset-inline-start: 5px;
+  z-index: 2;
+  max-width: calc(100% - 26px);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px 1px 6px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  background: var(--chip);
+  color: var(--ink-2);
+  box-shadow: 0 0 0 1px var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.ed-thumb-state .ed-thumb-status { font-size: 9px; line-height: 14px; padding: 0 5px; }
+.ed-status-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.ed-status-label { flex: none; }
+/* a word a newer build (or a crafted file) wrote may be long: it gives way to the name */
+.ed-thumb-status[data-status="other"] .ed-status-label { flex: 0 1 auto; min-width: 0; max-width: 8em; overflow: hidden; text-overflow: ellipsis; }
+.ed-status-sep { flex: none; color: var(--muted); }
+.ed-status-owner {
+  flex: 0 1 auto;
+  min-width: 2.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.ed-thumb-status[data-status="review"] .ed-status-dot { background: var(--accent); }
+.ed-thumb-status[data-status="done"] .ed-status-dot { background: var(--blue); }
+.ed-thumb-status[data-status="done"] .ed-status-label::after { content: ' ✓'; }
+.ed-thumb-status[data-status="other"] .ed-status-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+/* the menu rows' dots, same colours */
+.ed-status-ico { fill: var(--muted); }
+.ed-status-ico[data-status="none"] { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.ed-status-ico[data-status="review"] { fill: var(--accent); }
+.ed-status-ico[data-status="done"] { fill: var(--blue); }
+/* the status rows of the slide menu: dot, label, a tick on the current value */
+.ed-ctxmenu-item[data-cmd^="slide-status-"] { justify-content: flex-start; gap: 9px; }
+.ed-ctxmenu-item[data-cmd^="slide-status-"] .ed-ctxmenu-icon { display: inline-flex; flex: none; }
+.ed-ctxmenu-item[data-cmd^="slide-status-"][aria-checked="true"]::after { content: '✓'; margin-inline-start: auto; color: var(--muted); }
+/* the assign dialog */
+dialog.ed-assign {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 18px 50px rgb(15 23 36 / 0.3);
+  padding: 20px;
+  width: min(360px, calc(100vw - 32px));
+  font-size: 13px;
+  font-family: inherit;
+  background: var(--surface);
+  color: var(--ink);
+}
+dialog.ed-assign::backdrop { background: rgb(15 23 36 / 0.38); }
+dialog.ed-assign h2 { font-size: 15px; margin: 0 0 10px; }
+dialog.ed-assign label { display: block; font-weight: 600; color: var(--ink-2); }
+dialog.ed-assign input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--field-line);
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+}
+.ed-assign-names { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.ed-assign-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--chrome);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ed-assign-name:hover { border-color: var(--field-line-hot); }
+.ed-assign-name[aria-pressed="true"] { border-color: var(--accent); }
+dialog.ed-assign .ed-dialog-actions button { color: var(--ink); border-color: var(--line); }
+dialog.ed-assign .ed-dialog-actions button.ed-primary { color: #0D1B2E; }
+dialog.ed-assign .ed-assign-clear { margin-inline-end: auto; }
+
 /* layout picker — popover over the New-slide button */
 .ed-layoutpick {
   position: fixed;
@@ -1608,7 +1807,7 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
   border-radius: 12px;
   box-shadow: 0 12px 32px rgb(15 23 36 / 0.18);
   padding: 12px 14px;
-  max-width: 420px;
+  max-width: min(420px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
   overflow-y: auto;
 }
@@ -1667,6 +1866,157 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
   display: none;
 }
 .ed-layoutpick-item:hover .ed-layoutpick-del { display: block; }
+/* "Suggested for this slide": the same tiles, as buttons (keyboard reachable) */
+.ed-suggest-item { font: inherit; background: none; color: inherit; }
+.ed-suggest-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 420px) {
+  .ed-layoutpick-grid { grid-template-columns: repeat(2, auto); }
+}
+
+/* theme gallery (editor/themegallery.ts): the current slide in every theme,
+   a click restyles the deck. Tiles follow the page-size tiles' states. */
+.ed-themes-card { width: min(640px, 100%); }
+.ed-themes { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ed-themes-intro { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.ed-themes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+  max-height: min(60vh, 560px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px;
+}
+.ed-theme-tile {
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+  inline-size: 100%; min-width: 0; padding: 6px;
+  font: inherit; color: var(--ink); text-align: start;
+  background-color: var(--field); border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.ed-theme-tile:hover { background-color: var(--chrome-2); border-color: var(--accent); }
+.ed-theme-tile:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.ed-theme-tile[aria-pressed='true'] { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.ed-theme-thumb {
+  position: relative; overflow: hidden; align-self: center;
+  border-radius: 4px; box-shadow: 0 0 0 1px var(--line);
+  pointer-events: none;
+}
+.ed-theme-thumb > * { position: absolute; inset-block-start: 0; left: 0; }
+.ed-theme-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.ed-theme-name { font-size: 12px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-theme-swatches { display: flex; flex: none; }
+.ed-theme-swatches > span {
+  inline-size: 11px; block-size: 11px; border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--line);
+  margin-inline-start: -3px;
+}
+.ed-theme-swatches > span:first-child { margin-inline-start: 0; }
+/* the live preview: hovering (or arrowing to) a tile draws the current slide
+   in that theme on the canvas (canvas.showThemePreview), so the card docks
+   at the inline end over a clear scrim on a wide screen, and on a phone the
+   sheet stops short of the slide's top */
+@media (min-width: 701px) {
+  /* one column of tiles, about as wide as the properties panel it covers,
+     so the whole canvas stays in view */
+  .bkd-overlay.ed-themes-live { justify-content: flex-end; align-items: stretch; padding: 12px; }
+  .ed-themes-live .ed-themes-card { width: 228px; max-height: 100%; padding: 16px 14px; display: flex; flex-direction: column; }
+  .ed-themes-live .ed-themes { min-height: 0; flex: 1 1 auto; }
+  .ed-themes-live .ed-themes-intro { font-size: 12px; }
+  .ed-themes-live .ed-themes-grid { grid-template-columns: minmax(0, 1fr); max-height: none; flex: 1 1 auto; min-height: 0; }
+}
+@media (max-width: 700px) {
+  /* the slide sits mid-screen: a sheet this tall leaves most of it in view */
+  .ed-themes-live .ed-themes-card { max-height: 42vh; display: flex; flex-direction: column; }
+  .ed-themes-live .ed-themes-intro { display: none; }
+  .ed-themes-live .ed-themes { min-height: 0; flex: 1 1 auto; }
+  .ed-themes-live .ed-themes-grid { max-height: none; flex: 1 1 auto; min-height: 0; }
+}
+.bkd-overlay.ed-themes-live { background: transparent; }
+.ed-theme-preview { position: absolute; inset-block-start: 0; left: 0; overflow: hidden; pointer-events: none; }
+.ed-theme-previewing .moveable-control-box { visibility: hidden; }
+
+/* Insert ▸ Diagram — popover of live previews (editor/diagrampicker.ts).
+   Body-mounted and fixed: the topbar's z-index is a ceiling (hard-won #9).
+   Its max-height is set from the bar's bottom when it opens. */
+.ed-diagrampick {
+  position: fixed;
+  z-index: 200;
+  box-sizing: border-box;
+  width: min(420px, calc(100vw - 16px));
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(15 23 36 / 0.18);
+  padding: 12px 14px 14px;
+  overflow: auto;
+}
+.ed-diagrampick-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 2px 10px;
+}
+.ed-diagrampick-title { font-size: 13px; font-weight: 700; }
+.ed-diagrampick-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ed-diagrampick-count input { width: 44px; text-align: center; }
+.ed-diagrampick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.ed-diagrampick-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 4px 6px;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.12s ease;
+}
+.ed-diagrampick-item:hover { border-color: var(--accent); }
+.ed-diagrampick-item:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; border-color: var(--accent); }
+.ed-diagrampick-thumb { max-width: 100%; overflow: hidden; border-radius: 4px; line-height: 0; box-shadow: 0 0 0 1px var(--line); }
+.ed-diagrampick-thumb .bento-thumb-surface { max-width: 100%; }
+/* the item count this kind draws (each kind clamps the field to its range) */
+.ed-diagrampick-n {
+  position: absolute;
+  inset-block-start: -7px;
+  inset-inline-end: -7px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: center;
+}
+.ed-diagrampick-name {
+  max-width: 100%;
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* slide-insertion gaps between sidebar thumbnails */
 .ed-insertgap {
@@ -3859,6 +4209,80 @@ input.ed-toggle { width: 16px; height: 16px; accent-color: #5E7699; cursor: poin
 .ed-a11y-badge.is-fail { color: var(--danger); }
 .ed-a11y-alt { width: 100%; }
 
+/* Check accessibility (editor/a11ycheck.ts): a pane over the canvas's top
+   inline-end corner, not a modal — the canvas keeps its clicks and keys.
+   Logical insets, so it sits on the other side in RTL. Bottom-capped clear of
+   the zoom and Slideshow cluster; a phone gets it as a bottom sheet. */
+.ed-a11y-pane {
+  position: absolute; z-index: 15;
+  inset-block-start: 12px; inset-inline-end: 12px;
+  width: 320px; max-width: calc(100% - 24px);
+  max-height: min(70vh, calc(100% - 84px));
+  display: flex; flex-direction: column;
+  background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(15 23 36 / 0.18);
+  font-size: 13px;
+}
+:root[data-theme="dark"] .ed-a11y-pane { box-shadow: 0 12px 32px rgb(0 0 0 / 0.5); }
+/* moved aside: a row selected something under the pane (a11ycheck.ts dodge) */
+.ed-a11y-pane.is-alt { inset-inline-end: auto; inset-inline-start: 12px; }
+/* the find bar has the same corner: the pane drops below it, however tall it
+   is just now (findbar.ts keeps --find-h: a hit adds a row, a narrow canvas
+   wraps the buttons) */
+.ed-canvas-wrap:has(> .ed-find:not([hidden])) > .ed-a11y-pane { inset-block-start: calc(16px + var(--find-h, 42px)); max-height: min(70vh, calc(100% - 88px - var(--find-h, 42px))); }
+.ed-a11y-head { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 14px; padding-inline: 14px 6px; border-block-end: 1px solid var(--line); flex: none; }
+.ed-a11y-head h2 { font-size: 13px; font-weight: 700; margin: 0; flex: 1 1 auto; min-width: 0; }
+.ed-a11y-count { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ed-a11y-x { padding: 4px; color: var(--muted); }
+.ed-a11y-x svg { width: 16px; height: 16px; }
+.ed-a11y-list, .ed-a11y-list ul { list-style: none; margin: 0; padding: 0; }
+.ed-a11y-list { overflow-y: auto; padding: 4px 0 8px; }
+.ed-a11y-none { margin: 0; padding: 18px 14px; color: var(--muted); text-align: center; }
+.ed-a11y-group + .ed-a11y-group { border-block-start: 1px solid var(--line); margin-block-start: 4px; padding-block-start: 4px; }
+.ed-a11y-slide {
+  display: block; width: 100%; text-align: start; font: inherit; font-size: 11px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+  background: none; border: 0; padding: 6px 14px 4px; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ed-a11y-group.is-current > .ed-a11y-slide { color: var(--accent-ink); }
+.ed-a11y-slide:hover { color: var(--ink); }
+.ed-a11y-row { display: grid; grid-template-columns: 8px 1fr; column-gap: 8px; align-items: start; padding: 2px 8px 2px 14px; padding-inline: 14px 8px; }
+.ed-a11y-row.is-current { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.ed-a11y-dot { width: 8px; height: 8px; border-radius: 50%; margin-block-start: 11px; }
+.ed-a11y-dot.is-err { background: var(--danger); }
+.ed-a11y-dot.is-warn { background: var(--accent); }
+.ed-a11y-dot.is-tip { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.ed-a11y-go {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0;
+  font: inherit; color: var(--ink); text-align: start; background: none; border: 0;
+  border-radius: 6px; padding: 6px 6px; cursor: pointer;
+}
+.ed-a11y-go:hover { background: var(--chrome-2); }
+.ed-a11y-msg { line-height: 1.35; }
+.ed-a11y-what { font-size: 11.5px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-a11y-fixes { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px; padding: 0 0 6px 6px; padding-inline: 6px 0; }
+.ed-a11y-fix {
+  font: inherit; font-size: 12px; color: var(--ink-2); background: var(--surface);
+  border: 1px solid var(--field-line); border-radius: 6px; padding: 3px 8px; cursor: pointer;
+}
+.ed-a11y-fix:hover { border-color: var(--field-line-hot); background: var(--chrome-2); }
+.ed-a11y-slide:focus-visible, .ed-a11y-go:focus-visible, .ed-a11y-fix:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+@media (max-width: 700px) {
+  .ed-a11y-pane {
+    inset-block-start: auto; inset-block-end: 0; inset-inline: 0;
+    width: auto; max-width: none; max-height: 50%;
+    border-radius: 12px 12px 0 0; border-block-end: 0;
+  }
+  .ed-a11y-pane.is-alt {
+    inset-block-start: 0; inset-block-end: auto; inset-inline: 0;
+    border-radius: 0 0 12px 12px; border-block-end: 1px solid var(--line); border-block-start: 0;
+  }
+  /* the find bar is up there: the sheet stays at the foot */
+  .ed-canvas-wrap:has(> .ed-find:not([hidden])) > .ed-a11y-pane.ed-a11y-pane { inset-block-start: auto; inset-block-end: 0; max-height: 50%; }
+}
+
 /* --- morph: one truth, a usable picker, a toast that can act --- */
 .ed-morph-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ed-morph-use, .ed-morph-play { height: 26px; padding: 0 10px; }
@@ -4085,3 +4509,8 @@ body.ed-row-resizing .ed-notespane-text, body.ed-row-resizing .ed-notespane { tr
   .ed-keys-cat { flex: none; }
   .ed-keys-list { padding: 4px 16px 16px; }
 }
+
+/* Text ▸ Shrink text on overflow (inspector/autofit.ts): what the fit did, and
+   a warning tint when even the smallest size leaves text past the box */
+.ed-props .ed-autofit-status { margin: 2px 0 6px; padding: 6px 10px; }
+.ed-props .ed-autofit-over { color: #B4532A; background: rgba(214, 120, 60, 0.12); }

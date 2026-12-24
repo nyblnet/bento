@@ -84,6 +84,7 @@ export function privateTalk(spec: PrivateSpec, fallbackTitle = 'Private talk'): 
   const now = spec.now ?? Date.now()
   const doc = emptyDoc(oneLine(spec.title, MAX_TITLE) || oneLine(fallbackTitle, MAX_TITLE))
   doc.collab = { ...spec.creds, on: true }
+  delete doc.collab.shared // minted as `false`, "nobody has shared this yet"
   const general = doc.channels.find((c) => c.id === GENERAL)!
   general.messages = spec.note.map((text, i) => ({
     id: `m-private-${i + 1}`, by: STARTER_AUTHOR, name: 'bento/talk', at: now + i, text,

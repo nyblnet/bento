@@ -48,8 +48,8 @@ main.collab = { v: 2, room: 'wMAINROOM', key: 'MAINREADKEY-0123', owner: 'MAINOW
 ;(main as TalkDoc & { mystery?: string }).mystery = 'MAIN-UNKNOWN-FIELD'
 const before = JSON.stringify(main)
 
-const creds = { v: 2, room: 'wPRIVROOM', key: 'PRIVREADKEY-4567', owner: 'PRIVOWNERPUB', ownerPriv: 'PRIVOWNERPRIV', on: false, role: 'writer' as const }
-// (`on: false` on purpose: whatever the credentials say, a private talk is born live)
+const creds = { v: 2, room: 'wPRIVROOM', key: 'PRIVREADKEY-4567', owner: 'PRIVOWNERPUB', ownerPriv: 'PRIVOWNERPRIV', on: false, shared: false as const, role: 'writer' as const }
+// (as the kernel mints them, switched off: a private talk is born live all the same)
 const NOTE = ['This is a private talk with Ben.', 'To bring someone in, send them the invite copy.']
 const priv = privateTalk({ title: privateTitle('Ana', 'Ben', 'Private talk'), creds, note: NOTE, author: ANA, first: 'hi Ben, just us', now: 100 })
 const invite = { pub: 'PRIVINVPUB', priv: 'PRIVINVPRIV', role: 'writer' as const, sig: 'PRIVOWNERSIG' }
@@ -72,7 +72,7 @@ const inv = privateInvite(priv, invite)
     'the owner copy holds the credentials it was minted with, and is the owner')
   ok(priv.collab?.room !== main.collab!.room && priv.collab?.key !== main.collab!.key && priv.collab?.owner !== main.collab!.owner,
     'which are not the open talk\'s room, read key or owner')
-  ok(priv.collab?.on === true, 'it is born live: it exists to be shared with the person it is for')
+  ok(priv.collab?.on === true && !('shared' in priv.collab) && !('shared' in inv!.collab!), 'it is born live: it exists to be shared with the person it is for, and neither file says that nobody shared it')
   ok(!!inv && inv.collab?.room === priv.collab!.room && inv.collab.key === priv.collab!.key && inv.collab.invite?.priv === 'PRIVINVPRIV' && !inv.collab.ownerPriv,
     'the invite copy: the private room and read key, an invite, no owner key')
   ok(!!inv && copyCanWrite(inv.collab) && !isOwner(inv) && inv.collab?.on === true, 'and it can write, is not the owner, and joins on open')

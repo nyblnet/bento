@@ -199,13 +199,11 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   const session = frozen || sealed ? null : new SyncSession(store)
 
   // A TALK GOES LIVE ONLY WHEN ITS HOLDER SAYS SO. The kernel mints sharing
-  // credentials at creation with `on: true`, and a saved file that carries
-  // them joins the relay on its next open. For a deck that is the point; for a
-  // messenger it would mean a talk nobody ever shared dialling out the first
-  // time its saved file is reopened. So a talk that has never been live is
-  // written with `on: false` (disarm, below, run before every write), and
-  // "Start live session" is what arms it — after which every copy joins on
-  // open, because then the file really did arrive shared.
+  // credentials at creation switched off (`on: false, shared: false`), and a
+  // file joins the relay on opening only when they are on. "Start live
+  // session" is what switches this talk on, after which every copy joins on
+  // open. `armed` is that switch as this tab knows it, and disarm() (below, run
+  // before every write) writes a talk that is not live with `on: false`.
   let armed = !!doc.collab && doc.collab.on !== false
   // disarm() runs before EVERY write of this talk, so it is also where expired
   // messages leave the document first (disappear.ts; set once the store is up)

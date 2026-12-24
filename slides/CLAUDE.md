@@ -36,6 +36,24 @@ anim, charts, i18n, sync), shared by every app.
   stroke attr is what morphs tween), and the renderer draws lines horizontally
   across the element box (vertical lines = rotation), keep 96px side margins
   (x ≤ 1184 for right-most content).
+- `src/decktemplates.ts` + `src/editor/templategallery.ts` — "New from
+  template…": six starter decks as compact data (layout + role + md), built on
+  demand at the deck's size (`buildTemplate`): `expandDoc` on the template's
+  own `tpl-*` layouts (the built-ins re-coloured through `themeRefs`, element
+  ids kept, plus the title's `lt-panel`), unfilled placeholders pruned (not the
+  image slot), `resolveThemeRefs`, fresh slide ids. No DOM: every text takes
+  its slot's height. Use template = `parseDocInputReport(…, { live })` +
+  `replaceDoc` (identity, title, meta, present kept); Add its slides =
+  `insertSlides` after the current unit, then refs re-derived on the new
+  slides only and the ink-baked chart axes/table rules re-inked
+  (`inkForDeck`); the LAST inserted slide becomes current, so a second Add
+  never splits the first block. Content stays English (DECISIONS 2026-12-21).
+  Accessible as shipped: chart `alt` from the data (`chartAlt`), a title slot
+  on the template Quote layout (`lq-title`), kicker before title in paint
+  order, every text ≥ WCAG contrast — an alpha-carrying built-in literal is
+  written opaque, or `resolveThemeRefs` keeps its alpha on the shade. Rigs:
+  `test-slides-templates.ts` (gate, validate, fixed point, ids, fonts, a11y) and
+  `-browser.mjs` (measured overflow on every template, undo, read-only).
 - `src/save.ts` — the self-save trick: clone the document at boot (`capturePristine`),
   swap the `#bento-doc` data block, re-serialize. JSON is `<`-escaped (`\u003c`) so it can
   never contain `</script>`. File System Access API first, download fallback.
@@ -214,14 +232,13 @@ anim, charts, i18n, sync), shared by every app.
   self-update keep writing encrypted (save.ts serializeAuto/serializeDocInto
   are THE encryption-aware paths; serializeFile stays plain for tooling).
   Splice contract intact: the envelope is still plaintext JSON in the block.
-  mintCollab now mints on:true (decks are eligible to be live from creation)
-  — BUT auto-connect-on-open is gated by SyncSession.shareEligible():
-  connect only if the doc ARRIVED carrying collab (a saved/shared file) OR
-  the user opted in this session (saved, or "Start live session" →
-  enableSharing()). A never-saved starter/template stays dormant so the
-  anonymous bento.page/slides demo and template tire-kickers never phone
-  home (v0.9.1 fix — v0.9.0 connected every visitor). "Stop sharing" opts
-  out; Offline mode hard-blocks regardless.
+  mintCollab mints switched OFF (`on: false, shared: false`): saving is not
+  sharing, and only startSharing switches a deck on, BEFORE a copy to send is
+  written (every share action calls goLive() first). A file joins on open only
+  if `collab.on` is not false AND SyncSession.shareEligible(): the doc ARRIVED
+  carrying collab, or the user shared it this session (enableSharing()). Decks
+  saved by v0.9.1–v1.3.2 were minted on:true and still join, shared or not:
+  they cannot be told apart, so nothing guesses. "Stop sharing" opts out; Offline mode hard-blocks regardless.
 - `src/update.ts` — signed self-update: checks a release manifest at LAUNCH
   by default (localStorage 'bento-auto-check'='off' disables; toggle in
   Preferences (⚙, ⌘,); found updates badge the topbar sync button) and on demand via
@@ -333,11 +350,33 @@ anim, charts, i18n, sync), shared by every app.
   `path` shapes) with groups — interactivity = linked state slides + morph (filters,
   era sequences), hover = focus-group, motion = fx.loop. Opaque `svg` elements are
   the fallback for geography/static artwork only.
+- **Icon library (Insert ▸ Icon)**: `iconlib.ts` (pure) + `editor/iconpicker.ts`.
+  ~290 Lucide icons vendored as path data by `scripts/build-slides-iconlib.mjs`
+  from the EXACT-pinned `lucide-static` (never hand-edit `iconlib.generated.ts`;
+  its NOTICE/licence checks fail loudly). An icon is an ordinary `path` shape
+  (accent 1 by `themeRefs`, `strokeCap`/`strokeJoin` round — applied in
+  render.ts `strokeEnds` because kernel shapeSvg predates them), made compound
+  by a lone trailing moveto so Moveable's box, not the line/bezier editors,
+  takes it. The picker's card stops every keydown (the canvas listens on
+  document/window). Guards: test-slides-iconlib.ts / -browser.mjs.
 - **Interactive states**: `Slide.stateOf` marks a slide as a hidden variant of another
   slide — skipped by linear navigation (← returns to parent, → continues past it),
   reached by element `link`s, morphing when ids are shared. Authoring: select an
   element → "＋ New state linked from this element" in the Presenting panel. States
   live adjacent to their parent and render nested in the sidebar.
+- **Slide sorter and sections** (`editor/sorter.ts`, `editor/sectionsui.ts`, pure
+  `sections.ts`): G opens a grid over `.ed-centre`. Its tiles are PARENTS only
+  (a state is never a tile) and every move goes through `planMove`, which keeps
+  units contiguous and labels on parents. `Slide.section` on a parent starts a
+  section (docs/DECISIONS.md 2026-12-21). The sorter shares the editor's
+  `thumbSel` and current slide, takes its own keys in the CAPTURE phase, and is
+  deliberately NOT in `MODAL`, so ⌘Z/⌘S/⌘K/F5 still reach the editor. It
+  keeps its own copy of `MODAL` (plus `.ed-cmdk`) — keep the two in step. A
+  find chord (⌘F, ⌥⌘F, Ctrl+H) closes the sorter onto the current slide and
+  passes through: the find bar lives in the canvas wrap the sorter hides. Each
+  action is one `store.commit`; a structural commit clears `thumbSel`, so every
+  action reselects by id afterwards (`reselect`). Collapsed sections stay in the
+  sidebar DOM (`.ed-sec-collapsed`), so index-based thumb queries still hold.
 - **Layouts**: `doc.layouts` (Slide-shaped templates) + built-ins in model.ts.
   Instantiating KEEPS element ids — slides from the same layout share ids, so
   their chrome morphs across transitions (and re-apply-by-lineage stays
@@ -348,6 +387,74 @@ anim, charts, i18n, sync), shared by every app.
   then by `role` (title/subtitle/body/kicker — Role select in the element
   panel); layout supplies frame+typography, content rides along; layout-owned
   leftovers are dropped UNLESS they are text someone wrote; user extras stay.
+- **Slides from outline** (`outline.ts`, pure; `editor/outlinedialog.ts`):
+  Markdown / a PowerPoint outline → compact slides (`layout` + `role` + `md`)
+  → expandDocWithStats → `wearTheme` → sanitizeSlide, so ids are the layouts'
+  own and the slides morph, and they wear the DECK's theme (bg1/tx1/accent1
+  bound as themeRefs, bg2/tx2 on the section divider, the theme's faces), not
+  the built-ins' white / #1E2A3A / system face. Fit is measured BEFORE the one `'slides'` commit (fonts.ready
+  raced 1.5 s) with measure.ts — the instrument validate()'s `text-overflow`
+  uses: shrink 8% steps to a floor, then split the body onto continuation
+  slides; a title still too long is cut with `…` (full text to the notes).
+  The split measures only prefixes that COULD fit (a box holds at most
+  h / (size × lineHeight) lines), around the last part's length first —
+  measuring every prefix of the remainder was cubic (800 bullets froze the
+  tab 93 s). Keep html under the gate's 64 KB (it drops the field whole):
+  bodies are built in 8 000-character parts. compact.ts's layOut stacks
+  TEXT donors only — code/table/image blocks must bypass it, and do: rich
+  blocks (fences, `$$` maths, pipe tables, data: pictures) are placed by
+  outline.ts `placeBlock` with fixed `ol-*` ids, one per slide, fitted by
+  `fitRich` (both axes; before fitSlides) and interned inside the one commit;
+  a linked picture is never fetched (its link goes to the notes); a data
+  picture must decode (`decodes`) before it is a block — one unreadable asset
+  makes kernel offloadPass throw on every edit. A paste makes slides only after a click in the
+  slide list (`inSlideList`: the thumbnails are not focusable) and only when
+  `looksLikeOutline` says so; on the canvas the same text is a text box.
+  Every built-in colour is a literal AND a theme ref (greys are `tx1 /a`, the
+  ink at an alpha — model.ts `GREY`); pass `paletteOf(doc)` as
+  `builtinLayouts(size, palette)`'s second argument to get the deck's colours
+  (the picker and Start from scratch do; compact.ts still passes none, and the
+  boot derive resolves them).
+- **Themes** (`src/themes.ts`, dialog `editor/themegallery.ts`): twelve built-in
+  themes; `applyTheme` restyles the deck in ONE commit — legacy layout literals
+  bound on their own ids, exact-match adoption of OPAQUE palette colours (role
+  ordered; only on a deck `galleryStyled` says no theme has styled yet — on a
+  styled deck an unbound colour matching the palette is the author's), theme
+  fields, charts still on the old chart palette, heading/body
+  faces (role title/quote or ≥ 5.5% of the height is a heading), settle, then
+  a legibility rescue for text the restyle made unreadable (copies via
+  `over`). Polarity: a deck whose slides sit on `tx1` takes the pair swapped.
+  Twice is once on every deck (a repeat click is no commit); A → B → A is A
+  unless B rescued text, which keeps its readable colour. A tile's preview
+  (`previewDoc`) IS the click on a copy of the whole deck — polarity and
+  copies' mains are the whole deck's call, never one slide's. No format
+  fields (docs/DECISIONS.md 2026-12-21). The gallery (DOM) adds, inside the
+  same commit and on each tile's preview, `fitAfterRestyle`: text that fitted
+  and overflows after the face swap shrinks (measure.ts, ≤ 30%). The dialog
+  runs ⌘Z / ⇧⌘Z / ⌘Y on the store itself and stops them: the editor's undo
+  command waits while a `.bkd-overlay` is up.
+  **Backdrops (part 2)**: four themes lay up to three locked, full-bleed
+  shapes at the BOTTOM of every slide on the page slot (tx1 on an inverted
+  deck) or bg2 — ids `theme-backdrop`, `-glow`, `-motif` with
+  `role:'backdrop'` (model.ts `BACKDROP_IDS`/`isBackdrop`) are RESERVED and
+  theme-owned: a swap replaces or removes them (an author who unlocks and
+  edits one loses that on the next theme), a manual slide background ends in
+  `redressSlide` (drops or re-lays them), every reorder in `backdropFirst`
+  ("back" is just above them: the base is opaque), `layoutElementIds`
+  counts them so an undressed `applyLayout` drops
+  them rather than paint them over content (pass layouts through
+  `dressLayouts` to carry them), and page-size edits call `fitBackdrops`. A backdrop theme also keeps ONE
+  layout in `doc.layouts` (`BACKDROP_LAYOUT_ID`, `keepBackdropLayout`) holding
+  every backdrop id: builds released before backdrops drop only elements whose
+  id some layout holds, and would otherwise lift the opaque backdrop over the
+  content on Apply layout. The picker hides it; never remove it as unused.
+  Not `slide.background`: a ref flattens a gradient string to one hex.
+  **The hover preview is DOM-only** (`canvas.showThemePreview` over the
+  surface, fed a `previewDoc` copy): never commit, touch or mutate
+  `store.doc` on that path — `Store.foldLocal` folds any unannounced in-place
+  mutation into the previous undo step, so a "harmless" write leaks into undo
+  and sync.
+  Rigs: test-slides-themes.ts, test-slides-themes-browser.mjs.
 - **Comments**: `Slide.comments` threads (author/at/text/replies/resolved) —
   saved in the file, editor-only (canvas markers + thread popover via
   editor/comments.ts; never in present/print). Anchors: element id, POINT
@@ -359,6 +466,12 @@ anim, charts, i18n, sync), shared by every app.
   capture (a comment on scenery means the spot). While armed, hover previews the pending anchor (amber outline on elements, pin+coords elsewhere); fresh markers pulse. `window.bento.comments()`
   returns the flat typed-anchor list — the entry point for AI agents
   processing flagged issues in a deck.
+- **Slide status / assignee**: `Slide.status` (a word; draft/review/done offered)
+  and `Slide.owner` (a name). Rules in `src/slidestatus.ts`, UI in
+  `editor/slidestatus.ts` (thumb chip via MutationObserver + 'doc', thumb menu
+  rows, assign dialog, ⌘K). Editor-only like comments: stripped by audience.ts
+  and Save as template; never derived or auto-written (collab). Rigs:
+  test-slides-status.ts, test-slides-status-browser.mjs.
 - **Hover content is in-slide, not states**: `showOnHover` sets + slide
   `hover:'reveal'` (with a default set) swap content on pointer-over. Editor previews
   one set at a time. Rule of thumb: click → state slide; hover → reveal set.
@@ -408,6 +521,10 @@ anim, charts, i18n, sync), shared by every app.
   "Sync from parent" (id-lineage merge — generators must emit deterministic
   element ids for it and for cross-state morphs); slide deletion cascades states
   and clears inbound links after confirm; `[`/`]` collapse the side panels.
+- **Replace fonts** — `src/fontswap.ts` (DOM-free: `fontsInDeck`, `swapFirst`,
+  `replaceFonts`, `embeddedTarget`) + `src/editor/fontswap.ts` (the dialog, File
+  ▸ Replace fonts… / ⌘K). One commit; bound literals follow their token, '' boxes
+  keep inheriting, no chaining. Rules in docs/DECISIONS.md 2026-12-21.
 - **Keys are commands**: every keyed editor action is one entry in the
   `commands` list (editor.ts; the type, `dispatch`, `titleFor` and the ⌘K
   palette live in editor/commands.ts). keydown dispatches through it in list
@@ -415,11 +532,55 @@ anim, charts, i18n, sync), shared by every app.
   menu's hints and the ? sheet's one-command rows read their keys from it.
   ⌘C, Delete/Backspace, the arrows and Esc stay hand-coded in the keydown
   handler because they branch on canvas state.
+- **Find and replace** (⌘F, ⌥⌘F / Ctrl+H): the search is `findreplace.ts`
+  (DOM-free, `scripts/test-slides-find.ts`), the bar `editor/findbar.ts`.
+  canvas.ts stops keydown at a contenteditable, so ⌘F while a box or cell is
+  being edited is taken by a window CAPTURE listener scoped to
+  `.ed-stage-scale [contenteditable]` only; everywhere else the `find`
+  commands (inField) dispatch it. ⌘G is Find next only inside the bar (it is
+  Group on the canvas). Fields and formulas are protected spans, comments are
+  find-only, Replace all is one commit. Canvas highlights use the CSS Custom
+  Highlight API over the canvas's own text nodes, skipped for a box whose
+  html holds a field or a formula (its rendered text differs).
 - **Panel accordion**: every `.ed-section` header is retrofitted into a
   collapsible group after each rebuild (panels.applyAccordion) — open state
   persisted per title in localStorage; Presenting/Interactivity/Layout
   default closed. Add new panel content under a section header and the
   accordion picks it up automatically.
+- **Check accessibility**: `src/a11y.ts` (pure rules, `checkDeck`; node rig
+  test-slides-a11y.ts) + `editor/a11ycheck.ts` (the non-modal pane, fixes as
+  one commit each; Add alt text reveals the inspector's `.ed-a11y-alt` by DOM,
+  so keep `.ed-tabs [role=tab]` first = Format and the section header/body
+  pair). `alt: ""` = reviewed-decorative, absent = unreviewed (DECISIONS
+  2026-12-21). Reading order is XY-cut, judged against BOTH readings
+  (gutters first: cards, columns; bands first: label/value grids) and the
+  nearer one kept — gutters-only flagged every row-major grid and Fix order
+  then broke its label/value pairs. Fix order only moves units whose painted
+  boxes do not touch — boxes grown by shadow/blur/stroke AND by entrance
+  travel and ken-burns zoom; a motion-path element touches everything — and
+  keeps entrance sequences, so the slide draws the same. The pane blurs its
+  own focus on any press outside it (the canvas takes no focus, and the pane
+  keeps keys typed in it), and numbers slides with `a11y.ts slideNumber`,
+  the sidebar's rule. `editor/srannounce.ts` is the editor's polite live
+  region (slide + selection).
+- `src/diagrams.ts` + `src/editor/diagrampicker.ts` — Insert ▸ Diagram (also
+  ⌘K "Add a diagram…"): nine SmartArt-style kinds generated as ORDINARY shapes,
+  text and connectors. **A diagram is a group, not a type**: every member shares
+  `groupId` = a `dg-…` base (model.uid) and a `groupName`; member ids are
+  `${base}-n{i}` node, `-t{i}` label, `-c{i}` connector, `-p{i}` extra panel,
+  `-axis`. Same base + one more item keeps every id, and n{i}/t{i} survive a
+  change of kind, so a regenerated copy morphs (no UI regenerates yet: insert
+  always mints a new base). Colours are palette refs whose literal is exactly
+  `resolveRef` (no alpha colours — Venn circles and column panels use element
+  opacity, and ink is judged on the composite), so derive() after an insert is
+  a fixed point; sizes scale by slide AREA (portrait text stays readable) and
+  the rig checks five slide shapes for node overlap; connectors
+  are routed before return. Labels are emitted in READING order (diagrams.ts
+  `readingOrder`, an XY-cut: bands top-first, then gutters start-side, RTL
+  mirrored), not index order — layer order is what a screen reader reads, and
+  the a11y checker's order rule flagged cycles/timelines; ids stay t{i}. One store.commit per insert. The
+  picker is body-mounted (hard-won #9/#10); previews use `dgprev-` ids (hard-won #3).
+  Rigs: `test-slides-diagrams.ts` (rules), `-browser.mjs` (the real flow).
 - `src/sync/` — **bento-sync live collaboration** (design: docs/collab-design.md).
   `crdt.ts` is the engine (pure data, runs in node too): element node
   identity is the COMPOSITE `slideId U+001F elementId` (elKey) — bare ids
@@ -455,8 +616,8 @@ anim, charts, i18n, sync), shared by every app.
   only with the CRDT state it was earned with). Credentials are minted AT
   CREATION (session.attach → mintCollab: RANDOM room id, never docId —
   re-share/fork rooms can't collide and the relay learns nothing), dormant
-  until `collab.on` (absent = true for v0.8.0 files); "Rotate keys" is
-  revocation. The saved FILE is the capability: opening a copy auto-joins
+  while `collab.on` is false (absent = true for v0.8.0 files); "Rotate keys" is
+  revocation. The FILE is the capability, once the deck is shared: opening a copy auto-joins
   (editor.connectSync joinIfShared). Saves stamp `doc.collab.sync`
   (SyncStateJSON via session.stampInto) so a copy edited OFFLINE rejoins as
   a true fork: restored regs defend its edits, relay replay vv-dedups, and
@@ -750,6 +911,12 @@ anim, charts, i18n, sync), shared by every app.
   save writes the document on ONE line and, when it has pictures, `"assets":`
   LAST on its OWN line (kernel `docText`), so an agent can stop before the
   base64 — the Tooling note says so. No assets = exactly JSON.stringify(doc).
+
+- **Shrink text on overflow (`autofit`, 2026-12-21)**: autofit.ts writes the
+  fitted size into `fontSize` inside the user's own step, never from a
+  remote or undo/redo event (`Store.announcingLocal`), and renderers must
+  never read `autofit`, so older builds draw the fitted size. Guards:
+  scripts/test-slides-autofit.ts and test-slides-autofit-browser.mjs.
 
 ## Commands
 

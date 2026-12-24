@@ -392,8 +392,9 @@ standalone document forever. Full design and threat model:
 |---|---|---|
 | `room` | `string` | Relay WebSocket URL. Room id is **random** — never derived from `docId`. Signed-scheme rooms start `w`; legacy rooms start `r`. |
 | `key` | `string` | base64url AES-GCM room key — the **read** capability. Travels in every copy. |
-| `on?` | `boolean` | Gates auto-join. Absent = `true` (v0.8.0 files only carried `collab` while actively shared). |
-| `sync?` | `SyncStateJSON` | CRDT state (registers / liveness / text) stamped at save on shared documents. Lets an offline-edited copy rejoin as a true fork and merge two-way. Never transmitted as ops. |
+| `on?` | `boolean` | Gates auto-join. `false` in a new document until someone shares it. Absent = `true` (v0.8.0 files only carried `collab` while actively shared). Files from before 2026-12 carry `true` whether or not anyone shared them. |
+| `shared?` | `false` | Present, and `false`, from creation until someone shares the document; then removed. With `on: false` it means *never shared*. `on: false` without it means sharing was stopped. |
+| `sync?` | `SyncStateJSON` | CRDT state (registers / liveness / text) stamped at save, on documents that are shared or were never shared (not on one whose sharing was stopped; bento/talk only on shared ones). Lets an offline-edited copy rejoin as a true fork and merge two-way. Never transmitted as ops. |
 | `writerPub?` | `string` | ECDSA P-256 public key (raw SPKI, base64url) — the **write** capability's public half. Travels in every copy; the relay verifies authorship against it. |
 | `writerPriv?` | `string` | ECDSA private key (PKCS#8, base64url). Travels **only** in writer copies. A read-only copy is a writer copy with this stripped. |
 | `role?` | `'writer' \| 'reader'` | `'reader'` = a live viewer: receives updates, never sends. |
