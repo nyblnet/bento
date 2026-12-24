@@ -191,6 +191,35 @@ try {
     await ctx.close()
   })
 
+  await part('rows put in at two places in one step, taken back, and made again', async () => {
+    const list = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [[`A${i + 1}`, { v: `row ${i + 1}` }], [`B${i + 1}`, { v: (i + 1) * 10 }]]).flat())
+    const [A, B, ctx] = await pair([{ id: 'g', name: 'List', kind: 'canvas', cells: { ...list, D1: { f: '=SUM(B1:B8)' } } }])
+    await A.bringToFront()
+    await A.locator('[data-rowhead="1"]').click(); await A.locator('[data-rowhead="4"]').click({ modifiers: ['ControlOrMeta'] }); await A.locator('[data-rowhead="4"]').click({ button: 'right' }); await A.locator('.dx-pop [data-a="row-above"]').click()
+    const names = (p) => Promise.all(Array.from({ length: 10 }, (_, i) => held(p, `A${i + 1}`))), end = ['row 1', null, 'row 2', 'row 3', 'row 4', null, 'row 5', 'row 6', 'row 7', 'row 8']
+    await until(A, 'A10', 'row 8')
+    eq([await names(A), await cell(A, 'D1').innerText()], [end, '360'], 'put in above both')
+    await A.keyboard.press('ControlOrMeta+z'); await until(A, 'A8', 'row 8')
+    eq([(await names(A)).slice(0, 8), await cell(A, 'D1').innerText()], [end.filter(Boolean), '360'], 'taken back')
+    await A.keyboard.press('ControlOrMeta+Shift+z'); await until(A, 'A10', 'row 8')
+    eq([await names(A), await cell(A, 'D1').innerText(), await same(A, B)], [end, '360', true], 'and made again: no row twice, the total as before, and the other window the same')
+    await ctx.close()
+  })
+
+  await part('a tab deleted while the other window types in it', async () => {
+    const [A, B, ctx] = await pair(book())
+    await B.evaluate(() => { const s = window.__sync, f = s.onFrame; window.__late = []; s.onFrame = (...x) => window.__late.push(x); window.__hear = () => { s.onFrame = f; for (const x of window.__late) f.apply(s, x) } }) // Bob hears nothing for now
+    await A.bringToFront(); await A.locator('.dx-tab', { hasText: 'Budget' }).first().click({ button: 'right' }); await A.locator('.dx-tab-menu').getByText('Delete', { exact: true }).click(); await A.waitForTimeout(200)
+    await B.bringToFront(); await cell(B, 'C4').click(); await B.keyboard.type('typed meanwhile', { delay: 10 }); await B.keyboard.press('Enter'); await B.waitForTimeout(150)
+    await B.evaluate(() => window.__hear()); await B.waitForTimeout(200)
+    const tabs = (p) => p.evaluate(() => window.bento.doc.sheets.map((s) => s.id))
+    eq([await tabs(A), await tabs(B)], [['o'], ['o']], 'it is gone in both')
+    await A.bringToFront(); await A.keyboard.press('ControlOrMeta+z'); await A.waitForTimeout(300)
+    eq([await tabs(A), await tabs(B)], [['g', 'o'], ['g', 'o']], 'undoing that shows it again in both')
+    eq([await held(A, 'C4'), await held(B, 'C4'), await tabs(A), await same(A, B)], ['typed meanwhile', 'typed meanwhile', ['g', 'o'], true], 'with what was typed')
+    await ctx.close()
+  })
+
   await part('a file nobody shares: delete, undo, save, open, delete again', async () => {
     const ctx = await context(), p = await open(ctx, write(book()))
     await cell(p, 'E1').click(); await p.keyboard.type('x'); await p.keyboard.press('Enter')
