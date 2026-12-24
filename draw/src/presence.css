@@ -1,0 +1,42 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   Other people in a live drawing (presence.ts): drawn inside the canvas's
+   transformed world, in page coordinates. `--iz` is 1 / zoom, so what must
+   keep its size on screen (a pointer, a name, a ring's line) is scaled by it.
+   A person's colour is `--peer`, made from their actor id, never their frame. */
+
+.d-peers { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 2147483000; }
+.d-peer-ring {
+  position: absolute; box-sizing: border-box; pointer-events: none;
+  outline: calc(2px * var(--iz, 1)) solid var(--peer, #5b8def);
+  outline-offset: calc(3px * var(--iz, 1));
+  border-radius: calc(3px * var(--iz, 1));
+}
+/* a block element: a transform on an inline one moves nothing */
+.d-peer {
+  position: absolute; display: block; width: 0; height: 0; pointer-events: none;
+  transform: scale(var(--iz, 1)); transform-origin: 0 0;
+  transition: left 0.15s linear, top 0.15s linear;
+}
+.d-peer > svg { position: absolute; left: -1px; top: -1px; overflow: visible; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.25)); }
+.d-peer > svg path { fill: var(--peer, #5b8def); stroke: #fff; stroke-width: 1.4; stroke-linejoin: round; }
+.d-peer-name {
+  position: absolute; left: 13px; top: 17px; max-width: 180px;
+  padding: 1px 7px; border-radius: 9px;
+  background: var(--peer, #5b8def); color: #fff;
+  font: 600 11px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+@media (prefers-reduced-motion: reduce) { .d-peer { transition: none; } }
+
+/* "Following Ana", over the canvas */
+.d-follow {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6;
+  display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px);
+  padding: 4px 4px 4px 12px; border-radius: 999px;
+  background: var(--chrome); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--pop-shadow);
+  font-size: 12px; white-space: nowrap;
+}
+.d-follow[hidden] { display: none; }
+.d-follow > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
+.d-follow-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
