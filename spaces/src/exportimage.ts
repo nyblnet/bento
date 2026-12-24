@@ -102,6 +102,8 @@ class Defaults {
     this.frame = document.createElement('iframe')
     this.frame.setAttribute('data-bento-transient', '')
     this.frame.setAttribute('aria-hidden', 'true')
+    // measured from here, so of this origin; nothing in it may run
+    this.frame.setAttribute('sandbox', 'allow-same-origin')
     this.frame.tabIndex = -1
     this.frame.style.cssText = 'position:fixed;left:-100000px;top:0;width:800px;height:600px;border:0;visibility:hidden'
     document.body.appendChild(this.frame)
