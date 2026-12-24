@@ -271,6 +271,7 @@ const switchListeners = new Set<(offline: boolean) => void>()
 /** Told when the switch is turned, in this tab or another one: a connection hangs up
  *  and says so at once, and comes back when it is off again. Returns the unsubscribe. */
 export function onOfflineSwitch(fn: (offline: boolean) => void): () => void {
+  startNetGuard()
   switchListeners.add(fn)
   return () => { switchListeners.delete(fn) }
 }
