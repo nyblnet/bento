@@ -19519,6 +19519,468 @@ Follows 2026-11-20 ("Other apps stay on deflate until each is built and measured
   reading copy), with and without a password, opens from the LZMA shell.
 - **Hosts.** Nothing new to ship: the type is already in every host's allowlist, since slides (2026-11-21).
 
+## 2026-12-21 — bento/talk: a time a Date cannot hold is unknown, and kept as written (provisional, recommended; unreleased)
+
+- **The case.** A message's `at` and `edited`, a pin's `at` and a reaction's
+  time are the sending copy's numbers, and JSON carries any finite one. On
+  `1e300` the view threw (`toISOString`), so one peer or one hand-made file
+  stopped the channel from being drawn for everyone.
+- **One test, `timeOf` in talk/src/model.ts.** A finite number within ±8.64e15
+  ms is itself; anything else is 0, "unknown", which is what parseDoc already
+  makes of a time that is not a number. The view (talk/src/when.ts), search,
+  the pin list and the Markdown export all ask it. Unknown is shown as
+  "Unknown time", orders as the oldest, and exports under "No date".
+- **Nothing is rewritten.** parseDoc still repairs only non-numbers; a number
+  out of range stays in the file exactly as written (additivity), and a newer
+  build that gives such numbers a meaning loses nothing.
+- **The export now dates a time before 1970**, as the view does. It used to
+  call any time at or below 0 "No date"; the two now agree on which times are
+  known.
+## 2026-12-21 — bento/talk: attention signals are the reader's, and a sealed talk says nothing (provisional, recommended; unreleased)
+
+- **Nothing new in the file.** The tab title's count, the app badge, the
+  notification switch and Shift+Esc's "everything read" all come from, or
+  write, the read marks this browser keeps by `docId` (`talk/src/viewer.ts`).
+  The format does not change.
+- **The title follows Slack:** `(N) ` for unread messages that mention the
+  reader (muted channels included, as their sidebar badge is), `* ` for any
+  other unread in a channel not muted, nothing otherwise. Not Discord's
+  all-unread count: a number for every message in a busy talk is never zero
+  and soon ignored.
+- **Notifications are opt-in per talk and per browser**, asked for by the
+  click that turns them on and never before. Only a mention of the reader or
+  a reply to the reader's message, only while the tab is hidden, never from a
+  muted channel, and only for what arrived after the talk was opened (a
+  message its sender dates over 15 minutes back is history, not news). The
+  body is plain text (`md.ts plain`), one line, cut short.
+- **A sealed talk (`isBodySealed`) stays neutral everywhere this leaks**: the
+  title is `bento/talk`, no badge is set, and a notification says only "New
+  mention" / "New reply" under `bento/talk`. A notification leaves the page
+  for the system's history, lock screen and other devices, out of reach of
+  the password. Guarded by `scripts/test-talk-attention.ts` and section 18 of
+  `scripts/test-talk-browser.mjs`.
+## 2026-12-21 — bento/talk: saved items and reminders are the reader's; `#m=<id>` links to a message (provisional, recommended; unreleased)
+
+- **Saved items and reminders are viewer state**, like a read mark or a mute:
+  `localStorage` key `bento-talk-saved-<docId>`, `{ v: 1, items: { <message id>: { at, remind? } } }`,
+  message ids and times only, never text (so a sealed talk leaves nothing
+  readable there through it). Nothing is added to the document, so there is no
+  format change and no doc map. A reminder saves its message (Slack's "Later");
+  unsaving drops the reminder. A reminder fires only while the file is open, as
+  an in-page banner; one that came due while it was closed fires at the next
+  open. It is cleared in storage before it is shown, so a second tab of the talk
+  does not show it again. Nothing is surfaced outside the page.
+- **A saved message that is not in the talk is listed as deleted and is never
+  dropped by absence** (the rule of *a missing message is not a deleted one*);
+  the reader removes it.
+- **`#m=<id>` is the message-link fragment** of a talk file, and the only hash
+  talk reads. It is read strictly (`^#m=[A-Za-z0-9_-]{1,64}$`); a message
+  whose id falls outside that set gets no link. The link is only the fragment:
+  a file cannot know its address on another disk. Later features that put
+  state in the hash must not reuse `m=`.
+- **A locked copy draws no message controls** (unchanged), so the bookmark and
+  ⋯ are not offered there; its Saved list and links still work.
+- Guarded by `scripts/test-talk-saved.ts` and §18 of `scripts/test-talk-browser.mjs`.
+## 2026-12-21 — bento/talk: undo of a deleted message is the same message re-inserted (provisional, recommended; unreleased)
+
+- **Decision.** Deleting your own message in bento/talk deletes it at once, as before, and shows "Message
+  deleted · Undo" (8 s, paused while hovered or focused; ⌘Z / Ctrl+Z outside a field). Undo is a NEW local
+  change that re-inserts the SAME message (same id, same place, its files' bytes, its pin and every reaction key
+  it had). The sync engine already allows this: an insert stamped after a tombstone out-ranks it
+  (kernel/src/sync/crdt.ts "undo-of-delete is a fresh ins carrying the full node"), so every copy brings the
+  message back under its id and replies' `re`, the pin and the reactions resolve again. `talk/src/undo.ts`,
+  rows in `scripts/test-talk-undo.ts` (alone and on the engine) and section 18 of `scripts/test-talk-browser.mjs`.
+- **Refused: delay the delete (hide locally, commit when the toast expires).** Until then the message would still
+  be in the talk: in a save, in the recovery copy, at every other copy, and a crash or closed tab would keep a
+  message its author deleted. Re-posting under a NEW id was refused too: replies, the pin and the reactions name
+  the old id and would orphan. The cost of the chosen way is that other people see the message go and come back.
+- **No format change.** Nothing new is stored in the talk; what Undo needs is held in the tab's memory only,
+  never in the file or browser storage, and dropped with the toast.
+- **No "undo send".** A delayed send needs an outbox the save, recovery and live paths would all have to treat
+  as not-yet-the-talk; delete (now undoable) is how a sent message is taken back. Revisit with a design for that
+  outbox, not as a timer in the composer.
+## 2026-12-21 — bento/talk: a reaction is any one emoji (provisional, recommended; unreleased)
+
+- **The `reacts` key is unchanged**: `<message> <emoji> <person>`, one per key, merged per key (`DOC_MAPS`). What
+  changes is which emoji a copy writes: any ONE emoji grapheme, not only the six of `REACTIONS` (now the quick
+  row and the order drawn first). `isReactionEmoji` in `talk/src/model.ts` is the rule: ONE emoji written the
+  way Unicode's fully qualified form writes it (a pictograph, VS16 only on a text-default one, at most one skin
+  tone, tags only on 🏴 as a subdivision flag, ZWJ only between such pieces; a pair of regional indicators; a
+  keycap), one grapheme by `Intl.Segmenter` where there is one, at most 32 UTF-16 units. No space can enter a key
+  that way, so a reaction cannot forge another key, and no invisible tail (a spare VS16, a stray tag, a trailing
+  ZWJ) can make a key that draws like another and splits its chip. The rule is a pattern, so a browser with no
+  segmenter applies it too.
+- **20 different emoji a message**, checked by the copy that reacts, like the pin cap: a race can pass it by one.
+  Joining an emoji already there, and taking one's own back, is always allowed.
+- **Draw order is the quick row, then the earliest `at` of each other emoji, then the emoji's code units**, so
+  every copy draws the same row. A key whose emoji fails the rule is kept, never drawn.
+- **Older builds** (`reactionsOf` filtered to `REACTIONS`) show only the six and keep every other key through
+  load, sync and save; deleting the message drops them as before. Nothing to fold: the map is the same map.
+- **Frequently used emoji are the reader's** (browser storage by `docId`), never in the file. The emoji list
+  (`talk/src/emoji-data.ts`, gemoji's names, MIT) is checked in and bundled: nothing is fetched, no images, the
+  system's emoji font.
+## 2026-12-21 — bento/talk: polls, and votes as a map (provisional, recommended; unreleased)
+
+- **A poll is a typed field of its message**: `poll: { q, options, multi? }`,
+  2 to 10 options of at most 200 characters (rule 1 of `talk/src/model.ts`: a
+  richer message adds a field, never markup). The message's `text` is the
+  question as plain text, so a build without polls shows it.
+- **The options are fixed once posted.** A vote names an option by its INDEX,
+  so an option that changed or moved would move votes with it. An edit changes
+  `text` only; a poll whose question was edited shows the new text above the
+  card, and the export writes both.
+- **Votes are a doc-level map, `votes`**, one key per
+  `"<messageId> <optionIndex> <voterId>"` → when, exactly as `reacts` (rule 5).
+  As a field of the message (or one value) two people voting at the same
+  moment would lose one vote; as keys both survive. It is in `DOC_MAPS` and
+  `TALK_FIELDS`, so an older build writes a literal `votes.<key>` that
+  `foldDottedMapKeys` puts back (the pins precedent).
+- **A vote is a claim**, like a reaction: the voter id is whatever the copy
+  says, and anyone who can write the document can write any key. A poll is a
+  show of hands, never a ballot.
+- **Single choice is enforced by the voting copy**: a vote removes that
+  person's other keys for the poll. Two of one person's copies voting at once
+  can still leave two keys; the tally counts one, their latest (on equal
+  times, the lower option), so every copy counts the same. Pressing an option
+  acts on what the tally counts, not on which keys exist: the counted one is
+  taken back (all their keys go), any other becomes their only vote.
+- **Deleting the message drops its votes**, and so does deleting its channel;
+  a fresh talk carries none. A vote that races its poll's delete leaves a key
+  nothing counts, as a reaction does (not tidied, unlike a pin).
+- **What a peer wrote is read, never trusted**: a `poll` this build cannot read
+  whole (one option, a non-text one, more than 10) is not a poll and the
+  message shows its text; a vote key naming no option counts for nothing and
+  is kept. View-only and reading copies show results and cannot vote.
+
+Guarded by the POLLS rows of `scripts/test-talk-model.ts`, the votes rows of
+`scripts/test-talk-sync.ts` (with a not-a-map mutant and an older-shape copy),
+the poll rows of `scripts/test-talk-export.ts`, and section 18 of
+`scripts/test-talk-browser.mjs`.
+## 2026-12-21 — bento/talk: disappearing messages are deleted in the file (provisional, recommended; unreleased)
+
+- **Format (additive).** A channel gets optional `ttl` (ms) and `ttlSet`
+  (`{ ttl, by, at }`: the value the last change set, 0 for off; who, an
+  author id and a claim; when, their clock). The control writes off, 1, 7, 30
+  or 90 days; a reader obeys any finite value of at least a minute (a newer
+  build's choices) and reads a smaller or broken one as off, so a damaged
+  field cannot empty a channel. Off removes `ttl` and keeps `ttlSet`. They
+  are channel (parent-node) properties: the engine merges each as its own
+  register, already for every build, so no `DOC_MAPS` change.
+- **Who and when are ONE value.** The first shape had `ttlBy` and `ttlAt` as
+  fields of their own. Each is its own register, and the differ sends only
+  the fields that changed, so two people changing the setting at once could
+  leave the value from one and the name from the other ("Ben turned off…"
+  when Ana did; `scripts/test-talk-sync.ts` keeps that shape as a mutant).
+  `ttlSet` merges whole. It still races `ttl` itself, so the line names
+  someone only while `ttlSet.ttl` is the value in force (`ttlChange`), and
+  otherwise names nobody; the badge always shows the rule in force.
+- **Semantics: a retention rule over the document.** A message whose time plus
+  its channel's ttl is not in the future is deleted (`model.ts expire`), with
+  its reaction keys, its pin and the bytes of files no other message carries
+  (`dropUnusedAssets`). Not a view filter: the delete is an ordinary change.
+  It applies to what is already there: turning it on or shortening it deletes
+  older messages at once for everyone, and the dialog says how many first.
+  Signal's "only messages sent after the change" would need a per-message
+  ttl and would leave the file holding text its channel says has gone.
+- **When it runs.** On load, before the first paint; before every write, as
+  part of `disarm()` in main.ts, which already precedes ⌘S, the quiet save,
+  every copy kind, the update download, `serialize()` and `serializeAuto()`;
+  in `read()`, *Copy talk JSON* and the Markdown export; on the next task after
+  every change, local or remote; on a whole document swapped in (Replace from
+  JSON, `loadDoc`, a recovered snapshot) before the swap paints it; and once a
+  minute.
+- **The clock.** A message's time is its `at`, the sender's claim, never
+  `edited`: an edit restarting the clock would let anyone keep a message by
+  editing it, and the ttl is about when it was said. A message dated more than
+  `FUTURE_SLACK` (10 minutes) ahead of the reader runs from the reader's first
+  sight of it, kept in this browser by docId and never in the file, so a wrong
+  or hostile clock cannot keep it alive here (another reader keeps their own
+  first sight). Limits: a sender whose clock is behind sees its messages go
+  early; a reader whose clock is far ahead deletes early, for everyone. Each
+  copy's clock is trusted to be roughly right. A message whose `at` is not a
+  number (which only a peer's op can carry: `parseDoc` already reads it as 0)
+  is due at once, never kept forever.
+- **Sync and merge.** The engine's delete is a tombstone that beats a
+  concurrent edit, and a restored fork's snapshot does not revive it (rows in
+  `scripts/test-talk-sync.ts`, including a saved file merged by snapshot). What
+  the merge can still bring is a message posted offline with an old time and
+  never seen here, or a reaction made to a message while it expired elsewhere
+  (its own map key). So the rule re-runs after every remote merge, and that
+  run also drops reaction keys whose message the engine knows is deleted
+  (`danglingReacts`, the `messageGone` test pins use). The rig's mutant shows
+  the reaction surviving without the re-run.
+- **Copies that cannot write** (a reading copy, a view-only copy) apply the
+  rule in memory only: they show nothing expired and save nothing expired, and
+  send nothing. A newer build's file (frozen) is not touched.
+- **Known limit: an older build does not enforce it.** It keeps the fields
+  (additivity) and deletes nothing until a newer build opens the file or
+  merges with it. Documented in `talk/README.md`.
+## 2026-12-21 — bento/talk: importing another messenger's history (provisional, recommended; unreleased)
+
+- **What.** *⋯ → Import history…* and `window.bento.importHistory()` read a Slack export ZIP, a
+  DiscordChatExporter JSON, a WhatsApp chat (.txt or .zip) or a Telegram result.json (`talk/src/import.ts`, pure)
+  and add each source channel as a NEW talk channel. Existing channels are never touched.
+- **Format: one additive message field.** An imported message carries `imported: { from: 'slack' | 'discord' |
+  'whatsapp' | 'telegram' }`. It is a field of a message node, not a doc-level map, so `DOC_MAPS` and
+  `TALK_FIELDS` do not change, and an older build keeps it as an unknown key (PLATFORM §3). Nothing grants or
+  refuses on it: it only draws an "imported" badge.
+- **Authors: deterministic synthetic ids.** Each source person writes under `imp-` + a 14-character hash of
+  (source, scope, their id there), e.g. Slack team + user id. The same export imported twice names the same
+  people the same way, and an imported author can never equal a local `u…` id, so nothing imported is "yours" to
+  edit. `name` and `at` are what the export says. Like every author, it is a claim.
+- **Text stays text.** Slack markup is converted to the plain text it stands for (`<@U1>` → `@Name`,
+  `<url|label>` → `label (url)`, one-pass entity decode). Files are listed as `📎 name` lines. Nothing an export
+  names is ever fetched (`url_private`, CDN addresses).
+- **Bounds, each counted rather than silent:** talk's own ZIP reader (stored and deflate only; ZIP64 and
+  encryption refused; path-out names ignored), 64 MB unpacked counted while streaming, 50,000 entries, 500
+  channels and 100,000 messages per import (the oldest dropped), text cut at `MAX_TEXT`.
+- **Not while live.** One import is one local change. A live session sends a change as one relay frame (about
+  1 MB ceiling), and the kernel drops a refused change for the others, so the copies would diverge. Import is
+  refused while a live session is on, until the session can send a large change in parts (a kernel change, not
+  made here). The history starts read for the importing reader (viewer state, never in the file).
+## 2026-12-21 — bento/talk: the file preview, and messages in it are opt-in (provisional, recommended; unreleased)
+
+- **What.** bento/talk registers a static preview with the kernel (`talk/src/preview.ts` → `registerPreview`),
+  under every rule slides set: shell furniture, not document data; script-free; one constant `<style>`; replaced on
+  every save; none for a sealed talk (the kernel's veto, plus a second check in the builder). It draws the title and
+  the channel names, in the suite's light palette, and the last four messages of the most recently active channel
+  (by sender clock) as author + one line of plain text (`md.ts plain`, 140 characters) — never an image, a link, a
+  file's name or bytes. Budget 16 KB, falling back to fewer messages, then none.
+- **Ruling needed (maintainer): messages are OPT-IN.** A thumbnail shows message text to anyone who can browse the
+  folder, without opening the file — a privacy exposure a messenger's users would not expect. So the default draws
+  the title and channels only; *About → Show messages in the file preview* turns messages on. Recommended; the
+  alternative (on by default) is one line in `previewShowsMessages`.
+- **Format (additive).** `previewText?: boolean` at the top level of the talk, classed `content` in
+  `TALK_FIELDS`: the choice is the talk's, so it syncs as one whole-value register (two writers at once converge
+  on one value), every copy (reading, view-only, invite) carries it, and a copy that cannot write shows it
+  disabled. Only `true` means yes; absent, `false` or any other value (a newer build's shape) means title and
+  channels only, and is kept as it is. Turning it off writes `false`, not a delete. An older build keeps the key
+  through load and save, applies it from the wire, and never emits it (allowlist sync). Not a `DOC_MAPS` map: it
+  has one value, nothing to merge per key.
+- **Escaping.** Peer text reaches the preview only as text nodes; the kernel's serializer writes `&`, `<`, `>` as
+  entities. Quotes in a text node are inert and left as characters; no peer text is ever in an attribute or the
+  style sheet (asserted by `scripts/test-talk-browser.mjs` 18).
+## 2026-12-21 — bento/talk: a People panel that asks no identity agent (provisional, recommended; unreleased)
+
+- **What it shows.** Each person here now: the typed name (text, ticks stripped by slides' `claimedName`), a role
+  only where `session.keyProven(actor, pub)` holds in a v2 room (a presence `role` alone is never shown), and the
+  bento/id state with slides' words and rules (`talk/src/vouchstate.ts` is a copy of slides' decision module,
+  with the kernel's `RESOLVED_FIELDS` and `isVoucher` copied and held equal to the kernel's by
+  `scripts/test-talk-people.ts`).
+- **No agent.** `identityAgent()` stays with its one pinned caller, slides' People panel (the bento/id P1 entry
+  and `scripts/test-identity.ts`, whose walk does not cover `talk/src`). Talk neither calls it nor imports a value
+  from `identity.ts` (type-only imports), sends no identity of its own (`useIdentity` is never called), and a
+  peer that proves an identity anyway reads "couldn't check" (`failed`, why `noagent`), never ✓. Letting talk ask
+  is the maintainer's ruling, and should come with talk in the pin's walk.
+- **A ✓ on a message row** may mean only: someone verified is here now under this author id, and the message is
+  one that was not in the talk when they arrived and does not claim an earlier time. Because `by` is a claim any
+  writer can make, the message must also have been CREATED by that verified session (the actor of its birth op in
+  the sync engine, `state.births`) and be unedited (nothing says whose a text edit was). Never on history; two
+  people here claiming one author with different (or missing) verification is no ✓. The author name on a message
+  row is shown with tick marks stripped (`claimedName`), so no typed name can pose as that ✓; the file keeps the
+  name as typed.
+- **Joined / left** wrap slides' `PresenceToasts` (copied): nobody already here when the file opens, or when a
+  file that arrived shared first joins, is announced; this person's own other tabs (same claimed author id) are
+  not announced but are listed; at most three announcements in 20 s.
+- `presencetoasts.ts` and the vouch state machine are now copied in two apps; they belong in `kernel/src/ui`
+  (a serialized kernel change).
+## 2026-12-21 — bento/talk: an archived channel is the talk's, and it is not a lock (provisional, recommended; unreleased)
+
+- **`archived: { by, at }` is an optional field of a CHANNEL**, not a doc-level
+  map. The sync engine already keeps a parent node's props one register per
+  (channel, key), so archiving one channel cannot lose another's archive, and
+  a post racing it is a child node beside the prop: both land
+  (`scripts/test-talk-sync.ts`). `DOC_MAPS` and `TALK_FIELDS` do not change.
+  `by` is a claim, as a pin's is; a value that is not an object is not an
+  archive and is kept as written.
+- **Archiving is refused in the UI only.** `post()` into an archived channel
+  succeeds (`window.bento`, an older build, a post in flight): a refusal in the
+  model could not bind those copies, so the format says "archived" and the
+  screen stops writing (composer replaced, message controls off). Unarchive
+  restores the channel exactly; delete stays available. The last channel that
+  is not archived cannot be archived (checked by the copy that archives, so a
+  race can archive every channel; the screen then offers Unarchive).
+- **Older builds show an archived channel as a normal one** and keep the field
+  through their saves (unknown keys are preserved). A fresh talk keeps which
+  channels are archived: it keeps the channels.
+- **Starred is viewer state**, in the browser by `docId` beside mute, never in
+  the file.
+## 2026-12-21 — bento/talk: a private conversation is another talk, born live (provisional, recommended; unreleased)
+
+*Start a private talk…* / *Message <name> privately…* makes a NEW talk rather than a private channel, because one
+talk is one membership: every holder of a talk's file or invite holds every channel's key, so a channel cannot be
+private from the rest of its talk without per-channel keys (a kernel and format change nobody has designed).
+
+- **It is built from `emptyDoc`, never projected from the open talk** (`talk/src/private.ts`): a fresh `docId`, fresh
+  credentials from the kernel's own `mintCollab`, the app's note, and the optional first message. Nothing of the open
+  talk (messages, channels, people, files, keys, unknown fields) is in it, and nothing about it is committed to the
+  open talk unless the person ticks the note, which is one plain sentence with no link, room or key.
+- **It is born live** (`collab.on: true`), unlike a fresh talk, which is saved dormant until *Start live session*:
+  its only purpose is the person it was made for, whose invite copy (minted from the private talk's own owner key
+  with `mintInvite`, built by the existing `inviteCopy`) joins on open.
+- **It is written plain** (`serializeFile`), whatever seals the open talk. The kernel holds one password per page and
+  has no way to encrypt a second document under another; a private talk under the open talk's password would hand
+  that password to the other person. Setting one is the private talk's own About.
+- No format change: both files are ordinary `bento/talk` v1 documents.
+## 2026-12-21 — bento/talk: audio is played, decided from its bytes (provisional, recommended; unreleased)
+
+Amends "bento/talk: files in messages" (2026-11-30), which drew images only.
+Voice messages (`talk/src/voice.ts`) add a recorder and a player; the format
+does not change.
+
+- **A recording is an ordinary file.** The composer's microphone records with
+  MediaRecorder (webm/opus where the browser can, else mp4), at most five
+  minutes and within the 7 MB file limit, and attaches the result through the
+  same path as a picked file: `files`, the asset pool by content hash, the
+  blob offload when live, the password envelope when sealed. No `voice` field,
+  no duration, no waveform is stored. Its name, `Voice message <date> <time>`,
+  is English in every interface language: it is the sender's content, like a
+  camera's file name, and it ends up in the file and in the Markdown export.
+- **What is played is decided from the first bytes** (`audioType` in
+  `talk/src/audio.ts`), never from the name or the `mime` a sender wrote:
+
+  | bytes | played as |
+  | --- | --- |
+  | `1A45DFA3` EBML header whose DocType element (walked, not searched) is `webm` | `audio/webm` |
+  | `OggS` | `audio/ogg` |
+  | `....ftyp` with `M4A ` or `M4B ` as major or compatible brand | `audio/mp4` |
+  | `....ftyp` of another brand whose `moov` has tracks, every one with handler `soun` (moov → trak → mdia → hdlr, walked as boxes) | `audio/mp4` |
+  | `ID3` v2.2–2.4, or an MPEG-1/2 layer III frame header (not ADTS, not JPEG) | `audio/mpeg` |
+  | `RIFF....WAVE` | `audio/wav` |
+
+  A webm with a video track also passes (proving "audio only" means walking
+  the tracks) and plays as sound. An MP4 can be proved sound-only cheaply,
+  so it is: a browser's audio/mp4 recording (brand `isom`) plays, and an MP4
+  with a video track, or whose `moov` is not where a walk finds it (after a
+  large `mdat`, or cut off), does not. Matroska, QuickTime and 3GP do not
+  either. Video stays a download, as SVG and HTML do. Images are sniffed first (a WEBP is RIFF too).
+- **Why playing audio is safe on this origin.** The bytes reach an `<audio>`
+  element (created in script, never in the DOM) from a `blob:` URL that this
+  page makes of its own bytes under the `audio/*` type it sniffed. A media
+  element only decodes: it builds no document, runs no script and follows no
+  reference inside the file, and bytes it cannot decode fire `error`. The URL
+  is never navigated to, put in a link or a frame, or opened in a window, which
+  is the only way a `blob:` URL becomes a document of the talk's origin. So
+  the sniff decides which bytes reach a decoder; it is not what stops script.
+  Both directions are rows: `scripts/test-talk-voice.ts` (each magic, and
+  HTML/SVG/script bytes, a different DocType, a generic MP4 refused) and
+  section 18 of `scripts/test-talk-browser.mjs` (no frame, no element, no
+  `blob:` link, a hostile `.webm` name stays text, an HTML file named
+  `.webm` is a download).
+- **One player per pool entry, outliving its row.** A row is rebuilt whenever
+  a reaction or an edit lands; the `<audio>` is kept per blob URL so playback
+  does not stop then. It pauses when no row showing it is on screen, and is
+  emptied before files.ts revokes its URL (when the pool no longer holds those
+  bytes). One plays at a time.
+- **Limits.** An audio file this table does not know (flac, aac in ADTS,
+  opus in Matroska) is a download. A view-only copy has no microphone (its
+  composer is hidden); it can listen. Calls and live voice stay a kernel and
+  relay design (`docs/briefs/talk.md`), not this.
+## 2026-12-21 — bento/talk: read receipts are opt-in, reciprocal, and in the file (provisional; unreleased)
+
+- **Off by default, per reader.** Nothing is written for a reader who has not
+  turned receipts on. The choice is the reader's, in the browser by `docId`
+  (as mute is). A copy that cannot write shares none and shows none.
+- **Reciprocal, as in Signal: if you do not share, you do not see.** A reader
+  who shares sees "Seen by" for the others who share. A copy that ignores this
+  rule can still read the map: reciprocity is a courtesy of the interface,
+  not a secret. **Maintainer ruling wanted.**
+- **Stored in the file, not in presence.** A doc-level map `seen`, keyed
+  `"<channelId> <authorId>"` → `{ m, at, name? }`, in `DOC_MAPS`, classed
+  content. One key per reader per channel, so concurrent readers never
+  collide; last writer wins per key. Every copy of the file keeps it, and the
+  opt-in says so in words ("Saved copies of the file keep it."). Turning it
+  off deletes the reader's keys; copies saved earlier keep them. A
+  presence-based design (nothing persisted) would need a kernel change.
+  **Maintainer ruling wanted** on keeping receipts in the file at all.
+- **Written sparingly.** Only when the reader's read mark moves, at most once
+  every 10 seconds a channel (the newest one waits), never from inside a
+  remote change, never on a locked copy. Each write is an ordinary change:
+  it makes the talk unsaved and goes out live like any other.
+- **A receipt is a claim.** A copy can write a key under anyone's author id,
+  exactly as it can write a message as anyone. It changes what is drawn and
+  nothing else. Names are one line of text, on screen by `textContent`.
+- **Lifecycle.** A channel's delete takes its keys; a receipt that raced it is
+  dropped once the channel is known deleted (tombstone), as pins are. A fresh
+  talk drops `seen`. A build from before the map keeps a received receipt as a
+  literal `seen.<key>`, which `foldDottedMapKeys` folds back on open.
+
+Guarded by `scripts/test-talk-receipts.ts`, the read-receipt rows of
+`scripts/test-talk-sync.ts` (with a not-a-map mutant), and section 18 of
+`scripts/test-talk-browser.mjs` (two live people).
+## 2026-12-21 — bento/talk: a forward is a message with `fwd`, and its files are its own (provisional, recommended; unreleased)
+
+- **The field.** A forward is an ordinary message of the channel it was sent to,
+  written by whoever forwarded it, with an optional, additive
+  `fwd: { from, id, name, at, text, ch }`: the source channel id and message id,
+  the original author's name and time, the original's text when it was forwarded
+  (at most `MAX_TEXT`), and the channel's name then. `ch` is beyond the brief's
+  list because the fallback below must be derivable from `fwd` alone, and a
+  renamed or deleted channel would otherwise change it. Like `by` and `name`, all
+  of it is a claim by the forwarding copy: it decides how a message is drawn and
+  must never grant anything. A message field, not a doc-level map: it is written
+  once with its message and never merged per key.
+- **Forwarded files go in the forward's own `files`, not in `fwd.files`.** Same
+  refs, same pool keys, no bytes copied. Everything that counts the pool reads
+  `files` (`dropUnusedAssets`, `keep.ts`), in this build and every older one, so
+  deleting the original keeps the bytes the forward names on any copy; an older
+  build shows the files; and the copy that forwarded puts the bytes back if a
+  delete races the forward, as it does for a file it attached. `fwd.files` would
+  have needed every older build's accounting to know about it, and they cannot.
+- **`text` is the comment, then an English fallback.** An older build shows a
+  message's `text` and nothing else, so a forward's text is the comment followed
+  by `↪ Forwarded from Ana in #design:` and the first 600 characters of the
+  original as a `> ` quote. It is computed from `fwd` alone and is English
+  whatever the forwarder's interface language (as the export's structure words
+  are), so every build writes the same bytes and this one recognises them and
+  strips them (`talk/src/forward.ts` `commentOf`); editing a forward edits the
+  comment and keeps the fallback. Text an older build rewrote no longer ends with
+  the fallback and is shown whole, beside the card: nothing is lost either way.
+- **Forwarding a forward with no comment forwards the original** (its `fwd` is
+  copied), so a chain of forwards still names who wrote the words.
+- **`#name` is drawn, not stored.** Like a mention, a link to a channel is found
+  in plain text at render time (`splitChannels`), for names of channels that
+  exist when it is drawn, and opens the channel of that name when clicked.
+  Nothing new is in the format for it.
+
+## 2026-12-22 — bento/talk: a disappearing message disappears wherever its words were copied (provisional, recommended; unreleased)
+
+Settled when the disappearing-messages, forward, polls and notification changes
+were first merged together.
+
+- **A forward keeps the original's time.** `expire()` deletes a forward when its
+  original's `at` plus the ttl of the channel it came from has passed, whatever
+  channel the forward is in, and whether the timer was set before or after the
+  forward was made. `fwd.ttl` (optional) records that ttl when forwarding, for
+  when the source channel is later deleted. The whole message goes, its
+  sender's comment with it: the comment is about words that are gone, and the
+  message's `text` quotes them for older builds. A comment forwarded on its own
+  is its writer's words and is not affected.
+- **Whose words a forward carries.** Forwarding a commented forward takes the
+  comment only, under its own channel's rule, and none of the original's files.
+  A forward whose text an older build edited keeps the original's time as a
+  whole, since the original's words cannot be told from the rest. Deleting a
+  channel first writes its current ttl (or none) into the forwards made from it.
+- **What is unread stays unread** when the last message read disappears: the
+  reader's mark also keeps the time of the newest message seen (`readAt`, in the
+  browser, never in the file).
+- **An expired poll takes its votes**, as it takes its reactions, and Undo of a
+  deleted poll brings them back.
+- **Known limit, mixed versions.** A build whose map list lacks `votes` or `seen`
+  keeps their changes as literal `votes.<key>` entries and never removes one, so
+  a vote or a receipt taken back can return from a file it saved. talk is
+  unreleased, so no such build is in anyone's hands but a tester's.
+- **A notification for a message that will disappear is the sealed talk's**: "New
+  mention" or "New reply", no name and no quote. The operating system keeps
+  notifications, and no page can reach one after its tab is closed.
+- **The saved sync state is cleaned in any talk that has a timer**, not only in
+  the channels that have one, because a parked edit of an expired forward sits
+  under a channel that keeps its messages. Known cost: if a deleted message is
+  brought back with Undo on one copy while another copy edits it, a file saved
+  in between and reopened may miss that one edit.
+- **Still true:** nobody can take back what a person already saw, saved or
+  exported, and a build from before the timer enforces none of this.
+
 ## 2026-12-21 — kernel sync: a text seed out-ranks the register it was derived from
 
 - **Decision.** When a text generation (seed `sd`) duels a whole-value set of the same text key (register
@@ -22182,3 +22644,383 @@ Where two of the entries above meet, this one says which holds.
   Snoozes, reminders and Reply later marks stay with the owner.
 - **A mute covers a conversation merged by hand**, all of it. Unmerged, the half that holds the key stays muted.
 - **Rows for features that meet** are in `scripts/test-mail-together.ts` and `scripts/test-mail-together-browser.mjs`.
+
+## 2026-12-21 — bento/form: the Results filter is view state; charts are app-local
+
+- **Owner: bento/form.** The Results filter (date range, one answer, include test responses) lives in the
+  window only: `ResultsFilter` in `form/src/contract.ts`, held by `main.ts` while the window is open. It is
+  never written into the document, so no format field is added and older builds are unaffected. Both exports
+  (CSV and the bento/dash hand-off) take the filter the owner is looking at; with no filter they are byte for
+  byte what they were (test responses left out).
+- **Days are the respondent's clock** (`Response.at`) read in the viewer's time zone, for the filter and the
+  responses-per-day timeline alike; the timeline says so. A response with no readable time is left out once a
+  day bound is set.
+- **Charts are `form/src/charts.ts`**, SVG and DOM built with createElementNS / textContent only, no library.
+  They sit over the existing text bar lists and are aria-hidden (or a `role="img"` with a summary in words
+  where no list carries the numbers). If a shared kernel chart module ever exists, this is the module to fold
+  into it.
+
+## 2026-12-21 — bento/form: a form from a template is a new, plain owner file
+
+- **Owner: bento/form.** No format change: a template is an ordinary `bento/form` document built by
+  `form/src/templates.ts` with fresh ids on every call (conditions and answer keys rewritten to follow them).
+- **A new file, never the open one.** "New form from template…" writes a NEW owner file with its own docId and a
+  collection key minted the way "Duplicate as new form…" mints one. It never replaces the open document, not
+  even the fresh sample form, so nothing typed into a window is lost to a template.
+- **No password carried over.** "Duplicate as new form…" writes under the open file's password because the
+  duplicate holds that file's questions. A template holds none of them, so it is written plain
+  (`serializeFile`), under its own title as the file name, and the status line says it has no password. An
+  owner who wants one sets it in the new file.
+
+## 2026-12-21 — bento/form: what a form's thumbnail may show, and the trust line (owner: bento/form)
+
+- **The still (kernel registerPreview) is per copy.** A form copy or collector shows its title, description and
+  the first page's first questions with their options: all of it is plaintext in that file already, for the same
+  reader. An OWNER file shows its title and question count only, never an answer, a label, a description or the
+  key: it is the copy that holds other people's answers, and a thumbnail is shown to whoever looks at the screen.
+  A password-protected owner file has none (kernel veto, repeated in `form/src/preview.ts`). Consequence of the
+  kernel veto: a form copy saved WHILE the owner's password is held also has no still; widening that is a kernel
+  decision, not form's.
+- **The trust line is the key fingerprint, not a claim.** Fill mode (form copy, collector) shows "Your answers are
+  sealed: only the form's owner can read them." with `seal.ts fingerprint(collect.pub)`; the owner's Results shows
+  the same fingerprint so the two can be compared out of band. It is derived, never stored: no format field.
+- **Printed sheets are transient DOM** (`form/src/print.ts`): built at Print, marked `data-bento-transient`,
+  removed on `afterprint` (or before the next sheet). The receipt holds the answers as sealed, from memory, on a
+  form copy only, never on a collector (fill.ts rule 6).
+
+## 2026-12-21 — bento/form: response validation rules and closing a form (owner: bento/form)
+
+- **Format, additive.** New optional item fields: `minPick` / `maxPick` (multi, whole numbers >= 1; equal means
+  exactly), `minLength`, `pattern`, `patternHint` (text / paragraph), `integer: true` (number), `minDate` /
+  `maxDate` (date, `YYYY-MM-DD`, inclusive). New optional `settings` fields: `closed`, `closesAt` (ISO date-time),
+  `closedMessage`. An older build keeps them as unknown data and does not enforce them. They travel in the form
+  and collector copies (they are the respondent's to meet); `respondentCopy()` strips nothing new.
+- **Repairs.** `parseDoc` drops a rule of the wrong type or out of range and reports it (`page N item M: <field>`,
+  `settings.<field>`); a minimum above its maximum drops both (which one the author meant cannot be known), except
+  `minLength` above an existing `maxLength`, which drops only `minLength` so the cap an older build enforced stays.
+- **A pattern is data, never trusted.** At most 200 characters; compiled as `new RegExp('^(?:' + p + ')$', 'u')`
+  inside try/catch, against the trimmed answer, never on one longer than `MAX_TEXT_ANSWER`. A pattern that does
+  not compile, has unbalanced parentheses (which would escape the anchoring wrapper), a back-reference, or a
+  repeat (other than `?`) around a group that varies inside (a repeat of no fixed count, or an alternation) is not
+  used: fill mode accepts the answer and the builder lints `badPattern`. An uncompilable pattern is KEPT by parseDoc
+  (a newer engine may read it). Polynomial backtracking (`\d*\d*\d*x`) is bounded by the shape: with `k` unbounded
+  repeats and bounded choices multiplying to `f`, the pattern is only run on an answer of at most `n` characters,
+  `f * n^k / k! <= 1e7` (about 0.1 s); a longer answer is accepted unchecked, and a shape allowing fewer than 32
+  characters is not used at all. The presets are `\p{Nd}+`, `[\p{L}\p{M}]+`, `[\p{L}\p{M}\p{Nd}]+`, so they work
+  in any script.
+- **A rule never makes a form unanswerable.** `minPick` above what the question offers asks for all of it.
+- **Closing is advisory.** It lives in each copy as it was when the copy was made, and the respondent's clock
+  decides `closesAt`; the owner's Preview shows a notice and still lets the owner try the form; the owner's
+  Results mark a response whose `at` is after `closesAt` as "after closing (by the respondent's clock, which may
+  be wrong)". `settings` are outside `revisionText`, so closing never orphans collected responses; item rules
+  are inside it, like `maxLength`.
+
+## 2026-12-21 — bento/form: branching (jumps, next) and endings are additive fields
+
+Owner: bento/form. Unreleased.
+
+- **Format (additive, version stays 1).** `Page.jumps?: Array<{ if: ShowIf, to: string }>`,
+  `Page.next?: string` and `FormDoc.endings?: Array<{ id, title?, text, showIf? }>` (at most
+  `MAX_JUMPS` = 50 per page and `MAX_ENDINGS` = 20). `to` and `next` are a page id or the reserved
+  `'submit'`, which always means Submit (a page that happens to carry that id is not renamed; it just
+  cannot be jumped to). An older build keeps all three as unknown fields; it ignores them when filling.
+- **The path only moves forward.** After a page, its jumps in order (the first whose `if` holds), then
+  `next`, then the next page. A destination that is not a LATER page (itself, earlier, missing) is
+  ignored and falls through to the next rule, so no loop can exist. A destination whose own `showIf`
+  fails passes on to the next shown page. Pages off the path are hidden exactly like a page whose
+  condition fails: their answers are dropped by `cleanAnswers`, not validated, not scored
+  (`form/src/logic.ts` `pathOf`, `endingFor`).
+- **parseDoc.** A `next` or `to` that is not `'submit'` or a safe id, a jump that is not an object with
+  an object `if`, `jumps` or `endings` that are not lists, and entries beyond the bounds are dropped and
+  reported. An ending's missing/duplicate id is renumbered by position (`end<n>`); a non-string text
+  becomes `''`; a bad title or `showIf` is dropped. A dangling or backward target is DATA, not damage:
+  kept, warned about by lint, ignored by logic.
+- **Revision.** `jumps` and `next` live on the pages, so they are inside `revisionText` (they decide
+  which questions a response could answer). `endings` are NOT: rewording what the respondent reads
+  after Submit must not mark every collected response as answering an earlier version.
+- **Copies.** Jumps, next and endings travel in the form and collector copies (respondents need them);
+  nothing about them is owner-only.
+
+## 2026-12-21 — bento/form: calculations (variables, option scores) are additive data
+
+Owner: bento/form. Unreleased. Stacked on the branching entry above.
+
+- **Format (additive, version stays 1).** `FormDoc.vars?: Array<{ id, name, start? }>` (at most
+  `MAX_VARS` = 20); `Option.add?: { [varId]: number }` on choice / multi / dropdown options;
+  `Item.addYes?` / `Item.addNo?` (same shape) on a yes/no question; `Item.addAnswer?` (same shape) on a
+  number, scale or rating, where the ANSWER times the factor is added. Values are finite numbers with
+  `|n| <= MAX_ADD` (1e9). No expressions, no strings that are evaluated: a variable is its start plus a
+  sum. Yes/no uses two item-level maps rather than virtual options so no option list is invented for it.
+- **What counts.** `logic.ts varsOf(doc, answers)` sums over the answers on the respondent's path
+  only (a hidden question or a page off the path adds nothing), and rounds to 12 significant digits so
+  `0.1 + 0.2` is `0.3`. Results use `storedVars`, the same sum over a stored response WITHOUT
+  re-running the logic (results.ts rule 3).
+- **Conditions on a variable.** A `Cond` whose `q` is `var:<varId>` tests the variable, with `is`,
+  `lt` or `gt` against a number. `:` is outside the safe-id alphabet, so it can never be a question id.
+  An OLDER build reads it as a condition on an unknown question, which is unanswered: `is`, `lt` and
+  `gt` are then false (an outcome ending does not show, the confirmation does; a var-gated question or
+  page stays hidden; a var-based jump falls through to the next rule). `isNot` would read as TRUE there,
+  so the builder never offers it for a variable and logic.ts treats it as false. The older lint flags it
+  as a condition on a missing question (harmless). A condition reads the variable as it stands from the
+  answers BEFORE it, like a condition on a question; an ending reads the whole path.
+- **Display.** `{{var:<varId>}}` in an ending's title or text or in `settings.confirm` is filled at
+  render, as text (textContent), with the value in the reader's number format; an unknown variable
+  reads `___`. Recall (#1211) resolves `{{<itemId>}}`, whose pattern cannot match `var:…` (a colon is
+  not in an id), so each leaves the other's tokens alone and they combine in one text in either order.
+  Fill mode keeps the values on the submitted response's screen state (`Submitted.vars`), never in the
+  sealed answers.
+- **parseDoc.** Variables that are not objects or past the bound are dropped; a missing or repeated
+  id is renumbered by position (`v<n>`), and so is an id a page, question or ending already holds
+  (one id namespace: the builder's fields and lint's links address all four by id); a non-string name becomes `''`; a bad start is dropped. An add
+  map keeps only safe ids with bounded finite numbers and is dropped when nothing is left. All reported.
+  A map or condition naming a variable that does not exist is DATA, not damage: kept, linted
+  (`varMissing`), adds to nothing. `varUnused` flags a variable no answer changes.
+- **Revision.** `add`, `addYes`, `addNo` and `addAnswer` are left out of `revisionText`, like the answer
+  key: re-weighting a score must not mark every collected response as answering an earlier version.
+  `vars` is top-level and so outside it too. A condition or jump on a variable lives on a page or item
+  and IS covered (it decides which questions a response could answer).
+- **Copies.** Variables and add maps travel in the form and collector copies: fill mode computes the
+  outcome. They are not owner-only, so a personality quiz's weights are readable in the file it is
+  answered in (as an instant-feedback quiz's key is).
+
+## 2026-12-21 — bento/form: signature and file answers (owner: bento/form)
+
+- **Two item types, additive at version 1.** `signature` and `file` join `ITEM_TYPES`. A file item may carry
+  `accept` (extensions like `.pdf` or MIME types like `image/png`, `image/*`; absent = any) and `maxSize` (bytes,
+  1..128 KiB; absent = 128 KiB). Older builds show either as a note, and keep the fields (unknown fields rule).
+- **A signature answer is a string.** Either SVG path data in a fixed 600 x 200 box using only `M` and `L` with
+  whole numbers (`M12 40L13 41…`, at most 16 KiB), or `typed:` followed by the name typed to sign (at most 200
+  characters). A path never starts with `t`. Readers parse it with a strict grammar (`form/src/attach.ts`
+  parseSigPath) and draw only what they rebuilt from the numbers; anything else is no answer.
+- **A file answer is grid-shaped on purpose.** `{ name: [64-char pieces], type: "<mime>", size: "<decimal>",
+  d0, d1, …: [64-char pieces of base64, at most 200 per key] }`. That is exactly the shape `readAnswer` already
+  keeps for a matrix answer (safe-id keys, strings of at most 64, lists of at most 200), so a response carrying a
+  file survives an import into an owner file opened by an OLDER build instead of being dropped (`{name, type,
+  size, data}` with one long base64 string would be). No envelope change: the largest file (128 KiB) leaves room
+  in one `MAX_RESPONSE_BYTES` (256 KiB) response, and validation refuses answers whose JSON would not fit
+  (`filesTooLarge`, on the last file answered).
+- **Results never render a file.** It is a name, a size and a Download of `application/octet-stream` under a
+  sanitised name. CSV and the bento/dash hand-off carry `signed` / blank and the file's name (defused), never
+  strokes or bytes.
+- **What is checked is what is stored (review, same day).** A stored file name and a typed name hold no control
+  or bidirectional-control characters (`U+200E/F`, `U+202A-E`, `U+2066-9`): writers strip them, readers drop them
+  from what is shown and from download names, so `invoice\u202Efdp.exe` can never read as `invoiceexe.pdf`. A name
+  cut to 255 keeps its extension. `accept` only lists MIME types short enough to be stored (type and subtype of
+  at most 31 characters each, else a file is stored as `application/octet-stream`); a file pick is judged by the
+  name and type it will be stored under. A refused pick is said at once but is not a problem of the answer: an
+  optional file question left empty, or holding the earlier good file, still submits. Shown older-build
+  behaviour, checked against origin/main's single file: it imports a response with both answers and keeps them
+  byte for byte through its own save, counting the question as "0 answered" and leaving its CSV cells blank.
+## 2026-12-21 — bento/form: answer recall, hidden fields and prefill (owner: bento/form)
+
+- **Recall tokens are text in the existing fields.** `{{<item id>}}` (safe-id alphabet) inside an item's `label` or
+  `help`, a text block, or `settings.confirm` is resolved at render time in fill mode to the earlier answer as words.
+  The document stores the raw token; no new field. An older build shows the raw token: readable, never lost. A
+  token naming a later question, itself, a text block or nothing reads as `___` and is linted (`recallLater`,
+  `recallMissing`). Results on screen read a token as `[Q2]`; the CSV and the bento/dash hand-off keep the label as
+  written, so an export never changes with the answers it holds.
+- **A new item type, `hidden`, with its name in a new field `param`; its `label` stays empty.** parseDoc keeps a type
+  it does not know and an older fill mode draws it as a text block showing its `label`, so a name in `label` would
+  be shown to respondents by an older build. With `label: ''` an older build shows an empty block and no control;
+  its validate skips the unknown type and its readResponse keeps the value (questions() includes it). `param` is a
+  safe id, unique among hidden fields (linted `noParam` / `paramTaken`); the column head in the CSV is `param`.
+  respondentCopy() keeps hidden fields: the copy has to fill them. No version bump: additive.
+- **Prefill is the URL fragment, read only.** `#<param or item id>=<value>&…`, bounded (16,000 characters, 100
+  pairs, 2,000 per value), every value through cleanAnswer, a choice by option id or exact label, a multi by a
+  repeated key; consent, ranking and grid are never prefilled. A draft wins over the link for visible questions; a
+  hidden field takes the link's value. The fragment is never written by the file. A hidden field is not secret and
+  not tamper-proof: anyone holding the link can read or change it.
+- **Collector rule.** On "Next person" or "Clear and start over" every answer, recalled text and resolved
+  confirmation is dropped, and the link's values are read again from `location.hash`, never carried from the
+  previous person's edits. A collector's confirmation recalls no answer at all (its tokens read as `___`): that
+  screen stays up for whoever comes next.
+- **Names in a link do not clash.** A hidden field's `param` may not be another hidden field's name nor another
+  item's id (`paramTaken`), since a link names a visible question by its id. A date or time is prefilled only when
+  it is well formed: its box cannot show anything else.
+
+## 2026-12-21 — bento/form: the integration of recall with the receipt, the still and endings (owner: bento/form)
+
+- **A hidden field is never on paper.** The printed receipt lists the answers the person gave, labelled as they
+  read them; a hidden field was never shown to them and its value came from the link, so the receipt leaves it
+  out, as the blank form and the thumbnail still do. The value is still sealed with the response and the owner
+  sees it in Results. No format change.
+- **Recall on paper and on the still.** A label, help text or text block that recalls an answer prints that answer
+  on the receipt (only an answer given before it, as on screen) and a blank `___` on the blank form and the
+  thumbnail still, never the raw token.
+- **After Submit, author text is filled in one order:** `{{var:…}}` first (calc), then recall tokens from the
+  answers that were sealed, all as textContent. An ending's title and text recall answers as the confirmation
+  does; a collector's confirmation and endings recall none (rule 6 of fill.ts). A recalled answer is never read
+  for tokens again.
+## 2026-12-21 — bento/form: content languages are additive fields beside the text (owner: bento/form)
+
+- **Format.** `FormDoc.languages?: string[]` names the content languages, base first (BCP 47 shapes, distinct
+  case-insensitively, at most 24). `tr?: { [lang]: … }` sits beside the text it translates: on the document
+  (`title`, `description`, `confirm` for `settings.confirm`), on a page (`title`) and on an item (`label`,
+  `help`, `minLabel`, `maxLabel`, `options: { optionId: text }`, `rows: { rowId: text }`). Every text is bounded
+  by MAX_LABEL; parseDoc drops a malformed entry deterministically and reports it, and keeps unknown keys. The
+  base fields always hold the base language, so an older build shows a multilingual form in its base language
+  and keeps `languages` and every `tr` as unknown fields.
+- **Not in the revision.** `revisionText` leaves `tr` out on pages and items (the document-level fields were
+  never in it). Answers are keyed by id, so a translation never changes what a response means, and adding or
+  editing one does not make collected responses read as "an earlier version". A form without translations keeps
+  its revision byte for byte. An OLDER build computing the revision of a translated form includes `tr` and so
+  gets a different value; that only shows the "earlier version" notice, nothing is lost.
+- **Travels to respondents.** `respondentCopy` carries `languages` and every `tr` (they are what respondents
+  read); nothing of them is owner-only.
+- **The language a response was given in.** The sealed payload gains an optional `lang` (a well-formed code,
+  else dropped by `readResponse`); an older owner build drops it, as `readResponse` keeps only known fields.
+  The CSV and the bento/dash hand-off add a `language` column after `revision` only when the form is
+  multilingual or a response carries one, so a one-language form exports exactly as before.
+- **Chrome vs content.** The chrome language stays the reader's (PLATFORM.md §8). In a form copy of a
+  multilingual form the header picker lists the form's languages; choosing one also switches the chrome where
+  a catalog exists. The chosen content language is per-browser viewer state (`bento-form-lang-<docId>`), never
+  in the file.
+
+## 2026-12-21 — bento/form: content languages reach endings, closing and validation hints (owner: bento/form)
+
+- **Three more translatable strings, additive.** An ending carries `tr: { <code>: { title?, text? } }` like an
+  item; the form's `tr.<code>.closed` translates `settings.closedMessage`; an item's `tr.<code>.patternHint`
+  translates its pattern hint. Entry keys `ending:<id>:title`, `ending:<id>:text`, `closed`,
+  `item:<id>:patternHint`. parseDoc repairs them like the other `tr` maps; an older build keeps them as unknown
+  fields and shows the base text. `tr` stays out of revisionText.
+- **A translation never drops a token.** A translated string that has lost a `{{…}}` the base text holds (a recall
+  token or `{{var:…}}`) is not shown: the base text is, so the answer or the number still appears. The Translate
+  view says so beside the field. Order at render: translate, then fill `{{var:…}}`, then recall, all as text.
+- **A collector does not remember a person's content language.** It opens in the browser's best match, keeps no
+  choice in storage, and "Next person" goes back to that language (and to the chrome language it opened in).
+## 2026-12-21 — bento/form keeps a version history; a restore never rolls responses back
+
+- **Owner: bento/form.** The owner file writes the kernel's version timeline (`addVersion`, as slides does): at
+  most one version per two minutes while editing, one at every save, none when the newest version already holds
+  the same questions. "Version history…" lists them and restores one through `store.replaceDoc`, so a restore is
+  ONE undoable step that keeps the live docId, key and every response, including responses that arrived after
+  the version (store.ts `LIVE_ON_UNDO`). No format change: versions live in the browser only, never in the file.
+- **Sealed.** While a password is set nothing is written or listed, and setting one (or opening a sealed file)
+  deletes the versions kept for that docId (`clearVersions`), as for the recovery copy (PLATFORM §4). A form copy
+  and a collector never write one.
+- **No response in a version.** A kept version holds the questions and only the NUMBER of responses the form had
+  (`fmHeldResponses`, browser storage only, dropped before a restore so it never reaches the file), never a
+  response: one the owner deletes ("It cannot be brought back") must not live on in up to twenty plaintext copies.
+## 2026-12-21 — bento/form: quiz feedback travels exactly as the answer key does
+
+- **Owner: bento/form.** Additive format fields on a quiz item: `feedbackRight?: string` and `feedbackWrong?:
+  string` (plain author text, at most `MAX_FEEDBACK` = 2000 characters; a non-string is dropped and an
+  over-long one cut on load, both reported as repairs). No new top-level field; no `quiz.release` (practice =
+  `quiz.feedback: true` already means "the key travels and the respondent sees the result at once").
+- **One list, `KEY_FIELDS`** (`correct`, `points`, `feedbackRight`, `feedbackWrong`) in form/src/model.ts.
+  `respondentCopy()` strips all of it when the key does not travel (still the one place, rule 2), and
+  `revisionText()` leaves all of it out, so adding or editing feedback never orphans a collected response.
+- **Older builds.** An older build keeps the fields as unknown data (rule 5) but does not know they are
+  owner-only: a graded form copy saved FROM an older build carries the feedback text (never the key), and its
+  revision includes it. Save graded form copies from this build or later.
+- **Releasing scores offline.** A graded quiz's results stay in the owner file. "Score report…" per response
+  saves a static HTML page for that one response: built with DOM calls and serialized (all text escaped), no
+  script, no handler, CSP `default-src 'none'; style-src 'unsafe-inline'`. It is not a bento document and
+  carries no docId; it is a printout the owner hands to one person.
+## 2026-12-21 — bento/form: what a pasted AI reply may set (owner: bento/form)
+
+- **Decision.** "Draft with AI…" (form/src/aiprompt.ts) reads an assistant's reply as author content through
+  `parseDoc`, after forcing `format`/`version` to the build's and DROPPING `docId`, `collect`, `responses`,
+  `copy`, `collects`, `sealed`, `collab`, `readonly`, `template`, `created`, `modified`, and the kernel's file
+  tags `policy`, `revisions` and `trail` (the fields `sync/crdt.ts` never adopts from a peer) — `DRAFT_STRIPPED`.
+  "Replace questions" puts in `mergeDraft(current, draft)`: the draft defines `title`, `description`, `pages`,
+  `quiz` (and two settings, below); every other top-level field stays the open file's, so a newer
+  build's fields survive (rule 5). It goes through `store.replaceDoc`, which keeps the live identity, key and
+  responses in any case. No
+  new format field: the format guide in the prompt is generated from model.ts's constants (`TYPE_NOTES` is a
+  `Record<ItemType, …>`, so a new item type without a description does not compile).
+- **What the prompt tells.** `draftSource` is an ALLOWLIST: `DRAFT_CONTENT` and the settings in `DRAFT_SETTINGS`
+  (`confirm`, `progress`), the same ones a reply may set. A field added to the format later is not sent until it
+  is listed. The answer key IS sent, because a reply without it would drop it, so the dialog says so
+  (`carriesKey`). Settings merge key by key: a reply never removes or sets one of the owner's others.
+
+## 2026-12-21 — bento/form: `settings.returnTo`, "Email my response" (owner: bento/form)
+
+- **Format, additive.** `settings.returnTo?: string`, an email address the owner chooses. It travels in every
+  copy (form and collector) like the rest of `settings`; it is not owner-only and not part of `formRev` (the
+  revision covers the questions only). An older build keeps it as an unknown field. parseDoc does not repair it:
+  it is checked at RENDER by `form/src/returnmail.ts` `isReturnAddress` (logic.ts's email check plus a
+  conservative ASCII grammar, at most 254 characters, no `? & # % = , ;`, whitespace, quotes or IP-literal
+  domains); anything else is simply not offered. Every part of the mailto: URL is `encodeURIComponent`'d.
+- **Where it shows.** A form copy's done screen only (first action). The owner's preview shows it disabled; a
+  collector never shows it (the device is shared and its responses leave as a file).
+- **Link length.** `MAILTO_MAX = 6000` characters. The ~2,000 of old Windows hand-offs cannot hold even the
+  smallest sealed code (about 2,200 characters), so that limit would never offer the code at all; 6,000 carries
+  the 1 KiB and 2 KiB buckets. Past it, the link body asks for the downloaded `.bento-response` file, which is
+  saved first. On Windows the limit is `MAILTO_MAX_WINDOWS = 2000`: Chromium (Chrome, Edge) hands no
+  external-protocol URL over 2,048 characters to Windows at all (the click silently opens nothing) and classic
+  Outlook cuts long bodies, so there every response goes the attach-the-file way. Windows is recognised from
+  `navigator.platform`, `userAgentData.platform` or the user agent (`returnmail.ts` `mailtoMax`). Residual risk:
+  another email app that truncates long mailto: URLs silently delivers a code that will not open; the
+  respondent still has Save and Copy.
+- **Import tolerance.** `seal.ts` `readEnvelopes` now reads a code broken by quoted-printable soft breaks
+  (`=` CRLF), `>` quote prefixes, format=flowed spaces and plain hard wraps. It tries at most six joinings per
+  code, longest first, each still strictly decoded and shape-checked; the v1 construction is unchanged.
+## 2026-12-21 — bento/form: a collector's kiosk timings (owner: bento/form)
+
+- **Format, additive.** `settings.kioskIdle` (whole minutes, 0..120, 0 = never, absent = 3) and
+  `settings.kioskReturn` (whole seconds, 0..600, 0 = never, absent = 10). They are not owner-only: they travel in
+  the form copy and the collector, where they are used. Not in `formRev` (settings never were). An older build
+  ignores them and keeps them (unknown fields are preserved).
+- **Repair.** In `parseDoc`, when `settings` is an object: a value that is not a finite number is removed (the
+  default applies); a number is rounded and clamped into bounds. Each repair is reported as `settings.<key>`, and
+  a repaired document reads back with no further repair. Settings that are not an object are left alone.
+- **Behaviour (form/src/kiosk.ts).** The idle limit applies only to an unfinished form on a collector, never
+  while a response is being sealed; expiry drops the answers unsealed and resets the language to the one the
+  collector opened in. The return countdown runs only while the response's phase is `kept`, so "Not saved yet"
+  and a save under way hold the confirmation, and the start screen's Start honours the same `next` rule as
+  "Next person". Nothing in kiosk mode changes how a collector saves or locks.
+## 2026-12-10 — bento/form: a theme is document data outside the revision; one question at a time is a setting
+
+- **Decision.** The `bento/form` document gains two optional fields (additive, format version stays 1):
+  `theme` (`accent` and `background` as `#rrggbb`; `font` one of system, serif, rounded, mono; `corners` one of
+  square, soft, round; `header` one of tint, solid, plain) and `settings.oneAtATime` (boolean). Both travel in the
+  form copy and the collector, because the people answering see them. Neither is in `revisionText`, which covers
+  `pages` only: restyling a form, or changing where it starts, must not mark the responses already collected as
+  answering "an earlier version".
+- **What reaches CSS.** Only what `readTheme()` passes: a colour that matches `/^#[0-9a-f]{6}$/i`, or a word from
+  the module's own lists, which picks a font stack or radius the code holds. On load, a colour that is not
+  `#rrggbb`, a theme that is not an object, and a word that is not a short lower-case word are removed and
+  reported as repairs. A well-formed word this build does not know (a newer build's font, say) and any unknown key
+  are kept as data and shown as the default, the same way an unknown item type is kept and shown as a note: formats
+  are additive (docs/PLATFORM.md), and a stricter reading would lose a newer build's choice on the next save.
+- **Contrast is checked in code (WCAG AA).** Each text colour of the palette in use must reach 4.5:1 on the
+  background and on the cards; an accent must reach 3:1 against both (it marks the chosen option, the progress bar
+  and focus) and carry button text at 4.5:1. A colour that fails is not used, the default is, and the owner's
+  Preview says which. A theme with a dark background is dark for every reader. A light theme gives way to a reader
+  who uses dark mode, keeping its accent lightened toward white until it stands out; that is not a refusal.
+- **One question at a time** is a second presentation of the same form, as the design asked: the owner's setting
+  is only where it starts, and the respondent can switch either way for as long as the page is open (viewer
+  state, never stored). Keys are shortcuts beside native controls: Enter goes on, Shift+Enter is a new line in a
+  paragraph, a letter picks the option it stands beside when the key is not being typed into a field. The
+  validation, the submit and the seal are the ones whole pages use.
+
+## 2026-12-22 — bento/form: answers to questions the form does not have now (owner: bento/form)
+
+- **Decision.** `readResponse` KEEPS an answer whose question is not in the form, where it used to drop it: at most
+  `MAX_ITEMS` of them (and `MAX_RESPONSE_BYTES` in all, also when they come in pieces), each under a safe id and of a bounded known shape, the text beside "Other" only where
+  "Other" was chosen, and never one to a text block. A question can be back a moment later (Undo, a restored
+  version, a recovery snapshot), and the same response again is a duplicate, so a dropped answer was lost for good.
+  Results and the exports read by question, so such an answer shows nowhere until its question is back; the import
+  counts them (`ImportReport.stray`).
+- **The same response again** (same `rid`, `at` and `rev`) adds only the answers the stored copy lacks. It never
+  changes one that is there.
+- **Replace questions** (`mergeDraft`): the owner's choice decides, never a guess from ids, which assistants reuse.
+  "Improve this form": a question or page that keeps its id keeps the fields the prompt's format guide does not
+  describe (`jumps`, `next`, `add*`, `feedback*`) and the translations of unchanged words. "New form": all of that
+  goes, with `endings`, `vars`, `languages` and `tr`. The dialog says which, before anything is replaced.
+- **Present results** never shows a `hidden` field (a link's customer id is for the owner), a signature or a file.
+
+## 2026-12-22 — bento/form: letter keys act only while the question has focus (owner: bento/form)
+
+- **Decision (the repo owner's).** One question at a time, a letter picks its option only when the key press comes
+  from inside the question (WCAG 2.1.4, "active only on focus"). It used to work from the page body, the header,
+  the language picker and the buttons, where a stray key or a spoken word answered for the person.
+- **Where focus lands.** Next and Back put it in the question they show, as before, so from the second question on
+  the letters work with no click. Opening the form, "Start" on a collector and the view switch move no focus into
+  the question: a screen reader starts at the title, the description and the line about who can read the answers,
+  not past them. There, a click anywhere in the question or Tab into it is what turns the letters on.
+- **The hint is true.** The letters are drawn only while they work (`:focus-within`, and not while the text beside
+  "Other" is being typed), at the end of the row, and
+  the shortcuts sheet says when. `aria-keyshortcuts` sits on the options, which are read when focused.
+- **A dropdown has no letter shortcut.** With focus on the list, letters are the browser's own type-to-find.

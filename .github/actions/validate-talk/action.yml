@@ -52,7 +52,8 @@ runs:
     - name: Talk on the sync engine
       # What a messenger needs from the merge: two people posting at once both
       # land in one order, a delete beats a concurrent edit, two reactions to
-      # one message both survive (with a broken merge that loses one as the control), and a saved
+      # one message both survive (with a broken merge that loses one as the control), so do two
+      # votes in one poll (likewise, with their own control), and a saved
       # copy written to offline merges back both ways.
       shell: bento-step {0}
       run: node scripts/test-talk-sync.ts
@@ -73,3 +74,117 @@ runs:
       # back and must hold exactly the real channels and days.
       shell: bento-step {0}
       run: node scripts/test-talk-export.ts
+
+    - name: Talk focus across a row repaint
+      # A row is redrawn as a new node when a reaction (a peer's too), a pin,
+      # an edit or a delete changes it; the focus inside it must not fall to
+      # <body>. The pure half of talk/src/focuskeep.ts: which control the new
+      # row gives the focus to, and which neighbour takes it when the row is
+      # gone. The browser half is section 18 of test-talk-browser.mjs.
+      shell: bento-step {0}
+      run: node scripts/test-talk-focus.ts
+    - name: Talk search
+      # The query language (from: in: has: is:thread mentions: before: after:
+      # on:, quoted names and phrases) parses whatever is typed without
+      # throwing and matches it literally, never as a pattern; days are the
+      # reader's (two injected zones); and each filter finds exactly its
+      # messages, with the ranges to highlight and one message of context on
+      # each side.
+      shell: bento-step {0}
+      run: node scripts/test-talk-search.ts
+    - name: Talk commands and the ⌘K switcher
+      # The one command list behind the keys and the quick switcher: ranking
+      # (prefix > word start > inside > letters in order), the recent-first
+      # empty list, the #/@/> filters, key specs that match only their own
+      # modifiers, the channel walk that wraps and skips, and names, topics and
+      # messages that come out of the entries as the exact text that went in.
+      shell: bento-step {0}
+      run: node scripts/test-talk-palette.ts
+    - name: Talk attention signals
+      # What asks for the reader's attention, decided without a browser: the
+      # tab title's count (Slack's "(N) " for mentions, "* " for other unread,
+      # neutral while the talk is sealed), the app badge, which arrival is a
+      # mention of or a reply to the reader, and a notification's words as
+      # plain text (a sealed talk's say only "New mention"). The switches are
+      # the reader's, by docId, never in the talk.
+      shell: bento-step {0}
+      run: node scripts/test-talk-attention.ts
+    - name: Talk saved messages, reminders and links
+      # The reader's own saved list and reminders (talk/src/later.ts): what
+      # comes back from browser storage is untrusted, so only well-formed
+      # entries survive and no id reaches a prototype; save, unsave and the
+      # cap; when each "remind me" choice comes due, and that one due while
+      # the file was closed fires at once; and a `#m=<id>` link is read
+      # strictly, so nothing else in a hash names a message.
+      shell: bento-step {0}
+      run: node scripts/test-talk-saved.ts
+    - name: Talk undo of a deleted message
+      # "Message deleted · Undo" (talk/src/undo.ts): the delete is real at
+      # once, and Undo puts the SAME message back under its id — its place,
+      # files' bytes, pin and everyone's reactions — alone and on the sync
+      # engine, where the other copy sees it come back, a concurrent pin and
+      # reaction both survive the restore, and out-of-order delivery and a
+      # racing channel delete converge.
+      shell: bento-step {0}
+      run: node scripts/test-talk-undo.ts
+    - name: Talk history import
+      # Another messenger's export (Slack ZIP, DiscordChatExporter JSON,
+      # WhatsApp .txt/.zip, Telegram result.json) becomes new channels, and an
+      # export is untrusted: markup in it stays text, a zip bomb is refused by
+      # what it unpacks, zip64/encrypted/path-traversal entries are refused or
+      # ignored, broken input is a refusal and never a throw, and 100k+ messages
+      # are capped and counted. Fixtures are built in the rig, ZIPs included.
+      shell: bento-step {0}
+      run: node scripts/test-talk-import.ts
+    - name: Talk file preview
+      # What a file manager's thumbnail of a saved talk is made of: the title
+      # and channels, and the latest messages ONLY when the talk opted in
+      # (`previewText: true`, nothing else counts as yes); a message reduced to
+      # one plain line, a file counted and never named; every copy carries the
+      # choice. The drawing and the sealed-talk veto: test-talk-browser.mjs 18.
+      shell: bento-step {0}
+      run: node scripts/test-talk-preview.ts
+    - name: Talk People panel
+      # Who you are really talking to, as data: no ✓ without the identity
+      # agent's completeness marker (and none with no agent at all), a role only
+      # where the member key proves it, a ✓ on a message row only while someone
+      # verified is here under its author and never on history, and "joined" /
+      # "left" said once per real arrival and departure, never for who was
+      # already here, and only a few at a time.
+      shell: bento-step {0}
+      run: node scripts/test-talk-people.ts
+    - name: Talk private talks
+      # "Start a private talk…" makes ANOTHER talk: a fresh docId and the fresh
+      # credentials it was minted with, a starter note and an optional first
+      # message, and an invite copy signed by its own owner key. Neither file
+      # holds anything of the open talk (messages, channels, people, files,
+      # keys, unknown fields), a hostile name is one bounded line of text in
+      # the title and a file name that cannot leave its folder, and both files
+      # load unrepaired.
+      shell: bento-step {0}
+      run: node scripts/test-talk-private.ts
+    - name: Talk composer formatting
+      # The composer's formatting commands (talk/src/format.ts) write only
+      # talk's own markdown, and each result parsed back through md.ts is
+      # what the reader is shown; twice is a toggle; over 2,000 seeded texts
+      # and selections only marks come or go (what someone typed is never
+      # changed); the keys avoid ⌘S, ⌘K and the clipboard's.
+      shell: bento-step {0}
+      run: node scripts/test-talk-composer.ts
+    - name: Talk voice messages
+      # What is PLAYED is decided from a file's first bytes: each audio magic
+      # (webm by its EBML DocType, OGG, M4A brands, MP3, WAV) is accepted, and
+      # HTML, SVG, script, video-shaped MP4 and truncated headers are not,
+      # whatever the file is called (3,000 seeded buffers never throw). Plus
+      # the recorder's type order, the name a recording is sent as, and the
+      # player's clock and speeds.
+      shell: bento-step {0}
+      run: node scripts/test-talk-voice.ts
+    - name: Talk read receipts
+      # Opt-in read receipts (talk/src/receipts.ts, the `seen` map): one key
+      # per reader per channel, written only on a move, removed on opt-out and
+      # with its channel, read defensively (a peer's key is a claim), kept by
+      # every copy of the file and dropped by a fresh talk. The merge of two
+      # readers is in the sync rig above.
+      shell: bento-step {0}
+      run: node scripts/test-talk-receipts.ts

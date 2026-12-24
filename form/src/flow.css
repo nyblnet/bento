@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/form — branching and endings: the builder's "After this page"
+   editor (fm-flow), its endings editor and flow overview, and the ending a
+   respondent reads after Submit. Palette variables and logical properties
+   only, as in views.css. */
+
+.fm-flow, .fm-flow-endings {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  padding: 10px 12px; border-radius: 10px;
+  border: 1px dashed var(--line); background: var(--chrome-2);
+}
+.fm-flow > .fm-build-cap { font-weight: 650; }
+.fm-flow > .fm-build-field { flex: 0 0 auto; width: 100%; max-width: 320px; }
+.fm-flow-rule { padding-block: 4px; border-block-end: 1px solid var(--line); }
+.fm-flow-rule > select:first-of-type { flex-grow: 2; }
+.fm-build-card > .fm-flow-branch { align-self: flex-start; }
+.fm-flow-word { font-size: 13px; font-weight: 650; color: var(--ink-2); }
+.fm-flow-endings { border-style: solid; background: transparent; }
+.fm-flow-ending {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%;
+  padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface);
+}
+.fm-flow-ending > .fm-build-field { flex: 0 0 auto; width: 100%; }
+.fm-flow-map {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface);
+}
+.fm-flow-list { margin: 0; padding-inline-start: 20px; font-size: 13px; }
+.fm-flow-list > li + li { margin-block-start: 6px; }
+.fm-flow-list ul { margin: 2px 0 0; padding-inline-start: 18px; color: var(--ink-2); }
+
+/* what the respondent reads after Submit: author text, line breaks kept */
+.fm-fill-ending { margin: 0 0 16px; white-space: pre-line; font-size: 17px; }

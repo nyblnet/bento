@@ -17,7 +17,7 @@
 // 2. Nothing about the VIEWER is here: what someone has read, which channel
 //    they had open, their draft and their display name are theirs (viewer.ts),
 //    exactly as locale and theme are. Two people opening one file are two
-//    readers.
+//    readers. ONE opt-in exception, rule 8.
 //
 // 3. Reactions are a doc-level MAP, one key per (message, emoji, person), and
 //    not a field of the message. As a message field they would be one
@@ -29,11 +29,34 @@
 //    theirs. A pin is the talk's (everyone sees it). What a reader MUTED is
 //    rule 2's: theirs, and never here.
 //
+// 5. Votes follow rule 3 as well. A poll is a typed field of its message
+//    (`poll`, fixed once posted); the votes are a doc-level MAP, one key per
+//    (message, option, person), so two people voting at the same moment both
+//    keep theirs. A vote is a claim, exactly as a reaction is.
+// 6. A channel may say its messages DISAPPEAR (`ttl`). That is a rule every
+//    copy applies to the document itself, not a filter on what is shown: a
+//    message older than its channel's ttl is deleted (expire()), so no saved
+//    file or copy holds it (docs/DECISIONS.md "disappearing messages").
+// 7. An ARCHIVED channel is the talk's too, and a field of the channel
+//    (`archived: { by, at }`), not a map: the engine already keeps a channel's
+//    props one register per key, and an archive is one fact about one channel.
+//    A post racing an archive is a child node beside a prop, so both land.
+//    What a reader STARRED is rule 2's (viewer.ts).
+// 8. Read receipts are rule 2's exception, and only for a reader who CHOSE to
+//    share them (receipts.ts): a doc-level MAP `seen`, one key per (channel,
+//    reader), `"<channelId> <authorId>"` → `{ m, at }`, the newest message that
+//    reader has seen there. One key per reader per channel, so two people
+//    reading at once never write the same key. Nothing is written for a
+//    reader who did not opt in, and opting out deletes their keys. Like
+//    `by`, a key's author id is a CLAIM by the copy that wrote it.
+//
 // Formats are additive (docs/PLATFORM.md §3): every key this build does not
 // know is kept through load and save.
 
 import type { CollabCreds, BlobRef } from '../../kernel/src/sync/crdt.ts'
 import { DOC_MAPS } from './docclass.ts'
+import { parse as parseMd, type Inline } from './md.ts'
+import { parseQuery, isEmpty, fold, dayOf, dayPasses, nameMatches, matchRanges, type Query } from './query.ts'
 
 export const FORMAT = 'bento/talk'
 export const VERSION = 1
@@ -58,6 +81,26 @@ export interface Message {
   /** The files this message carries. A file is a NAME and a pointer: its bytes
    *  are in the document's asset pool under `key`, never in the message. */
   files?: FileRef[]
+  /** Set on a message brought in by *Import history…* (import.ts): which
+   *  messenger's export it came from. Its `by`, `name` and `at` are what that
+   *  export said, and `by` is a synthetic `imp-…` id, never a local one. */
+  imported?: { from: string }
+  /** A poll this message asks. Its `text` carries the question too, as plain
+   *  text, so a build that does not know polls still shows something. Fixed
+   *  once posted: an edit changes `text` only. See rule 5. */
+  poll?: Poll
+  [extra: string]: unknown
+}
+
+/** A poll as a message carries it. Every field is what the sending copy
+ *  wrote: read it through pollOf(), never directly. */
+export interface Poll {
+  q: string
+  /** 2 to MAX_POLL_OPTIONS, each at most MAX_POLL_OPTION characters. A vote
+   *  names an option by its INDEX here, which is why the list never changes. */
+  options: string[]
+  /** more than one option per person */
+  multi?: boolean
   [extra: string]: unknown
 }
 
@@ -76,13 +119,34 @@ export interface Channel {
   id: string
   name: string
   topic?: string
+  /** Disappearing messages: a message older than this many ms is deleted from
+   *  the talk (rule 6). Absent means off. */
+  ttl?: number
+  /** The last change to `ttl`: the value it set (0 for off), who made it (an
+   *  author id: a CLAIM, as `Message.by` is) and when (their clock). ONE
+   *  value, so the engine merges it as one register: who, when and what never
+   *  come from different people's changes. Shown, never obeyed. */
+  ttlSet?: TtlSet
   messages: Message[]
+  /** Archived: out of the channel list, read-only on screen, everything kept.
+   *  A CLAIM of who did it, as `Pin.by` is. See rule 7. */
+  archived?: Archive
   [extra: string]: unknown
 }
+
+/** Who last set a channel's disappearing messages, to what, and when. */
+export interface TtlSet { ttl: number; by: string; at: number; [extra: string]: unknown }
+/** Who archived a channel (a claim) and when (their clock). */
+export interface Archive { by: string; at: number }
 
 /** A pinned message: who pinned it (a CLAIM, as `Message.by` is) and when
  *  (their clock). */
 export interface Pin { by: string; at: number }
+
+/** How far one reader has read in one channel (rule 8): the id of the newest
+ *  message they had seen, when (their clock), and the name they read under.
+ *  All of it is the writing copy's claim. */
+export interface Seen { m: string; at: number; name?: string; [extra: string]: unknown }
 
 export interface TalkDoc {
   format: typeof FORMAT
@@ -97,6 +161,13 @@ export interface TalkDoc {
   reacts?: Record<string, number>
   /** message id → its pin. See rule 4. */
   pins?: Record<string, Pin>
+  /** `"<messageId> <optionIndex> <by>"` → when (voter's clock). See rule 5. */
+  votes?: Record<string, number>
+  /** May the file's thumbnail show the latest messages (preview.ts)? Only
+   *  `true` does; absent, or anything else, shows the title and channels. */
+  previewText?: boolean
+  /** `"<channelId> <authorId>"` → how far that reader has read. Rule 8. */
+  seen?: Record<string, Seen>
   assets?: Record<string, string>
   blobs?: Record<string, BlobRef>
   collab?: CollabCreds
@@ -112,9 +183,45 @@ export interface TalkDoc {
  *  same channel, or the merge keeps both. */
 export const GENERAL = 'c-general'
 
-/** The reactions offered. A short fixed set keeps the map's keys bounded and
- *  the picker one row. */
+/** The quick row: the reactions offered one click away, and the order they are
+ *  drawn in before any other. Any single emoji may be a reaction
+ *  (isReactionEmoji); a build from before that shows only these six and keeps
+ *  every other key it does not draw. */
 export const REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅'] as const
+
+/** How many DIFFERENT emoji one message can carry. Checked by the copy that
+ *  reacts, so two people adding a new one at the same moment can pass it by
+ *  one; a reaction already there can always be joined or taken back. */
+export const MAX_REACTIONS = 20
+
+const SEGMENTER: { segment(s: string): Iterable<unknown> } | null = (() => {
+  try { return new Intl.Segmenter(undefined, { granularity: 'grapheme' }) } catch { return null }
+})()
+/** One pictograph as Unicode's fully qualified form writes it: one drawn as an
+ *  emoji by default, alone or with a skin tone; the black flag with a
+ *  subdivision tag sequence; one drawn as text by default, with VS16 or a skin
+ *  tone. Nothing else may follow it, so no invisible tail (a second VS16, a
+ *  stray tag, a trailing ZWJ, a second skin tone, a VS16 an emoji does not
+ *  need) can make a key that looks like another's and splits its chip in two. */
+const PICT = String.raw`(?:\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]+\u{E007F}|(?=\p{Emoji_Presentation})\p{Extended_Pictographic}\p{Emoji_Modifier}?|(?!\p{Emoji_Presentation})(?=\p{Emoji})\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}))`
+/** A flag (two regional indicators), a keycap, or pictographs joined by ZWJ. */
+const EMOJI_SEQ = new RegExp(String.raw`^(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F\u20E3|${PICT}(?:\u200D${PICT})*)$`, 'u')
+
+/** Whether `s` may be a reaction: exactly ONE emoji, written the one way the
+ *  fully qualified form writes it: a plain pictograph, a ZWJ sequence, a
+ *  skin-toned one, a flag, a subdivision flag or a keycap, at most 32 UTF-16
+ *  units. Text, two emoji, a lone indicator, a bare digit, anything carrying a
+ *  control, a space or an invisible tail are not. Reaction keys are
+ *  `<message> <emoji> <person>`, so a space in an emoji would forge a key. The
+ *  rule is a pattern, so every engine reads it alike; where a grapheme
+ *  segmenter exists it must also see one grapheme. */
+export function isReactionEmoji(s: unknown): s is string {
+  if (typeof s !== 'string' || !s || s.length > 32 || !EMOJI_SEQ.test(s)) return false
+  if (!SEGMENTER) return true
+  let n = 0
+  for (const _ of SEGMENTER.segment(s)) if (++n > 1) return false
+  return n === 1
+}
 
 const rand = (): string => {
   const b = new Uint8Array(9)
@@ -215,6 +322,8 @@ export function parseDoc(text: string): ParseResult {
   doc.channels = kept
   if (doc.reacts !== undefined && !isObj(doc.reacts)) { delete doc.reacts; repaired.push('reactions') }
   if (doc.pins !== undefined && !isObj(doc.pins)) { delete doc.pins; repaired.push('pins') }
+  if (doc.votes !== undefined && !isObj(doc.votes)) { delete doc.votes; repaired.push('votes') }
+  if (doc.seen !== undefined && !isObj(doc.seen)) { delete doc.seen; repaired.push('read receipts') }
   // A newer build's file opens, locked: this build may not understand what it
   // would be rewriting.
   if (doc.version > VERSION) return { ok: true, doc, repaired, frozen: 'version' }
@@ -321,36 +430,117 @@ export function deleteMessage(doc: TalkDoc, id: string): boolean {
   // its reactions go with it, or the map only ever grows
   if (doc.reacts) for (const k of Object.keys(doc.reacts)) if (k.startsWith(id + ' ')) delete doc.reacts[k]
   if (doc.pins && Object.hasOwn(doc.pins, id)) delete doc.pins[id]
+  dropVotes(doc, id)
   // and so do its files' bytes, unless another message carries the same ones
   dropUnusedAssets(doc, filesOf(hit.message).map((f) => f.key))
   return true
 }
 
+/** Add or take back `by`'s `emoji` on a message. Adding needs one emoji
+ *  (isReactionEmoji) and room under MAX_REACTIONS unless that emoji is already
+ *  there; taking back one's own reaction is always allowed. */
 export function toggleReact(doc: TalkDoc, messageId: string, emoji: string, by: string, now = Date.now()): boolean {
-  if (!findMessage(doc, messageId) || !(REACTIONS as readonly string[]).includes(emoji)) return false
+  if (typeof emoji !== 'string' || typeof by !== 'string' || !by || /\s/.test(by) || !findMessage(doc, messageId)) return false
   const k = reactKey(messageId, emoji, by)
   const map = (doc.reacts ??= {})
-  if (Object.hasOwn(map, k)) delete map[k]
-  else map[k] = now
+  if (Object.hasOwn(map, k)) { delete map[k]; return true }
+  if (!isReactionEmoji(emoji)) return false
+  const shown = reactionsOf(doc, messageId)
+  if (!shown.some((r) => r.emoji === emoji) && shown.length >= MAX_REACTIONS) return false
+  map[k] = now
   return true
 }
 
-/** Reactions of one message: emoji → the author ids who chose it, in the
- *  fixed order of REACTIONS. */
+/** Reactions of one message: emoji → the author ids who chose it. The quick
+ *  row's come first in its order, then the others in the order they were
+ *  first chosen (sender's clock, then the emoji, so every copy draws one
+ *  order). A key whose emoji is not one (isReactionEmoji) is kept, never drawn. */
 export function reactionsOf(doc: TalkDoc, messageId: string): Array<{ emoji: string; by: string[] }> {
-  const out = new Map<string, string[]>()
+  const out = new Map<string, { by: string[]; first: number }>()
   const pre = messageId + ' '
-  for (const k of Object.keys(doc.reacts ?? {})) {
+  const map = doc.reacts ?? {}
+  for (const k of Object.keys(map)) {
     if (!k.startsWith(pre)) continue
     const rest = k.slice(pre.length)
     const at = rest.indexOf(' ')
     if (at <= 0) continue
     const emoji = rest.slice(0, at)
-    const list = out.get(emoji) ?? []
-    list.push(rest.slice(at + 1))
-    out.set(emoji, list)
+    const who = rest.slice(at + 1)
+    if (!who || !isReactionEmoji(emoji)) continue
+    const when = typeof map[k] === 'number' && Number.isFinite(map[k]) ? map[k] : Infinity
+    const hit = out.get(emoji) ?? { by: [], first: Infinity }
+    hit.by.push(who)
+    hit.first = Math.min(hit.first, when)
+    out.set(emoji, hit)
   }
-  return (REACTIONS as readonly string[]).filter((e) => out.has(e)).map((emoji) => ({ emoji, by: out.get(emoji)! }))
+  const quick = REACTIONS as readonly string[]
+  const rank = (e: string): number => { const i = quick.indexOf(e); return i < 0 ? quick.length : i }
+  return [...out]
+    .sort(([a, x], [b, y]) => rank(a) - rank(b) || (x.first === y.first ? 0 : x.first < y.first ? -1 : 1) || (a < b ? -1 : a > b ? 1 : 0))
+    .map(([emoji, r]) => ({ emoji, by: r.by }))
+}
+
+/** Every message's reactions, gathered in ONE pass over the map: message id →
+ *  emoji → author ids, in the map's order. A paint or an export reads a row's
+ *  reactions from this (reactionsIn) instead of asking reactionsOf, which
+ *  walks the whole map for each message: at 50,000 messages that walk, once a
+ *  row, was most of the time a post or an export took.
+ *
+ *  It answers exactly what reactionsOf answers, for any key a peer wrote: a key
+ *  is filed under every message id that ends at one of its spaces, as
+ *  reactionsOf's prefix match would find it. */
+export type ReactionIndex = Map<string, Map<string, { by: string[]; first: number }>>
+
+export function reactionIndex(doc: TalkDoc): ReactionIndex {
+  const out: ReactionIndex = new Map()
+  const map = doc.reacts ?? {}
+  // any emoji is a reaction (isReactionEmoji): ask once per distinct string
+  const seen = new Map<string, boolean>()
+  const isEmoji = (e: string): boolean => {
+    let v = seen.get(e)
+    if (v === undefined) seen.set(e, (v = isReactionEmoji(e)))
+    return v
+  }
+  for (const k of Object.keys(map)) {
+    for (let sp = k.indexOf(' '); sp >= 0;) {
+      const next = k.indexOf(' ', sp + 1)
+      if (next < 0) break
+      if (next > sp + 1 && next - sp - 1 <= 32 && next + 1 < k.length) {
+        const emoji = k.slice(sp + 1, next)
+        if (isEmoji(emoji)) {
+          const id = k.slice(0, sp)
+          let per = out.get(id)
+          if (!per) out.set(id, (per = new Map()))
+          const when = typeof map[k] === 'number' && Number.isFinite(map[k]) ? map[k] : Infinity
+          const hit = per.get(emoji)
+          if (hit) { hit.by.push(k.slice(next + 1)); hit.first = Math.min(hit.first, when) }
+          else per.set(emoji, { by: [k.slice(next + 1)], first: when })
+        }
+      }
+      sp = next
+    }
+  }
+  return out
+}
+
+/** One message's reactions from an index: what reactionsOf(doc, id) returns,
+ *  in its order (the quick row first, then by first use, then by code). */
+export function reactionsIn(index: ReactionIndex, messageId: string): Array<{ emoji: string; by: string[] }> {
+  const per = index.get(messageId)
+  if (!per) return []
+  const quick = REACTIONS as readonly string[]
+  const rank = (e: string): number => { const i = quick.indexOf(e); return i < 0 ? quick.length : i }
+  return [...per]
+    .sort(([a, x], [b, y]) => rank(a) - rank(b) || (x.first === y.first ? 0 : x.first < y.first ? -1 : 1) || (a < b ? -1 : a > b ? 1 : 0))
+    .map(([emoji, r]) => ({ emoji, by: [...r.by] }))
+}
+
+/** The first message of a channel with each id: what `messages.find` finds,
+ *  for a paint or an export that looks up many parents. */
+export function messageIndex(ch: Channel): Map<string, Message> {
+  const out = new Map<string, Message>()
+  for (const m of ch.messages) if (!out.has(m.id)) out.set(m.id, m)
+  return out
 }
 
 /** A channel name as it is stored: lower case, no spaces, no leading `#`. */
@@ -393,9 +583,61 @@ export function deleteChannel(doc: TalkDoc, id: string): boolean {
   for (const m of ch.messages) {
     if (doc.reacts) for (const k of Object.keys(doc.reacts)) if (k.startsWith(m.id + ' ')) delete doc.reacts[k]
   }
+  // forwards out of it keep to the rule it has NOW, which only it could tell
+  const ttl = ttlOf(ch)
+  for (const c of doc.channels) for (const m of c.messages) {
+    const f = m.fwd
+    if (!isObj(f) || f.from !== id || (typeof f.ttl === 'number' ? f.ttl : 0) === ttl) continue
+    const next: Record<string, unknown> = { ...f }
+    if (ttl) next.ttl = ttl
+    else delete next.ttl
+    m.fwd = next
+  }
   doc.channels = doc.channels.filter((c) => c.id !== id)
   if (doc.pins) for (const m of ch.messages) if (Object.hasOwn(doc.pins, m.id)) delete doc.pins[m.id]
+  for (const m of ch.messages) dropVotes(doc, m.id)
+  // how far each reader had read in it goes with it (rule 8)
+  if (isObj(doc.seen)) for (const k of Object.keys(doc.seen)) if (k.startsWith(id + ' ')) delete doc.seen[k]
   dropUnusedAssets(doc, ch.messages.flatMap((m) => filesOf(m).map((f) => f.key)))
+  return true
+}
+
+// ───────────────────────────────────────────────────────────────── archive
+//
+// Archiving takes a channel out of the list and its composer off the screen,
+// and keeps everything: its messages, pins, reactions and files stay, search
+// still finds them, and Unarchive puts it back as it was. Delete is still the
+// way to remove a channel.
+//
+// IT IS NOT A LOCK. post() into an archived channel succeeds: through
+// `window.bento`, from an older build that does not know the field (it shows
+// the channel as a normal one and keeps the field through its saves), and from
+// anyone whose post crossed the archive in flight. A refusal here could not be
+// enforced on those copies, so the format says only "archived" and the UI is
+// what stops writing. `archived` is whatever a peer wrote: an entry that is
+// not an object is not an archive (and is kept, as any unknown value is).
+
+/** The channel's archive, or undefined when it is not archived. */
+export const archiveOf = (ch: Channel): Archive | undefined => readPin(ch.archived)
+export const isArchived = (ch: Channel): boolean => !!archiveOf(ch)
+
+/** Archive a channel. Refused when it is already archived, and when it is the
+ *  last channel that is not: a talk with nowhere to write is not one (the rule
+ *  deleteChannel follows). Two people can still race to archive the last two;
+ *  the screen then offers Unarchive. */
+export function archiveChannel(doc: TalkDoc, id: string, by: string, now = Date.now()): boolean {
+  const ch = channelOf(doc, id)
+  if (!ch || isArchived(ch)) return false
+  if (!doc.channels.some((c) => c.id !== id && !isArchived(c))) return false
+  ch.archived = { by, at: now }
+  return true
+}
+
+/** Put an archived channel back in the list. */
+export function unarchiveChannel(doc: TalkDoc, id: string): boolean {
+  const ch = channelOf(doc, id)
+  if (!ch || !isArchived(ch)) return false
+  delete ch.archived
   return true
 }
 
@@ -417,7 +659,8 @@ const readPin = (v: unknown): Pin | undefined =>
 export const isPinned = (doc: TalkDoc, messageId: string): boolean =>
   !!doc.pins && Object.hasOwn(doc.pins, messageId) && !!readPin(doc.pins[messageId])
 
-/** A channel's pinned messages, the newest pin first. A pin whose message is
+/** A channel's pinned messages, the newest pin first (a pin whose time a Date
+ *  cannot hold counts as the oldest: timeOf). A pin whose message is
  *  not in the channel is not listed. Equal times fall back to the message id,
  *  so every copy lists them in one order. */
 export function pinsOf(doc: TalkDoc, channelId: string): Pinned[] {
@@ -430,7 +673,7 @@ export function pinsOf(doc: TalkDoc, channelId: string): Pinned[] {
     const pin = readPin(pins[message.id])
     if (pin) out.push({ message, ...pin })
   }
-  return out.sort((a, b) => b.at - a.at || (a.message.id < b.message.id ? -1 : a.message.id > b.message.id ? 1 : 0))
+  return out.sort((a, b) => newestFirst(a.at, b.at) || (a.message.id < b.message.id ? -1 : a.message.id > b.message.id ? 1 : 0))
 }
 
 /** Pins of messages that were DELETED are removed. They are already not listed
@@ -469,6 +712,380 @@ export function togglePin(doc: TalkDoc, messageId: string, by: string, now = Dat
   if (pinsOf(doc, hit.channel.id).length >= MAX_PINS) return 'full'
   map[messageId] = { by, at: now }
   return 'pinned'
+}
+
+// ───────────────────────────────────────────────────────────────── polls
+//
+// A poll is a message with a `poll` field: the question and its options,
+// fixed once posted. The votes are the doc-level `votes` map (rule 5), one key
+// per (message, option index, voter), so concurrent votes merge as reactions
+// do. Everything here is a peer's: `poll` may be malformed and `votes` may
+// hold anything, so both are read through the functions below.
+
+/** Most options one poll offers. */
+export const MAX_POLL_OPTIONS = 10
+/** Longest option text, and longest question, in characters. */
+export const MAX_POLL_OPTION = 200
+export const MAX_POLL_QUESTION = 300
+
+const oneLine = (s: string, max: number): string =>
+  // (cut first: a peer's option may be megabytes, and this runs on every paint)
+  [...s.slice(0, max * 4).replace(/[\r\n\t]+/g, ' ').replace(UNSEEN, '').replace(/\s+/g, ' ').trim()].slice(0, max).join('')
+
+export const voteKey = (messageId: string, option: number, by: string): string => `${messageId} ${option} ${by}`
+
+/** A message's poll, or undefined when it has none or what it has is not one
+ *  this build can show without guessing: a question, and 2 to
+ *  MAX_POLL_OPTIONS options that are all text. Options are cut to
+ *  MAX_POLL_OPTION characters and never dropped, because a vote names an
+ *  option by its index. */
+export function pollOf(m: Message): Poll | undefined {
+  const p = m.poll
+  if (!isObj(p) || typeof p.q !== 'string' || !Array.isArray(p.options)) return undefined
+  const opts = p.options as unknown[]
+  if (opts.length < 2 || opts.length > MAX_POLL_OPTIONS || !opts.every((o) => typeof o === 'string')) return undefined
+  const out: Poll = { q: oneLine(p.q, MAX_POLL_QUESTION), options: (opts as string[]).map((o) => oneLine(o, MAX_POLL_OPTION)) }
+  if (p.multi === true) out.multi = true
+  return out
+}
+
+/** What a person asks for: the question and the options, cleaned. null when
+ *  it is not a poll: no question, or fewer than 2 distinct options. Options
+ *  past MAX_POLL_OPTIONS are left out. */
+export function cleanPoll(q: string, options: string[], multi = false): Poll | null {
+  const question = oneLine(q, MAX_POLL_QUESTION)
+  const seen = new Set<string>()
+  const opts: string[] = []
+  for (const o of options) {
+    const v = oneLine(o, MAX_POLL_OPTION)
+    if (!v || seen.has(v)) continue
+    seen.add(v)
+    opts.push(v)
+  }
+  if (!question || opts.length < 2) return null
+  const out: Poll = { q: question, options: opts.slice(0, MAX_POLL_OPTIONS) }
+  if (multi) out.multi = true
+  return out
+}
+
+/**
+ * The composer's command: `/poll Question? | Option A | Option B`, and
+ * `/poll+ …` for a poll where everyone may pick several. Returns null when the
+ * text is not the command at all (it is then an ordinary message), 'bad' when
+ * it is the command without a question and two options, 'long' when it has
+ * more than MAX_POLL_OPTIONS options or one longer than MAX_POLL_OPTION (the
+ * dialog refuses those too: what a person typed is never silently dropped).
+ */
+export function parsePollCommand(text: string): Poll | 'bad' | 'long' | null {
+  const m = /^\/poll(\+?)(?:\s+|$)([\s\S]*)$/.exec(text.trim())
+  if (!m) return null
+  const [q, ...options] = m[2].split('|')
+  const poll = cleanPoll(q ?? '', options, m[1] === '+')
+  if (!poll) return 'bad'
+  const typed = new Set(options.map((o) => o.trim()).filter(Boolean))
+  if (typed.size > MAX_POLL_OPTIONS || [...typed].some((o) => [...o].length > MAX_POLL_OPTION)) return 'long'
+  return poll
+}
+
+/** Post a poll. The message's text is the question, so a build that does not
+ *  know polls shows it. */
+export function createPoll(doc: TalkDoc, channelId: string, who: Author, q: string, options: string[], multi = false, re?: string, now = Date.now()): Message | null {
+  const poll = cleanPoll(q, options, multi)
+  if (!poll) return null
+  const m = post(doc, channelId, who, poll.q, re, now)
+  if (m) m.poll = poll
+  return m
+}
+
+/** A message's votes from the map, whatever it holds: option index → voter
+ *  → when. Indices outside the poll and empty voters are not votes. */
+function votesOf(doc: TalkDoc, messageId: string, n: number): Array<Map<string, number>> {
+  const out = Array.from({ length: n }, () => new Map<string, number>())
+  const map = doc.votes
+  if (!isObj(map)) return out
+  const pre = messageId + ' '
+  for (const k of Object.keys(map)) {
+    if (!k.startsWith(pre)) continue
+    const rest = k.slice(pre.length)
+    const at = rest.indexOf(' ')
+    if (at <= 0) continue
+    const idx = rest.slice(0, at)
+    const by = rest.slice(at + 1)
+    if (!/^(?:0|[1-9]\d?)$/.test(idx) || Number(idx) >= n || !by) continue
+    const when = map[k]
+    out[Number(idx)].set(by, typeof when === 'number' && Number.isFinite(when) ? when : 0)
+  }
+  return out
+}
+
+/**
+ * Cast a vote, or take it back when it is already cast.
+ *
+ * In a single-choice poll a vote also removes this person's vote for every
+ * other option of it. Two copies of ONE person voting differently at the same
+ * moment can still leave two keys; tally() counts only one of them.
+ * False when there is no such poll or option.
+ */
+export function vote(doc: TalkDoc, messageId: string, option: number, by: string, now = Date.now()): boolean {
+  const hit = findMessage(doc, messageId)
+  const poll = hit && pollOf(hit.message)
+  if (!poll || !by || !Number.isInteger(option) || option < 0 || option >= poll.options.length) return false
+  if (doc.votes !== undefined && !isObj(doc.votes)) delete doc.votes
+  const map = (doc.votes ??= {})
+  const k = voteKey(messageId, option, by)
+  if (poll.multi) {
+    if (Object.hasOwn(map, k)) delete map[k]
+    else map[k] = now
+    return true
+  }
+  // Single choice: what this person has now is what tally() COUNTS, not which
+  // keys exist. Two of their copies racing can leave a second, uncounted key;
+  // pressing the counted option takes the vote back (every key of theirs
+  // goes), and pressing any other one, even the uncounted one, makes it their
+  // only vote.
+  const counted = tally(doc, messageId)?.options[option]?.by.includes(by) ?? false
+  for (let i = 0; i < poll.options.length; i++) delete map[voteKey(messageId, i, by)]
+  if (!counted) map[k] = now
+  return true
+}
+
+export interface Tally {
+  poll: Poll
+  /** per option, in the poll's order: who chose it */
+  options: Array<{ text: string; by: string[] }>
+  /** how many people voted at all */
+  voters: number
+}
+
+/**
+ * The results of a message's poll, or undefined when it has none.
+ *
+ * In a single-choice poll each person counts once: for their LATEST vote,
+ * and on equal times for the first option, so every copy counts the same.
+ */
+export function tally(doc: TalkDoc, messageId: string): Tally | undefined {
+  const hit = findMessage(doc, messageId)
+  const poll = hit && pollOf(hit.message)
+  if (!poll) return undefined
+  const per = votesOf(doc, messageId, poll.options.length)
+  if (!poll.multi) {
+    const best = new Map<string, number>()
+    per.forEach((m, i) => {
+      for (const [by, at] of m) {
+        const j = best.get(by)
+        if (j === undefined || at > per[j].get(by)!) best.set(by, i)
+      }
+    })
+    per.forEach((m, i) => { for (const by of [...m.keys()]) if (best.get(by) !== i) m.delete(by) })
+  }
+  const all = new Set<string>()
+  const options = poll.options.map((text, i) => {
+    const by = [...per[i].keys()].sort()
+    for (const b of by) all.add(b)
+    return { text, by }
+  })
+  return { poll, options, voters: all.size }
+}
+
+/** Remove every vote on a message: its delete takes them, or the map only
+ *  ever grows. */
+export function dropVotes(doc: TalkDoc, messageId: string): void {
+  if (!isObj(doc.votes)) return
+  const pre = messageId + ' '
+  for (const k of Object.keys(doc.votes)) if (k.startsWith(pre)) delete doc.votes[k]
+}
+
+// ───────────────────────────────────────────────────────────────── disappearing
+//
+// A channel's `ttl` is a retention rule over the document: every copy deletes,
+// as an ordinary change, each message whose time is more than `ttl` ago. Every
+// replica applies the same rule on load, before every write, on a timer and
+// after every remote merge, so a message that has expired cannot come back
+// through a copy that kept it (DECISIONS.md, "disappearing messages").
+
+const HOUR = 3_600_000
+export const DAY = 24 * HOUR
+/** What the control offers: off, then 1, 7, 30 and 90 days. */
+export const TTL_CHOICES = [0, DAY, 7 * DAY, 30 * DAY, 90 * DAY] as const
+/** A ttl shorter than this is read as off: a damaged or hand-made value must
+ *  not empty a channel at once. A newer build's other values are obeyed. */
+export const MIN_TTL = 60_000
+/** A message dated further than this into the future is judged by when this
+ *  reader first saw it (disappear.ts), so a wrong clock cannot keep it alive. */
+export const FUTURE_SLACK = 10 * 60_000
+
+/** The ttl a channel enforces, in ms, or 0 when it does not. */
+export function ttlOf(ch: Channel | undefined): number {
+  const v = ch?.ttl
+  return typeof v === 'number' && Number.isFinite(v) && v >= MIN_TTL ? v : 0
+}
+
+/**
+ * Set or clear a channel's disappearing messages. Only TTL_CHOICES are taken;
+ * 0 clears. Who and when are recorded either way, in `ttlSet` with the value,
+ * so the change can be told ("Ana turned off disappearing messages"). False
+ * when nothing changed.
+ *
+ * `ttl` and `ttlSet` are two fields, so the engine merges them as two
+ * registers: two people changing it at once can leave `ttl` from one and
+ * `ttlSet` from the other. `ttlChange` then tells nobody's change rather than
+ * the wrong one (it requires `ttlSet.ttl` to be the value in force).
+ */
+export function setTtl(doc: TalkDoc, channelId: string, ttl: number, who: string, now = Date.now()): boolean {
+  const ch = channelOf(doc, channelId)
+  if (!ch || !(TTL_CHOICES as readonly number[]).includes(ttl) || ttlOf(ch) === ttl) return false
+  if (ttl) ch.ttl = ttl
+  else delete ch.ttl
+  ch.ttlSet = { ttl, by: who, at: now }
+  return true
+}
+
+/** The change that put the channel's ttl where it is now, or undefined when
+ *  none is recorded, it is damaged, or it does not describe the value in force
+ *  (a race resolved the two fields differently, or a hand edit). */
+export function ttlChange(ch: Channel | undefined): { ttl: number; by: string; at: number } | undefined {
+  const s = ch?.ttlSet
+  if (!isObj(s)) return undefined
+  const { ttl, by, at } = s as Record<string, unknown>
+  if (typeof by !== 'string' || typeof at !== 'number' || !Number.isFinite(at) || typeof ttl !== 'number') return undefined
+  const was = Number.isFinite(ttl) && ttl >= MIN_TTL ? ttl : 0
+  return was === ttlOf(ch) ? { ttl: was, by, at } : undefined
+}
+
+/** When a message's time runs from: its `at` (the sender's clock), or, for a
+ *  message dated more than FUTURE_SLACK ahead of `now`, when this reader first
+ *  saw it if that is earlier. Never `edited`: an edit does not restart a
+ *  message's clock, or editing would keep it forever. */
+const bornAt = (m: Message, now: number, seen?: (id: string) => number | undefined): number => {
+  // a time that is not a number (a peer's op carries anything; parseDoc reads
+  // it as 0 too) is no time at all: such a message is due, never immortal
+  const at = typeof m.at === 'number' && Number.isFinite(m.at) ? m.at : 0
+  if (!(at > now + FUTURE_SLACK)) return at
+  const s = seen?.(m.id)
+  return typeof s === 'number' && Number.isFinite(s) && s < at ? s : at
+}
+
+/**
+ * How long a FORWARD's words may live, counted from the original's own time:
+ * the ttl of the channel they came from as it is now, or, once that channel
+ * is gone, as it was when they were forwarded (`fwd.ttl`). 0: no limit.
+ * Without this, forwarding a message out of a disappearing channel would be a
+ * way to keep it, for everyone, past the time its channel promised.
+ */
+export function fwdTtl(doc: TalkDoc, m: Message): number {
+  const f = m.fwd
+  if (!isObj(f)) return 0
+  const src = typeof f.from === 'string' ? channelOf(doc, f.from) : undefined
+  return ttlOf(src ?? ({ ttl: f.ttl } as unknown as Channel))
+}
+
+/** Will this message disappear: by its own channel's rule, or, for a forward,
+ *  by the one its words came from? */
+export const fleeting = (doc: TalkDoc, ch: Channel, m: Message): boolean => ttlOf(ch) > 0 || fwdTtl(doc, m) > 0
+
+/** A forward whose original's time is up. */
+function fwdDue(doc: TalkDoc, m: Message, now: number, seen?: (id: string) => number | undefined): boolean {
+  const ttl = fwdTtl(doc, m)
+  if (!ttl) return false
+  const at = (m.fwd as { at?: unknown }).at
+  // no usable time, or one far in the future: from when it was forwarded
+  const from = typeof at === 'number' && Number.isFinite(at) && !(at > now + FUTURE_SLACK) ? at : bornAt(m, now, seen)
+  return from + ttl <= now
+}
+
+/** The messages expire() would delete now: channel id → message ids. */
+export function expiring(doc: TalkDoc, now = Date.now(), seen?: (id: string) => number | undefined): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  for (const ch of doc.channels) {
+    const ttl = ttlOf(ch)
+    const ids = ch.messages.filter((m) => (ttl > 0 && bornAt(m, now, seen) + ttl <= now) || fwdDue(doc, m, now, seen)).map((m) => m.id)
+    if (ids.length) out.set(ch.id, ids)
+  }
+  return out
+}
+
+/**
+ * Delete every message older than its channel's ttl, with what belongs to it:
+ * its reactions, its pin, its poll's votes, and the bytes of files no other
+ * message carries. A forward goes when its original's time is up (fwdTtl).
+ * Returns how many messages went. A plain change to the document, so the sync
+ * engine sends it like any delete (and a delete beats a concurrent edit).
+ *
+ * `seen` gives this reader's first sight of a message dated in the future.
+ */
+export function expire(doc: TalkDoc, now = Date.now(), seen?: (id: string) => number | undefined): number {
+  let n = 0
+  const keys: string[] = []
+  for (const [chId, ids] of expiring(doc, now, seen)) {
+    const ch = channelOf(doc, chId)!
+    const gone = new Set(ids)
+    for (const m of ch.messages) if (gone.has(m.id)) keys.push(...filesOf(m).map((f) => f.key))
+    ch.messages = ch.messages.filter((m) => !gone.has(m.id))
+    if (doc.reacts) for (const k of Object.keys(doc.reacts)) if (gone.has(k.slice(0, k.indexOf(' ')))) delete doc.reacts[k]
+    if (isObj(doc.votes)) for (const k of Object.keys(doc.votes)) if (gone.has(k.slice(0, k.indexOf(' ')))) delete doc.votes[k]
+    if (isObj(doc.pins)) for (const id of gone) if (Object.hasOwn(doc.pins, id)) delete doc.pins[id]
+    n += gone.size
+  }
+  if (keys.length) dropUnusedAssets(doc, keys)
+  return n
+}
+
+/**
+ * Take the disappearing-message rules of the talk that is OPEN into another
+ * copy of it (a recovery snapshot), where the open one was changed later. The
+ * snapshot can predate the timer: restoring it would switch the timer off and
+ * bring back what it deleted.
+ */
+export function adoptTtl(next: TalkDoc, open: TalkDoc): void {
+  const when = (c: Channel): number => ttlChange(c)?.at ?? 0
+  for (const c of next.channels) {
+    const o = channelOf(open, c.id)
+    if (!o || !(when(o) > when(c))) continue
+    if (ttlOf(o)) c.ttl = o.ttl
+    else delete c.ttl
+    c.ttlSet = JSON.parse(JSON.stringify(o.ttlSet))
+  }
+}
+
+/**
+ * Drop what the saved sync state keeps of messages that are gone, in a
+ * talk that has a ttl anywhere: a forward carries its channel's rule into others,
+ * and once it is gone nothing says that it did. A change that arrives for a deleted message (its text
+ * edited, or its author renamed, on another copy just as it expired) is
+ * parked by the engine under `stash`, in case the message comes back, and the
+ * state is saved in the file: the words of an expired message with it. An
+ * expired message does not come back, so nothing is owed to it. The marks
+ * that it was deleted are kept, so no other copy can bring it back either.
+ * Returns how many messages' values went.
+ */
+export function dropParked(doc: TalkDoc): number {
+  const sync = doc.collab?.sync as { stash?: unknown } | undefined
+  if (!sync || !isObj(sync.stash)) return 0
+  // a timer turned off since counts: what expired before is still gone
+  const timed = doc.channels.some((c) => ttlOf(c) || c.ttlSet || c.messages.some((m) => fwdTtl(doc, m)))
+  let n = 0
+  // a message's key is "<channel id>\u001f<message id>" (kernel elKey)
+  // (with no timer anywhere, a deleted channel's go: it may have had one)
+  for (const k of Object.keys(sync.stash)) {
+    const i = k.indexOf('\u001f')
+    if (i > 0 && (timed || !channelOf(doc, k.slice(0, i)))) { delete sync.stash[k]; n++ }
+  }
+  return n
+}
+
+/** Reaction keys whose message is known to be DELETED. A reaction made while
+ *  its message was being deleted elsewhere (or expired) survives the merge as
+ *  its own key; this finds it. `gone` decides, as for pins: a reaction can
+ *  arrive before its message. */
+export function danglingReacts(doc: TalkDoc, gone: (messageId: string) => boolean): string[] {
+  const reacts = doc.reacts
+  if (!isObj(reacts)) return []
+  const ids = new Set<string>()
+  for (const c of doc.channels) for (const m of c.messages) ids.add(m.id)
+  return Object.keys(reacts).filter((k) => {
+    const id = k.slice(0, Math.max(0, k.indexOf(' ')))
+    return !!id && !ids.has(id) && gone(id)
+  })
 }
 
 // ───────────────────────────────────────────────────────────────── files
@@ -794,23 +1411,165 @@ export function mentionIds(text: string, picks: Author[]): string[] {
 
 // ───────────────────────────────────────────────────────────────── reading
 
-export interface SearchHit { channel: Channel; message: Message }
+/** The furthest a Date reaches either side of the epoch, in ms (ECMAScript's
+ *  time value range). */
+export const MAX_TIME = 8.64e15
 
-/** Every message whose text or author contains every word of `query`. Runs
- *  over the open talk in memory: search is local by construction, because the
- *  relay holds only ciphertext. */
-export function search(doc: TalkDoc, query: string, limit = 200): SearchHit[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  if (!words.length) return []
-  const out: SearchHit[] = []
-  for (const channel of doc.channels) {
-    for (const message of channel.messages) {
-      const hay = [message.text, message.name, ...filesOf(message).map((f) => f.name)].join('\n').toLowerCase()
-      if (words.every((w) => hay.includes(w))) out.push({ channel, message })
+/**
+ * A peer-supplied time as a moment a Date can hold, or 0: "unknown", as
+ * parseDoc already makes a time that is not a number.
+ *
+ * Every time in a talk is a claim by the copy that wrote it, and JSON carries
+ * any finite number: `1e300` is one, and `new Date(1e300).toISOString()`
+ * throws. Whatever formats or orders a message's, a pin's or a reaction's
+ * time goes through this, so no such number can stop the talk from being
+ * drawn. The stored value is never changed: the file keeps what was written.
+ */
+export const timeOf = (at: unknown): number =>
+  typeof at === 'number' && Number.isFinite(at) && Math.abs(at) <= MAX_TIME ? at : 0
+
+/** A sort comparator over two peer-supplied times, the newest first. An
+ *  unknown time (timeOf's 0) is the oldest of all, older than any real time
+ *  before 1970 too; two unknown ones are equal. */
+export function newestFirst(a: unknown, b: unknown): number {
+  const x = timeOf(a)
+  const y = timeOf(b)
+  if (!x || !y) return (x ? 0 : 1) - (y ? 0 : 1)
+  return y - x
+}
+
+export interface SearchHit {
+  channel: Channel
+  message: Message
+  /** where the query's words are in `message.text`: [start, end) ranges of
+   *  the original string, sorted and merged (empty when only the name, a
+   *  file name or a filter matched) */
+  ranges: Array<[number, number]>
+  /** the message just before and just after it in its channel, for context */
+  prev?: Message
+  next?: Message
+}
+
+export interface SearchOptions {
+  /** the reader's author id, for from:me, mentions:me and @me */
+  me?: string
+  /** minutes EAST of UTC the reader's days are counted in (before:/after:/on:);
+   *  omitted, the runtime's own zone. For tests. */
+  tz?: number
+}
+
+export interface SearchResult {
+  query: Query
+  hits: SearchHit[]
+  /** how many messages matched, before `limit` */
+  total: number
+}
+
+/** Messages whose folded text, name and file names hold every word, cached by
+ *  message object and checked against what they were made from (an edit
+ *  changes the text in place). */
+const hayCache = new WeakMap<Message, { src: string; hay: string }>()
+function hayOf(m: Message): string {
+  const src = [String(m.text ?? ''), String(m.name ?? ''), ...filesOf(m).map((f) => String(f.name ?? '')), ...(pollOf(m)?.options ?? [])].join('\n')
+  const hit = hayCache.get(m)
+  if (hit && hit.src === src) return hit.hay
+  const hay = fold(src)
+  hayCache.set(m, { src, hay })
+  return hay
+}
+
+/** Whether a message's text holds a link, cached as hayOf is: parsing the
+ *  markdown of every message on every keystroke of `has:link` is ~200 ms over
+ *  50 000 messages, the cached answer a map lookup. */
+const linkCache = new WeakMap<Message, { src: string; has: boolean }>()
+const hasLink = (m: Message): boolean => {
+  const src = String(m.text ?? '')
+  const hit = linkCache.get(m)
+  if (hit && hit.src === src) return hit.has
+  const walk = (ns: Inline[]): boolean => ns.some((n) => n.t === 'link' || ('c' in n && walk(n.c)))
+  const has = parseMd(src).some((b) => b.t !== 'pre' && walk(b.c))
+  linkCache.set(m, { src, has })
+  return has
+}
+
+/** The talk searched for `query` (query.ts: words, "phrases", from: in: has:
+ *  is:thread mentions: before: after: on:). Runs over the open talk in memory:
+ *  search is local by construction, because the relay holds only ciphertext.
+ *  Hits are newest first. */
+export function searchTalk(doc: TalkDoc, query: string, limit = 200, opts: SearchOptions = {}): SearchResult {
+  const q = parseQuery(query)
+  const result: SearchResult = { query: q, hits: [], total: 0 }
+  if (isEmpty(q)) return result
+  const me = opts.me ?? ''
+
+  // in: — a channel named exactly that, else every channel whose name starts so
+  let channels = doc.channels
+  if (q.in.length) {
+    const names = doc.channels.map((c) => fold(String(c.name ?? '')))
+    channels = doc.channels.filter((_, i) => q.in.some((w) => names[i] === w || (!names.includes(w) && names[i].startsWith(w))))
+  }
+  // mentions:<name> — the author ids that have written under such a name
+  let mentionIdsWanted: Set<string> | null = null
+  if (q.mentions.length) {
+    mentionIdsWanted = new Set()
+    if (me && q.mentions.includes('me')) mentionIdsWanted.add(me)
+    for (const [by, names] of people(doc)) {
+      if (q.mentions.some((w) => w !== 'me' && names.some((n) => nameMatches(fold(n), w)))) mentionIdsWanted.add(by)
     }
   }
-  out.sort((a, b) => b.message.at - a.message.at)
-  return out.slice(0, limit)
+  const reacted = new Set<string>()
+  if (q.has.includes('reaction') && doc.reacts && isObj(doc.reacts)) {
+    for (const k of Object.keys(doc.reacts)) { const sp = k.indexOf(' '); if (sp > 0) reacted.add(k.slice(0, sp)) }
+  }
+
+  const all: Array<{ channel: Channel; i: number }> = []
+  for (const channel of channels) {
+    let roots: Map<string, string> | null = null
+    let size: Map<string, number> | null = null
+    if (q.thread) {
+      roots = threadRoots(channel)
+      size = new Map()
+      for (const r of roots.values()) size.set(r, (size.get(r) ?? 0) + 1)
+    }
+    channel.messages.forEach((message, i) => {
+      if (q.from.length) {
+        const n = fold(String(message.name ?? ''))
+        // `me` is the reader, never a name: from:me must not find "Melissa"
+        if (!q.from.some((w) => (w === 'me' ? !!me && message.by === me : nameMatches(n, w)))) return
+      }
+      if (mentionIdsWanted && !mentionsOf(message).some((id) => mentionIdsWanted!.has(id))) return
+      if (!dayPasses(q, dayOf(message.at, opts.tz))) return
+      for (const h of q.has) {
+        if (h === 'file' && !filesOf(message).length) return
+        if (h === 'pin' && !isPinned(doc, message.id)) return
+        if (h === 'reaction' && !reacted.has(message.id)) return
+      }
+      if (roots && size && (size.get(roots.get(message.id) ?? message.id) ?? 0) < 2) return
+      if (q.terms.length) {
+        const hay = hayOf(message)
+        if (!q.terms.every((w) => hay.includes(w))) return
+      }
+      // the dearest test last, on what every cheaper one let through
+      if (q.has.includes('link') && !hasLink(message)) return
+      all.push({ channel, i })
+    })
+  }
+  // an unknown time (timeOf) sorts as the oldest
+  all.sort((a, b) => newestFirst(a.channel.messages[a.i].at, b.channel.messages[b.i].at))
+  result.total = all.length
+  result.hits = all.slice(0, Math.max(0, limit)).map(({ channel, i }) => ({
+    channel,
+    message: channel.messages[i],
+    ranges: matchRanges(String(channel.messages[i].text ?? ''), q.terms),
+    prev: channel.messages[i - 1],
+    next: channel.messages[i + 1],
+  }))
+  return result
+}
+
+/** Every message matching `query` (see searchTalk), newest first. */
+export function search(doc: TalkDoc, query: string, limit = 200, opts: SearchOptions = {}): SearchHit[] {
+  return searchTalk(doc, query, limit, opts).hits
 }
 
 export const messageCount = (doc: TalkDoc): number =>

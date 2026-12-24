@@ -19,20 +19,40 @@ import { createMenu, type Menu } from '../../kernel/src/ui/menu.ts'
 import '../../kernel/src/ui/menu.css'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import '../../kernel/src/ui/dialog.css'
-import { isBodySealed } from '../../kernel/src/save.ts'
 import { parse, plain, type Block, type Inline } from './md.ts'
 import {
-  REACTIONS, channelOf, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel,
-  renameChannel, setTopic, deleteChannel, search, threadRoots, threadOf, people, mentionsOf, mentionIds,
+  REACTIONS, channelOf, findMessage, post, editMessage, toggleReact, reactionIndex, reactionsOf, reactionsIn, messageIndex, addChannel,
+  renameChannel, setTopic, deleteChannel, threadRoots, threadOf, people, mentionsOf, mentionIds,
   splitMentions, filesOf, fileRefusal, poolBytes, shownFileName, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES,
-  togglePin, isPinned, pinsOf, MAX_PINS, type Channel, type Message, type Author, type NewFile,
+  togglePin, isPinned, pinsOf, MAX_PINS, MAX_REACTIONS, timeOf, type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
+import { holdFocus, keepDrawn, restoreFocus } from './focuskeep.ts'
+import { paintSearchResults, wireSearchBox } from './searchview.ts'
+import { EmojiUi } from './emoji.ts'
+import { createPoll, parsePollCommand, vote, MAX_POLL_OPTIONS, MAX_POLL_OPTION, type Poll } from './model.ts'
+import { askPoll, labelPollButtons, pollButton, pollCard, pollSig, textIsQuestion } from './poll.ts'
+import { openImport, importBadge } from './importui.ts'
+import { Sidebar } from './sidebar.ts'
+import { wireComposer, wireFormatKeys, relabelComposers } from './composer.ts'
+import { labelVoice, wireVoice } from './voice.ts'
+import { EYE, type Receipts } from './seenui.ts'
 import type { Store } from './store.ts'
+import type { ViewActions } from './commands.ts'
+import { whileOpen } from './whileopen.ts'
+import { Attention, wireJumps } from './attentionui.ts'
+import { MessageUndo } from './undotoast.ts'
+import { openTtl, paintTtlBadge, placeTtlLine } from './disappear.ts'
 import {
-  me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, lastRead, rememberChannel,
-  rememberedChannel, draft, setDraft, isMuted, setMuted,
+  me, authorId, authorName, setAuthorName, markRead, unreadCount, mentionCount, readMark, rememberChannel,
+  rememberedChannel, draft, setDraft, isMuted, setMuted, markAllRead,
 } from './viewer.ts'
+import { dayKey, dayLabel, clock, stamp, timeEl } from './when.ts'
+import { Activity } from './activity-view.ts'
+import { paintPeople, markAuthors } from './people.ts'
+import { claimedName } from './vouchstate.ts'
+import { channelRefs, commentOf, withComment } from './forward.ts'
+import { FWD_ICON, appendChannelRuns, fwdCard, fwdView, openForward, wireChannelLinks, wireChannelPicker, type FwdView } from './forwardui.ts'
 
 export type LiveState = 'off' | 'connecting' | 'open' | 'closed'
 export type CopyKind = 'copy' | 'invite' | 'viewonly' | 'reading' | 'fresh'
@@ -109,6 +129,7 @@ const BAR = `
       <header class="tk-chan-head">
         <h1 class="tk-chan-name" id="tkChName"></h1>
         <button class="tk-topic" id="tkTopic" type="button"></button>
+        <button class="tk-btn tk-ttl" id="tkTtl" type="button" hidden></button>
         <button class="tk-btn tk-pins" id="tkPins" type="button" hidden></button>
         <button class="tk-btn tk-icon tk-mute" id="tkMute" type="button"></button>
         <input class="tk-search" id="tkSearch" type="search" spellcheck="false">
@@ -163,6 +184,12 @@ interface RowOpts {
   noQuote?: boolean
   /** the message is pinned in its channel */
   pinned?: boolean
+  /** this reader's own message, and they share read receipts: it offers "Seen by" */
+  seen?: boolean
+  /** the channel names its `#name` runs link to (forward.ts channelRefs) */
+  chans?: string[]
+  /** a forward: what its card is drawn from (forwardui.ts) */
+  fwd?: FwdView
 }
 
 /** Put `want` into `list` in order, moving as few nodes as the change needs:
@@ -191,6 +218,8 @@ export class View {
    *  never saved in the file. */
   private threadId: string | null = null
   private paneRows = new Map<string, Row>()
+  /** the Activity inbox and All unreads (activity-view.ts) */
+  private activity: Activity | null = null
   /** the people picked from the @ list while writing in a composer */
   private picks = new WeakMap<HTMLTextAreaElement, Author[]>()
   /** the open @ list */
@@ -208,6 +237,10 @@ export class View {
   private pendingNew = 0
   /** one relabel function per banner on screen */
   private banners = new Set<() => void>()
+  /** the tab title's count, the app badge, notifications (attentionui.ts) */
+  private attention: Attention
+  /** Read receipts (seenui.ts), set by main.ts once the view exists. */
+  receipts: Receipts | null = null
 
   constructor(root: HTMLElement, host: ViewHost) {
     this.root = root
@@ -219,7 +252,7 @@ export class View {
     // a remembered channel, if it still exists
     const remembered = rememberedChannel(this.store.doc.docId)
     if (remembered && channelOf(this.store.doc, remembered)) this.store.channelId = remembered
-    this.newFrom = lastRead(this.store.doc.docId, this.store.channelId)
+    this.newFrom = readMark(this.store.doc, this.store.channelId)
 
     this.menu = createMenu('', t('More'), { alignEnd: true, fill: (_m, _close) => this.fillMenu() })
     this.menu.trigger.classList.add('tk-btn', 'tk-icon')
@@ -227,11 +260,34 @@ export class View {
     this.$('tkRight').appendChild(this.menu.root)
 
     this.wire()
-    this.store.on('doc', () => this.paint(true))
+    this.store.on('doc', () => this.paint(this.justPosted()))
     this.store.on('remote', () => this.paint(false))
     this.store.on('view', () => this.onView())
     this.store.on('dirty', () => this.paintChrome())
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.maybeRead() })
+    // what asks for the reader's attention (attentionui.ts): before the first paint
+    this.attention = new Attention(this.store, {
+      reading: () => this.atEnd() && !document.hidden,
+      reveal: (channelId, id) => this.reveal(channelId, id),
+      markAllRead: () => this.markAllRead(),
+    })
+    wireJumps({
+      scroll: this.$('tkScroll'), list: this.$('tkList'), pill: this.$('tkNew'),
+      toEnd: () => { this.scrollToEnd(); this.clearNewPill(); this.maybeRead() },
+      dismissNew: () => { this.newFrom = channelOf(this.store.doc, this.store.channelId)?.messages.at(-1)?.id; this.paintList(false) },
+    })
+    this.activity = new Activity(root, {
+      store: this.store,
+      go: (channelId, id, thread) => {
+        this.store.openChannel(channelId)
+        if (this.query) { this.query = ''; this.$<HTMLInputElement>('tkSearch').value = ''; this.paintList(false) }
+        this.jumpTo(id)
+        if (thread) this.openThread(thread)
+        this.maybeRead()
+      },
+      reread: () => { this.maybeRead(); this.paintChannels() },
+      focus: () => this.focusInput(),
+    })
     this.paint(true)
     this.scrollToEnd()
     this.maybeRead()
@@ -289,9 +345,11 @@ export class View {
     // the thread pane's rows are built once too, and kept while unchanged
     this.paneRows.clear()
     if (this.replyTo) this.setReply(this.replyTo, false)
+    relabelComposers()
     for (const input of this.pendBoxes.keys()) this.paintPending(input)
     this.paint(false)
     if (!this.$('tkNew').hidden) this.$('tkNew').textContent = t('{n} new ↓', { n: this.pendingNew })
+    this.undoBar?.relabel()
   }
 
   /** Repaint everything that depends on who is here or how the link is. */
@@ -346,7 +404,7 @@ export class View {
     this.$('tkSend').innerHTML = ICON.send
     form.onsubmit = (e) => { e.preventDefault(); this.send() }
     input.onkeydown = (e) => {
-      if (this.atKey(e)) return
+      if (this.atKey(e) || this.emo.key(e)) return
       // Enter sends, Shift+Enter breaks the line. Not while an IME is composing:
       // that Enter belongs to the candidate window.
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.send() }
@@ -358,11 +416,18 @@ export class View {
       setDraft(this.store.doc.docId, this.store.channelId, input.value)
       this.noteTyping(!!input.value)
       this.atInput(input)
+      this.emo.input(input)
     }
-    input.onblur = () => this.atClose()
+    input.onblur = () => { this.atClose(); this.emo.acClose() }
     input.value = draft(this.store.doc.docId, this.store.channelId)
     this.grow(input)
     this.wireAttach(form, input, this.$('tkPending'), 'tk')
+    this.emo.composerButton(form, input, 'tk')
+    this.$('tkClip').after(pollButton(() => askPoll((poll) => this.sendPoll(poll))))
+    wireComposer(form, input) // formatting: toolbar, keys, help (composer.ts)
+    // `#` offers the channels; a `#name` link opens one (forwardui.ts)
+    wireChannelPicker(input, () => this.store.doc, () => this.store.readOnly)
+    wireChannelLinks(this.root, (id) => this.store.openChannel(id), () => this.store.doc)
     // A file dropped BESIDE a composer must not replace this tab with the
     // file: the browser's default for a drop is to navigate to it.
     for (const ev of ['dragover', 'drop']) {
@@ -370,6 +435,7 @@ export class View {
     }
 
     this.buildThread()
+    wireSearchBox(searchBox)
 
     document.addEventListener('keydown', (e) => {
       const mod = e.metaKey || e.ctrlKey
@@ -391,6 +457,7 @@ export class View {
   }
 
   private focusInput(): void { if (!this.store.readOnly) this.$<HTMLTextAreaElement>('tkInput').focus() }
+  private focusThreadInput(): void { if (this.store.readOnly) this.focusInput(); else this.$<HTMLTextAreaElement>('tkThreadInput').focus() }
 
   private noteTyping(on: boolean): void {
     window.clearTimeout(this.typingTimer)
@@ -409,6 +476,7 @@ export class View {
     m.item(t('Start a fresh talk from this one…'), () => this.host.saveCopy('fresh'), { hint: t('The same channels, no messages, a new identity') })
     m.separator()
     m.item(t('Export as Markdown…'), () => this.openExport())
+    m.item(t('Import history…'), () => openImport({ store: this.store, live: () => this.host.liveState() !== 'off', status: (s) => this.status(s) }), { off: this.store.readOnly, hint: t('A Slack, Discord, WhatsApp or Telegram export, as new channels') })
     m.item(t('Copy talk JSON'), () => this.host.copyJson())
     m.item(t('Replace from JSON…'), () => this.host.replaceFromJson(), { off: this.store.readOnly })
     m.separator()
@@ -423,7 +491,7 @@ export class View {
     title.title = t('Name of this talk')
     title.setAttribute('aria-label', t('Name of this talk'))
     // neutral while sealed, like the saved file's own <title> and its filename
-    document.title = isBodySealed() ? 'bento/talk' : `${doc.title} — bento/talk`
+    this.attention.paint()
 
     const save = this.$('tkSave')
     save.textContent = this.store.dirty ? t('Save') + ' •' : t('Save')
@@ -478,6 +546,8 @@ export class View {
       clip.title = t('Attach files (up to {max} each)', { max: sizeText(MAX_FILE_BYTES) })
       clip.setAttribute('aria-label', t('Attach files'))
     }
+    for (const b of this.root.querySelectorAll<HTMLElement>('.tk-emoji-btn')) this.emo.label(b)
+    labelVoice()
   }
 
   // ───────────────────────────────────────────────────────────── attaching
@@ -499,6 +569,14 @@ export class View {
     clip.onclick = () => pick.click()
     pick.onchange = () => { const files = [...(pick.files ?? [])]; pick.value = ''; void this.addFiles(input, files) }
     form.prepend(clip, pick)
+    // the microphone: a recording is sent as a file of this composer (voice.ts)
+    wireVoice(form, {
+      attach: async (file) => { const n = this.pend.get(input)?.length ?? 0; await this.addFiles(input, [file]); return (this.pend.get(input)?.length ?? 0) > n },
+      send: () => form.requestSubmit(),
+      say: (text) => this.status(text),
+      canWrite: () => !this.store.readOnly,
+      where: () => id === 'tk' ? `${this.store.doc.docId} ${this.store.channelId}` : this.threadId && `${this.store.doc.docId} ${this.threadId}`,
+    })
     // a pasted picture is attached; pasted TEXT stays text, even when the
     // clipboard also holds a picture of it (a spreadsheet's cells do)
     input.addEventListener('paste', (e) => {
@@ -595,7 +673,11 @@ export class View {
 
   // ───────────────────────────────────────────────────────────── sidebar
 
+  /** Starred, Archived and the channel browser (sidebar.ts) */
+  private side?: Sidebar
+
   private paintChannels(): void {
+    this.activity?.paint()
     const ul = this.$('tkChannels')
     const doc = this.store.doc
     ul.replaceChildren(...doc.channels.map((c) => {
@@ -615,7 +697,7 @@ export class View {
         mark.title = t('Muted')
         b.appendChild(mark)
       }
-      const n = c.id === this.store.channelId && this.atEnd() && !document.hidden ? 0 : unreadCount(doc, c.id)
+      const n = c.id === this.store.channelId && this.atEnd() && !document.hidden && !this.activity?.open ? 0 : unreadCount(doc, c.id)
       const at = n ? mentionCount(doc, c.id) : 0
       if (muted) {
         // a muted channel counts nothing, but a mention of the reader is still said
@@ -638,24 +720,14 @@ export class View {
       li.appendChild(b)
       return li
     }))
+    ;(this.side ??= new Sidebar(this.root, { store: this.store, status: (w) => this.status(w), repaint: () => this.paintChannels() })).arrange(ul)
+    this.attention.paint()
   }
 
   private paintPeople(): void {
-    const ul = this.$('tkPeople')
-    const self = el('li', 'tk-person')
-    self.appendChild(this.avatar(authorId(), authorName() || t('Guest')))
-    self.appendChild(el('span', 'tk-person-name', t('{name} (you)', { name: authorName() || t('Guest') })))
-    const others = this.host.peers().map((p) => {
-      const li = el('li', 'tk-person' + (p.away ? ' away' : ''))
-      const dot = el('span', 'tk-avatar', initial(p.name))
-      dot.style.background = p.color
-      li.appendChild(dot)
-      li.appendChild(el('span', 'tk-person-name', p.name))
-      const where = channelOf(this.store.doc, p.where)
-      if (where) li.appendChild(el('span', 'tk-person-where', '#' + where.name))
-      return li
-    })
-    ul.replaceChildren(self, ...others)
+    // the People panel, and the ✓ beside authors on the rows (people.ts)
+    paintPeople(this.$('tkPeople'), this.store.doc)
+    markAuthors(this.root, this.store.doc)
   }
 
   private paintTyping(): void {
@@ -677,7 +749,7 @@ export class View {
 
   private onView(): void {
     rememberChannel(this.store.doc.docId, this.store.channelId)
-    this.newFrom = lastRead(this.store.doc.docId, this.store.channelId)
+    this.newFrom = readMark(this.store.doc, this.store.channelId)
     this.shown = WINDOW
     this.setReply(null, false)
     this.editing = null
@@ -710,20 +782,41 @@ export class View {
   private clearNewPill(): void { this.pendingNew = 0; this.$('tkNew').hidden = true }
 
   private maybeRead(): void {
-    if (document.hidden || this.query || !this.atEnd()) return
+    // under the Activity pane the channel is not being read
+    if (document.hidden || this.query || !this.atEnd() || this.activity?.open) return
     markRead(this.store.doc, this.store.channelId)
     this.paintChannels()
+    this.receipts?.read(this.store.channelId)
   }
 
-  /** `mine`: this person made the change (follow it to the end). */
+  /** The newest message of the channel as last painted, and how many it had. */
+  private drawn = { last: '', n: 0 }
+  /** Did this copy's change add a message of this reader's at the end? Only
+   *  that is followed there. Every other change made here (a reaction, a pin,
+   *  an edit, a delete, a vote, an expired message swept away) leaves someone
+   *  reading further up where they are. */
+  private justPosted(): boolean {
+    const msgs = channelOf(this.store.doc, this.store.channelId)?.messages ?? []
+    const last = msgs.at(-1)
+    return !!last && last.by === authorId() && last.id !== this.drawn.last && msgs.length > this.drawn.n
+  }
+
+  /** `mine`: this person just posted here (follow it to the end). */
   paint(mine: boolean): void {
+    const msgs = channelOf(this.store.doc, this.store.channelId)?.messages ?? []
+    this.drawn = { last: msgs.at(-1)?.id ?? '', n: msgs.length }
     sweepFiles(this.store.doc)
     this.paintChrome()
+    labelPollButtons(this.root)
     this.paintList(mine)
     this.paintThread(mine)
     this.paintChannels()
     this.paintPeople()
     this.paintTyping()
+    this.afterPaint?.()
+    this.receipts?.paint()
+    // the message being answered is gone: the bar must not go on quoting it
+    if (this.replyTo && !findMessage(this.store.doc, this.replyTo)) this.setReply(null, false)
   }
 
   private paintList(mine: boolean): void {
@@ -769,6 +862,10 @@ export class View {
     const markAt = this.newFrom === undefined ? -1 : ch.messages.findIndex((m) => m.id === this.newFrom)
     const threads = this.threadsOf(ch)
     const known = this.known()
+    // one pass each, not one walk a row (model.ts reactionIndex)
+    const reactIdx = reactionIndex(doc)
+    const byId = messageIndex(ch)
+    const sharing = this.receipts?.sharing() ?? false
     visible.forEach((m, i) => {
       const day = dayKey(m.at)
       if (!prev || dayKey(prev.at) !== day) want.push(this.divider(dayLabel(m.at), 'd' + day))
@@ -778,13 +875,13 @@ export class View {
         newDrawn = true
       }
       const cont = !!prev && prev.by === m.by && prev.name === m.name && !m.re
-        && dayKey(prev.at) === day && m.at - prev.at < 5 * 60_000
+        && dayKey(prev.at) === day && timeOf(m.at) - timeOf(prev.at) < 5 * 60_000
         && want[want.length - 1]?.classList.contains('tk-msg')
-      const reacts = reactionsOf(doc, m.id)
-      const parent = m.re ? ch.messages.find((x) => x.id === m.re) : undefined
+      const reacts = reactionsIn(reactIdx, m.id)
+      const parent = m.re ? byId.get(m.re) : undefined
       const editing = this.editing === m.id && !this.editingPane
-      const opts: RowOpts = { names: this.namesFor(m, known), thread: threads.get(m.id), pinned: isPinned(doc, m.id) }
-      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, cont, reacts, m.re ?? '', parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m))])
+      const opts: RowOpts = { names: this.namesFor(m, known), thread: threads.get(m.id), pinned: isPinned(doc, m.id), seen: (sharing && m.by === self) || undefined, ...this.fwdOpts(m) }
+      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, cont, reacts, m.re ?? '', parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m)), pollSig(doc, m)])
       let row = this.rows.get(m.id)
       if (!row || row.sig !== sig) {
         // a row being edited keeps its node, or the caret would be thrown away
@@ -799,6 +896,13 @@ export class View {
       prev = m
     })
     for (const id of [...this.rows.keys()]) if (!live.has(id)) this.rows.delete(id)
+    // who has read this reader's newest message, under it (read receipts)
+    const seen = this.receipts?.line(ch, visible)
+    const seenAt = seen ? want.indexOf(this.rows.get(seen.after)?.el as HTMLElement) : -1
+    if (seen && seenAt >= 0) want.splice(seenAt + 1, 0, seen.el)
+    // a replaced or moved row drops the focus on <body>: hold it (focuskeep.ts)
+    const held = holdFocus(list)
+    placeTtlLine(want, ch, doc) // who turned disappearing messages on or off
 
     // place the wanted nodes with as few moves as the change needs
     let at = list.firstChild
@@ -808,6 +912,7 @@ export class View {
     }
     while (at) { const next = at.nextSibling; list.removeChild(at); at = next }
 
+    restoreFocus(list, held, () => this.focusInput())
     if (mine || wasAtEnd) this.scrollToEnd()
     else if (before > Number(list.dataset.count ?? before)) {
       this.pendingNew += before - Number(list.dataset.count)
@@ -821,6 +926,7 @@ export class View {
 
   /** The channel header's own buttons: the pinned list and the reader's mute. */
   private paintHeadTools(ch: Channel | undefined): void {
+    paintTtlBadge(this.$<HTMLButtonElement>('tkTtl'), ch, this.store)
     const pins = this.$('tkPins')
     const n = ch ? pinsOf(this.store.doc, ch.id).length : 0
     pins.hidden = !n
@@ -852,30 +958,84 @@ export class View {
     done.type = 'button'
     const d = createDialog({ title: t('Pinned in #{name}', { name: ch.name }), content: body, actions: [done] })
     done.onclick = () => d.close()
-    for (const { message } of pinsOf(this.store.doc, ch.id)) {
-      const b = el('button', 'tk-hit')
-      b.type = 'button'
-      const top = el('div', 'tk-meta')
-      top.appendChild(el('b', 'tk-name', message.name || t('Someone')))
-      top.appendChild(el('span', 'tk-time', (dayLabel(message.at) + ' ' + clock(message.at)).trim()))
-      b.appendChild(top)
-      b.appendChild(el('div', 'tk-text', gist(message, 240)))
-      b.onclick = () => {
-        d.close()
-        if (this.query) { this.query = ''; this.$<HTMLInputElement>('tkSearch').value = ''; this.paintList(false) }
-        this.jumpTo(message.id)
+    const fill = (): void => {
+      body.replaceChildren()
+      for (const { message } of pinsOf(this.store.doc, ch.id)) {
+        const b = el('button', 'tk-hit')
+        b.type = 'button'
+        const top = el('div', 'tk-meta')
+        top.appendChild(el('b', 'tk-name', claimedName(message.name) || t('Someone')))
+        top.appendChild(el('span', 'tk-time', stamp(message.at)))
+        b.appendChild(top)
+        b.appendChild(el('div', 'tk-text', gist(message, 240)))
+        b.onclick = () => {
+          d.close()
+          if (this.query) { this.query = ''; this.$<HTMLInputElement>('tkSearch').value = ''; this.paintList(false) }
+          this.jumpTo(message.id)
+        }
+        body.appendChild(b)
       }
-      body.appendChild(b)
+      if (!body.childElementCount) body.appendChild(el('p', 'tk-dim', t('Nothing is pinned in this channel.')))
     }
-    if (!body.childElementCount) body.appendChild(el('p', 'tk-dim', t('Nothing is pinned in this channel.')))
+    fill()
     d.open()
     ;(body.querySelector<HTMLElement>('.tk-hit') ?? done).focus()
+    whileOpen(this.store, body, () => {
+      const had = body.contains(document.activeElement)
+      fill()
+      if (had) (body.querySelector<HTMLElement>('.tk-hit') ?? done).focus()
+    })
   }
 
   private pin(id: string): void {
     let res = ''
     this.store.commit(() => { res = togglePin(this.store.doc, id, authorId()) })
     if (res === 'full') this.status(t('This channel already has {n} pinned messages. Unpin one first.', { n: MAX_PINS }))
+  }
+
+  /** What a module outside the view adds to every message row and after
+   *  every paint (saved.ts). Set with `extend`, which redraws the rows. */
+  private rowExtra: ((art: HTMLElement, m: Message, editing: boolean) => void) | null = null
+  private afterPaint: (() => void) | null = null
+  extend(rowExtra: (art: HTMLElement, m: Message, editing: boolean) => void, afterPaint: () => void): void {
+    this.rowExtra = rowExtra
+    this.afterPaint = afterPaint
+    this.rows.clear()
+    this.paneRows.clear()
+    this.paint(false)
+  }
+
+  // ───────────────────────────────────────────────────────────── forwards
+  //
+  // The dialog, the card and the #channel links are forwardui.ts; the format
+  // is forward.ts. These are the View's ends of them.
+
+  /** What a row needs beyond the message for its #links and its card. */
+  private fwdOpts(m: Message): Pick<RowOpts, 'chans' | 'fwd'> {
+    const names = this.store.doc.channels.map((c) => c.name)
+    const f = fwdView(this.store.doc, m)
+    const chans = channelRefs(f ? commentOf(m) + '\n' + f.text : m.text, names)
+    return { ...(chans.length ? { chans } : {}), ...(f ? { fwd: f } : {}) }
+  }
+
+  private fwdCardOf(f: FwdView): HTMLElement {
+    const when = f.at ? (dayLabel(f.at) + ' ' + clock(f.at)).trim() : ''
+    const chans = channelRefs(f.text, this.store.doc.channels.map((c) => c.name))
+    return fwdCard(f, (into) => renderBlocks(into, parse(f.text), [], chans), (id) => this.openMessage(id), when)
+  }
+
+  private forward(id: string): void {
+    if (!authorName()) { this.askName(() => this.forward(id)); return }
+    openForward({ store: this.store, status: (s) => this.status(s) }, id)
+  }
+
+  /** Bring a message on screen, in whichever channel it is. */
+  private openMessage(id: string): void {
+    const hit = findMessage(this.store.doc, id)
+    if (!hit) return
+    if (hit.channel.id !== this.store.channelId) this.store.openChannel(hit.channel.id)
+    else if (this.query) { this.query = ''; this.$<HTMLInputElement>('tkSearch').value = ''; this.paintList(false) }
+    this.jumpTo(id)
   }
 
   private dividers = new Map<string, HTMLElement>()
@@ -912,19 +1072,22 @@ export class View {
     }
     if (!cont) {
       const meta = el('div', 'tk-meta')
-      meta.appendChild(el('b', 'tk-name', m.name || t('Someone')))
-      const tm = el('time', 'tk-time', clock(m.at))
-      if (m.at) { tm.dateTime = new Date(m.at).toISOString(); tm.title = new Date(m.at).toLocaleString() }
-      meta.appendChild(tm)
+      // tick marks removed (vouchstate.ts claimedName): a ✓ beside this name
+      // is people.ts's alone, never one a typed name draws
+      meta.appendChild(el('b', 'tk-name', claimedName(m.name) || t('Someone')))
+      meta.appendChild(timeEl(m.at, 'tk-time'))
+      const imported = importBadge(m)
+      if (imported) meta.appendChild(imported)
       body.appendChild(meta)
     }
     if (m.re && !opts.noQuote) {
       const re = el('button', 'tk-re')
       re.type = 'button'
       if (parent) {
-        re.appendChild(el('b', '', parent.name || t('Someone')))
+        re.appendChild(el('b', '', claimedName(parent.name) || t('Someone')))
         re.appendChild(el('span', '', gist(parent, 90)))
         re.onclick = () => this.jumpTo(parent.id)
+        re.dataset.ctl = 'quote'
       } else {
         re.appendChild(el('span', '', t('a message that was deleted')))
         re.disabled = true
@@ -932,15 +1095,23 @@ export class View {
       body.appendChild(re)
     }
 
+    // a forward shows its sender's comment, then the card (forwardui.ts)
+    const said = opts.fwd ? commentOf(m) : m.text
     if (editing) body.appendChild(this.editBox(m))
-    else {
+    else if (opts.fwd ? said.trim() : !textIsQuestion(m)) {
       const text = el('div', 'tk-text')
-      renderBlocks(text, parse(m.text), opts.names)
+      renderBlocks(text, parse(said), opts.names, opts.chans)
       if (m.edited) text.appendChild(el('span', 'tk-edited', ' ' + t('(edited)')))
       body.appendChild(text)
     }
+    const card = opts.fwd && body.appendChild(this.fwdCardOf(opts.fwd))
     const files = filesOf(m)
-    if (files.length) body.appendChild(fileList(this.store.doc, files, (url, name, save) => this.zoom(url, name, save)))
+    if (files.length) (card || body).appendChild(fileList(this.store.doc, files, (url, name, save) => this.zoom(url, name, save)))
+    const poll = pollCard(this.store.doc, m, {
+      self, readOnly: this.store.readOnly, vote: (i) => this.store.commit(() => { vote(this.store.doc, m.id, i, self) }),
+      nameOf: (by) => (by === self ? authorName() || t('You') : this.known().get(by)?.at(-1)) || t('Someone'),
+    })
+    if (poll) body.appendChild(poll)
 
     if (reacts.length) {
       const bar = el('div', 'tk-reacts')
@@ -951,28 +1122,34 @@ export class View {
         chip.appendChild(el('span', 'tk-chip-n', String(r.by.length)))
         chip.disabled = this.store.readOnly
         chip.onclick = () => this.react(m.id, r.emoji)
+        chip.dataset.ctl = 'react:' + r.emoji // compared as a string, never a selector
+        this.emo.who(chip, r.emoji, r.by)
         bar.appendChild(chip)
       }
       body.appendChild(bar)
     }
     if (opts.thread) {
       const { n, last } = opts.thread
-      const when = dayKey(last) === dayKey(Date.now()) ? clock(last) : (dayLabel(last) + ' ' + clock(last)).trim()
+      const when = dayKey(last) && dayKey(last) === dayKey(Date.now()) ? clock(last) : stamp(last)
       const open = el('button', 'tk-thread-link', n === 1
         ? t('1 reply · last reply {time}', { time: when })
         : t('{n} replies · last reply {time}', { n, time: when }))
       open.type = 'button'
       open.title = t('Open thread')
       open.onclick = () => this.openThread(m.id)
+      open.dataset.ctl = 'thread'
       body.appendChild(open)
     }
     art.appendChild(body)
 
     if (!this.store.readOnly && !editing) {
       const acts = el('div', 'tk-acts')
-      const act = (icon: string, tip: string, run: () => void): HTMLButtonElement => {
+      // each control names what it does (data-ctl), so the focus finds it
+      // again when the row is redrawn (focuskeep.ts)
+      const act = (icon: string, tip: string, run: () => void, ctl: string): HTMLButtonElement => {
         const b = el('button', 'tk-act')
         b.type = 'button'
+        b.dataset.ctl = ctl
         b.innerHTML = icon // a constant from ICON
         b.title = tip
         b.setAttribute('aria-label', tip)
@@ -987,45 +1164,53 @@ export class View {
         for (const e of REACTIONS) {
           const b = el('button', '', e)
           b.type = 'button'
-          b.onclick = () => { pick.remove(); this.react(m.id, e) }
+          // react first: the repaint finds the focus here, on the emoji, and
+          // puts it on the reaction's chip (removing the picker first drops it)
+          b.onclick = () => { this.react(m.id, e); pick.remove() }
+          b.dataset.ctl = 'pick:' + e
           pick.appendChild(b)
         }
+        pick.appendChild(this.moreReactions(m.id, () => pick.remove()))
         acts.appendChild(pick)
-      })
+      }, 'react')
       smile.classList.add('tk-act-react')
       // in the pane every reply answers the thread: Reply is its composer
-      act(ICON.reply, t('Reply'), () => (opts.pane ? this.$<HTMLTextAreaElement>('tkThreadInput').focus() : this.setReply(m.id)))
-      const pin = act(ICON.pin, t('Pin'), () => this.pin(m.id))
+      act(ICON.reply, t('Reply'), () => (opts.pane ? this.$<HTMLTextAreaElement>('tkThreadInput').focus() : this.setReply(m.id)), 'reply')
+      act(FWD_ICON, t('Forward…'), () => this.forward(m.id), 'forward').classList.add('tk-act-fwd')
+      const pin = act(ICON.pin, t('Pin'), () => this.pin(m.id), 'pin')
       pin.classList.add('tk-act-pin')
       pin.setAttribute('aria-pressed', String(!!opts.pinned))
       if (opts.pinned) pin.title = t('Unpin')
       if (own) {
-        act(ICON.edit, t('Edit'), () => { this.editing = m.id; this.editingPane = !!opts.pane; this.paintList(false); this.paintThread(false) })
-        act(ICON.bin, t('Delete'), () => this.confirmDelete(ch, m))
+        act(ICON.edit, t('Edit'), () => { this.editing = m.id; this.editingPane = !!opts.pane; this.paintList(false); this.paintThread(false) }, 'edit')
+        act(ICON.bin, t('Delete'), () => this.confirmDelete(ch, m), 'delete')
       }
+      if (own && opts.seen) act(EYE, t('Seen by'), () => this.receipts?.openList(ch.id, m.id), 'seen').classList.add('tk-act-seen')
       art.appendChild(acts)
     }
+    this.rowExtra?.(art, m, editing)
     return art
   }
 
   private editBox(m: Message): HTMLElement {
     const wrap = el('div', 'tk-editbox')
     const ta = el('textarea')
-    ta.value = m.text
+    // a forward's comment is edited; what it forwarded stays (forward.ts)
+    ta.value = commentOf(m)
     ta.rows = 1
     const done = (save: boolean): void => {
       const text = ta.value
       const inPane = this.editingPane
       this.editing = null
       this.editingPane = false
-      if (save && text.trim() && text !== m.text) {
+      if (save && text.trim() && withComment(m, text) !== m.text) {
         // a mention stays while its @Name is still in the text. An id nobody
         // here has a name for cannot be checked, and is kept.
         const known = this.known()
         const had = mentionsOf(m)
         const keep = had.filter((id) => !known.get(id)?.length
           || mentionIds(text, known.get(id)!.map((name) => ({ by: id, name }))).length)
-        this.store.commit(() => { editMessage(this.store.doc, m.id, text, undefined, had.length ? keep : undefined) })
+        this.store.commit(() => { editMessage(this.store.doc, m.id, withComment(m, text), undefined, had.length ? keep : undefined) })
       } else { this.paintList(false); this.paintThread(false) }
       if (inPane && this.threadId) this.$<HTMLTextAreaElement>('tkThreadInput').focus()
       else this.focusInput()
@@ -1035,6 +1220,7 @@ export class View {
       else if (e.key === 'Escape') { e.preventDefault(); done(false) }
     }
     ta.oninput = () => this.grow(ta)
+    wireFormatKeys(ta)
     wrap.appendChild(ta)
     wrap.appendChild(el('span', 'tk-edit-hint', t('Enter to save · Esc to cancel')))
     queueMicrotask(() => { this.grow(ta); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length) })
@@ -1042,31 +1228,19 @@ export class View {
   }
 
   private paintSearch(): void {
-    const list = this.$('tkList')
-    const hits = search(this.store.doc, this.query)
     this.rows.clear()
-    const head = el('div', 'tk-search-head', hits.length
-      ? t('{n} result(s) for “{q}”', { n: hits.length, q: this.query.trim() })
-      : t('Nothing found for “{q}”', { q: this.query.trim() }))
-    const out: HTMLElement[] = [head]
-    for (const { channel, message } of hits) {
-      const b = el('button', 'tk-hit')
-      b.type = 'button'
-      const top = el('div', 'tk-meta')
-      top.appendChild(el('b', 'tk-name', message.name || t('Someone')))
-      top.appendChild(el('span', 'tk-time', '#' + channel.name + ' · ' + dayLabel(message.at) + ' ' + clock(message.at)))
-      b.appendChild(top)
-      b.appendChild(el('div', 'tk-text', gist(message, 240)))
-      b.onclick = () => {
-        this.store.openChannel(channel.id)
+    paintSearchResults(this.$('tkList'), {
+      doc: this.store.doc,
+      query: this.query,
+      me: authorId(),
+      pick: (channelId, messageId) => {
+        this.store.openChannel(channelId)
         this.query = ''
         this.$<HTMLInputElement>('tkSearch').value = ''
         this.paintList(false)
-        this.jumpTo(message.id)
-      }
-      out.push(b)
-    }
-    list.replaceChildren(...out)
+        this.jumpTo(messageId)
+      },
+    })
   }
 
   private jumpTo(id: string): void {
@@ -1082,6 +1256,67 @@ export class View {
     window.setTimeout(() => row.classList.remove('flash'), 1400)
   }
 
+  /** What the command registry and the ⌘K switcher may ask of the view
+   *  (commands.ts, palette.ts): the actions behind its own buttons, nothing new. */
+  actions(): ViewActions {
+    const searchBox = (): HTMLInputElement => this.$<HTMLInputElement>('tkSearch')
+    return {
+      host: this.host,
+      newChannel: () => this.askChannelName(),
+      renameChannel: () => this.askRename(),
+      setTopic: () => this.askTopic(),
+      openPins: () => this.openPins(),
+      pinCount: () => pinsOf(this.store.doc, this.store.channelId).length,
+      exportMarkdown: () => this.openExport(),
+      setName: () => this.askName(),
+      muted: () => isMuted(this.store.doc.docId, this.store.channelId),
+      toggleMute: () => this.$('tkMute').click(),
+      search: (query) => {
+        const box = searchBox()
+        if (query !== undefined) { box.value = query; this.query = query; this.paintList(false) }
+        box.focus()
+        box.select()
+      },
+      openChannel: (id) => { this.store.openChannel(id); this.root.classList.remove('tk-side-open') },
+      show: (channelId, messageId) => {
+        this.store.openChannel(channelId)
+        this.root.classList.remove('tk-side-open')
+        if (this.query) { this.query = ''; searchBox().value = ''; this.paintList(false) }
+        this.jumpTo(messageId)
+      },
+      status: (text) => this.status(text),
+    }
+  }
+
+  /** Open a channel at one of its messages (a notification was clicked). */
+  reveal(channelId: string, id: string): void {
+    if (!channelOf(this.store.doc, channelId)) return
+    if (this.store.channelId !== channelId) this.store.openChannel(channelId)
+    else if (this.query) { this.query = ''; this.$<HTMLInputElement>('tkSearch').value = ''; this.paintList(false) }
+    this.jumpTo(id)
+  }
+
+  /** Shift+Esc: every channel is read, and the "New" line goes. */
+  private markAllRead(): void {
+    markAllRead(this.store.doc)
+    this.newFrom = readMark(this.store.doc, this.store.channelId)
+    this.clearNewPill()
+    this.paintList(false)
+    this.paintChannels()
+    this.status(t('Everything is marked as read'))
+  }
+
+  /** Open the channel a message is in and bring it into view (saved.ts: the
+   *  Saved list, a reminder, a `#m=` link). False if it is not in this talk. */
+  revealMessage(id: string): boolean {
+    const ch = this.store.doc.channels.find((c) => c.messages.some((m) => m.id === id))
+    if (!ch) return false
+    this.store.openChannel(ch.id)
+    if (this.query) { this.query = ''; this.$<HTMLInputElement>('tkSearch').value = ''; this.paintList(false) }
+    this.jumpTo(id)
+    return true
+  }
+
   // ───────────────────────────────────────────────────────────── actions
 
   private send(): void {
@@ -1090,6 +1325,8 @@ export class View {
     if ((!text.trim() && !this.pend.get(input)?.length) || this.store.readOnly) return
     if (!authorName()) { this.askName(() => this.send()); return }
     const re = this.replyTo ?? undefined
+    const cmd = parsePollCommand(text)
+    if (cmd) { this.sendPoll(cmd, re, input); return }
     const mentions = this.takeMentions(input, text)
     const files = this.takeFiles(input)
     this.store.commit(() => { post(this.store.doc, this.store.channelId, me(), text, re, undefined, mentions, files) })
@@ -1100,9 +1337,27 @@ export class View {
     this.setReply(null, false)
     // what I just wrote is read, and so is everything above it
     markRead(this.store.doc, this.store.channelId)
-    this.newFrom = lastRead(this.store.doc.docId, this.store.channelId)
+    this.newFrom = readMark(this.store.doc, this.store.channelId)
     this.paintList(true)
     this.paintChannels()
+  }
+
+  /** Post a poll from the composer's command or its dialog. A command that
+   *  is not a poll is said so and kept in the composer, never sent as text. */
+  private sendPoll(poll: Poll | 'bad' | 'long', re?: string, input?: HTMLTextAreaElement): void {
+    if (this.store.readOnly) return
+    if (poll === 'bad') { this.status(t('A poll needs a question and at least 2 different options: /poll Question? | Option A | Option B')); return }
+    if (poll === 'long') { this.status(t('A poll has at most {n} options of {max} characters each.', { n: MAX_POLL_OPTIONS, max: MAX_POLL_OPTION })); return }
+    if (!authorName()) { this.askName(() => this.sendPoll(poll, re, input)); return }
+    this.store.commit(() => { createPoll(this.store.doc, this.store.channelId, me(), poll.q, poll.options, !!poll.multi, re) })
+    if (input) {
+      input.value = ''
+      this.grow(input)
+      if (input.id === 'tkInput') { setDraft(this.store.doc.docId, this.store.channelId, ''); this.setReply(null, false) }
+      this.noteTyping(false)
+    }
+    markRead(this.store.doc, this.store.channelId)
+    this.paintList(true)
   }
 
   // ───────────────────────────────────────────────────────────── threads
@@ -1155,15 +1410,19 @@ export class View {
     form.append(input, send)
     form.onsubmit = (e) => { e.preventDefault(); this.sendThread() }
     input.onkeydown = (e) => {
-      if (this.atKey(e)) return
+      if (this.atKey(e) || this.emo.key(e)) return
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.sendThread() }
+      else if (e.key === 'ArrowUp' && !input.value) { this.editLastOwn(true); e.preventDefault() }
     }
-    input.oninput = () => { this.grow(input); this.noteTyping(!!input.value); this.atInput(input) }
-    input.onblur = () => this.atClose()
+    input.oninput = () => { this.grow(input); this.noteTyping(!!input.value); this.atInput(input); this.emo.input(input) }
+    input.onblur = () => { this.atClose(); this.emo.acClose() }
     const pending = el('div', 'tk-pending')
     pending.id = 'tkThreadPending'
     pending.hidden = true
     this.wireAttach(form, input, pending, 'tkThread')
+    this.emo.composerButton(form, input, 'tkThread')
+    wireComposer(form, input)
+    wireChannelPicker(input, () => this.store.doc, () => this.store.readOnly)
     followImages(scroll)
     pane.append(head, scroll, pending, form)
   }
@@ -1193,11 +1452,14 @@ export class View {
     const msgs = this.threadId && ch ? threadOf(doc, this.threadId) : []
     // the root is gone (deleted, or its channel is): there is no thread to show
     if (!ch || !msgs.length || msgs[0].id !== this.threadId || !ch.messages.includes(msgs[0])) {
+      // the thread went away under the focus (its root deleted): the channel's composer
+      const lost = !!this.threadId && pane.contains(document.activeElement)
       this.threadId = null
       this.paneRows.clear()
       pane.hidden = true
       this.root.classList.remove('tk-thread-open')
       this.$('tkThreadList').replaceChildren()
+      if (lost && (!document.activeElement || document.activeElement === document.body)) this.focusInput()
       return
     }
     pane.hidden = false
@@ -1223,12 +1485,14 @@ export class View {
     const rootId = msgs[0].id
     const want: HTMLElement[] = []
     const live = new Set<string>()
+    const reactIdx = reactionIndex(doc)
+    const byId = messageIndex(ch)
     msgs.forEach((m, i) => {
-      const reacts = reactionsOf(doc, m.id)
-      const parent = m.re ? ch.messages.find((x) => x.id === m.re) : undefined
+      const reacts = reactionsIn(reactIdx, m.id)
+      const parent = m.re ? byId.get(m.re) : undefined
       const editing = this.editing === m.id && this.editingPane
-      const opts: RowOpts = { names: this.namesFor(m, known), pane: true, noQuote: i === 0 || m.re === rootId, pinned: isPinned(doc, m.id) }
-      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, reacts, parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m))])
+      const opts: RowOpts = { names: this.namesFor(m, known), pane: true, noQuote: i === 0 || m.re === rootId, pinned: isPinned(doc, m.id), ...this.fwdOpts(m) }
+      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, reacts, parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m)), pollSig(doc, m)])
       let row = this.paneRows.get(m.id)
       if (!row || row.sig !== sig) {
         if (row && editing && row.el.querySelector('.tk-editbox')) row.sig = sig
@@ -1245,8 +1509,10 @@ export class View {
       }
     })
     for (const id of [...this.paneRows.keys()]) if (!live.has(id)) this.paneRows.delete(id)
+    const held = holdFocus(this.$('tkThreadList'))
     place(this.$('tkThreadList'), want)
     if (mine || wasAtEnd) scroll.scrollTop = scroll.scrollHeight
+    restoreFocus(this.$('tkThreadList'), held, () => this.focusThreadInput())
   }
 
   private sendThread(): void {
@@ -1255,6 +1521,8 @@ export class View {
     const root = this.threadId
     if ((!text.trim() && !this.pend.get(input)?.length) || this.store.readOnly || !root) return
     if (!authorName()) { this.askName(() => this.sendThread()); return }
+    const cmd = parsePollCommand(text)
+    if (cmd) { this.sendPoll(cmd, root, input); return }
     const mentions = this.takeMentions(input, text)
     const files = this.takeFiles(input)
     this.store.commit(() => { post(this.store.doc, this.store.channelId, me(), text, root, undefined, mentions, files) })
@@ -1369,17 +1637,48 @@ export class View {
     this.at = null
   }
 
-  private react(id: string, emoji: string): void {
-    this.store.commit(() => { toggleReact(this.store.doc, id, emoji, authorId()) })
+  /** Any emoji, the picker, the :shortcode: list and "who reacted" (emoji.ts). */
+  private emo = new EmojiUi({
+    docId: () => this.store.doc.docId,
+    readOnly: () => this.store.readOnly,
+    nameOf: (id) => this.known().get(id)?.at(-1) ?? '',
+    self: () => authorId(),
+  })
+
+  /** The quick row's last button: every other emoji, in the picker. */
+  private moreReactions(id: string, done: () => void): HTMLButtonElement {
+    const b = el('button', 'tk-picker-more', '+')
+    b.type = 'button'
+    b.dataset.ctl = 'pick-more' // focuskeep.ts
+    b.title = t('More reactions')
+    b.setAttribute('aria-label', t('More reactions'))
+    b.setAttribute('aria-haspopup', 'dialog')
+    b.onclick = () => {
+      const anchor = b.closest('.tk-msg')?.querySelector<HTMLElement>('.tk-act-react') ?? b
+      done()
+      this.emo.open(anchor, (emoji) => this.react(id, emoji))
+    }
+    return b
   }
 
-  private editLastOwn(): void {
+  private react(id: string, emoji: string): void {
+    let done = false
+    this.store.commit(() => { done = toggleReact(this.store.doc, id, emoji, authorId()) })
+    if (!done && reactionsOf(this.store.doc, id).length >= MAX_REACTIONS) this.status(t('A message holds at most {n} different reactions.', { n: MAX_REACTIONS }))
+  }
+
+  /** ↑ in an empty composer: edit your own last message there, the
+   *  channel's or (pane) the open thread's. Someone else's is never offered. */
+  private editLastOwn(pane = false): void {
     const ch = channelOf(this.store.doc, this.store.channelId)
     const self = authorId()
-    const last = ch?.messages.slice().reverse().find((m) => m.by === self)
+    const msgs = pane ? (this.threadId && ch ? threadOf(this.store.doc, this.threadId) : []) : ch?.messages ?? []
+    const last = msgs.slice().reverse().find((m) => m.by === self)
     if (!last) return
     this.editing = last.id
+    this.editingPane = pane
     this.paintList(false)
+    this.paintThread(false)
   }
 
   private setReply(id: string | null, focus = true): void {
@@ -1390,7 +1689,7 @@ export class View {
     const m = id ? ch?.messages.find((x) => x.id === id) : undefined
     bar.hidden = !m
     if (m) {
-      bar.appendChild(el('span', '', t('Replying to {name}', { name: m.name || t('Someone') })))
+      bar.appendChild(el('span', '', t('Replying to {name}', { name: claimedName(m.name) || t('Someone') })))
       bar.appendChild(el('span', 'tk-replying-text', gist(m, 80)))
       const x = el('button', 'tk-btn tk-icon', '×')
       x.type = 'button'
@@ -1476,27 +1775,49 @@ export class View {
     if (!ch || this.store.readOnly) return
     this.prompt(t('Topic of #{name}', { name: ch.name }), t('What this channel is for'), ch.topic ?? '', t('Save'), (v) => {
       this.store.commit(() => { setTopic(this.store.doc, ch.id, v) })
+    }, (close) => {
+      // the channel's other setting: its disappearing messages (disappear.ts)
+      const ttl = el('button', 'tk-btn tk-ttl-open', t('Disappearing messages…'))
+      ttl.type = 'button'
+      ttl.onclick = () => { close(); openTtl(this.store, ch.id) }
+      return ttl
     })
   }
 
-  private confirm(title: string, text: string, okLabel: string, run: () => void): void {
+  /** `still`: what it asks about is still here; once it is not, it closes. */
+  private confirm(title: string, text: string, okLabel: string, run: () => void, onClose?: () => void, still?: () => boolean): void {
     const body = el('div', 'tk-form')
     body.appendChild(el('p', '', text))
     const cancel = el('button', 'tk-btn', t('Cancel'))
     cancel.type = 'button'
     const ok = el('button', 'tk-btn tk-danger', okLabel)
     ok.type = 'button'
-    const d = createDialog({ title, content: body, actions: [cancel, ok], dismissOnBackdrop: false })
+    const d = createDialog({ title, content: body, actions: [cancel, ok], dismissOnBackdrop: false, onClose })
     cancel.onclick = () => d.close()
     ok.onclick = () => { d.close(); run() }
     d.open()
     ok.focus()
+    if (still) whileOpen(this.store, body, () => { if (!still()) d.close() })
   }
 
+  /** "Message deleted · Undo" (undotoast.ts), made on the first delete */
+  private undoBar?: MessageUndo
+
   private confirmDelete(_ch: Channel, m: Message): void {
+    // the focus is on this message's Delete button: the dialog hands it back
+    // there, and the delete then moves it to a neighbouring row (focuskeep.ts)
+    const from = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const list = from?.closest<HTMLElement>('#tkList, #tkThreadList') ?? null
+    const held = list ? holdFocus(list) : null
+    if (from && held) keepDrawn(from)
+    const back = (): void => { if (list) restoreFocus(list, held, () => (list.id === 'tkThreadList' ? this.focusThreadInput() : this.focusInput())) }
+    // cancelled after a peer redrew the row, the dialog cannot hand the focus
+    // back (its opener is gone): `back` puts it on the new row's Delete
     this.confirm(t('Delete this message?'), gist(m, 160), t('Delete'), () => {
-      this.store.commit(() => { deleteMessage(this.store.doc, m.id) })
-    })
+      this.undoBar ??= new MessageUndo(this.store, this.root.querySelector<HTMLElement>('.tk-chan')!, (s) => this.status(s))
+      this.undoBar.remove(m.id)
+      back()
+    }, back, () => !!findMessage(this.store.doc, m.id))
   }
 
   private openExport(): void {
@@ -1541,13 +1862,13 @@ export class View {
 // ─────────────────────────────────────────────────────────────── rendering
 
 /** Build the nodes for a message's blocks. Text only, node by node. */
-export function renderBlocks(into: HTMLElement, blocks: Block[], names: string[] = []): void {
+export function renderBlocks(into: HTMLElement, blocks: Block[], names: string[] = [], chans: string[] = []): void {
   let list: HTMLElement | null = null
   for (const b of blocks) {
     if (b.t === 'li') {
       if (!list) { list = el('ul'); into.appendChild(list) }
       const li = el('li')
-      renderInline(li, b.c, names)
+      renderInline(li, b.c, names, chans)
       list.appendChild(li)
       continue
     }
@@ -1558,13 +1879,13 @@ export function renderBlocks(into: HTMLElement, blocks: Block[], names: string[]
       into.appendChild(pre)
     } else {
       const p = el(b.t === 'quote' ? 'blockquote' : 'p')
-      renderInline(p, b.c, names)
+      renderInline(p, b.c, names, chans)
       into.appendChild(p)
     }
   }
 }
 
-function renderInline(into: HTMLElement, nodes: Inline[], names: string[]): void {
+function renderInline(into: HTMLElement, nodes: Inline[], names: string[], chans: string[] = []): void {
   for (const n of nodes) {
     if (n.t === 'text') {
       // line breaks inside a paragraph are kept as the author typed them
@@ -1573,7 +1894,8 @@ function renderInline(into: HTMLElement, nodes: Inline[], names: string[]): void
         if (i) into.appendChild(document.createElement('br'))
         // an `@Name` this message mentions is marked; it is still only text
         for (const run of splitMentions(part, names)) {
-          if (run.name === undefined) into.appendChild(document.createTextNode(run.v))
+          // and a `#name` of a channel here is a link to it (forwardui.ts)
+          if (run.name === undefined) appendChannelRuns(into, run.v, chans)
           else into.appendChild(el('span', 'tk-at', run.v))
         }
       })
@@ -1588,7 +1910,7 @@ function renderInline(into: HTMLElement, nodes: Inline[], names: string[]): void
     } else {
       const tag = n.t === 'b' ? 'strong' : n.t === 'i' ? 'em' : 's'
       const node = el(tag)
-      renderInline(node, n.c, names)
+      renderInline(node, n.c, names, chans)
       into.appendChild(node)
     }
   }
@@ -1606,21 +1928,3 @@ function followImages(scroll: HTMLElement): void {
 
 /** A message in a few words: its text, or the name of what it carries. */
 const gist = (m: Message, max: number): string => plain(m.text, max) || shownFileName(filesOf(m)[0]?.name).slice(0, max)
-
-const dayKey = (at: number): string => {
-  const d = new Date(at)
-  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
-}
-
-function dayLabel(at: number): string {
-  if (!at) return ''
-  const d = new Date(at)
-  const today = new Date()
-  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
-  if (dayKey(at) === dayKey(today.getTime())) return t('Today')
-  if (dayKey(at) === dayKey(yesterday.getTime())) return t('Yesterday')
-  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' })
-}
-
-const clock = (at: number): string =>
-  at ? new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : ''

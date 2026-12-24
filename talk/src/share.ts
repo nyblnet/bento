@@ -18,7 +18,7 @@
 
 import { projectForCopy } from '../../kernel/src/docfields.ts'
 import { TALK_FIELDS } from './docclass.ts'
-import { newDocId, type TalkDoc } from './model.ts'
+import { dropParked, newDocId, type TalkDoc } from './model.ts'
 
 export type ShareKind = 'invite' | 'viewonly' | 'reading'
 
@@ -95,6 +95,8 @@ export function duplicateAsNew(doc: TalkDoc, keepMessages = true, now = new Date
     delete out.assets
     delete out.blobs
     delete out.pins // they name the old talk's messages and people
+    delete out.votes // and so do votes
+    delete out.seen // and so do its read receipts
   }
   return out
 }
@@ -113,4 +115,5 @@ export function stampSync(
 ): void {
   if (!session || store.readOnly) return
   session.stampInto(store.doc)
+  dropParked(store.doc) // no words of an expired message in the saved state
 }
