@@ -42,13 +42,14 @@ import { mapRefs, parseRef, formatRef, type RangeRef } from './a1.ts'
 import {
   cellKey, expandNames, formulaBody, recalcWorkbook, workbookSources,
   type CellSource, type SheetSource,
+  type ColumnsOf,
 } from './cellformula.ts'
 import { viewerDecimal } from './format.ts'
 import { readEntryNumber } from './import.ts'
-import { isErr, type Cell, type Fix, type Vec } from './formula.ts'
+import { isErr, type Cell, type Vec } from './formula.ts'
 import { computedColumns } from './links.ts'
 import { placedHit, placedList } from './placedgrid.ts'
-import type { CanvasCell, CanvasSheet, DashDoc, TableSheet } from './model.ts'
+import type { CanvasCell, CanvasSheet, DashDoc } from './model.ts'
 import { t } from './i18n.ts'
 
 /** Excel's defaults: File ▸ Options ▸ Formulas ▸ Maximum Iterations / Change. */
@@ -333,8 +334,8 @@ export function goalEvaluator(
   // A dataset's column formulas read only its own columns, so nothing the
   // search changes can reach them: computed ONCE, not per candidate.
   const memo = new Map<string, Map<string, Vec> | undefined>()
-  const computed = (tb: TableSheet, fix?: Fix): Map<string, Vec> | undefined => {
-    if (fix) return computedColumns(doc, tb, fix)
+  const computed: ColumnsOf = (tb, fix, fixFor) => {
+    if (fix) return computedColumns(doc, tb, fix, fixFor)
     if (!memo.has(tb.id)) {
       memo.set(tb.id, tb.columns.some((c) => c.formula || c.kind) ? computedColumns(doc, tb) : undefined)
     }

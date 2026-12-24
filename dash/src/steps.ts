@@ -67,6 +67,7 @@ import { compare, isBlank } from './filter.ts'
 import { planSplit, type SplitSpec } from './tocolumns.ts'
 import { dependencies, evaluate, hasOwnFormulas, isErr, recalc, type Cell, type EvalCtx, type Vec } from './formula.ts'
 import { seenColumns } from './seencolumns.ts'
+import { numberIn } from './xlrules.ts'
 
 // --- what a step run reports --------------------------------------------------
 //
@@ -436,7 +437,7 @@ function ctxFor(frame: Frame, src: string, now?: string): EvalCtx {
     cols.set(ref, v)
     cols.set(ref.toLowerCase(), v)
   }
-  return { cols, n: frame.n, now }
+  return { cols, n: frame.n, now, loose: true }
 }
 
 /**
@@ -486,7 +487,7 @@ function evalRowwise(frame: Frame, src: string, now?: string): Evaluated {
       cols.set(ref, v)
       cols.set(ref.toLowerCase(), v)
     }
-    if (usable) return { out: evaluate(src, { cols, n: frame.src.n, now }), sourceSpace: true }
+    if (usable) return { out: evaluate(src, { cols, n: frame.src.n, now, loose: true }), sourceSpace: true }
   }
   return { out: evaluate(src, ctxFor(frame, src, now)), sourceSpace: false }
 }
@@ -784,6 +785,12 @@ function fnum(v: Cell): number | null {
   return typeof v === 'number' ? v : null
 }
 
+/** Is there a date or a time in this group? Numbers are asked nothing. */
+function someMoment(vals: Vec, pos: Int32Array, from: number, to: number): boolean {
+  for (let i = from; i < to; i++) { const v = vals[pos[i]]; if (typeof v === 'string' && numberIn(v) !== null) return true }
+  return false
+}
+
 /** Aggregate names this file open-codes, lowercased. */
 const FAST = new Set(['sum', 'count', 'avg', 'average', 'min', 'max'])
 
@@ -814,7 +821,8 @@ const AGG_ALIAS: Record<string, string> = {
 function aggregate(fn: string, vals: Vec | null, pos: Int32Array, from: number, to: number): Cell {
   const key = fn.toLowerCase()
   if (!vals) return to - from
-  if (FAST.has(key)) {
+  // (dates are ordered and averaged by the general path: the first of them was 0 here)
+  if (FAST.has(key) && !(key !== 'count' && someMoment(vals, pos, from, to))) {
     const counting = FAST_COUNTING.has(key)
     let sum = 0
     let count = 0
@@ -852,7 +860,7 @@ function aggregate(fn: string, vals: Vec | null, pos: Int32Array, from: number, 
   for (let i = from; i < to; i++) slice[i - from] = vals[pos[i]] ?? null
   const name = AGG_ALIAS[key] ?? fn.toUpperCase()
   const cols = new Map<string, Vec>([['_g', slice], ['_G', slice]])
-  return evaluate(`${name}(_g)`, { cols, n: slice.length })[0] ?? null
+  return evaluate(`${name}(_g)`, { cols, n: slice.length, loose: true })[0] ?? null
 }
 
 /**

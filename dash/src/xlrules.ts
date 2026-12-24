@@ -14,7 +14,7 @@ import { serialOfDays } from './numfmt.ts'
 // --- dates as numbers --------------------------------------------------------
 
 /** Excel's day number of a moment (46085 is 4 March 2026); of a time, its part of a day. */
-export const serialOf = (t: Temporal): number => (t.kind === 'time' ? t.days : serialOfDays(t.days))
+export const serialOf = (t: Temporal): number => { if (t.kind === 'time') return t.days; const n = serialOfDays(t.days); return n < 61 ? n - 1 : n } // (Excel's 1900 had a 29 February)
 
 /** What a value is as a NUMBER in a range: a number, or a date or time as Excel counts
  *  it. Text, however it looks, and TRUE/FALSE are not numbers there. */
@@ -30,7 +30,8 @@ export type Kind = 'number' | 'time' | 'moment'
 export function asKind(n: number, kind: Kind): number | string {
   if (kind === 'time' && n >= 0 && n < 1) return writeTemporal({ kind: 'time', days: n })
   if (kind !== 'moment' || !(n >= 0 && n < 2_958_466)) return n
-  const days = n - serialOfDays(0)
+  const days = momentOf(n)!.days
+  if (n < 1) return writeTemporal({ kind: 'time', days: n })
   return writeTemporal({ kind: Math.abs(days - Math.round(days)) < 1 / 172_800 ? 'date' : 'datetime', days: Math.abs(days - Math.round(days)) < 1 / 172_800 ? Math.round(days) : days })
 }
 export const kindOf = (v: unknown): Kind => {
@@ -189,8 +190,14 @@ export function globAt(g: Glob, text: string, from = 0, whole = true): boolean {
 /** Where the pattern first occurs in `text` at or after `from`, or -1. */
 export function globFind(g: Glob, text: string, from: number): number {
   const s = text.toLowerCase()
-  if (g[0] === 2) return globAt(g, s, from, false) ? from : -1
-  for (let i = from; i <= s.length; i++) if (globAt(g, s, i, false)) return i
+  // up to its first `*`, where it can start; after that, whether the rest follows at all.
+  // (If it does not follow the first place it could start, it follows no later one.)
+  const star = g.indexOf(2), head = star < 0 ? g : g.slice(0, star), rest = star < 0 ? null : g.slice(star)
+  const first = head.length && typeof head[0] === 'string' ? head[0] : null
+  for (let i = from; i <= s.length; i++) {
+    if (first !== null) { i = s.indexOf(first, i); if (i < 0) return -1 }
+    if (globAt(head, s, i, false)) return !rest || globAt(rest, s, i + head.length, false) ? i : -1
+  }
   return -1
 }
 
@@ -221,6 +228,8 @@ export interface Criterion {
   test: (v: unknown) => boolean
   /** set when it means exactly the cells of this `criterionKey` */
   key?: string
+  /** set when it means the numbers on one side of `n` */
+  than?: { op: string; n: number }
 }
 
 /**
@@ -247,12 +256,12 @@ export function criterionOf(crit: unknown, errorOf: (v: unknown) => string | nul
     if (word) c = equal(`b${rest.trim().toLowerCase()}`)
     else if (n !== null) c = equal(`n${digits15(n)}`)
     else if (/^#[A-Z/0]+[!?A]$/i.test(rest)) { const code = rest.toUpperCase(); c = { test: (v) => errorOf(v) === code } }
-    else if (hasWild(rest)) { const g = globOf(rest); c = { test: (v) => typeof v === 'string' && v !== '' && globAt(g, v.toLowerCase()) } }
+    else if (hasWild(rest)) { const g = globOf(rest); c = { test: (v) => typeof v === 'string' && v !== '' && globAt(g, v.toLowerCase()) && numberIn(v) === null } } // a date is a number
     else c = equal(`t${rest.toLowerCase()}`)
     return op === '<>' ? not(c) : c
   }
   const hit = (d: number): boolean => (op === '<' ? d < 0 : op === '>' ? d > 0 : op === '<=' ? d <= 0 : d >= 0)
-  if (n !== null) return { test: (v) => { const x = numberIn(v); return x !== null && hit(sameNumber(x, n) ? 0 : x - n) } }
+  if (n !== null) return { than: { op, n }, test: (v) => { const x = numberIn(v); return x !== null && hit(sameNumber(x, n) ? 0 : x - n) } }
   if (word) { const b = word[1].toLowerCase() === 'true'; return { test: (v) => typeof v === 'boolean' && hit(Number(v) - Number(b)) } }
   if (isTwoDays(rest)) return rest.trim()
   return { test: (v) => typeof v === 'string' && v !== '' && numberIn(v) === null && hit(compareText(v, rest)) }

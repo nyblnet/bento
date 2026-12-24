@@ -42,7 +42,7 @@ eq(col(d, 'z'), [10, 990, 500], 'a calculated column is worked out from it')
 eq([at(d, 'g', 0, 0), at(d, 'g', 1, 0), at(d, 'g', 2, 0)], [150, 1500, 500], 'and so are formulas on another sheet, over both')
 eq(at(docOf(table({ 'p:1': { f: '=D1*2' } })), 't', 2, 1), 20, 'a cell may read a calculated column of its own table')
 eq(at(docOf(table({ 'k:1': { f: '=SUM(Price)' }, 'p:5': { f: '=100' } })), 't', 2, 0), 105, 'SUM(Price) in a cell counts a corrected one')
-eq(at(docOf(table({ 'p:5': { f: '=Price*2' } })), 't', 0, 1), 2, 'a cell that names its own column finds the number it was typed over')
+eq(at(docOf(table({ 'p:5': { f: '=SUM(Price)' } })), 't', 0, 1), '#CYCLE!', 'a cell that adds up its own column is a circle, and does not count the number it hides')
 eq(at(docOf(table({ 'p:5': { f: '=D1+1' } })), 't', 0, 1), '#CYCLE!', 'one that depends on itself through a column says so')
 eq(col(docOf(table({ 'z:6': { v: 7 } })), 'z'), [10, 7, 30], 'a calculated column with one value typed over it')
 eq(col(docOf(table({ 'p:6': { note: 'hm' } })), 'z'), [10, 20, 30], 'a note on a cell corrects nothing')
@@ -57,6 +57,31 @@ eq(csvOf(d, t).split('\r\n').slice(1), ['a,1,10,10', 'b,99,10,990', 'a,50,10,500
 const tile = deriveTile(d, { id: 'x', kind: 'kpi', title: '', x: 0, y: 0, w: 1, h: 1, bind: { sheet: 't', col: 'p', agg: 'sum', y: ['p'] } } as never, [0, 1, 2], seen) as any
 eq(tile.value, 150, 'a dashboard’s number counts them')
 { const s = sourceOf(t, d) as { vec(c: string): unknown[] }; eq([[...s.vec('p')], [...s.vec('z')]], [[1, 99, 50], [10, 990, 500]], 'a query reads them') }
+
+// a copy of a column is not the column
+const cp = docOf(table({ 'c:6': { v: 99 } }, { columns: [{ id: 'p', name: 'Price', type: 'number' }, { id: 'c', name: 'Copy', type: 'number', formula: 'Price' }, { id: 'd', name: 'Double', type: 'number', formula: 'Price*2' }, { id: 's', name: 'All', type: 'number', formula: 'SUM(Price)' }] }))
+eq([col(cp, 'c'), col(cp, 'd'), col(cp, 's')], [[1, 99, 3], [2, 4, 6], [6, 6, 6]], 'a correction in one column stays out of the column it copies')
+
+// a running balance: each opening is the closing one above
+const ledger = (n: number, more: object = {}): any => table({ ...Object.fromEntries(Array.from({ length: n - 1 }, (_, i) => [`o:${i + 2}`, { f: `=C${i + 1}` }])), ...more }, {
+  rids: [[1, n]], columns: [{ id: 'o', name: 'Open', type: 'number' }, { id: 'm', name: 'Amount', type: 'number' }, { id: 'e', name: 'Close', type: 'number', formula: 'Open + Amount' }],
+  data: { o: { enc: 'raw', v: Array(n).fill(0) }, m: { enc: 'raw', v: Array(n).fill(10) } } })
+eq(col(docOf(ledger(8)), 'e'), [10, 20, 30, 40, 50, 60, 70, 80], 'a running balance of eight rows')
+const t1 = performance.now(), long = col(docOf(ledger(5000)), 'e')
+eq([long[4999], performance.now() - t1 < 3000], [50_000, true], `of 5,000, in ${Math.round(performance.now() - t1)} ms`)
+eq(col(docOf(ledger(4, { 'o:1': { f: '=C4' } })), 'o'), Array(4).fill('#CYCLE!'), 'one that goes round is a circle')
+const two = docOf(ledger(3, { 'o:1': { f: '=C3' }, 'm:2': { f: '=40+2' } }), { ...table({ 'p:5': { f: '=6*7' } }), id: 'u', name: 'Good' })
+eq([at(two, 't', 1, 1), at(two, 'u', 0, 1)], [42, 42], '…and says so only of the cells in it')
+eq(at(docOf(table({ 'p:5': { f: '=1.2.3' }, 'p:6': { f: '=6*7' } })), 't', 1, 1), 42, 'a cell that is no number leaves its neighbour alone')
+eq(col(docOf(table({ 'p:5': { f: '=10' } }, { columns: [...table({}).columns.slice(0, 3), { id: 'z', name: 'Share', type: 'number', formula: 'Price / SUM(Price)' }] })), 'z').map((x) => Number((x as number).toFixed(3))), [0.667, 0.133, 0.2], 'a share of the whole column')
+
+// through a link
+const cust = { id: 'cu', name: 'Customers', kind: 'table', rids: [[1, 2]], nextRid: 3, steps: [], columns: [{ id: 'n', name: 'Name', type: 'text' }, { id: 'l', name: 'Limit', type: 'number' }, { id: 'l2', name: 'More', type: 'number', formula: 'Limit+1' }], data: { n: { enc: 'raw', v: ['Ada', 'Bo'] }, l: { enc: 'raw', v: [2, 3] } }, cells: { 'l:1': { v: 500 }, 'n:1': { v: 'ADA!' }, 'l:2': { f: '=10*7' } } }
+const ord = { id: 't', name: 'Orders', kind: 'table', rids: [[1, 2]], nextRid: 3, steps: [], columns: [{ id: 'w', name: 'Who', type: 'text', kind: 'link', to: 'cu' }, { id: 'lk', name: 'Limit', type: 'text', kind: 'lookup', via: 'w', field: 'l' }, { id: 'r', name: 'Sum', type: 'number', kind: 'rollup', via: 'w', field: 'l2', agg: 'sum' }], data: { w: { enc: 'raw', v: [[1], [2]] } } }
+const ld = docOf(ord, cust)
+eq([col(ld, 'w'), col(ld, 'lk'), col(ld, 'r')], [['ADA!', 'Bo'], ['500', '70'], [501, 71]], 'a linked table’s corrected name, looked-up number and rollup')
+const xl = await (await import('../dash/src/xlsx.ts')).exportXlsx(d, {} as never), files = await (await import('../dash/src/zip.ts') as any).readZip(xl.bytes), sheet1 = new TextDecoder().decode(files.get('xl/worksheets/sheet1.xml'))
+eq(/<f>B2\*50<\/f><v>50<\/v>/.test(sheet1), true, 'an Excel file is given the number the cell shows')
 
 const big = table({ 'p:1': { f: '=B2*2' } }, { rids: [[1, 100_000]], data: { k: { enc: 'raw', v: Array(100_000).fill('a') }, p: { enc: 'raw', v: Array.from({ length: 100_000 }, (_, i) => i) }, q: { enc: 'raw', v: Array(100_000).fill(2) } } })
 const t0 = performance.now(); eq(col(docOf(big), 'z').slice(0, 2), [4, 2], 'in 100,000 rows'); const ms = Math.round(performance.now() - t0)

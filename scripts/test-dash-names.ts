@@ -229,11 +229,11 @@ console.log('\na column name beats a document name')
 {
   const b: Book = {
     names: { amount: { v: 999 } },
-    sheets: [dataset('Sales', ['amount'], [[10], [20], [30]])],
+    sheets: [dataset('Sales', ['amount', 'other'], [[10, 0], [20, 0], [30, 0]])],
   }
   const t = b.sheets[0] as { cells?: Record<string, unknown> }
-  t.cells = { 'amount:1': { f: '=SUM(amount)' } }
-  ok(at(b, 'Sales', 'A1') === 60,
+  t.cells = { 'other:1': { f: '=SUM(amount)' } }
+  ok(at(b, 'Sales', 'B1') === 60,
     'SUM(amount) on a dataset still means the COLUMN, not the 999 someone named')
 
   // And the same word on a sheet with no such column resolves to the name.

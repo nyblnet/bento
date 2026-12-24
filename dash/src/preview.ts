@@ -191,7 +191,7 @@ function firstRids(sheet: TableSheet, n: number): number[] {
 /** Formula columns, computed, when that is cheap enough to be free. Never
  *  throws: a preview is a nicety and a broken expression is not its business. */
 function computeFormulas(doc: DashDoc, sheet: TableSheet): Map<string, Vec> | null {
-  if (!sheet.columns.some((c) => c.formula || c.kind)) return null
+  if (!sheet.columns.some((c) => c.formula || c.kind) && !Object.keys(sheet.cells ?? {}).length) return null
   if (rowsOf(sheet) > RECALC_ROWS) return null
   try {
     return computedColumns(doc, sheet)

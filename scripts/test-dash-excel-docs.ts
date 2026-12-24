@@ -105,6 +105,7 @@ const DIFFERENT: Record<string, string> = {
   '=DATEVALUE(A2 & "/" & A3 & "/" & A4)': TWO_DAYS,
   '=DATEVALUE("5-JUL")': 'No year is written, and dash does not take today’s.',
   '=COUNT(A5:A6)': 'The page’s own slip: its words count A5 through A7. A5 is TRUE and A6 an error, and neither is a number.',
+  '=MAX((A:A=7)*ROW(A:A))': 'The row numbers of a whole column are a million values in one formula, more than dash places; it says so. A1:A1000 works.',
   '=ISLOGICAL(TRUE)': LATER, '=ISLOGICAL("TRUE")': LATER, '=ISREF(G8)': LATER, '=ISREF(XYZ1)': LATER, '=ISNA(A4)': LATER, '=ISNA(A6)': LATER,
 }
 
@@ -171,7 +172,7 @@ page('VARP', none, [['=VARP({1,2,3,4})', '1.25']]); page('STDEV', none, [['=STDE
 page('PERCENTILE', [['1'], ['2'], ['3'], ['4']], [['=PERCENTILE(A1:A4,0.3)', '1.9'], ['=PERCENTILE(A1:A4,1.1)', '#NUM!'], ['=PERCENTILE(B1:B4,0.5)', '#NUM!'], ['=PERCENTILE(A1:A4,"x")', '#VALUE!']])
 page('QUARTILE', [['1'], ['2'], ['3'], ['4']], [['=QUARTILE(A1:A4,5)', '#NUM!'], ['=QUARTILE(A1:A4,0)', '1']])
 page('RANK', [['7'], ['3']], [['=RANK(5,A1:A2)', '#N/A']]); page('CORREL', [['3', '9'], ['2', '7'], ['4', '12'], ['5', '15'], ['6', '17'], ['', '100']], [['=CORREL(A1:A5,B1:B5)', '0.997054'], ['=CORREL(A1:A6,B1:B6)', '0.997054'], ['=CORREL(A1:A5,B1:B4)', '#N/A']])
-page('TREND', [['1', '2'], ['2', '4'], ['3', '6']], [['=TREND(B1:B3,A1:A3,{4,5})', '8,10'], ['=TREND(B1:B3)', '2,'.slice(0, 1)]])
+page('TREND', [['1', '2'], ['2', '4'], ['3', '6']], [['=TREND(B1:B3,A1:A3,{4,5})', '8,10'], ['=TREND(B1:B3)', '2;4;6']])
 page('GROWTH', [['11', '33100'], ['12', '47300'], ['13', '69000'], ['14', '102000'], ['15', '150000'], ['16', '220000'], ['17'], ['18']], [['=GROWTH(B1:B6,A1:A6,A7:A8)', '320197;468536'], ['=GROWTH(B1:B6,A1:A6,11)', '32618']])
 
 const area = [['north', '10'], ['South', '20'], ['', '30'], ['5', '40'], ["'5", '50'], ['TRUE', '60'], ['N*rth', '70'], ['#N/A', '80'], ['=""', '90']]
@@ -256,6 +257,46 @@ page('YEARFRAC', none, [['=YEARFRAC("2012-01-01","2012-07-30")', '0.58055556'], 
 page('IRR', [['-1000'], ['500'], ['600'], ['x'], ['300']], [['=IRR(A1:A5)', '0.2047'], ['=IRR({100,200})', '#NUM!'], ['=IRR({-100,230,-132})', '0.1'], ['=IRR({-100,230,-132},0.3)', '0.2'], ['=IRR({-100,#N/A,120})', '#N/A']])
 page('NPV', none, [['=NPV(0.1,{110,121})', '200'], ['=NPV(0.1,110,#N/A)', '#N/A']]); page('PMT', none, [['=PMT(0,10,1000)', '-100'], ['=PMT("x",10,1000)', '#VALUE!'], ['=PMT(0.1,0,1000)', '#NUM!'], ['=PMT(0.01,12,1000,#N/A)', '#N/A']]); page('PV', none, [['=PV(0,10,-100)', '1000']]); page('FV', none, [['=FV(0,10,-100)', '1000']])
 page('XNPV', none, [['=XNPV(0.09,{100,200},{40000})', '#NUM!'], ['=XNPV(0.09,{-10000,2750},{39448,39508})', '-7288.68']]); page('XIRR', none, [['=XIRR({100,200},{39448,39508})', '#NUM!']])
+
+// ranges written longer than they are filled: the empty cells at the end are cells
+const short = [['5'], ['abc'], ['7']], OWN_WORDS = 'the page of the function; that A1:A10 is ten cells is how Excel reads any range'
+rows('COUNTBLANK', OWN_WORDS, short, [['=COUNTBLANK(B1:B5)', '5'], ['=COUNTIF(B1:B5,"")', '5'], ['=SUM(B1:B5)', '0']])
+{
+  const t = (f: string): unknown => sheet([['5', '', f], ['abc'], ['7']]).get(cellKey(0, 2)) ?? null
+  const list: Array<[string, string]> = [['=COUNTBLANK(A1:A10)', '7'], ['=COUNTIF(A1:A10,"")', '7'], ['=COUNTIF(A1:A10,"<>abc")', '9'], ['=COUNTIF(A1:A10,"=")', '7'], ['=SUMPRODUCT(--(A1:A10=""))', '7'], ['=SUMPRODUCT(--(A1:A10<>"x"))', '10'], ['=SUMPRODUCT(--(A:A=""))', '1048573'], ['=SUMPRODUCT((A:A=5)*1)', '1'],
+    ['=AVERAGE(IF(A3:A8="",0,A3:A8))', '1.166667'], ['=MIN(A3:A8*1)', '0'], ['=AND(A1:A6<>"")', 'FALSE'], ['=OR(A1:A6="")', 'TRUE'], ['=XOR(A3:A5="")', 'FALSE'], ['=TEXTJOIN(",",FALSE,A3:A6)', '"7,,,"'], ['=INDEX(A:A,5000)', ''], ['=INDEX(A:A,3)', '7'], ['=COUNTIF(A:A,"")', '1048573'], ['=MAX((A:A=7)*ROW(A:A))', '3'], ['=ROWS(A1:A10)', '10'], ['=COUNT(A1:A10*1)', '9'], ['=SUM(A1:A10)', '12'], ['=COUNTA(A1:A10)', '3']]
+  for (const [f, want] of list) verdict('COUNTIF', f, t(f), want.replace(/^"(.*)"$/, '$1'), OWN_WORDS)
+}
+// a date is a number, and `*` is any TEXT
+page('COUNTIF', [['3/1/2011', '1'], ['x', '2'], ['3/2/2011', '3'], ['9:05:00 AM', '4']], [['=COUNTIF(A1:A4,"*")', '1'], ['=COUNTIF(A1:A4,"<>*")', '3'], ['=SUMIF(A1:A4,"*",B1:B4)', '2'], ['=MATCH("*",A1:A4,0)', '2'], ['=VLOOKUP("*",A1:B4,2,FALSE)', '2'], ['=XLOOKUP("*",A1:A4,B1:B4,"n",2)', '2'], ['=COUNTIF(A1:A4,"2011*")', '0']])
+page('COUNTIFS', [['x', '1'], ['y', '2'], ['x', '1']], [['=COUNTIFS(A1:A3,{"x","y"},B1:B3,{1;2})', '2,0;0,1'], ['=SUM(COUNTIFS(A1:A3,{"x","y"},B1:B3,{1;2}))', '3']])
+page('DATE', none, [['=DATE(1900,1,1)*1', '1'], ['=DATE(1900,3,1)*1', '61'], ['=DATE(9999,12,31)+0', '9999-12-31'], ['=DATE(9999,12,32)', '#NUM!'], ['=EDATE("1900-01-31",-5)', '#NUM!'], ['=EOMONTH("9999-12-01",1)', '#NUM!'], ['=DATE(2026,1,1)-50000', '-3977']])
+page('NPV', none, [['=NPV(-1,1)', '#DIV/0!']]); page('SUM', none, [['=SUM(1E308,1E308)', '#NUM!'], ['=1E400', '#NUM!']]); page('TEXT', none, [['=TEXT(TRUE,"0")&"!"', 'TRUE!']])
+
+// ---------------------------------------------------------------- in a dataset's column
+
+// A calculated column is worked out a row at a time, as [@Price] is in an Excel table.
+const { evaluate } = await import('../dash/src/formula.ts')
+const COLS: Record<string, unknown[]> = { v: [10, 30, 20, 30], k: ['a', 'b', 'a', 'A'], e: [true, null, false, true], n: ['x', 'x', 'x', null] }
+function column(f: string, want: unknown[]): void {
+  checks++
+  const cols = new Map(Object.entries(COLS)), got = evaluate(f, { cols: cols as never, n: 4 }).map((x) => (isErr(x) ? x.code : typeof x === 'number' ? Number(x.toFixed(6)) : x))
+  if (JSON.stringify(got) !== JSON.stringify(want)) { failures++; console.log(`  FAIL  a column of ${f} gave ${JSON.stringify(got)}, Excel's table gives ${JSON.stringify(want)}`) }
+}
+column('RANK(v,v)', [4, 1, 3, 1]); column('RANK.AVG(v,v)', [4, 1.5, 3, 1.5]); column('PERCENTRANK(v,v)', [0, 0.666, 0.333, 0.666]); column('COUNTIF(k,k)', [3, 1, 3, 3]); column('SUMIF(k,k,v)', [60, 30, 60, 60]); column('COUNTIF(v,">"&v)', [3, 0, 2, 0]); column('SUMIF(v,"<="&v)', [10, 90, 30, 90]); column('COUNTIF(k,k&"*")', [3, 1, 3, 3])
+column('AND(e,v>5)', [true, true, false, true]); column('AND(e)', [true, '#VALUE!', false, true]); column('OR(e,v>25)', [true, true, false, true]); column('XLOOKUP(k,k,v)', [10, 30, 10, 10]); column('XLOOKUP(v,v,k,,0,-1)', ['a', 'A', 'a', 'A']); column('MATCH(v,v,0)', [1, 2, 3, 2]); column('IF(v>15,v,0)', [0, 30, 20, 30]); column('v/SUM(v)', [0.111111, 0.333333, 0.222222, 0.333333]); column('IFERROR(IFERROR(1/(v-10),v),0)', [10, 0.05, 0.1, 0.05]); column('ROUND(v/3,1)', [3.3, 10, 6.7, 10]); column('LARGE(v,v/10)', [30, 20, 30, 20])
+{
+  // …at a size where asking every row about every other would never end
+  const N = 100_000, V = Array.from({ length: N }, (_, i) => (i * 7919) % 100_003), K = V.map((x) => `k${x % 1000}`), D = V.map((x) => new Date(1.6e12 + (x % 900) * 864e5).toISOString().slice(0, 10))
+  for (const f of ['RANK(V,V)', 'PERCENTRANK(V,V)', 'COUNTIF(V,">"&V)', 'COUNTIF(K,K)', 'SUMIFS(V,K,K,D,"<="&D)', 'VLOOKUP(V,V,1)', 'XLOOKUP(V+0.5,V,K,,-1)', 'COUNTIF(K,K&"*")']) {
+    checks++
+    const t0 = performance.now(); evaluate(f, { cols: new Map<string, never>([['V', V as never], ['K', K as never], ['D', D as never]]), n: N }); const ms = performance.now() - t0
+    if (ms > 6000) { failures++; console.log(`  FAIL  a column of ${f} over 100,000 rows takes ${Math.round(ms)} ms`) }
+  }
+  checks++
+  const deep = `${'IFERROR('.repeat(40)}V${',0)'.repeat(40)}`, t0 = performance.now(); evaluate(deep, { cols: new Map([['V', V as never]]), n: N }); const nest = recalcCells(canvasCellSource({ cells: { A1: { f: `=${'('.repeat(20_000)}1${')'.repeat(20_000)}` }, A2: { v: 1 } } } as never)).values
+  if (performance.now() - t0 > 6000 || nest.size !== 1) { failures++; console.log('  FAIL  a formula nested forty deep, or twenty thousand') }
+}
 
 // ---------------------------------------------------------------- every function has a row
 

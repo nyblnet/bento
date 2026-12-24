@@ -112,7 +112,8 @@ const saveMenu = async (p, name) => {
   await p.locator('.dxs-caret').click()
   return caught(p, () => p.locator('.dxs-item', { hasText: name }).click())
 }
-const share = async (p, act) => { await p.locator('[data-act="share"]').click(); await p.locator(`[data-share="${act}"]`).click() }
+// (a window behind another draws no frames in Chrome, and a click waits for them)
+const share = async (p, act) => { await p.bringToFront(); await p.locator('[data-act="share"]').click(); await p.locator(`[data-share="${act}"]`).click() }
 
 /** Made → edited → saved → reopened → edited → saved → reopened. */
 async function staysHome(name, p) {

@@ -19470,5 +19470,12 @@ module, `dash/src/xlrules.ts`. Reversed by this:
 
 **A dataset cell corrected by hand, or with its own formula, is the number everything uses** (`dash/src/seencolumns.ts`).
 Such a cell is kept beside its column, and calculated columns, the footer, sorting, filtering, pivots, stories, CSV, print and
-queries read the column. Whatever reads one now asks `seenColumns`. Where such a cell and a calculated column depend on each
-other, the workbook is worked out again until it settles, and says `#CYCLE!` if it does not.
+queries read the column. Whatever reads one now asks `seenColumns`. A calculated cell beside such a cell is a step of the
+workbook's graph (`TableGraph`), so a running balance (`Open` is the row above's `Close`) works at any length and only a real
+circle is `#CYCLE!`. A cell that adds up its own column is one.
+
+**Queries keep SQL's comparisons** (`EvalCtx.loose`): `n = '2'` finds the number 2 and an empty text is NULL. Excel's rules are
+for formulas.
+
+**A range is as long as it is written.** `COUNTBLANK(A1:A10)` counts the empty cells after the last filled one. For a whole
+column one empty cell stands for all of them (`elementwise`).

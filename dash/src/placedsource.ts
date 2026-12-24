@@ -81,6 +81,14 @@ export function overlaySource(base: CellSource, placed: PlacedRead[]): CellSourc
       if (!vecs) { vecs = p.vectors(); totalsMemo.set(table.id, vecs) }
       return totalOf(table, col.id, vecs.get(col.id))
     },
+    placed: (r, c) => {
+      const p = hit(r, c)
+      if (!p) return null
+      const { table, rect } = p.judged, ci = c - rect.c0, ri = r - rect.r0 - 1, col = table.columns[ci]
+      if (!col || ri < 0) return null
+      if (ri < table.rids.reduce((a, [, k]) => a + k, 0)) return { id: table.id, ci, row: ri }
+      return hasTotals(table) ? { id: table.id, ci, total: (v) => totalOf(table, col.id, v) } : null
+    },
     formulaCells: () => {
       const all = base.formulaCells
         ? [...base.formulaCells()]

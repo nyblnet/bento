@@ -347,13 +347,13 @@ console.log('\nthe dataset kind does not spill')
   const t = {
     id: 'sales', name: 'Sales', kind: 'table',
     rids: [[1, 3]],
-    columns: [{ id: 'amount', name: 'amount', type: 'number' }],
-    data: { amount: { enc: 'raw', v: [10, 20, 30] } },
-    cells: { 'amount:1': { f: '=amount*2' } },
+    columns: [{ id: 'amount', name: 'amount', type: 'number' }, { id: 'o', name: 'o', type: 'number' }],
+    data: { amount: { enc: 'raw', v: [10, 20, 30] }, o: { enc: 'raw', v: [0, 0, 0] } },
+    cells: { 'o:1': { f: '=amount*2' } },
     steps: [],
   }
   const r = recalcWorkbook(workbookSources({ sheets: [t] } as never)).get('sales')!
-  ok(r.values.get(cellKey(0, 0)) === 20, 'a dataset cell formula still returns its first value')
+  ok(r.values.get(cellKey(0, 1)) === 20, 'a dataset cell formula still returns its first value')
   ok(r.spills.size === 0,
     'and claims nothing — see docs/dash-sheet-kinds.md: a column formula IS the spill')
 

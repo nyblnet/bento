@@ -76,16 +76,15 @@ try {
     'TEXTSPLIT\'s #N/A pad is painted in H16 and is not written into the document')
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/lambda-arrays.png` })
 
-  // An empty argument to an OLDER function is still refused: Excel reads
-  // LEFT("abc",) as 0 characters (""), and dash would have read the default (1).
+  // An empty argument is refused where Excel gives it no meaning dash can follow.
   await page.keyboard.press('Escape')
   await cellAt(22, 4).click()
-  await page.keyboard.type('=LEFT("abc",)')
+  await page.keyboard.type('=MID("abc",,2)')
   await page.keyboard.press('Enter')
   await page.waitForTimeout(200)
   const tip = await page.locator('.dg-refuse-tip').count()
   ok(tip > 0 && (await stored('E23')) === null,
-    `=LEFT("abc",) is refused at entry and nothing is stored (tip shown: ${tip > 0}, E23: ${JSON.stringify(await stored('E23'))})`)
+    `=MID("abc",,2) is refused at entry and nothing is stored (tip shown: ${tip > 0}, E23: ${JSON.stringify(await stored('E23'))})`)
   await page.keyboard.press('Escape')
 
   ok(errors.length === 0, `no page errors (${errors.join(' | ') || 'none'})`)

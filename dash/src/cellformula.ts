@@ -57,7 +57,7 @@
 // rows together, and that is a wrong number that looks like a right one.
 
 import {
-  corrections, dependencies, evaluate, givesTime, hasOwnFormulas, isErr, recalc, spillError, syntaxProblem, vecShape, FormulaError,
+  answersByRow, corrections, dependencies, evaluate, givesTime, hasOwnFormulas, isErr, recalc, spillError, syntaxProblem, vecShape, FormulaError,
   type Cell, type Fix, type Shaped, type SyntaxProblem, type Vec,
 } from './formula.ts'
 import {
@@ -138,11 +138,30 @@ export interface CellSource {
   merged?(row: number, col: number): boolean
   /** OPTIONAL. Is this row folded away in a group, or hidden? SUBTOTAL(109, …) asks. */
   folded?(row: number): boolean
+  /** OPTIONAL. The dataset cell shown here, when a table is placed on this sheet: one of its
+   *  rows, or the total of a column. */
+  placed?(row: number, col: number): { id: string; ci: number; row: number } | { id: string; ci: number; total: (v: Vec | undefined) => Cell } | null
 }
 
-/** Given what a dataset's own cell formulas came to, are its columns now different? The
- *  workbook is worked out again if so. */
-type Settle = (values: Map<string, Cell>) => boolean
+/**
+ * A dataset's columns, for a workbook in which some dataset cell has a formula of its own.
+ *
+ * Such a cell feeds the calculated columns beside it, and a cell may read those: an opening
+ * balance is the row above's closing one. So a cell of a calculated column is part of the
+ * graph like any other. Where its formula answers row by row it needs the cells of its row;
+ * where it does not (`Price / SUM(Price)`), or it reads another table, whole columns.
+ */
+interface TableGraph {
+  /** what column `ci` is worked out from; null when it is stored */
+  parts(ci: number): { byRow: boolean; from: Array<{ id: string; ci: number }> } | null
+  /** the columns a cell formula names */
+  named(src: string): number[]
+  keys: string[][]
+  /** a value typed over a calculated cell */
+  typed(ci: number, row: number): Cell | undefined
+  cell(ci: number, read: (ci: number) => Cell): Cell
+  column(ci: number, fix: Fix, fixFor: (id: string) => Fix | undefined): Vec
+}
 
 /**
  * One sheet of a workbook, under the name references use to reach it.
@@ -189,10 +208,8 @@ export interface SheetSource {
    * See structured.ts.
    */
   structured?(src: string, row: number): string
-  /** set for a dataset with cells that have formulas of their own */
-  settle?: Settle
-  /** the names a formula may call each column by, in small letters */
-  columnKeys?: string[][]
+  /** set on datasets when one of them has cells with formulas of their own */
+  graph?: TableGraph
 }
 
 // --- what the `1` of `A1` counts --------------------------------------------
@@ -1038,23 +1055,6 @@ const SPILL_PASSES = 6
  * otherwise.
  */
 export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string, CellRecalc> {
-  let out = recalcOnce(sheets, now)
-  const own = sheets.filter((s) => s.settle)
-  for (let i = 0; own.length; i++) {
-    let moved = false
-    for (const s of own) if (s.settle!(out.get(s.id ?? s.name)?.values ?? new Map())) moved = true
-    if (!moved) break
-    if (i === SPILL_PASSES) {
-      // a cell that depends on a column that depends on the cell
-      for (const s of own) { const r = out.get(s.id ?? s.name); if (r) for (const k of r.values.keys()) r.values.set(k, ERR_CYCLE()) }
-      break
-    }
-    out = recalcOnce(sheets, now)
-  }
-  return out
-}
-
-function recalcOnce(sheets: SheetSource[], now?: string): Map<string, CellRecalc> {
   /** name → the sheet POSITION a reference to that name resolves to. */
   const byName = new Map<string, number>()
   sheets.forEach((s, i) => {
@@ -1076,6 +1076,30 @@ function recalcOnce(sheets: SheetSource[], now?: string): Map<string, CellRecalc
       formulas.set(node(i, f.row, f.col), { at: i, row: f.row, col: f.col, src: s.structured ? s.structured(f.src, f.row) : f.src })
     }
   })
+
+  // --- datasets with cells that have formulas of their own (see TableGraph)
+  const atOf = new Map(sheets.map((s, i) => [s.id ?? s.name, i]))
+  /** by sheet, by column: the rows with a formula of their own */
+  const own = new Map<number, Map<number, number[]>>()
+  const ownRows = new Map<number, Set<number>>()
+  const graphs = sheets.some((s) => s.graph)
+  if (graphs) for (const f of formulas.values()) {
+    if (!sheets[f.at].graph) continue
+    const m = own.get(f.at) ?? new Map<number, number[]>(), rows = ownRows.get(f.at) ?? new Set<number>()
+    own.set(f.at, m); ownRows.set(f.at, rows.add(f.row))
+    const l = m.get(f.col); if (l) l.push(f.row); else m.set(f.col, [f.row])
+  }
+  const touchMemo = new Map<string, boolean>()
+  /** Is any cell of this column not what its stored numbers alone would give? */
+  const touched = (at: number, ci: number): boolean => {
+    const k = `${at}:${ci}`, had = touchMemo.get(k)
+    if (had !== undefined) return had
+    touchMemo.set(k, false)
+    const yes = !!own.get(at)?.has(ci) || !!sheets[at]?.graph?.parts(ci)?.from.some((p) => touched(atOf.get(p.id) ?? -1, p.ci))
+    touchMemo.set(k, yes)
+    return yes
+  }
+  const barrierKey = (at: number, ci: number): string => `${at}${NODE_SEP}#${ci}`
 
   /**
    * Is there something at this position that a spill must not write over?
@@ -1177,14 +1201,39 @@ function recalcOnce(sheets: SheetSource[], now?: string): Map<string, CellRecalc
     // reader is ordered before the anchor and sees the stored (empty) cell.
     const needs = new Map<string, Set<string>>()
     const feeds = new Map<string, Set<string>>()
+    /** A whole column as one step: done when every formula in it is, and in what it is made of. */
+    const barrier = (at: number, ci: number): string => {
+      const k = barrierKey(at, ci)
+      if (needs.has(k)) return k
+      const n = new Set<string>()
+      needs.set(k, n)
+      for (const row of own.get(at)?.get(ci) ?? []) n.add(node(at, row, ci))
+      for (const p of sheets[at].graph?.parts(ci)?.from ?? []) { const a = atOf.get(p.id); if (a !== undefined && touched(a, p.ci)) n.add(barrier(a, p.ci)) }
+      for (const d of n) { if (!feeds.has(d)) feeds.set(d, new Set()); feeds.get(d)!.add(k) }
+      return k
+    }
+    /** The steps before a cell of a dataset is known. */
+    const before = (at: number, row: number, ci: number, seen: Set<number> = new Set()): string[] => {
+      const k = node(at, row, ci)
+      if (formulas.has(k)) return [k]
+      const g = sheets[at]?.graph
+      if (!g || !touched(at, ci) || seen.has(ci)) return []
+      const p = g.parts(ci)
+      if (!p || g.typed(ci, row) !== undefined) return []
+      seen.add(ci)
+      if (!p.byRow) return p.from.filter((x) => touched(atOf.get(x.id) ?? -1, x.ci)).map((x) => barrier(atOf.get(x.id)!, x.ci))
+      return ownRows.get(at)?.has(row) ? p.from.flatMap((x) => before(at, row, x.ci, seen)) : []
+    }
+    const placedAt = (at: number, row: number, col: number) => (graphs ? sheets[at].source.placed?.(row, col) : null)
     for (const [k, f] of formulas) {
       const n = new Set<string>()
       for (const ref of cellDeps(formulaBody(f.src), scopeOf(f.at))) {
         const at = targetAt(ref, f.at)
         if (at < 0) continue
-        const dk = node(at, ref.row, ref.col)
-        const owner = formulas.has(dk) ? dk : prior.get(dk)?.anchor
-        if (owner === undefined) continue
+        const dk = node(at, ref.row, ref.col), p = placedAt(at, ref.row, ref.col), pt = p ? atOf.get(p.id) : undefined
+        const owners = formulas.has(dk) ? [dk] : p && pt !== undefined ? ('total' in p ? (touched(pt, p.ci) ? [barrier(pt, p.ci)] : []) : before(pt, p.row, p.ci))
+          : graphs && sheets[at].graph ? before(at, ref.row, ref.col) : [prior.get(dk)?.anchor].filter((x) => x !== undefined)
+        for (const owner of owners) {
         if (owner === k) {
           // A self-reference is a cycle of one, and so is a formula reading its
           // own spill. Neither can be an edge (Kahn would never dequeue it and
@@ -1196,6 +1245,14 @@ function recalcOnce(sheets: SheetSource[], now?: string): Map<string, CellRecalc
         n.add(owner)
         if (!feeds.has(owner)) feeds.set(owner, new Set())
         feeds.get(owner)!.add(k)
+        }
+      }
+      if (graphs) for (const ci of sheets[f.at].graph?.named(formulaBody(f.src)) ?? []) {
+        if (!touched(f.at, ci)) continue
+        const b = barrier(f.at, ci)
+        n.add(b)
+        if (!feeds.has(b)) feeds.set(b, new Set())
+        feeds.get(b)!.add(k)
       }
       needs.set(k, n)
     }
@@ -1223,6 +1280,42 @@ function recalcOnce(sheets: SheetSource[], now?: string): Map<string, CellRecalc
      * lookup.
      */
     const spillsKnown = prior.size > 0
+    const fixOf = (at: number): Fix | undefined => {
+      const g = sheets[at]?.graph
+      if (!g || !own.has(at)) return undefined
+      const ci = new Map(g.keys.map((k, i) => [k[0], i]))
+      return (col, row) => { const c = ci.get(col.toLowerCase()); return c === undefined ? undefined : values.get(node(at, row, c)) }
+    }
+    /** A whole column of a dataset as it now is. Asked for after its `barrier`. */
+    const wholeMemo = new Map<string, Vec>()
+    const columnNow = (at: number, ci: number): Vec | undefined => {
+      const k = `${at}:${ci}`, had = wholeMemo.get(k)
+      if (had) return had
+      const g = sheets[at].graph!, name = g.keys[ci]?.[0], base = vectorsOf(at)?.get(name)
+      if (!touched(at, ci)) return base
+      const p = g.parts(ci)
+      const v = p && !p.byRow ? g.column(ci, fixOf(at) ?? (() => undefined), (id) => fixOf(atOf.get(id) ?? -1)) : (base ?? []).slice()
+      if (!p || p.byRow) for (const row of ownRows.get(at) ?? []) v[row] = cellNow(at, row, ci)
+      wholeMemo.set(k, v)
+      return v
+    }
+    const cellMemo = new Map<string, Cell>()
+    const cellNow = (at: number, row: number, ci: number): Cell => {
+      const k = node(at, row, ci)
+      if (values.has(k)) return values.get(k)!
+      const g = sheets[at].graph, typed = g?.typed(ci, row)
+      if (!g || typed !== undefined || !touched(at, ci)) return typed ?? sheets[at].source.valueAt(row, ci)
+      const p = g.parts(ci)
+      if (!p) return sheets[at].source.valueAt(row, ci)
+      if (!p.byRow) return columnNow(at, ci)?.[row] ?? null
+      if (!ownRows.get(at)?.has(row)) return sheets[at].source.valueAt(row, ci)
+      const had = cellMemo.get(k)
+      if (had !== undefined) return had
+      cellMemo.set(k, ERR_CYCLE()) // (a column made of itself)
+      const v = g.cell(ci, (c) => cellNow(at, row, c))
+      cellMemo.set(k, v)
+      return v
+    }
     const readFrom = (self: number) => {
       const own = sheets[self]
       return (r: ScopedRef): Cell => {
@@ -1248,6 +1341,11 @@ function recalcOnce(sheets: SheetSource[], now?: string): Map<string, CellRecalc
         // that cannot fail is worse than no check, and this line's job is
         // redundancy.
         if (formulas.has(k)) return ERR_CYCLE()
+        if (graphs) {
+          const p = placedAt(at, r.row, r.col), pt = p ? atOf.get(p.id) : undefined
+          if (p && pt !== undefined && sheets[pt].graph) return 'total' in p ? p.total(columnNow(pt, p.ci)) : cellNow(pt, p.row, p.ci)
+          if (s.graph) return cellNow(at, r.row, r.col)
+        }
         return s.source.valueAt(r.row, r.col)
       }
     }
@@ -1259,16 +1357,13 @@ function recalcOnce(sheets: SheetSource[], now?: string): Map<string, CellRecalc
       if (!vecs.has(at)) vecs.set(at, sheets[at]?.vectors?.())
       return vecs.get(at)
     }
-    /** …as the cell `f` reads them. A cell of a dataset may name its own column
-     *  (`=amount*2` in amount): there it finds the number it was typed over, not itself. */
-    const vectorsFor = (f: { at: number; row: number; col: number; src: string }): Map<string, Vec> | undefined => {
-      const all = vectorsOf(f.at), s = sheets[f.at], keys = s?.columnKeys?.[f.col]
-      if (!all || !keys || !s.settle || !dependencies(formulaBody(f.src)).some((d) => keys.includes(d.toLowerCase()))) return all
-      const own = all.get(keys[0])?.slice()
-      if (!own) return all
-      own[f.row] = s.source.valueAt(f.row, f.col)
+    /** …with the columns `f` names as they now are. */
+    const vectorsFor = (f: { at: number; src: string }): Map<string, Vec> | undefined => {
+      const all = vectorsOf(f.at), g = graphs ? sheets[f.at].graph : undefined
+      const names = all && g ? g.named(formulaBody(f.src)).filter((ci) => touched(f.at, ci)) : []
+      if (!all || !g || !names.length) return all
       const out = new Map(all)
-      for (const k of out.keys()) if (keys.includes(k.toLowerCase())) out.set(k, own)
+      for (const ci of names) { const v = columnNow(f.at, ci); if (v) for (const k of out.keys()) if (g.keys[ci].includes(k.toLowerCase())) out.set(k, v) }
       return out
     }
     const readers = new Map<number, (r: ScopedRef) => Cell>()
@@ -1331,7 +1426,15 @@ function recalcOnce(sheets: SheetSource[], now?: string): Map<string, CellRecalc
     const live = new Map<string, SpillClaim>()
     while (queue.length) {
       const k = queue.shift()!
-      const f = formulas.get(k)!
+      const next = (): void => {
+        for (const d of feeds.get(k) ?? []) {
+          const rem = (left.get(d) ?? 1) - 1
+          left.set(d, rem)
+          if (rem === 0) queue.push(d)
+        }
+      }
+      const f = formulas.get(k)
+      if (!f) { next(); continue } // a whole column: nothing to work out, it is ready
       order.push(k)
       const res = evalCellArray(f.src, readerOf(f.at), {
         now, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, mark: markOf(f.at),
@@ -1354,11 +1457,7 @@ function recalcOnce(sheets: SheetSource[], now?: string): Map<string, CellRecalc
         if (why) values.set(k, spillError(why))
         else { attempts.push(a); write(a, live) }
       }
-      for (const d of feeds.get(k) ?? []) {
-        const rem = (left.get(d) ?? 1) - 1
-        left.set(d, rem)
-        if (rem === 0) queue.push(d)
-      }
+      next()
     }
 
     // Two spills that both got this far want the same cell. Reading order
@@ -1561,7 +1660,7 @@ export function recalcCells(
 export function recalcSheetCells(
   doc: { sheets?: Sheet[]; names?: Record<string, DefinedName>; modified?: string },
   sheetId: string,
-  own?: (sheet: TableSheet, fix?: Fix) => Map<string, Vec> | undefined,
+  own?: ColumnsOf,
 ): CellRecalc {
   return recalcWorkbook(workbookSources(doc, own), doc.modified).get(sheetId)
     ?? { values: new Map(), cycles: [], order: [], spills: new Map() }
@@ -1728,7 +1827,7 @@ export function tableCellSource(
   // referenced by anything, so evaluating a 100k-row dataset's column formulas
   // to build a source nobody reads is the whole cost of making the graph
   // workbook-wide. The caller keeps the answer, and may give a newer one
-  // once a cell of the dataset is worked out (`Settle`).
+  // once a cell of the dataset is worked out.
   const comp = (): Map<string, Vec> | undefined => (typeof computed === 'function' ? computed() : computed)
   return {
     rows,
@@ -1826,9 +1925,13 @@ export const unaddressableSource = (why: string): CellSource => ({
  * Results come back keyed by SHEET ID, which the document keeps unique, rather
  * than by the name a reference uses to reach it, which it does not.
  */
+/** Every calculated column of a dataset; `fix` and `fixFor` say what cells with formulas of
+ *  their own come to, in it and in the tables it is linked to. */
+export type ColumnsOf = (sheet: TableSheet, fix?: Fix, fixFor?: (id: string) => Fix | undefined) => Map<string, Vec> | undefined
+
 export function workbookSources(
   doc: { sheets?: Sheet[]; names?: Record<string, DefinedName>; modified?: string },
-  computed?: (sheet: TableSheet, fix?: Fix) => Map<string, Vec> | undefined,
+  computed?: ColumnsOf,
 ): SheetSource[] {
   // The document's defined names, per sheet, with that sheet's own column
   // names removed — a column wins, see the DEFINED NAMES block in model.ts.
@@ -1842,44 +1945,48 @@ export function workbookSources(
   // Memoised per table, so a placed table read from its own sheet AND from its
   // grid recalculates once, not twice.
   const compMemo = new Map<string, { v: Map<string, Vec> | undefined }>()
-  // `fixes`: what each dataset's own cell formulas came to, last time round. A calculated
-  // column over such a cell was worked out from the number the formula had replaced.
-  const fixes = new Map<string, Map<string, Cell>>()
-  const asked = new Set<string>()
-  const fixOf = (t: TableSheet): Fix | undefined => {
-    const f = fixes.get(t.id)
-    return f && ((col, row) => f.get(`${row}:${col}`))
-  }
   const compFor = (t: TableSheet) => (): Map<string, Vec> | undefined => {
-    asked.add(t.id)
     let m = compMemo.get(t.id)
     if (!m) {
-      const fix = fixOf(t)
-      m = { v: computed?.(t, fix) ?? (t.columns.some((c) => c.formula) ? recalc(t, doc.modified, fix).values : undefined) }
+      m = { v: computed?.(t) ?? (t.columns.some((c) => c.formula) ? recalc(t, doc.modified).values : undefined) }
       compMemo.set(t.id, m)
     }
     return m.v
   }
-  const vectorsFor = (t: TableSheet) => (): Map<string, Vec> => {
-    asked.add(t.id)
-    return columnVectors(t, compFor(t), fixOf(t))
-  }
-  const settleFor = (t: TableSheet): Settle => (values) => {
-    if (!asked.has(t.id)) return false
-    const now = new Map<string, Cell>(), was = fixes.get(t.id)
-    let moved = !was
-    for (const [k, v] of values) {
-      const p = posOf(k), col = p && t.columns[p.col]
-      if (!p || !col) continue
-      const key = `${p.row}:${col.id}`
-      now.set(key, v)
-      const old = was?.get(key)
-      if (!moved && old !== v && !(isErr(old) && isErr(v) && old.code === v.code)) moved = true
+  const graphing = (doc.sheets ?? []).some((s) => s.kind === 'table' && hasOwnFormulas(s as TableSheet))
+  const graphOf = (t: TableSheet): TableGraph => {
+    const keys = t.columns.map((c) => [c.id.toLowerCase(), c.name.toLowerCase()])
+    const named = (src: string): number[] => {
+      const d = dependencies(src).map((x) => x.toLowerCase())
+      return d.length ? keys.flatMap((k, i) => (d.includes(k[0]) || d.includes(k[1]) ? [i] : [])) : []
     }
-    if (!moved) return false
-    fixes.set(t.id, now)
-    compMemo.delete(t.id)
-    return true
+    const tableAt = (id: unknown) => (doc.sheets ?? []).find((s): s is TableSheet => s.id === id && s.kind === 'table')
+    const memo = new Map<number, ReturnType<TableGraph['parts']>>()
+    const typedAt = corrections(t)
+    const typed = new Map(t.columns.map((c, i) => [i, new Map(c.formula || c.kind ? typedAt.get(c.id) : [])]))
+    const parts = (ci: number): ReturnType<TableGraph['parts']> => {
+      const c = t.columns[ci]
+      if (!c) return null
+      if (c.kind === 'link' || c.kind === 'lookup' || c.kind === 'rollup') {
+        const via = c.kind === 'link' ? c : t.columns.find((x) => x.id === c.via), to = tableAt(via?.inverseOf ? via.inverseOf.table : via?.to)
+        const at = !to ? -1 : c.kind === 'link' ? 0 : to.columns.findIndex((x) => x.id === c.field)
+        return { byRow: false, from: to && at >= 0 ? [{ id: to.id, ci: at }] : [] }
+      }
+      if (!c.formula) return null
+      const calls = [...c.formula.replace(/"[^"]*"/g, '').matchAll(/([A-Za-z_][\w.]*)\s*\(/g)].map((m) => m[1])
+      return { byRow: calls.every(answersByRow), from: named(c.formula).map((i) => ({ id: t.id, ci: i })) }
+    }
+    return {
+      keys, named,
+      parts: (ci) => { if (!memo.has(ci)) memo.set(ci, parts(ci)); return memo.get(ci)! },
+      typed: (ci, row) => typed.get(ci)?.get(row),
+      cell: (ci, read) => {
+        const f = t.columns[ci].formula ?? '', cols = new Map<string, Vec>()
+        for (const d of dependencies(f)) { const i = keys.findIndex((k) => k.includes(d.toLowerCase())); if (i >= 0) { const v = [read(i)]; cols.set(d, v); cols.set(d.toLowerCase(), v) } }
+        return evaluate(f, { cols, n: 1, now: doc.modified })[0] ?? null
+      },
+      column: (ci, fix, fixFor) => (computed?.(t, fix, fixFor) ?? recalc(t, doc.modified, fix).values).get(t.columns[ci].id) ?? [],
+    }
   }
   const judged = doc.sheets ? judgePlacements(doc as DashDoc).honoured : new Map<string, Judged>()
   const tables = tableIndex({ sheets: doc.sheets ?? [] } as DashDoc, judged)
@@ -1888,7 +1995,7 @@ export function workbookSources(
   const placedReads = (gridId: string): PlacedRead[] =>
     [...judged.values()].filter((j) => j.at.on === gridId).map((j) => {
       const comp = compFor(j.table)
-      return { judged: j, source: tableCellSource(j.table, comp, () => { asked.add(j.table.id); return fixOf(j.table) }), vectors: vectorsFor(j.table) }
+      return { judged: j, source: tableCellSource(j.table, comp), vectors: () => columnVectors(j.table, comp) }
     })
   return (doc.sheets ?? []).map((s): SheetSource => {
     if (s.kind === 'table') {
@@ -1918,8 +2025,8 @@ export function workbookSources(
         id: t.id,
         name: t.name,
         source: tableCellSource(t, comp),
-        vectors: vectorsFor(t),
-        ...(hasOwnFormulas(t) ? { settle: settleFor(t), columnKeys: t.columns.map((c) => [c.id.toLowerCase(), c.name.toLowerCase()]) } : {}),
+        vectors: () => columnVectors(t, comp),
+        ...(graphing ? { graph: graphOf(t) } : {}),
         structured: structuredOn(t.id),
         kind: 'dataset',
         names: namesFor(shadow),

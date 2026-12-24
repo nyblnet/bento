@@ -23,7 +23,7 @@ import { chartsOn, shiftCharts } from './sheetchart.ts'
 import { formatValue, codeColor, alignFor, TYPE_LABEL, AGG_SHORT } from './format.ts'
 import { liveSheet, isDerived } from './derived.ts'
 import { computedColumns } from './links.ts'
-import { fixFrom, linkedColumns, seenColumns } from './seencolumns.ts'
+import { linkedColumns, needsWorkbook, seenColumns } from './seencolumns.ts'
 import { workbookReader } from './sheetchartread.ts'
 import { isTemporal, readTemporal } from './datetime.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnType, Sheet, TableSheet } from './model.ts'
@@ -47,7 +47,7 @@ import { resizeColumn, autoFitWidth, hiddenSet, readFrozen, insertRowsAt } from 
 import { outlineOf, runAt, visibleFrom, spanShowing, planGroup, planUngroup, planToggle, planShowLevel, type Axis } from './outline.ts'
 import { OutlineBar, type BarAct } from './outlinebar.ts'
 import {
-  cellKey, isFormula, recalcSheetCells, recalcWorkbook, spillExtent, translateCellFormula,
+  cellKey, isFormula, recalcWorkbook, spillExtent, translateCellFormula,
   shiftSheetFormulas, shiftDefinedNames, workbookSources,
 } from './cellformula.ts'
 import { mountFind, type FindUI, type Hit } from './find.ts'
@@ -1500,12 +1500,18 @@ export class Grid {
     // spreadsheet in the same workbook. Two call sites, never two kinds.
     // `own` hands back this sheet's already-computed columns so a calculated
     // column is not evaluated twice.
-    this.cellValues = this.hasCellFormulas()
-      ? recalcSheetCells(this.store.doc, s.id, (tb, fix) => (tb.id === s.id && !fix ? this.computed : linkedColumns(this.store.doc)(tb, fix))).values
-      : EMPTY_CELLS
-    // …and the columns again, with those and with the cells corrected by hand: the footer,
-    // sorting, filtering and every chart read them from here.
-    if (s.cells && Object.keys(s.cells).length) this.computed = computedColumns(this.store.doc, s, fixFrom(s, this.cellValues))
+    // Worked out too when a table this one is linked to has such cells.
+    const doc = this.store.doc
+    if (needsWorkbook(doc, s)) {
+      const all = recalcWorkbook(workbookSources(doc, (tb, fix, fixFor) => (tb.id === s.id && !fix ? this.computed : linkedColumns(doc)(tb, fix, fixFor))), doc.modified)
+      this.cellValues = this.hasCellFormulas() ? all.get(s.id)?.values ?? EMPTY_CELLS : EMPTY_CELLS
+      // …and the columns again, with those and with the cells corrected by hand: the footer,
+      // sorting, filtering and every chart read them from here.
+      this.computed = seenColumns(doc, s, all)
+    } else {
+      this.cellValues = EMPTY_CELLS
+      if (s.cells && Object.keys(s.cells).length) this.computed = computedColumns(doc, s)
+    }
 
     // Conditional formats are evaluated over the WHOLE column, not the painted
     // window: a colour scale needs the real min and max, and top-N needs every

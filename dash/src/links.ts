@@ -58,11 +58,14 @@ export function ridsIn(v: unknown): number[] {
 }
 
 /** What a linked row is called: its first column's value, as that column shows it. */
-export function rowLabel(t: TableSheet, rid: number): string {
+export function rowLabel(t: TableSheet, rid: number, fix?: Fix): string {
   const row = rowOf(t, rid)
   const col = t.columns[0]
   if (row < 0 || !col) return ''
-  return formatValue(readCell(t.data[col.id], row), col)
+  // (as the cell shows it: corrected by hand, or by a formula of its own)
+  const o = t.cells?.[`${col.id}:${rid}`], own = typeof o?.f === 'string' ? fix?.(col.id, row) : undefined
+  const v = own !== undefined ? own : o && 'v' in o ? o.v : readCell(t.data[col.id], row)
+  return isErr(v) ? '' : formatValue(v, col)
 }
 
 /** Why a column of the Airtable layer cannot be computed — for the validator and the panel. */
@@ -132,7 +135,7 @@ export function fold(agg: RollupAgg, values: Cell[]): Cell {
  * recurses into derived ones with a guard: a chain of lookups that comes back
  * to itself is a cycle, and reads as an error rather than looping.
  */
-export function derivedVectors(doc: DashDoc, t: TableSheet): { vectors: Map<string, Vec>; problems: LinkProblem[] } {
+export function derivedVectors(doc: DashDoc, t: TableSheet, fixFor?: (id: string) => Fix | undefined): { vectors: Map<string, Vec>; problems: LinkProblem[] } {
   const problems: LinkProblem[] = []
   const vectors = new Map<string, Vec>()
   const formulaMemo = new Map<string, Map<string, Vec>>()
@@ -173,13 +176,15 @@ export function derivedVectors(doc: DashDoc, t: TableSheet): { vectors: Map<stri
         for (const c of table.columns) {
           if (c.kind === 'link' || c.kind === 'lookup' || c.kind === 'rollup') filled.set(c.id, valuesOf(table, c.id) ?? Array(n).fill(null))
         }
-        m = recalc(materialize(table, filled), doc.modified).values as Map<string, Vec>
+        m = recalc(materialize(table, filled), doc.modified, fixFor?.(table.id)).values as Map<string, Vec>
         recalcing.delete(table.id)
         if (cut === before) formulaMemo.set(table.id, m)
       }
       return m.get(col.id) ?? Array(n).fill(null)
     }
-    return Array.from({ length: n }, (_, r) => readCell(table.data[col.id], r) as Cell)
+    const v: Vec = Array.from({ length: n }, (_, r) => readCell(table.data[col.id], r) as Cell)
+    for (const [row, x] of corrections(table, fixFor?.(table.id)).get(col.id) ?? []) v[row] = x
+    return v
   }
 
   const derive = (table: TableSheet, col: Column): Vec | null => {
@@ -187,7 +192,7 @@ export function derivedVectors(doc: DashDoc, t: TableSheet): { vectors: Map<stri
     if (col.kind === 'link') {
       const target = linkTarget(doc, table, col)
       if (!target) return Array(n).fill(null)
-      return linkRids(doc, table, col).map((rids) => rids.map((rid) => rowLabel(target, rid)).filter(Boolean).join(', ') || null)
+      return linkRids(doc, table, col).map((rids) => rids.map((rid) => rowLabel(target, rid, fixFor?.(target.id))).filter(Boolean).join(', ') || null)
     }
     const via = table.columns.find((c) => c.id === col.via)
     const target = via ? linkTarget(doc, table, via) : undefined
@@ -244,9 +249,9 @@ export function materialize(t: TableSheet, vectors: Map<string, Vec>): TableShee
  * and the ones with cells corrected by hand, as the grid shows them. `fix` gives what the
  * cells with a formula of their own come to; `seenColumns` (seencolumns.ts) works those out.
  */
-export function computedColumns(doc: DashDoc, t: TableSheet, fix?: Fix): Map<string, Vec> {
+export function computedColumns(doc: DashDoc, t: TableSheet, fix?: Fix, fixFor?: (id: string) => Fix | undefined): Map<string, Vec> {
   const kinds = t.columns.some((c) => c.kind === 'link' || c.kind === 'lookup' || c.kind === 'rollup')
-  const vectors = kinds ? derivedVectors(doc, t).vectors : new Map<string, Vec>()
+  const vectors = kinds ? derivedVectors(doc, t, fixFor).vectors : new Map<string, Vec>()
   const m = t.columns.some((c) => c.formula)
     ? new Map(recalc(materialize(t, vectors), doc.modified, fix).values as Map<string, Vec>)
     : new Map<string, Vec>()

@@ -263,6 +263,8 @@ export function temporalArith(op: '+' | '-', x: unknown, y: unknown, xn: number 
   if (n === null || (op === '-' && !a)) return null
   const days = op === '+' ? t.days + n : t.days - n
   if (t.kind === 'time') return { value: clockOrDays(days) }
+  // (before 1900 or past 9999 Excel has no day, only the number)
+  if (days < -25_567 || days >= 2_932_897) return null
   const kind: TemporalKind = t.kind === 'datetime' || !Number.isInteger(roundDays(days)) ? 'datetime' : 'date'
   return { value: writeTemporal({ kind, days }) }
 }

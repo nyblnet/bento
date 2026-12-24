@@ -69,7 +69,6 @@ import { readCell, type Patch, type Store } from './store.ts'
 import type { CellOverride, Column, ColumnType, DashDoc, TableSheet } from './model.ts'
 import { isErr, type Vec } from './formula.ts'
 import { seenColumns } from './seencolumns.ts'
-import { recalcCells, cellKey, type CellSource } from './cellformula.ts'
 import { hiddenSet } from './rowcol.ts'
 import { colToLetters } from './a1.ts'
 import { keyToAction } from './select.ts'
@@ -329,43 +328,6 @@ export function buildTarget(
     return typeof f === 'string' && f !== '' ? f : undefined
   }
 
-  // Per-cell formula results, over CANONICAL positions — the same addressing
-  // grid.ts uses, because A1 names the document and not one reader's view.
-  let cellValues: Map<string, unknown> = new Map()
-  const hasCellFormulas = (() => {
-    const cells = sheet.cells
-    if (!cells) return false
-    for (const k in cells) if (typeof cells[k]?.f === 'string') return true
-    return false
-  })()
-  if (hasCellFormulas) {
-    const src: CellSource = {
-      rows, cols: sheet.columns.length,
-      formulaAt: (r, c) => {
-        const col = sheet.columns[c]
-        return col ? source(col.id, r) : undefined
-      },
-      valueAt: (r, c) => {
-        const col = sheet.columns[c]
-        if (!col) return null
-        const o = over(col.id, r)
-        if (o && 'v' in o) return o.v as never
-        const v = comp.get(col.id)
-        return (v ? v[r] : readCell(sheet.data[col.id], r)) as never
-      },
-    }
-    const vecs = new Map<string, Vec>()
-    for (const c of sheet.columns) {
-      const v = comp.get(c.id)
-        ?? Array.from({ length: rows }, (_, i) => readCell(sheet.data[c.id], i) as never)
-      vecs.set(c.id, v); vecs.set(c.id.toLowerCase(), v)
-      vecs.set(c.name, v); vecs.set(c.name.toLowerCase(), v)
-    }
-    cellValues = recalcCells(src, doc.modified, vecs).values as Map<string, unknown>
-  }
-
-  const colIndex = new Map(sheet.columns.map((c, i) => [c.id, i]))
-
   return {
     sheetId: sheet.id,
     sheetName: sheet.name,
@@ -378,12 +340,7 @@ export function buildTarget(
     overrideAt: over,
     sourceAt: source,
     valueAt: (colId, row) => {
-      if (cellValues.size) {
-        const k = cellKey(row, colIndex.get(colId) ?? -1)
-        if (cellValues.has(k)) return cellValues.get(k)
-      }
-      const o = over(colId, row)
-      if (o && 'v' in o) return o.v
+      // (`comp` has the cells corrected by hand and the ones with a formula of their own)
       const v = comp.get(colId)
       return v ? v[row] : readCell(sheet.data[colId], row)
     },
