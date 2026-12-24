@@ -294,9 +294,9 @@ registerMenuItem({
 const SLASH_KINDS = new Set<BlockKind>(['para', 'h1', 'h2', 'h3', 'quote', 'ul', 'ol']);
 
 interface SlashState {
-  block: string;
+  readonly block: string;
   /** offset of the "/" */
-  start: number;
+  readonly start: number;
   query: string;
   at: number;
   shown: Command[];
@@ -386,7 +386,9 @@ function openSlash(ctx: FeatureContext, block: string, start: number): void {
   list.setAttribute('aria-label', t('Insert'));
   el.appendChild(list);
   document.body.appendChild(el);
-  slash = { block, start, query: '', at: 0, shown: [], all, el, list, base };
+  // held: a peer can type before the “/” while the list is open
+  const mark = ctx.editor.range(block, start, start + 1);
+  slash = { get block() { return mark.id; }, get start() { return mark.from; }, query: '', at: 0, shown: [], all, el, list, base };
   const host = ctx.editor.host;
   host.setAttribute('aria-controls', list.id);
   host.setAttribute('aria-expanded', 'true');

@@ -33,6 +33,7 @@ import type { Op } from '../../../kernel/src/sync/crdt.ts';
 import { SyncState } from './crdt.ts';
 import type { Store } from '../store.ts';
 import { encodeCaret } from '../caretpos.ts';
+import { captureView, RemoteChange, type View } from '../follow.ts';
 
 /**
  * type's Store, presented as the store the kernel session expects.
@@ -52,7 +53,7 @@ import { encodeCaret } from '../caretpos.ts';
  * — the only other caller — can build the same wrapper for `startSharing` and
  * friends without duplicating it, though those never call `.emit()`.
  */
-export function hostStore(store: Store, onRemoteApplied?: () => void): HostStore {
+export function hostStore(store: Store, onRemoteApplied?: (change?: RemoteChange) => void, taken?: () => RemoteChange | undefined): HostStore {
   return {
     get doc() { return store.doc; },
     on(event: string, fn: () => void) {
@@ -62,8 +63,9 @@ export function hostStore(store: Store, onRemoteApplied?: () => void): HostStore
     // Store.touch. 'doc' is the only event type has.
     emit(event: string) {
       if (event !== 'doc') return;
-      store.touch();
-      onRemoteApplied?.();
+      const change = taken?.();
+      store.touch(change);
+      onRemoteApplied?.(change);
     },
     // SYSTEM commits, never content edits — so they must get through a
     // receive-only copy's lock (see Store.commit). Two kinds reach here:
@@ -88,9 +90,11 @@ export function hostStore(store: Store, onRemoteApplied?: () => void): HostStore
 /** Where this copy's caret is: a block id, and — when known — offsets into it. */
 export interface TypeCaret { block: string; at?: number; to?: number }
 
-function typeHost(store: Store, caret: () => TypeCaret, onRemoteApplied?: () => void,
-                  caretMoves?: (fn: () => void) => () => void): SyncHost {
-  const base = hostStore(store, onRemoteApplied);
+function typeHost(store: Store, caret: () => TypeCaret, onRemoteApplied?: (change?: RemoteChange) => void,
+                  caretMoves?: (fn: () => void) => () => void,
+                  near: () => Iterable<string> = () => [], engine: () => SyncState | undefined = () => undefined): SyncHost {
+  let change: RemoteChange | undefined;
+  const base = hostStore(store, onRemoteApplied, () => { const c = change; change = undefined; return c; });
   return {
     // The one event besides 'doc' this host has: the caret moved. It is not a
     // document event, so it is answered here rather than taught to hostStore
@@ -120,11 +124,14 @@ function typeHost(store: Store, caret: () => TypeCaret, onRemoteApplied?: () => 
       return true;
     },
 
-    clampView(): boolean {
-      // Nothing to clamp: the caret is a MODEL position (block id + offset),
-      // so a block that disappears is handled where the caret lives rather
-      // than by an index that can point past the end. This is the payoff for
-      // that decision showing up somewhere unrelated to editing.
+    /** Before a remote change, while the old letters can still be asked for. */
+    captureView(): View { change = undefined; return captureView(store.doc, engine(), near()); },
+
+    /** After it. What happened is worked out here and handed to the store (undo) and
+     *  the editor (the page, the cursor) with the 'doc' event that follows. The
+     *  session has no selection to announce: type's is not in the store. */
+    clampView(view?: unknown): boolean {
+      change = view ? new RemoteChange(view as View, store.doc, engine()) : undefined;
       return false;
     },
 
@@ -161,7 +168,7 @@ function typeHost(store: Store, caret: () => TypeCaret, onRemoteApplied?: () => 
  *
  * `onRemoteApplied`, likewise, is a callback rather than an event because
  * type's editor has no event to subscribe to for "the model changed
- * remotely" — see `hostStore` above. collab.ts passes `() => editor.render()`.
+ * remotely" — see `hostStore` above. collab.ts passes `editor.applyRemote`.
  */
 export class SyncSession extends KernelSession {
   #caretFns: Set<() => void>;
@@ -173,10 +180,15 @@ export class SyncSession extends KernelSession {
   constructor(
     store: Store,
     caret: () => TypeCaret = () => ({ block: '' }),
-    onRemoteApplied?: () => void,
+    onRemoteApplied?: (change?: RemoteChange) => void,
+    /** the blocks whose places the editor is holding (follow.ts) */
+    near?: () => Iterable<string>,
   ) {
     const fns = new Set<() => void>();
-    super(typeHost(store, caret, onRemoteApplied, (fn) => { fns.add(fn); return () => fns.delete(fn); }));
+    let self: { state?: SyncState } | undefined;               // the engine exists after super()
+    super(typeHost(store, caret, onRemoteApplied, (fn) => { fns.add(fn); return () => fns.delete(fn); },
+      near, () => self?.state));
+    self = this as unknown as { state?: SyncState };
     this.#caretFns = fns;
     this.#caret = caret;
     this.#stayGone();

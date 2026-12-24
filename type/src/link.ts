@@ -235,7 +235,7 @@ let CTX: FeatureContext | null = null;
 /** See NEEDS FROM THE CORE #3 — the ctx arrives with the first entry point. */
 const remember = (ctx: FeatureContext) => { CTX = ctx; return ctx; };
 
-interface Target { id: string; from: number; to: number }
+interface Target { readonly id: string; readonly from: number; readonly to: number }
 
 /** Commit a link change and put the caret back where the author left it. */
 function applyLink(ctx: FeatureContext, tgt: Target, href: string | null,
@@ -408,13 +408,13 @@ function openLinkEditor(ctx: FeatureContext): void {
     // so the field opens with its address rather than empty.
     const inner = linkAt(blk.marks, from + 1);
     const whole = inner && inner.from <= from && inner.to >= to ? inner : undefined;
-    openPopover(ctx, { id: c.id, from, to }, whole?.href ?? null);
+    openPopover(ctx, ctx.editor.range(c.id, from, to), whole?.href ?? null);
     return;
   }
 
   const here = linkAt(blk.marks, c.at);
   if (!here) { ctx.toast(t('Select the words you want to link')); return; }
-  openPopover(ctx, { id: c.id, from: here.from, to: here.to }, here.href ?? null);
+  openPopover(ctx, ctx.editor.range(c.id, here.from, here.to), here.href ?? null);
 }
 
 // ────────────────────────────────────────────────────────── registration

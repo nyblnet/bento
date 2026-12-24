@@ -101,8 +101,12 @@ export function initCollab(store: Store, editor: Editor): void {
     // The LAST caret in the document, not null, while focus is in the chrome:
     // a peer reaching for the toolbar has not left the paragraph.
     () => { const c = editor.caret() ?? lastCaret; lastCaret = c; return { block: c?.id ?? '', at: c?.at, to: c?.to }; },
-    () => { editor.render(); repaint(); },
+    (change) => { editor.applyRemote(change); repaint(); },
+    () => editor.near(),
   );
+  editor.clock = () => session.state?.lamport ?? 0;
+  editor.onCorrected = () => { setTimeout(() => session.flush(), 0); };
+  editor.onKept = () => toast(t('Someone deleted this paragraph. What you typed is kept.'));
   // Remote carets: where each peer is typing, drawn on the page (carets.ts),
   // and our own caret pushed to them as it moves (throttled in the session).
   if (paper) mountCarets(session, store, paper);

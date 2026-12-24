@@ -178,7 +178,7 @@ export class Store {
    * make it revert a colleague's paragraph instead — while also making their
    * edit re-appear on redo, which is worse.
    */
-  touch(): void { this.#emit(); }
+  touch(_change?: unknown): void { this.#emit(); }
 
   /** Replace the whole document — loading a file, or restoring a revision. */
   /**
