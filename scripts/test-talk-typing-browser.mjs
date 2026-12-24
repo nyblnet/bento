@@ -19,6 +19,13 @@
 //  2. an input-method composition is not cut off.
 //  3. whoever reads in the middle of a channel or a thread stays there.
 //  4. the quick reactions stay open when somebody reacts to that message.
+//  5. what is being written in goes away: the channel is deleted or archived, the
+//     thread's first message or the message being edited is deleted, by somebody
+//     else or by one's own other tab, also with a third person there and across
+//     a lost connection. The field keeps every letter and the cursor, says what
+//     happened, and sends nothing anywhere; when the channel comes back it goes
+//     on. Nobody who was not writing gets a cursor in a channel they did not
+//     choose.
 
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -42,12 +49,12 @@ const server = createServer((req, res) => {
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 const ORIGIN = `http://127.0.0.1:${server.address().port}`
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
 const world = relayWorld()
 const errors = [], outside = []
 
 const context = async (tag = 'one') => {
-  const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'] })
+  const c = await browser.newContext({ viewport: { width: 1200, height: 800 }, permissions: ['clipboard-read', 'clipboard-write', 'microphone'] })
   await c.route((u) => u.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
   await world.attach(c, tag)
   return c
@@ -55,6 +62,7 @@ const context = async (tag = 'one') => {
 const person = async (c, name, path) => {
   const p = await c.newPage()
   p.on('pageerror', (e) => errors.push(e.message))
+  p.setDefaultTimeout(8000)
   await p.addInitScript((name) => {
     const P = Storage.prototype, g = P.getItem, s = P.setItem, d = P.removeItem, pre = name + ':'
     P.getItem = function (k) { return g.call(this, pre + k) }
@@ -97,7 +105,7 @@ const people = async (path, ...names) => {
   pages.set('/long', withDoc(doc))
 }
 
-const DIGEST = () => { const d = window.bento.doc; return JSON.stringify([d.title, d.reacts, d.pins, d.channels.map((c) => [c.id, c.name, c.topic, c.archived, c.messages.map((m) => [m.id, m.text, m.edited])])]) }
+const DIGEST = () => { const d = window.bento.doc; return JSON.stringify([d.title, d.reacts ?? {}, d.pins ?? {}, d.channels.map((c) => [c.id, c.name, c.topic, c.archived, c.messages.map((m) => [m.id, m.text, m.edited])])]) }
 /** everyone's copy is the same */
 const settled = async (all) => {
   for (let i = 0; i < 400; i++) {
@@ -270,6 +278,367 @@ try {
     const f1 = await first()
     ok(f0[0] === 300 && f0[1] && f1[0] > 390, `“Show earlier messages” is the same button through a change, and shows them (${J([f0, f1])})`)
     await l.close()
+  }
+
+  // ---- 5. what is being written in goes away -----------------------------------------------------
+  {
+    /** a part of its own: one that cannot go on fails, and the next still runs */
+    const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: ${String(e.message).split('\n')[0]}`) } }
+    const A = 'abcdefghij', B = 'klmnopqrst'
+    const look = (p) => p.evaluate(() => {
+      const seen = (n) => !!n && !!n.getBoundingClientRect().height
+      const notice = (id) => { const n = document.getElementById(id); return seen(n) ? { said: n.querySelector('[role="alert"]')?.textContent ?? null, buttons: [...n.querySelectorAll('button')].map((b) => b.textContent) } : null }
+      const f = (n) => (seen(n) ? n.value : null), on = document.activeElement
+      return {
+        composer: f(document.getElementById('tkInput')), thread: f(document.getElementById('tkThreadInput')), edit: f(document.querySelector('.tk-editbox textarea')),
+        on: on.closest('.tk-editbox') ? 'edit' : on.id || on.closest('.bkd-card') && 'dialog' || on.tagName,
+        main: notice('tkGone'), pane: notice('tkThreadGone'), box: notice('tkEditGone'),
+        send: ['tkSend', 'tkThreadSend'].filter((id) => seen(document.getElementById(id))),
+        channel: window.bento.doc.channels.find((c) => c.id === window.bento.channel)?.name ?? null, name: document.getElementById('tkChName').textContent,
+        status: document.getElementById('tkStatus').textContent,
+      }
+    })
+    /** every message anywhere that has some of what Ben typed */
+    const posted = (p) => p.evaluate(() => window.bento.doc.channels.flatMap((c) => c.messages.filter((m) => /abcde|klmno/.test(m.text)).map((m) => `${c.name}: ${m.text}`)))
+    const press = (p, id, label) => p.click(`#${id} button:text-is("${label}")`, { timeout: 2000 }).catch(() => {})
+    const DELETED = 'This channel was deleted.', ARCHIVED = 'This channel was archived.', KEPT = ' What you wrote is kept here and cannot be sent.'
+    const deleteChannel = (p) => p.evaluate(() => {
+      const b = (re) => [...document.querySelectorAll('.bkd-card button')].find((x) => re.test(x.textContent))
+      document.getElementById('tkChName').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+      b(/^Delete this channel/).click(); b(/^Delete channel$/).click()
+    })
+    const snap = (p) => p.evaluate(() => { window.__snap = window.bento.read() })
+    const bringBack = (p) => p.evaluate(() => window.bento.loadDoc(window.__snap))
+    const archive = (p) => p.evaluate(() => window.bento.archive('c-general'))
+    /** where Ben writes: [open it, what look() calls the field, its notice, the text it starts with] */
+    const EDITED = 'message 61, said by Ben'
+    const PLACES = {
+      'the composer': [FIELDS['the composer'][0], 'composer', 'main', '', 'tkInput'],
+      'a thread': [thread, 'thread', 'pane', '', 'tkThreadInput'],
+      'the edit box': [FIELDS['the box a message is edited in'][0], 'edit', 'box', EDITED, 'edit'],
+    }
+    const NOTICE = { main: 'tkGone', pane: 'tkThreadGone', box: 'tkEditGone' }
+
+    for (const [what, words, change, other] of [['deleted', DELETED, deleteChannel, 'Ann'], ['deleted in Ben’s other tab', DELETED, deleteChannel, 'Ben'], ['archived', ARCHIVED, archive, 'Ann']])
+      for (const [place, [open, key, where, was, id]] of Object.entries(PLACES)) {
+        const { all: [ann, ben], close } = await people('/talk', other, 'Ben')
+        await open(ben); await type(ben, A); await settled([ann, ben])
+        await snap(ann); await change(ann); const same = await settled([ann, ben])
+        await type(ben, B); await ben.keyboard.press('Enter'); await type(ben, 'uv')
+        const s = await look(ben), text = was + A + B + '\nuv'
+        ok(same && s[key] === text && s.on === id && !s.send.length && !(await posted(ben)).length && s.name === '#general',
+          `the channel ${what} while Ben writes in ${place}: every letter goes on into that field, Enter too, and nothing is sent anywhere (${J([s[key], s.on, s.send, await posted(ben)])})`)
+        ok(s[where]?.said === words + KEPT && s.main?.said.startsWith(words) && s.main.buttons.includes('Go to another channel'), `… it says so, aloud, and offers another channel (${J([s.main, s[where]])})`)
+        await press(ben, NOTICE[where], 'Copy text')
+        await ben.waitForTimeout(60)
+        ok(await ben.evaluate(() => navigator.clipboard.readText()) === text && (await look(ben)).on === id, '… and “Copy text” copies all of it, the cursor staying there')
+        if (place === 'the composer') {
+          await press(ben, 'tkGone', 'Go to another channel')
+          const t = await look(ben)
+          ok(t.channel === 'second' && t.composer === '' && !t.main && t.send.length === 1, `… “Go to another channel” goes there, with an empty composer (${J([t.channel, t.composer])})`)
+          await bringBack(ann); if (what === 'archived') await ann.evaluate(() => window.bento.unarchive('c-general')); await settled([ann, ben])
+          await ben.evaluate(() => window.bento.open('c-general'))
+          ok((await look(ben)).composer === text, '… and once the channel is back, so is the draft in it')
+        } else if (what === 'archived') {
+          await press(ben, 'tkGone', 'Unarchive')
+          await ben.focus(place === 'the edit box' ? '.tk-editbox textarea' : '#tkThreadInput', { timeout: 2000 }).catch(() => {})
+          await ben.keyboard.press('Enter'); await settled([ann, ben])
+          ok(!(await look(ben)).main && J(await posted(ann)) === J(['general: ' + text]), `… and unarchived again, it can be sent (${J(await posted(ann))})`)
+        } else {
+          // it comes back while the notice is open
+          await bringBack(ann); await settled([ann, ben])
+          const t = await look(ben)
+          ok(t[key] === text && t.on === id && !t.main && !t[where] && t.send.length > 0, `… the channel coming back takes the notice away and leaves text and cursor (${J([t[key], t.on, t.main])})`)
+          await type(ben, 'wx'); await ben.keyboard.press('Enter'); await settled([ann, ben])
+          ok(J(await posted(ann)) === J(['general: ' + text + 'wx']), `… and it is sent there when Ben sends it (${J(await posted(ann))})`)
+        }
+        await close()
+      }
+
+    // a word being composed, through a delete
+    for (const [name, open, sel, change, want] of [
+      ['the channel is deleted', FIELDS['the composer'][0], '#tkInput', deleteChannel, '日本語'],
+      ['the message being edited is deleted', FIELDS['the box a message is edited in'][0], '#tkInput', (p) => p.evaluate(() => window.bento.remove('m61')), EDITED + '日本語'],
+    ]) {
+      const { all: [ann, ben], close } = await people('/talk', 'Ann', 'Ben')
+      await open(ben)
+      const cdp = await ben.context().newCDPSession(ben)
+      await ben.evaluate(() => { window.__c = []; for (const e of ['compositionstart', 'compositionend']) document.addEventListener(e, () => window.__c.push(e.slice(11)), true) })
+      await cdp.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 })
+      await change(ann); await settled([ann, ben])
+      await cdp.send('Input.imeSetComposition', { text: 'にほん', selectionStart: 3, selectionEnd: 3 })
+      await cdp.send('Input.insertText', { text: '日本語' })
+      await ben.waitForTimeout(100)
+      const f = await field(ben, sel), c = await ben.evaluate(() => window.__c)
+      ok(f.value === want && f.focus && J(c) === '["start","end"]', `a word being composed while ${name} is finished, in one piece (${J([f.value, f.focus, c])})`)
+      await close()
+    }
+
+    // nobody writing
+    await part('a part of 5', async () => {
+      const { all: [ann, ben], close } = await people('/talk', 'Ann', 'Ben')
+      await ben.click('#tkInput')
+      await deleteChannel(ann); await settled([ann, ben])
+      const s = await look(ben)
+      await type(ben, A); await ben.keyboard.press('Enter')
+      const t = await look(ben)
+      ok(s.channel === 'second' && s.status === '#general was deleted. You are now in #second.' && !s.main && t.composer === '' && !(await posted(ben)).length, `with nothing written, Ben is taken to another channel and told, and what is typed next is not put into its composer (${J([s.channel, s.status, t.on, t.composer])})`)
+      await close()
+    })
+    await part('a part of 5', async () => {
+      const { all: [ann, ben], close } = await people('/talk', 'Ann', 'Ben')
+      await ben.click('#tkTopic'); await type(ben, A)
+      await deleteChannel(ann); await settled([ann, ben])
+      await type(ben, B)
+      const v = await field(ben, '.bkd-card input')
+      await ben.keyboard.press('Enter')
+      const s = await look(ben)
+      ok(v.value === A + B && v.focus && s.status === DELETED && s.composer === '', `nor does it take the cursor out of an open dialog (${J([v.value, s.status, s.composer])})`)
+      await close()
+    })
+    await part('a part of 5', async () => {
+      const { all: [ben], close } = await people('/talk', 'Ben')
+      await deleteChannel(ben)
+      const s = await look(ben)
+      ok(s.channel === 'second' && s.name === '#second' && /You are now in #second/.test(s.status), `one's own delete, here, leads to another channel as well (${J([s.channel, s.name, s.status])})`)
+      await close()
+    })
+
+    // the message being edited
+    for (const [name, list, id, open, to, was] of [
+      ['a message', '#tkList', 'm61', FIELDS['the box a message is edited in'][0], 'composer', EDITED],
+      ['a reply, in its thread', '#tkThreadList', 'r19', FIELDS['the box a reply is edited in, in its thread'][0], 'thread', 'reply 19'],
+    ]) for (const full of [false, true]) await part(name, async () => {
+      const { all: [ann, ben], close } = await people('/talk', 'Ann', 'Ben')
+      const input = to === 'composer' ? '#tkInput' : '#tkThreadInput'
+      if (to === 'thread') await thread(ben)
+      if (full) { await ben.click(input); await type(ben, 'mine') }
+      if (to === 'thread') { await act(ben, list, id, 'Edit'); await ben.waitForSelector('.tk-editbox textarea') } else await open(ben)
+      await type(ben, A); await ben.keyboard.press('ArrowLeft')
+      await ann.evaluate((id) => window.bento.remove(id), id); await settled([ann, ben])
+      await type(ben, B)
+      const s = await look(ben), text = was + 'abcdefghi' + B + 'j'
+      if (!full) ok(s[to] === text && s.edit === null && s.on === input.slice(1) && !(await posted(ben)).length && /Your text is in the message box/.test(s.status),
+        `${name} deleted while Ben edits it: the text goes on in the empty composer of the same conversation, the caret where it was, unsent (${J([s[to], s.on, s.status])})`)
+      else {
+        await ben.keyboard.press('Enter')
+        const t = await look(ben)
+        ok(s.edit === text && t.edit === was + 'abcdefghi' + B + '\nj' && s.on === 'edit' && s[to] === 'mine' && s.box?.said === 'This message was deleted.' + KEPT && s.box.buttons.includes('Copy text') && !(await posted(ben)).length,
+          `… and stays in its box when something is in that composer, saying so (${J([s.edit, s[to], s.box])})`)
+        await ben.click(input); await ben.keyboard.press('Enter'); await settled([ann, ben])
+        ok((await look(ben)).edit === t.edit && (await look(ben))[to] === '', '… also after that composer is sent')
+        await press(ben, 'tkEditGone', 'Cancel')
+        ok((await look(ben)).edit === null, '… until Ben cancels it')
+      }
+      await close()
+    })
+
+    // the thread's first message
+    await part('a part of 5', async () => {
+      const { all: [ann, ben], close } = await people('/talk', 'Ann', 'Ben')
+      await thread(ben); await type(ben, A)
+      await ann.evaluate(() => window.bento.remove('m40')); await settled([ann, ben])
+      await type(ben, B); await ben.keyboard.press('Enter'); await type(ben, 'uv')
+      const s = await look(ben)
+      ok(s.thread === A + B + '\nuv' && s.on === 'tkThreadInput' && s.pane?.said === 'The first message of this thread was deleted.' + KEPT && !s.main && s.composer === '' && !(await posted(ben)).length,
+        `a thread's first message deleted while Ben replies: the reply stays in the pane with every letter, and it says so (${J([s.thread, s.on, s.pane])})`)
+      await press(ben, 'tkThreadGone', 'Close thread')
+      await thread(ben, 'm44')
+      const t = await look(ben)
+      ok(t.thread === '' && !t.pane, `… and it is not in the next thread opened (${J(t.thread)})`)
+      await close()
+    })
+    await part('a part of 5', async () => {
+      const { all: [ann, ben], close } = await people('/talk', 'Ann', 'Ben')
+      await thread(ben)
+      await ann.evaluate(() => window.bento.remove('m40')); await settled([ann, ben])
+      await type(ben, B); await ben.keyboard.press('Enter')
+      const s = await look(ben)
+      ok(s.thread === null && s.composer === '' && !(await posted(ben)).length && /first message of this thread was deleted/.test(s.status), `with nothing written the pane closes, and what is typed next does not go to the channel (${J([s.on, s.composer, s.status])})`)
+      await close()
+    })
+    await part('a part of 5', async () => {
+      const { all: [ben], close } = await people('/talk', 'Ben')
+      await thread(ben); await type(ben, A)
+      await ben.click('#tkThreadClose')
+      await thread(ben, 'm44')
+      const other = (await look(ben)).thread
+      await ben.click('#tkThreadClose'); await thread(ben)
+      ok(other === '' && (await look(ben)).thread === A, `a reply begun in one thread is not in the next one opened; it is there again in its own (${J([other, (await look(ben)).thread])})`)
+      await close()
+    })
+
+    // everything else that is held, or leads somewhere, across the going away
+    const ANN_BEN = () => people('/talk', 'Ann', 'Ben')
+    const remove = (p, id) => p.evaluate((id) => window.bento.remove(id), id)
+    await part('a part of 5', async () => {
+      const { all: [ann, ben], close } = await ANN_BEN()
+      await ben.click('#tkInput'); await type(ben, A)
+      await act(ben, '#tkList', 'm64', 'Reply')
+      await deleteChannel(ann); await settled([ann, ben])
+      await ben.click('#tkRight .bkm-trigger'); await ben.locator('.bkm-item', { hasText: 'Export as Markdown…' }).click()
+      const file = ben.waitForEvent('download', { timeout: 800 }).then(() => 'a file', () => null)
+      await ben.click('.bkd-card button:text-is("This channel")')
+      const got = await file
+      ok(got === null && (await look(ben)).status === DELETED, `“This channel” exports nothing when it was deleted, and not the whole talk (${J([got, (await look(ben)).status])})`)
+      await ann.evaluate(() => window.bento.remove('nothing')); await deleteChannel(ann); await settled([ann, ben])
+      await press(ben, 'tkGone', 'Go to another channel')
+      ok((await look(ben)).channel === 'third', `“Go to another channel” goes to one that is there, also when the next one was deleted since (${J((await look(ben)).channel)})`)
+      await close()
+    })
+    await part('a part of 5', async () => {
+      const { all: [ann, ben], close } = await ANN_BEN()
+      await snap(ann)
+      await act(ben, '#tkList', 'm64', 'Reply'); await type(ben, A)
+      await deleteChannel(ann); await settled([ann, ben]); await bringBack(ann); await settled([ann, ben])
+      await ben.keyboard.press('Enter'); await settled([ann, ben])
+      const re = await ann.evaluate((t) => window.bento.doc.channels.flatMap((c) => c.messages).find((m) => m.text === t)?.re, A)
+      ok(re === 'm64', `a reply is still one to its message when the channel has been away (${J(re)})`)
+      await close()
+    })
+    await part('a part of 5', async () => {
+      const { all: [ann, ben], close } = await ANN_BEN()
+      await FIELDS['the box a reply is edited in, in its thread'][0](ben); await type(ben, A)
+      await thread(ben, 'm44')
+      const s = await look(ben)
+      await thread(ben); await act(ben, '#tkThreadList', 'r19', 'Edit'); await ben.waitForSelector('.tk-editbox textarea')
+      ok(!/deleted/.test(s.status) && (await look(ben)).edit === 'reply 19' + A, `opening another thread keeps an edit for its message, and says nothing false (${J([s.status, (await look(ben)).edit])})`)
+      await close()
+    })
+    await part('a part of 5', async () => {
+      const { all: [ann, ben], close } = await ANN_BEN()
+      await ben.click('#tkInput'); await type(ben, 'mine')
+      await FIELDS['the box a message is edited in'][0](ben); await type(ben, A)
+      await remove(ann, 'm61'); await settled([ann, ben])
+      await ben.evaluate(() => window.bento.i18n.setLocale('de'))
+      const de = await look(ben)
+      await ben.evaluate(() => window.bento.i18n.setLocale('en'))
+      await act(ben, '#tkList', 'm63', 'Edit')
+      const s = await look(ben)
+      ok(de.edit === EDITED + A && /gelöscht/.test(de.box?.said) && s.edit === EDITED + A && s.on === 'edit' && s.box?.said === 'This message was deleted.' + KEPT, `text kept in a box stays through a change of language, and when Edit is pressed on another message (${J([de.edit, de.box?.said, s.edit])})`)
+      await close()
+    })
+    await part('a part of 5', async () => {
+      const { all: [ann, ben], close } = await ANN_BEN()
+      await snap(ann)
+      await ben.setInputFiles('#tkFile', { name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('the plan') })
+      await ben.waitForSelector('#tkPending .tk-pend')
+      await deleteChannel(ann); await settled([ann, ben])
+      const [d] = await Promise.all([ben.waitForEvent('download', { timeout: 2000 }).catch(() => null), press(ben, 'tkGone', 'Download')])
+      const bytes = d && readFileSync(await d.path(), 'utf8')
+      await press(ben, 'tkGone', 'Go to another channel')
+      const there = await ben.locator('#tkPending .tk-pend').count()
+      await bringBack(ann); await settled([ann, ben]); await ben.evaluate(() => window.bento.open('c-general'))
+      ok(bytes === 'the plan' && there === 0 && await ben.locator('#tkPending .tk-pend').count() === 1, `a file waiting to be sent can be saved, does not go along to another channel, and is there when the channel is (${J([bytes, there])})`)
+      await close()
+    })
+    await part('a voice message', async () => {
+      const { all: [ann, ben], close } = await ANN_BEN()
+      await ben.click('#tkComposer .tk-mic'); await ben.waitForSelector('#tkComposer.tk-recording'); await ben.waitForTimeout(500)
+      await deleteChannel(ann); await settled([ann, ben])
+      await ben.click('#tkComposer .tk-mic', { timeout: 1500 }); await ben.waitForSelector('#tkPending .tk-pend', { timeout: 3000 })
+      const s = await look(ben)
+      const [d] = await Promise.all([ben.waitForEvent('download', { timeout: 2000 }).catch(() => null), press(ben, 'tkGone', 'Download')])
+      ok(s.main?.buttons.includes('Download') && !!d && !s.send.length, `a voice message being recorded can be finished and saved, not sent (${J([s.main, d?.suggestedFilename()])})`)
+      await close()
+    })
+    await part('a part of 5', async () => {
+      const { all: [ann, ben], close } = await ANN_BEN()
+      const [chooser] = await Promise.all([ben.waitForEvent('filechooser'), ben.click('#tkClip')])
+      await deleteChannel(ann); await settled([ann, ben])
+      await chooser.setFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('the plan') })
+      await ben.waitForTimeout(150)
+      const s = await look(ben)
+      ok(await ben.locator('#tkPending .tk-pend').count() === 0 && s.on !== 'tkInput' && /^Nothing was attached/.test(s.status), `a file chosen for a channel deleted meanwhile is not put into another one (${J([s.on, s.status])})`)
+      await close()
+    })
+    for (const [name, open, shut] of [
+      ['the switcher', (p) => p.keyboard.press('Control+k'), (p) => p.keyboard.press('Escape')],
+      ['a dialog', (p) => p.keyboard.press('Control+k').then(() => p.keyboard.type('>about')).then(() => p.keyboard.press('Enter')), (p) => p.keyboard.press('Escape')],
+      ['the emoji picker', (p) => p.click('#tkEmoji'), async () => {}],
+    ]) await part(name, async () => {
+      const { all: [ann, ben], close } = await ANN_BEN()
+      await ben.click('#tkInput'); await open(ben); await ben.waitForTimeout(80)
+      const up = await ben.evaluate(() => !!document.querySelector('.bkd-overlay, .tk-emoji-pop'))
+      await deleteChannel(ann); await settled([ann, ben])
+      await shut(ben); await type(ben, A); await ben.keyboard.press('Enter'); await settled([ann, ben])
+      const s = await look(ben)
+      await ben.click('#tkInput'); await type(ben, 'xy')
+      ok(up && s.composer === '' && !(await posted(ben)).length && (await look(ben)).composer === 'xy', `closing ${name} opened before the delete does not put the cursor into the other channel; a click there does (${J([up, s.on, s.composer, (await look(ben)).composer])})`)
+      await close()
+    })
+    await part('a part of 5', async () => {
+      const { all: [ann, ben], close } = await ANN_BEN()
+      await ben.click('.tk-composer .tk-poll-btn, #tkComposer button[aria-label*="poll" i]')
+      await ben.fill('#tkPollQ', 'Lunch?'); await ben.fill('#tkPollOptions', 'yes\nno')
+      await deleteChannel(ann); await settled([ann, ben])
+      await ben.click('#tkPollPost')
+      const s = await ben.evaluate(() => ({ q: document.getElementById('tkPollQ')?.value, says: document.querySelector('.bkd-card')?.textContent.includes('This channel was deleted.'), n: window.bento.doc.channels.flatMap((c) => c.messages).length }))
+      ok(s.q === 'Lunch?' && s.says && s.n === 0, `a poll for a channel deleted meanwhile is not posted in another one, nor lost (${J(s)})`)
+      await close()
+    })
+    await part('a part of 5', async () => {
+      const { all: [ann, ben], close } = await ANN_BEN()
+      await thread(ben); await type(ben, A); await ben.click('#tkThreadClose')
+      await thread(ben); await ben.keyboard.press('Enter'); await settled([ann, ben])
+      await snap(ann); await remove(ann, 'm40'); await settled([ann, ben]); await bringBack(ann); await settled([ann, ben])
+      await thread(ben)
+      ok((await look(ben)).thread === '', `a reply that was sent is not in the field again when its thread has been away (${J((await look(ben)).thread)})`)
+      await close()
+    })
+    await part('a part of 5', async () => {
+      const { all: [ann, ben], close } = await ANN_BEN()
+      await ben.click('#tkInput'); await ben.keyboard.type('hey @An'); await ben.keyboard.press('Enter'); await ben.keyboard.type('look'); await ben.keyboard.press('Enter')
+      const last = () => ben.evaluate(() => window.bento.doc.channels[0].messages.at(-1))
+      const m = await last()
+      await ben.keyboard.press('ArrowUp'); await ben.waitForSelector('.tk-editbox textarea'); await type(ben, A)
+      await settled([ann, ben]); await remove(ann, m.id); await settled([ann, ben])
+      await ben.keyboard.press('Enter')
+      const n = await last()
+      ok(J(m.mentions) === '["u-ann"]' && J(n.mentions) === '["u-ann"]' && n.text === m.text + A, `an edit that went on in the composer still mentions whom it did (${J([m.mentions, n.mentions, n.text])})`)
+      await close()
+    })
+
+    // a third person, at the same moment
+    await part('a part of 5', async () => {
+      const { all: [ann, cal, ben], close } = await people('/talk', 'Ann', 'Cal', 'Ben')
+      await ben.click('#tkInput'); await type(ben, A)
+      await Promise.all([deleteChannel(ann), ...[1, 2, 3, 4].map((k) => cal.evaluate((k) => { window.bento.post('from Cal ' + k); window.bento.react('m64', '👍') }, k)), type(ben, B)])
+      const same = await settled([ann, cal, ben])
+      await ben.keyboard.press('Enter')
+      const s = await look(ben)
+      ok(same && s.composer === A + B + '\n' && s.on === 'tkInput' && s.main?.said === DELETED + KEPT && !(await posted(ben)).length, `the same with a third person writing there as it is deleted (${J([same, s.composer, s.main?.said, s.channel])})`)
+      await close()
+    })
+
+    // deleted while Ben has no connection, over the relay
+    await part('a part of 5', async () => {
+      const one = await context('ann'), ann = await person(one, 'Ann', '/talk')
+      await ann.click('#tkLive'); await ann.waitForFunction(() => window.bento.live() === 'open')
+      const invite = await ann.evaluate(() => { const c = window.bento.doc.collab; return c.on })
+      pages.set('/live', await ann.evaluate(() => window.bento.serialize()))
+      // Ben's sockets, which this row can cut and refuse
+      const two = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+      await two.route((u) => u.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      let down = false; const socks = []
+      await world.attach({ routeWebSocket: (re, h) => two.routeWebSocket(re, (ws) => { if (down) { ws.close(); return } socks.push(ws); return h(ws) }) }, 'ben')
+      const ben = await person(two, 'Ben', '/live')
+      await ben.waitForFunction(() => window.bento.live() === 'open'); await settled([ann, ben])
+      await ben.click('#tkInput'); await type(ben, A)
+      down = true; for (const w of socks) await w.close()
+      await ben.waitForFunction(() => window.bento.live() !== 'open')
+      await deleteChannel(ann)
+      await type(ben, 'kl')
+      const cut = await look(ben)
+      down = false
+      const back = await ben.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 20000 }).then(() => true, () => false)
+      const same = await settled([ann, ben])
+      await type(ben, 'mnopqrst'); await ben.keyboard.press('Enter')
+      const s = await look(ben)
+      ok(invite && !cut.main && cut.channel === 'general' && back && same && s.composer === A + B + '\n' && s.on === 'tkInput' && s.main?.said === DELETED + KEPT && !(await posted(ben)).length && !(await posted(ann)).length,
+        `deleted while Ben had no connection: nothing changes until they are back, then the same (${J([cut.channel, back, same, s.composer, s.main?.said])})`)
+      await one.close(); await two.close()
+    })
   }
 
   ok(errors.length === 0, `no page error (${J(errors)})`)

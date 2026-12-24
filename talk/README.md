@@ -251,6 +251,17 @@ a password (below), light and dark themes, a phone layout, translations
   kept in this browser, never in the file. ↑ in an empty composer edits your
   own last message (in a thread, your last reply there); Esc cancels. A draft
   is kept per channel in this browser.
+- **Writing while others change the talk**: whatever somebody else does, every
+  letter arrives, the cursor and a word being composed stay, and somebody
+  reading further up keeps their place (`place()` in `src/view.ts` moves no
+  row that stays). When what you are writing in goes away (the channel is
+  deleted or archived, the thread's first message or the message you are
+  editing is deleted, by anyone or in your own other tab), the field stays
+  with your text, says what happened, and can be copied from but not sent
+  (`src/gone.ts`). The cursor is never put into another conversation: going to
+  another channel is a button. An edit of a deleted message goes on in the
+  composer of the same channel or thread if that is empty. If the channel
+  comes back, so does the draft.
 - **Mute.** The bell in the channel header mutes the channel for this reader:
   it is dimmed and counts nothing, but a mention of you still shows. It is kept
   in this browser by `docId`, never in the file, and nobody else is told.
