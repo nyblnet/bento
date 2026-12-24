@@ -13,7 +13,7 @@
 
 type Scope = 'doc' | 'page'
 
-import { ArrivalLog, capture, compare, nothing, replayDoc, replayPage, type Arrival, type Capture } from './arrival.ts'
+import { ArrivalLog, capture, compare, nothing, replayDoc, replayPage, less, type Arrival, type Capture, type Extent } from './arrival.ts'
 import { type SpacesDoc, type Page, type Block, type SpaceIndex, homePage } from './model'
 import { buildLiveIndex, indexHolds } from './liveindex.ts'
 import { buildTagIndex, type TagIndex } from './tags.ts'
@@ -240,6 +240,8 @@ export class Store {
   private readonly sinceRedo = new ArrivalLog()
   /** ⌘Z or ⇧⌘Z was refused, because somebody else has changed the same thing since. */
   onRefused: (() => void) | null = null
+  /** …or done but for a value somebody else has changed since. */
+  onPartly: (() => void) | null = null
 
   /** This copy has put something of its own right in the edit being announced. */
   mended = false
@@ -511,10 +513,11 @@ export class Store {
    * Take one step from `from` and put its opposite on `to`.
    *
    * A step is a snapshot, so what collaborators changed since it was taken is
-   * made again in it on the way back (arrival.ts). A step is done whole or not
-   * at all: where they changed the very thing it would change back — the same
-   * value, a line or a page I made that they have written in — it is refused,
-   * `onRefused` says so, and it stands from then on for the steps before it.
+   * made again in it on the way back (arrival.ts). A plain value they have
+   * changed too stays theirs, and the rest of the step goes back. Where it is
+   * about what the page is made of (arrival.ts Extent) it is done whole or not at
+   * all. What was not taken back stands from then on for the steps before it, and
+   * `onPartly` or `onRefused` says so.
    * Never is somebody else's work the price of my undo.
    */
   private step(from: Entry[], since: ArrivalLog, to: Entry[], sinceTo: ArrivalLog): void {
@@ -523,30 +526,26 @@ export class Store {
     const entry = from.pop()
     if (!entry) return
     const news = since.since(entry.seen)
+    let left: Extent = 'all'
     let page: Page | undefined
     let next: SpacesDoc | undefined
     if (news.length) {
-      let whole = true
       let now: Arrival
       if (entry.kind === 'page') {
         const live = this.doc.pages.find((p) => p.id === entry.pageId)
         page = JSON.parse(entry.json) as Page
-        for (const a of news) for (const ch of a.pages) if (ch.id === page.id) whole = replayPage(page, ch) && whole
+        for (const a of news) for (const ch of a.pages) if (ch.id === page.id) left = less(left, replayPage(page, ch))
         now = live ? changed([page], [live]) : { pages: [], added: [], gone: [], doc: [] }
       } else {
         next = JSON.parse(entry.json) as SpacesDoc
-        for (const a of news) whole = replayDoc(next, a) && whole
+        for (const a of news) left = less(left, replayDoc(next, a))
         now = compare(capture(next, null), this.doc)
         now.doc = now.doc.filter(([k]) => !/^(assets|blobs)\b/.test(k))
       }
       // nothing left to take back, because they deleted or changed it already
       const theirs = entry.kind === 'doc' || news.some((a) => a.gone.includes(entry.pageId) || a.pages.some((p) => p.id === entry.pageId))
-      if (!whole || (theirs && nothing(now))) {
-        const was = JSON.parse(entry.json) as Page | SpacesDoc
-        if (entry.kind === 'page') {
-          const live = this.doc.pages.find((p) => p.id === entry.pageId)
-          since.settle(entry.seen, live ? changed([was as Page], [live]) : { pages: [], added: [], gone: [entry.pageId], doc: [] }, entry.pageId)
-        } else since.settle(entry.seen, compare(capture(was as SpacesDoc, null), this.doc))
+      if (left === 'none' || (theirs && nothing(now))) {
+        this.stands(entry, since)
         this.onRefused?.()
         return
       }
@@ -571,6 +570,7 @@ export class Store {
       // (UNDO_RULES says why), and absent-means-dropped would empty it.
       this.doc = applyRestore(this.doc, next ?? (JSON.parse(entry.json) as SpacesDoc), 'back', UNDO_RULES)
     }
+    if (left === 'part') { this.stands(entry, since); this.onPartly?.() }
     this.pageId = entry.viewId
     this.reindex()
     this.restoring = true
@@ -579,6 +579,15 @@ export class Store {
       this.emit('tree')
       this.emit('page')
     } finally { this.restoring = false }
+  }
+
+  /** What is here now instead of `entry`'s state is part of the document for the steps before it. */
+  private stands(entry: Entry, since: ArrivalLog): void {
+    const was = JSON.parse(entry.json) as Page | SpacesDoc
+    if (entry.kind === 'page') {
+      const live = this.doc.pages.find((p) => p.id === entry.pageId)
+      since.settle(entry.seen, live ? changed([was as Page], [live]) : { pages: [], added: [], gone: [entry.pageId], doc: [] }, entry.pageId)
+    } else since.settle(entry.seen, compare(capture(was as SpacesDoc, null), this.doc))
   }
 
   undo(): void { this.step(this.undoStack, this.sinceUndo, this.redoStack, this.sinceRedo) }

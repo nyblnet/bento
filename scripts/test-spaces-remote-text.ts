@@ -265,6 +265,8 @@ console.log('\nundo with somebody else in the space\n')
   const say = (s: Store): (() => number) => { let n = 0; s.onRefused = () => { n++ }; return () => n }
   const both = new Store(doc('one'))
   const told = say(both)
+  let part = 0
+  both.onPartly = () => { part++ }
   both.commit(() => { both.page!.blocks[1].html = 'older step' })
   both.commit(() => { const b = both.page!.blocks[0] as Block & { done?: boolean; tone?: string }; b.done = true; b.tone = 'tip' })
   both.commit(() => { both.doc.pages.push({ id: 'mine', title: 'Mine', blocks: [{ id: 'mb', type: 'p', html: 'x' }] } as never) })
@@ -274,12 +276,20 @@ console.log('\nundo with somebody else in the space\n')
   both.undo()
   ok(told() === 1 && both.block('mb')?.html === 'x theirs', 'a page I made and they wrote on: refused, and said')
   both.undo()
-  const b0 = both.page!.blocks[0] as Block & { done?: boolean; tone?: string }
-  ok(told() === 2 && b0.done === true && b0.tone === 'warning', 'two values in one step, one of them changed by them: neither moves')
+  const b0 = (): Block & { done?: boolean; tone?: string } => both.page!.blocks[0] as Block & { done?: boolean; tone?: string }
+  ok(told() === 1 && part === 1 && b0().done === undefined && b0().tone === 'warning', 'two plain values in one step, one of them changed by them: mine goes back, theirs stays, and it is said')
   both.undo()
-  ok(told() === 2 && both.page!.blocks[1].html === 'second' && both.block('mb')?.html === 'x theirs' && b0.tone === 'warning' && (both.page!.blocks[0] as { done?: boolean }).done === true && both.page!.blocks[2].html === 'third and theirs', 'the step before them is still undone, and only that')
+  ok(told() === 1 && part === 1 && both.page!.blocks[1].html === 'second' && both.block('mb')?.html === 'x theirs' && b0().tone === 'warning' && both.page!.blocks[2].html === 'third and theirs', 'the step before them is undone, with nothing to say')
   both.redo()
   ok(both.page!.blocks[1].html === 'older step' && both.block('mb')?.html === 'x theirs', 'and redone')
+  both.redo()
+  ok(b0().done === true && b0().tone === 'warning', 'and the one after it, but for theirs')
+
+  const kind = new Store(doc('one')), toldK = say(kind)
+  kind.commit(() => { kind.page!.blocks[0].type = 'h2'; (kind.page!.blocks[0] as { done?: boolean }).done = true })
+  land(kind, (d) => { d.pages[0].blocks[0].type = 'quote' })
+  kind.undo()
+  ok(toldK() === 1 && kind.page!.blocks[0].type === 'quote' && (kind.page!.blocks[0] as { done?: boolean }).done === true, 'a line both turned into something else: refused whole')
 
   const r2 = new Store(doc('one')), told2 = say(r2)
   r2.commit(() => { r2.page!.blocks.splice(1, 1) }) // I delete a line

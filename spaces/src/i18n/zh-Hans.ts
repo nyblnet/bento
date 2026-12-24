@@ -797,6 +797,7 @@ export const zh_Hans: Catalog = {
   "Someone moved the line you were in to another page.": "有人把你所在的那一行移到了另一个页面。",
   "Someone deleted this line. What you wrote in it is kept as a new line.": "有人删除了这一行。你在其中写的内容已保留为新的一行。",
   "Someone has changed this since, so it was left as it is.": "之后有人改动过这里，因此保持原样。",
+  "Someone has changed part of this since; that part was left as it is.": "之后有人改动过其中一部分，该部分保持原样。",
   "Save this file too, so it is live the next time you open it.": "请同时保存此文件，这样下次打开时仍会实时连接。",
   "Not loaded — opening it would tell that site you opened this space.": "未加载 — 加载会让该网站知道你打开了这个空间。",
   "Not sharing yet — click to start a live session": "尚未共享 — 点击开始实时协作",

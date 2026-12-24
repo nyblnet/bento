@@ -441,6 +441,14 @@ try {
     for (let i = 0; i < 6; i++) { await A.keyboard.press(`${MOD}+Shift+z`); await pause(120) }
     await agree(A, B, 'and redoes as often')
     ok(await shot() === full, 'the page is what it was before the first undo')
+    // two values in one step, and B has changed one of them since
+    await A.evaluate(() => window.bento.updateBlock('code', { html: 'y = 2', lang: 'python' }))
+    await until(B, () => window.B('code').lang === 'python')
+    await B.evaluate(() => window.bento.updateBlock('code', { lang: 'ts' }))
+    await until(A, () => window.B('code').lang === 'ts')
+    await A.keyboard.press(`${MOD}+z`)
+    ok(await both(A, B, 'code', 'let x = 1') && await until(B, () => window.B('code').lang === 'ts') && await A.evaluate(() => window.B('code').lang) === 'ts', 'what B has changed since stays, and the rest of A\'s step is taken back')
+    ok(/part of this/.test(await A.evaluate(() => document.querySelector('.sp-notice.sp-on')?.textContent ?? '')), 'and A is told')
     // what cannot be taken back without taking B's work with it is not
     await A.keyboard.press(`${MOD}+Alt+n`); await pause(400)
     const pg = await A.evaluate(() => window.bento.doc.pages.at(-1).id)

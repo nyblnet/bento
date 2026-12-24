@@ -150,23 +150,33 @@ const set = (o: Rec, k: string, v: unknown): void => { if (v === undefined) dele
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
+/**
+ * How much of a step can still be taken back once their changes are in it.
+ * 'all'; 'part', when they changed a plain value it also changed (theirs stays,
+ * the rest goes back); 'none', when it is about what the page is made of — a
+ * line or a page I made that they have written in, a line's kind or place, the
+ * size of a table: half of that is not a page anybody made.
+ */
+export type Extent = 'all' | 'part' | 'none'
+export const less = (a: Extent, b: Extent): Extent => (a === 'none' || b === 'none' ? 'none' : a === 'part' || b === 'part' ? 'part' : 'all')
+const STRUCTURE = new Set(['type', 'parent', 'toggle', 'rows'])
+
 /** One value of theirs into a step's version. Two edits of one text are merged;
- *  of anything else there can be only one, and it is theirs. False when that
- *  means the step cannot be done as it was meant: both changed this value. */
-const take = (o: Rec, k: string, before: unknown, after: unknown, text = false): boolean => {
+ *  of anything else there can be only one, and it is theirs. */
+const take = (o: Rec, k: string, before: unknown, after: unknown, text = false): Extent => {
   const mine = o[k]
-  if (text && typeof before === 'string' && typeof after === 'string' && typeof mine === 'string') { o[k] = rebaseText(before, after, mine); return true }
+  if (text && typeof before === 'string' && typeof after === 'string' && typeof mine === 'string') { o[k] = rebaseText(before, after, mine); return 'all' }
   const clash = !same(mine, before) && !same(mine, after)
   set(o, k, after === undefined ? after : structuredClone(after))
-  return !clash
+  return !clash ? 'all' : STRUCTURE.has(k) ? 'none' : 'part'
 }
 
 /** Make a collaborator's change to one page in a step's copy of that page.
- *  False when the step and the change cannot both be had whole. */
-export function replayPage(page: Page, ch: PageChange): boolean {
-  let whole = true
+ *  Says how much of the step is left to take back. */
+export function replayPage(page: Page, ch: PageChange): Extent {
+  let left: Extent = 'all'
   for (const [k, before, after] of ch.head) {
-    whole = take(page as unknown as Rec, k, before, after, k === 'title') && whole
+    left = less(left, take(page as unknown as Rec, k, before, after, k === 'title'))
   }
   for (const b of ch.blocks) {
     const at = page.blocks.findIndex((x) => x.id === b.id)
@@ -175,7 +185,7 @@ export function replayPage(page: Page, ch: PageChange): boolean {
     if (at < 0) {
       // new — or one my step made that they have written in since: taking the
       // step back would take their words too
-      if (b.before !== undefined) whole = false
+      if (b.before !== undefined) left = 'none'
       insertAfter(page.blocks, after as unknown as Block, b.prev)
       continue
     }
@@ -187,31 +197,31 @@ export function replayPage(page: Page, ch: PageChange): boolean {
     if (table) {
       const T = (x: Rec) => tableOf(x as unknown as Block)
       const rows = rebaseGrid(T(before).rows, T(after).rows, T(mine).rows)
-      if (!rows && !same(mine.rows, before.rows)) whole = false
+      if (!rows && !same(mine.rows, before.rows)) left = 'none'
       const at = T(after)
       for (const k of ['cols', 'colAlign', 'header']) if (same(before[k], after[k]) && at.w === T(mine).w) (at as unknown as Rec)[k] = (T(mine) as unknown as Rec)[k]
       writeTable(mine as unknown as Block, { ...at, rows: rows ?? at.rows })
     }
     for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
       if (table && (k === 'rows' || k === 'html' || k === 'cols' || k === 'colAlign' || k === 'header')) continue
-      if (!same(before[k], after[k])) whole = take(mine, k, before[k], after[k], k === 'html') && whole
+      if (!same(before[k], after[k])) left = less(left, take(mine, k, before[k], after[k], k === 'html'))
     }
   }
   if (ch.order) page.blocks = reorder(page.blocks, ch.order)
-  return whole
+  return left
 }
 
 /** …and in a step's copy of the whole document. */
-export function replayDoc(doc: SpacesDoc, a: Arrival): boolean {
-  let whole = true
+export function replayDoc(doc: SpacesDoc, a: Arrival): Extent {
+  let left: Extent = 'all'
   const gone = new Set(a.gone)
   if (gone.size) doc.pages = doc.pages.filter((p) => !gone.has(p.id))
   for (const x of a.added) if (!doc.pages.some((p) => p.id === x.id)) insertAfter(doc.pages, JSON.parse(x.json) as Page, x.prev)
   for (const ch of a.pages) {
     const p = doc.pages.find((x) => x.id === ch.id)
     // a page my step made, that they have written on since
-    if (!p) { if (!gone.has(ch.id)) whole = false; continue }
-    whole = replayPage(p, ch) && whole
+    if (!p) { if (!gone.has(ch.id)) left = 'none'; continue }
+    left = less(left, replayPage(p, ch))
   }
   if (a.order) doc.pages = reorder(doc.pages, a.order)
   for (const [key, before, after] of a.doc) {
@@ -219,9 +229,9 @@ export function replayDoc(doc: SpacesDoc, a: Arrival): boolean {
     if (k === 'assets' || k === 'blobs') continue // a step carries no pictures (store.ts snapshot)
     let o = doc as unknown as Rec
     if (entry !== undefined) o = (o[k] && typeof o[k] === 'object' ? o[k] : (o[k] = {})) as Rec
-    whole = take(o, entry ?? k, before, after) && whole
+    left = less(left, take(o, entry ?? k, before, after))
   }
-  return whole
+  return left
 }
 
 /**

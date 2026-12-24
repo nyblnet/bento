@@ -24,8 +24,9 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   new line in the same place, and you are told. If they split it, join it to
   another or move it, your cursor goes with your words.
 - **Undo takes back only what you did.** ⌘Z used to take back what other people
-  had written on the page since, too. If somebody has changed the same thing
-  since, it is left as it is and you are told.
+  had written on the page since, too. What somebody else has changed since is
+  left as it is, and you are told.
+- **Others see you type as you type,** not only once you pause.
 - **The file is about 143 KB smaller.** The app inside each space is packed more
   tightly: an empty space is 627 KB instead of 770 KB. Opening takes a little
   longer (about a tenth of a second). Spaces saved before this open

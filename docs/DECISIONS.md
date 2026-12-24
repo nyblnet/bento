@@ -23433,11 +23433,13 @@ letters typed next were lost, silently. scripts/test-spaces-remote-edit-browser.
   four copies). With one other person, their having seen it settles whether they took it out; with more it cannot, so
   taking out what somebody wrote seconds ago may need doing again. Two people in ONE cell, or in one page title, are
   still last-writer-wins: that needs the kernel.
-- **Not changed, and worth knowing:** a typing run is sent when it pauses for 0.6 s (store.ts `runEdit`), so somebody
-  who types without stopping is seen all at once.
-- **Undo takes back a step whole, or refuses it with a sentence.** A step stays a snapshot of a page or the space, and what
-  collaborators changed since is made again in it on the way back: text by a three-way merge, a table cell by cell. Where
-  they changed the very thing the step would change back (one value, a line or a page I made that they wrote in), the
-  step is refused, counts as part of the document for the steps before it, and is gone from the list. Redo is the same.
-  Slides leaves out the clashing value and does the rest (`undodelta.ts`); a half-done undo was judged harder to
-  understand than a refused one.
+- **Typing is sent while it goes on.** A run ended, and was sent, only when it paused for 0.6 s. While somebody else is here
+  it now goes out every 0.25 s, or after twenty times what the last send took if that is longer: a send compares the
+  whole document, 0.6 s in a space of 5,000 pages. (type sends every 90 ms, slides when a text box is left.) Such a
+  send waits for a word being composed. Undo steps are what they were: 'typed' is an event for the session, not an edit.
+- **Undo takes back only my own step.** It stays a snapshot of a page or the space, and what collaborators changed since is
+  made again in it on the way back: text by a three-way merge, a table cell by cell. A plain value they changed too stays
+  theirs and the rest of the step goes back, as in slides (`undodelta.ts`). Where the step is about what the page is
+  made of (a line or a page I made that they wrote in, a line's kind or place, a table's size) it is done whole or
+  refused. Both are said in a sentence, and what was not taken back counts as part of the document for the steps before
+  it. Redo is the same.
