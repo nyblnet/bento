@@ -235,6 +235,11 @@ console.log('\nOne rule each: what is known beside the text')
       ['a column made wider; made narrower', () => ({ op: 'setCanvasSizes', sheet: 's', cols: { C: 300 } }), () => ({ op: 'setCanvasSizes', sheet: 's', cols: { C: 30 } })],
       ['a name defined; defined otherwise', (a) => ({ op: 'setDocProps', props: { names: { ...a.store.doc.names, tot: { ref: 'S!A1' } } } }), (b) => ({ op: 'setDocProps', props: { names: { ...b.store.doc.names, tot: { ref: 'S!A2' } } } })],
       ['a title; another', () => ({ op: 'setTitle', title: 'Ann' }), () => ({ op: 'setTitle', title: 'Bob' })],
+      ['a row made higher; made lower', () => ({ op: 'setCanvasSizes', sheet: 's', rows: { 4: 90 } }), () => ({ op: 'setCanvasSizes', sheet: 's', rows: { 4: 15 } })],
+      ['a theme; another', () => ({ op: 'setDocProps', props: { theme: { accent: 'Ann' } } }), () => ({ op: 'setDocProps', props: { theme: { accent: 'Bob' } } })],
+      ['a column’s format; another', () => ({ op: 'setColumn', sheet: 't', col: 'm', patch: { format: '0.0' } }), () => ({ op: 'setColumn', sheet: 't', col: 'm', patch: { format: '0.00' } })],
+      ['a measure; defined otherwise', () => ({ op: 'setMeasure', name: 'sum', measure: { name: 'sum', expr: 'Ann', grain: 't', additive: true } }), () => ({ op: 'setMeasure', name: 'sum', measure: { name: 'sum', expr: 'Bob', grain: 't', additive: true } })],
+      ['a dashboard; changed', () => ({ op: 'setView', id: 'v', view: { id: 'v', name: 'Ann', tiles: [] } }), () => ({ op: 'setView', id: 'v', view: { id: 'v', name: 'Bob', tiles: [] } })],
       ['a correction in a dataset; corrected', () => over('k:2', { v: 'Ann' }), () => over('k:2', { v: 'Bob' })],
       ['a row put into a dataset; filled in', (a) => insertRowsAt(tab(a, 't'), 1, 1), (b) => ({ op: 'setCells', sheet: 't', col: 'k', rids: [b.sh('t').rids.flatMap(([x, n]: Any) => Array.from({ length: n }, (_, i) => x + i))[1]], v: ['Bob'] })],
       ['a column put into a dataset; filled in', () => ({ op: 'addColumn', sheet: 't', column: { id: 'w', name: 'W', type: 'text' }, data: { enc: 'raw', v: [null, null, null, null, null] } }), () => ({ op: 'setCells', sheet: 't', col: 'w', rids: [3], v: ['Bob'] })],
@@ -253,6 +258,10 @@ console.log('\nOne rule each: what is known beside the text')
         else if (sent || a.refusedN !== 1 || a.store.canRedo) why = { sent, said: a.refusedN, redo: a.store.canRedo }
       } catch (e) { why = String((e as Error).stack).slice(0, 400) }
       ok(!why, `Ann: ${x[0].replace('; ', '; Bob: ')}. Ann undoes: all of it stays, and that is said once`, why)
+    }
+    {
+      const [a, b] = ['ann', 'bob'].map((n) => new Person(n, start())), put = (p: Person, v: string): void => { p.c(cells('s', { K3: { v } })); swap(a, b) }; put(a, 'Ann'); put(b, 'Bob'); put(a, 'Ann again'); a.store.undo(); swap(a, b); const one = a.sh('s').cells.K3?.v; a.store.undo(); swap(a, b)
+      ok(one === 'Bob' && [a, b].every((p) => p.sh('s').cells.K3?.v === 'Bob') && a.refusedN === 1, 'Ann types, Bob over it, Ann over that; she undoes twice: what Bob wrote is back, and stays', [one, a.sh('s').cells.K3, a.refusedN])
     }
     // Of plain values and looks each cell is a thing of its own: Bob's stay, the others go back, and it is said how many stayed.
     const mine: Array<[...Two, (p: Person) => unknown, string]> = [

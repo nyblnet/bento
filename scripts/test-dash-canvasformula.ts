@@ -188,6 +188,9 @@ console.log('\n--- sparse ranges cost what the sheet holds ---------------------
   const s = canvas('S', { A1: 1, A2: '=SUM(A1:XFD1048576)' })
   ok(isErr(cell(book(s), 'S', 'A2')),
     'a range far past any sheet is still refused rather than clipped into an answer — it is a typo whichever sheet it lands on')
+  // (asked from another sheet, where it is no circle)
+  const d = book(canvas('S', { A1: 1 }), canvas('Z', { A1: '=SUM(S!A1:XFC1048575)', A2: '=SUM(S!A1:A1048575)' }))
+  ok(isErr(cell(d, 'Z', 'A1')) && cell(d, 'Z', 'A2') === 1, 'most of the grid in both directions is refused, most of a column is not')
 }
 {
   const r = book(canvas('S', { A1: 'Costs', A2: 4, A3: 6, B1: '=SUM(A2:A1048576)' }))

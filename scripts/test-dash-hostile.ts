@@ -197,6 +197,17 @@ for (let seed = SEED; seed < SEED + RUNS; seed++) {
 ok(!kinds.size, `${RUNS} ${FILE ? 'files' : 'snapshots'} (slowest ${Math.round(slowest)} ms)`, [...kinds].slice(0, 8).map(([k, [n, e]]) => `${n}x ${k}\n          ${e}`).join('\n        '))
 }
 
+console.log('\nRules by themselves')
+{
+  const { unpackLost } = await import('../dash/src/sync/pack.ts') as Any, C = 'c\u001ft\u001fk', t = (data: Any, rids: Any): Any => ({ id: 't', name: 'T', kind: 'table', columns: [{ id: 'k', name: 'K', type: 'text' }], rids, data: { k: data } })
+  ok(!maySet(C, 'id', 'zz') && maySet(C, 'name', 'zz'), 'the id of a column is no field to set')
+  ok([5, 'x', null, [1]].every((c) => !isSheet({ id: 's', name: 'S', kind: 'canvas', cells: { A1: c } })) && isSheet({ id: 's', name: 'S', kind: 'canvas', cells: { A1: {} } }), 'a cell is an object')
+  ok(!isSheet(t({ enc: 'pack', b64: 'AAAA', n: 1e6 }, [[1, 1e6]])) && isSheet(t({ enc: 'pack', b64: 'AAAA', n: 8 }, [[1, 8]])), 'a packed column has no more rows than its bits can say')
+  const lost = { f: [[0, ['o', [4, 2, 0]]]] }, known = (k: string): Any => unpackLost({ 's\u001fs': [[`g\u001f${k}`, lost]] })['s\u001fs'] ?? {}
+  ok(Object.keys(known('C5:9/1')).length === 5 && known('C5:9/1')['g\u001fC7'].f[0][1][1][0] === 6 && !Object.keys(known('C5:9/11')).length && !Object.keys(known('C5:9/0101')).length, 'a run whose mask is about other numbers than the formula has says nothing', known('C5:9/11'))
+  ok(Object.keys(known('C1048570:2000000')).length === 7, 'a run ends with the sheet', Object.keys(known('C1048570:2000000')).length)
+}
+
 console.log('\nWhat a page could not draw')
 {
   const { parseDoc } = await import('../dash/src/model.ts') as Any, { expandNames, documentNames, recalcWorkbook, workbookSources, cellKey } = await import('../dash/src/cellformula.ts') as Any

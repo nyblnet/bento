@@ -4596,7 +4596,6 @@ export class DashSync {
     this.onTaken = was.onTaken
     this.onKept = was.onKept
     this.onRefused = was.onRefused
-    this.heir = true
     this.typing = was.typing
     this.over = was.over
     this.under = was.under
@@ -5423,7 +5422,6 @@ export class DashSync {
   private halved = 0
   /** are the sheets of a step there, and the ones it was about? */
   private possible(doc: DashDoc, patches: Patch[], m: Mark): boolean {
-    if (this.heir && m.l === 0 && !this.lines.plain) return false // (it says places from before anybody else was there)
     const here = new Set(doc.sheets.map((s) => s.id)), puts = new Set(patches.flatMap((p) => (p.op === 'setSheet' && p.sheet ? [p.id] : []))), same = (id: string): boolean => this.root(id) === (m.roots[id] ?? '')
     return patches.every((p) => {
       if (p.op === 'setSheet') {
@@ -5616,8 +5614,6 @@ export class DashSync {
   }
   /** what the versions that this undo puts in were */
   private gives = new Map<string, string>()
-  /** this copy took over from another state (after a reconnect) */
-  private heir = false
   onKept?: (s: Kept) => void
   /** an undo step was not made: it could not have been made whole */
   onRefused?: () => void
@@ -5641,8 +5637,8 @@ export class DashSync {
   /** lines that hold something somebody else wrote since a step */
   private filled(doc: DashDoc, sh: string, ax: AxisName, m: Mark): Set<LineId> {
     const out = new Set<LineId>(), sheet = canvasOf(doc, sh), cx = this.cx()
-    if (sheet) for (const [k, r] of Object.entries(this.regs[shNode(sh)] ?? {})) {
-      if (r[1] === this.actor || !isCvKey(k) || this.whose(m, shNode(sh), k) === null) continue
+    if (sheet) for (const k of Object.keys(this.regs[shNode(sh)] ?? {})) {
+      if (!isCvKey(k) || this.whose(m, shNode(sh), k) === null) continue
       if (k[0] === (ax === 'row' ? 'h' : 'w')) { const id = sizeLine(k[0] + cvAddr(k)), at = cx.sizeAt(sh, k[0] + cvAddr(k)); if (id !== null && at !== null && (ax === 'row' ? sheet.rows : sheet.cols)?.[at.slice(1)] !== undefined) out.add(id); continue }
       if (k[0] !== 'g' && k[0] !== 'p') continue
       const at = cx.addr(sh, cvAddr(k)), c = at === null ? undefined : sheet.cells[at], id = idsOf(cvAddr(k))

@@ -67,11 +67,16 @@ for (const [axis, z] of [['row', { rows: { 3: 40 } }], ['col', { cols: { C: 140 
   const [a, b] = people(); a.c({ op: 'shiftCanvas', sheet: 's', axis, at: 1, count: 2 }); swap(a, b); b.c({ op: 'setCanvasSizes', sheet: 's', ...z }); swap(a, b); undo(a); swap(a, b)
   ok([a, b].every((p) => JSON.stringify([p.sh('s').rows ?? null, p.sh('s').cols ?? null]) === (axis === 'row' ? '[{"2":40},null]' : '[null,{"B":140}]')) && a.kept === 1 && !a.refusedN, `${axis}: that one stays, the other goes, and it is said`, [a.sh('s'), a.kept, a.refusedN])
 }
+{
+  const [a, b] = people(), put = (p: Any, v: string): void => { p.c({ op: 'setCanvasCells', sheet: 's', cells: { B3: { v } } }); swap(a, b) }; a.c({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 2, count: 1 }); swap(a, b); put(b, 'Bob'); put(a, 'Ann'); undo(a); swap(a, b); undo(a); swap(a, b)
+  ok([a, b].every((p) => p.sh('s').cells.B3?.v === 'Bob') && a.kept === 1, 'a new row, a colleague types in it, she types over that and undoes both: the row stays with what the colleague wrote', [a.sh('s').cells, a.kept])
+}
 start('A row under a table that somebody has made since')
 {
   const table = (r: number, c = 0): Any => ({ op: 'setSheet', id: 'p', sheet: { id: 'p', name: 'P', kind: 'table', placed: { on: 's', r, c }, rids: [[1, 3]], nextRid: 4, steps: [], columns: [{ id: 'k', name: 'K', type: 'text' }], data: { k: { enc: 'raw', v: ['p', 'q', 'r'] } } } }), S = (p: Any): string => JSON.stringify([p.sh('p')?.placed, Object.keys(p.sh('s').cells).sort()])
   const row = { op: 'shiftCanvas', sheet: 's', axis: 'row', at: 5, count: 2 }
   { const [a, b] = people(); a.c({ op: 'setCanvasCells', sheet: 's', cells: { H1: { v: 'x' } } }); a.c(copy(row)); swap(a, b); b.c(table(5)); swap(a, b); const was = S(a); undo(a); swap(a, b); all([a, b], S, was, 'rows put in, a table made on them by a colleague: the rows stay, and it says so', 1); undo(a); swap(a, b); ok(!a.sh('s').cells.H1 && !b.sh('s').cells.H1 && a.refusedN === 1, '…and the step before can still be undone', a.sh('s').cells) }
+  { const [a, b] = people(); a.c({ op: 'setCanvasCells', sheet: 's', cells: { H9: { v: 'x' } } }); a.c(copy(row)); swap(a, b); b.c(table(5)); swap(a, b); undo(a); undo(a); swap(a, b); ok([a, b].every((p) => !p.sh('s').cells.H11 && !p.sh('s').cells.H9) && a.refusedN === 1, '…also when it was about a cell below them, which is two rows further down', a.sh('s').cells) }
   { const [a, b] = people(); a.c(copy(row)); swap(a, b); b.c(table(8)); swap(a, b); undo(a); swap(a, b); ok(!a.refusedN && [a, b].every((p) => p.sh('p').placed.r === 6), 'a table made below them goes up with the rest', [a.refusedN, a.sh('p').placed]) }
   { const [a, b] = people(); a.c({ ...row, axis: 'col', at: 1 }); swap(a, b); b.c(table(8, 1)); swap(a, b); undo(a); swap(a, b); ok(a.refusedN === 1 && b.sh('p').placed.c === 1, 'the same for columns', [a.refusedN, a.sh('p').placed]) }
 }
