@@ -23138,3 +23138,37 @@ of them. This replaces "Tabs of one browser follow each other" (2026-12-22), whi
   stop in a newer tab. **With no tab left open** after a stop that was not saved, the file goes live as it says. bento/dash has its own copy of the session and does not follow yet.
 
 Guarded by `scripts/test-sharing-tabs.ts` and `scripts/test-sharing-tabs-browser.mjs`.
+
+## 2026-12-21 — kernel: readZip caps the whole archive, not just each entry
+
+- **Decision.** `readZip` (kernel/src/convert/zip.ts) parses and checks the whole central directory before
+  inflating anything, and refuses with `ZipLimitError` (a `ZipError`, `limit` naming which) when:
+  the entry count passes `maxEntries` (default `MAX_ENTRIES` = 100,000); the summed DECLARED size of the
+  entries being read passes `maxTotalBytes` (default `MAX_TOTAL_BYTES` = 256 MiB); or two entries' local data
+  spans overlap. While inflating, each entry is capped at the smallest of its declared size, the per-entry
+  ceiling and what is left of the total. `maxRatio` exists but is OFF by default. `want`/`onSkip` read only
+  the named entries (skipped ones are never inflated and do not count toward the total; overlap is still
+  checked across all). `safeEntryPath(name)` gives an importer a relative path or null.
+- **Why.** The per-entry cap did not bound an archive. Many central records can point at one local header,
+  so one ~8 KB deflate stream is inflated once per record, each under every per-entry cap: a few-KB file
+  declared and inflated to gigabytes. Overlap is refused outright because honest writers lay entries end to
+  end (a data descriptor sits between one entry's data and the next header, so it never overlaps).
+- **The defaults.** 256 MiB total matches the existing per-entry ceiling: far above any OPC package a tab
+  can use, below where a tab dies. 100,000 entries, not 50,000: the reader honours ZIP64 entry counts (Excel
+  writes them past 65,535 parts) and `scripts/test-dash-zip.ts` reads a 70,001-entry archive to prove it.
+  Ratio is opt-in because deflate on repetitive XML legitimately runs into the hundreds; convert's own
+  preflight (200:1 above 1 MiB) stays where it is.
+- **Compatibility.** Every existing caller gets the defaults with no code change, and that IS a behaviour
+  change: an archive whose parts together pass 256 MiB, none of them alone, used to open and is now refused
+  (a .pptx with three 100 MB videos, say). In practice convert's preflight already refuses any input over
+  100 MB, and media does not compress, so such a .pptx never reached readZip; its 300 MiB declared-total
+  limit does let a .pptx declaring 256–300 MiB through to a refusal here, and convert can pass its own
+  `maxTotalBytes` if that range matters. A caller that raises `maxEntryBytes` gets a default total at least
+  that large, never a silent lower one. Refusals of different faults can now arrive in a different order
+  (the whole-directory checks run before a later entry's encryption or method error). type, talk, spaces and
+  draw keep their own guards for now and can become thin wrappers over these options.
+- **safeEntryPath** also refuses a colon (drive letters, NTFS streams), C1 controls and bidi overrides, and a
+  segment ending in a dot or space (Windows strips them, so `.. ` resolves to `..`), and keeps a trailing `/`
+  so a directory entry never collapses onto a file of the same name.
+- **Damage stays a ZipError.** A central record, extra field or ZIP64 offset that points outside the file
+  used to throw a bare RangeError from a DataView read; callers that catch `instanceof ZipError` missed it.
