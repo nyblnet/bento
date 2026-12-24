@@ -1,0 +1,56 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+
+   Accessibility — focus that can be seen, motion that can be refused, and a
+   High Contrast mode that keeps its borders. See a11y.ts.
+
+   Scoped to CHROME. The paper is the document and is styled by the document;
+   its own focus is the caret. */
+
+/* Visually hidden, still read — the announcement region. */
+.t-sr {
+  position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+
+/* FOCUS YOU CAN SEE. --accent-text is the accent darkened for text on chrome
+   (7.1:1 on --chrome light, 8.9:1 dark), so the ring clears 3:1 against the bar
+   and the panels in both themes; the amber --accent does not (1.9:1 light). */
+.t-bar :where(button, [role="tab"], [role="menuitem"]):focus-visible,
+.t-side :where(button, [role="tab"]):focus-visible,
+.t-menu :where(button, label):focus-visible,
+.t-props :where(button):focus-visible,
+.t-centre > :where(button):focus-visible,
+.t-corner :where(button):focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 1px;
+}
+/* A menu row fills its menu edge to edge: an outset ring would be clipped by
+   the menu's own rounded box, so the ring sits inside the row. */
+.t-menu :where(button, label):focus-visible { outline-offset: -2px; background: var(--chrome-2); }
+
+/* MOTION THAT CAN BE REFUSED. The chrome's transitions (panel slides, menu
+   fades, hover tints) are decoration; the OS setting turns them off. */
+@media (prefers-reduced-motion: reduce) {
+  .t-bar, .t-bar *, .t-side, .t-side *, .t-props, .t-props *, .t-menu, .t-menu *,
+  .t-centre > button, .t-corner, .t-corner * {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* HIGH CONTRAST (forced colors). The system repaints colours and drops
+   box-shadows, which is how the selected tab (an inset shadow) and the
+   segmented control's thumb vanished. Give each a real border in system
+   colours, and keep the focus ring. */
+@media (forced-colors: active) {
+  .t-btn, .t-tabs button, .t-seg button, .t-menu, .t-edge { border: 1px solid ButtonText; }
+  .t-tabs button[aria-selected="true"], .t-seg button[aria-selected="true"],
+  .t-btn.on, .t-btn[aria-pressed="true"] {
+    outline: 2px solid Highlight; outline-offset: -2px;
+  }
+  :focus-visible { outline: 2px solid Highlight !important; outline-offset: 1px; }
+  .t-menu-sep { background: ButtonText; }
+}

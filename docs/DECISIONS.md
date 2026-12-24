@@ -18678,6 +18678,222 @@ and its mutant rig.
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
 
+## 2026-12-10 — bento/type: the bar takes slides' arrangement
+
+- **Decision (type, following slides' 2026-10-30 "three kinds" ruling).** type's bar has slides' three zones: the
+  document (the wordmark, which opens the File menu; the title; undo and redo), the tools (paragraph style,
+  bold, italic, underline, link, Insert, comment, find), and output and the app (print, Share, Save ▾, the
+  shortcut sheet, Settings). The File menu holds what acts on the document: start from scratch, print or PDF,
+  snapshot, review, sign, the registered document actions, and About. Save ▾ holds only ways to save. The ⋯
+  menu exists only at the fold tier.
+- **Settings is the app's, About is the file's.** Language, theme and your name moved from About into Settings
+  (⚙, ⌘,). type had no language picker before; choosing one reloads the file when nothing is unsaved, and
+  otherwise applies at the next open.
+- **Panel toggles are edge tabs**, as in slides: a chevron on each side panel's edge, docked to the screen edge
+  when the panel is closed, with `[` and `]` unchanged. At 1024px the two bar buttons were what pushed the
+  tools under the right-hand cluster.
+- **The status line is a pill** in the page area's corner (pages, words, notes), where slides keeps its zoom
+  pill. The layout time is in its tooltip.
+- Guarded by `scripts/test-type-boot-browser.mjs` (the bar's rows: style and bold change the model, start from
+  scratch undoes in one step, no control overlaps or leaves the screen at 1024 and 390px) and
+  `scripts/test-type-fields-browser.mjs` (Settings' fields wear the field look).
+## 2026-12-21 — type's forward-compat rule: parse keeps, render sanitizes
+
+**Owner:** type lane. **Decision:** bento/type readers (parseDoc and the
+readers it calls, and render.ts readBlock when the editor reads a paragraph
+back) KEEP every key and value they do not understand, verbatim and in the
+file's key order, and SANITIZE at the sink (CSS, attributes, print strings)
+instead. Helpers: `type/src/forward.ts` (`rebuild`, `carryExtras`,
+`imageFraction`), `inline.ts keepUnseenMarks`. Guard:
+`scripts/test-type-forward.ts`.
+
+**Why now:** type is unreleased. The first shipped build's parseDoc is frozen
+in every file it saves, and PLATFORM §3 requires that an older build opens a
+newer file without losing data. canon.ts signs content, so a reader that
+rewrites a newer value also breaks every signature on a newer file merely by
+opening and saving it — no edit needed. Every later enum value or new key would
+otherwise be a breaking change.
+
+**Now kept (were rewritten or dropped):** unknown keys on marks (and mark runs
+that differ only in them stay separate), footnote anchors, cross-references,
+citations, fields, table-cell placement (a later span/width), pictures, captions,
+`doc.type`, named styles; an unknown cross-reference style (drawn as the label);
+an unknown caption kind (numbered as a table); an unknown picture alignment
+(written only to an escaped data attribute); a picture width outside (0, 1]
+(drawn full width via `imageFraction`). Editing a paragraph carries a later
+build's mark/anchor keys over (`carryExtras`) and shifts marks of a type this
+build does not draw through the edit (`keepUnseenMarks`). Unknown block-level
+keys were already kept (2026-08 fix in parseDoc).
+
+**Deliberate clamps that REMAIN (each reaches a sink that is not ready to
+sanitize, or is a safety bound):**
+
+| Where | Behaviour | Why it stays |
+|---|---|---|
+| parseDoc block `kind` | a malformed kind (not a string, not a short identifier, or a name every object answers to such as `constructor`) → `para` (reported) | a plausible newer kind is now KEPT — see the addendum below |
+| `level` | clamped to MAX_LIST_LEVEL | safety: an unclamped level once opened a billion list elements; consumers read it raw |
+| `cell.cols` | clamped to MAX_TABLE_COLS | consumers build grids from it raw |
+| image `src` | must pass SAFE_IMG | security |
+| block `align`, `sb`/`sa`/`ind`/`lh`, `keep*` | unknown/out-of-range dropped | layout.ts and print.ts write them into CSS without their own check; move to sink-side sanitizing first (layout.ts is open-PR territory) |
+| `styleId`, style ids | charset-checked | used in CSS attribute selectors |
+| named-style values (`color`, `family`, numbers) | validated, invalid dropped | reach the style sheet; unknown style KEYS are kept |
+| `footnotes` values | non-strings dropped | every consumer treats a note as a string; a later rich note would be lost |
+| `type.family`, `type.size` | validated | CSS; unknown `type` keys kept |
+| `historySalt` | 22-char base64url or dropped | a malformed salt must read as missing (security) |
+| comment threads | see #1236 | its branch already carries unknown thread/message keys |
+
+**Addendum (same day, type lane): unknown block kinds are kept.** A block
+whose `kind` this build does not know but which is a plausible kind name
+(`/^[a-z][a-z0-9_-]{0,31}$/i`, not an `Object.prototype` key) is kept
+VERBATIM — kind, text, marks, anchors and its kind-specific fields (`level`,
+`cell`, `image`, `caption` are only stripped from KNOWN kinds that do not use
+them). One predicate decides (`model.ts isKnownKind`). Behaviour: render.ts
+`renderUnknown` draws it as a read-only `<p>` carrying its words (same
+`blockHtml`, same style composition), with the "from a newer version" label as
+an out-of-flow margin pseudo-element, so its box IS a paragraph's box and
+pagination cannot drift from print; print and the preview print a `<p>`
+(`tagOf`); the editor treats it as a non-text kind (moved or deleted whole, one
+undo step, never edited inside); plainText/wordCount/redline/canon/sync see its
+text like any block's. Guards: `scripts/test-type-forward.ts` §7,
+`scripts/test-type-unknown-blocks-browser.mjs`. A style record for an unknown
+kind keeps that kind too.
+
+**Already following the rule on open PRs:** #1195 (`running`), #1265
+(`watermark`), #1270 (`lineNumbers`), #1236 (`assignee`, thread/message keys).
+#1313 deliberately added no new xref style because main stripped unknown
+styles; after this lands a new style value is additive.
+## 2026-12-21 — bento/type: running heads and feet are one additive `running` field (type lane)
+
+- **Decision.** A document's header and footer live in ONE optional top-level field,
+  `running: { head?: {l?, c?, r?}, foot?: {l?, c?, r?}, first?: 'same' | 'bare' }`. Each slot is a single
+  line of PLAIN TEXT with `{{token}}` placeholders, resolved per page by fields.ts's own `TOKEN` grammar and
+  `resolveField` (no second token engine): "Page {{page}} of {{pages}}", "CONFIDENTIAL — {{title}}". A slot
+  is not a block: no marks, notes or ids.
+- **Absent means today, byte for byte.** A document without `running` prints the title at the head and the page
+  number at the foot on every page, through print.ts's untouched old branch. `scripts/test-type-running.ts`
+  pins it with a sha-256 of print output recorded on the base commit, so an old file's paper cannot change.
+- **Content, not view state.** `running` is classed `content` in docclass.ts: every signature covers it (canon
+  signs everything not VOLATILE), it syncs through the bound allowlist, and a view-only copy keeps it.
+  "CONFIDENTIAL" on every page is part of what was agreed. A replica that predates the field does not emit
+  or accept it over sync (the allowlist), and keeps it in a file it opens and saves (parseDoc spreads unknown
+  fields).
+- **Stored verbatim, cleaned on read.** parseDoc does NOT normalize `running`: it is signed, and a newer build
+  may write what this one cannot read (a longer slot, an unknown `first`, another slot key). Rewriting it on
+  open would lose that value on the next save and break signatures merely by opening the file. Where it is
+  READ for rendering (runhead.ts `liveRunning`), a slot is one line (line breaks become spaces, per the
+  coordinator's "no `\n` in document text" rule), control characters are dropped and it is capped at 200
+  characters; junk reads as the default. The dialog writes back only the slots the person changed. An empty
+  band means "none", not "the default".
+- **On screen.** The editor is one continuous flow (paginate.ts), so the head is drawn in page 1's real top
+  margin and the foot in the last page's real bottom margin; interior page boundaries have no band to draw
+  into. Print draws them on every page.
+- **Not yet:** the redline/compare views ignore `running` (a changed header is not reported as a change), and
+  the no-JS preview draws no running head. Both are follow-ups.
+- **Owner:** type lane (PR claude/type-running).
+## 2026-12-21 — bento/type: a page watermark is one optional, signed document field
+
+**Decision.** `doc.watermark?: { text: string; angle?: 'diagonal' | 'horizontal' }`
+(type/src/wmark.ts). Absent means no watermark, so every existing file prints
+byte-for-byte as before (sha-256 pinned in `scripts/test-type-watermark.ts`).
+`text` is one line of at most 60 characters; `angle` absent means diagonal (along
+the page's own diagonal). Unknown keys inside the field are preserved.
+
+**Why these choices.**
+- *Content, not a view setting* (`docclass.ts`: `content`, like `page`): "DRAFT"
+  across a contract is part of what the parties see, so it is signed, synced
+  and kept in view-only copies. A reader cannot turn it off.
+- *Kept verbatim by parseDoc; cleaned only when read for rendering*
+  (`liveWatermark`). It is signed content, and a newer build may write a shape
+  this one does not know (a longer text, a new angle, more keys): rewriting it on
+  open would lose that build's data on re-save and make every signature over it
+  read "changed" merely because the file was opened. A peer's value arrives over
+  sync without parseDoc anyway, and print.ts builds its page as a string, so the
+  cleaning that matters is at every read: escaped into print, textContent on
+  screen; a junk shape reads as "no watermark" and never throws in a paginate hook.
+- *Known consequence for OLDER builds.* A build that predates this field does not
+  classify `watermark`, and the kernel's copy projection (`projectForCopy`) drops
+  unclassified top-level fields from invite and view-only copies. So a view-only
+  copy made by such a build from a watermarked, signed document loses the mark,
+  and its signatures then report the content as changed. Accepted: type is
+  unreleased, so no shipped build lacks the field; recorded so the rule is known
+  if a later field takes the same path after a release.
+- *Presets are written in the author's UI language at the moment they are
+  chosen* (t('DRAFT') → "ENTWURF" for a German author), then never translated
+  again: once chosen it is document text, and a reader sees what was signed.
+- *Not in the no-JS preview* (preview.ts): the thumbnail shows page one's text;
+  adding the mark there is a later, separate choice.
+
+**Owner.** type lane.
+## 2026-12-21 — bento/type: line numbers are document content, one additive field
+
+**Decision.** bento/type gains line numbering (Word's Line Numbers) as ONE strictly
+additive optional top-level field, `lineNumbers?: { restart?: 'continuous'; every?: number }`.
+Absent means OFF; `{}` means on with the defaults (restart on every page, every
+line); `restart` absent means per-page and `every` absent means 1, so defaults are
+never stored. It is classed `content` in `type/src/docclass.ts` (like `page` and
+`layout`): signed, synced, kept by every copy.
+
+**Why content and not a viewer preference.** A line number is an address — "page 7,
+line 14" — and only means something if sender and reader see the same numbering.
+That, plus deterministic pagination, is the edge over Word, whose numbers move with
+the reader's fonts and printer.
+
+**What is numbered.** Every text line in the flow (paragraphs, headings, list items,
+quotes, captions, a contents block), as Word does. Not table cells and not atomic
+blocks (pictures, display formulas, embeds).
+
+**Rules other work must keep.** (1) Every reader goes through `readLineNumbers`
+(linenumcore.ts), which is total, because a synced value never passes parseDoc.
+(2) Print numbers come only from the lines the editor measured in the same pass,
+filed under that pass's `Metrics` object; print never guesses. (3) A document
+without the field prints byte-for-byte as before (pinned by scripts/test-type-linenums.ts).
+(4) The numbers are an overlay in the margin and never reflow text, so they cannot
+move a page break. Owner: type lane.
+## 2026-12-21 — bento/type: comment threads may carry an `assignee`; mentions stay plain text (type lane)
+
+**Decision.** A comment thread (`doc.comments[id]`) gains one optional field,
+`assignee: string` — a self-asserted name, exactly as self-asserted as a
+message's `author` (Bento has no accounts). Cleaned on every read
+(`comments.ts cleanAssignee`): one line, no control characters, at most 80
+characters; anything else reads as "nobody". An @mention is NOT a format
+feature: a message stores the "@Name" characters as typed, and the app draws a
+chip at render time by matching against the names the document knows (comment
+authors, tracked-change authors, live collaborators, the viewer). Filters
+("Assigned to me", "Mentions me", open, resolved) are view state in
+localStorage.
+
+**Also decided here:** `readThreadsRaw` now carries every thread and message
+key it does not know through a read and the write-back after it. Before this it
+rebuilt threads from the five keys it named, so the first comment edit in an
+older build would have erased any field a newer build added — the additivity
+rule (PLATFORM §3) applied to the inside of a thread.
+
+**Why.** Assignment is Docs' answer to "who owns this open point", and a
+contract review needs it; it needs data, so it is one additive field. A mention
+needs none: storing markup or ids in a message would make old builds show junk
+and would assert identities the app cannot verify.
+
+**Consequences.** `comments` is history-class (docclass.ts) and syncs as one
+register, so `assignee` rides live sync with no facade change. Share copies and
+the .docx export treat it as they treat comments. Owner: type lane.
+## 2026-12-21 — type: a cross-reference may point at a heading; no format change
+
+**Decision.** `XrefRef.to` may name a heading block (h1–h3) as well as a caption.
+A heading reference renders "Section 4.2" — the number toc.ts paints on the
+heading, from the same `headings()` (now in the dependency-free
+`type/src/sections.ts`, re-exported by toc.ts) — or the heading's title in the
+document language's quotes ("“Termination”") when the heading is unnumbered.
+The word ("Section", "Abschnitt", 節 …) and the quotes follow `doc.lang`, like
+"Table"/"Figure", never the reader's UI language: the reference is document
+content and is signed with it. The existing styles carry over unchanged
+(`label`, `page`, `both` → "Section 4.2 (page 12)").
+
+**Why no new style or field.** A new `style` value ("Clause 7 (Termination)")
+would be stripped by older parseDoc and readXrefs, rewriting signed content on
+open. Without one, an older build keeps a heading reference verbatim and shows
+`??` (it finds no caption) — loud, never wrong, healed when reopened here.
+A number+title style and a per-document label word ("Clause", "Article") are
+follow-ups that need a maintainer decision on the format. Owner: type lane.
 ## 2026-12-21 — bento/spaces: structured paste, and the clipboard flavour between spaces
 
 - **What a paste makes.** Clipboard html (Google Docs, Word, Notion, GitHub, the web), Markdown and plain text
@@ -23069,6 +23285,22 @@ Follows "Saving is not sharing" (2026-12-22) through in talk.
 - **Known limit, until the kernel changes it.** A tab takes the word that its chat was shared only when its file says
   `shared: false`. A file from before that key, or a chat stopped and started again, still leaves other tabs off.
 
+## 2026-12-24 — bento/type: pasting this document back keeps its live session
+
+**Context.** "Copy document JSON" leaves the sharing keys out on purpose. type's "Replace from JSON…" and
+`bento.loadDoc` then replaced the document with one that had none, so handing a live document to an AI and
+pasting the answer back took it off the air: the socket stayed up until the tab closed, and the file saved
+next joined nobody. slides and spaces already keep the open document's session.
+
+- **A paste with the same `docId` and no `collab` keeps the live `collab`** (`docclass.ts` `keepLiveSession`),
+  switched on or off as it was. So a file nobody shared stays unshared.
+- **A paste that brings a `collab`, or another `docId`, keeps its own.** It is a document the person chose;
+  type has always let such a paste keep its identity, and this does not change that.
+- **A view-only copy takes no pasted JSON**, as it already took no .docx or Markdown. It follows somebody
+  else's document; text of its own would also have reached that document in another tab of the browser.
+- `scripts/test-type-never-shared-browser.mjs` holds the rule for every way to replace the document: a
+  template, Start from scratch, a .docx, Markdown, JSON, an earlier version and a password, each from a file
+  nobody shared (0 connections) and from a live one (same room, same key).
 ## 2026-12-24 — kernel: a live show sends its audience edits of its own, not the room's
 
 The audience was sent the room's ops, each passed through the app's projection. They are numbered per person, and the

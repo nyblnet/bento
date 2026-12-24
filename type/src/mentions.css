@@ -1,0 +1,95 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* @mentions, assignment and comment filters — mentions.ts. Chrome tokens
+   only; the chips sit on comment cards, which are chrome, never on paper. */
+
+.t-mention {
+  border-radius: 4px;
+  padding: 0 3px;
+  background: color-mix(in srgb, var(--blue) 14%, transparent);
+  color: var(--ink);
+  font-weight: 600;
+}
+.t-mention.me { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+
+.t-cmt-assignee {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1.5;
+  margin-bottom: 4px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--chrome-2);
+  color: var(--ink-2);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.t-cmt-assignee.me { border-color: color-mix(in srgb, var(--accent) 60%, transparent); color: var(--accent-text); }
+
+.t-cmt-assignrow { display: flex; gap: 6px; margin-top: 6px; }
+.t-cmt-assignbtn {
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.t-cmt-assignbtn:hover { background: var(--chrome-2); color: var(--ink); }
+
+.t-cmt-filters { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 8px; align-items: center; }
+.t-cmt-filter, .t-cmt-step {
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.6;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.t-cmt-filter:hover, .t-cmt-step:hover { color: var(--ink); background: var(--chrome-2); }
+.t-cmt-filter.on { color: var(--ink); background: var(--chrome-2); border-color: var(--ink-2); }
+.t-cmt-step { padding: 1px 7px; }
+.t-cmt-step:first-of-type { margin-inline-start: auto; }
+
+.t-mention-pop {
+  position: fixed;
+  z-index: 1000;
+  min-width: 180px;
+  max-width: 280px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--chrome);
+  color: var(--ink);
+  box-shadow: 0 8px 28px rgb(20 30 45 / 0.18);
+  font-size: 13px;
+}
+.t-mention-opt {
+  padding: 5px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.t-mention-opt.on, .t-mention-opt:hover { background: var(--chrome-2); }
+.t-assign-pop { padding: 8px; }
+.t-assign-input { width: 100%; box-sizing: border-box; margin-bottom: 4px; }
+.t-assign-note { font-size: 11px; color: var(--muted); margin-top: 6px; white-space: normal; }
+
+.t-cmt-filter:focus-visible, .t-cmt-step:focus-visible, .t-cmt-assignbtn:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+@media (forced-colors: active) {
+  .t-mention, .t-cmt-assignee, .t-cmt-filter.on { border: 1px solid CanvasText; }
+}

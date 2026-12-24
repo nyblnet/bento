@@ -36,7 +36,13 @@
 // place instead of leaking into four.
 
 /** The formatting a run of text can carry. Deliberately small. */
+import { extrasOf, extrasKey, rebuild, MARK_KEYS } from './forward.ts';
+
 export type MarkType = 'b' | 'i' | 'u' | 's' | 'code' | 'link' | 'math' | 'ins' | 'del' | 'font';
+/** The mark types this build draws. A later build's type is KEPT on the block
+ *  (forward.ts) but never drawn, so the editor cannot read it back from the
+ *  DOM — render.ts readBlock carries it across an edit instead. */
+export const MARK_TYPES: ReadonlySet<string> = new Set<MarkType>(['b', 'i', 'u', 's', 'code', 'link', 'math', 'ins', 'del', 'font']);
 
 export interface Mark {
   t: MarkType;
@@ -116,17 +122,20 @@ export function normalize(marks: Mark[], len: number): Mark[] {
     const from = Math.max(0, Math.min(m.from, len));
     const to = Math.max(0, Math.min(m.to, len));
     if (to - from <= 0) continue;
-    // Rebuilt field by field rather than spread, so an unknown key can never
-    // ride along into the canonical form. `by`/`at` are listed EXPLICITLY: a
-    // tracked change whose author was dropped here would still render as a
-    // change, so nothing would look broken — it would just stop being able to
-    // say who made it, which is the entire point of tracking.
-    const n: Mark = { t: m.t, from, to };
-    if (m.href !== undefined) n.href = m.href;
-    if (m.by !== undefined) n.by = m.by;
-    if (m.at !== undefined) n.at = m.at;
-    if (m.family !== undefined) n.family = m.family;
-    if (m.size !== undefined) n.size = m.size;
+    // Known fields are rebuilt field by field, so a junk value of a KNOWN key
+    // never survives in a shape the renderer does not expect. `by`/`at` are
+    // listed EXPLICITLY: a tracked change whose author was dropped here would
+    // still render as a change, so nothing would look broken — it would just
+    // stop being able to say who made it, which is the entire point of
+    // tracking.
+    //
+    // UNKNOWN keys ride along, first, so the known ones win (forward.ts: parse
+    // keeps, render sanitizes). They used to be dropped "so an unknown key can
+    // never ride along into the canonical form" — but the canonical form a
+    // signature covers is the one the NEWER build wrote, so dropping them made
+    // merely opening and saving a newer signed file break its signatures.
+    // Nothing renders an unknown key; it is carried, never interpreted.
+    const n: Mark = rebuild(m, MARK_KEYS, { t: m.t, from, to, href: m.href, by: m.by, at: m.at, family: m.family, size: m.size });
     out.push(n);
   }
   // Merge PER KIND, not against whatever happens to sort next to it.
@@ -151,7 +160,9 @@ export function normalize(marks: Mark[], len: number): Mark[] {
     // one Georgia, are not one run: merging by type alone would join them and
     // give both whichever sorted first — the same bug two authors' insertions
     // had before `by` joined this key.
-    const key = `${m.t}\u0000${m.href ?? ''}\u0000${m.by ?? ''}\u0000${m.family ?? ''}\u0000${m.size ?? ''}`;
+    // ...and so are a later build's extra keys: two runs that differ only in
+    // something this build cannot see are still two runs.
+    const key = `${m.t}\u0000${m.href ?? ''}\u0000${m.by ?? ''}\u0000${m.family ?? ''}\u0000${m.size ?? ''}\u0000${extrasKey(extrasOf(m, MARK_KEYS))}`;
     (byKind.get(key) ?? byKind.set(key, []).get(key)!).push(m);
   }
   const merged: Mark[] = [];
@@ -168,7 +179,8 @@ export function normalize(marks: Mark[], len: number): Mark[] {
                         || (a.href ?? '').localeCompare(b.href ?? '')
                         || (a.by ?? '').localeCompare(b.by ?? '')
                         || (a.family ?? '').localeCompare(b.family ?? '')
-                        || (a.size ?? 0) - (b.size ?? 0));
+                        || (a.size ?? 0) - (b.size ?? 0)
+                        || extrasKey(extrasOf(a, MARK_KEYS)).localeCompare(extrasKey(extrasOf(b, MARK_KEYS))));
   return merged;
 }
 
@@ -305,6 +317,25 @@ export function shift(marks: Mark[], at: number, removed: number, added: number,
   const delta = added - removed;
   const move = (p: number) => p <= at ? p : p >= end ? p + delta : at + Math.min(p - at, added);
   return normalize(marks.map(m => ({ ...m, from: move(m.from), to: move(m.to) })), len);
+}
+
+/**
+ * Marks of a type this build does not draw (forward.ts: kept, never drawn)
+ * cannot be read back from the DOM after an edit, so carry them across it: the
+ * two texts' common prefix and suffix bound what changed, and the marks move
+ * through that splice exactly as `shift` moves any mark. Returns `next` plus
+ * the carried marks, normalized; `next` unchanged when there is nothing to do.
+ */
+export function keepUnseenMarks(prev: Mark[] | undefined, prevText: string, text: string, next: Mark[]): Mark[] {
+  const unseen = prev?.filter(m => !MARK_TYPES.has(m.t));
+  if (!unseen?.length) return next;
+  let pre = 0;
+  while (pre < prevText.length && pre < text.length && prevText[pre] === text[pre]) pre++;
+  let suf = 0;
+  while (suf < prevText.length - pre && suf < text.length - pre
+         && prevText[prevText.length - 1 - suf] === text[text.length - 1 - suf]) suf++;
+  const moved = shift(unseen, pre, prevText.length - pre - suf, text.length - pre - suf, text.length);
+  return normalize([...next, ...moved], text.length);
 }
 
 // ─────────────────────────────────────────────────────────── model → HTML

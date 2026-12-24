@@ -63,7 +63,13 @@ H('the parser repairs a picture it cannot use');
     ok(r.doc.body[1].text === 'The Q3 revenue chart',
        'and keeps its alt text as the words — a vanished figure is the worse outcome');
     ok(r.doc.body[2].kind === 'para', 'a javascript: source is refused, not sanitised into the document');
-    ok(r.doc.body[3].image?.w === undefined, 'a nonsense width is dropped rather than clamped to a guess');
+    // Not clamped to a guess, and — since the forward-compat rule (forward.ts,
+    // DECISIONS 2026-12-21) — not deleted either: a width this build does not
+    // understand may be a later build's unit, so the FILE keeps it and every
+    // renderer draws it full width (imageFraction). Deleting it lost it on save.
+    ok(r.doc.body[3].image?.w === 9, 'a nonsense width is kept in the file rather than clamped to a guess');
+    const { imageFraction } = await import('../type/src/forward.ts');
+    ok(imageFraction(r.doc.body[3].image?.w) === undefined, 'and every renderer draws it full width, not 900%');
     ok(r.repaired.length >= 3, `and every repair is reported (${r.repaired.length})`);
   }
 }

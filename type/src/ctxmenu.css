@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   The right-click menu (ctxmenu.ts) — slides' .ed-ctxmenu, in type's tokens:
+   the chrome surface, never a literal, so it follows the theme. */
+.t-ctxmenu {
+  position: fixed;
+  z-index: 120;            /* above the bar menus (60) and the panels */
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  max-width: min(340px, calc(100vw - 16px));
+  padding: 5px;
+  background: var(--field);
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgb(20 30 45 / .16), 0 2px 6px rgb(20 30 45 / .08);
+  font: 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+  animation: t-ctx-in 120ms ease-out;
+  transform-origin: top left;
+}
+@keyframes t-ctx-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .t-ctxmenu { animation: none; } }
+
+.t-ctxmenu-item {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.t-ctxmenu-label { flex: 1; }
+.t-ctxmenu-item:hover:not(:disabled),
+.t-ctxmenu-item:focus-visible:not(:disabled),
+.t-ctxmenu-item:focus:not(:disabled) { background: var(--chrome-2); outline: none; }
+.t-ctxmenu-item:disabled { opacity: .4; cursor: default; }
+.t-ctxmenu-item kbd { font: inherit; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+/* a check before a toggled row, in a gutter every row of that menu reserves,
+   so labels stay aligned whether or not their row can be checked */
+.t-ctxmenu:has([role="menuitemcheckbox"]) .t-ctxmenu-label::before {
+  content: ''; display: inline-block; width: 16px;
+}
+.t-ctxmenu-item[aria-checked="true"] .t-ctxmenu-label::before { content: '✓'; color: var(--accent-text); }
+.t-ctxmenu-danger:not(:disabled) { color: var(--bad); }
+.t-ctxmenu-sep { height: 1px; margin: 4px 3px; background: var(--line); }
+.t-ctxmenu-foot {
+  margin: 4px 3px 1px; padding: 5px 6px 2px;
+  border-top: 1px solid var(--line);
+  color: var(--muted); font-size: 11.5px;
+}
+@media (forced-colors: active) {
+  .t-ctxmenu { border-color: CanvasText; }
+  .t-ctxmenu-item:focus { outline: 2px solid Highlight; }
+}

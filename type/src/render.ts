@@ -8,8 +8,9 @@
 // Everything it emits is reconstructible from the model, which is what lets the
 // editor re-render a block at any moment without asking whether it is safe.
 
-import { toHtml, fromDom, escAttr, type Mark } from './inline.ts';
-import { isList, MAX_LIST_LEVEL, type Block, type TypeDoc } from './model.ts';
+import { toHtml, fromDom, escAttr, keepUnseenMarks, type Mark } from './inline.ts';
+import { isList, isKnownKind, MAX_LIST_LEVEL, type Block, type TypeDoc } from './model.ts';
+import { t } from './i18n.ts';
 import { captionPrefixHtml, isXrefAtom, refAtoms, readXrefs, numberXrefs } from './xref.ts';
 import { blockStyle } from './layout.ts';
 import { activeStyleId, ensureStyleSheet } from './docstyles.ts';
@@ -18,6 +19,7 @@ import { displayMathHtml, inlineMathHtml, isMathMark } from './math.ts';
 import { fieldAtoms, fillFields, isFieldAtom, readFields } from './fields.ts';
 import { renderEmbed } from './embed.ts';
 
+import { imageFraction, carryExtras, MARK_KEYS, NOTE_KEYS, REF_KEYS, CITE_KEYS, FIELD_KEYS } from './forward.ts';
 export const TAG: Record<Block['kind'], string> = {
   para: 'p', h1: 'h1', h2: 'h2', h3: 'h3', quote: 'blockquote',
   // A list ITEM is the block, and so is a table CELL. The <ul>/<ol> and the
@@ -188,7 +190,8 @@ export function renderImage(b: Block): HTMLElement {
   const img = document.createElement('img');
   img.src = im.src;
   img.alt = im.alt ?? '';
-  if (im.w) img.style.width = `${Math.round(im.w * 100)}%`;
+  const wf = imageFraction(im.w);   // a width this build does not understand draws full-width
+  if (wf) img.style.width = `${Math.round(wf * 100)}%`;
   // PAGINATION MUST RE-RUN WHEN THE PICTURE ARRIVES. An image decodes
   // asynchronously, so the pass that runs immediately after render measures it
   // as one line of alt text. Measured: a 500px picture paginated as 2 pages
@@ -222,6 +225,7 @@ export function renderImage(b: Block): HTMLElement {
 let lastDoc: TypeDoc | undefined;
 
 export function renderBlock(b: Block, doc: TypeDoc | undefined = lastDoc): HTMLElement {
+  if (!isKnownKind(b.kind)) return renderUnknown(b, doc);
   if (b.kind === 'image') return renderImage(b);
   if (b.kind === 'embed') return renderEmbed(b);
   if (b.kind === 'math') {
@@ -255,6 +259,47 @@ export function renderBlock(b: Block, doc: TypeDoc | undefined = lastDoc): HTMLE
   // so it beats the stylesheet rule above for any property both set: a
   // block's own align/sb/sa/lh/ind wins over its named style, for free, by
   // CSS specificity — no coordination between the two mechanisms required.
+  const st = blockStyle(b);
+  if (st) el.setAttribute('style', st);
+  el.innerHTML = blockHtml(b);
+  return el;
+}
+
+/**
+ * A block of a kind a NEWER build wrote and this one does not know.
+ *
+ * Kept verbatim in the model (model.ts isKnownKind); drawn here as a
+ * READ-ONLY paragraph carrying its words, marks and anchors, so a reader still
+ * sees everything it says. Three properties, each load-bearing:
+ *
+ *   - It is a `<p>` with no extra boxes, and print/preview print the same
+ *     `<p>` — so its height on screen IS its height on paper, and pagination
+ *     (which measures its line boxes like any paragraph's) cannot drift from
+ *     print. The "from a newer version" label is a CSS pseudo-element in the
+ *     margin (data-label), which takes no space in the flow.
+ *   - `contenteditable=false`: the caret never lands inside, so nothing this
+ *     build would rewrite (a mark it cannot draw, a kind-specific field) is
+ *     ever read back from the DOM. The editor treats the kind as non-text, so
+ *     it is moved or deleted only WHOLE — one undo step, restoring it exactly.
+ *   - Its words go through the same `blockHtml` as every paragraph (escaped
+ *     by toHtml), so footnote markers inside it keep the document's numbering
+ *     identical to the build that wrote it.
+ */
+export function renderUnknown(b: Block, doc: TypeDoc | undefined = lastDoc): HTMLElement {
+  const el = document.createElement('p');
+  el.className = 't-unknown';
+  el.dataset.id = b.id;
+  el.dataset.kind = String(b.kind);
+  el.dataset.unknown = '1';
+  el.contentEditable = 'false';
+  const label = t('Content from a newer version of bento/type — open it in a newer version to edit');
+  el.dataset.label = t('Newer');
+  el.title = label;
+  el.setAttribute('aria-label', label);
+  // the same style composition as a paragraph's, so print (which applies
+  // docStyleCss + blockStyle to its <p>) lays it out identically
+  const sid = doc ? activeStyleId(doc, b) : undefined;
+  if (sid) el.dataset.styleId = sid;
   const st = blockStyle(b);
   if (st) el.setAttribute('style', st);
   el.innerHTML = blockHtml(b);
@@ -353,19 +398,29 @@ export function readBlock(el: HTMLElement, prev: Block): Block {
   const out: Block = { ...prev, id: el.dataset.id || prev.id, text };
   const kind = el.dataset.kind as Block['kind'] | undefined;
   if (kind && kind in TAG) out.kind = kind;
-  if (marks.length) out.marks = marks as Mark[]; else delete out.marks;
-  const notes = atoms
+  // The DOM only shows what this build understands, so whatever a LATER build
+  // added to a mark or an anchor is carried over from the block as it was
+  // (forward.ts carryExtras) — an edit to a paragraph must not be the moment
+  // an older build silently strips a newer one's data.
+  const mk = (m: Mark) => `${m.t}\u0000${m.href ?? ''}\u0000${m.by ?? ''}\u0000${m.family ?? ''}\u0000${m.size ?? ''}`;
+  let carried = carryExtras(prev.marks, marks as Mark[], MARK_KEYS, mk);
+  // A mark of a type this build does not draw never reaches the DOM, so it
+  // cannot be read back: shift it through the edit (the text's common prefix
+  // and suffix bound what changed) and keep it.
+  carried = keepUnseenMarks(prev.marks, prev.text, text, carried);
+  if (carried.length) out.marks = carried; else delete out.marks;
+  const notes = carryExtras(prev.notes, atoms
     .map(a => ({ id: (a.el as HTMLElement).dataset.note!, at: a.at }))
-    .filter(n => n.id);
+    .filter(n => n.id), NOTE_KEYS, n => n.id);
   if (notes.length) out.notes = notes; else delete out.notes;
-  const refs = readXrefs(atoms);
+  const refs = carryExtras(prev.refs, readXrefs(atoms), REF_KEYS, r => r.to);
   if (refs.length) out.refs = refs; else delete out.refs;
-  const cites = readCiteAtoms(atoms);
+  const cites = carryExtras(prev.cites, readCiteAtoms(atoms), CITE_KEYS, c => c.keys.join(' '));
   if (cites.length) out.cites = cites; else delete out.cites;
   // Recovered from the ATOM, never from the text — which is why typing around
   // a field cannot destroy it and why the resolved value never lands in the
   // model. This one line is the whole of the "editing gotcha" in this app.
-  const fields = readFields(atoms);
+  const fields = carryExtras(prev.fields, readFields(atoms), FIELD_KEYS, f => f.name);
   if (fields.length) out.fields = fields; else delete out.fields;
   return out;
 }

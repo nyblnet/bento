@@ -290,5 +290,25 @@ console.log('\n— undo and redo move content, never identity —');
   ok(text(s6) === 'v2', 'an ordinary edit still undoes');
 }
 
+// clearHistory: a NEW document (a template) leaves nothing to undo into —
+// an undo across the identity change would revive the old text under the new
+// docId, without its history.
+{
+  const s = new Store(emptyDoc());
+  const first = s.doc.body[0].id;
+  s.commit(d => { d.body[0].text = 'contract'; }, { block: first });
+  const next = emptyDoc();
+  s.replace(next);
+  ok(s.canUndo, 'a replace is undoable on its own');
+  const clear = (s as { clearHistory?: () => void }).clearHistory;
+  ok(typeof clear === 'function', 'the store can forget its undo history (clearHistory)');
+  clear?.call(s);
+  ok(!s.canUndo && !s.canRedo && s.undoDepth === 0, 'clearHistory leaves no undo and no redo step');
+  s.undo();
+  ok(s.doc.docId === next.docId && s.doc.body[0].text === '', 'and undo after it changes neither identity nor content');
+  s.commit(d => { d.body[0].text = 'x'; }, { block: s.doc.body[0].id });
+  ok(s.undoDepth === 1, 'new edits after it undo normally');
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`);
 if (failures) process.exit(1);

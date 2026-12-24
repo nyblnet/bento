@@ -1,0 +1,38 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   Remote carets and selections (carets.ts). Drawn on the PAPER, so the colours
+   are each peer's own (--rc, set per caret) over the paper, which is never
+   themed; nothing here reads a chrome token. Never printed: the print frame
+   is built from the model, and this layer is screen-only regardless. */
+
+.t-carets { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+
+.t-rc-sel {
+  position: absolute; background: var(--rc); opacity: .18; border-radius: 2px;
+}
+.t-rc-caret {
+  position: absolute; width: 2px; background: var(--rc); border-radius: 1px;
+}
+.t-rc-caret::before {
+  /* the small head that marks a caret as a PERSON, not a stray rule */
+  content: ''; position: absolute; top: -3px; left: -2px;
+  width: 6px; height: 6px; border-radius: 50%; background: var(--rc);
+}
+.t-rc-flag {
+  position: absolute; bottom: 100%; left: -2px; margin-bottom: 3px;
+  /* dark text: the peer palette (kernel PEER_COLORS) is pastel, and white on
+     its yellow is 1.6:1 */
+  background: var(--rc); color: #1d1d1f;
+  font: 600 11px/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  padding: 3px 6px; border-radius: 4px 4px 4px 0; white-space: nowrap;
+  max-width: 180px; overflow: hidden; text-overflow: ellipsis;
+  opacity: 0; transform: translateY(2px);
+  transition: opacity .18s ease, transform .18s ease;
+}
+.t-rc-flag.on { opacity: 1; transform: none; }
+.t-rc.away { opacity: .45; }
+
+@media (prefers-reduced-motion: reduce) {
+  .t-rc-flag { transition: none; transform: none; }
+}
+@media print { .t-carets { display: none; } }

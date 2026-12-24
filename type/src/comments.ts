@@ -212,7 +212,45 @@ export interface CommentThread {
    * that.
    */
   orphan?: boolean;
+  /**
+   * Who is asked to act on this thread — Google Docs' "assign". A NAME, as
+   * self-asserted as a message's `author`: Bento has no accounts, so "assigned
+   * to Dana" means "assigned to whoever calls themselves Dana", and the UI says
+   * so. Absent = nobody.
+   *
+   * STORED AS FOUND, CLEANED WHERE USED. The model keeps whatever the file
+   * holds — a 120-character name, or a shape a newer build may give it
+   * ({name, id}?) — byte for byte, so opening and re-saving never rewrites
+   * it; every reader goes through `assigneeName()` (one line, at most
+   * ASSIGNEE_MAX characters, no control characters, or nobody). Only
+   * `setAssignee`, a person's deliberate act, writes a cleaned string.
+   */
+  assignee?: unknown;
 }
+
+/** The longest assignee name kept; longer is cut, not refused. */
+export const ASSIGNEE_MAX = 80;
+
+/**
+ * A stored or typed assignee, made safe to keep: a string, one line, no
+ * control characters, trimmed, at most ASSIGNEE_MAX characters. Anything that
+ * leaves nothing is `undefined` — "assigned to nobody", never "assigned to ''".
+ */
+export function cleanAssignee(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  // eslint-disable-next-line no-control-regex
+  const s = v.normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  if (!s) return undefined;
+  return [...s].slice(0, ASSIGNEE_MAX).join('').trim() || undefined;
+}
+
+/** The thread fields this module reads by name; anything else on a stored
+ *  thread is somebody else's (a newer build's) and is carried through as is. */
+const KNOWN_THREAD_KEYS = new Set(['id', 'block', 'from', 'to', 'quote', 'messages', 'resolved', 'orphan']);
+
+/** A thread's assignee as a usable name, whatever shape the file stored. */
+export const assigneeName = (th: { assignee?: unknown }): string | undefined => cleanAssignee(th.assignee);
 
 /** Where a thread's anchor is, as bare offsets. */
 export interface Anchor { from: number; to: number }
@@ -254,6 +292,7 @@ export function readThreadsRaw(doc: TypeDoc): CommentThread[] {
     if (!isObj(v)) continue;
     const messages = Array.isArray(v.messages)
       ? (v.messages as unknown[]).filter(isObj).map((m, i) => ({
+          ...m,                   // unknown keys a newer build added ride through
           id: typeof m.id === 'string' && m.id ? m.id : `${key}-m${i}`,
           author: typeof m.author === 'string' ? m.author : '',
           at: typeof m.at === 'string' ? m.at : '',
@@ -268,7 +307,15 @@ export function readThreadsRaw(doc: TypeDoc): CommentThread[] {
     // "this pointed somewhere that no longer makes sense", which is the truth.
     const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? Math.floor(v) : 0;
     const from = num(v.from), to = num(v.to);
+    // FORMAT ADDITIVITY: a field a newer build put on a thread rides through
+    // this read and the write-back after it. Before 2026-12-21 every unknown
+    // key was dropped here, so the first comment edit in an older build would
+    // have erased whatever a newer one had added (an assignee, say).
+    // `assignee` itself rides through here too, UNCLEANED — see its comment.
+    const extra: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) if (!KNOWN_THREAD_KEYS.has(k)) extra[k] = x;
     out.push({
+      ...extra,
       id: typeof v.id === 'string' && v.id ? v.id : key,
       block: typeof v.block === 'string' ? v.block : '',
       from, to,
@@ -278,6 +325,14 @@ export function readThreadsRaw(doc: TypeDoc): CommentThread[] {
       ...(v.orphan === true ? { orphan: true as const } : {}),
     });
   }
+  return out;
+}
+
+/** Assign a thread to someone, or to nobody (`undefined`/''). Pure. */
+export function setAssignee(th: CommentThread, who: string | undefined): CommentThread {
+  const out = { ...th };
+  const a = cleanAssignee(who);
+  if (a) out.assignee = a; else delete out.assignee;
   return out;
 }
 
@@ -635,6 +690,32 @@ let repaint: (() => void) | null = null;
 let refreshPanel: (() => void) | null = null;
 
 /**
+ * Extension points for a module that builds ON comments — mentions.ts today.
+ *
+ * Hooks rather than that module reaching into this one's markup: the cards and
+ * the panel are rebuilt from scratch on every commit, so anything added from
+ * outside would be wiped on the next keystroke unless it is added AT BUILD
+ * TIME, which only this file knows. Each hook is optional and the defaults are
+ * exactly the behaviour before hooks existed.
+ */
+export interface CommentHooks {
+  /** fill a message body; the default is `el.textContent = text` */
+  text?(el: HTMLElement, text: string): void;
+  /** add to a thread's card, margin or panel, after it is built */
+  decorate?(ctx: FeatureContext, th: CommentThread, card: HTMLElement): void;
+  /** add controls to an OPEN thread's reply/resolve box */
+  actions?(ctx: FeatureContext, th: CommentThread, box: HTMLElement): void;
+  /** add a header to the panel, above the list (filters) */
+  panelHead?(ctx: FeatureContext, host: HTMLElement, threads: readonly CommentThread[]): void;
+  /** which threads the PANEL lists; the margin always shows every thread */
+  filter?(th: CommentThread): boolean;
+}
+export const commentHooks: CommentHooks = {};
+
+/** Rebuild the panel and the margin now — for a hook whose inputs changed. */
+export function refreshComments(): void { refreshPanel?.(); repaint?.(); }
+
+/**
  * The DOM point `at` characters into a rendered block — footnote atoms skipped,
  * exactly as editor.ts counts them. A comment's offsets are model offsets, and
  * the model does not know the marker is there.
@@ -681,7 +762,7 @@ function offsetIn(block: HTMLElement, container: Node, offset: number): number {
 const blockEl = (paper: HTMLElement, id: string) =>
   paper.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
 
-function rangeFor(paper: HTMLElement, th: CommentThread): Range | null {
+export function rangeFor(paper: HTMLElement, th: Pick<CommentThread, 'block' | 'from' | 'to'>): Range | null {
   const el = blockEl(paper, th.block);
   if (!el) return null;
   const a = pointAt(el, th.from), b = pointAt(el, th.to);
@@ -832,7 +913,7 @@ function buildMessage(ctx: FeatureContext, th: CommentThread, m: CommentMsg, cls
 
   const what = document.createElement('div');
   what.className = 'what';
-  what.textContent = m.text;
+  if (commentHooks.text) commentHooks.text(what, m.text); else what.textContent = m.text;
   wrap.appendChild(what);
   return wrap;
 }
@@ -855,11 +936,12 @@ function buildCard(ctx: FeatureContext, th: CommentThread): HTMLElement {
   card.addEventListener('mousedown', e => {
     // not `click`: mousedown beats the selection change, so opening a card
     // cannot be mistaken for the author clicking into the paper
-    if ((e.target as HTMLElement).closest('button, textarea')) return;
+    if ((e.target as HTMLElement).closest('button, textarea, input')) return;
     e.preventDefault();
     select(ctx, th.id === selected ? null : th.id);
   });
   if (open) card.appendChild(threadActions(ctx, th));
+  commentHooks.decorate?.(ctx, th, card);
   return card;
 }
 
@@ -867,6 +949,20 @@ function buildCard(ctx: FeatureContext, th: CommentThread): HTMLElement {
 function threadActions(ctx: FeatureContext, th: CommentThread): HTMLElement {
   const box = document.createElement('div');
   box.className = 'acts';
+  // No name known yet? Ask for it HERE, in a field in the reply box, rather
+  // than through authorName()'s window.prompt() — the same inline field the
+  // new-comment composer uses. No comment path calls prompt() any more.
+  let nameField: HTMLInputElement | null = null;
+  if (!knownAuthor()) {
+    nameField = document.createElement('input');
+    nameField.type = 'text';
+    nameField.className = 't-cmt-name';
+    nameField.placeholder = t('Your name');
+    nameField.setAttribute('aria-label', t('Your name'));
+    nameField.autocomplete = 'name';
+    nameField.maxLength = 80;
+    box.appendChild(nameField);
+  }
   const input = document.createElement('textarea');
   input.rows = 2;
   input.placeholder = t('Reply…');
@@ -878,7 +974,13 @@ function threadActions(ctx: FeatureContext, th: CommentThread): HTMLElement {
   send.addEventListener('click', () => {
     const text = input.value.trim();
     if (!text) return;
-    mutateThread(ctx, th.id, cur => addReply(cur, authorName(), text));
+    let who = knownAuthor();
+    if (!who && nameField) {
+      who = nameField.value.trim();
+      if (who) setAuthorName(who);
+    }
+    // NOT t(): the name becomes CONTENT in the file (see authorName()).
+    mutateThread(ctx, th.id, cur => addReply(cur, who || 'Anonymous', text));
     input.value = '';
   });
   const res = document.createElement('button');
@@ -887,6 +989,7 @@ function threadActions(ctx: FeatureContext, th: CommentThread): HTMLElement {
   res.addEventListener('click', () => mutateThread(ctx, th.id, cur => setResolved(cur, !cur.resolved)));
   row.append(send, res);
   box.append(input, row);
+  commentHooks.actions?.(ctx, th, box);
   return box;
 }
 
@@ -900,7 +1003,7 @@ function threadActions(ctx: FeatureContext, th: CommentThread): HTMLElement {
  * no longer in the map is simply not painted — there is no separate
  * highlight or marker element to remember to remove.
  */
-function mutateThread(ctx: FeatureContext, id: string, fn: (th: CommentThread) => CommentThread | null): void {
+export function mutateThread(ctx: FeatureContext, id: string, fn: (th: CommentThread) => CommentThread | null): void {
   ctx.store.commit(d => {
     // raw: a reply/edit/delete must not silently write back the read-time repair
     const threads = readThreadsRaw(d);
@@ -917,7 +1020,7 @@ function mutateThread(ctx: FeatureContext, id: string, fn: (th: CommentThread) =
   });
 }
 
-function select(ctx: FeatureContext, id: string | null): void {
+export function select(ctx: FeatureContext, id: string | null): void {
   selected = id;
   repaint?.();
   refreshPanel?.();
@@ -930,8 +1033,51 @@ function select(ctx: FeatureContext, id: string | null): void {
 
 // ─────────────────────────────────────────────────────────────── the feature
 
-/** Comment on the current selection. */
-function addComment(ctx: FeatureContext): void {
+/** What a composer is asked to collect the first message for. */
+export interface CommentRequest { block: string; from: number; to: number; quote: string }
+
+/**
+ * The inline composer — composer.ts — registers itself here.
+ *
+ * A SETTER rather than an import: this module is imported by model.ts and so
+ * by every node rig, and the composer pulls in CSS, which plain Node cannot
+ * load (see the comments.css note above).
+ */
+let composer: ((ctx: FeatureContext, req: CommentRequest) => void) | null = null;
+export function setComposer(fn: typeof composer): void { composer = fn; }
+
+/**
+ * Create the thread a composer collected — ONE commit, so one ⌘Z removes it.
+ *
+ * Everything is re-checked HERE, at post time, not when the composer opened:
+ * the copy may have turned view-only meanwhile (a share role arriving late),
+ * or the commented text may have been edited by a peer, in which case the
+ * anchor no longer says what the author was looking at and the post is
+ * refused rather than pinned to different words. Returns why it refused.
+ */
+export function postComment(ctx: FeatureContext, req: CommentRequest, who: string, text: string):
+    'ok' | 'empty' | 'locked' | 'moved' {
+  const body = text.trim();
+  if (!body) return 'empty';
+  if (ctx.store.locked) return 'locked';
+  const blk = ctx.store.block(req.block);
+  if (!blk || req.to > blk.text.length || blk.text.slice(req.from, req.to) !== req.quote) return 'moved';
+  const th = newThread(blk, req.from, req.to, who.trim() || 'Anonymous', body);
+  ctx.store.commit(d => { writeThreads(d, [...readThreadsRaw(d), th]); });
+  selected = th.id;
+  ctx.refresh();
+  return 'ok';
+}
+
+/**
+ * Comment on the current selection — THE one entry point (toolbar, ⌘⇧M, a
+ * context menu). Opens the inline composer when one is registered.
+ */
+export function startComment(ctx: FeatureContext): void {
+  if (ctx.store.locked) {
+    ctx.toast(t('This is a view-only copy — it follows the live session but can’t change the document.'));
+    return;
+  }
   const c = ctx.editor.caret();
   if (!c || c.to === undefined || c.to === c.at) {
     ctx.toast(t('Select some text first, then comment on it'));
@@ -940,16 +1086,13 @@ function addComment(ctx: FeatureContext): void {
   const from = Math.min(c.at, c.to), to = Math.max(c.at, c.to);
   const blk = ctx.store.block(c.id);
   if (!blk) return;
-  const who = authorName();
-  const text = typeof prompt === 'function'
-    ? (prompt(t('Comment on “{quote}”', { quote: blk.text.slice(from, to).slice(0, 60) })) ?? '').trim()
-    : '';
-  if (!text) return;
-  const th = newThread(blk, from, to, who, text);
-  ctx.store.commit(d => { writeThreads(d, [...readThreadsRaw(d), th]); });
-  selected = th.id;
-  ctx.refresh();
+  const req: CommentRequest = { block: blk.id, from, to, quote: blk.text.slice(from, to) };
+  // composer.ts is always registered in the app (registry.ts). Without it —
+  // only in a node rig, which never calls this — there is nothing to open:
+  // the old window.prompt() path is gone on purpose (no comment path prompts).
+  composer?.(ctx, req);
 }
+const addComment = startComment;
 
 registerTool({
   id: 'comment',
@@ -994,8 +1137,16 @@ registerPanel({
         ? t('{open} open of {all}', { open: String(open), all: String(threads.length) })
         : t('All {all} resolved', { all: String(threads.length) });
       host.appendChild(count);
+      commentHooks.panelHead?.(ctx, host, threads);
+      const shown = commentHooks.filter ? threads.filter(commentHooks.filter) : threads;
+      if (!shown.length) {
+        const none = document.createElement('div');
+        none.className = 't-hint';
+        none.textContent = t('No comments match this filter.');
+        host.appendChild(none);
+      }
 
-      for (const th of threads) {
+      for (const th of shown) {
         const card = document.createElement('div');
         card.className = 't-card t-cmt-item' + (th.resolved ? ' done' : '')
                        + (th.id === selected ? ' on' : '');
@@ -1018,13 +1169,14 @@ registerPanel({
           card.appendChild(gone);
         }
         card.addEventListener('click', e => {
-          if ((e.target as HTMLElement).closest('.acts, button, textarea')) return;
+          if ((e.target as HTMLElement).closest('.acts, button, textarea, input')) return;
           select(ctx, th.id === selected ? null : th.id);
         });
         if (th.id === selected) {
           for (const m of th.messages.slice(1)) card.appendChild(buildMessage(ctx, th, m, 'reply'));
           card.appendChild(threadActions(ctx, th));
         }
+        commentHooks.decorate?.(ctx, th, card);
         host.appendChild(card);
       }
     };
