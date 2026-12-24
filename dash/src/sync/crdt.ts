@@ -954,10 +954,11 @@ export class DashSync {
   private inside = 0
   /** Every time a sheet was put in whole: which, and what was parked for the version before it. An
    *  undo step may bring that version back, and says nothing of what was in its deleted lines. */
-  private versions: Array<{ id: string; parked: Gone; lost: Record<string, unknown> }> = []
+  private versions: Array<{ id: string; parked: Gone; /** which of it nobody else has (`own`) */ mine: string[]; lost: Record<string, unknown> }> = []
   private version(id: string): void {
     const n = shNode(id)
-    this.versions.push({ id, parked: Object.fromEntries(Object.entries(this.stash[n] ?? {}).filter(([k]) => isCvKey(k) && this.parked(n, k)).map(([k, e]) => [k, e.v])), lost: clone(this.lost[n] ?? {}) })
+    const parked = Object.entries(this.stash[n] ?? {}).filter(([k]) => isCvKey(k) && this.parked(n, k))
+    this.versions.push({ id, parked: Object.fromEntries(parked.map(([k, e]) => [k, e.v])), mine: parked.filter(([k, e]) => this.own.get(`${n} ${k}`) === e).map(([k]) => k), lost: clone(this.lost[n] ?? {}) })
   }
   /** dead iff the latest delete out-stamps the latest insert; a sheet never is (`hidden`) */
   dead(node: string): boolean {
@@ -1780,7 +1781,8 @@ export class DashSync {
           order.splice(at, 1)
           break
         }
-        const { away, und, cut } = p as { away?: Gone; und?: boolean; cut?: Record<string, unknown> }
+        const { away, und, cut, mine } = p as { away?: Gone; und?: boolean; cut?: Record<string, unknown>; mine?: string[] }
+        delete (p as { mine?: unknown }).mine
         delete (p as { away?: Gone }).away
         delete (p as { cut?: unknown }).cut
         delete (p as { und?: boolean }).und
@@ -1811,7 +1813,8 @@ export class DashSync {
           if (cut) this.lost[n] = clone(cut) // (what that version pointed at, and its text does not say)
           // (a merge or a protected area that this version has not is not in it: it was of the one before)
           else for (const k of Object.keys(had ?? {})) if (!isCvKey(k) && !(k in p.sheet!)) delete had[k]
-          for (const [k, v] of Object.entries(away ?? {})) this.keep(shNode(p.id), k, v, [o.l, o.a])
+          for (const [k, v] of Object.entries(away ?? {})) this.keep(n, k, v, [o.l, o.a])
+          for (const k of mine ?? []) if (this.stash[n]?.[k]) this.own.set(`${n} ${k}`, this.stash[n][k])
           push(o)
           if (!away || p.sheet!.kind !== 'canvas') return
           const b = this.placing(doc, p.id), s = b.sheet = p.sheet = { ...p.sheet! } as CanvasSheet
@@ -2718,6 +2721,8 @@ export class DashSync {
       if (!isCvKey(key) || e.v === null || e.v === undefined || !this.parked(n, key)) continue
       const k = cvAddr(key), id = key[0] === 'g' || key[0] === 'p' ? idsOf(k)?.[ax === 'row' ? 0 : 1] : (key[0] === 'h') === (ax === 'row') ? sizeLine(key[0] + k) : null
       if (id === null || id === undefined || !has(id)) continue
+      // (nobody else has it, and the row it is in is still deleted)
+      if (this.own.get(`${n} ${key}`) === e && this.where(nodeSheet(n), key) === null) continue
       const at = `${e.r[0]} ${e.r[1]}`
       ;(by.get(at) ?? by.set(at, [clone(e.r), {}]).get(at)!)[1][key] = clone(e.v)
     }
@@ -4501,7 +4506,7 @@ export class DashSync {
   private withGone(id: string, node: Record<string, unknown>, at: Reg): void {
     const cells = { ...node.cells as Record<string, CanvasCell> }, sizes = { w: { ...node.cols as Record<string, number> }, h: { ...node.rows as Record<string, number> } }
     for (const [k, e] of Object.entries(this.stash[shNode(id)] ?? {})) {
-      if (!isCvKey(k) || cmpReg(e.r, at) !== 0) continue
+      if (!isCvKey(k) || cmpReg(e.r, at) !== 0 || this.own.get(`${shNode(id)} ${k}`) === e) continue
       const a = cvAddr(k)
       if (k[0] === 'w' || k[0] === 'h') sizes[k[0]][a] = e.v as number
       else { const c = cvMerge(cells[a], clone(e.v) as CanvasCell, k[0] === 'g' ? 1 : 2); if (c) cells[a] = c }
@@ -5153,7 +5158,7 @@ export class DashSync {
       const old = m?.of !== this ? undefined : p.back ? this.versions[then] : this.versions.slice(0, m.sheets).reverse().find((v) => v.id === p.id)
       if (!old) return p
       const n = shNode(p.id), cut = Object.fromEntries([...this.prior ?? []].flatMap(([k, v]) => (v !== undefined && k.startsWith(`${n} `) ? [[k.slice(n.length + 1), v]] : [])))
-      return Object.keys(old.parked).length || Object.keys(cut).length ? { ...p, away: old.parked, cut } as Patch : p
+      return Object.keys(old.parked).length || Object.keys(cut).length ? { ...p, away: old.parked, mine: old.mine, cut } as Patch : p
     })
     patches = this.renameStep(patches, m.names)
     const still = m.of === this && this.others <= m.n

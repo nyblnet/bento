@@ -411,6 +411,20 @@ console.log('\nDeleted before the workbook is shared, and undone when a colleagu
   }
 }
 
+console.log('\nWhat was deleted before the workbook was shared goes out with nothing but its own undo')
+{
+  const start = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', collab: { ...COLLAB, on: false }, sheets: [{ id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 1 }, A2: { v: 'SECRET', bold: true }, B2: { f: '=LEN("SECRET")' }, A3: { v: 3 } }, rows: { 2: 77.125 } }, { id: 'q', name: 'Q', kind: 'canvas', cells: {} }] })
+  const row: Any = { op: 'shiftCanvas', sheet: 's', axis: 'row', at: 1, count: -1 }, col: Any = { op: 'shiftCanvas', sheet: 's', axis: 'col', at: 0, count: -1 }, other: Any = { op: 'setSheet', id: 's', sheet: { id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 'other' } } } }
+  for (const [name, step] of [['a column across it deleted', col], ['the tab replaced', other], ['the tab deleted', { op: 'setSheet', id: 's' }], ['a row put in beside it', { ...row, count: 1 }]] as Array<[string, Any]>) {
+    const a = new Copy('ann', start()), b = new Copy('bob', start()), sent: Any[] = [], was = canon(a.store.doc.sheets); b.shut(); a.store.commit(copy(row)); a.store.doc.collab.on = true; a.ses.keepBack(); a.ses.enableSharing()
+    const c = new Copy('cat', a.save({ edits: false })); a.ses.addTransport(() => ({ kind: 'online', send: (f: Any) => { sent.push(copy(f)) }, close() {} })); sent.length = 0; const n = a.ses.log.length
+    const look = (): string => ['SECRET', '77.125'].filter((w) => JSON.stringify([sent, a.ses.log.slice(n), a.ses.snapshot(), a.save({ edits: false }), c.ses.snapshot()]).includes(w)).join(' ')
+    a.store.commit(copy(step)); pump([a, c]); const one = look(); a.store.undo(); pump([a, c]); const two = look(); a.store.redo(); a.store.undo(); pump([a, c]); const three = look(); a.store.undo(); pump([a, c])
+    const bare = (p: Any): string => canon(p.store.doc.sheets.map(({ lines: _l, ...x }: Any) => x))
+    ok(!one && !two && !three && bare(a) === was && bare(c) === was, `a row deleted, shared; ${name}, undone, redone and undone: nobody is sent what was in the row, until that is undone`, [one, two, three, diff(bare(c), was)]); a.shut(); c.shut()
+  }
+}
+
 console.log('\nA file whose sync state was too large to be saved')
 {
 const bk = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', collab: { ...COLLAB }, sheets: [
