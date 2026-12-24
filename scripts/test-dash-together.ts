@@ -179,7 +179,7 @@ const placedDoc = (host: object = {}): DashDoc => ({
   const got = recalcWorkbook(workbookSources(flat)).get('g')!.values
   ok(JSON.stringify(want) === '[17,1,10]' && JSON.stringify([0, 1, 2].map((r) => got.get(cellKey(r, 0)))) === '[17,1,10]', `sums over them on paper are the grid's (${want}; ${[0, 1, 2].map((r) => String(got.get(cellKey(r, 0))))})`)
   const cells = (flat.sheets[0] as unknown as { cells: Record<string, { v?: unknown }> }).cells
-  ok(cells.C4?.v === 'Tea, Cup' && cells.D4?.v === 10 && cells.D12?.v === 0.3 && cells.B5?.v === 'typed', `and so are linked names, rollups, shares and a cell overridden by hand (${JSON.stringify([cells.C4, cells.D4, cells.D12, cells.B5])})`)
+  ok(cells.C4?.v === 'Tea, Cup' && cells.D4?.v === 10 && cells.D12?.v === 0.3 && cells.B5?.v === 2, `and so are linked names, rollups, shares and a cell with a formula of its own, as the grid shows it (${JSON.stringify([cells.C4, cells.D4, cells.D12, cells.B5])})`)
   const loose = collectViews(new Store(doc), 'workbook', null).find((v) => v.sheet.id === 'x')
   ok(JSON.stringify(loose?.computed?.get('k')) === '["Cup"]', 'a table elsewhere that links to a placed one still prints its names')
   const conv = convertToRange(doc, 'i')

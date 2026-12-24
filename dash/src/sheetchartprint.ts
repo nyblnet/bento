@@ -7,7 +7,8 @@ import { chartHeading, mountPlot, optionFor, chartPlan, type ChartBinding } from
 import type { CanvasSheet, DashDoc, TableSheet } from './model.ts'
 import { chartsOn, isTableData, SHEET_CELLS, viewOf, type ChartAt } from './sheetchart.ts'
 import { titleOf } from './sheetcharttitle.ts'
-import { chartColumns, workbookReader } from './sheetchartread.ts'
+import { seenColumns } from './seencolumns.ts'
+import { workbookReader } from './sheetchartread.ts'
 
 export interface PrintedChart { at: ChartAt; title: string; notes: string[]; svg: string }
 
@@ -37,7 +38,7 @@ export function printedCharts(doc: DashDoc, sheet: CanvasSheet, tall: (at: Chart
       const id = ch.data.table, tb = doc.sheets.find((x): x is TableSheet => x.id === id && x.kind === 'table')
       const bind = { ...ch.look, x: String(ch.look.x ?? ''), series: Array.isArray(ch.look.series) ? ch.look.series : [] } as ChartBinding
       const plan = tb && chartPlan(tb, bind)
-      if (tb && plan?.drawable) { option = optionFor(tb, plan.bind, chartColumns(doc, tb, undefined, read)); title = typeof bind.title === 'string' ? bind.title : chartHeading(tb, plan.bind) }
+      if (tb && plan?.drawable) { option = optionFor(tb, plan.bind, seenColumns(doc, tb)); title = typeof bind.title === 'string' ? bind.title : chartHeading(tb, plan.bind) }
     } else {
       const v = viewOf(ch, ch.data, read(ch.data.on ?? sheet.id), left)
       notes = v.notes; title = titleOf(ch.look, v)

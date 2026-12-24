@@ -147,7 +147,7 @@ console.log('\n2. arithmetic through a real sheet recalculation')
     ['=A1+A6', '2026-03-04 12:30'],
     ['=A6-A5', (3 * 60 + 25) / 1440],
     ['=(A6-A5)*24*60', 205],
-    ['=A6+TIME(13,0,0)', '01:30'],
+    ['=A6+TIME(13,0,0)', 1.0625],
     ['=A5*24', 9 + 5 / 60],
     ['=DATE(2026,3,4)+1', '2026-03-05'],
     ['=DATE(2026,3,4)=A1', true],
@@ -190,8 +190,14 @@ console.log('\n2. arithmetic through a real sheet recalculation')
     ok(same, `${f} = ${JSON.stringify(want)}   (got ${show(got)})`)
   })
   // the refusals: nonsense stays an error, never a plausible number
-  const refused: string[] = ['=A1+A2', '=1-A1', '=A1*2', '=A1/2', '=-A1', '=TEXT(46085,"dd mmm yyyy")',
-    '=EDATE("3/4/2026",1)', '=YEAR("north")', '=WEEKDAY(A1,9)', '=DATEDIF(A2,A1,"D")', '=A6-A1']
+  const refused: string[] = ['=EDATE("3/4/2026",1)', '=YEAR("north")', '=WEEKDAY(A1,9)', '=DATEDIF(A2,A1,"D")']
+  // where Excel has a day number, so does dash (until December 2026 it refused these)
+  const counted: Array<[string, unknown]> = [['=A1*2', 92170], ['=A1/2', 23042.5], ['=-A1', -46085], ['=1-A1', -46084], ['=TEXT(46085,"dd mmm yyyy")', '04 Mar 2026'],
+    ['=A1=46085', true], ['=A1>40000', true], ['=YEAR(46085)', 2026], ['=ISNUMBER(A1)', true], ['=ISTEXT(A1)', false], ['=INT(A1+0.75)', '2026-03-04']]
+  const cc: Record<string, CanvasCell> = { ...cells }
+  counted.forEach(([f], i) => { cc[cellKey(i, 6)] = { f } })
+  const cr = recalcCells(canvasCellSource({ cells: cc }), '2026-03-04T12:00:00.000Z')
+  counted.forEach(([f, want], i) => ok(cr.values.get(cellKey(i, 6)) === want, `${f} = ${JSON.stringify(want)}, as in Excel   (got ${show(cr.values.get(cellKey(i, 6)))})`))
   const rc: Record<string, CanvasCell> = { ...cells }
   refused.forEach((f, i) => { rc[cellKey(i, 6)] = { f } })
   const rr = recalcCells(canvasCellSource({ cells: rc }), '2026-03-04T12:00:00.000Z')

@@ -129,7 +129,7 @@ section('array constants: {1,2;3,4}')
   ok(syntaxProblem('{}') !== null, 'an empty {} is refused')
   ok(syntaxProblem('1;2')?.code === 'unexpected', 'a `;` OUTSIDE braces is still refused, as it always was')
   const loose = evaluate('SUM(1;2)', { cols: new Map(), n: 1 })[0]
-  ok(loose === 1, `and still skipped at evaluation exactly as before — SUM(1;2) reads as SUM(1 2), which is 1 (${String(loose)})`)
+  ok(String(loose) === '#VALUE!', `and is an error at evaluation: SUM(1;2) was read as SUM(1 and was 1 (${String(loose)})`)
 }
 
 // --- options -----------------------------------------------------------------

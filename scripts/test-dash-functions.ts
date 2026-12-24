@@ -97,8 +97,8 @@ const T = { region: REGION, stage: STAGE, value: VALUE }
   ok(ev('XLOOKUP("East", region, value)', T) === 40, 'XLOOKUP finds the row and returns from the other column')
   ok(code(ev('XLOOKUP("West", region, value)', T)) === '#N/A', 'a miss is #N/A, not a nearby row')
   ok(ev('XLOOKUP("West", region, value, 0)', T) === 0, 'unless a not-found value was supplied')
-  ok(ev('MATCH("North", region)', T) === 1, 'MATCH is 1-based, as Excel reports it')
-  ok(code(ev('MATCH("West", region)', T)) === '#N/A', 'and a miss is #N/A')
+  ok(ev('MATCH("North", region, 0)', T) === 1, 'MATCH is 1-based, as Excel reports it')
+  ok(code(ev('MATCH("West", region, 0)', T)) === '#N/A', 'and a miss is #N/A')
   ok(ev('INDEX(value, 3)', T) === 30, 'INDEX takes the nth value')
   ok(code(ev('INDEX(value, 99)', T)) === '#REF!', 'past the end is #REF!, not the last row')
 }
@@ -108,8 +108,10 @@ const T = { region: REGION, stage: STAGE, value: VALUE }
   // reports no problem at all.
   const unsorted = { k: ['Zebra', 'Apple', 'Mango'] as Vec, v: [1, 2, 3] as Vec }
   ok(code(ev('VLOOKUP("Cherry", k, 1)', unsorted)) === '#N/A',
-    'a VLOOKUP miss on UNSORTED data is #N/A — exact is the default here, unlike Excel')
-  ok(ev('VLOOKUP("Mango", k, 1)', unsorted) === 'Mango', 'an exact hit still works')
+    'an approximate VLOOKUP over UNSORTED data is #N/A here, where Excel answers with a wrong row')
+  ok(/order/.test(String((ev('VLOOKUP("Cherry", k, 1)', unsorted) as any).why)), 'and it says that the list is not in order')
+  ok(ev('VLOOKUP("Mango", k, 1, FALSE)', unsorted) === 'Mango', 'an exact hit works')
+  ok(ev('VLOOKUP("Cherry", k, 2)', { k: Object.assign(['Apple', 1, 'Mango', 2, 'Zebra', 3], { __cols: 2 }) as Vec }) === 1, 'over sorted data the default is the nearest below, as in Excel')
   ok(code(ev('VLOOKUP("Apple", k, 5)', unsorted)) === '#REF!',
     'a column index past the range is #REF!')
 }
@@ -283,9 +285,7 @@ const grid = (v: Vec, cols: number): Vec => {
     'parseFloat DOES return 1 and 2026 for these — the wrong answers are real, not hypothetical')
   ok(code(ev('VALUE("1 unit")')) === '#VALUE!', 'so "1 unit" is #VALUE!, not 1')
   ok(ev('VALUE("2026-03-04")') !== 2026, 'and a date is not 2026')
-  const dateRefusal = ev('VALUE("2026-03-04")')
-  ok(isErr(dateRefusal) && String(dateRefusal.why).includes('DATEVALUE'),
-    'the refusal names DATEVALUE, because dash keeps a date as a date and not as a serial number')
+  ok(ev('VALUE("2026-03-04")') === 46085, 'it is the day number Excel gives, 46085')
 }
 
 // ------------------------------------------------------ DATEVALUE refuses
@@ -310,8 +310,8 @@ const grid = (v: Vec, cols: number): Vec => {
   ok(amb !== dmy && amb !== mdy, 'dash returns NEITHER — it does not pick')
   ok(code(amb) === '#VALUE!' && isErr(amb) && String(amb.why).includes('DD/MM'),
     'it says which two readings it is caught between, in import.ts\'s own words')
-  ok(code(ev('DATEVALUE("Mar 7, 2026")')) === '#VALUE!',
-    'and a spelling dash does not read is refused rather than half-parsed — the same silence finding 13 reports on the column panel, said out loud')
+  ok(ev('DATEVALUE("Mar 7, 2026")') === '2026-03-07', 'a month written out is no puzzle, and is read')
+  ok(code(ev('DATEVALUE("Mar 7th or so")')) === '#VALUE!', 'and what is not a date is refused rather than half read')
   ok(ev('DATE(2026, 3, 4)') === '2026-03-04', 'DATE() is the way to say it outright, and is what the refusal points at')
 }
 
@@ -347,15 +347,13 @@ const grid = (v: Vec, cols: number): Vec => {
   ok(ev('TEXT("2026-01-05", "dd/mm/yyyy")') !== '2026-01-05',
     'nor hand a date back unchanged, which would look like it had worked')
   // Since date values, a date pattern over a DATE prints it (test-dash-dates.ts
-  // holds the patterns); over a NUMBER it is still refused — dash keeps no serial.
+  // holds the patterns); over a NUMBER it is the day Excel counts by that number.
   ok(ev('TEXT("2026-01-05", "dd/mm/yyyy")') === '05/01/2026', 'a date pattern prints a date')
-  const dp = ev('TEXT(1234, "dd/mm/yyyy")')
-  ok(isErr(dp) && String(dp.why).includes('not a date'),
-    'and says why it will not print a number as a date: dash keeps no serial number')
+  ok(ev('TEXT(1234, "dd/mm/yyyy")') === '18/05/1903', 'and a day number as the day it is')
   const nonPattern = ev('TEXT(5, "kg")')
   ok(isErr(nonPattern) && String(nonPattern.why).includes('0 or #'),
     'a pattern with no 0, no # and no date token is not a number format, and it says so')
-  ok(code(ev('TEXT("abc", "0")')) === '#VALUE!', 'and a value that is not a number is refused')
+  ok(ev('TEXT("abc", "0")') === 'abc', 'and a text under a number format is that text, as in Excel')
 }
 
 // ------------------------------------------------- SUMPRODUCT, LARGE, SMALL
@@ -386,20 +384,20 @@ const grid = (v: Vec, cols: number): Vec => {
 // ------------------------------------------ SEARCH, REPLACE, CHOOSE, HLOOKUP
 {
   ok(ev('SEARCH("b", "ABC")') === 2, 'SEARCH ignores case — that is the whole difference from FIND')
-  ok(ev('FIND("b", "ABC")') === 2 - 1 || code(ev('FIND("b", "ABC")')) === '#N/A',
+  ok(ev('FIND("b", "ABC")') === 2 - 1 || code(ev('FIND("b", "ABC")')) === '#VALUE!',
     'while FIND does not find a lower-case b in ABC')
   ok(ev('SEARCH("c", "abcabc", 4)') === 6, 'a start position skips the earlier hit')
   ok(ev('SEARCH("a?c", "xxabc")') === 3, '? is any one character')
   ok(ev('SEARCH("a*c", "xxabbbc")') === 3, '* is any run of them')
   ok(ev('SEARCH("a~*c", "xa*c")') === 2, 'and ~ means the character itself')
-  ok(code(ev('SEARCH("z", "abc")')) === '#N/A',
-    'a miss is #N/A, matching dash\'s own FIND — one product, one way of saying "not there"')
+  ok(code(ev('SEARCH("z", "abc")')) === '#VALUE!',
+    'a miss is #VALUE!, as FIND\'s is and as Excel\'s are')
 
   // NEGATIVE CONTROL, and this one is a real bug in the obvious version.
   // Building the pattern without escaping makes "(a)" a regular-expression
   // GROUP, which matches the letter a in text that contains no brackets at all.
   ok(new RegExp('(a)', 'i').test('xay'), 'an unescaped "(a)" DOES match "xay" — the hazard is real')
-  ok(code(ev('SEARCH("(a)", "xay")')) === '#N/A', 'dash does not match it: the pattern is escaped')
+  ok(code(ev('SEARCH("(a)", "xay")')) === '#VALUE!', 'dash does not match it: the pattern is escaped')
   ok(ev('SEARCH("(a)", "x(a)y")') === 2, 'and it finds the actual brackets')
 
   ok(ev('REPLACE("abcdef", 2, 3, "XY")') === 'aXYef', 'REPLACE swaps by POSITION (SUBSTITUTE swaps by text)')
@@ -413,7 +411,8 @@ const grid = (v: Vec, cols: number): Vec => {
   // knows its WIDTH — which is what cellformula.ts stamps on a bound range.
   const g = { h: grid(['a', 'b', 'c', 1, 2, 3], 3) }
   ok(ev('HLOOKUP("b", h, 2)', g) === 2, 'HLOOKUP searches the first ROW and returns from the nth')
-  ok(code(ev('HLOOKUP("z", h, 2)', g)) === '#N/A', 'a miss is #N/A, not the nearest column')
+  ok(code(ev('HLOOKUP("z", h, 2, FALSE)', g)) === '#N/A', 'an exact miss is #N/A, not the nearest column')
+  ok(ev('HLOOKUP("z", h, 2)', g) === 3, 'the default is the nearest below, as in Excel')
   ok(code(ev('HLOOKUP("b", h, 5)', g)) === '#REF!', 'and a row past the range is #REF!')
 }
 

@@ -127,8 +127,7 @@ import { planTableSplit, planCanvasSplit, type SplitSpec } from './tocolumns.ts'
 import { importDelimited } from './import.ts'
 import { TYPE_LABEL } from './format.ts'
 import { appendKindItems, gateKinds } from './fieldkinds.ts'
-import { computedColumns } from './links.ts'
-import { chartColumns } from './sheetchartread.ts'
+import { seenColumns as columnsSeen } from './seencolumns.ts'
 import {
   defaultBinding, bindingFromSelection, renderChart, chartHeading, missingColumns, type ChartBinding,
 } from './chart.ts'
@@ -581,6 +580,20 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   const viewEl = app.querySelector<HTMLElement>('.dx-status-view')!
 
   const grid = new Grid({ el: app.querySelector<HTMLElement>('.dx-grid')!, store, sheetId: firstDrawable(doc)!.id })
+  /**
+   * A dataset's columns as its grid shows them, for what draws them somewhere else (a
+   * chart, a pivot, a story, a dashboard): calculated, with the cells corrected by hand and
+   * the ones with a formula of their own. `grid.computed` belongs to the sheet on screen and
+   * is keyed by column id, so any other sheet is worked out from the document.
+   */
+  const seenMemo = new Map<string, { rev: number; shown: unknown; v: Map<string, unknown[]> }>()
+  const seenColumns = (sheet: TableSheet): Map<string, unknown[]> => {
+    const shown = sheet.id === grid.showingId() ? grid.computed as Map<string, unknown[]> : undefined, had = seenMemo.get(sheet.id)
+    if (had && had.rev === store.revision && had.shown === shown) return had.v
+    const v = shown ?? columnsSeen(store.doc, sheet)
+    seenMemo.set(sheet.id, { rev: store.revision, shown, v })
+    return v
+  }
 
   // --- can this action run on the sheet in front of the reader? ---------------
   //
@@ -852,7 +865,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         name: mintSheetName(store.doc, t('{name} copy', { name: sheet.name })),
         // A calculated column stores no values — without this the copy is a
         // column of blanks under a header that promises numbers.
-        computed: sheet.id === grid.showingId() ? grid.computed : computedColumns(store.doc, sheet),
+        computed: sheet.id === grid.showingId() ? grid.computed : columnsSeen(store.doc, sheet),
         header,
       })
       addSheet(sheet.id, r.sheet, r.findings)
@@ -1122,7 +1135,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // column id and belongs to `grid.sheet`; handing it to another sheet's
       // chart charts one sheet's formulas under another's column names.
       // Cells corrected by hand, or with a formula of their own, included.
-      chartColumns(store.doc, sheet, sheet.id === shownId ? (grid.computed as Map<string, unknown[]>) : undefined),
+      seenColumns(sheet),
       {
         // THE VIEW VECTOR — the same one the footer totals read in grid.ts. A
         // sort permutes it and every total is unchanged; a filter shortens it
@@ -1340,9 +1353,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // WHOSE numbers these are, whenever they are not the sheet on screen.
       (sheet.id === shownId ? '' : ` · ${sheet.name}`)
     kindBtn.textContent = t(VIZ_KIND_LABEL[viz.kind])
-    const scene = buildScene(sheet, viz, sheet.id === shownId
-      ? (grid.computed as Map<string, unknown[]>)
-      : (computedColumns(store.doc, sheet) as Map<string, unknown[]>),
+    const scene = buildScene(sheet, viz, seenColumns(sheet),
       // THE VIEW VECTOR — the same one the footer totals and the 2D chart read.
       // Its absence is why this plot ignored the filter completely.
       store.order[sheet.id] ?? null)
@@ -1423,13 +1434,6 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     const s = store.doc.sheets.find((x) => x.id === spec.from)
     return s && s.kind === 'table' ? liveSheet(store, s) : null
   }
-  // `grid.computed` IS KEYED BY COLUMN ID AND BELONGS TO THE SHOWN SHEET — and
-  // under a pivot the grid is hidden on whatever sheet it was last on, which is
-  // only sometimes the source. Off the source, recompute the source's own.
-  const sourceComputed = (src: TableSheet): Map<string, unknown[]> =>
-    src.id === grid.showingId()
-      ? (grid.computed as Map<string, unknown[]>)
-      : (computedColumns(store.doc, src) as Map<string, unknown[]>)
   const drawPivot = (): void => {
     const ps = pivotSheet()
     if (!ps) return
@@ -1448,7 +1452,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       return
     }
     srcEl.textContent = t('from {sheet}', { sheet: src.name })
-    const computed = sourceComputed(src)
+    const computed = seenColumns(src)
     pivotDown = mountPivot(pivotBody, runPivot(src, spec, { computed }), { sheet: src, computed })
   }
   const pivotFields = {
@@ -1459,7 +1463,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       const src = pivotSource(readPivotSpec(ps)!)
       buildPivotFields({
         host, kit, sheet: ps, source: src,
-        computed: src ? sourceComputed(src) : undefined,
+        computed: src ? seenColumns(src) : undefined,
         readOnly: store.readOnly,
         // ONE PATCH PER EDIT, so a press of undo takes back exactly the field
         // that moved. `setSheet` replaces the sheet whole; its inverse is the
@@ -1609,8 +1613,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // never dirties the file.
   const dashEl = app.querySelector<HTMLElement>('.dx-dash')!
   const dash = new Dashboard({ el: dashEl, store })
-  // a CALLBACK, not a snapshot: Grid.paint REPLACES grid.computed each paint
-  dash.computed = () => grid.computed as Map<string, unknown[]>
+  // for each tile's own sheet: the shown sheet's columns once went to every tile, and
+  // two sheets can have a column of the same id
+  dash.computed = seenColumns
   app.querySelector('[data-act="dashboard"]')!.addEventListener('click', () => {
     const show = dashEl.hidden
     // The dashboard takes the centre, so a pivot that had it gives it back.
@@ -1648,7 +1653,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // Pipeline chart against Sheet 2 and play back a pairing nobody ever saw.
     chart: () => (chartSheetId === grid.showingId() ? binding : null),
     viz: () => viz,
-    computed: (id) => (id === grid.showingId() ? (grid.computed as Map<string, unknown[]>) : undefined),
+    computed: (id) => { const s = store.doc.sheets.find((x) => x.id === id); return s?.kind === 'table' ? seenColumns(liveSheet(store, s as TableSheet) as TableSheet) : undefined },
   })
 
   // ESCAPE CLOSES THE STORY PANEL (review 4.8), as it closes every other
@@ -3473,7 +3478,7 @@ async function saveXlsx(
   const r = await exportXlsx(liveDoc(store.doc, store.revision), {
     at: new Date(),
     computed: Object.fromEntries(store.doc.sheets.filter((s): s is TableSheet => s.kind === 'table')
-      .map((s) => [s.id, shown?.id === s.id ? shown.computed : computedColumns(store.doc, s)])),
+      .map((s) => [s.id, shown?.id === s.id ? shown.computed : columnsSeen(store.doc, s)])),
   })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([r.bytes as BlobPart], {

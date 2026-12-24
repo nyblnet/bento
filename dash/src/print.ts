@@ -108,7 +108,7 @@ import { hiddenSet, readFrozen } from './rowcol.ts'
 import { outlineOf, runAt } from './outline.ts'
 import { colToLetters } from './a1.ts'
 import { isErr, type Vec } from './formula.ts'
-import { computedColumns } from './links.ts'
+import { seenColumns } from './seencolumns.ts'
 import { cfNamedCols, evaluateRules, type CellStyle } from './condfmt.ts'
 import { safeColor } from './color.ts'
 import {
@@ -438,13 +438,13 @@ export function collectViews(
     if (s.kind !== 'table') continue
     const table = s as TableSheet
     if (shown && s.id === shown.id && shown.computed) { computed.set(s.id, shown.computed); continue }
-    if (!table.columns.some((c) => c.formula || c.kind)) continue
+    if (!table.columns.some((c) => c.formula || c.kind) && !Object.keys(table.cells ?? {}).length) continue
     // (from the workbook itself: a table this one links to may be cells by now)
     // Links, lookups and rollups are derived too: their stored vectors hold ids
     // or nothing. Never throws: a broken expression is an error VALUE in a cell, and a
     // printout is not the place to discover the engine can decline.
     try {
-      computed.set(s.id, computedColumns(store.doc, table))
+      computed.set(s.id, seenColumns(store.doc, table))
     } catch { /* the column prints from its stored data, which is honest */ }
   }
 

@@ -10,8 +10,8 @@
 // Everything here is pure — no store, no DOM — so the grid, the formula engine,
 // the exporters and the rigs all read links through the same answers.
 
-import type { Cell, Vec } from './formula.ts'
-import { isErr, recalc } from './formula.ts'
+import type { Cell, Fix, Vec } from './formula.ts'
+import { corrections, isErr, recalc } from './formula.ts'
 import type { Column, DashDoc, RollupAgg, TableSheet } from './model.ts'
 import { readCell, type Patch } from './store.ts'
 import { formatValue } from './format.ts'
@@ -240,18 +240,24 @@ export function materialize(t: TableSheet, vectors: Map<string, Vec>): TableShee
 }
 
 /**
- * Every computed column of `t` — formula columns AND this layer's — as the
- * grid shows them. For a consumer off the grid (a chart or pivot over a sheet
- * that is not on screen) that would otherwise read the stored nulls.
+ * Every column of `t` whose cells are not what is stored: formula columns, this layer's,
+ * and the ones with cells corrected by hand, as the grid shows them. `fix` gives what the
+ * cells with a formula of their own come to; `seenColumns` (seencolumns.ts) works those out.
  */
-export function computedColumns(doc: DashDoc, t: TableSheet): Map<string, Vec> {
+export function computedColumns(doc: DashDoc, t: TableSheet, fix?: Fix): Map<string, Vec> {
   const kinds = t.columns.some((c) => c.kind === 'link' || c.kind === 'lookup' || c.kind === 'rollup')
-  if (!kinds) return t.columns.some((c) => c.formula) ? recalc(t, doc.modified).values as Map<string, Vec> : new Map()
-  const { vectors } = derivedVectors(doc, t)
+  const vectors = kinds ? derivedVectors(doc, t).vectors : new Map<string, Vec>()
   const m = t.columns.some((c) => c.formula)
-    ? new Map(recalc(materialize(t, vectors), doc.modified).values as Map<string, Vec>)
+    ? new Map(recalc(materialize(t, vectors), doc.modified, fix).values as Map<string, Vec>)
     : new Map<string, Vec>()
   for (const [k, v] of vectors) m.set(k, v)
+  for (const [id, list] of corrections(t, fix)) {
+    const col = t.columns.find((c) => c.id === id)
+    if (!col || col.formula) continue
+    const v: Vec = m.get(id)?.slice() ?? Array.from({ length: rowsOf(t) }, (_, r) => readCell(t.data[id], r) as Cell)
+    for (const [row, x] of list) v[row] = x
+    m.set(id, v)
+  }
   return m
 }
 

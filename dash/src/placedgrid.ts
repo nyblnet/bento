@@ -205,10 +205,10 @@ export function placedReader(
   const reads = list.map((j) => {
     let memo: { v: Map<string, Vec> | undefined } | null = null
     const comp = (): Map<string, Vec> | undefined => {
-      if (!memo) memo = { v: j.table.columns.some((c) => c.formula || c.kind) ? columnsOf(j.table) : undefined }
+      if (!memo) memo = { v: j.table.columns.some((c) => c.formula || c.kind) || Object.keys(j.table.cells ?? {}).length ? columnsOf(j.table) : undefined }
       return memo.v
     }
-    return { judged: j, source: tableCellSource(j.table, comp), vectors: () => columnVectors(j.table, comp) }
+    return { judged: j, source: tableCellSource(j.table, comp, () => (col, row) => comp()?.get(col)?.[row]), vectors: () => columnVectors(j.table, comp) }
   })
   return overlaySource(empty, reads).valueAt
 }

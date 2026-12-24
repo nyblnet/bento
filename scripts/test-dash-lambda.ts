@@ -285,17 +285,16 @@ table('an EMPTY argument is the default, as in Excel', [
 ])
 
 // Excel reads an empty argument to its OLDER functions as 0 / "" / FALSE — not
-// the default — so LEFT("abc",) is "" and MID("abc",,2) is #VALUE!. dash's
-// older functions read a missing value as the default, which would be a quiet
-// wrong answer; until each is taught Excel's reading it is #VALUE! (and
-// refused at entry, and kept as Excel's value on import) — never the default.
+// the default — so LEFT("abc",) is "" and MID("abc",,2) is #VALUE!. The
+// functions people write one for read it so (`EMPTY_IS_ZERO`); in the others it
+// is #VALUE!, refused at entry and kept as Excel's value on import.
 table('an EMPTY argument to an older function is never quietly the default', [
-  ['=LEFT("abc",)', [['#VALUE!']], 'Excel: "" — dash would have said "a"'],
-  ['=RIGHT("abc",)', [['#VALUE!']], 'Excel: "" — dash would have said "c"'],
+  ['=LEFT("abc",)', [['']], 'Excel: "", no characters'],
+  ['=RIGHT("abc",)', [['']], 'Excel: "", no characters'],
   ['=MID("abc",,2)', [['#VALUE!']], 'Excel: #VALUE! (start 0)'],
   ['=FIND("b","abc",)', [['#VALUE!']], 'Excel: #VALUE! (start 0)'],
   ['=SUBSTITUTE("aaa","a","b",)', [['#VALUE!']], 'Excel: #VALUE! (instance 0)'],
-  ['=IFERROR(1/0,)', [['#VALUE!']], 'Excel: 0 — dash would have said ""'],
+  ['=IFERROR(1/0,)', [[0]], 'Excel: 0'],
   ['=SUM(1,)', [['#VALUE!']]],
   ['=LET(x,SUM(1,),x)', [['#VALUE!']], 'inside a LET too'],
 ])
@@ -308,8 +307,11 @@ console.log('\ntyped into a cell, written in a column, listed in the picker')
     ok(cellFormulaProblem(f) === null, `${f} is accepted at entry (${JSON.stringify(cellFormulaProblem(f))})`)
   }
   ok(cellFormulaProblem('=LET(x,1,x') !== null, '=LET(x,1,x is still refused — a bracket never closed')
-  for (const f of ['=LEFT("abc",)', '=INDEX(A1:C3,2,)', '=IFERROR(1/0,)', '=IFNA(NA(),)', '=LET(x,1,)']) {
-    ok(cellFormulaProblem(f) !== null, `${f} is refused at entry — Excel reads that empty argument as 0, dash would not`)
+  for (const f of ['=LEFT("abc",)', '=INDEX(A1:C3,2,)', '=IFERROR(1/0,)', '=IFNA(NA(),)', '=PMT(0.01,12,100,,1)', '=VLOOKUP(1,A1:B2,2,)']) {
+    ok(cellFormulaProblem(f) === null, `${f} is accepted at entry, and its empty argument is 0`)
+  }
+  for (const f of ['=SUM(1,)', '=MID("abc",,2)', '=LET(x,1,)']) {
+    ok(cellFormulaProblem(f) !== null, `${f} is refused at entry`)
   }
 
   // the column language is the same engine: LET per row
@@ -415,18 +417,18 @@ if (!xlfn) {
     `_xlfn.XLOOKUP keeps Excel's value and its prefixed text — dash's XLOOKUP lacks the match modes: ${JSON.stringify(at(1))}`)
   ok(at(3).f === undefined && at(3).xlsxF === '=_xlfn.XLOOKUP(2.5,A2:A3,B2:B3,,-1)',
     `XLOOKUP(…,,-1) (next smaller match) is not replaced by dash's #N/A: ${JSON.stringify(at(3))}`)
-  ok(at(4).f === undefined && at(4).xlsxF === '=VLOOKUP(2,A2:B3,2,)',
-    `VLOOKUP(…,2,) — an empty argument Excel reads as FALSE — keeps Excel's value: ${JSON.stringify(at(4))}`)
+  ok(at(4).f === '=VLOOKUP(2,A1:B2,2,)',
+    `VLOOKUP(…,2,) — an empty argument, read as FALSE — is live: ${JSON.stringify(at(4))}`)
   ok(at(5).f === '=TEXTBEFORE("a-b","-")&TAKE(B1:B2,-1)',
     `a function dash computes as Excel does still imports live, prefixes off: ${JSON.stringify(at(5))}`)
   const nl = imported.findings.find((x: { code: string }) => x.code === 'formula-not-live') as { message: string } | undefined
-  ok(!!nl && /^4 formulas/.test(nl.message), `and the import says 4 formulas stayed as Excel's values: ${nl?.message}`)
+  ok(!!nl && /^3 formulas/.test(nl.message), `and the import says 3 formulas stayed as Excel's values: ${nl?.message}`)
   const { liveFormula } = await import('../dash/src/xlsx.ts')
   const lx = liveFormula('_xlfn.XLOOKUP(2,A2:A3,B2:B3)')
   ok(!lx.ok && 'inexact' in lx && lx.inexact === 'XLOOKUP',
     `and names XLOOKUP as one dash has but not exactly — not as a function dash lacks: ${JSON.stringify(lx)}`)
-  const le = liveFormula('VLOOKUP(2,A2:B3,2,)')
-  ok(!le.ok && 'inexact' in le && le.inexact === 'VLOOKUP', `likewise VLOOKUP given an empty argument: ${JSON.stringify(le)}`)
+  const le = liveFormula('MID(A1,,2)')
+  ok(!le.ok && 'inexact' in le && le.inexact === 'MID', `likewise MID given an empty argument: ${JSON.stringify(le)}`)
   ok(at(2).f === undefined && typeof at(2).xlsxF === 'string' && (at(2).xlsxF as string).includes('_xlfn.GROUPBY'),
     `a function dash lacks keeps Excel's number and its prefixed text: ${JSON.stringify(at(2))}`)
 

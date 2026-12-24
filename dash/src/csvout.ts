@@ -16,7 +16,7 @@
 const TRIGGER = /^[=+\-@\t\r]/
 
 import { isErr } from './formula.ts'
-import { computedColumns } from './links.ts'
+import { seenColumns } from './seencolumns.ts'
 import type { DashDoc, TableSheet } from './model.ts'
 import { readCell } from './store.ts'
 
@@ -34,7 +34,7 @@ export function csvField(v: unknown): string {
  */
 export function csvOf(doc: DashDoc, sheet: TableSheet): string {
   const n = sheet.rids.reduce((a, [, c]) => a + c, 0)
-  const computed = computedColumns(doc, sheet)
+  const computed = seenColumns(doc, sheet)
   const lines = [sheet.columns.map((c) => csvField(c.name)).join(',')]
   for (let i = 0; i < n; i++) {
     lines.push(sheet.columns.map((c) => {

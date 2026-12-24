@@ -19449,3 +19449,26 @@ Guarded by `scripts/test-share-opt-in.ts` and `scripts/test-share-opt-in-browser
   the file (`xl`), and go back out as they were.
 - **The engine's gaps.** `kernel/src/charts.ts` draws a missing point of a line at zero. dash repairs its own drawing
   (`mountPlot`, chart.ts); slides has the same fault and is not touched here.
+
+## 2026-12-24 — dash formulas answer as Excel does
+
+The owner's instruction: where dash and Excel differ, or Google Sheets and Excel do, follow Excel. Every function is held to
+Microsoft's own examples by `scripts/test-dash-excel-docs.ts`, which names the page on each row and lists, with reasons, the
+few answers that differ on purpose. The rules for a value (order, equality, rounding, criteria, a date's number) are in one
+module, `dash/src/xlrules.ts`. Reversed by this:
+
+- **2026-10-20 and 2026-11-07, dates in arithmetic.** A date is still stored as its text. To a formula it is now also Excel's
+  day number: `date × n`, `n − date`, `date + date`, `VALUE("2026-03-04")` and `TEXT(46085, "dd mmm yyyy")` answer, and a date
+  counts in COUNT, MAX and AVERAGE (an average of dates is a date). ISNUMBER of a date is TRUE.
+- **Times past midnight are not wrapped.** `20:00 + 10:00` was 06:00 and is 1.25 days. A typed formula that adds up times gets
+  the format `[h]:mm`, once, as Excel gives one; the value stays a number.
+- **VLOOKUP, HLOOKUP and MATCH look for the nearest value when not told otherwise**, Excel's default. Over a list that is not in
+  order, where Excel answers with a wrong row, dash says `#N/A` and why.
+- **A miss in FIND and SEARCH is `#VALUE!`**, not `#N/A`. A bare TRUE is 0 in SUMPRODUCT. `^` goes left to right.
+- **A type is a type:** `1="1"` is FALSE, and every number comes before every text.
+- **A formula read only in part is an error.** What was left over used to be ignored: `A2:INDEX(…)` answered for `A2`.
+
+**A dataset cell corrected by hand, or with its own formula, is the number everything uses** (`dash/src/seencolumns.ts`).
+Such a cell is kept beside its column, and calculated columns, the footer, sorting, filtering, pivots, stories, CSV, print and
+queries read the column. Whatever reads one now asks `seenColumns`. Where such a cell and a calculated column depend on each
+other, the workbook is worked out again until it settles, and says `#CYCLE!` if it does not.

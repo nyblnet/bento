@@ -19,7 +19,7 @@ import { flattenToSpreadsheet, promoteRange, type CellBox, type PromoteFinding, 
 import { answersByRow, isErr } from './formula.ts'
 import { placedReader } from './placedgrid.ts'
 import { optionsIn } from './kinds.ts'
-import { computedColumns } from './links.ts'
+import { seenColumns } from './seencolumns.ts'
 import { applyPatch, readCell, type Patch } from './store.ts'
 import { planUnmerge } from './merge.ts'
 import { mapStructured } from './a1.ts'
@@ -323,7 +323,7 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
   }
 
   // 2. The table's own cells, flattened, then moved to the anchor.
-  const computed = table.columns.some((c) => c.formula || c.kind) ? computedColumns(doc, table) : undefined
+  const computed = table.columns.some((c) => c.formula || c.kind) || Object.keys(table.cells ?? {}).length ? seenColumns(doc, table) : undefined
   const flat = flattenToSpreadsheet(table, { sheetId: hostId, name: hostName, computed, header: true })
   const cells: Record<string, CanvasCell> = {}
   for (const [k, cell] of Object.entries(flat.sheet.cells)) {
@@ -405,7 +405,7 @@ export function flattenPlaced(doc: DashDoc): { doc: DashDoc; names: string[] } {
     // THE CELLS HOLD WHAT THE GRID SHOWS, read from the workbook as it is. Not
     // formulas made from the table's: a table it links to may be gone from
     // `out` already, and a cell overridden by hand shows its stored value.
-    const shown = placedReader([placed], doc.modified, (t) => computedColumns(doc, t))
+    const shown = placedReader([placed], doc.modified, (t) => seenColumns(doc, t))
     const { r0, c0, r1, c1 } = placed.rect
     for (const p of r.patches) {
       if (p.op !== 'setCanvasCells' || p.sheet !== placed.at.on) continue

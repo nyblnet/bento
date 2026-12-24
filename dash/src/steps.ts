@@ -65,8 +65,8 @@ import type {
 import { readCell } from './store.ts'
 import { compare, isBlank } from './filter.ts'
 import { planSplit, type SplitSpec } from './tocolumns.ts'
-import { dependencies, evaluate, isErr, recalc, type Cell, type EvalCtx, type Vec } from './formula.ts'
-import { computedColumns } from './links.ts'
+import { dependencies, evaluate, hasOwnFormulas, isErr, recalc, type Cell, type EvalCtx, type Vec } from './formula.ts'
+import { seenColumns } from './seencolumns.ts'
 
 // --- what a step run reports --------------------------------------------------
 //
@@ -289,6 +289,7 @@ export function sourceOf(sheet: TableSheet, doc?: DashDoc): Source {
     return ridRow.get(rid) ?? -1
   }
 
+  const own = !!doc && hasOwnFormulas(sheet)
   const applyOverrides = (colId: string, out: Vec): void => {
     const cells = sheet.cells
     if (!cells) return
@@ -316,9 +317,9 @@ export function sourceOf(sheet: TableSheet, doc?: DashDoc): Source {
       // Links, lookups and rollups live in other sheets: with the workbook in
       // hand a query reads the names and totals the grid shows, not record ids.
       const linked = !!doc && (col.kind === 'link' || col.kind === 'lookup' || col.kind === 'rollup')
-      if (col.formula || linked) {
-        if (!computed) computed = doc && sheet.columns.some((c) => c.kind) ? computedColumns(doc, sheet) : recalc(sheet, undefined).values
-        out = computed.get(colId) ?? new Array<Cell>(n).fill(null)
+      if (col.formula || linked || own) {
+        if (!computed) computed = doc && (own || sheet.columns.some((c) => c.kind)) ? seenColumns(doc, sheet) : recalc(sheet, undefined).values
+        out = computed.get(colId)?.slice() ?? (col.formula || linked ? new Array<Cell>(n).fill(null) : Array.from({ length: n }, (_, i) => readCell(sheet.data[colId], i) as Cell))
       } else {
         const d: ColumnData | undefined = sheet.data[colId]
         // `pack` is an opaque archive encoding and `readCell` answers null for
@@ -332,7 +333,7 @@ export function sourceOf(sheet: TableSheet, doc?: DashDoc): Source {
         out = new Array<Cell>(n)
         for (let i = 0; i < n; i++) out[i] = readCell(d, i) as Cell
       }
-      applyOverrides(colId, out)
+      if (!own) applyOverrides(colId, out)
       stats.sourceCells += n
       cache.set(colId, out)
       return out

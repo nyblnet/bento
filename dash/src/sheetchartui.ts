@@ -12,7 +12,8 @@ import { asColumns, boxRef, boxesOf, chartsOn, dataOf, DEFAULT_SIZE, dropChart, 
 import { chartHeading, mountPlot, optionFor, renderChart, type ChartBinding } from './chart.ts'
 import { buildChartEditor } from './chartedit.ts'
 import { titleOf } from './sheetcharttitle.ts'
-import { chartColumns, workbookReader, type SheetRead } from './sheetchartread.ts'
+import { seenColumns } from './seencolumns.ts'
+import { workbookReader, type SheetRead } from './sheetchartread.ts'
 import { currentRegion, type CanvasView } from './promote.ts'
 import { placedOn } from './placement.ts'
 import { normalize } from './select.ts'
@@ -140,7 +141,7 @@ export class SheetCharts {
 
     if (isTableData(ch.data)) {
       const id = ch.data.table, tb = this.host.store.doc.sheets.find((x): x is TableSheet => x.id === id && x.kind === 'table')
-      const comp = tb && chartColumns(this.host.store.doc, tb, undefined, read)
+      const comp = tb && seenColumns(this.host.store.doc, tb)
       const bind = { ...ch.look, x: String(ch.look.x ?? ''), series: Array.isArray(ch.look.series) ? ch.look.series.filter((x) => typeof x === 'string') : [] } as ChartBinding
       const title = typeof bind.title === 'string' ? bind.title : tb ? chartHeading(tb, bind) : ''
       const key = JSON.stringify(['t', bind, ch.at.w, ch.at.h, tb ? [tb.data, tb.columns, tb.cells, tb.rids] : null, comp ? [...comp] : null])

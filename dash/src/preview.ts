@@ -201,8 +201,8 @@ function computeFormulas(doc: DashDoc, sheet: TableSheet): Map<string, Vec> | nu
 }
 
 /**
- * One cell, in the grid's own precedence order (grid.ts `valueAt`): a computed
- * column beats a hand override, which beats the stored value. Per-cell formulas
+ * One cell, in the grid's own precedence order (grid.ts `valueAt`): a hand
+ * override beats a computed column, which beats the stored value. Per-cell formulas
  * (`cells["<col>:<rid>"].f`) are deliberately NOT evaluated — they need the
  * whole cell-formula graph, and an unevaluated one draws blank, which is the
  * honest answer under rule (1).
@@ -210,10 +210,10 @@ function computeFormulas(doc: DashDoc, sheet: TableSheet): Map<string, Vec> | nu
 function cellValue(
   sheet: TableSheet, col: Column, rid: number, row: number, computed: Map<string, Vec> | null,
 ): unknown {
-  const comp = computed?.get(col.id)
-  if (comp) return comp[row] ?? null
   const over = sheet.cells?.[`${col.id}:${rid}`]
   if (over && 'v' in over) return over.v
+  const comp = computed?.get(col.id)
+  if (comp) return comp[row] ?? null
   return readCell(sheet.data[col.id], row)
 }
 

@@ -240,8 +240,8 @@ console.log('what a second look found')
 {
   const T = (x: any = {}): any => ({ id: 't', name: 'Data', kind: 'table', rids: [[1, 3]], nextRid: 4, steps: [], columns: [{ id: 'a', name: 'A', type: 'text' }, { id: 'b', name: 'B', type: 'number' }], data: { a: { enc: 'raw', v: ['x', 'y', 'z'] }, b: { enc: 'raw', v: [1, 2, 3] } }, ...x })
   const put = (s: any, look: any, data: any) => Object.assign(s, C.putChart(s.id, 'q', { look, data, at: { r: 8, c: 1, dx: 0, dy: 0, w: 300, h: 200 } }).props)
-  const { chartColumns } = await import('../dash/src/sheetchartread.ts') as any, { computedColumns } = await import('../dash/src/links.ts') as any
-  const cols = chartColumns ?? computedColumns
+  const { seenColumns } = await import('../dash/src/seencolumns.ts').catch(() => ({})) as any, { computedColumns } = await import('../dash/src/links.ts') as any
+  const cols = seenColumns ?? computedColumns
   // a cell of a dataset corrected by hand, and one with a formula of its own
   const t = T({ rids: [[5, 2], [1, 1]], cells: { 'b:6': { v: 99 }, 'b:1': { f: '=B1*50' } } }), s1 = sheetOf([['r']]), d = docOf(t, s1), whole = { on: 't', cats: 'A1:A3', series: [{ id: 's1', values: 'B1:B3' }] }
   const c = C.asColumns(t, whole, { kind: 'bar' })

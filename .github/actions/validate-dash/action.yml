@@ -320,6 +320,18 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-sheetchart.ts
 
+    - name: bento/dash every function answers as Excel does
+      # Microsoft's own worked examples, laid out as their pages say, and what the
+      # pages say in words; each row names its page. Differences are listed, with why.
+      shell: bento-step {0}
+      run: node scripts/test-dash-excel-docs.ts
+
+    - name: bento/dash a corrected dataset cell is the number everything uses
+      # Calculated columns, pivots, stories, CSV and queries went on using the
+      # number that had been typed over.
+      shell: bento-step {0}
+      run: node scripts/test-dash-corrected.ts
+
     - name: bento/dash work restored after a crash reaches the others
       # Whole windows against the real relay code: a window crashes, its file is
       # opened again and its backup restored, before or after joining. Everybody

@@ -200,9 +200,9 @@ console.log('\n4. text in arithmetic — Excel\'s rule (formula.ts, above `num`)
   num('="(5)"*1', -5)
   num('="1,234"+0', 1234)
   // a canonical date string is a DATE to arithmetic since date values (rig:
-  // test-dash-dates.ts) — `+` adds days, `*` still refuses (A4 above)
+  // test-dash-dates.ts) — `+` adds days, `*` takes its day number
   { const got = ev('="2026-03-04"+1'); ok(got === '2026-03-05', `="2026-03-04"+1 is the next day   (got ${String(got)})`) }
-  err('="2026-03-04"*1', '#VALUE!')
+  num('="2026-03-04"*1', 46085)  // Excel's day number
   err('="12abc"*1', '#VALUE!')       // never the digits that happened to be in it
   // postfix percent in a formula
   num('=10*15%', 1.5)
@@ -257,7 +257,6 @@ console.log('\n6. a formula that does not parse is refused at entry (finding 3.4
     // (`=SEQUENCE(3,,5)` is 5, 6, 7); to the older functions Excel reads it as
     // 0, not the default, so it is still refused there — test-dash-lambda.ts.
     ['=SUM(1,)', /“\)” cannot go there/],
-    ['=LEFT("abc",)', /“\)” cannot go there/],
     ['=SUM(1,', /ends after “,”|never closed/],
     ['=A1:', /“:” cannot go there/],
     ['=A1)', /“\)” cannot go there/],

@@ -23,7 +23,9 @@ import { chartsOn, shiftCharts } from './sheetchart.ts'
 import { formatValue, codeColor, alignFor, TYPE_LABEL, AGG_SHORT } from './format.ts'
 import { liveSheet, isDerived } from './derived.ts'
 import { computedColumns } from './links.ts'
-import { isTemporal } from './datetime.ts'
+import { fixFrom, linkedColumns, seenColumns } from './seencolumns.ts'
+import { workbookReader } from './sheetchartread.ts'
+import { isTemporal, readTemporal } from './datetime.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnType, Sheet, TableSheet } from './model.ts'
 import { appearanceCss } from './cellfmt.ts'
 import { colW } from './model.ts'
@@ -54,7 +56,7 @@ import { autoSumRange, dateStamp, fillHandleReach, timeStamp } from './excelkeys
 import { readEntryNumber } from './import.ts'
 import { derivedFor, withDerived, decorateKinds, kindEdit, kindName, parseDuration, formatDuration } from './fieldkinds.ts'
 import { viewerDecimal } from './format.ts'
-import { cellFormulaProblem } from './cellformula.ts'
+import { cellFormulaProblem, formulaGivesTime } from './cellformula.ts'
 import { openLink, safeLink } from './hyperlink.ts'
 import { drawSparkline, sparkKey, type SparkSpec } from './sparkline.ts'
 import {
@@ -1499,8 +1501,11 @@ export class Grid {
     // `own` hands back this sheet's already-computed columns so a calculated
     // column is not evaluated twice.
     this.cellValues = this.hasCellFormulas()
-      ? recalcSheetCells(this.store.doc, s.id, (tb) => (tb.id === s.id ? this.computed : undefined)).values
+      ? recalcSheetCells(this.store.doc, s.id, (tb, fix) => (tb.id === s.id && !fix ? this.computed : linkedColumns(this.store.doc)(tb, fix))).values
       : EMPTY_CELLS
+    // …and the columns again, with those and with the cells corrected by hand: the footer,
+    // sorting, filtering and every chart read them from here.
+    if (s.cells && Object.keys(s.cells).length) this.computed = computedColumns(this.store.doc, s, fixFrom(s, this.cellValues))
 
     // Conditional formats are evaluated over the WHOLE column, not the painted
     // window: a colour scale needs the real min and max, and top-N needs every
@@ -1561,9 +1566,10 @@ export class Grid {
           const over = s.cells?.[`${c.id}:${rid}`]
           const comp = this.computed.get(c.id)
           const fv = this.cellFormulaValue(r, c.id)
+          // (the order of `valueAt`, which copies, totals and formulas go by)
           const v = fv !== undefined ? fv
-            : comp ? comp[r]
-              : over && 'v' in over ? over.v
+            : over && 'v' in over ? over.v
+              : comp ? comp[r]
                 : readCell(s.data[c.id], r)
           const note = over?.note ? ' dg-noted' : ''
           const bad = isErr(v) ? ' dg-err' : ''
@@ -1616,7 +1622,7 @@ export class Grid {
           // A Yes/No column draws a checkbox: the dataset's own boolean type,
           // the same face a spreadsheet's Insert ▸ Checkbox gives a cell.
           const face = this.cellFace(c.type === 'bool' && !isErr(v) ? checkState(v) : null,
-            fv !== undefined || !!comp || overOwnsValue(over), rule ?? null, v, esc(shown))
+            fv !== undefined || c.formula !== undefined || (c.kind !== undefined && !!comp) || overOwnsValue(over), rule ?? null, v, esc(shown))
           return `<div class="dg-cell${note}${bad}${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${fz.cls}${dvCls}"${dvTitle} ` +
             `role="gridcell" aria-colindex="${ariaColIndex(ci)}" aria-selected="${inSel}" ` +
             // THE ROVING TABINDEX. Exactly one cell in the grid is in the tab
@@ -2080,7 +2086,7 @@ export class Grid {
         const why = formulaRefusal(text.trim())
         if (why !== null) return why
       }
-      const next = canvasCellEdit(had, text)
+      const next = this.typedCell(had, text)
       if (next !== null || had !== undefined) this.writeCanvas({ [key]: next })
       return null
     }
@@ -2482,7 +2488,7 @@ export class Grid {
           const key = canvasKey(r, c)
           const src = formula && !isTextFormat(cv.cells[key]?.format)
             ? translateCellFormula(text.trim(), r - cur.row, c - cur.col) : text
-          const next = canvasCellEdit(cv.cells[key], src)
+          const next = this.typedCell(cv.cells[key], src)
           if (next !== null || cv.cells[key] !== undefined || this.placedAt(r, c)) cells[key] = next
         }
       }
@@ -2868,11 +2874,20 @@ export class Grid {
     const cells = (b.bottom - b.top + 1) * (b.right - b.left + 1)
     if (cells > SUMMARY_MAX) return `Cells ${fmtNum(cells)}`
     const nums: number[] = []
+    // times of day, and numbers their cell shows as hours, add up to hours
+    let times = 0
+    const shows = (r: number, c: number): string | undefined => (this.canvas ? this.canvas.cells[canvasKey(r, c)] : cols(this.sheet)[c])?.format
     for (let r = b.top; r <= b.bottom; r++) {
       for (let cc = b.left; cc <= b.right; cc++) {
         const x = this.valueAt(r, cc)
-        if (typeof x === 'number' && Number.isFinite(x)) nums.push(x)
+        if (typeof x === 'number' && Number.isFinite(x)) { nums.push(x); if (/^\[h+\]/i.test(shows(r, cc) ?? '')) times++; continue }
+        const tm = typeof x === 'string' ? readTemporal(x) : null
+        if (tm?.kind === 'time') { nums.push(tm.days); times++ }
       }
+    }
+    if (times && times === nums.length) {
+      const all = nums.reduce((a, x) => a + x, 0), hours = (n: number): string => canvasShown({ format: '[h]:mm' }, n)
+      return `Sum ${hours(all)}  ·  Avg ${hours(all / nums.length)}  ·  Count ${nums.length}  ·  Cells ${cells}`
     }
     return nums.length
       ? `Sum ${fmtNum(nums.reduce((a, x) => a + x, 0))}  ·  Avg ${fmtNum(nums.reduce((a, x) => a + x, 0) / nums.length)}  ·  Count ${nums.length}  ·  Cells ${cells}`
@@ -3306,8 +3321,7 @@ export class Grid {
     // 100-row spill would otherwise paint 40 rows and stop, with no sign
     // that the rest of the answer exists.
     const rc = canvasHasFormulas(s)
-      ? recalcWorkbook(workbookSources(this.store.doc, (tb) => // rollups and links have no formula for the engine to run
-        tb.columns.some((c) => c.kind) ? computedColumns(this.store.doc, tb) : undefined), this.store.doc.modified).get(s.id)
+      ? recalcWorkbook(workbookSources(this.store.doc, linkedColumns(this.store.doc)), this.store.doc.modified).get(s.id)
       : undefined
     this.cellValues = rc?.values ?? EMPTY_CELLS
     this.cellLinks = rc?.links ?? EMPTY_LINKS
@@ -3322,7 +3336,7 @@ export class Grid {
     // A PLACED TABLE is part of the used range: a 100k-row table on a grid
     // with three cells of its own still scrolls to its last row.
     this.placed = placedList(this.store.doc, s.id)
-    this.placedVal = this.placed.length ? placedReader(this.placed, this.store.doc.modified, (tb) => computedColumns(this.store.doc, tb)) : null
+    this.placedVal = this.placed.length ? placedReader(this.placed, this.store.doc.modified, (tb) => seenColumns(this.store.doc, tb)) : null
     const pt = placedExtent(this.placed)
     this.cvUsed = {
       rows: Math.max(used.rows, sp.rows, mr, pt.rows), cols: Math.max(used.cols, sp.cols, mc, pt.cols),
@@ -4316,6 +4330,20 @@ export class Grid {
     return routeCanvasPatches(this.placed, s.id, list, how, coerceForColumn).patches
   }
 
+  /** What typing `text` in a cell stores. A formula that adds up times is shown in hours,
+   *  as in Excel: its answer is a part of a day, and 0.35 says 8:24 to nobody. */
+  private typedCell(had: CanvasCell | undefined, text: string): CanvasCell | null {
+    const next = canvasCellEdit(had, text), cv = this.canvas
+    if (!next?.f || next.format || !cv) return next
+    const doc = this.store.doc, read = workbookReader(doc, { id: cv.id, value: (r, c) => this.cellValue(r, c) })
+    const on = (name: string | undefined) => read(name === undefined ? cv.id : doc.sheets.find((s) => s.name.toLowerCase() === name.toLowerCase())?.id ?? '')
+    const time = formulaGivesTime(next.f, (r) => { const q = on(r.sheet); return { v: q?.rd.value(r.row, r.col), format: q?.rd.cell(r.row, r.col)?.format } }, {
+      has: (n) => !!on(n),
+      clip: (r, n) => { const u = on(n)?.used; return u && r.from.row < u.rows && r.from.col < u.cols ? { from: r.from, to: { ...r.to, row: Math.min(r.to.row, u.rows - 1), col: Math.min(r.to.col, u.cols - 1) } } : null },
+    })
+    return time ? { ...next, format: '[h]:mm' } : next
+  }
+
   /** Write cells into a canvas sheet. One patch, one undo step. */
   private writeCanvas(cells: Record<string, CanvasCell | null>, run?: string): void {
     const s = this.canvas
@@ -4486,7 +4514,7 @@ export class Grid {
       cell.onblur = null
       if (write) {
         const live = this.canvas
-        const next = canvasCellEdit(live?.cells[key], text)
+        const next = this.typedCell(live?.cells[key], text)
         // Nothing to say: typing nothing into a cell that holds nothing must
         // not write a key — that is the sparseness promise, and the one place
         // the frontier could start costing bytes.
@@ -4732,7 +4760,7 @@ export class Grid {
   private dsToggleable(row: number, ci: number): boolean {
     const s = this.sheet
     const colm = cols(s)[ci]
-    if (!colm || colm.type !== 'bool' || colm.formula !== undefined || this.computed.has(colm.id)) return false
+    if (!colm || colm.type !== 'bool' || colm.formula !== undefined || (colm.kind !== undefined && this.computed.has(colm.id))) return false
     const rid = ridAt(this.store, s, row)
     if (rid < 0) return false
     if (overOwnsValue(s.cells?.[`${colm.id}:${rid}`])) return false
@@ -4774,7 +4802,7 @@ export class Grid {
         current: this.cvValueAt(pos.row, pos.col),
         onPick: (v) => {
           const had = this.canvas?.cells[key!]
-          const next = canvasCellEdit(had, v)
+          const next = this.typedCell(had, v)
           if (next !== null || had !== undefined) this.writeCanvas({ [key!]: next })
           back()
         },

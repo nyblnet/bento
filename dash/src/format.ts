@@ -123,7 +123,10 @@ function engineOpts(): NumfmtOpts {
 export function shownCode(v: unknown, fmt: unknown): Shown | null {
   if (typeof fmt !== 'string' || !fmt || !codePrints(fmt)) return null
   if (typeof v === 'number') {
-    if (!Number.isFinite(v) || datePartFor(fmt, v) === 'calendar') return null
+    if (!Number.isFinite(v)) return null
+    // less than no time: -1:30 (Excel, which fills the cell with #, cannot say it)
+    if (v < 0 && /^\[[hms]+\]/i.test(fmt)) { const s = shownCode(-v, fmt); return s && { ...s, text: `-${s.text}` } }
+    if (datePartFor(fmt, v) === 'calendar') return null
     return formatCode(v, fmt, engineOpts())
   }
   if (typeof v !== 'string') return null

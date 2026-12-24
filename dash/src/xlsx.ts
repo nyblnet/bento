@@ -71,7 +71,7 @@ import {
 } from './cellformula.ts'
 import { emptyArgumentTo, FUNCTIONS } from './formula.ts'
 import { boundNames, fromXlsxFormula, toXlsxFormula, XLFN_LIVE } from './xlfn.ts'
-import { computedColumns } from './links.ts'
+import { seenColumns } from './seencolumns.ts'
 import { flattenPlaced } from './tableize.ts'
 import { outlineOf } from './outline.ts'
 import { hasProtection } from './protect.ts'
@@ -3054,7 +3054,7 @@ export async function exportXlsx(
   // ids or nothing, which is not what the reader sees or what Excel can use.
   const derived = doc.sheets.filter((x): x is TableSheet => x.kind === 'table' && !opts.computed?.[x.id]
     && x.columns.some((c) => c.kind === 'link' || c.kind === 'lookup' || c.kind === 'rollup'))
-  if (derived.length) opts = { ...opts, computed: { ...opts.computed, ...Object.fromEntries(derived.map((x) => [x.id, computedColumns(doc, x)])) } }
+  if (derived.length) opts = { ...opts, computed: { ...opts.computed, ...Object.fromEntries(derived.map((x) => [x.id, seenColumns(doc, x)])) } }
   const findings: XlsxFinding[] = []
   // A table placed on a spreadsheet goes out where it sits, as cells: written
   // as a sheet of its own, the formulas around it summed blanks.
@@ -3340,7 +3340,7 @@ function writeSheet(
         // means the first thing every consumer does is replace it. Emitting it
         // is what lets an xlsx → dash round trip keep a formula column's TYPE
         // instead of reading a column of empty cells as text.
-        const cached = over && 'v' in over ? over.v : readCell(sheet.data[col.id], r)
+        const cached = over && 'v' in over ? over.v : computed?.has(col.id) ? computed.get(col.id)![r] : readCell(sheet.data[col.id], r)
         // SPARKLINE is Sheets', not Excel's: the text goes out as written so
         // nothing is lost, with NO cached value (a sparkline's value is blank,
         // and a stale number under it would be a lie), and a finding says so.

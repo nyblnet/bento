@@ -259,7 +259,7 @@ ok(ev('TEXT(-1234.5, "$#,##0.00")') === '-$1,234.50', 'TEXT() puts the minus bef
 ok(ev('TEXT(5, "@")') === '5', 'TEXT(5, "@") is "5"')
 ok(ev('TEXT("2026-03-04", "dddd")') === 'Wednesday', 'a dash date under a date code prints through the engine')
 const serial = ev('TEXT(46085, "dd/mm/yyyy")')
-ok(isErr(serial), 'a NUMBER under a calendar code is still refused — dash keeps no serial (datetime.ts)')
+ok(serial === '04/03/2026', 'a NUMBER under a calendar code is the day Excel counts by it')
 
 const col = { type: 'number' as const, format: '#,##0.00;[Red](#,##0.00);"–"' }
 ok(formatValue(-1234.5, col) === '(1,234.50)', 'a column formatted with sections prints the negative section')

@@ -31,6 +31,18 @@ The version that came out of watching somebody use 0.2.0.
   view-only copy for somebody else included. Undo still brings it back. The file
   of a shared workbook is the exception: what lets copies combine includes text
   that was deleted. A view-only or reading copy never has it.
+- **Formulas give Excel's answers.** Every function is checked against
+  Microsoft's own examples. Results that change: MOD with a negative, `^` twice
+  in a row, ROUND, ROUNDUP and ROUNDDOWN of negatives, FLOOR and CEILING with a
+  multiple, `*` and `?` and `<>` in COUNTIF and its family, SUBSTITUTE with an
+  occurrence, PROPER, IF and AND over an error, IRR with a guess, CORREL with
+  gaps, XLOOKUP's match modes, and VLOOKUP and MATCH without their last
+  argument, which now find the nearest value as Excel does.
+- **Times add up.** `=SUM()` over times was 0. It is hours, shown as hours, and
+  30 hours is 30:00 and not 6:00. Dates count in COUNT, MAX and AVERAGE.
+- **A dataset cell you correct is the one that counts.** Calculated columns, the
+  totals, sorting, pivots, stories, CSV and print used the number you had
+  replaced.
 - **Charts straight from a spreadsheet's cells.** Select cells, or one cell in a
   block, and press Chart: the chart sits on the sheet, beside the numbers. The
   panel says which row and column it took for names, and you can change that,

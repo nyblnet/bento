@@ -46,7 +46,9 @@
 // trips it, and `scripts/test-dash-computedtype.ts` asserts that rather than
 // assuming it.
 
-import { dependencies, isErr, recalc } from './formula.ts'
+import { dependencies, givesTime, isErr, recalc } from './formula.ts'
+import { readTemporal } from './datetime.ts'
+import { readCell } from './store.ts'
 import { inferColumn } from './import.ts'
 import type { Column, ColumnType, TableSheet } from './model.ts'
 
@@ -127,7 +129,19 @@ export function inferComputedType(
     // throw over one, or the Add-column button dies mid-click.
     return { type: 'text', why: 'nothing', judged: 0 }
   }
-  return carryMoney(sheet, expr, judgeComputed(values))
+  const judged = carryMoney(sheet, expr, judgeComputed(values))
+  if (judged.type !== 'number' || judged.carry) return judged
+  // …and hours worked out from two times are shown as hours
+  const isTime = (name: string): boolean => {
+    const c = sheet.columns.find((x) => x.id.toLowerCase() === name.toLowerCase() || x.name.toLowerCase() === name.toLowerCase())
+    if (!c) return false
+    if (/^\[h+\]/i.test(c.format ?? '')) return true
+    const n = sheet.rids.reduce((k, [, x]) => k + x, 0)
+    let yes = 0
+    for (let r = 0; r < Math.min(n, 2000); r++) { const v = readCell(sheet.data[c.id], r); if (v == null || v === '') continue; if (readTemporal(v)?.kind !== 'time') return false; yes++ }
+    return yes > 0
+  }
+  return givesTime(expr, isTime) ? { ...judged, carry: { format: '[h]:mm' } } : judged
 }
 
 /**

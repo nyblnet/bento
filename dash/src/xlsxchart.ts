@@ -15,7 +15,8 @@ import { safeColor } from './color.ts'
 import { placementOf } from './placement.ts'
 import type { CanvasSheet, DashDoc, Sheet, TableSheet } from './model.ts'
 import { asColumns, boxesOf, boxRef, LAST_ROW, chartsOn, isTableData, putChart, DEFAULT_SIZE, type CellsData, type ChartAt, type ChartLook, type SheetChart, type SeriesRef } from './sheetchart.ts'
-import { chartColumns, workbookReader } from './sheetchartread.ts'
+import { seenColumns } from './seencolumns.ts'
+import { workbookReader } from './sheetchartread.ts'
 import { attr, element, elements, escapeXml, relTargets, resolvePart, unescapeXml } from './xlsx.ts'
 import { t } from './i18n.ts'
 
@@ -327,7 +328,7 @@ function chartXml(doc: DashDoc, sheet: CanvasSheet, ch: SheetChart, nameOf: (id:
     const id = ch.data.table, tb = doc.sheets.find((x): x is TableSheet => x.id === id && x.kind === 'table')
     if (!tb || !Array.isArray(ch.look.series)) return null
     bind = ch.look as ChartBinding
-    const comp = chartColumns(doc, tb), p = placementOf(tb)
+    const comp = seenColumns(doc, tb), p = placementOf(tb)
     const option = optionFor(tb, { ...bind, allowLine: true, kind: 'bar', variant: undefined, series: bind.series.filter((x) => tb.columns.some((q) => q.id === x)) }, comp)
     const cats = (option.xAxis as { data: string[] }).data, rows = tb.rids.reduce((n, [, k]) => n + k, 0)
     // summed by its labels, or a table that is not on this sheet: the numbers themselves

@@ -45,7 +45,7 @@ import {
 } from './cellformula.ts'
 import { viewerDecimal } from './format.ts'
 import { readEntryNumber } from './import.ts'
-import { isErr, type Cell, type Vec } from './formula.ts'
+import { isErr, type Cell, type Fix, type Vec } from './formula.ts'
 import { computedColumns } from './links.ts'
 import { placedHit, placedList } from './placedgrid.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, TableSheet } from './model.ts'
@@ -333,7 +333,8 @@ export function goalEvaluator(
   // A dataset's column formulas read only its own columns, so nothing the
   // search changes can reach them: computed ONCE, not per candidate.
   const memo = new Map<string, Map<string, Vec> | undefined>()
-  const computed = (tb: TableSheet): Map<string, Vec> | undefined => {
+  const computed = (tb: TableSheet, fix?: Fix): Map<string, Vec> | undefined => {
+    if (fix) return computedColumns(doc, tb, fix)
     if (!memo.has(tb.id)) {
       memo.set(tb.id, tb.columns.some((c) => c.formula || c.kind) ? computedColumns(doc, tb) : undefined)
     }

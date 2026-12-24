@@ -57,8 +57,8 @@
 // rows together, and that is a wrong number that looks like a right one.
 
 import {
-  evaluate, isErr, recalc, spillError, syntaxProblem, vecShape, FormulaError,
-  type Cell, type Shaped, type SyntaxProblem, type Vec,
+  corrections, dependencies, evaluate, givesTime, hasOwnFormulas, isErr, recalc, spillError, syntaxProblem, vecShape, FormulaError,
+  type Cell, type Fix, type Shaped, type SyntaxProblem, type Vec,
 } from './formula.ts'
 import {
   expandRange, formatRef, isNameLike, mapNames, mapRefs, mapStructured, rewriteFormulaRefs,
@@ -66,9 +66,11 @@ import {
   type CellRef, type RangeRef, type ShiftScope,
 } from './a1.ts'
 import { bindingSpans } from './xlfn.ts'
+import { isTimeOnlyPattern, readTemporal } from './datetime.ts'
 import { readCell } from './store.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, DefinedName, Sheet, TableSheet } from './model.ts'
 import { isHiddenByMerge, mergeAt, mergesOf } from './merge.ts'
+import { outlineOf, runAt } from './outline.ts'
 import { judgePlacements, type Judged } from './placement.ts'
 import { overlaySource, type PlacedRead } from './placedsource.ts'
 import { desugar, tableIndex } from './structured.ts'
@@ -134,7 +136,13 @@ export interface CellSource {
    * the formula's own cell too when the result is bigger than one cell.
    */
   merged?(row: number, col: number): boolean
+  /** OPTIONAL. Is this row folded away in a group, or hidden? SUBTOTAL(109, …) asks. */
+  folded?(row: number): boolean
 }
+
+/** Given what a dataset's own cell formulas came to, are its columns now different? The
+ *  workbook is worked out again if so. */
+type Settle = (values: Map<string, Cell>) => boolean
 
 /**
  * One sheet of a workbook, under the name references use to reach it.
@@ -181,6 +189,10 @@ export interface SheetSource {
    * See structured.ts.
    */
   structured?(src: string, row: number): string
+  /** set for a dataset with cells that have formulas of their own */
+  settle?: Settle
+  /** the names a formula may call each column by, in small letters */
+  columnKeys?: string[][]
 }
 
 // --- what the `1` of `A1` counts --------------------------------------------
@@ -798,10 +810,14 @@ export interface CellResult {
   spark?: SparkSpec
 }
 
+/** What a total has to know of a cell it reads: is it a SUBTOTAL itself, is its row folded away? */
+export type Mark = (r: ScopedRef) => { subtotal: boolean; folded: boolean }
+const TOTALS = /\b(?:SUBTOTAL|AGGREGATE)\s*\(/i
+
 export function evalCellArray(
   src: string,
   read: (r: ScopedRef) => Cell,
-  opts: { now?: string; cols?: Map<string, Vec>; scope?: RefScope; at?: { row: number; col: number }; link?: boolean } = {},
+  opts: { now?: string; cols?: Map<string, Vec>; scope?: RefScope; at?: { row: number; col: number }; link?: boolean; mark?: Mark } = {},
 ): CellResult {
   const one = (v: Cell): CellResult => ({ value: v, rows: 1, cols: 1 })
   const { expr, deps } = bindRefs(formulaBody(src), opts.scope)
@@ -820,8 +836,14 @@ export function evalCellArray(
   // Column names stay visible, so a cell formula can also say `SUM(amount)`.
   // The generated names are added on top and cannot collide with them.
   const cols = new Map<string, Vec>(opts.cols ?? [])
+  const marked = opts.mark && TOTALS.test(expr) ? opts.mark : null
   for (const d of deps) {
     const vec: Vec = d.cells.map(read)
+    if (marked) {
+      const m = d.cells.map(marked)
+      if (m.some((x) => x.subtotal)) (vec as Vec & Shaped).__subtotal = m.map((x) => x.subtotal)
+      if (m.some((x) => x.folded)) (vec as Vec & Shaped).__folded = m.map((x) => x.folded)
+    }
     // A range knows its own shape, which is what VLOOKUP and INDEX(r, row, col)
     // read to tell a 2-column table from a 20-row one.
     if (d.width !== undefined) (vec as Vec & Shaped).__cols = d.width
@@ -866,6 +888,28 @@ export function cellFormulaProblem(src: string, scope: RefScope = NO_SHEETS): Sy
   if (!why) return null
   const back = why.near.match(/^_ref(\d+)_$/)
   return back ? { ...why, near: texts[Number(back[1])] ?? why.near } : why
+}
+
+/**
+ * Should a cell with this formula show hours? `see` gives a cell's value and format. A
+ * number counts as a time when its cell is already shown as one (`[h]:mm`), so a total of
+ * differences does.
+ */
+export function formulaGivesTime(src: string, see: (r: ScopedRef) => { v: unknown; format?: string }, scope: RefScope = NO_SHEETS): boolean {
+  const { expr, deps } = bindRefs(formulaBody(src), scope)
+  const time = new Map<string, boolean>()
+  for (const d of deps) {
+    if (d.missing || d.tooBig || !d.name) continue
+    let yes = 0, no = 0
+    for (const r of d.cells.length > 2000 ? d.cells.slice(0, 2000) : d.cells) {
+      const { v, format } = see(r)
+      if (v === null || v === undefined || v === '') continue
+      if (typeof v === 'string' ? readTemporal(v)?.kind === 'time' : typeof v === 'number' && (isTimeOnlyPattern(format) || /^\[h+\]/i.test(format ?? ''))) yes++
+      else if (typeof v === 'number' || (typeof v === 'string' && readTemporal(v))) no++
+    }
+    time.set(d.name, yes > 0 && !no)
+  }
+  return givesTime(expr, (n) => time.get(n) ?? false)
 }
 
 // --- ordering ---------------------------------------------------------------
@@ -994,6 +1038,23 @@ const SPILL_PASSES = 6
  * otherwise.
  */
 export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string, CellRecalc> {
+  let out = recalcOnce(sheets, now)
+  const own = sheets.filter((s) => s.settle)
+  for (let i = 0; own.length; i++) {
+    let moved = false
+    for (const s of own) if (s.settle!(out.get(s.id ?? s.name)?.values ?? new Map())) moved = true
+    if (!moved) break
+    if (i === SPILL_PASSES) {
+      // a cell that depends on a column that depends on the cell
+      for (const s of own) { const r = out.get(s.id ?? s.name); if (r) for (const k of r.values.keys()) r.values.set(k, ERR_CYCLE()) }
+      break
+    }
+    out = recalcOnce(sheets, now)
+  }
+  return out
+}
+
+function recalcOnce(sheets: SheetSource[], now?: string): Map<string, CellRecalc> {
   /** name → the sheet POSITION a reference to that name resolves to. */
   const byName = new Map<string, number>()
   sheets.forEach((s, i) => {
@@ -1198,11 +1259,28 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       if (!vecs.has(at)) vecs.set(at, sheets[at]?.vectors?.())
       return vecs.get(at)
     }
+    /** …as the cell `f` reads them. A cell of a dataset may name its own column
+     *  (`=amount*2` in amount): there it finds the number it was typed over, not itself. */
+    const vectorsFor = (f: { at: number; row: number; col: number; src: string }): Map<string, Vec> | undefined => {
+      const all = vectorsOf(f.at), s = sheets[f.at], keys = s?.columnKeys?.[f.col]
+      if (!all || !keys || !s.settle || !dependencies(formulaBody(f.src)).some((d) => keys.includes(d.toLowerCase()))) return all
+      const own = all.get(keys[0])?.slice()
+      if (!own) return all
+      own[f.row] = s.source.valueAt(f.row, f.col)
+      const out = new Map(all)
+      for (const k of out.keys()) if (keys.includes(k.toLowerCase())) out.set(k, own)
+      return out
+    }
     const readers = new Map<number, (r: ScopedRef) => Cell>()
     const readerOf = (at: number): (r: ScopedRef) => Cell => {
       let rd = readers.get(at)
       if (!rd) { rd = readFrom(at); readers.set(at, rd) }
       return rd
+    }
+
+    const markOf = (self: number): Mark => (r) => {
+      const at = targetAt(r, self), f = at < 0 ? undefined : formulas.get(node(at, r.row, r.col))
+      return { subtotal: !!f && TOTALS.test(f.src), folded: at >= 0 && !!sheets[at].source.folded?.(r.row) }
     }
 
     /** Why this array result cannot land here, or `null` if it can. */
@@ -1256,14 +1334,14 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       const f = formulas.get(k)!
       order.push(k)
       const res = evalCellArray(f.src, readerOf(f.at), {
-        now, cols: vectorsOf(f.at), scope: scopeOf(f.at), at: { row: f.row, col: f.col },
+        now, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, mark: markOf(f.at),
       })
       values.set(k, res.value)
       // A HYPERLINK cell is evaluated a second time in link mode, so the
       // address is whatever the formula computes — `HYPERLINK(A1, "Open")`.
       if (namesHyperlink(f.src)) {
         const to = evalCellArray(f.src, readerOf(f.at), {
-          now, cols: vectorsOf(f.at), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, link: true,
+          now, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, link: true,
         }).value
         if (typeof to === 'string' && to) links.set(k, to)
       }
@@ -1483,7 +1561,7 @@ export function recalcCells(
 export function recalcSheetCells(
   doc: { sheets?: Sheet[]; names?: Record<string, DefinedName>; modified?: string },
   sheetId: string,
-  own?: (sheet: TableSheet) => Map<string, Vec> | undefined,
+  own?: (sheet: TableSheet, fix?: Fix) => Map<string, Vec> | undefined,
 ): CellRecalc {
   return recalcWorkbook(workbookSources(doc, own), doc.modified).get(sheetId)
     ?? { values: new Map(), cycles: [], order: [], spills: new Map() }
@@ -1525,7 +1603,8 @@ function posOf(key: string): { row: number; col: number } | null {
  * three numbers would expand a hundred thousand references to find them, which
  * is the whole cost this kind exists to avoid.
  */
-export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells'>): CellSource {
+export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'>): CellSource {
+  const hiddenRows = outlineOf(sheet, 'rows').hidden
   const cells = new Map<string, CanvasCell>()
   // A cell under a merge that is not its anchor reads as EMPTY, as in Excel —
   // whatever a peer or an import left stored there (merge.ts).
@@ -1563,6 +1642,7 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells'>): CellSource 
     // THE SPREADSHEET KIND, and the only one. See the SPILL block above.
     spill: true,
     ...(merged.length ? { merged: (r: number, c: number) => mergeAt(merged, r, c) !== null } : {}),
+    ...(hiddenRows.length ? { folded: (r: number) => runAt(hiddenRows, r) !== 0 } : {}),
     formulaAt: (r, c) => {
       const f = cells.get(cellKey(r, c))?.f
       return typeof f === 'string' && f.trim() !== '' ? f : undefined
@@ -1638,6 +1718,8 @@ const rowOfRid = (sheet: TableSheet, rid: number): number => {
 export function tableCellSource(
   sheet: TableSheet,
   computed?: Map<string, Vec> | (() => Map<string, Vec> | undefined),
+  /** what its cells with formulas of their own come to, for a reader that has no graph */
+  own?: () => Fix | undefined,
 ): CellSource {
   const rows = sheet.rids.reduce((n, [, count]) => n + count, 0)
   const columns = sheet.columns
@@ -1645,14 +1727,9 @@ export function tableCellSource(
   // workbook recalculates on every keystroke and most of its sheets are not
   // referenced by anything, so evaluating a 100k-row dataset's column formulas
   // to build a source nobody reads is the whole cost of making the graph
-  // workbook-wide. Resolved at most once, here.
-  let memo: Map<string, Vec> | undefined
-  let asked = false
-  const comp = (): Map<string, Vec> | undefined => {
-    if (typeof computed !== 'function') return computed
-    if (!asked) { asked = true; memo = computed() }
-    return memo
-  }
+  // workbook-wide. The caller keeps the answer, and may give a newer one
+  // once a cell of the dataset is worked out (`Settle`).
+  const comp = (): Map<string, Vec> | undefined => (typeof computed === 'function' ? computed() : computed)
   return {
     rows,
     cols: columns.length,
@@ -1666,6 +1743,7 @@ export function tableCellSource(
       const col = columns[c]
       if (!col) return null
       const over = sheet.cells?.[`${col.id}:${ridAtRow(sheet, r)}`]
+      if (own && typeof over?.f === 'string') { const v = own()?.(col.id, r); if (v !== undefined) return v }
       if (over && 'v' in over) return over.v as Cell
       // Only a COMPUTED column pays for the resolution. A plain stored column
       // is read straight out of the dictionary, which is what keeps a reference
@@ -1698,14 +1776,19 @@ export function tableCellSource(
 export function columnVectors(
   sheet: TableSheet,
   computed?: Map<string, Vec> | (() => Map<string, Vec> | undefined),
+  fix?: Fix,
 ): Map<string, Vec> {
+  const corrected = corrections(sheet, fix)
   const n = sheet.rids.reduce((a, [, c]) => a + c, 0)
   const resolved = typeof computed === 'function' ? computed() : computed
   const out = new Map<string, Vec>()
   const put = (k: string, v: Vec) => { out.set(k, v); out.set(k.toLowerCase(), v) }
   for (const c of sheet.columns) {
-    const v = resolved?.get(c.id)
-      ?? Array.from({ length: n }, (_, i) => readCell(sheet.data[c.id], i) as Cell)
+    let v = resolved?.get(c.id)
+    if (!v) {
+      v = Array.from({ length: n }, (_, i) => readCell(sheet.data[c.id], i) as Cell)
+      for (const [row, x] of corrected.get(c.id) ?? []) v[row] = x
+    }
     put(c.id, v)
     put(c.name, v)
   }
@@ -1745,7 +1828,7 @@ export const unaddressableSource = (why: string): CellSource => ({
  */
 export function workbookSources(
   doc: { sheets?: Sheet[]; names?: Record<string, DefinedName>; modified?: string },
-  computed?: (sheet: TableSheet) => Map<string, Vec> | undefined,
+  computed?: (sheet: TableSheet, fix?: Fix) => Map<string, Vec> | undefined,
 ): SheetSource[] {
   // The document's defined names, per sheet, with that sheet's own column
   // names removed — a column wins, see the DEFINED NAMES block in model.ts.
@@ -1759,13 +1842,44 @@ export function workbookSources(
   // Memoised per table, so a placed table read from its own sheet AND from its
   // grid recalculates once, not twice.
   const compMemo = new Map<string, { v: Map<string, Vec> | undefined }>()
+  // `fixes`: what each dataset's own cell formulas came to, last time round. A calculated
+  // column over such a cell was worked out from the number the formula had replaced.
+  const fixes = new Map<string, Map<string, Cell>>()
+  const asked = new Set<string>()
+  const fixOf = (t: TableSheet): Fix | undefined => {
+    const f = fixes.get(t.id)
+    return f && ((col, row) => f.get(`${row}:${col}`))
+  }
   const compFor = (t: TableSheet) => (): Map<string, Vec> | undefined => {
+    asked.add(t.id)
     let m = compMemo.get(t.id)
     if (!m) {
-      m = { v: computed?.(t) ?? (t.columns.some((c) => c.formula) ? recalc(t, doc.modified).values : undefined) }
+      const fix = fixOf(t)
+      m = { v: computed?.(t, fix) ?? (t.columns.some((c) => c.formula) ? recalc(t, doc.modified, fix).values : undefined) }
       compMemo.set(t.id, m)
     }
     return m.v
+  }
+  const vectorsFor = (t: TableSheet) => (): Map<string, Vec> => {
+    asked.add(t.id)
+    return columnVectors(t, compFor(t), fixOf(t))
+  }
+  const settleFor = (t: TableSheet): Settle => (values) => {
+    if (!asked.has(t.id)) return false
+    const now = new Map<string, Cell>(), was = fixes.get(t.id)
+    let moved = !was
+    for (const [k, v] of values) {
+      const p = posOf(k), col = p && t.columns[p.col]
+      if (!p || !col) continue
+      const key = `${p.row}:${col.id}`
+      now.set(key, v)
+      const old = was?.get(key)
+      if (!moved && old !== v && !(isErr(old) && isErr(v) && old.code === v.code)) moved = true
+    }
+    if (!moved) return false
+    fixes.set(t.id, now)
+    compMemo.delete(t.id)
+    return true
   }
   const judged = doc.sheets ? judgePlacements(doc as DashDoc).honoured : new Map<string, Judged>()
   const tables = tableIndex({ sheets: doc.sheets ?? [] } as DashDoc, judged)
@@ -1774,7 +1888,7 @@ export function workbookSources(
   const placedReads = (gridId: string): PlacedRead[] =>
     [...judged.values()].filter((j) => j.at.on === gridId).map((j) => {
       const comp = compFor(j.table)
-      return { judged: j, source: tableCellSource(j.table, comp), vectors: () => columnVectors(j.table, comp) }
+      return { judged: j, source: tableCellSource(j.table, comp, () => { asked.add(j.table.id); return fixOf(j.table) }), vectors: vectorsFor(j.table) }
     })
   return (doc.sheets ?? []).map((s): SheetSource => {
     if (s.kind === 'table') {
@@ -1804,7 +1918,8 @@ export function workbookSources(
         id: t.id,
         name: t.name,
         source: tableCellSource(t, comp),
-        vectors: () => columnVectors(t, comp),
+        vectors: vectorsFor(t),
+        ...(hasOwnFormulas(t) ? { settle: settleFor(t), columnKeys: t.columns.map((c) => [c.id.toLowerCase(), c.name.toLowerCase()]) } : {}),
         structured: structuredOn(t.id),
         kind: 'dataset',
         names: namesFor(shadow),

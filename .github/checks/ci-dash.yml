@@ -211,6 +211,10 @@ jobs:
         # One press to a chart; moved, sized and edited by mouse, keys and touch;
         # printed, exported, imported, locked, and under 50,000 cells.
         run: node scripts/test-dash-sheetchart-browser.mjs
+      - name: dash formulas typed in the app give Excel's answers
+        # Times that add up to hours, a dataset cell typed over with a formula and
+        # the totals and pivot over it, the formulas that used to be wrong.
+        run: node scripts/test-dash-excelresults-browser.mjs
       - name: dash restores work after a crash into the live workbook
         # The banner's own buttons in the built app, with a fake relay: an unshared
         # workbook stays off the network, a shared one sends the work, and a file
