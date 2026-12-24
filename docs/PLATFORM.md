@@ -24,11 +24,11 @@ There are three such types and every reader accepts all three, forever — a
 file saved by any release stays readable:
 - `bento/deflate-b86` — raw deflate in base86 (86 printable ASCII symbols
   chosen so a payload can never close or comment out its own block, and safe
-  inside an attribute or a JS string). What spaces, dash and type ship.
+  inside an attribute or a JS string). What dash and type ship.
 - `bento/lzma-b91` — raw LZMA1 (lc=3, lp=0, pb=0, a 4-byte length first) in
   base91 (the same guarantee against closing or commenting out its block; it
   keeps `&` `"` `'` `\` `-`, so it is safe as SCRIPT TEXT only). What slides
-  ships: about 12% off the file for a decode about twice as slow.
+  and spaces ship: 12% to 19% off the file for a decode about twice as slow.
 - `bento/deflate-b64` — the blocks of 1.1.0 and earlier.
 The list is `DATA_TYPES` in kernel `gate1.ts`, mirrored by hand in each host's
 verifier (webext, iOS, Android, desktop) and held to the corpus in
@@ -108,11 +108,15 @@ Authoritative spec: `docs/collab-design.md`. The non-negotiables:
 - The relay stores/relays **ciphertext only** (AES-GCM; key in `doc.collab.key`,
   never sent to the server). Room ids are random or key-committed — never the
   `docId`, never derived from content.
-- **The saved file is the capability**: opening a copy joins the session.
+- **The file is the capability, once it is shared**: opening a copy of a shared
+  document joins its session. Saving is not sharing.
   Reader copies strip private keys (`writerPriv`, `ownerPriv`, invites);
   read-only is enforced cryptographically by the relay, not honour-system.
-- Credentials are minted at creation but a never-saved/never-shared doc stays
-  **dormant** — a fresh template or demo must never phone home.
+- Credentials are minted at creation, switched off (`on: false, shared: false`).
+  Only a share action switches them on (kernel `startSharing`), **before** the
+  copy is written. Until then the document is **dormant**: new, saved, reopened or
+  mailed, it never phones home. A file from before 2026-12 (`on: true`, or v0.8
+  with no `on`) joins as it always did, shared or not.
 - Engine changes (`sync/crdt.ts`) require the convergence rig
   (`node scripts/test-sync.ts`) before merge. No exceptions.
 - Relay changes require `wrangler deploy` and must stay backward-compatible

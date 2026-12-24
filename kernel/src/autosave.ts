@@ -119,15 +119,39 @@ function openExisting(name: string): Promise<IDBDatabase | null> {
   })
 }
 
-/** Everything in one store of a database, or [] on any failure. */
-function readAll(db: IDBDatabase, store: string): Promise<Snapshot[]> {
+/**
+ * One request in its own transaction. ALWAYS settles, never rejects: the
+ * request's result, or null if anything failed.
+ *
+ * The TRANSACTION decides, not the request. Chromium refuses a value over
+ * 127 MiB by aborting the transaction with no event on the request at all, so
+ * waiting for the request alone waited forever, and the app awaiting it with it.
+ * And a write whose request succeeded is not stored until its transaction
+ * completes: one that aborts after that (quota, disk) stored nothing.
+ */
+function run<T>(
+  db: IDBDatabase, store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>,
+): Promise<T | null> {
   return new Promise((resolve) => {
-    let t: IDBTransaction
-    try { t = db.transaction(store, 'readonly') } catch { resolve([]); return }
-    const req = t.objectStore(store).getAll()
-    req.onsuccess = () => resolve((req.result as Snapshot[]) ?? [])
-    req.onerror = () => resolve([])
+    let t: IDBTransaction | undefined
+    try {
+      t = db.transaction(store, mode)
+      const failed = () => resolve(null)
+      t.onabort = failed
+      t.onerror = failed // a request's error bubbles here
+      const req = fn(t.objectStore(store))
+      if (mode === 'readonly') req.onsuccess = () => resolve(req.result)
+      else t.oncomplete = () => resolve(req.result)
+    } catch {
+      resolve(null)
+      try { t?.abort() } catch { /* already finished */ }
+    }
   })
+}
+
+/** Everything in one store of a database, or [] on any failure. */
+async function readAll(db: IDBDatabase, store: string): Promise<Snapshot[]> {
+  return (await run<Snapshot[]>(db, store, 'readonly', (s) => s.getAll())) ?? []
 }
 
 /**
@@ -191,16 +215,7 @@ function openDb(): Promise<IDBDatabase | null> {
 }
 
 function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T | null> {
-  return openDb().then((db) => {
-    if (!db) return null
-    return new Promise<T | null>((resolve) => {
-      let t: IDBTransaction
-      try { t = db.transaction(store, mode) } catch { resolve(null); return }
-      const req = fn(t.objectStore(store))
-      req.onsuccess = () => resolve(req.result as T)
-      req.onerror = () => resolve(null)
-    })
-  })
+  return openDb().then((db) => (db ? run(db, store, mode, fn) : null))
 }
 
 /**
@@ -224,9 +239,10 @@ function contentOnly(doc: KernelDoc): string {
 /**
  * Write the single latest recovery snapshot for this doc.
  *
- * Returns whether it ACTUALLY stored. `tx()` resolves null on every failure
- * rather than throwing — no IndexedDB at all, a blocked open, a failed
- * transaction — which is right for a best-effort backstop but means a caller
+ * Returns whether it ACTUALLY stored: the write is committed, not merely
+ * accepted. `tx()` resolves null on every failure rather than throwing — no
+ * IndexedDB at all, a blocked open, a failed transaction, a document too large
+ * for the browser to keep — which is right for a best-effort backstop but means a caller
  * cannot assume success. That distinction is load-bearing now that the editor
  * tells the author their work is "backed up in this browser": Safari in private
  * browsing and some `file://` contexts have no usable IndexedDB, and on iOS
@@ -349,17 +365,18 @@ async function purgeLegacy(docId: string, store: typeof RECOVERY | typeof VERSIO
   if (!legacy) return
   try {
     await new Promise<void>((resolve) => {
-      let t: IDBTransaction
-      try { t = legacy.transaction(store, 'readwrite') } catch { resolve(); return }
-      const os = t.objectStore(store)
-      if (store === RECOVERY) os.delete(docId)
-      else {
-        const cur = os.index('docId').openCursor(IDBKeyRange.only(docId))
-        cur.onsuccess = () => { const c = cur.result; if (c) { c.delete(); c.continue() } }
-      }
-      t.oncomplete = () => resolve()
-      t.onerror = () => resolve()
-      t.onabort = () => resolve()
+      try {
+        const t = legacy.transaction(store, 'readwrite')
+        t.oncomplete = () => resolve()
+        t.onerror = () => resolve()
+        t.onabort = () => resolve()
+        const os = t.objectStore(store)
+        if (store === RECOVERY) os.delete(docId)
+        else {
+          const cur = os.index('docId').openCursor(IDBKeyRange.only(docId))
+          cur.onsuccess = () => { const c = cur.result; if (c) { c.delete(); c.continue() } }
+        }
+      } catch { resolve() }
     })
   } finally {
     legacy.close()
@@ -389,11 +406,13 @@ async function versionsOf(docId: string): Promise<Snapshot[]> {
   const db = await openDb()
   if (!db) return []
   return new Promise((resolve) => {
-    let t: IDBTransaction
-    try { t = db.transaction(VERSIONS, 'readonly') } catch { resolve([]); return }
-    const idx = t.objectStore(VERSIONS).index('docId')
+    let req: IDBRequest<IDBCursorWithValue | null>
+    try {
+      const t = db.transaction(VERSIONS, 'readonly')
+      t.onabort = () => resolve([]) // no request event need come first (see run)
+      req = t.objectStore(VERSIONS).index('docId').openCursor(IDBKeyRange.only(docId))
+    } catch { resolve([]); return }
     const out: Snapshot[] = []
-    const req = idx.openCursor(IDBKeyRange.only(docId))
     req.onsuccess = () => {
       const cur = req.result
       if (cur) { out.push(cur.value as Snapshot); cur.continue() }

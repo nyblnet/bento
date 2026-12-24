@@ -177,6 +177,10 @@ const num = (min: number, max: number): Check => tag((v) => {
 const bool: Check = tag((v) => (typeof v === 'boolean' ? v : DROP), { type: 'boolean' })
 const oneOf = (...allowed: string[]): Check => tag((v) =>
   typeof v === 'string' && allowed.includes(v) ? v : DROP, { type: 'string', enum: allowed })
+/** A slide's workflow status: one lowercase word. Not an enum, so a value a
+ *  newer build writes survives this build's gates; the charset still keeps
+ *  markup and CSS out. */
+export const STATUS_WORD = /^[a-z][a-z0-9-]{0,31}$/
 /** Free text that reaches the DOM as text, never as markup. */
 const str = (max: number): Check => tag((v) => (typeof v === 'string' && v.length <= max ? v : DROP), { type: 'string', maxLength: max })
 /** A value that ends up inside a CSS declaration or an HTML attribute. */
@@ -520,6 +524,9 @@ export const ELEMENT_CHECKS: Record<string, Check> = {
   fx,
   // text
   html: str(LIMITS.html), placeholder: str(LIMITS.prose),
+  // "Shrink text on overflow" (autofit.ts): a bad mode or base drops the whole
+  // object, which leaves an ordinary text box at its stored fontSize
+  autofit: shape(['mode', 'base'], { mode: oneOf('shrink'), base: num(1, 4000) }, ['mode', 'base']),
   fontSize: num(0, 4000), fontFamily: fontStack, fontWeight: num(1, 1000),
   lineHeight: num(0, 100), letterSpacing: num(-1000, 1000),
   color: color(), colorGradient: gradient,
@@ -535,6 +542,7 @@ export const ELEMENT_CHECKS: Record<string, Check> = {
   strokeStyle: oneOf('solid', 'dashed', 'dotted'),
   strokeDashes: tag((v) => (Array.isArray(v) && v.length === 2 ? list(2, num(0, 1e4))(v) : DROP), { type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } }),
   strokeAlign: oneOf('inside', 'center', 'outside'),
+  strokeCap: oneOf('butt', 'round', 'square'), strokeJoin: oneOf('miter', 'round', 'bevel'),
   fills: list(LIMITS.paintLayers, paintLayer), strokes: list(LIMITS.paintLayers, strokeLayer),
   radii: tag((v) => (Array.isArray(v) && v.length === 4 ? list(4, num(0, 1e5))(v) : DROP), { type: 'array', minItems: 4, maxItems: 4, items: { type: 'number' } }),
   // the tip list is tips.ts's — one catalogue for the gate, the panel and the renderer
@@ -683,7 +691,7 @@ export const SLIDE_CHECKS: Record<string, Check> = {
   // the shorthand's length — wide enough for a multi-stop linear-gradient(),
   // still no url() reaching for the network from a pasted slide
   background: color(LIMITS.scalar), notes: str(LIMITS.html),
-  hidden: bool, unnumbered: bool,
+  hidden: bool, unnumbered: bool, section: str(LIMITS.prose),
   transition: oneOf('none', 'fade', 'slide', 'zoom', 'morph'),
   hover: shape(['type', 'dim', 'default'], {
     type: oneOf('focus-group', 'reveal'), dim: num(0, 1), default: cssValue(),
@@ -695,6 +703,10 @@ export const SLIDE_CHECKS: Record<string, Check> = {
       id: cssValue(), author: str(LIMITS.prose), text: str(LIMITS.prose), at: str(LIMITS.scalar),
     })),
   })),
+  // workflow: a lowercase WORD, not an enum — a newer build's status must survive
+  // this build's paste/restore gate (additivity); the UI knows three (slidestatus.ts)
+  status: tag((v) => (typeof v === 'string' && STATUS_WORD.test(v) ? v : DROP), { type: 'string', pattern: STATUS_WORD.source }),
+  owner: str(LIMITS.scalar),
   // elements are dropped INDIVIDUALLY: one hostile element must not cost the
   // author the rest of a legitimately copied slide
   elements: tag((v) => (Array.isArray(v) && v.length <= LIMITS.elements

@@ -3,11 +3,18 @@
 //
 // Writing a message: new, reply, reply all, forward, and editing a draft.
 //
-// This file has no account, so nothing here sends. A written message is real
-// RFC 5322 source from buildMessage, and it goes one of two places: into the
-// Drafts folder of the file, or out as a .eml download that any mail program
-// can send. The composer says so, in plain words, rather than showing a Send
-// button that would not do what it says.
+// A written message is real RFC 5322 source from buildMessage. It goes into
+// the Drafts folder of the file, or out as a .eml download that any mail
+// program can send, or, when the From address belongs to a connected JMAP
+// account that can send as it (send.ts route()), out through that account
+// with Send. Send is shown only then; otherwise the composer says why, in
+// plain words, rather than showing a button that would not do what it says.
+// What Send hands on has been through outgoing(), as a .eml download has.
+// Send later (sendlater.ts) is the same Send with a time, offered only when
+// the account's server can hold mail.
+//
+// The body is formatted or plain text (compose-format.ts). Either way a reply
+// or forward quotes the message's TEXT; a formatted one puts it in a quote.
 //
 // The address a message is written from is the viewer's (localStorage), not
 // the file's: the same mailbox file can be opened by someone else.
@@ -15,11 +22,18 @@
 import { el } from './chrome.ts';
 import { t } from './i18n.ts';
 import type { AppContext } from './ctx.ts';
-import type { Folder, StoredMessage } from './model.ts';
-import { uid } from './model.ts';
+import type { StoredMessage } from './model.ts';
+import { storeDraft } from './drafts.ts';
 import { buildMessage, parseMessage, summarize, parseAddressList, binaryToBytes, type Address, type ParsedMessage } from './mime.ts';
 import { sanitizeHtml } from './sanitize.ts';
+import { freeTime, availabilityLines } from './availability.ts';
+import { fmtDay, fmtTime } from './cal-ui.ts';
+import { attachAutocomplete } from './people-complete.ts';
+import { attachSnippets } from './snippets-ui.ts';
+import { mountBodyEditor } from './compose-format.ts';
 import { openDialog, confirmDialog, textButton, icon, mem, download, safeName, fullDate, byteSize, exportOut, decoded } from './mail-ui.ts';
+import { route, routeNote, onRouteChange, hold, setActiveSend } from './send.ts';
+import { laterButton, openSendLater, setActiveLater } from './sendlater.ts';
 
 const FROM_KEY = 'bento-mail-from';
 
@@ -28,6 +42,8 @@ export interface Draft {
   cc: Address[];
   subject: string;
   text: string;
+  /** a formatted draft's HTML, read through the composer's allowlist; absent: `text` is the body */
+  html?: string;
   inReplyTo?: string;
   references?: string[];
   attachments?: Array<{ filename: string; type: string; bytes: Uint8Array }>;
@@ -35,6 +51,12 @@ export interface Draft {
   draftId?: string;
   /** dialog title */
   title?: string;
+  /** who it is from, when not the viewer's usual address (an Undo send) */
+  from?: Address;
+  /** what it holds is nowhere else (an Undo send): leaving asks first */
+  unsaved?: boolean;
+  /** what is written: where a signature goes (snippets-ui.ts); absent is new */
+  kind?: 'new' | 'reply' | 'forward' | 'edit';
 }
 
 /** The address the viewer writes from, or null when they have not said. */
@@ -128,6 +150,7 @@ export function replyDraft(p: ParsedMessage, stored: StoredMessage, all: boolean
     inReplyTo: p.messageId || undefined,
     references: refs,
     title: all ? t('Reply all') : t('Reply'),
+    kind: 'reply',
   };
 }
 
@@ -152,6 +175,7 @@ export function forwardDraft(p: ParsedMessage, stored: StoredMessage, tz: string
     references: refs,
     attachments: p.attachments.map((a, i) => ({ filename: a.filename || `attachment-${i + 1}`, type: a.type, bytes: a.bytes })),
     title: t('Forward'),
+    kind: 'forward',
   };
 }
 
@@ -159,9 +183,10 @@ export function forwardDraft(p: ParsedMessage, stored: StoredMessage, tz: string
 export function editDraft(p: ParsedMessage, stored: StoredMessage): Draft {
   return {
     to: p.to, cc: p.cc, subject: p.subject, text: p.text.replace(/\r\n?/g, '\n'),
+    html: p.html.trim() ? p.html : undefined,
     inReplyTo: p.inReplyTo || undefined, references: p.references,
     attachments: p.attachments.map((a, i) => ({ filename: a.filename || `attachment-${i + 1}`, type: a.type, bytes: a.bytes })),
-    draftId: stored.id, title: t('Edit draft'),
+    draftId: stored.id, title: t('Edit draft'), kind: 'edit',
   };
 }
 
@@ -184,19 +209,8 @@ export function mailtoDraft(href: string): Draft {
 
 // ─────────────────────────────────────────────────────────── the composer
 
-function draftsFolder(folders: Folder[]): Folder {
-  let f = folders.find((x) => x.role === 'drafts');
-  if (!f) {
-    let id = 'f-drafts';
-    while (folders.some((x) => x.id === id)) id = uid('f');
-    f = { id, name: 'Drafts', role: 'drafts', messages: [] };
-    folders.push(f);
-  }
-  return f;
-}
-
 export function openComposer(ctx: AppContext, init: Draft): void {
-  const me = myAddress();
+  const me = init.from ?? myAddress();
   if (!me) { askFrom(() => openComposer(ctx, init)); return; }
 
   const field = (label: string, input: HTMLElement): HTMLElement => {
@@ -212,23 +226,32 @@ export function openComposer(ctx: AppContext, init: Draft): void {
   };
 
   const fromText = el('span', 'mv-compose-from', show(me));
-  const change = textButton(t('Change'), () => askFrom((next) => { from = next; fromText.textContent = show(next); }), 'mv-linkbtn');
+  const change = textButton(t('Change'), () => askFrom((next) => { from = next; fromText.textContent = show(next); refresh(); snip.fromChanged(); }), 'mv-linkbtn');
   let from = me;
   const fromRow = el('div', 'mv-field');
   fromRow.append(el('span', 'mv-field-k', t('From')), fromText, change);
 
   const to = line(showList(init.to));
   const cc = line(showList(init.cc));
+  // the people this file knows, offered as To and Cc are typed (people-complete.ts)
+  const mine = () => [from.addr, ...ctx.store.doc.accounts.map((a) => a.address ?? '')];
+  attachAutocomplete(to, ctx.store, mine, t('To'));
+  attachAutocomplete(cc, ctx.store, mine, t('Cc'));
   const subject = line(init.subject);
   subject.spellcheck = true;
-  const text = el('textarea', 'mv-input mv-compose-text');
-  text.value = init.text;
-  text.setAttribute('aria-label', t('Message'));
+  // formatted or plain text (compose-format.ts); a reply's quote is plain text either way
+  const text = mountBodyEditor(ctx, { text: init.text, html: init.html });
+  // snippets on `;`, and the signature for this From (before `initial` below)
+  const snip = attachSnippets(ctx, { text: text.field, to, cc, subject, from: () => from, kind: init.kind ?? 'new' });
+  fromRow.append(snip.sigButton);
 
   const note = el('div', 'mv-compose-note');
-  note.append(icon('info', 15), el('span', '', t('This file has no account to send from yet. Save the message as a draft in this file, or download it as a .eml file and send it from another mail program.')));
+  const noteText = el('span', 'mv-compose-note-text');
+  note.append(icon('info', 15), noteText);
+  const sendErr = el('div', 'mv-field-err mv-compose-err');
+  sendErr.setAttribute('role', 'status');
 
-  const body: HTMLElement[] = [fromRow, field(t('To'), to), field(t('Cc'), cc), field(t('Subject'), subject), text];
+  const body: HTMLElement[] = [fromRow, field(t('To'), to), field(t('Cc'), cc), field(t('Subject'), subject), text.root];
   const atts = init.attachments ?? [];
   if (atts.length) {
     const row = el('div', 'mv-atts');
@@ -239,45 +262,105 @@ export function openComposer(ctx: AppContext, init: Draft): void {
     }
     body.push(row);
   }
-  body.push(note);
+  body.push(note, sendErr);
 
-  const initial = `${to.value}\n${cc.value}\n${subject.value}\n${text.value}`;
-  const dirty = () => `${to.value}\n${cc.value}\n${subject.value}\n${text.value}` !== initial;
+  const initial = `${to.value}\n${cc.value}\n${subject.value}\n${text.snapshot()}`;
+  const dirty = () => !!init.unsaved || `${to.value}\n${cc.value}\n${subject.value}\n${text.snapshot()}` !== initial;
 
   const source = (): string => buildMessage({
     from, to: parseAddressList(to.value), cc: parseAddressList(cc.value),
-    subject: subject.value.trim(), text: text.value.replace(/\r\n?/g, '\n'),
+    subject: subject.value.trim(), text: text.text(), html: text.html() ?? undefined,
     date: Date.now(), inReplyTo: init.inReplyTo, references: init.references,
     attachments: atts.length ? atts : undefined,
   });
 
-  const saveDraft = () => {
-    const raw = source();
+  const toDrafts = (raw: string, label: string) => {
     const sum = summarize(raw);
-    ctx.store.commit((doc) => {
-      if (init.draftId) {
-        for (const f of doc.folders) {
-          const m = f.messages.find((x) => x.id === init.draftId);
-          if (m) { m.raw = raw; m.sum = sum; m.added = Date.now(); return; }
-        }
-      }
-      const taken = new Set<string>();
-      for (const f of doc.folders) for (const m of f.messages) taken.add(m.id);
-      let id = uid('m');
-      while (taken.has(id)) id = uid('m');
-      draftsFolder(doc.folders).messages.push({ id, raw, sum, flags: { seen: true, draft: true }, labels: [], added: Date.now() });
-    }, t('Save draft'));
+    ctx.store.commit((doc) => { storeDraft(doc, raw, sum, Date.now(), init.draftId); }, label);
+  };
+  const saveDraft = () => {
+    toDrafts(source(), t('Save draft'));
     ctx.toast(t('Saved to Drafts'));
   };
 
+  /** Share availability (availability.ts): the free time in the next working days, as lines at the cursor. */
+  const AVAIL_DAYS = 5;
+  const insertAvailability = () => {
+    const tz = ctx.viewerTz();
+    const free = freeTime(ctx.store.doc.calendars.flatMap((c) => c.events), { now: Date.now(), tz, days: AVAIL_DAYS, me: [from.addr], hours: ctx.store.doc.workHours });
+    const lines = availabilityLines(free, tz, { day: (d) => fmtDay(d, { weekday: 'short', day: 'numeric', month: 'short' }), time: (ms) => fmtTime(ms, tz) });
+    if (!lines.length) { ctx.toast(t('No free time in the next {n} working days', { n: AVAIL_DAYS })); return; }
+    const f = text.field;
+    const at = f.selectionStart, end = f.selectionEnd, whole = f.value;
+    const before = whole.slice(0, at), after = whole.slice(end);
+    const block = `${before && !before.endsWith('\n') ? '\n' : ''}${lines.join('\n')}\n${after && !after.startsWith('\n') ? '\n' : ''}`;
+    f.focus();
+    f.replace(at, end, block);          // as typed, so ⌘Z takes it back
+    f.setSelectionRange(at + block.length, at + block.length);
+  };
+  // ── Send: only when the From address can be sent from (send.ts route())
+  const sendBtn = textButton(t('Send'), () => send(), 'mv-primary m-send-btn');
+  sendBtn.title = t('Send (⌘↵)');
+  let canSend = false;
+  let laterMax = 0;
+  const laterBtn = laterButton(() => sendLater());
+  function sendLater() {
+    const r = route(from.addr);
+    if (!r.ok || r.delayMax <= 0) { refresh(); return; }
+    openSendLater({ tz: ctx.viewerTz(), maxSeconds: r.delayMax, account: r.account, send: (at) => send(at) });
+  }
+  function refresh() {
+    const r = route(from.addr);
+    noteText.textContent = routeNote(r, from.addr);
+    note.dataset.route = r.ok ? 'send' : r.why;
+    canSend = r.ok;
+    laterMax = r.ok ? r.delayMax : 0;
+    const foot = dlg?.box.querySelector('.mv-dialog-foot');
+    if (!foot) return;
+    // Send later only where the server can hold the message (sendlater.ts)
+    if (laterMax > 0 && !laterBtn.isConnected) foot.insertBefore(laterBtn, sendBtn.parentNode === foot ? sendBtn : null);
+    else if (laterMax <= 0 && laterBtn.isConnected) { if (document.activeElement === laterBtn) to.focus(); laterBtn.remove(); }
+    const keep = foot.querySelector<HTMLElement>('.m-save-draft');
+    keep?.classList.toggle('mv-primary', !r.ok);
+    if (r.ok && !sendBtn.isConnected) foot.append(sendBtn);
+    else if (!r.ok && sendBtn.isConnected) { if (document.activeElement === sendBtn) keep?.focus(); sendBtn.remove(); }
+  }
+  function send(at?: number) {
+    const r = route(from.addr);
+    if (!r.ok) { refresh(); return; }
+    const toList = parseAddressList(to.value), ccList = parseAddressList(cc.value);
+    if (!toList.some((a) => a.addr.includes('@')) && !ccList.some((a) => a.addr.includes('@'))) {
+      sendErr.textContent = t('Add someone to send it to.');
+      to.focus();
+      return;
+    }
+    sendErr.textContent = '';
+    const raw = source();
+    // the same check as a .eml download: the bytes and what they decode to
+    const out = exportOut(ctx, { raw, decoded: decoded(parseMessage(raw)) }, 'message');
+    if (!out) return;
+    // kind 'edit': the text already carries its signature (snippets-ui.ts), never a second
+    const again: Draft = { ...init, to: toList, cc: ccList, subject: subject.value, text: text.text(), html: text.html() ?? undefined, from, unsaved: true, kind: 'edit' };
+    dlg.close();                       // optimistic: it is on its way
+    hold({
+      raw: out.raw, accountId: r.accountId, identityId: r.identityId, draftId: init.draftId,
+      reopen: () => openComposer(ctx, again),
+      toDrafts: (label) => toDrafts(out.raw, label),
+      ...(at !== undefined ? { sendAt: at } : {}),
+    });
+  }
+  const offRoute = onRouteChange(() => refresh());
+
   const dlg = openDialog({
     title: init.title ?? t('New message'), cls: 'mv-compose', body, cancel: t('Discard'),
+    onClose: () => { offRoute(); setActiveSend(null); setActiveLater(null); snip.detach(); text.dispose(); },
     mayDismiss: () => {
       if (!dirty()) return true;
       confirmDialog(t('Discard this message?'), t('What you have written will be lost.'), t('Discard'), () => dlg.close(), true);
       return false;
     },
     actions: [
+      { label: t('Insert availability'), tip: t('Your free time in the next five working days, from your calendars'), run: () => { insertAvailability(); return false; } },
       {
         label: t('Download .eml'), tip: t('A file any mail program can open and send'),
         run: () => {
@@ -290,10 +373,22 @@ export function openComposer(ctx: AppContext, init: Draft): void {
       { label: t('Save draft'), kind: 'primary', tip: t('Keep it in the Drafts folder of this file'), run: saveDraft },
     ],
   });
-  // ⌘Enter is the habit for "send"; here it does the nearest honest thing.
+  dlg.box.querySelector('.mv-dialog-foot .mv-primary')?.classList.add('m-save-draft');
+  refresh();
+  setActiveSend(() => send());
+  setActiveLater(() => { if (laterMax > 0) sendLater(); });
+  // ⌘Enter sends when it can; otherwise it does the nearest honest thing.
   dlg.box.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); saveDraft(); dlg.close(); }
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'Enter') {
+      e.preventDefault();
+      if (laterMax > 0) sendLater();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      if (canSend) send(); else { saveDraft(); dlg.close(); }
+    }
   });
   // a reply starts in the text, above the quote; a new message starts at To
-  if (init.to.length) { text.focus(); text.setSelectionRange(0, 0); text.scrollTop = 0; } else to.focus();
+  if (init.to.length) text.focusStart(); else to.focus();
 }

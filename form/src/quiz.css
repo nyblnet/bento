@@ -1,0 +1,58 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+
+   A quiz question by question (quizreport.ts): the practice quiz's done page,
+   the owner's score report, and the builder's feedback fields. Right and
+   wrong always carry a mark and a word as well as a colour. */
+
+.fm-quiz-h { margin: 28px 0 10px; font-size: 17px; }
+.fm-quiz-review { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.fm-quiz-item {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-inline-start-width: 4px;
+  border-radius: 10px;
+  background: var(--surface);
+  break-inside: avoid;
+}
+.fm-quiz-right { border-inline-start-color: var(--good); }
+.fm-quiz-wrong { border-inline-start-color: var(--bad); }
+.fm-quiz-q { margin: 0 0 6px; font-size: 15px; font-weight: 650; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fm-quiz-verdict { margin: 0 0 8px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-weight: 650; }
+.fm-quiz-right .fm-quiz-verdict { color: var(--good); }
+.fm-quiz-wrong .fm-quiz-verdict { color: var(--bad); }
+.fm-quiz-pts { color: var(--muted); font-weight: 400; }
+.fm-quiz-ans { margin: 0; display: grid; gap: 4px; }
+.fm-quiz-ans > div { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.fm-quiz-ans dt { color: var(--muted); }
+.fm-quiz-ans dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fm-quiz-feedback {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--chrome);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Results: summary lines and the score report */
+.fm-quiz-missed-list { margin: 0; padding-inline-start: 22px; display: grid; gap: 4px; }
+.fm-quiz-missed-q { font-weight: 600; overflow-wrap: anywhere; }
+.fm-res-cell-score { white-space: nowrap; }
+.fm-res-report { margin-inline-start: 8px; min-height: 44px; }
+.fm-report-card { max-width: min(720px, 100%); width: 100%; }
+.fm-report-card .bkd-body { overflow: auto; }
+.fm-report-form { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.fm-report .when { margin: 2px 0 8px; color: var(--muted); }
+.fm-report .total { margin: 0 0 14px; font-size: 18px; font-weight: 650; }
+.fm-report-card .bkd-actions .fm-btn { min-height: 44px; }
+
+/* Builder: the feedback fields take a line of their own */
+.fm-build-feedback { flex: 1 1 16rem; min-width: 0; }
+
+@media print {
+  html.fm-printing-report body > :not(.fm-report-overlay) { display: none !important; }
+  html.fm-printing-report .fm-report-overlay { position: static; background: none; padding: 0; display: block; }
+  html.fm-printing-report .fm-report-card { max-height: none; overflow: visible; box-shadow: none; border: 0; max-width: none; }
+  html.fm-printing-report .bkd-actions { display: none; }
+}

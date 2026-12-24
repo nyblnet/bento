@@ -83,6 +83,7 @@ import {
 import type { Block, Page } from '../spaces/src/model.ts'
 import {
   buildGraph, layoutGraph, stepLayout, nodeRadius, graphBounds, TAG_EDGE_MAX,
+  layoutRun, repelFar, repelPair, FAR_FROM,
 } from '../spaces/src/graph.ts'
 import {
   parseTags, ancestorsOf, buildTagIndex, keysUnder, pagesWithTag, pageHasTag,
@@ -510,6 +511,8 @@ for (const [label, input, err] of [
 {
   const fs = await import('node:fs')
   const ed = fs.readFileSync(new URL('../spaces/src/editor.ts', import.meta.url), 'utf8')
+  const selUrl = new URL('../spaces/src/blocksel.ts', import.meta.url)
+  const sel = fs.existsSync(selUrl) ? fs.readFileSync(selUrl, 'utf8') : ''
 
   ok(/openHelp\(\): void/.test(ed), 'there is a shortcut list')
   ok(/e\.key === '\?' && !isTyping\(\)/.test(ed),
@@ -527,12 +530,21 @@ for (const [label, input, err] of [
   // chord is `M(…'mod'…, 'X')`
   for (const m of table.matchAll(/M\([^)]*'mod', '([A-Z])'\)/g)) letters.add(m[1].toLowerCase())
   ok(letters.size >= 8, `the list actually names shortcuts (${letters.size} found)`)
+  // the block keys are on the sheet too — a keymap nobody is told about is
+  // one only Notion's users would ever find
+  ok(['a', 'c', 'd', 'x'].every((l) => letters.has(l)),
+    "…including block selection's ⌘A (twice), ⌘C, ⌘D and ⌘X")
   for (const c of [...letters].sort()) {
     // Both spellings the file uses: the long `e.key.toLowerCase() === 'x'` of
     // the command branches, and the short `k === 'x'` inside markKey(), which
     // is where ⌘B/I/U/E and ⇧⌘S/H actually live. Matching only the long one
     // reported ⌘U and ⌘H as unbound when they are bound three lines apart.
-    const bound = new RegExp(`=== '${c}'`).test(ed)
+    //
+    // And the block-selection keymap's (spaces/src/blocksel.ts, wired into
+    // the same keydown): it reads the physical key, `e.code === 'KeyD'`, so a
+    // Cyrillic or Greek layout — where ⌘D's `e.key` is not 'd' — still
+    // duplicates. Read there, the letter must be bound by its code.
+    const bound = new RegExp(`=== '${c}'`).test(ed) || new RegExp(`=== 'Key${c.toUpperCase()}'`).test(sel)
     ok(bound, `⌘${c.toUpperCase()} in the list is a key something actually binds`)
   }
 }
@@ -1082,8 +1094,11 @@ for (const [label, input, err] of [
     '^- $=>bullet', '^\\* $=>bullet',
     '^1\\. $=>number', '^> $=>quote',
     '^\\[\\] $=>todo', '^\\[ \\] $=>todo',
-    '^```(\\w*) $=>code', '^--- $=>divider',
+    // ```mermaid is the diagram's, so the code fence steps around it
+    '^```(?!mermaid $)(\\w*) $=>code', '^```mermaid $=>diagram', '^--- $=>divider',
     '^\\[!(note|tip|important|warning|caution)\\] $=>callout',
+    // the equation: `$$ ` opens an empty one, a whole line of `$$…$$` fills one
+    '^\\$\\$ $=>math', '^\\$\\$([^$]*[^$\\s][^$]*)\\$\\$$=>math',
   ].sort()
   ok(JSON.stringify(triggers) === JSON.stringify(expected),
     `every markdown trigger survives the registry (${triggers.length} of ${expected.length})`)
@@ -2322,7 +2337,7 @@ function fsTable(f: string): string {
 
   ok((ed.match(/propHtml\(/g) ?? []).length === 1,
     'editor.ts calls propHtml in exactly ONE place — applyField, the single writer')
-  ok(/private applyField\([^)]*\)[^{]*\{\s*;?\(b as Record<string, unknown>\)\.value = value\s*b\.html = propHtml\(f, value\)/.test(ed),
+  ok(/private applyField\([^)]*\)[^{]*\{\s*;?\(b as Record<string, unknown>\)\.value = value\s*b\.html = propHtml\(f, value(?:, [^\n]*)?\)/.test(ed),
     '…and that writer sets value and html together, in adjacent statements')
   ok(!/\.value = optId/.test(ed),
     'the drop handler does not assign a value of its own')
@@ -2522,7 +2537,7 @@ function fsTable(f: string): string {
   // ONE picker. A cell that opened a picker of its own would be a second place
   // for the choosing to drift from the header strip's.
   ok((ed.match(/private fieldPicker\(/g) ?? []).length === 1
-    && /this\.fieldPicker\(f, \(b as \{ value\?: unknown \}\)\.value, anchor, \(v\) => this\.setField\(blockId, v\)\)/.test(ed),
+    && /this\.fieldPicker\(f, \(b as \{ value\?: unknown \}\)\.value, anchor, \(v\) => this\.setField\(blockId, v\)[,)]/.test(ed),
     'the header strip’s picker and the cell’s are the same picker over different writers')
   ok(/private openCellPicker\([\s\S]{0,800}?this\.fieldPicker\(f, own \? \(own as \{ value\?: unknown \}\)\.value : undefined, anchor/.test(ed),
     '…and a cell standing for a value that does not exist yet opens it with nothing selected')
@@ -3183,7 +3198,10 @@ function fsTable(f: string): string {
 
   // the general rule, so the next bare-key shortcut cannot reintroduce this:
   // every unmodified single-character binding in onKey must ask the guard.
-  const onKey = ed.slice(ed.indexOf('private onKey('), ed.indexOf('private onKey(') + 4000)
+  // THE WHOLE METHOD, to its closing brace: a fixed length stopped short of the
+  // bindings it is about once the method grew.
+  const onKeyAt = ed.indexOf('private onKey(')
+  const onKey = ed.slice(onKeyAt, ed.indexOf('\n  }\n', onKeyAt))
   // NB the tail is captured up to the line end, not up to the first ')': the
   // guard's own parentheses are inside it, and a lazier pattern silently
   // matched nothing and failed its own assertion.
@@ -3910,6 +3928,67 @@ function fsTable(f: string): string {
     const moved = Math.max(...g.nodes.map((n, i) =>
       Math.hypot(n.x - before[i].x, n.y - before[i].y)))
     ok(moved < 0.5, 'graph: one more tick on a settled layout barely moves anything')
+  }
+  {
+    // the budget holds INSIDE a tick: a big graph's one tick is far past it
+    const pages: Array<Partial<Page> & { id: string }> = Array.from({ length: 2000 }, (_, i) => ({ id: `b${i}`, blocks: [] }))
+    const cut = graphOf(space(pages))
+    const whole = graphOf(space(pages))
+    const run = layoutRun(cut, 1)
+    let stops = 0
+    while (!run.step(0)) stops++
+    layoutGraph(whole, 1)
+    ok(stops >= 10, `graph: one tick of 2,000 pages can stop part way (${stops} times)`)
+    ok(cut.nodes.every((p, i) => p.x === whole.nodes[i].x && p.y === whole.nodes[i].y), 'graph: …and lands on the same picture as in one go')
+  }
+  {
+    // PAST FAR_FROM the repulsion is grouped (Barnes–Hut). The pairwise loop is
+    // the definition; the grouped pass has to land near it, page by page.
+    type N = Parameters<typeof repelFar>[0]
+    const cloud = (n: number, at: (i: number) => [number, number]): N =>
+      Array.from({ length: n }, (_, i) => {
+        const [x, y] = at(i)
+        return { id: `n${i}`, x, y, vx: 0, vy: 0 } as unknown as N[number]
+      })
+    let s = 11
+    const rnd = () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return s / 4294967296 }
+    const pts = Array.from({ length: 900 }, () => [rnd() * 3000, rnd() * 3000] as [number, number])
+    const exact = cloud(900, (i) => pts[i])
+    const far = cloud(900, (i) => pts[i])
+    for (let i = 0; i < 900; i++) for (let j = i + 1; j < 900; j++) repelPair(exact, i, j)
+    repelFar(far)
+    let err = 0
+    let size = 0
+    exact.forEach((p, i) => {
+      err += Math.hypot(p.vx - far[i].vx, p.vy - far[i].vy)
+      size += Math.hypot(p.vx, p.vy)
+    })
+    ok(size > 0 && err / size < 0.1,
+      `graph: the grouped repulsion is the pairwise one to within a tenth (${(100 * err / size).toFixed(1)}%)`)
+
+    // Pages on top of each other, and pages a hair apart, are what a quadtree
+    // splits forever on: 700 pairs 1e-9 apart ask for forty levels each, more
+    // cells than the arrays hold. It must end, and with real numbers.
+    const same = cloud(700, () => [5, 5])
+    repelFar(same)
+    const near = cloud(1400, (i) => { const k = i >> 1; return [(k * 137) % 2003 + (i & 1) * 1e-9, (k * 271) % 1999] })
+    repelFar(near)
+    ok([...same, ...near].every((p) => Number.isFinite(p.vx) && Number.isFinite(p.vy)) && same.some((p) => p.vx !== 0),
+      'graph: coincident and nearly coincident pages still get a finite push apart')
+
+    // the sliced layout is the synchronous one, run in pieces
+    const many: Array<Partial<Page> & { id: string }> = []
+    for (let i = 0; i < FAR_FROM + 20; i++) {
+      many.push({ id: `f${i}`, blocks: [{ id: `g${i}`, type: 'p', html: link(`f${(i * 7 + 3) % (FAR_FROM + 20)}`) } as Block] })
+    }
+    const whole = layoutGraph(graphOf(space(many)), 40)
+    const cut = graphOf(space(many))
+    const run = layoutRun(cut, 40)
+    let slices = 1
+    while (!run.step(0)) slices++
+    // (more slices than ticks: a budget is kept inside a tick too)
+    ok(slices > 40 && cut.nodes.every((p, i) => p.x === whole.nodes[i].x && p.y === whole.nodes[i].y),
+      `graph: laid out in ${slices} slices, a large space is the same picture as in one go`)
   }
 }
 

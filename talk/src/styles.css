@@ -181,6 +181,11 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .tk-pins { flex: none; gap: 5px; min-height: 28px; padding: 3px 9px; font-size: 13px; }
 .tk-pins-icon { display: inline-flex; }
 .tk-pins-n { font-weight: 700; }
+.tk-ttl { flex: none; gap: 5px; min-height: 28px; padding: 3px 9px; font-size: 13px; color: var(--accent-text); }
+.tk-ttl:disabled { opacity: 1; cursor: default; }
+.tk-ttl-icon { display: inline-flex; }
+.tk-day.tk-sys { font-weight: 500; }
+@media (max-width: 700px) { .tk-ttl-word { display: none; } }
 .tk-mute { flex: none; min-height: 28px; min-width: 28px; padding: 3px; }
 .tk-mute.on { color: var(--accent-text); }
 .tk-pinlist { display: flex; flex-direction: column; gap: 2px; min-width: min(420px, 78vw); max-height: 60vh; overflow-y: auto; }
@@ -275,6 +280,34 @@ button, input, textarea, select { font: inherit; color: inherit; }
 }
 .tk-hit:hover { background: var(--hover); }
 
+/* ————— search results and filters (searchview.ts) ————— */
+.tk-search-bad { margin-top: 4px; color: var(--bad); font-size: 12px; }
+.tk-search-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.tk-search-chip {
+  padding: 2px 8px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface);
+  color: var(--ink-2); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; cursor: pointer;
+}
+.tk-search-chip:hover { background: var(--hover); color: var(--ink); }
+.tk-search-chip:focus-visible, .tk-hit:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.tk-search-tips {
+  position: absolute; z-index: 25; inset-inline-end: 16px; width: min(380px, calc(100% - 32px));
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.14); color: var(--muted); font-size: 12px;
+}
+.tk-search-tips .tk-search-chips { margin-top: 6px; }
+.tk-search-ch { margin: 14px 20px 0; font-size: 13px; font-weight: 650; }
+.tk-search-group .tk-day { padding-top: 6px; }
+.tk-result { border-bottom: 1px solid var(--line); }
+.tk-result .tk-hit { border-bottom: 0; }
+.tk-ctx {
+  display: flex; gap: 6px; padding: 3px 20px 3px 32px; color: var(--muted); font-size: 12px; opacity: 0.8;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.tk-ctx-name { flex: none; font-weight: 600; }
+.tk-hit-files { margin-top: 2px; color: var(--muted); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tk-ctx-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+mark.tk-hl { padding: 0 1px; border-radius: 3px; background: rgb(247 166 0 / 0.32); color: inherit; }
+
 /* ————— threads and mentions ————— */
 .tk-thread-link {
   display: inline-block; margin: 2px 0 3px; padding: 1px 6px; border: 0; border-radius: 6px;
@@ -311,6 +344,38 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .tk-mention .tk-avatar { width: 20px; height: 20px; font-size: 11px; border-radius: 6px; }
 .tk-mention.on, .tk-mention:hover { background: var(--chrome-2); }
 
+/* ————— forwards and #channel links (forwardui.ts) ————— */
+.tk-fwd {
+  margin: 3px 0 2px; padding: 4px 10px 6px; border-radius: 8px;
+  border: 1px solid var(--line); border-inline-start: 3px solid var(--blue); background: var(--surface);
+}
+.tk-fwd-head {
+  display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 1px 0; border: 0; background: none;
+  cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 600; text-align: start;
+}
+.tk-fwd-head:hover:not(:disabled) { color: var(--ink); }
+.tk-fwd-head:disabled { cursor: default; }
+.tk-fwd-head:focus-visible, .tk-chlink:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.tk-fwd-icon { display: inline-flex; color: var(--blue); }
+.tk-fwd-from { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-fwd .tk-text { margin-top: 2px; }
+.tk-fwd-preview { border-style: solid; }
+.tk-fwd-preview .tk-fwd-head { cursor: default; }
+.tk-fwd-gist { color: var(--ink-2); overflow-wrap: anywhere; }
+.tk-fwd-list { display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow-y: auto; }
+.tk-fwd-ch {
+  display: flex; align-items: center; gap: 6px; padding: 5px 8px; border: 0; border-radius: 7px;
+  background: none; cursor: pointer; text-align: start;
+}
+.tk-fwd-ch:hover { background: var(--hover); }
+.tk-fwd-ch.on { background: var(--own); box-shadow: inset 3px 0 0 var(--accent); font-weight: 600; }
+.tk-fwd-hash { color: var(--muted); font-weight: 600; }
+.tk-chlink {
+  display: inline; padding: 0 3px; border: 0; border-radius: 4px; font: inherit;
+  background: rgb(63 111 209 / 0.14); color: var(--blue); font-weight: 600; cursor: pointer;
+}
+.tk-chlink:hover { text-decoration: underline; }
+
 /* ————— composer ————— */
 .tk-newpill {
   position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%);
@@ -326,6 +391,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
 }
 .tk-replying-text { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tk-replying .tk-btn { min-height: 22px; min-width: 22px; border-color: transparent; background: none; }
+/* who can see what is written, until everyone with a copy can (view.ts paintReach) */
+.tk-reach { flex: none; margin: 0; padding: 0 20px 6px; font-size: 12.5px; line-height: 1.35; color: var(--ink-2); }
+.tk-reach[hidden], .tk-reach-thread { display: none; }
 .tk-composer {
   flex: none; display: flex; align-items: flex-end; gap: 8px;
   padding: 0 16px 14px; padding-bottom: max(14px, env(safe-area-inset-bottom));
@@ -361,6 +429,34 @@ button, input, textarea, select { font: inherit; color: inherit; }
 }
 .tk-thumb:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .tk-thumb img { display: block; max-width: min(320px, 100%); max-height: 240px; min-width: 32px; min-height: 32px; object-fit: contain; }
+
+/* ————— voice messages (voice.ts) ————— */
+.tk-voice { gap: 8px; padding: 6px 8px; }
+.tk-voice-play { flex: none; border-radius: 50%; }
+.tk-playing .tk-voice-play { background: var(--accent); border-color: var(--accent); color: #3a2a00; }
+.tk-voice-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.tk-voice-seek { width: 100%; margin: 0; accent-color: var(--accent); }
+.tk-voice-words { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.tk-voice-time { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tk-voice-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-voice-rate { flex: none; min-width: 44px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tk-rec {
+  flex: 1; min-height: 38px; display: flex; align-items: center; gap: 10px; padding: 0 4px 0 12px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--field);
+}
+.tk-rec[hidden] { display: none; }
+.tk-rec-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--bad); animation: tk-rec-blink 1.2s ease-in-out infinite; }
+@keyframes tk-rec-blink { 50% { opacity: 0.35; } }
+.tk-rec-time { flex: none; font-variant-numeric: tabular-nums; font-size: 13px; }
+/* blocks, so the width written each frame moves pixels (CLAUDE.md) */
+.tk-rec-meter { flex: 1; display: block; height: 6px; border-radius: 3px; background: var(--chrome-2); overflow: hidden; }
+.tk-rec-fill { display: block; height: 100%; width: 0; background: var(--good); transition: width 0.08s linear; }
+.tk-composer .tk-rec .tk-btn { min-height: 30px; min-width: 30px; border-color: transparent; background: none; }
+.tk-recording > textarea, .tk-recording > .tk-clip, .tk-recording > button[type="submit"] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .tk-rec-dot { animation: none; }
+  .tk-rec-fill { transition: none; }
+}
 .tk-zoom { display: grid; place-items: center; min-width: min(380px, 80vw); }
 .tk-zoom img { max-width: min(80vw, 900px); max-height: 70vh; object-fit: contain; }
 
@@ -390,7 +486,8 @@ button, input, textarea, select { font: inherit; color: inherit; }
      composer, so "Saved" and "Invite copy saved" are still said */
   .tk-status {
     position: fixed; z-index: 70; left: 50%; bottom: 84px; transform: translateX(-50%);
-    max-width: 90vw; padding: 6px 12px; border-radius: 14px;
+    width: max-content; max-width: 90vw; padding: 6px 12px; border-radius: 14px;
+    white-space: normal; text-align: center; /* the end of a message matters too */
     background: var(--ink); color: var(--chrome); box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
   }
   .tk-status:empty { display: none; }
@@ -406,9 +503,11 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .tk-side-open .tk-side { transform: none; }
   .tk-main { position: relative; }
   .tk-msg { padding-inline: 12px; }
-  .tk-chan-head { padding-inline: 12px; }
+  /* the badges and buttons keep their size; when they fill the row (a timer,
+     pins, archived), the search box takes the next one */
+  .tk-chan-head { padding-inline: 12px; flex-wrap: wrap; row-gap: 6px; }
   .tk-composer { padding-inline: 10px; }
-  .tk-search { flex-basis: 110px; }
+  .tk-search { flex: 1 1 110px; }
   .tk-pins-word { display: none; }
   /* floating, as on a wide screen: beside the text, five buttons leave it
      less than half the row */
@@ -422,8 +521,93 @@ button, input, textarea, select { font: inherit; color: inherit; }
   .tk-thread-close { display: none; }
   .tk-mentions { inset-inline-start: 10px; }
   .tk-pending { padding-inline: 10px; }
+  .tk-reach { padding-inline: 12px; }
+  .tk-reach-thread:not([hidden]) { display: block; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tk-side { transition: none; }
   .tk-msg.flash { animation: none; }
 }
+
+/* attention (attentionui.ts): the reader's notification switch, the bar over
+   a channel opened with unread messages above, and the Jump to present pill */
+.tk-form .tk-check { flex-direction: row; align-items: flex-start; gap: 8px; cursor: pointer; }
+.tk-form .tk-check input { width: auto; flex: none; margin: 2px 0 0; padding: 0; }
+.tk-check-row { display: flex; flex-direction: column; gap: 4px; }
+.tk-check-row .tk-dim:empty { display: none; }
+.tk-unreadbar {
+  position: absolute; z-index: 5; inset-inline: 12px; margin-top: 6px;
+  display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 12px; border-radius: 10px;
+  background: var(--bad); color: #fff; font-size: 12px; font-weight: 600;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+}
+.tk-unreadbar[hidden] { display: none; }
+.tk-unreadbar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-unreadbar button {
+  flex: none; border: 0; border-radius: 7px; padding: 3px 8px; cursor: pointer;
+  background: rgb(255 255 255 / 0.18); color: inherit; font: inherit;
+}
+.tk-unreadbar button:hover { background: rgb(255 255 255 / 0.3); }
+.tk-unreadbar button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.tk-newpill:not([hidden]) ~ .tk-present { display: none; }
+
+/* ————— saved for later, reminders, message links (saved.ts) ————— */
+.tk-saved-nav { padding-bottom: 4px; }
+.tk-saved-icon { display: inline-flex; }
+.tk-saved-n { flex: none; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--chrome-2); color: var(--ink-2); font-size: 11px; font-weight: 700; text-align: center; }
+.tk-act-save[aria-pressed="true"] { color: var(--accent-text); }
+.tk-later { position: relative; }
+.tk-later.tk-up > .bkm-menu { top: auto; bottom: calc(100% + var(--bkm-gap, 6px)); }
+.tk-later > .bkm-menu { min-width: 230px; }
+.tk-savedlist > .tk-dim { margin: 0 10px 6px; }
+.tk-saved-item { display: flex; align-items: flex-start; gap: 4px; }
+.tk-saved-item .tk-hit { flex: 1; min-width: 0; border-radius: 8px; padding-inline: 10px; }
+.tk-saved-item .tk-hit:disabled { cursor: default; }
+.tk-saved-item.gone .tk-hit:hover { background: none; }
+.tk-saved-item .tk-text { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.tk-saved-remove { flex: none; margin-top: 6px; }
+.tk-saved-when { margin-top: 2px; color: var(--accent-text); font-size: 12px; font-weight: 600; }
+.tk-saved-empty { padding: 8px 10px; }
+
+/* ————— undo toast (undotoast.ts): slides' .ed-toast with its action ————— */
+/* z-index 35: over a phone's full-screen thread pane (30), where a reply is
+   deleted from, and under the channel drawer (40) */
+.tk-toast {
+  position: absolute; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 35;
+  display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px);
+  padding: 6px 8px 6px 16px; border-radius: 999px;
+  background: var(--ink); color: var(--surface); font-size: 13px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.2);
+  animation: tk-toast-in 0.25s ease;
+}
+/* the "N new ↓" pill holds the same spot: the toast stands above it */
+.tk-newpill:not([hidden]) ~ .tk-toast { bottom: 116px; }
+.tk-toast > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tk-toast-act {
+  font: inherit; font-weight: 600; color: inherit; background: none; cursor: pointer;
+  border: 1px solid currentColor; border-radius: 999px; padding: 2px 10px;
+}
+.tk-toast-x {
+  font: inherit; font-size: 16px; line-height: 1; color: inherit; opacity: 0.7; cursor: pointer;
+  background: none; border: 0; border-radius: 999px; width: 24px; height: 24px; padding: 0;
+}
+.tk-toast-x:hover { opacity: 1; }
+.tk-toast-act:focus-visible, .tk-toast-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@keyframes tk-toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .tk-toast { animation: none; } }
+
+/* Import history (importui.ts): the badge on an imported message's name line,
+   quiet, so a history reads as a history; and the summary that asks first. */
+.tk-imported {
+  font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 8px;
+  color: var(--muted); border: 1px solid var(--line); background: var(--chrome);
+  cursor: default; user-select: none;
+}
+.tk-import-sum { font-weight: 600; font-size: 15px; }
+.tk-import-names { overflow-wrap: anywhere; }
+
+/* About: what the file's thumbnail shows (preview.ts). A file-level choice,
+   so it sits with the file's facts rather than the reader's preferences. */
+.tk-preview-pref { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-block: 1px solid var(--line); }
+.tk-form label.tk-check { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); }
+.tk-form label.tk-check input { width: auto; margin: 0; padding: 0; accent-color: var(--accent); }

@@ -30,10 +30,14 @@ One format (`bento/form`, `src/model.ts`), three copies of it:
 
 - The **owner file** holds the questions, the collection key pair and every
   response gathered so far. It opens into three tabs: Build, Preview, Results.
-- The **form copy** (menu → "Save form for respondents…") is the same document
+  Preview shows the form at Desktop, Tablet (768px) or Mobile (390px) size,
+  light or dark (`src/devicepreview.ts`).
+- The **form copy** (Send → "Save form copy…", or menu → "Save form for respondents…") is the same document
   without the private key, the responses and, unless the quiz gives instant
   feedback, the answer key. It opens straight into fill mode and cannot become
-  an owner file again, because the private key is not in it.
+  an owner file again, because the private key is not in it. Its foot shows the
+  key fingerprint that the Send sheet tells the owner to share, so the people
+  answering can check the form is theirs.
 - The **collector** (menu → "Save collector for one shared device…") is a form
   copy for one device and many people: answer, Submit, "Next person". Each
   response is kept only as its sealed envelope, in the file and in the
@@ -72,17 +76,52 @@ public key (ephemeral ECDH P-256, HKDF-SHA-256, AES-GCM-256; `src/seal.ts`) and
 hands the respondent a small `.bento-response` file and the same thing as a
 pasteable code. Only the owner file can open it. Importing one into Results
 adds it to the owner file; the same response twice is a duplicate, and a
-response sealed for another form is rejected.
+response sealed for another form is rejected. Results reads them as a summary
+with a chart per question and a responses-per-day timeline, as a table, or one
+at a time (Individual), narrowed by a filter (dates, one answer, test responses)
+that the CSV and bento/dash exports follow and that is never saved; printing
+Results gives a clean summary, or a single response. **Present results**
+(`src/present.ts`) shows the summary to a room, one question per slide with
+its chart drawn large, and takes response codes pasted or dropped while it is
+on screen, so a tally can grow live at an event; test responses never appear,
+and email and phone answers are counted but never shown to the room.
 
 Answers are keyed by question id and option id, never by label, so renaming or
 reordering a question does not corrupt what was collected. Conditions ("show
-this when…") are plain data, never code.
+this when…") are plain data, never code. So is branching: after a page, its
+jump rules ("if this answer, go to that page or Submit") and its default
+destination choose where the respondent goes, only ever forward, and the
+pages skipped are not asked, validated or kept. Endings replace the
+confirmation message with the first one whose condition holds.
+Calculations (a score, a price, a personality type) are plain data too: each
+option, yes/no answer or number adds a number to a named variable, conditions
+and endings can test it ("show this ending when the score is more than 7"),
+`{{var:<id>}}` shows it after Submit, and it is a column of its own in the
+results, the CSV and the bento/dash hand-off. No expressions, no code.
+
+A label, a help text, a text block or the confirmation message can **recall**
+an earlier answer with a token `{{<question id>}}` (`src/recall.ts`): the file
+keeps the token, fill mode shows the answer, as text. A **hidden field** shows
+nothing; its value comes from the link the form copy was opened with, as
+`form.html#<name>=<value>&…`. The same ending can **prefill** visible
+questions. The file only reads that ending and never writes it, and a hidden
+field is not a secret: whoever holds the link can read or change it.
 
 The responses leave as CSV or as a typed hand-off to bento/dash
 (`src/dashdoc.ts`): a complete `bento/dash` document with one dataset, a row
 per counted response and a typed column per question. form/ does not import
 dash/, so that shape is written by hand and `scripts/test-form-dashdoc.ts`
 holds it to dash's own reader and validator.
+
+**How a form looks** is part of the form (`theme`, `src/theme.ts`): an accent,
+a background, a font, corners and a header style, carried by every copy and
+left out of the revision. Only `#rrggbb` colours and the module's own words
+reach CSS, and a colour the text cannot be read on is not used. A form can
+also open **one question at a time** (`settings.oneAtATime`); the respondent
+can switch between that and whole pages, and the answers, checks and seal are
+the same either way. The builder's **Design** panel (`src/design.ts`) sets
+both, with a contrast verdict beside each colour (`src/themecheck.ts`) and a
+live preview card.
 
 The client half of **collecting online** exists and is not wired in:
 `src/box.ts` posts a sealed response to a write-only box on the relay and lets
@@ -115,7 +154,18 @@ owner file to a form copy, a sealed response and back, and the password gate.
 
 The interface follows the reader, never the file: a form written in one
 language opens with the reader's chrome, and what the author typed (titles,
-questions, options) is shown as written. Every interface string goes through
+questions, options) is shown as written.
+
+A form can also be written in **several content languages** (`languages` and
+`tr` in `src/model.ts`, rule 8; resolution in `src/lang.ts`). The owner adds
+them in ⋯ → "Translate…", a side-by-side grid of every string the form shows,
+with "Copy for translation" and "Paste translation…" as JSON for a translator
+or an AI. A form copy's header then lists the form's languages instead of the
+chrome's: the default is the reader's browser language when the form has it,
+switching changes the questions and, where a catalog exists, the chrome, and a
+string with no translation shows its base text. Answers stay keyed by id, so
+responses in every language are summarised together; each records the
+language it was given in, which the results and the exports show. Every interface string goes through
 `t()` with the English sentence as its key. The translations are the
 per-locale files in `src/i18n/`; what ships is `src/i18n/packed.ts`, generated
 from them. The list of languages is `LOCALES` in

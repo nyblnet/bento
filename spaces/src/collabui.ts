@@ -29,7 +29,7 @@ import { t } from './i18n.ts'
 import { ICONS } from './icons.ts'
 import type { Store } from './store.ts'
 import type { SyncSession } from './sync/session.ts'
-import { sharingOn, onlineTransport, joinFromDoc, stopSharing, rotateKeys } from '../../kernel/src/sync/online.ts'
+import { sharingOn, neverShared, onlineTransport, joinFromDoc, stopSharing, rotateKeys } from '../../kernel/src/sync/online.ts'
 import { offlineEnabled } from '../../kernel/src/net.ts'
 import { canWrite, fingerprint, isOwner, isReaderCopy, type ShareKind } from './share.ts'
 
@@ -171,6 +171,14 @@ export class CollabUi {
     return tr.status === 'open' ? 'live' : 'connecting'
   }
 
+  /** Sharing was switched from another tab: an open panel would offer what no longer holds. */
+  switched(): void {
+    this.closePanel?.()
+    this.watchStatus()
+    this.sync()
+  }
+  private closePanel: (() => void) | null = null
+
   /** Reflect connection + population onto the button. Cheap; called often. */
   sync(): void {
     const b = this.btn
@@ -262,6 +270,7 @@ export class CollabUi {
 
   private openPanel(anchor: HTMLElement): void {
     this.host.popover(anchor, (pop, close) => {
+      this.closePanel = close
       // SLIDES' SHARE POPOVER, section for section (.ed-share-pop): your name
       // on one line, PEOPLE, the connection line, SHARE A COPY, the actions as
       // framed buttons with the first one primary, then — set apart — the
@@ -390,6 +399,9 @@ export class CollabUi {
         status.textContent = `○ ${t('Not live — turns on when you share')}`
       }
       pop.append(status)
+      if (st === 'off' && neverShared(this.host.store)) {
+        pop.append(el('div', 'sp-pnote', t('Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.', { invite: t('Invite to edit…') })))
+      }
 
       // A view-only copy holds no signing key, so there is nothing else here
       // it could do. Saying why is the point: the relay refuses its writes, and
@@ -427,11 +439,15 @@ export class CollabUi {
         // back into a session you had stopped was to save a copy, which is how
         // one space becomes four files.
         acts.append(el('div', 'sp-paction-sep'))
-        acts.append(this.action(ICONS.broadcast, t('Go live'), t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'), () => {
+        acts.append(this.action(ICONS.broadcast, t('Go live'), neverShared(this.host.store)
+          ? t('Turn on the live session for this file. A plain copy you saved before does not connect; send a new one.')
+          : t('Connect to the live session without saving a new copy — copies you sent earlier will meet you there.'), () => {
+          const first = neverShared(this.host.store)
           close()
           void this.host.goLive().then(() => {
+            this.host.session.tellTabs()
             this.sync(); this.host.paintTree()
-            this.host.status(t('Live — send someone the file to bring them in'))
+            this.host.status(first ? t('Save this file too, so it is live the next time you open it.') : t('Live — send someone the file to bring them in'))
           })
         }))
       } else {
@@ -447,7 +463,7 @@ export class CollabUi {
       // Quiet at the bottom, because it is the nuclear option: rotation
       // re-mints the room, so every copy already sent stops syncing for good.
       // Remove (above) is the scalpel; this is the amputation.
-      if (iAmOwner) {
+      if (iAmOwner && !neverShared(store)) { // nobody has a copy to cut off before that
         // SET APART, not only last: on a phone this sheet's last row is where
         // the thumb lands, and a stray tap there asked a native confirm() to
         // stand between the reader and revoking every copy they had sent. A
@@ -459,7 +475,7 @@ export class CollabUi {
             close()
             void rotateKeys(this.host.session, store).then(() => {
               this.sync(); this.host.paintTree()
-              this.host.status(t('Access reset — only copies saved from now on can join'))
+              this.host.status(sharingOn(store) ? t('Access reset — only copies saved from now on can join') : t('Access reset — copies you sent before can no longer join'))
             })
           }))
       }
@@ -499,8 +515,8 @@ export class CollabUi {
    * Join the relay if this document is live AND share-eligible.
    *
    * The eligibility test is the kernel's, and it is the whole of the "a space
-   * does not phone home when it is opened" promise: a fresh starter and a
-   * template stay off the relay until somebody saves or starts a session.
+   * does not phone home when it is opened" promise: a space nobody has
+   * shared is switched off, saved or not (kernel mintCollab).
    */
   tryJoin(): void {
     const s = this.host.session

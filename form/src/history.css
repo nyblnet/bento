@@ -1,0 +1,65 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/form — the Version history dialog (history.ts). The list of versions
+   beside a read-only summary of the chosen one; stacked on a phone. Colours
+   are the palette's own variables (styles.css), so both themes follow. */
+
+.bkd-card.fm-vh-card { width: min(760px, 100%); max-width: min(760px, 100%); }
+.fm-vh { min-width: 0; }
+.fm-vh p.fm-vh-note { color: var(--ink); }
+.fm-vh p.fm-vh-fine { color: var(--muted); font-size: 12px; }
+
+.fm-vh-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+  gap: 12px;
+  min-height: 0;
+}
+
+.fm-vh-list {
+  display: flex; flex-direction: column; gap: 2px;
+  max-height: 22rem; overflow: auto;
+  padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--chrome);
+}
+.fm-vh-row {
+  display: flex; flex-direction: column; gap: 1px;
+  flex: none; /* a row never shrinks in the scrolling list; it scrolls */
+  min-height: 44px; padding: 6px 10px; border-radius: 6px; cursor: pointer;
+  border-inline-start: 3px solid transparent;
+}
+.fm-vh-row:hover { background: var(--hover); }
+.fm-vh-row[aria-selected="true"] { background: var(--surface); border-inline-start-color: var(--accent); box-shadow: 0 1px 2px rgb(20 30 45 / 0.08); }
+.fm-vh-row:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.fm-vh-when { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 600; color: var(--ink); }
+.fm-vh-tag {
+  font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--muted);
+}
+.fm-vh-tag.fm-vh-same { color: var(--accent-text); border-color: currentColor; }
+.fm-vh-rel { display: inline-block; }
+.fm-vh-rel::first-letter { text-transform: uppercase; }
+.fm-vh-name { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fm-vh-abs, .fm-vh-counts { font-size: 12px; color: var(--muted); }
+
+.fm-vh-detail {
+  min-width: 0; max-height: 22rem; overflow: auto;
+  padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.fm-vh-title { margin: 0 0 4px; font-size: 15px; color: var(--ink); }
+.fm-vh-detail p { margin: 0 0 6px; }
+.fm-vh-detail p.fm-vh-same-note { color: var(--accent-text); }
+.fm-vh-pages { margin: 8px 0 0; padding-inline-start: 1.2em; }
+.fm-vh-page { margin-block-end: 6px; }
+.fm-vh-page-name { font-weight: 600; color: var(--ink); }
+.fm-vh-items { margin: 2px 0 0; padding-inline-start: 1.3em; color: var(--ink-2); }
+
+.fm-vh-card .bkd-actions .fm-bar-btn { min-height: 36px; }
+
+@media (max-width: 560px) {
+  .fm-vh-panes { grid-template-columns: minmax(0, 1fr); }
+  .fm-vh-list { max-height: 11rem; }
+  .fm-vh-detail { max-height: 14rem; }
+  .fm-vh-card .bkd-actions .fm-bar-btn { min-height: 44px; flex: 1 1 0; }
+}

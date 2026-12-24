@@ -14,19 +14,28 @@ import {
   parseDoc, uid,
 } from './model'
 import { CommentsUi, commentBadge } from './comments.ts'
+import { BlockRefsUi, fillRefRows, refHint } from './blockrefsui.ts'
+import { blockHref, linkWords } from './blockrefs.ts'
+import { AtMentions, type AtHost } from './atmentionui.ts'
 import * as collabUi from './collabui.ts'
 import { syncNoticeText } from './syncnotice.ts'
 import { Store } from './store'
 import { renderPage, toneLabel, paintCode } from './render'
 import { notesOnPage } from './footnotes.ts'
 import { wireCanvas, placeNewCard } from './canvas.ts'
+import { wireColumns, columnsKey, insertColumns, type ColumnsHost } from './columnsui.ts'
+import { countFromKey } from './columns.ts'
+import { wireMathSource, liveMath, settleInline, wrapAsMath } from './maths.ts'
 import { enableTouchDrag } from './touch.ts'
 import { wireCharts } from './charts.ts'
 import { CODE_LANGS, langLabel, normLang } from './highlight'
 import { canonicalize, escText, sanitizeInline, textOf } from './sanitize'
+import { DiagramEditor } from './diagramedit.ts'
 import { FormatBar } from './formatbar'
 import type { MarkTag } from './marks'
-import { MD_SPECS, SPEC, CALLOUT_TONES } from './blocks'
+import { MD_SPECS, SPEC, CALLOUT_TONES, containerOf, isToggleHeading, HEADING_TYPES } from './blocks'
+import { Folds } from './foldui.ts'
+import { splitPlacement, belowPlacement, toggleHeadingTrigger, applyToggleHeading } from './sections.ts'
 import { insertFamilies, insertSections, type InsertItem } from './inserts.ts'
 import {
   fieldByKey, fieldsOf, propHtml, propBlock, propBlockOf, isIssue, headerLength,
@@ -35,12 +44,21 @@ import {
   type DropAim, type FieldSpec, type ViewFilter, type ViewSort,
 } from './fields'
 import { bucketField } from './workload.ts'
+import { isChecked, columnIdOf, valueOfColumn, initialValue } from './fieldkinds.ts'
+import { valueInput, typePicker, keepFocus } from './fieldui.ts'
+import { titleResolver, dropRelation, relCtx } from './relations.ts'
+import { relationPicker, fieldExtras, relationValueSelect } from './relationui.ts'
+import { isFormula, valueField } from './formula.ts'
+import { openFormulaEditor, groupableFormula, previewPage } from './formulaui.ts'
 import { nextSpan } from './calendar.ts'
 import {
-  clausesOf, clauseSummary, isAny, opsFor, opLabel, numberOpLabel, windowLabel,
+  clausesOf, clauseSummary, isAny, opsFor, fieldOpLabel, windowLabel, storeClauses,
   DATE_WINDOWS, type Clause, type QueryOp,
 } from './query.ts'
-import { planImport, type SourceFile } from './markdown'
+import type { SourceFile } from './markdown'
+import { planMigration, mergeFields } from './migrate'
+import { expandArchives, archiveHolds, renderImportReport, breathe, ZIP_EXT, MAX_TEXT_BYTES, type Skipped } from './importui'
+import { importDocuments, isDocumentPath, DOC_ACCEPT } from './docimport'
 import { extractSpace, planGraft } from './portable'
 import { headingsOf } from './embed.ts'
 import { countOutsideTags, replaceOutsideTags } from './findreplace'
@@ -50,10 +68,11 @@ import { openAbout, downloadMarkdown } from './about'
 import { applyDesign, adoptDesign, resolveDesign, resolvePageDesign, type Resolved, type DesignPreview } from './designs.ts'
 import { openDesignPanel, fillPageDesignMenu, designLabel } from './designpanel'
 import { saveRows, type DocHost } from './doccmds.ts'
+import { exportPageRows, blockImageRows, type ExportHost } from './exportui.ts'
 import { openGraphView } from './graph.ts'
 import { pageToDeck, type DeckNote, type DeckNoteCode } from './todeck.ts'
 import {
-  redecorateTags, readInline, matchTags, pagesWithTag, tagList, keysUnder, ancestorsOf,
+  readInline, matchTags, pagesWithTag, tagList, keysUnder, ancestorsOf,
   type TagEntry,
 } from './tags.ts'
 import {
@@ -61,17 +80,25 @@ import {
 } from './journal'
 import { applyTemplate, journalTemplate } from './templates.ts'
 import {
-  type TemplateHost, openTemplates, openNewPagePicker, savePageAsTemplate,
+  type TemplateHost, openTemplates, savePageAsTemplate,
 } from './templateui.ts'
+import { typeByName, addFieldToPageType, typeOfPageName } from './collections.ts'
+import {
+  type CollectionsHost, openNewPageMenu, typePageRows, openTypes, openTypeMenu, wireCollections,
+  typeSearchRows, typeSourceRows, typeButton,
+} from './collectionsui.ts'
 import { canWriteInPlace, parseEnvelope } from '../../kernel/src/save.ts'
 import { offlineEnabled } from '../../kernel/src/net.ts'
 import { withoutCaps } from '../../kernel/src/docfields.ts'
-import { startSharing } from '../../kernel/src/sync/online.ts'
+import { neverShared, settleShare, shareState, startSharing } from '../../kernel/src/sync/online.ts'
 import * as shareModule from './share.ts'
 import { readerNav, readingCopy } from './reading.ts'
+import { Presenter } from './present.ts'
 import { ICONS, type IconName } from './icons'
 import { barMenu, anchoredMenu, row, caption, extra, keys, type Menu } from './menus.ts'
 import { createTopbarFit, type TopbarFit } from './topbar.ts'
+import { modalOpen } from './modal.ts'
+import { VIRTUAL_MIN } from './treeview.ts'
 import { createDialog, type Dialog } from '../../kernel/src/ui/dialog.ts'
 import '../../kernel/src/ui/dialog.css'
 import { createPanel, type Panel } from '../../kernel/src/ui/panel.ts'
@@ -83,6 +110,7 @@ import {
 } from './caret'
 import { indentTarget, canOutdent } from './nesting'
 import { blockFormatRow } from './blockbar'
+import { BlockSel } from './blocksel.ts'
 import {
   nameIndex, namesOf, mentionsOf, linkMention, type Mention,
 } from './mentions.ts'
@@ -90,6 +118,14 @@ import {
   internAsset, prepareImage, humanBytes, IMAGE_EMBED_BUDGET, MEDIA_EMBED_BUDGET, blobToDataUri,
 } from './assets'
 import { setTabTitle } from './tabtitle.ts'
+import { handlePaste, handleCopy, copyBlock, type ClipHost } from './clipboard.ts'
+import { moveToTrash, openTrash, trashSideRow, trashBanner, lockDeletedPage, watchTrashLinks, type TrashHost } from './trashui.ts'
+import { withoutTrash } from './trash.ts'
+import { NavUi } from './navui.ts'
+import { installContextMenus, type CtxApi, type CtxHost } from './ctxmenu.ts'
+import { openPalette, type EditorHost } from './palette.ts'
+import { homePage } from './model'
+import { SplitView, type SplitHost } from './split.ts'
 
 const CTRL = navigator.platform.toLowerCase().includes('mac') ? 'metaKey' : 'ctrlKey'
 
@@ -125,6 +161,10 @@ const mdTrigger = (hint: string): string | undefined =>
   /^[^\p{L}\s]{1,4}\s*$/u.test(hint) ? hint.trim() : undefined
 /** What counts as a note when a folder is dropped on the app. */
 const NOTE_EXT = /\.(md|markdown|mdown|mkd)$/i
+/** …and a table: a Notion database, or any CSV, becomes pages and a view */
+const CSV_EXT = /\.csv$/i
+/** media the importer can embed; anything else in a drop is an attachment */
+const IMAGE_FILE = /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i
 /** …and what counts as another SPACE: a saved shell, or the bare document JSON
  *  the AI round-trip hands around. Both carry the same `#bento-doc` payload. */
 const SPACE_EXT = /\.(html|htm|json)$/i
@@ -186,7 +226,17 @@ export class Editor {
   /** set while the editor is writing the DOM, so input handlers stand down */
   private painting = false
   /** reading view: the document without the machinery for changing it */
-  private reading = false
+  private readingView = false
+  /**
+   * Is the page in view LOCKED the way the reading view locks it? The reading
+   * view, or a page in the Trash — shown read-only under its band
+   * (trashui.ts). Every `this.reading` guard below asks this, so a control
+   * gated on the reading view is gated on the Trash too, including ones added
+   * later. The MODE itself (the eye, the class, Esc) is `readingView`.
+   */
+  private get reading(): boolean {
+    return this.readingView || !!this.store?.index.trashed.has(this.store.pageId)
+  }
   /**
    * This FILE is a reading copy (`doc.readonly`), not a view someone toggled.
    *
@@ -240,9 +290,25 @@ export class Editor {
   private inspOn: string | null = null
   /** the page list's ＋ ▾ menu, rebuilt with the list (destroy the last one) */
   private newPageMenu: Menu | null = null
+  /** right-click menus and the page tree's keyboard (ctxmenu.ts) */
+  private ctx: CtxApi | null = null
   /** review threads — markers in the end margin, badges in the tree */
   private comments: CommentsUi
+  /** @-mentions of dates, people and pages, and reminders (atmentionui.ts) */
+  private at: AtMentions
+  /** block references: copy, follow, the counts and the grouped backlinks */
+  private refs!: BlockRefsUi
+  /** favorites, recents and the outline — the reader's, never the file's (navui.ts) */
+  private nav: NavUi
+  /** heading folds: the reader's section folds, ⌘⏎, Fold all (foldui.ts) */
+  private folds: Folds
+  /** two pages side by side (split.ts) — null until the constructor's end */
+  private split: SplitView | null = null
   private format!: FormatBar
+  /** Esc / Shift+↑↓ / marquee block selection and its group operations (blocksel.ts) */
+  private bsel: BlockSel | null = null
+  /** a diagram block's Mermaid source, open above its drawing (diagramedit.ts) */
+  private diagrams = new DiagramEditor({ store: () => this.store, main: () => this.main, editable: () => !this.store.readOnly && !this.reading, setType: (id, type) => this.setType(id, type) })
   onSave: (() => void) | null = null
   onSaveAs: ((suffix: string) => void) | null = null
   /**
@@ -274,6 +340,7 @@ export class Editor {
   constructor(root: HTMLElement, store: Store) {
     this.root = root
     this.store = store
+    this.folds = new Folds({ store })
     // the reader's panel, restored — never the document's
     try {
       const w = Number(localStorage.getItem('bento-sp-pane'))
@@ -286,7 +353,35 @@ export class Editor {
       // else.
       this.inspClosed = localStorage.getItem('bento-sp-insp-closed') !== '0'
     } catch { /* storage throws on a locked-down origin; the defaults are fine */ }
+    // BEFORE build(): the first paint draws mention chips, and needs to know
+    // who the space's people are.
+    this.at = new AtMentions(this.atHost)
+    // BEFORE build(): the first page paint draws the backlinks panel through it.
+    // Everything it is handed is read lazily, when a page is painted.
+    this.refs = new BlockRefsUi({
+      store: this.store,
+      main: () => this.main,
+      follow: (pageId, href) => this.followAnchor(pageId, href),
+      popover: (anchor, build) => this.popover(anchor, (pop) => build(pop, () => this.closeOverlay())),
+      status: (msg, ms) => this.status(msg, ms),
+      editable: () => !this.store.readOnly && !this.reading,
+    })
+    // BEFORE build(): the page list it paints carries the Favorites section
+    this.nav = new NavUi({
+      store: this.store,
+      main: () => this.main,
+      go: (id) => { this.store.goToPage(id); this.closeDrawer() },
+      follow: (href) => this.followAnchor(this.store.pageId, href),
+      label: (page) => this.pageLabel(page),
+      icon: (icon) => pageIcon(icon),
+      menu: (anchor, label, fill) => { this.menuAt(anchor, label, fill) },
+      status: (msg) => this.status(msg),
+      paintTree: () => this.paintTree(),
+    })
+    this.ctx = installContextMenus(this.ctxHost())
     this.build()
+    this.at.install()
+    this.at.startReminders()
     // AFTER build(): `main` exists by then, and the marker layer is painted
     // into whatever the page paint just produced.
     this.comments = new CommentsUi({
@@ -314,6 +409,7 @@ export class Editor {
       pickMedia: (id) => void this.pickMedia(id),
       openIconPicker: (pageId, anchor) => this.openIconPicker(pageId, anchor),
       openAddProperty: (pageId, anchor) => this.openAddProperty(pageId, anchor),
+      typeButton: (pageId, locked) => typeButton(this.collectionsHost, pageId, locked),
       openPageDesign: (pageId, anchor) => this.openPageDesign(pageId, anchor),
       pageIcon: (icon) => pageIcon(icon),
       openLinkCard: (id) => this.openLinkCard(id),
@@ -330,6 +426,58 @@ export class Editor {
     this.store.on('dirty', () => this.syncDirty())
     window.addEventListener('popstate', () => this.fromHash())
     this.fromHash()
+    this.split = new SplitView(this.splitHost())
+  }
+
+  /**
+   * The split's handle on this editor (split.ts says why there is ONE editor
+   * for two panes): which `.sp-main` it drives, and painting a page into the
+   * pane it does not.
+   */
+  private splitHost(): SplitHost {
+    return {
+      store: this.store,
+      root: this.root,
+      surface: () => this.main,
+      drive: (main, pageId) => {
+        // what belongs to the surface being left: its selected blocks, an open
+        // diagram source, the outline's scroll-spy
+        if (main !== this.main) { this.bsel?.clear(); this.diagrams.close(false) }
+        this.drive(main, pageId)
+        this.binned()
+        this.nav.follow()
+      },
+      attach: (main) => { this.bsel?.attach(main); this.at.attach(main) },
+      follow: (pageId, href) => this.followAnchor(pageId, href, { push: false }),
+      paint: () => this.paintPage(),
+      paintAside: (main, pageId) => {
+        const keep = {
+          main: this.main, page: this.store.pageId, root: this.pageRoot, fn: this.fnSig,
+          insp: this.inspOn, goal: this.goalX,
+        }
+        this.drive(main, pageId)
+        try { this.paintPage(true) } finally {
+          this.main = keep.main; this.store.pageId = keep.page; this.pageRoot = keep.root
+          this.fnSig = keep.fn; this.inspOn = keep.insp; this.goalX = keep.goal
+        }
+      },
+      paintTree: () => this.paintTree(),
+      closeDrawer: () => this.closeDrawer(),
+      busy: () => !!this.overlay || modalOpen(this.root),
+      pageLabel: (p) => this.pageLabel(p),
+      pageIcon: (icon) => pageIcon(icon),
+    }
+  }
+
+  /** Point the editor at `main` showing `pageId`, without painting. */
+  private drive(main: HTMLElement, pageId: string): void {
+    this.main = main
+    this.store.pageId = pageId
+    this.pageRoot = main.querySelector<HTMLElement>(':scope > .sp-page')
+    const page = this.store.page
+    this.fnSig = page ? notesOnPage(this.store.doc, page).order.join('\u001F') : ''
+    this.inspOn = null
+    this.goalX = null
   }
 
   // ---- chrome -------------------------------------------------------------
@@ -339,7 +487,7 @@ export class Editor {
     // build() rewrites className outright, so the mode has to be re-applied or
     // anything that repaints the shell (About's onRepaint, a language change)
     // silently drops the reader back into the editor.
-    if (this.reading) this.root.classList.add('sp-reading')
+    if (this.readingView) this.root.classList.add('sp-reading')
     if (this.sealed) this.root.classList.add('sp-sealed')
 
     const bar = el('header', 'sp-bar')
@@ -428,7 +576,7 @@ export class Editor {
     //
     // A command slides has no equivalent for goes where slides would put one
     // of its kind (DECISIONS 2026-09-26): "Make this page an issue" acts on
-    // one page, so it is in the page's own menu; Import Markdown… is the
+    // one page, so it is in the page's own menu; Import… is the
     // document arriving as data, so it sits under Save beside Replace from JSON.
     //
     // THE BAR CARRIES LESS THAN IT DID (maintainer, 2026-10-20): Reading view
@@ -587,7 +735,28 @@ export class Editor {
 
     this.sidebar = el('nav', 'sp-side')
     this.sidebar.setAttribute('aria-label', t('Pages'))
+    // DROPPING A PAGE BELOW THE TREE MAKES IT TOP-LEVEL AGAIN. Wired ONCE, here,
+    // on the sidebar itself. It used to be wired in paintTree, which empties
+    // and refills this same element on every change: one more drop listener
+    // per repaint, so a single drop ran the move once per paint since boot,
+    // each an undo step of its own. And only the LIST accepted the drag, so the
+    // empty sidebar below it — the place this exists for — refused the drop
+    // (scripts/test-spaces-views-browser.mjs).
+    this.sidebar.addEventListener('dragover', (e) => {
+      // not over an archived row: the drop below stands down on every row, so
+      // accepting the drag there promised a move that never happened
+      if ((e.target as HTMLElement).closest('.sp-treelink')) return
+      if (e.dataTransfer?.types.includes('text/bento-page')) e.preventDefault()
+    })
+    this.sidebar.addEventListener('drop', (e) => {
+      if ((e.target as HTMLElement).closest('.sp-treelink')) return
+      const moved = e.dataTransfer?.getData('text/bento-page')
+      if (!moved) return
+      e.preventDefault()
+      if (this.store.index.page.get(moved)?.parent) this.reparentPage(moved, '')
+    })
     this.main = el('main', 'sp-main')
+    this.at.attach(this.main)
 
     this.inspector = el('aside', 'sp-insp')
     this.inspector.setAttribute('aria-label', t('Properties'))
@@ -619,10 +788,13 @@ export class Editor {
     const corner = el('div', 'sp-corner')
     this.readB = labelBtn(ICONS.eye, t('Reading view'), t('Reading view'), () => this.toggleReading())
     this.readB.classList.add('sp-readfab', 'sp-readtoggle')
-    this.readB.setAttribute('aria-pressed', String(this.reading))
-    if (this.reading) this.readB.classList.add('sp-on')
-    corner.append(this.readB)
+    this.readB.setAttribute('aria-pressed', String(this.readingView))
+    if (this.readingView) this.readB.classList.add('sp-on')
+    // Present sits beside it, as slides' Slideshow pill does (present.ts)
+    corner.append(this.pres().pill(this.readB), this.readB)
     body.append(this.pagesPanel.root, this.main, corner, this.inspPanel.root)
+    // the outline floats in the same corner, top-end of the page (navui.ts)
+    this.nav.mount(corner)
     this.root.append(bar, body)
 
     // WHICH BLOCK THE PANEL MEANS. Capture-phase on the page, because the
@@ -635,9 +807,13 @@ export class Editor {
     // driven click produces — CLAUDE.md's testing note records the same wall in
     // slides, where synthetic pointer events never reach Gesto. Choosing the
     // one both a hand and a rig emit costs nothing.
+    //
+    // On the BODY and filtered to the driven surface, so the second pane of a
+    // split (split.ts) is heard as well; the split moves the surface first.
     for (const ev of ['focusin', 'mousedown'] as const) {
-      this.main.addEventListener(ev, (e: Event) => {
+      body.addEventListener(ev, (e: Event) => {
         const n = e.target as Node | null
+        if (!n || !this.main.contains(n)) return
         const host = (n instanceof HTMLElement ? n : n?.parentElement)
           ?.closest<HTMLElement>('[data-block-id]')
         this.inspOn = host?.dataset.blockId ?? null
@@ -645,6 +821,43 @@ export class Editor {
       }, true)
     }
 
+    const s0 = this.store
+    if (this.bsel) this.bsel.mount()
+    else this.bsel = new BlockSel({
+      store: s0, main: () => this.main, root: this.root,
+      editable: () => !s0.readOnly && !this.reading,
+      overlayOpen: () => !!this.overlay || modalOpen(this.root) || document.getElementsByClassName('bkm-open').length > 0,
+      repaint: () => this.paintPage(),
+      focusBlock: (id, atEnd) => this.focusBlock(id, atEnd),
+      caretBlock: () => {
+        const cell = this.cellAt(document.activeElement)
+        return this.focused() ?? (cell ? { id: cell.id, host: cell.td } : null)
+      },
+      status: (msg) => this.status(msg),
+      nudge: (id) => this.nudge(id),
+      menuAt: (anchor, label, fill) => this.menuAt(anchor, label, fill),
+      blockMenu: (id, anchor) => this.openBlockMenu(id, anchor),
+    })
+
+    this.paintTree()
+    this.paintPage()
+    this.syncHistoryButtons()
+    this.syncDirty()
+    this.listenOnce()
+    // a rebuilt chrome (a language change) gets the split back
+    this.split?.rebuilt()
+  }
+
+  private listening = false
+  /**
+   * What the document and the root are listened to for. ONCE: `build()` runs
+   * again on a language change, and a second listener answered every key twice
+   * (⌥⌘N made two pages, `[` shut the page list and opened it again) and
+   * imported a dropped file twice.
+   */
+  private listenOnce(): void {
+    if (this.listening) return
+    this.listening = true
     // A FINGER GETS THE DRAGS A MOUSE HAD. Blocks, page rows and issue cards
     // are all `[draggable="true"]`, and HTML5 dnd never fires from a touch —
     // so press-and-hold replays the same dnd events those handlers already
@@ -652,11 +865,12 @@ export class Editor {
     // editor grows later is covered without a second edit. See touch.ts.
     enableTouchDrag(this.root)
 
-    this.paintTree()
-    this.paintPage()
-    this.syncHistoryButtons()
-    this.syncDirty()
     document.addEventListener('keydown', (e) => this.onKey(e), true)
+    // Copy and cut of whole BLOCKS (clipboard.ts). On the document, because a
+    // copy the block menu asks for is raised at the menu, outside the page;
+    // a copy inside one line of text is left to the browser there.
+    document.addEventListener('copy', (e) => { handleCopy(e, this.clipHost(), false) })
+    document.addEventListener('cut', (e) => { handleCopy(e, this.clipHost(), true) })
     // A POINTER ENDS THE VERTICAL RUN. Found in the browser, not by reading the
     // code: the goal column was cleared by every key except ↑ and ↓ and by
     // nothing else, so after clicking somewhere new the first ↓ still aimed at
@@ -694,14 +908,14 @@ export class Editor {
    */
   private toggleReading(force?: boolean): void {
     // A sealed copy has one state, and it is this one.
-    this.reading = this.sealed ? true : (force ?? !this.reading)
-    this.root.classList.toggle('sp-reading', this.reading)
-    this.readB?.classList.toggle('sp-on', this.reading)
-    this.readB?.setAttribute('aria-pressed', String(this.reading))
+    this.readingView = this.sealed ? true : (force ?? !this.readingView)
+    this.root.classList.toggle('sp-reading', this.readingView)
+    this.readB?.classList.toggle('sp-on', this.readingView)
+    this.readB?.setAttribute('aria-pressed', String(this.readingView))
     document.querySelector('.sp-findbar')?.remove()
     this.paintPage()
     this.props?.refresh()
-    this.status(this.reading ? t('Reading view — press Esc or the eye to edit') : t('Editing'))
+    this.status(this.readingView ? t('Reading view — press Esc or the eye to edit') : t('Editing'))
   }
 
   /**
@@ -908,10 +1122,15 @@ export class Editor {
       goLive: () => this.goLive(),
     })
     session.onPeers(() => this.collab?.onPeersChanged())
+    this.pres().attachSession(session)
     // The relay refuses things the user can act on — too large, room full. For
     // the permanent codes their change stays in this copy and reaches nobody,
     // which they must be told rather than left to discover.
     session.onNotice((n) => this.notice(syncNoticeText(n)))
+    session.onSharing((on) => {
+      this.collab?.switched()
+      this.notice(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'))
+    })
     this.collab.tryJoin()
     // a document REPLACED under us (Replace-from-JSON, a restored version) may
     // be a different document with different credentials
@@ -985,10 +1204,11 @@ export class Editor {
     // thing you insert into the page you are on.
     const split = el('div', 'sp-newsplit')
     // Once the space HAS templates, ＋ offers them; with none it makes a blank
-    // page as it always did (openNewPagePicker returns false and the fallback
+    // page as it always did (openNewPageMenu returns false and the fallback
     // runs). The caret beside it holds the other ways a page arrives.
     const plus = iconBtn('plus', t('New page (⌘⌥N)'), () => {
-      if (!openNewPagePicker(this.templateHost, plus, () => this.newPage())) this.newPage()
+      // …and once it has TYPES, a page of each (collectionsui.ts) beside them
+      if (!openNewPageMenu(this.collectionsHost, this.templateHost, plus, () => this.newPage())) this.newPage()
     })
     plus.classList.add('sp-newpage')
     this.newPageMenu?.destroy()
@@ -1006,71 +1226,27 @@ export class Editor {
     const acts = el('div', 'sp-side-acts')
     acts.append(graphB, split)
     head.append(acts)
+    // Favorites first, as in Notion and Obsidian; absent until something is starred
+    const favs = this.nav.favoritesSection()
+    if (favs) this.sidebar.append(favs)
     this.sidebar.append(head)
 
     const list = el('ul', 'sp-tree')
-    for (const { page, depth } of s.tree()) {
-      if (page.archived) continue
-      const li = document.createElement('li')
-      li.style.paddingInlineStart = `${depth * 14}px`
-      const a = document.createElement('a')
-      a.href = `#p/${page.id}`
-      const here = page.id === s.pageId
-      a.className = 'sp-treelink' + (here ? ' sp-here' : '')
-      // WEIGHT IS NOT AN ANNOUNCEMENT. sp-here says "you are here" in 600
-      // against 400, which a sighted reader gets for free and a screen reader
-      // is told nothing about — the tree reads as a flat list of links with no
-      // indication of which one you are on. aria-current is the one attribute
-      // that carries it.
-      if (here) a.setAttribute('aria-current', 'page')
-      const ico = el('span', 'sp-tree-ico')
-      ico.innerHTML = pageIcon(page.icon)
-      const label = document.createElement('span')
-      label.textContent = this.pageLabel(page)
-      a.append(ico, label)
-      // who else is reading this page. A space is a TREE, so "where is
-      // everyone" is a question about pages, not about carets — this is the
-      // spaces answer to the cursors slides paints on its canvas.
-      const dots = this.collab?.dotsFor(page.id)
-      if (dots) a.append(dots)
-      // Unresolved threads badge the page they are on: the tree is the only
-      // place you can see that another page is waiting on you.
-      const badge = commentBadge(unresolvedOn(page))
-      if (badge) a.append(badge)
-      a.draggable = true
-      a.addEventListener('click', (e) => { e.preventDefault(); s.goToPage(page.id); this.closeDrawer() })
-      a.addEventListener('dragstart', (e) => e.dataTransfer?.setData('text/bento-page', page.id))
-      a.addEventListener('dragover', (e) => {
-        // a sidebar row accepts PAGES; a card dragged over it lit up and
-        // promised a nesting it would never perform
-        if (!e.dataTransfer?.types.includes('text/bento-page')) return
-        e.preventDefault(); a.classList.add('sp-drop')
-      })
-      a.addEventListener('dragleave', () => a.classList.remove('sp-drop'))
-      a.addEventListener('drop', (e) => {
-        e.preventDefault(); a.classList.remove('sp-drop')
-        const moved = e.dataTransfer?.getData('text/bento-page')
-        if (moved && moved !== page.id) this.reparentPage(moved, page.id)
-      })
-      const more = document.createElement('button')
-      more.className = 'sp-rowmore'
-      more.type = 'button'
-      more.innerHTML = ICONS.more
-      more.title = t('Page options')
-      more.setAttribute('aria-label', t('Page options'))
-      more.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); this.openPageMenu(page.id, more) })
-      a.append(more)
-
-      li.append(a)
-      list.append(li)
+    // Archived pages are drawn below, in their own section.
+    const rows = s.tree().filter((r) => !r.page.archived)
+    // A big space draws only the rows in view (ctxmenu.ts, treeview.ts); a small
+    // one draws every row.
+    const big = rows.length >= VIRTUAL_MIN
+    if (!big) for (const { page, depth } of rows) list.append(this.treeRow(page, depth))
+    if (!rows.length) {
+      list.append(el('li', 'sp-side-empty', t('No pages yet')))
     }
-    if (!list.childElementCount) list.append(el('li', 'sp-side-empty', t('No pages yet')))
     this.sidebar.append(list)
 
     // Archived pages are OUT OF THE WAY, never invisible: they are still
     // searchable and linkable, and someone about to share the file needs to be
     // able to see what is going with it.
-    const archived = s.doc.pages.filter((p) => p.archived)
+    const archived = s.live().filter((p) => p.archived)
     if (archived.length) {
       const det = document.createElement('details')
       det.className = 'sp-archived'
@@ -1109,14 +1285,74 @@ export class Editor {
       this.sidebar.append(det)
     }
 
-    // dropping on the empty area below the tree makes a page top-level again
-    list.addEventListener('dragover', (e) => e.preventDefault())
-    this.sidebar.addEventListener('drop', (e) => {
-      if ((e.target as HTMLElement).closest('.sp-treelink')) return
-      e.preventDefault()
-      const moved = e.dataTransfer?.getData('text/bento-page')
-      if (moved) this.reparentPage(moved, '')
+    // THE TRASH, at the foot of the list (trashui.ts); and the struck-through
+    // look of a link to a deleted page, re-derived with the tree
+    const bin = trashSideRow(this.trashHost, () => this.closeDrawer())
+    if (bin) this.sidebar.append(bin)
+    ;(this.trashLinks ??= watchTrashLinks(s)).refresh()
+
+    // Last, once everything below the list is in place, so that a windowed
+    // list's first measurement sees the sidebar as it will stay.
+    this.ctx?.tree(list, big ? { rows, scroller: this.sidebar, draw: (i) => this.treeRow(rows[i].page, rows[i].depth) } : undefined)
+  }
+
+  /** One row of the page list: the link, its icon, presence, badge and ⋯. */
+  private treeRow(page: Page, depth: number): HTMLLIElement {
+    const s = this.store
+    const li = document.createElement('li')
+    li.style.paddingInlineStart = `${depth * 14}px`
+    const a = document.createElement('a')
+    a.href = `#p/${page.id}`
+    const here = page.id === s.pageId
+    a.className = 'sp-treelink' + (here ? ' sp-here' : '')
+    a.dataset.treePage = page.id
+    a.dataset.depth = String(depth)
+    // WEIGHT IS NOT AN ANNOUNCEMENT. sp-here says "you are here" in 600
+    // against 400, which a sighted reader gets for free and a screen reader
+    // is told nothing about — the tree reads as a flat list of links with no
+    // indication of which one you are on. aria-current is the one attribute
+    // that carries it.
+    if (here) a.setAttribute('aria-current', 'page')
+    const ico = el('span', 'sp-tree-ico')
+    ico.innerHTML = pageIcon(page.icon)
+    const label = document.createElement('span')
+    label.textContent = this.pageLabel(page)
+    a.append(ico, label)
+    // who else is reading this page. A space is a TREE, so "where is
+    // everyone" is a question about pages, not about carets — this is the
+    // spaces answer to the cursors slides paints on its canvas.
+    const dots = this.collab?.dotsFor(page.id)
+    if (dots) a.append(dots)
+    // Unresolved threads badge the page they are on: the tree is the only
+    // place you can see that another page is waiting on you.
+    const badge = commentBadge(unresolvedOn(page))
+    if (badge) a.append(badge)
+    a.draggable = true
+    a.addEventListener('click', (e) => { e.preventDefault(); s.goToPage(page.id); this.closeDrawer() })
+    a.addEventListener('dragstart', (e) => e.dataTransfer?.setData('text/bento-page', page.id))
+    a.addEventListener('dragover', (e) => {
+      // a sidebar row accepts PAGES; a card dragged over it lit up and
+      // promised a nesting it would never perform
+      if (!e.dataTransfer?.types.includes('text/bento-page')) return
+      e.preventDefault(); a.classList.add('sp-drop')
     })
+    a.addEventListener('dragleave', () => a.classList.remove('sp-drop'))
+    a.addEventListener('drop', (e) => {
+      e.preventDefault(); a.classList.remove('sp-drop')
+      const moved = e.dataTransfer?.getData('text/bento-page')
+      if (moved && moved !== page.id) this.reparentPage(moved, page.id)
+    })
+    const more = document.createElement('button')
+    more.className = 'sp-rowmore'
+    more.type = 'button'
+    more.innerHTML = ICONS.more
+    more.title = t('Page options')
+    more.setAttribute('aria-label', t('Page options'))
+    more.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); this.openPageMenu(page.id, more) })
+    a.append(this.nav.starButton(page.id), more)
+
+    li.append(a)
+    return li
   }
 
   /** Re-parent a page, refusing a move that would make it its own ancestor. */
@@ -1188,6 +1424,24 @@ export class Editor {
     this.openJournal(stepDay(String(cur.journal), n))
   }
 
+  /** What the @-mention module may do, and nothing else (atmentionui.ts). */
+  private get atHost(): AtHost {
+    const s = this.store
+    return {
+      store: s,
+      readOnly: () => s.readOnly || this.reading,
+      float: (pop, anchor, onEscape) => this.float(pop, anchor, { sheet: false, onEscape }),
+      closeOverlay: () => this.closeOverlay(),
+      dialog: (title, build) => { this.openOverlay(title, build) },
+      popover: (anchor, build) => this.popover(anchor, (pop) => build(pop, () => this.closeOverlay())),
+      openJournal: (iso) => this.openJournal(iso),
+      goTo: (pageId, blockId) => this.followAnchor(pageId, `#p/${pageId}` + (blockId ? '/' + blockId : '')),
+      notice: (msg) => this.notice(msg),
+      peers: () => (this.collab?.peers() ?? []).map((p) => ({ name: p.name, color: p.color })),
+      me: () => { try { return localStorage.getItem('bento-author') || '' } catch { return '' } },
+    }
+  }
+
   /**
    * The narrow contract src/templateui.ts gets — the store operations it
    * needs, and nothing else. Rebuilt on every read so `page` is never a stale
@@ -1213,6 +1467,35 @@ export class Editor {
       pageIcon: (icon: string | undefined) => pageIcon(icon),
       dialog: (title, build) => { this.openOverlay(title, build) },
       menu: (anchor, label, fill) => { this.menuAt(anchor, label, fill) },
+    }
+  }
+
+  /** The narrow contract src/trashui.ts gets, rebuilt on every read. */
+  private get trashHost(): TrashHost {
+    const s = this.store
+    return {
+      store: s,
+      get locked() { return s.readOnly },
+      dialog: (title, build) => { this.openOverlay(title, build) },
+      notice: (msg) => this.notice(msg),
+      repaint: () => this.repaint(),
+      sharing: () => !!this.collab && this.collab.state() !== 'off' && this.collab.state() !== 'offline',
+      pageIcon: (icon) => pageIcon(icon),
+    }
+  }
+  private trashLinks?: ReturnType<typeof watchTrashLinks>
+
+  /** The narrow contract src/collectionsui.ts gets — templateHost's, plus a repaint and the cell picker. */
+  private get collectionsHost(): CollectionsHost {
+    const tpl = this.templateHost
+    return {
+      get doc() { return tpl.doc },
+      get readOnly() { return tpl.readOnly },
+      get page() { return tpl.page },
+      commit: tpl.commit, goToPage: tpl.goToPage, status: tpl.status, afterCreate: tpl.afterCreate,
+      pageIcon: tpl.pageIcon, dialog: tpl.dialog, menu: tpl.menu,
+      repaint: () => this.repaint(),
+      openCellPicker: (pageId, key, anchor) => this.openCellPicker(pageId, key, anchor),
     }
   }
 
@@ -1306,7 +1589,11 @@ export class Editor {
     m.menu.addEventListener('mouseleave', end)
   }
 
-  private paintPage(): void {
+  /** A deleted page in view: the bar's insert group goes (styles.css). */
+  private binned(): void { this.root.classList.toggle('sp-binned', this.store.index.trashed.has(this.store.pageId)) }
+
+  /** `aside`: the pane of a split without the focus (split.ts) — the bar is not over it. */
+  private paintPage(aside = false): void {
     const s = this.store
     const page = s.page
     const design = this.syncDesign()
@@ -1315,7 +1602,7 @@ export class Editor {
     this.fnSig = page ? notesOnPage(s.doc, page).order.join('\u001F') : ''
     // The bar holds a reference to the block host it is floating over, and this
     // is about to replace every one of them.
-    this.format?.close()
+    if (!aside) this.format?.close()
     this.main.innerHTML = ''
     if (!page) { this.main.append(el('p', 'sp-empty', t('This space has no pages.'))); return }
 
@@ -1328,6 +1615,7 @@ export class Editor {
       if (trail.length > 4) break
     }
     const view = renderPage(page, s.doc, {
+      // a page in the Trash reads as locked too (`reading`), under its band
       editable: !s.readOnly && !this.reading,
       titleOf: (id) => s.index.page.get(id)?.title,
       allowRemote: (src) => this.allowedRemote.has(src),
@@ -1376,6 +1664,14 @@ export class Editor {
         today.addEventListener('click', () => this.openJournal())
         nav.append(today)
       }
+      // every dated line and reminder in the space (atmentionui.ts)
+      const soonB = document.createElement('button')
+      soonB.type = 'button'
+      soonB.className = 'sp-jstep sp-jupcoming'
+      soonB.textContent = t('Upcoming…')
+      soonB.title = t('Dates and reminders in this space')
+      soonB.addEventListener('click', () => this.at.openUpcoming())
+      nav.append(soonB)
       inner.prepend(nav)
 
       // THE HEADING READS AS A DATE, not as a key. The title is stored as the
@@ -1391,6 +1687,10 @@ export class Editor {
       // is untouched by any of it, so a renamed entry is still that day's.
       const h = inner.querySelector<HTMLElement>('[data-page-title]')
       if (h && page.title === iso) h.textContent = journalLabel(iso, locale())
+      // what mentions this day, and on today's entry what is coming
+      // (atmentionui.ts) — chrome outside every editable host, never the model
+      const card = this.at.journalCard(iso, page.id)
+      if (card && h) h.after(card)
     }
 
     if (trail.length) {
@@ -1406,8 +1706,15 @@ export class Editor {
       })
       view.querySelector('.sp-page-inner')?.prepend(crumb)
     }
+    const band = trashBanner(this.trashHost, page.id)
+    if (band) { view.querySelector('.sp-page-inner')?.prepend(band); lockDeletedPage(view) }
+    // nothing to insert into a deleted page: the bar's insert group leaves, as
+    // it does in the reading view (styles.css)
+    if (!aside) this.binned()
     this.main.append(view)
-    this.wire(view)
+    this.wire(view, aside)
+    // a typed page's chip and its empty value rows (collectionsui.ts)
+    if (!this.reading) wireCollections(view, this.collectionsHost)
     view.querySelector('.sp-page-inner')?.append(this.backlinks(page.id))
     // Unlinked mentions sit BESIDE the backlinks and below them: "what links
     // here" is a fact about the space, "what could have" is a suggestion, and
@@ -1416,7 +1723,7 @@ export class Editor {
     // The reader's way through the space. Only in reading mode: an editor has
     // the sidebar, the gutters and ⌘K, and a pair of chapter links under every
     // page would be furniture in the way of the writing.
-    if (this.reading) {
+    if (this.readingView) {
       const rnav = readerNav(s.doc, page.id, (id) => s.goToPage(id))
       if (rnav) view.querySelector('.sp-page-inner')?.append(rnav)
     }
@@ -1425,6 +1732,9 @@ export class Editor {
     // renderer, which print and the reading view share, has never heard of
     // them at all.
     if (!this.reading) this.comments?.refresh()
+    if (!this.reading) this.refs?.refresh()
+    if (!aside) this.bsel?.paint()
+    this.folds.apply(view, page)
     this.painting = false
   }
 
@@ -1436,25 +1746,11 @@ export class Editor {
    * OUTSIDE the text column so they never reflow the prose, and only appear on
    * hover so a page at rest is just the writing.
    */
-  private addGutter(node: HTMLElement, blockId: string): void {
-    const g = el('div', 'sp-gutter')
-    const add = document.createElement('button')
-    // Named, because a phone drops it: there is only room for ONE control in a
-    // 44px margin, and "Add below" is the second item of the grip's own menu.
-    add.className = 'sp-ghost sp-ghost-add'
-    add.type = 'button'
-    add.innerHTML = ICONS.plus
-    add.title = t('Add a block below')
-    add.setAttribute('aria-label', t('Add a block below'))
+  private addGutter(node: HTMLElement, blockId: string, mold: HTMLElement): void {
+    const g = mold.cloneNode(true) as HTMLElement
+    const add = g.firstElementChild as HTMLButtonElement
+    const grip = g.lastElementChild as HTMLButtonElement
     add.addEventListener('click', () => this.insertAfter(blockId))
-
-    const grip = document.createElement('button')
-    grip.className = 'sp-ghost'
-    grip.type = 'button'
-    grip.draggable = true
-    grip.innerHTML = ICONS.grip
-    grip.title = t('Drag to move, click for block options')
-    grip.setAttribute('aria-label', t('Block options'))
     grip.addEventListener('click', () => this.openBlockMenu(blockId, grip))
     grip.addEventListener('dragstart', (e) => {
       e.dataTransfer?.setData('text/bento-block', blockId)
@@ -1480,8 +1776,34 @@ export class Editor {
       if (moved && moved !== blockId) this.moveBlock(moved, blockId)
     })
 
-    g.append(add, grip)
     node.prepend(g)
+  }
+
+  /**
+   * The gutter's markup, built once per paint and cloned per block. Building
+   * it per block parsed two SVG icons per block — 4,000 parses to draw a
+   * 2,000-block page — for markup that is the same every time.
+   */
+  private gutterMold(): HTMLElement {
+    const g = el('div', 'sp-gutter')
+    const add = document.createElement('button')
+    // Named, because a phone drops it: there is only room for ONE control in a
+    // 44px margin, and "Add below" is the second item of the grip's own menu.
+    add.className = 'sp-ghost sp-ghost-add'
+    add.type = 'button'
+    add.innerHTML = ICONS.plus
+    add.title = t('Add a block below')
+    add.setAttribute('aria-label', t('Add a block below'))
+
+    const grip = document.createElement('button')
+    grip.className = 'sp-ghost'
+    grip.type = 'button'
+    grip.draggable = true
+    grip.innerHTML = ICONS.grip
+    grip.title = t('Drag to move, click for block options')
+    grip.setAttribute('aria-label', t('Block options'))
+    g.append(add, grip)
+    return g
   }
 
   private insertAfter(blockId: string): void {
@@ -1494,8 +1816,11 @@ export class Editor {
     // a block born inside a canvas is born somewhere ON it
     placeNewCard(page, fresh)
     s.commit(() => {
-      page.blocks.splice(page.blocks.findIndex((b) => b.id === blockId) + 1, 0, fresh)
+      // past what the block folds away (sections.ts belowPlacement)
+      page.blocks.splice(belowPlacement(page.blocks, page.blocks.findIndex((b) => b.id === blockId)), 0, fresh)
     })
+    // a new line is never born inside a section this reader folded
+    this.folds.reveal(page.id, fresh.id)
     this.paintPage()
     this.focusBlock(fresh.id)
   }
@@ -1540,6 +1865,8 @@ export class Editor {
     const page = s.page
     if (!page || !this.canInsert()) return
     const at = this.caretBlock()
+    // a layout is several blocks, made in one commit (columnsui.ts)
+    if (item.type === 'columns') { insertColumns(this.columnsHost(), countFromKey(item.key), { after: at?.id }); return }
     const make = (): Block => {
       const fresh = newBlock(item.type)
       SPEC.get(item.type)?.init?.(fresh)
@@ -1569,9 +1896,9 @@ export class Editor {
     // nothing — never a card pointing at no page.
     // …and so is an embed: its own picker (a page, or one section of it)
     if (item.type === 'embed') {
-      this.insertEmbed(at?.id ?? page.id, (pageId, anchor) => {
+      this.insertEmbed(at?.id ?? page.id, (pageId, anchor, block) => {
         const fresh = make()
-        this.embedFields(fresh, pageId, anchor)
+        this.embedFields(fresh, pageId, anchor, block)
         put(fresh)
       })
       return
@@ -1640,11 +1967,18 @@ export class Editor {
       { icon: 'text', label: t('Turn into…'),
         run: () => this.openSlash(id) },
       { icon: 'plus', label: t('Add below'), kbd: '↵', run: () => this.insertAfter(id) },
-      { icon: 'up', label: t('Move up'), off: si <= 0,
+      ...this.folds.blockRows(id),
+      { icon: 'up', label: t('Move up'), kbd: keys('shift', 'mod', '↑'), off: si <= 0,
         run: () => { if (si > 0) this.moveBefore(id, sibs[si - 1].id) } },
-      { icon: 'down', label: t('Move down'), off: si < 0 || si >= sibs.length - 1,
+      { icon: 'down', label: t('Move down'), kbd: keys('shift', 'mod', '↓'), off: si < 0 || si >= sibs.length - 1,
         run: () => { if (si >= 0 && si < sibs.length - 1) this.moveBlock(id, sibs[si + 1].id) } },
-      { icon: 'copy', label: t('Duplicate'), run: () => this.duplicateBlock(id) },
+      { icon: 'copy', label: t('Duplicate'), kbd: keys('mod', 'D'), run: () => this.duplicateBlock(id) },
+      // the block and what it holds, as Markdown, as rich text and as blocks
+      // another space takes whole (clipboard.ts)
+      { icon: 'markdown', label: t('Copy'), run: () => { if (copyBlock(id)) this.status(t('Copied')) } },
+      // Notion's key for it. A link to THIS block, which opens the page
+      // scrolled to it, and pastes into Markdown as [[Page#^id]].
+      { icon: 'link', label: t('Copy link to block'), kbd: keys('alt', 'shift', 'L'), run: () => this.refs.copyLink(id) },
       // The gutter holds two controls and a phone fits one, so commenting
       // lives in the menu BOTH of them open — which is also the touch sheet.
       { icon: 'comment', label: t('Comment'), run: () => this.comments.openNew(id) },
@@ -1687,7 +2021,7 @@ export class Editor {
    */
   private applyField(b: Block, f: FieldSpec, value: unknown): void {
     ;(b as Record<string, unknown>).value = value
-    b.html = propHtml(f, value)
+    b.html = propHtml(f, value, titleResolver(this.store.doc))
   }
 
   /**
@@ -1706,7 +2040,7 @@ export class Editor {
   private putField(page: Page, f: FieldSpec, value: unknown): void {
     const own = propBlockOf(page, f.key)
     if (own) this.applyField(own, f, value)
-    else page.blocks.splice(headerLength(page), 0, propBlock(f, value, newBlock('prop').id))
+    else page.blocks.splice(headerLength(page), 0, propBlock(f, value, newBlock('prop').id, titleResolver(this.store.doc)))
   }
 
   /**
@@ -1727,7 +2061,8 @@ export class Editor {
     if (!page || !f) return
     const own = propBlockOf(page, key)
     this.fieldPicker(f, own ? (own as { value?: unknown }).value : undefined, anchor,
-      (v) => this.setCell(pageId, key, v))
+      (v) => this.setCell(pageId, key, v),
+      { read: () => { const p = s.index.page.get(pageId); return p ? (propBlockOf(p, key) as { value?: unknown } | undefined)?.value : undefined }, page: pageId })
   }
 
   /**
@@ -1758,7 +2093,8 @@ export class Editor {
     const b = s.block(blockId)
     const f = b && fieldByKey(s.doc, String((b as { key?: unknown }).key ?? ''))
     if (!b || !f) return
-    this.fieldPicker(f, (b as { value?: unknown }).value, anchor, (v) => this.setField(blockId, v))
+    this.fieldPicker(f, (b as { value?: unknown }).value, anchor, (v) => this.setField(blockId, v),
+      { read: () => (s.block(blockId) as { value?: unknown } | undefined)?.value, page: s.index.block.get(blockId)?.pageId })
   }
 
   /**
@@ -1774,7 +2110,24 @@ export class Editor {
    */
   private fieldPicker(
     f: FieldSpec, cur: unknown, anchor: HTMLElement, write: (v: unknown) => void,
+    live?: { read: () => unknown; page?: string },
   ): void {
+    // A RELATION opens the page picker (relationui.ts), which stays open: each
+    // pick and each removal is one write, one commit, one undo step
+    if (f.vt === 'relation') {
+      this.closeOverlay()
+      const pick = relationPicker({ doc: () => this.store.doc, field: f, read: live?.read ?? (() => cur),
+        write: (ids) => write(ids), self: live?.page })
+      this.float(pick.el, anchor, { role: 'dialog', label: f.label, onEscape: () => anchor.focus?.() })
+      afterPaint(() => pick.focus())
+      return
+    }
+    // A BOX HAS NO PICKER: the click is the whole gesture, and it writes the
+    // opposite of what the box showed — one click, one commit, one undo step
+    // — and the focus stays on the box, so Space ticks and unticks it in turn
+    if (f.vt === 'checkbox') { keepFocus(anchor, this.main, () => write(!isChecked(cur))); return }
+    // A FORMULA IS NOT SET, it is defined: its value is computed (formula.ts)
+    if (isFormula(f)) { this.editFormula(f.key); return }
     if (f.vt === 'select' && f.options?.length) {
       const now = String(cur ?? '')
       const options = f.options
@@ -1795,22 +2148,9 @@ export class Editor {
     this.closeOverlay()
     const pop = el('div', 'sp-pop')
     {
-      // free text, a number or a date: one field, committed on Enter
-      const input = document.createElement('input')
-      input.className = 'sp-find'
-      input.type = f.vt === 'number' ? 'number' : f.vt === 'date' ? 'date' : 'text'
-      input.value = String(cur ?? '')
-      input.placeholder = f.label
-      input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault()
-          const raw = input.value.trim()
-          this.closeOverlay()
-          write(f.vt === 'number' ? (raw === '' ? '' : Number(raw)) : raw)
-        }
-      })
-      input.setAttribute('aria-label', f.label)
-      pop.append(input)
+      // free text, a number, a date or an address: one field, committed on
+      // Enter — and an address that is not one is refused in place (fieldui.ts)
+      const input = valueInput(pop, f, cur, (v) => { this.closeOverlay(); write(v) })
       afterPaint(() => input.focus())
     }
     this.float(pop, anchor, { role: 'dialog', label: f.label, onEscape: () => anchor.focus?.() })
@@ -1897,6 +2237,9 @@ export class Editor {
       // there is an affordance that promises something nothing can accept.
       const board = v.querySelector('.sp-board')
       if (!board) continue
+      // a board grouped by a FORMULA has no column a card can be dropped in
+      // (render.ts gives them no data-group): there is no value to give it
+      if (!board.querySelector('[data-group]')) continue
 
       const marks = () => {
         for (const n of v.querySelectorAll('.sp-drop, .sp-dropend, .sp-dropbefore')) {
@@ -1911,6 +2254,9 @@ export class Editor {
         card.querySelector('a')?.setAttribute('draggable', 'false')
         card.addEventListener('dragstart', (e) => {
           e.dataTransfer?.setData('text/bento-issue', card.dataset.issue!)
+          // the column it LEFT: a card grouped by a relation can be in two,
+          // and a drag moves it out of this one (relations.ts dropRelation)
+          e.dataTransfer?.setData('text/bento-from', card.closest<HTMLElement>('.sp-col')?.dataset.group ?? '')
           card.classList.add('sp-dragging')
         })
         card.addEventListener('dragend', () => { card.classList.remove('sp-dragging'); marks() })
@@ -1943,7 +2289,7 @@ export class Editor {
           e.preventDefault()
           const aim = sorted ? null : this.aimAt(col, e.clientY)
           marks()
-          this.dropIssue(moved, groupKey, col.dataset.group!, aim)
+          this.dropIssue(moved, groupKey, col.dataset.group!, aim, e.dataTransfer?.getData('text/bento-from'))
         })
       }
     }
@@ -1966,27 +2312,31 @@ export class Editor {
    *
    * Both halves are ONE commit, because one drag is one user action.
    */
-  private dropIssue(pageId: string, key: string, optId: string, aim: DropAim | null): void {
+  private dropIssue(pageId: string, key: string, optId: string, aim: DropAim | null, from?: string): void {
     const s = this.store
     const page = s.index.page.get(pageId)
     const f = fieldByKey(s.doc, key)
     if (!page || !f || s.readOnly) return
     const own = propBlockOf(page, key)
-    const setting = !own || String((own as { value?: unknown }).value ?? '') !== optId
+    const moved = f.vt === 'relation' ? dropRelation((own as { value?: unknown } | undefined)?.value, from, optId) : undefined
+    const setting = f.vt === 'relation' ? moved !== null
+      : !own || columnIdOf(f, (own as { value?: unknown }).value) !== optId
     // The no-op test is about the COLUMN, not the page array — those are
     // different orders the moment a board has two columns, and judging by page
     // adjacency let a drop that visibly did nothing rewrite doc.pages.
     //
     // A null aim is a SORTED board: there is no position to land in, so the
     // drop is only ever the value change.
-    const cards = [...document.querySelectorAll<HTMLElement>(`.sp-col[data-group="${CSS.escape(optId)}"] .sp-issue[data-issue]`)]
+    // This surface only: the same board in the other pane of a split
+    // (split.ts) would list every card twice.
+    const cards = [...this.main.querySelectorAll<HTMLElement>(`.sp-col[data-group="${CSS.escape(optId)}"] .sp-issue[data-issue]`)]
       .map((c) => c.dataset.issue!)
     const moves = !!aim && columnMoves(cards, pageId, aim)
     const order = moves && aim ? reorderPages(s.doc.pages, pageId, aim) : null
     if (!setting && !order) return
 
     s.commit(() => {
-      if (setting) this.putField(page, f, optId)
+      if (setting) this.putField(page, f, f.vt === 'relation' ? moved : valueOfColumn(f, optId))
       if (order) s.doc.pages = order
     })
     this.repaint()
@@ -2074,14 +2424,17 @@ export class Editor {
     const s = this.store
     const b = s.block(blockId)
     if (!b) return
-    const set = (src: { has?: string; under?: string; tag?: string } | undefined) => this.editView(blockId, 'source', src)
+    const set = (src: { has?: string; under?: string; tag?: string; type?: string } | undefined) => this.editView(blockId, 'source', src)
     this.menuAt(anchor, t('Which pages'), (m) => {
       caption(m, t('Which pages'))
       row(m, { icon: ICONS.board, label: t('Issues'), hint: t('Every page with a status'), run: () => set(undefined) })
+      // what a page IS, before what it carries (collectionsui.ts)
+      typeSourceRows(this.collectionsHost, m, set)
 
       // A property somebody invented is the interesting case, so it comes
       // first among the fields and lists every one the vocabulary has.
-      for (const f of fieldsOf(s.doc)) {
+      // not a formula: no page CARRIES one, so "has" would select nothing
+      for (const f of fieldsOf(s.doc).filter((x) => !isFormula(x))) {
         row(m, { icon: ICONS.tag, label: f.label, hint: t('Pages that have this property'), run: () => set({ has: f.key }) })
       }
 
@@ -2164,7 +2517,14 @@ export class Editor {
     const now = String((b as { groupBy?: unknown }).groupBy
       ?? (bars ? (bucketField(s.doc)?.key ?? '') : 'status'))
     const groupable = fieldsOf(s.doc).filter((f) =>
-      f.options?.length || (bars && (f.vt === 'person' || f.vt === 'text')))
+      f.options?.length || (bars && (f.vt === 'person' || f.vt === 'text'))
+      // a box makes a board of two columns, and a workload of two bars:
+      // Checked and Unchecked
+      || f.vt === 'checkbox'
+      // a relation, a column per page it points at
+      || f.vt === 'relation'
+      // and so does a formula that returns one, or text (formulaui.ts)
+      || groupableFormula(s.doc, f))
     // The DEFAULT for this shape is what absence already means, so choosing it
     // clears the key rather than writing it down — the rule filter, source and
     // sort all follow, and what keeps a view that was fiddled with and put back
@@ -2228,15 +2588,11 @@ export class Editor {
   /** Add, remove or re-combine a view's typed conditions. */
   private editClauses(blockId: string, edit: (list: Clause[]) => Clause[]): void {
     this.editViewFilter(blockId, (f) => {
-      const next = edit(clausesOf(f))
-      // an empty list is DELETED, never stored: the same rule `is` and `open`
-      // follow, and what keeps a view conditioned and then cleared
-      // byte-identical to one nobody ever touched
-      if (next.length) f.where = next
-      else { delete f.where; delete f.any }
-      // `any` over one clause is a distinction without a difference, and a
-      // stored key that changes nothing is a key somebody has to explain
-      if (next.length < 2) delete f.any
+      // an empty list is DELETED, never stored, and `any` over one clause is a
+      // distinction without a difference — and a condition on a FORMULA goes
+      // in `computed`, where a build that predates formulas skips it out loud
+      // rather than hiding every row (query.ts storeClauses)
+      storeClauses(f as Record<string, unknown>, edit(clausesOf(f)), this.store.doc)
     })
   }
 
@@ -2256,7 +2612,8 @@ export class Editor {
   private openAddCondition(blockId: string, anchor: HTMLElement): void {
     const s = this.store
     if (!s.block(blockId) || s.readOnly || this.reading) return
-    const fields = fieldsOf(s.doc)
+    // a formula is offered the operators of what it RETURNS
+    const fields = fieldsOf(s.doc).map((f) => valueField(fieldsOf(s.doc), f)!)
     this.popover(anchor, (pop) => {
       pop.append(el('div', 'sp-pop-title', t('Add a condition')))
 
@@ -2275,7 +2632,8 @@ export class Editor {
       const keySel = document.createElement('select')
       keySel.className = 'sp-input'
       opt(keySel, ':title', t('Title'))
-      for (const f of fields) opt(keySel, f.key, f.label)
+      // a rollup stores nothing to compare: it sorts, it does not filter
+      for (const f of fields) if (f.vt !== 'rollup') opt(keySel, f.key, f.label)
 
       const opSel = document.createElement('select')
       opSel.className = 'sp-input'
@@ -2287,7 +2645,7 @@ export class Editor {
       const buildOps = () => {
         opSel.textContent = ''
         const f = fieldNow()
-        for (const o of opsFor(f?.vt)) opt(opSel, o, f?.vt === 'number' ? numberOpLabel(o) : opLabel(o))
+        for (const o of opsFor(f?.vt)) opt(opSel, o, fieldOpLabel(f?.vt, o))
       }
       const buildValue = () => {
         valBox.textContent = ''
@@ -2296,13 +2654,16 @@ export class Editor {
         // `is empty` and `is not empty` are the two questions with no operand,
         // so the control is ABSENT rather than disabled — a greyed box invites
         // somebody to try to type in it
-        if (op === 'empty' || op === 'notEmpty') return
+        if (op === 'empty' || op === 'notEmpty' || f?.vt === 'checkbox') return
         valBox.append(valLbl)
         if (op === 'in') {
           const sel = document.createElement('select')
           sel.className = 'sp-input'
           for (const w of DATE_WINDOWS) opt(sel, w, windowLabel(w))
           valBox.append(sel)
+        } else if (f?.vt === 'relation' && (op === 'eq' || op === 'ne')) {
+          // "Project contains <page>": the pages it may point at
+          valBox.append(relationValueSelect(s.doc, f))
         } else if (f?.options?.length && (op === 'eq' || op === 'ne')) {
           const sel = document.createElement('select')
           sel.className = 'sp-input'
@@ -2336,6 +2697,8 @@ export class Editor {
         if (!input || raw !== '') {
           const c: Clause = { key: keySel.value, op }
           if (input) c.v = fieldNow()?.vt === 'number' && Number.isFinite(Number(raw)) ? Number(raw) : raw
+          // "is checked" / "is not checked": eq / ne against the implied 'true'
+          if (fieldNow()?.vt === 'checkbox') c.v = 'true'
           this.editClauses(blockId, (list) => [...list, c])
         }
         this.closeOverlay()
@@ -2415,13 +2778,18 @@ export class Editor {
         // needs a UI that can show one; this is the 90% and it reads in a line.
         row(m, { icon: ICONS.toggle, label: any ? t('Match any condition') : t('Match all conditions'),
           hint: t('Switch between all and any'),
-          run: () => this.editViewFilter(blockId, (f) => { if (any) delete f.any; else f.any = true }) })
+          run: () => this.editViewFilter(blockId, (f) => {
+            if (any) delete f.any; else f.any = true
+            // which list a condition belongs in depends on `any` (storeClauses)
+            const list = clausesOf(f)
+            if (list.some((c) => isFormula(fieldByKey(s.doc, c.key)))) storeClauses(f as Record<string, unknown>, list, s.doc)
+          }) })
       }
 
       m.separator()
       // unknown keys survive: this clears what this build put there
       row(m, { icon: ICONS.trash, label: t('Clear filter'),
-        run: () => this.editViewFilter(blockId, (f) => { delete f.is; delete f.open; delete f.where; delete f.any }) })
+        run: () => this.editViewFilter(blockId, (f) => { delete f.is; delete f.open; delete f.where; delete f.computed; delete f.any }) })
     })
   }
 
@@ -2437,7 +2805,7 @@ export class Editor {
     const page = pageId ? s.index.page.get(pageId) : s.page
     if (!page || s.readOnly) return
     if (isIssue(page)) { this.notice(t('Already an issue')); return }
-    const fields = fieldsOf(s.doc).filter((f) => ISSUE_FIELDS.includes(f.key))
+    const fields = fieldsOf(s.doc).filter((f) => ISSUE_FIELDS.includes(f.key) && !isFormula(f))
     s.commit(() => {
       page.blocks.unshift(...fields.map((f) => propBlock(f, f.def ?? '', newBlock('prop').id)))
     })
@@ -2450,7 +2818,7 @@ export class Editor {
     const s = this.store
     if (s.readOnly) return
     const page = newPage(t('New issue'))
-    const fields = fieldsOf(s.doc).filter((f) => ISSUE_FIELDS.includes(f.key))
+    const fields = fieldsOf(s.doc).filter((f) => ISSUE_FIELDS.includes(f.key) && !isFormula(f))
     page.blocks = [
       ...fields.map((f) => propBlock(f, f.def ?? '', newBlock('prop').id)),
       newBlock('p'),
@@ -2467,9 +2835,15 @@ export class Editor {
   }
 
   /** The block actions, as a menu. Anchored on a wide screen, a sheet on a phone. */
-  private openBlockMenu(id: string, anchor: HTMLElement): void {
-    if (this.store.readOnly || this.reading) return
-    this.menuAt(anchor, t('Block options'), (m) => {
+  private openBlockMenu(
+    id: string, anchor: HTMLElement | DOMRect,
+    o: { returnFocus?: HTMLElement | null; extra?: (m: Menu) => void } = {},
+  ): Menu | null {
+    if (this.store.readOnly || this.reading) return null
+    // a grip of a block in a selection of several: the menu acts on all of them
+    const many = this.bsel?.menu(id, anchor)
+    if (many) return many
+    return this.menuAt(anchor, t('Block options'), (m) => {
       // FIRST, above the actions: the block's own format. blockbar.ts records
       // why these are here and not in the selection toolbar.
       const page = this.store.page
@@ -2478,23 +2852,32 @@ export class Editor {
         extra(m, blockFormatRow({
           type: String(blk.type ?? 'p'),
           canIndent: indentTarget(page.blocks, id).ok,
-          canOutdent: canOutdent(effectiveParents(page), id),
+          canOutdent: canOutdent(effectiveParents(page), id, page.blocks),
           indentRefusal: t('a block nests under the one above it'),
           setType: (type) => { m.close(); this.setType(id, type) },
           // NOT closed first when the gesture is refused: `indent` answers with
           // the reason, and closing the menu would take the disabled control
           // away at the moment it is explaining itself.
           indent: (deeper) => {
-            const allowed = deeper ? indentTarget(page.blocks, id).ok : canOutdent(effectiveParents(page), id)
+            const allowed = deeper ? indentTarget(page.blocks, id).ok : canOutdent(effectiveParents(page), id, page.blocks)
             if (allowed) m.close()
             this.indent(id, deeper)
           },
         }))
       }
       for (const a of this.blockActions(id)) {
+        // the right-click menu's own rows (ctxmenu.ts) go in above Delete
+        if (a.icon === 'trash') o.extra?.(m)
         row(m, { icon: ICONS[a.icon], label: a.label, kbd: a.kbd, off: a.off, run: a.run })
       }
-    })
+      // a board, chart, canvas or table as a picture (exportui.ts)
+      blockImageRows(m, this.exportHost(), id)
+    }, { returnFocus: o.returnFocus })
+  }
+
+  /** What the page and picture exports reach (exportui.ts). */
+  private exportHost(): ExportHost {
+    return { store: this.store, openOverlay: (title, build, o) => this.openOverlay(title, build, o), notice: (msg) => this.notice(msg) }
   }
 
   /** Move `id` to sit BEFORE `target` — the inverse of moveBlock's "after". */
@@ -2612,6 +2995,8 @@ export class Editor {
       }
       page.blocks.splice(at, 0, ...group)
     })
+    // a block dropped under a folded heading lands in its section: open it
+    this.folds.reveal(page.id, moved)
     this.paintPage()
   }
 
@@ -2716,19 +3101,19 @@ export class Editor {
    * Detached and restored rather than filtered at each of the fifteen sweeps:
    * one guarantee in one place cannot be forgotten by the sixteenth.
    */
-  private wire(view: HTMLElement): void {
+  private wire(view: HTMLElement, aside = false): void {
     const parked: Array<[HTMLElement, Comment]> = []
     for (const body of view.querySelectorAll<HTMLElement>('.sp-embed-body')) {
       const mark = document.createComment('embed')
       body.replaceWith(mark)
       parked.push([body, mark])
     }
-    try { this.wireOwn(view) } finally {
+    try { this.wireOwn(view, aside) } finally {
       for (const [body, mark] of parked) mark.replaceWith(body)
     }
   }
 
-  private wireOwn(view: HTMLElement): void {
+  private wireOwn(view: HTMLElement, aside: boolean): void {
     const s = this.store
 
     const title = view.querySelector<HTMLElement>('[data-page-title]')
@@ -2747,17 +3132,27 @@ export class Editor {
       this.paintTreeSoon()
     })
 
-    for (const node of view.querySelectorAll<HTMLElement>('[data-block-id]')) {
-      if (!s.readOnly && !this.reading) this.addGutter(node, node.dataset.blockId!)
+    if (!s.readOnly && !this.reading) {
+      const mold = this.gutterMold()
+      for (const node of view.querySelectorAll<HTMLElement>('[data-block-id]')) {
+        this.addGutter(node, node.dataset.blockId!, mold)
+      }
     }
+    this.diagrams.wire(view, aside)
 
     for (const host of view.querySelectorAll<HTMLElement>('[data-edit]')) {
       const id = host.dataset.edit!
       // A code block's host holds TEXT, not inline html, and carries colour
       // that must never reach the model. It gets its own wiring.
       if (s.block(id)?.type === 'code') { this.wireCode(id, host); continue }
+      // …and so does an equation's TeX source (maths.ts)
+      if (s.block(id)?.type === 'math') {
+        wireMathSource(host, (html) => s.runEdit(id, () => { const b = s.block(id); if (b) b.html = html }),
+          () => s.endRun(), () => this.painting)
+        continue
+      }
       host.dataset.ph = t('Type / for blocks, [[ to link a page')
-      host.addEventListener('input', () => {
+      host.addEventListener('input', (e) => {
         if (this.painting) return
         delete host.dataset.empty
         s.runEdit(id, () => {
@@ -2767,6 +3162,8 @@ export class Editor {
           if (b) b.html = readInline(host)
         })
         this.autoformat(id, host)
+        // a `$` that closes a formula draws it now (maths.ts liveMath)
+        if (s.block(id)?.type !== 'math') liveMath(host, e)
         this.ghost(id, host)
       })
       host.addEventListener('blur', () => {
@@ -2781,8 +3178,9 @@ export class Editor {
         // Chips settle on BLUR, never during a run: redrawing them per
         // keystroke would replace the nodes the caret is standing in. Blur is
         // also when a chip that grew (a caret at its end is INSIDE the <a>, so
-        // typing there appends to it) is taken apart and re-read.
-        redecorateTags(host)
+        // typing there appends to it) is taken apart and re-read — and when a
+        // formula typed or unfolded in this block is drawn again (maths.ts).
+        settleInline(host)
         // A FOOTNOTE REFERENCE TYPED INTO THIS BLOCK CHANGES THE PAGE.
         //
         // The section at the foot is derived from every block's references, so
@@ -2870,6 +3268,9 @@ export class Editor {
           this.openFieldPicker(id, chip)
         })
       }
+      for (const fx of view.querySelectorAll<HTMLElement>('[data-edit-formula]')) {
+        fx.addEventListener('click', (e) => { e.preventDefault(); this.editFormula(fx.dataset.editFormula!) })
+      }
       this.wireBoard(view)
       this.wireTables(view)
       // Charts keep their own wiring in their own file, like the canvas: one
@@ -2892,6 +3293,8 @@ export class Editor {
         repaint: () => this.paintPage(),
         pickPage: (then) => this.openPagePicker('', null, then),
       })
+      // …and so do columns: the side drop, the gap handle, the empty column
+      wireColumns(view, this.columnsHost())
     }
 
     // "Load this image" — the reader's consent to contact one remote host.
@@ -2906,9 +3309,16 @@ export class Editor {
       })
     }
 
-    // an image can arrive by paste or by drop, not only through a menu
+    // a pasted block link becomes a link (src/blockrefsui.ts)
+    view.addEventListener('paste', (e) => this.refs.onPaste(e))
+    // an image can arrive by paste or by drop, not only through a menu —
+    // and text, html or another space's blocks arrive as blocks (clipboard.ts)
     view.addEventListener('paste', (e) => {
+      // the listener above took it: a copied block link carries html as well,
+      // and reading that here too would put the link in twice
+      if (e.defaultPrevented) return
       const cur = this.blockAt(document.activeElement)
+      if (handlePaste(e, this.clipHost())) return
       if (e.clipboardData?.files?.length) {
         e.preventDefault()
         void this.fileFromTransfer(e.clipboardData, cur?.id)
@@ -3088,7 +3498,7 @@ export class Editor {
       // navigates to its page instead of doing nothing at all
       e.preventDefault()
       const id = this.resolveAnchor(href)
-      if (id) s.goToPage(id)
+      if (id) this.followAnchor(id, href)
     })
   }
 
@@ -3270,11 +3680,12 @@ export class Editor {
         if (!b) return
         const t = tableOf(b)
         const clean = canonicalize(t.rows[r]?.[c] ?? '')
-        if (clean === t.rows[r]?.[c]) return
+        // a formula typed into the cell draws when the caret leaves it (maths.ts)
+        if (clean === t.rows[r]?.[c]) { settleInline(td); return }
         t.rows[r][c] = clean
         writeTable(b, t)
         td.innerHTML = clean
-        redecorateTags(td)
+        settleInline(td)
       })
     }
 
@@ -3479,6 +3890,17 @@ export class Editor {
   private collab: import('./collabui.ts').CollabUi | null = null
   /** the live session, once main.ts has handed it over (connectSync) */
   private session: import('./sync/session.ts').SyncSession | null = null
+  /** Present this page (present.ts) — made once, on the first build */
+  private presenter: Presenter | null = null
+  private pres(): Presenter {
+    return this.presenter ??= new Presenter({
+      store: this.store,
+      scroller: () => this.main,
+      allowRemote: (src) => this.allowedRemote.has(src),
+      pageIcon: (icon) => pageIcon(icon),
+      notice: (msg) => this.notice(msg),
+    })
+  }
   private liveSlot!: HTMLElement
   private barFit: TopbarFit | null = null
   private treeTimer: ReturnType<typeof setTimeout> | undefined
@@ -3489,30 +3911,8 @@ export class Editor {
 
   /** What links here — derived, never stored. */
   private backlinks(pageId: string): HTMLElement {
-    const s = this.store
-    const refs = s.index.backlinks.get(pageId) ?? []
-    const box = el('section', 'sp-backlinks')
-    if (!refs.length) return box
-    box.append(el('h2', 'sp-backlinks-h', t('Linked from')))
-    const seen = new Set<string>()
-    const ul = el('ul', 'sp-backlink-list')
-    for (const r of refs) {
-      if (seen.has(r.pageId)) continue
-      seen.add(r.pageId)
-      const from = s.index.page.get(r.pageId)
-      if (!from) continue
-      const li = document.createElement('li')
-      const a = document.createElement('a')
-      a.href = `#p/${from.id}`
-      a.textContent = from.title || t('Untitled')
-      a.addEventListener('click', (e) => { e.preventDefault(); s.goToPage(from.id) })
-      const snippet = textOf(s.index.block.get(r.blockId)?.block.html).slice(0, 120)
-      li.append(a)
-      if (snippet) li.append(el('span', 'sp-snippet', snippet))
-      ul.append(li)
-    }
-    box.append(ul)
-    return box
+    // grouped by the block each reference names — src/blockrefsui.ts
+    return this.refs.panel(pageId)
   }
 
   /**
@@ -3588,6 +3988,16 @@ export class Editor {
   }
 
   // ---- editing ------------------------------------------------------------
+  /** What clipboard.ts needs from the editor: the store, the page, a repaint. */
+  private clipHost(): ClipHost {
+    return {
+      store: this.store, main: this.main,
+      paint: () => this.paintPage(),
+      notice: (m) => this.notice(m),
+      editable: () => !this.store.readOnly && !this.reading,
+    }
+  }
+
   private blockAt(node: Node | null): { id: string; host: HTMLElement } | null {
     const host = (node instanceof HTMLElement ? node : node?.parentElement)?.closest<HTMLElement>('[data-edit]')
     return host ? { id: host.dataset.edit!, host } : null
@@ -3624,6 +4034,9 @@ export class Editor {
     // there; rewriting the author's text to make a pattern match would be a
     // cure worse than the disease.
     const text = (host.textContent ?? '').replace(/\u00a0/g, ' ')
+    // `> ` then `# ` — a toggle heading, before `# ` reads as a plain one
+    const th = toggleHeadingTrigger(this.store.block(id)?.type ?? '', text)
+    if (th) { this.setType(id, th, (x) => { x.html = ''; x.toggle = true }); return }
     for (const [re, type, extra] of AUTOFORMAT) {
       // the MATCH, not just a test: a trigger may name a value, as
       // `[!warning] ` names the tone the callout is about to have
@@ -3642,10 +4055,24 @@ export class Editor {
     }
   }
 
+  /** What columnsui.ts may ask of the editor. */
+  private columnsHost(): ColumnsHost & { merge: (id: string) => void } {
+    return {
+      page: () => this.store.page,
+      commit: (fn, opts) => this.store.commit(fn, opts),
+      repaint: () => this.paintPage(),
+      focus: (id, atEnd) => this.focusBlock(id, atEnd),
+      status: (msg) => this.status(msg),
+      menu: (anchor, label, fill) => { this.menuAt(anchor, label, fill) },
+      merge: (id) => this.mergeBack(id),
+    }
+  }
+
   private focusBlock(id: string, atEnd = true): void {
     afterPaint(() => {
       const host = this.main.querySelector<HTMLElement>(`[data-edit="${CSS.escape(id)}"]`)
-      if (!host) return
+      // a diagram has no text host: its caret goes in its source
+      if (!host) { this.diagrams.open(id); return }
       host.focus()
       if (atEnd) caretToEnd(host)
     })
@@ -3662,7 +4089,7 @@ export class Editor {
     // scrim (and saved that to the reader's preferences), `?` stacked the
     // shortcut sheet on top of About, and ⌘Z would have undone the page
     // underneath. The dialog's own handler still runs; this one stands down.
-    if (document.querySelector('[aria-modal="true"]')) return
+    if (modalOpen(this.root)) return
 
     // ⌘K IS TWO COMMANDS, decided by whether anything is selected — the same
     // split Notion and Confluence make, and the reason it is not a second
@@ -3678,7 +4105,14 @@ export class Editor {
     // `!e.shiftKey`: ⇧⌘S is strikethrough, and this branch had no shift test,
     // so without it the save dialog opened every time someone struck text out.
     if (mod && e.key.toLowerCase() === 's' && !e.shiftKey) { e.preventDefault(); this.onSave?.(); return }
+    // ⇧⌘P — every command, by name (palette.ts). Before ⌘P, which has no
+    // shift test of its own and would print.
+    if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') { e.preventDefault(); this.openPalette(); return }
     if (mod && e.key.toLowerCase() === 'p') { e.preventDefault(); this.openPrint(); return }
+    // BLOCK SELECTION and the block moves (blocksel.ts) — after the app-wide
+    // commands above, before ⌘/ (which opens a selection's own menu) and the
+    // text keymap below. It stands down while an overlay has the keyboard.
+    if (this.bsel?.key(e)) return
     // ⌘/ — the block menu, and THE ONLY KEYBOARD ROUTE TO IT. The menu hangs
     // off the gutter grip, the gutter is hover-revealed, and Tab inside a
     // block is indent — so without this key the block format row, and with it
@@ -3692,9 +4126,19 @@ export class Editor {
       if (at) { e.preventDefault(); this.openBlockMenu(at.id, grip ?? this.main) }
       return
     }
+    // ⌥⇧L — copy a link to the block holding the caret (Notion's key). By
+    // `code`: ⌥ turns the L into another letter on a Mac layout.
+    if (!mod && e.altKey && e.shiftKey && e.code === 'KeyL') {
+      const at = this.focused() ?? this.cellAt(document.activeElement)
+      if (at) { e.preventDefault(); this.refs.copyLink(at.id) }
+      return
+    }
+    // ⇧⌘F stars the page in view. It fell through to find before, by accident
+    // (no shift test); find keeps ⌘F.
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); this.nav.toggleFavorite(s.pageId); return }
     if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); this.openFind(); return }
-    if (mod && e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); this.newPage(); return }
-    if (mod && e.shiftKey && e.key.toLowerCase() === 'j') { e.preventDefault(); this.openJournal(); return }
+    if (mod && e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); if (!this.readingView) this.newPage(); return }
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'j') { e.preventDefault(); if (!this.readingView) this.openJournal(); return }
     // `[` collapses the page list, `]` opens the properties panel — the pair
     // slides uses. BOTH ask the same question first.
     //
@@ -3714,14 +4158,29 @@ export class Editor {
     if (!mod && e.key === ']' && !isTyping()) { e.preventDefault(); this.toggleInsp(); return }
     // Same guard as [ and ]: '?' is a character somebody is entitled to type.
     if (!mod && e.key === '?' && !isTyping()) { e.preventDefault(); this.openHelp(); return }
+    // READING VIEW REFUSES EDITS FROM THE KEYBOARD TOO. Its stylesheet takes
+    // undo, redo and every "new" control off the screen; these are the keys
+    // for the same things, and they went on changing the space behind a view
+    // that shows no way to change it (⌘⌥N and ⇧⌘J above ask the same question;
+    // scripts/test-spaces-editing-browser.mjs).
+    // The MODE, not the lock: a page in the Trash is locked too, and undo is how
+    // a delete is taken back.
+    if (mod && ((this.readingView && e.key.toLowerCase() === 'z') || (this.reading && e.shiftKey && e.key.toLowerCase() === 'i'))) { e.preventDefault(); return }
     if (mod && e.shiftKey && e.key.toLowerCase() === 'i') { e.preventDefault(); this.newIssue(); return }
     if (mod && e.key.toLowerCase() === 'z') {
       e.preventDefault()
+      // THE CARET STAYS IN ITS BLOCK. The repaint replaces every host, so ⌘Z
+      // used to leave the focus on <body>: the next keystroke went nowhere,
+      // and ⌘Y — which only redoes from inside a block — could not follow it.
+      const was = this.focused()?.id
       if (e.shiftKey) s.redo(); else s.undo()
       this.paintPage(); this.paintTree()
+      if (was && s.page?.blocks.some((x) => x.id === was)) this.focusBlock(was)
       return
     }
-    if (e.key === 'Escape' && this.reading && !this.sealed && !this.overlay && !document.querySelector('.bkm-open')) { e.preventDefault(); this.toggleReading(false); return }
+    // …unless the Esc is the find bar's own: that one closes the bar, and the
+    // reader stays reading (one key, one thing undone)
+    if (e.key === 'Escape' && this.readingView && !this.sealed && !this.overlay && !document.querySelector('.bkm-open') && !(e.target as Element | null)?.closest?.('.sp-findbar')) { e.preventDefault(); this.toggleReading(false); return }
     if (this.overlay) return // the overlay owns the keyboard while it is open
 
     // A TABLE CELL IS NOT A BLOCK HOST, so the block keymap below does not
@@ -3753,7 +4212,7 @@ export class Editor {
     if (!b) return
 
     // native undo must never diverge from the store's history
-    if (mod && (e.key.toLowerCase() === 'y')) { e.preventDefault(); s.redo(); this.paintPage(); return }
+    if (mod && (e.key.toLowerCase() === 'y')) { e.preventDefault(); s.redo(); this.paintPage(); if (s.page?.blocks.some((x) => x.id === cur.id)) this.focusBlock(cur.id); return }
 
     // A CODE BLOCK IS TEXT, so the block-editor keymap does not apply to it.
     // Enter is a newline (not a block split), Tab is an indent (not a
@@ -3765,20 +4224,54 @@ export class Editor {
     // wrapping `<div>`), and only the first survives reading the host's
     // textContent, which is now how the model is written. execCommand keeps
     // the caret and fires the `input` event that repaints the colour.
-    if (b.type === 'code') {
+    // AN EQUATION'S SOURCE IS TEXT TOO, with one difference: ⏎ is DONE (the
+    // caret goes on to the next line of the page) and ⇧⏎ is the newline a
+    // multi-line formula needs — the keys its hint line shows. Esc closes it.
+    // (never while an input method is composing: its ⏎ picks a candidate)
+    if (b.type === 'math' && e.key === 'Enter' && !e.shiftKey && !mod && !e.isComposing) { e.preventDefault(); this.leaveMath(cur.id); return }
+    if (b.type === 'math' && e.key === 'Escape') { e.preventDefault(); cur.host.blur(); return }
+    // ⌫ at the start of a formula never pours its TeX into the line above (an
+    // EMPTY equation still turns back into a paragraph, below, as code does)
+    if (b.type === 'math' && e.key === 'Backspace' && atStart(cur.host) && (cur.host.textContent ?? '') !== '') { e.preventDefault(); return }
+    if (b.type === 'code' || b.type === 'math') {
       // Shift is not a modifier here: there is no "soft break" in source code,
       // so both Enters are the same newline.
-      if (e.key === 'Enter') { e.preventDefault(); insertText('\n'); return }
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); insertText('\n'); return }
       if (e.key === 'Tab') { e.preventDefault(); if (!e.shiftKey) insertText('  '); return }
       if (e.key === '/' || e.key === '[') return
       if (markKey(e, mod)) { e.preventDefault(); return }
     }
 
+    // ⌘⏎ folds: a toggle or toggle heading for everyone, a section for you
+    if (mod && e.key === 'Enter' && !e.shiftKey && this.folds.modEnter(b)) { e.preventDefault(); return }
+    // ⇧⌘E — an inline equation, Notion's key (maths.ts wrapAsMath)
+    if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e' && b.type !== 'code' && b.type !== 'math') {
+      e.preventDefault()
+      wrapAsMath(cur.host, () => s.endRun())
+      return
+    }
     if (e.key === 'Enter' && !e.shiftKey && b.type !== 'code') {
       e.preventDefault()
+      // ⏎ ON AN EMPTY LIST ITEM LEAVES THE LIST — one level at a time, as in
+      // every outliner and word processor: a nested item steps out to its
+      // parent's level, a top-level one becomes a paragraph. Splitting it
+      // instead made another empty item, so the only way out was ⌫ or the
+      // block menu (scripts/test-spaces-editing-browser.mjs).
+      if (SPEC.get(b.type)?.list && !(cur.host.textContent ?? '').trim()) {
+        // by the EFFECTIVE parent, as indent() outdents: on a merged document
+        // `parent` can name a block that is absent or later, and indent()
+        // would refuse that with "not nested" and leave ⏎ doing nothing
+        const owner = s.page ? effectiveParents(s.page).get(cur.id) : undefined
+        if (SPEC.get(s.block(owner ?? '')?.type ?? '')?.list) this.indent(cur.id, false)
+        else this.setType(cur.id, 'p')
+        return
+      }
       this.splitBlock(cur.id, cur.host)
       return
     }
+    // inside a column ⌫ and ⇧⇥ mean something else (columnsui.ts)
+    if ((e.key === 'Backspace' || e.key === 'Tab')
+      && columnsKey(e, cur.id, atStart(cur.host), !(cur.host.textContent ?? '').trim(), this.columnsHost())) return
     if (e.key === 'Backspace' && atStart(cur.host)) {
       const empty = !(cur.host.textContent ?? '').trim()
       if (b.type !== 'p' && empty) { e.preventDefault(); this.setType(cur.id, 'p'); return }
@@ -3814,6 +4307,14 @@ export class Editor {
       setTimeout(() => this.openPagePicker(cur.id, cur.host), 0)
       return
     }
+    // `@` — a date, a person or a page (atmentionui.ts). Asked BEFORE the
+    // character lands; the picker opens a turn later, once it has.
+    // `|| altKey`: on Windows AltGr IS Ctrl+Alt, and AltGr is how @ is typed
+    // on the German, French, Spanish, Italian and Portuguese layouts.
+    if (e.key === '@' && (!mod || e.altKey) && this.at.wantsPicker(b.type)) {
+      setTimeout(() => this.at.openPicker(cur.id, cur.host), 0)
+      return
+    }
     const mark = markKey(e, mod)
     if (mark) {
       // ALWAYS preventDefault, even with nothing selected. ⌘B is a browser
@@ -3837,9 +4338,16 @@ export class Editor {
     // A callout's second line belongs in the callout; making a second empty
     // callout instead is what everyone who has used one expects not to happen,
     // and it is also the only thing that makes nesting discoverable without
-    // knowing that Tab does it. Deliberately NOT extended to `toggle`: a fold
-    // can be shut, and putting the caret inside a shut fold loses the line.
-    const into = SPEC.get(b.type)?.container === 'always'
+    // knowing that Tab does it. NOT extended to a SHUT fold: putting the caret
+    // inside a shut fold loses the line. An OPEN fold — a toggle or a toggle
+    // heading — goes in too, and a shut one puts the line after what it hides;
+    // ⏎ at the start of a heading or a fold's title opens a line above it, and
+    // a line landing in a section this reader folded opens the section
+    // (sections.ts splitPlacement says why).
+    const place = splitPlacement(s.page?.blocks ?? [], s.page?.blocks.indexOf(b) ?? -1,
+      !textOf(before).trim() && !!textOf(after).trim())
+    if (place.above) { this.lineAbove(b, place.at); return }
+    const into = SPEC.get(b.type)?.container === 'always' || place.into
     const fresh = newBlock(heading || into ? 'p' : b.type, { html: after })
     SPEC.get(fresh.type)?.init?.(fresh)
     if (into) fresh.parent = b.id
@@ -3848,10 +4356,43 @@ export class Editor {
     s.commit(() => {
       b.html = before
       const page = s.page!
-      page.blocks.splice(page.blocks.indexOf(b) + 1, 0, fresh)
+      page.blocks.splice(place.at, 0, fresh)
     })
+    // a new line is never born inside a section this reader folded
+    this.folds.reveal(s.pageId, fresh.id)
     this.paintPage()
     this.focusBlock(fresh.id, false)
+  }
+
+  /** ⏎ at the start of a title: an empty line above it, the caret stays. */
+  private lineAbove(b: Block, at: number): void {
+    const s = this.store
+    const fresh = newBlock('p')
+    if (b.parent) fresh.parent = b.parent
+    if (s.page) placeNewCard(s.page, fresh)
+    s.commit(() => { s.page!.blocks.splice(at, 0, fresh) })
+    this.folds.reveal(s.pageId, fresh.id)
+    this.paintPage()
+    this.focusBlock(b.id, false)
+  }
+
+  /** ⏎ in an equation's source: on to an empty line after it, made if the
+   *  next block is not already one. One commit when a line is made. */
+  private leaveMath(id: string): void {
+    const s = this.store
+    const page = s.page
+    if (!page) return
+    const i = page.blocks.findIndex((x) => x.id === id)
+    const b = page.blocks[i]
+    if (!b) return
+    const next = page.blocks[i + 1]
+    if (next && next.type === 'p' && !next.html && next.parent === b.parent) { this.focusBlock(next.id); return }
+    const fresh = newBlock('p')
+    if (b.parent) fresh.parent = b.parent
+    placeNewCard(page, fresh)
+    s.commit(() => { page.blocks.splice(i + 1, 0, fresh) })
+    this.paintPage()
+    this.focusBlock(fresh.id)
   }
 
   private mergeBack(id: string): void {
@@ -3862,7 +4403,12 @@ export class Editor {
     if (i <= 0) return
     const prev = page.blocks[i - 1]
     const b = page.blocks[i]
-    if (prev.type === 'divider') { s.commit(() => { page.blocks.splice(i - 1, 1) }); this.paintPage(); this.focusBlock(id); return }
+    // merging into a block this reader folded away would type into the
+    // invisible: its section opens first (view state, no commit)
+    this.folds.reveal(page.id, prev.id)
+    // a `toc` is not text either: merged into, the line vanished into its
+    // hidden fallback (toc.ts) — so, like a divider, the key removes it
+    if (prev.type === 'divider' || prev.type === 'toc') { s.commit(() => { page.blocks.splice(i - 1, 1) }); this.paintPage(); this.focusBlock(id); return }
     const at = (prev.html ?? '').length
     s.commit(() => {
       prev.html = (prev.html ?? '') + (b.html ?? '')
@@ -4000,10 +4546,13 @@ export class Editor {
         if (aim.why === 'first') {
           this.status(t('A block nests under the one above it — this one has nothing above it'))
           this.nudge(id)
+        } else if (aim.why === 'layout') {
+          this.status(t('To put a block in a column, drag it there'))
+          this.nudge(id)
         }
         return
       }
-    } else if (!canOutdent(effectiveParents(page), id)) {
+    } else if (!canOutdent(effectiveParents(page), id, page.blocks)) {
       this.status(t('This block is not nested'))
       this.nudge(id)
       return
@@ -4054,13 +4603,21 @@ export class Editor {
     this.store.commit(() => {
       const b = this.store.block(id)
       if (!b) return
+      const wasPlainHeading = HEADING_TYPES.has(b.type) && !isToggleHeading(b)
       b.type = type
+      // `toggle` belongs to the toggle-heading ROW, not to the type: Heading 2
+      // means a plain one (sections.ts applyToggleHeading)
+      delete b.toggle
       // the registry seeds the type's own fields (blocks.ts `init`), so a new
       // block type does not need a line here as well — this was the fifth place
       // a type had to be added, and the one that was easiest to forget
       SPEC.get(type)?.init?.(b)
       // …and the / row's variant (a view's layout, a clip's kind; inserts.ts)
       variant?.(b)
+      // a heading WITH WORDS is a section someone is making collapsible; an
+      // empty one is a fold being typed (`# ` then `> `, whose variant has
+      // just cleared the trigger) and takes nothing with it
+      if (this.store.page) applyToggleHeading(this.store.page.blocks, b, wasPlainHeading && !!textOf(b.html ?? '').trim())
     })
     this.paintPage()
     // a table's text is in its cells, so there is no block host to put the
@@ -4135,6 +4692,7 @@ export class Editor {
     const view = openGraphView({
       doc: this.store.doc,
       index: this.store.index,
+      tags: this.store.tags,
       currentId: this.store.pageId,
       open: (id) => { close(); this.store.goToPage(id); this.repaint() },
       close,
@@ -4162,8 +4720,24 @@ export class Editor {
         [`Tab / ${M('shift')}Tab`, t('Indent, or move back out')],
         [M('mod', '/'), t('Block options — type, list, indent')],
         ['/', t('The block menu, on an empty line')],
+        [M('mod', '↵'), t('Fold or unfold the heading or toggle at the caret')],
         ['[[', t('Link to another page')],
+        ['[[ Page#^', t('Link to one block of a page')],
+        [M('alt', 'shift', 'L'), t('Copy a link to this block')],
         [`${M('mod', 'Z')} / ${M('shift', 'mod', 'Z')}`, t('Undo, redo')],
+      ]],
+      // blocksel.ts: selecting blocks, and what a selection (or the block the
+      // caret is in) can have done to it
+      [t('Blocks'), [
+        ['Esc', t('Select the block — Esc again lets go')],
+        [`${M('shift')}↑ ${M('shift')}↓`, t('Select more blocks, up or down')],
+        [t('Shift-click'), t('Select every block up to this one')],
+        [t('Drag in the margin'), t('Select the blocks the box touches')],
+        [`${M('mod', 'A')} ${M('mod', 'A')}`, t('Select every block on the page')],
+        [`${M('shift', 'mod', '↑')} ${M('shift', 'mod', '↓')}`, t('Move up or down')],
+        [M('mod', 'D'), t('Duplicate')],
+        [`${M('alt', 'mod', '0')}–${M('alt', 'mod', '8')}`, t('Turn into text, heading 1–3, to-do, bullet, number, toggle, code')],
+        [`⌫ / ${M('mod', 'C')} / ${M('mod', 'X')}`, t('Delete, copy or cut the selection — copied as Markdown')],
       ]],
       [t('Formatting'), [
         [M('mod', 'B'), t('Bold')],
@@ -4172,25 +4746,34 @@ export class Editor {
         [M('shift', 'mod', 'S'), t('Strikethrough')],
         [M('mod', 'E'), t('Code')],
         [M('shift', 'mod', 'H'), t('Highlight')],
+        [M('shift', 'mod', 'E'), t('Equation — or type $x^2$')],
         [M('mod', 'K'), t('Link the selected words')],
       ]],
       [t('Getting around'), [
         ['↑ ↓', t('Between blocks, and between the lines of one')],
         ['← →', t('Off the edge of a block, into the next')],
         [M('mod', 'K'), t('Search all pages, with nothing selected')],
+        [M('shift', 'mod', 'P'), t('Every command, by name')],
         [M('mod', 'F'), t('Find and replace')],
         [M('alt', 'mod', 'N'), t('New page')],
         [M('shift', 'mod', 'J'), t("Today's journal")],
         [M('shift', 'mod', 'I'), t('New issue')],
+        [M('shift', 'mod', 'F'), t('Add or remove from favorites')],
+        [M('shift', 'F10'), t('The menu for what has focus, as a right-click')],
+        [t('{key}-click', { key: M('mod') }), t('Open a page to the side')],
+        [M('mod', '\\'), t('Split this page, or close the split')],
+        [`${M('alt', 'mod', '←')} / →`, t('Move between the two pages')],
       ]],
       [t('The workspace'), [
         ['[', t('Show or hide the page list')],
+        ['↑ ↓ ← → F2', t('In the page list: move, fold, rename')],
         [']', t('Show or hide properties')],
         [M('mod', 'S'), t('Save')],
         [M('mod', 'P'), t('Export PDF (print)')],
         ['?', t('This list')],
         ['Esc', t('Leave the reading view')],
       ]],
+      this.pres().helpGroup(M),
     ]
 
     // Two columns where there is room. In one column the four groups run to
@@ -4216,6 +4799,12 @@ export class Editor {
         grid.append(g)
       }
       card.append(grid)
+      // THE WAY TO THE REST: this sheet lists keys, the palette every command
+      const all = el('button', 'sp-btn sp-keys-all', t('All commands…'))
+      ;(all as HTMLButtonElement).type = 'button'
+      all.append(el('kbd', 'sp-mkbd', M('shift', 'mod', 'P')))
+      all.addEventListener('click', () => this.openPalette())
+      card.append(all)
     }, { wide: true, className: 'sp-keys' })
   }
 
@@ -4230,11 +4819,11 @@ export class Editor {
    */
   private menuAt(
     anchor: HTMLElement | DOMRect, label: string, fill: (m: Menu) => void,
-    o: { onClose?: () => void; role?: 'menu' | 'dialog' } = {},
+    o: { onClose?: () => void; role?: 'menu' | 'dialog'; returnFocus?: HTMLElement | null } = {},
   ): Menu {
     this.closeOverlay()
     const m: Menu = anchoredMenu(anchor, fill, {
-      label, sheet: this.isDrawer(), role: o.role,
+      label, sheet: this.isDrawer(), role: o.role, returnFocus: o.returnFocus,
       onClose: () => {
         if (this.overlay === m.root) { this.overlay = null; this.overlayOff = [] }
         o.onClose?.()
@@ -4295,6 +4884,33 @@ export class Editor {
   }
 
   /**
+   * Define a formula, or change one — the editor is formulaui.ts's; this is
+   * only its seat: the app's modal, the page in view for the preview, and the
+   * ONE commit that writes the schema (and, on a rename, every formula that
+   * read the old name), so one Save is one undo step.
+   */
+  editFormula(key?: string, name?: string): void {
+    const s = this.store
+    if (s.readOnly || this.reading) return
+    const field = key ? fieldByKey(s.doc, key) : undefined
+    if (key && !isFormula(field)) return
+    openFormulaEditor({
+      // a getter: the editor reads the schema as it is NOW (a peer may edit it)
+      get doc() { return s.doc },
+      field, name,
+      page: previewPage(s.page ?? undefined),
+      freeKey: (label) => freeFieldKey(s.doc, label),
+      overlay: (title, build) => { this.openOverlay(title, build, { className: 'sp-fx-body' }) },
+      save: (fields, saved) => {
+        if (s.readOnly) return
+        s.commit(() => { (s.doc as { fields?: FieldSpec[] }).fields = fields })
+        this.repaint()
+        this.status(field ? t('Saved {name}', { name: saved.label }) : t('Added {name}', { name: saved.label }))
+      },
+    })
+  }
+
+  /**
    * Put a property on this page — and define it, if it does not exist yet.
    *
    * THE SCHEMA IS EDITED WHERE IT IS USED. `doc.fields` has been a per-document
@@ -4326,18 +4942,31 @@ export class Editor {
         s.commit(() => {
           if (fields) (s.doc as { fields?: FieldSpec[] }).fields = fields
           const p = s.index.page.get(pageId)
-          if (!p) return
-          p.blocks.splice(headerLength(p), 0, propBlock(f, f.def ?? '', newBlock('prop').id))
+          // a property added to a TYPED page joins its type, in the same step —
+          // or it would vanish behind "More properties" as it appeared
+          if (p) addFieldToPageType(s.doc, p, f.key)
+          // a rollup is worked out, never stored: defining it is the whole act
+          if (!p || f.vt === 'rollup') return
+          p.blocks.splice(headerLength(p), 0, propBlock(f, initialValue(f), newBlock('prop').id))
         })
         m.close()
         this.repaint()
         this.status(t('Added {name}', { name: f.label }))
       }
 
-      const spare = fieldsOf(s.doc).filter((f) => !has.has(f.key))
+      // a formula is never PUT on a page — it is computed wherever it applies
+      // — so it is listed apart, and choosing one opens its definition
+      const spare = fieldsOf(s.doc).filter((f) => !has.has(f.key) && f.vt !== 'rollup' && !isFormula(f))
       if (spare.length) {
         caption(m, t('Add a property'))
         for (const f of spare) row(m, { icon: ICONS.tag, label: f.label, hint: fieldTypeLabel(f.vt), run: () => put(f) })
+      }
+      const formulas = fieldsOf(s.doc).filter(isFormula)
+      if (formulas.length) {
+        caption(m, t('Formulas'))
+        for (const f of formulas) {
+          row(m, { icon: ICONS.formula, label: f.label, hint: t('Edit formula'), run: () => { m.close(); this.editFormula(f.key) } })
+        }
       }
 
       caption(m, t('New property'))
@@ -4346,25 +4975,23 @@ export class Editor {
       name.type = 'text'
       name.className = 'sp-input'
       name.placeholder = t('Name')
-      const type = document.createElement('select')
-      type.className = 'sp-select'
-      for (const vt of FIELD_TYPES) {
-        const o = document.createElement('option')
-        o.value = vt
-        o.textContent = fieldTypeLabel(vt)
-        type.append(o)
-      }
-      type.value = 'text'
+      // every type as its icon and its name (fieldui.ts), not a dropdown of words
+      // …and, for a relation or a rollup, what it points at or adds up
+      const more = fieldExtras(s.doc, () => name.value.trim())
+      const type = typePicker(FIELD_TYPES, fieldTypeLabel, 'text', (vt) => more.show(vt))
       const add = el('button', 'sp-btn sp-primary', t('Add'))
       const submit = () => {
         const label = name.value.trim()
         if (!label) { name.focus(); return }
-        const spec: FieldSpec = { key: freeFieldKey(s.doc, label), label, vt: type.value as FieldSpec['vt'] }
+        if (type.value() === 'formula') { m.close(); this.editFormula(undefined, label); return }
+        const extra = more.spec(type.value())
+        if (!extra) return
+        const spec: FieldSpec = { key: freeFieldKey(s.doc, label), label, vt: type.value(), ...extra }
         put(spec, withField(s.doc, spec))
       }
       add.addEventListener('click', submit)
       name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit() } })
-      form.append(name, type, add)
+      form.append(name, type.el, more.el, add)
       extra(m, form)
       afterPaint(() => name.focus())
     })
@@ -4379,7 +5006,7 @@ export class Editor {
   }
 
   /** ⌘K — search every page, including collapsed toggles and archived pages. */
-  openSearch(): void {
+  openSearch(initial = ''): void {
     const s = this.store
     this.openOverlay(t('Search this space'), (card, close) => {
       const input = document.createElement('input')
@@ -4387,9 +5014,13 @@ export class Editor {
       input.placeholder = t('Search all pages…')
       const results = el('ul', 'sp-results')
       const run = () => {
+        // `>` ASKS FOR A COMMAND instead of a page, as in VS Code: the
+        // palette takes over with whatever follows it (palette.ts).
+        if (input.value.startsWith('>')) { close(); this.openPalette(input.value.slice(1)); return }
         const q = input.value.trim().toLowerCase()
         results.innerHTML = ''
-        if (!q) return
+        // nothing typed: the pages this reader opened last (navui.ts)
+        if (!q) { this.nav.recentRows(results, close); at = 0; mark(); return }
         // `#` SWITCHES THE QUESTION. Full text already finds `#recipe` — it is
         // literally in the prose — but it finds it the way it finds any other
         // word: a list of pages that happen to contain the string. A leading
@@ -4397,7 +5028,7 @@ export class Editor {
         // the tag and how much of the space carries it.
         if (q.startsWith('#')) { runTags(q.slice(1)); return }
         let n = 0
-        for (const p of s.doc.pages) {
+        for (const p of s.live()) {
           const hits: string[] = []
           if (p.title.toLowerCase().includes(q)) hits.push(p.title)
           // ⌘K FINDS A PAGE BY ITS ALIASES. An alias that reaches the `[[…]]`
@@ -4422,10 +5053,16 @@ export class Editor {
             `<span class="sp-result-txt"><strong>${escapeHtml(p.title || t('Untitled'))}` +
             (p.archived ? ` <em class="sp-arch">${t('archived')}</em>` : '') + `</strong>` +
             `<span>${escapeHtml(hits.slice(0, 2).join(' · ').slice(0, 140))}</span></span>`
-          a.addEventListener('click', () => { close(); s.goToPage(p.id) })
+          // ⌘-click, a middle click or ⌘↵ opens the page to the side (split.ts)
+          const go = (e: MouseEvent) => { close(); if (this.split?.wantsSide(e)) this.split.openBeside(p.id); else s.goToPage(p.id) }
+          a.addEventListener('click', go)
+          a.addEventListener('auxclick', (e) => { if (e.button === 1) go(e) })
           li.append(a)
           results.append(li)
         }
+        // "new task" → New Task: making a page of a type (collectionsui.ts) —
+        // AFTER the pages, so Enter on a query that names a page opens it
+        results.append(...typeSearchRows(this.collectionsHost, q, close))
         if (!results.childElementCount) results.append(el('li', 'sp-noresult', t('Nothing found')))
         at = 0
         mark()
@@ -4468,9 +5105,11 @@ export class Editor {
         const n = rows().length
         if (e.key === 'ArrowDown' && n) { e.preventDefault(); at = (at + 1) % n; mark() }
         else if (e.key === 'ArrowUp' && n) { e.preventDefault(); at = (at - 1 + n) % n; mark() }
-        else if (e.key === 'Enter') rows()[at]?.click()
+        else if (e.key === 'Enter') rows()[at]?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: e.metaKey, ctrlKey: e.ctrlKey }))
       })
       card.append(input, results)
+      if (initial) { input.value = initial; queueMicrotask(run) }
+      else run()
     }, { top: true })
   }
 
@@ -4578,6 +5217,7 @@ export class Editor {
       if (item.type === 'pagelink') this.insertPageCard(blockId)
       else if (item.type === 'embed') this.insertEmbed(blockId)
       else if (item.type === 'link') { this.setType(blockId, 'link'); this.openLinkCard(blockId) }
+      else if (item.type === 'columns') insertColumns(this.columnsHost(), countFromKey(item.key), { slash: blockId })
       else this.setType(blockId, item.type, item.init)
     }
     const paint = () => {
@@ -4651,23 +5291,31 @@ export class Editor {
    * A section returned to "the whole page" DELETES `anchor` rather than
    * storing an empty one — a default is never bytes in the file (PLATFORM §3).
    */
-  private applyEmbed(blockId: string, pageId: string, anchor?: string): void {
+  private applyEmbed(blockId: string, pageId: string, anchor?: string, block?: string): void {
     const s = this.store
     s.commit(() => {
       const b = s.block(blockId)
-      if (b) this.embedFields(b, pageId, anchor)
+      if (b) this.embedFields(b, pageId, anchor, block)
     })
     this.paintPage()
   }
 
-  /** An embed's fields, written together: what it shows, and its readable `html`. */
-  private embedFields(b: Block, pageId: string, anchor?: string): void {
+  /**
+   * An embed's fields, written together: what it shows, and its readable `html`.
+   * ONE BLOCK (`block`) links the block in its fallback, so a build that
+   * predates `block` still offers the way to exactly the block that was meant.
+   */
+  private embedFields(b: Block, pageId: string, anchor?: string, block?: string): void {
     const target = this.store.index.page.get(pageId)
     b.type = 'embed'
     b.page = pageId
-    if (anchor) b.anchor = anchor
+    if (anchor && !block) b.anchor = anchor
     else delete b.anchor
-    b.html = `<a href="#p/${pageId}">${escapeHtml(target?.title || t('Untitled'))}</a>`
+    if (block) b.block = block
+    else delete b.block
+    b.html = block
+      ? `<a href="${escapeHtml(blockHref(pageId, block))}">${escapeHtml(linkWords(this.store.doc, pageId, block))}</a>`
+      : `<a href="#p/${pageId}">${escapeHtml(target?.title || t('Untitled'))}</a>`
   }
 
   /**
@@ -4680,10 +5328,11 @@ export class Editor {
    * `sectionOf` matches against, so a section you can pick here is a section
    * that resolves.
    */
-  private insertEmbed(blockId: string, then?: (pageId: string, anchor?: string) => void): void {
+  private insertEmbed(blockId: string, then?: (pageId: string, anchor?: string, block?: string) => void): void {
     // the bar makes the block only once a page is chosen (insertItem); the /
     // menu converts the block it was opened on
-    const pick = (pageId: string, anchor?: string) => then ? then(pageId, anchor) : this.applyEmbed(blockId, pageId, anchor)
+    const pick = (pageId: string, anchor?: string, block?: string) =>
+      then ? then(pageId, anchor, block) : this.applyEmbed(blockId, pageId, anchor, block)
     const s = this.store
     if (s.readOnly || this.reading) return
     this.openOverlay(t('Embed a page'), (card, close) => {
@@ -4705,9 +5354,16 @@ export class Editor {
         list.append(li)
       }
       const run = () => {
+        // `Page#^` — ONE BLOCK of a page (this page's own included: Obsidian's
+        // `![[#^id]]`); `Page#` — a heading, which is a section embed
+        if (fillRefRows(list, s, input.value, (c) => {
+          close()
+          if (c.kind === 'block') pick(c.pageId, undefined, c.blockId)
+          else pick(c.pageId, c.label)
+        }, { exclude: blockId, noHereHeadings: true })) return
         const q = input.value.trim().toLowerCase()
         list.innerHTML = ''
-        for (const p of s.doc.pages) {
+        for (const p of s.live()) {
           // A PAGE CANNOT EMBED ITSELF, so it is not offered. The renderer
           // stops that loop safely either way; offering it would be offering a
           // placeholder.
@@ -4725,7 +5381,14 @@ export class Editor {
         if (!list.childElementCount) list.append(el('li', 'sp-noresult', t('No page matches')))
       }
       input.addEventListener('input', run)
-      card.append(input, list)
+      // ⏎ takes the first row, as the [[ picker does — typing `Page#^words`
+      // and pressing Enter is the whole gesture
+      input.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return
+        const first = list.querySelector<HTMLButtonElement>('.sp-result')
+        if (first) { e.preventDefault(); first.click() }
+      })
+      card.append(input, list, refHint(true))
       run()
       setTimeout(() => input.focus(), 0)
     }, { top: true })
@@ -4864,21 +5527,29 @@ export class Editor {
       input.className = 'sp-find'
       input.placeholder = t('Find or create a page…')
       const list = el('ul', 'sp-results')
-      const choose = (pageId: string, title: string) => {
+      const choose = (pageId: string, title: string, href = `#p/${pageId}`) => {
         close()
         if (then) { then(pageId); return }
         if (!host) return
         // the two "[" that opened the picker are not content
-        const html = (host.innerHTML ?? '').replace(/\[?\[$/, '')
-        const link = `<a href="#p/${pageId}">${escapeHtml(title)}</a>&nbsp;`
+        const html = readInline(host).replace(/\[?\[$/, '')
+        const link = `<a href="${escapeHtml(href)}">${escapeHtml(title)}</a>&nbsp;`
         s.commit(() => { const b = s.block(blockId); if (b) b.html = sanitizeInline(html + link) })
         this.paintPage()
         this.focusBlock(blockId)
       }
       const run = () => {
+        // `[[Page#` — a heading of that page; `[[Page#^` — one block of it
+        // (src/blockrefsui.ts). Inline links only: a card is a whole page.
+        if (!then && fillRefRows(list, s, input.value, (c) =>
+          choose(c.pageId, linkWords(s.doc, c.pageId, c.blockId, s.pageId), blockHref(c.pageId, c.blockId)))) {
+          at = 0
+          mark()
+          return
+        }
         const q = input.value.trim().toLowerCase()
         list.innerHTML = ''
-        for (const p of s.doc.pages) {
+        for (const p of s.live()) {
           // `[[` FINDS A PAGE BY ITS ALIASES TOO — the third of the three
           // places an alias has to reach (the resolver, ⌘K, here). Typing
           // `[[NYC` must offer the page titled "New York", or the alias only
@@ -4936,6 +5607,7 @@ export class Editor {
         else if (e.key === 'Enter' && n) { e.preventDefault(); rows()[at]?.click() }
       })
       card.append(input, list)
+      if (!then) card.append(refHint())
       run()
     }, { top: true })
   }
@@ -5035,14 +5707,25 @@ export class Editor {
           if (h) { h.focus(); selectAll(h) }
         })
       } })
+      this.nav.pageMenuRows(m, pageId, anchor)
 
+      row(m, { icon: ICONS.split, label: t('Open to the side'), run: () => this.split?.openBeside(pageId) })
       row(m, { icon: ICONS.plus, label: t('New page inside'), run: () => this.newPage(pageId) })
+      row(m, { icon: ICONS.slideshow, label: t('Present'), kbd: keys('alt', 'mod', 'P'), run: () => this.pres().start({ pageId }) })
       // Moved here from ⋯ (DECISIONS 2026-09-26): it acts on ONE page, and the
       // page's own menu is where slides keeps what acts on one slide. A
       // consequence row (D2): it adds four fields.
       if (!s.readOnly && !isIssue(page)) {
         row(m, { icon: ICONS.tag, label: t('Make this page an issue'), hint: t('Adds status, priority, assignee, estimate'),
           run: () => this.makeIssue(pageId) })
+      }
+
+      // WHAT KIND OF PAGE THIS IS — its own menu, anchored where this one was
+      {
+        const item = row(m, { icon: ICONS.tag, label: t('Page type'),
+          hint: typeOfPageName(s.doc, page) ?? t('None'),
+          run: () => openTypeMenu(this.collectionsHost, pageId, anchor) })
+        item.setAttribute('aria-haspopup', 'menu')
       }
 
       if (!s.readOnly) {
@@ -5120,6 +5803,10 @@ export class Editor {
         run: () => applyAll(pref ? undefined : (current === 'full' ? 'full' : 'wide')),
       })
 
+      // FOLD ALL / UNFOLD ALL — this reader's view of the page, so beside the
+      // other "on this screen only" row
+      this.folds.pageRows(m, pageId)
+
       // THIS PAGE'S DESIGN — the author's choice, per page, beside the width
       // (the other thing about how a page is set). The hint says what the page
       // wears NOW, inherited or its own, so the row answers before it opens.
@@ -5134,39 +5821,18 @@ export class Editor {
       }
 
       m.separator()
-      row(m, { icon: ICONS.trash, label: t('Delete…'), hint: t('Links to it become dead'),
-        run: () => this.deletePage(pageId) })
+      row(m, { icon: ICONS.trash, label: t('Move to Trash'), hint: t('Restore it from the Trash at the foot of the page list'),
+        off: s.readOnly || s.index.trashed.has(pageId), run: () => this.deletePage(pageId) })
     })
   }
 
   /**
-   * Delete a page.
-   *
-   * Its children are re-homed to ITS parent rather than deleted with it —
-   * removing a middle page should not silently take a subtree the author was
-   * not looking at. Inbound links are counted in the confirmation, because
-   * "this will break 4 links" is the fact that decides it.
+   * Delete a page: to the Trash, with everything under it (trashui.ts). It
+   * stays in the file — links to it read "in Trash" rather than going dead —
+   * until it is restored or the Trash is emptied; one ⌘Z either way.
    */
   private deletePage(pageId: string): void {
-    const s = this.store
-    const page = s.index.page.get(pageId)
-    if (!page) return
-    if (s.doc.pages.length <= 1) { this.notice(t('A space needs at least one page')); return }
-    const inbound = (s.index.backlinks.get(pageId) ?? []).length
-    const kids = s.doc.pages.filter((p) => p.parent === pageId).length
-    const parts = [t('Delete “{name}”?', { name: page.title || t('Untitled') })]
-    if (inbound) parts.push(t('{n} link(s) to it will stop working.', { n: inbound }))
-    if (kids) parts.push(t('{n} page(s) inside it move up a level.', { n: kids }))
-    if (!confirm(parts.join('\n'))) return
-    s.commit(() => {
-      for (const p of s.doc.pages) if (p.parent === pageId) {
-        if (page.parent) p.parent = page.parent
-        else delete p.parent
-      }
-      s.doc.pages.splice(s.doc.pages.findIndex((p) => p.id === pageId), 1)
-      if (s.doc.home === pageId) delete s.doc.home
-    })
-    this.repaint()
+    moveToTrash(this.trashHost, pageId)
   }
 
   // ---- images --------------------------------------------------------------
@@ -5481,6 +6147,10 @@ export class Editor {
       what.className = 'sp-note'
       what.textContent = t('Each .md file becomes a page, folders become the page tree, and [[wikilinks]] become real links. Pages are added — nothing here is replaced.')
       card.append(what)
+      // the way out of Notion, said where somebody leaving it will look
+      card.append(el('p', 'sp-note', t('A Notion export works as it downloaded: drop the .zip, or its folder. Databases become pages with properties and a table view, and frontmatter becomes properties too.')))
+      // Word, OpenDocument and web pages come in by the same two gestures
+      card.append(el('p', 'sp-note', t('Word (.docx), OpenDocument (.odt) and web pages (.html) — a Google Docs download too — each become a page, with their headings, lists, tables, pictures and footnotes.')))
 
       // WHERE the arriving pages land, and it governs BOTH ways in. An import
       // that can only append at the root is an import into a pile: the point of
@@ -5504,7 +6174,7 @@ export class Editor {
       card.append(whereRow)
       const where = () => under.value || undefined
 
-      const zone = el('div', 'sp-dropzone', t('Drop .md files or a folder here'))
+      const zone = el('div', 'sp-dropzone', t('Drop notes, documents, a folder or a Notion .zip here'))
       zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('sp-drop') })
       zone.addEventListener('dragleave', () => zone.classList.remove('sp-drop'))
       zone.addEventListener('drop', (e) => {
@@ -5523,7 +6193,7 @@ export class Editor {
         input.type = 'file'
         input.multiple = true
         if (folder) input.webkitdirectory = true
-        else input.accept = '.md,.markdown,.mdown,.mkd,image/*'
+        else input.accept = '.md,.markdown,.mdown,.mkd,.csv,.zip,image/*'
         const at = where()
         input.addEventListener('change', () => {
           close()
@@ -5531,6 +6201,19 @@ export class Editor {
           // none, and those files import as a flat set of pages
           void this.importFiles([...(input.files ?? [])]
             .map((file) => ({ path: file.webkitRelativePath || file.name, file })), { under: at })
+        })
+        input.click()
+      }
+
+      const pickDocs = () => {
+        const input = document.createElement('input')
+        input.type = 'file'
+        input.multiple = true
+        input.accept = DOC_ACCEPT
+        const at = where()
+        input.addEventListener('change', () => {
+          close()
+          void this.importFiles([...(input.files ?? [])].map((file) => ({ path: file.name, file })), { under: at })
         })
         input.click()
       }
@@ -5551,6 +6234,7 @@ export class Editor {
       const acts = el('div', 'sp-actions')
       acts.append(
         plainBtn(t('Choose .md files…'), () => pick(false), true),
+        plainBtn(t('Choose documents…'), pickDocs),
         plainBtn(t('Choose a folder…'), () => pick(true)),
         plainBtn(t('Choose a space…'), pickSpace),
       )
@@ -5763,9 +6447,9 @@ export class Editor {
       // Built from the REAL export, not described in the abstract — the same
       // choice openExportSpace makes, and for the same reason: the counts have
       // to move as the choice does or they are decoration.
-      let out = pageToDeck(s.doc, pick.value)
+      let out = pageToDeck(withoutTrash(s.doc), pick.value)
       const recount = (): void => {
-        out = pageToDeck(s.doc, pick.value)
+        out = pageToDeck(withoutTrash(s.doc), pick.value)
         summary.textContent = t('{n} slide(s).', { n: out.slides })
         losses.textContent = ''
         if (!out.notes.length) return
@@ -5822,7 +6506,36 @@ export class Editor {
   async importFiles(picked: PickedFile[], opts: { under?: string } = {}): Promise<void> {
     const s = this.store
     if (s.readOnly) { this.notice(t('This file is open read-only')); return }
-    const notes = picked.filter((p) => NOTE_EXT.test(p.path))
+    // ONE WAY IN FOR A .ZIP, whichever of the two it is: a Notion export or a
+    // folder of notes, or a document (a Google Docs download, a .docx under
+    // another name). What is inside says, not the name.
+    const holds = new Map<PickedFile, 'notes' | 'document'>()
+    for (const p of picked) if (ZIP_EXT.test(p.path)) holds.set(p, await archiveHolds(p.file))
+    const isNotes = (p: PickedFile) => holds.get(p) === 'notes' || NOTE_EXT.test(p.path) || CSV_EXT.test(p.path)
+    // Word, OpenDocument and web-page files are DOCUMENTS (docimport.ts).
+    // Beside notes they are attachments, as they always were.
+    if (!picked.some(isNotes) && picked.some((p) => isDocumentPath(p.path))) {
+      await importDocuments({
+        store: s, notice: (m) => this.notice(m), status: (m, ms) => this.status(m, ms), repaint: () => this.repaint(),
+        openOverlay: (title, build) => { this.openOverlay(title, build) }, importSpace: (f, u) => this.importSpace(f, u),
+      }, picked, opts.under)
+      return
+    }
+    // A ZIP OF NOTES IS OPENED FIRST (a Notion export, as it downloaded), so
+    // everything after this sees files exactly as if the folder had been dropped.
+    const skipped: Skipped[] = []
+    if ([...holds.values()].includes('notes')) {
+      const ex = await expandArchives(picked.filter((p) => holds.get(p) === 'notes'), (msg) => this.status(msg, 4000))
+      picked = [...picked.filter((p) => holds.get(p) !== 'notes'), ...ex.files]
+      skipped.push(...ex.skipped)
+    }
+    // notes, and the CSVs a database arrives as (importui / notion.ts)
+    const notes = picked.filter((p) => {
+      if (!NOTE_EXT.test(p.path) && !CSV_EXT.test(p.path)) return false
+      if (p.file.size <= MAX_TEXT_BYTES) return true
+      skipped.push({ path: p.path, reason: 'too-large' })
+      return false
+    })
     if (!notes.length) {
       // A space is a legitimate thing to drop on the import, and it arrives by
       // the same gesture: one route in, whatever kind of notes they are.
@@ -5842,6 +6555,7 @@ export class Editor {
       this.notice(t('Those files could not be read'))
       return
     }
+    await breathe()
 
     // Pages this space already has, so an incremental import links INTO it —
     // BY EVERY NAME they answer to. `nameIndex` carries titles and aliases and
@@ -5856,14 +6570,23 @@ export class Editor {
       usedIds.add(page.id)
       for (const b of page.blocks) usedIds.add(b.id)
     }
-    const plan = planImport(files, {
+    const others = picked.filter((p) => !NOTE_EXT.test(p.path) && !CSV_EXT.test(p.path))
+    // THE PLAN (migrate.ts): a Notion export rewritten into notes, the notes
+    // into pages, database cells and frontmatter into typed fields. Pure —
+    // nothing here has touched the document yet.
+    const mig = planMigration(files, others.map((p) => p.path), {
       rootTitle: t('Imported notes'),
       resolveExisting: (target) => existing.get(target),
       // so an imported `[^1]` that would land on a note this space already has
       // is renamed, in the plan, along with the references to it
       existingNotes: s.doc.footnotes,
       idTaken: (id) => usedIds.has(id),
+      // a note's `type: Task` takes this space's Task type (collections.ts)
+      typeOf: (name) => typeByName(s.doc, name)?.id,
+      fields: fieldsOf(s.doc),
     })
+    const plan = mig.plan
+    await breathe()
 
     // ---- images ------------------------------------------------------------
     // A relative path in a .md file names a file on the author's disk, and a
@@ -5873,9 +6596,10 @@ export class Editor {
     // text instead of an <img> that can only ever be broken.
     const media = new Map<string, File>()
     const byName = new Map<string, File>()
-    for (const p of picked) {
-      if (NOTE_EXT.test(p.path)) continue
-      const key = normPath(p.path)
+    const used = new Set<File>()
+    for (const p of others) {
+      // where the plan moved it — a Notion export's names lose their ids
+      const key = normPath(mig.mediaPath(p.path))
       if (!media.has(key)) media.set(key, p.file)
       const name = key.slice(key.lastIndexOf('/') + 1)
       if (!byName.has(name)) byName.set(name, p.file)
@@ -5897,6 +6621,7 @@ export class Editor {
           { size: humanBytes(embeddedBytes) },
         ))
       }
+      if (file) used.add(file)
       if (file && keepEmbedding) {
         try {
           const prepared = await prepareImage(file)
@@ -5953,61 +6678,31 @@ export class Editor {
       // empty key to the file.
       if (Object.keys(plan.footnotes).length) s.doc.footnotes = plan.footnotes
       adoptDesign(s.doc, undefined, plan.designs)
+      // the fields the databases and frontmatter brought — the WHOLE list
+      // (defaults written down beside them, fields.ts withField's reason), and
+      // only when something was added, so a plain import leaves it absent
+      // laid over the fields as they are NOW, not as they were when the plan
+      // was made: the awaits above leave room for a peer's edit (mergeFields)
+      if (mig.fields) s.doc.fields = mergeFields(fieldsOf(s.doc), mig.fields)
     })
     const designed = plan.pages.filter((p) => p.design !== undefined).length
     if (plan.pages[0]) s.goToPage(plan.pages[0].id)
     this.repaint()
     this.status(t('Imported'))
 
-    this.openOverlay(t('Imported'), (card, close) => {
-      const lines: string[] = [
-        t('{pages} page(s) and {blocks} block(s) added from {files} file(s).',
-          { pages: plan.stats.pages, blocks: plan.stats.blocks, files: plan.stats.files }),
-      ]
-      if (plan.stats.linked || plan.stats.dangling) {
-        lines.push(t('{n} of {total} wikilink(s) resolved.',
-          { n: plan.stats.linked, total: plan.stats.linked + plan.stats.dangling }))
-        // two sentences, not one: "1 of 1 resolved, the rest are text" is a
-        // sentence about nothing
-        if (plan.stats.dangling) lines.push(t('The rest name notes that were not in the selection, and are left as text.'))
-      }
-      // A shared NAME is the one import outcome the reader cannot see for
-      // themselves: the links look fine and point at the wrong note.
-      if (plan.stats.duplicateNames) {
-        lines.push(t('{n} note name(s) appear more than once, so links naming them all went to the first.',
-          { n: plan.stats.duplicateNames }))
-      }
-      if (designed) lines.push(t('{n} page(s) arrived with a design of their own.', { n: designed }))
-      if (plan.stats.frontmatter) {
-        lines.push(t('{n} page(s) had frontmatter, kept verbatim in a folded block.', { n: plan.stats.frontmatter }))
-      }
-      if (plan.stats.tables) {
-        lines.push(t('{n} table(s) imported, with their column alignment.', { n: plan.stats.tables }))
-      }
-      if (embedded) lines.push(t('{n} image(s) embedded ({size}).', { n: embedded, size: humanBytes(embeddedBytes) }))
-      if (unresolved) {
-        lines.push(t('{n} image(s) could not be opened, so their paths are kept as text. Import again with the image files included.', { n: unresolved }))
-      }
-      if (declined) {
-        lines.push(t('{n} image(s) were left as paths because embedding stopped there.', { n: declined }))
-      }
-      if (plan.stats.remoteImages) {
-        lines.push(t('{n} image(s) point at the web. Nothing loads until a reader asks.', { n: plan.stats.remoteImages }))
-      }
-      // "removes the pages", NOT "puts the space back exactly as it was".
-      // Measured: after ⌘Z the pages are byte-identical to before, but the
-      // image bytes stay — undo snapshots deliberately exclude `assets`
-      // (store.ts), and pruning them on undo would break REDO, which
-      // re-inserts blocks pointing at those very keys.
-      lines.push(t('⌘Z removes the imported pages again.'))
-      for (const line of lines) {
-        const p = document.createElement('p')
-        p.className = 'sp-note'
-        p.textContent = line
-        card.append(p)
-      }
-      card.append(plainBtn(t('Close'), close, true))
-    })
+    // what was left behind: files no note used, and attachments a space
+    // does not keep — said, with the reason, rather than silently dropped
+    for (const p of others) {
+      if (used.has(p.file)) continue
+      // named as it would have arrived — a Notion path without its ids
+      skipped.push({ path: mig.mediaPath(p.path), reason: IMAGE_FILE.test(p.path) ? 'unreferenced' : 'attachment' })
+    }
+    this.openOverlay(t('Import complete'), (card, close) => renderImportReport(card, close, {
+      report: mig.report,
+      skipped,
+      images: { embedded, bytes: embeddedBytes, unresolved, declined },
+      designed,
+    }))
   }
 
   // ---- find and replace ----------------------------------------------------
@@ -6032,7 +6727,7 @@ export class Editor {
     q.setAttribute('aria-label', t('Find'))
 
     const rep = document.createElement('input')
-    rep.className = 'sp-find'
+    rep.className = 'sp-find sp-findrep'
     rep.placeholder = t('Replace with…')
     rep.setAttribute('aria-label', t('Replace with'))
 
@@ -6062,7 +6757,7 @@ export class Editor {
       hits = []
       at = -1
       if (needle) {
-        for (const p of s.doc.pages) {
+        for (const p of s.live()) {
           for (const b of p.blocks) {
             const n = countOutsideTags(b.html, needle)
             for (let i = 0; i < n; i++) hits.push({ pageId: p.id, blockId: b.id })
@@ -6100,12 +6795,13 @@ export class Editor {
 
     const replaceAll = () => {
       const needle = q.value
-      if (!needle || !hits.length) return
+      // reading view changes nothing; its stylesheet hides the replace pair
+      if (this.reading || !needle || !hits.length) return
       if (!confirm(t('Replace {n} occurrence(s) across the whole space?', { n: hits.length }))) return
       // ONE commit for the whole sweep: a replace-all a user has to undo forty
       // times is not undoable in any sense they care about
       s.commit(() => {
-        for (const p of s.doc.pages) {
+        for (const p of s.live()) {
           for (const b of p.blocks) {
             if (!countOutsideTags(b.html, needle)) continue
             b.html = replaceOutsideTags(b.html!, needle, rep.value)
@@ -6117,6 +6813,9 @@ export class Editor {
       this.status(t('Replaced'))
     }
 
+    const repAll = mk('replace', t('Replace all'), replaceAll)
+    repAll.classList.add('sp-findrep')
+
     q.addEventListener('input', scan)
     q.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); jump(e.shiftKey ? -1 : 1) }
@@ -6126,7 +6825,7 @@ export class Editor {
 
     bar.append(q, mk('arrowUp', t('Previous (⇧⏎)'), () => jump(-1)),
       mk('arrowDown', t('Next (⏎)'), () => jump(1)), count,
-      rep, mk('replace', t('Replace all'), replaceAll),
+      rep, repAll,
       mk('close', t('Close'), () => bar.remove()))
     this.root.append(bar)
     q.focus()
@@ -6157,9 +6856,11 @@ export class Editor {
       // merge commit claimed containers were registry data; this one survived,
       // latent only because toggle is the sole 'fold' today. A ⌘K or ⌘F hit
       // inside the second fold type would land on a block nobody could see.
-      if (SPEC.get(owner.type)?.container === 'fold' && !owner.open) { owner.open = true; changed = true }
+      if (containerOf(owner) === 'fold' && !owner.open) { owner.open = true; changed = true }
       cur = owner
     }
+    // …and a section THIS READER folded, which is view state to begin with
+    if (this.folds.reveal(pageId, blockId)) changed = true
     // a fold opened to show a search hit is a VIEW change, not an edit: it is
     // mutated directly rather than through commit(), so searching never lands
     // on the undo stack or marks the document modified
@@ -6195,7 +6896,7 @@ export class Editor {
         })
         return b
       }
-      const pageCount = s.doc.pages.filter((p) => !p.archived).length
+      const pageCount = s.live().filter((p) => !p.archived).length
       scope.append(
         choice(t('The whole space'), t('{n} pages, in sidebar order, with a contents page', { n: pageCount }), true, () => { whole = true }),
         choice(t('This page only'), s.page?.title || t('Untitled'), false, () => { whole = false }),
@@ -6275,9 +6976,11 @@ export class Editor {
       host.append(toc)
     }
 
+    // one relation context for every page printed (render.ts RenderOpts.relCtx)
+    const rel = relCtx(s.doc)
     for (const page of pages) {
       host.append(renderPage(page, s.doc, {
-        editable: false, forceOpen: true, printing: true,
+        editable: false, forceOpen: true, printing: true, relCtx: rel,
         titleOf: (id) => s.index.page.get(id)?.title,
         allowRemote: (src) => this.allowedRemote.has(src),
       }))
@@ -6333,28 +7036,38 @@ export class Editor {
       if (choice === null) return
       withHistory = choice
     }
-    await this.goLive()
-    // Committed first for the same reason slides commits its text edit: a
-    // half-typed block that only exists in the DOM is not in the copy.
-    this.store.endRun()
-    // Copies rejoin as true FORKS: the stamped CRDT state is what lets an
-    // offline edit on either side merge two-way rather than clobber.
-    // (readerCopy clears it again — a viewer is not a fork.)
-    shareModule.stampSync(this.store, this.session)
-    const out = kind === 'invite'
-      ? await shareModule.inviteCopy(this.store.doc, { withHistory })
-      : shareModule.readerCopy(this.store.doc)
-    if (!out) {
-      this.notice(kind === 'invite'
-        ? t('Only the owner of this space can invite people')
-        : t('This space has no live session to follow'))
-      return
-    }
-    const ok = await this.onShareCopy?.(out, kind)
-    if (ok) {
-      this.notice(kind === 'invite'
-        ? t('Editor copy saved — recipients join live with edit access')
-        : t('Read-only copy saved — it follows the live session, view only'))
+    // The space on disk stays switched off until it is saved, too
+    const first = neverShared(this.store), before = shareState(this.store)
+    let written = false
+    try {
+      await this.goLive()
+      // Committed first for the same reason slides commits its text edit: a
+      // half-typed block that only exists in the DOM is not in the copy.
+      this.store.endRun()
+      // Copies rejoin as true FORKS: the stamped CRDT state is what lets an
+      // offline edit on either side merge two-way rather than clobber.
+      // (readerCopy clears it again — a viewer is not a fork.)
+      shareModule.stampSync(this.store, this.session)
+      const out = kind === 'invite'
+        ? await shareModule.inviteCopy(this.store.doc, { withHistory })
+        : shareModule.readerCopy(this.store.doc)
+      if (!out) {
+        this.notice(kind === 'invite'
+          ? t('Only the owner of this space can invite people')
+          : t('This space has no live session to follow'))
+        return
+      }
+      written = !!await this.onShareCopy?.(out, kind)
+      if (written) {
+        const said = kind === 'invite'
+          ? t('Editor copy saved — recipients join live with edit access')
+          : t('Read-only copy saved — it follows the live session, view only')
+        this.notice(first && this.store.dirty ? `${said} ${t('Save this file too, so it is live the next time you open it.')}` : said)
+      }
+    } finally {
+      // no copy was written: the space is as it was
+      if (this.session) settleShare(this.session, this.store, before, written)
+      this.collab?.sync()
     }
   }
 
@@ -6460,9 +7173,79 @@ export class Editor {
         const pageId = this.store.page?.id
         row(m, { icon: ICONS.markdown, label: t('Export page as Markdown…'), desc: t('This page as one .md note'),
           off: !pageId, run: () => { if (pageId) downloadMarkdown(this.store, pageId) } })
+        // the page as a web page and as a Word document (exportui.ts)
+        exportPageRows(m, this.exportHost())
         row(m, { icon: ICONS.canvas, label: t('Export page as slides…'),
           desc: t('The page as a bento/slides deck, ready to paste into Bento Slides'), run: () => this.openExportDeck() })
       },
+    }
+  }
+
+  /** ⇧⌘P, or `>` in ⌘K: every command, by name (palette.ts, commands.ts). */
+  openPalette(query = ''): void { openPalette(this.cmdHost(), query) }
+
+  /** What the palette's commands reach — one call each into what already exists. */
+  private cmdHost(): EditorHost {
+    const ed = this
+    const s = this.store
+    // the block the caret was in, captured NOW: the palette's input is about
+    // to take the focus, and `focused()` would find nothing after that
+    const blockId = this.focused()?.id ?? this.caretBlock()?.id ?? null
+    const titleAt = () => this.main.querySelector<HTMLElement>('[data-page-title]') ?? this.main
+    return {
+      store: s, blockId,
+      get reading() { return ed.reading },
+      get readingMode() { return ed.readingView },
+      get sealed() { return ed.sealed },
+      insertItem: (item) => this.insertItem(item),
+      setType: (id, type) => this.setType(id, type),
+      duplicateBlock: (id) => this.duplicateBlock(id),
+      moveBlockBefore: (id, target) => this.moveBefore(id, target),
+      moveBlockAfter: (id, target) => this.moveBlock(id, target),
+      deleteBlock: (id) => this.deleteBlock(id),
+      blockMenu: (id) => this.openBlockMenu(id, this.main.querySelector<HTMLElement>(
+        `[data-block-id="${CSS.escape(id)}"] > .sp-gutter > .sp-ghost[draggable]`) ?? this.main),
+      comment: (id) => this.comments.openNew(id),
+      newPage: (parent) => this.newPage(parent),
+      newIssue: () => this.newIssue(),
+      renamePage: () => afterPaint(() => { const h = titleAt(); h.focus(); selectAll(h) }),
+      deletePage: (id) => this.deletePage(id),
+      makeIssue: (id) => this.makeIssue(id),
+      saveAsTemplate: (id) => { const p = s.index.page.get(id); if (p) savePageAsTemplate(this.templateHost, p) },
+      templates: () => openTemplates(this.templateHost),
+      pageDesign: (id) => this.openPageDesign(id, titleAt()),
+      duplicatePage: (id) => this.ctx?.duplicatePage(id),
+      isFavorite: (id) => this.nav.isFavorite(id),
+      toggleFavorite: (id) => this.nav.toggleFavorite(id),
+      openBeside: (id) => this.split?.openBeside(id),
+      toggleSplit: () => this.split?.toggle(),
+      openUpcoming: () => this.at.openUpcoming(),
+      openTypes: () => openTypes(this.collectionsHost),
+      openTrash: () => openTrash(this.trashHost),
+      present: () => this.pres().start({ pageId: s.pageId }),
+      reparentPage: (id, parent) => this.reparentPage(id, parent),
+      pageLabel: (p) => this.pageLabel(p),
+      save: () => this.onSave?.(),
+      print: () => this.openPrint(),
+      readingCopy: () => { void this.saveReadingCopy() },
+      toggleReading: () => this.toggleReading(),
+      togglePane: () => this.togglePane(),
+      toggleInsp: () => this.toggleInsp(),
+      openGraph: () => this.openGraph(),
+      openSearch: (q) => this.openSearch(q),
+      openFind: () => this.openFind(),
+      openJournal: () => this.openJournal(),
+      stepJournal: (n) => this.stepJournal(n),
+      goToPage: (id) => s.goToPage(id),
+      openHelp: () => this.openHelp(),
+      openAbout: () => this.openAbout(),
+      chooseLanguage: (code) => this.chooseLanguage(code),
+      repaint: () => this.repaint(),
+      notice: (msg) => this.notice(msg),
+      docHost: () => this.docHost(),
+      exportHost: () => this.exportHost(),
+      exportDeck: () => this.openExportDeck(),
+      closeOverlay: () => this.closeOverlay(),
     }
   }
 
@@ -6472,6 +7255,9 @@ export class Editor {
     row(m, { icon: ICONS.book, label: t("Today's journal"), kbd: keys('shift', 'mod', 'J'), run: () => this.openJournal() })
     row(m, { icon: ICONS.board, label: t('New issue'), kbd: keys('shift', 'mod', 'I'), run: () => this.newIssue() })
     row(m, { icon: ICONS.copy, label: t('Templates…'), run: () => openTemplates(this.templateHost) })
+    // a page of each type, and the manager (collectionsui.ts)
+    typePageRows(this.collectionsHost, m)
+    row(m, { icon: ICONS.tag, label: t('Types…'), run: () => openTypes(this.collectionsHost) })
   }
 
   private updateVersion: string | null = null
@@ -6524,11 +7310,53 @@ export class Editor {
   }
 
   private fromHash(): void {
-    const id = this.resolveAnchor(location.hash)
-    if (id) this.store.goToPage(id, { push: false })
+    // NO FRAGMENT is the entry the file opened on, which showed the home page
+    // (store.ts): Back onto it has to arrive there, or the first Back after
+    // following a link changed the address and left the page as it was
+    const id = this.resolveAnchor(location.hash) ?? (location.hash ? null : homePage(this.store.doc)?.id ?? null)
+    if (id) this.followAnchor(id, location.hash, { push: false })
+  }
+
+  /**
+   * Go to an anchor's page, and when it names a BLOCK, to the block: the
+   * sections this reader folded over it open (their own view state), and the
+   * block is scrolled to and flashed (blockrefsui.ts), which also shows one
+   * inside a closed toggle for the visit. A link that lands on a closed heading
+   * has not arrived.
+   */
+  private followAnchor(pageId: string, href: string, o: { push?: boolean } = {}): void {
+    const s = this.store
+    const blockId = href.startsWith(`#p/${pageId}/`) ? href.slice(pageId.length + 4) : ''
+    const opened = blockId ? this.folds.reveal(pageId, blockId) : false
+    if (pageId !== s.pageId) s.goToPage(pageId, o)
+    else if (opened) this.paintPage()
+    this.refs?.reveal(href)
   }
 
   repaint(): void { this.paintTree(); this.paintPage() }
+
+  /** What ctxmenu.ts may ask of the editor: the menus and verbs it reuses. */
+  private ctxHost(): CtxHost {
+    return {
+      store: this.store,
+      root: this.root,
+      main: () => this.main,
+      editable: () => !this.store.readOnly && !this.reading,
+      busy: () => !!this.overlay || modalOpen(this.root),
+      menuAt: (anchor, label, fill, o) => this.menuAt(anchor, label, fill, o),
+      blockMenu: (id, anchor, o) => this.openBlockMenu(id, anchor, o),
+      pageMenu: (id, anchor) => this.openPageMenu(id, anchor),
+      newPage: (parent) => this.newPage(parent),
+      deletePage: (id) => this.deletePage(id),
+      reparentPage: (id, parent) => this.reparentPage(id, parent),
+      pickCell: (pageId, key, anchor) => this.openCellPicker(pageId, key, anchor),
+      pickPage: (then) => this.openPagePicker('', null, then),
+      repaint: () => this.repaint(),
+      notice: (msg) => this.notice(msg),
+      pageLabel: (p) => this.pageLabel(p),
+      pageIcon: (icon) => pageIcon(icon),
+    }
+  }
 }
 
 /**
@@ -6649,6 +7477,7 @@ function deckNoteText(n: DeckNote): string {
     case 'toggle-open': return t('A fold is shown open — a slide cannot fold.')
     case 'callout-plain': return t('A callout kept its words and its kind, in a plain panel.')
     case 'canvas-flattened': return t('A canvas became a slide; the card sizes were chosen here.')
+    case 'column-picture': return t('A picture or clip inside a column stayed behind.')
     case 'table-split': return t('A table was too tall for one slide and continues on the next.')
     case 'view-derived': return t('A board became a table of the rows it stood for.')
     case 'unknown-block': return t('A block this build does not know became its text.')
@@ -6656,6 +7485,8 @@ function deckNoteText(n: DeckNote): string {
     case 'rtl': return t('This space reads right-to-left; a deck has no such setting.')
     case 'comments': return t('Review comments stayed behind, on purpose.')
     case 'icon-glyph': return t('The page’s icon is one of this app’s own glyphs, not an emoji, and did not travel.')
+    case 'diagram-source': return t('A diagram of a kind this app cannot draw travelled as its Mermaid source.')
+    case 'diagram-partial': return t('A line of a diagram’s Mermaid source could not be read and is not drawn.')
   }
 }
 
@@ -6750,7 +7581,7 @@ async function walkEntry(entry: FileSystemEntry, base: string, out: PickedFile[]
 /** Is this drop an IMPORT (markdown, or any folder) rather than an image? */
 function isImportDrop(dt: DataTransfer | null): boolean {
   if (!dt) return false
-  if ([...dt.files].some((f) => NOTE_EXT.test(f.name) || SPACE_EXT.test(f.name))) return true
+  if ([...dt.files].some((f) => NOTE_EXT.test(f.name) || SPACE_EXT.test(f.name) || CSV_EXT.test(f.name) || isDocumentPath(f.name))) return true
   return [...dt.items].some((i) => i.webkitGetAsEntry?.()?.isDirectory)
 }
 
@@ -6815,7 +7646,7 @@ function splitAtCaret(host: HTMLElement): [string, string] {
   before.selectNodeContents(host)
   before.setEnd(r.startContainer, r.startOffset)
   const head = before.cloneContents()
-  const wrap = (f: DocumentFragment) => { const d = document.createElement('div'); d.append(f); return d.innerHTML }
+  const wrap = (f: DocumentFragment) => { const d = document.createElement('div'); d.append(f); return readInline(d) }
   return [sanitizeInline(wrap(head)), sanitizeInline(wrap(tail))]
 }
 

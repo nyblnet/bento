@@ -56,10 +56,14 @@
 // UTC midnight by spec and therefore the previous day for half the world; it
 // does not appear in this file and must not.
 
+import { inTrash } from './trash.ts'
 import type { SpacesDoc, Page } from './model.ts'
 import { fieldByKey, optionOf, type FieldSpec } from './fields.ts'
 import { todayISO, stepDay } from './journal.ts'
 import { t } from './i18n.ts'
+import { isChecked, relIds } from './fieldkinds.ts'
+import { valueField, isFormula } from './formula.ts'
+import { fieldsOf } from './fields.ts'
 
 /**
  * The operators. PERMANENT — every one of these ships into files on other
@@ -177,6 +181,33 @@ export function numberOpLabel(op: string): string {
   }
 }
 
+/**
+ * An operator's words FOR A FIELD TYPE — the one call the filter form makes.
+ *
+ * A checkbox asks one question and it is not "is true": `eq`/`ne` against
+ * `'true'` read as "is checked" / "is not checked". NO NEW OPERATOR for it, and
+ * that is the additivity argument: a build that predates the checkbox type
+ * evaluates `{ op:'eq', v:'true' }` against a stored `true` as an exact match
+ * on 'true' — the same answer this build gives — so a filtered view means the
+ * same thing in both, instead of an unknown operator falling back to "show
+ * everything" there.
+ */
+export function fieldOpLabel(vt: string | undefined, op: string): string {
+  if (vt === 'number') return numberOpLabel(op)
+  if (vt === 'checkbox') {
+    if (op === 'eq') return t('is checked')
+    if (op === 'ne') return t('is not checked')
+  }
+  // a relation's `eq` is MEMBERSHIP — the meaning `eq` already has for any
+  // list value, so an older build answers it the same way — and it reads as
+  // what it is: "Project contains Website relaunch"
+  if (vt === 'relation') {
+    if (op === 'eq') return t('contains')
+    if (op === 'ne') return t('does not contain')
+  }
+  return opLabel(op)
+}
+
 /** What a window is called. Literal t() at the call site, same rule. */
 export function windowLabel(w: string): string {
   switch (w) {
@@ -204,6 +235,16 @@ export function opsFor(vt: string | undefined): QueryOp[] {
     case 'date': return ['in', 'eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'empty', 'notEmpty']
     case 'select': return ['eq', 'ne', 'contains', 'empty', 'notEmpty']
     case 'labels': return ['eq', 'ne', 'contains', 'notContains', 'empty', 'notEmpty']
+    // the operand is implied ('true') and the form shows none — fieldOpLabel
+    case 'checkbox': return ['eq', 'ne']
+    // an address is searched, not compared: "links to github", "has a phone"
+    case 'url':
+    case 'email':
+    case 'phone': return ['contains', 'notContains', 'empty', 'notEmpty']
+    // contains a page / does not / points at nothing / points at something
+    case 'relation': return ['eq', 'ne', 'empty', 'notEmpty']
+    // a rollup is worked out, never stored, so there is nothing to compare
+    case 'rollup': return []
     default: return ['contains', 'notContains', 'eq', 'ne', 'empty', 'notEmpty']
   }
 }
@@ -222,8 +263,10 @@ export const DATE_WINDOWS: DateWindow[] = ['today', 'week', 'month', 'past', 'fu
 /** The clauses this build can see — shape-checked, nothing else. */
 export function clausesOf(filter: unknown): Clause[] {
   if (!filter || typeof filter !== 'object') return []
-  const raw = (filter as { where?: unknown }).where
-  if (!Array.isArray(raw)) return []
+  const where = (filter as { where?: unknown }).where
+  const computed = (filter as { computed?: unknown }).computed
+  // `computed` holds the conditions on FORMULA fields — see storeClauses
+  const raw = [...(Array.isArray(where) ? where : []), ...(Array.isArray(computed) ? computed : [])]
   const out: Clause[] = []
   for (const c of raw) {
     if (!c || typeof c !== 'object') continue
@@ -234,6 +277,37 @@ export function clausesOf(filter: unknown): Clause[] {
     out.push({ key, op: op as QueryOp, v: typeof v === 'string' || typeof v === 'number' ? v : undefined })
   }
   return out
+}
+
+/**
+ * Write a clause list back onto a filter, in place.
+ *
+ * A CONDITION ON A FORMULA GOES IN ITS OWN LIST, `computed`, and that is the
+ * additivity rule rather than tidiness. A build that predates formulas would
+ * evaluate a `where` clause on one against a value no page stores — "Days left
+ * is less than 3" against nothing — and hide every row, silently. `computed`
+ * is a filter key it does not know: it applies the rest, shows MORE than was
+ * asked, and says "A filter here is newer than this build and was not
+ * applied." This build reads both lists as one (clausesOf), in that order.
+ *
+ * UNDER `any`, one formula condition takes the WHOLE list with it. "Todo OR
+ * overdue" split in two would leave the older build applying "Todo" alone and
+ * hiding the overdue rows — fewer than was asked, the thing `computed` exists
+ * to prevent.
+ *
+ * An empty list is DELETED, never stored, and `any` goes with fewer than two
+ * conditions — the rule every key of a filter follows, so a view conditioned
+ * and cleared is byte-identical to one nobody touched.
+ */
+export function storeClauses(f: Record<string, unknown>, list: Clause[], doc: SpacesDoc): void {
+  const fx = list.filter((c) => isFormula(fieldByKey(doc, c.key)))
+  const computed = fx.length && list.length > 1 && f.any === true ? list : fx
+  const where = list.filter((c) => !computed.includes(c))
+  if (where.length) f.where = where
+  else delete f.where
+  if (computed.length) f.computed = computed
+  else delete f.computed
+  if (list.length < 2) delete f.any
 }
 
 /** Is this filter's clause list ORed rather than ANDed? */
@@ -407,11 +481,37 @@ export function clausePasses(
   doc: SpacesDoc, values: Map<string, unknown>, c: Clause, page?: Page, today?: string,
 ): boolean | undefined {
   if (!OPS.has(c.op)) return undefined
-  const field = PAGE_KEYS.has(c.key) ? undefined : fieldByKey(doc, c.key)
+  // a formula is asked about as what it RETURNS (formula.ts valueField)
+  const field = PAGE_KEYS.has(c.key) ? undefined : valueField(fieldsOf(doc), fieldByKey(doc, c.key))
   const value = PAGE_KEYS.has(c.key)
     ? (c.key === ':title' ? (page?.title ?? '') : undefined)
     : values.get(c.key)
 
+  // A BOX IS NEVER EMPTY and is compared as the boolean it means, so the
+  // strings an older build's text picker can leave behind ("false", "yes")
+  // answer like the booleans they spell. `eq 'true'` is "is checked".
+  if (field?.vt === 'checkbox' && (c.op === 'eq' || c.op === 'ne' || c.op === 'empty' || c.op === 'notEmpty')) {
+    if (c.op === 'empty' || c.op === 'notEmpty') return c.op === 'notEmpty'
+    if (c.v === undefined || c.v === '') return undefined
+    const same = isChecked(value) === isChecked(c.v)
+    return c.op === 'eq' ? same : !same
+  }
+  // A RELATION is a list of page ids, and a page that is gone is not one of
+  // them: a value naming only deleted pages shows nothing and IS empty.
+  // `eq` is membership, exactly as storedOf answers it for any list — so a
+  // build that predates relations gives the same rows — and the older build's
+  // text box's comma-joined string reads as the same list (relIds). `contains`
+  // asks about the TITLES, which is what a reader sees.
+  if (field?.vt === 'relation') {
+    const live = relIds(value).filter((id) => { const p = doc.pages.find((x) => x.id === id); return !!p && !inTrash(doc, p) })
+    if (c.op === 'empty' || c.op === 'notEmpty') return (live.length === 0) === (c.op === 'empty')
+    if (c.v === undefined || c.v === '') return undefined
+    if (c.op === 'eq' || c.op === 'ne') return live.includes(String(c.v)) === (c.op === 'eq')
+    if (c.op === 'contains' || c.op === 'notContains') {
+      const titles = live.map((id) => doc.pages.find((p) => p.id === id)?.title ?? '').join(', ').toLowerCase()
+      return titles.includes(String(c.v).toLowerCase()) === (c.op === 'contains')
+    }
+  }
   if (c.op === 'empty') return isEmptyValue(value)
   if (c.op === 'notEmpty') return !isEmptyValue(value)
   // A half-built condition is already filtered out of the list by `usable`, so
@@ -476,11 +576,18 @@ export function passesClauses(
  * the catalogs' to choose.
  */
 export function clauseSummary(doc: SpacesDoc, c: Clause): string {
-  const f = PAGE_KEYS.has(c.key) ? undefined : fieldByKey(doc, c.key)
+  const f = PAGE_KEYS.has(c.key) ? undefined : valueField(fieldsOf(doc), fieldByKey(doc, c.key))
   const field = f ? f.label : PAGE_KEYS.has(c.key) ? pageKeyLabel(c.key) : c.key
-  const op = f?.vt === 'number' ? numberOpLabel(c.op) : opLabel(c.op)
+  // "Done is checked", with no value after it: the operand is implied
+  if (f?.vt === 'checkbox' && (c.op === 'eq' || c.op === 'ne')) {
+    const on = isChecked(c.v) === (c.op === 'eq')
+    return t('{field} {op}', { field, op: on ? t('is checked') : t('is not checked') })
+  }
+  const op = fieldOpLabel(f?.vt, c.op)
   if (NULLARY.has(c.op)) return t('{field} {op}', { field, op })
   const value = c.op === 'in' ? windowLabel(String(c.v))
+    // a page, by its title — never its id
+    : f?.vt === 'relation' ? (doc.pages.find((p) => p.id === String(c.v))?.title || String(c.v ?? ''))
     : f?.options?.length ? (optionOf(f, c.v)?.label ?? String(c.v ?? ''))
       : String(c.v ?? '')
   return t('{field} {op} {value}', { field, op, value })

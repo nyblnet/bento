@@ -1,0 +1,141 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+
+   The context menu (ctxmenu.ts) and the shortcut tips (tips.ts).
+   The menu is slides' context menu (.ed-ctxmenu in slides/src/styles.css),
+   on mail's tokens: positioned from JS against the VIEWPORT, so neither the
+   list's scroller nor a pane clips it. */
+
+.m-ctx {
+  position: fixed;
+  z-index: 120; /* above the bar menus (90) and the dialogs' backdrop */
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  max-width: min(340px, calc(100vw - 16px)); /* a long subject is cut, never a menu across the screen */
+  padding: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgb(20 30 45 / 0.18);
+  font-size: 13px;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+  animation: m-ctx-in 0.09s ease-out;
+}
+@keyframes m-ctx-in { from { opacity: 0; transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .m-ctx { animation: none; } }
+.m-ctx-title {
+  padding: 6px 10px 5px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+.m-ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  /* 34px: read top to bottom with the pointer already on it; 40px on touch */
+  min-height: 34px;
+  padding: 0 10px 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.m-ctx-item:hover:not([aria-disabled="true"]),
+.m-ctx-item:focus:not([aria-disabled="true"]),
+.m-ctx-item[aria-expanded="true"] { background: var(--chrome-2); outline: none; }
+.m-ctx-item:focus-visible { box-shadow: inset 0 0 0 2px var(--blue); }
+/* a row that cannot run never lights, and says why in its tooltip */
+.m-ctx-item[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.m-ctx-mark { flex: none; width: 16px; display: inline-flex; justify-content: center; color: var(--muted); font-size: 12px; }
+.m-ctx-dot { width: 9px; height: 9px; border-radius: 50%; }
+.m-ctx-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-ctx-key {
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.m-ctx-arrow { color: var(--muted); font-size: 11px; }
+.m-ctx-danger:not([aria-disabled="true"]) { color: var(--bad); }
+.m-ctx-danger:hover:not([aria-disabled="true"]),
+.m-ctx-danger:focus:not([aria-disabled="true"]) { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.m-ctx-sep { height: 1px; margin: 4px 2px; background: var(--line); }
+@media (pointer: coarse) { .m-ctx-item { min-height: 40px; } }
+
+/* the row, message, folder or event a menu acts on, while its menu is open */
+.mv-ctx-target, .cal-ctx-target { outline: 2px solid var(--blue); outline-offset: -2px; border-radius: 8px; }
+
+/* A long press is the context-menu gesture on a phone: iOS answers the same
+   press with its own callout over the text, which would race ours. */
+.mv-rows, .mv-side, .cal-ev { -webkit-touch-callout: none; }
+
+/* ── the tooltip ── */
+.m-tip {
+  position: fixed;
+  z-index: 130;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--ink);
+  color: var(--chrome);
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: pre-line;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.2);
+}
+.m-tip[hidden] { display: none; }
+.m-tip-key {
+  font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--chrome) 18%, transparent);
+}
+
+/* ── the keyboard tip: small, at the bottom, above where the toast sits ── */
+.m-keyhint {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 70px;
+  margin-inline: auto;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  z-index: 59;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.14);
+  font-size: 12.5px;
+}
+.m-keyhint[hidden] { display: none; }
+.m-keyhint .m-kbd { height: 20px; min-width: 20px; }
+.m-keyhint-x {
+  border: 0; background: transparent; color: var(--muted); cursor: pointer;
+  width: 24px; height: 24px; border-radius: 6px; font-size: 15px; line-height: 1;
+}
+.m-keyhint-x:hover { background: var(--chrome-2); color: var(--ink); }
+
+.m-pref-check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }

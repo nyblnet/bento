@@ -32,8 +32,10 @@ import {
   validateDoc, outlineDoc, statsDoc,
   planInsertBlocks, planUpdateBlock, planRemoveBlocks, planMoveBlock, planUpdatePage, planRemovePage,
   fieldsReport, issuesReport, planSetField, planNewIssue, commentsReport,
+  typesReport, planSetType, planPutType, planRemoveType, planNewTypedPage,
   plainTitle, badTitle,
-  type Plan, type PlanError, type IssueQuery, type CommentQuery,
+  trashReport, planTrashPage, planRestorePage, planPurgePage, planEmptyTrash,
+  type Plan, type PlanError, type IssueQuery, type CommentQuery, type OutlineOpts,
 } from './agent'
 import { starterDoc } from './starter'
 import { mentionsOf, mentionIndex } from './mentions.ts'
@@ -546,12 +548,14 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
     /** every page, flat — the shape an agent wants before it reads anything */
     pages: () => store.doc.pages.map((p) => ({
       id: p.id, title: p.title, parent: p.parent, archived: !!p.archived, blocks: p.blocks.length,
+      // every page in the FILE, so the Trash is flagged rather than hidden
+      ...(store.index.trashed.has(p.id) ? { trashed: true } : {}),
     })),
     getPage: (id: string) => store.doc.pages.find((p) => p.id === id) ?? null,
     search: (q: string) => {
       const needle = String(q).toLowerCase()
       const out: Array<{ pageId: string; title: string; blockId: string }> = []
-      for (const p of store.doc.pages) {
+      for (const p of store.live()) {
         for (const b of p.blocks) {
           // textOf DECODES entities; a tag-strip does not. On a block reading
           // "a &amp; b" the old regex searched "a &amp; b", so it missed the
@@ -565,7 +569,12 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
     /** what is WRONG or SUSPECT — see agent.ts */
     validate: (target?: SpacesDoc) => validateDoc(target ?? store.doc),
     /** the whole space as a tree, for orienting in one call */
-    outline: (target?: SpacesDoc) => outlineDoc(target ?? store.doc),
+    outline: (target?: SpacesDoc | OutlineOpts, opts?: OutlineOpts) =>
+      // `outline({ trashed: true })` as well as `outline(doc, { trashed: true })`:
+      // a document always has `pages`, an options object never does
+      target && !Array.isArray((target as SpacesDoc).pages)
+        ? outlineDoc(store.doc, target as OutlineOpts)
+        : outlineDoc((target as SpacesDoc | undefined) ?? store.doc, opts ?? {}),
     /**
      * Where this space names a page without linking to it.
      *
@@ -611,6 +620,17 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
     removePage: (id: string, opts?: { descendants?: boolean }) =>
       run(planRemovePage(store.doc, id, opts ?? {})),
 
+    // ---- the Trash: a deleted page stays in the file until it is emptied ----
+    /** what is in the Trash, newest first */
+    trash: () => trashReport(store.doc),
+    /** the editor's Delete: the page and its subpages go to the Trash */
+    trashPage: (id: string, opts?: { by?: string }) => run(planTrashPage(store.doc, id, opts ?? {})),
+    /** back under its old parent if that page is still here, else top level */
+    restorePage: (id: string) => run(planRestorePage(store.doc, id)),
+    /** one Trash entry, forever */
+    purgePage: (id: string) => run(planPurgePage(store.doc, id)),
+    emptyTrash: () => run(planEmptyTrash(store.doc)),
+
     // ---- the tracker: an issue is a page ---------------------------------
     /** the schema in force — the option IDS a value must use */
     fields: () => fieldsReport(store.doc),
@@ -625,6 +645,16 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
     setField: (pageId: string, key: string, value: unknown) =>
       run(planSetField(store.doc, pageId, key, value)),
     newIssue: (spec?: unknown) => run(planNewIssue(store.doc, spec)),
+
+    // ---- page types: a Task, a Project, a Book (collections.ts) ----------
+    /** every type: its name, its fields in order, how many pages are of it */
+    types: () => typesReport(store.doc),
+    /** define or redefine a type — `{ id?, name, fields?, icon?, color?, template?, parent? }` */
+    putType: (spec: unknown) => run(planPutType(store.doc, spec)),
+    /** remove a type; its pages become ordinary pages, every value kept */
+    removeType: (id: string) => run(planRemoveType(store.doc, id)),
+    /** give a page a type by id or name, or `null` to clear it — values are never removed */
+    setType: (pageId: string, type: unknown) => run(planSetType(store.doc, pageId, type)),
 
     /**
      * A page carries one empty paragraph, exactly as the editor's own New page
@@ -665,8 +695,17 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
       const v = evaluate(String(expr ?? ''), ctx)
       return v ? { value: v.n, text: format(v, locale()) } : null
     },
-    newPage: (title: string, parent?: string) => {
+    newPage: (title: string, parent?: string, opts?: { type?: string }) => {
       if (store.readOnly) return null
+      // not under a page in the Trash, which would make a deleted page
+      if (parent && store.index.trashed.has(parent)) return null
+      // OF A TYPE: the editor's own recipe — the type's template, its home
+      // page unless a parent is named, a value for each of its fields. Same
+      // return shape as ever (the id, or null), so a refusal reads like one.
+      if (opts && typeof opts === 'object' && opts.type != null) {
+        const res = run(planNewTypedPage(store.doc, title, parent, opts.type))
+        return res.ok ? res.id : null
+      }
       // A TITLE, not something that stringifies into one. This takes a string
       // where the verbs beside it take an object, so `newPage({ title: 'x' })`
       // is the natural mistake — and it used to make a page called

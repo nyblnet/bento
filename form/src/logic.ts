@@ -14,15 +14,26 @@
 //      so a cycle cannot exist and a hidden answer can never steer the form.
 //   2. A HIDDEN ANSWER DOES NOT EXIST. It is not validated, not scored and
 //      not kept by cleanAnswers.
-//   3. NOTHING HERE TRUSTS A SHAPE. The document came from a file and the
+//   3. THE PATH ONLY MOVES FORWARD. After a page its jumps, then its `next`,
+//      choose where to go; a destination that is not a LATER page (itself,
+//      an earlier one, a missing one) is ignored and the next rule decides,
+//      so a loop cannot exist. A page off the path is hidden (rule 2).
+//   4. A CALCULATION READS WHAT IS SHOWN. A variable (`doc.vars`) is its
+//      start plus what the SHOWN answers add, so a page off the path adds
+//      nothing (rule 2); a condition on a variable reads only the answers
+//      before it, like a condition on a question (rule 1).
+//   5. NOTHING HERE TRUSTS A SHAPE. The document came from a file and the
 //      answers may have come from a stranger: a malformed condition is false,
 //      a wrong-typed answer is no answer.
 
 import {
-  HAS_OPTIONS, ITEM_TYPES, MAX_TEXT_ANSWER, OPTION_TYPES, OTHER_ID, OTHER_TYPES, RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, otherKey,
+  ADD_ANSWER_TYPES, ADD_KEYS, HAS_OPTIONS, ITEM_TYPES, MAX_ADD, MAX_ENDINGS, MAX_JUMPS, MAX_TEXT_ANSWER, MAX_VARS, OPTION_TYPES, OTHER_ID, OTHER_TYPES,
+  RATING_DEFAULT_MAX, RATING_MAX_MAX, RATING_MIN_MAX, SUBMIT, VAR_TOKEN_RE, isRealDate, isSafeId, otherKey, recallRefs, varOfRef,
 } from './model.ts'
-import type { Answer, Answers, Cond, FormDoc, Item, MatrixAnswer, ShowIf } from './model.ts'
+import type { Answer, Answers, Cond, Ending, FormDoc, Item, MatrixAnswer, ShowIf, Var } from './model.ts'
 import type { ItemScore, Lint, LintCode, Problem, Score } from './contract.ts'
+import { dateRange, minLengthOf, patternMatches, patternUnusable, pickRange } from './rules.ts'
+import { MAX_ANSWERS_BYTES, acceptsFile, answersBytes, fileMax, isSignature, readFile } from './attach.ts'
 
 // ───────────────────────────────────────────────────────────────── answers
 
@@ -124,6 +135,9 @@ export function cleanAnswer(item: Item, v: unknown): Answer | undefined {
     case 'phone':
       // kept even when malformed, so validate can say what is wrong with it
       return typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined
+    case 'hidden':
+      // what the link carried, as text; never more than an answer may hold
+      return typeof v === 'string' && v.trim() !== '' && v.length <= MAX_TEXT_ANSWER ? v : undefined
     case 'yesno':
       return v === 'yes' || v === 'no' ? v : undefined
     case 'consent':
@@ -146,6 +160,11 @@ export function cleanAnswer(item: Item, v: unknown): Answer | undefined {
       const kept = [...new Set(v.filter((x): x is string => typeof x === 'string' && ids.has(x)))]
       return kept.length ? kept : undefined
     }
+    case 'signature':
+      return isSignature(v) ? v : undefined
+    case 'file':
+      // exactly a file answer (attach.ts), passed on as it was read
+      return readFile(v) ? v as MatrixAnswer : undefined
     default:
       return undefined
   }
@@ -167,9 +186,11 @@ function equals(item: Item, a: Answer, v: unknown): boolean {
   return OPTION_TYPES.includes(item.type) ? a === String(v) : norm(a) === norm(String(v))
 }
 
-function holds(c: unknown, known: Known): boolean {
+function holds(c: unknown, known: Known, doc: FormDoc): boolean {
   if (!c || typeof c !== 'object') return false
   const { q, op, v } = c as Cond
+  const vid = varOfRef(q)
+  if (vid !== undefined) return varHolds(doc, known, vid, op, v)
   const hit = typeof q === 'string' ? known.get(q) : undefined
   switch (op) {
     case 'answered': return !!hit
@@ -190,27 +211,55 @@ function holds(c: unknown, known: Known): boolean {
   }
 }
 
-function shown(showIf: unknown, known: Known): boolean {
+function shown(showIf: unknown, known: Known, doc: FormDoc): boolean {
   if (!showIf || typeof showIf !== 'object') return true
   const { all, any } = showIf as ShowIf
-  if (Array.isArray(all) && !all.every((c) => holds(c, known))) return false
-  if (Array.isArray(any) && any.length && !any.some((c) => holds(c, known))) return false
+  if (Array.isArray(all) && !all.every((c) => holds(c, known, doc))) return false
+  if (Array.isArray(any) && any.length && !any.some((c) => holds(c, known, doc))) return false
   return true
 }
 
-/** One walk in document order: what is shown, and the usable answers of the
- *  shown questions (rule 1: `known` only ever holds what came before). */
-function walk(doc: FormDoc, answers: Answers): { ids: Set<string>; known: Known; others: Map<string, string> } {
+/** The index of the page to go to after page `i` (rule 3): the first jump
+ *  that holds and names a later page, else `next` when it names one, else
+ *  the page after. `pages.length` means Submit. */
+function after(doc: FormDoc, i: number, known: Known): number {
+  const pages = doc.pages
+  const page = pages[i]
+  const dest = (to: unknown): number | undefined => {
+    if (to === SUBMIT) return pages.length
+    if (typeof to !== 'string') return undefined
+    const j = pages.findIndex((p) => p.id === to)
+    return j > i ? j : undefined
+  }
+  if (Array.isArray(page.jumps)) {
+    for (const jump of page.jumps.slice(0, MAX_JUMPS)) {
+      if (!isPlain(jump) || !isPlain(jump.if)) continue
+      const to = dest(jump.to)
+      if (to !== undefined && shown(jump.if, known, doc)) return to
+    }
+  }
+  return dest(page.next) ?? i + 1
+}
+
+/** One walk along the respondent's path: what is shown, the pages visited in
+ *  order, and the usable answers of the shown questions (rule 1: `known`
+ *  only ever holds what came before). */
+function walk(doc: FormDoc, answers: Answers): { ids: Set<string>; path: string[]; known: Known; others: Map<string, string> } {
   const ids = new Set<string>()
+  const path: string[] = []
   const known: Known = new Map()
   /** item id -> the text typed beside "Other", only while "Other" is chosen */
   const others = new Map<string, string>()
   const given = answers && typeof answers === 'object' ? answers : {}
-  for (const page of doc.pages) {
-    if (!shown(page.showIf, known)) continue
+  // `after` only ever moves forward, so this ends
+  for (let i = 0; i < doc.pages.length; ) {
+    const page = doc.pages[i]
+    // a page whose own condition fails passes the walk on to the page after it
+    if (!shown(page.showIf, known, doc)) { i++; continue }
     ids.add(page.id)
+    path.push(page.id)
     for (const item of page.items) {
-      if (!shown(item.showIf, known)) continue
+      if (!shown(item.showIf, known, doc)) continue
       ids.add(item.id)
       const value = cleanAnswer(item, own(given, item.id))
       if (value === undefined) continue
@@ -220,8 +269,26 @@ function walk(doc: FormDoc, answers: Answers): { ids: Set<string>; known: Known;
         if (typeof text === 'string' && text.trim() !== '') others.set(item.id, text)
       }
     }
+    i = after(doc, i, known)
   }
-  return { ids, known, others }
+  return { ids, path, known, others }
+}
+
+/** The ids of the pages the respondent visits for these answers, in order. */
+export function pathOf(doc: FormDoc, answers: Answers): string[] {
+  return walk(doc, answers).path
+}
+
+/** The endings that are well-formed enough to show, at most MAX_ENDINGS. */
+const endingsOf = (doc: FormDoc): Ending[] =>
+  (Array.isArray(doc.endings) ? doc.endings : []).slice(0, MAX_ENDINGS)
+    .filter((e): e is Ending => isPlain(e) && typeof e.id === 'string' && typeof e.text === 'string')
+
+/** The ending these answers reach: the first whose condition holds, reading
+ *  only the answers on the path. undefined = the confirmation message. */
+export function endingFor(doc: FormDoc, answers: Answers): Ending | undefined {
+  const { known } = walk(doc, answers)
+  return endingsOf(doc).find((e) => shown(e.showIf, known, doc))
 }
 
 /** The ids of the pages AND items shown for these answers. */
@@ -253,19 +320,105 @@ export function otherText(item: Item, answers: unknown): string | undefined {
   return typeof text === 'string' && text.trim() !== '' ? text : undefined
 }
 
+// ───────────────────────────────────────────────────────────────── calculations
+
+/** The variables that are well-formed enough to compute, at most MAX_VARS,
+ *  each id once. */
+export function varsList(doc: FormDoc): Var[] {
+  const seen = new Set<string>()
+  return (Array.isArray(doc.vars) ? doc.vars : []).slice(0, MAX_VARS).filter((v): v is Var => {
+    if (!isPlain(v) || !isSafeId(v.id) || seen.has(v.id)) return false
+    seen.add(v.id)
+    return true
+  })
+}
+
+const addable = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= MAX_ADD
+
+/** Twelve significant digits: what float sums such as 0.1 + 0.2 should have
+ *  been. The value a condition compares and the results show. */
+export const roundVar = (n: number): number => (Number.isFinite(n) ? Number(n.toPrecision(12)) : 0)
+
+/** What one answer adds: [map, multiplier] pairs, read by own keys. */
+function addsFor(item: Item, value: Answer): Array<[unknown, number]> {
+  const out: Array<[unknown, number]> = []
+  if (OPTION_TYPES.includes(item.type)) {
+    const ids = new Set(Array.isArray(value) ? value : [value])
+    for (const o of Array.isArray(item.options) ? item.options : []) if (isPlain(o) && ids.has(o.id)) out.push([o.add, 1])
+  } else if (item.type === 'yesno') {
+    out.push([value === 'yes' ? item.addYes : value === 'no' ? item.addNo : undefined, 1])
+  } else if (ADD_ANSWER_TYPES.includes(item.type) && typeof value === 'number') {
+    out.push([item.addAnswer, value])
+  }
+  return out
+}
+
+/** Every variable's value over these (item, answer) pairs. */
+function sumVars(doc: FormDoc, pairs: Iterable<{ item: Item; value: Answer }>): Record<string, number> {
+  const vars = varsList(doc)
+  const total = new Map<string, number>(vars.map((v) => [v.id, addable(v.start) ? v.start : 0]))
+  for (const { item, value } of pairs) {
+    for (const [map, times] of addsFor(item, value)) {
+      if (!isPlain(map)) continue
+      for (const id of total.keys()) {
+        const n = own(map, id)
+        if (!addable(n)) continue
+        const add = n * times
+        if (Number.isFinite(add)) total.set(id, (total.get(id) as number) + add)
+      }
+    }
+  }
+  const out: Record<string, number> = {}
+  for (const [id, n] of total) out[id] = roundVar(n)
+  return out
+}
+
+function varHolds(doc: FormDoc, known: Known, id: string, op: unknown, v: unknown): boolean {
+  const n = toNum(v)
+  if (!Number.isFinite(n) || (op !== 'is' && op !== 'lt' && op !== 'gt')) return false
+  const vars = sumVars(doc, known.values())
+  if (!Object.hasOwn(vars, id)) return false
+  const x = vars[id]
+  return op === 'is' ? x === roundVar(n) : op === 'lt' ? x < n : x > n
+}
+
+/** Each variable's value for these answers (rule 4): its start plus what the
+ *  answers on the respondent's path add. Keyed by variable id. */
+export function varsOf(doc: FormDoc, answers: Answers): Record<string, number> {
+  return sumVars(doc, walk(doc, answers).known.values())
+}
+
+/** The same over a STORED response, without re-running the logic: what was
+ *  collected is what counts (results.ts rule 3). A response only ever holds
+ *  answers that were shown, so for an unchanged form the two agree. */
+export function storedVars(doc: FormDoc, answers: unknown): Record<string, number> {
+  const pairs: Array<{ item: Item; value: Answer }> = []
+  if (isPlain(answers)) {
+    for (const page of doc.pages) for (const item of page.items) {
+      const value = cleanAnswer(item, own(answers, item.id))
+      if (value !== undefined) pairs.push({ item, value })
+    }
+  }
+  return sumVars(doc, pairs)
+}
+
+/** `{{var:<id>}}` in an ending or the confirmation, filled in with `show`'s
+ *  words for the value; an unknown variable reads as `blank`. The result is
+ *  plain text for textContent. */
+export function fillVars(text: string, vals: Record<string, number> | undefined, show: (n: number) => string, blank = '___'): string {
+  if (!text.includes('{{var:')) return text
+  return text.replace(new RegExp(VAR_TOKEN_RE.source, 'g'), (_m, id: string) =>
+    vals && Object.hasOwn(vals, id) && typeof vals[id] === 'number' ? show(vals[id]) : blank)
+}
+
+/** The variable ids a text shows, in order. */
+export const varTokens = (text: unknown): string[] =>
+  typeof text === 'string' ? [...text.matchAll(new RegExp(VAR_TOKEN_RE.source, 'g'))].map((m) => m[1]) : []
+
 // ───────────────────────────────────────────────────────────────── validation
 
-const DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-
 /** A real calendar date written YYYY-MM-DD (the value of a date input). */
-export function isRealDate(s: string): boolean {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
-  if (!m) return false
-  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3])
-  if (y < 1 || mo < 1 || mo > 12 || d < 1) return false
-  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)
-  return d <= (mo === 2 && leap ? 29 : DAYS[mo - 1])
-}
+export { isRealDate }
 
 const isBlank = (v: unknown): boolean =>
   v === undefined || v === null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0) ||
@@ -319,11 +472,16 @@ function problemOf(item: Item, v: unknown): Problem['code'] | null {
       if (typeof v !== 'string') return item.required ? 'required' : null
       const cap = typeof item.maxLength === 'number' && Number.isInteger(item.maxLength) && item.maxLength > 0
         ? Math.min(item.maxLength, MAX_TEXT_ANSWER) : MAX_TEXT_ANSWER
-      return v.length > cap ? 'tooLong' : null
+      if (v.length > cap) return 'tooLong'
+      // characters as a person counts them: code points, not UTF-16 units
+      const min = minLengthOf(item)
+      if (min !== null && [...v.trim()].length < min) return 'tooShort'
+      return patternMatches(item, v) ? null : 'noMatch'
     }
     case 'number': {
       const n = toNum(v)
       if (!Number.isFinite(n)) return 'notNumber'
+      if (item.integer === true && !Number.isInteger(n)) return 'notInteger'
       if (typeof item.min === 'number' && n < item.min) return 'tooSmall'
       if (typeof item.max === 'number' && n > item.max) return 'tooLarge'
       return null
@@ -334,8 +492,11 @@ function problemOf(item: Item, v: unknown): Problem['code'] | null {
       const { min, max } = scaleRange(item)
       return n < min ? 'tooSmall' : n > max ? 'tooLarge' : null
     }
-    case 'date':
-      return typeof v === 'string' && isRealDate(v.trim()) ? null : 'badDate'
+    case 'date': {
+      if (typeof v !== 'string' || !isRealDate(v.trim())) return 'badDate'
+      const { min, max } = dateRange(item)
+      return min !== null && v.trim() < min ? 'tooEarly' : max !== null && v.trim() > max ? 'tooLate' : null
+    }
     case 'time':
       return typeof v === 'string' && isTime(v.trim()) ? null : 'badTime'
     case 'email':
@@ -362,7 +523,18 @@ function problemOf(item: Item, v: unknown): Problem['code'] | null {
       return typeof v === 'string' && choiceIds(item).has(v) ? null : 'badOption'
     case 'multi': {
       const ids = choiceIds(item)
-      return Array.isArray(v) && v.every((x) => typeof x === 'string' && ids.has(x)) ? null : 'badOption'
+      if (!Array.isArray(v) || !v.every((x) => typeof x === 'string' && ids.has(x))) return 'badOption'
+      const { min, max } = pickRange(item, ids.size)
+      const n = new Set(v).size
+      return min !== null && n < min ? 'tooFew' : max !== null && n > max ? 'tooMany' : null
+    }
+    case 'signature':
+      return isSignature(v) ? null : 'badSignature'
+    case 'file': {
+      const f = readFile(v)
+      if (!f) return 'badFile'
+      if (!acceptsFile(item, f.name, f.type)) return 'fileType'
+      return f.size > fileMax(item) ? 'fileTooLarge' : null
     }
     default:
       return null
@@ -386,8 +558,9 @@ export function validate(doc: FormDoc, answers: Answers): Problem[] {
   for (const page of doc.pages) {
     for (const item of page.items) {
       // a note takes no answer; neither does a type this build does not know
-      // (fill mode shows its label and no control, so it could never be given one)
-      if (item.type === 'note' || !(ITEM_TYPES as readonly string[]).includes(item.type) || !ids.has(item.id)) continue
+      // (fill mode shows its label and no control, so it could never be given
+      // one). A hidden field has no control either: nobody could fix it.
+      if (item.type === 'note' || item.type === 'hidden' || !(ITEM_TYPES as readonly string[]).includes(item.type) || !ids.has(item.id)) continue
       const v = own(given, item.id)
       const code = isBlank(v)
         ? (item.required ? 'required' : null)
@@ -395,8 +568,17 @@ export function validate(doc: FormDoc, answers: Answers): Problem[] {
       if (code) out.push({ item: item.id, code })
     }
   }
+  // Every file fits its question, but together they may not fit one sealed
+  // response: the last file answered is the one to take out.
+  if (answersBytes(cleanAnswers(doc, answers)) > MAX_ANSWERS_BYTES) {
+    const files = allShown(doc, ids).filter((i) => i.type === 'file' && readFile(own(given, i.id)))
+    const last = files[files.length - 1]
+    if (last && !out.some((p) => p.item === last.id)) out.push({ item: last.id, code: 'filesTooLarge' })
+  }
   return out
 }
+
+const allShown = (doc: FormDoc, ids: Set<string>): Item[] => doc.pages.flatMap((p) => p.items).filter((i) => ids.has(i.id))
 
 // ───────────────────────────────────────────────────────────────── scoring
 
@@ -407,7 +589,7 @@ const keyOf = (item: Item): string[] | null =>
 function isRight(item: Item, key: string[], a: Answer | undefined): boolean {
   if (a === undefined) return false
   // an order and a grid have no single right answer to compare with
-  if (item.type === 'ranking' || item.type === 'matrix' || isPlain(a)) return false
+  if (item.type === 'ranking' || item.type === 'matrix' || item.type === 'signature' || item.type === 'file' || isPlain(a)) return false
   if (Array.isArray(a)) {
     const want = new Set(key)
     return a.length === want.size && a.every((x) => want.has(x))
@@ -416,6 +598,12 @@ function isRight(item: Item, key: string[], a: Answer | undefined): boolean {
   if (OPTION_TYPES.includes(item.type)) return key.includes(a)
   // a date is text here: it is right when it reads the same
   return key.some((c) => norm(c) === norm(a))
+}
+
+/** What the author wrote for this outcome, when they wrote anything. */
+function feedbackOf(item: Item, right: boolean): string | undefined {
+  const v: unknown = right ? item.feedbackRight : item.feedbackWrong
+  return typeof v === 'string' && v.trim() ? v.trim() : undefined
 }
 
 /** Grade the answers against the key in the document. null when the quiz is
@@ -435,6 +623,8 @@ export function score(doc: FormDoc, answers: Answers): Score | null {
       const points = typeof item.points === 'number' && Number.isFinite(item.points) && item.points >= 0 ? item.points : 1
       const right = isRight(item, key, known.get(item.id)?.value)
       per[item.id] = { got: right ? points : 0, max: points, right }
+      const said = feedbackOf(item, right)
+      if (said) per[item.id].feedback = said
       got += right ? points : 0
       max += points
     }
@@ -473,25 +663,179 @@ export function lint(doc: FormDoc): Lint[] {
     if (!showIf || typeof showIf !== 'object') return
     const { all, any } = showIf as ShowIf
     for (const c of [...(Array.isArray(all) ? all : []), ...(Array.isArray(any) ? any : [])]) {
+      if (varOfRef(condQ(c)) !== undefined) continue // calcLint's
       const where = c && typeof c === 'object' && typeof c.q === 'string' ? at.get(c.q) : undefined
       if (where === undefined) say('condMissing', owner)
       else if (where >= pos) say('condLater', owner)
     }
   }
 
+  // a recall token reads backwards only, like a condition (recall.ts rule 1);
+  // `pos` null is the confirmation message, after every question
+  const recalls = (text: unknown, owner: string | undefined, pos: number | null): void => {
+    for (const id of recallRefs(text)) {
+      const where = at.get(id)
+      if (where === undefined) say('recallMissing', owner)
+      else if (pos !== null && where >= pos) say('recallLater', owner)
+    }
+  }
+  const params = new Set<string>()
+
   let pos = 0
   for (const page of doc.pages) {
     // a page is decided before any of its own questions is read
     conds(page.showIf, page.id, pos)
     for (const item of page.items) {
-      if (item.type !== 'note') {
+      recalls(item.label, item.id, pos)
+      recalls(item.help, item.id, pos)
+      if (item.type === 'hidden') {
+        // a hidden field is named by its param; its label stays empty on purpose
+        // a name that is another item's id would fill that item instead (recall.ts prefillAnswers)
+        if (!isSafeId(item.param)) say('noParam', item.id)
+        else if (params.has(item.param) || (at.has(item.param) && item.param !== item.id)) say('paramTaken', item.id)
+        else params.add(item.param)
+      } else if (item.type !== 'note') {
         if (typeof item.label !== 'string' || !item.label.trim()) say('noLabel', item.id)
         if (HAS_OPTIONS.includes(item.type) && (Array.isArray(item.options) ? item.options.length : 0) < 2) say('fewOptions', item.id)
         if (item.type === 'matrix' && !rowsOf(item).length) say('noRows', item.id)
+        if ((item.type === 'text' || item.type === 'paragraph') && patternUnusable(item)) say('badPattern', item.id)
       }
       conds(item.showIf, item.id, pos)
       pos++
     }
   }
+  flowLint(doc, at, say)
+  // a condition on an option that is gone no longer tests anything; an ending recalls like the confirmation does
+  const byId = new Map(doc.pages.flatMap((p) => p.items).map((i) => [i.id, i]))
+  const gone = (showIf: unknown, owner: string): void => {
+    for (const c of condsOf(showIf)) {
+      const q = byId.get(condQ(c) ?? '')
+      const v = (c as Cond).v
+      const op = (c as Cond).op
+      if (q && op !== 'answered' && op !== 'empty' && OPTION_TYPES.includes(q.type) && typeof v === 'string' && v && !choiceIds(q).has(v)) say('condOption', owner)
+    }
+  }
+  for (const page of doc.pages) {
+    gone(page.showIf, page.id)
+    for (const j of Array.isArray(page.jumps) ? page.jumps : []) if (isPlain(j)) gone(j.if, page.id)
+    for (const item of page.items) gone(item.showIf, item.id)
+  }
+  for (const e of Array.isArray(doc.endings) ? doc.endings : []) {
+    if (!isPlain(e) || typeof e.id !== 'string') continue
+    gone(e.showIf, e.id)
+    recalls(e.title, e.id, null)
+    recalls(e.text, e.id, null)
+  }
+  calcLint(doc, say)
+  recalls(doc.settings?.confirm, undefined, null)
   return out
+}
+
+/**
+ * The calculation warnings: a condition, a `{{var:…}}` token or an add map
+ * naming a variable that is not there (varMissing; `item` = the question,
+ * page or ending, none for the confirmation message), and a variable no
+ * answer changes (varUnused; `item` = the variable's id).
+ */
+function calcLint(doc: FormDoc, say: (code: LintCode, item?: string) => void): void {
+  const ids = new Set(varsList(doc).map((v) => v.id))
+  const changed = new Set<string>()
+  const adds = (map: unknown, owner: string): void => {
+    if (!isPlain(map)) return
+    for (const k of Object.keys(map)) {
+      if (!ids.has(k)) say('varMissing', owner)
+      else if (addable(map[k]) && map[k] !== 0) changed.add(k)
+    }
+  }
+  const refs = (showIf: unknown, owner: string): void => {
+    for (const c of condsOf(showIf)) {
+      const id = varOfRef(condQ(c))
+      if (id !== undefined && !ids.has(id)) say('varMissing', owner)
+    }
+  }
+  for (const page of doc.pages) {
+    refs(page.showIf, page.id)
+    for (const jump of Array.isArray(page.jumps) ? page.jumps : []) if (isPlain(jump)) refs(jump.if, page.id)
+    for (const item of page.items) {
+      refs(item.showIf, item.id)
+      for (const key of ADD_KEYS) adds(item[key], item.id)
+      for (const o of Array.isArray(item.options) ? item.options : []) if (isPlain(o)) adds(o.add, item.id)
+    }
+  }
+  for (const e of Array.isArray(doc.endings) ? doc.endings : []) {
+    if (!isPlain(e) || typeof e.id !== 'string') continue
+    refs(e.showIf, e.id)
+    if ([...varTokens(e.title), ...varTokens(e.text)].some((id) => !ids.has(id))) say('varMissing', e.id)
+  }
+  if (varTokens(doc.settings?.confirm).some((id) => !ids.has(id))) say('varMissing')
+  for (const v of varsList(doc)) if (!changed.has(v.id)) say('varUnused', v.id)
+}
+
+/** Whether an add map holds anything for this variable (the builder's view). */
+export const addsTo = (map: unknown, id: string): number | undefined => {
+  if (!isPlain(map)) return undefined
+  const n = own(map, id)
+  return addable(n) ? n : undefined
+}
+
+const condsOf = (showIf: unknown): unknown[] => {
+  if (!isPlain(showIf)) return []
+  const { all, any } = showIf as ShowIf
+  return [...(Array.isArray(all) ? all : []), ...(Array.isArray(any) ? any : [])]
+}
+const condQ = (c: unknown): string | undefined => (isPlain(c) && typeof c.q === 'string' ? c.q : undefined)
+
+/**
+ * The branching warnings: a jump or `next` to a page that is missing, or is
+ * this page or an earlier one (logic ignores it); a jump condition on a
+ * question after the page (it reads as unanswered there); an ending
+ * condition on a missing question; and a page no path reaches. The last is
+ * best effort: a jump is assumed able to go either way, and a page with a
+ * condition of its own may be passed over to the one after it.
+ */
+function flowLint(doc: FormDoc, at: Map<string, number>, say: (code: LintCode, item?: string) => void): void {
+  const pages = doc.pages
+  const reach = new Set<number>([])
+  const land = (j: number): void => {
+    for (; j < pages.length; j++) {
+      reach.add(j)
+      if (!condsOf(pages[j].showIf).length) return
+    }
+  }
+  land(0)
+  let end = 0
+  pages.forEach((page, i) => {
+    end += page.items.length
+    const dest = (to: unknown): number | undefined => {
+      if (to === SUBMIT) return pages.length
+      const j = pages.findIndex((p) => p.id === to)
+      if (j < 0) { say('flowMissing', page.id); return undefined }
+      if (j <= i) { say('flowBack', page.id); return undefined }
+      return j
+    }
+    const next = page.next === undefined ? undefined : dest(page.next)
+    const targets: number[] = [next ?? i + 1]
+    for (const jump of Array.isArray(page.jumps) ? page.jumps : []) {
+      if (!isPlain(jump)) continue
+      const to = dest(jump.to)
+      if (to !== undefined) targets.push(to)
+      for (const c of condsOf(jump.if)) {
+        const q = condQ(c)
+        if (varOfRef(q) !== undefined) continue // calcLint's
+        const where = q === undefined ? undefined : at.get(q)
+        if (where === undefined) say('flowCondMissing', page.id)
+        else if (where >= end) say('flowCondLater', page.id)
+      }
+    }
+    if (reach.has(i)) for (const j of targets) land(j)
+  })
+  pages.forEach((page, i) => { if (!reach.has(i)) say('pageUnreachable', page.id) })
+  for (const e of Array.isArray(doc.endings) ? doc.endings : []) {
+    if (!isPlain(e) || typeof e.id !== 'string') continue
+    for (const c of condsOf(e.showIf)) {
+      const q = condQ(c)
+      if (varOfRef(q) !== undefined) continue // calcLint's
+      if (q === undefined || !at.has(q)) say('endingCondMissing', e.id)
+    }
+  }
 }

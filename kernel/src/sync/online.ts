@@ -11,7 +11,7 @@
 // length. See docs/collab-design.md.
 
 import type { Op, SyncStateJSON } from './crdt.ts'
-import { isOp } from './crdt.ts'
+import { isOp, RELAY_FRAME } from './crdt.ts'
 import type { Frame, HostStore, RefusalCode, SyncDoc, SyncSession, Transport } from './session.ts'
 import { lsGet, lsSet } from '../storage.ts'
 import { docStore, getJSON, setJSON } from '../docstore.ts'
@@ -178,6 +178,8 @@ export type CollabCreds = {
   room: string
   key: string
   on: boolean
+  /** false until someone shares the document (crdt.ts CollabCreds) */
+  shared?: false
   v: number
   owner: string
   ownerPriv: string
@@ -185,10 +187,12 @@ export type CollabCreds = {
 }
 
 /**
- * Fresh collaboration credentials, minted at DOCUMENT CREATION and LIVE by
- * default (on:true): the moment identity and keys exist, any copy of the
- * file joins the same room — "send first" needs no ceremony. "Stop sharing"
- * in the Live popover turns it off; Offline mode hard-blocks regardless.
+ * Fresh collaboration credentials, minted at DOCUMENT CREATION and switched OFF
+ * (on:false, shared:false): no file joins a room until somebody shares the
+ * document (startSharing), and saving it is not sharing it. Copies saved before
+ * that stay off; copies saved after it join. "Stop sharing" in the Live popover
+ * turns this file off again; Offline mode hard-blocks regardless. Files minted
+ * before 2026-12 were born switched on, and go on joining.
  *
  * Signed-writes scheme (v0.9.18+): the room id is the COMMITMENT to a fresh
  * ECDSA writer pubkey — `w` + base64url(SHA-256(writerPubRaw)) — so the relay
@@ -205,7 +209,10 @@ export async function mintCollab(): Promise<CollabCreds> {
   return {
     room: `${syncHost()}/d/w${b64u.enc(commit)}`,
     key: mintRoomKey(),
-    on: true,
+    // Off until somebody shares it (startSharing): saving is not sharing. Every
+    // shipped client reads `on: false` as "do not join".
+    on: false,
+    shared: false,
     v: 2,
     owner: kp.pub,
     ownerPriv: kp.priv,
@@ -271,6 +278,9 @@ type RefusedEnv = {
   /** rate-limited: how long until the socket's byte window rolls over */
   retryInMs?: number
 }
+
+/** How long the relay keeps a show whose presenter is gone (GRACE_MS there). */
+const SHOW_GRACE_MS = 60_000
 
 export class OnlineTransport implements Transport {
   readonly kind = 'online'
@@ -354,7 +364,7 @@ export class OnlineTransport implements Transport {
       // checkpoint/count signals). All optional: a session with no show wires
       // none of them and nothing below fires. ———
       /** an aud op batch (audience): apply through the reader path */
-      onShowOps?: (ops: Op[]) => void
+      onShowOps?: (ops: Op[], view?: Op[]) => void
       /** an aud snapshot (audience): the whole show document under Ke */
       onShowSnap?: (doc: SyncDoc, state: SyncStateJSON) => void
       /** a control verb (audience): nav/black/laser with its decrypted payload */
@@ -366,6 +376,9 @@ export class OnlineTransport implements Transport {
       /** an audience socket was closed by the relay (4001 end/grace, 4002
        *  not-live, 4003 show-full, 1008 revoked) */
       onShowClosed?: (code: number) => void
+      /** the connection there was is gone (the transport tries again by itself); the
+       *  relay was last heard at `heard` */
+      onLost?: (heard: number) => void
       /** a key was revoked in this room (the relay's note, or our own revoke) */
       onRevoked?: (pub: string) => void
     },
@@ -410,6 +423,28 @@ export class OnlineTransport implements Transport {
   }
   private writeReadyP: Promise<void>
   private resolveWriteReady: () => void = () => {}
+  /** THIS connection is proven (writeReady stays true once a first one was) */
+  private canShow = false
+  private showWaits: Array<(ok: boolean) => void> = []
+  /** Resolves true once the connection there is NOW, or the next one, may carry a
+   *  show; false when this transport is closed for good. No limit of its own. */
+  showReady(): Promise<boolean> {
+    if (this.closed) return Promise.resolve(false)
+    if (this.canShow && this.ws?.readyState === WebSocket.OPEN) return Promise.resolve(true) // closing counts as gone
+    return new Promise((r) => { this.showWaits.push(r) })
+  }
+  private settleShowWaits(ok: boolean) {
+    this.canShow = ok
+    if (!ok || !this.lostAt) return void this.showWaits.splice(0).forEach((r) => r(ok))
+    // Away too long, the relay has ended the show: an `end` now could only hit
+    // someone else's. Otherwise one that could not be sent goes out, unless a new
+    // show is starting (setShowKey).
+    if (Date.now() - this.lostAt >= SHOW_GRACE_MS) this.onAir = false
+    else if (this.endOwed) void this.sendVerb('end')
+    this.lostAt = 0
+    this.endOwed = false
+    for (const r of this.showWaits.splice(0)) r(ok)
+  }
   /** THIS connection's possession proof, while it is outstanding. A writer in
    *  a signed room sends snapshots and op batches only once its key is proven,
    *  so both wait on this. Opened when the socket opens; settles on `wt`
@@ -504,6 +539,7 @@ export class OnlineTransport implements Transport {
 
   private setStatus(s: OnlineStatus) {
     this.status = s
+    if (this.closed) this.settleShowWaits(false)
     this.onStatus?.(s)
   }
 
@@ -545,14 +581,19 @@ export class OnlineTransport implements Transport {
     }
     ws.onmessage = (ev) => {
       const data = String(ev.data)
+      this.hear()
       if (data === 'pong') { this.awaitingPong = false; return } // keepalive reply
-      this.onEnvelope(data).catch(() => {})
+      // An audience takes its frames in turn: a snapshot is the whole deck, and an
+      // edit sent after it, being smaller, can be decrypted before it.
+      if (this.audienceMode) this.inbox = this.inbox.then(() => this.onEnvelope(data)).catch(() => {})
+      else this.onEnvelope(data).catch(() => {})
     }
-    const drop = (ev?: { code?: number }) => {
+    const drop = (ev?: { code?: number; reason?: string }) => {
       if (this.ws !== ws) return
       this.stopHeartbeat()
       this.stopAckWait()
       this.ws = null
+      this.canShow = false
       // a proof that can no longer arrive; the waiting snapshot sees no socket
       this.settleProof()
       this.setStatus('closed')
@@ -562,9 +603,13 @@ export class OnlineTransport implements Transport {
       // 4002 not-live and 4003 show-full are transient (the presenter has not
       // gone live yet, or the show is momentarily full), so reconnect with
       // backoff — that IS the "waiting for the presenter" state.
-      const code = ev?.code
+      // A show the relay ended because its PRESENTER was away is not over for good:
+      // the presenter goes live again on coming back. That is waiting, not the end.
+      const code = this.audienceMode && ev?.code === 4001 && ev.reason === 'grace' ? 4002 : ev?.code
+      this.lostAt ||= this.heard
+      try { this.hooks.onLost?.(this.heard) } catch (err) { console.error('[bento-sync]', err) } // still reconnects
       if (code && code >= 4001 && code <= 4003 || code === 1008) this.hooks.onShowClosed?.(code!)
-      if (code === 4001 || code === 1008) { this.closed = true; return }
+      if (code === 4001 || code === 1008) { this.closed = true; this.settleShowWaits(false); return }
       this.retry()
     }
     ws.onclose = drop
@@ -631,6 +676,9 @@ export class OnlineTransport implements Transport {
     // lost, so there is nothing to tell the user), and widening the exported
     // union would make every app's notice switch non-exhaustive for a code it
     // will never see.
+    // The show's edits are past what the relay keeps for those who join later: it
+    // takes no more, and nobody in, until it has a new snapshot.
+    if ((env.code as string) === 'show-full') { this.hooks.onShowCheckpoint?.(); return }
     if ((env.code as string) === 'snap-ahead') {
       // We uploaded a snapshot claiming to cover a seq the room has not reached.
       // The relay refused it rather than prune ops it still needs — nothing was
@@ -685,7 +733,10 @@ export class OnlineTransport implements Transport {
     const want = byText ? env.got! : typeof env.bytes === 'number' ? env.bytes : null
     const size = (o: Outbound) => (byText ? o.text.length : o.bytes)
     const head = this.awaitingAck[0] ?? null
-    if (want === null) return head // room-full carries no size — order is all we have
+    // room-full carries no size — order is all we have. Too-large costs the edit its
+    // content (session.refused), so there the frame must be over the limit itself; one
+    // whose size matches `got` is.
+    if (want === null) return env.code === 'too-large' && head && head.text.length <= RELAY_FRAME ? null : head
     if (head && size(head) === want) return head
     return this.awaitingAck.find((o) => size(o) === want) ?? null
   }
@@ -767,6 +818,11 @@ export class OnlineTransport implements Transport {
       // anything that changed meanwhile starts over: nothing has left `edits` yet
       if (!out || this.ws !== ws || this.paused || this.proofP || this.inReplay) { if (out) this.pump(); return }
       for (const o of out.ops!) this.edits.delete(`${o.a}:${o.s}`)
+      if (out.text.length > RELAY_FRAME) { // one edit, and every relay refuses it: say so without sending it
+        this.hooks.onRefused?.('too-large', out.ops)
+        this.pump()
+        return
+      }
       this.write(out)
     })
   }
@@ -852,6 +908,7 @@ export class OnlineTransport implements Transport {
     if (env.ctl === 'wt') {
       if (typeof env.wt === 'string') this.writeTicket = env.wt
       this.resolveWriteReady()
+      this.settleShowWaits(true)
       this.settleProof()
       return
     }
@@ -896,6 +953,7 @@ export class OnlineTransport implements Transport {
           void this.prove(env.c)
         } else {
           this.resolveWriteReady()
+          this.settleShowWaits(true)
           this.settleProof()
         }
         this.inReplay = false
@@ -927,8 +985,8 @@ export class OnlineTransport implements Transport {
     // So they do not go through vouched() — that is the ROOM's read-only
     // guarantee, a different trust path from the relay-routed show stream. ———
     if (env.s === 'aud' && !env.ctl) {
-      const f = payload as { ops?: Op[] }
-      if (f?.ops) this.hooks.onShowOps?.(f.ops)
+      const f = payload as { ops?: Op[]; view?: Op[] }
+      if (f?.ops) this.hooks.onShowOps?.(f.ops, Array.isArray(f.view) ? f.view : undefined)
       return
     }
     if (env.ctl === 'audsnap') {
@@ -1035,7 +1093,7 @@ export class OnlineTransport implements Transport {
       if (text && this.ws && this.ws.readyState === WebSocket.OPEN) {
         const env: Record<string, unknown> = { snap: 1, q, i: text.i, d: text.d }
         if (this.signKey) env.g = await signFrame(this.signKey, text.i, text.d)
-        this.ws.send(JSON.stringify(env))
+        this.ws?.send(JSON.stringify(env)) // it can close while this is signed
       }
     } finally {
       this.snapInFlight = false
@@ -1062,55 +1120,99 @@ export class OnlineTransport implements Transport {
   // an audience copy's own this.key already IS Ke (its collab.key is the show
   // key), so it decrypts s:'aud' frames on the ordinary path below.
   private showKey: CryptoKey | null = null
+  /** counts setShowKey calls: whose show a frame belongs to */
+  private showEra = 0
+  /** a `live` went out and no `end` after it */
+  private onAir = false
+  private showQueue: Promise<unknown> = Promise.resolve()
+  private inbox: Promise<unknown> = Promise.resolve()
+  /** an `end` could not be sent */
+  private endOwed = false
+  /** when the relay was last heard */
+  private heard = Date.now()
+  /** what `heard` was when the connection was lost; 0 = there is one */
+  private lostAt = 0
+  private woke = false
+  private hear() {
+    // The first word after a long silence was on its way before the computer slept.
+    const slept = Date.now() - this.heard > 2 * SHOW_GRACE_MS && !this.woke
+    this.woke = slept
+    if (!slept) this.heard = Date.now()
+  }
 
   /** Install (or clear) the show key. Raw AES-GCM key, base64url. */
   async setShowKey(rawB64: string | null): Promise<void> {
     if (this.audienceMode) return
-    this.showKey = rawB64
-      ? await crypto.subtle.importKey('raw', b64u.dec(rawB64) as BufferSource, 'AES-GCM', false, ['encrypt'])
-      : null
+    const era = ++this.showEra
+    this.showKey = null
+    if (!rawB64) return
+    this.endOwed = false // a new show takes over from the one that ended
+    const key = await crypto.subtle.importKey('raw', b64u.dec(rawB64) as BufferSource, 'AES-GCM', false, ['encrypt'])
+    if (era === this.showEra) this.showKey = key
+  }
+
+  /**
+   * Send one show frame. They leave in the order they were asked for (sealing and
+   * signing take their time), and one asked for before the show key was replaced
+   * or cleared does not leave at all. `end` does: it is what ends that show.
+   * Resolves whether the frame went out.
+   */
+  private showFrame(make: () => Promise<Record<string, unknown> | null>, end = false): Promise<boolean> {
+    if (this.audienceMode) return Promise.resolve(false)
+    const era = this.showEra
+    const sent = this.showQueue.then(async () => {
+      const stale = () => !end && era !== this.showEra
+      if (stale() || (end && !this.onAir)) return false
+      const frame = await make()
+      if (!frame || stale()) return false
+      if (this.ws?.readyState !== WebSocket.OPEN) {
+        if (end) this.endOwed = true
+        return false
+      }
+      this.ws.send(JSON.stringify(frame))
+      if (frame.ctl === 'live' || end) this.onAir = !end
+      return true
+    }).catch(() => false) // the socket is gone, or could not sign
+    this.showQueue = sent
+    return sent
   }
 
   /** One op batch to the audience: sealed under Ke, tagged s:'aud'. NEVER
    *  persisted by the relay (it ignores p on this stream), so it does not join
    *  the resend log — a dropped aud batch is recovered by the next audsnap, not
    *  by replay. Silent no-op if there is no show key or the socket is gone. */
-  async sendAud(ops: Op[]): Promise<void> {
-    if (this.audienceMode) return
-    const enc = await this.encrypt(JSON.stringify({ t: 'ops', a: 'show', ops }), this.showKey)
-    if (!enc || !this.ws) return
-    try { this.ws.send(JSON.stringify({ s: 'aud', i: enc.i, d: enc.d })) } catch { /* gone */ }
+  sendAud(ops: Op[], view?: Op[]): Promise<boolean> {
+    const text = JSON.stringify({ t: 'ops', a: 'show', ops, view })
+    return this.showFrame(async () => {
+      const enc = await this.encrypt(text, this.showKey)
+      return enc && { s: 'aud', i: enc.i, d: enc.d }
+    })
   }
 
   /** The whole (already app-projected) document to the audience, under Ke. */
-  async sendAudSnap(doc: SyncDoc, state: SyncStateJSON): Promise<void> {
-    if (this.audienceMode) return
-    const enc = await this.encrypt(JSON.stringify({ doc, state }), this.showKey)
-    if (!enc || !this.ws) return
-    try { this.ws.send(JSON.stringify({ ctl: 'audsnap', i: enc.i, d: enc.d })) } catch { /* gone */ }
+  sendAudSnap(doc: SyncDoc, state: SyncStateJSON): Promise<boolean> {
+    const text = JSON.stringify({ doc, state })
+    return this.showFrame(async () => {
+      const enc = await this.encrypt(text, this.showKey)
+      return enc && { ctl: 'audsnap', i: enc.i, d: enc.d }
+    })
   }
 
   /** A control verb. live/end sign the literal; nav/black encrypt their payload
    *  under Ke and sign the ciphertext with the stream in the text (so a
    *  room-stream signature cannot be replayed as the audience's); laser is
    *  unsigned. The relay checks all of this against the socket's proven key. */
-  async sendVerb(kind: 'live' | 'end' | 'nav' | 'black' | 'laser', payload?: unknown): Promise<void> {
-    if (this.audienceMode || !this.ws) return
-    try {
-      if (kind === 'live' || kind === 'end') {
-        const g = this.signKey ? await signWith(this.signKey, kind) : undefined
-        this.ws.send(JSON.stringify({ ctl: kind, g }))
-        return
-      }
-      const enc = await this.encrypt(JSON.stringify(payload ?? null), this.showKey)
-      if (!enc) return
-      if (kind === 'laser') {
-        this.ws.send(JSON.stringify({ ctl: 'laser', s: 'aud', i: enc.i, d: enc.d }))
-        return
-      }
+  sendVerb(kind: 'live' | 'end' | 'nav' | 'black' | 'laser', payload?: unknown): Promise<boolean> {
+    if (kind === 'live' || kind === 'end') {
+      return this.showFrame(async () => ({ ctl: kind, g: this.signKey ? await signWith(this.signKey, kind) : undefined }), kind === 'end')
+    }
+    const text = JSON.stringify(payload ?? null)
+    return this.showFrame(async () => {
+      const enc = await this.encrypt(text, this.showKey)
+      if (!enc || kind === 'laser') return enc && { ctl: kind, s: 'aud', i: enc.i, d: enc.d }
       const g = this.signKey ? await signFrame(this.signKey, `${kind}.aud.${enc.i}`, enc.d) : undefined
-      this.ws.send(JSON.stringify({ ctl: kind, s: 'aud', i: enc.i, d: enc.d, g }))
-    } catch { /* gone */ }
+      return { ctl: kind, s: 'aud', i: enc.i, d: enc.d, g }
+    })
   }
 
   send(frame: Frame) {
@@ -1220,6 +1322,13 @@ export function sharingOn(store: Store): boolean {
   return !!c?.room && !!c.key && c.on !== false
 }
 
+/** Has nobody shared this document yet? A copy of its file connects to nobody. (One that
+ *  is off for another reason was shared once, and copies of it may be out there.) */
+export function neverShared(store: Store): boolean {
+  const c = store.doc.collab
+  return c?.on === false && c.shared === false
+}
+
 /** connect the session to the relay in doc.collab (no-op unless sharing is on) */
 export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport | null {
   if (offlineEnabled()) return null // the hard no-network switch wins over everything
@@ -1261,17 +1370,15 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
       onOpen: () => session.hello(),
       onReady: (seen) => session.onRelayReady(seen),
       onRefused: (code, ops, opts) => {
-        // show-full is a broadcast refusal: it means "checkpoint now", handled
-        // by the show path, not the collab resend log.
-        if ((code as string) === 'show-full') { session.showCheckpoint(); return }
         session.refused(code, ops, opts)
       },
-      onShowOps: (ops) => session.applyShowOps(ops),
+      onShowOps: (ops, view) => session.applyShowOps(ops, view),
       onShowSnap: (doc, state) => session.applyShowSnap(doc, state),
       onShowVerb: (kind, payload) => session.showVerb(kind, payload),
       onShowCheckpoint: () => session.showCheckpoint(),
       onShowCount: (n) => session.showCount(n),
       onShowClosed: (code) => session.showClosed(code),
+      onLost: (heard) => session.showLost(heard),
       onRevoked: (pub) => session.noteRevoked(pub),
     }, auth)
     return active
@@ -1293,7 +1400,8 @@ function markShared(store: Store, fn: () => void) {
 }
 
 /** flip sharing on and connect — the "Start live session" action.
- * Credentials already exist (minted at creation); this only arms them. */
+ * Credentials already exist (minted at creation, switched off); this only arms
+ * them. Call it BEFORE a copy is made to send: a copy carries `on` as it is. */
 export async function startSharing(session: SyncSession, store: Store): Promise<OnlineTransport | null> {
   if (offlineEnabled()) return null
   if (active) return active
@@ -1301,8 +1409,34 @@ export async function startSharing(session: SyncSession, store: Store): Promise<
     const creds = await mintCollab()
     markShared(store, () => { store.doc.collab = creds })
   }
-  markShared(store, () => { store.doc.collab!.on = true })
+  // until a person's choice is told (tellTabs) or the action settled (settleShare)
+  if (!sharingOn(store)) session.sharingOpen = true
+  switchOn(store)
   return joinFromDoc(session, store)
+}
+
+/** The document's switch alone: no connection, and no other tab is told. */
+export function switchOn(store: Store) {
+  markShared(store, () => {
+    store.doc.collab!.on = true
+    delete store.doc.collab!.shared
+  })
+}
+
+/** How a document stands before a share action, and when that began, for settleShare. */
+export const shareState = (store: Store) => ({ on: store.doc.collab?.on, shared: store.doc.collab?.shared, at: Date.now() })
+
+/**
+ * A share action is over. It switched the document on before it wrote the copy, so
+ * that the copy connects. If no copy was written (the file dialog was cancelled, or
+ * the write failed), a document that was off goes back to that. What a person chose in
+ * another tab meanwhile comes before either.
+ */
+export function settleShare(session: SyncSession, store: Store, before: ReturnType<typeof shareState>, written: boolean) {
+  if (written && (session.sharingOpen || sharingOn(store))) { session.chose(true, before.at); return }
+  if (session.cancelled(before.at) || before.on !== false) return
+  switchOff(session, store)
+  if (before.shared === false && store.doc.collab) markShared(store, () => { store.doc.collab!.shared = false })
 }
 
 /**
@@ -1317,23 +1451,39 @@ export function disconnectOnline(session: SyncSession) {
   }
 }
 
-/** flip sharing off and disconnect. Credentials stay — copies saved during
- * the session can rejoin if sharing is turned back on. */
+/** A person stops sharing: off, disconnected, and so are this browser's other tabs of
+ * the document. Credentials stay — copies saved during the session can rejoin if
+ * sharing is turned back on. */
 export function stopSharing(session: SyncSession, store: Store) {
+  switchOff(session, store)
+  session.chose(false)
+}
+
+/** Off and disconnected in this tab, without telling the others. */
+export function switchOff(session: SyncSession, store: Store) {
   if (active) {
     session.removeTransport(active)
     active = null
   }
   if (store.doc.collab && store.doc.collab.on !== false) {
-    markShared(store, () => { store.doc.collab!.on = false })
+    markShared(store, () => {
+      store.doc.collab!.on = false
+      delete store.doc.collab!.shared // stopped, not never shared: an older version leaves this behind
+    })
   }
 }
 
 /** revocation: mint a fresh room + key. Every previously sent copy loses
  * access; only copies saved AFTER this can join future sessions. */
 export async function rotateKeys(session: SyncSession, store: Store) {
+  // New keys do not change whether this file joins: a live one goes on in the new
+  // room; one that is off stays off, and nobody has a copy for the new room yet.
+  const on = store.doc.collab ? store.doc.collab.on !== false : false
+  // Other tabs hold the old keys: they stop. The new ones are not sent to them.
   stopSharing(session, store)
   const fresh = await mintCollab()
+  fresh.on = on
+  if (on) delete fresh.shared
   markShared(store, () => {
     // fresh keys = the revocation; carry the rotate-survivors (sync, links) from
     // the old block (kernel/src/docfields.ts COLLAB_ROTATE_KEEP). Not a commit —

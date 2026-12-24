@@ -1,0 +1,38 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+/* Validation rules and a closed form (rules.ts): the builder's rules group and
+   closing settings, fill mode's closed screen, and the results' "after
+   closing" mark. Logical properties only, so the chrome mirrors in RTL. */
+
+/* ————— builder ————— */
+.fm-build-rules {
+  display: flex; flex-direction: column; gap: 8px;
+  padding-top: 10px; border-top: 1px dashed var(--line);
+}
+.fm-build-rules > .fm-build-field { flex: 0 0 auto; }
+.fm-build-rules-h { font-weight: 650; }
+.fm-build-rules input[type="date"], .fm-build-rules input[type="datetime-local"] { min-height: 36px; }
+.fm-build-rules [aria-invalid="true"] { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
+.fm-build-field.fm-build-when { flex: 0 1 240px; }
+.fm-build-closed {
+  margin: 0; padding: 6px 10px; border-radius: 8px;
+  border: 1px solid var(--accent); border-inline-start-width: 4px; color: var(--ink);
+}
+.fm-build-settings .fm-build-rules { padding-top: 8px; }
+
+/* ————— fill ————— */
+.fm-fill-closed-msg { font-size: 17px; white-space: pre-wrap; }
+.fm-fill-closed-note {
+  margin: 0 0 20px; padding: 8px 12px; border-radius: 8px;
+  border: 1px solid var(--accent); border-inline-start-width: 4px; background: var(--surface);
+}
+
+/* ————— results ————— */
+.fm-res-late {
+  display: block; margin-block-start: 3px; font-size: 12px; font-weight: 500;
+  color: var(--accent-text); white-space: normal;
+}
+.fm-build-rules > .fm-build-check { align-self: flex-start; }
+.fm-build-field.fm-build-mid { flex: 0 1 260px; }
+/* a narrow field stacked straight in a card: its 150px basis is a width, not a height */
+.fm-build-card > .fm-build-field.fm-build-narrow { flex: 0 0 auto; max-width: 260px; }

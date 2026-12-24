@@ -93,11 +93,15 @@
 .mv-list-title { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mv-list-count { margin-inline-start: auto; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .mv-rows { flex: 1; min-height: 0; overflow-y: auto; outline: 0; overscroll-behavior: contain; }
-.mv-row {
+.mv-row, .mv-row-leaving {
   display: grid; grid-template-columns: 16px minmax(0, 1fr) 26px; align-items: start;
   padding: 9px 8px 9px 4px; border-bottom: 1px solid var(--line);
   cursor: default; position: relative;
+  /* rows out of view are not laid out or painted: a window of 200 costs what the visible dozen cost */
+  content-visibility: auto; contain-intrinsic-size: auto 68px;
 }
+/* the layout changed: every row laid out once, for its new height (mailview.ts remeasure) */
+.mv-measure > .mv-row { content-visibility: visible; }
 .mv-row:hover { background: var(--hover); }
 .mv-row.mv-open { background: var(--sel); }
 .mv-row.mv-cursor::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; width: 3px; background: var(--blue); }
@@ -127,6 +131,27 @@
 .mv-rows-none { padding: 48px 24px; text-align: center; color: var(--muted); }
 .mv-rows-none p { margin: 0 0 6px; }
 .mv-rows-none-lead { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+
+/* a row whose conversation left the list: collapsed out by listsync.ts */
+.mv-row-leaving { overflow: hidden; pointer-events: none; }
+
+/* inbox zero (emptystate.ts): calm, in the theme's own colours */
+.mv-zero { display: grid; justify-items: center; gap: 4px; padding-top: 64px; }
+.mv-zero-art { margin-bottom: 14px; border-radius: 18px; clip-path: inset(0 round 18px); background: color-mix(in srgb, var(--accent) 7%, var(--field)); }
+.mv-zero-sun { fill: var(--accent); opacity: .85; transform-box: fill-box; transform-origin: center; animation: mv-zero-rise 1.2s cubic-bezier(.2,0,0,1) both; }
+.mv-zero-hill { fill: color-mix(in srgb, var(--blue) 30%, var(--chrome)); }
+.mv-zero-hill2 { fill: color-mix(in srgb, var(--blue) 55%, var(--chrome)); }
+.mv-zero-water { stroke: var(--field); stroke-width: 2; stroke-linecap: round; opacity: .7; fill: none; }
+.mv-zero .mv-zero-lead { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; color: var(--ink); }
+.mv-zero-time { font-size: 28px; font-weight: 300; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.mv-zero .mv-zero-note { margin: 2px 0 0; font-size: 12.5px; }
+@keyframes mv-zero-rise { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: .85; } }
+@media (prefers-reduced-motion: reduce) { .mv-zero-sun { animation: none; } }
+
+/* a search with no results: the query, as text, and what to try */
+.mv-rows-none .mv-empty-query { margin: 4px auto 10px; max-width: 32ch; padding: 4px 10px; border-radius: 6px; background: var(--chrome-2); color: var(--ink-2);
+  font-size: 12.5px; overflow-wrap: anywhere; width: fit-content; }
+.mv-nomatch .mv-empty-hint { max-width: 36ch; margin: 0 auto; font-size: 12px; line-height: 1.5; }
 
 .mv-chip {
   --c: var(--muted);
@@ -207,7 +232,6 @@
 .mv-link-item:hover { background: var(--hover); }
 .mv-link-item-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--blue); }
 .mv-link-item-host { flex: none; max-width: 50%; overflow-wrap: anywhere; color: var(--muted); }
-.mv-body .m-frame:focus { outline: 2px solid var(--blue); outline-offset: 2px; }
 /* the frame cannot be measured (empty sandbox): a fixed height that scrolls */
 .mv-body .m-frame { display: block; width: 100%; height: min(60vh, 640px); min-height: 240px; resize: vertical; border: 0; border-radius: 8px; background: #fff; color-scheme: light; }
 .mv-text {
@@ -241,6 +265,8 @@
 /* ── dialogs and menus ───────────────────────────────────────────────── */
 .mv-overlay {
   position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 16px;
+  /* the one cell is the screen, not the content: a long dialog scrolls inside */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   background: rgb(10 14 20 / .42);
 }
 .mv-dialog {
@@ -380,3 +406,7 @@
   .mv-replybar { flex-wrap: wrap; }
   .mv-dialog-foot { flex-wrap: wrap; }
 }
+
+/* a phone's reader toolbar holds seven 44px buttons, and so does a tablet's
+   beside the list; the rest are in More */
+@media (max-width: 520px), (pointer: coarse) and (max-width: 1180px) { .mv-toolbar .mv-tool-fold { display: none; } }

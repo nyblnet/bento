@@ -16,7 +16,9 @@
 //
 // There is no undo stack. A chat's undo is the explicit one each message has —
 // edit and delete — and a ⌘Z that silently unsent a message other people have
-// already read would be worse than none.
+// already read would be worse than none. The one ⌘Z there is belongs to the
+// "Message deleted · Undo" toast (undotoast.ts), and only while it is up: it
+// puts back a message its author has just deleted, as a new change.
 
 import type { TalkDoc } from './model.ts'
 import { GENERAL } from './model.ts'

@@ -420,6 +420,30 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-sync-show.ts
 
+    - name: starting a live show, and stopping it before it has started
+      # Whole sessions against the real relay code. A presenter who gave up on a
+      # relay that did not answer had the deck sent to the audience once it did.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-show-start.ts
+
+    - name: what the audience of a live show holds
+      # The audience was sent the room's own ops, and took nothing more after one
+      # earlier edit or one that is kept from it. After each kind of edit its deck must
+      # be the presenter's, less the notes and comments.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-show-edits.ts
+
+    - name: an audience copy beside an editor, in one browser
+      # Older audience copies hand on what the show sent them. It must lose to every
+      # edit a person made, and blank no notes.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-show-handback.ts
+
+    - name: a live show whose presenter loses the connection
+      # It goes on when the connection is back; one ended meanwhile does not.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-show-reconnect.ts
+
     - name: CRDT property-removal rig
       # Removing a property travels as a `set` op with `v` ABSENT, and the
       # receiving replica threw on it: JSON.stringify(undefined) is undefined,
@@ -495,6 +519,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-sync-flat.ts
 
+    - name: one order for everyone after two people add at one spot
+      # Two nodes minted with the same order key: what goes in between used to
+      # stay there for its author only.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-sync-sibling-order.ts
+
     - name: bento/type under the shared engine
       # Convergence for the flat ('body', null, 'text') binding, AND a report
       # on whether what the replicas converge on is a legal bento/type
@@ -522,6 +552,13 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-sync-session.ts
 
+    - name: a large edit in a live session
+      # Whole sessions against the real relay code. One edit past the relay's
+      # frame limit used to reach nobody, and held back
+      # everything its author did next.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-sync-large.ts
+
     - name: the blob cache holds ciphertext only
       # Live-session media is cached in IndexedDB, which every page on the
       # same origin can read (on file://, every local file). The cache must
@@ -530,6 +567,18 @@ runs:
       # opener against an upgraded database, and a blocked upgrade.
       shell: bento-step {0}
       run: node --no-warnings scripts/test-blobcache.ts
+
+    - name: saving is not sharing
+      # A document joins the relay only after someone shares it; files from
+      # before go on as they were.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-share-opt-in.ts
+
+    - name: starting and stopping sharing, in every open tab
+      # Stop sharing told no other tab: they stayed live, and saved the file switched
+      # on. The newest choice made in any tab holds in all of them, a stop on a tie.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-sharing-tabs.ts
 
     - name: Room snapshot carries no capability fields
       # Every snapshot path (relay upload, fork broadcast, re-snap, flush-time

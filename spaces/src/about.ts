@@ -41,17 +41,26 @@ import { t, localeChoices, locale, setLocale } from './i18n'
 import { appearanceSection } from './appearance'
 import { designSection } from './designpanel'
 import { designFrontMatter, type DesignPreview } from './designs.ts'
+import { typeOfPage, withTypeFrontMatter } from './collections.ts'
 import { esc, textOf } from './sanitize'
 import { htmlToMd } from './marks.ts'
+import { mentionsForMd } from './atmention.ts'
 import { definitionLines } from './footnotes.ts'
+import { widthPct } from './columns.ts'
 import { humanBytes } from './assets'
 import { SPEC, mdLayout, withBlockId, type MdCtx } from './blocks'
 import { effectiveParents } from './model'
+import { referencedBlocks, wikiBlockLinks, needsCaret, withCaret } from './blockrefs.ts'
+import { outlineOf, plainOf, slugger } from './nav.ts'
+import { chipText } from './fieldkinds.ts'
+import { relCtx, exportGroups, labelFor, relationMd, computedMd } from './relations.ts'
+import { withFormulas, valueField, isFormula, formulaColumns } from './formula.ts'
+import { formulaMdLines } from './formulaui.ts'
 import {
-  issuesOf, passesFilter, sortRows, fieldByKey, optionOf, fieldsOf,
+  viewRows, passesFilter, sortRows, fieldByKey, fieldsOf, headerLength,
 } from './fields'
 import type { Store } from './store'
-import type { Block, SpacesDoc } from './model'
+import type { Block, SpacesDoc, Page } from './model'
 
 export interface AboutHooks {
   store: Store
@@ -216,10 +225,13 @@ export function openAbout(hooks: AboutHooks): void {
   // others: where the weight is. A space is big because of its images, always,
   // and a readout that says "4.2 MB" without saying that has told you nothing
   // you can act on.
-  const pages = doc.pages.length
-  const blocks = doc.pages.reduce((n, p) => n + p.blocks.length, 0)
+  // what is IN the space: the Trash is still in the file (and in the weight
+  // below), but a deleted page is not a page anybody would count
+  const live = store.live()
+  const pages = live.length
+  const blocks = live.reduce((n, p) => n + p.blocks.length, 0)
   let words = 0
-  for (const p of doc.pages) {
+  for (const p of live) {
     words += countWords(p.title)
     for (const b of p.blocks) words += countWords(textOf(b.html))
   }
@@ -567,19 +579,52 @@ function shortStamp(iso: string): string {
 }
 
 /**
- * Every page as one Markdown file.
- *
- * The renderer already emits semantic tags, so the mapping is direct — which
- * is the payoff for having refused divs-with-classes in the first place.
+ * What the Markdown exporter asks the document — the one answer, shared by
+ * the download (below) and a copied range of blocks (clipboard.ts), so a
+ * board copied out says exactly what the same board downloaded says.
  */
-export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
-  const out: string[] = []
-  const ctx: MdCtx = {
-    titleOf: (id) => store.index.page.get(id)?.title,
+/** `one` when a single page is written, so a `toc` block's anchors are numbered over that page alone. */
+export function markdownContext(store: Store, one?: Page): MdCtx {
+  // GITHUB'S HEADING ANCHORS ARE NUMBERED PER FILE — the second "Notes" in a
+  // file is `#notes-1` — so one slugger is fed every heading this export
+  // writes, page titles included, in the order the walk below writes them.
+  // Built on the first `toc` block's request; a space without one never pays.
+  let slugOf: Map<string, string> | undefined
+  const fileSlugs = (): Map<string, string> => {
+    const slug = slugger()
+    const ids = new Map<string, string>()
+    for (const { page } of one ? [{ page: one }] : store.tree()) {
+      slug(page.title)
+      for (const b of page.blocks) {
+        if (b.type === 'h1' || b.type === 'h2' || b.type === 'h3') ids.set(b.id, slug(plainOf(b.html)))
+      }
+    }
+    return ids
+  }
+  // ONE walk for every relation question the export asks (relations.ts)
+  const rctx = relCtx(store.doc)
+  return {
+    // a page in the Trash is not in the export, so a card to one is a card to
+    // a page that is not there
+    titleOf: (id) => (store.index.trashed.has(id) ? undefined : store.index.page.get(id)?.title),
+    // A RELATION exports as its pages, as wikilinks, by the titles they have
+    // NOW — not the readable html, which names them as they were called when
+    // the value was last written
+    propMd: (b: Block) => {
+      const f = fieldByKey(store.doc, String((b as { key?: unknown }).key ?? ''))
+      if (f?.vt !== 'relation') return undefined
+      return [`**${String(f.label ?? f.key)}:** ${relationMd(rctx, (b as { value?: unknown }).value)}`]
+    },
     // THE SAME converter every other block's text goes through, handed to the
     // one type whose text is not a single string. A table with its own inline
     // rules would be the second place `**bold**` is decided.
-    inline: htmlToMd,
+    inline: (html) => htmlToMd(mentionsForMd(wikiBlockLinks(html, store.doc))),
+    // a column's width, from its siblings (columns.ts) — the export writes it
+    // only when the columns are not all alike
+    widthOf: (b: Block) => {
+      const page = store.doc.pages.find((p) => p.blocks.includes(b))
+      return page ? widthPct(page.blocks, b) : undefined
+    },
     // a canvas's cards are the blocks it owns, in order — by the one parent
     // rule (model.ts effectiveParents), the same one the canvas renders by
     cardsOf: (b: Block) => {
@@ -591,6 +636,13 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
         return typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null
       })
     },
+    // A `toc` block's links: its page's outline (nav.ts, the same list the
+    // screen draws), each heading with the anchor GitHub gives it in THIS file.
+    headingsOf: (b: Block) => {
+      const page = store.doc.pages.find((p) => p.blocks.includes(b))
+      const slugs = (slugOf ??= fileSlugs())
+      return outlineOf(page).map((h) => ({ level: h.level, text: h.text, slug: slugs.get(h.id) ?? '' }))
+    },
     // DERIVED THE SAME WAY THE SCREEN DERIVES IT — same filter, same sort, same
     // grouping — so the file you download is the board you were looking at. A
     // second traversal here is how an export starts quietly disagreeing with
@@ -599,16 +651,25 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
       const doc = store.doc
       const groupKey = String((b as { groupBy?: unknown }).groupBy ?? 'status')
       const grouped = String((b as { layout?: unknown }).layout ?? 'board') !== 'list'
-      const field = fieldByKey(doc, groupKey)
+      const field = valueField(fieldsOf(doc), fieldByKey(doc, groupKey))
       const rows = sortRows(
         doc,
-        issuesOf(doc).filter((r) => passesFilter(doc, r.values, (b as { filter?: unknown }).filter, r.page)),
+        // `viewRows`, the screen's own source: a view of a TYPE, a tag or a
+        // subtree exports the pages it shows, not the backlog
+        // formulas computed first, so a view filtered or sorted by one exports
+        // as it reads on screen
+        withFormulas(viewRows(doc, (b as { source?: unknown }).source), fieldsOf(doc), undefined, locale())
+          .filter((r) => passesFilter(doc, r.values, (b as { filter?: unknown }).filter, r.page)),
         (b as { sort?: unknown }).sort)
       // the board's column order, so an export reads top-to-bottom the way the
       // board reads left-to-right
-      const order = new Map((field?.options ?? []).map((o, i) => [o.id, i]))
-      const seat = (r: (typeof rows)[number]) =>
-        order.get(String(r.values.get(groupKey) ?? '')) ?? Number.MAX_SAFE_INTEGER
+      // the board's column order — a select's, a box's, a relation's
+      // or a formula's
+      // (relations.ts exportGroups) — so an export reads top-to-bottom the way
+      // the board reads left-to-right
+      const groups = exportGroups(rctx, field, rows.map((r) => r.values),
+        isFormula(fieldByKey(doc, groupKey)) ? formulaColumns(rows, groupKey) : undefined)
+      const seat = (r: (typeof rows)[number]) => groups.seat(r.values.get(groupKey))
       const ordered = grouped
         ? rows.map((r, i) => ({ r, i })).sort((a, c) => (seat(a.r) - seat(c.r)) || (a.i - c.i)).map((x) => x.r)
         : rows
@@ -616,20 +677,30 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
         id: r.page.id,
         title: r.page.title,
         group: grouped
-          ? (optionOf(field, r.values.get(groupKey))?.label ?? t('Other'))
+          ? (groups.label(r.values.get(groupKey)) ?? t('Other'))
           : undefined,
         // the same chips the card shows, in the same words
         fields: fieldsOf(doc)
           .filter((f) => f.key !== groupKey)
-          .map((f) => {
-            const v = r.values.get(f.key)
-            if (v === undefined || v === null || v === '') return ''
-            return optionOf(f, v)?.label ?? (Array.isArray(v) ? v.join(', ') : String(v))
-          })
+          // a formula reads as what it returns
+          .map((f) => valueField(fieldsOf(doc), f)!)
+          // a ticked box reads as its name, an unticked one as nothing; a
+          // relation as its pages' titles, never their ids
+          .map((f) => chipText(f, r.values.get(f.key), labelFor(rctx, f, r.values.get(f.key))))
           .filter(Boolean).join(' · '),
       }))
     },
   }
+}
+
+/**
+ * Every page as one Markdown file.
+ *
+ * The renderer already emits semantic tags, so the mapping is direct — which
+ * is the payoff for having refused divs-with-classes in the first place.
+ */
+export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
+  const out: string[] = []
   // ONE traversal, store.tree() — not a second walk over index.children.
   // That second walk is how a page-tree CYCLE dropped pages out of the export
   // while they sat in the file: neither page is reachable from the root, so
@@ -645,25 +716,56 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
     for (const b of page.blocks) if (Array.isArray(b.comments) && b.comments.length) anchored.add(b.id)
   }
   for (const m of JSON.stringify(store.doc.pages).matchAll(/#p\/[^"\\/]+\/([A-Za-z][A-Za-z0-9_-]{0,63})/g)) anchored.add(m[1])
+  // …and the blocks a block LINK or a one-block EMBED names, which are written
+  // Obsidian's way where they can be: the link as `[[Page#^id]]` and the
+  // target with ` ^id` (src/blockrefs.ts), so a vault opened in Obsidian
+  // resolves them, and this importer reads both back to the same ids.
+  const referenced = referencedBlocks(store.doc)
   // ONE PAGE is a note: that page alone, as a top-level heading, which is the
   // unit the importer reads back as one page (markdown.ts parseNote).
   const one = opts.page !== undefined ? store.index.page.get(opts.page) : undefined
+  const ctx = markdownContext(store, one)
+  const rctx = relCtx(store.doc)
   const walk = () => {
     for (const { page, depth } of one ? [{ page: one, depth: 0 }] : store.tree()) {
       out.push(`${'#'.repeat(Math.min(depth + 1, 6))} ${page.title}`, '')
+      // A PAGE TYPE (collections.ts). One page's note says it in its front
+      // matter (`type: Task`, below); the whole-space file has one front
+      // matter for many pages, so each page says it as a property line.
+      const ty = typeOfPage(store.doc, page)
+      if (ty && !one) out.push(`**${t('Page type')}:** ${ty.name}`, '')
       // Indent, blockquote markers and what separates one block from the next
       // are properties of the TREE, not of a block, so they come from the
       // registry in one pass (blocks.ts mdLayout).
       const layout = mdLayout(page.blocks)
+      const eff = effectiveParents(page)
+      // WHAT THE PAGE SHOWS AND DOES NOT STORE — the way back of a relation,
+      // a rollup's figure — as `**Label:** value` lines after its stored
+      // properties, the place the header strip draws them
+      const worked = computedMd(rctx, page)
+      // A PAGE'S FORMULAS, as text after its own fields: `**Days left:** 4`.
+      // Computed now — the export is a snapshot, like the screen it mirrors.
+      const { lines: fx, stored: fxStored } = formulaMdLines(store.doc, page)
+      const head = headerLength(page)
+      const derived = [...worked, ...fx].flatMap((l) => [l, ''])
+      if (derived.length && head === 0) out.push(...derived)
       page.blocks.forEach((b, i) => {
         const { quote, indent, sep, close } = layout[i]
-        const text = htmlToMd(b.html ?? '')
+        // a date mention leaves as `[[2026-12-24]]`, Obsidian's daily note
+        // (atmention.ts mentionsForMd); a person's `@Name` is already Markdown
+        const text = htmlToMd(mentionsForMd(wikiBlockLinks(b.html ?? '', store.doc)))
         // From the block registry, so a new type exports correctly the moment
         // it is declared. An UNKNOWN type — a file written by a newer build —
         // falls through to its text, which is the honest default.
         const spec = SPEC.get(b.type)
-        const own = (spec?.toMd ? spec.toMd(b, text, indent, ctx) : [text]).flatMap((l) => l.split('\n'))
-        const lines = anchored.has(b.id) ? withBlockId(b, own) : own
+        // a prop block naming a FORMULA exports what the formula computes,
+        // never the stale value an older build left in it
+        const fxLine = b.type === 'prop' ? fxStored.get(String((b as { key?: unknown }).key ?? '')) : undefined
+        const own = (fxLine !== undefined ? [fxLine] : spec?.toMd ? spec.toMd(b, text, indent, ctx) : [text]).flatMap((l) => l.split('\n'))
+        const caret = referenced.has(b.id) && needsCaret(page, b.id)
+          ? withCaret(b, own, !quote && !indent && eff.get(b.id) === undefined && !close.length)
+          : null
+        const lines = caret ?? (anchored.has(b.id) || referenced.has(b.id) ? withBlockId(b, own) : own)
         // PER LINE, not per returned element. A spec returns ELEMENTS, and an
         // element can hold newlines: a code block's body is one multi-line
         // string, and htmlToMd turns <br> into a newline in ordinary text. Any
@@ -678,6 +780,7 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
         // the `</details>` of every fold that ends at this block (blocks.ts)
         for (const c of close) out.push(c.line ? c.quote + c.line : c.quote.trimEnd())
         out.push(sep)
+        if (derived.length && i === head - 1) out.push(...derived)
       })
       // FOOTNOTE DEFINITIONS, AFTER THE PAGE THEY BELONG TO.
       //
@@ -696,7 +799,8 @@ export function toMarkdown(store: Store, opts: { page?: string } = {}): string {
   // it (designs.ts designFrontMatter). Nothing is written when there is none.
   // A page's note names only a design that page sets ITSELF; the whole-space
   // file names the space's and carries the registry every page draws on.
-  return [...designFrontMatter(store.doc, one?.id), ...out].join('\n').replace(/\n{3,}/g, '\n\n')
+  return [...withTypeFrontMatter(designFrontMatter(store.doc, one?.id), one ? typeOfPage(store.doc, one)?.name : undefined), ...out]
+    .join('\n').replace(/\n{3,}/g, '\n\n')
 }
 
 /**
