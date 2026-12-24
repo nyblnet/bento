@@ -19264,6 +19264,1181 @@ Supersedes the "A SHIPPED build has no such ids" part of 2026-12-21, Theme backd
   moment another person changes theme can lose one of the two writes. That was already so for two people saving
   layouts; a backdrop theme now writes the list too. The next theme click restores this one.
 
+## 2026-12-21 — bento/draw: one list of commands, and its keys
+
+Provisional (recommended), until bento/draw's first release.
+
+- **A command is declared once** (`draw/src/commands.ts`): id, words, keys,
+  when it applies, what it does. The keys, the right-click menu, the ⌘K
+  palette and the ? sheet all read that list; the menu names rows by command
+  id (`MENUS`). A format panel, an Arrange section or a toolbar that wants an
+  action calls the command by id rather than writing it again.
+- **The keys are data.** A command's chords (`'Mod+Shift+L'`) are what is
+  printed and what is matched, so a shortcut cannot show one key and answer
+  to another. Shift counts for letters, digits and named keys, never for
+  punctuation (`?`, `<`, `>`), which keyboards type differently. A ⌘/Ctrl
+  chord the app declares is held back from the browser even when its command
+  does not apply (⌘D with nothing selected is not a bookmark).
+  `scripts/test-draw-commands.ts` presses every printed chord.
+- **Only keys that depend on the canvas's state stay in canvas.ts**: Space,
+  Escape, Tab, the arrows, Delete on a chosen waypoint and Enter with a shape
+  in hand. No command may claim them.
+- **The tool letters** are V select, H pan, R rectangle, O ellipse,
+  D diamond, N sticky note, T text, F frame, and C, A or L the connector
+  (A is Excalidraw's arrow, added beside the letters draw already had).
+  E and W walk connectors and waypoints. **Digits are not tools**: 1 fits the
+  page and 2 the selection, as in Figma, so Excalidraw's number keys are not
+  copied. ⌘K and / open the palette, ? the sheet, ⇧⌘L locks or unlocks,
+  Shift+F10 and the menu key open the menu for the selection.
+- **A right-drag pans; a right-click without a drag opens the menu.** Since
+  browsers send `contextmenu` on the press on some systems and after the
+  release on others, a press that has not been let go waits for its release.
+  A finger held still for 550 ms opens it on a touch screen.
+- **Lock is the existing `locked` flag**, no format change: a locked item can
+  be selected (and its menu says Unlock) but is never moved, resized, turned,
+  edited, cut, duplicated or deleted, and the marquee and Select all pass it
+  by. Unlocked is the absence of the key.
+
+Guarded by `scripts/test-draw-commands.ts` and section T of
+`scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: the More menu's sections, how a key is written, keys with no focus
+
+Provisional (recommended), until bento/draw's first release.
+
+- **The More menu is a list of sections** (`draw/src/moremenu.ts`), shown in
+  this order: `file`, `insert`, `import`, `export`, `arrange`, `view`,
+  `help`. A feature adds its row with `more.add({ section, label, run, key?,
+  hint?, off?, show? })` and never calls the kernel menu's `item()` in a fill
+  of its own. The popup scrolls inside the window (the kernel's `bkm-scroll`,
+  height capped from draw CSS scoped to `.d-more`), so no row is ever out of
+  reach however many branches add rows.
+- **One way to write a key**: `keyLabel(chord)` in `draw/src/commands.ts`
+  (⌘ and the glyphs on a Mac, `Ctrl+Shift+Z` elsewhere); `withKey(label,
+  chord)` for a tooltip or an aria-label (`Undo (Ctrl+Z)`). A menu row shows
+  its key at the end of the row (a `key` on a More row, `appendKey` on another
+  kernel menu row), never in its words. No string in a catalogue contains ⌘.
+  Key hints are hidden where no fine pointer exists (`(pointer: coarse) and
+  (not (any-pointer: fine))`); the ? sheet still lists every key.
+- **A key with no home is the canvas's.** With the focus on `<body>` (after
+  load, or once a menu row that had it is gone) every key but Tab is handed
+  to the canvas, which takes the focus; with the focus on a chrome button,
+  every key but those a button or a tab uses itself (Enter, Space, the
+  arrows, Home, End, Page keys, Tab, Escape, the menu key, F10) is. Nothing
+  is forwarded out of a field, a dialog, a menu or an open popup
+  (`draw/src/menus.ts` `forward`). The canvas takes the focus when a drawing
+  opens unless a dialog has it.
+
+Guarded by `scripts/test-draw-commands.ts` and section Tb of
+`scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: arrange, and groups as a flat string
+
+Provisional (recommended), until bento/draw's first release.
+
+- **`group` is a format addition, a string on each member** (`ItemBase.group`).
+  Every item on a page with the same string is one group; members are
+  computed, never listed, for the reason a frame's are (a stored list makes
+  leaving a group a move between two lists, which a merge sees as delete plus
+  insert). Grouping writes a fresh string on every item it takes, so
+  regrouping overwrites: there are no nested groups. Ungrouping removes the
+  key. A copy (duplicate, paste) gets a new string of its own; one member
+  copied alone gets none (a group of one is no group).
+- **Older builds keep it.** It is an unknown key to them, kept through load
+  and save (model.ts); they select members one at a time, and a copy they
+  make joins the original's group. No version bump.
+- **A click selects the whole group; ⌘/Ctrl-click or a double-click picks one
+  member** (also out of the group already selected), and a second
+  double-click edits its text. A marquee that takes a
+  member takes its group (except a locked member it did not reach). Shift
+  takes a whole group in or out.
+- **Arrange works on units**: a group is one rigid unit, other shapes are one
+  each, connectors follow. A selection that is exactly one group arranges its
+  members (there is nothing else to line it up with). One unit lines up in
+  the innermost frame it sits in, and with no frame nothing moves. Turned
+  shapes are measured by their turned bounds. A frame brings what it holds.
+  Locked shapes never move; in Align their box still counts, in Distribute
+  and the grid they are left out. Match size takes the largest selected shape;
+  an upright shape keeps its corner, a turned one its middle.
+- **Keys: Alt+Shift and a letter, never Alt alone.** Alt+Shift+A, H, D, W,
+  V, S align left, centre, right, top, middle, bottom (Figma's Option
+  letters, with Shift on every platform); Alt+Shift+X and Y distribute
+  across and down; Alt+Shift+T arranges in a grid; ⌘G and ⇧⌘G group and
+  ungroup. Alt alone is the browser's on Windows and Linux (Alt+D the
+  address bar in Chrome and Firefox, Alt+H, V, S Firefox's menus), so no
+  command takes Alt and a letter alone (`scripts/test-draw-commands.ts`
+  asserts it). Taken elsewhere, so not for this: Alt+Shift+M (the minimap),
+  Alt+Arrow and ⌘+Arrow (quick-connect), Shift+L (Tidy up). On a Mac,
+  Option+letter types a character, so an Alt chord matches the key's place
+  (`KeyboardEvent.code`).
+- **"Arrange in a grid", not "Tidy"** (command `arrange-grid`): the
+  auto-layout's "Tidy up" is another feature, and the two names must not
+  compete in the palette.
+- **The arrange actions are commands** (`align-left` …, `match-size`,
+  `group`, `ungroup`) in `draw/src/commands.ts`; a Format panel's Arrange
+  section calls them by id.
+
+Guarded by `scripts/test-draw-arrange.ts`, `scripts/test-draw-commands.ts`
+and sections U and Ub of `scripts/test-draw-editor-browser.mjs`.
+## 2026-12-21 — bento/draw: quick-connect, its keys and what a shape's dot does
+
+Provisional (recommended).
+
+- **A shape's connect dots are arrows** on every shape that can grow a step:
+  not frames, not free text (left empty it removes itself, which would leave a
+  connector to nothing), not locked shapes, never in a read-only drawing.
+  Sticky notes and kinds this build does not know are included. Pressed, an
+  arrow adds a copy of the shape that way, joined from side to side by an
+  elbow connector, as ONE undo step, and opens the copy's label. Pulled, it
+  connects as the dot did, except that let go on empty paper it now adds the
+  copy there instead of leaving a connector with a free end. A free end is
+  still drawn with the Connector tool (C). A frame keeps its plain dots.
+- **Keys.** `Ctrl`+arrow (`Cmd`+arrow on a Mac, where the OS takes
+  `Ctrl`+arrow) is the arrow press; `Alt`+arrow selects the joined shape
+  nearest that way. Plain and `Shift`+arrows still nudge. Neither combination
+  was bound in draw before. Another agent adding keys: these four pairs are
+  taken.
+- **Where the copy goes is a pure, deterministic rule** (`draw/src/quick.ts`):
+  80 px (ten grid steps) past the side, on the source's middle line, upright,
+  with the source's size, kind and look but never its words, turn, lock or
+  id. A spot within 16 px of another shape (frames aside) is skipped along the
+  direction; when a neighbour is already joined that way, copies stack beside
+  it across the direction instead. Nothing about it is stored: the file gets
+  an ordinary shape and an ordinary connector, so no format change.
+- **A turned shape.** An arrow sits on the shape's own side and its copy goes
+  the way that side faces on the page, to the nearest quarter turn; the
+  connector leaves from the shape's own side that faces the copy (so
+  `Ctrl`+Right on a shape turned 90 degrees glues to its `top`). Under rule
+  set 1, which meets a turned shape as if upright, the sides are read upright.
+
+Guarded by `scripts/test-draw-quick.ts` and section S of
+
+## 2026-12-21 — bento/draw: quick-connect fix pass (keys kept from the browser, the copy is shown)
+
+Provisional (recommended). Follows the quick-connect entry above.
+
+- **`Alt`+Left/Right and `Ctrl`/`Cmd`+Left/Right are the drawing's** whenever
+  the canvas, or the bare page with no field focused, has the focus: they are
+  `preventDefault`ed even when they do nothing (nothing selected, nothing
+  joined that way), because they are the browser's Back and Forward and would
+  leave an unsaved drawing. In a text field they are the field's. A command
+  registry taking over these keys must keep that.
+- **A quick copy is shown.** After the copy is made the camera pans the least
+  it must, zoom untouched, so the copy and its open label sit 24 px (16 on a
+  phone) inside the view and clear of a phone's 76 px bottom bar
+  (`panToShow` in `draw/src/quick.ts`, rule 4). Not `reveal()`, which
+  centres.
+- **The copy's label opens already editing**, so a plain Enter on it while it
+  is empty is swallowed (the habit "Enter edits the label" otherwise starts
+  the label with an empty line, which drew it half a line low). Nothing is
+  copied from the source that changes label layout; the copy carries no
+  `text`.
+
+Guarded by `scripts/test-draw-quick.ts` (8) and section S of
+## 2026-12-21 — bento/draw: a picture carries the drawing it shows
+
+Provisional until bento/draw's first release, frozen after it: a picture made
+by one build must open in every later one.
+
+- **Where it goes.** A PNG gets one `iTXt` chunk, keyword `bento/draw`, just
+  before `IEND`, zlib-compressed (flag 1) where the browser has
+  CompressionStream and plain (flag 0) where it has not. A reader takes both,
+  and a `tEXt` chunk of that keyword. An SVG gets one
+  `<metadata><bento:scene xmlns:bento="https://bento.page/ns/draw">` as the
+  last child of its root. A 2x or 3x PNG also says its density (`pHYs`).
+- **What it holds** is a whole `bento/draw` document of one page: format,
+  version, router, title and the exported items. Never the `docId`: a picture
+  posted somewhere must not carry the identity of the file it came from. A
+  later build may add keys; it may not move the chunk or rename the element.
+- **The SVG text is ASCII.** Every character outside printable ASCII is a JSON
+  `\u` escape and every `&<>"'` an XML entity, so no label can close the
+  element, open CDATA or start a tag, and U+FFFE or a lone surrogate survive.
+- **Coming back is a paste, never a replace.** The JSON goes through
+  `parseDoc` like a loaded file; a newer version or router, another app's
+  document, more than 50,000 items, a wrong CRC or a body that inflates past
+  32 MB is refused whole with a toast, and nothing changes. The items get
+  fresh ids, keep their glue among themselves, land in one undo step.
+- **The choices are the reader's.** Scale and background are kept in this
+  browser under `bento-draw-export`, never in the file. Whether to include the
+  drawing is asked each time: see "a picture carries the drawing only when
+  asked", 2026-12-22. `bento.exportSvg()` never embeds.
+- **A copied PNG may arrive without it**: browsers may re-encode an image a
+  page writes to the clipboard (not checked here). Copy as SVG keeps it (the
+  SVG text is also written as text/plain), and an exported PNG file keeps it.
+  Copy as PNG writes only the image, so no other app pastes JSON instead.
+
+Guarded by `scripts/test-draw-embed.ts` and section V of
+## 2026-12-21 — bento/draw: Mermaid flowcharts in, and "Auto-layout" (provisional, recommended; unreleased)
+
+- **Layout is an edit, never derived.** `draw/src/layout.ts` places shapes once,
+  when asked (Auto-layout, a Mermaid import), and the result is stored as ordinary
+  `x`/`y`. Nothing in the format names a layout, so a better layout later
+  changes no saved drawing; the router rule (connector paths derived and
+  frozen per rule set) does not apply to it.
+- **It is still deterministic, by the router's rules.** Same ids, sizes and
+  edges in, same corners out, whatever order the arrays came in: nodes are
+  taken in code-unit order of their ids, ties are broken by id, the sweeps
+  and rounds are fixed counts, coordinates are whole pixels, and there is no
+  trig and no random. A caller names its ids to choose the tie-break order:
+  the Mermaid import numbers them in declaration order, Auto-layout by where the
+  shapes stand. `scripts/test-draw-layout.ts` holds it with shuffled inputs.
+- **Auto-layout moves shapes, never frames or locked shapes.** A shape is tidied
+  with the others in the smallest frame its centre is in, so it never leaves
+  its frame; that frame grows right and down, and never moves or shrinks. A
+  group keeps its top-left corner unless something that stays (a frame, a
+  locked or unselected shape) is in the way, and then steps down past it.
+  A connector between two tidied shapes loses its waypoints and, where it runs
+  forward, is pinned to the facing sides; otherwise its ends ride the outline.
+- **Its key is `Shift+L`.** Plain `L` and `C` pick the connector tool and
+  `Shift+letter` picked the same tool as the letter; `Shift+L` now tidies
+  instead (the L of layout). Every `Ctrl`/`Alt` chord near it was taken by a
+  browser or a desktop (Ctrl+Shift+T reopens a tab, Ctrl+Alt+T opens a
+  terminal on Ubuntu, Alt+Shift switches the keyboard on Windows).
+- **The Mermaid reader follows the draw.io reader's rules** (2026-11-30, "how
+  an imported drawing is read"): no DOM and no parser over the whole text (a
+  cursor reads it once, every search stops at the line's end), items built
+  from empty with minted ids, labels as plain text (`<br>` a line break, a
+  few formatting tags dropped and said, any other `<` kept as a character),
+  counts as limits (1,000,000 characters, 5,000 nodes, 10,000 links, 1,000
+  subgraphs; past one the import is refused whole; nesting past 24 is
+  flattened and said), and what is lost listed. It is added to the open page
+  as one undo step, never as pages. A line it cannot read adds nothing and is
+  quoted in the list.
+- **A paste is Mermaid only when its first line says so:** `flowchart` or
+  `graph`, an optional direction, and nothing else on that line (after
+  comments, `%%{…}%%` settings and front matter). "graph paper is cheap" is
+  still pasted as notes. Other Mermaid diagram kinds are not recognised on
+  paste; the dialog refuses them in words.
+
+Guarded by `scripts/test-draw-layout.ts`, `scripts/test-draw-mermaid.ts` and
+section W of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: a second "Auto-layout" moves nothing (provisional; unreleased)
+
+Settles a property the entry above left open, found by its adversarial review:
+- **Auto-layout is idempotent.** Pressing it again on what it just tidied moves no
+  shape and records no undo step. Before, the tie-break order it read from the
+  page was the one the previous tidy wrote, so a second press reshuffled about
+  one in ten of a random sample of small drawings without loops and four in
+  ten with one, and a press could creep right by the width of a long edge's
+  lane.
+- **How:** a layout's boxes start at (0, 0) and its size is theirs (lanes may
+  lie outside); Auto-layout orders its ids along the flow, then across it (rows
+  within a pixel are one row); it reruns the layout on its own result until a
+  result comes round again (at most 6 reruns, for groups of up to 400 shapes:
+  counts, never time) and takes the least of that cycle by its text, so a tidy
+  of a tidied group finds the same one. `auto` first checks whether the
+  selection is already tidy one of the four ways and then keeps that way.
+  Past 400 shapes in a group a second press may still move things.
+- **A connector's end keeps unknown keys** when tidied (format additivity);
+  only `side` and `at` are replaced.
+
+Guarded by `scripts/test-draw-layout.ts` section 7 and section W of
+
+## 2026-12-21 — bento/draw: "Tidy up" is "Auto-layout", and it leaves what is in order be (provisional; unreleased)
+
+A fix pass on the two entries above, from a first-ten-minutes audit of the
+draw integration build:
+- **The name is "Auto-layout"** (menu, toast, `bento.autoLayout`, the command
+  id `auto-layout`), so it is not mistaken for the arrange branch's grid
+  command ("Arrange in a grid", PR #1225). Its chrome is
+  `draw/src/autolayout.ts`; `draw/src/arrange.ts` is #1225's. The plan stays
+  in `tidy.ts` (the mind map imports `freeSpot` from there).
+- **The key stays `Shift+L`.** It collides with nothing on main or in the
+  command registry branch (#1224 gives `L` to the connector tool and
+  `Mod+Shift+L` to lock). That `Shift+L` sits next to `L` was called
+  fumble-prone; the cost of a slip is one undo, the toast says what moved,
+  and with nothing selected a page in order does not move at all (below).
+  `autoLayoutCommand` (`{ id: 'auto-layout', group: 'arrange', en, title,
+  keys: ['Shift+L'], when, run }`, also `window.bento.autoLayoutCommand`) is
+  the shape #1224's registry takes; once it lands the canvas listener moves
+  there.
+- **What moves.** Only shapes joined by connectors: each connected group
+  (within one frame) is laid out on its own at its own top-left corner, and a
+  shape joined to nothing never moves (a grid of loose shapes is #1225's
+  job). With nothing selected, a group already in order is skipped: one a
+  layout would leave where it is, or one neat by hand (no two of its shapes
+  overlap, and every connector among them runs centre to centre within 8 px
+  across or down). Asked for a direction, every group is laid out that way;
+  a selection is always laid out.
+- **Long chains snake.** A group that is one chain (one shape per layer) of
+  more than 5 shapes is laid out in lines as even as the count allows (6 is
+  3 + 3), every other line running back, the turn's connector pinned
+  bottom-to-top (right-to-left in a column). The count is fixed, never the
+  window's size, so a drawing lays out the same on every screen.
+- **In view.** If what moved is not wholly in view afterwards, the camera
+  fits it, never zooming in past where it was.
+- No golden corner changed: the layered layout is as it was; the new goldens
+  are the snake's (`scripts/test-draw-layout.ts` section 8).
+
+Guarded by `scripts/test-draw-layout.ts` sections 7 and 8 and section W of
+
+## 2026-12-21 — bento/draw Auto-layout: passes until still; a frame never grows over what is not in it
+
+Verifier's fix pass on #1222 (`claude/draw-mermaid-layout`), settling two rules
+another agent could contradict:
+
+- **A second press moves nothing, page-wide, by construction.** `planTidy`
+  runs its per-group pass on a copy until a pass moves nothing (at most 4
+  passes, a count, never time) and plans the page from where it is to there.
+  One pass alone was not enough: a group placed later could move out of (or
+  into) an earlier group's way, so a second press moved things again (about
+  1 page in 40 of seeded random pages). Each group laid out also leaves its
+  whole area for the groups after it, the same test a group makes on the next
+  press. `scripts/test-draw-layout.ts` section 9 holds it over 600 seeded
+  pages, with and without a frame.
+- **A frame never grows over a shape that is not in it.** Frames are computed
+  (a frame holds what its outline holds), so growing a frame to fit a layout
+  could silently take a neighbouring note in, and that note would then move
+  with the frame. A group whose frame would have to grow so that any other
+  shape's frame changes is held where it is (`TidyPlan.held`), and the toast
+  says why. No format change.
+
+## 2026-12-21 — bento/draw: mind maps, and what Tab and Enter mean on a topic (provisional; unreleased)
+
+Stacked on the Mermaid/Auto-layout entries above (it reuses `draw/src/layout.ts`).
+- **A topic is a shape marked `mind: true`** (one flat key, model.ts rule 2).
+  Its branches are the connectors glued at both ends to two topics, parent →
+  child. The root, the tree, its direction (where the root's children stand;
+  right when it has none) and every position are read from the page, never
+  stored: no `parent`, no `order`, no `collapsed`. An older build keeps the
+  key and draws the topic as its kind (a rounded rectangle). Copy, paste and
+  duplicate carry the key. The new-topic look (kind, colours, sizes) is
+  chrome, not format: it may change; nothing reads it back.
+- **Keys are decided by the marker, never by the shape of the graph.** On a
+  topic: Tab adds a child, Enter a sibling (on the root, a child), Shift+Tab
+  selects the parent, Shift+Enter (and F2, double-click) edits the label;
+  while a topic's label is being typed, Tab and Enter commit it and then do
+  the same, Shift+Enter is a new line. On every other shape Tab walks the
+  shapes and Enter edits the label, exactly as before; "has an outgoing
+  connector tree" was rejected as the switch because it would take Tab from
+  every flowchart. **A Tab walk passes through a map**: a topic that a walk
+  selected takes Tab as "next" until something else selects it, so the
+  keyboard is never trapped; Shift+Tab on a root walks back. An input
+  method's Enter (`isComposing`) is never taken.
+- **Entry points (to move into the command registry of claude/draw-commands
+  as entries, not keys):** More menu "New mind map" and "Add a child topic"
+  (which turns any one shape into a root), the "+" past a selected topic, and
+  `window.bento.mindmap.{newMap, addChild, addSibling}`. Keys claimed: Tab,
+  Shift+Tab, Enter, Shift+Enter, **on a topic only**; no letter or Alt key
+  (Alt+arrows are quick-connect's walk). When the registry lands, its
+  `edit-label` (Enter) must yield to this on a topic, as its Tab walk does.
+- **Layout is an edit** (as Auto-layout): `tree` in layout.ts, a tidy tree
+  (Reingold–Tilford without the spreading pass), depth columns, siblings by
+  where they stand across the flow then id, parents centred on first and last
+  child, whole pixels, input order never matters. After each add, the map is
+  laid out again with its root fixed, only when it is a tree (one root, one
+  parent each) and no topic in it is locked; otherwise only the new topic is
+  placed, on free paper past its parent. Branches are then pinned to the
+  facing sides and lose their waypoints. Frames are not consulted (a map may
+  grow out of one). The add, its branch and the layout are one undo step; a
+  committed label, the topic fitting its words (up to 320 px wide) and the
+  layout that causes are one more (the canvas calls `onLabel` inside that
+  change).
+- **Delete is unchanged:** it removes the selected topic only; its children
+  become roots of their own maps, their branches keeping a free end.
+
+Guarded by `scripts/test-draw-mindmap.ts` and section AF of
+`scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: mind maps, three rules settled by the adversarial review
+
+Settles three properties the entry above left open:
+
+- **A label that keeps its topic's size moves nothing.** The map is laid out
+  again after a label is committed only when fitting the topic to its words
+  changed its width or height. Retyping a word does not put back a map the
+  user arranged by hand. Adding a topic still lays the map out (above).
+- **A turned topic is laid out by the box it is drawn in** (`shapeBounds`),
+  and the "+" stands just past that box, so a topic rotated on its side does
+  not reach into its siblings. Branch ends are still pinned to the facing
+  sides of the shape's own frame.
+- **A new topic inherits only a kind this build draws, and never free
+  text.** The canvas removes an empty free-text shape when its label closes,
+  and a new topic's label is empty, so a `text` child would vanish and leave
+  its branch hanging. A kind from a newer build may need keys a new topic
+  does not have. In both cases the child is a rounded rectangle.
+
+Guarded by `scripts/test-draw-mindmap.ts` section 5 and section AF of
+## 2026-12-21 — bento/draw: freehand ink
+
+Provisional (recommended) until bento/draw's first release, frozen after it.
+
+- **A stroke is one item of kind `'ink'`, an additive kind** (the rules of
+  "adding shape kinds"): no new version, no hull, not in the palette. Its box
+  is the stroke's bounds and its points are ONE flat key,
+  `ink: [x0, y0, p0, x1, y1, p1, ...]`, whole numbers, pressure 0…255. The
+  points are fitted to the box when drawn (inset by the widest half-width,
+  `padOf(sw)`), so x and y may be in any unit: moving or resizing the box
+  moves or scales the stroke, with nothing else to keep in step. `brush:
+  'highlighter'` draws it wide, flat-ended and see-through; absent is a pen.
+  `stroke` and `sw` are its colour and width, as on any shape. One key,
+  written whole, because a stroke is never edited point by point. `pts` stays
+  the connectors' waypoints.
+- **Stored small.** A stroke is quantised to half a screen pixel where it was
+  drawn and simplified by an iterative Ramer–Douglas–Peucker with a fixed
+  tolerance of one unit, which keeps a point when dropping it would change
+  the width there by as much. At most 10,000 points: `parseDoc` cuts a longer
+  list there, rounds, drops points that are not two finite numbers, holds
+  pressure to 0…255 and reports it; the renderer applies the same bounds to a
+  stroke from a peer or a paste.
+- **The outline is format, like a route.** `draw/src/ink.ts` makes it with
+  + − × ÷ and `sqrt` only, round caps from written-out constants, every
+  coordinate in hundredths. Golden hashes hold it in node
+  (`scripts/test-draw-ink.ts`) and in Chromium (section Y). A change to the
+  outline after release redraws saved strokes, so it is a new rule, not an
+  edit.
+- **Ink is never in a connector's way.** Router rule set 2 skips it, as it
+  skips frames and free text: writing over a diagram must not move its lines.
+  An older build sees a rectangle there and routes around it; that build
+  draws the stroke as a rectangle anyway, and keeps every key (tried: the
+  build before ink opened, duplicated, edited and saved a drawing with pen and
+  highlighter strokes, and this build drew them again unchanged).
+- **Keys.** `P` pen, `M` highlighter, `X` eraser, `Shift+V` lasso. `E` stays
+  "next connector" (it was taken), so the eraser is not on `E` as in other
+  whiteboards. The eraser removes ink only, never shapes or connectors, one
+  undo step per drag; the pen's own eraser end erases with any tool.
+- **The lasso takes** a stroke or connector when every point of its line is
+  inside, a frame when its whole box is, any other shape when the middle of
+  its box is. Candidates come from the spatial index. A lasso that took
+  something hands over to Select.
+- **Palm rejection is per tab:** once a pen has touched the canvas, a finger
+  pans with an ink tool in hand and never draws.
+- **The pen's colour and size are the reader's**, kept in the browser
+  (`bento-draw-ink`), like the grid switch. What a stroke looks like is on
+  the stroke.
+
+Guarded by `scripts/test-draw-ink.ts` and section Y of
+## 2026-12-21 — bento/draw: pictures are content-keyed assets, and only rasters are kept
+
+Provisional (recommended) until bento/draw's first release. Additive to
+format version 1: an older build draws a picture as a rectangle and keeps it.
+
+- **An item of kind `image` names an asset; it never holds an address.**
+  `src` is a key of the doc-level `assets` map. A `src` that is not a key is
+  removed when the file is read (a repair, reported), and `svg.ts` checks
+  again before drawing.
+- **The key is `sha256-` and the hex SHA-256 of the bytes kept.** The same
+  picture is kept once, and two copies adding it at the same time write the
+  same key with the same value, so the map merges per key without a
+  conflict when sync is wired. A picture that arrives with a paste is taken
+  only when its bytes hash to its key, and never replaces one already kept.
+- **Only PNG, JPEG, WebP and GIF are kept, as base64 `data:` URLs whose first
+  bytes match their type, at most 8 MB each.** SVG is never kept: it is
+  cleaned by `kernel/src/svgsafe.ts` and kept as a PNG drawn from it through
+  an `<img>`. Pictures are downscaled to 2,048 px on insert.
+- **Pruned on save only.** A save drops `sha256-` assets that no item and no
+  undo or redo step names, so ⌘Z after a save still finds the picture. Keys
+  of any other form are a later build's and are never dropped.
+- **A picture covers its box and is cut to it** (`preserveAspectRatio`
+  `xMidYMid slice`): resizing out of proportion (Shift) crops, it never
+  stretches. Its label is a caption under it.
+- **The one `href` svg.ts writes** is a picture's: a checked raster `data:`
+  URL, or on the canvas only a `blob:` URL the page minted from one. The
+  file's still draws pictures as empty frames.
+
+Guarded by `scripts/test-draw-images.ts` and section Z of
+
+## 2026-12-21 — bento/draw: where an addition without a place lands
+
+- A paste (pictures, plain text as sticky notes, copied items) and a picture
+  chosen from a file land through `Canvas.placeFor(w, h)`: under the pointer
+  when it moved over the canvas within the last minute (cleared when it
+  leaves the canvas), else on the free spot nearest the middle of the view
+  that lies wholly in view, and in the middle when there is none (never off
+  screen, where the reader would see nothing arrive) (`draw/src/place.ts freeSpot`, asking the spatial index, a 16 px margin,
+  nearest first in a fixed turn order: deterministic). A drop still lands
+  where it falls. Features that add things (templates, Mermaid import, ink,
+  quick-connect) should call `placeFor` rather than the view's middle, so
+  nothing lands on top of the drawing.
+- A picture's style bar offers its outline, turning and order; no fill (a
+  picture covers it), and text styles only when it has a caption.
+
+Guarded by `scripts/test-draw-images.ts` (7) and section Z of
+`scripts/test-draw-editor-browser.mjs`.
+## 2026-12-21 — bento/draw: the sync shape is frozen, and labels are lent to the engine
+
+**Frozen from the first shared drawing.** bento/draw binds the kernel sync engine as
+`shape('pages', 'shapes', 'text', [], DRAW_FIELDS)` (`draw/src/sync/crdt.ts`). Every relay frame and
+every saved sync state is minted under these names; changing one forks a drawing from its own copies.
+`scripts/test-draw-sync.ts` holds them with golden rows.
+
+- **One child list per page.** Shapes, notes, frames, free text and connectors are all `page.shapes`;
+  array order is z-order and merges as position keys.
+- **Registers, by key.** Every item key is its own last-writer-wins register: `x`, `y`, `w`, `h`,
+  `fill` separately. A connector end (`from`, `to`) and the waypoint list (`pts`) are ONE register
+  each: an end is glued or free as a whole. The drawn path is never stored (2026-11-30), so two people
+  never conflict over a line; an end glued to a shape somebody deleted draws at its own `x`/`y`.
+- **Doc keys by allowlist.** `draw/src/docclass.ts` classes every declared top-level key; `router` is
+  content (re-routing is an edit every replica must draw the same). `collab` is capability. No map of
+  draw's own beyond the kernel's `assets` and `blobs`.
+- **Labels are lent to the engine.** The kernel merges text character by character only between two
+  strings, and a draw label is optional (most shapes start without one; emptying one removes the key).
+  Measured with this rig: a text op after a whole-value set of the label is dropped on every peer when the
+  set's actor id sorts above the seed's content hash (`applyTxt`'s `cmpReg(op.sd, rr)`), and a
+  text op for an item without the key on the receiving side is never written to it. So draw's
+  `SyncState` shows the engine every item with a label (`''` when absent) on diff, apply,
+  mergeSnapshot and restoreLimbo, and takes the empty ones away again after. Nothing on the wire changes
+  shape. Reported for a kernel fix; once it lands the adaptation can go, wire-compatibly.
+- **draw joins the shared relay.** A live drawing uses the same E2EE relay (`server/sync-worker`)
+  and kernel transport (`kernel/src/sync/online.ts`) as slides, spaces and talk, with no relay or
+  kernel change: the relay does not gate by app and sees only ciphertext under the document-held
+  key. This is a platform-level step (one more app's traffic and frame budget on the shared relay),
+  recorded here so relay changes keep draw's clients in their backward-compatibility set.
+- **Dormant by default.** A drawing that has never been made live is written with `collab.on: false`
+  (`draw/src/live.ts`), so a reopened file never dials the relay; two tabs of one file sync over
+  BroadcastChannel only.
+- **Remote changes are not undo steps.** The store measures the drawing before and after an apply
+  (`markRemote` / `settleRemote`), folds the remote part into its shadow field by field, and undo
+  reverts only fields still as the step left them; it never resurrects what somebody else deleted.
+
+## 2026-12-21 — bento/draw: pointers and views ride in presence `sel`, until the kernel has a field
+
+- **The encoding.** The kernel's presence frame carries `slide` (the place) and `sel` (ids), and its
+  sender builds the frame itself, so an app cannot add a field. A drawing appends two entries to `sel`
+  after the selected ids, each starting with NUL: `"\u0000c:x,y"` (the pointer, page coordinates) and
+  `"\u0000v:x,y,w,h"` (the part of the page on screen). `draw/src/presence.ts` decodes strictly:
+  malformed or non-finite numbers are dropped, everything is clamped, names reach the page by
+  textContent only, and a person's colour is made from their actor id, never the frame's `color`.
+- **The rate.** The pointer is sent at most every 150 ms, and only while somebody else is here; the
+  relay counts frames per socket (200 per 10 s) and edits share that budget.
+- **When the kernel grows a presence field** (an app-supplied `ext` object beside `sel`, carried by
+  the sender and kept by `touchPeer`, which already keeps unknown keys), draw moves to it and stops
+  appending; a peer on either build ignores what it does not read. Nothing here is in a file.
+- **Sharing is files**, as spaces and talk: Share arms the drawing (`collab.on`) and connects; an
+  invite copy (`projectForCopy(…, 'invite')`) and a view-only copy (`'reader'`) are what bring people
+  in. A drawing never shared is written disarmed (2026-12-21, above).
+
+## 2026-12-21 — bento/draw: your own other tab is known from local storage, never from presence
+
+- **The rule.** A peer is "You (another tab)" when its actor id is in this browser's
+  `localStorage['bento-draw-tabs']` (`draw/src/tabs.ts`: `{ actorId: lastSeenMs }`, entries older than
+  an hour dropped, at most 64 kept; each open tab writes and refreshes its own entry). Such a peer is
+  not counted on Share, has no face, and draws no ring or pointer; it is listed, neutral, in the
+  dialog. Nothing is added to presence: a marker on the wire could be copied by anybody in the room to
+  pass as "you", and a peer elsewhere cannot write this browser's storage. Without storage nothing is
+  recognised and every tab stays a person (the earlier behaviour). Not in any file.
+- **The name** is still the kernel's `bento-author` (one per browser profile, so your tabs share it).
+- **Two tabs of a never-shared drawing keep in step over BroadcastChannel.** Intended (2026-12-21,
+  live.ts "dormant by default"): it never leaves the browser and dials no relay, which editor-rig
+  sections X and Xc assert by counting requests.
+## 2026-12-21 — bento/draw: templates are code, and their words are the reader's
+
+`draw/src/templates.ts` (with the gallery in `draw/src/gallery.ts`) adds nine
+templates to bento/draw. What another agent could contradict:
+
+- **A template is a function, never a stored drawing.** Each builds its items
+  through a two-verb kit (`s` for a shape, `e` for a glued connector), so the
+  gallery is a few kilobytes of the shell and needs no network. No JSON blobs,
+  no fetched catalogue. A template uses only kinds in `kinds.ts` and plain hex
+  colours; nothing about templates is in the format, and no key was added to
+  it.
+- **Words go through `t()` when a template is built**, so it lands in the
+  reader's language, and from then on they are document content: switching the
+  language later does not rewrite a drawing. The welcome drawing
+  (`starter.ts`) now does the same. Its ids, its 14 shapes and 21 items and
+  its single page are unchanged, because rigs on main and on open branches
+  name them.
+- **Fresh ids, fixed coordinates.** Every insert mints new ids (`uid`); the
+  layout is constant. Connectors are glued at both ends with the fallback point
+  on the shape, so connector routing stays derived.
+- **Where it goes, as one undo step.** On an empty page, on that page, at the
+  template's own coordinates; on any other page, a new page named after the
+  template ("Kanban board", then "Kanban board 2"), so nothing drawn moves or is
+  covered. The view then fits it (on a phone, as a drawing opens there).
+- **Entry points:** More › Templates…, a card on an empty page of an editable
+  drawing (it lets clicks through to the paper but for its button), and
+  `window.bento.templates.{open, insert}`. **No key is bound**: the letters
+  and chords free on main are spoken for on `claude/draw-commands`, so the
+  command registry should list it as a palette and menu entry (`templates`,
+  group `file`) when the two meet.
+- **The editor rig's two-letter sections.** Section AD is the first after Z.
+  `section()` keys on the letters before the full stop, and `DRAW_SECTIONS`
+  names two-letter sections after a comma (`DRAW_SECTIONS=JL,AD`).
+
+Guarded by `scripts/test-draw-templates.ts` and section AD of
+## 2026-12-21 — bento/draw: reading Excalidraw drawings
+
+Provisional (recommended). `draw/src/io/excalidraw.ts` follows the draw.io
+reader's rules (built from empty, nothing fetched, refused whole past a limit,
+losses listed, one undo step). What it settles beyond them:
+
+- **Where it lands.** A `.excalidraw` file is a new page beside the open ones,
+  as a draw.io file is. A `.excalidrawlib` library and Excalidraw's clipboard
+  JSON (`{"type":"excalidraw/clipboard"}`, what excalidraw.com copies) land on
+  the OPEN page, centred in the view and selected: a library item is a stencil
+  and a paste is a paste. A library's items sit side by side in one row.
+- **Only hex colours and `transparent`** come in (`#rgb`, `#rrggbb`,
+  `#rrggbbaa`, then svg.ts `safeColor` as well). A named colour or anything
+  else is the default, and counted.
+- **Ends.** A bound arrow end is glued (`el`) and keeps its drawn point as the
+  fallback. Excalidraw's `focus`/`gap` are left to the router. A `fixedPoint`
+  pins the end only on an elbow or a binding whose `mode` is `inside`: within
+  0.02 of a side's middle it is that `side`, else `at`. Excalidraw since its
+  2025 binding rework stores a `fixedPoint` on EVERY binding, and for the
+  default `orbit` mode it is only the point the line aims at (often the
+  shape's middle), so it is not kept: the router finds the outline.
+  Elbow corners are NOT kept as waypoints (both apps derive them); a curved
+  or straight line's middle points are.
+- **The look is not a loss worth a dialog.** Nearly every Excalidraw drawing
+  is hand-drawn in a hand-drawn font, so losing only that (font, roughness,
+  hatching) is said in the toast. Anything else opens the list, which then
+  names everything.
+- **Entry points.** More ▸ "Import from Excalidraw…" (no key), the paste
+  handler in main.ts (Excalidraw JSON before canvas.pasteText), and
+  `window.bento.importExcalidraw(blob, name)`. A drop of a `.excalidraw` file
+  should call that once a drop handler lands on main (two open branches add
+  one); none exists on main today. The command registry (#1224) should take
+  the menu entry as a command; it needs no key.
+
+Guarded by `scripts/test-draw-excalidraw.ts` and section AB of
+## 2026-12-21 — bento/draw: presenting a drawing
+
+
+- **The steps are computed, never stored.** A page with frames gives its
+  frames, one without gives itself whole, an empty page nothing; pages keep
+  their order. Frames are read in rows from the top, then left to right: a
+  frame joins a row when its top is above the middle of the row's shortest
+  frame so far, ties go by position and then id, never by storage order, so
+  every reader and every replica of a shared drawing sees the same talk
+  (`draw/src/presentplan.ts`). An explicit order, if one is ever wanted, is a
+  later additive field on a frame (`order`), read before position; nothing
+  writes one today.
+- **Presenting is the canvas through a camera**, never a second renderer: a
+  step looks exactly as the board does. A layer over the canvas takes every
+  pointer, wheel, key, clipboard and drop event while it is up, so the
+  drawing cannot be edited and undo does not move. Leaving puts back the
+  page, camera and selection exactly; the reader's kept view is not touched
+  by the talk.
+- **The camera always arrives.** Moves are a local requestAnimationFrame
+  tween (not the kernel's anim.ts), and their end is also set by a timer,
+  on visibilitychange and on any next move, because a hidden tab runs no
+  frames. Reduced motion, and a step on another page, cut.
+- **Keys.** F5 presents from the open page's first step (amended below)
+  and Shift+F5 from the frame in view; Ctrl/⌘+Enter starts and ends it where F5 is the hardware's.
+  None of the three is taken in `draw/src/commands.ts` on
+  `claude/draw-commands`; when that registry lands they become one command
+  there. While presenting, L is the laser and F fullscreen, inside the layer
+  only, so they do not collide with the editor's L (connector) and F (frame).
+- **The laser is screen space and session state**: a dot and a fading trail
+  over the screen, never in the world, the drawing or a save.
+
+Guarded by `scripts/test-draw-present.ts` and section AA of
+
+## 2026-12-21 — bento/draw: F5 presents from the open page
+
+Provisional (recommended). Amends the "Keys" bullet of "presenting a drawing" above.
+
+- **F5 starts at the first step of the page that is open**, not at the
+  drawing's first step: on page three of a long drawing, F5 picks the talk up
+  there. On an empty page it starts at the next page that has a step, else
+  the first step there is (`stepOfPage` in `draw/src/presentplan.ts`).
+  Shift+F5 is unchanged (the frame in view). Ctrl/⌘+Enter, the bar's Present
+  button and More's "Present (F5)" do what F5 does. `bento.present()` keeps
+  its numeric default (step 0) for scripts; `'page'` asks for the F5 start.
+  A command registry taking over F5 must keep this.
+
+Guarded by `scripts/test-draw-present.ts` (PAGE) and section AA of
+## 2026-12-21 — bento/draw: Find and the minimap
+
+- **Keys.** Find is `Mod+F`, taken only while the canvas or the find bar has
+  the focus (anywhere else it stays the browser's). The minimap is
+  `Alt+Shift+M`, matched by `KeyboardEvent.code` (`KeyM`) because Alt changes
+  the character on a Mac. Plain `M` is the ink branch's highlighter, every
+  `Shift+letter` reaches a tool key, and `Mod+Shift+M` is the browser's (a
+  profile switcher in Chrome, responsive mode in Firefox). Both are wired in
+  `draw/src/main.ts`'s window keydown in a few lines, ready to move into the
+  command registry (`draw/src/commands.ts`, PR #1224) as `find` (`Mod+F`,
+  scope: canvas or bar) and `minimap` (`Alt+Shift+M`).
+- **Viewer state, never the file.** The minimap's shown/hidden is kept in
+  localStorage (`bento-draw-minimap`, through kernel storage.ts), and it
+  starts HIDDEN on every screen until the viewer shows it (a first-time
+  audit found it covering the welcome drawing at 1024 px). Find's query,
+  matches and rings are not kept.
+- **Searching is not editing.** Find selects, switches the page and moves the
+  camera; none of it is an undo step or a revision. Matching is a plain
+  substring after folding (lower case, NFKD, combining marks dropped, white
+  space runs as one space); never a regular expression.
+- **The camera Find gives a match** (`navigate.ts findCamera`): untouched if
+  the match is in view at a readable zoom; zoomed out to fit one too large;
+  zoomed in to 0.8 (never further, never past 1.5) for a small one seen from
+  far out; otherwise only panned. A glide keeps the match on screen.
+- **Document colours on the map** pass `safeColor()` (items) or a strict hex
+  (paper) and are drawn on a `<canvas>`; none is ever written to a style.
+  The map's own colours are chrome: CSS variables on `.d-map`
+  (`--map-paper`, `--map-ink`, `--map-frame`, `--map-view`), dark in the
+  dark theme.
+- **What the map fills** (`navigate.ts mapMark`): only a kind this build
+  knows with a usable fill is a block; anything else (a kind from a newer
+  build, freehand ink, a picture, an unfilled shape) is a faint outline of
+  its bounds. A new kind needs no minimap change to look sane.
+
+Guarded by `scripts/test-draw-navigate.ts` and section AC of
+## 2026-12-21 — bento/draw: style presets, fill styles and the Sketch look
+
+**Provisional until bento/draw's first release, frozen after it.**
+
+- **Two additive item keys, no version bump.** `fillStyle`: `'none' | 'semi' |
+  'solid' | 'hatch'` (absent, or any other value = painted as `fill` says, as
+  before). `look`: `'sketch'` (absent, or any other value = clean). Edges take
+  `look` and ignore `fillStyle`. An older build keeps both keys (parseDoc
+  keeps unknown keys) and draws the shape clean and filled as `fill` says,
+  which reads as the same diagram. `solid` and `semi` on a shape whose fill is
+  none paint the shapes' grey; `hatch` draws lines in the line colour over the
+  fill colour. `fillStyle: 'none'` makes a shape hollow for hit testing too,
+  like `fill: 'none'` (kinds.ts `filled`).
+- **Sizes S/M/L/XL are not a key.** A preset writes the existing `sw` and
+  `size` together, scaled from the kind's defaults (S ×2/3 line, ×6/7 words;
+  L ×2, ×9/7; XL ×10/3, ×12/7; lines to 0.5 px, words to 1 px). M removes
+  both. "Which size" is worked out by comparison (`presets.ts sizeOf`). A
+  later Format panel or command should call `applySize`, not invent a key.
+- **The Sketch look is our own and generic.** No handwriting font (labels keep
+  FONT), nothing taken from other whiteboard tools' roughness or stroke
+  algorithms or palettes. `draw/src/sketch.ts`: flatten the kind's own path
+  (cubics in 8 steps, arcs by repeated halving of the end directions), a
+  point every 120 px along long sides, every point moved by a seeded integer
+  generator (mulberry32 seeded by FNV-1a of the item id), joined by bowed
+  cubics, drawn twice (second pass seed `^ 0x9e3779b9`, 0.6× width). Only
+  + - * / and sqrt: no trig, no hypot, no Math.random; two decimals. This is
+  FORMAT like the router: changing it redraws every sketched drawing, so the
+  golden string in `scripts/test-draw-svg.ts` holds it. Geometry, connectors
+  and hit testing never see the wobble.
+- **svg.ts writes one url(), for a hatch, and nothing else.** The rule "no
+  url() in the output" becomes: `fill="url(#bdh…)"` only, naming a
+  `<pattern>` written in the same markup, id = `bdh` + base-36 hash of the
+  item id + both colours after safeColor() spelled in `[a-z0-9_]`. What the
+  pattern draws is a function of its id, so duplicate ids (two exports on one
+  page) are harmless. The strict checker in `scripts/test-draw-svg.ts` allows
+  exactly this and still rejects any other url(), id or pattern transform.
+- **The new-shape style is the viewer's**, in localStorage
+  `bento-draw-new-style` (`{ size, fill, sketch }`), for every drawing, never
+  in a file. A choice on a selection also becomes it (one undo step for the
+  selection). With a place or connector tool in hand and nothing selected,
+  the floating bar shows only these controls. No keyboard key was taken.
+- **For the Format panel (#1139):** `stylebar.ts presetControls(items, mine,
+  { restyle, remember })` returns one group to append wherever the
+  selection's style lives.
+
+Guarded by `scripts/test-draw-svg.ts` (style presets section) and section AE
+of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: the fill colour wins over a solid or half fill style
+
+Amends the style-presets entry just above (still provisional, before bento/draw's
+first release), after review found the "No fill" swatch did nothing to a shape
+with a fill style, and a size wiped a hand-given line off free text.
+
+- **The fill colour wins.** `fillStyle: 'solid' | 'semi'` with a fill colour of
+  none or transparent paints NOTHING and is hit as hollow (svg.ts `paintOf`,
+  kinds.ts `filled`). It no longer paints the shapes' grey. `hatch` still draws
+  its lines with no colour behind them; `fillStyle: 'none'` is still hollow.
+- **The UI writes "none" as `fill: 'none'`**, the key every build reads, not
+  `fillStyle: 'none'` (presets.ts `applyFillStyle`). So an older build draws it
+  hollow too (before, it drew such shapes filled), and choosing a colour
+  swatch after it fills the shape again. A file that says `fillStyle: 'none'`
+  is still read as hollow.
+- **Choosing semi, solid or hatch on a shape with no fill colour** removes its
+  `fill` (the kind's colour comes back; the shapes' grey for a kind with none),
+  so the choice is visible.
+- **Sizes leave a lineless kind's line alone.** Sticky notes and free text have
+  sw 0 by default; S/M/L/XL scale only their label and keep any `sw` the owner
+  set (`presets.ts applySize`/`sizeOf`).
+
+Guarded by `scripts/test-draw-svg.ts` (style presets section) and section AE of
+## 2026-12-21 — bento/draw: review comments are a doc-level map, one entry per message
+
+Provisional until bento/draw's first release (recommended). Guarded by
+`scripts/test-draw-comments.ts` and section AG of
+
+- **Shape.** `doc.comments` is a map keyed by comment id. An entry is
+  `{ id, author, at, text }` (the suite's field names: slides' `Comment`,
+  spaces' `CommentEntry`; `at` is an ISO time, `text` and `author` plain
+  text). A THREAD also has `page`, `x`, `y` (page coordinates), optionally
+  `el` (the item it is about) and `resolved`. A REPLY is its own entry with
+  `parent` (the thread's id) and nothing else of the thread's. Additive: an
+  older build keeps the map as an unknown key; a key this build does not know
+  is kept on an entry.
+- **Why a map and separate replies.** It is built for per-key merging: when
+  draw syncs, `comments` should be in `DOC_MAPS` (each entry one value), so
+  two people commenting, two replies at once, or a resolve racing a reply all
+  land. bento/type had to keep `comments` one register because a shipped build
+  already synced it that way (2026-10-15); draw has shipped nothing, so it can
+  start per key. **The draw sync branch's `DRAW_FIELDS` (`docclass.ts`) must
+  class `comments`** (content: it travels with the drawing and to readers, as
+  type's do) **and list it in `DOC_MAPS`**; tsc forces the first on merge.
+- **Anchor.** The pin rides on `el` while that item exists on the thread's
+  page (a shape's top right corner by its bounds, a connector's label point)
+  and otherwise sits at `x`, `y`. The store moves `x`, `y` to where the item
+  last was whenever an item leaves (a delete, or the undo of its add) and
+  keeps `el`, so undoing the delete puts the pin back on it. A thread on a
+  deleted page is listed and keeps its words. A remote delete (later, sync)
+  leaves the point the thread was written at or last settled to.
+- **Bounds, from a hostile file.** 2,000 entries (the first in file order), 4,000
+  characters of text, 80 of name (one line), ids `^[A-Za-z][A-Za-z0-9_-]{0,63}$`
+  (so `__proto__` can never be a key). Dropped and cut entries are reported as
+  repairs. A reply whose thread is missing is kept and not listed.
+- **One order.** Threads by page (page order; none last), then `at`, then id,
+  compared as code units (never localeCompare); replies by `at`, then id. Pin
+  numbers are per page in that order, and a resolved thread keeps its number.
+- **Undo.** Adding, replying, resolving, reopening and deleting are each one
+  undo step (`Store.changeComments`), as in slides. A step records only the
+  entries it changed.
+- **Never the drawing.** svg.ts never reads the map, so a comment is not in the
+  canvas markup, an SVG export or the still. Pins are chrome over the canvas,
+  hidden in present mode (`body.dp-on`) and print.
+- **The name is the reader's.** Asked once and kept by the browser under
+  `bento-author`, the key slides uses, never taken from the network. A claim,
+  not an identity.
+- **Keys.** Alt+Shift+C comments on the selection, or turns on the Comment tool
+  when nothing is selected (C stays the connector; draw-commands' registry
+  does not bind Alt+Shift+C; it was Shift+C until
+  the keyboard-connect branch, #1332, turned out to use that to connect from
+  the selection). In the tool, a click places the comment on the shape
+  under it or at the point, and Enter places it in the middle of the view.
+
+## 2026-12-21 — bento/draw: how a drawing is written for draw.io
+
+`draw/src/io/drawio-out.ts` writes every page into one plain (uncompressed)
+`.drawio` file; More › "Export for draw.io" and `bento.exportDrawio()`.
+
+- **Labels go out as plain text with `html=0`**, so draw.io never reads one as
+  markup. Every attribute is escaped totally (the five, and line feed, return
+  and tab as character references); what XML 1.0 cannot hold is left out.
+  The price: draw.io does not wrap a non-HTML label, so long labels run wide
+  there. Escaping into an HTML label instead was not taken.
+- **Style strings carry only numbers, checked colours (`#rgb`, `#rrggbb`,
+  `none`) and fixed words.** A colour that is not one is written as the
+  kind's own. Cell ids are the item's own when they are plain words, else
+  fresh; `0` and `1` are draw.io's.
+- **`bentoKind=<kind>` in a cell's style names a kind draw.io has no shape
+  for** (sticky, frame, umlclass, entity, usecase, the network pictures), and
+  is written only for those. The importer takes it back only when the shape
+  is still the one the exporter writes for that kind (`DRAWIO_KINDS[k].back`),
+  so a shape changed in draw.io is read as what it became. A kind this build
+  does not know is written as a rectangle with its name as the hint, for a
+  newer reader. Other importers and exporters should keep this key and rule.
+- **An edge's own label position is the geometry's `x` (-1…1)**, both ways.
+- **Frames are not draw.io containers.** A frame is written as a rounded
+  rectangle with its title above it, and its members stay top-level cells:
+  membership is computed from positions here (2026-11-30), and nesting would
+  make draw.io move them differently.
+- **Connectors are draw.io's to route.** Elbow is `orthogonalEdgeStyle`,
+  straight `edgeStyle=none`, curve `orthogonalEdgeStyle;curved=1`; ends,
+  side and point pins (`exitX/exitY`, `entryX/entryY`), waypoints and the
+  stored fallback points are written, never the drawn path.
+
+Guarded by `scripts/test-draw-drawio-out.ts` (the export read back by the
+importer) and section AH of `scripts/test-draw-editor-browser.mjs`.
+## 2026-12-21 — bento/draw: how a Visio file is read
+
+`draw/src/io/vsdx.ts` reads a `.vsdx` (More › "Import from Visio…",
+`bento.importVsdx(blob)`) under the importer rules of 2026-11-30, and adds:
+
+- **A ZIP reader of our own, `draw/src/io/zip.ts`, no dependency.** Only the
+  central directory is believed; entries are looked up by name (lower case,
+  first of two with one name wins) and never extracted, so a name that climbs
+  out of the archive is only a name. Stored and deflated entries only;
+  encrypted, ZIP64 and multi-disk archives are refused. Inflating is the
+  browser's `DecompressionStream('deflate-raw')`, fed 4 KB at a time.
+- **Budgets, all refusing the file whole:** 32 MB file, 5,000 entries, 16 MB
+  per part read, 64 MB inflated in all (charged as it inflates), an entry
+  that claims more than 1,032 times its compressed size is refused before a
+  byte is inflated and one that gives more than it claimed is stopped there;
+  200 pages, 2,000 masters, 50,000 shapes, groups 16 deep. Any other importer
+  of an Office (OPC) file should use the same reader and limits.
+- **Geometry:** 96 px to the inch, y flipped against the page height, Visio's
+  counter-clockwise radians made clockwise degrees about the box centre;
+  groups are flattened (children placed through the group's pin, local pin
+  and turn) and listed, except a group dropped from a master the kind table
+  knows (a stencil's server or class is a group of parts), which is one shape
+  of that kind with its parts' words; a drawing scale is undone so a page
+  reads on paper (PageHeight, like the pins, is in drawing units).
+- **Kinds come from the master's NameU** (a fixed table, Visio's ".12"
+  suffix dropped); an unknown one is a rectangle and listed by name, a shape
+  with no master and an Ellipse row an ellipse, words with no outline text.
+- **Colours only as `#rrggbb`.** Palette indexes, theme formulas and anything
+  else give the kind's own colour, listed. Line weights and type sizes are
+  paper sizes.
+- **Glue only from `<Connect>`:** BeginX/EndX of a 1-D shape to a 2-D shape
+  on the same page; `Connections.Xn` becomes a side or a point pin, `PinX`
+  the outline. A connector's drawn path is not read: ours is derived.
+
+Guarded by `scripts/test-draw-vsdx.ts` (fixtures built by
+`scripts/lib/draw-vsdx-fixture.mjs`) and section AI of
+## 2026-12-21 — bento/draw: the shape library
+
+
+- **A doc-level key, additive.** `library: { <id>: { name, items, created? } }`
+  (`draw/src/libformat.ts`). An older build keeps it as an unknown key and
+  never shows it. It is content, like the pages: saved with the file, replaced
+  by Replace from JSON, never part of the file's identity (`keepIdentity` does
+  not touch it). An emptied library removes the key.
+- **Items are page items**, normalised so the top left of what they draw is
+  (0, 0), connectors glued only among themselves (an end glued outside the
+  entry is a free point). Inserting is model.ts `duplicateItems` from a scratch
+  page: fresh ids, glue kept among the copies, one `store.change`, so one undo
+  step; frames go in behind everything that is not a frame.
+- **Cleaned by THE page loop.** parseDoc hands an entry's items to
+  `cleanItemList`, which runs parseDoc itself on a one-page drawing, so every
+  rule a page item obeys (today's, and any later hook added to that loop, such
+  as images' or ink's) holds for library items with no second copy to keep in
+  step. On top: at most 500 entries, 2,000 items an entry, 20,000 in all (an
+  entry past a limit is dropped whole), a one-line plain-text name of at most
+  120 characters, and a key matching `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`
+  (anything else, `__proto__` included, is re-keyed `lib-r<i>`).
+- **A library edit is not an undo step.** `Store.changeMeta` marks the drawing
+  unsaved and announces 'doc' (autosave hears it) with nothing to repaint;
+  undo never moves the library. The panel offers its own Undo for a delete.
+- **"My library" is the reader's**, in localStorage (`bento-draw-library`,
+  `{ v: 1, entries }` of the same shape), read through the same cleaning: on
+  file:// every local file shares that origin. It never enters a file unless
+  the reader moves an item to the drawing's shelf.
+- **Keys: Alt+L opens and closes the panel, Alt+Shift+L adds the selection**,
+  matched by `KeyboardEvent.code` so a Mac's Option layer (which types ¬)
+  still works. Free on claude/draw-commands (Mod+Shift+L is lock) and on the
+  open draw branches (Shift+L is Tidy up and checks Alt). When the command
+  registry lands, both move into it as they are.
+- **Thumbnails are svg.ts markup in an `<img>`** (a `data:` URL), never put
+  into the DOM as markup; names are set with textContent only.
+- **Not yet decided: live collaboration.** Under the sync engine the library
+  would be one register per entry (a map, which this shape already is); a
+  whole-key register would lose concurrent adds. To settle when draw-sync
+  lands. Pictures (draw-images) inside library items would need their assets
+  kept while a library item refers to them.
+
+Guarded by `scripts/test-draw-library.ts` and section AJ of
+## 2026-12-21 — bento/draw: dot votes, the workshop timer and Cluster by colour
+
+**Context.** `claude/draw-workshop` adds Miro-style facilitation to bento/draw
+(`draw/src/workshop.ts`, `votes.ts`, `workshopui.ts`). One part is a format
+addition and two parts are choices a parallel branch could contradict.
+
+- **Format: `votes` on an item, a map of voter id → whole number of dots.**
+  `{ "kind": "sticky", ..., "votes": { "v3k9x0a1b2c": 2 } }`. Additive: no
+  version bump, an older build keeps the key and does not draw it. Never a
+  stored total, never a list: one key per voter, so two people voting on one
+  note at once write different keys. Under sync that only merges if the engine
+  treats `votes` as a PER-KEY item map; today `shape()` takes per-key maps at
+  the document level only, so the draw sync binding (claude/draw-sync,
+  `DRAW_SHAPE`) must list `votes` as an item-level map before the first
+  shared file, or two simultaneous votes on one note keep one. Until then a
+  vote is an ordinary last-writer-wins register like `fill`.
+- **Reading is strict, writing is clean, loading touches nothing.** Only ids
+  matching `^[A-Za-z0-9_-]{1,40}$` (not `__proto__`, `constructor`,
+  `prototype`) with whole counts 1..20 count; the first 500 voters by id are
+  summed. Casting a vote rewrites that one item's map cleaned and sorted by
+  id; parseDoc does not rewrite it. svg.ts draws the badge from the cleaned
+  total only (numbers, no ids), and an SVG export carries badges only when the
+  reader turns them on (`PageSvgOpts.votes`, default off; the file preview
+  never).
+- **The voter id** is `uid('v')`, random, kept in localStorage under
+  `bento-draw:voter` (per tab when storage is refused). It identifies a
+  browser, not a person, and is never shown.
+- **A copy carries no votes.** `model.ts duplicateItems` (and so paste) drops
+  `votes`: dots were given to the original.
+- **Not in the file: the vote session and the timer.** How many dots a vote
+  gives, whether a vote is open, and the timer are the reader's, per tab, until
+  a sync session exists to hold them; then they belong in the session's
+  awareness/room state, not in the document.
+- **Keys:** Shift+D starts or ends the dot vote, Shift+T opens the timer.
+  Neither is used by claude/draw-commands (V H R O D N T F C A L P M X E W,
+  Shift+V/E/W, Mod+..., Alt+Shift+H/T/V). They are handled on the canvas
+  root today; they move into the command registry as `vote` / `timer`.
+- **Voting is a canvas tool, `{ t: 'vote' }`.** It draws no handles and an
+  empty-paper drag pans; workshopui.ts takes clicks on shapes in the capture
+  phase. Any other tool, or Escape, leaves the vote.
+- **Cluster by colour is deterministic:** palette colours first in palette
+  order, other fills by value; notes in reading order (bands of 40 px, then x,
+  then id); one grid per colour (ceil(sqrt n) columns of the widest note, 16 px
+  gaps), grids 64 px apart from the notes' top-left corner snapped to 8 px;
+  the whole row moves down, never sideways, until it covers no shape that is
+  not moving (frames excepted); optional frames named after the colour, put
+  behind everything. Locked notes stay. One undo step.
+
+## 2026-12-21 — bento/draw: a vote writes only its own entry; a dot is a click (amends the entry above)
+
+**Context.** Adversarial review of `claude/draw-workshop` before its PR.
+
+- **Supersedes "casting a vote rewrites that one item's map cleaned".** A vote
+  or take-back now writes ONLY the caster's own key in `votes`; every other
+  key is kept exactly as the file has it, including entries this build does
+  not count (an id outside `^[A-Za-z0-9_-]{1,40}$`, a count over 20, a
+  non-number a newer build might store) and voters past the 500 summed for
+  the badge. Rewriting the whole map cleaned silently deleted a colleague's or
+  a newer build's data the first time anyone voted on that note, which breaks
+  format additivity (PLATFORM.md); it is also the per-key write a sync merge
+  needs. Keys stay sorted; only `__proto__`/`constructor`/`prototype` keys are
+  dropped (no build writes them). A voter's own budget reads their own entry
+  directly (`votesBy`), so it is never hidden by the 500-voter cap.
+- **A dot is a click, not a press.** While voting, a press on a shape goes on
+  to the canvas as a pan; the dot is cast on release only if one pointer went
+  down and it travelled at most 6 screen px. A drag over a board of notes
+  pans and a pinch zooms, neither casts a dot (before, the press itself
+  voted, so a pinch over notes spent two dots and a drag could not pan).
+- **Cluster lays notes out by their turned bounds** (`shapeBounds`), so a
+  turned note never overlaps its neighbour; unturned layouts are unchanged.
+## 2026-12-21 — bento/draw: keys for connecting by keyboard (Shift+C, I)
+
+- **Shift+C starts "connect from here"; I says the selection's connections.**
+  Both were free on main and in the command list of `claude/draw-commands`
+  (#1224), where C, A and L are the connector tool and Shift on a letter is a
+  different chord. In the mode, Tab/Shift+Tab, the arrows, Enter, Shift+Enter
+  and Escape belong to the mode; Ctrl, Cmd or Alt with any key ends it and
+  runs as usual (undo, save); any other key is swallowed, so Delete cannot
+  remove the shape being connected from. Alt+arrow and Ctrl/Cmd+arrow
+  (quick-connect, #1193) stay theirs.
+- **The order is a pure function of the page** (`draw/src/keylink.ts`, held
+  by `scripts/test-draw-keylink.ts`): shapes not yet joined, then joined, then
+  frames; nearest middle; ties by id. Arrows take the nearest middle that way,
+  a step across costing twice a step along. Free text is never a target,
+  matching the pointer. No format change: the connector is the same glued
+  elbow edge a pointer makes.
+- **Enter selects the shape connected to, not the new connector**, so a chain
+  is built with Shift+C, Enter, Shift+C, Enter. The announcement says what
+  was made; the new selection is not announced over it.
+
+Guarded by section AL of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw integration (throwaway branch): how the in-flight branches compose
+
+Provisional, recorded on `claude/draw-integration` only so the branches can settle it.
+
+- **One key list.** Every feature's chord is a command in `commands.ts` (or a
+  command a feature module hands to `wireCommands({ extra })`): ink's P/M/X/
+  Shift+V, Auto-layout's Shift+L, Present's F5/Mod+Enter/Shift+F5, Find's
+  Mod+F, the minimap's Alt+Shift+M, the library's Alt+L/Alt+Shift+L, the dot
+  vote's Shift+D, the timer's Shift+T, keyboard connecting's Shift+C and I, the
+  comment's Shift+C. Keys that depend on a mode stay with their mode
+  (quick-connect's Mod/Alt+arrow, the mind map's Tab/Enter, the vote and
+  link modes' Enter/Escape), listed on the sheet as GESTURES where shown.
+- **Shift+C is chosen by two branches** (draw-comments, draw-keyboard-connect).
+  Here: with one connectable shape selected it connects; otherwise it starts a
+  comment. One of the two branches should take another key.
+- **`comments` syncs per comment id** (DOC_MAPS) and `library` as one content
+  value; test-draw-sync's frozen lists name both.
+- **`shapeMarkup`'s third argument** was given two meanings (images: the asset
+  lookup; workshop: options). Here a function is the lookup and an object the
+  options; the two branches should agree on one signature.
+
+## 2026-12-21 — bento/draw: Change shape (a kind swapped in place)
+
+Context: an audit found no way to turn a rectangle into a diamond ("Approved?")
+without redrawing it and its connectors; Lucidchart, draw.io and Miro all
+have it. Stacked on the command registry (#1224) and arrange (#1225).
+
+- **Only `kind` changes.** Id, box, `rot`, text, every style key, `group`,
+  and every key this build does not know are kept byte for byte. Nothing is
+  dropped for the old kind: an item stores only what differs from its kind,
+  so what it left unsaid now reads the new kind's defaults (a sticky's yellow
+  becomes the rectangle's fill unless `fill` was set). No format change, no
+  version bump: an older build reads the new kind as it reads any kind it
+  knows, or draws an unknown one as a rectangle and keeps it.
+- **Connectors stay derived.** A glued end keeps its `el`, `side` and `at`;
+  the router meets the new outline (a side-pinned end leaves by the same side,
+  from the new kind's side point; an outline-riding end meets the new
+  hull/outline). Nothing about a connector is written by a swap.
+- **Which kinds, both ways** (`draw/src/swap.ts`): a built-in kind with a
+  palette `set`, minus `NO_SWAP` (`frame`, `ink`, `image`). A kind this build
+  does not know is a newer build's and may not be a box: never changed. **A
+  kind added later that has no box outline must have no `set` or be named in
+  `NO_SWAP`.** Connectors are never candidates. Locked candidates are left and
+  counted (the person is told); a read-only drawing offers nothing. A shape
+  with no `text` does not become `text` (free text is only its words; the
+  editor never leaves an empty one behind): it is left and counted too.
+- **Commands, no new key:** `change-shape` ("Change shape…", palette and the
+  top row of the submenu: opens the searchable kind picker,
+  `draw/src/kindpicker.ts`) and `shape-<kind>` for every target (menu-only:
+  the right-click menu's Change shape › group › kind, with the kind's outline
+  as the row icon via the new optional `Command.icon` / `CtxRow.icon`).
+  `MenuRow.ids` may now nest submenus. One undo step per pick
+  (`store.change`). No chord was taken; the registry's keys are unchanged.
+
+Guarded by `scripts/test-draw-swap.ts` and section AM of
+`scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: drag out to create (a kind picker where an arrow is let go)
+
+Provisional (recommended). Follows the two quick-connect entries above.
+
+- **An arrow pulled onto empty paper asks what to add.** Let go there and a
+  picker opens at the drop point (`draw/src/droppicker.ts`); nothing is added
+  or recorded until a kind is chosen, and Escape, `Ctrl`/`Cmd`+Z or a press
+  elsewhere cancels with no change. Choosing adds the shape and its connector
+  as ONE undo step, through `Canvas.quickAdd` with a kind. A plain press on
+  an arrow, and `Ctrl`/`Cmd`+arrow, still add the same-kind copy at once,
+  with no picker. A drop on or by the source (where quick-connect falls back
+  to its placing rules) opens no picker either.
+- **What it offers is a pure rule** (`draw/src/drop.ts`): the source's kind
+  first (a kind this build does not know included, copied as it is and named
+  "Same as this shape", its name never put in the DOM), then the viewer's
+  last choices newest first, then rect, decision, terminator, ellipse, sticky,
+  data, document, round; eight at most, each once. **Never a frame and never
+  free text**: a connector is never glued to free text (`Canvas.endAt`), and
+  free text left empty removes itself, leaving a connector to nothing. Free
+  text was in the brief for this feature and was left out for that reason.
+- **The chosen shape.** The source's own kind is a quick copy (size and look,
+  never words, turn or lock). Another kind takes its kind's default size and
+  carries NOTHING from the source (no fill, stroke or unknown keys), as the
+  shapes menu would place it. Centred on the drop point, snapped; pushed
+  straight out of the source's margin (`QUICK_CLEAR / 2`) when it would come
+  closer. Joined from the arrow's side to its side facing the source, elbow,
+  no route stored. No format change: the file gets an ordinary shape and an
+  ordinary connector.
+- **Recent kinds are the viewer's**: `localStorage['bento-draw-recent-kinds']`,
+  one list for every drawing, at most four, through the kernel's `lsGet` /
+  `lsSet` (never throws), and read as untrusted (only kinds this build offers
+  survive). Never in the file.
+- **Keys.** None new on the canvas or the window. Inside the open picker the
+  arrows, Home/End, Tab, Enter/Space, Escape and the digits 1 to 8 are the
+  picker's: it stops their propagation, so a command registry's app-scope
+  `1`/`2` (fit) and plain arrows (nudge) never see them. `Ctrl`/`Cmd`+S is let
+  through (it still saves). A registry taking over the canvas's keys must not
+  take keys from a focused `.d-pick`. `Ctrl`/`Cmd`+X and +V are default-
+  prevented there, so the window's cut and paste never edit the drawing under
+  the open picker, and `Alt`/`Ctrl`/`Cmd`+Left/Right are default-prevented as
+  the window's guard does for the canvas (it never sees a key stopped there).
+
+Guarded by `scripts/test-draw-drop.ts` and section AN of
+`scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-22 — bento/draw: a picture carries the drawing only when asked
+
+Decided by the repo owner. Replaces the "on by default" of the entry "a
+picture carries the drawing it shows" (2026-12-21); where the drawing goes in
+the file and how it is read back are unchanged.
+
+- **Off for every route.** An exported or copied picture holds the editable
+  drawing only when the person ticks "Include the editable drawing" in the
+  export dialog, or a script passes `embed: true` to `bento.exportPng()`. No
+  menu export, copy, palette command or script default does it. A new route
+  must not either: `embed` is an argument whose absence means no.
+- **Why.** A picture is shared as a picture. With the drawing inside, whoever
+  gets it can read text hidden behind a shape and any key kept on the items.
+- **Never remembered**, not even for the same drawing: the box is clear each
+  time the dialog opens, and an `embed` left in `bento-draw-export` by an
+  earlier build is ignored. One click costs less than one accidental share.
+- **The dialog makes SVG too**, so an SVG can still carry the drawing on
+  purpose; the menu's "Export page as SVG" is the quick, plain one.
+- **An SVG is not a flattened picture.** With or without the drawing its words
+  are text elements, including those behind other shapes. The dialog says so.
+  Only a PNG without the drawing hides what it does not show.
+- **Pictures that do carry a drawing still open**, whoever made them.
+
+Guarded by section V of `scripts/test-draw-editor-browser.mjs`: every route,
+and pictures from the build before this one.
+
+## 2026-12-24 — bento/draw: `collab.on` is the one sharing switch
+
+Follows "Saving is not sharing" (2026-12-22, kernel). draw kept a flag of its own beside the kernel's switch, for a time when
+credentials were minted switched on. The kernel now also switches a drawing on when another tab of this browser shares it; the
+flag did not follow, so such a tab stayed offline and saved a file that was switched off again.
+
+- `draw/src/live.ts` reads `sharingOn(store)` and keeps nothing beside it. Start sharing tells the other tabs (`tellTabs`),
+  and a drawing the kernel switches on joins.
+- draw leaves `stateBeforeSharing` out: an unshared drawing's file never held the sync state, and that state holds deleted text.
+
+Guarded by section Xd of `scripts/test-draw-editor-browser.mjs`.
+
 ## 2026-12-21 — bento/form: the Results filter is view state; charts are app-local
 
 - **Owner: bento/form.** The Results filter (date range, one answer, include test responses) lives in the

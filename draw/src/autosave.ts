@@ -22,9 +22,10 @@ const DEBOUNCE_MS = 2500
 const VERSION_EVERY_MS = 5 * 60 * 1000
 
 /** What two copies of a drawing are compared by: the content, without the
- *  stamp every save and every edit moves. */
+ *  stamp every save and every edit moves, and without the live-collaboration
+ *  capability (docclass.ts), which the session writes on its own. */
 export function contentKey(doc: DrawDoc): string {
-  const { modified: _m, ...rest } = doc
+  const { modified: _m, collab: _c, ...rest } = doc
   return JSON.stringify(rest)
 }
 
@@ -52,10 +53,13 @@ export function wireAutosave(store: Store, offer: (restore: () => void, discard:
       await addVersion(store.doc)
     }
   }
-  store.on('doc', () => {
+  // a colleague's change is unsaved here too, until this copy is saved
+  const queue = (): void => {
     clearTimeout(timer)
     timer = setTimeout(() => { void write() }, DEBOUNCE_MS)
-  })
+  }
+  store.on('doc', queue)
+  store.on('remote', queue)
   void (async () => {
     const id = store.doc.docId
     if (isBodySealed()) { await clearRecovery(id); return }

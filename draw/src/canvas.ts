@@ -34,15 +34,31 @@ import {
   shapeOf, uid, unionBox,
   type Box, type Edge, type End, type Item, type Page, type Pt, type Routed, type Shape, type Side,
 } from './model.ts'
-import { kindOf, lookOf, newShape, textBoxOf } from './kinds.ts'
+import { filled, kindOf, lookOf, newShape, textBoxOf } from './kinds.ts'
 import { distToRoute, pointAlong, routeEdge } from './router.ts'
 import { anchorOf, sinCos } from './router2.ts'
 import { routerFor } from './scene.ts'
+import { expandGroups, groupMembers, wholeGroup } from './arrange.ts'
 import { Grid } from './spatial.ts'
+import { snapToGuides, type Snap } from './guides.ts'
 import { FONT, LINE_HEIGHT, edgeMarkup, itemsBounds, labelLayout, pageSvg, shapeMarkup, type Measure } from './svg.ts'
 import { t } from './i18n.ts'
+import { dropBox, linkedShapes, panToShow, quickBox, quickConnect, quickable, sideOfKey, toward, turnSide } from './quick.ts'
+import { inkTouches } from './ink.ts'
+import { InkTools, isInkTool, type InkTool } from './inktools.ts'
+import { AssetUrls } from './imagein.ts'
+import { assetRefs, captionBounds, lockAspect } from './images.ts'
+import { POINTER_FRESH_MS, freeSpot, overlaps } from './place.ts'
+import { rebaseText } from './textmerge.ts'
+import { describeEdge, describeLinks, joinedTo, linkable, linkTargets, nameAndKind, nameOf, stepTarget, wayOfKey } from './keylink.ts'
+import { DropPicker, recentKinds, rememberKind } from './droppicker.ts'
+import { dropConnect, dropEnd, kindDropBox, pickable, pickerKinds, stillThere } from './drop.ts'
 
-export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' }
+import { voterId, voteTotal } from './workshop.ts'
+
+export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string } | { t: 'edge' } | InkTool
+  /** dot voting (workshopui.ts takes the clicks on shapes; empty paper pans) */
+  | { t: 'vote' }
 
 export interface Camera { x: number; y: number; z: number }
 
@@ -51,6 +67,12 @@ export interface CanvasHooks {
   onTool(tool: Tool): void
   /** the camera moved or zoomed */
   onCamera(cam: Camera): void
+  /** a key the canvas's own state does not decide: the commands' (commands.ts).
+   *  True when it was taken. */
+  onKey?(e: KeyboardEvent): boolean
+  /** a label was committed: called inside that change, so what it does to
+   *  the page (a mind-map topic fitting its words) is the same undo step */
+  onLabel?(id: string): void
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -66,7 +88,8 @@ type Dir = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
 
 type Handle =
   | { k: 'resize'; dir: Dir; x: number; y: number }
-  | { k: 'connect'; side: Side; x: number; y: number }
+  /** `quick`: an arrow that also adds a connected copy (quick.ts) */
+  | { k: 'connect'; side: Side; x: number; y: number; quick?: string }
   | { k: 'end'; which: 'from' | 'to'; x: number; y: number }
   | { k: 'rotate'; x: number; y: number }
   /** waypoint `i` of the selected connector; `add` puts a new one there */
@@ -75,9 +98,12 @@ type Handle =
 type Drag =
   | { k: 'pan'; sx: number; sy: number; cx: number; cy: number }
   | { k: 'marquee'; a: Pt; b: Pt; add: boolean }
-  | { k: 'move'; start: Pt; ids: Set<string>; lead: Shape | null; orig: Map<string, string>; moved: boolean; picked: string | null; toggle: boolean }
+  | { k: 'move'; start: Pt; ids: Set<string>; lead: Shape | null; orig: Map<string, string>; moved: boolean; picked: string | null; toggle: boolean
+      /** for smart guides, taken when the drag starts moving: the selection's
+       *  box, and the boxes of the shapes on screen that are not moving */
+      guide?: { box: Box; others: Box[] } | null }
   | { k: 'resize'; id: string; dir: Dir; orig: Shape; start: Pt }
-  | { k: 'connect'; edge: Edge; fresh: boolean; which: 'from' | 'to'; orig: string | null }
+  | { k: 'connect'; edge: Edge; fresh: boolean; which: 'from' | 'to'; orig: string | null; quick?: { src: string; side: Side; p: Pt } }
   | { k: 'rotate'; id: string; orig: string; rot: number; a0: number }
   | { k: 'way'; id: string; i: number; add: boolean; orig: string; start: Pt; moved: boolean }
   | { k: 'place'; kind: string; p: Pt; snap: boolean }
@@ -143,6 +169,12 @@ export class Canvas {
   small = false
   /** snap moves, sizes and new shapes to the grid (Alt suspends it) */
   snap = true
+  /** the pen, the highlighter, the eraser and the lasso (inktools.ts) */
+  readonly ink: InkTools
+  /** gives a new shape or connector the viewer's style (stylebar.ts) */
+  decorate: ((it: Item) => void) | null = null
+  /** an SVG export carries the dot votes (workshop.ts); the reader's choice */
+  exportVotes = false
 
   private world: HTMLElement
   private overlay: SVGSVGElement
@@ -157,21 +189,47 @@ export class Canvas {
   private handles: Handle[] = []
   private drag: Drag | null = null
   private ghost: { edge: Edge; routed: Routed } | null = null
+  /** what the smart guides show while a move holds to them */
+  private snapped: Snap | null = null
+  /** smart guides while dragging (Alt suspends them, as it does the grid) */
+  guides = true
   private hover: string | null = null
+  /** the quick-connect arrow under the pointer: its copy is previewed */
+  private quickHover: { src: string; side: Side } | null = null
+  /** an arrow let go on empty paper: the kind picker is open (drop.ts) */
+  private drop: { src: string; side: Side; p: Pt; edge: Edge; kind: string; clear: number; picker: DropPicker | null } | null = null
+  /** a finger is the pointer: the arrows are drawn larger */
+  private coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
   private target: string | null = null
   /** the waypoint the keyboard acts on; only meaningful through `activeWay()` */
   private way: { id: string; i: number } | null = null
   /** fingers on the canvas now, by pointer id */
   private touches = new Map<number, Pt>()
-  private editing: { id: string; ta: HTMLTextAreaElement } | null = null
+  /** `base`: the label as it was when the box opened (textmerge.ts) */
+  private editing: { id: string; ta: HTMLTextAreaElement; base: string } | null = null
   private spaceDown = false
   private cullQueued = false
   private pageShown = ''
   private clip = ''
   /** id → item for the page shown; dropped whenever the model may have moved */
   private lookup: Map<string, Item> | null = null
+  /** the pictures, as blob: URLs (imagein.ts) */
+  private urls = new AssetUrls(() => this.store.doc.assets)
+  /** the markup each shape's node holds, so a move does not set it again */
+  private drawn = new WeakMap<SVGSVGElement, string>()
+  /** what Find matched on this page: each gets a ring (findbar.ts) */
+  private found: ReadonlySet<string> = new Set()
+  /** connecting by keyboard (Shift+C): from the selected shape to the cursor's */
+  private link: { from: string; to: string } | null = null
+  private linkChip: HTMLElement | null = null
+  /** a selection made by an action that says its own words: not announced */
+  private hush = false
+  /** the Enter or Escape that ended connecting: its auto-repeat is not a new
+   *  press, so holding it never opens the label editor or drops the selection */
+  private linkHeld = ''
 
   constructor(private store: Store, host: HTMLElement, private hooks: CanvasHooks) {
+    store.dropGesture = () => { if (!this.busy && !this.ink.busy) return false; this.cancelDrag(); return true }
     const root = (this.root = document.createElement('div'))
     root.className = 'd-canvas'
     root.tabIndex = 0
@@ -189,6 +247,17 @@ export class Canvas {
     this.live.setAttribute('aria-live', 'polite')
     root.append(this.world, this.overlay, this.live)
     host.append(root)
+    this.ink = new InkTools({
+      root, store,
+      zoom: () => this.cam.z,
+      toPage: (x, y) => this.toPage(x, y),
+      toScreen: (p) => this.toScreen(p),
+      query: (b) => this.grid.query(b),
+      item: (id) => this.byId().get(id),
+      routeOf: (e) => this.routeOf(e),
+      node: (id) => this.nodes.get(id),
+      select: () => this.setTool({ t: 'select' }),
+    })
 
     root.addEventListener('pointerdown', (e) => this.onDown(e))
     root.addEventListener('pointermove', (e) => this.onMove(e))
@@ -199,10 +268,20 @@ export class Canvas {
     root.addEventListener('keydown', (e) => this.onKey(e))
     root.addEventListener('keyup', (e) => { if (e.key === ' ') { this.spaceDown = false; this.setCursor() } })
     root.addEventListener('contextmenu', (e) => e.preventDefault())
+    root.addEventListener('pointerleave', () => { if (this.setQuickHover(null)) this.paintOverlay() })
+    // where the pointer last was over the canvas: what is pasted lands there (placeFor)
+    const point = (e: PointerEvent): void => { this.pointer = { x: e.clientX, y: e.clientY, t: performance.now() } }
+    root.addEventListener('pointermove', point)
+    root.addEventListener('pointerdown', point)
+    root.addEventListener('pointerleave', () => { this.pointer = null })
+    // a pointer, or focus going elsewhere, ends connecting by keyboard
+    root.addEventListener('pointerdown', () => this.endLink(false), true)
+    root.addEventListener('focusout', () => this.endLink(false))
     new ResizeObserver(() => { this.applyCamera() }).observe(root)
 
     store.on('doc', () => this.onDoc())
     store.on('view', () => this.onView())
+    store.on('remote', () => this.onRemote())
     this.rebuild()
     this.relabel()
   }
@@ -223,6 +302,24 @@ export class Canvas {
   /** The part of the page the camera shows. */
   viewBox(): Box {
     return { x: this.cam.x, y: this.cam.y, w: this.root.clientWidth / this.cam.z, h: this.root.clientHeight / this.cam.z }
+  }
+
+  /** The pointer over the canvas, in client px, and when it was there. */
+  private pointer: { x: number; y: number; t: number } | null = null
+
+  /** Where a `w` × `h` group that is added without a place lands (its
+   *  centre, on the page): under the pointer when it moved over the canvas
+   *  lately, else the free spot nearest the middle of the view and wholly
+   *  in it, else the middle (place.ts). */
+  placeFor(w: number, h: number): Pt {
+    const p = this.pointer
+    const r = this.root.getBoundingClientRect()
+    if (p && performance.now() - p.t < POINTER_FRESH_MS && p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom) return this.toPage(p.x, p.y)
+    const v = this.viewBox()
+    // a spot off screen is no spot: the reader would see nothing arrive, so
+    // only spots wholly in view count, and with none the middle is used
+    const out = (b: Box): boolean => b.x < v.x || b.y < v.y || b.x + b.w > v.x + v.w || b.y + b.h > v.y + v.h
+    return freeSpot({ x: v.x + v.w / 2, y: v.y + v.h / 2 }, w, h, (b) => out(b) || this.shapesNear(b).some((s) => overlaps(shapeBounds(s), b)))
   }
 
   /** "Fit the page" on a phone may need to go further out than zooming does. */
@@ -293,7 +390,9 @@ export class Canvas {
     this.world.classList.toggle('d-far', z < 0.2)
     this.queueCull()
     this.paintOverlay()
+    this.ink.paint()
     this.placeEditor()
+    this.placeDrop()
     this.hooks.onCamera(this.cam)
   }
 
@@ -335,13 +434,22 @@ export class Canvas {
     }
     const b = grow(shapeBounds(it), 4 + lookOf(it).sw)
     if (it.kind === 'frame') return { x: b.x, y: b.y - 26, w: b.w, h: b.h + 26 }
+    // a picture's caption hangs below it, and turns with it
+    if (it.kind === 'image' && it.text) return unionBox([b, grow(captionBounds(it, this.captionDepth(it)), 4)])!
     return b
+  }
+
+  /** How far under a picture its caption reaches: every line, wrapped ones too. */
+  private captionDepth(s: Shape): number {
+    const l = labelLayout(s, this.measure)
+    return Math.max(0, l.y0 - s.h) + l.lines.length * l.lineHeight
   }
 
   /** Start again from the model: a page switch, an undo of the page list, a
    *  replaced document. */
   rebuild(): void {
     this.closeEditor(false)
+    this.closeDrop(false)
     for (const n of this.nodes.values()) n.remove()
     this.lookup = null
     this.nodes.clear()
@@ -350,9 +458,12 @@ export class Canvas {
     this.grid.clear()
     this.z.clear()
     this.drag = null
+    // a stroke, an eraser drag or a lasso belongs to the page it began on
+    this.ink.cancel()
     this.ghost = null
     this.hover = null
     this.way = null
+    this.endLink(false)
     const page = this.page
     this.pageShown = page.id
     this.root.style.backgroundColor = page.bg && /^#[0-9a-fA-F]{3,8}$/.test(page.bg) ? page.bg : PAPER
@@ -374,6 +485,7 @@ export class Canvas {
   }
 
   private onDoc(): void {
+    this.followDrop()
     const c = this.store.lastChange
     if (c.full || c.pageId !== this.pageShown || this.store.pageId !== this.pageShown) { this.rebuild(); return }
     this.refresh(c.ids)
@@ -385,10 +497,60 @@ export class Canvas {
     this.paintOverlay()
   }
 
+  /** Somebody else changed the drawing (store.ts 'remote'): redraw what moved,
+   *  and let go of a gesture whose item they deleted. A gesture on what still
+   *  exists runs on; it commits as this person's change on release. */
+  private onRemote(): void {
+    const c = this.store.lastChange
+    const d = this.drag
+    const on = (id: string): boolean => !!itemOf(this.page, id)
+    if (d && ((d.k === 'resize' || d.k === 'rotate' || d.k === 'way') && !on(d.id) || (d.k === 'connect' && !d.fresh && !on(d.edge.id)))) {
+      this.drag = null
+      this.ghost = null
+      this.target = null
+      this.setCursor()
+    }
+    // A move puts its items back where they started on every frame and moves
+    // them from there: what somebody else changed on them meanwhile goes into
+    // that starting point, or the next frame would undo it.
+    if (d?.k === 'move' && c.keys) {
+      for (const [id, json] of [...d.orig]) {
+        const it = itemOf(this.page, id)
+        if (!it) { d.orig.delete(id); continue }
+        const ks = c.keys.get(id)
+        if (!ks?.size) continue
+        const o = JSON.parse(json) as Record<string, unknown>
+        const now = it as Record<string, unknown>
+        for (const k of ks) { if (k in now) o[k] = now[k]; else delete o[k] }
+        d.orig.set(id, JSON.stringify(o))
+      }
+    }
+    if (c.full || this.store.pageId !== this.pageShown) {
+      if (this.store.pageId !== this.pageShown) { this.rebuild(); return }
+      // the page shown was redrawn from scratch (its colour, its name): what
+      // this person is in the middle of, a label or a gesture, carries on
+      const { editing, drag, ghost } = this
+      this.editing = null
+      this.rebuild()
+      this.drag = drag
+      this.ghost = ghost
+      if (editing) {
+        this.editing = editing
+        this.nodes.get(editing.id)?.classList.add('d-editing')
+        this.placeEditor()
+        this.paintOverlay()
+      }
+      return
+    }
+    if (c.ids.size || c.order) { this.onDoc(); return }
+    this.paintOverlay()
+  }
+
   private onView(): void {
     if (this.store.pageId !== this.pageShown) { this.rebuild(); return }
     if (this.editing && !this.store.selection.has(this.editing.id)) this.closeEditor(true)
     if (this.way && !this.store.selection.has(this.way.id)) this.way = null
+    if (this.link && !(this.store.selection.size === 1 && this.store.selection.has(this.link.from))) this.endLink(false)
     this.paintOverlay()
     this.announceSelection()
   }
@@ -476,11 +638,15 @@ export class Canvas {
     node.style.left = `${it.x}px`
     node.style.top = `${it.y}px`
     node.style.transform = it.rot ? `rotate(${it.rot}deg)` : ''
-    node.innerHTML = shapeMarkup(it, this.measure)
-    node.setAttribute('aria-label', `${it.text?.trim() || t('(no text)')}, ${t(kindOf(it.kind).name)}`)
+    // svg.ts escapes every character that comes from the drawing
+    const markup = shapeMarkup(it, this.measure, this.urls.href, { votes: true, me: voterId() })
+    if (this.drawn.get(node) !== markup) { node.innerHTML = markup; this.drawn.set(node, markup) }
+    const dots = voteTotal(it)
+    node.setAttribute('aria-label', `${it.text?.trim() || t('(no text)')}, ${t(kindOf(it.kind).name)}${dots ? `, ${t('Dots: {n}', { n: String(dots) })}` : ''}`)
   }
 
-  private paper(): string {
+  /** The colour the page is drawn on. */
+  paper(): string {
     const bg = this.page.bg
     return bg && /^#[0-9a-fA-F]{3,8}$/.test(bg) ? bg : PAPER
   }
@@ -534,9 +700,14 @@ export class Canvas {
       const deep = x >= tol && x <= s.w - tol && y >= tol && y <= s.h - tol
       return inside && !deep
     }
+    // a picture is hit anywhere on it, and on its caption
+    if (s.kind === 'image' && s.text && x >= 0 && x <= s.w && y > s.h && y <= s.h + this.captionDepth(s)) return true
     if (x < -tol || x > s.w + tol || y < -tol || y > s.h + tol) return false
+    // a stroke is hit on its line, never anywhere in its box
+    if (s.kind === 'ink') return inkTouches(s, { x, y }, { x, y }, tol)
+    if (s.kind === 'image') return true
     const look = lookOf(s)
-    if (look.fill !== 'none' && look.fill !== 'transparent') return true
+    if (filled(look)) return true
     if (s.kind === 'text' || s.text) return true
     return !(x >= tol * 1.5 && x <= s.w - tol * 1.5 && y >= tol * 1.5 && y <= s.h - tol * 1.5)
   }
@@ -570,7 +741,8 @@ export class Canvas {
     let bestD = Infinity
     for (const h of this.handles) {
       const d = Math.hypot(h.x - sx, h.y - sy)
-      if (d <= (touch ? 16 : h.k === 'connect' ? 9 : 8) && d < bestD) { best = h; bestD = d }
+      const quick = h.k === 'connect' && !!h.quick
+      if (d <= (touch ? (quick ? 20 : 16) : quick ? 11 : h.k === 'connect' ? 9 : 8) && d < bestD) { best = h; bestD = d }
     }
     return best
   }
@@ -597,6 +769,7 @@ export class Canvas {
       return `<rect class="${cls}" x="${p.x}" y="${p.y}" width="${s.w * z}" height="${s.h * z}"${rot}/>`
     }
     if (this.target) { const s = shapeOf(page, this.target); if (s) out += outline(s, 'd-target') }
+    if (this.found.size) out += this.foundRings()
     for (const id of sel) {
       const it = itemOf(page, id)
       if (!it) continue
@@ -605,9 +778,24 @@ export class Canvas {
         const pts = r.flat.map((p) => { const q = this.toScreen(p); return `${q.x},${q.y}` }).join(' ')
         out += `<polyline class="d-sel-edge" points="${pts}"/>`
       } else out += outline(it, 'd-sel')
+      // a locked item says so where it is selected: it will not move, size or turn
+      if (it.locked) {
+        const b = isEdge(it) ? this.routeOf(it).box : shapeBounds(it)
+        const q = this.toScreen({ x: b.x + b.w, y: b.y })
+        out += `<g class="d-lock" transform="translate(${q.x - 8} ${q.y - 8})"><rect width="16" height="16" rx="4"/><path d="M5.6 7.4V6a2.4 2.4 0 0 1 4.8 0v1.4M4.6 7.4h6.8v4.8H4.6z"/></g>`
+      }
     }
-    const editable = !this.store.readOnly && this.tool.t === 'select' && !this.editing
-    if (one && editable && !this.drag) {
+    // a whole group is drawn as one: a dashed box around all of it
+    if (wholeGroup(page, sel)) {
+      const b = this.contentBounds(sel)
+      if (b) {
+        const a = this.toScreen({ x: b.x, y: b.y })
+        out += `<rect class="d-group-box" x="${a.x - 6}" y="${a.y - 6}" width="${b.w * z + 12}" height="${b.h * z + 12}" rx="4"/>`
+      }
+    }
+    // an open kind picker (drop.ts) is the only thing to act on
+    const editable = !this.store.readOnly && this.tool.t === 'select' && !this.editing && !this.drop
+    if (one && editable && !this.drag && !this.link) {
       if (isEdge(one)) {
         const r = this.routeOf(one)
         if (!one.locked) out += this.wayHandles(one, r)
@@ -642,20 +830,38 @@ export class Canvas {
           this.handles.push({ k: 'rotate', x: grip.x, y: grip.y })
           out += `<line class="d-h-arm" x1="${edge.x}" y1="${edge.y}" x2="${grip.x}" y2="${grip.y}"/><circle class="d-h d-h-rotate" cx="${grip.x}" cy="${grip.y}" r="5.5"/>`
         }
-        if (one.kind !== 'text') out += this.connectHandles(one)
+        if (one.kind !== 'text' && one.kind !== 'ink') out += this.connectHandles(one)
       }
     } else if (!sel.size && this.hover && editable && !this.drag) {
       const s = shapeOf(page, this.hover)
-      if (s && !s.locked && s.kind !== 'frame' && s.kind !== 'text') out += this.connectHandles(s)
+      if (s && !s.locked && s.kind !== 'frame' && s.kind !== 'text' && s.kind !== 'ink') out += this.connectHandles(s)
     }
     if (this.drag?.k === 'marquee') {
       const a = this.toScreen(this.drag.a), b = this.toScreen(this.drag.b)
       out += `<rect class="d-marquee" x="${Math.min(a.x, b.x)}" y="${Math.min(a.y, b.y)}" width="${Math.abs(a.x - b.x)}" height="${Math.abs(a.y - b.y)}"/>`
     }
+    if (this.snapped && this.drag?.k === 'move') {
+      for (const l of this.snapped.lines) {
+        const a = this.toScreen(l.axis === 'x' ? { x: l.at, y: l.from } : { x: l.from, y: l.at })
+        const b = this.toScreen(l.axis === 'x' ? { x: l.at, y: l.to } : { x: l.to, y: l.at })
+        out += `<line class="d-guide" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`
+      }
+      for (const g of this.snapped.gaps) {
+        const a = this.toScreen(g.axis === 'x' ? { x: g.a, y: g.at } : { x: g.at, y: g.a })
+        const b = this.toScreen(g.axis === 'x' ? { x: g.b, y: g.at } : { x: g.at, y: g.b })
+        const t = 4
+        const cap = g.axis === 'x'
+          ? `M${a.x} ${a.y - t}v${t * 2}M${b.x} ${b.y - t}v${t * 2}`
+          : `M${a.x - t} ${a.y}h${t * 2}M${b.x - t} ${b.y}h${t * 2}`
+        out += `<path class="d-gap" d="M${a.x} ${a.y}L${b.x} ${b.y}${cap}"/>`
+      }
+    }
     if (this.ghost) {
       const pts = this.ghost.routed.flat.map((p) => { const q = this.toScreen(p); return `${q.x},${q.y}` }).join(' ')
       out += `<polyline class="d-ghost" points="${pts}"/>`
     }
+    out += this.quickPreview()
+    out += this.linkMarks()
     // every number above is computed here; no text from the drawing is in it
     this.overlay.innerHTML = out
   }
@@ -678,10 +884,192 @@ export class Canvas {
       const ox = p.x + dx - mid2.x, oy = p.y + dy - mid2.y
       const x = mid2.x + ox * turned.c - oy * turned.s, y = mid2.y + ox * turned.s + oy * turned.c
       if (s.w * z < 24 && s.h * z < 24) continue
+      if (quickable(s) && !this.store.readOnly) {
+        // an arrow: pulled, it connects; pressed, it adds a connected copy
+        const on = this.quickHover?.src === s.id && this.quickHover.side === side
+        const r = this.coarse ? 10 : 7
+        const k = r / 7
+        const deg = ({ top: -90, right: 0, bottom: 90, left: 180 } as const)[side] + (s.rot ?? 0)
+        this.handles.push({ k: 'connect', side, x, y, quick: s.id })
+        out += `<circle class="d-h d-h-connect d-h-quick${on ? ' on' : ''}" cx="${x}" cy="${y}" r="${r}"/>`
+          + `<path class="d-h-glyph" d="M${-2.5 * k} ${-3.5 * k}L${3 * k} 0L${-2.5 * k} ${3.5 * k}Z" transform="translate(${x} ${y}) rotate(${deg})"/>`
+        continue
+      }
       this.handles.push({ k: 'connect', side, x, y })
       out += `<circle class="d-h d-h-connect" cx="${x}" cy="${y}" r="5"/>`
     }
     return out
+  }
+
+  /** Hover a quick arrow, or none; true when that changed. */
+  private setQuickHover(to: { src: string; side: Side } | null): boolean {
+    const was = this.quickHover
+    if (was?.src === to?.src && was?.side === to?.side) return false
+    this.quickHover = to
+    return true
+  }
+
+  /** Where a quick copy would go: under the hovered arrow, or at the pointer
+   *  while one is pulled over empty paper. A dashed outline, in screen px. */
+  private quickPreview(): string {
+    let box: Box | null = null
+    const d = this.drag
+    const pend = this.drop && shapeOf(this.page, this.drop.src)
+    if (this.drop && pend) {
+      box = kindDropBox(pend, this.drop.kind, this.drop.p, this.snap ? GRID : 0)
+    } else if (d?.k === 'connect' && d.quick) {
+      const src = shapeOf(this.page, d.quick.src)
+      const a = this.ghost?.routed.a
+      const far = a && Math.hypot(d.quick.p.x - a.x, d.quick.p.y - a.y) * this.cam.z >= 40
+      if (src && far && !this.target) box = dropBox(src, d.quick.p, (v) => snapV(v, this.snap))
+    } else if (!d && this.quickHover) {
+      const q = this.quickHover
+      const src = shapeOf(this.page, q.src)
+      if (src && this.handles.some((h) => h.k === 'connect' && h.quick === q.src && h.side === q.side)) {
+        box = quickBox(src, turnSide(q.side, this.quickRot(src)), this.shapesNear, linkedShapes(this.page, src.id))
+      }
+    }
+    if (!box) return ''
+    const a = this.toScreen(box)
+    return `<rect class="d-quick-ghost" x="${a.x}" y="${a.y}" width="${box.w * this.cam.z}" height="${box.h * this.cam.z}" rx="3"/>`
+  }
+
+  /**
+   * Quick-connect (quick.ts): a copy of `src` (default: the one selected
+   * shape) toward `side`, joined to it, as one undo step; then its label is
+   * edited. `box` puts the copy there instead (a drop). False when the shape
+   * cannot grow one.
+   */
+  quickAdd(side: Side, src: Item | null = this.single(), box: Box | null = null, kind?: string): boolean {
+    // not while a gesture is under way: its half-moved shapes would be
+    // recorded in this step
+    if (this.store.readOnly || this.drag || !quickable(src)) return false
+    let made: string | null = null
+    this.store.change(() => {
+      const ids = { shape: uid('s'), edge: uid('e') }
+      made = (box && kind ? dropConnect(this.page, src, side, kind, box, ids, this.quickRot(src)) : quickConnect(this.page, src, side, ids, this.shapesNear, box ?? undefined, this.quickRot(src))).shape.id
+    })
+    if (!made) return false
+    this.store.select([made])
+    this.editText(made)
+    // the label is already open: an Enter out of habit ("Enter edits") would
+    // start it with an empty line, which sinks the words half a line
+    const ta = this.editing?.ta
+    ta?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !ta.value) e.preventDefault() })
+    this.showQuick(made)
+    return true
+  }
+
+  /** Rule 4 of quick.ts: the least pan, zoom kept, that shows the new copy
+   *  and its open label with a margin, above a phone's bottom bar. */
+  private showQuick(id: string): void {
+    const it = itemOf(this.page, id)
+    if (!it) return
+    const z = this.cam.z
+    let b = this.boundsOf(it)
+    const ta = this.editing?.id === id ? this.editing.ta.getBoundingClientRect() : null
+    if (ta && ta.width) {
+      const r = this.root.getBoundingClientRect()
+      const x = this.cam.x + (ta.left - r.left) / z, y = this.cam.y + (ta.top - r.top) / z
+      b = unionBox([b, { x, y, w: ta.width / z, h: ta.height / z }]) ?? b
+    }
+    const m = (this.small ? 16 : 24) / z
+    const at = panToShow(this.viewBox(), b, { left: m, top: m, right: m, bottom: (this.small ? 76 : 24) / z })
+    if (at.x !== this.cam.x || at.y !== this.cam.y) this.setCamera({ ...at, z })
+  }
+
+  /** The turn quick-connect reads a shape's sides by: none under rule set 1,
+   *  which meets a turned shape where it would be upright. */
+  private quickRot(s: Shape): number {
+    return this.store.doc.router < 2 ? 0 : (s.rot ?? 0)
+  }
+
+  /**
+   * Drag out to create (drop.ts): the kind picker at page point `p`, for the
+   * arrow on `src`'s own side `side`; the connector to `p` stays drawn until
+   * a kind is chosen or the picker is cancelled. Nothing is recorded until
+   * then. False when the shape cannot grow one.
+   */
+  private openDrop(src: Shape, side: Side, p: Pt, edge: Edge): boolean {
+    if (this.store.readOnly || !quickable(src)) return false
+    this.closeDrop(false)
+    this.setQuickHover(null)
+    const kinds = pickerKinds(src.kind, recentKinds())
+    // clear of the outline it opens with; a taller kind's may pass under it
+    const st: NonNullable<Canvas['drop']> = { src: src.id, side, p, edge, kind: kinds[0], clear: kindDropBox(src, kinds[0], p, 0).h / 2, picker: null }
+    this.drop = st
+    st.picker = new DropPicker({
+      kinds, known: pickable(src.kind), root: this.root,
+      pick: (kind) => this.pickDrop(kind),
+      cancel: (refocus) => this.closeDrop(refocus),
+      focus: (kind) => { st.kind = kind; if (this.drop === st) { this.dropGhost(); this.paintOverlay() } },
+    })
+    this.placeDrop()
+    return true
+  }
+
+  /** The pending connector, to the side of the outline that faces the
+   *  source: where the chosen shape's connector will end. */
+  private dropGhost(): void {
+    const d = this.drop
+    const src = d && shapeOf(this.page, d.src)
+    if (!d || !src || this.drag) return
+    const edge: Edge = { ...d.edge, to: dropEnd(src, kindDropBox(src, d.kind, d.p, this.snap ? GRID : 0)) }
+    this.ghost = { edge, routed: this.route(edge) }
+  }
+
+  /** The picker follows its point when the view moves. */
+  private placeDrop(): void {
+    const d = this.drop
+    if (d?.picker) d.picker.place(this.toScreen(d.p), d.clear * this.cam.z + 10, this.small)
+  }
+
+  /** Cancel the picker: nothing is added, nothing recorded. */
+  private closeDrop(refocus: boolean): void {
+    const d = this.drop
+    if (!d) return
+    this.drop = null
+    if (!this.drag) this.ghost = null
+    this.setQuickHover(null)
+    d.picker?.close()
+    if (refocus) this.root.focus()
+    this.paintOverlay()
+  }
+
+  /** The drawing changed under an open picker (an undo elsewhere, a peer):
+   *  its connector follows the source, and goes with it. */
+  private followDrop(): void {
+    const d = this.drop
+    if (!d) return
+    if (!stillThere(this.page, d.src)) { this.closeDrop(true); return }
+    this.dropGhost()
+  }
+
+  /** A kind was chosen: that shape where the arrow was let go, joined, as one
+   *  step (quickAdd), and the kind remembered for this viewer. */
+  private pickDrop(kind: string): void {
+    const d = this.drop
+    if (!d) return
+    this.drop = null
+    if (!this.drag) this.ghost = null
+    const src = stillThere(this.page, d.src)
+    if (src) rememberKind(kind)
+    if (!src || !this.quickAdd(turnSide(d.side, this.quickRot(src)), src, kindDropBox(src, kind, d.p, this.snap ? GRID : 0), kind)) {
+      this.root.focus()
+      this.paintOverlay()
+    }
+  }
+
+  /** Alt+arrow: select the shape joined to the selected one that lies nearest
+   *  that way, or say there is none. */
+  walkToward(side: Side): boolean {
+    const one = this.single()
+    if (!one || !isShape(one)) return false
+    const to = toward(one, side, linkedShapes(this.page, one.id))
+    if (!to) { this.live.textContent = t('Nothing is connected that way'); return true }
+    this.store.select([to.id])
+    this.reveal(to.id)
+    return true
   }
 
   /** A handle on each waypoint, and between each two (or an end and one) a
@@ -715,14 +1103,14 @@ export class Canvas {
   }
 
   private announceSelection(): void {
+    if (this.hush) return
     const sel = this.store.selection
     if (!sel.size) { this.live.textContent = ''; return }
     if (sel.size > 1) { this.live.textContent = t('{n} items selected', { n: String(sel.size) }); return }
     const it = this.single()
     if (!it) return
     if (isEdge(it)) {
-      const name = (e: End): string => { const s = shapeOf(this.page, e.el); return s ? (s.text?.trim() || t(kindOf(s.kind).name)) : t('a free point') }
-      this.live.textContent = t('Connector from {a} to {b}', { a: name(it.from), b: name(it.to) })
+      this.live.textContent = describeEdge(this.page, it)
       return
     }
     const outs = this.page.shapes.filter((e): e is Edge => isEdge(e) && e.from.el === it.id)
@@ -735,6 +1123,7 @@ export class Canvas {
 
   setTool(tool: Tool): void {
     this.tool = tool
+    this.ink.toolChanged(tool)
     this.setCursor()
     this.paintOverlay()
     this.hooks.onTool(tool)
@@ -743,7 +1132,7 @@ export class Canvas {
   private setCursor(): void {
     const c = this.drag?.k === 'pan' ? 'grabbing'
       : this.spaceDown || this.tool.t === 'pan' ? 'grab'
-        : this.tool.t === 'place' || this.tool.t === 'edge' ? 'crosshair' : ''
+        : this.tool.t === 'place' || this.tool.t === 'edge' || isInkTool(this.tool) ? 'crosshair' : ''
     this.root.style.cursor = c
   }
 
@@ -781,11 +1170,14 @@ export class Canvas {
       }
     }
 
-    if (e.button === 1 || e.button === 2 || this.spaceDown || this.tool.t === 'pan') {
+    if (e.button === 1 || e.button === 2 || this.spaceDown || this.tool.t === 'pan' || this.tool.t === 'vote') {
       this.drag = { k: 'pan', sx: e.clientX, sy: e.clientY, cx: this.cam.x, cy: this.cam.y }
       this.setCursor()
       return
     }
+    const inked = this.ink.down(e, this.tool, p)
+    if (inked === 'pan') { this.drag = { k: 'pan', sx: e.clientX, sy: e.clientY, cx: this.cam.x, cy: this.cam.y }; this.setCursor(); return }
+    if (inked) return
     if (e.button !== 0) return
     const ro = this.store.readOnly
 
@@ -824,7 +1216,11 @@ export class Canvas {
     }
     if (h?.k === 'connect') {
       const src = one && isShape(one) ? one : shapeOf(this.page, this.hover ?? undefined)
-      if (src) { this.startConnect({ el: src.id, side: h.side, x: p.x, y: p.y }, p); return }
+      if (src) {
+        this.startConnect({ el: src.id, side: h.side, x: p.x, y: p.y }, p)
+        if (h.quick === src.id && this.drag?.k === 'connect') this.drag.quick = { src: src.id, side: h.side, p }
+        return
+      }
     }
 
     const it = this.hit(p)
@@ -835,7 +1231,11 @@ export class Canvas {
     }
     const sel = this.store.selection
     const toggle = e.shiftKey
-    if (!sel.has(it.id)) this.store.select(toggle ? [...sel, it.id] : [it.id])
+    // a click takes the whole group; ⌘/Ctrl-click one member (arrange.ts)
+    const pick = e.metaKey || e.ctrlKey ? [it.id] : groupMembers(this.page, it.id)
+    if (!sel.has(it.id)) this.store.select(toggle ? [...sel, ...pick] : pick)
+    // and inside a group already selected, it picks that member out of it
+    else if (pick.length === 1 && !toggle && sel.size > 1 && groupMembers(this.page, it.id).length > 1) this.store.select(pick)
     if (ro) return
     const ids = this.withMembers(this.store.selection)
     const orig = new Map<string, string>()
@@ -862,6 +1262,7 @@ export class Canvas {
   private place(kind: string, p: Pt, snap: boolean): void {
     const s = newShape(uid('s'), kind, snapV(p.x, snap), snapV(p.y, snap))
     if (snap) { s.x = snapV(s.x, true); s.y = snapV(s.y, true) }
+    this.decorate?.(s)
     this.store.change(() => {
       this.page.shapes.push(s)
       // a frame goes behind what it will hold
@@ -887,6 +1288,7 @@ export class Canvas {
 
   private startConnect(from: End, p: Pt): void {
     const edge: Edge = { id: uid('e'), kind: 'edge', from, to: { x: p.x, y: p.y } }
+    this.decorate?.(edge)
     this.drag = { k: 'connect', edge, fresh: true, which: 'to', orig: null }
     this.ghost = { edge, routed: this.route(edge) }
   }
@@ -895,7 +1297,7 @@ export class Canvas {
    *  side, when the point is near that side's middle), else a free point. */
   private endAt(p: Pt, skipEl: string | null): End {
     const it = this.hit(p, { shapesOnly: true })
-    const s = it && isShape(it) && it.kind !== 'text' && it.id !== skipEl ? it : null
+    const s = it && isShape(it) && it.kind !== 'text' && it.kind !== 'ink' && it.id !== skipEl ? it : null
     const free: End = { x: snapV(p.x, this.snap), y: snapV(p.y, this.snap) }
     if (!s) { this.target = null; return free }
     this.target = s.id
@@ -922,12 +1324,15 @@ export class Canvas {
       this.setCamera({ x: d.at.x - (a.x + b.x) / 2 / z, y: d.at.y - (a.y + b.y) / 2 / z, z })
       return
     }
+    if (this.ink.move(e, this.tool)) return
     if (!d) {
       if (e.pointerType === 'touch') return
       // hovering a shape offers its connect dots
       if (this.tool.t !== 'select' || this.store.readOnly) return
       const r = this.root.getBoundingClientRect()
-      if (this.handleAt(e.clientX - r.left, e.clientY - r.top)) { this.root.style.cursor = 'crosshair'; return }
+      const h = this.handleAt(e.clientX - r.left, e.clientY - r.top)
+      if (this.setQuickHover(h?.k === 'connect' && h.quick ? { src: h.quick, side: h.side } : null)) this.paintOverlay()
+      if (h) { this.root.style.cursor = h.k === 'connect' && h.quick ? 'pointer' : 'crosshair'; return }
       this.setCursor()
       const it = this.hit(p, { shapesOnly: true })
       let id = it?.id ?? null
@@ -946,8 +1351,34 @@ export class Canvas {
       let dx = p.x - d.start.x, dy = p.y - d.start.y
       if (!d.moved && Math.hypot(dx, dy) * this.cam.z < 3) return
       d.moved = true
-      if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0 }
-      if (snap && d.lead) { dx = snapV(d.lead.x + dx, true) - d.lead.x; dy = snapV(d.lead.y + dy, true) - d.lead.y }
+      let lockX = false, lockY = false
+      if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) { dy = 0; lockY = true } else { dx = 0; lockX = true } }
+      const rawX = dx, rawY = dy
+      if (snap && d.lead) {
+        // an axis Shift holds stays where it was, on the grid or off it
+        if (!lockX) dx = snapV(d.lead.x + dx, true) - d.lead.x
+        if (!lockY) dy = snapV(d.lead.y + dy, true) - d.lead.y
+      }
+      this.snapped = null
+      if (this.guides && !e.altKey) {
+        // a guide outranks the grid on its own axis: it is what the eye lines up
+        d.guide ??= this.guideFrame(d.ids, d.orig)
+        if (d.guide) {
+          const b = d.guide.box
+          const g = snapToGuides({ x: b.x + rawX, y: b.y + rawY, w: b.w, h: b.h }, d.guide.others, 6 / this.cam.z, lockX, lockY)
+          if (g.dx || g.lines.some((l) => l.axis === 'x') || g.gaps.some((q) => q.axis === 'x')) dx = rawX + g.dx
+          if (g.dy || g.lines.some((l) => l.axis === 'y') || g.gaps.some((q) => q.axis === 'y')) dy = rawY + g.dy
+          // what is drawn follows the shapes to where they land on the grid axis
+          const sx = dx - rawX - g.dx, sy = dy - rawY - g.dy
+          if (g.lines.length || g.gaps.length) {
+            this.snapped = {
+              dx, dy,
+              lines: g.lines.map((l) => ({ ...l, from: l.from + (l.axis === 'x' ? sy : sx), to: l.to + (l.axis === 'x' ? sy : sx) })),
+              gaps: g.gaps.map((q) => ({ ...q, at: q.at + (q.axis === 'x' ? sy : sx) })),
+            }
+          }
+        }
+      }
       this.restore(d.orig)
       moveItems(this.page, d.ids, dx, dy)
       this.refresh(new Set(d.orig.keys()))
@@ -969,6 +1400,8 @@ export class Canvas {
       if (d.dir.includes('e')) x1 = Math.max(px, x0 + GRID)
       if (d.dir.includes('n')) y0 = Math.min(py, y1 - GRID)
       if (d.dir.includes('s')) y1 = Math.max(py, y0 + GRID)
+      // a picture keeps its proportions; Shift frees them (and crops)
+      if (o.kind === 'image' && !e.shiftKey) ({ x0, y0, x1, y1 } = lockAspect(o, d.dir, x0, y0, x1, y1, GRID))
       s.w = x1 - x0; s.h = y1 - y0
       if (rot) {
         const c = turn({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, mid, rot)
@@ -1004,6 +1437,7 @@ export class Canvas {
       return
     }
     if (d.k === 'connect') {
+      if (d.quick) d.quick.p = p
       const other = d.which === 'to' ? d.edge.from : d.edge.to
       d.edge[d.which] = this.endAt(p, null)
       // a connector from a shape to itself is drawn only on purpose: by ending
@@ -1034,6 +1468,7 @@ export class Canvas {
   private onUp(e: PointerEvent): void {
     const d = this.drag
     this.touches.delete(e.pointerId)
+    if (this.ink.up(e)) { try { this.root.releasePointerCapture(e.pointerId) } catch { /* not captured */ } return }
     // a pinch ends with its first finger; the other one starts nothing
     if (d && d.k !== 'pinch' && e.pointerType === 'touch' && this.touches.size) return
     this.drag = null
@@ -1054,14 +1489,18 @@ export class Canvas {
           const b = isEdge(it) ? this.routeOf(it).box : shapeBounds(it)
           if (b.x >= box.x && b.y >= box.y && b.x + b.w <= box.x + box.w && b.y + b.h <= box.y + box.h) ids.push(id)
         }
-        this.store.select(ids)
+        this.store.select(expandGroups(this.page, ids, true))
       }
       this.paintOverlay()
       return
     }
     if (d.k === 'move') {
+      this.snapped = null
       if (d.moved) this.store.change(() => {})
-      else if (d.toggle && d.picked) this.store.select([...this.store.selection].filter((id) => id !== d.picked))
+      else if (d.toggle && d.picked) {
+        const out = new Set(groupMembers(this.page, d.picked))
+        this.store.select([...this.store.selection].filter((id) => !out.has(id)))
+      }
       this.paintOverlay()
       return
     }
@@ -1078,6 +1517,30 @@ export class Canvas {
       if (!d.fresh) { this.store.change(() => {}); this.paintOverlay(); return }
       const r = this.route(d.edge)
       const long = Math.hypot(r.b.x - r.a.x, r.b.y - r.a.y) * this.cam.z >= 12 || (d.edge.from.el && d.edge.from.el === d.edge.to.el)
+      if (d.quick && !d.edge.to.el) {
+        // pressed: a copy where the rules put it; pulled onto empty paper: a
+        // copy there (quick.ts)
+        const src = shapeOf(this.page, d.quick.src)
+        const moved = Math.hypot(d.quick.p.x - r.a.x, d.quick.p.y - r.a.y) * this.cam.z >= 40
+        // pulled onto empty paper: ask what to add there (drop.ts), the
+        // connector drawn to the point until then
+        if (src && moved && dropBox(src, d.quick.p, (v) => snapV(v, this.snap)) && this.openDrop(src, d.quick.side, d.quick.p, d.edge)) {
+          this.paintOverlay()
+          return
+        }
+        // the arrow is on the shape's own side: on a turned shape it points
+        // that side's way on the page
+        const added = !!src && this.quickAdd(turnSide(d.quick.side, this.quickRot(src)), src, moved ? dropBox(src, d.quick.p, (v) => snapV(v, this.snap)) : null)
+        if (added && e.pointerType === 'touch') {
+          // the mousedown a browser sends after a tap would take the focus
+          // back from the copy's open label, closing it
+          const keep = (m: MouseEvent): void => m.preventDefault()
+          this.root.addEventListener('mousedown', keep, { capture: true, once: true })
+          setTimeout(() => this.root.removeEventListener('mousedown', keep, { capture: true }), 1000)
+        }
+        this.paintOverlay()
+        return
+      }
       if (long) {
         // a glued end keeps where it was drawn, for the day its shape is gone
         const keep = (end: End, at: Pt): End => (end.el ? { ...end, x: Math.round(at.x), y: Math.round(at.y) } : end)
@@ -1091,11 +1554,16 @@ export class Canvas {
     }
   }
 
+  /** a drag of any kind is under way */
+  get busy(): boolean { return !!this.drag }
+
   cancelDrag(): void {
     const d = this.drag
     this.drag = null
     this.ghost = null
     this.target = null
+    this.snapped = null
+    this.ink.cancel()
     if (d?.k === 'move') { this.restore(d.orig); this.refresh(new Set(d.orig.keys())) }
     if (d?.k === 'resize') { const s = shapeOf(this.page, d.id); if (s) { Object.assign(s, d.orig); this.refresh(new Set([s.id])) } }
     if (d?.k === 'rotate' || d?.k === 'way') { this.restore(new Map([[d.id, d.orig]])); this.refresh(new Set([d.id])) }
@@ -1111,9 +1579,13 @@ export class Canvas {
     const h = this.handleAt(e.clientX - r.left, e.clientY - r.top)
     if (h?.k === 'way' && !h.add) { this.setWay({ id: this.single()!.id, i: h.i }); this.removeWay(); return }
     const it = this.hit(p)
+    // inside a selected group, the first double-click picks the member; the
+    // next one edits it
+    if (it && this.store.selection.size > 1 && groupMembers(this.page, it.id).length > 1) { this.store.select([it.id]); return }
     if (it) { this.store.select([it.id]); this.editText(it.id); return }
     // a double click on empty paper is the fastest way to a note
     const s = newShape(uid('s'), 'sticky', snapV(p.x, this.snap), snapV(p.y, this.snap))
+    this.decorate?.(s)
     this.store.change(() => { this.page.shapes.push(s) })
     this.store.select([s.id])
     this.editText(s.id)
@@ -1125,19 +1597,23 @@ export class Canvas {
   editText(id: string): void {
     this.closeEditor(true)
     const it = itemOf(this.page, id)
-    if (!it || this.store.readOnly || it.locked) return
+    // a stroke has no words to edit
+    if (!it || this.store.readOnly || it.locked || it.kind === 'ink') return
     const ta = document.createElement('textarea')
     ta.className = 'd-edit'
     ta.value = it.text ?? ''
     ta.spellcheck = false
     ta.setAttribute('aria-label', t('Text'))
     ta.dir = 'auto'
-    this.editing = { id, ta }
+    this.editing = { id, ta, base: it.text ?? '' }
     this.root.append(ta)
     this.nodes.get(id)?.classList.add('d-editing')
     this.placeEditor()
     ta.addEventListener('input', () => this.placeEditor())
     ta.addEventListener('keydown', (e) => {
+      // Save and Present are the app's here too, and take the label as typed.
+      // Stopped with the rest, they were the browser's Save Page and Reload.
+      if (e.key === 'F5' || ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's')) { this.closeEditor(true); this.root.focus(); return }
       e.stopPropagation()
       if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) { e.preventDefault(); this.closeEditor(true); this.root.focus() }
     })
@@ -1189,15 +1665,18 @@ export class Canvas {
     ed.ta.remove()
     this.nodes.get(ed.id)?.classList.remove('d-editing')
     const it = itemOf(this.page, ed.id)
-    if (commit && it && (it.text ?? '') !== value) {
+    // what somebody else typed into this label meanwhile stays (textmerge.ts)
+    const merged = it ? rebaseText(ed.base, value, it.text ?? '') : value
+    if (commit && it && (it.text ?? '') !== merged) {
       this.store.change(() => {
-        if (value) it.text = value
+        if (merged) it.text = merged
         else delete it.text
         // free text grows to hold what was typed; it is never clipped by its own box
         if (isShape(it) && it.kind === 'text') {
           const l = labelLayout(it, this.measure)
           it.h = Math.max(it.h, Math.ceil(l.lines.length * l.lineHeight + 8))
         }
+        this.hooks.onLabel?.(it.id)
       })
     }
     // free text nobody typed into is not left behind as an invisible box
@@ -1207,7 +1686,40 @@ export class Canvas {
     this.paintOverlay()
   }
 
+  /** The selection's box as the drag starts, and the boxes it may line up
+   *  with: shapes on screen (and a little past it) that are not moving. Read
+   *  from the model through the index, once per drag. */
+  private guideFrame(ids: ReadonlySet<string>, orig: Map<string, string>): { box: Box; others: Box[] } | null {
+    const moving: Box[] = []
+    for (const id of ids) {
+      const j = orig.get(id)
+      if (!j) continue
+      const it = JSON.parse(j) as Item
+      // the shape's own outline, not the index's padded box: two shapes with
+      // different line weights must meet where they are drawn
+      if (isShape(it)) moving.push(shapeBounds(it))
+    }
+    const box = unionBox(moving)
+    if (!box) return null
+    const v = this.viewBox()
+    const pad = Math.max(v.w, v.h) * 0.25
+    const byId = this.byId()
+    const others: Box[] = []
+    for (const id of this.grid.query({ x: v.x - pad, y: v.y - pad, w: v.w + pad * 2, h: v.h + pad * 2 })) {
+      if (ids.has(id)) continue
+      const it = byId.get(id)
+      if (it && isShape(it)) others.push(shapeBounds(it))
+      if (others.length >= 2000) break // a dense board: what is near enough to see is plenty
+    }
+    return { box, others }
+  }
+
   // ───────────────────────────────────────────────────────────── commands
+
+  /** Put one new shape of `kind` at a page point (a menu's "Add here"). */
+  placeAt(kind: string, p: Pt): void {
+    if (!this.store.readOnly) this.place(kind, p, this.snap)
+  }
 
   deleteSelection(): void {
     const ids = new Set([...this.store.selection].filter((id) => !itemOf(this.page, id)?.locked))
@@ -1235,13 +1747,13 @@ export class Canvas {
   }
 
   /** Turn each selected shape about its own middle. */
-  rotate(by: number): void {
+  rotate(by: number, key = 'rotate'): void {
     const ids = this.store.selection
     this.store.change(() => {
       for (const s of this.page.shapes) {
         if (isShape(s) && ids.has(s.id) && !s.locked && s.kind !== 'frame') this.setRot(s, (s.rot ?? 0) + by)
       }
-    }, 'rotate')
+    }, key)
   }
 
   /** Select the next (or previous) connector: first one on the selected shape,
@@ -1322,18 +1834,62 @@ export class Canvas {
   }
 
   /** Set (or with `undefined`, clear) properties on every selected item that
-   *  the property applies to. */
-  setProps(props: Record<string, unknown>, only?: (it: Item) => boolean): void {
+   *  the property applies to. A look property set to what the item's kind
+   *  already says is cleared instead: defaults are omitted from the file.
+   *  `key` joins a run of changes (a colour dragged in a picker) into one undo. */
+  setProps(props: Record<string, unknown>, only?: (it: Item) => boolean, key?: string): void {
     const sel = this.store.selection
+    const same = (a: unknown, b: unknown): boolean => a === b || (typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase())
     this.store.change(() => {
       for (const it of this.page.shapes) {
         if (!sel.has(it.id) || (only && !only(it))) continue
+        const plain = lookOf({ id: '', kind: it.kind }) as unknown as Record<string, unknown>
         for (const [k, v] of Object.entries(props)) {
-          if (v === undefined) delete (it as Record<string, unknown>)[k]
+          if (v === undefined || (k in plain && same(plain[k], v))) delete (it as Record<string, unknown>)[k]
           else (it as Record<string, unknown>)[k] = v
         }
       }
-    })
+    }, key)
+  }
+
+  /** Step a number of each selected item from ITS OWN value: what an arrow key
+   *  does in a Format panel field that reads "Mixed". One change for all. */
+  nudgeProp(k: 'sw' | 'size', by: number, min: number, max: number, key?: string): void {
+    const sel = this.store.selection
+    this.store.change(() => {
+      for (const it of this.page.shapes) {
+        if (!sel.has(it.id)) continue
+        const v = Math.min(max, Math.max(min, Math.round((lookOf(it)[k] + by) * 100) / 100))
+        if (v === lookOf({ id: '', kind: it.kind } as Item)[k]) delete it[k]
+        else it[k] = v
+      }
+    }, key)
+  }
+
+  /** Place the one selected shape exactly: what the Format panel's X, Y, W
+   *  and H fields do. A frame carries its members when it moves. `key` joins
+   *  the steps of one scrub into one undo. */
+  setBox(box: Partial<Box>, key?: string): void {
+    const one = this.single()
+    if (!one || !isShape(one) || one.locked) return
+    const num = (v: number | undefined): v is number => typeof v === 'number' && Number.isFinite(v)
+    this.store.change(() => {
+      const dx = num(box.x) ? Math.round(box.x * 100) / 100 - one.x : 0
+      const dy = num(box.y) ? Math.round(box.y * 100) / 100 - one.y : 0
+      if (dx || dy) moveItems(this.page, this.withMembers(new Set([one.id])), dx, dy)
+      if (num(box.w)) one.w = Math.max(GRID, Math.round(box.w * 100) / 100)
+      if (num(box.h)) one.h = Math.max(GRID, Math.round(box.h * 100) / 100)
+    }, key)
+  }
+
+  /** Turn each selected shape to exactly `deg` (frames are never turned). */
+  setRotation(deg: number, key?: string): void {
+    const ids = this.store.selection
+    this.store.change(() => {
+      for (const s of this.page.shapes) {
+        if (isShape(s) && ids.has(s.id) && !s.locked && s.kind !== 'frame') this.setRot(s, deg)
+      }
+    }, key)
   }
 
   selectAll(): void {
@@ -1356,6 +1912,9 @@ export class Canvas {
     this.setCamera({ x: b.x + b.w / 2 - v.w / 2, y: b.y + b.h / 2 - v.h / 2, z: this.cam.z })
   }
 
+  /** What this tab copied last, for a paste the clipboard will not give. */
+  lastCopied(): string { return this.clip }
+
   /** The selection as clipboard text: our own JSON, tagged so a paste can tell
    *  it from ordinary text. */
   copyText(): string {
@@ -1363,16 +1922,18 @@ export class Canvas {
     for (const e of this.page.shapes) if (isEdge(e) && this.store.selection.has(e.id)) ids.add(e.id)
     const items = this.page.shapes.filter((s) => ids.has(s.id))
     if (!items.length) return ''
-    this.clip = JSON.stringify({ __bento: 'draw-clip', v: 1, items })
+    // the pictures travel with their items, so they paste into another drawing
+    const all = this.store.doc.assets
+    const assets: Record<string, string> = {}
+    if (all) for (const k of assetRefs(items)) if (Object.hasOwn(all, k)) assets[k] = all[k]
+    this.clip = JSON.stringify({ __bento: 'draw-clip', v: 1, items, ...(Object.keys(assets).length ? { assets } : {}) })
     return this.clip
   }
 
   /** Paste clipboard text: our own items, or plain text as sticky notes, one
    *  per line, the way a list becomes a wall of notes. */
-  pasteText(text: string): void {
+  pasteText(text: string, at?: Pt): void {
     if (this.store.readOnly || !text.trim()) return
-    const v = this.viewBox()
-    const cx = v.x + v.w / 2, cy = v.y + v.h / 2
     let clipItems: Item[] | null = null
     if (text.startsWith('{"__bento":"draw-clip"')) {
       try {
@@ -1392,8 +1953,9 @@ export class Canvas {
         : [s.x, s.y, s.w, s.h].every((n) => typeof n === 'number' && Number.isFinite(n)) && s.w > 0 && s.h > 0)
       scratch.shapes = clean
       const b = itemsBounds(scratch, routerFor(scratch.shapes, this.store.doc.router))
-      const dx = b ? snapV(cx - (b.x + b.w / 2), this.snap) : 0
-      const dy = b ? snapV(cy - (b.y + b.h / 2), this.snap) : 0
+      const c = b ? (at ?? this.placeFor(b.w, b.h)) : null
+      const dx = b && c ? snapV(c.x - (b.x + b.w / 2), this.snap) : 0
+      const dy = b && c ? snapV(c.y - (b.y + b.h / 2), this.snap) : 0
       const ids = new Set(clean.map((s) => s.id))
       this.store.change(() => {
         const copies = duplicateItems(scratch, ids, dx, dy)
@@ -1409,8 +1971,10 @@ export class Canvas {
       const cols = Math.ceil(Math.sqrt(lines.length))
       const k = kindOf('sticky')
       const gap = GRID * 2
-      const x0 = snapV(cx - (cols * (k.w + gap) - gap) / 2, true)
-      const y0 = snapV(cy - (Math.ceil(lines.length / cols) * (k.h + gap) - gap) / 2, true)
+      const gw = cols * (k.w + gap) - gap, gh = Math.ceil(lines.length / cols) * (k.h + gap) - gap
+      const c = (at ?? this.placeFor(gw, gh))
+      const x0 = snapV(c.x - gw / 2, true)
+      const y0 = snapV(c.y - gh / 2, true)
       this.store.change(() => {
         lines.forEach((line, i) => {
           const s: Shape = { id: uid('s'), kind: 'sticky', x: x0 + (i % cols) * (k.w + gap), y: y0 + Math.floor(i / cols) * (k.h + gap), w: k.w, h: k.h, text: line.slice(0, 2000) }
@@ -1422,88 +1986,270 @@ export class Canvas {
     this.store.select(made)
   }
 
-  /** The page (or the selection) as a standalone SVG document. */
-  exportSvg(selectionOnly = false): string {
+  /** What an export of the selection draws (a frame with what is in it), or
+   *  undefined for the whole page. */
+  exportIds(selectionOnly = false): Set<string> | undefined {
     const ids = selectionOnly && this.store.selection.size ? this.withMembers(this.store.selection) : undefined
     if (ids) for (const id of this.store.selection) ids.add(id)
+    return ids
+  }
+
+  /** The page (or the selection) as a standalone SVG document. `bg` is what
+   *  is behind it: the page's own colour unless asked for another, or null
+   *  for nothing. */
+  exportSvg(selectionOnly = false, bg: string | null = this.page.bg ?? null): string {
     return pageSvg(this.page, (e) => this.routeOf(e), this.measure, {
-      ids, bg: this.page.bg ?? null, title: `${this.store.doc.title} · ${this.page.name}`,
+      ids: this.exportIds(selectionOnly), bg, title: `${this.store.doc.title} · ${this.page.name}`, votes: this.exportVotes,
+      // the pictures go in whole: an exported SVG refers to nothing outside it
+      assets: (k) => { const a = this.store.doc.assets; return a && Object.hasOwn(a, k) ? a[k] : undefined },
     }).svg
+  }
+
+  /** Ring these items (Find's matches on this page); an empty set clears. */
+  markFound(ids: ReadonlySet<string>): void {
+    this.found = ids
+    this.paintOverlay()
+  }
+
+  /** The rings, in screen pixels, for the matches the camera can see: a
+   *  search that matches thousands draws only what is on screen, and at most
+   *  400 of those. Numbers only; no text from the drawing is in it. */
+  private foundRings(): string {
+    const z = this.cam.z
+    const v = this.viewBox()
+    const by = this.byId()
+    const seen = (b: Box): boolean => b.x <= v.x + v.w && v.x <= b.x + b.w && b.y <= v.y + v.h && v.y <= b.y + b.h
+    let out = '', n = 0
+    for (const id of this.found) {
+      const it = by.get(id)
+      if (!it) continue
+      if (isEdge(it)) {
+        const r = this.routeOf(it)
+        if (!seen(r.box)) continue
+        out += `<polyline class="d-found-edge" points="${r.flat.map((p) => { const q = this.toScreen(p); return `${q.x},${q.y}` }).join(' ')}"/>`
+      } else {
+        if (!seen(shapeBounds(it))) continue
+        const p = this.toScreen({ x: it.x, y: it.y })
+        const w = it.w * z, h = it.h * z
+        const rot = it.rot ? ` transform="rotate(${it.rot} ${p.x + w / 2} ${p.y + h / 2})"` : ''
+        out += `<rect class="d-found" x="${p.x - 4}" y="${p.y - 4}" width="${w + 8}" height="${h + 8}" rx="6"${rot}/>`
+      }
+      if (++n >= 400) break
+    }
+    return out
   }
 
   stats(): { items: number; mounted: number; zoom: number } {
     return { items: this.page.shapes.length, mounted: this.nodes.size, zoom: this.cam.z }
   }
 
+  // ─────────────────────────────────────────── connecting by keyboard
+  // Shift+C on a selected shape: a connect cursor walks the shapes it could go
+  // to (Tab in keylink.ts's order, arrows by direction), Enter makes a glued
+  // elbow connector in one undo step and selects where it went, so the next
+  // Shift+C carries on from there; Shift+Enter makes it the other way round;
+  // Escape gives up. Each key says one thing in the live region.
+
+  private say(text: string): void { this.live.textContent = text }
+
+  /** "Connect to Charge card, Process", and whether it is already joined. */
+  private linkPhrase(to: Shape): string {
+    const base = t('Connect to {name}', { name: nameAndKind(to) })
+    return this.link && joinedTo(this.page, this.link.from).has(to.id) ? `${base}, ${t('already connected')}` : base
+  }
+
+  /** Start connecting from the one selected shape. */
+  startLink(): void {
+    if (this.store.readOnly) { this.say(t('This drawing is read-only')); return }
+    const one = this.single()
+    if (!one || !isShape(one) || !linkable(one)) { this.say(t('Select one shape to connect from')); return }
+    const first = linkTargets(this.page, one.id)[0]
+    if (!first) { this.say(t('Nothing to connect {name} to', { name: nameOf(one) })); return }
+    if (this.drag) this.cancelDrag()
+    if (this.tool.t !== 'select') this.setTool({ t: 'select' })
+    this.way = null
+    this.link = { from: one.id, to: first.id }
+    this.reveal(first.id)
+    this.paintOverlay()
+    this.say(`${t('Connecting from {name}.', { name: nameOf(one) })} ${t('Tab or the arrow keys choose a shape, Enter connects, Escape cancels.')} ${this.linkPhrase(first)}`)
+  }
+
+  /** Leave the mode; `aloud` says so (Escape), a pointer or a blur does not. */
+  endLink(aloud: boolean): void {
+    if (!this.link) return
+    this.link = null
+    this.paintOverlay()
+    if (aloud) this.say(t('Connecting cancelled'))
+  }
+
+  /** A key while connecting. False lets the canvas have it (a command with
+   *  Ctrl, Cmd or Alt ends the mode first, so undo or save still work). */
+  private linkKey(e: KeyboardEvent): boolean {
+    const l = this.link!
+    const key = e.key
+    if (e.metaKey || e.ctrlKey || e.altKey) { this.endLink(false); return false }
+    if (key === 'Escape') { this.linkHeld = key; this.endLink(true); return true }
+    if (key === 'Enter') { this.linkHeld = key; this.commitLink(e.shiftKey); return true }
+    const cands = linkTargets(this.page, l.from)
+    const at = cands.findIndex((s) => s.id === l.to)
+    let next: Shape | null | undefined
+    if (key === 'Tab') next = cands[(at + (e.shiftKey ? -1 : 1) + cands.length) % cands.length]
+    else if (wayOfKey(key)) {
+      const from = shapeOf(this.page, l.to) ?? shapeOf(this.page, l.from)
+      next = from ? stepTarget(cands, from, wayOfKey(key)!) : null
+      if (!next) { this.say(t('No shape that way')); return true }
+    } else {
+      // a bare modifier is part of a chord to come; anything else is not a
+      // key of this mode, and must not act on the shape behind it (Delete)
+      if (!['Shift', 'Control', 'Meta', 'Alt', 'CapsLock'].includes(key)) this.say(t('Tab or the arrow keys choose a shape, Enter connects, Escape cancels.'))
+      return true
+    }
+    if (!next) return true
+    l.to = next.id
+    this.reveal(next.id)
+    this.paintOverlay()
+    this.say(this.linkPhrase(next))
+    return true
+  }
+
+  /** Make the connector, glued at both ends as a pointer makes it. */
+  private commitLink(reverse: boolean): void {
+    const l = this.link
+    const a = l && shapeOf(this.page, l.from), b = l && shapeOf(this.page, l.to)
+    this.link = null
+    if (!a || !b || this.store.readOnly) { this.paintOverlay(); return }
+    const [src, dst] = reverse ? [b, a] : [a, b]
+    const edge: Edge = { id: uid('e'), kind: 'edge', from: { el: src.id }, to: { el: dst.id } }
+    // a glued end keeps where it was drawn, for the day its shape is gone
+    const r = this.route(edge)
+    edge.from = { el: src.id, x: Math.round(r.a.x), y: Math.round(r.a.y) }
+    edge.to = { el: dst.id, x: Math.round(r.b.x), y: Math.round(r.b.y) }
+    this.store.change(() => { this.page.shapes.push(edge) })
+    this.hush = true
+    try { this.store.select([b.id]) } finally { this.hush = false }
+    this.paintOverlay()
+    this.say(t('Connected {a} to {b}', { a: nameOf(src), b: nameOf(dst) }))
+  }
+
+  /** `I`: what the selection is connected to, said once. */
+  sayLinks(): void {
+    const sel = this.store.selection
+    const one = this.single()
+    if (!one) { this.say(sel.size > 1 ? t('{n} items selected', { n: String(sel.size) }) : t('Select a shape or a connector to hear its connections')); return }
+    this.say(isEdge(one) ? describeEdge(this.page, one) : describeLinks(this.page, one))
+  }
+
+  /** The connect cursor, in screen pixels: dashed outlines on the shapes in
+   *  view it could go to, the one it is on, the line it would draw, and a
+   *  chip naming it. Numbers only; the chip's words go in as text. */
+  private linkMarks(): string {
+    const l = this.link
+    const from = l && shapeOf(this.page, l.from)
+    let to = l && shapeOf(this.page, l.to)
+    // the cursor's shape went (a peer, a script): the next one, said aloud, so
+    // Enter never connects to a shape other than the one last named; or none
+    if (l && from && !to) { to = linkTargets(this.page, from.id)[0] ?? null; if (to) { l.to = to.id; this.say(this.linkPhrase(to)) } }
+    if (!l || !from || !to) {
+      if (l) this.say(t('Connecting cancelled'))
+      this.link = null
+      this.linkChip?.remove()
+      this.linkChip = null
+      return ''
+    }
+    const z = this.cam.z
+    const mark = (s: Shape, cls: string): string => {
+      const p = this.toScreen({ x: s.x, y: s.y })
+      const rot = s.rot ? ` transform="rotate(${s.rot} ${p.x + (s.w * z) / 2} ${p.y + (s.h * z) / 2})"` : ''
+      return `<rect class="${cls}" x="${p.x - 4}" y="${p.y - 4}" width="${s.w * z + 8}" height="${s.h * z + 8}" rx="6"${rot}/>`
+    }
+    let out = ''
+    const byId = this.byId()
+    let n = 0
+    for (const id of this.grid.query(this.viewBox())) {
+      const s = byId.get(id)
+      if (!s || !isShape(s) || s.id === from.id || s.id === to.id || !linkable(s)) continue
+      if (++n > 400) break // a crowded view: the cursor is what matters
+      out += mark(s, 'd-cand')
+    }
+    const routed = this.route({ id: '', kind: 'edge', from: { el: from.id }, to: { el: to.id } })
+    out += `<polyline class="d-ghost" points="${routed.flat.map((p) => { const q = this.toScreen(p); return `${q.x},${q.y}` }).join(' ')}"/>`
+    out += mark(to, 'd-link-to')
+    if (!this.linkChip) {
+      this.linkChip = document.createElement('div')
+      this.linkChip.className = 'd-link-chip'
+      this.linkChip.setAttribute('aria-hidden', 'true')
+      this.root.append(this.linkChip)
+    }
+    const name = document.createElement('b')
+    name.textContent = nameOf(to)
+    const keys = document.createElement('span')
+    keys.textContent = t('Enter connects · Esc cancels')
+    this.linkChip.replaceChildren(name, keys)
+    const a = this.toScreen({ x: to.x, y: to.y })
+    const below = a.y - 34 < 4
+    this.linkChip.style.left = `${clamp(a.x - 4, 4, Math.max(4, this.root.clientWidth - this.linkChip.offsetWidth - 4))}px`
+    this.linkChip.style.top = `${below ? a.y + to.h * z + 10 : a.y - 34}px`
+    return out
+  }
+
   // ───────────────────────────────────────────────────────────── keyboard
 
   private onKey(e: KeyboardEvent): void {
     if (e.target === this.editing?.ta) return
+    if (this.linkHeld) { if (e.repeat && e.key === this.linkHeld) { e.preventDefault(); e.stopPropagation(); return } this.linkHeld = '' }
+    if (this.link && this.linkKey(e)) { e.preventDefault(); e.stopPropagation(); return }
     const mod = e.metaKey || e.ctrlKey
     const key = e.key
     const done = (): void => { e.preventDefault(); e.stopPropagation() }
+    // These keys depend on what the canvas is doing, so they stay here. Every
+    // other key is a command, declared once in commands.ts with its words, so
+    // that the menus, the palette and the ? sheet say what it does.
     if (key === ' ') { this.spaceDown = true; this.setCursor(); done(); return }
     if (key === 'Escape') {
-      if (this.drag) this.cancelDrag()
+      if (this.drag || this.ink.busy) this.cancelDrag()
       else if (this.tool.t !== 'select') this.setTool({ t: 'select' })
       else if (this.activeWay()) this.setWay(null)
       else this.store.select([])
       done(); return
     }
-    if (mod && key.toLowerCase() === 'a') { this.selectAll(); done(); return }
-    if (mod && key.toLowerCase() === 'd') { this.duplicateSelection(); done(); return }
-    if (mod && (key === '=' || key === '+')) { this.zoomAt(this.cam.z * 1.25); done(); return }
-    if (mod && key === '-') { this.zoomAt(this.cam.z / 1.25); done(); return }
-    if (mod && key === '0') { this.zoomAt(1); done(); return }
-    if (mod || e.altKey) return
-    if ((key === 'Delete' || key === 'Backspace') && this.activeWay()) { this.removeWay(); done(); return }
-    if (key === ',' || key === '.') { this.rotate(key === ',' ? -15 : 15); done(); return }
-    if (key === '<' || key === '>') { this.rotate(key === '<' ? -1 : 1); done(); return }
-    if (key.toLowerCase() === 'e') { this.walkConnectors(e.shiftKey); done(); return }
-    if (key.toLowerCase() === 'w') { if (e.shiftKey) this.addWaypoint(); else this.walkWaypoints(); done(); return }
-    if (key === 'Delete' || key === 'Backspace') { this.deleteSelection(); done(); return }
-    if (key === 'Enter' && this.tool.t === 'place' && !this.store.readOnly) {
-      // a shape chosen by keyboard has no pointer to say where
-      const v = this.viewBox()
-      this.place(this.tool.kind, { x: v.x + v.w / 2, y: v.y + v.h / 2 }, this.snap)
-      done(); return
+    // Ctrl/Cmd+arrow adds a connected copy that way; Alt+arrow walks the
+    // connections (quick.ts). Like the plain arrows they depend on the
+    // canvas's state, so they stay here rather than in commands.ts; the sheet
+    // lists them in GESTURES. Both are the canvas's whether they act or not:
+    // Alt+Left and Cmd+Left are the browser's Back, which would leave the drawing.
+    const toSide = sideOfKey(key)
+    if (toSide && mod && !e.altKey && !e.shiftKey) { e.preventDefault(); if (this.quickAdd(toSide)) done(); return }
+    if (toSide && e.altKey && !mod && !e.shiftKey) { e.preventDefault(); if (this.walkToward(toSide)) done(); return }
+    if (!mod && !e.altKey) {
+      if ((key === 'Delete' || key === 'Backspace') && this.activeWay()) { this.removeWay(); done(); return }
+      if (key === 'Enter' && this.tool.t === 'place' && !this.store.readOnly) {
+        // a shape chosen by keyboard has no pointer to say where
+        const v = this.viewBox()
+        this.place(this.tool.kind, { x: v.x + v.w / 2, y: v.y + v.h / 2 }, this.snap)
+        done(); return
+      }
+      if (key === 'Tab') {
+        const order = this.readingOrder()
+        if (!order.length) return
+        const cur = this.single()
+        const at = cur ? order.findIndex((s) => s.id === cur.id) : -1
+        const next = at + (e.shiftKey ? -1 : 1)
+        // off either end, Tab leaves the canvas, so the page stays walkable
+        if (next < 0 || next >= order.length) { this.store.select([]); return }
+        this.store.select([order[next].id])
+        this.reveal(order[next].id)
+        done(); return
+      }
+      if (key.startsWith('Arrow')) {
+        const step = e.shiftKey ? 1 : GRID
+        const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0
+        const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0
+        if (this.activeWay()) this.nudgeWay(dx, dy)
+        else if (this.store.selection.size) this.nudge(dx, dy)
+        else this.setCamera({ x: this.cam.x + dx * 6, y: this.cam.y + dy * 6, z: this.cam.z })
+        done(); return
+      }
     }
-    if (key === 'Enter' || key === 'F2') {
-      const one = this.single()
-      if (one) { this.editText(one.id); done() }
-      return
-    }
-    if (key === 'Tab') {
-      const order = this.readingOrder()
-      if (!order.length) return
-      const cur = this.single()
-      const at = cur ? order.findIndex((s) => s.id === cur.id) : -1
-      const next = at + (e.shiftKey ? -1 : 1)
-      // off either end, Tab leaves the canvas, so the page stays walkable
-      if (next < 0 || next >= order.length) { this.store.select([]); return }
-      this.store.select([order[next].id])
-      this.reveal(order[next].id)
-      done(); return
-    }
-    if (key.startsWith('Arrow')) {
-      const step = e.shiftKey ? 1 : GRID
-      const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0
-      const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0
-      if (this.activeWay()) this.nudgeWay(dx, dy)
-      else if (this.store.selection.size) this.nudge(dx, dy)
-      else this.setCamera({ x: this.cam.x + dx * 6, y: this.cam.y + dy * 6, z: this.cam.z })
-      done(); return
-    }
-    if (key === ']') { this.restackSelection('front'); done(); return }
-    if (key === '[') { this.restackSelection('back'); done(); return }
-    if (key === '1') { this.fit(); done(); return }
-    if (key === '2') { if (this.store.selection.size) this.fit(this.contentBounds(this.store.selection)); done(); return }
-    const tools: Record<string, Tool> = {
-      v: { t: 'select' }, h: { t: 'pan' }, r: { t: 'place', kind: 'rect' }, o: { t: 'place', kind: 'ellipse' },
-      d: { t: 'place', kind: 'diamond' }, n: { t: 'place', kind: 'sticky' }, t: { t: 'place', kind: 'text' },
-      f: { t: 'place', kind: 'frame' }, c: { t: 'edge' }, l: { t: 'edge' },
-    }
-    const tool = tools[key.toLowerCase()]
-    if (tool && !this.store.readOnly) { this.setTool(tool); done() }
+    if (this.hooks.onKey?.(e)) e.stopPropagation()
   }
 }
