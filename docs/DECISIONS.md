@@ -23296,6 +23296,8 @@ next joined nobody. slides and spaces already keep the open document's session.
   switched on or off as it was. So a file nobody shared stays unshared.
 - **A paste that brings a `collab`, or another `docId`, keeps its own.** It is a document the person chose;
   type has always let such a paste keep its identity, and this does not change that.
+- **A view-only copy takes no pasted JSON**, as it already took no .docx or Markdown. It follows somebody
+  else's document; text of its own would also have reached that document in another tab of the browser.
 - `scripts/test-type-never-shared-browser.mjs` holds the rule for every way to replace the document: a
   template, Start from scratch, a .docx, Markdown, JSON, an earlier version and a password, each from a file
   nobody shared (0 connections) and from a live one (same room, same key).

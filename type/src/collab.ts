@@ -180,7 +180,10 @@ export function initCollab(store: Store, editor: Editor): void {
       shareB.title = t('Not sharing yet — click to start a live session');
       return;
     }
-    tr.onStatus = () => wireOnlineStatus();
+    // Now, and once more when the caller is done: a transport closed because its
+    // document was replaced reports that while it still counts as the current one,
+    // and the button would stay on "Connecting…" over a document nobody shared.
+    tr.onStatus = () => { wireOnlineStatus(); queueMicrotask(wireOnlineStatus); };
     shareB.classList.toggle('live', tr.status === 'open');
     shareB.classList.toggle('connecting', tr.status !== 'open');
     shareB.title = tr.status === 'open'

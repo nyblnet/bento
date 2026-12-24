@@ -29,14 +29,16 @@ const PASS = 'correct horse battery 9'
 const dir = mkdtempSync(join(tmpdir(), 'bento-type-never-shared-'))
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 let n = 0
+/** what each page's “paste the JSON” prompt is answered with */
+const paste = new WeakMap()
 
 async function open(href, ready = true) {
   const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 900 } })
   const p = await ctx.newPage(), sockets = []
   await p.route(/^https?:/, (r) => r.abort())
-  await p.routeWebSocket(/^wss?:/, (ws) => { const s = { open: true, sent: 0 }; sockets.push(s); ws.onMessage(() => { s.sent++ }); ws.onClose(() => { s.open = false }) }) // never connectToServer
-  await p.addInitScript(() => { delete window.showSaveFilePicker; delete window.showOpenFilePicker })
-  p.on('dialog', (d) => d.accept())
+  await p.routeWebSocket(/^wss?:/, (ws) => { const s = { open: true, sent: 0 }; sockets.push(s); ws.onMessage((m) => { if (m !== 'ping') s.sent++ }); setTimeout(() => { try { ws.send('{"ctl":"ready","q":0}') } catch { /* closed already */ } }, 50); ws.onClose(() => { s.open = false }) }) // never connectToServer
+  await p.addInitScript(() => { delete window.showSaveFilePicker; delete window.showOpenFilePicker; navigator.clipboard.writeText = async (x) => { window.__clip = x } })
+  p.on('dialog', (d) => d.accept(d.type() === 'prompt' ? paste.get(p) : undefined))
   await p.goto(href)
   if (ready) await p.waitForFunction(() => window.bento?.doc?.collab, null, { timeout: 20000 })
   await p.waitForTimeout(500)
@@ -66,6 +68,15 @@ const now = (p) => p.evaluate(() => {
   const d = window.bento.doc, c = d.collab ?? {}
   return { docId: d.docId, room: c.room, key: c.key, on: c.on, shared: c.shared, online: window.bento.sync.transports().includes('online'), text: d.body.map((b) => b.text).join('\n') }
 })
+/** Edit the document in the window: how many frames go out, on any socket. */
+async function editSends(x) {
+  const count = () => x.sockets.reduce((a, k) => a + k.sent, 0)
+  await x.p.waitForTimeout(600) // what was under way is out
+  const was = count()
+  await x.p.evaluate(() => { const id = window.bento.doc.body[0].id; window.bento.store.commit((d) => { d.body.find((b) => b.id === id).text += ' private' }); window.bento.sync.flush() })
+  await x.p.waitForTimeout(500)
+  return count() - was
+}
 const row = async (p, label) => { await p.click('#mark'); await p.locator('#fileMenu button', { hasText: label }).first().click() }
 const pick = async (p, label, file) => { const [c] = await Promise.all([p.waitForEvent('filechooser'), row(p, label)]); await c.setFiles(file) }
 
@@ -99,6 +110,15 @@ const ROUTES = {
     const d = JSON.parse(window.bento.serialize()); delete d.collab; d.body = [{ id: 'j1', kind: 'para', text: 'From JSON.' }]
     window.bento.loadDoc(JSON.stringify(d))
   }) },
+  'its own JSON, copied and pasted in About': { async run(p) {
+    await row(p, 'About')
+    await p.getByRole('button', { name: 'Copy document JSON' }).click()
+    await p.waitForFunction(() => window.__clip)
+    paste.set(p, await p.evaluate(() => { const d = JSON.parse(window.__clip); d.body = [{ id: 'j3', kind: 'para', text: d.collab ? 'KEYS WERE COPIED' : 'From About.' }]; return JSON.stringify(d) }))
+    await p.getByRole('button', { name: 'Replace from JSON…' }).click()
+    await p.waitForFunction(() => window.bento.doc.body[0].text === 'From About.', null, { timeout: 5000 })
+    await p.keyboard.press('Escape')
+  } },
   'JSON of another document': { fresh: true, run: (p) => p.evaluate(() => {
     const d = JSON.parse(window.bento.serialize()); delete d.collab; d.docId = 'another-document-0001'; d.body = [{ id: 'j2', kind: 'para', text: 'Somebody else’s.' }]
     window.bento.loadDoc(JSON.stringify(d))
@@ -142,10 +162,12 @@ async function route(name, r, plain) {
       await x.p.waitForFunction(() => window.bento.sync.transports().includes('online'))
       const was = await now(x.p)
       await r.run(x.p); await x.p.waitForTimeout(700)
-      const sent = x.sockets.reduce((a, k) => a + k.sent, 0)
-      if (r.fresh) { await x.p.evaluate(() => { const d = window.bento.doc.body[0].id; window.bento.store.commit((doc) => { doc.body.find((b) => b.id === d).text += ' private' }); window.bento.sync.flush() }); await x.p.waitForTimeout(500) }
-      const after = x.sockets.reduce((a, k) => a + k.sent, 0)
-      if (r.fresh) say(after === sent && (await now(x.p)).text.includes(' private'), `${name}, over a live file: an edit to it sends nothing to the room (${after - sent} frames)`)
+      if (r.fresh) {
+        const sent = await editSends(x)
+        say(sent === 0 && (await now(x.p)).text.includes(' private'), `${name}, over a live file: an edit to it sends nothing to the room (${sent} frames)`)
+        const b = await x.p.evaluate(() => { const e = document.querySelector('.tc-share-btn'); return e.className + '|' + e.title })
+        say(!/connecting|live\b/i.test(b.split('|')[0]) && /Not sharing yet/.test(b), `…and the Share button says it is not shared (${b.split('|')[1]})`)
+      }
       const s = await now(x.p), live = x.sockets.filter((k) => k.open).length
       if (r.fresh) say(s.on === false && s.shared === false && s.room !== was.room && s.key !== was.key && !s.online && live === 0, `${name}, from a live file: the new document is not shared, and has left the room (on ${s.on}, ${live} open)`)
       else say(s.on === true && s.room === was.room && s.key === was.key && s.online && live === 1, `${name}, from a live file: still live, in the same room (on ${s.on}, ${live} open)`)
@@ -164,6 +186,25 @@ try {
     const plain = await save(x.p)
     ok(x.sockets.length === 0 && await opens(plain) === 0, 'a new document, saved and opened again: 0 connections')
     await x.close()
+    {
+      // the control for “sends nothing”: the same edit, in the live file itself
+      const y = await open(pathToFileURL(plain).href)
+      await y.p.evaluate(() => { window.bento.sync.share() })
+      await y.p.waitForFunction(() => window.bento.sync.online() === 'open')
+      const sent = await editSends(y)
+      ok(sent > 0, `an edit to a live file does reach its room (${sent} frames)`)
+      // a view-only copy follows that document: nothing may be put in its place
+      const copy = await written(y.p, async () => { await y.p.click('.tc-share-btn'); await y.p.getByRole('button', { name: 'View-only copy…' }).click() })
+      const v = await open(pathToFileURL(copy).href), was = await now(v.p)
+      const text = await v.p.evaluate(() => { const d = JSON.parse(window.bento.serialize()); delete d.collab; d.body = [{ id: 'j4', kind: 'para', text: 'Not theirs.' }]; return JSON.stringify(d) })
+      paste.set(v.p, text)
+      const json = await v.p.evaluate((x) => window.bento.loadDoc(x), text)
+      const s1 = await now(v.p)
+      await row(v.p, 'About'); await v.p.getByRole('button', { name: 'Replace from JSON…' }).click(); await v.p.waitForTimeout(300)
+      const s2 = await now(v.p), locked = await v.p.evaluate(() => window.bento.store.locked)
+      ok(locked && json === false && s1.text === was.text && s2.text === was.text && s2.room === was.room, 'a view-only copy takes no pasted JSON, by script or in About')
+      await v.close(); await y.close()
+    }
     // three at a time: each has a browser profile of its own
     const todo = Object.entries(ROUTES), done = {}
     await Promise.all([0, 1, 2].map(async () => { for (let e; (e = todo.shift());) done[e[0]] = await route(e[0], e[1], plain) }))

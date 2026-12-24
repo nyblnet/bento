@@ -302,6 +302,9 @@ const showAbout = () => openAbout({
   store,
   pages: metrics.pages.length,
   onReplaceDoc: json => {
+    // as opening a .docx or Markdown does: a copy that follows somebody else's
+    // document must not hold text of its own, nor hand it to their open tab
+    if (store.locked) { alert(t('This copy is view-only, so another document cannot be opened into it.')); return; }
     try {
       const parsed = parseDoc(json);
       if (!parsed.ok) {
@@ -1426,6 +1429,7 @@ dirty = false; touched = false; paintTitle();
   // About's "Replace from JSON…", and `serialize` is what a tool reads back.
   serialize: () => JSON.stringify(store.doc),
   loadDoc: (json: string) => {
+    if (store.locked) return false;      // the same rule as Replace from JSON
     const parsed = parseDoc(json);
     if (!parsed.ok) {
       // The MESSAGE is a fixed sentence: whoever catches this may render it,
