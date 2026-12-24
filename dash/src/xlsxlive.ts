@@ -14,7 +14,9 @@
 // The file is untrusted: everything here is text and numbers, and nothing is evaluated but
 // by dash's own engine.
 
-import { mapNames, mapRefs, mapStructured, quoteSheet, sheetQualifiers, type RefUnit } from './a1.ts'
+import { colToLetters, mapNames, mapRefs, mapStructured, quoteSheet, sheetQualifiers, type RefUnit } from './a1.ts'
+import { parseSpec } from './structured.ts'
+import { boundNames } from './xlfn.ts'
 import { cellKey, expandNames, documentNames, recalcWorkbook, workbookSources } from './cellformula.ts'
 import { answersByRow, isErr } from './formula.ts'
 import { numberIn, numberText } from './xlrules.ts'
@@ -41,6 +43,8 @@ export interface LiveCell {
   covers?: Array<{ key: string; row: number; col: number; had: Stored; cell: CanvasCell }>
   /** it reads a dataset in a way that has no exact address here (its header row, `A:A`) */
   loose?: boolean
+  /** it reads a dataset on another sheet, whose rows are not where Excel had them */
+  far?: boolean
 }
 
 // --- spelling ----------------------------------------------------------------------
@@ -76,7 +80,10 @@ export function respell(src: string, self: string, sp: Spelling): string {
       })
   }
   const own = sp.names?.get(self.toLowerCase())
-  if (own?.size) out = mapNames(out, (w) => own.get(w.toLowerCase()) ?? w)
+  if (own?.size) {
+    const bound = /\b(?:LET|LAMBDA)\s*\(/i.test(out) ? boundNames(out) : null // (its own words, not the workbook's)
+    out = mapNames(out, (w) => (bound?.has(w.toLowerCase()) ? w : own.get(w.toLowerCase()) ?? w))
+  }
   return out
 }
 
@@ -92,6 +99,27 @@ export function unreachable(src: string, sheets: ReadonlySet<string>, tables: Re
     if (!/^\$?(?:[A-Za-z]{1,3}\$?\d+\b|[A-Za-z]{1,3}$|\d+$)/.test(q.after.split(':')[0])) return 'sheet'
   }
   return null
+}
+
+/** An Excel table as its file describes it. */
+export interface TableAt { sheet: string; box: { top: number; bottom: number; left: number; right: number }; headerRows: number; totalsRows: number; columns: string[] }
+
+/** `Sales[Qty]` as the cells it means, in a formula at `row` of sheet `self`, for a table that comes in cell for cell. */
+export function tableCells(src: string, self: string, row: number, tables: ReadonlyMap<string, TableAt>): string {
+  if (!src.includes('[')) return src
+  return mapStructured(src, (name, raw, text) => {
+    const at = tables.get(name.toLowerCase()), spec = at && parseSpec(raw)
+    if (!at || !spec) return text
+    const col = (n: string | undefined, dflt: number): number => (n === undefined ? dflt : at.columns.findIndex((c) => c.toLowerCase() === n.toLowerCase()))
+    const c0 = col(spec.from, 0), c1 = col(spec.to, at.columns.length - 1)
+    if (c0 < 0 || c1 < 0) return text
+    const { top, bottom, left } = at.box, first = top + at.headerRows, last = bottom - at.totalsRows
+    const [r0, r1] = spec.item === 'headers' ? [top, top] : spec.item === 'totals' ? [bottom, bottom] : spec.item === 'all' ? [top, bottom] : spec.item === 'thisrow' ? [row, row] : [first, last]
+    if ((spec.item === 'headers' && !at.headerRows) || (spec.item === 'totals' && !at.totalsRows) || r1 < r0) return text
+    const pin = spec.item === 'thisrow' ? '' : '$', cell = (r: number, c: number): string => `$${colToLetters(left + c)}${pin}${r + 1}`
+    const from = cell(r0, Math.min(c0, c1)), to = cell(r1, Math.max(c0, c1)), on = at.sheet.toLowerCase() === self.toLowerCase() ? '' : `${quoteSheet(at.sheet)}!`
+    return `${on}${from}${from === to ? '' : `:${to}`}`
+  })
 }
 
 /** The structured references taken out, so that what is in their brackets is not read as calls. */
@@ -134,6 +162,8 @@ export function readsOf(src: string, self: string): Reads[] {
 // --- comparing ----------------------------------------------------------------------------
 
 const EPOCH_1904 = 1462
+/** Functions whose answer is a place, or counts a heading: right by accident, if at all, where the headings have no row. */
+export const COUNTS_PLACES = /\b(?:INDEX|MATCH|XMATCH|ROWS?|COUNTA|COUNTBLANK|OFFSET|INDIRECT|ADDRESS|CELL|SUBTOTAL|AGGREGATE)\s*\(/i
 /** Is dash's result what Excel stored? A blank passed on is 0 in Excel and blank here. */
 function agrees(v: unknown, had: NonNullable<Stored>, epoch1904: boolean): boolean {
   if ('e' in had) return isErr(v) && v.code === had.e
@@ -146,13 +176,14 @@ function agrees(v: unknown, had: NonNullable<Stored>, epoch1904: boolean): boole
   const same = (a: number, b: number): boolean => {
     const d = Math.abs(a - b), size = Math.max(Math.abs(a), Math.abs(b))
     // (the last lines of a loan schedule keep the rounding of all those before: 0.0129 of 240,000)
-    return d <= 1e-9 * Math.max(1, size) || (d <= 1e-7 && d <= 1e-5 * size)
+    return d <= 1e-9 * size || size < 1e-11 || (Math.min(Math.abs(a), Math.abs(b)) === 0 && d <= 1e-9) || (d <= 1e-7 && d <= 1e-5 * size)
   }
   return same(n, had.n) || (typeof v === 'string' && (same(n, had.n + (epoch1904 ? EPOCH_1904 : 0)) || Math.abs(n - had.n) < 1.2e-5)) // (a time is kept to the second)
 }
 
-const said = (v: unknown): string => {
-  const s = isErr(v) ? v.code : v === null || v === undefined || v === '' ? t('empty') : typeof v === 'number' ? numberText(Math.round(v * 1e6) / 1e6) : typeof v === 'boolean' ? (v ? 'TRUE' : 'FALSE') : String(v)
+const said = (v: unknown, other?: unknown): string => {
+  const text = typeof v === 'string' && typeof other === 'number' // (4, and the text “4”)
+  const s = text ? `“${v}”` : isErr(v) ? v.code : v === null || v === undefined || v === '' ? t('empty') : typeof v === 'number' ? numberText(Math.round(v * 1e6) / 1e6) : typeof v === 'boolean' ? (v ? 'TRUE' : 'FALSE') : String(v)
   return s.length > 40 ? `${s.slice(0, 39)}…` : s
 }
 
@@ -166,7 +197,12 @@ export function settle(
   opts: { epoch1904: boolean; saved?: string },
 ): Settled[] {
   if (!live.length) return []
-  const doc = { format: 'bento/dash', version: 1, docId: 'import', title: '', sheets, names, modified: opts.saved ?? new Date().toISOString() } as unknown as DashDoc
+  // The moment Excel last worked it out: what it stored for a bare NOW() or TODAY(), else when the file was saved.
+  const clock = live.find((c) => /^\s*NOW\(\s*\)\s*$/i.test(c.src) && c.had && 'n' in c.had) ?? live.find((c) => /^\s*TODAY\(\s*\)\s*$/i.test(c.src) && c.had && 'n' in c.had)
+  const serial = clock ? (clock.had as { n: number }).n + (opts.epoch1904 ? EPOCH_1904 : 0) : NaN
+  const read = serial > 20_000 && serial < 200_000 ? new Date(1899, 11, 30 + Math.floor(serial), 0, 0, Math.round((serial % 1) * 86400) + (/NOW/i.test(clock!.src) ? 0 : 43200)) : null
+  const saved = read ? read.toISOString() : opts.saved ?? new Date().toISOString()
+  const doc = { format: 'bento/dash', version: 1, docId: 'import', title: '', sheets, names, modified: saved } as unknown as DashDoc
   const left = new Set(live), froze: LiveCell[] = []
   const cellOf = (c: LiveCell): CanvasCell | CellOverride | undefined => c.sheet.cells?.[c.key] as CanvasCell | undefined
   const scope = documentNames(names)
@@ -204,10 +240,11 @@ export function settle(
       const res = all.get(c.sheet.id), k = cellKey(c.row, c.col), v = res?.values.get(k) ?? null
       const claim = res?.spills.get(k), size = claim ? claim.rows * claim.cols : 1
       if (c.size ? size > 1 || c.size.rows * c.size.cols > 1 ? (claim?.rows ?? 1) !== c.size.rows || (claim?.cols ?? 1) !== c.size.cols : false : size > 1) { wrong.push(c); continue }
+      if (c.loose && (!c.had || COUNTS_PLACES.test(c.src))) { wrong.push(c); continue }
       if (!c.had) { if (isErr(v)) wrong.push(c); continue }
       if (isErr(v) && !('e' in c.had)) { wrong.push(c); continue }
       const bad = !agrees(v, c.had, opts.epoch1904) || c.covers?.some((x) => x.had && !agrees(res?.values.get(cellKey(x.row, x.col)) ?? null, x.had, opts.epoch1904))
-      if (bad) { if (c.loose || c.covers) wrong.push(c); else differ.push({ c, v }) }
+      if (bad) { if (c.loose || c.far || c.covers) wrong.push(c); else differ.push({ c, v }) }
     }
     if (!wrong.length) break
     for (const c of round < 12 ? roots(wrong) : wrong) freeze(c)
@@ -227,17 +264,17 @@ export function settle(
   for (const [sheet, l] of bySheet(froze, (c) => c)) {
     out.push({ code: 'formula-not-live', sheet, message: t('Formulas in “{sheet}” that kept the value Excel calculated, because dash came to an error or to several cells: {n}. They are marked: {list}.', { n: l.length, sheet, list: list(l.map(place)) }) })
   }
-  // What only moved with the date is not a disagreement.
-  const dated = new Set(differ.filter(({ c }) => VOLATILE.test(c.src)).map((d) => d.c))
-  if (dated.size) for (let grew = true; grew;) {
-    grew = false
-    for (const { c } of differ) if (!dated.has(c) && readsOfCell(c).some((b) => [...dated].some((x) => x.sheet.name.toLowerCase() === b.sheet && x.row >= b.r0 && x.row <= b.r1 && x.col >= b.c0 && x.col <= b.c1))) { dated.add(c); grew = true }
+  // The day may have turned between Excel's last calculation and the save. A cell that agrees
+  // on the day before or after only moved with the date.
+  if (differ.length && live.some((c) => VOLATILE.test(c.src))) for (const d of [-1, 1]) {
+    const day = new Date(Date.parse(saved) + d * 86_400_000).toISOString(), all = recalcWorkbook(workbookSources({ ...doc, modified: day } as DashDoc), day)
+    differ = differ.filter(({ c }) => !agrees(all.get(c.sheet.id)?.values.get(cellKey(c.row, c.col)) ?? null, c.had!, opts.epoch1904))
   }
-  const real = differ.filter((d) => !dated.has(d.c)), first = new Set(roots(real.map((d) => d.c)))
+  const real = differ, first = new Set(roots(real.map((d) => d.c)))
   for (const { c } of real) Object.assign(cellOf(c)!, { xlsxF: (cellOf(c) as { f?: string }).f, xlsxV: c.shown ?? null })
   for (const [sheet, l] of bySheet(real, (d) => d.c)) {
     const top = l.filter((d) => first.has(d.c)), rest = l.length - top.length
-    if (top.length) out.push({ code: 'formula-differs', sheet, message: t('Cells in “{sheet}” that come to something else here than in Excel: {n}. They are marked: {list}.', { n: top.length, sheet, list: list(top.map(({ c, v }) => t('{cell} (Excel {was}, here {now})', { cell: place(c), was: said(c.shown), now: said(v) }))) }) })
+    if (top.length) out.push({ code: 'formula-differs', sheet, message: t('Cells in “{sheet}” that come to something else here than in Excel: {n}. They are marked: {list}.', { n: top.length, sheet, list: list(top.map(({ c, v }) => t('{cell} (Excel {was}, here {now})', { cell: place(c), was: said(c.shown, v), now: said(v, c.shown) }))) }) })
     if (rest) out.push({ code: 'formula-differs', sheet, message: t('Other cells in “{sheet}” that differ because they use those: {n}. They are marked too.', { n: rest, sheet }) })
   }
   return out

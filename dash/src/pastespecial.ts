@@ -73,6 +73,7 @@
 // is the behaviour those two exist to argue against.
 
 import { formatRef } from './a1.ts'
+import { holdsContent, withoutContent } from './canvascell.ts'
 import { translateCellFormula } from './cellformula.ts'
 import { coerce } from './import.ts'
 import { APPEARANCE_FIELDS, type AppearanceField } from './model.ts'
@@ -313,7 +314,7 @@ export function canvasPastePatches(
     }
     // Keep everything that is NOT value, formula or appearance — a note, a
     // number format someone set. A paste replaces content, not annotation.
-    const { v: _v, f: _f, ...rest } = (had ?? {}) as Record<string, unknown>
+    const rest = { ...withoutContent(had) } as Record<string, unknown>
     for (const k of APPEARANCE_FIELDS) delete rest[k]
     const look = p.look ?? pickLook(had as Record<string, unknown> | undefined)
     if (p.f !== undefined) {
@@ -405,7 +406,7 @@ export function tablePastePatches(
       const dRow = plan.cut ? 0 : target.rowOf(rid) - p.sr
       const dCol = plan.cut ? 0 : col.index - p.sc
       keys.push(key)
-      overs.push({ ...(had ?? {}), ...(p.look ?? {}), f: translateCellFormula(p.f, dRow, dCol) })
+      overs.push({ ...withoutContent(had), ...(p.look ?? {}), f: translateCellFormula(p.f, dRow, dCol) })
       continue
     }
     const e = byCol.get(col.id) ?? { rids: [], v: [] }
@@ -414,8 +415,8 @@ export function tablePastePatches(
     byCol.set(col.id, e)
     // A pasted VALUE over a formula cell has to remove the formula, or the
     // formula simply recomputes and the paste appears to have done nothing.
-    if (had?.f !== undefined || p.look) {
-      const { f: _f, ...rest } = (had ?? {}) as Record<string, unknown>
+    if (holdsContent(had) || p.look) {
+      const rest = { ...withoutContent(had) } as Record<string, unknown>
       const next = { ...rest, ...(p.look ?? {}) }
       keys.push(key)
       overs.push(Object.keys(next).length ? next : null)

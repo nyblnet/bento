@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "“{sheet}” held an Excel table. It came in as a spreadsheet, with every cell where Excel had it, because formulas read its headings, its totals row or a column of mixed values.": "「{sheet}」には Excel のテーブルがありました。見出し、集計行、または値の種類が混在する列を数式が読むため、すべてのセルを Excel と同じ位置に置いたスプレッドシートとして取り込みました。",
   "Excel had {value} here.": "Excel ではここが {value} でした。",
   "The value Excel calculated. dash does not work this formula out, so it does not change: {formula}": "Excel が計算した値です。dash はこの数式を計算しないため、値は変わりません: {formula}",
   "Formulas in “{sheet}” that kept the value Excel calculated, because dash came to an error or to several cells: {n}. They are marked: {list}.": "「{sheet}」の {n} 個の数式は、dash の結果がエラーまたは複数セルになったため、Excel の値のままです。印が付いています: {list}。",

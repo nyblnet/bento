@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "“{sheet}” held an Excel table. It came in as a spreadsheet, with every cell where Excel had it, because formulas read its headings, its totals row or a column of mixed values.": "「{sheet}」包含一個 Excel 表格。由於有公式讀取其標題、合計列或包含混合值的欄，它以試算表匯入，每個儲存格都在 Excel 中的原位置。",
   "Excel had {value} here.": "Excel 中此處為 {value}。",
   "The value Excel calculated. dash does not work this formula out, so it does not change: {formula}": "Excel 計算的值。dash 不計算此公式，因此它不會改變：{formula}",
   "Formulas in “{sheet}” that kept the value Excel calculated, because dash came to an error or to several cells: {n}. They are marked: {list}.": "「{sheet}」中有 {n} 個公式保留了 Excel 計算的值，因為 dash 得到了錯誤或多個儲存格。它們已標記：{list}。",

@@ -47,6 +47,7 @@
 
 import { coerce, cutField, encodeColumn, inferColumn, splitField, type Inference } from './import.ts'
 import type { CanvasCell, CanvasSheet, Column, ColumnType, Step, TableSheet } from './model.ts'
+import { withoutContent } from './canvascell.ts'
 import { readCell, type Patch } from './store.ts'
 import { PROVENANCE_OPS } from './steps.ts'
 
@@ -467,7 +468,7 @@ export function planCanvasSplit(
       if (k > 0 && had && (had.v != null || (typeof had.f === 'string' && had.f !== ''))) overwrites++
       const text = fields[k] ?? ''
       // Appearance, notes and number formats stay: a split moves CONTENT.
-      const { v: _v, f: _f, ...rest } = (had ?? {}) as Record<string, unknown>
+      const rest = { ...withoutContent(had) } as Record<string, unknown>
       const next = text === '' ? rest : { ...rest, v: text }
       cells[at] = Object.keys(next).length ? (next as CanvasCell) : null
       if (cells[at] === null && had === undefined) delete cells[at]

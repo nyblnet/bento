@@ -20,6 +20,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "“{sheet}” held an Excel table. It came in as a spreadsheet, with every cell where Excel had it, because formulas read its headings, its totals row or a column of mixed values.": "“{sheet}” continha uma tabela do Excel. Ela entrou como planilha, com cada célula onde o Excel a tinha, porque há fórmulas que leem os cabeçalhos, a linha de totais ou uma coluna de valores mistos.",
   "Excel had {value} here.": "O Excel tinha {value} aqui.",
   "The value Excel calculated. dash does not work this formula out, so it does not change: {formula}": "O valor que o Excel calculou. O dash não calcula esta fórmula, então ele não muda: {formula}",
   "Formulas in “{sheet}” that kept the value Excel calculated, because dash came to an error or to several cells: {n}. They are marked: {list}.": "Fórmulas de “{sheet}” que mantêm o valor do Excel, porque o dash chegou a um erro ou a mais de uma célula: {n}. Estão marcadas: {list}.",

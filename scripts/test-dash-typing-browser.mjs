@@ -160,6 +160,35 @@ try {
     await q.close()
   })
 
+  await part('a cell that came from Excel', async () => {
+    const kept = { v: 7, xlsxF: '=NOPE(A1)', xlsxV: 7 }
+    let p = await open(write([grid({ A1: { v: 777 }, B1: kept, C1: { f: '=SUM(E1:E2*E1:E2)', xlsxF: '=SUM(E1:E2*E1:E2)', xlsxArray: 'C1' }, E1: { v: 1 }, E2: { v: 2 } })]))
+    const undoable = () => p.evaluate(() => window.bento.store?.canUndo ?? null)
+    for (const k of ['B1', 'C1']) { const was = await held(p, k); await cell(p, k).dblclick(); await cell(p, 'G9').click(); eq(await held(p, k), was, `${k}, opened and left as it was, keeps where it came from`) }
+    eq(await undoable() === true, false, 'and leaves no step to undo')
+    await cell(p, 'A1').click(); await p.keyboard.press('Control+c'); await cell(p, 'C1').click(); await p.keyboard.press('Control+v'); await p.waitForTimeout(150)
+    eq(await held(p, 'C1'), { v: 777 }, 'a value pasted over an array formula is only the value')
+    await cell(p, 'A1').click(); await cell(p, 'B1').click({ modifiers: ['Shift'] }); await p.keyboard.press('Control+r'); await p.waitForTimeout(100)
+    eq(await held(p, 'B1'), { v: 777 }, 'and so is one filled over a kept formula')
+    await p.close()
+    p = await open(write([table({ cells: { 'n:2': { v: 'old', xlsxF: '=NOPE(1)' }, 'p:3': { v: 50 } } })]))
+    await at(p, 0, 'n').click(); await p.keyboard.type('new', PACE); await p.keyboard.press('Enter')
+    await at(p, 0, 'n').click(); await at(p, 1, 'n').click({ modifiers: ['Shift'] }); await p.keyboard.press('Control+d'); await p.waitForTimeout(100)
+    eq([await held(p, 'n:2', 't'), await at(p, 1, 'n').innerText()], [null, 'new'], 'filled down in a dataset')
+    await at(p, 1, 'p').click(); await at(p, 2, 'p').click({ modifiers: ['Shift'] }); await p.keyboard.press('Control+d'); await p.waitForTimeout(100)
+    eq([await held(p, 'p:3', 't'), await at(p, 2, 'p').innerText()], [null, '2'], '…and over a corrected cell')
+    await p.close()
+  })
+  await part('a record of a placed table that moves', async () => {
+    const p = await open(write([grid(), table({ rids: [[1, 3]], placed: { on: 'g', r: 0, c: 0 }, columns: [{ id: 'k', name: 'Kind', type: 'text' }, { id: 'p', name: 'Price', type: 'number' }], data: { k: { enc: 'raw', v: ['x', 'y', 'z'] }, p: { enc: 'raw', v: [1, 2, 3] } } })]))
+    await cell(p, 'B3').click(); await p.keyboard.type('9', PACE)
+    await p.evaluate(() => window.bento.commit({ op: 'insertRows', sheet: 't', rids: [9], at: [0], values: {} })); await p.waitForTimeout(120)
+    await p.keyboard.type('9', PACE); await p.keyboard.press('Enter')
+    eq(await p.evaluate(() => { const d = window.bento.doc.sheets.find((s) => s.id === 't').data; return [d.k.v, d.p.v] }), [[null, 'x', 'y', 'z'], [null, 1, 99, 3]], 'what is typed goes to the record it was typed on')
+    await cell(p, 'B4').click(); await p.keyboard.type('5', PACE); await p.evaluate(() => window.bento.commit({ op: 'deleteRows', sheet: 't', rids: [2] })); await p.waitForTimeout(120); await p.keyboard.press('Enter')
+    eq([/deleted while you were typing/.test(await p.locator('.dg-refuse-tip').innerText()), await p.evaluate(() => window.bento.doc.sheets.find((s) => s.id === 't').data.p.v)], [true, [null, 1, 3]], 'and to no other when that is deleted'); await p.keyboard.press('Escape')
+    await p.close()
+  })
   await part('TRUE and FALSE', async () => {
     const p = await open(write([grid({ C1: { v: true, check: true }, C2: { v: false, check: true }, D1: { v: false } })]))
     const type = async (k, x) => { await cell(p, k).click(); await p.keyboard.type(x, PACE); await p.keyboard.press('Enter') }

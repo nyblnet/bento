@@ -128,6 +128,15 @@ console.log('\ndefined names')
   eq([v.sheets[0].cells.A1.v, v.sheets[0].cells.A1.f], [9, undefined], 'a name that is a formula: the value stays')
 }
 
+{
+  const both = (first: string, second: string): Promise<Uint8Array> => book({ sheets: [['A', { A1: 5, B1: '=Rate*2 → 10', B2: '=LET(rate,3,rate*rate) → 9', C1: 'x' }], ['B', { A1: 5, B1: '=Rate*3 → 15', C1: 'x' }]], names: first + second }), g = name('Rate', 'B!$A$1'), l = name('Rate', 'A!$A$1', ' localSheetId="0"')
+  for (const [f, how] of [[await both(l, g), 'first'], [await both(g, l), 'last']] as Array<[Uint8Array, string]>) {
+    const r = await read(f), d = docOf(r)
+    sheet(r, 'A').cells.A1.v = 7
+    eq([at(d, 'A', 'B1'), at(d, 'B', 'B1'), sheet(r, 'A').cells.B2.f], [14, 15, '=LET(rate,3,rate*rate)'], `a sheet’s own name and the workbook’s, the sheet’s coming ${how} in the file`)
+  }
+}
+
 console.log('\nheld to what the file stores')
 {
   const r = await read(await book({ sheets: [['S', {
@@ -140,6 +149,8 @@ console.log('\nheld to what the file stores')
   eq([c.J1.v, c.K1.f, 'xlsxF' in c.K1], [8, '=A1*3', false], 'a function dash lacks; a formula with no stored result')
   eq(about(r).filter((m) => /something else|use those/.test(m)), ['Cells in “S” that come to something else here than in Excel: 1. They are marked: B1 (Excel 31, here 30).', 'Other cells in “S” that differ because they use those: 2. They are marked too.'], 'it names the cell the difference starts from, with both numbers, and counts the rest')
   eq(about(r).some((m) => /kept the value Excel calculated/.test(m) && /E1/.test(m) && /C1/.test(m)), true, '…and the cells that kept Excel’s value')
+  const small = await read(await book({ sheets: [['S', { A1: '=1E-10*3 → 9E-10', A2: '=TEXT(4,"0") → 4', B1: 1 }]] })), sc = sheet(small, 'S').cells
+  eq([sc.A1.xlsxV, 'xlsxV' in sc.A2], [9e-10, true], 'a very small number that is wrong is wrong'); eq(about(small).some((m) => /A2 \(Excel 4, here “4”\)/.test(m)), true, 'and 4 is not the text “4”')
   const typed = coerceInput(c.B1, '7') as Any, out = new TextDecoder().decode((await readZip((await exportXlsx(d)).bytes)).get('xl/worksheets/sheet1.xml'))
   eq(typed, { v: 7 }, 'typing over a marked cell takes the mark away')
   eq([/<c r="C1"[^>]*><f>A1\/0<\/f><v>4<\/v>/.test(out), /<c r="B1"[^>]*><f>A1\+A2<\/f><v>30<\/v>/.test(out)], [true, true], 'both go back to Excel as formulas, with their results')
@@ -147,7 +158,9 @@ console.log('\nheld to what the file stores')
 {
   const day = (saved: string): Promise<Uint8Array> => book({ sheets: [['S', { A1: '=TODAY() → 46085', A2: '=A1+1 → 46086', B1: 'x' }]], saved })
   const same = await read(await day('2026-03-04T10:00:00Z')), later = await read(await day('2026-03-09T10:00:00Z'))
-  eq([about(same), cellsOf(same).some((c) => 'xlsxV' in c), about(later), cellsOf(later).some((c) => 'xlsxV' in c)], [[], false, [], false], 'TODAY is worked out for the day the file was saved, and moving on is not a difference')
+  eq([about(same), cellsOf(same).some((c) => 'xlsxV' in c), about(later), cellsOf(later).some((c) => 'xlsxV' in c)], [[], false, [], false], 'TODAY is worked out for the day Excel did, whenever the file was saved')
+  const real = await read(await book({ sheets: [['S', { A1: 10, A2: 20, B1: '=IF(TODAY()>0,A1+A2,0) → 999', B2: '=B1*2 → 1998', B3: '=TODAY()*0+5 → 5', C1: '=1+1 → 7', C2: '=B3+C1 → 12' }]], saved: '2026-03-04T10:00:00Z' })), c = sheet(real, 'S').cells
+  eq([c.B1.xlsxV, c.B2.xlsxV, c.B3.xlsxV, c.C1.xlsxV, c.C2.xlsxV], [999, 1998, undefined, 7, 12], 'but a date in a formula does not excuse a different result')
 }
 {
   const r = await read(await book({ sheets: [['S', { A1: 1, A2: 2, A3: 3, B1: '{=A1:A3*2}@B1:B3 → 2', B2: 4, B3: 6, C1: '{=SUM(A1:A3*A1:A3)} → 14', D1: '{=A1:A2}@D1:D3 → 1', D2: 2, D3: '#N/A' }]] })), c = sheet(r, 'S').cells
@@ -158,19 +171,57 @@ console.log('\nheld to what the file stores')
 console.log('\nExcel tables, lists and headings')
 const TABLE = `<table xmlns="${M}" id="1" name="Sales" displayName="Sales" ref="A1:C4" totalsRowShown="0"><tableColumns count="3"><tableColumn id="1" name="Item"/><tableColumn id="2" name="Qty"/><tableColumn id="3" name="Net (USD)"/></tableColumns></table>`
 {
-  const r = await read(await book({ sheets: [['Deals', { A1: 'Item', B1: 'Qty', C1: 'Net (USD)', A2: 'a', B2: 2, C2: '=Sales[[#This Row],[Qty]]*10 → 20', A3: 'b', B3: 3, C3: '=Sales[[#This Row],[Qty]]*10 → 30', A4: 'c', B4: 4, C4: '=B4*10 → 40' }], ['Sum', { A1: '=SUM(Sales[Net (USD)]) → 90', A2: '=SUM(Deals!B2:B4) → 9', A3: '=VLOOKUP("b",Sales,3,FALSE) → 30', A4: '=COUNTA(Deals!A:A) → 4', A5: '=Deals!B1 → Qty', A6: '=SUM(Other[Qty]) → 5', C1: 'x' }]], tables: { Deals: TABLE } })), d = docOf(r), c = sheet(r, 'Sum').cells
+  const DEALS: Cells = { A1: 'Item', B1: 'Qty', C1: 'Net (USD)', A2: 'a', B2: 2, C2: '=Sales[[#This Row],[Qty]]*10 → 20', A3: 'b', B3: 3, C3: '=Sales[[#This Row],[Qty]]*10 → 30', A4: 'c', B4: 4, C4: '=B4*10 → 40' }
+  const r = await read(await book({ sheets: [['Deals', DEALS], ['Sum', { A1: '=SUM(Sales[Net (USD)]) → 90', A2: '=SUM(Deals!B2:B4) → 9', A3: '=VLOOKUP("b",Sales,3,FALSE) → 30', A6: '=SUM(Other[Qty]) → 5', C1: 'x' }]], tables: { Deals: TABLE } })), d = docOf(r), c = sheet(r, 'Sum').cells
   eq([sheet(r, 'Deals').kind, at(d, 'Sum', 'A1'), at(d, 'Sum', 'A2')], ['table', 90, 9], 'a column by name, one with brackets in it, and by address from under the headings')
   sheet(r, 'Deals').data.qty.v[0] = 100
   eq([at(d, 'Sum', 'A1'), at(d, 'Sum', 'A2')], [1070, 107], '…live')
-  eq([[c.A4.f, c.A4.v], [c.A5.f, c.A5.v], [c.A6.f, c.A6.v]], [[undefined, 4], [undefined, 'Qty'], [undefined, 5]], 'what counts or reads the headings keeps Excel’s value, and so does a table that is not there')
+  eq([c.A6.f, c.A6.v], [undefined, 5], 'a table that is not there keeps Excel’s value')
   const out = await readZip((await exportXlsx(d)).bytes), dec = new TextDecoder(), t = [...out.keys()].filter((k) => k.startsWith('xl/tables/')).map((k) => dec.decode(out.get(k)))
   eq([t.length, /displayName="Sales" ref="A1:C4"/.test(t[0] ?? ''), dec.decode(out.get('xl/worksheets/sheet2.xml')).includes('<f>SUM(Sales[Net (USD)])</f>')], [1, true, true], 'the table goes back under its name, which the formulas use')
+
+  const h = await read(await book({ sheets: [['Deals', DEALS], ['Sum', { A1: '=SUM(Sales[Qty]) → 9', A2: '=COUNTA(Deals!A:A) → 4', A3: '=Deals!B1 → Qty', A4: '=INDEX(Deals!B:B,3) → 3', A5: '=ROW(Deals!B3) → 3', A6: '=Sales[[#Headers],[Qty]] → Qty', C1: 'x' }]], tables: { Deals: TABLE } }))
+  eq([sheet(h, 'Deals').kind, ...['A1', 'A2', 'A3', 'A4', 'A5', 'A6'].map((k) => at(docOf(h), 'Sum', k)), cellsOf(h).filter((x) => x.xlsxF).length], ['canvas', 9, 4, 'Qty', 3, 3, 'Qty', 0], 'a table whose headings are read or counted comes in cell for cell, and all of it is live')
+  eq(h.findings.some((f: Any) => /held an Excel table/.test(f.message)), true, '…which is said')
+  const m = await read(await book({ sheets: [['Deals', { ...DEALS, B3: 'n/a', C2: 1, C3: 1, C4: 1 }], ['Sum', { A1: '=SUM(Sales[Qty]) → 6', A2: '=SUMIF(Deals!A2:A4,"c",Deals!B2:B4) → 4', C1: 'x' }]], tables: { Deals: TABLE } }))
+  eq([at(docOf(m), 'Sum', 'A1'), at(docOf(m), 'Sum', 'A2')], [6, 4], 'one word in a column of numbers does not make its total 0')
+  const tot = await read(await book({ sheets: [['Deals', { ...DEALS, C2: 1, C3: 1, C4: 1, A5: 'Total', B5: '=SUBTOTAL(109,Sales[Qty]) → 9' }], ['Sum', { A1: '=Deals!B5*2 → 18', A2: '=Sales[[#Totals],[Qty]] → 9', C1: 'x' }]], tables: { Deals: TABLE.replace('ref="A1:C4" totalsRowShown="0"', 'ref="A1:C5" totalsRowCount="1"').replace('name="Qty"', 'name="Qty" totalsRowFunction="sum"') } }))
+  eq([at(docOf(tot), 'Sum', 'A1'), at(docOf(tot), 'Sum', 'A2')], [18, 9], 'its totals row can be read by address and by name')
+  const none = await read(await book({ sheets: [['Deals', DEALS], ['Sum', { A1: '=COUNTA(Deals!A:A)', A2: '=INDEX(Tab,2,2)', A3: '=ROWS(Tab)', C1: 'x' }]], tables: { Deals: TABLE }, names: name('Tab', 'Deals!$A$1:$B$4') }))
+  eq(['A1', 'A2', 'A3'].map((k) => at(docOf(none), 'Sum', k)), [4, 2, 4], 'also in a file with no stored results, and through a name')
+
+  // whole columns of a dataset, and a heading of two lines, on the way out
+  const w = await read(await book({ sheets: [['Deals', { ...DEALS, C1: 'Net\n(USD)' }], ['Sum', { A1: '=SUM(Sales[Qty]) → 9', C1: 'x' }]], tables: { Deals: TABLE.replace('Net (USD)', 'Net_x000a_(USD)') } }))
+  sheet(w, 'Sum').cells.A2 = { f: '=SUM(Deals!B:B)' }; sheet(w, 'Sum').cells.A3 = { f: '=SUM(Deals!$2:$2)' }
+  const wo = await readZip((await exportXlsx({ ...docOf(w), names: { Q: { ref: 'Deals!$B:$B' } } })).bytes), ws = dec.decode(wo.get('xl/worksheets/sheet2.xml'))
+  eq([/<f>SUM\(Deals!B:B\)<\/f><v>9</.test(ws), /<f>SUM\(Deals!\$3:\$3\)<\/f>/.test(ws), />Deals!\$B:\$B</.test(dec.decode(wo.get('xl/workbook.xml'))), dec.decode(wo.get('xl/tables/table1.xml')).includes('name="Net_x000a_(USD)"')], [true, true, true, true], 'a whole column stays one, a whole row moves under the headings, and a heading of two lines is spelled Excel’s way')
+
+  // the same table name in two files, and a sheet called what a table is called
+  const one = await book({ sheets: [['Deals', DEALS], ['Sum', { A1: '=SUM(Sales[Qty]) → 9', B1: '=NOPE(Deals!B2) → 1', C1: 'x' }]], tables: { Deals: TABLE } }), a = await read(one), b = await read(one)
+  sheet(b, 'Deals').data.qty.v[0] = 1000; b.sheets.forEach((x: Any) => { x.id = `y${x.id}` })
+  const into = (own: Any, r2: Any): Any => { const ps = importPatches(own, r2.sheets, r2.names) as Any[]; return { ...own, sheets: [...own.sheets, ...ps.filter((x) => x.op === 'setSheet').map((x) => x.sheet)] } }
+  const both = into(docOf(a), b)
+  eq([at(both, 'Sum', 'A1'), at(both, 'Sum (2)', 'A1'), sheet(both, 'Sum (2)').cells.B1.xlsxF], [9, 1007, "=NOPE('Deals (2)'!B2)"], 'two files with a table of one name each read their own, and so does a formula that is only kept')
+  const list = { id: 'l', name: 'Sales', kind: 'table', rids: [[1, 1]], nextRid: 2, steps: [], columns: [{ id: 'q', name: 'Qty', type: 'number' }], data: { q: { enc: 'raw', v: [5000] } } }
+  eq(at(into(docOf(a), { sheets: [list] }), 'Sum', 'A1'), 9, 'a sheet that comes later with the table’s name does not take its formulas')
+  const mix = await read(await book({ sheets: [['Sales', { A1: 'Item', B1: 'Qty', C1: 'Net (USD)', A2: 'z', B2: 5000, C2: 1, A3: 'y', B3: 1, C3: 1, A4: 'x', B4: 1, C4: 1 }], ['Deals', DEALS], ['Sum', { A1: '=SUM(Sales[Qty]) → 9', A2: '=SUM(Costs[Qty]) → 5002', C1: 'x' }]], tables: { Deals: TABLE, Sales: TABLE.replace(/Sales/g, 'Costs') } }))
+  eq([at(docOf(mix), 'Sum', 'A1'), at(docOf(mix), 'Sum', 'A2')], [9, 5002], 'nor one in the same file')
 }
 {
   const list: Cells = { A1: 'Id', B1: 'Net' }; for (let i = 2; i < 12; i++) { list[`A${i}`] = `n${i}`; list[`B${i}`] = i }
   const r = await read(await book({ sheets: [['Data', list], ['Free', list], ['Sum', { A1: '=INDEX(Data!B:B,MATCH("n5",Data!A:A,0)) → 5', A2: '=COUNTA(Data!A:A)-1 → 10', A3: '=SUM(Free!B2:B11) → 65', C1: 'x' }]] })), d = docOf(r)
   eq([sheet(r, 'Data').kind, sheet(r, 'Free').kind], ['canvas', 'table'], 'a list whose headings a formula counts comes in cell for cell; one read from under them is a dataset')
   eq([at(d, 'Sum', 'A1'), at(d, 'Sum', 'A2'), at(d, 'Sum', 'A3'), about(r)], [5, 10, 65, []], '…and both are right')
+}
+
+console.log('\narrays that Excel has to be told of')
+{
+  const f = ['=SUM(P*2)', '=SUM(1/COUNTIF(A1:A5,A1:A5))', '=SUM((A1:A5)*2)', '=SUM(MATCH(A1:A5,A1:A5,0))', '=SUM(-(A1:A5))', '=SUM(A1:A5%)', '=SUM(INDEX(A1:A5,0)*2)', '=SUM(SUMIF(A1:A5,A1:A5))', '=SUM(--ISNUMBER(MATCH(A1:A5,B1:B5,0)))', '=MAX(ROUND(1.5,A1:A5))', '=SUMPRODUCT(IF(A1:A5>1,A1:A5,0))', '=SUM(A1:A3*A1:A3)']
+  const plain = ['=SUM(A1:A5)', '=SUMPRODUCT((A1:A5>1)*A1:A5)', '=SUM(LARGE(A1:A5,2))', '=COUNTIF(A1:A5,2)', '=INDEX(A1:A5,2)*2', '=VLOOKUP(2,A1:B5,2,FALSE)', '=SUM(P)', '=A1*2', '=IF(A1>0,SUM(A1:A5),0)']
+  const cells: Any = {}; [1, 2, 2, 3, 5].forEach((v, i) => { cells[`A${i + 1}`] = { v }; cells[`B${i + 1}`] = { v: i } }); f.forEach((x, i) => { cells[`D${i + 1}`] = { f: x } }); plain.forEach((x, i) => { cells[`E${i + 1}`] = { f: x } })
+  const w = new TextDecoder().decode((await readZip((await exportXlsx({ format: 'bento/dash', version: 1, docId: 'd', title: 't', names: { P: { ref: 'G!$A$1:$A$5' } }, sheets: [{ id: 'g', name: 'G', kind: 'canvas', cells }], modified: NOW } as Any)).bytes)).get('xl/worksheets/sheet1.xml'))
+  eq(f.filter((_, i) => !new RegExp(`<c r="D${i + 1}"[^>]*><f t="array" ref="D${i + 1}">`).test(w)), [], 'every one that takes a range cell by cell goes out as an array formula')
+  eq(plain.filter((_, i) => !new RegExp(`<c r="E${i + 1}"[^>]*><f>`).test(w)), [], '…and no other')
 }
 
 console.log('\ninto a workbook that has the same names')

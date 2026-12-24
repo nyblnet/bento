@@ -494,7 +494,7 @@ export function canvasCellEdit(prev: CanvasCell | undefined, text: string): Canv
  */
 export function canvasCellPut(prev: CanvasCell | undefined, val: unknown): CanvasCell | null {
   if (typeof val === 'number' || typeof val === 'boolean') {
-    const { v: _v, f: _f, ...rest } = prev ?? {}
+    const rest = { ...withoutContent(prev) } as CanvasCell
     return { ...rest, v: val }
   }
   return coerceInput(prev, val == null ? '' : String(val))
@@ -563,7 +563,8 @@ export class Grid {
    * an edit by (rid, colId) and a canvas sheet has neither — and because both
    * guards have to be checked before a keystroke is treated as navigation.
    */
-  private cvEditing: { row: number; col: number } | null = null
+  /** `pt`: the record and column of a placed table, which may move while it is typed in */
+  private cvEditing: { row: number; col: number; pt?: { table: string; rid: number; col: string } } | null = null
   /** The canvas sheet's used range, recomputed on `doc` and not on every scroll. */
   private cvUsed = { rows: 0, cols: 0 }
   /** Does the spreadsheet hold any cell at all? Cached with `cvUsed`. */
@@ -802,6 +803,8 @@ export class Grid {
     // wired to the sheet behind it. Measured in a browser after both menus
     // landed; neither rig could see it, because each mounts one sheet.
     document.querySelector('.dx-pop')?.remove()
+    // What is being typed belongs to the sheet that is left.
+    if (this.editing || this.cvEditing) { const open = this.table.querySelector<HTMLElement>('.dg-editing'); open?.onblur?.(new FocusEvent('blur')); this.dropRefusalTip() }
     this.sheetId = id
     this.sort = null
     this.filters = []
@@ -1504,7 +1507,11 @@ export class Grid {
       row = r < 0 ? -1 : order ? order.indexOf(r) : r
       const id = k.at.col
       ci = cols(s).findIndex((c) => c.id === id)
-    } else { row = k.at.row; ci = k.at.col }
+    } else {
+      const on = k.at.pt ? this.placedSpot(k.at.pt) : k.at
+      if (on && k.at.pt) { k.at.row = on.row; k.at.col = on.col }
+      row = on?.row ?? -1; ci = on?.col ?? -1
+    }
     const drawn = row >= 0 && ci >= 0 ? this.cellEl(row, ci) : null
     if (drawn) {
       const refused = cell.classList.contains('dv-refused')
@@ -1531,6 +1538,14 @@ export class Grid {
     cell.onblur = k.blur
     delete cell.dataset.kept
     if (k.point) { this.point = k.point; this.drawPoint() }
+  }
+
+  /** Where a record of a placed table is on this sheet now, or null when it is not. */
+  private placedSpot(p: { table: string; rid: number; col: string }): Pos | null {
+    const j = placedList(this.store.doc, this.sheetId).find((x) => x.table.id === p.table)
+    if (!j) return null
+    const r = dataRow(j.table, p.rid), c = j.table.columns.findIndex((x) => x.id === p.col)
+    return r < 0 || c < 0 ? null : { row: j.rect.r0 + 1 + r, col: j.rect.c0 + c }
   }
 
   /** Select from `start` to `end` of an editor's text. */
@@ -2115,7 +2130,8 @@ export class Grid {
     if (this.canvas) { this.writeCanvasBlock(row, ci, block); return }
     const s = this.sheet
     const vis = cols(s)
-    const patches: Patch[] = [...extra]
+    const patches: Patch[] = [...extra], own: string[] = [], left: unknown[] = []
+    const done = new Set(extra.flatMap((p) => (p.op === 'setOverrides' ? p.keys : [])))
     const byCol = new Map<string, { rids: number[]; v: unknown[] }>()
     block.forEach((line, dr) => {
       line.forEach((val, dc) => {
@@ -2123,12 +2139,15 @@ export class Grid {
         if (!c || c.formula) return          // a computed column is defined by
         const rid = ridAt(this.store, s, row + dr)  // its expression, not by a paste
         if (rid < 0) return
+        const had = s.cells?.[`${c.id}:${rid}`]
+        if (holdsContent(had) && !done.has(`${c.id}:${rid}`)) { own.push(`${c.id}:${rid}`); left.push(withoutContent(had)) }
         const e = byCol.get(c.id) ?? { rids: [], v: [] }
         e.rids.push(rid); e.v.push(val)
         byCol.set(c.id, e)
       })
     })
     for (const [col, e] of byCol) patches.push({ op: 'setCells', sheet: s.id, col, rids: e.rids, v: e.v })
+    if (own.length) patches.push({ op: 'setOverrides', sheet: s.id, keys: own, v: left as never, dropEmpty: true })
     if (patches.length) this.store.commit(patches)
   }
 
@@ -2432,7 +2451,7 @@ export class Grid {
           const dRow = cut ? 0 : dataRow(s, rid) - (srcTop + dr)
           const dColIdx = cut ? 0 : s.columns.findIndex((x) => x.id === c.id) - (srcLeft + dc)
           keys.push(key)
-          overs.push({ ...(s.cells?.[key] ?? {}), f: translateCellFormula(cellv.f, dRow, dColIdx) })
+          overs.push({ ...withoutContent(s.cells?.[key]), f: translateCellFormula(cellv.f, dRow, dColIdx) })
         } else {
           const e = byCol.get(c.id) ?? { rids: [], v: [] }
           e.rids.push(rid); e.v.push(cellv.v)
@@ -2471,7 +2490,7 @@ export class Grid {
         if (r >= CANVAS_MAX_ROWS || c >= CANVAS_MAX_COLS) return
         const key = canvasKey(r, c)
         const had = s.cells[key]
-        const { v: _v, f: _f, ...rest } = had ?? {}
+        const rest = { ...withoutContent(had) } as CanvasCell
         if (cellv.f !== undefined) {
           cells[key] = { ...rest, f: translateCellFormula(cellv.f, dRow, dCol) }
         } else {
@@ -2811,7 +2830,7 @@ export class Grid {
           const srcRid = ridAt(this.store, s, b.top + (cell.src ?? 0))
           const dRow = dataRow(s, rid) - dataRow(s, srcRid)
           keys.push(key)
-          overs.push({ ...(s.cells?.[key] ?? {}), f: translateCellFormula(cell.f, dRow, 0) })
+          overs.push({ ...withoutContent(s.cells?.[key]), f: translateCellFormula(cell.f, dRow, 0) })
           continue
         }
         // THE LAST GATE. An error is a computed thing and has no business in
@@ -2823,7 +2842,7 @@ export class Grid {
         byCol.set(col.id, e)
         // filling a plain value over a formula cell removes the formula
         const had = s.cells?.[key]
-        if (had?.f !== undefined) {
+        if (holdsContent(had)) {
           keys.push(key)
           overs.push(withoutContent(had) as Record<string, unknown> | null)
         }
@@ -2846,7 +2865,7 @@ export class Grid {
         if (r >= CANVAS_MAX_ROWS) continue
         const key = canvasKey(r, c)
         const had = cv.cells[key]
-        const { v: _v, f: _f, ...rest } = had ?? {}
+        const rest = { ...withoutContent(had) } as CanvasCell
         const cell = filled[i]
         if (cell.f !== undefined) {
           cells[key] = { ...rest, f: translateCellFormula(cell.f, r - (b.top + (cell.src ?? 0)), 0) }
@@ -4507,10 +4526,11 @@ export class Grid {
       setTimeout(() => { if (this.refuseTip === shown) this.dropRefusalTip() }, 2600)
       return
     }
-    this.cvEditing = { row, col }
+    const rid = ridForDataRow(ph.judged.table, ph.ri), was = this.cvSourceAt(row, col)
+    this.cvEditing = { row, col, pt: { table: ph.judged.table.id, rid, col: ph.col.id } }
     cell.classList.add('dg-editing')
     cell.contentEditable = 'true'
-    cell.textContent = seed !== undefined ? seed : this.cvSourceAt(row, col)
+    cell.textContent = seed !== undefined ? seed : was
     cell.focus()
     const range = document.createRange()
     range.selectNodeContents(cell)
@@ -4521,11 +4541,12 @@ export class Grid {
     const finish = (write: boolean, move?: 'down' | 'up' | 'right' | 'left') => {
       if (done || !this.cvEditing) return
       const typed = cell.textContent ?? ''
-      // Re-judged against the LIVE document: a peer may have moved the table.
-      const live = placedHit(placedList(this.store.doc, this.sheetId), row, col)
+      if (seed === undefined && typed === was) write = false
+      // Found again in the LIVE document: a peer may have moved the table, or its rows.
+      const on = this.placedSpot(this.cvEditing.pt!), live = on ? placedHit(placedList(this.store.doc, this.sheetId), on.row, on.col) : null
       let patches: Patch[] = []
-      // the table under the editor was moved or removed: these words are nobody's yet
-      if (write && (!live || live.judged.table.id !== ph.judged.table.id)) { this.refuse(cell, goneText()); return }
+      // the record under the editor is gone: these words are nobody's yet
+      if (write && !live) { this.refuse(cell, goneText()); return }
       if (write && live) {
         if (live.col?.formula && live.part === 'row' && isFormula(typed.trim())) { finish(false); this.onEditFormula?.(live.col, live.judged.table, typed.trim()); return }
         if (live.col && live.part === 'row') {
@@ -4586,7 +4607,8 @@ export class Grid {
     cell.contentEditable = 'true'
     // A formula cell edits its SOURCE. Showing the computed value would make
     // every edit of a formula silently replace it with its own last result.
-    cell.textContent = seed !== undefined ? seed : this.cvSourceAt(row, col)
+    const was = this.cvSourceAt(row, col)
+    cell.textContent = seed !== undefined ? seed : was
     cell.focus({ preventScroll: true }) // a scroll repaints, and the editor with it
     const range = document.createRange()
     range.selectNodeContents(cell)
@@ -4600,6 +4622,8 @@ export class Grid {
     const finish = (write: boolean, move?: 'down' | 'up' | 'right' | 'left') => {
       if (done || !this.cvEditing) return
       const typed = cell.textContent ?? ''
+      // (opened, and left as it was: nothing was said about it, nor about where it came from)
+      if (seed === undefined && typed === was) write = false
       // The refusal, on this kind. Same shape as the dataset path's, and
       // deliberately so — the two editors differ only in what a cell IS.
       if (write && !isFormula(typed)) {
@@ -5427,6 +5451,7 @@ export class Grid {
       : src !== undefined ? src
         : col.kind === 'duration' && typeof raw === 'number' ? formatDuration(raw)
           : datasetEntered(raw, col)   // the entered form, not the stored number (2.8)
+    const was = cell.textContent
     cell.focus()
     const range = document.createRange()
     range.selectNodeContents(cell)
@@ -5438,6 +5463,7 @@ export class Grid {
     const finish = (write: boolean, move?: 'down' | 'up' | 'right' | 'left') => {
       if (done || !this.editing) return
       const typed = cell.textContent ?? ''
+      if (seed === undefined && typed === was) write = false
       // THE REFUSAL, and the only place in the app that has one. Checked
       // BEFORE anything is torn down, so a refused entry leaves the editor
       // exactly as it was with the author's own text still in it. The patches

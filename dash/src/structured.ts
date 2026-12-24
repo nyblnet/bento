@@ -104,10 +104,15 @@ export function tableIndex(doc: DashDoc, honoured: Map<string, Judged>): TableIn
       table: s as TableSheet, placed, host: placed ? names.get(placed.at.on) : undefined,
     })
   }
-  // …and by what Excel called it, where no sheet has that name.
+  // …and by what Excel called it. That goes first: a sheet that is later given the same name
+  // must not take over the formulas that were here.
+  const called = new Set<string>()
   for (const s of doc.sheets) {
-    const k = s.kind === 'table' ? (s as TableSheet).tableName?.toLowerCase() : undefined, own = byName.get(s.name.toLowerCase())
-    if (k && own && !byName.has(k)) byName.set(k, own)
+    const k = s.kind === 'table' && typeof (s as TableSheet).tableName === 'string' ? (s as TableSheet).tableName!.toLowerCase() : ''
+    if (!k || called.has(k)) continue
+    const placed = honoured.get(s.id)
+    called.add(k)
+    byName.set(k, { table: s as TableSheet, placed, host: placed ? names.get(placed.at.on) : undefined })
   }
   return { byName }
 }

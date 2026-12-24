@@ -6,7 +6,7 @@
 import { formatRef, parseRef } from './a1.ts'
 import { formatTemporalValue, formatValue, shownCode } from './format.ts'
 import { isErr } from './formula.ts'
-import type { CanvasCell, CanvasSheet, ColumnType } from './model.ts'
+import type { CanvasCell, CanvasSheet, CellOverride, ColumnType } from './model.ts'
 
 /**
  * A cell's address. `A1`, `Z10000` — the key the document is written with.
@@ -61,3 +61,13 @@ export function canvasShown(cell: CanvasCell | undefined, v: unknown): string {
   if (moment !== null) return moment
   return formatValue(v, { type: canvasType(v), format: cell?.format })
 }
+
+/** What is left of a cell's own record once its value or formula is replaced: the note, the
+ *  look. Never the formula an .xlsx came with, which would go back out over the new value. */
+export function withoutContent<T extends object = CellOverride>(had: T | undefined): T | null {
+  const { v: _v, f: _f, xlsxF: _x, xlsxArray: _a, xlsxV: _w, ...rest } = (had ?? {}) as Record<string, unknown>
+  return Object.keys(rest).length ? rest as T : null
+}
+/** Does a cell's own record say what it holds? */
+export const holdsContent = (had: CellOverride | undefined): had is CellOverride =>
+  !!had && ('v' in had || had.f !== undefined || had.xlsxF !== undefined)

@@ -57,7 +57,7 @@
 // rows together, and that is a wrong number that looks like a right one.
 
 import {
-  byRows, corrections, dependencies, evaluate, givesTime, hasOwnFormulas, isErr, recalc, spillError, syntaxProblem, vecShape, FormulaError,
+  lifted, byRows, corrections, dependencies, evaluate, givesTime, hasOwnFormulas, isErr, recalc, spillError, syntaxProblem, vecShape, FormulaError,
   type Cell, type Fix, type Shaped, type SyntaxProblem, type Vec,
 } from './formula.ts'
 import {
@@ -334,6 +334,8 @@ export interface CellRecalc {
    * else, because it is never written into the document (see SPILL below).
    */
   values: Map<string, Cell>
+  /** the cells whose formula Excel has to be given as an array formula */
+  arrays?: Set<string>
   /** the cells that could not be ordered, reported rather than guessed at */
   cycles: string[]
   /** evaluation order, for tests and for explaining a result to a reader */
@@ -839,6 +841,8 @@ export interface CellResult {
   cells?: Vec
   /** what to draw, when the formula is `=SPARKLINE(...)` (sparkline.ts) */
   spark?: SparkSpec
+  /** it took a range cell by cell where one value belongs: an array formula, to Excel */
+  array?: boolean
 }
 
 /** What a total has to know of a cell it reads: is it a SUBTOTAL itself, is its row folded away? */
@@ -895,11 +899,13 @@ export function evalCellArray(
   // `array`: a vector here is a RANGE, not a column of rows — so
   // `CONCAT(B1:B3)` joins the three, as Excel does. `at` is this cell, for ROW().
   const spark: { root?: unknown; spec?: SparkSpec } = {}
+  lifted.n = 0
   const out = evaluate(expr, { cols, n: 1, now: opts.now, array: true, at: opts.at, link: opts.link, spark, grid: true })
   if (spark.spec && out.length === 1 && out[0] === null) return { ...one(null), spark: spark.spec }
-  if (out.length <= 1) return one(out[0] ?? null)
+  const array = lifted.n > 0
+  if (out.length <= 1) return array ? { ...one(out[0] ?? null), array } : one(out[0] ?? null)
   const shape = vecShape(out)
-  return { value: out[0] ?? null, rows: shape.rows, cols: shape.cols, cells: out }
+  return { array, value: out[0] ?? null, rows: shape.rows, cols: shape.cols, cells: out }
 }
 
 /**
@@ -1167,6 +1173,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     claims: Map<string, SpillClaim>
     links: Map<string, string>
     sparks: Map<string, SparkSpec>
+    arrays: Set<string>
   }
 
   const anySpill = sheets.some((s) => s.source.spill)
@@ -1511,7 +1518,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     }
 
     const order: string[] = []
-    const sparks = new Map<string, SparkSpec>()
+    const sparks = new Map<string, SparkSpec>(), arrays = new Set<string>()
     const live = new Map<string, SpillClaim>()
     while (queue.length) {
       const k = queue.shift()!
@@ -1529,6 +1536,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
         now, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, mark: markOf(f.at), range: listOf(f.at),
       })
       values.set(k, res.value)
+      if (res.array) arrays.add(k)
       // A HYPERLINK cell is evaluated a second time in link mode, so the
       // address is whatever the formula computes — `HYPERLINK(A1, "Open")`.
       if (namesHyperlink(f.src)) {
@@ -1597,7 +1605,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       if (!settled.has(k)) { cycles.push(k); values.set(k, ERR_CYCLE()) }
     }
 
-    return { values, order, cycles, claims, links, sparks }
+    return { values, order, cycles, claims, links, sparks, arrays }
   }
 
   /** Do two passes agree about where every spill landed? */
@@ -1653,6 +1661,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
   }
   for (const id of pass.order) bucket(id)?.order.push(cellOf(id))
   for (const id of pass.cycles) bucket(id)?.cycles.push(cellOf(id))
+  for (const id of pass.arrays) { const b = bucket(id); if (b) (b.arrays ??= new Set()).add(cellOf(id)) }
   for (const [id, sp] of pass.sparks) {
     const b = bucket(id)
     if (b) (b.sparks ??= new Map()).set(cellOf(id), sp)

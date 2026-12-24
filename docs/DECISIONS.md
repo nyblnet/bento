@@ -23736,12 +23736,17 @@ trusted functions and `HELD_ON_IMPORT`. Code: `dash/src/xlsxlive.ts`, called by 
 - **A result that is merely different stays live and is told.** The stored one may be the stale one, and a frozen cell in the
   middle of a model is worse than a marked one. The cell has `f` === `xlsxF` and Excel's value in `xlsxV`; any edit ends that. The
   message names the cells a difference starts from, with both numbers, and counts the ones that only use them.
-- **Numbers agree to 9 digits**, or to 1e-7 where that is under a hundred-thousandth of the number. TODAY and NOW moving on is
-  not a difference.
+- **Numbers agree to 9 digits**, or to 1e-7 where that is under a hundred-thousandth of the number. TODAY and NOW are worked out
+  for the moment Excel last did (its own stored NOW or TODAY, else the save). A cell is excused only if it agrees on the day
+  before or after; naming TODAY excuses nothing.
 - **A clean list whose headings a formula elsewhere reads is a spreadsheet**, because a dataset does not number its heading row
   (`Data!A:A` with COUNTA or MATCH). One that is read only from under them stays a dataset, and references into it are shifted.
-- **`TableSheet.tableName`** (additive) is what Excel called the table, so `Sales[Amount]` keeps its meaning both ways. A sheet's
-  own name wins over it.
+- **`TableSheet.tableName`** (additive) is what Excel called the table, so `Sales[Amount]` keeps its meaning both ways. It wins
+  over a sheet of that name, so that one added later cannot take over the formulas; an import that clashes is given another.
+- **An Excel table whose headings, totals row or mixed column a formula reads comes in cell for cell**, and says so. Reversing
+  2026-12-21's "always a dataset". What must stay a dataset (over 200,000 cells) keeps Excel's value wherever a formula counts
+  places (INDEX, MATCH, ROW, COUNTA) from its headings.
+- **Which formulas are array formulas to Excel is recorded by the evaluator** (`lifted`), not guessed from their text alone.
 - **A name of one sheet only** becomes a workbook name, with a number if the word is taken. `Jan:Mar!B9` inside a sum becomes the
   list of cells. Both are respelled for good: they go back to Excel that way.
 - **Importing beside a sheet or name of the same spelling renames the incoming one** and its formulas. The first sheet of a name

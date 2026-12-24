@@ -25,6 +25,8 @@
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnType, DashDoc, TableSheet } from './model.ts'
 import type { Patch } from './store.ts'
 import { formatRef, parseRef } from './a1.ts'
+import { holdsContent, withoutContent } from './canvascell.ts'
+export { holdsContent, withoutContent } from './canvascell.ts'
 import { contains, overlaps, placedOn, tableRect, tableRows, type Judged, type Rect } from './placement.ts'
 import { overlaySource } from './placedsource.ts'
 import { columnVectors, tableCellSource, type CellSource } from './cellformula.ts'
@@ -92,16 +94,6 @@ export function placedTextPatch(
   if (rid < 0) return { refused: 'gone' }
   return { patches: valuePatches(t, col, rid, coerce(text, col.type)) }
 }
-
-/** What is left of a cell's own record once its value or formula is replaced: the note, the
- *  look. Never the formula an .xlsx came with, which would go back out over the new value. */
-export function withoutContent(had: CellOverride): CellOverride | null {
-  const { v: _v, f: _f, xlsxF: _x, xlsxArray: _a, xlsxV: _w, ...rest } = had as CellOverride & Record<string, unknown>
-  return Object.keys(rest).length ? rest : null
-}
-/** Does a cell's own record say what it holds? */
-export const holdsContent = (had: CellOverride | undefined): had is CellOverride =>
-  !!had && ('v' in had || had.f !== undefined || had.xlsxF !== undefined)
 
 /**
  * The patches that put a typed value in one cell of a dataset. In a calculated column it is
@@ -258,7 +250,7 @@ export function tableNameProblem(doc: DashDoc, name: string, self?: string): 'in
   // A name that is also a cell address (`AB12`) or R1C1 would be ambiguous.
   if (parseRef(name) || /^[rRcC]$/.test(name)) return 'invalid'
   const low = name.toLowerCase()
-  return doc.sheets.some((s) => s.id !== self && s.name.toLowerCase() === low) ? 'taken' : null
+  return doc.sheets.some((s) => s.id !== self && (s.name.toLowerCase() === low || (s.kind === 'table' && (s as TableSheet).tableName?.toLowerCase() === low))) ? 'taken' : null
 }
 
 export interface NewTableSpec {

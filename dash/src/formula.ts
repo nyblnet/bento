@@ -1640,6 +1640,7 @@ function conditional(name: string, pairs: Pair[], target: Vec | null, fn: Fold |
   if (asks === 1) return walk(one)
   let work = 0
   const once = asks <= 8 ? walk : many()
+  lifted.n++
   const out: Vec = new Array(asks)
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     let off = false
@@ -1921,6 +1922,12 @@ function evenly(a: Array<Cell | Vec>): Array<Cell | Vec> {
 }
 
 /**
+ * How often a range was taken cell by cell where one value belongs. Excel does that only in
+ * an array formula, so a cell that did it has to be written as one (`CellResult.array`).
+ */
+export const lifted = { n: 0 }
+
+/**
  * A function of single values, over arrays of any shapes: Excel's way. One row or one
  * column is repeated, and past the end of anything longer is #N/A. Ranges count at the size
  * they are written, so `A1:A10=""` is ten answers when three cells are filled.
@@ -1928,6 +1935,7 @@ function evenly(a: Array<Cell | Vec>): Array<Cell | Vec> {
 function elementwise(args: Array<Cell | Vec>, f: (a: Cell[]) => Cell): Cell | Vec {
   const dims = args.map((a) => (isVec(a) ? written(a) : null))
   const rows = Math.max(1, ...dims.map((d) => d?.rows ?? 1)), cols = Math.max(1, ...dims.map((d) => d?.cols ?? 1))
+  if (rows * cols > 1) lifted.n++
   if (cols > 16_384 || (rows * cols > SEQUENCE_MAX && rows < 1_048_576)) return ERR.spill('that is more cells than one formula may place')
   // the rows anything is held in, when the rest is one long blank
   let held = rows
@@ -2052,6 +2060,7 @@ function finder(hay: Vec, mode: number, dir: number, many: boolean): (needle: Ce
 const exactKey = (v: Cell): string => { const n = numberIn(v); return n !== null ? `n${digits15(n)}` : identity(v) }
 
 const asVec = (v: Cell | Vec): Vec => (Array.isArray(v) ? v : [v])
+const choosesInside = (n: Node): boolean => (n.k === 'call' ? BRANCHING.has(n.name) || n.args.some(choosesInside) : n.k === 'bin' ? choosesInside(n.l) || choosesInside(n.r) : n.k === 'neg' ? choosesInside(n.e) : false)
 
 /** Was optional argument `i` given? An EMPTY one (`SEQUENCE(3,,5)`) was not. */
 const given = (a: ReadonlyArray<Cell | Vec | undefined>, i: number): boolean => a.length > i && a[i] !== undefined
@@ -3585,6 +3594,7 @@ function lookup(name: string, a: Array<Cell | Vec>, ctx: EvalCtx): Cell | Vec {
   /** once for each thing to find; a list of them gives a list */
   const each = (f: (x: Cell) => Cell): Cell | Vec => {
     const v = a[0] ?? null
+    if (isVec(v) && v.length !== 1) lifted.n++
     return isVec(v) && (v.length !== 1 || !ctx.array) ? carryShape(v.map(f), v) : f(single(v))
   }
   const many = isVec(a[0]) && a[0].length > 8
@@ -3831,13 +3841,18 @@ function callOf(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
   const raw = RAW[name]
   if (raw) {
     // (a product with a blank or a 0 in it adds nothing, so its empty end can stay off)
-    const a = node.args.map((x) => evalNode(x, ctx)).map((v) => (name === 'SUMPRODUCT' && isVec(v) && !numberIn(tailOf(v)) ? v : TO_END.has(name) ? toEnd(v) : whole(v)))
+    const before = lifted.n
+    const given = node.args.map((x) => evalNode(x, ctx))
+    // (SUMPRODUCT takes its arguments as arrays in any formula, though not an IF inside it)
+    if (name === 'SUMPRODUCT' && !node.args.some(choosesInside)) lifted.n = before
+    const a = given.map((v) => (name === 'SUMPRODUCT' && isVec(v) && !numberIn(tailOf(v)) ? v : TO_END.has(name) ? toEnd(v) : whole(v)))
     if (name === 'TEXTJOIN') for (let i = 2; i < a.length; i++) { const v = a[i]; if (isVec(v)) { const w = written(v); if (w.rows * w.cols <= PAD_MAX) a[i] = padTo(v, w.rows, w.cols) } }
     for (const v of a) { const bad = isVec(v) ? v.find(isErr) : v; if (isErr(bad)) return bad }
     // the arguments that are ONE value, given several: SUM(LARGE(A1:A10, {1,2,3}))
     const i = (RAW_ONE[name] ?? []).find((k) => isVec(a[k]) && (a[k] as Vec).length !== 1)
     if (i === undefined) return raw(a)
     const list = a[i] as Vec
+    lifted.n++
     return carryShape(list.map((x) => raw(a.map((v, k) => (k === i ? x : v)))), list)
   }
 
