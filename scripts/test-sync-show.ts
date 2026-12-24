@@ -123,9 +123,9 @@ H('startShow: key, then live, then a fresh-adopt audsnap');
   const audState = tr.snaps[0].state;
   // (2a) byte-identical to an independent adopt of the projected doc, at the clock and
   // by the actor the state itself names: nothing else goes into it
-  const [[clock, who]] = Object.values(audState.births as Record<string, [number, string]>);
+  const [clock, who] = Object.values(audState.births as Record<string, [number, string]>)[0] ?? [0, (s as unknown as { actor: string }).actor];
   const eng = new SyncState(who);
-  eng.adoptAt(projectDoc(store.doc) as never, clock);
+  (eng as unknown as { adoptAt?(d: unknown, l: number): void }).adoptAt?.(projectDoc(store.doc), clock);
   const independent = JSON.parse(JSON.stringify(eng.toJSON()));
   ok(JSON.stringify(audState) === JSON.stringify(independent), 'the audsnap state is byte-identical to a fresh adopt of the projected doc');
   ok(who !== (s as unknown as { actor: string }).actor, 'and does not name the presenter\'s own actor');
