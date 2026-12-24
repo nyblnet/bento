@@ -414,8 +414,10 @@ export class SyncEngine {
    */
   async cancelScheduled(accountId: string, submissionId: string): Promise<void> {
     const { rt, client } = await this.#client(accountId);
+    let asked = false;
     try {
       const { draftsId, sentId } = await this.#roles(rt, client);
+      asked = true;
       await client.cancelScheduled({ submissionId, draftsId, sentId });
     } catch (e) {
       if (e instanceof SendError) throw e;
@@ -426,8 +428,8 @@ export class SyncEngine {
           throw new SendError('gone');
         }
         if (e.kind === 'auth') throw new SendError('auth');
-        // cut by the switch, the server may have it: say so
-        if (e.kind === 'network') throw new SendError(offlineEnabled() ? 'maybe' : 'network');
+        // no answer once it was asked: the server may have done it
+        if (e.kind === 'network') throw new SendError(asked ? 'maybe' : noAnswer());
         if (e.kind === 'method') throw new SendError('refused');
       }
       throw new SendError('failed');

@@ -23436,6 +23436,6 @@ Guarded by `scripts/test-offline.ts`, `scripts/test-offline-tabs-browser.mjs`, `
 - **Pages in a tab are refused too**, as slides refuses a link in a show: links in messages, unsubscribe pages and Join say
   that links are off and offer the address to copy.
 - **A cut request is never called unsent.** Cut during EmailSubmission/set, a cancel or a one-click unsubscribe, the app says
-  that it is not known; it never sends again by itself. Refused before it started, it says that nothing was sent.
+  that it is not known, as it does when the network is lost; it never sends again by itself. Refused before it started, it says that nothing was sent.
 - **Off again, every account that was offline syncs**, once. Nothing that was refused is retried.
 - Guarded by `scripts/test-mail-offline-browser.mjs` (full) and the kernel's `scripts/test-offline.ts`.

@@ -33,7 +33,7 @@ function cancelFail(r: SendReason): string {
     case 'gone': return t('Too late to cancel: the server has already sent it.');
     case 'signedout': case 'auth': return t('Not cancelled: sign in to the account again, then try once more.');
     case 'mode': return t('Not cancelled: offline mode is on. It will still be sent at its time.');
-    case 'maybe': return t('It is not known whether the send was cancelled. Look here again once offline mode is off.');
+    case 'maybe': return t('It is not known whether the send was cancelled. Look here again when you are connected.');
     case 'network': return t('Not cancelled: the mail server could not be reached. It will still be sent at its time.');
     default: return t('Not cancelled: the mail server did not take it back. It will still be sent at its time.');
   }

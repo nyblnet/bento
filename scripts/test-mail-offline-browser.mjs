@@ -44,9 +44,10 @@ const page = readFileSync(SHELL)
 const web = createServer((_q, r) => { r.setHeader('content-type', 'text/html; charset=utf-8'); r.end(page) })
 await new Promise((r) => web.listen(0, '127.0.0.1', r))
 const APP = `http://127.0.0.1:${web.address().port}/`
-const mock = await startJmapMock({})
+const mock = await startJmapMock({ futureRelease: 86400 })
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, headless: true, ...net.launch, args: net.chromiumArgs })
 const errors = []
+let closed = false
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: 'UTC', locale: 'en-US' })
   const p = await context.newPage()
@@ -203,14 +204,15 @@ try {
   ok(await has('Server two') && await pill.textContent() === 'Up to date', 'off again: it syncs by itself')
 
   H('sending')
-  const write = async (subject) => {
+  const write = async (subject, held = false) => {
     await p.keyboard.press('Escape')
     await p.evaluate(() => { document.activeElement?.blur(); window.bento.commands.run('mail.compose') })
     await p.locator('.mv-compose .m-send-btn').waitFor()
     await p.keyboard.type('bo@example.org')
     await p.keyboard.press('Escape')                       // the address it suggests
     await p.locator('.mv-compose').getByLabel('Subject', { exact: true }).fill(subject)
-    await p.locator('.mv-compose .m-send-btn').click()
+    if (held) { await p.locator('.mv-compose .m-later-btn').click(); await p.locator('.m-later-preset[data-preset="hour"]').click() }
+    else await p.locator('.mv-compose .m-send-btn').click()
     await p.locator('.m-sendbar').waitFor()
   }
   const drafts = (s) => p.evaluate((s) => JSON.parse(window.bento.serialize()).folders.find((f) => f.role === 'drafts').messages.filter((m) => m.sum.subject === s).length, s)
@@ -239,13 +241,49 @@ try {
   await p.waitForTimeout(800)
   ok(calls('EmailSubmission/set') === 1 && mock.store.submissions.length === 1, 'and it is not sent again when the switch goes off')
 
+  H('cancelling a send the server holds')
+  {
+    const subs = () => mock.store.submissions.slice(1).map((s) => mock.store.undoStatus(s)).join()
+    const later = async (subject) => {
+      await write(subject, true)
+      await p.locator('.mv-side-item[data-list="scheduled"]').click()
+      await p.locator('.m-sched-row', { hasText: subject }).waitFor({ timeout: 15000 })
+      await p.evaluate(() => window.bento.chrome?.alert?.(''))
+    }
+    const sayMaybe = () => p.waitForFunction(() => /It is not known whether the send was cancelled\. Look here again when you are connected\./.test(document.body.innerText), null, { timeout: 6000 }).then(() => true, () => false)
+    const cancelling = async (subject) => {
+      const n = calls('canceled')
+      for (let i = 0; i < 4; i++) mock.fail({ on: 'api', delayMs: 700 })
+      await p.locator('.m-sched-row', { hasText: subject }).locator('.m-sched-cancel').click()
+      for (let i = 0; i < 200 && calls('canceled') === n; i++) await p.waitForTimeout(50)
+      return calls('canceled') === n + 1
+    }
+    await later('Held one')
+    let asked1 = await cancelling('Held one')
+    await flip(true)
+    let said = await sayMaybe()
+    await p.waitForTimeout(900)
+    ok(asked1 && said && subs() === 'canceled', `the switch goes on while the server is asked: it is not known, and it was in fact cancelled (${[asked1, said, subs()]})`)
+    await flip(false)
+    await p.locator('.m-sched-row', { hasText: 'Held one' }).waitFor({ state: 'detached', timeout: 15000 })
+    ok(true, 'off again, the list shows what the server says')
+    await later('Held two')
+    asked1 = await cancelling('Held two')
+    // the connection drops under it (the browser's own "offline" lets a
+    // request already under way finish); last, for the server goes with it
+    await mock.close()
+    closed = true
+    said = await sayMaybe()
+    ok(asked1 && said, `a lost network says the same (${[asked1, said]})`)
+  }
+
   ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
 } catch (e) {
   ok(false, `stopped: ${String(e.stack).split('\n').filter((l) => !/node:internal/.test(l)).slice(0, 6).join(' | ')}`)
 } finally {
   await browser.close()
   await net.close()
-  await mock.close()
+  if (!closed) await mock.close()
   web.closeAllConnections?.()
   await new Promise((r) => web.close(r))
 }
