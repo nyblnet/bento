@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: MIT */
+/* Search: matched words in the list rows, and the reader's match count. */
+.mv-row mark.mv-hit {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+  margin: 0 -1px;
+}
+.mv-hits { display: inline-flex; align-items: center; gap: 4px; }
+.mv-hits::before {
+  content: ''; width: 8px; height: 8px; border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+}

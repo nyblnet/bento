@@ -68,7 +68,15 @@ jobs:
         # The built shell: create, edit, move and resize (in another zone), one
         # date of a series, and a round trip through .ics. Markup in an .ics is
         # shown as text and requests nothing. Phone width and both themes.
+        # Quick add by keys (n, words, Enter) drawn at its time; Insert
+        # availability writes the free time into a message.
         run: node scripts/test-mail-calendar-browser.mjs
+      - name: Working hours and Find a time, by keyboard
+        # Preferences writes working hours into the file; the week view shades
+        # outside them (measured); Find a time in the event dialog avoids the
+        # owner's and an attendee's busy time from the file, arrows and Enter
+        # apply a slot, and the saved block is drawn at its new hour.
+        run: node scripts/test-mail-findtime-browser.mjs
 
   mail-boot-browser:
     runs-on: ubuntu-latest
@@ -176,3 +184,732 @@ jobs:
         run: node scripts/test-mail-invite-browser.mjs
       - name: The same rows on WebKit
         run: BENTO_BROWSER=webkit node scripts/test-mail-invite-browser.mjs
+
+  mail-quickadd:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Mail quick add and availability rig
+        # One line of words into an event draft the store keeps: dates,
+        # weekdays, times and ranges, the am/pm defaults, durations, zones,
+        # repeats, places, the wall clock across a DST change. The free time
+        # in the next working days: busy is not transparent, cancelled or
+        # declined; working hours in the viewer's zone; bounded on hostile input.
+        run: node scripts/test-mail-quickadd.ts
+
+  mail-save-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: A password seals the saved file, and a crash gives the edit back
+        # The built shell over local http, by keys: Set password saves a
+        # bento/enc envelope with no plain text; it opens only with the right
+        # password and round-trips; a protected mailbox leaves no plaintext
+        # recovery copy; a closed tab's edit is offered and restored; a failed
+        # cache clear sets no password; unreadable files are still refused.
+        run: node scripts/test-mail-save-browser.mjs
+
+  mail-jmap-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: A JMAP account connects, syncs read-only, and its token never reaches the file
+        # The built shell from file:// against the rigs' mock server on
+        # 127.0.0.1: the Accounts sheet typed by hand, mailboxes into folders,
+        # the reader on a synced message, a save with the descriptor and no
+        # token or server mail, a server error as the app's own words, an
+        # incremental Sync now, and the saved file reopened asking to sign in.
+        run: node scripts/test-mail-jmap-browser.mjs
+
+  mail-a11y-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Mail and the calendar with a keyboard and a screen reader
+        # Roles and names from the accessibility tree, the list's one tab
+        # stop, one live announcement per triage action, the calendar's day
+        # cursor, Enter on a bar button, and no motion under reduced motion.
+        run: node scripts/test-mail-a11y-browser.mjs
+
+  mail-speed-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Keypress to paint on 20,000 messages, inbox zero, and the row that collapses out
+        # j/k, Enter, e (list and reader), #, search as you type and a folder
+        # switch, each timed in the page from the key to the frame after the
+        # paint, p50 and p95 under bounds scaled by a calibration loop. Archive
+        # and delete really move the mail and one undo takes one back.
+        run: node scripts/test-mail-speed-browser.mjs
+
+  mail-snooze-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Snooze, remind me if no reply, and Reply later, by the keyboard and the page clock
+        # h, a typed time shown as it is read, Enter: the conversation leaves
+        # the inbox for Snoozed. The clock moves past it and it is back at the
+        # top, marked, with Undo untouched. b on mail no one answers comes
+        # back "No reply"; l puts a conversation on Reply later. No request.
+        run: node scripts/test-mail-snooze-browser.mjs
+
+  mail-screener:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Rules, splits and new-sender screening, as the file holds them
+        # The format is additive (repair reported, unknown fields kept); a rule
+        # with a condition this build cannot read is never applied; address
+        # beats domain beats query; the built-in splits read the headers; the
+        # screening holds only first-time senders; decisions undo as one step.
+        run: node scripts/test-mail-rules.ts
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: New-sender screening and the split inbox, by keyboard and by hand
+        # Tabs over the inbox and Tab/Shift+Tab only with focus on the list; a
+        # first-time sender waits, y lets them in (the rule is in the save),
+        # undo takes it back, n screens them out; Move sender to a split.
+        run: node scripts/test-mail-screener-browser.mjs
+
+  mail-search-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Search typed from the keyboard, with the matched words marked as text
+        # OR, braces, brackets, relative dates, cc:, list:, filename:; marks in
+        # the rows built as text, a match count in the reader, and nothing
+        # marked inside the sealed message frame.
+        run: node scripts/test-mail-search-browser.mjs
+
+  mail-notes-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Notes, renamed subjects and merged conversations, by key, saved in the file
+        # A note written with w is in the saved file and the file opened again
+        # shows it; search finds it. ⇧T renames, ⇧M merges, Unmerge splits,
+        # each one undo step, and no message's source changes. A note or a
+        # subject holding markup is text.
+        run: node scripts/test-mail-notes-browser.mjs
+
+  mail-files-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Every attachment in the mailbox, and saved searches (logic)
+        # Pure: which files are listed (not Trash or Spam), newest first; a
+        # hostile name made safe (no path, control or bidi characters, cut
+        # keeping its extension); reading lazy and in slices; the filter;
+        # saved searches' unread counts and edits.
+        run: node scripts/test-mail-files.ts
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Files and saved searches, driven by hand (Chromium)
+        # Files lists the right attachments, filters, opens the conversation
+        # at the message, saves the exact bytes; hostile names are text; 5,000
+        # messages read in slices without stalling the page; a saved search
+        # shows its unread count and survives serialize() and loadDoc().
+        run: node scripts/test-mail-files-browser.mjs
+
+  mail-people-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Address suggestions and the person pane, by keyboard
+        # Typing "an" in To proposes Ana and Enter writes her in; arrows, Tab,
+        # Esc (the list only), Cc; a hostile name stays text and is cut. The
+        # pane: Ana's counts, her other conversation and next event, Ben's
+        # file, Enter opens a row, i and the button toggle it, remembered on
+        # the device and never in the file; a drawer over a laptop-width
+        # conversation that keeps its width; a Trash-only sender still shown;
+        # a sheet on a phone. No request.
+        run: node scripts/test-mail-people-browser.mjs
+
+  mail-snippets-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Snippets and signatures, typed by hand in the composer
+        # The sheet from the File menu (add, delete, undo); ;thx and Enter in a
+        # new message inserts the snippet with the recipient's first name; the
+        # From address's signature is there once, switches without leaving two,
+        # and sits above the quote in a reply; the draft and the saved document
+        # hold them. A snippet that is markup stays text and requests nothing.
+        run: node scripts/test-mail-snippets-browser.mjs
+
+  mail-handover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Some conversations as a new mailbox, and a body as print text
+        # handover.ts: exactly the chosen conversations' messages byte for
+        # byte with their unknown fields, the labels they use, a fresh docId,
+        # no account but the local one, calendars and the reserved lists only
+        # when asked; parseDoc reads it back with no repair. print-text.ts:
+        # the words of an HTML body, nothing of its markup.
+        run: node scripts/test-mail-handover.ts
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: A search saved as a new mailbox opens on its own; a conversation prints as text
+        # The built shell, by keyboard: the new file shows exactly those
+        # conversations, has another docId and no account, and the open
+        # mailbox is unchanged and not marked changed. ⌘P prints a hostile
+        # message as words in a print-only box, with nothing run or requested.
+        run: node scripts/test-mail-handover-browser.mjs
+
+  mail-answer-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Answer Reply later, by the keyboard
+        # Three conversations set aside, ⇧L stacks them with a reply box each;
+        # Tab, type, ⌘↵ keeps a draft with the right In-Reply-To and References
+        # and clears that one's flag, 1 of 3; ⌘Z takes back both. A hostile
+        # subject is text, HTML is in the sealed frame, a hundred draw lazily.
+        run: node scripts/test-mail-answer-browser.mjs
+
+  mail-trust-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: The reader warns about a spoofed sender in words, and only then (Chromium)
+        # A brand in the name from another domain, a deceptive link, a
+        # correspondent's lookalike, a reported DMARC fail: banner with the
+        # reason as text, the link flagged. A clean newsletter and plain local
+        # mail: none. Hostile header text is text and runs nothing.
+        run: node scripts/test-mail-trust-browser.mjs
+
+  mail-attpreview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: What an attachment may be previewed as, from its bytes
+        # Raster images by magic bytes, with the sniffed type; HTML never, SVG
+        # as text; a claim the bytes do not back is refused; header sizes and
+        # the decode-on-request bound; CSV quoting and caps; direction
+        # overrides removed from file names.
+        run: node scripts/test-mail-attsniff.ts
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: An attachment is previewed over the mailbox, safely, by keyboard
+        # Space opens a PNG at its natural size, → a CSV as a table of text,
+        # an HTML page and HTML labelled image/png are never rendered, a pixel
+        # bomb waits to be asked, Esc revokes every blob: URL, and nothing is
+        # requested.
+        run: node scripts/test-mail-attpreview-browser.mjs
+
+  mail-quotes-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Quoted history and signatures fold behind one control, by the keyboard
+        # A reply with 40 quoted lines shows its new text and "•••"; "." and
+        # Enter unfold and fold it. A gmail_quote folds INSIDE the sealed frame
+        # into a <details> that Tab and Enter open with no script; nothing in
+        # the quote runs or loads, folded or open. Stored bytes unchanged.
+        run: node scripts/test-mail-quotes-browser.mjs
+
+  mail-takeout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: A Google Takeout mbox keeps its folders, labels, stars, read state and threads
+        # The X-Gmail-Labels list (quoted labels with commas, encoded words,
+        # raw UTF-8), what each label means, hostile names (markup, direction
+        # overrides, 10,000 labels), streaming in chunks, re-import adds
+        # nothing (Message-ID + size), Outlook .mbox and .eml as before, and
+        # Gmail's thread id in the format with its repair.
+        run: node scripts/test-mail-takeout.ts
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: A Takeout export dropped on the built shell, by keyboard
+        # The summary before anything is added, Esc adds nothing, Enter on
+        # Import: labels in the sidebar with unread counts, star, unread,
+        # Archive, Spam, Gmail's conversations; again adds nothing; one undo
+        # takes it back; a plain .eml imports with no question. Past a lowered
+        # limit: the newest that fit, said first; Save succeeds; none fitting
+        # adds nothing.
+        run: node scripts/test-mail-takeout-browser.mjs
+
+  mail-meetings-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: The next meeting in the bar, joined by key, and reminders
+        # On an installed clock: the chip in both views, Shift+J asks first
+        # and opens exactly the URL with noopener,noreferrer; a lookalike host
+        # is never named as the service; reminders off by default, then due
+        # to the second, in the window when notifications are denied; the
+        # bar at 380 px keeps every button on screen.
+        run: node scripts/test-mail-meetings-browser.mjs
+
+  mail-richtext-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Formatted mail by key, and a hostile paste that keeps only the allowlist and requests nothing
+        # The built shell, real key presses: bold, a link, a list, a quote; a
+        # paste by ⌘V and by event; the draft as multipart/alternative and
+        # back; Download .eml; plain text and back; a reply quoted as text;
+        # the fuzz: 26 hostile shapes, each pasted and dropped, saved, and
+        # reopened as a stored draft, with nothing run or requested.
+        run: node scripts/test-mail-richtext-browser.mjs
+
+  mail-goto-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Go-to keys pressed for real (g then i, the hint, the pickers, [ ] and z)
+        # The built shell: g i, g s, g t, g c from the calendar; the hint
+        # after g, gone when the wait runs out; g l and g f pickers by
+        # typing and arrows; Esc cancels only the g; g i in the search field
+        # is text; the ? sheet lists "g then i".
+        run: node scripts/test-mail-goto-browser.mjs
+
+  mail-ctxmenu-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Right-click menus act on what they name, and the toolbar teaches its keys
+        # A conversation's menu archives that conversation and no other; Esc
+        # and focus; Shift+F10, type-ahead and a submenu by the keyboard; the
+        # reader, sidebar and calendar menus; 380 px and a long press; the
+        # tooltips, and a keyboard tip once per action, off in Preferences.
+        run: node scripts/test-mail-ctxmenu-browser.mjs
+
+  mail-touch-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: What a finger on a row means (no browser)
+        # Slop, the 30-degree angle, the threshold, a flick, and the stored
+        # swipe choice read back from anything.
+        run: node scripts/test-mail-swipe.ts
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Swipe to triage on a phone and a tablet, by touch
+        # Real touch input through the browser's gesture recognition: a swipe
+        # archives or deletes on release only, a short one snaps back, a
+        # vertical scroll that drifts sideways and a tap do not triage, a mouse
+        # drag does nothing. 44px targets, no overflow, a full-screen composer.
+        run: node scripts/test-mail-touch-browser.mjs
+
+  mail-layout-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Reading pane right, bottom or off, the splitter, density and preview lines, measured
+        # Bottom puts the reader under the list; the splitter moves by drag and
+        # by arrow keys; Off opens a conversation in the list's place and Esc
+        # returns to the same row. 5,000 conversations: rows contiguous at row
+        # 2,000 in each density. A phone-width window ignores the choice, and
+        # nothing is written into the document.
+        run: node scripts/test-mail-layout-browser.mjs
+
+  mail-mute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Mail mute, block and report spam rig
+        # A mute is a conversation, matched by reference chain only (In-Reply-To
+        # alone joins it), never by subject; Trash and Spam never join one. A
+        # block is an exact From address without regard to case, never a
+        # display name. The doc lists are read with repair, unknown fields
+        # kept; each change is one commit one undo takes back.
+        run: node scripts/test-mail-mute.ts
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Mute, block and report spam by key in the built shell
+        # m mutes: out of the inbox, a reply imported later stays out too.
+        # Shift+B blocks: existing and newly imported mail in Spam. ! reports
+        # spam and offers the block; ! in Spam is Not spam. Undo takes back
+        # each; the lists are in serialize().
+        run: node scripts/test-mail-mute-browser.mjs
+
+  mail-nudges:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Follow-up nudges, the rules and the file's field
+        # Waiting on them (my unanswered sent mail, 3 days) and waiting on me
+        # (a question to me in To, still in the inbox, 5 days), in calendar
+        # days of the viewer's zone; never a newsletter or a machine; a
+        # dismissal is per root Message-ID and stays; doc.nudges is repaired,
+        # reported and additive.
+        run: node scripts/test-mail-nudges.ts
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Follow-up nudges by keyboard and by hand
+        # Off changes nothing; on from Preferences, the unanswered sent message
+        # tops the inbox with its line; Shift+D, the × and e dismiss, the
+        # dismissal is in the save, ⌘Z brings it back; never moves Sent mail.
+        run: node scripts/test-mail-nudges-browser.mjs
+
+  mail-together:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Mail features that meet in the document
+        # A mute covers a conversation merged by hand; a handover leaves the
+        # owner's snooze and reminders behind and holds a server's mail under
+        # ids of its own; a recovery copy equal to the file is not offered
+        # because a server's mail is in view.
+        run: node scripts/test-mail-together.ts
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Mail features that meet on the screen
+        # Print and the Answer screen, a person's own subject everywhere, Files
+        # and g s, a menu's dialog and the cursor, snoozed mail and the unread
+        # counts, a returned reminder and its nudge; what is said and written
+        # when a server's mail is snoozed, muted or handed over (JMAP mock).
+        run: node scripts/test-mail-together-browser.mjs
