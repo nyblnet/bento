@@ -673,6 +673,9 @@ console.log('\n--- one expression language, checked rather than asserted')
   const doc = { ...DOC, sheets: [{ id: 'f', name: 'flags', kind: 'table', rids: [[1, 4]], nextRid: 5, steps: [], columns: [{ id: 'f', name: 'f', type: 'boolean' }, { id: 'n', name: 'n', type: 'number' }], data: { f: { enc: 'raw', v: [true, false, null, true] }, n: { enc: 'raw', v: [1, 2, 3, 4] } } }] }
   const where = (w: string): unknown => { const r = runSql(`SELECT n FROM flags WHERE ${w}`, { doc: doc as never }); return r.ok ? rows(r).map((x) => x.n) : r.issues[0].code }
   for (const [w, want] of [["f = 'true'", [1, 4]], ["f <> 'true'", [2, 3]], ['f = FALSE', [2]], ["f IN ('TRUE', 'x')", [1, 4]], ['f = 1', [1, 4]], ["n > 'abc'", 'filter-unresolved']] as Array<[string, unknown]>) ok(eq(where(w), want), `${w}  →  ${JSON.stringify(where(w))}`)
+  const days = { ...doc, sheets: [{ ...doc.sheets[0], columns: [{ id: 'd', name: 'd', type: 'date' }], data: { d: { enc: 'raw', v: ['2026-03-04', '2026-01-02', null, '2025-12-31'] } } }] }
+  const span = runSql('SELECT MIN(d) AS a, MAX(d) AS b FROM flags', { doc: days as never })
+  ok(eq(rows(span), [{ a: '2025-12-31', b: '2026-03-04' }]), `the first and the last of a column of dates  →  ${JSON.stringify(rows(span))}`)
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

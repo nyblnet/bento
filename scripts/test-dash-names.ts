@@ -235,6 +235,8 @@ console.log('\na column name beats a document name')
   t.cells = { 'other:1': { f: '=SUM(amount)' } }
   ok(at(b, 'Sales', 'B1') === 60,
     'SUM(amount) on a dataset still means the COLUMN, not the 999 someone named')
+  t.cells = { 'amount:1': { f: '=SUM(amount)' } }
+  ok(code(at(b, 'Sales', 'A1')).includes('#CYCLE!'), 'and in a cell of that column it is a circle, not a total of the numbers it hides')
 
   // And the same word on a sheet with no such column resolves to the name.
   const b2: Book = { names: { amount: { v: 999 } }, sheets: [canvas('S', { A1: '=amount' })] }
