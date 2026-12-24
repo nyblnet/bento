@@ -108,11 +108,15 @@ Authoritative spec: `docs/collab-design.md`. The non-negotiables:
 - The relay stores/relays **ciphertext only** (AES-GCM; key in `doc.collab.key`,
   never sent to the server). Room ids are random or key-committed — never the
   `docId`, never derived from content.
-- **The saved file is the capability**: opening a copy joins the session.
+- **The file is the capability, once it is shared**: opening a copy of a shared
+  document joins its session. Saving is not sharing.
   Reader copies strip private keys (`writerPriv`, `ownerPriv`, invites);
   read-only is enforced cryptographically by the relay, not honour-system.
-- Credentials are minted at creation but a never-saved/never-shared doc stays
-  **dormant** — a fresh template or demo must never phone home.
+- Credentials are minted at creation, switched off (`on: false, shared: false`).
+  Only a share action switches them on (kernel `startSharing`), **before** the
+  copy is written. Until then the document is **dormant**: new, saved, reopened or
+  mailed, it never phones home. A file from before 2026-12 (`on: true`, or v0.8
+  with no `on`) joins as it always did, shared or not.
 - Engine changes (`sync/crdt.ts`) require the convergence rig
   (`node scripts/test-sync.ts`) before merge. No exceptions.
 - Relay changes require `wrangler deploy` and must stay backward-compatible

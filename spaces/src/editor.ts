@@ -90,7 +90,7 @@ import {
 import { canWriteInPlace, parseEnvelope } from '../../kernel/src/save.ts'
 import { offlineEnabled } from '../../kernel/src/net.ts'
 import { withoutCaps } from '../../kernel/src/docfields.ts'
-import { startSharing } from '../../kernel/src/sync/online.ts'
+import { neverShared, settleShare, shareState, startSharing } from '../../kernel/src/sync/online.ts'
 import * as shareModule from './share.ts'
 import { readerNav, readingCopy } from './reading.ts'
 import { Presenter } from './present.ts'
@@ -7032,28 +7032,38 @@ export class Editor {
       if (choice === null) return
       withHistory = choice
     }
-    await this.goLive()
-    // Committed first for the same reason slides commits its text edit: a
-    // half-typed block that only exists in the DOM is not in the copy.
-    this.store.endRun()
-    // Copies rejoin as true FORKS: the stamped CRDT state is what lets an
-    // offline edit on either side merge two-way rather than clobber.
-    // (readerCopy clears it again — a viewer is not a fork.)
-    shareModule.stampSync(this.store, this.session)
-    const out = kind === 'invite'
-      ? await shareModule.inviteCopy(this.store.doc, { withHistory })
-      : shareModule.readerCopy(this.store.doc)
-    if (!out) {
-      this.notice(kind === 'invite'
-        ? t('Only the owner of this space can invite people')
-        : t('This space has no live session to follow'))
-      return
-    }
-    const ok = await this.onShareCopy?.(out, kind)
-    if (ok) {
-      this.notice(kind === 'invite'
-        ? t('Editor copy saved — recipients join live with edit access')
-        : t('Read-only copy saved — it follows the live session, view only'))
+    // The space on disk stays switched off until it is saved, too
+    const first = neverShared(this.store), before = shareState(this.store)
+    let written = false
+    try {
+      await this.goLive()
+      // Committed first for the same reason slides commits its text edit: a
+      // half-typed block that only exists in the DOM is not in the copy.
+      this.store.endRun()
+      // Copies rejoin as true FORKS: the stamped CRDT state is what lets an
+      // offline edit on either side merge two-way rather than clobber.
+      // (readerCopy clears it again — a viewer is not a fork.)
+      shareModule.stampSync(this.store, this.session)
+      const out = kind === 'invite'
+        ? await shareModule.inviteCopy(this.store.doc, { withHistory })
+        : shareModule.readerCopy(this.store.doc)
+      if (!out) {
+        this.notice(kind === 'invite'
+          ? t('Only the owner of this space can invite people')
+          : t('This space has no live session to follow'))
+        return
+      }
+      written = !!await this.onShareCopy?.(out, kind)
+      if (written) {
+        const said = kind === 'invite'
+          ? t('Editor copy saved — recipients join live with edit access')
+          : t('Read-only copy saved — it follows the live session, view only')
+        this.notice(first && this.store.dirty ? `${said} ${t('Save this file too, so it is live the next time you open it.')}` : said)
+      }
+    } finally {
+      // no copy was written: the space is as it was
+      if (this.session) settleShare(this.session, this.store, before, written)
+      this.collab?.sync()
     }
   }
 

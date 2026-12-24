@@ -179,6 +179,7 @@ function spacesHost(store: Store, schemaChanged: (before: unknown) => void): Syn
     changeEvents: ['page'],
     structureEvents: ['tree'],
     presenceEvents: ['page', 'selection'],
+    stateBeforeSharing: true,
 
     carriesMedia,
   }

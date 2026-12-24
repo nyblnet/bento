@@ -71,6 +71,7 @@ function slidesHost(store: Store): SyncHost {
     changeEvents: ['doc'],
     structureEvents: ['slides', 'current'],
     presenceEvents: ['current', 'selection'],
+    stateBeforeSharing: true,
 
     carriesMedia,
   };

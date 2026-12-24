@@ -3,6 +3,8 @@
 // The bento/slides document model. This JSON is what lives inside the
 // <script type="application/bento+json"> block of a .bento.html file.
 
+import { resolveSlideRefs, type Palette } from './palette.ts'
+
 export const FORMAT = 'bento/slides'
 export const FORMAT_VERSION = 1
 
@@ -185,8 +187,11 @@ export interface ElementBase {
   /**
    * What a screen reader says for a picture, shape, chart or diagram (the
    * Export section's Accessibility field). Rendered as role="img" with this
-   * aria-label. Absent = decorative to assistive
-   * technology, exactly as before. Text elements are read as their text.
+   * aria-label. Text elements are read as their text. Three states:
+   * absent = nobody has said yet (Check accessibility lists it); "" =
+   * reviewed and decorative (HTML's own alt="", written by Mark decorative);
+   * text = described. Absent and "" both render as decorative, so every older
+   * shell draws a deck that uses "" exactly as it always did.
    */
   alt?: string
   /**
@@ -311,6 +316,11 @@ export interface TextElement extends ElementBase {
   placeholder?: string
   /** Per-element morph overrides for math formulas (`duration`, `animatePath`, `infinite`). See Morph. */
   morph?: Morph
+  /** The text fits the box: the editor lowers `fontSize` (never past the
+   *  author's own size, kept in the record) so the text fits `h`. Only the
+   *  editing replica writes; renderers ignore this and draw fontSize, so an
+   *  older build shows the fitted size. The record's shape is in autofit.ts. */
+  autofit?: import('./autofit').TextAutofit
 }
 
 export interface CodeElement extends ElementBase {
@@ -414,6 +424,12 @@ export interface ShapeElement extends ElementBase {
    * arrows. An older shell draws it the absent way.
    */
   strokeAlign?: 'inside' | 'center' | 'outside'
+  /** How the stroke's open ends / corners are drawn (SVG stroke-linecap /
+   *  stroke-linejoin). Absent = the SVG defaults (butt, miter) — every shape
+   *  before these fields. The icon library writes round/round (Lucide's look);
+   *  an older shell ignores them and draws square-cut ends and mitred corners. */
+  strokeCap?: 'butt' | 'round' | 'square'
+  strokeJoin?: 'miter' | 'round' | 'bevel'
   /** A gradient stroke (a line: its one colour); wins over `stroke` (a line's
    *  `fill`), which stays the solid an older shell draws. */
   strokeGradient?: GradientFill
@@ -732,6 +748,15 @@ export interface Slide {
    */
   unnumbered?: boolean
   /**
+   * Starts a named section here (the slide sorter, the sidebar's headers). Set
+   * only on a parent slide; ignored on a state. The section runs to the next
+   * parent that carries one; parents before the first one form an untitled
+   * section. Absent everywhere = no sections, so every existing file is
+   * unchanged. Editor organisation only: no effect on the show, numbering,
+   * PDF or export. Duplicating or pasting a slide never copies it.
+   */
+  section?: string
+  /**
    * present-mode hover behaviour:
    * - focus-group: dim every element outside the hovered element's group
    * - reveal: show the showOnHover set matching the hovered group
@@ -740,6 +765,18 @@ export interface Slide {
   hover?: { type: 'focus-group' | 'reveal'; dim?: number; default?: string }
   /** review comment threads (editor-only; see Comment) */
   comments?: Comment[]
+  /**
+   * Review workflow (editor-only author metadata, like `comments`): 'draft' |
+   * 'review' | 'done'. Absent = no status. A newer build may write another
+   * lowercase word; it is preserved and shown neutrally (slidestatus.ts
+   * statusKind 'other'). Never rendered in the show, print, exports or the
+   * file preview; stripped from audience copies (audience.ts) and templates.
+   */
+  status?: string
+  /** Who is working on the slide: a display name, free text (no account, no
+   *  key) — the UI calls it the Assignee. Unrelated to `collab.owner`.
+   *  Absent = unassigned. */
+  owner?: string
 }
 
 /**
@@ -917,9 +954,8 @@ export interface BentoDoc {
    */
   layouts?: Slide[]
   /**
-   * Live-collaboration credentials (bento-sync), minted AT CREATION so any
-   * copy of the file can join once sharing is turned on ("send the file
-   * first, share later" just works). `room` is the relay WebSocket URL
+   * Live-collaboration credentials (bento-sync), minted AT CREATION, switched
+   * off; a copy saved after someone shares the deck can join. `room` is the relay WebSocket URL
    * (random id — never derived from docId), `key` the base64url AES-GCM
    * room key. `on` gates auto-join: absent = true (v0.8.0 files only carried
    * collab while actively shared). Possession of a copy IS the capability;
@@ -932,6 +968,8 @@ export interface BentoDoc {
     room: string
     key: string
     on?: boolean
+    /** false until someone shares the deck, then gone (kernel crdt.ts CollabCreds) */
+    shared?: false
     sync?: import('./sync/crdt').SyncStateJSON
     /**
      * Signed writes (v0.9.18+): the WRITE capability is an ECDSA P-256 keypair,
@@ -1349,6 +1387,18 @@ export function emptySlide(partial: Partial<Slide> = {}): Slide {
 // layout is instantiated: slides born from the same layout share ids, so
 // their common chrome morphs across transitions.
 
+/**
+ * The built-ins' greys are the ink (`tx1`) at an opacity, not literals of
+ * their own, so a layout follows the deck's theme: on a dark deck the
+ * subtitle is the light ink, dimmed, rather than a slate grey on navy. Each
+ * alpha byte is the one whose #1E2A3A composited on white lands nearest the
+ * grey it replaced (RGB distance): subtitle CA → #4D5663 (11.3 from #45566B),
+ * body B3 → #616975 (14.2 from #586A80), image hint 7A → #9399A1 (13.5 from
+ * #8A98AB), card 13 → #EEEFF0 (7.9 from #F3F0EA). Ref `tx1 /a`: the field
+ * keeps its own opacity, and a shell that predates ` /a` leaves it alone.
+ */
+const GREY = { sub: 'CA', body: 'B3', faint: '7A', card: '13' } as const
+
 const ph = (
   id: string,
   placeholder: string,
@@ -1365,6 +1415,7 @@ const ph = (
   fontFamily: FONT_STACK,
   fontWeight: 400,
   color: '#1E2A3A',
+  themeRefs: { color: 'tx1' },
   align: 'left',
   valign: 'top',
   lineHeight: 1.25,
@@ -1374,12 +1425,14 @@ const ph = (
 const bar = (id: string, frame: { x: number; y: number; w: number; h: number }): ShapeElement => ({
   id, type: 'shape', shape: 'rect', ...frame,
   rotation: 0, opacity: 1, fill: '#F7A600', stroke: 'transparent', strokeWidth: 0, radius: 2,
+  themeRefs: { fill: 'accent1' },
 })
 
 /** A card backdrop: a soft panel grouped with the text that sits on it. */
 const card = (id: string, frame: { x: number; y: number; w: number; h: number }, role: string): ShapeElement => ({
   id, type: 'shape', shape: 'rect', ...frame,
-  rotation: 0, opacity: 1, fill: '#F3F0EA', stroke: 'transparent', strokeWidth: 0, radius: 16,
+  rotation: 0, opacity: 1, fill: `#1E2A3A${GREY.card}`, stroke: 'transparent', strokeWidth: 0, radius: 16,
+  themeRefs: { fill: 'tx1 /a' },
   groupId: `l3c-g${role.slice(-1)}`,
 })
 
@@ -1423,28 +1476,28 @@ function scaleLayout(ly: Slide, sx: number, sy: number): Slide {
  * Pass the deck's page size to get geometry that fits it; omit it only when the
  * caller just wants the element ids.
  */
-export function builtinLayouts(size?: { width: number; height: number }): Slide[] {
+export function builtinLayouts(size?: { width: number; height: number }, palette?: Palette): Slide[] {
   const base: Slide[] = [
     {
-      id: 'layout-title', name: 'Title', background: '#FFFFFF', transition: 'fade', notes: '', elements: [
+      id: 'layout-title', name: 'Title', background: '#FFFFFF', themeRefs: { background: 'bg1' }, transition: 'fade', notes: '', elements: [
         bar('lt-bar', { x: 160, y: 380, w: 72, h: 8 }),
         ph('lt-title', 'Click to add title', { x: 160, y: 404, w: 1280, h: 140 },
           { fontSize: 76, fontWeight: 700, valign: 'middle', role: 'title' }),
         ph('lt-sub', 'Click to add subtitle', { x: 160, y: 556, w: 1100, h: 60 },
-          { fontSize: 28, color: '#45566B', valign: 'middle', role: 'subtitle' }),
+          { fontSize: 28, color: `#1E2A3A${GREY.sub}`, themeRefs: { color: 'tx1 /a' }, valign: 'middle', role: 'subtitle' }),
       ],
     },
     {
-      id: 'layout-title-content', name: 'Title + content', background: '#FFFFFF', transition: 'fade', notes: '', elements: [
+      id: 'layout-title-content', name: 'Title + content', background: '#FFFFFF', themeRefs: { background: 'bg1' }, transition: 'fade', notes: '', elements: [
         ph('ltc-title', 'Click to add title', { x: 120, y: 72, w: 1360, h: 84 },
           { fontSize: 44, fontWeight: 700, valign: 'middle', role: 'title' }),
         bar('ltc-rule', { x: 120, y: 168, w: 1360, h: 3 }),
         ph('ltc-body', 'Click to add content', { x: 120, y: 208, w: 1360, h: 600 },
-          { fontSize: 26, color: '#586A80', valign: 'top', lineHeight: 1.5, role: 'body' }),
+          { fontSize: 26, color: `#1E2A3A${GREY.body}`, themeRefs: { color: 'tx1 /a' }, valign: 'top', lineHeight: 1.5, role: 'body' }),
       ],
     },
     {
-      id: 'layout-two-col', name: 'Two columns', background: '#FFFFFF', transition: 'fade', notes: '', elements: [
+      id: 'layout-two-col', name: 'Two columns', background: '#FFFFFF', themeRefs: { background: 'bg1' }, transition: 'fade', notes: '', elements: [
         ph('l2c-title', 'Click to add title', { x: 120, y: 72, w: 1360, h: 84 },
           { fontSize: 44, fontWeight: 700, valign: 'middle', role: 'title' }),
         bar('l2c-rule', { x: 120, y: 168, w: 1360, h: 3 }),
@@ -1455,19 +1508,19 @@ export function builtinLayouts(size?: { width: number; height: number }): Slide[
       ],
     },
     {
-      id: 'layout-section', name: 'Section divider', background: '#1E2A3A', transition: 'fade', notes: '', elements: [
+      id: 'layout-section', name: 'Section divider', background: '#1E2A3A', themeRefs: { background: 'bg2' }, transition: 'fade', notes: '', elements: [
         bar('lsec-bar', { x: 160, y: 396, w: 72, h: 8 }),
         ph('lsec-title', 'Section title', { x: 160, y: 420, w: 1280, h: 120 },
-          { fontSize: 64, fontWeight: 700, color: '#FFFFFF', valign: 'middle', role: 'title' }),
+          { fontSize: 64, fontWeight: 700, color: '#FFFFFF', themeRefs: { color: 'tx2' }, valign: 'middle', role: 'title' }),
         ph('lsec-kicker', 'PART 1', { x: 160, y: 350, w: 800, h: 40 },
-          { fontSize: 18, fontWeight: 600, color: '#F7A600', letterSpacing: 3, valign: 'middle', role: 'kicker' }),
+          { fontSize: 18, fontWeight: 600, color: '#F7A600', themeRefs: { color: 'accent1' }, letterSpacing: 3, valign: 'middle', role: 'kicker' }),
       ],
     },
     // Four layouts an agent reaches for (compact input: `layout` + `role`,
     // compact.ts). Roles are the slot names; the card backdrops share a
     // groupId per card so a card moves as one in the editor.
     {
-      id: 'layout-three-cards', name: 'Three cards', background: '#FFFFFF', transition: 'fade', notes: '', elements: [
+      id: 'layout-three-cards', name: 'Three cards', background: '#FFFFFF', themeRefs: { background: 'bg1' }, transition: 'fade', notes: '', elements: [
         ph('l3c-title', 'Click to add title', { x: 120, y: 72, w: 1360, h: 84 },
           { fontSize: 44, fontWeight: 700, valign: 'middle', role: 'title' }),
         card('l3c-bg1', { x: 120, y: 220, w: 426, h: 560 }, 'card1'),
@@ -1482,46 +1535,51 @@ export function builtinLayouts(size?: { width: number; height: number }): Slide[
       ],
     },
     {
-      id: 'layout-quote', name: 'Quote', background: '#FFFFFF', transition: 'fade', notes: '', elements: [
+      id: 'layout-quote', name: 'Quote', background: '#FFFFFF', themeRefs: { background: 'bg1' }, transition: 'fade', notes: '', elements: [
         bar('lq-bar', { x: 160, y: 300, w: 8, h: 300 }),
         ph('lq-quote', 'Click to add a quote', { x: 208, y: 300, w: 1232, h: 300 },
           { fontSize: 48, fontWeight: 500, valign: 'middle', lineHeight: 1.3, role: 'quote' }),
         ph('lq-attr', 'Who said it', { x: 208, y: 620, w: 1232, h: 44 },
-          { fontSize: 24, color: '#586A80', valign: 'middle', role: 'attribution' }),
+          { fontSize: 24, color: `#1E2A3A${GREY.body}`, themeRefs: { color: 'tx1 /a' }, valign: 'middle', role: 'attribution' }),
       ],
     },
     {
-      id: 'layout-image-left', name: 'Image left', background: '#FFFFFF', transition: 'fade', notes: '', elements: [
+      id: 'layout-image-left', name: 'Image left', background: '#FFFFFF', themeRefs: { background: 'bg1' }, transition: 'fade', notes: '', elements: [
         ph('lil-image', 'Add an image', { x: 120, y: 120, w: 640, h: 660 },
-          { fontSize: 24, color: '#8A98AB', align: 'center', valign: 'middle', role: 'image' }),
+          { fontSize: 24, color: `#1E2A3A${GREY.faint}`, themeRefs: { color: 'tx1 /a' }, align: 'center', valign: 'middle', role: 'image' }),
         ph('lil-title', 'Click to add title', { x: 820, y: 120, w: 660, h: 120 },
           { fontSize: 44, fontWeight: 700, valign: 'middle', role: 'title' }),
         ph('lil-body', 'Click to add content', { x: 820, y: 264, w: 660, h: 516 },
-          { fontSize: 24, color: '#586A80', valign: 'top', lineHeight: 1.5, role: 'body' }),
+          { fontSize: 24, color: `#1E2A3A${GREY.body}`, themeRefs: { color: 'tx1 /a' }, valign: 'top', lineHeight: 1.5, role: 'body' }),
       ],
     },
     {
-      id: 'layout-image-right', name: 'Image right', background: '#FFFFFF', transition: 'fade', notes: '', elements: [
+      id: 'layout-image-right', name: 'Image right', background: '#FFFFFF', themeRefs: { background: 'bg1' }, transition: 'fade', notes: '', elements: [
         ph('lir-title', 'Click to add title', { x: 120, y: 120, w: 660, h: 120 },
           { fontSize: 44, fontWeight: 700, valign: 'middle', role: 'title' }),
         ph('lir-body', 'Click to add content', { x: 120, y: 264, w: 660, h: 516 },
-          { fontSize: 24, color: '#586A80', valign: 'top', lineHeight: 1.5, role: 'body' }),
+          { fontSize: 24, color: `#1E2A3A${GREY.body}`, themeRefs: { color: 'tx1 /a' }, valign: 'top', lineHeight: 1.5, role: 'body' }),
         ph('lir-image', 'Add an image', { x: 840, y: 120, w: 640, h: 660 },
-          { fontSize: 24, color: '#8A98AB', align: 'center', valign: 'middle', role: 'image' }),
+          { fontSize: 24, color: `#1E2A3A${GREY.faint}`, themeRefs: { color: 'tx1 /a' }, align: 'center', valign: 'middle', role: 'image' }),
       ],
     },
-    { id: 'layout-blank', name: 'Blank', background: '#FFFFFF', transition: 'fade', notes: '', elements: [] },
+    { id: 'layout-blank', name: 'Blank', background: '#FFFFFF', themeRefs: { background: 'bg1' }, transition: 'fade', notes: '', elements: [] },
   ]
-  if (!size || (size.width === LAYOUT_BASE.width && size.height === LAYOUT_BASE.height)) return base
-  const sx = size.width / LAYOUT_BASE.width
-  const sy = size.height / LAYOUT_BASE.height
-  return base.map((ly) => scaleLayout(ly, sx, sy))
+  const sized = !size || (size.width === LAYOUT_BASE.width && size.height === LAYOUT_BASE.height)
+    ? base
+    : base.map((ly) => scaleLayout(ly, size.width / LAYOUT_BASE.width, size.height / LAYOUT_BASE.height))
+  // Every colour above is a literal (what an older shell reads) AND a theme
+  // ref; given the deck's palette, the literals are the deck's colours.
+  if (palette) for (const ly of sized) resolveSlideRefs(ly, palette)
+  return sized
 }
 
 /** A fresh slide from a layout — new slide id, element ids KEPT (lineage). */
 export function instantiateLayout(layout: Slide): Slide {
   const copy: Slide = JSON.parse(JSON.stringify(layout))
-  return { ...copy, id: uid('slide'), name: undefined, stateOf: undefined, notes: '' }
+  // a layout saved from a slide carries what that slide was: where its work
+  // stood and whose it was say nothing about the new one
+  return { ...copy, id: uid('slide'), name: undefined, stateOf: undefined, section: undefined, notes: '', status: undefined, owner: undefined }
 }
 
 const textHasContent = (e: SlideElement) =>
@@ -1588,9 +1646,42 @@ export function applyLayout(
   return out
 }
 
-/** Every element id owned by any known layout (built-ins + the document's). */
+/**
+ * The ids a theme's backdrop (themes.ts dressSlide) puts at the bottom of a
+ * slide: locked, full-bleed shapes with `role: 'backdrop'`, every colour a
+ * theme ref. Reserved: the same ids on every slide (so they never morph and
+ * collaborators applying the same theme meet on the same CRDT nodes).
+ */
+export const BACKDROP_IDS = ['theme-backdrop', 'theme-backdrop-glow', 'theme-backdrop-motif'] as const
+/**
+ * The one layout a backdrop theme keeps in `doc.layouts` (themes.ts
+ * keepBackdropLayout), for builds released before backdrops: their
+ * layoutElementIds knows only the ids that some layout holds, and Apply layout
+ * there lifts every other element above the new content, so an opaque backdrop
+ * would hide it. Holding the ids here makes those builds drop it instead. The
+ * layout picker leaves it out: the built-in Blank already wears the backdrop.
+ */
+export const BACKDROP_LAYOUT_ID = 'layout-theme-backdrop'
+/** Is this element one of a theme's backdrop layers? Id AND role, so an author's own element never is. */
+export const isBackdrop = (el: { id: string; role?: string }): boolean =>
+  el.role === 'backdrop' && (BACKDROP_IDS as readonly string[]).includes(el.id)
+
+/** The same paint order with a theme's backdrop at the bottom, where it
+ *  belongs: "back" means just above it, or an element sent back would vanish
+ *  under an opaque full-bleed fill (its own layers in their order, for the
+ *  same reason). The same array when it is there already. */
+export function backdropFirst<E extends { id: string; role?: string }>(els: E[]): E[] {
+  const ids = BACKDROP_IDS as readonly string[]
+  const floor = els.filter(isBackdrop).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
+  if (floor.every((e, i) => e === els[i])) return els
+  return [...floor, ...els.filter((e) => !isBackdrop(e))]
+}
+
+/** Every element id owned by any known layout (built-ins + the document's).
+ *  The backdrop's ids count as layout-owned: a layout without one drops the
+ *  slide's backdrop rather than painting it above the layout's content. */
 export function layoutElementIds(doc: BentoDoc): Set<string> {
-  const ids = new Set<string>()
+  const ids = new Set<string>(BACKDROP_IDS)
   for (const ly of [...builtinLayouts(), ...(doc.layouts ?? [])]) {
     for (const e of ly.elements) ids.add(e.id)
   }
