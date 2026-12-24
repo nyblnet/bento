@@ -23439,6 +23439,6 @@ browser put the next letter at the top of the document: two people typing at onc
 - **Known limit.** Other marks and anchors (bold, links, footnotes) still merge as whole values: two people formatting
   or adding notes in one paragraph in the same instant can shift each other's.
 - **Known limit.** With three people in one paragraph while one of them splits and joins it many times a second, a few
-  letters can end up out of order, or twice; none is lost and all copies agree (3 of 34 random rounds; 0 of 34 with two).
+  letters can end up out of order, or twice; none is lost and all copies agree (4 of 34 random rounds; 0 of 34 with two).
 - **Citations, references, caption numbers and fields count for nothing** in a position (`isNoteAtom`): they show text the
   document does not hold, and counted, put every place after them off by what they show.
