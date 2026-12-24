@@ -154,6 +154,7 @@ let barCount: HTMLElement | null = null;
 let ticker = 0;
 
 function paint(): void {
+  told();
   if (!bar || !barCount) return;
   const h = held.at(-1);
   bar.hidden = !h;
@@ -197,6 +198,13 @@ export function withdraw(key: string): boolean {
 
 /** Messages held or on their way: what leaving now would affect. */
 export const sending = (): number => held.length + inflight;
+/** The same, told apart: still waiting here, or already asked of a server. */
+export const underWay = (): { held: number; out: number } => ({ held: held.length, out: inflight });
+
+const watchers = new Set<() => void>();
+/** Called when either may have changed. Returns the unsubscribe. */
+export function onSending(fn: () => void): () => void { watchers.add(fn); return () => { watchers.delete(fn); }; }
+const told = (): void => { for (const f of [...watchers]) f(); };
 
 function release(h: Held): void {
   const i = held.indexOf(h);
@@ -207,6 +215,7 @@ function release(h: Held): void {
   const ctx = app;
   if (h.o.stillWanted && !h.o.stillWanted()) { ctx.toast(t('Not sent: what it answered was undone.')); return; }
   inflight++;
+  told();
   const at = h.o.sendAt;
   engine.send({ accountId: h.o.accountId, identityId: h.o.identityId, raw: h.o.raw, ...(at !== undefined ? { sendAt: at } : {}) }).then(() => {
     const id = h.o.draftId;
@@ -220,7 +229,7 @@ function release(h: Held): void {
     const reason: SendReason = e instanceof SendError ? e.reason : 'failed';
     h.o.toDrafts(at === undefined ? t('Message not sent') : t('Message not scheduled'));
     ctx.chrome.alert(failText(reason));
-  }).finally(() => { inflight--; });
+  }).finally(() => { inflight--; told(); });
 }
 
 // ───────────────────────────────────────────────────────────── mounting

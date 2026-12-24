@@ -1,0 +1,9 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/mail — the offline switch in Preferences (offline-ui.ts) */
+.m-pref-offline { padding-top: 8px; margin-top: 6px; border-top: 1px solid var(--line); }
+.m-pref-offline .m-pref { cursor: pointer; }
+.m-pref-what, .m-pref-now { margin: 0 0 6px; font-size: 12px; line-height: 1.45; }
+.m-pref-what { color: var(--muted); }
+.m-pref-now { color: var(--ink); font-weight: 600; }
+.m-pref-now:empty { display: none; }

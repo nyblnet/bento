@@ -22,6 +22,7 @@ import { reminderPrefRow } from './meetings-ui.ts';
 import { keyTipsPref } from './tips.ts';
 import { swipePrefRows } from './touch.ts';
 import { layoutPrefRows } from './layout.ts';
+import { offlinePref } from './offline-ui.ts';
 import { nudgesPref } from './nudges-ui.ts';
 
 const GROUPS: Array<[CommandGroup, () => string]> = [
@@ -106,7 +107,8 @@ export function openShortcuts(ctx: AppContext): void {
 const themeText = (c: ThemeChoice): string => ({ auto: t('Auto'), light: t('Light'), dark: t('Dark') })[c];
 
 /** Preferences: how the app looks and reads for this viewer. Never in the file. */
-export function openPreferences(ctx: AppContext): void {
+/** `at`: open with the focus on that row. */
+export function openPreferences(ctx: AppContext, at?: 'offline'): void {
   const rows: HTMLElement[] = [];
 
   const appearance = el('div', 'm-pref');
@@ -183,7 +185,11 @@ export function openPreferences(ctx: AppContext): void {
   snips.append(manageSnips);
   rows.push(snips);
 
-  const dlg = openDialog({ title: t('Preferences'), cls: 'm-prefs', body: rows, actions: [], cancel: t('Done') });
+  const offline = offlinePref();
+  rows.push(offline.node);
+
+  const dlg = openDialog({ title: t('Preferences'), cls: 'm-prefs', body: rows, actions: [], cancel: t('Done'), onClose: offline.dispose });
+  if (at === 'offline') { offline.box.focus(); offline.node.scrollIntoView({ block: 'center' }); }
   manage.addEventListener('click', () => { dlg.close(); ctx.commands.run('app.accounts'); });
 }
 

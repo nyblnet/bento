@@ -100,6 +100,7 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
     { id: 'app.redo', group: 'app', label: () => t('Redo'), shown: '⇧⌘Z', enabled: () => store.canRedo, run: () => { store.redo(); } },
     { id: 'app.shortcuts', group: 'app', label: () => t('Keyboard shortcuts'), keys: ['?'], run: () => openShortcuts(ctx) },
     { id: 'app.preferences', group: 'app', label: () => t('Preferences'), shown: '⌘,', run: () => openPreferences(ctx) },
+    { id: 'app.offline', group: 'app', label: () => t('Offline mode…'), run: () => openPreferences(ctx, 'offline') },
     { id: 'app.about', group: 'app', label: () => t('About bento/mail'), run: () => openAbout() },
   );
   installSnippetCommands(ctx);

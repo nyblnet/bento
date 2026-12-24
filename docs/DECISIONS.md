@@ -23444,3 +23444,13 @@ Guarded by `scripts/test-offline.ts`, `scripts/test-offline-tabs-browser.mjs`, `
   An error only the person can end (a refused sign-in, a host to allow) stays said while offline mode is on.
 - **Nothing promises a send while it is on.** The composer, the hold bar and an invitation's card say that Send goes to Drafts.
 - Guarded by `scripts/test-mail-offline-browser.mjs` (full) and the kernel's `scripts/test-offline.ts`.
+
+## 2026-12-24 — bento/mail: the offline switch in mail's Preferences (unreleased)
+
+- **The owner asked for it.** It replaces "mail has no switch of its own" above. It is the kernel's switch (`setOffline`), not a
+  setting of mail's: the row shows the state as it is, whichever tab turned it.
+- **It says how far it reaches.** The state is kept per origin, so it covers the Bento pages this browser opens from the same
+  place, not every one it can open. Where the browser keeps no site data it holds for this tab until a reload, and says so.
+- **"Offline mode" is always one click from the switch**, and the bar says it with no account too: pictures and links are off
+  then as well.
+- **It says what becomes of a message on its way out** in the row itself, before and after; no second dialog.

@@ -15,9 +15,12 @@
 //      offers the address; also when the switch went on under an open dialog;
 //   3. one-click unsubscribe: nothing is sent; cut on its way, it says that
 //      nobody knows whether it arrived;
-//   4. sync: the account says Offline mode, Sync now asks nothing, and turning
+//   4. mail's own switch in Preferences: the kernel's, true to whatever tab
+//      turned it, reached in one click from "Offline mode", and honest where
+//      the browser cannot keep it;
+//   5. sync: the account says Offline mode, Sync now asks nothing, and turning
 //      it off syncs;
-//   5. sending: on before it, nothing reaches the server and the message is in
+//   6. sending: on before it, nothing reaches the server and the message is in
 //      Drafts; on during EmailSubmission/set, the server has exactly one
 //      submission, the app says it does not know, and nothing is sent again.
 //
@@ -392,10 +395,118 @@ try {
 
   })
 
+  await part('mail\'s own switch', async () => {
+    const box = p.locator('.m-prefs input[data-pref="offline"]'), line = () => p.locator('.m-prefs .m-pref-now').textContent()
+    const key = () => other.evaluate(() => localStorage.getItem('bento-offline'))
+    const prefs = () => p.evaluate(() => window.bento.commands.run('app.preferences'))
+    // a second tab with mail in it, no account
+    const q = await context.newPage()
+    q.setDefaultTimeout(8000)
+    q.on('pageerror', (e) => errors.push(e.message))
+    await q.goto(APP)
+    await q.waitForFunction(() => window.bento?.doc)
+    await p.bringToFront()
+    ok(await q.locator('.m-sync').isHidden(), 'control: a mailbox with no account shows no status with the switch off')
+    await prefs()
+    const named = await box.evaluate((b) => [b.type, b.labels[0]?.textContent, document.getElementById(b.getAttribute('aria-describedby'))?.textContent].join(' | '))
+    ok(named === 'checkbox | Offline mode | Nothing is fetched or sent. Your mail, drafts and search go on working. It covers every Bento page this browser opens from the same place.' && !(await box.isChecked()) && await line() === '', `Preferences has it: labelled, described, off (${named})`)
+    await box.focus()
+    await p.keyboard.press('Space')
+    await q.waitForFunction(() => document.querySelector('.m-sync-label')?.textContent === 'Offline mode')
+    ok(await box.isChecked() && await line() === 'Offline mode is on: nothing leaves this computer.' && await key() === 'on', `Space turns it on, for the other tab too (${await line()})`)
+    const n0 = mock.requests.length
+    await p.evaluate(() => window.bento.commands.run('mail.sync'))
+    await p.waitForTimeout(300)
+    ok(mock.requests.length === n0, 'and nothing is asked')
+    await flip(false)
+    ok(!(await box.isChecked()) && await line() === '', 'turned off in another tab while Preferences is open: it follows')
+    await flip(true)
+    ok(await box.isChecked() && await line() !== '', 'and on again')
+    await closeAll()
+    // the way to it
+    await p.locator('.m-sync').click()
+    ok(await box.evaluate((b) => b === document.activeElement), 'one click on "Offline mode" in the bar: Preferences, with the focus on the switch')
+    await closeAll()
+    await p.evaluate(() => window.bento.commands.run('app.accounts'))
+    await p.locator('.m-acct-acts button', { hasText: 'Offline mode…' }).click()
+    ok(await box.evaluate((b) => b === document.activeElement), 'and from the account\'s own row')
+    await closeAll()
+    await q.bringToFront()
+    await q.locator('.m-sync').click()
+    ok(await q.locator('.m-prefs input[data-pref="offline"]').isChecked(), 'and with no account at all')
+    await q.locator('.m-prefs input[data-pref="offline"]').uncheck()
+    await q.locator('.m-sync').waitFor({ state: 'hidden' })
+    await p.bringToFront()
+    await p.waitForSelector('.m-sync[data-state="connected"]')
+    ok(true, 'turned off there, mail syncs here')
+    await q.close()
+    // mail on its way out
+    const subs = mock.store.submissions.length
+    await write('Waiting')
+    await prefs()
+    const before = await line()
+    await box.check()
+    const after = await line()
+    ok(before === 'A message is waiting to be sent. Turn this on now and it goes to Drafts instead.' && after.endsWith('The message that was waiting to be sent goes to Drafts.'), `a message in its undo hold: it says what will become of it, before and after (${JSON.stringify([before, after])})`)
+    ok(await says(/Not sent: offline mode is on\. The message is in Drafts\./, 9000) && await drafts('Waiting') === 1 && mock.store.submissions.length === subs && await line() === 'Offline mode is on: nothing leaves this computer.', 'and that is what becomes of it')
+    await box.uncheck()
+    await closeAll()
+    await p.waitForSelector('.m-sync[data-state="connected"]')
+    for (let i = 0; i < 6; i++) mock.fail({ on: 'api', delayMs: 700 })
+    await write('Going')
+    await prefs()
+    ok(await says(/A message is being sent\. Turn this on now and it may or may not arrive; a copy is kept in Drafts\./, 9000), 'a message already asked of the server: it says that too')
+    await says(/Message sent/, 9000)
+    ok(await line() === '', 'sent: nothing more to say')
+    await closeAll()
+    // a phone, and the dark theme
+    await p.setViewportSize({ width: 360, height: 700 })
+    for (const theme of ['light', 'dark']) {
+      await p.evaluate((v) => { document.documentElement.dataset.theme = v }, theme)
+      await p.evaluate(() => window.bento.commands.run('app.offline'))
+      await box.check()
+      const fit = await p.evaluate(() => {
+        const d = document.querySelector('.m-prefs'), r = d.getBoundingClientRect(), n = document.querySelector('.m-pref-offline').getBoundingClientRect(), t = document.querySelector('.m-pref-now').getBoundingClientRect()
+        const seen = [t.top + 3, t.bottom - 3].every((y) => document.elementFromPoint(t.left + 4, y)?.closest('.m-pref-now'))
+        const lum = (c) => { const [r, g, b] = c.match(/[\d.]+/g).map((x) => x / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+        let bg = d; while (/rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(bg).backgroundColor)) bg = bg.parentElement
+        const b = lum(getComputedStyle(bg).backgroundColor)
+        const ratio = (s) => { const f = lum(getComputedStyle(document.querySelector(s)).color); return (Math.max(f, b) + 0.05) / (Math.min(f, b) + 0.05) }
+        return { in: r.left >= 0 && r.right <= innerWidth && n.right <= r.right && d.scrollWidth <= d.clientWidth && n.top >= 0 && seen, what: +ratio('.m-pref-what').toFixed(1), now: +ratio('.m-pref-now').toFixed(1) }
+      })
+      ok(fit.in && fit.what >= 4.5 && fit.now >= 4.5, `360 px wide, ${theme}: on screen, inside the dialog, readable (${JSON.stringify(fit)})`)
+      await box.uncheck()
+      await closeAll()
+    }
+    await p.evaluate(() => { delete document.documentElement.dataset.theme })
+    await p.setViewportSize({ width: 1280, height: 900 })
+    // a browser that keeps nothing
+    const c2 = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    const k = await c2.newPage()
+    k.setDefaultTimeout(8000)
+    k.on('pageerror', (e) => errors.push(e.message))
+    await k.addInitScript(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (a, v) { if (a === 'bento-offline') throw new DOMException('no', 'QuotaExceededError'); return set.call(this, a, v) } })
+    await k.goto(APP)
+    await k.waitForFunction(() => window.bento?.doc)
+    await k.evaluate(() => window.bento.commands.run('app.offline'))
+    const kb = k.locator('.m-prefs input[data-pref="offline"]'), kl = () => k.locator('.m-prefs .m-pref-now').textContent()
+    await kb.check()
+    const HERE = 'Offline mode is on in this tab only. This browser would not save it, so other Bento pages are not told and a reload turns it off.'
+    const first = await kl()
+    await k.keyboard.press('Escape')
+    await k.evaluate(() => window.bento.commands.run('app.offline'))
+    ok(first === HERE && await kl() === HERE && await kb.isChecked(), `where it cannot be saved it says so, and still in a dialog opened again (${first})`)
+    await k.reload()
+    await k.waitForFunction(() => window.bento?.doc)
+    await k.evaluate(() => window.bento.commands.run('app.offline'))
+    ok(!(await kb.isChecked()) && await kl() === '', 'and a reload does turn it off')
+    await c2.close()
+  })
+
   await part('cancelling a send the server holds', async () => {
   await connect()
   {
-    const subs = () => mock.store.submissions.slice(1).map((s) => mock.store.undoStatus(s)).join()
+    const subs = () => mock.store.undoStatus(mock.store.submissions.at(-1))
     const later = async (subject) => {
       await write(subject, true)
       await p.locator('.mv-side-item[data-list="scheduled"]').click()
