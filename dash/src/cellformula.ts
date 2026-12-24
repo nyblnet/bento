@@ -57,7 +57,7 @@
 // rows together, and that is a wrong number that looks like a right one.
 
 import {
-  answersByRow, corrections, dependencies, evaluate, givesTime, hasOwnFormulas, isErr, recalc, spillError, syntaxProblem, vecShape, FormulaError,
+  byRows, corrections, dependencies, evaluate, givesTime, hasOwnFormulas, isErr, recalc, spillError, syntaxProblem, vecShape, FormulaError,
   type Cell, type Fix, type Shaped, type SyntaxProblem, type Vec,
 } from './formula.ts'
 import {
@@ -148,18 +148,21 @@ export interface CellSource {
  *
  * Such a cell feeds the calculated columns beside it, and a cell may read those: an opening
  * balance is the row above's closing one. So a cell of a calculated column is part of the
- * graph like any other. Where its formula answers row by row it needs the cells of its row;
- * where it does not (`Price / SUM(Price)`), or it reads another table, whole columns.
+ * graph like any other. It needs the cells of its row, and of whatever its formula reads
+ * whole (`SUM(Price)` in `Price / SUM(Price)`, or another table) that whole column.
  */
 interface TableGraph {
   /** what column `ci` is worked out from; null when it is stored */
-  parts(ci: number): { byRow: boolean; from: Array<{ id: string; ci: number }> } | null
+  parts(ci: number): { row: number[]; whole: Array<{ id: string; ci: number }>; link: boolean } | null
   /** the columns a cell formula names */
   named(src: string): number[]
   keys: string[][]
   /** a value typed over a calculated cell */
   typed(ci: number, row: number): Cell | undefined
-  cell(ci: number, read: (ci: number) => Cell): Cell
+  /** one row of a calculated column, from the cells of that row and its `part`s */
+  cell(ci: number, row: number, read: (ci: number) => Cell, part: (i: number) => Cell | Vec): Cell
+  /** what the `i`th part that reads whole columns comes to */
+  part(ci: number, i: number, read: (ci: number) => Vec | undefined): Cell | Vec
   column(ci: number, fix: Fix, fixFor: (id: string) => Fix | undefined): Vec
 }
 
@@ -1089,14 +1092,30 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     own.set(f.at, m); ownRows.set(f.at, rows.add(f.row))
     const l = m.get(f.col); if (l) l.push(f.row); else m.set(f.col, [f.row])
   }
+  const partsOf = (at: number, ci: number): Array<{ at: number; ci: number }> => {
+    const p = sheets[at]?.graph?.parts(ci)
+    return p ? [...p.row.map((c) => ({ at, ci: c })), ...p.whole.map((x) => ({ at: atOf.get(x.id) ?? -1, ci: x.ci }))] : []
+  }
   const touchMemo = new Map<string, boolean>()
   /** Is any cell of this column not what its stored numbers alone would give? */
   const touched = (at: number, ci: number): boolean => {
     const k = `${at}:${ci}`, had = touchMemo.get(k)
     if (had !== undefined) return had
     touchMemo.set(k, false)
-    const yes = !!own.get(at)?.has(ci) || !!sheets[at]?.graph?.parts(ci)?.from.some((p) => touched(atOf.get(p.id) ?? -1, p.ci))
+    const yes = !!own.get(at)?.has(ci) || partsOf(at, ci).some((p) => touched(p.at, p.ci))
     touchMemo.set(k, yes)
+    return yes
+  }
+  const wideMemo = new Map<string, boolean>()
+  /** May EVERY cell of this calculated column differ, not only those in a row with a formula
+   *  of its own? One changed price changes each row's share of the total. */
+  const wide = (at: number, ci: number): boolean => {
+    const k = `${at}:${ci}`, had = wideMemo.get(k)
+    if (had !== undefined) return had
+    wideMemo.set(k, false)
+    const p = sheets[at]?.graph?.parts(ci)
+    const yes = !!p && (p.whole.some((x) => touched(atOf.get(x.id) ?? -1, x.ci)) || p.row.some((c) => wide(at, c)))
+    wideMemo.set(k, yes)
     return yes
   }
   const barrierKey = (at: number, ci: number): string => `${at}${NODE_SEP}#${ci}`
@@ -1208,7 +1227,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       const n = new Set<string>()
       needs.set(k, n)
       for (const row of own.get(at)?.get(ci) ?? []) n.add(node(at, row, ci))
-      for (const p of sheets[at].graph?.parts(ci)?.from ?? []) { const a = atOf.get(p.id); if (a !== undefined && touched(a, p.ci)) n.add(barrier(a, p.ci)) }
+      for (const p of partsOf(at, ci)) if (touched(p.at, p.ci)) n.add(barrier(p.at, p.ci))
       for (const d of n) { if (!feeds.has(d)) feeds.set(d, new Set()); feeds.get(d)!.add(k) }
       return k
     }
@@ -1219,10 +1238,10 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       const g = sheets[at]?.graph
       if (!g || !touched(at, ci) || seen.has(ci)) return []
       const p = g.parts(ci)
-      if (!p || g.typed(ci, row) !== undefined) return []
+      if (!p || g.typed(ci, row) !== undefined || (!ownRows.get(at)?.has(row) && !wide(at, ci))) return []
       seen.add(ci)
-      if (!p.byRow) return p.from.filter((x) => touched(atOf.get(x.id) ?? -1, x.ci)).map((x) => barrier(atOf.get(x.id)!, x.ci))
-      return ownRows.get(at)?.has(row) ? p.from.flatMap((x) => before(at, row, x.ci, seen)) : []
+      const whole = p.whole.flatMap((x) => { const a = atOf.get(x.id) ?? -1; return touched(a, x.ci) ? [barrier(a, x.ci)] : [] })
+      return [...whole, ...p.row.flatMap((c) => before(at, row, c, seen))]
     }
     const placedAt = (at: number, row: number, col: number) => (graphs ? sheets[at].source.placed?.(row, col) : null)
     for (const [k, f] of formulas) {
@@ -1293,11 +1312,17 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       if (had) return had
       const g = sheets[at].graph!, name = g.keys[ci]?.[0], base = vectorsOf(at)?.get(name)
       if (!touched(at, ci)) return base
-      const p = g.parts(ci)
-      const v = p && !p.byRow ? g.column(ci, fixOf(at) ?? (() => undefined), (id) => fixOf(atOf.get(id) ?? -1)) : (base ?? []).slice()
-      if (!p || p.byRow) for (const row of ownRows.get(at) ?? []) v[row] = cellNow(at, row, ci)
+      const all = wide(at, ci)
+      const v = all ? g.column(ci, fixOf(at) ?? (() => undefined), (id) => fixOf(atOf.get(id) ?? -1)) : (base ?? []).slice()
+      if (!all) for (const row of ownRows.get(at) ?? []) v[row] = cellNow(at, row, ci)
       wholeMemo.set(k, v)
       return v
+    }
+    const partMemo = new Map<string, Cell | Vec>()
+    const partNow = (at: number, ci: number, i: number): Cell | Vec => {
+      const k = `${at}:${ci}:${i}`
+      if (!partMemo.has(k)) partMemo.set(k, sheets[at].graph!.part(ci, i, (c) => columnNow(at, c)))
+      return partMemo.get(k)!
     }
     const cellMemo = new Map<string, Cell>()
     const cellNow = (at: number, row: number, ci: number): Cell => {
@@ -1307,12 +1332,12 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       if (!g || typed !== undefined || !touched(at, ci)) return typed ?? sheets[at].source.valueAt(row, ci)
       const p = g.parts(ci)
       if (!p) return sheets[at].source.valueAt(row, ci)
-      if (!p.byRow) return columnNow(at, ci)?.[row] ?? null
-      if (!ownRows.get(at)?.has(row)) return sheets[at].source.valueAt(row, ci)
+      if (p.link) return columnNow(at, ci)?.[row] ?? null
+      if (!ownRows.get(at)?.has(row) && !wide(at, ci)) return sheets[at].source.valueAt(row, ci)
       const had = cellMemo.get(k)
       if (had !== undefined) return had
       cellMemo.set(k, ERR_CYCLE()) // (a column made of itself)
-      const v = g.cell(ci, (c) => cellNow(at, row, c))
+      const v = g.cell(ci, row, (c) => cellNow(at, row, c), (i) => partNow(at, ci, i))
       cellMemo.set(k, v)
       return v
     }
@@ -1956,9 +1981,18 @@ export function workbookSources(
   const graphing = (doc.sheets ?? []).some((s) => s.kind === 'table' && hasOwnFormulas(s as TableSheet))
   const graphOf = (t: TableSheet): TableGraph => {
     const keys = t.columns.map((c) => [c.id.toLowerCase(), c.name.toLowerCase()])
-    const named = (src: string): number[] => {
-      const d = dependencies(src).map((x) => x.toLowerCase())
+    const indexOf = (names: string[]): number[] => {
+      const d = names.map((x) => x.toLowerCase())
       return d.length ? keys.flatMap((k, i) => (d.includes(k[0]) || d.includes(k[1]) ? [i] : [])) : []
+    }
+    const named = (src: string): number[] => indexOf(dependencies(src))
+    const keyAt = (d: string): number => keys.findIndex((k) => k.includes(d.toLowerCase()))
+    const forms = new Map<number, ReturnType<typeof byRows>>()
+    const formOf = (ci: number): ReturnType<typeof byRows> | null => {
+      const f = t.columns[ci]?.formula
+      if (!f) return null
+      if (!forms.has(ci)) forms.set(ci, byRows(f))
+      return forms.get(ci)!
     }
     const tableAt = (id: unknown) => (doc.sheets ?? []).find((s): s is TableSheet => s.id === id && s.kind === 'table')
     const memo = new Map<number, ReturnType<TableGraph['parts']>>()
@@ -1970,21 +2004,23 @@ export function workbookSources(
       if (c.kind === 'link' || c.kind === 'lookup' || c.kind === 'rollup') {
         const via = c.kind === 'link' ? c : t.columns.find((x) => x.id === c.via), to = tableAt(via?.inverseOf ? via.inverseOf.table : via?.to)
         const at = !to ? -1 : c.kind === 'link' ? 0 : to.columns.findIndex((x) => x.id === c.field)
-        return { byRow: false, from: to && at >= 0 ? [{ id: to.id, ci: at }] : [] }
+        return { row: [], whole: to && at >= 0 ? [{ id: to.id, ci: at }] : [], link: true }
       }
-      if (!c.formula) return null
-      const calls = [...c.formula.replace(/"[^"]*"/g, '').matchAll(/([A-Za-z_][\w.]*)\s*\(/g)].map((m) => m[1])
-      return { byRow: calls.every(answersByRow), from: named(c.formula).map((i) => ({ id: t.id, ci: i })) }
+      const f = formOf(ci)
+      return f && { row: indexOf(f.names), whole: indexOf(f.parts.flatMap((x) => x.names)).map((i) => ({ id: t.id, ci: i })), link: false }
     }
+    const read = <T,>(names: string[], of: (ci: number) => T, as: (v: T) => Vec | undefined): Map<string, Vec> => {
+      const cols = new Map<string, Vec>()
+      for (const d of names) { const i = keyAt(d), v = i < 0 ? undefined : as(of(i)); if (v) { cols.set(d, v); cols.set(d.toLowerCase(), v) } }
+      return cols
+    }
+    const rows = t.rids.reduce((a, [, n]) => a + n, 0)
     return {
       keys, named,
       parts: (ci) => { if (!memo.has(ci)) memo.set(ci, parts(ci)); return memo.get(ci)! },
       typed: (ci, row) => typed.get(ci)?.get(row),
-      cell: (ci, read) => {
-        const f = t.columns[ci].formula ?? '', cols = new Map<string, Vec>()
-        for (const d of dependencies(f)) { const i = keys.findIndex((k) => k.includes(d.toLowerCase())); if (i >= 0) { const v = [read(i)]; cols.set(d, v); cols.set(d.toLowerCase(), v) } }
-        return evaluate(f, { cols, n: 1, now: doc.modified })[0] ?? null
-      },
+      cell: (ci, _row, readAt, part) => { const f = formOf(ci)!; return f.run({ cols: read(f.names, readAt, (v) => [v]), n: 1, now: doc.modified }, f.parts.map((_, i) => { const v = part(i); return Array.isArray(v) ? v[_row] ?? null : v })) },
+      part: (ci, i, readAt) => { const p = formOf(ci)!.parts[i]; return p.run({ cols: read(p.names, readAt, (v) => v), n: rows, now: doc.modified }) },
       column: (ci, fix, fixFor) => (computed?.(t, fix, fixFor) ?? recalc(t, doc.modified, fix).values).get(t.columns[ci].id) ?? [],
     }
   }

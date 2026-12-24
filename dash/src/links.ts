@@ -176,7 +176,7 @@ export function derivedVectors(doc: DashDoc, t: TableSheet, fixFor?: (id: string
         for (const c of table.columns) {
           if (c.kind === 'link' || c.kind === 'lookup' || c.kind === 'rollup') filled.set(c.id, valuesOf(table, c.id) ?? Array(n).fill(null))
         }
-        m = recalc(materialize(table, filled), doc.modified, fixFor?.(table.id)).values as Map<string, Vec>
+        m = recalc(materialize(table, filled, true), doc.modified, fixFor?.(table.id)).values as Map<string, Vec>
         recalcing.delete(table.id)
         if (cut === before) formulaMemo.set(table.id, m)
       }
@@ -203,8 +203,10 @@ export function derivedVectors(doc: DashDoc, t: TableSheet, fixFor?: (id: string
     if (!source) return null // cycle
     const links = linkRids(doc, table, via)
     return links.map((rids) => {
-      const vals = rids.map((rid) => source[rowOf(target, rid)] ?? null).filter((v) => !isErr(v))
-      if (col.kind === 'rollup') return fold(col.agg ?? 'sum', vals as Cell[])
+      // (an error among them is the answer: a total without it would be a wrong number)
+      const vals = rids.map((rid) => source[rowOf(target, rid)] ?? null), bad = vals.find(isErr)
+      if (col.kind === 'rollup') return bad && col.agg !== 'count' && col.agg !== 'counta' ? bad : fold(col.agg ?? 'sum', vals as Cell[])
+      if (bad) return bad
       return vals.filter((v) => v !== null && v !== '').map((v) => formatValue(v, fieldCol)).join(', ') || null
     })
   }
@@ -235,11 +237,11 @@ export function derivedVectors(doc: DashDoc, t: TableSheet, fixFor?: (id: string
  * one of them must see what the cell shows (Airtable: a formula over a link
  * reads its records' names), not the storage underneath.
  */
-export function materialize(t: TableSheet, vectors: Map<string, Vec>): TableSheet {
+export function materialize(t: TableSheet, vectors: Map<string, Vec>, errors = false): TableSheet {
   if (!vectors.size) return t
   const data = { ...t.data }
   for (const [id, v] of vectors) {
-    data[id] = { enc: 'raw', v: v.map((x) => (isErr(x) || x === undefined ? null : x)) as Array<number | string | boolean | null> }
+    data[id] = { enc: 'raw', v: v.map((x) => (x === undefined || (isErr(x) && !errors) ? null : x)) as Array<number | string | boolean | null> }
   }
   return { ...t, data }
 }
@@ -253,7 +255,7 @@ export function computedColumns(doc: DashDoc, t: TableSheet, fix?: Fix, fixFor?:
   const kinds = t.columns.some((c) => c.kind === 'link' || c.kind === 'lookup' || c.kind === 'rollup')
   const vectors = kinds ? derivedVectors(doc, t, fixFor).vectors : new Map<string, Vec>()
   const m = t.columns.some((c) => c.formula)
-    ? new Map(recalc(materialize(t, vectors), doc.modified, fix).values as Map<string, Vec>)
+    ? new Map(recalc(materialize(t, vectors, true), doc.modified, fix).values as Map<string, Vec>)
     : new Map<string, Vec>()
   for (const [k, v] of vectors) m.set(k, v)
   for (const [id, list] of corrections(t, fix)) {

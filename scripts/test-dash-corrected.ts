@@ -15,6 +15,7 @@ registerHooks({ load: (url, context, next) => (url.endsWith('.css') ? { format: 
 const { recalcWorkbook, workbookSources, cellKey } = await import('../dash/src/cellformula.ts')
 const { isErr } = await import('../dash/src/formula.ts')
 const { seenColumns } = await import('../dash/src/seencolumns.ts').catch(async () => ({ seenColumns: (await import('../dash/src/links.ts')).computedColumns })) as { seenColumns: (d: never, t: never) => Map<string, unknown[]> }
+const { linkedColumns } = await import('../dash/src/seencolumns.ts').catch(() => ({ linkedColumns: undefined })) as { linkedColumns?: (d: never) => never }
 const { runPivot } = await import('../dash/src/pivot.ts')
 const { stepOption } = await import('../dash/src/story.ts')
 const { csvOf } = await import('../dash/src/csvout.ts')
@@ -74,6 +75,31 @@ const two = docOf(ledger(3, { 'o:1': { f: '=C3' }, 'm:2': { f: '=40+2' } }), { .
 eq([at(two, 't', 1, 1), at(two, 'u', 0, 1)], [42, 42], '…and says so only of the cells in it')
 eq(at(docOf(table({ 'p:5': { f: '=1.2.3' }, 'p:6': { f: '=6*7' } })), 't', 1, 1), 42, 'a cell that is no number leaves its neighbour alone')
 eq(col(docOf(table({ 'p:5': { f: '=10' } }, { columns: [...table({}).columns.slice(0, 3), { id: 'z', name: 'Share', type: 'number', formula: 'Price / SUM(Price)' }] })), 'z').map((x) => Number((x as number).toFixed(3))), [0.667, 0.133, 0.2], 'a share of the whole column')
+
+// every cell of a dataset is the same number in the grid and to a formula that reads it
+const letter = (c: number): string => String.fromCharCode(65 + c)
+function agrees(d: any, m: string, want?: object): void {
+  const probe = { id: 'probe', name: 'Probe', kind: 'canvas', cells: Object.fromEntries(d.sheets.flatMap((s: any, k: number) => s.columns.flatMap((_: unknown, c: number) => Array.from({ length: s.rids[0][1] }, (_, r) => [`${letter(c)}${k * 50 + r + 1}`, { f: `=${s.name}!${letter(c)}${r + 1}` }])))) }
+  const all = docOf(...d.sheets, probe), code = (v: unknown): unknown => (isErr(v) ? v.code : v ?? null), got = recalcWorkbook(workbookSources(all, linkedColumns ? linkedColumns(all as never) : undefined)).get('probe')!.values
+  const shown: unknown[] = [], read: unknown[] = []
+  d.sheets.forEach((s: any, k: number) => { const seen = seenColumns(d, s as never); s.columns.forEach((c: any, ci: number) => { for (let r = 0; r < s.rids[0][1]; r++) { shown.push(code(seen.has(c.id) ? seen.get(c.id)![r] : s.data[c.id]?.v[r])); read.push(code(got.get(cellKey(k * 50 + r, ci)))) } }) })
+  eq(read, shown, m)
+  if (want) for (const [id, w] of Object.entries(want)) eq([...(seenColumns(d, d.sheets[0] as never).get(id) ?? [])].map(code), w, `  …and column ${id} is right`)
+}
+const num = (id: string, formula?: string, name = id): object => ({ id, name, type: 'number', ...(formula ? { formula } : {}) })
+const plain = (columns: object[], data: Record<string, unknown[]>, cells: object, n = 3): any => table(cells, { rids: [[1, n]], columns, data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, { enc: 'raw', v }])) })
+agrees(docOf(plain([num('amt'), num('share', 'amt/SUM(amt)'), num('pct', 'share*100')], { amt: [1, 1, 2] }, { 'amt:2': { f: '=6-4' } })), 'a column of a column that reads a whole one', { pct: [20, 40, 40] })
+agrees(docOf(plain([num('a'), num('m', 'MAX(a)'), num('r', 'm-a'), num('s', 'r*2'), num('z')], { a: [1, 2, 3], z: [0, 0, 0] }, { 'a:3': { f: '=90+9' }, 'z:1': { f: '=SUM(s)' }, 'z:2': { f: '=D2' } })), 'two steps from it, and read back in its own table', { s: [196, 194, 0], z: [390, 194, 0] })
+const steps = (f: string, name = 'amt'): any => plain([num('open'), num('amt', undefined, name), num('close', f), { id: 'd', name: 'd', type: 'date' }], { open: Array(12).fill(0), amt: Array(12).fill(10), d: Array(12).fill('2026-01-01') }, Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`open:${i + 2}`, { f: `=C${i + 1}` }])), 12)
+for (const [f, name] of [['open+[Amount (USD)]', 'Amount (USD)'], ['IF(d<TODAY(),open+amt,open)'], ['LET(x,open+amt,x)'], ['open+amt*NETWORKDAYS(d,d)'], ['open+VLOOKUP(amt,amt,1,FALSE)'], ['open+amt*SUM(amt)/SUM(amt)']]) agrees(docOf(steps(f, name)), `a running balance of ${f}`, { close: Array.from({ length: 12 }, (_, i) => (i + 1) * 10) })
+{
+  const cu = (cells: object): any => ({ ...plain([{ id: 'n', name: 'Name', type: 'text' }, num('lim'), num('l2', 'lim+1')], { n: ['Ada', 'Bo', 'Cy'], lim: [1, 2, 3] }, cells), id: 'cu', name: 'Cust' })
+  const or = (cells: object = {}): any => ({ ...plain([{ id: 'w', name: 'Who', type: 'text', kind: 'link', to: 'cu' }, { id: 'r', name: 'Roll', type: 'number', kind: 'rollup', via: 'w', field: 'l2', agg: 'sum' }, num('x', 'Roll*2'), num('q')], { w: [[1], [2], [2]], r: [null, null, null], q: [1, 2, 3] }, cells), id: 'o', name: 'Orders' })
+  agrees(docOf(or({ 'q:1': { f: '=C2+1' } }), cu({ 'lim:2': { f: '=250*2' } })), 'a column made from a rollup of a corrected cell', { x: [4, 1002, 1002], q: [1003, 2, 3] })
+  eq(at(docOf(or({ 'q:1': { f: '=C2+1' } }), cu({ 'lim:2': { f: '=Orders!D1' } })), 'o', 0, 3), '#CYCLE!', 'a circle through a link is one')
+  eq(col(docOf(or(), cu({ 'lim:2': { f: '=1/0' } })), 'r'), [2, '#DIV/0!', '#DIV/0!'], 'a rollup of an error is the error, and not the total without it')
+  eq(col(docOf(or(), cu({ 'lim:2': { f: '=1/0' } })), 'x'), [4, '#DIV/0!', '#DIV/0!'], '…and so is what is worked out from it')
+}
 
 // through a link
 const cust = { id: 'cu', name: 'Customers', kind: 'table', rids: [[1, 2]], nextRid: 3, steps: [], columns: [{ id: 'n', name: 'Name', type: 'text' }, { id: 'l', name: 'Limit', type: 'number' }, { id: 'l2', name: 'More', type: 'number', formula: 'Limit+1' }], data: { n: { enc: 'raw', v: ['Ada', 'Bo'] }, l: { enc: 'raw', v: [2, 3] } }, cells: { 'l:1': { v: 500 }, 'n:1': { v: 'ADA!' }, 'l:2': { f: '=10*7' } } }

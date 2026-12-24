@@ -497,7 +497,8 @@ export function dependencies(src: string): string[] {
   // (nested past what the parser can follow, it reads nothing; `evaluate` says so)
   try { return namesIn(src) } catch { return [] }
 }
-function namesIn(src: string): string[] {
+function namesIn(src: string): string[] { return namesOf(parse(src)) }
+function namesOf(tree: Node): string[] {
   const out = new Set<string>()
   // A name LET or LAMBDA binds is not a column, inside the brackets that bind it.
   const walk = (n: Node, bound: ReadonlySet<string>): void => {
@@ -526,8 +527,48 @@ function namesIn(src: string): string[] {
       if (last >= 0) walk(n.args[last], inner)
     } else if (n.k === 'call') n.args.forEach((a) => walk(a, bound))
   }
-  walk(parse(src), new Set())
+  walk(tree, new Set())
   return [...out]
+}
+
+/**
+ * A column's formula, to be worked out for ONE row: the columns it needs only that row of,
+ * and the parts that read columns whole (`SUM(Price)`, a VLOOKUP), each worked out once.
+ */
+export interface ByRows {
+  names: string[]
+  parts: Array<{ names: string[]; run(ctx: EvalCtx): Cell | Vec }>
+  run(ctx: EvalCtx, parts: Cell[]): Cell
+}
+/** Functions outside `answersByRow` that still answer for each row, given this many arguments. */
+const ROW_TOO: Record<string, number> = { TODAY: 0, NOW: 0, NETWORKDAYS: 2, WORKDAY: 2, 'NETWORKDAYS.INTL': 3, 'WORKDAY.INTL': 3 }
+export function byRows(src: string): ByRows {
+  let tree: Node | null = null
+  try { if (!sheetQualifiers(src).length) tree = parse(src) } catch { /* `evaluate` says what is wrong */ }
+  if (!tree) return { names: [], parts: [], run: (ctx) => evaluate(src, ctx)[0] ?? null }
+  const calc = (n: Node, ctx: EvalCtx): Cell | Vec => {
+    try { return evalNode(n, ctx) ?? 0 } catch (e) { return ERR.value(e instanceof Error ? e.message : String(e)) }
+  }
+  const slots: Array<Node & { k: 'val' }> = [], parts: ByRows['parts'] = []
+  const kept = (n: Node & { k: 'call' }): boolean => answersByRow(n.name) || n.args.length <= (ROW_TOO[n.name] ?? -1)
+  const plain = (n: Node): boolean => n.k === 'bin' ? plain(n.l) && plain(n.r) : n.k === 'neg' ? plain(n.e)
+    : n.k === 'call' ? (n.name === 'LET' || kept(n)) && n.args.every(plain) : n.k !== 'invoke'
+  const take = (n: Node): Node => {
+    if (n.k === 'bin') return { ...n, l: take(n.l), r: take(n.r) }
+    if (n.k === 'neg') return { ...n, e: take(n.e) }
+    if (n.k !== 'invoke' && (n.k !== 'call' || (n.name === 'LET' && plain(n)))) return n
+    if (n.k === 'call' && kept(n)) return { ...n, args: n.args.map(take) }
+    const slot: Node & { k: 'val' } = { k: 'val', v: null }
+    slots.push(slot)
+    parts.push({ names: namesOf(n), run: (ctx) => calc(n, ctx) })
+    return slot
+  }
+  const form = take(tree)
+  return { names: namesOf(form), parts, run: (ctx, vals) => {
+    slots.forEach((s, i) => { s.v = vals[i] })
+    const v = calc(form, ctx)
+    return isVec(v) ? v[0] ?? null : v
+  } }
 }
 
 // --- coercion ---------------------------------------------------------------
@@ -1377,7 +1418,7 @@ function evalNode(node: Node, ctx: EvalCtx): Cell | Vec {
     case 'neg': {
       const e = evalNode(node.e, ctx)
       const minus = (x: Cell): Cell => { const n = num(x); return isErr(n) ? n : -n }
-      return ctx.grid && isVec(e) && e.length !== 1 ? elementwise([e], ([x]) => minus(x)) : map1(e, minus)
+      return ctx.grid && isVec(e) && writtenSize(e) !== '1x1' ? elementwise([e], ([x]) => minus(x)) : map1(e, minus)
     }
     case 'bin': {
       const l = evalNode(node.l, ctx), r = evalNode(node.r, ctx)
@@ -1508,14 +1549,22 @@ function binop(op: string, l: Cell | Vec, r: Cell | Vec): Cell | Vec {
 
 const unempty = (x: Cell): Cell => (x === '' ? null : x)
 const LOOSE_OPS = new Set(['=', '<>', '<', '>', '<=', '>='])
-function looseCompare(x: Cell, y: Cell): number | null {
-  if ((x == null || x === '') && (y == null || y === '')) return 0
+function looseCompare(x: Cell, y: Cell): number | FormulaError {
+  const none = (v: Cell): boolean => v == null || v === ''
+  if (none(x) && none(y)) return 0
+  // TRUE is 'true' and 1; a blank is not FALSE
+  if (typeof x === 'boolean' || typeof y === 'boolean') {
+    const yes = (v: Cell): Cell => (typeof v !== 'string' ? v : /^true$/i.test(v) ? true : /^false$/i.test(v) ? false : v)
+    if (none(x)) return -1
+    if (none(y)) return 1
+    x = yes(x); y = yes(y)
+  }
   if (typeof x === 'string' && typeof y === 'string') {
     const a = numberIn(x), b = numberIn(y)
     return a !== null && b !== null ? a - b : x.toLowerCase() === y.toLowerCase() ? 0 : compareText(x, y)
   }
   const a = num(x === '' ? null : x), b = num(y === '' ? null : y)
-  return isErr(a) || isErr(b) ? null : a - b
+  return isErr(a) ? a : isErr(b) ? b : a - b
 }
 function carryLoose(op: string, l: Cell | Vec, r: Cell | Vec): Cell | Vec {
   const one = (x: Cell, y: Cell): Cell => {
@@ -1524,8 +1573,8 @@ function carryLoose(op: string, l: Cell | Vec, r: Cell | Vec): Cell | Vec {
     const c = looseCompare(x, y)
     if (op === '=') return c === 0
     if (op === '<>') return c !== 0
-    // a word has no place among numbers: no row, and no error to stop the query
-    if (c === null) return false
+    // a word has no place among numbers, and the query says so
+    if (isErr(c)) return c
     return op === '<' ? c < 0 : op === '>' ? c > 0 : op === '<=' ? c <= 0 : c >= 0
   }
   const n = isVec(l) ? l.length : isVec(r) ? r.length : -1
@@ -1552,7 +1601,7 @@ const writtenSize = (v: Cell | Vec): string => {
  * A list is looked up and not walked: a table column `COUNTIF(Region, Region)` over
  * 100,000 rows would otherwise be ten thousand million comparisons.
  */
-function conditional(name: string, pairs: Pair[], target: Vec | null, answer: (rows: number[], blanks: number) => Cell): Cell | Vec {
+function conditional(name: string, pairs: Pair[], target: Vec | null, fn: Fold | 'COUNT'): Cell | Vec {
   const size = writtenSize(pairs[0].range)
   if (pairs.some((p) => writtenSize(p.range) !== size) || (target && writtenSize(target) !== size)) {
     return ERR.value(`${name}'s ranges must be the same size`)
@@ -1573,57 +1622,24 @@ function conditional(name: string, pairs: Pair[], target: Vec | null, answer: (r
   const dims = pairs.map((p) => (isVec(p.crit) ? shapeOf(p.crit) : { rows: 1, cols: 1 }))
   const rows = Math.max(...dims.map((d) => d.rows)), cols = Math.max(...dims.map((d) => d.cols)), asks = rows * cols
   if (asks > SEQUENCE_MAX) return ERR.spill(`${name} was given more criteria than one formula may place answers for`)
-  // For a long list of criteria: which rows hold what, and the numbers in order, once.
-  const index = new Map<number, Map<string, number[]>>()
-  const indexOf = (i: number): Map<string, number[]> => {
-    let m = index.get(i)
-    if (!m) {
-      m = new Map()
-      for (let r = 0; r < n; r++) { const v = pairs[i].range[r]; if (isErr(v)) continue; const k = criterionKey(v), at = m.get(k); if (at) at.push(r); else m.set(k, [r]) }
-      index.set(i, m)
-    }
-    return m
-  }
-  let sorted: { v: number[]; at: number[]; sum: number[] | null } | null = null
-  const inLine = (): NonNullable<typeof sorted> => {
-    if (!sorted) {
-      const at: number[] = []
-      for (let r = 0; r < n; r++) if (numberIn(pairs[0].range[r]) !== null) at.push(r)
-      const v = pairs[0].range
-      at.sort((p, q) => numberIn(v[p])! - numberIn(v[q])!)
-      let sum: number[] | null = null
-      if (target && !target.some(isErr)) { sum = [0]; for (const r of at) sum.push(sum[sum.length - 1] + (numberIn(target[r]) ?? 0)) }
-      sorted = { v: at.map((r) => numberIn(v[r])!), at, sum }
-    }
-    return sorted
-  }
-  const same = new Map<string, Cell>()
-  let work = 0
-  const once = (vals: Cell[]): Cell => {
+  const answer = (rows: number[], cs: Criterion[]): Cell =>
+    target ? ofRows(target, fn as Fold)(rows) : rows.length + (beyond && cs.every((c) => c.test(null)) ? beyond : 0)
+  const one = pairs.map((p) => (isVec(p.crit) ? p.crit[0] ?? null : p.crit))
+  const all = (vals: Cell[]): Criterion[] | FormulaError => {
     const cs: Criterion[] = []
     for (let i = 0; i < pairs.length; i++) { const c = critOf(i, vals[i]); if (isErr(c)) return c; cs.push(c) }
-    const memo = asks > 8 ? cs.map((c, i) => c.key ?? `?${typeof vals[i]}${String(vals[i])}`).join('\u001f') : null
-    if (memo !== null && same.has(memo)) return same.get(memo)!
-    const done = (v: Cell): Cell => { if (memo !== null) same.set(memo, v); return v }
-    if (asks > 8 && pairs.length === 1 && cs[0].than && (!target || (name === 'SUMIF' || name === 'SUMIFS') && inLine().sum)) {
-      const { v, sum } = inLine(), { op, n: x } = cs[0].than
-      const lo = op === '<' ? 0 : op === '<=' ? 0 : below(v, x, op === '>'), hi = op === '<' ? below(v, x) : op === '<=' ? below(v, x, true) : v.length
-      return done(target ? sum![Math.max(lo, hi)] - sum![lo] : Math.max(0, hi - lo))
-    }
-    let from: number[] | null = null, by = -1
-    if (asks > 8) cs.forEach((c, i) => { if (!c.key || !isVec(pairs[i].crit)) return; const l = indexOf(i).get(c.key) ?? []; if (!from || l.length < from.length) { from = l; by = i } })
-    const list = from as number[] | null, m = list ? list.length : n
-    work += m
-    if (work > WORK_MAX) return ERR.value(`${name} would compare every row with every other, which is too much for this many rows`)
-    const met: number[] = []
-    for (let k = 0; k < m; k++) {
-      const i = list ? list[k] : k
-      if (cs.every((c, q) => q === by || c.test(pairs[q].range[i] ?? null))) met.push(i)
-    }
-    return done(answer(met, beyond && cs.every((c) => c.test(null)) ? beyond : 0))
+    return cs
   }
-  const one = pairs.map((p) => (isVec(p.crit) ? p.crit[0] ?? null : p.crit))
-  if (asks === 1) return once(one)
+  const walk = (vals: Cell[]): Cell => {
+    const cs = all(vals)
+    if (isErr(cs)) return cs
+    const met: number[] = []
+    for (let i = 0; i < n; i++) if (cs.every((c, q) => c.test(pairs[q].range[i] ?? null))) met.push(i)
+    return answer(met, cs)
+  }
+  if (asks === 1) return walk(one)
+  let work = 0
+  const once = asks <= 8 ? walk : many()
   const out: Vec = new Array(asks)
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     let off = false
@@ -1634,14 +1650,133 @@ function conditional(name: string, pairs: Pair[], target: Vec | null, answer: (r
       return p.crit[y * dims[i].cols + x] ?? null
     })
     out[r * cols + c] = off ? ERR.na() : once(vals)
+    // (all of it: half a column of answers could pass for the whole)
+    if (work > WORK_MAX) return ERR.value(`${name} would compare every row with every other, which is too much for this many rows`)
   }
   return shaped(out, cols)
+
+  /**
+   * For a long list of criteria. The rows are put in groups by what must be equal, and each
+   * group in order by the one criterion left, with what its first and its last so many rows
+   * come to: then `COUNTIFS(Shop, Shop, Sales, ">"&Sales)` is a lookup for each row.
+   */
+  function many(): (vals: Cell[]) => Cell {
+    const lists: number[] = [], fixed: Array<[number, Criterion]> = []
+    let refused: FormulaError | null = null
+    pairs.forEach((p, i) => {
+      if (isVec(p.crit)) { lists.push(i); return }
+      const c = critOf(i, p.crit)
+      if (isErr(c)) refused ??= c
+      else fixed.push([i, c])
+    })
+    if (refused) return () => refused
+    const base: number[] = []
+    for (let i = 0; i < n; i++) if (fixed.every(([q, c]) => c.test(pairs[q].range[i] ?? null))) base.push(i)
+    const keyMemo = new Map<number, string[]>(), numMemo = new Map<number, Float64Array>()
+    const keysOf = (i: number): string[] => {
+      let k = keyMemo.get(i)
+      if (!k) { const g = pairs[i].range; k = Array.from({ length: n }, (_, r) => { const v = g[r] ?? null; return isErr(v) ? 'x' : criterionKey(v) }); keyMemo.set(i, k) }
+      return k
+    }
+    const numsOf = (i: number): Float64Array => {
+      let k = numMemo.get(i)
+      if (!k) { const g = pairs[i].range; k = Float64Array.from({ length: n }, (_, r) => { const v = numberIn(g[r]); return v === null ? NaN : digits15(v) }); numMemo.set(i, k) }
+      return k
+    }
+    const grouped = new Map<string, Map<string, number[]>>()
+    const groupOf = (keyed: number[], cs: Criterion[]): number[] => {
+      if (!keyed.length) return base
+      const by = keyed.join()
+      let m = grouped.get(by)
+      if (!m) {
+        m = new Map()
+        const ks = keyed.map(keysOf)
+        for (const r of base) { const k = ks.map((x) => x[r]).join('\u001f'), at = m.get(k); if (at) at.push(r); else m.set(k, [r]) }
+        grouped.set(by, m)
+      }
+      return m.get(keyed.map((i) => cs[i].key).join('\u001f')) ?? []
+    }
+    // what may be added up from both ends: plain numbers (of dates, the answer is a date)
+    const simple = !target || (fn === 'SUM' ? !target.some(isErr) : target.every((v) => typeof v === 'number' || (!isErr(v) && numberIn(v) === null)))
+    const join = (a: number, b: number): number => (fn === 'MIN' ? Math.min(a, b) : fn === 'MAX' ? Math.max(a, b) : a + b)
+    const none = fn === 'MIN' ? Infinity : fn === 'MAX' ? -Infinity : 0
+    interface Line { v: number[]; spans: Map<string, [number, number]>; size: number; up: number[]; down: number[]; upN: number[]; downN: number[] }
+    const lines = new Map<string, Line>()
+    const lineOf = (id: string, i: number, rows: number[], order: boolean): Line => {
+      let l = lines.get(id)
+      if (l) return l
+      l = { v: [], spans: new Map(), size: 0, up: [none], down: [], upN: [0], downN: [] }
+      let at = rows
+      if (order) {
+        const x = numsOf(i)
+        at = rows.filter((r) => x[r] === x[r]).sort((p, q) => x[p] - x[q])
+        l.v = at.map((r) => x[r])
+      } else {
+        const x = keysOf(i), m = new Map<string, number[]>()
+        for (const r of rows) { const a = m.get(x[r]); if (a) a.push(r); else m.set(x[r], [r]) }
+        at = []
+        for (const [k, a] of m) { l.spans.set(k, [at.length, at.length + a.length]); for (const r of a) at.push(r) }
+      }
+      l.size = at.length
+      if (target) {
+        const t = at.map((r) => numberIn(target[r]))
+        l.down = new Array(at.length + 1); l.downN = new Array(at.length + 1)
+        l.down[at.length] = none; l.downN[at.length] = 0
+        t.forEach((v, k) => { l!.up.push(v === null ? l!.up[k] : join(l!.up[k], v)); l!.upN.push(l!.upN[k] + (v === null ? 0 : 1)) })
+        for (let k = at.length - 1; k >= 0; k--) { const v = t[k]; l.down[k] = v === null ? l.down[k + 1] : join(v, l.down[k + 1]); l.downN[k] = l.downN[k + 1] + (v === null ? 0 : 1) }
+      }
+      lines.set(id, l)
+      return l
+    }
+    /** what the first `a` rows and those from `b` on come to */
+    const ends = (l: Line, a: number, b: number, cs: Criterion[]): Cell => {
+      if (!target) return a + l.size - b + (beyond && cs.every((c) => c.test(null)) ? beyond : 0)
+      const v = join(l.up[a], l.down[b]), k = l.upN[a] + l.downN[b]
+      return fn === 'SUM' ? v : fn === 'AVERAGE' ? (k ? v / k : ERR.div0()) : k ? v : 0
+    }
+    const testOf = (c: Criterion, i: number): { at: (r: number) => boolean; cost: number } => {
+      if (c.than) {
+        const x = numsOf(i), y = digits15(c.than.n), op = c.than.op
+        return { cost: 1, at: op === '<' ? (r) => x[r] < y : op === '<=' ? (r) => x[r] <= y : op === '>' ? (r) => x[r] > y : (r) => x[r] >= y }
+      }
+      if (c.but !== undefined) { const x = keysOf(i), y = c.but; return { cost: 2, at: (r) => x[r] !== y } }
+      return { cost: 40, at: (r) => c.test(pairs[i].range[r] ?? null) }
+    }
+    const same = new Map<string, Cell>()
+    return (vals) => {
+      const cs = all(vals)
+      if (isErr(cs)) return cs
+      const memo = lists.map((i) => cs[i].key ?? `?${typeof vals[i]}${String(vals[i])}`).join('\u001f')
+      const had = same.get(memo)
+      if (had !== undefined) return had
+      const keyed = lists.filter((i) => cs[i].key !== undefined), rest = lists.filter((i) => cs[i].key === undefined)
+      const rows = groupOf(keyed, cs)
+      const c = rest.length === 1 ? cs[rest[0]] : null
+      let v: Cell
+      if (!rest.length) v = answer(rows, cs)
+      else if (c && simple && rows.length > 16 && (c.than || c.but !== undefined)) {
+        const l = lineOf(`${c.than ? '<' : '!'}${rest[0]}|${keyed.join()}|${keyed.map((i) => cs[i].key).join('\u001f')}`, rest[0], rows, !!c.than)
+        if (c.than) {
+          const x = digits15(c.than.n), op = c.than.op, k = below(l.v, x, op === '<=' || op === '>')
+          v = op[0] === '<' ? ends(l, k, l.size, cs) : ends(l, 0, k, cs)
+        } else { const [a, b] = l.spans.get(c.but!) ?? [l.size, l.size]; v = ends(l, a, b, cs) }
+      } else {
+        const tests = rest.map((i) => testOf(cs[i], i)).sort((a, b) => a.cost - b.cost), met: number[] = []
+        for (const r of rows) if (tests.every((x) => x.at(r))) met.push(r)
+        work += rows.length * tests[0].cost + met.length * 5
+        v = answer(met, cs)
+      }
+      same.set(memo, v)
+      return v
+    }
+  }
 }
+type Fold = 'SUM' | 'AVERAGE' | 'MIN' | 'MAX'
 /** Comparisons one formula may make: a few seconds of them. */
-const WORK_MAX = 50_000_000
+const WORK_MAX = 200_000_000
 
 /** SUM, AVERAGE, MIN or MAX of the rows that met the criteria. */
-function ofRows(target: Vec, fn: 'SUM' | 'AVERAGE' | 'MIN' | 'MAX'): (rows: number[]) => Cell {
+function ofRows(target: Vec, fn: Fold): (rows: number[]) => Cell {
   return (rows) => {
     const v: Vec = []
     for (const i of rows) { const x = target[i] ?? null; if (isErr(x)) return x; v.push(x) }
@@ -1763,11 +1898,16 @@ function padTo(v: Vec, rows: number, cols: number): Vec {
 }
 /** An array with its empty end put back, for whatever has to see those cells. A plain range
  *  is left as it is: to a total, a blank past the last filled cell is nothing. */
-const whole = (v: Cell | Vec): Cell | Vec => {
-  if (!isVec(v) || !(v as Vec & Shaped).__full) return v
+const whole = (v: Cell | Vec): Cell | Vec => (isVec(v) && (v as Vec & Shaped).__full ? toEnd(v) : v)
+/** The same for a range too, where its blanks are part of the answer. */
+const toEnd = (v: Cell | Vec): Cell | Vec => {
+  if (!isVec(v)) return v
   const w = written(v)
+  if (!(v as Vec & Shaped).__full && w.rows * w.cols > PAD_MAX) return v
   return padTo(v, w.rows, w.cols)
 }
+
+const TO_END = new Set(['TRANSPOSE', 'SORT', 'UNIQUE', 'CORREL', 'SLOPE', 'INTERCEPT', 'RSQ', 'STEYX', 'FORECAST', 'FORECAST.LINEAR'])
 
 /** FILTER's list and its conditions, as far as either is filled: `FILTER(A:A, B:B>9)`. The
  *  empty end is left off when its condition is not met, and put on when it is. */
@@ -1818,6 +1958,7 @@ function elementwise(args: Array<Cell | Vec>, f: (a: Cell[]) => Cell): Cell | Ve
     if (end[0] !== null) (out as Vec & Shaped).__tail = end[0]
     return out
   }
+  if (rows * cols > SEQUENCE_MAX) return ERR.spill('that is more cells than one formula may place')
   return calc(rows, args.map((a, i) => (isVec(a) ? padTo(a, dims[i]!.rows, dims[i]!.cols) : a)))
 }
 
@@ -3149,7 +3290,9 @@ const RAW_COUNT = new Set(['COUNTA', 'COUNTBLANK', 'COUNTUNIQUE'])
 function aggArgs(name: string, args: Node[], ctx: EvalCtx): Vec | FormulaError {
   const out: Vec = []
   for (const a of args) {
-    const v = evalNode(a, ctx)
+    let v = evalNode(a, ctx)
+    // (a blank that UNIQUE hands on is one of its items)
+    if (name === 'COUNTA' && ctx.array && isVec(v) && a.k === 'call' && ['UNIQUE', 'SORT', 'FILTER'].includes(a.name)) v = v.map((x) => x ?? 0)
     // the common case, one range, is handed over as it is — no copy of 400k cells
     if (args.length === 1 && isVec(v)) return name === 'SUM' && !tailOf(v) ? v : whole(v) as Vec
     if (isVec(v)) {
@@ -3396,7 +3539,7 @@ function branch(name: string, args: Node[], ctx: EvalCtx): { v: Cell | Vec } | {
   return got === undefined ? { known } : { v: got }
 
   function branchOf(): Cell | Vec | undefined {
-  const single = (v: Cell | Vec): { v: Cell } | null => (!isVec(v) ? { v } : ctx.array && v.length === 1 ? { v: v[0] ?? null } : null)
+  const single = (v: Cell | Vec): { v: Cell } | null => (!isVec(v) ? { v } : ctx.array && v.length === 1 && writtenSize(v) === '1x1' ? { v: v[0] ?? null } : null)
   const take = (n: Node | undefined, dflt: Cell): Cell | Vec => (n ? (n.k === 'missing' ? 0 : evalNode(n, ctx)) : dflt)
   if (!args.length) return undefined
   if (name === 'IF') {
@@ -3641,7 +3784,7 @@ function callOf(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
   // BEFORE the aggregates, and before broadcasting: these read the vectors as
   // they were BOUND — shape, view mask and all — and may hand back a rectangle.
   const shaped = SHAPED[name]
-  if (shaped) { const a = node.args.map((x) => evalNode(x, ctx)); return shaped(name === 'FILTER' ? evenly(a) : a.map(whole)) }
+  if (shaped) { const a = node.args.map((x) => evalNode(x, ctx)); return shaped(name === 'FILTER' ? evenly(a) : a.map(TO_END.has(name) ? toEnd : whole)) }
 
   if (ctx.loose && (name === 'COUNTA' || name === 'ISBLANK') && node.args.length === 1) {
     const v = map1(evalNode(node.args[0], ctx), unempty)
@@ -3677,10 +3820,10 @@ function callOf(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
     // (a list of criteria is as long as it is written, its blanks included)
     for (const p of pairs) if (isVec(p.crit)) { const w = written(p.crit); if (w.rows * w.cols > p.crit.length && w.rows * w.cols <= PAD_MAX) p.crit = padTo(p.crit, w.rows, w.cols) }
     if (many && (a.length - (counting ? 0 : 1)) % 2) return ERR.value(`${name} has a range without its criterion`)
-    if (counting) return conditional(name, pairs, null, (rows, blanks) => rows.length + blanks)
+    if (counting) return conditional(name, pairs, null, 'COUNT')
     const target = asVec(many ? a[0] : a[2] ?? a[0])
     const fn = name.startsWith('SUM') ? 'SUM' : name.startsWith('AVERAGE') ? 'AVERAGE' : name === 'MINIFS' ? 'MIN' : 'MAX'
-    return conditional(name, pairs, target, ofRows(target, fn))
+    return conditional(name, pairs, target, fn)
   }
 
   if (LOOKUPS.has(name)) return lookup(name, node.args.map((x) => whole(evalNode(x, ctx))), ctx)
@@ -3688,7 +3831,7 @@ function callOf(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
   const raw = RAW[name]
   if (raw) {
     // (a product with a blank or a 0 in it adds nothing, so its empty end can stay off)
-    const a = node.args.map((x) => evalNode(x, ctx)).map((v) => (name === 'SUMPRODUCT' && isVec(v) && !numberIn(tailOf(v)) ? v : whole(v)))
+    const a = node.args.map((x) => evalNode(x, ctx)).map((v) => (name === 'SUMPRODUCT' && isVec(v) && !numberIn(tailOf(v)) ? v : TO_END.has(name) ? toEnd(v) : whole(v)))
     if (name === 'TEXTJOIN') for (let i = 2; i < a.length; i++) { const v = a[i]; if (isVec(v)) { const w = written(v); if (w.rows * w.cols <= PAD_MAX) a[i] = padTo(v, w.rows, w.cols) } }
     for (const v of a) { const bad = isVec(v) ? v.find(isErr) : v; if (isErr(bad)) return bad }
     // the arguments that are ONE value, given several: SUM(LARGE(A1:A10, {1,2,3}))

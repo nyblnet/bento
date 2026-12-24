@@ -668,5 +668,12 @@ console.log('\n--- one expression language, checked rather than asserted')
     'an ambiguous column names BOTH sheets that could have meant it')
 }
 
+{
+  // a yes/no column: TRUE is 'true', and an empty cell is not FALSE
+  const doc = { ...DOC, sheets: [{ id: 'f', name: 'flags', kind: 'table', rids: [[1, 4]], nextRid: 5, steps: [], columns: [{ id: 'f', name: 'f', type: 'boolean' }, { id: 'n', name: 'n', type: 'number' }], data: { f: { enc: 'raw', v: [true, false, null, true] }, n: { enc: 'raw', v: [1, 2, 3, 4] } } }] }
+  const where = (w: string): unknown => { const r = runSql(`SELECT n FROM flags WHERE ${w}`, { doc: doc as never }); return r.ok ? rows(r).map((x) => x.n) : r.issues[0].code }
+  for (const [w, want] of [["f = 'true'", [1, 4]], ["f <> 'true'", [2, 3]], ['f = FALSE', [2]], ["f IN ('TRUE', 'x')", [1, 4]], ['f = 1', [1, 4]], ["n > 'abc'", 'filter-unresolved']] as Array<[string, unknown]>) ok(eq(where(w), want), `${w}  →  ${JSON.stringify(where(w))}`)
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

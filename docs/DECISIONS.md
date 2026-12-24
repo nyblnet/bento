@@ -19479,3 +19479,6 @@ for formulas.
 
 **A range is as long as it is written.** `COUNTBLANK(A1:A10)` counts the empty cells after the last filled one. For a whole
 column one empty cell stands for all of them (`elementwise`).
+
+**An error is never left out of a total.** A rollup or lookup over a linked cell that is an error is that error (it used to
+total the rest). A list of criteria too long to compare is `#VALUE!` in every row, not from the row where the work ran out.

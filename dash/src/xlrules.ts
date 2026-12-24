@@ -91,7 +91,7 @@ export const isTwoDays = (s: string): boolean => /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,
 // --- numbers -----------------------------------------------------------------
 
 /** 15 digits, as Excel keeps and compares them. */
-export const digits15 = (n: number): number => Number(n.toPrecision(15))
+export const digits15 = (n: number): number => (Number.isInteger(n) && Math.abs(n) < 1e15 ? n : Number(n.toPrecision(15)))
 
 export const sameNumber = (a: number, b: number): boolean =>
   a === b || (Math.abs(a - b) <= Math.abs(a) * 1e-14 && digits15(a) === digits15(b))
@@ -228,6 +228,8 @@ export interface Criterion {
   test: (v: unknown) => boolean
   /** set when it means exactly the cells of this `criterionKey` */
   key?: string
+  /** set when it means every cell but those */
+  but?: string
   /** set when it means the numbers on one side of `n` */
   than?: { op: string; n: number }
 }
@@ -242,7 +244,7 @@ export function criterionOf(crit: unknown, errorOf: (v: unknown) => string | nul
   if (typeof crit !== 'string') return equal(criterionKey(crit))
   const m = /^(<=|>=|<>|<|>|=)([^]*)$/.exec(crit)
   const op = m?.[1] ?? '', rest = m ? m[2] : crit
-  const not = (c: Criterion): Criterion => ({ test: (v) => !c.test(v) })
+  const not = (c: Criterion): Criterion => ({ but: c.key, test: (v) => !c.test(v) })
   if (rest === '') {
     if (op === '=') return { test: (v) => v === null || v === undefined }
     if (op === '<>') return { test: (v) => v !== null && v !== undefined }

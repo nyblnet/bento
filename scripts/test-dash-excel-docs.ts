@@ -105,6 +105,7 @@ const DIFFERENT: Record<string, string> = {
   '=DATEVALUE(A2 & "/" & A3 & "/" & A4)': TWO_DAYS,
   '=DATEVALUE("5-JUL")': 'No year is written, and dash does not take today’s.',
   '=COUNT(A5:A6)': 'The page’s own slip: its words count A5 through A7. A5 is TRUE and A6 an error, and neither is a number.',
+  '=SUM(--(A:B&A1:B1="55"))': 'Two whole columns against a heading row are two million values in one formula; it says so. A1:B1000 works.',
   '=MAX((A:A=7)*ROW(A:A))': 'The row numbers of a whole column are a million values in one formula, more than dash places; it says so. A1:A1000 works.',
   '=ISLOGICAL(TRUE)': LATER, '=ISLOGICAL("TRUE")': LATER, '=ISREF(G8)': LATER, '=ISREF(XYZ1)': LATER, '=ISNA(A4)': LATER, '=ISNA(A6)': LATER,
 }
@@ -264,7 +265,8 @@ rows('COUNTBLANK', OWN_WORDS, short, [['=COUNTBLANK(B1:B5)', '5'], ['=COUNTIF(B1
 {
   const t = (f: string): unknown => sheet([['5', '', f], ['abc'], ['7']]).get(cellKey(0, 2)) ?? null
   const list: Array<[string, string]> = [['=COUNTBLANK(A1:A10)', '7'], ['=COUNTIF(A1:A10,"")', '7'], ['=COUNTIF(A1:A10,"<>abc")', '9'], ['=COUNTIF(A1:A10,"=")', '7'], ['=SUMPRODUCT(--(A1:A10=""))', '7'], ['=SUMPRODUCT(--(A1:A10<>"x"))', '10'], ['=SUMPRODUCT(--(A:A=""))', '1048573'], ['=SUMPRODUCT((A:A=5)*1)', '1'],
-    ['=AVERAGE(IF(A3:A8="",0,A3:A8))', '1.166667'], ['=MIN(A3:A8*1)', '0'], ['=AND(A1:A6<>"")', 'FALSE'], ['=OR(A1:A6="")', 'TRUE'], ['=XOR(A3:A5="")', 'FALSE'], ['=TEXTJOIN(",",FALSE,A3:A6)', '"7,,,"'], ['=INDEX(A:A,5000)', ''], ['=INDEX(A:A,3)', '7'], ['=COUNTIF(A:A,"")', '1048573'], ['=MAX((A:A=7)*ROW(A:A))', '3'], ['=ROWS(A1:A10)', '10'], ['=COUNT(A1:A10*1)', '9'], ['=SUM(A1:A10)', '12'], ['=COUNTA(A1:A10)', '3']]
+    ['=AVERAGE(IF(A3:A8="",0,A3:A8))', '1.166667'], ['=MIN(A3:A8*1)', '0'], ['=AND(A1:A6<>"")', 'FALSE'], ['=OR(A1:A6="")', 'TRUE'], ['=XOR(A3:A5="")', 'FALSE'], ['=TEXTJOIN(",",FALSE,A3:A6)', '"7,,,"'], ['=INDEX(A:A,5000)', ''], ['=INDEX(A:A,3)', '7'], ['=COUNTIF(A:A,"")', '1048573'], ['=MAX((A:A=7)*ROW(A:A))', '3'], ['=ROWS(A1:A10)', '10'], ['=COUNT(A1:A10*1)', '9'], ['=SUM(A1:A10)', '12'], ['=COUNTA(A1:A10)', '3'],
+    ['=ROWS(UNIQUE(A1:A10))', '4'], ['=COUNTA(UNIQUE(A1:A10))', '4'], ['=COLUMNS(TRANSPOSE(A1:A10))', '10'], ['=ROWS(SORT(A1:A10))', '10'], ['=REDUCE(0,-A5:A9,LAMBDA(a,v,a+1))', '5'], ['=SUM(--(A:B&A1:B1="55"))', '1']]
   for (const [f, want] of list) verdict('COUNTIF', f, t(f), want.replace(/^"(.*)"$/, '$1'), OWN_WORDS)
 }
 // a date is a number, and `*` is any TEXT
@@ -288,7 +290,7 @@ column('AND(e,v>5)', [true, true, false, true]); column('AND(e)', [true, '#VALUE
 {
   // …at a size where asking every row about every other would never end
   const N = 100_000, V = Array.from({ length: N }, (_, i) => (i * 7919) % 100_003), K = V.map((x) => `k${x % 1000}`), D = V.map((x) => new Date(1.6e12 + (x % 900) * 864e5).toISOString().slice(0, 10))
-  for (const f of ['RANK(V,V)', 'PERCENTRANK(V,V)', 'COUNTIF(V,">"&V)', 'COUNTIF(K,K)', 'SUMIFS(V,K,K,D,"<="&D)', 'VLOOKUP(V,V,1)', 'XLOOKUP(V+0.5,V,K,,-1)', 'COUNTIF(K,K&"*")']) {
+  for (const f of ['COUNTIF(V,"<>"&V)', 'SUMIF(V,"<>"&V,V)', 'AVERAGEIF(V,">"&V)', 'COUNTIFS(K,K,V,"<="&V)', 'MAXIFS(V,K,K,V,"<"&V)', 'RANK(V,V)', 'PERCENTRANK(V,V)', 'COUNTIF(V,">"&V)', 'COUNTIF(K,K)', 'SUMIFS(V,K,K,D,"<="&D)', 'VLOOKUP(V,V,1)', 'XLOOKUP(V+0.5,V,K,,-1)', 'COUNTIF(K,K&"*")']) {
     checks++
     const t0 = performance.now(); evaluate(f, { cols: new Map<string, never>([['V', V as never], ['K', K as never], ['D', D as never]]), n: N }); const ms = performance.now() - t0
     if (ms > 6000) { failures++; console.log(`  FAIL  a column of ${f} over 100,000 rows takes ${Math.round(ms)} ms`) }
@@ -296,6 +298,21 @@ column('AND(e,v>5)', [true, true, false, true]); column('AND(e)', [true, '#VALUE
   checks++
   const deep = `${'IFERROR('.repeat(40)}V${',0)'.repeat(40)}`, t0 = performance.now(); evaluate(deep, { cols: new Map([['V', V as never]]), n: N }); const nest = recalcCells(canvasCellSource({ cells: { A1: { f: `=${'('.repeat(20_000)}1${')'.repeat(20_000)}` }, A2: { v: 1 } } } as never)).values
   if (performance.now() - t0 > 6000 || nest.size !== 1) { failures++; console.log('  FAIL  a formula nested forty deep, or twenty thousand') }
+}
+
+{
+  // a long list of criteria is looked up; the answers are those of asking one at a time
+  const n = 60, pick = (i: number, l: unknown[]): unknown => l[(i * 7919 + i * i * 31) % l.length]
+  const V = Array.from({ length: n }, (_, i) => pick(i, [3.3000000000000003, 3.3, 6.6, 1.1 * 3, 9.9, 0, null, 'x', '', true, '2026-03-04', 1e16, 1.5])), K = Array.from({ length: n }, (_, i) => pick(i + 5, ['a', 'B', 'b', null])), A = Array.from({ length: n }, (_, i) => pick(i + 9, [1, 2.5, 1e16, -3, null, 'w']))
+  const cols = (at?: number): never => new Map(Object.entries({ V, K, A, x: at === undefined ? V : [V[at]], y: at === undefined ? K : [K[at]] })) as never
+  for (const op of ['">"', '"<"', '">="', '"<="', '"<>"', '"="', '""']) for (const f of ['COUNTIF(V,@)', 'SUMIF(V,@,A)', 'AVERAGEIF(V,@,A)', 'COUNTIFS(K,y,V,@)', 'SUMIFS(A,K,y,V,@)', 'MAXIFS(A,V,@)', 'MINIFS(A,K,"<>"&y,V,@)', 'COUNTIFS(K,"b",V,@)']) {
+    checks++
+    const src = f.replace('@', `${op}&x`), all = evaluate(src, { cols: cols(), n }), bad = all.findIndex((v, i) => { const w = evaluate(src, { cols: cols(i), n: 1 })[0]; return isErr(v) || isErr(w) ? !(isErr(v) && isErr(w) && v.code === w.code) : typeof v === 'number' && typeof w === 'number' ? Math.abs(v - w) > 1e-9 * Math.max(1, Math.abs(w)) : v !== w })
+    if (bad >= 0) { failures++; console.log(`  FAIL  ${src} for a list gives ${show(all[bad])} in row ${bad + 1}, and not what it gives alone`) }
+  }
+  checks++
+  const W = Array.from({ length: 20_000 }, (_, i) => i), over = evaluate('COUNTIFS(W,"<"&W,Z,">"&Z)', { cols: new Map([['W', W as never], ['Z', W as never]]), n: 20_000 })
+  if (over.some((x) => !isErr(x))) { failures++; console.log('  FAIL  a list too long to compare is an error in some rows and a number in others') }
 }
 
 // ---------------------------------------------------------------- every function has a row
