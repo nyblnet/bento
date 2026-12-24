@@ -23068,3 +23068,47 @@ Follows "Saving is not sharing" (2026-12-22) through in talk.
   back undid none of that. Cancelled, nothing has happened at all. A view-only copy still needs a live talk first.
 - **Known limit, until the kernel changes it.** A tab takes the word that its chat was shared only when its file says
   `shared: false`. A file from before that key, or a chat stopped and started again, still leaves other tabs off.
+
+## 2026-12-24 — kernel: a live show sends its audience edits of its own, not the room's
+
+The audience was sent the room's ops, each passed through the app's projection. They are numbered per person, and the
+audience had neither the earlier ones nor those the projection hides, so it waited for a number that was never sent and took
+nothing more. A text edit names letters by a history that the snapshot leaves out on purpose. And the snapshot had no stamps,
+so a copy kept its own version of every slide it already had: an older handout never got newer text, title or order.
+
+- **A frame to the audience says it twice.** `view` is what changed in the audience's view of the document, by anyone
+  (`SyncEngine.editsFor`): whole values, text included, and this room's own order keys for each list that changed. An edit the
+  audience may not see changes nothing in it. An audience copy from now on reads only this.
+- **`ops`, the room's own ops through `projectOp`, stays exactly as it was, for audience copies on slides up to 1.3.2.** They read
+  nothing else and get the live edits they always got. **Do not improve what they are sent.** Such a copy hands it on, ops and
+  snapshot, to an editor in the same browser, and from there it reaches the room and files. Two better ideas were built and
+  taken back. Stamped with the time, the show blanked that editor's notes and made it deaf to later edits. At clock 0, under
+  marks that lose to every edit, it still blanked a slide the room has no stamp for, and the marks in a file made other copies
+  refuse its offline work. Only a person's real edits are safe there.
+- **The snapshot is a plain adopt, as before,** so sending it again (a large picture, a reconnect) tells an old copy nothing new.
+  The relay drops the edits it kept when it gets one, so the show's `ops` so far follow it, up to 150 KB.
+- **`ops` tells what it always did:** the ids of who edited, and by gaps in their numbers that something was left out. `view` does
+  not, but both are in the frame.
+- **An audience copy takes a snapshot as the deck, whatever it held** (`takeSnapshot`), numbers what it is sent itself, and
+  takes frames in turn. It has no edits of its own to lose, and no local channel, and its file keeps no sync state, so it hands
+  nothing on. A batch without a `view` means a presenter who sends none; the two are never mixed.
+- **What the edits cannot carry goes as a new snapshot:** a picture over 64 KB (the differ leaves it to the room's blob store,
+  which the audience has no key to), a batch over 150 KB (`view` and `ops` together), and anything once the relay says `show-full`. A deck past one frame
+  is sent without the pictures that do not fit, first those sent before; a viewer lacks one only if its handout does.
+- **Cost.** Each batch of edits copies and compares the deck: about 60 ms for 10 MB and 1,600 elements, while a show is on.
+
+## 2026-12-24 — kernel: a live show goes on after a lost connection
+
+The relay keeps a show for 60 s after its presenter's connection is gone, and only a new `live` keeps it longer. The presenter
+reconnected and never sent one, so a short drop ended the show for good while the presenter still read "live".
+
+- **Back online, the presenter says `live` again**, then sends a new snapshot, the slide and the black screen. Nothing goes out
+  between. An audience copy up to 1.3.2 gets the room's edits made while away after the snapshot. If the relay had ended the show, that starts it again: an audience copy now waits after an end by `grace`.
+- **Not after 10 minutes** (`SHOW_AWAY_MAX_MS`). A computer that slept through the talk would take the audience from whoever
+  presents now. The app is told (`over`). Both limits here count from when the relay was last heard, not from when the loss was
+  noticed: a computer that slept notices on waking.
+- **An `end` that could not be sent goes out on coming back, within 60 s.** Later the relay has ended the show itself, and an
+  `end` could only hit someone else's.
+
+No relay or format change; `view` is an addition inside the sealed frame. Guarded by `scripts/test-show-edits.ts`, `scripts/test-show-handback.ts`, `scripts/test-show-reconnect.ts` and
+`scripts/test-slides-show-reconnect-browser.mjs`.
