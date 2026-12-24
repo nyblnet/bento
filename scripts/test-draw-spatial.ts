@@ -19,6 +19,7 @@
 // No Math.random: the fuzz is a seeded mulberry32, so a failure reproduces.
 
 import { Grid } from '../draw/src/spatial.ts';
+import { snapToGuides } from '../draw/src/guides.ts';
 
 interface Box { x: number; y: number; w: number; h: number }
 
@@ -175,6 +176,55 @@ H('5,000 boxes');
   const t4 = performance.now();
   ok(g.size === 5000 && got.every((s, i) => s === want[i]), `2,000 screen-sized queries over 5,000 boxes match the scan (${hits} hits)`);
   console.log(`  time  insert 5,000: ${(t1 - t0).toFixed(1)}ms   2,000 queries: ${(t2 - t1).toFixed(1)}ms (scan: ${(t3 - t2).toFixed(1)}ms)   move 5,000: ${(t4 - t3).toFixed(1)}ms   [report only]`);
+}
+
+H('smart guides (draw/src/guides.ts): what a dragged box snaps to');
+{
+  const T = 6;
+  const a = { x: 0, y: 0, w: 100, h: 60 };
+  // ALIGN: each of the box's three anchors to each of another's
+  let g = snapToGuides({ x: 203, y: 300, w: 80, h: 40 }, [a, { x: 200, y: 0, w: 120, h: 60 }], T);
+  ok(g.dx === -3 && g.dy === 0 && g.lines.length === 1 && g.lines[0].axis === 'x' && g.lines[0].at === 200 && g.lines[0].from === 0 && g.lines[0].to === 340,
+    `a left edge 3 units off another's left edge snaps to it, and the line spans both boxes (${J(g)})`);
+  g = snapToGuides({ x: 12, y: 200, w: 80, h: 40 }, [a], T);
+  ok(g.dx === -2 && g.lines.some((l) => l.axis === 'x' && l.at === 50), `middles meet (centre 52 to 50) (${J(g)})`);
+  g = snapToGuides({ x: 400, y: 64, w: 50, h: 50 }, [a], T);
+  ok(g.dx === 0 && g.dy === -4 && g.lines.some((l) => l.axis === 'y' && l.at === 60), `a top edge meets a bottom edge on the other axis (${J(g)})`);
+  g = snapToGuides({ x: 400, y: 300, w: 50, h: 50 }, [a], T);
+  ok(g.dx === 0 && g.dy === 0 && g.lines.length === 0 && g.gaps.length === 0, 'nothing within reach: no nudge and nothing drawn');
+  g = snapToGuides({ x: 207, y: 300, w: 80, h: 40 }, [{ x: 200, y: 0, w: 120, h: 60 }], T);
+  ok(g.dx === 0 && g.lines.length === 0, 'seven units away is out of reach at a reach of six');
+  // the nearest wins, whichever kind it is
+  g = snapToGuides({ x: 101, y: 0, w: 50, h: 60 }, [a, { x: 105, y: 200, w: 10, h: 10 }], T);
+  ok(g.dx === -1, `the nearest of several matches wins (right edge 100 at 1, not left edge 105 at 4) (${J(g)})`);
+  // SPACE: centred between two in a row, with the two gaps marked
+  const L = { x: 0, y: 0, w: 100, h: 50 }, R = { x: 300, y: 0, w: 100, h: 50 };
+  g = snapToGuides({ x: 148, y: 500, w: 60, h: 50 }, [L, R], T);
+  ok(g.dx === 0 && g.gaps.length === 0, 'a box in another row is not spaced between them');
+  g = snapToGuides({ x: 148, y: 5, w: 60, h: 40 }, [L, R], T);
+  ok(g.dx === 0 && g.gaps.length === 0, `22 units from the middle of its row is out of reach (${J(g)})`);
+  const mid = snapToGuides({ x: 168, y: 5, w: 60, h: 40 }, [L, R], T);
+  ok(mid.dx === 2 && mid.gaps.length === 2 && mid.gaps[0].a === 100 && mid.gaps[0].b === 170 && mid.gaps[1].a === 230 && mid.gaps[1].b === 300,
+    `a box near the middle lands with equal gaps (70 and 70), both marked (${J(mid)})`);
+  // SPACE: carry on the gap the row already has
+  const A = { x: 0, y: 0, w: 50, h: 50 }, B = { x: 80, y: 0, w: 50, h: 50 };
+  g = snapToGuides({ x: 162, y: 0, w: 50, h: 50 }, [A, B], T);
+  ok(g.dx === -2 && g.gaps.length === 2 && g.gaps[1].a === 130 && g.gaps[1].b === 160, `after two with a 30 gap, it keeps 30 (${J(g)})`);
+  g = snapToGuides({ x: 1, y: 162, w: 50, h: 50 }, [{ x: 0, y: 0, w: 50, h: 50 }, { x: 0, y: 80, w: 50, h: 50 }], T);
+  ok(g.dy === -2 && g.gaps.every((q) => q.axis === 'y'), `and the same down a column (${J(g)})`);
+  // Shift holds an axis: that axis is not nudged
+  g = snapToGuides({ x: 203, y: 63, w: 80, h: 40 }, [{ x: 200, y: 0, w: 120, h: 60 }], T, false, true);
+  ok(g.dx === -3 && g.dy === 0, `a held axis stays put while the other snaps (${J(g)})`);
+  // deterministic and pure: the same input twice is the same answer, inputs untouched
+  const ins = [{ x: 3, y: 4, w: 5, h: 6 }, { x: 40, y: 4, w: 5, h: 6 }];
+  const before = J(ins);
+  ok(J(snapToGuides({ x: 21, y: 4, w: 5, h: 6 }, ins, T)) === J(snapToGuides({ x: 21, y: 4, w: 5, h: 6 }, ins, T)) && J(ins) === before, 'the same boxes give the same answer, and none is changed');
+  // 2,000 others: report only
+  const rnd = mulberry32(77);
+  const many = Array.from({ length: 2000 }, () => ({ x: rnd() * 4000, y: rnd() * 3000, w: 40 + rnd() * 200, h: 30 + rnd() * 120 }));
+  const t0 = performance.now();
+  for (let i = 0; i < 200; i++) snapToGuides({ x: rnd() * 4000, y: rnd() * 3000, w: 120, h: 60 }, many, T);
+  console.log(`  time  200 snaps against 2,000 boxes: ${(performance.now() - t0).toFixed(1)}ms   [report only]`);
 }
 
 console.log(`\n${failures ? 'FAILED' : 'ok'}: ${checks - failures}/${checks} draw spatial checks passed`);
