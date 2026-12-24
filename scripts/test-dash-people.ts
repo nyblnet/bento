@@ -192,6 +192,15 @@ console.log('\nOne rule each: what is known beside the text')
     ok(f(d, 's', 'A2') === '=O!B4', 'written into the file by a script, and a row put in since: the same', f(d, 's', 'A2'))
   }
   {
+    // One puts a row in, the other writes in it, and the first takes the row back: it stays, and that is said.
+    for (const [what, write] of [['typed in it', { op: 'setCanvasCells', sheet: 'o', cells: { B3: { v: 'Bob' } } }], ['put a formula in it', { op: 'setCanvasCells', sheet: 'o', cells: { C3: { f: '=B2' } } }], ['coloured a cell of it', { op: 'setCanvasCells', sheet: 'o', cells: { B3: { bg: '#ff0000' } } }]] as Array<[string, Any]>) {
+      const [a, b, c] = people(), rows = (p: Person): number => p.sh('o').cells.B5?.v ?? 0; a.c({ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 2, count: 1 }); swap(a, b, c); b.c(copy(write)); swap(a, b, c)
+      const was = canon(b.sh('o').cells); a.store.undo(); swap(a, b, c)
+      ok([a, b, c].every((p) => canon(p.sh('o').cells) === was) && a.kept === 1 && rows(a) === 100, `a row put in; a colleague has ${what}; the row taken back: it stays for everybody, and it is said`, [a.sh('o').cells, a.kept])
+      a.store.redo(); swap(a, b, c); ok(new Set([a, b, c].map((p) => canon(p.sh('o').cells))).size === 1, '…and redone: the same for everybody', [a, b].map((p) => p.sh('o').cells))
+    }
+  }
+  {
     // Two tabs given one name at the same moment: the one that had it first has it, the other is "(2)", for everybody.
     const tabs = (ps: Person[]): string[] => ps.map((p) => p.store.doc.sheets.map((s: Any) => `${s.id}:${s.name}`).sort().join(' ')), one = (l: string[], want: string): boolean => l.every((x) => x === want)
     const [a, b, c] = people(); c.c({ op: 'setCanvasCells', sheet: 'x', cells: { B1: { f: '=O!B2' }, B2: { f: '=S!C3' } } }); swap(a, b, c)

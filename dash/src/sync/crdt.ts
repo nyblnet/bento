@@ -4980,7 +4980,8 @@ export class DashSync {
       const other = new Set(this.done.slice(m.n).filter((d) => 'fresh' in d.s).map((d) => d.sh))
       if (other.size) patches = patches.filter((p) => !other.has((p as { sheet?: string }).sheet ?? (p as { id?: string }).id ?? ''))
     }
-    if (still && (!this.others || !patches.some((p) => p.op === 'shiftCanvas' && p.undoes))) return patches
+    // (a line of ours that somebody else has written in stays: it is asked whenever there is somebody else)
+    if (still && (!Object.keys(this.vv).some((x) => x !== this.actor) || !patches.some((p) => p.op === 'shiftCanvas' && p.undoes))) return patches
     let V = m.of.linesAt(m.n), W = this.lines, late = MAX_L * 2 // not stamps: these are only asked where things are
     const out: Patch[] = []
     const set = (l: Lines, p: CanvasShift, ids: readonly LineRun[], dead: boolean): Lines => ids.reduce((x, [id, n]) => { const [src, k] = splitId(id); return stepped(x, p.sheet, p.axis, { src, from: k, to: k + n - 1, dead, l: ++late, a: '' }) }, l)
