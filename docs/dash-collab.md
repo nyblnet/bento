@@ -471,7 +471,9 @@ obeys them, and `DashSync.place` is the only function there that decides about o
 4. **An undo step brings back lines, not text.** What the store remembers of the deleted cells
    (`restore`, `restoreSizes`) is replaced, before the store writes it, by what is parked for those
    lines: the last thing anybody wrote there. The step's own copy counts only for a cell of which
-   nothing is known since the sheet came (`offer`).
+   nobody knows anything (`offer`), and never on a sheet that was put in whole since the file: what
+   is not there was not in it. Undoing a REPLACEMENT brings the old version, together with what was
+   parked for it then (`versions`).
 5. **So undoing a delete never writes over anything.** An undo of typing is an edit like any other:
    it writes, with a new stamp (§6.4).
 6. **A deleted sheet is put away, not taken apart** (§6.3). While the engine works, the sheets that

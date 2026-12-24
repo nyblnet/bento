@@ -51,7 +51,10 @@ class Lastword {
   }
   static g(c: Any): string { return canon({ v: c?.v, f: c?.f }) }
   static p(c: Any): string { return canon({ bold: c?.bold, align: c?.align }) }
+  /** the last time the sheet was put in whole: what is older is of another version */
+  floor = { l: -1, a: '' }
   set(k: string, v: string, l: number, a: string, c?: Any): void {
+    if (k[0] !== 't' && (l < this.floor.l || (l === this.floor.l && a < this.floor.a))) return
     const had = this.m.get(k)
     if (!had || l > had.l || (l === had.l && a > had.a)) this.m.set(k, { l, a, v, c })
   }
@@ -63,6 +66,13 @@ class Lastword {
   hear(ops: Any[]): void {
     for (const o of ops) {
       if (o.sh === 't' && o.op === 'cell') o.rids.forEach((r: number, i: number) => this.set(`t ${o.col} ${r}`, canon(o.v[i]), o.l, o.a))
+      if (o.op === 'ins' && o.n === 's\u001fs' && (o.l > this.floor.l || (o.l === this.floor.l && o.a > this.floor.a))) {
+        this.floor = { l: o.l, a: o.a }
+        for (const [k, e] of this.m) if (k[0] !== 't' && (e.l < o.l || (e.l === o.l && e.a < o.a))) this.m.delete(k)
+        for (const [k, c] of Object.entries(o.node.cells) as Any) this.cell(k, c, 3, o.l, o.a)
+        for (const [k, v] of Object.entries(o.node.cols ?? {})) this.set(`w${k}`, String(v), o.l, o.a)
+        for (const [k, v] of Object.entries(o.node.rows ?? {})) this.set(`h${k}`, String(v), o.l, o.a)
+      }
       if (o.sh !== 's') continue
       if (o.op === 'cvc') o.keys.forEach((k: string, i: number) => this.cell(k, o.v[i], o.m[i], o.l, o.a))
       if (o.op === 'cvz') o.keys.forEach((k: string, i: number) => this.set(k, String(o.v[i] ?? ''), o.l, o.a))
@@ -334,6 +344,7 @@ function together(seed: number): string | null {
   const people = Array.from({ length: ACTORS }, (_, i) => new Person(`p${i}`, book())), w = new Lastword(book())
   const mail: Any[][][] = people.map(() => people.map(() => [])), log: Any[][] = people.map(() => [])
   let n = 0, gone = false
+  const versions = [copy(people[0].s)]
   const post = (i: number): void => { const o = people[i].mail(); if (!o.length) return; w.hear(o); log[i].push(...o); people.forEach((_, j) => { if (j !== i) mail[j][i].push(o) }) }
   const read = (i: number, all = false): void => {
     for (;;) {
@@ -358,7 +369,11 @@ function together(seed: number): string | null {
       post(i)
       people[i] = new Person(`p${i}x${n++}`, copy(p.store.doc), copy(p.sync.toJSON()))
     } else if (x < 0.47) { const o = people[(i + 1 + I(ACTORS - 1)) % ACTORS]; p.merge(o); post(i) } // catches up by a snapshot, with mail under way
-    else if (p.s) p.store.commit(step(dieces, p.s, () => `v${n++}`))
+    else if (x < 0.5 && p.s) { // an older version of the sheet, in its place or after deleting it
+      const { lines: _l, ...old } = versions[I(versions.length)]
+      if (R() < 0.5) p.drop()
+      p.store.commit({ op: 'setSheet', id: 's', sheet: copy(old), at: 0 })
+    } else if (p.s) { p.store.commit(step(dieces, p.s, () => `v${n++}`)); if (R() < 0.2) versions.push(copy(p.s)) }
     if (!p.quiet()) return `step ${t}: something was written after the change was told`
     post(i)
     if (R() < 0.55) read(I(ACTORS))
@@ -369,7 +384,7 @@ function together(seed: number): string | null {
   if (gone && !people[0].s) { for (const p of people) if (p.s) return 'some have the sheet and some do not'; return null }
   for (const p of people) { const d = w.differs(p); if (d) return `${p.sync.actor}: ${d}` }
   for (const p of people.slice(1)) if (shown(p) !== shown(people[0])) { const [x, y] = [shown(p), shown(people[0])]; let i = 0; while (x[i] === y[i]) i++; return `copies differ:\n   ${x.slice(Math.max(0, i - 80), i + 120)}\n   ${y.slice(Math.max(0, i - 80), i + 120)}` }
-  for (const p of people) { const st = p.sync.toJSON().stash?.['s\u001fs'] ?? {}; for (const [k, e] of Object.entries(st) as Any) { const at = k[0] === 'w' || k[0] === 'h' ? k[0] + k.slice(2) : `${k[0]} ${idsOf(k.slice(2))!.join(' ')}`, last = w.m.get(at), is = k[0] === 'w' || k[0] === 'h' ? String(e.v ?? '') : k[0] === 'g' ? Lastword.g(e.v) : Lastword.p(e.v); if (last && last.v !== is) return `${p.sync.actor} keeps ${is} for ${at}, and the last write was ${last.v}` } }
+  for (const p of people) { const st = p.sync.toJSON().stash?.['s\u001fs'] ?? {}; for (const [k, e] of Object.entries(st) as Any) { const at = k[0] === 'w' || k[0] === 'h' ? k[0] + k.slice(2) : `${k[0]} ${idsOf(k.slice(2))!.join(' ')}`, last = w.m.get(at), is = k[0] === 'w' || k[0] === 'h' ? String(e.v ?? '') : k[0] === 'g' ? Lastword.g(e.v) : Lastword.p(e.v); if (last && last.v !== is) return `${p.sync.actor} keeps ${is} for ${at} of ${e.r} (${p.sync.auth("s\u001fs", k)}), and the last write was ${last.v} of ${last.l},${last.a}` } }
   return null
 }
 
@@ -377,12 +392,18 @@ function alone(seed: number): string | null {
   const dieces = dice(seed), { R } = dieces, p = new Person('me', book()), b = new Person('you', book()), start = canon(p.store.doc.sheets)
   DashSync.many = seed % 3 ? 6 : 1
   let n = 0, steps = 0
+  const versions = [copy(p.s)]
   const bare = (q: Person): string => canon(q.store.doc.sheets.map(({ lines: _l, ...s }: Any) => s))
   for (let t = 0; t < 12; t++) {
+    if (!p.s) { p.undo(); steps--; continue }
     const x = R()
     if (x < 0.15 && steps) { p.undo(); if (R() < 0.6) p.store.redo(); else steps-- }
     else if (x < 0.22) { p.drop(); p.undo() }
-    else { p.store.commit(step(dieces, p.s, () => `v${n++}`)); steps++ }
+    else if (x < 0.3) { // an older version of the sheet, in its place or after deleting it
+      const { lines: _l, ...old } = versions[dieces.I(versions.length)]
+      if (R() < 0.5) { p.drop(); steps++ }
+      p.store.commit({ op: 'setSheet', id: 's', sheet: copy(old), at: 0 }); steps++
+    } else { p.store.commit(step(dieces, p.s, () => `v${n++}`)); steps++; versions.push(copy(p.s)) }
     if (!p.quiet()) return `step ${t}: something was written after the change was told`
   }
   const end = bare(p)

@@ -895,6 +895,13 @@ export class DashSync {
     }
   }
   private inside = 0
+  /** Every time a sheet was put in whole: which, and what was parked for the version before it. An
+   *  undo step may bring that version back, and says nothing of what was in its deleted lines. */
+  private versions: Array<{ id: string; parked: Gone }> = []
+  private version(id: string): void {
+    const n = shNode(id)
+    this.versions.push({ id, parked: Object.fromEntries(Object.entries(this.stash[n] ?? {}).filter(([k]) => isCvKey(k) && this.parked(n, k)).map(([k, e]) => [k, e.v])) })
+  }
   /** those that are shown first: a name may be theirs since */
   private ranked(): Sheet[] {
     const l = this.doc.sheets
@@ -1604,14 +1611,22 @@ export class DashSync {
           this.had = new Map() // (what came back may say names that others have now)
           break
         }
+        const put = (pos?: number): void => {
+          const o = this.sheetIns(doc, p.sheet!, pos)
+          for (const [k, v] of Object.entries(away ?? {})) this.keep(shNode(p.id), k, v, [o.l, o.a])
+          push(o)
+          if (!away || p.sheet!.kind !== 'canvas') return
+          const b = this.placing(doc, p.id), s = b.sheet = p.sheet = { ...p.sheet! } as CanvasSheet
+          this.unpark(b) // (of a line that somebody has brought back since)
+          s.cells = { ...s.cells, ...Object.fromEntries([...b.cells].filter((e): e is [string, CanvasCell] => !!e[1])) }
+          for (const f of ['cols', 'rows'] as const) if (Object.keys(b[f]).length) s[f] = { ...s[f], ...b[f] as Record<string, number> }
+        }
         const old = at >= 0 ? doc.sheets.find((s) => s.id === p.id) : undefined
         if (old && !(old.kind === 'table' && p.sheet.kind === 'table') && p.sheet.id === p.id) {
           // REPLACING a pivot or a spreadsheet in place, or a dataset by a spreadsheet and back: an insert over a live
           // copy is a delete-then-insert (applyIns), content included. As a
           // snapshot it reached nobody: a snapshot merges only registers.
-          const o = this.sheetIns(doc, p.sheet)
-          for (const [k, v] of Object.entries(away ?? {})) this.keep(shNode(p.id), k, v, [o.l, o.a])
-          push(o)
+          put()
           break
         }
         if (at >= 0 || p.sheet.id !== p.id) {
@@ -1624,7 +1639,7 @@ export class DashSync {
         // the key between the neighbours the sheet will actually land between
         const n = order.length
         const pos = typeof p.at === 'number' && p.at >= 0 && p.at <= n ? p.at : n
-        push(this.sheetIns(doc, p.sheet, pos))
+        put(pos)
         order.splice(pos, 0, p.id)
         break
       }
@@ -1789,6 +1804,7 @@ export class DashSync {
     const ord = kept ?? this.keyAround(DOC_NODE, ids, at < 0 ? ids.length : at)
     const o: InsOp = { ...this.stamp(), op: 'ins', n, ord, node: clone(sheet) }
     for (const ax of ['row', 'col'] as const) this.hidWas[ax].set(sheet.id, this.hidSince(n, ax))
+    this.version(sheet.id)
     this.births[n] = [o.l, o.a]
     this.bear(sheet, [o.l, o.a])
     this.pos[n] = { p: DOC_NODE, o: ord, r: [o.l, o.a] }
@@ -2434,6 +2450,7 @@ export class DashSync {
    * that is in the sheet already (`was`: before this) is known.
    */
   private offer(p: CanvasShift, was: Codec): void {
+    if (this.births[shNode(p.sheet)]) return // (of a sheet put in since, what is not here was not in it)
     const n = shNode(p.sheet), cx = this.cx(), here = (k: string): boolean => (k[0] === 'w' || k[0] === 'h' ? was.sizeAt(p.sheet, k[0] + cvAddr(k)) : was.addr(p.sheet, cvAddr(k))) !== null
     const take = (key: string, v: () => unknown): void => { if (!this.said(n, key) && !this.parked(n, key) && !here(key)) this.keep(n, key, v(), this.auth(n, key)) }
     for (const [k, c] of Object.entries(p.restore ?? {})) {
@@ -3058,6 +3075,7 @@ export class DashSync {
       known = e.known
       keyComments(op.node)
     }
+    if (isSheet) this.version(nodeSheet(node))
     this.births[node] = stamp
     if (!this.pos[node] || regNewer(stamp, this.pos[node].r)) {
       this.pos[node] = { p: isSheet ? DOC_NODE : shNode(nodeSheet(node)), o: op.ord, r: stamp }
@@ -3495,7 +3513,7 @@ export class DashSync {
     for (const [id, r] of Object.entries(rstate.births ?? {})) {
       if (this.births[id] && !regNewer(r, this.births[id])) continue
       if (id[0] === 's' && !rdoc.sheets.some((s) => shNode(s.id) === id)) continue // (said of a sheet that did not come along)
-      if (id[0] === 's') this.supersede(doc, nodeSheet(id), r, res)
+      if (id[0] === 's') { this.version(nodeSheet(id)); this.supersede(doc, nodeSheet(id), r, res) }
       this.births[id] = clone(r)
       rebirths.push(id)
       if (id[0] === 's') {
@@ -4528,7 +4546,7 @@ export class DashSync {
   }
 
   /** the lines as they are now, for an undo step */
-  lineMark(): unknown { return { of: this, n: this.done.length, names: this.doc.sheets.map((s) => [s.id, s.name]) } }
+  lineMark(): unknown { return { of: this, n: this.done.length, sheets: this.versions.length, names: this.doc.sheets.map((s) => [s.id, s.name]) } }
   private marks_: Lines[] = []
   private linesAt(n: number): Lines {
     // (a mark every hundred steps, so that an undo after thousands does not make them all again)
@@ -4547,6 +4565,7 @@ export class DashSync {
    */
   remap(doc: DashDoc, patches: Patch[], mark: unknown): Patch[] {
     this.doc = doc
+    const m = mark as { of: DashSync; n: number; sheets: number; names?: Array<[string, string]> } | undefined
     // Undoing a sheet's delete shows it again; it is not put in a second time, and if somebody
     // else has shown it already there is nothing left to do. Taking back a REPLACEMENT puts the
     // old version in the place of the new one, with whatever others wrote there since: not that.
@@ -4554,11 +4573,17 @@ export class DashSync {
       if (p.op !== 'setSheet' || !p.sheet || !doc.sheets.some((s) => s.id === p.id)) return true
       if (!p.back && this.othersIn(p.id)) this.onRefused?.()
       return !p.back && !this.othersIn(p.id)
-    }).map((p) => (p.op === 'setSheet' && p.sheet && this.attic[p.id] ? { ...p, und: true } as Patch : p))
+    }).map((p) => {
+      if (p.op !== 'setSheet' || !p.sheet) return p
+      const then = m?.of === this ? this.versions.findIndex((v, i) => v.id === p.id && i >= m.sheets) : -1
+      // (another version was put in under its name and deleted again: that is not what this step deleted)
+      if (p.back && this.attic[p.id] && (then < 0 || this.whole(doc, () => this.othersIn(p.id)))) return { ...p, und: true } as Patch
+      const old = m?.of !== this ? undefined : p.back ? this.versions[then] : this.versions.slice(0, m.sheets).reverse().find((v) => v.id === p.id)
+      return old && Object.keys(old.parked).length ? { ...p, away: old.parked } as Patch : p
+    })
     // (a step about a sheet that somebody has deleted is refused, and the lines it was to move stay:
     // from here on no earlier step can take it that they are as it left them)
     if (patches.some((p) => p.op === 'shiftCanvas' && !doc.sheets.some((s) => s.id === p.sheet))) this.others = this.done.length
-    const m = mark as { of: DashSync; n: number; names?: Array<[string, string]> } | undefined
     if (!m) return patches
     patches = this.renameStep(patches, m.names)
     const still = m.of === this && this.others <= m.n
@@ -4687,7 +4712,7 @@ export class DashSync {
       }
       case 'setSheet': {
         if (!p.sheet || (p as { und?: boolean }).und) return p
-        const e = a.encSheet(p.sheet, (kind, k, v) => known(p.id, kind, k, v)), d = b.decSheet(e), away: Gone = {}
+        const e = a.encSheet(p.sheet, (kind, k, v) => known(p.id, kind, k, v)), d = b.decSheet(e), away: Gone = { ...(p as { away?: Gone }).away }
         if (e.kind === 'canvas') { // (what is in lines deleted since has no place in it, and goes along)
           for (const [k, c] of Object.entries(e.cells)) if (b.addr(p.id, k) === null) { if (hasHalf(c, false)) away[cvKey(k)] = c; if (hasHalf(c, true)) away[cvPKey(k)] = c }
           for (const [f, w] of [['cols', 'w'], ['rows', 'h']] as const) for (const [k, v] of Object.entries(e[f] ?? {})) if (b.sizeAt(p.id, w + k) === null) away[cvZKey(w, k)] = v

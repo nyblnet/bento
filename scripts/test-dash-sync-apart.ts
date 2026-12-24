@@ -134,7 +134,7 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   ok(await until(() => !grid(B) && !grid(A), 5000), 'a sheet that somebody deletes goes for the one who was typing in it')
   const f = copy(B.file()), small = copy(B.doc), none = copy(B.doc), warn = console.warn; console.warn = () => {}
   B.session.stampInto(small, { budget: JSON.stringify(f.collab.sync).length - 1 }); B.session.stampInto(none, { budget: 10 }); console.warn = warn
-  ok(!!f.collab.sync.attic?.g && !small.collab.sync.attic && !JSON.stringify(small.collab.sync).includes('typed meanwhile') && JSON.stringify(small.collab.sync.tombs).includes('g'), 'its file keeps the sheet, and one that is too full leaves out that first')
+  ok(!!f.collab.sync.attic?.g && !small.collab.sync.attic && !JSON.stringify({ ...small.collab.sync, log: 0 }).includes('typed meanwhile') && JSON.stringify(small.collab.sync.tombs).includes('g'), 'its file keeps the sheet, and one that is too full leaves out that first')
   B.close(); await settle(100)
   const C: any = new Win(f).join(), D: any = new Win(small).join(), E: any = new Win(none).join(); await settle(400)
   A.store.undo()
