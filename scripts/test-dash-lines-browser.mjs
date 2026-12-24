@@ -290,6 +290,10 @@ try {
     await ctx.close()
   })
 
+  await part('a file with what this build cannot read still opens', async () => {
+    const table = { id: 't', name: 'T', kind: 'table', rids: [[1, 2]], nextRid: 3, steps: [], columns: [{ id: 'k', name: 'K', type: 'of-a-later-build' }], data: { k: { enc: 'raw', v: ['a', 'b'] } } }, canvas = { id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 'here', format: {} }, B1: { v: 7, format: 5 } } }
+    for (const [what, sheets, sel] of [['a column of a type it does not know', [table, canvas], '.dg-row .dg-cell[data-col="k"]'], ['a cell whose pattern is no text', [canvas, table], '.dg-cell[data-key="A1"]']]) { const ctx = await context(), p = await open(ctx, write(sheets)); eq(await p.locator(sel).first().textContent(), what.startsWith('a col') ? 'a' : 'here', what); await ctx.close() }
+  })
   await part('CONTROL: a screen that is wrong is noticed', async () => {
     const ctx = await context(), p = await open(ctx, write(book()))
     await p.evaluate(() => { window.bento.doc.sheets[0].cells.B2.v = 1 /* past the app: nothing is calculated */ })

@@ -197,5 +197,26 @@ for (let seed = SEED; seed < SEED + RUNS; seed++) {
 ok(!kinds.size, `${RUNS} ${FILE ? 'files' : 'snapshots'} (slowest ${Math.round(slowest)} ms)`, [...kinds].slice(0, 8).map(([k, [n, e]]) => `${n}x ${k}\n          ${e}`).join('\n        '))
 }
 
+console.log('\nWhat a page could not draw')
+{
+  const { parseDoc } = await import('../dash/src/model.ts') as Any, { expandNames, documentNames, recalcWorkbook, workbookSources, cellKey } = await import('../dash/src/cellformula.ts') as Any
+  const doc = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', sheets: [{ id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 1, format: '0.0' }, B2: { v: 2 } } }, { id: 't', name: 'T', kind: 'table', columns: [{ id: 'k', name: 'K', type: 'text' }], rids: [[1, 1]], nextRid: 2, steps: [], data: { k: { enc: 'raw', v: ['a'] } }, cells: { 'k:1': { v: 'b' } } }] })
+  for (const bad of [{}, 5, true, [null], null] as Any[]) {
+    const b = new Person('bob', doc()), base = { a: 'eve', b: undefined }, was = JSON.stringify(b.store.doc.sheets)
+    b.hear([{ ...base, s: 1, l: 1, op: 'cvc', sh: 's', keys: ['A1'], v: [{ v: 1, format: bad }], m: [3] }, { ...base, s: 2, l: 2, op: 'ovr', sh: 't', keys: ['k:1'], v: [{ v: 'c', format: bad }], m: [3] }, { ...base, s: 3, l: 3, op: 'ins', n: 's\u001fz', ord: 'z', node: { id: 'z', name: 'Z', kind: 'canvas', cells: { A1: { v: 1, format: bad } } } }])
+    const same = JSON.stringify(b.store.doc.sheets) === was; b.hear([{ ...base, s: 4, l: 4, op: 'cvc', sh: 's', keys: ['C1'], v: [{ v: 'fine', format: '0' }], m: [3] }])
+    ok(same && b.sh('s').cells.C1?.format === '0', `a pattern that is ${JSON.stringify(bad)} is nobody’s edit; the next one is taken`, b.store.doc.sheets)
+    const f = doc(); f.sheets[0].cells.A1.format = bad; f.sheets[1].cells['k:1'].format = bad; f.sheets[0].cells.D4 = null; const r = parseDoc(JSON.stringify(f))
+    ok(r.ok && JSON.stringify([r.doc.sheets[0].cells, r.doc.sheets[1].cells]) === '[{"A1":{"v":1},"B2":{"v":2}},{"k:1":{"v":"b"}}]', '…and a file that has it opens without it', r.ok ? r.doc.sheets.map((s: Any) => s.cells) : r)
+  }
+  const r = parseDoc(JSON.stringify({ ...doc(), sheets: [{ ...doc().sheets[1], columns: [{ id: 'k', name: 5, type: 7 }] }] })); ok(r.ok && r.doc.sheets[0].columns[0].name === '5' && r.doc.sheets[0].columns[0].type === 'text', 'a column whose name and type are no text', r.doc?.sheets[0].columns)
+  const names = (deep: number, wide: number): Any => Object.fromEntries(Array.from({ length: deep }, (_, i) => [`n${i}x_`, { ref: i ? Array(wide).fill(`n${i - 1}x_`).join('+') : 'S!A1' }])), calc = (n: Any, f: string): Any => { const d = doc(); d.names = n; d.sheets[0].cells.C1 = { f }; const v = recalcWorkbook(workbookSources(d)).get('s').values.get(cellKey(0, 2)); return v?.code ?? v }
+  const t = performance.now(), v = calc(names(8, 30), '=n7x_'), ms = performance.now() - t; ok(typeof v === 'string' && v[0] === '#' && ms < SLOW, 'eight names, each thirty times the one before: an error, and at once', [v, Math.round(ms)])
+  ok(calc(names(3, 12), '=n2x_') === 144 && calc(names(8, 1), '=n7x_') === 1, 'names of names that a person writes are worked out', [calc(names(3, 12), '=n2x_'), calc(names(8, 1), '=n7x_')])
+  const long = Array.from({ length: 5000 }, () => 'A1').join('+'); ok(calc({ big: { ref: long } }, '=big+big') === 10000, '…long ones too', expandNames('big+big', documentNames({ big: { ref: long } })).expr.length)
+  const many = doc(); many.names = Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`nm_${i}`, { ref: 'S!A5:B1048576' }])); const a = new Person('ann', copy(many)), b = new Person('bob', copy(many)), t1 = performance.now(); a.c({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 0, count: 1 }); b.hear(a.mail()); a.store.undo(); const ms1 = performance.now() - t1
+  ok(ms1 < SLOW && b.store.doc.names.nm_7.ref === 'S!A6:B1048576', '3,000 names of whole columns, and a row put in and taken back', [Math.round(ms1), b.store.doc.names.nm_7])
+}
+
 console.log(`\n${failures ? `FAILED ${failures} of ${checks}` : `ok: ${checks}`} checks`)
 process.exit(failures ? 1 : 0)

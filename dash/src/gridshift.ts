@@ -161,8 +161,9 @@ export function applyCanvasShift(doc: DashDoc, p: CanvasShift, names = sheetName
 }
 
 function putBack(doc: DashDoc, cuts: Cut[]): void {
+  if (cuts.some((c) => c.k === 'name')) doc.names = { ...doc.names }
   for (const c of cuts) {
-    if (c.k === 'name') { doc.names = { ...doc.names, [c.key]: c.was }; continue }
+    if (c.k === 'name') { doc.names![c.key] = c.was; continue }
     const s = doc.sheets.find((x) => x.id === c.sheet) as unknown as Record<string, unknown> | undefined
     if (!s) continue
     if (c.k === 'prop') s[c.key] = c.was

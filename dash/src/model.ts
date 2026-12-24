@@ -940,6 +940,21 @@ function hash32(s: string): string {
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 
+/** Cells with nothing in them that stops a page: a pattern that is no text (which an earlier build let a peer
+ *  write, and every page that drew the cell stopped) is left out, and what is no cell at all. */
+function soundCells<T>(cells: Record<string, unknown>): Record<string, T> {
+  let out = cells
+  for (const k in cells) {
+    const c = cells[k] as Record<string, unknown> | null
+    if (!isObj(c)) { if (out === cells) out = { ...cells }; delete out[k]; continue }
+    if (c.format === undefined || typeof c.format === 'string') continue
+    if (out === cells) out = { ...cells }
+    const { format: _, ...rest } = c
+    out[k] = rest
+  }
+  return out as Record<string, T>
+}
+
 /**
  * Read a `#bento-doc` body into a document, or say precisely why not.
  *
@@ -1019,7 +1034,7 @@ export function parseDoc(json: string): ParseResult {
     }
     const id = claimIn(sheetIds, s.id, 'sh')
     if (s.kind === 'canvas') {
-      return { ...s, id, kind: 'canvas', cells: isObj(s.cells) ? s.cells : {} } as unknown as CanvasSheet
+      return { ...s, id, kind: 'canvas', cells: isObj(s.cells) ? (frozen ? s.cells : soundCells(s.cells)) : {} } as unknown as CanvasSheet
     }
 
     // AN UNRECOGNISED KIND IS PRESERVED VERBATIM, not coerced to a table.
@@ -1060,7 +1075,7 @@ export function parseDoc(json: string): ParseResult {
         // to lose data.
         const fixW = !frozen && 'w' in c && c.w !== colW(c)
         if (fixW) repairs.push({ what: 'column-width', id: now, became: String(colW(c)) })
-        return { ...c, id: now, ...(fixW ? { w: colW(c) } : {}) } as unknown as Column
+        return { ...c, id: now, ...(fixW ? { w: colW(c) } : {}), ...(!frozen && typeof c.name !== 'string' ? { name: String(c.name ?? now) } : {}), ...(!frozen && typeof c.type !== 'string' ? { type: 'text' } : {}) } as unknown as Column
       })
       : []
 
@@ -1082,7 +1097,7 @@ export function parseDoc(json: string): ParseResult {
       data: remap<ColumnData>(s.data, (k) => renamed.get(k) ?? k),
       // `cells` is keyed "<colId>:<rid>" — only the column half moves.
       ...(isObj(s.cells)
-        ? { cells: remap<CellOverride>(s.cells, (k) => {
+        ? { cells: remap<CellOverride>(frozen ? s.cells : soundCells(s.cells), (k) => {
           const i = k.indexOf(':')
           if (i < 0) return k
           const col = k.slice(0, i)

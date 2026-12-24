@@ -102,7 +102,7 @@
 import './print.css'
 import { printedCharts, type PrintedChart } from './sheetchartprint.ts'
 import { t } from './i18n.ts'
-import { formatValue, alignFor, TYPE_LABEL } from './format.ts'
+import { formatValue, alignFor, typeLabel } from './format.ts'
 import { readCell, type Store } from './store.ts'
 import { hiddenSet, readFrozen } from './rowcol.ts'
 import { outlineOf, runAt } from './outline.ts'
@@ -786,7 +786,7 @@ function tableMarkup(
         // i18n rig cannot see through a t() whose argument is not a literal, so
         // each indirect call site is DECLARED by its expression, and a second
         // spelling of this one would be a second declaration to keep in step.
-        `<span class="dxpr-type">${esc(t(TYPE_LABEL[c.type]))}</span>` +
+        `<span class="dxpr-type">${esc(t(typeLabel({ type: c.type })))}</span>` +
         (c.formula ? `<span class="dxpr-fx">fx</span>` : '') +
         `</th>`).join('') + `</tr></thead>`)
 

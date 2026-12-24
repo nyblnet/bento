@@ -43,6 +43,8 @@ function dataLength(d: unknown): number {
   return Array.isArray(d.v) ? d.v.length : -1
 }
 
+/** A cell, or a correction. Its pattern is read wherever it is drawn: one that was no text stopped the page. */
+export const isCell = (c: unknown): boolean => obj(c) && (c.format === undefined || text(c.format))
 /** the fields of a column that are read as text */
 const COLUMN_TEXT = new Set(['format', 'unit', 'role', 'formula', 'parsed', 'kind', 'to', 'via', 'field', 'agg'])
 const columnField = (k: string, v: unknown): boolean =>
@@ -56,10 +58,10 @@ export function isSheet(s: unknown): s is Bag & { id: string; name: string; kind
   if (s.comments !== undefined && !Array.isArray(s.comments)) return false
   if (s.kind === 'canvas') {
     const size = (x: unknown): boolean => typeof x === 'number'
-    return obj(s.cells) && map(s.cells, obj) && map(s.cols, size) && map(s.rows, size) && (s.lines === undefined || readLines(s.lines) !== null)
+    return obj(s.cells) && map(s.cells, isCell) && map(s.cols, size) && map(s.rows, size) && (s.lines === undefined || readLines(s.lines) !== null)
   }
   if (s.kind !== 'table') return true
-  if (!Array.isArray(s.columns) || !s.columns.every(isColumn) || !obj(s.data) || !map(s.cells, obj)) return false
+  if (!Array.isArray(s.columns) || !s.columns.every(isColumn) || !obj(s.data) || !map(s.cells, isCell)) return false
   if (new Set(s.columns.map((c) => (c as { id: string }).id)).size !== s.columns.length) return false
   const n = rowCount(s.rids), long = Object.values(s.data).map(dataLength)
   return n >= 0 && !long.includes(-1) && n <= Math.max(EMPTY_ROWS, ...long)

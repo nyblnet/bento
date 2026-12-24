@@ -20,7 +20,7 @@
 // the type as a control, not a label.
 
 import { chartsOn } from './sheetchart.ts'
-import { formatValue, codeColor, alignFor, TYPE_LABEL, AGG_SHORT } from './format.ts'
+import { formatValue, codeColor, alignFor, TYPE_LABEL, typeLabel, AGG_SHORT } from './format.ts'
 import { liveSheet, isDerived } from './derived.ts'
 import { computedColumns } from './links.ts'
 import { linkedColumns, needsWorkbook, seenColumns } from './seencolumns.ts'
@@ -1115,13 +1115,13 @@ export class Grid {
         // being one click away is what makes import's refusal to guess honest.
         `<span class="dg-hstrip">` +
         `<span class="dg-letter" title="${esc(t('Select column'))}">${colToLetters(ci)}</span>` +
-        `<button class="dg-type" data-retype="${esc(c.id)}" title="${esc(t('{type} — click to change', { type: kindName(c.kind) ?? t(TYPE_LABEL[c.type]) }))}">${esc(kindName(c.kind) ?? t(TYPE_LABEL[c.type]))}</button>` +
+        `<button class="dg-type" data-retype="${esc(c.id)}" title="${esc(t('{type} — click to change', { type: kindName(c.kind) ?? t(typeLabel({ type: c.type })) }))}">${esc(kindName(c.kind) ?? t(typeLabel({ type: c.type })))}</button>` +
         `</span>` +
         `<span class="dg-hmain">` +
         `<span class="dg-name" title="${esc(c.formula ? `= ${c.formula}` : c.name)}">${esc(c.name)}${arrow}</span>` +
         (c.formula ? `<span class="dg-fx" title="${esc('= ' + c.formula)}">fx</span>` : '') +
         ((c.failed ?? 0) + this.mistypedCount(c) > 0
-          ? `<span class="dg-warn" title="${esc(t('{n} value(s) could not be read as {type}', { n: String((c.failed ?? 0) + this.mistypedCount(c)), type: t(TYPE_LABEL[c.type]) }))}">!</span>`
+          ? `<span class="dg-warn" title="${esc(t('{n} value(s) could not be read as {type}', { n: String((c.failed ?? 0) + this.mistypedCount(c)), type: t(typeLabel({ type: c.type })) }))}">!</span>`
           : '') +
         `<span class="dg-filter" data-filter="${esc(c.id)}" title="${esc(t('Filter and sort this column'))}">▾</span>` +
         `</span>` +

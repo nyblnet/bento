@@ -431,6 +431,9 @@ const NO_NAMES: NameScope = { lookup: () => undefined }
 export const NAME_DEPTH = 8
 
 /** What `expandNames` reports instead of a name when the chain never settles. */
+/** …and how much text a formula may become with its names written out: eight times what Excel lets one have.
+ *  Eight names, each thirty times the one before, are a few hundred letters and 10^12 of them written out. */
+export const NAMES_MAX = 65_536
 export const TOO_DEEP = 'a chain of names too deep to resolve'
 
 /**
@@ -479,6 +482,7 @@ export function expandNames(
   let text = src
   let cycle: string | undefined
   const done = new Set<string>()
+  let size = src.length
   // NAME_DEPTH + 1 rounds: a chain that deep needs one round per link, plus
   // one that finds nothing left to do. Without the confirming round a
   // legitimate chain of exactly NAME_DEPTH would be reported as a cycle.
@@ -494,6 +498,7 @@ export function expandNames(
       if (sub === undefined) return w
       const k = w.toLowerCase()
       if (done.has(k)) { cycle = w; return w }
+      if (cycle !== undefined || (size += sub.length) > Math.max(NAMES_MAX, src.length * 2)) { cycle ??= TOO_DEEP; return w }
       round.add(k)
       hit = true
       return sub

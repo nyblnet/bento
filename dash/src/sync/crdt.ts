@@ -132,7 +132,7 @@ import { CM_GONE, applyCommentPart, cmNode, isCmNode, isPartOp, mergeOldList, mi
 import { idOf, keyComments, keyable } from '../commentparts.ts'
 import { isUnsafeKey } from './safekey.ts'
 import { MAX_L, heard, later } from './limits.ts'
-import { isColumn, isSheet, maySet } from './check.ts'
+import { isCell, isColumn, isSheet, maySet } from './check.ts'
 import { keysOf, lostCell, packLost, pieces, unpackLost } from './pack.ts'
 import { Codec, LOOSE, blocksIn, idsOf, sizeLine, type Lost, type LostCell } from './codec.ts'
 import { MAX_LINES, OWN_LINES, TOP, isBlockId, isLineId, isBeside, isRuns, both, overlap, lineId, readLines, splitId, Lines, Axis, type AxisName, type Block, type Off, type LineId, type LineRun, type LinesJSON } from './lines.ts'
@@ -234,7 +234,7 @@ export function validOp(x: unknown): x is Op {
     case 'set': return str(o.k) && (o.n === undefined || str(o.n)) && maySet(o.n === DOC_NODE ? undefined : o.n, o.k, o.v)
     case 'cell': return str(o.sh) && str(o.col) && rids && list(o.v, o.rids.length)
     case 'ovr': case 'cvc': return str(o.sh) && keys && list(o.v, o.keys.length) && list(o.m, o.keys.length)
-      && o.v.every((c) => c === null || (typeof c === 'object' && !Array.isArray(c)))
+      && o.v.every((c) => c === null || isCell(c))
     case 'cvz': return str(o.sh) && keys && list(o.v, o.keys.length) && o.v.every((w) => w === null || typeof w === 'number')
     case 'lin': return str(o.sh) && (o.ax === 'row' || o.ax === 'col') && isBlockId(o.id) && Number.isSafeInteger(o.n) && o.n > 0 && o.n <= MAX_LINES[o.ax as AxisName]
       && (o.after === TOP || isLineId(o.after)) && (o.beside === undefined || isBeside(o.beside))
@@ -243,7 +243,7 @@ export function validOp(x: unknown): x is Op {
     case 'lst': return str(o.sh) && (o.ax === 'row' || o.ax === 'col') && (o.dead === 0 || o.dead === 1) && list(o.ids) && o.ids.every((r) => list(r)) && !overlap(o.ids as unknown[][])
       && o.ids.every((x) => Array.isArray(x) && isLineId(x[0]) && Number.isSafeInteger(x[1]) && (x as number[])[1] > 0 && (x as number[])[1] <= MAX_LINES[o.ax as AxisName] && (typeof x[0] !== 'number' || (x[0] as number) + (x as number[])[1] <= OWN_LINES[o.ax as AxisName]))
       && (o.vals === undefined || (list(o.vals) && (o.vals as unknown[]).every((e) => Array.isArray(e) && e.length === 2 && isStamp(e[0], o.l)
-        && !!e[1] && typeof e[1] === 'object' && Object.entries(e[1] as object).every(([k, v]) => isCvKey(k) && (k[0] === 'w' || k[0] === 'h' ? typeof v === 'number' : !!v && typeof v === 'object')))))
+        && !!e[1] && typeof e[1] === 'object' && Object.entries(e[1] as object).every(([k, v]) => isCvKey(k) && (k[0] === 'w' || k[0] === 'h' ? typeof v === 'number' : isCell(v))))))
     case 'hid': return str(o.sh) && (o.ax === 'row' || o.ax === 'col') && [o.hide ?? [], o.show ?? []].every((l) => isRuns(l) && l.length <= HID_RUNS && !overlap(l))
     case 'rins': return str(o.sh) && rids && list(o.ord, o.rids.length) && o.ord.every(str)
       && (o.vals === undefined || (!!o.vals && typeof o.vals === 'object' && Object.values(o.vals).every((v) => list(v, o.rids.length))))
@@ -4333,13 +4333,15 @@ export class DashSync {
       if (s.kind !== 'table') continue
       for (const k in s.cells ?? {}) { const c = s.cells![k], i = k.indexOf(':'); if (c && typeof c === 'object') { const x = cell(rowNode(s.id, Number(k.slice(i + 1))), oKey(k.slice(0, i)), s.id, c); if (x !== c) s.cells![k] = x as CellOverride } }
     }
-    for (const [k, d] of Object.entries(doc.names ?? {})) {
+    const names = { ...doc.names }, had = doc.names
+    for (const [k, d] of Object.entries(had ?? {})) {
       const key = `names.${k}`, known = this.lost[DOC_NODE]?.[key], mine = wrote?.has(`${DOC_NODE} ${key}`) ?? false
       if (!d || typeof d !== 'object' || !(mine ? past(d.ref, '') : says(d.ref) || known !== undefined)) continue
       const e = known ?? a.encName(d), x = b.decName(e)
-      if (!same(x.v, d)) doc.names = { ...doc.names, [k]: x.v as NonNullable<DashDoc['names']>[string] }
+      if (!same(x.v, d)) names[k] = x.v as NonNullable<DashDoc['names']>[string]
       this.note(DOC_NODE, key, x.lost ? e : undefined)
     }
+    if (had && Object.keys(names).some((k) => names[k] !== had[k])) doc.names = names
     if (doc.names && this.lost[DOC_NODE] && !Object.keys(this.lost[DOC_NODE]).length) delete this.lost[DOC_NODE]
   }
   /** `strays` of the document as it was opened */
@@ -4974,6 +4976,7 @@ export class DashSync {
   /** Work out again what a delete cut short, from the identities. */
   private recut(doc: DashDoc, on?: ReadonlySet<string>): void {
     const cx = this.cx(), by = new Map(doc.sheets.map((s) => [s.id, s]))
+    let own = false
     for (const [node, keys] of Object.entries(this.lost)) for (const key in keys) {
       const lost = keys[key], kind = this.kindOf(node, key), self = this.self(node)
       if (on && kind === 'cell' && !about(lost, self, on) && !isLoose(lost)) continue // (it is of other sheets than those that changed)
@@ -4982,7 +4985,8 @@ export class DashSync {
         const name = key.slice('names.'.length)
         if (!doc.names || !(name in doc.names)) continue
         const d = cx.decName(lost)
-        doc.names = { ...doc.names, [name]: d.v as NonNullable<DashDoc['names']>[string] }
+        if (!own) { doc.names = { ...doc.names }; own = true } // (once: there may be thousands)
+        doc.names[name] = d.v as NonNullable<DashDoc['names']>[string]
         left = d.lost ? lost : undefined
       } else if (kind === 'prop') {
         const s = by.get(self) as unknown as Record<string, unknown> | undefined

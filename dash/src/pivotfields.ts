@@ -47,7 +47,7 @@ import {
 } from './pivot.ts'
 import { distinctValues, matchKey, BLANK_KEY } from './filter.ts'
 import { readCell } from './store.ts'
-import { listLabel, TYPE_LABEL } from './format.ts'
+import { listLabel, typeLabel } from './format.ts'
 import { t } from './i18n.ts'
 
 // --- the operations ---------------------------------------------------------
@@ -499,7 +499,7 @@ export function buildPivotFields(o: PivotFieldsHost): void {
     box.disabled = ro
     box.addEventListener('change', () => commit(toggleField(spec, c.id, c)))
     const name = el('span', 'dpf-field-name', c.name)
-    const kind = el('span', 'dpf-field-type', t(TYPE_LABEL[c.type]))
+    const kind = el('span', 'dpf-field-type', t(typeLabel({ type: c.type })))
     item.append(box, name, kind)
     if (used.length) {
       item.title = used.map(areaLabel).join(' · ')

@@ -34,7 +34,7 @@
 import './panels.css'
 import { t, intlLocale } from './i18n.ts'
 import { lsJson, lsSet } from '../../kernel/src/storage.ts'
-import { TYPE_LABEL, AGG_WORD, formatValue } from './format.ts'
+import { TYPE_LABEL, typeLabel, AGG_WORD, formatValue } from './format.ts'
 import { buildProtectionSection, mountProtection } from './protectui.ts'
 import { buildCellProps, buildNumberFormat, type CellRange, type PanelKit } from './cellprops.ts'
 import { openCellHistory } from './cellhistoryui.ts'
@@ -505,7 +505,7 @@ export function mountPanels(host: PanelsHost): Panels {
     const cell = sheet.cells?.[cursorKey]
     readonlyRow(right, t('Selection'),
       describeOverrideSelection(keys, `${col.name} ${grid.sel.cursor.row + 1}`))
-    readonlyRow(right, t('Type'), t(TYPE_LABEL[col.type]))
+    readonlyRow(right, t('Type'), t(typeLabel({ type: col.type })))
 
     const own = typeof cell?.format === 'string' && cell.format ? cell.format : undefined
     const colFmt = typeof col.format === 'string' && col.format ? col.format : undefined
