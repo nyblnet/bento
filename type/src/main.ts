@@ -1428,7 +1428,7 @@ dirty = false; touched = false; paintTitle();
   get pages() { return metrics.pages; },
   // PLATFORM §7: the AI round-trip surface. `loadDoc` is the scripted twin of
   // About's "Replace from JSON…", and `serialize` is what a tool reads back.
-  serialize: () => JSON.stringify(store.doc),
+  serialize: () => { stampNow(); return JSON.stringify(store.doc); },
   loadDoc: (json: string) => {
     if (store.locked) return false;      // the same rule as Replace from JSON
     const parsed = parseDoc(json);

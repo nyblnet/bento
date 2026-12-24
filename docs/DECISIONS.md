@@ -23418,6 +23418,12 @@ edits made since the file was opened, with everything that had been written and 
   are, and such a one is older than the delete too, so it does not bring the node back. Newer ones stay: they are needed.
 - **A late edit is emptied, not left out and not renumbered** (`withoutGone`). Peers take an author's edits in unbroken order, and
   other tabs and saved copies already count them. It is the same frame and the same kinds of edit as before.
+- **Only with proof.** Something is emptied when this copy knows the delete, the value or the insert that is newer. "It is not here" is
+  no proof, and the author of an edit that was emptied by mistake never sends it again. The first version took it for one, and lost:
+  an edit that was waiting for another; an item in a slide that somebody else deleted and brought back.
+- **An insert goes out with the text it started from,** not the present one. Letters are named by the text they were first counted from,
+  so whoever types before the later edits have come would count from another text than everybody else, and one side be lost. Nor does an insert get larger: the frame limit knew the small one.
+- **An edit that brings a blank letter says that it is deleted.** The delete may be known from a snapshot only.
 - **Not a snapshot in place of the edits:** a document too large for one frame would then get nothing across.
 - **A file whose sharing was stopped keeps its state, brought up to date.** One without a state still gets none.
 - **What stays.** That something was deleted, when, and by which random id. A 32-bit hash of the text that a paragraph's letters were
@@ -23426,5 +23432,6 @@ edits made since the file was opened, with everything that had been written and 
   keeps in the document (spaces, type) is content, and has its own way to be cleared. Slides 1.3.2 goes on sending and saving it all.
 - **Not yet: pictures.** One whose element was deleted stays in the document's list of pictures.
 
-Held to the engine before it by random lives of two to four copies, some of them on slides 1.3.2: the documents were equal. Guarded by
-`scripts/test-deleted-content.ts`, `scripts/test-deleted-content-browser.mjs` and `scripts/test-sync-equiv.ts`.
+The saved state was held to the engine before it by random lives, some copies on slides 1.3.2: equal documents after every step. Late
+edits cannot be, as the two show different text on the way, and leaving those lives out hid the faults above. `test-letters.ts` follows
+every letter instead, and leaves nothing out. Guarded by `scripts/test-letters.ts`, `scripts/test-deleted-content.ts`, `scripts/test-deleted-content-browser.mjs` and `scripts/test-sync-equiv.ts`.

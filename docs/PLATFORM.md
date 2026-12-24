@@ -130,7 +130,8 @@ kernel's engine or one of its own:
   and no last values of what is gone, unless they are newer than the delete.
 - An edit that is sent later than it was made (going live, coming back, answering a tab) goes
   out without what is gone since. It keeps its number, author and time: never leave one out,
-  or peers wait for it for good. An edit that has nothing left to say becomes the stand-in.
+  or peers wait for it for good. Empty it only with
+  proof (a delete, a value or an insert that is newer), never because something is not here.
 - Bring the state up to date in the same step as the save, never on a timer alone, and also
   in a file whose sharing was stopped.
 - What cannot be taken back is what was sent or saved before. A file is cleaned when a

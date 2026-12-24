@@ -133,6 +133,60 @@ console.log('\nedits that go out later than they were made')
   const late = st.withoutGone(d, log); join.apply(n, copy(late))
   ok(!/G|O|N|E|two/.test(JSON.stringify(late).replace(/"[^"]*":/g, '')) && JSON.stringify(n) === JSON.stringify(d), 'nor of a paragraph that was written in and deleted')
 }
+// Only with proof. What is not here is not gone: each of these lost somebody's work once.
+{
+  const arrives = (from: Copy, log: any[], start: any) => { const j = new Copy('j', start); j.st.apply(j.doc, copy(from.st.withoutGone(from.doc, log))); return j }
+  {
+    // an item in a slide that somebody else deleted and brought back
+    const a = new Copy('a', deck()), b = new Copy('b', deck()), log: any[] = [], theirs: any[] = [], undo = (c: Copy, l: any[]) => { const s2 = copy(c.doc.slides[1]); l.push(...c.edit((d) => { d.slides.pop() })); l.push(...c.edit((d) => { d.slides.push(s2) })) }
+    log.push(...a.edit((d) => { d.slides[1].elements.push(S.item('e9', 'kept')) })); undo(a, log)
+    for (let i = 0; i < 9; i++) theirs.push(...b.edit((d) => { d.title = `t${i}` })); undo(b, theirs)
+    a.st.apply(a.doc, copy(theirs)); log.push(...theirs)
+    ok(JSON.stringify(a.doc).includes('kept') && JSON.stringify(arrives(a, log, deck()).doc) === JSON.stringify(a.doc), 'an item in a slide that somebody else deleted and brought back arrives')
+  }
+  {
+    // the second of somebody's edits is here, the first is not yet
+    const b = new Copy('b', deck()), two = (b.edit((d) => { d.title = 'x' }), b.edit((d) => { d.slides[0].elements.push(S.item('n', 'kept')) })), a = new Copy('a', deck())
+    a.st.apply(a.doc, copy(two))
+    ok(JSON.stringify(a.st.withoutGone(a.doc, two)) === JSON.stringify(two), 'an edit that waits for the one before it goes on as it is')
+    // text begun anew and written in, for an item that was deleted here before that
+    const c = new Copy('c', deck()), here = new Copy('d', deck()), t: any[] = []; here.edit((d) => { d.slides[0].elements.pop() })
+    for (let i = 0; i < 5; i++) t.push(...c.edit((d) => { d.title = `t${i}` }))
+    t.push(...c.edit((d) => { delete d.slides[0].elements[0].html })); t.push(...c.edit(type('anew'))); t.push(...c.edit(type('anew, kept')))
+    here.st.apply(here.doc, copy(t)); const on = here.st.withoutGone(here.doc, t)
+    ok(t.at(-1).op === 'txt' && JSON.stringify(on.slice(-2)) === JSON.stringify(t.slice(-2)), 'and so does what was written later than the delete that is known here')
+  }
+  {
+    // a joiner types between an insert and the edits to its text
+    const a = new Copy('a', deck()), log = a.edit((d) => { d.slides[0].elements.push(S.item('n', 'Hello')) }); log.push(...a.edit((d) => { d.slides[0].elements[1].html = 'Hello brave world' }))
+    const late = a.st.withoutGone(a.doc, log), j = new Copy('j', deck()); j.st.apply(j.doc, copy(late.slice(0, 1)))
+    const typed = j.edit((d) => { d.slides[0].elements[1].html += ' JOINER' }); j.st.apply(j.doc, copy(late.slice(1))); a.st.apply(a.doc, copy(typed))
+    const all = j.doc.slides[0].elements[1].html
+    ok(/brave world/.test(all) && /JOINER/.test(all) && JSON.stringify(j.doc) === JSON.stringify(a.doc), `whoever types before the rest has come loses nobody's words (“${all}”)`)
+  }
+  {
+    // the frame limit knew the insert when it was small
+    const a = new Copy('a', deck()), log = a.edit((d) => { d.slides.push({ ...S.group!('s3'), elements: [S.item('p', 'short'), S.item('q', 'short')] }) })
+    log.push(...a.edit((d) => { d.slides[2].notes = 'n'.repeat(5000); d.slides[2].elements[0].html = 'x'.repeat(9000); d.slides[2].elements[1].html = 'y'.repeat(9000) }))
+    const big = Math.max(...a.st.withoutGone(a.doc, log).map((o: any, i: number) => JSON.stringify(o).length - JSON.stringify(log[i]).length))
+    ok(big <= 64 && JSON.stringify(arrives(a, log, deck()).doc) === JSON.stringify(a.doc), `no edit gets larger than it was made (${big} characters at most)`)
+  }
+  {
+    // the delete of a child comes in a later frame: until then an app draws what is there
+    const a = new Copy('a', deck()), log = a.edit((d) => { d.slides.push({ ...S.group!('s3'), elements: [S.item('p', 'GONE'), S.item('q', 'stays')] }) }); log.push(...a.edit((d) => { d.slides[2].elements.shift() }))
+    const [p] = a.st.withoutGone(a.doc, log)[0].node.elements
+    ok(p.type === 'text' && p.html === '', `a child that is gone keeps its kind and its fields, empty (${JSON.stringify(p)})`)
+  }
+}
+{
+  // comments: one deleted, one resolved, and where they are anchored
+  const a = new Copy('a', deck()), log: any[] = [], c = (id: string, text: string, more = {}) => ({ id, elementId: 't', x: 1, y: 2, author: 'Ann', text, at: '2026', ...more })
+  const edit = (f: (d: any) => void) => log.push(...a.edit(f))
+  edit((d) => { d.slides[0].comments = [c('1', 'GONEcomment', { author: 'GONEauthor', elementId: 'GONEanchor', replies: [{ id: 'r', author: 'GONEauthor', text: 'GONEreply', at: '' }] }), c('2', 'open')] })
+  edit((d) => { d.slides[0].comments = [c('2', 'open', { resolved: true })] })
+  const j = new Copy('j', deck()), late = a.st.withoutGone(a.doc, log); j.st.apply(j.doc, copy(late))
+  ok(holds(a.state) === 'nothing' && !/GONE/.test(JSON.stringify(late)) && JSON.stringify(j.doc.slides[0].comments) === JSON.stringify([c('2', 'open', { resolved: true })]), 'a deleted comment leaves nothing: no text, reply, name or anchor. A resolved one is there, resolved')
+}
 {
   // a delete that was undone: the first insert says nothing, the second all of it
   const a = new Copy('a', deck()), log: any[] = []; const full = copy(a.doc.slides[1]); full.notes = 'back again'

@@ -586,6 +586,16 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-deleted-content.ts
 
+    - name: What became of every letter that was typed
+      # Random lives of several copies: all equal in the end, no deleted letter back,
+      # none lost by emptying an edit that goes out late.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-letters.ts
+
+    - name: What became of every letter that was typed, thousands of lives
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-letters.ts --long
+
     - name: Room snapshot carries no capability fields
       # Every snapshot path (relay upload, fork broadcast, re-snap, flush-time
       # fork snap) builds from one helper that strips the never-synced fields.

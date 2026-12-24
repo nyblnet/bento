@@ -2249,75 +2249,108 @@ export class SyncEngine {
    * Edits that are sent later than they were made, without what is gone since: the same
    * edits, each with its own number, author and time, so that nothing counts as missing
    * or as sent twice. What was deleted leaves its identity behind, never its content.
-   *   - An insert of a node that is gone, or was inserted again since, and a value that
-   *     was replaced since, become STAND_IN: nothing depends on them any more. The
-   *     delete itself is still sent, for a copy that has the node.
-   *   - An insert that stands carries the node's present values. Those set since follow
-   *     with their own edit. A child that is gone stays as a bare id, as its place counts.
-   *   - Deleted letters are blank, in the text an edit started from too. They keep their
-   *     places, and with them their ids, which is where other copies' edits are anchored.
+   *
+   * ONLY WITH PROOF. Something is emptied when this copy knows the delete, the value or
+   * the insert that is newer than it. "It is not here" is no proof: an edit can be waiting
+   * for one it builds on, and its author will never send it again. Such a one goes as it is.
+   *   - A value that was replaced, or whose node was deleted later, becomes STAND_IN. So
+   *     does an insert of which nothing is left. The delete itself is still sent.
+   *   - An insert keeps every node it made that still lives, also under a parent that was
+   *     deleted or inserted again since; the others keep their place, and say nothing. Its
+   *     values are no larger than they were: the frame limit knew the old ones.
+   *   - Deleted letters are blank, in the text an edit started from too, and the edit that
+   *     brings them says that they are deleted. They keep their places, and with them their
+   *     ids, which is where other copies' edits are anchored.
    */
   withoutGone(doc: BentoDoc, ops: Op[]): Op[] {
     const gone = (o: Op): Op => ({ a: o.a, s: o.s, l: o.l, op: 'del', kind: 'element', id: STAND_IN })
+    const waiting = new Set(Object.values(this.pending).flat().map((o) => `${o.a}:${o.s}`))
+    const after = (r: Reg | undefined, stamp: Reg): boolean => !!r && cmpReg(r, stamp) > 0
     const deadLetters = new Map<string, Set<string>>()
     const lettersOf = (el: string) => {
       let d = deadLetters.get(el)
       if (!d) deadLetters.set(el, d = new Set(this.txt[el]?.toks.filter((t) => t.d).map((t) => t.id)))
       return d
     }
-    /** a node as it was inserted, at its present values; null when it is not that insert's any more */
-    const present = (id: string, sent: Record<string, unknown>, o: Op): Record<string, unknown> | null => {
-      const now = this.findNode(doc, id), born = this.births[id]
-      if (!now || this.dead(id) || !born || cmpReg(born, [o.l, o.a]) !== 0) return null
-      const out: Record<string, unknown> = {}
-      for (const k of Object.keys(sent)) if (k === 'id') out.id = sent.id; else if (now[k] !== undefined) out[k] = clone(now[k])
+    /** What a text started from, its deleted letters blank. The places must come out the
+     *  same: a blank can bring an `&` and a `;` together. */
+    const started = (el: string, sd: Reg, from: string): string => {
+      const toks = tokenize(from), dead = lettersOf(el), is = (i: number) => dead.has(`s${sd[0]}.${sd[1]}.${i}`)
+      if (!toks.some((_, i) => is(i))) return from
+      for (const blank of [() => ' ', (t: string) => (t.length > 1 ? `<${'.'.repeat(t.length - 2)}>` : '.')]) {
+        const text = toks.map((t, i) => (is(i) ? blank(t) : t)).join('')
+        if (tokenize(text).length === toks.length) return text
+      }
+      return from
+    }
+    /** A text as it went out with an insert or a set, or undefined when letters are not
+     *  counted from it. Never the present one in its place: someone who has not got the edits
+     *  since, and types, would count from another text than everybody else, and one be lost. */
+    const textOf = (el: string, sent: unknown): string | undefined => {
+      const st = this.txt[el]
+      return st && isStr(sent) && st.sd[1] === contentHash(sent) ? started(el, st.sd, sent) : undefined
+    }
+    /** a value of the same kind that says nothing */
+    const silent = (v: unknown): unknown => (isStr(v) ? '' : Array.isArray(v) ? [] : isObj(v) ? {} : v)
+    const NAMES = ['id', 'type', 'kind']
+    /** a node that is gone, in its place */
+    const shell = (sent: Record<string, unknown>) => Object.fromEntries(Object.entries(sent).map(([k, v]) => [k, NAMES.includes(k) ? v : silent(v)]))
+    /** a node an insert made: as it was sent, without the values that were replaced since */
+    const present = (id: string, sent: Record<string, unknown>, stamp: Reg, now: Record<string, unknown> | undefined) => {
+      const reborn = after(this.births[id], stamp), out: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(sent)) {
+        if (k === 'id') { out.id = v; continue }
+        const text = k === this.S.text && !reborn ? textOf(id, v) : undefined
+        if (text !== undefined) { out[k] = text; continue }
+        if (!reborn && !after(this.regs[`${id} ${k}`], stamp)) { out[k] = clone(v); continue }
+        const n = now?.[k]
+        if (n !== undefined && JSON.stringify(n).length <= JSON.stringify(v).length + 32) out[k] = clone(n)
+        else out[k] = NAMES.includes(k) ? v : silent(v)
+      }
       return out
     }
     return ops.map((o): Op => {
+      if (o.s > (this.vv[o.a] ?? 0) || waiting.has(`${o.a}:${o.s}`)) return o // held, not judged yet
+      const stamp: Reg = [o.l, o.a]
       if (o.op === 'ins') {
-        const node = present(o.id, o.node as unknown as Record<string, unknown>, o)
-        if (!node) return gone(o)
-        if (o.kind === 'slide' && this.S.children !== null) {
-          setC(this.S, node as unknown as Slide, C(this.S, o.node as Slide).map((e) =>
-            (present(elKey(o.id, e.id), e as unknown as Record<string, unknown>, o) ?? { id: e.id }) as unknown as SlideElement))
-        }
+        const sent = o.node as unknown as Record<string, unknown>, now = this.findNode(doc, o.id)
+        const lives = !after(this.tombs[o.id], stamp) || (!!this.births[o.id] && !this.dead(o.id))
+        const kids = o.kind === 'slide' && this.S.children !== null ? C(this.S, o.node as Slide) : []
+        // a child is this insert's own while no other insert or delete of it is newer
+        const own = kids.map((e) => { const k = elKey(o.id, e.id); return !after(this.tombs[k], stamp) && !after(this.births[k], stamp) })
+        if ((!lives || (after(this.births[o.id], stamp) && o.kind !== 'slide')) && !own.includes(true)) return gone(o)
+        const node = lives ? present(o.id, sent, stamp, now) : shell(sent)
+        if (kids.length) setC(this.S, node as unknown as Slide, kids.map((e, i) => {
+          const was = e as unknown as Record<string, unknown>, k = elKey(o.id, e.id)
+          return (own[i] ? present(k, was, stamp, this.findNode(doc, k)) : shell(was)) as unknown as SlideElement
+        }))
+        else if (o.kind === 'slide' && this.S.children !== null) setC(this.S, node as unknown as Slide, [])
         return { ...o, node: node as unknown as typeof o.node }
       }
       if (o.op === 'set') {
-        const id = o.el ?? o.sl ?? DOC_NODE, r = this.regs[`${id} ${o.k}`], stamp: Reg = [o.l, o.a]
-        if (!r || cmpReg(r, stamp) !== 0) return r ? gone(o) : o
-        if (id !== DOC_NODE) {
-          const born = this.births[id]
-          if (born && !regNewer(stamp, born)) return gone(o)
-          if (this.dead(id)) return regNewer(stamp, this.tombs[id]) ? o : gone(o)
-        }
-        const map = id === DOC_NODE ? this.mapKey(o.k) : undefined
-        const at = (id === DOC_NODE ? doc : this.findNode(doc, id)) as unknown as Record<string, unknown> | undefined
-        if (!at) return o
-        const v = map ? (at[map[0]] as Record<string, unknown> | undefined)?.[map[1]] : at[o.k]
-        const { v: _, ...bare } = o
-        return v === undefined ? bare : { ...bare, v: clone(v) }
+        const id = o.el ?? o.sl ?? DOC_NODE
+        if (after(this.regs[`${id} ${o.k}`], stamp)) return gone(o)
+        if (id === DOC_NODE) return o
+        if (after(this.births[id], stamp) || after(this.tombs[id], stamp)) return gone(o)
+        const text = o.k === this.S.text ? textOf(id, o.v) : undefined
+        return text === undefined ? o : { ...o, v: text }
       }
       if (o.op === 'txt') {
-        const st = this.txt[o.el]
-        if (!st || cmpReg(st.sd, o.sd) !== 0) return gone(o)
-        // a delete ends the texts that began before it (withoutDeleted), also where the text
-        // is on the parent itself and the engine still has it
-        if (this.dead(o.el) && cmpReg(this.tombs[o.el], o.sd) > 0) return gone(o)
+        const st = this.txt[o.el], c = st ? cmpReg(st.sd, o.sd) : -1
+        const rr = this.regs[`${o.el} ${this.S.text}`], born = this.births[o.el]
+        if (c > 0 || (rr && setBeatsSeed(rr, o.sd)) || (born && o.sd[0] < born[0]) || (this.dead(o.el) && after(this.tombs[o.el], o.sd))) return gone(o)
+        if (c < 0) return o
         const dead = lettersOf(o.el)
-        if (!dead.size) return o
-        const out = { ...o }
+        // Its own letters that are gone, by name: with the edit that brings them goes that they
+        // are deleted. The delete may be known here from a snapshot, and not be in the log.
+        const own = [
+          ...(o.base === undefined ? [] : tokenize(o.base).map((_, i) => `s${o.sd[0]}.${o.sd[1]}.${i}`)),
+          ...(o.ins ?? []).flatMap((g) => g.toks.map((_, i) => `${o.l}.${o.a}.${i}`)),
+        ].filter((id) => dead.has(id))
+        if (!own.length) return o
+        const out: TxtOp = { ...o, del: [...new Set([...(o.del ?? []), ...own])] }
         if (o.ins) out.ins = blankLetters(o, dead)
-        if (o.base !== undefined) {
-          const toks = tokenize(o.base), left = toks.map((t, i) => (dead.has(`s${o.sd[0]}.${o.sd[1]}.${i}`) ? ' ' : t))
-          const base = left.join('')
-          // the places must come out the same; a blank can bring an `&` and a `;` together
-          if (tokenize(base).length === toks.length) out.base = base
-          else {
-            const long = toks.map((t, i) => (dead.has(`s${o.sd[0]}.${o.sd[1]}.${i}`) && t.length > 1 ? `<${'.'.repeat(t.length - 2)}>` : left[i])).join('')
-            if (tokenize(long).length === toks.length) out.base = long
-          }
-        }
+        if (o.base !== undefined) out.base = started(o.el, o.sd, o.base)
         return out
       }
       return o
