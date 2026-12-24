@@ -70,8 +70,8 @@ function talk(): TalkDoc {
   return doc
 }
 
-const viewStub = (log: string[]): ViewActions => ({
-  host: { save: () => log.push('save'), saveCopy: (k) => log.push('copy:' + k), liveState: () => 'off', startLive: () => log.push('live'), canInvite: () => false, about: () => log.push('about') },
+const viewStub = (log: string[], reach = 'alone'): ViewActions => ({
+  host: { save: () => log.push('save'), saveCopy: (k) => log.push('copy:' + k), liveState: () => 'off', startLive: () => log.push('live'), canInvite: () => false, reach: () => reach, about: () => log.push('about') },
   newChannel: () => log.push('new'), renameChannel: () => log.push('rename'), setTopic: () => log.push('topic'),
   openPins: () => log.push('pins'), pinCount: () => 0, exportMarkdown: () => log.push('export'), setName: () => log.push('name'),
   muted: () => false, toggleMute: () => log.push('mute'), search: (q) => log.push('search:' + (q ?? '')),
@@ -213,6 +213,13 @@ function emptyDocWith(name: string): TalkDoc {
   const rows = paletteEntries({ doc, query: 'person', current: GENERAL, recent: [], self: '', commands: [], messages: 5 })
   ok(rows.filter((r) => r.target.kind === 'person').length === P && reads < total * 8,
     `one keystroke reads the talk a few times, not once per person (${reads} reads of ${total} messages, ${P} people)`)
+}
+
+// ---- inviting says beforehand when it makes the talk live ------------------------------
+{
+  const label = (reach: string): string => talkCommands({ view: viewStub([], reach), step: () => {}, dark: () => false, toggleTheme: () => {}, readOnly: () => false } as never).find((c) => c.id === 'copy-invite')!.label()
+  ok(label('alone') === 'Go live and save an invite copy…' && label('stopped') === label('alone'), 'a talk that is off: inviting is named as going live')
+  ok(label('shared') === 'Save an invite copy…' && label('offline') === label('shared'), 'one that is on: it is only a copy')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

@@ -62,7 +62,10 @@ export function inviteCopy(doc: TalkDoc, invite: Invite): TalkDoc | null {
   const c = doc.collab
   if (!c?.room || !c.key || !isOwner(doc)) return null
   const out = projectForCopy(clone(doc), TALK_FIELDS, 'invite', { invite })
-  if (out.collab) out.collab.on = true // live from the moment it opens
+  if (out.collab) {
+    out.collab.on = true // live from the moment it opens
+    delete out.collab.shared // and this is the sharing, if there was none before
+  }
   return out
 }
 

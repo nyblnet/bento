@@ -391,6 +391,9 @@ mark.tk-hl { padding: 0 1px; border-radius: 3px; background: rgb(247 166 0 / 0.3
 }
 .tk-replying-text { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tk-replying .tk-btn { min-height: 22px; min-width: 22px; border-color: transparent; background: none; }
+/* who can see what is written, until everyone with a copy can (view.ts paintReach) */
+.tk-reach { flex: none; margin: 0; padding: 0 20px 6px; font-size: 12.5px; line-height: 1.35; color: var(--ink-2); }
+.tk-reach[hidden], .tk-reach-thread { display: none; }
 .tk-composer {
   flex: none; display: flex; align-items: flex-end; gap: 8px;
   padding: 0 16px 14px; padding-bottom: max(14px, env(safe-area-inset-bottom));
@@ -483,7 +486,8 @@ mark.tk-hl { padding: 0 1px; border-radius: 3px; background: rgb(247 166 0 / 0.3
      composer, so "Saved" and "Invite copy saved" are still said */
   .tk-status {
     position: fixed; z-index: 70; left: 50%; bottom: 84px; transform: translateX(-50%);
-    max-width: 90vw; padding: 6px 12px; border-radius: 14px;
+    width: max-content; max-width: 90vw; padding: 6px 12px; border-radius: 14px;
+    white-space: normal; text-align: center; /* the end of a message matters too */
     background: var(--ink); color: var(--chrome); box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
   }
   .tk-status:empty { display: none; }
@@ -517,6 +521,8 @@ mark.tk-hl { padding: 0 1px; border-radius: 3px; background: rgb(247 166 0 / 0.3
   .tk-thread-close { display: none; }
   .tk-mentions { inset-inline-start: 10px; }
   .tk-pending { padding-inline: 10px; }
+  .tk-reach { padding-inline: 12px; }
+  .tk-reach-thread:not([hidden]) { display: block; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tk-side { transition: none; }
