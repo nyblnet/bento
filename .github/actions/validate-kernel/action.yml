@@ -424,6 +424,12 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-show-edits.ts
 
+    - name: an audience copy beside an editor, in one browser
+      # Older audience copies hand on what the show sent them. It must lose to every
+      # edit a person made, and blank no notes.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-show-handback.ts
+
     - name: a live show whose presenter loses the connection
       # It goes on when the connection is back; one ended meanwhile does not.
       shell: bento-step {0}

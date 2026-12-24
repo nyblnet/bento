@@ -176,7 +176,7 @@ export function watch(file: any) {
     onShowOps: (o: any) => s.applyShowOps(o), onShowSnap: (d: any, st: any) => s.applyShowSnap(d, st),
     onShowVerb: (k: any, p: any) => s.showVerb(k, p), onShowClosed: (n: any) => s.showClosed(n),
   }, { kind: 'chain', owner: c.owner, invite: c.invite, docId }))
-  return { get doc(): any { return store.doc }, tr, events, leave: () => s.removeTransport(tr) }
+  return { get doc(): any { return store.doc }, session: s, tr, events, leave: () => s.removeTransport(tr) }
 }
 /** Wait until `f` holds, or `ms` passes. */
 export async function until(f: () => boolean, ms: number): Promise<boolean> {

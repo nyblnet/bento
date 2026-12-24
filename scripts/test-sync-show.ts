@@ -16,7 +16,7 @@
 //      the live/stampInto state carries `stash` (dead-window values — deleted
 //      slides' notes) and per-character `txt` history, neither of which the
 //      projection removed. The audsnap state must be rebuilt from the projected
-//      doc alone. Asserted three ways: byte-identical to an independent adoptAt,
+//      doc alone. Asserted three ways: byte-identical to an independent adopt,
 //      empty stash, empty txt — while the LIVE state has both populated.
 //   3. THE PROJECTION IS APPLIED. An op the app maps to null never reaches the
 //      aud stream; a batch that projects to nothing sends no frame.
@@ -121,14 +121,11 @@ H('startShow: key, then live, then a fresh-adopt audsnap');
   ok(tr.snaps.length === 1, 'a first audsnap was sent');
 
   const audState = tr.snaps[0].state;
-  // (2a) byte-identical to an independent adopt of the projected doc, at the clock and
-  // by the actor the state itself names: nothing else goes into it
-  const [clock, who] = Object.values(audState.births as Record<string, [number, string]>)[0] ?? [0, (s as unknown as { actor: string }).actor];
-  const eng = new SyncState(who);
-  (eng as unknown as { adoptAt?(d: unknown, l: number): void }).adoptAt?.(projectDoc(store.doc), clock);
+  // (2a) byte-identical to an independent adopt of the projected doc
+  const eng = new SyncState((s as unknown as { actor: string }).actor);
+  (eng as unknown as { adopt(d: unknown): void }).adopt(projectDoc(store.doc));
   const independent = JSON.parse(JSON.stringify(eng.toJSON()));
   ok(JSON.stringify(audState) === JSON.stringify(independent), 'the audsnap state is byte-identical to a fresh adopt of the projected doc');
-  ok(who !== (s as unknown as { actor: string }).actor, 'and does not name the presenter\'s own actor');
   // (2b) explicitly: no stash, no txt history — the two leak channels
   ok(JSON.stringify(audState.stash ?? {}) === '{}', 'the audsnap state carries NO stash (no dead-window values)');
   ok(JSON.stringify(audState.txt ?? {}) === '{}', 'the audsnap state carries NO per-character text history');

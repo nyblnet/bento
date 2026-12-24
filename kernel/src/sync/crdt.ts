@@ -874,25 +874,54 @@ export class SyncEngine {
    * registers as it mints (own ops are "pre-applied"; apply() skips them).
    */
   /**
-   * Adopt `doc` as if all of it had been assigned just now, at clock `l`: every node,
-   * its place and every synced document field get that one stamp. A copy that already
-   * has a node takes this version of it; after a plain adopt (no stamps) it keeps its
-   * own. For a live show's snapshot, whose readers hold a handout of any age.
+   * What changed between two views of the document, as edits for a reader of it (a live
+   * show's audience), not for this room: `mark` names them, and all are at clock 0.
+   *
+   * So they lose to every edit a person made, whoever hands them on. Among themselves
+   * the later `mark` wins; each must sort below any real actor and text seed. Text goes
+   * whole, and places are this room's own order keys, for every node of a list that
+   * changed: the reader's may be from another day.
    */
-  adoptAt(doc: BentoDoc, l: number, gone?: SyncEngine) {
-    const r = (): Reg => [l, this.actor]
-    this.lamport = l
-    this.adopt(doc)
-    // what `gone`, the engine before this one, told of and `doc` no longer has
-    for (const id of gone ? [...Object.keys(gone.pos), ...Object.keys(gone.tombs)] : []) if (!this.pos[id]) this.tombs[id] = r()
-    for (const [id, e] of Object.entries(this.pos)) { e.r = r(); this.births[id] = r() }
-    // the ones `doc` lacks too, so that a reader drops its old value
-    for (const key of this.docKeys(doc, Object.keys(this.S.classes ?? {}))) this.regs[`${DOC_NODE} ${key}`] = r()
+  editsFor(before: BentoDoc, after: BentoDoc, mark: string): Op[] {
+    const ops: Op[] = [], same = (x: unknown, y: unknown) => x === y || JSON.stringify(x) === JSON.stringify(y)
+    const add = (o: Record<string, unknown>) => ops.push({ a: mark, s: ops.length + 1, l: 0, ...o } as unknown as Op)
+    const fields = (x: object, y: object, at: Record<string, unknown>, skip: (k: string) => boolean) => {
+      const was = x as Record<string, unknown>, now = y as Record<string, unknown>
+      for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) if (k !== 'id' && !skip(k) && !same(was[k], now[k])) add({ op: 'set', ...at, k, v: now[k] })
+    }
+    fields(before, after, {}, (k) => k === this.S.parents || !this.outboundDocKey(k) || this.S.maps.has(k))
+    for (const m of this.S.maps) {
+      const was = ((before as unknown as Record<string, object>)[m] ?? {}) as Record<string, unknown>, now = ((after as unknown as Record<string, object>)[m] ?? {}) as Record<string, unknown>
+      for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) if (!same(was[k], now[k])) add({ op: 'set', k: `${m}.${k}`, v: now[k] })
+    }
+    const list = (was: string[], now: string[], kind: 'slide' | 'element', sl?: string) => {
+      const had = new Set(was), has = new Set(now)
+      if (now.some((id) => !had.has(id)) || !same(was.filter((id) => has.has(id)), now))
+        for (const id of now) if (this.pos[id]) add({ op: 'ord', kind, id, ord: this.pos[id].o, ...(sl ? { sl } : {}) })
+    }
+    const old = new Map(P(this.S, before).map((s) => [s.id, s])), now = new Set(P(this.S, after).map((s) => s.id))
+    const kids = (s: Slide) => C(this.S, s).map((e) => elKey(s.id, e.id))
+    for (const [id, s] of old) if (!now.has(id)) add({ op: 'del', kind: 'slide', id, cas: kids(s) })
+    for (const s of P(this.S, after)) {
+      const was = old.get(s.id)
+      if (!was) { add({ op: 'ins', kind: 'slide', id: s.id, ord: this.pos[s.id]?.o ?? 'V', node: s }); list([], kids(s), 'element', s.id); continue }
+      fields(was, s, { sl: s.id }, (k) => k === this.S.children)
+      const els = new Map(C(this.S, was).map((e) => [e.id, e])), here = new Set(C(this.S, s).map((e) => e.id))
+      for (const id of els.keys()) if (!here.has(id)) add({ op: 'del', kind: 'element', id: elKey(s.id, id) })
+      for (const e of C(this.S, s)) {
+        const x = els.get(e.id), id = elKey(s.id, e.id)
+        if (x) fields(x, e, { sl: s.id, el: id }, () => false)
+        else add({ op: 'ins', kind: 'element', id, sl: s.id, ord: this.pos[id]?.o ?? 'V', node: e })
+      }
+      list(kids(was), kids(s), 'element', s.id)
+    }
+    list([...old.keys()], P(this.S, after).map((s) => s.id), 'slide')
+    return ops
   }
 
-  /** The register keys of `doc`'s synced document fields, and of `more` ones. */
-  private docKeys(doc: BentoDoc, more: string[] = []): string[] {
-    return [...new Set([...Object.keys(doc), ...more])].flatMap((k) => (k === this.S.parents || !this.outboundDocKey(k) ? []
+  /** The register keys of `doc`'s synced document fields. */
+  private docKeys(doc: BentoDoc): string[] {
+    return Object.keys(doc).flatMap((k) => (k === this.S.parents || !this.outboundDocKey(k) ? []
       : this.S.maps.has(k) ? Object.keys((doc as unknown as Record<string, object>)[k] ?? {}).map((ak) => `${k}.${ak}`) : [k]))
   }
 
@@ -900,9 +929,10 @@ export class SyncEngine {
    *  no edits of its own. A refused snapshot changes nothing. */
   takeSnapshot(doc: BentoDoc, rdoc: BentoDoc, rstate: SyncStateJSON): ApplyResult {
     const was = P(this.S, doc).splice(0)
-    // slides up to 1.3.2 sends no stamps: its document fields count as the oldest there are
+    // it has no stamps: its document fields count as the oldest there are, and so does
+    // the lack of one that is held here
     if (isObj(rdoc) && isObj(rstate.regs) && !Object.keys(rstate.regs).some((k) => k.startsWith(`${DOC_NODE} `)))
-      rstate = { ...rstate, regs: { ...rstate.regs, ...Object.fromEntries(this.docKeys(rdoc).map((k) => [`${DOC_NODE} ${k}`, [0, ''] as Reg])) } }
+      rstate = { ...rstate, regs: { ...rstate.regs, ...Object.fromEntries([...this.docKeys(doc).filter((k) => !this.mapKey(k)), ...this.docKeys(rdoc)].map((k) => [`${DOC_NODE} ${k}`, [0, ''] as Reg])) } }
     const res = this.mergeSnapshot(doc, rdoc, rstate)
     if (!P(this.S, doc).length) { P(this.S, doc).push(...was); res.changed = false }
     return res

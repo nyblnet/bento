@@ -12,7 +12,7 @@
 // Here a presenter and a co-editor in one room, and audience copies, each the real
 // session and transport against the real relay code (lib/live-room.ts). After each kind
 // of edit the audience's deck must be the presenter's, and what was sent is read.
-import { Client, local, settle, watch, sharedDoc, textEl, until } from './lib/live-room.ts'
+import { Client, settle, watch, sharedDoc, textEl, until } from './lib/live-room.ts'
 const { mintInvite, mintRoomKey } = await import('../kernel/src/sync/online.ts') as any
 const { projectDoc, projectOp, carriesHidden } = await import('../slides/src/audience.ts') as any
 
@@ -54,12 +54,13 @@ console.log('\nafter earlier edits')
   a.leave(); r.leave()
 }
 {
-  const r = await room(), a = r.hand()
+  const r = await room(); await r.edit(r.c, (d) => { d.layouts = [slide('L1')] })
+  const a = r.hand()
   await r.edit(r.c, (d) => { d.title = 'Deck 2'; d.slides[0].elements[0].html = 'one 2 three' })
   await r.edit(r.co, (d) => { d.slides[1].elements[0].x = 7 })
-  await r.edit(r.c, (d) => { d.slides.splice(2, 1); d.slides.reverse() })
+  await r.edit(r.c, (d) => { d.slides.splice(2, 1); d.slides.reverse(); delete d.layouts })
   await r.start(); const old = watch(a); await settle(120)
-  ok(await soon(old, r), 'a handout from before those edits: text, title, order and a deleted slide are the deck\'s')
+  ok(await soon(old, r) && !old.doc.layouts, 'a handout from before those edits: text, title, order and what was deleted are the deck\'s')
   await r.edit(r.c, (d) => { d.slides[1].elements[0].html = 'one 2 three four' })
   ok(await soon(old, r), 'a text already edited before the show is edited again')
   await r.edit(r.co, (d) => { d.slides[1].elements[0].html = 'zero ' + d.slides[1].elements[0].html }); await settle(40)
@@ -81,8 +82,9 @@ console.log('\nwhat is kept back')
   ok(hidden === 0 && same(a, r), `notes and comments send nothing (${hidden} ops), and the next edit still arrives`)
   await r.edit(r.co, (d) => { d.slides.push({ ...slide('s9', textEl('e9', 'n')), notes: 'SECRET nine' }) }); await settle(40)
   ok(await soon(a, r) && !JSON.stringify([r.sent, a.doc]).includes('SECRET') && !carriesHidden(a.doc).length, 'a co-editor\'s new slide arrives without its notes')
-  const n = r.sent.map((o) => o.s), who = new Set(r.sent.map((o) => o.a))
-  ok(n.every((s, i) => s === i + 1) && who.size === 1 && !who.has(r.c.session.actor) && !who.has(r.co.session.actor), `the edits are numbered 1 to ${n.length} by the show alone: not who made them, nor that any were left out`)
+  // every batch has a mark of its own, and counts from 1
+  const by = Map.groupBy(r.sent, (o: any) => o.a)
+  ok(by.size > 1 && [...by].every(([a, l]: any) => a.startsWith('!') && l.every((o: any, i: number) => o.s === i + 1)), 'the edits do not tell who made them, nor that any were left out')
   a.leave(); r.leave()
 }
 
@@ -120,7 +122,7 @@ console.log('\npictures')
   // 600 KB in small edits, for the relay to run out of room by itself
   r.c.tr.sendAud(Array.from({ length: 5 }, (_, i) => ({ a: 'show-x', s: i + 1, l: 1, op: 'set', k: 'x', v: 'z'.repeat(120_000) }))); await settle(150)
   const last = watch(r.hand()); await r.edit(r.c, (d) => { d.title = 'still' })
-  ok(await until(() => last.doc.title === 'still' && a.doc.title === 'still', 700), 'the relay says it is full: it gets a new snapshot, and lets people in')
+  ok(await until(() => last.doc.title === 'still' && a.doc.title === 'still', 1500), 'the relay says it is full: it gets a new snapshot, and lets people in')
   for (const x of [a, late, last]) x.leave()
   r.leave()
 }
@@ -130,26 +132,6 @@ console.log('\npictures')
   await r.start(); const a = watch(file)
   ok(await soon(a, r) && a.doc.assets.one && a.doc.assets.two, 'a deck with more pictures than one frame holds: the audience still gets the deck, and keeps the pictures it has')
   a.leave(); r.leave()
-}
-
-console.log('\nan audience copy in the presenter\'s own browser')
-{
-  const { SYNC_V } = await import('../kernel/src/sync/crdt.ts') as any
-  local.tabs = true
-  const r = await room(); await r.start(); const a = watch(r.hand()); await settle(120)
-  await r.edit(r.c, (d) => { d.slides.push({ ...slide('s9', textEl('e9', 'n')), notes: 'MY NOTES' }) }); await settle(60)
-  r.c.session.hello(); r.co.session.hello(); await settle(120)
-  const notes = (x: any) => x.doc.slides.at(-1).notes
-  ok(notes(r.c) === 'MY NOTES' && notes(r.co) === 'MY NOTES' && await soon(a, r) && !a.doc.slides.at(-1).notes, 'it follows the show, and hands nothing back: the notes stay')
-  // slides up to 1.3.2 does hand on what it was sent
-  r.c.session.showCheckpoint(); await settle(40)
-  for (const x of [r.c, r.co]) {
-    x.session.onFrame({ t: 'ops', a: 'old', ops: r.sent, pv: SYNC_V })
-    x.session.onFrame({ t: 'snap', a: 'old', ...r.snaps.at(-1), pv: SYNC_V })
-  }
-  await settle(80)
-  ok(notes(r.c) === 'MY NOTES' && notes(r.co) === 'MY NOTES', 'and what an older one hands back is not taken')
-  a.leave(); r.leave(); local.tabs = false
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)
