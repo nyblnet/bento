@@ -268,6 +268,11 @@ export type ShowEvent =
   | { t: 'closed'; code: number }
   | { t: 'checkpoint' }
   | { t: 'count'; n: number }
+  /** presenter: the connection was lost and nothing reaches the audience (`on` false),
+   *  or the show goes on after `away` ms */
+  | { t: 'link'; on: boolean; away: number }
+  /** presenter: away too long, the show is over */
+  | { t: 'over' }
 
 /** The presenter's control surface, live only while a show is on. Every call
  *  is a no-op before the socket is proven — startShow awaits that first. */
@@ -385,6 +390,9 @@ const OFFLOAD_READY_WAIT_MS = 10_000
  *  one new attempt, and 15 s for it to connect, replay the room and be proven. The
  *  presenter sees that it is connecting, and can cancel. */
 const SHOW_READY_WAIT_MS = 45_000
+/** A presenter back after longer than this does not go live again unasked: a computer
+ *  that slept through the talk would take the audience from whoever presents now. */
+const SHOW_AWAY_MAX_MS = 10 * 60_000
 /** One upload's ceiling before it is aborted (see offloadPass). */
 const OFFLOAD_PUT_TIMEOUT_MS = 120_000
 type BlobCredsT = { base: string; room: string; tok: string; rawKey: Uint8Array }
@@ -1402,6 +1410,7 @@ export class SyncSession {
   /** What the audience has been sent: the projected document as it was, and the engine
    *  that makes its edits. Not the room's engine: see projectToAudience. */
   private showSent: { doc: SyncDoc; engine: SyncEngine } | null = null
+  private showClock = 0
 
   /** Send the audience the whole projected document, and start its edits from there.
    *  The state is built ONLY from that document, so it carries no stash and no text
@@ -1409,7 +1418,8 @@ export class SyncSession {
    *  whatever the audience has from an earlier snapshot, show or handout. */
   private sendShowSnap(tr: Transport | undefined, cfg: ShowConfig) {
     const { doc } = cfg.snapshot(), engine = new this.host.engine(tabActor())
-    engine.adoptAt(doc as never, Math.max(Date.now(), (this.showSent?.engine.lamport ?? 0) + 1))
+    this.showClock = Math.max(Date.now(), this.showClock + 1, (this.showSent?.engine.lamport ?? 0) + 1)
+    engine.adoptAt(doc as never, this.showClock)
     this.showSent = { doc, engine }
     return tr?.sendAudSnap?.(doc, JSON.parse(JSON.stringify(engine.toJSON())) as SyncStateJSON)
   }
@@ -1440,13 +1450,14 @@ export class SyncSession {
       if (await Promise.race([p, cancelled]) === false) throw new ShowStartError('no-connection')
     }
     const still = () => { if (this.cancelStart !== cancel) throw new ShowStartError('cancelled') }
-    let timer: ReturnType<typeof setTimeout> | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined, drops = 0
     try {
       await step(tr.setShowKey(cfg.showKey)); still()
       await step(Promise.race([
         tr.showReady ? tr.showReady() : tr.writeReady?.(),
         new Promise<boolean>((r) => { timer = setTimeout(() => r(false), this.showReadyWaitMs) }),
       ])); still()
+      drops = this.showDrops
       await step(tr.sendVerb?.('live')); still()
       this.showCfg = cfg // from here on an edit is newer than the snapshot
       await step(this.sendShowSnap(tr, cfg)); still()
@@ -1455,10 +1466,58 @@ export class SyncSession {
       else await this.showEnding // the caller may close the connection next
       throw err
     } finally { clearTimeout(timer) }
-    this.show = {
-      nav: (p) => { void this.showTransport()?.sendVerb?.('nav', p) },
-      black: (p) => { void this.showTransport()?.sendVerb?.('black', p) },
-      laser: (p) => { void this.showTransport()?.sendVerb?.('laser', p) },
+    this.showNow = {}
+    const say = (kind: 'nav' | 'black' | 'laser') => (p: unknown) => {
+      if (kind !== 'laser') this.showNow[kind] = p
+      if (this.showSent) void this.showTransport()?.sendVerb?.(kind, p)
+    }
+    this.show = { nav: say('nav'), black: say('black'), laser: say('laser') }
+    if (drops !== this.showDrops) this.showLost() // while the last frame left
+  }
+
+  /** where the presenter is and whether the screen is black: said again on coming back */
+  private showNow: { nav?: unknown; black?: unknown } = {}
+  /** counts connections lost */
+  private showDrops = 0
+  private showReturning: ShowVerbs | null = null
+  showAwayMaxMs = SHOW_AWAY_MAX_MS
+
+  /** The transport's connection is gone. A show that is on goes on when it is back:
+   *  the relay ends one whose presenter does not say `live` again. */
+  showLost() {
+    this.showDrops++
+    const tr = this.showTransport(), mine = this.show
+    if (!tr?.showReady || !mine || !this.showCfg || this.showReturning === mine) return
+    this.showReturning = mine
+    this.showSent = null // no edit or verb goes out until the audience has the deck again
+    this.emitShow({ t: 'link', on: false, away: 0 })
+    void this.showAgain(tr, this.showCfg, mine).finally(() => { if (this.showReturning === mine) this.showReturning = null })
+  }
+
+  private async showAgain(tr: Transport, cfg: ShowConfig, mine: ShowVerbs) {
+    const since = Date.now(), ended = () => this.show !== mine
+    for (;;) {
+      const back = await tr.showReady!()
+      if (ended()) return
+      if (!back || Date.now() - since > this.showAwayMaxMs) {
+        this.dropShow()
+        this.emitShow({ t: 'over' })
+        return
+      }
+      const drops = this.showDrops
+      const live = await tr.sendVerb?.('live')
+      if (ended()) return
+      const { nav, black } = this.showNow
+      if (live !== false && await this.sendShowSnap(tr, cfg) !== false && !ended() && drops === this.showDrops) {
+        if (this.showNow.nav === nav && nav !== undefined) void tr.sendVerb?.('nav', nav)
+        if (this.showNow.black === black && black !== undefined) void tr.sendVerb?.('black', black)
+        this.emitShow({ t: 'link', on: true, away: Date.now() - since })
+        return
+      }
+      if (ended()) return
+      this.showSent = null
+      await new Promise((r) => setTimeout(r, 500)) // lost again, or could not sign: not at once
+      if (ended()) return
     }
   }
   showReadyWaitMs = SHOW_READY_WAIT_MS

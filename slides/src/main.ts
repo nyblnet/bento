@@ -208,10 +208,18 @@ function audienceMode(doc: BentoDoc) {
   const show = startPresentation(doc, 0, exitCard, {
     broadcast: { audience: true, onShow: (fn) => session.onShow(fn) },
     onDocChange: ({ slidesEl, deck, buildSection }) => {
+      const looks = () => ({
+        ids: doc.slides.map((s) => s.id).join('\n'),
+        shared: JSON.stringify([doc.theme, doc.size, Object.keys(doc.assets ?? {})]), // what every slide is drawn with
+        slides: doc.slides.map((s) => JSON.stringify(s)),
+      })
+      let drawn = looks()
       const applyDoc = () => {
         const cur = deck.getIndices().h
         const curId = doc.slides[cur]?.id
-        if (doc.slides.length !== slidesEl.children.length) {
+        const was = drawn
+        drawn = looks()
+        if (drawn.ids !== was.ids) {
           // structural change: rebuild the section list and re-settle on the
           // same slide BY ID (an insert before it must not move the audience)
           slidesEl.replaceChildren(...doc.slides.map(buildSection))
@@ -219,14 +227,14 @@ function audienceMode(doc: BentoDoc) {
           const back = doc.slides.findIndex((sl) => sl.id === curId)
           show.goTo(back >= 0 ? back : Math.min(cur, doc.slides.length - 1))
         } else {
-          // content change: re-render the current slide in place (no fx replay —
-          // the slide is already shown; entrance fx run on slidechange only).
+          // content change: re-render each changed slide in place, shown or not (no
+          // fx replay — entrance fx run on slidechange only).
           // The CONTENTS of a fresh section, not the section itself: a
           // <section> nested inside a <section> is a vertical slide to Reveal,
           // and the next arrow would descend into it instead of advancing.
-          const section = slidesEl.children[cur] as HTMLElement | undefined
-          const slide = doc.slides[cur]
-          if (section && slide) section.replaceChildren(...buildSection(slide, cur).childNodes)
+          doc.slides.forEach((slide, i) => {
+            if (drawn.slides[i] !== was.slides[i] || drawn.shared !== was.shared) slidesEl.children[i]?.replaceChildren(...buildSection(slide, i).childNodes)
+          })
         }
       }
       unsubscribeDoc = store.on('doc', applyDoc)

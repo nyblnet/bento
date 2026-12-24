@@ -76,6 +76,10 @@ export class RoomSocket {
       this.readyState = 1
       setTimeout(() => this.onopen?.({}), 0)
       for (const t of early) this.down(t)
+      const shut = (code?: number, reason?: string) => setTimeout(() => { if (this.readyState === 1) { this.readyState = 3; RoomSocket.all.delete(this); this.onclose?.({ code, reason }) } }, 0)
+      const { server } = this, close = server.close.bind(server)
+      server.close = (code?: number, reason?: string) => { close(code, reason); shut(code, reason) }
+      if (server.closed) shut(server.closeCode, server.closeReason) // refused at the door
     })
   }
   addEventListener() { /* net.ts keeps a list of open sockets; not under test */ }
@@ -151,6 +155,7 @@ export class Client {
     this.tr = s.addTransport((docId: string, onFrame: any) => new this.Transport(c.room, c.key, docId, onFrame, {
       onSnap: (d: any, st: any) => s.applySnapshot(d, st), getSnapshot: () => s.snapshot(), onOpen: () => s.hello(),
       onReady: (seen: any) => s.onRelayReady(seen), onRefused: (code: any, ops: any, o: any) => s.refused(code, ops, o),
+      onShowCount: (n: any) => s.showCount?.(n), onLost: () => s.showLost?.(),
     }, { kind: 'direct', pub, priv }))
     return this
   }
@@ -161,6 +166,17 @@ export class Client {
   cut() { this.tr.ws?.cut?.() }
   leave() { this.session.removeTransport(this.tr) }
   body() { const { collab: _c, modified: _m, ...rest } = this.store.doc; return JSON.stringify(rest, (_k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v)) }
+}
+/** An audience copy of a live show, from the handout `file`, as online.ts joinFromDoc wires it. */
+export function watch(file: any) {
+  const store = new Store(copy(file)), s = new SyncSession(store) as any, c = file.collab, events: any[] = []
+  s.onShow((e: any) => events.push(e))
+  const tr = s.addTransport((docId: string, onFrame: any) => new OnlineTransport(c.room, c.key, docId, onFrame, {
+    onSnap() {}, getSnapshot: () => s.snapshot(), onOpen() {}, onReady: () => false,
+    onShowOps: (o: any) => s.applyShowOps(o), onShowSnap: (d: any, st: any) => s.applyShowSnap(d, st),
+    onShowVerb: (k: any, p: any) => s.showVerb(k, p), onShowClosed: (n: any) => s.showClosed(n),
+  }, { kind: 'chain', owner: c.owner, invite: c.invite, docId }))
+  return { get doc(): any { return store.doc }, tr, events, leave: () => s.removeTransport(tr) }
 }
 /** Wait until `f` holds, or `ms` passes. */
 export async function until(f: () => boolean, ms: number): Promise<boolean> {

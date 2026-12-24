@@ -12,10 +12,8 @@
 // Here a presenter and a co-editor in one room, and audience copies, each the real
 // session and transport against the real relay code (lib/live-room.ts). After each kind
 // of edit the audience's deck must be the presenter's, and what was sent is read.
-import { Client, settle, sharedDoc, textEl, until } from './lib/live-room.ts'
-const { OnlineTransport, mintInvite, mintRoomKey } = await import('../kernel/src/sync/online.ts') as any
-const { Store } = await import('../slides/src/store.ts') as any
-const { SyncSession } = await import('../slides/src/sync/session.ts') as any
+import { Client, settle, watch, sharedDoc, textEl, until } from './lib/live-room.ts'
+const { mintInvite, mintRoomKey } = await import('../kernel/src/sync/online.ts') as any
 const { projectDoc, projectOp, carriesHidden } = await import('../slides/src/audience.ts') as any
 
 let checks = 0, failures = 0
@@ -23,15 +21,6 @@ const ok = (c: unknown, m: string) => { checks++; if (!c) failures++; console.lo
 const slide = (id: string, ...elements: any[]) => ({ id, background: '#fff', transition: 'fade', notes: '', elements })
 const see = (d: any) => JSON.stringify({ t: d.title, s: d.slides.map((s: any) => [s.id, s.background, s.elements.map((e: any) => [e.id, e.x, e.html])]) })
 
-/** An audience copy, from the handout `file`, as online.ts joinFromDoc wires it. */
-function watch(file: any) {
-  const store = new Store(JSON.parse(JSON.stringify(file))), s = new SyncSession(store), c = file.collab
-  const tr = s.addTransport((docId: string, onFrame: any) => new OnlineTransport(c.room, c.key, docId, onFrame, {
-    onSnap() {}, getSnapshot: () => s.snapshot(), onOpen() {}, onReady: () => false,
-    onShowOps: (o: any) => s.applyShowOps(o), onShowSnap: (d: any, st: any) => s.applyShowSnap(d, st),
-  }, { kind: 'chain', owner: c.owner, invite: c.invite, docId }))
-  return { get doc() { return store.doc }, leave: () => s.removeTransport(tr) }
-}
 async function room() {
   const doc = await sharedDoc()
   doc.title = 'Deck'; doc.slides = [slide('s1', textEl('e1', 'one two three'), textEl('e2', 'x')), slide('s2', textEl('e3', 'y')), slide('s3')]

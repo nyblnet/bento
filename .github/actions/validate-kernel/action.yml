@@ -417,6 +417,18 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-show-start.ts
 
+    - name: what the audience of a live show holds
+      # The audience was sent the room's own ops, and took nothing more after one
+      # earlier edit or one that is kept from it. After each kind of edit its deck must
+      # be the presenter's, less the notes and comments.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-show-edits.ts
+
+    - name: a live show whose presenter loses the connection
+      # It goes on when the connection is back; one ended meanwhile does not.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-show-reconnect.ts
+
     - name: CRDT property-removal rig
       # Removing a property travels as a `set` op with `v` ABSENT, and the
       # receiving replica threw on it: JSON.stringify(undefined) is undefined,

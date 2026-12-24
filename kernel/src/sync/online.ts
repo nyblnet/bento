@@ -279,6 +279,9 @@ type RefusedEnv = {
   retryInMs?: number
 }
 
+/** How long the relay keeps a show whose presenter is gone (GRACE_MS there). */
+const SHOW_GRACE_MS = 60_000
+
 export class OnlineTransport implements Transport {
   readonly kind = 'online'
   status: OnlineStatus = 'connecting'
@@ -373,6 +376,8 @@ export class OnlineTransport implements Transport {
       /** an audience socket was closed by the relay (4001 end/grace, 4002
        *  not-live, 4003 show-full, 1008 revoked) */
       onShowClosed?: (code: number) => void
+      /** the connection there was is gone (the transport tries again by itself) */
+      onLost?: () => void
       /** a key was revoked in this room (the relay's note, or our own revoke) */
       onRevoked?: (pub: string) => void
     },
@@ -429,6 +434,10 @@ export class OnlineTransport implements Transport {
   }
   private settleShowWaits(ok: boolean) {
     this.canShow = ok
+    // A show ended while the connection was away: say so now, unless the relay has
+    // ended it by itself, or a new one is starting (setShowKey).
+    if (ok && this.endOwed && Date.now() - this.endOwed < SHOW_GRACE_MS) void this.sendVerb('end')
+    this.endOwed = 0
     for (const r of this.showWaits.splice(0)) r(ok)
   }
   /** THIS connection's possession proof, while it is outstanding. A writer in
@@ -568,9 +577,12 @@ export class OnlineTransport implements Transport {
     ws.onmessage = (ev) => {
       const data = String(ev.data)
       if (data === 'pong') { this.awaitingPong = false; return } // keepalive reply
-      this.onEnvelope(data).catch(() => {})
+      // An audience takes its frames in turn: a snapshot is the whole deck, and an
+      // edit sent after it, being smaller, can be decrypted before it.
+      if (this.audienceMode) this.inbox = this.inbox.then(() => this.onEnvelope(data)).catch(() => {})
+      else this.onEnvelope(data).catch(() => {})
     }
-    const drop = (ev?: { code?: number }) => {
+    const drop = (ev?: { code?: number; reason?: string }) => {
       if (this.ws !== ws) return
       this.stopHeartbeat()
       this.stopAckWait()
@@ -585,7 +597,10 @@ export class OnlineTransport implements Transport {
       // 4002 not-live and 4003 show-full are transient (the presenter has not
       // gone live yet, or the show is momentarily full), so reconnect with
       // backoff — that IS the "waiting for the presenter" state.
-      const code = ev?.code
+      // A show the relay ended because its PRESENTER was away is not over for good:
+      // the presenter goes live again on coming back. That is waiting, not the end.
+      const code = this.audienceMode && ev?.code === 4001 && ev.reason === 'grace' ? 4002 : ev?.code
+      this.hooks.onLost?.()
       if (code && code >= 4001 && code <= 4003 || code === 1008) this.hooks.onShowClosed?.(code!)
       if (code === 4001 || code === 1008) { this.closed = true; this.settleShowWaits(false); return }
       this.retry()
@@ -1100,6 +1115,9 @@ export class OnlineTransport implements Transport {
   /** a `live` went out and no `end` after it */
   private onAir = false
   private showQueue: Promise<unknown> = Promise.resolve()
+  private inbox: Promise<unknown> = Promise.resolve()
+  /** when an `end` could not be sent, or 0 */
+  private endOwed = 0
 
   /** Install (or clear) the show key. Raw AES-GCM key, base64url. */
   async setShowKey(rawB64: string | null): Promise<void> {
@@ -1107,6 +1125,7 @@ export class OnlineTransport implements Transport {
     const era = ++this.showEra
     this.showKey = null
     if (!rawB64) return
+    this.endOwed = 0 // a new show takes over from the one that ended
     const key = await crypto.subtle.importKey('raw', b64u.dec(rawB64) as BufferSource, 'AES-GCM', false, ['encrypt'])
     if (era === this.showEra) this.showKey = key
   }
@@ -1124,7 +1143,11 @@ export class OnlineTransport implements Transport {
       const stale = () => !end && era !== this.showEra
       if (stale() || (end && !this.onAir)) return false
       const frame = await make()
-      if (!frame || stale() || this.ws?.readyState !== WebSocket.OPEN) return false
+      if (!frame || stale()) return false
+      if (this.ws?.readyState !== WebSocket.OPEN) {
+        if (end) this.endOwed = Date.now()
+        return false
+      }
       this.ws.send(JSON.stringify(frame))
       if (frame.ctl === 'live' || end) this.onAir = !end
       return true
@@ -1337,6 +1360,7 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
       onShowCheckpoint: () => session.showCheckpoint(),
       onShowCount: (n) => session.showCount(n),
       onShowClosed: (code) => session.showClosed(code),
+      onLost: () => session.showLost(),
       onRevoked: (pub) => session.noteRevoked(pub),
     }, auth)
     return active
