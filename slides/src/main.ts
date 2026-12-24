@@ -205,21 +205,20 @@ function audienceMode(doc: BentoDoc) {
     document.body.appendChild(card)
   }
 
+  const looks = () => ({
+    ids: doc.slides.map((s) => s.id),
+    shared: JSON.stringify([doc.theme, doc.size, Object.keys(doc.assets ?? {})]), // what every slide is drawn with
+    slides: doc.slides.map((s) => JSON.stringify(s)),
+  })
+  let drawn = looks() // as startPresentation draws it now; the first snapshot can come before onDocChange
   const show = startPresentation(doc, 0, exitCard, {
     broadcast: { audience: true, onShow: (fn) => session.onShow(fn) },
-    onDocChange: ({ slidesEl, deck, buildSection }) => {
-      const looks = () => ({
-        ids: doc.slides.map((s) => s.id).join('\n'),
-        shared: JSON.stringify([doc.theme, doc.size, Object.keys(doc.assets ?? {})]), // what every slide is drawn with
-        slides: doc.slides.map((s) => JSON.stringify(s)),
-      })
-      let drawn = looks()
+    onDocChange: ({ slidesEl, deck, buildSection, redrawn }) => {
       const applyDoc = () => {
         const cur = deck.getIndices().h
-        const curId = doc.slides[cur]?.id
-        const was = drawn
+        const was = drawn, curId = was.ids[cur]
         drawn = looks()
-        if (drawn.ids !== was.ids) {
+        if (drawn.ids.join('\n') !== was.ids.join('\n')) {
           // structural change: rebuild the section list and re-settle on the
           // same slide BY ID (an insert before it must not move the audience)
           slidesEl.replaceChildren(...doc.slides.map(buildSection))
@@ -236,7 +235,9 @@ function audienceMode(doc: BentoDoc) {
             if (drawn.slides[i] !== was.slides[i] || drawn.shared !== was.shared) slidesEl.children[i]?.replaceChildren(...buildSection(slide, i).childNodes)
           })
         }
+        redrawn()
       }
+      applyDoc()
       unsubscribeDoc = store.on('doc', applyDoc)
     },
   })

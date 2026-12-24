@@ -58,6 +58,8 @@ async function show() {
     c, a, events, cfg, hand,
     live: async () => !!await get('show:live') && await get('al:grace') === undefined,
     held: async () => !!await get('show:live'),
+    /** the relay was last heard this long ago */
+    quiet: (ms: number) => { c.tr.heard -= ms },
     cut: async () => { down = true; c.tr.backoff = 40; c.cut(); await settle(50) },
     back: async (ms = 120) => { down = false; await until(() => c.tr.canShow ?? c.tr.status === 'open', 3000); await settle(ms) },
     /** the relay's 60 s are over */
@@ -97,6 +99,12 @@ console.log('\nlost and back')
   ok(r.events.join(' ') === 'lost over' && said() === 'nothing' && r.c.session.show === null && r.c.tr.showKey === null, `away for longer than that: not live again unasked, and it says so (${r.events.join(', ')}; ${said()})`)
   r.leave()
 }
+{
+  // the computer slept: it notices on waking, and what was on its way arrives first
+  const r = await show(); r.quiet(2 * 3600_000); r.c.tr.ws.onmessage({ data: 'pong' }); await r.cut(); await r.back()
+  ok(r.events.join(' ') === 'lost over' && said() === 'nothing', `a computer that slept through the talk does not go live on waking (${r.events.join(', ')}; ${said()})`)
+  r.leave()
+}
 
 console.log('\nended while away')
 {
@@ -105,8 +113,15 @@ console.log('\nended while away')
   r.leave()
 }
 {
-  const r = await show(); await r.cut(); await r.c.session.endShow(); r.c.tr.endOwed -= 61_000; await r.back()
+  // the relay has ended it; someone else presents by now; End is pressed only then
+  const r = await show(); r.quiet(61_000); await r.cut(); await r.c.session.endShow(); await r.back()
   ok(said() === 'nothing' && r.c.session.show === null, `not after the 60 s in which the relay ends it by itself: someone else may present by then (${said()})`)
+  r.leave()
+}
+{
+  const r = await show(); r.quiet(61_000); await r.cut(); await r.c.session.endShow()
+  const s = r.c.session.startShow(r.cfg).catch(() => {}); await settle(10); await r.c.session.endShow(); await s; await r.back()
+  ok(said() === 'nothing', `nor when a new start is cancelled by then (${said()})`)
   r.leave()
 }
 {

@@ -23063,8 +23063,14 @@ so a copy kept its own version of every slide it already had: an older handout n
   takes it, 1.3.2 included. It still holds no stash, text history or hidden field.
 - **An audience copy takes a snapshot as the deck, whatever it held** (`takeSnapshot`), numbers what it is sent itself, and
   takes frames in turn. It has no edits of its own to lose.
-- **Not sent: the ids of slides deleted before the show.** An audience copy on slides up to 1.3.2, made before the deletion,
-  keeps such a slide, at the end. Later versions do not.
+- **Not sent: the ids of what was deleted before the show.** An audience copy on slides up to 1.3.2, made before the deletion,
+  keeps such a slide or element. Later versions do not.
+- **What the edits cannot carry goes as a new snapshot:** a picture over 64 KB (the differ leaves it to the room's blob store,
+  which the audience has no key to), a batch over 150 KB, and anything once the relay says `show-full`. A deck past one frame
+  is sent without the pictures that do not fit, first those sent before; a viewer lacks one only if its handout does.
+- **A room takes nothing whose actor starts with `show-`,** and an audience copy has no local channel. In the presenter's own
+  browser it handed the show's edits back to the deck: notes blanked, and stamped newer than any real edit. Slides up to
+  1.3.2 still does both, so an editor on 1.3.2 beside a 1.3.2 audience copy in one browser is not protected.
 - **Cost.** Each batch of edits copies and compares the deck: about 70 ms for 10 MB and 1,600 elements, while a show is on.
 
 ## 2026-12-24 — kernel: a live show goes on after a lost connection
@@ -23075,7 +23081,8 @@ reconnected and never sent one, so a short drop ended the show for good while th
 - **Back online, the presenter says `live` again**, then sends a new snapshot, the slide and the black screen. Nothing goes
   out between. If the relay had ended the show, that starts it again: an audience copy now waits after an end by `grace`.
 - **Not after 10 minutes** (`SHOW_AWAY_MAX_MS`). A computer that slept through the talk would take the audience from whoever
-  presents now. The app is told (`over`).
+  presents now. The app is told (`over`). Both limits here count from when the relay was last heard, not from when the loss was
+  noticed: a computer that slept notices on waking.
 - **An `end` that could not be sent goes out on coming back, within 60 s.** Later the relay has ended the show itself, and an
   `end` could only hit someone else's.
 

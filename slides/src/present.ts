@@ -97,6 +97,8 @@ export function startPresentation(
       slidesEl: HTMLElement
       deck: Reveal.Api
       buildSection: (s: BentoDoc['slides'][number], i: number) => HTMLElement
+      /** the slide on screen was drawn again: hide the build steps still to come */
+      redrawn: () => void
     }) => void
     broadcast?: PresentBroadcast
   } = {},
@@ -1674,7 +1676,10 @@ export function startPresentation(
       startMediaIn(first)
     }
     if (opts?.onDocChange) {
-      opts.onDocChange({ slidesEl, deck, buildSection })
+      opts.onDocChange({ slidesEl, deck, buildSection, redrawn: () => {
+        const i = deck.getIndices().h, section = slidesEl.children[i] as HTMLElement | undefined
+        if (section) applyStep(section, doc.slides[i], steps.step)
+      } })
     }
   })
 

@@ -879,23 +879,30 @@ export class SyncEngine {
    * has a node takes this version of it; after a plain adopt (no stamps) it keeps its
    * own. For a live show's snapshot, whose readers hold a handout of any age.
    */
-  adoptAt(doc: BentoDoc, l: number) {
+  adoptAt(doc: BentoDoc, l: number, gone?: SyncEngine) {
     const r = (): Reg => [l, this.actor]
     this.lamport = l
     this.adopt(doc)
+    // what `gone`, the engine before this one, told of and `doc` no longer has
+    for (const id of gone ? [...Object.keys(gone.pos), ...Object.keys(gone.tombs)] : []) if (!this.pos[id]) this.tombs[id] = r()
     for (const [id, e] of Object.entries(this.pos)) { e.r = r(); this.births[id] = r() }
     // the ones `doc` lacks too, so that a reader drops its old value
-    for (const k of new Set([...Object.keys(doc), ...Object.keys(this.S.classes ?? {})])) {
-      if (k === this.S.parents || !this.outboundDocKey(k)) continue
-      const keys = this.S.maps.has(k) ? Object.keys((doc as unknown as Record<string, object>)[k] ?? {}).map((ak) => `${k}.${ak}`) : [k]
-      for (const key of keys) this.regs[`${DOC_NODE} ${key}`] = r()
-    }
+    for (const key of this.docKeys(doc, Object.keys(this.S.classes ?? {}))) this.regs[`${DOC_NODE} ${key}`] = r()
+  }
+
+  /** The register keys of `doc`'s synced document fields, and of `more` ones. */
+  private docKeys(doc: BentoDoc, more: string[] = []): string[] {
+    return [...new Set([...Object.keys(doc), ...more])].flatMap((k) => (k === this.S.parents || !this.outboundDocKey(k) ? []
+      : this.S.maps.has(k) ? Object.keys((doc as unknown as Record<string, object>)[k] ?? {}).map((ak) => `${k}.${ak}`) : [k]))
   }
 
   /** Make `doc` the snapshot's, on an engine that has seen nothing: for a reader with
    *  no edits of its own. A refused snapshot changes nothing. */
   takeSnapshot(doc: BentoDoc, rdoc: BentoDoc, rstate: SyncStateJSON): ApplyResult {
     const was = P(this.S, doc).splice(0)
+    // slides up to 1.3.2 sends no stamps: its document fields count as the oldest there are
+    if (isObj(rdoc) && isObj(rstate.regs) && !Object.keys(rstate.regs).some((k) => k.startsWith(`${DOC_NODE} `)))
+      rstate = { ...rstate, regs: { ...rstate.regs, ...Object.fromEntries(this.docKeys(rdoc).map((k) => [`${DOC_NODE} ${k}`, [0, ''] as Reg])) } }
     const res = this.mergeSnapshot(doc, rdoc, rstate)
     if (!P(this.S, doc).length) { P(this.S, doc).push(...was); res.changed = false }
     return res

@@ -108,6 +108,13 @@ try {
     ok(quiet && await s.isLive(), 'the speaker view no longer says so')
     await s.press('prev')
     ok(await shown(s.a.p, 'alpha changed during the show'), 'and the audience follows again')
+    // a slide put before the one on screen, and a build step still to come
+    await s.p.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.slides.unshift({ ...d.slides[1], id: 's0', elements: [{ ...d.slides[1].elements[0], html: 'zero' }] }); d.slides[1].elements.push({ ...d.slides[1].elements[0], id: 'e2', y: 500, html: 'ANSWER', fx: { step: 1 } }); window.bento.loadDoc(JSON.stringify(d)) })
+    await wait(s.a.p, () => window.bento.doc.slides.length === 3 && document.querySelectorAll('.bento-present-overlay .slides > section').length === 3); await s.p.waitForTimeout(400)
+    await s.p.evaluate(() => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.slides[1].elements[0].html = 'alpha again'; window.bento.loadDoc(JSON.stringify(d)) })
+    const on = await shown(s.a.p, 'alpha again')
+    const answer = await s.a.p.evaluate(() => { const e = [...document.querySelectorAll('.bento-present-overlay section.present [data-el-id="e2"]')][0]; return e && getComputedStyle(e).visibility + ' ' + getComputedStyle(e).opacity + ' ' + e.className })
+    ok(on && /hidden|^visible 0 /.test(answer ?? ''), `a slide put before it does not move the audience, and an edit does not show a build step early (${answer})`)
     const leaked = await s.a.p.evaluate(() => JSON.stringify(window.bento.doc).includes('SECRET'))
     ok(!leaked, 'the audience was never sent the notes')
     await s.close()

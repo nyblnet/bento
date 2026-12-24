@@ -376,8 +376,9 @@ export class OnlineTransport implements Transport {
       /** an audience socket was closed by the relay (4001 end/grace, 4002
        *  not-live, 4003 show-full, 1008 revoked) */
       onShowClosed?: (code: number) => void
-      /** the connection there was is gone (the transport tries again by itself) */
-      onLost?: () => void
+      /** the connection there was is gone (the transport tries again by itself); the
+       *  relay was last heard at `heard` */
+      onLost?: (heard: number) => void
       /** a key was revoked in this room (the relay's note, or our own revoke) */
       onRevoked?: (pub: string) => void
     },
@@ -434,10 +435,14 @@ export class OnlineTransport implements Transport {
   }
   private settleShowWaits(ok: boolean) {
     this.canShow = ok
-    // A show ended while the connection was away: say so now, unless the relay has
-    // ended it by itself, or a new one is starting (setShowKey).
-    if (ok && this.endOwed && Date.now() - this.endOwed < SHOW_GRACE_MS) void this.sendVerb('end')
-    this.endOwed = 0
+    if (!ok || !this.lostAt) return void this.showWaits.splice(0).forEach((r) => r(ok))
+    // Away too long, the relay has ended the show: an `end` now could only hit
+    // someone else's. Otherwise one that could not be sent goes out, unless a new
+    // show is starting (setShowKey).
+    if (Date.now() - this.lostAt >= SHOW_GRACE_MS) this.onAir = false
+    else if (this.endOwed) void this.sendVerb('end')
+    this.lostAt = 0
+    this.endOwed = false
     for (const r of this.showWaits.splice(0)) r(ok)
   }
   /** THIS connection's possession proof, while it is outstanding. A writer in
@@ -576,6 +581,7 @@ export class OnlineTransport implements Transport {
     }
     ws.onmessage = (ev) => {
       const data = String(ev.data)
+      this.hear()
       if (data === 'pong') { this.awaitingPong = false; return } // keepalive reply
       // An audience takes its frames in turn: a snapshot is the whole deck, and an
       // edit sent after it, being smaller, can be decrypted before it.
@@ -600,7 +606,8 @@ export class OnlineTransport implements Transport {
       // A show the relay ended because its PRESENTER was away is not over for good:
       // the presenter goes live again on coming back. That is waiting, not the end.
       const code = this.audienceMode && ev?.code === 4001 && ev.reason === 'grace' ? 4002 : ev?.code
-      this.hooks.onLost?.()
+      this.lostAt ||= this.heard
+      try { this.hooks.onLost?.(this.heard) } catch (err) { console.error('[bento-sync]', err) } // still reconnects
       if (code && code >= 4001 && code <= 4003 || code === 1008) this.hooks.onShowClosed?.(code!)
       if (code === 4001 || code === 1008) { this.closed = true; this.settleShowWaits(false); return }
       this.retry()
@@ -669,6 +676,9 @@ export class OnlineTransport implements Transport {
     // lost, so there is nothing to tell the user), and widening the exported
     // union would make every app's notice switch non-exhaustive for a code it
     // will never see.
+    // The show's edits are past what the relay keeps for those who join later: it
+    // takes no more, and nobody in, until it has a new snapshot.
+    if ((env.code as string) === 'show-full') { this.hooks.onShowCheckpoint?.(); return }
     if ((env.code as string) === 'snap-ahead') {
       // We uploaded a snapshot claiming to cover a seq the room has not reached.
       // The relay refused it rather than prune ops it still needs — nothing was
@@ -1083,7 +1093,7 @@ export class OnlineTransport implements Transport {
       if (text && this.ws && this.ws.readyState === WebSocket.OPEN) {
         const env: Record<string, unknown> = { snap: 1, q, i: text.i, d: text.d }
         if (this.signKey) env.g = await signFrame(this.signKey, text.i, text.d)
-        this.ws.send(JSON.stringify(env))
+        this.ws?.send(JSON.stringify(env)) // it can close while this is signed
       }
     } finally {
       this.snapInFlight = false
@@ -1116,8 +1126,19 @@ export class OnlineTransport implements Transport {
   private onAir = false
   private showQueue: Promise<unknown> = Promise.resolve()
   private inbox: Promise<unknown> = Promise.resolve()
-  /** when an `end` could not be sent, or 0 */
-  private endOwed = 0
+  /** an `end` could not be sent */
+  private endOwed = false
+  /** when the relay was last heard */
+  private heard = Date.now()
+  /** what `heard` was when the connection was lost; 0 = there is one */
+  private lostAt = 0
+  private woke = false
+  private hear() {
+    // The first word after a long silence was on its way before the computer slept.
+    const slept = Date.now() - this.heard > 2 * SHOW_GRACE_MS && !this.woke
+    this.woke = slept
+    if (!slept) this.heard = Date.now()
+  }
 
   /** Install (or clear) the show key. Raw AES-GCM key, base64url. */
   async setShowKey(rawB64: string | null): Promise<void> {
@@ -1125,7 +1146,7 @@ export class OnlineTransport implements Transport {
     const era = ++this.showEra
     this.showKey = null
     if (!rawB64) return
-    this.endOwed = 0 // a new show takes over from the one that ended
+    this.endOwed = false // a new show takes over from the one that ended
     const key = await crypto.subtle.importKey('raw', b64u.dec(rawB64) as BufferSource, 'AES-GCM', false, ['encrypt'])
     if (era === this.showEra) this.showKey = key
   }
@@ -1145,7 +1166,7 @@ export class OnlineTransport implements Transport {
       const frame = await make()
       if (!frame || stale()) return false
       if (this.ws?.readyState !== WebSocket.OPEN) {
-        if (end) this.endOwed = Date.now()
+        if (end) this.endOwed = true
         return false
       }
       this.ws.send(JSON.stringify(frame))
@@ -1349,9 +1370,6 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
       onOpen: () => session.hello(),
       onReady: (seen) => session.onRelayReady(seen),
       onRefused: (code, ops, opts) => {
-        // show-full is a broadcast refusal: it means "checkpoint now", handled
-        // by the show path, not the collab resend log.
-        if ((code as string) === 'show-full') { session.showCheckpoint(); return }
         session.refused(code, ops, opts)
       },
       onShowOps: (ops) => session.applyShowOps(ops),
@@ -1360,7 +1378,7 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
       onShowCheckpoint: () => session.showCheckpoint(),
       onShowCount: (n) => session.showCount(n),
       onShowClosed: (code) => session.showClosed(code),
-      onLost: () => session.showLost(),
+      onLost: (heard) => session.showLost(heard),
       onRevoked: (pub) => session.noteRevoked(pub),
     }, auth)
     return active

@@ -155,7 +155,7 @@ export class Client {
     this.tr = s.addTransport((docId: string, onFrame: any) => new this.Transport(c.room, c.key, docId, onFrame, {
       onSnap: (d: any, st: any) => s.applySnapshot(d, st), getSnapshot: () => s.snapshot(), onOpen: () => s.hello(),
       onReady: (seen: any) => s.onRelayReady(seen), onRefused: (code: any, ops: any, o: any) => s.refused(code, ops, o),
-      onShowCount: (n: any) => s.showCount?.(n), onLost: () => s.showLost?.(),
+      onShowCount: (n: any) => s.showCount?.(n), onLost: (heard: any) => s.showLost?.(heard), onShowCheckpoint: () => s.showCheckpoint?.(),
     }, { kind: 'direct', pub, priv }))
     return this
   }
