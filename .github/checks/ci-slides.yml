@@ -383,6 +383,10 @@ jobs:
         # said plainly and can be tried again; nothing is broadcast after a cancel
         # or after leaving the show, and sharing is as it was.
         run: node scripts/test-slides-show-start-browser.mjs
+      - name: A live show and its audience copy, with the connection cut, in Chromium
+        # Two built decks through the real relay code: edits show on the audience's
+        # page, a cut connection is said and made good, and an ended show stays ended.
+        run: node --no-warnings scripts/test-slides-show-reconnect-browser.mjs
       - name: Save a copy and the older-snapshot banner in Chromium
         # "Save a copy…" says "Copy saved — you are still editing the original",
         # keeps the chip, title and dot on the original, and the next ⌘S writes

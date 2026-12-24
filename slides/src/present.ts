@@ -97,6 +97,8 @@ export function startPresentation(
       slidesEl: HTMLElement
       deck: Reveal.Api
       buildSection: (s: BentoDoc['slides'][number], i: number) => HTMLElement
+      /** the slide on screen was drawn again: hide the build steps still to come */
+      redrawn: () => void
     }) => void
     broadcast?: PresentBroadcast
   } = {},
@@ -814,6 +816,7 @@ export function startPresentation(
   let showFailed = false    // presenter: the last start found no connection
   let showStopped = false   // presenter: sharing was stopped in another tab
   let showStarts = 0
+  let showNote = ''         // presenter: what the speaker view says about the connection
   let showLock = false      // presenter: the audience is held on my slide
   let showCount = 0         // presenter: audience sockets, coarse
   const follow = new FollowState(!!bc?.audience) // audience: follow ⇄ browse, lock
@@ -905,7 +908,7 @@ export function startPresentation(
     if (said) {
       said.textContent = showWait ? t('Connecting — press the button again to cancel')
         : showFailed ? t('The broadcast did not start: no connection. Try again.')
-          : showStopped ? t('Sharing was stopped in another tab of this file') : ''
+          : showStopped ? t('Sharing was stopped in another tab of this file') : showNote
     }
     const lockBtn = nav('lock')
     if (lockBtn) {
@@ -946,6 +949,7 @@ export function startPresentation(
     showOn = false
     showLock = false
     showCount = 0
+    showNote = ''
     updateSpeakerControls()
     try { await bc?.presenter?.stop() } catch (err) { console.error('[bento-broadcast] end failed', err) }
   }
@@ -956,6 +960,7 @@ export function startPresentation(
     if (!bc?.presenter) return
     showFailed = false
     showStopped = false
+    showNote = ''
     if (showWait) { await stopShow(); return }
     if (showOn) {
       await stopShow()
@@ -1615,6 +1620,17 @@ export function startPresentation(
         updateSpeakerControls()
         return
       }
+      if (e.t === 'link' || e.t === 'over') {
+        // the session itself puts the audience back where the presenter is
+        if (e.t === 'over') { showOn = false; showLock = false; showCount = 0 }
+        showNote = e.t === 'over' ? t('You were offline too long, and the broadcast has ended. Press the button to go live again.')
+          : !e.on ? t('Connection lost: the audience is not receiving. Trying again…')
+            : e.away > 60_000 ? t('Live again. Anyone whose copy says that the show has ended can reopen it.') : ''
+        updateSpeakerControls()
+        // no speaker view to read it in
+        if (!speaker || speaker.closed) flashPresentMsg(showNote || t('Live — audience copies now follow you'))
+        return
+      }
       if (e.t === 'closed') {
         if (!bc.audience) return
         if (e.code === 4001) { follow.applyLock(false); updateFollowChip(); showCard(t('The show has ended — this copy stays a working deck')) }
@@ -1671,7 +1687,10 @@ export function startPresentation(
       startMediaIn(first)
     }
     if (opts?.onDocChange) {
-      opts.onDocChange({ slidesEl, deck, buildSection })
+      opts.onDocChange({ slidesEl, deck, buildSection, redrawn: () => {
+        const i = deck.getIndices().h, section = slidesEl.children[i] as HTMLElement | undefined
+        if (section) applyStep(section, doc.slides[i], steps.step)
+      } })
     }
   })
 

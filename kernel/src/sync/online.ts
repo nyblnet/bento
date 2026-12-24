@@ -279,6 +279,9 @@ type RefusedEnv = {
   retryInMs?: number
 }
 
+/** How long the relay keeps a show whose presenter is gone (GRACE_MS there). */
+const SHOW_GRACE_MS = 60_000
+
 export class OnlineTransport implements Transport {
   readonly kind = 'online'
   status: OnlineStatus = 'connecting'
@@ -361,7 +364,7 @@ export class OnlineTransport implements Transport {
       // checkpoint/count signals). All optional: a session with no show wires
       // none of them and nothing below fires. ———
       /** an aud op batch (audience): apply through the reader path */
-      onShowOps?: (ops: Op[]) => void
+      onShowOps?: (ops: Op[], view?: Op[]) => void
       /** an aud snapshot (audience): the whole show document under Ke */
       onShowSnap?: (doc: SyncDoc, state: SyncStateJSON) => void
       /** a control verb (audience): nav/black/laser with its decrypted payload */
@@ -373,6 +376,9 @@ export class OnlineTransport implements Transport {
       /** an audience socket was closed by the relay (4001 end/grace, 4002
        *  not-live, 4003 show-full, 1008 revoked) */
       onShowClosed?: (code: number) => void
+      /** the connection there was is gone (the transport tries again by itself); the
+       *  relay was last heard at `heard` */
+      onLost?: (heard: number) => void
       /** a key was revoked in this room (the relay's note, or our own revoke) */
       onRevoked?: (pub: string) => void
     },
@@ -429,6 +435,14 @@ export class OnlineTransport implements Transport {
   }
   private settleShowWaits(ok: boolean) {
     this.canShow = ok
+    if (!ok || !this.lostAt) return void this.showWaits.splice(0).forEach((r) => r(ok))
+    // Away too long, the relay has ended the show: an `end` now could only hit
+    // someone else's. Otherwise one that could not be sent goes out, unless a new
+    // show is starting (setShowKey).
+    if (Date.now() - this.lostAt >= SHOW_GRACE_MS) this.onAir = false
+    else if (this.endOwed) void this.sendVerb('end')
+    this.lostAt = 0
+    this.endOwed = false
     for (const r of this.showWaits.splice(0)) r(ok)
   }
   /** THIS connection's possession proof, while it is outstanding. A writer in
@@ -567,10 +581,14 @@ export class OnlineTransport implements Transport {
     }
     ws.onmessage = (ev) => {
       const data = String(ev.data)
+      this.hear()
       if (data === 'pong') { this.awaitingPong = false; return } // keepalive reply
-      this.onEnvelope(data).catch(() => {})
+      // An audience takes its frames in turn: a snapshot is the whole deck, and an
+      // edit sent after it, being smaller, can be decrypted before it.
+      if (this.audienceMode) this.inbox = this.inbox.then(() => this.onEnvelope(data)).catch(() => {})
+      else this.onEnvelope(data).catch(() => {})
     }
-    const drop = (ev?: { code?: number }) => {
+    const drop = (ev?: { code?: number; reason?: string }) => {
       if (this.ws !== ws) return
       this.stopHeartbeat()
       this.stopAckWait()
@@ -585,7 +603,11 @@ export class OnlineTransport implements Transport {
       // 4002 not-live and 4003 show-full are transient (the presenter has not
       // gone live yet, or the show is momentarily full), so reconnect with
       // backoff — that IS the "waiting for the presenter" state.
-      const code = ev?.code
+      // A show the relay ended because its PRESENTER was away is not over for good:
+      // the presenter goes live again on coming back. That is waiting, not the end.
+      const code = this.audienceMode && ev?.code === 4001 && ev.reason === 'grace' ? 4002 : ev?.code
+      this.lostAt ||= this.heard
+      try { this.hooks.onLost?.(this.heard) } catch (err) { console.error('[bento-sync]', err) } // still reconnects
       if (code && code >= 4001 && code <= 4003 || code === 1008) this.hooks.onShowClosed?.(code!)
       if (code === 4001 || code === 1008) { this.closed = true; this.settleShowWaits(false); return }
       this.retry()
@@ -654,6 +676,9 @@ export class OnlineTransport implements Transport {
     // lost, so there is nothing to tell the user), and widening the exported
     // union would make every app's notice switch non-exhaustive for a code it
     // will never see.
+    // The show's edits are past what the relay keeps for those who join later: it
+    // takes no more, and nobody in, until it has a new snapshot.
+    if ((env.code as string) === 'show-full') { this.hooks.onShowCheckpoint?.(); return }
     if ((env.code as string) === 'snap-ahead') {
       // We uploaded a snapshot claiming to cover a seq the room has not reached.
       // The relay refused it rather than prune ops it still needs — nothing was
@@ -960,8 +985,8 @@ export class OnlineTransport implements Transport {
     // So they do not go through vouched() — that is the ROOM's read-only
     // guarantee, a different trust path from the relay-routed show stream. ———
     if (env.s === 'aud' && !env.ctl) {
-      const f = payload as { ops?: Op[] }
-      if (f?.ops) this.hooks.onShowOps?.(f.ops)
+      const f = payload as { ops?: Op[]; view?: Op[] }
+      if (f?.ops) this.hooks.onShowOps?.(f.ops, Array.isArray(f.view) ? f.view : undefined)
       return
     }
     if (env.ctl === 'audsnap') {
@@ -1068,7 +1093,7 @@ export class OnlineTransport implements Transport {
       if (text && this.ws && this.ws.readyState === WebSocket.OPEN) {
         const env: Record<string, unknown> = { snap: 1, q, i: text.i, d: text.d }
         if (this.signKey) env.g = await signFrame(this.signKey, text.i, text.d)
-        this.ws.send(JSON.stringify(env))
+        this.ws?.send(JSON.stringify(env)) // it can close while this is signed
       }
     } finally {
       this.snapInFlight = false
@@ -1100,6 +1125,20 @@ export class OnlineTransport implements Transport {
   /** a `live` went out and no `end` after it */
   private onAir = false
   private showQueue: Promise<unknown> = Promise.resolve()
+  private inbox: Promise<unknown> = Promise.resolve()
+  /** an `end` could not be sent */
+  private endOwed = false
+  /** when the relay was last heard */
+  private heard = Date.now()
+  /** what `heard` was when the connection was lost; 0 = there is one */
+  private lostAt = 0
+  private woke = false
+  private hear() {
+    // The first word after a long silence was on its way before the computer slept.
+    const slept = Date.now() - this.heard > 2 * SHOW_GRACE_MS && !this.woke
+    this.woke = slept
+    if (!slept) this.heard = Date.now()
+  }
 
   /** Install (or clear) the show key. Raw AES-GCM key, base64url. */
   async setShowKey(rawB64: string | null): Promise<void> {
@@ -1107,6 +1146,7 @@ export class OnlineTransport implements Transport {
     const era = ++this.showEra
     this.showKey = null
     if (!rawB64) return
+    this.endOwed = false // a new show takes over from the one that ended
     const key = await crypto.subtle.importKey('raw', b64u.dec(rawB64) as BufferSource, 'AES-GCM', false, ['encrypt'])
     if (era === this.showEra) this.showKey = key
   }
@@ -1124,7 +1164,11 @@ export class OnlineTransport implements Transport {
       const stale = () => !end && era !== this.showEra
       if (stale() || (end && !this.onAir)) return false
       const frame = await make()
-      if (!frame || stale() || this.ws?.readyState !== WebSocket.OPEN) return false
+      if (!frame || stale()) return false
+      if (this.ws?.readyState !== WebSocket.OPEN) {
+        if (end) this.endOwed = true
+        return false
+      }
       this.ws.send(JSON.stringify(frame))
       if (frame.ctl === 'live' || end) this.onAir = !end
       return true
@@ -1137,8 +1181,8 @@ export class OnlineTransport implements Transport {
    *  persisted by the relay (it ignores p on this stream), so it does not join
    *  the resend log — a dropped aud batch is recovered by the next audsnap, not
    *  by replay. Silent no-op if there is no show key or the socket is gone. */
-  sendAud(ops: Op[]): Promise<boolean> {
-    const text = JSON.stringify({ t: 'ops', a: 'show', ops })
+  sendAud(ops: Op[], view?: Op[]): Promise<boolean> {
+    const text = JSON.stringify({ t: 'ops', a: 'show', ops, view })
     return this.showFrame(async () => {
       const enc = await this.encrypt(text, this.showKey)
       return enc && { s: 'aud', i: enc.i, d: enc.d }
@@ -1326,17 +1370,15 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
       onOpen: () => session.hello(),
       onReady: (seen) => session.onRelayReady(seen),
       onRefused: (code, ops, opts) => {
-        // show-full is a broadcast refusal: it means "checkpoint now", handled
-        // by the show path, not the collab resend log.
-        if ((code as string) === 'show-full') { session.showCheckpoint(); return }
         session.refused(code, ops, opts)
       },
-      onShowOps: (ops) => session.applyShowOps(ops),
+      onShowOps: (ops, view) => session.applyShowOps(ops, view),
       onShowSnap: (doc, state) => session.applyShowSnap(doc, state),
       onShowVerb: (kind, payload) => session.showVerb(kind, payload),
       onShowCheckpoint: () => session.showCheckpoint(),
       onShowCount: (n) => session.showCount(n),
       onShowClosed: (code) => session.showClosed(code),
+      onLost: (heard) => session.showLost(heard),
       onRevoked: (pub) => session.noteRevoked(pub),
     }, auth)
     return active
