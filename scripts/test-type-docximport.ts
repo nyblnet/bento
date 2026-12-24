@@ -20,7 +20,7 @@
 //      has no soft line break yet).
 
 import { writeZip } from '../kernel/src/convert/zip.ts';
-import { importDocx, docxHref, DocxError, zipPlan } from '../type/src/docximport.ts';
+import { importDocx, docxHref, DocxError } from '../type/src/docximport.ts';
 import { parseDoc, type TypeDoc } from '../type/src/model.ts';
 import { readThreads } from '../type/src/comments.ts';
 import { readerText } from '../type/src/model.ts';
@@ -361,29 +361,60 @@ H('hostile input');
   // a zip that inflates hugely: readZip's per-entry ceiling refuses it mid-inflate
   const big = await writeZip([{ name: 'word/document.xml', data: new Uint8Array(70 * 1024 * 1024) }]);
   await refuses(big, 'zip', 'a 70 MB inflated part');
-  // entries that SHARE one compressed stream: readZip caps each entry, not the
-  // sum, so overlap is how a few-MB file inflates to gigabytes
+  // Hostile and odd archives, through the route the app uses. The limits are type's
+  // (64 MB a part, 128 MB in all, 5,000 entries); the kernel's readZip holds them.
+  // What it throws must arrive as one of type's own two sentences.
   {
-    const doc = enc.encode(`<w:document ${NSS}><w:body>${p(r('x'))}</w:body></w:document>`);
-    const z = await writeZip([{ name: 'word/document.xml', data: doc }, { name: 'word/b.xml', data: doc }], { store: true });
-    const v = new DataView(z.buffer, z.byteOffset, z.byteLength);
-    let eocd = z.length - 22; while (v.getUint32(eocd, true) !== 0x06054b50) eocd--;
-    let cd = v.getUint32(eocd + 16, true);
-    cd += 46 + v.getUint16(cd + 28, true) + v.getUint16(cd + 30, true) + v.getUint16(cd + 32, true);
-    ok(zipPlan(z) === 'ok', 'an honest two-entry archive plans ok');
-    v.setUint32(cd + 42, 0, true);   // the second record now points at the first entry's data
-    ok(zipPlan(z) === 'bomb', 'two central-directory records sharing one entry\'s data are refused before inflating');
-    await refuses(z, 'size', 'overlapping entries');
+    const MB = 1024 * 1024;
+    const TOO_LARGE = 'This Word document is too large to open.', DAMAGED = 'This is not a Word document (.docx), or it is damaged.';
+    const main = { name: 'word/document.xml', data: enc.encode(`<w:document ${NSS}><w:body>${p(r('honest text'))}</w:body></w:document>`) };
+    const second = { name: 'word/b.xml', data: enc.encode('<b/>') };
+    const dv = (z: Uint8Array) => new DataView(z.buffer, z.byteOffset, z.byteLength);
+    const eocd = (z: Uint8Array) => { let e = z.length - 22; while (dv(z).getUint32(e, true) !== 0x06054b50) e--; return e; };
+    /** where the n-th central-directory record starts */
+    const cd = (z: Uint8Array, n: number) => {
+      const v = dv(z); let at = v.getUint32(eocd(z) + 16, true);
+      while (n--) at += 46 + v.getUint16(at + 28, true) + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
+      return at;
+    };
+    const stored = () => writeZip([main, second], { store: true });
+    const edit = async (z: Uint8Array | Promise<Uint8Array>, fn: (v: DataView, z: Uint8Array) => void) => { const b = await z; fn(dv(b), b); return b; };
+    /** a two-part file whose first record gives its size in a ZIP64 field */
+    const zip64 = async (size: bigint) => {
+      const z = await stored(), c = cd(z, 0), at = c + 46 + dv(z).getUint16(c + 28, true), out = new Uint8Array(z.length + 12);
+      out.set(z.subarray(0, at)); out.set(z.subarray(at), at + 12);
+      const v = dv(out);
+      v.setUint16(at, 1, true); v.setUint16(at + 2, 8, true); v.setBigUint64(at + 4, size, true);
+      v.setUint32(c + 24, 0xffffffff, true); v.setUint16(c + 30, 12, true);
+      v.setUint32(eocd(out) + 12, v.getUint32(eocd(out) + 12, true) + 12, true);
+      return out;
+    };
+    const cases: Array<[string, () => Promise<Uint8Array>, 'opens' | 'size' | 'zip']> = [
+      ['an honest two-part archive', stored, 'opens'],
+      ['an honest ZIP64 archive', () => zip64(BigInt(main.data.length)), 'opens'],
+      ['a ZIP64 claim of 2^52 bytes', () => zip64(2n ** 52n), 'size'],
+      ['two entries sharing one stream', () => edit(stored(), (v, z) => v.setUint32(cd(z, 1) + 42, 0, true)), 'size'],
+      ['an entry running into the next', () => edit(stored(), (v, z) => { const c = cd(z, 0), n = main.data.length + 20; v.setUint32(c + 20, n, true); v.setUint32(c + 24, n, true); }), 'size'],
+      ['150 MB declared in 50 parts', () => writeZip([main, ...Array.from({ length: 50 }, (_, i) => ({ name: `word/media/x${i}.bin`, data: new Uint8Array(3 * MB) }))]), 'size'],
+      ['5,001 entries', () => writeZip([main, ...Array.from({ length: 5000 }, (_, i) => ({ name: `e${i}`, data: new Uint8Array(0) }))], { store: true }), 'size'],
+      ['one part of 70 MB', () => writeZip([main, { name: 'word/media/x.bin', data: new Uint8Array(70 * MB) }]), 'zip'],
+      ['60 MB declared as 10 bytes', () => edit(writeZip([main, { name: 'word/media/x.bin', data: new Uint8Array(60 * MB) }]), (v, z) => v.setUint32(cd(z, 1) + 24, 10, true)), 'zip'],
+      ['data past the end of the file', () => edit(stored(), (v, z) => { const c = cd(z, 1); v.setUint32(c + 20, 9999, true); v.setUint32(c + 24, 9999, true); }), 'zip'],
+      ['an entry that starts past the end', () => edit(stored(), (v, z) => v.setUint32(cd(z, 1) + 42, 0x7fffffff, true)), 'zip'],
+      ['a directory past the end', () => edit(stored(), (v, z) => v.setUint32(eocd(z) + 16, 0x7fffffff, true)), 'zip'],
+      ['more entries claimed than listed', () => edit(stored(), (v, z) => v.setUint16(eocd(z) + 10, 9, true)), 'zip'],
+      ['ZIP64 marks and no ZIP64 record', () => edit(stored(), (v, z) => v.setUint16(eocd(z) + 10, 0xffff, true)), 'zip'],
+    ];
+    for (const [label, make, want] of cases) {
+      const z = await make(), t0 = Date.now();
+      let got = '', said = '';
+      try { got = (await importDocx(z)).doc.body[0].text === 'honest text' ? 'opens' : 'opened without its text'; }
+      catch (e) { got = e instanceof DocxError ? e.code : `not a DocxError: ${e}`; said = (e as Error).message; }
+      const ms = Date.now() - t0;
+      ok(got === want && said === (want === 'opens' ? '' : want === 'size' ? TOO_LARGE : DAMAGED) && ms < 5000,
+        `${label} (${Math.round(z.length / 1024)} KB): ${got}${said ? `, “${said}”` : ''}`);
+    }
   }
-  {
-    // many small entries whose DECLARED inflated sizes add past the total budget
-    const chunk = new Uint8Array(3 * 1024 * 1024);
-    const many = await writeZip(Array.from({ length: 50 }, (_, i) => ({ name: `word/media/x${i}.bin`, data: chunk })));
-    ok(many.length < 2 * 1024 * 1024, `a ${Math.round(many.length / 1024)} KB file declaring 150 MB inflated`);
-    ok(zipPlan(many) === 'bomb', 'is refused by its declared total, before anything inflates');
-    await refuses(many, 'size', 'a many-entry archive past the total budget');
-  }
-  ok(zipPlan(enc.encode('PK not really')) === 'bad', 'a garbled archive plans as bad, without throwing');
   // a damaged secondary part is left out, not fatal
   const damaged = await docx({ body: p(r('still here')), styles: '<w:style><unclosed>' });
   const res = await importDocx(damaged);

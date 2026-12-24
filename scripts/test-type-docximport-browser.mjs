@@ -158,6 +158,16 @@ try {
   await drop('broken.docx', '', Buffer.from('this is not a zip').toString('base64'))
   await pg.waitForTimeout(400)
   ok(await pg.evaluate(() => window.bento.doc.title) === titleNow && await pg.locator('.t-docx').count() === 0, 'a damaged .docx replaces nothing')
+  // the kernel's zip reader refuses in its own words; the person reads type's
+  const said = () => pg.evaluate(() => document.body.innerText)
+  const kernelWords = /central directory|ZIP|overlaps|decompression|entries/
+  let words = await said()
+  ok(words.includes('This is not a Word document (.docx), or it is damaged.') && !kernelWords.test(words), 'and says so in a sentence, not in the zip reader\u2019s words')
+  const many = await writeZip(Array.from({ length: 5001 }, (_, i) => ({ name: `e${i}`, data: new Uint8Array(0) })), { store: true })
+  await drop('many.docx', '', Buffer.from(many).toString('base64'))
+  await pg.waitForTimeout(400)
+  words = await said()
+  ok(words.includes('This Word document is too large to open.') && !kernelWords.test(words) && await pg.evaluate(() => window.bento.doc.title) === titleNow, 'one past the limits is refused as too large, and replaces nothing')
   ok(errors.length === 0, `no page errors (${errors.join('; ')})`)
 } finally {
   await browser.close()
