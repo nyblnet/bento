@@ -875,12 +875,9 @@ export class SyncEngine {
    */
   /**
    * What changed between two views of the document, as edits for a reader of it (a live
-   * show's audience), not for this room: `mark` names them, and all are at clock 0.
-   *
-   * So they lose to every edit a person made, whoever hands them on. Among themselves
-   * the later `mark` wins; each must sort below any real actor and text seed. Text goes
-   * whole, and places are this room's own order keys, for every node of a list that
-   * changed: the reader's may be from another day.
+   * show's audience). NEVER for a room: they are nobody's, all at clock 0, and the later
+   * `mark` wins. Text goes whole, and places are this room's own order keys, for every
+   * node of a list that changed: the reader's may be from another day.
    */
   editsFor(before: BentoDoc, after: BentoDoc, mark: string): Op[] {
     const ops: Op[] = [], same = (x: unknown, y: unknown) => x === y || JSON.stringify(x) === JSON.stringify(y)
@@ -897,7 +894,7 @@ export class SyncEngine {
     const list = (was: string[], now: string[], kind: 'slide' | 'element', sl?: string) => {
       const had = new Set(was), has = new Set(now)
       if (now.some((id) => !had.has(id)) || !same(was.filter((id) => has.has(id)), now))
-        for (const id of now) if (this.pos[id]) add({ op: 'ord', kind, id, ord: this.pos[id].o, ...(sl ? { sl } : {}) })
+        for (const id of now) add({ op: 'ord', kind, id, ord: this.pos[id].o, ...(sl ? { sl } : {}) })
     }
     const old = new Map(P(this.S, before).map((s) => [s.id, s])), now = new Set(P(this.S, after).map((s) => s.id))
     const kids = (s: Slide) => C(this.S, s).map((e) => elKey(s.id, e.id))

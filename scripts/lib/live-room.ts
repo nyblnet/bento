@@ -173,7 +173,7 @@ export function watch(file: any) {
   s.onShow((e: any) => events.push(e))
   const tr = s.addTransport((docId: string, onFrame: any) => new OnlineTransport(c.room, c.key, docId, onFrame, {
     onSnap() {}, getSnapshot: () => s.snapshot(), onOpen() {}, onReady: () => false,
-    onShowOps: (o: any) => s.applyShowOps(o), onShowSnap: (d: any, st: any) => s.applyShowSnap(d, st),
+    onShowOps: (o: any, v: any) => s.applyShowOps(o, v), onShowSnap: (d: any, st: any) => s.applyShowSnap(d, st),
     onShowVerb: (k: any, p: any) => s.showVerb(k, p), onShowClosed: (n: any) => s.showClosed(n),
   }, { kind: 'chain', owner: c.owner, invite: c.invite, docId }))
   return { get doc(): any { return store.doc }, session: s, tr, events, leave: () => s.removeTransport(tr) }

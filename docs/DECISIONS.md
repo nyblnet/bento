@@ -23055,22 +23055,21 @@ audience had neither the earlier ones nor those the projection hides, so it wait
 nothing more. A text edit names letters by a history that the snapshot leaves out on purpose. And the snapshot had no stamps,
 so a copy kept its own version of every slide it already had: an older handout never got newer text, title or order.
 
-- **The show's edits are made for it.** After any change to the presenter's document, by anyone, the session compares the
-  audience's view with the one before and sends what differs (`SyncEngine.editsFor`): whole values, text included, and this
-  room's own order keys for each list that changed. An edit the audience may not see sends nothing and leaves no gap.
-  `projectOp` only decides whether a change is worth comparing; what is sent comes from `snapshot()` alone.
-- **Nothing sent to an audience may outrank a person's edit.** An audience copy up to slides 1.3.2 hands what it was sent on to an
-  editor in the same browser. So all of it is at clock 0, under a mark that sorts below every actor and text seed (`!` and the
-  time, one per batch: the later one wins among themselves), and the snapshot is a plain adopt, without stamps. Whoever hands
-  it on, and however late, it loses to the room. Rejected: stamping a snapshot with the time, so that older copies take it
-  whole. It blanked the notes of a 1.3.2 editor, and made it deaf to later edits.
-- **The marks tell nobody who made an edit, nor that any were left out.**
+- **A frame to the audience says it twice.** `view` is what changed in the audience's view of the document, by anyone
+  (`SyncEngine.editsFor`): whole values, text included, and this room's own order keys for each list that changed. An edit the
+  audience may not see changes nothing in it. An audience copy from now on reads only this.
+- **`ops`, the room's own ops through `projectOp`, stays exactly as it was, for audience copies on slides up to 1.3.2.** They read
+  nothing else and get the live edits they always got. **Do not improve what they are sent.** Such a copy hands it on, ops and
+  snapshot, to an editor in the same browser, and from there it reaches the room and files. Two better ideas were built and
+  taken back. Stamped with the time, the show blanked that editor's notes and made it deaf to later edits. At clock 0, under
+  marks that lose to every edit, it still blanked a slide the room has no stamp for, and the marks in a file made other copies
+  refuse its offline work. Only a person's real edits are safe there.
+- **The snapshot is a plain adopt, as before,** so sending it again (a checkpoint, a reconnect) tells an old copy nothing new.
 - **An audience copy takes a snapshot as the deck, whatever it held** (`takeSnapshot`), numbers what it is sent itself, and
-  takes frames in turn. It has no edits of its own to lose, and no local channel.
-- **So a 1.3.2 audience copy gets every edit made during the show, but an older handout is not brought up to date:** what was
-  changed before the show, and not since, stays as it was in that copy.
+  takes frames in turn. It has no edits of its own to lose, and no local channel, so it hands nothing on. The first batch after
+  a snapshot says whether the presenter sends `view`; the two are never mixed.
 - **What the edits cannot carry goes as a new snapshot:** a picture over 64 KB (the differ leaves it to the room's blob store,
-  which the audience has no key to), a batch over 150 KB, and anything once the relay says `show-full`. A deck past one frame
+  which the audience has no key to), a batch over 150 KB (`view` and `ops` together), and anything once the relay says `show-full`. A deck past one frame
   is sent without the pictures that do not fit, first those sent before; a viewer lacks one only if its handout does.
 - **Cost.** Each batch of edits copies and compares the deck: about 60 ms for 10 MB and 1,600 elements, while a show is on.
 
@@ -23079,13 +23078,13 @@ so a copy kept its own version of every slide it already had: an older handout n
 The relay keeps a show for 60 s after its presenter's connection is gone, and only a new `live` keeps it longer. The presenter
 reconnected and never sent one, so a short drop ended the show for good while the presenter still read "live".
 
-- **Back online, the presenter says `live` again**, then sends a new snapshot, the edits made while away, the slide and the black
-  screen. Nothing goes out between. If the relay had ended the show, that starts it again: an audience copy now waits after an end by `grace`.
+- **Back online, the presenter says `live` again**, then sends a new snapshot, the slide and the black screen. Nothing goes out
+  between. An audience copy up to 1.3.2 gets the room's edits made while away after the snapshot. If the relay had ended the show, that starts it again: an audience copy now waits after an end by `grace`.
 - **Not after 10 minutes** (`SHOW_AWAY_MAX_MS`). A computer that slept through the talk would take the audience from whoever
   presents now. The app is told (`over`). Both limits here count from when the relay was last heard, not from when the loss was
   noticed: a computer that slept notices on waking.
 - **An `end` that could not be sent goes out on coming back, within 60 s.** Later the relay has ended the show itself, and an
   `end` could only hit someone else's.
 
-No relay, protocol or format change. Guarded by `scripts/test-show-edits.ts`, `scripts/test-show-handback.ts`, `scripts/test-show-reconnect.ts` and
+No relay or format change; `view` is an addition inside the sealed frame. Guarded by `scripts/test-show-edits.ts`, `scripts/test-show-handback.ts`, `scripts/test-show-reconnect.ts` and
 `scripts/test-slides-show-reconnect-browser.mjs`.

@@ -6,8 +6,9 @@
 //   node --no-warnings scripts/test-show-handback.ts
 //
 // The two share a BroadcastChannel, and an audience copy up to slides 1.3.2 hands on
-// what the show sent it. Nothing in it may outrank an edit a person made, or blank what
-// the projection keeps back: the editor's notes were lost, and later edits passed it by.
+// what the show sent it. So it may be sent the room's own edits and a plain snapshot,
+// and nothing else: whatever is not a person's edit can blank an editor's notes, make
+// later edits pass it by, or spoil its file.
 // An older copy is played here by today's session with 1.3.2's way of taking a show; what
 // is sent is read too. Whole sessions against the real relay code (lib/live-room.ts).
 import { Client, local, settle, watch, sharedDoc, textEl, until } from './lib/live-room.ts'
@@ -25,16 +26,16 @@ async function room() {
   const ticket = { invite: { ...await mintInvite(doc.collab.ownerPriv, 'audience'), role: 'audience' }, key: mintRoomKey() }
   const c = new Client(doc) as any, co = new Client(doc) as any
   c.join(); co.join(); await until(() => c.tr.writeTicket && co.tr.writeTicket, 3000); await settle(60)
-  /** every op the audience is sent */
-  const sent: any[] = [], was = c.tr.sendAud.bind(c.tr)
-  c.tr.sendAud = (ops: any[]) => { sent.push(...JSON.parse(JSON.stringify(ops))); return was(ops) }
+  /** what the audience is sent: `sent` for this build, `old` for slides up to 1.3.2 */
+  const sent: any[] = [], old: any[] = [], was = c.tr.sendAud.bind(c.tr)
+  c.tr.sendAud = (ops: any[], view: any) => { old.push(...JSON.parse(JSON.stringify(ops))); sent.push(...JSON.parse(JSON.stringify(view ?? []))); return was(ops, view) }
   const hand = () => { const d = projectDoc(c.doc, ticket).doc; d.docId = doc.docId; return d }
   const start = () => c.session.startShow({ showKey: ticket.key, projectOp, snapshot: () => ({ doc: projectDoc(c.doc, ticket).doc }) })
   const edit = async (who: any, f: (d: any) => void) => { who.edit(f); who.session.flush(); await settle(60) }
   /** the last snapshot the audience was sent */
   const snaps: any[] = [], snap = c.tr.sendAudSnap.bind(c.tr)
   c.tr.sendAudSnap = (d: any, st: any) => { snaps.push(JSON.parse(JSON.stringify({ doc: d, state: st }))); return snap(d, st) }
-  return { c, co, sent, snaps, hand, start, edit, leave: () => { c.leave(); co.leave() } }
+  return { c, co, sent, old, snaps, hand, start, edit, leave: () => { c.leave(); co.leave() } }
 }
 const same = (a: any, r: any) => see(a.doc) === see(r.c.doc)
 /** the same soon: a busy machine takes its time */
@@ -42,15 +43,13 @@ const soon = (a: any, r: any, also = () => true) => until(() => same(a, r) && al
 
 console.log('\nan audience copy in the presenter\'s own browser')
 {
-  const { SYNC_V } = await import('../kernel/src/sync/crdt.ts') as any
   local.tabs = true
   const r = await room(); await r.start(); const a = watch(r.hand()); await settle(120)
   await r.edit(r.c, (d) => { d.slides.push({ ...slide('s9', textEl('e9', 'n')), notes: 'MY NOTES' }) }); await settle(60)
   r.c.session.hello(); r.co.session.hello(); await settle(120)
   const notes = (x: any) => x.doc.slides.at(-1).notes
   ok(notes(r.c) === 'MY NOTES' && notes(r.co) === 'MY NOTES' && await soon(a, r) && !a.doc.slides.at(-1).notes, 'it follows the show, and hands nothing back: the notes stay')
-  r.co.session.onFrame({ t: 'ops', a: 'old', ops: r.sent, pv: SYNC_V }); await settle(20)
-  ok(!Object.keys(r.co.session.state.vv).some((x) => x.startsWith('!')), 'and what an older copy hands back is not taken')
+  ok(!a.session.transportKinds.includes('local'), 'it has no channel to hand anything on')
   a.leave(); r.leave(); local.tabs = false
 }
 for (const first of ['the editor', 'the audience copy']) {
@@ -75,11 +74,47 @@ for (const first of ['the editor', 'the audience copy']) {
   const again = new Client(e.file()) as any; again.join(); await until(() => again.tr.writeTicket, 3000); await settle(80)
   ok(again.body() === r.c.body() && r.c.body() === r.co.body(), 'and so does its file, opened here')
   if (first === 'the editor') {
-    const st = r.snaps[0].state, ops = r.sent
-    ok(ops.length && ops.every((x) => x.l === 0 && x.a < '0') && [st.regs, st.births, st.tombs, st.txt, st.stash, st.vv].every((m) => !Object.keys(m).length) && Object.values(st.pos).every((x: any) => x.r[0] === 0 && !x.r[1]), 'what is sent has no clock of its own: every edit at 0, no stamp in the snapshot')
-    ok(see(old.doc) === see(r.c.doc), 'and the older audience copy follows all the same')
+    const st = r.snaps[0].state, real = new Set([...r.c.session.log, ...r.co.session.log].map((o: any) => `${o.a} ${o.s} ${o.l}`))
+    ok(r.old.length && r.old.every((o) => real.has(`${o.a} ${o.s} ${o.l}`)) && [st.regs, st.births, st.tombs, st.txt, st.stash, st.vv].every((m) => !Object.keys(m).length), 'all it is sent are edits that people made, and a snapshot without stamps')
+    const known = new Set([r.c, r.co, e, again].map((x) => x.session.actor).concat(Object.keys(r.c.session.state.vv)))
+    ok([e, r.c, r.co].every((x) => Object.keys(x.file().collab.sync.vv).every((a) => known.has(a)) && !x.session.log.some((o: any) => r.sent.some((v) => v.a === o.a))), 'nothing of the show gets into the room, or a file')
   }
   for (const x of [e, again, old]) x.leave()
+  r.leave()
+}
+
+{
+  // a slide the room has no stamp for: added to the file by hand, or by an assistant
+  const r = await room(); await r.start()
+  const old = watch(r.hand()), o = old.session; o.applyShowSnap = (d: any, st: any) => o.applySnapshot(d, st); o.applyShowOps = (ops: any) => o.applyRemote(ops)
+  await settle(100)
+  const f = r.c.file(); f.slides.push({ ...slide('byhand', textEl('h', 'x')), notes: 'KEEP ME' })
+  const e = new Client(f) as any; e.join(); await until(() => r.c.doc.slides.some((s: any) => s.id === 'byhand'), 2000); await settle(60)
+  r.c.session.showCheckpoint(); await settle(40) // it is sent the whole deck again, too
+  const s1 = o.snapshot(); e.session.applySnapshot(s1.doc, s1.state); e.session.applyRemote(JSON.parse(JSON.stringify(o.log))); await settle(60)
+  const notes = [e, r.c, r.co].map((x) => x.doc.slides.find((s: any) => s.id === 'byhand')?.notes)
+  ok(notes.every((n) => n === 'KEEP ME'), `a slide added to the file by hand, and handed on: its notes stay (${notes.join(', ')})`)
+  // that editor works offline later: its work must reach everyone
+  const off = e.file(); e.leave(); await r.c.session.endShow()
+  const later = new Client(off) as any; later.edit((d: any) => { d.slides[0].elements[0].html = 'offline work' }); later.session.flush()
+  const back = new Client(later.file()) as any; back.join()
+  ok(await until(() => [r.c, r.co].every((x) => x.doc.slides[0].elements[0].html === 'offline work'), 2000), 'and what it does offline afterwards reaches everyone')
+  for (const x of [old, back]) x.leave()
+  r.leave()
+}
+
+{
+  // the editor has a text from the audience copy first, and types in it before it is online
+  const r = await room(); await r.start()
+  const old = watch(r.hand()), o = old.session; o.applyShowSnap = (d: any, st: any) => o.applySnapshot(d, st); o.applyShowOps = (ops: any) => o.applyRemote(ops)
+  await settle(100)
+  const e = new Client(r.c.file()) as any
+  await r.edit(r.co, (d) => { d.slides[0].elements[0].html = 'one two three four' }); await settle(40)
+  const s1 = o.snapshot(); e.session.applySnapshot(s1.doc, s1.state); e.session.applyRemote(JSON.parse(JSON.stringify(o.log))); await settle(40)
+  e.edit((d: any) => { d.slides[0].elements[0].html = 'zero ' + d.slides[0].elements[0].html }); e.session.flush()
+  e.join()
+  ok(await until(() => [e, r.c, r.co].every((x) => x.doc.slides[0].elements[0].html === 'zero one two three four'), 1500), 'typing in a text it has from the audience copy first: nobody\'s typing is lost')
+  for (const x of [old, e]) x.leave()
   r.leave()
 }
 

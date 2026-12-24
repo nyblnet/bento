@@ -364,7 +364,7 @@ export class OnlineTransport implements Transport {
       // checkpoint/count signals). All optional: a session with no show wires
       // none of them and nothing below fires. ———
       /** an aud op batch (audience): apply through the reader path */
-      onShowOps?: (ops: Op[]) => void
+      onShowOps?: (ops: Op[], view?: Op[]) => void
       /** an aud snapshot (audience): the whole show document under Ke */
       onShowSnap?: (doc: SyncDoc, state: SyncStateJSON) => void
       /** a control verb (audience): nav/black/laser with its decrypted payload */
@@ -985,8 +985,8 @@ export class OnlineTransport implements Transport {
     // So they do not go through vouched() — that is the ROOM's read-only
     // guarantee, a different trust path from the relay-routed show stream. ———
     if (env.s === 'aud' && !env.ctl) {
-      const f = payload as { ops?: Op[] }
-      if (f?.ops) this.hooks.onShowOps?.(f.ops)
+      const f = payload as { ops?: Op[]; view?: Op[] }
+      if (f?.ops) this.hooks.onShowOps?.(f.ops, Array.isArray(f.view) ? f.view : undefined)
       return
     }
     if (env.ctl === 'audsnap') {
@@ -1181,8 +1181,8 @@ export class OnlineTransport implements Transport {
    *  persisted by the relay (it ignores p on this stream), so it does not join
    *  the resend log — a dropped aud batch is recovered by the next audsnap, not
    *  by replay. Silent no-op if there is no show key or the socket is gone. */
-  sendAud(ops: Op[]): Promise<boolean> {
-    const text = JSON.stringify({ t: 'ops', a: 'show', ops })
+  sendAud(ops: Op[], view?: Op[]): Promise<boolean> {
+    const text = JSON.stringify({ t: 'ops', a: 'show', ops, view })
     return this.showFrame(async () => {
       const enc = await this.encrypt(text, this.showKey)
       return enc && { s: 'aud', i: enc.i, d: enc.d }
@@ -1372,7 +1372,7 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
       onRefused: (code, ops, opts) => {
         session.refused(code, ops, opts)
       },
-      onShowOps: (ops) => session.applyShowOps(ops),
+      onShowOps: (ops, view) => session.applyShowOps(ops, view),
       onShowSnap: (doc, state) => session.applyShowSnap(doc, state),
       onShowVerb: (kind, payload) => session.showVerb(kind, payload),
       onShowCheckpoint: () => session.showCheckpoint(),

@@ -27,16 +27,16 @@ async function room() {
   const ticket = { invite: { ...await mintInvite(doc.collab.ownerPriv, 'audience'), role: 'audience' }, key: mintRoomKey() }
   const c = new Client(doc) as any, co = new Client(doc) as any
   c.join(); co.join(); await until(() => c.tr.writeTicket && co.tr.writeTicket, 3000); await settle(60)
-  /** every op the audience is sent */
-  const sent: any[] = [], was = c.tr.sendAud.bind(c.tr)
-  c.tr.sendAud = (ops: any[]) => { sent.push(...JSON.parse(JSON.stringify(ops))); return was(ops) }
+  /** what the audience is sent: `sent` for this build, `old` for slides up to 1.3.2 */
+  const sent: any[] = [], old: any[] = [], was = c.tr.sendAud.bind(c.tr)
+  c.tr.sendAud = (ops: any[], view: any) => { old.push(...JSON.parse(JSON.stringify(ops))); sent.push(...JSON.parse(JSON.stringify(view ?? []))); return was(ops, view) }
   const hand = () => { const d = projectDoc(c.doc, ticket).doc; d.docId = doc.docId; return d }
   const start = () => c.session.startShow({ showKey: ticket.key, projectOp, snapshot: () => ({ doc: projectDoc(c.doc, ticket).doc }) })
   const edit = async (who: any, f: (d: any) => void) => { who.edit(f); who.session.flush(); await settle(60) }
   /** the last snapshot the audience was sent */
   const snaps: any[] = [], snap = c.tr.sendAudSnap.bind(c.tr)
   c.tr.sendAudSnap = (d: any, st: any) => { snaps.push(JSON.parse(JSON.stringify({ doc: d, state: st }))); return snap(d, st) }
-  return { c, co, sent, snaps, hand, start, edit, leave: () => { c.leave(); co.leave() } }
+  return { c, co, sent, old, snaps, hand, start, edit, leave: () => { c.leave(); co.leave() } }
 }
 const same = (a: any, r: any) => see(a.doc) === see(r.c.doc)
 /** the same soon: a busy machine takes its time */
@@ -81,10 +81,7 @@ console.log('\nwhat is kept back')
   await r.edit(r.c, (d) => { d.slides[0].background = '#123' })
   ok(hidden === 0 && same(a, r), `notes and comments send nothing (${hidden} ops), and the next edit still arrives`)
   await r.edit(r.co, (d) => { d.slides.push({ ...slide('s9', textEl('e9', 'n')), notes: 'SECRET nine' }) }); await settle(40)
-  ok(await soon(a, r) && !JSON.stringify([r.sent, a.doc]).includes('SECRET') && !carriesHidden(a.doc).length, 'a co-editor\'s new slide arrives without its notes')
-  // every batch has a mark of its own, and counts from 1
-  const by = Map.groupBy(r.sent, (o: any) => o.a)
-  ok(by.size > 1 && [...by].every(([a, l]: any) => a.startsWith('!') && l.every((o: any, i: number) => o.s === i + 1)), 'the edits do not tell who made them, nor that any were left out')
+  ok(await soon(a, r) && !JSON.stringify([r.sent, r.old, r.snaps, a.doc]).includes('SECRET') && !carriesHidden(a.doc).length, 'a co-editor\'s new slide arrives without its notes')
   a.leave(); r.leave()
 }
 
@@ -108,6 +105,15 @@ console.log('\nduring the show')
   ok(await soon(next, r), 'a second show in the same session')
   for (const x of [a, late, last, next]) x.leave()
   r.leave()
+}
+
+{
+  const r = await room(); await r.start(); const a = watch(r.hand()); await settle(120)
+  await r.edit(r.c, (d) => { d.slides[0].elements[0].html = 'long '.repeat(15_000) })
+  const slow = () => until(() => same(a, r), 4000) // a busy machine takes long over so much text
+  const one = await slow(); await r.edit(r.c, (d) => { d.slides[0].elements[0].html = 'longer '.repeat(40_000) })
+  ok(one && await slow(), 'a text of 75 KB, and one of 280 KB')
+  a.leave(); r.leave()
 }
 
 console.log('\npictures')
