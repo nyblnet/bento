@@ -55,7 +55,7 @@ import { autoLayoutCommand, wireAutoLayout } from './autolayout.ts'
 import type { Dir } from './layout.ts'
 import { wireMindMap, type MindUi } from './mindmap-ui.ts'
 import { insertImages, isPictureFile } from './imagein.ts'
-import { adoptAssets, assetRefs, keysIn, pruneAssets } from './images.ts'
+import { adoptAssets, assetRefs, keysIn, pruneAssets, withoutUnusedPictures } from './images.ts'
 import { wireTemplates } from './gallery.ts'
 import { wireExcalidraw } from './excalidraw-ui.ts'
 import { PRESENT_ICON, Presenter } from './present.ts'
@@ -950,7 +950,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     live.beforeWrite()
     const rev = store.revision
     let result: Awaited<ReturnType<typeof saveFile>>
-    try { result = await saveFile(store.doc, forcePicker) } catch (e) {
+    try { result = await saveFile(withoutUnusedPictures(store.doc), forcePicker) } catch (e) {
       toast(t('Could not save: {why}', { why: (e as Error).message }))
       return
     }
@@ -1041,7 +1041,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
 
   // ── pictures
   /** Before a save: the pictures that no item and no undo or redo step names
-   *  are not written. Not an edit, and nothing else moves. */
+   *  leave the open drawing. Not an edit, and nothing else moves. The file does
+   *  not get those that only undo names, either (withoutUnusedPictures). */
   function dropUnusedPictures(): void {
     if (store.readOnly) return
     const keep = new Set<string>()
@@ -1297,7 +1298,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
         else upStatus.textContent = t('Could not check right now.')
       })
     })
-    apply.addEventListener('click', () => { if (found) { live.beforeWrite(); void applyUpdate(found, store.doc) } })
+    apply.addEventListener('click', () => { if (found) { live.beforeWrite(); void applyUpdate(found, withoutUnusedPictures(store.doc)) } })
     body.append(upStatus)
     const dlg = createDialog({ title: t('About bento/draw'), content: body, actions: [check, apply] })
     dlg.open()
@@ -1502,7 +1503,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     save: (picker = false) => save(picker),
     serialize: () => JSON.stringify(shown()),
     /** the whole file as a save would write it now (encrypted, if a password is set) */
-    file: () => { dropUnusedPictures(); live.beforeWrite(); return serializeAuto(store.doc) },
+    file: () => { dropUnusedPictures(); live.beforeWrite(); return serializeAuto(withoutUnusedPictures(store.doc)) },
     /** the live-collaboration session, or null for a copy that may send nothing */
     get sync() { return live.session },
     /** the live connection, in one word: 'off', 'connecting', 'live', 'viewer' or 'offline' */

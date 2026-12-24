@@ -104,6 +104,29 @@ export function orphanAssets(doc: SpacesDoc): string[] {
   return Object.keys(doc.assets ?? {}).filter((k) => !used.has(k))
 }
 
+/**
+ * The document as a FILE holds it: without the pictures, clips and faces nothing in it
+ * names. The open document keeps them, so undo, here or by somebody else in the session,
+ * still finds them, and the next save writes them again.
+ *
+ * "Names" is any mention of the key anywhere, not a list of fields: a field added later
+ * must not cost somebody a picture. That takes in the version history: a picture an
+ * earlier version shows stays as long as that version does, and an invite or a view-only
+ * copy, which leaves the history out, leaves it out too. The sync state is no mention: it
+ * knows the key of every picture there ever was.
+ */
+export function withoutUnusedAssets(doc: SpacesDoc): SpacesDoc {
+  if (!doc.assets) return doc
+  const { assets, collab: _c, blobs: _b, ...rest } = doc as SpacesDoc & { blobs?: Record<string, unknown> }
+  const text = JSON.stringify(rest), named = (k: string) => text.includes(JSON.stringify(k).slice(1, -1))
+  const kept = Object.entries(assets as Record<string, string>).filter(([k]) => named(k))
+  if (kept.length === Object.keys(assets as object).length) return doc
+  const out = { ...doc, assets: Object.fromEntries(kept) } as typeof doc & { blobs?: Record<string, unknown> }
+  if (!kept.length) delete out.assets
+  if (out.blobs) out.blobs = Object.fromEntries(Object.entries(out.blobs).filter(([k]) => named(k)))
+  return out
+}
+
 /** Roughly what this document weighs, for the readout. */
 export function docWeight(doc: SpacesDoc): number {
   let n = 0

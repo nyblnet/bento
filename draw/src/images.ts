@@ -254,6 +254,21 @@ export function pruneAssets(doc: WithAssets, keep: ReadonlySet<string> = new Set
   return gone
 }
 
+/**
+ * The drawing as a FILE holds it: without the pictures no item names. The open drawing
+ * keeps those that undo could bring back, and the next save writes them again. The sync
+ * state is no mention: it may still hold the last values of an item that was deleted.
+ */
+export function withoutUnusedPictures<T extends WithAssets>(doc: T): T {
+  if (!isAssets(doc.assets)) return doc
+  const used = assetRefs({ ...doc, collab: undefined })
+  const all = Object.entries(doc.assets), kept = all.filter(([k]) => !ASSET_KEY.test(k) || used.has(k))
+  if (kept.length === all.length) return doc
+  const out = { ...doc, assets: Object.fromEntries(kept) }
+  if (!kept.length) delete (out as WithAssets).assets
+  return out
+}
+
 /** What the pictures in a drawing weigh, in bytes, near enough. */
 export function assetsWeight(doc: WithAssets): number {
   let n = 0

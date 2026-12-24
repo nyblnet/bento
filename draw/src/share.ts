@@ -9,6 +9,7 @@
 // kernel's field table (`projectForCopy`), which starts from an EMPTY object and
 // carries a field only when the table says so for that tier.
 
+import { withoutUnusedPictures } from './images.ts'
 import { projectForCopy } from '../../kernel/src/docfields.ts'
 import type { CollabInvite } from '../../kernel/src/sync/online.ts'
 import type { DrawDoc } from './model.ts'
@@ -47,7 +48,7 @@ export const isReaderCopy = (doc: DrawDoc): boolean => !!doc.collab && !copyCanW
 export function inviteCopy(doc: DrawDoc, invite: CollabInvite): DrawDoc | null {
   const c = doc.collab
   if (!c?.room || !c.key || !isOwner(doc)) return null
-  const out = projectForCopy(clone(doc), DRAW_FIELDS, 'invite', { invite })
+  const out = projectForCopy(clone(withoutUnusedPictures(doc)), DRAW_FIELDS, 'invite', { invite })
   if (out.collab) out.collab.on = true // live from the moment it opens
   return out
 }
@@ -60,7 +61,7 @@ export function inviteCopy(doc: DrawDoc, invite: CollabInvite): DrawDoc | null {
 export function readerCopy(doc: DrawDoc): DrawDoc | null {
   const c = doc.collab
   if (!c?.room || !c.key) return null
-  const out = projectForCopy(clone(doc), DRAW_FIELDS, 'reader')
+  const out = projectForCopy(clone(withoutUnusedPictures(doc)), DRAW_FIELDS, 'reader')
   if (out.collab) out.collab.on = true
   return out
 }

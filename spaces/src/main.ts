@@ -13,14 +13,15 @@ import './designs.css'
 import { configureApp } from '../../kernel/src/app.ts'
 import { startTheme } from '../../kernel/src/theme.ts'
 import {
-  capturePristine, readEmbeddedDoc, serializeFile, serializeAuto, registerPreview,
-  saveFile, parseEnvelope, canWriteInPlace, decryptEnvelope, setEncryptionPassword,
+  capturePristine, readEmbeddedDoc, registerPreview,
+  parseEnvelope, canWriteInPlace, decryptEnvelope, setEncryptionPassword,
   writeUpdatedFileAs, suggestedFileName,
   isBodySealed,
 } from '../../kernel/src/save.ts'
+import { applyUpdateInPlace, saveFile, serializeAuto, serializeFile } from './save.ts'
 import { setTabTitle, setNeutralTabTitle } from './tabtitle.ts'
 import { putRecovery, getRecovery, clearRecovery, clearVersions, pruneOld, addVersion } from '../../kernel/src/autosave.ts'
-import { APP_VERSION, applyUpdateInPlace } from '../../kernel/src/update.ts'
+import { APP_VERSION } from '../../kernel/src/update.ts'
 import { t, locale, applyDirection } from './i18n'
 import { i18nApi } from '../../kernel/src/i18n.ts'
 import { parseDoc, uid, newPage, type SpacesDoc, type ParseResult } from './model'
