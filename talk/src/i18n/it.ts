@@ -8,6 +8,12 @@
 import type { Catalog } from '../i18n.ts'
 
 export const it: Catalog = {
+  "Offline mode is on in this browser: what you write here waits in this file until it is off.": "In questo browser è attiva la modalità offline: ciò che scrivi qui resta in attesa in questo file finché non la disattivi.",
+  "Makes this talk live. The copy joins it and can write": "Mette questa conversazione dal vivo. La copia si unisce e può scrivere",
+  "Go live and save an invite copy…": "Vai dal vivo e salva una copia di invito…",
+  "Live now. Send the invite copy, and save this talk too.": "Ora è dal vivo. Invia la copia di invito e salva anche questa conversazione.",
+  "Only you can see this. Start a live session to talk with others.": "Solo tu puoi vedere questi messaggi. Avvia una sessione dal vivo per parlare con altri.",
+  "Not live: what you write here reaches nobody else until you start a live session.": "Non dal vivo: ciò che scrivi qui non arriva a nessuno finché non avvii una sessione dal vivo.",
   "This message disappears, and so does its forward, at the same time.": "Questo messaggio scompare, e anche il suo inoltro, nello stesso momento.",
   "Unknown time": "Ora sconosciuta",
   "After a day": "Dopo un giorno",
@@ -480,6 +486,8 @@ export const it: Catalog = {
   "Start live session": "Avvia sessione dal vivo",
   "Stop sharing": "Interrompi condivisione",
   "Stopped sharing": "Condivisione interrotta",
+  "Sharing was stopped in another tab of this file": "La condivisione è stata interrotta in un’altra scheda di questo file",
+  "Sharing was started in another tab of this file": "La condivisione è stata avviata in un’altra scheda di questo file",
   "Talk JSON": "JSON della conversazione",
   "Talk JSON copied": "JSON della conversazione copiato",
   "Talk replaced": "Conversazione sostituita",

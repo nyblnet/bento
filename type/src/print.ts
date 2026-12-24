@@ -23,18 +23,30 @@
 // pagination is the same computation the editor already ran.
 
 import type { Block, TypeDoc } from './model.ts';
-import { safeFontFamily, readPage } from './model.ts';
+import { safeFontFamily, readPage, isKnownKind } from './model.ts';
 import { blockHtml, groupBlocks, TAG } from './render.ts';
 import type { Metrics } from './paginate.ts';
-import { captionIndex, docLang, fillXrefsHtml } from './xref.ts';
+import { docLang, fillXrefsHtml, refIndex } from './xref.ts';
 import { blockStyle } from './layout.ts';
 import { docStyleCss } from './docstyles.ts';
 import { embedHtml } from './embed.ts';
 import { applyOptical, opticalOn } from './micro.ts';
 import { fieldContext, fillFieldsHtml, pagination } from './fields.ts';
+import { GAP, passLines, readLineNumbers, type NumberedLine } from './linenumcore.ts';
+import { liveWatermark, wmFontSize, wmRotate } from './wmark.ts';
+import { bandText, liveRunning, runsOn, type Slots } from './runhead.ts';
+import { displayMathHtml } from './math.ts';
+import { printMathCss } from './mathcss.ts';
+import { imageFraction } from './forward.ts';
+
+/** A kind this build does not know (model.ts isKnownKind) prints as a paragraph — its words, never its kind as a tag. */
+const tagOf = (b: Block): string => (isKnownKind(b.kind) ? TAG[b.kind] : 'p');
 
 export interface PrintOptions {
-  /** running head text; omitted = the document title */
+  /** running head text; omitted = the document title. Applies only to a
+   *  document WITHOUT its own `running` heads — once the author has set them
+   *  (runhead.ts), they are document content and a print option does not
+   *  override what was written (and signed). */
   header?: string;
   /** show page numbers in the footer */
   pageNumbers?: boolean;
@@ -56,6 +68,24 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c =>
  * and the footnote area have to live inside the margin and `@page` margins are
  * unreachable from content.
  */
+/**
+ * The watermark's rules — present ONLY when the document has one, so a file
+ * without it prints byte-for-byte as before. Painted first in the page and
+ * under the flow, light enough that the text over it reads as printed on top.
+ */
+function wmCss(doc: TypeDoc, w: number, h: number): string {
+  const wm = liveWatermark(doc);
+  if (!wm) return '';
+  return `/* page watermark (wmark.ts) — under the text, on every page */
+.t-wm { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+        pointer-events: none; overflow: hidden; z-index: 0; }
+.t-wm > span { transform: ${wmRotate(wm.angle, w, h)}; white-space: nowrap;
+        font: 700 ${wmFontSize(wm.text, wm.angle, w, h)}px/1 -apple-system, system-ui, "Helvetica Neue", Arial, sans-serif;
+        letter-spacing: .06em; color: rgb(0 0 0 / .085); }
+.t-page > .t-flow, .t-page > .t-fn, .t-page > .t-run { z-index: 1; }
+`;
+}
+
 function printCss(doc: TypeDoc): string {
   // the document's typeface, so paper matches screen — same fallback as
   // styles.css, so a file that says nothing prints exactly as it always did
@@ -113,6 +143,30 @@ strong { font-weight: 600; }
 code { font: .88em/1 ui-monospace, SFMono-Regular, Menlo, monospace;
        background: #f1f0ec; padding: 1px 4px; border-radius: 3px; }
 a { color: #2d4a7a; text-decoration: none; }
+${printMathCss()}
+/* GEOMETRY COPIED FROM styles.css, under the editor's selectors minus .t-paper
+   and with the paper's colours written out; scripts/test-type-print-geometry.ts
+   holds every non-colour declaration here equal to its styles.css twin.
+   The same CASCADE as the editor: the figcaption rule is not scoped to caption
+   blocks there either (.t-paper figcaption also gives an embed's provenance
+   line its line-height), and .t-embed figcaption then overrides its size and
+   top margin, exactly as below. Scoping it here would make paper disagree. */
+figcaption { margin: -4px 0 14px; font-size: 14.5px; line-height: 1.5; color: #3a3d44;
+             text-align: start; hyphens: none; break-before: avoid; }
+.t-cap-num { font-weight: 600; color: #1a1a1a; margin-inline-end: .35em; }
+.t-xref { white-space: nowrap; }
+.t-toc { text-align: start; }
+.t-toc-e { color: #1a1a1a; border-bottom: 0; border-radius: 3px; padding: 1px 3px; margin-inline-end: -3px; }
+.t-toc-n, .t-toc-p { color: #3a3d44; }
+.t-secnum { color: #3a3d44; }
+.t-embed { margin: 16px 0; text-align: center; }
+.t-embed-view { display: inline-block; max-width: min(100%, var(--embed-w, 100%)); }
+.t-embed-view svg { max-width: 100%; height: auto; }
+.t-embed figcaption { margin-top: 6px; font-size: 12px; color: #3a3d44; font-style: italic; }
+.t-embed-missing { padding: 22px 14px; border: 1px dashed #c3cad4;
+  border-radius: 8px; color: #3a3d44; font-size: 12.5px; }
+/* the paper's tokens the copied formula rules refer to (a formula error's ink) */
+:root { --bad: #c0392b; }
 sup.t-note { font: 600 9px/1 -apple-system, system-ui, sans-serif; color: #7a5200;
              vertical-align: super; padding: 0 1px; }
 .t-run { position: absolute; left: ${p.marginX}px; right: ${p.marginX}px;
@@ -120,7 +174,12 @@ sup.t-note { font: 600 9px/1 -apple-system, system-ui, sans-serif; color: #7a520
          letter-spacing: .06em; }
 .t-run.head { top: ${Math.max(28, p.marginTop - 46)}px; }
 .t-run.foot { bottom: ${Math.max(28, p.marginBottom - 46)}px; text-align: center; }
-/* footnotes sit at the FOOT of the page, in the space pagination reserved */
+${liveRunning(doc) ? `/* a document's own running heads: left, centre and right slots (runhead.ts) */
+.t-run3 { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; }
+.t-run3 > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.t-run3 > span:nth-child(2) { text-align: center; }
+.t-run3 > span:nth-child(3) { text-align: end; }
+` : ''}${wmCss(doc, p.width, p.height)}/* footnotes sit at the FOOT of the page, in the space pagination reserved */
 .t-fn { position: absolute; left: ${p.marginX}px; right: ${p.marginX}px;
         border-top: 1px solid #b9bdc5; padding-top: 5px;
         font: 12px/1.4 "Iowan Old Style",Palatino,Georgia,serif; color: #333; }
@@ -171,11 +230,20 @@ function bodyHtml(doc: TypeDoc, lang: string): string {
     else if (tok.block.kind === 'embed') out.push(embedHtml(tok.block));
     else if (tok.block.kind === 'image') {
       const b = tok.block, im = b.image;
-      const w = im?.w ? ` style="width:${Math.round(im.w * 100)}%"` : '';
+      const wf = imageFraction(im?.w);
+      const w = wf ? ` style="width:${Math.round(wf * 100)}%"` : '';
       const al = im?.align ? ` data-align="${esc(im.align)}"` : '';
       out.push(`<figure class="t-figure" data-id="${esc(b.id)}"${al}>` +
                (im ? `<img src="${esc(im.src)}" alt="${esc(im.alt ?? '')}"${w}>` : '') +
                `</figure>`);
+    }
+    // A display formula prints TYPESET, exactly as render.ts renderBlock draws
+    // it — through the generic path below it printed its TeX source, at a
+    // height the editor never measured.
+    else if (tok.block.kind === 'math') {
+      const b = tok.block;
+      out.push(`<div class="t-mathblock" data-id="${esc(b.id)}" data-kind="math">` +
+               `${displayMathHtml(b.text)}</div>`);
     }
     else {
       const b = tok.block;
@@ -184,8 +252,8 @@ function bodyHtml(doc: TypeDoc, lang: string): string {
       // shows exactly what the screen does: a block's own align/sb/sa/lh/ind
       // beats its style, both beat the document's plain CSS defaults.
       const st = [docStyleCss(doc, b), blockStyle(b)].filter(Boolean).join(';');
-      out.push(`<${TAG[b.kind]} data-id="${esc(b.id)}"${st ? ` style="${esc(st)}"` : ''}>` +
-               `${blockHtml(b)}</${TAG[b.kind]}>`);
+      out.push(`<${tagOf(b)} data-id="${esc(b.id)}"${st ? ` style="${esc(st)}"` : ''}>` +
+               `${blockHtml(b)}</${tagOf(b)}>`);
     }
   }
   // The DOM pass (numberXrefs) and this string pass fill the SAME atoms from
@@ -197,7 +265,7 @@ function bodyHtml(doc: TypeDoc, lang: string): string {
   // field is actually on and cannot disagree with the screen. An UNBOUND field
   // resolves to nothing here, span and all: paper must never show the
   // machinery. See fields.ts's header.
-  return fillFieldsHtml(fillXrefsHtml(out.join('\n'), captionIndex(body, lang)),
+  return fillFieldsHtml(fillXrefsHtml(out.join('\n'), refIndex(doc, lang)),
                         fieldContext(doc, pagination()));
 }
 
@@ -214,6 +282,16 @@ const cssText = (css: string): string => css.replace(/</g, '\\3c ');
 /** A number for CSS, or the fallback: a synced value never passed parseDoc. */
 const cssNum = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
+/** A finite number for markup, rounded to hundredths; anything else is 0. */
+const num = (v: number): number => (Number.isFinite(v) ? Math.round(v * 100) / 100 : 0);
+
+/** The line-number column, right-aligned GAP px left of the text column. */
+const lnCss = (marginX: number): string => `
+.t-ln { position: absolute; left: 0; width: ${num(Math.max(0, marginX - GAP))}px; text-align: right;
+        font: 10px -apple-system, system-ui, sans-serif; color: #8b8f97;
+        font-variant-numeric: tabular-nums; }
+`;
+
 /**
  * Build the printable document.
  *
@@ -227,6 +305,18 @@ const cssNum = (v: unknown, fallback: number): number => (typeof v === 'number' 
 export function buildPrintDocument(doc: TypeDoc, metrics: Metrics, opts: PrintOptions = {}): string {
   const p = readPage(doc.page as never);    // numbers only (a synced page never passed parseDoc)
   const head = opts.header ?? doc.title;
+  // A document that set its own running heads (runhead.ts). One WITHOUT the
+  // field takes the old branch below, untouched, so its output is byte-for-byte
+  // what it always was — scripts/test-type-running.ts compares the two.
+  const run = liveRunning(doc);   // cleaned on read: a synced value never passed parseDoc
+  const runCtx = run ? fieldContext(doc, pagination()) : null;
+  const total = metrics.pages.length;
+  const band = (cls: 'head' | 'foot', slots: Slots | undefined, n: number): string => {
+    if (!slots || !runCtx) return '';
+    const txt = bandText(slots, runCtx, n, total);
+    if (!txt.l && !txt.c && !txt.r) return '';
+    return `<div class="t-run t-run3 ${cls}"><span>${esc(txt.l)}</span><span>${esc(txt.c)}</span><span>${esc(txt.r)}</span></div>`;
+  };
   // the DOCUMENT's language, not the reader's: a caption label is printed and
   // signed with the author's sentences, so it must not change per reader
   const flow = bodyHtml(doc, docLang(doc));
@@ -236,6 +326,26 @@ export function buildPrintDocument(doc: TypeDoc, metrics: Metrics, opts: PrintOp
   const noteNumber = new Map<string, number>();
   let n = 0;
   for (const b of doc.body) for (const ref of b.notes ?? []) noteNumber.set(ref.id, ++n);
+
+  // The watermark, cleaned on read (a synced value never passed parseDoc), and
+  // ESCAPED: this page is built as a string. Empty for a document without one,
+  // so its output is byte-for-byte what it always was.
+  const wm = liveWatermark(doc);
+  const wmHtml = wm ? `<div class="t-wm" aria-hidden="true"><span>${esc(wm.text)}</span></div>` : '';
+  // Line numbers — the lines the EDITOR measured in the pass that produced
+  // `metrics` (linenumcore.ts), placed in this page box's left margin. Nothing
+  // at all is emitted when the document has none, so an old file's print is
+  // byte-identical. Numbers only: nothing from the document reaches this markup.
+  const ln = readLineNumbers(doc.lineNumbers) ? passLines(metrics) : undefined;
+  const lnByPage = new Map<number, NumberedLine[]>();
+  for (const l of ln ?? []) {
+    const list = lnByPage.get(l.page);
+    if (list) list.push(l); else lnByPage.set(l.page, [l]);
+  }
+  const lnHtml = (i: number, pg: Metrics['pages'][number]): string =>
+    (lnByPage.get(i) ?? []).map(l =>
+      `<div class="t-ln" style="top:${num(p.marginTop + l.top - pg.start)}px;height:${num(l.height)}px;` +
+      `line-height:${num(l.height)}px">${num(l.n)}</div>`).join('');
 
   const pages = metrics.pages.map((pg, i) => {
     const bare = opts.bareFirstPage && i === 0;
@@ -253,9 +363,17 @@ export function buildPrintDocument(doc: TypeDoc, metrics: Metrics, opts: PrintOp
     const windowH = isFinite(pg.end) ? pg.end - pg.start : contentH - pg.reserved;
     const window = `<div class="t-flow" style="height:${windowH}px;overflow:hidden">` +
       `<div class="t-body" style="margin-top:${-pg.start}px">${flow}</div></div>`;
-    return `<section class="t-page">` +
+    if (run) {
+      const on = !bare && runsOn(run, pg.n);
+      return `<section class="t-page">` + wmHtml +
+        (on ? band('head', run.head, pg.n) : '') +
+        window + (ln ? lnHtml(i, pg) : '') + fnHtml +
+        (on && opts.pageNumbers !== false ? band('foot', run.foot, pg.n) : '') +
+        `</section>`;
+    }
+    return `<section class="t-page">` + wmHtml +
       (bare ? '' : `<div class="t-run head">${esc(head)}</div>`) +
-      window + fnHtml +
+      window + (ln ? lnHtml(i, pg) : '') + fnHtml +
       (bare || opts.pageNumbers === false ? '' : `<div class="t-run foot">${pg.n}</div>`) +
       `</section>`;
   }).join('\n');
@@ -264,7 +382,7 @@ export function buildPrintDocument(doc: TypeDoc, metrics: Metrics, opts: PrintOp
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; base-uri 'none'">
 <title>${esc(doc.title)}</title>
-<style>${cssText(printCss(doc))}</style>
+<style>${cssText(printCss(doc) + (ln ? lnCss(p.marginX) : ''))}</style>
 </head><body>${pages}</body></html>`;
 }
 

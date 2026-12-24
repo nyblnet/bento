@@ -19242,6 +19242,222 @@ what is shown.
 - **Not a suffix per copy, as rows have.** It would stop new ties and leave the ones already in a file.
 - Held by `scripts/test-dash-sync-order.ts`.
 
+## 2026-12-10 — bento/type: the bar takes slides' arrangement
+
+- **Decision (type, following slides' 2026-10-30 "three kinds" ruling).** type's bar has slides' three zones: the
+  document (the wordmark, which opens the File menu; the title; undo and redo), the tools (paragraph style,
+  bold, italic, underline, link, Insert, comment, find), and output and the app (print, Share, Save ▾, the
+  shortcut sheet, Settings). The File menu holds what acts on the document: start from scratch, print or PDF,
+  snapshot, review, sign, the registered document actions, and About. Save ▾ holds only ways to save. The ⋯
+  menu exists only at the fold tier.
+- **Settings is the app's, About is the file's.** Language, theme and your name moved from About into Settings
+  (⚙, ⌘,). type had no language picker before; choosing one reloads the file when nothing is unsaved, and
+  otherwise applies at the next open.
+- **Panel toggles are edge tabs**, as in slides: a chevron on each side panel's edge, docked to the screen edge
+  when the panel is closed, with `[` and `]` unchanged. At 1024px the two bar buttons were what pushed the
+  tools under the right-hand cluster.
+- **The status line is a pill** in the page area's corner (pages, words, notes), where slides keeps its zoom
+  pill. The layout time is in its tooltip.
+- Guarded by `scripts/test-type-boot-browser.mjs` (the bar's rows: style and bold change the model, start from
+  scratch undoes in one step, no control overlaps or leaves the screen at 1024 and 390px) and
+  `scripts/test-type-fields-browser.mjs` (Settings' fields wear the field look).
+## 2026-12-21 — type's forward-compat rule: parse keeps, render sanitizes
+
+**Owner:** type lane. **Decision:** bento/type readers (parseDoc and the
+readers it calls, and render.ts readBlock when the editor reads a paragraph
+back) KEEP every key and value they do not understand, verbatim and in the
+file's key order, and SANITIZE at the sink (CSS, attributes, print strings)
+instead. Helpers: `type/src/forward.ts` (`rebuild`, `carryExtras`,
+`imageFraction`), `inline.ts keepUnseenMarks`. Guard:
+`scripts/test-type-forward.ts`.
+
+**Why now:** type is unreleased. The first shipped build's parseDoc is frozen
+in every file it saves, and PLATFORM §3 requires that an older build opens a
+newer file without losing data. canon.ts signs content, so a reader that
+rewrites a newer value also breaks every signature on a newer file merely by
+opening and saving it — no edit needed. Every later enum value or new key would
+otherwise be a breaking change.
+
+**Now kept (were rewritten or dropped):** unknown keys on marks (and mark runs
+that differ only in them stay separate), footnote anchors, cross-references,
+citations, fields, table-cell placement (a later span/width), pictures, captions,
+`doc.type`, named styles; an unknown cross-reference style (drawn as the label);
+an unknown caption kind (numbered as a table); an unknown picture alignment
+(written only to an escaped data attribute); a picture width outside (0, 1]
+(drawn full width via `imageFraction`). Editing a paragraph carries a later
+build's mark/anchor keys over (`carryExtras`) and shifts marks of a type this
+build does not draw through the edit (`keepUnseenMarks`). Unknown block-level
+keys were already kept (2026-08 fix in parseDoc).
+
+**Deliberate clamps that REMAIN (each reaches a sink that is not ready to
+sanitize, or is a safety bound):**
+
+| Where | Behaviour | Why it stays |
+|---|---|---|
+| parseDoc block `kind` | a malformed kind (not a string, not a short identifier, or a name every object answers to such as `constructor`) → `para` (reported) | a plausible newer kind is now KEPT — see the addendum below |
+| `level` | clamped to MAX_LIST_LEVEL | safety: an unclamped level once opened a billion list elements; consumers read it raw |
+| `cell.cols` | clamped to MAX_TABLE_COLS | consumers build grids from it raw |
+| image `src` | must pass SAFE_IMG | security |
+| block `align`, `sb`/`sa`/`ind`/`lh`, `keep*` | unknown/out-of-range dropped | layout.ts and print.ts write them into CSS without their own check; move to sink-side sanitizing first (layout.ts is open-PR territory) |
+| `styleId`, style ids | charset-checked | used in CSS attribute selectors |
+| named-style values (`color`, `family`, numbers) | validated, invalid dropped | reach the style sheet; unknown style KEYS are kept |
+| `footnotes` values | non-strings dropped | every consumer treats a note as a string; a later rich note would be lost |
+| `type.family`, `type.size` | validated | CSS; unknown `type` keys kept |
+| `historySalt` | 22-char base64url or dropped | a malformed salt must read as missing (security) |
+| comment threads | see #1236 | its branch already carries unknown thread/message keys |
+
+**Addendum (same day, type lane): unknown block kinds are kept.** A block
+whose `kind` this build does not know but which is a plausible kind name
+(`/^[a-z][a-z0-9_-]{0,31}$/i`, not an `Object.prototype` key) is kept
+VERBATIM — kind, text, marks, anchors and its kind-specific fields (`level`,
+`cell`, `image`, `caption` are only stripped from KNOWN kinds that do not use
+them). One predicate decides (`model.ts isKnownKind`). Behaviour: render.ts
+`renderUnknown` draws it as a read-only `<p>` carrying its words (same
+`blockHtml`, same style composition), with the "from a newer version" label as
+an out-of-flow margin pseudo-element, so its box IS a paragraph's box and
+pagination cannot drift from print; print and the preview print a `<p>`
+(`tagOf`); the editor treats it as a non-text kind (moved or deleted whole, one
+undo step, never edited inside); plainText/wordCount/redline/canon/sync see its
+text like any block's. Guards: `scripts/test-type-forward.ts` §7,
+`scripts/test-type-unknown-blocks-browser.mjs`. A style record for an unknown
+kind keeps that kind too.
+
+**Already following the rule on open PRs:** #1195 (`running`), #1265
+(`watermark`), #1270 (`lineNumbers`), #1236 (`assignee`, thread/message keys).
+#1313 deliberately added no new xref style because main stripped unknown
+styles; after this lands a new style value is additive.
+## 2026-12-21 — bento/type: running heads and feet are one additive `running` field (type lane)
+
+- **Decision.** A document's header and footer live in ONE optional top-level field,
+  `running: { head?: {l?, c?, r?}, foot?: {l?, c?, r?}, first?: 'same' | 'bare' }`. Each slot is a single
+  line of PLAIN TEXT with `{{token}}` placeholders, resolved per page by fields.ts's own `TOKEN` grammar and
+  `resolveField` (no second token engine): "Page {{page}} of {{pages}}", "CONFIDENTIAL — {{title}}". A slot
+  is not a block: no marks, notes or ids.
+- **Absent means today, byte for byte.** A document without `running` prints the title at the head and the page
+  number at the foot on every page, through print.ts's untouched old branch. `scripts/test-type-running.ts`
+  pins it with a sha-256 of print output recorded on the base commit, so an old file's paper cannot change.
+- **Content, not view state.** `running` is classed `content` in docclass.ts: every signature covers it (canon
+  signs everything not VOLATILE), it syncs through the bound allowlist, and a view-only copy keeps it.
+  "CONFIDENTIAL" on every page is part of what was agreed. A replica that predates the field does not emit
+  or accept it over sync (the allowlist), and keeps it in a file it opens and saves (parseDoc spreads unknown
+  fields).
+- **Stored verbatim, cleaned on read.** parseDoc does NOT normalize `running`: it is signed, and a newer build
+  may write what this one cannot read (a longer slot, an unknown `first`, another slot key). Rewriting it on
+  open would lose that value on the next save and break signatures merely by opening the file. Where it is
+  READ for rendering (runhead.ts `liveRunning`), a slot is one line (line breaks become spaces, per the
+  coordinator's "no `\n` in document text" rule), control characters are dropped and it is capped at 200
+  characters; junk reads as the default. The dialog writes back only the slots the person changed. An empty
+  band means "none", not "the default".
+- **On screen.** The editor is one continuous flow (paginate.ts), so the head is drawn in page 1's real top
+  margin and the foot in the last page's real bottom margin; interior page boundaries have no band to draw
+  into. Print draws them on every page.
+- **Not yet:** the redline/compare views ignore `running` (a changed header is not reported as a change), and
+  the no-JS preview draws no running head. Both are follow-ups.
+- **Owner:** type lane (PR claude/type-running).
+## 2026-12-21 — bento/type: a page watermark is one optional, signed document field
+
+**Decision.** `doc.watermark?: { text: string; angle?: 'diagonal' | 'horizontal' }`
+(type/src/wmark.ts). Absent means no watermark, so every existing file prints
+byte-for-byte as before (sha-256 pinned in `scripts/test-type-watermark.ts`).
+`text` is one line of at most 60 characters; `angle` absent means diagonal (along
+the page's own diagonal). Unknown keys inside the field are preserved.
+
+**Why these choices.**
+- *Content, not a view setting* (`docclass.ts`: `content`, like `page`): "DRAFT"
+  across a contract is part of what the parties see, so it is signed, synced
+  and kept in view-only copies. A reader cannot turn it off.
+- *Kept verbatim by parseDoc; cleaned only when read for rendering*
+  (`liveWatermark`). It is signed content, and a newer build may write a shape
+  this one does not know (a longer text, a new angle, more keys): rewriting it on
+  open would lose that build's data on re-save and make every signature over it
+  read "changed" merely because the file was opened. A peer's value arrives over
+  sync without parseDoc anyway, and print.ts builds its page as a string, so the
+  cleaning that matters is at every read: escaped into print, textContent on
+  screen; a junk shape reads as "no watermark" and never throws in a paginate hook.
+- *Known consequence for OLDER builds.* A build that predates this field does not
+  classify `watermark`, and the kernel's copy projection (`projectForCopy`) drops
+  unclassified top-level fields from invite and view-only copies. So a view-only
+  copy made by such a build from a watermarked, signed document loses the mark,
+  and its signatures then report the content as changed. Accepted: type is
+  unreleased, so no shipped build lacks the field; recorded so the rule is known
+  if a later field takes the same path after a release.
+- *Presets are written in the author's UI language at the moment they are
+  chosen* (t('DRAFT') → "ENTWURF" for a German author), then never translated
+  again: once chosen it is document text, and a reader sees what was signed.
+- *Not in the no-JS preview* (preview.ts): the thumbnail shows page one's text;
+  adding the mark there is a later, separate choice.
+
+**Owner.** type lane.
+## 2026-12-21 — bento/type: line numbers are document content, one additive field
+
+**Decision.** bento/type gains line numbering (Word's Line Numbers) as ONE strictly
+additive optional top-level field, `lineNumbers?: { restart?: 'continuous'; every?: number }`.
+Absent means OFF; `{}` means on with the defaults (restart on every page, every
+line); `restart` absent means per-page and `every` absent means 1, so defaults are
+never stored. It is classed `content` in `type/src/docclass.ts` (like `page` and
+`layout`): signed, synced, kept by every copy.
+
+**Why content and not a viewer preference.** A line number is an address — "page 7,
+line 14" — and only means something if sender and reader see the same numbering.
+That, plus deterministic pagination, is the edge over Word, whose numbers move with
+the reader's fonts and printer.
+
+**What is numbered.** Every text line in the flow (paragraphs, headings, list items,
+quotes, captions, a contents block), as Word does. Not table cells and not atomic
+blocks (pictures, display formulas, embeds).
+
+**Rules other work must keep.** (1) Every reader goes through `readLineNumbers`
+(linenumcore.ts), which is total, because a synced value never passes parseDoc.
+(2) Print numbers come only from the lines the editor measured in the same pass,
+filed under that pass's `Metrics` object; print never guesses. (3) A document
+without the field prints byte-for-byte as before (pinned by scripts/test-type-linenums.ts).
+(4) The numbers are an overlay in the margin and never reflow text, so they cannot
+move a page break. Owner: type lane.
+## 2026-12-21 — bento/type: comment threads may carry an `assignee`; mentions stay plain text (type lane)
+
+**Decision.** A comment thread (`doc.comments[id]`) gains one optional field,
+`assignee: string` — a self-asserted name, exactly as self-asserted as a
+message's `author` (Bento has no accounts). Cleaned on every read
+(`comments.ts cleanAssignee`): one line, no control characters, at most 80
+characters; anything else reads as "nobody". An @mention is NOT a format
+feature: a message stores the "@Name" characters as typed, and the app draws a
+chip at render time by matching against the names the document knows (comment
+authors, tracked-change authors, live collaborators, the viewer). Filters
+("Assigned to me", "Mentions me", open, resolved) are view state in
+localStorage.
+
+**Also decided here:** `readThreadsRaw` now carries every thread and message
+key it does not know through a read and the write-back after it. Before this it
+rebuilt threads from the five keys it named, so the first comment edit in an
+older build would have erased any field a newer build added — the additivity
+rule (PLATFORM §3) applied to the inside of a thread.
+
+**Why.** Assignment is Docs' answer to "who owns this open point", and a
+contract review needs it; it needs data, so it is one additive field. A mention
+needs none: storing markup or ids in a message would make old builds show junk
+and would assert identities the app cannot verify.
+
+**Consequences.** `comments` is history-class (docclass.ts) and syncs as one
+register, so `assignee` rides live sync with no facade change. Share copies and
+the .docx export treat it as they treat comments. Owner: type lane.
+## 2026-12-21 — type: a cross-reference may point at a heading; no format change
+
+**Decision.** `XrefRef.to` may name a heading block (h1–h3) as well as a caption.
+A heading reference renders "Section 4.2" — the number toc.ts paints on the
+heading, from the same `headings()` (now in the dependency-free
+`type/src/sections.ts`, re-exported by toc.ts) — or the heading's title in the
+document language's quotes ("“Termination”") when the heading is unnumbered.
+The word ("Section", "Abschnitt", 節 …) and the quotes follow `doc.lang`, like
+"Table"/"Figure", never the reader's UI language: the reference is document
+content and is signed with it. The existing styles carry over unchanged
+(`label`, `page`, `both` → "Section 4.2 (page 12)").
+
+**Why no new style or field.** A new `style` value ("Clause 7 (Termination)")
+would be stripped by older parseDoc and readXrefs, rewriting signed content on
+open. Without one, an older build keeps a heading reference verbatim and shows
+`??` (it finds no caption) — loud, never wrong, healed when reopened here.
+A number+title style and a per-document label word ("Clause", "Article") are
+follow-ups that need a maintainer decision on the format. Owner: type lane.
 ## 2026-12-21 — bento/spaces: structured paste, and the clipboard flavour between spaces
 
 - **What a paste makes.** Clipboard html (Google Docs, Word, Notion, GitHub, the web), Markdown and plain text
@@ -23774,3 +23990,144 @@ menu, planner, translations and rigs are kept. Design and limits: dash-collab.md
 - **A protected range moves with its cells.** An insert before it is allowed now (its reference used not to follow, which is why
   it was refused); one into it, or a delete of part of it, is refused.
 - **New rows look like the row above, new columns like the one to the left**, as in Excel.
+
+## 2026-12-24 — bento/talk: who a chat is shared with is one switch, the same in every tab
+
+Follows "Saving is not sharing" (2026-12-22) through in talk.
+
+- **`collab.on` is the only switch.** Talk kept its own flag beside it, so a second tab ignored the kernel's word that
+  the chat had been shared, stayed off, and saved the file with sharing off: the owner who opened that file was cut off
+  from their own chat with nothing said. Going live now tells the other tabs, they join, and a file saved from any of
+  them is a live one. When the switch is turned off from outside, the tab lets go of the relay.
+- **A file already saved off by that fault opens off**, because its bytes are those of a chat that was stopped. *Start live
+  session* brings its owner back into the same room, with what both sides wrote meanwhile.
+- **The composer says who can see what is written**, while that is not "everyone with a copy": only you, until the chat is
+  first shared; nobody else, when it is not live but has been, or may have been, shared (a file from before `shared` was
+  kept cannot tell, and the words are true of both); waiting in the file, when offline mode is on. It is the message field's description, not a live region.
+- **Inviting is one step: the copy first, then live.** *Save an invite copy…* makes a talk live if it is not, and the menu
+  and the switcher say so beforehand. The copy is written switched on, and only once it is on disk does the talk itself
+  go live. slides, spaces and type go live first and put it back with `settleShare` when no copy is written. Talk does not:
+  while a dialog is up a live talk tells any tab opened then, is saved live by ⌘S, and reaches the relay, and putting it
+  back undid none of that. Cancelled, nothing has happened at all. A view-only copy still needs a live talk first.
+- **Known limit, until the kernel changes it.** A tab takes the word that its chat was shared only when its file says
+  `shared: false`. A file from before that key, or a chat stopped and started again, still leaves other tabs off.
+
+## 2026-12-24 — bento/type: pasting this document back keeps its live session
+
+**Context.** "Copy document JSON" leaves the sharing keys out on purpose. type's "Replace from JSON…" and
+`bento.loadDoc` then replaced the document with one that had none, so handing a live document to an AI and
+pasting the answer back took it off the air: the socket stayed up until the tab closed, and the file saved
+next joined nobody. slides and spaces already keep the open document's session.
+
+- **A paste with the same `docId` and no `collab` keeps the live `collab`** (`docclass.ts` `keepLiveSession`),
+  switched on or off as it was. So a file nobody shared stays unshared.
+- **A paste that brings a `collab`, or another `docId`, keeps its own.** It is a document the person chose;
+  type has always let such a paste keep its identity, and this does not change that.
+- **A view-only copy takes no pasted JSON**, as it already took no .docx or Markdown. It follows somebody
+  else's document; text of its own would also have reached that document in another tab of the browser.
+- `scripts/test-type-never-shared-browser.mjs` holds the rule for every way to replace the document: a
+  template, Start from scratch, a .docx, Markdown, JSON, an earlier version and a password, each from a file
+  nobody shared (0 connections) and from a live one (same room, same key).
+## 2026-12-24 — kernel: a live show sends its audience edits of its own, not the room's
+
+The audience was sent the room's ops, each passed through the app's projection. They are numbered per person, and the
+audience had neither the earlier ones nor those the projection hides, so it waited for a number that was never sent and took
+nothing more. A text edit names letters by a history that the snapshot leaves out on purpose. And the snapshot had no stamps,
+so a copy kept its own version of every slide it already had: an older handout never got newer text, title or order.
+
+- **A frame to the audience says it twice.** `view` is what changed in the audience's view of the document, by anyone
+  (`SyncEngine.editsFor`): whole values, text included, and this room's own order keys for each list that changed. An edit the
+  audience may not see changes nothing in it. An audience copy from now on reads only this.
+- **`ops`, the room's own ops through `projectOp`, stays exactly as it was, for audience copies on slides up to 1.3.2.** They read
+  nothing else and get the live edits they always got. **Do not improve what they are sent.** Such a copy hands it on, ops and
+  snapshot, to an editor in the same browser, and from there it reaches the room and files. Two better ideas were built and
+  taken back. Stamped with the time, the show blanked that editor's notes and made it deaf to later edits. At clock 0, under
+  marks that lose to every edit, it still blanked a slide the room has no stamp for, and the marks in a file made other copies
+  refuse its offline work. Only a person's real edits are safe there.
+- **The snapshot is a plain adopt, as before,** so sending it again (a large picture, a reconnect) tells an old copy nothing new.
+  The relay drops the edits it kept when it gets one, so the show's `ops` so far follow it, up to 150 KB.
+- **`ops` tells what it always did:** the ids of who edited, and by gaps in their numbers that something was left out. `view` does
+  not, but both are in the frame.
+- **An audience copy takes a snapshot as the deck, whatever it held** (`takeSnapshot`), numbers what it is sent itself, and
+  takes frames in turn. It has no edits of its own to lose, and no local channel, and its file keeps no sync state, so it hands
+  nothing on. A batch without a `view` means a presenter who sends none; the two are never mixed.
+- **What the edits cannot carry goes as a new snapshot:** a picture over 64 KB (the differ leaves it to the room's blob store,
+  which the audience has no key to), a batch over 150 KB (`view` and `ops` together), and anything once the relay says `show-full`. A deck past one frame
+  is sent without the pictures that do not fit, first those sent before; a viewer lacks one only if its handout does.
+- **Cost.** Each batch of edits copies and compares the deck: about 60 ms for 10 MB and 1,600 elements, while a show is on.
+
+## 2026-12-24 — kernel: a live show goes on after a lost connection
+
+The relay keeps a show for 60 s after its presenter's connection is gone, and only a new `live` keeps it longer. The presenter
+reconnected and never sent one, so a short drop ended the show for good while the presenter still read "live".
+
+- **Back online, the presenter says `live` again**, then sends a new snapshot, the slide and the black screen. Nothing goes out
+  between. An audience copy up to 1.3.2 gets the room's edits made while away after the snapshot. If the relay had ended the show, that starts it again: an audience copy now waits after an end by `grace`.
+- **Not after 10 minutes** (`SHOW_AWAY_MAX_MS`). A computer that slept through the talk would take the audience from whoever
+  presents now. The app is told (`over`). Both limits here count from when the relay was last heard, not from when the loss was
+  noticed: a computer that slept notices on waking.
+- **An `end` that could not be sent goes out on coming back, within 60 s.** Later the relay has ended the show itself, and an
+  `end` could only hit someone else's.
+
+No relay or format change; `view` is an addition inside the sealed frame. Guarded by `scripts/test-show-edits.ts`, `scripts/test-show-handback.ts`, `scripts/test-show-reconnect.ts` and
+`scripts/test-slides-show-reconnect-browser.mjs`.
+
+## 2026-12-24 — kernel: starting or stopping sharing holds in every open tab of the document
+
+"Stop sharing" told no other tab: they stayed live, and saved the file switched on. After a stop, starting again reached none
+of them. This replaces "Tabs of one browser follow each other" (2026-12-22), which knew only the first start.
+
+- **The newest choice a person makes wins in every tab of the browser, a stop on a tie.** It goes over the BroadcastChannel as
+  `sharing`: on or off, when, and the room, never a key. One browser has one clock, so nothing is stored in the file; what is
+  pressed now counts as newer than all before it, also when that clock was set back.
+- **A `hello` is answered with the choice and its own time,** so a tab opened later follows, and no answer undoes a later stop.
+  A tab that is live only because its file is has made no choice: as before, it switches on only a file nobody has shared.
+- **Not over the relay.** A collaborator can switch nobody's sharing on or off.
+- **A share action under way tells nobody until it is settled** (`sharingOpen`, `settleShare`), not even a tab opened meanwhile.
+  One that is cancelled puts back what was, or does as another tab chose meanwhile. A file saved while its dialog is up is
+  still switched on, since the document is: that needs each app to go live only once the copy exists.
+- **A file loaded over an open document has its own switch, and the choice still holds** (`newCollab`). **A view-only copy**
+  follows, and speaks for nobody.
+- **A tab that is presenting ends its show**, for the audience too. **Reset access** stops the other tabs, which hold the old
+  keys; the new ones are not sent to them, so the tab where it was pressed is the one to save.
+- **`collab.on` is the one switch.** An app keeps no flag beside it, and follows with `session.onSharing`. The known limit in bento/talk's
+  entry above is gone. `stopSharing` is for a person's Stop and tells the other tabs; code that
+  only follows the switch uses `switchOff`, which does not.
+- **Versions up to slides 1.3.2 ignore the message**: such a tab stays live, and can save the file switched on. It cannot undo a
+  stop in a newer tab. **With no tab left open** after a stop that was not saved, the file goes live as it says. bento/dash has its own copy of the session and does not follow yet.
+
+Guarded by `scripts/test-sharing-tabs.ts` and `scripts/test-sharing-tabs-browser.mjs`.
+
+## 2026-12-21 — kernel: readZip caps the whole archive, not just each entry
+
+- **Decision.** `readZip` (kernel/src/convert/zip.ts) parses and checks the whole central directory before
+  inflating anything, and refuses with `ZipLimitError` (a `ZipError`, `limit` naming which) when:
+  the entry count passes `maxEntries` (default `MAX_ENTRIES` = 100,000); the summed DECLARED size of the
+  entries being read passes `maxTotalBytes` (default `MAX_TOTAL_BYTES` = 256 MiB); or two entries' local data
+  spans overlap. While inflating, each entry is capped at the smallest of its declared size, the per-entry
+  ceiling and what is left of the total. `maxRatio` exists but is OFF by default. `want`/`onSkip` read only
+  the named entries (skipped ones are never inflated and do not count toward the total; overlap is still
+  checked across all). `safeEntryPath(name)` gives an importer a relative path or null.
+- **Why.** The per-entry cap did not bound an archive. Many central records can point at one local header,
+  so one ~8 KB deflate stream is inflated once per record, each under every per-entry cap: a few-KB file
+  declared and inflated to gigabytes. Overlap is refused outright because honest writers lay entries end to
+  end (a data descriptor sits between one entry's data and the next header, so it never overlaps).
+- **The defaults.** 256 MiB total matches the existing per-entry ceiling: far above any OPC package a tab
+  can use, below where a tab dies. 100,000 entries, not 50,000: the reader honours ZIP64 entry counts (Excel
+  writes them past 65,535 parts) and `scripts/test-dash-zip.ts` reads a 70,001-entry archive to prove it.
+  Ratio is opt-in because deflate on repetitive XML legitimately runs into the hundreds; convert's own
+  preflight (200:1 above 1 MiB) stays where it is.
+- **Compatibility.** Every existing caller gets the defaults with no code change, and that IS a behaviour
+  change: an archive whose parts together pass 256 MiB, none of them alone, used to open and is now refused
+  (a .pptx with three 100 MB videos, say). In practice convert's preflight already refuses any input over
+  100 MB, and media does not compress, so such a .pptx never reached readZip; its 300 MiB declared-total
+  limit does let a .pptx declaring 256–300 MiB through to a refusal here, and convert can pass its own
+  `maxTotalBytes` if that range matters. A caller that raises `maxEntryBytes` gets a default total at least
+  that large, never a silent lower one. Refusals of different faults can now arrive in a different order
+  (the whole-directory checks run before a later entry's encryption or method error). type, talk, spaces and
+  draw keep their own guards for now and can become thin wrappers over these options.
+- **safeEntryPath** also refuses a colon (drive letters, NTFS streams), C1 controls and bidi overrides, and a
+  segment ending in a dot or space (Windows strips them, so `.. ` resolves to `..`), and keeps a trailing `/`
+  so a directory entry never collapses onto a file of the same name.
+- **Damage stays a ZipError.** A central record, extra field or ZIP64 offset that points outside the file
+  used to throw a bare RangeError from a DataView read; callers that catch `instanceof ZipError` missed it.

@@ -29,6 +29,7 @@
 
 import type { Block, TypeDoc } from './model.ts';
 import { spliceText } from './model.ts';
+import { isKnownKind } from './kinds.ts';
 import { normalize, type Mark } from './inline.ts';
 
 /** Is the document recording edits? Absent means no — old files are untracked. */
@@ -48,6 +49,9 @@ export interface Change { block: string; mark: Mark; text: string }
 export function changes(doc: TypeDoc): Change[] {
   const out: Change[] = [];
   for (const b of doc.body) {
+    // a newer build's block kind is read-only here (model.ts isKnownKind):
+    // its tracked changes are that build's to review, not this one's
+    if (!isKnownKind(b.kind)) continue;
     for (const m of b.marks ?? []) {
       if (m.t === 'ins' || m.t === 'del') out.push({ block: b.id, mark: m, text: b.text.slice(m.from, m.to) });
     }
@@ -79,41 +83,114 @@ export interface Span { head: number; removed: string; added: string }
  * of the restored text — and computing that from a second, slightly different
  * diff is how the caret ends up one character off on some edits and not others.
  */
-export function editSpan(prev: Block, next: Block): Span {
-  const a = prev.text, b = next.text;
+export function editSpan(prev: Block, next: Block, caret?: number): Span {
+  const a = plainSpaces(prev.text), b = plainSpaces(next.text);
+  // Where the caret ended up says exactly WHICH characters a plain insertion or
+  // deletion touched. Without it, deleting one of two equal letters is
+  // ambiguous, and guessing wrong deletes your own letter while leaving the
+  // original marked as yours. An edit that both removed and added falls through.
+  if (caret !== undefined && caret >= 0 && caret <= b.length) {
+    const grew = b.length - a.length;
+    if (grew > 0 && caret >= grew && a === b.slice(0, caret - grew) + b.slice(caret)) {
+      return { head: caret - grew, removed: '', added: next.text.slice(caret - grew, caret) };
+    }
+    if (grew < 0 && b === a.slice(0, caret) + a.slice(caret - grew)) {
+      return { head: caret, removed: prev.text.slice(caret, caret - grew), added: '' };
+    }
+  }
   let head = 0;
   while (head < a.length && head < b.length && a[head] === b[head]) head++;
   let tail = 0;
   while (tail < a.length - head && tail < b.length - head
          && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
-  return { head, removed: a.slice(head, a.length - tail), added: b.slice(head, b.length - tail) };
+  return { head, removed: prev.text.slice(head, a.length - tail), added: next.text.slice(head, b.length - tail) };
 }
+
+/**
+ * The browser swaps an ordinary space for a no-break one, and back, as you type
+ * beside it. That is its own bookkeeping, not an edit: compared raw, one swap
+ * read as "deleted a space, inserted a space" and struck text nobody touched.
+ */
+const plainSpaces = (s: string): string => s.replace(/\u00a0/g, ' ');
 
 /** Where the caret belongs after `trackEdit` — past anything just typed. */
 export const caretAfter = (s: Span): number => s.head + s.added.length;
 
-export function trackEdit(prev: Block, next: Block, by: string, at: string): Block {
+export function trackEdit(prev: Block, next: Block, by: string, at: string, caret?: number): Block {
   if (prev.text === next.text) return next;
-  const { head, removed, added } = editSpan(prev, next);
+  const { head, removed, added } = editSpan(prev, next, caret);
+  const mine = (i: number): boolean =>
+    (prev.marks ?? []).some(m => m.t === 'ins' && m.by === by && m.from <= i && i < m.to);
 
-  // Typing INSIDE an existing deletion would otherwise put new words in the
-  // middle of struck-through text, where they read as also deleted. The edit
-  // is pushed to the end of the del range instead.
-  let out = next;
+  // Outside the edit only space/no-break-space can differ (see plainSpaces).
+  // Original text keeps the character it had; your own pending words take the
+  // browser's, so a space you typed does not stay a no-break one.
+  const back = next.text.length - prev.text.length;
+  const keep = (i: number, was: number): string => (mine(was) ? next.text[i] : prev.text[was]);
+  let text = '';
+  for (let i = 0; i < next.text.length; i++) {
+    text += i < head ? keep(i, i) : i < head + added.length ? next.text[i] : keep(i, i - back);
+  }
+  let out: Block = { ...next, text };
+
   if (added) {
-    const insAt = head;
-    out = markRange(out, insAt, insAt + added.length, 'ins', by, at);
+    // Words typed inside someone's deletion (or insertion) land inside its
+    // <del> on screen and read back as part of it. They are neither: struck,
+    // accepting the deletion would take the new words with it.
+    const end = head + added.length;
+    out = { ...out, marks: (out.marks ?? []).flatMap(m => (m.t !== 'ins' && m.t !== 'del') || m.to <= head || m.from >= end ? [m]
+      : [{ ...m, to: head }, { ...m, from: end }].filter(x => x.to > x.from)) };
+    out = markRange(out, head, end, 'ins', by, at);
   }
-  if (removed) {
-    // put the characters back, immediately after the insertion, and mark them
-    const restoreAt = head + added.length;
-    out = spliceText(out, restoreAt, 0, removed);
-    out = markRange(out, restoreAt, restoreAt + removed.length, 'del', by, at);
-    // A deletion of text that was itself an untracked INSERTION by the same
-    // author is just a correction: drop both rather than showing someone
-    // deleting their own unsaved typing.
-    out = collapseSelfDeletes(out);
+  // Put the removed characters back after the insertion, struck through — all
+  // but your OWN pending insertions, which were never in the document: deleting
+  // those is a correction, and keeping them would leave your typo behind when
+  // someone rejects every change.
+  let where = head + added.length;
+  for (let i = 0; i < removed.length;) {
+    if (mine(head + i)) { i++; continue; }
+    let j = i;
+    while (j < removed.length && !mine(head + j)) j++;
+    out = restoreStruck(out, where, prev, head + i, head + j, by, at);
+    where += j - i;
+    i = j;
   }
+  return out;
+}
+
+/**
+ * Put prev.text[from, to) back into `b` at `where`, with the marks it carried,
+ * and strike whatever of it was not struck already.
+ *
+ * The marks are placed by hand rather than by spliceText, whose boundary rule
+ * lets a mark that starts at an insertion grow over it — right for typing,
+ * wrong here: it would put a neighbour's bold, or a neighbour's `ins`, on
+ * restored original text.
+ */
+function restoreStruck(b: Block, where: number, prev: Block, from: number, to: number, by: string, at: string): Block {
+  const n = to - from;
+  const marks: Mark[] = [];
+  for (const m of b.marks ?? []) {
+    if (m.to <= where) marks.push(m);
+    else if (m.from >= where) marks.push({ ...m, from: m.from + n, to: m.to + n });
+    else marks.push({ ...m, to: where }, { ...m, from: where + n, to: m.to + n });
+  }
+  const struck: Array<[number, number]> = [];
+  for (const m of prev.marks ?? []) {
+    const f = Math.max(m.from, from), e = Math.min(m.to, to);
+    if (e <= f) continue;
+    marks.push({ ...m, from: where + f - from, to: where + e - from });
+    if (m.t === 'del') struck.push([f, e]);
+  }
+  const text = spliceText(b, where, 0, prev.text.slice(from, to));
+  let out: Block = { ...text, marks: normalize(marks, text.text.length) };
+  struck.sort((x, y) => x[0] - y[0]);
+  let p = from;
+  for (const [f, e] of [...struck, [to, to] as [number, number]]) {
+    if (f > p) out = markRange(out, where + p - from, where + f - from, 'del', by, at);
+    p = Math.max(p, e);
+  }
+  if (!out.marks?.length) { out = { ...out }; delete out.marks; }
   return out;
 }
 
@@ -131,23 +208,6 @@ function markRange(b: Block, from: number, to: number, t: 'ins' | 'del', by: str
   const out: Block = { ...b, marks: normalize(marks, b.text.length) };
   if (!out.marks?.length) delete out.marks;
   return out;
-}
-
-/** An `ins` range fully covered by a `del` by the same author cancels out. */
-function collapseSelfDeletes(b: Block): Block {
-  const marks = b.marks ?? [];
-  const ins = marks.filter(m => m.t === 'ins');
-  const del = marks.filter(m => m.t === 'del');
-  for (const d of del) {
-    const hit = ins.find(i => i.by === d.by && i.from >= d.from && i.to <= d.to);
-    if (!hit) continue;
-    // remove the text the pair covers, and both marks with it
-    const cut = spliceText(b, d.from, d.to - d.from, '');
-    cut.marks = (cut.marks ?? []).filter(m => !(m.t === 'del' && m.from === d.from && m.to === d.from));
-    if (!cut.marks.length) delete cut.marks;
-    return cut;
-  }
-  return b;
 }
 
 const same = (a: Mark, b: Mark) => a.t === b.t && a.from === b.from && a.to === b.to;
@@ -178,6 +238,7 @@ export function resolve(b: Block, mark: Mark, accept: boolean): Block {
 export function resolveAll(doc: TypeDoc, accept: boolean): void {
   for (let i = 0; i < doc.body.length; i++) {
     let b = doc.body[i];
+    if (!isKnownKind(b.kind)) continue;          // read-only: see changes()
     for (;;) {
       // Re-read the marks each pass: resolving one shifts the offsets of the
       // rest, so a cached list would apply the second change at stale

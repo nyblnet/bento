@@ -45,6 +45,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-inline.ts
 
+    - name: Type smart-typography rig
+      # Smart quotes, dashes and the ellipsis as you type: which way a quote
+      # faces, the apostrophe cases ('90s, rock 'n' roll), what is deliberately
+      # left alone ((c) — contracts enumerate with it), and the guard that never
+      # rewrites across an atom, in code, or — in a tracked document — outside
+      # the author's own insertion, so reject-all still gives the original.
+      shell: bento-step {0}
+      run: node scripts/test-type-smartype.ts
+
     - name: Type model rig
       # The load contract (an unreadable file must never become an empty one
       # over live data), deterministic id repair, and the rule that marks and
@@ -52,6 +61,16 @@ runs:
       # footnote marker in the middle of a word.
       shell: bento-step {0}
       run: node scripts/test-type-model.ts
+
+    - name: Type forward-compatibility rig
+      # Parse keeps, render sanitizes (type/src/forward.ts, DECISIONS
+      # 2026-12-21). An OLDER build must open a NEWER file without losing a
+      # key or a value it does not understand: a later build's mark attribute,
+      # a merged cell's span, a new reference style. canon.ts signs content,
+      # so a reader that rewrote them would also break every signature on a
+      # newer file just by opening and saving it.
+      shell: bento-step {0}
+      run: node scripts/test-type-forward.ts
 
     - name: Type store rig
       # A typed word is ONE undo press, and a scoped snapshot really is
@@ -65,6 +84,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-redline.ts
 
+    - name: Type Word-export rig
+      # ⋯ → Export to Word (.docx)…: no sharing key in the .docx, the app
+      # writes the same bytes as convert/src/export-docx.ts, tracked changes
+      # arrive as w:ins/w:del with their author, and nothing the writer does
+      # not carry yet (comments, footnotes) is lost without being reported.
+      shell: bento-step {0}
+      run: node scripts/test-type-docxout.ts
+
     - name: Type paginated-output rig
       # The printed page count must be the one the editor computed — if print
       # re-paginates, "page 14 paragraph 3" stops meaning anything, which is
@@ -73,6 +100,47 @@ runs:
       # document's own page size is what prints.
       shell: bento-step {0}
       run: node scripts/test-type-print.ts
+
+    - name: Type print-geometry rig
+      # Print shows windows onto the flow the editor measured, so the flow must
+      # have the same geometry on paper. type/src/mathcss.ts copies styles.css's
+      # formula rules into print; this holds the copy equal to its source, and
+      # pins that a display equation prints typeset rather than as TeX.
+      shell: bento-step {0}
+      run: node scripts/test-type-print-geometry.ts
+
+    - name: Type running-head rig
+      # Header & footer: a document WITHOUT the new `running` field must print
+      # byte-for-byte as before it existed (sha-256 recorded on the base
+      # commit); slot text is untrusted and reaches paper escaped, on one line,
+      # capped; {{page}}/{{pages}} resolve per page through fields.ts; and the
+      # field is content — signed, synced, unknown keys inside it preserved.
+      shell: bento-step {0}
+      run: node scripts/test-type-running.ts
+
+    - name: Type watermark rig
+      # A page watermark ("DRAFT") is one optional document field. A file
+      # without it must print byte-for-byte as before (sha-256 pinned against
+      # the base commit); the mark is document text, possibly a peer's, so it
+      # is escaped into the printed page and cleaned at every read, never
+      # trusted to be a string.
+      shell: bento-step {0}
+      run: node scripts/test-type-watermark.ts
+
+    - name: Type long-document rig
+      # The status line recounts every word on every keystroke; model.ts
+      # remembers each block's count. A remembered count must never be stale —
+      # a block edited in place (its text, or the tracked deletions in its marks
+      # array) is recounted — and must actually be remembered, so typing in a
+      # 300-page contract does not pay for every other block.
+      shell: bento-step {0}
+      run: node scripts/test-type-perf.ts
+
+    - name: Type print-together rig
+      # Running heads, a watermark and line numbers on one document: print has
+      # two returns, and git merged line numbers into only one of them.
+      shell: bento-step {0}
+      run: node scripts/test-type-print-together.ts
 
     - name: Type theme rig
       # Static checks so a theme cannot rot: both themes define the same
@@ -114,11 +182,29 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-blocks.ts
 
+    - name: Type table-structure rig
+      # Insert and delete rows and columns, delete a table, toggle its header
+      # (tableops.ts, what the right-click menu and the Table panel call): `cols`
+      # stays the same on every cell and the run a whole number of rows, ids of
+      # untouched cells never change (the redline aligns on them), an adjacent
+      # table is never merged, and a structural delete in a tracked document is
+      # refused rather than taking text with it unrecorded.
+      shell: bento-step {0}
+      run: node scripts/test-type-tableops.ts
+
     - name: Type layout rig
       # Paragraph spacing, indents and page setup, and that a page break
       # is honoured by the paginator rather than merely stored.
       shell: bento-step {0}
       run: node scripts/test-type-layout.ts
+
+    - name: Type line-numbers rig
+      # "Page 7, line 14" is an address, so numbering must be exact: restart,
+      # continuous and count-by-N over pagination's own windows; a document
+      # without the setting prints byte-for-byte as before; a peer's junk
+      # value is off, never an exception; and the setting is signed and syncs.
+      shell: bento-step {0}
+      run: node scripts/test-type-linenums.ts
 
     - name: Type image rig
       # Pictures embed or reference, and an atomic block is measured as one
@@ -132,17 +218,41 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-link.ts
 
+    - name: Type Markdown rig
+      # Markdown in and out. md → doc → md is byte-exact for the writer's own
+      # shape and doc → md → doc keeps every block's text and marks (a 3,000-case
+      # fuzz proves the inline-tag fallback catches what delimiters cannot say).
+      # Imported links keep only http(s), mailto and #anchors; hard breaks
+      # split blocks, never put "\n" in one; hostile inputs stay linear.
+      shell: bento-step {0}
+      run: node scripts/test-type-markdown.ts
+
     - name: Type find rig
       # Find and replace across blocks, including the offsets that shift
       # when a replacement changes a block's length.
       shell: bento-step {0}
       run: node scripts/test-type-find.ts
 
+    - name: Type writing-mode rig
+      # Focus mode's sentence ranges tile a block exactly (a gap would be text
+      # neither lit nor dimmed), a caret on a boundary belongs to the next
+      # sentence, and the word chip counts by model.wordCount's own rule.
+      shell: bento-step {0}
+      run: node scripts/test-type-writing.ts
+
     - name: Type toc rig
       # Section numbering is DERIVED, never stored, so inserting a heading
       # renumbers everything and nothing drifts.
       shell: bento-step {0}
       run: node scripts/test-type-toc.ts
+
+    - name: Type command-palette rig
+      # The palette and the "/" menu find what a person means: word starts
+      # beat scattered letters, a translated label is still found by its
+      # English name, "(⌘K)" leaves the label for the chip, and "/" opens only
+      # at the start of a block — never in "and/or" or a date.
+      shell: bento-step {0}
+      run: node scripts/test-type-palette.ts
 
     - name: Type xref rig
       # Captions and cross-references are atoms at an offset, so renumbering
@@ -156,6 +266,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-cite.ts
 
+    - name: Type footnote rig
+      # Footnotes as edits (type/src/notes.ts). One note per offset — render.ts
+      # keys note atoms by offset, so a second one there would render as one
+      # marker and be dropped on read-back; a note body never carries a
+      # newline; a refused insert writes nothing; and every result reads back
+      # through parseDoc with zero repairs.
+      shell: bento-step {0}
+      run: node scripts/test-type-footnote.ts
+
     - name: Type math rig
       # Formulas: the TeX source is the model and inline math is a mark, so
       # a formula survives the render→read round trip intact.
@@ -168,12 +287,35 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-comments.ts
 
+    - name: Type mentions and assignment rig
+      # A mention is text matched against known names at render time — never an
+      # e-mail, never a longer word, never a RegExp built from a name — and a
+      # thread's `assignee` (one additive field) survives parseDoc, a comment
+      # write-back and live sync, as does any thread field a newer build adds.
+      shell: bento-step {0}
+      run: node scripts/test-type-mentions.ts
+
     - name: Type track rig
       # Tracked changes as ins/del marks: accept-all gives the text as
       # edited, reject-all the text as it was, and display modes never touch
       # the model.
       shell: bento-step {0}
       run: node scripts/test-type-track.ts
+
+    - name: Type tracked find-and-replace rig
+      # In a document with Track changes on, Replace and Replace all are
+      # tracked changes (old words marked del, new ones ins, by the replacer):
+      # reject all gives back the document exactly, accept all gives exactly
+      # the untracked replace, and deleted text is never matched. An untracked
+      # splice here was the one way to make a silent edit to a tracked contract.
+      shell: bento-step {0}
+      run: node scripts/test-type-find-tracked.ts
+
+    - name: Type tracked-typing rig
+      # Whatever two people type and delete, reject all gives back the original
+      # exactly. A typed space used to strike text nobody had touched.
+      shell: bento-step {0}
+      run: node scripts/test-type-track-typing.ts
 
     - name: Type font rig
       # Per-selection typeface and size, and the CSS allow-list that keeps a
@@ -188,6 +330,15 @@ runs:
       # IndexedDB beside a file whose whole point is that it is encrypted.
       shell: bento-step {0}
       run: node scripts/test-type-autosave.ts
+
+    - name: Type version-history rig
+      # One timeline from two sources that must never blur: revisions IN THE
+      # FILE (signed history, travel with every copy) and this browser's
+      # autosave versions. Word deltas count as a reader does (a tracked
+      # deletion is words lost, not gained), days group by local midnight,
+      # and a version name is one clean, capped line read back as untrusted.
+      shell: bento-step {0}
+      run: node scripts/test-type-versions.ts
 
     - name: Type preview rig
       # Thumbnailers run no JavaScript, so a saved file carries a still of
@@ -205,11 +356,28 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-i18n.ts
 
+    - name: Type style-check rig
+      # The prose linter behind Style check: no finding inside a word ("just"
+      # in "justice"), exact offsets (the painter and the fix both splice at
+      # them), offsets mapped back past tracked deletions, nothing in code or
+      # math, and linear time on 1 MB of hostile text — it runs on every
+      # edit's debounce over attacker-controlled documents.
+      shell: bento-step {0}
+      run: node scripts/test-type-prose.ts
+
     - name: Type styles rig
       # Named paragraph styles, and the additivity rule: a document with no
       # doc.styles must render byte-identically to before the feature.
       shell: bento-step {0}
       run: node scripts/test-type-styles.ts
+
+    - name: Type templates rig
+      # "Start from a template…" starts a NEW document: every template must open
+      # with zero repairs, a fresh docId and block ids, no collab (dormant, never
+      # phones home), whole table rows, no line break inside a block, and
+      # citations that resolve against its own bibliography.
+      shell: bento-step {0}
+      run: node scripts/test-type-templates.ts
 
     - name: Type move rig
       # Reordering moves whole UNITS, so a drag can never tear a table in
@@ -231,12 +399,28 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-share.ts
 
+    - name: Type remote-carets rig
+      # A collaborator's caret rides presence `sel` as '@block:at:to'. Peers
+      # are attacker-controlled and the relay is blind: the gate accepts one
+      # exact shape, bounds every number, refuses a block this copy lacks and
+      # clamps to the text — so a lying peer can only draw a caret somewhere
+      # real. Also: a url() colour is refused (it would phone home).
+      shell: bento-step {0}
+      run: node scripts/test-type-carets.ts
+
     - name: Type chrome rig
       # Where controls live: nothing in two menus, no inserts in the
       # overflow, and every element the chrome reaches for actually exists —
       # a null lookup there has silently broken the boot twice.
       shell: bento-step {0}
       run: node scripts/test-type-chrome.ts
+
+    - name: Type menu sections rig
+      # Registered File-menu rows group by SECTION, not by a bare order that
+      # separate branches reused: every known id has a home, an unknown one
+      # lands in Tools, and import order never changes the menu.
+      shell: bento-step {0}
+      run: node scripts/test-type-menus.ts
 
     - name: Type restore-gate rig
       # A snapshot kept in the browser (Unsaved changes banner, Version
@@ -264,6 +448,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-compare.ts
 
+    - name: Type Word-import rig
+      # A redlined .docx from the other side must open WITH its redline:
+      # w:ins/w:del become ins/del marks with author and date (deleted text
+      # stays, marked), comments keep their anchor, replies and "done", and
+      # footnotes, lists, tables and breaks map onto the format with nothing
+      # parseDoc would repair. Hostile files (DOCTYPE entity bombs, javascript:
+      # links, 100,000-deep nesting, non-zips) refuse or import cleanly.
+      shell: bento-step {0}
+      run: node scripts/test-type-docximport.ts
+
     - name: Type hanging-punctuation rig
       # Optical margin alignment may only PAINT. A line break is held only
       # when each line's first and last character both stay on it — a check
@@ -277,6 +471,16 @@ runs:
       # comments or revision history from the template.
       shell: bento-step {0}
       run: node scripts/test-type-fields.ts
+
+    - name: Type defined-terms rig
+      # A contract's defined terms, found where they are defined ("X" means,
+      # (the "X")) and matched where they are used. Pins the corpus, that no
+      # quoted dialogue or heading citation counts as a definition, that every
+      # position addresses block.text (tracked deletions included), the
+      # "used before definition" exemption for the defining sentence and the
+      # title, and that the scan stays linear on hostile input.
+      shell: bento-step {0}
+      run: node scripts/test-type-terms.ts
 
     - name: Type live-cells rig
       # A field bound to an embedded sheet by row label and column heading,

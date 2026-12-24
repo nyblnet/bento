@@ -43,8 +43,8 @@
 }
 .tk-arch-bar[hidden] { display: none; }
 .tk-arch-bar .tk-btn { min-height: 28px; padding: 3px 10px; }
-.tk-arch-on #tkComposer, .tk-arch-on #tkReplying, .tk-arch-on #tkPending, .tk-arch-on #tkTyping,
-.tk-arch-on #tkThreadComposer, .tk-arch-on #tkThreadPending,
+.tk-arch-on #tkComposer, .tk-arch-on #tkReach, .tk-arch-on #tkReplying, .tk-arch-on #tkPending, .tk-arch-on #tkTyping,
+.tk-arch-on #tkThreadComposer, .tk-arch-on #tkThreadReach, .tk-arch-on #tkThreadPending,
 .tk-arch-on #tkList .tk-acts, .tk-arch-on #tkThreadList .tk-acts { display: none !important; }
 .tk-arch-on #tkList .tk-chip, .tk-arch-on #tkThreadList .tk-chip { cursor: default; }
 

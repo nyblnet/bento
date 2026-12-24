@@ -8,6 +8,12 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Offline mode is on in this browser: what you write here waits in this file until it is off.": "このブラウザーはオフラインモードです。解除するまで、ここに書いた内容はこのファイルに保管されます。",
+  "Makes this talk live. The copy joins it and can write": "このトークをライブにします。コピーは参加し、書き込みもできます",
+  "Go live and save an invite copy…": "ライブを開始して招待用コピーを保存…",
+  "Live now. Send the invite copy, and save this talk too.": "ライブになりました。招待用コピーを送り、このトークも保存してください。",
+  "Only you can see this. Start a live session to talk with others.": "これを見られるのはあなただけです。ほかの人と話すには、ライブセッションを開始してください。",
+  "Not live: what you write here reaches nobody else until you start a live session.": "ライブではありません。ライブセッションを開始するまで、ここに書いた内容はほかの誰にも届きません。",
   "This message disappears, and so does its forward, at the same time.": "このメッセージは消えます。転送したものも同時に消えます。",
   "Unknown time": "不明な時刻",
   "After a day": "指定日より後",
@@ -480,6 +486,8 @@ export const ja: Catalog = {
   "Start live session": "ライブセッションを開始",
   "Stop sharing": "共有を停止",
   "Stopped sharing": "共有を停止しました",
+  "Sharing was stopped in another tab of this file": "このファイルの別のタブで共有が停止されました",
+  "Sharing was started in another tab of this file": "このファイルの別のタブで共有が開始されました",
   "Talk JSON": "トークの JSON",
   "Talk JSON copied": "トークの JSON をコピーしました",
   "Talk replaced": "トークを置き換えました",

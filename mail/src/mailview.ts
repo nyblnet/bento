@@ -315,6 +315,16 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   const emptyRead = el('div', 'mv-read-empty');
   const replyBar = el('div', 'mv-replybar');
   readPane.append(toolbar, scroller, emptyRead);
+  // Tab into a message's frame, here or in Answer Reply later: Chrome and
+  // Firefox bring it into view, WebKit leaves it where it is, so the page keys
+  // would scroll one nobody can see. The window's blur is the only sign of it
+  // this page gets. Only right after a Tab: a click must never move the page.
+  let tabAt = -1e9;
+  addEventListener('keydown', (e) => { if (e.key === 'Tab') tabAt = performance.now(); }, true);
+  addEventListener('blur', () => {
+    const f = document.activeElement;
+    if (performance.now() - tabAt < 100 && f?.matches('iframe.m-frame')) f.scrollIntoView({ block: 'nearest' });
+  });
 
   const readerEnv: Omit<ReaderEnv, 'act'> = {
     ctx, parse,

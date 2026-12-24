@@ -186,7 +186,7 @@ console.log('\n— a receive-only copy takes no edits, and still receives —');
   {
     const { stopSharing } = await import('../kernel/src/sync/online.ts');
     st = new Store(reader());
-    stopSharing({ removeTransport() {} } as never, hostStore(st));
+    stopSharing({ removeTransport() {}, chose() {} } as never, hostStore(st));
     ok(st.doc.collab?.on === false,
        'a READER can turn its own sharing off (bento.sync.unshare) — connection state is not a content edit');
   }
@@ -222,7 +222,7 @@ console.log('\n— undo and redo move content, never identity —');
   // place; docId and readonly change only when a document is loaded over this
   // one, so those rows go through replace.
   const { stopSharing, rotateKeys } = await import('../kernel/src/sync/online.ts');
-  const ses = { removeTransport() {} } as never;
+  const ses = { removeTransport() {}, chose() {} } as never;
   // Through parseDoc, like the section above, and fresh per call.
   const docOf = (collab?: object): TypeDoc => {
     const d: TypeDoc = { ...emptyDoc(), body: [{ id: 'p1', kind: 'para', text: 'agreed' }] };
@@ -288,6 +288,26 @@ console.log('\n— undo and redo move content, never identity —');
   let s6 = new Store(shared()); typed(s6, 'v2'); typed(s6, 'v3');
   s6.undo();
   ok(text(s6) === 'v2', 'an ordinary edit still undoes');
+}
+
+// clearHistory: a NEW document (a template) leaves nothing to undo into —
+// an undo across the identity change would revive the old text under the new
+// docId, without its history.
+{
+  const s = new Store(emptyDoc());
+  const first = s.doc.body[0].id;
+  s.commit(d => { d.body[0].text = 'contract'; }, { block: first });
+  const next = emptyDoc();
+  s.replace(next);
+  ok(s.canUndo, 'a replace is undoable on its own');
+  const clear = (s as { clearHistory?: () => void }).clearHistory;
+  ok(typeof clear === 'function', 'the store can forget its undo history (clearHistory)');
+  clear?.call(s);
+  ok(!s.canUndo && !s.canRedo && s.undoDepth === 0, 'clearHistory leaves no undo and no redo step');
+  s.undo();
+  ok(s.doc.docId === next.docId && s.doc.body[0].text === '', 'and undo after it changes neither identity nor content');
+  s.commit(d => { d.body[0].text = 'x'; }, { block: s.doc.body[0].id });
+  ok(s.undoDepth === 1, 'new edits after it undo normally');
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

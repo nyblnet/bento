@@ -947,6 +947,8 @@ export const it: Catalog = {
   "Stop sharing": "Interrompi condivisione",
   "Stop widening every page": "Smetti di allargare tutte le pagine",
   "Stopped sharing": "Condivisione interrotta",
+  "Sharing was stopped in another tab of this file": "La condivisione è stata interrotta in un’altra scheda di questo file",
+  "Sharing was started in another tab of this file": "La condivisione è stata avviata in un’altra scheda di questo file",
   "Strikethrough": "Barrato",
   "Strikethrough — ⇧⌘S": "Barrato — ⇧⌘S",
   "Table": "Tabella",

@@ -39,6 +39,7 @@ import {
   joinFromDoc, neverShared, onlineTransport, rotateKeys, settleShare, shareState,
   sharingOn, startSharing, stopSharing,
 } from './sync/online.ts';
+import { mountCarets } from './carets.ts';
 import { SyncSession, hostStore, type Peer, type SyncNotice } from './sync/session.ts';
 import type { Store } from './store.ts';
 import type { Editor } from './editor.ts';
@@ -94,11 +95,18 @@ function blockLabel(doc: TypeDoc, blockId: string): string {
 export function initCollab(store: Store, editor: Editor): void {
   const paper = document.getElementById('paper');
 
+  let lastCaret: ReturnType<Editor['caret']> = null;
   const session = new SyncSession(
     store,
-    () => ({ block: editor.caret()?.id ?? '' }),
+    // The LAST caret in the document, not null, while focus is in the chrome:
+    // a peer reaching for the toolbar has not left the paragraph.
+    () => { const c = editor.caret() ?? lastCaret; lastCaret = c; return { block: c?.id ?? '', at: c?.at, to: c?.to }; },
     () => { editor.render(); repaint(); },
   );
+  // Remote carets: where each peer is typing, drawn on the page (carets.ts),
+  // and our own caret pushed to them as it moves (throttled in the session).
+  if (paper) mountCarets(session, store, paper);
+  document.addEventListener('selectionchange', () => session.caretMoved());
 
   // Connect to the relay if the current doc is live AND share-eligible.
   // Same-machine tabs already sync unconditionally (BroadcastChannel, wired
@@ -138,7 +146,7 @@ export function initCollab(store: Store, editor: Editor): void {
   // ever appeared. A lookup that returns null behind a truthiness guard is the
   // recurring way chrome goes missing here without anything looking broken.
   const bar = document.querySelector('.t-bar');
-  const spacer = document.querySelector('#theme') ?? document.querySelector('#save');
+  const spacer = document.querySelector('#saveSplit') ?? document.querySelector('#save');
   const presenceBox = el('div', 'tc-presence');
   const wrap = el('div', 'tc-wrap');
   const shareB = el('button', 'tc-share-btn');
@@ -172,7 +180,10 @@ export function initCollab(store: Store, editor: Editor): void {
       shareB.title = t('Not sharing yet — click to start a live session');
       return;
     }
-    tr.onStatus = () => wireOnlineStatus();
+    // Now, and once more when the caller is done: a transport closed because its
+    // document was replaced reports that while it still counts as the current one,
+    // and the button would stay on "Connecting…" over a document nobody shared.
+    tr.onStatus = () => { wireOnlineStatus(); queueMicrotask(wireOnlineStatus); };
     shareB.classList.toggle('live', tr.status === 'open');
     shareB.classList.toggle('connecting', tr.status !== 'open');
     shareB.title = tr.status === 'open'
@@ -212,6 +223,11 @@ export function initCollab(store: Store, editor: Editor): void {
   }
 
   let known = new Map(session.peers().map(p => [p.actor, p.name]));
+  session.onSharing((on) => {
+    wireOnlineStatus();
+    renderPanel();
+    toast(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'));
+  });
   session.onPeers(() => {
     repaint();
     const now = new Map(session.peers().map(p => [p.actor, p.name]));
@@ -505,7 +521,7 @@ export function initCollab(store: Store, editor: Editor): void {
       peers: () => session.peers(),
       flush: () => session.flush(),
       transports: () => session.transportKinds,
-      share: () => { void goLive(); return store.doc.collab; },
+      share: () => { void goLive().then(() => session.tellTabs()); return store.doc.collab; },
       unshare: () => stopSharing(session, hostStore(store)),
       online: () => onlineTransport()?.status ?? 'off',
     };

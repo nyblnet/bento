@@ -171,6 +171,14 @@ export class CollabUi {
     return tr.status === 'open' ? 'live' : 'connecting'
   }
 
+  /** Sharing was switched from another tab: an open panel would offer what no longer holds. */
+  switched(): void {
+    this.closePanel?.()
+    this.watchStatus()
+    this.sync()
+  }
+  private closePanel: (() => void) | null = null
+
   /** Reflect connection + population onto the button. Cheap; called often. */
   sync(): void {
     const b = this.btn
@@ -262,6 +270,7 @@ export class CollabUi {
 
   private openPanel(anchor: HTMLElement): void {
     this.host.popover(anchor, (pop, close) => {
+      this.closePanel = close
       // SLIDES' SHARE POPOVER, section for section (.ed-share-pop): your name
       // on one line, PEOPLE, the connection line, SHARE A COPY, the actions as
       // framed buttons with the first one primary, then — set apart — the

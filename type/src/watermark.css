@@ -1,0 +1,50 @@
+/* SPDX-License-Identifier: MIT */
+/* Page watermarks — watermark.ts. On screen the mark is one box per page in the
+   #deco overlay (above the text, no pointer events), drawn in a faint grey that
+   leaves the text over it reading exactly as print renders it, where the mark
+   really is underneath. The paper never takes the theme (styles.css), so the
+   mark is the same grey in dark mode. */
+.t-deco .t-wmark {
+  position: absolute;
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden; pointer-events: none;
+}
+.t-deco .t-wmark > span {
+  white-space: nowrap;
+  font-weight: 700; line-height: 1; letter-spacing: .06em;
+  font-family: -apple-system, system-ui, "Helvetica Neue", Arial, sans-serif;
+  color: rgb(0 0 0 / .085);
+  user-select: none;
+}
+
+/* the dialog — house chrome (.t-overlay + .t-dlg), its own rows */
+.t-wmdlg { width: min(480px, 100%); }
+.t-wm-presets, .t-wm-angles { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
+.t-wm-chip {
+  font: inherit; font-size: 12.5px; color: var(--ink-2);
+  background: var(--chrome-2); border: 1px solid var(--line); border-radius: 999px;
+  padding: 4px 12px; cursor: pointer; min-height: 28px;
+}
+.t-wm-chip:hover { border-color: var(--muted); }
+.t-wm-chip.on { background: var(--ink); color: var(--chrome); border-color: var(--ink); }
+.t-wm-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.t-wm-row { display: flex; align-items: center; gap: 10px; margin: 12px 0 4px; }
+.t-wm-row > span { flex: 0 0 auto; font-size: 13px; color: var(--muted); }
+.t-wmdlg .t-wm-row .t-input { flex: 1; min-width: 0; box-sizing: border-box; }
+.t-wm-prev {
+  position: relative; margin: 14px auto 2px;
+  background: #fff; border: 1px solid var(--line); border-radius: 3px;
+  box-shadow: 0 2px 8px rgb(20 30 45 / .12);
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.t-wm-lines { position: absolute; inset: 14% 12%; display: flex; flex-direction: column; gap: 9%; }
+.t-wm-lines > i { display: block; height: 3px; border-radius: 2px; background: #d9dce2; }
+.t-wm-lines > i:nth-child(3n) { width: 72%; }
+.t-wm-pmark {
+  position: relative; white-space: nowrap; line-height: 1;
+  font-weight: 700; letter-spacing: .06em;
+  font-family: -apple-system, system-ui, "Helvetica Neue", Arial, sans-serif;
+  /* a little darker than on paper, or a 150px page shows nothing at all */
+  color: rgb(0 0 0 / .2);
+}
+.t-wm-foot { gap: 8px; }

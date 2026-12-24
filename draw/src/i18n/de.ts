@@ -236,6 +236,8 @@ export const de: Catalog = {
   "Stop sharing": "Teilen beenden",
   "This copy goes offline. The others carry on.": "Diese Kopie geht offline. Die anderen arbeiten weiter.",
   "Stopped sharing": "Teilen beendet",
+  "Sharing was stopped in another tab of this file": "Das Teilen wurde in einem anderen Tab dieser Datei beendet",
+  "Sharing was started in another tab of this file": "Das Teilen wurde in einem anderen Tab dieser Datei gestartet",
   "Share this drawing": "Diese Zeichnung teilen",
   "What they do": "Handlungen",
   "A team as a tree: who leads, and who reports to whom.": "Ein Team als Baum: wer leitet und wer wem berichtet.",

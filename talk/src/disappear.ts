@@ -8,9 +8,8 @@
 // ttl in something written or shown:
 //
 //   · on load, before the first paint (main.ts calls startDisappearing first);
-//   · before every write: main.ts's `disarm()` precedes ⌘S, the quiet save,
-//     every copy, the update download, serialize() and serializeAuto(), and
-//     runs the sweep; read(), Copy talk JSON and the Markdown export run it too;
+//   · before every write: main.ts runs the sweep before ⌘S, the quiet save,
+//     every copy, the update download, serialize() and serializeAuto(); read(), Copy talk JSON and the Markdown export run it too;
 //   · after every change, local or remote, on the next task (while the session
 //     applies a remote change it takes no local one): so a copy that kept an
 //     expired message cannot bring it back by merging;

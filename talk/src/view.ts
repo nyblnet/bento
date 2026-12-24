@@ -72,6 +72,11 @@ export interface ViewHost {
   startLive(): void
   stopLive(): void
   canInvite(): boolean
+  /** Who gets what is written here, going by the file's own switch:
+   *  'alone' nobody has shared it; 'stopped' it is off, and was shared once or
+   *  may have been; 'offline' it is on, but this browser's offline mode keeps
+   *  it from connecting; 'shared' everyone with a copy. */
+  reach(): 'alone' | 'stopped' | 'offline' | 'shared'
   peers(): PeerInfo[]
   /** tell peers which channel this person is typing in (undefined = stopped) */
   typing(channelId: string | undefined): void
@@ -139,6 +144,7 @@ const BAR = `
       <div class="tk-typing" id="tkTyping"></div>
       <div class="tk-replying" id="tkReplying" hidden></div>
       <div class="tk-pending" id="tkPending" hidden></div>
+      <p class="tk-reach" id="tkReach" hidden></p>
       <form class="tk-composer" id="tkComposer">
         <textarea id="tkInput" rows="1" spellcheck="true"></textarea>
         <button class="tk-btn tk-primary tk-icon" id="tkSend" type="submit"></button>
@@ -353,7 +359,13 @@ export class View {
   }
 
   /** Repaint everything that depends on who is here or how the link is. */
-  refreshLive(): void { this.paintChrome(); this.paintPeople(); this.paintTyping() }
+  /** the open Live session dialog: gone when sharing is stopped, here or in another tab */
+  private liveDialog: { close(): void } | null = null
+  refreshLive(): void {
+    if (this.liveDialog && this.host.liveState() === 'off') { this.liveDialog.close(); this.liveDialog = null }
+    this.paintAll()
+  }
+  private paintAll(): void { this.paintChrome(); this.paintPeople(); this.paintTyping() }
 
   private wire(): void {
     const side = this.$('tkSide')
@@ -470,7 +482,7 @@ export class View {
     m.menu.replaceChildren()
     const live = this.host.liveState() !== 'off'
     m.item(t('Save a copy…'), () => this.host.saveCopy('copy'))
-    m.item(t('Save an invite copy…'), () => this.host.saveCopy('invite'), { off: !this.host.canInvite(), hint: t('Joins this talk live and can write') })
+    m.item(t('Save an invite copy…'), () => this.host.saveCopy('invite'), { off: !this.host.canInvite(), hint: this.host.reach() === 'shared' || this.host.reach() === 'offline' ? t('Joins this talk live and can write') : t('Makes this talk live. The copy joins it and can write') })
     m.item(t('Save a view-only copy…'), () => this.host.saveCopy('viewonly'), { off: !live, hint: t('Follows this talk live and cannot write') })
     m.item(t('Save a reading copy…'), () => this.host.saveCopy('reading'), { hint: t('The conversation so far, with no way back in') })
     m.item(t('Start a fresh talk from this one…'), () => this.host.saveCopy('fresh'), { hint: t('The same channels, no messages, a new identity') })
@@ -483,7 +495,28 @@ export class View {
     m.item(t('About bento/talk'), () => this.host.about())
   }
 
+  /**
+   * Who can see what is written here, said by the composer while the answer is
+   * not "everyone with a copy". It is the message field's description, so a
+   * screen reader says it on reaching the field; it is no live region, and its
+   * words are only touched when they change, so it is not said with every
+   * message. A copy that cannot write needs no such line.
+   */
+  private paintReach(): void {
+    const reach = this.store.readOnly ? 'shared' : this.host.reach()
+    const words = reach === 'alone' ? t('Only you can see this. Start a live session to talk with others.')
+      : reach === 'stopped' ? t('Not live: what you write here reaches nobody else until you start a live session.')
+        : reach === 'offline' ? t('Offline mode is on in this browser: what you write here waits in this file until it is off.')
+          : ''
+    // the thread's own is for a phone, where the pane covers this one
+    for (const line of [this.$('tkReach'), this.$('tkThreadReach')]) {
+      if (line.textContent !== words) line.textContent = words
+      if (line.hidden !== !words) line.hidden = !words
+    }
+  }
+
   private paintChrome(): void {
+    this.paintReach()
     const doc = this.store.doc
     const title = this.$<HTMLInputElement>('tkTitle')
     if (document.activeElement !== title) title.value = doc.title
@@ -538,6 +571,7 @@ export class View {
     const ch = channelOf(doc, this.store.channelId)
     input.placeholder = ch ? t('Message #{name}', { name: ch.name }) : ''
     input.setAttribute('aria-label', input.placeholder)
+    input.setAttribute('aria-describedby', 'tkReach')
     const send = this.$('tkSend')
     send.title = t('Send (Enter)')
     send.setAttribute('aria-label', t('Send'))
@@ -1424,7 +1458,10 @@ export class View {
     wireComposer(form, input)
     wireChannelPicker(input, () => this.store.doc, () => this.store.readOnly)
     followImages(scroll)
-    pane.append(head, scroll, pending, form)
+    const reach = el('p', 'tk-reach tk-reach-thread')
+    reach.id = 'tkThreadReach'
+    reach.setAttribute('aria-hidden', 'true') // the field is described by tkReach, which says the same
+    pane.append(head, scroll, pending, reach, form)
   }
 
   private openThread(id: string): void {
@@ -1474,6 +1511,7 @@ export class View {
     const input = this.$<HTMLTextAreaElement>('tkThreadInput')
     input.placeholder = t('Reply in thread')
     input.setAttribute('aria-label', input.placeholder)
+    input.setAttribute('aria-describedby', 'tkReach')
     this.$('tkThreadSend').title = t('Send (Enter)')
     this.$('tkThreadSend').setAttribute('aria-label', t('Send'))
     this.$('tkThreadComposer').hidden = this.store.readOnly
@@ -1851,7 +1889,7 @@ export class View {
     stop.type = 'button'
     const close = el('button', 'tk-btn tk-primary', t('Done'))
     close.type = 'button'
-    const d = createDialog({ title: t('Live session'), content: body, actions: [stop, invite, close] })
+    const d = this.liveDialog = createDialog({ title: t('Live session'), content: body, actions: [stop, invite, close] })
     invite.onclick = () => { d.close(); this.host.saveCopy('invite') }
     stop.onclick = () => { d.close(); this.host.stopLive() }
     close.onclick = () => d.close()

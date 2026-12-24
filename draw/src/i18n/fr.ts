@@ -236,6 +236,8 @@ export const fr: Catalog = {
   "Stop sharing": "Arrêter le partage",
   "This copy goes offline. The others carry on.": "Cette copie passe hors ligne. Les autres continuent.",
   "Stopped sharing": "Partage arrêté",
+  "Sharing was stopped in another tab of this file": "Le partage a été arrêté dans un autre onglet de ce fichier",
+  "Sharing was started in another tab of this file": "Le partage a été lancé dans un autre onglet de ce fichier",
   "Share this drawing": "Partager ce dessin",
   "What they do": "Ce qu’elle fait",
   "A team as a tree: who leads, and who reports to whom.": "Une équipe en arbre : qui dirige, et qui rend compte à qui.",
