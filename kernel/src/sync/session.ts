@@ -1414,7 +1414,8 @@ export class SyncSession {
    *
    * Rejects with a ShowStartError when no connection is ready in time, and at once
    * when endShow, a second start, or the end of this transport cancels it. Then
-   * nothing of it is sent any more, and a show the relay was already told of ends.
+   * nothing of it is sent any more, and a show the relay was already told of ends
+   * (by `end`, or by the relay's grace period when the connection is gone).
    */
   async startShow(cfg: ShowConfig): Promise<void> {
     const tr = this.showTransport()
@@ -1468,12 +1469,17 @@ export class SyncSession {
     void this.showTransport()?.setShowKey?.(null)
   }
 
-  /** End the show, or cancel its start: the key is dropped, and a signed `end` goes
-   *  out (the transport leaves it out when no `live` did). */
+  /** End the show, or cancel its start: a signed `end` goes out (the transport
+   *  leaves it out when no `live` did), and the key is dropped. What a show that
+   *  was on has just sent still goes first (the laser lifted, a last edit); of a
+   *  start, nothing more does. */
   async endShow(): Promise<void> {
-    this.dropShow()
-    this.showEnding = Promise.resolve(this.showTransport()?.sendVerb?.('end'))
+    const tr = this.showTransport(), on = !!this.show
+    if (on) this.show = this.showCfg = this.cancelStart = null
+    else this.dropShow()
+    this.showEnding = Promise.resolve(tr?.sendVerb?.('end'))
     await this.showEnding
+    if (on && !this.cancelStart) await tr?.setShowKey?.(null) // else a newer start's
   }
 
   /** Each local op batch, projected onto the aud stream. An op the app maps to

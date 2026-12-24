@@ -423,7 +423,8 @@ export class OnlineTransport implements Transport {
   /** Resolves true once the connection there is NOW, or the next one, may carry a
    *  show; false when this transport is closed for good. No limit of its own. */
   showReady(): Promise<boolean> {
-    if (this.closed || this.canShow) return Promise.resolve(!this.closed)
+    if (this.closed) return Promise.resolve(false)
+    if (this.canShow && this.ws?.readyState === WebSocket.OPEN) return Promise.resolve(true) // closing counts as gone
     return new Promise((r) => { this.showWaits.push(r) })
   }
   private settleShowWaits(ok: boolean) {

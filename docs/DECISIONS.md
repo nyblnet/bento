@@ -19272,13 +19272,13 @@ did not answer had the deck sent to the audience once it did, with nobody presen
 - **A start waits 45 s at most** (`SHOW_READY_WAIT_MS`), then rejects with `ShowStartError` `no-connection`. A lost connection
   is tried again after at most 30 s, so a shorter limit could give up without one new attempt; the other 15 s are for that
   attempt to connect, replay the room and be proven. It can be long because the presenter sees it and can cancel.
-- **"Ready" means the connection there is now** (`showReady`). `writeReady`, which uploads use, stays true after the first
+- **"Ready" means the present connection, as far as this copy knows** (`showReady`). `writeReady`, which uploads use, stays true after the first
   one, so a start made after the connection was lost used to say "live" with nothing sent.
 - **`endShow`, a second start, another transport or another document cancels a start**, at whichever step it is, and it
   rejects at once (`cancelled`). `showCfg` is set with the first snapshot, not before the wait, so no edit or checkpoint
   goes out early.
 - **Show frames leave the transport in the order they were asked for, and belong to the show key in force then.** One asked
-  for before the key was replaced or cleared does not leave. `end` does, and only when a `live` went out before it. So a stop
+  for before the key was replaced or cleared does not leave; a show that was on keeps its key until its `end` is out. `end` does, and only when a `live` went out before it. So a stop
   can never be followed by its own `live`, nor end the show started after it, and an edit cannot overtake the first
   snapshot, which would have erased it at the relay.
 - **In slides, other tabs of the deck are told it is shared once the show is live**, not before: a start that fails or is

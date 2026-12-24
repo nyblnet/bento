@@ -34,7 +34,7 @@ const showFrame = (t: string) => { const f = JSON.parse(t); return ['live', 'end
       return dead
     }
     const s = new RoomSocket(url) as any, send = s.send.bind(s), down = s.down.bind(s)
-    s.send = (t: string) => { if (t !== 'ping') { const k = showFrame(t); send(t); if (k) log.push(k) } }
+    s.send = (t: string) => { if (s.readyState > 1) return; if (t !== 'ping') { const k = showFrame(t); send(t); if (k) log.push(k) } }
     s.down = (t: string) => { if (net.slow) setTimeout(() => down(t), net.slow); else down(t) }
     return s
   }
@@ -74,6 +74,16 @@ console.log('\na normal start')
   c.leave()
 }
 
+{
+  // Esc with the laser down, and an edit from the same moment
+  const c = await presenter(); c.join(); await until(() => c.tr.writeTicket, 3000)
+  const s = start(c); await until(() => s.how !== 'pending', 3000); await settle(50); log = []
+  edit(c, 'the last word'); c.session.show?.laser(null); c.session.show?.black({ on: false })
+  await c.session.endShow(); await settle(50)
+  ok(said() === 'edit laser black end' && !await relayLive(c.doc) && idle(c), `stopped at once after: they still go, before the end (${said()})`)
+  c.leave()
+}
+
 console.log('\nno connection')
 {
   net.down = true
@@ -88,7 +98,7 @@ console.log('\nno connection')
 {
   net.down = true
   const c = await presenter(); c.join()
-  const s = start(c); await settle(220)
+  const s = start(c); await until(() => s.how !== 'pending', 1500); await settle(30)
   ok(s.how === 'no-connection' && idle(c), `no answer in time: it fails, and says why (${s.how})`)
   reset(); await until(() => c.tr.writeTicket, 6000); await settle(50)
   ok(said() === 'nothing' && !await relayLive(c.doc), `nothing is sent later (${said()})`)
@@ -99,13 +109,21 @@ console.log('\nno connection')
 {
   // proven once, then lost: "ready" was remembered, and the start said it was live
   const c = await presenter(); c.join(); await until(() => c.tr.writeTicket, 3000)
-  net.down = true; c.cut(); await settle(50)
-  const s = start(c); await settle(220)
+  net.down = true; c.tr.backoff = 40; c.cut(); await settle(50)
+  const s = start(c); await until(() => s.how !== 'pending', 1500); await settle(30)
   ok(s.how === 'no-connection' && said() === 'nothing', `a connection lost before the start: not “live” with nothing sent (${s.how})`)
   c.session.showReadyWaitMs = 8000
   const t = start(c); await settle(100); reset()
   await until(() => t.how !== 'pending', 8000); await settle(50)
   ok(t.how === 'started' && said() === 'live audsnap' && await relayLive(c.doc), `one that comes back in time: it starts then (${t.how}: ${said()})`)
+  c.leave()
+}
+{
+  // closed, but its close event is still to come
+  const c = await presenter(); c.session.showReadyWaitMs = 4000; c.join(); await until(() => c.tr.writeTicket, 3000)
+  c.tr.backoff = 40; c.cut(); const s = start(c)
+  await until(() => s.how !== 'pending', 4000); await settle(50)
+  ok(s.how === 'started' && said() === 'live audsnap', `a connection that is just closing: it starts on the next one (${s.how}: ${said()})`)
   c.leave()
 }
 {
