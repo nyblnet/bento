@@ -16,7 +16,7 @@ export const copy = <T,>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stri
 export const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x))
 export const dice = (n: number) => { let s = (n * 2654435761 + 1013904223) >>> 0; const R = (): number => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }; return { R, I: (k: number) => Math.floor(R() * k) } }
 export class Person {
-  store: Any; sync: Any; out: Any[] = []; refusedN = 0; kept = 0; taken: Any[] = []; name: string
+  store: Any; sync: Any; out: Any[] = []; refusedN = 0; kept = 0; keptLog: Any[] = []; taken: Any[] = []; name: string
   constructor(name: string, doc: Any, state?: Any) {
     this.name = name
     this.sync = state ? DashSync.fromJSON(name, state) : new DashSync(name)
@@ -26,7 +26,7 @@ export class Person {
     store.afterPatch(() => { this.out.push(...copy(sync.untie(store.doc))); sync.settle(store.doc) })
     store.lineKeeper = { mark: (run: unknown) => sync.lineMark(run), now: (p: Any[], m: unknown) => sync.remap(store.doc, p, m) }
     sync.onRefused = () => this.refusedN++
-    sync.onKept = () => this.kept++
+    sync.onKept = (k: Any) => { this.kept++; this.keptLog.push(k) }
   }
   hear(ops: Any[]): void { this.sync.apply(this.store.doc, copy(ops)) }
   merge(o: Person): void { this.sync.mergeSnapshot(this.store.doc, copy(o.store.doc), copy(o.sync.toJSON())) }

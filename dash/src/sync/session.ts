@@ -341,7 +341,7 @@ export class SyncSession {
   /** …with something in them that this person had just typed */
   onTaken?: (s: { sheet: string; axis: 'row' | 'col' | 'sheet'; at: number; said: string[] }) => void
   /** an undo left rows or columns that somebody else has filled */
-  onKept?: (s: { axis: 'row' | 'col'; count: number }) => void
+  onKept?: (s: { axis: 'row' | 'col' | 'cell'; count: number }) => void
   /** an undo step was not made: it would take away what somebody else did since */
   onRefused?: () => void
   /** the room has been replayed into this workbook */

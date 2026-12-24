@@ -260,7 +260,11 @@ takes away what somebody else wrote, and never leaves a wrong number. It is refu
 - it would put another version of a tab in place, and this window has taken over somebody else's state since
   (a reconnect): what was parked for that version is not known any more.
 
-Two things are not refused. A row or column of a SPREADSHEET that the step put in and somebody else has
+Three things are not refused. **Of plain values and looks** (typing, paste, fill, clear, format; a step that is
+nothing but `setCanvasCells`, `setCells` and `setOverrides`) each cell is a thing of its own: one that somebody else
+has changed, or whose row is gone, stays as it is, the other 999 go back, and it is said how many stayed. When
+none is left to undo the step is refused. Cells that belong together, as after Remove duplicates or Text to columns,
+say so (`whole` on the patch) and go all or none. A row or column of a SPREADSHEET that the step put in and somebody else has
 filled stays where it is, the rest goes, and that is said. And what somebody else wrote beside the step stays:
 of a cell that one typed in and the other coloured, each half is its own; of the names, each name.
 A step that is refused is gone from the undo list, and those before it are asked in the same way.

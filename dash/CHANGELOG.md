@@ -109,9 +109,10 @@ The version that came out of watching somebody use 0.2.0.
   the dashboards, at the same moment: the last one wins. An import can now be
   undone.
 - **Undo is safe in a live workbook.** It never takes away what somebody else
-  wrote, and never does half of a step. If a colleague has typed over your cells
-  since, or deleted or replaced what the step was about, nothing is undone and
-  dash says so. What they did beside it stays: you typed, they coloured the cell,
+  wrote. If a colleague has typed over your cell since, or deleted or replaced what
+  the step was about, nothing is undone and dash says so. Of a thousand cells you
+  pasted, the one they changed stays, the others go back, and you are told how
+  many stayed. The next Undo goes on with your step before that. What they did beside it stays: you typed, they coloured the cell,
   and undo takes back your text and leaves their colour.
 - **Changing a column's type converts its values for everybody.** The others
   kept the old values under the new type.

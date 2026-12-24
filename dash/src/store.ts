@@ -71,13 +71,16 @@ export type Patch =
    *  restores the values and leaves the orphaned strings behind — the document
    *  is semantically right and no longer byte-identical, and the dictionary
    *  grows forever under editing. */
-  | { op: 'setCells'; sheet: string; col: string; rids: number[]; v: unknown[]; dictLen?: number }
+  | { op: 'setCells'; sheet: string; col: string; rids: number[]; v: unknown[]; dictLen?: number
+      /** (here and on the two like it) The cells belong together, as when Remove duplicates moved them: live editing
+       *  undoes all of them or none. Without it each cell is a thing of its own. Never sent (docs/dash-collab.md §6.4). */
+      whole?: true }
   /** `dropEmpty` removes the `cells` container the forward patch created. An
    *  apply-then-undo that leaves `"cells": {}` behind is not a round trip. */
   | {
       op: 'setOverrides'; sheet: string; keys: string[]
       /** `null` and `undefined` both DELETE; null is the one that survives JSON. */
-      v: Array<CellOverride | null | undefined>; dropEmpty?: boolean
+      v: Array<CellOverride | null | undefined>; dropEmpty?: boolean; whole?: true
     }
   /**
    * `at[i]` is the row POSITION rids[i] takes; omitted means append.
@@ -236,7 +239,7 @@ export type Patch =
    * nor equal to the same sheet reached another way. `null` is the spelling that
    * survives JSON, which is what a collaborator receives.
    */
-  | { op: 'setCanvasCells'; sheet: string; cells: Record<string, CanvasCell | null> }
+  | { op: 'setCanvasCells'; sheet: string; cells: Record<string, CanvasCell | null>; whole?: true }
   /** Insert (count > 0) or delete (count < 0) grid rows/columns — gridshift.ts. */
   | ({ op: 'shiftCanvas' } & CanvasShift)
   /** rows or columns of a spreadsheet hidden and shown, 0-based and inclusive */
@@ -484,7 +487,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         data.dict.length = p.dictLen
       }
       return {
-        inverse: { op: 'setCells', sheet: p.sheet, col: p.col, rids: p.rids, v: was, dictLen },
+        inverse: { op: 'setCells', sheet: p.sheet, col: p.col, rids: p.rids, v: was, dictLen, ...(p.whole ? { whole: true } : {}) },
         touched: { sheet: p.sheet, cols: [p.col], rids: p.rids },
       }
     }
@@ -521,7 +524,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         else sheet.cells[k] = v
       }
       return {
-        inverse: { op: 'setCanvasCells', sheet: p.sheet, cells: was },
+        inverse: { op: 'setCanvasCells', sheet: p.sheet, cells: was, ...(p.whole ? { whole: true } : {}) },
         touched: { sheet: p.sheet },
       }
     }
@@ -596,7 +599,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
           // bytes in the file, and a document that no longer matches its own
           // collaborators — the engine normalised it afterwards, but the store
           // should not create the divergence in the first place.
-          dropEmpty: !existed || p.dropEmpty === true,
+          dropEmpty: !existed || p.dropEmpty === true, ...(p.whole ? { whole: true } : {}),
         },
         touched: {
           sheet: p.sheet,

@@ -24177,6 +24177,8 @@ Guarded by `scripts/test-sharing-tabs.ts` and `scripts/test-sharing-tabs-browser
   reconnect); nothing is built to restore those. Typing, clearing, formatting, inserting, deleting, hiding, moving and renaming with nobody else
   in the way are never refused. `docs/dash-collab.md` §6.4 has the conditions. This ends "undo can revert a collaborator's edit", which dash
   had from slides.
+- **Each cell of a plain paste, fill, clear or format is a whole of its own.** One that a colleague has changed stays, the rest is undone, and it is
+  said how many stayed. Inserts, deletes, sorts, conversions and everything else are whole or not at all.
 - **One exception, both ways round.** A row or column of a spreadsheet that the step put in and somebody else has filled stays, and only that.
 - **What somebody types means the sheet that is called that now, or none** (`#REF!`, with the text as typed). Never the one that was called that
   before it was renamed or deleted. Only an undo step and an older version of a sheet that is here mean the sheet of that time.

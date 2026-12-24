@@ -77,7 +77,7 @@ export const SWITCHES = [
   { off: "undo takes along what others wrote beside it", by: "people", find: "return left === mask ? next :", put: "return 1 ? next :" },
   { off: "undo of a sheet that is another version now", by: "people", find: "same = (id: string): boolean => this.root(id) === (m.roots[id] ?? '')", put: "same = (_id: string): boolean => true" },
   { off: "a version that is put back is a new one", by: "people", find: "if (this.gives.has(p.id)) this.again.set(", put: "if (false) this.again.set(" },
-  { off: "a step loses a cell and goes on", by: "people", find: "if (to === null) this.halved = true;", put: "" },
+  { off: "a step loses a cell and goes on", by: "people", find: "if (to === null) this.halved++;", put: "" },
   { off: "a step loses a patch and goes on", by: "people", find: "out = can.length === out.length || patches.some(isName) ? can : null", put: "out = can" },
   { off: "a renamed tab writes over the formulas that name it", by: "people", find: "if (again) { this.echo.set(at, r);", put: "if (false) { this.echo.set(at, r);" },
   { off: "a refusal is not said", by: "people", find: "      this.onRefused?.()\n", put: "" },
@@ -98,6 +98,9 @@ export const SWITCHES = [
   { off: "an edit that is none goes into the file", by: "hostile", file: "session", find: "this.log.push(fine ? o :", put: "this.log.push(1 ? o :" },
   { off: "a new tab's name is news although a formula says it", by: "people", find: "!old.all!.has(n) && !strays.has(n)", put: "!old.all!.has(n)" },
   // names, at the moment of an undo
+  { off: "one cell that a colleague changed keeps a thousand", by: "people", find: "&& !p.whole)\n", put: "&& !p.whole && false)\n" },
+  { off: "cells that belong together go one by one", by: "people", find: "|| p.op === 'setOverrides') && !p.whole)", put: "|| p.op === 'setOverrides'))" },
+  { off: "cells kept are not said", by: "people", find: "if (kept && out.length) this.keptNow.push", put: "if (false) this.keptNow.push" },
   { off: "a step's names are read before it", by: "people", find: "    this.renamed = this.naming(patches, this.attic)\n    let V", put: "    let V" },
   { off: "a sheet put in is read by its old name", by: "people", find: "name: typeof called === 'string' ? called : raw.name", put: "name: raw.name" },
   { off: "a move forgets the names of no sheet", by: "people", find: " && !isLoose(lost)) continue", put: ") continue" },

@@ -299,7 +299,7 @@ export function updateTablePatches(doc: DashDoc, sheetId: string, sql: string): 
     const vals = Array.from({ length: n }, (_, i) => readCell(d, i))
     if (old) {
       if (old.type !== c.type) patches.push({ op: 'setColumn', sheet: id, col: c.id, patch: { type: c.type } })
-      if (n) patches.push({ op: 'setCells', sheet: id, col: c.id, rids: rids.slice(), v: vals })
+      if (n) patches.push({ op: 'setCells', sheet: id, col: c.id, rids: rids.slice(), v: vals, whole: true })
     } else {
       patches.push({ op: 'addColumn', sheet: id, column: c, data: { enc: 'raw', v: vals as Array<number | string | boolean | null> } })
     }

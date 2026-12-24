@@ -220,9 +220,6 @@ console.log('\nOne rule each: what is known beside the text')
     const no: Two[] = [
       ['a value; typed over', () => cells('s', { B2: { v: 'Ann' } }), () => cells('s', { B2: { v: 'Bob' } })],
       ['a value; cleared', () => cells('s', { B2: { v: 'Ann' } }), () => cells('s', { B2: null })],
-      ['three cells pasted; one typed over', () => cells('s', { B2: { v: 'A1' }, B3: { v: 'A2' }, C9: { f: '=B2' } }), () => cells('s', { B3: { v: 'Bob' } })],
-      ['three cells pasted; the row of one deleted', () => cells('s', { B2: { v: 'A1' }, B5: { v: 'A2' } }), () => ({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 1, count: -1 })],
-      ['two cells made bold; one coloured', (a) => cells('s', { B2: { ...tab(a, 's').cells.B2, italic: true }, B3: { ...tab(a, 's').cells.B3, italic: true } }), (b) => cells('s', { B3: { ...tab(b, 's').cells.B3, bg: '#ff0000' } })],
       ['a value; the tab deleted', () => cells('s', { B2: { v: 'Ann' } }), () => ({ op: 'setSheet', id: 's' })],
       ['a value; the tab replaced', () => cells('s', { B9: { v: 'Ann' } }), () => old('s')],
       ['a row put in; the tab replaced', () => ({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 1, count: 1 }), () => old('s')],
@@ -238,8 +235,6 @@ console.log('\nOne rule each: what is known beside the text')
       ['a column made wider; made narrower', () => ({ op: 'setCanvasSizes', sheet: 's', cols: { C: 300 } }), () => ({ op: 'setCanvasSizes', sheet: 's', cols: { C: 30 } })],
       ['a name defined; defined otherwise', (a) => ({ op: 'setDocProps', props: { names: { ...a.store.doc.names, tot: { ref: 'S!A1' } } } }), (b) => ({ op: 'setDocProps', props: { names: { ...b.store.doc.names, tot: { ref: 'S!A2' } } } })],
       ['a title; another', () => ({ op: 'setTitle', title: 'Ann' }), () => ({ op: 'setTitle', title: 'Bob' })],
-      ['a value in a dataset; typed over', () => ({ op: 'setCells', sheet: 't', col: 'k', rids: [2, 3], v: ['A', 'B'] }), () => ({ op: 'setCells', sheet: 't', col: 'k', rids: [3], v: ['Bob'] })],
-      ['a value in a dataset; its row deleted', () => ({ op: 'setCells', sheet: 't', col: 'k', rids: [2, 3], v: ['A', 'B'] }), (b) => deleteRowsAt(tab(b, 't'), 1, 1)],
       ['a correction in a dataset; corrected', () => over('k:2', { v: 'Ann' }), () => over('k:2', { v: 'Bob' })],
       ['a row put into a dataset; filled in', (a) => insertRowsAt(tab(a, 't'), 1, 1), (b) => ({ op: 'setCells', sheet: 't', col: 'k', rids: [b.sh('t').rids.flatMap(([x, n]: Any) => Array.from({ length: n }, (_, i) => x + i))[1]], v: ['Bob'] })],
       ['a column put into a dataset; filled in', () => ({ op: 'addColumn', sheet: 't', column: { id: 'w', name: 'W', type: 'text' }, data: { enc: 'raw', v: [null, null, null, null, null] } }), () => ({ op: 'setCells', sheet: 't', col: 'w', rids: [3], v: ['Bob'] })],
@@ -258,6 +253,32 @@ console.log('\nOne rule each: what is known beside the text')
         else if (sent || a.refusedN !== 1 || a.store.canRedo) why = { sent, said: a.refusedN, redo: a.store.canRedo }
       } catch (e) { why = String((e as Error).stack).slice(0, 400) }
       ok(!why, `Ann: ${x[0].replace('; ', '; Bob: ')}. Ann undoes: all of it stays, and that is said once`, why)
+    }
+    // Of plain values and looks each cell is a thing of its own: Bob's stay, the others go back, and it is said how many stayed.
+    const mine: Array<[...Two, (p: Person) => unknown, string]> = [
+      ['three cells pasted; one typed over', () => cells('s', { B2: { v: 'A1' }, B3: { v: 'A2' }, C9: { f: '=B2' } }), () => cells('s', { B3: { v: 'Bob' } }), (p) => ['B2','B3','C9'].map((k) => p.sh('s').cells[k] ?? null), '[{"v":11,"bold":true},{"v":"Bob"},null]'],
+      ['three cells pasted; the row of one deleted', () => cells('s', { B2: { v: 'A1' }, B5: { v: 'A2' } }), () => ({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 1, count: -1 }), (p) => [p.sh('s').cells.B4?.v], '[41]'],
+      ['two cells made bold; one coloured', (a) => cells('s', { B2: { ...tab(a, 's').cells.B2, italic: true }, B3: { ...tab(a, 's').cells.B3, italic: true } }), (b) => cells('s', { B3: { ...tab(b, 's').cells.B3, bg: '#ff0000' } }), (p) => ['B2','B3'].map((k) => p.sh('s').cells[k] ?? null), '[{"v":11,"bold":true},{"italic":true,"bg":"#ff0000"}]'],
+      ['a value in a dataset; typed over', () => ({ op: 'setCells', sheet: 't', col: 'k', rids: [2, 3], v: ['A', 'B'] }), () => ({ op: 'setCells', sheet: 't', col: 'k', rids: [3], v: ['Bob'] }), (p) => { const d = p.sh('t').data.k; return d.idx.map((i: Any) => (i === null ? null : d.dict[i])) }, '["a","b","Bob",null,"b"]'],
+      ['a value in a dataset; its row deleted', () => ({ op: 'setCells', sheet: 't', col: 'k', rids: [2, 3], v: ['A', 'B'] }), (b) => deleteRowsAt(tab(b, 't'), 1, 1), (p) => { const d = p.sh('t').data.k; return d.idx.map((i: Any) => (i === null ? null : d.dict[i])) }, '["a","c",null,"b"]'],
+      ['a thousand cells pasted; one typed over', () => cells('x1', Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`A${i + 1}`, { v: `new ${i}` }]))), () => cells('x1', { A500: { v: 'Bob' } }), (p) => [Object.keys(p.sh('x1').cells).length, p.sh('x1').cells.A500.v], '[1,"Bob"]'],
+    ]
+    for (const x of mine) {
+      let why: Any = null
+      try {
+        const ps = ['ann', 'bob', 'cat'].map((n) => { const d = start(); d.sheets.push({ id: 'x1', name: 'X1', kind: 'canvas', cells: {} }); return new Person(n, d) }), [a, b] = ps
+        a.c(cells('o', { K9: { v: 'before' } })); swap(...ps); a.c(copy(x[1](a))); swap(...ps); b.c(copy(x[2](b))); swap(...ps); a.refusedN = a.kept = 0; a.keptLog.length = 0
+        a.store.undo(); swap(...ps); const got = ps.map((p) => JSON.stringify(x[3](p))), said = [a.refusedN, JSON.stringify(a.keptLog)]
+        a.store.redo(); swap(...ps); const on = ps.map((p) => shown(p)); a.store.undo(); a.store.undo(); swap(...ps)
+        if (got.some((g) => g !== x[4]) || String(said) !== String([0, '[{"axis":"cell","count":1}]']) || new Set(on).size > 1 || ps.some((p) => p.sh('o').cells.K9 || JSON.stringify(x[3](p)) !== x[4])) why = [got, x[4], said, a.sh('o').cells.K9]
+      } catch (e) { why = String((e as Error).stack).slice(0, 400) }
+      ok(!why, `Ann: ${x[0].replace('; ', '; Bob: ')}. Ann undoes: his stays, the rest goes back, it is said once; redone and undone it is so again, and the step before goes too`, why)
+    }
+    {
+      // …but not when the step moved cells about (Remove duplicates), and a refused step is off the list.
+      const ps = ['ann', 'bob'].map((n) => new Person(n, start())), [a, b] = ps; a.c(cells('s', { K1: { v: 'first' } })); a.c({ ...cells('s', { K2: { v: 'x' }, K3: { v: 'y' } }), whole: true }); swap(...ps); b.c(cells('s', { K3: { v: 'Bob' } })); swap(...ps); a.refusedN = 0
+      a.store.undo(); const one = [a.refusedN, a.store.canUndo, a.store.canRedo, a.sh('s').cells.K2?.v]; a.store.undo(); const two = [a.refusedN, a.sh('s').cells.K1 ?? null, a.store.canUndo, a.store.canRedo]; a.store.redo(); swap(...ps)
+      ok(JSON.stringify([one, two]) === JSON.stringify([[1, true, false, 'x'], [1, null, false, true]]) && ps.every((p) => p.sh('s').cells.K1.v === 'first' && p.sh('s').cells.K3.v === 'Bob') && !a.store.canRedo, 'a step that is refused is off the list: the next Ctrl+Z takes back the one before it, and redo makes that again', [one, two])
     }
     // …and these are nobody's way: Ann's step goes, Bob's stays.
     const yes: Array<[...Two, (p: Person) => boolean]> = [
@@ -292,7 +313,7 @@ console.log('\nOne rule each: what is known beside the text')
     }
     // After a refusal the steps before it are undone as ever, and one that needs what was refused is refused too.
     {
-      const [ps] = act(no[10]), [a] = ps; a.store.undo(); a.refusedN = 0; a.store.undo(); swap(...ps)
+      const [ps] = act(no.find((x) => x[0] === 'a tab replaced; typed in')!), [a] = ps; a.store.undo(); a.refusedN = 0; a.store.undo(); swap(...ps)
       ok(!a.refusedN && ps.every((p) => p.sh('s').cells.K9 === undefined && p.sh('o').cells.C5.v === 'Bob'), 'after a refusal, the step before it (on another tab) is undone', [a.refusedN, a.sh('s').cells.K9])
     }
     {

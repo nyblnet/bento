@@ -349,5 +349,5 @@ export function setManyLinkPatches(doc: DashDoc, t: TableSheet, col: Column, rid
     outRids.push(orid)
     v.push(next.length ? next : null)
   }
-  return outRids.length ? [{ op: 'setCells', sheet: owner.id, col: ownerCol.id, rids: outRids, v }] : []
+  return outRids.length ? [{ op: 'setCells', sheet: owner.id, col: ownerCol.id, rids: outRids, v, whole: true }] : []
 }

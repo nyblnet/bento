@@ -294,7 +294,7 @@ export function planCanvasDedupe(doc: DashDoc | null, cv: CanvasSheet, box: Box,
     removed: scan.removed, unique: scan.unique,
     // Duplicates that were all blank at the foot move nothing: no empty patch,
     // so no undo step that undoes nothing.
-    patches: Object.keys(next).length ? [{ op: 'setCanvasCells', sheet: cv.id, cells: next }] : [],
+    patches: Object.keys(next).length ? [{ op: 'setCanvasCells', sheet: cv.id, cells: next, whole: true }] : [],
   }
 }
 

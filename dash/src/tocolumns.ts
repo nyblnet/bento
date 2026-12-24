@@ -479,7 +479,7 @@ export function planCanvasSplit(
   const into = Array.from({ length: width }, (_, i) => ({ id: `f${i}`, name: `Field ${i + 1}` }))
   findings.push(...planSplit(raw, spec, into).findings)
   const patches: Patch[] = Object.keys(cells).length
-    ? [{ op: 'setCanvasCells', sheet: sheet.id, cells }]
+    ? [{ op: 'setCanvasCells', sheet: sheet.id, cells, whole: true }]
     : []
   return { patches, findings, overwrites, width }
 }

@@ -32,6 +32,7 @@ export const zhHant: Catalog = {
   "Reading {name}…": "正在讀取 {name}…",
   "Writing the Excel file…": "正在寫入 Excel 檔案…",
   "Rows and columns are put into a spreadsheet or a dataset. This sheet is worked out from another one.": "列和欄只能插入試算表或資料集。此工作表是由另一個工作表計算得出的。",
+  "Cells kept because somebody else has changed them: {n}": "因其他人已變更而保留的儲存格：{n}",
   "Rows kept because somebody else has filled them in: {n}": "因其他人已填寫而保留的列：{n}",
   "Columns kept because somebody else has filled them in: {n}": "因其他人已填寫而保留的欄：{n}",
   "Deleting and calculating…": "正在刪除並計算…",

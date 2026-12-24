@@ -32,6 +32,7 @@ export const es: Catalog = {
   "Reading {name}…": "Leyendo {name}…",
   "Writing the Excel file…": "Escribiendo el archivo de Excel…",
   "Rows and columns are put into a spreadsheet or a dataset. This sheet is worked out from another one.": "Las filas y columnas se insertan en una hoja de cálculo o un conjunto de datos. Esta hoja se calcula a partir de otra.",
+  "Cells kept because somebody else has changed them: {n}": "Celdas conservadas porque otra persona las ha cambiado: {n}",
   "Rows kept because somebody else has filled them in: {n}": "Filas conservadas porque otra persona las ha rellenado: {n}",
   "Columns kept because somebody else has filled them in: {n}": "Columnas conservadas porque otra persona las ha rellenado: {n}",
   "Deleting and calculating…": "Eliminando y calculando…",

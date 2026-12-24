@@ -5071,12 +5071,15 @@ export class DashSync {
     this.doc = doc
     const m = (mark ?? { of: this, actor: this.actor, from: 0, l: 0, before: {}, roots: {}, n: 0, sheets: 0 }) as Mark // (from before the workbook was shared)
     this.keptNow = []
-    this.halved = false
+    this.halved = 0
     this.undoing = true
+    // Plain values and looks: each cell is a thing of its own, and one that somebody else has written in stays.
+    const each = patches.length > 0 && patches.every((p) => (p.op === 'setCanvasCells' || p.op === 'setCells' || p.op === 'setOverrides') && !p.whole)
     let out: Patch[] | null = patches.length && this.possible(doc, patches, m) ? this.remapped(doc, patches, m) : null
     this.renamed = null
-    if (this.halved) out = null
-    out &&= this.unclaimed(doc, out, m)
+    if (this.halved && !each) out = null
+    out &&= this.unclaimed(doc, out, m, each)
+    if (each && !out?.length) out = null
     if (out) {
       const can = committableList(doc, out)
       // (a name given back: the formulas of a tab that is gone say it by themselves when it is back)
@@ -5090,9 +5093,9 @@ export class DashSync {
     if (!out?.length) { this.prior = null; this.undoing = false }
     return out ?? []
   }
-  private keptNow: Array<{ axis: AxisName; count: number }> = []
-  /** did a cell of this step have no place any more? */
-  private halved = false
+  private keptNow: Kept[] = []
+  /** how many cells of this step have no place any more? */
+  private halved = 0
   /** are the sheets of a step there, and the ones it was about? */
   private possible(doc: DashDoc, patches: Patch[], m: Mark): boolean {
     if (this.heir && m.l === 0 && !this.lines.plain) return false // (it says places from before anybody else was there)
@@ -5116,16 +5119,17 @@ export class DashSync {
     return later ? (m.of === this && m.l ? 'keep' : 'clash') : (this.under.get(at) ?? -1) > m.l ? 'keep' : null
   }
   /** The patches less what somebody else has written since that the step never touched; null when it did. */
-  private unclaimed(doc: DashDoc, patches: Patch[], m: Mark): Patch[] | null {
+  private unclaimed(doc: DashDoc, patches: Patch[], m: Mark, each: boolean): Patch[] | null {
     if (!Object.keys(this.vv).some((a) => a !== this.actor)) return patches
     const cx = this.cx(), out: Patch[] = [], news = new Set<string>()
-    let clash = false
+    let clash = false, kept = this.halved
     const ask = (node: string, key: string): boolean => { const s = this.whose(m, node, key); if (s === 'clash') clash = true; return s !== null }
     /** has anybody else written in a node, of these keys? */
     const filled = (node: string, of?: (k: string) => boolean): boolean => Object.keys(this.regs[node] ?? {}).some((k) => (!of || of(k)) && this.whose(m, node, k) !== null)
     const inColumn = (sh: string, col: string): boolean => { const rows = rowNode(sh, 0).slice(0, -1); return Object.keys(this.regs).some((n) => n.startsWith(rows) && filled(n, (k) => k === vKey(col) || k === oKey(col) || k === oPKey(col))) }
     const halves = <T extends object>(cur: T | undefined, next: T | null, mask: number, node: string, keys: [string, string], merge: (a: T | undefined, b: T | null, m: number) => T | null): T | null | undefined => {
       const left = (mask & 1 && !ask(node, keys[0]) ? 1 : 0) | (mask & 2 && !ask(node, keys[1]) ? 2 : 0)
+      if (each && clash) { clash = false; kept++; return undefined }
       return left === mask ? next : left ? merge(cur, next, left) : undefined
     }
     for (const p of patches) {
@@ -5145,7 +5149,9 @@ export class DashSync {
         }
         case 'setOverrides': {
           const cur = tableOf(doc, p.sheet)?.cells ?? {}, keys: string[] = [], v: typeof p.v = []
+          const t = tableOf(doc, p.sheet)
           p.keys.forEach((k, i) => {
+            if (each && !(t && rleHas(t.rids, Number(k.slice(k.indexOf(':') + 1))) && t.columns.some((c) => c.id === k.slice(0, k.indexOf(':'))))) { kept++; return }
             const col = k.slice(0, k.indexOf(':')), x = halves(cur[k], p.v[i] ?? null, ovMask(cur[k], p.v[i] ?? null), rowNode(p.sheet, Number(k.slice(col.length + 1))), [oKey(col), oPKey(col)], ovMerge)
             if (x !== undefined) { keys.push(k); v.push(x) }
           })
@@ -5153,7 +5159,11 @@ export class DashSync {
           break
         }
         case 'setCells': {
-          const on = p.rids.map((r) => !ask(rowNode(p.sheet, r), vKey(p.col)))
+          const t = tableOf(doc, p.sheet), on = p.rids.map((r) => {
+            const free = !(each && !(t?.data[p.col] && rleHas(t.rids, r))) && !ask(rowNode(p.sheet, r), vKey(p.col))
+            if (each && !free) { clash = false; kept++ }
+            return free
+          })
           if (on.some((x) => x)) out.push(on.every((x) => x) ? p : { ...p, rids: p.rids.filter((_, i) => on[i]), v: p.v.filter((_, i) => on[i]) })
           break
         }
@@ -5193,6 +5203,7 @@ export class DashSync {
         default: out.push(p)
       }
     }
+    if (kept && out.length) this.keptNow.push({ axis: 'cell', count: kept })
     return clash ? null : out
   }
   private remapped(doc: DashDoc, patches: Patch[], m: Mark): Patch[] {
@@ -5276,7 +5287,7 @@ export class DashSync {
   private gives = new Map<string, string>()
   /** this copy took over from another state (after a reconnect) */
   private heir = false
-  onKept?: (s: { axis: AxisName; count: number }) => void
+  onKept?: (s: Kept) => void
   /** an undo step was not made: it could not have been made whole */
   onRefused?: () => void
   /** has somebody else written in this sheet since it was put in, or since a step? */
@@ -5326,7 +5337,7 @@ export class DashSync {
     const some = (o: object): boolean => Object.keys(o).length > 0
     switch (p.op) {
       case 'setCanvasCells': {
-        const cells = Object.fromEntries(Object.entries(p.cells).flatMap(([k, c]) => { const key = a.key(p.sheet, k), to = b.addr(p.sheet, key); if (to === null) this.halved = true; return to === null ? [] : [[to, c && this.cut(b, p.sheet, cvKey(key), known(p.sheet, 'cell', key, c) as CanvasCell)]] })) as typeof p.cells
+        const cells = Object.fromEntries(Object.entries(p.cells).flatMap(([k, c]) => { const key = a.key(p.sheet, k), to = b.addr(p.sheet, key); if (to === null) this.halved++; return to === null ? [] : [[to, c && this.cut(b, p.sheet, cvKey(key), known(p.sheet, 'cell', key, c) as CanvasCell)]] })) as typeof p.cells
         return some(cells) ? { ...p, cells } : null
       }
       case 'setCanvasSizes': {
@@ -5413,6 +5424,8 @@ const OFF = 'off'
 type Gone = Record<string, unknown>
 /** values on their way into one spreadsheet (`DashSync.place`) */
 interface Placing { sh: string; n: string; cx: Codec; sheet: CanvasSheet | undefined; cells: Map<string, CanvasCell | null>; cols: Record<string, number | null>; rows: Record<string, number | null> }
+/** what an undo step left where it is: rows, columns or cells that somebody else has written in */
+export interface Kept { axis: AxisName | 'cell'; count: number }
 /** what is kept with an undo step (`lineMark`) */
 interface Mark { of: DashSync; actor: string; /** the first and the last stamp of the step */ from: number; l: number; before: Record<string, string>; roots: Record<string, string>; n: number; sheets: number; names?: Array<[string, string, boolean?]>; prior?: Map<string, unknown>; sure?: Set<string> }
 type LineStep = { fresh: true } | { ids: readonly LineRun[]; dead: boolean; l: number; a: string } | { block: Block } | { blocks: readonly Block[] } | { src: string; from: number; to: number; dead: boolean; l: number; a: string }
