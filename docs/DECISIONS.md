@@ -21803,3 +21803,383 @@ Where two of the entries above meet, this one says which holds.
   Snoozes, reminders and Reply later marks stay with the owner.
 - **A mute covers a conversation merged by hand**, all of it. Unmerged, the half that holds the key stays muted.
 - **Rows for features that meet** are in `scripts/test-mail-together.ts` and `scripts/test-mail-together-browser.mjs`.
+
+## 2026-12-21 — bento/form: the Results filter is view state; charts are app-local
+
+- **Owner: bento/form.** The Results filter (date range, one answer, include test responses) lives in the
+  window only: `ResultsFilter` in `form/src/contract.ts`, held by `main.ts` while the window is open. It is
+  never written into the document, so no format field is added and older builds are unaffected. Both exports
+  (CSV and the bento/dash hand-off) take the filter the owner is looking at; with no filter they are byte for
+  byte what they were (test responses left out).
+- **Days are the respondent's clock** (`Response.at`) read in the viewer's time zone, for the filter and the
+  responses-per-day timeline alike; the timeline says so. A response with no readable time is left out once a
+  day bound is set.
+- **Charts are `form/src/charts.ts`**, SVG and DOM built with createElementNS / textContent only, no library.
+  They sit over the existing text bar lists and are aria-hidden (or a `role="img"` with a summary in words
+  where no list carries the numbers). If a shared kernel chart module ever exists, this is the module to fold
+  into it.
+
+## 2026-12-21 — bento/form: a form from a template is a new, plain owner file
+
+- **Owner: bento/form.** No format change: a template is an ordinary `bento/form` document built by
+  `form/src/templates.ts` with fresh ids on every call (conditions and answer keys rewritten to follow them).
+- **A new file, never the open one.** "New form from template…" writes a NEW owner file with its own docId and a
+  collection key minted the way "Duplicate as new form…" mints one. It never replaces the open document, not
+  even the fresh sample form, so nothing typed into a window is lost to a template.
+- **No password carried over.** "Duplicate as new form…" writes under the open file's password because the
+  duplicate holds that file's questions. A template holds none of them, so it is written plain
+  (`serializeFile`), under its own title as the file name, and the status line says it has no password. An
+  owner who wants one sets it in the new file.
+
+## 2026-12-21 — bento/form: what a form's thumbnail may show, and the trust line (owner: bento/form)
+
+- **The still (kernel registerPreview) is per copy.** A form copy or collector shows its title, description and
+  the first page's first questions with their options: all of it is plaintext in that file already, for the same
+  reader. An OWNER file shows its title and question count only, never an answer, a label, a description or the
+  key: it is the copy that holds other people's answers, and a thumbnail is shown to whoever looks at the screen.
+  A password-protected owner file has none (kernel veto, repeated in `form/src/preview.ts`). Consequence of the
+  kernel veto: a form copy saved WHILE the owner's password is held also has no still; widening that is a kernel
+  decision, not form's.
+- **The trust line is the key fingerprint, not a claim.** Fill mode (form copy, collector) shows "Your answers are
+  sealed: only the form's owner can read them." with `seal.ts fingerprint(collect.pub)`; the owner's Results shows
+  the same fingerprint so the two can be compared out of band. It is derived, never stored: no format field.
+- **Printed sheets are transient DOM** (`form/src/print.ts`): built at Print, marked `data-bento-transient`,
+  removed on `afterprint` (or before the next sheet). The receipt holds the answers as sealed, from memory, on a
+  form copy only, never on a collector (fill.ts rule 6).
+
+## 2026-12-21 — bento/form: response validation rules and closing a form (owner: bento/form)
+
+- **Format, additive.** New optional item fields: `minPick` / `maxPick` (multi, whole numbers >= 1; equal means
+  exactly), `minLength`, `pattern`, `patternHint` (text / paragraph), `integer: true` (number), `minDate` /
+  `maxDate` (date, `YYYY-MM-DD`, inclusive). New optional `settings` fields: `closed`, `closesAt` (ISO date-time),
+  `closedMessage`. An older build keeps them as unknown data and does not enforce them. They travel in the form
+  and collector copies (they are the respondent's to meet); `respondentCopy()` strips nothing new.
+- **Repairs.** `parseDoc` drops a rule of the wrong type or out of range and reports it (`page N item M: <field>`,
+  `settings.<field>`); a minimum above its maximum drops both (which one the author meant cannot be known), except
+  `minLength` above an existing `maxLength`, which drops only `minLength` so the cap an older build enforced stays.
+- **A pattern is data, never trusted.** At most 200 characters; compiled as `new RegExp('^(?:' + p + ')$', 'u')`
+  inside try/catch, against the trimmed answer, never on one longer than `MAX_TEXT_ANSWER`. A pattern that does
+  not compile, has unbalanced parentheses (which would escape the anchoring wrapper), a back-reference, or a
+  repeat (other than `?`) around a group that varies inside (a repeat of no fixed count, or an alternation) is not
+  used: fill mode accepts the answer and the builder lints `badPattern`. An uncompilable pattern is KEPT by parseDoc
+  (a newer engine may read it). Polynomial backtracking (`\d*\d*\d*x`) is bounded by the shape: with `k` unbounded
+  repeats and bounded choices multiplying to `f`, the pattern is only run on an answer of at most `n` characters,
+  `f * n^k / k! <= 1e7` (about 0.1 s); a longer answer is accepted unchecked, and a shape allowing fewer than 32
+  characters is not used at all. The presets are `\p{Nd}+`, `[\p{L}\p{M}]+`, `[\p{L}\p{M}\p{Nd}]+`, so they work
+  in any script.
+- **A rule never makes a form unanswerable.** `minPick` above what the question offers asks for all of it.
+- **Closing is advisory.** It lives in each copy as it was when the copy was made, and the respondent's clock
+  decides `closesAt`; the owner's Preview shows a notice and still lets the owner try the form; the owner's
+  Results mark a response whose `at` is after `closesAt` as "after closing (by the respondent's clock, which may
+  be wrong)". `settings` are outside `revisionText`, so closing never orphans collected responses; item rules
+  are inside it, like `maxLength`.
+
+## 2026-12-21 — bento/form: branching (jumps, next) and endings are additive fields
+
+Owner: bento/form. Unreleased.
+
+- **Format (additive, version stays 1).** `Page.jumps?: Array<{ if: ShowIf, to: string }>`,
+  `Page.next?: string` and `FormDoc.endings?: Array<{ id, title?, text, showIf? }>` (at most
+  `MAX_JUMPS` = 50 per page and `MAX_ENDINGS` = 20). `to` and `next` are a page id or the reserved
+  `'submit'`, which always means Submit (a page that happens to carry that id is not renamed; it just
+  cannot be jumped to). An older build keeps all three as unknown fields; it ignores them when filling.
+- **The path only moves forward.** After a page, its jumps in order (the first whose `if` holds), then
+  `next`, then the next page. A destination that is not a LATER page (itself, earlier, missing) is
+  ignored and falls through to the next rule, so no loop can exist. A destination whose own `showIf`
+  fails passes on to the next shown page. Pages off the path are hidden exactly like a page whose
+  condition fails: their answers are dropped by `cleanAnswers`, not validated, not scored
+  (`form/src/logic.ts` `pathOf`, `endingFor`).
+- **parseDoc.** A `next` or `to` that is not `'submit'` or a safe id, a jump that is not an object with
+  an object `if`, `jumps` or `endings` that are not lists, and entries beyond the bounds are dropped and
+  reported. An ending's missing/duplicate id is renumbered by position (`end<n>`); a non-string text
+  becomes `''`; a bad title or `showIf` is dropped. A dangling or backward target is DATA, not damage:
+  kept, warned about by lint, ignored by logic.
+- **Revision.** `jumps` and `next` live on the pages, so they are inside `revisionText` (they decide
+  which questions a response could answer). `endings` are NOT: rewording what the respondent reads
+  after Submit must not mark every collected response as answering an earlier version.
+- **Copies.** Jumps, next and endings travel in the form and collector copies (respondents need them);
+  nothing about them is owner-only.
+
+## 2026-12-21 — bento/form: calculations (variables, option scores) are additive data
+
+Owner: bento/form. Unreleased. Stacked on the branching entry above.
+
+- **Format (additive, version stays 1).** `FormDoc.vars?: Array<{ id, name, start? }>` (at most
+  `MAX_VARS` = 20); `Option.add?: { [varId]: number }` on choice / multi / dropdown options;
+  `Item.addYes?` / `Item.addNo?` (same shape) on a yes/no question; `Item.addAnswer?` (same shape) on a
+  number, scale or rating, where the ANSWER times the factor is added. Values are finite numbers with
+  `|n| <= MAX_ADD` (1e9). No expressions, no strings that are evaluated: a variable is its start plus a
+  sum. Yes/no uses two item-level maps rather than virtual options so no option list is invented for it.
+- **What counts.** `logic.ts varsOf(doc, answers)` sums over the answers on the respondent's path
+  only (a hidden question or a page off the path adds nothing), and rounds to 12 significant digits so
+  `0.1 + 0.2` is `0.3`. Results use `storedVars`, the same sum over a stored response WITHOUT
+  re-running the logic (results.ts rule 3).
+- **Conditions on a variable.** A `Cond` whose `q` is `var:<varId>` tests the variable, with `is`,
+  `lt` or `gt` against a number. `:` is outside the safe-id alphabet, so it can never be a question id.
+  An OLDER build reads it as a condition on an unknown question, which is unanswered: `is`, `lt` and
+  `gt` are then false (an outcome ending does not show, the confirmation does; a var-gated question or
+  page stays hidden; a var-based jump falls through to the next rule). `isNot` would read as TRUE there,
+  so the builder never offers it for a variable and logic.ts treats it as false. The older lint flags it
+  as a condition on a missing question (harmless). A condition reads the variable as it stands from the
+  answers BEFORE it, like a condition on a question; an ending reads the whole path.
+- **Display.** `{{var:<varId>}}` in an ending's title or text or in `settings.confirm` is filled at
+  render, as text (textContent), with the value in the reader's number format; an unknown variable
+  reads `___`. Recall (#1211) resolves `{{<itemId>}}`, whose pattern cannot match `var:…` (a colon is
+  not in an id), so each leaves the other's tokens alone and they combine in one text in either order.
+  Fill mode keeps the values on the submitted response's screen state (`Submitted.vars`), never in the
+  sealed answers.
+- **parseDoc.** Variables that are not objects or past the bound are dropped; a missing or repeated
+  id is renumbered by position (`v<n>`), and so is an id a page, question or ending already holds
+  (one id namespace: the builder's fields and lint's links address all four by id); a non-string name becomes `''`; a bad start is dropped. An add
+  map keeps only safe ids with bounded finite numbers and is dropped when nothing is left. All reported.
+  A map or condition naming a variable that does not exist is DATA, not damage: kept, linted
+  (`varMissing`), adds to nothing. `varUnused` flags a variable no answer changes.
+- **Revision.** `add`, `addYes`, `addNo` and `addAnswer` are left out of `revisionText`, like the answer
+  key: re-weighting a score must not mark every collected response as answering an earlier version.
+  `vars` is top-level and so outside it too. A condition or jump on a variable lives on a page or item
+  and IS covered (it decides which questions a response could answer).
+- **Copies.** Variables and add maps travel in the form and collector copies: fill mode computes the
+  outcome. They are not owner-only, so a personality quiz's weights are readable in the file it is
+  answered in (as an instant-feedback quiz's key is).
+
+## 2026-12-21 — bento/form: signature and file answers (owner: bento/form)
+
+- **Two item types, additive at version 1.** `signature` and `file` join `ITEM_TYPES`. A file item may carry
+  `accept` (extensions like `.pdf` or MIME types like `image/png`, `image/*`; absent = any) and `maxSize` (bytes,
+  1..128 KiB; absent = 128 KiB). Older builds show either as a note, and keep the fields (unknown fields rule).
+- **A signature answer is a string.** Either SVG path data in a fixed 600 x 200 box using only `M` and `L` with
+  whole numbers (`M12 40L13 41…`, at most 16 KiB), or `typed:` followed by the name typed to sign (at most 200
+  characters). A path never starts with `t`. Readers parse it with a strict grammar (`form/src/attach.ts`
+  parseSigPath) and draw only what they rebuilt from the numbers; anything else is no answer.
+- **A file answer is grid-shaped on purpose.** `{ name: [64-char pieces], type: "<mime>", size: "<decimal>",
+  d0, d1, …: [64-char pieces of base64, at most 200 per key] }`. That is exactly the shape `readAnswer` already
+  keeps for a matrix answer (safe-id keys, strings of at most 64, lists of at most 200), so a response carrying a
+  file survives an import into an owner file opened by an OLDER build instead of being dropped (`{name, type,
+  size, data}` with one long base64 string would be). No envelope change: the largest file (128 KiB) leaves room
+  in one `MAX_RESPONSE_BYTES` (256 KiB) response, and validation refuses answers whose JSON would not fit
+  (`filesTooLarge`, on the last file answered).
+- **Results never render a file.** It is a name, a size and a Download of `application/octet-stream` under a
+  sanitised name. CSV and the bento/dash hand-off carry `signed` / blank and the file's name (defused), never
+  strokes or bytes.
+- **What is checked is what is stored (review, same day).** A stored file name and a typed name hold no control
+  or bidirectional-control characters (`U+200E/F`, `U+202A-E`, `U+2066-9`): writers strip them, readers drop them
+  from what is shown and from download names, so `invoice\u202Efdp.exe` can never read as `invoiceexe.pdf`. A name
+  cut to 255 keeps its extension. `accept` only lists MIME types short enough to be stored (type and subtype of
+  at most 31 characters each, else a file is stored as `application/octet-stream`); a file pick is judged by the
+  name and type it will be stored under. A refused pick is said at once but is not a problem of the answer: an
+  optional file question left empty, or holding the earlier good file, still submits. Shown older-build
+  behaviour, checked against origin/main's single file: it imports a response with both answers and keeps them
+  byte for byte through its own save, counting the question as "0 answered" and leaving its CSV cells blank.
+## 2026-12-21 — bento/form: answer recall, hidden fields and prefill (owner: bento/form)
+
+- **Recall tokens are text in the existing fields.** `{{<item id>}}` (safe-id alphabet) inside an item's `label` or
+  `help`, a text block, or `settings.confirm` is resolved at render time in fill mode to the earlier answer as words.
+  The document stores the raw token; no new field. An older build shows the raw token: readable, never lost. A
+  token naming a later question, itself, a text block or nothing reads as `___` and is linted (`recallLater`,
+  `recallMissing`). Results on screen read a token as `[Q2]`; the CSV and the bento/dash hand-off keep the label as
+  written, so an export never changes with the answers it holds.
+- **A new item type, `hidden`, with its name in a new field `param`; its `label` stays empty.** parseDoc keeps a type
+  it does not know and an older fill mode draws it as a text block showing its `label`, so a name in `label` would
+  be shown to respondents by an older build. With `label: ''` an older build shows an empty block and no control;
+  its validate skips the unknown type and its readResponse keeps the value (questions() includes it). `param` is a
+  safe id, unique among hidden fields (linted `noParam` / `paramTaken`); the column head in the CSV is `param`.
+  respondentCopy() keeps hidden fields: the copy has to fill them. No version bump: additive.
+- **Prefill is the URL fragment, read only.** `#<param or item id>=<value>&…`, bounded (16,000 characters, 100
+  pairs, 2,000 per value), every value through cleanAnswer, a choice by option id or exact label, a multi by a
+  repeated key; consent, ranking and grid are never prefilled. A draft wins over the link for visible questions; a
+  hidden field takes the link's value. The fragment is never written by the file. A hidden field is not secret and
+  not tamper-proof: anyone holding the link can read or change it.
+- **Collector rule.** On "Next person" or "Clear and start over" every answer, recalled text and resolved
+  confirmation is dropped, and the link's values are read again from `location.hash`, never carried from the
+  previous person's edits. A collector's confirmation recalls no answer at all (its tokens read as `___`): that
+  screen stays up for whoever comes next.
+- **Names in a link do not clash.** A hidden field's `param` may not be another hidden field's name nor another
+  item's id (`paramTaken`), since a link names a visible question by its id. A date or time is prefilled only when
+  it is well formed: its box cannot show anything else.
+
+## 2026-12-21 — bento/form: the integration of recall with the receipt, the still and endings (owner: bento/form)
+
+- **A hidden field is never on paper.** The printed receipt lists the answers the person gave, labelled as they
+  read them; a hidden field was never shown to them and its value came from the link, so the receipt leaves it
+  out, as the blank form and the thumbnail still do. The value is still sealed with the response and the owner
+  sees it in Results. No format change.
+- **Recall on paper and on the still.** A label, help text or text block that recalls an answer prints that answer
+  on the receipt (only an answer given before it, as on screen) and a blank `___` on the blank form and the
+  thumbnail still, never the raw token.
+- **After Submit, author text is filled in one order:** `{{var:…}}` first (calc), then recall tokens from the
+  answers that were sealed, all as textContent. An ending's title and text recall answers as the confirmation
+  does; a collector's confirmation and endings recall none (rule 6 of fill.ts). A recalled answer is never read
+  for tokens again.
+## 2026-12-21 — bento/form: content languages are additive fields beside the text (owner: bento/form)
+
+- **Format.** `FormDoc.languages?: string[]` names the content languages, base first (BCP 47 shapes, distinct
+  case-insensitively, at most 24). `tr?: { [lang]: … }` sits beside the text it translates: on the document
+  (`title`, `description`, `confirm` for `settings.confirm`), on a page (`title`) and on an item (`label`,
+  `help`, `minLabel`, `maxLabel`, `options: { optionId: text }`, `rows: { rowId: text }`). Every text is bounded
+  by MAX_LABEL; parseDoc drops a malformed entry deterministically and reports it, and keeps unknown keys. The
+  base fields always hold the base language, so an older build shows a multilingual form in its base language
+  and keeps `languages` and every `tr` as unknown fields.
+- **Not in the revision.** `revisionText` leaves `tr` out on pages and items (the document-level fields were
+  never in it). Answers are keyed by id, so a translation never changes what a response means, and adding or
+  editing one does not make collected responses read as "an earlier version". A form without translations keeps
+  its revision byte for byte. An OLDER build computing the revision of a translated form includes `tr` and so
+  gets a different value; that only shows the "earlier version" notice, nothing is lost.
+- **Travels to respondents.** `respondentCopy` carries `languages` and every `tr` (they are what respondents
+  read); nothing of them is owner-only.
+- **The language a response was given in.** The sealed payload gains an optional `lang` (a well-formed code,
+  else dropped by `readResponse`); an older owner build drops it, as `readResponse` keeps only known fields.
+  The CSV and the bento/dash hand-off add a `language` column after `revision` only when the form is
+  multilingual or a response carries one, so a one-language form exports exactly as before.
+- **Chrome vs content.** The chrome language stays the reader's (PLATFORM.md §8). In a form copy of a
+  multilingual form the header picker lists the form's languages; choosing one also switches the chrome where
+  a catalog exists. The chosen content language is per-browser viewer state (`bento-form-lang-<docId>`), never
+  in the file.
+
+## 2026-12-21 — bento/form: content languages reach endings, closing and validation hints (owner: bento/form)
+
+- **Three more translatable strings, additive.** An ending carries `tr: { <code>: { title?, text? } }` like an
+  item; the form's `tr.<code>.closed` translates `settings.closedMessage`; an item's `tr.<code>.patternHint`
+  translates its pattern hint. Entry keys `ending:<id>:title`, `ending:<id>:text`, `closed`,
+  `item:<id>:patternHint`. parseDoc repairs them like the other `tr` maps; an older build keeps them as unknown
+  fields and shows the base text. `tr` stays out of revisionText.
+- **A translation never drops a token.** A translated string that has lost a `{{…}}` the base text holds (a recall
+  token or `{{var:…}}`) is not shown: the base text is, so the answer or the number still appears. The Translate
+  view says so beside the field. Order at render: translate, then fill `{{var:…}}`, then recall, all as text.
+- **A collector does not remember a person's content language.** It opens in the browser's best match, keeps no
+  choice in storage, and "Next person" goes back to that language (and to the chrome language it opened in).
+## 2026-12-21 — bento/form keeps a version history; a restore never rolls responses back
+
+- **Owner: bento/form.** The owner file writes the kernel's version timeline (`addVersion`, as slides does): at
+  most one version per two minutes while editing, one at every save, none when the newest version already holds
+  the same questions. "Version history…" lists them and restores one through `store.replaceDoc`, so a restore is
+  ONE undoable step that keeps the live docId, key and every response, including responses that arrived after
+  the version (store.ts `LIVE_ON_UNDO`). No format change: versions live in the browser only, never in the file.
+- **Sealed.** While a password is set nothing is written or listed, and setting one (or opening a sealed file)
+  deletes the versions kept for that docId (`clearVersions`), as for the recovery copy (PLATFORM §4). A form copy
+  and a collector never write one.
+- **No response in a version.** A kept version holds the questions and only the NUMBER of responses the form had
+  (`fmHeldResponses`, browser storage only, dropped before a restore so it never reaches the file), never a
+  response: one the owner deletes ("It cannot be brought back") must not live on in up to twenty plaintext copies.
+## 2026-12-21 — bento/form: quiz feedback travels exactly as the answer key does
+
+- **Owner: bento/form.** Additive format fields on a quiz item: `feedbackRight?: string` and `feedbackWrong?:
+  string` (plain author text, at most `MAX_FEEDBACK` = 2000 characters; a non-string is dropped and an
+  over-long one cut on load, both reported as repairs). No new top-level field; no `quiz.release` (practice =
+  `quiz.feedback: true` already means "the key travels and the respondent sees the result at once").
+- **One list, `KEY_FIELDS`** (`correct`, `points`, `feedbackRight`, `feedbackWrong`) in form/src/model.ts.
+  `respondentCopy()` strips all of it when the key does not travel (still the one place, rule 2), and
+  `revisionText()` leaves all of it out, so adding or editing feedback never orphans a collected response.
+- **Older builds.** An older build keeps the fields as unknown data (rule 5) but does not know they are
+  owner-only: a graded form copy saved FROM an older build carries the feedback text (never the key), and its
+  revision includes it. Save graded form copies from this build or later.
+- **Releasing scores offline.** A graded quiz's results stay in the owner file. "Score report…" per response
+  saves a static HTML page for that one response: built with DOM calls and serialized (all text escaped), no
+  script, no handler, CSP `default-src 'none'; style-src 'unsafe-inline'`. It is not a bento document and
+  carries no docId; it is a printout the owner hands to one person.
+## 2026-12-21 — bento/form: what a pasted AI reply may set (owner: bento/form)
+
+- **Decision.** "Draft with AI…" (form/src/aiprompt.ts) reads an assistant's reply as author content through
+  `parseDoc`, after forcing `format`/`version` to the build's and DROPPING `docId`, `collect`, `responses`,
+  `copy`, `collects`, `sealed`, `collab`, `readonly`, `template`, `created`, `modified`, and the kernel's file
+  tags `policy`, `revisions` and `trail` (the fields `sync/crdt.ts` never adopts from a peer) — `DRAFT_STRIPPED`.
+  "Replace questions" puts in `mergeDraft(current, draft)`: the draft defines `title`, `description`, `pages`,
+  `quiz` (and two settings, below); every other top-level field stays the open file's, so a newer
+  build's fields survive (rule 5). It goes through `store.replaceDoc`, which keeps the live identity, key and
+  responses in any case. No
+  new format field: the format guide in the prompt is generated from model.ts's constants (`TYPE_NOTES` is a
+  `Record<ItemType, …>`, so a new item type without a description does not compile).
+- **What the prompt tells.** `draftSource` is an ALLOWLIST: `DRAFT_CONTENT` and the settings in `DRAFT_SETTINGS`
+  (`confirm`, `progress`), the same ones a reply may set. A field added to the format later is not sent until it
+  is listed. The answer key IS sent, because a reply without it would drop it, so the dialog says so
+  (`carriesKey`). Settings merge key by key: a reply never removes or sets one of the owner's others.
+
+## 2026-12-21 — bento/form: `settings.returnTo`, "Email my response" (owner: bento/form)
+
+- **Format, additive.** `settings.returnTo?: string`, an email address the owner chooses. It travels in every
+  copy (form and collector) like the rest of `settings`; it is not owner-only and not part of `formRev` (the
+  revision covers the questions only). An older build keeps it as an unknown field. parseDoc does not repair it:
+  it is checked at RENDER by `form/src/returnmail.ts` `isReturnAddress` (logic.ts's email check plus a
+  conservative ASCII grammar, at most 254 characters, no `? & # % = , ;`, whitespace, quotes or IP-literal
+  domains); anything else is simply not offered. Every part of the mailto: URL is `encodeURIComponent`'d.
+- **Where it shows.** A form copy's done screen only (first action). The owner's preview shows it disabled; a
+  collector never shows it (the device is shared and its responses leave as a file).
+- **Link length.** `MAILTO_MAX = 6000` characters. The ~2,000 of old Windows hand-offs cannot hold even the
+  smallest sealed code (about 2,200 characters), so that limit would never offer the code at all; 6,000 carries
+  the 1 KiB and 2 KiB buckets. Past it, the link body asks for the downloaded `.bento-response` file, which is
+  saved first. On Windows the limit is `MAILTO_MAX_WINDOWS = 2000`: Chromium (Chrome, Edge) hands no
+  external-protocol URL over 2,048 characters to Windows at all (the click silently opens nothing) and classic
+  Outlook cuts long bodies, so there every response goes the attach-the-file way. Windows is recognised from
+  `navigator.platform`, `userAgentData.platform` or the user agent (`returnmail.ts` `mailtoMax`). Residual risk:
+  another email app that truncates long mailto: URLs silently delivers a code that will not open; the
+  respondent still has Save and Copy.
+- **Import tolerance.** `seal.ts` `readEnvelopes` now reads a code broken by quoted-printable soft breaks
+  (`=` CRLF), `>` quote prefixes, format=flowed spaces and plain hard wraps. It tries at most six joinings per
+  code, longest first, each still strictly decoded and shape-checked; the v1 construction is unchanged.
+## 2026-12-21 — bento/form: a collector's kiosk timings (owner: bento/form)
+
+- **Format, additive.** `settings.kioskIdle` (whole minutes, 0..120, 0 = never, absent = 3) and
+  `settings.kioskReturn` (whole seconds, 0..600, 0 = never, absent = 10). They are not owner-only: they travel in
+  the form copy and the collector, where they are used. Not in `formRev` (settings never were). An older build
+  ignores them and keeps them (unknown fields are preserved).
+- **Repair.** In `parseDoc`, when `settings` is an object: a value that is not a finite number is removed (the
+  default applies); a number is rounded and clamped into bounds. Each repair is reported as `settings.<key>`, and
+  a repaired document reads back with no further repair. Settings that are not an object are left alone.
+- **Behaviour (form/src/kiosk.ts).** The idle limit applies only to an unfinished form on a collector, never
+  while a response is being sealed; expiry drops the answers unsealed and resets the language to the one the
+  collector opened in. The return countdown runs only while the response's phase is `kept`, so "Not saved yet"
+  and a save under way hold the confirmation, and the start screen's Start honours the same `next` rule as
+  "Next person". Nothing in kiosk mode changes how a collector saves or locks.
+## 2026-12-10 — bento/form: a theme is document data outside the revision; one question at a time is a setting
+
+- **Decision.** The `bento/form` document gains two optional fields (additive, format version stays 1):
+  `theme` (`accent` and `background` as `#rrggbb`; `font` one of system, serif, rounded, mono; `corners` one of
+  square, soft, round; `header` one of tint, solid, plain) and `settings.oneAtATime` (boolean). Both travel in the
+  form copy and the collector, because the people answering see them. Neither is in `revisionText`, which covers
+  `pages` only: restyling a form, or changing where it starts, must not mark the responses already collected as
+  answering "an earlier version".
+- **What reaches CSS.** Only what `readTheme()` passes: a colour that matches `/^#[0-9a-f]{6}$/i`, or a word from
+  the module's own lists, which picks a font stack or radius the code holds. On load, a colour that is not
+  `#rrggbb`, a theme that is not an object, and a word that is not a short lower-case word are removed and
+  reported as repairs. A well-formed word this build does not know (a newer build's font, say) and any unknown key
+  are kept as data and shown as the default, the same way an unknown item type is kept and shown as a note: formats
+  are additive (docs/PLATFORM.md), and a stricter reading would lose a newer build's choice on the next save.
+- **Contrast is checked in code (WCAG AA).** Each text colour of the palette in use must reach 4.5:1 on the
+  background and on the cards; an accent must reach 3:1 against both (it marks the chosen option, the progress bar
+  and focus) and carry button text at 4.5:1. A colour that fails is not used, the default is, and the owner's
+  Preview says which. A theme with a dark background is dark for every reader. A light theme gives way to a reader
+  who uses dark mode, keeping its accent lightened toward white until it stands out; that is not a refusal.
+- **One question at a time** is a second presentation of the same form, as the design asked: the owner's setting
+  is only where it starts, and the respondent can switch either way for as long as the page is open (viewer
+  state, never stored). Keys are shortcuts beside native controls: Enter goes on, Shift+Enter is a new line in a
+  paragraph, a letter picks the option it stands beside when the key is not being typed into a field. The
+  validation, the submit and the seal are the ones whole pages use.
+
+## 2026-12-22 — bento/form: answers to questions the form does not have now (owner: bento/form)
+
+- **Decision.** `readResponse` KEEPS an answer whose question is not in the form, where it used to drop it: at most
+  `MAX_ITEMS` of them (and `MAX_RESPONSE_BYTES` in all, also when they come in pieces), each under a safe id and of a bounded known shape, the text beside "Other" only where
+  "Other" was chosen, and never one to a text block. A question can be back a moment later (Undo, a restored
+  version, a recovery snapshot), and the same response again is a duplicate, so a dropped answer was lost for good.
+  Results and the exports read by question, so such an answer shows nowhere until its question is back; the import
+  counts them (`ImportReport.stray`).
+- **The same response again** (same `rid`, `at` and `rev`) adds only the answers the stored copy lacks. It never
+  changes one that is there.
+- **Replace questions** (`mergeDraft`): the owner's choice decides, never a guess from ids, which assistants reuse.
+  "Improve this form": a question or page that keeps its id keeps the fields the prompt's format guide does not
+  describe (`jumps`, `next`, `add*`, `feedback*`) and the translations of unchanged words. "New form": all of that
+  goes, with `endings`, `vars`, `languages` and `tr`. The dialog says which, before anything is replaced.
+- **Present results** never shows a `hidden` field (a link's customer id is for the owner), a signature or a file.
+
+## 2026-12-22 — bento/form: letter keys act only while the question has focus (owner: bento/form)
+
+- **Decision (the repo owner's).** One question at a time, a letter picks its option only when the key press comes
+  from inside the question (WCAG 2.1.4, "active only on focus"). It used to work from the page body, the header,
+  the language picker and the buttons, where a stray key or a spoken word answered for the person.
+- **Where focus lands.** Next and Back put it in the question they show, as before, so from the second question on
+  the letters work with no click. Opening the form, "Start" on a collector and the view switch move no focus into
+  the question: a screen reader starts at the title, the description and the line about who can read the answers,
+  not past them. There, a click anywhere in the question or Tab into it is what turns the letters on.
+- **The hint is true.** The letters are drawn only while they work (`:focus-within`, and not while the text beside
+  "Other" is being typed), at the end of the row, and
+  the shortcuts sheet says when. `aria-keyshortcuts` sits on the options, which are read when focused.
+- **A dropdown has no letter shortcut.** With focus on the list, letters are the browser's own type-to-find.

@@ -81,3 +81,11 @@ runs:
       # key and the catalogue file it belongs in.
       shell: bento-step {0}
       run: node scripts/test-form-i18n.ts
+
+    - name: Form templates rig
+      # The template gallery's forms: each reads back with no repair, has
+      # nothing for the builder to warn about, unique ids that are fresh on
+      # every call (conditions and answer keys follow them), and a form copy
+      # that carries no private key and no answer key.
+      shell: bento-step {0}
+      run: node scripts/test-form-templates.ts

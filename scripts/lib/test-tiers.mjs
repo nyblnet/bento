@@ -71,7 +71,7 @@ export const ENTRIES = [
   { rig: 'test-dash-gate-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for dash: boots behind its gate (2 s)' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-talk-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for talk: boots from file://, posts, reopens its saved copy (2 s)' },
-  { rig: 'test-form-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for form: boots the built shell, fills a form copy and imports the sealed response (4 s)' },
+  { rig: 'test-form-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for form: boots the built shell, fills a form copy and imports the sealed response, then drives Results (charts, filter, Individual, print emulation) through its controls (about 13 s)' },
   { rig: 'test-draw-quick.ts', tier: 'fast', why: 'bento/draw quick-connect placement: pure, no browser, well under a second' },
   { rig: 'test-draw-mermaid.ts', tier: 'fast', why: 'pure node, about 3 s here with its hostile-text rows (each bounded at 3 s): the Mermaid importer is an untrusted-input surface, so every change to it runs this' },
   { rig: 'test-draw-layout.ts', tier: 'fast', why: 'pure node, under 1 s: the layout and Auto-layout, determinism, no overlaps, and what it leaves be' },
@@ -92,6 +92,8 @@ export const ENTRIES = [
   { rig: 'test-draw-library.ts', tier: 'fast', why: 'bento/draw shape library: cleaning, insert, free spot, thumbnails, storage; pure node, under a second' },
   { rig: 'test-draw-swap.ts', tier: 'fast', why: 'draw\'s Change shape, pure node and under a second: only the kind changes, frames and locked items refused, one undo step, glued connectors meet the new outline' },
   { rig: 'test-form-browser.mjs', args: /\s--collector\b/, tier: 'full', why: 'the collector\'s slow rows: several windows over one file, a 5,000-response file, and saves that do not finish (about 40 s); the fast step keeps one two-window row' },
+  { rig: 'test-form-templates.ts', tier: 'fast', why: 'the template gallery\'s forms against parseDoc, lint and respondentCopy: pure node, well under a second' },
+  { rig: 'test-form-a11y-browser.mjs', tier: 'full', why: 'the accessibility audit of every form view in Chromium: Tab walks of each view twice (once under forced colours), a phone, a 320 px screen, right-to-left and two themes (about 40 s); the fast step keeps the shortcuts sheet rows in test-form-browser.mjs' },
   { rig: 'test-form-password-browser.mjs', tier: 'full', why: 'a browser rig beyond form\'s one headless load: the password gate, encrypted saves and the plain form copy, with two 3 s waits on the recovery snapshot (9 s)' },
   { rig: 'test-talk-scale.mjs', tier: 'full', alone: true, why: 'talk at 10,000 and 50,000 generated messages: builds two talks of 2 and 9.5 MB, boots each twice, and times boot, channel switch, search, post, save, export and tab-to-tab sync against budgets (about 25 s here); it times, so it runs alone' },
 
