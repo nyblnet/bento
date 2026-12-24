@@ -184,11 +184,21 @@ const EQUIV: Record<string, string | null> = {
   // slides' print of every click step (#1133); a space has no click steps,
   // so there is nothing for it to print step by step
   'Print with click steps…': null,
-  // slides' File menu since #1387: starter decks, slides made from an outline,
-  // deck themes, the accessibility checker and the deck-wide font swap. Spaces'
-  // Save menu has no command for any of them
-  'New from template…': null, 'Slides from outline…': null, 'Themes…': null,
-  'Check accessibility': null, 'Replace fonts…': null,
+  // slides' File menu since #1387, one reason each.
+  // KNOWN GAP: spaces has page templates (Templates…, on the page list and in
+  // the palette) but no gallery of ready-made spaces to start from
+  'New from template…': null,
+  // slides only: it turns headings into slides. In a space the outline IS the
+  // pages; pasted or imported Markdown becomes blocks and pages (Import…)
+  'Slides from outline…': null,
+  // in spaces, but not in this menu: a space's look is the design panel's
+  'Themes…': null,
+  // KNOWN GAP: spaces has no accessibility checker (missing alt text, heading
+  // order, contrast), and its documents would need one just as much
+  'Check accessibility': null,
+  // slides only: a deck sets a font per element, so swapping one is a sweep.
+  // A space sets its fonts once, in the design panel
+  'Replace fonts…': null,
 }
 const unmapped = slidesSave.filter((l) => !(l in EQUIV))
 ok(slidesSave.length >= 9 && unmapped.length === 0, `every row of slides' Save menu has an entry in the equivalence table (${slidesSave.length} rows; new: ${unmapped.join(', ') || 'none'})`)
