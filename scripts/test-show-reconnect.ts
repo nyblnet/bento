@@ -13,6 +13,7 @@
 // presenter is told; a show ended meanwhile stays ended, and says so on coming back.
 import { Client, RoomSocket, relayOf, settle, sharedDoc, textEl, until, watch } from './lib/live-room.ts'
 const { mintInvite, mintRoomKey } = await import('../kernel/src/sync/online.ts') as any
+const { SYNC_V } = await import('../kernel/src/sync/crdt.ts') as any
 const { projectDoc, projectOp } = await import('../slides/src/audience.ts') as any
 
 let checks = 0, failures = 0
@@ -111,6 +112,14 @@ console.log('\nended while away')
 {
   const r = await show(); await r.cut(); await r.c.session.endShow(); await r.back()
   ok(said() === 'end' && !await r.held() && r.closed() === '4001' && r.c.session.show === null, `it does not come back, and the audience is told as soon as it can be (${said()}; ${r.closed()})`)
+  r.leave()
+}
+{
+  const r = await show(), s = r.c.session, { collab } = r.c.doc; collab.on = true; delete collab.shared
+  await r.cut(); const stopped = new Promise((done) => s.onShow((e: any) => { if (e.t === 'stopped') done(true) }))
+  s.onTabFrame({ t: 'sharing', pv: SYNC_V, a: 'tab2', room: collab.room, on: false, at: Date.now() })
+  const told = await Promise.race([stopped, settle(500)]); await r.back()
+  ok(told && s.show === null && collab.on === false && !said().includes('live') && !await r.held(), `nor when sharing was stopped in another tab meanwhile (${said()})`)
   r.leave()
 }
 {

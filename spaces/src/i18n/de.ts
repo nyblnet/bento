@@ -947,6 +947,8 @@ export const de: Catalog = {
   "Stop sharing": "Freigabe beenden",
   "Stop widening every page": "Nicht mehr alle Seiten verbreitern",
   "Stopped sharing": "Teilen beendet",
+  "Sharing was stopped in another tab of this file": "Das Teilen wurde in einem anderen Tab dieser Datei beendet",
+  "Sharing was started in another tab of this file": "Das Teilen wurde in einem anderen Tab dieser Datei gestartet",
   "Strikethrough": "Durchgestrichen",
   "Strikethrough — ⇧⌘S": "Durchgestrichen — ⇧⌘S",
   "Table": "Tabelle",

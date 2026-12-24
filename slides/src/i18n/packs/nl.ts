@@ -870,6 +870,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Uitzending geweigerd in offlinemodus",
   "Broadcast ended": "Uitzending beëindigd",
   "Broadcast failed": "Uitzending mislukt",
+  "Sharing was stopped in another tab of this file": "Delen is gestopt in een ander tabblad van dit bestand",
+  "Sharing was started in another tab of this file": "Delen is gestart in een ander tabblad van dit bestand",
   "Connecting — press the button again to cancel": "Verbinden… Druk nogmaals op de knop om te annuleren",
   "The broadcast did not start: no connection. Try again.": "De uitzending is niet gestart: geen verbinding. Probeer het opnieuw.",
   "Connection lost: the audience is not receiving. Trying again…": "Verbinding verbroken: het publiek ontvangt niets. Opnieuw proberen…",

@@ -746,6 +746,8 @@ export const zhHans: Catalog = {
   "Broadcast refused in offline mode": "离线模式下无法广播",
   "Broadcast ended": "广播已结束",
   "Broadcast failed": "广播失败",
+  "Sharing was stopped in another tab of this file": "已在此文件的另一个标签页中停止共享",
+  "Sharing was started in another tab of this file": "已在此文件的另一个标签页中开始共享",
   "Connecting — press the button again to cancel": "正在连接… 再次按下按钮可取消",
   "The broadcast did not start: no connection. Try again.": "广播未开始：没有连接。请重试。",
   "Connection lost: the audience is not receiving. Trying again…": "连接已断开：观众收不到内容。正在重试…",

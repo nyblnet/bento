@@ -894,6 +894,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Oflaýn tertipde ýaýlym ret edildi",
   "Broadcast ended": "Ýaýlym tamamlandy",
   "Broadcast failed": "Ýaýlym şowsuz boldy",
+  "Sharing was stopped in another tab of this file": "Paýlaşma bu faýlyň başga bir goýmasynda duruzyldy",
+  "Sharing was started in another tab of this file": "Paýlaşma bu faýlyň başga bir goýmasynda başladyldy",
   "Connecting — press the button again to cancel": "Baglanýar… Ýatyrmak üçin düwmä ýene basyň",
   "The broadcast did not start: no connection. Try again.": "Ýaýlym başlamady: baglanyşyk ýok. Gaýtadan synanyşyň.",
   "Connection lost: the audience is not receiving. Trying again…": "Baglanyşyk kesildi: tomaşaçylara hiç zat barmaýar. Gaýtadan synanyşylýar…",

@@ -879,6 +879,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Lähetys estetty offline-tilassa",
   "Broadcast ended": "Lähetys päättyi",
   "Broadcast failed": "Lähetys epäonnistui",
+  "Sharing was stopped in another tab of this file": "Jakaminen lopetettiin tämän tiedoston toisessa välilehdessä",
+  "Sharing was started in another tab of this file": "Jakaminen aloitettiin tämän tiedoston toisessa välilehdessä",
   "Connecting — press the button again to cancel": "Yhdistetään… Peruuta painamalla painiketta uudelleen",
   "The broadcast did not start: no connection. Try again.": "Lähetys ei alkanut: ei yhteyttä. Yritä uudelleen.",
   "Connection lost: the audience is not receiving. Trying again…": "Yhteys katkesi: yleisö ei saa mitään. Yritetään uudelleen…",

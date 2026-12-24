@@ -876,6 +876,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "ปฏิเสธการถ่ายทอดในโหมดออฟไลน์",
   "Broadcast ended": "การถ่ายทอดสิ้นสุดแล้ว",
   "Broadcast failed": "การถ่ายทอดล้มเหลว",
+  "Sharing was stopped in another tab of this file": "หยุดการแชร์แล้วในแท็บอื่นของไฟล์นี้",
+  "Sharing was started in another tab of this file": "เริ่มการแชร์แล้วในแท็บอื่นของไฟล์นี้",
   "Connecting — press the button again to cancel": "กำลังเชื่อมต่อ… กดปุ่มอีกครั้งเพื่อยกเลิก",
   "The broadcast did not start: no connection. Try again.": "การถ่ายทอดไม่ได้เริ่ม: ไม่มีการเชื่อมต่อ ลองอีกครั้ง",
   "Connection lost: the audience is not receiving. Trying again…": "การเชื่อมต่อขาดหาย: ผู้ชมไม่ได้รับข้อมูล กำลังลองอีกครั้ง…",

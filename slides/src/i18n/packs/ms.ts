@@ -875,6 +875,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Siaran ditolak dalam mod luar talian",
   "Broadcast ended": "Siaran tamat",
   "Broadcast failed": "Siaran gagal",
+  "Sharing was stopped in another tab of this file": "Perkongsian dihentikan dalam tab lain bagi fail ini",
+  "Sharing was started in another tab of this file": "Perkongsian dimulakan dalam tab lain bagi fail ini",
   "Connecting — press the button again to cancel": "Menyambung… Tekan butang sekali lagi untuk membatalkan",
   "The broadcast did not start: no connection. Try again.": "Siaran tidak bermula: tiada sambungan. Cuba lagi.",
   "Connection lost: the audience is not receiving. Trying again…": "Sambungan terputus: penonton tidak menerima apa-apa. Mencuba lagi…",

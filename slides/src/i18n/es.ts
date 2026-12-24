@@ -746,6 +746,8 @@ export const es: Catalog = {
   "Broadcast refused in offline mode": "Transmisión rechazada en modo sin conexión",
   "Broadcast ended": "Transmisión finalizada",
   "Broadcast failed": "Transmisión fallida",
+  "Sharing was stopped in another tab of this file": "Se dejó de compartir en otra pestaña de este archivo",
+  "Sharing was started in another tab of this file": "Se empezó a compartir en otra pestaña de este archivo",
   "Connecting — press the button again to cancel": "Conectando… Pulse el botón de nuevo para cancelar",
   "The broadcast did not start: no connection. Try again.": "La transmisión no se inició: no hay conexión. Inténtelo de nuevo.",
   "Connection lost: the audience is not receiving. Trying again…": "Conexión perdida: el público no recibe nada. Reintentando…",

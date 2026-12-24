@@ -1127,6 +1127,10 @@ export class Editor {
     // the permanent codes their change stays in this copy and reaches nobody,
     // which they must be told rather than left to discover.
     session.onNotice((n) => this.notice(syncNoticeText(n)))
+    session.onSharing((on) => {
+      this.collab?.switched()
+      this.notice(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'))
+    })
     this.collab.tryJoin()
     // a document REPLACED under us (Replace-from-JSON, a restored version) may
     // be a different document with different credentials

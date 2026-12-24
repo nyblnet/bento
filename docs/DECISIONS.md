@@ -23112,3 +23112,29 @@ reconnected and never sent one, so a short drop ended the show for good while th
 
 No relay or format change; `view` is an addition inside the sealed frame. Guarded by `scripts/test-show-edits.ts`, `scripts/test-show-handback.ts`, `scripts/test-show-reconnect.ts` and
 `scripts/test-slides-show-reconnect-browser.mjs`.
+
+## 2026-12-24 — kernel: starting or stopping sharing holds in every open tab of the document
+
+"Stop sharing" told no other tab: they stayed live, and saved the file switched on. After a stop, starting again reached none
+of them. This replaces "Tabs of one browser follow each other" (2026-12-22), which knew only the first start.
+
+- **The newest choice a person makes wins in every tab of the browser, a stop on a tie.** It goes over the BroadcastChannel as
+  `sharing`: on or off, when, and the room, never a key. One browser has one clock, so nothing is stored in the file; what is
+  pressed now counts as newer than all before it, also when that clock was set back.
+- **A `hello` is answered with the choice and its own time,** so a tab opened later follows, and no answer undoes a later stop.
+  A tab that is live only because its file is has made no choice: as before, it switches on only a file nobody has shared.
+- **Not over the relay.** A collaborator can switch nobody's sharing on or off.
+- **A share action under way tells nobody until it is settled** (`sharingOpen`, `settleShare`), not even a tab opened meanwhile.
+  One that is cancelled puts back what was, or does as another tab chose meanwhile. A file saved while its dialog is up is
+  still switched on, since the document is: that needs each app to go live only once the copy exists.
+- **A file loaded over an open document has its own switch, and the choice still holds** (`newCollab`). **A view-only copy**
+  follows, and speaks for nobody.
+- **A tab that is presenting ends its show**, for the audience too. **Reset access** stops the other tabs, which hold the old
+  keys; the new ones are not sent to them, so the tab where it was pressed is the one to save.
+- **`collab.on` is the one switch.** An app keeps no flag beside it, and follows with `session.onSharing`. The known limit in bento/talk's
+  entry above is gone. `stopSharing` is for a person's Stop and tells the other tabs; code that
+  only follows the switch uses `switchOff`, which does not.
+- **Versions up to slides 1.3.2 ignore the message**: such a tab stays live, and can save the file switched on. It cannot undo a
+  stop in a newer tab. **With no tab left open** after a stop that was not saved, the file goes live as it says. bento/dash has its own copy of the session and does not follow yet.
+
+Guarded by `scripts/test-sharing-tabs.ts` and `scripts/test-sharing-tabs-browser.mjs`.

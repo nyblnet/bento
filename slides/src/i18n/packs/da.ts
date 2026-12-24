@@ -874,6 +874,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Udsendelse afvist i offline-tilstand",
   "Broadcast ended": "Udsendelsen er slut",
   "Broadcast failed": "Udsendelsen mislykkedes",
+  "Sharing was stopped in another tab of this file": "Delingen blev stoppet i en anden fane af denne fil",
+  "Sharing was started in another tab of this file": "Delingen blev startet i en anden fane af denne fil",
   "Connecting — press the button again to cancel": "Opretter forbindelse … Tryk på knappen igen for at annullere",
   "The broadcast did not start: no connection. Try again.": "Udsendelsen startede ikke: ingen forbindelse. Prøv igen.",
   "Connection lost: the audience is not receiving. Trying again…": "Forbindelsen blev afbrudt: publikum modtager intet. Prøver igen …",

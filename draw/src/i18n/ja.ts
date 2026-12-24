@@ -236,6 +236,8 @@ export const ja: Catalog = {
   "Stop sharing": "共有を停止",
   "This copy goes offline. The others carry on.": "このコピーはオフラインになります。ほかの人はそのまま続けられます。",
   "Stopped sharing": "共有を停止しました",
+  "Sharing was stopped in another tab of this file": "このファイルの別のタブで共有が停止されました",
+  "Sharing was started in another tab of this file": "このファイルの別のタブで共有が開始されました",
   "Share this drawing": "この図面を共有",
   "What they do": "行動",
   "A team as a tree: who leads, and who reports to whom.": "チームをツリーで：誰が率い、誰が誰に報告するか。",

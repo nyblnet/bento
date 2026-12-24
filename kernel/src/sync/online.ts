@@ -1409,25 +1409,33 @@ export async function startSharing(session: SyncSession, store: Store): Promise<
     const creds = await mintCollab()
     markShared(store, () => { store.doc.collab = creds })
   }
+  // until a person's choice is told (tellTabs) or the action settled (settleShare)
+  if (!sharingOn(store)) session.sharingOpen = true
+  switchOn(store)
+  return joinFromDoc(session, store)
+}
+
+/** The document's switch alone: no connection, and no other tab is told. */
+export function switchOn(store: Store) {
   markShared(store, () => {
     store.doc.collab!.on = true
     delete store.doc.collab!.shared
   })
-  return joinFromDoc(session, store)
 }
 
-/** How a document stands before a share action, for settleShare. */
-export const shareState = (store: Store) => ({ on: store.doc.collab?.on, shared: store.doc.collab?.shared })
+/** How a document stands before a share action, and when that began, for settleShare. */
+export const shareState = (store: Store) => ({ on: store.doc.collab?.on, shared: store.doc.collab?.shared, at: Date.now() })
 
 /**
  * A share action is over. It switched the document on before it wrote the copy, so
  * that the copy connects. If no copy was written (the file dialog was cancelled, or
- * the write failed), a document that was off goes back to that.
+ * the write failed), a document that was off goes back to that. What a person chose in
+ * another tab meanwhile comes before either.
  */
 export function settleShare(session: SyncSession, store: Store, before: ReturnType<typeof shareState>, written: boolean) {
-  if (written) { session.tellTabs(); return }
-  if (before.on !== false) return
-  stopSharing(session, store)
+  if (written && (session.sharingOpen || sharingOn(store))) { session.chose(true, before.at); return }
+  if (session.cancelled(before.at) || before.on !== false) return
+  switchOff(session, store)
   if (before.shared === false && store.doc.collab) markShared(store, () => { store.doc.collab!.shared = false })
 }
 
@@ -1443,9 +1451,16 @@ export function disconnectOnline(session: SyncSession) {
   }
 }
 
-/** flip sharing off and disconnect. Credentials stay — copies saved during
- * the session can rejoin if sharing is turned back on. */
+/** A person stops sharing: off, disconnected, and so are this browser's other tabs of
+ * the document. Credentials stay — copies saved during the session can rejoin if
+ * sharing is turned back on. */
 export function stopSharing(session: SyncSession, store: Store) {
+  switchOff(session, store)
+  session.chose(false)
+}
+
+/** Off and disconnected in this tab, without telling the others. */
+export function switchOff(session: SyncSession, store: Store) {
   if (active) {
     session.removeTransport(active)
     active = null
@@ -1464,6 +1479,7 @@ export async function rotateKeys(session: SyncSession, store: Store) {
   // New keys do not change whether this file joins: a live one goes on in the new
   // room; one that is off stays off, and nobody has a copy for the new room yet.
   const on = store.doc.collab ? store.doc.collab.on !== false : false
+  // Other tabs hold the old keys: they stop. The new ones are not sent to them.
   stopSharing(session, store)
   const fresh = await mintCollab()
   fresh.on = on

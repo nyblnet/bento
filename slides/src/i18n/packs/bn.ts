@@ -885,6 +885,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "অফলাইন মোডে সম্প্রচার প্রত্যাখ্যাত",
   "Broadcast ended": "সম্প্রচার শেষ",
   "Broadcast failed": "সম্প্রচার ব্যর্থ",
+  "Sharing was stopped in another tab of this file": "এই ফাইলের অন্য একটি ট্যাবে শেয়ার করা বন্ধ করা হয়েছে",
+  "Sharing was started in another tab of this file": "এই ফাইলের অন্য একটি ট্যাবে শেয়ার করা শুরু হয়েছে",
   "Connecting — press the button again to cancel": "সংযোগ হচ্ছে… বাতিল করতে বোতামটি আবার চাপুন",
   "The broadcast did not start: no connection. Try again.": "সম্প্রচার শুরু হয়নি: সংযোগ নেই। আবার চেষ্টা করুন।",
   "Connection lost: the audience is not receiving. Trying again…": "সংযোগ বিচ্ছিন্ন: দর্শকেরা কিছু পাচ্ছেন না। আবার চেষ্টা করা হচ্ছে…",

@@ -565,6 +565,12 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-share-opt-in.ts
 
+    - name: starting and stopping sharing, in every open tab
+      # Stop sharing told no other tab: they stayed live, and saved the file switched
+      # on. The newest choice made in any tab holds in all of them, a stop on a tie.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-sharing-tabs.ts
+
     - name: Room snapshot carries no capability fields
       # Every snapshot path (relay upload, fork broadcast, re-snap, flush-time
       # fork snap) builds from one helper that strips the never-synced fields.

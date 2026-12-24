@@ -746,6 +746,8 @@ export const ja: Catalog = {
   "Broadcast refused in offline mode": "オフラインモードでは配信できません",
   "Broadcast ended": "配信が終了しました",
   "Broadcast failed": "配信に失敗しました",
+  "Sharing was stopped in another tab of this file": "このファイルの別のタブで共有が停止されました",
+  "Sharing was started in another tab of this file": "このファイルの別のタブで共有が開始されました",
   "Connecting — press the button again to cancel": "接続中… もう一度ボタンを押すとキャンセルします",
   "The broadcast did not start: no connection. Try again.": "配信を開始できませんでした。接続がありません。もう一度お試しください。",
   "Connection lost: the audience is not receiving. Trying again…": "接続が切れました。視聴者には届いていません。再試行しています…",

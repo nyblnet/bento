@@ -323,6 +323,8 @@ export const pt: Catalog = {
   "Start this paragraph on a new page.": "Iniciar este parágrafo em uma nova página.",
   "Stop": "Parar",
   "Stop sharing": "Parar de compartilhar",
+  "Sharing was stopped in another tab of this file": "O compartilhamento foi encerrado em outra aba deste arquivo",
+  "Sharing was started in another tab of this file": "O compartilhamento foi iniciado em outra aba deste arquivo",
   "Stopped after {n} of {all} document(s)": "Parado após {n} de {all} documento(s)",
   "Stored only in this browser, never in the file or online.": "Armazenado apenas neste navegador, nunca no arquivo nem online.",
   "Strikethrough": "Tachado",

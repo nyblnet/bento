@@ -891,6 +891,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Tinanggihan ang broadcast sa offline mode",
   "Broadcast ended": "Natapos ang broadcast",
   "Broadcast failed": "Nabigo ang broadcast",
+  "Sharing was stopped in another tab of this file": "Itinigil ang pagbabahagi sa ibang tab ng file na ito",
+  "Sharing was started in another tab of this file": "Sinimulan ang pagbabahagi sa ibang tab ng file na ito",
   "Connecting — press the button again to cancel": "Kumokonekta… Pindutin muli ang button para kanselahin",
   "The broadcast did not start: no connection. Try again.": "Hindi nagsimula ang broadcast: walang koneksyon. Subukang muli.",
   "Connection lost: the audience is not receiving. Trying again…": "Nawala ang koneksyon: walang natatanggap ang mga manonood. Sinusubukang muli…",

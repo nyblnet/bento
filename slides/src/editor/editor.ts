@@ -319,6 +319,11 @@ export class Editor {
     // arrival and departure (presencetoasts.ts: a departure must last, a
     // return within minutes is a flap of a throttled tab, not a join), and
     // not at all in a crowded room, where the per-peer toasts would storm
+    session.onSharing((on) => {
+      this.wireOnlineStatus()
+      this.renderSharePanel()
+      if (!this.presenting) this.toast(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'))
+    })
     const toasts = new PresenceToasts({
       toast: (kind, name) => this.toast(kind === 'joined' ? t('{name} joined', { name }) : t('{name} left', { name })),
     }, session.peers())
