@@ -875,8 +875,8 @@ export class SyncEngine {
    */
   /**
    * What changed between two views of the document, as edits for a reader of it (a live
-   * show's audience). NEVER for a room: they are nobody's, all at clock 0, and the later
-   * `mark` wins. Text goes whole, and places are this room's own order keys, for every
+   * show's audience). NEVER for a room: they are nobody's, and all at clock 0. The reader
+   * puts a mark of its own on each batch, and the later one wins. Text goes whole, and places are this room's own order keys, for every
    * node of a list that changed: the reader's may be from another day.
    */
   editsFor(before: BentoDoc, after: BentoDoc, mark: string): Op[] {

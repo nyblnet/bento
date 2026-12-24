@@ -74,14 +74,15 @@ async function show() {
 
 console.log('\nlost and back')
 {
-  const r = await show(); await r.cut()
+  const r = await show(); r.c.edit((d: any) => { d.assets = { pic: 'data:,x' } }); r.c.session.flush(); await until(() => r.a.doc.assets?.pic, 1000); await r.cut()
+  r.c.edit((d: any) => { delete d.assets.pic })
   const told = r.events.join(' '); log = []
   r.edit('typed while away'); r.c.session.show?.nav({ id: 's2', i: 2 }); r.c.session.show?.black({ on: true }); r.c.session.showCheckpoint(); await settle(40)
   const away = said()
   await r.back()
   ok(told === 'lost' && r.events.join(' ') === 'lost back', `the presenter is told, both times (${r.events.join(', ') || 'nothing'})`)
   ok(away === 'nothing' && said() === 'live audsnap edit nav black' && await r.live(), `the show goes on: ${said()}`)
-  ok(see(r.a.doc) === see(r.c.doc) && r.verb('nav')?.id === 's2' && r.verb('black')?.on === true, 'the audience has the deck, the slide and the black screen as they are now')
+  ok(see(r.a.doc) === see(r.c.doc) && !r.a.doc.assets?.pic && r.verb('nav')?.id === 's2' && r.verb('black')?.on === true, 'the audience has the deck, the slide and the black screen as they are now')
   r.edit('and after'); await settle(80)
   ok(see(r.a.doc) === see(r.c.doc), 'and the edits that follow')
   r.leave()

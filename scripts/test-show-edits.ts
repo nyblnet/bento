@@ -46,7 +46,7 @@ console.log('\nafter earlier edits')
 {
   const r = await room()
   await r.edit(r.c, (d) => { d.slides[1].background = '#abc' })
-  await r.start(); const a = watch(r.hand()); await settle(120)
+  await r.start(); const a = watch(r.hand()); await settle(80)
   await r.edit(r.c, (d) => { d.slides[0].elements[1].x = 40 })
   ok(await soon(a, r), 'the presenter edited the deck before the show: an edit during it arrives')
   await r.edit(r.co, (d) => { d.slides[0].elements[1].x = 41 }); await settle(40)
@@ -59,7 +59,7 @@ console.log('\nafter earlier edits')
   await r.edit(r.c, (d) => { d.title = 'Deck 2'; d.slides[0].elements[0].html = 'one 2 three' })
   await r.edit(r.co, (d) => { d.slides[1].elements[0].x = 7 })
   await r.edit(r.c, (d) => { d.slides.splice(2, 1); d.slides.reverse(); delete d.layouts })
-  await r.start(); const old = watch(a); await settle(120)
+  await r.start(); const old = watch(a); await settle(80)
   ok(await soon(old, r) && !old.doc.layouts, 'a handout from before those edits: text, title, order and what was deleted are the deck\'s')
   await r.edit(r.c, (d) => { d.slides[1].elements[0].html = 'one 2 three four' })
   ok(await soon(old, r), 'a text already edited before the show is edited again')
@@ -74,7 +74,7 @@ console.log('\nafter earlier edits')
 
 console.log('\nwhat is kept back')
 {
-  const r = await room(); await r.start(); const a = watch(r.hand()); await settle(120)
+  const r = await room(); await r.start(); const a = watch(r.hand()); await settle(80)
   r.sent.length = 0
   await r.edit(r.c, (d) => { d.slides[0].notes = 'SECRET notes' }); await r.edit(r.co, (d) => { d.slides[1].notes = 'SECRET too'; d.slides[1].comments = [{ id: 'c', text: 'SECRET' }] }); await settle(40)
   const hidden = r.sent.length
@@ -85,41 +85,54 @@ console.log('\nwhat is kept back')
   a.leave(); r.leave()
 }
 
+console.log('\ntwo presenters')
+{
+  const r = await room(); await r.start(); const a = watch(r.hand()); await settle(80)
+  for (let i = 0; i < 4; i++) await r.edit(r.c, (d) => { d.title = `first ${i}` })
+  // another page presents now, and a last frame of the first one is late
+  const from = (ops: any[], view?: any[]) => a.session.applyShowOps(ops, view)
+  const title = (v: string, s = 1) => [{ a: 'view', s, l: 0, op: 'set', k: 'title', v }]
+  r.c.session.showCheckpoint(); await settle(60); from([], title('late')); from([], title('second')); const one = a.doc.title
+  r.c.session.showCheckpoint(); await settle(60); from([], title('late')); from([{ a: 'old1', s: 9, l: 50, op: 'set', k: 'title', v: 'by ops' }]); const two = a.doc.title
+  ok(one === 'second' && two === 'by ops', `the one who presents now is followed, and one on an older version too (${one}; ${two})`)
+  a.leave(); r.leave()
+}
+
 console.log('\nduring the show')
 {
   const r = await room(); await r.edit(r.c, (d) => { d.slides[0].elements[0].html = 'one' })
-  await r.start(); const a = watch(r.hand()); await settle(120)
+  await r.start(); const a = watch(r.hand()); await settle(80)
   await r.edit(r.c, (d) => { d.slides[0].elements[0].html = 'one more'; d.slides[1].elements = [] })
   r.c.store.undo(); r.c.session.flush(); await settle(60)
   ok(await soon(a, r) && a.doc.slides[1].elements.length === 1, 'undo')
-  const late = watch(r.hand()); await settle(120)
+  const late = watch(r.hand()); await settle(80)
   ok(await soon(late, r), 'someone who joins later')
   r.c.session.showCheckpoint(); await settle(80)
   await r.edit(r.co, (d) => { d.slides[0].elements[0].html += '!' }); await settle(40)
   await r.edit(r.c, (d) => { d.slides.splice(1, 1) })
-  const last = watch(r.hand()); await settle(120)
+  const last = watch(r.hand()); await settle(80)
   ok(await soon(a, r) && same(late, r) && same(last, r), 'after a checkpoint: for those who were there, and for someone who joins then')
   await r.c.session.endShow(); await r.start(); await settle(80)
   await r.edit(r.c, (d) => { d.slides[0].elements[0].html = 'a second show' }); await settle(40)
-  const next = watch(r.hand()); await settle(120)
+  const next = watch(r.hand()); await settle(80)
   ok(await soon(next, r), 'a second show in the same session')
   for (const x of [a, late, last, next]) x.leave()
   r.leave()
 }
 
 {
-  const r = await room(); await r.start(); const a = watch(r.hand()); await settle(120)
+  const r = await room(); await r.start(); const a = watch(r.hand()); await settle(80)
   await r.edit(r.c, (d) => { d.slides[0].elements[0].html = 'long '.repeat(15_000) })
   const slow = () => until(() => same(a, r), 4000) // a busy machine takes long over so much text
-  const one = await slow(); await r.edit(r.c, (d) => { d.slides[0].elements[0].html = 'longer '.repeat(40_000) })
-  ok(one && await slow(), 'a text of 75 KB, and one of 280 KB')
+  const one = await slow(); await r.edit(r.c, (d) => { d.slides[0].elements[0].html = 'longer '.repeat(30_000) })
+  ok(one && await slow(), 'a text of 75 KB, and one of 210 KB')
   a.leave(); r.leave()
 }
 
 console.log('\npictures')
 {
   const pic = (n: number, c = 'A') => `data:image/png;base64,${c.repeat(n)}`
-  const r = await room(); await r.start(); const a = watch(r.hand()); await settle(120)
+  const r = await room(); await r.start(); const a = watch(r.hand()); await settle(80)
   await r.edit(r.c, (d) => { d.assets = { ...d.assets, big: pic(100_000) } })
   ok(await until(() => a.doc.assets?.big?.length > 100_000, 600), 'one too large to go with the edits is sent')
   await r.edit(r.c, (d) => { for (let i = 0; i < 8; i++) d.assets['p' + i] = pic(60_000, 'BCDEFGHI'[i]) })

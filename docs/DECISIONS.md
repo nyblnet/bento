@@ -23064,10 +23064,13 @@ so a copy kept its own version of every slide it already had: an older handout n
   taken back. Stamped with the time, the show blanked that editor's notes and made it deaf to later edits. At clock 0, under
   marks that lose to every edit, it still blanked a slide the room has no stamp for, and the marks in a file made other copies
   refuse its offline work. Only a person's real edits are safe there.
-- **The snapshot is a plain adopt, as before,** so sending it again (a checkpoint, a reconnect) tells an old copy nothing new.
+- **The snapshot is a plain adopt, as before,** so sending it again (a large picture, a reconnect) tells an old copy nothing new.
+  The relay drops the edits it kept when it gets one, so the show's `ops` so far follow it, up to 150 KB.
+- **`ops` tells what it always did:** the ids of who edited, and by gaps in their numbers that something was left out. `view` does
+  not, but both are in the frame.
 - **An audience copy takes a snapshot as the deck, whatever it held** (`takeSnapshot`), numbers what it is sent itself, and
-  takes frames in turn. It has no edits of its own to lose, and no local channel, so it hands nothing on. The first batch after
-  a snapshot says whether the presenter sends `view`; the two are never mixed.
+  takes frames in turn. It has no edits of its own to lose, and no local channel, and its file keeps no sync state, so it hands
+  nothing on. A batch without a `view` means a presenter who sends none; the two are never mixed.
 - **What the edits cannot carry goes as a new snapshot:** a picture over 64 KB (the differ leaves it to the room's blob store,
   which the audience has no key to), a batch over 150 KB (`view` and `ops` together), and anything once the relay says `show-full`. A deck past one frame
   is sent without the pictures that do not fit, first those sent before; a viewer lacks one only if its handout does.

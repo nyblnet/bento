@@ -391,7 +391,8 @@ const OFFLOAD_READY_WAIT_MS = 10_000
  *  one new attempt, and 15 s for it to connect, replay the room and be proven. The
  *  presenter sees that it is connecting, and can cancel. */
 const SHOW_READY_WAIT_MS = 45_000
-/** A batch of a show's edits larger than this goes as a snapshot instead. */
+const byteLength = (x: unknown) => new TextEncoder().encode(JSON.stringify(x)).length
+/** A batch of a show's edits of more bytes than this goes as a snapshot instead. */
 const SHOW_EDIT_MAX = 150_000
 /** A presenter back after longer than this does not go live again unasked: a computer
  *  that slept through the talk would take the audience from whoever presents now. */
@@ -1420,9 +1421,10 @@ export class SyncSession {
 
   /** the projected document as the audience was last sent it */
   private showSent: SyncDoc | null = null
-  private showMark = 0
-  /** room edits an audience up to slides 1.3.2 is still to be sent */
-  private showMissed: Op[] = []
+  /** the room's edits of this show as `ops` sent them, for as long as the relay would
+   *  have kept them: each snapshot makes it drop what it has */
+  private showOps: Op[] = []
+  private showOpsSize = 0
   /** the connection is away: the audience gets nothing until it has the deck again */
   private showAway = false
 
@@ -1434,7 +1436,20 @@ export class SyncSession {
     this.showSent = doc
     this.showAway = false
     const state = JSON.parse(JSON.stringify(engine.toJSON())) as SyncStateJSON
-    return tr?.sendAudSnap?.(this.showFit(doc, state, was ?? undefined), state)
+    const sent = tr?.sendAudSnap?.(this.showFit(doc, state, was ?? undefined), state)
+    // a snapshot does not say which pictures are gone: some may only have been left out
+    const gone = Object.keys(was?.assets ?? {}).filter((k) => !(k in (doc.assets ?? {})))
+      .map((k, i) => ({ a: 'view', s: i + 1, l: 0, op: 'set', k: `assets.${k}` }) as unknown as Op)
+    if (this.showOps.length || gone.length) void tr?.sendAud?.(this.showOps.slice(), gone)
+    return sent
+  }
+
+  private keepShowOps(ops: Op[]) {
+    this.showOps.push(...ops)
+    this.showOpsSize += ops.length ? byteLength(ops) : 0
+    // past what the relay keeps: an audience copy up to 1.3.2 that joins later has a gap
+    // from here on, as it always had after the relay asked for a snapshot
+    if (this.showOpsSize > SHOW_EDIT_MAX) this.showOps = []
   }
 
   /** `doc` without the pictures that no longer fit in one frame, which the relay would
@@ -1537,8 +1552,6 @@ export class SyncSession {
       if (ended()) return
       const { nav, black } = this.showNow
       if (live !== false && await this.sendShowSnap(tr, cfg) !== false && !ended() && drops === this.showDrops) {
-        const missed = this.showMissed.splice(0)
-        if (missed.length && JSON.stringify(missed).length <= SHOW_EDIT_MAX) void tr.sendAud?.(missed, [])
         if (this.showNow.nav === nav && nav !== undefined) void tr.sendVerb?.('nav', nav)
         if (this.showNow.black === black && black !== undefined) void tr.sendVerb?.('black', black)
         this.emitShow({ t: 'link', on: true, away: Date.now() - since })
@@ -1560,7 +1573,8 @@ export class SyncSession {
     this.show = null
     this.showCfg = null
     this.showSent = null
-    this.showMissed = []
+    this.showOps = []
+    this.showOpsSize = 0
     const cancel = this.cancelStart
     this.cancelStart = null
     cancel?.()
@@ -1573,7 +1587,7 @@ export class SyncSession {
    *  start, nothing more does. */
   async endShow(): Promise<void> {
     const tr = this.showTransport(), on = !!this.show
-    if (on) { this.show = this.showCfg = this.showSent = this.cancelStart = null; this.showMissed = [] }
+    if (on) { this.show = this.showCfg = this.showSent = this.cancelStart = null; this.showOps = []; this.showOpsSize = 0 }
     else this.dropShow()
     this.showEnding = Promise.resolve(tr?.sendVerb?.('end'))
     await this.showEnding
@@ -1598,7 +1612,8 @@ export class SyncSession {
     const cfg = this.showCfg, was = this.showSent
     if (!cfg || !was) return
     const old = ops.flatMap((op) => cfg.projectOp(op) ?? [])
-    if (this.showAway) { this.showMissed.push(...old); return }
+    this.keepShowOps(old)
+    if (this.showAway) return
     // the differ leaves such a picture to the room's blob store, which the audience has
     // no key to: only a snapshot has room for it
     const big = Object.entries(this.store.doc.assets ?? {}).some(([k, v]) => typeof v === 'string' && v.length > BLOB_INLINE_MAX && v !== was.assets?.[k])
@@ -1606,13 +1621,13 @@ export class SyncSession {
     let view: Op[] | null = null
     if (!big) try {
       const { doc } = cfg.snapshot()
-      view = this.state.editsFor(was as never, doc as never, (++this.showMark).toString(36).padStart(9, '0'))
+      view = this.state.editsFor(was as never, doc as never, 'view')
       // the relay keeps 256 KB, sealed, for those who join later: both count
-      if (JSON.stringify([view, old]).length > SHOW_EDIT_MAX) view = null
+      if (byteLength([view, old]) > SHOW_EDIT_MAX) view = null
       else this.showSent = doc
     } catch (err) { console.error('[bento-sync] show edit failed, sending the whole deck', err) }
     if (old.length || view?.length) void this.showTransport()?.sendAud?.(old, view ?? [])
-    if (!view) this.showCheckpoint()
+    if (!view) this.showSnapshot()
   }
 
   /** The relay asked us to checkpoint (soft cap) or refused an aud op
@@ -1621,6 +1636,12 @@ export class SyncSession {
    *  resending. The session does this itself (it holds snapshot()); the event
    *  is for the app's awareness. */
   showCheckpoint(): void {
+    this.showOps = []
+    this.showOpsSize = 0
+    this.showSnapshot()
+  }
+
+  private showSnapshot(): void {
     if (!this.showCfg || !this.showSent || this.showAway) return
     void this.sendShowSnap(this.showTransport(), this.showCfg)
     this.emitShow({ t: 'checkpoint' })
@@ -1630,13 +1651,19 @@ export class SyncSession {
   showClosed(code: number): void { this.emitShow({ t: 'closed', code }) }
   /** An aud op batch arrived (audience): apply through the reader path. They come in
    *  order, and nobody could send a missing one, so each takes the next number here: the
-   *  room's ops, all that slides up to 1.3.2 sends, have gaps. The first batch after a
-   *  snapshot says which of the two this presenter sends; they are never mixed. */
+   *  room's ops, all that slides up to 1.3.2 sends, have gaps. A `view` batch gets its
+   *  place in the order here too: a second presenter knows nothing of the first one's.
+   *  One batch without a `view` means a presenter who sends none: `ops` it is, until the
+   *  next snapshot. They are never mixed. */
   applyShowOps(ops: Op[], view?: Op[]): void {
-    const at: Record<string, number> = Object.create(null), by = this.showReads ??= view ? 'view' : 'ops'
-    this.applyRemote((by === 'view' ? view ?? [] : ops).filter(isOp).map((op) => ({ ...op, s: at[op.a] = (at[op.a] ?? this.state.vv[op.a] ?? 0) + 1 })))
+    if (!view) this.showByOps = true
+    const at: Record<string, number> = Object.create(null), mark = (++this.showSeen).toString(36).padStart(9, '0')
+    this.applyRemote(this.showByOps
+      ? ops.filter(isOp).map((op) => ({ ...op, s: at[op.a] = (at[op.a] ?? this.state.vv[op.a] ?? 0) + 1 }))
+      : view!.filter(isOp).map((op, i) => ({ ...op, a: mark, s: i + 1 })))
   }
-  private showReads: 'view' | 'ops' | null = null
+  private showByOps = false
+  private showSeen = 0
   /** An aud snapshot arrived (audience). It is the deck, whatever this copy held: the
    *  audience has no edits of its own, and a slide deleted since is not in it. */
   applyShowSnap(doc: SyncDoc, state: SyncStateJSON): void {
@@ -1646,7 +1673,7 @@ export class SyncSession {
     try {
       if (!engine.takeSnapshot(this.store.doc as never, doc as never, state).changed) return
       this.state = engine
-      this.showReads = null
+      this.showByOps = false
       this.afterRemoteChange(true, view)
     } finally { this.applying = false }
   }
@@ -1870,6 +1897,8 @@ export class SyncSession {
    */
   stampInto(doc: SyncDoc) {
     if (!doc.collab) return
+    // an audience copy has no edits to bring back, and what it was sent is for no room
+    if (doc.collab.role === 'audience') { delete doc.collab.sync; return }
     if (doc.collab.on === false && !(doc.collab.shared === false && this.host.stateBeforeSharing)) return
     this.flush()
     doc.collab.sync = copy(this.state.toJSON())
