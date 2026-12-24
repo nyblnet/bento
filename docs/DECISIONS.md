@@ -18894,3 +18894,4393 @@ open. Without one, an older build keeps a heading reference verbatim and shows
 `??` (it finds no caption) — loud, never wrong, healed when reopened here.
 A number+title style and a per-document label word ("Clause", "Article") are
 follow-ups that need a maintainer decision on the format. Owner: type lane.
+## 2026-12-21 — bento/spaces: structured paste, and the clipboard flavour between spaces
+
+- **What a paste makes.** Clipboard html (Google Docs, Word, Notion, GitHub, the web), Markdown and plain text
+  become blocks of types and fields the format already has (`spaces/src/paste.ts`). No new type and no new field,
+  so an older build reads a space somebody pasted into like any other. One paste is one store commit, so one ⌘Z.
+- **Nothing is fetched, and a web picture is a LINK.** The format allows an image block with an `https:` src behind
+  the reader's consent, but a paste does not make one: the picture arrives as a paragraph linking to it. Only a
+  `data:` picture (interned into `assets`, as an inserted image is) or an `asset:` the payload carries becomes an
+  image block. A mailed space must not gain a remote load because someone pasted a web page into it.
+- **The bento flavour is an interchange format, and v1 is permanent.** MIME `application/x-bento-spaces+json`,
+  payload `{ bento: "spaces-blocks", v: 1, from?, blocks, assets?, footnotes? }` (`from` is reserved and NOT
+  written: the docId would be a stable fingerprint on a clipboard every app can read). Every later build keeps
+  reading v1; a payload with another `v` is not read (the paste falls back to html and Markdown, which every copy
+  also carries). The reader REBUILDS each block from a per-type field allowlist (`CARRY` in paste.ts), mints
+  fresh ids, keeps a `parent` only when it names an earlier block of the payload, sanitizes all html, and keeps a
+  source only when it is local. A type outside the allowlist (view, chart, prop, anything newer) arrives as a
+  paragraph of its own `html` fallback. Review comments are never written to the clipboard: it is readable by
+  every app, and a comment is workspace.
+- **Copy out writes three flavours** from the exporters the app already has: text/plain is the page exporter's
+  Markdown (about.ts `markdownContext` is shared, so a copied block and a downloaded page say the same thing),
+  text/html is built with the DOM in an inert document, and the bento flavour above.
+- **Which blocks a copy takes.** Every block is its own contenteditable host, so while EDITING a mouse cannot
+  drag a native selection across blocks (measured: Chrome clamps it to one host); in reading view and a locked
+  space nothing is editable and a drag does cross them. Copy and cut therefore take, in order: the block menu's
+  *Copy*, a selection that does cross blocks (a reading-view drag; one that only touches the edge of a line —
+  a triple-click ends at offset 0 of the next — does not take that line, and what is left of one line is the
+  browser's own copy), then `store.selection`. Block
+  selection (Esc, Shift+arrows, marquee) is separate work; once it sets `store.selection`, ⌘C and ⌘X carry blocks
+  with no change here. A selection inside one block's text is left to the browser.
+
+
+## 2026-12-21 — bento/spaces: four more field types (checkbox, url, email, phone), additive
+
+- **Decision.** `doc.fields[].vt` gains four words: `checkbox`, `url`, `email`, `phone`. They are format and
+  permanent. Their values in a `prop` block are: `checkbox` a JSON **boolean**, with an ABSENT block meaning
+  unchecked (not unset: it sorts, filters and groups as `false`); `url` a string, an `http:`, `https:` or `mailto:`
+  address (a bare host is stored with `https://`); `email` the bare address, no `mailto:`; `phone` the number as
+  typed. The readable `html` is `<Label>: true|false` for a box (frontmatter's words, never a dash) and the value
+  as text for the other three. No other key is added, to the schema or to a value.
+- **Why these shapes.** Each is the shape an older build already handles losslessly. A build that predates them
+  treats an unknown `vt` as text everywhere: it shows `String(value)`, edits through a text box, filters with the
+  text operators, sorts as strings, and its `propHtml` writes `<Label>: <String(value)>`, which is exactly what
+  this build writes, so its `validate()` reports no stale html. Parse and save keep the schema entry and every
+  value byte for byte, and editing other fields there touches nothing. The one thing it can do to a box is write
+  the STRING `"true"`/`"false"` through its text picker. This build reads those strings as the booleans they
+  spell, and `validate()` reports them as info (`checkbox-not-boolean`). A board grouped by a box draws its pages
+  in one "Other" column there. All of this was measured on a build of 2fffc69 in Chromium, and is held in
+  `scripts/test-spaces-field-types.ts` by frozen copies of that build's functions.
+- **"Is checked" is `eq 'true'`, not a new operator.** An older build evaluates `{op:'eq', v:'true'}` against a
+  stored `true` as an exact match and gives the same rows, where a new operator would be skipped as unknown and the
+  view would show everything. `ne 'true'` is "is not checked", and includes pages with no box.
+- **A box's board columns are derived, never stored.** They are `true` / `false` (labels Checked / Unchecked), the
+  words the value already spells, so `filter.is` and a dropped card speak the format's own language. Writing them
+  into `doc.fields` as options would be a second copy of what `true` means.
+- **Links are an allowlist rebuilt at render.** A url opens only if it passes `externalHref` (http, https, mailto)
+  and parses as a URL. An email becomes `mailto:` only after validation, and a phone becomes `tel:` plus its digits
+  only. A stored value is never trusted as an href: `javascript:` in any spelling is drawn as text, and so is an
+  address holding whitespace, a control or an invisible formatting character (bidi overrides and isolates,
+  zero-width characters, the soft hyphen), because the link text is the value and those make it read as one
+  address while opening another. Entry (the
+  picker, `setField`, `newIssue`) refuses a value of the wrong shape. Unlike an unknown select option, nothing a
+  newer build wrote is at stake in an argument.
+- **Not decided here.** Relations, rollups, formulas, files and per-collection schemas (brief item 5, steps b and
+  c). Mapping Markdown frontmatter or `**Label:** value` lines back onto fields on import is also not decided here:
+  the export writes the readable form, and import reads it as prose, as it does for every field today.
+
+
+## 2026-12-21 — bento/spaces: block references — links are `#p/<page>/<block>`, an embed of one block is `block`
+
+- **A link to one block stores nothing new.** Its href is `#p/<page>/<block>`, which `sanitize.ts` has admitted,
+  `buildIndex` has keyed by page and `editor.resolveAnchor` has navigated to the page since before this feature.
+  So a block link written by this build is a working page link in every shipped build. Not a `data-` attribute,
+  not a new href scheme: sanitize.ts records why a new fragment form is a one-way hazard (a stricter build strips
+  it on the next edit). Targets are block ids, never positions or text, so concurrent edits cannot misdirect
+  one; deleting the block is the only way to break it, and then the link opens the page with a quiet note.
+- **An embed of one block is the existing `embed` type plus `block: "<blockId>"`** (additive, optional, absent
+  = the old behaviour). Not `anchor: "^id"`: `anchor` is matched as a heading NAME, and overloading it would make
+  a heading literally named `^x` ambiguous. The `html` fallback links `#p/<page>/<block>`. Measured on a shell
+  built from main (2fffc69) loading such a file: it shows the whole source page under the same attributed
+  header (more than was asked for, nothing lost), keeps `block` byte-for-byte through an edit and a save, and
+  its fallback link navigates to the page. That build's picker can re-point `page` and rewrite `html` while
+  leaving `block` behind; a gone `block` whose own fallback names the page alone is read as that case and the
+  embed shows the page (embed.ts `viewEmbed`).
+- **The cycle guard keys a one-block embed as `page/block`,** not as its page, so a page may embed its own block
+  (Obsidian's `![[#^id]]`); an embed inside its own target is still cut, and `embedLoops` tells the validator.
+- **Markdown is Obsidian's spelling.** A block link exports as `[[Page#^id|words]]`, a one-block embed as
+  `![[Page#^id]]`, and the target as ` ^id` on its last line (text blocks) or `^id` alone on the line after it
+  (a top-level table, fence, image…). A link to a heading whose name is unique on its page exports as
+  `[[Page#Heading]]` and needs no marker. Where Obsidian cannot spell it (a title with `[ ] | # ^`, an id with
+  `_` or a short all-digit id like `12`, which an importer must read as an exponent) the old `[words](#p/…)`
+  link and `{#id}` stay. A nested non-text block (a fence in a toggle) cannot carry a ` ^id` either: it keeps
+  `{#id}` while its link is still `[[Page#^id]]` (Obsidian opens the note), and the importer resolves `#^id`
+  to a block that arrived with `{#id}` as well as to a ` ^id` marker. This replaces `{#id}` for link
+  targets that can carry `^id`; `{#id}` remains for comment anchors and the fallbacks, and the importer reads
+  both to the same id.
+- **Imported `^name`s map to block ids without a new field.** The name becomes the block's id when it can be one
+  (a plain identifier free in the space), exactly as `{#id}` already did, so this app's own export round-trips
+  its ids; otherwise (a digit-first Obsidian id, a collision with an earlier note or the space) the block keeps a
+  fresh id and the note's links are resolved through the per-note name map, first holder wins. The `^name` text
+  never stays in a block — except a name of under four characters with no letter (`E = mc ^2`, `x ^-1`),
+  which is an exponent somebody typed and stays words (`blockrefs.ts CARET_OK`, one rule for import and export;
+  Obsidian mints six characters). No block-alias field was added: the format is unchanged for imports.
+
+
+## 2026-12-21 — bento/spaces: a deleted page goes to a Trash, as one field on the page
+
+- **Decision.** Deleting a page no longer removes it. It gets one optional field, `Page.trashed = { at, by? }`
+  (ISO time; `by` only when a live session knows a name), and it and every page under it are "in the Trash".
+  Nothing else changes: `parent` and the page's place in `doc.pages` are untouched, so Restore is deleting the
+  key. A bare ISO string or `true` in a hand-written file means the same. `spaces/src/trash.ts` holds the rules
+  (`trashedIds` is the one answer to "is this page in the Trash"); `buildIndex` keeps trashed pages in `page` and
+  `block` (a link still resolves, the panel can open one) and out of `children` and the backlinks.
+- **Why a field on the page and not a doc-level collection** (the shape `doc.templates` chose, for its reason —
+  a surface that does not know the collection cannot leak it). Two things decided it, both measured:
+  - *Collaboration.* A page field is one last-writer-wins register in the kernel CRDT. Trashing converges, and a
+    colleague typing in the page at the same moment keeps every keystroke (their ops land on blocks that never
+    moved). Moving a page between two arrays is a delete plus an insert, and the concurrent typing would land
+    on a deleted node. `scripts/test-spaces-trash.ts` runs two replicas through exactly that.
+  - *Older builds.* `parseDoc` keeps unknown page keys and the engine syncs page-level keys, so a build that
+    predates this shows a deleted page as an ordinary page in its old place — readable, editable, and saved with
+    the field intact (checked on a shell built from main before this change). A doc-level key would be worse
+    twice over: doc-level keys sync by allowlist (`SPACES_SHAPE`), so an older peer would not carry it, and its
+    pages would be invisible there.
+- **The cost, paid once.** Every surface that walks `doc.pages` has to ask. They ask `trashedIds` /
+  `livePages` / `store.live()` / `index.trashed`: the tree, ⌘K, ⌘F, the pickers, `bento.search`, name
+  resolution and unlinked mentions, tags, `viewRows`/`issuesOf` (so every view, chart, trail count and the slides
+  export), the graph, journal lookups, embeds, reading order, `homePage`, print, the Markdown export, the agent's
+  outline / issues. `test-spaces-trash.ts` plants one deleted page and asks each of them, with a live control.
+  A new surface that walks `doc.pages` must do the same.
+- **Copies for somebody else carry none of it.** `readingCopy` (sealed) and `extractSpace` run `dropTrash`: the
+  pages go, so does any asset or footnote only they used, a card or embed of one is dropped, and an inline link to
+  one becomes its own words (not even the id travels). The file itself, Copy document JSON, a duplicate, an
+  invite and a live viewer keep the Trash: they are the space, and a viewer would receive it from the room anyway.
+  Version history is unaffected.
+- **Nothing is purged by age.** There is no server and the file is the user's: a page leaves the file only by
+  Delete forever or Empty trash, each confirmed and each one ⌘Z. The panel says what the Trash weighs.
+- **Agents.** `outline()` leaves the Trash out (counted as `inTrash`; `outline({ trashed: true })` lists it,
+  marked), `validate()` reports `in-trash` (info), `home-in-trash` and `link-to-trash`, and the verbs are
+  `trashPage`, `restorePage`, `purgePage`, `emptyTrash`, `trash()`. `updatePage` refuses `trashed` (the verbs keep
+  the last-page rule) and a `parent` inside the Trash. `removePage` stays the direct, permanent delete.
+
+
+## 2026-12-21 — spaces: favorites and Recent are the reader's; the `toc` block stores no contents
+
+- **Favorites and Recent never enter the document.** They are reader state, like the pane width and the theme:
+  `localStorage` key `bento-sp-nav:<docId>`, value `{ fav: string[], recent: string[] }`, PAGE IDS ONLY (no
+  titles), written through the kernel's storage facade (`kernel/src/storage.ts`) so an origin without storage
+  still opens the space. Read back as untrusted (`spaces/src/nav.ts parseNav`: any shape becomes a bounded,
+  de-duplicated state; Recent ≤ 10, stars ≤ 200). A page that no longer exists is skipped at display and
+  pruned only when the reader next changes the list, so ⌘Z or a version restore brings its star back.
+  Rationale: a mailed file must not carry one reader's stars, and the bytes must not depend on who last looked.
+- **Opening a space writes nothing.** The page it opened on is held in memory and written with the reader's
+  first real change (a navigation, a star): a never-saved space mints a new docId on every load, and a write on
+  boot left one key per load behind. **At most 100 spaces' lists are kept** per browser origin (on `file://`,
+  every file on the disk): past that, lists with no stars go first, then the least recently used.
+- **A sealed space (`isBodySealed()`: password or identity seal) keeps both lists in memory only** and deletes
+  whatever an unsealed session stored under its docId. Ids are not titles, but "nothing about a sealed space
+  lingers in plaintext storage" is the rule every other path follows (autosave, versions), and the cost is only
+  that stars on a locked space last for the tab.
+- **`toc` is a block type: `{ id, type: 'toc', html }`, and `html` is a readable LINE ("Table of contents", in
+  the author's language at insert), never a copy of the links.** The contents are derived from the page's h1–h3
+  on every paint (`nav.ts outlineOf`). A build without the type shows `html` (render.ts default case) and keeps
+  the block through a save — measured on a build of main@2fffc69 (scripts/test-spaces-nav-browser.mjs with
+  `SPACES_OLD_SHELL`). A snapshot of the links was rejected: headings change after insertion, and an old build
+  presenting a stale list as the contents is a quiet lie; the line loses nothing, since the headings are still
+  on the page.
+- **Markdown: `<!-- bento:toc -->` (or `<!-- bento:toc text="…" -->` when the line is not the default) followed by
+  a list of `[Heading](#github-anchor)` links.** Anchors follow github-slugger, numbered per exported FILE (one
+  slugger over every heading the export writes). The importer reads the marker and the anchor-link lines under it
+  back as ONE `toc` block; an anchor list without the marker stays an ordinary list. A toc something points at
+  (a review thread, a `#p/<page>/<block>` link) writes its `{#id}` on the MARKER line (blocks.ts `ID_ON_FIRST`):
+  on the last line, the importer read it as a stray bullet holding the toc's id.
+- **Setting a password deletes the space's stored lists at once** (doccmds.ts, beside the versions and the
+  recovery copy), not at the reader's next star.
+- **⇧⌘F stars the page in view.** It fell through to find before (no shift test); ⌘F keeps find.
+
+
+## 2026-12-21 — Spaces: whose menu a right-click opens; the page tree is a flat ARIA tree; folds are the reader's
+
+- **Right-click is ours on a block, a page-tree row, a card, a table row and a canvas — except** over a
+  non-empty selection under the pointer, on a link inside prose, in a text field, and whenever Shift is
+  held. Those keep the browser's menu, because that is where spelling suggestions, Look Up, Translate,
+  the platform's Copy/Paste and "Open link in new tab" live, and no app menu can offer them. Shift is the
+  escape hatch for a spelling fix on an unselected word (Google Docs and VS Code spend the same modifier).
+  "Selected" is measured at the right-button PRESS, because macOS selects the word under a right-click
+  before `contextmenu` fires. Tree rows, cards and table rows are links too, but they ARE the target, so
+  they get ours. The rule is `spaces/src/ctxrules.ts`, rigged by `scripts/test-spaces-ctxmenu.ts`.
+- **A block's context menu is the block menu** (`openBlockMenu`, the grip's), plus two rows only a
+  pointer menu wants: Colour (the format bar's `sp-fg-*`/`sp-bg-*` marks over the whole block's text —
+  no new field) and Copy link to block (`#p/<page>/<block>`, already admissible per model.ts). One list,
+  so the grip and the right-click cannot drift. Every menu is the kernel menu through `menus.ts` `row()`.
+- **The sidebar stays a FLAT list** and is exposed as a tree with `aria-level`/`aria-setsize`/
+  `aria-posinset` on each `treeitem` (ARIA allows a flat tree; drag, drop, presence dots and badges are
+  all wired to the flat rows, and nesting `<ul role=group>` would rewrite each for markup a screen
+  reader does not need). One tab stop (roving tabindex); the WAI-ARIA keys are `spaces/src/treenav.ts`.
+  The row's ⋯ button is `tabindex=-1` (the same menu is Shift+F10 on the row), and the treeitem carries
+  an explicit name — title, who else is on the page, unresolved threads — so it never reads ⋯'s label.
+- **Folding a branch is a VIEWER preference** (`localStorage` `bento-sp-folded:<docId>`), never the
+  document: one reader folding a section must not fold it for everyone they send the file to, and a
+  fold is not content. The page in view is always unfolded to.
+
+
+## 2026-12-21 — bento/spaces: relation and rollup field types, additive; the way back is computed
+
+- **Decision.** `doc.fields[].vt` gains two words, `relation` and `rollup`. Format and permanent. A `relation`'s value
+  in a `prop` block is a JSON **array of page id strings**, in the order they were added (`[]` is "points at
+  nothing"; an absent block is "the page does not carry the field"). Its field entry may carry two new keys: `to`, the
+  pages it may point at, in exactly the shape of a view's `source` (`has` / `under` / `tag`; absent = any page), and
+  `back`, the name the pages it points at give the way back (absent = "Linked from <label>"). Its readable `html` is
+  `<Label>: [[Title]], [[Title]]` — titles as Obsidian wikilinks at the moment of writing, a deleted page left out,
+  `—` when empty. A `rollup` stores **no value on any page**: its field entry carries `rollup: { rel, back?, of?, fn }`
+  — over relation `rel` (or, with `back: true`, over the pages pointing HERE through it), work out `fn` of property
+  `of`. `fn` is one of `count checked percent sum avg min max earliest latest unique`; `checked`/`percent` count a
+  ticked box, or a select option whose phase is `done`.
+- **The way back is computed at render, never stored.** A two-way relation that wrote the inverse onto the target
+  pages would be two CRDT registers for one fact: a peer linking A→B while another unlinks B←A both win and the halves
+  disagree forever. Here A's value is the only fact and B's "Linked from" is read off it every render (and by the
+  Markdown export, and by rollups with `back`). gantt.ts's note asked for exactly this: edges live on the pages.
+- **A rollup shows where its relation does**, since nothing is stored to say "this page has one": on every page that
+  carries `rel` (even empty — `count` 0 is an answer), or, with `back`, on every page something points at. It is never
+  editable, never a filter operand (it sorts), and an aggregate of nothing is `—`, not 0% (a `sum` over related pages
+  with no number is 0).
+- **A deleted page is skipped, never thrown on, and its id is kept.** Deleting a page does not edit every page that
+  named it. Readers skip the id (no chip, no count, no column); `validate()` reports `relation-dangling` (warning);
+  `setField` refuses an id that is not a page, or one outside `to` (`bad-value`).
+- **Filters use `eq`/`ne`, not a new operator**, because `eq` on a list value is already membership: a build that
+  predates relations answers `{key, op:'eq', v:<pageId>}` and `empty` with the same rows (measured in the rig against
+  frozen copies of its functions). `contains` on a relation matches titles.
+- **A board grouped by a relation** has a column per page `to` admits (or, unscoped, per page some card names), then
+  "No <label>" (`data-group=""`, clears on drop). A card naming two pages is in both columns; a drag MOVES it (the
+  source column's id is replaced by the target's). Columns are derived, never stored.
+- **What an older build does — measured** on a build of origin/claude/spaces-field-types @ 72a482c in Chromium. It
+  treats both words as text: the header shows the ids as `web,docs`, there is no way back and no rollup (a rollup has
+  no prop block to show), it edits other fields and saves with every schema key (`to`, `back`, `rollup`) and every
+  array kept byte for byte. Its text box opened on a relation and closed with Enter writes the STRING `"web,docs"`;
+  this build reads a string as the comma-separated ids it spells (`validate()`: `relation-not-list`, info). Its own
+  validate() reports `prop-html-stale` (warning) on relations, because its `propHtml` writes `String(value)`; following
+  its fix rewrites only `html`. Here, a relation's html that names old titles is `prop-html-stale` at **info**: a rename
+  makes it stale without making it wrong, and the next write refreshes it.
+- **A relation value is a page reference, wherever references are handled** (verifier, same day). Extracting a page
+  as its own space drops the ids of pages that did not travel; grafting a space into another renames them with the
+  page ids (`planGraft`'s idMap) and drops ids of pages that did not arrive — the treatment a `#p/` link gets, for its
+  reason: a kept id names nothing, or after a graft a STRANGER page holding that id. Only fields the SOURCE document
+  declares `relation` are touched; the readable html keeps every title. Deleting a page counts relation values naming
+  it in the confirmation and in `removePage`'s `links`. A `prop` block's html is derived, so it is never offered as an
+  "unlinked mention" (mentions.ts) — a relation's `[[Title]]` would otherwise list every task on its project.
+- **Older build re-measured on origin/main @ 2fffc69d** (no checkbox type either): the same as 72a482c — ids shown as
+  text, board in "Other", `prop-html-stale` warnings on relations, and the fields and every relation array kept byte
+  for byte through an edit in it and a reload here.
+- **Not decided here.** Formulas, files, per-collection schemas (brief item 5 step c), a relation that limits itself to
+  one page (Notion's "limit 1"), and mapping Notion's exported relations onto this type in the Notion importer (it maps
+  them to labels today; a follow-up can map them here).
+
+## 2026-12-21 — bento/spaces: collections (page types), additive; `doc.fields` and `doc.types` are synced content
+
+- **Decision.** Two additive keys. `doc.types` is a MAP, type id → `{ name, icon?, color?, fields?, template?, parent?,
+  overview? }`; `page.type` is the id of the type a page is. A type is a **name, a look and an ordered subset of
+  `doc.fields`** — `fields` lists field keys, in display order — never a second schema: the one field registry stays
+  `doc.fields`, so the Status on a Task and on a Bug are one field, a board can hold both, and the tracker and every
+  file written before this mean what they meant. `template` names a `doc.templates` entry new pages of the type start
+  from, `parent` the page they are made inside, `overview` the page holding the type's table. Every key but `name` is
+  optional and an empty one is ABSENT (never `""`/`[]`); clearing a page's type DELETES `page.type`; removing the last
+  type deletes `doc.types`. Ids derive from the name (`ty-task`, suffixed when taken) so two people who each create
+  "Task" converge on one type. `color` is read only as `#rrggbb`; every lookup is `Object.hasOwn`.
+- **Values are never dropped.** A typed page's header strip draws the type's fields in the type's order (an empty slot
+  for one it has no value for yet), and every other value behind "More properties". This is READ-TIME layout
+  (collectionsui.ts `typedStrip`, collections.ts `headerPlan`): nothing about order or hiding is written, so reordering a
+  type reorders every page of it, and setting, changing or clearing a page's type, or removing the type, edits no prop
+  block. Setting a type ADDS a value block for each of its fields the page lacks (a rollup stores nothing, so none for
+  it); adding a property to a typed page through "Add property" adds it to the type in the same commit, or it would
+  vanish behind "More properties" as it appeared. Print and a forced-open render show every value.
+- **A view's `source` gains `type`**, a fourth selector ANDed with `has`/`under`/`tag`, compared as stored (a type that
+  was removed selects nothing, never everything). A table of a type has the type's fields as its columns, in order,
+  empty ones included (a schema, as a Notion database shows one), then anything else its rows carry. A relation's `to`
+  takes it too (`relations.ts scopeOf`), so "Project" can mean "a page of type Project". The Markdown export of a view
+  now uses the view's source (it used the backlog whatever the source said).
+- **Markdown.** One page's export carries `type: <Name>` in its front matter (merged into a design's fence); the
+  whole-space file says `**Page type:** <Name>` under each typed page. Import reads `type:` from front matter: front
+  matter holding only `type:`/`design:` is consumed, and the page takes the space's type of that name (any case); a
+  type the space does not have is kept as front matter, never dropped.
+- **Sync.** `types` joins `DOC_MAPS` (per-key merge, like `periods`): two people defining two types both keep theirs;
+  two edits to the SAME type converge on one whole entry (one register per type — accepted, as for a table's `rows`).
+  `page.type` is an ordinary page register, so typing a page while someone edits its status keeps both. **`fields` is
+  now declared** (`SpacesDoc.fields`, `docclass.ts`: content). It was read since the tracker shipped but never declared,
+  so the kernel's copy table treated it as an unclassified key: reader copies and invites arrived WITHOUT the schema
+  (falling back to the defaults), and collaborators never exchanged it — a property one person added did not exist for
+  the other. A type's field list names fields, so the two have to travel together. Both are whole-value content in
+  every copy that carries content.
+- **What an older build does — measured** on a build of origin/main @ 2fffc69d in Chromium, with a space made here
+  (a Book type, a Book page with an extra Status value, a table view of the type): it opens it, draws every property
+  of the Book page in page order (the type is invisible), and the view shows its banner "This view chooses its pages in
+  a way this build does not understand, so it is showing the backlog instead" over the backlog. A rename and a
+  `setField` there, then its own `serialize()`, keep `doc.types` and `doc.fields` byte for byte, `page.type`, and the
+  view's `source`; reopened here the page is a Book again with the old build's edit in it. **Its sync** (a replica
+  bound to the shape it shipped with: no `types` map, no `types`/`fields` class) applies an incoming `types.<id>` as a
+  literal dotted top-level key and never re-emits it; `parseDoc`'s `foldDottedMapKeys` folds it back when this build
+  opens that file (scripts/test-spaces-collections.ts). It applies `fields` as an unknown key (the kernel's
+  `APPLY_UNKNOWN_DOC_KEYS`) and never emits it — so a mixed room exchanges schema edits in one direction only until
+  everyone updates.
+- **A schema replaced whole is repaired, in the session binding.** `fields` is one register, so the last writer wins it
+  whole, and declaring it exposed two losses, both measured before the fix: two people each adding a property at the
+  same moment lost one of them; and a collaborator whose copy never had the schema (an invite made by a build that did
+  not carry `fields`) added a property and replaced every custom field in the space with the defaults plus theirs.
+  `keepFields` (fields.ts) decides what goes back after a remote change: an incoming list that ADDS a field was not
+  written to remove the others, so all of them are kept; a list that only removes is taken (an undo), except for a field
+  a page still holds a value for or a type still lists; an option a page still uses is kept. It only ever adds, so peers
+  that each repair converge and stop. It runs in a microtask AFTER the remote change, as a plain local op: not in the
+  host's `heal()`, which flushes against a shadow taken before the remote batch and would mint that batch a second time.
+  No undo step, no "Edited", and nothing on a read-only copy. An older peer neither repairs nor sends its schema, so a
+  property added there still reaches nobody, and its own definition is replaced by the next schema edit it receives (the
+  value keeps its readable text).
+- **A dotted `types.<id>` outranks the placed entry when folded** (docmaps.ts), the opposite of `periods`. A build that
+  does not know the map can only hold the entry its file came with, so the dotted key beside it is always the later
+  edit; keeping the placed one lost a rename made while an older peer was in the room. A type REMOVED meanwhile is not
+  seen by that peer's file and is back when it is opened on its own.
+- **One type per name.** The manager and `putType` (`name-taken`) refuse a second type of the same name in any case,
+  because a note's `type:`, `setType` and `newPage` look a type up by name.
+- **Not decided here.** Carrying types and fields along when one space is imported into another (neither travels today:
+  a page keeps its values and its `type`, which takes effect if the host has that type id). A per-type default view layout or sort, a type carried by a page template (a template saved
+  from a typed page does not remember the type), types in the graph and the sidebar beyond the page's icon, and mapping
+  a Notion export's databases onto types.
+
+
+## 2026-12-21 — bento/spaces: formula properties, computed and never stored, additive
+
+- **Decision.** `doc.fields[].vt` gains `formula`, and a formula entry carries one more key, `formula`, the expression
+  as typed (`{ "key": "days-left", "label": "Days left", "vt": "formula", "formula": "dateBetween(prop(\"Due\"),
+  today(), \"days\")" }`). Both are format and permanent. **No page stores a value for a formula**: there is no `prop`
+  block, and none is ever written. The value is derived at every paint, view, export and `issues()` call from the
+  page's other values — the rule magic notes (calc.ts) settled: the answer cannot go stale on disk, and nothing
+  downstream has to be kept in step when Due changes.
+- **A condition on a formula is stored in `filter.computed`, not `filter.where`.** Same clause shape, read together
+  with `where` (and combined by the same `any`). The reason is an older build: it would evaluate `days-left < 5` in
+  `where` against a value no page stores and hide every row, silently. `computed` is a filter key it does not know, so
+  it applies the rest, shows a superset, and says "A filter here is newer than this build and was not applied." This
+  build evaluates a formula condition in `where` too (an agent may write one); the editor writes `computed`. Under
+  `any`, one formula condition takes the whole list into `computed`: an older build ORing only the `where` half would
+  show fewer rows than were asked for.
+- **What an older build does**, measured in Chromium on a build of 72a482c (origin/claude/spaces-field-types) with a
+  formula field, a table sorted by it and filtered on it: the table draws no formula column (no row carries a value),
+  the header strip draws none, the sort leaves page order, the filter shows the banner and applies its `where` part,
+  `validate()` reports `unknown-field-type` as info only, and editing another property then saving keeps the schema
+  entry and the view block byte for byte. No page error. The one thing it can do is offer "Days left" as a Text
+  property in "Add a property" and write a `prop` block for it; this build ignores that block's value (the formula
+  wins, drawn in its place) and `validate()` reports it as `formula-has-value`, info. Held in
+  `scripts/test-spaces-formula.ts` by frozen copies of that build's functions.
+- **The language is a fixed grammar with no `eval`**, bounded four ways: 2,000 characters (checked before lexing, so a
+  megabyte of `(` costs one compare), 64 levels of nesting, 600 AST nodes, and 20,000 evaluation steps per page
+  (formulas reading formulas are memoised within a page, so a diamond is linear). Names are looked up in Maps and
+  arrays, never on objects. Errors are values with a code and a position, never exceptions; division by zero and
+  overflow make the value EMPTY with a hint, not an error. Notion's syntax where it has one: `prop("Name")`, `if()`,
+  `dateBetween`, `formatDate`; `{Name}` and bare one-word names also resolve, label first (case-insensitively), then
+  key. Renaming a formula in the editor rewrites references to it in the other formulas, in the same commit.
+- **Dates are civil-day integer arithmetic** (Hinnant's days-from-civil), never `new Date(iso)`; months clamp to the
+  month's end. `today()`/`now()` are the reader's local day and minute from one instant held per paint, so a table
+  cannot show two rows computed a minute apart.
+- **Where a formula appears**: on the pages that carry a property it reads (Days left where there is a Due), and,
+  for one that reads none, on every page that has properties. A schema is one flat vocabulary for a whole space, so
+  "every page" would put Days left on every book. A formula that cannot be computed is on the pages carrying any
+  property it still names, else on every page with properties, so its "Error" is always somewhere to be clicked.
+- **formatDate's month and weekday names are the READER'S language**, in the header, views and exports alike (an
+  agent's `issues()` gets English). So a filter or a comparison against a month NAME answers differently for readers of
+  different languages; compare `formatDate(d, "M")` instead.
+- **Not decided here.** Relations and rollups (a sibling branch), list values, per-collection schemas, a number
+  format for a formula's result, and formulas over other pages.
+
+
+## 2026-12-21 — bento/spaces: columns are two container block types, and a width is a weight on each column
+
+Settled while building blocks side by side (`spaces/src/columns.ts`,
+`columnsui.ts`). Owner: spaces. Honours §2 of the 2026-08-03 spaces format
+entry ("containers are one mechanism, declared once") and the `:::columns`
+syntax `docs/spaces-agents.md` reserved.
+
+**The shape.** `{type:'columns'}` is a layout; `{type:'column', parent:<layout>}`
+is a column; anything at all is a block whose `parent` is a column. Both are
+`container: 'always'` in the registry, so render.ts opens a body for each and
+nothing in the renderer tests their names. A layout's body is a flex row; a
+column's `--sp-share` is a number render.ts computes from the model.
+
+**A width is `weight` on the COLUMN, relative, never an array on the layout.**
+A table's `cols: number[]` is one last-writer-wins register: a column added
+by one person while another drags a gap yields an array of the wrong length.
+A weight per column is one register per column, so adding, removing and
+resizing concurrently each touch their own. Weights are read only through
+`shares()`: missing, zero, negative, NaN or a string counts as the mean of
+the valid ones (an even share when none has one), no share comes out under
+10%, and EVEN shares are written as no field at all — a gap dragged back to
+the middle is byte-identical to one never dragged. Not `width` (an image's
+percentage) and not `w` (an image's pixels).
+
+**What an older build does — measured, not assumed.** A pre-columns shell
+(built from the merge-base of this branch) was given a space with a two-column
+layout: it drew every block in document order at the top level — the layout
+and each column as an empty line (an unknown type renders its `html`, which is
+''), then column one's blocks, then column two's — because render.ts opens no
+body for an unregistered type. Edited there (a word typed, ⏎ for a new line)
+and saved, the file kept both types, both weights and every `parent`, and the
+new line was born with `parent` = its column, so it appears in that column
+when a newer build opens the file. Lossless and readable. The browser rig
+re-measures the same render on every run with the two types renamed to names
+no build knows; the node rig pins load and re-save. A column's own `html`
+(only an older build's editor can put text there) is drawn as the column's
+first line and exported, never dropped.
+
+**Rules every operation keeps** (one pure function each, one `store.commit` per
+gesture, so one ⌘Z): layouts never nest (asked for inside a column, a new
+layout goes after the outer one); 2–5 columns (a sixth is refused, visibly
+nothing moves); the last block dragged out of a column takes the column with
+it and a layout left with one column dissolves into plain blocks; a block
+dragged out of a column stops belonging to it (the editor's own move keeps the
+old `parent`, which is right for plain blocks and wrong here, so drops that
+touch a layout are handled in `columnsui.ts`, capture phase). ⇧⇥ does not
+apply to a block directly in a column (`nesting.ts canOutdent` takes the page's
+blocks for this) and ⌫ never merges a line into a column. A layout is never a
+Tab target either (`indentTarget` answers `why: 'layout'`): a line Tabbed under
+the layout above it would sit in the layout's row in no column. ⌫ at the start
+of the line BELOW a layout does not merge it up into the last column (or into
+an empty column's own `html`): an empty line goes, a line with words stays.
+
+**What an older build's editor can make of a layout** (measured on the
+merge-base shell): ⏎ on the empty line it draws for a layout splits off a
+second, columnless `columns` block before the first column, and a newer build
+then draws that layout's columns one under the other, full width. Every word
+is still there and nothing is lost on save; it is untidy, not destructive, and
+no newer-build change can prevent what an older build's editor does.
+
+**One renderer fix the feature needed.** A block that owns children but has no
+body (a paragraph someone pressed Tab under) used to send them to the page's
+top level, which drew a Tab-indented line OUT of the column — or callout — it
+was typed in. Such children are now drawn in their parent's host. At the top
+level nothing changes.
+
+**Markdown** is Pandoc's own spelling, which its beamer and reveal.js writers
+already lay out as columns: `::: columns`, `::: column` or
+`::: {.column width="40%"}` (only when the widths differ), each closed by
+`:::` (`mdFence` in the registry). The importer reads exactly those two
+classes, takes the width as a number and nothing else from the attributes,
+and leaves every other `:::` line as the text it was (`:::hero`/`:::card`
+stay reserved). Both types are byte-identical in test-spaces-md-strict.
+
+**A deck** gets a text box per column side by side on one slide in the page's
+proportions, or the columns one after another when the tallest would not fit;
+a picture inside a column is reported (`column-picture`), not dropped silently.
+
+
+## 2026-12-21 — bento/spaces: a toggle heading is a heading with `toggle: true`; a section fold is the reader's
+
+- **The format addition.** A toggle heading is `{ type: 'h1'|'h2'|'h3', toggle: true, open }`, owning the blocks
+  whose `parent` is its id, exactly as a `toggle` owns its body. `open` has the toggle's meaning (absent or
+  false = shut). `toggle` means nothing on any other type and must be literally `true`. `blocks.ts containerOf(b)`
+  is now the one answer to "is this block a container": the registry's per-TYPE `container`, plus `'fold'` for a
+  toggle heading. render.ts, mdLayout, the editor's find reveal and ⏎ ask it; todeck.ts keeps asking the type, so
+  a deck shows a toggle heading as its heading followed by its content.
+- **Why a field and not a type (`toggle-h2`, or a `toggle` with a `level`).** An older build: (1) draws `h2` as a
+  real `<h2>` (every build since 0.1.0 knows the type) where an unknown type draws as one unstyled line; (2) opens
+  no container for a heading, so its forward pass draws every child at the top level straight after the heading,
+  which is the page the author wrote with the fold open; (3) keeps `toggle`, `open` and each child's `parent`
+  through load and re-save, like any field it does not know. Checked against a real build of main @ 2fffc69, not
+  only asserted: the children render, an edit to one and a ⌘S keep all three fields. The node rig pins the same
+  three facts (`scripts/test-spaces-toggle-headings.ts`, "what an older build does with it").
+- **The body goes AFTER the heading, not inside it** (render.ts, `.sp-th-body[data-fold-of]`): a heading holds
+  phrasing content only, and blocks inside an `<h2>` would be read as part of its name and set in its size.
+- **Markdown follows the toggle's precedent.** `<details[ open]>` + `<summary><hN>text</hN></summary>`, the children
+  between, `</details>` after the last (mdLayout). The import reads a summary that is exactly one `<h1>`–`<h6>` as a
+  toggle heading (h4–h6 → h3, as `####` does), reading only the level from the tag. An older importer drops the
+  `<hN>` it does not allow and keeps a toggle with the same words and children. A plain heading's export is
+  unchanged (`## text`).
+- **A section fold on an ordinary heading is VIEW state**, not a format change: `localStorage`
+  `bento-sp-folds:<docId>` → `{ pageId: [headingId, …] }`, beside the pane width and the other viewer
+  preferences. Never in the document, the store, the undo stack or a peer's view. A fold naming a block that is
+  no longer an ordinary heading with a section hides nothing and is dropped. The section is POSITIONAL: it ends
+  at the next heading of the same or higher level at the same depth (effective parent), or at its container's
+  edge; deeper headings and nested blocks are inside it (`sections.ts sectionRange`, the one rule).
+- **Turn into a toggle heading takes the section.** Converting a heading that has words makes the blocks of its
+  section at its own depth its children (deeper blocks keep their parents, so pre-order holds). Turning it back
+  leaves the children on a heading that owns nothing, which draws identically, so the two conversions undo
+  each other. A toggle heading being typed (`> ` then `# `, or `# ` then `> `) takes nothing.
+- **⏎ around a fold** (`sections.ts splitPlacement`): an OPEN toggle or toggle heading puts the new line inside as
+  its first child; a SHUT one puts it after its whole subtree (it used to land between the toggle and its body,
+  which drew the body outside the toggle). ⏎ at the START of a heading or fold title that has words opens an empty
+  line ABOVE it and keeps the title. A heading whose section this reader folded gets the plain next line, and the
+  editor opens any section fold that would hide a new line (⏎, Add below, a drop): a section is positional, so
+  "after a folded section" is still inside it until the next heading, and a line put there was born invisible
+  with the caret in it. Headings that are canvas cards have no section (the blocks after them are other cards),
+  and a toggle heading card holds its body inside the card.
+  This extends to OPEN folds what splitBlock's callout rule ("⏎ inside an always-open container goes in")
+  deliberately left out for toggles; the reason given there (a shut fold would swallow the line) still holds,
+  and is why a shut fold puts it after.
+- **Print, find, links.** Folded sections print expanded (the print render never applies view state, and the print
+  stylesheet hides `.sp-fold-away` on screen only, so a printout keeps every block's own layout), as toggles always have. ⌘F and a followed `#p/<page>/<block>` link open the
+  section folds hiding the target (view state) and, as before, the toggles above it. That toggle reveal still
+  writes `open` directly rather than through a commit (editor.revealBlock, unchanged here: "searching never lands
+  on the undo stack"); it now also reaches toggle headings.
+
+
+## 2026-12-21 — bento/spaces: the `diagram` block — Mermaid source in `html`, one escaped line per `<br>`
+
+- **A new block type, `diagram`** (spaces/src/blocks.ts, `diagram/`, `diagramedit.ts`). Its Mermaid source is the
+  block's `html`, so the kernel CRDT merges two people's typing in it as text (SPACES_SHAPE's `text` is `html`);
+  a separate field would have been a last-writer-wins register. This settles the reserved row in
+  docs/spaces-agents.md ("```mermaid … is a `code` block with `lang: "mermaid"` today"): a ```` ```mermaid ````
+  fence now imports as a `diagram` block, and a diagram exports as that fence. A `code` block that already has
+  `lang: "mermaid"` stays a code block; only new imports change.
+- **The stored form is each source line escaped (`&`, `<`, `>`) and the lines joined with `<br>`**, not a raw `\n`
+  as a code block has. Why: a build without the type renders an unknown block's html inline (render.ts
+  `default:`), where `\n` collapses to a space and a whole flowchart became one run-on line. `<br>` is in every
+  build's inline allowlist, so an older build shows the source one statement to a line and saves the block back
+  byte for byte — checked by splicing a diagram space into a build of the previous main, and held by
+  scripts/test-spaces-diagram.ts (load → save) and scripts/test-spaces-diagram-browser.mjs (an unknown type
+  holding a diagram's html renders three line boxes and re-serializes unchanged). A literal `<br>` in the source
+  (Mermaid's label break) is text, stored `&lt;br&gt;`. Readers are lenient: a raw `\n` is a line break and any
+  other tag is dropped with its text kept (diagram/source.ts). Agents writing `html` by hand should follow the
+  stored form.
+- **Drawn as an inline svg built with createElementNS from mermaid.ts's elements** — the same shapes, text and
+  connectors a page sends to a bento/slides deck, so the page and the deck cannot disagree. On the page each
+  connector end is pulled from the node's bounding box onto its outline (diamond, circle, hexagon…); the deck keeps
+  mermaid.ts's box ends, which slides re-routes on its first edit. Owner: spaces. The kernel need (a shape-aware
+  `borderPoint`) is unchanged from the 2026-10-09 entry.
+- **Only flowcharts draw.** Another Mermaid kind is kept verbatim and shown as its source with a note; a deck
+  carries it as monospace text with the `diagram-source` note.
+
+
+## 2026-12-21 — bento/spaces maths: an equation block, inline `$…$` as text, and slides' engine imported read-only
+
+- **The format.** An equation is a `math` block whose `html` is its TeX source as html-escaped plain text, the
+  storage a `code` block has: what is stored is what was typed, so collaboration merges the typing and an older
+  build, which renders an unknown type's `html` as inline text, shows the source and loses nothing on a re-save.
+  An inline formula is the TEXT `$…$` (or `$$…$$` for display maths inside a line) in any block's `html`, the way
+  a tag is the `#` and a footnote is `[^1]` (2026-09-10): nothing is added to the format, an older build shows the
+  source as typed, and the CRDT merges it as the text it is. A mark or an element for inline maths was rejected:
+  an older build's sanitizer unwraps an unknown span and the re-save would keep the TeX without its delimiters.
+- **The `$…$` rule is slides'** (`slides/src/maths/delimiters.ts`): no space just inside the dollars, no digit
+  straight after the closing one, `\$` never a delimiter. "It costs $5 and $10" is prose in the editor, in a
+  Markdown import and in a deck. Live conversion as a `$` is typed is stricter still: a source starting with a
+  digit converts only when the caret leaves, so "$5-$" is never maths one keystroke before the "10".
+- **Markdown** is the syntax reserved on 2026-09-26: `$$` on its own lines around the source (or `$$…$$` as a
+  whole line) is an equation block, `$…$` is held away from the emphasis and backslash rules on import.
+- **The engine is `slides/src/maths`, imported read-only from spaces** (`spaces/src/mathtex.ts`), as
+  `convert/src/export.ts` already imports its delimiters. PROVISIONAL, pending a lift to `kernel/src/maths` as its
+  own serialized kernel change. Spaces depends on two entry points only (`renderMath`, `mathError`).
+- **Spaces does not trust the engine's string.** Slides inserts its MathML as markup, on the strength of the
+  engine building every attribute itself. Spaces reads the string back into a tree against an allowlist of
+  elements, attributes and CSS properties and functions (`parseMathML`), refuses the whole formula on anything
+  else, and builds DOM with `createElementNS`/`createTextNode`. Every formula in the engine's fixtures (1,738) passes;
+  `scripts/test-spaces-math.ts` holds both halves. Limits before the engine: 10,000 characters a block, 1,000 inline,
+  brace nesting 64; after it, 400,000 characters of MathML, 20,000 elements, depth 160, and a size bound
+  (`mathFits`): no length past 24em forwards or 6em backwards, no type more than 6.25× the text around it (the
+  engine's whole corpus stays under 3.5em). Rendering is lenient, as
+  slides renders (2026-09-24); a malformed formula shows its source, monospace, and the editor says why.
+- **Keys.** In an equation's source ⏎ is done (on to a new line after it) and ⇧⏎ is the newline a multi-line
+  formula needs; ⇧⌘E (Notion's key) wraps a selection as `$…$`. In an editable block a formula is a chip whose
+  light DOM is its source text and whose drawing is in a shadow root, so every offset the editor counts, and
+  `readInline`, see the text; a click unfolds it into text, and leaving the block draws it again.
+
+
+## 2026-12-21 — bento/spaces: imported frontmatter becomes fields; a Notion export imports whole
+
+- **The 2026-08-03 ruling is adopted, as it said it would be.** "Imported frontmatter is kept verbatim" named what
+  would reopen it: "a properties model shipping. At that point these blocks are the migration input." It shipped
+  (`doc.fields`, `prop` blocks, views). `spaces/src/frontprops.ts` now maps a frontmatter key onto a field when its
+  TYPE is unambiguous across every note in the import, and the `frontmatter: true` code block keeps exactly the
+  lines of the keys that were not mapped, verbatim. Nothing is lost: an unmappable key is still the author's text.
+- **What "unambiguous" means, so nobody re-derives it differently.** Judged per key across the whole import,
+  case-blind: all numbers → `number`; all `YYYY-MM-DD` → `date` (a datetime is TEXT — the field has no time, and
+  dropping it is a loss nobody would see); all lists → `labels`; all `true`/`false` → a Yes/No `select`; strings
+  with at least 3 values, at most 12 distinct and distinct ≤ 60% of the values, none over 40 characters → `select`;
+  other scalar mixes → `text` as written; anything nested, block-scalar, anchored or a list beside scalars → NOT
+  MAPPED (stays yaml). A key matching an existing field (key or label) reuses it when compatible (a select gains
+  the options it lacks, up to 12; text and person take any scalar); otherwise a new field under a free key.
+  `tags` → `#tags` in the prose (DECISIONS 2026-09-10: a tag is the `#` in the text, nothing else), only if every
+  tag is one this app can spell; `aliases` → `page.aliases`. Configuration keys (`cssclass(es)`, `publish`,
+  `permalink`, `layout`, `title`, `design(s)`) are never mapped. Database CSV columns use the same engine with a
+  select threshold of 2. Frontmatter keys are decided most-used first and add at most 100 new fields per import
+  (`MAX_FRONT_FIELDS`); a key past that stays yaml, which is lossless.
+- **A Notion database is a page with a table view of the pages under it** (`source: { under }`, a selector views
+  already had), the rows are pages with `prop` blocks, and the CSV order is the page order. No new block type, page
+  key or document key: everything an import writes, a build from before this change already reads. The node rig
+  (`scripts/test-spaces-import-notion.ts`) asserts that every block type written is registered and every `prop`
+  carries readable html.
+- **Hostile input.** Every name, cell and key goes through Maps; field and option keys are slugged and refused if
+  they name anything on `Object.prototype`. The zip reader is spaces' own (`spaces/src/zipin.ts`), not kernel
+  `readZip`, because an export needs a bounded count and total, per-entry refusals with reasons, path-traversal
+  refusal and lazy inflation; folding those options into the kernel reader is a serialized kernel change, not
+  made here.
+
+
+## 2026-12-21 — bento/spaces: importing Word, OpenDocument and web pages goes through the paste mapping
+
+- **One mapping.** A `.docx` or `.odt` is read (`spaces/src/docread.ts`) into a small html-shaped tree whose tags
+  and attributes are an allowlist (`TAGS`, `ATTRS`: a checked http(s)/mailto href, a `bento-media:<n>` picture
+  placeholder, alt, colspan). The importer builds that tree as DOM with createElement in an inert document and hands
+  it to paste.ts's walker (`fromBody`, the same code `fromHtml` runs); a web page is parsed inert and goes to the
+  same walker. What a heading, list, table or mark becomes is therefore decided in ONE place for paste and import.
+  A dialect fix belongs in that walker (LibreOffice's list-inside-a-list levels and `<font face>` monospace went
+  there, so a paste from LibreOffice gains them too); a FILE-only convention (Google Docs' class styles and
+  sibling-list levels, footnote sections, page footers) is a pre-pass in `docimport.ts`.
+- **No format change.** Everything an import makes is a block type and field a paste already makes; footnotes are
+  `[^n]` text with the words in `doc.footnotes`, merged (renamed on a clash) as a paste's are. One import is one
+  store commit, so one ⌘Z; picture bytes are interned before it, as every image insert's are.
+- **The XML reader is ours, not DOMParser.** `docpkg.ts parseXml` is a linear scanner for the subset OOXML and ODF
+  use, so the node rig runs the parser people get. It refuses any DOCTYPE (entity expansion and external entities
+  live there; no word processor writes one) and caps elements (2,000,000) and depth (256).
+- **Package bounds** (`PKG_LIMITS`), checked on the central directory BEFORE anything is inflated: file 64 MB,
+  2,000 entries, 64 MB declared per entry, 256 MB declared in all, and an entry over 1 MB may not declare more than
+  200× its compressed size — nor may the package as a whole (many entries under 1 MB each are a bomb together), and
+  no two entries may start at the same offset (the overlapping-entry bomb). kernel `readZip` (imported read-only) then
+  caps each inflate at the declared size, so an entry that lies about its size stops at the lie. The XML scanner's
+  end-tag handling is linear (a stray end tag closes nothing, in O(1)), so a part of stray end tags under a deep stack
+  is not a CPU bomb. A package with a traversal, absolute, backslash or duplicate
+  part name is refused whole. A relationship target that resolves outside the package is nothing.
+- **Routing.** `Import…` (renamed from `Import Markdown…`; the chrome rig's slides equivalence follows it) and a
+  drop on the window take `.docx .odt .html .htm .zip`. Documents are imported as documents only when the selection
+  has no Markdown notes: beside notes they stay what they always were, attachments. A lone `.html` that carries
+  `#bento-doc` is a SPACE and goes to the space importer. A `.zip` is read here when it holds a `.docx`/`.odt`
+  package or `.html` pages (Google Docs' "web page, zipped"); a zip of notes is refused here by name — the
+  Notion/Obsidian import work owns that one.
+- **Title**, first that exists: a Title-styled paragraph opening the document (then not repeated in the body), the
+  document's own title (core properties, ODF meta, `<title>`), a single `h1` opening the page, the file name. A
+  first line that only repeats the title is dropped. A document with no content is still a page with one empty
+  paragraph (as the Markdown import does). A paragraph in a caption style (Word's `caption`, pandoc's `Image
+  Caption`, ODF `Caption`/`Figure`/`FigureCaption`) right after a picture-only paragraph is that image block's
+  `caption` (a `<figure>` in the tree, which the walker already reads); anywhere else it is a paragraph.
+- **Not imported, and said so**: review comments (counted), equations, charts/SmartArt and embedded objects
+  (counted), a picture a browser cannot show (EMF, WMF, TIFF: kept as its file name), headers and footers. A web
+  picture is a link, never an image block, as in paste.
+
+
+## 2026-12-21 — bento/spaces presents a page; follow-me rides on presence `sel`, and nothing enters the format
+
+- **Present is a VIEW.** ⌥⌘P / F5 / the Present pill / the page ⋯ menu open a fullscreen show of the page in
+  view (`spaces/src/present.ts`). No document field, block type or setting is written, so there is no
+  additivity question: a presented file is byte for byte the file it was, and every older build opens it
+  unchanged. `scripts/test-spaces-present-browser.mjs` asserts the document JSON identical and the file not
+  dirty after a show.
+- **One sectioning rule, two readers.** The split is the deck export's: `deckTopBlocks` and `deckBreak` are
+  exported from `spaces/src/todeck.ts` and `presentplan.ts` CALLS them (h1/h2 open a slide, a divider opens an
+  untitled one, nothing owned by a container breaks). `scripts/test-spaces-present.ts` holds the two to the
+  same breaks on every starter page. Present differs only where it draws real blocks rather than text boxes:
+  the heading is on its slide, a divider is not drawn, a heading with nothing under it is a section-header
+  slide (the export has nothing to pack and skips it), a slide of only empty lines is dropped, and a heading
+  with no words breaks as a divider does (no blank slide, no English 'Untitled' stand-in). Anyone
+  changing the rule changes it in todeck.ts, for both.
+- **Follow-me without a kernel change: a token in presence `sel`.** The kernel's presence frame carries what
+  `SyncHost.presence()` returns, `at` and `sel`, and nothing an app can add. Spaces' peers never read another
+  peer's `sel`, so a presenter appends one string to it: `"\u0001present:<index>/<total>"`, with `+<k>` once
+  → has opened k toggles on that slide (its build steps, so a follower sees what was revealed)
+  (`spaces/src/presentmark.ts`, no imports, because the node sync rigs load the session). A follower reads it
+  with `readPresentMark`, which refuses every other shape; the page is the frame's own `slide` (= `at`), and a
+  token naming a page this copy lacks is ignored. Only a show GIVEN in a tab is announced: a follower who
+  looks around on its own is still a viewer and carries no token. The beat goes out on the store's `selection` event, which is
+  already a `presenceEvents` entry. An older build carries the token in a peer record and never looks at it.
+  Not sent: the laser (presence is a beat, not a stream). **Kernel need, if follow-me grows** (remote laser,
+  a presenter-only lock like slides' broadcast rooms): an app-extensible presence field
+  (`SyncHost.presence()` returning an opaque, size-capped `x` object that `touchPeer` keeps), so an app stops
+  borrowing `sel`. Owner: spaces.
+- **The stage is the editor's type, scaled.** Slides draw at the app's 16px body in an 864×486 stage scaled to
+  the window, so every block keeps its proportions; a long section shrinks (laid out wider as it shrinks) to a
+  0.6 floor and then scrolls inside the slide. The overlay is pinned `direction: ltr` (PLATFORM §8: placed by
+  coordinates); the page inside keeps its own `theme.dir` and `dir=auto`; the controls follow the viewer.
+
+
+## 2026-12-21 — bento/spaces: one command registry; the palette is ⇧⌘P and `>` in ⌘K
+
+- **One list.** `spaces/src/commands.ts` declares every command spaces offers — id, label, section, icon,
+  shortcut, `edits` (off when read-only, in reading view or sealed), `enabled`, `run` — and the palette
+  (`spaces/src/palette.ts`) reads it. A new command, from any branch, is added THERE, not only as a menu row, or
+  the palette silently lacks it. Context menus, a rebindable key map and the `?` sheet are meant to read the same
+  list later; until then the existing rows stay where they are and the registry calls the same functions
+  (doccmds.ts exports its row functions for this).
+- **Labels are `label: (t) => t('<English>')`.** Called with t() they paint in the reader's language; called with
+  the identity they give the catalogue key, which the fuzzy match also tries. Written as a literal t() call so
+  `build-spaces-i18n.mjs` sweeps it — a bare string label would ship untranslated, as the block specs once did.
+  `scripts/test-spaces-commands.ts` holds every label, section and off-reason to every catalogue.
+- **Ids are stable** (`section:name`): the reader's recently-used list stores them.
+- **Recently used is reader-local**: localStorage `bento-sp-recent-commands` through the kernel's guarded
+  accessors, never the document (PLATFORM §8's rule for viewer state).
+- **`>` at the start of ⌘K's query is the palette**, as in VS Code; deleting it returns to page search. So ⌘K can no
+  longer search for text that begins with `>`.
+- **Off is shown, not hidden, once you ask.** An empty query lists only what runs; a query also lists matching
+  commands that are off, dimmed with the reason, and ⏎ on one does nothing.
+- **The palette's Back never leaves the document.** palette.ts tags the history entry the file opened on
+  (`history.state = { 'bento-sp-opened-on': true }`, state only, never the URL) and Back is off there; every later
+  in-space entry is the store's untagged pushState. Nothing else may write `history.state` without keeping that
+  tag. An empty fragment means that opening entry, so `fromHash` shows the home page for it.
+
+
+## 2026-12-21 — bento/spaces: an @-mention is a TEXT TOKEN; dates are ISO, times float, reminders ring only while open
+
+**Decided by** the spaces date-and-person-mentions branch (`claude/spaces-date-person-mentions`).
+
+- **Storage.** A date mention is the literal text `@YYYY-MM-DD`, optionally followed by one space and a
+  24-hour `HH:MM`; a `⏰` (U+23F0) directly before the `@` marks a reminder. A person mention is `@` plus the
+  name, recognised only against the names the space knows (person-field values, comment authors, the reader's
+  own name, people live in the session) — never any `@word`. A page mention is the existing `<a href="#p/<id>">`
+  that `[[` writes. No element, attribute, class or href form was added: sanitize.ts's allowlist is frozen into
+  every shipped build, and its own comment on `HREF_OK` records why a new form there is a one-way hazard (a
+  `#d/2026-12-24` link would be unwrapped by every older build on the first edit, losing the date). Text is
+  the one thing every build keeps byte for byte; this was checked by loading a block of mentions into a shell
+  built from main before this change, editing it and saving — the words came back unchanged. Same ruling as
+  footnotes (`[^1]`) and tags (`#tag`), 2026-09-10.
+- **The chip** is a `span.sp-at` whose light DOM is the token and whose label lives in a shadow root, with
+  `contenteditable=false`. `tags.ts readInline` unwraps it, a clone never carries the shadow root, and a static
+  serialization (the file-manager still) shows the token. DOM text therefore equals model text, so every offset
+  the editor computes over a host stays an offset into `html`. `readInline` puts a space between a token and a
+  letter typed against the chip, and copy, cut and drag write the token themselves (the browser serializes what
+  is drawn, which leaves the light DOM out). Any future inline chip should follow this shape.
+- **Dates are ISO, labels are the reader's.** "Tomorrow", "Friday", "3 days ago" come from Intl in the
+  reader's locale at render time; a hand-built "last Friday" was rejected because it is ungrammatical in
+  several catalogue languages. Relative labels are computed from the READER'S local day with arithmetic day
+  numbers, so they hold in every timezone (the rig runs the journal's six).
+- **Times are floating** (wall-clock, like an iCalendar floating time): `09:00` rings at nine wherever the file
+  is opened. An offset would make a mailed file ring at 3am for the person it was mailed to.
+- **Reminders ring only while the file is open**, and the UI says so; there is no server and none is implied.
+  The record of which reminders a reader has seen is reader-local (`localStorage`, keyed by `docId`), never in
+  the file. For a sealed space (`isBodySealed()`) that record is one number, when the reader last left it, never
+  a date or a block id, and a system notification carries no words of the space. A system notification needs a permission granted from an explicit click in Upcoming; nothing
+  prompts on load. A reminder this reader has not seen rings on open only if it came due within the last
+  seven days (`RING_WINDOW_MS`, the same week Upcoming lists): a mailed or year-old file must not ring its
+  whole past at once.
+- **Markdown.** A date exports as `[[YYYY-MM-DD]]` (the journal entry's own title, and Obsidian's daily note),
+  then the time, with `⏰` before a reminder; a person stays `@Name`. Importing `[[YYYY-MM-DD]]` stays a page
+  link (or the literal wikilink), never a guessed date mention.
+- **Unlinked mentions never match inside a date token** (`mentions.ts scanRuns` masks it), so linking a
+  journal title can never split `@2026-12-24` into `@` plus a link.
+- **Pointers.** `spaces/src/atmention.ts` (model), `spaces/src/atmentionui.ts` (chip, picker, reminders,
+  Upcoming), `scripts/test-spaces-date-mentions.ts`, `scripts/test-spaces-mentions-browser.mjs`.
+
+
+## 2026-12-21 — bento/spaces: side-by-side pages are one editor driving two surfaces, and the layout is the reader's
+
+- **Decision.** Two pages side by side (spaces/src/split.ts, rules in splitstate.ts) do NOT run a second
+  editor. The pane with the focus is the one `Editor` drives: `editor.main` and `store.pageId` are re-pointed
+  when the focus moves (capture phase on the app root, before anything inside a pane hears the event), and the
+  pane without the focus is painted from the store on every change (`paintPage(aside)`). So every feature keyed
+  on "the page in view" — the keymap, ⌘K, find, the properties panel, comments, undo's page-scoped checkpoints,
+  presence — follows the focused pane with no per-feature work. A later PageView refactor of editor.ts must keep
+  that contract: the split owns layout and focus, never a copy of page state.
+- **Focus moves announce 'selection', never 'page'.** 'page' repaints the driven surface, which would replace
+  the DOM under the click that is moving the focus. The properties panel and the presence channel already listen
+  to 'selection'. `store.restoring` (true while undo/redo announces) lets the split put an undone edit back in
+  the pane it was made in instead of navigating the focused pane there.
+- **The layout is reader-local view state**, never in the document: `bento-sp-split:<docId>` in reader storage
+  (kernel storage.ts), `{ pages: [id, id], focus, ratio }`, page ids only, parsed as untrusted. A sealed space
+  (`isBodySealed`) keeps it in memory, deletes any stored copy at boot, and setting a password deletes it
+  (doccmds.ts), as favorites do. No format change: an older build opens the same file exactly as before.
+- **One `<main>`.** The window's own `main.sp-main` is always the first pane; the second is a `role="region"`
+  named by its page. Ids inside the second pane get a `--side` suffix with every in-pane reference (`href="#…"`,
+  `url(#…)`, ARIA IDREFS) following, so the same page open twice never duplicates an id.
+- **Keys.** ⌘\ (Ctrl+\ off Mac) toggles the split (Obsidian's "split right"; unused by the app and browsers);
+  ⌥⌘←/→ moves between panes while split (on GNOME Ctrl+Alt+arrows may be taken by the desktop — a click, Tab
+  or the pane header still moves the focus). ⌘W is not used: browsers do not let a page have it.
+- **Owner:** spaces (claude/spaces-split-view). Guarded by scripts/test-spaces-split.ts and
+  scripts/test-spaces-split-browser.mjs.
+
+
+## 2026-12-22 — spaces at 10,000 pages: what a keystroke, the page list and the graph may cost
+
+Settled while making bento/spaces fast at large sizes (branch `claude/spaces-large-space-perf`). Each point is
+something a later change could undo without noticing.
+
+- **A typing run writes ONE page, and the index now depends on it.** `store.touch()` no longer rebuilds the
+  derived index per keystroke: `spaces/src/liveindex.ts` keeps it when one pass over the run's page (and the
+  page in view) proves the page and block objects, the parent and the links are what `buildIndex` recorded.
+  Other pages are not re-checked. That was already the undo contract (a run's checkpoint is the page), and it
+  is now also the index's: a new `runEdit` caller that writes a second page, or replaces a block object, gets
+  a stale backlink panel, not just a wrong undo. Structural change goes through `commit`, which always
+  rebuilds. `scripts/test-spaces-liveindex.ts` holds a kept index equal to a full rebuild.
+- **The page list is windowed past 400 rows (`spaces/src/treeview.ts`), never below.** A small space renders
+  every row exactly as before. The windowed list keeps its full height as padding, gives every drawn row
+  `aria-setsize`/`aria-posinset`, moves only by trimming and adding rows at its ends (a focused or dragged row is
+  never removed or moved by a scroll: outside the window it is pinned at its own place, with a neighbour each side
+  for Tab), and is placed from remembered geometry without a forced layout. Rows have ONE height,
+  measured, not assumed: a design that gives rows different heights breaks the arithmetic.
+- **The graph is exact below 600 pages and approximate above.** At 600 pages and more, repulsion is
+  Barnes-Hut (theta 0.9) and the layout runs in slices through a MessageChannel (timers and rAF are throttled
+  in a hidden tab), with an "Arranging N pages…" status until it lands. Below 600 the all-pairs loop and the
+  synchronous layout are unchanged, so every existing graph lays out to the same picture. A grid with the
+  exact range cutoff was tried first and rejected: at this density a cell holds hundreds of pages, so the pair
+  count barely falls. The quadtree stops splitting before its arrays are full; without that, a few hundred pages
+  a hair apart loop forever.
+- **Undo keeps the step it just took, whatever the budget.** A whole-document checkpoint larger than the
+  24 MB budget evicted itself, so ⌘Z took back the step before (measured at 10,000 pages in the built shell).
+  The newest entry is never evicted; a 42 MB space therefore holds one 42 MB checkpoint.
+- **Not done here, and why.** `content-visibility: auto` on blocks would skip layout of a long page's offscreen
+  blocks, but it implies paint containment, which clips the hover gutter (it sits outside the block's box);
+  wrapping runs of blocks in chunks would change the DOM the editor walks. The cost that remains largest at
+  this size is the kernel's: the sync session's flush diffs the whole document a quarter second after every
+  local change (one task of about 0.6 s at 5,000 pages, 1.3 s at 10,000), and that is a kernel
+  change, reported rather than worked around.
+
+
+## 2026-12-22 — spaces: where two features meet, which one gives way
+
+Settled while combining the open spaces branches (branch `claude/spaces-integration`). Each point is a place where
+two features were right alone and wrong together; scripts/test-spaces-together-browser.mjs holds the ones that show
+in a browser.
+
+- **"What is in the space" is `livePages` / `index.trashed`, never `doc.pages`.** A deleted page stays in the
+  file, so every list, picker, relation, rollup, reminder, export and import asks trash.ts. A copy for somebody
+  else (reading copy, page as a space, HTML, Word, slides) names it nowhere: relation ids and their stored text,
+  view and period scopes and filters, page types, templates and drawn pictures included — and a page deleted
+  forever is named no more than one in the Trash. A link into it keeps its own words, as before. An invite, a
+  view-only copy, a duplicate and the file itself still carry the Trash: they are the space (2026-12-21).
+  Undo and New page keep working while a deleted page is on screen; what would write on it does not.
+- **One of each.** One clipboard writer for blocks (clipboard.ts), used by block selection, the block menu and
+  ⌘C; one duplicate and one move for pages (pageops.ts), used by the page list and the command palette; one
+  "Copy link to block" (the one that scrolls); one `.zip` entry point (importui.ts `archiveHolds` looks at the names
+  inside: notes, or a document); one copy listener for chips, formulas and mentions alike (atmentionui.ts).
+- **A block link always arrives.** `followAnchor` opens the reader's folds and the toggle headings in the way, for
+  the outline, contents, backlinks, reminders and the side pane, without editing the document.
+- **A feature that listens on the page surface attaches to each pane** (`SplitHost.attach`), and one that keeps
+  state about it lets go when the focus moves (`SplitHost.drive`). Painting the pane without the focus touches
+  neither. What listens on the document does so once: the window is built again by a language change.
+- **The windowed page list is the accessible tree.** Folds, arrows, type-ahead and "3 of 40" come from the whole
+  list, whatever rows are drawn; the one tab stop is always drawn. The keyboard moves with the arrows, not Tab.
+- **What runs on every key, page switch or timer does not search the page or the space.** Each feature's one search
+  was fast enough alone; together they doubled a page switch at 5,000 pages. The block selection answers plain typing
+  before it looks at anything; the outline refreshes once per frame, whatever asked; reminders re-read the space only
+  when its revision has moved. scripts/test-spaces-perf-browser.mjs holds the total.
+- **A formula cannot name a relation or a rollup, and a rollup cannot add up a formula.** Both are refused with a
+  message, rather than settled by an evaluation order.
+- **A column layout is not nesting** for Tab on selected blocks either: a block leaves a column by being dragged.
+
+## 2026-12-22 — bento/spaces packs its runtime with LZMA, in base91
+
+Follows 2026-11-20 ("Other apps stay on deflate until each is built and measured") for spaces: the same block type
+(`bento/lzma-b91`), the same flags, the same pinned `lzma1` 0.8.0 as a devDependency. Dash and type stay on deflate.
+
+- **Measured, spaces** (branch `claude/spaces-integration`, node 24, local): 770,033 B → 627,463 B, 142,570 B or 19% off.
+  Two builds of the same tree are byte-identical.
+- **Cost: opening time.** File opened to page list drawn, starter space, median of 30, builds interleaved: headless
+  Chromium 389 → 446 ms, full Chrome 418 → 553 ms. For scale, main's smaller app takes 283 and 303 ms.
+- **The splice contract holds in both directions.** Each build's own updater, driven through its own About dialog
+  against a stand-in release server (only the signature check was stubbed): 0.1.0, main and the deflate build of this
+  branch each update into the LZMA shell, and the LZMA shell updates into each of them and itself. The document that
+  opens is the one that went in, plus the sync state every updater since stamps on purpose; it can be edited, saved and
+  opened again. The same with a password set. Every copy (save a copy, duplicate, page as a space, invite, view-only,
+  reading copy), with and without a password, opens from the LZMA shell.
+- **Hosts.** Nothing new to ship: the type is already in every host's allowlist, since slides (2026-11-21).
+
+## 2026-12-21 — bento/talk: a time a Date cannot hold is unknown, and kept as written (provisional, recommended; unreleased)
+
+- **The case.** A message's `at` and `edited`, a pin's `at` and a reaction's
+  time are the sending copy's numbers, and JSON carries any finite one. On
+  `1e300` the view threw (`toISOString`), so one peer or one hand-made file
+  stopped the channel from being drawn for everyone.
+- **One test, `timeOf` in talk/src/model.ts.** A finite number within ±8.64e15
+  ms is itself; anything else is 0, "unknown", which is what parseDoc already
+  makes of a time that is not a number. The view (talk/src/when.ts), search,
+  the pin list and the Markdown export all ask it. Unknown is shown as
+  "Unknown time", orders as the oldest, and exports under "No date".
+- **Nothing is rewritten.** parseDoc still repairs only non-numbers; a number
+  out of range stays in the file exactly as written (additivity), and a newer
+  build that gives such numbers a meaning loses nothing.
+- **The export now dates a time before 1970**, as the view does. It used to
+  call any time at or below 0 "No date"; the two now agree on which times are
+  known.
+## 2026-12-21 — bento/talk: attention signals are the reader's, and a sealed talk says nothing (provisional, recommended; unreleased)
+
+- **Nothing new in the file.** The tab title's count, the app badge, the
+  notification switch and Shift+Esc's "everything read" all come from, or
+  write, the read marks this browser keeps by `docId` (`talk/src/viewer.ts`).
+  The format does not change.
+- **The title follows Slack:** `(N) ` for unread messages that mention the
+  reader (muted channels included, as their sidebar badge is), `* ` for any
+  other unread in a channel not muted, nothing otherwise. Not Discord's
+  all-unread count: a number for every message in a busy talk is never zero
+  and soon ignored.
+- **Notifications are opt-in per talk and per browser**, asked for by the
+  click that turns them on and never before. Only a mention of the reader or
+  a reply to the reader's message, only while the tab is hidden, never from a
+  muted channel, and only for what arrived after the talk was opened (a
+  message its sender dates over 15 minutes back is history, not news). The
+  body is plain text (`md.ts plain`), one line, cut short.
+- **A sealed talk (`isBodySealed`) stays neutral everywhere this leaks**: the
+  title is `bento/talk`, no badge is set, and a notification says only "New
+  mention" / "New reply" under `bento/talk`. A notification leaves the page
+  for the system's history, lock screen and other devices, out of reach of
+  the password. Guarded by `scripts/test-talk-attention.ts` and section 18 of
+  `scripts/test-talk-browser.mjs`.
+## 2026-12-21 — bento/talk: saved items and reminders are the reader's; `#m=<id>` links to a message (provisional, recommended; unreleased)
+
+- **Saved items and reminders are viewer state**, like a read mark or a mute:
+  `localStorage` key `bento-talk-saved-<docId>`, `{ v: 1, items: { <message id>: { at, remind? } } }`,
+  message ids and times only, never text (so a sealed talk leaves nothing
+  readable there through it). Nothing is added to the document, so there is no
+  format change and no doc map. A reminder saves its message (Slack's "Later");
+  unsaving drops the reminder. A reminder fires only while the file is open, as
+  an in-page banner; one that came due while it was closed fires at the next
+  open. It is cleared in storage before it is shown, so a second tab of the talk
+  does not show it again. Nothing is surfaced outside the page.
+- **A saved message that is not in the talk is listed as deleted and is never
+  dropped by absence** (the rule of *a missing message is not a deleted one*);
+  the reader removes it.
+- **`#m=<id>` is the message-link fragment** of a talk file, and the only hash
+  talk reads. It is read strictly (`^#m=[A-Za-z0-9_-]{1,64}$`); a message
+  whose id falls outside that set gets no link. The link is only the fragment:
+  a file cannot know its address on another disk. Later features that put
+  state in the hash must not reuse `m=`.
+- **A locked copy draws no message controls** (unchanged), so the bookmark and
+  ⋯ are not offered there; its Saved list and links still work.
+- Guarded by `scripts/test-talk-saved.ts` and §18 of `scripts/test-talk-browser.mjs`.
+## 2026-12-21 — bento/talk: undo of a deleted message is the same message re-inserted (provisional, recommended; unreleased)
+
+- **Decision.** Deleting your own message in bento/talk deletes it at once, as before, and shows "Message
+  deleted · Undo" (8 s, paused while hovered or focused; ⌘Z / Ctrl+Z outside a field). Undo is a NEW local
+  change that re-inserts the SAME message (same id, same place, its files' bytes, its pin and every reaction key
+  it had). The sync engine already allows this: an insert stamped after a tombstone out-ranks it
+  (kernel/src/sync/crdt.ts "undo-of-delete is a fresh ins carrying the full node"), so every copy brings the
+  message back under its id and replies' `re`, the pin and the reactions resolve again. `talk/src/undo.ts`,
+  rows in `scripts/test-talk-undo.ts` (alone and on the engine) and section 18 of `scripts/test-talk-browser.mjs`.
+- **Refused: delay the delete (hide locally, commit when the toast expires).** Until then the message would still
+  be in the talk: in a save, in the recovery copy, at every other copy, and a crash or closed tab would keep a
+  message its author deleted. Re-posting under a NEW id was refused too: replies, the pin and the reactions name
+  the old id and would orphan. The cost of the chosen way is that other people see the message go and come back.
+- **No format change.** Nothing new is stored in the talk; what Undo needs is held in the tab's memory only,
+  never in the file or browser storage, and dropped with the toast.
+- **No "undo send".** A delayed send needs an outbox the save, recovery and live paths would all have to treat
+  as not-yet-the-talk; delete (now undoable) is how a sent message is taken back. Revisit with a design for that
+  outbox, not as a timer in the composer.
+## 2026-12-21 — bento/talk: a reaction is any one emoji (provisional, recommended; unreleased)
+
+- **The `reacts` key is unchanged**: `<message> <emoji> <person>`, one per key, merged per key (`DOC_MAPS`). What
+  changes is which emoji a copy writes: any ONE emoji grapheme, not only the six of `REACTIONS` (now the quick
+  row and the order drawn first). `isReactionEmoji` in `talk/src/model.ts` is the rule: ONE emoji written the
+  way Unicode's fully qualified form writes it (a pictograph, VS16 only on a text-default one, at most one skin
+  tone, tags only on 🏴 as a subdivision flag, ZWJ only between such pieces; a pair of regional indicators; a
+  keycap), one grapheme by `Intl.Segmenter` where there is one, at most 32 UTF-16 units. No space can enter a key
+  that way, so a reaction cannot forge another key, and no invisible tail (a spare VS16, a stray tag, a trailing
+  ZWJ) can make a key that draws like another and splits its chip. The rule is a pattern, so a browser with no
+  segmenter applies it too.
+- **20 different emoji a message**, checked by the copy that reacts, like the pin cap: a race can pass it by one.
+  Joining an emoji already there, and taking one's own back, is always allowed.
+- **Draw order is the quick row, then the earliest `at` of each other emoji, then the emoji's code units**, so
+  every copy draws the same row. A key whose emoji fails the rule is kept, never drawn.
+- **Older builds** (`reactionsOf` filtered to `REACTIONS`) show only the six and keep every other key through
+  load, sync and save; deleting the message drops them as before. Nothing to fold: the map is the same map.
+- **Frequently used emoji are the reader's** (browser storage by `docId`), never in the file. The emoji list
+  (`talk/src/emoji-data.ts`, gemoji's names, MIT) is checked in and bundled: nothing is fetched, no images, the
+  system's emoji font.
+## 2026-12-21 — bento/talk: polls, and votes as a map (provisional, recommended; unreleased)
+
+- **A poll is a typed field of its message**: `poll: { q, options, multi? }`,
+  2 to 10 options of at most 200 characters (rule 1 of `talk/src/model.ts`: a
+  richer message adds a field, never markup). The message's `text` is the
+  question as plain text, so a build without polls shows it.
+- **The options are fixed once posted.** A vote names an option by its INDEX,
+  so an option that changed or moved would move votes with it. An edit changes
+  `text` only; a poll whose question was edited shows the new text above the
+  card, and the export writes both.
+- **Votes are a doc-level map, `votes`**, one key per
+  `"<messageId> <optionIndex> <voterId>"` → when, exactly as `reacts` (rule 5).
+  As a field of the message (or one value) two people voting at the same
+  moment would lose one vote; as keys both survive. It is in `DOC_MAPS` and
+  `TALK_FIELDS`, so an older build writes a literal `votes.<key>` that
+  `foldDottedMapKeys` puts back (the pins precedent).
+- **A vote is a claim**, like a reaction: the voter id is whatever the copy
+  says, and anyone who can write the document can write any key. A poll is a
+  show of hands, never a ballot.
+- **Single choice is enforced by the voting copy**: a vote removes that
+  person's other keys for the poll. Two of one person's copies voting at once
+  can still leave two keys; the tally counts one, their latest (on equal
+  times, the lower option), so every copy counts the same. Pressing an option
+  acts on what the tally counts, not on which keys exist: the counted one is
+  taken back (all their keys go), any other becomes their only vote.
+- **Deleting the message drops its votes**, and so does deleting its channel;
+  a fresh talk carries none. A vote that races its poll's delete leaves a key
+  nothing counts, as a reaction does (not tidied, unlike a pin).
+- **What a peer wrote is read, never trusted**: a `poll` this build cannot read
+  whole (one option, a non-text one, more than 10) is not a poll and the
+  message shows its text; a vote key naming no option counts for nothing and
+  is kept. View-only and reading copies show results and cannot vote.
+
+Guarded by the POLLS rows of `scripts/test-talk-model.ts`, the votes rows of
+`scripts/test-talk-sync.ts` (with a not-a-map mutant and an older-shape copy),
+the poll rows of `scripts/test-talk-export.ts`, and section 18 of
+`scripts/test-talk-browser.mjs`.
+## 2026-12-21 — bento/talk: disappearing messages are deleted in the file (provisional, recommended; unreleased)
+
+- **Format (additive).** A channel gets optional `ttl` (ms) and `ttlSet`
+  (`{ ttl, by, at }`: the value the last change set, 0 for off; who, an
+  author id and a claim; when, their clock). The control writes off, 1, 7, 30
+  or 90 days; a reader obeys any finite value of at least a minute (a newer
+  build's choices) and reads a smaller or broken one as off, so a damaged
+  field cannot empty a channel. Off removes `ttl` and keeps `ttlSet`. They
+  are channel (parent-node) properties: the engine merges each as its own
+  register, already for every build, so no `DOC_MAPS` change.
+- **Who and when are ONE value.** The first shape had `ttlBy` and `ttlAt` as
+  fields of their own. Each is its own register, and the differ sends only
+  the fields that changed, so two people changing the setting at once could
+  leave the value from one and the name from the other ("Ben turned off…"
+  when Ana did; `scripts/test-talk-sync.ts` keeps that shape as a mutant).
+  `ttlSet` merges whole. It still races `ttl` itself, so the line names
+  someone only while `ttlSet.ttl` is the value in force (`ttlChange`), and
+  otherwise names nobody; the badge always shows the rule in force.
+- **Semantics: a retention rule over the document.** A message whose time plus
+  its channel's ttl is not in the future is deleted (`model.ts expire`), with
+  its reaction keys, its pin and the bytes of files no other message carries
+  (`dropUnusedAssets`). Not a view filter: the delete is an ordinary change.
+  It applies to what is already there: turning it on or shortening it deletes
+  older messages at once for everyone, and the dialog says how many first.
+  Signal's "only messages sent after the change" would need a per-message
+  ttl and would leave the file holding text its channel says has gone.
+- **When it runs.** On load, before the first paint; before every write, as
+  part of `disarm()` in main.ts, which already precedes ⌘S, the quiet save,
+  every copy kind, the update download, `serialize()` and `serializeAuto()`;
+  in `read()`, *Copy talk JSON* and the Markdown export; on the next task after
+  every change, local or remote; on a whole document swapped in (Replace from
+  JSON, `loadDoc`, a recovered snapshot) before the swap paints it; and once a
+  minute.
+- **The clock.** A message's time is its `at`, the sender's claim, never
+  `edited`: an edit restarting the clock would let anyone keep a message by
+  editing it, and the ttl is about when it was said. A message dated more than
+  `FUTURE_SLACK` (10 minutes) ahead of the reader runs from the reader's first
+  sight of it, kept in this browser by docId and never in the file, so a wrong
+  or hostile clock cannot keep it alive here (another reader keeps their own
+  first sight). Limits: a sender whose clock is behind sees its messages go
+  early; a reader whose clock is far ahead deletes early, for everyone. Each
+  copy's clock is trusted to be roughly right. A message whose `at` is not a
+  number (which only a peer's op can carry: `parseDoc` already reads it as 0)
+  is due at once, never kept forever.
+- **Sync and merge.** The engine's delete is a tombstone that beats a
+  concurrent edit, and a restored fork's snapshot does not revive it (rows in
+  `scripts/test-talk-sync.ts`, including a saved file merged by snapshot). What
+  the merge can still bring is a message posted offline with an old time and
+  never seen here, or a reaction made to a message while it expired elsewhere
+  (its own map key). So the rule re-runs after every remote merge, and that
+  run also drops reaction keys whose message the engine knows is deleted
+  (`danglingReacts`, the `messageGone` test pins use). The rig's mutant shows
+  the reaction surviving without the re-run.
+- **Copies that cannot write** (a reading copy, a view-only copy) apply the
+  rule in memory only: they show nothing expired and save nothing expired, and
+  send nothing. A newer build's file (frozen) is not touched.
+- **Known limit: an older build does not enforce it.** It keeps the fields
+  (additivity) and deletes nothing until a newer build opens the file or
+  merges with it. Documented in `talk/README.md`.
+## 2026-12-21 — bento/talk: importing another messenger's history (provisional, recommended; unreleased)
+
+- **What.** *⋯ → Import history…* and `window.bento.importHistory()` read a Slack export ZIP, a
+  DiscordChatExporter JSON, a WhatsApp chat (.txt or .zip) or a Telegram result.json (`talk/src/import.ts`, pure)
+  and add each source channel as a NEW talk channel. Existing channels are never touched.
+- **Format: one additive message field.** An imported message carries `imported: { from: 'slack' | 'discord' |
+  'whatsapp' | 'telegram' }`. It is a field of a message node, not a doc-level map, so `DOC_MAPS` and
+  `TALK_FIELDS` do not change, and an older build keeps it as an unknown key (PLATFORM §3). Nothing grants or
+  refuses on it: it only draws an "imported" badge.
+- **Authors: deterministic synthetic ids.** Each source person writes under `imp-` + a 14-character hash of
+  (source, scope, their id there), e.g. Slack team + user id. The same export imported twice names the same
+  people the same way, and an imported author can never equal a local `u…` id, so nothing imported is "yours" to
+  edit. `name` and `at` are what the export says. Like every author, it is a claim.
+- **Text stays text.** Slack markup is converted to the plain text it stands for (`<@U1>` → `@Name`,
+  `<url|label>` → `label (url)`, one-pass entity decode). Files are listed as `📎 name` lines. Nothing an export
+  names is ever fetched (`url_private`, CDN addresses).
+- **Bounds, each counted rather than silent:** talk's own ZIP reader (stored and deflate only; ZIP64 and
+  encryption refused; path-out names ignored), 64 MB unpacked counted while streaming, 50,000 entries, 500
+  channels and 100,000 messages per import (the oldest dropped), text cut at `MAX_TEXT`.
+- **Not while live.** One import is one local change. A live session sends a change as one relay frame (about
+  1 MB ceiling), and the kernel drops a refused change for the others, so the copies would diverge. Import is
+  refused while a live session is on, until the session can send a large change in parts (a kernel change, not
+  made here). The history starts read for the importing reader (viewer state, never in the file).
+## 2026-12-21 — bento/talk: the file preview, and messages in it are opt-in (provisional, recommended; unreleased)
+
+- **What.** bento/talk registers a static preview with the kernel (`talk/src/preview.ts` → `registerPreview`),
+  under every rule slides set: shell furniture, not document data; script-free; one constant `<style>`; replaced on
+  every save; none for a sealed talk (the kernel's veto, plus a second check in the builder). It draws the title and
+  the channel names, in the suite's light palette, and the last four messages of the most recently active channel
+  (by sender clock) as author + one line of plain text (`md.ts plain`, 140 characters) — never an image, a link, a
+  file's name or bytes. Budget 16 KB, falling back to fewer messages, then none.
+- **Ruling needed (maintainer): messages are OPT-IN.** A thumbnail shows message text to anyone who can browse the
+  folder, without opening the file — a privacy exposure a messenger's users would not expect. So the default draws
+  the title and channels only; *About → Show messages in the file preview* turns messages on. Recommended; the
+  alternative (on by default) is one line in `previewShowsMessages`.
+- **Format (additive).** `previewText?: boolean` at the top level of the talk, classed `content` in
+  `TALK_FIELDS`: the choice is the talk's, so it syncs as one whole-value register (two writers at once converge
+  on one value), every copy (reading, view-only, invite) carries it, and a copy that cannot write shows it
+  disabled. Only `true` means yes; absent, `false` or any other value (a newer build's shape) means title and
+  channels only, and is kept as it is. Turning it off writes `false`, not a delete. An older build keeps the key
+  through load and save, applies it from the wire, and never emits it (allowlist sync). Not a `DOC_MAPS` map: it
+  has one value, nothing to merge per key.
+- **Escaping.** Peer text reaches the preview only as text nodes; the kernel's serializer writes `&`, `<`, `>` as
+  entities. Quotes in a text node are inert and left as characters; no peer text is ever in an attribute or the
+  style sheet (asserted by `scripts/test-talk-browser.mjs` 18).
+## 2026-12-21 — bento/talk: a People panel that asks no identity agent (provisional, recommended; unreleased)
+
+- **What it shows.** Each person here now: the typed name (text, ticks stripped by slides' `claimedName`), a role
+  only where `session.keyProven(actor, pub)` holds in a v2 room (a presence `role` alone is never shown), and the
+  bento/id state with slides' words and rules (`talk/src/vouchstate.ts` is a copy of slides' decision module,
+  with the kernel's `RESOLVED_FIELDS` and `isVoucher` copied and held equal to the kernel's by
+  `scripts/test-talk-people.ts`).
+- **No agent.** `identityAgent()` stays with its one pinned caller, slides' People panel (the bento/id P1 entry
+  and `scripts/test-identity.ts`, whose walk does not cover `talk/src`). Talk neither calls it nor imports a value
+  from `identity.ts` (type-only imports), sends no identity of its own (`useIdentity` is never called), and a
+  peer that proves an identity anyway reads "couldn't check" (`failed`, why `noagent`), never ✓. Letting talk ask
+  is the maintainer's ruling, and should come with talk in the pin's walk.
+- **A ✓ on a message row** may mean only: someone verified is here now under this author id, and the message is
+  one that was not in the talk when they arrived and does not claim an earlier time. Because `by` is a claim any
+  writer can make, the message must also have been CREATED by that verified session (the actor of its birth op in
+  the sync engine, `state.births`) and be unedited (nothing says whose a text edit was). Never on history; two
+  people here claiming one author with different (or missing) verification is no ✓. The author name on a message
+  row is shown with tick marks stripped (`claimedName`), so no typed name can pose as that ✓; the file keeps the
+  name as typed.
+- **Joined / left** wrap slides' `PresenceToasts` (copied): nobody already here when the file opens, or when a
+  file that arrived shared first joins, is announced; this person's own other tabs (same claimed author id) are
+  not announced but are listed; at most three announcements in 20 s.
+- `presencetoasts.ts` and the vouch state machine are now copied in two apps; they belong in `kernel/src/ui`
+  (a serialized kernel change).
+## 2026-12-21 — bento/talk: an archived channel is the talk's, and it is not a lock (provisional, recommended; unreleased)
+
+- **`archived: { by, at }` is an optional field of a CHANNEL**, not a doc-level
+  map. The sync engine already keeps a parent node's props one register per
+  (channel, key), so archiving one channel cannot lose another's archive, and
+  a post racing it is a child node beside the prop: both land
+  (`scripts/test-talk-sync.ts`). `DOC_MAPS` and `TALK_FIELDS` do not change.
+  `by` is a claim, as a pin's is; a value that is not an object is not an
+  archive and is kept as written.
+- **Archiving is refused in the UI only.** `post()` into an archived channel
+  succeeds (`window.bento`, an older build, a post in flight): a refusal in the
+  model could not bind those copies, so the format says "archived" and the
+  screen stops writing (composer replaced, message controls off). Unarchive
+  restores the channel exactly; delete stays available. The last channel that
+  is not archived cannot be archived (checked by the copy that archives, so a
+  race can archive every channel; the screen then offers Unarchive).
+- **Older builds show an archived channel as a normal one** and keep the field
+  through their saves (unknown keys are preserved). A fresh talk keeps which
+  channels are archived: it keeps the channels.
+- **Starred is viewer state**, in the browser by `docId` beside mute, never in
+  the file.
+## 2026-12-21 — bento/talk: a private conversation is another talk, born live (provisional, recommended; unreleased)
+
+*Start a private talk…* / *Message <name> privately…* makes a NEW talk rather than a private channel, because one
+talk is one membership: every holder of a talk's file or invite holds every channel's key, so a channel cannot be
+private from the rest of its talk without per-channel keys (a kernel and format change nobody has designed).
+
+- **It is built from `emptyDoc`, never projected from the open talk** (`talk/src/private.ts`): a fresh `docId`, fresh
+  credentials from the kernel's own `mintCollab`, the app's note, and the optional first message. Nothing of the open
+  talk (messages, channels, people, files, keys, unknown fields) is in it, and nothing about it is committed to the
+  open talk unless the person ticks the note, which is one plain sentence with no link, room or key.
+- **It is born live** (`collab.on: true`), unlike a fresh talk, which is saved dormant until *Start live session*:
+  its only purpose is the person it was made for, whose invite copy (minted from the private talk's own owner key
+  with `mintInvite`, built by the existing `inviteCopy`) joins on open.
+- **It is written plain** (`serializeFile`), whatever seals the open talk. The kernel holds one password per page and
+  has no way to encrypt a second document under another; a private talk under the open talk's password would hand
+  that password to the other person. Setting one is the private talk's own About.
+- No format change: both files are ordinary `bento/talk` v1 documents.
+## 2026-12-21 — bento/talk: audio is played, decided from its bytes (provisional, recommended; unreleased)
+
+Amends "bento/talk: files in messages" (2026-11-30), which drew images only.
+Voice messages (`talk/src/voice.ts`) add a recorder and a player; the format
+does not change.
+
+- **A recording is an ordinary file.** The composer's microphone records with
+  MediaRecorder (webm/opus where the browser can, else mp4), at most five
+  minutes and within the 7 MB file limit, and attaches the result through the
+  same path as a picked file: `files`, the asset pool by content hash, the
+  blob offload when live, the password envelope when sealed. No `voice` field,
+  no duration, no waveform is stored. Its name, `Voice message <date> <time>`,
+  is English in every interface language: it is the sender's content, like a
+  camera's file name, and it ends up in the file and in the Markdown export.
+- **What is played is decided from the first bytes** (`audioType` in
+  `talk/src/audio.ts`), never from the name or the `mime` a sender wrote:
+
+  | bytes | played as |
+  | --- | --- |
+  | `1A45DFA3` EBML header whose DocType element (walked, not searched) is `webm` | `audio/webm` |
+  | `OggS` | `audio/ogg` |
+  | `....ftyp` with `M4A ` or `M4B ` as major or compatible brand | `audio/mp4` |
+  | `....ftyp` of another brand whose `moov` has tracks, every one with handler `soun` (moov → trak → mdia → hdlr, walked as boxes) | `audio/mp4` |
+  | `ID3` v2.2–2.4, or an MPEG-1/2 layer III frame header (not ADTS, not JPEG) | `audio/mpeg` |
+  | `RIFF....WAVE` | `audio/wav` |
+
+  A webm with a video track also passes (proving "audio only" means walking
+  the tracks) and plays as sound. An MP4 can be proved sound-only cheaply,
+  so it is: a browser's audio/mp4 recording (brand `isom`) plays, and an MP4
+  with a video track, or whose `moov` is not where a walk finds it (after a
+  large `mdat`, or cut off), does not. Matroska, QuickTime and 3GP do not
+  either. Video stays a download, as SVG and HTML do. Images are sniffed first (a WEBP is RIFF too).
+- **Why playing audio is safe on this origin.** The bytes reach an `<audio>`
+  element (created in script, never in the DOM) from a `blob:` URL that this
+  page makes of its own bytes under the `audio/*` type it sniffed. A media
+  element only decodes: it builds no document, runs no script and follows no
+  reference inside the file, and bytes it cannot decode fire `error`. The URL
+  is never navigated to, put in a link or a frame, or opened in a window, which
+  is the only way a `blob:` URL becomes a document of the talk's origin. So
+  the sniff decides which bytes reach a decoder; it is not what stops script.
+  Both directions are rows: `scripts/test-talk-voice.ts` (each magic, and
+  HTML/SVG/script bytes, a different DocType, a generic MP4 refused) and
+  section 18 of `scripts/test-talk-browser.mjs` (no frame, no element, no
+  `blob:` link, a hostile `.webm` name stays text, an HTML file named
+  `.webm` is a download).
+- **One player per pool entry, outliving its row.** A row is rebuilt whenever
+  a reaction or an edit lands; the `<audio>` is kept per blob URL so playback
+  does not stop then. It pauses when no row showing it is on screen, and is
+  emptied before files.ts revokes its URL (when the pool no longer holds those
+  bytes). One plays at a time.
+- **Limits.** An audio file this table does not know (flac, aac in ADTS,
+  opus in Matroska) is a download. A view-only copy has no microphone (its
+  composer is hidden); it can listen. Calls and live voice stay a kernel and
+  relay design (`docs/briefs/talk.md`), not this.
+## 2026-12-21 — bento/talk: read receipts are opt-in, reciprocal, and in the file (provisional; unreleased)
+
+- **Off by default, per reader.** Nothing is written for a reader who has not
+  turned receipts on. The choice is the reader's, in the browser by `docId`
+  (as mute is). A copy that cannot write shares none and shows none.
+- **Reciprocal, as in Signal: if you do not share, you do not see.** A reader
+  who shares sees "Seen by" for the others who share. A copy that ignores this
+  rule can still read the map: reciprocity is a courtesy of the interface,
+  not a secret. **Maintainer ruling wanted.**
+- **Stored in the file, not in presence.** A doc-level map `seen`, keyed
+  `"<channelId> <authorId>"` → `{ m, at, name? }`, in `DOC_MAPS`, classed
+  content. One key per reader per channel, so concurrent readers never
+  collide; last writer wins per key. Every copy of the file keeps it, and the
+  opt-in says so in words ("Saved copies of the file keep it."). Turning it
+  off deletes the reader's keys; copies saved earlier keep them. A
+  presence-based design (nothing persisted) would need a kernel change.
+  **Maintainer ruling wanted** on keeping receipts in the file at all.
+- **Written sparingly.** Only when the reader's read mark moves, at most once
+  every 10 seconds a channel (the newest one waits), never from inside a
+  remote change, never on a locked copy. Each write is an ordinary change:
+  it makes the talk unsaved and goes out live like any other.
+- **A receipt is a claim.** A copy can write a key under anyone's author id,
+  exactly as it can write a message as anyone. It changes what is drawn and
+  nothing else. Names are one line of text, on screen by `textContent`.
+- **Lifecycle.** A channel's delete takes its keys; a receipt that raced it is
+  dropped once the channel is known deleted (tombstone), as pins are. A fresh
+  talk drops `seen`. A build from before the map keeps a received receipt as a
+  literal `seen.<key>`, which `foldDottedMapKeys` folds back on open.
+
+Guarded by `scripts/test-talk-receipts.ts`, the read-receipt rows of
+`scripts/test-talk-sync.ts` (with a not-a-map mutant), and section 18 of
+`scripts/test-talk-browser.mjs` (two live people).
+## 2026-12-21 — bento/talk: a forward is a message with `fwd`, and its files are its own (provisional, recommended; unreleased)
+
+- **The field.** A forward is an ordinary message of the channel it was sent to,
+  written by whoever forwarded it, with an optional, additive
+  `fwd: { from, id, name, at, text, ch }`: the source channel id and message id,
+  the original author's name and time, the original's text when it was forwarded
+  (at most `MAX_TEXT`), and the channel's name then. `ch` is beyond the brief's
+  list because the fallback below must be derivable from `fwd` alone, and a
+  renamed or deleted channel would otherwise change it. Like `by` and `name`, all
+  of it is a claim by the forwarding copy: it decides how a message is drawn and
+  must never grant anything. A message field, not a doc-level map: it is written
+  once with its message and never merged per key.
+- **Forwarded files go in the forward's own `files`, not in `fwd.files`.** Same
+  refs, same pool keys, no bytes copied. Everything that counts the pool reads
+  `files` (`dropUnusedAssets`, `keep.ts`), in this build and every older one, so
+  deleting the original keeps the bytes the forward names on any copy; an older
+  build shows the files; and the copy that forwarded puts the bytes back if a
+  delete races the forward, as it does for a file it attached. `fwd.files` would
+  have needed every older build's accounting to know about it, and they cannot.
+- **`text` is the comment, then an English fallback.** An older build shows a
+  message's `text` and nothing else, so a forward's text is the comment followed
+  by `↪ Forwarded from Ana in #design:` and the first 600 characters of the
+  original as a `> ` quote. It is computed from `fwd` alone and is English
+  whatever the forwarder's interface language (as the export's structure words
+  are), so every build writes the same bytes and this one recognises them and
+  strips them (`talk/src/forward.ts` `commentOf`); editing a forward edits the
+  comment and keeps the fallback. Text an older build rewrote no longer ends with
+  the fallback and is shown whole, beside the card: nothing is lost either way.
+- **Forwarding a forward with no comment forwards the original** (its `fwd` is
+  copied), so a chain of forwards still names who wrote the words.
+- **`#name` is drawn, not stored.** Like a mention, a link to a channel is found
+  in plain text at render time (`splitChannels`), for names of channels that
+  exist when it is drawn, and opens the channel of that name when clicked.
+  Nothing new is in the format for it.
+
+## 2026-12-22 — bento/talk: a disappearing message disappears wherever its words were copied (provisional, recommended; unreleased)
+
+Settled when the disappearing-messages, forward, polls and notification changes
+were first merged together.
+
+- **A forward keeps the original's time.** `expire()` deletes a forward when its
+  original's `at` plus the ttl of the channel it came from has passed, whatever
+  channel the forward is in, and whether the timer was set before or after the
+  forward was made. `fwd.ttl` (optional) records that ttl when forwarding, for
+  when the source channel is later deleted. The whole message goes, its
+  sender's comment with it: the comment is about words that are gone, and the
+  message's `text` quotes them for older builds. A comment forwarded on its own
+  is its writer's words and is not affected.
+- **Whose words a forward carries.** Forwarding a commented forward takes the
+  comment only, under its own channel's rule, and none of the original's files.
+  A forward whose text an older build edited keeps the original's time as a
+  whole, since the original's words cannot be told from the rest. Deleting a
+  channel first writes its current ttl (or none) into the forwards made from it.
+- **What is unread stays unread** when the last message read disappears: the
+  reader's mark also keeps the time of the newest message seen (`readAt`, in the
+  browser, never in the file).
+- **An expired poll takes its votes**, as it takes its reactions, and Undo of a
+  deleted poll brings them back.
+- **Known limit, mixed versions.** A build whose map list lacks `votes` or `seen`
+  keeps their changes as literal `votes.<key>` entries and never removes one, so
+  a vote or a receipt taken back can return from a file it saved. talk is
+  unreleased, so no such build is in anyone's hands but a tester's.
+- **A notification for a message that will disappear is the sealed talk's**: "New
+  mention" or "New reply", no name and no quote. The operating system keeps
+  notifications, and no page can reach one after its tab is closed.
+- **The saved sync state is cleaned in any talk that has a timer**, not only in
+  the channels that have one, because a parked edit of an expired forward sits
+  under a channel that keeps its messages. Known cost: if a deleted message is
+  brought back with Undo on one copy while another copy edits it, a file saved
+  in between and reopened may miss that one edit.
+- **Still true:** nobody can take back what a person already saw, saved or
+  exported, and a build from before the timer enforces none of this.
+
+## 2026-12-21 — kernel sync: a text seed out-ranks the register it was derived from
+
+- **Decision.** When a text generation (seed `sd`) duels a whole-value set of the same text key (register
+  `rr`, or an incoming set stamped `[l, a]`), only the lamports are compared: the set wins iff its lamport is
+  strictly higher than `sd[0]`. A tie goes to the seed. One helper, `setBeatsSeed` in
+  `kernel/src/sync/crdt.ts`, is used by every site that decides that duel: `applyTxt`, `applySet`, and the
+  three in `mergeSnapshot` (register-vs-local-generation, the local-generation sweep, and remote-generation
+  acceptance). Seed minting, `cmpReg` itself, seed-vs-seed, seed-vs-birth and seed-vs-tomb are unchanged.
+- **Why.** A seed is `[max(register, birth) lamport, contentHash(base)]`, minted from the very register it
+  then duels, so the lamports are EQUAL by construction. `cmpReg` then compared `'h…'` (the hash's prefix)
+  with the setter's actor id. The minting replica never asks (diffText applies its own op), so whenever the
+  setter's id sorted above `'h'` — about half of all `Math.random().toString(36)` ids — the setter and every
+  replica that took the set first dropped the edit the minter kept: permanent, silent divergence. The trigger
+  is any whole-value set of a text key followed by a peer's text edit: diffText's self-heal fallback, a text
+  key going from absent to a string, a type change. The rule now matches the birth rule beside it
+  (`sd[0] < birth[0]` voids) and is what the minter already assumed. Every rig named its actors `A`, `a0`…,
+  which sort below `'h'`, so nothing saw it; `scripts/test-sync.ts` now names setters on both sides of `'h'`
+  and fuzzes with whole-value text sets.
+- **Rejected: mint seeds at lamport+1.** The minter's own first insert then carries the seed's lamport, the
+  RGA's local self-check fails and diffText falls back to a whole-value set, which wipes a concurrent first
+  editor's generation: measured, concurrent first editors lose one edit in 12 of 24 actor orderings, even on
+  adopted text with no set at all. It also leaves every seed minted by an already-shipped client exposed.
+  Also rejected: deciding the tie by checking that the register's value hashes to the seed (a register's
+  value is not kept once a generation owns the text, so replicas cannot agree), and having a minter whose
+  seed would lose send a set instead (half of all actors become whole-value writers; concurrent edits lost).
+- **No wire or format change.** Ops, seeds and `SyncStateJSON` are byte-identical; `test-sync-equiv` holds.
+- **Mixed fleets (old and new clients in one room).** A new client mints exactly the seed an old one would.
+  An old peer handles a new peer's ops exactly as it handles an old peer's: it still drops a text op whose
+  seed ties a register whose actor sorts above `'h'`, so an OLD setter stays diverged as today until the
+  next whole-value set of that text. New peers accept. Measured over 24 actor orderings × 6 old/new mixes:
+  for set-then-edit, set-after-its-own-edit, snapshot merge, a later higher set, and concurrent first editors,
+  a mixed room never diverges where an all-old room converged, and converges in 12–36 runs where an all-old
+  room did not. **One case is worse:** a rival whole-value set made at the SAME lamport as the seed's source
+  register (it had not seen that register), by an actor sorting above `'h'`, concurrent with a third peer's
+  first edit. All-old rooms resolve it to the rival set whenever the seed's minter also applies the old rule;
+  a mixed room splits (60 of 144 mixed runs diverge where all-old converged; 10 the other way). All-old rooms
+  already diverge in 10 of 24 orderings of that same case. It needs two concurrent sets of one text key at one
+  lamport plus a concurrent edit, and it ends when the old clients update.
+
+## 2026-12-21 — kernel sync: a live text generation writes into an element that lacks the key
+
+- **Decision.** Where the engine writes a text generation into a node (`applyTxt`, `insertElement`'s
+  re-materialize, `mergeSnapshot`'s RGA union), it writes whenever the node exists, whether or not the text key
+  is present. The old guard (`this.S.text in el`) dates from the first engine and carried no reasoning; it read
+  as "non-text elements have no html", but a generation only exists for a node someone typed into.
+- **Why.** The key is absent when the set that created it (a key going from absent to a string, a type change)
+  has not arrived yet, or arrived and lost to the generation. The previous entry makes the second case the
+  rule: a seed out-ranks the register it was derived from. The text op was merged and never written; the late
+  set then lost; that copy never showed the text while the others did. Same for a key removal at the seed's own
+  lamport: on #1254 alone that case converged in 0 of 24 actor orderings (10 of 24 on main), now 24 of 24.
+- **Rejected: the key-creating set adopts the live generation** (write `materialize(gen)` when the losing set
+  finds the key absent). The copy holding only the text op shows nothing until a set arrives, and a key REMOVAL
+  never re-creates the key: the removal-at-the-seed's-lamport case still diverges in 12 of 24 orderings.
+- **A later removal still wins.** A set (including a removal) stamped above the seed voids the generation, so
+  nothing writes the key back; the rig's positive control holds.
+- **Mixed fleets.** No wire or format change. An old peer still never writes into a missing key, so it stays as
+  it was. For a text op before its key, before or after a snapshot, a room mixing new and old copies is never
+  worse than an all-old room and converges in 48 of 144 mixed runs where all-old did not. The one worse case is
+  the same narrow one as the previous entry, with a removal as the rival: a key removal at the seed's own
+  lamport, concurrent with the edit, in a mixed room — 60 of 144 mixed runs diverge where an all-old room
+  converged (18 the other way), 30 of them where a room of #1254 and old copies converged.
+
+## 2026-12-22 — kernel: an edit too large for one relay frame is sent as several ordinary ones
+
+The relay refuses a frame over 1,900,000 characters. An op past that on its own reached nobody, and the refused op left a
+hole in its author's sequence, so peers held back everything that person did next.
+
+- **No wire change.** No new op, frame or `SYNC_V`, and nothing in `server/`. Every piece is something shipped clients
+  already apply; rooms mixing this build with slides 1.0.5 to 1.3.2 were measured.
+- **An op no frame can carry is minted as several.** A new parent goes as an empty `ins` and one `ins` for each child. A
+  text edit goes as several `txt` ops, or not at all when one of its pieces cannot fit: then it is a whole-value `set`, so
+  peers never hold half of it. Anything that fits today is the same op as before, byte for byte.
+- **What still cannot fit leaves a stand-in, never a hole.** That is one value, or one element, over about 1.4 MB. The op
+  is replaced in the log by a delete of a node nobody has, with the same number. So one number can name two ops: a tab of
+  the same browser may hold the original. Both are consumed once, and everything after them agrees.
+- **It is replaced only for certain:** when the relay names the frame, when the refused size is that frame's size, or
+  when its final text is over the limit (then it is not sent at all). Otherwise the op stays in the log.
+- **The value is not forgotten.** Its author is told. Their register is the newest, so the next `set` of it by anyone who
+  has seen the stand-in wins everywhere. An element or text that peers never got goes whole once it is smaller and fits.
+  Typing is not a `set`: when a whole text was replaced by one no frame can hold, what others type in the old one does
+  not reach its author, whose next edit of it wins (as before this change).
+- **Rejected for now: an op in chunks.** It would carry those too, but shipped clients would drop the chunks and disagree.
+  It needs a `SYNC_V` step, which is its own decision.
+
+`dash/src/sync` has its own copy with the same hole and is not changed here. Guarded by `scripts/test-sync-large.ts`.
+
+## 2026-12-22 — kernel: a tie between two order keys is broken by whoever puts something in it
+
+Two copies that insert at one spot mint the same order key for both nodes, and every copy sorts those two by id. No key
+fits between them. Something put there was past both for everyone, but in between for its author. It stayed so until
+someone else next added, moved or deleted something, when it jumped on the author's screen, and until then the author's
+copy sent the same useless move at every flush.
+
+- **Rule.** After a local diff the session calls `SyncEngine.untie`. It walks each list as it is on screen, and re-keys
+  (an ordinary `ord`) each node that its own key would put ahead of the one before it. No new op and no `SYNC_V` step:
+  every shipped client applies an `ord`.
+- **The re-key is stamped just past the position it replaces,** not at the author's clock: nobody moved that node, so a
+  drag of it by someone else at that moment wins. (At exactly equal clocks the two are compared by copy id, as ever.)
+- **Apart from `diff`.** The ops `diff` mints for a change stay those of every shipped file, byte for byte
+  (`scripts/test-sync-equiv.ts`, whose baseline is never edited). `restoreLimbo` is kept apart in the same way.
+- **Not chosen: a key no one else can mint** (an actor suffix, as dash's rows have). It would change the key of every
+  insert, and do nothing for the ties in files that exist.
+- **A file saved while its author's screen was wrong** is repaired when that author's copy opens it: their order wins.
+- An older client that puts something in a tie still shows it only to itself, as before.
+
+Guarded by `scripts/test-sync-sibling-order.ts`.
+
+## 2026-12-22 — Saving is not sharing: a new document stays off the relay until someone shares it
+
+This reverses "saving is the opt-in". It supersedes "Collab credentials mint-at-creation, dormant until shared" (v0.9.x)
+where that let a saved file connect, and "A shared space connects on open; a fresh one still does not" (2026-08-18) where it
+counted a saved file as shared. bento/talk already worked this way (2026-12, "A talk goes live only when its holder starts a
+live session").
+
+- **Rule.** `mintCollab` mints `on: false, shared: false`. Only `startSharing` switches a document on. Every share action
+  calls it before it writes the copy, so the copy connects. New, saved, reopened, duplicated or mailed, a document nobody
+  shared opens no socket.
+- **Files from before are not touched, and nothing guesses.** `on: true`, and v0.8 files with no `on`, join as they always
+  did. An owner's copy of a shared file and of one that was only saved are the same bytes. Turning them off would keep real
+  collaborators from meeting, and asking each time was rejected by the owner.
+- **`shared: false` says "nobody has shared this yet".** `on: false` alone also means "sharing was stopped", and the two
+  need different words: copies of a never-shared file connect to nobody, copies of a stopped one may still be out there.
+- **An unshared file keeps its sync state** in slides, spaces and type (`SyncHost.stateBeforeSharing`). Without it two copies
+  edited apart never merge once they go live. The state holds text that was deleted, so it goes only where it already went:
+  bento/talk did not save it in an unshared file and still does not, and a file whose sharing was stopped gets none added.
+- **Reset access keeps the switch as it is:** a live file goes on in its new room; one that is off stays off, and counts as
+  never shared, since nobody has a copy for the new room. It used to switch a stopped file on.
+- **No copy, no sharing.** When the file dialog of a share action is cancelled, or the write fails, a document that was off goes
+  back to that (`settleShare`). It was connected meanwhile, so the relay may hold its encrypted copy for the usual 30 days.
+- **Tabs of one browser follow each other.** `collab` is each copy's own and never syncs, so sharing in one tab tells the others
+  over the BroadcastChannel (`shared`, by room id; not sent to the relay, and ignored by older versions).
+- **Accepted cost.** Mailing a plain file no longer brings two people together. The Share panel says so, and tells an owner
+  who shares for the first time to save their own file too. An owner who does not, and opens that file later, is not in the
+  session until they press Go live.
+
+Guarded by `scripts/test-share-opt-in.ts` and `scripts/test-share-opt-in-browser.mjs`.
+
+## 2026-12-22 — kernel: a recovery write is stored when its transaction completes
+
+- **Decision.** In `kernel/src/autosave.ts` the transaction decides, never the request alone. A write is reported
+  stored on `complete`; an abort, an error or a synchronous throw is `null` (so `putRecovery` returns false). Every
+  call settles and none rejects. There is no timeout: the events are enough.
+- **Why.** Chromium refuses a value over 127 MiB (133,169,152 bytes serialized) by aborting the transaction with no
+  event on the request, so a promise waiting on the request never settled, and whatever awaited it never went on.
+  And a request can succeed in a transaction that then aborts, which was reported as stored.
+
+## 2026-12-21 — Slides: find and replace (what it touches, and what it never does)
+
+- **⌘F is the editor's.** In the slides editor ⌘F (Ctrl+F) opens Bento's find bar, not the browser's: the
+  browser's find sees one slide, never the notes, tables or other slides, and cannot replace. Replace is ⌥⌘F on
+  a Mac and Ctrl+H elsewhere (Office's and Google's). Never Ctrl+Alt+F: that is AltGr+F on many layouts and
+  would swallow typed characters. ⌘G stays Group on the canvas; it means Find next only while focus is in the bar.
+- **Fields and formulas are protected.** A match that touches a field token (`{{page}}`, `{{date:…}}`, the
+  pattern render.ts resolves) or a formula (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`, maths/delimiters.ts's rules) is
+  dropped: it is never found and never changed. Search covers what the model stores, not resolved values.
+- **Comments are find-only.** They are other people's words. Locked and hidden elements, hidden slides and
+  states are searched and replaced (a lock is a canvas-picking aid, not a content lock). A non-text element's
+  carried `html`, placeholders, names, alt text and `doc.layouts` are not searched.
+- **Linked charts.** A chart with `source.tableId` takes its categories, legend and series names from its table
+  on every change, so those are skipped; its title is searched. The table is searched through its cells.
+- **Rich text.** A match may run across inline tags but never across a line or block; the replacement goes
+  where the match starts (the first character's formatting wins, as in Word) and is escaped, so it never makes
+  markup. No format change: replace only rewrites strings in existing fields, inside one `store.commit`.
+- **The query is never persisted.** The query and replacement live in memory only (a sealed deck's words must
+  not reach storage); only the three toggles are remembered (`bento-find-opts`).
+## 2026-12-21 — slides: alt "" means reviewed-decorative
+
+- **Decision.** An element's `alt` has three states. Absent = nobody has said yet (Check accessibility lists a
+  picture, diagram or chart without it). `""` = reviewed and decorative, HTML's own `alt=""`: written by Mark
+  decorative, and the inspector's field shows "Decorative". Any text = the description. Clearing the field
+  deletes the key, back to "not reviewed".
+- **Additive.** No new key: every shell already drew absent and `""` alike (no `role="img"`), and the untrusted
+  gate, the compact form and the CRDT all carry `""` as a value (`scripts/test-slides-a11y.ts` holds all three).
+  A deck that already held `alt: ""` from another tool now reads as reviewed-decorative, which is what it says.
+- **The checker writes nothing else.** Its findings are computed from the deck every time; nothing is dismissed
+  or remembered, in the file or in the browser. Every fix is an ordinary edit, one undo step each.
+## 2026-12-21 — bento/slides: a section is `Slide.section` on the slide that starts it
+
+- **Format.** A named section is the optional string `Slide.section` on the PARENT slide that starts it. It runs
+  over the parents that follow, up to the next parent that carries one; parents before the first one form an
+  untitled section that exists only in the editor. A label on a state (`stateOf`) is ignored, and a state always
+  belongs to its parent's section. There is no `doc.sections`: a doc-level key would need a docclass entry, and
+  older builds do not re-emit unknown doc keys, while a slide key rides moves, undo and live sync as an ordinary
+  slide key with no kernel, server or docclass change. Older builds show no headers; they keep the name on a
+  plain open, save and live sync, but their gated intakes (restore from version history or autosave recovery,
+  Replace from JSON / `loadDoc`, paste) re-sanitize slides and drop it, as they drop any slide key they do not
+  know.
+- **Meaning.** Editor organisation only: sections never change the show, `paginates`, `inLinearFlow`, page
+  numbers, PDF or export. Duplicating or pasting a slide never copies the label (the copy joins the section it
+  lands in), and deleting a section's first slide moves the name to the next slide that stays.
+- **Moves.** A move decides which section each moved slide JOINS and recomputes the labels from the new order
+  (`slides/src/sections.ts planMove`): a drop just under a header joins that section, a section emptied by a move
+  is gone, and whole sections moved together land on a section boundary instead of splitting another.
+- **Per viewer.** Which sections are collapsed lives in the viewer's localStorage (`bento-sections-collapsed`, by
+  docId), never in the document. The slide sorter's tiles are parent slides only.
+## 2026-12-21 — Slides from an outline: the grammar, the build path, no autofit field
+
+- **The grammar is fixed in `slides/src/outline.ts`'s header** and held by `scripts/test-slides-outline.ts`:
+  H = the shallowest heading level; with H+1 present, H is the title slide (first) or a section divider (later)
+  and H+1 a content slide; otherwise every H is content; deeper headings are bold body lines. `---`/`***`/`___`
+  end a slide; no headings and no separators means PowerPoint outline mode (flush = title, indented = bullet).
+  Fences are verbatim; `Notes:`/`Speaker notes:`/`???` start speaker notes (`Note:`, singular, is ordinary slide
+  text: it is too common inside content to steal the rest of a body); a `>`-only body is a quote slide, `— Name` or
+  `– Name` attributing it (an en dash is not a bullet). A setext `===` underline is a `#` heading; a `---`
+  underline is NOT a setext heading but a slide break, as decks mean it. Image-only lines are
+  dropped, never fetched. Other tools that turn text into slides (an outline pane, an agent path) should parse
+  with `parseOutline`, not a second grammar.
+- **Built through compact.ts** (`layout` + `role` + `md`, then the untrusted gate), so element ids are the
+  layouts' own and outline slides morph like picker-inserted ones. compact.ts's layOut stacks TEXT donors only:
+  code, table and image blocks (phase 2) must be built directly with deterministic ids, not through it.
+- **No autofit field.** Fit writes ordinary `fontSize` values and continuation slides; the format is unchanged,
+  so older builds open these decks exactly. A live, re-fitting text box would be a format change of its own.
+  Text other than a body (a title, a quote) still too long at its floor is cut at a word with `…`, its full text
+  appended to the speaker notes; nothing over the untrusted gate's 64 KB html/notes limit is ever built (a body
+  goes over several slides in 8 000-character parts), because the gate drops such a field whole.
+- **Outline slides wear the deck's theme.** The built-in layouts are drawn in fixed colours (white, #1E2A3A,
+  the system face), and on main a slide inserted from the picker's Built-in row still comes out that way. The
+  outline path does not copy that: after expansion it binds each slide to the palette (`wearTheme`, outline.ts):
+  background bg1 (bg2 for the dark section divider), text tx1/tx2 with kickers and the accent bar on accent1,
+  literals already resolved, and faces from `theme.fontFamily` (`headingFamily` for titles and kickers when set).
+  Ink is the slot itself, never a lightness shift (navy +32% is a saturated blue) nor an alpha (that needs the
+  ` /a` ref suffix). compact.ts is not changed (#532): the pass runs on its output. Theming the picker's built-in
+  row the same way is a separate decision, not taken here.
+
+## 2026-12-21 — Outline rich blocks: code, maths, tables and pictures become elements
+
+- **What becomes a block.** In "Slides from outline", a closed ``` fence is a Code element (language from
+  `codefence.ts codeLanguage`, none for an unknown info string); ```` ```math ````, a closed `$$`…`$$` pair (no blank
+  line inside) and a line that is only `$$…$$` are maths; a GFM pipe table with its separator row is a Table
+  (`header:true`, separator colons → `TableCell.align`, ragged rows padded, extra cells joined into the last with
+  ` | `, `\|` a pipe; past 12 columns it is a code block of the raw lines); a Markdown picture alone on a line with
+  a `data:image/*` src is an Image with its alt. A formula past 2 000 characters is a `latex` code block. Nothing
+  is lost. ```` ```mermaid ```` stays a Code element here; a diagram feature (#1285) can opt in through
+  `codeLanguage` later rather than adding a second grammar.
+- **Maths is `$$…$$` text, not a new type.** A TextElement with escaped tex between `$$`, rendered at render time
+  like any formula. No format change at all: no new field, no model/untrusted/modelkeys/schema work.
+- **Linked pictures are never fetched, and make no element.** An http(s) or relative picture leaves the slide its
+  text and puts `alt <url>` in the speaker notes; the toast says so. A placeholder `<img src=http…>` would make the
+  renderer request it (stripRemoteRefs acts only in offline mode), and an empty frame would lie about the content.
+- **Fixed ids, one block per slide.** `ol-code`, `ol-math`, `ol-table`, `ol-image`: not layout ids, so a later Apply
+  layout keeps them as content; unique because a slide holds one block. `text A, block, text B, block, text C`
+  makes [A + block 1], [B + block 2 + C]; consecutive code slides share `ol-code`, so their tokens morph. Long code
+  (24 lines / 8 000 chars) and tables (12 rows, header repeated) are pre-chunked, pure and deterministic.
+- **Placed by outline.ts, not compact.ts.** Text still goes through compact (ids `ltc-*`); `placeBlock` adds the
+  block to the expanded slide before the untrusted gate (so the gate checks it): beside the text (code, a table of
+  up to 4 columns, a picture on the left), below it (maths, wider tables), or the whole body frame when there is no
+  text (the empty body placeholder is removed).
+- **fitRich before fitSlides.** Code and maths shrink until nothing runs past the box on EITHER axis
+  (measure.ts `measureBoxOverflow`: code never wraps, display MathML neither); a table takes the largest size whose
+  natural rows height fits and its box becomes that height. Never split or cut; still over at the floor = counted
+  in `overflowing` (the existing toast). Body continuations then clone the already-fitted block.
+- **Data pictures bypass the 200 000-character cap.** Image-only data lines are parked as tokens before the cap and
+  restored everywhere text leaves the parser (so a data URI inside a fence survives verbatim); at most 40 per
+  paste, each at most MEDIA_EMBED_BUDGET. They are interned with `internAsset` inside the one `'slides'` commit.
+  Undo takes the slides back but, as for every picture, `undodelta.ts` never drops an asset's bytes: the picture
+  stays parked in `doc.assets`, unreferenced (the browser rig asserts exactly that, not its removal).
+- **A data picture must decode before it is a block** (review follow-up). `extractDataImages` checks the payload
+  (canonical base64: alphabet, padding, length % 4; else `decodeURIComponent`). An unreadable one is left out and
+  counted, never interned: kernel `offloadPass` decodes EVERY asset after every edit and one bad asset made it
+  throw on each commit, stopping large-picture offload for the whole deck. (Kernel note, not fixed here: that pass
+  could skip an asset it cannot decode instead of aborting.) Left-out pictures are counted (`droppedImages`, parser
+  only, stripped before build like `linkedImages`) and the toast says so; a literal U+E001 is stripped from the
+  paste so it cannot restore as a picture's URI.
+- **A tall body frame stacks the block below the text**; the parts of one split table (adjacent slides, same title,
+  same header row) share one type size, the smallest any part needs.
+## 2026-12-21 — slides: Suggest layouts moves the slide's own elements
+
+- **Decision.** Suggest layouts (`slides/src/suggest.ts`) moves the slide's own elements into an arrangement and
+  never swaps them for layout copies, unlike Apply layout (`model.ts applyLayout`), which adopts the slot's ids and
+  drops leftovers. It adds and removes nothing, keeps every id and the paint order, and writes only `x`, `y`, `w`,
+  `h`, `fontSize`, `align`, `valign` and an image's `fit` (`PATCH_KEYS`). `color` and `shadow` are written only by
+  the full-bleed arrangement, on the text over the photo. `slide.background` is never written. The built-in
+  layouts are read as a source of frames and slot type sizes only.
+- **Why.** Kept ids are what let a duplicated slide (or a state) morph into the new arrangement, keep the
+  selection, and travel to collaborators as per-property writes that merge with a concurrent text edit.
+- **Never split a text box.** Splitting is not reversible by the arrangement and would mint ids. A future "split
+  bullets into columns" must be a separate, explicit command.
+- **A written path loses its theme link.** Where an arrangement writes a key that `themeRefs` binds (a palette
+  colour, a token size), the link on that path is removed in the same commit, as `palette.setColor(…, null)` does;
+  otherwise the next palette or token edit would restore the old value (dark text back over the full-bleed photo).
+- **Unmeasured content is never narrowed.** Tables and code are not measured, so an arrangement keeps their
+  height (and code its width) and is not offered when they do not already fit the slot. Right-to-left text has its
+  slot's left/right alignment mirrored. A list is never placed as a figure's centred caption.
+- **No format change.** A suggestion is ordinary writes on existing keys; nothing new is stored.
+## 2026-12-21 — Slides themes are applied, not referenced; what a restyle may touch
+
+- **A theme is applied, not referenced.** The theme gallery (slides/src/themes.ts) writes a theme's values into
+  fields the format already has: `theme.background`/`color`/`accent`, `theme.palette` (spread, so `hlink`,
+  `folHlink` and unknown keys survive), the faces (`fontFamily`, `headingFamily`), `chartPalette`, `table`, and
+  `doc.fonts` entries naming the shell's own `builtin:` faces. There is no `theme.id` and no new field: a deck
+  owns its theme's values from then on, and an older shell reads ordinary literals. A built-in face entry that
+  nothing in the deck names any more is dropped (a name, no bytes, so nothing is lost); every other font entry
+  is kept.
+- **Adoption is exact, opaque, once and role-ordered.** A colour becomes a ref only if it is fully opaque and
+  EXACTLY one of the deck's current palette colours (a translucent white veil is the author's pick, never
+  `bg1 /a`), and only while the deck wears no gallery theme yet — read from what a restyle writes (its look,
+  `chartPalette` and `table` defaults all exactly a built-in theme's, `galleryStyled`). On a styled deck an
+  unbound colour that matches the current palette is one the author kept; binding it on the next click is what
+  made a repeat click and A → B → A recolour it. So applying a theme twice is applying it once, on every deck,
+  and A → B → A is A except for text the legibility rescue rebound under B (below), which keeps its readable
+  colour. Ordering: a surface (background, fill, a table header) tries Background 1, Background
+  2, the accents, then the inks; ink tries the inks first. Any other colour is the author's and stays a literal.
+  Copies are left to follow their main; shadows are never adopted (depth, not brand: a light ink would light
+  them on a dark theme). html, chart options, table rows, links, notes, comments, tokens' colours, brand and
+  morph colours are never touched.
+- **Background 2 / Text 2 are the emphasis pair: dark Background 2, light Text 2.** Every built-in theme holds
+  to it (and the section layout, table headers and kickers rely on it); `scripts/test-slides-themes.ts` checks
+  the contrast rules.
+- **Polarity follows the deck's own binding.** A deck whose slides mostly sit on Text 1 (the starter deck) gets
+  the theme's Background 1/Text 1 pair the other way round, so a dark theme makes it dark and a light one light.
+- **Legibility is kept, not assumed.** Text that read at ≥ 3:1 on what it sits on (the topmost opaque shape
+  under its centre, else the slide) and would not after a restyle is rebound to the theme colour that reads
+  best there; a component copy that does so keeps that colour as an override (`over`).
+- **Built-in layout greys are `tx1 /a`.** The layouts' slate greys and card fill are the ink at an alpha
+  (pinned in model.ts beside `GREY`), so a built-in follows a dark theme. On white each lands within 16 RGB of
+  the grey it replaced. Callers pass `paletteOf(doc)` to `builtinLayouts` to get the deck's colours.
+- **Theme names are proper nouns** (Classic, Bento, Paper, Swiss, Mint, Midnight, Ember, Terminal) and are not
+  translated.
+
+## 2026-12-21 — Slides theme gallery: its own undo keys; a restyle may shrink text to keep it in its box
+
+- **The theme gallery runs ⌘Z / ⇧⌘Z / ⌘Y itself** (`store.undo()`/`redo()`, then repaints its tiles) and stops
+  the event. The editor's undo command is gated on `canvasFree` (no modal up), and the kernel dialog's
+  `.bkd-overlay` is in that modal set (claude/slides-dialog-keys), so passing the key through would undo
+  nothing; passing it AND handling it would undo twice. Other dialogs that want undo-while-open do the same.
+- **A restyle may shrink text that it alone made overflow.** In the gallery's commit (one undo step, also on the
+  tile's preview), text that fitted its box before and would not after the face swap gets the largest
+  `fontSize` (2% steps, down to 70%) that fits, measured through measure.ts as `validate()` does. Text that
+  overflowed already, or would need more, is left alone. It is not undone by a later theme (a size is not a
+  theme value); ⌘Z is. `applyTheme` stays DOM-free; the fit lives in `editor/themegallery.ts`.
+## 2026-12-21 — slides: deck templates are compact TS data with English content; applying keeps identity
+
+- **What a template is.** `slides/src/decktemplates.ts` holds six starter decks as data in the compact authoring
+  shape (layout + role + markdown; explicit frames for charts and tables), built on demand by `buildTemplate(id,
+  size)` through `expandDoc` and `resolveThemeRefs`. No format change: a built template is an ordinary document
+  whose colours are palette-bound literals and whose own layouts are the built-ins re-coloured under `tpl-*` ids
+  (element ids kept). Faces are the shell's `builtin:` fonts or system stacks only, so a template adds no bytes.
+- **Content is English; names are localised.** Template text is placeholder content the author overwrites, and
+  once applied it is document content (PLATFORM.md §8: locale never enters the document). Localising it would be
+  about 300 strings × 30 catalogues against the shell's byte budget. Only the six template names go through
+  `t()` (in `editor/templategallery.ts`). A feature that generates deck content (outline → deck, the assistant)
+  should not assume otherwise from this precedent, nor localise these templates piecemeal.
+- **Applying keeps identity.** "Use template" goes through `parseDocInputReport(json, { live })` and
+  `store.replaceDoc` — the Replace-from-JSON contract: docId, collab, readonly and template stay the open deck's,
+  and so do its title, meta and present settings; one ⌘Z. It never mints a docId (that is "Duplicate as new
+  deck"). "Add its slides" inserts through `clipboard.ts insertSlides` after the current slide's unit (never
+  between a parent and its states), then re-derives only the inserted slides' refs against the destination
+  palette (PowerPoint's "use destination theme"); layouts are not imported on insert.
+- **Templates ship accessible, and a rig holds them to it.** Every template chart carries `alt` (`chartAlt`: kind,
+  series, every value by category); the template Quote layout gains a title slot (`lq-title`, above the quote) and
+  the template quote slides put their label there instead of in the attribution, so no slide is untitled; the
+  section divider lists its kicker before its title (paint order = reading order); chart axis words use the
+  body's muted shade (`tx1 +32%`); a look whose accent 1 fails 4.5:1 on bg2 names `kickerOnDark` (pitch: accent 2).
+  A built-in text literal that carries its own alpha (a built-in bound to `tx1 /a`) maps by role and is written
+  opaque, because `resolveThemeRefs` keeps a literal's alpha on the shade and that halved the template's contrast
+  once the theme-bound built-ins merged. `scripts/test-slides-templates.ts` computes contrast itself (WCAG, 5×5
+  samples, alpha composited over the slide and every shape below; 4.5:1, 3:1 for 24px+ or bold 18.66px+) for text,
+  table cells and chart axis/legend words, plus alt, titles and reading order, without importing the checker.
+## 2026-12-21 — slides: a diagram is ordinary grouped elements with a fixed id scheme, not an element type
+
+- **Decision.** Insert ▸ Diagram (slides/src/diagrams.ts) emits plain `shape`, `text` and connector elements. No
+  new element type and no new document field: an older shell draws a diagram exactly, and every member is edited
+  as any other element.
+- **The id scheme is the contract.** `groupId` is a `dg-…` base from `uid('dg')`; members are
+  `${base}-n{i}` (node), `-t{i}` (label), `-c{i}` (connector), `-p{i}` (an extra per-item shape) and `-axis`.
+  The generators keep ids stable across a count change (n → n+1 keeps 0..n-1) and keep `n{i}`/`t{i}` across a
+  change of kind, which is what lets a duplicated, regenerated slide morph (morph pairs by `morphKey`). Today
+  only a fresh insert calls the generators (always a new base); regenerating a diagram in place ("Change
+  diagram…", one more item) is a follow-up, and it must reuse the diagram's base so these ids hold.
+- **Colours are palette refs** whose literal is exactly `resolveRef(token, paletteOf(doc))`, with no alpha colours,
+  so derive() after an insert changes nothing and a theme or palette change restyles a diagram. Translucency
+  (Venn circles, comparison-column panels) is element `opacity`, and a label's ink is chosen against the
+  translucent fill composited over the slide.
+- **The tension, named.** Anything else that generates diagrams (the outline-to-deck generator, the assistant, a
+  future `window.bento` scripting entry or a compact-form macro) uses diagrams.ts rather than inventing another
+  id scheme; two schemes would stop diagrams from different sources pairing in a morph. A copy made by ⌘D or
+  paste gets fresh ids and a `grp-` group, and is then a plain group, which is intended.
+## 2026-12-21 — slides: the icon library (Insert ▸ Icon)
+
+- **Icons are ordinary `path` shapes, not `svg` elements.** An `svg` element's markup cannot carry `themeRefs`
+  and does not morph its colour; a path shape gets the theme reference (`themeRefs.stroke = 'accent1'`, so a
+  palette edit recolours it), Moveable's box, the inspector's stroke controls and box/colour morphs for free.
+  The glyph `d` is not tweened by morph (no shape geometry is), so morphing one icon into a different icon on
+  the same id snaps at the swap.
+- **Two additive fields, `strokeCap` / `strokeJoin`** (`ShapeElement`, enum-gated in untrusted.ts). Lucide's
+  look needs round caps and joins: with SVG's default butt caps its zero-length dots (alert, info, ⋯) vanish and
+  corners grow mitre spikes. Kernel `shapeSvg` (out of the slides zone) never sets them, so render.ts applies
+  them to its output (`strokeEnds`: every drawn node, never a defs/marker/clip/mask child, never over a cap
+  shapeSvg chose itself). One hook covers canvas, thumbnails, present, morph, print, the static preview and SVG
+  export. An older shell ignores the fields: butt caps, the dots vanish, the icon stays recognisable.
+  `convert/` (PPTX export) does not map them yet — follow-up; so does `docs/format.md`.
+- **Strokes stay non-scaling slide px**, like every other shape, initialised to S/12 where S = a sixth of the
+  slide's short side (120 → 10 px on 1280×720: exactly Lucide's 2/24). Old shells draw the right width, the
+  inspector's Stroke width is real px, a stretched icon keeps an even line. Cost: enlarging an icon thins it
+  relatively; Stroke width is the knob. Rejected: pathBox-unit strokes (another field; old shells draw a
+  hairline) and auto-rescaling on resize (hidden magic across every resize path).
+- **Every icon is a compound path.** The generator appends a lone moveto at the icon's start point to a
+  single-subpath icon (check, heart, star, …). It draws nothing, but the line and bezier editors decline
+  compound paths, so Moveable's resize/rotate box takes every icon. The path bar (Corner/Smooth/Symmetric/
+  Close) now also hides for compound paths — its node tools would merge the subpaths (they already did, for
+  boolean results). The Shape section's line-end tips (start/end) hide for compound paths too: an icon's `d`
+  does not end in `z`, and tips would land on every subpath seam. Still open: the Stroke section treats an open
+  path as a line (`isLine`), so an icon's stroke cannot be removed, only recoloured or thinned.
+- **Search is English names and tags plus TRANSLATED category names.** The ~290 icon names and their tags are
+  not translated (≈9k strings across 30 catalogues, and the shell budget); the 15 category labels are, and a
+  query matches them by substring (so CJK works unsegmented). Tiles are named in English.
+- **Supply chain.** `lucide-static` is pinned EXACTLY at 1.94.0 as a slides devDependency;
+  `scripts/build-slides-iconlib.mjs` is its only reader (icon-nodes.json + tags.json, never icons/*.svg, which
+  holds aliases) and fails loudly if the version or the licence changes. The curated list lives in that script.
+  The ISC text and the Feather MIT credit are in the shell's NOTICE comment and THIRD_PARTY_NOTICES.md.
+- **Measured cost.** 294 icons, 3 tags each (4 cost another 0.8 KB for little search gain): the generated
+  module is 16.5 KB LZMA. The built shell grows 24,770 B (712,777 → 737,547) including the picker, its CSS,
+  the NOTICE text and 22 strings in the 8 bundled catalogues. `scripts/test-slides-iconlib.ts` holds the module
+  to 17,000 B LZMA.
+## 2026-12-21 — Auto-fit stores fontSize; only the actor refits
+
+- **The field.** `TextElement.autofit?: { mode: 'shrink'; base: number }` (slides). `base` is the size the author
+  chose; the fitted size is written into the ordinary `fontSize`. There is no render-time scale: render.ts,
+  present.ts, measure.ts, print, export and thumbnails never read `autofit`, so an older build draws exactly
+  what this one shows, and keeps the field (unknown keys survive open; element keys sync generically).
+  An older build's paste or restore gate drops only the flag, never the look.
+- **Who writes, and when.** `slides/src/autofit.ts wireAutofit` refits only while the store announces a LOCAL
+  change (`Store.announcingLocal`: commit, touch, replaceDoc; not a remote op, not undo/redo). Its writes fold
+  into that same undo step. Remote ops, undo/redo, open, Replace from JSON, version restore and collab-join
+  snapshots never write. The receiving replicas get `fontSize` / `autofit.base` as ordinary ops and never refit
+  on their own, so replicas cannot trade fits. It is NOT a derive pass: a fit depends on rendered measurement
+  and loaded fonts, which are not deterministic across machines.
+- **Base adoption from replica memory.** A local `fontSize` that differs from the size this replica last saw is
+  the author choosing a size: it becomes `base`. The memory is per replica, not a stored "fitted" field — a
+  stored marker would be a register of its own, and a merge could pair one peer's marker with the other's
+  fontSize and drift `base` downward.
+- **The floor** is #1212 outline's `fitFloor` rule: titles (title, subtitle, kicker, attribution) 70% and 14px,
+  everything else 60% and 12px, minima scaled by `size.width / 1280`, never above `base`, on a 0.5px grid. It
+  never goes below #1228's `SMALL_PX = 12` at 1280. Past the floor the text overflows (validate() still says
+  so); the box never grows.
+- **Not on by default.** Nothing writes on open, so existing decks are untouched. Defaulting new placeholders
+  would mean editing `builtinLayouts()`, which is also the layout source for agents (compact.ts) and outline,
+  and which #1245 rewrites. A follow-up may set it on body/quote boxes in the editor's layout-picker insert path
+  only, with its own entry here.
+- **#1212's "No autofit field" still holds** for outline's one-shot fit at creation: it writes plain `fontSize`
+  and does not set `autofit`. The opt-in field added here does not change that.
+- **Inert sizes.** A token-bound `fontSize` (`themeRefs.fontSize`) and a component copy are never fitted
+  (writing would read as a hand edit and drop the binding, or become a hidden override); a main is fitted and
+  its copies follow through derive.
+
+- **Concurrent edits are said, not silently refit.** If one person types in a box while another resizes it,
+  each field merges last-writer-wins and the merged `fontSize` may not fit the merged text and height; no
+  replica refits on a remote op, so it stays that way. The inspector measures the box and, when the size that
+  fits differs from the stored one, says "This size no longer fits the text" with a **Fit now** button
+  (`autofit.ts refitNow`: a local commit, its own undo step) instead of claiming the text was shrunk to fit.
+- **The base a fit starts from is bounded by the stored size.** No fit ever goes below 60% of its base, so a
+  stored `base` above `fontSize / 0.6` cannot have come from a fit (a stale or crafted file, or an older build
+  that lowered the size). `autofitBase` uses `min(base, fontSize / 0.6)` — computed, never written — so one
+  keystroke can never jump a box to whatever size the file names.
+- **A fit waiting for fonts survives remote ops.** A box changed locally while its font loads is remembered
+  with the signature it had; the retry fits it only while that signature still holds (an undo, or someone
+  else's edit of that box, drops it), and announces (touch) only when it wrote something. The theme's
+  `headingFamily` is a fit input alongside `fontFamily`.
+## 2026-12-21 — Replace fonts (slides): what a deck-wide font swap writes
+
+- **Matching is by first family**, case- and quote-blind (fonts.ts `firstFamily`): "'Lato', sans-serif" and
+  "LATO, Helvetica" are one row. The row's sample uses the group's most frequent full stack.
+- **The fallback rule (`swapFirst`).** A target that names a CSS generic is a complete stack and is written as
+  given. A bare family replaces only the first family; the old stack's tail stays as the fallback, minus any family
+  the target already names, trimmed to the 300-char stack limit, then held to the font-stack gate (a result that
+  fails falls back to the target alone, and a target that fails writes nothing). Families split on commas
+  outside quotes ("'Foo, Bar', serif" is two); an old stack with an open quote writes nothing. A bare generic
+  first family ('sans-serif') is kept as the tail, so the result never loses its generic fallback.
+- **Sites**: theme.fontFamily / codeFontFamily / headingFamily / table.fontFamily, every mode of every fontFamily
+  token, and text/code `fontFamily`, table `style.fontFamily`, chart `option.textStyle.fontFamily` in slides AND
+  doc.layouts. Rich-text `html` is not a site: the sanitizer strips every attribute, so it holds no inline font.
+  svg markup and math are not sites.
+- **Tokens stay bound.** Token values are swapped, and a bound literal is written to exactly what `syncTokenRefs`
+  writes for the moved token, so derive reads "the tokens moved", never a hand edit; no binding is dropped.
+- **Inheriting boxes** ('' fontFamily) are never given a literal; they follow theme.fontFamily.
+- **Components**: mains and copies change in the same commit, so no copy gains an override; an existing
+  fontFamily override is swapped too (it named the old font, which is gone).
+- **No chaining.** One pass against the ORIGINAL first families: A→B with B→C turns A into B. Running the same map
+  again writes nothing.
+- **One-click "Use an embedded font"** picks the face itself when the shell carries it (Instrument Sans, Fraunces),
+  else the first doc.fonts face whose bytes resolve, else the built-in Instrument Sans; a built-in face is added to
+  doc.fonts as the `builtin:` entry the starter deck writes. A code family (a code element, theme.codeFontFamily,
+  or a stack with a monospace generic) gets no one-click, since none of those faces is monospace. It only sets the
+  row; the user still confirms, so the action stays one commit. The toast counts places written, not the declared
+  face; declaring only says "“X” embedded in this file".
+- **Defaults are not changed.** New text boxes and built-in layouts still write the FONT_STACK literal after a swap;
+  changing insert defaults is a separate decision (and is the theme gallery's ground).
+- **Collab**: user-triggered only, one commit, ordinary register ops (element fontFamily/style/option, doc-level
+  theme only when a theme or token site moved, fonts only on add). Nothing reacts to content, so no op ping-pong.
+## 2026-12-21 — slides: per-slide workflow status and assignee
+
+- **Format.** Two optional slide fields: `Slide.status` (this build offers `draft`, `review`, `done`) and
+  `Slide.owner` (a display name, free text; the UI word is "Assignee"; unrelated to `collab.owner`, the room
+  owner's key). Absent = none. Clearing deletes the key; nothing writes `''` or `'none'`.
+- **Status is a WORD at the gate, not an enum.** `untrusted.ts` keeps any `^[a-z][a-z0-9-]{0,31}$`, so a
+  value a newer build adds (`blocked`) survives this build's paste, restore and Replace-from-JSON gates; this
+  build shows it as its own word in neutral styling and offers no row for it. The charset still keeps markup
+  and CSS out. Owner is `str(200)` and reaches the DOM only as text. Older builds keep both on open and in live
+  sync (slide keys are generic LWW registers) and drop them only at their own untrusted gates, as for every
+  additive slide field.
+- **Which copies strip it.** The audience projection (`AUDIENCE_HIDDEN` in audience.ts: handout, join snapshot,
+  every mid-show op) and Save as template (`stripWorkflow`): who is doing which slide is the team's business,
+  and collaborators' names must not travel into every deck made from a template. Reader and invite copies, the
+  presentation package, the agent copy and the compact copy KEEP it: readers and invitees receive every room
+  op anyway, the package keeps notes and comments too, and agents use it to find slides in review.
+- **No derived writes.** Nothing sets a status on its own (no "editing a Done slide makes it Draft"): a write
+  from a `'doc'` listener would be minted by every replica — duplicate ops or ping-pong. If that rule is wanted
+  later it goes inside the user's own edit commit. The chips are a pure view, painted from a MutationObserver on
+  the slide list and the `'doc'` event, and never commit.
+- **Colours** are UI tokens (`--muted`, `--accent`, `--blue`, `--chip`), never the deck theme: the chip is
+  chrome over a picture of the slide.
+- **Follow-up.** "Save slide as layout" copies status and owner into `doc.layouts`, and instantiating that layout
+  would carry them into new slides; `instantiateLayout` clears both. Sorter tiles (#1213)
+  get no chips yet.
+
+## 2026-12-21 — Theme backdrops are theme-owned locked elements, not a format field; previews are render-only
+
+- **Why not `slide.background`.** It can hold a CSS gradient, but a theme ref on it is one palette slot written
+  over the WHOLE string (palette.ts `writePath`), so the first derive pass flattens a ref-bound gradient to one
+  hex, and an unbound one never follows the palette. Shapes already carry ref-bound gradient stops
+  (`fillGradient.stops.N.color`, alpha kept through `keepAlpha` and the `' /a'` mark), radial included (an older
+  shell draws the stops linear). So `slide.background` stays exactly as the theme gallery leaves it (flat, bound
+  to its slot) and a backdrop is up to three shapes. No new doc field, no model, untrusted, modelkeys or schema
+  change: older shells see ordinary locked shapes with hex literals and keep every key.
+- **Reserved ids plus a role.** `theme-backdrop` (base gradient; its opaque `fill` is the slot colour, what
+  `surfaceUnder` and an older eye read), `theme-backdrop-glow` (radial accent wash to alpha 0) and
+  `theme-backdrop-motif` (a stroked arcs or grid path built from `doc.size`), each `role: 'backdrop'`,
+  `locked: true`, full-bleed, at the bottom of the slide. Same ids on every slide: they never morph, and two
+  collaborators applying the same theme write the same CRDT nodes (`slideId U+001F elementId`) with equal
+  values, so they converge on one backdrop per slide. `isBackdrop` needs id AND role; a slide where an author's own
+  element already holds a reserved id is left flat (a duplicate id would order differently on two replicas).
+- **DIFFERENT themes chosen at the same moment** converge too, but per field and per layer, so the shared result
+  can mix the two (one theme's base with the other's pattern), as the palette can. Any theme click repairs it:
+  `dressSlide` rebuilds the layers. Accepted; nothing automatic reacts to it, so replicas never fight.
+- **The backdrop is the floor of the paint order.** `backdropFirst` (model.ts) ends every reorder: Send to back,
+  Send backward, a Layers drag or ⌘↓. Its base is opaque, so an element below it would simply vanish.
+- **Dress rule by background slot.** A theme with a `backdrop` dresses every slide, state and doc layout whose
+  `themeRefs.background` is exactly (unshifted) the page slot (`bg1`, or `tx1` on an inverted deck) or `bg2`
+  (when the theme has an emphasis backdrop). Author colours, gradients, pictures, shifted refs, and slides at
+  `LIMITS.elements` get none. Deterministic, so twice is once and A → B → A is A.
+- **Removal on swap; drop on a manual background.** Every restyle first removes the backdrop; a theme without
+  one leaves none. Every write of a slide's background in the slide panel (hex, picker, theme swatch, token)
+  ends in `redressSlide`, in the same edit: a colour that is not one of the theme's slide colours drops the
+  backdrop (it must show), and Background 1 or 2 chosen from the swatches gets the theme's backdrop for it.
+  A backdrop an author unlocks and edits is still theme-owned and is replaced by the next theme.
+- **`layoutElementIds` includes `BACKDROP_IDS`.** `applyLayout` paints unconsumed leftovers ABOVE the layout,
+  so a backdrop left over from an undressed layout would cover the content; as a known layout id it is dropped
+  instead. A SHIPPED build has no such ids: Apply layout there paints the backdrop over the content (also in a
+  live session with newer builds, since it is an ordinary reorder). No data is lost; ⌘Z or Send to back undoes
+  it, and so does the next theme or reorder in a build that knows the ids. The picker, Start from scratch and
+  Apply layout pass the built-ins through `dressLayouts`, which
+  carries the deck's backdrop (matched by id, so it stays at index 0 in the layout's colours). Other slide
+  makers (outline, templates, diagrams, suggested layouts) drop it until the next theme click: follow-up for
+  them is to call `dressLayouts`.
+- **Page size refits in the same commit** (`fitBackdrops`, only inside the user's edit, never in derive).
+- **The live preview never touches the store.** Hovering or arrowing to a tile draws `previewDoc` (a copy)
+  over the canvas surface (`canvas.showThemePreview`): no commit, touch, dirty or op, so no autosave and
+  nothing for peers. `Store.foldLocal` would fold any unannounced in-place mutation of `store.doc` into the
+  previous undo step, so the path must stay write-free; the browser rig proves it (doc bytes, sync ops,
+  IndexedDB writes, the unsaved dot, a second tab). The card docks beside the slide over a clear scrim.
+- **New themes keep fingerprints distinct** (background, ink, accent 1, body face), so `themeMatches` /
+  `galleryStyled` never confuse two; a "variant" never reuses another theme's palette.
+
+## 2026-12-22 — A backdrop theme keeps one layout in the deck, for builds released before backdrops
+
+Supersedes the "A SHIPPED build has no such ids" part of 2026-12-21, Theme backdrops. Owner's choice.
+
+- **Why.** `applyLayout` paints every element no layout owns ABOVE the new content. Released builds know only
+  the ids held by the built-ins and by `doc.layouts`, so Apply layout there lifted the opaque backdrop over the
+  slide, which looked blank, for everyone in a live session too.
+- **What.** `applyTheme` keeps one layout, id `layout-theme-backdrop` (`BACKDROP_LAYOUT_ID`), in `doc.layouts`.
+  A released build then drops the backdrop from that slide and its text stays visible. No new field, and nothing
+  a released build reads differently. Checked against the published 1.2.9, 1.3.0 and 1.3.2, live session included.
+- **It holds all three backdrop ids**, those the theme's page does not draw as hidden shapes: a slide may wear
+  the emphasis backdrop, or a mix of two themes chosen at the same moment.
+- **One, last, rebuilt in place.** Every theme change rewrites it and a theme without a backdrop removes it, so
+  switching never piles them up. The author's own layouts are not touched. Same undo step as the theme.
+- **Hidden in this build's layout picker** (the built-in Blank already wears the backdrop). A released build lists
+  it under This document as "Theme backdrop": a blank slide in the theme, and applying it there puts a lost
+  backdrop back. The name is stored in the file, so it is English.
+- **Opening a deck writes nothing.** A deck themed before this, or whose layout someone deleted in a released
+  build, gets it at the next theme click, page-size change, or slide dressed by hand, outline or template.
+- **`doc.layouts` syncs as one register, last writer wins.** Someone saving a layout of their own at the very
+  moment another person changes theme can lose one of the two writes. That was already so for two people saving
+  layouts; a backdrop theme now writes the list too. The next theme click restores this one.
+
+## 2026-12-21 — bento/draw: one list of commands, and its keys
+
+Provisional (recommended), until bento/draw's first release.
+
+- **A command is declared once** (`draw/src/commands.ts`): id, words, keys,
+  when it applies, what it does. The keys, the right-click menu, the ⌘K
+  palette and the ? sheet all read that list; the menu names rows by command
+  id (`MENUS`). A format panel, an Arrange section or a toolbar that wants an
+  action calls the command by id rather than writing it again.
+- **The keys are data.** A command's chords (`'Mod+Shift+L'`) are what is
+  printed and what is matched, so a shortcut cannot show one key and answer
+  to another. Shift counts for letters, digits and named keys, never for
+  punctuation (`?`, `<`, `>`), which keyboards type differently. A ⌘/Ctrl
+  chord the app declares is held back from the browser even when its command
+  does not apply (⌘D with nothing selected is not a bookmark).
+  `scripts/test-draw-commands.ts` presses every printed chord.
+- **Only keys that depend on the canvas's state stay in canvas.ts**: Space,
+  Escape, Tab, the arrows, Delete on a chosen waypoint and Enter with a shape
+  in hand. No command may claim them.
+- **The tool letters** are V select, H pan, R rectangle, O ellipse,
+  D diamond, N sticky note, T text, F frame, and C, A or L the connector
+  (A is Excalidraw's arrow, added beside the letters draw already had).
+  E and W walk connectors and waypoints. **Digits are not tools**: 1 fits the
+  page and 2 the selection, as in Figma, so Excalidraw's number keys are not
+  copied. ⌘K and / open the palette, ? the sheet, ⇧⌘L locks or unlocks,
+  Shift+F10 and the menu key open the menu for the selection.
+- **A right-drag pans; a right-click without a drag opens the menu.** Since
+  browsers send `contextmenu` on the press on some systems and after the
+  release on others, a press that has not been let go waits for its release.
+  A finger held still for 550 ms opens it on a touch screen.
+- **Lock is the existing `locked` flag**, no format change: a locked item can
+  be selected (and its menu says Unlock) but is never moved, resized, turned,
+  edited, cut, duplicated or deleted, and the marquee and Select all pass it
+  by. Unlocked is the absence of the key.
+
+Guarded by `scripts/test-draw-commands.ts` and section T of
+`scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: the More menu's sections, how a key is written, keys with no focus
+
+Provisional (recommended), until bento/draw's first release.
+
+- **The More menu is a list of sections** (`draw/src/moremenu.ts`), shown in
+  this order: `file`, `insert`, `import`, `export`, `arrange`, `view`,
+  `help`. A feature adds its row with `more.add({ section, label, run, key?,
+  hint?, off?, show? })` and never calls the kernel menu's `item()` in a fill
+  of its own. The popup scrolls inside the window (the kernel's `bkm-scroll`,
+  height capped from draw CSS scoped to `.d-more`), so no row is ever out of
+  reach however many branches add rows.
+- **One way to write a key**: `keyLabel(chord)` in `draw/src/commands.ts`
+  (⌘ and the glyphs on a Mac, `Ctrl+Shift+Z` elsewhere); `withKey(label,
+  chord)` for a tooltip or an aria-label (`Undo (Ctrl+Z)`). A menu row shows
+  its key at the end of the row (a `key` on a More row, `appendKey` on another
+  kernel menu row), never in its words. No string in a catalogue contains ⌘.
+  Key hints are hidden where no fine pointer exists (`(pointer: coarse) and
+  (not (any-pointer: fine))`); the ? sheet still lists every key.
+- **A key with no home is the canvas's.** With the focus on `<body>` (after
+  load, or once a menu row that had it is gone) every key but Tab is handed
+  to the canvas, which takes the focus; with the focus on a chrome button,
+  every key but those a button or a tab uses itself (Enter, Space, the
+  arrows, Home, End, Page keys, Tab, Escape, the menu key, F10) is. Nothing
+  is forwarded out of a field, a dialog, a menu or an open popup
+  (`draw/src/menus.ts` `forward`). The canvas takes the focus when a drawing
+  opens unless a dialog has it.
+
+Guarded by `scripts/test-draw-commands.ts` and section Tb of
+`scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: arrange, and groups as a flat string
+
+Provisional (recommended), until bento/draw's first release.
+
+- **`group` is a format addition, a string on each member** (`ItemBase.group`).
+  Every item on a page with the same string is one group; members are
+  computed, never listed, for the reason a frame's are (a stored list makes
+  leaving a group a move between two lists, which a merge sees as delete plus
+  insert). Grouping writes a fresh string on every item it takes, so
+  regrouping overwrites: there are no nested groups. Ungrouping removes the
+  key. A copy (duplicate, paste) gets a new string of its own; one member
+  copied alone gets none (a group of one is no group).
+- **Older builds keep it.** It is an unknown key to them, kept through load
+  and save (model.ts); they select members one at a time, and a copy they
+  make joins the original's group. No version bump.
+- **A click selects the whole group; ⌘/Ctrl-click or a double-click picks one
+  member** (also out of the group already selected), and a second
+  double-click edits its text. A marquee that takes a
+  member takes its group (except a locked member it did not reach). Shift
+  takes a whole group in or out.
+- **Arrange works on units**: a group is one rigid unit, other shapes are one
+  each, connectors follow. A selection that is exactly one group arranges its
+  members (there is nothing else to line it up with). One unit lines up in
+  the innermost frame it sits in, and with no frame nothing moves. Turned
+  shapes are measured by their turned bounds. A frame brings what it holds.
+  Locked shapes never move; in Align their box still counts, in Distribute
+  and the grid they are left out. Match size takes the largest selected shape;
+  an upright shape keeps its corner, a turned one its middle.
+- **Keys: Alt+Shift and a letter, never Alt alone.** Alt+Shift+A, H, D, W,
+  V, S align left, centre, right, top, middle, bottom (Figma's Option
+  letters, with Shift on every platform); Alt+Shift+X and Y distribute
+  across and down; Alt+Shift+T arranges in a grid; ⌘G and ⇧⌘G group and
+  ungroup. Alt alone is the browser's on Windows and Linux (Alt+D the
+  address bar in Chrome and Firefox, Alt+H, V, S Firefox's menus), so no
+  command takes Alt and a letter alone (`scripts/test-draw-commands.ts`
+  asserts it). Taken elsewhere, so not for this: Alt+Shift+M (the minimap),
+  Alt+Arrow and ⌘+Arrow (quick-connect), Shift+L (Tidy up). On a Mac,
+  Option+letter types a character, so an Alt chord matches the key's place
+  (`KeyboardEvent.code`).
+- **"Arrange in a grid", not "Tidy"** (command `arrange-grid`): the
+  auto-layout's "Tidy up" is another feature, and the two names must not
+  compete in the palette.
+- **The arrange actions are commands** (`align-left` …, `match-size`,
+  `group`, `ungroup`) in `draw/src/commands.ts`; a Format panel's Arrange
+  section calls them by id.
+
+Guarded by `scripts/test-draw-arrange.ts`, `scripts/test-draw-commands.ts`
+and sections U and Ub of `scripts/test-draw-editor-browser.mjs`.
+## 2026-12-21 — bento/draw: quick-connect, its keys and what a shape's dot does
+
+Provisional (recommended).
+
+- **A shape's connect dots are arrows** on every shape that can grow a step:
+  not frames, not free text (left empty it removes itself, which would leave a
+  connector to nothing), not locked shapes, never in a read-only drawing.
+  Sticky notes and kinds this build does not know are included. Pressed, an
+  arrow adds a copy of the shape that way, joined from side to side by an
+  elbow connector, as ONE undo step, and opens the copy's label. Pulled, it
+  connects as the dot did, except that let go on empty paper it now adds the
+  copy there instead of leaving a connector with a free end. A free end is
+  still drawn with the Connector tool (C). A frame keeps its plain dots.
+- **Keys.** `Ctrl`+arrow (`Cmd`+arrow on a Mac, where the OS takes
+  `Ctrl`+arrow) is the arrow press; `Alt`+arrow selects the joined shape
+  nearest that way. Plain and `Shift`+arrows still nudge. Neither combination
+  was bound in draw before. Another agent adding keys: these four pairs are
+  taken.
+- **Where the copy goes is a pure, deterministic rule** (`draw/src/quick.ts`):
+  80 px (ten grid steps) past the side, on the source's middle line, upright,
+  with the source's size, kind and look but never its words, turn, lock or
+  id. A spot within 16 px of another shape (frames aside) is skipped along the
+  direction; when a neighbour is already joined that way, copies stack beside
+  it across the direction instead. Nothing about it is stored: the file gets
+  an ordinary shape and an ordinary connector, so no format change.
+- **A turned shape.** An arrow sits on the shape's own side and its copy goes
+  the way that side faces on the page, to the nearest quarter turn; the
+  connector leaves from the shape's own side that faces the copy (so
+  `Ctrl`+Right on a shape turned 90 degrees glues to its `top`). Under rule
+  set 1, which meets a turned shape as if upright, the sides are read upright.
+
+Guarded by `scripts/test-draw-quick.ts` and section S of
+
+## 2026-12-21 — bento/draw: quick-connect fix pass (keys kept from the browser, the copy is shown)
+
+Provisional (recommended). Follows the quick-connect entry above.
+
+- **`Alt`+Left/Right and `Ctrl`/`Cmd`+Left/Right are the drawing's** whenever
+  the canvas, or the bare page with no field focused, has the focus: they are
+  `preventDefault`ed even when they do nothing (nothing selected, nothing
+  joined that way), because they are the browser's Back and Forward and would
+  leave an unsaved drawing. In a text field they are the field's. A command
+  registry taking over these keys must keep that.
+- **A quick copy is shown.** After the copy is made the camera pans the least
+  it must, zoom untouched, so the copy and its open label sit 24 px (16 on a
+  phone) inside the view and clear of a phone's 76 px bottom bar
+  (`panToShow` in `draw/src/quick.ts`, rule 4). Not `reveal()`, which
+  centres.
+- **The copy's label opens already editing**, so a plain Enter on it while it
+  is empty is swallowed (the habit "Enter edits the label" otherwise starts
+  the label with an empty line, which drew it half a line low). Nothing is
+  copied from the source that changes label layout; the copy carries no
+  `text`.
+
+Guarded by `scripts/test-draw-quick.ts` (8) and section S of
+## 2026-12-21 — bento/draw: a picture carries the drawing it shows
+
+Provisional until bento/draw's first release, frozen after it: a picture made
+by one build must open in every later one.
+
+- **Where it goes.** A PNG gets one `iTXt` chunk, keyword `bento/draw`, just
+  before `IEND`, zlib-compressed (flag 1) where the browser has
+  CompressionStream and plain (flag 0) where it has not. A reader takes both,
+  and a `tEXt` chunk of that keyword. An SVG gets one
+  `<metadata><bento:scene xmlns:bento="https://bento.page/ns/draw">` as the
+  last child of its root. A 2x or 3x PNG also says its density (`pHYs`).
+- **What it holds** is a whole `bento/draw` document of one page: format,
+  version, router, title and the exported items. Never the `docId`: a picture
+  posted somewhere must not carry the identity of the file it came from. A
+  later build may add keys; it may not move the chunk or rename the element.
+- **The SVG text is ASCII.** Every character outside printable ASCII is a JSON
+  `\u` escape and every `&<>"'` an XML entity, so no label can close the
+  element, open CDATA or start a tag, and U+FFFE or a lone surrogate survive.
+- **Coming back is a paste, never a replace.** The JSON goes through
+  `parseDoc` like a loaded file; a newer version or router, another app's
+  document, more than 50,000 items, a wrong CRC or a body that inflates past
+  32 MB is refused whole with a toast, and nothing changes. The items get
+  fresh ids, keep their glue among themselves, land in one undo step.
+- **The choices are the reader's.** Scale and background are kept in this
+  browser under `bento-draw-export`, never in the file. Whether to include the
+  drawing is asked each time: see "a picture carries the drawing only when
+  asked", 2026-12-22. `bento.exportSvg()` never embeds.
+- **A copied PNG may arrive without it**: browsers may re-encode an image a
+  page writes to the clipboard (not checked here). Copy as SVG keeps it (the
+  SVG text is also written as text/plain), and an exported PNG file keeps it.
+  Copy as PNG writes only the image, so no other app pastes JSON instead.
+
+Guarded by `scripts/test-draw-embed.ts` and section V of
+## 2026-12-21 — bento/draw: Mermaid flowcharts in, and "Auto-layout" (provisional, recommended; unreleased)
+
+- **Layout is an edit, never derived.** `draw/src/layout.ts` places shapes once,
+  when asked (Auto-layout, a Mermaid import), and the result is stored as ordinary
+  `x`/`y`. Nothing in the format names a layout, so a better layout later
+  changes no saved drawing; the router rule (connector paths derived and
+  frozen per rule set) does not apply to it.
+- **It is still deterministic, by the router's rules.** Same ids, sizes and
+  edges in, same corners out, whatever order the arrays came in: nodes are
+  taken in code-unit order of their ids, ties are broken by id, the sweeps
+  and rounds are fixed counts, coordinates are whole pixels, and there is no
+  trig and no random. A caller names its ids to choose the tie-break order:
+  the Mermaid import numbers them in declaration order, Auto-layout by where the
+  shapes stand. `scripts/test-draw-layout.ts` holds it with shuffled inputs.
+- **Auto-layout moves shapes, never frames or locked shapes.** A shape is tidied
+  with the others in the smallest frame its centre is in, so it never leaves
+  its frame; that frame grows right and down, and never moves or shrinks. A
+  group keeps its top-left corner unless something that stays (a frame, a
+  locked or unselected shape) is in the way, and then steps down past it.
+  A connector between two tidied shapes loses its waypoints and, where it runs
+  forward, is pinned to the facing sides; otherwise its ends ride the outline.
+- **Its key is `Shift+L`.** Plain `L` and `C` pick the connector tool and
+  `Shift+letter` picked the same tool as the letter; `Shift+L` now tidies
+  instead (the L of layout). Every `Ctrl`/`Alt` chord near it was taken by a
+  browser or a desktop (Ctrl+Shift+T reopens a tab, Ctrl+Alt+T opens a
+  terminal on Ubuntu, Alt+Shift switches the keyboard on Windows).
+- **The Mermaid reader follows the draw.io reader's rules** (2026-11-30, "how
+  an imported drawing is read"): no DOM and no parser over the whole text (a
+  cursor reads it once, every search stops at the line's end), items built
+  from empty with minted ids, labels as plain text (`<br>` a line break, a
+  few formatting tags dropped and said, any other `<` kept as a character),
+  counts as limits (1,000,000 characters, 5,000 nodes, 10,000 links, 1,000
+  subgraphs; past one the import is refused whole; nesting past 24 is
+  flattened and said), and what is lost listed. It is added to the open page
+  as one undo step, never as pages. A line it cannot read adds nothing and is
+  quoted in the list.
+- **A paste is Mermaid only when its first line says so:** `flowchart` or
+  `graph`, an optional direction, and nothing else on that line (after
+  comments, `%%{…}%%` settings and front matter). "graph paper is cheap" is
+  still pasted as notes. Other Mermaid diagram kinds are not recognised on
+  paste; the dialog refuses them in words.
+
+Guarded by `scripts/test-draw-layout.ts`, `scripts/test-draw-mermaid.ts` and
+section W of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: a second "Auto-layout" moves nothing (provisional; unreleased)
+
+Settles a property the entry above left open, found by its adversarial review:
+- **Auto-layout is idempotent.** Pressing it again on what it just tidied moves no
+  shape and records no undo step. Before, the tie-break order it read from the
+  page was the one the previous tidy wrote, so a second press reshuffled about
+  one in ten of a random sample of small drawings without loops and four in
+  ten with one, and a press could creep right by the width of a long edge's
+  lane.
+- **How:** a layout's boxes start at (0, 0) and its size is theirs (lanes may
+  lie outside); Auto-layout orders its ids along the flow, then across it (rows
+  within a pixel are one row); it reruns the layout on its own result until a
+  result comes round again (at most 6 reruns, for groups of up to 400 shapes:
+  counts, never time) and takes the least of that cycle by its text, so a tidy
+  of a tidied group finds the same one. `auto` first checks whether the
+  selection is already tidy one of the four ways and then keeps that way.
+  Past 400 shapes in a group a second press may still move things.
+- **A connector's end keeps unknown keys** when tidied (format additivity);
+  only `side` and `at` are replaced.
+
+Guarded by `scripts/test-draw-layout.ts` section 7 and section W of
+
+## 2026-12-21 — bento/draw: "Tidy up" is "Auto-layout", and it leaves what is in order be (provisional; unreleased)
+
+A fix pass on the two entries above, from a first-ten-minutes audit of the
+draw integration build:
+- **The name is "Auto-layout"** (menu, toast, `bento.autoLayout`, the command
+  id `auto-layout`), so it is not mistaken for the arrange branch's grid
+  command ("Arrange in a grid", PR #1225). Its chrome is
+  `draw/src/autolayout.ts`; `draw/src/arrange.ts` is #1225's. The plan stays
+  in `tidy.ts` (the mind map imports `freeSpot` from there).
+- **The key stays `Shift+L`.** It collides with nothing on main or in the
+  command registry branch (#1224 gives `L` to the connector tool and
+  `Mod+Shift+L` to lock). That `Shift+L` sits next to `L` was called
+  fumble-prone; the cost of a slip is one undo, the toast says what moved,
+  and with nothing selected a page in order does not move at all (below).
+  `autoLayoutCommand` (`{ id: 'auto-layout', group: 'arrange', en, title,
+  keys: ['Shift+L'], when, run }`, also `window.bento.autoLayoutCommand`) is
+  the shape #1224's registry takes; once it lands the canvas listener moves
+  there.
+- **What moves.** Only shapes joined by connectors: each connected group
+  (within one frame) is laid out on its own at its own top-left corner, and a
+  shape joined to nothing never moves (a grid of loose shapes is #1225's
+  job). With nothing selected, a group already in order is skipped: one a
+  layout would leave where it is, or one neat by hand (no two of its shapes
+  overlap, and every connector among them runs centre to centre within 8 px
+  across or down). Asked for a direction, every group is laid out that way;
+  a selection is always laid out.
+- **Long chains snake.** A group that is one chain (one shape per layer) of
+  more than 5 shapes is laid out in lines as even as the count allows (6 is
+  3 + 3), every other line running back, the turn's connector pinned
+  bottom-to-top (right-to-left in a column). The count is fixed, never the
+  window's size, so a drawing lays out the same on every screen.
+- **In view.** If what moved is not wholly in view afterwards, the camera
+  fits it, never zooming in past where it was.
+- No golden corner changed: the layered layout is as it was; the new goldens
+  are the snake's (`scripts/test-draw-layout.ts` section 8).
+
+Guarded by `scripts/test-draw-layout.ts` sections 7 and 8 and section W of
+
+## 2026-12-21 — bento/draw Auto-layout: passes until still; a frame never grows over what is not in it
+
+Verifier's fix pass on #1222 (`claude/draw-mermaid-layout`), settling two rules
+another agent could contradict:
+
+- **A second press moves nothing, page-wide, by construction.** `planTidy`
+  runs its per-group pass on a copy until a pass moves nothing (at most 4
+  passes, a count, never time) and plans the page from where it is to there.
+  One pass alone was not enough: a group placed later could move out of (or
+  into) an earlier group's way, so a second press moved things again (about
+  1 page in 40 of seeded random pages). Each group laid out also leaves its
+  whole area for the groups after it, the same test a group makes on the next
+  press. `scripts/test-draw-layout.ts` section 9 holds it over 600 seeded
+  pages, with and without a frame.
+- **A frame never grows over a shape that is not in it.** Frames are computed
+  (a frame holds what its outline holds), so growing a frame to fit a layout
+  could silently take a neighbouring note in, and that note would then move
+  with the frame. A group whose frame would have to grow so that any other
+  shape's frame changes is held where it is (`TidyPlan.held`), and the toast
+  says why. No format change.
+
+## 2026-12-21 — bento/draw: mind maps, and what Tab and Enter mean on a topic (provisional; unreleased)
+
+Stacked on the Mermaid/Auto-layout entries above (it reuses `draw/src/layout.ts`).
+- **A topic is a shape marked `mind: true`** (one flat key, model.ts rule 2).
+  Its branches are the connectors glued at both ends to two topics, parent →
+  child. The root, the tree, its direction (where the root's children stand;
+  right when it has none) and every position are read from the page, never
+  stored: no `parent`, no `order`, no `collapsed`. An older build keeps the
+  key and draws the topic as its kind (a rounded rectangle). Copy, paste and
+  duplicate carry the key. The new-topic look (kind, colours, sizes) is
+  chrome, not format: it may change; nothing reads it back.
+- **Keys are decided by the marker, never by the shape of the graph.** On a
+  topic: Tab adds a child, Enter a sibling (on the root, a child), Shift+Tab
+  selects the parent, Shift+Enter (and F2, double-click) edits the label;
+  while a topic's label is being typed, Tab and Enter commit it and then do
+  the same, Shift+Enter is a new line. On every other shape Tab walks the
+  shapes and Enter edits the label, exactly as before; "has an outgoing
+  connector tree" was rejected as the switch because it would take Tab from
+  every flowchart. **A Tab walk passes through a map**: a topic that a walk
+  selected takes Tab as "next" until something else selects it, so the
+  keyboard is never trapped; Shift+Tab on a root walks back. An input
+  method's Enter (`isComposing`) is never taken.
+- **Entry points (to move into the command registry of claude/draw-commands
+  as entries, not keys):** More menu "New mind map" and "Add a child topic"
+  (which turns any one shape into a root), the "+" past a selected topic, and
+  `window.bento.mindmap.{newMap, addChild, addSibling}`. Keys claimed: Tab,
+  Shift+Tab, Enter, Shift+Enter, **on a topic only**; no letter or Alt key
+  (Alt+arrows are quick-connect's walk). When the registry lands, its
+  `edit-label` (Enter) must yield to this on a topic, as its Tab walk does.
+- **Layout is an edit** (as Auto-layout): `tree` in layout.ts, a tidy tree
+  (Reingold–Tilford without the spreading pass), depth columns, siblings by
+  where they stand across the flow then id, parents centred on first and last
+  child, whole pixels, input order never matters. After each add, the map is
+  laid out again with its root fixed, only when it is a tree (one root, one
+  parent each) and no topic in it is locked; otherwise only the new topic is
+  placed, on free paper past its parent. Branches are then pinned to the
+  facing sides and lose their waypoints. Frames are not consulted (a map may
+  grow out of one). The add, its branch and the layout are one undo step; a
+  committed label, the topic fitting its words (up to 320 px wide) and the
+  layout that causes are one more (the canvas calls `onLabel` inside that
+  change).
+- **Delete is unchanged:** it removes the selected topic only; its children
+  become roots of their own maps, their branches keeping a free end.
+
+Guarded by `scripts/test-draw-mindmap.ts` and section AF of
+`scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: mind maps, three rules settled by the adversarial review
+
+Settles three properties the entry above left open:
+
+- **A label that keeps its topic's size moves nothing.** The map is laid out
+  again after a label is committed only when fitting the topic to its words
+  changed its width or height. Retyping a word does not put back a map the
+  user arranged by hand. Adding a topic still lays the map out (above).
+- **A turned topic is laid out by the box it is drawn in** (`shapeBounds`),
+  and the "+" stands just past that box, so a topic rotated on its side does
+  not reach into its siblings. Branch ends are still pinned to the facing
+  sides of the shape's own frame.
+- **A new topic inherits only a kind this build draws, and never free
+  text.** The canvas removes an empty free-text shape when its label closes,
+  and a new topic's label is empty, so a `text` child would vanish and leave
+  its branch hanging. A kind from a newer build may need keys a new topic
+  does not have. In both cases the child is a rounded rectangle.
+
+Guarded by `scripts/test-draw-mindmap.ts` section 5 and section AF of
+## 2026-12-21 — bento/draw: freehand ink
+
+Provisional (recommended) until bento/draw's first release, frozen after it.
+
+- **A stroke is one item of kind `'ink'`, an additive kind** (the rules of
+  "adding shape kinds"): no new version, no hull, not in the palette. Its box
+  is the stroke's bounds and its points are ONE flat key,
+  `ink: [x0, y0, p0, x1, y1, p1, ...]`, whole numbers, pressure 0…255. The
+  points are fitted to the box when drawn (inset by the widest half-width,
+  `padOf(sw)`), so x and y may be in any unit: moving or resizing the box
+  moves or scales the stroke, with nothing else to keep in step. `brush:
+  'highlighter'` draws it wide, flat-ended and see-through; absent is a pen.
+  `stroke` and `sw` are its colour and width, as on any shape. One key,
+  written whole, because a stroke is never edited point by point. `pts` stays
+  the connectors' waypoints.
+- **Stored small.** A stroke is quantised to half a screen pixel where it was
+  drawn and simplified by an iterative Ramer–Douglas–Peucker with a fixed
+  tolerance of one unit, which keeps a point when dropping it would change
+  the width there by as much. At most 10,000 points: `parseDoc` cuts a longer
+  list there, rounds, drops points that are not two finite numbers, holds
+  pressure to 0…255 and reports it; the renderer applies the same bounds to a
+  stroke from a peer or a paste.
+- **The outline is format, like a route.** `draw/src/ink.ts` makes it with
+  + − × ÷ and `sqrt` only, round caps from written-out constants, every
+  coordinate in hundredths. Golden hashes hold it in node
+  (`scripts/test-draw-ink.ts`) and in Chromium (section Y). A change to the
+  outline after release redraws saved strokes, so it is a new rule, not an
+  edit.
+- **Ink is never in a connector's way.** Router rule set 2 skips it, as it
+  skips frames and free text: writing over a diagram must not move its lines.
+  An older build sees a rectangle there and routes around it; that build
+  draws the stroke as a rectangle anyway, and keeps every key (tried: the
+  build before ink opened, duplicated, edited and saved a drawing with pen and
+  highlighter strokes, and this build drew them again unchanged).
+- **Keys.** `P` pen, `M` highlighter, `X` eraser, `Shift+V` lasso. `E` stays
+  "next connector" (it was taken), so the eraser is not on `E` as in other
+  whiteboards. The eraser removes ink only, never shapes or connectors, one
+  undo step per drag; the pen's own eraser end erases with any tool.
+- **The lasso takes** a stroke or connector when every point of its line is
+  inside, a frame when its whole box is, any other shape when the middle of
+  its box is. Candidates come from the spatial index. A lasso that took
+  something hands over to Select.
+- **Palm rejection is per tab:** once a pen has touched the canvas, a finger
+  pans with an ink tool in hand and never draws.
+- **The pen's colour and size are the reader's**, kept in the browser
+  (`bento-draw-ink`), like the grid switch. What a stroke looks like is on
+  the stroke.
+
+Guarded by `scripts/test-draw-ink.ts` and section Y of
+## 2026-12-21 — bento/draw: pictures are content-keyed assets, and only rasters are kept
+
+Provisional (recommended) until bento/draw's first release. Additive to
+format version 1: an older build draws a picture as a rectangle and keeps it.
+
+- **An item of kind `image` names an asset; it never holds an address.**
+  `src` is a key of the doc-level `assets` map. A `src` that is not a key is
+  removed when the file is read (a repair, reported), and `svg.ts` checks
+  again before drawing.
+- **The key is `sha256-` and the hex SHA-256 of the bytes kept.** The same
+  picture is kept once, and two copies adding it at the same time write the
+  same key with the same value, so the map merges per key without a
+  conflict when sync is wired. A picture that arrives with a paste is taken
+  only when its bytes hash to its key, and never replaces one already kept.
+- **Only PNG, JPEG, WebP and GIF are kept, as base64 `data:` URLs whose first
+  bytes match their type, at most 8 MB each.** SVG is never kept: it is
+  cleaned by `kernel/src/svgsafe.ts` and kept as a PNG drawn from it through
+  an `<img>`. Pictures are downscaled to 2,048 px on insert.
+- **Pruned on save only.** A save drops `sha256-` assets that no item and no
+  undo or redo step names, so ⌘Z after a save still finds the picture. Keys
+  of any other form are a later build's and are never dropped.
+- **A picture covers its box and is cut to it** (`preserveAspectRatio`
+  `xMidYMid slice`): resizing out of proportion (Shift) crops, it never
+  stretches. Its label is a caption under it.
+- **The one `href` svg.ts writes** is a picture's: a checked raster `data:`
+  URL, or on the canvas only a `blob:` URL the page minted from one. The
+  file's still draws pictures as empty frames.
+
+Guarded by `scripts/test-draw-images.ts` and section Z of
+
+## 2026-12-21 — bento/draw: where an addition without a place lands
+
+- A paste (pictures, plain text as sticky notes, copied items) and a picture
+  chosen from a file land through `Canvas.placeFor(w, h)`: under the pointer
+  when it moved over the canvas within the last minute (cleared when it
+  leaves the canvas), else on the free spot nearest the middle of the view
+  that lies wholly in view, and in the middle when there is none (never off
+  screen, where the reader would see nothing arrive) (`draw/src/place.ts freeSpot`, asking the spatial index, a 16 px margin,
+  nearest first in a fixed turn order: deterministic). A drop still lands
+  where it falls. Features that add things (templates, Mermaid import, ink,
+  quick-connect) should call `placeFor` rather than the view's middle, so
+  nothing lands on top of the drawing.
+- A picture's style bar offers its outline, turning and order; no fill (a
+  picture covers it), and text styles only when it has a caption.
+
+Guarded by `scripts/test-draw-images.ts` (7) and section Z of
+`scripts/test-draw-editor-browser.mjs`.
+## 2026-12-21 — bento/draw: the sync shape is frozen, and labels are lent to the engine
+
+**Frozen from the first shared drawing.** bento/draw binds the kernel sync engine as
+`shape('pages', 'shapes', 'text', [], DRAW_FIELDS)` (`draw/src/sync/crdt.ts`). Every relay frame and
+every saved sync state is minted under these names; changing one forks a drawing from its own copies.
+`scripts/test-draw-sync.ts` holds them with golden rows.
+
+- **One child list per page.** Shapes, notes, frames, free text and connectors are all `page.shapes`;
+  array order is z-order and merges as position keys.
+- **Registers, by key.** Every item key is its own last-writer-wins register: `x`, `y`, `w`, `h`,
+  `fill` separately. A connector end (`from`, `to`) and the waypoint list (`pts`) are ONE register
+  each: an end is glued or free as a whole. The drawn path is never stored (2026-11-30), so two people
+  never conflict over a line; an end glued to a shape somebody deleted draws at its own `x`/`y`.
+- **Doc keys by allowlist.** `draw/src/docclass.ts` classes every declared top-level key; `router` is
+  content (re-routing is an edit every replica must draw the same). `collab` is capability. No map of
+  draw's own beyond the kernel's `assets` and `blobs`.
+- **Labels are lent to the engine.** The kernel merges text character by character only between two
+  strings, and a draw label is optional (most shapes start without one; emptying one removes the key).
+  Measured with this rig: a text op after a whole-value set of the label is dropped on every peer when the
+  set's actor id sorts above the seed's content hash (`applyTxt`'s `cmpReg(op.sd, rr)`), and a
+  text op for an item without the key on the receiving side is never written to it. So draw's
+  `SyncState` shows the engine every item with a label (`''` when absent) on diff, apply,
+  mergeSnapshot and restoreLimbo, and takes the empty ones away again after. Nothing on the wire changes
+  shape. Reported for a kernel fix; once it lands the adaptation can go, wire-compatibly.
+- **draw joins the shared relay.** A live drawing uses the same E2EE relay (`server/sync-worker`)
+  and kernel transport (`kernel/src/sync/online.ts`) as slides, spaces and talk, with no relay or
+  kernel change: the relay does not gate by app and sees only ciphertext under the document-held
+  key. This is a platform-level step (one more app's traffic and frame budget on the shared relay),
+  recorded here so relay changes keep draw's clients in their backward-compatibility set.
+- **Dormant by default.** A drawing that has never been made live is written with `collab.on: false`
+  (`draw/src/live.ts`), so a reopened file never dials the relay; two tabs of one file sync over
+  BroadcastChannel only.
+- **Remote changes are not undo steps.** The store measures the drawing before and after an apply
+  (`markRemote` / `settleRemote`), folds the remote part into its shadow field by field, and undo
+  reverts only fields still as the step left them; it never resurrects what somebody else deleted.
+
+## 2026-12-21 — bento/draw: pointers and views ride in presence `sel`, until the kernel has a field
+
+- **The encoding.** The kernel's presence frame carries `slide` (the place) and `sel` (ids), and its
+  sender builds the frame itself, so an app cannot add a field. A drawing appends two entries to `sel`
+  after the selected ids, each starting with NUL: `"\u0000c:x,y"` (the pointer, page coordinates) and
+  `"\u0000v:x,y,w,h"` (the part of the page on screen). `draw/src/presence.ts` decodes strictly:
+  malformed or non-finite numbers are dropped, everything is clamped, names reach the page by
+  textContent only, and a person's colour is made from their actor id, never the frame's `color`.
+- **The rate.** The pointer is sent at most every 150 ms, and only while somebody else is here; the
+  relay counts frames per socket (200 per 10 s) and edits share that budget.
+- **When the kernel grows a presence field** (an app-supplied `ext` object beside `sel`, carried by
+  the sender and kept by `touchPeer`, which already keeps unknown keys), draw moves to it and stops
+  appending; a peer on either build ignores what it does not read. Nothing here is in a file.
+- **Sharing is files**, as spaces and talk: Share arms the drawing (`collab.on`) and connects; an
+  invite copy (`projectForCopy(…, 'invite')`) and a view-only copy (`'reader'`) are what bring people
+  in. A drawing never shared is written disarmed (2026-12-21, above).
+
+## 2026-12-21 — bento/draw: your own other tab is known from local storage, never from presence
+
+- **The rule.** A peer is "You (another tab)" when its actor id is in this browser's
+  `localStorage['bento-draw-tabs']` (`draw/src/tabs.ts`: `{ actorId: lastSeenMs }`, entries older than
+  an hour dropped, at most 64 kept; each open tab writes and refreshes its own entry). Such a peer is
+  not counted on Share, has no face, and draws no ring or pointer; it is listed, neutral, in the
+  dialog. Nothing is added to presence: a marker on the wire could be copied by anybody in the room to
+  pass as "you", and a peer elsewhere cannot write this browser's storage. Without storage nothing is
+  recognised and every tab stays a person (the earlier behaviour). Not in any file.
+- **The name** is still the kernel's `bento-author` (one per browser profile, so your tabs share it).
+- **Two tabs of a never-shared drawing keep in step over BroadcastChannel.** Intended (2026-12-21,
+  live.ts "dormant by default"): it never leaves the browser and dials no relay, which editor-rig
+  sections X and Xc assert by counting requests.
+## 2026-12-21 — bento/draw: templates are code, and their words are the reader's
+
+`draw/src/templates.ts` (with the gallery in `draw/src/gallery.ts`) adds nine
+templates to bento/draw. What another agent could contradict:
+
+- **A template is a function, never a stored drawing.** Each builds its items
+  through a two-verb kit (`s` for a shape, `e` for a glued connector), so the
+  gallery is a few kilobytes of the shell and needs no network. No JSON blobs,
+  no fetched catalogue. A template uses only kinds in `kinds.ts` and plain hex
+  colours; nothing about templates is in the format, and no key was added to
+  it.
+- **Words go through `t()` when a template is built**, so it lands in the
+  reader's language, and from then on they are document content: switching the
+  language later does not rewrite a drawing. The welcome drawing
+  (`starter.ts`) now does the same. Its ids, its 14 shapes and 21 items and
+  its single page are unchanged, because rigs on main and on open branches
+  name them.
+- **Fresh ids, fixed coordinates.** Every insert mints new ids (`uid`); the
+  layout is constant. Connectors are glued at both ends with the fallback point
+  on the shape, so connector routing stays derived.
+- **Where it goes, as one undo step.** On an empty page, on that page, at the
+  template's own coordinates; on any other page, a new page named after the
+  template ("Kanban board", then "Kanban board 2"), so nothing drawn moves or is
+  covered. The view then fits it (on a phone, as a drawing opens there).
+- **Entry points:** More › Templates…, a card on an empty page of an editable
+  drawing (it lets clicks through to the paper but for its button), and
+  `window.bento.templates.{open, insert}`. **No key is bound**: the letters
+  and chords free on main are spoken for on `claude/draw-commands`, so the
+  command registry should list it as a palette and menu entry (`templates`,
+  group `file`) when the two meet.
+- **The editor rig's two-letter sections.** Section AD is the first after Z.
+  `section()` keys on the letters before the full stop, and `DRAW_SECTIONS`
+  names two-letter sections after a comma (`DRAW_SECTIONS=JL,AD`).
+
+Guarded by `scripts/test-draw-templates.ts` and section AD of
+## 2026-12-21 — bento/draw: reading Excalidraw drawings
+
+Provisional (recommended). `draw/src/io/excalidraw.ts` follows the draw.io
+reader's rules (built from empty, nothing fetched, refused whole past a limit,
+losses listed, one undo step). What it settles beyond them:
+
+- **Where it lands.** A `.excalidraw` file is a new page beside the open ones,
+  as a draw.io file is. A `.excalidrawlib` library and Excalidraw's clipboard
+  JSON (`{"type":"excalidraw/clipboard"}`, what excalidraw.com copies) land on
+  the OPEN page, centred in the view and selected: a library item is a stencil
+  and a paste is a paste. A library's items sit side by side in one row.
+- **Only hex colours and `transparent`** come in (`#rgb`, `#rrggbb`,
+  `#rrggbbaa`, then svg.ts `safeColor` as well). A named colour or anything
+  else is the default, and counted.
+- **Ends.** A bound arrow end is glued (`el`) and keeps its drawn point as the
+  fallback. Excalidraw's `focus`/`gap` are left to the router. A `fixedPoint`
+  pins the end only on an elbow or a binding whose `mode` is `inside`: within
+  0.02 of a side's middle it is that `side`, else `at`. Excalidraw since its
+  2025 binding rework stores a `fixedPoint` on EVERY binding, and for the
+  default `orbit` mode it is only the point the line aims at (often the
+  shape's middle), so it is not kept: the router finds the outline.
+  Elbow corners are NOT kept as waypoints (both apps derive them); a curved
+  or straight line's middle points are.
+- **The look is not a loss worth a dialog.** Nearly every Excalidraw drawing
+  is hand-drawn in a hand-drawn font, so losing only that (font, roughness,
+  hatching) is said in the toast. Anything else opens the list, which then
+  names everything.
+- **Entry points.** More ▸ "Import from Excalidraw…" (no key), the paste
+  handler in main.ts (Excalidraw JSON before canvas.pasteText), and
+  `window.bento.importExcalidraw(blob, name)`. A drop of a `.excalidraw` file
+  should call that once a drop handler lands on main (two open branches add
+  one); none exists on main today. The command registry (#1224) should take
+  the menu entry as a command; it needs no key.
+
+Guarded by `scripts/test-draw-excalidraw.ts` and section AB of
+## 2026-12-21 — bento/draw: presenting a drawing
+
+
+- **The steps are computed, never stored.** A page with frames gives its
+  frames, one without gives itself whole, an empty page nothing; pages keep
+  their order. Frames are read in rows from the top, then left to right: a
+  frame joins a row when its top is above the middle of the row's shortest
+  frame so far, ties go by position and then id, never by storage order, so
+  every reader and every replica of a shared drawing sees the same talk
+  (`draw/src/presentplan.ts`). An explicit order, if one is ever wanted, is a
+  later additive field on a frame (`order`), read before position; nothing
+  writes one today.
+- **Presenting is the canvas through a camera**, never a second renderer: a
+  step looks exactly as the board does. A layer over the canvas takes every
+  pointer, wheel, key, clipboard and drop event while it is up, so the
+  drawing cannot be edited and undo does not move. Leaving puts back the
+  page, camera and selection exactly; the reader's kept view is not touched
+  by the talk.
+- **The camera always arrives.** Moves are a local requestAnimationFrame
+  tween (not the kernel's anim.ts), and their end is also set by a timer,
+  on visibilitychange and on any next move, because a hidden tab runs no
+  frames. Reduced motion, and a step on another page, cut.
+- **Keys.** F5 presents from the open page's first step (amended below)
+  and Shift+F5 from the frame in view; Ctrl/⌘+Enter starts and ends it where F5 is the hardware's.
+  None of the three is taken in `draw/src/commands.ts` on
+  `claude/draw-commands`; when that registry lands they become one command
+  there. While presenting, L is the laser and F fullscreen, inside the layer
+  only, so they do not collide with the editor's L (connector) and F (frame).
+- **The laser is screen space and session state**: a dot and a fading trail
+  over the screen, never in the world, the drawing or a save.
+
+Guarded by `scripts/test-draw-present.ts` and section AA of
+
+## 2026-12-21 — bento/draw: F5 presents from the open page
+
+Provisional (recommended). Amends the "Keys" bullet of "presenting a drawing" above.
+
+- **F5 starts at the first step of the page that is open**, not at the
+  drawing's first step: on page three of a long drawing, F5 picks the talk up
+  there. On an empty page it starts at the next page that has a step, else
+  the first step there is (`stepOfPage` in `draw/src/presentplan.ts`).
+  Shift+F5 is unchanged (the frame in view). Ctrl/⌘+Enter, the bar's Present
+  button and More's "Present (F5)" do what F5 does. `bento.present()` keeps
+  its numeric default (step 0) for scripts; `'page'` asks for the F5 start.
+  A command registry taking over F5 must keep this.
+
+Guarded by `scripts/test-draw-present.ts` (PAGE) and section AA of
+## 2026-12-21 — bento/draw: Find and the minimap
+
+- **Keys.** Find is `Mod+F`, taken only while the canvas or the find bar has
+  the focus (anywhere else it stays the browser's). The minimap is
+  `Alt+Shift+M`, matched by `KeyboardEvent.code` (`KeyM`) because Alt changes
+  the character on a Mac. Plain `M` is the ink branch's highlighter, every
+  `Shift+letter` reaches a tool key, and `Mod+Shift+M` is the browser's (a
+  profile switcher in Chrome, responsive mode in Firefox). Both are wired in
+  `draw/src/main.ts`'s window keydown in a few lines, ready to move into the
+  command registry (`draw/src/commands.ts`, PR #1224) as `find` (`Mod+F`,
+  scope: canvas or bar) and `minimap` (`Alt+Shift+M`).
+- **Viewer state, never the file.** The minimap's shown/hidden is kept in
+  localStorage (`bento-draw-minimap`, through kernel storage.ts), and it
+  starts HIDDEN on every screen until the viewer shows it (a first-time
+  audit found it covering the welcome drawing at 1024 px). Find's query,
+  matches and rings are not kept.
+- **Searching is not editing.** Find selects, switches the page and moves the
+  camera; none of it is an undo step or a revision. Matching is a plain
+  substring after folding (lower case, NFKD, combining marks dropped, white
+  space runs as one space); never a regular expression.
+- **The camera Find gives a match** (`navigate.ts findCamera`): untouched if
+  the match is in view at a readable zoom; zoomed out to fit one too large;
+  zoomed in to 0.8 (never further, never past 1.5) for a small one seen from
+  far out; otherwise only panned. A glide keeps the match on screen.
+- **Document colours on the map** pass `safeColor()` (items) or a strict hex
+  (paper) and are drawn on a `<canvas>`; none is ever written to a style.
+  The map's own colours are chrome: CSS variables on `.d-map`
+  (`--map-paper`, `--map-ink`, `--map-frame`, `--map-view`), dark in the
+  dark theme.
+- **What the map fills** (`navigate.ts mapMark`): only a kind this build
+  knows with a usable fill is a block; anything else (a kind from a newer
+  build, freehand ink, a picture, an unfilled shape) is a faint outline of
+  its bounds. A new kind needs no minimap change to look sane.
+
+Guarded by `scripts/test-draw-navigate.ts` and section AC of
+## 2026-12-21 — bento/draw: style presets, fill styles and the Sketch look
+
+**Provisional until bento/draw's first release, frozen after it.**
+
+- **Two additive item keys, no version bump.** `fillStyle`: `'none' | 'semi' |
+  'solid' | 'hatch'` (absent, or any other value = painted as `fill` says, as
+  before). `look`: `'sketch'` (absent, or any other value = clean). Edges take
+  `look` and ignore `fillStyle`. An older build keeps both keys (parseDoc
+  keeps unknown keys) and draws the shape clean and filled as `fill` says,
+  which reads as the same diagram. `solid` and `semi` on a shape whose fill is
+  none paint the shapes' grey; `hatch` draws lines in the line colour over the
+  fill colour. `fillStyle: 'none'` makes a shape hollow for hit testing too,
+  like `fill: 'none'` (kinds.ts `filled`).
+- **Sizes S/M/L/XL are not a key.** A preset writes the existing `sw` and
+  `size` together, scaled from the kind's defaults (S ×2/3 line, ×6/7 words;
+  L ×2, ×9/7; XL ×10/3, ×12/7; lines to 0.5 px, words to 1 px). M removes
+  both. "Which size" is worked out by comparison (`presets.ts sizeOf`). A
+  later Format panel or command should call `applySize`, not invent a key.
+- **The Sketch look is our own and generic.** No handwriting font (labels keep
+  FONT), nothing taken from other whiteboard tools' roughness or stroke
+  algorithms or palettes. `draw/src/sketch.ts`: flatten the kind's own path
+  (cubics in 8 steps, arcs by repeated halving of the end directions), a
+  point every 120 px along long sides, every point moved by a seeded integer
+  generator (mulberry32 seeded by FNV-1a of the item id), joined by bowed
+  cubics, drawn twice (second pass seed `^ 0x9e3779b9`, 0.6× width). Only
+  + - * / and sqrt: no trig, no hypot, no Math.random; two decimals. This is
+  FORMAT like the router: changing it redraws every sketched drawing, so the
+  golden string in `scripts/test-draw-svg.ts` holds it. Geometry, connectors
+  and hit testing never see the wobble.
+- **svg.ts writes one url(), for a hatch, and nothing else.** The rule "no
+  url() in the output" becomes: `fill="url(#bdh…)"` only, naming a
+  `<pattern>` written in the same markup, id = `bdh` + base-36 hash of the
+  item id + both colours after safeColor() spelled in `[a-z0-9_]`. What the
+  pattern draws is a function of its id, so duplicate ids (two exports on one
+  page) are harmless. The strict checker in `scripts/test-draw-svg.ts` allows
+  exactly this and still rejects any other url(), id or pattern transform.
+- **The new-shape style is the viewer's**, in localStorage
+  `bento-draw-new-style` (`{ size, fill, sketch }`), for every drawing, never
+  in a file. A choice on a selection also becomes it (one undo step for the
+  selection). With a place or connector tool in hand and nothing selected,
+  the floating bar shows only these controls. No keyboard key was taken.
+- **For the Format panel (#1139):** `stylebar.ts presetControls(items, mine,
+  { restyle, remember })` returns one group to append wherever the
+  selection's style lives.
+
+Guarded by `scripts/test-draw-svg.ts` (style presets section) and section AE
+of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: the fill colour wins over a solid or half fill style
+
+Amends the style-presets entry just above (still provisional, before bento/draw's
+first release), after review found the "No fill" swatch did nothing to a shape
+with a fill style, and a size wiped a hand-given line off free text.
+
+- **The fill colour wins.** `fillStyle: 'solid' | 'semi'` with a fill colour of
+  none or transparent paints NOTHING and is hit as hollow (svg.ts `paintOf`,
+  kinds.ts `filled`). It no longer paints the shapes' grey. `hatch` still draws
+  its lines with no colour behind them; `fillStyle: 'none'` is still hollow.
+- **The UI writes "none" as `fill: 'none'`**, the key every build reads, not
+  `fillStyle: 'none'` (presets.ts `applyFillStyle`). So an older build draws it
+  hollow too (before, it drew such shapes filled), and choosing a colour
+  swatch after it fills the shape again. A file that says `fillStyle: 'none'`
+  is still read as hollow.
+- **Choosing semi, solid or hatch on a shape with no fill colour** removes its
+  `fill` (the kind's colour comes back; the shapes' grey for a kind with none),
+  so the choice is visible.
+- **Sizes leave a lineless kind's line alone.** Sticky notes and free text have
+  sw 0 by default; S/M/L/XL scale only their label and keep any `sw` the owner
+  set (`presets.ts applySize`/`sizeOf`).
+
+Guarded by `scripts/test-draw-svg.ts` (style presets section) and section AE of
+## 2026-12-21 — bento/draw: review comments are a doc-level map, one entry per message
+
+Provisional until bento/draw's first release (recommended). Guarded by
+`scripts/test-draw-comments.ts` and section AG of
+
+- **Shape.** `doc.comments` is a map keyed by comment id. An entry is
+  `{ id, author, at, text }` (the suite's field names: slides' `Comment`,
+  spaces' `CommentEntry`; `at` is an ISO time, `text` and `author` plain
+  text). A THREAD also has `page`, `x`, `y` (page coordinates), optionally
+  `el` (the item it is about) and `resolved`. A REPLY is its own entry with
+  `parent` (the thread's id) and nothing else of the thread's. Additive: an
+  older build keeps the map as an unknown key; a key this build does not know
+  is kept on an entry.
+- **Why a map and separate replies.** It is built for per-key merging: when
+  draw syncs, `comments` should be in `DOC_MAPS` (each entry one value), so
+  two people commenting, two replies at once, or a resolve racing a reply all
+  land. bento/type had to keep `comments` one register because a shipped build
+  already synced it that way (2026-10-15); draw has shipped nothing, so it can
+  start per key. **The draw sync branch's `DRAW_FIELDS` (`docclass.ts`) must
+  class `comments`** (content: it travels with the drawing and to readers, as
+  type's do) **and list it in `DOC_MAPS`**; tsc forces the first on merge.
+- **Anchor.** The pin rides on `el` while that item exists on the thread's
+  page (a shape's top right corner by its bounds, a connector's label point)
+  and otherwise sits at `x`, `y`. The store moves `x`, `y` to where the item
+  last was whenever an item leaves (a delete, or the undo of its add) and
+  keeps `el`, so undoing the delete puts the pin back on it. A thread on a
+  deleted page is listed and keeps its words. A remote delete (later, sync)
+  leaves the point the thread was written at or last settled to.
+- **Bounds, from a hostile file.** 2,000 entries (the first in file order), 4,000
+  characters of text, 80 of name (one line), ids `^[A-Za-z][A-Za-z0-9_-]{0,63}$`
+  (so `__proto__` can never be a key). Dropped and cut entries are reported as
+  repairs. A reply whose thread is missing is kept and not listed.
+- **One order.** Threads by page (page order; none last), then `at`, then id,
+  compared as code units (never localeCompare); replies by `at`, then id. Pin
+  numbers are per page in that order, and a resolved thread keeps its number.
+- **Undo.** Adding, replying, resolving, reopening and deleting are each one
+  undo step (`Store.changeComments`), as in slides. A step records only the
+  entries it changed.
+- **Never the drawing.** svg.ts never reads the map, so a comment is not in the
+  canvas markup, an SVG export or the still. Pins are chrome over the canvas,
+  hidden in present mode (`body.dp-on`) and print.
+- **The name is the reader's.** Asked once and kept by the browser under
+  `bento-author`, the key slides uses, never taken from the network. A claim,
+  not an identity.
+- **Keys.** Alt+Shift+C comments on the selection, or turns on the Comment tool
+  when nothing is selected (C stays the connector; draw-commands' registry
+  does not bind Alt+Shift+C; it was Shift+C until
+  the keyboard-connect branch, #1332, turned out to use that to connect from
+  the selection). In the tool, a click places the comment on the shape
+  under it or at the point, and Enter places it in the middle of the view.
+
+## 2026-12-21 — bento/draw: how a drawing is written for draw.io
+
+`draw/src/io/drawio-out.ts` writes every page into one plain (uncompressed)
+`.drawio` file; More › "Export for draw.io" and `bento.exportDrawio()`.
+
+- **Labels go out as plain text with `html=0`**, so draw.io never reads one as
+  markup. Every attribute is escaped totally (the five, and line feed, return
+  and tab as character references); what XML 1.0 cannot hold is left out.
+  The price: draw.io does not wrap a non-HTML label, so long labels run wide
+  there. Escaping into an HTML label instead was not taken.
+- **Style strings carry only numbers, checked colours (`#rgb`, `#rrggbb`,
+  `none`) and fixed words.** A colour that is not one is written as the
+  kind's own. Cell ids are the item's own when they are plain words, else
+  fresh; `0` and `1` are draw.io's.
+- **`bentoKind=<kind>` in a cell's style names a kind draw.io has no shape
+  for** (sticky, frame, umlclass, entity, usecase, the network pictures), and
+  is written only for those. The importer takes it back only when the shape
+  is still the one the exporter writes for that kind (`DRAWIO_KINDS[k].back`),
+  so a shape changed in draw.io is read as what it became. A kind this build
+  does not know is written as a rectangle with its name as the hint, for a
+  newer reader. Other importers and exporters should keep this key and rule.
+- **An edge's own label position is the geometry's `x` (-1…1)**, both ways.
+- **Frames are not draw.io containers.** A frame is written as a rounded
+  rectangle with its title above it, and its members stay top-level cells:
+  membership is computed from positions here (2026-11-30), and nesting would
+  make draw.io move them differently.
+- **Connectors are draw.io's to route.** Elbow is `orthogonalEdgeStyle`,
+  straight `edgeStyle=none`, curve `orthogonalEdgeStyle;curved=1`; ends,
+  side and point pins (`exitX/exitY`, `entryX/entryY`), waypoints and the
+  stored fallback points are written, never the drawn path.
+
+Guarded by `scripts/test-draw-drawio-out.ts` (the export read back by the
+importer) and section AH of `scripts/test-draw-editor-browser.mjs`.
+## 2026-12-21 — bento/draw: how a Visio file is read
+
+`draw/src/io/vsdx.ts` reads a `.vsdx` (More › "Import from Visio…",
+`bento.importVsdx(blob)`) under the importer rules of 2026-11-30, and adds:
+
+- **A ZIP reader of our own, `draw/src/io/zip.ts`, no dependency.** Only the
+  central directory is believed; entries are looked up by name (lower case,
+  first of two with one name wins) and never extracted, so a name that climbs
+  out of the archive is only a name. Stored and deflated entries only;
+  encrypted, ZIP64 and multi-disk archives are refused. Inflating is the
+  browser's `DecompressionStream('deflate-raw')`, fed 4 KB at a time.
+- **Budgets, all refusing the file whole:** 32 MB file, 5,000 entries, 16 MB
+  per part read, 64 MB inflated in all (charged as it inflates), an entry
+  that claims more than 1,032 times its compressed size is refused before a
+  byte is inflated and one that gives more than it claimed is stopped there;
+  200 pages, 2,000 masters, 50,000 shapes, groups 16 deep. Any other importer
+  of an Office (OPC) file should use the same reader and limits.
+- **Geometry:** 96 px to the inch, y flipped against the page height, Visio's
+  counter-clockwise radians made clockwise degrees about the box centre;
+  groups are flattened (children placed through the group's pin, local pin
+  and turn) and listed, except a group dropped from a master the kind table
+  knows (a stencil's server or class is a group of parts), which is one shape
+  of that kind with its parts' words; a drawing scale is undone so a page
+  reads on paper (PageHeight, like the pins, is in drawing units).
+- **Kinds come from the master's NameU** (a fixed table, Visio's ".12"
+  suffix dropped); an unknown one is a rectangle and listed by name, a shape
+  with no master and an Ellipse row an ellipse, words with no outline text.
+- **Colours only as `#rrggbb`.** Palette indexes, theme formulas and anything
+  else give the kind's own colour, listed. Line weights and type sizes are
+  paper sizes.
+- **Glue only from `<Connect>`:** BeginX/EndX of a 1-D shape to a 2-D shape
+  on the same page; `Connections.Xn` becomes a side or a point pin, `PinX`
+  the outline. A connector's drawn path is not read: ours is derived.
+
+Guarded by `scripts/test-draw-vsdx.ts` (fixtures built by
+`scripts/lib/draw-vsdx-fixture.mjs`) and section AI of
+## 2026-12-21 — bento/draw: the shape library
+
+
+- **A doc-level key, additive.** `library: { <id>: { name, items, created? } }`
+  (`draw/src/libformat.ts`). An older build keeps it as an unknown key and
+  never shows it. It is content, like the pages: saved with the file, replaced
+  by Replace from JSON, never part of the file's identity (`keepIdentity` does
+  not touch it). An emptied library removes the key.
+- **Items are page items**, normalised so the top left of what they draw is
+  (0, 0), connectors glued only among themselves (an end glued outside the
+  entry is a free point). Inserting is model.ts `duplicateItems` from a scratch
+  page: fresh ids, glue kept among the copies, one `store.change`, so one undo
+  step; frames go in behind everything that is not a frame.
+- **Cleaned by THE page loop.** parseDoc hands an entry's items to
+  `cleanItemList`, which runs parseDoc itself on a one-page drawing, so every
+  rule a page item obeys (today's, and any later hook added to that loop, such
+  as images' or ink's) holds for library items with no second copy to keep in
+  step. On top: at most 500 entries, 2,000 items an entry, 20,000 in all (an
+  entry past a limit is dropped whole), a one-line plain-text name of at most
+  120 characters, and a key matching `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`
+  (anything else, `__proto__` included, is re-keyed `lib-r<i>`).
+- **A library edit is not an undo step.** `Store.changeMeta` marks the drawing
+  unsaved and announces 'doc' (autosave hears it) with nothing to repaint;
+  undo never moves the library. The panel offers its own Undo for a delete.
+- **"My library" is the reader's**, in localStorage (`bento-draw-library`,
+  `{ v: 1, entries }` of the same shape), read through the same cleaning: on
+  file:// every local file shares that origin. It never enters a file unless
+  the reader moves an item to the drawing's shelf.
+- **Keys: Alt+L opens and closes the panel, Alt+Shift+L adds the selection**,
+  matched by `KeyboardEvent.code` so a Mac's Option layer (which types ¬)
+  still works. Free on claude/draw-commands (Mod+Shift+L is lock) and on the
+  open draw branches (Shift+L is Tidy up and checks Alt). When the command
+  registry lands, both move into it as they are.
+- **Thumbnails are svg.ts markup in an `<img>`** (a `data:` URL), never put
+  into the DOM as markup; names are set with textContent only.
+- **Not yet decided: live collaboration.** Under the sync engine the library
+  would be one register per entry (a map, which this shape already is); a
+  whole-key register would lose concurrent adds. To settle when draw-sync
+  lands. Pictures (draw-images) inside library items would need their assets
+  kept while a library item refers to them.
+
+Guarded by `scripts/test-draw-library.ts` and section AJ of
+## 2026-12-21 — bento/draw: dot votes, the workshop timer and Cluster by colour
+
+**Context.** `claude/draw-workshop` adds Miro-style facilitation to bento/draw
+(`draw/src/workshop.ts`, `votes.ts`, `workshopui.ts`). One part is a format
+addition and two parts are choices a parallel branch could contradict.
+
+- **Format: `votes` on an item, a map of voter id → whole number of dots.**
+  `{ "kind": "sticky", ..., "votes": { "v3k9x0a1b2c": 2 } }`. Additive: no
+  version bump, an older build keeps the key and does not draw it. Never a
+  stored total, never a list: one key per voter, so two people voting on one
+  note at once write different keys. Under sync that only merges if the engine
+  treats `votes` as a PER-KEY item map; today `shape()` takes per-key maps at
+  the document level only, so the draw sync binding (claude/draw-sync,
+  `DRAW_SHAPE`) must list `votes` as an item-level map before the first
+  shared file, or two simultaneous votes on one note keep one. Until then a
+  vote is an ordinary last-writer-wins register like `fill`.
+- **Reading is strict, writing is clean, loading touches nothing.** Only ids
+  matching `^[A-Za-z0-9_-]{1,40}$` (not `__proto__`, `constructor`,
+  `prototype`) with whole counts 1..20 count; the first 500 voters by id are
+  summed. Casting a vote rewrites that one item's map cleaned and sorted by
+  id; parseDoc does not rewrite it. svg.ts draws the badge from the cleaned
+  total only (numbers, no ids), and an SVG export carries badges only when the
+  reader turns them on (`PageSvgOpts.votes`, default off; the file preview
+  never).
+- **The voter id** is `uid('v')`, random, kept in localStorage under
+  `bento-draw:voter` (per tab when storage is refused). It identifies a
+  browser, not a person, and is never shown.
+- **A copy carries no votes.** `model.ts duplicateItems` (and so paste) drops
+  `votes`: dots were given to the original.
+- **Not in the file: the vote session and the timer.** How many dots a vote
+  gives, whether a vote is open, and the timer are the reader's, per tab, until
+  a sync session exists to hold them; then they belong in the session's
+  awareness/room state, not in the document.
+- **Keys:** Shift+D starts or ends the dot vote, Shift+T opens the timer.
+  Neither is used by claude/draw-commands (V H R O D N T F C A L P M X E W,
+  Shift+V/E/W, Mod+..., Alt+Shift+H/T/V). They are handled on the canvas
+  root today; they move into the command registry as `vote` / `timer`.
+- **Voting is a canvas tool, `{ t: 'vote' }`.** It draws no handles and an
+  empty-paper drag pans; workshopui.ts takes clicks on shapes in the capture
+  phase. Any other tool, or Escape, leaves the vote.
+- **Cluster by colour is deterministic:** palette colours first in palette
+  order, other fills by value; notes in reading order (bands of 40 px, then x,
+  then id); one grid per colour (ceil(sqrt n) columns of the widest note, 16 px
+  gaps), grids 64 px apart from the notes' top-left corner snapped to 8 px;
+  the whole row moves down, never sideways, until it covers no shape that is
+  not moving (frames excepted); optional frames named after the colour, put
+  behind everything. Locked notes stay. One undo step.
+
+## 2026-12-21 — bento/draw: a vote writes only its own entry; a dot is a click (amends the entry above)
+
+**Context.** Adversarial review of `claude/draw-workshop` before its PR.
+
+- **Supersedes "casting a vote rewrites that one item's map cleaned".** A vote
+  or take-back now writes ONLY the caster's own key in `votes`; every other
+  key is kept exactly as the file has it, including entries this build does
+  not count (an id outside `^[A-Za-z0-9_-]{1,40}$`, a count over 20, a
+  non-number a newer build might store) and voters past the 500 summed for
+  the badge. Rewriting the whole map cleaned silently deleted a colleague's or
+  a newer build's data the first time anyone voted on that note, which breaks
+  format additivity (PLATFORM.md); it is also the per-key write a sync merge
+  needs. Keys stay sorted; only `__proto__`/`constructor`/`prototype` keys are
+  dropped (no build writes them). A voter's own budget reads their own entry
+  directly (`votesBy`), so it is never hidden by the 500-voter cap.
+- **A dot is a click, not a press.** While voting, a press on a shape goes on
+  to the canvas as a pan; the dot is cast on release only if one pointer went
+  down and it travelled at most 6 screen px. A drag over a board of notes
+  pans and a pinch zooms, neither casts a dot (before, the press itself
+  voted, so a pinch over notes spent two dots and a drag could not pan).
+- **Cluster lays notes out by their turned bounds** (`shapeBounds`), so a
+  turned note never overlaps its neighbour; unturned layouts are unchanged.
+## 2026-12-21 — bento/draw: keys for connecting by keyboard (Shift+C, I)
+
+- **Shift+C starts "connect from here"; I says the selection's connections.**
+  Both were free on main and in the command list of `claude/draw-commands`
+  (#1224), where C, A and L are the connector tool and Shift on a letter is a
+  different chord. In the mode, Tab/Shift+Tab, the arrows, Enter, Shift+Enter
+  and Escape belong to the mode; Ctrl, Cmd or Alt with any key ends it and
+  runs as usual (undo, save); any other key is swallowed, so Delete cannot
+  remove the shape being connected from. Alt+arrow and Ctrl/Cmd+arrow
+  (quick-connect, #1193) stay theirs.
+- **The order is a pure function of the page** (`draw/src/keylink.ts`, held
+  by `scripts/test-draw-keylink.ts`): shapes not yet joined, then joined, then
+  frames; nearest middle; ties by id. Arrows take the nearest middle that way,
+  a step across costing twice a step along. Free text is never a target,
+  matching the pointer. No format change: the connector is the same glued
+  elbow edge a pointer makes.
+- **Enter selects the shape connected to, not the new connector**, so a chain
+  is built with Shift+C, Enter, Shift+C, Enter. The announcement says what
+  was made; the new selection is not announced over it.
+
+Guarded by section AL of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw integration (throwaway branch): how the in-flight branches compose
+
+Provisional, recorded on `claude/draw-integration` only so the branches can settle it.
+
+- **One key list.** Every feature's chord is a command in `commands.ts` (or a
+  command a feature module hands to `wireCommands({ extra })`): ink's P/M/X/
+  Shift+V, Auto-layout's Shift+L, Present's F5/Mod+Enter/Shift+F5, Find's
+  Mod+F, the minimap's Alt+Shift+M, the library's Alt+L/Alt+Shift+L, the dot
+  vote's Shift+D, the timer's Shift+T, keyboard connecting's Shift+C and I, the
+  comment's Shift+C. Keys that depend on a mode stay with their mode
+  (quick-connect's Mod/Alt+arrow, the mind map's Tab/Enter, the vote and
+  link modes' Enter/Escape), listed on the sheet as GESTURES where shown.
+- **Shift+C is chosen by two branches** (draw-comments, draw-keyboard-connect).
+  Here: with one connectable shape selected it connects; otherwise it starts a
+  comment. One of the two branches should take another key.
+- **`comments` syncs per comment id** (DOC_MAPS) and `library` as one content
+  value; test-draw-sync's frozen lists name both.
+- **`shapeMarkup`'s third argument** was given two meanings (images: the asset
+  lookup; workshop: options). Here a function is the lookup and an object the
+  options; the two branches should agree on one signature.
+
+## 2026-12-21 — bento/draw: Change shape (a kind swapped in place)
+
+Context: an audit found no way to turn a rectangle into a diamond ("Approved?")
+without redrawing it and its connectors; Lucidchart, draw.io and Miro all
+have it. Stacked on the command registry (#1224) and arrange (#1225).
+
+- **Only `kind` changes.** Id, box, `rot`, text, every style key, `group`,
+  and every key this build does not know are kept byte for byte. Nothing is
+  dropped for the old kind: an item stores only what differs from its kind,
+  so what it left unsaid now reads the new kind's defaults (a sticky's yellow
+  becomes the rectangle's fill unless `fill` was set). No format change, no
+  version bump: an older build reads the new kind as it reads any kind it
+  knows, or draws an unknown one as a rectangle and keeps it.
+- **Connectors stay derived.** A glued end keeps its `el`, `side` and `at`;
+  the router meets the new outline (a side-pinned end leaves by the same side,
+  from the new kind's side point; an outline-riding end meets the new
+  hull/outline). Nothing about a connector is written by a swap.
+- **Which kinds, both ways** (`draw/src/swap.ts`): a built-in kind with a
+  palette `set`, minus `NO_SWAP` (`frame`, `ink`, `image`). A kind this build
+  does not know is a newer build's and may not be a box: never changed. **A
+  kind added later that has no box outline must have no `set` or be named in
+  `NO_SWAP`.** Connectors are never candidates. Locked candidates are left and
+  counted (the person is told); a read-only drawing offers nothing. A shape
+  with no `text` does not become `text` (free text is only its words; the
+  editor never leaves an empty one behind): it is left and counted too.
+- **Commands, no new key:** `change-shape` ("Change shape…", palette and the
+  top row of the submenu: opens the searchable kind picker,
+  `draw/src/kindpicker.ts`) and `shape-<kind>` for every target (menu-only:
+  the right-click menu's Change shape › group › kind, with the kind's outline
+  as the row icon via the new optional `Command.icon` / `CtxRow.icon`).
+  `MenuRow.ids` may now nest submenus. One undo step per pick
+  (`store.change`). No chord was taken; the registry's keys are unchanged.
+
+Guarded by `scripts/test-draw-swap.ts` and section AM of
+`scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/draw: drag out to create (a kind picker where an arrow is let go)
+
+Provisional (recommended). Follows the two quick-connect entries above.
+
+- **An arrow pulled onto empty paper asks what to add.** Let go there and a
+  picker opens at the drop point (`draw/src/droppicker.ts`); nothing is added
+  or recorded until a kind is chosen, and Escape, `Ctrl`/`Cmd`+Z or a press
+  elsewhere cancels with no change. Choosing adds the shape and its connector
+  as ONE undo step, through `Canvas.quickAdd` with a kind. A plain press on
+  an arrow, and `Ctrl`/`Cmd`+arrow, still add the same-kind copy at once,
+  with no picker. A drop on or by the source (where quick-connect falls back
+  to its placing rules) opens no picker either.
+- **What it offers is a pure rule** (`draw/src/drop.ts`): the source's kind
+  first (a kind this build does not know included, copied as it is and named
+  "Same as this shape", its name never put in the DOM), then the viewer's
+  last choices newest first, then rect, decision, terminator, ellipse, sticky,
+  data, document, round; eight at most, each once. **Never a frame and never
+  free text**: a connector is never glued to free text (`Canvas.endAt`), and
+  free text left empty removes itself, leaving a connector to nothing. Free
+  text was in the brief for this feature and was left out for that reason.
+- **The chosen shape.** The source's own kind is a quick copy (size and look,
+  never words, turn or lock). Another kind takes its kind's default size and
+  carries NOTHING from the source (no fill, stroke or unknown keys), as the
+  shapes menu would place it. Centred on the drop point, snapped; pushed
+  straight out of the source's margin (`QUICK_CLEAR / 2`) when it would come
+  closer. Joined from the arrow's side to its side facing the source, elbow,
+  no route stored. No format change: the file gets an ordinary shape and an
+  ordinary connector.
+- **Recent kinds are the viewer's**: `localStorage['bento-draw-recent-kinds']`,
+  one list for every drawing, at most four, through the kernel's `lsGet` /
+  `lsSet` (never throws), and read as untrusted (only kinds this build offers
+  survive). Never in the file.
+- **Keys.** None new on the canvas or the window. Inside the open picker the
+  arrows, Home/End, Tab, Enter/Space, Escape and the digits 1 to 8 are the
+  picker's: it stops their propagation, so a command registry's app-scope
+  `1`/`2` (fit) and plain arrows (nudge) never see them. `Ctrl`/`Cmd`+S is let
+  through (it still saves). A registry taking over the canvas's keys must not
+  take keys from a focused `.d-pick`. `Ctrl`/`Cmd`+X and +V are default-
+  prevented there, so the window's cut and paste never edit the drawing under
+  the open picker, and `Alt`/`Ctrl`/`Cmd`+Left/Right are default-prevented as
+  the window's guard does for the canvas (it never sees a key stopped there).
+
+Guarded by `scripts/test-draw-drop.ts` and section AN of
+`scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-22 — bento/draw: a picture carries the drawing only when asked
+
+Decided by the repo owner. Replaces the "on by default" of the entry "a
+picture carries the drawing it shows" (2026-12-21); where the drawing goes in
+the file and how it is read back are unchanged.
+
+- **Off for every route.** An exported or copied picture holds the editable
+  drawing only when the person ticks "Include the editable drawing" in the
+  export dialog, or a script passes `embed: true` to `bento.exportPng()`. No
+  menu export, copy, palette command or script default does it. A new route
+  must not either: `embed` is an argument whose absence means no.
+- **Why.** A picture is shared as a picture. With the drawing inside, whoever
+  gets it can read text hidden behind a shape and any key kept on the items.
+- **Never remembered**, not even for the same drawing: the box is clear each
+  time the dialog opens, and an `embed` left in `bento-draw-export` by an
+  earlier build is ignored. One click costs less than one accidental share.
+- **The dialog makes SVG too**, so an SVG can still carry the drawing on
+  purpose; the menu's "Export page as SVG" is the quick, plain one.
+- **An SVG is not a flattened picture.** With or without the drawing its words
+  are text elements, including those behind other shapes. The dialog says so.
+  Only a PNG without the drawing hides what it does not show.
+- **Pictures that do carry a drawing still open**, whoever made them.
+
+Guarded by section V of `scripts/test-draw-editor-browser.mjs`: every route,
+and pictures from the build before this one.
+
+## 2026-12-24 — bento/draw: `collab.on` is the one sharing switch
+
+Follows "Saving is not sharing" (2026-12-22, kernel). draw kept a flag of its own beside the kernel's switch, for a time when
+credentials were minted switched on. The kernel now also switches a drawing on when another tab of this browser shares it; the
+flag did not follow, so such a tab stayed offline and saved a file that was switched off again.
+
+- `draw/src/live.ts` reads `sharingOn(store)` and keeps nothing beside it. Start sharing tells the other tabs (`tellTabs`),
+  and a drawing the kernel switches on joins.
+- draw leaves `stateBeforeSharing` out: an unshared drawing's file never held the sync state, and that state holds deleted text.
+
+Guarded by section Xd of `scripts/test-draw-editor-browser.mjs`.
+
+## 2026-12-21 — bento/mail: a year of mail in one file (proposed, needs maintainer; unreleased)
+
+Design and measurements in `docs/mail-large-mailboxes.md`, numbers from
+`mail/scripts/measure-size.ts`. Nothing is built; the format is unchanged.
+
+- **Today's format stops near 6,600 messages** of ordinary mail (76 KB mean):
+  the save makes the document, then the file, one string, and V8 caps a string
+  at 2^29 - 24 characters. At 10,000 messages the save fails and writes nothing.
+- **Recommended: attachments and message skeletons leave `#bento-doc`** for
+  their own `application/bento+json` blocks (a type every host already
+  accepts): parts decoded to bytes, named by hash, stored once, base86;
+  skeletons deflated, 500 messages a block. `#bento-doc` keeps what the list
+  needs (0.46 MB per 1,000 messages). Measured: 54 / 499 / 2,478 MB for 1k /
+  10k / 50k messages. Compressing sources in place (30% smaller) and a sidecar
+  (not one file) are rejected.
+- **Format version 2, written only when something is shelved.** Taking `raw`
+  off a message makes a v1 `parseDoc` drop it (measured: 0 of 1,000 kept), so
+  a v1 build must refuse such a file, which its version check does, on screen,
+  with nothing changed. Small mailboxes stay version 1. A missing block never
+  drops a message (summary kept, loss reported). References are one syntax,
+  `blob:<id>`; garbage collection's roots are every live shelf's cuts and any
+  whole string `blob:<id>` in `#bento-doc` outside message-derived text, so it
+  cannot drop a blob a newer field names and a hostile subject cannot pin one.
+- **Blocks are written last, so a save waits for the parser**: the app mounts
+  before the parser reaches them, and a save, autosave or update serializes
+  only once `document.readyState !== 'loading'`. PLATFORM section 1's byte
+  order is amended by the kernel PR that does it.
+- **`outgoing()` runs before compression**: at ingest on the source and the
+  decoded parts (a token inside a base64 attachment becomes visible), and again
+  for messages checked before a token was added. Under a password every block
+  is sealed, ids are keyed (HMAC), compression is per message only.
+- **Needs kernel changes first** (save in parts, blocks managed by id prefix
+  and written after the payloads, a pristine shell without them, sealed
+  blocks, recovery for large documents, base86 in the kernel), each its own
+  kernel PR. Mail lands v2 before its first release.
+
+## 2026-12-21 — bento/mail: trackers are classified by name and never loaded; unsubscribe sends only on a dialog (unreleased)
+
+- **A tracker never loads, even after "Load for this message".** sanitize.ts
+  drops it before the frame sees it: images of 2px or less or hidden, images
+  from a short built-in list of tracking-only hosts and paths
+  (`mail/src/trackers.ts`), and known pixel path shapes. Host and path text
+  only, nothing looked up. A host that also serves newsletter pictures
+  (mcusercontent.com, hubspotusercontent, Marketing Cloud's image.*.exct.net,
+  go.pardot.com) is never on the list, or allowing images would break the
+  newsletter: such a company is named by its pixel path instead. A long
+  address is still judged by its host. The reader names who runs them and lists
+  hosts, never paths.
+- **Unsubscribe (RFC 2369/8058) acts only from a dialog naming the host.**
+  One-click needs https and a `List-Unsubscribe-Post` of exactly
+  `List-Unsubscribe=One-Click`; it is one `fetch` POST with `credentials:
+  'omit'`, `mode: 'no-cors'`, `referrerPolicy: 'no-referrer'`,
+  `redirect: 'follow'` (no-cors refuses any other redirect mode; a redirect
+  turns the POST into a bodiless GET, still cookieless). Offline, nothing is
+  tried. http is never posted to: it is a page to open. A mailto: becomes a
+  draft in Drafts for review. Header URIs are validated strictly (no userinfo,
+  no port, named public hosts only: never .localhost, .local, .internal,
+  .home.arpa and the like, so a header cannot aim the POST at a device on the
+  reader's own network; one plain address). Under a served host's CSP
+  (`connect-src` closed) the POST fails and says the host could not be reached.
+
+## 2026-12-21 — bento/mail: quick add owns `n` in the calendar; what "busy" means for shared availability (provisional; unreleased)
+
+- **Keys.** In the calendar view `n` opens quick add (one line of words, a live preview, Enter adds it as one
+  undo step named "Quick add event", Shift+Enter opens the full editor on the same draft). The full New event
+  dialog moved to `N` (Shift+N) and stays on the toolbar button. Both are Command entries (`cal.quick`,
+  `cal.new`). A palette or another feature should not rebind `n` in the calendar view.
+- **Reading words (`mail/src/quickadd.ts`, pure).** Output is exactly a stored event: wall time plus an IANA
+  zone ('' when all day), an ISO duration, a simple RRULE. Defaults a person can predict: 1 to 7 without am/pm
+  is the afternoon, a leading zero is a 24-hour clock, a bare number is a time only after "at"/"@"; a weekday
+  is the next one (today only while its time is ahead; "next" never today); a date without a year is the next
+  such date; no date means today while the time is ahead, else tomorrow; a date without a time is all day; the
+  zone is the viewer's unless an IANA name, "<city> time" or an abbreviation after a time says otherwise.
+  English words only for now; a translated catalogue will need its own word lists, not translated regexes.
+- **Busy (`mail/src/availability.ts`, pure).** Busy is every timed occurrence except TRANSP:TRANSPARENT,
+  cancelled, and ones the viewer (the composer's From address) declined. All-day entries are free unless
+  marked TRANSP:OPAQUE. Working hours 09:00 to 17:00, Monday to Friday, as wall times in the viewer's zone;
+  today counts only while some of it is ahead; slots under 30 minutes are not offered. The result is plain
+  text inserted into the message body; nothing about the calendar is attached or sent elsewhere.
+
+## 2026-12-21 — bento/mail: crash recovery and the password envelope (provisional, recommended; unreleased)
+
+- **Recovery is one copy, no timeline.** mail keeps the kernel's single
+  recovery snapshot per docId (autosave.ts putRecovery, 2 s after the last
+  edit) and no version history: a mailbox can be hundreds of megabytes, and
+  twenty copies in IndexedDB with no screen to browse them cost more than they
+  give. A version timeline needs its own design (size-capped, or a delta).
+- **The copy is a way out.** It is made from what `outgoing('doc', …)`
+  returns, like a save; a copy that would carry a held token is not written.
+  On open it passes `mail/src/recoverygate.ts` (bounded, parseDoc, this docId,
+  identity from the open file) and is offered only when it differs.
+- **Sealed means no plaintext beside the file.** While a password is held no
+  copy is written or offered, and protecting or opening a protected mailbox
+  deletes this docId's copies and versions. Turning a password on awaits
+  `cache.sealDocument()` first; if that rejects the password is NOT set and
+  the person is told (DECISIONS 2026-11-30).
+- **Identity-sealed envelopes (`kdf: 'hkdf-kdoc'`) are refused**, not asked a
+  password: mail has no identity unlock, and a gate that can never open would
+  read as a wrong password.
+- **Copies are paced by their cost** (`recoverygate.ts copyDelay`): never
+  sooner than 2 s after an edit nor than twenty times the last copy's cost
+  after it, so copies take at most 5% of the time. Reading a message marks it
+  read, which is an edit: a 180 MB mailbox paused about a second every few
+  messages. A write the kernel never answers (Chromium aborts values over about
+  130 MB without firing the request's handlers) is given up on after
+  max(5 s, 10 x its cost) instead of stopping copies for the session.
+- **Remove password is not unprotected until the plain file is saved.** Until
+  then no plaintext copy is written and the cache's sealed marker stays.
+- Guarded by `scripts/test-mail-save-browser.mjs` (full), rows in
+  `test-mail-model.ts`, `test-mail-outgoing-browser.mjs` and `test-mail-grants.ts`.
+
+## 2026-12-21 — bento/mail: server mail is a cache, shown in the document and never written to the file (provisional, recommended; unreleased)
+
+Settled with the first read-only JMAP sync (`mail/src/sync.ts`, `remote.ts`,
+`accounts.ts`).
+
+- **The provider is the record.** A JMAP account's mail lives on its server
+  and, on this device, in the mail cache (`cache.ts`: memory only on
+  `file://`, IndexedDB on https, cleared by a password). The file holds the
+  account's descriptor `{ id, kind: 'jmap', name, address, session }` and
+  nothing else of it. Writing server mail into the file would make every copy
+  of the file a copy of the mailbox, defeat the password's cache clear, and
+  grow the file with mail the server already keeps. A later "keep a copy in
+  this file" is a separate, explicit action.
+- **Projected, not stored.** So that the views, the reader and search work
+  unchanged, synced mail is put into the open document's folders by role
+  (a mailbox with no role becomes a folder `rf:<account>:<mailbox>`), as a
+  StoredMessage with `acct` set and id `r:<account>:<email>`. `Store.project`
+  does it with no undo step and without marking the document unsaved.
+  `outgoing()` leaves every projected message and every projected folder left
+  empty out of whatever is written; projection remembers ids for the life of
+  the page, so a snapshot an undo brings back is still recognised. Recognition
+  is by what this page projected, never by an id prefix, so a future build that
+  does store such mail in a file is not stripped by this one.
+- **Read-only for now.** Marking, moving and archiving synced mail changes it
+  in this window only; a sync keeps where the person filed it and follows the
+  server's own moves and flags. Sending changes back is the next step.
+- **Status, never dialogs.** Each account is connected, syncing, offline,
+  signed out (no token on this device: always so after reopening a local
+  file) or an error, worded by the app from the error's kind; a server's own
+  text is never shown.
+- **Other hosts are asked about.** When the session sends the token to a host
+  other than its own origin (jmap.ts' endpoint rule), connecting stops and
+  names the host; allowing it is a per-device choice kept in localStorage by
+  document and account, never in the file.
+- Guarded by `scripts/test-mail-jmap-browser.mjs` (fast) and the projection
+  rows of `scripts/test-mail-model.ts`.
+
+## 2026-12-21 — bento/mail: sending is send-now, with an undo held in memory (provisional, recommended; unreleased)
+
+Settled with the first Send (`mail/src/send.ts`, `sync.ts`, `mail-compose.ts`),
+on top of "server mail is a cache" above.
+
+- **Send now only, and still no outbox.** The cache cannot promise to keep
+  unsent mail (2026-11-30: a password clears it), so nothing is queued to go
+  later. A Send either reaches the server in this tab or comes back to the
+  person.
+- **Undo send holds the message in memory, before any request.** For N
+  seconds (5, 10, 20 or 30; 10 unless the viewer chose otherwise, a viewer
+  preference in localStorage, never in the file) the built message exists
+  only in this page. Nothing is uploaded until the hold ends, so Undo (the
+  toast's button, `z`, or ⌘Z while it shows) reopens the composer with
+  everything as it was and the server never heard of it. Not FUTURERELEASE:
+  a server-side hold needs the server to offer it and leaves a copy there.
+- **Closing the tab during the hold does not send.** The leave warning says
+  so. A draft the message was opened from stays in Drafts (it is removed only
+  after the server accepts the message); a message never saved as a draft is
+  lost with the tab, as any unsaved composer is.
+- **A failure comes back to Drafts with a status, never a silent retry.** The
+  message is put in the document's Drafts (one named step) and a message that
+  stays on screen says why. When it is not known whether the server accepted
+  it (jmap.ts' `maybeSent`), the status says to check Sent before sending
+  again.
+- **Send appears only when it can work.** The From address must belong to a
+  JMAP account this device is signed in to, whose session offers submission
+  and has an Identity for that address (exact, or a `*@domain` identity).
+  Otherwise the composer keeps Save draft and Download .eml and says why.
+- **The bytes are checked like every way out.** The source is built by the
+  composer, passed through `outgoing()` (with its decoded parts, as a `.eml`
+  download is), and what it returns is what is uploaded. The upload, an
+  Email/import into the account's Drafts mailbox, then EmailSubmission/set
+  whose onSuccessUpdateEmail moves it to Sent and clears `$draft` (jmap.ts
+  `send()`); Email/import rather than Email/set create because the message
+  already exists as bytes. A sync then shows it in Sent, and the local draft,
+  if any, is removed in one named step.
+- Guarded by `scripts/test-mail-jmap-browser.mjs` (the send rows).
+
+## 2026-12-21 — bento/mail: one live region, a list with one tab stop, arrows are the calendar's day cursor (unreleased)
+
+- **One live region.** Everything mail says to a screen reader without moving focus goes through
+  `announce()` (`mail/src/announce.ts`), one polite visually hidden region. The toast is drawn for the eye and
+  is NOT a live region: `ctx.toast()` hands its text to `announce()`, so a toast is read once. Actions with no
+  toast (star, mark unread, labels, delete for good) announce directly. Do not give a toast, a menu or any
+  other element role=status or aria-live for the same news (an undo button on the toast is fine: it is not a
+  live region).
+- **The conversation list is a listbox with a roving tabindex.** One option is in the Tab order (the cursor
+  row); aria-selected follows the cursor, aria-current marks the open conversation; every option carries
+  aria-posinset/aria-setsize of the whole list because it is drawn in windows. The row's star is out of the Tab
+  order (`s` stars). A multiselect must keep a single tab stop (aria-multiselectable, selection in
+  aria-selected), not one per row.
+- **In the calendar's month and week views, the arrows move a day cursor; PageUp/PageDown change the period.**
+  ← and → no longer step the period there (they still do in the agenda, which has no grid). Month is
+  role=grid of gridcells named "Monday 21 December, 3 events"; the event chips over it are mouse-only
+  (aria-hidden, tabindex -1) and Enter on a day lists them as real buttons. The sidebar's mini month is
+  mouse-only for the same reason. Keys: do not bind Home, End, PageUp or PageDown to anything else in the
+  calendar view.
+- **Enter and Space on a focused button outside the lists belong to that button** (views.ts' global keydown
+  returns before any single-key command). Commands bound to Enter (`mail.open`) run only from the list or the
+  page.
+- **Undo and redo are spoken from the store, not from a key.** `speakUndo(store)` announces "Undone: Archive" /
+  "Redone: …" on the store's undo and redo events, so ⌘Z, the bar's buttons and a command all say it. An undo
+  button on a toast needs no announcement of its own.
+- **Focus on a calendar day or event moves the day cursor there** (a click, Tab), so the next arrow and Enter act
+  on what has focus.
+
+## 2026-12-21 — bento/mail: triage speed, auto-advance, and what an edit may share (unreleased)
+
+- **Archive or delete of the OPEN conversation opens the next one** (the row below, else the one above), as
+  Superhuman does. Opening it reads it, and that read is folded into the SAME commit as the archive, so one undo
+  takes back the one thing the person did. Archive from the list keeps the cursor on the next row, as before.
+- **A commit from mailview may carry a hint** (what it touched, what it moved where). The refresh then patches
+  the conversations (`thread.ts` `moveInThreads`, which refuses, and so forces a rebuild, whenever a rebuild
+  could differ: anything out of Trash or Spam, part of a conversation into them, a merge there, or a tie in time,
+  which buildThreads breaks by file order) and redraws
+  only the touched rows (`listsync.ts`). A commit without a hint (undo, import, drafts, other views, other
+  branches' features) rebuilds everything as before. New code that commits needs no hint to be correct.
+- **Undo snapshots share each message's `sum`** with the live document (`store.ts` clone). A summary is
+  REPLACED when the source changes, never edited in place; search.ts already caches by its identity. Code that
+  mutates `m.sum.*` in place would corrupt undo: replace the object instead.
+- **Search runs on the next frame, not after a pause**, and narrows the previous results when the new query
+  can only match a subset (`search.ts` `narrows`: positive text/from/to/subject terms only).
+- Guarded by `scripts/test-mail-speed-browser.mjs` (keypress-to-paint p50/p95 on 20,000 messages) and the
+  moveInThreads/narrows rows of `scripts/test-mail-thread.ts`.
+
+## 2026-12-21 — bento/mail: snooze, reminders and Reply later live on the messages; time passing is not an undo step (unreleased)
+
+- **Where.** Per message, written on every message of the conversation when set: `snooze` and `remind` are
+  `{ wall, tz, set }` (a wall time and the IANA zone it was picked in, as calendar events keep time, never an
+  instant; `set` is when it was set), `later` is `{ set }`, `back` is `{ why, at }`. A conversation's state is read
+  from its messages outside Trash and Spam. Per-conversation storage was rejected: a conversation is derived
+  (thread.ts) and has no stable home in the file. Additive: parseDoc validates them and reports what it drops;
+  older builds keep them as unknown fields.
+- **Snoozed is not a folder.** A snoozed conversation stays filed where it is; the inbox list leaves it out until
+  its time. "Snoozed" and "Reply later" in the sidebar are lists computed from these fields. A conversation that
+  came back (`back`) is shown in the inbox even if none of its mail is filed there (a reminder on mail in Sent),
+  until it is archived (`e`, which then only clears the marker) or moved. Opening it clears the marker only when
+  it has mail in the inbox; one that is there only by its marker keeps it, so it never drops out of the inbox
+  while it is being read.
+- **Coming back.** A snooze ends at its time, or early when someone other than the viewer writes (a message
+  added to the file after `set`; the sender's Date header is not trusted, so mail dated in the future does not end
+  a snooze). A reminder at its time comes back marked "No reply" if no one else has written,
+  and ends quietly if someone has. Moving to Trash or Spam ends all of it.
+- **Time passing is not an undo step.** The wake is applied with `Store.settle()`, which changes the document
+  and every undo and redo snapshot alike and records no step: ⌘Z still takes back what the person did last, and
+  no undo restores a snooze whose time has passed. Clearing the "back" marker on open uses it too.
+- **Keys.** `h` snooze, `b` remind me if no reply, `l` Reply later (on and off). Search `is:snoozed` (snoozed or
+  waiting on a reply) and `is:later`.
+
+## 2026-12-21 — bento/mail: rules, splits and new-sender screening live in the file (provisional, recommended; unreleased)
+
+- **Where.** Rules are the reserved `doc.rules[]`: `{ id, match: { from?, query? }, action: { split?, label?,
+  folder?, screen? } }`. `match.from` is an address or `@domain` (subdomains included); `match.query` is search
+  words read by `search.ts` (a rule is a query). User splits are an optional top-level `splits[]` (`{ id, name }`);
+  the built-in `people`, `news` and `receipts` are not stored and a stored split may not take those ids. Screening
+  new senders is an optional top-level `screening: { on, since }`, absent meaning off: it is mailbox behaviour,
+  so it rides in the file, not in viewer storage. Both are written only once used, so older files read unchanged. Repair is in
+  `parseDoc` and reported; unknown fields on rules, match, action, splits and screening ride along.
+- **Names are Bento's own; ids are neutral.** The feature is like HEY's Screener and split inbox, but none of
+  HEY's product names are used. The stored ids (`people`, `news`, `receipts`; the `screening` key; rule
+  `action.screen` values `in` / `out`) are plain words, and what the person reads ("People", "Newsletters",
+  "Receipts", "New senders", "Screened out") lives in i18n, so a label can change without touching the format.
+  The format is unreleased, so the ids this branch first used need no migration.
+- **A rule with a match condition this build does not know is kept and never applied** (it may be narrower than
+  what this build reads). So is one whose known condition (`from`, `query`) is not text: it is kept as written, not
+  repaired by dropping the condition, which would widen it. Unknown action keys are ignored; known ones still apply.
+- **A decision names a plain address only.** A From that is not `local@domain` (`@gmail.com`, `foo`) has no sender
+  to sort by: screening does not hold it and Yes/No/Move sender are refused, so a hostile `From: @gmail.com`
+  cannot turn one No into a rule for a whole domain.
+- **Precedence:** exact address, then domain (longer first), then query; later in the list wins among equals.
+  One "sender rule" (match exactly `{ from }`) per address carries both the screen answer and the split, so
+  Yes-into-Newsletters and a later Move sender update one rule.
+- **Screened-out mail is never moved or deleted.** It stays where it is filed and leaves the inbox's view (and
+  appears in the virtual Screened out list); undo or a later Yes loses nothing. Screened out applies with
+  screening off too; only "waiting" needs it on. First-time = no screen decision for the address or its domain, no
+  mail from me to them (Sent, or From = my address), none of theirs added to the file before `since`, and no
+  message of mine in the conversation.
+- **Built-in splits read the header lazily** (List-Id, List-Unsubscribe, List-Post, Precedence bulk/list/junk for
+  `news`; notifications@/receipts@-style senders, receipt subjects, no-reply senders and Auto-Submitted for
+  `receipts`), cached in memory by message id. Nothing is added to the stored summary.
+- **Keys (mail view):** `y` lets the sender in, `n` screens out (only while the target conversation is waiting;
+  `n` in the calendar is quick add, scoped by view). `}` / `{` are next / previous split from anywhere in the mail
+  view (ordinary commands, in the sheet). **Tab and Shift+Tab are never taken.** An earlier cut made Tab change
+  split while focus was on the list, which meant Tab could never leave the list in the inbox: a keyboard trap
+  (WCAG 2.1.2), found when the list became one Tab stop. Rejected for good; do not bring back a Tab binding.
+- **The strip is a WAI-ARIA tablist** (automatic activation): tabs with `role=tab`, `aria-selected`,
+  `aria-controls` on the list (which the open tab labels), and a roving tabindex, so the tabs are one Tab stop;
+  with focus on a tab ←/→ (wrapping) and Home/End move and open, Enter/Space open. New split and Edit sit beside
+  the tablist, not in it (a tablist owns only tabs).
+- **Verdicts are kept across refreshes** (`screener.ts`), keyed per conversation by its messages' ids, source
+  lengths, folders, flags and labels, and valid only while the classifier's `rev` is unchanged (rules, splits,
+  labels, folders, screening with who I wrote to and who was in before, my address, the zone). A replace, undo
+  or redo forgets them. An unrelated refresh no longer re-runs the classification of every inbox conversation
+  (about 5 ms of 6 at 5,000).
+
+## 2026-12-21 — bento/mail: how search reads OR, groups and relative dates (unreleased)
+
+- **OR binds tighter than the space, as in Gmail.** `a b OR c` is a and (b or c). `OR` is a keyword only in
+  capitals; lower-case `or` is a word. `{a b}` is any of them, `(a b)` groups, `-` negates a term or a group,
+  and an operator may take a group (`from:(ana OR bo)`). `AND` may be written and changes nothing. Malformed
+  input never throws: an unclosed group runs to the end, a bracket past the depth cap (6) or with nothing open is
+  a letter, a leading or trailing OR is dropped. A query without OR or groups parses to exactly the flat
+  `{ terms }` it always did; one with them adds `root` (mail/src/search.ts).
+- **Relative dates are days in the viewer's zone, like before:/after:.** `newer_than:Nd` is `after:` the day N
+  days before today and `older_than:Nd` is `before:` it, so the two split the mail exactly. w = 7 days, m and y are
+  calendar months and years (31 March less a month is the last day of February).
+- **What a summary does not keep is read lazily and never stored.** cc:, bcc:, list: (List-Id) read the top header
+  block, filename: the MIME tree in summary mode, once per message object and source, in memory only. Stored
+  summaries are unchanged. `to:` also matches Cc, as the shortcut sheet already said. larger:/smaller: compare the
+  source size; K = 1,024 bytes, M = 1,048,576; `size:` is larger:.
+- **Matches are marked in the list rows only, as text nodes and <mark> elements; never inside the sealed message
+  frame.** The reader shows a count instead.
+
+## 2026-12-21 — bento/mail: conversation annotations are keyed by Message-ID (provisional, recommended; unreleased)
+
+- **Decision.** A note, a person's own subject and a hand merge on a conversation are stored in an optional
+  top-level `doc.threads: [{ key, note?, subject?, merge? }]`, absent until the first one (a file with none is
+  written exactly as before). Unknown fields on an entry ride along; `parseDoc` drops entries without a key,
+  fields of the wrong type, and folds a second entry for the same key into the first (notes joined), each
+  reported.
+- **The key.** Conversations are computed by `thread.ts` on every load and have no id in the file, so an entry is
+  keyed by a Message-ID: a new one takes the conversation's root (the first id the oldest message references,
+  else its own Message-ID, else `id:` + the stored message id). An entry belongs to EVERY conversation holding
+  its key as a message's own id or as a reference, so it survives the root being deleted, an older message
+  arriving, and a reply joining two conversations. When several match, file order decides: the first carries
+  the subject, notes show joined, and the next edit writes to the first and clears the rest.
+- **Merges** are `merge: [key]` on the merged conversation's entry; `buildThreads(folders, joins)` unions them
+  like a shared reference, in the ordinary key space only (never Trash or Spam). Unmerge removes every hand
+  join inside the conversation. None of the three ever touches `raw` or `sum`: a renamed subject is display
+  only (search reads both).
+- **Keys (mail view):** `w` note, `⇧T` rename, `⇧M` merge into…; Unmerge is a More-menu item.
+
+## 2026-12-21 — bento/mail: saved searches are `doc.views`; the Files list is derived, never stored (provisional; unreleased)
+
+- **`views` is an OPTIONAL top-level list** of `{ id, name, query }`, `query`
+  being the search text exactly as typed (search.ts's language). A file from
+  before it has no `views` key, and parseDoc leaves it absent: lacking it is
+  not damage, so it is not a repair and nothing is invented on save. Present
+  but not a list reads as `[]`, reported. An entry without a non-empty
+  `query` is dropped; a missing id is derived (`v-<i>-<hash of query>`); a
+  name that is not text, or is blank, becomes the query; duplicates are dropped keeping the
+  first. Unknown fields ride along. A saved search is a query, never a copy
+  of mail or a list of ids: whoever adds rules or smart folders later should
+  not store results in it.
+- **Its count is unread messages the query matches now**, by the search's own
+  rules (Trash and Spam only when an `in:` term asks), like a folder's count.
+- **Files is derived from the sources and kept in memory only**, by message
+  id, and read lazily in slices when the view opens. A message whose summary
+  counts no attachment is not parsed (the summary is what `has:attachment`
+  and the list's clip already trust). Only `attachments` are listed, not
+  inline parts.
+- **A file name from a message is made safe once, for showing and saving**
+  (`fileName` in files.ts, which `safeName` now uses): bidi and zero-width
+  controls become `_` along with path and control characters, so
+  `invoice<RLO>fdp.exe` saves and shows as `invoice_fdp.exe`. A long name is
+  cut to 120 characters keeping its extension.
+- Keys: Shift+F opens Files, `d` saves the file under its cursor (only in
+  Files), Esc with nothing left to clear leaves Files for the folder. Saving a search has a button and a command, no key.
+- Guarded by `scripts/test-mail-model.ts` (format rows), `test-mail-files.ts`
+  (fast) and `test-mail-files-browser.mjs` (full).
+
+## 2026-12-21 — bento/mail: people are derived from the file, never stored or looked up (unreleased)
+
+- **Decision.** The contact index (`mail/src/people.ts`) is worked out from the stored messages' From, To, Cc
+  and Bcc headers and thrown away; nothing about people is written to the document (no `contacts` list), and
+  nothing is looked up on a network. Trash, Spam and drafts never make anyone known. The viewer is the given
+  addresses plus whoever wrote the mail in Sent, and is never offered as a person.
+- **Names.** What the viewer called someone (mail they sent) beats what that person calls themselves, which beats
+  what a third party wrote in To or Cc; control and direction-override characters are removed and names are cut
+  to 80 characters before they are shown or written back into a field.
+- **Viewer state.** Whether the person pane is open is localStorage `bento-mail-people-<docId>`; on a phone it
+  opens for one conversation only and never by itself. Key `i` (lower case) is the pane's.
+- **Beside only where it fits.** The pane is a column beside the conversation only from a 1440px-wide window
+  (`BESIDE` in `people-pane.ts`): below that the conversation's message headers collapse to a sliver. Between
+  800px and that it is a drawer over the reader's edge, under its toolbar, with the phone sheet's rules (one
+  conversation, never by itself, Esc closes it).
+- **Addresses.** An address with a separator, quote, bracket or control character in it (`"a,b"@x`) is not a
+  person: written back into a To line it would read as other people.
+- **Starter data.** The starter calendar's Ana Ruiz now has the same address as the starter mail's
+  (`ana@example.org`), so the two halves of a new file agree.
+
+## 2026-12-21 — bento/mail: snippets and signatures live in the file (unreleased)
+
+- **Shapes (format v1, additive).** `templates[]` holds snippets `{ id, name, shortcut?, subject?, body, to?, cc? }`,
+  `signatures[]` holds `{ id, name, body, from?, default? }`. Bodies are plain text (the composer is plain text).
+  `parseDoc` repairs rather than drops: an object entry keeps its text and unknown fields, a missing or duplicate
+  id is derived from position and name, a body that is not text reads as empty, and a second `default` for the
+  same address (case-insensitive) loses it. Every repair is reported. Rules stay a reserved list.
+- **Variables.** `{first_name} {last_name} {name} {email}` come from the first To recipient, `{my_name}
+  {my_email}` from the From, `{date} {weekday}` from the viewer's zone, and `{cursor}` places the caret. A
+  variable that is unknown, or has no value (a recipient with no display name), stays as typed so the writer sees
+  it; it is never replaced by an empty string. Values are inserted once, as text, never expanded again.
+- **Trigger.** `;` at the start of a word in the composer body opens the search (Superhuman's key). It is a
+  `shown: ';'` command (`compose.snippet`) for the sheet; it is not a global key.
+- **Signatures.** Chosen by From address (that address's default, else its first, else the any-address default,
+  else its first). Put after a `-- ` line: at the end of a new message, above the quoted text of a reply or
+  forward. Switching replaces the block this composer put in, only while it stands whole (nothing typed onto
+  it); one the writer changed is theirs and stays. An edited draft is matched against the file's signatures, so
+  the one it carries is the one a switch replaces. Inserting a snippet and swapping a signature go through the
+  text field's own edit history (`execCommand('insertText')`), so the field's ⌘Z takes them back; the store's
+  ⌘Z is for store commits, as before.
+  Code: `mail/src/snippets.ts` (pure, `scripts/test-mail-snippets.ts`), `mail/src/snippets-ui.ts`.
+
+## 2026-12-21 — bento/mail: what "Save as new mailbox" hands over (provisional, recommended; unreleased)
+
+- **A new document, never a copy of this one.** It gets a fresh docId
+  (PLATFORM §3, the "duplicate as new" case) and none of the source's other
+  top-level fields: sharing, modes and recovery bookkeeping belong to the
+  source, and an unknown one could be a capability. Kept messages, folders,
+  labels and events keep their unknown fields (formats are additive).
+- **No accounts.** Only the local descriptor every file has. Where the mail
+  came from is not handed over. Rules, templates and signatures only when
+  ticked; calendars only when ticked, and then only events an invitation in a
+  kept message is about, by UID.
+- **Role folders always, empty if need be**, so the new file needs no repair
+  on open (parseDoc would re-add an inbox and report it).
+- **Written through outgoing('doc', …), then the kernel's plain
+  serializeFile() into the pristine shell and writeUpdatedFileAs(…, purpose
+  'share').** The open document's state, handle and unsaved flag are not
+  touched. **No password on the new file**: the kernel encrypts only with the
+  open document's password; a per-call password needs a kernel export
+  (kernel need, not worked around by swapping the page's password).
+- **Print renders text only**: an HTML body is read as words (print-text.ts)
+  into a print-only box built with textContent; the sealed frame is never
+  printed and mail content never runs in the app's page. ⌘P is taken only
+  when a conversation is open in the mail view with no dialog over it;
+  elsewhere it stays the browser's own.
+- Guarded by `scripts/test-mail-handover.ts` (fast) and
+  `scripts/test-mail-handover-browser.mjs` (full), and a held-token row in
+  `scripts/test-mail-outgoing-browser.mjs`.
+
+## 2026-12-21 — bento/mail: an invitation answer is sent through the account it was sent to (provisional, recommended; unreleased)
+
+Settled with invitation replies over JMAP (`mail/src/invite.ts`, `send.ts`),
+on top of "sending is send-now" and "what an invitation may do to the
+calendar" above.
+
+- **Who answers.** The first attendee address of the invitation that a
+  connected account can send as (the viewer's own From first when it is one
+  of them), else the viewer's own From if an account sends as it. The same
+  route as the composer's Send (sync.ts `sender()`): signed in, submission
+  offered, an Identity for the address. For an attendee address other than
+  the viewer's own From the Identity must be exactly that address (or the
+  account's own): a `*@domain` Identity covers every colleague on the
+  invitation, and must never answer on their behalf. The name sent is the
+  viewer's own, never the invitation's CN for that address.
+- **Undo send drops the redo step** of the answer: redoing it would put the
+  answer back in the calendar with no reply sent.
+- **With such an account, Accept / Maybe / Decline send.** The calendar change
+  is one named step ("Answer invitation"); the reply waits in the Undo send
+  hold ("Sending your reply…"). Undo (button, `z`, ⌘Z) during the hold takes
+  back both: nothing is requested, and the calendar is as it was (the step is
+  undone, or put back as a named step if other edits came after). After the
+  hold it is submitted once; a failure puts it in Drafts with a status, as
+  for any message. If the answer was undone another way during the hold, the
+  reply is not sent. A second answer to the same event during the hold
+  replaces the first: only one reply ever goes.
+- **Without one, nothing changes:** the reply is a draft in the same step, and
+  the card says "Your reply is saved as a draft; connect an account to send it".
+- **The reply** is RFC 5546 REPLY: ORGANIZER, the one ATTENDEE answering with
+  PARTSTAT, UID, SEQUENCE, RECURRENCE-ID for one date, a fresh DTSTAMP, and
+  an optional note as COMMENT and body text (text only). It goes To the
+  organiser only, never the other attendees, and through `outgoing()` like
+  the composer's Send.
+- **Nothing is sent on open**, and an update, a cancellation, a move or a
+  decline that removes a stored event still asks first.
+- Guarded by `scripts/test-mail-jmap-browser.mjs` (the invitation rows) and
+  `scripts/test-mail-invite-browser.mjs` (no account: a draft, with a note).
+
+## 2026-12-21 — bento/mail: send later is held by the server, never by the file or the page (provisional, recommended; unreleased)
+
+Settled with Send later (`mail/src/sendlater.ts`, `scheduled.ts`, `sync.ts`,
+`jmap.ts`), on top of "sending is send-now" above, which it does not undo.
+
+- **Allowed because the SERVER holds it; still no local outbox.** A time is
+  asked for with FUTURERELEASE (RFC 4865 via RFC 8621 §7: `HOLDUNTIL` in the
+  envelope's mailFrom parameters, with the whole envelope given), and the
+  server keeps the message until then. Nothing waits in the page, the cache
+  or the file; once the server has accepted it the tab can close.
+- **Unavailable where the server cannot hold mail.** Offered only when the
+  sending account's submission capability says `maxDelayedSend > 0`, and
+  only for times within it (presets past it are shown disabled; a custom
+  time past it is refused in words). No fallback that "sends later while a
+  tab is open".
+- **Same way out as Send.** The same `outgoing()` check and the same Undo
+  send hold come first; the hold ends in one EmailSubmission/set. As for a
+  send now, onSuccessUpdateEmail files the message in Sent and clears
+  `$draft` when the submission is created.
+- **Scheduled is the server's list, read live.** EmailSubmission/query
+  (undoStatus `pending`) + /get + the Emails' subject, To and preview in one
+  request, after each sync and each Send later. Memory only; forgotten when
+  the account goes offline or is signed out, and the list then says the
+  server holds them instead of showing times it cannot vouch for.
+- **Cancel send** is EmailSubmission/set update `undoStatus: 'canceled'` with
+  onSuccessUpdateEmail putting the Email back in the account's Drafts as a
+  `$draft` (and out of Sent), in one request. Too late (`cannotUnsend`): it
+  says the server has already sent it.
+- Guarded by `scripts/test-mail-jmap.ts` and `scripts/test-mail-jmap-browser.mjs` (the send later rows).
+
+## 2026-12-21 — bento/mail: Answer Reply later answers by draft, in one step with the flag (unreleased)
+
+- **What it is.** `Shift+L` (or Answer all at the top of the Reply later list) opens one screen with every
+  Reply later conversation, in the order they were set aside, the newest message of each (shown by the
+  ordinary reader, history folded) above a reply box. It is a snapshot taken on opening: a conversation
+  answered there stays on the screen, marked, so the progress line counts up. Answered is read from the
+  file (no live message keeps `later`), never remembered, so Undo reopens it.
+- **Answer and clear is one commit.** The reply is kept as a draft through `drafts.ts`, the composer's own
+  path, and `later` is cleared on every message of the conversation in the same `Store.commit`: one ⌘Z takes
+  back both. No new field in the file. With a send path present, sending would replace the draft; until
+  then it is a draft. "Clear without replying" clears the flag only.
+- **Keys.** Inside the screen, Tab/⇧Tab move between reply boxes, j/k between conversations when no box has
+  focus, ⌘↵ answers, Esc in a box goes to its conversation and Esc again leaves (asking first when a reply
+  written there is unsaved). The mail view reports itself busy while the screen is open, so list keys
+  (e, #, s...) cannot act on the hidden list.
+- **Rendering.** Message bodies go only through `createReader` (sanitizer and sealed frame), drawn lazily
+  as each conversation nears the view, so a stack of a hundred opens at once.
+
+
+## 2026-12-21 — bento/mail: sender trust warnings, and which Authentication-Results header is believed (unreleased)
+
+- **Local only.** `mail/src/trust.ts` decides from the message and the file: no DNS, no reputation lookup, no
+  network, nothing remembered. The reader never says "verified"; results are shown "as reported by
+  <authserv-id>".
+- **Which header is believed.** Any sender can write Authentication-Results headers into its own message, below
+  the ones the receiving server prepends. Exactly ONE header is ever read, the TOPMOST: never a lower one, even
+  one naming the viewer's own domain, which a sender can write too (it would hide a real fail above it). It is
+  believed when its authserv-id is in the organisation of one of the viewer's own servers (a non-local account's
+  address domain or session host), or when every Received header above it has a `by` host in that authserv-id's
+  organisation, or a bare IP beside at least one that does (Gmail's internal hops). Below a hop from another
+  organisation, or one whose host cannot be read, it may predate delivery, and nothing is read. Semicolons
+  inside quotes do not separate results, and DMARC reported twice counts as the failure. A header with no authserv-id (Microsoft's) is read
+  only with no Received above it. Residual risk, accepted: a receiver that adds no results and does not strip a
+  forged header naming its own id (RFC 8601 says it must). Believed results only ever ADD a warning (DMARC
+  fail) or fill Details; a pass never suppresses another finding.
+- **Banner only for strong findings:** reported DMARC fail; a display name holding another address or domain, or
+  a listed brand from an organisation not listed for it; a sender domain mixing alphabets in a label or with the
+  same visual skeleton as a correspondent's domain (recipients in Sent, and the viewer's own) or a brand domain;
+  a link whose text is a web address (scheme or www.) or a known domain on another organisation's site.
+  Absence of results is never a warning. Notes only (Details, Check sender): an honest IDN, a generic "Security
+  Team" name from a first-time sender, Reply-To on another domain from a first-time sender, and a bare-domain
+  link text routed through a click counter (newsletters do this), and the sender's OWN site through a click
+  counter even when written as a web address (text https://www.shop.example from shop.example), unless that
+  site is a listed brand's. A display name and link text are read after NFKC with invisible format characters
+  (zero-width spaces, bidi marks) removed, so Pay\u200bPal and full-width letters still read as PayPal; in a value
+  that is SHOWN they become a visible mark.
+- **Mailing lists and bulk mail are ordinary mail.** Quiet, not strong: a DMARC fail with a List-Id where the
+  domain's own policy is p=none (a list breaks the author's signature); "ana@studio.example via Garden list" from
+  the List-Id's own organisation, unless the address is a brand's or a domain the viewer writes to; and, in
+  mail with List-Id or List-Unsubscribe, link text naming another site through a host that at least three of its
+  links use (a click counter), unless the text names a listed brand (social pages excepted) or a domain the
+  viewer writes to. Links wrapped by a mail filter (Safe Links, URL Defense) or Google's or Facebook's redirect
+  are judged by the address inside. A sender can write list headers itself; the cost is a quiet flag in place of
+  the banner, for a name that is neither a brand nor a domain the viewer uses.
+- **The brand list is data**, short on purpose (`BRANDS` in trust.ts): ten of the most impersonated senders
+  with every domain they send from. Extending it is a data change; anything wider needs a source other than a
+  hand list.
+
+## 2026-12-21 — bento/mail: what an attachment preview may show (provisional; unreleased)
+
+- **The bytes decide, never the label.** `mail/src/attsniff.ts` classifies an attachment from its magic bytes.
+  An image is previewed only when its bytes are PNG, JPEG, GIF, WebP, AVIF or BMP, and its blob is made with the
+  SNIFFED type. Bytes that claim to be an image or a PDF (by Content-Type or name) but are not are refused.
+- **HTML is never rendered**, not even in the sealed message frame: it can only be saved. **SVG is never drawn**,
+  not even as `<img src=blob:>`: it is shown as source text. Text, CSV, JSON and code are `textContent` (CSV as a
+  table of text nodes), capped.
+- **PDF is not drawn inside the app.** Measured on Chrome for Testing 158: a blob: PDF in a sandboxed iframe
+  (`sandbox=""` or `allow-same-origin`) gets no viewer at all; only an unsandboxed frame shows it, and that frame
+  is the app's own origin. So a PDF is offered in the browser's viewer in a new tab, after a confirm, with
+  `noopener` (verified: `window.opener` is null there). Its blob URL is revoked after 60 s.
+- **Every blob: URL a preview makes is revoked** when it moves on or closes; thumbnails are canvases drawn from
+  `createImageBitmap` and hold no URL. Over 15 MB, or a header claiming over 50 megapixels, waits for "Show it".
+- **A header size is only believed when a decoder would agree.** Where a file can state two sizes (a GIF's screen
+  and first frame, several AVIF `ispe` boxes) the larger counts, and an unreadable size counts as large. Thumbnails
+  are decoded without being asked for, so they run one at a time and never over 25 megapixels.
+- **A format that is not shown is not a lie.** HEIC, TIFF and the like have no preview but no warning; "not the kind
+  of file it claims to be" is said only when the claim is a format the sniffer knows, or the bytes are markup.
+- **Keys:** Space previews the focused attachment chip, ← → move inside the open preview (commands
+  `mail.att-preview`, `mail.att-next`, `mail.att-prev`). A chip with no preview still saves on click, as before.
+- **File names** are shown with direction overrides, isolates and control characters removed, and cut in the
+  middle; the end sits in its own box that never clips, so padding cannot hide the extension on a phone; the saved name has the overrides removed too.
+
+## 2026-12-21 — bento/mail: trimmed content folds in the drawing only, and HTML quotes fold inside the frame (unreleased)
+
+- **Only the drawing changes.** `mail/src/quotes.ts` finds the quoted history
+  and signature at the END of a plain-text body; the reader folds them behind
+  "•••" (key `.`, command `mail.trimmed`). Stored bytes, search, export, reply
+  quoting and the body index never see it.
+- **Conservative.** One trailing piece only, never fewer than three non-blank
+  lines, never the only content, never an answer written between or below
+  quotes, never what a forward forwards (a forward header line, or a subject
+  starting Fwd:/FW:/WG:/TR:/RV:/I:/ENC:). Attribution patterns require a digit
+  ("On Monday she wrote:" is prose). Defaults: signatures fold; a quote folds
+  when it repeats an earlier message in the conversation (half its five-word
+  runs) or is 8+ lines; a short quote of something not here stays open.
+- **HTML: the sanitizer wraps, the frame toggles.** `sanitizeHtml(..., { trim })`
+  marks quote blocks from SOURCE attributes (gmail_quote, blockquote[type=cite],
+  moz-cite-prefix, yahoo_quoted, Outlook's #divRplyFwdMsg / #appendonsend and
+  what follows them) with its own `data-q`, then wraps the trailing ones in
+  `<details data-trim><summary>•••</summary>`, created by the sanitizer and
+  removed of every marker. A message's own `<details>` stays unwrapped (not on
+  the allowlist). `<details>` opens by Tab and Enter inside the empty-sandbox
+  srcdoc frame in Chromium with no script (measured; WebKit not installed
+  here). The frame cannot report its state, so a control outside it (and `.`)
+  draws the frame again with the fold open. HTML quotes always fold by default.
+- Guarded by `scripts/test-mail-quotes.ts` (fast) and
+  `scripts/test-mail-quotes-browser.mjs` (full).
+
+## 2026-12-21 — bento/mail: a Google Takeout import (unreleased)
+
+- **Detection.** An imported mbox message carrying Gmail's `X-Gmail-Labels` header is a Takeout message (the first
+  such header wins; Takeout writes its own at the top; one below the first `Received` header is the sender's and is
+  not read, so a stranger's message in an Apple Mail or Thunderbird export cannot place, star or label itself). Any such message makes the import ask first, with a summary
+  (messages, labels, starred, unread); other `.mbox` and `.eml` imports are added at once, to the inbox, as before.
+- **What a Gmail label means.** Trash, Spam, Inbox, Drafts, Sent, in that precedence, pick the folder (a missing
+  folder of that role is added); none of them means Archive. `Starred` is the star; `Unread` means unread and every
+  other Takeout message is read. `Important`, `Opened`, `Archived`, `Chat` and `Category …` are read for their
+  meaning and are NOT made into labels (categories belong to the screener's own splits). Every other label is a label
+  of the file, by exact name, nested names kept with `/`; a new one gets id `l-g-<FNV-1a of the name>` (`~` while
+  taken), so the same export gives the same ids in every file. An existing label of the same name is reused.
+- **Hostile names.** Names lose controls and direction/invisible characters, are capped at 225 characters; a message
+  keeps at most 100 labels and one import creates at most 500; what is left out is counted in the summary.
+- **Threads.** References alone split some of Gmail's conversations (replies whose mailer left References out).
+  `sum.gthr` (Gmail's X-GM-THRID, digits only) is an ADDITIVE summary field: thread.ts joins messages that share it
+  (Trash and Spam still apart); parseDoc drops a non-digit value and reports it; older builds keep it as an unknown
+  summary field.
+- **Duplicates.** An import skips a message the file holds with the same Message-ID AND the same size (no
+  Message-ID: the same size and bytes). This replaces Message-ID alone for every import, so a different message
+  reusing a Message-ID is no longer lost.
+- **Streaming.** An mbox is read in 4 MB slices of the File, cut where a message starts. A 207 MB, 50,000-message
+  Takeout read in 5.3 s in headless Chromium with no main-thread gap over 55 ms; under node the peak RSS fell from
+  938 MB (whole-file read) to 739 MB.
+
+## 2026-12-21 — bento/mail: an import never leaves a mailbox that cannot be saved (unreleased)
+
+- **Why.** A save makes the document JSON, then the whole file, as one JS string, and V8 caps a string at
+  2^29 - 24 chars (docs/mail-large-mailboxes.md, #1290: today's format fails near 6,600 messages of ordinary mail,
+  about 5,000 under a password). An import that took a file past that left an open mailbox whose every Save failed.
+- **The estimate** (`mail/src/capacity.ts`, pure): the saved file's length in chars, from the document, without
+  making it. Plain: shell + `JSON.stringify(outgoing('doc'))` + 5 per `<` (the kernel's `\u003c` escape); every
+  source is costed in one pass (`"` and `\` 2 chars, `\b\f\n\r\t` 2, other controls 6; chars 0x80-0xFF are not
+  escaped), the rest by stringifying the document with sources emptied. Exact against the kernel's `docText` (0
+  off at 40 and 1,500 messages); the shell is a 1 MiB bound (the built shell is about 130 KB). Password (or an
+  identity seal, `isBodySealed()`): base64 of the UTF-8 bytes of the JSON plus the 16-byte GCM tag, no compression
+  (kernel `encryptBody`/`sealBody`), plus 256 for the envelope's fields: never under the real envelope, 146 over.
+- **The limit.** `LIMIT` = 448 MiB of chars, 7/8 of the engine's cap, with 256 KiB reserved per import for the
+  folders and labels it adds. Measured with real saves (downloads) of the built shell in headless Chromium, 76 KB
+  messages: 5,500 messages (98% of LIMIT) saved, 461,159,037 chars, the estimate 915,041 over (the shell bound);
+  6,200 (111% of LIMIT, 97% of the cap) still saved; 6,400 and 6,450, whose files would pass the cap, are refused
+  before the kernel is called ("Not saved. This mailbox is too big to save as one file…"). The margin covers mail
+  written after an import, and the bar warns from 90% of LIMIT (after an import, and on every Save).
+- **What an import keeps.** Before it commits (Takeout, plain `.mbox`, `.eml`), `readMailFiles` is given what the
+  file costs now and keeps the NEWEST messages that fit, by Date (no date is oldest; the same date, later in the
+  file is newer); once one is left out every older one is too. While streaming it holds at most about the limit:
+  the oldest kept message is dropped as newer ones arrive. The Takeout question, or for a plain import a question of
+  its own, says "This mailbox can hold about N more messages before it is too big to save. K of T will be imported,
+  the newest first; the rest are left out." When nothing fits, a dialog says nothing was imported, and nothing is.
+- **Hostile files (mime.ts `IMPORT_CAPS`).** An import skips WHOLE (a stored source is never cut short) and counts a
+  message over 50 MB, with more than 1,000 header fields, a field over 1 MB unfolded, over 2 MB of headers, MIME
+  nesting deeper than 20, or more than 1,000 entities; the dialog (or the toast) says "N messages were too large or
+  malformed and were skipped". A message that runs past 50 MB with no next `From ` line is skipped while it
+  streams, holding none of it. The parser's own caps (depth 50, 20,000 nodes) stay for mail already stored.
+- **Test hook.** `window.__bentoMailLimit`, set before the app starts, can only LOWER the limit
+  (`limitInForce`); `scripts/test-mail-takeout-browser.mjs` uses it to import past a limit of a few megabytes.
+- **Not a fix for large mailboxes.** This keeps every file saveable; holding a year of mail needs #1290's format.
+
+## 2026-12-21 — bento/mail: working hours live in the file; find-a-time is local and partial (unreleased)
+
+- **Where.** The owner's working hours are a top-level, optional `workHours: { tz, days: { mon: [["09:00","17:00"]], … } }`
+  in the `bento/mail` document, not a viewer preference and not per calendar: they describe the mailbox's owner (who
+  may have several calendars) and travel with the file. Absent means "not set". `tz: ''` reads in the viewer's zone.
+  `parseDoc` repairs deterministically and reports (unknown zone → `''`; a range that is not two `HH:MM` times with
+  the start first is dropped, `24:00` allowed as an end; the rest sorted and overlapping ones joined); unknown keys on
+  the object and in `days` are kept. Older builds already carry the field through as an unknown top-level key.
+  Edited in Preferences, under its own heading that says it is saved in the mailbox.
+- **Busy, from the file only.** The owner is busy in every non-cancelled event of every calendar they did not decline
+  (their addresses are the accounts' `address`es); anyone else only in events that name them as organiser or as a
+  non-declining attendee, and the UI calls that partial. `TRANSP:TRANSPARENT` never blocks; an all-day event blocks
+  only with an explicit `TRANSP:OPAQUE` (holidays and birthdays must not hide whole days). An attendee's zone is the
+  zone of the latest timed event they organised. No free/busy server is asked.
+- **Slot arithmetic is `mail/src/findtime.ts`** (pure; instants via ical.ts only). The availability insert of the
+  `claude/mail-quickadd` change (`availability.ts`) should be merged onto it rather than grow a second copy.
+- **Key.** `⌥F` (by `KeyboardEvent.code`, so it works on a Mac) opens Find a time in the event dialog; it is the
+  command `cal.find-time` and the sheet lists it. Inside the slot list the arrows, Home, End, Enter and Space are the
+  listbox's own keys.
+
+
+## 2026-12-21 — bento/mail: calendar view keys and the calendar's own search (unreleased)
+
+- **Keys, calendar view only:** `d` Day, `x` 3 days, `w` Week, `m` Month, `a` Agenda, `t` today, `/` search
+  events (Google Calendar's letters). They are view-scoped Commands, so `d` (Files, #1288) and `x` (select,
+  #1140) in the mail view do not clash; a future calendar key must not take these.
+- **Day and 3 days are the week grid with 1 or 3 columns** (`weekSpan()` in calview.ts), never a second grid.
+  They start on the anchor day; only Week snaps to the locale's first weekday.
+- **The mode is viewer state** (`bento-mail-cal-<docId>` in localStorage), written only once the viewer picks
+  one. With none picked, under 600 px the calendar opens on Day, otherwise Month. Nothing in the file.
+- **Event search** (`mail/src/calsearch.ts`, pure) searches every calendar including hidden ones, every
+  occurrence a year either side of today, title/place/notes (an override's own where it has one) and organiser
+  and attendee names and addresses; every word must match, case and accents ignored; at most 300 hits, the ones
+  around today (never just the oldest), said when cut. Opening a hit from a hidden calendar shows that calendar again.
+
+## 2026-12-21 — bento/mail: joining a meeting asks first; reminders are local timers, off by default (unreleased)
+
+- **A join link is opened only after a dialog that shows its host.** Events can come from a stranger's
+  invitation and the file does not record which events did, so a join link (from an event's place, notes, URL
+  or conference property) gets the mail reader's link treatment: `inspectLink`'s host and warnings, then a Join
+  button, then `window.open(url, '_blank', 'noopener,noreferrer')`. Join is focused, so Shift+J then Enter is
+  the whole gesture. Do not add a path that opens a join link without the dialog (a "trusted calendar" bypass
+  needs per-event provenance first).
+- **A service is named only for its own host.** `mail/src/meetings.ts`: https only, parsed with `URL`, no
+  userinfo, no port but 443, no IP literal; "Zoom", "Google Meet" etc. only when the parsed host is the
+  service's host or a subdomain of it. Anything else https is a plain "Join meeting" link showing its real host.
+- **Reminders are viewer state and page timers.** `localStorage['bento-mail-remind']` (off by default; never in
+  the file). An event's own VALARMs are used when it has any, else the chosen default. They fire only while the
+  file is open, via `setTimeout`, recomputed on store and visibility changes, and make no request. With
+  notification permission they are `Notification`s; otherwise the in-window toast. A reminder missed while the
+  file was closed shows once if the meeting has not started.
+- **Shift+J (`meet.join`) is global**, in both views. `j` stays "next conversation".
+
+## 2026-12-21 — bento/mail: formatted writing is a contenteditable behind an allowlist, never markup passed through (provisional, recommended; unreleased)
+
+- **(a) contenteditable with a strict allowlist, not Markdown with a preview.**
+  The allowlist is b, strong, i, em, u, a (href https: or mailto: only), ul,
+  ol, li, p, br, blockquote; no attribute but a checked href. Chosen because
+  the paste path can be made airtight: a paste or a drop is CANCELLED, its
+  HTML is parsed in a detached document (DOMParser: no browsing context, so an
+  `<img>` in it fetches nothing and a script never runs), read into a tree of
+  plain objects (`mail/src/richtext.ts`), and only that tree's own escaped
+  HTML is inserted. `beforeinput` refuses any insertion from paste or drop
+  that skipped the event. A stored draft takes the same road. The rig shows
+  the same markup put into the page the ordinary way IS fetched.
+- **What is sent is rebuilt from the tree**, never the element's markup:
+  multipart/alternative, text/plain first (*bold*, _italic_, "text <url>",
+  "- " and "1. " items, "> " quotes), then text/html with a line written as
+  `<div>` and no `<style>`. A message with neither formatting nor HTML stays
+  one text/plain part. http: links are not kept (https: and mailto: only).
+- **Replies and forwards still quote text.** A reply's quote is the message's
+  text in a `<blockquote>`; a forward carries the message's text as lines;
+  nothing from a received message's markup reaches the composer. This refines the 2026-11-30 "the composer has no HTML" line: the
+  composer now has HTML, only its own.
+- **Formatting keys run only inside the formatted body** and stop there
+  (`stopPropagation`): ⌘K there is "link". An app-wide ⌘K (a command palette)
+  must still check `e.target` for a text field before it runs, so that Ctrl+K
+  in a field keeps its meaning. The keys are Command entries (`compose.*`),
+  listed in the sheet. Plain text is a per-device choice (localStorage), never
+  in the file.
+- **Every insertion takes the allowlist road, a drag within the text too.**
+  A drag that starts in the text is read through the allowlist like any drop
+  and then removed from where it was (a move); the browser's own drop never
+  runs, so no flag can let outside markup in. A paste goes in through the
+  editor's own insertion so ⌘Z takes it back whole, except past 200
+  paragraphs, where that insertion slows with their square (5,000 took half
+  a minute) and the same nodes go in directly, without an undo step.
+
+## 2026-12-21 — bento/mail: two-key sequences ("g then i") are commands, and a plain key always wins
+
+- **A sequence is declared on its Command** (`seq: ['g', 'i']`, additive on the Command type in
+  `mail/src/commands.ts`), so the `?` sheet lists it ("g then i") and nothing keyed is unlisted. The rules live
+  in `mail/src/keyseq.ts` (pure; `scripts/test-mail-keyseq.ts`); `mail/src/goto.ts` draws the hint and holds
+  mail's go-to commands; `views.ts`' keydown only calls it.
+- **A first key never shadows a plain key.** It waits only when no single-key command in the current view
+  uses it. Anyone binding a plain `g` (or any first key of a sequence) takes it from the sequences in that view;
+  do not add a plain `g`.
+- **The wait is 1.2 s.** Esc while waiting cancels and is used up (it does not also close the open
+  conversation). A second key that completes nothing ends the wait and runs NOTHING: `g e` must not archive.
+  Typing in a field, any modifier, or an open dialog cancels the wait.
+- **Keys taken:** `g` then `i s t d a l f c m`; `]` / `[` (open the next / previous conversation, mail view);
+  `z` (undo, beside ⌘Z, Superhuman's habit). "Starred" is the search `is:starred`, not a virtual folder.
+
+## 2026-12-21 — bento/mail: a context menu acts on what it names; the clipboard is a way out; key tips are rationed
+
+- **The target is explicit.** A right-click (long press, Shift+F10) menu on a conversation, message, event,
+  folder or label acts on exactly that item, names it in the menu's first line and outlines it while open. It
+  does not move the list cursor or change the open conversation; an action that removes the item moves the
+  cursor only if the cursor was on it. Menu rows run the view's commands by id, aimed at the item for the length
+  of one run (`aimed` in mailview.ts), so a row and its key cannot diverge. Multiselect (#1140), when it lands,
+  should make a menu opened on a selected row act on the selection and say so in the same first line.
+- **The clipboard is a way out of the app.** Copy address of sender goes through `exportOut()` (outgoing.ts)
+  and is listed in `test-mail-grants.ts`; any later copy to the clipboard must do the same.
+- **Keyboard tips** (the "press e to Archive" hint after a mouse click on a keyed control) show at most once per
+  command a session and at most 5 a day per device (localStorage `bento-mail-keytips-day`), never after a touch
+  or a keyboard-activated click, and are off when Preferences ▸ Show keyboard tips is off
+  (`bento-mail-keytips`). Viewer state, never in the file. Controls say which command they run with `data-cmd`;
+  tooltips and tips read label and key from the command.
+
+## 2026-12-21 — bento/mail: swipe to triage, and what a touch screen gets (unreleased)
+
+- **A swipe runs a command, on the swiped row.** A completed swipe runs a command by id (`mail.archive`,
+  `mail.delete`, `mail.star`, or the keyless `mail.read-toggle`) with the mail view's target pinned to the swiped
+  conversation for that one run, never the open one, so undo, the toast and the cursor behave as for the key.
+  Other triage that lands later (snooze, reply later) joins by adding its command id to `SWIPE_CHOICES` in
+  `mail/src/swipe.ts`; a stored choice a build does not know falls back to that side's default.
+- **Touch and pen only; nothing runs before release.** Rows are `touch-action: pan-y`; 10px slop, then the angle
+  decides once (within 30 degrees of horizontal is a swipe, anything steeper is a scroll for good); a command runs
+  only on pointerup past 35% of the row (72 to 160px), or a flick past half that. pointercancel snaps back.
+- **The choice is viewer state.** `localStorage['bento-mail-swipe']` = `{ right, left }`, defaults Archive and
+  Delete, never in the file (like the time zone).
+- **Coarse pointers get 44px targets** (`@media (pointer: coarse)`, not a width): a phone's bar keeps Undo and
+  drops the shortcut sheet and Help buttons (About is in the File menu); a tablet upright (coarse, portrait, 800 to 1100px; held sideways it keeps the three panes)
+  shows the list and the reader, with the folders behind the list's back button. Desktop layouts are unchanged.
+
+## 2026-12-21 — bento/mail: the layout is viewer state, global, and the list measures its rows
+
+- **Where it lives.** The reading pane (right, bottom, off), density (comfortable, compact), preview lines (0, 1,
+  2) and the splitter's size are viewer preferences in localStorage under global keys (`bento-mail-reading-pane`,
+  `bento-mail-density`, `bento-mail-preview-lines`, `bento-mail-list-width`, `bento-mail-list-height`), never in
+  the document and never an undo step. Global, not per docId: a layout is how a person reads mail. `mail/src/layout.ts`
+  owns them; Preferences shows them live.
+- **The list assumes no row height.** Rows change height with density and preview lines, so anything that
+  needs one (the list's window growth today; a future virtual list) measures a drawn row (`rowHeight()`), never a
+  constant. Rows of one setting can still differ: with none or one preview line, a row with label chips is taller
+  and one with no text shorter. Two preview lines reserve both lines, so those rows are one height.
+- **A phone-width window (< 800px) ignores the reading-pane choice**: one pane at a time, as before. Off reuses
+  the same `data-pane` list/reader switch at any width.
+
+## 2026-12-21 — bento/mail: mutes and blocks are doc-level lists; a mute is a conversation, a block is an address (provisional; unreleased)
+
+- **Format (additive).** Two top-level lists: `mutes: [{ key, subject?, at? }]` and `blocks: [{ address, at? }]`.
+  Absent (every older file) reads as empty and is not a repair; bad entries are dropped and reported, a block's
+  address is stored trimmed and lower case, unknown fields ride along. An older build keeps both as unknown
+  top-level fields.
+- **A mute is a conversation, not a sender and not a rule.** Its key is the conversation's root Message-ID (the
+  first References entry of its oldest message, else that message's Message-ID). New mail is muted when its
+  Message-ID or any id it references is a key or belongs to a message already in a muted conversation, the same
+  reference-chain rule as thread.ts, never the subject; Trash and Spam never join. Muted new mail is filed in
+  Archive. Overlap: #1289 (notes) annotates conversations in `doc.threads`; a mute stays in `doc.mutes` so a file
+  without notes can still be muted, and if both land, `doc.threads` may carry a `muted` mirror only as a view,
+  never as the source.
+- **A block is an exact From address, without regard to case; never a display name.** It moves existing mail
+  from Inbox, Archive and user folders to Spam in one commit, and files new mail from it in Spam. A block wins
+  over a mute. Not spam moves a conversation back to the inbox and unblocks its senders. If #1246 (screener,
+  `doc.rules`) merges, a block should become the rule `{ match: { from: address }, action: { folder: 'spam' } }`,
+  with a pure, tested migration from `blocks` that keeps the old list readable; until then `rules` stays
+  reserved and untouched by this.
+- **Where it applies.** Every path that adds received mail to the file must file through `fileNew()` in
+  `mail/src/mute.ts` (today: .eml/.mbox import). A sync path (#1200) should call the same function.
+
+## 2026-12-21 — bento/mail: follow-up nudges (provisional; unreleased)
+
+- **Local and explainable.** `mail/src/nudges.ts` decides from the file alone: *waiting on them* is a conversation
+  whose newest message (drafts, Trash and Spam left out) is mine (filed in Sent, or from one of my addresses), to
+  someone other than me who is not a noreply-style address, at least 3 calendar days old; *waiting on me* is one
+  whose newest message is from a person, names me in To, asks something (a `?` or a few request phrases), is still
+  in the Inbox, has no Answered flag, and is at least 5 days old. Never past 30 days. Days are calendar days in the
+  viewer's zone. "Automated" is List-Id, List-Unsubscribe, Auto-Submitted other than `no`, Precedence
+  bulk/list/junk, or a noreply-style From; if `rules.ts` (claude/mail-screener) merges, these heuristics should
+  share one helper with its splits.
+- **On/off is a viewer preference** (localStorage `bento-mail-nudges`), not a mailbox setting: no format change for
+  how one person likes to read.
+- **Dismissals are in the file**, additively: `doc.nudges = { dismissed: [conversation key, ...] }`, the key being
+  the conversation's root Message-ID (first References entry of the oldest message held, else its Message-ID).
+  Absent stays absent; a non-object is dropped and a bad entry removed, both reported; unknown keys beside
+  `dismissed` ride along. **If #1289 (claude/mail-notes, `doc.threads` annotations keyed the same way) merges, the
+  dismissal should fold into that per-conversation record**, reading `doc.nudges.dismissed` on load for files
+  already written.
+- **Key `D` (Shift+D)** dismisses the nudge on the conversation under the cursor (mail view). `e` on a nudged
+  conversation with nothing in the Inbox (my own unanswered mail) dismisses instead of moving Sent mail to Archive.
+  `e` on a nudged *waiting on them* conversation that does have Inbox mail archives that mail and dismisses the
+  nudge in one undo step (otherwise the row stays at the top of the Inbox, looking unarchived). A conversation with
+  any list or machine mail in it (the same header test) is never *waiting on them*: a post to a mailing list waits
+  on no one.
+
+## 2026-12-22 — bento/mail: what the mail branches settle when they run together (provisional; unreleased)
+
+Where two of the entries above meet, this one says which holds.
+
+- **One field layer.** Snippets, signatures and Insert availability write to the composer's body only through
+  `mail/src/textfield.ts`, which has a plain-text and a formatted form. A feature that puts text in the body uses it, so
+  it works in both editors and the browser's own undo takes it back.
+- **Shared keys.** When several enabled commands hold one key, the one added last wins (`forKey` in commands.ts). `z` is
+  Undo send while a message is held, scheduled ones too, and Undo otherwise. ⌘Z follows the same order.
+- **Where new mail is filed.** One order, in `placeImport`: a block, then a mute, then the placement an import carries
+  (Gmail's labels) or the file's rules. A server's mail is a cache and is not moved by any of them.
+- **Dealt with means not nudged.** A conversation that is muted, snoozed, on Reply later, has a reminder of its own, or
+  comes from a sender screened out or still waiting is not nudged. A mute clears the snooze and the reminder. Nudged
+  rows float to the top of the split they belong to.
+- **Blocked or muted mail stays findable.** Muted conversations have their own list and are in Archive; blocked mail is in
+  Spam, and Blocked senders lists the addresses.
+- **One set of working hours.** Insert availability reads `workHours` from the file; 09:00 to 17:00, Monday to Friday, is
+  only the default. This replaces the fixed hours in the quick add entry.
+- **Calendar keys.** Arrows move the day cursor; PageUp and PageDown move a period; a view opens on the cursor's day.
+- **A key acts on what the list shows.** The cursor counts only while its conversation is in the list on screen.
+  A conversation opened by auto-advance is marked read without an undo step of its own.
+- **When the bar is too narrow** the meeting title shrinks first. On phones and tablets reader buttons fold into More, and
+  Save as moves to the File menu while the Save caret is hidden.
+- **What the person marks on a server's mail lasts as long as the window.** Snooze, reminders, Reply later and mute on
+  synced mail are not saved, as moves and flags are not; the message that confirms them says so, and Block says the
+  server does not know. A mute of synced mail stores the conversation's key and not its subject. An edit of a server's
+  draft is saved as a draft of the file's own.
+- **Save as new mailbox holds synced mail**, as `.eml` export does: the person chose those conversations. The copies get
+  ids of their own and name no account. This narrows "never written to the file" to files nobody asked it into.
+  Snoozes, reminders and Reply later marks stay with the owner.
+- **A mute covers a conversation merged by hand**, all of it. Unmerged, the half that holds the key stays muted.
+- **Rows for features that meet** are in `scripts/test-mail-together.ts` and `scripts/test-mail-together-browser.mjs`.
+
+## 2026-12-21 — bento/form: the Results filter is view state; charts are app-local
+
+- **Owner: bento/form.** The Results filter (date range, one answer, include test responses) lives in the
+  window only: `ResultsFilter` in `form/src/contract.ts`, held by `main.ts` while the window is open. It is
+  never written into the document, so no format field is added and older builds are unaffected. Both exports
+  (CSV and the bento/dash hand-off) take the filter the owner is looking at; with no filter they are byte for
+  byte what they were (test responses left out).
+- **Days are the respondent's clock** (`Response.at`) read in the viewer's time zone, for the filter and the
+  responses-per-day timeline alike; the timeline says so. A response with no readable time is left out once a
+  day bound is set.
+- **Charts are `form/src/charts.ts`**, SVG and DOM built with createElementNS / textContent only, no library.
+  They sit over the existing text bar lists and are aria-hidden (or a `role="img"` with a summary in words
+  where no list carries the numbers). If a shared kernel chart module ever exists, this is the module to fold
+  into it.
+
+## 2026-12-21 — bento/form: a form from a template is a new, plain owner file
+
+- **Owner: bento/form.** No format change: a template is an ordinary `bento/form` document built by
+  `form/src/templates.ts` with fresh ids on every call (conditions and answer keys rewritten to follow them).
+- **A new file, never the open one.** "New form from template…" writes a NEW owner file with its own docId and a
+  collection key minted the way "Duplicate as new form…" mints one. It never replaces the open document, not
+  even the fresh sample form, so nothing typed into a window is lost to a template.
+- **No password carried over.** "Duplicate as new form…" writes under the open file's password because the
+  duplicate holds that file's questions. A template holds none of them, so it is written plain
+  (`serializeFile`), under its own title as the file name, and the status line says it has no password. An
+  owner who wants one sets it in the new file.
+
+## 2026-12-21 — bento/form: what a form's thumbnail may show, and the trust line (owner: bento/form)
+
+- **The still (kernel registerPreview) is per copy.** A form copy or collector shows its title, description and
+  the first page's first questions with their options: all of it is plaintext in that file already, for the same
+  reader. An OWNER file shows its title and question count only, never an answer, a label, a description or the
+  key: it is the copy that holds other people's answers, and a thumbnail is shown to whoever looks at the screen.
+  A password-protected owner file has none (kernel veto, repeated in `form/src/preview.ts`). Consequence of the
+  kernel veto: a form copy saved WHILE the owner's password is held also has no still; widening that is a kernel
+  decision, not form's.
+- **The trust line is the key fingerprint, not a claim.** Fill mode (form copy, collector) shows "Your answers are
+  sealed: only the form's owner can read them." with `seal.ts fingerprint(collect.pub)`; the owner's Results shows
+  the same fingerprint so the two can be compared out of band. It is derived, never stored: no format field.
+- **Printed sheets are transient DOM** (`form/src/print.ts`): built at Print, marked `data-bento-transient`,
+  removed on `afterprint` (or before the next sheet). The receipt holds the answers as sealed, from memory, on a
+  form copy only, never on a collector (fill.ts rule 6).
+
+## 2026-12-21 — bento/form: response validation rules and closing a form (owner: bento/form)
+
+- **Format, additive.** New optional item fields: `minPick` / `maxPick` (multi, whole numbers >= 1; equal means
+  exactly), `minLength`, `pattern`, `patternHint` (text / paragraph), `integer: true` (number), `minDate` /
+  `maxDate` (date, `YYYY-MM-DD`, inclusive). New optional `settings` fields: `closed`, `closesAt` (ISO date-time),
+  `closedMessage`. An older build keeps them as unknown data and does not enforce them. They travel in the form
+  and collector copies (they are the respondent's to meet); `respondentCopy()` strips nothing new.
+- **Repairs.** `parseDoc` drops a rule of the wrong type or out of range and reports it (`page N item M: <field>`,
+  `settings.<field>`); a minimum above its maximum drops both (which one the author meant cannot be known), except
+  `minLength` above an existing `maxLength`, which drops only `minLength` so the cap an older build enforced stays.
+- **A pattern is data, never trusted.** At most 200 characters; compiled as `new RegExp('^(?:' + p + ')$', 'u')`
+  inside try/catch, against the trimmed answer, never on one longer than `MAX_TEXT_ANSWER`. A pattern that does
+  not compile, has unbalanced parentheses (which would escape the anchoring wrapper), a back-reference, or a
+  repeat (other than `?`) around a group that varies inside (a repeat of no fixed count, or an alternation) is not
+  used: fill mode accepts the answer and the builder lints `badPattern`. An uncompilable pattern is KEPT by parseDoc
+  (a newer engine may read it). Polynomial backtracking (`\d*\d*\d*x`) is bounded by the shape: with `k` unbounded
+  repeats and bounded choices multiplying to `f`, the pattern is only run on an answer of at most `n` characters,
+  `f * n^k / k! <= 1e7` (about 0.1 s); a longer answer is accepted unchecked, and a shape allowing fewer than 32
+  characters is not used at all. The presets are `\p{Nd}+`, `[\p{L}\p{M}]+`, `[\p{L}\p{M}\p{Nd}]+`, so they work
+  in any script.
+- **A rule never makes a form unanswerable.** `minPick` above what the question offers asks for all of it.
+- **Closing is advisory.** It lives in each copy as it was when the copy was made, and the respondent's clock
+  decides `closesAt`; the owner's Preview shows a notice and still lets the owner try the form; the owner's
+  Results mark a response whose `at` is after `closesAt` as "after closing (by the respondent's clock, which may
+  be wrong)". `settings` are outside `revisionText`, so closing never orphans collected responses; item rules
+  are inside it, like `maxLength`.
+
+## 2026-12-21 — bento/form: branching (jumps, next) and endings are additive fields
+
+Owner: bento/form. Unreleased.
+
+- **Format (additive, version stays 1).** `Page.jumps?: Array<{ if: ShowIf, to: string }>`,
+  `Page.next?: string` and `FormDoc.endings?: Array<{ id, title?, text, showIf? }>` (at most
+  `MAX_JUMPS` = 50 per page and `MAX_ENDINGS` = 20). `to` and `next` are a page id or the reserved
+  `'submit'`, which always means Submit (a page that happens to carry that id is not renamed; it just
+  cannot be jumped to). An older build keeps all three as unknown fields; it ignores them when filling.
+- **The path only moves forward.** After a page, its jumps in order (the first whose `if` holds), then
+  `next`, then the next page. A destination that is not a LATER page (itself, earlier, missing) is
+  ignored and falls through to the next rule, so no loop can exist. A destination whose own `showIf`
+  fails passes on to the next shown page. Pages off the path are hidden exactly like a page whose
+  condition fails: their answers are dropped by `cleanAnswers`, not validated, not scored
+  (`form/src/logic.ts` `pathOf`, `endingFor`).
+- **parseDoc.** A `next` or `to` that is not `'submit'` or a safe id, a jump that is not an object with
+  an object `if`, `jumps` or `endings` that are not lists, and entries beyond the bounds are dropped and
+  reported. An ending's missing/duplicate id is renumbered by position (`end<n>`); a non-string text
+  becomes `''`; a bad title or `showIf` is dropped. A dangling or backward target is DATA, not damage:
+  kept, warned about by lint, ignored by logic.
+- **Revision.** `jumps` and `next` live on the pages, so they are inside `revisionText` (they decide
+  which questions a response could answer). `endings` are NOT: rewording what the respondent reads
+  after Submit must not mark every collected response as answering an earlier version.
+- **Copies.** Jumps, next and endings travel in the form and collector copies (respondents need them);
+  nothing about them is owner-only.
+
+## 2026-12-21 — bento/form: calculations (variables, option scores) are additive data
+
+Owner: bento/form. Unreleased. Stacked on the branching entry above.
+
+- **Format (additive, version stays 1).** `FormDoc.vars?: Array<{ id, name, start? }>` (at most
+  `MAX_VARS` = 20); `Option.add?: { [varId]: number }` on choice / multi / dropdown options;
+  `Item.addYes?` / `Item.addNo?` (same shape) on a yes/no question; `Item.addAnswer?` (same shape) on a
+  number, scale or rating, where the ANSWER times the factor is added. Values are finite numbers with
+  `|n| <= MAX_ADD` (1e9). No expressions, no strings that are evaluated: a variable is its start plus a
+  sum. Yes/no uses two item-level maps rather than virtual options so no option list is invented for it.
+- **What counts.** `logic.ts varsOf(doc, answers)` sums over the answers on the respondent's path
+  only (a hidden question or a page off the path adds nothing), and rounds to 12 significant digits so
+  `0.1 + 0.2` is `0.3`. Results use `storedVars`, the same sum over a stored response WITHOUT
+  re-running the logic (results.ts rule 3).
+- **Conditions on a variable.** A `Cond` whose `q` is `var:<varId>` tests the variable, with `is`,
+  `lt` or `gt` against a number. `:` is outside the safe-id alphabet, so it can never be a question id.
+  An OLDER build reads it as a condition on an unknown question, which is unanswered: `is`, `lt` and
+  `gt` are then false (an outcome ending does not show, the confirmation does; a var-gated question or
+  page stays hidden; a var-based jump falls through to the next rule). `isNot` would read as TRUE there,
+  so the builder never offers it for a variable and logic.ts treats it as false. The older lint flags it
+  as a condition on a missing question (harmless). A condition reads the variable as it stands from the
+  answers BEFORE it, like a condition on a question; an ending reads the whole path.
+- **Display.** `{{var:<varId>}}` in an ending's title or text or in `settings.confirm` is filled at
+  render, as text (textContent), with the value in the reader's number format; an unknown variable
+  reads `___`. Recall (#1211) resolves `{{<itemId>}}`, whose pattern cannot match `var:…` (a colon is
+  not in an id), so each leaves the other's tokens alone and they combine in one text in either order.
+  Fill mode keeps the values on the submitted response's screen state (`Submitted.vars`), never in the
+  sealed answers.
+- **parseDoc.** Variables that are not objects or past the bound are dropped; a missing or repeated
+  id is renumbered by position (`v<n>`), and so is an id a page, question or ending already holds
+  (one id namespace: the builder's fields and lint's links address all four by id); a non-string name becomes `''`; a bad start is dropped. An add
+  map keeps only safe ids with bounded finite numbers and is dropped when nothing is left. All reported.
+  A map or condition naming a variable that does not exist is DATA, not damage: kept, linted
+  (`varMissing`), adds to nothing. `varUnused` flags a variable no answer changes.
+- **Revision.** `add`, `addYes`, `addNo` and `addAnswer` are left out of `revisionText`, like the answer
+  key: re-weighting a score must not mark every collected response as answering an earlier version.
+  `vars` is top-level and so outside it too. A condition or jump on a variable lives on a page or item
+  and IS covered (it decides which questions a response could answer).
+- **Copies.** Variables and add maps travel in the form and collector copies: fill mode computes the
+  outcome. They are not owner-only, so a personality quiz's weights are readable in the file it is
+  answered in (as an instant-feedback quiz's key is).
+
+## 2026-12-21 — bento/form: signature and file answers (owner: bento/form)
+
+- **Two item types, additive at version 1.** `signature` and `file` join `ITEM_TYPES`. A file item may carry
+  `accept` (extensions like `.pdf` or MIME types like `image/png`, `image/*`; absent = any) and `maxSize` (bytes,
+  1..128 KiB; absent = 128 KiB). Older builds show either as a note, and keep the fields (unknown fields rule).
+- **A signature answer is a string.** Either SVG path data in a fixed 600 x 200 box using only `M` and `L` with
+  whole numbers (`M12 40L13 41…`, at most 16 KiB), or `typed:` followed by the name typed to sign (at most 200
+  characters). A path never starts with `t`. Readers parse it with a strict grammar (`form/src/attach.ts`
+  parseSigPath) and draw only what they rebuilt from the numbers; anything else is no answer.
+- **A file answer is grid-shaped on purpose.** `{ name: [64-char pieces], type: "<mime>", size: "<decimal>",
+  d0, d1, …: [64-char pieces of base64, at most 200 per key] }`. That is exactly the shape `readAnswer` already
+  keeps for a matrix answer (safe-id keys, strings of at most 64, lists of at most 200), so a response carrying a
+  file survives an import into an owner file opened by an OLDER build instead of being dropped (`{name, type,
+  size, data}` with one long base64 string would be). No envelope change: the largest file (128 KiB) leaves room
+  in one `MAX_RESPONSE_BYTES` (256 KiB) response, and validation refuses answers whose JSON would not fit
+  (`filesTooLarge`, on the last file answered).
+- **Results never render a file.** It is a name, a size and a Download of `application/octet-stream` under a
+  sanitised name. CSV and the bento/dash hand-off carry `signed` / blank and the file's name (defused), never
+  strokes or bytes.
+- **What is checked is what is stored (review, same day).** A stored file name and a typed name hold no control
+  or bidirectional-control characters (`U+200E/F`, `U+202A-E`, `U+2066-9`): writers strip them, readers drop them
+  from what is shown and from download names, so `invoice\u202Efdp.exe` can never read as `invoiceexe.pdf`. A name
+  cut to 255 keeps its extension. `accept` only lists MIME types short enough to be stored (type and subtype of
+  at most 31 characters each, else a file is stored as `application/octet-stream`); a file pick is judged by the
+  name and type it will be stored under. A refused pick is said at once but is not a problem of the answer: an
+  optional file question left empty, or holding the earlier good file, still submits. Shown older-build
+  behaviour, checked against origin/main's single file: it imports a response with both answers and keeps them
+  byte for byte through its own save, counting the question as "0 answered" and leaving its CSV cells blank.
+## 2026-12-21 — bento/form: answer recall, hidden fields and prefill (owner: bento/form)
+
+- **Recall tokens are text in the existing fields.** `{{<item id>}}` (safe-id alphabet) inside an item's `label` or
+  `help`, a text block, or `settings.confirm` is resolved at render time in fill mode to the earlier answer as words.
+  The document stores the raw token; no new field. An older build shows the raw token: readable, never lost. A
+  token naming a later question, itself, a text block or nothing reads as `___` and is linted (`recallLater`,
+  `recallMissing`). Results on screen read a token as `[Q2]`; the CSV and the bento/dash hand-off keep the label as
+  written, so an export never changes with the answers it holds.
+- **A new item type, `hidden`, with its name in a new field `param`; its `label` stays empty.** parseDoc keeps a type
+  it does not know and an older fill mode draws it as a text block showing its `label`, so a name in `label` would
+  be shown to respondents by an older build. With `label: ''` an older build shows an empty block and no control;
+  its validate skips the unknown type and its readResponse keeps the value (questions() includes it). `param` is a
+  safe id, unique among hidden fields (linted `noParam` / `paramTaken`); the column head in the CSV is `param`.
+  respondentCopy() keeps hidden fields: the copy has to fill them. No version bump: additive.
+- **Prefill is the URL fragment, read only.** `#<param or item id>=<value>&…`, bounded (16,000 characters, 100
+  pairs, 2,000 per value), every value through cleanAnswer, a choice by option id or exact label, a multi by a
+  repeated key; consent, ranking and grid are never prefilled. A draft wins over the link for visible questions; a
+  hidden field takes the link's value. The fragment is never written by the file. A hidden field is not secret and
+  not tamper-proof: anyone holding the link can read or change it.
+- **Collector rule.** On "Next person" or "Clear and start over" every answer, recalled text and resolved
+  confirmation is dropped, and the link's values are read again from `location.hash`, never carried from the
+  previous person's edits. A collector's confirmation recalls no answer at all (its tokens read as `___`): that
+  screen stays up for whoever comes next.
+- **Names in a link do not clash.** A hidden field's `param` may not be another hidden field's name nor another
+  item's id (`paramTaken`), since a link names a visible question by its id. A date or time is prefilled only when
+  it is well formed: its box cannot show anything else.
+
+## 2026-12-21 — bento/form: the integration of recall with the receipt, the still and endings (owner: bento/form)
+
+- **A hidden field is never on paper.** The printed receipt lists the answers the person gave, labelled as they
+  read them; a hidden field was never shown to them and its value came from the link, so the receipt leaves it
+  out, as the blank form and the thumbnail still do. The value is still sealed with the response and the owner
+  sees it in Results. No format change.
+- **Recall on paper and on the still.** A label, help text or text block that recalls an answer prints that answer
+  on the receipt (only an answer given before it, as on screen) and a blank `___` on the blank form and the
+  thumbnail still, never the raw token.
+- **After Submit, author text is filled in one order:** `{{var:…}}` first (calc), then recall tokens from the
+  answers that were sealed, all as textContent. An ending's title and text recall answers as the confirmation
+  does; a collector's confirmation and endings recall none (rule 6 of fill.ts). A recalled answer is never read
+  for tokens again.
+## 2026-12-21 — bento/form: content languages are additive fields beside the text (owner: bento/form)
+
+- **Format.** `FormDoc.languages?: string[]` names the content languages, base first (BCP 47 shapes, distinct
+  case-insensitively, at most 24). `tr?: { [lang]: … }` sits beside the text it translates: on the document
+  (`title`, `description`, `confirm` for `settings.confirm`), on a page (`title`) and on an item (`label`,
+  `help`, `minLabel`, `maxLabel`, `options: { optionId: text }`, `rows: { rowId: text }`). Every text is bounded
+  by MAX_LABEL; parseDoc drops a malformed entry deterministically and reports it, and keeps unknown keys. The
+  base fields always hold the base language, so an older build shows a multilingual form in its base language
+  and keeps `languages` and every `tr` as unknown fields.
+- **Not in the revision.** `revisionText` leaves `tr` out on pages and items (the document-level fields were
+  never in it). Answers are keyed by id, so a translation never changes what a response means, and adding or
+  editing one does not make collected responses read as "an earlier version". A form without translations keeps
+  its revision byte for byte. An OLDER build computing the revision of a translated form includes `tr` and so
+  gets a different value; that only shows the "earlier version" notice, nothing is lost.
+- **Travels to respondents.** `respondentCopy` carries `languages` and every `tr` (they are what respondents
+  read); nothing of them is owner-only.
+- **The language a response was given in.** The sealed payload gains an optional `lang` (a well-formed code,
+  else dropped by `readResponse`); an older owner build drops it, as `readResponse` keeps only known fields.
+  The CSV and the bento/dash hand-off add a `language` column after `revision` only when the form is
+  multilingual or a response carries one, so a one-language form exports exactly as before.
+- **Chrome vs content.** The chrome language stays the reader's (PLATFORM.md §8). In a form copy of a
+  multilingual form the header picker lists the form's languages; choosing one also switches the chrome where
+  a catalog exists. The chosen content language is per-browser viewer state (`bento-form-lang-<docId>`), never
+  in the file.
+
+## 2026-12-21 — bento/form: content languages reach endings, closing and validation hints (owner: bento/form)
+
+- **Three more translatable strings, additive.** An ending carries `tr: { <code>: { title?, text? } }` like an
+  item; the form's `tr.<code>.closed` translates `settings.closedMessage`; an item's `tr.<code>.patternHint`
+  translates its pattern hint. Entry keys `ending:<id>:title`, `ending:<id>:text`, `closed`,
+  `item:<id>:patternHint`. parseDoc repairs them like the other `tr` maps; an older build keeps them as unknown
+  fields and shows the base text. `tr` stays out of revisionText.
+- **A translation never drops a token.** A translated string that has lost a `{{…}}` the base text holds (a recall
+  token or `{{var:…}}`) is not shown: the base text is, so the answer or the number still appears. The Translate
+  view says so beside the field. Order at render: translate, then fill `{{var:…}}`, then recall, all as text.
+- **A collector does not remember a person's content language.** It opens in the browser's best match, keeps no
+  choice in storage, and "Next person" goes back to that language (and to the chrome language it opened in).
+## 2026-12-21 — bento/form keeps a version history; a restore never rolls responses back
+
+- **Owner: bento/form.** The owner file writes the kernel's version timeline (`addVersion`, as slides does): at
+  most one version per two minutes while editing, one at every save, none when the newest version already holds
+  the same questions. "Version history…" lists them and restores one through `store.replaceDoc`, so a restore is
+  ONE undoable step that keeps the live docId, key and every response, including responses that arrived after
+  the version (store.ts `LIVE_ON_UNDO`). No format change: versions live in the browser only, never in the file.
+- **Sealed.** While a password is set nothing is written or listed, and setting one (or opening a sealed file)
+  deletes the versions kept for that docId (`clearVersions`), as for the recovery copy (PLATFORM §4). A form copy
+  and a collector never write one.
+- **No response in a version.** A kept version holds the questions and only the NUMBER of responses the form had
+  (`fmHeldResponses`, browser storage only, dropped before a restore so it never reaches the file), never a
+  response: one the owner deletes ("It cannot be brought back") must not live on in up to twenty plaintext copies.
+## 2026-12-21 — bento/form: quiz feedback travels exactly as the answer key does
+
+- **Owner: bento/form.** Additive format fields on a quiz item: `feedbackRight?: string` and `feedbackWrong?:
+  string` (plain author text, at most `MAX_FEEDBACK` = 2000 characters; a non-string is dropped and an
+  over-long one cut on load, both reported as repairs). No new top-level field; no `quiz.release` (practice =
+  `quiz.feedback: true` already means "the key travels and the respondent sees the result at once").
+- **One list, `KEY_FIELDS`** (`correct`, `points`, `feedbackRight`, `feedbackWrong`) in form/src/model.ts.
+  `respondentCopy()` strips all of it when the key does not travel (still the one place, rule 2), and
+  `revisionText()` leaves all of it out, so adding or editing feedback never orphans a collected response.
+- **Older builds.** An older build keeps the fields as unknown data (rule 5) but does not know they are
+  owner-only: a graded form copy saved FROM an older build carries the feedback text (never the key), and its
+  revision includes it. Save graded form copies from this build or later.
+- **Releasing scores offline.** A graded quiz's results stay in the owner file. "Score report…" per response
+  saves a static HTML page for that one response: built with DOM calls and serialized (all text escaped), no
+  script, no handler, CSP `default-src 'none'; style-src 'unsafe-inline'`. It is not a bento document and
+  carries no docId; it is a printout the owner hands to one person.
+## 2026-12-21 — bento/form: what a pasted AI reply may set (owner: bento/form)
+
+- **Decision.** "Draft with AI…" (form/src/aiprompt.ts) reads an assistant's reply as author content through
+  `parseDoc`, after forcing `format`/`version` to the build's and DROPPING `docId`, `collect`, `responses`,
+  `copy`, `collects`, `sealed`, `collab`, `readonly`, `template`, `created`, `modified`, and the kernel's file
+  tags `policy`, `revisions` and `trail` (the fields `sync/crdt.ts` never adopts from a peer) — `DRAFT_STRIPPED`.
+  "Replace questions" puts in `mergeDraft(current, draft)`: the draft defines `title`, `description`, `pages`,
+  `quiz` (and two settings, below); every other top-level field stays the open file's, so a newer
+  build's fields survive (rule 5). It goes through `store.replaceDoc`, which keeps the live identity, key and
+  responses in any case. No
+  new format field: the format guide in the prompt is generated from model.ts's constants (`TYPE_NOTES` is a
+  `Record<ItemType, …>`, so a new item type without a description does not compile).
+- **What the prompt tells.** `draftSource` is an ALLOWLIST: `DRAFT_CONTENT` and the settings in `DRAFT_SETTINGS`
+  (`confirm`, `progress`), the same ones a reply may set. A field added to the format later is not sent until it
+  is listed. The answer key IS sent, because a reply without it would drop it, so the dialog says so
+  (`carriesKey`). Settings merge key by key: a reply never removes or sets one of the owner's others.
+
+## 2026-12-21 — bento/form: `settings.returnTo`, "Email my response" (owner: bento/form)
+
+- **Format, additive.** `settings.returnTo?: string`, an email address the owner chooses. It travels in every
+  copy (form and collector) like the rest of `settings`; it is not owner-only and not part of `formRev` (the
+  revision covers the questions only). An older build keeps it as an unknown field. parseDoc does not repair it:
+  it is checked at RENDER by `form/src/returnmail.ts` `isReturnAddress` (logic.ts's email check plus a
+  conservative ASCII grammar, at most 254 characters, no `? & # % = , ;`, whitespace, quotes or IP-literal
+  domains); anything else is simply not offered. Every part of the mailto: URL is `encodeURIComponent`'d.
+- **Where it shows.** A form copy's done screen only (first action). The owner's preview shows it disabled; a
+  collector never shows it (the device is shared and its responses leave as a file).
+- **Link length.** `MAILTO_MAX = 6000` characters. The ~2,000 of old Windows hand-offs cannot hold even the
+  smallest sealed code (about 2,200 characters), so that limit would never offer the code at all; 6,000 carries
+  the 1 KiB and 2 KiB buckets. Past it, the link body asks for the downloaded `.bento-response` file, which is
+  saved first. On Windows the limit is `MAILTO_MAX_WINDOWS = 2000`: Chromium (Chrome, Edge) hands no
+  external-protocol URL over 2,048 characters to Windows at all (the click silently opens nothing) and classic
+  Outlook cuts long bodies, so there every response goes the attach-the-file way. Windows is recognised from
+  `navigator.platform`, `userAgentData.platform` or the user agent (`returnmail.ts` `mailtoMax`). Residual risk:
+  another email app that truncates long mailto: URLs silently delivers a code that will not open; the
+  respondent still has Save and Copy.
+- **Import tolerance.** `seal.ts` `readEnvelopes` now reads a code broken by quoted-printable soft breaks
+  (`=` CRLF), `>` quote prefixes, format=flowed spaces and plain hard wraps. It tries at most six joinings per
+  code, longest first, each still strictly decoded and shape-checked; the v1 construction is unchanged.
+## 2026-12-21 — bento/form: a collector's kiosk timings (owner: bento/form)
+
+- **Format, additive.** `settings.kioskIdle` (whole minutes, 0..120, 0 = never, absent = 3) and
+  `settings.kioskReturn` (whole seconds, 0..600, 0 = never, absent = 10). They are not owner-only: they travel in
+  the form copy and the collector, where they are used. Not in `formRev` (settings never were). An older build
+  ignores them and keeps them (unknown fields are preserved).
+- **Repair.** In `parseDoc`, when `settings` is an object: a value that is not a finite number is removed (the
+  default applies); a number is rounded and clamped into bounds. Each repair is reported as `settings.<key>`, and
+  a repaired document reads back with no further repair. Settings that are not an object are left alone.
+- **Behaviour (form/src/kiosk.ts).** The idle limit applies only to an unfinished form on a collector, never
+  while a response is being sealed; expiry drops the answers unsealed and resets the language to the one the
+  collector opened in. The return countdown runs only while the response's phase is `kept`, so "Not saved yet"
+  and a save under way hold the confirmation, and the start screen's Start honours the same `next` rule as
+  "Next person". Nothing in kiosk mode changes how a collector saves or locks.
+## 2026-12-10 — bento/form: a theme is document data outside the revision; one question at a time is a setting
+
+- **Decision.** The `bento/form` document gains two optional fields (additive, format version stays 1):
+  `theme` (`accent` and `background` as `#rrggbb`; `font` one of system, serif, rounded, mono; `corners` one of
+  square, soft, round; `header` one of tint, solid, plain) and `settings.oneAtATime` (boolean). Both travel in the
+  form copy and the collector, because the people answering see them. Neither is in `revisionText`, which covers
+  `pages` only: restyling a form, or changing where it starts, must not mark the responses already collected as
+  answering "an earlier version".
+- **What reaches CSS.** Only what `readTheme()` passes: a colour that matches `/^#[0-9a-f]{6}$/i`, or a word from
+  the module's own lists, which picks a font stack or radius the code holds. On load, a colour that is not
+  `#rrggbb`, a theme that is not an object, and a word that is not a short lower-case word are removed and
+  reported as repairs. A well-formed word this build does not know (a newer build's font, say) and any unknown key
+  are kept as data and shown as the default, the same way an unknown item type is kept and shown as a note: formats
+  are additive (docs/PLATFORM.md), and a stricter reading would lose a newer build's choice on the next save.
+- **Contrast is checked in code (WCAG AA).** Each text colour of the palette in use must reach 4.5:1 on the
+  background and on the cards; an accent must reach 3:1 against both (it marks the chosen option, the progress bar
+  and focus) and carry button text at 4.5:1. A colour that fails is not used, the default is, and the owner's
+  Preview says which. A theme with a dark background is dark for every reader. A light theme gives way to a reader
+  who uses dark mode, keeping its accent lightened toward white until it stands out; that is not a refusal.
+- **One question at a time** is a second presentation of the same form, as the design asked: the owner's setting
+  is only where it starts, and the respondent can switch either way for as long as the page is open (viewer
+  state, never stored). Keys are shortcuts beside native controls: Enter goes on, Shift+Enter is a new line in a
+  paragraph, a letter picks the option it stands beside when the key is not being typed into a field. The
+  validation, the submit and the seal are the ones whole pages use.
+
+## 2026-12-22 — bento/form: answers to questions the form does not have now (owner: bento/form)
+
+- **Decision.** `readResponse` KEEPS an answer whose question is not in the form, where it used to drop it: at most
+  `MAX_ITEMS` of them (and `MAX_RESPONSE_BYTES` in all, also when they come in pieces), each under a safe id and of a bounded known shape, the text beside "Other" only where
+  "Other" was chosen, and never one to a text block. A question can be back a moment later (Undo, a restored
+  version, a recovery snapshot), and the same response again is a duplicate, so a dropped answer was lost for good.
+  Results and the exports read by question, so such an answer shows nowhere until its question is back; the import
+  counts them (`ImportReport.stray`).
+- **The same response again** (same `rid`, `at` and `rev`) adds only the answers the stored copy lacks. It never
+  changes one that is there.
+- **Replace questions** (`mergeDraft`): the owner's choice decides, never a guess from ids, which assistants reuse.
+  "Improve this form": a question or page that keeps its id keeps the fields the prompt's format guide does not
+  describe (`jumps`, `next`, `add*`, `feedback*`) and the translations of unchanged words. "New form": all of that
+  goes, with `endings`, `vars`, `languages` and `tr`. The dialog says which, before anything is replaced.
+- **Present results** never shows a `hidden` field (a link's customer id is for the owner), a signature or a file.
+
+## 2026-12-22 — bento/form: letter keys act only while the question has focus (owner: bento/form)
+
+- **Decision (the repo owner's).** One question at a time, a letter picks its option only when the key press comes
+  from inside the question (WCAG 2.1.4, "active only on focus"). It used to work from the page body, the header,
+  the language picker and the buttons, where a stray key or a spoken word answered for the person.
+- **Where focus lands.** Next and Back put it in the question they show, as before, so from the second question on
+  the letters work with no click. Opening the form, "Start" on a collector and the view switch move no focus into
+  the question: a screen reader starts at the title, the description and the line about who can read the answers,
+  not past them. There, a click anywhere in the question or Tab into it is what turns the letters on.
+- **The hint is true.** The letters are drawn only while they work (`:focus-within`, and not while the text beside
+  "Other" is being typed), at the end of the row, and
+  the shortcuts sheet says when. `aria-keyshortcuts` sits on the options, which are read when focused.
+- **A dropdown has no letter shortcut.** With focus on the list, letters are the browser's own type-to-find.
+
+## 2026-12-24 — kernel: a live show that is cancelled while it starts never starts
+
+`startShow` waited for the relay without a limit, and `endShow` did not cancel it. A presenter who gave up on a relay that
+did not answer had the deck sent to the audience once it did, with nobody presenting.
+
+- **A start waits 45 s at most** (`SHOW_READY_WAIT_MS`), then rejects with `ShowStartError` `no-connection`. A lost connection
+  is tried again after at most 30 s, so a shorter limit could give up without one new attempt; the other 15 s are for that
+  attempt to connect, replay the room and be proven. It can be long because the presenter sees it and can cancel.
+- **"Ready" means the present connection, as far as this copy knows** (`showReady`). `writeReady`, which uploads use, stays true after the first
+  one, so a start made after the connection was lost used to say "live" with nothing sent.
+- **`endShow`, a second start, another transport or another document cancels a start**, at whichever step it is, and it
+  rejects at once (`cancelled`). `showCfg` is set with the first snapshot, not before the wait, so no edit or checkpoint
+  goes out early.
+- **Show frames leave the transport in the order they were asked for, and belong to the show key in force then.** One asked
+  for before the key was replaced or cleared does not leave; a show that was on keeps its key until its `end` is out. `end` does, and only when a `live` went out before it. So a stop
+  can never be followed by its own `live`, nor end the show started after it, and an edit cannot overtake the first
+  snapshot, which would have erased it at the relay.
+- **In slides, other tabs of the deck are told it is shared once the show is live**, not before: a start that fails or is
+  cancelled has to leave them as they were too. This replaces what #1387 did, when that wait had no limit.
+- **No wire change.** The frames of a normal show are the same; slides 1.3.2 was run on both sides.
+
+Guarded by `scripts/test-show-start.ts` and `scripts/test-slides-show-start-browser.mjs`.
+
+## 2026-12-24 — bento/talk: who a chat is shared with is one switch, the same in every tab
+
+Follows "Saving is not sharing" (2026-12-22) through in talk.
+
+- **`collab.on` is the only switch.** Talk kept its own flag beside it, so a second tab ignored the kernel's word that
+  the chat had been shared, stayed off, and saved the file with sharing off: the owner who opened that file was cut off
+  from their own chat with nothing said. Going live now tells the other tabs, they join, and a file saved from any of
+  them is a live one. When the switch is turned off from outside, the tab lets go of the relay.
+- **A file already saved off by that fault opens off**, because its bytes are those of a chat that was stopped. *Start live
+  session* brings its owner back into the same room, with what both sides wrote meanwhile.
+- **The composer says who can see what is written**, while that is not "everyone with a copy": only you, until the chat is
+  first shared; nobody else, when it is not live but has been, or may have been, shared (a file from before `shared` was
+  kept cannot tell, and the words are true of both); waiting in the file, when offline mode is on. It is the message field's description, not a live region.
+- **Inviting is one step: the copy first, then live.** *Save an invite copy…* makes a talk live if it is not, and the menu
+  and the switcher say so beforehand. The copy is written switched on, and only once it is on disk does the talk itself
+  go live. slides, spaces and type go live first and put it back with `settleShare` when no copy is written. Talk does not:
+  while a dialog is up a live talk tells any tab opened then, is saved live by ⌘S, and reaches the relay, and putting it
+  back undid none of that. Cancelled, nothing has happened at all. A view-only copy still needs a live talk first.
+- **Known limit, until the kernel changes it.** A tab takes the word that its chat was shared only when its file says
+  `shared: false`. A file from before that key, or a chat stopped and started again, still leaves other tabs off.

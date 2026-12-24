@@ -1,0 +1,4 @@
+﻿Name,Status,Tags,Due,Estimate,Done,Owner,constructor,__proto__,Related
+Write spec,In progress,"design, urgent","December 1, 2023 → December 5, 2023",3,Yes,Alice,x,y,"Notes (../Notes%20aaaabbbbccccddddeeeeffff00001111.md)"
+Ship it,Done,urgent,"January 15, 2024",5,No,Bob,x,y,
+"No page, yet",Not started,,,,No,Alice,x,"<img src=x onerror=alert(1)>",

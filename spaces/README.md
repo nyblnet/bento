@@ -69,26 +69,48 @@ load contract and format additivity.
 | File | What it owns |
 |---|---|
 | `src/model.ts` | the format, `buildIndex()` (tree, backlinks), id repair |
+| `src/blockrefs.ts` | **block references** — a link (`#p/<page>/<block>`), an embed (`block`) and a backlink that name one block; the `[[Page#^` picker's candidates; Obsidian's `^id` in Markdown. Pure; `src/blockrefsui.ts` draws it (copy, follow and flash, the count badge, grouped backlinks, paste) |
 | `src/mentions.ts` | page **aliases** (the one place a name becomes a page id) and **unlinked mentions** — the matching rule, and everything it refuses to match |
+| `src/atmention.ts` | **@-mentions** of dates, reminders and people as text tokens (`@2026-12-24`, `⏰@2026-12-24 09:00`, `@Ana`) — what counts as one, date parsing in the reader's language, relative labels, Upcoming. Pure |
+| `src/atmentionui.ts` | the `@` picker, the chip (token in the light DOM, label in a shadow root), reminders while the file is open |
 | `src/sanitize.ts` | the inline allowlist — the only thing between a file someone mailed you and script execution |
 | `src/store.ts` | undo, and the **typing run** |
 | `src/journal.ts` | daily notes — the date is `page.journal`, never the title |
 | `src/templates.ts` | page templates — `doc.templates`, a collection and NOT flagged pages, and the one-time `{{date}}` expansion |
 | `src/templateui.ts` | the three surfaces for them: save this page, pick one from the ＋, and the manager |
+| `src/collections.ts` | page types — `doc.types` (a name, a look and an ordered subset of `doc.fields`) and `page.type`; what a typed page's header shows, never dropping a value |
+| `src/collectionsui.ts` | the type chip and "More properties", the Type menu, the Types manager, and every way to make a page of a type |
 | `src/calc.ts` | magic notes — the evaluator behind a line ending in `=`. No eval, ever |
+| `src/mathtex.ts` | maths, pure: the `$…$` rule, the limits, and slides' engine's MathML read back against an allowlist |
+| `src/maths.ts` | maths, DOM: the `math` block, the inline chips (source as light text, formula in a shadow root), ⇧⌘E |
 | `src/render.ts` | model → DOM, shared by the editor, reading view and print |
 | `src/highlight.ts` | the code lexer — text → `{kind, a, b}` ranges, no DOM, no strings |
 | `src/markdown.ts` | markdown → blocks, the folder tree → the page tree, `[[wikilinks]]` → `#p/` links. Pure and DOM-free, so the import is tested in node |
 | `src/editor.ts` | topbar, sidebar, block menu, `[[` picker, ⌘K, ⌘F, archive |
+| `src/commands.ts` | every command the app offers, declared once — label, section, icon, keys, when it is off, what it runs — plus the fuzzy ranking. DOM-free, so the registry is tested in node |
+| `src/palette.ts` | the ⇧⌘P command palette over that registry (also `>` in ⌘K); recently used commands are reader-local |
 | `src/props.ts` | the right-hand properties panel — what a block and a page can be, and the one thing it must not cost: the page's width |
 | `src/collabui.ts` | who else is here — presence in the tree, the people panel, the live control |
 | `src/comments.ts` | review threads — markers in the end margin, the thread popover, the tree badge |
+| `src/nav.ts` | getting around, the pure half: the reader's favorites and Recent (page ids, never in the file), the outline of a page, GitHub heading anchors and the `toc` block's Markdown |
+| `src/navui.ts` | Favorites in the page list, Recent in ⌘K, the outline floating in the margin with its scroll-spy — reader-local storage keyed by `docId`, memory only for a sealed space |
+| `src/toc.ts` | the `toc` block: the page's headings drawn live; it stores only a readable fallback line |
 | `src/sync/session.ts` | the five answers the kernel cannot work out: what "empty" means, where a reader lands, what presence reports |
 | `src/agent.ts` | the agent surface — `validate()`, `outline()`, `stats()`, and the patch verbs behind `window.bento` |
 | `src/assets.ts` | content-addressed images and clips, and the image downscale |
 | `src/assets.ts` | content-addressed images and the downscale |
 | `src/portable.ts` | the two exits: a page out as its own space, another space in under a page |
+| `src/trash.ts` | the Trash — `trashed` on a deleted page, the one answer to "is this page in the Trash", restore / delete forever / empty, and `dropTrash` for every copy handed to somebody else |
+| `src/trashui.ts` | its surfaces: Move to Trash, the sidebar row, the panel, the band on a deleted page, and the struck-through look of a link to one |
+| `src/columns.ts` | blocks side by side — the `columns`/`column` model: every gesture as one pure operation over a page's blocks, widths as per-column weights |
+| `src/columnsui.ts` | the editor's half of columns: the side drop, the gap handle, the keys inside a column |
+| `src/migrate.ts` | an import's whole plan: `notion.ts` (a Notion export → notes and databases), `markdown.ts` (notes → pages), `frontprops.ts` (frontmatter and CSV cells → typed fields). Pure |
+| `src/zipin.ts` | the bounded zip reader a dropped export goes through — count, total, ratio and name checks before a byte is inflated |
 | `src/todeck.ts` | a page out as a **`bento/slides` document** — the mapping, and what it says it dropped. Pure and DOM-free |
+| `src/presentplan.ts` | present a page: which blocks go on which slide — todeck.ts's sectioning rule, called, not copied. Pure and DOM-free |
+| `src/present.ts` | the show: the 16:9 stage, the fit, the keys, the laser, and follow-me (the token in `src/presentmark.ts`) |
+| `src/exporthtml.ts`, `src/exportdocx.ts` | a page out as standalone HTML (no script, pictures inside, anchors between exported pages) and as a Word document (real headings, numbering, footnotes, tables). Pure and DOM-free; `src/exportcommon.ts` holds what they share |
+| `src/exportimage.ts`, `src/exportui.ts` | a block as a PNG or SVG — the renderer's own output, copied with inline computed styles — and the menus and dialog that reach all three exports |
 | `src/about.ts` | updates, language, password, exports |
 | `src/i18n/` | per-locale catalogs; `packed.ts` is generated and is what ships |
 
@@ -112,8 +134,16 @@ becomes a page, folders become the page tree, and `[[wikilinks]]` are resolved
 target outside the import stays as the literal `[[Name]]` rather than silently
 un-linking. The parse (`src/markdown.ts`) is pure and DOM-free; the browser
 half (`editor.ts importFiles`) reads image bytes, runs `sanitizeInline` over
-every block, and commits the whole import in ONE step. Frontmatter is kept
-verbatim in a marked block — the reasoning is in `docs/DECISIONS.md`.
+every block, and commits the whole import in ONE step. Frontmatter keys whose
+type is not in doubt become fields (`src/frontprops.ts`); the rest stays
+verbatim in a marked block — the rules are in `docs/DECISIONS.md` (2026-12-21).
+
+A **Notion export** (a `.zip` or its folder) goes through `src/notion.ts`
+first, which rewrites it into what the markdown importer already reads: ids off
+the names, a page and its folder as one folder note, relative links as
+wikilinks on the new paths, each database CSV as a page with a page per row.
+`src/migrate.ts` composes the three readers into one pure plan; `src/zipin.ts`
+is the bounded zip reader and `src/importui.ts` the report.
 
 An image referenced by a relative path is resolved against the files that were
 actually selected; when it is not there, the block becomes text quoting the
@@ -212,8 +242,10 @@ pages are one document rather than one file each.
   survives DOMParser → splice → `outerHTML`. Gated by
   `node scripts/shell-gate.mjs spaces/dist-single/Bento_Spaces.bento.html`, the
   same check the release runs before signing.
-- **No network to open, edit, read or save.** Updates are the only fetch, and
-  they are opt-out.
+- **No network needed to open, edit, read or save.** Two things use it when it is
+  there: the update check, which is opt-out, and the live session, which a
+  space joins only after someone shares it. (A space saved before 2026-12 joins
+  whenever it is opened; *Stop sharing*, then saving, keeps that file off.)
 - **Autosave + recovery** in a per-app IndexedDB database (`bento-spaces-…`);
   encrypted spaces are never snapshotted to disk in plaintext.
 - **Signed self-update** against `releases/spaces/manifest.json`, with this

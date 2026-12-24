@@ -787,6 +787,10 @@ export const pt: Catalog = {
   "…": "…",
   "⌃⇧↑ / ⌃⇧↓": "⌃⇧↑ / ⌃⇧↓",
   "○ Not live — turns on when you share": "○ Não está ao vivo — ativa quando você compartilha",
+  "Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.": "Enviar este arquivo como está não conecta ninguém. Para trabalhar em conjunto, envie uma cópia em “{invite}”.",
+  "Access reset — copies you sent before can no longer join": "Acesso redefinido — as cópias que você enviou antes não podem mais entrar",
+  "Turn on the live session for this file. A plain copy you saved before does not connect; send a new one.": "Ative a sessão ao vivo para este arquivo. Uma cópia simples salva antes não se conecta; envie uma nova.",
+  "Save this file too, so it is live the next time you open it.": "Salve também este arquivo para que ele esteja ao vivo na próxima vez que você o abrir.",
   "● Connecting…": "● Conectando…",
   "● Live — {n} connected": "● Ao vivo — {n} conectados",
   // compare with a file — the redline against another document (compare.ts)

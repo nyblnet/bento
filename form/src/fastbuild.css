@@ -1,0 +1,94 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/form — building fast: the "/" type menu, several items picked in the
+   outline and their bulk bar, the context menu, and the note an action leaves.
+   Colours only from styles.css's variables; logical properties throughout. */
+
+/* ————— the "/" type menu: a filter field over a list of types ————— */
+.fmq {
+  position: fixed; z-index: 70; display: flex; flex-direction: column;
+  max-height: min(360px, calc(100dvh - 24px));
+  padding: 6px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  box-shadow: 0 12px 32px rgb(20 30 45 / 0.18);
+}
+.fmq-filter {
+  flex: none; width: 100%; min-height: 34px; padding: 6px 10px; margin-bottom: 4px;
+  border: 1px solid var(--field-line); border-radius: 7px; background: var(--field); color: var(--ink); font: inherit; font-size: 13.5px;
+}
+.fmq-filter:focus { outline: 2px solid var(--accent-ink); outline-offset: -1px; }
+.fmq-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; }
+.fmq-opt {
+  display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 6px 9px;
+  border-radius: 7px; font-size: 13.5px; color: var(--ink-2); cursor: pointer;
+}
+.fmq-opt svg { flex: none; color: var(--muted); }
+.fmq-opt.on { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--ink); }
+.fmq-opt.on svg { color: var(--accent-ink); }
+.fmq-none { margin: 0; padding: 10px; font-size: 13px; color: var(--muted); }
+.fmq-none[hidden] { display: none; }
+
+/* ————— the context menu: a kernel menu hung at a point ————— */
+.fmb-ctx { position: fixed; z-index: 70; width: 0; height: 0; }
+.fmb-ctx > .bkm-menu { top: 0; }
+.fmb-ctx-trigger {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip-path: inset(50%); border: 0; white-space: nowrap;
+}
+
+/* ————— several picked in the outline ————— */
+.fmb-row.fmb-row-multi { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--ink); }
+.fmb-row.fmb-row-multi.on { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.fmb-row.fmb-row-multi .fmb-row-icon { color: var(--accent-ink); }
+/* not by colour alone: a bar on the start edge marks every picked row */
+.fmb-row.fmb-row-multi { box-shadow: inset 3px 0 0 var(--accent); }
+:root[dir="rtl"] .fmb-row.fmb-row-multi { box-shadow: inset -3px 0 0 var(--accent); }
+.fmb-card.fmb-card-multi:not(.on) { border-color: var(--accent); border-inline-start-width: 4px; }
+
+.fmb-bulk {
+  position: sticky; top: 0; z-index: 2;
+  margin: 0 10px 8px; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  background: var(--surface); box-shadow: var(--paper-shadow);
+}
+.fmb-bulk-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.fmb-bulk-count { flex: 1; font-size: 12.5px; font-weight: 650; color: var(--ink); }
+.fmb-bulk-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.fmb-bulk-acts .bkm { display: inline-flex; }
+.fmb-bulk .fmb-bulk-btn {
+  min-height: 30px; padding: 4px 10px; border-radius: 7px; font-size: 12.5px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); cursor: pointer;
+}
+.fmb-bulk .fmb-bulk-btn:hover:not(:disabled) { background: var(--chrome-2); color: var(--ink); }
+.fmb-bulk .fmb-bulk-btn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.fmb-bulk .fmb-bulk-btn.fm-danger { color: var(--danger); }
+.fmb-bulk .fmb-bulk-btn:disabled { opacity: 0.45; cursor: default; }
+
+/* ————— what an action did ————— */
+.fmb-toast {
+  position: absolute; inset-block-end: 18px; inset-inline-start: 50%; z-index: 40;
+  translate: -50% 8px; max-width: min(440px, calc(100% - 32px));
+  padding: 9px 16px; border-radius: 10px; font-size: 13px; line-height: 1.4;
+  background: var(--tip-bg, var(--ink)); color: var(--tip-ink, var(--surface));
+  box-shadow: 0 8px 24px rgb(20 30 45 / 0.2);
+  opacity: 0; pointer-events: none; transition: opacity 0.16s ease, translate 0.16s ease;
+}
+:root[dir="rtl"] .fmb-toast { translate: 50% 8px; }
+.fmb-toast.on { opacity: 1; translate: -50% 0; }
+:root[dir="rtl"] .fmb-toast.on { translate: 50% 0; }
+.fmb-toast:empty { display: none; }
+
+/* ————— touch ————— */
+@media (pointer: coarse), (max-width: 700px) {
+  .fmq-opt, .fmq-filter { min-height: 44px; }
+  .fmb-ctx .bkm-item { min-height: 44px; }
+  .fmb-bulk .fmb-bulk-btn { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fmb-toast { transition: none; }
+}
+@media (forced-colors: active) {
+  .fmq-opt.on { outline: 2px solid Highlight; }
+  .fmb-row.fmb-row-multi { outline: 1px dashed Highlight; }
+}

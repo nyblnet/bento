@@ -361,9 +361,10 @@ scripts/test-sync.ts        property-based convergence rig (SEEDS/STEPS/
 
 Same-machine tabs sync automatically (BroadcastChannel keyed by docId).
 Online: credentials `doc.collab {room, key}` are minted at document
-CREATION (random room id) and stay dormant until Share flips `on` — so any
-copy sent BEFORE sharing started can still join, and "Rotate keys" revokes
-every previously sent copy. Saves stamp the CRDT state (`doc.collab.sync`),
+CREATION (random room id), switched off until somebody shares the document. A
+copy saved after that joins when it is opened; one saved before does not
+(files from before 2026-12 were switched on from the start, and still join).
+"Rotate keys" revokes every previously sent copy. Saves stamp the CRDT state (`doc.collab.sync`),
 which is what lets a copy edited offline rejoin later and merge two-way:
 its registers defend its edits, the room's replay fills in what it missed.
 "Duplicate as new deck" re-mints identity for genuinely new documents.

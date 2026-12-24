@@ -84,6 +84,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-slides-multiselect.ts
 
+    - name: sections — a move says which section each slide joins
+      # Slide.section names the parent that starts a section (the slide
+      # sorter, the sidebar headers). A label leaving with its first slide
+      # goes to the next one, a drop under a header joins it, whole sections
+      # land on a boundary, 200 random moves keep units contiguous, and the
+      # key is in modelkeys, the schema, untrusted.ts and live sync.
+      shell: bento-step {0}
+      run: node scripts/test-slides-sections.ts
+
     - name: presence toasts — said once per real arrival and departure
       # A hidden tab's heartbeat arrives once a minute, the room drops the
       # peer and the next beat brings them back: "left" / "joined" every
@@ -91,6 +100,14 @@ runs:
       # keep that silent; this rig runs them on a manual clock.
       shell: bento-step {0}
       run: node scripts/test-slides-presence-toasts.ts
+
+    - name: slide status and assignee — gate, audience, one undo step, two copies
+      # Slide.status is a WORD at the gate (a newer build's value survives
+      # paste and restore), status and owner never reach an audience, a
+      # multi-slide change is one undo step, and two copies converge with no
+      # derived op (nothing writes a status on its own).
+      shell: bento-step {0}
+      run: node scripts/test-slides-status.ts
 
     - name: Media autoplay rig
       # An author set a clip's Autoplay to Off and it played anyway, every
@@ -244,6 +261,18 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-theme.ts
 
+    - name: Insert diagram generator rig
+      # slides/src/diagrams.ts, DOM-free: all nine kinds at every count are one
+      # dg- group of ordinary shapes, text and connectors inside their box;
+      # ids hold across a count or kind change (so a duplicated slide morphs);
+      # every colour is its palette ref's literal and labels read at 3:1;
+      # derive after an insert is a fixed point; the paste gate keeps every
+      # member; labels are escaped; one undo step; read-only is inert.
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-slides-diagrams.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-diagrams.mjs"
+        node "$RUNNER_TEMP/test-slides-diagrams.mjs"
+
     - name: Built-in layout geometry rig
       # The built-ins are drawn against 1600x900 while the model default is
       # 1280x720, so they used to hang 200px off the right edge of a default
@@ -251,6 +280,30 @@ runs:
       # is the regression.
       shell: bento-step {0}
       run: node scripts/test-layouts.ts
+
+    - name: Theme gallery restyle rig
+      # slides/src/themes.ts, DOM-free: twelve legible themes (backdrops on
+      # every stop, glow and pattern composited); built-in layouts
+      # carry a theme ref on every colour and keep their literals; a deck from
+      # the old layouts restyles completely while the author's own colours,
+      # faces and words stay; text that read well still reads; twice is once,
+      # A → B → A is A, derive after it is a fixed point; one undo step, and a
+      # read-only store is inert. Backdrops: bound, follow a palette edit,
+      # replaced or removed by a swap, carried by dressed layouts, refitted to
+      # a new page size, kept by the paste sanitiser, converge between two
+      # collaborators.
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-slides-themes.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-themes.mjs"
+        node "$RUNNER_TEMP/test-slides-themes.mjs"
+
+    - name: Theme gallery restyle rig, every pair of themes
+      # the same rig with A → B → A tried on every pair of the twelve themes and
+      # every starter slide's tile in every theme (the step above samples both)
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-slides-themes.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-themes-every.mjs"
+        node "$RUNNER_TEMP/test-slides-themes-every.mjs" --every
 
     - name: slides asset-pruning rig
       # doc.assets was append-only: delete every slide, save, and the "empty"
@@ -276,6 +329,14 @@ runs:
       # truncated or foreign bytes read as nothing, never a throw.
       shell: bento-step {0}
       run: node scripts/test-slides-font-weight.ts
+
+    - name: Replace fonts rig
+      # File ▸ Replace fonts… (fontswap.ts): every font site found, grouped by
+      # first family; the swap keeps a fallback, holds the stack gate, keeps
+      # token bindings and inheriting boxes, gives copies no override, never
+      # chains, is idempotent, settles derive in one pass and converges peers.
+      shell: bento-step {0}
+      run: node scripts/test-slides-fontswap.ts
 
     - name: Slides code colours rig
       # theme.codePalette's editor: one row per token scope from one list
@@ -326,6 +387,17 @@ runs:
       # routes the argument. Bare {{date}} stays viewer-locale (#381).
       shell: bento-step {0}
       run: node scripts/test-slides-fields.ts
+
+    - name: Find and replace rig
+      # slides/src/findreplace.ts, DOM-free: literal, case, whole-word and
+      # regex queries; rich text read as a person sees it (across inline
+      # tags, never across a line); field tokens and formulas never found;
+      # an escaped replacement that keeps the first character's formatting;
+      # deck order through text, cells, code, charts, notes and comments
+      # (found, never replaced); Replace all agrees with components after
+      # derive; a stale hit is refused.
+      shell: bento-step {0}
+      run: node scripts/test-slides-find.ts
 
     - name: Typed bullets become lists rig
       # editor/bullets.ts bulletsToLists: glyph lines become real <ul><li>
@@ -421,6 +493,20 @@ runs:
         slides/node_modules/.bin/esbuild scripts/test-slides-agent-decks.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-agent-decks.mjs"
         node "$RUNNER_TEMP/test-slides-agent-decks.mjs"
 
+    - name: Deck templates rig
+      # slides/src/decktemplates.ts ("New from template…"): every template
+      # builds at 16:9 and 4:3 into a document the gate keeps whole, with no
+      # validate() finding, a palette fixed point, fresh ids, tpl-* layouts
+      # and built-in fonts only; accessible as shipped (chart alt, a title on
+      # every slide, WCAG contrast composited, layer order = reading order);
+      # the gallery never writes innerHTML and
+      # applies through the gate with the live deck. A bundle that cannot
+      # resolve the module it tests is a red row, not a bare crash.
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-slides-templates.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-templates.mjs" || { echo "  FAIL  the rig bundles: slides/src/decktemplates.ts and everything it tests resolve"; exit 1; }
+        node "$RUNNER_TEMP/test-slides-templates.mjs"
+
     - name: Compact layouts and roles rig
       # A compact slide names a layout and its elements carry roles: the
       # layout's frames through model.ts applyLayout (the editor's own
@@ -429,6 +515,28 @@ runs:
       # AGENTS.md's layout table is checked against the code.
       shell: bento-step {0}
       run: node scripts/test-slides-compact-layouts.ts
+
+    - name: Slides from outline rig
+      # Markdown or a PowerPoint outline → slides on the built-in layouts
+      # (compact.ts layout + role, ids kept so they morph): the grammar,
+      # deterministic output, nothing dropped by the gate, markup escaped,
+      # and the fit — shrink to a floor, then split a body onto
+      # continuation slides with the same title and ids (outline.ts). Rich
+      # blocks: fences become Code, $$ maths, pipe tables Tables, embedded
+      # pictures Images (linked ones only a notes line, never fetched), one
+      # per slide with fixed ol-* ids beside or below the text; fitRich.
+      shell: bento-step {0}
+      run: node scripts/test-slides-outline.ts
+
+    - name: Suggest layouts rig
+      # suggest.ts reads a slide's content (roles, then stat / quote / caption /
+      # title heuristics) and proposes arrangements of the slide's OWN elements:
+      # each kind gets its arrangement first, and every candidate keeps ids,
+      # order, content and background, writes only geometry and slot type,
+      # stays inside the slide without overlap or overflow, leaves pinned
+      # elements alone, moves groups and frames as one, and is deterministic.
+      shell: bento-step {0}
+      run: node scripts/test-slides-suggest.ts
 
     - name: Gate parity rig (the load-report collector changes no decision)
       # main's untrusted.ts frozen from git at rig time and bundled beside
@@ -507,6 +615,14 @@ runs:
       # fit:'fill'. Also holds the set-aside parts of #372 out of the tree.
       shell: bento-step {0}
       run: node scripts/test-slides-aspect-lock.ts
+
+    - name: Keys typed in a dialog stay in the dialog rig
+      # keyowner.ts MODAL covers the kernel dialog's overlay class (read from
+      # kernel/src/ui/dialog.ts) and every overlay the editor mounts; every
+      # keyboard guard (commands, typing into a text box, the hand-coded
+      # Delete / arrows / copy / Esc, Space-to-pan) asks modalOpen().
+      shell: bento-step {0}
+      run: node scripts/test-slides-dialog-keys.ts
 
     - name: Web links and bullets rig
       # A link is one thing in four places — isWebUrl — and every surface
@@ -672,6 +788,16 @@ runs:
         slides/node_modules/.bin/esbuild scripts/test-slides-contrast.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/test-slides-contrast.mjs"
         node "$RUNNER_TEMP/test-slides-contrast.mjs"
 
+    - name: Check accessibility rig
+      # slides/src/a11y.ts, DOM-free: the deck checker's rules (alt with ""
+      # as reviewed-decorative, contrast with WCAG's large-text rule, titles
+      # and duplicates, small text, empty boxes, colour-only charts, motion,
+      # autoplay) and the reading order by XY-cut, whose fix never changes
+      # what the slide draws or how it plays; alt "" survives the gate, the
+      # compact form and sync.
+      shell: bento-step {0}
+      run: node scripts/test-slides-a11y.ts
+
     - name: Hint key chips rig
       # A tooltip's trailing (…) becomes key chips only when it is keys,
       # a lone key like the speaker view's (L) included.
@@ -780,6 +906,14 @@ runs:
       # another tree's engine.
       shell: bento-step {0}
       run: node scripts/test-slides-textfield.ts
+    - name: Shrink text on overflow (autofit)
+      # The fitted size is written into fontSize, only inside a LOCAL step (one
+      # undo restores text and size), never on open, Replace from JSON,
+      # read-only, undo/redo or a remote op; two peers never trade fits; the
+      # floor, base adoption, the paste gate and schema keys; renderers never
+      # read the flag. Real Store and sync engine, fake measurer.
+      shell: bento-step {0}
+      run: node scripts/test-slides-autofit.ts
     - name: Editing a saved file outside Bento (scripts/bento-edit.ts)
       # the tool writes the edited document and its live-sync state together;
       # rows open, reload and merge the result with live peers in every order,
@@ -793,3 +927,12 @@ runs:
       # the other copies on another tree's engine.
       shell: bento-step {0}
       run: node scripts/test-slides-undo.ts
+    - name: Icon library rig
+      # The vendored Lucide subset is current against the pinned lucide-static
+      # and its ISC/Feather notices ship; every icon is a compound path the
+      # gate accepts; an inserted icon is centred, accent-1 by reference,
+      # round-capped; the gate, model keys and schema keep strokeCap and
+      # strokeJoin; search folds accents and reaches translated category
+      # names; the library stays inside its LZMA size budget.
+      shell: bento-step {0}
+      run: node scripts/test-slides-iconlib.ts

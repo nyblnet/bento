@@ -1,0 +1,146 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+
+   THE COMMAND PALETTE (palette.ts) — slides' ⌘K palette (slides styles.css
+   `.ed-cmdk`), on the kernel dialog: a 560px card high on the screen, a 15px
+   input across its top over a hairline, 13px rows with 7px corners, the
+   chosen row on --chrome-2, shortcut chips at the row's end. Its own file so
+   the parallel branches editing styles.css never meet it. Tokens only — the
+   dark theme is the same rules over the dark token values.
+
+   Selectors carry `.bkd-*` where they override the kernel dialog sheet. */
+
+.bkd-card.sp-dlg.sp-pal-card {
+  width: min(560px, calc(100vw - 24px));
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+}
+.bkd-overlay.sp-pal-overlay { padding-top: 14vh; }
+.sp-pal { display: flex; flex-direction: column; min-height: 0; }
+.sp-pal-head { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+/* a second step's command, before the query: a quiet chip, slides' tag shape */
+.sp-pal-step {
+  flex: none;
+  margin-inline-start: 12px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+  background: var(--chrome-2);
+  white-space: nowrap;
+}
+.sp-pal-input {
+  font: 15px system-ui, sans-serif;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--ink);
+  outline: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: auto;
+  box-sizing: border-box;
+}
+.sp-pal-input::placeholder { color: var(--muted); }
+.sp-pal-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  max-height: min(50vh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sp-pal-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.sp-pal-row.sp-sel { background: var(--chrome-2); }
+.sp-pal-ico { flex: none; display: flex; color: var(--muted); }
+.sp-pal-ico svg { width: 16px; height: 16px; }
+.sp-pal-txt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-pal-sec { color: var(--muted); }
+.sp-pal-name { color: var(--ink); }
+/* what matched: the letters you typed, in the accent's ink */
+.sp-pal-hit { background: transparent; color: var(--accent-ink); font-weight: 650; }
+.sp-pal-kbd {
+  flex: none;
+  font: 11px system-ui, sans-serif;
+  padding: 1px 6px;
+  min-width: 18px;
+  text-align: center;
+  color: var(--muted);
+  background: var(--chrome);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.sp-pal-why, .sp-pal-detail {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* OFF, not gone: dimmed, with the reason where the shortcut would be */
+.sp-pal-row.sp-pal-off { cursor: default; }
+.sp-pal-row.sp-pal-off .sp-pal-txt, .sp-pal-row.sp-pal-off .sp-pal-ico { opacity: .5; }
+.sp-pal-cap {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 6px 10px 4px;
+}
+.sp-pal-rule { height: 1px; background: var(--line); margin: 4px 2px; }
+.sp-pal-empty { color: var(--muted); padding: 10px; font-size: 13px; }
+.sp-pal-foot {
+  display: flex;
+  gap: 16px;
+  padding: 7px 14px;
+  border-top: 1px solid var(--line);
+  font-size: 11.5px;
+  color: var(--muted);
+  background: var(--chrome);
+}
+.sp-pal-foot kbd {
+  font: 11px system-ui, sans-serif;
+  padding: 0 5px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+/* A PHONE: the card is the column, a row is a 44px target under a finger, and
+   neither shortcuts nor the key legend mean anything without a keyboard. */
+@media (max-width: 700px) {
+  .bkd-overlay.sp-pal-overlay { padding: 10px; padding-top: 8vh; }
+  .bkd-card.sp-dlg.sp-pal-card { width: 100%; }
+  .sp-pal-row { min-height: var(--tap, 44px); }
+  .sp-pal-kbd, .sp-pal-foot { display: none; }
+  .sp-pal-list { max-height: 60vh; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sp-pal-card { animation: sp-pal-in 120ms ease-out; transform-origin: top center; }
+}
+@keyframes sp-pal-in { from { opacity: 0; transform: translateY(-4px) scale(.985); } to { opacity: 1; transform: none; } }
+
+/* the shortcut sheet's way to the rest (editor.ts openHelp) */
+.sp-keys .sp-keys-all { margin-top: 14px; align-self: flex-start; display: inline-flex; align-items: center; gap: 12px; }
+.sp-keys .sp-keys-all .sp-mkbd { padding-inline-start: 0; }

@@ -1,0 +1,118 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+
+   "New from template…" (templategallery.ts). Its own file, imported by the
+   module, so the gallery's rules sit beside its code. Chrome tokens only
+   (styles.css defines and themes them); logical properties only, so the
+   dialog mirrors in right-to-left languages. */
+
+.bkd-card.ed-tplgal {
+  width: 880px;
+  max-width: min(880px, 100%);
+}
+
+.ed-tplgal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  /* the body scrolls, the actions row stays in reach (a short window, a
+     phone's bottom sheet); the padding keeps the chosen card's ring inside
+     the scroll box, which clips both axes (hard-won detail 10) */
+  min-height: 0;
+  overflow-y: auto;
+  padding: 3px;
+  margin: -3px;
+}
+
+.ed-tplgal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.ed-tplgal-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.ed-tplgal-card:hover { border-color: var(--muted); }
+.ed-tplgal-card[aria-selected="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.ed-tplgal-card:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+
+.ed-tplgal-cover {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  margin-block-end: 6px;
+  pointer-events: none;
+  /* the slide is drawn left-to-right whatever the chrome's direction, so the
+     scaled surface below keeps its origin at the box's start */
+  direction: ltr;
+}
+.ed-tplgal-cover > .bento-thumb-surface {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.ed-tplgal-name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ed-tplgal-meta {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.ed-tplgal-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-block: 2px 8px;
+  min-height: 84px;
+}
+.ed-tplgal-strip:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+.ed-tplgal-slide {
+  flex: 0 0 132px;
+}
+
+.ed-tplgal .ed-hint { margin: 0; }
+
+@media (max-width: 700px) {
+  .bkd-card.ed-tplgal { width: 100%; }
+  .ed-tplgal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ed-tplgal-slide { flex-basis: 108px; }
+}
+
+/* the layout picker's footer: a whole starter deck at this gap */
+.ed-layoutpick-more {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-block-start: 12px;
+  border-color: var(--line);
+}
+.ed-layoutpick-more:hover { border-color: var(--accent); }
+
+.ed-tplgal .bkd-actions .ed-btn:not(.ed-btn-primary) { border-color: var(--line); }

@@ -72,7 +72,14 @@ ok(/overlayOff\.push\([\s\S]*removeEventListener\('pointerdown', away, true\)/.t
 const handMenus = files.filter((f) => f !== 'menus.ts').filter((f) => /setAttribute\('role', 'menu'\)/.test(read(f)))
 ok(handMenus.length === 0, `no file hand-builds a role=menu popup any more (found in: ${handMenus.join(', ') || 'none'})`)
 const onKey = editor.slice(editor.indexOf('  private onKey(e: KeyboardEvent): void {'))
-const guardAt = onKey.indexOf(`if (document.querySelector('[aria-modal="true"]')) return`)
+// The question is asked by modal.ts: of the app root itself, then of every other
+// body-level layer, which is where createDialog puts a modal (dialog.ts).
+const guardAt = onKey.indexOf(`if (modalOpen(this.root)) return`)
+const modalSrc = read('modal.ts')
+ok(/const MODAL = '\[aria-modal="true"\]'/.test(modalSrc) && /app\.matches\(MODAL\)/.test(modalSrc)
+  && /for \(const layer of document\.body\.children\)/.test(modalSrc) && /layer\.matches\(MODAL\) \|\| layer\.querySelector\(MODAL\)/.test(modalSrc)
+  && /document\.body\.append(Child)?\(/.test(readFileSync(join(SRC, '../../kernel/src/ui/dialog.ts'), 'utf8')),
+  'the modal test looks for aria-modal in every body-level layer, where the kernel dialog mounts')
 const firstShortcut = onKey.indexOf("e.key.toLowerCase() === 'k'")
 ok(guardAt > 0 && guardAt < firstShortcut,
   'the editor\'s keymap stands down under a modal BEFORE any global shortcut is read')
@@ -171,9 +178,27 @@ const EQUIV: Record<string, string | null> = {
   'Version history…': 'Version history…', 'Copy document JSON': 'Copy document JSON',
   'Copy compact JSON (for agents)': null, 'Replace from JSON…': 'Replace from JSON…', 'Start from scratch…': null,
   // slides' way in from another format, in the slot spaces gives its own
-  'Import PowerPoint…': 'Import Markdown…',
+  'Import PowerPoint…': 'Import…',
   // the converter's other direction; spaces has no PowerPoint form to export
   'Export for PowerPoint…': null,
+  // slides' print of every click step (#1133); a space has no click steps,
+  // so there is nothing for it to print step by step
+  'Print with click steps…': null,
+  // slides' File menu since #1387, one reason each.
+  // KNOWN GAP: spaces has page templates (Templates…, on the page list and in
+  // the palette) but no gallery of ready-made spaces to start from
+  'New from template…': null,
+  // slides only: it turns headings into slides. In a space the outline IS the
+  // pages; pasted or imported Markdown becomes blocks and pages (Import…)
+  'Slides from outline…': null,
+  // in spaces, but not in this menu: a space's look is the design panel's
+  'Themes…': null,
+  // KNOWN GAP: spaces has no accessibility checker (missing alt text, heading
+  // order, contrast), and its documents would need one just as much
+  'Check accessibility': null,
+  // slides only: a deck sets a font per element, so swapping one is a sweep.
+  // A space sets its fonts once, in the design panel
+  'Replace fonts…': null,
 }
 const unmapped = slidesSave.filter((l) => !(l in EQUIV))
 ok(slidesSave.length >= 9 && unmapped.length === 0, `every row of slides' Save menu has an entry in the equivalence table (${slidesSave.length} rows; new: ${unmapped.join(', ') || 'none'})`)
@@ -184,7 +209,7 @@ ok(slidesSave.length >= 9 && unmapped.length === 0, `every row of slides' Save m
 // exports. Spaces still has one menu, with Encrypt after its exports and
 // Import last, where slides had both before. Everything else keeps slides'
 // order. If spaces gains a File menu, take these out again.
-const PARTED = new Set(['Encrypt with password…', 'Import Markdown…'])
+const PARTED = new Set(['Encrypt with password…', 'Import…'])
 ok([...PARTED].every((l) => SAVE_ORDER.includes(l) && Object.values(EQUIV).includes(l)), `the two commands exempt from slides' order are still real commands on both sides (${[...PARTED].join(', ')})`)
 const wantOrder = slidesSave.map((l) => EQUIV[l]).filter((x): x is string => !!x && !PARTED.has(x))
 const got = wantOrder.map((l) => SAVE_ORDER.indexOf(l))
@@ -215,7 +240,10 @@ ok(LISTED.length >= 15 && LISTED.includes('p') && !LISTED.includes('prop'), `the
 // slides' width at 1440 — measured, it went compact. What the group should
 // show on THIS build: a Code menu once maths joins it.
 const has = (t: string) => LISTED.includes(t)
-const WANT_GROUP = ['Text ▾', 'Image ▾', 'Table', 'View ▾', has('math') ? 'Code ▾' : 'Code', 'Comment']
+// The diagram block is one more kind, between View and Code (inserts.ts) — a
+// family with one member, so a plain button. Measured with it: the bar is
+// still full (not compact) at 1440.
+const WANT_GROUP = ['Text ▾', 'Image ▾', 'Table', 'View ▾', ...(has('diagram') ? ['Diagram'] : []), has('math') ? 'Code ▾' : 'Code', 'Comment']
 // slides' numbers for its insert buttons and their group, read from its stylesheet
 const SLIDES_INS = {
   groupGap: decl(block('.ed-group'), 'gap'),
@@ -529,7 +557,10 @@ async function browser(chrome: string, html: string): Promise<void> {
       await key('Escape', 0, 'Escape')
     }
     ok(menuOff.length === 0 && barCaps.length === WANT_GROUP.filter((g) => g.endsWith('▾')).length, `Text ▾, Image ▾ and View ▾ are slides' Shape menu: ${SLIDES_MENU.pad} inside, ≥ ${SLIDES_INS.menuMin} wide, 30px rows at ${SLIDES_INS.font}, inside the window (${menuOff.join('; ') || barCaps.join(', ')})`)
-    ok(JSON.stringify(famRows.Text) === JSON.stringify(['Text', 'Heading 1', 'Heading 2', 'Heading 3', 'Quote', 'Callout', 'Toggle', 'Bulleted list', 'Numbered list', 'To-do', 'Divider']) &&
+    ok(JSON.stringify(famRows.Text) === JSON.stringify(['Text', 'Heading 1', 'Heading 2', 'Heading 3', 'Quote', 'Callout', 'Toggle',
+      'Toggle heading 1', 'Toggle heading 2', 'Toggle heading 3', 'Bulleted list', 'Numbered list', 'To-do', 'Divider', 'Table of contents',
+      // blocks side by side, behind a rule (inserts.ts): a layout, not a kind of text
+      ...(has('columns') ? ['2 columns', '3 columns', '4 columns'] : [])]) &&
       JSON.stringify(famRows.Image) === JSON.stringify(['Image', 'Video', 'Audio', 'Link card', 'Link to page', ...(has('embed') ? ['Embed a page'] : [])]) &&
       JSON.stringify(famRows.View?.slice(0, 4)) === JSON.stringify(['Board', 'List', 'Table view', 'Gallery']) && famRows.View?.at(-1) === 'Canvas',
       `the families hold the approved members, in order (Text: ${famRows.Text?.join(', ')} | Image: ${famRows.Image?.join(', ')} | View: ${famRows.View?.join(', ')})`)
@@ -572,20 +603,27 @@ async function browser(chrome: string, html: string): Promise<void> {
       // a page card asks which page first: take the first one offered
       if (k === 'pagelink' || k === 'embed') await tap(`[...document.querySelectorAll('[aria-modal="true"] .sp-result')][0]`)
       await sleep(150)
-      const after = await js<any>(`(() => { const bs = ${pageBlocks}; const ae = document.activeElement?.closest?.('[data-block-id]')?.dataset.blockId; return { ids: bs.map(b => b.id), types: bs.map(b => b.type), layout: bs.map(b => b.layout ?? null), kind: bs.map(b => b.kind ?? null), ae } })()`)
+      const after = await js<any>(`(() => { const bs = ${pageBlocks}; const ae = document.activeElement?.closest?.('[data-block-id]')?.dataset.blockId; return { ids: bs.map(b => b.id), types: bs.map(b => b.type), layout: bs.map(b => b.layout ?? null), kind: bs.map(b => b.kind ?? null), fold: bs.map(b => b.toggle === true && b.open === true), ae } })()`)
       const fresh = after.ids.filter((i: string) => !before.includes(i))
       const at = after.ids.indexOf(fresh[0])
       const type = after.types[at]
       const wantType = k.split(':')[0]
       const variant = k.split(':')[1]
-      const variantOk = !variant || (wantType === 'view' ? (variant === 'board' ? after.layout[at] === null : after.layout[at] === variant) : after.kind[at] === variant)
+      // A LAYOUT IS SEVERAL BLOCKS (columns.ts): the layout, then each column
+      // with a first line in it — `columns:3` is the layout and three of each
+      const cols = wantType === 'columns'
+      const madeCols = after.types.filter((t: string, i: number) => t === 'column' && fresh.includes(after.ids[i])).length
+      const variantOk = !variant || (cols ? madeCols === Number(variant)
+        : wantType === 'view' ? (variant === 'board' ? after.layout[at] === null : after.layout[at] === variant)
+        // a toggle heading's variant is its `toggle` flag, and it is born open
+        : variant === 'toggle' ? after.fold[at] === true : after.kind[at] === variant)
       const focusOk = !TEXTUAL.has(type) || after.ae === fresh[0]
       // Escape whatever it opened (the link card), then one undo
       await key('Escape', 0, 'Escape')
       await js(`document.querySelector('.sp-main').focus?.(); 1`)
       await tap(`document.querySelector('.sp-bar button[aria-label^="Undo"]')`)
       const undone = await js<any[]>(`${pageBlocks}.map(b => b.id)`)
-      const good = fresh.length === 1 && after.ids[at - 1] === firstP && type === wantType && variantOk && focusOk && JSON.stringify(undone) === JSON.stringify(before)
+      const good = fresh.length === (cols ? 1 + 2 * Number(variant) : 1) && after.ids[at - 1] === firstP && type === wantType && variantOk && focusOk && JSON.stringify(undone) === JSON.stringify(before)
       if (!good) placed.push(`${k}: ${JSON.stringify({ fresh: fresh.length, prev: after.ids[at - 1] === firstP, type, variantOk, focusOk, undone: JSON.stringify(undone) === JSON.stringify(before) })}`)
     }
     ok(placed.length === 0 && barSeq.length >= 20, `each of the ${barSeq.length} bar inserts lands right after the caret's block, is the member it names, takes the caret where it can, and one undo removes it (${placed.join('; ') || 'all'})`)
@@ -602,8 +640,10 @@ async function browser(chrome: string, html: string): Promise<void> {
     const np = await js<any>(`(() => { const m = ${OPEN}; if (!m) return null; return [...m.querySelectorAll('.bkm-item')].map(r => r.querySelector('.bkm-text').textContent + ' ' + (r.querySelector('.sp-mkbd')?.textContent ?? '')) })()`)
     await key('Escape', 0, 'Escape')
     const plusTip = await js<string>(`document.querySelector('.sp-side .sp-newpage').getAttribute('aria-label')`)
-    // (a build with templates adds Templates… after these three)
-    ok(JSON.stringify(np?.slice(0, 3)) === JSON.stringify(['New page ⌥⌘N', "Today's journal ⇧⌘J", 'New issue ⇧⌘I']) && (np?.slice(3) ?? []).every((r: string) => /^Templates/.test(r)) && /^New page/.test(plusTip),
+    // (a build with templates adds Templates… after these three, and one with
+    // page types adds Types… — and a "New <type>" row per type, which the
+    // starter, having no types, does not draw)
+    ok(JSON.stringify(np?.slice(0, 3)) === JSON.stringify(['New page ⌥⌘N', "Today's journal ⇧⌘J", 'New issue ⇧⌘I']) && (np?.slice(3) ?? []).every((r: string) => /^(Templates|Types)…/.test(r)) && /^New page/.test(plusTip),
       `the page list's ＋ ▾ holds the ways a page arrives, with their shortcuts, and ＋ itself is New page (${JSON.stringify(np)}; ＋ "${plusTip}")`)
     const pagesInBar = await js<boolean>(`[...document.querySelectorAll('.sp-bar .bkm-item, .sp-bar button')].some(b => /New page|Today's journal|New issue/.test(b.textContent))`)
     ok(!pagesInBar, 'no new-page command is left in the top bar')
@@ -691,7 +731,7 @@ async function browser(chrome: string, html: string): Promise<void> {
     // ——— dialogs: the kernel's ———
     const MODAL = `[...document.querySelectorAll('[aria-modal="true"]')].find(d => d.getBoundingClientRect().height > 0)`
     await tap(SAVEM)
-    await tap(`[...document.querySelectorAll('.bkm-open .bkm-item')].find(b => b.textContent.startsWith('Import Markdown'))`)
+    await tap(`[...document.querySelectorAll('.bkm-open .bkm-item')].find(b => b.textContent.startsWith('Import…'))`)
     const title = await js<any>(`(() => { const d = ${MODAL}; const h = d && d.querySelector('.bkd-title'); if (!h) return null; const c = getComputedStyle(h); return { text: h.textContent, size: c.fontSize, weight: c.fontWeight, labelled: document.getElementById(d.getAttribute('aria-labelledby') || '') === h } })()`)
     ok(title && title.size === '17px' && title.weight === '650' && title.labelled,
       `a dialog opens on a real title, 17px/650, wired to aria-labelledby (D4) (${JSON.stringify(title)})`)
@@ -976,7 +1016,7 @@ async function browser(chrome: string, html: string): Promise<void> {
       else if (/compact/.test(r.tier) && !/fold/.test(r.tier)) compactSeen ??= { w, ...r }
       else if (/fold/.test(r.tier)) foldSeen ??= { w, ...r }
     }
-    ok(!!fullSeen && fullSeen.words === 6 && !!compactSeen && compactSeen.words === 0 && compactSeen.icons === 6,
+    ok(!!fullSeen && fullSeen.words === WANT_GROUP.length && !!compactSeen && compactSeen.words === 0 && compactSeen.icons === WANT_GROUP.length,
       `the insert words go with every label at the compact tier, the icons stay (full ${JSON.stringify(fullSeen)}; compact ${JSON.stringify(compactSeen)})`)
     ok(!!foldSeen && !foldSeen.shown, `at the fold tier the insert group leaves the bar (${JSON.stringify(foldSeen)})`)
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
@@ -984,7 +1024,7 @@ async function browser(chrome: string, html: string): Promise<void> {
     await tap(TRIG('More actions'))
     const foldMenu = await js<any>(`(() => { const m = ${OPEN}; return { caps: [...m.querySelectorAll('.sp-menu-label')].map(c => c.textContent), keys: [...m.querySelectorAll('.bkm-item[data-insert]')].map(r => r.dataset.insert), comment: [...m.querySelectorAll('.bkm-item')].some(r => r.textContent.trim() === 'Comment') } })()`)
     await key('Escape', 0, 'Escape')
-    ok(JSON.stringify(foldMenu.caps.slice(0, 3)) === JSON.stringify(barCaps) && JSON.stringify(foldMenu.keys) === JSON.stringify(barSeq) && foldMenu.comment,
+    ok(JSON.stringify(foldMenu.caps.slice(0, barCaps.length)) === JSON.stringify(barCaps) && JSON.stringify(foldMenu.keys) === JSON.stringify(barSeq) && foldMenu.comment,
       `folded, ⋯ carries the whole insert group — the same members in order under the same captions, and Comment (${foldMenu.caps.join(', ')}; ${foldMenu.keys.length} members)`)
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
     await send('Emulation.setTouchEmulationEnabled', { enabled: false, maxTouchPoints: 1 })
@@ -1029,7 +1069,7 @@ async function browser(chrome: string, html: string): Promise<void> {
       'Text', 'Heading 1', 'Heading 2', 'Heading 3', 'Bulleted list', 'Numbered list', 'To-do', 'Toggle', 'Callout',
       'Quote', 'Code', 'Divider', 'Table', 'Link to page', 'Link to the web', 'Board or list', 'Canvas', 'Image',
       'Video or audio', 'Save a copy…', 'Export as Markdown…', 'Export page as a space…',
-      'New page', "Today's journal", 'New issue', 'Make this page an issue', 'Import Markdown…', 'Graph',
+      'New page', "Today's journal", 'New issue', 'Make this page an issue', 'Import…', 'Graph',
       'Print or save as PDF', 'Rename', 'New page inside', 'Comment on this page', 'Archive', 'Column', 'Wide',
       'Full width', 'Use this width for every page', 'Delete…', 'Check for updates', 'Set a password…',
       'Copy document JSON', 'Export as Markdown', 'Duplicate as a new space…', 'Replace from JSON…', 'Close',
@@ -1049,7 +1089,10 @@ async function browser(chrome: string, html: string): Promise<void> {
       'Other ways to save': 'Save as…', 'Print or save as PDF': 'Export PDF', 'Duplicate as a new space…': 'Duplicate as new space…',
       // the one Insert menu became slides' insert group (2026-09-26): its
       // trigger is a container, not a command, and its rows took family names
-      'Insert a block': 'Text', 'Video or audio': 'Video', 'Link to the web': 'Link card', 'Board or list': 'Board' }
+      'Insert a block': 'Text', 'Video or audio': 'Video', 'Link to the web': 'Link card', 'Board or list': 'Board',
+      // the page's Delete moves it to the Trash now (2026-12-21): the same
+      // command, under the name that says it can be undone from the Trash
+      'Delete…': 'Move to Trash' }
     const WALK = `(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
       const vis = (e) => { const r = e.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; for (let n = e; n; n = n.parentElement) { const c = getComputedStyle(n); if (c.display === 'none' || c.visibility === 'hidden') return false } return true }
@@ -1109,6 +1152,10 @@ async function browser(chrome: string, html: string): Promise<void> {
       // per-page designs: the page's Design row, and its note under Save ▾
       if (!('Design' in now)) lost.push('Design (new member unreachable)')
       if (!('Export page as Markdown…' in now)) lost.push('Export page as Markdown… (new member unreachable)')
+      // the page as a web page and as a Word document, in the export slot
+      // (the walk keeps a name up to its first " (", so the Word row is found
+      // as "Export page as Word"; SAVE_ORDER above holds its full label)
+      for (const c of ['Export page as HTML…', 'Export page as Word']) if (!(c in now)) lost.push(`${c} (new member unreachable)`)
       // the sealed reading copy, from the Share popover
       if (now['Save a reading copy…'] !== 'share') lost.push(`Save a reading copy… (not in Share: ${now['Save a reading copy…']})`)
       ok(lost.length === 0, `at ${w}px every command reachable before is reachable now (${BEFORE[w].length} checked${lost.length ? '; LOST: ' + lost.join(', ') : ''})`)

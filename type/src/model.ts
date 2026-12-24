@@ -449,8 +449,8 @@ export interface TypeDoc {
   /** volatile, never signed */
   modified?: string;
   /**
-   * Live-collaboration credentials (bento-sync), minted AT CREATION so any
-   * copy of the file can join once sharing is turned on. `room` is the relay
+   * Live-collaboration credentials (bento-sync), minted AT CREATION, switched
+   * off; a copy saved after someone shares the document can join. `room` is the relay
    * WebSocket URL (a random id committed to the owner pubkey — never derived
    * from docId), `key` the base64url AES-GCM room read key. `on` gates
    * auto-join: absent = true. `sync` is the saved CRDT state, stamped at
@@ -467,6 +467,8 @@ export interface TypeDoc {
     room: string;
     key: string;
     on?: boolean;
+    /** false until someone shares the document, then gone (kernel crdt.ts CollabCreds) */
+    shared?: false;
     sync?: import('./sync/crdt.ts').SyncStateJSON;
     v?: number;
     owner?: string;

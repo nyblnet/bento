@@ -21,14 +21,16 @@ import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } fr
 import { putRecovery, getRecovery, clearRecovery, pruneOld } from '../../kernel/src/autosave.ts'
 import { APP_VERSION, checkForUpdates, applyUpdate, offlineEnabled } from '../../kernel/src/update.ts'
 import { docContentKey, FROM_LIVE } from '../../kernel/src/docfields.ts'
-import { joinFromDoc, startSharing, stopSharing, sharingOn, onlineTransport, mintInvite } from '../../kernel/src/sync/online.ts'
+import { joinFromDoc, startSharing, stopSharing, sharingOn, neverShared, onlineTransport, mintInvite } from '../../kernel/src/sync/online.ts'
 import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale, setLocale, localeChoices } from './i18n.ts'
+import { notifyRow } from './attentionui.ts'
 import {
   FORMAT, parseDoc, dropDanglingPins, post, editMessage, deleteMessage, toggleReact, addChannel, messageCount, threadOf, channelOf,
   type TalkDoc,
 } from './model.ts'
+import { forwardMessage } from './forward.ts'
 import { toMarkdown, type ExportOpts } from './export.ts'
 import { starterDoc } from './starter.ts'
 import { TALK_FIELDS } from './docclass.ts'
@@ -38,8 +40,19 @@ import { messageGone } from './sync/crdt.ts'
 import { FileKeeper, applyPlan, missingKeys } from './keep.ts'
 import { TabFiles, adoptFile } from './tabfiles.ts'
 import { inviteCopy, readerCopy, readingCopy, duplicateAsNew, forClipboard, isOwner, isReaderCopy, stampSync } from './share.ts'
+import { archiveChannel, unarchiveChannel } from './model.ts'
 import { View, type CopyKind, type LiveState, type PeerInfo } from './view.ts'
+import { installPalette } from './palette.ts'
 import { me, authorId } from './viewer.ts'
+import { Saved } from './saved.ts'
+import { createPoll, vote } from './model.ts'
+import { startDisappearing, sweepRecovered } from './disappear.ts'
+import { importHistory } from './importui.ts'
+import { installPreview, previewSetting } from './preview.ts'
+import { attachPeople } from './people.ts'
+import { wirePrivate } from './privateui.ts'
+import { Receipts } from './seenui.ts'
+import { dropDanglingSeen } from './receipts.ts'
 
 // Tell the kernel who this app is — before any kernel module is used.
 configureApp({
@@ -54,6 +67,8 @@ capturePristine()
 // The theme AFTER it, for exactly that reason: a reader's preference must not
 // travel inside a file they save.
 startTheme()
+// The still a file manager shows for the saved file (preview.ts).
+installPreview()
 
 type BentoWindow = { bento?: unknown }
 const publish = (api: unknown): void => { (window as unknown as BentoWindow).bento = api }
@@ -183,21 +198,33 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   // no session at all: there is nothing it may send and no room it belongs to.
   const session = frozen || sealed ? null : new SyncSession(store)
 
-  // A TALK GOES LIVE ONLY WHEN ITS HOLDER SAYS SO. The kernel mints sharing
-  // credentials at creation with `on: true`, and a saved file that carries
-  // them joins the relay on its next open. For a deck that is the point; for a
-  // messenger it would mean a talk nobody ever shared dialling out the first
-  // time its saved file is reopened. So a talk that has never been live is
-  // written with `on: false` (disarm, below, run before every write), and
-  // "Start live session" is what arms it — after which every copy joins on
-  // open, because then the file really did arrive shared.
-  let armed = !!doc.collab && doc.collab.on !== false
-  const disarm = (): void => { if (!armed && store.doc.collab) store.doc.collab.on = false }
+  // A TALK GOES LIVE ONLY WHEN SOMEBODY SAYS SO. The kernel mints sharing
+  // credentials at creation switched off (`on: false, shared: false`), and a
+  // file joins the relay on opening only when they are on. "Start live
+  // session" is what switches them on, after which every copy joins on open.
+  // `collab.on` (sharingOn) is the ONE switch: read here every time and never
+  // kept in a flag beside it, because the kernel also turns it when another tab
+  // of this browser shares the talk. A flag of our own once made that other tab
+  // stay off, and save the shared file as one that is not.
+  //
+  // sweep() runs before EVERY write of this talk: expired messages leave the
+  // document first (disappear.ts; set once the store is up).
+  let sweep = (): void => {}
 
   const tryJoin = (): void => {
     if (!session || offlineEnabled()) return
-    if (armed && sharingOn(store) && session.shareEligible() && !onlineTransport()) joinFromDoc(session, store)
+    if (sharingOn(store) && session.shareEligible() && !onlineTransport()) joinFromDoc(session, store)
     watchTransport()
+  }
+  /** The switch may have been turned from outside, by another tab: join, or
+   *  let go of the relay, as it says now. */
+  const followSwitch = (): void => {
+    if (session && !sharingOn(store) && onlineTransport()) {
+      stopSharing(session, store)
+      watched = null
+      view.refreshLive()
+    }
+    tryJoin()
   }
   let watched: unknown = null
   const watchTransport = (): void => {
@@ -206,10 +233,11 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     watched = tr
     const prev = tr.onStatus
     tr.onStatus = (s) => { prev?.(s); view.refreshLive() }
+    view.refreshLive()
   }
   const liveState = (): LiveState => {
     const tr = session ? onlineTransport() : null
-    if (!tr) return 'off'
+    if (!tr || !sharingOn(store)) return 'off'
     return tr.status
   }
 
@@ -226,7 +254,11 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   const tabFiles = session
     ? new TabFiles(() => store.doc, () => { store.setDirty(true); store.emit('remote') })
     : null
-  if (session) store.tidy = (d) => { dropDanglingPins(d, (id) => messageGone(session.state, id)) }
+  if (session) store.tidy = (d) => { dropDanglingPins(d, (id) => messageGone(session.state, id)); dropDanglingSeen(d, (id) => session.state.dead(id)) }
+  // Disappearing messages: swept now, before anything is drawn, then on every
+  // change, every minute and before every write.
+  const disappearing = startDisappearing(store, { frozen: !!frozen, gone: session ? (id) => messageGone(session.state, id) : undefined })
+  sweep = () => { disappearing.sweep() }
   let planned = 0
   const reconcile = (local: boolean): void => {
     const plan = keeper.look(store.doc, local)
@@ -293,7 +325,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     let outcome
     try {
       outcome = await saves.run(
-        () => { disarm(); stampSync(store, session); if (!quiet) view.status(t('Saving…')) },
+        () => { sweep(); stampSync(store, session); if (!quiet) view.status(t('Saving…')) },
         // judged on the very document being written, not on an earlier look
         (snapshot) => {
           const lost = keeper.wouldLose(snapshot).length
@@ -321,25 +353,69 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
 
   // Every copy goes through serializeAuto, the encryption-aware path: a copy
   // taken out of a password-protected talk is written under the same password.
-  const writeCopy = async (copy: TalkDoc, suffix: string, done: string): Promise<void> => {
+  const writeCopy = async (copy: TalkDoc, suffix: string, done: string | (() => Promise<string>)): Promise<void> => {
     const html = await serializeAuto(copy)
     const ok = await writeUpdatedFileAs(html, copy, { suffix })
     const n = missingKeys(copy).length
-    if (ok) view.status(n ? done + ' · ' + t('It lacks the contents of {n} file(s) that are not in this tab.', { n }) : done)
+    if (!ok) return
+    const said = typeof done === 'string' ? done : await done()
+    view.status(n ? said + ' · ' + t('It lacks the contents of {n} file(s) that are not in this tab.', { n }) : said)
+  }
+
+  /** Switch sharing on, here and in this browser's other tabs of the talk. */
+  const goLive = async (): Promise<void> => {
+    if (!session) return
+    session.enableSharing()
+    await startSharing(session, store)
+    session.tellTabs()
+    watchTransport()
+    view.refreshLive()
+  }
+
+  /**
+   * An invite copy, in one step: a talk that is not live goes live with it, and
+   * the menu and the switcher say so beforehand.
+   *
+   * THE COPY FIRST, THEN LIVE. The copy is written switched on (inviteCopy), and
+   * the talk itself is not touched until there is one. The other way round, a
+   * talk is live while the save dialog is up: any tab opened then joins, ⌘S saves
+   * it live, its messages reach the relay, and putting the switch back when the
+   * dialog is cancelled takes none of that back.
+   */
+  let inviting = false
+  /** how many times Stop was pressed here: one pressed during the dialog stands */
+  let stops = 0
+  const saveInvite = async (): Promise<void> => {
+    if (!session || !isOwner(store.doc)) { view.status(t('Only the copy that started this talk can make invites.')); return }
+    if (inviting) return
+    const off = !sharingOn(store)
+    if (off && offlineEnabled()) { view.status(t('Offline mode is on in this browser.')); return }
+    inviting = true
+    const stopped = stops
+    try {
+      const copy = inviteCopy(store.doc, await mintInvite(store.doc.collab!.ownerPriv!, 'writer'))
+      if (copy) await writeCopy(copy, 'invite', async () => {
+        const start = off && stops === stopped
+        if (start) await goLive()
+        else tryJoin() // it was on: only the connection may be missing
+        if (start && !sharingOn(store)) return t('Offline mode is on in this browser.') + ' ' + t('Not live: what you write here reaches nobody else until you start a live session.')
+        return start ? t('Live now. Send the invite copy, and save this talk too.') : t('Invite copy saved — send it to bring someone in')
+      })
+    } catch (err) {
+      view.status(t('Could not save: {why}', { why: (err as Error)?.message ?? String(err) }))
+    } finally {
+      inviting = false
+    }
   }
 
   const saveCopy = async (kind: CopyKind): Promise<void> => {
     if (kind !== 'fresh') await gatherFiles()
-    disarm()
+    sweep()
     if (kind === 'copy') {
       stampSync(store, session)
       await writeCopy(JSON.parse(JSON.stringify(store.doc)) as TalkDoc, 'copy', t('Copy saved — you are still in the original'))
     } else if (kind === 'invite') {
-      const copy = isOwner(store.doc)
-        ? inviteCopy(store.doc, await mintInvite(store.doc.collab!.ownerPriv!, 'writer'))
-        : null
-      if (!copy) { view.status(t('Only the copy that started this talk can make invites.')); return }
-      await writeCopy(copy, 'invite', t('Invite copy saved — send it to bring someone in'))
+      await saveInvite()
     } else if (kind === 'viewonly') {
       const copy = readerCopy(store.doc)
       if (copy) await writeCopy(copy, 'view-only', t('View-only copy saved'))
@@ -360,27 +436,27 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     startLive: () => {
       if (!session) return
       if (offlineEnabled()) { view.status(t('Offline mode is on in this browser.')); return }
-      armed = true
-      session.enableSharing()
-      void startSharing(session, store).then(() => {
-        watchTransport()
-        view.refreshLive()
+      void goLive().then(() => {
         view.status(t('Live — send someone an invite copy to bring them in'))
       })
     },
     stopLive: () => {
       if (!session) return
+      stops++
       stopSharing(session, store)
-      armed = false
       watched = null
       view.refreshLive()
       view.status(t('Stopped sharing'))
     },
-    canInvite: () => !!session && armed && isOwner(store.doc) && sharingOn(store),
+    canInvite: () => !!session && !store.readOnly && isOwner(store.doc),
+    // (until the kernel has minted the credentials there are none, and nobody has them)
+    reach: () => !store.doc.collab || neverShared(store) ? 'alone'
+      : !sharingOn(store) ? 'stopped' : offlineEnabled() ? 'offline' : 'shared',
     peers,
     typing: (channelId) => session?.setEditing(channelId),
     nameChanged: () => store.emit('view'), // a presence event: peers see the new name
     copyJson: () => {
+      sweep()
       const json = JSON.stringify(forClipboard(store.doc), null, 2)
       navigator.clipboard?.writeText(json).then(
         () => view.status(t('Talk JSON copied')),
@@ -389,6 +465,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     },
     replaceFromJson: () => replaceFromJson(),
     exportMarkdown: (scope) => {
+      sweep()
       // The file name follows the talk's (neutral while a password is set, so
       // a channel's name is not added to it then).
       const ch = scope === 'channel' ? channelOf(store.doc, store.channelId) : undefined
@@ -399,11 +476,18 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     about: () => openAbout(),
   })
 
+  // read receipts: off unless this reader turns them on (seenui.ts)
+  view.receipts = new Receipts(store, { peers, repaint: () => view.paint(false), status: (s) => view.status(s) }, document.getElementById('tkNav')!)
+  view.paint(false)
+
   // (functions, so a banner is said again when the reader changes language)
   if (frozen) view.banner(() => t('This file was written by a newer version of bento/talk. It is open read-only so nothing is lost.'))
   else if (isReaderCopy(doc)) view.banner(() => t('This is a view-only copy. It follows the talk live but cannot write to it.'))
   else if (doc.readonly) view.banner(() => t('This is a reading copy: the conversation as it was saved. Nothing you do here changes it.'))
   if (repaired.length) view.banner(() => t('{n} damaged item(s) in this file were repaired on opening.', { n: repaired.length }))
+
+  // ⌘K: the quick switcher and the keys of the command list (palette.ts)
+  installPalette(store, view.actions())
 
   if (session) {
     let here = 0
@@ -416,9 +500,27 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     tabFiles?.ask()
     session.onNotice((n) => view.banner(() => noticeText(n)))
     tryJoin()
-    // a talk REPLACED under us may carry different credentials
-    store.on('doc', tryJoin)
+    store.on('doc', followSwitch)
+    // offline mode switched in another tab: connect if it was that, and say what is true now
+    window.addEventListener('storage', (e) => {
+      if (e.key !== null && e.key !== 'bento-offline') return
+      followSwitch()
+      view.refreshLive()
+    })
   }
+
+  // saved messages, reminders and `#m=` links: the reader's, never the file's
+  new Saved(document.getElementById('app')!, view, store)
+
+  // The People panel and "Ana joined" / "Ana left" (people.ts). No identity
+  // agent: identityAgent() has one pinned caller, slides' People panel
+  // (scripts/test-identity.ts), so talk asks none until that is ruled on, and a
+  // proven identity reads "couldn't check", never a ✓ (vouch.ts).
+  attachPeople({ session, store, liveState, agent: null, repaint: () => view.refreshLive(), joinsOnOpen: sharingOn(store) })
+
+  // A private talk is ANOTHER talk, made and written from here; this one is
+  // not touched (privateui.ts).
+  wirePrivate(document.getElementById('app')!, { store, status: (s) => view.status(s), nameChanged: () => store.emit('view') })
 
   // ─────────────────────────────────────────────────────────── recovery
   //
@@ -445,6 +547,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     if (isBodySealed()) return
     await gatherFiles()
     if (isBodySealed() || !store.dirty) return
+    sweep() // first: it is a change of its own
     const revision = store.revision
     if (await putRecovery(store.doc)) keptRevision = revision
   }
@@ -467,7 +570,12 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     if (!snap) return
     const recovered = gate(snap.json)
     if (!recovered) return
-    if (docContentKey(recovered, TALK_FIELDS) === docContentKey(store.doc, TALK_FIELDS)) return
+    const swept = sweepRecovered(recovered, store.doc) > 0
+    if (docContentKey(recovered, TALK_FIELDS) === docContentKey(store.doc, TALK_FIELDS)) {
+      if (swept) await clearRecovery(store.doc.docId)
+      return
+    }
+    if (swept) await putRecovery(recovered)
     const extra = messageCount(recovered) - messageCount(store.doc)
     view.banner(
       () => extra > 0
@@ -539,6 +647,9 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     }
     p(t('bento/talk {v}', { v: APP_VERSION }), 'tk-about-v')
     p(t('This file is the conversation, the viewer and the composer. It opens with no network, and the messages in it are yours.'))
+    body.append(previewSetting({
+      doc: () => store.doc, readOnly: () => store.readOnly, sealed: () => isBodySealed(), commit: (fn) => store.commit(fn),
+    }))
     p(t('{n} message(s) in {c} channel(s).', { n: messageCount(store.doc), c: store.doc.channels.length }), 'tk-dim')
 
     const themeRow = document.createElement('label')
@@ -579,6 +690,8 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     }
     langRow.append(lang)
     body.append(langRow)
+    // desktop notifications: the reader's, like the theme (attentionui.ts)
+    body.append(notifyRow(store.doc.docId))
 
     const upd = button(t('Check for updates'))
     const result = p('', 'tk-dim')
@@ -592,7 +705,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       else {
         result.textContent = t('Version {v} is available.', { v: res.release.version })
         const get = button(t('Download this talk in the new version'), 'tk-btn tk-primary')
-        get.onclick = () => { disarm(); stampSync(store, session); void applyUpdate(res.release, store.doc) }
+        get.onclick = () => { sweep(); stampSync(store, session); void applyUpdate(res.release, store.doc) }
         body.append(get)
       }
     }
@@ -709,7 +822,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     format: FORMAT,
     version: APP_VERSION,
     get doc() { return store.doc },
-    read: () => forClipboard(store.doc),
+    read: () => { sweep(); return forClipboard(store.doc) },
     // The bytes a save would write: dormant unless this talk has been live.
     // `serialize()` is the PLAIN path (kernel serializeFile), so on a
     // password-protected talk it throws rather than hand a script the
@@ -717,9 +830,9 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     // is the encryption-aware one, as in bento/spaces, and is what ⌘S writes.
     serialize: () => {
       if (isBodySealed()) throw new Error('bento/talk: this talk is password-protected, and serialize() is the unencrypted path. Use serializeAuto() for the bytes a save writes.')
-      disarm(); stampSync(store, session); return serializeFile(store.doc)
+      sweep(); stampSync(store, session); return serializeFile(store.doc)
     },
-    serializeAuto: () => { disarm(); stampSync(store, session); return serializeAuto(store.doc) },
+    serializeAuto: () => { sweep(); stampSync(store, session); return serializeAuto(store.doc) },
     get sealed() { return isBodySealed() },
     loadDoc: (json: string | object): boolean => {
       const next = gate(typeof json === 'string' ? json : JSON.stringify(json))
@@ -731,12 +844,27 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     edit: (id: string, text: string) => !!act(() => editMessage(store.doc, id, text)),
     remove: (id: string) => !!act(() => deleteMessage(store.doc, id)),
     react: (id: string, emoji: string) => !!act(() => toggleReact(store.doc, id, emoji, me().by)),
+    /** post a poll (model.ts createPoll); its id, or null when it is not one */
+    poll: (q: string, options: string[], multi = false, channelId = store.channelId) => act(() => createPoll(store.doc, channelId, me(), q, options, multi))?.id ?? null,
+    /** vote for option `option` of poll `id`, or take that vote back */
+    vote: (id: string, option: number) => !!act(() => vote(store.doc, id, option, me().by)),
+    /** forward message `id` into `channelId`, with an optional comment: the new message's id */
+    forward: (id: string, channelId: string, comment = '') => act(() => forwardMessage(store.doc, id, channelId, me(), comment))?.id ?? null,
     addChannel: (name: string) => act(() => addChannel(store.doc, name))?.id ?? null,
+    /** archive a channel for everyone (out of the list, read-only on screen,
+     *  nothing deleted), or put it back. post() into one still works: model.ts */
+    archive: (channelId: string) => !!act(() => archiveChannel(store.doc, channelId, me().by)),
+    unarchive: (channelId: string) => !!act(() => unarchiveChannel(store.doc, channelId)),
     /** the message ids of the thread `id` is in, its root first */
     thread: (id: string): string[] => threadOf(store.doc, id).map((m) => m.id),
     /** the talk as Markdown, the string the menu's export downloads: UTC,
      *  English structure words, the same for everyone (export.ts) */
-    markdown: (opts?: ExportOpts): string => toMarkdown(store.doc, opts),
+    markdown: (opts?: ExportOpts): string => { sweep(); return toMarkdown(store.doc, opts) },
+    /** another messenger's export (Slack ZIP, DiscordChatExporter JSON,
+     *  WhatsApp .txt/.zip, Telegram result.json) added as new channels, with
+     *  no dialog; `{ dryRun: true }` only reads it (import.ts, importui.ts) */
+    importHistory: (bytes: Uint8Array, name?: string, opts?: { dryRun?: boolean }) =>
+      importHistory({ store, live: () => liveState() !== 'off', status: (s) => view.status(s) }, bytes, name, opts),
     open: (channelId: string) => store.openChannel(channelId),
     get channel() { return store.channelId },
     peers,

@@ -104,6 +104,7 @@ function typeHost(store: Store, caret: () => TypeCaret, onRemoteApplied?: () => 
       setDirty: (v: boolean) => base.setDirty(v),
     } as HostStore,
     engine: SyncState,
+    stateBeforeSharing: true,
 
     heal(): boolean {
       // A delete-everything race can leave a document with no blocks, which

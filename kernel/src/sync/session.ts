@@ -26,8 +26,10 @@ import {
   isOp,
   BLOB_INLINE_MAX,
   DOC_NODE,
+  elKey,
   type BlobRef,
   type CollabCreds,
+  type Lost,
   type Op,
   type SyncDoc,
   type SyncStateJSON,
@@ -139,6 +141,12 @@ export interface SyncHost {
   readonly structureEvents: readonly string[]
   /** Events that should push a fresh presence frame when the app emits them. */
   readonly presenceEvents: readonly string[]
+  /**
+   * Stamp the CRDT state into files nobody has shared yet, too (stampInto). It is
+   * what lets two copies edited apart merge once they go live. It also holds text
+   * that was deleted, so an app that never put it in such files leaves this out.
+   */
+  readonly stateBeforeSharing?: boolean
   /** Structural probe: does this refused batch carry embedded media? */
   carriesMedia(ops: Op[]): boolean
   /**
@@ -212,7 +220,10 @@ interface SnapFrame {
 /** every frame is stamped with the sync protocol version (`pv: SYNC_V`) by
  * send(); frames without the current pv (old builds, stale relay logs from
  * the bare-id era) are dropped in onFrame — their keys don't interoperate */
-export type Frame = (HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | SnapFrame | IdqFrame) & {
+/** Between tabs of one browser only: this document is shared now. `collab` is each
+ *  copy's own and never syncs, so a second tab would stay off, and save a file that is. */
+interface SharedFrame { t: 'shared'; a: string; room: string }
+export type Frame = (HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | SnapFrame | IdqFrame | SharedFrame) & {
   pv?: number
 }
 
@@ -227,12 +238,26 @@ export interface Transport {
   readonly audience?: boolean
   /** import (or clear, with null) the per-show key Ke */
   setShowKey?(rawB64: string | null): Promise<void>
+  /** resolves once the present connection may carry a show; false = never will */
+  showReady?(): Promise<boolean>
+  // The three below resolve false when the frame did not go out.
   /** an op batch to the audience, sealed under Ke */
-  sendAud?(ops: Op[]): void | Promise<void>
+  sendAud?(ops: Op[]): void | Promise<unknown>
   /** the whole projected document to the audience, under Ke */
-  sendAudSnap?(doc: SyncDoc, state: SyncStateJSON): void | Promise<void>
+  sendAudSnap?(doc: SyncDoc, state: SyncStateJSON): void | Promise<unknown>
   /** a control verb: live/end (signed literal) or nav/black/laser (under Ke) */
-  sendVerb?(kind: 'live' | 'end' | 'nav' | 'black' | 'laser', payload?: unknown): void | Promise<void>
+  sendVerb?(kind: 'live' | 'end' | 'nav' | 'black' | 'laser', payload?: unknown): void | Promise<unknown>
+}
+
+/** Why a show did not start. `no-connection`: the relay could not be reached in
+ *  time, or was lost while starting; trying again can work. `cancelled`: ended,
+ *  replaced by another start, or its connection was taken away. */
+export class ShowStartError extends Error {
+  code: 'no-connection' | 'cancelled'
+  constructor(code: 'no-connection' | 'cancelled') {
+    super(`the show did not start: ${code}`)
+    this.code = code
+  }
 }
 
 /** What a broadcast surfaces to the app. The audience acts on `verb` and
@@ -333,6 +358,9 @@ const NEED_REPEAT_MS = 30_000
 /** A refusal that keeps the edit is told at most this often (as the transport
  *  does for a rate limit). */
 const KEPT_NOTICE_MS = 60_000
+/** The node a stand-in for an undeliverable op deletes (see `refused`). No app makes this id. */
+const STAND_IN = elKey('undelivered', 'undelivered')
+const isStandIn = (o: Op) => o.op === 'del' && o.id === STAND_IN
 const DIFF_DEBOUNCE_MS = 90
 const HEARTBEAT_MS = 5000
 // The TTL must clear the worst LEGITIMATE beat interval, not a multiple of the
@@ -351,6 +379,11 @@ const OFFLOAD_HOLD_MS = 5000
 const OFFLOAD_HOLD_MAX_MS = 5 * 60_000
 /** How long an offload pass waits for the socket's `ready` (write ticket). */
 const OFFLOAD_READY_WAIT_MS = 10_000
+/** How long a show waits for a connection that may carry it. A lost connection is
+ *  tried again after at most 30 s (OnlineTransport.retry), so this leaves at least
+ *  one new attempt, and 15 s for it to connect, replay the room and be proven. The
+ *  presenter sees that it is connecting, and can cancel. */
+const SHOW_READY_WAIT_MS = 45_000
 /** One upload's ceiling before it is aborted (see offloadPass). */
 const OFFLOAD_PUT_TIMEOUT_MS = 120_000
 type BlobCredsT = { base: string; room: string; tok: string; rawKey: Uint8Array }
@@ -396,6 +429,8 @@ export class SyncSession {
   private shadow = ''
   private docId = ''
   private log: Op[] = []
+  /** nodes, or their text, whose edit was undeliverable: sent whole once they fit (crdt.ts DiffOpts) */
+  private lost = new Map<string, Lost>()
   private logChanges = 0 // up by one or more at every change to log: its length can repeat
   private transports: Transport[] = []
   private peersMap = new Map<string, Peer>()
@@ -474,7 +509,7 @@ export class SyncSession {
 
   /** the loaded doc arrived carrying collab creds (was saved/shared) */
   private bornWithCollab = false
-  /** the user opted in this session (saved, or hit "Start live session") */
+  /** the user opted in this session (shared a copy, or hit "Go live") */
   private explicitShare = false
 
   /** Should this doc auto-connect to the relay on open? See attach(). */
@@ -482,7 +517,14 @@ export class SyncSession {
     return this.bornWithCollab || this.explicitShare
   }
 
-  /** Mark that the user opted into sharing (save / explicit Start live). */
+  /** Tell other tabs of this browser that this document is shared (SharedFrame). */
+  tellTabs() {
+    const c = this.store.doc.collab
+    if (!c?.room || c.on === false) return
+    for (const tr of this.transports) if (tr.kind === 'local') tr.send({ t: 'shared', a: this.actor, room: c.room, pv: SYNC_V })
+  }
+
+  /** Mark that the user opted into sharing (a share action, Go live). */
   enableSharing() {
     this.explicitShare = true
   }
@@ -490,16 +532,17 @@ export class SyncSession {
   private attach() {
     this.docId = this.store.doc.docId
     const doc = this.store.doc
-    // Auto-connect eligibility: a doc that ARRIVED carrying collab creds was
-    // saved/shared by someone — it should go live on open. A doc we mint creds
-    // for right now (the anonymous starter demo, a fresh template instance) is
-    // NOT auto-connected — it phones home only after the user saves or clicks
-    // "Start live session" (enableSharing). This keeps casual visitors off the
-    // relay and honours "nothing phones home unless you ask".
+    // Auto-connect eligibility: a doc that ARRIVED carrying collab creds may go
+    // live on open, if they are switched on (`collab.on`, sharingOn). They are
+    // minted switched OFF, and only sharing switches them on, so a file that was
+    // merely saved stays off the relay. Files saved before 2026-12 were minted
+    // switched on, shared or not, and still join: the two cannot be told apart.
+    // A doc we mint creds for right now is not eligible until the user shares it
+    // (enableSharing). "Nothing phones home unless you ask".
     this.bornWithCollab = !!doc.collab
     this.explicitShare = false
-    // credentials are minted AT CREATION: any copy of the file can join once
-    // it is live (on:true by default). Minting is async now (the writer
+    // credentials are minted AT CREATION, switched off: any copy saved after
+    // somebody shares the document can join. Minting is async now (the writer
     // keypair) — fine because a freshly-minted doc is never auto-connected, so
     // the sub-frame gap before collab lands touches nothing. See eligibility.
     if (!doc.collab) void this.ensureCollab()
@@ -521,6 +564,7 @@ export class SyncSession {
     this.state.adopt(doc)
     this.shadow = JSON.stringify(doc)
     this.log = []
+    this.lost.clear()
     this.logChanges++
     this.peersMap.clear()
     this.proofs.reset()
@@ -530,6 +574,7 @@ export class SyncSession {
     this.ids.reset()
     this.clearIdentity()
     this.emitPeers()
+    this.dropShow()
     for (const tr of this.transports) tr.close()
     this.transports = [new BroadcastTransport(this.docId, (f) => this.onFrame(f))]
     for (const mk of this.makeExtraTransports) this.transports.push(mk(this.docId, (f) => this.onFrame(f)))
@@ -560,6 +605,7 @@ export class SyncSession {
   }
 
   removeTransport(tr: Transport) {
+    if (tr === this.showTransport()) this.dropShow()
     tr.close()
     this.transports = this.transports.filter((x) => x !== tr)
     this.makeExtraTransports = []
@@ -780,11 +826,13 @@ export class SyncSession {
     const before = JSON.parse(this.shadow) as SyncDoc
     let ops: Op[]
     try {
-      ops = this.state.diff(before, this.store.doc, { text: true })
+      ops = this.state.diff(before, this.store.doc, { text: true, lost: this.lost })
     } catch (err) {
       this.recoverFromDiffFailure(err)
       return
     }
+    // the edit itself goes out whatever happens here
+    if (ops.length) try { this.state.untie(this.store.doc, ops) } catch (err) { console.error('[bento-sync] order repair failed', err) }
     this.shadow = JSON.stringify(this.store.doc)
     // A slide this copy just (re)inserted gets back the elements others added
     // to it while it was deleted here (crdt.ts restoreLimbo). They are other
@@ -862,6 +910,7 @@ export class SyncSession {
         // AND tell them our vv so ops they minted before connecting (which
         // nothing else would push) flow back to us — need→ops terminates
         this.pushPresence()
+        this.tellTabs() // a tab opened since from the file as it was
         this.send({ t: 'need', a: this.actor, vv: this.state.vv })
         // answered like a `need`: the same request is not answered again soon
         const missing = this.state.missingFor(this.log, f.vv)
@@ -895,6 +944,17 @@ export class SyncSession {
       case 'snap':
         this.applySnapshot(f.doc, f.state)
         break
+      case 'shared': {
+        // the same file, by its room, and one nobody had shared in this tab either
+        const c = this.store.doc.collab
+        if (c?.on !== false || c.shared !== false || f.room !== c.room) break
+        c.on = true
+        delete c.shared
+        this.enableSharing()
+        this.store.setDirty(true)
+        this.store.emit('doc') // the app joins, as for any document that is on
+        break
+      }
       case 'bye': {
         // behind any beat from this actor still being judged, or it would return
         const gen = this.proofGen
@@ -1349,33 +1409,77 @@ export class SyncSession {
   /**
    * Begin broadcasting. The caller is already sharing (a proven writer); this
    * installs the show key, waits until the socket may write, sends the first
-   * audsnap, and opens the verb surface. Ops flow to the audience from the next
-   * flush on. Idempotent-ish: a second call replaces the config.
+   * audsnap, and opens the verb surface. Ops flow to the audience from that
+   * audsnap on; nothing does before it.
+   *
+   * Rejects with a ShowStartError when no connection is ready in time, and at once
+   * when endShow, a second start, or the end of this transport cancels it. Then
+   * nothing of it is sent any more, and a show the relay was already told of ends
+   * (by `end`, or by the relay's grace period when the connection is gone).
    */
   async startShow(cfg: ShowConfig): Promise<void> {
     const tr = this.showTransport()
     if (!tr?.setShowKey) throw new Error('startShow: no online transport to broadcast on')
     if (tr.audience) throw new Error('startShow: an audience copy cannot present')
-    this.showCfg = cfg
-    await tr.setShowKey(cfg.showKey)
-    await tr.writeReady?.()
-    await tr.sendVerb?.('live')
-    const snap = cfg.snapshot()
-    await tr.sendAudSnap?.(snap.doc, this.freshAudState(snap.doc))
+    this.dropShow()
+    let cancel = () => {}
+    const cancelled = new Promise<never>((_, no) => { cancel = () => no(new ShowStartError('cancelled')) })
+    cancelled.catch(() => {})
+    this.cancelStart = cancel
+    // false = it did not happen. Asked again after each step: a cancel and the
+    // step's own answer can arrive together.
+    const step = async (p: unknown) => {
+      if (await Promise.race([p, cancelled]) === false) throw new ShowStartError('no-connection')
+    }
+    const still = () => { if (this.cancelStart !== cancel) throw new ShowStartError('cancelled') }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await step(tr.setShowKey(cfg.showKey)); still()
+      await step(Promise.race([
+        tr.showReady ? tr.showReady() : tr.writeReady?.(),
+        new Promise<boolean>((r) => { timer = setTimeout(() => r(false), this.showReadyWaitMs) }),
+      ])); still()
+      await step(tr.sendVerb?.('live')); still()
+      const snap = cfg.snapshot()
+      this.showCfg = cfg // from here on an edit is newer than the snapshot
+      await step(tr.sendAudSnap?.(snap.doc, this.freshAudState(snap.doc))); still()
+    } catch (err) {
+      if (this.cancelStart === cancel) await this.endShow()
+      else await this.showEnding // the caller may close the connection next
+      throw err
+    } finally { clearTimeout(timer) }
     this.show = {
       nav: (p) => { void this.showTransport()?.sendVerb?.('nav', p) },
       black: (p) => { void this.showTransport()?.sendVerb?.('black', p) },
       laser: (p) => { void this.showTransport()?.sendVerb?.('laser', p) },
     }
   }
+  showReadyWaitMs = SHOW_READY_WAIT_MS
+  /** the latest start's own cancel; also what tells it that it is still the latest */
+  private cancelStart: (() => void) | null = null
+  private showEnding: Promise<unknown> | undefined
 
-  /** End the show: a signed `end`, then the key is dropped. */
-  async endShow(): Promise<void> {
-    const tr = this.showTransport()
+  /** No show, and none starting: nothing more goes to the audience. */
+  private dropShow() {
     this.show = null
     this.showCfg = null
-    await tr?.sendVerb?.('end')
-    await tr?.setShowKey?.(null)
+    const cancel = this.cancelStart
+    this.cancelStart = null
+    cancel?.()
+    void this.showTransport()?.setShowKey?.(null)
+  }
+
+  /** End the show, or cancel its start: a signed `end` goes out (the transport
+   *  leaves it out when no `live` did), and the key is dropped. What a show that
+   *  was on has just sent still goes first (the laser lifted, a last edit); of a
+   *  start, nothing more does. */
+  async endShow(): Promise<void> {
+    const tr = this.showTransport(), on = !!this.show
+    if (on) this.show = this.showCfg = this.cancelStart = null
+    else this.dropShow()
+    this.showEnding = Promise.resolve(tr?.sendVerb?.('end'))
+    await this.showEnding
+    if (on && !this.cancelStart) await tr?.setShowKey?.(null) // else a newer start's
   }
 
   /** Each local op batch, projected onto the aud stream. An op the app maps to
@@ -1418,7 +1522,7 @@ export class SyncSession {
   }
 
   /** when each kind of kept-edit refusal was last told (see refused) */
-  private lastKeptNotice = new Map<RefusalCode, number>()
+  private lastKeptNotice = new Map<string, number>()
 
   /**
    * A transport reports that the relay refused a frame. Only 'too-large' is
@@ -1435,6 +1539,14 @@ export class SyncSession {
    * re-adopts the doc wholesale). Because it is a permanent divergence we drop
    * ONLY the exact ops the refused frame carried — never a range, never the
    * rest of the log, and never anything when the frame couldn't be identified.
+   *
+   * Dropped, but not left as a HOLE. Peers apply an actor's ops in unbroken order
+   * and hold back everything past a missing one, so a hole here also stopped
+   * every LATER edit from this copy, with nothing said about those. A stand-in
+   * with the same number goes in its place: a delete of a node nobody has, which
+   * every shipped client takes and which changes nothing. What peers lack is kept
+   * in `lost`, and goes once it fits: at once when it was made smaller, or
+   * deleted, before the refusal came, and then there is nothing to tell.
    */
   refused(code: RefusalCode, ops: Op[] | null, opts?: { snapshot?: boolean }) {
     const doomed = ops ?? []
@@ -1442,15 +1554,32 @@ export class SyncSession {
     // edits stay in the log, and the next reconnect sends them.
     if (doomed.length && code === 'too-large') {
       const keys = new Set(doomed.map((o) => `${o.a}:${o.s}`))
-      this.log = this.log.filter((o) => !keys.has(`${o.a}:${o.s}`))
+      const standIns: Op[] = []
+      this.log = this.log.flatMap((o) => {
+        if (!keys.has(`${o.a}:${o.s}`)) return [o]
+        if (isStandIn(o)) return [] // refused as well: nothing smaller to send, so never again
+        const s: Op = { a: o.a, s: o.s, l: o.l, op: 'del', kind: 'element', id: STAND_IN }
+        standIns.push(s)
+        const lost = o.a === this.actor ? this.state.lostBy(o) : undefined
+        if (lost) this.lost.set(...lost)
+        return [s]
+      })
       this.logChanges++
+      if (standIns.length) this.send({ t: 'ops', a: this.actor, ops: standIns })
+      if (doomed.every(isStandIn)) return // its edit was already told
+      this.flush() // made smaller before it was refused: it goes now
+      if (doomed.every((o) => isStandIn(o) || this.madeGood(o))) return
     }
     // A kept edit is sent again at the next reconnect, and every refusal of it
     // would say the same thing again: one notice a minute for each code.
-    if (code !== 'too-large') {
-      const now = Date.now(), last = this.lastKeptNotice.get(code)
+    // Typing beside something too large makes a new edit too large each time: once
+    // a minute for each place, too.
+    const about = code !== 'too-large' ? code : doomed.length ? JSON.stringify(doomed.map((o) => ('id' in o ? [o.id] : [o.el, 'sl' in o && o.sl, 'k' in o && o.k]))) : null
+    if (about) {
+      const now = Date.now(), last = this.lastKeptNotice.get(about)
       if (last !== undefined && Math.abs(now - last) < KEPT_NOTICE_MS) return
-      this.lastKeptNotice.set(code, now)
+      if (this.lastKeptNotice.size > 100) this.lastKeptNotice.clear()
+      this.lastKeptNotice.set(about, now)
     }
     this.emitNotice({
       code,
@@ -1460,6 +1589,16 @@ export class SyncSession {
       ...(this.host.carriesMedia(doomed) ? { media: true } : {}),
       ...(opts?.snapshot ? { snapshot: true } : {}),
     })
+  }
+
+  /** Is what this refused op of ours carried out of date, or sent another way since? */
+  private madeGood(o: Op): boolean {
+    if (o.a !== this.actor) return false
+    const lost = this.state.lostBy(o)
+    if (lost) return !this.lost.has(lost[0])
+    if (o.op !== 'set') return false
+    const r = this.state.regs[`${o.el ?? o.sl ?? DOC_NODE} ${o.k}`]
+    return !!r && (r[0] !== o.l || r[1] !== o.a)
   }
 
   // --- snapshots (online catch-up + file-fork merge) ------------------------
@@ -1584,11 +1723,13 @@ export class SyncSession {
 
   /**
    * Stamp the CRDT state into doc.collab.sync so the SAVED file can rejoin
-   * as a true fork later. Called by the save/serialize paths; only shared
-   * documents carry it (never-shared files stay clean).
+   * as a true fork later. Called by the save/serialize paths. A file whose
+   * sharing was stopped is not stamped; one that was never shared is, where the
+   * app says so (SyncHost.stateBeforeSharing).
    */
   stampInto(doc: SyncDoc) {
-    if (!doc.collab || doc.collab.on === false) return
+    if (!doc.collab) return
+    if (doc.collab.on === false && !(doc.collab.shared === false && this.host.stateBeforeSharing)) return
     this.flush()
     doc.collab.sync = copy(this.state.toJSON())
   }
