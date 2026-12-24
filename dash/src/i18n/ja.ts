@@ -7,6 +7,13 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Excel had {value} here.": "Excel ではここが {value} でした。",
+  "The value Excel calculated. dash does not work this formula out, so it does not change: {formula}": "Excel が計算した値です。dash はこの数式を計算しないため、値は変わりません: {formula}",
+  "Formulas in “{sheet}” that kept the value Excel calculated, because dash came to an error or to several cells: {n}. They are marked: {list}.": "「{sheet}」の {n} 個の数式は、dash の結果がエラーまたは複数セルになったため、Excel の値のままです。印が付いています: {list}。",
+  "Cells in “{sheet}” that come to something else here than in Excel: {n}. They are marked: {list}.": "「{sheet}」の {n} 個のセルは、ここでは Excel と異なる結果になります。印が付いています: {list}。",
+  "Other cells in “{sheet}” that differ because they use those: {n}. They are marked too.": "「{sheet}」のさらに {n} 個のセルは、異なるセルを使っているため異なります。これらにも印が付いています。",
+  "{cell} (Excel {was}, here {now})": "{cell}（Excel {was}、ここでは {now}）",
+  "empty": "空",
   "This cell was deleted while you were typing. Copy your text if you need it.": "入力中にこのセルが削除されました。必要であればテキストをコピーしてください。",
   "Typed over this column’s formula. Delete it to calculate this cell again.": "この列の数式の上に入力された値です。削除すると、セルは再び計算されます。",
   "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "横軸のセルに数値でないものがあるため、点は 1、2、3… の位置にあります。",

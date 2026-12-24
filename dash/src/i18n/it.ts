@@ -7,6 +7,13 @@
 import type { Catalog } from '../i18n.ts'
 
 export const it: Catalog = {
+  "Excel had {value} here.": "Excel aveva {value} qui.",
+  "The value Excel calculated. dash does not work this formula out, so it does not change: {formula}": "Il valore calcolato da Excel. dash non calcola questa formula, quindi non cambia: {formula}",
+  "Formulas in “{sheet}” that kept the value Excel calculated, because dash came to an error or to several cells: {n}. They are marked: {list}.": "Formule di “{sheet}” che mantengono il valore di Excel, perché dash ha ottenuto un errore o più di una cella: {n}. Sono contrassegnate: {list}.",
+  "Cells in “{sheet}” that come to something else here than in Excel: {n}. They are marked: {list}.": "Celle di “{sheet}” che qui danno un risultato diverso da Excel: {n}. Sono contrassegnate: {list}.",
+  "Other cells in “{sheet}” that differ because they use those: {n}. They are marked too.": "Altre celle di “{sheet}” che differiscono perché usano celle che differiscono: {n}. Anche queste sono contrassegnate.",
+  "{cell} (Excel {was}, here {now})": "{cell} (Excel {was}, qui {now})",
+  "empty": "vuoto",
   "This cell was deleted while you were typing. Copy your text if you need it.": "Questa cella è stata eliminata mentre scrivevi. Copia il testo se ti serve.",
   "Typed over this column’s formula. Delete it to calculate this cell again.": "Scritto sopra la formula di questa colonna. Eliminalo per calcolare di nuovo la cella.",
   "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "Le celle dell’asse orizzontale non sono tutte numeri, quindi i punti sono a 1, 2, 3…",

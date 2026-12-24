@@ -399,7 +399,7 @@ if (!xlfn) {
       `<row r="2">${nc('A2', 1)}${nc('B2', 10)}${fc('C2', '_xlfn.LET(_xlpm.x,B2*2,_xlpm.x+1)', 21)}</row>` +
       `<row r="3">${nc('A3', 2)}${nc('B3', 20)}${fc('C3', '_xlfn.XLOOKUP(2,A2:A3,B2:B3)', 20)}</row>` +
       `<row r="4">${nc('A4', 3)}${nc('B4', 30)}${fc('C4', '_xlfn.GROUPBY(A2:A3,B2:B3,SUM)', 7)}</row>` +
-      `<row r="5">${nc('A5', 4)}${nc('B5', 40)}${fc('C5', '_xlfn.XLOOKUP(2.5,A2:A3,B2:B3,,-1)', 10)}</row>` +
+      `<row r="5">${nc('A5', 4)}${nc('B5', 40)}${fc('C5', '_xlfn.XLOOKUP(2.5,A2:A3,B2:B3,,-1)', 20)}</row>` +
       `<row r="6">${nc('A6', 5)}${nc('B6', 50)}${fc('C6', 'VLOOKUP(2,A2:B3,2,)', 20)}</row>` +
       `<row r="7">${nc('A7', 6)}${nc('B7', 60)}${fc('C7', '_xlfn.TEXTBEFORE("a-b","-")&_xlfn.TAKE(B2:B3,-1)', 0)}</row>` +
       '</sheetData></worksheet>'],
@@ -411,18 +411,16 @@ if (!xlfn) {
   const at = (r: number) => sheet.cells?.[`${calc}:${r + 1}`] ?? {}
   ok(at(0).f === '=LET(x,B1*2,x+1)',
     `an Excel LET imports LIVE, without its prefixes: ${JSON.stringify(at(0))}`)
-  // XLOOKUP is NOT brought in live: dash reads no match_mode or search_mode, so
-  // going live would swap Excel's right answer for a wrong one (#N/A here)
-  ok(at(1).f === undefined && at(1).xlsxF === '=_xlfn.XLOOKUP(2,A2:A3,B2:B3)',
-    `_xlfn.XLOOKUP keeps Excel's value and its prefixed text — dash's XLOOKUP lacks the match modes: ${JSON.stringify(at(1))}`)
-  ok(at(3).f === undefined && at(3).xlsxF === '=_xlfn.XLOOKUP(2.5,A2:A3,B2:B3,,-1)',
-    `XLOOKUP(…,,-1) (next smaller match) is not replaced by dash's #N/A: ${JSON.stringify(at(3))}`)
+  ok(at(1).f === '=XLOOKUP(2,A1:A2,B1:B2)' && at(1).xlsxF === undefined,
+    `XLOOKUP is live: ${JSON.stringify(at(1))}`)
+  ok(at(3).f === '=XLOOKUP(2.5,A1:A2,B1:B2,,-1)' && at(3).xlsxF === undefined,
+    `XLOOKUP(…,,-1), the next smaller match, is live and agrees with Excel: ${JSON.stringify(at(3))}`)
   ok(at(4).f === '=VLOOKUP(2,A1:B2,2,)',
     `VLOOKUP(…,2,) — an empty argument, read as FALSE — is live: ${JSON.stringify(at(4))}`)
   ok(at(5).f === '=TEXTBEFORE("a-b","-")&TAKE(B1:B2,-1)',
     `a function dash computes as Excel does still imports live, prefixes off: ${JSON.stringify(at(5))}`)
   const nl = imported.findings.find((x: { code: string }) => x.code === 'formula-not-live') as { message: string } | undefined
-  ok(!!nl && /^3 formulas/.test(nl.message), `and the import says 3 formulas stayed as Excel's values: ${nl?.message}`)
+  ok(!!nl && /^1 formula /.test(nl.message), `and the import says the one dash lacks stayed as Excel's value: ${nl?.message}`)
   const { liveFormula } = await import('../dash/src/xlsx.ts')
   const lx = liveFormula('_xlfn.XLOOKUP(2,A2:A3,B2:B3)')
   ok(!lx.ok && 'inexact' in lx && lx.inexact === 'XLOOKUP',

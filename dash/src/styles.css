@@ -1173,6 +1173,10 @@ button.dx-pitem:hover { background: var(--hover); }
 /* Every space somebody typed is shown, and kept: where white space collapses, a browser puts
    a no-break space for the second of two, which no lookup, TRIM or COUNTIF finds again. */
 .dg-cell:not([style*="white-space"]) > .dg-v { white-space: pre; }
+/* from an Excel file: its result kept, where dash cannot work the formula out; and a result
+   dash came to that Excel did not */
+.dg-cell.dg-kept { background-image: linear-gradient(135deg, var(--muted) 5px, transparent 5.5px) !important; background-repeat: no-repeat !important; }
+.dg-cell.dg-differs { background-image: linear-gradient(135deg, var(--warn-ink) 7px, transparent 7.5px) !important; background-repeat: no-repeat !important; }
 /* a value typed over a calculated column, in this cell only */
 .dg-cell.dg-lone { background-image: linear-gradient(135deg, var(--accent) 5px, transparent 5.5px) !important; background-repeat: no-repeat !important; }
 .dg-cell.dg-editing {

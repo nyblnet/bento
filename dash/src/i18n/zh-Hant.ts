@@ -7,6 +7,13 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Excel had {value} here.": "Excel 中此處為 {value}。",
+  "The value Excel calculated. dash does not work this formula out, so it does not change: {formula}": "Excel 計算的值。dash 不計算此公式，因此它不會改變：{formula}",
+  "Formulas in “{sheet}” that kept the value Excel calculated, because dash came to an error or to several cells: {n}. They are marked: {list}.": "「{sheet}」中有 {n} 個公式保留了 Excel 計算的值，因為 dash 得到了錯誤或多個儲存格。它們已標記：{list}。",
+  "Cells in “{sheet}” that come to something else here than in Excel: {n}. They are marked: {list}.": "「{sheet}」中有 {n} 個儲存格在此處的結果與 Excel 不同。它們已標記：{list}。",
+  "Other cells in “{sheet}” that differ because they use those: {n}. They are marked too.": "「{sheet}」中另有 {n} 個儲存格因使用了有差異的儲存格而不同。它們也已標記。",
+  "{cell} (Excel {was}, here {now})": "{cell}（Excel {was}，此處 {now}）",
+  "empty": "空",
   "This cell was deleted while you were typing. Copy your text if you need it.": "您輸入時此儲存格已被刪除。如有需要，請複製您的文字。",
   "Typed over this column’s formula. Delete it to calculate this cell again.": "此值覆蓋了該欄的公式。刪除它即可重新計算此儲存格。",
   "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "橫軸的儲存格並非全是數字，因此各點位於 1、2、3…",

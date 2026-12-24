@@ -20,6 +20,13 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "Excel had {value} here.": "O Excel tinha {value} aqui.",
+  "The value Excel calculated. dash does not work this formula out, so it does not change: {formula}": "O valor que o Excel calculou. O dash não calcula esta fórmula, então ele não muda: {formula}",
+  "Formulas in “{sheet}” that kept the value Excel calculated, because dash came to an error or to several cells: {n}. They are marked: {list}.": "Fórmulas de “{sheet}” que mantêm o valor do Excel, porque o dash chegou a um erro ou a mais de uma célula: {n}. Estão marcadas: {list}.",
+  "Cells in “{sheet}” that come to something else here than in Excel: {n}. They are marked: {list}.": "Células de “{sheet}” que aqui dão um resultado diferente do Excel: {n}. Estão marcadas: {list}.",
+  "Other cells in “{sheet}” that differ because they use those: {n}. They are marked too.": "Outras células de “{sheet}” que diferem porque usam células que diferem: {n}. Também estão marcadas.",
+  "{cell} (Excel {was}, here {now})": "{cell} (Excel {was}, aqui {now})",
+  "empty": "vazio",
   "This cell was deleted while you were typing. Copy your text if you need it.": "Esta célula foi excluída enquanto você digitava. Copie o texto se precisar dele.",
   "Typed over this column’s formula. Delete it to calculate this cell again.": "Digitado sobre a fórmula desta coluna. Exclua para que a célula seja calculada de novo.",
   "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "As células do eixo horizontal não são todas números, por isso os pontos estão em 1, 2, 3…",

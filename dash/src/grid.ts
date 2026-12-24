@@ -519,6 +519,13 @@ export function formulaRefusal(src: string): string | null {
  *  stored value — so the data column underneath is not what is shown? */
 const goneText = (): string => t('This cell was deleted while you were typing. Copy your text if you need it.')
 const loneText = (): string => t('Typed over this column’s formula. Delete it to calculate this cell again.')
+/** Why a cell that came from Excel is marked: it keeps Excel's result, or dash's differs. */
+const fromExcel = (c: { f?: unknown; v?: unknown; xlsxF?: unknown; xlsxV?: unknown } | undefined): { cls: string; why: string } | null => {
+  if (!c || typeof c.xlsxF !== 'string') return null
+  if (typeof c.f === 'string') return c.f === c.xlsxF && 'xlsxV' in c ? { cls: ' dg-differs', why: t('Excel had {value} here.', { value: c.xlsxV === null || c.xlsxV === '' ? t('empty') : typeof c.xlsxV === 'boolean' ? String(c.xlsxV).toUpperCase() : String(c.xlsxV) }) } : null
+  if ('xlsxV' in c && (c.xlsxV ?? null) !== (c.v ?? null)) return null // edited since
+  return { cls: ' dg-kept', why: t('The value Excel calculated. dash does not work this formula out, so it does not change: {formula}', { formula: c.xlsxF }) }
+}
 /** Text for a line that does not wrap: a line break is a space, and spaces are all kept. */
 const oneLine = (s: string): string => s.replace(/\r\n|[\r\n]/g, ' ')
 const overOwnsValue = (over: CellOverride | undefined): boolean =>
@@ -1718,12 +1725,13 @@ export class Grid {
           const dvCls = (why !== null ? ` ${INVALID_CLASS}` : '') + (rule && hasDropdown(rule) ? ' dv-list' : '')
           const dvArrow = rule && hasDropdown(rule) ? DROPDOWN_HTML : ''
           const lone = c.formula !== undefined && overOwnsValue(over) ? ' dg-lone' : ''
-          const dvTitle = why !== null ? ` title="${esc(why)}"` : lone ? ` title="${esc(loneText())}"` : ''
+          const xl = why === null && !lone ? fromExcel(over) : null
+          const dvTitle = why !== null ? ` title="${esc(why)}"` : xl ? ` title="${esc(xl.why)}"` : lone ? ` title="${esc(loneText())}"` : ''
           // A Yes/No column draws a checkbox: the dataset's own boolean type,
           // the same face a spreadsheet's Insert ▸ Checkbox gives a cell.
           const face = this.cellFace(c.type === 'bool' && !isErr(v) ? checkState(v) : null,
             fv !== undefined || c.formula !== undefined || (c.kind !== undefined && !!comp) || overOwnsValue(over), rule ?? null, v, esc(oneLine(shown)))
-          return `<div class="dg-cell${note}${bad}${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${fz.cls}${dvCls}${lone}"${dvTitle} ` +
+          return `<div class="dg-cell${note}${bad}${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${fz.cls}${dvCls}${lone}${xl?.cls ?? ''}"${dvTitle} ` +
             `role="gridcell" aria-colindex="${ariaColIndex(ci)}" aria-selected="${inSel}" ` +
             // THE ROVING TABINDEX. Exactly one cell in the grid is in the tab
             // order and it is the cursor — 300 focusable cells would mean 300
@@ -3822,7 +3830,7 @@ export class Grid {
     const fc = isErr(v) ? undefined : codeColor(v, cell?.format)
     const rule = dvRules.length ? canvasRuleAt(dvRules, row, col) : null
     const why = rule ? violationOf(rule, v) : null
-    const list = !!rule && hasDropdown(rule)
+    const list = !!rule && hasDropdown(rule), xl = why === null ? fromExcel(cell as Parameters<typeof fromExcel>[0]) : null
     // A HYPERLINK cell: styled as a link, with a small ↗ to open it. The
     // markup carries NO address — the click reads it back (`cvLinkAt`).
     const linked = cell?.f !== undefined && this.cvLinkAt(row, col) !== null
@@ -3831,8 +3839,8 @@ export class Grid {
       cell?.f !== undefined, rule, v, esc(cell?.wrap ? canvasShown(cell, v) : oneLine(canvasShown(cell, v))))
     return {
       cls: `${linked ? ' dg-link' : ''}${cell?.note ? ' dg-noted' : ''}${isErr(v) ? ' dg-err' : ''}` +
-        `${why !== null ? ` ${INVALID_CLASS}` : ''}${list ? ' dv-list' : ''}`,
-      title: why !== null ? ` title="${esc(why)}"` : '',
+        `${why !== null ? ` ${INVALID_CLASS}` : ''}${list ? ' dv-list' : ''}${xl?.cls ?? ''}`,
+      title: why !== null ? ` title="${esc(why)}"` : xl ? ` title="${esc(xl.why)}"` : '',
       css: fc ? `;color:${fc}` : '',
       html: `<span class="dg-v">${face}</span>${list ? DROPDOWN_HTML : ''}` +
         (linked ? `<span class="dg-linkgo" role="link" title="${esc(t('Open link (or Ctrl+click the cell)'))}">↗</span>` : ''),

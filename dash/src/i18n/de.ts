@@ -7,6 +7,13 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "Excel had {value} here.": "Excel hatte hier {value}.",
+  "The value Excel calculated. dash does not work this formula out, so it does not change: {formula}": "Der Wert, den Excel berechnet hat. dash rechnet diese Formel nicht, daher ändert er sich nicht: {formula}",
+  "Formulas in “{sheet}” that kept the value Excel calculated, because dash came to an error or to several cells: {n}. They are marked: {list}.": "Formeln in „{sheet}“, die den Wert aus Excel behalten, weil dash auf einen Fehler oder auf mehr als eine Zelle kam: {n}. Sie sind markiert: {list}.",
+  "Cells in “{sheet}” that come to something else here than in Excel: {n}. They are marked: {list}.": "Zellen in „{sheet}“, die hier etwas anderes ergeben als in Excel: {n}. Sie sind markiert: {list}.",
+  "Other cells in “{sheet}” that differ because they use those: {n}. They are marked too.": "Weitere Zellen in „{sheet}“, die abweichen, weil sie abweichende Zellen verwenden: {n}. Auch sie sind markiert.",
+  "{cell} (Excel {was}, here {now})": "{cell} (Excel {was}, hier {now})",
+  "empty": "leer",
   "This cell was deleted while you were typing. Copy your text if you need it.": "Diese Zelle wurde gelöscht, während Sie getippt haben. Kopieren Sie Ihren Text, falls Sie ihn brauchen.",
   "Typed over this column’s formula. Delete it to calculate this cell again.": "Über die Formel dieser Spalte geschrieben. Löschen Sie den Wert, damit die Zelle wieder berechnet wird.",
   "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "Die Zellen für die waagerechte Achse sind nicht alle Zahlen, daher liegen die Punkte bei 1, 2, 3…",

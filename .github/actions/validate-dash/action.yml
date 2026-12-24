@@ -521,6 +521,11 @@ runs:
       # Also the size guards (past XFD, a hostile <col max>, 200k cells).
       shell: bento-step {0}
       run: node scripts/test-dash-xlsx-grid.ts
+    - name: an Excel workbook of several sheets stays alive in dash
+      shell: bento-step {0}
+      # Models of 2 to 14 sheets, and one workbook a rule: other sheets, names,
+      # tables, arrays, and every result held to the one the file stores.
+      run: node scripts/test-dash-xlsx-live.ts
 
     - name: bento/dash WebGL
       shell: bento-step {0}

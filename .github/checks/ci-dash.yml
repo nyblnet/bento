@@ -215,6 +215,10 @@ jobs:
         # Times that add up to hours, a dataset cell typed over with a formula and
         # the totals and pivot over it, the formulas that used to be wrong.
         run: node scripts/test-dash-excelresults-browser.mjs
+      - name: an Excel workbook of several sheets stays alive in dash
+        # Both import doors in the built app: a changed input reaches the summary,
+        # what differs from Excel is marked, and typing over it takes the mark away.
+        run: node scripts/test-dash-xlsx-live-browser.mjs
       - name: what somebody types in dash is what the cell holds
         # Real keys at a person's pace in the built app: over cut-off columns and
         # rows, while a colleague edits, with two spaces, over a calculated cell.

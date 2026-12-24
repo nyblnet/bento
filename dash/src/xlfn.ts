@@ -42,26 +42,11 @@ PREFIX.SORT = '_xlfn._xlws.'
 export const XLFN_FUNCTIONS: readonly string[] = Object.keys(PREFIX)
 
 /**
- * The prefixed functions an IMPORT may take the prefix off — and so bring in
- * LIVE, computed by dash instead of showing the number Excel saved.
- *
- * Not every function above. Exporting with the prefix is always right; going
- * live on import is right only where dash computes what Excel computes for
- * EVERY argument a file can hold. dash's XLOOKUP reads no match_mode or
- * search_mode, so `_xlfn.XLOOKUP(2.5,A2:A3,B2:B3,,-1)` (Excel: the next smaller
- * match, 10) would go live as #N/A — a right number replaced by a wrong one,
- * the damage xlsx.ts `liveFormula` exists to prevent. Before this module every
- * prefixed function was refused on import, so a function left off this list
- * behaves exactly as it always did: Excel's value kept, the text kept beside
- * it, the prefix written back out. These are the ones the LET/LAMBDA rig
- * (test-dash-lambda.ts) holds to Excel argument by argument; one joins when
- * its every argument is read as Excel reads it.
+ * The prefixed functions an IMPORT may take the prefix off, and so bring in LIVE: all of
+ * them. Each is held to Microsoft's examples (test-dash-excel-docs.ts), and the import then
+ * holds every single result to the one Excel stored (xlsxlive.ts).
  */
-export const XLFN_LIVE: ReadonlySet<string> = new Set([
-  'LET', 'LAMBDA', 'MAP', 'REDUCE', 'SCAN', 'BYROW', 'BYCOL', 'MAKEARRAY',
-  'TEXTSPLIT', 'TEXTBEFORE', 'TEXTAFTER', 'HSTACK', 'VSTACK', 'TAKE', 'DROP',
-  'CHOOSECOLS', 'CHOOSEROWS', 'WRAPROWS', 'WRAPCOLS', 'TOCOL', 'TOROW', 'EXPAND',
-])
+export const XLFN_LIVE: ReadonlySet<string> = new Set(XLFN_FUNCTIONS)
 
 type Tok = { k: 'id' | 'other'; s: string }
 

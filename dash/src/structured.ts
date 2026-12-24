@@ -104,6 +104,11 @@ export function tableIndex(doc: DashDoc, honoured: Map<string, Judged>): TableIn
       table: s as TableSheet, placed, host: placed ? names.get(placed.at.on) : undefined,
     })
   }
+  // …and by what Excel called it, where no sheet has that name.
+  for (const s of doc.sheets) {
+    const k = s.kind === 'table' ? (s as TableSheet).tableName?.toLowerCase() : undefined, own = byName.get(s.name.toLowerCase())
+    if (k && own && !byName.has(k)) byName.set(k, own)
+  }
   return { byName }
 }
 

@@ -216,7 +216,7 @@ console.log('\n— export, re-import: the round trip')
   const out = await exportXlsx(doc, { at: new Date(Date.UTC(2026, 0, 1)) })
   const parts = await readZip(out.bytes)
   const ws = new TextDecoder().decode(parts.get('xl/worksheets/sheet1.xml'))
-  ok(/<c r="B6" s="\d+"><f>SUM\(B4:B5\)<\/f><\/c>/.test(ws), 'the spreadsheet goes out as a worksheet with B6 a real =SUM formula')
+  ok(/<c r="B6" s="\d+"><f>SUM\(B4:B5\)<\/f><v>[\d.]+<\/v><\/c>/.test(ws), 'the spreadsheet goes out as a worksheet with B6 a real =SUM formula')
   ok(/<pane xSplit="1" ySplit="3" topLeftCell="B4" activePane="bottomRight" state="frozen"\/>/.test(ws), 'with its frozen pane')
   ok(/<col min="1" max="1" width="20.00" customWidth="1"\/>/.test(ws), 'its width in Excel characters')
   ok(/<row r="1" ht="30" customHeight="1">/.test(ws), 'and its row height in points')
@@ -277,7 +277,7 @@ console.log('\n— a hostile <col max> is clamped to the sheet, not looped over'
   ok(Date.now() - t1 < 2000, `and does not spin (${Date.now() - t1} ms)`)
 }
 
-console.log('\n— review: an array formula stays Excel\'s, block and all')
+console.log('\n— an array formula calculates, and goes back as one')
 {
   const ARR = await build({
     sheets: [{
@@ -290,25 +290,25 @@ console.log('\n— review: an array formula stays Excel\'s, block and all')
   })
   const r = await importXlsx(ARR, { layout: 'grid', idPrefix: 'a' })
   const g = r.sheets[0] as CanvasSheet
-  ok(!('f' in cell(g, 'C1')) && cell(g, 'C1').xlsxF === '=A1:A3*B1:B3' && cell(g, 'C1').v === 10 &&
-    cell(g, 'C1').xlsxArray === 'C1:C3', `a multi-cell array formula is NOT made live: cached 10, source and block kept (${JSON.stringify(g.cells.C1)})`)
-  ok(cell(g, 'C2').v === 40 && cell(g, 'C3').v === 90, 'its covered cells keep Excel\'s results')
-  ok(cell(g, 'D1').xlsxArray === 'D1' && cell(g, 'D1').v === 140, 'a single-cell array formula is kept the same way')
+  ok(cell(g, 'C1').f === '=A1:A3*B1:B3' && !('v' in cell(g, 'C1')) &&
+    cell(g, 'C1').xlsxArray === 'C1:C3', `a multi-cell array formula is live, and its block kept (${JSON.stringify(g.cells.C1)})`)
+  ok(!g.cells.C2 && !g.cells.C3, 'the results it left in its block are not values of those cells')
+  ok(cell(g, 'D1').xlsxArray === 'D1' && cell(g, 'D1').f === '=SUM(A1:A3*B1:B3)', 'a single-cell array formula is live too')
   const rc = recalcWorkbook(workbookSources({ sheets: r.sheets as Sheet[] })).get(g.id)
   const c1 = rc?.values.get(cellKey(0, 2))
-  ok(c1 === undefined || c1 === 10, `nothing computes C1 into #SPILL! (${JSON.stringify(c1)})`)
-  ok(r.findings.some((f) => f.code === 'formula-not-live' && /array/i.test(f.message)), 'the finding says they are array formulas')
+  ok(c1 === 10 && rc?.values.get(cellKey(2, 2)) === 90 && rc?.values.get(cellKey(0, 3)) === 140, `C1 spills 10, 40, 90 and D1 is 140 (${JSON.stringify(c1)})`)
+  ok(!r.findings.some((f) => /^formula/.test(f.code)), 'there is nothing to report about them')
   const out = await exportXlsx({ title: 'a', sheets: [g] } as unknown as DashDoc, { at: new Date(0) })
   const ws = new TextDecoder().decode((await readZip(out.bytes)).get('xl/worksheets/sheet1.xml'))
   ok(/<c r="C1" s="\d+"><f t="array" ref="C1:C3">A1:A3\*B1:B3<\/f><v>10<\/v><\/c>/.test(ws), 'export writes C1 back as <f t="array" ref="C1:C3">')
   ok(/<f t="array" ref="D1">SUM\(A1:A3\*B1:B3\)<\/f>/.test(ws), 'and D1 as a one-cell array')
   const back = (await importXlsx(out.bytes, { layout: 'grid', idPrefix: 'b' })).sheets[0] as CanvasSheet
-  ok(cell(back, 'C1').xlsxArray === 'C1:C3' && cell(back, 'C2').v === 40, 'and it re-imports as the same block')
-  // the dataset door: an array formula is not live there either
-  const ds = await importXlsx(ARR, { layout: 'table', idPrefix: 'd' })
+  ok(cell(back, 'C1').xlsxArray === 'C1:C3' && cell(back, 'C1').f === '=A1:A3*B1:B3', 'and it re-imports as the same block')
+  // the dataset door: a block of cells has no room there
+  const ds = await importXlsx(ARR, { layout: 'dataset', idPrefix: 'd' })
   const over = Object.values((ds.sheets[0] as { cells?: Record<string, Record<string, unknown>> }).cells ?? {})
-  ok(over.some((o) => o.xlsxArray && o.xlsxF) && !over.some((o) => typeof o.f === 'string' && /A1:A3|A\d:A\d/.test(o.f as string)),
-    'the dataset import keeps array formulas as Excel\'s too')
+  ok(over.some((o) => o.xlsxArray === 'C1:C3' && o.xlsxF && o.f === undefined),
+    'the dataset import keeps a block as Excel\'s')
 }
 
 console.log('\n— review: a spreadsheet\'s reference into a dataset clears the header Excel adds')

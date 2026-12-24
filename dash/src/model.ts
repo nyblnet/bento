@@ -176,7 +176,9 @@ export interface CellOverride {
   xlsxArray?: string
   /** With `xlsxF` on a spreadsheet cell: the value it was kept against. Once
    *  `v` no longer equals it somebody edited the cell, and `xlsxF` is not
-   *  written back (xlsx.ts `xlsxStill`). */
+   *  written back (xlsx.ts `xlsxStill`).
+   *  Beside a LIVE formula, for as long as `xlsxF` equals `f`: Excel's result,
+   *  which dash's differs from (xlsxlive.ts). */
   xlsxV?: unknown
   /** Volatiles (`TODAY()`): the moment this value was committed. */
   froze?: string
@@ -312,6 +314,9 @@ export interface TableSheet {
   pageSetup?: PageSetup
   id: string
   name: string
+  /** What Excel called the table this came from: `Sales[Amount]` in a formula means it as
+   *  the sheet's own name does, and it goes back out under it. */
+  tableName?: string
   kind: 'table'
   /**
    * Row ids: minted at insert, never reused, run-length encoded as
