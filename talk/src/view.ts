@@ -201,12 +201,43 @@ interface RowOpts {
 /** Put `want` into `list` in order, moving as few nodes as the change needs:
  *  a node that is moved loses its focus and its caret. */
 function place(list: HTMLElement, want: HTMLElement[]): void {
+  // What goes, goes FIRST. With an old node left standing in the way, every node
+  // after it is inserted again: a node that is moved loses the focus and cuts a
+  // composition off (an open edit box), and the browser loses the row it was
+  // keeping in place for whoever is reading (scroll anchoring).
+  const keep = new Set<Node>(want)
+  const back = holdPlace(list, keep)
+  for (const n of [...list.childNodes]) if (!keep.has(n)) n.remove()
   let at = list.firstChild
   for (const node of want) {
     if (node === at) { at = at.nextSibling; continue }
     list.insertBefore(node, at)
   }
-  while (at) { const next = at.nextSibling; list.removeChild(at); at = next }
+  back()
+}
+
+/** The browser keeps the reader's place by a row on screen that stays. When every
+ *  row on screen is about to be drawn again (replies that all quote the message
+ *  just edited), there is none: then it is kept here, by the first one's id. */
+function holdPlace(list: HTMLElement, keep: Set<Node>): () => void {
+  const none = (): void => {}
+  const rows = [...list.children] as HTMLElement[]
+  if (rows.every((n) => keep.has(n))) return none
+  const scroll = list.parentElement!
+  const box = scroll.getBoundingClientRect()
+  let id: string | undefined, top = 0
+  for (const n of rows) {
+    const r = n.getBoundingClientRect()
+    if (r.bottom <= box.top) continue
+    if (r.top >= box.bottom) break
+    if (keep.has(n)) return none
+    if (id === undefined && n.dataset.id) { id = n.dataset.id; top = r.top }
+  }
+  if (id === undefined) return none
+  return () => {
+    const n = ([...list.children] as HTMLElement[]).find((x) => x.dataset.id === id)
+    if (n) scroll.scrollTop += n.getBoundingClientRect().top - top
+  }
 }
 
 export class View {
@@ -853,6 +884,21 @@ export class View {
     if (this.replyTo && !findMessage(this.store.doc, this.replyTo)) this.setReply(null, false)
   }
 
+  /** "Show earlier messages": one button, kept, so that a paint moves nothing */
+  private earlier = this.earlierButton()
+  private earlierButton(): HTMLButtonElement {
+    const more = el('button', 'tk-earlier')
+    more.type = 'button'
+    more.onclick = () => {
+      const s = this.$('tkScroll')
+      const fromEnd = s.scrollHeight - s.scrollTop
+      this.shown += WINDOW
+      this.paintList(false)
+      s.scrollTop = s.scrollHeight - fromEnd
+    }
+    return more
+  }
+
   private paintList(mine: boolean): void {
     const doc = this.store.doc
     const ch = channelOf(doc, this.store.channelId)
@@ -871,22 +917,16 @@ export class View {
 
     const wasAtEnd = this.atEnd()
     const before = ch.messages.length
-    const start = Math.max(0, ch.messages.length - this.shown)
+    // the message being edited is always drawn, however many came after it
+    const inEdit = this.editing && !this.editingPane ? ch.messages.findIndex((m) => m.id === this.editing) : -1
+    const start = Math.max(0, Math.min(ch.messages.length - this.shown, inEdit < 0 ? Infinity : inEdit))
     const visible = ch.messages.slice(start)
     const self = authorId()
 
     const want: HTMLElement[] = []
     if (start > 0) {
-      const more = el('button', 'tk-earlier', t('Show earlier messages'))
-      more.type = 'button'
-      more.onclick = () => {
-        const s = this.$('tkScroll')
-        const fromEnd = s.scrollHeight - s.scrollTop
-        this.shown += WINDOW
-        this.paintList(false)
-        s.scrollTop = s.scrollHeight - fromEnd
-      }
-      want.push(more)
+      this.earlier.textContent = t('Show earlier messages')
+      want.push(this.earlier)
     }
     if (!visible.length) want.push(el('div', 'tk-empty', t('Nothing here yet. Say something.')))
 
@@ -921,7 +961,9 @@ export class View {
         // a row being edited keeps its node, or the caret would be thrown away
         if (row && editing && row.el.querySelector('.tk-editbox')) row.sig = sig
         else {
+          const old = row?.el
           row = { el: this.row(ch, m, cont, reacts, parent, editing, opts), sig }
+          this.carryPicker(old, row.el, m.id)
           this.rows.set(m.id, row)
         }
       }
@@ -938,14 +980,7 @@ export class View {
     const held = holdFocus(list)
     placeTtlLine(want, ch, doc) // who turned disappearing messages on or off
 
-    // place the wanted nodes with as few moves as the change needs
-    let at = list.firstChild
-    for (const node of want) {
-      if (node === at) { at = at.nextSibling; continue }
-      list.insertBefore(node, at)
-    }
-    while (at) { const next = at.nextSibling; list.removeChild(at); at = next }
-
+    place(list, want)
     restoreFocus(list, held, () => this.focusInput())
     if (mine || wasAtEnd) this.scrollToEnd()
     else if (before > Number(list.dataset.count ?? before)) {
@@ -1193,19 +1228,8 @@ export class View {
       }
       const smile = act(ICON.smile, t('React'), () => {
         const open = acts.querySelector('.tk-picker')
-        if (open) { open.remove(); return }
-        const pick = el('div', 'tk-picker')
-        for (const e of REACTIONS) {
-          const b = el('button', '', e)
-          b.type = 'button'
-          // react first: the repaint finds the focus here, on the emoji, and
-          // puts it on the reaction's chip (removing the picker first drops it)
-          b.onclick = () => { this.react(m.id, e); pick.remove() }
-          b.dataset.ctl = 'pick:' + e
-          pick.appendChild(b)
-        }
-        pick.appendChild(this.moreReactions(m.id, () => pick.remove()))
-        acts.appendChild(pick)
+        if (open) open.remove()
+        else acts.appendChild(this.quickReactions(m.id))
       }, 'react')
       smile.classList.add('tk-act-react')
       // in the pane every reply answers the thread: Reply is its composer
@@ -1224,6 +1248,30 @@ export class View {
     }
     this.rowExtra?.(art, m, editing)
     return art
+  }
+
+  /** A message's quick row of reactions. */
+  private quickReactions(id: string): HTMLElement {
+    const pick = el('div', 'tk-picker')
+    // chosen: a row drawn again for this very reaction does not open it again
+    const done = (): void => { pick.classList.add('done') }
+    for (const e of REACTIONS) {
+      const b = el('button', '', e)
+      b.type = 'button'
+      // react first: the repaint finds the focus here, on the emoji, and
+      // puts it on the reaction's chip (removing the picker first drops it)
+      b.onclick = () => { done(); this.react(id, e); pick.remove() }
+      b.dataset.ctl = 'pick:' + e
+      pick.appendChild(b)
+    }
+    pick.appendChild(this.moreReactions(id, () => pick.remove()))
+    return pick
+  }
+
+  /** `next` takes the place of `old`, the same message drawn again: quick
+   *  reactions that were open stay open (somebody else reacted, meanwhile). */
+  private carryPicker(old: HTMLElement | undefined, next: HTMLElement, id: string): void {
+    if (old?.querySelector('.tk-acts > .tk-picker:not(.done)')) next.querySelector('.tk-acts')?.appendChild(this.quickReactions(id))
   }
 
   private editBox(m: Message): HTMLElement {
@@ -1530,12 +1578,14 @@ export class View {
       const parent = m.re ? byId.get(m.re) : undefined
       const editing = this.editing === m.id && this.editingPane
       const opts: RowOpts = { names: this.namesFor(m, known), pane: true, noQuote: i === 0 || m.re === rootId, pinned: isPinned(doc, m.id), ...this.fwdOpts(m) }
-      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, reacts, parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m)), pollSig(doc, m)])
+      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, reacts, opts.noQuote ? '' : parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m)), pollSig(doc, m)])
       let row = this.paneRows.get(m.id)
       if (!row || row.sig !== sig) {
         if (row && editing && row.el.querySelector('.tk-editbox')) row.sig = sig
         else {
+          const old = row?.el
           row = { el: this.row(ch, m, false, reacts, parent, editing, opts), sig }
+          this.carryPicker(old, row.el, m.id)
           this.paneRows.set(m.id, row)
         }
       }
