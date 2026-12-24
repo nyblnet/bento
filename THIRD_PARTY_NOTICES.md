@@ -40,10 +40,22 @@ comment near the top of every built shell and every saved Bento document.
 - Copyright 2022 The Instrument Sans Project Authors
 - Project: https://github.com/Instrument/instrument-sans
 
+## Bundled icon artwork (ships inside the shell; copied into decks that use it)
+
+### Lucide
+- License: ISC
+- Copyright (c) 2026 Lucide Icons and Contributors
+- Project: https://lucide.dev / https://github.com/lucide-icons/lucide
+- Use: the Insert ▸ Icon library in bento/slides (a curated ~290-icon subset,
+  vendored as path data by `scripts/build-slides-iconlib.mjs` from
+  lucide-static 1.94.0). An icon placed in a deck is stored in it as path data.
+- Icons derived from Feather: MIT, Copyright (c) 2013-present Cole Bemis.
+
 ---
 
 Full MIT license text is reproduced in the shell's `NOTICE` comment and in the
-`LICENSE` file. The SIL Open Font License 1.1 text is available at
+`LICENSE` file. The ISC license text is reproduced in the shell's NOTICE
+comment. The SIL Open Font License 1.1 text is available at
 https://openfontlicense.org.
 
 Dev-only tooling (Vite, TypeScript, `vite-plugin-singlefile`, `qrcode`,

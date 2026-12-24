@@ -180,6 +180,12 @@ jobs:
         # static face's weight and italic; Bold then draws the font's own 700,
         # 1.55x wider than 400, where the old `normal` drew faux bold at 1x.
         run: node scripts/test-slides-font-weight-browser.mjs
+      - name: Replace fonts in Chromium
+        # ⌘K and File ▸ Replace fonts… open one dialog; a swap redraws the
+        # canvas (measured width), keeps the token binding and is ONE undo
+        # step; Esc writes nothing; "Use an embedded font" adds the built-in
+        # face, which loads and survives a save; a reader copy never offers it.
+        run: node scripts/test-slides-fontswap-browser.mjs
       - name: Write chrome follows the copy's role in Chromium
         # canWriteDeck is an allowlist that fails closed: an audience, reader or
         # unknown-role copy arriving in a running editor (dropped, loadDoc) gets
@@ -268,6 +274,12 @@ jobs:
         # range across a parent copies parents only, never its states; plural
         # and singular toasts.
         run: node scripts/test-slides-copy-slides-browser.mjs
+      - name: Slide sorter and sections in Chromium
+        # G opens a grid of the parent slides; a dragged range, H, ⌘D, Add
+        # section, Move section up, a header drag and Delete are one undo
+        # step each; a collapsed section keeps its thumbnails in the DOM; a
+        # reader copy opens the sorter and cannot change anything.
+        run: node scripts/test-slides-sorter-browser.mjs
       - name: Agent-safe reads in Chromium
         # read(), compact() and the Copy JSON menu items hand out the deck with
         # its sharing keys left out (one strip function, embedded documents
@@ -282,6 +294,14 @@ jobs:
         # handles and arrows do not move it; ⌘L toggles, and with nothing
         # selected it is left to the browser.
         run: node scripts/test-slides-lock-browser.mjs
+      - name: Keys typed in a dialog stay in the dialog in Chromium
+        # With Export slides as images or Document properties open over a
+        # selected shape, arrows, Delete and tool letters leave the slide
+        # alone; a letter does not open the text box behind; Space presses
+        # the focused button; Esc closes an open menu and keeps the
+        # selection; closed, the keys edit again, one undo step each; in a
+        # reader copy an arrow in the dialog does not walk the slides.
+        run: node scripts/test-slides-dialog-keys-browser.mjs
       - name: Press and drag on an unselected element in Chromium
         # The Selecto -> Moveable handoff: pressing an unselected element (or a
         # full-slide backdrop) and dragging moves it with no page errors (Moveable
@@ -293,6 +313,14 @@ jobs:
         # thumb (plain, hidden, parent, state) leaves the list and the thumb
         # where they were; keyboard navigation still reveals the current slide.
         run: node scripts/test-slides-sidebar-click-browser.mjs
+      - name: Slide status and assignee in Chromium
+        # Right-click a thumbnail to mark it Draft / In review / Done (a chip
+        # appears, measured inside the thumb and clear of the comment badge);
+        # a multi-selection is one undo step; Assign slide… keeps markup as
+        # text; ⌘K opens the menu; a newer build's status survives; the show
+        # carries none of it; a sync op re-labels without an undo step; a
+        # reader sees chips and gets no menu.
+        run: node scripts/test-slides-status-browser.mjs
       - name: Rounded tables in Chromium
         # A rounded table whose rows outgrow its box shows its last row (#494),
         # keeps rounded corners on its real bottom, and a short one still
@@ -302,6 +330,15 @@ jobs:
         # ⌘C then ⌘V onto another slide keeps the element's position; onto the
         # source slide it steps +20 and cascades (#569).
         run: node scripts/test-slides-paste-position-browser.mjs
+      - name: Slides from outline in Chromium
+        # ⌘K → Slides from outline…: a Markdown deck lands after the current
+        # slide's states, nothing overflows (validate() and rendered
+        # geometry), a long body splits, one ⌘Z undoes it all; an outline
+        # pasted into the slide list makes slides, onto the canvas a text
+        # box; a read-only copy offers none of it. Code, maths, tables and
+        # pictures become real elements that fit their boxes (rendered
+        # rects, scrollWidth); a linked picture is never requested.
+        run: node scripts/test-slides-outline-browser.mjs
       - name: Save queue in Chromium
         # Real ⌘S and auto-save with the file write held open: an edit made
         # during a write stays dirty, writes never overlap, the dot goes out
@@ -541,6 +578,16 @@ jobs:
         # shown and hidden by one toggle at the head of the Slideshow and zoom
         # row, which carries a dot when the slide has notes and fits at 320px.
         run: node scripts/test-slides-notes-pane-browser.mjs
+      - name: Find and replace across the deck in Chromium
+        if: ${{ !cancelled() }}
+        # ⌘F opens the bar (also while a box is being edited, seeded with the
+        # selection); Enter, F3 and ⌘G in the bar walk every slide, its notes,
+        # tables, charts and comments, painting the match inside its box, while
+        # ⌘G on the canvas is still Group; Replace shows before it replaces;
+        # Replace all keeps {{page}}, skips comments, is ONE undo step and
+        # reaches a second window; read-only gets Find only; nothing stored;
+        # RTL and 320px.
+        run: node scripts/test-slides-find-browser.mjs
       - name: Shortcuts dialog fits in Chromium
         if: ${{ !cancelled() }}
         # No key overlaps a name, in en, pt and de, desktop and phone.
@@ -570,6 +617,21 @@ jobs:
         # ⌘K opens, filters, runs, closes; the keys that moved into the command
         # list still work, and not while typing in a field.
         run: node scripts/test-slides-command-palette-browser.mjs
+      - name: Suggest layouts in Chromium
+        if: ${{ !cancelled() }}
+        # ⌘K → Suggest layouts and the slide panel's Apply layout… lead with live
+        # suggestions; Enter moves the slide's own elements (ids, content, morph
+        # pairing and selection kept, measured on the canvas, no overflow) as one
+        # undo step; Esc arms nothing; 320px stays on screen; read-only offers none.
+        run: node scripts/test-slides-suggest-browser.mjs
+      - name: Deck templates in Chromium
+        if: ${{ !cancelled() }}
+        # New from template…: File, ⌘K and the New-slide picker open the
+        # gallery; Use template on every template keeps docId, title and live
+        # session, measures no overflow and undoes in one step; Add its slides
+        # lands after the current unit in the deck's colours, fits 4:3, undoes
+        # in one step; a phone gets two columns; a read-only deck offers none.
+        run: node scripts/test-slides-templates-browser.mjs
       - name: Canvas feedback in Chromium
         if: ${{ !cancelled() }}
         # The modifier line, the transform pill, morph pairing (badge, ghost,
@@ -611,11 +673,32 @@ jobs:
         if: ${{ !cancelled() }}
         # Layers and canvas drops put elements inside auto-layout frames, at a slot.
         run: node scripts/test-slides-frame-drop-browser.mjs
+      - name: Insert diagram in Chromium
+        if: ${{ !cancelled() }}
+        # The Diagram button and ⌘K open nine live previews; a click inserts
+        # one selected dg- group (measured on the canvas), ⌘Z is one step;
+        # read-only offers none of it; 390px LTR and RTL do not scroll sideways.
+        run: node scripts/test-slides-diagrams-browser.mjs
       - name: The top bar's map in Chromium
         if: ${{ !cancelled() }}
         # Save ▾ saves; the wordmark's File menu acts on the document; the app
         # cluster (shortcuts, help, preferences) is the app; About is about.
         run: node scripts/test-slides-menus-ia-browser.mjs
+      - name: The theme gallery in Chromium
+        if: ${{ !cancelled() }}
+        # File ▸ Themes…, ⌘K and the slide panel open twelve live previews; a
+        # click restyles the canvas (measured), ⌘Z is one step; read-only
+        # offers none of it; 390px LTR and RTL do not scroll sideways. Hover
+        # or arrow previews a theme ON the canvas (measured) while the doc,
+        # sync channel, IndexedDB and a second tab see nothing; an applied
+        # backdrop is locked.
+        run: node scripts/test-slides-themes-browser.mjs
+      - name: Themes, outline, templates and Suggest layouts together in Chromium
+        if: ${{ !cancelled() }}
+        # A backdrop theme, then outline and template slides (they wear it),
+        # a suggested layout, another theme, Check accessibility; each one
+        # undo step.
+        run: node scripts/test-slides-together-browser.mjs
       - name: Figma's paint sections in Chromium
         if: ${{ !cancelled() }}
         # ⠿ and + on Fill/Stroke/Shadow/Blur headers; 👁 hides a paint (kept), − removes it.
@@ -745,3 +828,31 @@ jobs:
         # clipped frame child exports clipped, a hidden selection cannot be
         # exported to an image; alt is role="img" only where it is a picture.
         run: node scripts/test-slides-render-fixes-browser.mjs
+      - name: Check accessibility in Chromium
+        if: ${{ !cancelled() }}
+        # File ▸ Check accessibility and ⌘K open the pane; contrast is read
+        # off the rendered glyphs; a row selects its element; Add alt text
+        # opens the panel on Format with Export unfolded; Mark decorative,
+        # Use as title, Fix order (pixel-identical), Delete, Add legend and
+        # Show controls are one undo step each; alt "" saves; the pane speaks
+        # German; a read-only copy lists and navigates without fix buttons.
+        run: node scripts/test-slides-a11ycheck-browser.mjs
+
+      - name: Icon library in Chromium
+        if: ${{ !cancelled() }}
+        # Insert ▸ Icon: the picker opens lazily, filters and walks by keyboard
+        # without the keys reaching the canvas; a pick is ONE selected path
+        # shape in the accent by theme reference, round-capped, centred
+        # (measured), undone in one ⌘Z; Moveable's box resizes it ratio-locked;
+        # a theme change recolours it and a save keeps it; a reader copy offers
+        # none of it; at 390px it sits in ＋ and the sheet fits.
+        run: node scripts/test-slides-iconlib-browser.mjs
+      - name: Shrink text on overflow in Chromium
+        if: ${{ !cancelled() }}
+        # The inspector switch and ⌘K are one undo step each; typed text stays
+        # inside its box while typing and the commit shrinks fontSize without
+        # growing h (one ⌘Z restores both); deleting text and widening the box
+        # grow it back; the size field sets a new base; the floor is shown and
+        # validate() still reports it; opening a deck writes nothing; present
+        # and a build without the flag draw the same; a reader copy cannot switch it.
+        run: node scripts/test-slides-autofit-browser.mjs
