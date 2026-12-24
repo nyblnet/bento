@@ -645,10 +645,8 @@ const rectSize = (a: CellRef, b: CellRef): number =>
  *
  * `scope` decides two things and refuses rather than guessing at both: whether
  * a named sheet exists (it does not ⇒ `missing`, and the formula is `#REF!`),
- * and how much of a rectangle that sheet occupies. The size cap is checked on
- * the rectangle AS WRITTEN, before any clipping — `A1:XFD1048576` is a typo
- * whichever sheet it lands on, and answering it with a clipped handful of cells
- * would be answering a question nobody asked.
+ * and how much of a rectangle that sheet occupies. `A1:XFD1048576` is refused as
+ * written, before any clipping: it is a typo whichever sheet it lands on.
  */
 export function bindRefs(src: string, scope: RefScope = NO_SHEETS): { expr: string; deps: Dep[] } {
   const deps: Dep[] = []
@@ -679,13 +677,11 @@ export function bindRefs(src: string, scope: RefScope = NO_SHEETS): { expr: stri
       deps.push({ name, sheet, cells: [{ ...u.from, sheet }], at })
       return name
     }
-    // A WHOLE column or row (`A:A`, `1:1`) is the sheet's edge by definition,
-    // not a typo, so the cap is asked of what it CLIPS to — which is what the
-    // sheet holds, and the same work as the explicit range over those cells. So is
-    // `A2:A1048576`, which is how "all of it but the heading" is written.
-    // (To both edges it is a typo still.)
-    const toEdge = Math.max(u.from.row, u.to.row) === SHEET_ROWS - 1 !== (Math.max(u.from.col, u.to.col) === SHEET_COLS - 1)
-    if (!u.whole && !toEdge && rectSize(u.from, u.to) > RANGE_CELL_MAX) {
+    // The cap is asked of what a range CLIPS to, which is what the sheet holds: `A:A`, `A2:A1048576`
+    // ("all of it but the heading", and a row shorter once one is deleted) and `A1:F400000` are
+    // all as much work as the cells that are there. Only most of the grid in BOTH directions is a typo.
+    const typo = at.rows > SHEET_ROWS / 2 && at.cols > SHEET_COLS / 2
+    if (!u.whole && typo) {
       deps.push({ name, sheet, cells: [], tooBig: true })
       return name
     }

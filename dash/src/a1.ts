@@ -282,12 +282,27 @@ export function expandRange(r: RangeRef): CellRef[] | null {
 
 // --- Translation (fill, copy/paste) -----------------------------------------
 
-const shifted = (r: CellRef, dRow: number, dCol: number): string => formatRef({
-  col: r.absCol ? r.col : r.col + dCol,
-  row: r.absRow ? r.row : r.row + dRow,
-  absCol: r.absCol,
-  absRow: r.absRow,
+const moveTo = (r: CellRef, dRow: number, dCol: number): CellRef => ({
+  ...r, col: r.absCol ? r.col : r.col + dCol, row: r.absRow ? r.row : r.row + dRow,
 })
+/** (past the last row or column there is nothing, as there is not above the first) */
+const inside = (r: CellRef): boolean => r.row >= 0 && r.col >= 0 && r.row < SHEET_ROWS && r.col < SHEET_COLS
+const shifted = (r: CellRef, dRow: number, dCol: number): string => {
+  const to = moveTo(r, dRow, dCol)
+  return inside(to) ? formatRef(to) : REF_ERR
+}
+/**
+ * Both ends of a range moved. `A2:A1048576` is "all of it but the heading" and goes to the last
+ * row wherever it is put: an end at the edge of the grid stays there, unless the other end is there too.
+ */
+export function moveSpan(from: CellRef, to: CellRef, dRow: number, dCol: number): [CellRef, CellRef] | null {
+  const stay = (x: CellRef, o: CellRef): CellRef => {
+    const n = moveTo(x, dRow, dCol)
+    return { ...n, row: x.row === SHEET_ROWS - 1 && o.row < x.row ? x.row : n.row, col: x.col === SHEET_COLS - 1 && o.col < x.col ? x.col : n.col }
+  }
+  const a = stay(from, to), b = stay(to, from)
+  return inside(a) && inside(b) ? [a, b] : null
+}
 
 /**
  * Move a reference by a fill/paste offset: relative parts shift, `$` parts do
@@ -778,17 +793,12 @@ export function rewriteFormulaRefs(src: string, dRow: number, dCol: number): str
   return rewrite(src, (u) => {
     // A whole column moves sideways only, a whole row only up and down — `A:A`
     // filled a row down is still `A:A`; filled a column right it is `B:B`.
-    if (u.whole && u.to) {
-      const mv = (r: CellRef): CellRef => (u.whole === 'col'
-        ? { ...r, col: r.absCol ? r.col : r.col + dCol }
-        : { ...r, row: r.absRow ? r.row : r.row + dRow })
-      const s = formatSpan(mv(u.from), mv(u.to), u.whole)
-      return s === REF_ERR ? REF_ERR : qualify(u.sheet, s, u.to.twice)
+    if (!u.to) {
+      const a = shifted(u.from, dRow, dCol)
+      return a === REF_ERR ? REF_ERR : qualify(u.sheet, a)
     }
-    const a = shifted(u.from, dRow, dCol)
-    if (!u.to) return a === REF_ERR ? REF_ERR : qualify(u.sheet, a)
-    const b = shifted(u.to, dRow, dCol)
-    return a === REF_ERR || b === REF_ERR ? REF_ERR : qualify(u.sheet, `${a}:${b}`, u.to.twice)
+    const to = moveSpan(u.from, u.to, u.whole === 'col' ? 0 : dRow, u.whole === 'row' ? 0 : dCol)
+    return to ? qualify(u.sheet, formatSpan(to[0], to[1], u.whole), u.to.twice) : REF_ERR
   })
 }
 

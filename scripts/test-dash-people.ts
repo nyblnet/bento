@@ -170,6 +170,16 @@ console.log('\nOne rule each: what is known beside the text')
     a.c({ op: 'setSheet', id: 'x', sheet: { id: 'x', name: 'X', kind: 'canvas', cells: { A1: { v: 2 } } } }); b.hear(a.mail())
     ok(!a.sh('x').comments?.length && !b.sh('x').comments?.length, 'a comment taken back and made again, and then another version of the tab: it is gone for the colleague too', [a, b].map((p) => p.sh('x').comments))
   }
+  for (const [name, text, axis] of [['a column from its second row', '=SUM(A2:A1048576)', 'row'], ['a whole column', '=SUM(A:A)', 'row'], ['a row from its second column', '=SUM(B2:XFD2)', 'col'], ['a whole row', '=SUM(2:2)', 'col']] as const) {
+    // (rev-fill) the formula filled along, and a colleague deletes a line: a number everywhere, and the same one
+    const [a, b] = people(2), { translateCellFormula } = await import('../dash/src/cellformula.ts'), along = axis === 'row' ? [1, 0] : [0, 1]
+    const { cellKey, recalcWorkbook, workbookSources } = await import('../dash/src/cellformula.ts'), sum = (p: Person, k: string): Any => recalcWorkbook(workbookSources(p.store.doc)).get('o')!.values.get(cellKey(Number(k[1]) - 1, 5))
+    a.c({ op: 'setCanvasCells', sheet: 's', cells: { A2: { v: 10 }, A3: { v: 20 }, B2: { v: 5 }, C2: { v: 6 } } })
+    a.c({ op: 'setCanvasCells', sheet: 'o', cells: Object.fromEntries([0, 1, 2].map((n) => [`F${n + 1}`, { f: translateCellFormula(text.replace('(', '(S!'), n * along[0], n * along[1]) }])) }); b.hear(a.mail())
+    b.c({ op: 'shiftCanvas', sheet: 's', axis, at: 6, count: -1 }); a.hear(b.mail())
+    const all = [a, b].map((p) => ['F1', 'F2', 'F3'].map((k) => [f(p, 'o', k), sum(p, k)])), v = all[0].map((x) => x[1])
+    ok(JSON.stringify(all[0]) === JSON.stringify(all[1]) && v.every((x) => typeof x === 'number') && all[0].every((x) => !/1048577|XFE/.test(x[0] as string)), `${name}, filled along, and somebody deletes one: every one of them has its number`, all[0])
+  }
   {
     // The text wins: a file whose formula somebody changed who knows nothing of what is kept beside it.
     const [a] = people(1); a.c({ op: 'setSheet', id: 's' })

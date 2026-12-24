@@ -66,7 +66,7 @@ export const REFERENCES: Readonly<Record<string, { by: 'identity' | 'text' | 'no
   'B5:B7': { by: 'identity', why: 'both ends, and it is cut short while one of them is deleted' },
   'B:B': { by: 'identity', why: 'a whole column: the column; it has no last row' },
   '5:5': { by: 'identity', why: 'a whole row' },
-  'B5:B1048576': { by: 'identity', why: 'to the last row, which stays the last one' },
+  'B5:B1048576': { by: 'identity', why: 'to the last row, which stays the last one while rows are put in; a row deleted makes it one shorter, as in Excel, and it is read as far as the sheet goes' },
   'O!B5': { by: 'identity', why: 'the sheet too, whatever it is called' },
   'O!B5:O!B7': { by: 'identity', why: 'the sheet named at both ends is one range, and stays written so' },
   'B5#': { by: 'identity', why: 'what spills from a cell, by that cell' },

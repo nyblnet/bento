@@ -238,6 +238,26 @@ console.log('\narrays that Excel has to be told of')
   eq(plain.filter((_, i) => !new RegExp(`<c r="E${i + 1}"[^>]*><f>`).test(w)), [], '…and no other')
 }
 
+console.log('\ntall and wide ranges, both ways')
+{
+  const { unzip } = { unzip: async (d: Any): Promise<string[]> => { const z = await readZip((await exportXlsx(d)).bytes); return [...z].filter(([k]) => /worksheets\/sheet|workbook\.xml$/.test(k)).sort().map(([, v]) => new TextDecoder().decode(v)) } }
+  const all = ['SUM(Data!A2:A1048576)', 'SUM(Data!A2:A1048575)', 'SUM(Data!2:3)', 'SUM(Data!A2:XFD2)', 'SUM(Data!A:A)', 'SUM(Data!A1:F400000)']
+  const sumsOf = (f: string[]): Cells => Object.fromEntries(f.map((x, i) => [`B${i + 1}`, `=${x} → ${x.includes('XFD') ? 4 : 10}`]))
+  // a sheet as it is, and a list with a heading, which becomes a dataset with no row for it
+  for (const [kind, data] of [['canvas', { A1: 0, A2: 4, A3: 6, C1: 'x' }], ['table', { A1: 'Costs', B1: 'Unit', A2: 4, B2: 'kg', A3: 6, B3: 'kg' }]] as Array<[string, Cells]>) {
+    const f = kind === 'canvas' ? all : all.slice(0, 2) // (one that takes the heading in keeps the list a spreadsheet)
+    const r = await read(await book({ sheets: [['Data', data], ['Main', { ...sumsOf(f), A9: 'x' }]], names: name('Everything', 'Data!$A$2:$A$1048576') })), d = docOf(r), main = sheet(r, 'Main')
+    eq([sheet(r, 'Data').kind, main.kind], [kind, 'canvas'], `a ${kind} to read from`)
+    eq(f.map((_, i) => [at(d, 'Main', `B${i + 1}`), 'xlsxF' in main.cells[`B${i + 1}`]]), f.map((x) => [x.includes('XFD') ? 4 : 10, false]), `out of .xlsx they are live (${kind})`)
+    main.cells.C1 = { f: '=SUM(Data!A1:A1048576)' }; main.cells.C2 = { f: '=SUM(Data!A1:Data!A1048576)' }; main.cells.C3 = { f: '=Data!A1048576' }; main.cells.C4 = { f: '=SUM(Data!B1:Data!B3)' }
+    const out = await unzip(d), back = [...out.join('').matchAll(/<c r="([BC]\d)"[^>]*><f[^>]*>([^<]*)/g)].map((m) => [m[1], m[2]])
+    const of = Object.fromEntries(back)
+    eq(f.map((x, i) => of[`B${i + 1}`]), f, `…and go back in as they came (${kind})`)
+    eq([of.C1, of.C2, of.C3, of.C4], kind === 'canvas' ? ['SUM(Data!A1:A1048576)', 'SUM(Data!A1:Data!A1048576)', 'Data!A1048576', 'SUM(Data!B1:Data!B3)'] : ['SUM(Data!A2:A1048576)', 'SUM(Data!A2:Data!A1048576)', '#REF!', 'SUM(Data!B2:Data!B4)'], `…and those written here (${kind})`)
+    eq(/<definedName name="Everything">([^<]*)/.exec(out.join(''))?.[1], 'Data!$A$2:$A$1048576', `…and a name (${kind})`)
+  }
+}
+
 console.log('\ninto a workbook that has the same names')
 {
   const r = await read(await book({ sheets: [['Sheet1', { A1: '=Data!A1*Rate → 20', A2: "=Sheet1!A1+1 → 21", C1: 'x' }], ['Data', { A1: 10, C1: 'x' }]], names: name('Rate', 'Data!$B$1') + name('Two', '2') }))

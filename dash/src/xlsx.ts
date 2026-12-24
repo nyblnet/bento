@@ -63,7 +63,7 @@ import {
   readZip, writeZip, ZipError, ZipLimitError, type ZipEntry,
 } from './zip.ts'
 import {
-  colToLetters, formatRef, lettersToCol, mapNames, mapRefs, mapStructured, parseRef, qualify,
+  colToLetters, formatRef, formatSpan, lettersToCol, mapNames, mapRefs, mapStructured, parseRef, moveSpan, qualify,
   renameSheetRefs, REF_ERR, shiftRefsForInsert,
 } from './a1.ts'
 import {
@@ -3257,6 +3257,7 @@ function namesXml(doc: DashDoc, refs: ExcelRefs): string {
     const kept = d?.xlsx && typeof d.xlsx.was === 'string' && d.xlsx.now === d.ref && QUALIFIED_REF.test(d.xlsx.was) ? refs.renamed.reduce((f, r) => renameSheetRefs(f, r.from, r.to), d.xlsx.was) : null
     if (typeof d?.ref === 'string' && d.ref.trim()) body = mapRefs(kept ?? toExcelFormula(d.ref.trim(), '', refs), (u) => {
       const pin = (r: typeof u.from): string => formatRef({ ...r, absCol: true, absRow: true }), at = u.text.lastIndexOf('!') + 1
+      if (u.to?.twice) return qualify(u.sheet, `${pin(u.from)}:${pin(u.to)}`, true)
       if (u.whole) return u.text.slice(0, at) + u.text.slice(at).split('$').join('').split(':').map((x) => `$${x}`).join(':')
       return u.text.slice(0, at) + pin(u.from) + (u.to ? `:${pin(u.to)}` : '')
     })
@@ -3494,19 +3495,17 @@ interface ExcelRefs {
  * `'A very long name…'!A1` does not become a `#REF!` in Excel.
  */
 function toExcelFormula(body: string, self: string, refs: ExcelRefs): string {
-  const down = (r: Parameters<typeof formatRef>[0]): string =>
-    r.row + 1 >= SHEET_MAX_ROWS ? REF_ERR : formatRef({ ...r, row: r.row + 1 })
   let out = mapRefs(body, (u) => {
     if (!refs.datasets.has((u.sheet ?? self).toLowerCase())) return u.text
-    // The qualifier exactly as written (`'Data'!` stays quoted), only the rows move.
-    const bang = u.sheet === undefined ? -1 : u.text.lastIndexOf('!')
-    const q = (ref: string): string => bang < 0 ? qualify(u.sheet, ref) : `${u.text.slice(0, bang + 1)}${ref}`
+    // Only the rows move, `$` or not. (An end at the last row stays there: `A2:A1048576` goes on to the end.)
+    const down = (r: typeof u.from): typeof u.from => ({ ...r, absRow: false, absCol: true }), was = u.to ?? u.from
     if (u.whole === 'col') return u.text
-    if (u.whole === 'row' && u.to) return u.to.row + 1 >= SHEET_MAX_ROWS ? REF_ERR : q(`${u.from.absRow ? '$' : ''}${u.from.row + 2}:${u.to.absRow ? '$' : ''}${u.to.row + 2}`)
-    const a = down(u.from)
-    if (!u.to) return a === REF_ERR ? REF_ERR : q(a)
-    const b = down(u.to)
-    return a === REF_ERR || b === REF_ERR ? REF_ERR : q(`${a}:${b}`)
+    const to = moveSpan(down(u.from), down(was), 1, 0)
+    if (!to) return REF_ERR
+    const a = { ...u.from, row: to[0].row }, b = { ...was, row: to[1].row }
+    // The qualifier exactly as written (`'Data'!` stays quoted).
+    const text = u.to ? formatSpan(a, b, u.whole) : formatRef(a), bang = u.sheet === undefined ? -1 : u.text.lastIndexOf('!')
+    return u.to?.twice || bang < 0 ? qualify(u.sheet, text, u.to?.twice) : `${u.text.slice(0, bang + 1)}${text}`
   })
   for (const r of refs.renamed) out = renameSheetRefs(out, r.from, r.to)
   return out
