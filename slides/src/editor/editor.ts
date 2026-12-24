@@ -421,12 +421,13 @@ export class Editor {
   private wireOnlineStatus() {
     this.useIdentityHere()
     const tr = onlineTransport()
-    if (!tr) {
+    if (tr) tr.onStatus = () => this.wireOnlineStatus()
+    if (!tr || offlineEnabled()) {
       this.shareB.classList.remove('ed-btn-live', 'ed-btn-connecting')
-      this.shareB.title = t('Not sharing yet — click to start a live session')
+      this.shareB.title = offlineEnabled() ? t('Offline mode is on — nothing leaves this computer.') : t('Not sharing yet — click to start a live session')
+      if (tr && this.shareWrap.classList.contains('open')) this.renderSharePanel()
       return
     }
-    tr.onStatus = () => this.wireOnlineStatus()
     this.shareB.classList.toggle('ed-btn-live', tr.status === 'open')
     this.shareB.classList.toggle('ed-btn-connecting', tr.status !== 'open')
     this.shareB.title = tr.status === 'open'

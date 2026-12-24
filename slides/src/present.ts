@@ -1621,10 +1621,12 @@ export function startPresentation(
         return
       }
       if (e.t === 'link' || e.t === 'over') {
+        const offline = offlineEnabled() ? t('Offline mode is on — nothing leaves this computer.') : ''
+        if (bc.audience) { showCard(offline || t('Waiting for the presenter…'), true); return }
         // the session itself puts the audience back where the presenter is
         if (e.t === 'over') { showOn = false; showLock = false; showCount = 0 }
         showNote = e.t === 'over' ? t('You were offline too long, and the broadcast has ended. Press the button to go live again.')
-          : !e.on ? t('Connection lost: the audience is not receiving. Trying again…')
+          : !e.on ? offline || t('Connection lost: the audience is not receiving. Trying again…')
             : e.away > 60_000 ? t('Live again. Anyone whose copy says that the show has ended can reopen it.') : ''
         updateSpeakerControls()
         // no speaker view to read it in

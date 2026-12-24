@@ -175,9 +175,10 @@ export function initCollab(store: Store, editor: Editor): void {
 
   function wireOnlineStatus() {
     const tr = onlineTransport();
+    const offline = offlineEnabled();
     if (!tr) {
       shareB.classList.remove('live', 'connecting');
-      shareB.title = t('Not sharing yet — click to start a live session');
+      shareB.title = offline ? t('Offline mode is on — nothing leaves this computer.') : t('Not sharing yet — click to start a live session');
       return;
     }
     // Now, and once more when the caller is done: a transport closed because its
@@ -185,8 +186,8 @@ export function initCollab(store: Store, editor: Editor): void {
     // and the button would stay on "Connecting…" over a document nobody shared.
     tr.onStatus = () => { wireOnlineStatus(); queueMicrotask(wireOnlineStatus); };
     shareB.classList.toggle('live', tr.status === 'open');
-    shareB.classList.toggle('connecting', tr.status !== 'open');
-    shareB.title = tr.status === 'open'
+    shareB.classList.toggle('connecting', tr.status !== 'open' && !offline);
+    shareB.title = offline ? t('Offline mode is on — nothing leaves this computer.') : tr.status === 'open'
       ? t('Live — this document is being shared')
       : t('Connecting to the live session…');
     if (wrap.classList.contains('open')) renderPanel();

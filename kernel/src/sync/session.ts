@@ -40,7 +40,8 @@ import {
 // every consumer meets them through the session.
 export type { BlobRef, CollabCreds, SyncDoc }
 import { putBlob, getBlob, dataUriToBytes, bytesToDataUri, encodedSize, MAX_BLOB } from './blobs.ts'
-import { mintCollab, switchOn, switchOff, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
+import { offlineEnabled } from '../net.ts'
+import { mintCollab, switchOn, switchOff, countChoice, type ShareMark, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
 import { KeyProofs, signProof, roomIdOf, type KeyProof } from './keyproof.ts'
 import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, type IdKeyProof } from './idproof.ts'
 import type { IdentityAgent, IdentityProof, PublicIdentity, ResolvedIdentity } from '../identity.ts'
@@ -536,9 +537,9 @@ export class SyncSession {
   }
 
   /** The newest choice to start or stop sharing made in any tab of this browser, by
-   *  room, and when it got here. `collab.on` is what this tab does; this is what people
-   *  asked for. */
-  private choices = new Map<string, { on: boolean; at: number; got: number }>()
+   *  room, and its place among all this page heard of. `collab.on` is what this tab does;
+   *  this is what people asked for. */
+  private choices = new Map<string, { on: boolean; at: number; nth: number }>()
   /** Sharing is on here for an action that may still be cancelled (startSharing). */
   sharingOpen = false
   private sharingListeners = new Set<(on: boolean) => void>()
@@ -559,15 +560,15 @@ export class SyncSession {
    * choice wins in all of them, a stop on a tie. `since` is for an action that began
    * then: a choice made after that is newer than it, and is followed instead.
    */
-  chose(on: boolean, since?: number) {
+  chose(on: boolean, since?: ShareMark) {
     this.sharingOpen = false
     const c = this.store.doc.collab, room = c?.room
     if (!room || c.role === 'reader') return // a view-only copy speaks for nobody
-    const was = this.choices.get(room), now = Date.now()
-    if (since === undefined || !was || was.at < since) {
-      // now is newer than anything before it, whatever became of the clock
-      const at = since ?? Math.max(now, was ? was.at + 1 : 0)
-      this.choices.set(room, { on, at, got: now })
+    const was = this.choices.get(room)
+    if (!since || !was || was.nth <= since.heard) {
+      // newer than anything before it, whatever became of the clock
+      const at = Math.max(since?.at ?? Date.now(), was ? was.at + 1 : 0)
+      this.choices.set(room, { on, at, nth: countChoice() })
       this.toTabs({ t: 'sharing', a: this.actor, room, on, at })
       if (on) this.toTabs({ t: 'shared', a: this.actor, room }) // all that builds of 2026-12-22 on know
     }
@@ -576,10 +577,10 @@ export class SyncSession {
 
   /** An action that began at `since` was cancelled. Did another tab choose meanwhile?
    *  Then this one does as it says. */
-  cancelled(since: number): boolean {
+  cancelled(since: ShareMark): boolean {
     this.sharingOpen = false
     const room = this.store.doc.collab?.room, choice = room && this.choices.get(room)
-    if (!choice || Math.max(choice.at, choice.got) < since) return false
+    if (!choice || choice.nth <= since.heard) return false
     this.follow(room!)
     return true
   }
@@ -606,7 +607,7 @@ export class SyncSession {
     if (s.pv !== SYNC_V || typeof s.a !== 'string' || s.a === this.actor || typeof s.room !== 'string' || typeof s.on !== 'boolean' || !Number.isSafeInteger(s.at)) return
     const was = this.choices.get(s.room)
     if (was && (was.at > s.at || (was.at === s.at && (!was.on || s.on)))) return
-    this.choices.set(s.room, { on: s.on, at: s.at, got: Date.now() })
+    this.choices.set(s.room, { on: s.on, at: s.at, nth: countChoice() })
     this.follow(s.room)
   }
 
@@ -1628,6 +1629,8 @@ export class SyncSession {
   /** The transport's connection is gone. A show that is on goes on when it is back:
    *  the relay ends one whose presenter does not say `live` again. */
   showLost(heard = Date.now()) {
+    // an audience has no show of its own to resume; that offline mode ended it, it is told
+    if (this.store.doc.collab?.role === 'audience' && offlineEnabled()) { this.emitShow({ t: 'link', on: false, away: 0 }); return }
     this.showDrops++
     const tr = this.showTransport(), mine = this.show
     if (!tr?.showReady || !mine || !this.showCfg || this.showReturning === mine) return

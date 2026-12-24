@@ -550,7 +550,11 @@ export class CollabUi {
     if (!tr || tr === this.watched) return
     this.watched = tr
     const prev = tr.onStatus
-    tr.onStatus = (s) => { prev?.(s); this.sync() }
+    tr.onStatus = (s) => {
+      prev?.(s)
+      if (offlineEnabled()) this.closePanel?.() // it would go on saying Live
+      this.sync()
+    }
   }
 
   /** the transport whose status we are already listening to */
