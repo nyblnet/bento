@@ -72,6 +72,11 @@ export const ENTRIES = [
   // that type into a spaces page, editor.ts is where most spaces work lands, and a regression in typing
   // or undo is the one a person meets first. Move them to full if the quick check's budget needs it.
   { rig: 'test-spaces-editing-browser.mjs', tier: 'fast', why: 'typing, undo, markdown, ⏎/⌫, the / menu, [[ and marks under trusted input: 3 s alone, 8 s inside a local quick check beside the build; one Chromium, every wait on a state, a red row costs at most a second (9 s on base); green with 16 copies side by side on 4 cores' },
+  // Over the 5 s rule and kept fast on purpose: every rig typed on one side at a time, so a page that
+  // threw away the other person's caret, and everything they typed next, reached main unseen.
+  { rig: 'test-spaces-remote-edit-browser.mjs', tier: 'fast', why: 'two people typing on one page, trusted keys on two pages of one file: every letter of both, both ways (about 12 s here, most of it the pauses between keys); red on a page rebuilt for each remote edit' },
+  { rig: 'test-spaces-remote-edit-browser.mjs', args: /\s--full\b/, tier: 'full', alone: true, why: 'about 3 minutes here: every state a remote edit can interrupt, 160 random edits against a whole redraw, and the cost of a letter on a 2,000-block page (timed, so alone); the typing itself is the fast rows' },
+  { rig: 'test-spaces-remote-text.ts', tier: 'fast', why: 'the caret and undo arithmetic under two people typing, in node against the real sync engine (0.4 s)' },
   { rig: 'test-spaces-views-browser.mjs', tier: 'fast', why: '⌘K, ⌘F, block and page drags, the board and both tables under trusted input: 3 s alone, 6.6 s inside a local quick check; one Chromium, every wait on a state (7 s on base); green with 16 copies side by side on 4 cores' },
   { rig: 'test-spaces-trash.ts', tier: 'fast', why: 'the Trash in node, no browser (about 1 s, through the esbuild resolve hooks): every surface leaves a deleted page out, the sealed copy carries none of it, restore/purge/empty, one undo each, CRDT convergence' },
   { rig: 'test-spaces-trash-browser.mjs', tier: 'fast', why: 'the Trash by trusted input on the built shell (about 5 s, one page load): delete from the page menu, the struck link measured, restore in place, one ⌘Z each' },

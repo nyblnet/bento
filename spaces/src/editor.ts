@@ -20,7 +20,12 @@ import { AtMentions, type AtHost } from './atmentionui.ts'
 import * as collabUi from './collabui.ts'
 import { syncNoticeText } from './syncnotice.ts'
 import { Store } from './store'
-import { renderPage, toneLabel, paintCode } from './render'
+import { renderPage, renderBlock, renderBlocks, renderFootnotes, toneLabel, paintCode, type RenderOpts } from './render'
+import { htmlUnits, matchTokens, writtenSince } from './remotetext.ts'
+import { TableWatch } from './tablewatch.ts'
+import { tokenize } from '../../kernel/src/sync/crdt.ts'
+import { RemotePaint, pointAt, type RemotePaintHost, type Seat } from './remotepaint.ts'
+import type { Arrival } from './arrival.ts'
 import { notesOnPage } from './footnotes.ts'
 import { wireCanvas, placeNewCard } from './canvas.ts'
 import { wireColumns, columnsKey, insertColumns, type ColumnsHost } from './columnsui.ts'
@@ -206,6 +211,7 @@ export function setReaderWidth(v: 'wide' | 'full' | undefined): void {
   } catch { /* a locked-down origin just gets the default */ }
 }
 
+
 export class Editor {
   readonly store: Store
   private root: HTMLElement
@@ -340,6 +346,7 @@ export class Editor {
   constructor(root: HTMLElement, store: Store) {
     this.root = root
     this.store = store
+    this.remote = new RemotePaint(this.remoteHost())
     this.folds = new Folds({ store })
     // the reader's panel, restored — never the document's
     try {
@@ -419,8 +426,10 @@ export class Editor {
       removeTableCol: (id, at) => this.removeTableCol(id, at),
     })
     this.store.on('tree', () => this.paintTree())
-    this.store.on('page', () => { this.paintPage(); this.paintTree() })
-    this.store.on('doc', () => { this.status(t('Edited')); this.syncHistoryButtons(); this.syncDirty(); this.syncDesign() })
+    this.store.on('page', () => { if (!this.store.arriving) { this.paintPage(); this.paintTree() } })
+    this.store.on('incoming', () => this.remote.before())
+    this.store.on('remote', () => this.onRemote())
+    this.store.on('doc', () => { this.noteGrids(); this.status(t('Edited')); this.syncHistoryButtons(); this.syncDirty(); this.syncDesign() })
     // A REMOTE change moves the unsaved dot without claiming you made it —
     // 'doc' paints "Edited", 'dirty' paints only the dot. See store.setDirty.
     this.store.on('dirty', () => this.syncDirty())
@@ -1131,6 +1140,8 @@ export class Editor {
       this.collab?.switched()
       this.notice(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'))
     })
+    session.mayApply = () => this.mayApply()
+    this.watchHands()
     this.collab.tryJoin()
     // a document REPLACED under us (Replace-from-JSON, a restored version) may
     // be a different document with different credentials
@@ -1592,6 +1603,231 @@ export class Editor {
   /** A deleted page in view: the bar's insert group goes (styles.css). */
   private binned(): void { this.root.classList.toggle('sp-binned', this.store.index.trashed.has(this.store.pageId)) }
 
+  private renderOpts(): RenderOpts {
+    const s = this.store
+    return {
+      // a page in the Trash reads as locked too (`reading`), under its band
+      editable: !s.readOnly && !this.reading,
+      titleOf: (id) => s.index.page.get(id)?.title,
+      allowRemote: (src) => this.allowedRemote.has(src),
+      readerWidth: readerWidth(),
+    }
+  }
+
+  // ---- somebody else's edit ---------------------------------------------------
+
+  /** Draws a collaborator's edit around what this person is doing (remotepaint.ts). */
+  private readonly remote: RemotePaint
+  private remoteHost(): RemotePaintHost { return {
+    store: this.store,
+    main: () => this.main,
+    view: () => this.pageRoot,
+    render: (page, only) => {
+      const opts = this.renderOpts()
+      if (!only) return renderBlocks(page, this.store.doc, opts)
+      const notes = notesOnPage(this.store.doc, page)
+      const frag = document.createDocumentFragment()
+      frag.append(renderBlock(only, this.store.doc, { ...opts, embedChain: [page.id], trash: this.store.index.trashed, footnotes: notes, footnoteScope: page.id }))
+      return frag
+    },
+    wire: (holder) => {
+      this.wire(holder, !this.diagrams.openIn(holder), true)
+      if (!this.reading) wireCollections(holder, this.collectionsHost)
+    },
+    repaint: () => { this.paintPage(); this.paintTree() },
+    dress: () => {
+      const page = this.store.page
+      if (!page || !this.pageRoot) return
+      if (!this.reading) { this.comments?.refresh(); this.refs?.refresh() }
+      this.bsel?.paint()
+      this.folds.apply(this.pageRoot, page)
+    },
+    foot: (page) => {
+      this.fnSig = notesOnPage(this.store.doc, page).order.join('\u001F')
+      return { notes: renderFootnotes(page, this.store.doc, this.renderOpts()), tail: [this.backlinks(page.id), this.unlinked(page.id)] }
+    },
+    letters: (pageId, id) => this.session?.letters(pageId, id) ?? null,
+    written: (seat, html, caret) => {
+      const none = { html: '', before: 0 }
+      const mine = this.session, page = this.store.pageId
+      if (seat.kind === 'source') return this.diagrams.changed ? { html, before: caret.u } : none
+      if (seat.kind === 'cell') {
+        const was = tokenize(this.cellWas ?? html), now = tokenize(html)
+        const kept = new Set(matchTokens(was, now))
+        const put = now.filter((_, i) => !kept.has(i)).join('')
+        return { html: put, before: htmlUnits(put) }
+      }
+      if (!mine || this.entered?.id !== seat.id) return none
+      // a line they made themselves since then is theirs whole
+      if (mine.madeHere(page, seat.id, this.entered.clock)) return { html, before: caret.u }
+      const toks = mine.letters(page, seat.id)
+      return toks ? writtenSince(toks, mine.actor, this.entered.clock, caret.letter) : none
+    },
+    actor: () => this.session?.actor ?? '',
+    mend: (fn) => {
+      fn()
+      this.store.mended = true
+      this.store.reindex()
+      this.flushSoon()
+    },
+    source: (id, before, after) => {
+      const html = (json: string): string => String((JSON.parse(json) as Block).html ?? '')
+      return this.diagrams.arrive(id, html(before), html(after))
+    },
+    quiet: (fn) => {
+      const was = this.painting
+      this.painting = true
+      try { fn() } finally { this.painting = was }
+    },
+    busy: () => !!this.overlay || !this.mayApply(),
+    // after the edit has been taken in and logged (store.ts logArrival): the
+    // line put in is this person's own step
+    lost: (seat) => queueMicrotask(() => this.lineGone(seat)),
+  } }
+
+  private onRemote(): void {
+    const s = this.store
+    const a = s.arrival
+    s.arrival = null
+    // a picture's bytes landing do not come through the queue that waits for a
+    // word to be finished (sync/session.ts), and mean a whole redraw
+    if (!a && !this.mayApply()) {
+      clearTimeout(this.redrawTimer)
+      this.redrawTimer = setTimeout(() => this.onRemote(), 120)
+      return
+    }
+    if (a) this.keepCells(a)
+    this.remote.after(a)
+    s.arriving = true
+    try { s.emit('page') } finally { s.arriving = false }
+    this.paintTreeSoon()
+  }
+  private redrawTimer: ReturnType<typeof setTimeout> | undefined
+
+  /** An edit this copy makes because of one that is just arriving goes out once
+   *  the engine is done with that one: until then it takes no notice. */
+  private flushSoon(): void { queueMicrotask(() => this.session?.flush()) }
+
+  // An input method, a drag and a menu opened from the caret all hold on to the
+  // page as it is; what arrives meanwhile waits for them (sync/session.ts).
+  private composing = false
+  private pressed = false
+  private dragging = false
+  private linking = false
+  private mayApply(): boolean {
+    return !(this.composing || this.pressed || this.dragging || this.linking || this.at?.isPicking || this.format?.busy)
+  }
+  private watchHands(): void {
+    const on = (ev: string, fn: (e: Event) => void) => window.addEventListener(ev, fn, true)
+    on('compositionstart', () => { this.composing = true })
+    // the browser's own last `input` of the word comes first
+    on('compositionend', () => { setTimeout(() => { this.composing = false }, 0) })
+    on('mousedown', (e) => { this.pressed = this.root.contains(e.target as Node) })
+    on('dragstart', () => { this.dragging = true })
+    for (const ev of ['dragend', 'drop']) on(ev, () => { setTimeout(() => { this.dragging = this.pressed = false }, 0) })
+    on('mouseup', () => { setTimeout(() => { this.pressed = this.dragging = false }, 0) })
+    // a release outside the window is never heard: the next move says it happened
+    on('mousemove', (e) => { if (this.pressed && !(e as MouseEvent).buttons) this.pressed = false })
+    on('blur', (e) => { if (e.target === window) this.pressed = this.composing = false })
+    // a word given up without an end, a button let go where nobody could hear
+    // it: the keyboard doing something else says so
+    on('focusout', () => { this.composing = false })
+    on('keydown', (e) => {
+      this.pressed = false
+      if (!(e as KeyboardEvent).isComposing && (e as KeyboardEvent).keyCode !== 229) this.composing = false
+    })
+    on('focusin', () => this.enter())
+  }
+
+  /** …and what the cell they entered said then */
+  private cellWas: string | null = null
+  /** The block this person entered last, and the engine's clock when they did. */
+  private entered: { id: string; clock: number } | null = null
+  private enter(): void {
+    const id = this.focused()?.id
+    if (this.painting || !id || id === this.entered?.id || !this.session) return
+    this.entered = { id, clock: this.session.clock() }
+  }
+
+  /**
+   * Somebody deleted the block this person has their caret in.
+   *
+   * The deletion stands, for the block it was aimed at. What was written in it
+   * here since the caret entered it was not there to be deleted: it stays, as a
+   * new block in the same place with the caret where it was — made by this copy
+   * alone, so once for everybody. Nothing written: the caret goes to the
+   * nearest block. Either way they are told, in one sentence. (bento/type does
+   * the same.)
+   */
+  private lineGone(seat: Seat): void {
+    const s = this.store
+    const page = s.page
+    const near = (id: string | undefined): void => {
+      const h = (id && this.main.querySelector<HTMLElement>(`[data-edit="${CSS.escape(id)}"]`)) || this.main.querySelector<HTMLElement>('[data-edit]')
+      if (h) { h.focus({ preventScroll: true }); caretToEnd(h) }
+    }
+    if (!page || page.id !== seat.page) { this.notice(t('Someone deleted the page you were on.')); return }
+    const still = s.block(seat.id)
+    const above = seat.prev.find((id) => page.blocks.some((b) => b.id === id))
+    if (still && !page.blocks.includes(still)) { near(above); this.notice(t('Someone moved the line you were in to another page.')); return }
+    const html = seat.kind === 'source' ? seat.wrote?.html ?? '' : sanitizeInline(seat.wrote?.html ?? '')
+    const text = html.replace(/^(?:\s|&nbsp;)+/, '')
+    if (seat.block && text && !s.readOnly && !this.reading) {
+      // a cell's words have no cell to go to: they are a line under the table,
+      // or where it was
+      const type = seat.kind === 'cell' ? 'p' : seat.block.type
+      const back = { ...newBlock(type), html: text, ...(seat.block.lang ? { lang: seat.block.lang } : {}) }
+      if (seat.block.parent && page.blocks.some((b) => b.id === seat.block!.parent)) back.parent = seat.block.parent
+      const after = still ? seat.id : above
+      s.commit(() => {
+        const at = after ? page.blocks.findIndex((b) => b.id === after) : -1
+        page.blocks.splice(at + 1, 0, back)
+      }, { scope: 'page' })
+      this.flushSoon()
+      this.paintPage()
+      const host = this.main.querySelector<HTMLElement>(`[data-edit="${CSS.escape(back.id)}"]`)
+      if (seat.kind === 'source') this.diagrams.open(back.id)
+      else if (host) {
+        host.focus({ preventScroll: true })
+        getSelection()?.collapse(...pointAt(host, Math.max(0, (seat.wrote?.before ?? 0) - (htmlUnits(html) - htmlUnits(text)))))
+      }
+      // made here, after that: deleted too, it is all what they wrote
+      this.entered = { id: back.id, clock: this.entered?.clock ?? 0 }
+      this.notice(t('Someone deleted this line. What you wrote in it is kept as a new line.'))
+      return
+    }
+    near(above)
+    this.notice(t('Someone deleted the line you were in.'))
+  }
+
+  /** Two people in one table: each copy looks after what it wrote (tablewatch.ts). */
+  private readonly tables = new Map<string, TableWatch>()
+  private noteGrid(b: Block): void {
+    const rows = tableOf(b).rows
+    const w = this.tables.get(b.id)
+    if (w) w.local(rows, Date.now())
+    else this.tables.set(b.id, new TableWatch(rows))
+  }
+  /** Every table of the page as this copy has just left it. */
+  private noteGrids(): void {
+    for (const b of this.store.page?.blocks ?? []) if (b.type === 'table') this.noteGrid(b)
+  }
+  private keepCells(a: Arrival): void {
+    if (!this.session || this.store.readOnly) return
+    for (const ch of a.pages.flatMap((p) => p.blocks)) {
+      const b = this.store.block(ch.id)
+      const w = this.tables.get(ch.id)
+      if (!b || !w || !ch.before || b.type !== 'table') continue
+      const was = tableOf(JSON.parse(ch.before) as Block), t = tableOf(b)
+      w.local(was.rows, Date.now())
+      const out = w.arrive(t.rows, a.by ?? '', this.session.peers().length < 2, Date.now())
+      if (!out) continue
+      writeTable(b, { ...(out[0].length === t.w ? t : was), rows: out })
+      this.store.mended = true
+      this.flushSoon()
+    }
+  }
+
   /** `aside`: the pane of a split without the focus (split.ts) — the bar is not over it. */
   private paintPage(aside = false): void {
     const s = this.store
@@ -1614,15 +1850,9 @@ export class Editor {
       trail.unshift(owner.id)
       if (trail.length > 4) break
     }
-    const view = renderPage(page, s.doc, {
-      // a page in the Trash reads as locked too (`reading`), under its band
-      editable: !s.readOnly && !this.reading,
-      titleOf: (id) => s.index.page.get(id)?.title,
-      allowRemote: (src) => this.allowedRemote.has(src),
-      readerWidth: readerWidth(),
-      // the same resolution the surface just took, preview included
-      design,
-    })
+    // …the design is the same resolution the surface just took, preview included
+    const view = renderPage(page, s.doc, { ...this.renderOpts(), design })
+    if (!aside) this.remote.note(view)
     this.pageRoot = view
     // the icon lives beside the title, where changing it is discoverable
     const inner = view.querySelector('.sp-page-inner')
@@ -3101,19 +3331,20 @@ export class Editor {
    * Detached and restored rather than filtered at each of the fifteen sweeps:
    * one guarantee in one place cannot be forgotten by the sixteenth.
    */
-  private wire(view: HTMLElement, aside = false): void {
+  /** `part`: `view` is a holder of freshly drawn blocks, not a page (remotepaint.ts). */
+  private wire(view: HTMLElement, aside = false, part = false): void {
     const parked: Array<[HTMLElement, Comment]> = []
     for (const body of view.querySelectorAll<HTMLElement>('.sp-embed-body')) {
       const mark = document.createComment('embed')
       body.replaceWith(mark)
       parked.push([body, mark])
     }
-    try { this.wireOwn(view, aside) } finally {
+    try { this.wireOwn(view, aside, part) } finally {
       for (const [body, mark] of parked) mark.replaceWith(body)
     }
   }
 
-  private wireOwn(view: HTMLElement, aside: boolean): void {
+  private wireOwn(view: HTMLElement, aside: boolean, part: boolean): void {
     const s = this.store
 
     const title = view.querySelector<HTMLElement>('[data-page-title]')
@@ -3309,36 +3540,6 @@ export class Editor {
       })
     }
 
-    // a pasted block link becomes a link (src/blockrefsui.ts)
-    view.addEventListener('paste', (e) => this.refs.onPaste(e))
-    // an image can arrive by paste or by drop, not only through a menu —
-    // and text, html or another space's blocks arrive as blocks (clipboard.ts)
-    view.addEventListener('paste', (e) => {
-      // the listener above took it: a copied block link carries html as well,
-      // and reading that here too would put the link in twice
-      if (e.defaultPrevented) return
-      const cur = this.blockAt(document.activeElement)
-      if (handlePaste(e, this.clipHost())) return
-      if (e.clipboardData?.files?.length) {
-        e.preventDefault()
-        void this.fileFromTransfer(e.clipboardData, cur?.id)
-      }
-    })
-    view.addEventListener('dragover', (e) => {
-      if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); view.classList.add('sp-filedrop') }
-    })
-    view.addEventListener('dragleave', () => view.classList.remove('sp-filedrop'))
-    view.addEventListener('drop', (e) => {
-      if (!e.dataTransfer?.types.includes('Files')) return
-      view.classList.remove('sp-filedrop')
-      // markdown (or a folder) is an IMPORT: leave it for the app-level
-      // handler rather than rummaging through it for an image
-      if (isImportDrop(e.dataTransfer)) return
-      e.preventDefault()
-      const near = (e.target as HTMLElement)?.closest?.('[data-block-id]') as HTMLElement | null
-      void this.fileFromTransfer(e.dataTransfer, near?.dataset.blockId)
-    })
-
     // The language chip. It belongs to the EDITOR, not the renderer: a reader
     // and a printed page get the colours, not the control that changes them.
     if (!s.readOnly && !this.reading) {
@@ -3472,6 +3673,41 @@ export class Editor {
       }
       node.append(tools)
     }
+    if (!part) this.wireSurface(view)
+  }
+
+  /** What the page listens to as a whole: paste, files dropped, links followed. */
+  private wireSurface(view: HTMLElement): void {
+    // a pasted block link becomes a link (src/blockrefsui.ts)
+    view.addEventListener('paste', (e) => this.refs.onPaste(e))
+    // an image can arrive by paste or by drop, not only through a menu —
+    // and text, html or another space's blocks arrive as blocks (clipboard.ts)
+    view.addEventListener('paste', (e) => {
+      // the listener above took it: a copied block link carries html as well,
+      // and reading that here too would put the link in twice
+      if (e.defaultPrevented) return
+      const cur = this.blockAt(document.activeElement)
+      if (handlePaste(e, this.clipHost())) return
+      if (e.clipboardData?.files?.length) {
+        e.preventDefault()
+        void this.fileFromTransfer(e.clipboardData, cur?.id)
+      }
+    })
+    view.addEventListener('dragover', (e) => {
+      if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); view.classList.add('sp-filedrop') }
+    })
+    view.addEventListener('dragleave', () => view.classList.remove('sp-filedrop'))
+    view.addEventListener('drop', (e) => {
+      if (!e.dataTransfer?.types.includes('Files')) return
+      view.classList.remove('sp-filedrop')
+      // markdown (or a folder) is an IMPORT: leave it for the app-level
+      // handler rather than rummaging through it for an image
+      if (isImportDrop(e.dataTransfer)) return
+      e.preventDefault()
+      const near = (e.target as HTMLElement)?.closest?.('[data-block-id]') as HTMLElement | null
+      void this.fileFromTransfer(e.dataTransfer, near?.dataset.blockId)
+    })
+
     // A link card OPENS its link, so its editing control is a separate button —
     // rendered only where there is an editor (render.ts), wired here.
     view.addEventListener('click', (e) => {
@@ -3653,12 +3889,19 @@ export class Editor {
    * contradict it, which is the exact mistake the callout chip made once.
    */
   private wireTables(view: HTMLElement): void {
+    for (const el of view.querySelectorAll<HTMLElement>('.sp-b-table')) {
+      const b = this.store.block(el.dataset.blockId!)
+      if (b) this.noteGrid(b)
+    }
     const s = this.store
 
     for (const td of view.querySelectorAll<HTMLElement>('[data-cell]')) {
       const id = td.dataset.cell!
       const r = Number(td.dataset.r), c = Number(td.dataset.c)
-      td.addEventListener('focus', () => { this.cell = { id, r, c } })
+      td.addEventListener('focus', () => {
+        this.cell = { id, r, c }
+        if (!this.painting) this.cellWas = readInline(td)
+      })
       td.addEventListener('input', () => {
         if (this.painting) return
         // ONE RUN PER CELL, not per block: the run key carries the seat, so
@@ -3671,6 +3914,7 @@ export class Editor {
           if (!t.rows[r]) return
           t.rows[r][c] = readInline(td)
           writeTable(b, t)
+          this.noteGrid(b)
         })
       })
       td.addEventListener('blur', () => {
@@ -5523,6 +5767,7 @@ export class Editor {
   private openPagePicker(blockId: string, host: HTMLElement | null, then?: (pageId: string) => void): void {
     const s = this.store
     this.openOverlay(t('Link to page'), (card, close) => {
+      if (host) { this.linking = true; this.overlayOff.push(() => { this.linking = false }) }
       const input = document.createElement('input')
       input.className = 'sp-find'
       input.placeholder = t('Find or create a page…')

@@ -13,6 +13,7 @@
 
 type Scope = 'doc' | 'page'
 
+import type { Arrival, Capture } from './arrival.ts'
 import { type SpacesDoc, type Page, type Block, type SpaceIndex, homePage } from './model'
 import { buildLiveIndex, indexHolds } from './liveindex.ts'
 import { buildTagIndex, type TagIndex } from './tags.ts'
@@ -24,7 +25,10 @@ import { trailRecover } from './trail.ts'
 import { revisionsRecover } from './history.ts'
 
 type Listener = () => void
-type Event = 'doc' | 'page' | 'tree' | 'selection' | 'dirty'
+/** 'incoming' and 'remote' are the two ends of a collaborator's edit landing
+ *  (sync/session.ts): just before it is applied, and once `arrival` says what
+ *  it changed. The editor turns 'remote' into 'page' for everybody else. */
+type Event = 'doc' | 'page' | 'tree' | 'selection' | 'dirty' | 'incoming' | 'remote'
 
 /** Idle that closes a run. Autosave debounces longer, so no snapshot lands mid-run. */
 const RUN_IDLE_MS = 600
@@ -217,6 +221,20 @@ export class Store {
    * that is a pane to FOCUS, not a page to navigate the focused pane to.
    */
   restoring = false
+
+  /** What the remote change being announced changed; null when nobody can say
+   *  (a picture's bytes landing), and outside such an announcement. */
+  arrival: Arrival | null = null
+  /** True while a remote change is announced as 'page' to the panels. */
+  arriving = false
+  /** This copy has put something of its own right in the edit being announced. */
+  mended = false
+
+  /** A collaborator's edit has landed in `doc` (sync/session.ts), which was `cap`. */
+  noteArrival(a: Arrival, _cap?: Capture): void {
+    this.arrival = a
+    this.mended = false
+  }
 
   private undoStack: Entry[] = []
   private redoStack: Entry[] = []

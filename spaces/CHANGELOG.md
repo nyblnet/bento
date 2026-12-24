@@ -14,10 +14,15 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
-- **The file is about 143 KB smaller.** The app inside each space is packed more
-  tightly: an empty space is 627 KB instead of 770 KB. Opening takes a little
-  longer (about a tenth of a second). Spaces saved before this open
-  and update as they always did.
+- **Two people can write on one page without losing letters.** When somebody
+  else edited the page you were on, your cursor went away and what you typed
+  next was lost, with no message. Now only the lines they changed are redrawn.
+  Your cursor stays beside the letter it was beside, also when you both write in
+  the same line, and nothing they do interrupts a word you are composing, a
+  menu, a drag, a selection, a table cell or a comment.
+- **If somebody deletes the line you are writing in, what you wrote stays**, as a
+  new line in the same place, and you are told. If they split it, join it to
+  another or move it, your cursor goes with your words.
 - **After switching the interface language, a shortcut does its work once.**
   ⌥⌘N made two pages, `[` did nothing and a dropped file was imported twice,
   until the file was opened again.
