@@ -51,7 +51,7 @@ try {
 
   console.log('what Excel users type')
   p = await open(write([{ id: 'g', name: 'Sheet1', kind: 'canvas', cells: { A1: { v: 'Tomatoes' }, A2: { v: 'Oranges' }, A3: { v: 'Celery' }, B1: { v: 10 }, B2: { v: 20 }, B3: { v: 40 } } }]))
-  const list = [['=MOD(-3,2)', '1'], ['=2^3^2', '64'], ['=SUMIF(A1:A3,"*es",B1:B3)', '30'], ['=ROUND(-2.5,0)', '-3'], ['=0.1+0.2=0.3', '✓'], ['=IF(1/0,1,2)', '#DIV/0!'], ['=XLOOKUP(25,B1:B3,A1:A3,,-1)', 'Oranges'], ['=COUNTIF(B1:B3,"<>10")', '2'], ['=SUM(LARGE(B1:B3,{1,2}))', '60']]
+  const list = [['=MOD(-3,2)', '1'], ['=2^3^2', '64'], ['=SUMIF(A1:A3,"*es",B1:B3)', '30'], ['=ROUND(-2.5,0)', '-3'], ['=0.1+0.2=0.3', 'TRUE'], ['=IF(1/0,1,2)', '#DIV/0!'], ['=XLOOKUP(25,B1:B3,A1:A3,,-1)', 'Oranges'], ['=COUNTIF(B1:B3,"<>10")', '2'], ['=SUM(LARGE(B1:B3,{1,2}))', '60']]
   for (let i = 0; i < list.length; i++) await type(p, `D${i + 1}`, list[i][0])
   const got = []; for (let i = 0; i < list.length; i++) got.push(await shown(p, `D${i + 1}`))
   eq(got, list.map((x) => x[1]), list.map((x) => x[0]).join('  '))

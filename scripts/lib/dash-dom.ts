@@ -143,6 +143,12 @@ export class El {
   }
 
   /** Detach from the parent. `.dx-pop` and `.dx-ask-back` both remove themselves. */
+  /** The grid puts an open editor back into a fresh paint with it. */
+  replaceWith(node: El): void {
+    this.parentElement?.insertBefore(node, this)
+    this.remove()
+  }
+
   remove(): void {
     const p = this.parentElement
     if (!p) return
