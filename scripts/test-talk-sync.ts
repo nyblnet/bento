@@ -27,6 +27,32 @@
 // both pins survive", "on both replicas, in one order", "a pin racing an unpin
 // of another message keeps both changes"), and the model rig's "reactions and
 // pins are content, merged per key" with them.
+//
+// VOTES are the third (poll votes, model.ts rule 5). Rows: a poll reaches the
+// other copy whole; two people voting in one poll at once both count; one
+// person switching their single choice leaves one vote everywhere; a vote
+// racing the poll's delete leaves nothing counted; a copy on the shape from
+// before votes writes a literal "votes.<key>" that parseDoc folds back. The
+// mutant (votes classed content, not a map) loses one of two concurrent
+// votes, so the rows measure the binding.
+//
+// DISAPPEARING MESSAGES. A channel's `ttl` reaches the other copy; an expired
+// message is a delete like any other, so it wins over a concurrent edit; a
+// copy that was offline and still holds an expired message, merged back,
+// leaves it gone on both; a message posted offline with an old time, merged
+// in, is expired by the copy that receives it; a reaction made to a message
+// while it expired elsewhere is dropped by the rule re-run after the merge.
+// Mutant IN the rig: the same merge with the sweep NOT re-run after it keeps
+// that reaction (and the late message) — so the rows measure the re-run.
+// Two people changing the setting at once leave both copies agreeing, and the
+// change told (`ttlSet`) names the person whose value is in force or nobody;
+// a second mutant, who and when as separate fields, names the wrong person.
+//
+// ARCHIVE is a field of the channel, which the engine keeps one register per
+// (channel, key): an archive racing a post into that channel, a rename, and
+// another archive or an unarchive all converge, and the post is kept. The
+// first row also pins the op itself (one `set` of `archived` on the channel),
+// so a change that moved the field elsewhere is seen here first.
 
 import { messageGone, SyncState, TALK_SHAPE, SyncEngine, shape } from '../talk/src/sync/crdt.ts'
 import type { Op } from '../talk/src/sync/crdt.ts'
@@ -35,8 +61,16 @@ import {
   emptyDoc, post, editMessage, deleteMessage, toggleReact, reactionsOf, addChannel, deleteChannel,
   renameChannel, GENERAL, bytesToAsset, assetBytes, filesOf, type TalkDoc, type NewFile,
   togglePin, pinsOf, isPinned, dropDanglingPins, parseDoc,
+  createPoll, vote, tally, pollOf,
+  setTtl, ttlChange, ttlOf, expire, danglingReacts, adoptTtl, dropParked, DAY,
+  archiveChannel, unarchiveChannel, isArchived, channelOf,
 } from '../talk/src/model.ts'
-import { TALK_FIELDS } from '../talk/src/docclass.ts'
+import { TALK_FIELDS, DOC_MAPS } from '../talk/src/docclass.ts'
+import { readHistory, applyImport } from '../talk/src/import.ts'
+import { writeSeen, clearSeen, readersOf, seenBy, dropDanglingSeen, seenKey } from '../talk/src/receipts.ts'
+import { setPreviewText } from '../talk/src/preview.ts'
+import { forwardMessage, forwardOf, fwdOf } from '../talk/src/forward.ts'
+import { FileKeeper, applyPlan } from '../talk/src/keep.ts'
 
 let failures = 0
 let checks = 0
@@ -57,10 +91,11 @@ const view = (d: TalkDoc): string => {
     if (!Object.keys(r).length) delete c.reacts
     else c.reacts = Object.fromEntries(Object.keys(r).sort().map((k) => [k, r[k]]))
   }
-  const p = c.pins as Record<string, unknown> | undefined
-  if (p) {
-    if (!Object.keys(p).length) delete c.pins
-    else c.pins = Object.fromEntries(Object.keys(p).sort().map((k) => [k, p[k]]))
+  for (const f of ['pins', 'votes']) {
+    const p = c[f] as Record<string, unknown> | undefined
+    if (!p) continue
+    if (!Object.keys(p).length) delete c[f]
+    else c[f] = Object.fromEntries(Object.keys(p).sort().map((k) => [k, p[k]]))
   }
   return JSON.stringify(c)
 }
@@ -445,6 +480,664 @@ ok(TALK_SHAPE.maps.has('pins'), 'pins are a per-key map')
   const reopened = parseDoc(JSON.stringify(old.doc))
   ok(reopened.ok && !Object.hasOwn(reopened.doc, literal) && pinned(reopened.doc) === `first:${ANA.by}` && reopened.repaired.length === 1,
     'opening its saved file with this build folds the key back into the map: the pin is listed again')
+}
+
+// ---- any emoji as a reaction: two people, new emoji, at once ------------------
+// A reaction key now carries any emoji: ZWJ sequences, flags, tag sequences.
+// Each key must still merge on its own. Mutant (by hand, 2026-12-21): DOC_MAPS
+// without 'reacts' → both rows go red (one writer's emoji is lost).
+{
+  const [a, b] = pair(seed())
+  const id = a.doc.channels[0].messages[0].id
+  const oa = local(a, (d) => { toggleReact(d, id, '🦊', ANA.by, 1); toggleReact(d, id, '🏴󠁧󠁢󠁳󠁣󠁴󠁿', ANA.by, 2) })
+  const ob = local(b, (d) => { toggleReact(d, id, '👩‍💻', BEN.by, 1); toggleReact(d, id, '🦊', BEN.by, 3) })
+  deliver(a, ob); deliver(b, oa)
+  const got = (d: TalkDoc): string => reactionsOf(d, id).map((r) => `${r.emoji}:${r.by.length}`).sort().join(' ')
+  ok(got(a.doc) === ['🦊:2', '🏴󠁧󠁢󠁳󠁣󠁴󠁿:1', '👩‍💻:1'].sort().join(' '), `two people adding new emoji at once: every one survives (${got(a.doc)})`)
+  const order = (d: TalkDoc): string => reactionsOf(d, id).map((r) => r.emoji).join()
+  ok(view(a.doc) === view(b.doc) && got(b.doc) === got(a.doc) && order(a.doc) === order(b.doc), `on both replicas, drawn in one order (${order(a.doc)})`)
+}
+
+// ---- votes: polls on the merge --------------------------------------------------------
+const pollSeed = (): { d: TalkDoc; id: string; multi: string } => {
+  const d = seed()
+  const id = createPoll(d, GENERAL, ANA, 'Lunch?', ['Pizza', 'Sushi'], false, undefined, 1001)!.id
+  const multi = createPoll(d, GENERAL, BEN, 'Days?', ['Mon', 'Tue', 'Wed'], true, undefined, 1002)!.id
+  return { d, id, multi }
+}
+const counts = (d: TalkDoc, id: string): string => tally(d, id)?.options.map((o) => o.by.join('+') || '-').join('|') ?? 'none'
+ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
+{
+  const [a, b] = pair(seed())
+  const op = local(a, (d) => { createPoll(d, GENERAL, ANA, 'Lunch?', ['Pizza', 'Sushi'], true, undefined, 2000) })
+  deliver(b, op)
+  const got = b.doc.channels[0].messages.find((m) => m.text === 'Lunch?')
+  ok(!!got && JSON.stringify(pollOf(got)) === '{"q":"Lunch?","options":["Pizza","Sushi"],"multi":true}' && view(a.doc) === view(b.doc), 'a poll reaches the other copy whole: its question, its options, multiple choice')
+}
+{
+  const { d, id, multi } = pollSeed()
+  const [a, b] = pair(d)
+  const oa = local(a, (x) => { vote(x, id, 0, ANA.by, 10) })
+  const ob = local(b, (x) => { vote(x, id, 1, BEN.by, 11) })
+  ok(oa.length === 1 && oa[0].op === 'set' && (oa[0] as { k: string }).k === `votes.${id} 0 ${ANA.by}`, 'a vote is one set on its own key of the map')
+  deliver(a, ob); deliver(b, oa)
+  ok(counts(a.doc, id) === `${ANA.by}|${BEN.by}` && view(a.doc) === view(b.doc), `two people voting in one poll at once: both votes count, on both copies (${counts(a.doc, id)})`)
+  // and in a multiple-choice poll, the same option at once
+  const ma = local(a, (x) => { vote(x, multi, 2, ANA.by, 20); vote(x, multi, 0, ANA.by, 21) })
+  const mb = local(b, (x) => { vote(x, multi, 2, BEN.by, 22) })
+  deliver(a, mb); deliver(b, ma)
+  ok(counts(a.doc, multi) === `${ANA.by}|-|${ANA.by}+${BEN.by}` && counts(b.doc, multi) === counts(a.doc, multi) && view(a.doc) === view(b.doc),
+    `two people picking the same option of a multiple-choice poll at once both count (${counts(b.doc, multi)})`)
+  // single choice: one person switches; the other copy sees one vote, the new one
+  const sw = local(a, (x) => { vote(x, id, 1, ANA.by, 30) })
+  ok(sw.length === 2, 'switching a single choice is two changes: the old key removed, the new one set')
+  const ob2 = local(b, (x) => { vote(x, id, 0, BEN.by, 31) })
+  deliver(b, sw); deliver(a, ob2)
+  ok(counts(a.doc, id) === `${BEN.by}|${ANA.by}` && counts(b.doc, id) === counts(a.doc, id) && view(a.doc) === view(b.doc) && Object.keys(a.doc.votes!).filter((k) => k.startsWith(id + ' ')).length === 2,
+    `one person switching while another switches too: each counts once, for their new choice, everywhere (${counts(a.doc, id)})`)
+}
+{
+  // one person on two copies voting differently at once: two keys, one count
+  const { d, id } = pollSeed()
+  const [a, b] = pair(d)
+  const oa = local(a, (x) => { vote(x, id, 0, ANA.by, 40) })
+  const ob = local(b, (x) => { vote(x, id, 1, ANA.by, 41) })
+  deliver(a, ob); deliver(b, oa)
+  ok(view(a.doc) === view(b.doc) && tally(a.doc, id)!.voters === 1 && counts(a.doc, id) === `-|${ANA.by}` && counts(b.doc, id) === counts(a.doc, id),
+    'one person voting differently on two copies at once counts once, the same on both (the latest)')
+}
+{
+  // a vote racing the poll's delete
+  const { d, id } = pollSeed()
+  const [a, b] = pair(d)
+  const oa = local(a, (x) => { deleteMessage(x, id) })
+  const ob = local(b, (x) => { vote(x, id, 0, BEN.by, 50) })
+  deliver(a, ob); deliver(b, oa)
+  ok(view(a.doc) === view(b.doc) && tally(a.doc, id) === undefined && !texts(a.doc).includes('Lunch?'), 'a vote racing its poll\'s delete: the poll stays deleted on both, and nothing is counted')
+  const oc = local(a, (x) => { deleteMessage(x, a.doc.channels[0].messages.find((m) => m.text === 'Days?')!.id) })
+  deliver(b, oc)
+  ok(view(a.doc) === view(b.doc) && !Object.keys(b.doc.votes ?? {}).some((k) => !k.startsWith(id + ' ')), 'deleting a poll with no race removes its votes on every copy')
+}
+{
+  // the mutant: votes as ONE value must lose one
+  const WRONG = shape('channels', 'messages', 'text', ['reacts', 'pins'], TALK_FIELDS)
+  class Wrong extends SyncEngine { constructor(actor: string) { super(actor, WRONG) } }
+  const { d, id } = pollSeed()
+  const [a, b] = pair(d, Wrong)
+  const oa = local(a, (x) => { vote(x, id, 0, ANA.by, 10) })
+  const ob = local(b, (x) => { vote(x, id, 1, BEN.by, 11) })
+  deliver(a, ob); deliver(b, oa)
+  const n = tally(a.doc, id)!.voters
+  ok(n === 1 && view(a.doc) === view(b.doc), `mutant (votes not a map) loses a vote: ${n} of 2 survive — so the rows above are measuring the binding`)
+}
+{
+  // a copy on the shape from before votes
+  const { votes: _votes, ...BEFORE_VOTES } = TALK_FIELDS
+  void _votes
+  const OLD = shape('channels', 'messages', 'text', ['reacts', 'pins'], BEFORE_VOTES)
+  class Old extends SyncEngine { constructor(actor: string) { super(actor, OLD) } }
+  const { d, id } = pollSeed()
+  const [a] = pair(d)
+  const [, old] = pair(d, Old)
+  deliver(old, local(a, (x) => { vote(x, id, 1, ANA.by, 10) }))
+  const literal = `votes.${id} 1 ${ANA.by}`
+  ok(Object.hasOwn(old.doc, literal) && old.doc.votes === undefined && old.doc.channels[0].messages.some((m) => m.text === 'Lunch?'),
+    'a copy on the older shape shows the poll as its question and writes the vote as a literal top-level key')
+  const quiet = local(old, (x) => { post(x, GENERAL, BEN, 'from the older copy', undefined, 12) })
+  ok(!quiet.some((o) => o.op === 'set' && String((o as { k?: string }).k).startsWith('votes')), 'and never sends the key back')
+  const reopened = parseDoc(JSON.stringify(old.doc))
+  ok(reopened.ok && !Object.hasOwn(reopened.doc, literal) && counts(reopened.doc, id) === `-|${ANA.by}`, 'opening its saved file with this build folds the vote back into the map: it counts again')
+}
+
+// ---- disappearing messages ------------------------------------------------------
+{
+  const NOW = 1000 + 10 * DAY
+  /** what main.ts runs on every copy: the rule, then reactions left to a message the engine knows is deleted */
+  const sweep = (r: Replica, now = NOW): Op[] => local(r, (d) => {
+    expire(d, now)
+    for (const k of danglingReacts(d, (id) => messageGone(r.engine, id))) delete d.reacts![k]
+  })
+  const ttlSeed = (): TalkDoc => {
+    const d = seed() // 'first', at 1000
+    post(d, GENERAL, ANA, 'recent', undefined, NOW - 1000)
+    return d
+  }
+  const has = (d: TalkDoc, text: string): boolean => texts(d).includes(text)
+
+  // the setting reaches the other copy
+  {
+    const [a, b] = pair(ttlSeed())
+    const oa = local(a, (d) => { setTtl(d, GENERAL, 7 * DAY, ANA.by, NOW) })
+    deliver(b, oa)
+    const cb = b.doc.channels[0]
+    ok(cb.ttl === 7 * DAY && JSON.stringify(ttlChange(cb)) === JSON.stringify({ ttl: 7 * DAY, by: ANA.by, at: NOW }) && view(a.doc) === view(b.doc),
+      'a channel\'s ttl, who set it and when reach the other copy')
+  }
+
+  // two people change it at once: Ana turns it off, Ben sets 30 days. Each
+  // actor order and each head start, so every way the registers can resolve
+  // is met. Whatever wins, both copies agree, and the change told names the
+  // person whose value is in force, or nobody.
+  {
+    let told = 0
+    for (const [an, bn] of [['ana', 'zed'], ['zed', 'ana']]) {
+      for (const lead of [0, 1, 2]) {
+        const s = ttlSeed()
+        setTtl(s, GENERAL, 7 * DAY, ANA.by, 1)
+        const mk = (name: string): Replica => { const doc = clone(s); const engine = new SyncState(name); engine.adopt(doc as never); return { name, doc, engine } }
+        const a = mk(an), b = mk(bn), c = mk('cat')
+        // a head start on Ana's clock: a third copy's changes, which Ben has not seen yet
+        for (let i = 0; i < lead; i++) deliver(a, local(c, (d) => { d.channels[0].topic = `t${i}` }))
+        const oa = local(a, (d) => { setTtl(d, GENERAL, 0, ANA.by, NOW + 1) })
+        const ob = local(b, (d) => { setTtl(d, GENERAL, 30 * DAY, BEN.by, NOW) })
+        deliver(a, ob); deliver(b, oa)
+        const ca = a.doc.channels[0], cb = b.doc.channels[0]
+        const ch = ttlChange(ca)
+        const right = !ch || (ch.ttl === 0 ? ch.by === ANA.by : ch.by === BEN.by)
+        if (ch) told++
+        ok(ttlOf(ca) === ttlOf(cb) && JSON.stringify(ttlChange(ca)) === JSON.stringify(ttlChange(cb)) && right,
+          `a race between turning it off and setting 30 days (${an}/${bn}, head start ${lead}): the copies agree, and no one is named for the other's change (${ttlOf(ca) ? '30 days' : 'off'}, told: ${ch ? ch.by : 'nobody'})`)
+      }
+    }
+    ok(told > 0, `and the change is still told whenever the record matches (${told} of 6)`)
+
+    // Mutant IN the rig: the first shape of this feature, who and when as two
+    // more fields of their own (\`ttlBy\`, \`ttlAt\`), each its own register.
+    // Ana turning it off does not rewrite \`ttlBy\` (still hers), so her change
+    // is one op shorter than Ben's, and the registers split: Ben is named for
+    // turning it off. So the rows above would see that shape.
+    let wrong = 0
+    for (const [an, bn] of [['ana', 'zed'], ['zed', 'ana']]) {
+      const old = (d: TalkDoc, ttl: number, by: string, at: number): void => {
+        const c = d.channels[0] as Record<string, unknown>
+        if (ttl) c.ttl = ttl
+        else delete c.ttl
+        c.ttlBy = by; c.ttlAt = at
+      }
+      const s = ttlSeed()
+      old(s, 7 * DAY, ANA.by, 1)
+      const mk = (name: string): Replica => { const doc = clone(s); const engine = new SyncState(name); engine.adopt(doc as never); return { name, doc, engine } }
+      const a = mk(an), b = mk(bn)
+      const oa = local(a, (d) => { old(d, 0, ANA.by, NOW + 1) })
+      const ob = local(b, (d) => { old(d, 30 * DAY, BEN.by, NOW) })
+      deliver(a, ob); deliver(b, oa)
+      const c = a.doc.channels[0]
+      if ((c.ttl === undefined) !== (c.ttlBy === ANA.by)) wrong++
+    }
+    ok(wrong > 0, `mutant (who and when as separate fields): a race names the wrong person (${wrong} of 2) — so the rows above measure the single record`)
+  }
+
+  // an offline copy that still holds an expired message, merged back
+  {
+    const s = ttlSeed()
+    setTtl(s, GENERAL, 7 * DAY, ANA.by, 1)
+    const [a, b] = pair(s)
+    const ea = sweep(a)                                                   // Ana's copy expires 'first'
+    const ob = local(b, (d) => { post(d, GENERAL, BEN, 'written offline', undefined, NOW) }) // Ben, offline, never swept
+    ok(!has(a.doc, 'first') && has(b.doc, 'first'), 'one copy has expired a message the offline one still holds')
+    deliver(a, ob); deliver(b, ea)
+    ok(!has(a.doc, 'first') && !has(b.doc, 'first'), 'merged back both ways, it is gone on both')
+    ok(has(a.doc, 'written offline') && has(b.doc, 'written offline') && view(a.doc) === view(b.doc), 'what the offline copy wrote is kept, and the copies agree')
+  }
+
+  // the offline copy EDITED the message as it expired elsewhere
+  {
+    const s = ttlSeed()
+    setTtl(s, GENERAL, 7 * DAY, ANA.by, 1)
+    const [a, b] = pair(s)
+    const id = a.doc.channels[0].messages[0].id
+    const ea = sweep(a)
+    const ob = local(b, (d) => { editMessage(d, id, 'first, edited while it expired', NOW) })
+    deliver(a, ob); deliver(b, ea)
+    ok(!JSON.stringify(a.doc).includes('edited while it expired') && view(a.doc) === view(b.doc), 'an edit racing its expiry does not bring it back')
+  }
+
+  // a SAVED FILE that still holds it, reopened and merged as the session's
+  // snapshot exchange does — its snapshot goes out at hello, before its sweep
+  {
+    const s = ttlSeed()
+    setTtl(s, GENERAL, 7 * DAY, ANA.by, 1)
+    const [a, b] = pair(s)
+    const saved = { doc: clone(b.doc), state: clone(b.engine.toJSON()) }
+    const ea = sweep(a)
+    const fork: Replica = { name: 'ben2', doc: saved.doc, engine: SyncState.fromJSON('ben2', saved.state) }
+    fork.engine.adopt(fork.doc as never)
+    const snap = { doc: clone(fork.doc), state: clone(fork.engine.toJSON()) }
+    a.engine.mergeSnapshot(a.doc as never, snap.doc as never, snap.state)
+    const afterSnap = has(a.doc, 'first')
+    const fa = sweep(a)                 // the rule, re-run after the merge
+    const ef = sweep(fork)              // and the reopened file's own, on load
+    deliver(fork, ea); deliver(fork, fa); deliver(a, ef)
+    ok(!has(a.doc, 'first') && !has(fork.doc, 'first') && view(a.doc) === view(fork.doc),
+      `a saved file that still held it, reopened and merged back, leaves it gone on both (after the snapshot alone: ${afterSnap ? 'back, until the rule re-ran' : 'already gone'})`)
+  }
+
+  // a message posted OFFLINE with an old time, which the other copy never saw
+  {
+    const s = ttlSeed()
+    setTtl(s, GENERAL, DAY, ANA.by, 1)
+    const [a, b] = pair(s)
+    const e0 = sweep(a); const eb = sweep(b) // both copies are clean
+    deliver(a, eb); deliver(b, e0)
+    const ob = local(b, (d) => { post(d, GENERAL, BEN, 'old news', undefined, NOW - 2 * DAY) })
+    deliver(a, ob)
+    ok(has(a.doc, 'old news'), 'a message that was already older than the ttl arrives (the merge itself keeps what it is sent)')
+    const ea = sweep(a) // the rule, re-run after the merge
+    deliver(b, ea)
+    ok(!has(a.doc, 'old news') && !has(b.doc, 'old news') && view(a.doc) === view(b.doc), 're-run after the merge, the rule removes it, on both copies')
+  }
+
+  // a reaction made to a message while it expired elsewhere
+  const raced = (rerun: boolean): { a: TalkDoc; b: TalkDoc } => {
+    const s = ttlSeed()
+    setTtl(s, GENERAL, 7 * DAY, ANA.by, 1)
+    const [a, b] = pair(s)
+    const id = a.doc.channels[0].messages[0].id
+    const ea = sweep(a)
+    const rb = local(b, (d) => { toggleReact(d, id, '👍', BEN.by, NOW) })
+    deliver(a, rb); deliver(b, ea)
+    if (rerun) { const fa = sweep(a); deliver(b, fa); const fb = sweep(b); deliver(a, fb) }
+    return { a: a.doc, b: b.doc }
+  }
+  {
+    const { a, b } = raced(true)
+    ok(!has(a, 'first') && !has(b, 'first'), 'a reaction made while its message expired does not bring the message back')
+    ok(!Object.keys(a.reacts ?? {}).length && !Object.keys(b.reacts ?? {}).length && view(a) === view(b),
+      'and the reaction itself is dropped on both copies once the rule runs after the merge')
+    const m = raced(false)
+    ok(Object.keys(m.a.reacts ?? {}).length === 1, 'mutant (no re-run after the merge): the reaction is left behind — so the row above measures the re-run')
+  }
+
+  // an older build: no ttl knowledge, keeps the field, expires nothing
+  {
+    const s = ttlSeed()
+    const [a, old] = pair(s)
+    const oa = local(a, (d) => { setTtl(d, GENERAL, DAY, ANA.by, NOW) })
+    deliver(old, oa)
+    ok(old.doc.channels[0].ttl === DAY && has(old.doc, 'first'),
+      'a copy that never runs the rule keeps the field and the message (an older build: the documented limit)')
+    const back = parseDoc(JSON.stringify(old.doc))
+    ok(back.ok && back.doc.channels[0].ttl === DAY, 'and its saved file still says the channel\'s messages disappear')
+  }
+}
+
+// ---- an imported history racing a post ------------------------------------------------
+// Import history… is one local change that adds channels. It must reach the
+// other copy whole (channels, messages, the additive `imported` mark, `re`)
+// while that copy posts into a channel both have, and both must survive.
+{
+  const [a, b] = pair(seed())
+  const dce = { channel: { name: 'from-discord' }, messages: [
+    { id: '1', timestamp: '2024-03-01T10:00:00Z', content: 'old <b>one</b>', author: { id: '7', name: 'cat' } },
+    { id: '2', timestamp: '2024-03-01T10:01:00Z', content: 'old reply', author: { id: '8', name: 'dog' }, reference: { messageId: '1' } },
+  ] }
+  const read = await readHistory(new TextEncoder().encode(JSON.stringify(dce)), 'x.json')
+  if (!read.ok) throw new Error('fixture did not read: ' + JSON.stringify(read.error))
+  const oa = local(a, (d) => { applyImport(d, read.plan) })
+  const ob = local(b, (d) => { post(d, GENERAL, BEN, 'posted while ana imported', undefined, 3000) })
+  deliver(a, ob); deliver(b, oa)
+  const imp = b.doc.channels.find((c) => c.name === 'from-discord')
+  ok(view(a.doc) === view(b.doc), 'an import racing a post converges')
+  ok(!!imp && imp.messages.length === 2 && imp.messages.every((m) => (m.imported as { from?: string } | undefined)?.from === 'discord')
+    && imp.messages[1].re === imp.messages[0].id && texts(b.doc).includes('posted while ana imported'),
+  'both survive: the imported channel arrives whole, `imported` and `re` included, and the concurrent post stays')
+}
+
+// ---- the file-preview choice: a doc-level value that syncs ------------------------
+// `previewText` (talk/src/preview.ts) is classed content, so it is a whole-value
+// register on the doc node: a change reaches every copy, a message posted at
+// the same moment survives beside it, and a copy on a build from before the
+// field applies it and keeps it through its save without ever sending it.
+{
+  ok(TALK_SHAPE.classes?.previewText === 'content', 'the file-preview choice is content on the shape (it syncs)')
+  const [a, b] = pair(seed())
+  const oa = local(a, (d) => { setPreviewText(d, true) })
+  const ob = local(b, (d) => { post(d, GENERAL, BEN, 'posted while ana changed the preview', undefined, 3000) })
+  ok(oa.length === 1 && oa[0].op === 'set', 'opting in is one doc-level set')
+  deliver(a, ob); deliver(b, oa)
+  ok(a.doc.previewText === true && b.doc.previewText === true, 'two writers at once: the choice reaches the other copy')
+  ok(texts(a.doc).includes('posted while ana changed the preview') && texts(b.doc).length === 2, 'and the message written at the same moment survives on both')
+  ok(view(a.doc) === view(b.doc), 'on both replicas, alike')
+}
+{
+  const [a, b] = pair(seed())
+  const oa = local(a, (d) => { setPreviewText(d, true) })
+  const ob = local(b, (d) => { setPreviewText(d, false) })
+  deliver(a, ob); deliver(b, oa)
+  ok(typeof a.doc.previewText === 'boolean' && view(a.doc) === view(b.doc), `two people setting it opposite ways at once converge on one value (${a.doc.previewText})`)
+}
+{
+  const { previewText: _pt, ...BEFORE } = TALK_FIELDS
+  void _pt
+  const OLD = shape('channels', 'messages', 'text', DOC_MAPS, BEFORE as typeof TALK_FIELDS)
+  class Old extends SyncEngine { constructor(actor: string) { super(actor, OLD) } }
+  const s = seed()
+  const [a] = pair(s)
+  const [, old] = pair(s, Old)
+  deliver(old, local(a, (d) => { setPreviewText(d, true) }))
+  const quiet = local(old, (d) => { post(d, GENERAL, BEN, 'from the older copy', undefined, 12) })
+  ok(!quiet.some((o) => o.op === 'set' && String((o as { k?: string }).k) === 'previewText'), 'a copy from before the field never sends it')
+  const back = parseDoc(JSON.stringify(old.doc))
+  ok(old.doc.previewText === true && back.ok && back.doc.previewText === true, `it applies the choice from the wire, and its saved file keeps it (${JSON.stringify(old.doc.previewText)})`)
+}
+
+// ---- archive: a field of the channel, racing a post, a rename, an unarchive ------------
+{
+  const s = seed()
+  const side = addChannel(s, 'project')!
+  post(s, side.id, BEN, 'before', undefined, 1100)
+  const [a, b] = pair(s)
+  const oa = local(a, (d) => { archiveChannel(d, side.id, ANA.by, 2000) })
+  const ob = local(b, (d) => { post(d, side.id, BEN, 'crossed the archive', undefined, 2000) })
+  ok(oa.length === 1 && oa[0].op === 'set' && (oa[0] as { k: string }).k === 'archived', 'an archive is one set of the channel\'s `archived`')
+  deliver(a, ob); deliver(b, oa)
+  ok(view(a.doc) === view(b.doc), 'Ana archiving a channel while Ben posts into it converges')
+  ok([a, b].every((r) => isArchived(channelOf(r.doc, side.id)!) && texts(r.doc, side.id).join() === 'before,crossed the archive'),
+    'with both kept on both: the channel archived, and Ben\'s message in it')
+}
+{
+  const s = seed()
+  const side = addChannel(s, 'project')!
+  const [a, b] = pair(s)
+  const oa = local(a, (d) => { archiveChannel(d, side.id, ANA.by, 2000) })
+  const ob = local(b, (d) => { renameChannel(d, side.id, 'project-2024') })
+  deliver(a, ob); deliver(b, oa)
+  ok(view(a.doc) === view(b.doc) && isArchived(channelOf(a.doc, side.id)!) && channelOf(a.doc, side.id)!.name === 'project-2024',
+    'an archive and a rename of the same channel at once both land')
+}
+{
+  const s = seed()
+  const side = addChannel(s, 'project')!
+  archiveChannel(s, side.id, ANA.by, 1500)
+  const [a, b] = pair(s)
+  const oa = local(a, (d) => { unarchiveChannel(d, side.id) })
+  const ob = local(b, (d) => { post(d, side.id, BEN, 'still here', undefined, 2000) })
+  deliver(a, ob); deliver(b, oa)
+  ok(view(a.doc) === view(b.doc) && !isArchived(channelOf(b.doc, side.id)!) && texts(b.doc, side.id).join() === 'still here',
+    'an unarchive racing a post converges, unarchived, with the post')
+  const [c, e] = pair(s)
+  const oc = local(c, (d) => { unarchiveChannel(d, side.id) })
+  const oe = local(e, (d) => { unarchiveChannel(d, side.id); archiveChannel(d, side.id, BEN.by, 2100) })
+  deliver(c, oe); deliver(e, oc)
+  ok(view(c.doc) === view(e.doc), 'an unarchive racing a re-archive converges to one answer on both')
+}
+
+// ---- read receipts: two readers at once ----------------------------------------------
+// `seen` is "<channelId> <authorId>" → { m, at }: two people reading the same
+// channel at the same moment write two keys. A local change here tidies as
+// main.ts does: a receipt whose channel is known deleted goes.
+{
+  const sorted = (d: TalkDoc): string => {
+    const c = JSON.parse(view(d)) as Record<string, unknown>
+    const m = c.seen as Record<string, unknown> | undefined
+    if (m) { if (!Object.keys(m).length) delete c.seen; else c.seen = Object.fromEntries(Object.keys(m).sort().map((k) => [k, m[k]])) }
+    return JSON.stringify(c)
+  }
+  const localS = (r: Replica, fn: (d: TalkDoc) => void): Op[] => local(r, (d) => { fn(d); dropDanglingSeen(d, (id) => r.engine.dead(id)) })
+  const readers = (d: TalkDoc, ch = GENERAL): string => readersOf(d, ch).map((x) => `${x.by}@${x.m}`).sort().join()
+  ok(TALK_SHAPE.maps.has('seen'), 'read receipts are a per-key map')
+
+  const [a, b] = pair(pinSeed())
+  const [m1, m2] = a.doc.channels[0].messages.map((m) => m.id)
+  const oa = localS(a, (d) => { writeSeen(d, GENERAL, ANA, m2, 10) })
+  const ob = localS(b, (d) => { writeSeen(d, GENERAL, BEN, m1, 11) })
+  ok(oa.length === 1 && oa[0].op === 'set' && (oa[0] as { k: string }).k === `seen.${seenKey(GENERAL, ANA.by)}`, 'a receipt is one set on its own key of the map')
+  deliver(a, ob); deliver(b, oa)
+  ok(readers(a.doc) === `${ANA.by}@${m2},${BEN.by}@${m1}` && sorted(a.doc) === sorted(b.doc),
+    `two readers writing receipts at once: both survive, the same on both replicas (${readers(a.doc)})`)
+  ok(seenBy(a.doc, GENERAL, m1, ANA.by).map((r) => r.by).join() === BEN.by && seenBy(b.doc, GENERAL, m1, BEN.by).map((r) => r.by).join() === ANA.by,
+    'and each sees the other\'s')
+
+  // Ben moves on while Ana's next receipt is in flight: still two keys, each the newest
+  const na = localS(a, (d) => { writeSeen(d, GENERAL, ANA, m1, 20) })
+  const nb = localS(b, (d) => { writeSeen(d, GENERAL, BEN, m2, 21) })
+  deliver(a, nb); deliver(b, na)
+  ok(readers(a.doc) === `${ANA.by}@${m1},${BEN.by}@${m2}` && sorted(a.doc) === sorted(b.doc), 'a reader\'s next receipt replaces only their own key')
+
+  // Ben opts out while Ana writes again: his keys go everywhere, hers stays
+  const off = localS(b, (d) => { clearSeen(d, BEN.by) })
+  const again = localS(a, (d) => { writeSeen(d, GENERAL, ANA, m2, 30) })
+  deliver(a, off); deliver(b, again)
+  ok(readers(a.doc) === `${ANA.by}@${m2}` && sorted(a.doc) === sorted(b.doc), `an opt-out deletes that reader's receipts on every copy, and a receipt written meanwhile by someone else survives (${readers(b.doc)})`)
+
+  // a receipt racing its channel's delete
+  const [x, y] = pair(pinSeed())
+  let room = ''
+  deliver(y, localS(x, (d) => { room = addChannel(d, 'room')!.id; post(d, room, ANA, 'in the room', undefined, 1) }))
+  const rm = x.doc.channels.find((c) => c.id === room)!.messages[0].id
+  const late = localS(x, (d) => { writeSeen(d, room, ANA, rm, 2) })
+  const gone = localS(y, (d) => { deleteChannel(d, room) })
+  deliver(y, late); deliver(x, gone)
+  const left = Object.hasOwn(x.doc.seen ?? {}, seenKey(room, ANA.by)) || Object.hasOwn(y.doc.seen ?? {}, seenKey(room, ANA.by))
+  deliver(x, localS(y, (d) => { d.title = 'after' }))
+  ok(left && !Object.hasOwn(x.doc.seen ?? {}, seenKey(room, ANA.by)) && !Object.hasOwn(y.doc.seen ?? {}, seenKey(room, ANA.by)) && sorted(x.doc) === sorted(y.doc),
+    'dropping a channel drops its receipts: one that raced the delete is gone on every copy after the next change')
+  const [p1, p2] = pair(pinSeed())
+  deliver(p2, localS(p1, (d) => { writeSeen(d, GENERAL, ANA, d.channels[0].messages[0].id, 3) }))
+  let side = ''
+  deliver(p2, localS(p1, (d) => { side = addChannel(d, 'side')!.id; writeSeen(d, side, ANA, post(d, side, ANA, 's', undefined, 4)!.id, 5) }))
+  deliver(p1, localS(p2, (d) => { deleteChannel(d, side) }))
+  ok(readersOf(p1.doc, GENERAL).length === 1 && Object.keys(p1.doc.seen ?? {}).join() === seenKey(GENERAL, ANA.by) && sorted(p1.doc) === sorted(p2.doc),
+    'deleting a channel takes its receipts on every copy and leaves the other channels\'')
+}
+
+// ---- the mutant: receipts as ONE value must lose one ----------------------------------
+{
+  const WRONG = shape('channels', 'messages', 'text', ['reacts', 'pins'], TALK_FIELDS)
+  class Wrong extends SyncEngine { constructor(actor: string) { super(actor, WRONG) } }
+  const [a, b] = pair(pinSeed(), Wrong)
+  const [m1, m2] = a.doc.channels[0].messages.map((m) => m.id)
+  const oa = local(a, (d) => { writeSeen(d, GENERAL, ANA, m2, 10) })
+  const ob = local(b, (d) => { writeSeen(d, GENERAL, BEN, m1, 11) })
+  deliver(a, ob); deliver(b, oa)
+  const n = readersOf(a.doc, GENERAL).length
+  ok(n === 1, `mutant (seen not a map) loses a receipt: ${n} of 2 survive — so the rows above are measuring the binding`)
+}
+
+// ---- mixed versions: a copy on the shape from before receipts --------------------------
+{
+  const { seen: _seen, ...BEFORE } = TALK_FIELDS
+  void _seen
+  const OLD = shape('channels', 'messages', 'text', ['reacts', 'pins'], BEFORE)
+  class Old extends SyncEngine { constructor(actor: string) { super(actor, OLD) } }
+  const s = pinSeed()
+  const [a] = pair(s)
+  const [, old] = pair(s, Old)
+  const m1 = a.doc.channels[0].messages[0].id
+  deliver(old, local(a, (d) => { writeSeen(d, GENERAL, ANA, m1, 10) }))
+  const literal = `seen.${seenKey(GENERAL, ANA.by)}`
+  ok(Object.hasOwn(old.doc, literal) && old.doc.seen === undefined, 'a copy on the shape before receipts keeps one as a literal top-level key (nothing is lost)')
+  const quiet = local(old, (d) => { post(d, GENERAL, BEN, 'from the older copy', undefined, 12) })
+  ok(!quiet.some((o) => o.op === 'set' && String((o as { k?: string }).k).startsWith('seen')), 'and never sends it back')
+  const reopened = parseDoc(JSON.stringify(old.doc))
+  ok(reopened.ok && !Object.hasOwn(reopened.doc, literal) && readersOf(reopened.doc, GENERAL).map((r) => r.by).join() === ANA.by,
+    'opening its saved file with this build folds the key back: the receipt reads again')
+}
+
+// ---- forwards: the field crosses, and a forward outlives its original's delete -----------
+{
+  const s = seed()
+  const room = addChannel(s, 'design')!
+  post(s, room.id, BEN, 'the plan', undefined, 3, undefined, [{ key: 'sP', name: 'p.bin', mime: '', size: 50, dataUri: bytesToAsset(new Uint8Array(50).fill(3)) }])
+  const [a, b] = pair(s)
+  const orig = a.doc.channels[1].messages[0]
+  const keeper = new FileKeeper(a.doc, (m) => m.by === ANA.by)
+  let fid = ''
+  // at the same moment: Ana forwards it, Ben deletes it
+  const oa = local(a, (d) => { fid = forwardMessage(d, orig.id, GENERAL, ANA, 'fyi', 4)!.id })
+  keeper.look(a.doc, true)
+  const ob = local(b, (d) => { deleteMessage(d, orig.id) })
+  deliver(a, ob); deliver(b, oa)
+  const fa = a.doc.channels[0].messages.find((m) => m.id === fid)
+  const fb = b.doc.channels[0].messages.find((m) => m.id === fid)
+  ok(!!fa && !!fb && JSON.stringify(fwdOf(fb)) === JSON.stringify(fwdOf(fa)) && fwdOf(fb)?.id === orig.id && filesOf(fb)[0]?.key === 'sP',
+    'a forward reaches the other copy with its fwd and its file refs whole')
+  // Ben's delete dropped the bytes everywhere it could see; Ana's copy forwarded them, so it puts them back
+  const plan = keeper.look(a.doc, false)
+  deliver(b, local(a, (d) => { applyPlan(d, plan) }))
+  ok(assetBytes(a.doc, 'sP')?.length === 50 && assetBytes(b.doc, 'sP')?.length === 50 && view(a.doc) === view(b.doc),
+    `a forward racing its original's delete keeps the bytes on both replicas (restored ${plan.restore.length})`)
+}
+
+// ---- the saved sync state keeps no words of an expired message ------------------
+// A change that reaches a copy after it deleted the message is parked by the
+// engine (`stash`) and the state is saved in the file. Without dropParked()
+// the name and the text below are in the file's bytes.
+{
+  const s = seed()
+  addChannel(s, 'keeps')
+  const kept = post(s, s.channels[1].id, ANA, 'gone by hand', undefined, 1000)!
+  const [a, b] = pair(s)
+  const id = a.doc.channels[0].messages[0].id
+  const oa = local(a, (d) => { setTtl(d, GENERAL, DAY, ANA.by, Date.now()); expire(d); deleteMessage(d, kept.id) })
+  const late = (d: TalkDoc, mid: string, w: string): void => { const m = d.channels.flatMap((c) => c.messages).find((x) => x.id === mid)!; m.name = `${w}-NAME`; m.text = `${w}-TEXT` }
+  const before = clone(b.doc)
+  late(b.doc, id, 'EXPIRED'); late(b.doc, kept.id, 'DELETED')
+  const ob = b.engine.diff(before as never, b.doc as never) as Op[] // whole values, as for a large edit
+  deliver(a, ob); deliver(b, oa)
+  for (const r of [a, b]) {
+    const saved = clone(r.doc)
+    saved.collab = { v: 2, room: 'w', key: 'k', on: true, sync: clone(r.engine.toJSON()) } as never
+    const had = JSON.stringify(saved).includes('EXPIRED-TEXT') && JSON.stringify(saved).includes('EXPIRED-NAME')
+    const tombs = Object.keys((saved.collab!.sync as { tombs: object }).tombs).length
+    const n = dropParked(saved)
+    const json = JSON.stringify(saved)
+    ok(had && n === 2 && !json.includes('EXPIRED') && !json.includes('DELETED'), `${r.name}: an edit racing the expiry is in the engine's saved state, and dropParked() takes its words out`)
+    ok(Object.keys((saved.collab!.sync as { tombs: object }).tombs).length === tombs, `${r.name}: every delete is still recorded`)
+    const plain = clone(r.doc)
+    for (const c of plain.channels) { delete c.ttl; delete c.ttlSet }
+    plain.collab = { v: 2, room: 'w', key: 'k', on: true, sync: clone(r.engine.toJSON()) } as never
+    ok(dropParked(plain) === 0 && JSON.stringify(plain).includes('DELETED-TEXT'), `${r.name}: a talk with no timer is left as the engine wrote it`)
+  }
+  for (const [name, change] of [['the timer turned off since', (d: TalkDoc) => { setTtl(d, GENERAL, 0, ANA.by, Date.now()) }], ['the timed channel deleted since', (d: TalkDoc) => { d.channels = d.channels.filter((c) => c.id !== GENERAL) }]] as const) {
+    const off = clone(a.doc)
+    change(off)
+    off.collab = { v: 2, room: 'w', key: 'k', on: true, sync: clone(a.engine.toJSON()) } as never
+    dropParked(off)
+    ok(!JSON.stringify(off).includes('EXPIRED'), `with ${name}, the words of what had expired stay out`)
+  }
+  // reopened from that file, the copy still refuses the message
+  const saved = clone(a.doc)
+  const again = SyncState.fromJSON('ana2', (() => { saved.collab = { v: 2, room: 'w', key: 'k', on: true, sync: clone(a.engine.toJSON()) } as never; dropParked(saved); return saved.collab!.sync as never })())
+  again.apply(saved as never, clone(ob))
+  ok(texts(saved).length === 0, 'and the file reopened still knows the message is gone, when the late edit arrives again')
+}
+
+// ---- a recovery snapshot older than the timer --------------------------------------
+{
+  const NOW = 1764500000000
+  const open = seed(); setTtl(open, GENERAL, DAY, ANA.by, NOW)
+  const snap = seed(); setTtl(snap, GENERAL, 7 * DAY, BEN.by, NOW - 5)
+  adoptTtl(snap, open)
+  ok(ttlOf(snap.channels[0]) === DAY && ttlChange(snap.channels[0])?.by === ANA.by, 'a snapshot takes the open talk\'s later timer, and who set it')
+  const off = seed(); setTtl(off, GENERAL, DAY, ANA.by, NOW - 9); setTtl(off, GENERAL, 0, ANA.by, NOW + 9)
+  adoptTtl(snap, off)
+  ok(ttlOf(snap.channels[0]) === 0, 'also when that later change turned it off')
+  const newer = seed(); setTtl(newer, GENERAL, 30 * DAY, BEN.by, NOW + 99)
+  adoptTtl(newer, open)
+  ok(ttlOf(newer.channels[0]) === 30 * DAY, 'a change only the snapshot has is kept')
+}
+
+// ---- a forward does not outlive a disappearing original ----------------------------
+{
+  const T0 = 1764500000000
+  const s = seed()
+  const other = addChannel(s, 'keeps')!
+  const third = addChannel(s, 'third')!
+  setTtl(s, GENERAL, DAY, ANA.by, T0)
+  const src = post(s, GENERAL, ANA, 'FLEETING words', undefined, T0)!
+  const [a, b] = pair(s)
+  const oa = local(a, (d) => {
+    const one = forwardMessage(d, src.id, other.id, BEN, 'look', T0 + 1000)!
+    forwardMessage(d, one.id, third.id, BEN, '', T0 + 2000) // its words were typed in #keeps: it stays
+    forwardMessage(d, src.id, third.id, BEN, '', T0 + 3000)
+    const bare = forwardMessage(d, src.id, other.id, BEN, '', T0 + 4000)!
+    forwardMessage(d, bare.id, third.id, BEN, '', T0 + 5000) // a forward of a forward: the original's words
+  })
+  deliver(b, oa)
+  const holds = (d: TalkDoc): number => d.channels.flatMap((c) => c.messages).filter((m) => JSON.stringify(m).includes('FLEETING')).length
+  ok(holds(a.doc) === 5 && a.doc.channels.find((c) => c.id === other.id)!.messages.every((m) => fwdOf(m)?.ttl === DAY), `a forward out of a disappearing channel says how long it may live (${holds(a.doc)} messages hold the words)`)
+  // seed()'s own first message is far older: it goes at once, the rest do not
+  const early = clone(b.doc); expire(early, T0 + DAY - 1)
+  ok(holds(early) === 5, 'until the original\'s time is up, all of them stay')
+  const ob = local(b, (d) => { expire(d, T0 + DAY) })
+  deliver(a, ob)
+  ok(holds(a.doc) === 0 && holds(b.doc) === 0 && view(a.doc) === view(b.doc), 'then the original and every forward of it go, on both copies, in channels that keep their messages')
+  ok(a.doc.channels.find((c) => c.id === third.id)!.messages.length === 1, 'and a comment someone wrote, forwarded on its own, stays')
+
+  const g = clone(s); forwardMessage(g, src.id, other.id, BEN, '', T0 + 1)
+  g.channels = g.channels.filter((c) => c.id !== GENERAL) // its channel is deleted
+  ok(holds(g) === 1 && expire(g, T0 + DAY) === 1 && holds(g) === 0, 'with its channel deleted, a forward still keeps to the time it was forwarded with')
+  const later = seed(); const kept = addChannel(later, 'keeps')!
+  const old = post(later, GENERAL, ANA, 'FLEETING too', undefined, T0)!
+  forwardMessage(later, old.id, kept.id, BEN, '', T0 + 1)
+  setTtl(later, GENERAL, DAY, ANA.by, T0 + 5)
+  expire(later, T0 + DAY)
+  ok(holds(later) === 0, 'a timer set after the forward was made reaches it too')
+  const odd = seed(); setTtl(odd, GENERAL, DAY, ANA.by, T0)
+  odd.channels.push({ id: 'c-odd', name: 'odd', messages: [1e300, 'x', null, -5].map((at, i) => ({ id: `mo${i}`, by: 'u', name: 'E', at: T0, text: 'FLEETING', fwd: { from: GENERAL, id: 'gone', at } as never })) })
+  expire(odd, T0 + 2 * DAY)
+  ok(holds(odd) === 0, 'and no time a peer writes into a forward keeps it')
+
+  const p = seed(); setTtl(p, GENERAL, DAY, ANA.by, T0)
+  const poll = createPoll(p, GENERAL, ANA, 'Q', ['A', 'B'], false, undefined, T0)!
+  vote(p, poll.id, 0, BEN.by, T0)
+  p.votes!['m-other 0 u-x'] = 1
+  expire(p, T0 + DAY)
+  ok(Object.keys(p.votes ?? {}).join() === 'm-other 0 u-x', 'an expired poll takes its votes, and no others')
+}
+
+// ---- ways a forward could still outlive, or underlive, its original --------------------
+{
+  const T0 = 1764500000000
+  const words = (d: TalkDoc): number => d.channels.flatMap((c) => c.messages).filter((m) => JSON.stringify(m).includes('SECRET')).length
+  const mk = (): { d: TalkDoc; src: string; b: string; c: string } => {
+    const d = emptyDoc('F'); const b = addChannel(d, 'b')!.id, c = addChannel(d, 'c')!.id
+    setTtl(d, GENERAL, DAY, ANA.by, T0)
+    const m = post(d, GENERAL, ANA, 'SECRET words', undefined, T0)!
+    m.files = [{ key: 'sSECRET', name: 'SECRET.pdf', mime: 'application/pdf', size: 3 }]
+    d.assets = { sSECRET: 'data:application/octet-stream;base64,AAAA' }
+    return { d, src: m.id, b, c }
+  }
+  {
+    const { d, src, b, c } = mk()
+    const one = forwardMessage(d, src, b, BEN, 'look at this', T0 + 1)!
+    const two = forwardMessage(d, one.id, c, BEN, '', T0 + 2)!
+    ok(!two.files && fwdOf(two)?.text === 'look at this', 'forwarding a commented forward takes the comment, not the original\'s files')
+    expire(d, T0 + DAY)
+    ok(words(d) === 0 && !d.assets?.sSECRET && d.channels.find((x) => x.id === c)!.messages.length === 1, 'so the file goes with the original, and the comment stays')
+  }
+  {
+    const { d, src, b, c } = mk()
+    const one = forwardMessage(d, src, b, BEN, 'note', T0 + 1)!
+    one.text = 'edited elsewhere\n' + one.text + '!' // by a build that does not know \`fwd\`
+    forwardMessage(d, one.id, c, BEN, '', T0 + 2)
+    ok(words(d) === 3 && forwardOf(d, one.id)?.fwd.ttl === DAY, 'a forward an older build edited still says how long it may live')
+    expire(d, T0 + DAY)
+    ok(words(d) === 0, 'and goes with the original, forwarded again or not')
+  }
+  {
+    const { d, src, b } = mk()
+    forwardMessage(d, src, b, BEN, 'mine', T0 + 1)
+    setTtl(d, GENERAL, 0, ANA.by, T0 + 5)
+    deleteChannel(d, GENERAL)
+    expire(d, T0 + 9 * DAY)
+    ok(words(d) === 1, 'the timer turned off and then the channel deleted: its old forwards stay')
+    const e = mk(); setTtl(e.d, GENERAL, 7 * DAY, ANA.by, T0 + 1)
+    forwardMessage(e.d, e.src, e.b, BEN, '', T0 + 2)
+    setTtl(e.d, GENERAL, DAY, ANA.by, T0 + 3)
+    deleteChannel(e.d, GENERAL)
+    expire(e.d, T0 + DAY)
+    ok(words(e.d) === 0, 'and shortened before it was deleted: they go at the shorter time')
+  }
+  {
+    // an original in a channel that keeps its messages, forwarded into one that does not
+    const d = emptyDoc('F'); const b = addChannel(d, 'b')!.id
+    const m = post(d, GENERAL, ANA, 'plain', undefined, T0)!
+    setTtl(d, b, DAY, ANA.by, T0)
+    const one = forwardMessage(d, m.id, b, BEN, '', T0 + 1)!
+    ok(forwardOf(d, one.id)?.fwd.ttl === undefined, 'words from a channel that keeps them are not called disappearing')
+  }
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

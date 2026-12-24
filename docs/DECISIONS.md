@@ -18678,6 +18678,468 @@ and its mutant rig.
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
 
+## 2026-12-21 — bento/talk: a time a Date cannot hold is unknown, and kept as written (provisional, recommended; unreleased)
+
+- **The case.** A message's `at` and `edited`, a pin's `at` and a reaction's
+  time are the sending copy's numbers, and JSON carries any finite one. On
+  `1e300` the view threw (`toISOString`), so one peer or one hand-made file
+  stopped the channel from being drawn for everyone.
+- **One test, `timeOf` in talk/src/model.ts.** A finite number within ±8.64e15
+  ms is itself; anything else is 0, "unknown", which is what parseDoc already
+  makes of a time that is not a number. The view (talk/src/when.ts), search,
+  the pin list and the Markdown export all ask it. Unknown is shown as
+  "Unknown time", orders as the oldest, and exports under "No date".
+- **Nothing is rewritten.** parseDoc still repairs only non-numbers; a number
+  out of range stays in the file exactly as written (additivity), and a newer
+  build that gives such numbers a meaning loses nothing.
+- **The export now dates a time before 1970**, as the view does. It used to
+  call any time at or below 0 "No date"; the two now agree on which times are
+  known.
+## 2026-12-21 — bento/talk: attention signals are the reader's, and a sealed talk says nothing (provisional, recommended; unreleased)
+
+- **Nothing new in the file.** The tab title's count, the app badge, the
+  notification switch and Shift+Esc's "everything read" all come from, or
+  write, the read marks this browser keeps by `docId` (`talk/src/viewer.ts`).
+  The format does not change.
+- **The title follows Slack:** `(N) ` for unread messages that mention the
+  reader (muted channels included, as their sidebar badge is), `* ` for any
+  other unread in a channel not muted, nothing otherwise. Not Discord's
+  all-unread count: a number for every message in a busy talk is never zero
+  and soon ignored.
+- **Notifications are opt-in per talk and per browser**, asked for by the
+  click that turns them on and never before. Only a mention of the reader or
+  a reply to the reader's message, only while the tab is hidden, never from a
+  muted channel, and only for what arrived after the talk was opened (a
+  message its sender dates over 15 minutes back is history, not news). The
+  body is plain text (`md.ts plain`), one line, cut short.
+- **A sealed talk (`isBodySealed`) stays neutral everywhere this leaks**: the
+  title is `bento/talk`, no badge is set, and a notification says only "New
+  mention" / "New reply" under `bento/talk`. A notification leaves the page
+  for the system's history, lock screen and other devices, out of reach of
+  the password. Guarded by `scripts/test-talk-attention.ts` and section 18 of
+  `scripts/test-talk-browser.mjs`.
+## 2026-12-21 — bento/talk: saved items and reminders are the reader's; `#m=<id>` links to a message (provisional, recommended; unreleased)
+
+- **Saved items and reminders are viewer state**, like a read mark or a mute:
+  `localStorage` key `bento-talk-saved-<docId>`, `{ v: 1, items: { <message id>: { at, remind? } } }`,
+  message ids and times only, never text (so a sealed talk leaves nothing
+  readable there through it). Nothing is added to the document, so there is no
+  format change and no doc map. A reminder saves its message (Slack's "Later");
+  unsaving drops the reminder. A reminder fires only while the file is open, as
+  an in-page banner; one that came due while it was closed fires at the next
+  open. It is cleared in storage before it is shown, so a second tab of the talk
+  does not show it again. Nothing is surfaced outside the page.
+- **A saved message that is not in the talk is listed as deleted and is never
+  dropped by absence** (the rule of *a missing message is not a deleted one*);
+  the reader removes it.
+- **`#m=<id>` is the message-link fragment** of a talk file, and the only hash
+  talk reads. It is read strictly (`^#m=[A-Za-z0-9_-]{1,64}$`); a message
+  whose id falls outside that set gets no link. The link is only the fragment:
+  a file cannot know its address on another disk. Later features that put
+  state in the hash must not reuse `m=`.
+- **A locked copy draws no message controls** (unchanged), so the bookmark and
+  ⋯ are not offered there; its Saved list and links still work.
+- Guarded by `scripts/test-talk-saved.ts` and §18 of `scripts/test-talk-browser.mjs`.
+## 2026-12-21 — bento/talk: undo of a deleted message is the same message re-inserted (provisional, recommended; unreleased)
+
+- **Decision.** Deleting your own message in bento/talk deletes it at once, as before, and shows "Message
+  deleted · Undo" (8 s, paused while hovered or focused; ⌘Z / Ctrl+Z outside a field). Undo is a NEW local
+  change that re-inserts the SAME message (same id, same place, its files' bytes, its pin and every reaction key
+  it had). The sync engine already allows this: an insert stamped after a tombstone out-ranks it
+  (kernel/src/sync/crdt.ts "undo-of-delete is a fresh ins carrying the full node"), so every copy brings the
+  message back under its id and replies' `re`, the pin and the reactions resolve again. `talk/src/undo.ts`,
+  rows in `scripts/test-talk-undo.ts` (alone and on the engine) and section 18 of `scripts/test-talk-browser.mjs`.
+- **Refused: delay the delete (hide locally, commit when the toast expires).** Until then the message would still
+  be in the talk: in a save, in the recovery copy, at every other copy, and a crash or closed tab would keep a
+  message its author deleted. Re-posting under a NEW id was refused too: replies, the pin and the reactions name
+  the old id and would orphan. The cost of the chosen way is that other people see the message go and come back.
+- **No format change.** Nothing new is stored in the talk; what Undo needs is held in the tab's memory only,
+  never in the file or browser storage, and dropped with the toast.
+- **No "undo send".** A delayed send needs an outbox the save, recovery and live paths would all have to treat
+  as not-yet-the-talk; delete (now undoable) is how a sent message is taken back. Revisit with a design for that
+  outbox, not as a timer in the composer.
+## 2026-12-21 — bento/talk: a reaction is any one emoji (provisional, recommended; unreleased)
+
+- **The `reacts` key is unchanged**: `<message> <emoji> <person>`, one per key, merged per key (`DOC_MAPS`). What
+  changes is which emoji a copy writes: any ONE emoji grapheme, not only the six of `REACTIONS` (now the quick
+  row and the order drawn first). `isReactionEmoji` in `talk/src/model.ts` is the rule: ONE emoji written the
+  way Unicode's fully qualified form writes it (a pictograph, VS16 only on a text-default one, at most one skin
+  tone, tags only on 🏴 as a subdivision flag, ZWJ only between such pieces; a pair of regional indicators; a
+  keycap), one grapheme by `Intl.Segmenter` where there is one, at most 32 UTF-16 units. No space can enter a key
+  that way, so a reaction cannot forge another key, and no invisible tail (a spare VS16, a stray tag, a trailing
+  ZWJ) can make a key that draws like another and splits its chip. The rule is a pattern, so a browser with no
+  segmenter applies it too.
+- **20 different emoji a message**, checked by the copy that reacts, like the pin cap: a race can pass it by one.
+  Joining an emoji already there, and taking one's own back, is always allowed.
+- **Draw order is the quick row, then the earliest `at` of each other emoji, then the emoji's code units**, so
+  every copy draws the same row. A key whose emoji fails the rule is kept, never drawn.
+- **Older builds** (`reactionsOf` filtered to `REACTIONS`) show only the six and keep every other key through
+  load, sync and save; deleting the message drops them as before. Nothing to fold: the map is the same map.
+- **Frequently used emoji are the reader's** (browser storage by `docId`), never in the file. The emoji list
+  (`talk/src/emoji-data.ts`, gemoji's names, MIT) is checked in and bundled: nothing is fetched, no images, the
+  system's emoji font.
+## 2026-12-21 — bento/talk: polls, and votes as a map (provisional, recommended; unreleased)
+
+- **A poll is a typed field of its message**: `poll: { q, options, multi? }`,
+  2 to 10 options of at most 200 characters (rule 1 of `talk/src/model.ts`: a
+  richer message adds a field, never markup). The message's `text` is the
+  question as plain text, so a build without polls shows it.
+- **The options are fixed once posted.** A vote names an option by its INDEX,
+  so an option that changed or moved would move votes with it. An edit changes
+  `text` only; a poll whose question was edited shows the new text above the
+  card, and the export writes both.
+- **Votes are a doc-level map, `votes`**, one key per
+  `"<messageId> <optionIndex> <voterId>"` → when, exactly as `reacts` (rule 5).
+  As a field of the message (or one value) two people voting at the same
+  moment would lose one vote; as keys both survive. It is in `DOC_MAPS` and
+  `TALK_FIELDS`, so an older build writes a literal `votes.<key>` that
+  `foldDottedMapKeys` puts back (the pins precedent).
+- **A vote is a claim**, like a reaction: the voter id is whatever the copy
+  says, and anyone who can write the document can write any key. A poll is a
+  show of hands, never a ballot.
+- **Single choice is enforced by the voting copy**: a vote removes that
+  person's other keys for the poll. Two of one person's copies voting at once
+  can still leave two keys; the tally counts one, their latest (on equal
+  times, the lower option), so every copy counts the same. Pressing an option
+  acts on what the tally counts, not on which keys exist: the counted one is
+  taken back (all their keys go), any other becomes their only vote.
+- **Deleting the message drops its votes**, and so does deleting its channel;
+  a fresh talk carries none. A vote that races its poll's delete leaves a key
+  nothing counts, as a reaction does (not tidied, unlike a pin).
+- **What a peer wrote is read, never trusted**: a `poll` this build cannot read
+  whole (one option, a non-text one, more than 10) is not a poll and the
+  message shows its text; a vote key naming no option counts for nothing and
+  is kept. View-only and reading copies show results and cannot vote.
+
+Guarded by the POLLS rows of `scripts/test-talk-model.ts`, the votes rows of
+`scripts/test-talk-sync.ts` (with a not-a-map mutant and an older-shape copy),
+the poll rows of `scripts/test-talk-export.ts`, and section 18 of
+`scripts/test-talk-browser.mjs`.
+## 2026-12-21 — bento/talk: disappearing messages are deleted in the file (provisional, recommended; unreleased)
+
+- **Format (additive).** A channel gets optional `ttl` (ms) and `ttlSet`
+  (`{ ttl, by, at }`: the value the last change set, 0 for off; who, an
+  author id and a claim; when, their clock). The control writes off, 1, 7, 30
+  or 90 days; a reader obeys any finite value of at least a minute (a newer
+  build's choices) and reads a smaller or broken one as off, so a damaged
+  field cannot empty a channel. Off removes `ttl` and keeps `ttlSet`. They
+  are channel (parent-node) properties: the engine merges each as its own
+  register, already for every build, so no `DOC_MAPS` change.
+- **Who and when are ONE value.** The first shape had `ttlBy` and `ttlAt` as
+  fields of their own. Each is its own register, and the differ sends only
+  the fields that changed, so two people changing the setting at once could
+  leave the value from one and the name from the other ("Ben turned off…"
+  when Ana did; `scripts/test-talk-sync.ts` keeps that shape as a mutant).
+  `ttlSet` merges whole. It still races `ttl` itself, so the line names
+  someone only while `ttlSet.ttl` is the value in force (`ttlChange`), and
+  otherwise names nobody; the badge always shows the rule in force.
+- **Semantics: a retention rule over the document.** A message whose time plus
+  its channel's ttl is not in the future is deleted (`model.ts expire`), with
+  its reaction keys, its pin and the bytes of files no other message carries
+  (`dropUnusedAssets`). Not a view filter: the delete is an ordinary change.
+  It applies to what is already there: turning it on or shortening it deletes
+  older messages at once for everyone, and the dialog says how many first.
+  Signal's "only messages sent after the change" would need a per-message
+  ttl and would leave the file holding text its channel says has gone.
+- **When it runs.** On load, before the first paint; before every write, as
+  part of `disarm()` in main.ts, which already precedes ⌘S, the quiet save,
+  every copy kind, the update download, `serialize()` and `serializeAuto()`;
+  in `read()`, *Copy talk JSON* and the Markdown export; on the next task after
+  every change, local or remote; on a whole document swapped in (Replace from
+  JSON, `loadDoc`, a recovered snapshot) before the swap paints it; and once a
+  minute.
+- **The clock.** A message's time is its `at`, the sender's claim, never
+  `edited`: an edit restarting the clock would let anyone keep a message by
+  editing it, and the ttl is about when it was said. A message dated more than
+  `FUTURE_SLACK` (10 minutes) ahead of the reader runs from the reader's first
+  sight of it, kept in this browser by docId and never in the file, so a wrong
+  or hostile clock cannot keep it alive here (another reader keeps their own
+  first sight). Limits: a sender whose clock is behind sees its messages go
+  early; a reader whose clock is far ahead deletes early, for everyone. Each
+  copy's clock is trusted to be roughly right. A message whose `at` is not a
+  number (which only a peer's op can carry: `parseDoc` already reads it as 0)
+  is due at once, never kept forever.
+- **Sync and merge.** The engine's delete is a tombstone that beats a
+  concurrent edit, and a restored fork's snapshot does not revive it (rows in
+  `scripts/test-talk-sync.ts`, including a saved file merged by snapshot). What
+  the merge can still bring is a message posted offline with an old time and
+  never seen here, or a reaction made to a message while it expired elsewhere
+  (its own map key). So the rule re-runs after every remote merge, and that
+  run also drops reaction keys whose message the engine knows is deleted
+  (`danglingReacts`, the `messageGone` test pins use). The rig's mutant shows
+  the reaction surviving without the re-run.
+- **Copies that cannot write** (a reading copy, a view-only copy) apply the
+  rule in memory only: they show nothing expired and save nothing expired, and
+  send nothing. A newer build's file (frozen) is not touched.
+- **Known limit: an older build does not enforce it.** It keeps the fields
+  (additivity) and deletes nothing until a newer build opens the file or
+  merges with it. Documented in `talk/README.md`.
+## 2026-12-21 — bento/talk: importing another messenger's history (provisional, recommended; unreleased)
+
+- **What.** *⋯ → Import history…* and `window.bento.importHistory()` read a Slack export ZIP, a
+  DiscordChatExporter JSON, a WhatsApp chat (.txt or .zip) or a Telegram result.json (`talk/src/import.ts`, pure)
+  and add each source channel as a NEW talk channel. Existing channels are never touched.
+- **Format: one additive message field.** An imported message carries `imported: { from: 'slack' | 'discord' |
+  'whatsapp' | 'telegram' }`. It is a field of a message node, not a doc-level map, so `DOC_MAPS` and
+  `TALK_FIELDS` do not change, and an older build keeps it as an unknown key (PLATFORM §3). Nothing grants or
+  refuses on it: it only draws an "imported" badge.
+- **Authors: deterministic synthetic ids.** Each source person writes under `imp-` + a 14-character hash of
+  (source, scope, their id there), e.g. Slack team + user id. The same export imported twice names the same
+  people the same way, and an imported author can never equal a local `u…` id, so nothing imported is "yours" to
+  edit. `name` and `at` are what the export says. Like every author, it is a claim.
+- **Text stays text.** Slack markup is converted to the plain text it stands for (`<@U1>` → `@Name`,
+  `<url|label>` → `label (url)`, one-pass entity decode). Files are listed as `📎 name` lines. Nothing an export
+  names is ever fetched (`url_private`, CDN addresses).
+- **Bounds, each counted rather than silent:** talk's own ZIP reader (stored and deflate only; ZIP64 and
+  encryption refused; path-out names ignored), 64 MB unpacked counted while streaming, 50,000 entries, 500
+  channels and 100,000 messages per import (the oldest dropped), text cut at `MAX_TEXT`.
+- **Not while live.** One import is one local change. A live session sends a change as one relay frame (about
+  1 MB ceiling), and the kernel drops a refused change for the others, so the copies would diverge. Import is
+  refused while a live session is on, until the session can send a large change in parts (a kernel change, not
+  made here). The history starts read for the importing reader (viewer state, never in the file).
+## 2026-12-21 — bento/talk: the file preview, and messages in it are opt-in (provisional, recommended; unreleased)
+
+- **What.** bento/talk registers a static preview with the kernel (`talk/src/preview.ts` → `registerPreview`),
+  under every rule slides set: shell furniture, not document data; script-free; one constant `<style>`; replaced on
+  every save; none for a sealed talk (the kernel's veto, plus a second check in the builder). It draws the title and
+  the channel names, in the suite's light palette, and the last four messages of the most recently active channel
+  (by sender clock) as author + one line of plain text (`md.ts plain`, 140 characters) — never an image, a link, a
+  file's name or bytes. Budget 16 KB, falling back to fewer messages, then none.
+- **Ruling needed (maintainer): messages are OPT-IN.** A thumbnail shows message text to anyone who can browse the
+  folder, without opening the file — a privacy exposure a messenger's users would not expect. So the default draws
+  the title and channels only; *About → Show messages in the file preview* turns messages on. Recommended; the
+  alternative (on by default) is one line in `previewShowsMessages`.
+- **Format (additive).** `previewText?: boolean` at the top level of the talk, classed `content` in
+  `TALK_FIELDS`: the choice is the talk's, so it syncs as one whole-value register (two writers at once converge
+  on one value), every copy (reading, view-only, invite) carries it, and a copy that cannot write shows it
+  disabled. Only `true` means yes; absent, `false` or any other value (a newer build's shape) means title and
+  channels only, and is kept as it is. Turning it off writes `false`, not a delete. An older build keeps the key
+  through load and save, applies it from the wire, and never emits it (allowlist sync). Not a `DOC_MAPS` map: it
+  has one value, nothing to merge per key.
+- **Escaping.** Peer text reaches the preview only as text nodes; the kernel's serializer writes `&`, `<`, `>` as
+  entities. Quotes in a text node are inert and left as characters; no peer text is ever in an attribute or the
+  style sheet (asserted by `scripts/test-talk-browser.mjs` 18).
+## 2026-12-21 — bento/talk: a People panel that asks no identity agent (provisional, recommended; unreleased)
+
+- **What it shows.** Each person here now: the typed name (text, ticks stripped by slides' `claimedName`), a role
+  only where `session.keyProven(actor, pub)` holds in a v2 room (a presence `role` alone is never shown), and the
+  bento/id state with slides' words and rules (`talk/src/vouchstate.ts` is a copy of slides' decision module,
+  with the kernel's `RESOLVED_FIELDS` and `isVoucher` copied and held equal to the kernel's by
+  `scripts/test-talk-people.ts`).
+- **No agent.** `identityAgent()` stays with its one pinned caller, slides' People panel (the bento/id P1 entry
+  and `scripts/test-identity.ts`, whose walk does not cover `talk/src`). Talk neither calls it nor imports a value
+  from `identity.ts` (type-only imports), sends no identity of its own (`useIdentity` is never called), and a
+  peer that proves an identity anyway reads "couldn't check" (`failed`, why `noagent`), never ✓. Letting talk ask
+  is the maintainer's ruling, and should come with talk in the pin's walk.
+- **A ✓ on a message row** may mean only: someone verified is here now under this author id, and the message is
+  one that was not in the talk when they arrived and does not claim an earlier time. Because `by` is a claim any
+  writer can make, the message must also have been CREATED by that verified session (the actor of its birth op in
+  the sync engine, `state.births`) and be unedited (nothing says whose a text edit was). Never on history; two
+  people here claiming one author with different (or missing) verification is no ✓. The author name on a message
+  row is shown with tick marks stripped (`claimedName`), so no typed name can pose as that ✓; the file keeps the
+  name as typed.
+- **Joined / left** wrap slides' `PresenceToasts` (copied): nobody already here when the file opens, or when a
+  file that arrived shared first joins, is announced; this person's own other tabs (same claimed author id) are
+  not announced but are listed; at most three announcements in 20 s.
+- `presencetoasts.ts` and the vouch state machine are now copied in two apps; they belong in `kernel/src/ui`
+  (a serialized kernel change).
+## 2026-12-21 — bento/talk: an archived channel is the talk's, and it is not a lock (provisional, recommended; unreleased)
+
+- **`archived: { by, at }` is an optional field of a CHANNEL**, not a doc-level
+  map. The sync engine already keeps a parent node's props one register per
+  (channel, key), so archiving one channel cannot lose another's archive, and
+  a post racing it is a child node beside the prop: both land
+  (`scripts/test-talk-sync.ts`). `DOC_MAPS` and `TALK_FIELDS` do not change.
+  `by` is a claim, as a pin's is; a value that is not an object is not an
+  archive and is kept as written.
+- **Archiving is refused in the UI only.** `post()` into an archived channel
+  succeeds (`window.bento`, an older build, a post in flight): a refusal in the
+  model could not bind those copies, so the format says "archived" and the
+  screen stops writing (composer replaced, message controls off). Unarchive
+  restores the channel exactly; delete stays available. The last channel that
+  is not archived cannot be archived (checked by the copy that archives, so a
+  race can archive every channel; the screen then offers Unarchive).
+- **Older builds show an archived channel as a normal one** and keep the field
+  through their saves (unknown keys are preserved). A fresh talk keeps which
+  channels are archived: it keeps the channels.
+- **Starred is viewer state**, in the browser by `docId` beside mute, never in
+  the file.
+## 2026-12-21 — bento/talk: a private conversation is another talk, born live (provisional, recommended; unreleased)
+
+*Start a private talk…* / *Message <name> privately…* makes a NEW talk rather than a private channel, because one
+talk is one membership: every holder of a talk's file or invite holds every channel's key, so a channel cannot be
+private from the rest of its talk without per-channel keys (a kernel and format change nobody has designed).
+
+- **It is built from `emptyDoc`, never projected from the open talk** (`talk/src/private.ts`): a fresh `docId`, fresh
+  credentials from the kernel's own `mintCollab`, the app's note, and the optional first message. Nothing of the open
+  talk (messages, channels, people, files, keys, unknown fields) is in it, and nothing about it is committed to the
+  open talk unless the person ticks the note, which is one plain sentence with no link, room or key.
+- **It is born live** (`collab.on: true`), unlike a fresh talk, which is saved dormant until *Start live session*:
+  its only purpose is the person it was made for, whose invite copy (minted from the private talk's own owner key
+  with `mintInvite`, built by the existing `inviteCopy`) joins on open.
+- **It is written plain** (`serializeFile`), whatever seals the open talk. The kernel holds one password per page and
+  has no way to encrypt a second document under another; a private talk under the open talk's password would hand
+  that password to the other person. Setting one is the private talk's own About.
+- No format change: both files are ordinary `bento/talk` v1 documents.
+## 2026-12-21 — bento/talk: audio is played, decided from its bytes (provisional, recommended; unreleased)
+
+Amends "bento/talk: files in messages" (2026-11-30), which drew images only.
+Voice messages (`talk/src/voice.ts`) add a recorder and a player; the format
+does not change.
+
+- **A recording is an ordinary file.** The composer's microphone records with
+  MediaRecorder (webm/opus where the browser can, else mp4), at most five
+  minutes and within the 7 MB file limit, and attaches the result through the
+  same path as a picked file: `files`, the asset pool by content hash, the
+  blob offload when live, the password envelope when sealed. No `voice` field,
+  no duration, no waveform is stored. Its name, `Voice message <date> <time>`,
+  is English in every interface language: it is the sender's content, like a
+  camera's file name, and it ends up in the file and in the Markdown export.
+- **What is played is decided from the first bytes** (`audioType` in
+  `talk/src/audio.ts`), never from the name or the `mime` a sender wrote:
+
+  | bytes | played as |
+  | --- | --- |
+  | `1A45DFA3` EBML header whose DocType element (walked, not searched) is `webm` | `audio/webm` |
+  | `OggS` | `audio/ogg` |
+  | `....ftyp` with `M4A ` or `M4B ` as major or compatible brand | `audio/mp4` |
+  | `....ftyp` of another brand whose `moov` has tracks, every one with handler `soun` (moov → trak → mdia → hdlr, walked as boxes) | `audio/mp4` |
+  | `ID3` v2.2–2.4, or an MPEG-1/2 layer III frame header (not ADTS, not JPEG) | `audio/mpeg` |
+  | `RIFF....WAVE` | `audio/wav` |
+
+  A webm with a video track also passes (proving "audio only" means walking
+  the tracks) and plays as sound. An MP4 can be proved sound-only cheaply,
+  so it is: a browser's audio/mp4 recording (brand `isom`) plays, and an MP4
+  with a video track, or whose `moov` is not where a walk finds it (after a
+  large `mdat`, or cut off), does not. Matroska, QuickTime and 3GP do not
+  either. Video stays a download, as SVG and HTML do. Images are sniffed first (a WEBP is RIFF too).
+- **Why playing audio is safe on this origin.** The bytes reach an `<audio>`
+  element (created in script, never in the DOM) from a `blob:` URL that this
+  page makes of its own bytes under the `audio/*` type it sniffed. A media
+  element only decodes: it builds no document, runs no script and follows no
+  reference inside the file, and bytes it cannot decode fire `error`. The URL
+  is never navigated to, put in a link or a frame, or opened in a window, which
+  is the only way a `blob:` URL becomes a document of the talk's origin. So
+  the sniff decides which bytes reach a decoder; it is not what stops script.
+  Both directions are rows: `scripts/test-talk-voice.ts` (each magic, and
+  HTML/SVG/script bytes, a different DocType, a generic MP4 refused) and
+  section 18 of `scripts/test-talk-browser.mjs` (no frame, no element, no
+  `blob:` link, a hostile `.webm` name stays text, an HTML file named
+  `.webm` is a download).
+- **One player per pool entry, outliving its row.** A row is rebuilt whenever
+  a reaction or an edit lands; the `<audio>` is kept per blob URL so playback
+  does not stop then. It pauses when no row showing it is on screen, and is
+  emptied before files.ts revokes its URL (when the pool no longer holds those
+  bytes). One plays at a time.
+- **Limits.** An audio file this table does not know (flac, aac in ADTS,
+  opus in Matroska) is a download. A view-only copy has no microphone (its
+  composer is hidden); it can listen. Calls and live voice stay a kernel and
+  relay design (`docs/briefs/talk.md`), not this.
+## 2026-12-21 — bento/talk: read receipts are opt-in, reciprocal, and in the file (provisional; unreleased)
+
+- **Off by default, per reader.** Nothing is written for a reader who has not
+  turned receipts on. The choice is the reader's, in the browser by `docId`
+  (as mute is). A copy that cannot write shares none and shows none.
+- **Reciprocal, as in Signal: if you do not share, you do not see.** A reader
+  who shares sees "Seen by" for the others who share. A copy that ignores this
+  rule can still read the map: reciprocity is a courtesy of the interface,
+  not a secret. **Maintainer ruling wanted.**
+- **Stored in the file, not in presence.** A doc-level map `seen`, keyed
+  `"<channelId> <authorId>"` → `{ m, at, name? }`, in `DOC_MAPS`, classed
+  content. One key per reader per channel, so concurrent readers never
+  collide; last writer wins per key. Every copy of the file keeps it, and the
+  opt-in says so in words ("Saved copies of the file keep it."). Turning it
+  off deletes the reader's keys; copies saved earlier keep them. A
+  presence-based design (nothing persisted) would need a kernel change.
+  **Maintainer ruling wanted** on keeping receipts in the file at all.
+- **Written sparingly.** Only when the reader's read mark moves, at most once
+  every 10 seconds a channel (the newest one waits), never from inside a
+  remote change, never on a locked copy. Each write is an ordinary change:
+  it makes the talk unsaved and goes out live like any other.
+- **A receipt is a claim.** A copy can write a key under anyone's author id,
+  exactly as it can write a message as anyone. It changes what is drawn and
+  nothing else. Names are one line of text, on screen by `textContent`.
+- **Lifecycle.** A channel's delete takes its keys; a receipt that raced it is
+  dropped once the channel is known deleted (tombstone), as pins are. A fresh
+  talk drops `seen`. A build from before the map keeps a received receipt as a
+  literal `seen.<key>`, which `foldDottedMapKeys` folds back on open.
+
+Guarded by `scripts/test-talk-receipts.ts`, the read-receipt rows of
+`scripts/test-talk-sync.ts` (with a not-a-map mutant), and section 18 of
+`scripts/test-talk-browser.mjs` (two live people).
+## 2026-12-21 — bento/talk: a forward is a message with `fwd`, and its files are its own (provisional, recommended; unreleased)
+
+- **The field.** A forward is an ordinary message of the channel it was sent to,
+  written by whoever forwarded it, with an optional, additive
+  `fwd: { from, id, name, at, text, ch }`: the source channel id and message id,
+  the original author's name and time, the original's text when it was forwarded
+  (at most `MAX_TEXT`), and the channel's name then. `ch` is beyond the brief's
+  list because the fallback below must be derivable from `fwd` alone, and a
+  renamed or deleted channel would otherwise change it. Like `by` and `name`, all
+  of it is a claim by the forwarding copy: it decides how a message is drawn and
+  must never grant anything. A message field, not a doc-level map: it is written
+  once with its message and never merged per key.
+- **Forwarded files go in the forward's own `files`, not in `fwd.files`.** Same
+  refs, same pool keys, no bytes copied. Everything that counts the pool reads
+  `files` (`dropUnusedAssets`, `keep.ts`), in this build and every older one, so
+  deleting the original keeps the bytes the forward names on any copy; an older
+  build shows the files; and the copy that forwarded puts the bytes back if a
+  delete races the forward, as it does for a file it attached. `fwd.files` would
+  have needed every older build's accounting to know about it, and they cannot.
+- **`text` is the comment, then an English fallback.** An older build shows a
+  message's `text` and nothing else, so a forward's text is the comment followed
+  by `↪ Forwarded from Ana in #design:` and the first 600 characters of the
+  original as a `> ` quote. It is computed from `fwd` alone and is English
+  whatever the forwarder's interface language (as the export's structure words
+  are), so every build writes the same bytes and this one recognises them and
+  strips them (`talk/src/forward.ts` `commentOf`); editing a forward edits the
+  comment and keeps the fallback. Text an older build rewrote no longer ends with
+  the fallback and is shown whole, beside the card: nothing is lost either way.
+- **Forwarding a forward with no comment forwards the original** (its `fwd` is
+  copied), so a chain of forwards still names who wrote the words.
+- **`#name` is drawn, not stored.** Like a mention, a link to a channel is found
+  in plain text at render time (`splitChannels`), for names of channels that
+  exist when it is drawn, and opens the channel of that name when clicked.
+  Nothing new is in the format for it.
+
+## 2026-12-22 — bento/talk: a disappearing message disappears wherever its words were copied (provisional, recommended; unreleased)
+
+Settled when the disappearing-messages, forward, polls and notification changes
+were first merged together.
+
+- **A forward keeps the original's time.** `expire()` deletes a forward when its
+  original's `at` plus the ttl of the channel it came from has passed, whatever
+  channel the forward is in, and whether the timer was set before or after the
+  forward was made. `fwd.ttl` (optional) records that ttl when forwarding, for
+  when the source channel is later deleted. The whole message goes, its
+  sender's comment with it: the comment is about words that are gone, and the
+  message's `text` quotes them for older builds. A comment forwarded on its own
+  is its writer's words and is not affected.
+- **Whose words a forward carries.** Forwarding a commented forward takes the
+  comment only, under its own channel's rule, and none of the original's files.
+  A forward whose text an older build edited keeps the original's time as a
+  whole, since the original's words cannot be told from the rest. Deleting a
+  channel first writes its current ttl (or none) into the forwards made from it.
+- **What is unread stays unread** when the last message read disappears: the
+  reader's mark also keeps the time of the newest message seen (`readAt`, in the
+  browser, never in the file).
+- **An expired poll takes its votes**, as it takes its reactions, and Undo of a
+  deleted poll brings them back.
+- **Known limit, mixed versions.** A build whose map list lacks `votes` or `seen`
+  keeps their changes as literal `votes.<key>` entries and never removes one, so
+  a vote or a receipt taken back can return from a file it saved. talk is
+  unreleased, so no such build is in anyone's hands but a tester's.
+- **A notification for a message that will disappear is the sealed talk's**: "New
+  mention" or "New reply", no name and no quote. The operating system keeps
+  notifications, and no page can reach one after its tab is closed.
+- **The saved sync state is cleaned in any talk that has a timer**, not only in
+  the channels that have one, because a parked edit of an expired forward sits
+  under a channel that keeps its messages. Known cost: if a deleted message is
+  brought back with Undo on one copy while another copy edits it, a file saved
+  in between and reopened may miss that one edit.
+- **Still true:** nobody can take back what a person already saw, saved or
+  exported, and a build from before the timer enforces none of this.
+
 ## 2026-12-21 — kernel sync: a text seed out-ranks the register it was derived from
 
 - **Decision.** When a text generation (seed `sd`) duels a whole-value set of the same text key (register
