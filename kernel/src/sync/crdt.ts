@@ -792,6 +792,7 @@ export class SyncEngine {
         'SyncStateJSON.txt note and docs/DECISIONS.md 2026-09-17. No shipping stamp path may use ' +
         'it; a rig that intends the lean shape passes { text: false, unsafeOmitTextHistory: true }.',
       )
+    const { txt, stash } = withoutDeleted(this)
     return {
       v: SYNC_V,
       lamport: this.lamport,
@@ -802,8 +803,8 @@ export class SyncEngine {
       pos: this.pos,
       births: this.births,
       tombs: this.tombs,
-      ...(opts.text === false ? {} : { txt: this.txt }),
-      stash: this.stash,
+      ...(opts.text === false ? {} : { txt }),
+      stash,
       limbo: this.limbo,
     }
   }
@@ -2319,6 +2320,36 @@ export function materialize(st: TxtState): string {
   let out = ''
   for (const t of st.toks) if (!t.d) out += t.t
   return out
+}
+
+/**
+ * What was deleted leaves its identity behind, never its content: the two parts of a
+ * state that may hold any, without it.
+ *   - A deleted letter keeps its id, which is where a copy that has not heard of the
+ *     delete anchors what it typed, and loses the letter: nothing reads that again.
+ *     In place, as it is true of the engine too.
+ *   - A deleted node's parked values go when the delete is newer than they are. One is
+ *     only ever replayed by a re-insert older than it (replayStash), and a re-insert
+ *     older than the delete does not bring the node back. A value newer than the
+ *     delete stays: it was set by someone who had not heard of it.
+ *   - So does the text of a deleted node, by the same rule: a delete ends the texts
+ *     that began before it (applyDel, mergeSnapshot).
+ */
+export function withoutDeleted({ txt: all = {}, stash = {}, tombs = {}, births = {} }: Partial<Pick<SyncStateJSON, 'txt' | 'stash' | 'tombs' | 'births'>>) {
+  const ended = ([id, st]: [string, TxtState]) => {
+    const tomb = tombs[id], born = births[id]
+    return isStamp(tomb) && isStamp(st?.sd) && cmpReg(tomb, st.sd) > 0 && !(isStamp(born) && cmpReg(born, tomb) > 0)
+  }
+  const txt = Object.fromEntries(Object.entries(all).filter((e) => !ended(e)))
+  for (const st of Object.values(txt)) for (const t of st?.toks ?? []) if (t.d && t.t) t.t = ''
+  const kept: SyncStateJSON['stash'] = {}
+  for (const [id, vals] of Object.entries(stash)) {
+    const tomb = tombs[id]
+    if (!isStamp(tomb)) { kept[id] = vals; continue }
+    const left = Object.entries(vals ?? {}).filter(([, e]) => isStamp(e?.r) && cmpReg(e.r, tomb) > 0)
+    if (left.length) kept[id] = Object.fromEntries(left)
+  }
+  return { txt, stash: kept }
 }
 
 /** (lamport, actor, i) comparison for token ids `<l>.<a>.<i>` / `s<l>.<a>.<i>` */

@@ -17,6 +17,7 @@
 // product.
 
 import { checkForUpdates, applyUpdate, APP_VERSION, type ReleaseInfo } from '../../kernel/src/update.ts';
+import { stampNow } from './collab.ts';
 import { canWriteInPlace, openedFileName, isBodySealed } from '../../kernel/src/save.ts';
 import type { Store } from './store.ts';
 import { wordCount, docForExport } from './model.ts';
@@ -130,6 +131,7 @@ export function openAbout({ store, pages, onReplaceDoc, onRestoreDoc }: AboutHoo
     }
   });
   const applyBtn = button(t('Update this file'), async () => {
+    stampNow();
     if (found) await applyUpdate(found, store.doc as never);
   }, true);
   applyBtn.hidden = true;

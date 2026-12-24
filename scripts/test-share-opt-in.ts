@@ -38,6 +38,8 @@ const neverShared = (online as any).neverShared ?? (() => null)
 let failures = 0, checks = 0
 const ok = (cond: unknown, msg: string) => { checks++; if (!cond) failures++; console.log(`  ${cond ? 'ok  ' : 'FAIL'}  ${msg}`) }
 const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x))
+/** a sync state as text, letters joined */
+const spelled = (s: any) => JSON.stringify(s) + Object.values(s.txt ?? {}).map((t: any) => t.toks.map((x: any) => x.t).join('')).join('|')
 let requests = 0
 g.fetch = async () => { requests++; throw new Error('no network in this rig') }
 const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms))
@@ -90,11 +92,13 @@ for (const app of APPS) {
     await rotateKeys(p.s, p.host)
     ok(p.store.doc.collab.on === true && !('shared' in p.store.doc.collab) && p.store.doc.collab.room !== room, 'Reset access on a live one: a new room, still on')
     stopSharing(p.s, p.host)
-    const state = JSON.stringify(p.store.doc.collab.sync)
     app.edit(p, (d) => app.text(d, 'typed after stopping'))
-    const off = saved(p)
+    app.edit(p, (d) => app.text(d, ''))
+    const off = saved(p), none = copy(p.store.doc)
+    delete none.collab.sync
+    const bare = saved(app.open(none))
     ok(await dialled(() => tryJoin(app.open(off))) === 0 && off.collab.on === false && neverShared(p.host) === false, 'stopped, saved, opened again: no socket')
-    ok(JSON.stringify(off.collab.sync) === state, 'and no state is added to a file whose sharing was stopped')
+    ok(!!off.collab.sync && !/typed after/.test(spelled(off.collab.sync)) && !bare.collab.sync, 'its state is brought up to date, without what was deleted since; one that has none gets none')
     await rotateKeys(p.s, p.host)
     ok(p.store.doc.collab.on === false && p.store.doc.collab.shared === false, 'Reset access on a stopped one: still off, and nobody has a copy for the new room')
     // an older version switches `on` and does not know `shared`
