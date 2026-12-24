@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "The page you were on was deleted.": "Se ha eliminado la página en la que estabas.",
   "File type": "Tipo de archivo",
   "Export picture": "Exportar imagen",
   "Include the editable drawing": "Incluir el dibujo editable",

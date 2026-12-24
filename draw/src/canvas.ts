@@ -450,13 +450,6 @@ export class Canvas {
   rebuild(): void {
     this.closeEditor(false)
     this.closeDrop(false)
-    for (const n of this.nodes.values()) n.remove()
-    this.lookup = null
-    this.nodes.clear()
-    this.routes.clear()
-    this.reaches.clear()
-    this.grid.clear()
-    this.z.clear()
     this.drag = null
     // a stroke, an eraser drag or a lasso belongs to the page it began on
     this.ink.cancel()
@@ -464,14 +457,38 @@ export class Canvas {
     this.hover = null
     this.way = null
     this.endLink(false)
+    this.remount()
+  }
+
+  /** The page's colour, which is not one of its items. */
+  private paintPaper(): void {
+    const bg = this.page.bg
+    this.root.style.backgroundColor = bg && /^#[0-9a-fA-F]{3,8}$/.test(bg) ? bg : PAPER
+  }
+
+  /** Every item of the page drawn again from the model. What this person is in
+   *  the middle of (a label, a stroke, a drag, an open picker) is no item, and
+   *  carries on. */
+  private remount(): void {
+    for (const n of this.nodes.values()) n.remove()
+    this.lookup = null
+    this.nodes.clear()
+    this.routes.clear()
+    this.reaches.clear()
+    this.grid.clear()
+    this.z.clear()
     const page = this.page
     this.pageShown = page.id
-    this.root.style.backgroundColor = page.bg && /^#[0-9a-fA-F]{3,8}$/.test(page.bg) ? page.bg : PAPER
+    this.paintPaper()
     page.shapes.forEach((it, i) => this.z.set(it.id, i))
     // shapes first: an edge's bounds need its route, and a route needs shapes
     for (const it of page.shapes) if (isShape(it)) this.grid.set(it.id, this.boundsOf(it))
     for (const it of page.shapes) if (isEdge(it)) this.grid.set(it.id, this.boundsOf(it))
     this.cull()
+    if (this.editing) {
+      this.nodes.get(this.editing.id)?.classList.add('d-editing')
+      this.placeEditor()
+    }
     this.paintOverlay()
   }
 
@@ -525,23 +542,12 @@ export class Canvas {
         d.orig.set(id, JSON.stringify(o))
       }
     }
-    if (c.full || this.store.pageId !== this.pageShown) {
-      if (this.store.pageId !== this.pageShown) { this.rebuild(); return }
-      // the page shown was redrawn from scratch (its colour, its name): what
-      // this person is in the middle of, a label or a gesture, carries on
-      const { editing, drag, ghost } = this
-      this.editing = null
-      this.rebuild()
-      this.drag = drag
-      this.ghost = ghost
-      if (editing) {
-        this.editing = editing
-        this.nodes.get(editing.id)?.classList.add('d-editing')
-        this.placeEditor()
-        this.paintOverlay()
-      }
-      return
-    }
+    // Only the page this tab is on being deleted ends what this person is in
+    // the middle of. Its colour or its name changing, or other pages coming,
+    // going and moving, end nothing.
+    if (this.store.pageId !== this.pageShown) { this.rebuild(); return }
+    if (c.look) this.paintPaper()
+    if (c.full) { this.remount(); return } // this page went and came back in one change
     if (c.ids.size || c.order) { this.onDoc(); return }
     this.paintOverlay()
   }

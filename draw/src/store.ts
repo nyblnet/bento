@@ -60,6 +60,11 @@ export interface Change {
   /** a remote change also changed the title or the page list (never set by a
    *  local change, whose page-list changes are `full`) */
   pages?: boolean
+  /** a remote change to the page shown itself (its name, its colour), not to
+   *  what is on it: its paper is painted again, and nothing under way ends */
+  look?: boolean
+  /** a remote change deleted the page this tab was on; another is shown now */
+  gone?: boolean
   /** a remote change: per item on the current page that it edited (not added
    *  or removed), the keys it changed. A running gesture folds them into what
    *  it would put back. */
@@ -559,6 +564,7 @@ export class Store {
     let ids = new Set<string>()
     let order = false
     let full = false
+    let look = false
     const edited = new Map<string, Set<string>>()
     for (const page of this.doc.pages) {
       const was = mark.pages.get(page.id)
@@ -630,12 +636,12 @@ export class Store {
     }
     const pages = JSON.stringify(skeletonOf(this.doc)) !== mark.meta
     if (pages) {
-      // the page shown changed its own settings (its colour): draw it again
+      // the page shown changed its own settings (its colour, its name)
       const meta = (sk: Skeleton): string => JSON.stringify(sk.pages.find((p) => p.id === this.pageId) ?? null)
-      if (meta(JSON.parse(mark.meta) as Skeleton) !== meta(skeletonOf(this.doc))) full = true
+      if (meta(JSON.parse(mark.meta) as Skeleton) !== meta(skeletonOf(this.doc))) look = true
     }
     const comments = mark.comments !== undefined && JSON.stringify(this.doc.comments ?? null) !== mark.comments
-    this.lastChange = { pageId: this.pageId, ids, order, full, pages, keys: edited, ...(comments ? { comments } : {}) }
+    this.lastChange = { pageId: this.pageId, ids, order, full, pages, keys: edited, ...(look ? { look } : {}), ...(comments ? { comments } : {}) }
     return this.clampRemote(mark.pageIndex)
   }
 
@@ -646,7 +652,7 @@ export class Store {
       const pages = this.doc.pages
       this.pageId = pages[Math.max(0, Math.min(index, pages.length - 1))]?.id ?? FIRST_PAGE
       this.selection.clear()
-      this.lastChange = { ...this.lastChange, pageId: this.pageId, full: true }
+      this.lastChange = { ...this.lastChange, pageId: this.pageId, full: true, gone: true }
       this.emit('view')
       return true
     }

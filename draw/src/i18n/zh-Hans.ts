@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "The page you were on was deleted.": "你所在的页面已被删除。",
   "File type": "文件类型",
   "Export picture": "导出图片",
   "Include the editable drawing": "包含可编辑的绘图",

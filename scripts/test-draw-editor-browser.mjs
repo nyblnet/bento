@@ -8534,6 +8534,73 @@ try {
     }
     quiet()
   }
+  // ─────────── AS. two people: page settings
+  if (section('AS. two people: page settings')) {
+    const { quiet, world, docByA, settle, toastOf, pressOn } = twoPeople()
+    {
+      const w = await world(), { A, B, ctx } = w
+      let turn = 0
+      /** A renames the page and gives it a colour, halfway through what B does */
+      const set = async () => {
+        const n = ++turn
+        await A.evaluate((n) => { const st = window.bento.store; st.changeDoc(() => { st.page.name = `Named ${n}`; st.page.bg = ['#fff7ed', '#f0fdf4'][n % 2] }) }, n)
+        await settle(w)
+      }
+      const line = async (pts, between) => {
+        const at = await Promise.all(pts.map(([x, y]) => toClient(B, { x, y })))
+        await B.mouse.move(at[0].x, at[0].y); await B.mouse.down()
+        for (let i = 1; i < at.length; i++) { await B.mouse.move(at[i].x, at[i].y, { steps: 4 }); if (i === Math.floor(at.length / 2)) await between?.() }
+        await B.mouse.up(); await frames(B)
+      }
+      const strokes = () => B.evaluate(() => window.bento.store.page.shapes.filter((s) => s.kind === 'ink').map((s) => [Math.round(s.w), Math.round(s.h)]))
+      const wave = (y) => [[560, y], [600, y + 40], [660, y], [700, y + 40], [760, y]]
+      for (const [name, key, y] of [['pen', 'p', 400], ['highlighter', 'm', 520]]) {
+        const before = (await strokes()).length
+        await pressOn(B, key); await line(wave(y), set)
+        const now = (await strokes()).slice(before)
+        ok(now.length === 1 && near(now[0][0], 200, 24) && near(now[0][1], 40, 24), `the ${name} goes on when somebody renames and recolours the page (${JSON.stringify(now)})`)
+      }
+      const shown = await B.evaluate(() => [getComputedStyle(window.bento.canvas.root).backgroundColor, document.querySelector('.d-tab.on')?.textContent])
+      ok(shown[0] === (turn % 2 ? 'rgb(240, 253, 244)' : 'rgb(255, 247, 237)') && shown[1] === `Named ${turn}`, `and the page here has their colour and name (${JSON.stringify(shown)})`)
+      await pressOn(B, 'x'); await line([[600, 380], [600, 470], [600, 500], [600, 580]], set)
+      ok((await strokes()).length === 0, `the eraser too: one drag takes both strokes (${(await strokes()).length} left)`)
+      await pressOn(B, 'Shift+V'); await line([[540, 20], [700, 20], [700, 150], [540, 150], [540, 24]], set)
+      const lasso = await B.evaluate(() => [...window.bento.store.selection].join())
+      ok(lasso === 'n', `the lasso (${lasso})`)
+      await pressOn(B, 'v'); await B.evaluate(() => window.bento.select(['b2'])); await frames(B)
+      const dot = await B.evaluate(() => { const r = [...document.querySelectorAll('.d-h-connect')].map((n) => n.getBoundingClientRect()).sort((a, b) => b.y - a.y)[0]; return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })
+      await B.mouse.move(dot.x, dot.y); await B.mouse.down(); await B.mouse.move(dot.x + 20, dot.y + 120, { steps: 4 }); await B.mouse.move(dot.x + 20, dot.y + 220, { steps: 4 }); await B.mouse.up()
+      await frames(B)
+      const picks = [await B.locator('.d-pick').count()]
+      await set()
+      picks.push(await B.locator('.d-pick').count())
+      ok(picks.join() === '1,1', `the kind picker stays open (${picks})`)
+      await B.keyboard.press('Escape'); await frames(B)
+      await B.evaluate(() => window.bento.select(['b2'])); await pressOn(B, 'Shift+C'); await frames(B)
+      await set()
+      await B.keyboard.press('Enter'); await frames(B)
+      const linked = await B.evaluate(() => window.bento.store.page.shapes.filter((s) => s.kind === 'edge').length)
+      ok(linked === 1, `connecting by keyboard (${linked})`)
+      // other pages added, moved and deleted: a stroke goes on through each
+      const before = (await strokes()).length
+      await pressOn(B, 'p')
+      await line(wave(640), async () => {
+        await docByA(w, (d) => { d.pages.push({ id: 'p3', name: 'Three', shapes: [] }) })
+        await docByA(w, (d) => { d.pages.reverse() })
+        await docByA(w, (d) => { d.pages = d.pages.filter((g) => g.id !== 'p2') })
+      })
+      const kept = (await strokes()).slice(before)
+      ok(kept.length === 1 && near(kept[0][0], 200, 12) && await B.evaluate(() => window.bento.store.pageId) === 'p1', `other pages added, reordered and deleted end nothing (${JSON.stringify(kept)})`)
+      ok(await toastOf(B) === '', 'and nothing is said about it')
+      // the page itself
+      await pressOn(B, 'p')
+      await line(wave(300), () => docByA(w, (d) => { d.pages = d.pages.filter((g) => g.id !== 'p1') }))
+      const end = [await B.evaluate(() => window.bento.store.pageId), (await strokes()).length, await toastOf(B)]
+      ok(end[0] === 'p3' && end[1] === 0 && /page you were on was deleted/.test(end[2]), `the page being drawn on deleted: the stroke ends, with a sentence (${JSON.stringify(end)})`)
+      await ctx.close()
+    }
+    quiet()
+  }
 } finally {
   await browser.close()
   rmSync(dir, { recursive: true, force: true })

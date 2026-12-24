@@ -1491,6 +1491,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     paintProps()
     queueOutline()
     if (store.lastChange.full || store.lastChange.pages) paintPages()
+    // what was under way on it ended with it (canvas.ts), so it is said
+    if (store.lastChange.gone) toast(t('The page you were on was deleted.'))
   })
 
   wireAutosave(store, (restore, discard) => {

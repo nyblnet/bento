@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "The page you were on was deleted.": "開いていたページは削除されました。",
   "File type": "ファイル形式",
   "Export picture": "画像を書き出す",
   "Include the editable drawing": "編集できる図を含める",

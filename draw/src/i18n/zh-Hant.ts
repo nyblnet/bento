@@ -11,6 +11,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "The page you were on was deleted.": "你所在的頁面已被刪除。",
   "File type": "檔案類型",
   "Export picture": "匯出圖片",
   "Include the editable drawing": "包含可編輯的繪圖",
