@@ -372,5 +372,31 @@ console.log('bento/spaces undo\n')
   }
 }
 
+// ---- a space bigger than the undo budget still undoes the last step ---------
+// The budget (24 MB of checkpoints) used to be enforced by dropping entries
+// from the oldest INCLUDING the one just taken. A whole-document checkpoint of
+// a space past the budget therefore evicted itself, and ⌘Z did not fail — it
+// undid the step before: measured in the built shell at 10,000 pages, a rename
+// "undone" by reverting the paragraph typed before it. The newest step stays.
+{
+  const filler = 'lorem ipsum dolor sit amet, '.repeat(40)
+  const pages = Array.from({ length: 900 }, (_, i) => ({
+    id: `big${i}`, title: `Big ${i}`,
+    blocks: Array.from({ length: 30 }, (_, j) => ({ id: `big${i}_${j}`, type: 'p', html: `${filler}${i}.${j}` })),
+  }))
+  const s = new Store(load(pages))
+  ok(JSON.stringify(s.doc).length > 24 * 1024 * 1024, 'fixture: one whole-document checkpoint is over the undo budget')
+  // a typing run first (a page entry), then a whole-document commit
+  const first = s.doc.pages[0].blocks[0]
+  s.runEdit(first.id, () => { first.html = 'typed before the rename' })
+  s.endRun()
+  s.commit(() => { s.doc.pages[5].title = 'Renamed' })
+  s.undo()
+  ok(s.doc.pages[5].title === 'Big 5', 'the rename is what ⌘Z takes back')
+  ok(String(s.doc.pages[0].blocks[0].html) === 'typed before the rename', '…and the paragraph typed before it is untouched')
+  s.redo()
+  ok(s.doc.pages[5].title === 'Renamed', 'and redo puts the rename back')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

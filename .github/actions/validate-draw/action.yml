@@ -63,6 +63,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-draw-spatial.ts
 
+    - name: Draw navigation rig
+      # What Find matches and in what order, where the camera goes to show a
+      # match (readable, never past 1.5), how the minimap maps a page, and
+      # which colours from a drawing may reach the map. If this goes red, Find
+      # can skip a match, leave a label unreadable, or a file's url() colour
+      # can be painted onto the map.
+      shell: bento-step {0}
+      run: node scripts/test-draw-navigate.ts
+
     - name: Draw SVG writer rig
       # The one place a drawing becomes markup, for the canvas and the export
       # alike. Hostile text, colours, kinds and ids go through every entry
@@ -78,6 +87,22 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-draw-store.ts
 
+    - name: Draw sync rig
+      # Live collaboration's binding: the frozen shape names, random
+      # concurrent edits in random delivery orders converging, and the
+      # store's remote path. If this goes red, two people drawing together
+      # can end with different drawings, lose each other's typing, or undo
+      # each other's work.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-draw-sync.ts
+    - name: Draw presenting rig
+      # A talk made from a drawing is computed, never stored: frames in reading
+      # order, page by page, each fitted and centred. If this goes red, two
+      # readers of one drawing could be shown its frames in different orders,
+      # or a step could open off centre or cut its title off.
+      shell: bento-step {0}
+      run: node scripts/test-draw-present.ts
+
     - name: Draw draw.io import rig
       # An imported file is untrusted: only known kinds, checked colours,
       # bounded numbers and plain text may reach an item, what could not be
@@ -87,6 +112,68 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-draw-drawio.ts
 
+    - name: Draw Mermaid import rig
+      # Pasted Mermaid text is untrusted: every flowchart shape and link reads
+      # as its nearest kind, labels stay plain text, what could not be carried
+      # is listed, and hostile text is refused or read in bounded time. If this
+      # goes red, a paste can drop links or labels without saying so, or hang.
+      shell: bento-step {0}
+      run: node scripts/test-draw-mermaid.ts
+
+    - name: Draw layout and Auto-layout rig
+      # The layered layout behind Auto-layout and the Mermaid import: golden
+      # corners, the same answer for shuffled input, no overlaps, long chains
+      # snaking, and a layout that moves only what it should (a flow already
+      # in order and loose shapes stay). If this goes red, Auto-layout can stack
+      # shapes on each other, move frames, or lay one drawing out two ways.
+      shell: bento-step {0}
+      run: node scripts/test-draw-layout.ts
+
+    - name: Draw mind map rig
+      # The tree layout behind mind maps and the edits that grow one: golden
+      # corners, the same answer for shuffled input, no overlaps in 200-node
+      # trees, and adds that lay out only a tree with nothing locked. If this
+      # goes red, Tab can stack topics on each other, move a map that is not a
+      # tree, or lay one map out two ways on two machines.
+      shell: bento-step {0}
+      run: node scripts/test-draw-mindmap.ts
+    - name: Draw Excalidraw import rig
+      # A .excalidraw file, a library or Excalidraw's clipboard is untrusted:
+      # only known kinds, hex colours, bounded numbers and plain text may reach
+      # an item, bound arrows stay glued, what could not be carried is
+      # reported, and a hostile input is refused by count, never by time. If
+      # this goes red, an import can lose somebody's arrows or labels without
+      # saying so, or let a link or an address from the file into a drawing.
+      shell: bento-step {0}
+      run: node scripts/test-draw-excalidraw.ts
+    - name: Draw draw.io export rig
+      # A drawing written for draw.io must come back through the app's own
+      # reader as the same drawing: kinds, boxes, labels, looks, glue, pins,
+      # tips and waypoints. Hostile labels, ids, kinds and colours must give a
+      # well-formed file in which every label is plain text (html=0) and no
+      # address or markup from the drawing appears. Red here means an export
+      # loses somebody's work on the way out, or hands draw.io markup.
+      shell: bento-step {0}
+      run: node scripts/test-draw-drawio-out.ts
+    - name: Draw Visio import rig
+      # A .vsdx is an untrusted ZIP of XML parts. Its shapes must come in where
+      # Visio drew them (inches, y up, turns, groups) with their kinds, words,
+      # plain colours and glued connectors; what is lost must be listed; and a
+      # hostile archive (a bomb, a liar about sizes, 100,000 shapes, entities,
+      # names that climb out) must be refused whole and quickly. Red here means
+      # an import can lose somebody's work quietly or be made to eat memory.
+      shell: bento-step {0}
+      run: node scripts/test-draw-vsdx.ts
+    - name: Draw shape library rig
+      # The library is two shelves of reusable items, one in the file and one
+      # in this browser, and both are read from places nobody vouches for. If
+      # this goes red, a library entry in a file can skip the cleaning a page
+      # item gets, an insert can lose its connectors' glue or take more than
+      # one undo, or what another local page wrote into storage reaches a
+      # drawing uncleaned.
+      shell: bento-step {0}
+      run: node scripts/test-draw-library.ts
+
     - name: Draw static preview rig
       # Every unencrypted save carries a still of the first page for
       # thumbnails. If this goes red, the still can outgrow its budget in
@@ -94,6 +181,47 @@ runs:
       # from the drawing.
       shell: bento-step {0}
       run: node scripts/test-draw-preview.ts
+
+    - name: Draw quick-connect rig
+      # Where a shape's arrow (or Ctrl/Cmd+arrow) puts its connected copy, what
+      # the copy carries, and that the copy and its connector are one undo
+      # step. If this goes red, a copy can land on another shape, take a
+      # shape's words or lock, or need two undos to take back.
+      shell: bento-step {0}
+      run: node scripts/test-draw-quick.ts
+    - name: Draw templates rig
+      # The templates gallery and the welcome drawing. If this goes red, a
+      # template builds a drawing that needs repair, has a loose connector, a
+      # kind this build lacks, overlapping shapes, a thumbnail with markup in
+      # it, or an insert that is more than one undo step.
+      shell: bento-step {0}
+      run: node scripts/test-draw-templates.ts
+    - name: Draw workshop rig
+      # Dot votes are a key in the file: a hostile file's votes must count
+      # for nothing it does not say, a vote must keep to its budget and write
+      # back a clean map, and the ranking must be the same for everyone. Also
+      # the timer's state machine and the golden layout of Cluster by colour.
+      # Red here means a file can inflate or forge a vote, or a cluster lands
+      # notes on each other.
+      shell: bento-step {0}
+      run: node scripts/test-draw-workshop.ts
+    - name: Draw keyboard connecting rig
+      # Connecting without a pointer (Shift+C) and hearing the structure (I,
+      # the outline). The order the connect cursor offers shapes and where an
+      # arrow takes it are a pure function of the page: if this goes red, a
+      # screen-reader user is offered the wrong shape first, an arrow jumps
+      # the wrong way, or two readers walk one drawing differently.
+      shell: bento-step {0}
+      run: node scripts/test-draw-keylink.ts
+
+    - name: Draw drag-out-to-create rig
+      # What the kind picker offers when an arrow is let go on empty paper,
+      # that the viewer's remembered kinds are read as untrusted, and where the
+      # chosen shape and its connector go, as one undo step. If this goes red,
+      # the picker can offer a frame or free text, a stored list can put any
+      # string in it, or a chosen shape can land on its source.
+      shell: bento-step {0}
+      run: node scripts/test-draw-drop.ts
 
     - name: Draw i18n rig
       # One catalogue per locale in the generator's LOCALES: every t() and
@@ -103,3 +231,65 @@ runs:
       # key and the catalogue file it belongs in.
       shell: bento-step {0}
       run: node scripts/test-draw-i18n.ts
+
+    - name: Draw commands rig
+      # One list of commands is read by the keys, the right-click menu, the
+      # palette and the ? sheet. Every printed chord is pressed and must run
+      # its own command; no chord is claimed twice or taken from the canvas;
+      # the menus name commands that exist; lock is one undo step. If this
+      # goes red, a shortcut the app shows does something else, or nothing.
+      shell: bento-step {0}
+      run: node scripts/test-draw-commands.ts
+
+    - name: Draw arrange rig
+      # Align, distribute, tidy, match and groups, as exact coordinates: turned
+      # shapes by their turned bounds, locked shapes still, frames carrying
+      # what they hold, a group as one unit, and the group key kept through a
+      # save. If this goes red, Arrange puts shapes in the wrong place or a
+      # copy joins the group it was copied from.
+      shell: bento-step {0}
+      run: node scripts/test-draw-arrange.ts
+    - name: Draw picture embedding rig
+      # An exported PNG or SVG carries the drawing it shows, so it opens again
+      # as shapes. The PNG chunk's CRC and place, the SVG metadata's escaping
+      # against hostile labels, bombs and damage refused whole, and what comes
+      # back cleaned as a loaded file is. If this goes red, a picture can stop
+      # opening in a later build, or carry markup out of a label.
+      shell: bento-step {0}
+      run: node scripts/test-draw-embed.ts
+    - name: Draw freehand ink rig
+      # A stroke is one flat list of whole numbers fitted to its box, and its
+      # outline is part of what a file looks like. Pins the encoding, the
+      # simplification and the outline (only arithmetic, in hundredths), and
+      # bounds hostile point lists. If this goes red, a saved stroke could
+      # draw differently, a hostile one could hang a render, or a build
+      # before ink could lose one.
+      shell: bento-step {0}
+      run: node scripts/test-draw-ink.ts
+    - name: Draw pictures rig
+      # A picture is the one thing in a drawing written into an href. Only a
+      # checked raster data: URL may be drawn, a src only names an asset by
+      # the hash of its bytes, a pasted picture must hash to its key, and a
+      # save drops only what nothing and no undo step names. If this goes
+      # red, a file or a paste can make the reader fetch an address or run
+      # an SVG, or a save can lose a picture somebody can still undo back.
+      shell: bento-step {0}
+      run: node scripts/test-draw-images.ts
+    - name: Draw comments rig
+      # Review comments arrive in a file somebody else wrote: the map is read
+      # bounded and typed, threads come out in one order on every machine, a
+      # thread outlives the item it is about, and each change is one exact
+      # undo step. If this goes red, a hostile file can plant a comment the
+      # app cannot bound, two readers number the threads differently, or
+      # deleting a shape throws its comments away.
+      shell: bento-step {0}
+      run: node scripts/test-draw-comments.ts
+
+    - name: Draw change shape rig
+      # Change shape turns a box into another kind in place: only the kind
+      # changes (id, box, turn, text, style and unknown keys kept), frames,
+      # connectors, unknown kinds and locked items are refused, it is one
+      # undo step, and glued connectors keep their ends and meet the new
+      # outline. If this goes red, swapping a shape loses data or unglues it.
+      shell: bento-step {0}
+      run: node scripts/test-draw-swap.ts

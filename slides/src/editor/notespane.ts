@@ -159,4 +159,23 @@ export function mountNotesPane(store: Store, into: HTMLElement, cluster: HTMLEle
   const offs = [store.on('current', sync), store.on('doc', sync)]
   signal.addEventListener('abort', () => offs.forEach((off) => off()), { once: true })
   sync()
+  return {
+    /** Find (findbar.ts) shows a match in the notes: the pane opens for it
+     *  without remembering that as the viewer's choice, the match is
+     *  selected and scrolled to, and the caret stays where it was. */
+    reveal(start: number, end: number) {
+      if (pane.classList.contains('closed')) setOpen(true)
+      sync()
+      area.setSelectionRange(start, end)
+      const line = area.value.slice(0, start).split('\n').length - 1
+      const lh = parseFloat(getComputedStyle(area).lineHeight) || 18
+      area.scrollTop = Math.max(0, line * lh - area.clientHeight / 3)
+      pane.classList.remove('ed-find-flash')
+      void pane.offsetWidth // restart the pulse
+      pane.classList.add('ed-find-flash')
+      setTimeout(() => pane.classList.remove('ed-find-flash'), 700)
+    },
+  }
 }
+
+export type NotesPaneHandle = ReturnType<typeof mountNotesPane>

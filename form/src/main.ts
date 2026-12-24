@@ -17,13 +17,28 @@
 
 import './styles.css'
 import './views.css'
+import './results.css'
+import './rules.css'
+import './flow.css'
+import './present.css'
+import './calc.css'
+import './a11y.css'
+import './attach.css'
+import './recall.css'
+import './quiz.css'
+import './devicepreview.css'
+import './kiosk.css'
+import './design.css'
 import '../../kernel/src/ui/menu.css'
 import '../../kernel/src/ui/dialog.css'
+import './history.css'
+import './share.css'
 import { configureApp } from '../../kernel/src/app.ts'
 import {
   capturePristine, readEmbeddedDoc, parseEnvelope, saveFile, serializeAuto, serializeFile,
   adoptFileHandle, readDiskVersion, reconnectHandle, openedFileName, suggestedFileName, pickerIdFor,
   FileChangedOnDiskError, writeUpdatedFileAs, hasFileHandle, isBodySealed, downloadFile, setEncryptionPassword,
+  registerPreview,
 } from '../../kernel/src/save.ts'
 import { SaveQueue } from '../../kernel/src/savequeue.ts'
 import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } from '../../kernel/src/theme.ts'
@@ -31,28 +46,45 @@ import { putRecovery, getRecovery, clearRecovery, pruneOld } from '../../kernel/
 import { docContentKey } from '../../kernel/src/docfields.ts'
 import { lsJson, lsSetJson, lsDel } from '../../kernel/src/storage.ts'
 import { createMenu } from '../../kernel/src/ui/menu.ts'
+import { attachTooltip } from '../../kernel/src/ui/tooltip.ts'
+import '../../kernel/src/ui/tooltip.css'
+import { glyph } from './icons.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale, setLocale, localeChoices, applyDirection, i18nApi } from './i18n.ts'
 import {
-  FORMAT, parseDoc, isOwnerFile, sealingId, respondentCopy, collectorCopy, appendSealed, absorbSealed, holdsSealed, readSealed, sealedFull, duplicateAsNew, formRev, keyTravels, uid,
-  readResponse, acceptResponse, responseList,
+  FORMAT, parseDoc, isOwnerFile, sealingId, kioskIdle, kioskReturn, respondentCopy, collectorCopy, appendSealed, absorbSealed, holdsSealed, readSealed, sealedFull, duplicateAsNew, formRev, keyTravels, uid,
+  readResponse, acceptResponse, strayAnswers, responseList,
   type Answers, type FormDoc, type Response,
 } from './model.ts'
 import {
   RESPONSE_FILE_EXT,
-  type CollectState, type FillOpts, type ImportReport, type SealedPayload, type Submitted, type Unmount,
+  type CollectState, type FillOpts, type ImportReport, type ResultsFilter, type SealedPayload, type Submitted, type Unmount,
 } from './contract.ts'
 import { Store } from './store.ts'
 import { starterDoc } from './starter.ts'
+import { openGallery } from './gallery.ts'
 import { score as scoreAnswers } from './logic.ts'
-import { mintCollectKey, seal, open as openEnvelope, encodeCode, encodeFile, encodeFileMany, readEnvelopes } from './seal.ts'
+import { mintCollectKey, fingerprint, seal, open as openEnvelope, encodeCode, encodeFile, encodeFileMany, readEnvelopes } from './seal.ts'
 import { envelopesFromFileText, looksLikeHtml, readCollectorFile, MAX_COLLECTOR_FILE_CHARS } from './collectorfile.ts'
 import { counted, toCSV } from './results.ts'
 import { toDashDoc } from './dashdoc.ts'
-import { mountFill } from './fill.ts'
+import { forgetView, mountFill } from './fill.ts'
+import { prefillAnswers, readFragment } from './recall.ts'
+import { mountDevicePreview } from './devicepreview.ts'
+import { isClosed } from './rules.ts'
+import { mountStart, watchIdle, canFullscreen, isFullscreen, toggleFullscreen } from './kiosk.ts'
 import { mountBuilder } from './builder.ts'
-import { mountResults } from './resultsview.ts'
+import { mountResults, strayWords } from './resultsview.ts'
+import { scoreReportHtml } from './quizreport.ts'
 import { passwordGate, passwordFeature } from './password.ts'
+import { buildFormPreview } from './preview.ts'
+import { blankSheet, printSheet } from './print.ts'
+import { installShortcutKey, openShortcuts } from './shortcuts.ts'
+import { contentPicker, markContent, type ContentPicker } from './langpicker.ts'
+import { openTranslate } from './translate.ts'
+import { versionHistory } from './history.ts'
+import { openShareSheet } from './share.ts'
+import { openAiDraft } from './aidraft.ts'
 
 // Baked from package.json by the build (vite `define`). Read here rather than
 // from the kernel's update module, which this slice deliberately leaves out.
@@ -69,6 +101,9 @@ configureApp({
 // The pristine capture comes BEFORE any DOM change: saves re-serialise the
 // captured clone, so nothing the app draws afterwards reaches a saved file.
 capturePristine()
+// Every save writes a still of the form for thumbnailers (preview.ts); the
+// kernel writes none into a password-protected file.
+registerPreview((d) => buildFormPreview(d as unknown as FormDoc))
 // The theme AFTER it, for exactly that reason: a reader's preference must not
 // travel inside a file they save.
 startTheme()
@@ -123,7 +158,10 @@ const ICON = {
   redo: (): SVGElement => icon(['M12 5l5 5-5 5', 'M17 10H8a5 5 0 00-5 5']),
   save: (): SVGElement => icon(['M4 4h9l3 3v9H4z', 'M7 4v4h5V4', 'M7 16v-5h6v5']),
   out: (): SVGElement => icon(['M10 3v9', 'M6 8.5l4 4 4-4', 'M4 16h12']),
+  send: (): SVGElement => icon(['M3 10l14-6-5 13-3-5z', 'M9 12l8-8']),
   more: (): SVGElement => icon([], [4, 10, 16]),
+  print: (): SVGElement => icon(['M6 7V3h8v4', 'M6 14H4V8h12v6h-2', 'M6 11h8v6H6z']),
+  full: (): SVGElement => icon(['M3 8V3h5', 'M12 3h5v5', 'M17 12v5h-5', 'M8 17H3v-5']),
 }
 
 /** The suite's mark and this app's wordmark. */
@@ -150,19 +188,17 @@ function brand(): HTMLElement {
 }
 
 /** A bar button: an icon and a label the narrow layout can drop (styles.css). */
-function barButton(label: string, glyph: SVGElement | null, tip = label, cls = ''): HTMLButtonElement {
+function barButton(label: string, ic: SVGElement | null, tip = label, cls = ''): HTMLButtonElement {
   const b = h('button', `fm-bar-btn${cls ? ' ' + cls : ''}`)
   b.type = 'button'
-  b.title = tip
   b.setAttribute('aria-label', tip)
-  if (glyph) b.append(glyph)
+  if (ic) b.append(ic)
   b.append(h('span', 'fm-label', label))
   return b
 }
 
 /** Give a bar button its words again, in the language now chosen. */
 function relabel(b: HTMLButtonElement, label: string): void {
-  b.title = label
   b.setAttribute('aria-label', label)
   const span = b.querySelector('.fm-label')
   if (span) span.textContent = label
@@ -217,7 +253,7 @@ function refuse(detail: string): void {
  * Preview alike. `doc` is the document being answered: the revision and the
  * seal are bound to exactly what the respondent was shown.
  */
-function fillOpts(doc: FormDoc, preview: boolean): FillOpts {
+function fillOpts(doc: FormDoc, preview: boolean, content?: ContentPicker | null): FillOpts {
   const draftKey = `bento-form-draft-${doc.docId}`
   return {
     doc,
@@ -227,11 +263,14 @@ function fillOpts(doc: FormDoc, preview: boolean): FillOpts {
       if (!pub) throw new Error('This form has no collection key.')
       const rev = await formRev(doc)
       const rid = uid('r')
-      const payload: SealedPayload = { rid, at: Date.now(), rev, answers }
+      const payload: SealedPayload = { rid, at: Date.now(), rev, answers, ...(content ? { lang: content.current() } : {}) }
       const envelope = await seal(payload, { docId: sealingId(doc), pub })
       // Only a practice quiz grades itself: otherwise the key is not in this copy.
-      const s = keyTravels(doc) ? scoreAnswers(doc, answers) : null
-      return { envelope, code: encodeCode(envelope), rid, ...(s ? { score: { got: s.got, max: s.max } } : {}) }
+      // graded on the words the reader saw: their language's feedback (lang.ts)
+      const s = keyTravels(doc) ? scoreAnswers(content ? content.view() : doc, answers) : null
+      // the question by question review never stays on a collector: the next person would see it
+      const review = s && doc.copy !== 'collector' ? { review: { answers, per: s.per } } : {}
+      return { envelope, code: encodeCode(envelope), rid, at: payload.at, ...(s ? { score: { got: s.got, max: s.max }, ...review } : {}) }
     },
     saveResponseFile: (s: Submitted): void => {
       downloadFile(encodeFile(s.envelope), `${fileBase(doc.title)} response${RESPONSE_FILE_EXT}`)
@@ -251,6 +290,8 @@ function fillOpts(doc: FormDoc, preview: boolean): FillOpts {
       if (answers) lsSetJson(draftKey, answers)
       else lsDel(draftKey)
     },
+    // read, never written: the link the form was opened with (recall.ts)
+    prefill: (): Answers => prefillAnswers(doc, readFragment(location.hash)),
   }
 }
 
@@ -268,11 +309,30 @@ function paintLanguages(lang: HTMLSelectElement): void {
   }
 }
 
-/** Run a submit with the language picker off: a redraw while a response is
- *  being sealed would put the answers back, to be sent in a second time. */
+/** The header's language select changed: the form's own languages when it
+ *  has several (langpicker.ts), else the chrome's. Returns whether to redraw. */
+function pickLanguage(lang: HTMLSelectElement, content: ContentPicker | null): boolean {
+  if (content) return content.choose(lang.value)
+  if (lang.value === locale()) return false
+  setLocale(lang.value)
+  applyDirection()
+  return true
+}
+
+/** what is holding a language picker off now */
+const holds = new WeakMap<HTMLSelectElement, number>()
+/** Run a submit, or the reading of a picked file, with the language picker
+ *  off: a redraw while a response is being sealed would put the answers back,
+ *  to be sent in a second time, and one during a read would lose the file. */
 async function holdingLanguage<T>(lang: HTMLSelectElement, run: () => Promise<T>): Promise<T> {
+  holds.set(lang, (holds.get(lang) ?? 0) + 1)
   lang.disabled = true
-  try { return await run() } finally { lang.disabled = false }
+  try { return await run() } finally {
+    const left = (holds.get(lang) ?? 1) - 1
+    holds.set(lang, left)
+    // a file read and a seal can overlap: the last one to end lets go
+    if (!left) lang.disabled = false
+  }
 }
 
 /**
@@ -299,19 +359,25 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
   // The people answering are the ones most likely to need another language,
   // and they have no menu: the choice sits in the header, as a plain select.
   const lang = h('select', 'fm-lang')
-  head.append(brand(), lang)
+  const printBtn = barButton('', ICON.print(), '', 'fm-print-btn')
+  printBtn.dataset.printBlank = ''
+  // in the content language the reader chose (const content, below)
+  printBtn.addEventListener('click', () => printSheet(blankSheet(content ? content.view() : doc)))
+  head.append(brand(), lang, printBtn)
   const notices = h('div', 'fm-notices')
   const main = h('main', 'fm-fillmain')
   page.append(head, notices, main)
   app.replaceChildren(page)
-  document.title = doc.title || 'bento/form'
+  const content = contentPicker(doc)
+  document.title = content?.view().title || doc.title || 'bento/form'
 
-  const base = fillOpts(doc, false)
+  const base = fillOpts(doc, false, content)
   /** the response sealed in this window, kept so that a change of language on
    *  the page that hands it back does not lose it */
   let sealed: Submitted | null = null
   const opts: FillOpts = {
     ...base,
+    reading: (done) => { void holdingLanguage(lang, () => done) },
     submit: (answers) => holdingLanguage(lang, async () => (sealed = await base.submit(answers))),
   }
   let unmount: Unmount | null = null
@@ -319,7 +385,10 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
   /** Everything this page says in the reader's language. Runs at boot and
    *  again whenever the language changes. */
   const paint = (): void => {
-    paintLanguages(lang)
+    if (content) content.paint(lang)
+    else paintLanguages(lang)
+    markContent(main, doc, content)
+    relabel(printBtn, t('Print blank form…'))
     notices.replaceChildren()
     if (frozen) notice(notices, t('This form was made with a newer version of bento/form. Some questions may not appear here; ask its sender which version to use.'))
     // Fill mode keeps its answers across the remount by its own draft seam:
@@ -327,16 +396,17 @@ function bootFill(doc: FormDoc, frozen?: 'version'): void {
     // sealed is handed back as it was; sealing it twice would make two.
     const done = sealed && main.querySelector('.fm-fill-done') ? sealed : null
     unmount?.()
-    unmount = mountFill(main, done ? { ...opts, resume: done } : opts)
+    const shown = content ? { ...opts, doc: content.view() } : opts
+    unmount = mountFill(main, done ? { ...shown, resume: done } : shown)
   }
   lang.onchange = () => {
-    if (lang.value === locale()) return
-    setLocale(lang.value)
-    applyDirection()
+    if (!pickLanguage(lang, content)) return
+    if (content) document.title = content.view().title || 'bento/form'
     paint()
     lang.focus()
   }
   paint()
+  installShortcutKey(() => 'fill')
   publish({ format: FORMAT, version: APP_VERSION, get doc() { return doc }, mode: 'fill' })
 }
 
@@ -364,8 +434,11 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   handBtn.dataset.handover = ''
   const saveBtn = barButton('', ICON.save(), '', 'fm-primary')
   const lang = h('select', 'fm-lang')
+  const fullBtn = barButton('', ICON.full())
+  fullBtn.dataset.fullscreen = ''
+  fullBtn.hidden = !canFullscreen()
   const right = h('div', 'fm-right')
-  right.append(lang, handBtn, saveBtn)
+  right.append(lang, fullBtn, handBtn, saveBtn)
   head.append(brand(), tally, statusLine, right)
   const notices = h('div', 'fm-notices')
   const main = h('main', 'fm-fillmain')
@@ -488,7 +561,8 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   const absorb = (list: unknown): boolean => {
     const had = doc.sealed?.length ?? 0
     const all = absorbSealed(doc, list)
-    if ((doc.sealed?.length ?? 0) !== had) { revision++; dirty = true; downloaded = false }
+    // the count on the bar (and the start screen) says it at once
+    if ((doc.sealed?.length ?? 0) !== had) { revision++; dirty = true; downloaded = false; paint() }
     return all
   }
 
@@ -673,7 +747,9 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
     if (!(await exclusive(fileHolds))) { dirty = true; paint() }
   }
 
-  const base = fillOpts(doc, false)
+  const content = contentPicker(doc, { remember: false })
+  if (content) document.title = content.view().title || document.title
+  const base = fillOpts(doc, false, content)
   // NOTHING A PERSON TYPED IS EVER STORED UNSEALED. A change of language draws
   // the form again, and what was typed crosses that redraw in `held`: taken
   // only while `redrawing`, emptied by the mount that follows. A copy kept any
@@ -683,17 +759,52 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   /** the response on the screen after Submit, until the next person starts: a
    *  redraw comes back to it, never to an empty form */
   let current: Submitted | null = null
+  // KIOSK (kiosk.ts). Between people the collector rests on a start screen.
+  // An unfinished form left alone asks "Are you still there?" and then is
+  // dropped unsealed; a kept response goes back to the start by itself. Both
+  // leave the device as the start screen found it, in the language it opened
+  // in: nothing of one person reaches the next.
+  let starting = true
+  let sealing = false
+  const bootLocale = locale()
+  /** The next person's language is the one the collector opened in, the form's
+   *  and the chrome's, not the one the last person picked. True if it moved. */
+  const resetLanguage = (): boolean => {
+    let moved = false
+    if (content?.reset()) { document.title = content.view().title || document.title; moved = true }
+    if (locale() !== bootLocale) { setLocale(bootLocale); applyDirection(); moved = true }
+    return moved
+  }
+  const toStart = (): void => {
+    // back to the start (auto-return, idle expiry): the next person's view is the form's own
+    forgetView(doc.docId)
+    current = null
+    held = null
+    starting = true
+    status('')
+    // the answers are not handed over (no redraw is under way): they are dropped
+    unmount?.()
+    unmount = null
+    // the language the collector opened in, the form's and the chrome's
+    resetLanguage()
+    ;(document.activeElement as HTMLElement | null)?.blur?.()
+    window.scrollTo(0, 0)
+    draw()
+    main.querySelector<HTMLElement>('[data-kiosk-go]')?.focus()
+  }
   const opts: FillOpts = {
     ...base,
     loadDraft: () => { const a = held; held = null; return a },
     saveDraft: (answers) => { if (redrawing) held = answers },
+    reading: (done) => { void holdingLanguage(lang, () => done) },
     submit: (answers) => holdingLanguage(lang, async () => {
       if (frozen) throw new Error('This collector is open read-only.')
       if (sealedFull(doc)) {
         say(() => t('This collector is full. Save the responses for the owner, and collect the rest with a fresh copy.'))
         throw new Error('This collector is full.')
       }
-      const s = await base.submit(answers)
+      sealing = true
+      const s = await base.submit(answers).finally(() => { sealing = false })
       if (appendSealed(doc, [s.envelope]) !== 1) throw new Error('The response could not be kept.')
       revision++
       dirty = true
@@ -705,7 +816,24 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
       return current
     }),
     collector: {
-      onNext: () => { current = null; status('') },
+      onNext: () => {
+        current = null
+        starting = false
+        status('')
+        idle.reset()
+        // the next person starts in the language the collector opened in, not
+        // the one the last person picked (fill.ts rule 6)
+        if (resetLanguage()) {
+          draw()
+          main.querySelector<HTMLElement>('.fm-fill-title')?.focus()
+        }
+      },
+      onClear: () => {
+        if (!resetLanguage()) return
+        draw()
+        main.querySelector<HTMLElement>('.fm-fill-title')?.focus()
+      },
+      ...(kioskReturn(doc) > 0 ? { returnAfter: kioskReturn(doc), toStart } : {}),
       state: collectState,
       watch: (fn) => { watchers.add(fn); return () => { watchers.delete(fn) } },
       retry: () => { void store() },
@@ -716,7 +844,9 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   let unmount: Unmount | null = null
   /** Everything this page says in the reader's language, as in bootFill. */
   const draw = (): void => {
-    paintLanguages(lang)
+    if (content) content.paint(lang)
+    else paintLanguages(lang)
+    markContent(main, doc, content)
     relabel(saveBtn, t('Save'))
     relabel(handBtn, t('Save responses…'))
     handBtn.title = t('Save the sealed responses as a file for the form\'s owner')
@@ -727,13 +857,35 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
     paint()
     redrawing = true
     try { unmount?.() } finally { redrawing = false }
-    unmount = mountFill(main, current ? { ...opts, resume: current } : opts)
+    const shown = (): FillOpts => content ? { ...opts, doc: content.view() } : opts
+    // a closed form has no one to start: its closed screen is the whole page
+    unmount = starting && !current && !isClosed(doc, Date.now()) ? mountStart(main, {
+      doc: content ? content.view() : doc,
+      count: () => doc.sealed?.length ?? 0,
+      canStart: () => collectState().next,
+      watch: (fn) => { watchers.add(fn); return () => { watchers.delete(fn) } },
+      start: () => {
+        starting = false
+        unmount?.()
+        unmount = mountFill(main, shown())
+        idle.reset()
+        main.querySelector<HTMLElement>('.fm-fill-title')?.focus()
+      },
+    }) : mountFill(main, current ? { ...shown(), resume: current } : shown())
     held = null
+    relabel(fullBtn, isFullscreen() ? t('Exit full screen') : t('Full screen'))
   }
+  const idle = watchIdle({
+    minutes: kioskIdle(doc),
+    page,
+    active: () => !starting && !current && !sealing && !isClosed(doc, Date.now()),
+    expire: toStart,
+  })
+  fullBtn.onclick = () => { void toggleFullscreen() }
+  document.addEventListener('fullscreenchange', () => relabel(fullBtn, isFullscreen() ? t('Exit full screen') : t('Full screen')))
   lang.onchange = () => {
-    if (lang.value === locale()) return
-    setLocale(lang.value)
-    applyDirection()
+    if (!pickLanguage(lang, content)) return
+    if (content) document.title = content.view().title || document.title
     draw()
     lang.focus()
   }
@@ -761,6 +913,7 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   window.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); void save(false) }
   })
+  installShortcutKey(() => 'collector')
   window.addEventListener('beforeunload', (e) => {
     if (atRisk()) e.preventDefault()
   })
@@ -768,6 +921,7 @@ function bootCollector(doc: FormDoc, repaired: string[], frozen?: 'version'): vo
   if (frozen) said.push(NEWER)
   if (repaired.length) said.push(() => t('{n} damaged item(s) in this file were repaired on opening.', { n: repaired.length }))
   draw()
+  main.querySelector<HTMLElement>('[data-kiosk-go]')?.focus()
   // what the browser kept comes back BEFORE old snapshots are pruned
   void keep().finally(() => { void pruneOld() })
   publish({
@@ -795,6 +949,8 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   const root = h('div', 'fm-root')
   const bar = h('header', 'fm-bar')
   const title = h('span', 'fm-title')
+  // the author's words: they take their own direction, whatever the chrome's
+  title.dir = 'auto'
   const tablist = h('div', 'fm-tabs')
   tablist.setAttribute('role', 'tablist')
   tablist.setAttribute('aria-label', t('Views'))
@@ -802,14 +958,32 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   statusLine.setAttribute('role', 'status')
   statusLine.setAttribute('aria-live', 'polite')
   const right = h('div', 'fm-right')
-  const undoBtn = barButton(t('Undo'), ICON.undo())
-  const redoBtn = barButton(t('Redo'), ICON.redo())
+  // The bar is slides': the mark and the title, history, the insert tools in
+  // the middle (the builder fills them), the views, then Save and the menu.
+  const history = h('div', 'fm-history')
+  const undoBtn = barButton(t('Undo'), ICON.undo(), t('Undo'), 'fm-icon-only')
+  const redoBtn = barButton(t('Redo'), ICON.redo(), t('Redo'), 'fm-icon-only')
+  history.append(undoBtn, redoBtn)
+  const tools = h('div', 'fm-tools')
   const saveBtn = barButton(t('Save'), ICON.save(), t('Save'), 'fm-primary')
+  const sendBtn = barButton(t('Send'), ICON.send(), t('Send this form…'))
+  sendBtn.dataset.send = ''
   const menu = createMenu('', t('More'), { alignEnd: true, fill: () => fillMenu() })
   menu.trigger.classList.add('fm-bar-btn', 'fm-icon')
   menu.trigger.append(ICON.more())
-  right.append(undoBtn, redoBtn, saveBtn, menu.root)
-  bar.append(brand(), title, tablist, statusLine, right)
+  right.append(sendBtn, saveBtn, menu.root)
+  const titleBtn = h('button', 'fm-title-btn')
+  titleBtn.type = 'button'
+  titleBtn.append(title)
+  titleBtn.addEventListener('click', () => {
+    show('build')
+    const f = panels.querySelector<HTMLInputElement>('[data-k="form|title"]')
+    f?.focus()
+    f?.select()
+  })
+  const barTips: Array<() => void> = []
+  const tipFor = (b: HTMLElement, text: string): void => { barTips.push(attachTooltip(b, text, { placement: 'bottom' })) }
+  bar.append(brand(), titleBtn, history, tools, tablist, statusLine, right)
   const notices = h('div', 'fm-notices')
   const panels = h('div', 'fm-panels')
   root.append(bar, notices, panels)
@@ -835,6 +1009,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   for (const tab of TABS) {
     const b = h('button', 'fm-tab')
     b.type = 'button'
+    b.dataset.icon = tab === 'build' ? 'build' : tab === 'preview' ? 'eye' : 'chart'
     b.id = `fm-tab-${tab}`
     b.dataset.tab = tab
     b.setAttribute('role', 'tab')
@@ -870,16 +1045,25 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   let active: Tab | null = null
   let unmount: Unmount | null = null
 
+  /** What Results is filtered to: view state of this window, never saved.
+   *  Both exports apply it, the CSV and the bento/dash hand-off alike. */
+  let resultsFilter: ResultsFilter = {}
   const resultsOpts = {
     store,
     importTexts: (texts: string[]) => importTexts(texts),
-    exportCSV: (): void => {
+    exportCSV: (filter?: ResultsFilter): void => {
       // The BOM is what makes spreadsheet apps read the file as UTF-8.
-      downloadFile('﻿' + toCSV(store.doc), `${fileBase(store.doc.title)} responses.csv`)
+      downloadFile('﻿' + toCSV(store.doc, filter ?? resultsFilter), `${fileBase(store.doc.title)} responses.csv`)
     },
-    scoreOf: (r: Response): { got: number; max: number } | null => {
+    get filter(): ResultsFilter { return resultsFilter },
+    onFilter: (f: ResultsFilter): void => { resultsFilter = f },
+    scoreOf: (r: Response) => scoreAnswers(store.doc, r.answers),
+    saveScoreReport: (r: Response): void => {
       const s = scoreAnswers(store.doc, r.answers)
-      return s ? { got: s.got, max: s.max } : null
+      if (!s) return
+      const at = Number.isFinite(r.at) ? new Date(r.at) : null
+      const stamp = at ? `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')} ${String(at.getHours()).padStart(2, '0')}${String(at.getMinutes()).padStart(2, '0')}${String(at.getSeconds()).padStart(2, '0')}` : r.rid.slice(-6)
+      downloadFile(scoreReportHtml(store.doc, r, s), `${fileBase(store.doc.title)} score report ${stamp}.html`)
     },
   }
 
@@ -893,8 +1077,12 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     unmount = null
     const into = panel[tab]
     into.replaceChildren()
-    if (tab === 'build') unmount = mountBuilder(into, { store })
-    else if (tab === 'preview') unmount = mountFill(into, fillOpts(previewDoc(), true))
+    if (tab === 'build') unmount = mountBuilder(into, { store, tools, translate: () => openTranslate({ store, status }) })
+    else if (tab === 'preview') {
+      // opened afresh, it shows the form as set, not as it was last tried here
+      forgetView(store.doc.docId)
+      unmount = mountDevicePreview(into, (screen, narrow) => mountFill(screen, { ...fillOpts(previewDoc(), true), narrow }))
+    }
     else unmount = mountResults(into, resultsOpts)
   }
 
@@ -919,8 +1107,19 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     relabel(undoBtn, t('Undo'))
     relabel(redoBtn, t('Redo'))
     relabel(saveBtn, t('Save'))
-    menu.trigger.title = t('More')
+    relabel(sendBtn, t('Send this form…'))
+    const sendWord = sendBtn.querySelector('.fm-label')
+    if (sendWord) sendWord.textContent = t('Send')
+    menu.trigger.title = ''
     menu.trigger.setAttribute('aria-label', t('More'))
+    for (const off of barTips.splice(0)) off()
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+    tipFor(undoBtn, `${t('Undo')} (${mac ? '⌘Z' : 'Ctrl+Z'})`)
+    tipFor(redoBtn, `${t('Redo')} (${mac ? '⇧⌘Z' : 'Ctrl+Y'})`)
+    tipFor(saveBtn, `${t('Save')} (${mac ? '⌘S' : 'Ctrl+S'})`)
+    tipFor(sendBtn, t('Send this form…'))
+    tipFor(titleBtn, t('Rename the form'))
+    tipFor(menu.trigger, t('More'))
   }
 
   const paintChrome = (): void => {
@@ -928,7 +1127,13 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     // neutral while sealed, like the saved file's own <title> and its file name
     const name = isBodySealed() ? 'bento/form' : `${store.doc.title || t('Untitled form')} · bento/form`
     document.title = `${store.dirty ? '• ' : ''}${name}`
-    for (const tab of TABS) tabBtn[tab].textContent = tabLabel(tab)
+    for (const tab of TABS) {
+      const b = tabBtn[tab]
+      const text = tabLabel(tab)
+      if (b.lastChild?.textContent !== text || !b.firstChild) b.replaceChildren(glyph(b.dataset.icon ?? '', 15), h('span', '', text))
+      // the words can be hidden at narrow widths (styles.css): the name stays
+      if (b.getAttribute('aria-label') !== text) b.setAttribute('aria-label', text)
+    }
     undoBtn.disabled = store.readOnly || !store.canUndo()
     redoBtn.disabled = store.readOnly || !store.canRedo()
     saveBtn.disabled = !!frozen
@@ -999,8 +1204,15 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     // response imported while the write was in flight is not in the file.
     if (outcome.isCurrent()) store.setDirty(false)
     void clearRecovery(store.doc.docId)
+    // a save is a checkpoint in Version history; the quiet ones are spaced out
+    versions.keep(!quiet)
     if (!quiet) status(outcome.value === 'downloaded' ? t('Downloaded an updated copy') : t('Saved'))
   }
+
+  /** The name a plain copy is offered under: the kernel's, except while this
+   *  file is sealed, when the kernel's is neutral and the copy keeps its title. */
+  const copyName = (copy: FormDoc, suffix: string): string =>
+    isBodySealed() ? `${fileBase(copy.title).replace(/\s+/g, '_')}-${suffix}.bento.html` : suggestedFileName(copy, suffix)
 
   /** Write an export. The picked handle is NEVER kept (writeUpdatedFileAs's
    *  default): if it were, the next ⌘S would write the owner file, private
@@ -1012,7 +1224,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       const html = plain ? serializeFile(copy) : await serializeAuto(copy)
       // While the owner file is sealed the kernel suggests a neutral file name;
       // a plain copy carries its title anyway, so it keeps a name of its own.
-      const suggestedName = plain && isBodySealed() ? `${fileBase(copy.title).replace(/\s+/g, '_')}-${suffix}.bento.html` : undefined
+      const suggestedName = plain && isBodySealed() ? copyName(copy, suffix) : undefined
       const ok = await writeUpdatedFileAs(html, copy, { suffix, suggestedName })
       if (ok) status(done, 9000)
       return ok
@@ -1022,10 +1234,10 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     }
   }
 
-  const saveForRespondents = async (): Promise<void> => {
-    if (!(await ensureKey()) && !store.doc.collect?.pub) { status(t('This form has no key to seal answers with.')); return }
+  const saveForRespondents = async (): Promise<boolean> => {
+    if (!(await ensureKey()) && !store.doc.collect?.pub) { status(t('This form has no key to seal answers with.')); return false }
     const copy = respondentCopy(store.doc)
-    if (!copy) { status(t('This form has no key to seal answers with.')); return }
+    if (!copy) { status(t('This form has no key to seal answers with.')); return false }
     // NEVER under the owner's password, and never carrying it: respondents
     // must be able to open this file, and it holds nothing the password guards.
     const ok = await writeCopy(copy, 'form', t('Form copy saved. Send that file to the people who should answer.'), true)
@@ -1034,22 +1246,47 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       store.setDirty(true)
       status(t('Form copy saved. Now save this file too: it holds the key that opens the answers.'), 12000)
     }
+    return ok
   }
 
   /** The collector: like the form copy, always plain (a protected owner file's
    *  password must never be needed, or known, on a collecting device). */
-  const saveCollector = async (): Promise<void> => {
+  const saveCollector = async (): Promise<boolean> => {
     const copy = (await ensureKey()) || store.doc.collect?.pub ? collectorCopy(store.doc) : null
-    if (!copy) { status(t('This form has no key to seal answers with.')); return }
+    if (!copy) { status(t('This form has no key to seal answers with.')); return false }
     const ok = await writeCopy(copy, 'collector', t('Collector saved. Open that file on the device people will use.'), true)
     if (ok && keyUnsaved) {
       store.setDirty(true)
       status(t('Collector saved. Now save this file too: it holds the key that opens the answers.'), 12000)
     }
+    return ok
   }
 
-  const duplicate = async (): Promise<void> => {
-    const copy = duplicateAsNew(store.doc)
+  // ─────────────────────────────────────────────────────────── send (share.ts)
+
+  const openSend = (): void => {
+    const sheet = openShareSheet({
+      doc: () => store.doc,
+      ensureKey,
+      fingerprint,
+      copyName: () => copyName(store.doc, 'form'),
+      protectedOwner: () => isBodySealed(),
+      saveForm: saveForRespondents,
+      saveCollector,
+      keyUnsaved: () => keyUnsaved,
+      // the message names this key: answers sealed to it open only with a saved key
+      keyShared: () => { if (keyUnsaved) store.setDirty(true) },
+      goTo: (tab) => { sheet.close(); show(tab); tabBtn[tab].focus() },
+    })
+  }
+  sendBtn.onclick = openSend
+
+  const duplicate = (): Promise<void> => duplicateFrom(store.doc)
+
+  /** Another owner file holding `src`'s questions (the open form's, or a
+   *  draft's) under a new identity and a new key. */
+  const duplicateFrom = async (src: FormDoc): Promise<void> => {
+    const copy = duplicateAsNew(src)
     try {
       const key = await mintCollectKey()
       copy.collect = { v: 1, pub: key.pub, priv: key.priv }
@@ -1063,6 +1300,34 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     await writeCopy(copy, 'copy', isBodySealed()
       ? t('New form saved with the same password. Open that file to use it; you are still in the original.')
       : t('New form saved. Open that file to use it; you are still in the original.'))
+  }
+
+  /** A template from the gallery: a NEW owner file, like a duplicate (its own
+   *  docId and a key minted the same way), never the open form. It is written
+   *  without this file's password: it holds nothing that password guards. */
+  const fromTemplate = async (doc: FormDoc): Promise<void> => {
+    try {
+      const key = await mintCollectKey()
+      doc.collect = { v: 1, pub: key.pub, priv: key.priv }
+    } catch {
+      status(t('This browser could not make a key for the new form.'))
+      return
+    }
+    try {
+      const ok = await writeUpdatedFileAs(serializeFile(doc), doc, { suggestedName: `${fileBase(doc.title).replace(/\s+/g, '_')}.bento.html` })
+      if (ok) {
+        status(isBodySealed()
+          ? t('New form "{title}" saved, without this file\'s password. Open that file to use it; you are still in this one.', { title: doc.title })
+          : t('New form "{title}" saved. Open that file to use it; you are still in this one.', { title: doc.title }), 9000)
+      }
+    } catch (err) {
+      status(t('Could not save: {why}', { why: (err as Error)?.message ?? String(err) }))
+    }
+  }
+  const templates = (): void => openGallery((doc) => { void fromTemplate(doc) }, menu.trigger)
+  // A fresh starter says where the templates are, once.
+  if (fromStarter && !frozen) {
+    notice(notices, t('This is a sample form. Change it, or start from a template.'), { label: t('Start from a template…'), run: templates })
   }
 
   // ─────────────────────────────────────────────────────────── responses
@@ -1085,7 +1350,17 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       }
     }
     if (!read.length) return report
-    const apply = (): void => { for (const r of read) report[acceptResponse(store.doc, r)]++ }
+    const apply = (): void => {
+      const taken = new Set<string>()
+      for (const r of read) {
+        const how = acceptResponse(store.doc, r)
+        report[how]++
+        if (how !== 'duplicate') taken.add(r.rid)
+      }
+      // said of what is in the file now, not of what was sent
+      const stray = [...taken].reduce((n, rid) => n + strayAnswers(store.doc, store.doc.responses![rid]), 0)
+      if (stray) report.stray = stray
+    }
     // One commit per import, and none at all when nothing changed: importing
     // the same file twice must not mark the form unsaved.
     const probe = JSON.parse(JSON.stringify({ responses: store.doc.responses ?? {} })) as FormDoc
@@ -1102,6 +1377,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     if (r.added) parts.push(t('{n} added', { n: r.added }))
     if (r.updated) parts.push(t('{n} updated', { n: r.updated }))
     if (r.duplicate) parts.push(t('{n} already here', { n: r.duplicate }))
+    if (r.stray) parts.push(strayWords(r.stray))
     if (r.rejected) parts.push(t('{n} not for this form or unreadable', { n: r.rejected }))
     return parts.length ? parts.join(' · ') : t('No responses found in that.')
   }
@@ -1177,6 +1453,10 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
     ta.focus()
   }
 
+  // ─────────────────────────────────────────────────────────── version history
+
+  const versions = versionHistory({ store, gate, status })
+
   // ─────────────────────────────────────────────────────────── the password
 
   const password = passwordFeature({
@@ -1196,8 +1476,8 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   /** The responses as bento/dash document JSON, or null (and a reason on the
    *  status line) when there are none to hand over. */
   function dashJson(): string | null {
-    if (!counted(store.doc).length) { status(t('There are no responses to hand to bento/dash yet.')); return null }
-    return JSON.stringify(toDashDoc(store.doc))
+    if (!counted(store.doc, resultsFilter).length) { status(t('There are no responses to hand to bento/dash yet.')); return null }
+    return JSON.stringify(toDashDoc(store.doc, resultsFilter))
   }
 
   // ─────────────────────────────────────────────────────────── the menu
@@ -1205,6 +1485,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   function fillMenu(): void {
     menu.menu.replaceChildren()
     const locked = store.readOnly
+    menu.item(t('Send this form…'), openSend, { hint: t('Save the copy to send, and see how the answers come back') })
     menu.item(t('Save form for respondents…'), () => { void saveForRespondents() }, {
       hint: t('The copy people fill in: no key, no answers'), off: locked && !store.doc.collect?.pub,
     })
@@ -1212,6 +1493,10 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       hint: t('One device, many people: it cannot read what it collects'), off: locked && !store.doc.collect?.pub,
     })
     menu.item(t('Duplicate as new form…'), () => { void duplicate() }, { hint: t('The same questions, a new identity, no answers') })
+    menu.item(t('New form from template…'), templates, { hint: t('A ready-made form, written to a new file') })
+    menu.item(t('Print blank form…'), () => printSheet(blankSheet(store.doc)), { hint: t('Every question, to answer on paper') })
+    menu.item(t('Translate…'), () => openTranslate({ store, status }), { hint: t('The form in other languages, for people to answer in theirs') })
+    versions.menuItem(menu)
     menu.separator()
     password.menuItems(menu)
     menu.separator()
@@ -1224,10 +1509,13 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       )
     })
     menu.item(t('Replace from JSON…'), () => replaceFromJson(), { off: locked })
+    menu.item(t('Draft with AI…'), () => openAiDraft({ store, status, saveAsNew: duplicateFrom, opener: menu.trigger }), {
+      hint: t('Any chat assistant. This file sends nothing anywhere.'), off: locked,
+    })
     menu.separator()
     // The typed hand-off to bento/dash (dashdoc.ts). Refused, not just greyed,
     // when there is nothing to hand over: the handler is also reachable late.
-    const none = counted(store.doc).length === 0
+    const none = counted(store.doc, resultsFilter).length === 0
     const dashHint = none ? t('There are no responses yet') : t('A workbook of the answers, with typed columns')
     menu.item(t('Copy responses for bento/dash'), () => {
       const json = dashJson()
@@ -1247,6 +1535,9 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       auto: t('Theme: match the system'), light: t('Theme: light'), dark: t('Theme: dark'),
     }
     for (const c of THEME_CHOICES) menu.item(labels[c], () => { setTheme(c) }, { selected: c === themeChoice() })
+    menu.separator()
+    // the item is hidden with its menu: the sheet hands focus back to More, not to the page
+    menu.item(t('Keyboard shortcuts'), () => { menu.trigger.focus(); openShortcuts(active ?? 'build') }, { hint: t('Or press ? outside a text field') })
     menu.separator()
     // Each language is named in itself, so the row is readable to the person
     // who needs it; the heading says what the rows are.
@@ -1275,10 +1566,20 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   redoBtn.onclick = () => store.redo()
   saveBtn.onclick = () => { void doSave() }
 
+  /** Whether the browser has an undo of its own there. A list, a tick box, a
+   *  switch, a slider or a colour has none, so ⌘Z there is the form's. */
+  const NO_UNDO = ['checkbox', 'radio', 'range', 'color', 'button', 'submit', 'reset', 'file', 'image']
   const inTextField = (el: EventTarget | null): boolean => {
     const n = el as HTMLElement | null
-    return !!n && (n.tagName === 'INPUT' || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || n.isContentEditable)
+    if (!n) return false
+    // only where the form is built: in Preview and Results a tick is an answer or
+    // a filter, and undoing an edit from there would change what nobody is looking at
+    const building = active === 'build' && !n.closest('[role="dialog"], dialog')
+    if (!building) return n.tagName === 'SELECT' || n.tagName === 'INPUT' || n.tagName === 'TEXTAREA' || n.isContentEditable
+    if (n instanceof HTMLInputElement) return !NO_UNDO.includes(n.type)
+    return n.tagName === 'TEXTAREA' || n.isContentEditable
   }
+  installShortcutKey(() => active ?? 'build')
   window.addEventListener('keydown', (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.altKey) return
     const key = e.key.toLowerCase()
@@ -1313,6 +1614,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       if (isBodySealed()) return
       const revision = store.revision
       void putRecovery(store.doc).then((stored) => { if (stored) keptRevision = revision })
+      versions.keep(false)
     }, 2500)
   }
   store.on('doc', autosave)
@@ -1325,7 +1627,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   void pruneOld()
   // A SEALED FORM IS NEVER OFFERED A PLAINTEXT COPY, and one an unprotected
   // session left for this docId is deleted (PLATFORM §4).
-  if (isBodySealed()) void clearRecovery(store.doc.docId)
+  if (isBodySealed()) { void clearRecovery(store.doc.docId); versions.purge() }
   else if (!store.readOnly && !fromStarter) void checkRecovery()
 
   async function checkRecovery(): Promise<void> {
@@ -1410,11 +1712,12 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
       return copy ? serializeFile(copy) : null
     },
     importResponses: (texts: string[]) => importTexts(texts),
-    toCSV: () => toCSV(store.doc),
+    // what Export CSV would write: the filter Results shows applies
+    toCSV: () => toCSV(store.doc, resultsFilter),
     // the language engine, so `bento.i18n.setLocale('x-pseudo')` can audit
     i18n: i18nApi,
     // the counted responses as a bento/dash document (dashdoc.ts)
-    toDashDoc: () => toDashDoc(store.doc),
+    toDashDoc: () => toDashDoc(store.doc, resultsFilter),
   })
 }
 

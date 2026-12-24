@@ -29,6 +29,11 @@ import { foldDottedMapKeys } from './docmaps.ts'
 // Type-only, and therefore erased: no runtime dependency, no import cycle.
 import type { Trail } from './trail.ts'
 import type { Periods } from './periods.ts'
+// A VALUE import of a leaf: trash.ts imports only types from here (and two
+// leaves of its own), so there is no cycle at run time.
+import { trashedIds, type TrashMark } from './trash.ts'
+import type { FieldSpec } from './fields.ts'
+import type { PageType } from './collections.ts'
 
 export const FORMAT = 'bento/spaces'
 export const FORMAT_VERSION = 1
@@ -72,8 +77,23 @@ export interface Block {
   lang?: string
   /** toggle: fold state AS SAVED is authorial intent, so it is document data.
    *  Toggles always PRINT expanded — silently omitting content from a printed
-   *  handbook is a data-loss-shaped bug. */
+   *  handbook is a data-loss-shaped bug. A TOGGLE HEADING (below) uses the
+   *  same field for the same thing. */
   open?: boolean
+  /**
+   * h1/h2/h3: a TOGGLE HEADING — the heading owns the blocks whose `parent`
+   * is its id and folds them like a `toggle` does (`open` is its fold state).
+   *
+   * A FIELD ON THE HEADING, not a type of its own, because of what an older
+   * build does with it (DECISIONS 2026-12-21): the type is a heading every
+   * build since 0.1.0 draws as a real `<h2>`, the field is kept verbatim on
+   * re-save like any field it does not know, and a heading opens no container
+   * there, so the children render at the top level straight after it — a
+   * plain heading with its section under it, which is what the author wrote.
+   * A new type would have drawn as an unstyled line of text. Absent on every
+   * other type, and on a plain heading (the default is no bytes).
+   */
+  toggle?: boolean
   /** image, media: 'asset:<key>' | data: | https: */
   src?: string
   alt?: string
@@ -235,6 +255,17 @@ export interface Block {
   icon?: string
 
   /**
+   * column: this column's RELATIVE width among its layout's columns.
+   *
+   * Absent = the mean of its siblings' (an even share when none has one), so
+   * equal columns store nothing. Relative, never a percentage or px: read only
+   * through columns.ts `shares()`, which normalises whatever a file holds. On
+   * the column rather than as an array on the layout so that adding, removing
+   * and resizing columns concurrently each touch their own register.
+   */
+  weight?: number
+
+  /**
    * Review threads anchored to THIS block. See `Comment` below for why they
    * live on the block rather than in one list on the page.
    */
@@ -377,11 +408,35 @@ export interface Page {
    * named by validate(). Older builds ignore it and show the space's design.
    */
   design?: string
+  /**
+   * The TYPE this page is — a key of `doc.types` (src/collections.ts): a Task,
+   * a Project, a Book. It decides which of the space's fields the page shows
+   * and in what order; it never removes a value. Absent = an ordinary page, the
+   * way every page written before this is. A name that matches no type renders
+   * as an ordinary page, round-trips untouched, and validate() names it. Older
+   * builds keep it (unknown page keys survive parse → save) and show every
+   * property as they always did.
+   */
+  type?: string
   /** the one page daily entries hang from, so the sidebar stays a tree */
   journalHome?: boolean
   /** out of the sidebar, still searchable and linkable, and ENUMERATED at
    *  share time — an author archived a page precisely because it was sensitive */
   archived?: boolean
+  /**
+   * This page was deleted: it is in the Trash, with every page under it, until
+   * somebody restores it or empties the Trash (src/trash.ts, DECISIONS
+   * 2026-12-21). `{ at, by? }` as written by this build; a bare ISO string or
+   * `true` from a hand-written file means the same.
+   *
+   * ONE FIELD ON THE PAGE, nothing moved: `parent` and the page's place in
+   * `pages` are untouched, so Restore is deleting this key, a collaborator's
+   * edit to the page converges with the delete, and an OLDER build shows the
+   * page as an ordinary page where it always was — readable, and round-tripped
+   * with this field intact. Out of the tree, search, views, the graph, the
+   * backlinks, journal and every export; never out of the file on its own.
+   */
+  trashed?: TrashMark | string | boolean
   /** review threads about the page as a whole — see `Comment` */
   comments?: Comment[]
   created?: string
@@ -506,6 +561,22 @@ export interface SpacesDoc {
    * Absent until a period is started; deleted rather than emptied.
    */
   periods?: Periods
+  /**
+   * The field vocabulary (src/fields.ts): what every `prop` block's key means.
+   * Read since the tracker shipped, and DECLARED here only now — undeclared,
+   * the kernel's copy table treated it as a key nobody had classed, so a
+   * reader copy or an invite arrived without the schema (and fell back to the
+   * defaults), and collaborators never exchanged it: a property one person
+   * added did not exist for the other. Content, synced as one value.
+   */
+  fields?: FieldSpec[]
+  /**
+   * Page TYPES, by id (src/collections.ts): each a name, a look and an ordered
+   * subset of `fields`. Content, and a per-key MAP under collaboration
+   * (docmaps.ts DOC_MAPS), so two people adding two types both keep theirs.
+   * Absent until the first type; deleted, not emptied, when the last one goes.
+   */
+  types?: Record<string, PageType>
   [extra: string]: unknown
 }
 
@@ -626,14 +697,17 @@ export function parseDoc(json: string): ParseResult {
 
   const repaired: string[] = []
   const seen = new Set<string>()
-  /** first occurrence in pre-order keeps the id; later duplicates are repaired */
-  const claim = (want: unknown, scope: string, ordinal: number, content: string): string => {
+  /** first occurrence in pre-order keeps the id; later duplicates are repaired.
+   *  `content` is a thunk: it is only needed for a repair, and building it
+   *  concatenated every block's html on every open. */
+  const claim = (want: unknown, scope: string, ordinal: number, content: () => string): string => {
     const id = typeof want === 'string' && want ? want : ''
     if (id && !seen.has(id)) { seen.add(id); return id }
     if (frozen && id) return id // frozen: never rewrite, even a duplicate
+    const text = content()
     let salt = 0
-    let next = repairId(scope, ordinal, content, salt)
-    while (seen.has(next)) next = repairId(scope, ordinal, content, ++salt)
+    let next = repairId(scope, ordinal, text, salt)
+    while (seen.has(next)) next = repairId(scope, ordinal, text, ++salt)
     seen.add(next)
     repaired.push(id || '(missing id)')
     return next
@@ -641,23 +715,30 @@ export function parseDoc(json: string): ParseResult {
 
   // Pages repair FIRST, in pre-order, so a block's owning page id is final
   // before its own replacement is derived from it.
+  //
+  // IN PLACE, not copied. `raw` is this function's own fresh JSON.parse, so
+  // nothing else holds these objects, and writing the repaired fields onto
+  // them gives exactly what the spread `{ ...b, id, type, html }` gave: an
+  // existing key keeps its position, a missing one is appended, in the same
+  // order. The copy was one object per block on every open — 300,000 of them
+  // in a 10,000-page space, for nothing.
   const pages: Page[] = (raw.pages as unknown[]).map((p, pi) => {
     const src = isObj(p) ? p : {}
     const title = typeof src.title === 'string' ? src.title : 'Untitled'
-    const pid = claim(src.id, String(src.parent ?? ''), pi, title)
+    const pid = claim(src.id, String(src.parent ?? ''), pi, () => title)
     const blocksRaw = Array.isArray(src.blocks) ? src.blocks : []
     const blocks: Block[] = blocksRaw.map((b, bi) => {
       const bs = isObj(b) ? b : {}
       const type = typeof bs.type === 'string' && bs.type ? bs.type : 'p'
       const html = typeof bs.html === 'string' ? bs.html : undefined
-      return {
-        ...bs,
-        id: claim(bs.id, pid, bi, `${type}${html ?? ''}`),
-        type,
-        ...(html !== undefined ? { html } : {}),
-      } as Block
+      bs.id = claim(bs.id, pid, bi, () => `${type}${html ?? ''}`)
+      bs.type = type
+      return bs as unknown as Block
     })
-    return { ...src, id: pid, title, blocks } as Page
+    src.id = pid
+    src.title = title
+    src.blocks = blocks
+    return src as unknown as Page
   })
 
   // A parent naming something that does not exist is DROPPED rather than left
@@ -728,9 +809,25 @@ export interface SpaceIndex {
   /** page id → child pages in order; '' = root */
   children: Map<string, Page[]>
   block: Map<string, { block: Block; pageId: string }>
-  /** target page id → the blocks that link to it */
-  backlinks: Map<string, Array<{ pageId: string; blockId: string }>>
+  /**
+   * target page id → the blocks that link to it. `toBlock` is set when the
+   * reference names ONE BLOCK of that page (`#p/<page>/<block>`, or an embed
+   * with `block`) — the page is still the key, so every reader that only asks
+   * "what links to this page" keeps working and counts block links too. Never
+   * from a page in the Trash.
+   */
+  backlinks: Map<string, Backlink[]>
+  /**
+   * Every page in the Trash — deleted, or under a deleted page (trash.ts
+   * `trashedIds`). They stay in `page` and `block`, so a link to one still
+   * resolves and the Trash can open it; they are in no `children` list, so the
+   * tree and everything that walks it never meets them.
+   */
+  trashed: Set<string>
 }
+
+/** One reference INTO a page: where it is, and which block of the page it names. */
+export interface Backlink { pageId: string; blockId: string; toBlock?: string }
 
 /**
  * A table's cells as one string, for scanning only.
@@ -762,13 +859,26 @@ const LINK_RE = /href="#p\/([^"]+)"/g
  * feature that makes a wiki worth having quietly failed on exactly the links a
  * newer build would write.
  *
- * `pages` is passed so an author-supplied id CONTAINING a slash still wins:
+ * `isPage` is passed so an author-supplied id CONTAINING a slash still wins:
  * minted ids never contain one, but nothing stops a hand-written file.
+ *
+ * Split into the page it names and, when it has one, the block. THE ONE SPLIT — the backlink index, navigation, the validator, the
+ * exports and the extract/graft rewrite all ask this, so a block link cannot
+ * mean one thing to the panel and another to the click.
+ *
+ * The whole remainder wins when it is itself a page; otherwise the LAST slash
+ * divides page from block.
  */
-function linkTarget(raw: string, pages: Map<string, Page>): string {
-  if (pages.has(raw)) return raw
+export function refTarget(raw: string, isPage: (id: string) => boolean): { page: string; block?: string } {
+  if (isPage(raw)) return { page: raw }
   const cut = raw.lastIndexOf('/')
-  return cut > 0 ? raw.slice(0, cut) : raw
+  if (cut <= 0 || cut === raw.length - 1) return { page: raw }
+  return { page: raw.slice(0, cut), block: raw.slice(cut + 1) }
+}
+
+/** The PAGE segment alone — the backlink index's key. */
+function linkTarget(raw: string, pages: Map<string, Page>): string {
+  return refTarget(raw, (id) => pages.has(id)).page
 }
 
 const pushInto = <T>(m: Map<string, T[]>, k: string, v: T) => {
@@ -836,18 +946,59 @@ export function descendantsOf(page: Page, id: string): Set<string> {
   return out
 }
 
-export function buildIndex(doc: SpacesDoc): SpaceIndex {
+/**
+ * Every page a block refers to, in the order `buildIndex` records them: the
+ * `#p/…` hrefs in its link source first, then its page reference.
+ *
+ * The ONE reading of "what does this block link to", shared by `buildIndex`
+ * and by the typing run's check that a keystroke left the index standing
+ * (liveindex.ts) — two readers that disagreed would let a stale backlink
+ * survive. `page` is the index's page map (named as buildIndex names it),
+ * which resolves a block-level target to its page (`linkTarget`); `toBlock` is
+ * the one block it names, when it names one (blockrefs.ts).
+ */
+export function blockLinks(b: Block, page: Map<string, Page>): Array<{ to: string; toBlock?: string }> {
+  const out: Array<{ to: string; toBlock?: string }> = []
+  // See buildIndex for why `rows` is read only when `html` is absent.
+  const linkSrc = b.html || (Array.isArray(b.rows) ? tableCellsText(b.rows) : '')
+  // `includes` first: most blocks link nowhere, and the scan below allocates
+  // a match object per link — the cheap test decides the common case.
+  if (linkSrc && linkSrc.includes('href="#p/')) {
+    for (const m of linkSrc.matchAll(LINK_RE)) {
+      out.push({ to: linkTarget(m[1], page), toBlock: refTarget(m[1], (id) => page.has(id)).block || undefined })
+    }
+  }
+  // an embed of ONE block (embed.ts `blockOf`) names that block too
+  if (isPageRef(b)) out.push({ to: String(b.page), toBlock: b.type === 'embed' && typeof b.block === 'string' && b.block ? b.block : undefined })
+  return out
+}
+
+/**
+ * Build the derived index.
+ *
+ * `sigs`, when given, receives each page's links as one string (targets and
+ * block ids, in index order) — what liveindex.ts compares a page against after
+ * a keystroke to decide whether this index still describes the document.
+ */
+export function buildIndex(doc: SpacesDoc, sigs?: Map<string, string>): SpaceIndex {
   const page = new Map<string, Page>()
   const children = new Map<string, Page[]>()
   const block = new Map<string, { block: Block; pageId: string }>()
-  const backlinks = new Map<string, Array<{ pageId: string; blockId: string }>>()
+  const backlinks = new Map<string, Backlink[]>()
+  const trashed = trashedIds(doc)
 
   for (const p of doc.pages) page.set(p.id, p)
   for (const p of doc.pages) {
-    // a parent that does not resolve shows at root, never disappears
-    pushInto(children, p.parent && page.has(p.parent) ? p.parent : '', p)
+    const binned = trashed.has(p.id)
+    // a parent that does not resolve shows at root, never disappears — and a
+    // page in the Trash shows nowhere in the tree (trash.ts)
+    if (!binned) pushInto(children, p.parent && page.has(p.parent) ? p.parent : '', p)
+    let sig = ''
     for (const b of p.blocks) {
       block.set(b.id, { block: b, pageId: p.id })
+      // A DELETED PAGE LINKS TO NOTHING. "Linked from" is how an author finds
+      // out who depends on a page; a page in the Trash depends on nothing.
+      if (binned) continue
       // WHERE A BLOCK'S LINKS LIVE. Normally in `html`. A table keeps its
       // content in `rows` and mirrors it into `html` as a readable fallback,
       // and `writeTable` is the one writer that keeps the two in step — so for
@@ -864,24 +1015,23 @@ export function buildIndex(doc: SpacesDoc): SpaceIndex {
       // the same links by construction, and scanning both would report every
       // cell link twice — which is why extending this to always scan `rows`
       // was tried during the starter work and reverted.
-      const linkSrc = b.html || (Array.isArray(b.rows) ? tableCellsText(b.rows) : '')
-      if (linkSrc) {
-        for (const m of linkSrc.matchAll(LINK_RE)) {
-          pushInto(backlinks, linkTarget(m[1], page), { pageId: p.id, blockId: b.id })
-        }
-      }
+      //
       // AN EMBED IS A REFERENCE, so it backlinks exactly as a pagelink does.
       // "Linked from" is how an author finds out who depends on a page before
       // rewriting it, and an embed is the strongest dependency in the model —
       // the page it names is not merely mentioned, it is being SHOWN
       // somewhere else. Leaving embeds out would make the one reference you
       // most need to be warned about the one the panel does not list.
-      if (isPageRef(b)) {
-        pushInto(backlinks, String(b.page), { pageId: p.id, blockId: b.id })
+      //
+      // Both live in `blockLinks`, above, in this order.
+      for (const { to, toBlock } of blockLinks(b, page)) {
+        pushInto(backlinks, to, { pageId: p.id, blockId: b.id, ...(toBlock ? { toBlock } : {}) })
+        if (sigs) sig += `${to}\u0001${toBlock ?? ''}\u0001${b.id}\u0002`
       }
     }
+    if (sigs) sigs.set(p.id, sig)
   }
-  return { page, children, block, backlinks }
+  return { page, children, block, backlinks, trashed }
 }
 
 /** A thread, with the anchor it was found at. `blockId` absent = the page. */
@@ -919,8 +1069,13 @@ export const unresolvedOn = (page: Page): number =>
   commentsOn(page).reduce((n, c) => n + (c.comment.resolved ? 0 : 1), 0)
 
 /** The page a reader lands on. */
-export const homePage =(doc: SpacesDoc): Page | undefined =>
-  (doc.home ? doc.pages.find((p) => p.id === doc.home) : undefined) ?? doc.pages[0]
+/** The page a reader lands on — never one in the Trash while another exists. */
+export const homePage = (doc: SpacesDoc): Page | undefined => {
+  const trash = trashedIds(doc)
+  const live = (p: Page | undefined) => (p && !trash.has(p.id) ? p : undefined)
+  return live(doc.home ? doc.pages.find((p) => p.id === doc.home) : undefined)
+    ?? doc.pages.find((p) => !trash.has(p.id)) ?? doc.pages[0]
+}
 
 /**
  * Would loading this src touch the network?

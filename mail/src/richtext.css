@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   The composer's body: the formatting bar and the formatted text (compose-format.ts). */
+
+.mv-rt { display: flex; flex-direction: column; min-width: 0; }
+.mv-rt-bar {
+  display: flex; align-items: center; gap: 2px; margin-top: 6px; padding: 3px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--chrome);
+}
+.mv-rt-bar { flex-wrap: wrap; }
+.mv-rt-group { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.mv-rt-group[hidden] { display: none; }
+.mv-rt-btn { min-height: 28px; width: 28px; min-width: 28px; }
+.mv-rt-btn[aria-pressed="true"] { background: var(--chrome-2); color: var(--ink); border-color: var(--line); }
+.mv-rt-letter { font: 600 14px/1 Georgia, 'Times New Roman', serif; }
+.mv-rt-b { font-weight: 800; font-family: inherit; }
+.mv-rt-i { font-style: italic; }
+.mv-rt-u { text-decoration: underline; font-family: inherit; }
+.mv-rt-mode { margin-inline-start: auto; min-height: 28px; font-size: 12.5px; }
+.mv-rt-mode[aria-pressed="true"] { background: var(--chrome-2); color: var(--ink); border-color: var(--line); }
+
+.mv-rt-body {
+  overflow-y: auto; outline: 0; color: var(--ink); overflow-wrap: anywhere; cursor: text;
+}
+.mv-rt-body p { margin: 0; }
+.mv-rt-body ul, .mv-rt-body ol { margin: 2px 0; padding-inline-start: 24px; }
+.mv-rt-body blockquote {
+  margin: 2px 0; padding-inline-start: 10px; border-inline-start: 2px solid var(--line); color: var(--ink-2);
+}
+.mv-rt-body a { color: var(--blue); text-decoration: underline; }
+.mv-linkdlg { width: min(100%, 440px); }
+.mv-linkdlg .mv-dialog-body { display: flex; flex-direction: column; gap: 8px; }
+
+@media (pointer: coarse) {
+  .mv-rt-btn { min-height: 36px; width: 36px; min-width: 36px; }
+  .mv-rt-mode { min-height: 36px; }
+}

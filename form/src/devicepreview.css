@@ -1,0 +1,133 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+
+/* bento/form — the owner's Preview at a device's size (devicepreview.ts).
+
+   The screen is a CSS container. Fill's narrow-window rules (views.css,
+   @media max-width 560px) are repeated below against the container, so a
+   390px frame on a wide window lays out like a 390px phone. Keep the two
+   blocks in step: a rule added to one belongs in the other.
+
+   The palette is redefined on the screen for the Dark toggle: the values are
+   styles.css's, character for character. */
+
+.fm-dev { display: flex; flex-direction: column; min-height: 100%; }
+.fm-dev:not([data-device="desktop"]) { height: 100%; }
+
+.fm-dev-bar {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 8px; padding: 10px 12px;
+  border-bottom: 1px solid var(--line); background: var(--chrome);
+}
+.fm-dev-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--chrome-2); }
+.fm-dev-opt, .fm-dev-dark {
+  min-height: 36px; min-width: 44px; padding: 4px 14px; border-radius: 8px;
+  color: var(--ink-2); cursor: pointer; white-space: nowrap;
+}
+.fm-dev-opt { border: 0; background: none; }
+.fm-dev-opt:hover { background: var(--hover); }
+.fm-dev-opt.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+.fm-dev-dark { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: var(--surface); }
+.fm-dev-dark:hover { background: var(--chrome-2); }
+/* the state is said by the mark and its fill, never by colour alone */
+.fm-dev-dark::before {
+  content: ''; width: 12px; height: 12px; flex: none; border-radius: 50%;
+  border: 1.5px solid currentColor; background: transparent;
+}
+.fm-dev-dark[aria-pressed="true"] { color: var(--ink); font-weight: 600; border-color: var(--ink-2); }
+.fm-dev-dark[aria-pressed="true"]::before { background: currentColor; }
+.fm-dev-opt:focus-visible, .fm-dev-dark:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+
+.fm-dev-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.fm-dev-bezel { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.fm-dev-screen {
+  container: fm-device / inline-size;
+  flex: 1; min-width: 0;
+  color: var(--ink); background: var(--chrome);
+}
+
+/* a device: a centred frame of the device's width, scrolling inside */
+.fm-dev:not([data-device="desktop"]) .fm-dev-stage {
+  align-items: center; padding: 20px 16px; overflow: auto;
+  background: var(--chrome-2);
+}
+.fm-dev:not([data-device="desktop"]) .fm-dev-bezel {
+  /* the screen is the width; the frame (12px padding, 1px border) is around it */
+  width: calc(var(--fm-dev-w, 390px) + 26px); max-width: 100%;
+  max-height: 844px;
+  padding: 12px; border-radius: 40px;
+  background: #11141a; border: 1px solid #3a414d;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.12);
+}
+.fm-dev[data-device="tablet"] .fm-dev-bezel { max-height: 1024px; border-radius: 28px; }
+.fm-dev:not([data-device="desktop"]) .fm-dev-screen {
+  width: 100%; overflow-x: hidden; overflow-y: auto; border-radius: 28px;
+  overscroll-behavior: contain;
+}
+.fm-dev[data-device="tablet"] .fm-dev-screen { border-radius: 16px; }
+
+.fm-dev-screen[data-scheme="light"] {
+  color-scheme: light;
+  --ink: #1e2a3a;
+  --ink-2: #31445c;
+  --chrome: #f5f7fa;
+  --chrome-2: #eceff4;
+  --surface: #ffffff;
+  --line: #e3e8ef;
+  --muted: #5b6472;
+  --accent: #f7a600;
+  --accent-ink: #7a5200;
+  --accent-text: #7a5200;
+  --blue: #3f6fd1;
+  --field: #ffffff;
+  --good: #1c7a45;
+  --bad: #c0392b;
+  --hover: rgb(30 42 58 / 0.06);
+}
+.fm-dev-screen[data-scheme="dark"] {
+  color-scheme: dark;
+  --ink: #e7eaf0;
+  --ink-2: #b3bcca;
+  --chrome: #1b1f26;
+  --chrome-2: #262b34;
+  --surface: #20252d;
+  --line: #333a45;
+  --muted: #8b95a4;
+  --accent: #f7a600;
+  --accent-ink: #3a2a00;
+  --accent-text: #f0b74e;
+  --blue: #7aa5f5;
+  --field: #12151a;
+  --good: #5fb87a;
+  --bad: #e06c5c;
+  --hover: rgb(231 234 240 / 0.07);
+}
+
+/* ————— fill's narrow rules, against the screen (mirror of views.css) ————— */
+@container fm-device (max-width: 560px) {
+  .fm-fill-col { padding-top: 12px; padding-inline: 10px; }
+  .fm-fill-head, .fm-fill-done { padding: 16px; }
+  .fm-fill-q, .fm-fill-form[data-view="one"] .fm-fill-q { padding: 16px 14px; }
+  .fm-fill-q.fm-fill-bad { padding-inline-start: 10px; }
+  .fm-fill-title { font-size: 22px; }
+  .fm-fill-nav .fm-btn { flex: 1 1 auto; }
+  .fm-fill-rank-name { flex-basis: calc(100% - 3em); }
+  .fm-fill .fm-fill-rank-btn { flex: 1 1 0; }
+}
+
+/* the preview's own controls are touched with a finger on a phone */
+@media (max-width: 560px), (pointer: coarse) {
+  .fm-dev-opt, .fm-dev-dark { min-height: 44px; }
+}
+@media (max-width: 560px) {
+  .fm-dev-bar { padding: 8px 10px; }
+  .fm-dev-opt { padding-inline: 10px; }
+  .fm-dev:not([data-device="desktop"]) .fm-dev-stage { padding: 10px 8px; }
+  .fm-dev:not([data-device="desktop"]) .fm-dev-bezel { padding: 6px; border-radius: 24px; }
+  .fm-dev:not([data-device="desktop"]) .fm-dev-screen { border-radius: 18px; }
+}
+
+@media (forced-colors: active) {
+  .fm-dev-opt.on { outline: 2px solid Highlight; outline-offset: -2px; }
+  .fm-dev:not([data-device="desktop"]) .fm-dev-bezel { border: 2px solid CanvasText; }
+}

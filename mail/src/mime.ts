@@ -44,6 +44,9 @@ export interface Summary {
 }
 export interface Outgoing {
   from: Address; to: Address[]; cc?: Address[]; subject: string; text: string
+  /** a formatted message's HTML (from richtext.ts, already allowlisted): sent
+   *  beside `text` as multipart/alternative, plain text first */
+  html?: string
   date?: number; messageId?: string; inReplyTo?: string; references?: string[]
   calendar?: { method: string; text: string }
   attachments?: Array<{ filename: string; type: string; bytes: Uint8Array }>
@@ -585,7 +588,7 @@ interface Node {
   kids: Node[] | null
 }
 
-interface Ctx { raw: string; nodes: number; lite: boolean }
+interface Ctx { raw: string; nodes: number; lite: boolean; deep?: number }
 
 function stripAngles(s: string): string {
   const t = s.trim();
@@ -598,6 +601,7 @@ function stripAngles(s: string): string {
 function buildNode(ctx: Ctx, list: Array<[string, string]>, bs: number, be: number, depth: number): Node {
   const raw = ctx.raw;
   ctx.nodes++;
+  if (ctx.deep !== undefined && depth > ctx.deep) ctx.deep = depth;
   const ct = parseParams(headerGet(list, 'content-type'));
   let type = ct.value;
   if (type.indexOf('/') <= 0 || /[\s"<>]/.test(type)) type = 'text/plain';
@@ -1017,6 +1021,101 @@ export function summarize(raw: string): Summary {
   };
 }
 
+/** The people a message names, read from its header block alone: no body is
+ *  walked, so an index over every stored message stays cheap. Never throws. */
+export function headerPeople(raw: string): { from: Address[]; to: Address[]; cc: Address[]; bcc: Address[] } {
+  try {
+    const s = typeof raw === 'string' ? raw : '';
+    const list = parseHeaderBlock(s, 0, s.length, true).list;
+    return {
+      from: parseAddressList(headerAll(list, 'from')),
+      to: parseAddressList(headerAll(list, 'to')),
+      cc: parseAddressList(headerAll(list, 'cc')),
+      bcc: parseAddressList(headerAll(list, 'bcc')),
+    };
+  } catch {
+    return { from: [], to: [], cc: [], bcc: [] };
+  }
+}
+
+// ───────────────────────────── import caps ───────────────────────────────────
+
+/**
+ * What an import takes in one message, at most. The parser above survives
+ * anything (it degrades, never throws, never goes quadratic), but a message
+ * past these is not mail anyone wrote: it is left out of an import, counted,
+ * and said, rather than stored for every later open to pay for. Stored
+ * sources are never cut short, so it is skipped whole, never truncated.
+ */
+export interface ImportCaps { message: number; headers: number; headerLine: number; headerBytes: number; depth: number; parts: number }
+
+export const IMPORT_CAPS: Readonly<ImportCaps> = {
+  /** a source, in bytes */
+  message: 50 * 2 ** 20,
+  /** header fields in the message's own header block */
+  headers: 1000,
+  /** one header field, unfolded, in bytes */
+  headerLine: 2 ** 20,
+  /** the whole header block, in bytes */
+  headerBytes: 2 * 2 ** 20,
+  /** multipart nesting (the top is depth 0) */
+  depth: 20,
+  /** MIME entities, the top one included */
+  parts: 1000,
+};
+
+export type ScreenReason = '' | 'size' | 'headers' | 'header-line' | 'header-bytes' | 'depth' | 'parts';
+
+/**
+ * Whether an import takes `raw`: '' when it does, else the first cap it is
+ * over. Linear in the source: one pass over the header block, then the MIME
+ * tree's boundaries without decoding any part.
+ */
+export function screenMessage(raw: string, caps: Readonly<ImportCaps> = IMPORT_CAPS): ScreenReason {
+  if (typeof raw !== 'string' || raw.length > caps.message) return 'size';
+  // the header block, as parseHeaderBlock reads it
+  let pos = 0;
+  const n = raw.length;
+  for (;;) {
+    if (pos < n && raw.charCodeAt(pos) === 10) pos++;
+    else if (pos + 1 < n && raw.charCodeAt(pos) === 13 && raw.charCodeAt(pos + 1) === 10) pos += 2;
+    else break;
+  }
+  if (raw.startsWith('From ', pos)) { const e = raw.indexOf('\n', pos); pos = e < 0 ? n : e + 1; }
+  const first = pos;
+  let fields = 0, field = 0;
+  while (pos < n) {
+    let eol = raw.indexOf('\n', pos);
+    if (eol < 0) eol = n;
+    let le = eol;
+    if (le > pos && raw.charCodeAt(le - 1) === 13) le--;
+    if (le === pos) break;
+    const c = raw.charCodeAt(pos);
+    if (c === 32 || c === 9) {
+      if (!fields) break;
+      field += le - pos;
+    } else {
+      const colon = raw.indexOf(':', pos);
+      if (colon < 0 || colon >= le || !validName(raw, pos, colon)) break;
+      if (++fields > caps.headers) return 'headers';
+      field = le - pos;
+    }
+    if (field > caps.headerLine) return 'header-line';
+    if (eol + 1 - first > caps.headerBytes) return 'header-bytes';
+    pos = eol + 1;
+  }
+  try {
+    const ctx: Ctx = { raw, nodes: 0, lite: true, deep: 0 };
+    const hb = parseHeaderBlock(raw, 0, n, true);
+    buildNode(ctx, hb.list, hb.body, n, 0);
+    if ((ctx.deep ?? 0) > caps.depth) return 'depth';
+    if (ctx.nodes > caps.parts) return 'parts';
+  } catch {
+    return 'parts';
+  }
+  return '';
+}
+
 // ───────────────────────────── mbox ──────────────────────────────────────────
 
 export function looksLikeMbox(raw: string): boolean {
@@ -1310,11 +1409,13 @@ export function buildMessage(m: Outgoing): string {
   head.push('MIME-Version: 1.0');
 
   let root = textPart('text/plain; charset=utf-8', m.text);
+  const html = typeof m.html === 'string' && m.html ? textPart('text/html; charset=utf-8', m.html) : null;
+  if (html && !m.calendar) root = multipart('alternative', [root, html]);
   if (m.calendar) {
     let method = '';
     for (const ch of String(m.calendar.method ?? '').toUpperCase()) if (/[A-Z0-9-]/.test(ch)) method += ch;
     const type = 'text/calendar; ' + (method ? 'method=' + method + '; ' : '') + 'charset=utf-8';
-    root = multipart('alternative', [root, textPart(type, m.calendar.text)]);
+    root = multipart('alternative', html ? [root, html, textPart(type, m.calendar.text)] : [root, textPart(type, m.calendar.text)]);
   }
   if (m.attachments && m.attachments.length) {
     const parts: Built[] = [root];
@@ -1342,4 +1443,36 @@ export function buildMessage(m: Outgoing): string {
     root = multipart('mixed', parts);
   }
   return head.join(CRLF) + CRLF + root.head.join(CRLF) + CRLF + CRLF + root.body + CRLF;
+}
+
+// ───────────────────────────── for search ────────────────────────────────────
+
+/** The header facts search reads that a stored summary does not keep: Cc, Bcc
+ *  and List-Id. The top header block only, never the body. Never throws. */
+export function searchHeads(raw: string): { cc: Address[]; bcc: Address[]; listId: string } {
+  try {
+    const s = typeof raw === 'string' ? raw : '';
+    const list = parseHeaderBlock(s, 0, s.length, true).list;
+    return {
+      cc: parseAddressList(headerAll(list, 'cc')),
+      bcc: parseAddressList(headerAll(list, 'bcc')),
+      listId: tidy(decodeWords(decode8(headerGet(list, 'list-id')))),
+    };
+  } catch {
+    return { cc: [], bcc: [], listId: '' };
+  }
+}
+
+/** The file names of a message's attachments (what `att` in a summary
+ *  counts), from the MIME tree in the summary mode that leaves their bytes
+ *  undecoded. */
+export function attachmentNames(raw: string): string[] {
+  try {
+    const p = parseInternal(typeof raw === 'string' ? raw : '', true);
+    const out: string[] = [];
+    for (const part of p.attachments) if (part.filename) out.push(part.filename);
+    return out;
+  } catch {
+    return [];
+  }
 }

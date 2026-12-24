@@ -476,6 +476,63 @@ option { background: var(--field); color: var(--ink); }
 .sp-crumb a { color: var(--muted); text-decoration: none; }
 .sp-crumb a:hover { color: var(--ink); text-decoration: underline; }
 
+/* ————— two pages side by side (split.ts) —————
+   The window's own .sp-main and a second one, each under a slim header, with a
+   divider between. Both are full page columns: the same padding variables,
+   the same reading ground, the same design attributes (designs.css), so a page
+   looks the same in either pane as it does alone. The ratio is the first
+   pane's share, written by split.ts after clamping both panes to their minimum. */
+.sp-panes { --sp-panes-r: .5; position: relative; display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
+.sp-pane { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+.sp-pane[data-pane='0'] { flex: 0 0 calc((100% - 6px) * var(--sp-panes-r)); }
+.sp-pane[data-pane='1'] { flex: 1 1 0; }
+.sp-pane > .sp-main { flex: 1 1 auto; min-height: 0; }
+.sp-pane > .sp-main:focus { outline: none; }
+/* Room for the block gutter inside a pane: it hangs 52px off the text column,
+   and a pane's own scroller would otherwise clip it. */
+@media (min-width: 821px) { .sp-pane > .sp-main { --sp-pad-x: 58px; } }
+.sp-panehead {
+  display: flex; align-items: center; gap: 7px; flex: 0 0 auto;
+  height: 34px; padding: 0 6px 0 14px; box-sizing: border-box;
+  border-bottom: 1px solid var(--line); background: var(--bg);
+  color: var(--muted); font-size: 12.5px; cursor: default; user-select: none;
+}
+/* THE PANE YOU ARE IN: the page list's "here" weight, and a hairline in the
+   selection blue along the header's foot — slides marks the slide in view
+   the same way, an edge rather than a fill. */
+.sp-pane-on > .sp-panehead { color: var(--ink); box-shadow: inset 0 -2px 0 var(--blue); }
+.sp-pane-ico { flex: 0 0 auto; display: inline-flex; width: 16px; justify-content: center; font-size: 13px; }
+.sp-pane-ico svg { width: 14px; height: 14px; }
+.sp-pane-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.sp-pane-acts { display: flex; gap: 1px; flex: 0 0 auto; }
+.sp-panehead .sp-btn { height: 26px; min-width: 26px; padding: 0 5px; justify-content: center; color: var(--muted); }
+.sp-panehead .sp-btn:hover { color: var(--ink); }
+.sp-pane-back { display: none; gap: 2px; font-weight: 600; }
+/* the divider: a hairline with a 6px grip, blue while it is in your hand */
+.sp-panes-rz {
+  flex: 0 0 6px; cursor: col-resize; touch-action: none; position: relative; z-index: 2;
+  background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
+}
+.sp-panes-rz:hover, .sp-panes-dragging > .sp-panes-rz { background: var(--bkp-resizer-hover, var(--line)); }
+.sp-panes-rz:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+/* A PEEK: too narrow for two columns (a phone, or both side panels open on a
+   laptop), so the second page covers the first with its way back on top. */
+.sp-panes-peek > .sp-panes-rz { display: none; }
+.sp-panes-peek > .sp-pane[data-pane='0'] { flex: 1 1 auto; }
+.sp-panes-peek > .sp-pane[data-pane='0'] > .sp-panehead { display: none; }
+.sp-panes-peek > .sp-pane[data-pane='1'] {
+  position: absolute; inset: 0; z-index: 20;
+  box-shadow: 0 0 40px rgb(var(--shade) / .18);
+}
+.sp-panes-peek .sp-pane-back { display: inline-flex; align-items: center; }
+.sp-panes-peek .sp-pane-close { display: none; }
+.sp-panes-peek .sp-pane-on > .sp-panehead { box-shadow: none; }
+@media (max-width: 820px) { .sp-panehead { height: var(--tap, 40px); } }
+@media print {
+  .sp-panehead, .sp-panes-rz, .sp-panes > .sp-pane:not(.sp-pane-on) { display: none !important; }
+  .sp-panes, .sp-pane { display: block !important; position: static !important; }
+}
+
 /* every block is a row with a hover gutter on its start edge */
 .sp-b { position: relative; margin: 1px 0; padding: 3px 0; line-height: 1.65; }
 .sp-gutter {
@@ -778,6 +835,62 @@ button.sp-callout-chip:hover { text-decoration: underline; text-underline-offset
 .sp-b-code code { font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
 .sp-b-code code:focus { outline: none; }
 
+/* ————— maths (maths.ts) —————
+   A formula is drawn by the browser's MathML with the browser's own `math`
+   font family, exactly as slides draws it — naming a maths font fixes nothing
+   (slides/src/styles.css says why, and has reverted it three times).
+
+   THE EQUATION BLOCK is its formula, centred, on every surface; in the editor
+   its TeX source sits under it in a code well, SHOWN ONLY WHILE THE BLOCK HAS
+   FOCUS. The source is collapsed, never `display:none`, so it stays
+   focusable: an arrow key or a click lands in it and `:focus-within` opens
+   it. No state, so nothing to get out of step. */
+.sp-b-math { position: relative; margin: 6px 0; }
+.sp-math-view {
+  text-align: center; padding: 10px 12px; overflow-x: auto; overflow-y: hidden;
+  border-radius: var(--radius); font-size: 1.1em;
+}
+.sp-math-view math { margin: 0; }
+.sp-math-edit .sp-math-src:focus { outline: none; }
+.sp-app:not(.sp-reading) .sp-b-math .sp-math-view { cursor: text; transition: background .12s; }
+.sp-app:not(.sp-reading) .sp-b-math:hover .sp-math-view,
+.sp-b-math:focus-within .sp-math-view { background: var(--chrome); }
+.sp-math-none { color: var(--ph); font-size: 14px; font-style: italic; }
+/* a formula the engine refused: the source, as typed, never a blank */
+.sp-math-bad { text-align: start; }
+.sp-math-bad pre { margin: 0; white-space: pre-wrap; }
+.sp-math-bad code { font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+.sp-math-edit {
+  margin-top: 6px; padding: 10px 14px 8px;
+  background: var(--chrome); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.sp-b-math:focus-within .sp-math-edit { border-color: var(--edge); }
+.sp-b-math:not(:focus-within) > .sp-math-edit {
+  position: absolute; inset-inline-start: 0; top: 0; width: 1px; height: 1px; margin: 0; padding: 0;
+  overflow: hidden; clip-path: inset(50%); opacity: 0; pointer-events: none; border: 0;
+}
+.sp-math-src {
+  display: block; min-height: 1.6em;
+  font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.sp-math-src[data-empty]::before { content: attr(data-ph); color: var(--ph); pointer-events: none; }
+.sp-math-foot {
+  display: flex; gap: 12px; justify-content: space-between; align-items: baseline;
+  margin-top: 6px; font-size: 11px; color: var(--muted);
+}
+.sp-math-hint { color: var(--tone-caution); }
+.sp-math-keys { margin-inline-start: auto; white-space: nowrap; }
+
+/* AN INLINE FORMULA. In an editable block it is a chip whose light text is its
+   source and whose drawing is in a shadow root (maths.ts): a click unfolds it
+   back into text. `$$…$$` in a line is display maths, on its own line. */
+.sp-imath { white-space: nowrap; }
+/* no padding: a chip sits in the line exactly where its formula would, so
+   "mc², done" keeps its comma close; the hover tint reaches out by a shadow */
+.sp-imath[contenteditable='false'] { cursor: pointer; border-radius: 3px; }
+.sp-imath[contenteditable='false']:hover { background: var(--chrome-2); box-shadow: 0 0 0 2px var(--chrome-2); }
+.sp-imath-d { display: block; text-align: center; white-space: normal; margin: 6px 0; overflow-x: auto; }
+
 /* ————— syntax colours —————
    Six roles. `--code-*` are defined per theme at the top of this file; the
    other two reuse the suite's palette — comments are --muted and numbers are
@@ -806,6 +919,74 @@ button.sp-callout-chip:hover { text-decoration: underline; text-underline-offset
 .sp-b-code:hover .sp-langchip, .sp-langchip:focus { opacity: 1; }
 .sp-langpop { width: 190px; }
 
+/* ————— the diagram block (diagram/, diagramedit.ts) ————————————————————————
+   A Mermaid flowchart drawn as an inline <svg>. Its palette is DECLARED HERE,
+   on the block, from the reading surface's own tokens — so it resolves against
+   whatever --ink and --bg are where the block sits: the reader's light or dark
+   theme, or a design's re-pointed surface. Every colour the svg uses is one of
+   these through var(), with mermaid.ts's light value as the fallback the
+   file-manager still draws (no stylesheet there). An author's own colour
+   (`style A fill:#…`) is applied as given, in both themes. */
+.sp-b-diagram {
+  position: relative; margin: 6px 0;
+  --sp-dg-fill: color-mix(in srgb, var(--ink) 5%, var(--bg));
+  --sp-dg-stroke: color-mix(in srgb, var(--ink) 55%, var(--bg));
+  --sp-dg-ink: var(--ink);
+  --sp-dg-edge: color-mix(in srgb, var(--ink) 62%, var(--bg));
+  --sp-dg-group: color-mix(in srgb, var(--ink) 3%, transparent);
+  --sp-dg-group-line: var(--edge);
+}
+.sp-dg-body { border-radius: var(--radius); outline-offset: 2px; }
+.sp-dg-fig { margin: 0; padding: 10px 0; display: flex; justify-content: center; }
+/* crisp at 1:1, scaled DOWN with the column and never up (the width attribute
+   is the drawing's own size; the viewBox keeps the aspect) */
+.sp-dg-svg { display: block; max-width: 100%; height: auto; overflow: visible; }
+.sp-dg-label { font-family: inherit; }
+.sp-dg-note { margin: 4px 0 6px; font-size: 13px; color: var(--muted); }
+.sp-dg-source {
+  margin: 0; padding: 12px 14px; overflow-x: auto;
+  background: var(--chrome); border: 1px solid var(--line); border-radius: var(--radius);
+  font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap;
+}
+.sp-dg-empty {
+  margin: 0; padding: 22px 14px; text-align: center; font-size: 13px; color: var(--muted);
+  border: 1px dashed var(--edge); border-radius: var(--radius);
+}
+/* the drawing is the way in: a hairline on hover, slides' hover fill under it */
+.sp-dg-body[role='button'] { cursor: pointer; transition: background .12s, box-shadow .12s; }
+.sp-dg-body[role='button']:hover { background: var(--chrome); box-shadow: 0 0 0 1px var(--line); }
+/* EDITING: one card holding the source and the drawing, as a code block's well */
+.sp-b-diagram.sp-dg-editing {
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg);
+  box-shadow: 0 2px 10px rgb(var(--shade) / .08);
+}
+.sp-dg-editing .sp-dg-body[role='button']:hover { background: transparent; box-shadow: none; }
+/* inside the card the textarea IS the source: the read-only copy of it under
+   a note, and the "click to write it" prompt, would only repeat it */
+.sp-dg-editing .sp-dg-source, .sp-dg-editing .sp-dg-empty { display: none; }
+.sp-dg-editing .sp-dg-note { margin: 0; padding: 10px 12px; }
+.sp-dg-src::placeholder { color: var(--muted); opacity: .7; }
+.sp-dg-edit {
+  background: var(--chrome); border-bottom: 1px solid var(--line);
+  border-radius: var(--radius) var(--radius) 0 0; padding: 6px 10px 8px;
+}
+.sp-dg-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.sp-dg-tag { font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--muted); }
+.sp-dg-done { margin-inline-start: auto; font-size: 12px; padding: 2px 9px; }
+/* the source is a FIELD (the suite's field look, above), sized as code */
+.sp-dg-src {
+  display: block; width: 100%; min-height: 84px; resize: none; overflow: hidden;
+  font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre; overflow-wrap: normal; overflow-x: auto; tab-size: 2;
+}
+.sp-dg-status { min-height: 0; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.sp-dg-status:not(:empty) { margin-top: 6px; }
+.sp-dg-status.sp-dg-bad { color: var(--c-red); }
+.sp-dg-issue code { font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-2); }
+.sp-dg-more { text-decoration: underline dotted; cursor: help; }
+/* the last drawing that worked, while the source has an error in it */
+.sp-dg-stale { opacity: .45; transition: opacity .15s; }
+
 .sp-twist {
   flex: 0 0 auto; border: 0; background: transparent; color: var(--muted);
   cursor: pointer; padding: 3px 0 0; line-height: 1;
@@ -814,6 +995,68 @@ button.sp-callout-chip:hover { text-decoration: underline; text-underline-offset
 .sp-twist svg { display: block; }
 .sp-twist[aria-expanded='true'] { transform: rotate(90deg); }
 .sp-toggle-body { flex: 1 0 100%; padding-inline-start: 22px; }
+
+/* A TOGGLE HEADING (render.ts): the toggle's twist in front of the heading's
+   words, at the heading's own size, and the body AFTER the heading — a
+   heading holds phrasing content only — indented to where the words start.
+   The words take the rest of the line, so anything a design hangs after the
+   heading (the h2 bar, a calc answer) wraps under it rather than beside it. */
+.sp-b-th { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .3em; }
+.sp-b-th > .sp-twist {
+  flex: 0 0 .9em; padding: 0; font: inherit; font-size: .8em; line-height: inherit;
+  text-align: center;
+}
+.sp-b-th > .sp-twist:hover { color: var(--ink-2); }
+.sp-b-th > .sp-text { flex: 1 1 calc(100% - 1.1em); min-width: 0; }
+.sp-th-body { padding-inline-start: 26px; }
+/* a toggle heading CARD on a canvas holds its body (render.ts): a full line
+   under the words, in body type rather than the heading's */
+.sp-b-th > .sp-th-body {
+  flex: 1 0 100%; padding-inline-start: 0; font-weight: 400; font-style: normal;
+  letter-spacing: normal; text-transform: none; color: var(--ink);
+}
+.sp-b-h1.sp-b-th > .sp-th-body { font-size: calc(1em / 1.56); }
+.sp-b-h2.sp-b-th > .sp-th-body { font-size: calc(1em / 1.25); }
+.sp-b-h3.sp-b-th > .sp-th-body { font-size: calc(1em / 1.03); }
+
+/* A SECTION FOLD (foldui.ts) — this reader's, never the document's. The
+   chevron sits in the start margin just before the heading's words, where
+   Obsidian puts it, hover-revealed like the gutter and always shown while the
+   section is folded. It is absolutely placed and spans the heading's padding
+   box with the padding inherited, so it lines up with the first line in
+   every design, whatever a design does to a heading's spacing. */
+.sp-fold {
+  position: absolute; inset-inline-start: -26px; top: 0; padding: 0; padding-top: inherit;
+  width: 24px; border: 0; background: transparent; color: var(--ghost); cursor: pointer;
+  font: inherit; line-height: inherit; opacity: 0; transition: opacity .12s;
+}
+.sp-fold svg { display: block; height: 1.65em; height: 1lh; width: 16px; margin: 0 auto; transition: transform .14s; }
+.sp-fold:hover { color: var(--ink-2); }
+.sp-b:hover > .sp-fold, .sp-fold:focus-visible, .sp-sec-shut > .sp-fold { opacity: 1; }
+.sp-fold[aria-expanded='false'] svg { transform: rotate(-90deg); }
+[dir='rtl'] .sp-fold[aria-expanded='false'] svg { transform: rotate(90deg); }
+/* the editor's gutter steps aside for it on a heading that has one */
+@media (min-width: 821px) {
+  .sp-b.sp-foldable > .sp-gutter { inset-inline-start: -78px; }
+  /* in a callout the margin is the callout's own padding and border: the
+     chevron goes outside the box, beside the grip, never across the border */
+  .sp-callout-body > .sp-b.sp-foldable > .sp-gutter { inset-inline-start: -96px; }
+  .sp-callout-body > .sp-b > .sp-fold { inset-inline-start: -44px; }
+}
+@media (hover: none) { .sp-fold { opacity: .7; } }
+/* screen only: on paper a folded section prints (and keeps its own layout —
+   a print `display: revert` here would undo every author display, the to-do's
+   flex row among them) */
+@media screen { .sp-fold-away { display: none !important; } }
+/* what a folded section holds, said under its heading — and the way to open it
+   where there is no hover to find the chevron with */
+.sp-fold-more {
+  display: inline-flex; align-items: center; gap: 4px; margin: 0 0 4px; padding: 1px 8px;
+  border: 1px solid var(--line); border-radius: 999px; background: transparent;
+  font: inherit; font-size: 12px; line-height: 18px; color: var(--muted); cursor: pointer;
+}
+.sp-fold-more::before { content: '…'; letter-spacing: 1px; }
+.sp-fold-more:hover { color: var(--ink-2); background: var(--chrome-2); }
 
 .sp-b-image figure { margin: 12px 0; }
 /* AN IMAGE ON A DARK GROUND. A photograph is fine; a screenshot, a diagram
@@ -1257,6 +1500,10 @@ a.sp-embed-src:hover { color: var(--ink); text-decoration: underline; }
      coming out of the prose. */
   .sp-gutter .sp-ghost { width: 34px; height: 32px; }
   .sp-gutter .sp-ghost svg { width: 17px; height: 17px; }
+  /* the margin holds ONE control and it is the grip; a section folds from the
+     grip's menu here and opens from its "{n} more" line. In the reading view
+     the grip is gone, so the chevron has the margin. */
+  .sp-app:not(.sp-reading) .sp-fold { display: none; }
   .sp-title { font-size: 27px; }
 }
 
@@ -1280,9 +1527,13 @@ a.sp-embed-src:hover { color: var(--ink); text-decoration: underline; }
   .sp-bar, .bkp, .sp-side, .sp-insp, .sp-banner, .sp-gutter, .sp-scrim, .sp-langchip { display: none !important; }
   .sp-tb-tools, .sp-tb-grip { display: none !important; }
   .sp-main { overflow: visible; --sp-pad-x: 0px; --sp-pad-y: 0px; padding: 0; background: #fff; }
-  .sp-toggle-body[hidden] { display: block !important; }  /* toggles print OPEN */
+  .sp-toggle-body[hidden], .sp-th-body[hidden] { display: block !important; }  /* toggles print OPEN */
+  /* …and so does a section this reader folded on screen (its hiding rule is
+     @media screen): paper has no chevron */
+  .sp-fold, .sp-fold-more { display: none !important; }
   .sp-b-h1, .sp-b-h2, .sp-b-h3, .sp-title { break-after: avoid; }
-  .sp-b-code, .sp-b-image figure, .sp-b-quote { break-inside: avoid; }
+  .sp-b-code, .sp-b-math, .sp-b-image figure, .sp-b-quote, .sp-dg-fig { break-inside: avoid; }
+  .sp-dg-edit { display: none !important; }
   /* A TABLE ON PAPER. The scroller is a screen affordance and would CLIP on
      paper (an overflow box prints what fits and drops the rest), so it is
      unwound; the header tint goes the way the callout's does, because browsers
@@ -1577,6 +1828,43 @@ a.sp-embed-src:hover { color: var(--ink); text-decoration: underline; }
 }
 .sp-dropzone.sp-drop { border-color: var(--blue); color: var(--blue); }
 
+/* The import report (importui.ts renderImportReport): slides' dialog — four
+   numbers first, the lists that need a look folded under captions, the notes
+   in the dialog's muted voice, one primary at the end. Names in the lists are
+   other people's file names, so they wrap anywhere rather than widen the card. */
+.sp-imp-lead { margin: 0 4px 12px; font-size: 13.5px; color: var(--ink-2); }
+.sp-imp-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 4px 10px; }
+.sp-imp-stat {
+  display: flex; flex-direction: column; gap: 1px; min-width: 0;
+  padding: 9px 12px 10px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--chrome);
+}
+.sp-imp-stat strong { font-size: 20px; font-weight: 650; letter-spacing: -0.01em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.sp-imp-stat span { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-imp-stat.sp-imp-warn { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 9%, var(--bg)); }
+.sp-imp-stat.sp-imp-warn strong { color: var(--accent-ink); }
+.sp-imp-notes .sp-note { margin: 3px 4px; }
+.sp-imp-list { margin: 10px 4px 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.sp-imp-sum {
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  font-size: 12.5px; font-weight: 600; color: var(--ink); cursor: pointer; list-style: none;
+}
+.sp-imp-sum::-webkit-details-marker { display: none; }
+.sp-imp-sum::before { content: '▸'; color: var(--muted); font-size: 11px; }
+.sp-imp-list[open] .sp-imp-sum::before { content: '▾'; }
+.sp-imp-count {
+  margin-inline-start: auto; font-size: 11px; font-weight: 600; color: var(--muted);
+  background: var(--chrome-2); border-radius: 999px; padding: 1px 8px; font-variant-numeric: tabular-nums;
+}
+.sp-imp-list ul { list-style: none; margin: 0; padding: 0 12px 6px; max-height: 180px; overflow: auto; }
+.sp-imp-list li { display: flex; flex-direction: column; gap: 1px; padding: 5px 0; border-top: 1px solid var(--line); }
+.sp-imp-name { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-2); overflow-wrap: anywhere; }
+.sp-imp-why { font-size: 11.5px; color: var(--muted); }
+.sp-imp-more { color: var(--muted); font-size: 11.5px; font-style: italic; }
+.sp-imp-list > .sp-note { margin: 0 12px 8px; }
+.sp-imp-undo { margin-top: 12px; }
+@media (max-width: 520px) { .sp-imp-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 /* ————— page rows: the options button ————— */
 .sp-treelink { position: relative; padding-inline-end: 26px; }
 .sp-rowmore {
@@ -1588,6 +1876,41 @@ a.sp-embed-src:hover { color: var(--ink); text-decoration: underline; }
 .sp-treelink:hover .sp-rowmore, .sp-rowmore:focus { opacity: 1; }
 .sp-rowmore:hover { background: var(--chrome-2); color: var(--ink); }
 .sp-rowmore svg { width: 14px; height: 14px; }
+
+/* ————— the page tree as a tree (ctxmenu.ts) —————
+   One tab stop with a roving focus; the ring is slides' list ring — inset, so
+   the sidebar's scroller cannot clip it, in the field's accent ink. */
+.sp-treelink:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
+/* THE TWISTY sits over the page icon: shown on hover and on keyboard focus of
+   a row that owns pages, and always on a folded one, so a folded branch never
+   passes for a leaf. Below 700px there is no hover, so the folded state is the
+   only one it shows there — still reachable from the context menu's sheet. */
+.sp-tree-ico { position: relative; }
+.sp-tree-tw {
+  position: absolute; inset: -2px; display: none; align-items: center; justify-content: center;
+  border-radius: 4px; color: var(--muted); cursor: pointer;
+}
+.sp-tree-tw svg { width: 13px; height: 13px; transition: transform .12s ease; transform: rotate(90deg); }
+.sp-treelink.sp-haskids:hover .sp-tree-tw,
+.sp-treelink.sp-haskids:focus-visible .sp-tree-tw,
+.sp-treelink.sp-folded .sp-tree-tw { display: flex; }
+.sp-treelink.sp-folded .sp-tree-tw svg { transform: none; }
+.sp-tree-tw:hover { background: var(--chrome-2); color: var(--ink); }
+/* the icon steps aside while the twisty shows: an svg is hidden, an emoji
+   (a bare text node no selector reaches) is sized away */
+.sp-treelink.sp-haskids:hover .sp-tree-ico,
+.sp-treelink.sp-haskids:focus-visible .sp-tree-ico,
+.sp-treelink.sp-folded .sp-tree-ico { font-size: 0; }
+.sp-treelink.sp-haskids:hover .sp-tree-ico > svg,
+.sp-treelink.sp-haskids:focus-visible .sp-tree-ico > svg,
+.sp-treelink.sp-folded .sp-tree-ico > svg { visibility: hidden; }
+[dir='rtl'] .sp-treelink.sp-folded .sp-tree-tw svg { transform: scaleX(-1); }
+.sp-tree-rename { flex: 1 1 auto; min-width: 0; height: 22px; margin: -2px 0; padding: 0 6px; font: inherit; }
+/* the colour rows of the right-click menu: the format bar's swatch, row-sized */
+.bkm-ico .sp-ctx-sw {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; font-size: 11px; border-radius: 4px; cursor: inherit;
+}
 
 /* ————— archived ————— */
 .sp-archived { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
@@ -1635,6 +1958,7 @@ a.sp-embed-src:hover { color: var(--ink); text-decoration: underline; }
 .sp-app.sp-reading .sp-newsplit,
 .sp-app.sp-reading .sp-rowmore,
 .sp-app.sp-reading .sp-gutter,
+.sp-app.sp-reading .sp-findrep,
 .sp-app.sp-reading .sp-pageicon { display: none !important; }
 
 /* A SEALED READING COPY (`doc.readonly`) has no editing to go back to, so the
@@ -2164,6 +2488,15 @@ body.sp-col-resizing { cursor: col-resize; user-select: none; }
   border-bottom: 1px solid var(--line);
 }
 .sp-props .sp-b { margin: 0; }
+/* THE STRIP'S GUTTERS DO NOT CATCH CLICKS UNTIL THEIR OWN FIELD IS HOVERED.
+   Each field is a block with the usual gutter 52px before its start, and in a
+   ROW that is on top of the END of the field before it — invisibly (opacity
+   0), but it still took the click. Measured: a checkbox at the end of one field
+   was entirely under the next field's "Add a block below" button, so ticking
+   it inserted a paragraph instead. Revealed by hover, the gutter works as
+   everywhere else. */
+.sp-props > .sp-b > .sp-gutter { pointer-events: none; }
+.sp-props > .sp-b:hover > .sp-gutter, .sp-props > .sp-b > .sp-gutter:focus-within { pointer-events: auto; }
 .sp-prop { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; }
 .sp-prop-key { color: var(--muted); }
 .sp-prop-val {
@@ -2183,6 +2516,9 @@ button.sp-prop-val:hover { background: var(--surface); border-color: var(--edge)
 .sp-view-btn { font-size: 12.5px; padding: 4px 9px; }
 .sp-view-btn:first-of-type { margin-inline-start: auto; }
 .sp-view-btn.sp-on { background: var(--chrome-2); border-color: var(--edge); color: var(--ink); }
+/* a view of a type's "New Book" (collections): the app's plus before the words */
+.sp-view-btn[data-view-new-type] { display: inline-flex; align-items: center; gap: 4px; }
+.sp-view-newico svg { width: 13px; height: 13px; }
 /* a field's name above its values, in the filter picker */
 .sp-fgroup { display: block; padding: 9px 9px 3px; font-size: 12px; color: var(--muted); }
 .sp-view-title { font-weight: 650; font-size: 15px; }
@@ -2315,8 +2651,225 @@ button.sp-issue-set:hover { background: var(--chrome-2); border-color: var(--edg
 /* a select's value, the same chip the header strip and the board cards use */
 .sp-prop-chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 
+/* ————— a box, and an address that opens (fieldui.ts) —————
+   The box is the platform's own checkbox in the ink the to-do block uses, so
+   a ticked field and a ticked to-do read as one thing. An address is a link in
+   the page's link style; where there is an editor the value stays the button
+   that edits it and a small mark beside it opens the address. */
+.sp-fcheck {
+  width: 15px; height: 15px; margin: 0; flex: 0 0 auto;
+  accent-color: var(--ink); cursor: pointer;
+}
+.sp-fcheck.sp-fcheck-ro { cursor: default; }
+.sp-fcheck:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* the header strip's box sits where the value chip would, on its midline */
+.sp-prop-check { margin-inline: 2px; }
+/* a table's box, centred on the row's text like the em dash it replaces */
+.sp-view-check { vertical-align: -2px; }
+/* a card's box lifts above the stretched title link, like the status button */
+.sp-issue-check { position: relative; z-index: 1; gap: 6px; padding: 2px 7px 2px 5px; }
+/* `-live`, never the bare `.sp-live`: that is the collaboration button's class,
+   and it gave every card's box the bar button's 30px height, 13px type and
+   transparent ground, and would hide it in a sealed copy */
+.sp-issue-check.sp-fcheck-live { cursor: pointer; }
+.sp-issue-check.sp-fcheck-live:hover { background: var(--chrome-2); color: var(--ink); }
+.sp-issue-check .sp-fcheck { width: 13px; height: 13px; }
+.sp-page a.sp-prop-link, .sp-prop-link { cursor: pointer; overflow-wrap: anywhere; }
+.sp-page a.sp-view-link { overflow-wrap: anywhere; }
+.sp-fopen {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; border-radius: 6px; flex: 0 0 auto;
+  color: var(--muted); vertical-align: middle;
+}
+.sp-page a.sp-fopen { color: var(--muted); text-decoration: none; }
+.sp-page a.sp-fopen:hover, .sp-fopen:hover { color: var(--ink); background: var(--chrome-2); }
+.sp-fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sp-fopen svg { width: 13px; height: 13px; }
+/* an address and its way out, on one line in a cell */
+.sp-view-addr { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; vertical-align: baseline; }
+.sp-view-addr .sp-view-cell {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-inline-end: 0;
+  /* CAPPED: an unbroken address is its column's minimum width, and three of
+     them squeezed a seven-column table until titles broke a word a line and
+     dates broke at their hyphens. Past this it ends in an ellipsis, and the
+     whole address is in the cell's tooltip and behind its open mark. */
+  max-width: 15em;
+}
+/* what an address field would accept, under the box that refused it */
+.sp-fnote { font-size: 12px; line-height: 1.4; color: var(--c-red); padding: 6px 2px 0; max-width: 260px; }
+.sp-find[aria-invalid='true'] { border-color: var(--c-red); }
+
+/* the type picker in "New property": every type as its mark and its name */
+.sp-ftypes {
+  flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px; margin: 2px 0;
+  /* two columns of names need room: the menu grows to hold them rather than
+     letting "Checkbox" run into "URL" */
+  min-width: 252px;
+}
+.sp-ftype > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-ftype {
+  display: flex; align-items: center; gap: 8px; min-height: 28px;
+  font: inherit; font-size: 13px; color: var(--ink); text-align: start;
+  background: none; border: 1px solid transparent; border-radius: 6px;
+  padding: 3px 8px; cursor: pointer;
+}
+.sp-ftype:hover { background: var(--chrome); }
+.sp-ftype.sp-on { background: var(--chrome-2); border-color: var(--edge); }
+.sp-ftype:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.sp-ftype-ico { display: inline-flex; color: var(--muted); }
+.sp-ftype.sp-on .sp-ftype-ico { color: var(--ink); }
+.sp-ftype-ico svg { width: 15px; height: 15px; }
+
+/* ————— relations and rollups (relationui.ts) —————
+   A related page is a CHIP: the page mark and its title, on the chrome a select's
+   value sits on, the same height as every other value in the strip. It is a
+   link — it navigates, in the editor and in a reading copy alike — and it does
+   not look like prose: no underline, the page's ink. A worked-out line (the way
+   back, a rollup) is the strip's own key/value, with a small mark saying it is
+   computed and no control, because there is nothing in the file to change. */
+.sp-relchips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.sp-relchip {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 16em;
+  font-size: 12.5px; line-height: 1.3; color: var(--ink);
+  background: var(--chrome); border: 1px solid var(--line); border-radius: 6px; padding: 2px 7px 2px 5px;
+}
+.sp-page a.sp-relchip, a.sp-relchip { color: var(--ink); text-decoration: none; }
+a.sp-relchip:hover { background: var(--chrome-2); border-color: var(--edge); }
+a.sp-relchip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sp-relchip-ico { display: inline-flex; color: var(--muted); flex: 0 0 auto; }
+.sp-relchip-ico svg { width: 12px; height: 12px; }
+.sp-relchip-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-relchip-arch .sp-relchip-txt { color: var(--muted); text-decoration: line-through; }
+.sp-relmore { font-size: 12px; color: var(--muted); padding: 0 3px; }
+/* the picker button beside a relation's chips: a quiet square "+" */
+.sp-prop-val.sp-rel-edit { padding: 3px 6px; color: var(--muted); }
+.sp-prop-val.sp-rel-edit svg { width: 12px; height: 12px; }
+.sp-prop-val.sp-rel-edit:hover { color: var(--ink); }
+.sp-prop-computed .sp-prop-key { display: inline-flex; align-items: center; gap: 4px; }
+.sp-prop-auto { display: inline-flex; color: var(--muted); opacity: .8; }
+.sp-prop-auto svg { width: 11px; height: 11px; }
+.sp-rollup { display: inline-flex; align-items: center; gap: 7px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.sp-rollup.sp-view-empty { color: var(--muted); font-size: inherit; }
+.sp-rollup-bar {
+  display: inline-block; position: relative; width: 72px; height: 6px; flex: 0 0 auto;
+  background: var(--chrome-2); border-radius: 3px; overflow: hidden;
+}
+.sp-rollup-fill { position: absolute; inset-block: 0; inset-inline-start: 0; background: var(--c-green, #2FA37C); border-radius: 3px; }
+/* a cell: chips, and the button that edits them, on one wrapping line */
+.sp-view-rel { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.sp-view-rel .sp-view-cell.sp-rel-edit { margin: 0; min-width: 0; padding: 2px 4px; color: var(--muted); display: inline-flex; }
+.sp-view-rel .sp-view-cell.sp-rel-edit svg { width: 12px; height: 12px; }
+.sp-view-th-back { color: var(--muted); font-weight: 500; }
+/* a board column headed by a page */
+.sp-col-head .sp-relchips { min-width: 0; }
+.sp-col-head .sp-relchip { background: var(--surface); }
+/* a card's chips sit above the card's stretched title link */
+.sp-issue .sp-relchips { position: relative; z-index: 1; }
+
+/* the picker: what it points at, then the search */
+.sp-relpick { width: 300px; }
+.sp-relpick-head { font-size: 12px; color: var(--muted); padding: 2px 4px 6px; }
+.sp-relpick-cur { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 2px 8px; }
+.sp-relpick-chip { display: inline-flex; align-items: center; }
+.sp-relpick-chip .sp-relchip { border-start-end-radius: 0; border-end-end-radius: 0; border-inline-end: 0; }
+.sp-relpick-x {
+  display: inline-flex; align-items: center; justify-content: center; align-self: stretch;
+  width: 22px; padding: 0; font: inherit; color: var(--muted); cursor: pointer;
+  background: var(--chrome); border: 1px solid var(--line);
+  border-start-end-radius: 6px; border-end-end-radius: 6px;
+}
+.sp-relpick-x:hover { color: var(--ink); background: var(--chrome-2); }
+.sp-relpick-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sp-relpick-x svg { width: 11px; height: 11px; }
+.sp-relpick .sp-results { max-height: 260px; overflow: auto; }
+
+/* "New property": a relation's scope and way back, a rollup's calculation */
+.sp-newprop-extra { flex: 1 1 100%; display: flex; flex-direction: column; gap: 6px; }
+.sp-newprop-extra > div { display: flex; flex-direction: column; gap: 6px; }
+.sp-newprop .sp-newprop-more { display: flex; flex-direction: column; gap: 3px; margin: 0; }
+/* not the name box's `flex: 1 1 120px` — in a column that basis is a HEIGHT */
+.sp-newprop .sp-newprop-more .sp-input { flex: 0 0 auto; width: 100%; }
+.sp-newprop-note { margin: 2px 2px; font-size: 12px; color: var(--muted); }
+/* `hidden` must win over the display rules above */
+.sp-newprop-extra[hidden], .sp-newprop-extra [hidden], .sp-relpick-cur[hidden] { display: none; }
+
 .sp-view-list { list-style: none; margin: 0; padding: 0; }
 .sp-view-list li { margin: 0 0 6px; }
+
+/* ————— formulas (formula.ts, formulaui.ts) —————
+   A computed property sits in the header strip with the others, in the same
+   chip, with a sigma before its name so it reads as computed at a glance. Its
+   NAME is the control (it opens the definition); its value is not one, since
+   there is nothing to set. */
+.sp-fx-key {
+  display: inline-flex; align-items: center; gap: 4px;
+  font: inherit; color: var(--muted); background: none;
+  border: 0; border-radius: 6px; padding: 2px 4px; margin: -2px -4px;
+}
+button.sp-fx-key { cursor: pointer; }
+button.sp-fx-key:hover { color: var(--ink); background: var(--chrome-2); }
+button.sp-fx-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sp-fx-ico { display: inline-flex; color: var(--muted); }
+.sp-fx-ico svg { width: 12px; height: 12px; }
+/* a long joined text wraps inside the strip on a phone, never past its edge */
+.sp-fx { max-width: 100%; }
+.sp-fx-val { cursor: default; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
+.sp-fx-val.sp-fx-boxval { background: none; border-color: transparent; padding-inline: 2px; }
+.sp-fx-none { color: var(--muted); }
+.sp-fx-err { color: var(--c-red); }
+.sp-fx-cell { font-variant-numeric: tabular-nums; }
+.sp-fx-check { vertical-align: -2px; }
+
+/* the editor: a name, the expression, what it says, what it gives */
+.sp-fx-dlg .sp-fx-exprrow { position: relative; }
+.sp-fx-expr {
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  min-height: 64px;
+}
+.sp-fx-expr[aria-invalid='true'] { border-color: var(--c-red); }
+.sp-fx-hint { font-size: 12px; color: var(--muted); }
+.sp-fx-error { font-size: 12.5px; line-height: 1.45; color: var(--c-red); margin: -2px 0 6px; }
+.sp-fx-where {
+  display: block; margin: 0 0 10px; padding: 6px 8px; border-radius: 7px;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--chrome); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.sp-fx-where[hidden], .sp-fx-error[hidden], .sp-fx-sugg[hidden] { display: none; }
+.sp-fx-where mark {
+  background: color-mix(in srgb, var(--c-red) 22%, transparent); color: inherit;
+  border-bottom: 2px solid var(--c-red); border-radius: 2px;
+}
+.sp-fx-preview {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+  padding: 10px 12px; border-radius: 9px; background: var(--chrome);
+}
+.sp-fx-pval { font-size: 14px; font-weight: 550; color: var(--ink); font-variant-numeric: tabular-nums; }
+.sp-fx-pval.sp-fx-none { font-weight: 400; color: var(--muted); font-size: 13px; }
+.sp-fx-pnote { font-size: 12px; font-weight: 400; color: var(--muted); }
+.sp-fx-ptype {
+  margin-inline-start: auto; font-size: 11.5px; color: var(--muted);
+  background: var(--chrome-2); border-radius: 20px; padding: 1px 8px;
+}
+.sp-fx-ptype:empty { display: none; }
+.sp-fx-sugg {
+  position: absolute; z-index: 5; inset-inline: 0; top: calc(100% - 18px);
+  list-style: none; margin: 0; padding: 4px; max-height: 220px; overflow: auto;
+  background: var(--pop-bg); border: 1px solid var(--pop-line); border-radius: 9px;
+  box-shadow: var(--pop-shadow);
+}
+.sp-fx-opt {
+  display: flex; align-items: center; gap: 8px; min-height: 28px;
+  padding: 3px 8px; border-radius: 6px; cursor: pointer; font-size: 13px;
+}
+.sp-fx-opt:hover, .sp-fx-opt.sp-on { background: var(--pop-hover); }
+.sp-fx-optico { display: inline-flex; color: var(--muted); }
+.sp-fx-optico svg { width: 13px; height: 13px; }
+.sp-fx-optlbl { color: var(--ink); white-space: nowrap; }
+.sp-fx-optdet {
+  margin-inline-start: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted);
+}
 
 /* CHARTS: the timeline and the workload chart.
    Almost nothing here. Both pictures are svg carrying their own colour and
@@ -2578,6 +3131,66 @@ button.sp-issue-set:hover { background: var(--chrome-2); border-color: var(--edg
   .sp-cm-mark { inset-inline-end: 0; }
 }
 @media print { .sp-cm-mark, .sp-cm-row { display: none !important; } }
+
+/* ————— block references (src/blockrefsui.ts) —————
+   The count of places that link to a block shares the comment marker's end
+   margin and its shape, so the margin reads as one column of facts about the
+   line beside it; with a thread on the same block it steps below the marker.
+   The flash is where a followed link lands: the accent, fading — motion only,
+   no layout, so the prose under it never moves. */
+.sp-ref-mark {
+  position: absolute; inset-inline-end: -34px; top: 2px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+  min-width: 21px; height: 21px; padding: 0 5px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--muted);
+  font: inherit; font-size: 11px; font-weight: 650; line-height: 19px;
+  cursor: pointer;
+}
+.sp-ref-mark svg { width: 11px; height: 11px; flex: none; }
+.sp-ref-mark:hover, .sp-ref-mark:focus-visible { border-color: var(--accent); color: var(--accent-ink); }
+.sp-b:has(> .sp-cm-mark) > .sp-ref-mark { top: 27px; }
+.sp-ref-pop { width: 300px; }
+.sp-ref-pophead {
+  font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted); padding: 4px 6px 2px;
+}
+.sp-ref-hint { margin: 8px 2px 0; color: var(--muted); font-size: 12px; }
+.sp-ref-flash { border-radius: 6px; background: color-mix(in srgb, var(--accent) 18%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .sp-ref-flash { animation: sp-ref-flash 1.8s ease-out forwards; }
+  @keyframes sp-ref-flash {
+    0%, 35% {
+      background: color-mix(in srgb, var(--accent) 26%, transparent);
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 26%, transparent);
+    }
+    100% { background: transparent; box-shadow: 0 0 0 4px transparent; }
+  }
+}
+/* the backlinks panel: one group per referenced block, under the page's own */
+.sp-backlink-group { margin: 12px 0 0; }
+.sp-backlink-to {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+  font-size: 12.5px; color: var(--muted); text-decoration: none;
+}
+a.sp-backlink-to:hover { color: var(--ink); }
+.sp-backlink-to > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-backlink-to.sp-dead { font-style: italic; }
+.sp-backlink-ico { display: flex; flex: none; }
+.sp-backlink-ico svg { width: 13px; height: 13px; }
+.sp-backlink-group .sp-backlink-list {
+  margin-inline-start: 6px; padding-inline-start: 13px; border-inline-start: 2px solid var(--line);
+}
+.sp-backlink-group .sp-backlink-list li { margin: 4px 0; }
+/* a one-block embed's header is its way back to the source */
+.sp-embed-go { margin-inline-start: 6px; }
+@media (max-width: 820px) {
+  /* no end margin at this width: the count tucks inside the column, and the
+     line it counts gives way to it rather than running under it */
+  .sp-ref-mark { inset-inline-end: 0; }
+  .sp-b:has(> .sp-ref-mark) > [data-edit] { padding-inline-end: 36px; }
+}
+@media print { .sp-ref-mark, .sp-ref-hint { display: none !important; } .sp-ref-flash { background: none; box-shadow: none; } }
 
 /* ————— page covers ————— */
 /* A COVER IS FULL-BLEED. It belongs to the page rather than to the prose, so
@@ -2852,6 +3465,113 @@ body.sp-canvas-dragging { user-select: none; cursor: grabbing; }
   .sp-cv-grip { display: none; }
 }
 
+/* ——— COLUMNS ———————————————————————————————————————————————————————————
+   Blocks side by side (src/columns.ts). The layout's body is a ROW and each
+   column takes `--sp-share` of it — a number render.ts computed from the
+   model, so the same file splits the same way at every width.
+
+   THE GAP IS WHERE A COLUMN'S GUTTER LIVES. A block's grip sits outside its
+   text, and inside the second column "outside" is the gap — so the gap is wide
+   enough to hold the grip without reaching into the column before it, and the
+   gutters inside a column tuck in to fit it. */
+.sp-b-columns {
+  --sp-col-gap: 46px;
+  margin: 6px 0; padding: 0;
+  /* the stacking rule below asks THIS box how wide it is, not the window:
+     a layout in a narrow pane stacks for the same reason one on a phone does */
+  container-type: inline-size;
+}
+.sp-columns-body { display: flex; align-items: stretch; column-gap: var(--sp-col-gap); row-gap: 8px; }
+.sp-b-column { flex: var(--sp-share, 1) 1 0%; min-width: 0; margin: 0; padding: 0; }
+.sp-column-body { min-height: 100%; }
+/* columns line up at the top: a heading's own top margin would push one
+   column's first line below its neighbour's */
+.sp-column-body > .sp-b:first-child,
+.sp-column-body > .sp-list:first-child { margin-top: 0; }
+@media (min-width: 821px) {
+  .sp-column-body .sp-gutter { inset-inline-start: -46px; }
+  .sp-column-body .sp-b-number > .sp-gutter,
+  .sp-column-body .sp-b-bullet > .sp-gutter { inset-inline-start: -62px; }
+}
+/* an empty column is still a place to write — the editor's way back in */
+.sp-col-empty {
+  display: block; width: 100%; margin: 3px 0; padding: 8px 10px;
+  font: inherit; font-size: 13.5px; text-align: start; cursor: text;
+  color: var(--ph); background: none;
+  border: 1px dashed var(--line); border-radius: var(--radius);
+}
+.sp-col-empty:hover { color: var(--muted); border-color: var(--edge); }
+.sp-col-empty:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+
+/* THE GAP HANDLE: drag to trade width between two neighbours, click for the
+   layout's own options. Invisible until the pointer is in the gap — the same
+   blue the table's column grip and the drop line use. */
+.sp-colgap {
+  position: absolute; top: 0; bottom: 0; width: 12px; z-index: 1;
+  padding: 0; border: 0; background: none;
+  cursor: col-resize;
+}
+/* THE GAP IS SHARED with the gutter of the column to its right: that column's
+   grip and + sit in it. Whichever the pointer came from wins — a hovered
+   column (whose gutter is showing) rises over the handle, so the + you can
+   see is the + you click; arriving from the left, or between lines, the
+   handle is on top. */
+.sp-columns-body > .sp-b-column:hover { z-index: 2; }
+.sp-colgap::after {
+  content: ''; position: absolute; top: 2px; bottom: 2px; left: 5px; width: 2px;
+  border-radius: 2px; background: transparent; transition: background .12s;
+}
+.sp-colgap:hover::after, .sp-colgap:focus-visible::after, body.sp-cols-resizing .sp-colgap.sp-on::after {
+  background: color-mix(in srgb, var(--blue) 70%, transparent);
+}
+.sp-colgap:focus-visible { outline: none; }
+body.sp-cols-resizing { cursor: col-resize; user-select: none; }
+
+/* WHERE A DRAGGED BLOCK WILL LAND. A vertical bar on the edge it becomes a
+   column beside, and a bar ABOVE a block for a drop before it (the editor's
+   own bar, below a block, means "after"). */
+.sp-coldrop {
+  position: fixed; width: 3px; border-radius: 2px; z-index: 30;
+  background: var(--blue); pointer-events: none;
+}
+.sp-b.sp-droptop::after {
+  content: ''; position: absolute; inset-inline: -8px; top: -2px; height: 2px;
+  background: var(--blue); border-radius: 2px;
+}
+
+/* NARROW: THE ROW BECOMES A STACK, column one first — the order the file
+   holds them in. A rendering choice, never a change to the file: the same
+   layout is a row again on the next screen up. Each column needs ~100px of
+   text to be worth having, so the threshold depends on how many there are. */
+@container (max-width: 247px) {
+  .sp-b-columns[data-n="2"] > .sp-columns-body { flex-direction: column; }
+  .sp-b-columns[data-n="2"] > .sp-colgap { display: none; }
+}
+@container (max-width: 395px) {
+  .sp-b-columns[data-n="3"] > .sp-columns-body { flex-direction: column; }
+  .sp-b-columns[data-n="3"] > .sp-colgap { display: none; }
+}
+@container (max-width: 543px) {
+  .sp-b-columns[data-n="4"] > .sp-columns-body { flex-direction: column; }
+  .sp-b-columns[data-n="4"] > .sp-colgap { display: none; }
+}
+@container (max-width: 691px) {
+  .sp-b-columns[data-n="5"] > .sp-columns-body { flex-direction: column; }
+  .sp-b-columns[data-n="5"] > .sp-colgap { display: none; }
+}
+/* …and a PHONE always stacks: two 140px columns of prose are two columns
+   nobody can read, and every phone notes app stacks them */
+@media (max-width: 640px) {
+  .sp-columns-body { flex-direction: column; }
+  .sp-colgap { display: none; }
+}
+@media print {
+  /* paper keeps the row when it fits (the container rules above still apply
+     at the paper's width); no handles, no empty-column prompt */
+  .sp-colgap, .sp-col-empty, .sp-coldrop { display: none !important; }
+  .sp-b-column { break-inside: auto; }
+}
+
 /* ——— CHARTS OF THE TRAIL ————————————————————————————————————————————————
    Burndown, burnup, cumulative flow (src/charts.ts). The svg carries no
    colours of its own beyond the band fills the schema declares, so the chrome
@@ -3089,6 +3809,7 @@ body.sp-canvas-dragging { user-select: none; cursor: grabbing; }
    insert into, so the group leaves the bar there. */
 .sp-bar-fold .sp-group-insert { display: none; }
 .sp-app.sp-reading .sp-group-insert { display: none; }
+.sp-app.sp-binned .sp-group-insert { display: none; }
 /* the / menu's sections: the families' captions, and a rule before a run of
    one-member kinds — the menus' caption, in the popover's list */
 .sp-results-cap {
@@ -3186,3 +3907,332 @@ body.sp-canvas-dragging { user-select: none; cursor: grabbing; }
 .sp-dsg-cols input[type='color'] { width: 44px; }
 @media (max-width: 720px) { .sp-dsg-panel { top: auto; height: 62vh; inset-inline: 8px; width: auto; } }
 @media print { .sp-dsg-panel { display: none !important; } }
+
+/* ————— the Trash (trashui.ts) —————
+   Slides' language: the sidebar row is a tree row like any other, the panel is
+   the kernel dialog with ⌘K's result rows, and nothing is red until a button
+   would destroy something. A link or a card to a deleted page is struck
+   through and muted, and SAYS "in Trash" — colour alone tells a screen reader
+   and a printout nothing. Inline links get the same look from the stylesheet
+   trashui.ts writes, never from a class (their markup is the model). */
+.sp-trash-side { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
+.sp-trash-open {
+  width: 100%; border: 0; background: transparent; font-family: inherit; cursor: pointer; text-align: start;
+  color: var(--muted);
+}
+.sp-trash-open:hover { color: var(--ink-2); }
+.sp-trash-open > span:nth-child(2) { flex: 1 1 auto; }
+.sp-trash-count {
+  flex: 0 0 auto; min-width: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--chrome-2); color: var(--muted);
+  font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums;
+}
+.sp-trash-open .sp-tree-ico svg { width: 15px; height: 15px; }
+
+.sp-trash-list { max-height: min(52vh, 460px); overflow: auto; margin-top: 4px; }
+.sp-trash-row { display: flex; align-items: center; gap: 6px; border-radius: 8px; }
+.sp-trash-row:hover { background: var(--pop-hover); }
+.sp-trash-row .sp-result { flex: 1 1 auto; min-width: 0; }
+.sp-trash-row .sp-result:hover { background: transparent; }
+.sp-trash-row .sp-result-txt { min-width: 0; }
+/* the second line is the answer to "what happens if I restore this" — it
+   wraps rather than being cut off on a phone */
+.sp-trash-row .sp-result-txt > span { white-space: normal; }
+.sp-trash-row .sp-result-ico svg { width: 16px; height: 16px; }
+.sp-trash-acts { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; padding-inline-end: 4px; }
+.sp-trash .sp-trash-restore { font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--line); background: var(--surface); }
+.sp-trash .sp-trash-restore:hover { background: var(--chrome-2); }
+.sp-trash-del { padding: 4px 6px; color: var(--muted); }
+.sp-trash-del svg { width: 15px; height: 15px; }
+.sp-trash-del:hover { color: var(--c-red); background: color-mix(in srgb, var(--c-red) 10%, transparent); }
+.sp-trash-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 10px 4px 0; padding-top: 10px; border-top: 1px solid var(--line);
+}
+.sp-trash-foot:empty { display: none; }
+.sp-trash-size { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sp-trash-empty { color: var(--c-red); border: 1px solid color-mix(in srgb, var(--c-red) 30%, transparent); font-size: 12.5px; padding: 3px 10px; }
+.sp-trash-empty:hover { background: color-mix(in srgb, var(--c-red) 10%, transparent); }
+
+.sp-trash-band {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 18px; padding: 9px 12px; border-radius: var(--radius);
+  background: var(--chrome); border: 1px solid var(--line); color: var(--ink-2); font-size: 13.5px;
+}
+.sp-trash-band-ico { display: flex; color: var(--muted); }
+.sp-trash-band-ico svg { width: 16px; height: 16px; }
+.sp-trash-band-txt { flex: 1 1 14em; min-width: 0; }
+.sp-trash-band .sp-btn { font-size: 12.5px; padding: 3px 10px; }
+.sp-trash-band .sp-primary { padding: 4px 12px; }
+.sp-trash-del-text { color: var(--muted); }
+.sp-trash-del-text:hover { color: var(--c-red); }
+
+.sp-pagecard.sp-in-trash { color: var(--muted); font-weight: 500; }
+.sp-pagecard.sp-in-trash .sp-trash-title { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 70%, transparent); }
+.sp-embed-src.sp-in-trash { text-decoration: line-through; }
+.sp-trash-tag {
+  display: inline-block; margin-inline-start: auto; padding: 0 6px; border-radius: 4px;
+  background: var(--chrome-2); color: var(--muted); font-size: 11px; font-weight: 500; line-height: 1.6;
+}
+@media print { .sp-trash-band, .sp-trash-side { display: none !important; } }
+
+/* ————— getting around: favorites, the outline, the toc block (navui.ts) —————
+   Favorites is the page list's own section, drawn like the rows under it; the
+   outline is chrome in the reading surface's end corner (the zero-width
+   `.sp-corner` the Reading pill hangs off), so it moves with the properties
+   panel and never covers the column; the toc block is DOCUMENT, so its links
+   take the page's ink and a design restyles it like any other text. */
+.sp-favs { margin: 0 0 10px; }
+.sp-favs-head {
+  font-size: 11px; font-weight: 600; text-transform: uppercase;
+  letter-spacing: 0.07em; color: var(--muted); cursor: pointer;
+  padding: 2px 6px 6px; list-style: none; border-radius: 6px;
+}
+.sp-favs-head::-webkit-details-marker { display: none; }
+.sp-favs-head::before { content: '▾'; display: inline-block; width: 1em; font-size: 10px; }
+.sp-favs:not([open]) > .sp-favs-head::before { content: '▸'; }
+[dir='rtl'] .sp-favs:not([open]) > .sp-favs-head::before { content: '◂'; }
+.sp-favs-head:hover { color: var(--ink); }
+.sp-fav-row.sp-drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+
+/* the star beside a row's ⋯: the same 20px ghost, hover-revealed like it,
+   and it COVERS the end of the title rather than reserving room, so a resting
+   row loses nothing. Its own class, not `.sp-rowmore`: that class means "the
+   row's ⋯" to everything that looks for it. */
+.sp-rowstar {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px;
+  color: var(--muted); cursor: pointer; opacity: 0;
+}
+.sp-rowstar:hover { color: var(--ink); }
+.sp-rowstar svg { width: 14px; height: 14px; }
+.sp-treelink .sp-rowstar { inset-inline-end: 24px; background: inherit; }
+.sp-fav-row .sp-rowstar { inset-inline-end: 3px; }
+.sp-treelink:hover .sp-rowstar, .sp-rowstar:focus-visible { opacity: 1; }
+.sp-rowstar.sp-fav-on { color: var(--accent); }
+.sp-rowstar.sp-fav-on svg { fill: currentColor; }
+.sp-rowstar.sp-fav-on:hover { color: var(--accent-ink); }
+/* under a finger there is no hover to reveal it: the page's ⋯ menu stars a
+   page, and the star on a FAVORITE row (its only way out) is always shown */
+@media (pointer: coarse) {
+  .sp-tree:not(.sp-fav-list) .sp-rowstar { display: none; }
+  .sp-fav-row .sp-rowstar { opacity: 1; width: 36px; height: var(--tap); inset-inline-end: 2px; }
+}
+
+/* the outline: a list in the margin when there is room for one, a rail of
+   dashes (one per heading, longer for a higher level) when there is not —
+   the rail opens into the list on hover or keyboard focus */
+.sp-outline {
+  position: absolute; z-index: 10; top: 26px;
+  inset-inline-end: var(--sp-ol-gap, 16px);
+  max-height: calc(100% - 110px); min-height: 0; display: flex; flex-direction: column;
+  font-size: 12.5px; line-height: 1.35;
+}
+.sp-outline[hidden] { display: none; }
+.sp-ol-cap {
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em;
+  color: var(--muted); padding: 0 10px 6px;
+}
+.sp-ol-list { list-style: none; margin: 0; padding: 0; overflow: auto; overscroll-behavior: contain; }
+.sp-ol-row {
+  display: flex; align-items: center; gap: 8px; min-height: 24px;
+  padding-block: 3px; padding-inline: 10px 6px; border-radius: 6px;
+  color: var(--muted); text-decoration: none;
+  border-inline-start: 2px solid transparent;
+}
+.sp-ol-row:hover { background: var(--chrome-2); color: var(--ink); }
+.sp-ol-row.sp-on { color: var(--ink); font-weight: 600; border-inline-start-color: var(--accent); }
+.sp-ol-l2 .sp-ol-row { padding-inline-start: 22px; }
+.sp-ol-l3 .sp-ol-row { padding-inline-start: 34px; }
+.sp-ol-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sp-ol-dash { display: none; flex: 0 0 auto; height: 2px; border-radius: 1px; background: var(--edge); }
+.sp-ol-full { width: var(--sp-ol-w, 200px); }
+
+.sp-ol-mini { width: 28px; align-items: flex-end; }
+.sp-ol-mini .sp-ol-cap { display: none; }
+.sp-ol-mini .sp-ol-list { padding-block: 6px; }
+.sp-ol-mini .sp-ol-row { justify-content: flex-end; min-height: 12px; padding: 2px 4px; border: 0; }
+.sp-ol-mini .sp-ol-txt { display: none; }
+.sp-ol-mini .sp-ol-dash { display: block; width: 16px; }
+.sp-ol-mini .sp-ol-l2 .sp-ol-dash { width: 11px; }
+.sp-ol-mini .sp-ol-l3 .sp-ol-dash { width: 7px; }
+.sp-ol-mini .sp-ol-row.sp-on .sp-ol-dash { background: var(--ink); }
+.sp-ol-mini.sp-ol-open {
+  width: 248px; padding: 8px 4px; align-items: stretch;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--pop-shadow);
+}
+.sp-ol-mini.sp-ol-open .sp-ol-cap { display: block; }
+.sp-ol-mini.sp-ol-open .sp-ol-row { justify-content: flex-start; min-height: 24px; padding-block: 3px; padding-inline: 10px 6px; border-inline-start: 2px solid transparent; }
+.sp-ol-mini.sp-ol-open .sp-ol-l2 .sp-ol-row { padding-inline-start: 22px; }
+.sp-ol-mini.sp-ol-open .sp-ol-l3 .sp-ol-row { padding-inline-start: 34px; }
+.sp-ol-mini.sp-ol-open .sp-ol-row.sp-on { border-inline-start-color: var(--accent); }
+.sp-ol-mini.sp-ol-open .sp-ol-txt { display: block; }
+.sp-ol-mini.sp-ol-open .sp-ol-dash { display: none; }
+@media (max-width: 820px) { .sp-outline { display: none !important; } }
+@media print { .sp-outline { display: none !important; } }
+/* the page ⋯ → Outline menu: a level is an indent, as in the margin */
+.sp-ol-mrow-2 .bkm-ico { margin-inline-start: 10px; }
+.sp-ol-mrow-3 .bkm-ico { margin-inline-start: 20px; }
+
+/* a heading scrolled to lands a little below the top edge, not under it */
+.sp-page :is(.sp-b-h1, .sp-b-h2, .sp-b-h3) { scroll-margin-top: 24px; }
+
+/* the toc block */
+.sp-b-toc { margin: 6px 0 10px; }
+.sp-tocb-list { list-style: none; margin: 0; padding: 2px 0; }
+.sp-tocb-list li { margin: 0; }
+.sp-page .sp-tocb-list a {
+  display: block; padding: 2px 8px; border-radius: 6px; font-size: .94em; line-height: 1.5;
+  color: inherit; text-decoration: none; opacity: .78;
+}
+.sp-page .sp-tocb-list a:hover { opacity: 1; background: var(--chrome-2); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.sp-tocb-l1 > a { font-weight: 500; }
+.sp-page .sp-tocb-l2 > a { padding-inline-start: 26px; }
+.sp-page .sp-tocb-l3 > a { padding-inline-start: 44px; }
+.sp-tocb-empty { margin: 0; padding: 6px 8px; color: var(--muted); font-size: .88em; border: 1px dashed var(--line); border-radius: 8px; }
+@media print { .sp-page .sp-tocb-list a { opacity: 1; } .sp-tocb-empty { display: none; } }
+
+/* ————— page types (collections.ts) —————
+   A type's colour is a TINT on its own mark and chip, never a fill behind
+   prose: `--sp-ty` is set only from a checked #rrggbb (collections.ts
+   typeColor), and everything else here is the shared tokens, so dark mode
+   needs nothing of its own. */
+.sp-ty-mark { display: inline-flex; align-items: center; justify-content: center; color: var(--sp-ty, var(--muted)); line-height: 1; }
+.sp-ty-mark svg { width: 14px; height: 14px; display: block; }
+.sp-type-chip {
+  display: inline-flex; align-items: center; gap: 6px; align-self: center;
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--ink);
+  padding: 3px 9px 3px 7px; border-radius: 7px;
+  background: color-mix(in srgb, var(--sp-ty, var(--muted)) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sp-ty, var(--muted)) 32%, transparent);
+}
+button.sp-type-chip { cursor: pointer; }
+button.sp-type-chip:hover { background: color-mix(in srgb, var(--sp-ty, var(--muted)) 20%, transparent); }
+button.sp-type-chip:focus-visible, .sp-props-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* a field the type lists and the page has no value for yet: a dashed slot */
+.sp-prop-ghost .sp-prop-val { color: var(--ph); background: transparent; border-style: dashed; }
+.sp-prop-ghost .sp-prop-val:hover { color: var(--ink); }
+.sp-props-more {
+  font: inherit; font-size: 12.5px; color: var(--muted); cursor: pointer;
+  background: transparent; border: 1px dashed var(--line); border-radius: 7px; padding: 3px 9px;
+}
+.sp-props-more:hover { color: var(--ink); border-color: var(--edge); }
+.sp-prop-more[hidden] { display: none; }
+@media print { .sp-props-more { display: none; } .sp-type-chip { border-color: var(--line); background: none; } }
+
+/* the Types manager */
+.sp-types { list-style: none; margin: 0 0 8px; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.sp-types-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 10px; }
+.sp-types-row + .sp-types-row { border-top: 1px solid var(--line); }
+.sp-types-name { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; font-size: 14px; }
+.sp-types-name .sp-ty-mark svg { width: 16px; height: 16px; }
+.sp-types-meta { flex-basis: 100%; padding-inline-start: 24px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-types-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex: 0 0 auto; }
+.sp-types-acts .sp-btn { font-size: 12.5px; padding: 4px 9px; }
+.sp-types-foot { justify-content: flex-end; padding-top: 8px; }
+.sp-ty-looks { display: grid; grid-template-columns: 1fr auto; gap: 4px 18px; align-items: start; }
+.sp-ty-icons { display: grid; grid-template-columns: repeat(8, 34px); gap: 2px; }
+.sp-ty-iconopt { width: 34px; height: 32px; }
+.sp-ty-iconopt svg { width: 16px; height: 16px; }
+.sp-ty-iconopt.sp-on { color: var(--sp-ty, var(--ink)); background: var(--chrome-2); box-shadow: inset 0 0 0 1px var(--edge); }
+.sp-ty-swatches { display: grid; grid-template-columns: repeat(4, 22px); gap: 8px; padding: 4px 2px; }
+.sp-ty-swatch { width: 22px; height: 22px; border-radius: 50%; padding: 0; border: 0; cursor: pointer; background: var(--sp-ty); }
+.sp-ty-swatch.sp-on { outline: 2px solid var(--ink); outline-offset: 2px; }
+.sp-ty-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sp-ty-fields { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; max-height: 248px; overflow: auto; }
+.sp-ty-field { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 13.5px; }
+.sp-ty-field + .sp-ty-field { border-top: 1px solid var(--line); }
+.sp-ty-field.sp-dragging { opacity: .45; }
+.sp-ty-field.sp-drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.sp-ty-field.sp-drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.sp-ty-grip { display: flex; color: var(--ghost); cursor: grab; }
+.sp-ty-grip svg { width: 14px; height: 14px; }
+.sp-ty-field:not(.sp-on) .sp-ty-grip { visibility: hidden; }
+.sp-ty-fieldlbl { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; cursor: pointer; padding: 3px 0; }
+.sp-ty-vt { margin-inline-start: auto; font-size: 12px; color: var(--muted); }
+.sp-ty-arrows { display: inline-flex; gap: 2px; min-width: 52px; justify-content: flex-end; }
+.sp-ty-move { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; font-size: 13px; line-height: 1; }
+.sp-insp-type { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 560px) {
+  .sp-ty-looks { grid-template-columns: 1fr; }
+  .sp-ty-icons { grid-template-columns: repeat(auto-fill, 34px); }
+  .sp-types-row { flex-wrap: wrap; }
+}
+
+/* ————— @-MENTIONS (atmentionui.ts) —————
+   A mention chip is a span whose LIGHT DOM is the stored token and whose label
+   is drawn in a shadow root, so everything here styles the HOST: the tint,
+   the corner, the cursor. Unlike the #tag chip it is an atom
+   (contenteditable=false): "Tomorrow" is not text anyone can type into. */
+.sp-at {
+  border-radius: 5px; padding: 0 .3em; cursor: pointer; white-space: nowrap;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.sp-at:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 1px; }
+.sp-at-date { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.sp-at-date:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+.sp-at-date.sp-at-today { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.sp-at-date.sp-at-past { color: var(--muted); background: var(--chrome-2); }
+.sp-at-date.sp-at-past.sp-at-remind:not(.sp-at-rang) { color: var(--accent-ink); }
+.sp-at-person { color: var(--ink); background: var(--chrome-2); border-radius: 999px; padding: 0 .45em 0 .15em; }
+.sp-at-person:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+@media print { .sp-at { background: none !important; padding: 0; color: inherit; } }
+
+/* the @ picker: the / menu's combobox, a little wider for a date's long form */
+.sp-atpop { width: 300px; }
+.sp-atnote { margin: 8px 6px 2px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+/* `.sp-result span` styles a row's second line; a person's dot is not one */
+.sp-atpop .sp-result-ico .sp-dot, .sp-atperson-head .sp-dot {
+  display: inline-grid; width: 18px; height: 18px; font-size: 10px; color: #fff; overflow: visible;
+}
+
+/* who a person chip names: where they are mentioned, what is theirs */
+.sp-atperson { width: 260px; }
+.sp-atperson-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 2px; font-size: 14px; }
+.sp-atperson-cap {
+  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted); padding: 10px 10px 0;
+}
+.sp-atperson .sp-results { margin-top: 4px; }
+
+/* a reminder that rang: the notice's level, held until it is dismissed */
+.sp-remind {
+  position: fixed; z-index: var(--z-toast);
+  inset-inline-end: 18px; bottom: max(72px, calc(env(safe-area-inset-bottom) + 64px));
+  width: min(360px, calc(100vw - 32px));
+  display: flex; align-items: flex-start; gap: 10px; padding: 12px 10px 12px 14px;
+  background: var(--pop-bg); color: var(--ink); border: 1px solid var(--pop-line);
+  border-radius: var(--radius); box-shadow: var(--shadow-pop);
+  animation: sp-remind-in .25s ease;
+}
+@keyframes sp-remind-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .sp-remind { animation: none; } }
+.sp-remind-ico { color: var(--accent-ink); display: flex; padding-top: 2px; }
+.sp-remind-body { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 13px; }
+.sp-remind-body strong { font-size: 13px; }
+.sp-remind-what { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sp-remind-when { color: var(--muted); font-size: 12px; }
+.sp-remind .sp-btn { flex: 0 0 auto; }
+.sp-remind-x { padding: 4px; color: var(--muted); }
+
+/* Upcoming: the dialog, and the card on today's journal entry */
+.sp-upcoming-cap {
+  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted); margin: 12px 4px 0;
+}
+.sp-upcoming-cap:first-child { margin-top: 0; }
+.sp-upcoming-list { margin-top: 4px; }
+.sp-upcoming-notify { margin: 8px 6px 0; }
+.sp-upcoming-card {
+  margin: 6px 0 18px; padding: 8px 8px 6px; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--chrome);
+}
+.sp-upcoming-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 0 8px; }
+.sp-upcoming-title {
+  font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+}
+.sp-upcoming-card .sp-results { margin-top: 2px; }
+@media print { .sp-upcoming-card { display: none; } }
+.sp-jupcoming { margin-inline-start: auto; }

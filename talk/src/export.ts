@@ -10,7 +10,7 @@
 //   · dates and times are UTC, and dates are ISO (`2026-11-30`). A file whose
 //     clock times depended on who clicked would disagree with its own copies;
 //   · the words the export adds — the weekday, "(edited)", "(pinned)", "(a deleted
-//     message)", "Someone" — are ENGLISH whatever language the interface is
+//     message)", "Someone", a poll's "Poll:", "votes", "voted", "Forwarded from" — are ENGLISH whatever language the interface is
 //     in, and deliberately do not go through t(). They are structure, like
 //     the `#` of a heading: a talk exported by two of its members must not be
 //     two different files.
@@ -23,8 +23,9 @@
 // text it could be forged: a message may hold bold text, so one saying
 // `**Ben** · 09:30` and a paragraph would read as Ben's. No message can make a
 // heading. (A NAME is still whatever its copy claimed, as everywhere in talk.)
-// The small lines under an author (a reply's quote, files, reactions) are
-// plain text: they are under the right author, and a message can imitate them.
+// The small lines under an author (a reply's quote, files, reactions, a
+// poll's results) are plain text: they are under the right author, and a
+// message can imitate them. A poll's question and options are one-liners.
 //
 //   · ONE-LINERS — the title, channel names, topics, display names and the
 //     quoted excerpt of a parent — are plain text: newlines are collapsed and
@@ -52,7 +53,8 @@
 // autolinks). Not covered: syntax only some readers add, such as `$$` maths.
 
 import { plain } from './md.ts'
-import { filesOf, humanBytes, isPinned, reactionsOf, shownFileName, type Channel, type Message, type TalkDoc } from './model.ts'
+import { channelOf, filesOf, humanBytes, isPinned, messageIndex, pollOf, reactionIndex, reactionsIn, shownFileName, tally, timeOf, type Message, type TalkDoc } from './model.ts'
+import { commentOf, fwdOf } from './forward.ts'
 
 export interface ExportOpts {
   /** Only this channel. An id no channel has exports the title alone. */
@@ -69,12 +71,15 @@ export const QUOTE_CHARS = 80
 
 const two = (n: number): string => String(n).padStart(2, '0')
 
-/** A usable `at`: a real moment a Date can hold. 0 is parseDoc's "unknown". */
-const dated = (at: unknown): at is number =>
-  typeof at === 'number' && Number.isFinite(at) && at > 0 && at <= 8.64e15
+/** A usable `at`: a real moment a Date can hold, the same test the view
+ *  makes (model.ts timeOf), so the two agree on which times are known.
+ *  0 is parseDoc's "unknown". */
+const dated = (at: unknown): at is number => timeOf(at) !== 0
 
-/** `2026-11-30`, in UTC. */
-const dayKey = (at: number): string => new Date(at).toISOString().slice(0, 10)
+/** `2026-11-30`, in UTC. A year outside 0–9999 keeps its sign and six
+ *  digits (`+275760-09-13`, `-000001-02-10`), as toISOString writes it, and
+ *  still ends at the day: a fixed slice would cut such a key to the month. */
+const dayKey = (at: number): string => { const iso = new Date(at).toISOString(); return iso.slice(0, iso.indexOf('T')) }
 
 function dayHeading(at: number): string {
   const d = new Date(at)
@@ -194,25 +199,55 @@ export function body(text: string): string[] {
 const nameOf = (m: Message): string => line(m.name) || 'Someone'
 
 /** The one-line quote a reply carries. */
-function quoteOf(ch: Channel, m: Message): string | null {
+function quoteOf(byId: Map<string, Message>, m: Message): string | null {
   if (typeof m.re !== 'string' || !m.re) return null
-  const parent = ch.messages.find((x) => x.id === m.re)
+  const parent = byId.get(m.re)
   if (!parent) return '> (a deleted message)'
   const shown = Array.from(plain(String(parent.text ?? ''), Infinity))
   const cut = shown.length > QUOTE_CHARS ? shown.slice(0, QUOTE_CHARS).join('').trimEnd() + '…' : shown.join('')
   return `> ${nameOf(parent)}: ${line(cut)}`.trimEnd()
 }
 
+/**
+ * A poll and its results: the question on one line, then one list item per
+ * option with its count, each one escaped like every other one-liner (the
+ * list mark is ours; line() escapes one a peer typed). Voters are counted,
+ * not named.
+ */
+function pollLines(r: NonNullable<ReturnType<typeof tally>>): string[] {
+  const n = (k: number): string => `${k} ${k === 1 ? 'vote' : 'votes'}`
+  return [
+    `Poll${r.poll.multi ? ' (several choices)' : ''}: ${line(r.poll.q) || 'untitled'}`, '',
+    ...r.options.map((o) => `- ${line(o.text) || '(empty)'}: ${n(o.by.length)}`), '',
+    `${r.voters} ${r.voters === 1 ? 'person' : 'people'} voted`, '',
+  ]
+}
+
+/** A forward's lines: `> Forwarded from Ana · #design · 2026-11-30 10:00`, a
+ *  plain line like a reply's quote, then the forwarded text as a message's
+ *  text is written. The channel is named as it is now, while it exists. */
+function forwarded(doc: TalkDoc, f: NonNullable<ReturnType<typeof fwdOf>>): string[] {
+  const ch = line(channelOf(doc, f.from)?.name ?? f.ch)
+  const out = [`> Forwarded from ${line(f.name) || 'Someone'}${ch ? ` · #${ch}` : ''}${dated(f.at) ? ` · ${dayKey(f.at)} ${clock(f.at)}` : ''}`, '']
+  const text = body(f.text)
+  if (text.length) out.push(...text, '')
+  return out
+}
+
 /** The talk as Markdown: the same string for everyone who exports it. */
 export function toMarkdown(doc: TalkDoc, opts: ExportOpts = {}): string {
   const out: string[] = [`# ${line(doc.title) || 'Untitled talk'}`, '']
   const since = typeof opts.since === 'number' && Number.isFinite(opts.since) ? opts.since : undefined
+  // gathered once: asked of the whole map for each message, a 50,000-message
+  // export took minutes
+  const reactIdx = reactionIndex(doc)
   for (const ch of doc.channels) {
     if (opts.channelId !== undefined && ch.id !== opts.channelId) continue
     out.push(`## #${line(ch.name) || 'unnamed'}`, '')
     const topic = line(ch.topic)
     if (topic) out.push(`*${topic}*`, '')
     let day: string | undefined
+    const byId = messageIndex(ch)
     for (const m of ch.messages) {
       const has = dated(m.at)
       if (since !== undefined && !(has && m.at >= since)) continue
@@ -222,13 +257,21 @@ export function toMarkdown(doc: TalkDoc, opts: ExportOpts = {}): string {
         out.push(`### ${has ? dayHeading(m.at) : 'No date'}`, '')
       }
       out.push(`#### ${nameOf(m)}${has ? ` · ${clock(m.at)}` : ''}${typeof m.edited === 'number' ? ' (edited)' : ''}${isPinned(doc, m.id) ? ' (pinned)' : ''}`, '')
-      const quote = quoteOf(ch, m)
+      const quote = quoteOf(byId, m)
       if (quote) out.push(quote, '')
-      const text = body(m.text)
+      // a forward: its sender's comment, then where it came from on one
+      // plain line, then the forwarded text (forward.ts). The fallback an
+      // older build shows is not written twice.
+      const fwd = fwdOf(m)
+      const poll = pollOf(m) && tally(doc, m.id)
+      // a poll's text is its question, unless someone edited it since
+      const text = poll && m.text.trim() === poll.poll.q ? [] : body(fwd ? commentOf(m) : m.text)
       if (text.length) out.push(...text, '')
+      if (fwd) out.push(...forwarded(doc, fwd))
+      if (poll) out.push(...pollLines(poll))
       // a file is named, never included, and never a link
       for (const f of filesOf(m)) out.push(`Attachment: ${line(shownFileName(f.name)) || 'unnamed file'} (${humanBytes(f.size)})`, '')
-      const reacts = reactionsOf(doc, m.id)
+      const reacts = reactionsIn(reactIdx, m.id)
       if (reacts.length) out.push(reacts.map((r) => `${r.emoji} ${r.by.length}`).join(' · '), '')
     }
   }

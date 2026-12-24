@@ -1,0 +1,16 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/mail — trimmed content in a plain-text body: the "•••" control and
+   the quoted history or signature it unfolds (quotes.ts finds them). The HTML
+   counterpart is drawn inside the message frame (frame.ts). */
+
+.mv-text .mv-trim {
+  display: flex; width: fit-content; min-height: 20px; margin: 8px 0 2px;
+  padding: 0 9px; border-radius: 10px; border: 0;
+  background: var(--chrome-2); color: var(--muted);
+  font-size: 12px; line-height: 20px; letter-spacing: 1px; white-space: normal;
+}
+.mv-text .mv-trim:hover { background: color-mix(in srgb, var(--ink) 12%, var(--chrome-2)); color: var(--ink-2); }
+.mv-text .mv-trim:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.mv-trimmed { display: block; margin-top: 6px; color: var(--muted); }
+.mv-trim-html { margin-inline-end: 6px; }

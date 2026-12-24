@@ -15,6 +15,8 @@
 //   - “Save a copy…” is as the document is: on after sharing, off before;
 //   - a share cancelled at its file dialog leaves the document off, and a second
 //     tab of the same file follows the first;
+//   - slides: an invite from someone who is not the owner (a copy of their own file)
+//     settles the same way, as does a broadcast they may not start;
 //   - copies meant to stay off (present-only, template, duplicate, reading) do;
 //   - a file from before (switched on, never shared) connects as it did.
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -184,6 +186,119 @@ try {
       const c = await x.p.evaluate(() => window.bento.doc.collab)
       ok(speaker && quiet === 0 && x.sockets.length === 1 && c.on === true && !('shared' in c), `a live show: it connects when the presenter goes live, not before (${quiet}, then ${x.sockets.length})`)
       await x.close()
+    }
+    if (app === 'slides') {
+      // someone who is NOT the owner: their invite is a copy of their own file
+      const o = await start(plain), copy = await written(o.p, () => press(o.p, 'Invite to edit…'))
+      await o.close()
+      const as = (name, collab) => {
+        const f = join(dir, `member-${name}.bento.html`)
+        writeFileSync(f, readFileSync(copy, 'utf8').replace(/(id="bento-doc"[^>]*>)([\s\S]*?)(<\/script>)/, (_, a, d, z) => { const doc = JSON.parse(d); Object.assign(doc.collab, collab); return a + JSON.stringify(doc).replace(/</g, '\\u003c') + z }))
+        return f
+      }
+      const stopped = as('stopped', { on: false }), never = as('never', { on: false, shared: false })
+      // how the file dialog of “Invite to edit…” ends; 'none' = a browser that only downloads
+      const dialog = (p, how) => p.evaluate((how) => {
+        window.asked = 0; window.wrote = null
+        if (how === 'none') { delete window.showSaveFilePicker; return }
+        window.showSaveFilePicker = async () => {
+          window.asked++
+          if (how === 'cancel') throw new DOMException('cancelled', 'AbortError')
+          if (how === 'hold') await new Promise((_, no) => { window.cancelIt = () => no(new DOMException('cancelled', 'AbortError')) })
+          return { name: 'copy.bento.html', kind: 'file', createWritable: async () => {
+            if (how === 'error') throw new DOMException('disk full', 'QuotaExceededError')
+            const parts = []
+            return { write: async (b) => { parts.push(b) }, close: async () => { window.wrote = await new Blob(parts).text() }, abort: async () => {} }
+          } }
+        }
+      }, how)
+      const now = (x) => x.p.evaluate(() => ({ on: window.bento.doc.collab.on, shared: window.bento.doc.collab.shared, online: window.bento.sync.transports().includes('online'), asked: window.asked, wrote: window.wrote }))
+      const invite = async (file, how) => {
+        const x = await start(file), had = x.sockets.length
+        await dialog(x.p, how)
+        await press(x.p, 'Invite to edit…'); await x.p.waitForTimeout(1200)
+        return { x, had, s: await now(x) }
+      }
+      for (const [how, what] of [['cancel', 'cancelled'], ['error', 'with a write error']]) {
+        const { x, had, s } = await invite(stopped, how)
+        ok(collabOf(copy).ownerPriv === undefined && had === 0 && s.asked === 1 && s.on === false && !('shared' in s && s.shared === false) && !s.online, `a member who stopped, invite ${what}: stopped again (on ${s.on}, online ${s.online})`)
+        await dialog(x.p, 'none')
+        const own = await save(x.p)
+        ok(own && await opens(own) === 0, '…and so is the file they save next')
+        await x.close()
+      }
+      {
+        const { x, s } = await invite(never, 'cancel')
+        ok(s.asked === 1 && s.on === false && s.shared === false && !s.online, `one nobody shared, cancelled: never shared, as before (on ${s.on}, shared ${s.shared})`)
+        await x.close()
+      }
+      {
+        const { x, had, s } = await invite(copy, 'cancel')
+        ok(had === 1 && s.asked === 1 && s.on === true && s.online && x.sockets.length === 1, `a member who is live, cancelled: still live, on the same connection (${had}, ${x.sockets.length})`)
+        await x.close()
+      }
+      {
+        const { x, s } = await invite(stopped, 'write'), f = join(dir, 'member-copy.bento.html')
+        writeFileSync(f, s.wrote ?? '')
+        ok(s.wrote && s.on === true && s.online && collabOf(f).on === true && await opens(f) === 1, `a member who stopped, copy written: live again, and the copy connects (on ${s.on})`)
+        await x.close()
+      }
+      for (const [who, file] of [['a member', stopped], ['an owner', plain]]) {
+        // pressed again while its dialog is open: one share at a time, or the first
+        // one's cancel would switch off what the second had sent out
+        const x = await start(file)
+        await dialog(x.p, 'hold')
+        await press(x.p, 'Invite to edit…'); await x.p.waitForTimeout(600)
+        const held = await now(x)
+        await press(x.p, 'Invite to edit…'); await x.p.waitForTimeout(600)
+        const twice = await now(x)
+        await x.p.evaluate(() => window.cancelIt()); await x.p.waitForTimeout(600)
+        const s = await now(x)
+        await dialog(x.p, 'write'); await press(x.p, 'Invite to edit…'); await x.p.waitForTimeout(1000)
+        const after = await now(x)
+        ok(held.asked === 1 && held.on === true && twice.asked === 1 && s.on === false && !s.online && after.wrote && after.on === true, `${who} presses Invite twice: one dialog (${twice.asked}), off when it is cancelled, and it works again after`)
+        await x.close()
+      }
+      {
+        // another deck is opened while the dialog waits: its sharing is its own
+        const other = as('other', {}), html = readFileSync(other, 'utf8').replace(/"docId":"[^"]+"/, '"docId":"another-deck-0001"')
+        const x = await start(stopped)
+        await dialog(x.p, 'hold')
+        await press(x.p, 'Invite to edit…'); await x.p.waitForTimeout(600)
+        await x.p.evaluate(async (html) => {
+          const dt = new DataTransfer(); dt.items.add(new File([html], 'other.bento.html', { type: 'text/html' }))
+          const at = document.querySelector('.ed-canvas-wrap')
+          for (const k of ['dragover', 'drop']) at.dispatchEvent(new DragEvent(k, { bubbles: true, cancelable: true, dataTransfer: dt }))
+        }, html)
+        await x.p.waitForTimeout(1200)
+        const id = await x.p.evaluate(() => window.bento.doc.docId), was = await now(x)
+        await x.p.evaluate(() => window.cancelIt()); await x.p.waitForTimeout(700)
+        const s = await now(x)
+        ok(id === 'another-deck-0001' && was.on === true && s.on === true, `another deck opened meanwhile, then cancelled: that one stays live (${id}, on ${s.on})`)
+        await x.close()
+      }
+      {
+        // no file dialog at all: the download IS the copy, never a cancel
+        const x = await start(stopped)
+        const f = await written(x.p, () => press(x.p, 'Invite to edit…')); await x.p.waitForTimeout(500)
+        const s = await now(x)
+        ok(f && s.on === true && s.online && await opens(f) === 1, `…the same where the browser downloads (on ${s.on})`)
+        await x.close()
+      }
+      {
+        // only the owner can broadcast: a member's try leaves sharing as it was
+        const x = await start(stopped)
+        await press(x.p, 'Slideshow', ['More ways to present']); await x.p.waitForTimeout(1500)
+        const popup = x.p.waitForEvent('popup', { timeout: 6000 }).catch(() => null)
+        await x.p.keyboard.press('s')
+        const speaker = await popup
+        await speaker?.waitForTimeout(800)
+        const pressed = await speaker?.evaluate(() => { const b = document.querySelector('[data-nav="live"]'); b?.click(); return !!b })
+        await x.p.waitForTimeout(1200)
+        const s = await now(x)
+        ok(speaker && pressed && s.on === false && !s.online && x.sockets.length === 0, `a member who stopped, trying to broadcast: still stopped, and never connected (on ${s.on}, ${x.sockets.length} sockets)`)
+        await x.close()
+      }
     }
     for (const [label, opener] of routes.off) {
       const x = await start(plain)

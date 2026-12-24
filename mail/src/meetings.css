@@ -1,0 +1,63 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/mail — the next-meeting chip in the bar, and the Join row in the event
+   dialog (meetings-ui.ts). The bar's tokens and sizes, nothing new. */
+
+/* One unit, like Save and its caret: what is next (opens the calendar), and
+   Join. It gives way first when the bar is tight: the text shrinks and
+   ellipsises, then at phone width only the camera stays. */
+.m-meet {
+  display: inline-flex; align-items: stretch; min-width: 0; flex: 0 1 auto;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--field);
+}
+.m-meet[hidden] { display: none; }
+.m-meet .m-btn { min-height: 30px; border-radius: 7px; }
+.m-meet-what { min-width: 0; max-width: 240px; padding-inline: 8px; gap: 7px; color: var(--ink); }
+.m-meet-text { min-width: 0; display: flex; gap: 4px; white-space: nowrap; }
+.m-meet-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.m-meet-when { flex: none; color: var(--ink-2); }
+.m-meet-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
+.m-meet-live .m-meet-dot { background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 22%, transparent); }
+.m-meet-join {
+  padding-inline: 9px; color: var(--blue); font-weight: 600;
+  border-start-start-radius: 0; border-end-start-radius: 0; border-inline-start: 1px solid var(--line);
+}
+.m-meet-join[hidden] { display: none; }
+.m-meet-nolink .m-meet-what { border-radius: 7px; }
+/* the mailbox title gives way first, then the chip: never the buttons */
+.m-bar > .m-title { flex-shrink: 20; }
+.m-tools:has(> .m-meet:not([hidden])) { min-width: 0; }
+
+/* the bar's labels go at 1100px; the countdown stays until there is no room */
+@media (max-width: 1100px) { .m-meet-what { max-width: 200px; } }
+/* phone width: only the camera, and nothing at all for a meeting with no link */
+@media (max-width: 760px) {
+  .m-meet { border: 0; background: none; }
+  .m-meet-what { display: none; }
+  .m-meet-join { border: 0; border-radius: 8px; padding: 6px; min-width: 32px; }
+  .m-meet.m-meet-nolink { display: none; }
+}
+
+/* the event dialog's Join row */
+.m-joinrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 0 6px; }
+.m-joinrow[hidden] { display: none; }
+.m-joinbtn { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--blue); }
+.m-joinhost { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+
+/* the join dialog: which meeting, above where it goes */
+.m-join-event { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+
+/* preferences: the reminder choice and its note */
+.m-pref-v { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.m-pref-note { color: var(--muted); font-size: 12px; max-width: 240px; text-align: end; }
+.m-pref-note[hidden] { display: none; }
+
+/* A phone's bar is full to the edge without the chip (380 px: the last
+   button ends at 380). While the camera shows, the bar's gaps and the view
+   switch's padding give it room, so no button is pushed off screen. */
+@media (max-width: 520px) {
+  .m-bar:has(.m-meet:not([hidden]):not(.m-meet-nolink)) { gap: 6px; }
+  .m-bar:has(.m-meet:not([hidden]):not(.m-meet-nolink)) .m-tools { gap: 6px; }
+  .m-bar:has(.m-meet:not([hidden]):not(.m-meet-nolink)) .m-segbtn { padding-inline: 8px; }
+  .m-meet-join { min-width: 30px; padding: 6px 5px; }
+}

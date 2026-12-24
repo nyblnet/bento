@@ -113,6 +113,17 @@ function firstFamily(stack: string): string {
   return first.replace(/^['"]|['"]$/g, '').trim().toLowerCase()
 }
 
+/**
+ * Whether `fam` (a first family, any case) reaches every viewer: declared in
+ * doc.fonts, one of SYSTEM_FAMILIES, or neither. One truth for validateDoc's
+ * font-not-embedded finding and the Replace fonts dialog's chip (fontswap.ts).
+ */
+export function familyStatus(doc: BentoDoc, fam: string): 'embedded' | 'system' | 'not-embedded' {
+  const f = fam.trim().toLowerCase()
+  if ((doc.fonts ?? []).some((x) => typeof x?.family === 'string' && x.family.trim().toLowerCase() === f)) return 'embedded'
+  return SYSTEM_FAMILIES.has(f) ? 'system' : 'not-embedded'
+}
+
 const morphKey = (el: SlideElement) => el.morphId || el.id
 
 /**
@@ -203,12 +214,11 @@ export function validateDoc(doc: BentoDoc, opts: ValidateOpts = {}): ValidateRes
       message: `This deck carries live-session keys (${held.join(', ')}): ${grants.join('; ')}. Anything that receives this file or its JSON holds the same access${c.role === 'reader' ? ' — a read-only copy still carries the room key' : ''}. Expected in your own working file; before handing the deck to a chat, a ticket or an agent, use window.bento.read() or Save → Copy document JSON, which leave the keys out.` })
   }
 
-  const embedded = new Set((doc.fonts ?? []).map((f) => f.family.trim().toLowerCase()))
   const seenFallback = new Set<string>()
   const checkFamily = (stack: string | undefined, where: Omit<Finding, 'code' | 'severity' | 'message'>) => {
     if (!stack) return
     const fam = firstFamily(stack)
-    if (!fam || embedded.has(fam) || SYSTEM_FAMILIES.has(fam)) return
+    if (!fam || familyStatus(doc, fam) !== 'not-embedded') return
     // one finding per family — a deck sets the same stack on 40 elements
     if (seenFallback.has(fam)) return
     seenFallback.add(fam)

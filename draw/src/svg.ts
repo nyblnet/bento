@@ -19,15 +19,32 @@
 //     of our own outlines, a tip only selects one of our own tip drawings;
 //   - path data is ours (kinds.ts, router.ts) and is still checked against a
 //     character whitelist before it is written;
-//   - no `style` attribute, no <foreignObject>, no <script>, no event
-//     attribute and no `href` is ever written, so there is no place in the
-//     output where a value could turn into a request or into running code.
+//   - no `style` attribute, no <foreignObject>, no <script> and no event
+//     attribute is ever written. The ONE `href` is a picture's, on <image>,
+//     and it is written only when it is a data: URL of a raster that passed
+//     images.ts's strict check (or, on the canvas only, a `blob:` URL this
+//     page minted from one). A picture's `src` only NAMES an asset; one that
+//     is not an asset key, or whose asset fails the check, is drawn as an
+//     empty frame. So there is no place in the output where a value could
+//     turn into a request or into running code.
+//   - ONE url() is written, and only in one shape: `fill="url(#bdh…)"` for a
+//     hatched fill, naming a <pattern> written right beside it in the same
+//     markup. Its id is `bdh`, a number and the two colours after safeColor()
+//     spelled in [a-z0-9_] alone (`hatchId`), so nothing from a file can end
+//     the attribute or point anywhere but at that pattern. What the pattern
+//     draws follows from its id alone, so two copies of one id (two exports
+//     on one page) draw the same thing whichever one a browser finds.
 //
-// The elements written are svg, g, path, rect, text, tspan, title and desc.
+// The elements written are svg, g, path, rect, text, tspan, title, desc,
+// image and pattern.
 
 import type { Box, Edge, Page, Pt, Routed, Shape } from './model.ts'
 import { isEdge, shapeBounds, unionBox } from './model.ts'
-import { EDGE, kindOf, lookOf, textBoxOf } from './kinds.ts'
+import { EDGE, kindOf, lookOf, textBoxOf, type Look } from './kinds.ts'
+import { brushOf, inkShapePath } from './ink.ts'
+import { ASSET_KEY, isImageDataUrl } from './images.ts'
+import { hash32, seed2, wobble } from './sketch.ts'
+import { votesOf } from './votes.ts'
 
 /** The label font. System fonts only: a drawing never fetches a font, and an
  *  exported SVG draws with whatever the reader's machine has. */
@@ -303,27 +320,202 @@ function textMarkup(lines: string[], x: number, y0: number, lineHeight: number, 
   return out + '</text>'
 }
 
+// ───────────────────────────────────────────────────── fill styles, sketch
+
+const bare = (c: string): boolean => c === '' || /^(none|transparent)$/i.test(c)
+
+/** A colour after safeColor() as a word an id may hold: letters and digits
+ *  stay, anything else becomes `_` and its code, so two colours never give
+ *  the same word. */
+const idWord = (c: string): string => c.toLowerCase().replace(/[^a-z0-9]/g, (ch) => `_${ch.charCodeAt(0).toString(16)}`)
+
+/**
+ * The id of a hatch pattern: `bdh`, the item's number (a hash of its id: the
+ * id itself never reaches the output), and the two colours. Made of
+ * [a-z0-9_] only. Unique per item, so an item's own node always holds the
+ * pattern it names; and what the pattern draws is a function of the id.
+ */
+export function hatchId(itemId: unknown, bg: string, line: string): string {
+  return `bdh${hash32(String(itemId)).toString(36)}_${idWord(bg)}_${idWord(line)}`
+}
+
+/** Line spacing of a hatch, px. */
+const HATCH = 8
+
+/**
+ * How a shape's inside is painted: the fill attribute(s), and any <pattern>
+ * it names. `fillStyle` absent (or unknown) paints the fill as it always did.
+ */
+function paintOf(id: unknown, look: Look, kindFill: string, kindStroke: string): { attrs: string; defs: string } {
+  const base = safeColor(look.fill, kindFill)
+  // the fill colour wins: a solid or half fill with no colour is no fill (kinds.ts filled)
+  switch (look.fillStyle) {
+    case 'none': return { attrs: ' fill="none"', defs: '' }
+    case 'semi': return { attrs: bare(base) ? ` fill="${base}"` : ` fill="${base}" fill-opacity="0.5"`, defs: '' }
+    case 'hatch': {
+      const st = safeColor(look.stroke, kindStroke)
+      const line = bare(st) ? EDGE.stroke : st
+      const bg = bare(base) ? 'none' : base
+      const pid = hatchId(id, bg, line)
+      const defs = `<pattern id="${pid}" patternUnits="userSpaceOnUse" width="${HATCH}" height="${HATCH}" patternTransform="rotate(45)">`
+        + (bg === 'none' ? '' : `<rect width="${HATCH}" height="${HATCH}" fill="${bg}"/>`)
+        + `<path d="M${HATCH / 2} 0V${HATCH}" stroke="${line}" stroke-width="1.5"/></pattern>`
+      return { attrs: ` fill="url(#${pid})"`, defs }
+    }
+    default: return { attrs: ` fill="${base}"`, defs: '' }
+  }
+}
+
+/** How far a sketched stroke wanders: more for a thicker line, never more
+ *  than a twentieth of the shape's smaller side. */
+const sketchAmp = (sw: number, room: number): number => Math.min(0.6 + sw * 0.35, 3, Math.max(0.3, room / 20))
+
+/**
+ * A stroke drawn by hand: two passes along `d`, seeded by the item, the
+ * second thinner. Empty when `d` cannot be read (the caller draws it clean).
+ */
+function sketchStrokes(d: string, id: unknown, sw: number, room: number, attrs: string): string {
+  const seed = hash32(String(id))
+  const amp = sketchAmp(sw, room)
+  const a = wobble(d, seed, amp)
+  const b = wobble(d, seed2(seed), amp)
+  if (!a || !b || !PATH_OK.test(a) || !PATH_OK.test(b)) return ''
+  return `<path d="${a}" fill="none" stroke-width="${n(sw)}"${attrs}/>`
+    + `<path d="${b}" fill="none" stroke-width="${n(sw * 0.6)}"${attrs}/>`
+}
+
 /** Faded items are wrapped in one group, so the outline, the tips and the
  *  label fade as one picture and not as layers showing through each other. */
 const faded = (inner: string, opacity: number): string =>
   opacity < 1 ? `<g opacity="${n(opacity)}">${inner}</g>` : inner
 
+/** What a picture's asset key is drawn from: the asset's data: URL (the
+ *  export), or a blob: URL minted from it (the canvas). Absent: no pictures,
+ *  only their frames (the still in a saved file). */
+export type AssetHref = (key: string) => string | undefined
+
+/** A `blob:` URL as a browser mints one for this page: its origin, then a
+ *  UUID. Nothing else in it, so nothing can end the attribute. */
+const BLOB_URL = /^blob:(?:null|https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?|file:\/\/)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/** An href a picture may be drawn from. */
+export const safeImageHref = (v: unknown): v is string =>
+  typeof v === 'string' && (BLOB_URL.test(v) || isImageDataUrl(v))
+
+/** A picture's box when there is nothing to show in it: a quiet frame with a
+ *  small mountain and sun, our own drawing. Paths only. */
+function picturePlaceholder(w: number, h: number): string {
+  const g = Math.max(4, Math.min(w, h) * 0.34)
+  const x = (w - g) / 2, y = (h - g * 0.8) / 2
+  const at = (u: number, v: number): string => `${n(x + u * g)} ${n(y + v * g)}`
+  const r = g * 0.1
+  const sx = x + g * 0.78, sy = y + g * 0.16
+  return `<path d="M0 0H${n(w)}V${n(h)}H0Z" fill="#EEF2F8" stroke="#AEB8C6" stroke-width="1" stroke-dasharray="4 3"/>`
+    + `<path d="M${at(0, 0.8)}L${at(0.34, 0.36)}L${at(0.56, 0.62)}L${at(0.72, 0.46)}L${at(1, 0.8)}Z" fill="#AEB8C6"/>`
+    + `<path d="M${n(sx - r)} ${n(sy)}A${n(r)} ${n(r)} 0 1 0 ${n(sx + r)} ${n(sy)}A${n(r)} ${n(r)} 0 1 0 ${n(sx - r)} ${n(sy)}Z" fill="#AEB8C6"/>`
+}
+
+/** A picture, in its own coordinates: an optional fill behind it, the
+ *  picture covering its box and cut to it (a box resized out of proportion
+ *  crops, it never stretches), an optional outline, the caption. */
+function imageMarkup(s: Shape, asset: AssetHref | undefined, measure: Measure): string {
+  const look = lookOf(s)
+  const box = `M0 0H${n(s.w)}V${n(s.h)}H0Z`
+  let out = ''
+  const fill = safeColor(look.fill, 'none')
+  if (fill !== 'none' && fill !== 'transparent') out += `<path d="${box}" fill="${fill}"/>`
+  let href: string | undefined
+  try { href = typeof s.src === 'string' && ASSET_KEY.test(s.src) && asset ? asset(s.src) : undefined } catch { href = undefined }
+  if (safeImageHref(href)) out += `<image href="${esc(href)}" width="${n(s.w)}" height="${n(s.h)}" preserveAspectRatio="xMidYMid slice"/>`
+  else out += picturePlaceholder(s.w, s.h)
+  const stroke = safeColor(look.stroke, 'none')
+  if (stroke !== 'none' && look.sw > 0) out += `<path d="${box}" fill="none" stroke="${stroke}" stroke-width="${n(look.sw)}" stroke-linejoin="round"${dashAttrs(look.dash, look.sw)}/>`
+  const l = labelLayout(s, measure)
+  out += textMarkup(l.lines, l.x, l.y0, l.lineHeight, l.size, l.anchor, look.bold, safeColor(look.color, kindOf('image').color))
+  return faded(out, look.opacity)
+}
+
+/** What a shape is drawn with besides itself. */
+export interface ShapeOpts {
+  /** draw its dot votes as a badge (workshop.ts); off in an export unless the
+   *  person asks for them */
+  votes?: boolean
+  /** the voter id whose own dots the badge marks */
+  me?: string
+}
+
+/**
+ * The dot-vote badge: a pill in the shape's top right corner with the number
+ * of dots, ringed when `me` has one there. NUMBERS ONLY reach the output: the
+ * count is summed from cleaned whole numbers (votes.ts) and the voter ids
+ * never leave this function.
+ */
+export function voteBadge(s: Shape, me?: string): string {
+  const votes = votesOf(s)
+  let total = 0
+  for (const v of votes.values()) total += v
+  if (total <= 0) return ''
+  const label = total > 999 ? '999+' : String(Math.floor(total))
+  const h = 22
+  const w = Math.max(h, label.length * 7.6 + 12)
+  const x = Math.max(0, fin(s.w) - w - 6)
+  const y = 6
+  const mine = !!me && (votes.get(me) ?? 0) > 0
+  let out = `<g>`
+  out += `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${h}" rx="${h / 2}" fill="#2F6FED" stroke="#FFFFFF" stroke-width="1.5"/>`
+  if (mine) out += `<rect x="${n(x + 3)}" y="${n(y + 3)}" width="${n(w - 6)}" height="${h - 6}" rx="${(h - 6) / 2}" fill="none" stroke="#FFFFFF" stroke-width="1.5"/>`
+  out += `<text x="${n(x + w / 2)}" y="${n(y + 15.5)}" font-family="${FONT}" font-size="12" font-weight="700" text-anchor="middle" fill="#FFFFFF">${label}</text>`
+  return out + '</g>'
+}
+
 /**
  * One shape, in its OWN coordinates (0…w, 0…h): the outline, then the label.
  * No outer <svg> and no rotation, the caller places and rotates it. Nothing
  * for hit testing is added: that is done from the model, not from the DOM.
+ * `asset` resolves a picture's key (absent: pictures are drawn as frames).
  */
-export function shapeMarkup(s0: Shape, measure: Measure): string {
+export function shapeMarkup(s0: Shape, measure: Measure, assetOrOpts?: AssetHref | ShapeOpts, more: ShapeOpts = {}): string {
+  // (integration) draw-images added `asset` and draw-workshop `opts` as the
+  // same third argument: a function is the asset lookup, an object the opts
+  const asset = typeof assetOrOpts === 'function' ? assetOrOpts : undefined
+  const opts = typeof assetOrOpts === 'object' && assetOrOpts ? assetOrOpts : more
   const s = sane(s0)
+  if (s.kind === 'image') return imageMarkup(s, asset, measure)
   const kind = kindOf(s.kind)
   const look = lookOf(s)
+  if (s.kind === 'ink') return faded(inkMarkup(s, look.stroke, kind.stroke) + labelMarkup(s, measure, safeColor(look.color, kind.color)), look.opacity)
   let d = kind.path(s.w, s.h)
   if (typeof d !== 'string' || !PATH_OK.test(d)) d = `M0 0H${n(s.w)}V${n(s.h)}H0Z`
-  let out = `<path d="${d}" fill="${safeColor(look.fill, kind.fill)}" stroke="${safeColor(look.stroke, kind.stroke)}"`
-    + ` stroke-width="${n(look.sw)}" stroke-linejoin="round"${dashAttrs(look.dash, look.sw)}/>`
+  const paint = paintOf(s.id, look, kind.fill, kind.stroke)
+  const stroke = safeColor(look.stroke, kind.stroke)
+  const lines = ` stroke="${stroke}" stroke-linejoin="round"${dashAttrs(look.dash, look.sw)}`
+  // sketched: the inside is the clean outline, the stroke is drawn by hand
+  const hand = look.sketch && look.sw > 0 && !bare(stroke)
+    ? sketchStrokes(d, s.id, look.sw, Math.min(s.w, s.h), lines + (look.dash === 'solid' ? ' stroke-linecap="round"' : ''))
+    : ''
+  let out = paint.defs + (hand
+    ? `<path d="${d}"${paint.attrs} stroke="none"/>` + hand
+    : `<path d="${d}"${paint.attrs} stroke="${stroke}" stroke-width="${n(look.sw)}" stroke-linejoin="round"${dashAttrs(look.dash, look.sw)}/>`)
+  out += labelMarkup(s, measure, safeColor(look.color, kind.color))
+  // the badge is not faded with the shape: a dot is read at full strength
+  return faded(out, look.opacity) + (opts.votes ? voteBadge(s, opts.me) : '')
+}
+
+function labelMarkup(s: Shape, measure: Measure, color: string): string {
   const l = labelLayout(s, measure)
-  out += textMarkup(l.lines, l.x, l.y0, l.lineHeight, l.size, l.anchor, look.bold, safeColor(look.color, kind.color))
-  return faded(out, look.opacity)
+  return textMarkup(l.lines, l.x, l.y0, l.lineHeight, l.size, l.anchor, lookOf(s).bold, color)
+}
+
+/** A freehand stroke: one filled outline (ink.ts), in the stroke colour. A
+ *  highlighter is see-through as a whole, so where it crosses itself it is
+ *  not darker. A colour of nothing would make the stroke impossible to find,
+ *  so it is drawn in the default. */
+function inkMarkup(s: Shape, stroke: string, fallback: string): string {
+  let d = inkShapePath(s)
+  if (!PATH_OK.test(d)) d = ''
+  let color = safeColor(stroke, fallback)
+  if (color === 'none' || color === 'transparent') color = fallback
+  return `<path d="${d}" fill="${color}"${brushOf(s) === 'highlighter' ? ' opacity="0.4"' : ''}/>`
 }
 
 // ────────────────────────────────────────────────────────────────── edges
@@ -356,7 +548,8 @@ const tipLen = (sw: number): number => Math.max(8, sw * 4)
  * One tip, drawn with its point AT `p` and pointing along `dir`.
  *
  * Tips are geometry of our own, not <marker>s: a marker is referenced through
- * `url(#id)`, ids are document-global, and this file writes no url() at all.
+ * `url(#id)`, ids are document-global, and the only url() this file writes is
+ * a hatch's (`paintOf`).
  * The tip NAME only chooses a branch here; an unknown one draws nothing.
  */
 function tipMarkup(tip: unknown, p: Pt, dir: Pt, len: number, stroke: string, sw: number): string {
@@ -402,8 +595,13 @@ export function edgeMarkup(e: Edge, r: Routed, measure: Measure, plate?: string)
   const d = typeof r?.d === 'string' && r.d !== '' && ROUTE_OK.test(r.d)
     ? r.d
     : flat.map((p, i) => `${i ? 'L' : 'M'}${n(p.x)} ${n(p.y)}`).join('')
-  let out = `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${n(look.sw)}"`
-    + ` stroke-linejoin="round" stroke-linecap="round"${look.dash === 'dashed' ? dashAttrs('dashed', look.sw) : look.dash === 'dotted' ? ` stroke-dasharray="0 ${n(look.sw * 2.2)}"` : ''}/>`
+  const dash = look.dash === 'dashed' ? dashAttrs('dashed', look.sw) : look.dash === 'dotted' ? ` stroke-dasharray="0 ${n(look.sw * 2.2)}"` : ''
+  // sketched: the router's line, drawn by hand; the tips stay clean
+  const hand = look.sketch && look.sw > 0 && !bare(stroke)
+    ? sketchStrokes(d, e.id, look.sw, Infinity, ` stroke="${stroke}" stroke-linejoin="round" stroke-linecap="round"${dash}`)
+    : ''
+  let out = hand || `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${n(look.sw)}"`
+    + ` stroke-linejoin="round" stroke-linecap="round"${dash}/>`
 
   // The start tip points OUT of the route, against the direction it leaves
   // in; the end tip points the way the route arrives.
@@ -507,9 +705,14 @@ export interface PageSvgOpts {
   pad?: number
   /** a colour behind everything; absent or null = transparent */
   bg?: string | null
+  /** draw dot votes (workshop.ts) as badges; absent = not, an export leaves
+   *  them out unless the person asks for them */
+  votes?: boolean
   /** read out by assistive technology as the picture's name and description */
   title?: string
   desc?: string
+  /** a picture's key to its data: URL; absent = pictures as empty frames */
+  assets?: AssetHref
 }
 
 /**
@@ -535,7 +738,7 @@ export function pageSvg(page: Page, route: (e: Edge) => Routed, measure: Measure
     if ('edge' in d) { svg += edgeMarkup(d.edge, d.routed, measure, plate); continue }
     const s = sane(d.shape)
     const rot = isNum(s.rot) && s.rot % 360 !== 0 ? ` rotate(${n(s.rot)} ${n(s.w / 2)} ${n(s.h / 2)})` : ''
-    svg += `<g transform="translate(${n(s.x)} ${n(s.y)})${rot}">${shapeMarkup(s, measure)}</g>`
+    svg += `<g transform="translate(${n(s.x)} ${n(s.y)})${rot}">${shapeMarkup(s, measure, opts.assets, { votes: opts.votes === true })}</g>`
   }
   return { svg: svg + '</svg>', box }
 }
