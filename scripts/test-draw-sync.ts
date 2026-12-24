@@ -554,6 +554,118 @@ H('4. mergeOrder: a recorded order, with what it does not name kept in place')
 
 // ─────────────────────────────────────────────────── 5. the session itself
 
+H('4. undo and redo never take or return somebody else\'s work')
+{
+  const T = (s: AStore): string => s.page.shapes.map((x) => x.id).join()
+  // drawn by me, coloured by them
+  const { s } = store()
+  s.change(() => { s.page.shapes.push(rect('mine', 5, 5)) })
+  remote(s, (d) => { (d.pages[0].shapes.find((x) => x.id === 'mine') as Shape).fill = '#ff0000'; (d.pages[0].shapes[0] as Shape).fill = '#00ff00' })
+  s.undo()
+  ok(itemAt(s, 'mine')?.fill === '#ff0000' && s.lastChange.kept === true, 'a shape I drew and they coloured stays through my undo, and it says so')
+  s.redo()
+  ok(itemAt(s, 'mine')?.fill === '#ff0000' && itemAt(s, 's0').fill === '#00ff00', 'and redo changes nothing of theirs')
+  // drawn by me, deleted by them: neither way brings it back
+  const { s: t } = store()
+  t.change(() => { t.page.shapes.push(rect('mine', 5, 5)) })
+  remote(t, (d) => { M.removeItems(d.pages[0], new Set(['mine'])) })
+  t.undo(); t.redo()
+  ok(!itemAt(t, 'mine'), 'a shape they deleted does not come back by undo and redo')
+  // nobody touched it: gone and back, exactly
+  const { s: u } = store()
+  u.change(() => { u.page.shapes.push(rect('mine', 5, 5)) })
+  const whole = J(u.doc.pages)
+  u.undo(); const without = T(u); u.redo()
+  ok(!without.includes('mine') && J(u.doc.pages) === whole && !u.lastChange.kept, 'one nobody else touched goes and comes back as it was')
+  // the stacking order: only what I moved goes back
+  const { s: o } = store()
+  const o0 = T(o)
+  o.change(() => { const p = o.page; p.shapes.push(p.shapes.shift()!) }) // mine: s0 to the front
+  remote(o, (d) => { const p = d.pages[0]; p.shapes.unshift(p.shapes.splice(p.shapes.findIndex((x) => x.id === 's2'), 1)[0]) }) // theirs: s2 to the back
+  const both = T(o)
+  o.undo()
+  const back = T(o).split(',')
+  ok(back.indexOf('s2') < back.indexOf('s1') && back.indexOf('s0') < back.indexOf('s1') && back.indexOf('e0') === 3, `my re-stacking is undone, theirs stays (${o0} / ${both} / ${back})`)
+  o.redo()
+  ok(T(o) === both, `and redo does mine again (${T(o)})`)
+
+  // pages: one I added and they drew on, one they deleted, the order they gave
+  const { s: p } = store()
+  p.changeDoc(() => { p.doc.pages.push({ id: 'new', name: 'New', shapes: [] }) })
+  remote(p, (d) => { d.pages.find((g) => g.id === 'new')!.shapes.push(rect('theirs', 1, 1)) })
+  p.undo()
+  ok(p.doc.pages.some((g) => g.id === 'new' && g.shapes.length === 1) && p.lastChange.kept === true, 'a page I added and they drew on stays through my undo')
+  p.redo()
+  remote(p, (d) => { d.pages = d.pages.filter((g) => g.id !== 'new') })
+  p.undo(); p.redo()
+  ok(!p.doc.pages.some((g) => g.id === 'new'), 'deleted by them, undo and redo do not return it')
+  const { s: q } = store()
+  q.changeDoc(() => { q.doc.pages.push({ id: 'new', name: 'New', shapes: [] }) })
+  remote(q, (d) => { d.pages.reverse() })
+  const rev = q.doc.pages.map((g) => g.id).join()
+  q.changeDoc(() => { q.doc.title = 'Mine' })
+  remote(q, (d) => { d.pages.reverse(); d.pages.reverse(); d.pages.unshift(d.pages.pop()!) })
+  const theirs = q.doc.pages.map((g) => g.id).join()
+  q.undo()
+  ok(q.doc.pages.map((g) => g.id).join() === theirs && theirs !== rev && q.doc.title !== 'Mine', 'undoing my title leaves the page order they made')
+
+  // comments: answered or resolved by them
+  const { s: c } = store()
+  c.changeComments(() => { c.doc.comments = { c1: { id: 'c1', page: 'p-1', x: 1, y: 1, author: 'Me', at: '2026-01-01T00:00:00.000Z', text: 'hm' } } })
+  remote(c, (d) => { d.comments!.r1 = { id: 'r1', parent: 'c1', author: 'They', at: '2026-01-01T00:00:01.000Z', text: 'yes' } })
+  c.undo()
+  ok(!!c.doc.comments?.c1 && !!c.doc.comments.r1, 'a comment they answered stays, with the answer')
+}
+
+H('4. undo with two people, 400 random mixtures')
+{
+  // Who wrote each field last. An undo or a redo may touch only what is this
+  // person's: it changes no field somebody else wrote last, takes away no item
+  // they have worked on, and returns none they deleted.
+  let seed = 7
+  const rnd = (n: number): number => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n }
+  const KEYS = ['x', 'y', 'fill', 'stroke', 'size'] as const
+  let bad = ''
+  let walks = 0
+  for (let run = 0; run < 400 && !bad; run++) {
+    const { s } = store()
+    const theirs = new Map<string, unknown>() // item.key they wrote last -> value
+    const goneBy = new Set<string>()
+    let n = 0
+    const value = (k: string): unknown => (k === 'fill' || k === 'stroke' ? `#${(100000 + ++n).toString()}` : ++n)
+    const act = (d: DrawDoc, them: boolean): void => {
+      const g = d.pages[0]
+      const r = rnd(10)
+      if (r < 2) { const id = `${them ? 't' : 'm'}${run}-${++n}`; g.shapes.push(rect(id, n, n)); if (them) theirs.set(`${id}.w`, 100); return }
+      const it = g.shapes[rnd(g.shapes.length)] as unknown as Record<string, unknown> | undefined
+      if (!it) return
+      const id = it.id as string
+      if (r < 3) { M.removeItems(g, new Set([id])); for (const k of [...theirs.keys()]) if (k.startsWith(`${id}.`)) theirs.delete(k); if (them) goneBy.add(id); return }
+      const k = KEYS[rnd(KEYS.length)]
+      it[k] = value(k)
+      if (them) theirs.set(`${id}.${k}`, it[k]); else theirs.delete(`${id}.${k}`)
+    }
+    for (let i = 0; i < 24 && !bad; i++) {
+      const r = rnd(10)
+      if (r < 3) s.change(() => act(s.doc, false))
+      else if (r < 6) remote(s, (d) => act(d, true))
+      else {
+        walks++
+        const what = r < 8 ? 'undo' : 'redo'
+        s[what]()
+        for (const id of goneBy) if (itemAt(s, id)) bad = `run ${run}: ${what} returned ${id}, which they deleted`
+        for (const [at, v] of theirs) {
+          const [id, k] = at.split('.')
+          const it = itemAt(s, id) as unknown as Record<string, unknown> | undefined
+          if (!it) bad = `run ${run}: ${what} took ${id}, which they had worked on`
+          else if (k !== 'w' && it[k] !== v) bad = `run ${run}: ${what} changed ${at} from ${String(v)} to ${String(it[k])}`
+        }
+      }
+    }
+  }
+  ok(!bad, `${walks} undos and redos among their edits, none of which moves their work ${bad}`)
+}
+
 H('5. the host answers')
 {
   const { s } = store()

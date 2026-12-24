@@ -8700,6 +8700,27 @@ try {
     }
     quiet()
   }
+  // ─────────── AV. two people: undo
+  if (section('AV. two people: undo')) {
+    const { quiet, world, same, byA, settle, shapeOf, toastOf, pressOn } = twoPeople()
+    {
+      const w = await world(), { A, B, ctx } = w
+      await pressOn(B, 'r')
+      await drag(B, await toClient(B, { x: 600, y: 400 }), await toClient(B, { x: 720, y: 480 })); await settle(w)
+      const id = await B.evaluate(() => window.bento.store.page.shapes.at(-1).id)
+      await byA(w, (g, id) => { g.shapes.find((s) => s.id === id).fill = '#ff0000'; g.shapes.find((s) => s.id === 'a1').fill = '#00ff00' }, id)
+      const has = async () => { const [a, b] = [await shapeOf(A, id), await shapeOf(A, 'a1')]; return `${a?.fill},${b?.fill}` }
+      await pressOn(B, 'Control+z'); await settle(w)
+      const un = await has(), said = await toastOf(B)
+      await pressOn(B, 'Control+Shift+z'); await settle(w)
+      const re = await has()
+      ok(un === '#ff0000,#00ff00' && re === un, `I draw, they colour it and another; undo and redo leave their work (${un}; ${re})`)
+      ok(/changed/.test(said), `and undo says why the shape stays ("${said}")`)
+      ok(await same(w), 'both have the same drawing')
+      await ctx.close()
+    }
+    quiet()
+  }
 } finally {
   await browser.close()
   rmSync(dir, { recursive: true, force: true })

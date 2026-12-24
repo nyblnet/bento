@@ -927,7 +927,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     requestAnimationFrame(() => { outlineQueued = false; paintOutline() })
   }
 
-  store.on('doc', () => { paintStatus(); if (!store.lastChange.typing) paintProps(); queueOutline(); if (store.lastChange.full) paintPages() })
+  store.on('doc', () => { paintStatus(); if (!store.lastChange.typing) paintProps(); queueOutline(); if (store.lastChange.full) paintPages(); if (store.lastChange.kept) toast(t('Someone else has changed this since, so it stays.')) })
   store.on('dirty', paintStatus)
   store.on('view', () => {
     if (store.pageId !== lastPage) { lastPage = store.pageId; paintPages(); placeCamera(); saveView() }
