@@ -34,7 +34,7 @@ import './collab.css';
 import { inviteCopy, readerCopy } from './share.ts';
 import { serializeAuto, writeUpdatedFileAs } from '../../kernel/src/save.ts';
 import { lsGet, lsSet } from '../../kernel/src/storage.ts';
-import { offlineEnabled } from '../../kernel/src/net.ts';
+import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts';
 import {
   joinFromDoc, neverShared, onlineTransport, rotateKeys, settleShare, shareState,
   sharingOn, startSharing, stopSharing,
@@ -513,6 +513,8 @@ export function initCollab(store: Store, editor: Editor): void {
   wireOnlineStatus();
   tryJoin();
   store.on(() => tryJoin());
+  // offline mode turned here or in another tab: join if shared, and say what holds now
+  onOfflineSwitch((offline) => { if (!offline) tryJoin(); wireOnlineStatus(); if (wrap.classList.contains('open')) renderPanel(); });
 
   // scripting surface, per PLATFORM §7 (mirrors bento/slides window.bento.sync)
   const w = window as unknown as { bento?: Record<string, unknown> };

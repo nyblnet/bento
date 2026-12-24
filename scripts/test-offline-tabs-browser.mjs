@@ -131,9 +131,27 @@ try {
       ok(await until(() => open(me) === 1, 3000) && await until(async () => await title(B) === 'written offline'), 'switched off: connected again, and the other person gets it')
       ok(await until(async () => !/offline|connecting/i.test(await says(A, how.says)), 2000), `and it says that too (“${await says(A, how.says)}”)`)
 
-      await press(A, how.stop); await until(() => open(me) === 0)
+      // a tab opened meanwhile, from a shared file and from another document that nobody shared
+      await A.close(); await until(() => open(me) === 0); const blank = await tab(mine, shell(app)), alone = await save(blank); await blank.close(); await flip(true)
+      const late = await tab(mine, kept), own = await tab(mine, alone), was = [await says(late, how.says), await says(own, how.says)], k2 = tried(me)
+      ok(tried(me) === k2 && was.every((s) => app === 'talk' || /offline/i.test(s)), `opened while it is on: nothing is tried, and it says so (${was.map((s) => `“${s}”`).join(', ')})`)
+      await flip(false)
+      ok(await until(() => open(me) === 1, 3000) && await until(async () => !/offline|connecting/i.test(await says(late, how.says)), 3000), `switched off: the shared one connects (${open(me)}; “${await says(late, how.says)}”)`)
+      ok(!/offline/i.test(await says(own, how.says)) && !await own.evaluate(() => window.bento.doc.collab.on), `the other one does not, and no longer says offline (“${await says(own, how.says)}”)`)
+      await own.close()
+      const A2 = late
+      if (app === 'slides') {
+        // its own switch on, another tab's off
+        const box = async (p) => { await p.bringToFront(); if (!await p.evaluate(() => !!document.querySelector('.ed-about-overlay'))) await p.evaluate(() => document.querySelector('.ed-topbar [data-cmd="preferences"]').click()); await p.waitForSelector('.ed-about-auto'); return p.locator('label.ed-about-auto', { hasText: 'Offline mode' }).locator('input') }
+        await (await box(A2)).click(); const cut = await until(() => open(me) === 0, 1000); await A2.keyboard.press('Escape'); await A2.waitForTimeout(300)
+        const other = await tab(mine, shell('slides')); await (await box(other)).click()
+        ok(cut && await until(() => open(me) === 1, 3000) && await until(async () => /live/i.test(await says(A2, how.says))), `switched on in this very tab and off in another: connected again (“${await says(A2, how.says)}”)`)
+        await other.close()
+      }
+
+      await press(A2, how.stop); await until(() => open(me) === 0)
       const stopped = tried(me)
-      await flip(true); await A.waitForTimeout(300); await flip(false); await A.waitForTimeout(2000)
+      await flip(true); await A2.waitForTimeout(300); await flip(false); await A2.waitForTimeout(2000)
       ok(tried(me) === stopped && open(me) === 0, `sharing stopped: switching it on and off connects nothing (${tried(me) - stopped})`)
     } catch (e) { ok(false, `${app}: ${String(e.message).split('\n')[0]}`) }
     await mine.close(); await yours.close()
@@ -155,10 +173,13 @@ try {
       const speaker = await popup; await speaker.waitForSelector('[data-nav="live"]'); await speaker.waitForTimeout(300)
       const nav = (k) => speaker.evaluate((k) => document.querySelector(`[data-nav="${k}"]`).click(), k)
       const said = () => speaker.evaluate(() => document.querySelector('.sv-bcast-said')?.textContent ?? '')
-      await nav('live')
       const a = await tab(yours, file); await a.waitForSelector('.bento-present-overlay')
       const card = () => a.evaluate(() => { const c = document.querySelector('.bento-show-card'); return c && !c.hidden ? c.textContent : '' })
       const at = () => a.evaluate(() => [...document.querySelectorAll('.bento-present-overlay .slides > section')].findIndex((x) => x.classList.contains('present')))
+      await until(async () => /Waiting/.test(await card()))
+      await flipYours(true); const w1 = await until(async () => /offline mode/i.test(await card()), 1000); await flipYours(false)
+      ok(w1 && await until(async () => /Waiting/.test(await card()), 1500), `an audience waiting for the show: told of both (“${await card()}”)`)
+      await nav('live'); await until(async () => await card() === '', 12000)
       await nav('next'); ok(await until(async () => await at() === 1 && await card() === ''), `the audience follows (slide ${await at() + 1})`)
 
       await flipYours(true)
@@ -172,6 +193,14 @@ try {
       await nav('prev'); await a.waitForTimeout(700); const still = await at()
       await flipMine(false)
       ok(still === 2 && await until(async () => await at() === 1) && await said() === '', `off again: the audience follows (slide ${await at() + 1}; “${await said()}”)`)
+
+      // the network is lost first, then the switch, then the switch is off and the network still lost
+      world.unreachable = () => true; for (const s of world.open()) s.cut()
+      const l1 = await until(async () => /Connection lost/.test(await said())); await flipMine(true)
+      const l2 = await until(async () => /offline mode/i.test(await said()), 1000); await flipMine(false)
+      ok(l1 && l2 && await until(async () => /Connection lost/.test(await said()), 1500), `the network lost before the switch, and still after it: it says each (“${await said()}”)`)
+      world.unreachable = null
+      ok(await until(async () => await said() === '' && open('presenter') === 1, 15000), 'and nothing, once the show is back')
     } catch (e) { ok(false, `the show: ${String(e.message).split('\n')[0]}`) }
     await mine.close(); await yours.close()
   }

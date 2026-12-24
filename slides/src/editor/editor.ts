@@ -77,7 +77,7 @@ import { compactJson } from '../compact'
 import { parseDocInputReport } from '../compactload'
 import { gateRestored, guardOpenedDoc } from '../restoregate'
 import { lsGet, lsJson, lsSet, lsSetJson } from '../../../kernel/src/storage.ts'
-import { hostRelay } from '../../../kernel/src/net.ts'
+import { hostRelay, onOfflineSwitch } from '../../../kernel/src/net.ts'
 import { shrinkImageFile, shrinkEnabled, setShrinkEnabled, shrinkNote, fmtBytes, type ShrinkResult } from './shrink'
 import { deletePlan, expand, parents as selParents, range as selRange, toggle as selToggle } from './slidesel'
 import { dryRun, applyCompress, type DryRun } from './compressdeck'
@@ -351,6 +351,10 @@ export class Editor {
     // opted in). A never-saved demo/template stays off the relay.
     this.tryJoin()
     this.store.on('doc', () => this.tryJoin())
+    // offline mode turned here or in another tab: a deck that is shared connects again,
+    // also one opened meanwhile, and the button says what holds now
+    onOfflineSwitch((offline) => { if (!offline) this.tryJoin(); this.wireOnlineStatus() })
+    if (offlineEnabled()) this.wireOnlineStatus()
   }
 
   /** Connect to the relay if the current doc is live AND share-eligible. */
@@ -425,7 +429,7 @@ export class Editor {
     if (!tr || offlineEnabled()) {
       this.shareB.classList.remove('ed-btn-live', 'ed-btn-connecting')
       this.shareB.title = offlineEnabled() ? t('Offline mode is on — nothing leaves this computer.') : t('Not sharing yet — click to start a live session')
-      if (tr && this.shareWrap.classList.contains('open')) this.renderSharePanel()
+      if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
       return
     }
     this.shareB.classList.toggle('ed-btn-live', tr.status === 'open')

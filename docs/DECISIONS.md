@@ -23410,13 +23410,16 @@ Guarded by `scripts/test-sharing-tabs.ts` and `scripts/test-sharing-tabs-browser
 The switch says that nothing leaves this computer. Only slides listened for it being turned in another tab, so a live tab of
 talk, spaces, type or draw stayed connected and sent what was typed. bento/mail called `fetch` itself and was not covered at all.
 
-- **The kernel listens, from the first request or socket of the page** (`netFetch`, `netWebSocket`, `setOffline`). No app starts it.
+- **The kernel listens, from the first request or socket of the page** (`netFetch`, `netWebSocket`, `setOffline`, `onOfflineSwitch`).
+  No app has to start it for its connections to be cut.
 - **A connection asks to be told: `onOfflineSwitch(fn: (offline: boolean) => void): () => void`** (kernel/src/net.ts). The relay
   transport hangs up at once, without waiting for the relay's answer, says `closed` and not `connecting`, and connects again when
   the switch is off. It exists only while its document is shared, so one that was stopped is never connected by the switch.
+- **An app asks too**, for a tab without a connection: a shared file that was opened while the switch was on joins when it is off, and
+  the button says what holds now.
 - **A request is cut until its body is read**, not only until its headers are there. Reading it then fails with `OfflineError`.
-- **In a live show both sides are told.** An audience copy gets `link` with `on: false` for this and for no other loss. A presenter's
-  show goes on by the rules for a lost connection.
+- **In a live show both sides are told**, from the switch and not from the connection, which may have been away already. A
+  presenter's show goes on by the rules for a lost connection.
 - **bento/dash has its own transport.** It is hung up too, but has to call `onOfflineSwitch` to come back.
 - **What was chosen during a share action is told by counting, not by the clock** (`shareMark`; this replaces the time in "starting or
   stopping sharing holds in every open tab"). After the clock was set back, a Stop is dated later than now, and every invite

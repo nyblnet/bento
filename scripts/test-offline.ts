@@ -223,7 +223,16 @@ ok(closed.includes('wss://relay.example/live'), 'flipping the switch CLOSES the 
 
 // --- another tab flipping it (claim 5's missing half)
 net.setOffline(false)
-ok(storageHandlers.length === 1, 'the first request starts the watch on other tabs: no app has to remember it')
+for (const how of ['netFetch', 'netWebSocket', 'onOfflineSwitch'] as const) {
+  // a page of its own, where nothing has touched the switch yet
+  const page = await import(`../kernel/src/net.ts?${how}`), had = storageHandlers.length
+  if (how === 'netFetch') await page.netFetch('https://example.com/first').catch(() => {})
+  else if (how === 'netWebSocket') page.netWebSocket('wss://relay.example/first')
+  else page.onOfflineSwitch(() => {})
+  ok(storageHandlers.length === had + 1, `the first ${how} of a page starts the watch on other tabs: no app has to remember it`)
+  storageHandlers.length = had
+}
+ok(storageHandlers.length === 1, 'and here the switch did')
 net.startNetGuard()
 ok(storageHandlers.length === 1, 'and it is started once')
 const told: boolean[] = [], untell = net.onOfflineSwitch((v) => told.push(v))
@@ -252,14 +261,16 @@ ok(told.join() === 'true,false', `a connection is told of both, until it no long
   const over = async (f: (r: Response) => Promise<unknown>) => { const r = await net.netFetch('https://example.com/large'), p = f(r).then(() => 'read', (e) => e.name); await new Promise((k) => setTimeout(k, 5)); net.setOffline(true); const got = await Promise.race([p, new Promise((k) => setTimeout(() => k('still running'), 200))]); net.setOffline(false); return got }
   const all = [await over((r) => r.json()), await over((r) => r.arrayBuffer()), await over(async (r) => { const d = r.body!.getReader(); for (;;) if ((await d.read()).done) return })]
   ok(all.join() === 'OfflineError,OfflineError,OfflineError', `a download under way is cut, however it is read (${all.join()})`)
+  all[0] = await over(async (r) => { const one = r.body!.getReader(); await one.read(); one.releaseLock(); await new Promise((k) => setTimeout(k, 1)); const d = r.body!.getReader(); while (!(await d.read()).done); })
+  ok(all[0] === 'OfflineError', `also by a second reader (${all[0]})`)
   const mine = new AbortController(), r = await net.netFetch('https://example.com/large', { signal: mine.signal }), text = r.text().then(() => 'read', () => 'cut')
   mine.abort(); ok(await text === 'cut' && r.status === 201, 'and so it is by the caller\'s own signal')
   const freed: string[] = []
-  for (const [how, f] of [['json', (r: Response) => r.json()], ['reader', async (r: Response) => { const d = r.body!.getReader(); while (!(await d.read()).done); }], ['cancel', (r: Response) => r.body!.cancel()]] as const) {
+  for (const [how, f] of [['json', (r: Response) => r.json()], ['released', async (r: Response) => { const one = r.body!.getReader(); await one.read(); one.releaseLock(); const d = r.body!.getReader(); while (!(await d.read()).done); }], ['reader', async (r: Response) => { const d = r.body!.getReader(); while (!(await d.read()).done); }], ['cancel', (r: Response) => r.body!.cancel()]] as const) {
     await f(await net.netFetch('https://example.com/whole')); await new Promise((k) => setTimeout(k, 5))
     net.setOffline(true); if (!sig!.aborted) freed.push(how); net.setOffline(false)
   }
-  ok(freed.join() === 'json,reader,cancel', `one that was read or given up is let go (${freed.join()})`)
+  ok(freed.join() === 'json,released,reader,cancel', `one that was read or given up is let go (${freed.join()})`)
   ;(globalThis as any).fetch = fake
 }
 

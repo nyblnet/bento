@@ -40,7 +40,6 @@ import {
 // every consumer meets them through the session.
 export type { BlobRef, CollabCreds, SyncDoc }
 import { putBlob, getBlob, dataUriToBytes, bytesToDataUri, encodedSize, MAX_BLOB } from './blobs.ts'
-import { offlineEnabled } from '../net.ts'
 import { mintCollab, switchOn, switchOff, countChoice, type ShareMark, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
 import { KeyProofs, signProof, roomIdOf, type KeyProof } from './keyproof.ts'
 import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, type IdKeyProof } from './idproof.ts'
@@ -1629,8 +1628,6 @@ export class SyncSession {
   /** The transport's connection is gone. A show that is on goes on when it is back:
    *  the relay ends one whose presenter does not say `live` again. */
   showLost(heard = Date.now()) {
-    // an audience has no show of its own to resume; that offline mode ended it, it is told
-    if (this.store.doc.collab?.role === 'audience' && offlineEnabled()) { this.emitShow({ t: 'link', on: false, away: 0 }); return }
     this.showDrops++
     const tr = this.showTransport(), mine = this.show
     if (!tr?.showReady || !mine || !this.showCfg || this.showReturning === mine) return
