@@ -242,16 +242,32 @@ try {
 
   // ── reading with the keyboard
   ok(await p.evaluate(() => document.querySelector('iframe.m-frame').title) === 'Message', 'the frame has a title')
+  const TAB = ENGINE === webkit ? 'Alt+Tab' : 'Tab'
+  /** Press a Tab and wait for the focus to land. Into or out of a frame in
+   *  another process it arrives some 10 ms after the key, by way of the body:
+   *  a look at once can see the old place, and the next Tab leaves the frame. */
+  const press = async (key) => {
+    await p.keyboard.press(key)
+    await p.evaluate(() => new Promise((done) => {
+      const t0 = performance.now()
+      let at = document.activeElement, since = t0
+      const look = () => {
+        const now = performance.now()
+        if (document.activeElement !== at) { at = document.activeElement; since = now }
+        if (now - since >= (at === document.body ? 400 : 80) || now - t0 > 1500) done(); else setTimeout(look, 5)
+      }
+      look()
+    }))
+  }
   await p.locator('.mv-msg-side button').last().focus()
   let tabs = 0
-  while (tabs < 12 && !(await p.evaluate(() => document.activeElement?.matches('iframe.m-frame')))) { await p.keyboard.press(ENGINE === webkit ? 'Alt+Tab' : 'Tab'); tabs++ }
+  while (tabs < 12 && !(await p.evaluate(() => document.activeElement?.matches('iframe.m-frame')))) { await press(TAB); tabs++ }
   const reached = await p.evaluate(() => !!document.activeElement?.matches('iframe.m-frame'))
   const y0 = await (await mf()).evaluate(() => document.scrollingElement.scrollTop)
   await p.keyboard.press('PageDown')
   await p.waitForTimeout(500)
   const y1 = await (await mf()).evaluate(() => document.scrollingElement.scrollTop)
   ok(reached && y0 === 0 && y1 > 100, `Tab reaches the message (${reached}, ${tabs} presses) and Page Down scrolls it (${y0} to ${y1})`)
-  const TAB = ENGINE === webkit ? 'Alt+Tab' : 'Tab'
   /** how many of the frame's four edges carry the ring's colour, on screen */
   const ring = async (loc) => {
     // of the window as it stands: a locator's own screenshot scrolls first
@@ -270,12 +286,12 @@ try {
   ok(edges === 3, `the ring is on screen around the message, scrolled as it is (${edges} of the 3 edges looked at)`)
   const named = await (await mf()).evaluate(() => { const b = document.activeElement; return [b.localName, b.getAttribute('role'), b.getAttribute('aria-label'), b.tabIndex].join() })
   ok(named === 'body,document,Message,0', `what has the focus in there is the document, by name (${named})`)
-  await p.keyboard.press(TAB)
+  await press(TAB)
   const left = await p.evaluate(() => !document.activeElement?.matches('iframe.m-frame'))
   const edgesLeft = await ring(p.locator('iframe.m-frame'))
-  await p.keyboard.press(`Shift+${TAB}`)
+  await press(`Shift+${TAB}`)
   const back = await p.evaluate(() => !!document.activeElement?.matches('iframe.m-frame'))
-  await p.keyboard.press(`Shift+${TAB}`)
+  await press(`Shift+${TAB}`)
   const out = await p.evaluate(() => !document.activeElement?.matches('iframe.m-frame'))
   ok(left && edgesLeft === 0 && back && out, `one Tab leaves it, one Shift+Tab comes back, one more leaves the other way: one stop, no trap (${[left, edgesLeft, back, out]})`)
   await p.frameLocator('iframe.m-frame').locator('a', { hasText: 'javascript' }).click()
@@ -466,7 +482,7 @@ try {
     await p.locator('.mv-msg').first().locator('.mv-msg-side button').last().focus()
     const seen = []
     for (let i = 0; i < 40 && seen.filter((x) => x).length < 3; i++) {
-      await p.keyboard.press(TAB)
+      await press(TAB)
       const id = await p.evaluate(() => { const a = document.activeElement; return a?.matches('iframe.m-frame') ? a.closest('.mv-msg').dataset.id : '' })
       if (id) {
         await p.keyboard.press('PageDown')
@@ -480,7 +496,7 @@ try {
         seen.push(`${id}:${y > 100 && inView > 100}`)
       } else seen.push('')
     }
-    await p.keyboard.press(TAB)
+    await press(TAB)
     const gone = await p.evaluate(() => !document.activeElement?.matches('iframe.m-frame'))
     ok(seen.filter((x) => x).join() === 'th1:true,th2:true,th3:true' && gone, `Tab stops once in each, in order, brings it into view, Page Down scrolls that one, and Tab goes on after the last (${seen.filter((x) => x)}, ${gone})`)
   }
@@ -503,13 +519,13 @@ try {
       const kept = await (await mf()).evaluate(() => [...document.querySelectorAll('body style')].map((s) => s.textContent).join('').length)
       await p.locator('.mv-msg-side button').last().focus()
       let hit = false
-      for (let i = 0; i < 6 && !hit; i++) { await p.keyboard.press(TAB); hit = await p.evaluate(() => !!document.activeElement?.matches('iframe.m-frame')) }
+      for (let i = 0; i < 6 && !hit; i++) { await press(TAB); hit = await p.evaluate(() => !!document.activeElement?.matches('iframe.m-frame')) }
       const first = await ring(p.locator('iframe.m-frame'))
       await p.keyboard.press('PageDown')
       let y = 0
       for (let k = 0; k < 30 && y <= 100; k++) { await p.waitForTimeout(50); y = await (await mf()).evaluate(() => document.scrollingElement.scrollTop) }
       const after = await ring(p.locator('iframe.m-frame'))
-      await p.keyboard.press(TAB)
+      await press(TAB)
       const gone = await p.evaluate(() => !document.activeElement?.matches('iframe.m-frame'))
       ok(kept > 0 && hit && first === 3 && y > 100 && after === 3 && gone, `a message styled "${css}": Tab still reaches it, the ring stays on screen as it scrolls, Tab leaves (${[kept > 0, hit, first, y > 100, after, gone]})`)
     }
