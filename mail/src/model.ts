@@ -42,9 +42,20 @@ export interface MessageSummary {
   refs: string[];
   att: number;
   cal: boolean;
+  /** Gmail's thread id (decimal digits), recorded by a Google Takeout import
+   *  (takeout.ts) so its conversations come out as Gmail had them. Additive:
+   *  absent on every other message. */
+  gthr?: string;
 }
 
 export interface MessageFlags { seen?: boolean; star?: boolean; answered?: boolean; draft?: boolean }
+
+/** A time a person picked (snooze.ts): wall time 'YYYY-MM-DDTHH:MM' and the
+ *  IANA zone it was picked in, never an instant; `set` is the instant it was set. */
+export interface PickedTime { wall: string; tz: string; set: number }
+/** Why a conversation came back by itself ('snooze', 'remind'; a newer build
+ *  may write another word), and when. */
+export interface CameBack { why: string; at: number }
 
 /** `raw` is the RFC 5322 source as a binary string (char codes 0..255). */
 export interface StoredMessage {
@@ -54,6 +65,14 @@ export interface StoredMessage {
   flags: MessageFlags;
   labels: string[];
   added: number;
+  /** out of the inbox until then (snooze.ts) */
+  snooze?: PickedTime;
+  /** back in the inbox then, unless someone else has written since `set` */
+  remind?: PickedTime;
+  /** in the Reply later list, since `set` */
+  later?: { set: number };
+  /** came back by itself; the inbox says why */
+  back?: CameBack;
 }
 
 export type FolderRole = 'inbox' | 'archive' | 'sent' | 'drafts' | 'trash' | 'spam';
@@ -68,6 +87,112 @@ export type StoredEvent = CalEvent;
 
 export interface Calendar { id: string; name: string; color: string; tz: string; events: StoredEvent[] }
 
+/**
+ * A rule: when a message matches, what happens to it. "A rule is a query":
+ * `match.query` is search words (search.ts); `match.from` is an address or
+ * `@domain` (that domain and its subdomains). A rule whose match holds a
+ * condition this build does not know is kept and NEVER applied: it may be
+ * narrower than what this build can read. Unknown fields ride along.
+ * The engine is rules.ts.
+ */
+export interface RuleMatch { from?: string; query?: string; [k: string]: unknown }
+export interface RuleAction {
+  /** a split id: a built-in one (people, news, receipts) or one of `splits[]` */
+  split?: string;
+  label?: string;
+  folder?: string;
+  /** the screening answer for this sender */
+  screen?: 'in' | 'out';
+  [k: string]: unknown;
+}
+export interface Rule { id: string; match: RuleMatch; action: RuleAction; [k: string]: unknown }
+
+/** A split of the inbox the person made. The built-in ones (BUILTIN_SPLITS) are not stored. */
+export interface Split { id: string; name: string; [k: string]: unknown }
+
+/** Screening new senders, a mailbox behaviour. Off unless the file says on. Mail that
+ *  entered the file before `since` (ms) is from senders already let in. */
+export interface ScreeningPref { on: boolean; since: number; [k: string]: unknown }
+
+/** Split ids the app owns; a stored split may not take one. The ids are
+ *  neutral; the names shown live in i18n (screener.ts). */
+export const BUILTIN_SPLITS = ['people', 'news', 'receipts'] as const;
+
+/**
+ * What a person added to a conversation (annotations.ts): a private note, a
+ * subject of their own, the conversations they joined to it by hand. Keyed by
+ * a Message-ID (or `id:` and a stored id), never by a computed thread id.
+ * Unknown fields ride along.
+ */
+export interface ThreadNote {
+  key: string;
+  note?: string;
+  subject?: string;
+  /** keys of conversations joined to this one */
+  merge?: string[];
+  [k: string]: unknown;
+}
+/** A saved search, shown as a smart folder (saved-search.ts). `query` is the
+ *  search text exactly as typed. Unknown fields ride along. */
+export interface SavedView { id: string; name: string; query: string; [k: string]: unknown }
+
+/**
+ * A snippet (Superhuman's word; Gmail says template): text inserted into a
+ * message by typing `;` and its name or shortcut in the composer. The body is
+ * plain text with variables (`{first_name}`, `{date}`, `{cursor}`; snippets.ts).
+ * `subject`, `to` and `cc` fill the composer's fields when those are empty.
+ */
+export interface Template {
+  id: string;
+  name: string;
+  shortcut?: string;
+  subject?: string;
+  body: string;
+  to?: string;
+  cc?: string;
+  [k: string]: unknown;
+}
+
+/**
+ * A signature, put below what you write. `from` is the address it belongs to
+ * (absent: any address); `default` marks the one chosen for that address.
+ */
+export interface Signature {
+  id: string;
+  name: string;
+  body: string;
+  from?: string;
+  default?: boolean;
+  [k: string]: unknown;
+}
+
+/** A weekday key of working hours; the index in WEEKDAYS is the JS weekday (0 = Sunday). */
+export type Weekday = 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat';
+export const WEEKDAYS: readonly Weekday[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
+/**
+ * The mailbox owner's working hours: wall-clock ranges per weekday, read in
+ * `tz` ('' = whatever zone the viewer reads in). They describe the OWNER, not
+ * a viewer, so they ride in the file (top level, optional: absent means "not
+ * set"). Ranges are 'HH:MM' pairs, start before end, '24:00' allowed as an
+ * end; a day that is absent or empty is not a working day.
+ */
+export interface WorkHours {
+  tz: string;
+  days: Partial<Record<Weekday, Array<[string, string]>>>;
+  [k: string]: unknown;
+}
+
+/** A muted conversation, by its key: the root Message-ID (mute.ts). New mail
+ *  that joins it by reference stays out of the inbox. */
+export interface Mute { key: string; subject?: string; at?: number; [k: string]: unknown }
+
+/** A blocked sender: the address only, lower case, never a display name.
+ *  Their mail goes to Spam (mute.ts). */
+export interface Block { address: string; at?: number; [k: string]: unknown }
+
+export interface NudgeState { dismissed: string[]; [k: string]: unknown }
+
 export interface MailDoc {
   format: typeof FORMAT;
   version: number;
@@ -79,9 +204,27 @@ export interface MailDoc {
   folders: Folder[];
   labels: Label[];
   calendars: Calendar[];
-  rules: unknown[];
-  templates: unknown[];
-  signatures: unknown[];
+  rules: Rule[];
+  /** optional: absent in files written before splits existed */
+  splits?: Split[];
+  /** optional: absent means screening is off */
+  screening?: ScreeningPref;
+  templates: Template[];
+  signatures: Signature[];
+  /** per-conversation annotations (annotations.ts); absent until the first one */
+  threads?: ThreadNote[];
+  /** saved searches. OPTIONAL: absent in a file that never saved one, and
+   *  left absent on load (an older file is not damaged for lacking it) */
+  views?: SavedView[];
+  /** muted conversations (absent in files from before it: read as empty) */
+  mutes: Mute[];
+  /** blocked senders (absent in files from before it: read as empty) */
+  blocks: Block[];
+  /** follow-up nudges the person dismissed, by conversation key (nudges.ts).
+   *  Absent until the first dismissal. */
+  nudges?: NudgeState;
+  /** optional; see WorkHours */
+  workHours?: WorkHours;
   [k: string]: unknown;
 }
 
@@ -105,6 +248,8 @@ export const DEFAULT_CALENDAR_COLOR = '#3B82F6';
 const HEX = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 /** A binary string: every char code 0..255. */
 const NOT_BINARY = /[^\u0000-ÿ]/;
+/** A Gmail thread id as a Takeout export writes it. */
+const GTHR = /^\d{1,20}$/;
 
 /**
  * Keys never copied from a parsed file onto an object of ours. JSON.parse makes
@@ -237,12 +382,17 @@ export function forFile(doc: MailDoc): MailDoc {
 }
 
 function readSummary(raw: unknown, where: string, n: Notes): MessageSummary {
-  const KEYS = ['from', 'fromName', 'to', 'subject', 'date', 'snippet', 'msgid', 'refs', 'att', 'cal'];
+  const KEYS = ['from', 'fromName', 'to', 'subject', 'date', 'snippet', 'msgid', 'refs', 'att', 'cal', 'gthr'];
   const s = isObj(raw) ? raw : {};
   if (!isObj(raw)) n.repaired.push(`${where}: summary missing, read as empty`);
   const text = (k: string): string => (isStr(s[k]) ? s[k] as string : '');
   const num = (k: string): number => (typeof s[k] === 'number' && Number.isFinite(s[k]) ? s[k] as number : 0);
+  // a Gmail thread id is decimal digits; anything else is dropped, so a file
+  // cannot join conversations through it with arbitrary text
+  const gthr = isStr(s.gthr) && GTHR.test(s.gthr) ? s.gthr : undefined;
+  if (s.gthr !== undefined && gthr === undefined) n.repaired.push(`${where}: dropped a Gmail thread id that is not one`);
   return {
+    ...(gthr ? { gthr } : {}),
     ...unknownOf(s, KEYS, n),
     from: text('from'), fromName: text('fromName'), to: strings(s.to),
     subject: text('subject'), date: num('date'), snippet: text('snippet'),
@@ -251,8 +401,47 @@ function readSummary(raw: unknown, where: string, n: Notes): MessageSummary {
   };
 }
 
+/** A wall time to the minute, as a picked time stores it. */
+const PICKED_WALL = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d$/;
+const instant = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+
+/**
+ * The snooze, reminder, Reply later and came-back fields of a message. A
+ * field that cannot say what it means (no wall time, no zone) is dropped and
+ * reported; a missing or broken `set` / `at` is read as 0 and reported.
+ * Unknown keys inside them ride along, as everywhere.
+ */
+function readMarks(m: Record<string, unknown>, out: StoredMessage, at: string, n: Notes): void {
+  for (const k of ['snooze', 'remind'] as const) {
+    const v = m[k];
+    if (v === undefined) continue;
+    if (!isObj(v) || !isStr(v.wall) || !PICKED_WALL.test(v.wall) || !isStr(v.tz) || !v.tz || v.tz.length > 64) {
+      n.repaired.push(`${at}: dropped a ${k} that is not a wall time and a zone`);
+      continue;
+    }
+    if (!instant(v.set)) n.repaired.push(`${at}: ${k} had no time it was set, read as 0`);
+    out[k] = { ...unknownOf(v, ['wall', 'tz', 'set'], n), wall: v.wall, tz: v.tz, set: instant(v.set) ? v.set : 0 };
+  }
+  if (m.later !== undefined) {
+    const v = m.later;
+    if (!isObj(v)) n.repaired.push(`${at}: dropped a Reply later mark that is not an object`);
+    else {
+      if (!instant(v.set)) n.repaired.push(`${at}: later had no time it was set, read as 0`);
+      out.later = { ...unknownOf(v, ['set'], n), set: instant(v.set) ? v.set : 0 };
+    }
+  }
+  if (m.back !== undefined) {
+    const v = m.back;
+    if (!isObj(v) || !isId(v.why)) n.repaired.push(`${at}: dropped a came-back mark with no reason`);
+    else {
+      if (!instant(v.at)) n.repaired.push(`${at}: back had no time, read as 0`);
+      out.back = { ...unknownOf(v, ['why', 'at'], n), why: v.why, at: instant(v.at) ? v.at : 0 };
+    }
+  }
+}
+
 function readMessages(raw: unknown, where: string, n: Notes): StoredMessage[] {
-  const KEYS = ['id', 'raw', 'sum', 'flags', 'labels', 'added'];
+  const KEYS = ['id', 'raw', 'sum', 'flags', 'labels', 'added', 'snooze', 'remind', 'later', 'back'];
   const list = listOf(raw, `${where}.messages`, n);
   const taken = realIds(list);
   const seen = new Set<string>();
@@ -276,11 +465,13 @@ function readMessages(raw: unknown, where: string, n: Notes): StoredMessage[] {
     seen.add(id);
     const flags: MessageFlags = {};
     if (isObj(m.flags)) for (const f of FLAGS) if (typeof m.flags[f] === 'boolean') flags[f] = m.flags[f] as boolean;
-    out.push({
+    const msg: StoredMessage = {
       ...unknownOf(m, KEYS, n),
       id, raw: m.raw, sum, flags, labels: strings(m.labels),
       added: typeof m.added === 'number' && Number.isFinite(m.added) ? m.added : 0,
-    });
+    };
+    readMarks(m, msg, at, n);
+    out.push(msg);
   });
   return out;
 }
@@ -471,6 +662,327 @@ function readCalendars(raw: unknown, n: Notes): Calendar[] {
   return out;
 }
 
+const SCREENS = ['in', 'out'] as const;
+
+/** One part of a rule (`match` or `action`): the known text fields kept when
+ *  they are text, unknown fields carried along. A `match` condition of
+ *  another type is KEPT as it is and not reported (`keepBad`), like a
+ *  condition this build does not know: dropping it would leave the rule wider
+ *  than its writer meant, while kept, the engine (rules.ts) never applies the
+ *  rule. A wrong action is dropped and reported: that only does less. */
+function rulePart(v: unknown, known: readonly string[], at: string, n: Notes, keepBad = false): Record<string, unknown> {
+  if (!isObj(v)) {
+    n.repaired.push(`${at} was not an object: read as empty, the rule does nothing`);
+    return {};
+  }
+  const out = unknownOf(v, known, n);
+  const bad: string[] = [];
+  for (const k of known) {
+    if (v[k] === undefined) continue;
+    if (k === 'screen') { const s = SCREENS.find((x) => x === v[k]); if (s) out[k] = s; else bad.push(k); }
+    else if (isId(v[k])) out[k] = v[k];
+    else if (keepBad) out[k] = clean(v[k], n);
+    else bad.push(k);
+  }
+  if (bad.length) n.repaired.push(`${at}: dropped ${bad.join(', ')} of the wrong type`);
+  return out;
+}
+
+/**
+ * The rules. Each needs an id (derived from its position and content when
+ * missing, so every reader derives the same one); a duplicate id is dropped.
+ * A rule with an empty or unreadable match is KEPT (it does nothing; a newer
+ * build may read it).
+ */
+function readRules(raw: unknown, n: Notes): Rule[] {
+  const KEYS = ['id', 'match', 'action'];
+  const list = listOf(raw, 'rules', n);
+  const taken = realIds(list);
+  const seen = new Set<string>();
+  const out: Rule[] = [];
+  list.forEach((r, i) => {
+    const at = `rules[${i}]`;
+    if (!isObj(r)) { n.repaired.push(`${at}: dropped, not an object`); return; }
+    let id: string;
+    if (isId(r.id)) {
+      id = r.id;
+      if (seen.has(id)) { n.repaired.push(`${at}: dropped, duplicate id ${JSON.stringify(id)}`); return; }
+    } else {
+      id = derive(`r-${i}-${hash(JSON.stringify([r.match ?? null, r.action ?? null]))}`, taken);
+      n.repaired.push(`${at}: no id, derived ${id}`);
+    }
+    seen.add(id);
+    out.push({
+      ...unknownOf(r, KEYS, n), id,
+      match: rulePart(r.match, ['from', 'query'], `${at}.match`, n, true) as RuleMatch,
+      action: rulePart(r.action, ['split', 'label', 'folder', 'screen'], `${at}.action`, n) as RuleAction,
+    });
+  });
+  return out;
+}
+
+/**
+ * Saved searches. Each needs a query that is non-empty text (a search for
+ * nothing finds everything, which is not a folder anyone saved); without one
+ * it is dropped. A missing id is derived from the position and the query; a
+ * name that is not text, or is blank, becomes the query. Every repair is reported.
+ */
+function readViews(raw: unknown, n: Notes): SavedView[] {
+  const KEYS = ['id', 'name', 'query'];
+  const list = listOf(raw, 'views', n);
+  const taken = realIds(list);
+  const seen = new Set<string>();
+  const out: SavedView[] = [];
+  list.forEach((v, i) => {
+    const at = `views[${i}]`;
+    if (!isObj(v)) { n.repaired.push(`${at}: dropped, not an object`); return; }
+    if (!isStr(v.query) || !v.query.trim()) { n.repaired.push(`${at}: dropped, no query`); return; }
+    let id: string;
+    if (isId(v.id)) {
+      id = v.id;
+      if (seen.has(id)) { n.repaired.push(`${at}: dropped, duplicate id ${JSON.stringify(id)}`); return; }
+    } else {
+      id = derive(`v-${i}-${hash(v.query)}`, taken);
+      n.repaired.push(`${at}: no id, derived ${id}`);
+    }
+    seen.add(id);
+    const named = isStr(v.name) && !!v.name.trim();
+    if (!named) n.repaired.push(`${at}: ${isStr(v.name) ? 'name was empty' : 'name was not text'}, set to the query`);
+    out.push({ ...unknownOf(v, KEYS, n), id, name: named ? v.name as string : v.query, query: v.query });
+  });
+  return out;
+}
+
+/**
+ * Conversation annotations. An entry needs a key; without one it belongs to
+ * nothing and is dropped. A known field of the wrong type is dropped; a second
+ * entry under the same key is folded into the first (its note appended, its
+ * merges added, a subject kept only if the first has none), so nothing a
+ * person wrote is lost to a duplicate. Absent stays absent: a file with no
+ * annotations round-trips byte for byte.
+ */
+function readThreadNotes(raw: unknown, n: Notes): ThreadNote[] {
+  const KEYS = ['key', 'note', 'subject', 'merge'];
+  const out: ThreadNote[] = [];
+  const byKey = new Map<string, ThreadNote>();
+  listOf(raw, 'threads', n, false).forEach((e, i) => {
+    const at = `threads[${i}]`;
+    if (!isObj(e)) { n.repaired.push(`${at}: dropped, not an object`); return; }
+    if (!isId(e.key)) { n.repaired.push(`${at}: dropped, no key`); return; }
+    const bad: string[] = [];
+    const entry: ThreadNote = { ...unknownOf(e, KEYS, n), key: e.key };
+    if (isStr(e.note)) { if (e.note) entry.note = e.note; } else if (e.note !== undefined) bad.push('note');
+    if (isStr(e.subject)) { if (e.subject) entry.subject = e.subject; } else if (e.subject !== undefined) bad.push('subject');
+    let extra = 0;
+    if (Array.isArray(e.merge)) {
+      const uniq = Array.from(new Set(e.merge.filter(isId))).filter((k) => k !== e.key);
+      extra = e.merge.length - uniq.length;
+      if (uniq.length) entry.merge = uniq;
+    } else if (e.merge !== undefined) bad.push('merge');
+    if (bad.length) n.repaired.push(`${at}: dropped ${bad.join(', ')} of the wrong type`);
+    if (extra) n.repaired.push(`${at}: dropped ${extra} merge key(s) that were not keys, repeated, or its own`);
+    const first = byKey.get(e.key);
+    if (!first) { byKey.set(e.key, entry); out.push(entry); return; }
+    if (entry.note) first.note = first.note ? `${first.note}\n\n${entry.note}` : entry.note;
+    if (entry.subject && !first.subject) first.subject = entry.subject;
+    if (entry.merge) first.merge = Array.from(new Set([...(first.merge ?? []), ...entry.merge]));
+    for (const k of Object.keys(entry)) if (!KEYS.includes(k) && !Object.hasOwn(first, k)) first[k] = entry[k];
+    n.repaired.push(`${at}: a second entry for the same conversation, folded into the first`);
+  });
+  return out;
+}
+
+function readSplits(raw: unknown, n: Notes): Split[] {
+  const seen = new Set<string>(BUILTIN_SPLITS);
+  const out: Split[] = [];
+  listOf(raw, 'splits', n).forEach((s, i) => {
+    if (!isObj(s)) { n.repaired.push(`splits[${i}]: dropped, not an object`); return; }
+    if (!isId(s.id)) { n.repaired.push(`splits[${i}]: dropped, no id`); return; }
+    if (seen.has(s.id)) {
+      n.repaired.push(`splits[${i}]: dropped, ${(BUILTIN_SPLITS as readonly string[]).includes(s.id) ? 'a built-in' : 'duplicate'} id ${JSON.stringify(s.id)}`);
+      return;
+    }
+    seen.add(s.id);
+    if (!isStr(s.name)) n.repaired.push(`splits[${i}]: name was not text, set to the id`);
+    out.push({ ...unknownOf(s, ['id', 'name'], n), id: s.id, name: isStr(s.name) ? s.name : s.id });
+  });
+  return out;
+}
+
+/**
+ * Snippets and signatures. Plain text, so a wrong type is repaired, not
+ * dropped: an entry that is an object keeps its text and its unknown fields.
+ * A missing id is derived from the position and the name (deterministic), a
+ * name that is not text is read from the shortcut or as empty, a body that is
+ * not text is read as empty. Optional text fields of the wrong type are
+ * dropped. For signatures, a second `default` for the same address loses it.
+ */
+function readTexts<T extends Template | Signature>(raw: unknown, what: 'templates' | 'signatures', n: Notes): T[] {
+  const sig = what === 'signatures';
+  const KEYS = sig ? ['id', 'name', 'body', 'from', 'default'] : ['id', 'name', 'shortcut', 'subject', 'body', 'to', 'cc'];
+  const OPTIONAL = sig ? ['from'] : ['shortcut', 'subject', 'to', 'cc'];
+  const list = listOf(raw, what, n);
+  const taken = realIds(list);
+  const seen = new Set<string>();
+  const defaults = new Set<string>();
+  const out: T[] = [];
+  list.forEach((e, i) => {
+    const at = `${what}[${i}]`;
+    if (!isObj(e)) { n.repaired.push(`${at}: dropped, not an object`); return; }
+    const fixed: string[] = [];
+    const name = isStr(e.name) ? e.name : (!sig && isStr(e.shortcut) ? e.shortcut : '');
+    if (!isStr(e.name)) fixed.push('name was not text');
+    let id: string;
+    if (isId(e.id) && !seen.has(e.id)) id = e.id;
+    else {
+      id = derive(`${sig ? 's' : 't'}-${i}-${hash(name)}`, taken);
+      fixed.push(isId(e.id) ? `a duplicate id, derived ${id}` : `no id, derived ${id}`);
+    }
+    seen.add(id);
+    if (!isStr(e.body)) fixed.push('body was not text, read as empty');
+    const item: Record<string, unknown> = { ...unknownOf(e, KEYS, n), id, name, body: isStr(e.body) ? e.body : '' };
+    const bad: string[] = [];
+    for (const k of OPTIONAL) { if (isStr(e[k])) item[k] = e[k]; else if (e[k] !== undefined) bad.push(k); }
+    if (sig) {
+      if (typeof e.default === 'boolean') {
+        const key = (isStr(e.from) ? e.from : '').trim().toLowerCase();
+        if (e.default && defaults.has(key)) fixed.push('a second default for the same address, no longer the default');
+        else { item.default = e.default; if (e.default) defaults.add(key); }
+      } else if (e.default !== undefined) bad.push('default');
+    }
+    if (bad.length) fixed.push(`dropped ${bad.join(', ')} of the wrong type`);
+    if (fixed.length) n.repaired.push(`${at}: ${fixed.join('; ')}`);
+    out.push(item as T);
+  });
+  return out;
+}
+
+function readScreening(raw: unknown, n: Notes): ScreeningPref | undefined {
+  if (!isObj(raw)) { n.repaired.push('screening was not an object: removed, screening is off'); return undefined; }
+  const on = raw.on === true;
+  if (typeof raw.on !== 'boolean') n.repaired.push('screening.on was not true or false: read as off');
+  const okSince = typeof raw.since === 'number' && Number.isFinite(raw.since) && raw.since >= 0;
+  if (!okSince) n.repaired.push('screening.since was not a time: read as 0');
+  return { ...unknownOf(raw, ['on', 'since'], n), on, since: okSince ? raw.since as number : 0 };
+}
+
+/** 'HH:MM' on a 24-hour clock, or '24:00' (only meaningful as an end). */
+const CLOCK_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$/;
+const clockMinutes = (s: string): number => +s.slice(0, 2) * 60 + +s.slice(3, 5);
+
+function validZoneName(tz: string): boolean {
+  if (tz === '' || tz === 'UTC') return true;
+  if (tz.length > 64) return false;
+  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; }
+}
+
+/**
+ * Working hours, when the file has them. Absent stays absent (not a repair).
+ * Anything else is repaired deterministically and reported: a non-object is
+ * dropped; a zone this engine does not know becomes '' (the viewer's zone);
+ * per day, a range that is not two clock times with the start before the end
+ * is dropped, and the rest are sorted and overlapping ones joined. Unknown
+ * keys, on the object and in `days`, ride along.
+ */
+function readWorkHours(raw: unknown, n: Notes): WorkHours | undefined {
+  if (raw === undefined) return undefined;
+  if (!isObj(raw)) { n.repaired.push('workHours: dropped, not an object'); return undefined; }
+  let tz = '';
+  if (isStr(raw.tz) && validZoneName(raw.tz)) tz = raw.tz;
+  else n.repaired.push('workHours: time zone was not a known zone, read as the viewer\'s');
+  const daysIn = isObj(raw.days) ? raw.days : {};
+  if (!isObj(raw.days)) n.repaired.push('workHours: days was not an object, read as none');
+  const days: WorkHours['days'] = unknownOf(daysIn, WEEKDAYS, n) as WorkHours['days'];
+  for (const d of WEEKDAYS) {
+    const v = daysIn[d];
+    if (v === undefined) continue;
+    const list = Array.isArray(v) ? v : [];
+    const ok: Array<[number, number]> = [];
+    let dropped = Array.isArray(v) ? 0 : 1;
+    for (const r of list) {
+      if (Array.isArray(r) && r.length === 2 && isStr(r[0]) && isStr(r[1]) && CLOCK_TIME.test(r[0]) && CLOCK_TIME.test(r[1])
+          && clockMinutes(r[0]) < clockMinutes(r[1])) ok.push([clockMinutes(r[0]), clockMinutes(r[1])]);
+      else dropped++;
+    }
+    ok.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const merged: Array<[number, number]> = [];
+    for (const r of ok) {
+      const last = merged.at(-1);
+      if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]); else merged.push([r[0], r[1]]);
+    }
+    const fmt = (m: number): string => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    const out = merged.map((r): [string, string] => [fmt(r[0]), fmt(r[1])]);
+    if (dropped) n.repaired.push(`workHours.days.${d}: dropped ${dropped} range(s) that were not two clock times, start before end`);
+    else if (JSON.stringify(out) !== JSON.stringify(list)) n.repaired.push(`workHours.days.${d}: ranges sorted and overlapping ones joined`);
+    days[d] = out;
+  }
+  return { ...unknownOf(raw, ['tz', 'days'], n), tz, days };
+}
+
+/**
+ * Muted conversations. Each needs a non-empty text `key`; a second entry with
+ * the same key is dropped. `subject` and `at` are kept when of their type.
+ * Unknown fields ride along. Absent (a file from before mutes): empty, not a
+ * repair.
+ */
+function readMutes(raw: unknown, n: Notes): Mute[] {
+  const seen = new Set<string>();
+  const out: Mute[] = [];
+  listOf(raw, 'mutes', n, false).forEach((m, i) => {
+    if (!isObj(m) || !isId(m.key)) { n.repaired.push(`mutes[${i}]: dropped, not an object with a key`); return; }
+    if (seen.has(m.key)) { n.repaired.push(`mutes[${i}]: dropped, a second mute of the same conversation`); return; }
+    seen.add(m.key);
+    const mute: Mute = { ...unknownOf(m, ['key', 'subject', 'at'], n), key: m.key };
+    if (isStr(m.subject)) mute.subject = m.subject;
+    if (typeof m.at === 'number' && Number.isFinite(m.at)) mute.at = m.at;
+    else if (m.at !== undefined) n.repaired.push(`mutes[${i}]: dropped an at that is not a time`);
+    if (m.subject !== undefined && !isStr(m.subject)) n.repaired.push(`mutes[${i}]: dropped a subject that is not text`);
+    out.push(mute);
+  });
+  return out;
+}
+
+/**
+ * Blocked senders. An address is matched exactly, without regard to case, so
+ * it is stored trimmed and lower case (a change is reported). An entry with no
+ * address, or one with no "@", is dropped; a second entry for the same address
+ * is dropped. Unknown fields ride along. Absent: empty, not a repair.
+ */
+function readBlocks(raw: unknown, n: Notes): Block[] {
+  const seen = new Set<string>();
+  const out: Block[] = [];
+  listOf(raw, 'blocks', n, false).forEach((b, i) => {
+    if (!isObj(b) || !isStr(b.address)) { n.repaired.push(`blocks[${i}]: dropped, not an object with an address`); return; }
+    const address = b.address.trim().toLowerCase();
+    if (!address.includes('@')) { n.repaired.push(`blocks[${i}]: dropped, not an address`); return; }
+    if (seen.has(address)) { n.repaired.push(`blocks[${i}]: dropped, the address is blocked twice`); return; }
+    if (address !== b.address) n.repaired.push(`blocks[${i}]: address set to lower case`);
+    seen.add(address);
+    const block: Block = { ...unknownOf(b, ['address', 'at'], n), address };
+    if (typeof b.at === 'number' && Number.isFinite(b.at)) block.at = b.at;
+    else if (b.at !== undefined) n.repaired.push(`blocks[${i}]: dropped an at that is not a time`);
+    out.push(block);
+  });
+  return out;
+}
+
+/**
+ * `nudges`: `{ dismissed: [conversation key, ...] }`. Absent stays absent. A
+ * value that is not an object is dropped; a `dismissed` that is not a list is
+ * read as empty; entries that are not text, and repeats, are dropped. Every
+ * repair is reported; unknown keys beside `dismissed` ride along.
+ */
+function readNudges(raw: unknown, n: Notes): NudgeState | undefined {
+  if (raw === undefined) return undefined;
+  if (!isObj(raw)) { n.repaired.push('nudges was not an object: dropped'); return undefined; }
+  const list = listOf(raw.dismissed, 'nudges.dismissed', n);
+  const keys: string[] = [];
+  let bad = 0;
+  for (const k of list) { if (isId(k) && !keys.includes(k)) keys.push(k); else bad++; }
+  if (bad) n.repaired.push(`nudges.dismissed: dropped ${bad} entr${bad === 1 ? 'y' : 'ies'} that were not text or were repeated`);
+  return { ...unknownOf(raw, ['dismissed'], n), dismissed: keys };
+}
+
 // ───────────────────────────────────────────────────────────── the document
 
 /** A new, empty mailbox. The only path to one is an absent or empty block. */
@@ -484,7 +996,7 @@ export function emptyDoc(): MailDoc {
     folders: [folder('inbox'), folder('archive'), folder('sent'), folder('drafts'), folder('trash')],
     labels: [],
     calendars: [{ id: 'c-home', name: 'Calendar', color: DEFAULT_CALENDAR_COLOR, tz: '', events: [] }],
-    rules: [], templates: [], signatures: [],
+    rules: [], templates: [], signatures: [], mutes: [], blocks: [],
   };
 }
 
@@ -502,7 +1014,7 @@ export function emptyDoc(): MailDoc {
  * exception is a missing docId, which is minted here, once.
  *
  * Unknown fields are PRESERVED, at the top level and on folders, messages,
- * labels, calendars and events: formats are additive. Accounts are the
+ * labels, calendars, events, snippets and signatures: formats are additive. Accounts are the
  * exception, an allowlist, because that is where a credential would be.
  */
 export function parseDoc(text: string): ParseResult {
@@ -531,7 +1043,8 @@ export function parseDoc(text: string): ParseResult {
   }
 
   const KEYS = ['format', 'version', 'docId', 'title', 'created', 'modified',
-                'accounts', 'folders', 'labels', 'calendars', 'rules', 'templates', 'signatures'];
+                'accounts', 'folders', 'labels', 'calendars', 'rules', 'templates', 'signatures',
+                'splits', 'screening', 'threads', 'views', 'workHours', 'mutes', 'blocks', 'nudges'];
   let doc: MailDoc;
   try {
     const created = isStr(json.created) ? json.created : (isStr(json.modified) ? json.modified : '');
@@ -546,10 +1059,22 @@ export function parseDoc(text: string): ParseResult {
       folders: readFolders(json.folders, n),
       labels: readLabels(json.labels, n),
       calendars: readCalendars(json.calendars, n),
-      rules: clean(listOf(json.rules, 'rules', n), n) as unknown[],
-      templates: clean(listOf(json.templates, 'templates', n), n) as unknown[],
-      signatures: clean(listOf(json.signatures, 'signatures', n), n) as unknown[],
+      rules: readRules(json.rules, n),
+      templates: readTexts<Template>(json.templates, 'templates', n),
+      signatures: readTexts<Signature>(json.signatures, 'signatures', n),
+      mutes: readMutes(json.mutes, n),
+      blocks: readBlocks(json.blocks, n),
     };
+    // optional, additive: written only once used, so an older file reads unchanged
+    if (json.splits !== undefined) doc.splits = readSplits(json.splits, n);
+    if (json.screening !== undefined) { const s = readScreening(json.screening, n); if (s) doc.screening = s; }
+    if (json.threads !== undefined) doc.threads = readThreadNotes(json.threads, n);
+    // additive: a file from before saved searches has none, and stays so
+    if (json.views !== undefined) doc.views = readViews(json.views, n);
+    const nudges = readNudges(json.nudges, n);
+    if (nudges) doc.nudges = nudges;
+    const hours = readWorkHours(json.workHours, n);
+    if (hours) doc.workHours = hours;
   } catch (e) {
     // the only throw the readers can make: recursion through hostile nesting
     if (e instanceof RangeError) return { ok: false, err: 'shape', detail: 'the document is nested too deeply to read' };

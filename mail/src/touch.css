@@ -1,0 +1,146 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/mail — touch: swipe to triage (touch.ts), and the sizes a finger needs.
+
+   Loaded after mailview.css, so a rule here at the same specificity wins.
+   Colours are the suite's tokens; both themes follow without a rule here. */
+
+/* ── swipe to triage ─────────────────────────────────────────────────── */
+.mv-rows.mv-swipeable { position: relative; }
+/* vertical scrolling stays the browser's; a sideways drag is ours */
+.mv-swipeable > .mv-row { touch-action: pan-y; z-index: 1; }
+.mv-row.mv-swiping { will-change: transform; background: var(--field); }
+.mv-row.mv-swiping.mv-open { background: var(--sel); }
+.mv-swipe {
+  --tone: var(--muted);
+  position: absolute; inset-inline: 0; z-index: 0;
+  display: flex; align-items: center; padding-inline: 22px;
+  color: var(--ink-2);
+  background: color-mix(in srgb, var(--tone) 18%, var(--chrome));
+  transition: background-color .12s ease, color .12s ease;
+  pointer-events: none; user-select: none;
+}
+.mv-swipe[data-side="left"] { justify-content: flex-end; }
+.mv-swipe[data-tone="good"] { --tone: var(--good); }
+.mv-swipe[data-tone="bad"] { --tone: var(--bad); }
+.mv-swipe[data-tone="blue"] { --tone: var(--blue); }
+.mv-swipe[data-tone="accent"] { --tone: var(--accent); }
+.mv-swipe[data-tone="none"] { background: var(--chrome-2); }
+/* past the threshold: the strip fills and the tag grows, the snap you see */
+.mv-swipe.mv-swipe-armed { background: var(--tone); color: #fff; }
+.mv-swipe[data-tone="accent"].mv-swipe-armed { color: #2a1d00; }
+.mv-swipe-tag { display: inline-flex; align-items: center; gap: 8px; font-weight: 650; transition: transform .12s cubic-bezier(.2,.8,.2,1); }
+.mv-swipe-armed .mv-swipe-tag { transform: scale(1.12); }
+@media (prefers-reduced-motion: reduce) {
+  .mv-swipe, .mv-swipe-tag { transition: none; }
+  .mv-swipe-armed .mv-swipe-tag { transform: none; }
+}
+
+/* Preferences: the swipe rows */
+.m-pref-head { flex-wrap: wrap; gap: 2px 16px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.m-pref-note { color: var(--muted); font-size: 12px; }
+
+/* ── a finger, not a mouse: 44px targets wherever the pointer is coarse ── */
+@media (pointer: coarse) {
+  .mv-swipeable > .mv-row { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .mv-row { grid-template-columns: 16px minmax(0, 1fr) 44px; padding-block: 10px; }
+  .mv-star { opacity: 1; width: 44px; height: 44px; margin-top: 4px; margin-inline-end: -8px; border-radius: 10px; }
+  .mv-star[aria-pressed="false"] { color: color-mix(in srgb, var(--muted) 55%, transparent); }
+  .mv-btn { min-height: 44px; }
+  .mv-iconbtn { width: 44px; min-width: 44px; }
+  .mv-toolbar { gap: 0; padding-block: 4px; }
+  .mv-tool-group { gap: 0; }
+  .mv-side-item, .mv-menu-item { min-height: 44px; }
+  .mv-side-edit { opacity: 1; width: 44px; min-width: 44px; min-height: 44px; }
+  .mv-side-head .mv-btn { width: 44px; min-width: 44px; min-height: 44px; }
+  .mv-search { height: 44px; }
+  .mv-chip-x { height: 32px; line-height: 32px; }
+  .mv-notice-btn, .mv-linkbtn, .mv-plain-toggle { min-height: 44px; }
+  .mv-att { min-height: 44px; }
+  .mv-dialog-foot .mv-btn { min-height: 44px; }
+  .mv-input { min-height: 44px; }
+  .mv-swatch { width: 36px; height: 36px; }
+  .m-btn, .m-icon { min-width: 44px; min-height: 44px; }
+  .m-segbtn { min-height: 44px; }
+  .m-bar > .m-seg { padding: 2px; }
+  .mv-list-head { align-items: center; }
+  .m-save-caret { min-width: 44px; }
+  .m-logo { min-height: 44px; min-width: 44px; justify-content: center; }
+  .mv-replybar { flex-wrap: wrap; }
+  /* every font a field uses is at least 16px: iOS zooms into a smaller one */
+  input, textarea, select { font-size: 16px !important; }
+}
+
+/* ── a tablet upright: the list and the reader, the folders behind the
+   list's back button (as on a phone), so the reader is wide enough to read.
+   Upright only: held sideways the three panes fit, as on a desktop ── */
+@media (pointer: coarse) and (orientation: portrait) and (min-width: 800px) and (max-width: 1100px) {
+  /* .mv.mv: over layout.css, whose reading pane choice holds here too, without
+     the folders' column */
+  .mv.mv { --mv-side-w: 0px; grid-template-columns: var(--mv-list-w, minmax(280px, 340px)) minmax(0, 1fr); }
+  .mv.mv > .mv-side, .mv.mv > .mv-list { grid-column: 1; grid-row: 1; }
+  .mv.mv > .mv-read { grid-column: 2; grid-row: 1; }
+  .mv.mv[data-reading="bottom"], .mv.mv[data-reading="off"] { grid-template-columns: minmax(0, 1fr); }
+  .mv.mv[data-reading="bottom"] > .mv-side, .mv.mv[data-reading="bottom"] > .mv-list { grid-column: 1; grid-row: 1; }
+  .mv.mv[data-reading="bottom"] > .mv-read { grid-column: 1; grid-row: 2; }
+  .mv.mv[data-reading="off"] > .mv-read { grid-column: 1; }
+  .mv > .mv-side { display: none; }
+  .mv[data-pane="folders"] > .mv-side { display: flex; }
+  .mv[data-pane="folders"] > .mv-list { display: none; }
+  .mv-list-head > .mv-narrow-only { display: inline-flex; }
+  /* Reply, Reply all and Forward are under the conversation */
+  .mv-tool-reply { display: none; }
+  /* a message's date and buttons go under its sender, as on a phone */
+  .mv-msg-head { grid-template-columns: 34px minmax(0, 1fr); }
+  .mv-msg-side { grid-column: 1 / -1; justify-content: flex-end; margin-top: -4px; }
+  .mv-msg[data-open="false"] .mv-msg-side { display: none; }
+}
+
+/* ── a phone's bar: what fits, and Undo, which a phone has no key for ──── */
+@media (pointer: coarse) and (max-width: 760px) {
+  .m-bar { gap: 6px; padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right)); }
+  .m-tools { gap: 4px; }
+  .m-segbtn { padding-inline: 10px; }
+  /* Undo stays (Redo is the rarer half); the shortcut sheet and Help give
+     way: no keyboard, and About is in the File menu on the mark */
+  .m-history { display: flex; }
+  .m-history > .m-btn + .m-btn { display: none; }
+  .m-app > .m-btn:not(:last-child) { display: none; }
+}
+
+/* The sync status (accounts.css) and the next meeting's Join (meetings.css)
+   share that bar at 44px each: the switch and the gaps close up, the
+   shortcut sheet and Help give way sooner, and on a phone so does the Save
+   caret (Save as is in the File menu while it is hidden). With a meeting to
+   join, the status waits: Accounts is in the File menu, the meeting is now. */
+@media (pointer: coarse) and (max-width: 820px) {
+  .m-bar:has(.m-sync:not([hidden]), .m-meet:not([hidden]):not(.m-meet-nolink)) .m-app > .m-btn:not(:last-child) { display: none; }
+}
+@media (pointer: coarse) and (max-width: 520px) {
+  .m-bar:has(.m-sync:not([hidden]), .m-meet:not([hidden]):not(.m-meet-nolink)),
+  .m-bar:has(.m-sync:not([hidden]), .m-meet:not([hidden]):not(.m-meet-nolink)) .m-tools { gap: 2px; }
+  .m-bar:has(.m-sync:not([hidden]), .m-meet:not([hidden]):not(.m-meet-nolink)) .m-segbtn { padding-inline: 3px; }
+  .m-bar:has(.m-sync:not([hidden]), .m-meet:not([hidden]):not(.m-meet-nolink)) .m-save-caret { display: none; }
+  .m-bar:has(.m-meet:not([hidden]):not(.m-meet-nolink)) .m-sync { display: none; }
+  .m-bar .m-meet .m-meet-join { min-width: 44px; min-height: 44px; }
+}
+
+/* ── a phone: the reader's toolbar fits, the composer is a whole screen ── */
+@media (max-width: 799px) {
+  .mv-toolbar { padding-inline: 4px; }
+  .mv-tool-group { padding-inline-end: 2px; margin-inline-end: 0; }
+  .mv-tool-space { flex: 1 0 0; }
+  .mv-overlay:has(> .mv-compose) { padding: 0; place-items: stretch; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  .mv-dialog.mv-compose {
+    width: 100%; height: 100%; min-height: 0; max-height: none; border: 0; border-radius: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .mv-compose .mv-dialog-body { flex: 1; }
+  .mv-compose .mv-compose-text { flex: 1 0 160px; height: auto; resize: none; }
+  .mv-compose .mv-dialog-foot { border-top: 1px solid var(--line); padding-block: 10px; }
+  .m-toast { bottom: max(20px, calc(env(safe-area-inset-bottom) + 12px)); }
+}
+
+/* Preferences on a narrow screen: the names stay on one line */
+.m-prefs .m-pref-k { white-space: nowrap; }
+.m-prefs .m-pref-swipe { width: auto; flex: 0 1 240px; min-width: 0; }

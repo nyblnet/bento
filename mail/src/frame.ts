@@ -27,6 +27,13 @@ pre{white-space:pre-wrap}
 table{max-width:100%}
 a[data-link]{color:#2459c4;text-decoration:underline}
 a[data-link]::after{content:" [" attr(data-link) "]";font-size:.85em}
+details[data-trim]{margin:10px 0}
+details[data-trim]>summary{display:inline-block;list-style:none;cursor:pointer;padding:0 9px;border-radius:9px;
+background:#e8ecf2;color:#4a5668;font-size:12px;line-height:18px;letter-spacing:1px}
+details[data-trim]>summary::-webkit-details-marker{display:none}
+details[data-trim]>summary:hover{background:#dde2ea}
+details[data-trim]>summary:focus-visible{outline:2px solid #2459c4;outline-offset:2px}
+details[data-trim][open]>summary{margin-bottom:8px}
 `;
 
 /** The policy the frame runs under. `remote` opens image loads and nothing else. */
