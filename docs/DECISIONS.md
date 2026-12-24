@@ -23284,3 +23284,18 @@ Follows "Saving is not sharing" (2026-12-22) through in talk.
   back undid none of that. Cancelled, nothing has happened at all. A view-only copy still needs a live talk first.
 - **Known limit, until the kernel changes it.** A tab takes the word that its chat was shared only when its file says
   `shared: false`. A file from before that key, or a chat stopped and started again, still leaves other tabs off.
+
+## 2026-12-24 — bento/type: pasting this document back keeps its live session
+
+**Context.** "Copy document JSON" leaves the sharing keys out on purpose. type's "Replace from JSON…" and
+`bento.loadDoc` then replaced the document with one that had none, so handing a live document to an AI and
+pasting the answer back took it off the air: the socket stayed up until the tab closed, and the file saved
+next joined nobody. slides and spaces already keep the open document's session.
+
+- **A paste with the same `docId` and no `collab` keeps the live `collab`** (`docclass.ts` `keepLiveSession`),
+  switched on or off as it was. So a file nobody shared stays unshared.
+- **A paste that brings a `collab`, or another `docId`, keeps its own.** It is a document the person chose;
+  type has always let such a paste keep its identity, and this does not change that.
+- `scripts/test-type-never-shared-browser.mjs` holds the rule for every way to replace the document: a
+  template, Start from scratch, a .docx, Markdown, JSON, an earlier version and a password, each from a file
+  nobody shared (0 connections) and from a live one (same room, same key).

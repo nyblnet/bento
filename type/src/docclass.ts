@@ -136,3 +136,16 @@ export function keepLiveHistory<T extends object>(live: T, next: T): T {
   }
   return next;
 }
+
+/**
+ * A paste of THIS document (the same docId) that says nothing about sharing keeps
+ * the live session. "Copy document JSON" leaves `collab` out on purpose, so
+ * without this the ordinary AI round trip took the keys off a document people were
+ * working in together: the connection stayed up until the tab closed, and the file
+ * saved next joined nobody. A paste that brings a `collab`, or another docId, is a
+ * document the person chose and keeps its own. Mutates and returns `next`.
+ */
+export function keepLiveSession<T extends { docId?: string; collab?: object }>(live: T, next: T): T {
+  if (live.collab && !next.collab && next.docId === live.docId) next.collab = structuredClone(live.collab);
+  return next;
+}

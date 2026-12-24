@@ -421,6 +421,29 @@ jobs:
         # trapped, Escape closes and the focus goes back — or a toast when
         # nothing was lost.
         run: node scripts/test-type-docxout-browser.mjs
+  type-never-shared-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix type
+          npm run build:single --prefix type
+      - name: Replacing the document never shares it, and never stops sharing it
+        # A template, Start from scratch, a .docx, Markdown, pasted JSON, an
+        # earlier version and a password: 0 connections from a file nobody
+        # shared, and a live file stays live in the same room.
+        run: node scripts/test-type-never-shared-browser.mjs
   type-markdown-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15

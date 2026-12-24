@@ -28,7 +28,7 @@ import type { BlockKind } from './model.ts';
 import { parseDoc, emptyDoc, uid, wordCount, withoutEmbeddedCaps, FORMAT, type TypeDoc } from './model.ts';
 import { gateRestored } from './restoregate.ts';
 import { Store } from './store.ts';
-import { keepLiveHistory } from './docclass.ts';
+import { keepLiveHistory, keepLiveSession } from './docclass.ts';
 import { Editor } from './editor.ts';
 import { paginate, drawPages, type Metrics } from './paginate.ts';
 import { takeSnapshot, startReview } from './redlineview.ts';
@@ -315,7 +315,7 @@ const showAbout = () => openAbout({
       }
       // The paste brings content, never history: this file's revisions and
       // comments stay as they are (docclass.ts keepLiveHistory).
-      store.replace(keepLiveHistory(store.doc, parsed.doc));
+      store.replace(keepLiveSession(store.doc, keepLiveHistory(store.doc, parsed.doc)));
       // store.replace swaps the model; only this rebuilds the paper from it.
       // Without it the document changed and the screen did not — which is what
       // "Replace from JSON…" did on the day it was added.
@@ -1435,7 +1435,7 @@ dirty = false; touched = false; paintTitle();
       if (parsed.err !== 'empty') Object.assign(err, { detail: parsed.detail });
       throw err;
     }
-    store.replace(keepLiveHistory(store.doc, parsed.doc));      // the same rule as Replace from JSON
+    store.replace(keepLiveSession(store.doc, keepLiveHistory(store.doc, parsed.doc)));      // the same rule as Replace from JSON
     editor.render();
     schedule();
     return true;
