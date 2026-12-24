@@ -9,7 +9,7 @@ import type { Catalog } from '../i18n.ts'
 export const es: Catalog = {
   "Somebody else deleted the sheet you were typing in. You had typed: {what}": "Otra persona ha eliminado la hoja en la que estabas escribiendo. Habías escrito: {what}",
   "Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.": "Otra persona ha eliminado una hoja en la que acababas de escribir: {what}. Si lo deshace, volverá.",
-  "That was not undone, because somebody else has changed this sheet since.": "Esto no se ha deshecho, porque otra persona ha cambiado esta hoja desde entonces.",
+  "That was not undone: what it was about has been changed, replaced or deleted since.": "Esto no se ha deshecho: lo que modificaba se ha cambiado, sustituido o eliminado desde entonces.",
   "Hidden columns of “{sheet}” are in the file, hidden there too, and anybody can show them: {list}. Delete them first if they should not go along.": "Las columnas ocultas de «{sheet}» van en el archivo, también ocultas, y cualquiera puede mostrarlas: {list}. Elimínelas antes si no deben ir.",
   "It holds more than 256 MB once unpacked, which is more than dash opens. In Excel, save the sheets you need as a workbook of their own.": "Una vez descomprimido ocupa más de 256 MB, más de lo que dash abre. En Excel, guarde las hojas que necesite como un libro aparte.",
   "It is not packed the way a spreadsheet program packs a workbook. Such files can be made to do harm, so it was not opened.": "No está comprimido como lo hace un programa de hojas de cálculo. Los archivos así pueden estar hechos para causar daño, por lo que no se abrió.",

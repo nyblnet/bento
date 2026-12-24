@@ -9,7 +9,7 @@ import type { Catalog } from '../i18n.ts'
 export const zhHans: Catalog = {
   "Somebody else deleted the sheet you were typing in. You had typed: {what}": "其他人删除了您正在输入的工作表。您已输入：{what}",
   "Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.": "其他人删除了您刚刚输入过内容的工作表：{what}。如果对方撤销，它会恢复。",
-  "That was not undone, because somebody else has changed this sheet since.": "未撤销，因为此后有其他人更改了此工作表。",
+  "That was not undone: what it was about has been changed, replaced or deleted since.": "未撤销：相关内容此后已被更改、替换或删除。",
   "Hidden columns of “{sheet}” are in the file, hidden there too, and anybody can show them: {list}. Delete them first if they should not go along.": "“{sheet}”的隐藏列包含在文件中，在那里也是隐藏的，任何人都可以将其显示：{list}。如果不应包含，请先删除。",
   "It holds more than 256 MB once unpacked, which is more than dash opens. In Excel, save the sheets you need as a workbook of their own.": "解压后超过 256 MB，超出了 dash 能打开的大小。请在 Excel 中把需要的工作表另存为单独的工作簿。",
   "It is not packed the way a spreadsheet program packs a workbook. Such files can be made to do harm, so it was not opened.": "它的压缩方式与电子表格程序不同。这样的文件可能是为造成损害而制作的，因此没有打开。",

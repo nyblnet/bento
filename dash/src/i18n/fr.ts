@@ -9,7 +9,7 @@ import type { Catalog } from '../i18n.ts'
 export const fr: Catalog = {
   "Somebody else deleted the sheet you were typing in. You had typed: {what}": "Quelqu’un d’autre a supprimé la feuille où vous écriviez. Vous aviez écrit : {what}",
   "Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.": "Quelqu’un d’autre a supprimé une feuille où vous veniez d’écrire : {what}. S’il annule, elle revient.",
-  "That was not undone, because somebody else has changed this sheet since.": "Cette action n’a pas été annulée, car quelqu’un d’autre a modifié cette feuille depuis.",
+  "That was not undone: what it was about has been changed, replaced or deleted since.": "Cette action n’a pas été annulée : ce qu’elle concernait a été modifié, remplacé ou supprimé depuis.",
   "Hidden columns of “{sheet}” are in the file, hidden there too, and anybody can show them: {list}. Delete them first if they should not go along.": "Les colonnes masquées de « {sheet} » sont dans le fichier, masquées là aussi, et chacun peut les afficher : {list}. Supprimez-les d’abord si elles ne doivent pas y figurer.",
   "It holds more than 256 MB once unpacked, which is more than dash opens. In Excel, save the sheets you need as a workbook of their own.": "Une fois décompressé, il dépasse 256 Mo, plus que ce que dash ouvre. Dans Excel, enregistrez les feuilles utiles dans un classeur à part.",
   "It is not packed the way a spreadsheet program packs a workbook. Such files can be made to do harm, so it was not opened.": "Il n’est pas compressé comme le fait un tableur. De tels fichiers peuvent être conçus pour nuire ; il n’a donc pas été ouvert.",

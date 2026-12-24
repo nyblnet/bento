@@ -362,7 +362,7 @@ export class SyncSession {
    * predates the hook.
    */
   private tapStore() {
-    this.store.lineKeeper = { mark: () => this.state.lineMark(), now: (p, m) => this.state.remap(this.store.doc, p, m) }
+    this.store.lineKeeper = { mark: (run) => this.state.lineMark(run), now: (p, m) => this.state.remap(this.store.doc, p, m) }
     const store = this.store as Store & {
       beforePatch?: (fn: (patches: Patch[]) => Patch[] | void, opts?: { undo?: boolean }) => () => void
       afterPatch?: (fn: () => void) => () => void

@@ -247,14 +247,26 @@ one asks for the sheet when somebody shows it again, or puts another version in 
 
 ### 6.4 Undo under collaboration
 
-Two prices, both inherited and both real.
+**A step that cannot be undone whole is not undone at all, and it is said** (2026-12-24). `DashSync.remap`
+finds that out before the store writes anything. Undo never does part of a step, never writes over or
+takes away what somebody else wrote, and never leaves a wrong number. It is refused when
 
-*It can revert a collaborator's edit.* Undo replays the inverse patch built
-when you made the change, and that inverse restores the value it displaced —
-which may since have been overwritten by someone else. Same compromise slides
-documents.
+- somebody else has written over what the step wrote, or over what one of ours after it wrote there
+  (`over`: the stamp of ours that was written over, against the first stamp of the step);
+- somebody else has written in a tab, a dataset's row or a column that the step would take away;
+- a tab it is about is gone, or is another version than it was then (`root`: the insert that put it in
+  whole; a version that an undo puts back is what it was before);
+- a cell of it is in a row or column that is gone, or a patch of it cannot be made any more (`committable`);
+- it would put another version of a tab in place, and this window has taken over somebody else's state since
+  (a reconnect): what was parked for that version is not known any more.
 
-*It no longer shrinks a dictionary back.* `setCells`'s inverse carries
+Two things are not refused. A row or column of a SPREADSHEET that the step put in and somebody else has
+filled stays where it is, the rest goes, and that is said. And what somebody else wrote beside the step stays:
+of a cell that one typed in and the other coloured, each half is its own; of the names, each name.
+A step that is refused is gone from the undo list, and those before it are asked in the same way.
+A tab that somebody else renamed goes out with the formulas that name it; that is not writing over them (`echo`).
+
+*It never shrinks a dictionary back.* `setCells`'s inverse carries
 `dictLen`, and `applyPatch` honours it by truncating the column's dictionary to
 the length the edit found. That is exact for one writer and unsound for two: a
 peer's write interns ITS strings into the same dictionary above that watermark,
@@ -266,12 +278,9 @@ already calls "semantically right and no longer byte-identical"; a live session
 had given up byte-identical dictionaries anyway, since two replicas intern in
 the order their ops arrive. This was the seed-124 bug.
 
-*It can be refused outright.* An inverse names rows and columns that may no
-longer exist, and `committable()` (crdt.ts) refuses patches that name what is
-not there. Without that refusal the local store applies the patch anyway — it
-has no idea what a peer deleted — while every peer's engine gates it, so the
-edit lands on exactly one replica. A refused inverse costs one undo step; the
-alternative costs the numbers.
+*Why `committable` is asked at all.* An inverse names rows and columns that may no longer exist. The
+local store would apply the patch anyway, as it has no idea what a peer deleted, while every peer's
+engine gates it, so the edit would land on exactly one replica.
 
 ### 6.5 Copies edited apart
 
@@ -493,7 +502,7 @@ obeys them, and `DashSync.place` is the only function there that decides about o
    and the state never left out of a file on the way (`cut`: a register may have gone with it).
    Undoing a REPLACEMENT brings the old version, together with what was parked for it then (`versions`).
 5. **So undoing a delete never writes over anything.** An undo of typing is an edit like any other:
-   it writes, with a new stamp (§6.4).
+   it writes, with a new stamp, or it is refused (§6.4).
 6. **A deleted sheet is put away, not taken apart** (§6.3). While the engine works, the sheets that
    are deleted are in the document with the others (`whole`), and no code has to know which are.
 7. **When parked text goes:** with "Save as new workbook"; and from the saved file, not from the open

@@ -24,7 +24,7 @@ export class Person {
     const store = this.store = new Store(doc), sync = this.sync
     store.beforePatch((list: Any[]) => { const l = committableList(store.doc, list); this.refusedN += list.length - l.length; if (l.length) this.out.push(...copy(sync.local(store.doc, l))); return l }, { undo: true })
     store.afterPatch(() => { this.out.push(...copy(sync.untie(store.doc))); sync.settle(store.doc) })
-    store.lineKeeper = { mark: () => sync.lineMark(), now: (p: Any[], m: unknown) => sync.remap(store.doc, p, m) }
+    store.lineKeeper = { mark: (run: unknown) => sync.lineMark(run), now: (p: Any[], m: unknown) => sync.remap(store.doc, p, m) }
     sync.onRefused = () => this.refusedN++
     sync.onKept = () => this.kept++
   }

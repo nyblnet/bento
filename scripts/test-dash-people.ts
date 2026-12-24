@@ -211,6 +211,94 @@ console.log('\nOne rule each: what is known beside the text')
     }
   }
   {
+    // What cannot be undone whole is not undone at all, and it is said: nothing somebody else wrote goes, and no step is half done.
+    const { convertToRange } = await import('../dash/src/tableize.ts') as Any, { insertRowsAt } = await import('../dash/src/rowcol.ts') as Any
+    const cells = (sheet: string, c: Any): Any => ({ op: 'setCanvasCells', sheet, cells: c }), old = (id: string): Any => ({ op: 'setSheet', id, sheet: { id, name: id.toUpperCase(), kind: 'canvas', cells: { A1: { v: 'another version' }, B2: { v: 2 } } } })
+    const start = (): Any => { const d = book({ names: true, over: true }); d.sheets.push({ id: 'q', name: 'Costs', kind: 'table', placed: { on: 'o', r: 7, c: 1 }, rids: [[1, 2]], nextRid: 3, steps: [], columns: [{ id: 'z', name: 'Z', type: 'number' }], data: { z: { enc: 'raw', v: [5, 6] } } }); d.sheets[0].cells.H1 = { f: '=SUM(T!B2:B3)' }; return d }
+    const tab = (p: Person, id: string): Any => p.sh(id), over = (k: string, v: Any): Any => ({ op: 'setOverrides', sheet: 't', keys: [k], v: [v] })
+    type Two = [string, (a: Person) => Any, (b: Person) => Any]
+    const no: Two[] = [
+      ['a value; typed over', () => cells('s', { B2: { v: 'Ann' } }), () => cells('s', { B2: { v: 'Bob' } })],
+      ['a value; cleared', () => cells('s', { B2: { v: 'Ann' } }), () => cells('s', { B2: null })],
+      ['three cells pasted; one typed over', () => cells('s', { B2: { v: 'A1' }, B3: { v: 'A2' }, C9: { f: '=B2' } }), () => cells('s', { B3: { v: 'Bob' } })],
+      ['three cells pasted; the row of one deleted', () => cells('s', { B2: { v: 'A1' }, B5: { v: 'A2' } }), () => ({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 1, count: -1 })],
+      ['two cells made bold; one coloured', (a) => cells('s', { B2: { ...tab(a, 's').cells.B2, italic: true }, B3: { ...tab(a, 's').cells.B3, italic: true } }), (b) => cells('s', { B3: { ...tab(b, 's').cells.B3, bg: '#ff0000' } })],
+      ['a value; the tab deleted', () => cells('s', { B2: { v: 'Ann' } }), () => ({ op: 'setSheet', id: 's' })],
+      ['a value; the tab replaced', () => cells('s', { B9: { v: 'Ann' } }), () => old('s')],
+      ['a row put in; the tab replaced', () => ({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 1, count: 1 }), () => old('s')],
+      ['cells on two tabs; one of them deleted', () => [cells('s', { B9: { v: 'Ann' } }), cells('o', { B9: { v: 'Ann' } })], () => ({ op: 'setSheet', id: 'o' })],
+      ['a tab put in; typed in', () => ({ op: 'setSheet', id: 'n', sheet: { id: 'n', name: 'New', kind: 'canvas', cells: {} } }), () => cells('n', { A1: { v: 'Bob' } })],
+      ['a tab replaced; typed in', () => old('o'), () => cells('o', { C5: { v: 'Bob' } })],
+      ['a tab replaced; replaced again', () => old('o'), () => old('o')],
+      ['a tab replaced; deleted', () => old('o'), () => ({ op: 'setSheet', id: 'o' })],
+      ['a dataset made a spreadsheet; typed in', (a) => convertToRange(a.store.doc, 't').patches, () => cells('t', { E9: { v: 'Bob' } })],
+      ['a table on a sheet made cells of it; one typed over', (a) => convertToRange(a.store.doc, 'q').patches, () => cells('o', { B9: { v: 777 } })],
+      ['a tab renamed; renamed', (a) => renameSheetPatches(a.store.doc, tab(a, 'o'), 'Ann'), (b) => renameSheetPatches(b.store.doc, tab(b, 'o'), 'Bob')],
+      ['cells merged; others merged', () => ({ op: 'setSheetProps', sheet: 's', props: { merges: [{ r0: 1, c0: 1, r1: 2, c1: 2 }] } }), () => ({ op: 'setSheetProps', sheet: 's', props: { merges: [{ r0: 1, c0: 1, r1: 2, c1: 2 }, { r0: 5, c0: 1, r1: 6, c1: 2 }] } })],
+      ['a column made wider; made narrower', () => ({ op: 'setCanvasSizes', sheet: 's', cols: { C: 300 } }), () => ({ op: 'setCanvasSizes', sheet: 's', cols: { C: 30 } })],
+      ['a name defined; defined otherwise', (a) => ({ op: 'setDocProps', props: { names: { ...a.store.doc.names, tot: { ref: 'S!A1' } } } }), (b) => ({ op: 'setDocProps', props: { names: { ...b.store.doc.names, tot: { ref: 'S!A2' } } } })],
+      ['a title; another', () => ({ op: 'setTitle', title: 'Ann' }), () => ({ op: 'setTitle', title: 'Bob' })],
+      ['a value in a dataset; typed over', () => ({ op: 'setCells', sheet: 't', col: 'k', rids: [2, 3], v: ['A', 'B'] }), () => ({ op: 'setCells', sheet: 't', col: 'k', rids: [3], v: ['Bob'] })],
+      ['a value in a dataset; its row deleted', () => ({ op: 'setCells', sheet: 't', col: 'k', rids: [2, 3], v: ['A', 'B'] }), (b) => deleteRowsAt(tab(b, 't'), 1, 1)],
+      ['a correction in a dataset; corrected', () => over('k:2', { v: 'Ann' }), () => over('k:2', { v: 'Bob' })],
+      ['a row put into a dataset; filled in', (a) => insertRowsAt(tab(a, 't'), 1, 1), (b) => ({ op: 'setCells', sheet: 't', col: 'k', rids: [b.sh('t').rids.flatMap(([x, n]: Any) => Array.from({ length: n }, (_, i) => x + i))[1]], v: ['Bob'] })],
+      ['a column put into a dataset; filled in', () => ({ op: 'addColumn', sheet: 't', column: { id: 'w', name: 'W', type: 'text' }, data: { enc: 'raw', v: [null, null, null, null, null] } }), () => ({ op: 'setCells', sheet: 't', col: 'w', rids: [3], v: ['Bob'] })],
+      ['a comment; answered', () => ({ op: 'setComment', sheet: 's', id: 'c', comment: { id: 'c', author: 'a', at: '2026-01-01T00:00:00Z', text: 'Ann' } }), (b) => ({ op: 'setComment', sheet: 's', id: 'c', comment: { ...tab(b, 's').comments[0], replies: [{ id: 'r', author: 'b', at: '2026-01-01T00:00:00Z', text: 'Bob' }] } })],
+      ['the tabs put in another order; one added', (a) => ({ op: 'reorderSheets', order: a.store.doc.sheets.map((x: Any) => x.id).reverse() }), () => ({ op: 'setSheet', id: 'n', sheet: { id: 'n', name: 'New', kind: 'canvas', cells: {} } })],
+    ]
+    const act = (x: Two): [Person[], string, string] => {
+      const ps = ['ann', 'bob', 'cat'].map((n) => new Person(n, start())), [a, b] = ps; a.c(cells('s', { K9: { v: 'before' } })); swap(...ps); const zero = shown(a)
+      a.c(copy(x[1](a))); swap(...ps); b.c(copy(x[2](b))); swap(...ps); a.refusedN = 0; return [ps, shown(b), zero]
+    }
+    for (const x of no) {
+      let why: Any = null
+      try {
+        const [ps, was] = act(x), [a] = ps; a.store.undo(); const sent = a.out.length; swap(...ps)
+        if (ps.some((p) => shown(p) !== was)) why = ps.map((p) => shown(p) === was ? 'as it was' : diff(was, shown(p))).join(' ')
+        else if (sent || a.refusedN !== 1 || a.store.canRedo) why = { sent, said: a.refusedN, redo: a.store.canRedo }
+      } catch (e) { why = String((e as Error).stack).slice(0, 400) }
+      ok(!why, `Ann: ${x[0].replace('; ', '; Bob: ')}. Ann undoes: all of it stays, and that is said once`, why)
+    }
+    // …and these are nobody's way: Ann's step goes, Bob's stays.
+    const yes: Array<[...Two, (p: Person) => boolean]> = [
+      ['a value; the cell coloured', () => cells('s', { B4: { v: 'Ann' } }), (b) => cells('s', { B4: { ...tab(b, 's').cells.B4, bg: '#ff0000' } }), (p) => p.sh('s').cells.B4.v === 31 && p.sh('s').cells.B4.bg === '#ff0000'],
+      ['a cell coloured; typed in', (a) => cells('s', { B2: { ...tab(a, 's').cells.B2, bg: '#ff0000' } }), (b) => cells('s', { B2: { ...tab(b, 's').cells.B2, v: 'Bob' } }), (p) => p.sh('s').cells.B2.v === 'Bob' && !p.sh('s').cells.B2.bg],
+      ['a value; the next cell', () => cells('s', { B2: { v: 'Ann' } }), () => cells('s', { B3: { v: 'Bob' } }), (p) => p.sh('s').cells.B2.v === 11 && p.sh('s').cells.B3.v === 'Bob'],
+      ['a value; a row put in above', () => cells('s', { B3: { v: 'Ann' } }), () => ({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 0, count: 1 }), (p) => p.sh('s').cells.B4?.v !== 'Ann'],
+      ['a formula; the tab it reads renamed', () => cells('s', { B2: { f: '=O!B4' } }), (b) => renameSheetPatches(b.store.doc, tab(b, 'o'), 'Other'), (p) => p.sh('s').cells.B2.v === 11 && !p.sh('s').cells.B2.f],
+      ['a row deleted; the next one filled', () => ({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 2, count: -1 }), () => cells('s', { B3: { v: 'Bob' } }), (p) => p.sh('s').cells.B4?.v === 'Bob' && p.sh('s').cells.B3 === undefined],
+      ['a tab deleted; another typed in', () => ({ op: 'setSheet', id: 's' }), () => cells('o', { B4: { v: 'Bob' } }), (p) => p.sh('s')?.cells.B2.v === 11 && p.sh('o').cells.B4.v === 'Bob'],
+      ['a tab renamed; typed in', (a) => renameSheetPatches(a.store.doc, tab(a, 'o'), 'Ann'), () => cells('o', { B4: { v: 'Bob' } }), (p) => p.sh('o').name === 'O' && p.sh('s').cells.G2.f === '=O!A1+T!B2'],
+      ['a tab renamed; one that names it deleted', (a) => renameSheetPatches(a.store.doc, tab(a, 'o'), 'Ann'), () => ({ op: 'setSheet', id: 's' }), (p) => p.sh('o').name === 'O'],
+      ['one name defined; another', (a) => ({ op: 'setDocProps', props: { names: { ...a.store.doc.names, ann: { ref: 'S!A1' } } } }), (b) => ({ op: 'setDocProps', props: { names: { ...b.store.doc.names, bob: { ref: 'S!A2' } } } }), (p) => !p.store.doc.names.ann && !!p.store.doc.names.bob],
+      ['rows hidden; typed in', () => ({ op: 'hideLines', sheet: 's', axis: 'row', hide: [[2, 2]] }), () => cells('s', { B3: { v: 'Bob' } }), (p) => !p.sh('s').rowOutline && p.sh('s').cells.B3.v === 'Bob'],
+    ]
+    for (const x of yes) {
+      let why: Any = null
+      try { const [ps] = act(x as unknown as Two), [a] = ps; a.store.undo(); swap(...ps); if (a.refusedN || ps.some((p) => !x[3](p) || shown(p) !== shown(a))) why = [a.refusedN, ps.map((p) => x[3](p)), a.sh('s')?.cells] } catch (e) { why = String((e as Error).stack).slice(0, 400) }
+      ok(!why, `Ann: ${x[0].replace('; ', '; Bob: ')}. Ann undoes: hers is gone and Bob's is there`, why)
+    }
+    // After a refusal the steps before it are undone as ever, and one that needs what was refused is refused too.
+    {
+      const [ps] = act(no[10]), [a] = ps; a.store.undo(); a.refusedN = 0; a.store.undo(); swap(...ps)
+      ok(!a.refusedN && ps.every((p) => p.sh('s').cells.K9 === undefined && p.sh('o').cells.C5.v === 'Bob'), 'after a refusal, the step before it (on another tab) is undone', [a.refusedN, a.sh('s').cells.K9])
+    }
+    {
+      const ps = ['ann', 'bob'].map((n) => new Person(n, start())), [a, b] = ps; a.c(cells('o', { B4: { v: 'Ann' } })); a.c(old('o')); swap(...ps); b.c(cells('o', { C5: { v: 'Bob' } })); swap(...ps); const was = shown(b); a.refusedN = 0; a.store.undo(); a.store.undo(); swap(...ps)
+      ok(a.refusedN === 2 && ps.every((p) => shown(p) === was), 'typed in, then replaced, and that is refused: the typing is of the version before, and is refused too', a.refusedN)
+    }
+    {
+      const [a] = [new Person('ann', start())], zero = shown(a); a.sync.apply(a.store.doc, [{ a: 'bob', s: 1, l: 1, op: 'set', k: 'title', v: 't' }]); a.c(cells('o', { B4: { v: 'Ann' } })); a.c(old('o')); a.c(cells('o', { B4: { v: 'again' } })); a.refusedN = 0; for (let i = 0; i < 3; i++) a.store.undo(); const back = shown(a); for (let i = 0; i < 3; i++) a.store.redo(); const on = a.sh('o').cells.B4.v; for (let i = 0; i < 3; i++) a.store.undo()
+      ok(!a.refusedN && back === zero && shown(a) === zero && on === 'again', 'typed in, replaced, typed in, all undone, redone and undone, with a colleague there who does nothing: whole', [a.refusedN, diff(zero, shown(a))])
+    }
+  }
+  for (const [key, v] of [['protectedRanges', [{ id: 'x', ref: 'B4:C6' }]], ['merges', [{ r0: 3, r1: 5, c0: 1, c1: 2 }]]] as Array<[string, Any]>) {
+    // An older version of a tab has what it had, and nothing of the one before.
+    const [a, b] = people(2), old = copy(a.sh()); a.c({ op: 'setSheetProps', sheet: 's', props: { [key]: v } }); a.c({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 3, count: -2 }); a.c({ op: 'setSheet', id: 's', sheet: old }); b.hear(a.mail())
+    const now = [a, b].map((p) => p.sh()[key]); a.store.undo(); a.store.undo(); b.hear(a.mail())
+    ok(now.every((x) => x === undefined) && [a, b].every((p) => canon(p.sh()[key]) === canon(v)), `${key} put in and rows of it deleted, then the tab as it was before: there are none; and undone, they are whole`, [now, a.sh()[key]])
+  }
+  {
     // Two tabs given one name at the same moment: the one that had it first has it, the other is "(2)", for everybody.
     const tabs = (ps: Person[]): string[] => ps.map((p) => p.store.doc.sheets.map((s: Any) => `${s.id}:${s.name}`).sort().join(' ')), one = (l: string[], want: string): boolean => l.every((x) => x === want)
     const [a, b, c] = people(); c.c({ op: 'setCanvasCells', sheet: 'x', cells: { B1: { f: '=O!B2' }, B2: { f: '=S!C3' } } }); swap(a, b, c)
@@ -270,6 +358,26 @@ console.log('\nOne rule each: what is known beside the text')
     a.c({ op: 'setSheet', id: '1' }); a.c({ op: 'reorderSheets', order: ['3', 's', 'o', 'x', '2'] }); a.c({ op: 'reorderSheets', order: ['3', '2', 's', 'o', 'x'] })
     a.store.undo(); a.store.undo(); a.store.undo(); swap(a, b, c)
     ok([a, b, c].every((p) => ids(p) === was), 'a tab deleted, others moved, and all of it undone: the tabs are in their order for everybody', [was, ...[a, b, c].map(ids)])
+  }
+}
+
+console.log('\nDeleted before the workbook is shared, and undone when a colleague is there')
+{
+  const { convertToRange } = await import('../dash/src/tableize.ts') as Any
+  const cut: Any = { op: 'shiftCanvas', sheet: 's', axis: 'row', at: 1, count: -1 }, drop: Any = { op: 'setSheet', id: 'p' }, typed: Any = { op: 'setCanvasCells', sheet: 's', cells: { A2: { v: 'TYPED' } } }
+  const start = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', names: { n: { ref: 'S!$A$2:$A$3' } }, collab: { ...COLLAB, on: false }, sheets: [
+    { id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 1 }, A2: { v: 'text', bold: true }, A3: { v: 3 }, A4: { f: '=SUM(A1:A3)' }, B1: { f: '=P!A1' }, B2: { f: '=P!A2+A3' }, C9: { f: '=T!M2' } }, rows: { 2: 44 } },
+    { id: 'p', name: 'P', kind: 'canvas', cells: { A1: { v: 'x' }, A2: { f: '=S!A2' }, A3: { f: '=SUM(S!A1:A2)' } } }, { id: 'q', name: 'Q', kind: 'canvas', cells: { A1: { v: 5 } } },
+    { id: 't', name: 'T', kind: 'table', rids: [[1, 4]], nextRid: 5, steps: [], columns: [{ id: 'k', name: 'K', type: 'text' }, { id: 'm', name: 'M', type: 'number' }], data: { k: { enc: 'raw', v: ['a', 'b', 'c', 'd'] }, m: { enc: 'raw', v: [1, 2, 3, 4] } } }] })
+  const say = (w: Any): string => { const d = copy(w.store.doc); return canon([d.names, d.sheets.filter((x: Any) => x.id !== 'q').map((x: Any) => { const { lines: _l, nextRid: _n, ...r } = x; return r })]) }
+  const all: Array<[string, Any[], boolean]> = [['a row', [cut], true], ['a tab', [drop], true], ['a row, then a tab that names it', [cut, drop], true], ['a tab, then a row that names it', [drop, cut], true], ['a row that was typed in', [typed, cut], true],
+    ['a row, then its tab replaced', [cut, { op: 'setSheet', id: 's', sheet: { id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 'other' } } } }], false], ['a dataset made a spreadsheet', [convertToRange(start(), 't').patches], false]]
+  for (const [name, steps, whole] of all) for (const again of [false, true]) {
+    const a = new Copy('ann', start()), was = say(a); for (const x of steps) a.store.commit(copy(x)); a.store.doc.collab.on = true; a.ses.keepBack(); a.ses.enableSharing()
+    const b = new Copy('bob', a.save({ edits: false })); if (again) a.ch.box.length = b.ch.box.length = 0; b.store.commit({ op: 'setCanvasCells', sheet: 'q', cells: { D4: { v: 'Bob' } } }) // (`again`: Ann's window takes over Bob's version, as after a reconnect)
+    if (again) { a.ch.box.length = 0; const x = b.ses.snapshot(); a.ses.applySnapshot(copy(x.doc), copy(x.state)) } else pump([a, b])
+    const before = say(a); for (const _ of steps) a.store.undo(); pump([a, b]); const x = a.ses.snapshot(); b.ses.applySnapshot(copy(x.doc), copy(x.state))
+    const back = whole || !again; ok(say(a) === (back ? was : before) && say(b) === say(a) && a.notes.length === (back ? 0 : steps.length), `${name}${again ? ', and Ann’s window has joined anew' : ''}: ${back ? 'all of it is back for both' : 'it is not undone, and that is said'}`, [a.notes, diff(say(a), back ? was : before)]); a.shut(); b.shut()
   }
 }
 

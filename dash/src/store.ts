@@ -1154,7 +1154,7 @@ export class Store {
    * above it since. The session notes which lines a step's addresses meant (`mark`, taken
    * once the edit is in the document), and says what they are now (`now`).
    */
-  lineKeeper: { mark(): unknown; now(patches: Patch[], mark: unknown): Patch[] } | null = null
+  lineKeeper: { mark(run?: unknown): unknown; now(patches: Patch[], mark: unknown): Patch[] } | null = null
 
   private runBefore(list: Patch[], substitute = true): Patch[] {
     let out = list
@@ -1231,7 +1231,7 @@ export class Store {
       inverses.reverse()
       this.pending!.inverse.push(...inverses)
       this.pending!.bytes = inverses.reduce((n, p) => n + patchBytes(p), 0)
-      this.pending!.mark = this.lineKeeper?.mark()
+      this.pending!.mark = this.lineKeeper?.mark(this.pending!.mark)
     }
     merge(this.pending!.touched, r.touched)
     this.touch()
@@ -1387,7 +1387,8 @@ export class Store {
     if (this.blocked(this.undoStack.length > 0)) return false
     const e = this.undoStack.pop()
     if (!e) return false
-    this.redoStack.push(this.invert(e))
+    const back = this.invert(e)
+    if (back.inverse.length) this.redoStack.push(back) // (none: it was refused, which live editing says)
     return true
   }
 
@@ -1397,7 +1398,8 @@ export class Store {
     if (this.blocked(this.redoStack.length > 0)) return false
     const e = this.redoStack.pop()
     if (!e) return false
-    this.undoStack.push(this.invert(e))
+    const back = this.invert(e)
+    if (back.inverse.length) this.undoStack.push(back)
     return true
   }
 
