@@ -1868,6 +1868,8 @@ export class DashSync {
     // (snapRids at the foot of this method performs the watermark join)
     this.doc = doc
     this.settleLines(doc, res)
+    if (this.backIn) this.recut(doc) // a sheet of ours is back, and lines that were gone may be there again
+    this.backIn = false
     for (const id of this.localSheets.splice(0)) {
       const sheet = tableOf(doc, id)
       if (!sheet) continue
@@ -2875,6 +2877,7 @@ export class DashSync {
       }
       doc.sheets.push(clone(src))
       known()
+      this.had = new Map() // (read while it was away: what says its own name says the last one it had)
       this.replayCvStash(doc, src.id, stamp)
       this.replayStash(doc.sheets[doc.sheets.length - 1] as unknown as Record<string, unknown>, node, stamp)
       const landed = doc.sheets.find((s) => s.id === src.id)
@@ -3877,7 +3880,13 @@ export class DashSync {
         const n = o.n, id = nodeSheet(n)
         // (it goes out as it is: what was kept of cells in deleted lines is no longer said)
         for (const m of [this.lost, this.stash] as Array<Record<string, Record<string, unknown>>>) for (const k of Object.keys(m[n] ?? {})) if (isCvKey(k) && this.where(id, k) === null) { if (m === this.lost) this.note(n, k, undefined); else delete m[n][k] }
-        o = { ...o, node: { ...unsaid(this.lost[n], o.node), ...cx.encSheet(o.node as Sheet, (kind, k, v) => this.told(cx, kind === 'over' ? rowNode(id, Number(k.slice(k.indexOf(':') + 1))) : n, kind === 'cell' ? cvKey(k) : kind === 'over' ? oKey(k.slice(0, k.indexOf(':'))) : k, v, id)) } as Sheet }
+        this.backIn = true
+        const more = unsaid(this.lost[n], o.node) // (our own sheet gets these back in `recut`, if their lines are there again)
+        o = { ...o, node: { ...more, ...cx.encSheet(o.node as Sheet, (kind, k, v) => this.told(cx, kind === 'over' ? rowNode(id, Number(k.slice(k.indexOf(':') + 1))) : n, kind === 'cell' ? cvKey(k) : kind === 'over' ? oKey(k.slice(0, k.indexOf(':'))) : k, v, id)) } as Sheet }
+        // what is known of it from here on is what this says of it, not of a version that somebody else brought back
+        const known = new Set<string>()
+        for (const [kind, k, v] of cx.decSheet(o.node as Sheet).lost) { known.add(kind === 'cell' ? cvKey(k) : k); if (kind !== 'over') this.noteOf(id, kind, k, v) }
+        for (const k of Object.keys(this.lost[n] ?? {})) if (!known.has(k) && !(k in more)) this.note(n, k, undefined)
         break
       }
     }
@@ -4204,6 +4213,7 @@ export class DashSync {
 
   /** local shifts waiting for the store to make them, with the lines as they were */
   private localShifts: Array<{ p: CanvasShift; was: Lines }> = []
+  private backIn = false
   private localBack: Array<{ sh: string; ax: AxisName; ids: LineRun[]; cells: Record<string, CanvasCell>; sizes: Record<string, number> }> = []
   private settleLines(doc: DashDoc, res: ApplyResult): void {
     const shifts = this.localShifts.splice(0)

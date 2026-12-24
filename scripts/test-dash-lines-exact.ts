@@ -86,8 +86,12 @@ function run(n: number): string | null {
       const axis: Axis = R() < 0.6 ? 'row' : 'col', at = Math.max(0, focus + I(3) - 1), count = R() < 0.6 ? 1 + I(3) : -1 - I(3)
       if (R() < 0.2) focus = I(8)
       done.push(boxes); undone = []
-      boxes = boxes.map((b) => moved(b, axis, at, count))
-      p.shift(axis, at, count); log.push(`p${i} ${axis} ${at + 1} ${count > 0 ? '+' : ''}${count}`)
+      // now and then two or three blocks apart from each other in one step, from the last one up, as the menu does
+      const each = [at]
+      if (R() < 0.25) for (let k = 1 + I(2); k > 0; k--) each.unshift(each[0] + Math.abs(count) + 1 + I(2))
+      for (const x of each) boxes = boxes.map((b) => moved(b, axis, x, count))
+      p.store.commit(each.map((x) => ({ op: 'shiftCanvas', sheet: 's', axis, at: x, count })))
+      log.push(`p${i} ${axis} ${each.map((x) => x + 1).join('+')} ${count > 0 ? '+' : ''}${count}`)
     }
     const me = people[i], ops = me.out.splice(0)
     people.forEach((q, j) => { if (j !== i) q.sync.apply(q.store.doc, copy(ops)) })
@@ -113,6 +117,11 @@ console.log('one after another')
   const q = one('col')
   q.shift('col', 3, -1); q.shift('col', 3, 2); q.shift('col', 4, 1); q.shift('col', 3, 1)
   ok(q.store.doc.sheets[0].cells.I2.f === '=SUM($B2:C$2)', `columns: two at once, one between those two, one more in front (${q.store.doc.sheets[0].cells.I2.f})`)
+  const u = one('row')
+  u.shift('row', 3, -1); u.shift('row', 3, 1); u.store.undo(); u.store.undo(); u.store.redo(); u.store.redo()
+  const w = one('row')
+  w.shift('row', 3, -1); w.shift('row', 3, 1); w.store.undo(); w.store.undo(); w.shift('row', 3, 1); w.shift('row', 4, -1)
+  ok(u.store.doc.sheets[0].cells.B6.f === '=SUM(B2:B3)' && w.store.doc.sheets[0].cells.B6.f === '=SUM(B2:B4)', `undone twice and made again it is outside; put in while the last row is there, it is inside (${u.store.doc.sheets[0].cells.B6.f}, ${w.store.doc.sheets[0].cells.B6.f})`)
   // two who both know that the row is gone put rows in there at once, two each; then a third one more
   const file = book([]); file.sheets[0].cells = copy(cells)
   const [a, b, c] = ['a', 'b', 'c'].map((n) => new Person(n, copy(file))), all = [a, b, c]

@@ -80,6 +80,9 @@ function laid(known: readonly Mark[], words: readonly Mark[]): Mark[] {
   }
   return out
 }
+/** Was the deleted line there again while the block was? `l`: when that was put in, knowing the
+ *  line was gone; `back`: when it came back itself. Then a range over the line has had it inside. */
+const wasBack = (m: Mark, l: number, back: number): boolean => !!m.on && m.on[0] > l && !(m.off && back > m.off[0])
 /** the lines that are in both */
 function both(x: readonly LineRun[], y: readonly LineRun[]): LineRun[] {
   const out: LineRun[] = []
@@ -293,10 +296,9 @@ export class Axis {
     if (pa > pb || (pa === pb && a[0].i > b[0].i)) return this.span(last, first)
     let lo = pa, hi = b[0].dead ? pb - 1 : pb
     const o = this.order()
-    // (brought back after the block was put in, and deleted again: then it was inside)
     const knew = (s: Stretch, id: LineId, m: Mark): boolean => {
       const [src, k] = splitId(id)
-      return !!s.block?.beside?.some(([f, n]) => { const [x, i] = splitId(f); return x === src && k >= i && k < i + n }) && !(m.on && m.on[0] > s.block.l)
+      return !!s.block?.beside?.some(([f, n]) => { const [x, i] = splitId(f); return x === src && k >= i && k < i + n }) && !wasBack(m, s.block.l, this.returned(s))
     }
     if (a[0].dead) for (let i = a[0].i + 1, m = a[0].dead; i < o.length && lo <= hi; i++) {
       if (o[i].dead) continue
@@ -341,13 +343,20 @@ export class Axis {
     // second goes in front of the first, and is no more in the total than that one.)
     const beside: LineRun[] = [], o = this.stretches(), at = pos > 0 ? this.stretch(after) : null
     /** what every live line passed so far knew was gone, and the clock of the earliest */
-    let common: readonly LineRun[] | null = null, since = Infinity
-    const pass = (s: Stretch): boolean => { common = !s.block?.beside ? [] : common ? both(common, s.block.beside) : s.block.beside; since = Math.min(since, s.block?.l ?? 0); return common.length > 0 }
+    let common: readonly LineRun[] | null = null
+    const since: Array<[number, number]> = []
+    const pass = (s: Stretch): boolean => {
+      common = !s.block?.beside ? [] : common ? both(common, s.block.beside) : s.block.beside
+      const l = s.block?.l ?? 0, back = this.returned(s)
+      if (!since.some(([x, y]) => x <= l && y <= back)) since.push([l, back])
+      return common.length > 0
+    }
     let i = at ? at[0].i + 1 : 0
     if (!this.plain && (!at || at[1] === at[0].to || pass(at[0]))) for (; i < o.length && beside.length < 5000; i++) {
       const s = o[i]
       if (!s.dead) { if (!pass(s)) break; continue }
-      if (s.dead.on && s.dead.on[0] > since) continue // brought back since, and deleted again: then they were inside
+      const m = s.dead
+      if (since.some(([x, y]) => wasBack(m, x, y))) continue
       const run: LineRun = [lineId(s.src, s.from), s.to - s.from + 1]
       for (const r of common ? both([run], common) : [run]) {
         const p = beside[beside.length - 1], [src, k] = splitId(r[0]), [ps, pk] = p ? splitId(p[0]) : ['', 0]
@@ -355,6 +364,18 @@ export class Axis {
       }
     }
     return { id, n, after, l, a, ...(beside.length ? { beside } : {}) }
+  }
+  /** when the first of these live lines came back, if all were gone once (an undone insert, made again); else 0 */
+  private returned(s: Stretch): number {
+    let at = s.from, first = Infinity
+    for (const m of this.marks.get(s.src) ?? []) {
+      if (m.to < at) continue
+      if (m.from > at || !m.on) return 0
+      first = Math.min(first, m.on[0])
+      at = m.to + 1
+      if (at > s.to) return first
+    }
+    return 0
   }
   /** the last stretch that begins at `pos` or before */
   private last(pos: number): number {
