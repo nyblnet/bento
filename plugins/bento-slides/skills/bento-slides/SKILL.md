@@ -70,8 +70,8 @@ looked at is not finished.
    `doc.size` (canonical 1280×720), `doc.theme`, existing element `id`s, and
    whether `doc.template`/`doc.readonly` are set.
 
-   **Handle `doc.collab` without reading it.** A deck shared live carries a
-   `collab` object, and ANY key in it is access to that live room: the room key
+   **Handle `doc.collab` without reading it.** A deck saved by the app carries
+   a `collab` object, shared or not, and ANY key in it is access to that live room: the room key
    alone reads every edit (and writes, on older unsigned rooms); private keys
    add writing and member control. A read-only copy is NOT key-free; it keeps
    the room key. So, one rule for a file on disk: check which `collab` fields
@@ -79,11 +79,11 @@ looked at is not finished.
    `Object.keys(doc.collab ?? {})`), read the document with `collab` removed,
    and when you write back, restore the original `collab` object exactly as it
    was (a file without it drops out of its room). If keys are present, tell the
-   user the deck is shared live. If it has already gone somewhere, the remedy
+   user that whoever has this file can join the deck's live session. If it has already gone somewhere, the remedy
    is *Share → Reset access…*; removing the keys afterwards does not retract them.
 
-   **If `collab` has a `sync` field, don't edit the block in place.** The deck
-   has been shared live, and the text you change must also go into that sync
+   **If `collab` has a `sync` field, don't edit the block in place.** It is
+   the deck's sync state, and the text you change must also go into that sync
    state, or a later open can put the old text back. Use the edit tool, which
    writes both together (Node, no dependencies):
    `curl -fsSO https://bento.page/tools/bento-edit.mjs`, then

@@ -64,6 +64,10 @@
 //      alone; every new kind is drawn as itself, turns, and is in the saved
 //      file, its still, and an SVG that becomes a PNG.
 //
+//   Xd. SAVING IS NOT SHARING. A new drawing, saved and reopened, asks for no
+//      socket. Shared in one tab, every tab of that file is live and saves a
+//      shared file, and a copy of it joins from another machine. Mutant: in
+//      live.ts keep `armed` as a flag of its own, or drop tellTabs().
 //   AQ. THE WHOLE BUILD (integration). What an audit of every branch together
 //      found: presets inside the panel, one bar row at 1024 px, undo and a page
 //      turn putting back a drag, Shift holding an axis off the grid, Save and
@@ -5511,6 +5515,76 @@ try {
     ok(requests.length === 0, `two tabs of a never-shared drawing keep in step without the network (${JSON.stringify(requests)})`)
     ok(errors.length === 0, `no page error (${JSON.stringify(errors)})`)
     await ctx.close()
+  }
+  // ─────────── Xd. saving is not sharing, and the tabs of one browser agree
+  if (section('Xd. saving is not sharing')) {
+    // the real relay in this process (scripts/lib/relay-route.mjs), never the network
+    const { relayWorld } = await import('./lib/relay-route.mjs')
+    const { createServer } = await import('node:http')
+    const pages = new Map([['/new.html', readFileSync(fileURLToPath(SHELL_URL), 'utf8')]])
+    const server = createServer((req, res) => {
+      const body = pages.get(new URL(req.url, 'http://x').pathname)
+      if (body == null) { res.writeHead(404).end(); return }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }).end(body)
+    })
+    await new Promise((r) => server.listen(0, '127.0.0.1', r))
+    const ORIGIN = `http://127.0.0.1:${server.address().port}`
+    const world = relayWorld()
+    const outside = [], errors = []
+    const machine = async () => {
+      const c = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+      await c.route((url) => url.origin !== ORIGIN, (r) => { outside.push(r.request().url()); return r.abort() })
+      await world.attach(c)
+      return c
+    }
+    const open = async (c, path) => {
+      const pg = await c.newPage()
+      pg.on('pageerror', (e) => errors.push(e.message))
+      await pg.goto(ORIGIN + path)
+      await pg.waitForFunction(() => !!window.bento?.store?.doc.collab?.key, null, { timeout: 15000 })
+      await frames(pg)
+      return pg
+    }
+    const fileOf = (pg) => pg.evaluate(() => window.bento.file())
+    const collabOf = (html) => { const c = JSON.parse(blockOf(html)).collab; return { on: c?.on, shared: c?.shared, state: !!c?.sync } }
+    const isLive = (pg) => pg.waitForFunction(() => window.bento.live() === 'live', null, { timeout: 8000 }).then(() => true, () => false)
+    const sockets = () => world.log.sockets.length
+    try {
+      const home = await machine()
+      const made = await open(home, '/new.html')
+      await made.evaluate(() => window.bento.add('rect', 10, 10, 'Mine'))
+      const saved = await fileOf(made)
+      await made.close()
+      pages.set('/saved.html', saved)
+      const one = await open(home, '/saved.html')
+      const again = await fileOf(one)
+      await one.waitForTimeout(500)
+      ok(sockets() === 0 && await one.evaluate(() => window.bento.live()) === 'off' && [saved, again].every((h) => JSON.stringify(collabOf(h)) === '{"on":false,"shared":false,"state":false}'),
+        `a new drawing, saved, reopened and saved again, asks for no socket and says nobody shared it (${sockets()} sockets, ${JSON.stringify([saved, again].map(collabOf))})`)
+
+      // shared in one tab: the tab already open from the same file, and one
+      // opened from it afterwards, are live too, and SAVE a file that is
+      const two = await open(home, '/saved.html')
+      await one.click('.d-share-btn')
+      await one.getByRole('button', { name: 'Start sharing' }).click()
+      const live1 = await isLive(one), live2 = await isLive(two)
+      const three = await open(home, '/saved.html')
+      const live3 = await isLive(three)
+      const files = await Promise.all([one, two, three].map(fileOf))
+      ok(live1 && live2 && live3, `shared in one tab, the other tabs of that file are live as well (${JSON.stringify([live1, live2, live3])})`)
+      ok(files.every((h) => { const c = collabOf(h); return c.on === true && c.shared === undefined }), `and every one of them saves a file that is shared (${JSON.stringify(files.map(collabOf))})`)
+
+      // a second copy, on another machine, joins and is drawn on
+      pages.set('/copy.html', files[1])
+      const away = await machine()
+      const other = await open(away, '/copy.html')
+      const joined = await isLive(other)
+      await other.evaluate(() => window.bento.add('rect', 300, 10, 'From the other machine'))
+      const came = await one.waitForFunction(() => window.bento.store.page.shapes.some((x) => x.text === 'From the other machine'), null, { timeout: 8000 }).then(() => true, () => false)
+      ok(joined && came, `a copy saved after sharing joins from another machine, and what is drawn there arrives (${JSON.stringify([joined, came])})`)
+      ok(outside.length === 0 && errors.length === 0, `nothing but the relay in this process was asked for, and no page error (${JSON.stringify([outside, errors])})`)
+      await home.close(); await away.close()
+    } finally { server.close() }
   }
   // ─────────── Xb. live through the real relay: sharing, presence, following
   if (section('Xb. sharing and presence through the relay')) {

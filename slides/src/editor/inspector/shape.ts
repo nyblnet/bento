@@ -15,6 +15,7 @@ import { colorAlpha, gradientRows, gradientChip, paintHost, sharedLink } from '.
 import { segmented } from './fields'
 import { BOOL_OPS, boolUi, flatten, release, setOp } from '../booleans'
 import { openCtxMenu } from '../ctxmenu'
+import { isCompoundPath } from '../lineedit'
 import { paintRow, colorCatalog } from './paintrow'
 
 /** What only some shapes have: line tips, a second arrow head, a boolean's operation. */
@@ -40,8 +41,9 @@ export function buildShapeProps(p: PropsPanel, el: ShapeElement) {
   }
   // Tips: lines, and open paths (a curved line or connector, #302). The
   // options are tips.ts's catalogue — display labels localized, values the
-  // model's words. A closed path (polygon) has no ends to tip.
-  if (el.shape === 'line' || (el.shape === 'path' && !/z\s*$/i.test(el.d ?? ''))) {
+  // model's words. A closed path (polygon) has no ends to tip, nor has a
+  // compound one (an icon, a boolean result): its "ends" are subpath seams.
+  if (el.shape === 'line' || (el.shape === 'path' && !/z\s*$/i.test(el.d ?? '') && !isCompoundPath(el.d))) {
     // start · swap · end, each a glyph that opens the catalogue as previews
     const set = (k: 'lineStart' | 'lineEnd', v: string) =>
       p.mutate(el.id, (e) => { (e as ShapeElement)[k] = v === 'none' ? undefined : (v as LineEnding) }, true)

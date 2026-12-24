@@ -7,14 +7,13 @@
 // `collab` (docclass.ts: capability, never content); the relay sees only
 // ciphertext; the whole drawing stays in the local file.
 //
-// DORMANT BY DEFAULT. The kernel session mints credentials the moment it
-// attaches, with `on: true`, and a saved file that carries live credentials
-// joins the relay on its next open. For a drawing nobody shared that would be
-// a drawing dialling out the first time its saved file is reopened. So a
-// drawing that has never been live is written with `on: false` (`beforeWrite`,
-// run before every write), and only starting a live session arms it: from then
-// on every copy joins on open, because then the file really did arrive shared.
-// A new drawing, the starter and a template never touch the network.
+// DORMANT BY DEFAULT. The kernel mints a document's credentials switched OFF
+// (`collab.on: false`, `shared: false`), and only starting a live session
+// switches them on: from then on every copy joins on open, because then the
+// file really did arrive shared. A new drawing, saved or not, the starter and a
+// template never touch the network. `collab.on` is the ONE switch, read here
+// and never kept in a flag beside it: the kernel also turns it on when another
+// tab of this browser shares the drawing.
 //
 // The same-machine path needs no relay and no consent: two tabs of one file
 // are kept in step over BroadcastChannel, which never leaves the browser.
@@ -47,8 +46,6 @@ export interface Live {
   beforeWrite(): void
   /** connect to the relay if this drawing is armed and sharing is on */
   tryJoin(): void
-  /** this drawing is now live by its holder's choice */
-  arm(on: boolean): void
   state(): LiveState
   /** start sharing: arm, connect. False when this copy cannot (offline, no session). */
   start(): Promise<boolean>
@@ -68,7 +65,6 @@ export function wireLive(store: Store): Live {
   const sealed = doc.readonly === true && !doc.collab
   const where = { fn: (): string[] => [] }
   const session = store.frozen || sealed ? null : new SyncSession(store, () => where.fn())
-  let armed = !!doc.collab && doc.collab.on !== false
   const listeners = new Set<() => void>()
   const changed = (): void => { for (const fn of [...listeners]) { try { fn() } catch (e) { console.error(e) } } }
   let watched: unknown = null
@@ -84,20 +80,19 @@ export function wireLive(store: Store): Live {
   session?.onPeers(changed)
   const live: Live = {
     session,
-    get armed() { return armed },
+    get armed() { return sharingOn(store) },
     beforeWrite(): void {
       const c = store.doc.collab
       if (!c) return
-      if (!armed) { c.on = false; delete c.sync; return }
+      if (!sharingOn(store)) { c.on = false; delete c.sync; return }
       session?.stampInto(store.doc)
     },
     tryJoin(): void {
       if (!session || offlineEnabled()) return
-      if (armed && sharingOn(store) && session.shareEligible() && !onlineTransport()) joinFromDoc(session, store)
+      if (sharingOn(store) && session.shareEligible() && !onlineTransport()) joinFromDoc(session, store)
       watch()
       changed()
     },
-    arm(on: boolean): void { armed = on },
     state(): LiveState {
       if (offlineEnabled()) return 'offline'
       if (store.doc.collab && !copyCanWrite(store.doc)) return 'viewer'
@@ -107,9 +102,9 @@ export function wireLive(store: Store): Live {
     },
     async start(): Promise<boolean> {
       if (!session || offlineEnabled() || store.readOnly) return false
-      armed = true
       session.enableSharing()
       await startSharing(session, store)
+      session.tellTabs() // this browser's other tabs of the drawing go live too
       watch()
       changed()
       return true
@@ -117,7 +112,6 @@ export function wireLive(store: Store): Live {
     stop(): void {
       if (!session) return
       stopSharing(session, store)
-      armed = false
       watched = null
       changed()
     },
@@ -125,6 +119,8 @@ export function wireLive(store: Store): Live {
     get where() { return where.fn },
     set where(fn: () => string[]) { where.fn = fn },
   }
+  // another tab shared it: the kernel switched it on here and says 'doc'
+  store.on('doc', () => { if (sharingOn(store) && !onlineTransport()) live.tryJoin() })
   live.tryJoin()
   return live
 }

@@ -21,6 +21,8 @@ import { slideLabel, syncStateFromParent } from './animate'
 import { ICONS } from '../../icons'
 import { CODE_SCOPES, DEFAULT_CODE_COLORS } from '../../code'
 import { buildBrandProps } from './brand'
+import { requestThemeGallery } from '../themegallery'
+import { dropBackdrop, fitBackdrops } from '../../themes'
 
   // --- builders ---------------------------------------------------------------
 
@@ -40,7 +42,8 @@ export function buildSlidePanel(p: PropsPanel) {
   const slideId = slide.id
   section(p, t('Slide'))
   row(p, 'Background', color(p, slide.background, (v, fin) =>
-    p.editSlideAttrs(slideId, (slide: Slide) => { slide.background = v }, fin),
+    // the slide's own colour shows: a theme backdrop over it would hide it
+    p.editSlideAttrs(slideId, (slide: Slide) => { slide.background = v; dropBackdrop(slide) }, fin),
     { id: null, path: 'background', slide }))
   // Hidden slides stay in the deck and stay editable; they drop out of the
   // walk, the PDF and the file thumbnail. Offered only on ordinary slides —
@@ -131,7 +134,8 @@ export function buildSlidePanel(p: PropsPanel) {
     b.append(shape, cap)
     b.addEventListener('click', () => {
       const s = PAGE_PRESETS[key]
-      if (s) p.edit(() => { p.store.doc.size = { width: s.w, height: s.h } }, true)
+      // a theme backdrop stays full-bleed on the new page, in the same step
+      if (s) p.edit(() => { p.store.doc.size = { width: s.w, height: s.h }; fitBackdrops(p.store.doc) }, true)
       else { size.hidden = false; for (const x of tiles.children) x.setAttribute('aria-checked', String(x === b)) }
     })
     tiles.appendChild(b)
@@ -147,9 +151,9 @@ export function buildSlidePanel(p: PropsPanel) {
   size.className = 'ed-grid2'
   size.append(
     mini(t('W'), dw, (v, fin) =>
-      p.edit(() => { p.store.doc.size.width = Math.round(v) }, fin), undefined, { min: 320, max: 4000 }),
+      p.edit(() => { p.store.doc.size.width = Math.round(v); fitBackdrops(p.store.doc) }, fin), undefined, { min: 320, max: 4000 }),
     mini(t('H'), dh, (v, fin) =>
-      p.edit(() => { p.store.doc.size.height = Math.round(v) }, fin), undefined, { min: 320, max: 4000 }),
+      p.edit(() => { p.store.doc.size.height = Math.round(v); fitBackdrops(p.store.doc) }, fin), undefined, { min: 320, max: 4000 }),
   )
   size.firstElementChild!.setAttribute('title', t('Custom slide width in pixels'))
   size.lastElementChild!.setAttribute('title', t('Custom slide height in pixels'))
@@ -302,6 +306,16 @@ export function buildThemeProps(p: PropsPanel) {
   // This section only points there — listing them again here made "theme" and
   // "tokens" look like two systems.
   section(p, t('Theme'))
+  // the whole look in one click: the gallery restyles every slide (one undo step)
+  if (!p.store.readOnly) {
+    const gallery = document.createElement('button')
+    gallery.type = 'button'
+    gallery.className = 'ed-btn ed-btn-block ed-theme-gallery-btn'
+    gallery.textContent = t('Themes…')
+    gallery.title = t('Restyle every slide in one step: colors, fonts and charts. Colors you picked yourself stay as they are. ⌘Z undoes.')
+    gallery.addEventListener('click', () => requestThemeGallery(p.store, { toast: (m) => p.toast(m) }))
+    p.host.appendChild(gallery)
+  }
   const link = document.createElement('button')
   link.type = 'button'
   link.className = 'ed-btn ed-btn-block ed-theme-tokens'
