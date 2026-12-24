@@ -231,6 +231,8 @@ export function mapName(d: DefinedName, m: Reader): DefinedName {
 export type SheetNames = { id(name: string): string | undefined; name(id: string): string | undefined
   /** all of it in one text, for `same` (sync/crdt.ts `owners`) */
   said?: string; same?(o: SheetNames): boolean
+  /** by the name in small letters: the sheet, and what it is called when it is shown */
+  all?: ReadonlyMap<string, readonly [id: string, name: string | undefined]>
   /** …or one that is deleted, which a step from before may mean (`id` does not know it) */
   gone?(name: string): string | undefined
   /** is it another kind of sheet than a spreadsheet? */

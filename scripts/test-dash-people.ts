@@ -340,6 +340,16 @@ console.log('\nOne rule each: what is known beside the text')
     ok(f1 === '=A2>P!B3' && x.doc.sheets[0].validations[0].rule.formula === '=A2>O!B3', '…and in a workbook by itself', f1)
   }
   {
+    // What a file says of its formulas may be looked through a piece at a time. Whoever changes something in between has all of it.
+    const { Copy, COLLAB } = await import('./lib/dash-bus.ts') as Any, cells: Any = {}; for (let i = 1; i <= 400; i++) cells[`A${i}`] = { f: `=SUM(O!A${i}:C${i})` }
+    const d = { ...page(), collab: { ...COLLAB }, sheets: [{ id: 's', name: 'S', kind: 'canvas', cells }, { id: 'o', name: 'O', kind: 'canvas', cells: { A1: { v: 1 } } }] }, a = new Copy('ann', d); a.store.commit({ op: 'shiftCanvas', sheet: 'o', axis: 'col', at: 2, count: -1 })
+    const file = a.save(), all = JSON.stringify(a.ses.state.lost), got: string[] = []
+    for (const n of [0, 1, 3, 99]) { const p = new Copy('p', copy(file)); let more = true; for (let i = 0; i < n && more; i++) more = p.ses.state.readSome(-1); got.push(`${more} ${JSON.stringify(p.ses.state.lost) === all}`); p.shut() }
+    ok(JSON.stringify(got) === JSON.stringify(['true true', 'true true', 'true true', 'false true']), 'what a file says of its formulas, read in pieces, is the same', got)
+    const x = copy(file); x.sheets[0].cells.A70 = { f: '=SUM(O!A70:B70)+1' }; const p = new Copy('p', x); p.ses.state.readSome(-1); p.store.commit({ op: 'shiftCanvas', sheet: 'o', axis: 'row', at: 0, count: 1 })
+    ok(Object.keys(p.ses.state.lost['s\u001fs']).length === 336 && p.store.doc.sheets[0].cells.A70.f === '=SUM(O!A71:B71)+1', '…and where a script has written, the text stands, with those saved beside it', Object.keys(p.ses.state.lost['s\u001fs']).length); a.shut(); p.shut()
+  }
+  {
     // Two tabs given one name at the same moment: the one that had it first has it, the other is "(2)", for everybody.
     const tabs = (ps: Person[]): string[] => ps.map((p) => p.store.doc.sheets.map((s: Any) => `${s.id}:${s.name}`).sort().join(' ')), one = (l: string[], want: string): boolean => l.every((x) => x === want)
     const [a, b, c] = people(); c.c({ op: 'setCanvasCells', sheet: 'x', cells: { B1: { f: '=O!B2' }, B2: { f: '=S!C3' } } }); swap(a, b, c)

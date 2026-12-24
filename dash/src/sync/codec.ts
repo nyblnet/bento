@@ -153,6 +153,32 @@ export class Codec {
     return { text, lost }
   }
 
+  /** A text of this document as it is by `to`: `to.decText(this.encText(src))`, in one pass. */
+  retext(to: Codec, src: string, self: string, kept?: Lost): { text: string; lost: Lost } {
+    const lost: Lost = [], said = kept?.length ? new Map(kept) : null, here = this.moved(self)
+    if (src.indexOf('!') < 0 && !here && !said) return { text: src, lost }
+    let i = -1
+    const put = (c: Canon): string => { const s = to.show(c, self); if (!s.whole) lost.push([i, c]); return s.text }
+    const text = mapRefs(src, (u) => {
+      i++
+      const k = said?.get(i)
+      return k ? put(k) : u.sheet === undefined && !here ? u.text : put(this.canon(u, self))
+    }, (e) => { if (e !== REF_ERR) return e; i++; const k = said?.get(i); return k ? put(k) : e })
+    return { text, lost }
+  }
+  /** …of a whole cell */
+  recell<T extends object>(to: Codec, cell: T, self: string, kept?: LostCell): { cell: T; lost?: LostCell } {
+    let lost: LostCell | undefined, out: Record<string, unknown> | undefined
+    for (const k of CELL_FIELDS) {
+      const v = (cell as Record<string, unknown>)[k]
+      if (typeof v !== 'string') continue
+      const d = this.retext(to, v, self, kept?.[k])
+      if (d.text !== v) (out ??= { ...cell } as Record<string, unknown>)[k] = d.text
+      if (d.lost.length) (lost ??= {})[k] = d.lost
+    }
+    return { cell: (out ?? cell) as T, ...(lost ? { lost } : {}) }
+  }
+
   // --- whole cells, fields and names ----------------------------------------
 
   private encoder(): Reader {

@@ -180,6 +180,15 @@ export class SyncSession {
     this.explicitShare = true
   }
 
+  /** What a file says of its formulas is looked through while nobody does anything, a few milliseconds at a
+   *  time: the first key in a file of a hundred thousand of them waited for all of it. */
+  private readAhead(state: DashSync): void {
+    if (typeof document === 'undefined') return
+    const go = (): void => { if (this.state === state && state.readSome(8)) next() }
+    const next = (): void => { if (typeof requestIdleCallback === 'function') requestIdleCallback(go, { timeout: 500 }); else setTimeout(go, 30) }
+    next()
+  }
+
   private attach() {
     this.docId = this.store.doc.docId
     const doc = this.store.doc
@@ -224,6 +233,7 @@ export class SyncSession {
     this.state.onTaken = (s) => this.onTaken?.(s)
     this.state.onKept = (s) => this.onKept?.(s)
     this.state.onRefused = () => this.onRefused?.()
+    this.readAhead(this.state)
     this.peersMap.clear()
     this.emitPeers()
     for (const tr of this.transports) tr.close()
@@ -1078,7 +1088,7 @@ export class SyncSession {
     if (this.tainted) { c.sync = bare; return }
     this.begin()
     const log = edits ? this.log.filter((o) => !this.isStored(o)) : []
-    const { lost: _l, ...state } = this.state.toJSON()
+    const state = this.state.toJSON(false, false)
     const whole: SavedSync = { ...state, h, ...(log.length ? { log } : {}) }
     let text = JSON.stringify(whole)
     // (what a deleted sheet had in it is the first to go)
