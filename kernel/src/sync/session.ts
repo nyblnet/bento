@@ -26,8 +26,10 @@ import {
   isOp,
   BLOB_INLINE_MAX,
   DOC_NODE,
+  elKey,
   type BlobRef,
   type CollabCreds,
+  type Lost,
   type Op,
   type SyncDoc,
   type SyncStateJSON,
@@ -139,6 +141,12 @@ export interface SyncHost {
   readonly structureEvents: readonly string[]
   /** Events that should push a fresh presence frame when the app emits them. */
   readonly presenceEvents: readonly string[]
+  /**
+   * Stamp the CRDT state into files nobody has shared yet, too (stampInto). It is
+   * what lets two copies edited apart merge once they go live. It also holds text
+   * that was deleted, so an app that never put it in such files leaves this out.
+   */
+  readonly stateBeforeSharing?: boolean
   /** Structural probe: does this refused batch carry embedded media? */
   carriesMedia(ops: Op[]): boolean
   /**
@@ -212,7 +220,10 @@ interface SnapFrame {
 /** every frame is stamped with the sync protocol version (`pv: SYNC_V`) by
  * send(); frames without the current pv (old builds, stale relay logs from
  * the bare-id era) are dropped in onFrame — their keys don't interoperate */
-export type Frame = (HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | SnapFrame | IdqFrame) & {
+/** Between tabs of one browser only: this document is shared now. `collab` is each
+ *  copy's own and never syncs, so a second tab would stay off, and save a file that is. */
+interface SharedFrame { t: 'shared'; a: string; room: string }
+export type Frame = (HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | SnapFrame | IdqFrame | SharedFrame) & {
   pv?: number
 }
 
@@ -333,6 +344,9 @@ const NEED_REPEAT_MS = 30_000
 /** A refusal that keeps the edit is told at most this often (as the transport
  *  does for a rate limit). */
 const KEPT_NOTICE_MS = 60_000
+/** The node a stand-in for an undeliverable op deletes (see `refused`). No app makes this id. */
+const STAND_IN = elKey('undelivered', 'undelivered')
+const isStandIn = (o: Op) => o.op === 'del' && o.id === STAND_IN
 const DIFF_DEBOUNCE_MS = 90
 const HEARTBEAT_MS = 5000
 // The TTL must clear the worst LEGITIMATE beat interval, not a multiple of the
@@ -396,6 +410,8 @@ export class SyncSession {
   private shadow = ''
   private docId = ''
   private log: Op[] = []
+  /** nodes, or their text, whose edit was undeliverable: sent whole once they fit (crdt.ts DiffOpts) */
+  private lost = new Map<string, Lost>()
   private logChanges = 0 // up by one or more at every change to log: its length can repeat
   private transports: Transport[] = []
   private peersMap = new Map<string, Peer>()
@@ -474,7 +490,7 @@ export class SyncSession {
 
   /** the loaded doc arrived carrying collab creds (was saved/shared) */
   private bornWithCollab = false
-  /** the user opted in this session (saved, or hit "Start live session") */
+  /** the user opted in this session (shared a copy, or hit "Go live") */
   private explicitShare = false
 
   /** Should this doc auto-connect to the relay on open? See attach(). */
@@ -482,7 +498,14 @@ export class SyncSession {
     return this.bornWithCollab || this.explicitShare
   }
 
-  /** Mark that the user opted into sharing (save / explicit Start live). */
+  /** Tell other tabs of this browser that this document is shared (SharedFrame). */
+  tellTabs() {
+    const c = this.store.doc.collab
+    if (!c?.room || c.on === false) return
+    for (const tr of this.transports) if (tr.kind === 'local') tr.send({ t: 'shared', a: this.actor, room: c.room, pv: SYNC_V })
+  }
+
+  /** Mark that the user opted into sharing (a share action, Go live). */
   enableSharing() {
     this.explicitShare = true
   }
@@ -490,16 +513,17 @@ export class SyncSession {
   private attach() {
     this.docId = this.store.doc.docId
     const doc = this.store.doc
-    // Auto-connect eligibility: a doc that ARRIVED carrying collab creds was
-    // saved/shared by someone — it should go live on open. A doc we mint creds
-    // for right now (the anonymous starter demo, a fresh template instance) is
-    // NOT auto-connected — it phones home only after the user saves or clicks
-    // "Start live session" (enableSharing). This keeps casual visitors off the
-    // relay and honours "nothing phones home unless you ask".
+    // Auto-connect eligibility: a doc that ARRIVED carrying collab creds may go
+    // live on open, if they are switched on (`collab.on`, sharingOn). They are
+    // minted switched OFF, and only sharing switches them on, so a file that was
+    // merely saved stays off the relay. Files saved before 2026-12 were minted
+    // switched on, shared or not, and still join: the two cannot be told apart.
+    // A doc we mint creds for right now is not eligible until the user shares it
+    // (enableSharing). "Nothing phones home unless you ask".
     this.bornWithCollab = !!doc.collab
     this.explicitShare = false
-    // credentials are minted AT CREATION: any copy of the file can join once
-    // it is live (on:true by default). Minting is async now (the writer
+    // credentials are minted AT CREATION, switched off: any copy saved after
+    // somebody shares the document can join. Minting is async now (the writer
     // keypair) — fine because a freshly-minted doc is never auto-connected, so
     // the sub-frame gap before collab lands touches nothing. See eligibility.
     if (!doc.collab) void this.ensureCollab()
@@ -521,6 +545,7 @@ export class SyncSession {
     this.state.adopt(doc)
     this.shadow = JSON.stringify(doc)
     this.log = []
+    this.lost.clear()
     this.logChanges++
     this.peersMap.clear()
     this.proofs.reset()
@@ -780,11 +805,13 @@ export class SyncSession {
     const before = JSON.parse(this.shadow) as SyncDoc
     let ops: Op[]
     try {
-      ops = this.state.diff(before, this.store.doc, { text: true })
+      ops = this.state.diff(before, this.store.doc, { text: true, lost: this.lost })
     } catch (err) {
       this.recoverFromDiffFailure(err)
       return
     }
+    // the edit itself goes out whatever happens here
+    if (ops.length) try { this.state.untie(this.store.doc, ops) } catch (err) { console.error('[bento-sync] order repair failed', err) }
     this.shadow = JSON.stringify(this.store.doc)
     // A slide this copy just (re)inserted gets back the elements others added
     // to it while it was deleted here (crdt.ts restoreLimbo). They are other
@@ -862,6 +889,7 @@ export class SyncSession {
         // AND tell them our vv so ops they minted before connecting (which
         // nothing else would push) flow back to us — need→ops terminates
         this.pushPresence()
+        this.tellTabs() // a tab opened since from the file as it was
         this.send({ t: 'need', a: this.actor, vv: this.state.vv })
         // answered like a `need`: the same request is not answered again soon
         const missing = this.state.missingFor(this.log, f.vv)
@@ -895,6 +923,17 @@ export class SyncSession {
       case 'snap':
         this.applySnapshot(f.doc, f.state)
         break
+      case 'shared': {
+        // the same file, by its room, and one nobody had shared in this tab either
+        const c = this.store.doc.collab
+        if (c?.on !== false || c.shared !== false || f.room !== c.room) break
+        c.on = true
+        delete c.shared
+        this.enableSharing()
+        this.store.setDirty(true)
+        this.store.emit('doc') // the app joins, as for any document that is on
+        break
+      }
       case 'bye': {
         // behind any beat from this actor still being judged, or it would return
         const gen = this.proofGen
@@ -1418,7 +1457,7 @@ export class SyncSession {
   }
 
   /** when each kind of kept-edit refusal was last told (see refused) */
-  private lastKeptNotice = new Map<RefusalCode, number>()
+  private lastKeptNotice = new Map<string, number>()
 
   /**
    * A transport reports that the relay refused a frame. Only 'too-large' is
@@ -1435,6 +1474,14 @@ export class SyncSession {
    * re-adopts the doc wholesale). Because it is a permanent divergence we drop
    * ONLY the exact ops the refused frame carried — never a range, never the
    * rest of the log, and never anything when the frame couldn't be identified.
+   *
+   * Dropped, but not left as a HOLE. Peers apply an actor's ops in unbroken order
+   * and hold back everything past a missing one, so a hole here also stopped
+   * every LATER edit from this copy, with nothing said about those. A stand-in
+   * with the same number goes in its place: a delete of a node nobody has, which
+   * every shipped client takes and which changes nothing. What peers lack is kept
+   * in `lost`, and goes once it fits: at once when it was made smaller, or
+   * deleted, before the refusal came, and then there is nothing to tell.
    */
   refused(code: RefusalCode, ops: Op[] | null, opts?: { snapshot?: boolean }) {
     const doomed = ops ?? []
@@ -1442,15 +1489,32 @@ export class SyncSession {
     // edits stay in the log, and the next reconnect sends them.
     if (doomed.length && code === 'too-large') {
       const keys = new Set(doomed.map((o) => `${o.a}:${o.s}`))
-      this.log = this.log.filter((o) => !keys.has(`${o.a}:${o.s}`))
+      const standIns: Op[] = []
+      this.log = this.log.flatMap((o) => {
+        if (!keys.has(`${o.a}:${o.s}`)) return [o]
+        if (isStandIn(o)) return [] // refused as well: nothing smaller to send, so never again
+        const s: Op = { a: o.a, s: o.s, l: o.l, op: 'del', kind: 'element', id: STAND_IN }
+        standIns.push(s)
+        const lost = o.a === this.actor ? this.state.lostBy(o) : undefined
+        if (lost) this.lost.set(...lost)
+        return [s]
+      })
       this.logChanges++
+      if (standIns.length) this.send({ t: 'ops', a: this.actor, ops: standIns })
+      if (doomed.every(isStandIn)) return // its edit was already told
+      this.flush() // made smaller before it was refused: it goes now
+      if (doomed.every((o) => isStandIn(o) || this.madeGood(o))) return
     }
     // A kept edit is sent again at the next reconnect, and every refusal of it
     // would say the same thing again: one notice a minute for each code.
-    if (code !== 'too-large') {
-      const now = Date.now(), last = this.lastKeptNotice.get(code)
+    // Typing beside something too large makes a new edit too large each time: once
+    // a minute for each place, too.
+    const about = code !== 'too-large' ? code : doomed.length ? JSON.stringify(doomed.map((o) => ('id' in o ? [o.id] : [o.el, 'sl' in o && o.sl, 'k' in o && o.k]))) : null
+    if (about) {
+      const now = Date.now(), last = this.lastKeptNotice.get(about)
       if (last !== undefined && Math.abs(now - last) < KEPT_NOTICE_MS) return
-      this.lastKeptNotice.set(code, now)
+      if (this.lastKeptNotice.size > 100) this.lastKeptNotice.clear()
+      this.lastKeptNotice.set(about, now)
     }
     this.emitNotice({
       code,
@@ -1460,6 +1524,16 @@ export class SyncSession {
       ...(this.host.carriesMedia(doomed) ? { media: true } : {}),
       ...(opts?.snapshot ? { snapshot: true } : {}),
     })
+  }
+
+  /** Is what this refused op of ours carried out of date, or sent another way since? */
+  private madeGood(o: Op): boolean {
+    if (o.a !== this.actor) return false
+    const lost = this.state.lostBy(o)
+    if (lost) return !this.lost.has(lost[0])
+    if (o.op !== 'set') return false
+    const r = this.state.regs[`${o.el ?? o.sl ?? DOC_NODE} ${o.k}`]
+    return !!r && (r[0] !== o.l || r[1] !== o.a)
   }
 
   // --- snapshots (online catch-up + file-fork merge) ------------------------
@@ -1584,11 +1658,13 @@ export class SyncSession {
 
   /**
    * Stamp the CRDT state into doc.collab.sync so the SAVED file can rejoin
-   * as a true fork later. Called by the save/serialize paths; only shared
-   * documents carry it (never-shared files stay clean).
+   * as a true fork later. Called by the save/serialize paths. A file whose
+   * sharing was stopped is not stamped; one that was never shared is, where the
+   * app says so (SyncHost.stateBeforeSharing).
    */
   stampInto(doc: SyncDoc) {
-    if (!doc.collab || doc.collab.on === false) return
+    if (!doc.collab) return
+    if (doc.collab.on === false && !(doc.collab.shared === false && this.host.stateBeforeSharing)) return
     this.flush()
     doc.collab.sync = copy(this.state.toJSON())
   }

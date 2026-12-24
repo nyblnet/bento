@@ -486,6 +486,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-sync-flat.ts
 
+    - name: one order for everyone after two people add at one spot
+      # Two nodes minted with the same order key: what goes in between used to
+      # stay there for its author only.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-sync-sibling-order.ts
+
     - name: bento/type under the shared engine
       # Convergence for the flat ('body', null, 'text') binding, AND a report
       # on whether what the replicas converge on is a legal bento/type
@@ -513,6 +519,13 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-sync-session.ts
 
+    - name: a large edit in a live session
+      # Whole sessions against the real relay code. One edit past the relay's
+      # frame limit used to reach nobody, and held back
+      # everything its author did next.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-sync-large.ts
+
     - name: the blob cache holds ciphertext only
       # Live-session media is cached in IndexedDB, which every page on the
       # same origin can read (on file://, every local file). The cache must
@@ -521,6 +534,12 @@ runs:
       # opener against an upgraded database, and a blocked upgrade.
       shell: bento-step {0}
       run: node --no-warnings scripts/test-blobcache.ts
+
+    - name: saving is not sharing
+      # A document joins the relay only after someone shares it; files from
+      # before go on as they were.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-share-opt-in.ts
 
     - name: Room snapshot carries no capability fields
       # Every snapshot path (relay upload, fork broadcast, re-snap, flush-time
