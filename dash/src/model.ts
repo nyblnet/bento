@@ -180,6 +180,10 @@ export interface CellOverride {
    *  Beside a LIVE formula, for as long as `xlsxF` equals `f`: Excel's result,
    *  which dash's differs from (xlsxlive.ts). */
   xlsxV?: unknown
+  /** With a kept `xlsxF` that dash CAN work out but came to something else: what dash came
+   *  to on importing, and the formula it would use (keptcells.ts). */
+  hereV?: unknown
+  hereF?: string
   /** Volatiles (`TODAY()`): the moment this value was committed. */
   froze?: string
   /**

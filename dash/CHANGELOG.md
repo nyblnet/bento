@@ -1155,7 +1155,7 @@ The version that came out of watching somebody use 0.2.0.
   ⌘T stays the browser's; the toolbar's Table button does the same thing.
 
 - **Rows and columns can be inserted and deleted in a spreadsheet.** Right-click a
-  cell, a row number or a column letter; or use Data ▸ Insert or delete…, which
+  cell, a row number or a column letter; or use Data ▸ Rows and columns…, which
   also works on a phone and from the keyboard. Formulas and names in the whole
   workbook move with the cells, and so do merged cells, validation, protected
   ranges, groups, the print area, charts and the "Excel had" marks. New rows look
@@ -1166,6 +1166,23 @@ The version that came out of watching somebody use 0.2.0.
   selection and the formula being typed move along. If somebody deletes the row
   you were typing in, you are told, with your text. Undo finds its cell after
   somebody else's insert.
+- **Hide and show rows and columns** from the same menu, on a phone too. Hidden rows
+  are not printed, SUBTOTAL(109) leaves them out, and they go to Excel and come
+  back, with groups. Two people hiding different rows both have their way.
+- **Freeze panes on a spreadsheet.** Freeze rows, columns, or everything above and
+  left of a cell. They stay in place while you scroll. Files that already had
+  frozen panes did not show them on a spreadsheet; now they do.
+- **A hidden column of a dataset goes to Excel**, hidden there too, and the export
+  says so. It used to be left out without a word, and formulas that read the
+  columns after it pointed at the wrong ones.
+- **Several rows at once.** Shift-click or drag over the row numbers, or drag over
+  the column letters. ⌘-click picks rows that are not next to each other, and
+  insert, delete and hide act on those and not on what is between.
+- **Excel's value or dash's.** Where dash calculates another result than the Excel
+  file had, the tip gives both, says which one is shown and that it does not change,
+  and one click uses dash's formula from then on.
+- **Opening and writing a large Excel file says so** while it works.
+- **The last line of a spreadsheet's window is no longer covered** by an empty strip.
 
 ## [0.2.0] — 2026-08-03 (tagged, not published)
 

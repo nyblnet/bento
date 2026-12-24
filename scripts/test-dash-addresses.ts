@@ -42,8 +42,9 @@ eq(after(doc({ validations: [{ ref: 'B4:C7', rule: { kind: 'formula', formula: '
 eq(all(doc({ protectedRanges: [{ id: 'x', ref: 'B4:C7', mode: 'warn' }] }), (d) => (p('protectedRanges')(d) as Any[])?.[0].ref ?? null), refs, 'protected ranges')
 eq(all(doc({ pageSetup: { printArea: 'B4:C7', scale: 80 } }), (d) => d.sheets[0].pageSetup.printArea ?? null), refs, 'the print area')
 eq(all(doc({ pageSetup: { titleRows: '4:7' } }), (d) => d.sheets[0].pageSetup?.titleRows ?? null), ['6:9', '4:8', '3:6', '3:5', null, '4:7'], 'rows repeated on every page')
-eq(all(doc({ rowOutline: { levels: [[3, 6, 1]], hidden: [[3, 6]], collapsed: [7] } }), (d) => p('rowOutline')(d) ? [d.sheets[0].rowOutline.levels[0], d.sheets[0].rowOutline.hidden[0], d.sheets[0].rowOutline.collapsed] : null),
-  [[[5, 8, 1], [5, 8], [9]], [[3, 7, 1], [3, 7], [8]], [[2, 5, 1], [2, 5], [6]], [[2, 4, 1], [2, 4], [5]], null, [[3, 6, 1], [3, 6], [7]]], 'groups, and rows that are hidden')
+eq(all(doc({ rowOutline: { levels: [[3, 6, 1]], hidden: [[3, 6]], collapsed: [7] } }), (d) => p('rowOutline')(d) ? [d.sheets[0].rowOutline.levels[0], d.sheets[0].rowOutline.hidden, d.sheets[0].rowOutline.collapsed] : null),
+  // (a row put in among hidden ones is seen, and in the group)
+  [[[5, 8, 1], [[5, 8]], [9]], [[3, 7, 1], [[3, 3], [5, 7]], [8]], [[2, 5, 1], [[2, 5]], [6]], [[2, 4, 1], [[2, 4]], [5]], null, [[3, 6, 1], [[3, 6]], [7]]], 'groups, and rows that are hidden')
 eq(after(doc({ colOutline: { levels: [[1, 2, 1]] } }), 'col', 0, 1, (d) => d.sheets[0].colOutline.levels[0]), [2, 3, 1], 'groups of columns')
 eq([after(doc({ frozen: { rows: 2, cols: 1 } }), 'row', 1, 1, p('frozen')), after(doc({ frozen: { rows: 2, cols: 1 } }), 'row', 2, 1, p('frozen')), after(doc({ frozen: { rows: 2, cols: 1 } }), 'row', 0, -1, p('frozen')), after(doc({ frozen: { rows: 2, cols: 0 } }), 'row', 0, -5, p('frozen'))],
   [{ rows: 3, cols: 1 }, { rows: 2, cols: 1 }, { rows: 1, cols: 1 }, null], 'the freeze line: with a row above it, not one below')

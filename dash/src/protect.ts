@@ -135,6 +135,7 @@ export const PATCH_POLICY: Record<Patch['op'], OpPolicy> = {
   shiftCanvas: 'structure',
   setCanvasCells: 'cells',
   setCanvasSizes: 'sheet',
+  hideLines: 'sheet',
   setSheetProps: 'props',
   setSheet: 'replace',
   // Workbook-level, not a sheet's cells: the title, measures, dashboards, the

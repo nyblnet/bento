@@ -155,7 +155,8 @@ const placedDoc = (host: object = {}): DashDoc => ({
   ok((await exportXlsx(doc, {})).findings.some((f) => f.code === 'table-flattened'), 'and says so')
   const lossy = placedDoc({ rowOutline: { levels: [[6, 7, 1]], hidden: [[6, 7]], collapsed: [8] }, protect: { mode: 'block' } })
   const said = (await exportXlsx(lossy, {})).findings.map((f) => `${f.code}:${f.sheet}`)
-  ok(said.includes('groups-dropped:Grid') && said.includes('protection-dropped:Grid') && !(await exportXlsx(doc, {})).findings.some((f) => /dropped/.test(f.code)), `it also says when groups and protection stay behind, and only then (${said.join(', ')})`)
+  ok(!said.some((x) => x.startsWith('groups-dropped')) && said.includes('protection-dropped:Grid') && !(await exportXlsx(doc, {})).findings.some((f) => /dropped/.test(f.code)), `it also says when protection stays behind, and only then; groups go along (${said.join(', ')})`)
+  ok(/<row r="7"[^>]*outlineLevel="1"[^>]*hidden="1"|<row r="7"[^>]*hidden="1"[^>]*outlineLevel="1"/.test(new TextDecoder().decode((await readZip((await exportXlsx(lossy, { store: true })).bytes)).get('xl/worksheets/sheet1.xml')!)), '…and are in the file, collapsed')
   const st = new Store(placedDoc())
   const views = collectViews(st, 'workbook', null)
   const html = buildPrintable(st.doc, views, DEFAULT_OPTIONS).html

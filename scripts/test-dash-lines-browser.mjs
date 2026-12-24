@@ -173,6 +173,24 @@ try {
     await ctx2.close()
   })
 
+  await part('three rows deleted and brought back while the other was away', async () => {
+    const list = Object.fromEntries(Array.from({ length: 14 }, (_, i) => [[`A${i + 1}`, { v: `row ${i + 1}` }], [`B${i + 1}`, { v: i + 1 }]]).flat())
+    const [A, B, ctx] = await pair([{ id: 'g', name: 'List', kind: 'canvas', cells: { ...list, D1: { f: '=SUM(B1:B14)' } } }])
+    await A.evaluate(() => { window.__sync.onFrame = () => {} }) // Ann hears nothing
+    await B.bringToFront(); await cell(B, 'A9').click(); await B.keyboard.press('Shift+ArrowDown'); await B.keyboard.press('Shift+ArrowDown')
+    await cell(B, 'A10').click({ button: 'right' }); await B.locator('.dx-pop [data-a="row-del"]').click()
+    await A.bringToFront(); await menu(A, 10, 'row-above') // between the rows that Bob deletes
+    await until(B, 'A10', 'row 12')
+    await B.bringToFront(); await B.keyboard.press('ControlOrMeta+z'); await until(B, 'A12', 'row 11')
+    const snap = await B.evaluate(() => JSON.parse(JSON.stringify(window.__sync.snapshot())))
+    // …having begun from another version of the file than he did (what makes the two merge, and not play the edits again)
+    await A.evaluate((s) => { window.__sync.state.origin = 'another'; window.__sync.applySnapshot(s.doc, s.state) }, snap); await A.waitForTimeout(200)
+    const names = (p) => Promise.all([9, 10, 11, 12, 13].map((r) => held(p, `A${r}`)))
+    eq([await names(B), await names(A)], [['row 9', null, 'row 10', 'row 11', 'row 12'], ['row 9', null, 'row 10', 'row 11', 'row 12']], 'she catches up by a snapshot: the rows are back with their text')
+    eq([await cell(A, 'D1').innerText(), await same(A, B)], ['105', true], 'and the total is right')
+    await ctx.close()
+  })
+
   await part('a file nobody shares: delete, undo, save, open, delete again', async () => {
     const ctx = await context(), p = await open(ctx, write(book()))
     await cell(p, 'E1').click(); await p.keyboard.type('x'); await p.keyboard.press('Enter')

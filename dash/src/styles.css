@@ -1101,6 +1101,7 @@ button.dx-pitem:hover { background: var(--hover); }
    as one more gridline. */
 .dg-head-row { top: 0; border-bottom: 2px solid var(--line-strong); }
 .dg-foot-row { bottom: 0; border-top: 2px solid var(--line-strong); font-weight: 600; }
+.dg-foot-row[hidden] { display: none; } /* a spreadsheet has no totals row: it covered the last line on the screen */
 
 /* A TOTAL OVER A FILTERED SHEET SAYS SO. The number is now correct — it covers
    the rows on screen — but "correct" is not the same as "unambiguous": £69,050
@@ -1955,3 +1956,20 @@ button.dx-pitem:hover { background: var(--hover); }
   animation: dx-working-turn .9s linear infinite; will-change: transform;
 }
 @keyframes dx-working-turn { to { transform: rotate(360deg); } }
+
+/* --- a spreadsheet's frozen panes (grid.ts `panes`). The rows are a band the browser
+   keeps under the header; the columns are pinned in each row, as a dataset's are. What
+   stays is opaque: the rest of the sheet scrolls under it. */
+.dg-fz { position: sticky; z-index: 5; height: 0; }
+.dg-fz .dg-cell:not(.dg-gutter) { background-color: var(--bg); }
+.dg-fz .dg-cell.dg-pt-band:not(.dg-sel):not(.dg-cursor), .dg-cell.dg-frozen.dg-pt-band:not(.dg-sel):not(.dg-cursor) { background: linear-gradient(var(--wash), var(--wash)) var(--bg); }
+.dg-fz .dg-cell.dg-pt-h:not(.dg-sel):not(.dg-cursor), .dg-cell.dg-frozen.dg-pt-h:not(.dg-sel):not(.dg-cursor) { background: linear-gradient(var(--accent-wash), var(--accent-wash)) var(--bg); }
+.dg-fz .dg-row.dg-freeze-foot .dg-cell { border-bottom: 2px solid var(--line-strong); }
+.dg-canvas .dg-head-row { z-index: 7; }
+.dg-canvas .dg-cell.dg-sel.dg-frozen, .dg-fz .dg-cell.dg-sel { background: linear-gradient(var(--sel), var(--sel)) var(--bg) !important; }
+.dg-canvas .dg-sizer > .dg-row .dg-cell.dg-frozen { z-index: 3; }
+.dg-canvas .dg-merge.dg-held { z-index: 4; }
+.dg-fz .dg-cell.dg-merge { z-index: 1; }
+.dg-fz .dg-cell.dg-merge.dg-held { z-index: 3; }
+.dg-canvas .dg-pt-frame.dg-held { z-index: 5; }
+.dg-canvas .dg-outline, .dg-canvas .dg-ants { z-index: 6; }

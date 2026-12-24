@@ -25,6 +25,8 @@ export interface Reader {
   /** a formula, or a reference by itself: `=SUM(B2:B9)`, `B2:C4,E5`, `1:2` */
   text(src: string, self: string): string
   span(sheet: string, axis: AxisName, lo: number, hi: number): [number, number] | null
+  /** these lines and no others: what is put in among them later is not one of them */
+  lines(sheet: string, axis: AxisName, lo: number, hi: number): Array<[number, number]>
   /** something that sits at a line and is not gone with it */
   near(sheet: string, axis: AxisName, i: number): number
   /** a count of lines from the top, `n` > 0 */
@@ -66,7 +68,7 @@ export function mapCell<T extends object>(cell: T, self: string, m: Reader): T {
   return (out ?? cell) as T
 }
 /** `f` the formula, `xlsxF` Excel's own words for one, `xlsxArray` the block it filled */
-export const CELL_FIELDS = ['f', 'xlsxF', 'xlsxArray'] as const
+export const CELL_FIELDS = ['f', 'xlsxF', 'xlsxArray', 'hereF'] as const
 
 /** a list of areas, less those that are gone */
 const areas = (ref: string): string => (ref.includes(REF_ERR) ? ref.split(',').filter((p) => p.trim() !== REF_ERR).join(',') || REF_ERR : ref)
@@ -112,11 +114,14 @@ function read(sheet: string, key: string, v: unknown, m: Reader): unknown {
         if (!Array.isArray(v[k])) continue
         const runs = (v[k] as unknown[]).flatMap((e) => {
           if (!Array.isArray(e) || !isN(e[0]) || !isN(e[1])) return [e]
+          // (a row put in among hidden ones shows; one put into a group is in it)
+          if (k === 'hidden') return m.lines(sheet, axis, e[0], e[1]) as unknown[]
           const s = m.span(sheet, axis, e[0], e[1])
           return s ? [[...s, ...e.slice(2)]] : []
         })
-        const one = m.ids ? runs : joined(runs)
-        if (one.length < runs.length) m.lost++ // (that they were two, for when a row comes back between them)
+        // (in order: those of deleted rows were written after the rest)
+        const one = m.ids ? runs : joined(k === 'hidden' ? runs.sort((x, y) => (Array.isArray(x) && Array.isArray(y) ? x[0] - y[0] : 0)) : runs)
+        if (k === 'levels' && one.length < runs.length) m.lost++ // (that they were two, for when a row comes back between them)
         if (runs.length) out[k] = one; else delete out[k]
       }
       if (Array.isArray(v.collapsed)) {
@@ -231,6 +236,10 @@ export function shiftReader(sheet: string, axis: AxisName, at: number, count: nu
       if (inLo || inHi) m.lost++
       const a = inLo ? at : lo >= at ? lo - gone : lo, b = inHi ? at - 1 : hi >= at ? hi - gone : hi
       return a <= b ? [a, b] : null
+    },
+    lines(s, ax, lo, hi) {
+      const r = m.span(s, ax, lo, hi)
+      return !r ? [] : s === sheet && ax === axis && !gone && lo < at && hi >= at && !(lo === 0 && hi === end - 1) ? [[lo, at - 1], ...(at + count < end ? [[at + count, r[1]] as [number, number]] : [])] : [r]
     },
     near(s, ax, i) {
       if (s !== sheet || ax !== axis || i < at) return i

@@ -101,7 +101,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: 'find', label: 'Find', aliases: ['search', 'find and replace', 'replace', 'look up'], route: { key: { key: 'f', mod: true } } },
   { id: 'select-all', label: 'Select all', route: { key: { key: 'a', mod: true } } },
   { id: 'fill-down', label: 'Fill down', aliases: ['copy down'], route: { key: { key: 'd', mod: true } }, write: true },
-  { id: 'lines', label: 'Insert or delete…', aliases: ['insert row', 'insert column', 'delete row', 'delete column', 'add row', 'add column', 'remove row', 'remove column'], route: { act: 'lines' }, write: true },
+  { id: 'lines', label: 'Rows and columns…', aliases: ['freeze panes', 'unfreeze panes', 'hide row', 'hide column', 'unhide', 'show hidden', 'insert or delete', 'insert row', 'insert column', 'delete row', 'delete column', 'add row', 'add column', 'remove row', 'remove column'], route: { act: 'lines' }, write: true },
   { id: 'paste-special', label: 'Paste special…', aliases: ['paste values', 'transpose'], route: { key: { key: 'v', mod: true, shift: true } }, write: true },
   { id: 'text-to-columns', label: 'Split into columns…', aliases: ['text to columns', 'split text', 'delimiter'], route: { key: { key: 'd', mod: true, shift: true } }, write: true },
   { id: 'sort-asc', label: 'Sort A → Z', aliases: ['sort ascending', 'order'], route: { hook: 'sortAsc' }, table: true },

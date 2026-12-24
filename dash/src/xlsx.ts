@@ -60,7 +60,7 @@
 // condfmtxlsx.ts — what it cannot carry it counts in a finding.
 
 import {
-  readZip, writeZip, ZipError, type ZipEntry,
+  readZip, writeZip, ZipError, ZipLimitError, type ZipEntry,
 } from './zip.ts'
 import {
   colToLetters, formatRef, lettersToCol, mapNames, mapRefs, mapStructured, parseRef, qualify,
@@ -76,7 +76,7 @@ import { boundNames, fromXlsxFormula, toXlsxFormula, XLFN_LIVE } from './xlfn.ts
 import { seenColumns } from './seencolumns.ts'
 import { flattenPlaced } from './tableize.ts'
 import { resolveStructured, tableIndex } from './structured.ts'
-import { outlineOf } from './outline.ts'
+import { outlineAttrs, outlineFromXlsx, outlineToXlsx, sheetFormatPrOutline, type Outline, type XlsxOutlineEntry } from './outline.ts'
 import { hasProtection } from './protect.ts'
 import { t } from './i18n.ts'
 import { chartParts, placeCharts, readCharts, type ChartParts, type FoundChart, type HiddenCells } from './xlsxchart.ts'
@@ -115,7 +115,7 @@ export interface XlsxFinding {
   code:
     | 'date-system' | 'date-1900-bug' | 'merged-cells' | 'mixed-types'
     | 'coerce-failed' | 'no-header' | 'duplicate-header' | 'empty-header'
-    | 'formula-not-live' | 'formula-differs' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'protection-dropped' | 'time-of-day'
+    | 'formula-not-live' | 'formula-differs' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'rows-shown' | 'hidden-column' | 'protection-dropped' | 'time-of-day'
     | 'leading-blanks' | 'formula-column' | 'chart-dropped' | 'chart-changed' | 'renamed-sheet'
     | 'data-validation' | 'defined-name' | 'header-row' | 'totals-row'
     | 'cell-format' | 'as-spreadsheet' | 'sheet-too-large' | 'conditional-format'
@@ -1702,7 +1702,12 @@ const slug = (s: string, i: number): string =>
 export async function importXlsx(
   bytes: Uint8Array, opts: XlsxImportOpts = {},
 ): Promise<XlsxImportResult> {
-  const parts = await readZip(bytes)
+  const parts = await readZip(bytes).catch((e: unknown) => {
+    if (!(e instanceof ZipLimitError)) throw e
+    throw new ZipError(e.limit === 'total'
+      ? t('It holds more than 256 MB once unpacked, which is more than dash opens. In Excel, save the sheets you need as a workbook of their own.')
+      : t('It is not packed the way a spreadsheet program packs a workbook. Such files can be made to do harm, so it was not opened.'))
+  })
   const dec = new TextDecoder()
   const text = (name: string): string | undefined => {
     const b = parts.get(name)
@@ -1903,6 +1908,14 @@ export async function importXlsx(
       hid.set(name.toLowerCase(), { rows, cols: cs })
       if (drawn.charts.length) found.push({ on: read.kind === 'canvas' ? id : '', name, at: sheets.length + 1, charts: drawn.charts })
       if (Object.keys(setup).length) (read as unknown as Record<string, unknown>).pageSetup = setup
+      // hidden and grouped rows and columns stay so. A dataset hides columns, not rows.
+      if (read.kind === 'canvas') Object.assign(read, readOutlines(xml))
+      else {
+        for (const [a, b] of cs) read.columns.forEach((c, i) => { if (i >= a && i <= b) c.hidden = true })
+        if (read.columns.length && read.columns.every((c) => c.hidden)) for (const c of read.columns) delete c.hidden
+        const last = (ahead.get(rid)?.parsed.cells ?? []).reduce((n, c) => Math.max(n, c.row), -1), shown = rows.filter((r) => r <= last).length
+        if (shown) findings.push({ code: 'rows-shown', sheet: name, message: t('Rows that were hidden in “{sheet}”: {n}. It is a dataset here, where rows cannot be hidden one by one, so they are shown.', { sheet: name, n: shown }) })
+      }
       sheets.push(read)
     }
     const parsed = ahead.get(rid)?.parsed ?? readSheetCells(xml, shared)
@@ -3267,8 +3280,9 @@ export async function exportXlsx(
   // as a sheet of its own, the formulas around it summed blanks.
   // What this file will not carry, said for each sheet it is true of.
   for (const s of doc.sheets) {
-    const o = s.kind === 'canvas' ? [outlineOf(s as CanvasSheet, 'rows'), outlineOf(s as CanvasSheet, 'cols')] : []
-    if (o.some((a) => a.levels.length || a.hidden.length)) findings.push({ code: 'groups-dropped', sheet: s.name, message: t('“{sheet}” has grouped rows or columns. The export leaves the groups out, so collapsed ones are shown.', { sheet: s.name }) })
+    const { long, kept } = s.kind === 'canvas' ? outlineRows(s as CanvasSheet) : { long: 0, kept: [] }
+    if (long && kept.length) findings.push({ code: 'groups-dropped', sheet: s.name, message: t('“{sheet}” hides or groups rows far below its last filled one, more than an export carries ({n}). Those are shown.', { sheet: s.name, n: long }) })
+    else if (long) findings.push({ code: 'groups-dropped', sheet: s.name, message: t('“{sheet}” has more grouped or hidden rows than an export carries ({n}). They are shown, without their groups.', { sheet: s.name, n: long }) })
     if (hasProtection(s)) findings.push({ code: 'protection-dropped', sheet: s.name, message: t('“{sheet}” is protected in this workbook. The exported copy is not.', { sheet: s.name }) })
   }
   // Of a dataset's chart and the dashboards there is nothing in Excel to write yet.
@@ -3308,7 +3322,7 @@ export async function exportXlsx(
   const asTables = new Map<string, string>()
   for (const s of tables) {
     if (s.kind !== 'table' || typeof s.tableName !== 'string' || !/^[A-Za-z_][A-Za-z0-9_.]*$/.test(s.tableName) || parseRef(s.tableName)) continue
-    const cols = s.columns.filter((c) => !c.hidden).map((c) => c.name.trim().toLowerCase())
+    const cols = s.columns.map((c) => c.name.trim().toLowerCase())
     if (cols.length && s.rids.length && cols.every(Boolean) && new Set(cols).size === cols.length && ![...asTables.values()].some((n) => n.toLowerCase() === s.tableName!.toLowerCase())
       && !Object.keys(doc.names ?? {}).some((n) => n.toLowerCase() === s.tableName!.toLowerCase())) asTables.set(s.id, s.tableName)
   }
@@ -3531,7 +3545,9 @@ function writeSheet(
   sheet: TableSheet, styles: StyleBook, strings: Strings,
   opts: XlsxExportOpts, findings: XlsxFinding[], index: number, refs: ExcelRefs,
 ): { xml: string; table?: string } {
-  const cols = sheet.columns.filter((c) => !c.hidden)
+  // Hidden columns go along, hidden, as in Excel: formulas elsewhere count on their place.
+  const cols = sheet.columns, unseen = cols.filter((c) => c.hidden === true)
+  if (unseen.length) findings.push({ code: 'hidden-column', sheet: sheet.name, message: t('Hidden columns of “{sheet}” are in the file, hidden there too, and anybody can show them: {list}. Delete them first if they should not go along.', { sheet: sheet.name, list: unseen.slice(0, 5).map((c) => c.name).join(', ') + (unseen.length > 5 ? ', …' : '') }) })
   const rows = sheet.rids.reduce((n, [, c]) => n + c, 0)
   const computed = opts.computed?.[sheet.id]
   const overrides = sheet.cells ?? {}
@@ -3670,8 +3686,8 @@ function writeSheet(
     if (cells.length) totalsXml = `<row r="${rows + 2}">${cells.join('')}</row>`
   }
 
-  const widths = cols.map((c, i) => typeof c.w === 'number' && c.w > 0
-    ? `<col min="${i + 1}" max="${i + 1}" width="${Math.max(2, (c.w - 5) / 7).toFixed(2)}" customWidth="1"/>`
+  const widths = cols.map((c, i) => (typeof c.w === 'number' && c.w > 0) || c.hidden === true
+    ? `<col min="${i + 1}" max="${i + 1}" width="${typeof c.w === 'number' && c.w > 0 ? Math.max(2, (c.w - 5) / 7).toFixed(2) : '8.43'}" customWidth="1"${c.hidden === true ? ' hidden="1"' : ''}/>`
     : '').join('')
 
   // DATA VALIDATION, out as well as in — which is the whole of what makes a
@@ -3775,6 +3791,30 @@ function gridValueXml(ref: string, style: number, v: unknown, fmt: unknown, stri
  * cached, number patterns, appearance, alignment, wrap, column widths, row
  * heights, frozen panes and range validation rules.
  */
+/** `<row outlineLevel hidden collapsed>` and `<col …>` of a worksheet. */
+function readOutlines(xml: string): { rowOutline?: Outline; colOutline?: Outline } {
+  const num = (a: string, k: string): number => Number(new RegExp(`\\s${k}="(\\d+)"`).exec(` ${a}`)?.[1] ?? 0)
+  const yes = (a: string, k: string): boolean => new RegExp(`\\s${k}="(?:1|true)"`).test(` ${a}`)
+  const read = (tag: string, at: (a: string) => [number, number]): XlsxOutlineEntry[] => [...xml.matchAll(new RegExp(`<(?:[\\w.-]+:)?${tag}\\s([^<>]*)>`, 'g'))]
+    .filter((m) => /outlineLevel|hidden|collapsed/.test(m[1]))
+    .map((m) => { const [first, last] = at(m[1]); return { first, last, level: num(m[1], 'outlineLevel'), hidden: yes(m[1], 'hidden'), collapsed: yes(m[1], 'collapsed') } })
+  const rows = outlineFromXlsx('rows', read('row', (a) => [num(a, 'r') - 1, num(a, 'r') - 1]))
+  const cols = outlineFromXlsx('cols', read('col', (a) => [num(a, 'min') - 1, num(a, 'max') - 1]))
+  return { ...(rows ? { rowOutline: rows } : {}), ...(cols ? { colOutline: cols } : {}) }
+}
+
+/** Beyond this many rows with a group or hidden, each its own element, a file is all rows. */
+const OUTLINE_ROWS = 100_000
+/** …of which then only those as far down as the sheet is filled go along. `long`: how many there were. */
+function outlineRows(sheet: CanvasSheet): { long: number; kept: XlsxOutlineEntry[] } {
+  const all = outlineToXlsx(sheet, 'rows'), count = (l: XlsxOutlineEntry[]): number => l.reduce((n, e) => n + e.last - e.first + 1, 0), long = count(all)
+  if (long <= OUTLINE_ROWS) return { long: 0, kept: all }
+  let end = -1
+  for (const k in sheet.cells ?? {}) end = Math.max(end, parseRef(k)?.row ?? -1)
+  const kept = all.filter((e) => e.first <= end + 1).map((e) => ({ ...e, last: Math.min(e.last, end + 1) }))
+  return { long, kept: count(kept) <= OUTLINE_ROWS ? kept : [] }
+}
+
 function writeGridSheet(
   sheet: CanvasSheet, styles: StyleBook, strings: Strings, findings: XlsxFinding[],
   refs: ExcelRefs,
@@ -3802,6 +3842,13 @@ function writeGridSheet(
     const h = Number(px)
     if (!Number.isInteger(r) || r < 0 || r >= SHEET_MAX_ROWS || !Number.isFinite(h) || h <= 0) continue
     heights.set(r, Math.round(h * 0.75 * 100) / 100)
+    if (!byRow.has(r)) byRow.set(r, [])
+  }
+
+  // Groups and hidden rows are attributes of the row, which has to be there for that.
+  const folded = new Map<number, string>()
+  for (const e of outlineRows(sheet).kept) for (let r = e.first; r <= e.last && r < SHEET_MAX_ROWS; r++) {
+    folded.set(r, outlineAttrs(e))
     if (!byRow.has(r)) byRow.set(r, [])
   }
 
@@ -3845,16 +3892,29 @@ function writeGridSheet(
       if (x) cells.push(x)
       else if (style) cells.push(`<c r="${ref}" s="${style}"/>`)
     }
-    const rowAttr = ht !== undefined ? ` ht="${ht}" customHeight="1"` : ''
+    const rowAttr = (ht !== undefined ? ` ht="${ht}" customHeight="1"` : '') + (folded.get(r) ?? '')
     if (cells.length || rowAttr) out.push(`<row r="${r + 1}"${rowAttr}>${cells.join('')}</row>`)
   }
 
-  const widths = Object.entries(sheet.cols ?? {})
-    .map(([k, px]) => ({ c: lettersToCol(k), px: Number(px) }))
-    .filter((w) => w.c >= 0 && w.c < SHEET_MAX_COLS && Number.isFinite(w.px) && w.px > 0)
-    .sort((a, b) => a.c - b.c)
-    .map((w) => `<col min="${w.c + 1}" max="${w.c + 1}" width="${Math.max(1, (w.px - 5) / 7).toFixed(2)}" customWidth="1"/>`)
-    .join('')
+  // A width, a group and being hidden are said of one column in ONE element.
+  const wide = new Map(Object.entries(sheet.cols ?? {}).map(([k, px]) => [lettersToCol(k), Number(px)] as const)
+    .filter(([c, px]) => c >= 0 && c < SHEET_MAX_COLS && Number.isFinite(px) && px > 0))
+  const colEl = (a: number, b: number, px: number | undefined, more: string): string =>
+    `<col min="${a + 1}" max="${b + 1}" width="${px === undefined ? '9.14' : Math.max(1, (px - 5) / 7).toFixed(2)}"${px === undefined ? '' : ' customWidth="1"'}${more}/>`
+  const colOut = outlineToXlsx(sheet, 'cols').flatMap((e) => {
+    const l: Array<[number, string]> = []
+    let at = e.first
+    for (const c of [...wide.keys()].filter((c) => c >= e.first && c <= e.last).sort((a, b) => a - b)) {
+      if (c > at) l.push([at, colEl(at, c - 1, undefined, outlineAttrs(e))])
+      l.push([c, colEl(c, c, wide.get(c), outlineAttrs(e))])
+      wide.delete(c)
+      at = c + 1
+    }
+    if (at <= e.last) l.push([at, colEl(at, e.last, undefined, outlineAttrs(e))])
+    return l
+  })
+  for (const [c, px] of wide) colOut.push([c, colEl(c, c, px, '')])
+  const widths = colOut.sort((a, b) => a[0] - b[0]).map(([, x]) => x).join('')
 
   const fz = readFrozenPane(sheet)
   const rowsF = Math.min(fz.rows, SHEET_MAX_ROWS - 1)
@@ -3883,7 +3943,7 @@ function writeGridSheet(
       (print.sheetPr ? `<sheetPr>${print.sheetPr}</sheetPr>` : '') +
       `<dimension ref="A1:${colToLetters(lastCol)}${lastRow + 1}"/>` +
       `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
-      '<sheetFormatPr defaultRowHeight="15"/>' +
+      `<sheetFormatPr defaultRowHeight="15"${sheetFormatPrOutline(sheet)}/>` +
       (widths ? `<cols>${widths}</cols>` : '') +
       `<sheetData>${out.join('')}</sheetData>${mergeCellsXml(sheet as { merges?: unknown })}` +
       (dv.length ? `<dataValidations count="${dv.length}">${dv.join('')}</dataValidations>` : '') +

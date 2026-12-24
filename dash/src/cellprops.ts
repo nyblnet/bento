@@ -398,7 +398,7 @@ const orNull = (c: CanvasCell): CanvasCell | null => (Object.keys(c).length ? c 
  */
 export function coerceInput(prev: CanvasCell | undefined, text: string): CanvasCell | null {
   // (nor what Excel had here: that was about the formula or the value that goes)
-  const { v: _v, f: _f, xlsxF: _x, xlsxV: _w, xlsxArray: _a, ...rest } = (prev ?? {}) as CanvasCell & Record<string, unknown>
+  const { v: _v, f: _f, xlsxF: _x, xlsxV: _w, xlsxArray: _a, hereV: _h, hereF: _g, ...rest } = (prev ?? {}) as CanvasCell & Record<string, unknown>
   const s = text.trim()
 
   // rule 9: an emptied cell keeps its format and its appearance

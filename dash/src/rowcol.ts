@@ -625,6 +625,14 @@ export function freezeAt(sheet: TableSheet, rows: number, cols: number): SheetPa
     : { op: 'setSheetProps', sheet: sheet.id, props: { frozen: { rows: r, cols: c } } }
 }
 
+/** The same for a spreadsheet, which has as many rows and columns as Excel's. */
+export function freezeGrid(sheet: { id: string }, rows: number, cols: number): SheetPatch {
+  const r = clampInt(rows, 0, 1_048_575), c = clampInt(cols, 0, 16_383)
+  return r === 0 && c === 0
+    ? { op: 'setSheetProps', sheet: sheet.id, props: {}, drop: ['frozen'] }
+    : { op: 'setSheetProps', sheet: sheet.id, props: { frozen: { rows: r, cols: c } } }
+}
+
 // --- hidden columns ---------------------------------------------------------
 //
 // Hiding is DOCUMENT data, not view state, and that is the opposite call from

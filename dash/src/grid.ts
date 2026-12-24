@@ -41,6 +41,7 @@ import { hydrateCfIcons } from './cficons.ts'
 import { colToLetters, parseRef } from './a1.ts'
 import { sheetNames, shiftReader } from './addresses.ts'
 import { shiftTableRefs } from './gridshift.ts'
+import { fromExcel } from './keptcells.ts'
 import type { PresenceSel } from './sync/presence.ts'
 import { acceptsRef, refText, type Pos } from './pointref.ts'
 import { attachFormulaAssist } from './fnassist.ts'
@@ -521,13 +522,6 @@ export function formulaRefusal(src: string): string | null {
  *  stored value — so the data column underneath is not what is shown? */
 const goneText = (): string => t('This cell was deleted while you were typing. Copy your text if you need it.')
 const loneText = (): string => t('Typed over this column’s formula. Delete it to calculate this cell again.')
-/** Why a cell that came from Excel is marked: it keeps Excel's result, or dash's differs. */
-const fromExcel = (c: { f?: unknown; v?: unknown; xlsxF?: unknown; xlsxV?: unknown } | undefined): { cls: string; why: string } | null => {
-  if (!c || typeof c.xlsxF !== 'string') return null
-  if (typeof c.f === 'string') return c.f === c.xlsxF && 'xlsxV' in c ? { cls: ' dg-differs', why: t('Excel had {value} here.', { value: c.xlsxV === null || c.xlsxV === '' ? t('empty') : typeof c.xlsxV === 'boolean' ? String(c.xlsxV).toUpperCase() : String(c.xlsxV) }) } : null
-  if ('xlsxV' in c && (c.xlsxV ?? null) !== (c.v ?? null)) return null // edited since
-  return { cls: ' dg-kept', why: t('The value Excel calculated. dash does not work this formula out, so it does not change: {formula}', { formula: c.xlsxF }) }
-}
 /** Text for a line that does not wrap: a line break is a space, and spaces are all kept. */
 const oneLine = (s: string): string => s.replace(/\r\n|[\r\n]/g, ' ')
 const overOwnsValue = (over: CellOverride | undefined): boolean =>
@@ -550,6 +544,9 @@ export const canvasAlign = (cell: CanvasCell | undefined, v: unknown): string =>
   cell?.align ?? ((cell?.format === DATE_PATTERN && typeof v === 'string') || isTemporal(v)
     ? 'right'                  // a date is a quantity of days: it sits with the numbers
     : alignFor(canvasType(v)))
+
+interface RowSizes { top: (i: number) => number; height: (i: number) => number; total: number; first: (y: number) => number }
+const NO_PIN = { cls: '', st: '' }
 
 export class Grid {
   private host: HTMLElement
@@ -760,6 +757,12 @@ export class Grid {
   canonicalRow(visible: number): number {
     const rid = ridAt(this.store, this.sheet, visible)
     return rid < 0 ? -1 : dataRow(this.sheet, rid)
+  }
+
+  /** …and back: where a row is on screen, -1 when it is filtered out. */
+  visibleRow(rid: number): number {
+    const s = this.sheet, d = dataRow(s, rid), order = this.store.order[s.id]
+    return d < 0 ? -1 : order ? order.indexOf(d) : d
   }
 
   /** Fires whenever the grid points at a different sheet — the sheet list follows it. */
@@ -1723,7 +1726,7 @@ export class Grid {
           const dvCls = (why !== null ? ` ${INVALID_CLASS}` : '') + (rule && hasDropdown(rule) ? ' dv-list' : '')
           const dvArrow = rule && hasDropdown(rule) ? DROPDOWN_HTML : ''
           const lone = c.formula !== undefined && overOwnsValue(over) ? ' dg-lone' : ''
-          const xl = why === null && !lone ? fromExcel(over) : null
+          const xl = why === null && !lone ? fromExcel(over, v) : null
           const dvTitle = why !== null ? ` title="${esc(why)}"` : xl ? ` title="${esc(xl.why)}"` : lone ? ` title="${esc(loneText())}"` : ''
           // A Yes/No column draws a checkbox: the dataset's own boolean type,
           // the same face a spreadsheet's Insert ▸ Checkbox gives a cell.
@@ -2373,12 +2376,13 @@ export class Grid {
   }
 
   /** The same for a spreadsheet, whose rows and columns each have a size. */
-  private canvasRect(b: Box): { left: number; top: number; width: number; height: number } | null {
+  private canvasRect(b: Box, held = true): { left: number; top: number; width: number; height: number } | null {
     const s = this.canvas
     if (!s) return null
     const n = Math.max(b.bottom + 1, this.sel.rows)
     const rs = this.rowSizes(s, n)
-    const lefts = this.colLefts(s, Math.max(b.right + 1, 1))
+    const lefts = this.colLefts(s, Math.max(b.right + 1, this.sel.cols, 1))
+    if (held && s.frozen) return this.onScreen(b, rs, lefts, { rows: n, cols: lefts.length - 1 })
     const left = lefts[b.left]
     const top = rs.top(b.top)
     return {
@@ -2997,6 +3001,8 @@ export class Grid {
     return box && cur ? { box, cur } : null
   }
 
+  /** Where the sheet is scrolled to, when some of it stays: what is laid over it moves then. */
+  frozenAt(): string { const f = this.canvas?.frozen; return f ? `${this.scroller.scrollTop},${this.scroller.scrollLeft}` : '' }
   /** Follow: put this reader's cursor on a peer's, scrolled into view. */
   revealPresence(p: PresenceSel): boolean {
     const b = this.presenceBoxes(p)
@@ -3009,7 +3015,7 @@ export class Grid {
 
   /** Where a point of a cell is, on the sizer. */
   chartPoint(at: { r: number; c: number; dx: number; dy: number }): { left: number; top: number } {
-    const p = this.canvasRect({ top: at.r, bottom: at.r, left: at.c, right: at.c })
+    const p = this.canvasRect({ top: at.r, bottom: at.r, left: at.c, right: at.c }, false)
     return { left: (p?.left ?? GUTTER_W) + at.dx, top: (p?.top ?? 0) + at.dy }
   }
   /** The cell under a point of the sizer, and how far into it. */
@@ -3305,6 +3311,35 @@ export class Grid {
     if (p) this.store.commit(p)
   }
 
+  /**
+   * How many rows and columns stay put: what the sheet says, but never so much of the
+   * window that the rest cannot be scrolled to (a phone; a file that freezes everything).
+   */
+  private panes(s: CanvasSheet, rs: RowSizes, lefts: number[], ext: { rows: number; cols: number }): { fr: number; fc: number } {
+    if (!s.frozen) return { fr: 0, fc: 0 }
+    const f = readFrozen(s as unknown as TableSheet), sc = this.scroller
+    let fr = Math.min(f.rows, ext.rows - 1, 500), fc = Math.min(f.cols, ext.cols - 1, 200)
+    const h = (sc.clientHeight || 600) - (this.head.offsetHeight || ROW_H) - 3 * ROW_H, w = (sc.clientWidth || 800) - 90
+    while (fr > 0 && rs.top(fr) > h) fr--
+    while (fc > 0 && lefts[fc] > w) fc--
+    return { fr, fc }
+  }
+  /** Where a block is drawn now, on the sizer. What is frozen is where the window is, and
+   *  the rest is cut off where the frozen panes begin. `whole`: moved, but not cut. */
+  private onScreen(b: Box, rs: RowSizes, lefts: number[], ext: { rows: number; cols: number }, whole = false): { left: number; top: number; width: number; height: number; held: boolean } {
+    const s = this.canvas!, { fr, fc } = this.panes(s, rs, lefts, ext), sc = this.scroller
+    const part = (a: number, z: number, cut: number, off: number, at: (i: number) => number): [number, number] => {
+      const lo = at(a), hi = at(z + 1), edge = at(cut)
+      if (!cut) return [lo, hi]
+      if (z < cut) return [lo + off, hi + off]
+      if (a < cut) return [lo + off, Math.max(edge + off, hi)]
+      return whole ? [lo, hi] : [Math.max(lo, edge + off), Math.max(hi, edge + off)]
+    }
+    const x = part(b.left, b.right, fc, sc.scrollLeft, (i) => lefts[Math.min(i, lefts.length - 1)])
+    const y = part(b.top, b.bottom, fr, sc.scrollTop, (i) => (i > b.bottom ? rs.top(b.bottom) + rs.height(b.bottom) : rs.top(i)))
+    return { left: x[0], width: x[1] - x[0], top: y[0], height: y[1] - y[0], held: b.top < fr || b.left < fc }
+  }
+
   private cellEl(row: number, ci: number): HTMLElement | null {
     return this.table.querySelector<HTMLElement>(`.dg-merge[data-row="${row}"][data-ci="${ci}"]`) ??
       this.table.querySelector<HTMLElement>(`.dg-row[data-row="${row}"] .dg-cell[data-ci="${ci}"]`)
@@ -3319,7 +3354,9 @@ export class Grid {
       const rowH = rs.height(cur.row)
       const head = this.head.offsetHeight || ROW_H
       const top = this.scroller.scrollTop
-      if (y < top + head) this.scroller.scrollTop = Math.max(0, y - head)
+      const ext = this.canvasExtent(cv, cur), all = this.colLefts(cv, Math.max(cur.col + 2, ext.cols)), { fr, fc } = this.panes(cv, rs, all, ext)
+      const stay = rs.top(fr) // rows that are always in view, and hide what is under them
+      if (cur.row < fr) { /* there already */ } else if (y < top + stay + (fr ? 0 : head)) this.scroller.scrollTop = Math.max(0, y - stay - (fr ? 0 : head))
       else if (y + rowH + head > top + this.scroller.clientHeight) {
         // The rows start BELOW the sticky header, so its height counts here.
         // Without it the row stopped just past the bottom edge, focusing its
@@ -3328,11 +3365,10 @@ export class Grid {
         this.scroller.scrollTop = y + rowH + head - this.scroller.clientHeight
       }
       // …and sideways, which the dataset path never needed: its columns end.
-      const lefts = this.colLefts(cv, cur.col + 2)
-      const x = lefts[cur.col]
-      const w = lefts[cur.col + 1] - x
-      if (x < this.scroller.scrollLeft + GUTTER_W) {
-        this.scroller.scrollLeft = Math.max(0, x - GUTTER_W)
+      const x = all[cur.col]
+      const w = all[cur.col + 1] - x
+      if (cur.col < fc) { /* likewise */ } else if (x < this.scroller.scrollLeft + all[fc]) {
+        this.scroller.scrollLeft = Math.max(0, x - all[fc])
       } else if (x + w > this.scroller.scrollLeft + this.scroller.clientWidth) {
         this.scroller.scrollLeft = x + w - this.scroller.clientWidth
       }
@@ -3575,10 +3611,7 @@ export class Grid {
    * OVERRIDES — a handful of entries — not over the rows, so a sheet with two
    * tall rows and a million ordinary ones costs two additions.
    */
-  private rowSizes(s: CanvasSheet, n: number): {
-    top: (i: number) => number; height: (i: number) => number
-    total: number; first: (y: number) => number
-  } {
+  private rowSizes(s: CanvasSheet, n: number): RowSizes {
     // Every stretch of rows that is not ROW_H tall: a custom height is a stretch
     // of one, and a GROUPED-AND-COLLAPSED run (outline.ts) is one stretch of
     // height 0 however many rows it hides — a million hidden rows are one entry.
@@ -3709,20 +3742,25 @@ export class Grid {
     this.table.style.height = `${rs.total}px`
     this.table.style.width = `${lefts[ext.cols]}px`
 
+    // The panes that stay (`frozen`): the rows are drawn in a band of their own that the
+    // browser keeps under the header, the columns are pinned in every row.
+    const { fr, fc } = this.panes(s, rs, lefts, ext)
+    const fzH = rs.top(fr), fzW = lefts[fc] - GUTTER_W
+
     // The window, both ways. Vertically because a sheet is a million rows deep;
     // HORIZONTALLY too, which the dataset path never needed — it has as many
     // columns as the file has, and this one has 16,384.
     const sc = this.scroller
-    const y0 = Math.max(0, sc.scrollTop - OVERSCAN * ROW_H)
-    const r0 = rs.first(y0)
+    const y0 = Math.max(0, sc.scrollTop + fzH - OVERSCAN * ROW_H)
+    const r0 = Math.max(fr, rs.first(y0))
     const r1 = Math.min(ext.rows, rs.first(sc.scrollTop + sc.clientHeight) + OVERSCAN + 1)
-    let c0 = 0
-    while (c0 < ext.cols - 1 && lefts[c0 + 1] <= sc.scrollLeft + GUTTER_W) c0++
+    let c0 = fc
+    while (c0 < ext.cols - 1 && lefts[c0 + 1] <= sc.scrollLeft + GUTTER_W + fzW) c0++
     let c1 = c0
     while (c1 < ext.cols && lefts[c1] < sc.scrollLeft + sc.clientWidth) c1++
     c1 = Math.min(ext.cols, c1 + 1)
     // The columns to the left of the window are ONE spacer, not 500 empty divs.
-    const padLeft = lefts[c0] - GUTTER_W
+    const padLeft = lefts[c0] - lefts[fc]
     const pad = padLeft > 0 ? `<div class="dg-cell dg-pad" style="width:${padLeft}px"></div>` : ''
 
     // Data validation, read once per paint. On THIS kind there is no column to
@@ -3731,25 +3769,31 @@ export class Grid {
     // is not a field on the cell.
     const dvRules = canvasRules(s)
 
-    const box = this.sel.bounds()
-    const body: string[] = []
+    const boxes = this.sel.ranges().map(normalize)
+    const body: string[] = [], band: string[] = []
     const sparks: Array<{ spec: SparkSpec; w: number; h: number }> = []
     // Placed tables' TEXT, filled in with textContent after the rows are
     // built: a table's names and values are document content, and they never
     // pass through markup (placedCellHtml).
     const ptText: Array<{ v: string; chip?: string }> = []
-    for (let i = r0; i < r1; i++) {
+    for (let i = fr ? 0 : r0; i < r1; i++) {
+      if (i === fr && fr) i = r0
+      if (i >= r1) break
       const h = rs.height(i)
       if (h <= 0) continue // collapsed into a group: absent, as Excel's hidden rows are
       const hst = h === ROW_H ? '' : `;height:${h}px`
-      const rowSel = i >= box.top && i <= box.bottom
-      const cells: string[] = []
-      for (let c = c0; c < c1; c++) {
+      const rowSel = boxes.some((x) => i >= x.top && i <= x.bottom)
+      const cells: string[] = [], pinned: string[] = []
+      for (let c = fc ? 0 : c0; c < c1; c++) {
+        if (c === fc && fc) c = c0
+        if (c >= c1) break
         if (lefts[c + 1] === lefts[c]) continue // a collapsed column
+        const pin = c < fc ? { cls: ` dg-frozen${c === fc - 1 ? ' dg-freeze-edge' : ''}`, st: `;position:sticky;left:${lefts[c]}px` } : NO_PIN
+        const into = c < fc ? pinned : cells
         // UNDER A MERGE: a blank placeholder that keeps the row's flex layout,
         // and nothing else — the merge is painted once, over it, below.
         if (ms.length && mergeAt(ms, i, c)) {
-          cells.push(`<div class="dg-cell dg-merged" aria-hidden="true" data-ci="${c}" style="width:${this.canvasColW(s, c)}px${hst}"></div>`)
+          into.push(`<div class="dg-cell dg-merged${pin.cls}" aria-hidden="true" data-ci="${c}" style="width:${this.canvasColW(s, c)}px${hst}${pin.st}"></div>`)
           continue
         }
         const key = canvasKey(i, c)
@@ -3765,7 +3809,7 @@ export class Grid {
           : ''
         const ph = this.placed.length ? placedHit(this.placed, i, c) : null
         if (ph) {
-          cells.push(this.placedCellHtml(ph, v, key, c, this.canvasColW(s, c), hst, inSel, isCursor, hit, ptText))
+          into.push(this.placedCellHtml(ph, v, key, c, this.canvasColW(s, c), hst + pin.st, inSel, isCursor, hit + pin.cls, ptText))
           continue
         }
         const chg = this.changeMarks?.get(s.id)?.has(key) ? ' dg-changed' : ''
@@ -3791,19 +3835,20 @@ export class Grid {
         // of what "bold" means is how they drifted the first time.
         st += appearanceCss(cell)
         const face = this.cvFace(cell, v, i, c, dvRules)
-        st += face.css
-        cells.push(
-          `<div class="dg-cell${face.cls}${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${chg}"${face.title} ` +
+        st += face.css + pin.st
+        if (i < fr || c < fc) st = st.replace(/(^|;)background:([^;]+)/g, '$1background:linear-gradient($2,$2) var(--bg)') // (the rest scrolls under it)
+        into.push(
+          `<div class="dg-cell${pin.cls}${face.cls}${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${chg}"${face.title} ` +
           `role="gridcell" aria-colindex="${ariaColIndex(c)}" aria-selected="${inSel}" ` +
           `tabindex="${isCursor ? 0 : -1}" ` +
           `data-ci="${c}" data-key="${key}"${spark ? ' data-spark=""' : ''} style="${st}">${face.html}</div>`)
       }
-      body.push(
-        `<div class="dg-row" role="row" aria-rowindex="${ariaRowIndex(i)}" data-row="${i}" style="top:${rs.top(i)}px${hst}">` +
+      ;(i < fr ? band : body).push(
+        `<div class="dg-row${i === fr - 1 ? ' dg-freeze-foot' : ''}" role="row" aria-rowindex="${ariaRowIndex(i)}" data-row="${i}" style="top:${rs.top(i)}px${hst}">` +
         `<div class="dg-cell dg-gutter${rowSel ? ' dg-gutter-on' : ''}" role="rowheader" aria-colindex="1" data-rowhead="${i}"` +
         `${hst ? ` style="${hst.slice(1)};line-height:${h - 1}px"` : ''}>${i + 1}` +
         `<span class="dg-rgrip" data-rgrip="${i}" title="${esc(t('Drag to resize the row'))}"></span>` +
-        `</div>${pad}${cells.join('')}</div>`)
+        `</div>${pinned.join('')}${pad}${cells.join('')}</div>`)
     }
 
     // No background lattice: on a spreadsheet the rows past the data are REAL —
@@ -3812,8 +3857,10 @@ export class Grid {
     // second set of lines underneath the first.
     const surface = this.table.parentElement!
     surface.style.backgroundImage = ''
-    this.head.innerHTML = this.canvasHeader(c0, c1, lefts, padLeft, box)
-    this.table.innerHTML = body.join('') + this.mergeOverlays(s, ms, rs, lefts, ext, { r0, r1, c0, c1 }, dvRules, sparks) +
+    this.head.innerHTML = this.canvasHeader(c0, c1, lefts, padLeft, fc)
+    const merged = this.mergeOverlays(s, ms, rs, lefts, ext, { r0: fr ? 0 : r0, r1, c0: fc ? 0 : c0, c1 }, dvRules, sparks, fr)
+    this.table.innerHTML = (band.length ? `<div class="dg-fz" style="top:${this.head.offsetHeight || ROW_H}px">${band.join('')}${merged.band}</div>` : '') +
+      body.join('') + merged.body +
       this.canvasOutline(rs, lefts, ext) + this.antsHtml((b) => this.canvasRect(b))
     if (sparks.length) this.drawSparks(sparks)
     if (this.placed.length) this.paintPlaced(rs, lefts, ext, { r0, r1, c0, c1 }, ptText)
@@ -3831,7 +3878,7 @@ export class Grid {
     this.wireCanvas(s, rs)
     this.olBar.paint(s, {
       rowTop: rs.top, rowH: rs.height, lefts, headH: this.head.offsetHeight || ROW_H,
-      gutterW: GUTTER_W, r0, r1, c0, c1,
+      gutterW: GUTTER_W, r0, r1, c0, c1, fr, fc,
     }, this.store.readOnly)
     this.restoreFocus(hadFocus)
     this.onPaint?.()
@@ -3903,7 +3950,7 @@ export class Grid {
     const fc = isErr(v) ? undefined : codeColor(v, cell?.format)
     const rule = dvRules.length ? canvasRuleAt(dvRules, row, col) : null
     const why = rule ? violationOf(rule, v) : null
-    const list = !!rule && hasDropdown(rule), xl = why === null ? fromExcel(cell as Parameters<typeof fromExcel>[0]) : null
+    const list = !!rule && hasDropdown(rule), xl = why === null ? fromExcel(cell) : null
     // A HYPERLINK cell: styled as a link, with a small ↗ to open it. The
     // markup carries NO address — the click reads it back (`cvLinkAt`).
     const linked = cell?.f !== undefined && this.cvLinkAt(row, col) !== null
@@ -3931,21 +3978,19 @@ export class Grid {
    */
   private mergeOverlays(
     s: CanvasSheet, ms: readonly Merge[],
-    rs: { top: (i: number) => number; height: (i: number) => number },
+    rs: RowSizes,
     lefts: number[], ext: { rows: number; cols: number },
     win: { r0: number; r1: number; c0: number; c1: number },
-    dvRules: ReturnType<typeof canvasRules>, sparks: Array<{ spec: SparkSpec; w: number; h: number }>,
-  ): string {
-    let out = ''
+    dvRules: ReturnType<typeof canvasRules>, sparks: Array<{ spec: SparkSpec; w: number; h: number }>, fr = 0,
+  ): { band: string; body: string } {
+    let out = '', held = ''
     for (const m of ms) {
       if (m.r1 < win.r0 || m.r0 >= win.r1 || m.c1 < win.c0 || m.c0 >= win.c1) continue
       if (m.r0 >= ext.rows || m.c0 >= ext.cols) continue
       const rB = Math.min(m.r1, ext.rows - 1)
       const cR = Math.min(m.c1, ext.cols - 1)
-      const left = lefts[m.c0]
-      const width = lefts[cR + 1] - left
-      const top = rs.top(m.r0)
-      const height = rs.top(rB) + rs.height(rB) - top
+      const g = this.onScreen({ top: m.r0, left: m.c0, bottom: rB, right: cR }, rs, lefts, ext, true)
+      const { left, width, height } = g, top = m.r0 < fr ? rs.top(m.r0) : g.top // (the band is where the window is already)
       const key = canvasKey(m.r0, m.c0)
       const cell = s.cells[key]
       const v = this.cvValueAt(m.r0, m.c0)
@@ -3961,14 +4006,15 @@ export class Grid {
       const spark = v === null && !this.showFormulas ? this.cellSparks?.get(cellKey(m.r0, m.c0)) : undefined
       if (spark) sparks.push({ spec: spark, w: width, h: height })
       const chg = this.changeMarks?.get(s.id)?.has(key) ? ' dg-changed' : ''
-      out += `<div class="dg-cell dg-merge${face.cls}` +
+      const html = `<div class="dg-cell dg-merge${g.left !== lefts[m.c0] ? ' dg-held' : ''}${face.cls}` +
         `${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${chg}"${face.title} ` +
         `role="gridcell" aria-rowindex="${ariaRowIndex(m.r0)}" aria-colindex="${ariaColIndex(m.c0)}" ` +
         `aria-rowspan="${m.r1 - m.r0 + 1}" aria-colspan="${m.c1 - m.c0 + 1}" aria-selected="${inSel}" ` +
         `tabindex="${isCursor ? 0 : -1}" data-row="${m.r0}" data-ci="${m.c0}" data-key="${key}" ` +
         `data-merge="${m.r0},${m.c0},${m.r1},${m.c1}"${spark ? ' data-spark=""' : ''} style="${st}">${face.html}</div>`
+      if (m.r0 < fr) held += html; else out += html
     }
-    return out
+    return { band: held, body: out }
   }
 
   /**
@@ -4219,7 +4265,7 @@ export class Grid {
    * a table's name is the document's, and it is never markup.
    */
   private paintPlaced(
-    rs: { top: (i: number) => number; height: (i: number) => number },
+    rs: RowSizes,
     lefts: number[], ext: { rows: number; cols: number },
     win: { r0: number; r1: number; c0: number; c1: number },
     ptText: Array<{ v: string; chip?: string }>,
@@ -4243,15 +4289,16 @@ export class Grid {
       if (rect.c0 >= ext.cols || rect.r0 >= ext.rows) continue
       const cR = Math.min(rect.c1, ext.cols - 1)
       const rB = Math.min(rect.r1, ext.rows - 1)
-      const left = lefts[rect.c0]
-      const top = rs.top(rect.r0)
+      const g = this.onScreen({ top: rect.r0, left: rect.c0, bottom: rB, right: cR }, rs, lefts, ext, true)
+      const { left, top } = g
       const frame = document.createElement('div')
       frame.className = 'dg-pt-frame'
       frame.dataset.table = j.table.id
       frame.style.left = `${left}px`
       frame.style.top = `${top}px`
-      frame.style.width = `${lefts[cR + 1] - left}px`
-      frame.style.height = `${rs.top(rB) + rs.height(rB) - top}px`
+      frame.style.width = `${g.width}px`
+      frame.style.height = `${g.height}px`
+      if (g.held) frame.classList.add('dg-held')
       const tab = document.createElement('button')
       tab.type = 'button'
       tab.className = 'dg-pt-name'
@@ -4267,17 +4314,19 @@ export class Grid {
   /** Letters, and a grip between each pair. No type, no filter, no sort: a
    *  spreadsheet's columns are not typed and cannot be — see the header note. */
   private canvasHeader(
-    c0: number, c1: number, lefts: number[], padLeft: number,
-    _box: { left: number; right: number },
+    c0: number, c1: number, lefts: number[], padLeft: number, fc = 0,
   ): string {
     const pad = padLeft > 0 ? `<div class="dg-cell dg-pad" style="width:${padLeft}px"></div>` : ''
-    let out = `<div class="dg-cell dg-corner" role="columnheader" aria-colindex="1" tabindex="-1" data-all="1" title="${esc(t('Select every cell in the sheet'))}"></div>${pad}`
-    for (let c = c0; c < c1; c++) {
+    let out = `<div class="dg-cell dg-corner" role="columnheader" aria-colindex="1" tabindex="-1" data-all="1" title="${esc(t('Select every cell in the sheet'))}"></div>${fc ? '' : pad}`
+    for (let c = fc ? 0 : c0; c < c1; c++) {
+      if (c === fc && fc) { out += pad; c = c0 }
+      if (c >= c1) break
       if (lefts[c + 1] === lefts[c]) continue // a collapsed column
+      const pin = c < fc ? { cls: ` dg-frozen${c === fc - 1 ? ' dg-freeze-edge' : ''}`, st: `;position:sticky;left:${lefts[c]}px` } : NO_PIN
       const on = this.colLit(c) ? ' dg-h-on' : ''
       // NO `aria-sort`: a spreadsheet's columns are not sortable, and `none`
       // would say they are but are not sorted, which is a different claim.
-      out += `<div class="dg-cell dg-h dg-ch${on}" role="columnheader" aria-colindex="${ariaColIndex(c)}" tabindex="-1" data-ci="${c}" style="width:${lefts[c + 1] - lefts[c]}px">` +
+      out += `<div class="dg-cell dg-h dg-ch${on}${pin.cls}" role="columnheader" aria-colindex="${ariaColIndex(c)}" tabindex="-1" data-ci="${c}" style="width:${lefts[c + 1] - lefts[c]}px${pin.st}">` +
         `<span class="dg-letter" title="${esc(t('Select column'))}">${colToLetters(c)}</span>` +
         `<span class="dg-grip" data-cgrip="${c}" title="${esc(t('Drag to resize the column'))}"></span>` +
         `</div>`
@@ -4286,19 +4335,21 @@ export class Grid {
   }
 
   private canvasOutline(
-    rs: { top: (i: number) => number; height: (i: number) => number },
+    rs: RowSizes,
     lefts: number[], ext: { rows: number; cols: number },
   ): string {
-    const b = this.sel.bounds()
+    // (⌘: each block by itself, and nothing to fill down from)
+    const blocks = this.sel.ranges()
+    return (blocks.length > 1 ? blocks.map(normalize) : [this.sel.bounds()]).map((b) => this.outlineOf(b, blocks.length === 1, rs, lefts, ext)).join('')
+  }
+  private outlineOf(b: Box, handle: boolean, rs: RowSizes, lefts: number[], ext: { rows: number; cols: number }): string {
     if (b.left >= ext.cols || b.top >= ext.rows) return ''
     const right = Math.min(b.right, ext.cols - 1)
     const bottom = Math.min(b.bottom, ext.rows - 1)
-    const left = lefts[b.left]
-    const width = lefts[right + 1] - left
-    const top = rs.top(b.top)
-    const height = rs.top(bottom) + rs.height(bottom) - top
+    const { left, width, top, height } = this.onScreen({ top: b.top, left: b.left, bottom, right }, rs, lefts, ext)
+    if (width <= 0 || height <= 0) return '' // scrolled under the panes that stay
     return `<div class="dg-outline" style="left:${left}px;top:${top}px;width:${width}px;height:${height}px">` +
-      `<span class="dg-handle" title="${esc(t('Drag to fill the selection down or across'))}"></span></div>`
+      (handle ? `<span class="dg-handle" title="${esc(t('Drag to fill the selection down or across'))}"></span>` : '') + '</div>'
   }
 
   private wireCanvas(s: CanvasSheet, rs: { height: (i: number) => number }): void {
@@ -4368,6 +4419,7 @@ export class Grid {
         if (e.button !== 0) return
         if ((e.target as HTMLElement).dataset.cgrip !== undefined) return
         this.headerSelect(ci, e)
+        this.dragHeads(ci, '[data-ci]', this.head, (x) => Number(x.dataset.ci), (i) => this.sel.extendCol(i))
       }
       el.oncontextmenu = (e) => {
         e.preventDefault()
@@ -4387,8 +4439,7 @@ export class Grid {
         // describe — the dataset gutter's rule (see `wire`)
         if (e.button !== 0) return
         if ((e.target as HTMLElement).dataset.rgrip !== undefined) return
-        this.sel.selectRow(row)
-        this.paint(); this.announce(); this.focusGrid()
+        this.rowSelect(row, e)
       }
       el.oncontextmenu = (e) => {
         e.preventDefault()
@@ -5242,8 +5293,7 @@ export class Grid {
         // three-row selection re-selected one row and the menu that opened a
         // moment later described a selection the reader never made.
         if ((e as MouseEvent).button !== 0) return
-        this.sel.selectRow(row)
-        this.paint(); this.announce(); this.focusGrid()
+        this.rowSelect(row, e)
       }
       el.oncontextmenu = (e) => {
         e.preventDefault()
@@ -5434,6 +5484,28 @@ export class Grid {
    * A header mousedown: select the column (plain), extend to it (shift), add
    * it (⌘/Ctrl). Shared by both sheet kinds.
    */
+  /** A press on a row number: that row; with shift the rows up to it, with ⌘ that one too;
+   *  dragged on, the rows it passes. */
+  private rowSelect(row: number, e: MouseEvent): void {
+    if (e.shiftKey) this.sel.extendRow(row)
+    else if ((e.metaKey || e.ctrlKey) && this.canvas) this.sel.addRow(row) // (a dataset's menu is about one block)
+    else this.sel.selectRow(row)
+    e.preventDefault() // (a drag selects rows, not the numbers' text)
+    this.paint(); this.announce(); this.focusGrid()
+    this.dragHeads(row, '[data-rowhead]', this.table, (x) => Number(x.dataset.rowhead), (i) => this.sel.extendRow(i))
+  }
+  private dragHeads(from: number, what: string, within: HTMLElement, at: (e: HTMLElement) => number, to: (i: number) => void): void {
+    let last = from
+    const move = (m: MouseEvent): void => {
+      const el = (document.elementFromPoint(m.clientX, m.clientY) as HTMLElement | null)?.closest<HTMLElement>(what), i = el && within.contains(el) ? at(el) : NaN
+      if (!Number.isFinite(i) || i === last || !m.buttons) return
+      last = i
+      to(i); this.paint(); this.announce()
+    }
+    const up = (): void => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up) }
+    document.addEventListener('mousemove', move)
+    document.addEventListener('mouseup', up)
+  }
   private headerSelect(ci: number, e: MouseEvent): void {
     if (!Number.isFinite(ci)) return
     const was = JSON.stringify([this.sel.ranges(), this.sel.cursor])

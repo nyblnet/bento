@@ -872,6 +872,25 @@ export class Selection {
     return this
   }
 
+  /** Shift-click, or a drag down, on the row numbers: whole rows from the anchor's to `r`. */
+  extendRow(r: number): this {
+    const { row } = this.clamp(r, 0)
+    this.active = { anchor: { row: this.active.anchor.row, col: 0 }, head: this.clamp(row, this.cols - 1) }
+    this.wholeCols = false
+    if (!contains(this.active, this.cursor.row, this.cursor.col)) this.cursor = { row: this.active.anchor.row, col: this.clamp(0, this.cursor.col).col }
+    this.run = null
+    return this
+  }
+
+  /** ⌘-click a row number: that whole row joins the selection. */
+  addRow(r: number): this {
+    const { row } = this.clamp(r, 0)
+    this.addRange({ anchor: { row, col: 0 }, head: { row, col: this.cols - 1 } })
+    this.wholeCols = false
+    this.cursor = this.clamp(row, this.cursor.col)
+    return this
+  }
+
   /**
    * ⌘-click a second block.
    *

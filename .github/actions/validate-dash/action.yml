@@ -1223,6 +1223,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-lines-exact.ts
 
+    - name: dash — hidden rows, frozen panes, and Excel's value or dash's
+      # Hide, show and undo, SUBTOTAL, paper, .xlsx both ways, and the one step
+      # from the value an Excel file had to dash's formula.
+      shell: bento-step {0}
+      run: node scripts/test-dash-hide.ts
+
     - name: dash — everything that holds an address moves with its cells
       # Each field of the one list, on rows and columns, undone exactly; and no
       # field of a sheet is missing from the list.

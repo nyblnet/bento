@@ -73,3 +73,5 @@
 .dx-peer-av:focus-visible { outline: 2px solid var(--sel-ring); outline-offset: 1px; }
 .dx-peer-more { font-size: 11px; color: var(--muted); padding: 0 2px; }
 @media (max-width: 560px) { .dx-peers { display: none; } }
+/* over a spreadsheet's frozen panes, under its headings (styles.css .dg-fz) */
+.dg-canvas .dx-peer-layer { z-index: 6; }

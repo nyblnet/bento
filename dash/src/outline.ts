@@ -298,6 +298,52 @@ export function planUngroup(sheet: CanvasSheet, axis: Axis, first: number, last:
   return { patch: write(sheet, axis, { levels, hidden, collapsed: st.collapsed }), refusal: null }
 }
 
+/** Hide the rows (columns) of a span, grouped or not: Excel's Hide. Null when it would
+ *  leave none to see, or they are hidden already. */
+export function planHide(sheet: CanvasSheet, axis: Axis, blocks: Array<[number, number]>): Patch | null {
+  const had = outlineOf(sheet, axis).hidden
+  const hide = blocks.map(([a, b]) => span(axis, a, b)).filter(([a, b]) => !(a === 0 && b === LIMIT[axis] - 1) && !had.some(([x, y]) => x <= a && y >= b))
+  return hide.length ? { op: 'hideLines', sheet: sheet.id, axis: axis === 'rows' ? 'row' : 'col', hide } : null
+}
+export function hiddenAt(sheet: CanvasSheet, axis: Axis, first: number, last: number): Array<[number, number]> {
+  const [a, b] = span(axis, first, last)
+  return outlineOf(sheet, axis).hidden.filter(([x, y]) => y >= a - 1 && x <= b + 1).map(([x, y]) => [x, y])
+}
+/** …and show them. A group that is all shown again is open. */
+export function planUnhide(sheet: CanvasSheet, axis: Axis, blocks: Array<[number, number]>): Patch | null {
+  const runs = blocks.flatMap(([a, b]) => hiddenAt(sheet, axis, a, b))
+  return runs.length ? { op: 'hideLines', sheet: sheet.id, axis: axis === 'rows' ? 'row' : 'col', show: runs } : null
+}
+
+/**
+ * Hiding and showing rows is ONE EDIT PER ROW in a live workbook, so that two people who
+ * hide different rows at the same moment both have their way; the field in the file is
+ * the same one. Groups stay one list (the header says why).
+ */
+export interface HideLines { op: 'hideLines'; sheet: string; axis: 'row' | 'col'; hide?: Array<[number, number]>; show?: Array<[number, number]> }
+
+/** Paint `hide` and `show` onto the sheet; returns what takes back exactly what changed. */
+export function applyHide(sheet: CanvasSheet, p: Pick<HideLines, 'axis' | 'hide' | 'show'>): HideLines {
+  const axis: Axis = p.axis === 'row' ? 'rows' : 'cols', field = FIELD[axis]
+  const was = outlineOf(sheet, axis).hidden, back: HideLines = { op: 'hideLines', sheet: sheet.id, axis: p.axis }
+  const good = (l?: Array<[number, number]>): Runs => normalize((l ?? []).filter(([a, b]) => isIdx(a, axis) && isIdx(b, axis) && a <= b).map(([a, b]) => [a, b, 1]))
+  const hide = good(p.hide), show = good(p.show), list: Runs = []
+  const cuts = [...new Set([was, hide, show].flatMap((l) => l.flatMap(([a, b]) => [a, b + 1])))].sort((a, b) => a - b)
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const a = cuts[i], b = cuts[i + 1] - 1, old = runAt(was, a), v = runAt(show, a) ? 0 : runAt(hide, a) || old
+    if (v) list.push([a, b, 1])
+    if (v !== old) (v ? (back.show ??= []) : (back.hide ??= [])).push([a, b])
+  }
+  const now = normalize(list)
+  if (!back.hide && !back.show) return back
+  const raw = (sheet as Record<string, unknown>)[field]
+  const next: Record<string, unknown> = raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {}
+  if (now.length) next.hidden = now.map((r) => [r[0], r[1]]); else delete next.hidden
+  if (Object.keys(next).length) (sheet as Record<string, unknown>)[field] = next
+  else delete (sheet as Record<string, unknown>)[field]
+  return back
+}
+
 /** Collapse one group: hide it, flag its summary. */
 export function planCollapse(sheet: CanvasSheet, axis: Axis, g: Group): Patch | null {
   const st = outlineOf(sheet, axis)

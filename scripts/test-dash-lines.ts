@@ -10,6 +10,7 @@
 // read the cells its author pointed at. The names are the slow, plain model: nothing here
 // asks the engine which line is which.
 
+import { outlineOf } from '../dash/src/outline.ts'
 import { registerHooks } from 'node:module'
 registerHooks({ load: (u: string, c: unknown, n: (u: string, c: unknown) => unknown) => (u.endsWith('.css') ? { format: 'module', source: 'export {}', shortCircuit: true } : n(u, c)) } as never)
 const { Store } = await import('../dash/src/store.ts')
@@ -77,8 +78,10 @@ function run(seed0: number): string | null {
   /** what each has not heard yet, per sender: one sender's edits arrive in order */
   const mail: Any[][][] = people.map(() => people.map(() => []))
   const said: Said[] = [], pointed: Pointed[] = []
+  /** row name → what was said of its being hidden; null: taken back, or a group's edit */
+  const hid = new Map<string, boolean | null>()
   const gone = new Set<string>(), wrote = new Map<string, number>()
-  let n = 0, again = false
+  let n = 0, again = false, whole = false
   const post = (i: number): void => { const ops = people[i].out.splice(0); for (const o of ops) if (!log[i].some((x) => x.a === o.a && x.s === o.s)) log[i].push(o); if (ops.length) people.forEach((_, j) => { if (j !== i) mail[j][i].push(ops) }) }
   const read = (i: number, all = false): void => {
     for (;;) {
@@ -124,16 +127,31 @@ function run(seed0: number): string | null {
       p.store.commit({ op: 'shiftCanvas', sheet: 's', axis, at, count: -k })
     } else if (what < 0.82) { // undo or redo: what it takes away is not looked for
       const before = new Set([...Array(rows).keys()].map((r) => p.rowName(r)).concat([...Array(cols).keys()].map((c) => p.colName(c))))
+      const hidWas = canon(outlineOf(s, 'rows').hidden)
       const vals = new Set(Object.values(s.cells).map((c: Any) => c.v ?? c.f))
       if (R() < 0.7) p.store.undo(); else p.store.redo()
       if (!p.s) p.store.undo() // (deleted again)
       if (!p.s) continue
+      if (canon(outlineOf(p.s, 'rows').hidden) !== hidWas) for (const k of hid.keys()) hid.set(k, null)
       const u = p.used(), now = new Set([...Array(u.rows).keys()].map((r) => p.rowName(r)).concat([...Array(u.cols).keys()].map((c) => p.colName(c))))
       for (const x of before) if (x && !now.has(x)) gone.add(x)
       const after = new Set(Object.values(p.s.cells).map((c: Any) => c.v ?? c.f))
       for (const v of vals) if (!after.has(v)) { gone.add(String(v)); const m = /f\d+/.exec(String(v)); if (m) gone.add(m[0]) }
       // a write brought back over somebody's: either may be there
       for (const v of after) if (!vals.has(v)) { const w = said.find((x) => x.v === v); if (w) wrote.set(`${w.row} ${w.col}`, 9) }
+    } else if (what < 0.85) { // hide or show, now and then as a group, which writes the whole field
+      const r = 1 + I(rows - 1), to = Math.min(rows - 1, r + I(3)), at = Array.from({ length: to - r + 1 }, (_, x) => r + x)
+      if (at.some((x) => !p.rowName(x))) continue
+      const on = R() < 0.6
+      if (R() < 0.12) {
+        p.store.commit({ op: 'setSheetProps', sheet: 's', props: { rowOutline: { levels: [[r, to, 1]], hidden: [[r, to]], collapsed: [to + 1] } } })
+        whole = true
+      } else {
+        const seen = outlineOf(s, 'rows').hidden, is = (x: number): boolean => seen.some(([a, b]) => x >= a && x <= b)
+        p.store.commit({ op: 'hideLines', sheet: 's', axis: 'row', [on ? 'hide' : 'show']: [[r, to]] })
+        for (const x of at) { const k = p.rowName(x); hid.set(k, (!hid.has(k) || hid.get(k) === on) && (is(x) !== on || hid.has(k) || on) ? on : null) }
+        if (R() < 0.2) p.store.commit({ op: 'hideLines', sheet: 's', axis: 'col', hide: [[1 + I(cols - 1), cols]] })
+      }
     } else if (what < 0.88) { // merge, validation, freeze and a size: fields and their addresses
       const r = 1 + I(rows - 2), c = 1 + I(cols - 1)
       p.store.commit(pick([
@@ -180,11 +198,27 @@ function run(seed0: number): string | null {
   for (const p of people.slice(1)) if (show(p) !== show(people[0])) return `copies differ:${apart(show(people[0]), show(p))}`
   const st = (p: Person): string => { const j = p.sync.toJSON(); return canon({ l: p.s.lines, lost: Object.fromEntries(Object.entries(j.lost ?? {}).map(([n, l]: Any) => [n, l.map((x: Any) => canon(x)).sort()])), r: j.regs }) }
   for (const p of people.slice(1)) if (st(p) !== st(people[0])) return `states differ:${apart(st(people[0]), st(p))}`
+  // Every row and column of the file that is there has its name, and what the file had in it, unless
+  // somebody wrote there. (Copies that lost the same text agree with each other.)
+  {
+    const p = people[0], L = p.sync.lines, regs = p.sync.toJSON().regs?.['s\u001fs'] ?? {}
+    for (const [k, c] of Object.entries(file.sheets[0].cells) as Any) {
+      const q = parseRef(k)!, r = L.of('s', 'row').pos(q.row), col = L.of('s', 'col').pos(q.col)
+      if (r < 0 || col < 0 || regs[`g\u001f${k}`]) continue
+      const now = p.s.cells[A(r, col)]
+      if (c.f ? !now?.f : now?.v !== c.v) return `${k} of the file, ${c.v ?? c.f}, is ${JSON.stringify(now ?? null)} at ${A(r, col)}`
+    }
+  }
   // …and everything stands where its author put it
   const p = people[0], cells = p.s.cells, { rows, cols } = p.used()
   const rowAt = new Map<string, number>(), colAt = new Map<string, number>()
   for (let r = 1; r < rows; r++) if (p.rowName(r)) rowAt.set(p.rowName(r), r)
   for (let c = 1; c < cols; c++) if (p.colName(c)) colAt.set(p.colName(c), c)
+  // (a row that everybody who said something about hid is hidden, and the other way about)
+  if (!whole && !again) for (const [k, on] of hid) {
+    const r = rowAt.get(k)
+    if (r !== undefined && on !== null && outlineOf(p.s, 'rows').hidden.some(([a, b]) => r >= a && r <= b) !== on) return `${k} should be ${on ? 'hidden' : 'shown'}`
+  }
   const at = new Map<string, string>()
   for (const [k, c] of Object.entries(cells) as Any) if (c.v !== undefined) at.set(String(c.v), k)
   // (undoing an insert that somebody else has filled takes back the name, not the row)
@@ -315,6 +349,49 @@ console.log('\nfiles')
   put(other, { A5: { v: 'x' }, A6: { v: 'y' } })
   ok(plain.sync.unrelated(plain.store.doc, copy(other.store.doc), copy(other.sync.toJSON())).length === 0 && other.store.doc.sheets[0].lines === undefined, 'and where nobody moved a row nothing is asked, and nothing is in the file')
 }
+console.log('\nhidden rows, each by itself')
+{
+  const [a, b] = pairOf(), hide = (p: Person, x: number, y = x): void => p.store.commit({ op: 'hideLines', sheet: 's', axis: 'row', hide: [[x, y]] })
+  const hidden = (p: Person): string => JSON.stringify(outlineOf(p.s, 'rows').hidden.map(([x, y]) => [x, y]))
+  hide(a, 3); hide(b, 6); swap(a, b)
+  ok(same2(a, b) && hidden(a) === '[[3,3],[6,6]]', `two people hide different rows at once: both are hidden (${hidden(a)})`)
+  a.store.undo(); swap(a, b)
+  ok(same2(a, b) && hidden(b) === '[[6,6]]', `an undo shows again what its author hid, and no other row (${hidden(b)})`)
+  hide(a, 2, 8); lines(b, 'row', 5, 1); put(b, { A6: { v: 'new' } }); swap(a, b)
+  ok(same2(a, b) && f(a, 'A6') === 'new' && !outlineOf(a.s, 'rows').hidden.some(([x, y]) => x <= 5 && y >= 5), `a row put in among rows that somebody else hides is seen (${hidden(a)})`)
+  lines(a, 'row', 4, -1); swap(a, b); a.store.undo(); swap(a, b)
+  ok(same2(a, b) && outlineOf(b.s, 'rows').hidden.some(([x, y]) => x <= 4 && y >= 4), 'a hidden row that is deleted and brought back is hidden')
+  ok('hidden' in a.s.rowOutline && a.s.rowOutline.hidden.every((r: Any) => r.length === 2 && r.every(Number.isInteger)), `and the file says it in the field that earlier builds read (${JSON.stringify(a.s.rowOutline)})`)
+  const c = new Person('cat', copy(book())), j = copy(a.sync.toJSON())
+  c.sync.mergeSnapshot(c.store.doc, copy(a.store.doc), j)
+  hide(c, 0); swap(c, a)
+  ok(hidden(c) === hidden(a) && !!readState(j) && readState({ ...j, hid: { s: { r: { del: [['x', 1, 1, 'a']] } } } }) === null, 'a newcomer has the same rows hidden; a state that is not one is refused')
+  // a hidden row deleted, a group made, and both undone
+  const d = new Person('dan', copy(book())), group = (p: Person, x: number, y: number): void => p.store.commit({ op: 'setSheetProps', sheet: 's', props: { rowOutline: { ...p.s.rowOutline, levels: [[x, y, 1]] } } })
+  hide(d, 4, 6); lines(d, 'row', 5, -1); group(d, 8, 9); const e = new Person('eve', copy(book())); swap(d, e); d.store.undo(); d.store.undo(); swap(d, e)
+  ok(same2(d, e) && hidden(d) === '[[4,6]]', `a hidden row that was deleted comes back hidden, also when somebody made a group in between (${hidden(d)}, ${hidden(e)})`)
+  { // hidden rows that are gone, and a group's undo that says nothing of them
+    const p = new Person('pat', copy(book())), h = (): string => canon(p.s.rowOutline ?? null)
+    delete p.store.doc.sheets[0].rowOutline
+    const all = (levels: Any, hidden?: Any): void => p.store.commit({ op: 'setSheetProps', sheet: 's', props: { rowOutline: { levels, ...(hidden ? { hidden } : {}) } } })
+    all([[0, 2, 1]]); lines(p, 'row', 1, 2); all([[0, 4, 1]], [[0, 4]]); lines(p, 'row', 2, -2)
+    for (let i = 0; i < 4; i++) p.store.undo()
+    p.store.redo(); p.store.redo()
+    ok(h() === '{"levels":[[0,4,1]]}', `everything undone and two steps done again: only what they did (${h()})`)
+  }
+  const many = copy(book()); many.sheets[0].rowOutline = { hidden: Array.from({ length: 10_000 }, (_, i) => [i * 3 + 20, i * 3 + 20]) }
+  const g = new Person('gus', copy(many)), h = new Person('hal', copy(many)), t = performance.now()
+  lines(g, 'row', 15, -1); swap(g, h); lines(g, 'row', 15, -20_000); swap(g, h); g.store.undo(); swap(g, h)
+  ok(same2(g, h) && outlineOf(g.s, 'rows').hidden.length === 10_000 && performance.now() - t < 4000, `10,000 single hidden rows, deleted and brought back: ${(performance.now() - t).toFixed(0)} ms (one delete was 5 s)`)
+  const j1 = new Person('jo', copy(many)), j2 = new Person('kim', copy(many))
+  j1.store.commit({ op: 'hideLines', sheet: 's', axis: 'row', show: Array.from({ length: 10_000 }, (_, i) => [i * 3 + 20, i * 3 + 20]) })
+  const t3 = performance.now()
+  for (let k = 0; k < 2; k++) j2.sync.mergeSnapshot(j2.store.doc, copy(j1.store.doc), copy(j1.sync.toJSON()))
+  ok(!outlineOf(j2.s, 'rows').hidden.length && performance.now() - t3 < 3000, `10,000 rows shown one by one, heard of by a snapshot, twice: ${(performance.now() - t3).toFixed(0)} ms (was 13 s)`)
+  const i = new Person('ivy', copy(book())), t2 = performance.now()
+  i.hear([{ op: 'hid', a: 'e', s: 1, l: 9, sh: 's', ax: 'row', hide: Array.from({ length: 50_000 }, (_, k) => [k * 2, 1]) }, ...Array.from({ length: 3000 }, (_, k) => ({ op: 'hid', a: 'e', s: k + 2, l: 10 + k, sh: 's', ax: 'row', hide: [[k * 2, 1]] }))])
+  ok(outlineOf(i.s, 'rows').hidden.length === 3000 && performance.now() - t2 < 4000, `more rows in one message than dash ever sends are not taken, and 3,000 messages are done at once: ${(performance.now() - t2).toFixed(0)} ms`)
+}
 console.log('\na crash backup with new rows in it')
 {
   const { mintDiff } = await import('../dash/src/sync/restore.ts')
@@ -367,6 +444,17 @@ console.log('\na sheet gets another name')
   j.store.commit({ op: 'setDocProps', props: { names: { ...j.store.doc.names, z: { ref: 'S!A5' } } } })
   i.sync.mergeSnapshot(i.store.doc, copy(j.store.doc), copy(j.sync.toJSON())); swap(i, j)
   ok(same2(i, j) && i.store.doc.names.z.ref === 'Plan!A5', `and a name that comes with a snapshot (${i.store.doc.names.z.ref})`)
+}
+console.log('\nnew rows arrive before a delete that their author knew of')
+{
+  const [a, b, c] = ['ann', 'bob', 'cat'].map((n) => new Person(n, copy(book())))
+  lines(c, 'row', 5, -1); const del = c.out.splice(0); b.hear(del)
+  lines(b, 'row', 5, 2); put(b, { B6: { v: 10 }, B7: { v: 20 } }); const ins = b.out.splice(0)
+  a.hear(ins)
+  const seen = [f(a, 'A6'), f(a, 'B6'), f(a, 'B7'), f(a, 'A8')].join()
+  put(a, { E12: { f: '=SUM(B5:B7)' } }); const sum = a.out.splice(0)
+  a.hear(del); b.hear(sum); c.hear(ins); c.hear(sum)
+  ok(seen === ',10,20,r6' && same2(a, b) && same2(b, c) && f(a, 'E12') === '=SUM(B5:B7)', `they bring it along, and a total over them stays whole (${f(a, 'E12')}, ${f(c, 'E12')})`)
 }
 console.log('\nsomebody who was away catches up by a snapshot')
 for (const many of [1, 6]) for (const order of ['before', 'between', 'after']) {
@@ -421,6 +509,41 @@ console.log('\n…and the sheet was deleted and brought back meanwhile')
     a.store.commit({ op: 'setSheet', id: 's' }); a.hear(del); a.store.undo(); b.hear(a.out.splice(0)); a.hear(undo)
     ok(same2(a, b) && f(a, 'D3') === '=B11*2', `a formula whose row went while its sheet was deleted reads it again when both are back (${f(a, 'D3')})`)
   }
+}
+console.log('\nrows deleted, and the sheet as well')
+{
+  const text = (p: Person): string => Array.from({ length: 11 }, (_, i) => f(p, `A${i + 2}`)).join(), whole = text(new Person('x', copy(book())))
+  for (const ax of ['row', 'col'] as const) {
+    const [a, b] = pairOf()
+    lines(a, ax, 2, -3); a.store.commit({ op: 'setSheet', id: 's' }); a.store.undo(); a.store.undo(); b.hear(a.out.splice(0))
+    ok(same2(a, b) && canon(a.s.cells) === canon(book().sheets[0].cells) && canon(a.s.cols) === '{"C":120}' && canon(a.s.rows) === '{"4":40}', `one person deletes three ${ax === 'row' ? 'rows' : 'columns'}, then the sheet, and undoes both: all is there`)
+  }
+  // two people, every order of steps and deliveries
+  let runs = 0, bad = '', away = 0
+  const go = (plan: string): void => {
+    const [a, b] = pairOf(), ma: Any[][] = [], mb: Any[][] = []
+    let x = 0, y = 0, gone = false, had = true
+    for (const c of plan) {
+      if (c === 'a') { if (!ma.length) { had = !!a.s; lines(a, 'row', 2, -3) } else { gone = had && !a.s; a.store.undo() } ma.push(a.out.splice(0)) }
+      else if (c === 'b') { if (!mb.length) b.store.commit({ op: 'setSheet', id: 's' }); else b.store.undo(); mb.push(b.out.splice(0)) }
+      else if (c === 'x') a.hear(mb[x++]); else b.hear(ma[y++])
+    }
+    while (x < mb.length) a.hear(mb[x++])
+    while (y < ma.length) b.hear(ma[y++])
+    for (let k = 0; k < 2; k++) swap(a, b)
+    runs++
+    if (gone) away++ // (an undo while the sheet itself is away does nothing: the rows stay deleted)
+    if (!same2(a, b) || text(a) !== (gone ? 'r1,r5,r6,r7,r8,r9,r10,r11,,,' : whole)) bad ||= `${plan}: ${text(a)}`
+  }
+  const rec = (s: string, a: number, b: number, x: number, y: number): void => {
+    if (a === 2 && b === 2) { go(s); return }
+    if (a < 2) rec(s + 'a', a + 1, b, x, y)
+    if (b < 2) rec(s + 'b', a, b + 1, x, y)
+    if (x < b) rec(s + 'x', a, b, x + 1, y)
+    if (y < a) rec(s + 'y', a, b, x, y + 1)
+  }
+  rec('', 0, 0, 0, 0)
+  ok(!bad && runs === 154, `one deletes rows and undoes it, another the sheet: no text is lost in ${runs} orders (${away} of them undo while the sheet is away) ${bad}`)
 }
 console.log('\na field that went with its rows')
 {
@@ -546,7 +669,7 @@ console.log('\nstates and messages that are wrong')
   const one = performance.now() - t, big = copy(a.store.doc), t2 = performance.now(), q = new Person('q', big), two = performance.now() - t2, t3 = performance.now()
   q.sync.mergeSnapshot(q.store.doc, copy(a.store.doc), copy(a.sync.toJSON()))
   ok(one < 5000 && two < 5000 && performance.now() - t3 < 5000, `20,000 scattered deletes in one message: ${one.toFixed(0)} ms, ${two.toFixed(0)} ms to open the file (was a minute)`)
-  ok(readLines({ r: { del: [[3, 5, 9, 'a'], [4, 5, 8, 'a']] } }) === null && readState({ ...copy(a.sync.toJSON()), away: { s: [['x']] } }) === null, 'entries that lie over each other, and names that are none, are refused')
+  ok(readLines({ r: { del: [[3, 5, 9, 'a'], [4, 5, 8, 'a']] } }) === null && readState({ ...copy(a.sync.toJSON()), away: { s: [['x']] } }) === null && readState({ ...copy(a.sync.toJSON()), away: { s: [] } }) === null, 'entries that lie over each other, and names that are none, are refused')
   const many = new Person('many', copy(book()))
   put(many, Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`H${i + 20}`, { f: '=SUM(A$1:A$9)' }])))
   const t4 = performance.now()

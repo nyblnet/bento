@@ -8,8 +8,10 @@
 
 import { t } from './i18n.ts'
 
-/** Do `work` under the sign, and take it down once the result has been drawn. */
-export async function working<T>(what: string, work: () => T | Promise<T>): Promise<T> {
+/** Do `work` under the sign, and take it down once the result has been drawn. `long`:
+ *  whether it is worth one; a sign that flashes is worse than none. */
+export async function working<T>(what: string, work: () => T | Promise<T>, long = true): Promise<T> {
+  if (!long) return work()
   const el = document.createElement('div')
   el.className = 'dx-working'
   el.setAttribute('role', 'status')

@@ -56,6 +56,7 @@ import { adoptFileHandle, hasFileHandle, isBodySealed } from '../../kernel/src/s
 import { afterPendingWrites } from './saving.ts'
 import { toast, forkTemplate, applyDocLock } from './saveui.ts'
 import { t } from './i18n.ts'
+import { working } from './working.ts'
 
 // --- routing (pure) ----------------------------------------------------------
 
@@ -246,6 +247,9 @@ async function handleDrop(host: DropHost, ev: DragEvent): Promise<void> {
  *  Import Excel button does. */
 async function openXlsx(host: DropHost, file: File): Promise<void> {
   const buf = await file.arrayBuffer()
+  await working(t('Reading {name}…', { name: file.name }), () => readXlsx(host, file, buf), buf.byteLength > 200_000)
+}
+async function readXlsx(host: DropHost, file: File, buf: ArrayBuffer): Promise<void> {
   // `names: true` is the caller's half of a two-part contract, and the gate
   // TRUSTS it: `liveFormula` lets a formula go live when every bare word it
   // mentions is a name the import carried. Ask for the names and then fail to

@@ -46,6 +46,7 @@ function touches(o: Op): { needs: string[]; does: string[] } {
     case 'rins': return { needs: [shNode(o.sh), ...Object.keys(o.vals ?? {}).map((c) => colNode(o.sh, c))], does: o.rids.map((r) => rowNode(o.sh, r)) }
     case 'rdel': return { needs: [shNode(o.sh)], does: o.rids.map((r) => rowNode(o.sh, r)) }
     case 'lin': return { needs: [shNode(o.sh)], does: [o.id] }
+    case 'hid': return { needs: [shNode(o.sh)], does: [...o.hide ?? [], ...o.show ?? []].map(([id]) => `${o.sh} hid${o.ax}${id}`) }
     case 'lst': return { needs: [shNode(o.sh)], does: o.ids.map(([id]) => `${o.sh} ${o.ax}${id}`) }
     case 'ord': return { needs: [o.n], does: [`${o.n} ord`] }
     default: return { needs: o.n[0] === 'c' ? [shNode(o.n.split('\u001f')[1])] : [], does: [o.n, `${o.n} ord`] }

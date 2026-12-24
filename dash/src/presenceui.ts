@@ -126,7 +126,7 @@ export class PresenceUi {
   private draw(): void {
     const grid = this.host.grid
     const sheet = grid.showingId()
-    const key = `${sheet}|${this.gen}`
+    const key = `${sheet}|${this.gen}|${grid.frozenAt()}`
     if (key === this.drawnKey) return
     this.drawnKey = key
     this.layer.textContent = ''
@@ -136,7 +136,7 @@ export class PresenceUi {
       if (!color) continue
       let rects
       try { rects = grid.presenceRects(p.sel) } catch { rects = null }
-      if (!rects) continue
+      if (!rects || rects.box.width <= 2 || rects.box.height <= 2) continue // (under the frozen panes)
       const box = el('div', 'dx-peer-box')
       box.dataset.actor = p.actor
       box.style.setProperty('--peer', color)
@@ -150,7 +150,7 @@ export class PresenceUi {
       const flag = el('span', 'dx-peer-flag', p.name)
       if (rects.cur.top < 16) flag.classList.add('below')
       cur.append(flag)
-      this.layer.append(box, cur)
+      this.layer.append(box, ...(rects.cur.width > 2 && rects.cur.height > 2 ? [cur] : []))
     }
   }
 

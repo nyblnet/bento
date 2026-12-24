@@ -32,6 +32,7 @@ import { revertThread } from './commentparts.ts'
 import { applyCanvasShift, type CanvasShift } from './gridshift.ts'
 import { t } from './i18n.ts'
 import { applySheetProps } from './rowcol.ts'
+import { applyHide, type HideLines } from './outline.ts'
 // The one definition of "what counts as a number" — import's. A second
 // implementation here is how a value converts on import and refuses on a
 // type change, or the other way round.
@@ -238,6 +239,8 @@ export type Patch =
   | { op: 'setCanvasCells'; sheet: string; cells: Record<string, CanvasCell | null> }
   /** Insert (count > 0) or delete (count < 0) grid rows/columns — gridshift.ts. */
   | ({ op: 'shiftCanvas' } & CanvasShift)
+  /** rows or columns of a spreadsheet hidden and shown, 0-based and inclusive */
+  | ({ op: 'hideLines' } & HideLines)
   /**
    * Column widths and row heights on a SPREADSHEET sheet.
    *
@@ -527,6 +530,11 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       canvas(doc, p.sheet)
       const inverse = applyCanvasShift(doc, p)
       return { inverse, touched: { sheet: p.sheet, structural: true } }
+    }
+
+    case 'hideLines': {
+      const sheet = canvas(doc, p.sheet)
+      return { inverse: applyHide(sheet, p), touched: { sheet: p.sheet } }
     }
 
     case 'setCanvasSizes': {

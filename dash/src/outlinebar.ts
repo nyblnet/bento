@@ -31,6 +31,8 @@ export interface BarGeom {
   headH: number
   gutterW: number
   r0: number; r1: number; c0: number; c1: number
+  /** rows and columns that stay while the rest scrolls */
+  fr?: number; fc?: number
 }
 
 export type BarAct =
@@ -102,9 +104,12 @@ export class OutlineBar {
     const sc = this.scroller
     const kids: HTMLElement[] = []
     // position along the axis, in bar coordinates, and the extent of one index
-    const at = axis === 'rows'
-      ? (i: number): number => g.headH + g.rowTop(i) - sc.scrollTop
-      : (i: number): number => (g.lefts[i] ?? g.lefts[g.lefts.length - 1]) - sc.scrollLeft
+    const still = (axis === 'rows' ? g.fr : g.fc) ?? 0
+    const place0 = axis === 'rows' ? (i: number): number => g.headH + g.rowTop(i) : (i: number): number => g.lefts[i] ?? g.lefts[g.lefts.length - 1]
+    const edge = still ? place0(still) : -Infinity, by = axis === 'rows' ? sc.scrollTop : sc.scrollLeft
+    // (frozen lines keep their place, and the others go under them)
+    const at = (i: number): number => (i < still ? place0(i) : still ? Math.max(edge, place0(i) - by) : place0(i) - by)
+    const under = (i: number): boolean => i >= still && still > 0 && place0(i) - by < edge
     const size = axis === 'rows'
       ? (i: number): number => g.rowH(i)
       : (i: number): number => i + 1 < g.lefts.length ? g.lefts[i + 1] - g.lefts[i] : 0
@@ -132,13 +137,13 @@ export class OutlineBar {
     }
 
     for (const grp of groupsOf(st.levels)) {
-      if (grp.last + 1 < lo - 1 || grp.first > hi) continue
+      if ((grp.last + 1 < lo - 1 && grp.first >= still) || grp.first > hi) continue
       const lane = (grp.level - 1) * LANE
       const closed = isCollapsed(st.hidden, grp)
       if (!closed) {
         // the bracket: a rule beside the group, with a tick at its end
         const a = at(grp.first)
-        const z = at(grp.last) + size(grp.last)
+        const z = Math.max(at(grp.last) + size(grp.last) - (under(grp.last) ? edge - (place0(grp.last) - by) : 0), under(grp.last) && grp.last >= still ? edge : -Infinity)
         if (z > a) {
           const br = document.createElement('div')
           br.className = 'ol-bracket'
@@ -151,6 +156,7 @@ export class OutlineBar {
       // a summary hidden by an OUTER collapse has no button: Excel shows one
       // only for groups whose summary is on screen
       if (len <= 0 && sum < (axis === 'rows' ? g.r1 : g.c1)) continue
+      if (under(sum)) continue
       const b = document.createElement('button')
       b.type = 'button'
       b.className = `ol-btn ol-toggle${closed ? ' ol-closed' : ''}`

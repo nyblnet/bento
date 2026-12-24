@@ -15,7 +15,7 @@
 import { formatRef, formatSpan, mapRefs, parseRef, qualify, REF_ERR, type RefUnit } from '../a1.ts'
 import type { DefinedName, Sheet } from '../model.ts'
 import { CELL_FIELDS, SHEET_FIELDS, fieldOf, mapCell, mapName, mapProp, type Reader, type SheetNames } from '../addresses.ts'
-import { MAX_LINES, isLineId, type Axis, type AxisName, type LineId, type Lines } from './lines.ts'
+import { MAX_LINES, isLineId, lineId, splitId, type Axis, type AxisName, type LineId, type LineRun, type Lines } from './lines.ts'
 
 /** one reference by identity: [sheet ('' = the formula's own), corner, corner, whole] */
 type Corner = [LineId, LineId, number] // row, column, 1 = $row + 2 = $column
@@ -38,7 +38,7 @@ export class Codec {
   constructor(lines: Lines, names: SheetNames) { this.lines = lines; this.names = names }
 
   get plain(): boolean { return this.lines.plain }
-  private axis(sheet: string, a: AxisName): Axis { return this.lines.of(sheet, a) }
+  axis(sheet: string, a: AxisName): Axis { return this.lines.of(sheet, a) }
   private on(u: RefUnit, self: string): string | undefined { return u.sheet === undefined ? self : this.names.id(u.sheet) }
 
   private canon(u: RefUnit, self: string): Canon {
@@ -150,12 +150,14 @@ export class Codec {
       lost: 0, ids: true, still: () => false,
       text: (s, self) => this.encText(s, self),
       span: (sh, a, lo, hi) => (n(lo) && n(hi) ? (lo === 0 && hi === MAX_LINES[a] - 1 ? [lo, hi] : [this.axis(sh, a).at(lo), this.axis(sh, a).at(hi)] as unknown as [number, number]) : [lo, hi]),
+      // a run by its first and last line, both of one source
+      lines: (sh, a, lo, hi) => this.axis(sh, a).runs(lo, hi - lo + 1).map(([id, k]) => { const [src, i] = splitId(id); return [id, lineId(src, i + k - 1)] as unknown as [number, number] }),
       near: (sh, a, i) => (n(i) ? this.axis(sh, a).at(i) as number : i),
       // the last line it takes in; a line of the sheet's own is written as the count it was
       upto: (sh, a, k) => { const id = n(k) ? this.axis(sh, a).at(k - 1) : k; return (typeof id === 'number' ? id + 1 : id) as number },
     }
   }
-  private decoder(): Reader {
+  private decoder(gone?: LineRun[]): Reader {
     const m: Reader = {
       lost: 0, still: () => false,
       text: (s, self) => { const d = this.decText(s, self); m.lost += d.lost.length; return d.text },
@@ -165,6 +167,15 @@ export class Codec {
         if (p >= 0 && q >= 0) return [p, q]
         m.lost++
         return x.span(lo, hi)
+      },
+      lines: (sh, a, lo, hi) => {
+        if (!isLineId(lo) || !isLineId(hi)) return [[lo, hi]]
+        const [s, i] = splitId(lo), [e, j] = splitId(hi)
+        if (s !== e || j < i) return []
+        const out = this.axis(sh, a).places(lo, j - i + 1)
+        // the ones that are not there now: kept line by line, not with the field (crdt.ts `hid`)
+        if (out.reduce((k, [p, q]) => k + q - p + 1, 0) < j - i + 1) gone?.push([lo, j - i + 1])
+        return out
       },
       near: (sh, a, i) => { if (!isLineId(i)) return i; const x = this.axis(sh, a); if (x.pos(i) < 0) m.lost++; return x.near(i) },
       upto: (sh, a, i) => { const id: LineId = typeof i === 'number' ? i - 1 : i; if (!isLineId(id)) return i; const x = this.axis(sh, a); if (x.pos(id) < 0) m.lost++; return x.upto(id) },
@@ -204,9 +215,10 @@ export class Codec {
     return { cell: (out ?? cell) as T, ...(lost ? { lost } : {}) }
   }
   encProp(sheet: string, key: string, v: unknown): unknown { return this.lines.plain ? v : mapProp(sheet, key, v, this.encoder()) }
-  decProp(sheet: string, key: string, v: unknown): { v: unknown; lost: boolean } {
+  /** `gone`: takes the hidden lines that are not all there */
+  decProp(sheet: string, key: string, v: unknown, gone?: LineRun[]): { v: unknown; lost: boolean } {
     if (this.lines.plain) return { v, lost: false }
-    const m = this.decoder(), out = mapProp(sheet, key, v, m)
+    const m = this.decoder(gone), out = mapProp(sheet, key, v, m)
     return { v: out, lost: m.lost > 0 }
   }
   encName(v: unknown): unknown { return !v || typeof v !== 'object' ? v : mapName(v as DefinedName, this.encoder()) }
@@ -228,7 +240,7 @@ export class Codec {
     for (const k of Object.keys(out)) if (SHEET_FIELDS[fieldOf(k)] === 'address') out[k] = kept('prop', k, out[k])
     return out as unknown as T
   }
-  decSheet<T extends Sheet>(s: T): { sheet: T; lost: Array<['cell' | 'over' | 'prop', string, unknown]> } {
+  decSheet<T extends Sheet>(s: T, gone?: (key: string) => LineRun[]): { sheet: T; lost: Array<['cell' | 'over' | 'prop', string, unknown]> } {
     const lost: Array<['cell' | 'over' | 'prop', string, unknown]> = []
     if (this.lines.plain && !Object.values((s as { cells?: Record<string, object> }).cells ?? {}).some((c) => c && CELL_FIELDS.some((f) => (c as Record<string, unknown>)[f]?.toString()[0] === MARK))) return { sheet: s, lost }
     const out = { ...s } as Record<string, unknown>
@@ -250,7 +262,7 @@ export class Codec {
     }
     for (const k of Object.keys(out)) {
       if (SHEET_FIELDS[fieldOf(k)] !== 'address') continue
-      const v = out[k], d = this.decProp(s.id, k, v)
+      const v = out[k], d = this.decProp(s.id, k, v, gone?.(k))
       if (d.v === undefined) delete out[k]; else out[k] = d.v
       if (d.lost) lost.push(['prop', k, v])
     }

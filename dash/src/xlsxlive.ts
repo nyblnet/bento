@@ -263,9 +263,10 @@ export function settle(
   }
   const freeze = (c: LiveCell): void => {
     left.delete(c); froze.push(c)
-    const cells = c.sheet.cells as Record<string, Record<string, unknown>>, { f: _f, xlsxF: _x, xlsxV: _v, xlsxArray: _a, ...rest } = cells[c.key] ?? {}
+    const cells = c.sheet.cells as Record<string, Record<string, unknown>>, { f, xlsxF: _x, xlsxV: _v, xlsxArray: _a, ...rest } = cells[c.key] ?? {}
     // (a dataset keeps the value in its column already)
-    cells[c.key] = { ...rest, ...(c.sheet.kind === 'canvas' ? { ...(c.shown !== undefined ? { v: c.shown } : {}), xlsxV: c.shown ?? null } : {}), xlsxF: `=${c.src}`, ...(c.array ? { xlsxArray: c.array } : {}) }
+    cells[c.key] = { ...rest, ...(c.sheet.kind === 'canvas' ? { ...(c.shown !== undefined ? { v: c.shown } : {}), xlsxV: c.shown ?? null } : {}), xlsxF: `=${c.src}`, ...(c.array ? { xlsxArray: c.array } : {}),
+      ...(instead.has(c) ? { ...(!c.covers && typeof f === 'string' ? { hereF: f } : {}), hereV: isErr(instead.get(c)) ? (instead.get(c) as { code: string }).code : instead.get(c) ?? null } : {}) }
     for (const k of c.covers ?? []) cells[k.key] = k.cell as Record<string, unknown>
   }
   let differ: Array<{ c: LiveCell; v: unknown }> = []

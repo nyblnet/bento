@@ -24131,3 +24131,14 @@ Guarded by `scripts/test-sharing-tabs.ts` and `scripts/test-sharing-tabs-browser
   so a directory entry never collapses onto a file of the same name.
 - **Damage stays a ZipError.** A central record, extra field or ZIP64 offset that points outside the file
   used to throw a bare RangeError from a DataView read; callers that catch `instanceof ZipError` missed it.
+
+## 2026-12-24 — dash: hidden rows, frozen panes, and Excel's kept values
+
+- **Hiding a row is a word on that row** (op `hid`), not a write of the outline. The file keeps the field it had. Groups stay one list.
+- **.xlsx export writes a dataset's hidden columns, hidden**, and says so in the findings. Leaving them out lost data without a word and moved
+  every reference behind them. Whoever must not hand them on deletes them first.
+- **Freeze panes on a spreadsheet use the `frozen` field datasets have.** What does not fit on the screen is not held, so that a file
+  with too much frozen can still be scrolled; the field is not changed.
+- **A cell that keeps Excel's value holds dash's formula and result beside it** (`hereF`, `hereV`, additive). Switching is the
+  reader's step, never dash's: the stored value may be the right one.
+

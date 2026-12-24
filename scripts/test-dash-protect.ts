@@ -187,6 +187,9 @@ const GUARDED: Record<string, [Patch, Patch]> = {
   setCanvasSizes: [
     { op: 'setCanvasSizes', sheet: 'c1', cols: { A: 200 } },
     { op: 'setCanvasSizes', sheet: 'c3', cols: { A: 200 } }],
+  hideLines: [
+    { op: 'hideLines', sheet: 'c1', axis: 'row', hide: [[2, 3]] },
+    { op: 'hideLines', sheet: 'c3', axis: 'row', hide: [[2, 3]] }],
   setSheetProps: [
     { op: 'setSheetProps', sheet: 'c1', props: { condfmt: [] } },
     { op: 'setSheetProps', sheet: 'c3', props: { condfmt: [] } }],

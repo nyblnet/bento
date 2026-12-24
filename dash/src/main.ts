@@ -99,6 +99,7 @@ import { mountHelp } from './help.ts'
 // so can never be imported by a rig — and a context menu whose items nothing
 // asserts is exactly how findings 5 and 8 shipped. See gridmenu.ts's header.
 import { sheetNames, shiftReader } from './addresses.ts'
+import { working } from './working.ts'
 import { popover, installGridMenus, openCanvasMenu, openCellMenu, type MenuHooks } from './gridmenu.ts'
 import { keyToAction, normalize } from './select.ts'
 import {
@@ -498,7 +499,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `<div class="dx-menu-sep"></div>` +
     barBtn('flashfill', ICON.flash, t('Flash Fill'), t('Fill the column from the example typed beside your data (⌘E)')) +
     `<div class="dx-menu-sep"></div>` +
-    barBtn('lines', ICON.table, t('Insert or delete…'), t('Insert or delete rows and columns at the selection')) +
+    barBtn('lines', ICON.table, t('Rows and columns…'), t('Insert, delete, hide or freeze rows and columns at the selection')) +
     barBtn('group', ICON.group, t('Group'), t('Group the selected rows or columns (Alt+Shift+→)')) +
     barBtn('ungroup', ICON.ungroup, t('Ungroup'), t('Ungroup the selected rows or columns (Alt+Shift+←)')) +
     `</div></div>` +
@@ -3461,6 +3462,9 @@ function askForm(opts: {
 }
 
 
+/** a file this large takes more than a moment to read */
+const LONG_XLSX = 200_000
+
 /** Open a .xlsx. Every worksheet arrives as its own dash sheet. */
 async function pickXlsx(store: Store, host: HTMLElement, grid: Grid): Promise<void> {
   const input = document.createElement('input')
@@ -3470,7 +3474,7 @@ async function pickXlsx(store: Store, host: HTMLElement, grid: Grid): Promise<vo
     const f = input.files?.[0]
     if (!f) return
     if (refuseWrite(host, store)) return
-    void f.arrayBuffer().then(async (buf) => {
+    void f.arrayBuffer().then((buf) => working(t('Reading {name}…', { name: f.name }), async () => {
       try {
         // See dropopen.ts for why `names` and `installNames` are one change:
         // the live-formula gate trusts that a name it was told about exists.
@@ -3487,7 +3491,7 @@ async function pickXlsx(store: Store, host: HTMLElement, grid: Grid): Promise<vo
         // A refusal, not a crash: the file on disk is untouched.
         showFindings(host, [{ message: `${t('That .xlsx could not be opened.')} ${e instanceof Error ? e.message : String(e)}` }] as never)
       }
-    })
+    }, buf.byteLength > LONG_XLSX))
   })
   input.click()
 }
@@ -3513,11 +3517,11 @@ async function saveXlsx(
     }])
     return
   }
-  const r = await exportXlsx(liveDoc(store.doc, store.revision), {
+  const r = await working(t('Writing the Excel file…'), () => exportXlsx(liveDoc(store.doc, store.revision), {
     at: new Date(),
     computed: Object.fromEntries(store.doc.sheets.filter((s): s is TableSheet => s.kind === 'table')
       .map((s) => [s.id, shown?.id === s.id ? shown.computed : columnsSeen(store.doc, s)])),
-  })
+  }), store.doc.sheets.reduce((n, s) => n + (s.kind === 'canvas' ? Object.keys(s.cells).length : s.kind === 'table' ? s.columns.length * s.rids.reduce((k, [, c]) => k + c, 0) : 0), 0) > 20_000)
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([r.bytes as BlobPart], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

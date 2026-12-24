@@ -65,7 +65,7 @@ export function canvasShown(cell: CanvasCell | undefined, v: unknown): string {
 /** What is left of a cell's own record once its value or formula is replaced: the note, the
  *  look. Never the formula an .xlsx came with, which would go back out over the new value. */
 export function withoutContent<T extends object = CellOverride>(had: T | undefined): T | null {
-  const { v: _v, f: _f, xlsxF: _x, xlsxArray: _a, xlsxV: _w, ...rest } = (had ?? {}) as Record<string, unknown>
+  const { v: _v, f: _f, xlsxF: _x, xlsxArray: _a, xlsxV: _w, hereV: _h, hereF: _g, ...rest } = (had ?? {}) as Record<string, unknown>
   return Object.keys(rest).length ? rest as T : null
 }
 /** Does a cell's own record say what it holds? */

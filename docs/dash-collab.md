@@ -400,6 +400,10 @@ and says only the rest: 300 rows put in beside a hundred deleted ones are 21 KB,
 
 **Together:**
 
+- *What is in a deleted row* is parked by everybody who deletes it, all of it, and is what comes back.
+  A sheet that is deleted and put in again brings it along (`withGone`): else those rows would come
+  back blank for everybody, and copies that agree on that do not show it. In a shared workbook this
+  text is in the file's sync state, as typed-over text is.
 - *Typing in a row somebody deletes:* the delete stands. The text is parked and comes back when
   the delete is undone; its author is told.
 - *Undoing one's own insert that somebody else has filled:* those lines stay, the rest go, and it is said.
@@ -417,9 +421,11 @@ and says only the rest: 300 rows put in beside a hundred deleted ones are 21 KB,
 keep one list. References to a DATASET's rows by address (`=Sales!D5`) are rewritten by the
 person who inserts and sent as cell writes, as before: a formula typed at that moment by
 somebody else is not. A cell pushed past the last row by somebody else's insert is parked.
-A block that arrives before the delete its author already knew of (the relay keeps the order;
-asking several people for what was missed need not) can end a range just before itself, though
-whoever wrote that range saw it inside. All copies show the same.
+
+**A new row brings the deletes along that its author knew of** (`off`, of the lines it was put
+beside, others' only). Asking several people for what was missed can bring the row before the
+delete; whoever then wrote a total over both would have had it end before the new row, on every
+copy and without a sign.
 
 - *A sheet deleted while somebody works in it:* its lines and names go on being followed
   (`away`), so the formulas that point into it are right when it comes back.
@@ -427,6 +433,11 @@ whoever wrote that range saw it inside. All copies show the same.
   may be on its way to another sheet. What a copy still says by an old name is read by that name
   (`away` holds the earlier ones, latest first). Two sheets given ONE name at the same moment
   both keep it until somebody changes one, and a formula reads the first of them.
+
+**Hidden lines** (`hid`). Hiding is a word on each line, "hidden" or "shown", and the later one
+counts. The file's field is the same one as before (`rowOutline.hidden`), so earlier builds show
+the same. A group's edit still writes the whole field, and a word older than that says nothing
+any more. A row put in among hidden ones is seen.
 
 **Many at once** (`DashSync.relay`). One insert walks the workbook. Six or more in one message,
 merge or scattered delete are made together: everything into identities and out again, in two

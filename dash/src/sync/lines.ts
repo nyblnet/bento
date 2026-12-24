@@ -38,6 +38,8 @@ type Stamp = readonly [number, string]
 /** What is known of lines `from`..`to` of a source, beyond their being there: the last
  *  delete and the last undelete, each by itself. Of the two the later one stands. */
 interface Mark { from: number; to: number; off?: Stamp; on?: Stamp }
+/** a delete: [first line, lines, clock, name] */
+export type Off = [LineId, number, number, string]
 /** a stretch of one source, in the order of the sheet */
 interface Stretch { src: string; from: number; to: number; dead?: Mark; pos: number; block?: Block; i: number }
 
@@ -107,7 +109,7 @@ const firstAfter = (l: ReadonlyArray<[number, number]>, k: number): number => { 
 /** is this line one of these? */
 export const holds = (x: readonly LineRun[], id: LineId): boolean => { const [src, k] = splitId(id), l = bySource(x).get(src), e = l?.[firstAfter(l, k)]; return !!e && e[0] <= k }
 /** the lines that are in both */
-function both(x: readonly LineRun[], y: readonly LineRun[]): readonly LineRun[] {
+export function both(x: readonly LineRun[], y: readonly LineRun[]): readonly LineRun[] {
   if (x === y) return x
   const out: LineRun[] = [], by = bySource(y)
   for (const [a, n] of x) {
@@ -352,6 +354,31 @@ export class Axis {
     return lo <= hi ? [lo, hi] : null
   }
 
+  /** where the lines of one run are now, in the order of the sheet */
+  places(id: LineId, n: number): Array<[number, number]> {
+    const [src, k] = splitId(id), out: Array<[number, number]> = []
+    const add = (lo: number, hi: number): void => { hi = Math.min(hi, this.max - 1); const p = out[out.length - 1]; if (lo > hi) return; if (p && p[1] + 1 === lo) p[1] = hi; else out.push([lo, hi]) }
+    if (this.plain) { if (src === OWN) add(k, k + n - 1); return out }
+    for (const s of this.bySrc().get(src) ?? []) if (!s.dead && s.to >= k && s.from < k + n) add(s.pos + Math.max(k, s.from) - s.from, s.pos + Math.min(k + n - 1, s.to) - s.from)
+    return out
+  }
+
+  /** those of a run that are not there now */
+  gone(id: LineId, n: number): LineRun[] {
+    const [src, k] = splitId(id), out: LineRun[] = []
+    for (const [f, m] of this.dead()) {
+      const [s, i] = splitId(f), from = Math.max(i, k), to = Math.min(i + m, k + n)
+      if (s === src && from < to) out.push([lineId(src, from), to - from])
+    }
+    return out
+  }
+
+  /** What was said of lines and when, for a state that keeps something else than deletes:
+   *  each run with the later word on it. */
+  *words(): Iterable<{ id: LineId; n: number; on: boolean; at: Stamp }> {
+    for (const [src, ms] of this.marks) for (const m of ms) yield { id: lineId(src, m.from), n: m.to - m.from + 1, on: isDead(m), at: (isDead(m) ? m.off : m.on)! }
+  }
+
   /** how many live lines there are up to this one */
   upto(id: LineId): number { return (this.before(id) ?? 0) + (this.pos(id) >= 0 ? 1 : 0) }
 
@@ -483,6 +510,19 @@ export class Axis {
     return lo < ms.length ? ms[lo].from : Infinity
   }
 
+  /** the deletes of these lines by others than `me`, each as it was said: [first line, lines, clock, name] */
+  offBy(runs: readonly LineRun[], me: string): Off[] {
+    const out: Off[] = []
+    for (const [id, n] of runs) {
+      const [src, k] = splitId(id)
+      for (let at = k; at < k + n;) {
+        const m = this.markAt(src, at), to = Math.min(k + n - 1, m ? m.to : Math.min(k + n, this.nextMark(src, at)) - 1)
+        if (m?.off && m.off[1] !== me) out.push([lineId(src, at), to - at + 1, m.off[0], m.off[1]])
+        at = to + 1
+      }
+    }
+    return out
+  }
   /** has anybody ever deleted this line? */
   wasOff(id: LineId): boolean { const [src, k] = splitId(id); return !!this.markAt(src, k)?.off }
   /** every line that is deleted now */
@@ -628,8 +668,9 @@ export function overlap(runs: readonly (readonly unknown[])[]): boolean {
 export const isRuns = (v: unknown): v is LineRun[] => Array.isArray(v) && v.length <= 50_000 && v.every((x) => Array.isArray(x) && isLineId(x[0]) && count(x[1]))
 /** …of which the first may stand for those of a block */
 export const isBeside = (v: unknown): v is LineRun[] => (Array.isArray(v) && Array.isArray(v[0]) && v[0][1] === 0 && typeof v[0][0] === 'string' && isLineId(v[0][0]) ? isRuns(v.slice(1)) : isRuns(v))
-/** What one sheet's file or a peer says of its lines: is it that at all, and does it hang together? */
-export function readLines(v: unknown): { r?: AxisJSON; c?: AxisJSON } | null {
+/** What one sheet's file or a peer says of its lines: is it that at all, and does it hang together?
+ *  `words`: something said of lines (which are hidden), not the lines themselves. */
+export function readLines(v: unknown, words = false): { r?: AxisJSON; c?: AxisJSON } | null {
   if (!obj(v)) return null
   for (const k of ['r', 'c']) {
     const x = v[k]
@@ -642,7 +683,7 @@ export function readLines(v: unknown): { r?: AxisJSON; c?: AxisJSON } | null {
       if (!Array.isArray(b) || !isBlockId(b[0]) || !count(b[1]) || !(b[2] === TOP || isLineId(b[2])) || !clock(b[3]) || (b[4] !== undefined && !isBeside(b[4])) || size.has(b[0])) return null
       size.set(b[0], b[1] as number)
     }
-    const known = (id: LineId, n: number): boolean => { const [s, i] = splitId(id); return s === OWN ? i + n <= OWN_LINES[k === 'r' ? 'row' : 'col'] : i + n <= (size.get(s) ?? 0) }
+    const known = (id: LineId, n: number): boolean => { const [s, i] = splitId(id); return s === OWN || words ? i + n <= OWN_LINES[k === 'r' ? 'row' : 'col'] : i + n <= (size.get(s) ?? 0) }
     // a block hangs on an earlier one, so that they cannot hang on each other in a ring
     const when = new Map(ins.map((b) => [b[0] as string, b[3] as number]))
     for (const b of ins) if (b[2] !== TOP && (!known(b[2] as LineId, 1) || (typeof b[2] === 'string' && when.get(splitId(b[2])[0])! >= (b[3] as number)))) return null
