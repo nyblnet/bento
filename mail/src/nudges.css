@@ -1,0 +1,20 @@
+/* SPDX-License-Identifier: MIT */
+/* Follow-up nudges: the line under a nudged conversation (nudges-ui.ts).
+   The dismiss control is always visible: a control shown only on hover is
+   still there, unseen, under a finger on a touch screen. */
+.mv-nudge {
+  display: flex; align-items: center; gap: 5px; min-width: 0; margin-top: 3px;
+  font-size: 12px; font-weight: 500; color: var(--accent-text);
+}
+.mv-nudge .mv-ico { flex: none; }
+.mv-nudge-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-nudge-x {
+  flex: none; display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0;
+  margin-inline-start: 2px; color: var(--muted); background: transparent; border: 0; border-radius: 5px; cursor: pointer;
+}
+.mv-nudge-x:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.mv-nudge-x:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+/* a finger needs more than 20px; the negative margin keeps the row's height */
+@media (pointer: coarse) { .mv-nudge-x { width: 32px; height: 32px; margin-block: -6px; } }
+.m-pref-check { width: 18px; height: 18px; accent-color: var(--accent); }
+.m-pref-nudges { cursor: pointer; }

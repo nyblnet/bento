@@ -1,0 +1,95 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+/* Presenting (present.ts): the canvas fills the screen with the chrome hidden,
+   and a layer over it takes every input and carries the controls, the veil
+   around the frame, the progress line and the laser. Its own file, so the
+   chrome's stylesheet and its phone block stay as they are. */
+
+body.dp-on .d-bar,
+body.dp-on .d-outline,
+body.dp-on .d-props,
+body.dp-on .d-foot,
+body.dp-on .d-toast,
+body.dp-on .d-note,
+body.dp-on .d-overlay { display: none !important; }
+/* the board without its dot grid, edge to edge */
+body.dp-on .d-canvas {
+  position: fixed; inset: 0; z-index: 900;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+.dp-layer {
+  position: fixed; inset: 0; z-index: 901;
+  outline: none; cursor: default;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.dp-layer.dp-idle, .dp-layer.dp-laser { cursor: none; }
+.dp-layer.dp-laser .dp-controls { cursor: default; }
+
+.dp-veil { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.dp-veil path { fill-opacity: 0.9; }
+
+.dp-curtain { position: absolute; inset: 0; background: #F7F8FA; opacity: 0; pointer-events: none; }
+.dp-curtain.go { animation: dp-curtain 0.42s ease-out; }
+@keyframes dp-curtain { from { opacity: 1; } to { opacity: 0; } }
+
+.dp-ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.dp-dot {
+  position: absolute; left: -40px; top: -40px; width: 14px; height: 14px;
+  box-sizing: border-box; border-radius: 50%;
+  border: 2px solid rgb(255 255 255 / 0.94);
+  background: #ef252f;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5), 0 0 12px rgb(239 37 47 / 0.9);
+  transform: translate(-50%, -50%);
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.25s ease-out;
+}
+.dp-dot.on { opacity: 1; transition-duration: 0.06s; }
+
+.dp-progress {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+  background: rgb(30 42 58 / 0.08); pointer-events: none;
+}
+.dp-bar { height: 100%; width: 0; background: var(--accent, #f7a600); transition: width 0.35s ease; }
+
+.dp-controls {
+  position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex; align-items: center; gap: 2px;
+  max-width: calc(100vw - 24px); box-sizing: border-box;
+  padding: 4px; border-radius: 999px;
+  background: rgb(22 27 34 / 0.82); color: #fff;
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.28), 0 1px 3px rgb(0 0 0 / 0.25);
+  font: 13px/1.2 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+.dp-idle .dp-controls { opacity: 0; transform: translate(-50%, 8px); pointer-events: none; }
+.dp-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; flex: none;
+  border: 0; border-radius: 999px; padding: 0;
+  background: transparent; color: inherit; cursor: pointer;
+}
+.dp-btn:hover { background: rgb(255 255 255 / 0.14); }
+.dp-btn:focus-visible { outline: 2px solid #7aa5f5; outline-offset: -2px; }
+.dp-btn.on { background: #ef252f; }
+.dp-where { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 0 8px; }
+.dp-count { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+.dp-name { color: rgb(255 255 255 / 0.72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 28vw; }
+.dp-sep { width: 1px; height: 22px; background: rgb(255 255 255 / 0.2); margin: 0 4px; flex: none; }
+.dp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* the bar's Present button; a phone has it in More (the same 700 px as styles.css) */
+@media (max-width: 700px) { .dp-present { display: none !important; } }
+
+@media (max-width: 520px) {
+  .dp-name { display: none; }
+  .dp-where { padding: 0 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dp-controls, .dp-bar, .dp-dot { transition: none; }
+  .dp-curtain.go { animation: none; }
+}

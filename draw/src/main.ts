@@ -12,6 +12,7 @@
 import './styles.css'
 import '../../kernel/src/ui/menu.css'
 import '../../kernel/src/ui/dialog.css'
+import '../../kernel/src/ui/panel.css'
 import { configureApp } from '../../kernel/src/app.ts'
 import {
   capturePristine, readEmbeddedDoc, saveFile, serializeAuto, currentFileName, canWriteInPlace, parseEnvelope,
@@ -28,14 +29,45 @@ import {
   FORMAT, addPage, describe, isEdge, isShape, itemCount, keepIdentity, parseDoc, removePage, shapeOf, uid,
   type DrawDoc, type Edge, type End, type Item, type RouteKind, type Shape, type Side, type Tip,
 } from './model.ts'
-import { NEW_ROUTER } from './model.ts'
+import { NEW_ROUTER, type Pt } from './model.ts'
 import { KINDS, STICKY_COLORS, kindOf, lookOf, newShape } from './kinds.ts'
+import { fromPhrase } from './keylink.ts'
 import { Store } from './store.ts'
 import { Canvas, type Tool } from './canvas.ts'
+import { FILLS, STROKES, TIPS, createFormat } from './format.ts'
+import { createInkBar } from './inkbar.ts'
+import { isInkTool } from './inktools.ts'
 import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
+import { wireLive } from './live.ts'
+import { createCollab } from './collab.ts'
+import { decorate, readStyle, type NewStyle } from './presets.ts'
+import { presetControls } from './stylebar.ts'
 import { ImportError, readDrawio, type Imported, type Lost } from './io/drawio.ts'
+import { wireCommands } from './menus.ts'
+import { appendKey, createMoreMenu, focusBack, type MoreItem } from './moremenu.ts'
+import { withKey } from './commands.ts'
+import { fileBase, imageExport, type PngOpts } from './exportimage.ts'
+import { looksSvg } from './io/embed.ts'
+import { looksLikeMermaid } from './io/mermaid.ts'
+import { autoLayoutCommand, wireAutoLayout } from './autolayout.ts'
+import type { Dir } from './layout.ts'
+import { wireMindMap, type MindUi } from './mindmap-ui.ts'
+import { insertImages, isPictureFile } from './imagein.ts'
+import { adoptAssets, assetRefs, keysIn, pruneAssets } from './images.ts'
+import { wireTemplates } from './gallery.ts'
+import { wireExcalidraw } from './excalidraw-ui.ts'
+import { PRESENT_ICON, Presenter } from './present.ts'
+import { createFind } from './findbar.ts'
+import { MAP_ICON, createMinimap, type Minimap } from './minimap.ts'
+import { CommentsUI } from './commentsui.ts'
+import { threadsOf } from './comments.ts'
+import { writeDrawio } from './io/drawio-out.ts'
+import { readVsdx, VsdxError, type VsdxImported, type VsdxLost } from './io/vsdx.ts'
+import { mountLibrary } from './libpanel.ts'
+import { mountWorkshop } from './workshopui.ts'
+import { kindIcon } from './swap.ts'
 
 // Tell the kernel who this app is: must precede any kernel module use (the
 // save-picker label, the update manifest this shell will accept).
@@ -92,7 +124,20 @@ const ICON = {
   save: icon('<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>'),
   tools: icon('<path d="M4 20l1.2-4.2L16.5 4.5l3 3L8.2 18.8z"/><path d="M14 7l3 3"/>'),
   style: icon('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
-  mark: '<svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="7" fill="currentColor"/><path d="M10 21h5v-10h7" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10" cy="21" r="2.4" fill="#fff"/><circle cx="22" cy="11" r="2.4" fill="#fff"/></svg>',
+  // the suite's mark (slides' square and colours), holding a small diagram
+  mark: '<svg class="d-logo-mark" viewBox="0 0 32 32" width="20" height="20" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#16273E"/><path d="M11 10.5h5.5v11H21" fill="none" stroke="#5E7699" stroke-width="2.4" stroke-linejoin="round"/><rect x="4.5" y="6" width="11" height="9" rx="2.5" fill="#FF9E8A"/><circle cx="22" cy="21.5" r="5.5" fill="#F0EBE0"/></svg>',
+  turn: icon('<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>'),
+  waypoint: icon('<path d="M4 18h6V6h10"/><circle cx="10" cy="12" r="2.4" fill="currentColor"/>'),
+  alignL: icon('<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>'),
+  alignC: icon('<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>'),
+  alignR: icon('<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>'),
+  pen: icon('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'),
+  highlighter: icon('<path d="M9 11l-5 5v3h5l5-5"/><path d="M9 11l7-7 4 4-7 7z"/><path d="M3 22h9"/>'),
+  eraser: icon('<path d="M7 21l-4-4a2 2 0 0 1 0-3L13 4a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-9 9z"/><path d="M8 9l7 7M7 21h14"/>'),
+  lasso: icon('<path d="M8 16.6C5 15.8 3 13.6 3 11c0-4 4-7 9-7s9 3 9 7-4 7-9 7c-.9 0-1.8-.1-2.6-.3"/><circle cx="7" cy="17.5" r="1.8"/><path d="M6.4 19.2C6 20.4 5 21.4 4 22"/>'),
+  image: icon('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5L5 20"/>'),
+  comment: icon('<path d="M4 5h16v11H10l-4 4v-4H4z"/><path d="M12 8v5M9.5 10.5h5"/>'),
+  comments: icon('<path d="M4 5h16v11H10l-4 4v-4H4z"/><path d="M8 9h8M8 12h5"/>'),
 }
 
 /** What the chrome that is built ONCE says: run when it is built, and again
@@ -219,27 +264,78 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let given: { x: number; y: number; z: number } | null = null
   let giving = false
 
+  let presenter: Presenter | undefined
   let toolButtons: Array<[HTMLButtonElement, (tool: Tool) => boolean]> = []
+  let mind: MindUi | null = null
+  let toolHook = (_tool: Tool): void => {}
+  let comments: CommentsUI | null = null
+  let paintInk = (): void => {}
+  let minimap: Minimap | null = null // made with the stage's chrome, below
+  // the style this viewer's new shapes get (stylebar.ts); kept by this browser for every drawing
+  const STYLE_KEY = 'bento-draw-new-style'
+  let mine: NewStyle = readStyle(lsJson(STYLE_KEY, {}))
+  let repaintStyle = (): void => {}
   const canvas = new Canvas(store, stage, {
-    onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)) },
+    onLabel: (id) => mind?.onLabel(id),
+    onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)); paintInk(); repaintStyle(); comments?.toolChanged(); toolHook(tool) },
     onCamera: (cam) => {
+      comments?.onCamera()
       pct.textContent = `${Math.round(cam.z * 100)}%`
+      mind?.sync()
+      // a talk's camera is not where the reader was
+      if (presenter?.active) return
+      minimap?.camera()
       if (giving || (given && cam.x === given.x && cam.y === given.y && cam.z === given.z)) return
       given = null
       cams[store.pageId] = { x: cam.x, y: cam.y, z: cam.z }
       saveView()
     },
+    onKey: (e) => commands.canvasKey(e),
   })
   if (saved.snap === false) canvas.snap = false
+  canvas.decorate = (it) => decorate(it, mine)
   canvas.small = phone.matches
-  phone.addEventListener('change', () => { canvas.small = phone.matches })
+  phone.addEventListener('change', () => { canvas.small = phone.matches; paintProps() })
   // a still of the first page in every save; the kernel keeps it out of an
   // encrypted one
   registerPreview((d) => buildDrawPreview(d as unknown as DrawDoc, canvas.measure))
+  // the pen's, highlighter's, eraser's and lasso's bar, over the canvas
+  const inkBar = createInkBar({
+    canvas, icons: { pen: ICON.pen, highlighter: ICON.highlighter, eraser: ICON.eraser, lasso: ICON.lasso },
+    readOnly: () => store.readOnly, load: (k) => lsJson(k, {}), keep: (k, v) => lsSetJson(k, v),
+  })
+  paintInk = inkBar.paint
+  say(() => inkBar.paint())
+  stage.append(inkBar.root)
+
+  // the Format panel, at the end edge as slides has its own
+  const format = createFormat({
+    store, canvas,
+    icons: { front: ICON.front, back: ICON.back, copy: ICON.copy, trash: ICON.trash, bold: ICON.bold, turn: ICON.turn, waypoint: ICON.waypoint, alignL: ICON.alignL, alignC: ICON.alignC, alignR: ICON.alignR },
+    storageKey: 'bento-draw-panels-format',
+    snapChanged: () => saveView(),
+    renamePage: (v) => { const p = store.page; store.changeDoc(() => { p.name = v }) },
+    // the size and fill-style presets (stylebar.ts): for the selection, or
+    // with a drawing tool in hand, for the shapes about to be drawn
+    presets: (items) => (store.readOnly || (!items.length && canvas.tool.t !== 'place' && canvas.tool.t !== 'edge') ? null : presetControls(items, mine, {
+      restyle: (fn, only) => { if (items.length) store.change(() => { for (const it of items) if (only(it)) fn(it) }) },
+      remember: (c) => { mine = { ...mine, ...c }; lsSetJson(STYLE_KEY, mine); if (!items.length) paintProps() },
+    })),
+  })
+  say(() => { format.panel.root.setAttribute('aria-label', t('Format')); format.panel.resizer.title = t('Drag to resize; double-click to reset') })
+  main.append(format.panel.root)
 
   // ── the bar
-  const mark = el('span', 'd-mark')
+  // the wordmark, as slides has it; it opens About
+  const mark = el('button', 'd-logo')
+  mark.type = 'button'
   mark.innerHTML = ICON.mark
+  const word = el('b')
+  const slash = el('span', 'd-slash', '/')
+  word.append('bento', slash, 'draw')
+  mark.append(word)
+  say(() => { mark.title = t('About bento/draw'); mark.setAttribute('aria-label', t('About bento/draw')) })
+  mark.addEventListener('click', () => aboutDialog())
   const title = el('input', 'd-title')
   title.value = doc.title
   title.dir = 'auto'
@@ -251,19 +347,34 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   })
   title.addEventListener('keydown', (e) => { if (e.key === 'Enter') title.blur() })
 
-  const tool = (ico: string, tip: () => string, tl: Tool, on: (x: Tool) => boolean): HTMLButtonElement => {
+  const tool = (ico: string, tip: () => string, tl: Tool, on: (x: Tool) => boolean, key: string): HTMLButtonElement => {
     const b = button(ico, tip, () => { canvas.setTool(tl); canvas.root.focus() })
+    // its key, as a small corner letter (slides' tool letters); the tip says it too
+    const k = el('span', 'd-key', key)
+    k.setAttribute('aria-hidden', 'true')
+    b.append(k)
     toolButtons.push([b, on])
     return b
   }
   const placing = (kind: string) => (x: Tool): boolean => x.t === 'place' && x.kind === kind
-  const bSelect = tool(ICON.select, () => t('Select (V)'), { t: 'select' }, (x) => x.t === 'select')
-  const bPan = tool(ICON.pan, () => t('Pan (H, or hold Space)'), { t: 'pan' }, (x) => x.t === 'pan')
-  const bSticky = tool(ICON.sticky, () => t('Sticky note (N)'), { t: 'place', kind: 'sticky' }, placing('sticky'))
-  const bText = tool(ICON.text, () => t('Text (T)'), { t: 'place', kind: 'text' }, placing('text'))
-  const bFrame = tool(ICON.frame, () => t('Frame (F)'), { t: 'place', kind: 'frame' }, placing('frame'))
-  const bEdge = tool(ICON.edge, () => t('Connector (C)'), { t: 'edge' }, (x) => x.t === 'edge')
+  const bSelect = tool(ICON.select, () => t('Select (V)'), { t: 'select' }, (x) => x.t === 'select', 'V')
+  const bPan = tool(ICON.pan, () => t('Pan (H, or hold Space)'), { t: 'pan' }, (x) => x.t === 'pan', 'H')
+  const bSticky = tool(ICON.sticky, () => t('Sticky note (N)'), { t: 'place', kind: 'sticky' }, placing('sticky'), 'N')
+  const bText = tool(ICON.text, () => t('Text (T)'), { t: 'place', kind: 'text' }, placing('text'), 'T')
+  const bFrame = tool(ICON.frame, () => t('Frame (F)'), { t: 'place', kind: 'frame' }, placing('frame'), 'F')
+  const bEdge = tool(ICON.edge, () => t('Connector (C)'), { t: 'edge' }, (x) => x.t === 'edge', 'C')
+  // draws with the brush last used; the bar it opens has the other three
+  const bDraw = button(ICON.pen, () => t('Draw (P)'), () => { canvas.setTool({ t: 'ink', brush: inkBar.brush() }); canvas.root.focus() })
+  { const k = el('span', 'd-key', 'P'); k.setAttribute('aria-hidden', 'true'); bDraw.append(k) }
+  toolButtons.push([bDraw, isInkTool])
   bSelect.classList.add('on')
+  // review comments (commentsui.ts): the tool, and the panel of every thread
+  const bComment = button(ICON.comment, () => t('Comment (Alt+Shift+C)'), () => {
+    if (comments?.placing) { comments.setPlacing(false); canvas.root.focus() } else comments?.tool()
+  })
+  const bComments = button(ICON.comments, () => t('Comments'), () => comments?.togglePanel(), () => t('Comments'))
+  bComments.setAttribute('aria-pressed', 'false')
+  bComments.classList.add('d-comments-btn')
 
   const SETS: Array<[NonNullable<(typeof KINDS)[string]['set']>, string]> = [
     ['basic', msg('Basic')], ['flow', msg('Flowchart')], ['uml', msg('UML')], ['net', msg('Network and cloud')],
@@ -293,15 +404,15 @@ function mount(doc: DrawDoc, repaired: string[]): void {
             if (k.set !== set) continue
             const words = plain([t(k.name), k.name, t(title), title].join(' '))
             if (!want.every((w) => words.includes(w))) continue
-            const at = k.pic?.(k.w, k.h) ?? { x: 0, y: 0, w: k.w, h: k.h }
-            const z = 20 / Math.max(at.w, at.h)
-            const pad = 2 / z
-            const ico = `<svg viewBox="${at.x - pad} ${at.y - pad} ${at.w + pad * 2} ${at.h + pad * 2}" width="${Math.round(at.w * z) + 4}" height="${Math.round(at.h * z) + 4}" aria-hidden="true"><path d="${k.path(k.w, k.h)}" fill="none" stroke="currentColor" stroke-width="${1.6 / z}" stroke-linejoin="round"/></svg>`
-            g.append(shapesMenu.item(t(k.name), () => { canvas.setTool({ t: 'place', kind }); canvas.root.focus() }, { icon: ico }))
+            g.append(shapesMenu.item(t(k.name), () => { canvas.setTool({ t: 'place', kind }); canvas.root.focus() }, { icon: kindIcon(kind) }))
           }
           if (g.childElementCount) list.append(el('div', 'd-caption', t(title)), g)
         }
         none.textContent = list.childElementCount ? '' : t('No shape matches.')
+        // the picture row stays out of a search that is not for it
+        const forPic = want.every((w) => plain([t('Image'), 'image picture photo screenshot'].join(' ')).includes(w))
+        if (forPic) menu.append(pic)
+        else pic.remove()
       }
       find.addEventListener('input', paint)
       find.addEventListener('keydown', (e) => {
@@ -309,6 +420,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
         // these move the caret here, and the menu must not take them
         if (e.key === 'Home' || e.key === 'End') e.stopPropagation()
       })
+      // a picture comes from a file: its row sits under the shapes
+      const pic = shapesMenu.item(t('Image…'), () => pickImages(), { icon: ICON.image })
+      pic.classList.add('d-pic')
       menu.append(find, list, none)
       paint()
       // a touch screen would answer with its keyboard, over the shapes
@@ -344,17 +458,21 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       row(ICON.text, t('Text (T)'), { t: 'place', kind: 'text' }, placing('text'))
       row(ICON.frame, t('Frame (F)'), { t: 'place', kind: 'frame' }, placing('frame'))
       row(ICON.edge, t('Connector (C)'), { t: 'edge' }, (x) => x.t === 'edge')
+      row(ICON.pen, t('Pen (P)'), { t: 'ink', brush: 'pen' }, (x) => x.t === 'ink' && x.brush === 'pen')
+      row(ICON.highlighter, t('Highlighter (M)'), { t: 'ink', brush: 'highlighter' }, (x) => x.t === 'ink' && x.brush === 'highlighter')
+      row(ICON.eraser, t('Eraser (X)'), { t: 'erase' }, (x) => x.t === 'erase')
+      row(ICON.lasso, t('Lasso select (Shift+V)'), { t: 'lasso' }, (x) => x.t === 'lasso')
       toolsMenu.separator()
-      toolsMenu.item(t('Redo (⇧⌘Z)'), () => { store.redo(); canvas.root.focus() }, { icon: ICON.redo, off: !store.canRedo })
+      appendKey(toolsMenu.item(t('Redo'), () => { store.redo(); canvas.root.focus() }, { icon: ICON.redo, off: !store.canRedo }), 'Mod+Shift+Z')
       toolsMenu.item(t('Outline: the page as a list'), () => { bOutline.click(); toolsMenu.trigger.focus() }, { icon: ICON.outline, selected: !outline.hidden })
     },
   })
   toolsMenu.trigger.innerHTML = ICON.tools
   say(() => menuTip(toolsMenu.trigger, t('Tools')))
-  toolButtons.push([toolsMenu.trigger, (x) => x.t === 'pan' || x.t === 'edge' || (x.t === 'place' && ['sticky', 'text', 'frame'].includes(x.kind))])
+  toolButtons.push([toolsMenu.trigger, (x) => x.t === 'pan' || x.t === 'edge' || isInkTool(x) || (x.t === 'place' && ['sticky', 'text', 'frame'].includes(x.kind))])
 
-  const bUndo = button(ICON.undo, () => t('Undo (⌘Z)'), () => { store.undo(); canvas.root.focus() })
-  const bRedo = button(ICON.redo, () => t('Redo (⇧⌘Z)'), () => { store.redo(); canvas.root.focus() })
+  const bUndo = button(ICON.undo, () => withKey(t('Undo'), 'Mod+Z'), () => { store.undo(); canvas.root.focus() })
+  const bRedo = button(ICON.redo, () => withKey(t('Redo'), 'Mod+Shift+Z'), () => { store.redo(); canvas.root.focus() })
   const bOutline = button(ICON.outline, () => t('Outline: the page as a list'), () => {
     outline.hidden = !outline.hidden
     bOutline.classList.toggle('on', !outline.hidden)
@@ -372,45 +490,84 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   bSave.type = 'button'
   bSave.addEventListener('click', () => void save())
 
-  const more = createMenu('', t('More'), {
-    alignEnd: true,
-    fill: () => {
-      more.item(t('Save a copy…'), () => void save(true))
-      more.separator()
-      more.item(t('Export page as SVG'), () => exportSvg(false))
-      more.item(t('Export selection as SVG'), () => exportSvg(true), { off: !store.selection.size })
-      more.item(t('Copy the page as text'), () => void copy(describe(store.doc), t('Copied as text')))
-      more.separator()
-      more.item(t('Copy document JSON'), () => void copy(JSON.stringify(store.doc, null, 1), t('Copied document JSON')))
-      more.item(t('Replace from JSON…'), replaceDialog, { off: store.readOnly })
-      more.item(t('Import from draw.io…'), pickDrawio, { off: store.readOnly, hint: t('Adds its pages to this drawing') })
-      more.separator()
-      // only for a drawing that still has older rules: it keeps them until asked
-      if (store.doc.router < NEW_ROUTER) more.item(t('Re-route the connectors…'), rerouteDialog, { off: store.readOnly })
-      more.item(canvas.snap ? t('Snap to grid: on') : t('Snap to grid: off'), () => { canvas.snap = !canvas.snap; saveView() })
-      more.item(isEncryptionActive() ? t('Change or remove password…') : t('Protect with a password…'), passwordDialog, { off: store.readOnly })
-      const names: Record<ThemeChoice, string> = { auto: t('Theme: auto'), light: t('Theme: light'), dark: t('Theme: dark') }
-      more.item(names[themeChoice()], () => {
-        const order: ThemeChoice[] = ['auto', 'light', 'dark']
-        setTheme(order[(order.indexOf(themeChoice()) + 1) % order.length])
-      })
-      more.separator()
-      more.item(t('About bento/draw'), aboutDialog)
+  presenter = new Presenter(store, canvas)
+  const present = (at: number | 'here' | 'page' = 'page'): boolean => {
+    const ok = presenter!.start(at)
+    if (!ok) toast(t('Nothing to present yet: draw something first.'))
+    return ok
+  }
+  const bPresent = button(PRESENT_ICON, () => t('Present (F5)'), () => present(), () => t('Present'))
+  // on a phone it is in More: the bar there has no room for another button
+  bPresent.classList.add('dp-present')
+
+  // the More menu, in sections (moremenu.ts): a row says where it belongs
+  const moreMenu = createMoreMenu(canvas.root)
+  const more = moreMenu.menu
+  const ro = (): boolean => store.readOnly
+  for (const r of [
+    { section: 'file', label: () => t('Save a copy…'), key: 'Mod+Shift+S', run: () => void save(true) },
+    { section: 'file', label: () => (isEncryptionActive() ? t('Change or remove password…') : t('Protect with a password…')), run: passwordDialog, off: ro },
+    { section: 'file', label: () => t('Replace from JSON…'), run: replaceDialog, off: ro },
+    { section: 'import', label: () => t('Import from draw.io…'), run: pickDrawio, off: ro, hint: () => t('Adds its pages to this drawing') },
+    { section: 'import', label: () => t('Import from Visio…'), run: pickVsdx, off: ro, hint: () => t('Adds its pages to this drawing') },
+    { section: 'import', label: () => t('Import from Excalidraw…'), run: () => excalidraw.pick(), off: ro, hint: () => t('A drawing adds a page; a library goes on this page') },
+    { section: 'import', label: () => t('Add from a picture…'), run: () => images.pick(), off: ro, hint: () => t('A PNG or SVG exported from bento/draw') },
+    { section: 'insert', label: () => t('Templates…'), run: () => templates.open(), off: ro },
+    { section: 'insert', label: () => t('Image…'), run: () => pickImages(), off: ro, hint: () => t('PNG, JPEG, WebP, GIF or SVG; paste or drop one too') },
+    { section: 'insert', label: () => t('Library'), key: 'Alt+L', run: () => library.toggle() },
+    { section: 'insert', label: () => t('Add the selection to the library…'), key: 'Alt+Shift+L', run: () => library.addSelection(), off: () => !store.selection.size },
+    { section: 'insert', label: () => t('New mind map'), run: () => mind?.newMap(), off: ro, hint: () => t('Tab adds a child topic, Enter a sibling') },
+    { section: 'insert', label: () => t('Add a child topic'), run: () => { const it = [...store.selection][0]; if (it) mind?.addChild(it) }, off: () => !mind?.canAddChild(), hint: () => t('Tab adds a child topic, Enter a sibling') },
+    { section: 'insert', label: () => t('Import Mermaid…'), run: () => layout.mermaidDialog(), off: ro, hint: () => t('Adds a flowchart to this page') },
+    { section: 'export', label: () => t('Export page as SVG'), run: () => exportSvg(false) },
+    { section: 'export', label: () => t('Export selection as SVG'), run: () => exportSvg(true), off: () => !store.selection.size },
+    { section: 'export', label: () => t('Export PNG…'), run: () => images.dialog() },
+    { section: 'export', label: () => t('Export for draw.io'), run: exportDrawio, hint: () => t('Every page, as a .drawio file') },
+    { section: 'export', label: () => t('Copy as PNG'), run: () => void images.copyPng(), hint: () => (store.selection.size ? t('The selection') : t('The whole page')) },
+    { section: 'export', label: () => t('Copy as SVG'), run: () => void images.copySvg(), hint: () => (store.selection.size ? t('The selection') : t('The whole page')) },
+    { section: 'export', label: () => t('Copy the page as text'), run: () => void copy(describe(store.doc), t('Copied as text')) },
+    // content only: a shared drawing's room key and signing key stay in the file
+    { section: 'export', label: () => t('Copy document JSON'), run: () => { const { collab: _keys, ...content } = store.doc; void copy(JSON.stringify(content, null, 1), t('Copied document JSON')) } },
+    { section: 'arrange', label: () => t('Connect from the selection'), key: 'Shift+C', run: () => { canvas.root.focus(); canvas.startLink() }, off: () => store.readOnly || store.selection.size !== 1 },
+    { section: 'arrange', label: () => t('Auto-layout'), key: 'Shift+L', run: () => layoutCmd.run(), off: () => !layoutCmd.when(), hint: () => t('Lays out the selection, or what on this page is not in order') },
+    { section: 'arrange', label: () => t('Auto-layout, top to bottom'), run: () => layout.autoLayout('TB'), off: ro },
+    { section: 'arrange', label: () => t('Auto-layout, left to right'), run: () => layout.autoLayout('LR'), off: ro },
+    // only for a drawing that still has older rules: it keeps them until asked
+    { section: 'arrange', label: () => t('Re-route the connectors…'), run: rerouteDialog, off: ro, show: () => store.doc.router < NEW_ROUTER },
+    { section: 'insert', label: () => t('Add a comment'), key: 'Alt+Shift+C', run: () => comments?.add(), off: ro },
+    { section: 'view', label: () => t('Comments'), run: () => comments?.togglePanel() },
+    // dot voting, the timer, clustering (workshopui.ts writes its own rows)
+    { section: 'arrange', label: () => '', run: () => {}, fill: (m) => workshop.fillMenu(m) },
+    { section: 'view', label: () => t('Present'), key: 'F5', run: () => present() },
+    { section: 'view', label: () => t('Find on the canvas'), key: 'Mod+F', run: () => find.open() },
+    { section: 'view', label: () => t('Minimap'), key: 'Alt+Shift+M', run: () => minimap?.toggle() },
+    { section: 'view', label: () => (canvas.snap ? t('Snap to grid: on') : t('Snap to grid: off')), run: () => { canvas.snap = !canvas.snap; saveView() } },
+    {
+      section: 'view',
+      label: () => ({ auto: t('Theme: auto'), light: t('Theme: light'), dark: t('Theme: dark') } as Record<ThemeChoice, string>)[themeChoice()],
+      run: () => { const order: ThemeChoice[] = ['auto', 'light', 'dark']; setTheme(order[(order.indexOf(themeChoice()) + 1) % order.length]) },
     },
-  })
+    { section: 'help', label: () => t('Command palette'), key: 'Mod+K', run: () => commands.run('palette') },
+    { section: 'help', label: () => t('Keyboard shortcuts'), key: '?', run: () => commands.run('shortcuts') },
+    { section: 'help', label: () => t('About bento/draw'), run: aboutDialog },
+  ] as MoreItem[]) moreMenu.add(r)
   more.trigger.innerHTML = ICON.more
   say(() => menuTip(more.trigger, t('More')))
 
+  // the shape library: a shelf in the file and one in this browser (libpanel.ts)
+  const library = mountLibrary({ store, canvas, stage, toast, phone, say })
+
   if (store.readOnly) {
-    bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, el('span', 'd-grow'), status, more.root)
+    bar.append(mark, title, el('span', 'd-sep'), bSelect, bPan, bOutline, bComments, library.button, el('span', 'd-grow'), status, bPresent, more.root)
+    bComments.classList.add('d-wide')
   } else {
     bar.append(
       mark, title, el('span', 'd-sep'),
-      bSelect, bPan, shapesMenu.root, bSticky, bText, bFrame, bEdge, toolsMenu.root, el('span', 'd-sep'),
-      bUndo, bRedo, el('span', 'd-sep'), bOutline,
-      el('span', 'd-grow'), status, bSave, more.root,
+      bSelect, bPan, shapesMenu.root, bSticky, bText, bFrame, bEdge, bDraw, bComment, toolsMenu.root, el('span', 'd-sep'),
+      bUndo, bRedo, el('span', 'd-sep'), bOutline, bComments, library.button,
+      el('span', 'd-grow'), status, bPresent, bSave, more.root,
     )
-    for (const b of [bSelect, bPan, bSticky, bText, bFrame, bEdge, bRedo, bOutline]) b.classList.add('d-wide')
+    for (const b of [bSelect, bPan, bSticky, bText, bFrame, bEdge, bDraw, bComment, bRedo, bOutline, bComments]) b.classList.add('d-wide')
   }
 
   // ── what floats over the stage
@@ -427,11 +584,11 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   const pagesMenu = createMenu('-', t('Pages'), {
     className: 'd-narrow d-pagesel',
     fill: () => {
-      for (const p of store.doc.pages) pagesMenu.item(p.name, () => store.openPage(p.id), { selected: p.id === store.pageId })
+      for (const p of store.doc.pages) pagesMenu.item(p.name, () => { store.openPage(p.id); focusBack(canvas.root, pagesMenu.menu) }, { selected: p.id === store.pageId })
       if (store.readOnly) return
       pagesMenu.separator()
       pagesMenu.item(t('Rename this page…'), renameDialog)
-      pagesMenu.item(t('Add a page'), newPage)
+      pagesMenu.item(t('Add a page'), () => { newPage(); focusBack(canvas.root, pagesMenu.menu) })
       if (store.doc.pages.length > 1) pagesMenu.item(t('Delete this page'), dropPage)
     },
   })
@@ -448,18 +605,41 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   )
   foot.append(pages, pagesMenu.root, el('span', 'd-grow'), zoom)
   stage.append(props, foot)
+  const templates = wireTemplates(store, canvas, stage)
+  say(templates.relabel)
+
+  // ── finding your way: Find (⌘F on the canvas) and the minimap (Alt+Shift+M)
+  const find = createFind({ store, canvas, stage, say, covers: () => (minimap ? [minimap.root] : []) })
+  const bMap = button(MAP_ICON, () => t('Minimap (Alt+Shift+M)'), () => minimap?.toggle())
+  const mapOn = (on: boolean): void => { bMap.classList.toggle('on', on); bMap.setAttribute('aria-pressed', String(on)) }
+  minimap = createMinimap({ store, canvas, stage, onShow: mapOn })
+  mapOn(minimap.on)
+  zoom.append(bMap)
 
   let toastTimer: ReturnType<typeof setTimeout> | undefined
   const toastEl = el('div', 'd-toast')
   toastEl.setAttribute('role', 'status')
   toastEl.hidden = true
   stage.append(toastEl)
+  const layout = wireAutoLayout({ store, canvas, toast: (m) => toast(m) })
+  const layoutCmd = autoLayoutCommand({ store, layout })
+  mind = wireMindMap({ store, canvas, toast: (m) => toast(m) })
   function toast(msg: string): void {
     toastEl.textContent = msg
     toastEl.hidden = false
     clearTimeout(toastTimer)
     toastTimer = setTimeout(() => { toastEl.hidden = true }, 2600)
   }
+  // pictures of the drawing, and the drawing back out of them
+  const images = imageExport({ store, canvas, toast, copyText: (text, said) => copy(text, said) })
+
+  comments = new CommentsUI({ store, canvas, stage, main, toast })
+  comments.onMode((on) => { bComment.classList.toggle('on', on); bComment.setAttribute('aria-pressed', String(on)) })
+  comments.onPanel((open) => { bComments.classList.toggle('on', open); bComments.setAttribute('aria-pressed', String(open)) })
+  bComment.setAttribute('aria-pressed', 'false')
+  // dot voting, the timer, clustering (workshopui.ts)
+  const workshop = mountWorkshop({ store, canvas, stage, toast, say })
+  toolHook = workshop.onTool
 
   function note(msg: string, actions: Array<[string, () => void]>): void {
     const n = el('div', 'd-note')
@@ -499,8 +679,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     else if (store.readOnly) status.textContent = t('Read-only')
     else status.textContent = store.dirty ? t('Edited') : name ? t('Saved') : ''
     bSave.title = name
-      ? t('Save to {file} (⌘S)', { file: name }) + (canWriteInPlace() ? '' : t(' (downloads a copy)'))
-      : t('Save (⌘S)')
+      ? withKey(t('Save to {file}', { file: name }), 'Mod+S') + (canWriteInPlace() ? '' : t(' (downloads a copy)'))
+      : withKey(t('Save'), 'Mod+S')
     bUndo.disabled = !store.canUndo
     bRedo.disabled = !store.canRedo
     if (document.activeElement !== title) title.value = store.doc.title
@@ -563,16 +743,6 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   }
 
   // ── the selection's properties
-  const FILLS: Array<[string, string]> = [
-    ['none', msg('No fill')], ['#FFFFFF', msg('White')], ['#EEF2F8', msg('Grey')], ['#FFE08A', msg('Yellow')], ['#BFE8B2', msg('Green')],
-    ['#B5D8FF', msg('Blue')], ['#FFC2D9', msg('Pink')], ['#FFCF9E', msg('Orange')], ['#D9C7FF', msg('Purple')],
-  ]
-  const STROKES: Array<[string, string]> = [
-    ['none', msg('No outline')], ['#5B6B82', msg('Slate')], ['#1E2A3A', msg('Ink')], ['#2F6FED', msg('Blue')], ['#1C7A45', msg('Green')],
-    ['#C0392B', msg('Red')], ['#D98200', msg('Orange')],
-  ]
-  const TIPS: Array<[Tip, string]> = [['none', msg('No tip')], ['arrow', msg('Arrow')], ['triangle', msg('Triangle')], ['dot', msg('Dot')], ['diamond', msg('Diamond')], ['bar', msg('Bar')]]
-
   function swatches(caption: string, list: Array<[string, string]>, current: string, ring: boolean, pick: (v: string) => void): HTMLElement {
     const g = el('span', 'd-group')
     g.setAttribute('role', 'group')
@@ -618,7 +788,14 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     const at = document.activeElement
     const had = at && props.contains(at) ? at.getAttribute('aria-label') : null
     props.replaceChildren()
-    props.hidden = !items.length || store.readOnly
+    // with a drawing tool in hand and nothing selected, the presets are for
+    // the new shapes (stylebar.ts)
+    const tool = canvas.tool.t === 'place' || canvas.tool.t === 'edge'
+    // the panel is not shown at phone width (styles.css), so it holds nothing there
+    if (phone.matches) format.panel.content.replaceChildren()
+    else format.paint()
+    // wider than a phone, the Format panel holds all of this, presets included
+    props.hidden = (!items.length && !tool) || store.readOnly || !phone.matches
     if (props.hidden) { styling(false); return }
     // on a phone these wait behind one button, so the drawing stays in view
     const style = el('div', 'd-style')
@@ -627,19 +804,35 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     bStyle.classList.add('d-narrow')
     props.append(bStyle)
     styling(props.classList.contains('open'))
+    const presets = presetControls(items, mine, {
+      restyle: (fn, only) => { if (items.length) store.change(() => { for (const it of items) if (only(it)) fn(it) }) },
+      remember: (c) => { mine = { ...mine, ...c }; lsSetJson(STYLE_KEY, mine); if (!items.length) paintProps() },
+    })
+    if (!items.length) {
+      style.append(presets)
+      props.append(style)
+      if (had) ([...props.querySelectorAll('[aria-label]')].find((n) => n.getAttribute('aria-label') === had) as HTMLElement | undefined)?.focus()
+      return
+    }
     const shapes = items.filter(isShape)
     const edges = items.filter(isEdge)
     const first = items[0]
     const look = lookOf(first)
     const onlyShapes = (it: Item): boolean => isShape(it)
     const onlyEdges = (it: Item): boolean => isEdge(it)
-    if (shapes.length) {
-      const stickies = shapes.every((s) => s.kind === 'sticky')
+    // a picture covers its fill, and its words are a caption it may not have:
+    // offer for it only what shows (its outline, turning, the order); a
+    // stroke is all line: it has no fill to choose either
+    const filled = shapes.filter((s) => s.kind !== 'image' && s.kind !== 'ink')
+    const worded = items.some((it) => it.kind !== 'image' || !!it.text?.trim())
+    if (filled.length) {
+      const stickies = filled.every((s) => s.kind === 'sticky')
       const fills: Array<[string, string]> = stickies ? STICKY_COLORS.map((c) => [c.fill, c.name]) : FILLS
-      style.append(swatches(t('Fill'), fills, lookOf(shapes[0]).fill, false, (v) => canvas.setProps({ fill: v }, onlyShapes)))
+      style.append(swatches(t('Fill'), fills, lookOf(filled[0]).fill, false, (v) => canvas.setProps({ fill: v }, (it) => isShape(it) && it.kind !== 'image' && it.kind !== 'ink')))
     }
-    style.append(swatches(t('Line'), STROKES.filter(([v]) => v !== 'none' || !edges.length), look.stroke, true, (v) => canvas.setProps({ stroke: v, ...(v !== 'none' && look.sw === 0 ? { sw: 1.5 } : {}) })))
+    style.append(swatches(t('Line'), STROKES.filter(([v]) => v !== 'none' || !(edges.length || shapes.some((s) => s.kind === 'ink'))), look.stroke, true, (v) => canvas.setProps({ stroke: v, ...(v !== 'none' && look.sw === 0 ? { sw: 1.5 } : {}) })))
     style.append(select(t('Line style'), [['solid', msg('Solid')], ['dashed', msg('Dashed')], ['dotted', msg('Dotted')]], look.dash, (v) => canvas.setProps({ dash: v === 'solid' ? undefined : v })))
+    style.append(el('span', 'd-sep'), presets)
     if (edges.length) {
       const e = edges[0]
       style.append(el('span', 'd-sep'))
@@ -650,17 +843,19 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       style.append(select<Tip>(t('Start tip'), TIPS, e.start ?? 'none', (v) => canvas.setProps({ start: v === 'none' ? undefined : v }, onlyEdges)))
       style.append(select<Tip>(t('End tip'), TIPS, e.end ?? 'arrow', (v) => canvas.setProps({ end: v === 'arrow' ? undefined : v }, onlyEdges)))
     }
-    style.append(el('span', 'd-sep'))
     const size = look.size
-    style.append(
-      button('A−', t('Smaller text'), () => canvas.setProps({ size: Math.max(8, Math.round(size * 0.87)) })),
-      button('A+', t('Larger text'), () => canvas.setProps({ size: Math.min(160, Math.round(size * 1.15) + (size < 12 ? 1 : 0)) })),
-    )
-    const bBold = button(ICON.bold, t('Bold'), () => canvas.setProps({ bold: look.bold ? undefined : true }))
-    bBold.classList.toggle('on', look.bold)
-    bBold.setAttribute('aria-pressed', String(look.bold))
-    style.append(bBold)
-    if (shapes.length) {
+    if (worded) {
+      style.append(el('span', 'd-sep'))
+      style.append(
+        button('A−', t('Smaller text'), () => canvas.setProps({ size: Math.max(8, Math.round(size * 0.87)) })),
+        button('A+', t('Larger text'), () => canvas.setProps({ size: Math.min(160, Math.round(size * 1.15) + (size < 12 ? 1 : 0)) })),
+      )
+      const bBold = button(ICON.bold, t('Bold'), () => canvas.setProps({ bold: look.bold ? undefined : true }))
+      bBold.classList.toggle('on', look.bold)
+      bBold.setAttribute('aria-pressed', String(look.bold))
+      style.append(bBold)
+    }
+    if (shapes.length && worded) {
       style.append(select(t('Text alignment'), [['left', msg('Left')], ['center', msg('Centre')], ['right', msg('Right')]], lookOf(shapes[0]).align,
         (v) => canvas.setProps({ align: v }, onlyShapes)))
     }
@@ -672,7 +867,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     )
     props.append(
       style,
-      button(ICON.copy, t('Duplicate (⌘D)'), () => canvas.duplicateSelection()),
+      button(ICON.copy, withKey(t('Duplicate'), 'Mod+D'), () => canvas.duplicateSelection()),
       button(ICON.trash, t('Delete'), () => { canvas.deleteSelection(); canvas.root.focus() }),
     )
     if (had) ([...props.querySelectorAll('[aria-label]')].find((n) => n.getAttribute('aria-label') === had) as HTMLElement | undefined)?.focus()
@@ -703,7 +898,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       b.setAttribute('role', 'listitem')
       b.append(document.createTextNode(s.text?.trim().replace(/\s+/g, ' ') || t('(no text)')))
       const to = outs.get(s.id)
-      b.append(el('small', '', t(kindOf(s.kind).name) + (to ? ` · ${t('connects to {list}', { list: to.join(', ') })}` : '')))
+      const from = fromPhrase(page, s)
+      b.append(el('small', '', t(kindOf(s.kind).name) + (to ? ` · ${t('connects to {list}', { list: to.join(', ') })}` : '') + (from ? ` · ${from}` : '')))
       b.addEventListener('click', () => { store.select([s.id]); canvas.reveal(s.id) })
       list.append(b)
     }
@@ -725,8 +921,10 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     paintProps()
     queueOutline()
   })
+  repaintStyle = paintProps
   paintStatus()
   paintPages()
+  paintProps()
 
   /** Switch the interface to another language. The drawing is not touched:
    *  nothing here is an edit, and the choice is kept by this browser. */
@@ -739,6 +937,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     paintPages()
     paintProps()
     paintOutline()
+    comments?.paint()
+    comments?.paintPanel()
   }
 
   if (frozen === 'router') toast(t('This drawing uses newer connector rules than this version knows. It is open read-only.'))
@@ -746,6 +946,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
 
   // ── saving
   async function save(forcePicker = false): Promise<void> {
+    dropUnusedPictures()
+    live.beforeWrite()
     const rev = store.revision
     let result: Awaited<ReturnType<typeof saveFile>>
     try { result = await saveFile(store.doc, forcePicker) } catch (e) {
@@ -772,8 +974,16 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   }
 
   function exportSvg(selectionOnly: boolean): void {
-    const base = (store.doc.title || 'drawing').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').trim().slice(0, 80) || 'drawing'
-    download(canvas.exportSvg(selectionOnly), `${base}.svg`, 'image/svg+xml')
+    download(images.svg(selectionOnly), `${fileBase(store.doc)}.svg`, 'image/svg+xml')
+  }
+
+  /** Every page as one .drawio file, which draw.io opens as it is. */
+  function exportDrawio(): void {
+    // the file name as the picture exports make it (exportimage.ts)
+    download(writeDrawio(store.doc), `${fileBase(store.doc)}.drawio`, 'application/vnd.jgraph.mxfile')
+    // (integration) draw.io's file has no place for these: say so, never silently
+    const n = store.doc.pages.reduce((k, pg) => k + pg.shapes.filter((s) => s.kind === 'ink' || s.kind === 'image').length, 0)
+    if (n) toast(t('{n} freehand strokes and pictures are plain boxes in the draw.io file.', { n: String(n) }))
   }
 
   async function copy(text: string, said: string): Promise<void> {
@@ -829,14 +1039,62 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     dlg.open()
   }
 
+  // ── pictures
+  /** Before a save: the pictures that no item and no undo or redo step names
+   *  are not written. Not an edit, and nothing else moves. */
+  function dropUnusedPictures(): void {
+    if (store.readOnly) return
+    const keep = new Set<string>()
+    store.eachInHistory((json) => keysIn(json, keep))
+    pruneAssets(store.doc, keep)
+  }
+
+  /** Pictures at a page point, or where the canvas places an addition:
+   *  under the pointer, else on a free spot near the middle of the view. */
+  async function addPictures(files: Blob[], at?: { x: number; y: number }): Promise<string[]> {
+    if (store.readOnly || !files.length) return []
+    const got = await insertImages(store, files, at ?? ((w, h) => canvas.placeFor(w, h)), toast, () => canvas.cancelDrag())
+    if (got.ids.length) canvas.root.focus({ preventScroll: true })
+    return got.ids
+  }
+
+  function pickImages(): void {
+    if (store.readOnly) return
+    const input = el('input')
+    input.type = 'file'
+    input.multiple = true
+    input.accept = 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.png,.jpg,.jpeg,.webp,.gif,.svg'
+    input.addEventListener('change', () => { void addPictures([...input.files ?? []]) })
+    input.click()
+  }
+
+  // a file dropped on the canvas: pictures where they fall, a draw.io file imported
+  stage.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer?.types.includes('Files')) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = store.readOnly ? 'none' : 'copy'
+    if (store.readOnly) return
+    canvas.root.classList.add('d-drop')
+  })
+  stage.addEventListener('dragleave', (e) => { if (!stage.contains(e.relatedTarget as Node | null)) canvas.root.classList.remove('d-drop') })
+  stage.addEventListener('drop', (e) => {
+    canvas.root.classList.remove('d-drop')
+    // never the browser's own drop, which would open the file in this tab
+    e.preventDefault()
+    // the same as a drop anywhere else (takeFiles, below), but where it falls
+    takeFiles([...e.dataTransfer?.files ?? []], canvas.toPage(e.clientX, e.clientY))
+  })
+
   // ── import
+  const excalidraw = wireExcalidraw(store, canvas, toast, openingView)
   function pickDrawio(): void {
     const input = el('input')
     input.type = 'file'
     input.accept = '.drawio,.xml,.svg,.png'
     input.addEventListener('change', () => {
       const f = input.files?.[0]
-      if (f) void importDrawio(f)
+      // a picture bento/draw exported comes back as its shapes
+      if (f) void images.carries(f).then((ours) => { void (ours ? images.addPicture(f) : importDrawio(f)) })
     })
     input.click()
   }
@@ -861,20 +1119,57 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     return got
   }
 
-  function lostDialog(got: Imported): void {
+  function lostDialog<L extends { names: string[] }>(
+    got: { pages: unknown[]; items: number; lost: L[] },
+    say: (l: L) => string = lostText as unknown as (l: L) => string,
+    title = t('Import from draw.io'),
+  ): void {
     const body = el('div', 'd-form')
     const list = el('ul', 'd-lost')
     // text nodes: a shape's name is whatever the file called it
-    for (const l of got.lost) list.append(el('li', '', `${lostText(l)}${l.names.length ? `: ${l.names.join(', ')}` : ''}`))
+    for (const l of got.lost) list.append(el('li', '', `${say(l)}${l.names.length ? `: ${l.names.join(', ')}` : ''}`))
     body.append(
       el('p', 'd-hint', t('Imported {pages} page(s), {items} items', { pages: String(got.pages.length), items: String(got.items) })),
       el('p', 'd-caption', t('What could not be brought in as it was')), list,
     )
     const done = el('button', 'd-btn d-primary', t('Done'))
     done.type = 'button'
-    const dlg = createDialog({ title: t('Import from draw.io'), content: body, actions: [done] })
+    // it opens after the file is read, when the menu that asked is long gone:
+    // closing it returns to the canvas, not to nothing
+    const dlg = createDialog({ title, content: body, actions: [done], onClose: () => canvas.root.focus() })
     done.addEventListener('click', () => dlg.close())
     dlg.open()
+  }
+
+  function pickVsdx(): void {
+    const input = el('input')
+    input.type = 'file'
+    input.accept = '.vsdx'
+    input.addEventListener('change', () => {
+      const f = input.files?.[0]
+      if (f) void importVsdx(f)
+    })
+    input.click()
+  }
+
+  /** Add a Visio file's pages to this drawing, as importDrawio does: one undo
+   *  step, nothing already here touched, nothing changed by a refusal. */
+  async function importVsdx(file: Blob): Promise<VsdxImported | null> {
+    if (store.readOnly) return null
+    let got: VsdxImported
+    try {
+      got = await readVsdx(new Uint8Array(await file.arrayBuffer()))
+    } catch (e) {
+      toast(vsdxRefused(e))
+      return null
+    }
+    if (store.readOnly) return null
+    store.changeDoc(() => { store.doc.pages.push(...got.pages) })
+    store.openPage(got.pages[0].id)
+    requestAnimationFrame(openingView)
+    if (got.lost.length) lostDialog(got, vsdxLostText, t('Import from Visio'))
+    else toast(t('Imported {pages} page(s), {items} items', { pages: String(got.pages.length), items: String(got.items) }))
+    return got
   }
 
   function renameDialog(): void {
@@ -1002,7 +1297,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
         else upStatus.textContent = t('Could not check right now.')
       })
     })
-    apply.addEventListener('click', () => { if (found) void applyUpdate(found, store.doc) })
+    apply.addEventListener('click', () => { if (found) { live.beforeWrite(); void applyUpdate(found, store.doc) } })
     body.append(upStatus)
     const dlg = createDialog({ title: t('About bento/draw'), content: body, actions: [check, apply] })
     dlg.open()
@@ -1013,12 +1308,80 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     const a = document.activeElement
     return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || (a as HTMLElement).isContentEditable)
   }
+  // every other key, the right-click menu, the palette and the ? sheet: one
+  // list of commands (commands.ts, menus.ts)
+  const commands = wireCommands({
+    store, canvas, toast,
+    // commands that live with their feature, listed with the rest (keys, palette, sheet)
+    extra: [
+      layoutCmd,
+      // mind maps (mindmap-ui.ts): Tab and Enter on a topic stay that module's
+      // keys (they work inside the label being typed too), so these have none
+      // Present (present.ts): F5 from the open page's first step, Shift+F5
+      // from the frame in view, Mod+Enter where F5 is the hardware's
+      { id: 'present', group: 'view', en: msg('Present'), title: () => t('Present'), keys: ['F5', 'Mod+Enter'], scope: 'app', run: () => { present('page') } },
+      { id: 'present-here', group: 'view', en: msg('Present from the frame in view'), title: () => t('Present from the frame in view'), keys: ['Shift+F5'], scope: 'app', run: () => { present('here') } },
+      // finding your way (findbar.ts, minimap.ts)
+      { id: 'find', group: 'view', en: msg('Find on the canvas'), title: () => t('Find on the canvas'), keys: ['Mod+F'], run: () => find.open() },
+      { id: 'minimap', group: 'view', en: msg('Minimap'), title: () => t('Minimap'), keys: ['Alt+Shift+M'], scope: 'app', run: () => { minimap?.toggle() } },
+      // review comments (commentsui.ts): Alt+Shift+C, as Shift+C connects;
+      // Escape and Enter while placing stay that module's
+      { id: 'comment', group: 'edit', en: msg('Add a comment'), title: () => t('Add a comment'), keys: ['Alt+Shift+C'], when: () => !store.readOnly, run: () => { if (comments?.placing) comments.setPlacing(false); else comments?.add() } },
+      { id: 'comments-panel', group: 'view', en: msg('Comments'), title: () => t('Comments'), run: () => { comments?.togglePanel() } },
+      // what the More menu's Insert and Import sections offer, for the palette too
+      { id: 'image', group: 'file', en: msg('Image…'), title: () => t('Image…'), when: () => !store.readOnly, run: () => pickImages() },
+      { id: 'import-mermaid', group: 'file', en: msg('Import Mermaid…'), title: () => t('Import Mermaid…'), when: () => !store.readOnly, run: () => layout.mermaidDialog() },
+      { id: 'import-excalidraw', group: 'file', en: msg('Import from Excalidraw…'), title: () => t('Import from Excalidraw…'), when: () => !store.readOnly, run: () => excalidraw.pick() },
+      { id: 'import-vsdx', group: 'file', en: msg('Import from Visio…'), title: () => t('Import from Visio…'), when: () => !store.readOnly, run: () => pickVsdx() },
+      // the shape library (libpanel.ts): Alt+L, and Alt+Shift+L to add the selection
+      { id: 'library', group: 'view', en: msg('Library'), title: () => t('Library'), keys: ['Alt+L'], scope: 'app', run: () => library.toggle() },
+      { id: 'library-add', group: 'edit', en: msg('Add the selection to the library…'), title: () => t('Add the selection to the library…'), keys: ['Alt+Shift+L'], scope: 'app', when: () => store.selection.size > 0, run: () => library.addSelection() },
+      // dot voting and the timer (workshopui.ts): Shift+D, Shift+T
+      ...workshop.commands,
+      // Share (collab.ts): the dialog, from the palette as from the bar
+      { id: 'share', group: 'file', en: msg('Share'), title: () => t('Share'), run: () => collab.openDialog() },
+      { id: 'templates', group: 'file', en: msg('Templates…'), title: () => t('Templates…'), when: () => !store.readOnly, run: () => templates.open() },
+      { id: 'mind-new', group: 'edit', en: msg('New mind map'), title: () => t('New mind map'), when: () => !store.readOnly, run: () => { mind?.newMap() } },
+      {
+        id: 'mind-child', group: 'edit', en: msg('Add a child topic'), title: () => t('Add a child topic'),
+        when: () => !store.readOnly && !!mind?.canAddChild(), run: () => { const it = [...store.selection][0]; if (it) mind?.addChild(it) },
+      },
+    ],
+    save: (picker) => void save(picker),
+    exportSvg, exportPng: () => images.dialog(), exportDrawio, importDrawio: pickDrawio, newPage, renamePage: renameDialog,
+    toggleOutline: () => bOutline.click(),
+    outlineOpen: () => !outline.hidden,
+    toggleSnap: () => { canvas.snap = !canvas.snap; saveView() },
+    copy: (cut) => {
+      if (cut && store.readOnly) return
+      const text = canvas.copyText()
+      if (!text) return
+      void navigator.clipboard?.writeText(text).catch(() => { /* the tab keeps its own copy */ })
+      if (cut) canvas.deleteSelection()
+    },
+    paste: (at) => {
+      if (store.readOnly) return
+      // the clipboard may say no (a file:// page, a refused permission): the
+      // tab's own last copy is pasted then
+      const own = (): void => canvas.pasteText(canvas.lastCopied(), at)
+      const read = navigator.clipboard?.readText?.()
+      if (!read) { own(); return }
+      void read.then((text) => (text ? pasteText(text, at) : own()), own)
+    },
+  })
+  // Present's F5 (present.ts) is a command, with Mod+Enter and Shift+F5; this
+  // is only its guard inside a text field, where the list leaves keys alone:
+  // F5 never reloads the drawing away.
   addEventListener('keydown', (e) => {
+    if (e.key === 'F5' && typing()) { e.preventDefault(); present(e.shiftKey ? 'here' : 'page'); return }
+    // Alt+Left/Right and Cmd/Ctrl+Left/Right belong to the canvas (quick-
+    // connect); with no field focused they must not be the browser's Back
     const mod = e.metaKey || e.ctrlKey
-    if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); if (!store.readOnly) void save(e.shiftKey); return }
-    if (typing()) return
-    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) store.redo(); else store.undo(); return }
-    if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); store.redo() }
+    const at = document.activeElement
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && mod !== e.altKey && !e.shiftKey && (!at || at === document.body || at === canvas.root)) e.preventDefault()
+    // Find's ⌘F is a command on the canvas (findbar.ts); in its own bar it
+    // stays Find's, and the browser's own Find stays everywhere else
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f' && find.root.contains(document.activeElement)) { e.preventDefault(); find.open() }
   })
   document.addEventListener('copy', (e) => {
     if (typing()) return
@@ -1038,13 +1401,86 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   document.addEventListener('paste', (e) => {
     if (typing() || store.readOnly) return
     const text = e.clipboardData?.getData('text/plain') ?? ''
+    const ours = text.startsWith('{"__bento":"draw-clip"')
+    // a picture (a screenshot, an image copied from a page) comes before
+    // text, unless the text is our own items
+    const pics = ours ? [] : [...e.clipboardData?.files ?? []].filter(isPictureFile)
+    if (pics.length) { e.preventDefault(); void takePictures(pics); return }
     if (!text) return
     e.preventDefault()
-    canvas.pasteText(text)
+    if (!ours || !text.includes('"assets"')) { pasteText(text); return }
+    // another drawing's pictures come along, each one checked against its key;
+    // a gesture begun while they were checked is put back first
+    let assets: unknown, wanted: Set<string> | undefined
+    try { const clip = JSON.parse(text) as { assets?: unknown; items?: unknown }; assets = clip.assets; wanted = assetRefs(clip.items) } catch { /* pasted as it is */ }
+    const go = (): void => { canvas.cancelDrag(); canvas.pasteText(text) }
+    void adoptAssets(store.doc, assets, wanted).then(go, go)
+  })
+  // shapes copied in Excalidraw arrive as its clipboard JSON (excalidraw-ui.ts);
+  // an SVG of ours comes back as its shapes (exportimage.ts); a Mermaid
+  // flowchart is drawn, not pasted as one note per line (autolayout.ts)
+  const pasteText = (text: string, at?: Pt): void => {
+    if (excalidraw.paste(text)) return
+    if (looksSvg(text)) images.addSvgText(text)
+    else if (looksLikeMermaid(text)) layout.importMermaid(text)
+    else canvas.pasteText(text, at)
+  }
+  /** Pictures pasted or dropped: one bento/draw exported comes back as its
+   *  shapes (exportimage.ts); one with a draw.io diagram in it is imported;
+   *  any other is added as a picture (imagein.ts), where `at` says. */
+  async function takePictures(files: Blob[], at?: { x: number; y: number }): Promise<void> {
+    const plain: Blob[] = []
+    for (const f of files) {
+      if (await images.carries(f)) { await images.addPicture(f); continue }
+      // a draw.io picture names its format near its start
+      if (/mxfile|mxGraphModel/.test(new TextDecoder('latin1').decode(await f.slice(0, 65536).arrayBuffer()))) { await importDrawio(f); continue }
+      plain.push(f)
+    }
+    if (plain.length) await addPictures(plain, at)
+  }
+  /** Files dropped: a draw.io file is imported, pictures are taken as above. */
+  function takeFiles(files: File[], at?: { x: number; y: number }): void {
+    if (store.readOnly || !files.length) return
+    const drawio = files.find((f) => /\.(drawio|xml)$/i.test(f.name))
+    if (drawio) { void importDrawio(drawio); return }
+    // an Excalidraw drawing or library (excalidraw-ui.ts), as its menu row takes it
+    const exc = files.find((f) => /\.excalidraw(lib)?$/i.test(f.name))
+    if (exc) { void excalidraw.importFile(exc, exc.name); return }
+    // a Visio drawing (io/vsdx.ts), as its menu row takes it
+    const vsdx = files.find((f) => /\.vsdx$/i.test(f.name))
+    if (vsdx) { void importVsdx(vsdx); return }
+    const pics = files.filter(isPictureFile)
+    if (!pics.length) { toast(t('That file is not a picture bento/draw can add. PNG, JPEG, WebP, GIF and SVG work.')); return }
+    void takePictures(pics, at)
+  }
+  // A file dropped on the window outside the canvas (the canvas's own drop,
+  // above, puts pictures where they fall). Never let the browser open it in
+  // place of the drawing, which would throw away unsaved work.
+  const dragsFiles = (e: DragEvent): boolean => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files')
+  addEventListener('dragover', (e) => { if (dragsFiles(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = store.readOnly ? 'none' : 'copy' } })
+  addEventListener('drop', (e) => {
+    if (!dragsFiles(e) || e.defaultPrevented) return
+    e.preventDefault()
+    takeFiles([...e.dataTransfer?.files ?? []])
   })
   // Leaving with unsaved work should cost a prompt: a drawing that edits
   // itself has no server-side copy to fall back on.
   addEventListener('beforeunload', (e) => { if (store.dirty) { e.preventDefault(); e.returnValue = '' } })
+
+  // ── somebody else's change (sync/session.ts): the chrome follows the drawing
+  // without calling it this person's edit
+  const live = wireLive(store)
+  // Share, the faces of who is here, and their pointers on the canvas
+  const collab = createCollab({ store, canvas, live, toast })
+  status.before(collab.root)
+  spoken.push(() => collab.repaint())
+  store.on('remote', () => {
+    if (document.activeElement !== title) title.value = store.doc.title
+    paintStatus()
+    paintProps()
+    queueOutline()
+    if (store.lastChange.full || store.lastChange.pages) paintPages()
+  })
 
   wireAutosave(store, (restore, discard) => {
     note(t('Unsaved changes from an earlier session were found in this browser.'), [
@@ -1055,21 +1491,59 @@ function mount(doc: DrawDoc, repaired: string[]): void {
 
   // ── the scripting surface (docs/PLATFORM.md §7)
   const end = (v: string | { el: string; side?: Side }): End => (typeof v === 'string' ? { el: v } : v)
+  // The drawing as a script gets it. A script may write it into a file, so a
+  // drawing nobody shared goes out disarmed here as it does from a save, or
+  // that file would dial the relay when it is opened.
+  const shown = (): DrawDoc => { if (!live.armed) live.beforeWrite(); return store.doc }
   publish({
     format: FORMAT,
-    get doc() { return store.doc },
+    get doc() { return shown() },
     store, canvas,
     save: (picker = false) => save(picker),
-    serialize: () => JSON.stringify(store.doc),
+    serialize: () => JSON.stringify(shown()),
     /** the whole file as a save would write it now (encrypted, if a password is set) */
-    file: () => serializeAuto(store.doc),
+    file: () => { dropUnusedPictures(); live.beforeWrite(); return serializeAuto(store.doc) },
+    /** the live-collaboration session, or null for a copy that may send nothing */
+    get sync() { return live.session },
+    /** the live connection, in one word: 'off', 'connecting', 'live', 'viewer' or 'offline' */
+    live: () => live.state(),
+    /** open the Share dialog */
+    share: () => collab.openDialog(),
     loadDoc,
     /** add a draw.io file's pages: a Blob in, what came and what was lost out (null if refused) */
     importDrawio,
+    /** add a Mermaid flowchart to the open page: what came in, or null if refused */
+    importMermaid: (text: string) => layout.importMermaid(text),
+    /** Auto-layout the selection, or what is not in order on the page ('auto', 'TB', 'BT', 'LR', 'RL'); how many shapes it placed */
+    autoLayout: (dir: Dir | 'auto' = 'auto') => layout.autoLayout(dir),
+    /** Auto-layout as a command a registry can list: id, title, keys, run */
+    autoLayoutCommand: layoutCmd,
+    /** mind maps: a new root in view, or a child / sibling topic of a shape; the new topic's id */
+    mindmap: {
+      newMap: () => mind!.newMap(),
+      addChild: (id: string) => mind!.addChild(id),
+      addSibling: (id: string) => mind!.addSibling(id),
+    },
+    /** add pictures (Blobs) in a row centred on a page point; returns their ids */
+    addPictures,
+    /** add a .excalidraw file's page, or a library's items on this page: a Blob in, what came and what was lost out (null if refused) */
+    importExcalidraw: (file: Blob, name?: string) => excalidraw.importFile(file, name),
+    /** add a Visio .vsdx file's pages: a Blob in, what came and what was lost out (null if refused) */
+    importVsdx,
     /** the drawing as text: each shape and what it connects to */
     describe: () => describe(store.doc),
     /** the current page (or the selection) as a standalone SVG document */
     exportSvg: (selectionOnly = false) => canvas.exportSvg(selectionOnly),
+    /** the page (or the selection) as a PNG with the drawing in it: a Blob, or a data: URL with `as: 'dataURL'` */
+    exportPng: async (opts: PngOpts & { as?: 'blob' | 'dataURL' } = {}): Promise<Blob | string> => {
+      const { blob } = await images.png(opts)
+      if (opts.as !== 'dataURL') return blob
+      return await new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(r.error); r.readAsDataURL(blob) })
+    },
+    /** add what an exported PNG or SVG carries to the open page, as one paste; null if nothing was added */
+    addPicture: (file: Blob) => images.addPicture(file),
+    /** every page as a .drawio document (plain mxGraph XML) */
+    exportDrawio: () => writeDrawio(store.doc),
     /** add a shape centred on a page point; returns its id */
     add: (kind: string, x: number, y: number, text?: string, extra: Record<string, unknown> = {}): string => {
       const s: Shape = { ...newShape(uid('s'), kind, x, y), ...extra }
@@ -1084,12 +1558,46 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       return e.id
     },
     select: (ids: string[]) => store.select(ids),
+    /** every command (commands.ts): its id and words; run one by id, or open the menus */
+    commands: {
+      list: () => commands.list.map((c) => ({ id: c.id, title: c.title(), keys: c.keys ?? [], applies: (c.when?.() ?? true) && (c.enabled?.() ?? true) })),
+      run: (id: string) => commands.run(id),
+      openMenuAt: (x: number, y: number) => !!commands.openMenuAt(x, y),
+    },
+    /** open the templates gallery, or insert one by id ('flowchart', 'retro', …) */
+    templates: { open: templates.open, insert: templates.insert },
+    /** Find on the canvas: open(), search(q), step(back), state(), close() */
+    find,
+    /** the minimap: on, show(on), toggle(), frame() (page to map) */
+    minimap,
+    /** review comments: the threads in their one order, and the UI (pins, popover, panel) */
+    threads: () => threadsOf(store.doc),
+    comments,
+    /** the shape library: add the selection, list, insert, move, rename, remove */
+    library,
     fit: () => canvas.fit(),
+    /** present from step `at` (0-based; 'here' = the frame in view; 'page' = the open page's first step); false if there is nothing to present */
+    present: (at: number | 'here' | 'page' = 0): boolean => presenter!.start(at),
+    /** the talk under way: { step, steps, pageId, frameId, moving, laser }, or null */
+    presenting: () => presenter!.state(),
+    presenter,
     stats: () => canvas.stats(),
+    /** dot votes, the timer and clustering (workshopui.ts) */
+    workshop: workshop.api,
     updates: { version: APP_VERSION },
     // setLocale here also repaints, as the picker in About does
     i18n: { ...i18nApi, setLocale: speak },
   })
+  // the keys work from the first press: the canvas has the focus once the
+  // drawing is open, unless something else (a dialog, a field) already took it
+  if (!document.querySelector('.bkd-overlay')) {
+    // without its ring until a key is pressed: nobody tabbed here, and a blue
+    // frame round the whole drawing is the first thing a reader would see
+    const { root } = canvas
+    root.classList.add('d-quiet')
+    for (const ev of ['keydown', 'blur']) root.addEventListener(ev, () => root.classList.remove('d-quiet'), { once: true })
+    focusBack(root)
+  }
 }
 
 function importRefused(e: unknown): string {
@@ -1119,5 +1627,35 @@ function lostText(l: Lost): string {
     case 'points': return t('{n} line(s) with too many corners, simplified', n)
     case 'unreachable': return t('{n} item(s) that belong to nothing in the file, left out', n)
     case 'swimlane': return t('{n} swimlane(s) made into frames', n)
+  }
+}
+
+function vsdxRefused(e: unknown): string {
+  switch (e instanceof VsdxError ? e.code : 'damaged') {
+    case 'not-vsdx': return t('That is not a Visio .vsdx file.')
+    case 'old-visio': return t('That is a Visio file from before 2013, or a protected one. Save it as .vsdx in Visio first.')
+    case 'too-big': return t('That file is too large to import. Nothing was changed.')
+    case 'empty': return t('There is nothing to import in that file.')
+    default: return t('That Visio file is damaged and could not be read. Nothing was changed.')
+  }
+}
+
+function vsdxLostText(l: VsdxLost): string {
+  const n = { n: String(l.n) }
+  switch (l.code) {
+    case 'shape': return t('{n} shape(s) of a kind this app does not have, drawn as rectangles', n)
+    case 'picture': return t('{n} picture(s) left out', n)
+    case 'data': return t('{n} shape(s) with data fields, left out', n)
+    case 'link': return t('{n} link(s) left out', n)
+    case 'layer': return t('{n} layer setting(s) left out; every shape is shown', n)
+    case 'theme': return t('{n} theme(s) left out: themed shapes take this app\'s colours', n)
+    case 'theme-color': return t('{n} shape(s) with theme colours, given this app\'s colours', n)
+    case 'field': return t('{n} text field(s), such as a date or a page number, left out', n)
+    case 'group': return t('{n} group(s) taken apart into their shapes', n)
+    case 'end': return t('{n} line end(s) that came loose', n)
+    case 'background': return t('{n} background page(s) left out', n)
+    case 'text-format': return t('{n} label(s) whose formatting was flattened', n)
+    case 'label-long': return t('{n} label(s) cut short', n)
+    case 'macro': return t('{n} macro project(s) left out, never run', n)
   }
 }

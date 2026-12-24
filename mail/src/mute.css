@@ -1,0 +1,24 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+/* Mute, block, report spam (mute-ui.ts): the offer to block, the blocked list. */
+
+.mv-side-mute:empty { display: none; }
+.mv-side-mute { margin-top: 10px; }
+
+.mv-offer {
+  position: absolute; inset-inline: 0; bottom: 18px; margin-inline: auto; width: max-content; max-width: min(92%, 520px); z-index: 31;
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 8px 8px 14px; border-radius: 12px;
+  background: var(--field); border: 1px solid var(--line); box-shadow: 0 10px 34px rgb(0 0 0 / .22);
+}
+.mv-offer[hidden] { display: none; }
+/* above a toast or a message waiting to send, never under it */
+body:has(> .m-toast:not([hidden])) .mv-offer, body:has(> .m-sendbar:not([hidden])) .mv-offer { bottom: 84px; }
+.mv-offer-text { min-width: 0; overflow-wrap: anywhere; }
+.mv-offer-yes { flex: none; }
+
+.mv-pill-muted { color: var(--muted); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+
+.mv-blocked { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; }
+.mv-blocked-row { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.mv-blocked-addr { min-width: 0; overflow-wrap: anywhere; }

@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: MIT
+   Copyright (c) 2026 The Bento authors
+   bento/mail — the password gate, the password dialog and the recovery banner
+   (safekeep.ts). The suite's tokens from styles.css; slides' shapes. */
+
+.m-gate {
+  position: fixed; inset: 0; display: grid; place-items: center; padding: 16px;
+  background: var(--chrome); z-index: 1100;
+}
+.m-gate-card {
+  width: min(420px, 100%); padding: 28px; border-radius: 14px;
+  background: var(--surface); border: 1px solid var(--line); box-shadow: 0 10px 40px rgb(0 0 0 / .12);
+}
+.m-gate-title { margin: 0 0 6px; font-size: 18px; font-weight: 650; }
+.m-gate-text { margin: 0 0 16px; color: var(--muted); line-height: 1.5; }
+.m-gate-row { display: flex; gap: 8px; }
+.m-gate-input { flex: 1; min-width: 0; }
+.m-gate-err { margin: 10px 0 0; min-height: 1.4em; color: var(--bad); }
+.m-gate-err:empty { margin: 0; min-height: 0; }
+
+.m-pass-dialog .m-pass-field { display: grid; gap: 4px; margin-top: 12px; }
+.m-pass-label { color: var(--ink-2); font-weight: 600; }
+
+.m-recover {
+  position: fixed; inset-inline: 0; top: 60px; margin-inline: auto; width: max-content; max-width: min(92vw, 720px);
+  display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding: 10px 12px 10px 16px; border-radius: 12px; z-index: 900;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-inline-start: 3px solid var(--accent);
+  box-shadow: 0 6px 24px rgb(0 0 0 / .18);
+}
+.m-recover-text { flex: 1 1 260px; line-height: 1.45; }

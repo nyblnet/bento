@@ -25,10 +25,12 @@ import { joinFromDoc, startSharing, stopSharing, sharingOn, onlineTransport, min
 import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale, setLocale, localeChoices } from './i18n.ts'
+import { notifyRow } from './attentionui.ts'
 import {
   FORMAT, parseDoc, dropDanglingPins, post, editMessage, deleteMessage, toggleReact, addChannel, messageCount, threadOf, channelOf,
   type TalkDoc,
 } from './model.ts'
+import { forwardMessage } from './forward.ts'
 import { toMarkdown, type ExportOpts } from './export.ts'
 import { starterDoc } from './starter.ts'
 import { TALK_FIELDS } from './docclass.ts'
@@ -38,8 +40,19 @@ import { messageGone } from './sync/crdt.ts'
 import { FileKeeper, applyPlan, missingKeys } from './keep.ts'
 import { TabFiles, adoptFile } from './tabfiles.ts'
 import { inviteCopy, readerCopy, readingCopy, duplicateAsNew, forClipboard, isOwner, isReaderCopy, stampSync } from './share.ts'
+import { archiveChannel, unarchiveChannel } from './model.ts'
 import { View, type CopyKind, type LiveState, type PeerInfo } from './view.ts'
+import { installPalette } from './palette.ts'
 import { me, authorId } from './viewer.ts'
+import { Saved } from './saved.ts'
+import { createPoll, vote } from './model.ts'
+import { startDisappearing, sweepRecovered } from './disappear.ts'
+import { importHistory } from './importui.ts'
+import { installPreview, previewSetting } from './preview.ts'
+import { attachPeople } from './people.ts'
+import { wirePrivate } from './privateui.ts'
+import { Receipts } from './seenui.ts'
+import { dropDanglingSeen } from './receipts.ts'
 
 // Tell the kernel who this app is — before any kernel module is used.
 configureApp({
@@ -54,6 +67,8 @@ capturePristine()
 // The theme AFTER it, for exactly that reason: a reader's preference must not
 // travel inside a file they save.
 startTheme()
+// The still a file manager shows for the saved file (preview.ts).
+installPreview()
 
 type BentoWindow = { bento?: unknown }
 const publish = (api: unknown): void => { (window as unknown as BentoWindow).bento = api }
@@ -184,15 +199,16 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   const session = frozen || sealed ? null : new SyncSession(store)
 
   // A TALK GOES LIVE ONLY WHEN ITS HOLDER SAYS SO. The kernel mints sharing
-  // credentials at creation with `on: true`, and a saved file that carries
-  // them joins the relay on its next open. For a deck that is the point; for a
-  // messenger it would mean a talk nobody ever shared dialling out the first
-  // time its saved file is reopened. So a talk that has never been live is
-  // written with `on: false` (disarm, below, run before every write), and
-  // "Start live session" is what arms it — after which every copy joins on
-  // open, because then the file really did arrive shared.
+  // credentials at creation switched off (`on: false, shared: false`), and a
+  // file joins the relay on opening only when they are on. "Start live
+  // session" is what switches this talk on, after which every copy joins on
+  // open. `armed` is that switch as this tab knows it, and disarm() (below, run
+  // before every write) writes a talk that is not live with `on: false`.
   let armed = !!doc.collab && doc.collab.on !== false
-  const disarm = (): void => { if (!armed && store.doc.collab) store.doc.collab.on = false }
+  // disarm() runs before EVERY write of this talk, so it is also where expired
+  // messages leave the document first (disappear.ts; set once the store is up)
+  let sweep = (): void => {}
+  const disarm = (): void => { sweep(); if (!armed && store.doc.collab) store.doc.collab.on = false }
 
   const tryJoin = (): void => {
     if (!session || offlineEnabled()) return
@@ -226,7 +242,11 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   const tabFiles = session
     ? new TabFiles(() => store.doc, () => { store.setDirty(true); store.emit('remote') })
     : null
-  if (session) store.tidy = (d) => { dropDanglingPins(d, (id) => messageGone(session.state, id)) }
+  if (session) store.tidy = (d) => { dropDanglingPins(d, (id) => messageGone(session.state, id)); dropDanglingSeen(d, (id) => session.state.dead(id)) }
+  // Disappearing messages: swept now, before anything is drawn, then on every
+  // change, every minute and before every write.
+  const disappearing = startDisappearing(store, { frozen: !!frozen, gone: session ? (id) => messageGone(session.state, id) : undefined })
+  sweep = () => { disappearing.sweep() }
   let planned = 0
   const reconcile = (local: boolean): void => {
     const plan = keeper.look(store.doc, local)
@@ -381,6 +401,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     typing: (channelId) => session?.setEditing(channelId),
     nameChanged: () => store.emit('view'), // a presence event: peers see the new name
     copyJson: () => {
+      sweep()
       const json = JSON.stringify(forClipboard(store.doc), null, 2)
       navigator.clipboard?.writeText(json).then(
         () => view.status(t('Talk JSON copied')),
@@ -389,6 +410,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     },
     replaceFromJson: () => replaceFromJson(),
     exportMarkdown: (scope) => {
+      sweep()
       // The file name follows the talk's (neutral while a password is set, so
       // a channel's name is not added to it then).
       const ch = scope === 'channel' ? channelOf(store.doc, store.channelId) : undefined
@@ -399,11 +421,18 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     about: () => openAbout(),
   })
 
+  // read receipts: off unless this reader turns them on (seenui.ts)
+  view.receipts = new Receipts(store, { peers, repaint: () => view.paint(false), status: (s) => view.status(s) }, document.getElementById('tkNav')!)
+  view.paint(false)
+
   // (functions, so a banner is said again when the reader changes language)
   if (frozen) view.banner(() => t('This file was written by a newer version of bento/talk. It is open read-only so nothing is lost.'))
   else if (isReaderCopy(doc)) view.banner(() => t('This is a view-only copy. It follows the talk live but cannot write to it.'))
   else if (doc.readonly) view.banner(() => t('This is a reading copy: the conversation as it was saved. Nothing you do here changes it.'))
   if (repaired.length) view.banner(() => t('{n} damaged item(s) in this file were repaired on opening.', { n: repaired.length }))
+
+  // ⌘K: the quick switcher and the keys of the command list (palette.ts)
+  installPalette(store, view.actions())
 
   if (session) {
     let here = 0
@@ -419,6 +448,19 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     // a talk REPLACED under us may carry different credentials
     store.on('doc', tryJoin)
   }
+
+  // saved messages, reminders and `#m=` links: the reader's, never the file's
+  new Saved(document.getElementById('app')!, view, store)
+
+  // The People panel and "Ana joined" / "Ana left" (people.ts). No identity
+  // agent: identityAgent() has one pinned caller, slides' People panel
+  // (scripts/test-identity.ts), so talk asks none until that is ruled on, and a
+  // proven identity reads "couldn't check", never a ✓ (vouch.ts).
+  attachPeople({ session, store, liveState, agent: null, repaint: () => view.refreshLive(), joinsOnOpen: armed })
+
+  // A private talk is ANOTHER talk, made and written from here; this one is
+  // not touched (privateui.ts).
+  wirePrivate(document.getElementById('app')!, { store, status: (s) => view.status(s), nameChanged: () => store.emit('view') })
 
   // ─────────────────────────────────────────────────────────── recovery
   //
@@ -445,6 +487,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     if (isBodySealed()) return
     await gatherFiles()
     if (isBodySealed() || !store.dirty) return
+    sweep() // first: it is a change of its own
     const revision = store.revision
     if (await putRecovery(store.doc)) keptRevision = revision
   }
@@ -467,7 +510,12 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     if (!snap) return
     const recovered = gate(snap.json)
     if (!recovered) return
-    if (docContentKey(recovered, TALK_FIELDS) === docContentKey(store.doc, TALK_FIELDS)) return
+    const swept = sweepRecovered(recovered, store.doc) > 0
+    if (docContentKey(recovered, TALK_FIELDS) === docContentKey(store.doc, TALK_FIELDS)) {
+      if (swept) await clearRecovery(store.doc.docId)
+      return
+    }
+    if (swept) await putRecovery(recovered)
     const extra = messageCount(recovered) - messageCount(store.doc)
     view.banner(
       () => extra > 0
@@ -539,6 +587,9 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     }
     p(t('bento/talk {v}', { v: APP_VERSION }), 'tk-about-v')
     p(t('This file is the conversation, the viewer and the composer. It opens with no network, and the messages in it are yours.'))
+    body.append(previewSetting({
+      doc: () => store.doc, readOnly: () => store.readOnly, sealed: () => isBodySealed(), commit: (fn) => store.commit(fn),
+    }))
     p(t('{n} message(s) in {c} channel(s).', { n: messageCount(store.doc), c: store.doc.channels.length }), 'tk-dim')
 
     const themeRow = document.createElement('label')
@@ -579,6 +630,8 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     }
     langRow.append(lang)
     body.append(langRow)
+    // desktop notifications: the reader's, like the theme (attentionui.ts)
+    body.append(notifyRow(store.doc.docId))
 
     const upd = button(t('Check for updates'))
     const result = p('', 'tk-dim')
@@ -709,7 +762,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     format: FORMAT,
     version: APP_VERSION,
     get doc() { return store.doc },
-    read: () => forClipboard(store.doc),
+    read: () => { sweep(); return forClipboard(store.doc) },
     // The bytes a save would write: dormant unless this talk has been live.
     // `serialize()` is the PLAIN path (kernel serializeFile), so on a
     // password-protected talk it throws rather than hand a script the
@@ -731,12 +784,27 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     edit: (id: string, text: string) => !!act(() => editMessage(store.doc, id, text)),
     remove: (id: string) => !!act(() => deleteMessage(store.doc, id)),
     react: (id: string, emoji: string) => !!act(() => toggleReact(store.doc, id, emoji, me().by)),
+    /** post a poll (model.ts createPoll); its id, or null when it is not one */
+    poll: (q: string, options: string[], multi = false, channelId = store.channelId) => act(() => createPoll(store.doc, channelId, me(), q, options, multi))?.id ?? null,
+    /** vote for option `option` of poll `id`, or take that vote back */
+    vote: (id: string, option: number) => !!act(() => vote(store.doc, id, option, me().by)),
+    /** forward message `id` into `channelId`, with an optional comment: the new message's id */
+    forward: (id: string, channelId: string, comment = '') => act(() => forwardMessage(store.doc, id, channelId, me(), comment))?.id ?? null,
     addChannel: (name: string) => act(() => addChannel(store.doc, name))?.id ?? null,
+    /** archive a channel for everyone (out of the list, read-only on screen,
+     *  nothing deleted), or put it back. post() into one still works: model.ts */
+    archive: (channelId: string) => !!act(() => archiveChannel(store.doc, channelId, me().by)),
+    unarchive: (channelId: string) => !!act(() => unarchiveChannel(store.doc, channelId)),
     /** the message ids of the thread `id` is in, its root first */
     thread: (id: string): string[] => threadOf(store.doc, id).map((m) => m.id),
     /** the talk as Markdown, the string the menu's export downloads: UTC,
      *  English structure words, the same for everyone (export.ts) */
-    markdown: (opts?: ExportOpts): string => toMarkdown(store.doc, opts),
+    markdown: (opts?: ExportOpts): string => { sweep(); return toMarkdown(store.doc, opts) },
+    /** another messenger's export (Slack ZIP, DiscordChatExporter JSON,
+     *  WhatsApp .txt/.zip, Telegram result.json) added as new channels, with
+     *  no dialog; `{ dryRun: true }` only reads it (import.ts, importui.ts) */
+    importHistory: (bytes: Uint8Array, name?: string, opts?: { dryRun?: boolean }) =>
+      importHistory({ store, live: () => liveState() !== 'off', status: (s) => view.status(s) }, bytes, name, opts),
     open: (channelId: string) => store.openChannel(channelId),
     get channel() { return store.channelId },
     peers,

@@ -18,8 +18,8 @@
 //   Waypoints stay exactly where they were put; each stretch between two
 //   stops is cleared by itself.
 //
-// WHAT IS NOT IN THE WAY: a frame (it holds things) and free text (people put
-// it on lines), and any shape that a stretch starts or ends inside, because
+// WHAT IS NOT IN THE WAY: a frame (it holds things), free text (people put
+// it on lines) and freehand ink (it is written over a diagram), and any shape that a stretch starts or ends inside, because
 // nothing could go around that.
 //
 // THE ANSWER IS THE SAME EVERYWHERE, so:
@@ -169,7 +169,7 @@ function blocksIn(area: Rect, near: Near): Rect[] {
   const seen = new Set<string>()
   const out: Rect[] = []
   for (const s of near(boxFrom(area))) {
-    if (s.kind === 'frame' || s.kind === 'text' || seen.has(s.id)) continue
+    if (s.kind === 'frame' || s.kind === 'text' || s.kind === 'ink' || seen.has(s.id)) continue
     seen.add(s.id)
     const r = rectOf(boundsOf(s))
     if (r.x1 > r.x0 && r.y1 > r.y0 && touches(r, area)) out.push(r)
