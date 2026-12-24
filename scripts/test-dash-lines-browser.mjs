@@ -220,6 +220,24 @@ try {
     await ctx.close()
   })
 
+  await part('a tab deleted while the other window has a cell open in it, or the formula bar', async () => {
+    const [A, B, ctx] = await pair(book())
+    const drop = async () => { await A.locator('.dx-tab', { hasText: 'Budget' }).first().click({ button: 'right' }); await A.locator('.dx-tab-menu').getByText('Delete', { exact: true }).click(); await B.waitForTimeout(400) }
+    await B.bringToFront(); await cell(B, 'C2').click(); await B.keyboard.type('just now', { delay: 10 }); await B.keyboard.press('Enter'); await until(A, 'C2', 'just now')
+    await cell(B, 'D3').click(); await B.keyboard.type('half a sent', { delay: 15 })
+    await A.bringToFront(); await drop()
+    const text = await said(B)
+    eq([/sheet you were typing in\. You had typed: “half a sent”/.test(text), await editor(B)], [true, null], 'who was typing is told, with the text')
+    eq(await cell(B, 'A1').innerText(), '#REF!', 'a formula on another sheet that names it says #REF!')
+    eq(await B.evaluate(() => JSON.stringify(window.bento.doc.sheets).includes('Travel')), false, 'and it is nowhere in the workbook on screen')
+    await A.keyboard.press('ControlOrMeta+z'); await A.waitForTimeout(400)
+    eq(await cell(B, 'A1').innerText(), '150', 'brought back, the formula reads it again')
+    await B.bringToFront(); await B.locator('.dx-tab', { hasText: 'Budget' }).first().click(); await cell(B, 'C4').click(); await B.locator('.dx-fx-input, #dx-fx, .dx-fx input').first().click(); await B.keyboard.type('in the bar', { delay: 15 })
+    await A.bringToFront(); await drop()
+    eq([/You had typed: “in the bar”/.test(await said(B)), await held(B, 'A1', 'o')], [true, '=Budget!B4'], 'from the formula bar too, and nothing is written elsewhere')
+    await ctx.close()
+  })
+
   await part('a file nobody shares: delete, undo, save, open, delete again', async () => {
     const ctx = await context(), p = await open(ctx, write(book()))
     await cell(p, 'E1').click(); await p.keyboard.type('x'); await p.keyboard.press('Enter')

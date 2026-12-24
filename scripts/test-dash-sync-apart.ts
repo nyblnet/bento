@@ -144,6 +144,19 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   for (const w of [A, C, D, E]) w.close()
 }
 {
+  // deleted before the workbook is shared: nobody is told what was in it, and an undo brings it to everybody
+  const F: any = await sharedBook(); F.sheets.push({ id: 'u', name: 'Pay', kind: 'canvas', cells: { A1: { v: 'PRIVATE' }, A2: { v: 'and PRIVATE too' } } }); const A: any = new Win(F)
+  A.commit({ op: 'shiftCanvas', sheet: 'u', axis: 'row', at: 1, count: -1 }); A.commit({ op: 'setSheet', id: 'u' })
+  A.session.keepBack()
+  const got = JSON.stringify([A.session.snapshot(), A.file()])
+  ok(!got.includes('PRIVATE') && !got.includes('Pay'), 'a tab deleted before sharing is in no file and no message, nor what was in its deleted rows')
+  A.join(); await settle(300); const B: any = new Win(copy({ ...A.doc })).join(); await settle(400) // (invited after that)
+  A.store.undo(); A.store.undo()
+  const pay = (w: any): any => w.doc.sheets.find((s: any) => s.id === 'u')?.cells
+  ok(await until(() => pay(B)?.A1?.v === 'PRIVATE' && pay(B)?.A2?.v === 'and PRIVATE too' && A.see() === B.see(), 6000), `undone, everybody has it, with those rows (${JSON.stringify(pay(B))})`)
+  A.close(); B.close()
+}
+{
   // a snapshot that breaks a merge halfway leaves everything as it was
   const F = await sharedBook(); const A: any = new Win(F); A.set('B1', 'mine'); A.set('B2', 'and this')
   const G: any = new Win(F); G.set('C1', 'theirs')

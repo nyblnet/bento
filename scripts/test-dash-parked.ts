@@ -13,7 +13,7 @@
 
 import { registerHooks } from 'node:module'
 registerHooks({ load: (u: string, c: unknown, n: (u: string, c: unknown) => unknown) => (u.endsWith('.css') ? { format: 'module', source: 'export {}', shortCircuit: true } : n(u, c)) } as never)
-const { Store } = await import('../dash/src/store.ts')
+const { Store, applyPatch } = await import('../dash/src/store.ts')
 const { DashSync, committableList } = await import('../dash/src/sync/crdt.ts')
 const { idsOf } = await import('../dash/src/sync/codec.ts')
 const { colToLetters } = await import('../dash/src/a1.ts')
@@ -275,6 +275,76 @@ console.log('\nA deleted sheet goes on receiving what others do')
   b.store.commit({ op: 'setCanvasCells', sheet: 't', cells: { D9: { v: 'BOB' } } }); a.hear(b.mail())
   a.undo(); b.hear(a.mail())
   ok(refused === 1 && [a, b].every((p) => t(p).cells?.D9?.v === 'BOB'), 'but not once somebody else has typed in it: that would go, so it is not done, and it is said', { refused, kinds: [a, b].map((p) => t(p).kind) })
+}
+
+{
+  // one name, two sheets; and what pointed at the one that was deleted
+  const [a, b] = three(column()), o = (p: Person): Any => p.store.doc.sheets.find((s: Any) => s.id === 'o').cells, tabs = (p: Person): string => p.store.doc.sheets.map((s: Any) => s.name).join(), swap = (): void => { const x = a.mail(), y = b.mail(); a.hear(y); b.hear(x) }
+  a.store.commit({ op: 'setCanvasCells', sheet: 'o', cells: { C1: { f: '=S!B3' }, C2: { f: '=SUM(S!B1:B2)' } } }); swap()
+  a.drop(); b.shift('row', 0, 1); swap(); a.undo(); swap()
+  ok([a, b].every((p) => o(p).C1.f === '=S!B4' && o(p).C2.f === '=SUM(S!B2:B3)' && p.at('B4') === 30), 'formulas that pointed at a deleted sheet read it again when it is back', [o(a), o(b)])
+  a.drop(); swap()
+  b.store.commit({ op: 'setSheet', id: 'new', sheet: { id: 'new', name: 's', kind: 'canvas', cells: { B4: { v: 'of the new one' } } }, at: 0 }); swap()
+  a.undo(); swap()
+  ok(tabs(a) === 's,S (2),O,T' && tabs(a) === tabs(b) && a.at('B4') === 30 && canon(a.store.doc.sheets) === canon(b.store.doc.sheets), 'its name taken by another sheet meanwhile, it comes back as “S (2)”, for everybody', [tabs(a), tabs(b)])
+  a.type({ F1: { f: '=B4' } }); swap()
+  ok(b.s.cells.F1.f === '=B4', '…and goes on as before')
+}
+{
+  // the last sheets, by two people at the same moment
+  const one = (n: string): Person => { const d = book(column()); d.sheets = d.sheets.filter((s: Any) => s.id !== 't'); return new Person(n, d) }
+  const a = one('ann'), b = one('bob'), c = one('cat'), ids = (p: Person): string => p.store.doc.sheets.map((s: Any) => s.id).join()
+  a.drop(); b.store.commit({ op: 'setSheet', id: 'o' })
+  const x = a.mail(), y = b.mail()
+  a.hear(y); b.hear(x); c.merge(a); c.merge(b)
+  ok(ids(a) !== '' && ids(a) === ids(b) && ids(a) === ids(c) && ids(a).split(',').length === 1, 'two people cannot delete the last two sheets together: one stays, the same for everybody', [ids(a), ids(b), ids(c)])
+  const stays = ids(a), more = a.sync.rescue(a.store.doc)
+  b.hear(more); c.hear(more); b.undo(); b.undo(); const z = b.mail(); a.hear(z); c.hear(z)
+  a.undo(); const v = a.mail(); b.hear(v); c.hear(v)
+  ok(ids(a).split(',').length === 2 && ids(a) === ids(b) && ids(a) === ids(c), 'and it does not go when the other one is brought back', [stays, ids(a), ids(b), ids(c)])
+}
+{
+  // told, with the text
+  const [a, b] = three(column()), told: Any[] = []
+  b.sync.onTaken = (s: Any) => told.push(s)
+  b.type({ C2: { v: 'just now' } }); a.drop(); b.hear(a.mail())
+  ok(told.length === 1 && told[0].axis === 'sheet' && told[0].said[0] === 'just now', 'who had just typed in it is told, with the text', told)
+  a.drop(); ok(told.length === 1, '…once')
+}
+
+console.log('\nTwo values under one stamp')
+{
+  const [a, b, c] = three(column()), cell = (v: string): Any => ({ a: 'eve', s: 1, l: 7, op: 'cvc', sh: 's', keys: ['A2', 'A5'], v: [{ v }, { v }], m: [3, 3] })
+  a.hear([cell('one')]); b.hear([cell('two')]); c.shift('row', 4, -1); c.hear([cell('one')])
+  a.merge(b); b.merge(a); c.merge(b); a.merge(c); b.merge(c); c.undo(); const o = c.mail(); a.hear(o); b.hear(o)
+  ok([a, b, c].every((p) => p.at('A2') === 'two' && p.at('A5') === 'two'), 'everybody ends with the same one, in a cell and in a deleted row', [a, b, c].map((p) => [p.at('A2'), p.at('A5')]))
+}
+
+console.log('\nWhat only an undo step knows')
+{
+  // the state is another one than when the row was deleted, and knows nothing of what was in it
+  const step = (cut: boolean, cleared: boolean): [Any, Any[], Person] => {
+    const p = new Person('ann', book(column()))
+    p.shift('row', 2, -1); p.mail()
+    const j = copy(p.sync.toJSON()); delete j.stash
+    if (cut) j.cut = 1
+    if (cleared) j.regs = { 's\u001fs': { 'g\u001fA3': [9, 'bob'] } }
+    const next = DashSync.fromJSON('ann', j)
+    next.adopt(p.store.doc); p.sync = next
+    const q = new Person('bob', copy(p.store.doc), copy(j))
+    return [p, [], q]
+  }
+  const run = (cut: boolean, cleared: boolean): [Any, Any, Any[]] => {
+    const [p, , q] = step(cut, cleared), sent: Any[] = [], s = p.store, inv = [{ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 2, count: 1, ids: [[2, 1]], gone: true, restore: { A3: { v: 'row 3' }, B3: { v: 30, bold: true } } }]
+    sent.push(...copy(p.sync.local(s.doc, inv))); applyPatch(s.doc, inv[0] as Any); p.sync.settle(s.doc); q.hear(sent)
+    return [p, q, sent]
+  }
+  const [p, q, sent] = run(false, false)
+  ok(p.at('A3') === 'row 3' && q.at('B3') === 30 && q.s.cells.B3.bold && sent.some((o) => o.op === 'cvc' && o.l > sent[0].l) && !sent[0].vals, 'is written as an edit of its own, and everybody gets it', sent)
+  const [r, t] = run(false, true)
+  ok(r.at('A3') === undefined && t.at('A3') === undefined && r.at('B3') === 30, 'but not where somebody has cleared the cell')
+  const [u, v] = run(true, false)
+  ok(u.at('A3') === undefined && v.at('A3') === undefined, 'and not at all when the state was once left out of a file: it may have been cleared')
 }
 
 console.log('\nA snapshot nobody can mean')

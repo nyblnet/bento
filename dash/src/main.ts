@@ -1851,10 +1851,17 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     fxValueAtFocus = to(fxValueAtFocus)
     fxEl.setSelectionRange(to(v.slice(0, a)).length, to(v.slice(0, b)).length)
   })
-  sync.onTaken = (s) => showFindings(findingsEl, [{ message: (s.axis === 'row' ? t('Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.') : t('Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.')).replace('{what}', () => quoted(s.said)) }])
+  sync.onTaken = (s) => showFindings(findingsEl, [{ message: (s.axis === 'sheet' ? t('Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.') : s.axis === 'row' ? t('Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.') : t('Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.')).replace('{what}', () => quoted(s.said)) }])
   grid.onEditLost = (axis, text) => {
-    if (text.trim()) showFindings(findingsEl, [{ message: (axis === 'row' ? t('Somebody else deleted the row you were typing in. You had typed: {what}') : t('Somebody else deleted the column you were typing in. You had typed: {what}')).replace('{what}', () => `“${text}”`) }])
+    if (text.trim()) showFindings(findingsEl, [{ message: (axis === 'sheet' ? t('Somebody else deleted the sheet you were typing in. You had typed: {what}') : axis === 'row' ? t('Somebody else deleted the row you were typing in. You had typed: {what}') : t('Somebody else deleted the column you were typing in. You had typed: {what}')).replace('{what}', () => `“${text}”`) }])
     grid.focusGrid()
+  }
+  grid.onSheetGone = () => {
+    if (document.activeElement !== fxEl) return
+    const text = fxEl.value, typed = text !== fxValueAtFocus
+    fxTipClear()
+    fxEl.blur()
+    if (typed) queueMicrotask(() => grid.onEditLost?.('sheet', text))
   }
   sync.onKept = (s) => toast((s.axis === 'row' ? t('Rows kept because somebody else has filled them in: {n}') : t('Columns kept because somebody else has filled them in: {n}')).replace('{n}', String(s.count)))
   sync.onRefused = () => toast(t('That was not undone, because somebody else has changed this sheet since.'))

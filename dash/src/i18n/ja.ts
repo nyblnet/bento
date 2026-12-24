@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Somebody else deleted the sheet you were typing in. You had typed: {what}": "入力中のシートをほかの人が削除しました。入力していた内容: {what}",
+  "Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.": "入力したばかりのシートをほかの人が削除しました: {what}。その人が元に戻すと、また表示されます。",
   "That was not undone, because somebody else has changed this sheet since.": "その後ほかの人がこのシートを変更したため、元に戻しませんでした。",
   "Hidden columns of “{sheet}” are in the file, hidden there too, and anybody can show them: {list}. Delete them first if they should not go along.": "「{sheet}」の非表示の列は、非表示のままファイルに含まれ、誰でも表示できます: {list}。含めたくない場合は先に削除してください。",
   "It holds more than 256 MB once unpacked, which is more than dash opens. In Excel, save the sheets you need as a workbook of their own.": "展開すると256 MBを超え、dashで開ける大きさを超えています。Excelで必要なシートだけを別のブックとして保存してください。",

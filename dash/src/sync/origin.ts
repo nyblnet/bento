@@ -106,7 +106,7 @@ export function readState(j: unknown): SavedSync | null {
   const fine = each(s.vv, int)
     && each(s.regs, (n) => each(n, reg))
     && each(s.pos, (p) => obj(p) && typeof p.p === 'string' && typeof p.o === 'string' && reg(p.r))
-    && each(s.births, reg) && each(s.tombs, reg) && each(s.backs, reg)
+    && each(s.births, reg) && each(s.tombs, reg) && each(s.backs, reg) && (s.cut === undefined || s.cut === 1)
     && (s.attic === undefined || isBook({ sheets: [] }, s))
     && each(s.rpos, (k) => typeof k === 'string')
     && each(s.rnamed, (l) => Array.isArray(l) && l.every((c) => typeof c === 'string'))

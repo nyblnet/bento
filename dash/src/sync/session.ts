@@ -23,7 +23,7 @@
 import type { Store, Patch } from '../store.ts'
 import type { CanvasSheet, DashDoc, Sheet } from '../model.ts'
 import { withUsedWords } from '../words.ts'
-import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, type Op, type SyncStateJSON } from './crdt.ts'
+import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, withoutSheets, type Op, type SyncStateJSON } from './crdt.ts'
 import { collabOf, copyCanWrite, mintCollab } from './online.ts'
 import { contentHash, readState, sameContent, type SavedSync } from './origin.ts'
 import { mintDiff } from './restore.ts'
@@ -329,7 +329,7 @@ export class SyncSession {
   onLines(fn: (s: { sheet: string; axis: 'row' | 'col'; at: number; count: number }, own: boolean) => void) { this.lineListeners.add(fn) }
   private lineListeners = new Set<(s: { sheet: string; axis: 'row' | 'col'; at: number; count: number }, own: boolean) => void>()
   /** …with something in them that this person had just typed */
-  onTaken?: (s: { sheet: string; axis: 'row' | 'col'; at: number; said: string[] }) => void
+  onTaken?: (s: { sheet: string; axis: 'row' | 'col' | 'sheet'; at: number; said: string[] }) => void
   /** an undo left rows or columns that somebody else has filled */
   onKept?: (s: { axis: 'row' | 'col'; count: number }) => void
   /** an undo step was not made: it would take away what somebody else did since */
@@ -486,7 +486,7 @@ export class SyncSession {
 
   /** after the store has applied a local commit: let parked remote ops land */
   private afterLocal() {
-    const order = this.state.untie(this.store.doc)
+    const order = [...this.state.untie(this.store.doc), ...this.state.rescue(this.store.doc)]
     if (order.length) {
       this.remember(order)
       this.broadcast({ t: 'ops', a: this.actor, ops: order })
@@ -593,6 +593,9 @@ export class SyncSession {
     }
   }
 
+  /** Sharing begins: what was deleted before that is nobody else's business (`DashSync.keepBack`). */
+  keepBack() { this.state.keepBack() }
+
   /** Ask for what is missing — not once per frame that arrives meanwhile, or a
    *  large edit on its way would be sent again for each of them. */
   private ask() {
@@ -659,11 +662,18 @@ export class SyncSession {
     this.applying = true
     try {
       const res = this.state.apply(this.store.doc, ops)
-      if (res.changed) this.afterRemoteChange()
+      if (res.changed) { this.keepOne(); this.afterRemoteChange() }
     } finally {
       this.applying = false
     }
     if (this.state.gappedActors.length || this.state.lacking.length) this.ask()
+  }
+
+  /** The last sheet, deleted by two people together, stays: who may write says so to the others. */
+  private keepOne() {
+    if (!copyCanWrite(collabOf(this.store.doc))) return
+    const ops = this.state.rescue(this.store.doc)
+    if (ops.length) { this.remember(ops); this.broadcast({ t: 'ops', a: this.actor, ops }) }
   }
 
   /**
@@ -890,7 +900,7 @@ export class SyncSession {
         }
       }
       // All of it or nothing (docs/dash-collab.md §6.9b): what fails halfway leaves this as it was.
-      const was = JSON.stringify({ doc: this.store.doc, state: this.state.toJSON() }), logged = this.log
+      const was = JSON.stringify({ doc: this.store.doc, state: this.state.toJSON(true) }), logged = this.log
       let mine: Sheet[], res: { changed: boolean }
       try {
         mine = this.setAside(rdoc, state)
@@ -904,7 +914,7 @@ export class SyncSession {
         this.applyTail(tail)
         return
       }
-      if (res.changed || mine.length) this.afterRemoteChange()
+      if (res.changed || mine.length) { this.keepOne(); this.afterRemoteChange() }
       if (mine.length) queueMicrotask(() => this.putAside(mine))
       this.applyTail(tail)
       // Began from another version of the file, and the same as the room now: from
@@ -1058,14 +1068,14 @@ export class SyncSession {
     const h = contentHash(doc)
     // no edits in it, and no text: only how far the clock had got, so that what is done
     // from this file counts as later than what is in it
-    const bare = { v: SYNC_V, lamport: this.state.lamport, vv: {}, regs: {}, pos: {}, births: {}, tombs: {}, rpos: {}, rnamed: {}, base: {}, stash: {}, o: h, h } satisfies SavedSync
+    const bare = { v: SYNC_V, lamport: this.state.lamport, vv: {}, regs: {}, pos: {}, births: {}, tombs: {}, rpos: {}, rnamed: {}, base: {}, stash: {}, cut: 1 as const, o: h, h } satisfies SavedSync
     if (this.tainted) { c.sync = bare; return }
     this.begin()
     const log = edits ? this.log.filter((o) => !this.isStored(o)) : []
     const whole: SavedSync = { ...this.state.toJSON(), h, ...(log.length ? { log } : {}) }
     let text = JSON.stringify(whole)
     // (what a deleted sheet had in it is the first to go)
-    if (text.length > budget && whole.attic) text = JSON.stringify(withoutAttic(whole))
+    if (text.length > budget && whole.attic) text = JSON.stringify(withoutSheets(whole, Object.keys(whole.attic)))
     if (text.length > budget) {
       console.warn(`[bento-sync] sync state is ${(text.length / 1024 / 1024).toFixed(1)} MB — not put into the file`)
       c.sync = bare
@@ -1084,16 +1094,6 @@ export class SyncSession {
   private broadcast(frame: Frame) {
     this.send(frame)
   }
-}
-
-/** …without the sheets that are deleted, and what is known of them. Whoever undoes the delete has
- *  the sheet, and a copy that opened this file asks for it (`ask`). */
-function withoutAttic(s: SavedSync): SavedSync {
-  const gone = new Set(Object.keys(s.attic ?? {}))
-  const some = <T,>(m: Record<string, T> | undefined, id: (k: string) => string): Record<string, T> => Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => !gone.has(id(k))))
-  const node = (k: string): string => k.split('\u001f')[1] ?? '', { attic: _a, ...rest } = s
-  return { ...rest, regs: some(s.regs, node), births: some(s.births, node), rpos: some(s.rpos, node), rnamed: some(s.rnamed, node), stash: some(s.stash, node), base: some(s.base, (k) => k),
-    ...(s.born ? { born: some(s.born, (k) => k) } : {}), ...(s.lost ? { lost: some(s.lost, node) } : {}) }
 }
 
 /**

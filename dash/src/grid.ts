@@ -696,7 +696,10 @@ export class Grid {
       const now = this.store.doc.sheets.find((s) => s.id === this.sheetId)
       if (now?.kind !== 'table' && now?.kind !== 'canvas') {
         const next = firstDrawable(this.store.doc)
-        if (next) { this.setSheet(next.id); return }
+        const open = this.editing || this.cvEditing ? this.table.querySelector<HTMLElement>('.dg-editing') : null, text = open?.textContent ?? ''
+        if (open) open.onblur = null
+        this.onSheetGone?.()
+        if (next) { this.setSheet(next.id); if (open) this.onEditLost?.('sheet', text); return }
       }
       // A canvas sheet has no order vector and no columns to count — its extent
       // comes out of its own keys, and `paintCanvas` sizes the selection from
@@ -2290,8 +2293,10 @@ export class Grid {
 
   /** What the open editor began with has moved too (`linesMoved`). */
   private editorMoved: ((f: (text: string) => string) => void) | null = null
-  /** Somebody deleted the row or column this person was typing in. */
-  onEditLost?: (axis: 'row' | 'col', text: string) => void
+  /** Somebody deleted the row, the column or the sheet this person was typing in. */
+  onEditLost?: (axis: 'row' | 'col' | 'sheet', text: string) => void
+  /** …the sheet on screen is not there any more, and another one is about to be shown */
+  onSheetGone?: () => void
 
   /**
    * Rows or columns were put into a spreadsheet or taken out of it. Everything on screen

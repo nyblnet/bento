@@ -30,7 +30,7 @@ The version that came out of watching somebody use 0.2.0.
   cell said before you typed over it, stayed inside every file dash wrote, a
   view-only copy for somebody else included. Undo still brings it back. The file
   of a shared workbook is the exception: what lets copies combine includes text
-  that was deleted, deleted sheets and all. A view-only or reading copy never has
+  that was deleted since it was shared, deleted sheets and all. A view-only or reading copy never has
   it, and "Save as new workbook…" starts without it.
 - **An Excel workbook goes on calculating.** Formulas that read other sheets,
   defined names, Excel tables and array formulas arrived as fixed numbers. They
@@ -1171,7 +1171,9 @@ The version that came out of watching somebody use 0.2.0.
   somebody else's insert.
 - **Undoing a delete never writes over newer work.** The rows, columns or sheet
   come back with the last thing anybody wrote in them, also what a colleague
-  typed there after you deleted them.
+  typed there after you deleted them. Who is typing in a sheet that somebody else
+  deletes is told, with the text. Two people cannot delete the last two sheets
+  together.
 - **Hide and show rows and columns** from the same menu, on a phone too. Hidden rows
   are not printed, SUBTOTAL(109) leaves them out, and they go to Excel and come
   back, with groups. Two people hiding different rows both have their way.

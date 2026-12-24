@@ -1014,6 +1014,7 @@ export async function startSharing(session: SyncSession, store: Store): Promise<
   const collab = store.doc.collab as CollabBlock
   const was = collab.on
   collab.on = true
+  if (was !== true) session.keepBack()
   // the file has to learn it is shared, or a copy saved from it never joins
   if (was !== true) store.markUnsaved()
   session.enableSharing()

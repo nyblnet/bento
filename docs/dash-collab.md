@@ -226,7 +226,20 @@ settings, a dataset converted to a spreadsheet, a tab brought back from an older
 others wrote there before they heard is superseded. Taking a replacement back is refused, and said,
 once somebody else has worked in the new version.
 
-A file whose sync state is too large leaves the attic out first (`withoutAttic`). A copy opened from
+- *Its name taken meanwhile:* it comes back as "Budget (2)". Two people doing both at the same moment
+  leave two sheets of one name, as two renames do (§6.9).
+- *Two people deleting the last two sheets together:* the one deleted last stays, for everybody
+  (`spare`), and who may write says so (`rescue`), or it would go when the other one comes back.
+- *Typing in it when that arrives:* the person is told, with the unfinished text, as for rows.
+- *On screen it does not exist.* It is not in the document, so nothing calculates, exports, prints,
+  searches, counts or lists it, and formulas that name it say `#REF!`. dash has no hidden sheets to
+  confuse it with; a build from before this reads no state of version 3 and sees a sheet that is gone.
+
+**Deleted before the workbook was shared** is nobody else's business. When sharing begins, what this
+window keeps of deleted rows and sheets is marked (`keepBack`): it serves the undo here, and is in no
+file and no message. Undoing such a delete puts the sheet in, for everybody.
+
+A file whose sync state is too large leaves the attic out first (`withoutSheets`). A copy opened from
 one asks for the sheet when somebody shows it again (`lacking`, the `lack` of a `need` frame).
 
 ### 6.4 Undo under collaboration
@@ -462,7 +475,9 @@ obeys them, and `DashSync.place` is the only function there that decides about o
    and formatting are two values. "Cleared" is a value too. Deleting a line or a sheet, bringing it
    back, saving and merging all MOVE values: none of them writes one.
 2. **`place(key, value, stamp)` decides.** Older than what is known for that key: nothing happens.
-   The same stamp: it is the same value, taken only by a copy where it is missing. Newer: taken, and
+   The same stamp: it is the same value, taken only by a copy where it is missing. (Two values under
+   one stamp, from a damaged file or a hostile peer: the greater of the two as text, for everybody.)
+   Newer: taken, and
    its stamp with it. So the order in which copies hear things, and whether by edit or by snapshot,
    cannot matter.
 3. **There are two places for a value, and the lines decide which.** Row and column both there: in
@@ -471,9 +486,10 @@ obeys them, and `DashSync.place` is the only function there that decides about o
 4. **An undo step brings back lines, not text.** What the store remembers of the deleted cells
    (`restore`, `restoreSizes`) is replaced, before the store writes it, by what is parked for those
    lines: the last thing anybody wrote there. The step's own copy counts only for a cell of which
-   nobody knows anything (`offer`), and never on a sheet that was put in whole since the file: what
-   is not there was not in it. Undoing a REPLACEMENT brings the old version, together with what was
-   parked for it then (`versions`).
+   nothing is known, and enters as an edit of its own, with a new stamp (`offer`). Nothing is known:
+   no register (somebody who cleared it left one), nothing parked, the sheet not put in whole since,
+   and the state never left out of a file on the way (`cut`: a register may have gone with it).
+   Undoing a REPLACEMENT brings the old version, together with what was parked for it then (`versions`).
 5. **So undoing a delete never writes over anything.** An undo of typing is an edit like any other:
    it writes, with a new stamp (§6.4).
 6. **A deleted sheet is put away, not taken apart** (§6.3). While the engine works, the sheets that

@@ -410,6 +410,8 @@ const cvMerge = (base: CanvasCell | undefined, payload: CanvasCell | null, mask:
   return Object.keys(out).length ? out : null
 }
 
+/** a fixed order of values */
+const rank = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : 1))) : x)) ?? ''
 /** the half of a cell that this register is about; a size as it is */
 const halfOf = (key: string, v: unknown): unknown => {
   if (!v || typeof v !== 'object') return v
@@ -780,6 +782,9 @@ export interface SyncStateJSON {
   attic?: Record<string, Sheet>
   /** when a deleted sheet was last shown again */
   backs?: Record<string, Reg>
+  /** it was begun from a file whose state had been left out: that nothing is known here of a
+   *  cell does not say that nobody cleared it */
+  cut?: 1
   /** rows and columns put into and taken out of spreadsheets that are not here at all (lines.ts).
    *  The others carry their own (`CanvasSheet.lines`), in every file, shared or not. */
   lines?: LinesJSON
@@ -820,6 +825,7 @@ export class DashSync {
    *  like the others (`whole`), so that nothing has to know about them. */
   private attic: Record<string, Sheet> = {}
   backs: Record<string, Reg> = {}
+  private partial = false
   /** SyncStateJSON.o; undefined once this document holds something no edit says */
   origin: string | undefined
   /** ops naming a node we have not seen yet, keyed by node id */
@@ -879,19 +885,46 @@ export class DashSync {
     return Object.keys(this.pending).filter((n) => n[0] === 's' && !this.hidden(nodeSheet(n)) && this.pending[n].some((o) => o.op === 'und')).map(nodeSheet)
   }
   /** is this sheet deleted? It is kept all the same (`attic`), and is edited as if it were not */
-  hidden(sheet: string): boolean {
+  hidden(sheet: string): boolean { return this.deleted(sheet) && this.spare() !== sheet }
+  private deleted(sheet: string): boolean {
     const n = shNode(sheet), t = this.tombs[n], b = this.births[n], u = this.backs[n]
     return !!t && !(b && regNewer(b, t)) && !(u && regNewer(u, t))
+  }
+  /** A workbook has a sheet. When people delete the last ones at the same moment, the one that
+   *  was deleted last stays, for everybody. */
+  private spare(): string | null {
+    let last: Sheet | null = null
+    for (const l of [this.doc.sheets, Object.values(this.attic)]) for (const s of l) {
+      if (s.kind !== 'table' && s.kind !== 'canvas') continue
+      if (!this.deleted(s.id)) return null
+      const c = last ? cmpReg(this.tombs[shNode(s.id)], this.tombs[shNode(last.id)]) : 1
+      if (c > 0 || (c === 0 && s.id > last!.id)) last = s
+    }
+    return last?.id ?? null
+  }
+  /** …and is said to be there from then on, or it would go when another one is brought back. */
+  rescue(doc: DashDoc): Op[] {
+    this.doc = doc
+    return doc.sheets.filter((s) => this.deleted(s.id)).map((s) => {
+      const n = shNode(s.id), o: UndOp = { ...this.stamp(), op: 'und', n }
+      this.backs[n] = [o.l, o.a]
+      return o
+    })
   }
   /** `f` with the deleted sheets in the document too; after it each is where it belongs. */
   private whole<T>(doc: DashDoc, f: () => T): T {
     if (this.inside++) { try { return f() } finally { this.inside-- } }
-    const away = Object.values(this.attic)
+    const away = Object.values(this.attic), had = new Set(Object.keys(this.attic))
+    this.doc = doc
     this.attic = {}
     doc.sheets.push(...away)
     try { return f() } finally {
       this.inside--
-      for (let i = doc.sheets.length - 1; i >= 0; i--) if (this.hidden(doc.sheets[i].id)) { const s = doc.sheets.splice(i, 1)[0]; this.attic[s.id] = s }
+      for (let i = doc.sheets.length - 1; i >= 0; i--) if (this.hidden(doc.sheets[i].id)) {
+        const s = doc.sheets.splice(i, 1)[0]
+        this.attic[s.id] = s
+        if (!had.has(s.id)) this.takenSheet(s.id)
+      }
     }
   }
   private inside = 0
@@ -944,7 +977,22 @@ export class DashSync {
     ;(this.regs[node] ??= {})[key] = r
   }
 
-  toJSON(): SyncStateJSON {
+  /** What is kept here from before the workbook was shared: deleted sheets by id, and values under
+   *  `<node> <key>`. It serves this window's undo, and is in no file and no message. */
+  private own = new Map<string, unknown>()
+  keepBack(): void {
+    this.own = new Map(Object.entries(this.attic))
+    for (const [n, st] of Object.entries(this.stash)) if (!isCmNode(n)) for (const [k, e] of Object.entries(st)) this.own.set(`${n} ${k}`, e)
+  }
+
+  /** `all`: for this window itself, with what it keeps back */
+  toJSON(all = false): SyncStateJSON {
+    const j = this.whole_(), own = all ? [] : Object.keys(this.attic).filter((id) => this.own.has(id))
+    if (all || !this.own.size) return j
+    const told = Object.entries(this.stash).map(([n, st]) => [n, Object.fromEntries(Object.entries(st).filter(([k, e]) => this.own.get(`${n} ${k}`) !== e))] as const)
+    return withoutSheets({ ...j, stash: Object.fromEntries(told.filter(([, st]) => Object.keys(st).length)) }, own)
+  }
+  private whole_(): SyncStateJSON {
     if (this.doc) for (const s of [...this.doc.sheets, ...Object.values(this.attic)]) { // (what is known of a cell that is not there now goes with it)
       const l = s.kind === 'canvas' ? this.lost[shNode(s.id)] : undefined
       for (const k of Object.keys(l ?? {})) if (isCvKey(k)) { const at = this.where(s.id, k); if (at === null || !(s as CanvasSheet).cells[at]) this.note(shNode(s.id), k, undefined) }
@@ -966,6 +1014,7 @@ export class DashSync {
       ...(Object.keys(this.born).length ? { born: this.born } : {}),
       ...(Object.keys(this.attic).length ? { attic: this.attic } : {}),
       ...(Object.keys(this.backs).length ? { backs: this.backs } : {}),
+      ...(this.partial ? { cut: 1 } : {}),
       ...(this.origin ? { o: this.origin } : {}),
       ...(Object.keys(this.pending).length ? { pending: this.pending } : {}),
       ...(Object.keys(gone).length ? { lines: gone } : {}),
@@ -992,6 +1041,7 @@ export class DashSync {
     s.born = j.born ?? {}
     s.attic = j.attic ?? {}
     s.backs = j.backs ?? {}
+    s.partial = !!j.cut
     s.origin = j.o
     s.pending = j.pending ?? {}
     s.begin(Lines.fromJSON(j.lines))
@@ -1362,9 +1412,10 @@ export class DashSync {
           const dead = p.count < 0 ? 1 : 0, st = this.stamp()
           if (dead) this.park(sheet, p.axis, p.ids)
           for (const [id, k] of p.ids) { const [src, f] = splitId(id); this.put(p.sheet, p.axis, { src, from: f, to: f + k - 1, dead: !!dead, l: st.l, a: st.a }, false) }
-          this.offer(p, this.cx(was))
+          const more = this.offer(p, this.cx(was))
           const vals = dead ? [] : this.parkedIn(n, p.axis, p.ids)
           push<LstOp>({ ...st, op: 'lst', sh: p.sheet, ax: p.axis, ids: clone(p.ids), dead, ...(vals.length ? { vals } : {}) })
+          this.mintParked(p.sheet, more, ops)
         }
         if (back) delete p.cuts // the state knows what was cut short, whoever has written there since
         // The step's own copy of the cells is not what comes back (rule 4). The store writes what is
@@ -1609,6 +1660,15 @@ export class DashSync {
           p.at = i < 0 ? order.length : i
           order.splice(p.at, 0, p.id)
           this.had = new Map() // (what came back may say names that others have now)
+          const had = p.sheet.name, names = new Set(order.filter((id) => id !== p.id).map((id) => doc.sheets.find((s) => s.id === id)?.name.toLowerCase()))
+          if (!names.has(had.toLowerCase())) break
+          // another sheet has taken its name meanwhile
+          let k = 2
+          while (names.has(`${had} (${k})`.toLowerCase())) k++
+          this.leave(p.sheet)
+          p.sheet.name = `${had} (${k})`
+          const r = push<SetOp>({ ...this.stamp(), op: 'set', n: node, k: 'name', v: p.sheet.name })
+          this.setReg(node, 'name', [r.l, r.a])
           break
         }
         const put = (pos?: number): void => {
@@ -1810,6 +1870,7 @@ export class DashSync {
     this.pos[n] = { p: DOC_NODE, o: ord, r: [o.l, o.a] }
     this.dropStash(n, true)
     delete this.attic[sheet.id]
+    this.own.delete(sheet.id)
     if (sheet.kind === 'table') {
       this.rids[sheet.id] = clone(sheet.rids)
       this.base[sheet.id] ??= clone(sheet.rids)
@@ -2381,10 +2442,11 @@ export class DashSync {
 
   private placing(doc: DashDoc, sh: string): Placing { return { sh, n: shNode(sh), cx: this.cx(), sheet: canvasOf(doc, sh), cells: new Map(), cols: {}, rows: {} } }
   /** what a register of a spreadsheet shows here now: half a cell, or a size */
-  private shows(b: Placing, key: string, at: string): boolean {
-    if (key[0] === 'w') return (at in b.cols ? b.cols[at] : b.sheet?.cols?.[at]) != null
-    if (key[0] === 'h') return (at in b.rows ? b.rows[at] : b.sheet?.rows?.[at]) != null
-    return hasHalf(b.cells.has(at) ? b.cells.get(at) : b.sheet?.cells[at], key[0] === 'p')
+  private shows(b: Placing, key: string, at: string): unknown {
+    if (key[0] === 'w') return at in b.cols ? b.cols[at] : b.sheet?.cols?.[at]
+    if (key[0] === 'h') return at in b.rows ? b.rows[at] : b.sheet?.rows?.[at]
+    const c = b.cells.has(at) ? b.cells.get(at) : b.sheet?.cells[at]
+    return hasHalf(c, key[0] === 'p') ? this.kept(b.n, key, c) : null
   }
   /**
    * A value of a spreadsheet (in identities) and the edit that wrote it. An older one than what
@@ -2401,7 +2463,13 @@ export class DashSync {
     if (!b.sheet) return
     const size = key[0] === 'w' || key[0] === 'h', k = cvAddr(key)
     const at = size ? b.cx.sizeAt(sh, key[0] + k)?.slice(1) ?? null : b.cx.addr(sh, k)
-    if (c === 0 && how === 'lost' && (v === null || v === undefined || (at === null ? !!this.parked(n, key) : this.shows(b, key, at)))) return
+    if (c === 0 && how === 'lost') {
+      if (v === null || v === undefined) return
+      const mine = at === null ? this.parked(n, key)?.v : this.shows(b, key, at)
+      // Two values under one stamp (a damaged file, somebody's bad intent): the same one for
+      // everybody, whoever hears of which first.
+      if (mine !== null && mine !== undefined && rank(halfOf(key, v)) <= rank(halfOf(key, mine))) return
+    }
     const st = this.stash[n]
     if (st) delete st[key]
     if (at === null) { this.keep(n, key, v, r); return }
@@ -2445,20 +2513,33 @@ export class DashSync {
     }
   }
   /**
-   * What an undo step says was in the lines it brings back. It counts only for a cell of which
-   * nothing is known here since the sheet came: it was deleted before anybody kept count. One
-   * that is in the sheet already (`was`: before this) is known.
+   * What an undo step says was in the lines it brings back, of cells of which nothing is known:
+   * nobody has written or cleared them (a register would say so), nothing is parked, the sheet did
+   * not come in whole since, and the state is all there (`partial`). It is then written, as an edit.
    */
-  private offer(p: CanvasShift, was: Codec): void {
-    if (this.births[shNode(p.sheet)]) return // (of a sheet put in since, what is not here was not in it)
-    const n = shNode(p.sheet), cx = this.cx(), here = (k: string): boolean => (k[0] === 'w' || k[0] === 'h' ? was.sizeAt(p.sheet, k[0] + cvAddr(k)) : was.addr(p.sheet, cvAddr(k))) !== null
-    const take = (key: string, v: () => unknown): void => { if (!this.said(n, key) && !this.parked(n, key) && !here(key)) this.keep(n, key, v(), this.auth(n, key)) }
+  private offer(p: CanvasShift, was: Codec): Record<string, unknown> {
+    const n = shNode(p.sheet), out: Record<string, unknown> = {}
+    if (this.births[n] || this.partial) return out
+    const cx = this.cx(), here = (k: string): boolean => (k[0] === 'w' || k[0] === 'h' ? was.sizeAt(p.sheet, k[0] + cvAddr(k)) : was.addr(p.sheet, cvAddr(k))) !== null
+    const take = (key: string, v: () => unknown): void => { if (!this.reg(n, key) && !this.parked(n, key) && !here(key)) out[key] = halfOf(key, v()) }
     for (const [k, c] of Object.entries(p.restore ?? {})) {
       const id = cx.key(p.sheet, k)
       for (const pres of [false, true]) if (hasHalf(c, pres)) take(pres ? cvPKey(id) : cvKey(id), () => this.told(cx, n, cvKey(id), c, p.sheet))
     }
     for (const [w, bag] of [['w', p.restoreSizes?.cols], ['h', p.restoreSizes?.rows]] as const) for (const [k, v] of Object.entries(bag ?? {})) take(cvZKey(w, cx.sizeKey(p.sheet, w + k).slice(1)), () => v)
     for (const [k, v] of Object.entries(p.away ?? {})) take(k, () => v)
+    return out
+  }
+  /** …these, already in identities */
+  private mintParked(sh: string, vals: Record<string, unknown>, ops: Op[]): void {
+    const n = shNode(sh), cells = Object.keys(vals).filter((k) => k[0] === 'g' || k[0] === 'p'), sizes = Object.keys(vals).filter((k) => k[0] === 'w' || k[0] === 'h')
+    const send = (o: Op, keys: string[]): void => {
+      for (const k of keys) { this.setReg(n, k, [o.l, o.a]); this.keep(n, k, vals[k], [o.l, o.a]) }
+      const named = [...blocksIn(o)].filter((b) => this.blocks.has(b))
+      ops.push(named.length ? { ...o, b: named } : o)
+    }
+    if (cells.length) send({ ...this.stamp(), op: 'cvc', sh, keys: cells.map(cvAddr), v: cells.map((k) => clone(vals[k]) as CanvasCell), m: cells.map((k) => (k[0] === 'g' ? 1 : 2)) }, cells)
+    if (sizes.length) send({ ...this.stamp(), op: 'cvz', sh, keys: sizes.map((k) => k[0] + cvAddr(k)), v: sizes.map((k) => vals[k] as number) }, sizes)
   }
   /** what is parked for these lines, edit by edit */
   private parkedIn(n: string, ax: AxisName, ids: readonly LineRun[]): Array<[Reg, Record<string, unknown>]> {
@@ -3489,6 +3570,7 @@ export class DashSync {
     if (hasUnsafeKeys(rstate)) return res
     rdoc.sheets.forEach((s) => keyComments(s))
     this.lamport = Math.max(this.lamport, heard(rstate.lamport))
+    if (rstate.cut) this.partial = true
     for (const [a, s] of Object.entries(rstate.vv ?? {})) {
       if ((this.vv[a] ?? 0) < s) {
         this.vv[a] = s
@@ -3999,8 +4081,8 @@ export class DashSync {
 
   /** Called with every insert or delete made on screen; `own`: by this person. */
   onLines?: (s: { sheet: string; axis: AxisName; at: number; count: number }, own: boolean) => void
-  /** …and with what this person typed not long ago in a line that is deleted */
-  onTaken?: (s: { sheet: string; axis: AxisName; at: number; said: string[] }) => void
+  /** …and with what this person typed not long ago in a line, or a sheet, that is deleted */
+  onTaken?: (s: { sheet: string; axis: AxisName | 'sheet'; at: number; said: string[] }) => void
   /** cells written here, and when */
   private typed = new Map<string, number>()
 
@@ -4377,6 +4459,18 @@ export class DashSync {
     if (said.length) this.onTaken({ sheet: sh, axis, at, said })
   }
 
+  private takenSheet(sh: string): void {
+    if (!this.onTaken || !this.typed.size) return
+    const s = this.attic[sh], cx = this.cx(), said: string[] = [], now = Date.now()
+    for (const [k, when] of this.typed) {
+      if (k.slice(0, k.indexOf(' ')) !== sh) continue
+      const a1 = cx.addr(sh, k.slice(k.indexOf(' ') + 1)), c = a1 === null || s?.kind !== 'canvas' ? undefined : s.cells[a1], v = c?.f ?? c?.v
+      this.typed.delete(k)
+      if (now - when <= 120_000 && v !== undefined && v !== null && v !== '' && this.reg(shNode(sh), cvKey(k.slice(k.indexOf(' ') + 1)))?.[1] === this.actor) said.push(String(v).slice(0, 80))
+    }
+    if (said.length) this.onTaken({ sheet: sh, axis: 'sheet', at: 0, said })
+  }
+
   private applyLin(doc: DashDoc, op: LinOp, res: ApplyResult): void {
     for (const [id, n, l, a] of op.off ?? []) this.mark(doc, op.sh, op.ax, [[id, n]], true, l, a, res)
     const x = this.lines.of(op.sh, op.ax), block = blockOf(op, x)
@@ -4576,6 +4670,11 @@ export class DashSync {
     }).map((p) => {
       if (p.op !== 'setSheet' || !p.sheet) return p
       const then = m?.of === this ? this.versions.findIndex((v, i) => v.id === p.id && i >= m.sheets) : -1
+      // (deleted before the workbook was shared: the others never had it)
+      if (p.back && this.attic[p.id] && this.own.has(p.id)) {
+        const n = shNode(p.id), away = Object.fromEntries(Object.entries(this.stash[n] ?? {}).filter(([k]) => isCvKey(k) && this.parked(n, k)).map(([k, e]) => [k, e.v]))
+        return { ...p, sheet: this.attic[p.id], ...(Object.keys(away).length ? { away } : {}) } as Patch
+      }
       // (another version was put in under its name and deleted again: that is not what this step deleted)
       if (p.back && this.attic[p.id] && (then < 0 || this.whole(doc, () => this.othersIn(p.id)))) return { ...p, und: true } as Patch
       const old = m?.of !== this ? undefined : p.back ? this.versions[then] : this.versions.slice(0, m.sheets).reverse().find((v) => v.id === p.id)
@@ -4734,6 +4833,19 @@ export class DashSync {
 // ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------
+
+/** A state without these deleted sheets, and without what is known of them. Whoever undoes the
+ *  delete has the sheet, and a copy that lacks it asks for it (session.ts `ask`). */
+export function withoutSheets<T extends SyncStateJSON>(s: T, ids: string[]): T {
+  if (!ids.length) return s
+  const gone = new Set(ids), not = <V,>(m: Record<string, V> | undefined, id = nodeSheet): Record<string, V> => Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => !gone.has(id(k))))
+  const same = (k: string): string => k, { attic, ...rest } = s, left = not(attic, same)
+  // (which rows and columns they have had is no content, and what comes later names them)
+  const lines = { ...s.lines }
+  for (const id of ids) { const l = (attic?.[id] as CanvasSheet | undefined)?.lines; if (l) lines[id] = l as LinesJSON[string] }
+  return { ...rest, ...(Object.keys(lines).length ? { lines } : {}), ...(Object.keys(left).length ? { attic: left } : {}), regs: not(s.regs), births: not(s.births), rpos: not(s.rpos), rnamed: not(s.rnamed), stash: not(s.stash), base: not(s.base, same),
+    ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(s.away ? { away: not(s.away, same) } : {}), ...(s.pending ? { pending: not(s.pending) } : {}) } as unknown as T
+}
 
 /** Is this a workbook at all, with every sheet it says it has? A peer's: nothing of it is believed.
  *  What a merge reads is looked at BEFORE anything is changed (§6.9b, rule 10). */
