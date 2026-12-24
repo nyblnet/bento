@@ -173,7 +173,9 @@ try {
 
   // view-only: nothing reached the document, its print or its preview
   await p.evaluate((d) => window.bento.loadDoc(JSON.stringify(d)), DOC)
-  await p.waitForTimeout(400)
+  // past the 500 ms debounce that writes the sync state into collab.sync, which would
+  // otherwise land between the two copies compared below
+  await p.waitForTimeout(900)
   before = await p.evaluate(() => ({ json: window.bento.serialize(), print: window.bento.printHtml() }))
   await p.click('#termsHost .t-term-row[data-key="term:Recipient"]')
   await p.click('#termsHost .t-term-next')

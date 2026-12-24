@@ -315,7 +315,8 @@ const showAbout = () => openAbout({
       }
       // The paste brings content, never history: this file's revisions and
       // comments stay as they are (docclass.ts keepLiveHistory).
-      store.replace(keepLiveSession(store.doc, keepLiveHistory(store.doc, parsed.doc)));
+      keepLiveSession(store.doc, parsed.doc);
+      store.replace(keepLiveHistory(store.doc, parsed.doc));
       // store.replace swaps the model; only this rebuilds the paper from it.
       // Without it the document changed and the screen did not — which is what
       // "Replace from JSON…" did on the day it was added.
@@ -1435,7 +1436,8 @@ dirty = false; touched = false; paintTitle();
       if (parsed.err !== 'empty') Object.assign(err, { detail: parsed.detail });
       throw err;
     }
-    store.replace(keepLiveSession(store.doc, keepLiveHistory(store.doc, parsed.doc)));      // the same rule as Replace from JSON
+    keepLiveSession(store.doc, parsed.doc);
+    store.replace(keepLiveHistory(store.doc, parsed.doc));      // the same rule as Replace from JSON
     editor.render();
     schedule();
     return true;
