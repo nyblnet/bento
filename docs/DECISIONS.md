@@ -23440,6 +23440,7 @@ letters typed next were lost, silently. scripts/test-spaces-remote-edit-browser.
 - **Undo takes back only my own step.** It stays a snapshot of a page or the space, and what collaborators changed since is
   made again in it on the way back: text by a three-way merge, a table cell by cell. A plain value they changed too stays
   theirs and the rest of the step goes back, as in slides (`undodelta.ts`). Where the step is about what the page is
-  made of (a line or a page I made that they wrote in, a line's kind or place, a table's size) it is done whole or
-  refused. Both are said in a sentence, and what was not taken back counts as part of the document for the steps before
+  made of (a line or a page I made that they wrote in, a line I turned into something they then set up, a line's place, a
+  table's size, the space's list of properties) it is done whole or refused. A block whose `html` is its value written out
+  (a property, a link card, an embed) is one value with it: theirs whole, never a mix. Both are said in a sentence, and what was not taken back counts as part of the document for the steps before
   it. Redo is the same.

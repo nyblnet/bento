@@ -160,6 +160,8 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 export type Extent = 'all' | 'part' | 'none'
 export const less = (a: Extent, b: Extent): Extent => (a === 'none' || b === 'none' ? 'none' : a === 'part' || b === 'part' ? 'part' : 'all')
 const STRUCTURE = new Set(['type', 'parent', 'toggle', 'rows'])
+/** Blocks whose `html` is their value written out, for a build that does not know them: one thing with it. */
+const WRITTEN_OUT = new Set(['prop', 'link', 'embed'])
 
 /** One value of theirs into a step's version. Two edits of one text are merged;
  *  of anything else there can be only one, and it is theirs. */
@@ -169,6 +171,14 @@ const take = (o: Rec, k: string, before: unknown, after: unknown, text = false):
   const clash = !same(mine, before) && !same(mine, after)
   set(o, k, after === undefined ? after : structuredClone(after))
   return !clash ? 'all' : STRUCTURE.has(k) ? 'none' : 'part'
+}
+
+/** What is left of a step about a table when they changed `k`, one of the keys that go by column. */
+const sized = (k: string, before: Rec, after: Rec, mine: Rec): Extent => {
+  if (!['cols', 'colAlign', 'header'].includes(k) || same(before[k], after[k])) return 'all'
+  const w = (x: Rec): number => tableOf(x as unknown as Block).w
+  if (k !== 'header' && w(mine) !== w(before)) return 'none'
+  return !same(mine[k], before[k]) && !same(mine[k], after[k]) ? 'part' : 'all'
 }
 
 /** Make a collaborator's change to one page in a step's copy of that page.
@@ -199,15 +209,38 @@ export function replayPage(page: Page, ch: PageChange): Extent {
       const rows = rebaseGrid(T(before).rows, T(after).rows, T(mine).rows)
       if (!rows && !same(mine.rows, before.rows)) left = 'none'
       const at = T(after)
+      // widths and alignments go by position: with a column of my step's more or less, theirs fit no column
+      for (const k of ['cols', 'colAlign', 'header']) left = less(left, sized(k, before, after, mine))
       for (const k of ['cols', 'colAlign', 'header']) if (same(before[k], after[k]) && at.w === T(mine).w) (at as unknown as Rec)[k] = (T(mine) as unknown as Rec)[k]
       writeTable(mine as unknown as Block, { ...at, rows: rows ?? at.rows })
     }
-    for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => !same(before[k], after[k]))
+    // a line my step turned into something else, and they have set that up since
+    if (!same(mine.type, before.type) && keys.some((k) => k !== 'html' && k !== 'comments')) left = 'none'
+    // the value and its text are both changed: theirs is the pair, never a mix
+    const clash = (k: string): boolean => !same(mine[k], before[k]) && !same(mine[k], after[k])
+    if (!table && keys.includes('html') && clash('html') && (WRITTEN_OUT.has(String(mine.type)) || keys.some((k) => k !== 'html' && k !== 'comments' && clash(k)))) {
+      for (const k of keys) set(mine, k, after[k])
+      left = less(left, keys.some((k) => STRUCTURE.has(k)) ? 'none' : 'part')
+      continue
+    }
+    for (const k of keys) {
       if (table && (k === 'rows' || k === 'html' || k === 'cols' || k === 'colAlign' || k === 'header')) continue
-      if (!same(before[k], after[k])) left = less(left, take(mine, k, before[k], after[k], k === 'html'))
+      if (mine.type === 'table') left = less(left, sized(k, before, after, mine))
+      left = less(left, take(mine, k, before[k], after[k], k === 'html'))
     }
   }
   if (ch.order) page.blocks = reorder(page.blocks, ch.order)
+  return left
+}
+
+/** Footnotes travel as one value, and are taken note by note: a reference that
+ *  comes back needs the note it is to. */
+const notes = (doc: Rec, before: unknown, after: unknown): Extent => {
+  const [was, now, mine] = [before, after, doc.footnotes].map((v) => ({ ...(v as Rec | undefined) }))
+  let left: Extent = 'all'
+  for (const n of new Set([...Object.keys(was), ...Object.keys(now)])) if (!same(was[n], now[n])) left = less(left, take(mine, n, was[n], now[n], true))
+  set(doc, 'footnotes', Object.keys(mine).length ? mine : undefined)
   return left
 }
 
@@ -229,7 +262,11 @@ export function replayDoc(doc: SpacesDoc, a: Arrival): Extent {
     if (k === 'assets' || k === 'blobs') continue // a step carries no pictures (store.ts snapshot)
     let o = doc as unknown as Rec
     if (entry !== undefined) o = (o[k] && typeof o[k] === 'object' ? o[k] : (o[k] = {})) as Rec
-    left = less(left, take(o, entry ?? k, before, after))
+    if (key === 'footnotes') { left = less(left, notes(o, before, after)); continue }
+    const one = take(o, entry ?? k, before, after)
+    // a list or a set of things (the properties, the theme): without its own
+    // part of that, the rest of a step would name what is not there
+    left = less(left, one === 'part' && [before, after].some((v) => v !== null && typeof v === 'object') ? 'none' : one)
   }
   return left
 }

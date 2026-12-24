@@ -724,7 +724,10 @@ export class RemotePaint {
       // Where the cut was: what is left of the line is its start and then what
       // they had not seen; the new line is the rest, but for that. (A space on
       // both sides of the cut makes more than one place possible.)
-      for (let h = most; h >= 0; h--) {
+      // "this and " is "this " and "and ", or "this", " and" and " ": a letter on
+      // both sides of what they had not seen can be either one. The first way is
+      // right far more often, so it is tried everywhere before the second.
+      for (const second of [false, true]) for (let h = most; h >= 0; h--) {
         const extra = now.slice(h)
         let from = h
         while (from < mine.length && sp(mine[from]) === ' ') from++
@@ -734,9 +737,7 @@ export class RemotePaint {
         if (!got) continue
         let missing = rest(got)
         if (!is(missing, extra)) {
-          // "this and " is "this " and "and ", or "this", " and" and " ": a
-          // letter on both sides of what they had not seen can be either one
-          const theirs = has(extra, from)
+          const theirs = second ? has(extra, from) : null
           if (!theirs || !is(rest(theirs), cut)) continue
           missing = [...theirs]
           got = new Set(rest(theirs))
