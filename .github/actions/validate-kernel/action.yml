@@ -580,6 +580,12 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-sharing-tabs.ts
 
+    - name: What was deleted leaves its identity behind, never its content
+      # The state in a file, and the edits sent on going live, held every letter that
+      # was typed and deleted, and the notes of a deleted slide.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-deleted-content.ts
+
     - name: Room snapshot carries no capability fields
       # Every snapshot path (relay upload, fork broadcast, re-snap, flush-time
       # fork snap) builds from one helper that strips the never-synced fields.

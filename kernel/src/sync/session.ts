@@ -27,7 +27,7 @@ import {
   BLOB_INLINE_MAX,
   tooLargeForFrame,
   DOC_NODE,
-  elKey,
+  STAND_IN,
   type BlobRef,
   type CollabCreds,
   type Lost,
@@ -371,7 +371,6 @@ const NEED_REPEAT_MS = 30_000
  *  does for a rate limit). */
 const KEPT_NOTICE_MS = 60_000
 /** The node a stand-in for an undeliverable op deletes (see `refused`). No app makes this id. */
-const STAND_IN = elKey('undelivered', 'undelivered')
 const isStandIn = (o: Op) => o.op === 'del' && o.id === STAND_IN
 const DIFF_DEBOUNCE_MS = 90
 const HEARTBEAT_MS = 5000
@@ -1034,7 +1033,7 @@ export class SyncSession {
         if (!this.choices.has(room) && room && on !== false && !this.sharingOpen) this.toTabs({ t: 'shared', a: this.actor, room })
         this.send({ t: 'need', a: this.actor, vv: this.state.vv })
         // answered like a `need`: the same request is not answered again soon
-        const missing = this.state.missingFor(this.log, f.vv)
+        const missing = this.late((o) => o.s > (f.vv[o.a] ?? 0))
         if (missing.length && this.isNew(`${f.a} ${this.logChanges} ${JSON.stringify(f.vv)}`)) this.send({ t: 'ops', a: this.actor, ops: missing })
         // A fork's offline contributions aren't in the log — the log catch-up
         // above can't convey them. We snapshot them ONCE at our own hello, which
@@ -1052,7 +1051,7 @@ export class SyncSession {
         this.applyRemote(f.ops)
         break
       case 'need': {
-        const missing = this.state.missingFor(this.log, f.vv)
+        const missing = this.late((o) => o.s > (f.vv[o.a] ?? 0))
         if (missing.length && this.isNew(`${f.a} ${this.logChanges} ${JSON.stringify(f.vv)}`)) this.send({ t: 'ops', a: this.actor, ops: missing })
         break
       }
@@ -1983,8 +1982,15 @@ export class SyncSession {
    * — covers ops minted before the transport connected. Returns whether a
    * fresh server snapshot should be uploaded (fork just merged).
    */
+  /** Edits from the log that go out later than they were made (on going live, on coming
+   *  back, to a tab that asks): without what was deleted since (SyncEngine.withoutGone). */
+  private late(wanted: (o: Op) => boolean): Op[] {
+    this.flush() // the document and the engine agree
+    return this.state.withoutGone(this.store.doc, this.log.filter(wanted))
+  }
+
   onRelayReady(seen: Set<string>): boolean {
-    const missing = this.log.filter((o) => !seen.has(`${o.a}:${o.s}`))
+    const missing = this.late((o) => !seen.has(`${o.a}:${o.s}`))
     if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
     const fork = this.forkPending
     this.forkPending = false

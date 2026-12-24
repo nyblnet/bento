@@ -107,6 +107,8 @@ jobs:
           done
       - name: Starting and stopping sharing in every open tab, through each app's buttons
         run: node scripts/test-sharing-tabs-browser.mjs
+      - name: Deleted content is in nothing the apps send or write
+        run: node --no-warnings scripts/test-deleted-content-browser.mjs
 
   slides-font-browser:
     runs-on: ubuntu-latest

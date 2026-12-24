@@ -2245,6 +2245,85 @@ export class SyncEngine {
     return res
   }
 
+  /**
+   * Edits that are sent later than they were made, without what is gone since: the same
+   * edits, each with its own number, author and time, so that nothing counts as missing
+   * or as sent twice. What was deleted leaves its identity behind, never its content.
+   *   - An insert of a node that is gone, or was inserted again since, and a value that
+   *     was replaced since, become STAND_IN: nothing depends on them any more. The
+   *     delete itself is still sent, for a copy that has the node.
+   *   - An insert that stands carries the node's present values. Those set since follow
+   *     with their own edit. A child that is gone stays as a bare id, as its place counts.
+   *   - Deleted letters are blank, in the text an edit started from too. They keep their
+   *     places, and with them their ids, which is where other copies' edits are anchored.
+   */
+  withoutGone(doc: BentoDoc, ops: Op[]): Op[] {
+    const gone = (o: Op): Op => ({ a: o.a, s: o.s, l: o.l, op: 'del', kind: 'element', id: STAND_IN })
+    const deadLetters = new Map<string, Set<string>>()
+    const lettersOf = (el: string) => {
+      let d = deadLetters.get(el)
+      if (!d) deadLetters.set(el, d = new Set(this.txt[el]?.toks.filter((t) => t.d).map((t) => t.id)))
+      return d
+    }
+    /** a node as it was inserted, at its present values; null when it is not that insert's any more */
+    const present = (id: string, sent: Record<string, unknown>, o: Op): Record<string, unknown> | null => {
+      const now = this.findNode(doc, id), born = this.births[id]
+      if (!now || this.dead(id) || !born || cmpReg(born, [o.l, o.a]) !== 0) return null
+      const out: Record<string, unknown> = {}
+      for (const k of Object.keys(sent)) if (k === 'id') out.id = sent.id; else if (now[k] !== undefined) out[k] = clone(now[k])
+      return out
+    }
+    return ops.map((o): Op => {
+      if (o.op === 'ins') {
+        const node = present(o.id, o.node as unknown as Record<string, unknown>, o)
+        if (!node) return gone(o)
+        if (o.kind === 'slide' && this.S.children !== null) {
+          setC(this.S, node as unknown as Slide, C(this.S, o.node as Slide).map((e) =>
+            (present(elKey(o.id, e.id), e as unknown as Record<string, unknown>, o) ?? { id: e.id }) as unknown as SlideElement))
+        }
+        return { ...o, node: node as unknown as typeof o.node }
+      }
+      if (o.op === 'set') {
+        const id = o.el ?? o.sl ?? DOC_NODE, r = this.regs[`${id} ${o.k}`], stamp: Reg = [o.l, o.a]
+        if (!r || cmpReg(r, stamp) !== 0) return r ? gone(o) : o
+        if (id !== DOC_NODE) {
+          const born = this.births[id]
+          if (born && !regNewer(stamp, born)) return gone(o)
+          if (this.dead(id)) return regNewer(stamp, this.tombs[id]) ? o : gone(o)
+        }
+        const map = id === DOC_NODE ? this.mapKey(o.k) : undefined
+        const at = (id === DOC_NODE ? doc : this.findNode(doc, id)) as unknown as Record<string, unknown> | undefined
+        if (!at) return o
+        const v = map ? (at[map[0]] as Record<string, unknown> | undefined)?.[map[1]] : at[o.k]
+        const { v: _, ...bare } = o
+        return v === undefined ? bare : { ...bare, v: clone(v) }
+      }
+      if (o.op === 'txt') {
+        const st = this.txt[o.el]
+        if (!st || cmpReg(st.sd, o.sd) !== 0) return gone(o)
+        // a delete ends the texts that began before it (withoutDeleted), also where the text
+        // is on the parent itself and the engine still has it
+        if (this.dead(o.el) && cmpReg(this.tombs[o.el], o.sd) > 0) return gone(o)
+        const dead = lettersOf(o.el)
+        if (!dead.size) return o
+        const out = { ...o }
+        if (o.ins) out.ins = blankLetters(o, dead)
+        if (o.base !== undefined) {
+          const toks = tokenize(o.base), left = toks.map((t, i) => (dead.has(`s${o.sd[0]}.${o.sd[1]}.${i}`) ? ' ' : t))
+          const base = left.join('')
+          // the places must come out the same; a blank can bring an `&` and a `;` together
+          if (tokenize(base).length === toks.length) out.base = base
+          else {
+            const long = toks.map((t, i) => (dead.has(`s${o.sd[0]}.${o.sd[1]}.${i}`) && t.length > 1 ? `<${'.'.repeat(t.length - 2)}>` : left[i])).join('')
+            if (tokenize(long).length === toks.length) out.base = long
+          }
+        }
+        return out
+      }
+      return o
+    })
+  }
+
   /** ops from our log that this version vector is missing (peer catch-up) */
   missingFor(log: Op[], vv: Record<string, number>): Op[] {
     return log.filter((o) => o.s > (vv[o.a] ?? 0))
@@ -2310,6 +2389,16 @@ export function tokenize(html: string): string[] {
     i++
   }
   return out
+}
+
+/** What an edit that must no longer say anything becomes: a delete of a node that nobody
+ *  has. Every shipped client takes it, and its number is not missed. */
+export const STAND_IN = elKey('undelivered', 'undelivered')
+
+/** An edit's inserted letters, the deleted ones empty. Its letters are named `<l>.<a>.<i>`
+ *  within a group, as applyTxtToState names them. */
+function blankLetters(o: TxtOp, dead: Set<string>): NonNullable<TxtOp['ins']> {
+  return o.ins!.map((g) => ({ ...g, toks: g.toks.map((t, i) => (dead.has(`${o.l}.${o.a}.${i}`) ? '' : t)) }))
 }
 
 function seedTokens(sd: Reg, html: string): TxtTok[] {

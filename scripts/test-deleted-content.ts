@@ -97,5 +97,49 @@ console.log('\nundo')
   ok(/GONEnotes/.test(JSON.stringify(a.open('c').doc)), 'and it is in what is saved then')
 }
 
+console.log('\nedits that go out later than they were made')
+{
+  const el = (id: string, t: string) => S.item(id, t), a = new Copy('a', deck()), log: any[] = []
+  const edit = (f: (d: any) => void) => log.push(...a.edit(f))
+  edit(type('one GONE&amp;<b>two</b>')); edit(type('one <b>two</b>'))
+  edit((d) => { d.title = 'GONEtitle' }); edit((d) => { d.title = 'title' })
+  edit((d) => { d.assets = { p: 'data:GONEpicture' } }); edit((d) => { delete d.assets.p })
+  edit((d) => { d.slides.push({ id: 's3', background: '#fff', notes: 'GONEfirst', elements: [el('x', 'left'), el('y', 'GONEmiddle'), el('z', 'right')] }) })
+  edit((d) => { d.slides[2].notes = 'now' }); edit((d) => { d.slides[2].elements.splice(1, 1) })
+  edit((d) => { d.slides.push({ id: 's4', background: '#fff', notes: 'GONEslide', elements: [el('q', 'GONEinside')] }) }); edit((d) => { d.slides.pop() })
+  const late = a.st.withoutGone(a.doc, log), all = JSON.stringify(late) + late.map((o: any) => (o.ins ?? []).map((g: any) => g.toks.join('')).join('')).join('|')
+  ok(!/GONE/.test(all) && late.length === log.length && late.every((o: any, i: number) => o.a === log[i].a && o.s === log[i].s && o.l === log[i].l), `none of what was deleted is in them, and all ${late.length} are there, each with its number and time (${(all.match(/GONE\w*/g) ?? []).join(' ') || 'nothing'})`)
+  const was = new Copy('was', deck()), now = new Copy('now', deck())
+  was.st.apply(was.doc, copy(log)); now.st.apply(now.doc, copy(late))
+  const places = (c: Copy) => JSON.stringify(Object.keys(c.st.pos).sort().filter((k) => !/s4|\u001fy/.test(k)).map((k) => [k, c.st.pos[k].o]))
+  ok(JSON.stringify(now.doc) === JSON.stringify(a.doc) && JSON.stringify(was.doc) === JSON.stringify(a.doc) && places(now) === places(was), `whoever joins has the document, and everything in the same place (${JSON.stringify(now.doc.slides[2].elements.map((e: any) => e.id))})`)
+  // somebody who has the slide that is deleted now, and wrote in the text that lost letters
+  const old = new Copy('old', deck()); old.st.apply(old.doc, copy(log.slice(0, 1))); const theirs = old.edit(type('one GONE&amp;<b>two</b> three'))
+  old.st.apply(old.doc, copy(late.slice(1))); a.st.apply(a.doc, copy(theirs))
+  ok(old.text === 'one <b>two</b> three' && JSON.stringify(old.doc) === JSON.stringify(a.doc), `an older copy loses what was deleted and keeps what it wrote (“${old.text}”)`)
+}
+{
+  // text that was in the file: the first edit to it says what it started from
+  const a = new Copy('a', { ...deck(), slides: [{ ...S.group!('s1'), elements: [S.item('t', 'GO<b>N</b>E &amp; stays')] }] })
+  const start = copy(a.doc), log = a.edit(type(' stays')), late = a.st.withoutGone(a.doc, log), b = new Copy('b', start)
+  b.st.apply(b.doc, copy(late))
+  ok(late[0].base !== undefined && !/GO|N<|E /.test(late[0].base) && b.text === ' stays', `nor in what a text edit started from (“${late[0].base}”)`)
+}
+{
+  // text on the item itself, as type has it
+  const T = await engine('type'), d = { title: 'd', body: [{ id: 'a', kind: 'p', text: 'one' }, { id: 'b', kind: 'p', text: 'two' }] }, st = new T('a'), log: any[] = [], n = copy(d), join = new T('b')
+  st.adopt(d); join.adopt(n)
+  for (const f of [() => { d.body[1].text = 'two GONE' }, () => { d.body[1].text = 'two GONE more' }, () => { d.body.pop() }]) { const was = copy(d); f(); log.push(...copy(st.diff(was, d, { text: true }))) }
+  const late = st.withoutGone(d, log); join.apply(n, copy(late))
+  ok(!/G|O|N|E|two/.test(JSON.stringify(late).replace(/"[^"]*":/g, '')) && JSON.stringify(n) === JSON.stringify(d), 'nor of a paragraph that was written in and deleted')
+}
+{
+  // a delete that was undone: the first insert says nothing, the second all of it
+  const a = new Copy('a', deck()), log: any[] = []; const full = copy(a.doc.slides[1]); full.notes = 'back again'
+  log.push(...a.edit((d) => { d.slides[1].notes = 'back again' })); log.push(...a.edit((d) => { d.slides.pop() })); log.push(...a.edit((d) => { d.slides.push(copy(full)) }))
+  const b = new Copy('b', deck()); b.st.apply(b.doc, copy(a.st.withoutGone(a.doc, log)))
+  ok(b.doc.slides[1]?.notes === 'back again', 'a delete that was undone: it arrives whole')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

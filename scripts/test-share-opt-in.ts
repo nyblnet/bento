@@ -91,14 +91,14 @@ for (const app of APPS) {
     const room = p.store.doc.collab.room
     await rotateKeys(p.s, p.host)
     ok(p.store.doc.collab.on === true && !('shared' in p.store.doc.collab) && p.store.doc.collab.room !== room, 'Reset access on a live one: a new room, still on')
+    app.edit(p, (d) => app.text(d, 'typed while it was shared')); saved(p)
     stopSharing(p.s, p.host)
-    app.edit(p, (d) => app.text(d, 'typed after stopping'))
     app.edit(p, (d) => app.text(d, ''))
     const off = saved(p), none = copy(p.store.doc)
     delete none.collab.sync
     const bare = saved(app.open(none))
     ok(await dialled(() => tryJoin(app.open(off))) === 0 && off.collab.on === false && neverShared(p.host) === false, 'stopped, saved, opened again: no socket')
-    ok(!!off.collab.sync && !/typed after/.test(spelled(off.collab.sync)) && !bare.collab.sync, 'its state is brought up to date, without what was deleted since; one that has none gets none')
+    ok(!!off.collab.sync && !/typed while/.test(spelled(off.collab.sync)) && !bare.collab.sync, 'its state is brought up to date, without what was deleted since; one that has none gets none')
     await rotateKeys(p.s, p.host)
     ok(p.store.doc.collab.on === false && p.store.doc.collab.shared === false, 'Reset access on a stopped one: still off, and nobody has a copy for the new room')
     // an older version switches `on` and does not know `shared`

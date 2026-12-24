@@ -23404,3 +23404,27 @@ Guarded by `scripts/test-sharing-tabs.ts` and `scripts/test-sharing-tabs-browser
   so a directory entry never collapses onto a file of the same name.
 - **Damage stays a ZipError.** A central record, extra field or ZIP64 offset that points outside the file
   used to throw a bare RangeError from a DataView read; callers that catch `instanceof ZipError` missed it.
+
+## 2026-12-24 — kernel: what was deleted leaves its identity behind, never its content
+
+A saved file held every letter that was typed and deleted, and the last values of a deleted slide, its notes included, in plain
+text in `collab.sync`: also in a file nobody had shared (slides, spaces, type), and in every invite copy. And going live sent all
+edits made since the file was opened, with everything that had been written and deleted before. The rule is in PLATFORM.md §5.
+
+- **A deleted letter keeps its id and loses the letter** (`withoutDeleted`). Its id is where an older copy anchors what it typed
+  beside it; nothing reads the letter again. A copy that still has it cannot bring it back: a merge takes the ids, and the next save
+  empties what came along.
+- **A deleted node's last values go when the delete is newer than they are.** They are kept for a re-insert that is older than they
+  are, and such a one is older than the delete too, so it does not bring the node back. Newer ones stay: they are needed.
+- **A late edit is emptied, not left out and not renumbered** (`withoutGone`). Peers take an author's edits in unbroken order, and
+  other tabs and saved copies already count them. It is the same frame and the same kinds of edit as before.
+- **Not a snapshot in place of the edits:** a document too large for one frame would then get nothing across.
+- **A file whose sharing was stopped keeps its state, brought up to date.** One without a state still gets none.
+- **What stays.** That something was deleted, when, and by which random id. A 32-bit hash of the text that a paragraph's letters were
+  first counted from: two copies that begin at the same text have to name its letters alike, and 1.3.2 reads that name, so it cannot be salted; a very
+  short text can be guessed from it. The edits a live show keeps for its audience are as they were made. Version history that an app
+  keeps in the document (spaces, type) is content, and has its own way to be cleared. Slides 1.3.2 goes on sending and saving it all.
+- **Not yet: pictures.** One whose element was deleted stays in the document's list of pictures.
+
+Held to the engine before it by random lives of two to four copies, some of them on slides 1.3.2: the documents were equal. Guarded by
+`scripts/test-deleted-content.ts`, `scripts/test-deleted-content-browser.mjs` and `scripts/test-sync-equiv.ts`.
