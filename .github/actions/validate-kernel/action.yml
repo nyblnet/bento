@@ -411,6 +411,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-sync-show.ts
 
+    - name: starting a live show, and stopping it before it has started
+      # Whole sessions against the real relay code. A presenter who gave up on a
+      # relay that did not answer had the deck sent to the audience once it did.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-show-start.ts
+
     - name: CRDT property-removal rig
       # Removing a property travels as a `set` op with `v` ABSENT, and the
       # receiving replica threw on it: JSON.stringify(undefined) is undefined,

@@ -746,6 +746,8 @@ export const zhHans: Catalog = {
   "Broadcast refused in offline mode": "离线模式下无法广播",
   "Broadcast ended": "广播已结束",
   "Broadcast failed": "广播失败",
+  "Connecting — press the button again to cancel": "正在连接… 再次按下按钮可取消",
+  "The broadcast did not start: no connection. Try again.": "广播未开始：没有连接。请重试。",
   "Hide slide": "隐藏幻灯片",
   "Number hidden slides": "为隐藏幻灯片编号",
   "Hidden — skipped while presenting and left out of PDF export": "已隐藏 — 放映时跳过，且不包含在 PDF 导出中",

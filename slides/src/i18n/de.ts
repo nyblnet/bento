@@ -746,6 +746,8 @@ export const de: Catalog = {
   "Broadcast refused in offline mode": "Übertragung im Offline-Modus abgelehnt",
   "Broadcast ended": "Übertragung beendet",
   "Broadcast failed": "Übertragung fehlgeschlagen",
+  "Connecting — press the button again to cancel": "Verbindung wird hergestellt … Zum Abbrechen erneut drücken",
+  "The broadcast did not start: no connection. Try again.": "Die Übertragung wurde nicht gestartet: keine Verbindung. Versuchen Sie es erneut.",
   "Hide slide": "Folie ausblenden",
   "Number hidden slides": "Ausgeblendete Folien nummerieren",
   "Hidden — skipped while presenting and left out of PDF export": "Ausgeblendet — wird beim Präsentieren übersprungen und nicht als PDF exportiert",

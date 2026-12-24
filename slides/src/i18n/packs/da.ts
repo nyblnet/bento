@@ -874,6 +874,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Udsendelse afvist i offline-tilstand",
   "Broadcast ended": "Udsendelsen er slut",
   "Broadcast failed": "Udsendelsen mislykkedes",
+  "Connecting — press the button again to cancel": "Opretter forbindelse … Tryk på knappen igen for at annullere",
+  "The broadcast did not start: no connection. Try again.": "Udsendelsen startede ikke: ingen forbindelse. Prøv igen.",
   "Hide slide": "Skjul dias",
   "Number hidden slides": "Nummerér skjulte dias",
   "Hidden — skipped while presenting and left out of PDF export": "Skjult — springes over under præsentation og udelades fra PDF-eksport",

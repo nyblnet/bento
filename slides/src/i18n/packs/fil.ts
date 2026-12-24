@@ -891,6 +891,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Tinanggihan ang broadcast sa offline mode",
   "Broadcast ended": "Natapos ang broadcast",
   "Broadcast failed": "Nabigo ang broadcast",
+  "Connecting — press the button again to cancel": "Kumokonekta… Pindutin muli ang button para kanselahin",
+  "The broadcast did not start: no connection. Try again.": "Hindi nagsimula ang broadcast: walang koneksyon. Subukang muli.",
   "Hide slide": "Itago ang slide",
   "Number hidden slides": "Bilangan ang mga nakatagong slide",
   "Hidden — skipped while presenting and left out of PDF export": "Nakatago — nilalaktawan habang nagpe-present at hindi kasama sa PDF export",

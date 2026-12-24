@@ -876,6 +876,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "ปฏิเสธการถ่ายทอดในโหมดออฟไลน์",
   "Broadcast ended": "การถ่ายทอดสิ้นสุดแล้ว",
   "Broadcast failed": "การถ่ายทอดล้มเหลว",
+  "Connecting — press the button again to cancel": "กำลังเชื่อมต่อ… กดปุ่มอีกครั้งเพื่อยกเลิก",
+  "The broadcast did not start: no connection. Try again.": "การถ่ายทอดไม่ได้เริ่ม: ไม่มีการเชื่อมต่อ ลองอีกครั้ง",
   "Hide slide": "ซ่อนสไลด์",
   "Number hidden slides": "ใส่หมายเลขสไลด์ที่ซ่อน",
   "Hidden — skipped while presenting and left out of PDF export": "ซ่อน — ข้ามเมื่อนำเสนอและไม่รวมในการส่งออก PDF",

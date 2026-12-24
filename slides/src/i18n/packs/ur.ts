@@ -892,6 +892,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "آف لائن موڈ میں نشریات مسترد",
   "Broadcast ended": "نشریات ختم",
   "Broadcast failed": "نشریات ناکام",
+  "Connecting — press the button again to cancel": "منسلک ہو رہا ہے… منسوخ کرنے کے لیے بٹن دوبارہ دبائیں",
+  "The broadcast did not start: no connection. Try again.": "نشریات شروع نہیں ہوئیں: کنکشن نہیں ہے۔ دوبارہ کوشش کریں۔",
   "Hide slide": "سلائیڈ چھپائیں",
   "Number hidden slides": "چھپی سلائیڈوں کو نمبر دیں",
   "Hidden — skipped while presenting and left out of PDF export": "چھپی ہوئی — پیشکش میں چھوڑ دی جاتی ہے اور PDF برآمد میں شامل نہیں",
