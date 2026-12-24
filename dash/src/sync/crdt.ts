@@ -1247,8 +1247,9 @@ export class DashSync {
     this.wholes = new Set()
     this.healed.clear()
     this.named = patches.some((p) => isName(p) || p.op === 'setSheet' || p.op === 'reorderSheets') ? this.names() : null
-    this.renamed = patches.flatMap((p) => (isName(p) ? [{ id: p.sheet, name: p.props.name as string }] : p.op === 'setSheet' && p.sheet && !(p as { und?: boolean }).und ? [{ id: p.id, name: p.sheet.name, kind: p.sheet.kind, put: true }] : []))
-    this.newNames = this.renamed.map((s) => s.id)
+    this.renamed = patches.flatMap((p) => (isName(p) ? [{ id: p.sheet, name: p.props.name as string }] : p.op !== 'setSheet' || !p.sheet ? []
+      : !(p as { und?: boolean }).und ? [{ id: p.id, name: p.sheet.name, kind: p.sheet.kind, put: true }] : attic[p.id] ? [{ id: p.id, name: this.called(attic[p.id]), kind: attic[p.id].kind, put: true, back: true }] : [])) // (shown again, under the name it has)
+    this.newNames = this.renamed.flatMap((s) => (s.back ? [] : [s.id]))
     this.asNow(patches)
     this.bindWith(doc, patches)
     const view = this.doc = turns ? { ...doc, sheets: doc.sheets.map(light) } : doc
@@ -1318,7 +1319,7 @@ export class DashSync {
   /** …and when it is this commit that gives a sheet such a name, the formulas are part of it: taken
    *  back, they name a sheet there is not again. */
   private bindWith(doc: DashDoc, patches: Patch[]): void {
-    const new_ = new Set((this.renamed ?? []).map((s) => s.name.toLowerCase()))
+    const new_ = new Set((this.renamed ?? []).flatMap((s) => (s.back ? [] : [s.name.toLowerCase()])))
     this.binds.clear()
     if (!this.loose.size || !new_.size) return
     const cx = this.cx()
@@ -4133,7 +4134,7 @@ export class DashSync {
   private names(): SheetNames {
     const by = new Map<string, Coming>(this.doc.sheets.map((s) => [s.id, { id: s.id, name: this.called(s), kind: s.kind }]))
     for (const s of this.coming) by.set(s.id, { ...by.get(s.id), ...s, kind: s.kind ?? by.get(s.id)?.kind })
-    this.renamed?.forEach((s, i) => by.set(s.id, { ...by.get(s.id), ...s, kind: s.kind ?? by.get(s.id)?.kind, r: [MAX_L * 2 + i, ''] })) // (later than all there is)
+    this.renamed?.forEach((s, i) => by.set(s.id, { ...by.get(s.id), ...s, kind: s.kind ?? by.get(s.id)?.kind, ...(s.back ? {} : { r: [MAX_L * 2 + i, ''] as Reg }) })) // (a new name is later than all there is)
     const all = [...by.values()].map((s) => ({ ...s, shown: !!s.put || !this.hidden(s.id), r: s.r ?? this.auth(shNode(s.id), 'name') }))
     if (all.length > 1) all.sort((x, y) => cmpReg(x.r, y.r) || (x.id < y.id ? -1 : 1))
     return owners(apart(all.filter((s) => s.shown)), all.filter((s) => !s.shown))
@@ -4554,7 +4555,10 @@ export class DashSync {
         o = { ...o, node: node as unknown as Sheet }
         // what is known of it from here on is what this says of it, not of a version that somebody else brought back
         const known = new Set<string>()
-        for (const [kind, k, v] of cx.decSheet(o.node as Sheet).lost) { known.add(kind === 'cell' ? cvKey(k) : k); if (kind !== 'over') this.noteOf(id, kind, k, v) }
+        const rows = rowNode(id, 0).slice(0, -1)
+        for (const node of Object.keys(this.lost)) if (node.startsWith(rows)) for (const k of Object.keys(this.lost[node])) this.note(node, k, undefined)
+        for (const [kind, k, v] of cx.decSheet(o.node as Sheet).lost) { known.add(kind === 'cell' ? cvKey(k) : k); this.noteOf(id, kind, k, v) }
+        for (const [at, v] of this.healed) if (at.startsWith(rows)) this.note(at.slice(0, at.indexOf(' ')), at.slice(at.indexOf(' ') + 1), v)
         for (const [at, v] of this.healed) if (at.startsWith(`${n} `)) { known.add(at.slice(n.length + 1)); this.note(n, at.slice(n.length + 1), v) }
         for (const k of Object.keys(this.lost[n] ?? {})) if (!known.has(k) && !(k in more)) this.note(n, k, undefined)
         break
@@ -5386,7 +5390,7 @@ const same = (x: unknown, y: unknown): boolean => {
  *  of a sheet whose name another has it is nothing. */
 interface Named { id: string; name: string; kind?: string }
 /** …one that is about to be there: shown, whatever is known of it so far, and named when */
-interface Coming extends Named { put?: boolean; r?: Reg }
+interface Coming extends Named { put?: boolean; /** shown again: its name is no new one */ back?: true; r?: Reg }
 /** Two people can give two sheets one name at the same moment. The sheet that got it first keeps it, by
  *  the stamp of the naming and then by id (`all` is in that order), and the next is "Report (2)": the
  *  same on every copy, whatever else becomes of the tabs, until somebody names one of them again. */

@@ -299,6 +299,19 @@ console.log('\nOne rule each: what is known beside the text')
     ok(now.every((x) => x === undefined) && [a, b].every((p) => canon(p.sh()[key]) === canon(v)), `${key} put in and rows of it deleted, then the tab as it was before: there are none; and undone, they are whole`, [now, a.sh()[key]])
   }
   {
+    // One person makes a dataset a spreadsheet, and takes that back: what named it names it again, and what it said it says.
+    const { convertToRange } = await import('../dash/src/tableize.ts') as Any
+    const start = (t: Any): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', names: { n: { ref: 'Costs!$B$2:$B$3' }, m: { ref: 'Q!$A$1' } }, sheets: [{ id: 'q', name: 'Q', kind: 'canvas', cells: { A1: { f: '=SUM(Costs!B2:B3)' }, A2: { f: '=SUM(Costs[M])' }, A3: { v: 7 }, A4: { v: 8 } } },
+      { id: 't', name: 'Costs', kind: 'table', rids: [[1, 4]], nextRid: 5, steps: [], columns: [{ id: 'k', name: 'K', type: 'text' }, { id: 'm', name: 'M', type: 'number' }], data: { k: { enc: 'raw', v: ['a', 'b', 'c', 'd'] }, m: { enc: 'raw', v: [1, 2, 3, 4] } }, ...t }] })
+    for (const [what, t] of [['a dataset', {}], ['a table on a sheet', { placed: { on: 'q', r: 5, c: 2 } }], ['a dataset with formulas in single cells', { cells: { 'm:2': { f: '=Q!A3+1' }, 'm:3': { f: '=Costs!B1*2' }, 'k:1': { v: 'x', bold: true } } }]] as Array<[string, Any]>)
+      for (const [when, pre] of [['', null], [', after a row that it names was deleted', { op: 'shiftCanvas', sheet: 'q', axis: 'row', at: 2, count: -1 }], [', after a row was put in above', { op: 'shiftCanvas', sheet: 'q', axis: 'row', at: 0, count: 1 }]] as Array<[string, Any]>) {
+        const [a, b] = ['ann', 'bob'].map((n) => new Person(n, start(copy(t)))), said: string[] = [], look = (name: string, want: string): void => { b.hear(a.mail()); for (const p of [a, b]) if (shown(p) !== want) said.push(`${name}, ${p.name}: ${diff(shown(p), want)}`) }
+        b.c({ op: 'setTitle', title: 'Bob' }); a.hear(b.mail()); const first = shown(a); if (pre) a.c(pre); const before = shown(a); a.c(convertToRange(a.store.doc, 't').patches); const after = shown(a)
+        look('made', after); a.store.undo(); look('undone', before); a.store.redo(); look('redone', after); a.store.undo(); look('undone again', before); if (pre) { a.store.undo(); look('all undone', first) }
+        ok(!said.length && !a.refusedN, `${what} made a spreadsheet${when}; undone, redone and all undone: each time what it was, for both`, said.join('\n'))
+      }
+  }
+  {
     // Two tabs given one name at the same moment: the one that had it first has it, the other is "(2)", for everybody.
     const tabs = (ps: Person[]): string[] => ps.map((p) => p.store.doc.sheets.map((s: Any) => `${s.id}:${s.name}`).sort().join(' ')), one = (l: string[], want: string): boolean => l.every((x) => x === want)
     const [a, b, c] = people(); c.c({ op: 'setCanvasCells', sheet: 'x', cells: { B1: { f: '=O!B2' }, B2: { f: '=S!C3' } } }); swap(a, b, c)
