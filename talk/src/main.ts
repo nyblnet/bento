@@ -383,18 +383,23 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
    * dialog is cancelled takes none of that back.
    */
   let inviting = false
+  /** how many times Stop was pressed here: one pressed during the dialog stands */
+  let stops = 0
   const saveInvite = async (): Promise<void> => {
     if (!session || !isOwner(store.doc)) { view.status(t('Only the copy that started this talk can make invites.')); return }
     if (inviting) return
     const off = !sharingOn(store)
     if (off && offlineEnabled()) { view.status(t('Offline mode is on in this browser.')); return }
     inviting = true
+    const stopped = stops
     try {
       const copy = inviteCopy(store.doc, await mintInvite(store.doc.collab!.ownerPriv!, 'writer'))
       if (copy) await writeCopy(copy, 'invite', async () => {
-        if (off) await goLive()
+        const start = off && stops === stopped
+        if (start) await goLive()
         else tryJoin() // it was on: only the connection may be missing
-        return off && sharingOn(store) ? t('Live now. Send the invite copy, and save this talk too.') : t('Invite copy saved — send it to bring someone in')
+        if (start && !sharingOn(store)) return t('Offline mode is on in this browser.') + ' ' + t('Not live: what you write here reaches nobody else until you start a live session.')
+        return start ? t('Live now. Send the invite copy, and save this talk too.') : t('Invite copy saved — send it to bring someone in')
       })
     } catch (err) {
       view.status(t('Could not save: {why}', { why: (err as Error)?.message ?? String(err) }))
@@ -437,6 +442,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     },
     stopLive: () => {
       if (!session) return
+      stops++
       stopSharing(session, store)
       watched = null
       view.refreshLive()
@@ -495,6 +501,12 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     session.onNotice((n) => view.banner(() => noticeText(n)))
     tryJoin()
     store.on('doc', followSwitch)
+    // offline mode switched in another tab: connect if it was that, and say what is true now
+    window.addEventListener('storage', (e) => {
+      if (e.key !== null && e.key !== 'bento-offline') return
+      followSwitch()
+      view.refreshLive()
+    })
   }
 
   // saved messages, reminders and `#m=` links: the reader's, never the file's

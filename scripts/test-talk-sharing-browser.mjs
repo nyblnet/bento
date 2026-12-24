@@ -382,6 +382,35 @@ try {
       await p.close()
     }
 
+    // ---- offline mode switched in another tab of this browser, meanwhile
+    {
+      const dee = await person('Dee2', picker)
+      const f = await savedChat(plain), p = await open(dee, f), elsewhere = await open(dee, f)
+      const offline = (v) => elsewhere.evaluate((x) => (x ? localStorage.setItem('bento-offline', 'on') : localStorage.removeItem('bento-offline')), v)
+      await dialog(p, 'ok')
+      await offline(true)
+      await p.waitForTimeout(1900)
+      const s = await p.evaluate(() => document.getElementById('tkStatus').textContent)
+      ok((await sharing(p)).on === false && /offline mode/i.test(s) && !/live now/i.test(s), `offline mode switched on during it: the talk did not go live, and it says so (${J(s)})`)
+      await offline(false)
+      await goLive(p)
+      const file = docOf(await p.evaluate(() => window.bento.serialize()))
+      await p.close(); await offline(true)
+      const back = await open(dee, withDoc(file))
+      const held = (await state(back)).line
+      await offline(false)
+      ok(/offline mode/i.test(held) && await live(back) && (await state(back)).line === '', 'offline mode switched off elsewhere: a live talk that waited for it connects, and stops saying so')
+      await dee.close()
+    }
+    {
+      const p = await open(ana, await savedChat(plain))
+      await dialog(p, 'ok')
+      await goLive(p); await stop(p)
+      await p.waitForTimeout(1900)
+      ok((await sharing(p)).on === false, 'started and stopped during it: the Stop stands')
+      await p.close()
+    }
+
     // twice at once
     const c2 = await open(ana, await savedChat(plain))
     await answer(c2, 'cancel')
