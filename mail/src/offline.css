@@ -6,4 +6,6 @@
 .m-pref-what, .m-pref-now { margin: 0 0 6px; font-size: 12px; line-height: 1.45; }
 .m-pref-what { color: var(--muted); }
 .m-pref-now { color: var(--ink); font-weight: 600; }
-.m-pref-now:empty { display: none; }
+/* kept in the page while it is empty, not hidden: a status region that appears
+   together with its words may go unread */
+.m-pref-now:empty { margin: 0; }

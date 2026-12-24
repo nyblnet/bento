@@ -17,7 +17,7 @@
 import './accounts.css';
 import { el, button, setTip } from './chrome.ts';
 import { t } from './i18n.ts';
-import { openDialog, textButton, confirmDialog, count } from './mail-ui.ts';
+import { openDialog, textButton, confirmDialog, count, icon } from './mail-ui.ts';
 import type { AppContext } from './ctx.ts';
 import { SyncEngine, sessionUrlOk, MIN_TOKEN, type AccountStatus, type SyncReason } from './sync.ts';
 import { urlHoldsSecret } from './grants.ts';
@@ -51,13 +51,16 @@ export function statusText(s: AccountStatus): string {
 
 /** The status the bar shows for all accounts together. */
 function overall(engine: SyncEngine): { state: string; label: string } | null {
+  // First, whatever the accounts say and with none too: pictures and links are
+  // off, nothing below can be mended before it is off, and this is the way to
+  // the switch. The Accounts sheet still says what each one needs.
+  if (offlineEnabled()) return { state: 'offline', label: t('Offline mode') };
   const list = engine.accounts().map((a) => engine.status(a.id).state);
-  // said with no account too: pictures and links are off, and this is the way to the switch
-  if (!list.length) return offlineEnabled() ? { state: 'offline', label: t('Offline mode') } : null;
+  if (!list.length) return null;
   if (list.includes('syncing')) return { state: 'syncing', label: t('Syncing…') };
   if (list.includes('error')) return { state: 'error', label: t('Sync problem') };
   if (list.includes('signedout')) return { state: 'signedout', label: t('Sign in') };
-  if (list.includes('offline')) return { state: 'offline', label: offlineEnabled() ? t('Offline mode') : t('Offline') };
+  if (list.includes('offline')) return { state: 'offline', label: t('Offline') };
   return { state: 'connected', label: t('Up to date') };
 }
 
@@ -91,6 +94,13 @@ export function openAccounts(ctx: AppContext, engine: SyncEngine): void {
   function paintList() {
     const had = focusKey();
     list.replaceChildren();
+    if (offlineEnabled()) {
+      const line = el('div', 'm-acct-offline');
+      line.append(el('span', '', t('Offline mode is on. Nothing is sent or fetched until it is off.')),
+        // one sheet at a time: this one closes, and Preferences opens at the switch
+        act(textButton(t('Offline mode…'), () => { dlg.close(); ctx.commands.run('app.offline'); }), 'offline'));
+      list.append(line);
+    }
     const accts = engine.accounts();
     if (!accts.some((a) => a.id === signingIn)) { signingIn = ''; signIn = null; }
     if (!accts.length) list.append(el('p', 'm-acct-empty', t('No accounts yet. Mail in this file stays in this file.')));
@@ -121,7 +131,6 @@ export function openAccounts(ctx: AppContext, engine: SyncEngine): void {
         const b = act(textButton(t('Sync now'), () => { if (!busy) void engine.sync(a.id); }), 'sync');
         b.setAttribute('aria-disabled', String(busy));
         acts.append(b);
-        if (s.reason === 'mode') acts.append(act(textButton(t('Offline mode…'), () => ctx.commands.run('app.offline')), 'offline'));
       }
       acts.append(act(textButton(t('Remove'), () => {
         confirmDialog(t('Remove {name}?', { name: a.name }),
@@ -223,16 +232,16 @@ export function openAccounts(ctx: AppContext, engine: SyncEngine): void {
 
   paintList();
   const off = engine.onStatus(paintList);
-  openDialog({ title: t('Accounts'), cls: 'm-accounts', body: [list, form], actions: [], cancel: t('Done'), onClose: off });
+  const dlg = openDialog({ title: t('Accounts'), cls: 'm-accounts', body: [list, form], actions: [], cancel: t('Done'), onClose: off });
   if (!engine.accounts().length) url.focus();
 }
 
 /** The bar's sync status, the commands, and the start of syncing. */
 export function mountAccounts(ctx: AppContext, engine: SyncEngine): void {
   // One click from "Offline mode" to the switch
-  const toSwitch = () => pill.dataset.state === 'offline' && offlineEnabled();
+  const toSwitch = offlineEnabled;
   const pill = button('m-sync', () => ctx.commands.run(toSwitch() ? 'app.offline' : 'app.accounts'));
-  pill.append(el('span', 'm-sync-dot'), el('span', 'm-sync-label'));
+  pill.append(el('span', 'm-sync-dot'), icon('offline', 15), el('span', 'm-sync-label'));
   pill.hidden = true;
   ctx.chrome.tools.prepend(pill);
   // Enter on the focused pill presses it: kept from the page's own keys
@@ -244,6 +253,7 @@ export function mountAccounts(ctx: AppContext, engine: SyncEngine): void {
     pill.hidden = !o;
     if (!o) return;
     pill.dataset.state = o.state;
+    pill.classList.toggle('m-sync-mode', offlineEnabled());
     pill.querySelector('.m-sync-label')!.textContent = o.label;
     setTip(pill, toSwitch() ? t('Offline mode is on. Open the switch in Preferences') : `${t('Accounts')}: ${engine.accounts().map((a) => `${a.name} — ${statusText(engine.status(a.id))}`).join('; ')}`);
   };

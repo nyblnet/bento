@@ -23451,6 +23451,7 @@ Guarded by `scripts/test-offline.ts`, `scripts/test-offline-tabs-browser.mjs`, `
   setting of mail's: the row shows the state as it is, whichever tab turned it.
 - **It says how far it reaches.** The state is kept per origin, so it covers the Bento pages this browser opens from the same
   place, not every one it can open. Where the browser keeps no site data it holds for this tab until a reload, and says so.
-- **"Offline mode" is always one click from the switch**, and the bar says it with no account too: pictures and links are off
-  then as well.
+- **The bar says Offline mode before anything else**, one click from the switch: with no account too, for pictures and links
+  are off, and over a refused sign-in, which cannot be mended before it is off. The Accounts sheet says both.
+- **Mail a server holds for later still goes out**, and the row says so: no switch here reaches it.
 - **It says what becomes of a message on its way out** in the row itself, before and after; no second dialog.

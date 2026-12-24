@@ -204,7 +204,10 @@ export const underWay = (): { held: number; out: number } => ({ held: held.lengt
 const watchers = new Set<() => void>();
 /** Called when either may have changed. Returns the unsubscribe. */
 export function onSending(fn: () => void): () => void { watchers.add(fn); return () => { watchers.delete(fn); }; }
-const told = (): void => { for (const f of [...watchers]) f(); };
+const told = (): void => { for (const f of [...watchers]) try { f(); } catch { /* its own trouble, never the message's */ } };
+
+/** Mail a server holds for later, or may (sync.ts). */
+export const serverHolds = (): boolean => !!engine?.mayHold();
 
 function release(h: Held): void {
   const i = held.indexOf(h);

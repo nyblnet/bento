@@ -88,6 +88,8 @@ interface Rt {
   /** What the server holds for later; null when not known (not asked yet,
    *  offline, signed out). Memory only. */
   scheduled: ScheduledSend[] | null;
+  /** How many it held when it last said; null: it never has. */
+  lastHeld: number | null;
 }
 
 /** A held message, with the account that holds it. */
@@ -342,7 +344,7 @@ export class SyncEngine {
     const mine = list.find((rt) => rt.ids?.some((i) => (exact ? i.email === a : identityCovers(i.email, a))))
       ?? list.find((rt) => (rt.acct.address ?? '').toLowerCase() === a);
     if (!mine) {
-      const pending = list.find((rt) => rt.ids === null && (rt.status.state === 'syncing' || rt.running));
+      const pending = list.find((rt) => rt.ids === null && (rt.status.state === 'syncing' || (rt.running && rt.status.state !== 'offline')));
       if (pending) return { ok: false, why: 'checking', account: pending.acct.name };
       const away = list.find((rt) => rt.ids === null && rt.status.state === 'offline');
       return away ? { ok: false, why: 'offline', account: away.acct.name } : { ok: false, why: 'nomatch' };
@@ -351,8 +353,10 @@ export class SyncEngine {
     const s = mine.status;
     if (s.state === 'signedout' || (s.state === 'error' && s.reason === 'auth')) return { ok: false, why: 'signedout', account };
     if (mine.ids === null) {
-      if (s.state === 'syncing' || mine.running) return { ok: false, why: 'checking', account };
+      // before `running`: a run that ended offline has said so, and nothing
+      // more is said when it is over
       if (s.state === 'offline') return { ok: false, why: 'offline', account };
+      if (s.state === 'syncing' || mine.running) return { ok: false, why: 'checking', account };
       return { ok: false, why: mine.canSubmit || s.state !== 'connected' ? 'noidentity' : 'nosubmit', account };
     }
     if (!mine.canSubmit) return { ok: false, why: 'nosubmit', account };
@@ -398,6 +402,13 @@ export class SyncEngine {
     }
     list.sort((a, b) => a.sendAt - b.sendAt);
     return { list, unknown };
+  }
+
+  /** Does a server hold mail for later, as far as is known? One that cannot be
+   *  asked now counts, unless it held none when it last said. */
+  mayHold(): boolean {
+    for (const rt of this.#rt.values()) if (rt.scheduled ? rt.scheduled.length : (!rt.delayKnown || rt.delayMax > 0) && rt.lastHeld !== 0) return true;
+    return false;
   }
 
   /** Whether any account can hold mail, or might (not asked yet). */
@@ -486,7 +497,7 @@ export class SyncEngine {
    *  mail at all; a failure other than the connection leaves it unknown. */
   async #askScheduled(rt: Rt, client: JmapClient): Promise<void> {
     if (!rt.canSubmit || rt.delayMax <= 0) { rt.scheduled = null; return; }
-    try { rt.scheduled = await client.scheduled(); } catch (e) {
+    try { rt.scheduled = await client.scheduled(); rt.lastHeld = rt.scheduled.length; } catch (e) {
       rt.scheduled = null;
       if (e instanceof JmapError && (e.kind === 'network' || e.kind === 'auth')) throw e;
     }
@@ -517,7 +528,7 @@ export class SyncEngine {
       const rt: Rt = {
         acct: a, cache: null, boxes: [], mail: new Map(), raws: new Map(),
         status: { state: 'signedout', reason: '', at: 0, messages: 0 }, running: null, again: false, loaded: false,
-        canSubmit: false, ids: null, delayMax: 0, delayKnown: false, scheduled: null,
+        canSubmit: false, ids: null, delayMax: 0, delayKnown: false, scheduled: null, lastHeld: null,
       };
       this.#rt.set(a.id, rt);
       void this.#boot(rt);
