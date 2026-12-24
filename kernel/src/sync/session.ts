@@ -283,12 +283,13 @@ export interface ShowVerbs {
 export interface ShowConfig {
   /** raw AES-GCM show key Ke, base64url */
   showKey: string
-  /** null = this op is not for the audience (dropped from the aud stream) */
+  /** null = the audience may not see what this op changes. Asked first, so that such
+   *  an edit costs nothing; what is sent is made from snapshot() (projectToAudience). */
   projectOp(op: Op): Op | null
   /** the projected document ONLY. The session builds the sync state itself
    *  (freshAudState) — an adopt of this doc, so no stash or text history leaks
    *  past the projection. The app must NOT supply a state; there is nowhere it
-   *  could get a safe one. */
+   *  could get a safe one. A copy: the session keeps it to compare the next with. */
   snapshot(): { doc: SyncDoc }
 }
 
@@ -1398,12 +1399,19 @@ export class SyncSession {
     return this.transports.find((t) => typeof t.setShowKey === 'function')
   }
 
-  /** A sync state built ONLY from the projected doc — adopt-shaped, so it
-   *  carries no stash and no text history to leak past the projection. */
-  private freshAudState(doc: SyncDoc): SyncStateJSON {
-    const eng = new this.host.engine(this.actor)
-    eng.adopt(doc as never)
-    return JSON.parse(JSON.stringify(eng.toJSON())) as SyncStateJSON
+  /** What the audience has been sent: the projected document as it was, and the engine
+   *  that makes its edits. Not the room's engine: see projectToAudience. */
+  private showSent: { doc: SyncDoc; engine: SyncEngine } | null = null
+
+  /** Send the audience the whole projected document, and start its edits from there.
+   *  The state is built ONLY from that document, so it carries no stash and no text
+   *  history to leak past the projection. Its one stamp is the time, which passes
+   *  whatever the audience has from an earlier snapshot, show or handout. */
+  private sendShowSnap(tr: Transport | undefined, cfg: ShowConfig) {
+    const { doc } = cfg.snapshot(), engine = new this.host.engine(tabActor())
+    engine.adoptAt(doc as never, Math.max(Date.now(), (this.showSent?.engine.lamport ?? 0) + 1))
+    this.showSent = { doc, engine }
+    return tr?.sendAudSnap?.(doc, JSON.parse(JSON.stringify(engine.toJSON())) as SyncStateJSON)
   }
 
   /**
@@ -1440,9 +1448,8 @@ export class SyncSession {
         new Promise<boolean>((r) => { timer = setTimeout(() => r(false), this.showReadyWaitMs) }),
       ])); still()
       await step(tr.sendVerb?.('live')); still()
-      const snap = cfg.snapshot()
       this.showCfg = cfg // from here on an edit is newer than the snapshot
-      await step(tr.sendAudSnap?.(snap.doc, this.freshAudState(snap.doc))); still()
+      await step(this.sendShowSnap(tr, cfg)); still()
     } catch (err) {
       if (this.cancelStart === cancel) await this.endShow()
       else await this.showEnding // the caller may close the connection next
@@ -1463,6 +1470,7 @@ export class SyncSession {
   private dropShow() {
     this.show = null
     this.showCfg = null
+    this.showSent = null
     const cancel = this.cancelStart
     this.cancelStart = null
     cancel?.()
@@ -1475,21 +1483,33 @@ export class SyncSession {
    *  start, nothing more does. */
   async endShow(): Promise<void> {
     const tr = this.showTransport(), on = !!this.show
-    if (on) this.show = this.showCfg = this.cancelStart = null
+    if (on) this.show = this.showCfg = this.showSent = this.cancelStart = null
     else this.dropShow()
     this.showEnding = Promise.resolve(tr?.sendVerb?.('end'))
     await this.showEnding
     if (on && !this.cancelStart) await tr?.setShowKey?.(null) // else a newer start's
   }
 
-  /** Each local op batch, projected onto the aud stream. An op the app maps to
-   *  null is not the audience's to see; a batch that projects to nothing sends
-   *  no frame. */
-  private projectToAudience(ops: Op[]) {
-    if (!this.showCfg) return
-    const projected: Op[] = []
-    for (const op of ops) { const p = this.showCfg.projectOp(op); if (p) projected.push(p) }
-    if (projected.length) void this.showTransport()?.sendAud?.(projected)
+  /**
+   * After any change to the document during a show: send the audience what changed in
+   * ITS view of it, as edits of the show's own engine.
+   *
+   * Never the room's ops. Those are numbered per person, and the audience has not had
+   * the earlier ones, nor those the projection hides, so it waited for them forever;
+   * and a text edit names letters by a history the snapshot leaves out. An edit the
+   * audience may not see sends no frame.
+   */
+  private projectToAudience(ops?: Op[]) {
+    const cfg = this.showCfg, sent = this.showSent
+    if (!cfg || !sent || (ops && !ops.some((op) => cfg.projectOp(op)))) return
+    const { doc } = cfg.snapshot()
+    let out: Op[]
+    try { out = sent.engine.diff(sent.doc as never, doc as never, { text: true }) } catch (err) {
+      console.error('[bento-sync] show edit failed, sending the whole deck', err)
+      return this.showCheckpoint()
+    }
+    sent.doc = doc
+    if (out.length) void this.showTransport()?.sendAud?.(out)
   }
 
   /** The relay asked us to checkpoint (soft cap) or refused an aud op
@@ -1498,18 +1518,32 @@ export class SyncSession {
    *  resending. The session does this itself (it holds snapshot()); the event
    *  is for the app's awareness. */
   showCheckpoint(): void {
-    if (!this.showCfg) return
-    const snap = this.showCfg.snapshot()
-    void this.showTransport()?.sendAudSnap?.(snap.doc, this.freshAudState(snap.doc))
+    if (!this.showCfg || !this.showSent) return
+    void this.sendShowSnap(this.showTransport(), this.showCfg)
     this.emitShow({ t: 'checkpoint' })
   }
   showCount(n: number): void { this.emitShow({ t: 'count', n }) }
   showVerb(kind: 'nav' | 'black' | 'laser', payload: unknown): void { this.emitShow({ t: 'verb', kind, payload }) }
   showClosed(code: number): void { this.emitShow({ t: 'closed', code }) }
-  /** An aud op batch arrived (audience): apply through the reader path. */
-  applyShowOps(ops: Op[]): void { this.applyRemote(ops) }
-  /** An aud snapshot arrived (audience). */
-  applyShowSnap(doc: SyncDoc, state: SyncStateJSON): void { this.applySnapshot(doc, state) }
+  /** An aud op batch arrived (audience): apply through the reader path. They come in
+   *  order, and nobody could send a missing one, so each takes the next number here:
+   *  slides up to 1.3.2 sends its room's ops, and their own numbers have gaps. */
+  applyShowOps(ops: Op[]): void {
+    const at: Record<string, number> = Object.create(null)
+    this.applyRemote(ops.filter(isOp).map((op) => ({ ...op, s: at[op.a] = (at[op.a] ?? this.state.vv[op.a] ?? 0) + 1 })))
+  }
+  /** An aud snapshot arrived (audience). It is the deck, whatever this copy held: the
+   *  audience has no edits of its own, and a slide deleted since is not in it. */
+  applyShowSnap(doc: SyncDoc, state: SyncStateJSON): void {
+    if (!state || state.v !== SYNC_V) return
+    const engine = new this.host.engine(this.actor), view = this.host.captureView?.()
+    this.applying = true
+    try {
+      if (!engine.takeSnapshot(this.store.doc as never, doc as never, state).changed) return
+      this.state = engine
+      this.afterRemoteChange(true, view)
+    } finally { this.applying = false }
+  }
 
   /** the editor subscribes here to toast what the relay refused */
   onNotice(fn: (n: SyncNotice) => void): () => void {
@@ -1690,6 +1724,7 @@ export class SyncSession {
         // This is what converges a 3-tab offline chain (A forks, B merges A, C
         // joins asking B) over replay-less BroadcastChannel.
         this.carriesForkState = true
+        this.projectToAudience()
       }
     } finally {
       this.applying = false

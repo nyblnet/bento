@@ -873,6 +873,34 @@ export class SyncEngine {
    * Structural diff between two document snapshots → ops, updating our own
    * registers as it mints (own ops are "pre-applied"; apply() skips them).
    */
+  /**
+   * Adopt `doc` as if all of it had been assigned just now, at clock `l`: every node,
+   * its place and every synced document field get that one stamp. A copy that already
+   * has a node takes this version of it; after a plain adopt (no stamps) it keeps its
+   * own. For a live show's snapshot, whose readers hold a handout of any age.
+   */
+  adoptAt(doc: BentoDoc, l: number) {
+    const r = (): Reg => [l, this.actor]
+    this.lamport = l
+    this.adopt(doc)
+    for (const [id, e] of Object.entries(this.pos)) { e.r = r(); this.births[id] = r() }
+    // the ones `doc` lacks too, so that a reader drops its old value
+    for (const k of new Set([...Object.keys(doc), ...Object.keys(this.S.classes ?? {})])) {
+      if (k === this.S.parents || !this.outboundDocKey(k)) continue
+      const keys = this.S.maps.has(k) ? Object.keys((doc as unknown as Record<string, object>)[k] ?? {}).map((ak) => `${k}.${ak}`) : [k]
+      for (const key of keys) this.regs[`${DOC_NODE} ${key}`] = r()
+    }
+  }
+
+  /** Make `doc` the snapshot's, on an engine that has seen nothing: for a reader with
+   *  no edits of its own. A refused snapshot changes nothing. */
+  takeSnapshot(doc: BentoDoc, rdoc: BentoDoc, rstate: SyncStateJSON): ApplyResult {
+    const was = P(this.S, doc).splice(0)
+    const res = this.mergeSnapshot(doc, rdoc, rstate)
+    if (!P(this.S, doc).length) { P(this.S, doc).push(...was); res.changed = false }
+    return res
+  }
+
   diff(before: BentoDoc, after: BentoDoc, opts: DiffOpts = {}): Op[] {
     const from = this.seq
     // a throw means none of these ops is sent, so none may keep its number
