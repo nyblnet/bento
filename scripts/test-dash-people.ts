@@ -239,7 +239,7 @@ console.log('\nOne rule each: what is known beside the text')
       ['a row put into a dataset; filled in', (a) => insertRowsAt(tab(a, 't'), 1, 1), (b) => ({ op: 'setCells', sheet: 't', col: 'k', rids: [b.sh('t').rids.flatMap(([x, n]: Any) => Array.from({ length: n }, (_, i) => x + i))[1]], v: ['Bob'] })],
       ['a column put into a dataset; filled in', () => ({ op: 'addColumn', sheet: 't', column: { id: 'w', name: 'W', type: 'text' }, data: { enc: 'raw', v: [null, null, null, null, null] } }), () => ({ op: 'setCells', sheet: 't', col: 'w', rids: [3], v: ['Bob'] })],
       ['a comment; answered', () => ({ op: 'setComment', sheet: 's', id: 'c', comment: { id: 'c', author: 'a', at: '2026-01-01T00:00:00Z', text: 'Ann' } }), (b) => ({ op: 'setComment', sheet: 's', id: 'c', comment: { ...tab(b, 's').comments[0], replies: [{ id: 'r', author: 'b', at: '2026-01-01T00:00:00Z', text: 'Bob' }] } })],
-      ['the tabs put in another order; one added', (a) => ({ op: 'reorderSheets', order: a.store.doc.sheets.map((x: Any) => x.id).reverse() }), () => ({ op: 'setSheet', id: 'n', sheet: { id: 'n', name: 'New', kind: 'canvas', cells: {} } })],
+      ['the last tab moved to the front; moved to the middle', (a) => { const l = a.store.doc.sheets.map((x: Any) => x.id); return { op: 'reorderSheets', order: [l.at(-1), ...l.slice(0, -1)] } }, (b) => { const [x, ...l] = b.store.doc.sheets.map((x: Any) => x.id); return { op: 'reorderSheets', order: [...l.slice(0, 2), x, ...l.slice(2)] } }],
     ]
     const act = (x: Two): [Person[], string, string] => {
       const ps = ['ann', 'bob', 'cat'].map((n) => new Person(n, start())), [a, b] = ps; a.c(cells('s', { K9: { v: 'before' } })); swap(...ps); const zero = shown(a)

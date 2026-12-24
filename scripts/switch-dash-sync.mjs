@@ -60,6 +60,13 @@ export const SWITCHES = [
   { off: "a column set while its dataset is a spreadsheet", by: "rename", find: "{ this.pend(node, op); return } // (it is a spreadsheet by now", put: "return // (it is a spreadsheet by now" },
   { off: "columns put in again with their sheet, by snapshot", by: "people", find: "if (rc && !(b && regNewer(b, this.births[id])))", put: "if (0 as any)" },
   { off: "columns of a deleted dataset are renamed too", by: "rename", find: "return { flats: [...cols.keys()], words,", put: "return { flats: [...at.keys()], words," },
+  { off: "an undone row goes where its number says", by: "back", find: "          at[i] = n\n", put: "          at[i] = Math.min(q.at?.[i] ?? n, t.rows.length)\n" },
+  { off: "…and gets a new place", by: "back", find: "const key = had > lo && (!hi || had < hi) ? had : ", put: "const key = " },
+  { off: "an undone column has its values by number", by: "back", find: "{ data: alignColumnData(p.data, t.then, t.rows) }", put: "{ data: p.data }" },
+  { off: "…and forgets those of deleted rows", by: "back", method: "mintAway", start: "if (1) return;" },
+  { off: "…and goes where its number says", by: "back", find: "at = o === undefined ? Math.min(p.at ?? t.cols.length, t.cols.length)", put: "at = 1 ? Math.min(p.at ?? t.cols.length, t.cols.length)" },
+  { off: "a tab moved twice goes back all the same", by: "back", find: "if (!went.length || went.some((x) => late(this.pos[node(x)]?.r))) return null", put: "if (!went.length) return null" },
+  { off: "rows go from under a table", by: "back", find: "if ([...judgePlacements(doc).honoured", put: "if (0 && [...judgePlacements(doc).honoured" },
   { off: "a step's later patches say places as they are now", by: "people", find: "          cx = this.cx(W)\n", put: "" },
   // what a reviewer of 2026-12-24 switched off
   { off: "a name without a sheet is never tied by a later edit", by: "people", find: "    if (!this.loose.size) return\n    // (not to a sheet", put: "    return\n    // (not to a sheet" },

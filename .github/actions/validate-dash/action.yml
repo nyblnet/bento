@@ -1225,6 +1225,10 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-people.ts
 
+    - name: what an undo brings back in dash goes back to its place
+      shell: bento-step {0}
+      run: node scripts/test-dash-back.ts
+
     - name: a tab, a dataset or a column gets another name, and no number changes
       shell: bento-step {0}
       run: node scripts/test-dash-rename.ts

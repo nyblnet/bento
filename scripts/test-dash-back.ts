@@ -1,0 +1,79 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// WHAT AN UNDO BRINGS BACK GOES BACK TO ITS PLACE, whoever has worked beside it since: a row of a dataset between
+// the rows it stood between, a column with each value in its own row, a tab among the tabs that are there. What
+// cannot be done whole is refused, says so, and does not stand in the way of the step before it.
+//
+//   node scripts/test-dash-back.ts
+import { Person, copy, type Any } from './lib/dash-people.ts'
+const { deleteRowsAt, insertRowsAt, deleteColumn, moveColumn, setRidBlock } = await import('../dash/src/rowcol.ts') as Any
+const { convertToRange } = await import('../dash/src/tableize.ts') as Any
+let checks = 0, failures = 0
+const ok = (cond: boolean, msg: string, more?: unknown): void => { checks++; if (!cond) failures++; console.log(`  ${cond ? 'ok   ' : 'FAIL '} ${msg}${cond || more === undefined ? '' : `\n        ${JSON.stringify(more).slice(0, 700)}`}`) }
+const book = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', sheets: [
+  { id: 't', name: 'T', kind: 'table', rids: [[1, 6]], nextRid: 7, steps: [], columns: [{ id: 'k', name: 'K', type: 'text' }, { id: 'm', name: 'M', type: 'number' }, { id: 'z', name: 'Z', type: 'text' }], data: { k: { enc: 'raw', v: [...'abcdef'] }, m: { enc: 'raw', v: [1, 2, 3, 4, 5, 6] }, z: { enc: 'dict', dict: ['x', 'y'], idx: [0, 1, 0, 1, 0, 1] } }, cells: { 'm:3': { v: 33, was: 3 } } },
+  { id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 1 }, A2: { v: 2 }, A3: { v: 3 }, A4: { v: 4 }, C2: { f: '=SUM(A1:A4)' } } }, { id: 'x', name: 'X', kind: 'canvas', cells: {} }, { id: 'y', name: 'Y', kind: 'canvas', cells: {} } ] })
+const people = (n = 2): Any[] => ['ann', 'bob', 'cat'].slice(0, n).map((k) => new Person(k, book()))
+const swap = (...ps: Any[]): void => { const m = ps.map((p) => p.mail()); ps.forEach((p, i) => m.forEach((x, j) => { if (i !== j) p.hear(x) })) }
+const vals = (p: Any, c: string): Any[] => { const d = p.sh('t').data[c]; return !d ? [] : d.enc === 'dict' ? d.idx.map((i: Any) => (i === null ? null : d.dict[i])) : d.v }
+const rows = (p: Any): string => vals(p, 'k').map((v) => v ?? '_').join('')
+const all = (ps: Any[], get: (p: Any) => string, want: string, msg: string, refused = 0): void => ok(ps.every((p) => get(p) === want) && ps[0].refusedN === refused, msg, [ps.map(get), want, ps[0].refusedN])
+const del = (p: Any, v: string, n = 1): void => p.c(deleteRowsAt(p.sh('t'), rows(p).indexOf(v), n)), add = (p: Any, before: string, v: string): void => { setRidBlock(1000 * (p.name.charCodeAt(0) - 96)); const at = rows(p).indexOf(before), l = insertRowsAt(p.sh('t'), at, 1); p.c([{ ...l[0], values: { k: [v] } }]) }
+const undo = (p: Any): void => { p.store.undo() }
+const start = (name: string): void => console.log(name)
+
+start('A row of a dataset')
+for (const [what, bob, want] of [
+  ['one above it deleted', (b: Any) => del(b, 'a'), 'bcdef'], ['one put in above', (b: Any) => add(b, 'a', 'X'), 'Xabcdef'], ['the one before it deleted', (b: Any) => del(b, 'b'), 'acdef'], ['the one after it deleted', (b: Any) => del(b, 'd'), 'abcef'],
+  ['both beside it deleted', (b: Any) => { del(b, 'b'); del(b, 'd') }, 'acef'], ['all the others deleted', (b: Any) => { del(b, 'a', 2); del(b, 'd', 3) }, 'c'], ['three put in above, two deleted', (b: Any) => { add(b, 'b', 'X'); add(b, 'b', 'Y'); add(b, 'b', 'Z'); del(b, 'a'); del(b, 'e') }, 'XYZbcdf'],
+] as Any) {
+  const [a, b, c] = people(3); del(a, 'c'); swap(a, b, c); bob(b); swap(a, b, c); undo(a); swap(a, b, c); all([a, b, c], rows, want, `deleted, then ${what} by a colleague, and undone`)
+  a.store.redo(); swap(a, b, c); all([a, b, c], rows, want.replace('c', ''), '…done again'); undo(a); swap(a, b, c); all([a, b, c], rows, want, '…and undone again'); ok(vals(a, 'm')[rows(a).indexOf('c')] === 3 && a.sh('t').cells['m:3']?.v === 33, '…with its values', [vals(a, 'm'), a.sh('t').cells])
+}
+{
+  const [a, b] = people(); del(a, 'b'); del(a, 'd'); del(a, 'e'); swap(a, b); del(b, 'a'); add(b, 'f', 'X'); swap(a, b); undo(a); swap(a, b); all([a, b], rows, 'cXef', 'three deleted one after another, a row deleted and one put in by a colleague: the last one back'); undo(a); swap(a, b); all([a, b], rows, 'cdXef', '…the one before'); undo(a); swap(a, b); all([a, b], rows, 'bcdXef', '…and the first')
+  const [c, d] = people(); del(c, 'b', 3); swap(c, d); del(d, 'a'); swap(c, d); undo(c); swap(c, d); all([c, d], rows, 'bcdef', 'three deleted at once'); 
+  const [e, f] = people(); add(e, 'd', 'N'); swap(e, f); del(f, 'a'); swap(e, f); undo(e); swap(e, f); e.store.redo(); swap(e, f); all([e, f], rows, 'bcNdef', 'a new row undone and done again')
+  const [g, h] = people(); del(g, 'c'); swap(g, h); del(h, 'a'); undo(g); swap(g, h); all([g, h], rows, 'bcdef', 'undone at the moment the colleague deletes one')
+}
+for (const [x, y] of ['cd', 'dc']) { const [a, b] = people(); del(a, x); del(b, y); swap(a, b); undo(a); undo(b); swap(a, b); all([a, b], rows, 'abcdef', `two people each delete one, and both undo at the same moment (${x}, ${y})`) }
+start('A column of a dataset')
+{
+  const cols = (p: Any): string => p.sh('t').columns.map((c: Any) => c.id).join(''), m = (p: Any): string => `${cols(p)} ${rows(p)} ${vals(p, 'm').map((v) => v ?? '_').join('')}`
+  for (const [what, bob, want] of [['a row above deleted', (b: Any) => del(b, 'b'), 'kmz acdef 13456'], ['a row put in', (b: Any) => add(b, 'b', 'X'), 'kmz aXbcdef 1_23456'], ['the column before it deleted', (b: Any) => b.c(deleteColumn(b.sh('t'), 'z')), 'km abcdef 123456'], ['the column after it moved to the front', (b: Any) => b.c(moveColumn(b.sh('t'), 'z', 0)), 'zkm abcdef 123456'], ['a column put in at the front', (b: Any) => b.c({ op: 'addColumn', sheet: 't', column: { id: 'n', name: 'N', type: 'text' }, at: 0 }), 'nkmz abcdef 123456']] as Any) {
+    const [a, b, c] = people(3); a.c(deleteColumn(a.sh('t'), 'm')); swap(a, b, c); bob(b); swap(a, b, c); undo(a); swap(a, b, c); all([a, b, c], m, want, `deleted, then ${what} by a colleague, and undone`)
+    if (what.startsWith('a row above')) { undo(b); swap(b, a, c); all([a, b, c], m, 'kmz abcdef 123456', '…and the row back too, with its value in that column') }
+  }
+  const [a, b] = people(); a.c(moveColumn(a.sh('t'), 'z', 0)); swap(a, b); b.c({ op: 'addColumn', sheet: 't', column: { id: 'n', name: 'N', type: 'text' }, at: 2 }); swap(a, b); undo(a); swap(a, b); all([a, b], cols, 'knmz', 'moved, a column put in by a colleague, and undone')
+  const [c, d] = people(); c.c(moveColumn(c.sh('t'), 'z', 0)); swap(c, d); d.c(moveColumn(d.sh('t'), 'z', 2)); swap(c, d); undo(c); swap(c, d); all([c, d], cols, 'kmz', 'moved, and moved elsewhere by a colleague: it stays, and says so', 1)
+}
+{
+  const [a, b, c] = people(3); b.c(deleteColumn(b.sh('t'), 'm')); c.c(convertToRange(c.store.doc, 't').patches); const m1 = c.mail(); a.hear(m1); c.store.undo(); const m2 = c.mail(); a.hear(m2); a.c({ op: 'setCells', sheet: 't', col: 'm', rids: [2], v: [101] }); a.c({ op: 'setOverrides', sheet: 't', keys: ['m:4'], v: [{ v: 44, was: 4 }] }); const v = a.mail(); b.hear(v); b.hear(m1); b.hear(m2); const d = b.mail(); a.hear(d); c.hear(d); c.hear(v)
+  ok([a, b, c].every((p) => vals(p, 'm')[1] === 101 && p.sh('t').cells['m:4']?.v === 44), 'typed in a column that Bob has deleted, while the dataset was a spreadsheet and back: the value is there for him too', [a, b, c].map((p) => vals(p, 'm')))
+}
+start('A tab')
+{
+  const tabs = (p: Any): string => p.store.doc.sheets.map((s: Any) => s.id).join(''), move = (p: Any, order: string): void => p.c({ op: 'reorderSheets', order: [...order] }), put = (p: Any, id: string, at: number): void => p.c({ op: 'setSheet', id, sheet: { id, name: id.toUpperCase(), kind: 'canvas', cells: {} }, at })
+  for (const [what, bob, want] of [['a tab put in', (b: Any) => put(b, 'n', 1), 'ntsxy'], ['a tab deleted', (b: Any) => b.c({ op: 'setSheet', id: 's' }), 'txy'], ['the one before its place deleted', (b: Any) => b.c({ op: 'setSheet', id: 'x' }), 'tsy'], ['another one moved', (b: Any) => move(b, 'ysxt'), 'sxyt'], ['a tab renamed', (b: Any) => b.c({ op: 'setSheetProps', sheet: 's', props: { name: 'New' } }), 'tsxy']] as Any) {
+    const [a, b, c] = people(3); move(a, 'ytsx'); swap(a, b, c); bob(b); swap(a, b, c); undo(a); swap(a, b, c); all([a, b, c], tabs, want, `moved to the front, then ${what} by a colleague, and undone`)
+  }
+  const [a, b] = people(); a.c({ op: 'setCanvasCells', sheet: 's', cells: { B1: { v: 'x' } } }); move(a, 'ytsx'); swap(a, b); move(b, 'tsyx'); swap(a, b); undo(a); swap(a, b); all([a, b], tabs, 'tsyx', 'moved, and moved elsewhere by a colleague: it stays, and says so', 1)
+  undo(a); swap(a, b); all([a, b], (p) => String(p.sh('s').cells.B1?.v), 'undefined', '…and the step before it can still be undone', 1)
+  const [c, d] = people(); move(c, 'ytsx'); swap(c, d); d.c({ op: 'setSheet', id: 'y' }); swap(c, d); undo(c); swap(c, d); all([c, d], tabs, 'tsx', 'moved, and deleted by a colleague: nothing to move back, and says so', 1)
+}
+start('A new row or column that a colleague has given a size')
+for (const [axis, z] of [['row', { rows: { 3: 40 } }], ['col', { cols: { C: 140 } }]] as Any) {
+  const [a, b] = people(); a.c({ op: 'shiftCanvas', sheet: 's', axis, at: 1, count: 2 }); swap(a, b); b.c({ op: 'setCanvasSizes', sheet: 's', ...z }); swap(a, b); undo(a); swap(a, b)
+  ok([a, b].every((p) => JSON.stringify([p.sh('s').rows ?? null, p.sh('s').cols ?? null]) === (axis === 'row' ? '[{"2":40},null]' : '[null,{"B":140}]')) && a.kept === 1 && !a.refusedN, `${axis}: that one stays, the other goes, and it is said`, [a.sh('s'), a.kept, a.refusedN])
+}
+start('A row under a table that somebody has made since')
+{
+  const table = (r: number, c = 0): Any => ({ op: 'setSheet', id: 'p', sheet: { id: 'p', name: 'P', kind: 'table', placed: { on: 's', r, c }, rids: [[1, 3]], nextRid: 4, steps: [], columns: [{ id: 'k', name: 'K', type: 'text' }], data: { k: { enc: 'raw', v: ['p', 'q', 'r'] } } } }), S = (p: Any): string => JSON.stringify([p.sh('p')?.placed, Object.keys(p.sh('s').cells).sort()])
+  const row = { op: 'shiftCanvas', sheet: 's', axis: 'row', at: 5, count: 2 }
+  { const [a, b] = people(); a.c({ op: 'setCanvasCells', sheet: 's', cells: { H1: { v: 'x' } } }); a.c(copy(row)); swap(a, b); b.c(table(5)); swap(a, b); const was = S(a); undo(a); swap(a, b); all([a, b], S, was, 'rows put in, a table made on them by a colleague: the rows stay, and it says so', 1); undo(a); swap(a, b); ok(!a.sh('s').cells.H1 && !b.sh('s').cells.H1 && a.refusedN === 1, '…and the step before can still be undone', a.sh('s').cells) }
+  { const [a, b] = people(); a.c(copy(row)); swap(a, b); b.c(table(8)); swap(a, b); undo(a); swap(a, b); ok(!a.refusedN && [a, b].every((p) => p.sh('p').placed.r === 6), 'a table made below them goes up with the rest', [a.refusedN, a.sh('p').placed]) }
+  { const [a, b] = people(); a.c({ ...row, axis: 'col', at: 1 }); swap(a, b); b.c(table(8, 1)); swap(a, b); undo(a); swap(a, b); ok(a.refusedN === 1 && b.sh('p').placed.c === 1, 'the same for columns', [a.refusedN, a.sh('p').placed]) }
+}
+console.log(`\n${failures ? `FAILED ${failures} of ${checks}` : `ok: ${checks}`} checks`)
+process.exit(failures ? 1 : 0)

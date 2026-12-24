@@ -85,8 +85,9 @@ export class Codec {
     })
   }
   /** the words of a formula that are no columns: a name, or what LET calls something */
-  private busy(src: string, self: string, column: boolean, but?: ReadonlySet<string>, all = false): ReadonlySet<string> {
+  private busy(src: string, self: string, column: boolean, but?: ReadonlySet<string>, all = false, kept?: Lost): ReadonlySet<string> {
     const out = new Set<string>(but)
+    for (const [, c] of kept ?? []) if (typeof c[1] === 'string' && c[1][0] === LOOSE) out.add(c[1].slice(1).replace(/^\[|\]$/g, '').toLowerCase())
     this.each(src, self, { ref: (u) => u.text, err: () => REF_ERR, named: (_c, text, _i, loose) => { if (loose || all) out.add(text.replace(/^\[|\]$/g, '').toLowerCase()); return text } }, column, but)
     return out
   }
@@ -194,7 +195,7 @@ export class Codec {
       } catch { return { text: '', lost } }
     } else if (this.lines.plain || (src.indexOf('!') < 0 && !this.moved(self))) return { text: src, lost }
     let words: ReadonlySet<string> | undefined
-    const busy = (): ReadonlySet<string> => (words ??= this.busy(body, self, column, but, true))
+    const busy = (): ReadonlySet<string> => (words ??= this.busy(body, self, column, but, true, kept))
     const put = (i: number, c: Canon): string => { const s = this.show(c, self, busy); if (!s.whole) lost.push([i, c]); return s.text }
     const said = new Map(kept)
     const text = this.each(body, self, {
@@ -218,7 +219,7 @@ export class Codec {
     const lost: Lost = [], said = kept?.length ? new Map(kept) : null, here = this.moved(self)
     if (src.indexOf('!') < 0 && src.indexOf('[') < 0 && !here && !said && !this.worded(self)) return { text: src, lost }
     let words: ReadonlySet<string> | undefined
-    const busy = (): ReadonlySet<string> => (words ??= this.busy(src, self, column, but))
+    const busy = (): ReadonlySet<string> => (words ??= this.busy(src, self, column, but, false, kept))
     const put = (i: number, c: Canon): string => { const s = to.show(c, self, busy); if (!s.whole) lost.push([i, c]); return s.text }
     const text = this.each(src, self, {
       ref: (u, i) => { const k = said?.get(i); return k ? put(i, k) : only || (u.sheet === undefined && !here) ? u.text : put(i, this.canon(u, self)) },

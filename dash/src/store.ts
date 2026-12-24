@@ -120,7 +120,9 @@ export type Patch =
    *  disagrees with the formula that produced it. */
   | { op: 'addColumn'; sheet: string; column: Column; at?: number; data?: ColumnData;
       /** a removed column's `cells` entries, put back with it (as insertRows') */
-      overrides?: Record<string, CellOverride> }
+      overrides?: Record<string, CellOverride>
+      /** …and what was in rows that somebody else has deleted since: for live editing, when one of them is back */
+      away?: { rids: number[]; v: unknown[]; cells: Record<string, CellOverride> } }
   | { op: 'removeColumn'; sheet: string; col: string }
   | { op: 'reorderColumns'; sheet: string; order: string[] }
   | { op: 'setMeasure'; name: string; measure?: Measure; dropEmpty?: boolean }

@@ -89,6 +89,7 @@ export const ENTRIES = [
   { rig: 'test-dash-panes-browser.mjs', tier: 'full', why: 'drives the built app (about 20 s here): frozen panes and hidden rows measured on the screen, selecting by row number, the sign on a large .xlsx. The rules are fast rows in test-dash-hide.ts' },
   { rig: 'test-dash-lines-browser.mjs', tier: 'full', why: 'drives two windows of the built app with real keys (about 45 s here), and after every step each formula on screen against a calculation from nothing. The rules are fast rows in test-dash-lines.ts' },
   { rig: 'test-dash-typing-browser.mjs', tier: 'full', why: 'drives a browser and types every value with real keys at a person\'s pace (about 45 s here), which is the point of it' },
+  { rig: 'test-dash-back.ts', tier: 'fast', why: 'an undone row, column or tab goes back beside its neighbours, whoever worked there since; node only, seconds' },
   { rig: 'test-dash-rename.ts', tier: 'fast', why: 'a tab, a dataset and a column get other names, taken ones too, and every number stays; node only, seconds' },
   { rig: 'test-dash-rename-browser.mjs', tier: 'full', why: 'two windows with real keys; reads the numbers in the cells of both after a rename, and opens each result again' },
   { rig: 'test-dash-two-typing-browser.mjs', tier: 'full', why: 'drives two windows and types every letter with real keys between a colleague\'s edits (about 60 s here), which is the point of it' },
