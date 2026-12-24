@@ -5085,7 +5085,7 @@ export class DashSync {
     return patches.every((p) => {
       if (p.op === 'setSheet') {
         if (p.back) return true // (shown again as it is by now)
-        if (here.has(p.id)) return same(p.id) && !this.othersIn(p.id) && (!p.sheet || m.of === this)
+        if (here.has(p.id)) return same(p.id) && !this.othersIn(p.id, m) && (!p.sheet || m.of === this)
         return !p.sheet || !m.names?.some(([id, , gone]) => id === p.id && !gone)
       }
       const id = (p as { sheet?: unknown }).sheet
@@ -5207,8 +5207,8 @@ export class DashSync {
     })
     patches = this.renameStep(patches, m.names)
     const still = m.of === this && this.others <= m.n
-    // (a line of ours that somebody else has written in stays: it is asked whenever there is somebody else)
-    if (still && (!Object.keys(this.vv).some((x) => x !== this.actor) || !patches.some((p) => p.op === 'shiftCanvas' && p.undoes))) return patches
+    // (a line that somebody else has written in since stays, whether this takes back an insert or deletes it again: it is asked whenever there is somebody else)
+    if (still && (!Object.keys(this.vv).some((x) => x !== this.actor) || !patches.some((p) => p.op === 'shiftCanvas' && p.count < 0))) return patches
     let V = m.of.linesAt(m.n), W = this.lines, late = 0 // not stamps: these are only asked where things are
     const out: Patch[] = []
     const set = (l: Lines, p: CanvasShift, ids: readonly LineRun[], dead: boolean): Lines => ids.reduce((x, [id, n]) => { const [src, k] = splitId(id); return stepped(x, p.sheet, p.axis, { src, from: k, to: k + n - 1, dead, l: later(late++), a: '' }) }, l)
@@ -5220,7 +5220,7 @@ export class DashSync {
       }
       const ids = p.ids ?? (p.count < 0 ? V.of(p.sheet, p.axis).runs(p.at, -p.count) : [])
       if (!ids.length) { out.push(p); continue }
-      const dead = p.count < 0, full = p.undoes ? this.filled(doc, p.sheet, p.axis) : null
+      const dead = p.count < 0, full = dead ? this.filled(doc, p.sheet, p.axis, m) : null
       const x = W.of(p.sheet, p.axis)
       let kept = 0
       // each line that this changes, by where it is (deleted) or will be (back)
@@ -5262,11 +5262,11 @@ export class DashSync {
   onKept?: (s: { axis: AxisName; count: number }) => void
   /** an undo step was not made: it could not have been made whole */
   onRefused?: () => void
-  /** has somebody else written in this sheet since it was put in? */
-  private othersIn(sh: string): boolean {
-    const n = shNode(sh), b = this.births[n], late = (r: Reg | undefined): boolean => !!r && r[1] !== this.actor && (!b || regNewer(r, b))
-    if (Object.entries(this.regs).some(([node, keys]) => node !== DOC_NODE && nodeSheet(node) === sh && Object.values(keys).some((r) => late(trueReg(r))))) return true
-    return [this.births, this.tombs].some((m) => Object.entries(m).some(([node, r]) => node !== n && node !== DOC_NODE && nodeSheet(node) === sh && late(r)))
+  /** has somebody else written in this sheet since it was put in, or since a step? */
+  private othersIn(sh: string, m?: Mark): boolean {
+    const n = shNode(sh), b: Reg | undefined = m ? [m.l, m.actor] : this.births[n], late = (r: Reg | undefined, at?: string): boolean => !!r && r[1] !== this.actor && r[1] !== m?.actor && (!b || regNewer(r, b)) && (!at || this.echo.get(at)?.[0] !== r[0])
+    if (Object.entries(this.regs).some(([node, keys]) => node !== DOC_NODE && nodeSheet(node) === sh && Object.entries(keys).some(([k, r]) => late(trueReg(r), `${node} ${k}`)))) return true
+    return [this.births, this.tombs].some((l) => Object.entries(l).some(([node, r]) => node !== n && node !== DOC_NODE && nodeSheet(node) === sh && late(r)))
       || (['row', 'col'] as const).some((ax) => this.done.some((d) => d.sh === sh && d.ax === ax && 'l' in d.s && late([d.s.l, d.s.a])))
   }
   /** what a step says was in the lines it brings back, by register (`offer`) */
@@ -5279,11 +5279,11 @@ export class DashSync {
     for (const [w, bag] of [['w', p.restoreSizes?.cols], ['h', p.restoreSizes?.rows]] as const) for (const [k, v] of Object.entries(bag ?? {})) { const key = cvZKey(w, cx.sizeKey(p.sheet, w + k).slice(1)); if (unknown(key)) out[key] = v }
     return out
   }
-  /** lines that hold something somebody else wrote */
-  private filled(doc: DashDoc, sh: string, ax: AxisName): Set<LineId> {
+  /** lines that hold something somebody else wrote since a step */
+  private filled(doc: DashDoc, sh: string, ax: AxisName, m: Mark): Set<LineId> {
     const out = new Set<LineId>(), sheet = canvasOf(doc, sh), cx = this.cx()
     if (sheet) for (const [k, r] of Object.entries(this.regs[shNode(sh)] ?? {})) {
-      if ((k[0] !== 'g' && k[0] !== 'p') || r[1] === this.actor || !isCvKey(k)) continue
+      if ((k[0] !== 'g' && k[0] !== 'p') || r[1] === this.actor || !isCvKey(k) || this.whose(m, shNode(sh), k) === null) continue
       const at = cx.addr(sh, cvAddr(k)), c = at === null ? undefined : sheet.cells[at], id = idsOf(cvAddr(k))
       if (c && id && Object.keys(c).some((f) => CV_PRES.has(f) === (k[0] === 'p'))) out.add(id[ax === 'row' ? 0 : 1])
     }

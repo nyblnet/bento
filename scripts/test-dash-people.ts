@@ -11,7 +11,7 @@
 // every undo gives exactly the workbook before the step, every redo the one after it. Several: at the end
 // everybody has the same, by edits, by snapshots, and through real sessions with files and a relay.
 
-import { DashSync, Person, Store, afresh, anyStep, book, canon, copy, dice, diff, failed, shown, shrink, twice, type Any } from './lib/dash-people.ts'
+import { DashSync, Person, Store, afresh, anyStep, book, canon, copy, dice, diff, failed, shown, shrink, twice, undone, type Any } from './lib/dash-people.ts'
 import { COLLAB, Copy, World, mode, names as NAMES, pump } from './lib/dash-bus.ts'
 const { convertToRange } = await import('../dash/src/tableize.ts') as Any
 const { blankSheet, renameSheetPatches } = await import('../dash/src/tabs.ts') as Any
@@ -277,6 +277,18 @@ console.log('\nOne rule each: what is known beside the text')
       let why: Any = null
       try { const [ps] = act(x as unknown as Two), [a] = ps; a.store.undo(); swap(...ps); if (a.refusedN || ps.some((p) => !x[3](p) || shown(p) !== shown(a))) why = [a.refusedN, ps.map((p) => x[3](p)), a.sh('s')?.cells] } catch (e) { why = String((e as Error).stack).slice(0, 400) }
       ok(!why, `Ann: ${x[0].replace('; ', '; Bob: ')}. Ann undoes: hers is gone and Bob's is there`, why)
+    }
+    // Redo is held to the same: a delete made again does not take what a colleague wrote after it was undone.
+    for (const [what, del, write, stays] of [['a row', { op: 'shiftCanvas', sheet: 's', axis: 'row', at: 1, count: -1 }, cells('s', { B2: { v: 'Bob' } }), 'kept'], ['a tab', { op: 'setSheet', id: 's' }, cells('s', { B2: { v: 'Bob' } }), 'refused'], ['a dataset’s row', 'row', { op: 'setCells', sheet: 't', col: 'k', rids: [2], v: ['Bob'] }, 'refused'], ['a dataset’s column', 'col', { op: 'setCells', sheet: 't', col: 'k', rids: [2], v: ['Bob'] }, 'refused'], ['a dataset', { op: 'setSheet', id: 't' }, { op: 'setCells', sheet: 't', col: 'k', rids: [2], v: ['Bob'] }, 'refused']] as Array<[string, Any, Any, string]>) for (const when of ['after', 'before']) {
+      const ps = ['ann', 'bob'].map((n) => new Person(n, start())), [a, b] = ps; let why: Any = null
+      try {
+        a.c(cells('o', { K9: { v: 'before' } })); swap(...ps); if (when === 'before') { b.c(copy(write)); swap(...ps) }
+        a.c(del === 'row' ? deleteRowsAt(tab(a, 't'), 1, 1) : del === 'col' ? deleteColumn(tab(a, 't'), 'k') : copy(del)); const gone = shown(a); a.store.undo(); swap(...ps); if (when === 'after') { b.c(copy(write)); swap(...ps) }
+        const was = shown(b); a.refusedN = a.kept = 0; a.store.redo(); swap(...ps)
+        const want = when === 'after' ? was : gone, said = [a.refusedN, a.kept], should = when === 'before' ? [0, 0] : stays === 'kept' ? [0, 1] : [1, 0]
+        if (ps.some((p) => shown(p) !== want) || String(said) !== String(should)) why = [said, diff(shown(a), want)]
+      } catch (e) { why = String((e as Error).stack).slice(0, 300) }
+      ok(!why, `${what} deleted, brought back, and deleted by redo; a colleague has written in it ${when === 'after' ? 'in between: it stays, and that is said' : 'long before: it is deleted again'}`, why)
     }
     // After a refusal the steps before it are undone as ever, and one that needs what was refused is refused too.
     {
@@ -567,12 +579,12 @@ const alone = (name: string, kinds: string, snapshots: boolean, steps: number): 
 /** several people without a room: each hears each other's edits in any order between the others' */
 const several = (name: string, kinds: string, actors: number, snap: number, open: number): Part => {
   class Room {
-    n = 0; ps: Person[]; mail: Any[][][]
+    n = 0; ps: Person[]; mail: Any[][][]; bad: string | null = null
     constructor(o: Any) { this.ps = Array.from({ length: actors }, (_, i) => new Person(`p${i}`, book(o))); this.mail = this.ps.map(() => this.ps.map(() => [])) }
     post(i: number): void { const m = this.ps[i].mail(); if (m.length) this.ps.forEach((_, j) => { if (j !== i) this.mail[j][i].push(m) }) }
     act(a: Any): void {
       const i = a.i, p = this.ps[i]
-      if (a.u) p.store.undo(); else if (a.r) p.store.redo(); else if ('m' in a) p.merge(this.ps[a.m])
+      if (a.u || a.r) this.bad ??= undone(p, (a.u ? p.store.undoStack : p.store.redoStack).at(-1)?.mark, () => { if (a.u) p.store.undo(); else p.store.redo() }); else if ('m' in a) p.merge(this.ps[a.m])
       else if ('d' in a) { const m = this.mail[i][a.d].shift(); if (m) p.hear(m) }
       else if (a.o) { this.post(i); this.ps[i] = p.reopen(`p${i}x${this.n++}`) }
       else try { p.c(copy(a.p)) } catch (e) { if (!refused(e)) throw e }
@@ -580,6 +592,7 @@ const several = (name: string, kinds: string, actors: number, snap: number, open
     }
     end(): string | null {
       for (let k = 0; k < 4; k++) this.ps.forEach((_, i) => this.ps.forEach((_, j) => { while (this.mail[i][j].length) this.act({ i, d: j }) }))
+      if (this.bad) return this.bad
       const s0 = shown(this.ps[0]), q = this.ps.find((p) => shown(p) !== s0)
       if (!q && twice(this.ps[0].store.doc)) return twice(this.ps[0].store.doc)
       return q ? `copies differ (${q.name} above, p0 below)${diff(shown(q), s0)}` : null
