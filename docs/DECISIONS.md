@@ -24142,3 +24142,13 @@ Guarded by `scripts/test-sharing-tabs.ts` and `scripts/test-sharing-tabs-browser
 - **A cell that keeps Excel's value holds dash's formula and result beside it** (`hereF`, `hereV`, additive). Switching is the
   reader's step, never dash's: the stored value may be the right one.
 
+## 2026-12-24 — dash: what is deleted keeps its text, by rule
+
+- **Undo of a deleted row, column or sheet brings back what is kept, never the undo step's own copy.** Every value keeps the stamp of
+  the edit that wrote it, and one function (`DashSync.place`) decides what stands. `docs/dash-collab.md` §6.9b has the ten rules.
+- **A deleted sheet stays in a shared workbook's sync state, whole, and goes on receiving edits;** undo shows it (op `und`). It was put in
+  again as its deleter had seen it. The price: a deleted dataset is in the file of a SHARED workbook until "Save as new workbook", or until
+  the state passes its limit, when deleted sheets are the first thing left out.
+- **Converting a dataset to a spreadsheet in its place is an insert for everybody.** As a snapshot it never reached the others. Undoing it is
+  refused once somebody else has worked in the result.
+- **`Store` runs its after-hooks before it says `doc`.** What live editing adds to an edit was drawn and calculated one edit late.

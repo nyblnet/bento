@@ -81,7 +81,7 @@ function run(seed0: number): string | null {
   /** row name → what was said of its being hidden; null: taken back, or a group's edit */
   const hid = new Map<string, boolean | null>()
   const gone = new Set<string>(), wrote = new Map<string, number>()
-  let n = 0, again = false, whole = false
+  let n = 0, whole = false
   const post = (i: number): void => { const ops = people[i].out.splice(0); for (const o of ops) if (!log[i].some((x) => x.a === o.a && x.s === o.s)) log[i].push(o); if (ops.length) people.forEach((_, j) => { if (j !== i) mail[j][i].push(ops) }) }
   const read = (i: number, all = false): void => {
     for (;;) {
@@ -168,7 +168,6 @@ function run(seed0: number): string | null {
       read(i)
       p.store.undo()
       if (!p.s) return 'a deleted sheet did not come back'
-      again = true // (what somebody wrote in it meanwhile went with it)
     } else if (what < 0.91) { // leaves, and opens the file again under another name
       const doc = copy(p.store.doc), state = copy(p.sync.toJSON())
       post(i)
@@ -215,20 +214,20 @@ function run(seed0: number): string | null {
   for (let r = 1; r < rows; r++) if (p.rowName(r)) rowAt.set(p.rowName(r), r)
   for (let c = 1; c < cols; c++) if (p.colName(c)) colAt.set(p.colName(c), c)
   // (a row that everybody who said something about hid is hidden, and the other way about)
-  if (!whole && !again) for (const [k, on] of hid) {
+  if (!whole) for (const [k, on] of hid) {
     const r = rowAt.get(k)
     if (r !== undefined && on !== null && outlineOf(p.s, 'rows').hidden.some(([a, b]) => r >= a && r <= b) !== on) return `${k} should be ${on ? 'hidden' : 'shown'}`
   }
   const at = new Map<string, string>()
   for (const [k, c] of Object.entries(cells) as Any) if (c.v !== undefined) at.set(String(c.v), k)
   // (undoing an insert that somebody else has filled takes back the name, not the row)
-  const is = (name: string, was: string): boolean => name === was || (!name && (again || gone.has(was)))
+  const is = (name: string, was: string): boolean => name === was || (!name && gone.has(was))
   for (const w of said) {
     const k = at.get(w.v)
     if (k) {
       const q = parseRef(k)!
       if (!is(p.rowName(q.row), w.row) || !is(p.colName(q.col), w.col)) return `${w.v} was typed in ${w.row}/${w.col} and stands in ${p.rowName(q.row)}/${p.colName(q.col)}`
-    } else if (!again && !gone.has(w.row) && !gone.has(w.col) && !gone.has(w.v) && wrote.get(`${w.row} ${w.col}`) === 1) return `${w.v}, typed in ${w.row}/${w.col}, is lost`
+    } else if (!gone.has(w.row) && !gone.has(w.col) && !gone.has(w.v) && wrote.get(`${w.row} ${w.col}`) === 1) return `${w.v}, typed in ${w.row}/${w.col}, is lost`
   }
   for (const f of pointed) {
     const cell = Object.values(p.store.doc.sheets.find((s: Any) => s.id === f.on).cells).find((c: Any) => typeof c.f === 'string' && c.f.includes(`"${f.mark}"`)) as Any

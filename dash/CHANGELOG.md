@@ -30,7 +30,8 @@ The version that came out of watching somebody use 0.2.0.
   cell said before you typed over it, stayed inside every file dash wrote, a
   view-only copy for somebody else included. Undo still brings it back. The file
   of a shared workbook is the exception: what lets copies combine includes text
-  that was deleted. A view-only or reading copy never has it.
+  that was deleted, deleted sheets and all. A view-only or reading copy never has
+  it, and "Save as new workbook…" starts without it.
 - **An Excel workbook goes on calculating.** Formulas that read other sheets,
   defined names, Excel tables and array formulas arrived as fixed numbers. They
   are live now: change an input on one sheet and the summary on another follows.
@@ -96,8 +97,8 @@ The version that came out of watching somebody use 0.2.0.
   view-only copy hold none of it.
 - **A column or tab put between two that were added at one spot stays there for
   everyone.** The others saw it after both.
-- **Bringing back a deleted tab gives everyone the same tab**, also when
-  somebody was adding rows or columns to it.
+- **Bringing back a deleted tab gives everyone the same tab**, with everything
+  that others typed, added or changed in it before they heard that it was deleted.
 - **A large edit reaches everyone, and so does the next one.** A paste or an
   imported sheet over about 1.4 MB went to nobody, and nothing that person did
   afterwards arrived either, with no message. It now goes in parts. An edit over
@@ -327,7 +328,7 @@ The version that came out of watching somebody use 0.2.0.
   collaborator already understands — no sync version change), so every copy
   shows the same tabs in the same order. A delete wins over an edit made
   inside that sheet at the same time; undoing the delete brings the sheet
-  back as its deleter saw it, plus any edit made after the undo. Several
+  back with that edit. Several
   sheets added or removed in one step (undoing a multi-sheet delete, Start
   from scratch and its undo) keep their order on every copy too.
 - Deleting the sheet on screen together with its neighbour in one step no
@@ -1147,7 +1148,9 @@ The version that came out of watching somebody use 0.2.0.
   again in one undo step (a calculated column over columns called `Q1` or
   `FY2024` comes back as formulas over the right cells). In a shared session
   Convert to range, and the undo of Format as table, now remove the table for
-  everyone instead of leaving it on a collaborator's screen. A range touching
+  everyone instead of leaving it on a collaborator's screen, and a dataset with a
+  tab of its own becomes a spreadsheet for everyone too. Once somebody else has
+  worked in that, undoing the conversion is refused, and you are told. A range touching
   another table is refused with
   Excel's message. A structured reference such as `Sales[Amount]` can now be
   typed into a cell (it was refused as a stray bracket). Over empty cells or a
@@ -1166,6 +1169,9 @@ The version that came out of watching somebody use 0.2.0.
   selection and the formula being typed move along. If somebody deletes the row
   you were typing in, you are told, with your text. Undo finds its cell after
   somebody else's insert.
+- **Undoing a delete never writes over newer work.** The rows, columns or sheet
+  come back with the last thing anybody wrote in them, also what a colleague
+  typed there after you deleted them.
 - **Hide and show rows and columns** from the same menu, on a phone too. Hidden rows
   are not printed, SUBTOTAL(109) leaves them out, and they go to Excel and come
   back, with groups. Two people hiding different rows both have their way.

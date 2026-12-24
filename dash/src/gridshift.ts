@@ -46,10 +46,10 @@ export interface CanvasShift {
   /** live editing: which lines these are (sync/crdt.ts puts it here). On an insert, lines
    *  that come BACK; without it they are new. */
   ids?: LineRun[]
-  /** live editing: `restore` is for these too, which earlier patches of the step brought back */
-  all?: LineRun[]
-  /** live editing: cells of `restore` whose other line somebody else has deleted since, by identity */
-  away?: Record<string, CanvasCell>
+  /** live editing: what this step says was in lines that somebody has moved since, by register */
+  away?: Record<string, unknown>
+  /** this takes back a delete */
+  gone?: boolean
   /** this takes back an insert: rows somebody else has filled since stay */
   undoes?: boolean
 }
@@ -153,7 +153,7 @@ export function applyCanvasShift(doc: DashDoc, p: CanvasShift, names = sheetName
   CUTS.set(p, cuts)
   return {
     op: 'shiftCanvas', sheet: p.sheet, axis: p.axis, at: p.at, count: -p.count,
-    ...(p.ids ? { ids: p.ids } : {}), ...(p.count > 0 && !p.restore && !p.cuts ? { undoes: true } : {}),
+    ...(p.ids ? { ids: p.ids } : {}), ...(p.count > 0 ? (p.gone ? {} : { undoes: true }) : p.undoes ? {} : { gone: true }),
     ...(Object.keys(removed).length ? { restore: removed } : {}),
     ...(Object.keys(removedSizes).length ? { restoreSizes: { [sizes]: removedSizes } } : {}),
     ...(cuts.length ? { cuts } : {}),

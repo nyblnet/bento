@@ -81,6 +81,7 @@ export const ENTRIES = [
   { rig: 'test-dash-excel-docs.ts', tier: 'fast', why: 'every function against Microsoft\'s own examples, node only (about 1 s here)' },
   { rig: 'test-dash-corrected.ts', tier: 'fast', why: 'corrected dataset cells in everything that reads the column, node only (about 1 s here)' },
   { rig: 'test-dash-xlsx-live-browser.mjs', tier: 'full', why: 'drives a browser (about 10 s here): the import doors, the marks and typing over them. The answers are fast rows in test-dash-xlsx-live.ts' },
+  { rig: 'test-dash-parked.ts', tier: 'fast', why: 'dash rows, columns and sheets deleted and brought back, by one person and by three: every cell against the last write to it; node only (about 10 s)' },
   { rig: 'test-dash-lines-exact.ts', tier: 'fast', why: 'dash inserts and deletes one after another, every range against a plain positional model; node only (about 2 s)' },
   { rig: 'test-dash-hide.ts', tier: 'fast', why: 'dash rows and columns hidden, shown, frozen, on paper and through .xlsx, and the step from Excel\'s kept value to dash\'s; node only (under 1 s)' },
   { rig: 'test-dash-panes-browser.mjs', tier: 'full', why: 'drives the built app (about 20 s here): frozen panes and hidden rows measured on the screen, selecting by row number, the sign on a large .xlsx. The rules are fast rows in test-dash-hide.ts' },

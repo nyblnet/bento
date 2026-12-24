@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "That was not undone, because somebody else has changed this sheet since.": "その後ほかの人がこのシートを変更したため、元に戻しませんでした。",
   "Hidden columns of “{sheet}” are in the file, hidden there too, and anybody can show them: {list}. Delete them first if they should not go along.": "「{sheet}」の非表示の列は、非表示のままファイルに含まれ、誰でも表示できます: {list}。含めたくない場合は先に削除してください。",
   "It holds more than 256 MB once unpacked, which is more than dash opens. In Excel, save the sheets you need as a workbook of their own.": "展開すると256 MBを超え、dashで開ける大きさを超えています。Excelで必要なシートだけを別のブックとして保存してください。",
   "It is not packed the way a spreadsheet program packs a workbook. Such files can be made to do harm, so it was not opened.": "表計算ソフトがブックを圧縮する形式になっていません。このようなファイルは害を与える目的で作られている可能性があるため、開きませんでした。",

@@ -11,7 +11,7 @@
 import { readCell } from '../store.ts'
 import type { DashDoc, TableSheet } from '../model.ts'
 import { readLines } from './lines.ts'
-import { LOCAL_ONLY_DOC_KEYS, MAX_L, SYNC_V, hasUnsafeKeys, validOp, type Op, type SyncStateJSON } from './crdt.ts'
+import { LOCAL_ONLY_DOC_KEYS, MAX_L, SYNC_V, hasUnsafeKeys, isBook, validOp, type Op, type SyncStateJSON } from './crdt.ts'
 
 /** The shared content: no identity, no keys, and none of what is worked out again
  *  on opening (the row watermark, an empty overlay). */
@@ -106,7 +106,8 @@ export function readState(j: unknown): SavedSync | null {
   const fine = each(s.vv, int)
     && each(s.regs, (n) => each(n, reg))
     && each(s.pos, (p) => obj(p) && typeof p.p === 'string' && typeof p.o === 'string' && reg(p.r))
-    && each(s.births, reg) && each(s.tombs, reg)
+    && each(s.births, reg) && each(s.tombs, reg) && each(s.backs, reg)
+    && (s.attic === undefined || isBook({ sheets: [] }, s))
     && each(s.rpos, (k) => typeof k === 'string')
     && each(s.rnamed, (l) => Array.isArray(l) && l.every((c) => typeof c === 'string'))
     && each(s.base, rle)

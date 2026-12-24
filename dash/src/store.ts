@@ -174,7 +174,7 @@ export type Patch =
    * carries the sheet and its POSITION: sheet order is the tab order, and
    * readers must agree on it.
    */
-  | { op: 'setSheet'; id: string; sheet?: Sheet; at?: number }
+  | { op: 'setSheet'; id: string; sheet?: Sheet; at?: number; /** this takes back a delete */ back?: true }
   /**
    * Sheet ORDER, as a permutation of the ids. The tab strip's drag, and
    * `Move left` / `Move right`.
@@ -894,7 +894,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         doc.sheets.splice(p.at, 0, p.sheet)
       } else doc.sheets.push(p.sheet)
       return {
-        inverse: { op: 'setSheet', id: p.id, sheet: was, at: at < 0 ? undefined : at },
+        inverse: { op: 'setSheet', id: p.id, sheet: was, at: at < 0 ? undefined : at, ...(was && p.sheet === undefined ? { back: true } : {}) },
         touched: { all: true },
       }
     }
@@ -1192,8 +1192,8 @@ export class Store {
     this.viewBarrier = false
     this.inDocChange++
     try {
+      this.runAfter() // (first: what live editing adds to an edit is drawn and calculated with it)
       this.emit('doc')
-      this.runAfter()
     } finally { this.inDocChange-- }
   }
 
@@ -1238,8 +1238,8 @@ export class Store {
     this.viewBarrier = false
     this.inDocChange++
     try {
+      this.runAfter() // (first: what live editing adds to an edit is drawn and calculated with it)
       this.emit('doc')
-      this.runAfter()
     } finally { this.inDocChange-- }
     clearTimeout(this.runTimer)
     this.runTimer = setTimeout(() => this.endRun(), RUN_IDLE_MS)
@@ -1354,8 +1354,8 @@ export class Store {
     this.lastTouched = touched
     this.inDocChange++
     try {
+      this.runAfter() // (first: what live editing adds to an edit is drawn and calculated with it)
       this.emit('doc')
-      this.runAfter()
     } finally { this.inDocChange-- }
     return { inverse, touched, bytes, mark: this.lineKeeper?.mark() }
   }

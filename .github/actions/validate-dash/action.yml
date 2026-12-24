@@ -1217,6 +1217,10 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-lines.ts
 
+    - name: what is deleted keeps its text (every cell against a plain map of the last write to it)
+      shell: bento-step {0}
+      run: node scripts/test-dash-parked.ts
+
     - name: dash — a range has exactly the rows and columns Excel's would
       # Inserts, deletes, undo and reopening one after another, against two
       # numbers per range: a new row has no name for the step above to miss.

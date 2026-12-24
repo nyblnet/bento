@@ -126,6 +126,39 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   A.close(); B.close()
 }
 {
+  // a deleted sheet goes on receiving edits, in the file too; and a file that had no room for it asks for it
+  const F = await sharedBook(); const A: any = new Win(F).join(), B: any = new Win(F).join(); await settle(300)
+  const grid = (w: any): any => w.doc.sheets.find((s: any) => s.id === 'g')
+  B.leave(); B.set('B1', 'typed meanwhile'); A.commit({ op: 'setSheet', id: 'g' }); await settle(200)
+  B.join()
+  ok(await until(() => !grid(B) && !grid(A), 5000), 'a sheet that somebody deletes goes for the one who was typing in it')
+  const f = copy(B.file()), small = copy(B.doc), none = copy(B.doc), warn = console.warn; console.warn = () => {}
+  B.session.stampInto(small, { budget: JSON.stringify(f.collab.sync).length - 1 }); B.session.stampInto(none, { budget: 10 }); console.warn = warn
+  ok(!!f.collab.sync.attic?.g && !small.collab.sync.attic && !JSON.stringify(small.collab.sync).includes('typed meanwhile') && JSON.stringify(small.collab.sync.tombs).includes('g'), 'its file keeps the sheet, and one that is too full leaves out that first')
+  B.close(); await settle(100)
+  const C: any = new Win(f).join(), D: any = new Win(small).join(), E: any = new Win(none).join(); await settle(400)
+  A.store.undo()
+  ok(await until(() => [A, C, D, E].every((w) => grid(w)?.cells.B1?.v === 'typed meanwhile'), 15000), `the delete undone, everybody has it with what was typed meanwhile (${[A, C, D, E].map((w) => grid(w)?.cells.B1?.v)})`)
+  for (const [i, w] of [A, C, D, E].entries()) w.set(`H${i + 1}`, i)
+  ok(await until(() => A.see() === C.see() && A.see() === D.see() && A.see() === E.see() && A.cell('H4') === 3 && D.cell('H1') === 0, 6000), 'and they go on together')
+  for (const w of [A, C, D, E]) w.close()
+}
+{
+  // a snapshot that breaks a merge halfway leaves everything as it was
+  const F = await sharedBook(); const A: any = new Win(F); A.set('B1', 'mine'); A.set('B2', 'and this')
+  const G: any = new Win(F); G.set('C1', 'theirs')
+  const was = A.see(), s = copy(G.session.snapshot()), real = A.session.state.mergeCells
+  A.session.state.constructor.prototype.mergeCells = function (...x: any[]) { real.apply(this, x); throw new Error('halfway') }
+  const warn = console.warn; console.warn = () => {}
+  A.session.applySnapshot(s.doc, { ...s.state, o: 'another' })
+  console.warn = warn; A.session.state.constructor.prototype.mergeCells = real
+  ok(A.see() === was && A.cell('C1') === undefined, 'a snapshot that fails halfway changes nothing')
+  A.store.undo(); A.set('B3', 'later')
+  A.session.applySnapshot(s.doc, { ...s.state, o: 'another' })
+  ok(A.cell('C1') === 'theirs' && A.cell('B1') === 'mine' && A.cell('B2') === undefined && A.cell('B3') === 'later', 'and the next good one is taken, with the undo steps as they were')
+  A.close(); G.close()
+}
+{
   // one op at the end of the clock, from somebody who may write
   const F = await sharedBook(); const A: any = new Win(F).join(), B: any = new Win(F).join(); await settle(300)
   for (const l of [Number.MAX_SAFE_INTEGER, 2 ** 50, 'x', null]) A.session.send({ t: 'ops', a: A.session.actor, ops: [{ a: `bad${typeof l}${String(l).length}`, s: 1, l, op: 'set', k: 'title', v: 'mine now' }] })

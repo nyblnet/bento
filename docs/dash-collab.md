@@ -213,17 +213,21 @@ reconcile those private copies grew another ordering rule and another rig
 failure. Delete-wins is convergent and explicable; "everyone keeps their own
 version" is neither.
 
-### 6.3 Deleting a sheet beats everything inside it
+### 6.3 A deleted sheet goes on living, unseen
 
-Ops for a dead sheet's rows and columns are book-kept (registers, births and
-tombstones advance so the states converge) and otherwise discarded. Undoing a
-sheet delete restores the sheet **as the deleter saw it**: exactly the rows and
-columns its insert brings (`born`), plus whatever carries a later stamp than that
-insert. Earlier edits made elsewhere in that window are gone. A row or column added
-later is parked while the sheet is dead and lands when it is back.
+It is put away whole (`attic`) and receives what others do in it like any other sheet. Undoing the
+delete (op `und`) shows it as it is by then. Whether it is shown is the later of delete and undo.
+Until 2026-12-24 the undo put the sheet in AGAIN, as its deleter had seen it, and whatever somebody
+else had written meanwhile was gone: every rule about what was newer than that second insert had
+an exception, and most of the text lost in this engine was lost there.
 
-The alternative is a cascade tombstone per row, which is O(rows) in the op, in
-memory and in the file — the exact cost this design exists to avoid.
+Only a sheet that is REPLACED comes with its content (`ins` over a live one: a pivot's new
+settings, a dataset converted to a spreadsheet, a tab brought back from an older version). What
+others wrote there before they heard is superseded. Taking a replacement back is refused, and said,
+once somebody else has worked in the new version.
+
+A file whose sync state is too large leaves the attic out first (`withoutAttic`). A copy opened from
+one asks for the sheet when somebody shows it again (`lacking`, the `lack` of a `need` frame).
 
 ### 6.4 Undo under collaboration
 
@@ -400,19 +404,16 @@ and says only the rest: 300 rows put in beside a hundred deleted ones are 21 KB,
 
 **Together:**
 
-- *What is in a deleted row* is parked by everybody who deletes it, all of it, and is what comes back.
-  A sheet that is deleted and put in again brings it along (`withGone`): else those rows would come
-  back blank for everybody, and copies that agree on that do not show it. In a shared workbook this
-  text is in the file's sync state, as typed-over text is.
+- *What is in a deleted row* is parked by everybody who deletes it, all of it, and is what comes back:
+  §6.9b has the rules. In a shared workbook this text is in the file's sync state, as typed-over text is.
 - *Typing in a row somebody deletes:* the delete stands. The text is parked and comes back when
   the delete is undone; its author is told.
 - *Undoing one's own insert that somebody else has filled:* those lines stay, the rest go, and it is said.
 - *Undo after somebody else's insert:* an undo step notes which lines its addresses meant
   (`Store.lineKeeper`, `DashSync.remap`).
 - *Catching up by a snapshot* (`mergeLines`): a line that is there in the end is never taken out
-  on the way, or what is in it and in no register would go. A sheet that was put in again comes
-  with what the other copy keeps for lines that are deleted there, and what it has in lines that
-  are deleted here is kept. The random runs of `scripts/test-dash-lines.ts` do this too.
+  on the way. Of every cell the later write is taken, wherever either copy keeps it (`mergeCells`).
+  The random runs of `scripts/test-dash-lines.ts` and `test-dash-parked.ts` do this too.
 - *A copy whose rows moved with no record of it* (a script wrote the file): one copy has a record
   and the other none, and more of what both hold is at the same place than in the same line. That
   sheet is not merged. The copy that notices keeps its version as a second tab.
@@ -427,8 +428,8 @@ beside, others' only). Asking several people for what was missed can bring the r
 delete; whoever then wrote a total over both would have had it end before the new row, on every
 copy and without a sign.
 
-- *A sheet deleted while somebody works in it:* its lines and names go on being followed
-  (`away`), so the formulas that point into it are right when it comes back.
+- *A sheet deleted while somebody works in it* (§6.3): its rows, columns and names go on being
+  followed, so the formulas that point into it are right when it comes back.
 - *A renamed sheet:* a reference that names a sheet travels with the sheet's id, always: the name
   may be on its way to another sheet. What a copy still says by an old name is read by that name
   (`away` holds the earlier ones, latest first). Two sheets given ONE name at the same moment
@@ -448,6 +449,50 @@ Rigs: `test-dash-lines.ts` (every value and reference is checked against the nam
 column its author saw, not only that copies agree), `test-dash-lines-exact.ts` (edits one
 after another, every range against two plain numbers: a new row has no name to be missed by), `test-dash-lines-browser.mjs`,
 `test-dash-addresses.ts`, `test-dash-gridshift.ts`, `test-dash-canvassync.ts`.
+
+### 6.9b What is deleted keeps its text: the rules
+
+Three rounds of repairs in a row each lost text in a new way, because five places wrote cells back
+and each had its own idea of what was newer. These rules replace them. **Everything in
+`dash/src/sync` that touches a cell of a spreadsheet, its formatting, a column width or a row height
+obeys them, and `DashSync.place` is the only function there that decides about one.**
+
+1. **Every value has a stamp, and never gets another one.** It is that of the edit that wrote it; of
+   the insert, for what came with a sheet put in whole; `[0,'']` for what was in the file. Content
+   and formatting are two values. "Cleared" is a value too. Deleting a line or a sheet, bringing it
+   back, saving and merging all MOVE values: none of them writes one.
+2. **`place(key, value, stamp)` decides.** Older than what is known for that key: nothing happens.
+   The same stamp: it is the same value, taken only by a copy where it is missing. Newer: taken, and
+   its stamp with it. So the order in which copies hear things, and whether by edit or by snapshot,
+   cannot matter.
+3. **There are two places for a value, and the lines decide which.** Row and column both there: in
+   the sheet. One of them deleted, or pushed off the edge: parked (`stash`), under its identity, with
+   its stamp. Never both, and what is parked under an older stamp than the known one is nothing.
+4. **An undo step brings back lines, not text.** What the store remembers of the deleted cells
+   (`restore`, `restoreSizes`) is replaced, before the store writes it, by what is parked for those
+   lines: the last thing anybody wrote there. The step's own copy counts only for a cell of which
+   nothing is known since the sheet came (`offer`).
+5. **So undoing a delete never writes over anything.** An undo of typing is an edit like any other:
+   it writes, with a new stamp (§6.4).
+6. **A deleted sheet is put away, not taken apart** (§6.3). While the engine works, the sheets that
+   are deleted are in the document with the others (`whole`), and no code has to know which are.
+7. **When parked text goes:** with "Save as new workbook"; and from the saved file, not from the open
+   copy, when the sync state passes its size limit. Nowhere else.
+8. **A commit is read one patch at a time,** each against the workbook as the ones before it left it
+   (`ahead`), as soon as it moves lines or sheets. Addresses from before a commit and lines from the
+   middle of it do not go together.
+9. **All of it is in the document before anybody is told of the change** (`Store.runAfter` comes
+   before the `doc` event): the calculation, the grid and the save see the cells with their lines.
+10. **A snapshot is taken whole or not at all.** What it says is looked at first (`isBook`); if the
+    merge fails all the same, the session puts back what was there. Work on lines goes by runs, never
+    line by line: a run can say a hundred million.
+
+The check for this is not that copies agree. `scripts/test-dash-parked.ts` keeps a plain map of the
+last write to every cell beside the copies, which knows nothing of deleting, and compares every cell
+of every copy with it. For one person, undoing everything has to give exactly the start.
+
+**Limits.** A DATASET's rows and columns are older than this and keep their own rules (§6.1–6.2): a row
+that is deleted and brought back comes as its deleter saw it.
 
 ### 6.9a A dataset override is TWO registers, for the same reason
 
@@ -729,7 +774,9 @@ class DashSync {
   toJSON(): SyncStateJSON
   static fromJSON(actor, j): DashSync
   get gappedActors(): string[]
-  dead(node: string): boolean
+  dead(node: string): boolean                    // a row or a column; of a sheet: hidden(id)
+  hidden(sheet: string): boolean
+  get lacking(): string[]                        // sheets shown again that this copy has not got
   unsynced: boolean                              // a patch it could not express
 }
 function committable(doc: DashDoc, p: Patch): boolean  // refuse before minting

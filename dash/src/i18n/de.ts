@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "That was not undone, because somebody else has changed this sheet since.": "Das wurde nicht rückgängig gemacht, weil jemand anderes dieses Blatt seitdem geändert hat.",
   "Hidden columns of “{sheet}” are in the file, hidden there too, and anybody can show them: {list}. Delete them first if they should not go along.": "Ausgeblendete Spalten von „{sheet}“ sind in der Datei, auch dort ausgeblendet, und jeder kann sie einblenden: {list}. Löschen Sie sie vorher, wenn sie nicht mitgehen sollen.",
   "It holds more than 256 MB once unpacked, which is more than dash opens. In Excel, save the sheets you need as a workbook of their own.": "Entpackt enthält sie mehr als 256 MB, mehr als dash öffnet. Speichern Sie in Excel die benötigten Blätter als eigene Arbeitsmappe.",
   "It is not packed the way a spreadsheet program packs a workbook. Such files can be made to do harm, so it was not opened.": "Sie ist nicht so gepackt, wie ein Tabellenprogramm eine Arbeitsmappe packt. Solche Dateien können in böser Absicht erstellt sein, daher wurde sie nicht geöffnet.",

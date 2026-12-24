@@ -1857,6 +1857,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     grid.focusGrid()
   }
   sync.onKept = (s) => toast((s.axis === 'row' ? t('Rows kept because somebody else has filled them in: {n}') : t('Columns kept because somebody else has filled them in: {n}')).replace('{n}', String(s.count)))
+  sync.onRefused = () => toast(t('That was not undone, because somebody else has changed this sheet since.'))
   sync.onApart = (names) => showFindings(findingsEl, [{ message: t('Rows or columns were moved in this copy without a record of it, so it cannot be merged safely with the shared one. Your version is a tab of its own: {names}').replace('{names}', () => quoted(names)) }])
   ;(window as unknown as Record<string, unknown>).__sync = sync
   // Cell history + Show changes: read the version timeline and these registers.

@@ -9,7 +9,7 @@
 // transport — this layer never knows), IDENTICAL to slides':
 //   {t:'hello', a, vv, p}    join/announce — receivers reply hello + missing ops
 //   {t:'ops',   a, ops}      op batch
-//   {t:'need',  a, vv}       gap catch-up request
+//   {t:'need',  a, vv, lack} gap catch-up request; `lack`: sheets shown again that it has not got
 //   {t:'p',     a, p}        presence heartbeat   {t:'bye', a}  leave
 //   {t:'snap',  a, doc, state}  state-based fork merge
 //
@@ -23,7 +23,7 @@
 import type { Store, Patch } from '../store.ts'
 import type { CanvasSheet, DashDoc, Sheet } from '../model.ts'
 import { withUsedWords } from '../words.ts'
-import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, type Op, type SyncStateJSON } from './crdt.ts'
+import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, type Op, type SyncStateJSON } from './crdt.ts'
 import { collabOf, copyCanWrite, mintCollab } from './online.ts'
 import { contentHash, readState, sameContent, type SavedSync } from './origin.ts'
 import { mintDiff } from './restore.ts'
@@ -53,7 +53,7 @@ export interface Peer extends PresenceInfo {
 
 interface HelloFrame { t: 'hello'; a: string; vv: Record<string, number>; p: PresenceInfo }
 interface OpsFrame { t: 'ops'; a: string; ops: Op[] }
-interface NeedFrame { t: 'need'; a: string; vv: Record<string, number> }
+interface NeedFrame { t: 'need'; a: string; vv: Record<string, number>; lack?: string[] }
 interface PresFrame { t: 'p'; a: string; p: PresenceInfo }
 interface ByeFrame { t: 'bye'; a: string }
 interface SnapFrame { t: 'snap'; a: string; doc: DashDoc; state: SyncStateJSON }
@@ -223,6 +223,7 @@ export class SyncSession {
     }
     this.state.onTaken = (s) => this.onTaken?.(s)
     this.state.onKept = (s) => this.onKept?.(s)
+    this.state.onRefused = () => this.onRefused?.()
     this.peersMap.clear()
     this.emitPeers()
     for (const tr of this.transports) tr.close()
@@ -331,6 +332,8 @@ export class SyncSession {
   onTaken?: (s: { sheet: string; axis: 'row' | 'col'; at: number; said: string[] }) => void
   /** an undo left rows or columns that somebody else has filled */
   onKept?: (s: { axis: 'row' | 'col'; count: number }) => void
+  /** an undo step was not made: it would take away what somebody else did since */
+  onRefused?: () => void
   /** the room has been replayed into this workbook */
   onJoined?: () => void
 
@@ -596,12 +599,16 @@ export class SyncSession {
     const wait = this.askedAt + ASK_AGAIN_MS - Date.now()
     if (wait <= 0) {
       this.askedAt = Date.now()
-      this.send({ t: 'need', a: this.actor, vv: this.state.vv })
+      const lack = this.state.lacking
+      this.send({ t: 'need', a: this.actor, vv: this.state.vv, ...(lack.length ? { lack } : {}) })
     } else this.askTimer ??= setTimeout(() => {
       this.askTimer = null
-      if (this.state.gappedActors.length) this.ask()
+      if (this.state.gappedActors.length || this.state.lacking.length) this.ask()
     }, wait)
   }
+
+  /** when a sheet was last sent to somebody who had not got it */
+  private lentAt = 0
 
   private onFrame(f: Frame, relay = false) {
     if (!f || typeof f !== 'object') return
@@ -628,6 +635,8 @@ export class SyncSession {
       case 'need': {
         const missing = this.state.missingFor(this.log, f.vv)
         if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
+        // (no edit brings back a sheet that a file left out: `stampInto`)
+        if (Array.isArray(f.lack) && this.store.doc.sheets.some((s) => f.lack!.includes(s.id)) && Date.now() - this.lentAt > ASK_AGAIN_MS) { this.lentAt = Date.now(); this.shipSnapshot(this.transports, true) }
         break
       }
       case 'p':
@@ -654,7 +663,7 @@ export class SyncSession {
     } finally {
       this.applying = false
     }
-    if (this.state.gappedActors.length) this.ask()
+    if (this.state.gappedActors.length || this.state.lacking.length) this.ask()
   }
 
   /**
@@ -871,17 +880,30 @@ export class SyncSession {
     const state = readState(rstate)
     this.applying = true
     try {
-      if (!state) { this.applyTail(tail); return } // not one: nothing in it can be believed
+      if (!state || !isBook(rdoc, state)) { this.applyTail(tail); return } // not one: nothing in it can be believed
       if (this.state.origin && state.o === this.state.origin) {
         const news = Object.entries(state.vv).some(([a, s]) => s > (this.state.vv[a] ?? 0))
-        if (!news) { this.applyTail(tail); return }
+        if (!news && !this.state.lacking.length) { this.applyTail(tail); return }
         if (!this.onlyInState(state.vv)) {
           const r = this.rebuilt(rdoc, state)
           if (r) { this.become(r); return }
         }
       }
-      const mine = this.setAside(rdoc, rstate)
-      const res = this.state.mergeSnapshot(this.store.doc, rdoc, rstate)
+      // All of it or nothing (docs/dash-collab.md §6.9b): what fails halfway leaves this as it was.
+      const was = JSON.stringify({ doc: this.store.doc, state: this.state.toJSON() }), logged = this.log
+      let mine: Sheet[], res: { changed: boolean }
+      try {
+        mine = this.setAside(rdoc, state)
+        res = this.state.mergeSnapshot(this.store.doc, rdoc, state)
+      } catch (err) {
+        console.warn('[bento-sync] a snapshot could not be merged, and was left out:', String((err as Error)?.message ?? err))
+        const back = JSON.parse(was) as { doc: DashDoc; state: SyncStateJSON }, old = DashSync.fromJSON(this.actor, back.state)
+        old.adopt(back.doc)
+        this.log = logged
+        this.become({ doc: back.doc, state: old })
+        this.applyTail(tail)
+        return
+      }
       if (res.changed || mine.length) this.afterRemoteChange()
       if (mine.length) queueMicrotask(() => this.putAside(mine))
       this.applyTail(tail)
@@ -1040,7 +1062,10 @@ export class SyncSession {
     if (this.tainted) { c.sync = bare; return }
     this.begin()
     const log = edits ? this.log.filter((o) => !this.isStored(o)) : []
-    const text = JSON.stringify({ ...this.state.toJSON(), h, ...(log.length ? { log } : {}) } satisfies SavedSync)
+    const whole: SavedSync = { ...this.state.toJSON(), h, ...(log.length ? { log } : {}) }
+    let text = JSON.stringify(whole)
+    // (what a deleted sheet had in it is the first to go)
+    if (text.length > budget && whole.attic) text = JSON.stringify(withoutAttic(whole))
     if (text.length > budget) {
       console.warn(`[bento-sync] sync state is ${(text.length / 1024 / 1024).toFixed(1)} MB — not put into the file`)
       c.sync = bare
@@ -1059,6 +1084,16 @@ export class SyncSession {
   private broadcast(frame: Frame) {
     this.send(frame)
   }
+}
+
+/** …without the sheets that are deleted, and what is known of them. Whoever undoes the delete has
+ *  the sheet, and a copy that opened this file asks for it (`ask`). */
+function withoutAttic(s: SavedSync): SavedSync {
+  const gone = new Set(Object.keys(s.attic ?? {}))
+  const some = <T,>(m: Record<string, T> | undefined, id: (k: string) => string): Record<string, T> => Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => !gone.has(id(k))))
+  const node = (k: string): string => k.split('\u001f')[1] ?? '', { attic: _a, ...rest } = s
+  return { ...rest, regs: some(s.regs, node), births: some(s.births, node), rpos: some(s.rpos, node), rnamed: some(s.rnamed, node), stash: some(s.stash, node), base: some(s.base, (k) => k),
+    ...(s.born ? { born: some(s.born, (k) => k) } : {}), ...(s.lost ? { lost: some(s.lost, node) } : {}) }
 }
 
 /**
