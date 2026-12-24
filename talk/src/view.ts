@@ -29,6 +29,7 @@ import {
 import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
 import { holdFocus, keepDrawn, restoreFocus } from './focuskeep.ts'
 import { paintSearchResults, wireSearchBox } from './searchview.ts'
+import { followImages, noteEnd } from './atend.ts'
 import { EmojiUi } from './emoji.ts'
 import { createPoll, parsePollCommand, vote, MAX_POLL_OPTIONS, MAX_POLL_OPTION, type Poll } from './model.ts'
 import { askPoll, labelPollButtons, pollButton, pollCard, pollSig, textIsQuestion } from './poll.ts'
@@ -811,6 +812,7 @@ export class View {
   private scrollToEnd(): void {
     const s = this.$('tkScroll')
     s.scrollTop = s.scrollHeight
+    noteEnd(s)
   }
 
   private clearNewPill(): void { this.pendingNew = 0; this.$('tkNew').hidden = true }
@@ -1286,6 +1288,7 @@ export class View {
     const row = this.rows.get(id)?.el
     if (!row) return
     row.scrollIntoView({ block: 'center' })
+    noteEnd(this.$('tkScroll'))
     row.classList.add('flash')
     window.setTimeout(() => row.classList.remove('flash'), 1400)
   }
@@ -1549,7 +1552,7 @@ export class View {
     for (const id of [...this.paneRows.keys()]) if (!live.has(id)) this.paneRows.delete(id)
     const held = holdFocus(this.$('tkThreadList'))
     place(this.$('tkThreadList'), want)
-    if (mine || wasAtEnd) scroll.scrollTop = scroll.scrollHeight
+    if (mine || wasAtEnd) { scroll.scrollTop = scroll.scrollHeight; noteEnd(scroll) }
     restoreFocus(this.$('tkThreadList'), held, () => this.focusThreadInput())
   }
 
@@ -1952,16 +1955,6 @@ function renderInline(into: HTMLElement, nodes: Inline[], names: string[], chans
       into.appendChild(node)
     }
   }
-}
-
-/** An image takes its height only once it is decoded, after the list has been
- *  scrolled. A reader who was at the end stays at the end. `load` does not
- *  bubble, so it is caught on the way down; growing fires no scroll event, so
- *  `end` still says where the reader was before it. */
-function followImages(scroll: HTMLElement): void {
-  let end = true
-  scroll.addEventListener('scroll', () => { end = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 48 }, { passive: true })
-  scroll.addEventListener('load', () => { if (end) scroll.scrollTop = scroll.scrollHeight }, true)
 }
 
 /** A message in a few words: its text, or the name of what it carries. */
