@@ -20,7 +20,9 @@
 //   await net.close()
 //
 // `q` is { url, method, headers, body }; `answer` is { status, type, body }.
-// Without one the reply is an empty 404. https is answered with a certificate
+// Without one the reply is an empty 404. It may be a promise: an answer held
+// back until the rig has done something. `startRecorder(respond, { direct:
+// ['127.0.0.1'] })` leaves those hosts to a server of the rig's own. https is answered with a certificate
 // made for the run (openssl), which `launch` tells Chromium to accept; on
 // another engine open the context with ignoreHTTPSErrors.
 import { createServer } from 'node:http'
@@ -35,7 +37,7 @@ import { join } from 'node:path'
 // browser. No page can be the cause. This one address and no other.
 const OWN = /^https:\/\/accounts\.google\.com\/ListAccounts\?gpsia=1&source=ChromiumBrowser[A-Za-z]*&/
 
-export async function startRecorder(respond = () => undefined) {
+export async function startRecorder(respond = () => undefined, { direct = [] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'bento-net-'))
   let key, cert
   try {
@@ -55,8 +57,8 @@ export async function startRecorder(respond = () => undefined) {
     ;(OWN.test(url) ? own : requests).push(url)
     const chunks = []
     req.on('data', (c) => chunks.push(c))
-    req.on('end', () => {
-      const a = OWN.test(url) ? undefined : respond({ url, method: req.method, headers: req.headers, body: Buffer.concat(chunks).toString('utf8') })
+    req.on('end', async () => {
+      const a = OWN.test(url) ? undefined : await respond({ url, method: req.method, headers: req.headers, body: Buffer.concat(chunks).toString('utf8') })
       res.writeHead(a?.status ?? (a ? 200 : 404), { 'content-type': a?.type ?? 'text/plain', 'cache-control': 'no-store' })
       res.end(a?.body ?? '')
     })
@@ -82,7 +84,7 @@ export async function startRecorder(respond = () => undefined) {
   })
   return {
     requests, own, tunnels,
-    launch: { proxy: { server: `http://127.0.0.1:${port}` } },
+    launch: { proxy: { server: `http://127.0.0.1:${port}`, ...(direct.length ? { bypass: direct.join(',') } : {}) } },
     chromiumArgs: ['--ignore-certificate-errors'],
     async close() { for (const s of sockets) s.destroy(); await Promise.all([inner, plain].map((s) => new Promise((r) => s.close(r)))) },
   }

@@ -45,13 +45,14 @@ import { openCache, CacheError, type AccountCache, type CachedMailbox } from './
 import { Grants, chooseBackend, type GrantBackend } from './grants.ts';
 import { project, type RemoteBox, type RemoteState } from './remote.ts';
 import { uid, type Account } from './model.ts';
-import { netFetch } from '../../kernel/src/net.ts';
+import { netFetch, offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts';
 import type { Store, StoreEvent } from './store.ts';
 import { t } from './i18n.ts';
 
 export type SyncState = 'connected' | 'syncing' | 'offline' | 'signedout' | 'error';
-/** Why a state is 'error' (or 'offline': 'network'). The UI words each. */
-export type SyncReason = '' | 'auth' | 'network' | 'http' | 'protocol' | 'method' | 'endpoint' | 'cache' | 'unexpected';
+/** Why a state is 'error' (or 'offline': 'network', or 'mode' for the person's
+ *  own offline switch). The UI words each. */
+export type SyncReason = '' | 'auth' | 'network' | 'mode' | 'http' | 'protocol' | 'method' | 'endpoint' | 'cache' | 'unexpected';
 export interface AccountStatus { state: SyncState; reason: SyncReason; at: number; messages: number }
 
 /** What a failed connect says: a reason, and for 'endpoint' the host the
@@ -103,7 +104,7 @@ export type SendRoute =
   | { ok: false; why: 'none' | 'nomatch' | 'checking' | 'signedout' | 'nosubmit' | 'noidentity'; account?: string };
 
 /** Why a send did not go. `maybe`: it is not known whether the server took it. */
-export type SendReason = 'signedout' | 'auth' | 'network' | 'refused' | 'mailboxes' | 'maybe' | 'failed'
+export type SendReason = 'signedout' | 'auth' | 'network' | 'mode' | 'refused' | 'mailboxes' | 'maybe' | 'failed'
   /** the server cannot hold it until then (send later) */
   | 'later'
   /** a cancel came too late: the server has already sent it */
@@ -148,9 +149,12 @@ export function sessionUrlOk(s: string): boolean {
   return u.protocol === 'https:' || (u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname));
 }
 
+/** No answer: the network's doing, or the person's own offline switch. */
+const noAnswer = (): 'network' | 'mode' => (offlineEnabled() ? 'mode' : 'network');
+
 function reasonOf(e: unknown): { state: SyncState; reason: SyncReason; host?: string } {
   if (e instanceof JmapError) {
-    if (e.kind === 'network') return { state: 'offline', reason: 'network' };
+    if (e.kind === 'network') return { state: 'offline', reason: noAnswer() };
     if (e.kind === 'protocol' && (e.type === 'endpointHost' || e.type === 'insecureUrl' || e.type === 'redirect' || e.type === 'endpointUrl')) {
       const host = e.type === 'endpointHost' && e.detail && /^[a-z0-9.-]{1,253}$/i.test(e.detail) ? e.detail.toLowerCase() : undefined;
       return host ? { state: 'error', reason: 'endpoint', host } : { state: 'error', reason: 'endpoint' };
@@ -209,7 +213,15 @@ export class SyncEngine {
         for (const rt of this.#rt.values()) if (rt.status.state === 'offline') void this.sync(rt.acct.id);
       });
       addEventListener('offline', () => {
-        for (const rt of this.#rt.values()) if (rt.status.state === 'connected') this.#set(rt, 'offline', 'network');
+        for (const rt of this.#rt.values()) if (rt.status.state === 'connected') this.#set(rt, 'offline', noAnswer());
+      });
+      // Offline mode. On: the kernel cuts what is running, and that sync says
+      // so itself; the others are told here. Off: catch up.
+      onOfflineSwitch((on) => {
+        for (const rt of this.#rt.values()) {
+          if (on) { if (rt.status.state !== 'signedout' && rt.status.state !== 'syncing') this.#set(rt, 'offline', 'mode'); }
+          else if (rt.status.state === 'offline' || rt.status.state === 'syncing') void this.sync(rt.acct.id);
+        }
       });
     }
   }
@@ -357,7 +369,7 @@ export class SyncEngine {
         if (e.type === 'maybeSent') throw new SendError('maybe');
         if (e.type === 'delayedSendUnsupported' || e.type === 'delayedSendTooFar') throw new SendError('later');
         if (e.kind === 'auth') throw new SendError('auth');
-        if (e.kind === 'network') throw new SendError('network');
+        if (e.kind === 'network') throw new SendError(noAnswer());
         if (e.kind === 'method') throw new SendError('refused');
       }
       throw new SendError('failed');
@@ -414,7 +426,8 @@ export class SyncEngine {
           throw new SendError('gone');
         }
         if (e.kind === 'auth') throw new SendError('auth');
-        if (e.kind === 'network') throw new SendError('network');
+        // cut by the switch, the server may have it: say so
+        if (e.kind === 'network') throw new SendError(offlineEnabled() ? 'maybe' : 'network');
         if (e.kind === 'method') throw new SendError('refused');
       }
       throw new SendError('failed');
@@ -438,7 +451,7 @@ export class SyncEngine {
       return { rt, client: new JmapClient(session, jo) };
     } catch (e) {
       if (e instanceof JmapError && e.kind === 'auth') throw new SendError('auth');
-      if (e instanceof JmapError && e.kind === 'network') throw new SendError('network');
+      if (e instanceof JmapError && e.kind === 'network') throw new SendError(noAnswer());
       throw new SendError('failed');
     }
   }
@@ -557,6 +570,7 @@ export class SyncEngine {
     try { grant = await this.#grants.get(id); } catch { grant = null; }
     if (!live()) return;
     if (!grant || !rt.acct.session) { this.#set(rt, 'signedout'); return; }
+    if (offlineEnabled()) { this.#set(rt, 'offline', 'mode'); return; }
     this.#set(rt, 'syncing');
     try {
       const o: JmapOptions = { sessionUrl: rt.acct.session, token: grant.token, fetch: this.#fetch, allowHosts: allowedHosts(this.#store.doc.docId, id) };

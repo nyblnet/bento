@@ -331,6 +331,7 @@ export function mountAnswer(env: AnswerEnv): Answer {
     screen.hidden = true;
     stack.replaceChildren();
     end.replaceChildren();
+    for (const r of rows) r.reader?.dispose();
     rows = [];
     if (back?.isConnected) back.focus({ preventScroll: true });
     back = null;

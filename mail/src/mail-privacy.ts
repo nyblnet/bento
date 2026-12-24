@@ -33,6 +33,7 @@ import { buildMessage, summarize } from './mime.ts';
 import { openDialog, icon, count } from './mail-ui.ts';
 import { myAddress, askFrom, openComposer } from './mail-compose.ts';
 import { draftsFolder } from './drafts.ts';
+import { offlineEnabled, webActions } from './offline.ts';
 import { trackerNames, type TrackerHit, type TrackerReason } from './trackers.ts';
 import { ONE_CLICK_BODY, type Unsubscribe, type UnsubMail, type UnsubWeb } from './unsubscribe.ts';
 
@@ -99,6 +100,7 @@ function warnList(lines: string[]): HTMLElement {
 }
 
 async function postOneClick(ctx: AppContext, web: UnsubWeb): Promise<void> {
+  if (offlineEnabled()) { ctx.toast(t('Offline mode is on. Nothing was sent.')); return; }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     ctx.toast(t('You are offline. Nothing was sent.'));
     return;
@@ -117,13 +119,17 @@ async function postOneClick(ctx: AppContext, web: UnsubWeb): Promise<void> {
     sent.add(web.url);
     ctx.toast(t('Asked {host} to unsubscribe you', { host: web.host }));
   } catch {
-    ctx.toast(navigator.onLine === false
+    // On now and off when it started: the switch cut the request on its way,
+    // and the site may have it.
+    ctx.toast(offlineEnabled() ? t('Offline mode came on while asking {host}. It is not known whether the request arrived.', { host: web.host })
+      : navigator.onLine === false
       ? t('You are offline. Nothing was sent.')
       : t('Could not reach {host}. Nothing changed.', { host: web.host }));
   }
 }
 
 function oneClick(ctx: AppContext, web: UnsubWeb): void {
+  if (offlineEnabled()) { ctx.toast(t('Offline mode is on. Nothing was sent.')); return; }
   if (sent.has(web.url)) { ctx.toast(t('You already asked {host} to unsubscribe you', { host: web.host })); return; }
   openDialog({
     title: t('Unsubscribe from this list?'),
@@ -139,15 +145,15 @@ function oneClick(ctx: AppContext, web: UnsubWeb): void {
 function openPage(web: UnsubWeb): void {
   const warns = [t('The sender’s page asks you to confirm. Bento cannot do it for you.')];
   if (!web.secure) warns.push(t('This link is not encrypted (http).'));
+  const go = webActions(web.url, {
+    label: t('Open'), kind: web.secure ? 'primary' : undefined,
+    tip: t('Opens in a new tab. The site is not told where you came from.'),
+  }, () => openPage(web));
   openDialog({
     title: t('Unsubscribe on the sender’s site?'),
     cls: `mv-linkdlg mv-unsubdlg${web.secure ? '' : ' mv-linkdlg-warn'}`,
-    body: [...hostBlock(t('This opens a page on'), web.host), warnList(warns)],
-    actions: [{
-      label: t('Open'), kind: web.secure ? 'primary' : undefined,
-      tip: t('Opens in a new tab. The site is not told where you came from.'),
-      run: () => { window.open(web.url, '_blank', 'noopener,noreferrer'); },
-    }],
+    body: [...hostBlock(t('This opens a page on'), web.host), warnList(warns), ...go.note],
+    actions: go.actions,
   });
 }
 

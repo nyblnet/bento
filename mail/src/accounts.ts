@@ -21,6 +21,7 @@ import { openDialog, textButton, confirmDialog, count } from './mail-ui.ts';
 import type { AppContext } from './ctx.ts';
 import { SyncEngine, sessionUrlOk, MIN_TOKEN, type AccountStatus, type SyncReason } from './sync.ts';
 import { urlHoldsSecret } from './grants.ts';
+import { offlineEnabled } from './offline.ts';
 import type { Account } from './model.ts';
 
 /** The app's own words for a reason. Never the server's. */
@@ -28,6 +29,7 @@ function reasonText(r: SyncReason): string {
   switch (r) {
     case 'auth': return t('The server refused the token. Sign in again with a new one.');
     case 'network': return t('The server could not be reached.');
+    case 'mode': return t('Offline mode is on. Nothing is sent or fetched until it is off.');
     case 'http': return t('The server answered with an error.');
     case 'protocol': return t('The server sent an answer that could not be used.');
     case 'method': return t('The server could not carry out the request.');
@@ -41,7 +43,7 @@ export function statusText(s: AccountStatus): string {
   switch (s.state) {
     case 'connected': return t('Connected · {n} messages', { n: count(s.messages) });
     case 'syncing': return t('Syncing…');
-    case 'offline': return t('Offline');
+    case 'offline': return s.reason === 'mode' ? reasonText('mode') : t('Offline');
     case 'signedout': return t('Signed out on this device. Sign in again to sync.');
     default: return reasonText(s.reason);
   }
@@ -54,7 +56,7 @@ function overall(engine: SyncEngine): { state: string; label: string } | null {
   if (list.includes('syncing')) return { state: 'syncing', label: t('Syncing…') };
   if (list.includes('error')) return { state: 'error', label: t('Sync problem') };
   if (list.includes('signedout')) return { state: 'signedout', label: t('Sign in') };
-  if (list.includes('offline')) return { state: 'offline', label: t('Offline') };
+  if (list.includes('offline')) return { state: 'offline', label: offlineEnabled() ? t('Offline mode') : t('Offline') };
   return { state: 'connected', label: t('Up to date') };
 }
 

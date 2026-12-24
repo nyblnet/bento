@@ -23425,3 +23425,17 @@ talk, spaces, type or draw stayed connected and sent what was typed. bento/mail 
   and paths it can read, so `test-offline.ts`, which scans every app, did not run for a change to an app. 20 fast rigs had that gap.
 
 Guarded by `scripts/test-offline.ts`, `scripts/test-offline-tabs-browser.mjs`, `scripts/test-sharing-tabs.ts` and `scripts/test-check.mjs`.
+
+## 2026-12-24 — bento/mail: what offline mode means for mail (provisional, recommended; unreleased)
+
+- **One switch, the kernel's.** Mail has no switch of its own: it follows the one other Bento pages of the same origin set,
+  also while open (`onOfflineSwitch`). A switch in mail's Preferences is a possible addition.
+- **What the kernel cannot refuse, mail does.** A message's pictures are the browser's own loads: with the switch on none is
+  let into the frame, and an open message drawn with them is drawn again without. Off again loads nothing unasked: a
+  picture tells the sender when the mail was read.
+- **Pages in a tab are refused too**, as slides refuses a link in a show: links in messages, unsubscribe pages and Join say
+  that links are off and offer the address to copy.
+- **A cut request is never called unsent.** Cut during EmailSubmission/set, a cancel or a one-click unsubscribe, the app says
+  that it is not known; it never sends again by itself. Refused before it started, it says that nothing was sent.
+- **Off again, every account that was offline syncs**, once. Nothing that was refused is retried.
+- Guarded by `scripts/test-mail-offline-browser.mjs` (full) and the kernel's `scripts/test-offline.ts`.

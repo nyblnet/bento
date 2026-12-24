@@ -106,6 +106,7 @@ function failText(r: SendReason): string {
   switch (r) {
     case 'signedout': return t('Not sent: this device is not signed in to the account. The message is in Drafts.');
     case 'auth': return t('Not sent: the server refused the sign-in. The message is in Drafts.');
+    case 'mode': return t('Not sent: offline mode is on. The message is in Drafts.');
     case 'network': return t('Not sent: the mail server could not be reached. The message is in Drafts.');
     case 'refused': return t('Not sent: the mail server refused the message. It is in Drafts.');
     case 'mailboxes': return t('Not sent: the account has no Drafts or Sent mailbox. The message is in Drafts.');
