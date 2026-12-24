@@ -18678,6 +18678,592 @@ and its mutant rig.
   fuzzer's near misses) are rows and stay. The id-origins and apex-crawl scanners now run one planted bad input
   per rule in their default run. A rig that would otherwise pass vacuously keeps a positive control.
 
+## 2026-12-21 — kernel sync: a text seed out-ranks the register it was derived from
+
+- **Decision.** When a text generation (seed `sd`) duels a whole-value set of the same text key (register
+  `rr`, or an incoming set stamped `[l, a]`), only the lamports are compared: the set wins iff its lamport is
+  strictly higher than `sd[0]`. A tie goes to the seed. One helper, `setBeatsSeed` in
+  `kernel/src/sync/crdt.ts`, is used by every site that decides that duel: `applyTxt`, `applySet`, and the
+  three in `mergeSnapshot` (register-vs-local-generation, the local-generation sweep, and remote-generation
+  acceptance). Seed minting, `cmpReg` itself, seed-vs-seed, seed-vs-birth and seed-vs-tomb are unchanged.
+- **Why.** A seed is `[max(register, birth) lamport, contentHash(base)]`, minted from the very register it
+  then duels, so the lamports are EQUAL by construction. `cmpReg` then compared `'h…'` (the hash's prefix)
+  with the setter's actor id. The minting replica never asks (diffText applies its own op), so whenever the
+  setter's id sorted above `'h'` — about half of all `Math.random().toString(36)` ids — the setter and every
+  replica that took the set first dropped the edit the minter kept: permanent, silent divergence. The trigger
+  is any whole-value set of a text key followed by a peer's text edit: diffText's self-heal fallback, a text
+  key going from absent to a string, a type change. The rule now matches the birth rule beside it
+  (`sd[0] < birth[0]` voids) and is what the minter already assumed. Every rig named its actors `A`, `a0`…,
+  which sort below `'h'`, so nothing saw it; `scripts/test-sync.ts` now names setters on both sides of `'h'`
+  and fuzzes with whole-value text sets.
+- **Rejected: mint seeds at lamport+1.** The minter's own first insert then carries the seed's lamport, the
+  RGA's local self-check fails and diffText falls back to a whole-value set, which wipes a concurrent first
+  editor's generation: measured, concurrent first editors lose one edit in 12 of 24 actor orderings, even on
+  adopted text with no set at all. It also leaves every seed minted by an already-shipped client exposed.
+  Also rejected: deciding the tie by checking that the register's value hashes to the seed (a register's
+  value is not kept once a generation owns the text, so replicas cannot agree), and having a minter whose
+  seed would lose send a set instead (half of all actors become whole-value writers; concurrent edits lost).
+- **No wire or format change.** Ops, seeds and `SyncStateJSON` are byte-identical; `test-sync-equiv` holds.
+- **Mixed fleets (old and new clients in one room).** A new client mints exactly the seed an old one would.
+  An old peer handles a new peer's ops exactly as it handles an old peer's: it still drops a text op whose
+  seed ties a register whose actor sorts above `'h'`, so an OLD setter stays diverged as today until the
+  next whole-value set of that text. New peers accept. Measured over 24 actor orderings × 6 old/new mixes:
+  for set-then-edit, set-after-its-own-edit, snapshot merge, a later higher set, and concurrent first editors,
+  a mixed room never diverges where an all-old room converged, and converges in 12–36 runs where an all-old
+  room did not. **One case is worse:** a rival whole-value set made at the SAME lamport as the seed's source
+  register (it had not seen that register), by an actor sorting above `'h'`, concurrent with a third peer's
+  first edit. All-old rooms resolve it to the rival set whenever the seed's minter also applies the old rule;
+  a mixed room splits (60 of 144 mixed runs diverge where all-old converged; 10 the other way). All-old rooms
+  already diverge in 10 of 24 orderings of that same case. It needs two concurrent sets of one text key at one
+  lamport plus a concurrent edit, and it ends when the old clients update.
+
+## 2026-12-21 — kernel sync: a live text generation writes into an element that lacks the key
+
+- **Decision.** Where the engine writes a text generation into a node (`applyTxt`, `insertElement`'s
+  re-materialize, `mergeSnapshot`'s RGA union), it writes whenever the node exists, whether or not the text key
+  is present. The old guard (`this.S.text in el`) dates from the first engine and carried no reasoning; it read
+  as "non-text elements have no html", but a generation only exists for a node someone typed into.
+- **Why.** The key is absent when the set that created it (a key going from absent to a string, a type change)
+  has not arrived yet, or arrived and lost to the generation. The previous entry makes the second case the
+  rule: a seed out-ranks the register it was derived from. The text op was merged and never written; the late
+  set then lost; that copy never showed the text while the others did. Same for a key removal at the seed's own
+  lamport: on #1254 alone that case converged in 0 of 24 actor orderings (10 of 24 on main), now 24 of 24.
+- **Rejected: the key-creating set adopts the live generation** (write `materialize(gen)` when the losing set
+  finds the key absent). The copy holding only the text op shows nothing until a set arrives, and a key REMOVAL
+  never re-creates the key: the removal-at-the-seed's-lamport case still diverges in 12 of 24 orderings.
+- **A later removal still wins.** A set (including a removal) stamped above the seed voids the generation, so
+  nothing writes the key back; the rig's positive control holds.
+- **Mixed fleets.** No wire or format change. An old peer still never writes into a missing key, so it stays as
+  it was. For a text op before its key, before or after a snapshot, a room mixing new and old copies is never
+  worse than an all-old room and converges in 48 of 144 mixed runs where all-old did not. The one worse case is
+  the same narrow one as the previous entry, with a removal as the rival: a key removal at the seed's own
+  lamport, concurrent with the edit, in a mixed room — 60 of 144 mixed runs diverge where an all-old room
+  converged (18 the other way), 30 of them where a room of #1254 and old copies converged.
+
+## 2026-12-22 — kernel: an edit too large for one relay frame is sent as several ordinary ones
+
+The relay refuses a frame over 1,900,000 characters. An op past that on its own reached nobody, and the refused op left a
+hole in its author's sequence, so peers held back everything that person did next.
+
+- **No wire change.** No new op, frame or `SYNC_V`, and nothing in `server/`. Every piece is something shipped clients
+  already apply; rooms mixing this build with slides 1.0.5 to 1.3.2 were measured.
+- **An op no frame can carry is minted as several.** A new parent goes as an empty `ins` and one `ins` for each child. A
+  text edit goes as several `txt` ops, or not at all when one of its pieces cannot fit: then it is a whole-value `set`, so
+  peers never hold half of it. Anything that fits today is the same op as before, byte for byte.
+- **What still cannot fit leaves a stand-in, never a hole.** That is one value, or one element, over about 1.4 MB. The op
+  is replaced in the log by a delete of a node nobody has, with the same number. So one number can name two ops: a tab of
+  the same browser may hold the original. Both are consumed once, and everything after them agrees.
+- **It is replaced only for certain:** when the relay names the frame, when the refused size is that frame's size, or
+  when its final text is over the limit (then it is not sent at all). Otherwise the op stays in the log.
+- **The value is not forgotten.** Its author is told. Their register is the newest, so the next `set` of it by anyone who
+  has seen the stand-in wins everywhere. An element or text that peers never got goes whole once it is smaller and fits.
+  Typing is not a `set`: when a whole text was replaced by one no frame can hold, what others type in the old one does
+  not reach its author, whose next edit of it wins (as before this change).
+- **Rejected for now: an op in chunks.** It would carry those too, but shipped clients would drop the chunks and disagree.
+  It needs a `SYNC_V` step, which is its own decision.
+
+`dash/src/sync` has its own copy with the same hole and is not changed here. Guarded by `scripts/test-sync-large.ts`.
+
+## 2026-12-22 — kernel: a tie between two order keys is broken by whoever puts something in it
+
+Two copies that insert at one spot mint the same order key for both nodes, and every copy sorts those two by id. No key
+fits between them. Something put there was past both for everyone, but in between for its author. It stayed so until
+someone else next added, moved or deleted something, when it jumped on the author's screen, and until then the author's
+copy sent the same useless move at every flush.
+
+- **Rule.** After a local diff the session calls `SyncEngine.untie`. It walks each list as it is on screen, and re-keys
+  (an ordinary `ord`) each node that its own key would put ahead of the one before it. No new op and no `SYNC_V` step:
+  every shipped client applies an `ord`.
+- **The re-key is stamped just past the position it replaces,** not at the author's clock: nobody moved that node, so a
+  drag of it by someone else at that moment wins. (At exactly equal clocks the two are compared by copy id, as ever.)
+- **Apart from `diff`.** The ops `diff` mints for a change stay those of every shipped file, byte for byte
+  (`scripts/test-sync-equiv.ts`, whose baseline is never edited). `restoreLimbo` is kept apart in the same way.
+- **Not chosen: a key no one else can mint** (an actor suffix, as dash's rows have). It would change the key of every
+  insert, and do nothing for the ties in files that exist.
+- **A file saved while its author's screen was wrong** is repaired when that author's copy opens it: their order wins.
+- An older client that puts something in a tie still shows it only to itself, as before.
+
+Guarded by `scripts/test-sync-sibling-order.ts`.
+
+## 2026-12-22 — Saving is not sharing: a new document stays off the relay until someone shares it
+
+This reverses "saving is the opt-in". It supersedes "Collab credentials mint-at-creation, dormant until shared" (v0.9.x)
+where that let a saved file connect, and "A shared space connects on open; a fresh one still does not" (2026-08-18) where it
+counted a saved file as shared. bento/talk already worked this way (2026-12, "A talk goes live only when its holder starts a
+live session").
+
+- **Rule.** `mintCollab` mints `on: false, shared: false`. Only `startSharing` switches a document on. Every share action
+  calls it before it writes the copy, so the copy connects. New, saved, reopened, duplicated or mailed, a document nobody
+  shared opens no socket.
+- **Files from before are not touched, and nothing guesses.** `on: true`, and v0.8 files with no `on`, join as they always
+  did. An owner's copy of a shared file and of one that was only saved are the same bytes. Turning them off would keep real
+  collaborators from meeting, and asking each time was rejected by the owner.
+- **`shared: false` says "nobody has shared this yet".** `on: false` alone also means "sharing was stopped", and the two
+  need different words: copies of a never-shared file connect to nobody, copies of a stopped one may still be out there.
+- **An unshared file keeps its sync state** in slides, spaces and type (`SyncHost.stateBeforeSharing`). Without it two copies
+  edited apart never merge once they go live. The state holds text that was deleted, so it goes only where it already went:
+  bento/talk did not save it in an unshared file and still does not, and a file whose sharing was stopped gets none added.
+- **Reset access keeps the switch as it is:** a live file goes on in its new room; one that is off stays off, and counts as
+  never shared, since nobody has a copy for the new room. It used to switch a stopped file on.
+- **No copy, no sharing.** When the file dialog of a share action is cancelled, or the write fails, a document that was off goes
+  back to that (`settleShare`). It was connected meanwhile, so the relay may hold its encrypted copy for the usual 30 days.
+- **Tabs of one browser follow each other.** `collab` is each copy's own and never syncs, so sharing in one tab tells the others
+  over the BroadcastChannel (`shared`, by room id; not sent to the relay, and ignored by older versions).
+- **Accepted cost.** Mailing a plain file no longer brings two people together. The Share panel says so, and tells an owner
+  who shares for the first time to save their own file too. An owner who does not, and opens that file later, is not in the
+  session until they press Go live.
+
+Guarded by `scripts/test-share-opt-in.ts` and `scripts/test-share-opt-in-browser.mjs`.
+
+## 2026-12-22 — kernel: a recovery write is stored when its transaction completes
+
+- **Decision.** In `kernel/src/autosave.ts` the transaction decides, never the request alone. A write is reported
+  stored on `complete`; an abort, an error or a synchronous throw is `null` (so `putRecovery` returns false). Every
+  call settles and none rejects. There is no timeout: the events are enough.
+- **Why.** Chromium refuses a value over 127 MiB (133,169,152 bytes serialized) by aborting the transaction with no
+  event on the request, so a promise waiting on the request never settled, and whatever awaited it never went on.
+  And a request can succeed in a transaction that then aborts, which was reported as stored.
+
+## 2026-12-21 — Slides: find and replace (what it touches, and what it never does)
+
+- **⌘F is the editor's.** In the slides editor ⌘F (Ctrl+F) opens Bento's find bar, not the browser's: the
+  browser's find sees one slide, never the notes, tables or other slides, and cannot replace. Replace is ⌥⌘F on
+  a Mac and Ctrl+H elsewhere (Office's and Google's). Never Ctrl+Alt+F: that is AltGr+F on many layouts and
+  would swallow typed characters. ⌘G stays Group on the canvas; it means Find next only while focus is in the bar.
+- **Fields and formulas are protected.** A match that touches a field token (`{{page}}`, `{{date:…}}`, the
+  pattern render.ts resolves) or a formula (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`, maths/delimiters.ts's rules) is
+  dropped: it is never found and never changed. Search covers what the model stores, not resolved values.
+- **Comments are find-only.** They are other people's words. Locked and hidden elements, hidden slides and
+  states are searched and replaced (a lock is a canvas-picking aid, not a content lock). A non-text element's
+  carried `html`, placeholders, names, alt text and `doc.layouts` are not searched.
+- **Linked charts.** A chart with `source.tableId` takes its categories, legend and series names from its table
+  on every change, so those are skipped; its title is searched. The table is searched through its cells.
+- **Rich text.** A match may run across inline tags but never across a line or block; the replacement goes
+  where the match starts (the first character's formatting wins, as in Word) and is escaped, so it never makes
+  markup. No format change: replace only rewrites strings in existing fields, inside one `store.commit`.
+- **The query is never persisted.** The query and replacement live in memory only (a sealed deck's words must
+  not reach storage); only the three toggles are remembered (`bento-find-opts`).
+## 2026-12-21 — slides: alt "" means reviewed-decorative
+
+- **Decision.** An element's `alt` has three states. Absent = nobody has said yet (Check accessibility lists a
+  picture, diagram or chart without it). `""` = reviewed and decorative, HTML's own `alt=""`: written by Mark
+  decorative, and the inspector's field shows "Decorative". Any text = the description. Clearing the field
+  deletes the key, back to "not reviewed".
+- **Additive.** No new key: every shell already drew absent and `""` alike (no `role="img"`), and the untrusted
+  gate, the compact form and the CRDT all carry `""` as a value (`scripts/test-slides-a11y.ts` holds all three).
+  A deck that already held `alt: ""` from another tool now reads as reviewed-decorative, which is what it says.
+- **The checker writes nothing else.** Its findings are computed from the deck every time; nothing is dismissed
+  or remembered, in the file or in the browser. Every fix is an ordinary edit, one undo step each.
+## 2026-12-21 — bento/slides: a section is `Slide.section` on the slide that starts it
+
+- **Format.** A named section is the optional string `Slide.section` on the PARENT slide that starts it. It runs
+  over the parents that follow, up to the next parent that carries one; parents before the first one form an
+  untitled section that exists only in the editor. A label on a state (`stateOf`) is ignored, and a state always
+  belongs to its parent's section. There is no `doc.sections`: a doc-level key would need a docclass entry, and
+  older builds do not re-emit unknown doc keys, while a slide key rides moves, undo and live sync as an ordinary
+  slide key with no kernel, server or docclass change. Older builds show no headers; they keep the name on a
+  plain open, save and live sync, but their gated intakes (restore from version history or autosave recovery,
+  Replace from JSON / `loadDoc`, paste) re-sanitize slides and drop it, as they drop any slide key they do not
+  know.
+- **Meaning.** Editor organisation only: sections never change the show, `paginates`, `inLinearFlow`, page
+  numbers, PDF or export. Duplicating or pasting a slide never copies the label (the copy joins the section it
+  lands in), and deleting a section's first slide moves the name to the next slide that stays.
+- **Moves.** A move decides which section each moved slide JOINS and recomputes the labels from the new order
+  (`slides/src/sections.ts planMove`): a drop just under a header joins that section, a section emptied by a move
+  is gone, and whole sections moved together land on a section boundary instead of splitting another.
+- **Per viewer.** Which sections are collapsed lives in the viewer's localStorage (`bento-sections-collapsed`, by
+  docId), never in the document. The slide sorter's tiles are parent slides only.
+## 2026-12-21 — Slides from an outline: the grammar, the build path, no autofit field
+
+- **The grammar is fixed in `slides/src/outline.ts`'s header** and held by `scripts/test-slides-outline.ts`:
+  H = the shallowest heading level; with H+1 present, H is the title slide (first) or a section divider (later)
+  and H+1 a content slide; otherwise every H is content; deeper headings are bold body lines. `---`/`***`/`___`
+  end a slide; no headings and no separators means PowerPoint outline mode (flush = title, indented = bullet).
+  Fences are verbatim; `Notes:`/`Speaker notes:`/`???` start speaker notes (`Note:`, singular, is ordinary slide
+  text: it is too common inside content to steal the rest of a body); a `>`-only body is a quote slide, `— Name` or
+  `– Name` attributing it (an en dash is not a bullet). A setext `===` underline is a `#` heading; a `---`
+  underline is NOT a setext heading but a slide break, as decks mean it. Image-only lines are
+  dropped, never fetched. Other tools that turn text into slides (an outline pane, an agent path) should parse
+  with `parseOutline`, not a second grammar.
+- **Built through compact.ts** (`layout` + `role` + `md`, then the untrusted gate), so element ids are the
+  layouts' own and outline slides morph like picker-inserted ones. compact.ts's layOut stacks TEXT donors only:
+  code, table and image blocks (phase 2) must be built directly with deterministic ids, not through it.
+- **No autofit field.** Fit writes ordinary `fontSize` values and continuation slides; the format is unchanged,
+  so older builds open these decks exactly. A live, re-fitting text box would be a format change of its own.
+  Text other than a body (a title, a quote) still too long at its floor is cut at a word with `…`, its full text
+  appended to the speaker notes; nothing over the untrusted gate's 64 KB html/notes limit is ever built (a body
+  goes over several slides in 8 000-character parts), because the gate drops such a field whole.
+- **Outline slides wear the deck's theme.** The built-in layouts are drawn in fixed colours (white, #1E2A3A,
+  the system face), and on main a slide inserted from the picker's Built-in row still comes out that way. The
+  outline path does not copy that: after expansion it binds each slide to the palette (`wearTheme`, outline.ts):
+  background bg1 (bg2 for the dark section divider), text tx1/tx2 with kickers and the accent bar on accent1,
+  literals already resolved, and faces from `theme.fontFamily` (`headingFamily` for titles and kickers when set).
+  Ink is the slot itself, never a lightness shift (navy +32% is a saturated blue) nor an alpha (that needs the
+  ` /a` ref suffix). compact.ts is not changed (#532): the pass runs on its output. Theming the picker's built-in
+  row the same way is a separate decision, not taken here.
+
+## 2026-12-21 — Outline rich blocks: code, maths, tables and pictures become elements
+
+- **What becomes a block.** In "Slides from outline", a closed ``` fence is a Code element (language from
+  `codefence.ts codeLanguage`, none for an unknown info string); ```` ```math ````, a closed `$$`…`$$` pair (no blank
+  line inside) and a line that is only `$$…$$` are maths; a GFM pipe table with its separator row is a Table
+  (`header:true`, separator colons → `TableCell.align`, ragged rows padded, extra cells joined into the last with
+  ` | `, `\|` a pipe; past 12 columns it is a code block of the raw lines); a Markdown picture alone on a line with
+  a `data:image/*` src is an Image with its alt. A formula past 2 000 characters is a `latex` code block. Nothing
+  is lost. ```` ```mermaid ```` stays a Code element here; a diagram feature (#1285) can opt in through
+  `codeLanguage` later rather than adding a second grammar.
+- **Maths is `$$…$$` text, not a new type.** A TextElement with escaped tex between `$$`, rendered at render time
+  like any formula. No format change at all: no new field, no model/untrusted/modelkeys/schema work.
+- **Linked pictures are never fetched, and make no element.** An http(s) or relative picture leaves the slide its
+  text and puts `alt <url>` in the speaker notes; the toast says so. A placeholder `<img src=http…>` would make the
+  renderer request it (stripRemoteRefs acts only in offline mode), and an empty frame would lie about the content.
+- **Fixed ids, one block per slide.** `ol-code`, `ol-math`, `ol-table`, `ol-image`: not layout ids, so a later Apply
+  layout keeps them as content; unique because a slide holds one block. `text A, block, text B, block, text C`
+  makes [A + block 1], [B + block 2 + C]; consecutive code slides share `ol-code`, so their tokens morph. Long code
+  (24 lines / 8 000 chars) and tables (12 rows, header repeated) are pre-chunked, pure and deterministic.
+- **Placed by outline.ts, not compact.ts.** Text still goes through compact (ids `ltc-*`); `placeBlock` adds the
+  block to the expanded slide before the untrusted gate (so the gate checks it): beside the text (code, a table of
+  up to 4 columns, a picture on the left), below it (maths, wider tables), or the whole body frame when there is no
+  text (the empty body placeholder is removed).
+- **fitRich before fitSlides.** Code and maths shrink until nothing runs past the box on EITHER axis
+  (measure.ts `measureBoxOverflow`: code never wraps, display MathML neither); a table takes the largest size whose
+  natural rows height fits and its box becomes that height. Never split or cut; still over at the floor = counted
+  in `overflowing` (the existing toast). Body continuations then clone the already-fitted block.
+- **Data pictures bypass the 200 000-character cap.** Image-only data lines are parked as tokens before the cap and
+  restored everywhere text leaves the parser (so a data URI inside a fence survives verbatim); at most 40 per
+  paste, each at most MEDIA_EMBED_BUDGET. They are interned with `internAsset` inside the one `'slides'` commit.
+  Undo takes the slides back but, as for every picture, `undodelta.ts` never drops an asset's bytes: the picture
+  stays parked in `doc.assets`, unreferenced (the browser rig asserts exactly that, not its removal).
+- **A data picture must decode before it is a block** (review follow-up). `extractDataImages` checks the payload
+  (canonical base64: alphabet, padding, length % 4; else `decodeURIComponent`). An unreadable one is left out and
+  counted, never interned: kernel `offloadPass` decodes EVERY asset after every edit and one bad asset made it
+  throw on each commit, stopping large-picture offload for the whole deck. (Kernel note, not fixed here: that pass
+  could skip an asset it cannot decode instead of aborting.) Left-out pictures are counted (`droppedImages`, parser
+  only, stripped before build like `linkedImages`) and the toast says so; a literal U+E001 is stripped from the
+  paste so it cannot restore as a picture's URI.
+- **A tall body frame stacks the block below the text**; the parts of one split table (adjacent slides, same title,
+  same header row) share one type size, the smallest any part needs.
+## 2026-12-21 — slides: Suggest layouts moves the slide's own elements
+
+- **Decision.** Suggest layouts (`slides/src/suggest.ts`) moves the slide's own elements into an arrangement and
+  never swaps them for layout copies, unlike Apply layout (`model.ts applyLayout`), which adopts the slot's ids and
+  drops leftovers. It adds and removes nothing, keeps every id and the paint order, and writes only `x`, `y`, `w`,
+  `h`, `fontSize`, `align`, `valign` and an image's `fit` (`PATCH_KEYS`). `color` and `shadow` are written only by
+  the full-bleed arrangement, on the text over the photo. `slide.background` is never written. The built-in
+  layouts are read as a source of frames and slot type sizes only.
+- **Why.** Kept ids are what let a duplicated slide (or a state) morph into the new arrangement, keep the
+  selection, and travel to collaborators as per-property writes that merge with a concurrent text edit.
+- **Never split a text box.** Splitting is not reversible by the arrangement and would mint ids. A future "split
+  bullets into columns" must be a separate, explicit command.
+- **A written path loses its theme link.** Where an arrangement writes a key that `themeRefs` binds (a palette
+  colour, a token size), the link on that path is removed in the same commit, as `palette.setColor(…, null)` does;
+  otherwise the next palette or token edit would restore the old value (dark text back over the full-bleed photo).
+- **Unmeasured content is never narrowed.** Tables and code are not measured, so an arrangement keeps their
+  height (and code its width) and is not offered when they do not already fit the slot. Right-to-left text has its
+  slot's left/right alignment mirrored. A list is never placed as a figure's centred caption.
+- **No format change.** A suggestion is ordinary writes on existing keys; nothing new is stored.
+## 2026-12-21 — Slides themes are applied, not referenced; what a restyle may touch
+
+- **A theme is applied, not referenced.** The theme gallery (slides/src/themes.ts) writes a theme's values into
+  fields the format already has: `theme.background`/`color`/`accent`, `theme.palette` (spread, so `hlink`,
+  `folHlink` and unknown keys survive), the faces (`fontFamily`, `headingFamily`), `chartPalette`, `table`, and
+  `doc.fonts` entries naming the shell's own `builtin:` faces. There is no `theme.id` and no new field: a deck
+  owns its theme's values from then on, and an older shell reads ordinary literals. A built-in face entry that
+  nothing in the deck names any more is dropped (a name, no bytes, so nothing is lost); every other font entry
+  is kept.
+- **Adoption is exact, opaque, once and role-ordered.** A colour becomes a ref only if it is fully opaque and
+  EXACTLY one of the deck's current palette colours (a translucent white veil is the author's pick, never
+  `bg1 /a`), and only while the deck wears no gallery theme yet — read from what a restyle writes (its look,
+  `chartPalette` and `table` defaults all exactly a built-in theme's, `galleryStyled`). On a styled deck an
+  unbound colour that matches the current palette is one the author kept; binding it on the next click is what
+  made a repeat click and A → B → A recolour it. So applying a theme twice is applying it once, on every deck,
+  and A → B → A is A except for text the legibility rescue rebound under B (below), which keeps its readable
+  colour. Ordering: a surface (background, fill, a table header) tries Background 1, Background
+  2, the accents, then the inks; ink tries the inks first. Any other colour is the author's and stays a literal.
+  Copies are left to follow their main; shadows are never adopted (depth, not brand: a light ink would light
+  them on a dark theme). html, chart options, table rows, links, notes, comments, tokens' colours, brand and
+  morph colours are never touched.
+- **Background 2 / Text 2 are the emphasis pair: dark Background 2, light Text 2.** Every built-in theme holds
+  to it (and the section layout, table headers and kickers rely on it); `scripts/test-slides-themes.ts` checks
+  the contrast rules.
+- **Polarity follows the deck's own binding.** A deck whose slides mostly sit on Text 1 (the starter deck) gets
+  the theme's Background 1/Text 1 pair the other way round, so a dark theme makes it dark and a light one light.
+- **Legibility is kept, not assumed.** Text that read at ≥ 3:1 on what it sits on (the topmost opaque shape
+  under its centre, else the slide) and would not after a restyle is rebound to the theme colour that reads
+  best there; a component copy that does so keeps that colour as an override (`over`).
+- **Built-in layout greys are `tx1 /a`.** The layouts' slate greys and card fill are the ink at an alpha
+  (pinned in model.ts beside `GREY`), so a built-in follows a dark theme. On white each lands within 16 RGB of
+  the grey it replaced. Callers pass `paletteOf(doc)` to `builtinLayouts` to get the deck's colours.
+- **Theme names are proper nouns** (Classic, Bento, Paper, Swiss, Mint, Midnight, Ember, Terminal) and are not
+  translated.
+
+## 2026-12-21 — Slides theme gallery: its own undo keys; a restyle may shrink text to keep it in its box
+
+- **The theme gallery runs ⌘Z / ⇧⌘Z / ⌘Y itself** (`store.undo()`/`redo()`, then repaints its tiles) and stops
+  the event. The editor's undo command is gated on `canvasFree` (no modal up), and the kernel dialog's
+  `.bkd-overlay` is in that modal set (claude/slides-dialog-keys), so passing the key through would undo
+  nothing; passing it AND handling it would undo twice. Other dialogs that want undo-while-open do the same.
+- **A restyle may shrink text that it alone made overflow.** In the gallery's commit (one undo step, also on the
+  tile's preview), text that fitted its box before and would not after the face swap gets the largest
+  `fontSize` (2% steps, down to 70%) that fits, measured through measure.ts as `validate()` does. Text that
+  overflowed already, or would need more, is left alone. It is not undone by a later theme (a size is not a
+  theme value); ⌘Z is. `applyTheme` stays DOM-free; the fit lives in `editor/themegallery.ts`.
+## 2026-12-21 — slides: deck templates are compact TS data with English content; applying keeps identity
+
+- **What a template is.** `slides/src/decktemplates.ts` holds six starter decks as data in the compact authoring
+  shape (layout + role + markdown; explicit frames for charts and tables), built on demand by `buildTemplate(id,
+  size)` through `expandDoc` and `resolveThemeRefs`. No format change: a built template is an ordinary document
+  whose colours are palette-bound literals and whose own layouts are the built-ins re-coloured under `tpl-*` ids
+  (element ids kept). Faces are the shell's `builtin:` fonts or system stacks only, so a template adds no bytes.
+- **Content is English; names are localised.** Template text is placeholder content the author overwrites, and
+  once applied it is document content (PLATFORM.md §8: locale never enters the document). Localising it would be
+  about 300 strings × 30 catalogues against the shell's byte budget. Only the six template names go through
+  `t()` (in `editor/templategallery.ts`). A feature that generates deck content (outline → deck, the assistant)
+  should not assume otherwise from this precedent, nor localise these templates piecemeal.
+- **Applying keeps identity.** "Use template" goes through `parseDocInputReport(json, { live })` and
+  `store.replaceDoc` — the Replace-from-JSON contract: docId, collab, readonly and template stay the open deck's,
+  and so do its title, meta and present settings; one ⌘Z. It never mints a docId (that is "Duplicate as new
+  deck"). "Add its slides" inserts through `clipboard.ts insertSlides` after the current slide's unit (never
+  between a parent and its states), then re-derives only the inserted slides' refs against the destination
+  palette (PowerPoint's "use destination theme"); layouts are not imported on insert.
+- **Templates ship accessible, and a rig holds them to it.** Every template chart carries `alt` (`chartAlt`: kind,
+  series, every value by category); the template Quote layout gains a title slot (`lq-title`, above the quote) and
+  the template quote slides put their label there instead of in the attribution, so no slide is untitled; the
+  section divider lists its kicker before its title (paint order = reading order); chart axis words use the
+  body's muted shade (`tx1 +32%`); a look whose accent 1 fails 4.5:1 on bg2 names `kickerOnDark` (pitch: accent 2).
+  A built-in text literal that carries its own alpha (a built-in bound to `tx1 /a`) maps by role and is written
+  opaque, because `resolveThemeRefs` keeps a literal's alpha on the shade and that halved the template's contrast
+  once the theme-bound built-ins merged. `scripts/test-slides-templates.ts` computes contrast itself (WCAG, 5×5
+  samples, alpha composited over the slide and every shape below; 4.5:1, 3:1 for 24px+ or bold 18.66px+) for text,
+  table cells and chart axis/legend words, plus alt, titles and reading order, without importing the checker.
+## 2026-12-21 — slides: a diagram is ordinary grouped elements with a fixed id scheme, not an element type
+
+- **Decision.** Insert ▸ Diagram (slides/src/diagrams.ts) emits plain `shape`, `text` and connector elements. No
+  new element type and no new document field: an older shell draws a diagram exactly, and every member is edited
+  as any other element.
+- **The id scheme is the contract.** `groupId` is a `dg-…` base from `uid('dg')`; members are
+  `${base}-n{i}` (node), `-t{i}` (label), `-c{i}` (connector), `-p{i}` (an extra per-item shape) and `-axis`.
+  The generators keep ids stable across a count change (n → n+1 keeps 0..n-1) and keep `n{i}`/`t{i}` across a
+  change of kind, which is what lets a duplicated, regenerated slide morph (morph pairs by `morphKey`). Today
+  only a fresh insert calls the generators (always a new base); regenerating a diagram in place ("Change
+  diagram…", one more item) is a follow-up, and it must reuse the diagram's base so these ids hold.
+- **Colours are palette refs** whose literal is exactly `resolveRef(token, paletteOf(doc))`, with no alpha colours,
+  so derive() after an insert changes nothing and a theme or palette change restyles a diagram. Translucency
+  (Venn circles, comparison-column panels) is element `opacity`, and a label's ink is chosen against the
+  translucent fill composited over the slide.
+- **The tension, named.** Anything else that generates diagrams (the outline-to-deck generator, the assistant, a
+  future `window.bento` scripting entry or a compact-form macro) uses diagrams.ts rather than inventing another
+  id scheme; two schemes would stop diagrams from different sources pairing in a morph. A copy made by ⌘D or
+  paste gets fresh ids and a `grp-` group, and is then a plain group, which is intended.
+## 2026-12-21 — slides: the icon library (Insert ▸ Icon)
+
+- **Icons are ordinary `path` shapes, not `svg` elements.** An `svg` element's markup cannot carry `themeRefs`
+  and does not morph its colour; a path shape gets the theme reference (`themeRefs.stroke = 'accent1'`, so a
+  palette edit recolours it), Moveable's box, the inspector's stroke controls and box/colour morphs for free.
+  The glyph `d` is not tweened by morph (no shape geometry is), so morphing one icon into a different icon on
+  the same id snaps at the swap.
+- **Two additive fields, `strokeCap` / `strokeJoin`** (`ShapeElement`, enum-gated in untrusted.ts). Lucide's
+  look needs round caps and joins: with SVG's default butt caps its zero-length dots (alert, info, ⋯) vanish and
+  corners grow mitre spikes. Kernel `shapeSvg` (out of the slides zone) never sets them, so render.ts applies
+  them to its output (`strokeEnds`: every drawn node, never a defs/marker/clip/mask child, never over a cap
+  shapeSvg chose itself). One hook covers canvas, thumbnails, present, morph, print, the static preview and SVG
+  export. An older shell ignores the fields: butt caps, the dots vanish, the icon stays recognisable.
+  `convert/` (PPTX export) does not map them yet — follow-up; so does `docs/format.md`.
+- **Strokes stay non-scaling slide px**, like every other shape, initialised to S/12 where S = a sixth of the
+  slide's short side (120 → 10 px on 1280×720: exactly Lucide's 2/24). Old shells draw the right width, the
+  inspector's Stroke width is real px, a stretched icon keeps an even line. Cost: enlarging an icon thins it
+  relatively; Stroke width is the knob. Rejected: pathBox-unit strokes (another field; old shells draw a
+  hairline) and auto-rescaling on resize (hidden magic across every resize path).
+- **Every icon is a compound path.** The generator appends a lone moveto at the icon's start point to a
+  single-subpath icon (check, heart, star, …). It draws nothing, but the line and bezier editors decline
+  compound paths, so Moveable's resize/rotate box takes every icon. The path bar (Corner/Smooth/Symmetric/
+  Close) now also hides for compound paths — its node tools would merge the subpaths (they already did, for
+  boolean results). The Shape section's line-end tips (start/end) hide for compound paths too: an icon's `d`
+  does not end in `z`, and tips would land on every subpath seam. Still open: the Stroke section treats an open
+  path as a line (`isLine`), so an icon's stroke cannot be removed, only recoloured or thinned.
+- **Search is English names and tags plus TRANSLATED category names.** The ~290 icon names and their tags are
+  not translated (≈9k strings across 30 catalogues, and the shell budget); the 15 category labels are, and a
+  query matches them by substring (so CJK works unsegmented). Tiles are named in English.
+- **Supply chain.** `lucide-static` is pinned EXACTLY at 1.94.0 as a slides devDependency;
+  `scripts/build-slides-iconlib.mjs` is its only reader (icon-nodes.json + tags.json, never icons/*.svg, which
+  holds aliases) and fails loudly if the version or the licence changes. The curated list lives in that script.
+  The ISC text and the Feather MIT credit are in the shell's NOTICE comment and THIRD_PARTY_NOTICES.md.
+- **Measured cost.** 294 icons, 3 tags each (4 cost another 0.8 KB for little search gain): the generated
+  module is 16.5 KB LZMA. The built shell grows 24,770 B (712,777 → 737,547) including the picker, its CSS,
+  the NOTICE text and 22 strings in the 8 bundled catalogues. `scripts/test-slides-iconlib.ts` holds the module
+  to 17,000 B LZMA.
+## 2026-12-21 — Auto-fit stores fontSize; only the actor refits
+
+- **The field.** `TextElement.autofit?: { mode: 'shrink'; base: number }` (slides). `base` is the size the author
+  chose; the fitted size is written into the ordinary `fontSize`. There is no render-time scale: render.ts,
+  present.ts, measure.ts, print, export and thumbnails never read `autofit`, so an older build draws exactly
+  what this one shows, and keeps the field (unknown keys survive open; element keys sync generically).
+  An older build's paste or restore gate drops only the flag, never the look.
+- **Who writes, and when.** `slides/src/autofit.ts wireAutofit` refits only while the store announces a LOCAL
+  change (`Store.announcingLocal`: commit, touch, replaceDoc; not a remote op, not undo/redo). Its writes fold
+  into that same undo step. Remote ops, undo/redo, open, Replace from JSON, version restore and collab-join
+  snapshots never write. The receiving replicas get `fontSize` / `autofit.base` as ordinary ops and never refit
+  on their own, so replicas cannot trade fits. It is NOT a derive pass: a fit depends on rendered measurement
+  and loaded fonts, which are not deterministic across machines.
+- **Base adoption from replica memory.** A local `fontSize` that differs from the size this replica last saw is
+  the author choosing a size: it becomes `base`. The memory is per replica, not a stored "fitted" field — a
+  stored marker would be a register of its own, and a merge could pair one peer's marker with the other's
+  fontSize and drift `base` downward.
+- **The floor** is #1212 outline's `fitFloor` rule: titles (title, subtitle, kicker, attribution) 70% and 14px,
+  everything else 60% and 12px, minima scaled by `size.width / 1280`, never above `base`, on a 0.5px grid. It
+  never goes below #1228's `SMALL_PX = 12` at 1280. Past the floor the text overflows (validate() still says
+  so); the box never grows.
+- **Not on by default.** Nothing writes on open, so existing decks are untouched. Defaulting new placeholders
+  would mean editing `builtinLayouts()`, which is also the layout source for agents (compact.ts) and outline,
+  and which #1245 rewrites. A follow-up may set it on body/quote boxes in the editor's layout-picker insert path
+  only, with its own entry here.
+- **#1212's "No autofit field" still holds** for outline's one-shot fit at creation: it writes plain `fontSize`
+  and does not set `autofit`. The opt-in field added here does not change that.
+- **Inert sizes.** A token-bound `fontSize` (`themeRefs.fontSize`) and a component copy are never fitted
+  (writing would read as a hand edit and drop the binding, or become a hidden override); a main is fitted and
+  its copies follow through derive.
+
+- **Concurrent edits are said, not silently refit.** If one person types in a box while another resizes it,
+  each field merges last-writer-wins and the merged `fontSize` may not fit the merged text and height; no
+  replica refits on a remote op, so it stays that way. The inspector measures the box and, when the size that
+  fits differs from the stored one, says "This size no longer fits the text" with a **Fit now** button
+  (`autofit.ts refitNow`: a local commit, its own undo step) instead of claiming the text was shrunk to fit.
+- **The base a fit starts from is bounded by the stored size.** No fit ever goes below 60% of its base, so a
+  stored `base` above `fontSize / 0.6` cannot have come from a fit (a stale or crafted file, or an older build
+  that lowered the size). `autofitBase` uses `min(base, fontSize / 0.6)` — computed, never written — so one
+  keystroke can never jump a box to whatever size the file names.
+- **A fit waiting for fonts survives remote ops.** A box changed locally while its font loads is remembered
+  with the signature it had; the retry fits it only while that signature still holds (an undo, or someone
+  else's edit of that box, drops it), and announces (touch) only when it wrote something. The theme's
+  `headingFamily` is a fit input alongside `fontFamily`.
+## 2026-12-21 — Replace fonts (slides): what a deck-wide font swap writes
+
+- **Matching is by first family**, case- and quote-blind (fonts.ts `firstFamily`): "'Lato', sans-serif" and
+  "LATO, Helvetica" are one row. The row's sample uses the group's most frequent full stack.
+- **The fallback rule (`swapFirst`).** A target that names a CSS generic is a complete stack and is written as
+  given. A bare family replaces only the first family; the old stack's tail stays as the fallback, minus any family
+  the target already names, trimmed to the 300-char stack limit, then held to the font-stack gate (a result that
+  fails falls back to the target alone, and a target that fails writes nothing). Families split on commas
+  outside quotes ("'Foo, Bar', serif" is two); an old stack with an open quote writes nothing. A bare generic
+  first family ('sans-serif') is kept as the tail, so the result never loses its generic fallback.
+- **Sites**: theme.fontFamily / codeFontFamily / headingFamily / table.fontFamily, every mode of every fontFamily
+  token, and text/code `fontFamily`, table `style.fontFamily`, chart `option.textStyle.fontFamily` in slides AND
+  doc.layouts. Rich-text `html` is not a site: the sanitizer strips every attribute, so it holds no inline font.
+  svg markup and math are not sites.
+- **Tokens stay bound.** Token values are swapped, and a bound literal is written to exactly what `syncTokenRefs`
+  writes for the moved token, so derive reads "the tokens moved", never a hand edit; no binding is dropped.
+- **Inheriting boxes** ('' fontFamily) are never given a literal; they follow theme.fontFamily.
+- **Components**: mains and copies change in the same commit, so no copy gains an override; an existing
+  fontFamily override is swapped too (it named the old font, which is gone).
+- **No chaining.** One pass against the ORIGINAL first families: A→B with B→C turns A into B. Running the same map
+  again writes nothing.
+- **One-click "Use an embedded font"** picks the face itself when the shell carries it (Instrument Sans, Fraunces),
+  else the first doc.fonts face whose bytes resolve, else the built-in Instrument Sans; a built-in face is added to
+  doc.fonts as the `builtin:` entry the starter deck writes. A code family (a code element, theme.codeFontFamily,
+  or a stack with a monospace generic) gets no one-click, since none of those faces is monospace. It only sets the
+  row; the user still confirms, so the action stays one commit. The toast counts places written, not the declared
+  face; declaring only says "“X” embedded in this file".
+- **Defaults are not changed.** New text boxes and built-in layouts still write the FONT_STACK literal after a swap;
+  changing insert defaults is a separate decision (and is the theme gallery's ground).
+- **Collab**: user-triggered only, one commit, ordinary register ops (element fontFamily/style/option, doc-level
+  theme only when a theme or token site moved, fonts only on add). Nothing reacts to content, so no op ping-pong.
+## 2026-12-21 — slides: per-slide workflow status and assignee
+
+- **Format.** Two optional slide fields: `Slide.status` (this build offers `draft`, `review`, `done`) and
+  `Slide.owner` (a display name, free text; the UI word is "Assignee"; unrelated to `collab.owner`, the room
+  owner's key). Absent = none. Clearing deletes the key; nothing writes `''` or `'none'`.
+- **Status is a WORD at the gate, not an enum.** `untrusted.ts` keeps any `^[a-z][a-z0-9-]{0,31}$`, so a
+  value a newer build adds (`blocked`) survives this build's paste, restore and Replace-from-JSON gates; this
+  build shows it as its own word in neutral styling and offers no row for it. The charset still keeps markup
+  and CSS out. Owner is `str(200)` and reaches the DOM only as text. Older builds keep both on open and in live
+  sync (slide keys are generic LWW registers) and drop them only at their own untrusted gates, as for every
+  additive slide field.
+- **Which copies strip it.** The audience projection (`AUDIENCE_HIDDEN` in audience.ts: handout, join snapshot,
+  every mid-show op) and Save as template (`stripWorkflow`): who is doing which slide is the team's business,
+  and collaborators' names must not travel into every deck made from a template. Reader and invite copies, the
+  presentation package, the agent copy and the compact copy KEEP it: readers and invitees receive every room
+  op anyway, the package keeps notes and comments too, and agents use it to find slides in review.
+- **No derived writes.** Nothing sets a status on its own (no "editing a Done slide makes it Draft"): a write
+  from a `'doc'` listener would be minted by every replica — duplicate ops or ping-pong. If that rule is wanted
+  later it goes inside the user's own edit commit. The chips are a pure view, painted from a MutationObserver on
+  the slide list and the `'doc'` event, and never commit.
+- **Colours** are UI tokens (`--muted`, `--accent`, `--blue`, `--chip`), never the deck theme: the chip is
+  chrome over a picture of the slide.
+- **Follow-up.** "Save slide as layout" copies status and owner into `doc.layouts`, and instantiating that layout
+  would carry them into new slides; `instantiateLayout` clears both. Sorter tiles (#1213)
+  get no chips yet.
+
+## 2026-12-21 — Theme backdrops are theme-owned locked elements, not a format field; previews are render-only
+
+- **Why not `slide.background`.** It can hold a CSS gradient, but a theme ref on it is one palette slot written
+  over the WHOLE string (palette.ts `writePath`), so the first derive pass flattens a ref-bound gradient to one
+  hex, and an unbound one never follows the palette. Shapes already carry ref-bound gradient stops
+  (`fillGradient.stops.N.color`, alpha kept through `keepAlpha` and the `' /a'` mark), radial included (an older
+  shell draws the stops linear). So `slide.background` stays exactly as the theme gallery leaves it (flat, bound
+  to its slot) and a backdrop is up to three shapes. No new doc field, no model, untrusted, modelkeys or schema
+  change: older shells see ordinary locked shapes with hex literals and keep every key.
+- **Reserved ids plus a role.** `theme-backdrop` (base gradient; its opaque `fill` is the slot colour, what
+  `surfaceUnder` and an older eye read), `theme-backdrop-glow` (radial accent wash to alpha 0) and
+  `theme-backdrop-motif` (a stroked arcs or grid path built from `doc.size`), each `role: 'backdrop'`,
+  `locked: true`, full-bleed, at the bottom of the slide. Same ids on every slide: they never morph, and two
+  collaborators applying the same theme write the same CRDT nodes (`slideId U+001F elementId`) with equal
+  values, so they converge on one backdrop per slide. `isBackdrop` needs id AND role; a slide where an author's own
+  element already holds a reserved id is left flat (a duplicate id would order differently on two replicas).
+- **DIFFERENT themes chosen at the same moment** converge too, but per field and per layer, so the shared result
+  can mix the two (one theme's base with the other's pattern), as the palette can. Any theme click repairs it:
+  `dressSlide` rebuilds the layers. Accepted; nothing automatic reacts to it, so replicas never fight.
+- **The backdrop is the floor of the paint order.** `backdropFirst` (model.ts) ends every reorder: Send to back,
+  Send backward, a Layers drag or ⌘↓. Its base is opaque, so an element below it would simply vanish.
+- **Dress rule by background slot.** A theme with a `backdrop` dresses every slide, state and doc layout whose
+  `themeRefs.background` is exactly (unshifted) the page slot (`bg1`, or `tx1` on an inverted deck) or `bg2`
+  (when the theme has an emphasis backdrop). Author colours, gradients, pictures, shifted refs, and slides at
+  `LIMITS.elements` get none. Deterministic, so twice is once and A → B → A is A.
+- **Removal on swap; drop on a manual background.** Every restyle first removes the backdrop; a theme without
+  one leaves none. Every write of a slide's background in the slide panel (hex, picker, theme swatch, token)
+  ends in `redressSlide`, in the same edit: a colour that is not one of the theme's slide colours drops the
+  backdrop (it must show), and Background 1 or 2 chosen from the swatches gets the theme's backdrop for it.
+  A backdrop an author unlocks and edits is still theme-owned and is replaced by the next theme.
+- **`layoutElementIds` includes `BACKDROP_IDS`.** `applyLayout` paints unconsumed leftovers ABOVE the layout,
+  so a backdrop left over from an undressed layout would cover the content; as a known layout id it is dropped
+  instead. A SHIPPED build has no such ids: Apply layout there paints the backdrop over the content (also in a
+  live session with newer builds, since it is an ordinary reorder). No data is lost; ⌘Z or Send to back undoes
+  it, and so does the next theme or reorder in a build that knows the ids. The picker, Start from scratch and
+  Apply layout pass the built-ins through `dressLayouts`, which
+  carries the deck's backdrop (matched by id, so it stays at index 0 in the layout's colours). Other slide
+  makers (outline, templates, diagrams, suggested layouts) drop it until the next theme click: follow-up for
+  them is to call `dressLayouts`.
+- **Page size refits in the same commit** (`fitBackdrops`, only inside the user's edit, never in derive).
+- **The live preview never touches the store.** Hovering or arrowing to a tile draws `previewDoc` (a copy)
+  over the canvas surface (`canvas.showThemePreview`): no commit, touch, dirty or op, so no autosave and
+  nothing for peers. `Store.foldLocal` would fold any unannounced in-place mutation of `store.doc` into the
+  previous undo step, so the path must stay write-free; the browser rig proves it (doc bytes, sync ops,
+  IndexedDB writes, the unsaved dot, a second tab). The card docks beside the slide over a clear scrim.
+- **New themes keep fingerprints distinct** (background, ink, accent 1, body face), so `themeMatches` /
+  `galleryStyled` never confuse two; a "variant" never reuses another theme's palette.
+
+## 2026-12-22 — A backdrop theme keeps one layout in the deck, for builds released before backdrops
+
+Supersedes the "A SHIPPED build has no such ids" part of 2026-12-21, Theme backdrops. Owner's choice.
+
+- **Why.** `applyLayout` paints every element no layout owns ABOVE the new content. Released builds know only
+  the ids held by the built-ins and by `doc.layouts`, so Apply layout there lifted the opaque backdrop over the
+  slide, which looked blank, for everyone in a live session too.
+- **What.** `applyTheme` keeps one layout, id `layout-theme-backdrop` (`BACKDROP_LAYOUT_ID`), in `doc.layouts`.
+  A released build then drops the backdrop from that slide and its text stays visible. No new field, and nothing
+  a released build reads differently. Checked against the published 1.2.9, 1.3.0 and 1.3.2, live session included.
+- **It holds all three backdrop ids**, those the theme's page does not draw as hidden shapes: a slide may wear
+  the emphasis backdrop, or a mix of two themes chosen at the same moment.
+- **One, last, rebuilt in place.** Every theme change rewrites it and a theme without a backdrop removes it, so
+  switching never piles them up. The author's own layouts are not touched. Same undo step as the theme.
+- **Hidden in this build's layout picker** (the built-in Blank already wears the backdrop). A released build lists
+  it under This document as "Theme backdrop": a blank slide in the theme, and applying it there puts a lost
+  backdrop back. The name is stored in the file, so it is English.
+- **Opening a deck writes nothing.** A deck themed before this, or whose layout someone deleted in a released
+  build, gets it at the next theme click, page-size change, or slide dressed by hand, outline or template.
+- **`doc.layouts` syncs as one register, last writer wins.** Someone saving a layout of their own at the very
+  moment another person changes theme can lose one of the two writes. That was already so for two people saving
+  layouts; a backdrop theme now writes the list too. The next theme click restores this one.
+
 ## 2026-12-21 — bento/mail: a year of mail in one file (proposed, needs maintainer; unreleased)
 
 Design and measurements in `docs/mail-large-mailboxes.md`, numbers from

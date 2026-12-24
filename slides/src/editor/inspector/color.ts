@@ -7,6 +7,7 @@ import { t } from '../../i18n'
 import type { PropsPanel } from '../panels'
 import { ICONS } from '../../icons'
 import type { BentoDoc, GradientFill, Slide } from '../../model'
+import { redressSlide } from '../../themes'
 import { setColor, refAt, keepAlpha, PALETTE_SLOTS } from '../../palette'
 import { cssColor, cssGradient, radialGeom, safeGradient } from '../../render'
 import { adoptColor, bindToken, colorUses, freeTokenName, tokenName, tokenValue } from '../../tokens'
@@ -288,11 +289,19 @@ export function colorField(col: HTMLInputElement, alpha?: HTMLInputElement, unpa
   return box
 }
 
+/** A slide's own colour was just written, by any path (hex, picker, theme
+ *  colour, token): its theme backdrop is re-laid for that colour or taken
+ *  away, inside the same edit — left alone, it would hide the new colour. */
+function settleBackground(p: PropsPanel, ref: { id: string | null; path: string; slide?: Slide }) {
+  if (!ref.id && ref.path === 'background') redressSlide(p.store.doc, ref.slide ?? p.store.slide)
+}
+
 /** Write a colour and its palette reference together, as one undoable edit. */
 export function setRef(p: PropsPanel, ref: { id: string | null; path: string; slide?: Slide }, literal: string, token: string | null) {
   p.edit(() => {
     const holder = ref.id ? p.store.element(ref.id) : (ref.slide ?? p.store.slide)
     if (holder) setColor(holder as never, ref.path, literal, token)
+    settleBackground(p, ref)
   }, true)
 }
 
@@ -326,6 +335,7 @@ export function themeLink(p: PropsPanel, ref: { id: string | null; path: string;
       p.edit(() => {
         const h = ref.id ? p.store.element(ref.id) : (ref.slide ?? p.store.slide)
         if (h) { opaque(h, ref.path); bindToken(p.store.doc, h as never, ref.path, c.key) }
+        settleBackground(p, ref)
       }, true)
     }
   }

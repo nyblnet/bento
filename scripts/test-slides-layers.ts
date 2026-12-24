@@ -98,6 +98,18 @@ for (const e of base) for (const d of [1, -1] as const) {
 }
 ok(agree, 'every ±1 move on every element equals the panel step')
 
+console.log('\na theme backdrop is the floor\n')
+{
+  const bd = (id: string) => el(id, 'shape', { role: 'backdrop', locked: true })
+  const dressed = [bd('theme-backdrop'), bd('theme-backdrop-glow'), el('a'), el('b'), el('c')]
+  ok(ids(moveInPaintOrder(dressed, 'c', 0)) === 'theme-backdrop theme-backdrop-glow c a b', '"back" is just above the backdrop, never under its opaque fill')
+  ok(moveInPaintOrder(dressed, 'a', 1) === dressed, 'one step below the lowest element: nothing to do, no undo step')
+  ok(moveInPaintOrder(dressed, 'theme-backdrop', 4) === dressed, 'the backdrop itself does not come forward over the content')
+  ok(ids(moveInPaintOrder([el('theme-backdrop'), el('a')], 'a', 0)) === 'a theme-backdrop', "an author's own element with that id (no role) is no floor")
+  const labels = layerRows({ elements: dressed as never }).map((r) => r.label)
+  ok(labels.slice(-2).join() === 'Theme backdrop 2,Theme backdrop 1', `its layers say what they are (${labels.slice(-2).join(', ')})`)
+}
+
 console.log('\nhighlight\n')
 ok([...highlighted(grows, ['a'])].join() === 'a', 'a selected element lights its row')
 ok([...highlighted(grows, ['g1'])].join() === 'g1', 'a member reached on its own lights alone — the group has its own row, lit when the whole group is selected')

@@ -20,7 +20,7 @@
 // text layout changed, and drift in a measuring tool is worse than no tool: it
 // reads as authoritative and is quietly wrong.
 
-import type { BentoDoc, TableElement, TextElement } from './model.ts'
+import type { BentoDoc, CodeElement, TableElement, TextElement } from './model.ts'
 import { defaultText } from './model.ts'
 import { renderElement } from './render.ts'
 
@@ -145,6 +145,27 @@ export function measureTables(els: TableElement[], doc: BentoDoc): TableMeasurem
     const height = Math.ceil(table ? table.offsetHeight : el.h)
     node.remove()
     return { height, overflow: Math.max(0, height - el.h) }
+  }))
+}
+
+/**
+ * How far each code or text element's content runs past its own box, on
+ * either axis (px, 0 = fits). Rendered through `renderElement` like the rest,
+ * at the element's own size; WIDTH matters here — a code block never wraps
+ * (white-space: pre) and display maths (MathML) does not either, so a long
+ * line runs sideways, which `measureElements` (height only) cannot see. The
+ * inner `.bento-text-inner` is not clipped, so its scrollWidth is the longest
+ * line and its rendered height the lines' height.
+ */
+export function measureBoxOverflow(els: Array<CodeElement | TextElement>, doc: BentoDoc): number[] {
+  if (!els.length) return []
+  return withHost((host) => els.map((el) => {
+    const node = renderElement({ ...el, x: 0, y: 0 }, doc)
+    host.appendChild(node)
+    const inner = node.querySelector<HTMLElement>('.bento-text-inner') ?? node
+    const over = Math.max(0, Math.ceil(inner.scrollWidth - el.w), Math.ceil(inner.getBoundingClientRect().height - el.h))
+    node.remove()
+    return over
   }))
 }
 

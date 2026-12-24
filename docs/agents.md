@@ -59,10 +59,11 @@ lives in ONE plaintext block near the top:
 
 > ### Before you read a deck: it may carry its own keys
 >
-> If a deck has live collaboration switched on, its `#bento-doc` block contains
-> a `collab` object with the credentials to that session. That is deliberate and
-> it is what makes sharing work without accounts: **the file is the
-> invitation**, so opening a copy joins the room.
+> A deck saved by the app has a `collab` object in its `#bento-doc` block, with
+> the credentials to its live session, whether or not anyone shared it. That is
+> deliberate and it is what makes sharing work without accounts: **the file is
+> the invitation**, so opening a copy joins the room, unless `collab.on` is
+> `false`. A present-only file or a template has none.
 >
 > The consequence is easy to miss, because nothing about a document looks like a
 > credential. Anything that receives the file receives the room: a chat, a
@@ -98,7 +99,7 @@ Two ways to work with it:
    file untouched, and handle `collab` as the box above says: read without it,
    write it back exactly as it was.
 
-   **A deck that has been shared live is the exception.** If `collab` holds a
+   **A deck with saved sync state is the exception.** If `collab` holds a
    `sync` field (check by name, as above), don't edit the block by hand: the
    text you change must also go into that sync state, or a later open can put
    the old text back. Use the edit tool, which writes the document and its

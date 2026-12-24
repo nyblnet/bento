@@ -65,6 +65,7 @@ type Bg = 'surface' | 'chrome-tint-22' | 'chrome-tint-30' | 'over-slide' | 'tab-
 const AUDITED: Record<string, Bg> = {
   '.ed-btn-armed': 'chrome-tint-22',           // the armed comment tool, on the topbar
   ".ed-notes-btn[aria-expanded='true']": 'chrome-tint-22', // the speaker-notes toggle while the pane is open: the armed tint, mixed over --surface
+  ".ed-find-opt[aria-pressed='true']": 'chrome-tint-22', // a find toggle that is on (Aa, ab, .*): the armed tint, mixed over --surface
   '.ed-comment-me:hover': 'surface',           // your own name in a comment thread
   '.ed-comment-hl.slide': 'over-slide',        // "SLIDE" label on a whole-slide comment
   '.ed-comment-hl.pin': 'over-slide',          // coordinates beside a point comment
@@ -72,6 +73,7 @@ const AUDITED: Record<string, Bg> = {
   '.ed-props .ed-has-lock .ed-ratio-lock[aria-pressed="true"]': 'surface', // the closed padlock between W and H, in the inspector
   '.ed-a11y-badge.is-pass': 'surface',
   '.ed-link-btn': 'surface',                          // "Select the frame" under a frame child's hint, in the inspector                 // AA / AAA in the Export section
+  '.ed-a11y-group.is-current > .ed-a11y-slide': 'surface', // Check accessibility: the current slide's group heading, on the pane
   '.ed-keys-foot a': 'surface',                       // "Full guide at bento.page/help →" under the shortcuts dialog
 }
 const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim().split('\n').pop()!.trim(), body: m[2] }))
