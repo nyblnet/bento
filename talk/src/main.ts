@@ -21,7 +21,7 @@ import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } fr
 import { putRecovery, getRecovery, clearRecovery, pruneOld } from '../../kernel/src/autosave.ts'
 import { APP_VERSION, checkForUpdates, applyUpdate, offlineEnabled } from '../../kernel/src/update.ts'
 import { docContentKey, FROM_LIVE } from '../../kernel/src/docfields.ts'
-import { joinFromDoc, startSharing, stopSharing, sharingOn, onlineTransport, mintInvite } from '../../kernel/src/sync/online.ts'
+import { joinFromDoc, startSharing, stopSharing, switchOff, sharingOn, neverShared, onlineTransport, mintInvite } from '../../kernel/src/sync/online.ts'
 import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale, setLocale, localeChoices } from './i18n.ts'
@@ -198,21 +198,34 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   // no session at all: there is nothing it may send and no room it belongs to.
   const session = frozen || sealed ? null : new SyncSession(store)
 
-  // A TALK GOES LIVE ONLY WHEN ITS HOLDER SAYS SO. The kernel mints sharing
+  // A TALK GOES LIVE ONLY WHEN SOMEBODY SAYS SO. The kernel mints sharing
   // credentials at creation switched off (`on: false, shared: false`), and a
   // file joins the relay on opening only when they are on. "Start live
-  // session" is what switches this talk on, after which every copy joins on
-  // open. `collab.on` is the ONE switch, never kept in a flag beside it: another
-  // tab of this talk turns it on and off too (the session's onSharing).
-  // disarm() runs before EVERY write of this talk, so it is also where expired
-  // messages leave the document first (disappear.ts; set once the store is up)
+  // session" is what switches them on, after which every copy joins on open.
+  // `collab.on` (sharingOn) is the ONE switch: read here every time and never
+  // kept in a flag beside it, because the kernel also turns it when another tab
+  // of this browser shares the talk. A flag of our own once made that other tab
+  // stay off, and save the shared file as one that is not.
+  //
+  // sweep() runs before EVERY write of this talk: expired messages leave the
+  // document first (disappear.ts; set once the store is up).
   let sweep = (): void => {}
-  const disarm = (): void => { sweep() }
 
   const tryJoin = (): void => {
     if (!session || offlineEnabled()) return
     if (sharingOn(store) && session.shareEligible() && !onlineTransport()) joinFromDoc(session, store)
     watchTransport()
+  }
+  /** The switch may have been turned from outside, by another file loaded over
+   *  this one: join, or let go of the relay, as it says now. Nobody pressed Stop
+   *  here, so the other tabs are told nothing (switchOff, not stopSharing). */
+  const followSwitch = (): void => {
+    if (session && !sharingOn(store) && onlineTransport()) {
+      switchOff(session, store)
+      watched = null
+      view.refreshLive()
+    }
+    tryJoin()
   }
   let watched: unknown = null
   const watchTransport = (): void => {
@@ -221,10 +234,11 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     watched = tr
     const prev = tr.onStatus
     tr.onStatus = (s) => { prev?.(s); view.refreshLive() }
+    view.refreshLive()
   }
   const liveState = (): LiveState => {
     const tr = session ? onlineTransport() : null
-    if (!tr) return 'off'
+    if (!tr || !sharingOn(store)) return 'off'
     return tr.status
   }
 
@@ -312,7 +326,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     let outcome
     try {
       outcome = await saves.run(
-        () => { disarm(); stampSync(store, session); if (!quiet) view.status(t('Saving…')) },
+        () => { sweep(); stampSync(store, session); if (!quiet) view.status(t('Saving…')) },
         // judged on the very document being written, not on an earlier look
         (snapshot) => {
           const lost = keeper.wouldLose(snapshot).length
@@ -340,25 +354,69 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
 
   // Every copy goes through serializeAuto, the encryption-aware path: a copy
   // taken out of a password-protected talk is written under the same password.
-  const writeCopy = async (copy: TalkDoc, suffix: string, done: string): Promise<void> => {
+  const writeCopy = async (copy: TalkDoc, suffix: string, done: string | (() => Promise<string>)): Promise<void> => {
     const html = await serializeAuto(copy)
     const ok = await writeUpdatedFileAs(html, copy, { suffix })
     const n = missingKeys(copy).length
-    if (ok) view.status(n ? done + ' · ' + t('It lacks the contents of {n} file(s) that are not in this tab.', { n }) : done)
+    if (!ok) return
+    const said = typeof done === 'string' ? done : await done()
+    view.status(n ? said + ' · ' + t('It lacks the contents of {n} file(s) that are not in this tab.', { n }) : said)
+  }
+
+  /** Switch sharing on, here and in this browser's other tabs of the talk. */
+  const goLive = async (): Promise<void> => {
+    if (!session) return
+    session.enableSharing()
+    await startSharing(session, store)
+    session.tellTabs()
+    watchTransport()
+    view.refreshLive()
+  }
+
+  /**
+   * An invite copy, in one step: a talk that is not live goes live with it, and
+   * the menu and the switcher say so beforehand.
+   *
+   * THE COPY FIRST, THEN LIVE. The copy is written switched on (inviteCopy), and
+   * the talk itself is not touched until there is one. The other way round, a
+   * talk is live while the save dialog is up: any tab opened then joins, ⌘S saves
+   * it live, its messages reach the relay, and putting the switch back when the
+   * dialog is cancelled takes none of that back.
+   */
+  let inviting = false
+  /** how many times Stop was pressed, here or in another tab: one pressed during the dialog stands */
+  let stops = 0
+  const saveInvite = async (): Promise<void> => {
+    if (!session || !isOwner(store.doc)) { view.status(t('Only the copy that started this talk can make invites.')); return }
+    if (inviting) return
+    const off = !sharingOn(store)
+    if (off && offlineEnabled()) { view.status(t('Offline mode is on in this browser.')); return }
+    inviting = true
+    const stopped = stops
+    try {
+      const copy = inviteCopy(store.doc, await mintInvite(store.doc.collab!.ownerPriv!, 'writer'))
+      if (copy) await writeCopy(copy, 'invite', async () => {
+        const start = off && stops === stopped
+        if (start) await goLive()
+        else tryJoin() // it was on: only the connection may be missing
+        if (start && !sharingOn(store)) return t('Offline mode is on in this browser.') + ' ' + t('Not live: what you write here reaches nobody else until you start a live session.')
+        return start ? t('Live now. Send the invite copy, and save this talk too.') : t('Invite copy saved — send it to bring someone in')
+      })
+    } catch (err) {
+      view.status(t('Could not save: {why}', { why: (err as Error)?.message ?? String(err) }))
+    } finally {
+      inviting = false
+    }
   }
 
   const saveCopy = async (kind: CopyKind): Promise<void> => {
     if (kind !== 'fresh') await gatherFiles()
-    disarm()
+    sweep()
     if (kind === 'copy') {
       stampSync(store, session)
       await writeCopy(JSON.parse(JSON.stringify(store.doc)) as TalkDoc, 'copy', t('Copy saved — you are still in the original'))
     } else if (kind === 'invite') {
-      const copy = isOwner(store.doc)
-        ? inviteCopy(store.doc, await mintInvite(store.doc.collab!.ownerPriv!, 'writer'))
-        : null
-      if (!copy) { view.status(t('Only the copy that started this talk can make invites.')); return }
-      await writeCopy(copy, 'invite', t('Invite copy saved — send it to bring someone in'))
+      await saveInvite()
     } else if (kind === 'viewonly') {
       const copy = readerCopy(store.doc)
       if (copy) await writeCopy(copy, 'view-only', t('View-only copy saved'))
@@ -379,22 +437,22 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     startLive: () => {
       if (!session) return
       if (offlineEnabled()) { view.status(t('Offline mode is on in this browser.')); return }
-      session.enableSharing()
-      void startSharing(session, store).then(() => {
-        session.tellTabs()
-        watchTransport()
-        view.refreshLive()
+      void goLive().then(() => {
         view.status(t('Live — send someone an invite copy to bring them in'))
       })
     },
     stopLive: () => {
       if (!session) return
+      stops++
       stopSharing(session, store)
       watched = null
       view.refreshLive()
       view.status(t('Stopped sharing'))
     },
-    canInvite: () => !!session && isOwner(store.doc) && sharingOn(store),
+    canInvite: () => !!session && !store.readOnly && isOwner(store.doc),
+    // (until the kernel has minted the credentials there are none, and nobody has them)
+    reach: () => !store.doc.collab || neverShared(store) ? 'alone'
+      : !sharingOn(store) ? 'stopped' : offlineEnabled() ? 'offline' : 'shared',
     peers,
     typing: (channelId) => session?.setEditing(channelId),
     nameChanged: () => store.emit('view'), // a presence event: peers see the new name
@@ -436,7 +494,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     let here = 0
     session.onSharing((on) => {
       if (on) tryJoin()
-      else watched = null
+      else { stops++; watched = null }
       view.refreshLive()
       view.status(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'))
     })
@@ -449,8 +507,13 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     tabFiles?.ask()
     session.onNotice((n) => view.banner(() => noticeText(n)))
     tryJoin()
-    // a talk REPLACED under us may carry different credentials
-    store.on('doc', tryJoin)
+    store.on('doc', followSwitch)
+    // offline mode switched in another tab: connect if it was that, and say what is true now
+    window.addEventListener('storage', (e) => {
+      if (e.key !== null && e.key !== 'bento-offline') return
+      followSwitch()
+      view.refreshLive()
+    })
   }
 
   // saved messages, reminders and `#m=` links: the reader's, never the file's
@@ -649,7 +712,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       else {
         result.textContent = t('Version {v} is available.', { v: res.release.version })
         const get = button(t('Download this talk in the new version'), 'tk-btn tk-primary')
-        get.onclick = () => { disarm(); stampSync(store, session); void applyUpdate(res.release, store.doc) }
+        get.onclick = () => { sweep(); stampSync(store, session); void applyUpdate(res.release, store.doc) }
         body.append(get)
       }
     }
@@ -774,9 +837,9 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     // is the encryption-aware one, as in bento/spaces, and is what ⌘S writes.
     serialize: () => {
       if (isBodySealed()) throw new Error('bento/talk: this talk is password-protected, and serialize() is the unencrypted path. Use serializeAuto() for the bytes a save writes.')
-      disarm(); stampSync(store, session); return serializeFile(store.doc)
+      sweep(); stampSync(store, session); return serializeFile(store.doc)
     },
-    serializeAuto: () => { disarm(); stampSync(store, session); return serializeAuto(store.doc) },
+    serializeAuto: () => { sweep(); stampSync(store, session); return serializeAuto(store.doc) },
     get sealed() { return isBodySealed() },
     loadDoc: (json: string | object): boolean => {
       const next = gate(typeof json === 'string' ? json : JSON.stringify(json))
