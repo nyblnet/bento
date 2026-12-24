@@ -80,6 +80,7 @@ export const ENTRIES = [
   { rig: 'test-dash-sheetchart-browser.mjs', tier: 'full', why: 'drives a browser (about 25 s here): ten page loads, one of 100,000 cells. The rules are fast rows in test-dash-sheetchart.ts' },
   { rig: 'test-dash-excel-docs.ts', tier: 'fast', why: 'every function against Microsoft\'s own examples, node only (about 1 s here)' },
   { rig: 'test-dash-corrected.ts', tier: 'fast', why: 'corrected dataset cells in everything that reads the column, node only (about 1 s here)' },
+  { rig: 'test-dash-typing-browser.mjs', tier: 'full', why: 'drives a browser and types every value with real keys at a person\'s pace (about 45 s here), which is the point of it' },
   { rig: 'test-dash-excelresults-browser.mjs', tier: 'full', why: 'drives a browser (about 12 s here). The answers are fast rows in test-dash-excel-docs.ts' },
   { rig: 'test-dash-restore.ts', tier: 'fast', why: 'work restored after a crash, whole windows against the real relay code (about 12 s here, nearly all of it waiting for frames)' },
   { rig: 'test-dash-restore-browser.mjs', tier: 'full', why: 'drives a browser (about 20 s here), waiting out the backup delay for each crash. The rules are fast rows in test-dash-restore.ts' },

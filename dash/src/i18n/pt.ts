@@ -20,6 +20,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "This cell was deleted while you were typing. Copy your text if you need it.": "Esta célula foi excluída enquanto você digitava. Copie o texto se precisar dele.",
+  "Typed over this column’s formula. Delete it to calculate this cell again.": "Digitado sobre a fórmula desta coluna. Exclua para que a célula seja calculada de novo.",
   "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "As células do eixo horizontal não são todas números, por isso os pontos estão em 1, 2, 3…",
   "This chart takes {n} cells, more than can be drawn. Choose fewer.": "Este gráfico usa {n} células, mais do que é possível desenhar. Escolha menos.",
   "A chart takes at most {n} series. {k} are left out.": "Um gráfico aceita no máximo {n} séries. {k} foram omitidas.",

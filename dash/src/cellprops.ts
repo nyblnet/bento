@@ -442,7 +442,8 @@ export function coerceInput(prev: CanvasCell | undefined, text: string): CanvasC
       const tm = readTypedTime(s)
       if (tm) return { ...rest, v: tm, format: tm.length > 5 ? TIME_SECONDS_PATTERN : TIME_PATTERN }
     }
-    return { ...rest, v: s }
+    // (text is kept as it was typed, spaces at its ends included)
+    return { ...rest, v: text }
   }
 
   // A bare number in a PERCENT cell is percent points — Excel's rule, and the

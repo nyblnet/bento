@@ -23706,3 +23706,19 @@ did not answer had the deck sent to the audience once it did, with nobody presen
 - **No wire change.** The frames of a normal show are the same; slides 1.3.2 was run on both sides.
 
 Guarded by `scripts/test-show-start.ts` and `scripts/test-slides-show-start-browser.mjs`.
+
+## 2026-12-24 — dash: an open cell editor survives a repaint; a value over a calculated cell is an exception
+
+- **`Grid.paint()` lifts the open editor out and puts it back** in the cell drawn in its place (`liftEditor`, `placeEditor`),
+  with its caret. A repaint used to destroy it, and the blur that followed committed half a word. So any code may repaint at
+  any time, and nothing needs to ask whether somebody is typing. While a word is being composed (an IME) the paint waits.
+- **An editor whose row, column or table is gone refuses to commit and says so**, with the words still in it.
+- **The editor keeps white space (`white-space: pre`)**, which is what makes a browser type ordinary spaces. A no-break space
+  that was pasted, imported or already in the file stays one. Files written before this may hold some; nothing rewrites them.
+- **A value typed in a calculated column is an override of that one cell** (`CellOverride.v`), as in an Excel table, and is
+  marked. Emptied, the cell is calculated again; Excel would leave it blank. `=`, F2 and a double-click are the column's
+  formula. Paste and fill still skip calculated columns. This reverses "typing over one cell would be a value the formula
+  immediately contradicts" in `grid.ts`. No format change: the field and its readers were there.
+- **`valuePatches` (`placedgrid.ts`) is the one way a typed value reaches a dataset cell.** It drops the cell's own formula,
+  its old override and the kept Excel source (`xlsxF`), which used to be exported over the new value.
+- **A boolean is TRUE or FALSE wherever it is not a checkbox** or in a Yes/No column.

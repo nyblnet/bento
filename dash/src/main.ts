@@ -1029,14 +1029,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     if (grid.handleKey(e)) e.preventDefault()
   })
   grid.onRetype = (table, col, x, y) => retype(store, table, col, x, y)
-  // Double-clicking a computed cell. It can only arrive from the dataset grid —
-  // a spreadsheet has no formula COLUMNS — but the sheet is looked up rather
-  // than narrowed, so a repaint that lands between the double-click and this
-  // callback cannot throw.
-  grid.onEditFormula = (col) => {
-    const sheet = dataset('formula')
-    if (sheet) void editFormula(store, sheet, col)
-  }
+  // Double-clicking a calculated cell, or typing `=` on one: a dataset's, or a table's
+  // that is placed on a spreadsheet.
+  grid.onEditFormula = (col, table, typed) => { void editFormula(store, table, col, typed) }
 
   // --- chart: the NUMBERS are derived at render and never stored; the CHOICE
   // of what to chart is document state (`doc.chart`, model.ts `OpenChart`).
@@ -3211,17 +3206,21 @@ async function addFormula(store: Store, sheet: TableSheet): Promise<void> {
 }
 
 /** Double-clicking a computed cell edits the expression that produced it. */
-async function editFormula(store: Store, sheet: TableSheet, col: Column): Promise<void> {
+/** `typed` is what somebody has typed so far, the `=` included. */
+async function editFormula(store: Store, sheet: TableSheet, col: Column, typed?: string): Promise<void> {
+  const bare = (x: string): string => x.trim().replace(/^=\s*/, '')
   const got = await askForm({
     title: t('Formula for “{col}”', { col: col.name }),
-    fields: [{ key: 'expr', label: t('Formula'), value: col.formula ?? '', mono: true }],
+    fields: [{ key: 'expr', label: t('Formula'), value: typed ?? col.formula ?? '', typed: typed !== undefined, mono: true }],
     hint: t('Leave it empty to turn this back into an ordinary column.'),
     submit: t('Save formula'),
     extra: formulaExtra(sheet),
-    check: (v) => formulaProblem(sheet, v.expr),
+    // (a lone `=` is a formula somebody has begun, and not "no formula")
+    check: (v) => v.expr.trim() === '=' ? t('There’s a problem with this formula: it ends after “{near}”, where a value is missing.', { near: '=' }) : formulaProblem(sheet, bare(v.expr)),
   })
   if (!got) return
-  if (!got.expr.trim()) {
+  got.expr = bare(got.expr)
+  if (!got.expr) {
     store.commit({ op: 'setColumn', sheet: sheet.id, col: col.id, patch: { formula: undefined } })
     return
   }
@@ -3271,6 +3270,8 @@ interface AskField {
   key: string
   label: string
   value?: string
+  /** `value` is what the person is in the middle of typing: the caret goes after it */
+  typed?: boolean
   placeholder?: string
   /** formulas and ids are read character by character; prose is not */
   mono?: boolean
@@ -3418,7 +3419,7 @@ function askForm(opts: {
     validate()
     const first = inputs[opts.fields[0].key]
     first?.focus()
-    if (first instanceof HTMLInputElement) first.select()
+    if (first instanceof HTMLInputElement) { if (opts.fields[0].typed) first.setSelectionRange(first.value.length, first.value.length); else first.select() }
   })
 }
 

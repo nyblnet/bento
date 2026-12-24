@@ -1170,7 +1170,14 @@ button.dx-pitem:hover { background: var(--hover); }
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
+/* Every space somebody typed is shown, and kept: where white space collapses, a browser puts
+   a no-break space for the second of two, which no lookup, TRIM or COUNTIF finds again. */
+.dg-cell:not([style*="white-space"]) > .dg-v { white-space: pre; }
+/* a value typed over a calculated column, in this cell only */
+.dg-cell.dg-lone { background-image: linear-gradient(135deg, var(--accent) 5px, transparent 5.5px) !important; background-repeat: no-repeat !important; }
 .dg-cell.dg-editing {
+  white-space: pre !important;
+  text-overflow: clip;
   background: var(--bg);
   box-shadow: inset 0 0 0 2px var(--accent);
   overflow: visible;

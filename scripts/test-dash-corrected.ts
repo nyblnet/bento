@@ -109,6 +109,12 @@ eq([col(ld, 'w'), col(ld, 'lk'), col(ld, 'r')], [['ADA!', 'Bo'], ['500', '70'], 
 const xl = await (await import('../dash/src/xlsx.ts')).exportXlsx(d, {} as never), files = await (await import('../dash/src/zip.ts') as any).readZip(xl.bytes), sheet1 = new TextDecoder().decode(files.get('xl/worksheets/sheet1.xml'))
 eq(/<f>B2\*50<\/f><v>50<\/v>/.test(sheet1), true, 'an Excel file is given the number the cell shows')
 
+{
+  const { datasetWrite } = await import('../dash/src/grid.ts'), t = table({ 'p:6': { xlsxF: '=Other!B2', v: 2, note: 'n' }, 'z:5': { v: 7, bold: true } }), put = (c: number, rid: number, x: string): unknown => { const w = datasetWrite(t, t.columns[c], rid, x) as any; return w.patches.map((p: any) => p.op === 'setCells' ? p.v[0] : p.v[0]) }
+  eq(put(1, 6, '8'), [8, { note: 'n' }], 'typing over an imported Excel formula lets go of it, and of the old value')
+  eq([put(3, 6, '9'), put(3, 5, ''), put(3, 6, '')], [[{ v: 9 }], [{ bold: true }], []], 'a value over a calculated cell is that cell’s; emptied, it is calculated again')
+}
+
 const big = table({ 'p:1': { f: '=B2*2' } }, { rids: [[1, 100_000]], data: { k: { enc: 'raw', v: Array(100_000).fill('a') }, p: { enc: 'raw', v: Array.from({ length: 100_000 }, (_, i) => i) }, q: { enc: 'raw', v: Array(100_000).fill(2) } } })
 const t0 = performance.now(); eq(col(docOf(big), 'z').slice(0, 2), [4, 2], 'in 100,000 rows'); const ms = Math.round(performance.now() - t0)
 checks++; if (ms > 3000) { failures++; console.log(`  FAIL  …in ${ms} ms`) } else console.log(`  ok    …in ${ms} ms`)

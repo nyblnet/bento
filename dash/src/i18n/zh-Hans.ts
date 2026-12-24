@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "This cell was deleted while you were typing. Copy your text if you need it.": "您输入时此单元格已被删除。如有需要，请复制您的文本。",
+  "Typed over this column’s formula. Delete it to calculate this cell again.": "此值覆盖了该列的公式。删除它即可重新计算此单元格。",
   "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "横轴的单元格并非全是数字，因此各点位于 1、2、3…",
   "This chart takes {n} cells, more than can be drawn. Choose fewer.": "此图表使用 {n} 个单元格，超出可绘制的数量。请减少选择。",
   "A chart takes at most {n} series. {k} are left out.": "一个图表最多 {n} 个系列，已略过 {k} 个。",

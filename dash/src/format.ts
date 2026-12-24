@@ -279,6 +279,7 @@ export function formatValue(v: unknown, col: Pick<Column, 'type' | 'format'> & {
   if (Array.isArray(v)) return v.filter((x) => x != null && x !== '').map(String).join(', ')
   const t: ColumnType = col.type
   if (t === 'bool') return v ? '✓' : ''
+  if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE' // a formula's answer, in a column of something else
   if (t === 'date') return String(v)
   if (t === 'text' || t === 'enum') return String(v)
   if (col.kind === 'rating') {

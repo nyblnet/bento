@@ -1,0 +1,183 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// WHAT SOMEBODY TYPES IS WHAT THE CELL HOLDS. Every value here goes in with real keys, at a
+// person's pace, in the built app: over a column or row the window cuts off, while a
+// colleague edits, the window changes size, or the sheet scrolls; with two spaces; over a
+// calculated cell; and a formula that answers FALSE. (Rigs that commit values from a script
+// passed while the third key typed closed the editor.)
+//
+//   node scripts/test-dash-typing-browser.mjs      (needs dash/dist-single)
+
+import { createRequire } from 'node:module'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const require = createRequire(import.meta.url)
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
+const shell = readFileSync(process.env.DASH_SHELL ?? fileURLToPath(new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url)), 'utf8')
+const BLOCK = /(<script type="application\/bento\+json" id="bento-doc">)([\s\S]*?)(<\/script>)/
+let checks = 0, failures = 0
+const eq = (a, b, m) => { checks++; const x = JSON.stringify(a), y = JSON.stringify(b); if (x !== y) failures++; console.log(`  ${x === y ? 'ok  ' : 'FAIL'}  ${m}${x === y ? '' : `: got ${x}, wanted ${y}`}`) }
+/** A part of the rig: what goes wrong in it is one failure, and the next part still runs. */
+const part = async (name, f) => { console.log(name); try { await f() } catch (e) { checks++; failures++; console.log(`  FAIL  ${name}: ${String(e.message).split('\n')[0]}`) } }
+const dir = mkdtempSync(join(tmpdir(), 'dash-ty-'))
+let made = 0
+const write = (sheets) => { const f = join(dir, `${++made}.bento.html`); writeFileSync(f, sheets ? shell.replace(BLOCK, (_, a, _b, c) => a + JSON.stringify({ format: 'bento/dash', version: 1, docId: `ty-${made}`, title: 'Typing', sheets }).replace(/</g, '\\u003c') + c) : shell); return pathToFileURL(f).href }
+const b = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+const errors = []
+const PACE = { delay: 35 }
+const grid = (cells = {}, x = {}) => ({ id: 'g', name: 'Sheet1', kind: 'canvas', cells, ...x })
+const table = (x = {}) => ({ id: 't', name: 'Data', kind: 'table', rids: [[1, 60]], nextRid: 61, steps: [], columns: [{ id: 'k', name: 'Kind', type: 'text', w: 380 }, { id: 'p', name: 'Price', type: 'number', w: 380 }, { id: 'z', name: 'Double', type: 'number', formula: 'Price * 2', w: 200 }, { id: 'n', name: 'Note', type: 'text', w: 200 }], data: { k: { enc: 'raw', v: Array(60).fill('a') }, p: { enc: 'raw', v: Array.from({ length: 60 }, (_, i) => i + 1) }, n: { enc: 'raw', v: Array(60).fill(null) } }, ...x })
+try {
+  const open = async (url, opts = {}) => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 }, locale: 'en-US', ...opts })
+    await ctx.route(/^https?:/, (r) => r.abort()); await ctx.routeWebSocket(/.*/, (ws) => ws.close())
+    const p = await ctx.newPage(); p.setDefaultTimeout(6000)
+    p.on('pageerror', (e) => errors.push(e.message)); p.on('dialog', (d) => d.accept().catch(() => {}))
+    await p.goto(url); await p.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-sizer .dg-cell')); return p
+  }
+  const cell = (p, k) => p.locator(`.dg-cell[data-key="${k}"]`)
+  const at = (p, row, col) => p.locator(`.dg-row[data-row="${row}"] .dg-cell[data-col="${col}"]`)
+  const held = (p, k, id = 'g') => p.evaluate(([k, id]) => window.bento.doc.sheets.find((s) => s.id === id || s.name === id).cells?.[k] ?? null, [k, id])
+  const stored = (p, col, i) => p.evaluate(([c, i]) => window.bento.doc.sheets.find((s) => s.kind === 'table').data[c].v[i], [col, i])
+  const editor = (p) => p.evaluate(() => { const e = document.querySelector('.dg-editing'); return e && document.activeElement === e ? e.textContent : null })
+  /** where the browser says a cell is cut off */
+  const cut = (p, sel) => p.evaluate((sel) => { const c = document.querySelector(sel).getBoundingClientRect(), s = document.querySelector('.dg-scroll'), r = s.getBoundingClientRect(); return { right: c.left < r.left + s.clientWidth && c.right > r.left + s.clientWidth, bottom: c.top < r.top + s.clientHeight && c.bottom > r.top + s.clientHeight } }, sel)
+
+  await part('a column the window cuts off', async () => {
+    let p = await open(write()); await p.locator('.dx-tab', { hasText: 'Welcome' }).click()
+    eq((await cut(p, '.dg-cell[data-key="G2"]')).right, true, 'the starter’s G is cut off at 1400 wide')
+    await cell(p, 'G2').click(); await p.keyboard.type('Quarterly total', { delay: 70 }); await p.keyboard.press('Enter')
+    eq((await held(p, 'G2', 'Welcome'))?.v, 'Quarterly total', 'a heading typed there is all there')
+    await cell(p, 'G3').click(); await p.keyboard.type('=SUM(1,2,3)', PACE); await p.keyboard.press('Enter')
+    eq((await held(p, 'G3', 'Welcome'))?.f, '=SUM(1,2,3)', 'and a formula')
+    await p.close()
+    p = await open(write([grid()]), { viewport: { width: 1000, height: 640 } })
+    for (const zoom of [0.8, 1.25]) {
+      await p.evaluate((z) => { document.body.style.zoom = String(z) }, zoom); await p.waitForTimeout(120)
+      const k = await p.evaluate(() => { const s = document.querySelector('.dg-scroll'), r = s.getBoundingClientRect(); return [...document.querySelectorAll('.dg-row[data-row="4"] .dg-cell[data-key]')].filter((c) => { const x = c.getBoundingClientRect(); return x.left < r.right - 30 && x.right > r.right - 12 }).pop()?.dataset.key ?? null })
+      if (!k) continue
+      await cell(p, k).click({ position: { x: 5, y: 5 } }); await p.keyboard.type('Quarterly total', PACE); await p.keyboard.press('Enter')
+      eq((await held(p, k))?.v, 'Quarterly total', `at ${zoom * 100}% (${k})`)
+      await p.evaluate(() => { document.querySelector('.dg-scroll').scrollLeft = 0 })
+    }
+    await p.close()
+  })
+  await part('a row the window cuts off', async () => {
+    const p = await open(write([grid()]), { viewport: { width: 1200, height: 651 } })
+    const k = await p.evaluate(() => { const s = document.querySelector('.dg-scroll'), e = s.getBoundingClientRect().top + s.clientHeight; return [...document.querySelectorAll('.dg-cell[data-key^="B"]')].find((c) => c.getBoundingClientRect().bottom > e)?.dataset.key })
+    eq((await cut(p, `.dg-cell[data-key="${k}"]`)).bottom, true, `${k} is cut off`)
+    await cell(p, k).click({ position: { x: 20, y: 3 } }); await p.keyboard.type('Quarterly total', PACE); await p.keyboard.press('Enter'); await p.keyboard.type('and under it', PACE); await p.keyboard.press('Enter')
+    eq([(await held(p, k))?.v, (await held(p, `B${Number(k.slice(1)) + 1}`))?.v], ['Quarterly total', 'and under it'], 'typed there, and in the row below')
+    await p.close()
+  })
+  await part('a dataset, and a table placed on a sheet', async () => {
+    let p = await open(write([table()]), { viewport: { width: 1000, height: 700 } })
+    eq((await cut(p, '.dg-row[data-row="2"] .dg-cell[data-col="p"]')).right || (await cut(p, '.dg-row[data-row="2"] .dg-cell[data-col="n"]')).right || (await cut(p, '.dg-row[data-row="2"] .dg-cell[data-col="z"]')).right, true, 'one of its columns is cut off')
+    await at(p, 2, 'n').click({ position: { x: 5, y: 5 }, force: true }); await p.keyboard.type('Quarterly total', PACE); await p.keyboard.press('Enter')
+    eq(await stored(p, 'n', 2), 'Quarterly total', 'a note typed in the last column')
+    await p.close()
+    p = await open(write([grid(), table({ rids: [[1, 3]], placed: { on: 'g', r: 2, c: 3 }, data: { k: { enc: 'raw', v: ['a', 'b', 'c'] }, p: { enc: 'raw', v: [1, 2, 3] }, n: { enc: 'raw', v: [null, null, null] } } })]), { viewport: { width: 860, height: 700 } })
+    const last = await p.evaluate(() => { const r = document.querySelector('.dg-scroll').getBoundingClientRect(); return [...document.querySelectorAll('.dg-row[data-row="3"] .dg-pt')].map((c) => [c.dataset.key, c.getBoundingClientRect()]).filter(([, x]) => x.left < r.right).pop()?.[0] })
+    await cell(p, 'D4').click(); await p.keyboard.type('Quarterly', { delay: 60 })
+    await p.evaluate(() => { document.querySelector('.dg-scroll').scrollLeft += 60 }); await p.waitForTimeout(80)
+    await p.keyboard.type(' total', PACE); await p.keyboard.press('Enter')
+    eq([await stored(p, 'k', 0), typeof last], ['Quarterly total', 'string'], 'in a placed table that scrolls while it is typed in')
+    await p.close()
+  })
+  await part('while something else happens', async () => {
+    const p = await open(write([grid({ A1: { v: 1 }, B1: { f: '=A1*2' } })]), { viewport: { width: 1200, height: 700 } })
+    const typed = async (k, first, act, rest) => { await cell(p, k).click(); await p.keyboard.type(first, PACE); await act(); await p.waitForTimeout(120); await p.keyboard.type(rest, PACE); await p.keyboard.press('Enter'); return (await held(p, k))?.v ?? (await held(p, k))?.f }
+    const other = () => p.evaluate(() => window.bento.commit({ op: 'setCanvasCells', sheet: 'g', cells: { A1: { v: 21 } } }))
+    eq(await typed('C3', 'Quarterly', other, ' total'), 'Quarterly total', 'somebody else’s edit')
+    eq(await cell(p, 'B1').innerText(), '42', '…which is on screen')
+    eq(await typed('C4', '=SUM(A1', other, ',B1)'), '=SUM(A1,B1)', 'the same in the middle of a formula')
+    eq(await typed('C5', 'Quarterly', () => p.setViewportSize({ width: 1000, height: 620 }), ' total'), 'Quarterly total', 'the window made smaller')
+    eq(await typed('C6', 'Quarterly', async () => { await p.evaluate(() => { document.querySelector('.dg-scroll').scrollTop = 4000 }); await p.waitForTimeout(150) }, ' total'), 'Quarterly total', 'the sheet scrolled far away')
+    eq(await p.evaluate(() => { const c = document.querySelector('.dg-cell[data-key="C6"]')?.getBoundingClientRect(), s = document.querySelector('.dg-scroll').getBoundingClientRect(); return !!c && c.top >= s.top && c.bottom <= s.bottom }), true, '…and it comes back to where the typing is')
+    await cell(p, 'C7').click(); await p.keyboard.type('Qurterly', PACE); for (let i = 0; i < 6; i++) await p.keyboard.press('ArrowLeft')
+    await other(); await p.waitForTimeout(80); await p.keyboard.type('a'); await p.keyboard.press('Enter')
+    eq((await held(p, 'C7'))?.v, 'Quarterly', 'the caret stays in the middle of the word')
+    await cell(p, 'C8').click(); await p.keyboard.type('=COUNTI', PACE); await other(); await p.waitForTimeout(80)
+    eq([await editor(p), await p.locator('.dx-ac:visible').count() === 1], ['=COUNTI', true], 'the list of functions stays open'); await p.keyboard.press('Escape'); await p.keyboard.press('Escape')
+    eq([await editor(p), await held(p, 'C8')], [null, null], 'Escape still leaves the cell as it was')
+    await cell(p, 'C9').click(); await p.keyboard.type('=', PACE); await cell(p, 'A1').click(); await other(); await p.waitForTimeout(80); await cell(p, 'B1').click(); await p.keyboard.press('Enter')
+    eq((await held(p, 'C9'))?.f, '=B1', 'a cell pointed at, and then another instead of it')
+    await p.close()
+  })
+  await part('the row is deleted by somebody else', async () => {
+    const p = await open(write([table()]))
+    await at(p, 1, 'n').click(); await p.keyboard.type('Keep this', PACE); await p.evaluate(() => window.bento.commit({ op: 'removeRows', sheet: 't', at: 1, count: 1, rids: [2] })).catch(() => {}); await p.waitForTimeout(100)
+    const gone = await p.evaluate(() => window.bento.doc.sheets[0].rids.reduce((a, [, n]) => a + n, 0)) === 59
+    if (!gone) { await p.evaluate(() => { const s = window.bento.doc.sheets[0]; return window.bento.commit({ op: 'deleteRows', sheet: 't', rids: [2] }) }).catch(() => {}); await p.waitForTimeout(100) }
+    eq(await p.evaluate(() => window.bento.doc.sheets[0].rids.reduce((a, [, n]) => a + n, 0)), 59, 'it is gone')
+    eq(await editor(p), 'Keep this', 'the words are still there')
+    await p.keyboard.press('Enter'); eq([/deleted while you were typing/.test(await p.locator('.dg-refuse-tip').innerText()), await editor(p)], [true, 'Keep this'], 'and it says they have nowhere to go')
+    await p.keyboard.press('Escape'); eq([await editor(p), await stored(p, 'n', 1)], [null, null], 'Escape lets them go, and no other row has them')
+    await p.close()
+  })
+
+  await part('two spaces', async () => {
+    const p = await open(write([grid({ D1: { v: 'New\u00a0York' } })]))
+    const type = async (k, x) => { await cell(p, k).click(); await p.keyboard.type(x, PACE); await p.keyboard.press('Enter') }
+    await type('A1', 'New  York'); await type('A2', '  a  b '); await type('B1', '=LEN(TRIM("  a  b "))'); await type('B2', '=LEN(A2)'); await type('B3', '=COUNTIF(A1,"New  York")')
+    eq([(await held(p, 'A1'))?.v, (await held(p, 'A2'))?.v], ['New  York', '  a  b '], 'are two ordinary spaces')
+    eq([await cell(p, 'B1').innerText(), await cell(p, 'B2').innerText(), await cell(p, 'B3').innerText()], ['3', '7', '1'], 'TRIM, LEN and COUNTIF see them')
+    eq(await cell(p, 'A1').locator('.dg-v').evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); const w = r.getBoundingClientRect().width; e.textContent = 'New York'; r.selectNodeContents(e); return w > r.getBoundingClientRect().width + 1 }), true, 'and both are drawn')
+    await cell(p, 'D1').click(); await p.keyboard.press('F2'); await p.keyboard.type('!'); await p.keyboard.press('Enter')
+    eq((await held(p, 'D1'))?.v, 'New\u00a0York!', 'a no-break space that was in the file stays one')
+    await cell(p, 'A5').click(); await p.locator('.dx-fx-input').click(); await p.keyboard.type('New  York', PACE); await p.keyboard.press('Enter'); eq((await held(p, 'A5'))?.v, 'New  York', 'the formula bar too')
+    await p.close()
+    const q = await open(write([table()])); await at(q, 0, 'k').click(); await q.keyboard.type('New  York', PACE); await q.keyboard.press('Enter'); eq(await stored(q, 'k', 0), 'New  York', 'and a dataset'); await q.close()
+  })
+
+  await part('typing over a calculated cell', async () => {
+    const p = await open(write([table(), grid({ A1: { f: '=SUM(Data!C2:C4)' }, A2: { f: '=Data!C2' } })]))
+    const col = () => p.evaluate(() => window.bento.doc.sheets[0].columns[2].formula)
+    const row = (n) => at(p, n, 'z').innerText()
+    await at(p, 1, 'z').click(); await p.keyboard.type('1000000', PACE); await p.keyboard.press('Enter')
+    eq([await col(), (await held(p, 'z:2', 't'))?.v, await row(0), await row(1), await row(2)], ['Price * 2', 1000000, '2', '1000000', '6'], 'changes that cell, all of the number, and no other')
+    eq([await p.locator('.dg-lone').count(), await at(p, 1, 'z').getAttribute('title')], [1, 'Typed over this column’s formula. Delete it to calculate this cell again.'], 'which is marked, and says why')
+    await p.locator('.dx-tab', { hasText: 'Sheet1' }).click(); eq([await cell(p, 'A1').innerText(), await cell(p, 'A2').innerText()], ['1000014', '1000000'], 'formulas elsewhere read it'); await p.locator('.dx-tab', { hasText: 'Data' }).click()
+    await at(p, 1, 'z').click(); eq(await p.locator('.dx-fx-input').inputValue(), '1000000', 'the formula bar shows the value')
+    await p.keyboard.press('F2'); eq(await editor(p), '1000000', 'F2 edits it'); await p.keyboard.press('Escape')
+    await p.keyboard.press('Delete'); eq([await held(p, 'z:2', 't'), await row(1), await p.locator('.dg-lone').count()], [null, '4', 0], 'Delete calculates it again')
+    await p.keyboard.press('Control+z'); eq([await row(1), await p.locator('.dg-lone').count()], ['1000000', 1], 'undo brings it back'); await p.keyboard.press('Control+z'); eq(await row(1), '4', 'and undo again the formula')
+    await at(p, 0, 'z').click(); await p.locator('.dx-fx-input').click(); await p.keyboard.press('Control+a'); await p.keyboard.type('77', PACE); await p.keyboard.press('Enter')
+    eq([await col(), await row(0), await row(1)], ['Price * 2', '77', '4'], 'a value in the formula bar is for one cell too')
+    await at(p, 2, 'z').click(); await p.keyboard.type('=Price*3', PACE); eq(await p.locator('.dx-ask-in').inputValue(), '=Price*3', '= opens the column’s formula, with every key'); await p.keyboard.press('Enter')
+    eq([await col(), await row(1), await row(2), await row(0)], ['Price*3', '6', '9', '77'], 'and it is for every row, but the one typed over')
+    await at(p, 2, 'z').click(); await p.keyboard.type('=', PACE); await p.keyboard.press('Enter'); eq([await p.locator('.dx-ask').count(), await col()], [1, 'Price*3'], 'an = alone does not take the formula away'); await p.keyboard.press('Escape')
+    await p.close()
+    const q = await open(write([grid(), table({ rids: [[1, 3]], placed: { on: 'g', r: 1, c: 1 }, columns: [{ id: 'k', name: 'Kind', type: 'text' }, { id: 'p', name: 'Price', type: 'number' }, { id: 'z', name: 'Double', type: 'number', formula: 'Price * 2' }], data: { k: { enc: 'raw', v: ['a', 'b', 'c'] }, p: { enc: 'raw', v: [1, 2, 3] } } })]))
+    await cell(q, 'D3').click(); await q.keyboard.type('1000', PACE); await q.keyboard.press('Enter')
+    eq([await cell(q, 'D3').innerText(), await cell(q, 'D4').innerText(), await q.locator('.dg-lone').count()], ['1000', '4', 1], 'the same in a table placed on a sheet')
+    await cell(q, 'D3').click(); await q.keyboard.press('Delete'); eq([await cell(q, 'D3').innerText(), await q.locator('.dg-lone').count()], ['2', 0], 'and Delete there')
+    await cell(q, 'D3').click(); await q.keyboard.type('=Price*5', PACE); eq(await q.locator('.dx-ask-in').inputValue(), '=Price*5', 'and ='); await q.keyboard.press('Enter'); eq(await cell(q, 'D5').innerText(), '15', '…for every row')
+    await q.close()
+  })
+
+  await part('TRUE and FALSE', async () => {
+    const p = await open(write([grid({ C1: { v: true, check: true }, C2: { v: false, check: true }, D1: { v: false } })]))
+    const type = async (k, x) => { await cell(p, k).click(); await p.keyboard.type(x, PACE); await p.keyboard.press('Enter') }
+    await type('A1', '=1="1"'); await type('A2', '=1=1'); await type('A3', 'false'); await type('A4', '=A1&""')
+    eq([await cell(p, 'A1').innerText(), await cell(p, 'A2').innerText(), await cell(p, 'A3').innerText(), await cell(p, 'A4').innerText(), await cell(p, 'D1').innerText()], ['FALSE', 'TRUE', 'FALSE', 'FALSE', 'FALSE'], 'are shown as words')
+    eq([await cell(p, 'C1').locator('.dg-check').count(), await cell(p, 'C2').locator('.dg-check').count(), await p.locator('.dg-check').count()], [1, 1, 2], 'and a checkbox is still a checkbox')
+    await p.close()
+    const q = await open(write([table({ columns: [{ id: 'k', name: 'Done', type: 'bool' }, { id: 'p', name: 'Price', type: 'number' }], data: { k: { enc: 'raw', v: Array(60).fill(true) }, p: { enc: 'raw', v: Array(60).fill(1) } } })])); eq(await at(q, 0, 'k').locator('.dg-check').count(), 1, 'as a Yes/No column is'); await q.close()
+  })
+
+  await part('on a phone', async () => {
+    const p = await open(write([grid(), table()]), { viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true })
+    const k = await p.evaluate(() => { const r = document.querySelector('.dg-scroll').getBoundingClientRect(); return [...document.querySelectorAll('.dg-row[data-row="3"] .dg-cell[data-key]')].find((c) => c.getBoundingClientRect().right > r.right)?.dataset.key })
+    await cell(p, k).tap({ position: { x: 5, y: 5 } }); await p.keyboard.type('Quarterly', PACE); await p.setViewportSize({ width: 390, height: 480 }); await p.waitForTimeout(150); await p.keyboard.type('  total', PACE); await p.keyboard.press('Enter')
+    eq((await held(p, k))?.v, 'Quarterly  total', `in ${k}, cut off, as the on-screen keyboard comes up`)
+    await p.close()
+  })
+  eq(errors, [], 'no page errors')
+} finally { await b.close(); rmSync(dir, { recursive: true, force: true }) }
+console.log(`\n${checks - failures}/${checks} checks passed`)
+process.exit(failures ? 1 : 0)

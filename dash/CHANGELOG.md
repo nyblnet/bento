@@ -43,6 +43,20 @@ The version that came out of watching somebody use 0.2.0.
 - **A dataset cell you correct is the one that counts.** Calculated columns, the
   totals, sorting, pivots, stories, CSV and print used the number you had
   replaced.
+- **Typing is never cut short.** The sheet redrawing under an open cell ended the
+  entry after a letter or two: in a column or row the window cuts off, when a
+  colleague edited, when the window changed size. The cell stays open now, with
+  the caret where it was. If somebody deletes the row, your words stay until you
+  let them go.
+- **Two spaces are two spaces.** The second was stored as a no-break space, which
+  TRIM, COUNTIF and lookups do not match. Spaces at the start or end of a text in
+  a spreadsheet are kept too, as in Excel.
+- **Typing a value over a calculated cell changes that cell.** It replaced the
+  formula of the whole column, without the first key. The cell gets a mark;
+  Delete calculates it again. `=` opens the column's formula.
+- **TRUE and FALSE are shown as words.** FALSE looked like an empty cell.
+- **A value typed over an imported Excel formula goes back to Excel.** The old
+  formula was exported in its place.
 - **Charts straight from a spreadsheet's cells.** Select cells, or one cell in a
   block, and press Chart: the chart sits on the sheet, beside the numbers. The
   panel says which row and column it took for names, and you can change that,

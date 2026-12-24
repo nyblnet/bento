@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "This cell was deleted while you were typing. Copy your text if you need it.": "Diese Zelle wurde gelöscht, während Sie getippt haben. Kopieren Sie Ihren Text, falls Sie ihn brauchen.",
+  "Typed over this column’s formula. Delete it to calculate this cell again.": "Über die Formel dieser Spalte geschrieben. Löschen Sie den Wert, damit die Zelle wieder berechnet wird.",
   "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "Die Zellen für die waagerechte Achse sind nicht alle Zahlen, daher liegen die Punkte bei 1, 2, 3…",
   "This chart takes {n} cells, more than can be drawn. Choose fewer.": "Dieses Diagramm nimmt {n} Zellen, mehr als gezeichnet werden können. Wähle weniger.",
   "A chart takes at most {n} series. {k} are left out.": "Ein Diagramm fasst höchstens {n} Reihen. {k} fehlen.",

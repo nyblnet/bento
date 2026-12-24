@@ -272,7 +272,7 @@ export function attachFormulaAssist(
 
   const later = (e: Event): void => {
     const el = editorOf(e.target)
-    if (!el) return
+    if (!el || el.dataset.kept !== undefined) return
     if (editor !== el) { close(); editor = el }
     refresh(e.type === 'input')
   }
@@ -286,7 +286,8 @@ export function attachFormulaAssist(
   root.addEventListener('mouseup', later, true)
   root.addEventListener('focusin', later, true)
   root.addEventListener('focusout', (e) => {
-    if (editorOf(e.target) === editor) close()
+    // (`kept`: grid.ts is moving the editor into a fresh paint, not closing it)
+    if (editorOf(e.target) === editor && editor?.dataset.kept === undefined) close()
   }, true)
   // Pointing at a cell (grid.ts point mode) rewrites the editor from a
   // mousedown elsewhere; re-read once the gesture ends.

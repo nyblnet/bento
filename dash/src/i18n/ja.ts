@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "This cell was deleted while you were typing. Copy your text if you need it.": "入力中にこのセルが削除されました。必要であればテキストをコピーしてください。",
+  "Typed over this column’s formula. Delete it to calculate this cell again.": "この列の数式の上に入力された値です。削除すると、セルは再び計算されます。",
   "The cells for the horizontal axis are not all numbers, so the points are at 1, 2, 3…": "横軸のセルに数値でないものがあるため、点は 1、2、3… の位置にあります。",
   "This chart takes {n} cells, more than can be drawn. Choose fewer.": "このグラフは {n} セルを使っており、描画できる数を超えています。減らしてください。",
   "A chart takes at most {n} series. {k} are left out.": "グラフの系列は最大 {n} 個です。{k} 個を除外しました。",

@@ -22,7 +22,7 @@
 // THE HIDDEN CELLS ARE KEPT. Nothing here deletes a canvas cell under a table:
 // moving the table away shows them again (docs/dash-unified.md, Collisions).
 
-import type { CanvasCell, CanvasSheet, Column, ColumnType, DashDoc, TableSheet } from './model.ts'
+import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnType, DashDoc, TableSheet } from './model.ts'
 import type { Patch } from './store.ts'
 import { formatRef, parseRef } from './a1.ts'
 import { contains, overlaps, placedOn, tableRect, tableRows, type Judged, type Rect } from './placement.ts'
@@ -87,19 +87,32 @@ export function placedTextPatch(
   const t = hit.judged.table
   const col = hit.col
   if (!col) return { refused: 'gone' }
-  if (col.formula) return { refused: 'computed' }
-  if (text.trim().startsWith('=') && text.trim().length > 1) return { refused: 'formula' }
+  if (text.trim().startsWith('=') && text.trim().length > 1) return { refused: col.formula ? 'computed' : 'formula' }
   const rid = ridOf(t, hit.ri)
   if (rid < 0) return { refused: 'gone' }
-  const patches: Patch[] = [{ op: 'setCells', sheet: t.id, col: col.id, rids: [rid], v: [coerce(text, col.type)] }]
-  // Typing over a per-cell formula removes it — the dataset path's rule.
-  const key = `${col.id}:${rid}`
-  const had = t.cells?.[key]
-  if (had?.f !== undefined) {
-    const { f: _f, ...rest } = had
-    patches.push({ op: 'setOverrides', sheet: t.id, keys: [key], v: [Object.keys(rest).length ? rest : null], dropEmpty: true })
-  }
-  return { patches }
+  return { patches: valuePatches(t, col, rid, coerce(text, col.type)) }
+}
+
+/** What is left of a cell's own record once its value or formula is replaced: the note, the
+ *  look. Never the formula an .xlsx came with, which would go back out over the new value. */
+export function withoutContent(had: CellOverride): CellOverride | null {
+  const { v: _v, f: _f, xlsxF: _x, xlsxArray: _a, xlsxV: _w, ...rest } = had as CellOverride & Record<string, unknown>
+  return Object.keys(rest).length ? rest : null
+}
+/** Does a cell's own record say what it holds? */
+export const holdsContent = (had: CellOverride | undefined): had is CellOverride =>
+  !!had && ('v' in had || had.f !== undefined || had.xlsxF !== undefined)
+
+/**
+ * The patches that put a typed value in one cell of a dataset. In a calculated column it is
+ * an exception for that cell, as in an Excel table; emptied, the cell is calculated again.
+ */
+export function valuePatches(t: TableSheet, col: Column, rid: number, v: unknown): Patch[] {
+  const key = `${col.id}:${rid}`, had = t.cells?.[key], held = holdsContent(had), rest = held ? withoutContent(had) : had ?? null
+  const own = (next: CellOverride | null): Patch => ({ op: 'setOverrides', sheet: t.id, keys: [key], v: [next], dropEmpty: true })
+  if (col.formula) return v === null || v === undefined || v === '' ? (held ? [own(rest)] : []) : [own({ ...rest, v })]
+  const cell: Patch = { op: 'setCells', sheet: t.id, col: col.id, rids: [rid], v: [v] }
+  return held ? [cell, own(rest)] : [cell]
 }
 
 /**
@@ -120,15 +133,20 @@ export function routeCanvasWrite(
   const canvas: Record<string, CanvasCell | null> = {}
   const byCol = new Map<string, { sheet: string; col: string; rids: number[]; v: unknown[] }>()
   let dropped = 0
+  const own: Patch[] = []
   for (const [key, cell] of Object.entries(cells)) {
     const p = parseRef(key)
     const hit = p ? placedHit(list, p.row, p.col) : null
     if (!hit) { canvas[key] = cell; continue }
     const col = hit.col
-    if (hit.part !== 'row' || !col || col.formula || typeof cell?.f === 'string') { dropped++; continue }
-    const rid = ridOf(hit.judged.table, hit.ri)
-    if (rid < 0) { dropped++; continue }
+    const rid = hit.part === 'row' ? ridOf(hit.judged.table, hit.ri) : -1
     const raw = cell && 'v' in cell ? cell.v : null
+    if (!col || rid < 0 || typeof cell?.f === 'string') { dropped++; continue }
+    // Emptied, a value typed over a calculated cell goes and the cell is calculated again.
+    const had = hit.judged.table.cells?.[`${col.id}:${rid}`], empty = raw === null || raw === undefined || raw === ''
+    if (col.formula && !(empty && holdsContent(had))) { dropped++; continue }
+    if (holdsContent(had)) own.push({ op: 'setOverrides', sheet: hit.judged.table.id, keys: [`${col.id}:${rid}`], v: [withoutContent(had)], dropEmpty: true })
+    if (col.formula) continue
     // A value that is already of the column's kind is kept as it is; text is
     // read the way typing it would be.
     const v = raw === null || raw === undefined || raw === '' ? null
@@ -141,7 +159,7 @@ export function routeCanvasWrite(
     byCol.set(k, e)
   }
   const patches: Patch[] = [...byCol.values()].map((e) => ({ op: 'setCells', sheet: e.sheet, col: e.col, rids: e.rids, v: e.v }))
-  return { canvas, patches, dropped }
+  return { canvas, patches: [...patches, ...own], dropped }
 }
 
 /**

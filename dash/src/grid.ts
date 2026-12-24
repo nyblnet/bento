@@ -65,7 +65,7 @@ import {
 } from './merge.ts'
 import { firstDrawable, type Judged } from './placement.ts'
 import {
-  banded, placedExtent, placedHit, placedList, placedReader, placedTextPatch, routeCanvasPatches, routeCanvasWrite,
+  banded, placedExtent, placedHit, placedList, placedReader, placedTextPatch, holdsContent, valuePatches, withoutContent, routeCanvasPatches, routeCanvasWrite,
   type PlacedHit, type PlacedRefusal,
 } from './placedgrid.ts'
 // The data-validation stylesheet is imported HERE rather than in datavalid.ts,
@@ -517,6 +517,10 @@ export function formulaRefusal(src: string): string | null {
 /** Clearing a cell — the same rule, with no text to store. */
 /** Does a dataset per-cell override own the value drawn — a formula or a
  *  stored value — so the data column underneath is not what is shown? */
+const goneText = (): string => t('This cell was deleted while you were typing. Copy your text if you need it.')
+const loneText = (): string => t('Typed over this column’s formula. Delete it to calculate this cell again.')
+/** Text for a line that does not wrap: a line break is a space, and spaces are all kept. */
+const oneLine = (s: string): string => s.replace(/\r\n|[\r\n]/g, ' ')
 const overOwnsValue = (over: CellOverride | undefined): boolean =>
   !!over && (over.f !== undefined || 'v' in over)
 
@@ -644,7 +648,7 @@ export class Grid {
   /** right-click (or the menu key) on a placed table's name tab: Convert to range lives there */
   onPlacedMenu?: (tableId: string) => void
   /** double-clicking a computed cell edits the FORMULA, not the value */
-  onEditFormula?: (col: Column) => void
+  onEditFormula?: (col: Column, table: TableSheet, typed?: string) => void
 
   constructor(opts: GridHost) {
     this.host = opts.el
@@ -799,6 +803,8 @@ export class Grid {
     this.scroller.scrollLeft = 0
     this.cvDirty = true
     this.cvEditing = null
+    this.editing = null
+    this.composing = false
     this.sel = this.freshSelection()
     this.findHits.clear()
     this.findCur = ''
@@ -950,6 +956,12 @@ export class Grid {
       if (this.cvEditing && at && at[0] === this.scroller.scrollTop && at[1] === this.scroller.scrollLeft) return
       this.paint()
     }, { passive: true })
+    this.scroller.addEventListener('compositionstart', () => { this.composing = true })
+    this.scroller.addEventListener('compositionend', () => {
+      this.composing = false
+      // (after the browser has put the word in)
+      if (this.paintDue) setTimeout(() => { if (this.paintDue) this.paint() })
+    })
     // Point mode claims a click on a cell BEFORE the cell's own mousedown sees
     // it (capture), because that handler moves the selection and the blur it
     // causes commits the formula half-typed.
@@ -1449,7 +1461,88 @@ export class Grid {
     return this.appendRows(1, true) >= 0
   }
 
+  /**
+   * Draw the grid again. The rows are rebuilt from nothing, so an editor that is open is
+   * lifted out first and put back in the cell drawn in its place: the browser scrolls to
+   * follow the caret, colleagues edit, panels open, and none of it may end somebody's word.
+   */
   paint(): void {
+    // (a word being composed cannot be moved without breaking it)
+    if (this.composing && (this.editing || this.cvEditing)) { this.paintDue = true; return }
+    this.paintDue = false
+    const kept = this.liftEditor()
+    this.paintAll()
+    if (kept) this.placeEditor(kept)
+  }
+
+  private composing = false
+  private paintDue = false
+
+  private liftEditor() {
+    const at = this.editing ?? this.cvEditing
+    const cell = at ? this.table.querySelector<HTMLElement>('.dg-editing') : null
+    if (!at || !cell) return null
+    const kept = { at, cell, caret: this.caretIn(cell), focused: document.activeElement === cell, blur: cell.onblur, point: this.point, x: cell.offsetLeft, y: cell.closest<HTMLElement>('.dg-row, .dg-merge')?.offsetTop ?? 0, sx: cell.scrollLeft }
+    cell.onblur = null // leaving the page is not leaving the cell
+    cell.dataset.kept = ''
+    cell.remove()
+    return kept
+  }
+
+  private placeEditor(k: NonNullable<ReturnType<Grid['liftEditor']>>): void {
+    const { cell } = k
+    let row = -1, ci = -1
+    if ('rid' in k.at) {
+      const s = this.sheet, r = dataRow(s, k.at.rid), order = this.store.order[s.id]
+      row = r < 0 ? -1 : order ? order.indexOf(r) : r
+      const id = k.at.col
+      ci = cols(s).findIndex((c) => c.id === id)
+    } else { row = k.at.row; ci = k.at.col }
+    const drawn = row >= 0 && ci >= 0 ? this.cellEl(row, ci) : null
+    if (drawn) {
+      const refused = cell.classList.contains('dv-refused')
+      cell.className = `${drawn.className} dg-editing${refused ? ' dv-refused' : ''}`
+      cell.style.cssText = drawn.style.cssText
+      drawn.replaceWith(cell)
+    } else {
+      // scrolled out of the part that is drawn, or its row has gone: it keeps its place
+      const box: Box = { top: row, bottom: row, left: ci, right: ci }
+      const g = row >= 0 && ci >= 0 ? (this.canvas ? this.canvasRect(box) : this.datasetRect(box)) : null
+      const line = document.createElement('div')
+      line.className = 'dg-row dg-adrift'
+      line.style.top = `${g?.top ?? k.y}px`
+      cell.style.position = 'absolute'
+      cell.style.left = `${g?.left ?? k.x}px`
+      line.append(cell)
+      this.table.append(line)
+    }
+    if (k.focused) {
+      cell.focus({ preventScroll: true })
+      if (k.caret) this.setCaret(cell, k.caret.start, k.caret.end)
+    }
+    cell.scrollLeft = k.sx
+    cell.onblur = k.blur
+    delete cell.dataset.kept
+    if (k.point) { this.point = k.point; this.drawPoint() }
+  }
+
+  /** Select from `start` to `end` of an editor's text. */
+  private setCaret(cell: HTMLElement, start: number, end: number): void {
+    const range = document.createRange()
+    range.selectNodeContents(cell)
+    const walk = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+    let seen = 0, from = false
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const len = n.nodeValue!.length
+      if (!from && start <= seen + len) { range.setStart(n, start - seen); from = true }
+      if (end <= seen + len) { range.setEnd(n, end - seen); break }
+      seen += len
+    }
+    getSelection()?.removeAllRanges()
+    getSelection()?.addRange(range)
+  }
+
+  private paintAll(): void {
     // A repaint detaches the arrow the menu was dropped from, and the menu is
     // mounted on the body — so it would hang there over a grid that has moved.
     closeListMenu()
@@ -1624,12 +1717,13 @@ export class Grid {
           const why = rule ? violationOf(rule, v) : mistypedWhy(c, v)
           const dvCls = (why !== null ? ` ${INVALID_CLASS}` : '') + (rule && hasDropdown(rule) ? ' dv-list' : '')
           const dvArrow = rule && hasDropdown(rule) ? DROPDOWN_HTML : ''
-          const dvTitle = why !== null ? ` title="${esc(why)}"` : ''
+          const lone = c.formula !== undefined && overOwnsValue(over) ? ' dg-lone' : ''
+          const dvTitle = why !== null ? ` title="${esc(why)}"` : lone ? ` title="${esc(loneText())}"` : ''
           // A Yes/No column draws a checkbox: the dataset's own boolean type,
           // the same face a spreadsheet's Insert ▸ Checkbox gives a cell.
           const face = this.cellFace(c.type === 'bool' && !isErr(v) ? checkState(v) : null,
-            fv !== undefined || c.formula !== undefined || (c.kind !== undefined && !!comp) || overOwnsValue(over), rule ?? null, v, esc(shown))
-          return `<div class="dg-cell${note}${bad}${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${fz.cls}${dvCls}"${dvTitle} ` +
+            fv !== undefined || c.formula !== undefined || (c.kind !== undefined && !!comp) || overOwnsValue(over), rule ?? null, v, esc(oneLine(shown)))
+          return `<div class="dg-cell${note}${bad}${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${fz.cls}${dvCls}${lone}"${dvTitle} ` +
             `role="gridcell" aria-colindex="${ariaColIndex(ci)}" aria-selected="${inSel}" ` +
             // THE ROVING TABINDEX. Exactly one cell in the grid is in the tab
             // order and it is the cursor — 300 focusable cells would mean 300
@@ -2051,10 +2145,9 @@ export class Grid {
         const rid = ridAt(this.store, s, r)
         const key = `${col.id}:${rid}`
         const had = s.cells?.[key]
-        if (had?.f === undefined) continue
-        const { f: _f, ...rest } = had
+        if (!holdsContent(had)) continue
         keys.push(key)
-        overs.push(Object.keys(rest).length ? rest : null)
+        overs.push(withoutContent(had) as Record<string, unknown> | null)
       }
     }
     // ONE commit, so one ⌘Z puts back both the values and the formulas.
@@ -2096,27 +2189,30 @@ export class Grid {
       if (next !== null || had !== undefined) this.writeCanvas({ [key]: next })
       return null
     }
-    this.setActiveDatasetCell(text)
-    return null
+    return this.setActiveDatasetCell(text)
   }
 
-  private setActiveDatasetCell(text: string): void {
-    const s = this.sheet
-    const c = cols(s)[this.sel.cursor.col]
-    if (!c || this.store.readOnly) return
+  private setActiveDatasetCell(text: string): string | null {
+    const c = cols(this.sheet)[this.sel.cursor.col]
+    if (!c || this.store.readOnly) return null
     if (text.trim().startsWith('=')) {
       // a leading = in the formula bar sets the COLUMN's expression: dash's
       // formulas are per column, so this is the honest place for it to land
-      this.store.commit({ op: 'setColumn', sheet: s.id, col: c.id, patch: { formula: text.trim().slice(1).trim() } })
-      return
+      const formula = text.trim().slice(1).trim()
+      if (formula !== c.formula) this.store.commit({ op: 'setColumn', sheet: this.sheetId, col: c.id, patch: { formula } })
+      return null
     }
-    if (c.formula) return  // typing a value over a computed column would be
     // A VALUE needs a row to live in, so the formula bar over the appender
     // appends one — the same rule as typing into the cell directly. (The `=`
     // branch above does not: a column formula is a property of the column and
     // wants no new row.)
-    if (!this.materialiseCursorRow()) return
-    this.writeBlock(this.sel.cursor.row, this.sel.cursor.col, [[coerceForColumn(text, c.type)]])
+    if (!this.materialiseCursorRow()) return null
+    const rid = ridAt(this.store, this.sheet, this.sel.cursor.row)
+    if (rid < 0) return null
+    const w = datasetWrite(this.sheet, c, rid, text)
+    if ('refused' in w) return w.refused
+    if (w.patches.length) this.store.commit(w.patches)
+    return null
   }
 
   /**
@@ -2335,11 +2431,7 @@ export class Grid {
           byCol.set(c.id, e)
           // pasting a plain value over a formula cell must REMOVE the formula
           const had = s.cells?.[key]
-          if (had?.f !== undefined) {
-            const { f: _f, ...rest } = had
-            keys.push(key)
-            overs.push(Object.keys(rest).length ? rest : null)
-          }
+          if (holdsContent(had)) { keys.push(key); overs.push(withoutContent(had) as Record<string, unknown> | null) }
         }
       })
     })
@@ -2724,9 +2816,8 @@ export class Grid {
         // filling a plain value over a formula cell removes the formula
         const had = s.cells?.[key]
         if (had?.f !== undefined) {
-          const { f: _f, ...rest } = had
           keys.push(key)
-          overs.push(Object.keys(rest).length ? rest : null)
+          overs.push(withoutContent(had) as Record<string, unknown> | null)
         }
       }
     }
@@ -2927,7 +3018,7 @@ export class Grid {
           s.columns.findIndex((x) => x.id === c.id))
       : undefined
     this.onSelectionChange(summary, ref,
-      cellSrc !== undefined ? cellSrc : c?.formula ? `= ${c.formula}` : raw)
+      cellSrc !== undefined ? cellSrc : c?.formula && !overOwnsValue(s.cells?.[`${c.id}:${ridAt(this.store, s, cur.row)}`]) ? `= ${c.formula}` : raw)
   }
 
   /** The full keyboard set, routed through select.ts's typed actions. */
@@ -3737,7 +3828,7 @@ export class Grid {
     const linked = cell?.f !== undefined && this.cvLinkAt(row, col) !== null
     const source = this.showFormulas && cell?.f ? cell.f : null // ctrl+` shows the formula, whatever it draws
     const face = source !== null ? esc(source) : this.cellFace(isCheckCell(cell) ? checkState(v) : null,
-      cell?.f !== undefined, rule, v, esc(canvasShown(cell, v)))
+      cell?.f !== undefined, rule, v, esc(cell?.wrap ? canvasShown(cell, v) : oneLine(canvasShown(cell, v))))
     return {
       cls: `${linked ? ' dg-link' : ''}${cell?.note ? ' dg-noted' : ''}${isErr(v) ? ' dg-err' : ''}` +
         `${why !== null ? ` ${INVALID_CLASS}` : ''}${list ? ' dv-list' : ''}`,
@@ -4029,13 +4120,14 @@ export class Grid {
         : ph.part === 'header' || !col ? String(v)
           : formatValue(v, col)
     const idx = ptText.length
-    ptText.push(ph.part === 'header' && col ? { v: shown, chip: TYPE_LABEL[col.type] ?? col.type } : { v: shown })
+    ptText.push(ph.part === 'header' && col ? { v: oneLine(shown), chip: TYPE_LABEL[col.type] ?? col.type } : { v: oneLine(shown) })
     const why = ph.part === 'row' && col && !col.formula ? mistypedWhy(col, v) : null
-    return `<div class="dg-cell dg-pt${part}${isErr(v) ? ' dg-err' : ''}${why !== null ? ` ${INVALID_CLASS}` : ''}` +
+    const lone = ph.part === 'row' && col?.formula !== undefined && overOwnsValue(ph.judged.table.cells?.[`${col.id}:${ridForDataRow(ph.judged.table, ph.ri)}`])
+    return `<div class="dg-cell dg-pt${lone ? ' dg-lone' : ''}${part}${isErr(v) ? ' dg-err' : ''}${why !== null ? ` ${INVALID_CLASS}` : ''}` +
       `${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}" ` +
       `role="${ph.part === 'header' ? 'columnheader' : 'gridcell'}" aria-colindex="${ariaColIndex(c)}" aria-selected="${inSel}" ` +
       `tabindex="${isCursor ? 0 : -1}" data-ci="${c}" data-key="${key}" data-pt="${idx}" ` +
-      `style="width:${w}px;text-align:${align}${hst}"><span class="dg-v"></span></div>`
+      `style="width:${w}px;text-align:${align}${hst}"${lone ? ` title="${esc(loneText())}"` : ''}><span class="dg-v"></span></div>`
   }
 
   /**
@@ -4391,10 +4483,14 @@ export class Grid {
    * table, the value coerced by the COLUMN's type, one undo step.
    */
   private editPlaced(ph: PlacedHit, row: number, col: number, cell: HTMLElement, seed?: string): void {
-    if (ph.part !== 'row' || !ph.col || ph.col.formula) {
+    if (ph.part === 'row' && ph.col?.formula) {
+      const rid = ridForDataRow(ph.judged.table, ph.ri), own = overOwnsValue(ph.judged.table.cells?.[`${ph.col.id}:${rid}`])
+      if (seed !== undefined ? seed.startsWith('=') : !own) { this.onEditFormula?.(ph.col, ph.judged.table, seed); return }
+    }
+    if (ph.part !== 'row' || !ph.col) {
       // Nothing to edit here: say so where the reader is looking, and leave
       // the cell as it was — the refusal tip is the dataset grid's own.
-      const why = this.placedRefusalText(ph.part !== 'row' ? ph.part : !ph.col ? 'gone' : 'computed')
+      const why = this.placedRefusalText(ph.part !== 'row' ? ph.part : 'gone')
       this.refuse(cell, why)
       // no editor is open, so there is nothing for Esc to cancel
       if (this.refuseTip) this.refuseTip.textContent = why
@@ -4420,8 +4516,11 @@ export class Grid {
       // Re-judged against the LIVE document: a peer may have moved the table.
       const live = placedHit(placedList(this.store.doc, this.sheetId), row, col)
       let patches: Patch[] = []
+      // the table under the editor was moved or removed: these words are nobody's yet
+      if (write && (!live || live.judged.table.id !== ph.judged.table.id)) { this.refuse(cell, goneText()); return }
       if (write && live) {
-        if (live.col && !live.col.formula && live.part === 'row') {
+        if (live.col?.formula && live.part === 'row' && isFormula(typed.trim())) { finish(false); this.onEditFormula?.(live.col, live.judged.table, typed.trim()); return }
+        if (live.col && live.part === 'row') {
           const why = this.refusal(columnRule(live.col), coerceForColumn(typed, live.col.type))
           if (why !== null) { this.refuse(cell, why); return }
         }
@@ -5301,14 +5400,15 @@ export class Grid {
     const col = s.columns.find((c) => c.id === colId)
     if (!col || this.store.readOnly) return
     if (this.editGate && !this.editGate(s.id, null)) return
-    // a computed column is defined by its expression; typing over one cell
-    // would be a value the formula immediately contradicts
-    if (col.formula) { this.onEditFormula?.(col); return }
+    // A calculated column: `=` is its formula, for every row, and so are F2 and a
+    // double-click. A value is for this one cell, which is then marked (Excel's rule).
+    const over = s.cells?.[`${colId}:${rid}`]
+    if (col.formula && (seed !== undefined ? seed.startsWith('=') : !overOwnsValue(over))) { this.onEditFormula?.(col, s, seed); return }
     // a link or multi-select opens its picker; a lookup or rollup is computed
     if (col.kind && kindEdit(this.store, s, col, rid, cell, seed)) return
     this.editing = { rid, col: colId }
     const r = dataRow(s, rid)
-    const raw = readCell(s.data[colId], r)
+    const raw = over && 'v' in over ? over.v : readCell(s.data[colId], r)
     cell.classList.add('dg-editing')
     cell.contentEditable = 'true'
     // A formula cell edits its SOURCE. Showing the computed value would make
@@ -5334,7 +5434,12 @@ export class Grid {
       // BEFORE anything is torn down, so a refused entry leaves the editor
       // exactly as it was with the author's own text still in it. The patches
       // come from `datasetWrite`, the one spelling the record card shares.
-      const w = write ? datasetWrite(s, col, rid, typed) : null
+      // …against the document as it is NOW: a colleague may have removed the row.
+      const live = this.store.doc.sheets.find((x): x is TableSheet => x.id === s.id && x.kind === 'table')
+      const now = live && dataRow(live, rid) >= 0 ? live.columns.find((c) => c.id === colId) : undefined
+      if (write && !(live && now)) { this.refuse(cell, goneText()); return }
+      if (write && now!.formula && isFormula(typed.trim())) { finish(false); this.onEditFormula?.(now!, live!, typed.trim()); return }
+      const w = write ? datasetWrite(live!, now!, rid, typed) : null
       if (w && 'refused' in w) { this.refuse(cell, w.refused); return }
       cell.classList.remove('dv-refused')
       cell.removeAttribute('title')
@@ -5715,21 +5820,9 @@ export function datasetWrite(s: TableSheet, col: Column, rid: number, typed: str
     // format reserved for exactly this. The stored value is left alone:
     // the document holds the expression and the number is derived, so a
     // file can never carry a result that disagrees with its own formula.
-    return { key, patches: [{ op: 'setOverrides', sheet: s.id, keys: [key], v: [{ ...had, f: typed }] }] }
+    return { key, patches: [{ op: 'setOverrides', sheet: s.id, keys: [key], v: [{ ...(had ? withoutContent(had) : null), f: typed }] }] }
   }
-  const patches: Patch[] = [
-    { op: 'setCells', sheet: s.id, col: col.id, rids: [rid], v: [typedValue(typed, col)] },
-  ]
-  // Typing over a formula REMOVES it. Leaving `f` in place would show
-  // the typed number for one paint and then quietly recompute over it.
-  if (had?.f !== undefined) {
-    const { f: _f, ...rest } = had
-    patches.push({
-      op: 'setOverrides', sheet: s.id, keys: [key],
-      v: [Object.keys(rest).length ? rest : null], dropEmpty: true,
-    })
-  }
-  return { key, patches }
+  return { key, patches: valuePatches(s, col, rid, typedValue(typed, col)) }
 }
 
 /**

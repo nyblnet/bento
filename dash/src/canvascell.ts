@@ -52,6 +52,7 @@ export const canvasType = (v: unknown): ColumnType =>
 export function canvasShown(cell: CanvasCell | undefined, v: unknown): string {
   if (isErr(v)) return String(v)
   if (v === undefined || v === null || v === '') return ''
+  if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE'
   // a full Excel code (numfmt.ts): sections, scaling, fractions, [h]:mm, @
   const coded = shownCode(v, cell?.format)
   if (coded) return coded.text
