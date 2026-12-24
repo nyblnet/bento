@@ -45,6 +45,7 @@
 // So: a `split` step, declared in model.ts beside the others, executed in
 // steps.ts, and reduced to derives on the one arm where derives are honest.
 
+import { columnId } from './sync/safekey.ts'
 import { coerce, cutField, encodeColumn, inferColumn, splitField, type Inference } from './import.ts'
 import type { CanvasCell, CanvasSheet, Column, ColumnType, Step, TableSheet } from './model.ts'
 import { withoutContent } from './canvascell.ts'
@@ -92,8 +93,6 @@ export function splitWidth(values: readonly unknown[], spec: SplitSpec): number 
 
 // --- naming ------------------------------------------------------------------
 
-const slug = (s: string, i: number): string =>
-  (s.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `col-${i + 1}`).slice(0, 40)
 
 /**
  * The columns a split of `source` would produce, named from it.
@@ -106,7 +105,7 @@ export function proposedColumns(
   sourceName: string, sourceId: string, n: number,
 ): Array<{ id: string; name: string }> {
   return Array.from({ length: n }, (_, i) => ({
-    id: `${slug(sourceId, i)}-${i + 1}`,
+    id: `${columnId(sourceId, i)}-${i + 1}`,
     name: `${sourceName} ${i + 1}`,
   }))
 }

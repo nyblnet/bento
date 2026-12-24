@@ -133,7 +133,7 @@ import { MAX_L, heard, later } from './limits.ts'
 import { isColumn, isSheet, maySet } from './check.ts'
 import { keysOf, lostCell, packLost, pieces, unpackLost } from './pack.ts'
 import { Codec, LOOSE, blocksIn, idsOf, sizeLine, type LostCell } from './codec.ts'
-import { MAX_LINES, TOP, isBlockId, isLineId, isBeside, isRuns, both, overlap, lineId, readLines, splitId, Lines, Axis, type AxisName, type Block, type Off, type LineId, type LineRun, type LinesJSON } from './lines.ts'
+import { MAX_LINES, OWN_LINES, TOP, isBlockId, isLineId, isBeside, isRuns, both, overlap, lineId, readLines, splitId, Lines, Axis, type AxisName, type Block, type Off, type LineId, type LineRun, type LinesJSON } from './lines.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, Comment, DashDoc, DefinedName, Sheet, TableSheet } from '../model.ts'
 
 /**
@@ -239,7 +239,7 @@ export function validOp(x: unknown): x is Op {
       && (o.off === undefined || (list(o.off) && o.off.length <= 5000 && o.off.every((r) => list(r, 4) && Number.isSafeInteger(r[2]) && (r[2] as number) >= 0 && (r[2] as number) < (o.l as number) && str(r[3])) && isRuns(o.off) && !overlap(o.off as unknown[][])))
       && (o.at === undefined || (Number.isSafeInteger(o.at) && o.at <= o.l))
     case 'lst': return str(o.sh) && (o.ax === 'row' || o.ax === 'col') && (o.dead === 0 || o.dead === 1) && list(o.ids) && o.ids.every((r) => list(r)) && !overlap(o.ids as unknown[][])
-      && o.ids.every((x) => Array.isArray(x) && isLineId(x[0]) && Number.isSafeInteger(x[1]) && (x as number[])[1] > 0 && (x as number[])[1] <= MAX_LINES.row)
+      && o.ids.every((x) => Array.isArray(x) && isLineId(x[0]) && Number.isSafeInteger(x[1]) && (x as number[])[1] > 0 && (x as number[])[1] <= MAX_LINES[o.ax as AxisName] && (typeof x[0] !== 'number' || (x[0] as number) + (x as number[])[1] <= OWN_LINES[o.ax as AxisName]))
       && (o.vals === undefined || (list(o.vals) && (o.vals as unknown[]).every((e) => Array.isArray(e) && e.length === 2 && isStamp(e[0], o.l)
         && !!e[1] && typeof e[1] === 'object' && Object.entries(e[1] as object).every(([k, v]) => isCvKey(k) && (k[0] === 'w' || k[0] === 'h' ? typeof v === 'number' : !!v && typeof v === 'object')))))
     case 'hid': return str(o.sh) && (o.ax === 'row' || o.ax === 'col') && [o.hide ?? [], o.show ?? []].every((l) => isRuns(l) && l.length <= HID_RUNS && !overlap(l))
@@ -4831,7 +4831,8 @@ export class DashSync {
         if (g.live === g.will) { this.put(sh, ax, { src: g.src, from: k, to: g.to, dead, l, a }); quiet = true; break }
         const run = dead ? x : x.withMark(g.src, k, g.to, false, l, a)
         const at = run.pos(lineId(g.src, k)), here = at < 0 ? undefined : run.places(lineId(g.src, k), g.to - k + 1).find(([p]) => p === at)
-        const n = here ? here[1] - at + 1 : 1
+        // (past the end of the sheet: the rest of its stretch is there too)
+        const n = here ? here[1] - at + 1 : Math.min(run.rest(lineId(g.src, k)), g.to - k + 1)
         this.shift(doc, sh, ax, at, dead ? -n : n, { src: g.src, from: k, to: k + n - 1, dead, l, a }, res)
         k += n
       }

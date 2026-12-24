@@ -59,6 +59,7 @@
 // is exported anyway. Conditional formatting IS carried, both ways, by
 // condfmtxlsx.ts — what it cannot carry it counts in a finding.
 
+import { columnId } from './sync/safekey.ts'
 import {
   readZip, writeZip, ZipError, ZipLimitError, type ZipEntry,
 } from './zip.ts'
@@ -1688,8 +1689,6 @@ const GRID_CELL_LIMIT = 200_000
 
 const blank = (s: string): boolean => s.trim() === ''
 
-const slug = (s: string, i: number): string =>
-  (s.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `col-${i + 1}`).slice(0, 40)
 
 /**
  * Read a .xlsx into dash sheets.
@@ -2213,7 +2212,7 @@ function readOneSheet(
 
   for (let ci = 0; ci < width; ci++) {
     const rawName = bodyStart > 0 ? cellText(headerRow[ci], shared, styles, epoch1904) : ''
-    let colId = slug(rawName, ci)
+    let colId = columnId(rawName, ci)
     if (ids.has(colId)) {
       let k = 2
       while (ids.has(`${colId}-${k}`)) k++

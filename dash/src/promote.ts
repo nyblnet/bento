@@ -63,6 +63,7 @@
 // the same reason: this is where the refusals live, so this is what a rig has
 // to be able to run (`scripts/test-dash-promote.ts`).
 
+import { columnId } from './sync/safekey.ts'
 import {
   formatRef, formatRange, formatSpan, mapRefs, parseRef, qualify, REF_ERR,
   type CellRef, type RefUnit,
@@ -138,8 +139,7 @@ const LAST_CELL = parseRef('ZZZ9999999')!
  * carry the same headers produce the same ids and a later union lines up.
  */
 function mintColId(name: string, i: number, taken: Set<string>): string {
-  const base = (name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '') || `col-${i + 1}`).slice(0, 40)
+  const base = columnId(name, i)
   if (!taken.has(base)) { taken.add(base); return base }
   for (let n = 2; ; n++) {
     const id = `${base}-${n}`

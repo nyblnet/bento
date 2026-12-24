@@ -306,6 +306,11 @@ export class Axis {
     const p = hit[0].pos + hit[1] - hit[0].from
     return p < this.max ? p : -1
   }
+  /** how many lines of its own stretch there are from this one on, itself counted */
+  rest(id: LineId): number {
+    const hit = this.plain ? null : this.stretch(id)
+    return hit ? hit[0].to - hit[1] + 1 : 1
+  }
   /** past the end of the sheet, but not deleted */
   off(id: LineId): boolean {
     const hit = this.plain ? null : this.stretch(id)

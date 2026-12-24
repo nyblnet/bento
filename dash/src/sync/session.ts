@@ -23,7 +23,7 @@
 import type { Store, Patch } from '../store.ts'
 import type { CanvasSheet, DashDoc, Sheet } from '../model.ts'
 import { withUsedWords } from '../words.ts'
-import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, withoutSheets, type Op, type SyncStateJSON } from './crdt.ts'
+import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, validOp, withoutSheets, type Op, type SyncStateJSON } from './crdt.ts'
 import { collabOf, copyCanWrite, mintCollab } from './online.ts'
 import { contentHash, readState, sameContent, type SavedSync } from './origin.ts'
 import { mintDiff } from './restore.ts'
@@ -589,7 +589,10 @@ export class SyncSession {
       const k = keyOf(o)
       if (this.known.has(k)) continue
       this.known.add(k)
-      this.log.push(o)
+      if (typeof o?.a !== 'string' || !Number.isSafeInteger(o.s)) continue
+      // (one that no copy takes has its number, and that is all that anybody needs of it: a file is refused with the rest)
+      const fine: boolean = validOp(o as unknown)
+      this.log.push(fine ? o : { a: o.a, s: o.s, l: Number.isSafeInteger(o.l) ? o.l : 0, op: 'set', k: 'modified' })
     }
   }
 

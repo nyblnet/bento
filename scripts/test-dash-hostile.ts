@@ -10,7 +10,7 @@
 // that comes after it is made, an honest colleague's edits land, and this person can type, put in a row,
 // undo, save and open the file again. (sync/check.ts holds the rules; docs/dash-collab.md §6.9d.)
 import { Person, anyStep, book, copy, dice, failed, type Any } from './lib/dash-people.ts'
-import { COLLAB, Copy } from './lib/dash-bus.ts'
+import { COLLAB, Copy, pump } from './lib/dash-bus.ts'
 const { isSheet, maySet, rowCount, MAX_ROWS } = await import('../dash/src/sync/check.ts') as Any
 const { contentHash } = await import('../dash/src/sync/origin.ts') as Any
 let checks = 0, failures = 0
@@ -70,11 +70,38 @@ ok(!bad.length, `${cases.length} wrong edits: each is left out or does no harm`,
 console.log('\nWhat counts as a sheet, and what may be set')
 {
 const table = (o: Any): Any => ({ id: 'z', name: 'Z', kind: 'table', columns: [{ id: 'k', name: 'K', type: 'text' }], rids: [[1, 2]], nextRid: 3, steps: [], data: { k: { enc: 'raw', v: ['a', 'b'] } }, ...o })
-ok(isSheet(table({})) && isSheet(table({ columns: [], data: {}, rids: [[1, 1_048_576]] })) && isSheet({ id: 'p', name: 'P', kind: 'something new', anything: 1 }), 'a dataset, an empty one with a million rows, and a sheet of a kind this build does not know')
+ok(isSheet(table({})) && isSheet(table({ columns: [], data: {}, rids: [[1, 50_000]] })) && !isSheet(table({ columns: [], data: {}, rids: [[1, 1_048_576]] })) && isSheet({ id: 'p', name: 'P', kind: 'something new', anything: 1 }), 'a dataset, an empty one with 50,000 rows and none with a million, and a sheet of a kind this build does not know')
 ok(!isSheet(table({ rids: [[1, 1_048_577]] })) && isSheet(table({ rids: [[1, 1_048_577]], data: { k: { enc: 'raw', v: { length: 1_048_577, __proto__: Array.prototype } } } })) === false && isSheet(table({ rids: [[1, 1_048_577]], data: { k: { enc: 'raw', v: new Array(1_048_577).fill(null) } } })), 'more rows than that only where a column has as many values')
 ok(rowCount([[1, MAX_ROWS]]) === MAX_ROWS && rowCount([[1, MAX_ROWS + 1]]) === -1 && rowCount([[1, 3], [3, 2]]) === -1 && rowCount([[5, 2], [1, 3]]) === 5 && rowCount([[1, 0], [1, 2]]) === 2, `rows: up to ${MAX_ROWS}, none of them twice`)
 ok(!isSheet(table({ columns: [{ id: 'k', name: 'K' }, { id: 'k', name: 'K2' }] })), 'two columns with one id are no dataset')
 ok(maySet(undefined, 'something new', 5) && maySet('s\u001fs', 'something new', [1]) && maySet('c\u001ft\u001fk', 'something new', null), 'a field this build does not know is a newer build’s, and passes')
+}
+
+console.log('\nA few letters that cost seconds')
+{
+  const start = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', collab: { ...COLLAB }, sheets: [{ id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 1 }, C1: { f: '=SUM(A1:A3)' } } }] }), M = 1_048_576
+  const lst = (ax: string, id: number, n: number) => (i: number): Any => ({ op: 'lst', sh: 's', ax, ids: [[id * (i + 1), n]], dead: 1 }), big = (i: number): Any => ({ op: 'ins', n: `s\u001fz${i}`, ord: `V${i}`, node: { id: `z${i}`, name: `Z${i}`, kind: 'table', rids: [[1, M]], nextRid: 3, columns: [{ id: 'c', name: 'c', type: 'text' }], data: { c: { enc: 'raw', v: [] } }, steps: [] } })
+  for (const [name, f] of [['a million columns deleted that are past the end', lst('col', M, M)], ['16,384 of them', lst('col', 16_384, 16_384)], ['a million rows past the end', lst('row', M, M)], ['a dataset of a million rows and no values', big]] as Array<[string, (i: number) => Any]>) {
+    const p = new Copy('ann', start()), t = performance.now(); p.ses.applyRemote(Array.from({ length: 20 }, (_, i) => ({ a: 'eve', s: i + 1, l: i + 1, ...f(i) }))); p.store.commit({ op: 'setCanvasCells', sheet: 's', cells: { D1: { v: 'me' } } }); p.store.commit({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 0, count: 1 }); p.store.undo(); const file = p.save(), ms = performance.now() - t
+    ok(ms < SLOW && p.store.doc.sheets[0].cells.D1?.v === 'me' && JSON.stringify(file).length < 20_000, `${name}, twenty times: no wait, and a small file`, `${Math.round(ms)} ms, ${JSON.stringify(file).length} letters`); p.shut()
+  }
+  const p = new Copy('ann', start()); p.ses.applyRemote([{ a: 'eve', s: 1, l: 3 }, { a: 'eve', s: 2, l: 4, op: 'cvc', sh: 's', keys: ['E1'], v: [{ v: 'eve' }], m: [1] }]); p.store.commit({ op: 'setCanvasCells', sheet: 's', cells: { D1: { v: 'me' } } })
+  const q = new Copy('again', p.save()); ok(Object.keys(q.ses.state.vv).length === 2 && q.ses.state.vv.eve === 2, 'an edit that is none is counted, and the file of whoever heard it keeps its state', q.ses.state.vv); p.shut(); q.shut()
+}
+
+console.log('\nHeadings that are also words of the language')
+{
+  const { importDelimited } = await import('../dash/src/import.ts') as Any, { recalcWorkbook, workbookSources } = await import('../dash/src/cellformula.ts') as Any
+  const heads = ['Prototype', 'Constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf', 'Sales prototype', 'constructor'], start = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', collab: { ...COLLAB }, sheets: [{ id: 's', name: 'S', kind: 'canvas', cells: {} }] })
+  const csv = `${heads.join(',')}\n${heads.map((_, i) => i + 1).join(',')}\n${heads.map((_, i) => 10 * (i + 1)).join(',')}\n`, sheet = importDelimited(csv, { name: 'T' }).sheet
+  const total = (p: Any): string => { const t = p.store.doc.sheets.find((x: Any) => x.kind === 'table'); return t ? t.columns.map((c: Any) => `${c.name} ${(t.data[c.id].v ?? []).reduce((x: number, y: number) => x + y, 0)}`).join(', ') : 'no table' }
+  const a = new Copy('ann', start()), b = new Copy('bob', start()); pump([a, b])
+  a.store.commit([{ op: 'setSheet', id: sheet.id, sheet }, { op: 'setCanvasCells', sheet: 's', cells: Object.fromEntries(heads.slice(0, 7).map((h, i) => [`A${i + 1}`, { f: `=SUM(T[${h}])` }])) }]); pump([a, b])
+  b.store.commit({ op: 'setCells', sheet: sheet.id, col: sheet.columns[1].id, rids: [1], v: [200] }); pump([a, b])
+  const x = a.ses.snapshot(), c = new Copy('cat', start()); c.ses.applySnapshot(copy(x.doc), copy(x.state)); const d = new Copy('dan', a.save()); d.store.commit({ op: 'setCanvasCells', sheet: 's', cells: { C1: { v: 1 } } })
+  const want = heads.map((h, i) => `${h} ${i === 1 ? 220 : 11 * (i + 1)}`).join(', '), sums = [...recalcWorkbook(workbookSources(b.store.doc)).get('s').values.values()]
+  ok([a, b, c, d].every((p) => total(p) === want) && JSON.stringify(sums) === JSON.stringify([11, 220, 33, 44, 55, 66, 77]), 'columns called Constructor and Prototype: there for a colleague, a newcomer and in the file, and read by formulas', [[a, b, c, d].map(total), sums])
+  for (const p of [a, b, c, d]) p.shut()
 }
 
 console.log('\nA few letters that claim very many rows')

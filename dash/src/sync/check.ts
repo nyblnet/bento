@@ -19,8 +19,8 @@ const maybe = (v: unknown, ok: (x: unknown) => boolean): boolean => v === undefi
 
 /** Rows are written out one by one, and a few letters can claim any number of them. */
 export const MAX_ROWS = 5_000_000
-/** …and this many need no column that has as many values */
-const EMPTY_ROWS = 1_048_576
+/** …and this many need no column that has as many values: more would cost everybody seconds, for a line of text */
+const EMPTY_ROWS = 50_000
 
 /** The rows of a dataset as runs, none of them twice; how many, or -1 when it is no such list. */
 export function rowCount(v: unknown): number {
