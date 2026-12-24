@@ -62,6 +62,10 @@ CI runs its negative control first.
 
 - **Live** is a toggle in the speaker view, **off on every show**. Presenting
   locally never broadcasts by itself.
+- Going live waits up to 45 s for the relay. The speaker view says it is
+  connecting, and the same button cancels; without a connection it says that the
+  broadcast did not start. Nothing goes to the audience before it is live, or
+  after a cancel or the end of the show.
 - Three verbs ride the room, signed like ops: `nav` (slide **id** first, the
   visible index only as a fallback, so an insert mid-talk costs nothing),
   `black`, and `laser` (≤ 20 fps at the source; the viewer's dot glides

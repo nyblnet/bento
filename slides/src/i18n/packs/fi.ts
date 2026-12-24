@@ -879,6 +879,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Lähetys estetty offline-tilassa",
   "Broadcast ended": "Lähetys päättyi",
   "Broadcast failed": "Lähetys epäonnistui",
+  "Connecting — press the button again to cancel": "Yhdistetään… Peruuta painamalla painiketta uudelleen",
+  "The broadcast did not start: no connection. Try again.": "Lähetys ei alkanut: ei yhteyttä. Yritä uudelleen.",
   "Hide slide": "Piilota dia",
   "Number hidden slides": "Numeroi piilotetut diat",
   "Hidden — skipped while presenting and left out of PDF export": "Piilotettu — ohitetaan esityksessä ja jätetään pois PDF-viennistä",

@@ -746,6 +746,8 @@ export const it: Catalog = {
   "Broadcast refused in offline mode": "Trasmissione rifiutata in modalità offline",
   "Broadcast ended": "Trasmissione terminata",
   "Broadcast failed": "Trasmissione non riuscita",
+  "Connecting — press the button again to cancel": "Connessione in corso… Premi di nuovo il pulsante per annullare",
+  "The broadcast did not start: no connection. Try again.": "La trasmissione non è iniziata: nessuna connessione. Riprova.",
   "Hide slide": "Nascondi diapositiva",
   "Number hidden slides": "Numera le diapositive nascoste",
   "Hidden — skipped while presenting and left out of PDF export": "Nascosta — saltata durante la presentazione ed esclusa dall’esportazione PDF",

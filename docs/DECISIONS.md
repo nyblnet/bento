@@ -23683,3 +23683,26 @@ Owner: bento/form. Unreleased. Stacked on the branching entry above.
   "Other" is being typed), at the end of the row, and
   the shortcuts sheet says when. `aria-keyshortcuts` sits on the options, which are read when focused.
 - **A dropdown has no letter shortcut.** With focus on the list, letters are the browser's own type-to-find.
+
+## 2026-12-24 — kernel: a live show that is cancelled while it starts never starts
+
+`startShow` waited for the relay without a limit, and `endShow` did not cancel it. A presenter who gave up on a relay that
+did not answer had the deck sent to the audience once it did, with nobody presenting.
+
+- **A start waits 45 s at most** (`SHOW_READY_WAIT_MS`), then rejects with `ShowStartError` `no-connection`. A lost connection
+  is tried again after at most 30 s, so a shorter limit could give up without one new attempt; the other 15 s are for that
+  attempt to connect, replay the room and be proven. It can be long because the presenter sees it and can cancel.
+- **"Ready" means the present connection, as far as this copy knows** (`showReady`). `writeReady`, which uploads use, stays true after the first
+  one, so a start made after the connection was lost used to say "live" with nothing sent.
+- **`endShow`, a second start, another transport or another document cancels a start**, at whichever step it is, and it
+  rejects at once (`cancelled`). `showCfg` is set with the first snapshot, not before the wait, so no edit or checkpoint
+  goes out early.
+- **Show frames leave the transport in the order they were asked for, and belong to the show key in force then.** One asked
+  for before the key was replaced or cleared does not leave; a show that was on keeps its key until its `end` is out. `end` does, and only when a `live` went out before it. So a stop
+  can never be followed by its own `live`, nor end the show started after it, and an edit cannot overtake the first
+  snapshot, which would have erased it at the relay.
+- **In slides, other tabs of the deck are told it is shared once the show is live**, not before: a start that fails or is
+  cancelled has to leave them as they were too. This replaces what #1387 did, when that wait had no limit.
+- **No wire change.** The frames of a normal show are the same; slides 1.3.2 was run on both sides.
+
+Guarded by `scripts/test-show-start.ts` and `scripts/test-slides-show-start-browser.mjs`.

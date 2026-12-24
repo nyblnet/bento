@@ -746,6 +746,8 @@ export const ja: Catalog = {
   "Broadcast refused in offline mode": "オフラインモードでは配信できません",
   "Broadcast ended": "配信が終了しました",
   "Broadcast failed": "配信に失敗しました",
+  "Connecting — press the button again to cancel": "接続中… もう一度ボタンを押すとキャンセルします",
+  "The broadcast did not start: no connection. Try again.": "配信を開始できませんでした。接続がありません。もう一度お試しください。",
   "Hide slide": "スライドを非表示",
   "Number hidden slides": "非表示スライドに番号を付ける",
   "Hidden — skipped while presenting and left out of PDF export": "非表示 — 発表中はスキップされ、PDF 書き出しにも含まれません",

@@ -882,6 +882,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Трансляцію відхилено в автономному режимі",
   "Broadcast ended": "Трансляцію завершено",
   "Broadcast failed": "Трансляція не вдалася",
+  "Connecting — press the button again to cancel": "З’єднання… Натисніть кнопку ще раз, щоб скасувати",
+  "The broadcast did not start: no connection. Try again.": "Трансляція не почалася: немає з’єднання. Спробуйте ще раз.",
   "Hide slide": "Сховати слайд",
   "Number hidden slides": "Нумерувати сховані слайди",
   "Hidden — skipped while presenting and left out of PDF export": "Схований — пропускається під час показу й не потрапляє в експорт PDF",

@@ -885,6 +885,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "অফলাইন মোডে সম্প্রচার প্রত্যাখ্যাত",
   "Broadcast ended": "সম্প্রচার শেষ",
   "Broadcast failed": "সম্প্রচার ব্যর্থ",
+  "Connecting — press the button again to cancel": "সংযোগ হচ্ছে… বাতিল করতে বোতামটি আবার চাপুন",
+  "The broadcast did not start: no connection. Try again.": "সম্প্রচার শুরু হয়নি: সংযোগ নেই। আবার চেষ্টা করুন।",
   "Hide slide": "স্লাইড লুকান",
   "Number hidden slides": "লুকানো স্লাইডে নম্বর দিন",
   "Hidden — skipped while presenting and left out of PDF export": "লুকানো — উপস্থাপনায় বাদ যায় এবং PDF রপ্তানিতে থাকে না",

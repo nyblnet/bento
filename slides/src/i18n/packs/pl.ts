@@ -873,6 +873,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Transmisja odrzucona w trybie offline",
   "Broadcast ended": "Transmisja zakończona",
   "Broadcast failed": "Transmisja nie powiodła się",
+  "Connecting — press the button again to cancel": "Łączenie… Naciśnij przycisk ponownie, aby anulować",
+  "The broadcast did not start: no connection. Try again.": "Transmisja się nie rozpoczęła: brak połączenia. Spróbuj ponownie.",
   "Hide slide": "Ukryj slajd",
   "Number hidden slides": "Numeruj ukryte slajdy",
   "Hidden — skipped while presenting and left out of PDF export": "Ukryty — pomijany podczas prezentacji i pomijany w eksporcie PDF",

@@ -878,6 +878,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "پخش در حالت آفلاین رد شد",
   "Broadcast ended": "پخش پایان یافت",
   "Broadcast failed": "پخش ناموفق بود",
+  "Connecting — press the button again to cancel": "در حال اتصال… برای لغو دوباره دکمه را فشار دهید",
+  "The broadcast did not start: no connection. Try again.": "پخش شروع نشد: اتصال برقرار نیست. دوباره تلاش کنید.",
   "Hide slide": "پنهان‌کردن اسلاید",
   "Number hidden slides": "شماره‌گذاری اسلایدهای پنهان",
   "Hidden — skipped while presenting and left out of PDF export": "پنهان — هنگام ارائه رد می‌شود و در خروجی PDF نمی‌آید",

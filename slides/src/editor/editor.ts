@@ -69,6 +69,7 @@ import { mountStatusChips, slideStatusRows, statusCommands, type StatusHost } fr
 import { stripWorkflow } from '../slidestatus'
 import { appConfig } from '../../../kernel/src/app.ts'
 import { disconnectOnline, joinFromDoc, mintCollab, mintInvite, mintRoomKey, neverShared, onlineTransport, rotateKeys, settleShare, shareState, sharingOn, startSharing, stopSharing } from '../sync/online'
+import { ShowStartError } from '../sync/session'
 import { readerCopy, inviteCopy } from '../share'
 import { projectDoc, projectOp, type AudienceTicket } from '../audience'
 import { stripCollabSecrets } from '../envelope'
@@ -3326,32 +3327,49 @@ export class Editor {
     return {
       onShow: (fn) => session.onShow(fn),
       presenter: {
-        start: async () => {
-          // no show, no sharing: refused or failed, the deck is as it was
-          const c = this.store.doc.collab
-          if (c && !(c.v === 2 && c.ownerPriv)) throw new Error('only the deck owner can broadcast')
-          const settle = this.settleAfter()
-          let started = false
-          try {
-            await this.goLive()
-            session.tellTabs() // now, not once it has started: that can wait on the relay
-            const ticket = await this.audienceTicket()
-            if (!ticket) throw new Error('only the deck owner can broadcast')
-            await session.startShow({
-              showKey: ticket.key,
-              projectOp,
-              // the PROJECTED document only — the session builds a fresh
-              // adopt-shaped state itself (a saved state's internals carry
-              // deleted slides' notes and the whole text history)
-              snapshot: () => ({ doc: projectDoc(this.store.doc, ticket).doc }),
-            })
-            started = true
-          } finally { settle(started) }
+        start: () => {
+          const mine = ++this.showStarts, before = this.showOver
+          void session.endShow() // cancels a start still under way
+          // not before that one has put sharing back: it would take ours down
+          const run = before.then(() => this.startBroadcast(session, () => {
+            if (mine !== this.showStarts) throw new ShowStartError('cancelled')
+          }))
+          this.showOver = run.catch(() => {})
+          return run
         },
-        stop: () => session.endShow(),
+        stop: () => { this.showStarts++; return session.endShow() },
         verbs: () => session.show,
       },
     }
+  }
+  /** counts starts and stops: a start that is no longer the latest is cancelled */
+  private showStarts = 0
+  /** the latest start has ended, one way or the other */
+  private showOver: Promise<unknown> = Promise.resolve()
+
+  /** `still` throws once this start is cancelled. */
+  private async startBroadcast(session: import('../sync/session').SyncSession, still: () => void) {
+    still()
+    // no show, no sharing: refused, failed or cancelled, the deck is as it was
+    const c = this.store.doc.collab
+    if (c && !(c.v === 2 && c.ownerPriv)) throw new Error('only the deck owner can broadcast')
+    const settle = this.settleAfter()
+    let started = false
+    try {
+      await this.goLive(); still()
+      const ticket = await this.audienceTicket(); still()
+      if (!ticket) throw new Error('only the deck owner can broadcast')
+      await session.startShow({
+        showKey: ticket.key,
+        projectOp,
+        // the PROJECTED document only — the session builds a fresh
+        // adopt-shaped state itself (a saved state's internals carry
+        // deleted slides' notes and the whole text history)
+        snapshot: () => ({ doc: projectDoc(this.store.doc, ticket).doc }),
+      })
+      still()
+      started = true
+    } finally { settle(started) } // tells this deck's other tabs, once it is live
   }
 
   // --- paste: external objects + cross-deck elements/slides ---------------------

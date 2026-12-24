@@ -746,6 +746,8 @@ export const fr: Catalog = {
   "Broadcast refused in offline mode": "Diffusion refusée en mode hors ligne",
   "Broadcast ended": "Diffusion terminée",
   "Broadcast failed": "Échec de la diffusion",
+  "Connecting — press the button again to cancel": "Connexion… Appuyez de nouveau sur le bouton pour annuler",
+  "The broadcast did not start: no connection. Try again.": "La diffusion n’a pas démarré : pas de connexion. Réessayez.",
   "Hide slide": "Masquer la diapositive",
   "Number hidden slides": "Numéroter les diapositives masquées",
   "Hidden — skipped while presenting and left out of PDF export": "Masquée — ignorée pendant la présentation et absente de l’export PDF",

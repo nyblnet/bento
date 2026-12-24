@@ -875,6 +875,8 @@ export const strings: Catalog = {
   "Broadcast refused in offline mode": "Siaran ditolak dalam mod luar talian",
   "Broadcast ended": "Siaran tamat",
   "Broadcast failed": "Siaran gagal",
+  "Connecting — press the button again to cancel": "Menyambung… Tekan butang sekali lagi untuk membatalkan",
+  "The broadcast did not start: no connection. Try again.": "Siaran tidak bermula: tiada sambungan. Cuba lagi.",
   "Hide slide": "Sembunyikan slaid",
   "Number hidden slides": "Nomborkan slaid tersembunyi",
   "Hidden — skipped while presenting and left out of PDF export": "Tersembunyi — dilangkau semasa persembahan dan tidak dimasukkan dalam eksport PDF",
