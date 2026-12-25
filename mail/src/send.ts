@@ -37,6 +37,7 @@ import { el } from './chrome.ts';
 import { t } from './i18n.ts';
 import type { AppContext } from './ctx.ts';
 import type { SyncEngine, SendRoute, SendReason } from './sync.ts';
+import { offlineEnabled } from './offline.ts';
 import { SendError } from './sync.ts';
 import { mem, textButton, fullDate } from './mail-ui.ts';
 import { isRemoteMessage } from './remote.ts';
@@ -89,12 +90,15 @@ export function onRouteChange(fn: () => void): () => void {
 
 /** The composer's sentence about sending from `addr`. */
 export function routeNote(r: SendRoute, addr: string): string {
+  if (r.ok && offlineEnabled()) return t('Offline mode is on. Send puts the message in Drafts; nothing leaves this computer.');
   if (r.ok) return t('Sends through {account}. After Send you have {n} seconds to undo it.', { account: r.account, n: holdSeconds() });
   const keep = t('Save it as a draft in this file, or download it as a .eml file and send it from another mail program.');
   const account = r.account ?? '';
   switch (r.why) {
     case 'nomatch': return `${t('None of the connected accounts sends from {addr}.', { addr })} ${keep}`;
     case 'checking': return `${t('Checking whether {account} can send from {addr}…', { account, addr })} ${keep}`;
+    case 'offline': return `${offlineEnabled() ? t('Offline mode is on, so {account} cannot be asked whether it sends from {addr}.', { account, addr })
+      : t('{account} is offline, so it cannot be asked whether it sends from {addr}.', { account, addr })} ${keep}`;
     case 'signedout': return `${t('Sign in to {account} again to send from it.', { account })} ${keep}`;
     case 'nosubmit': return `${t('{account} does not allow sending with this token.', { account })} ${keep}`;
     case 'noidentity': return `${t('{account} has no sending address for {addr}.', { account, addr })} ${keep}`;
@@ -106,6 +110,7 @@ function failText(r: SendReason): string {
   switch (r) {
     case 'signedout': return t('Not sent: this device is not signed in to the account. The message is in Drafts.');
     case 'auth': return t('Not sent: the server refused the sign-in. The message is in Drafts.');
+    case 'mode': return t('Not sent: offline mode is on. The message is in Drafts.');
     case 'network': return t('Not sent: the mail server could not be reached. The message is in Drafts.');
     case 'refused': return t('Not sent: the mail server refused the message. It is in Drafts.');
     case 'mailboxes': return t('Not sent: the account has no Drafts or Sent mailbox. The message is in Drafts.');
@@ -154,7 +159,7 @@ function paint(): void {
   bar.hidden = !h;
   document.body.classList.toggle('m-sending', !!h);
   if (!h) { clearInterval(ticker); ticker = 0; return; }
-  if (barLabel) barLabel.textContent = h.o.label ?? (h.o.sendAt === undefined ? t('Sending…') : t('Scheduling…'));
+  if (barLabel) barLabel.textContent = offlineEnabled() ? t('Offline mode is on: going to Drafts…') : h.o.label ?? (h.o.sendAt === undefined ? t('Sending…') : t('Scheduling…'));
   const left = Math.max(0, Math.ceil((h.deadline - Date.now()) / 1000));
   barCount.textContent = held.length > 1 ? t('{n} s · {m} messages', { n: left, m: held.length }) : t('{n} s', { n: left });
   if (!ticker) ticker = window.setInterval(paint, 250);

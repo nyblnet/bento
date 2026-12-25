@@ -45,13 +45,14 @@ import { openCache, CacheError, type AccountCache, type CachedMailbox } from './
 import { Grants, chooseBackend, type GrantBackend } from './grants.ts';
 import { project, type RemoteBox, type RemoteState } from './remote.ts';
 import { uid, type Account } from './model.ts';
-import { netFetch } from '../../kernel/src/net.ts';
+import { netFetch, offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts';
 import type { Store, StoreEvent } from './store.ts';
 import { t } from './i18n.ts';
 
 export type SyncState = 'connected' | 'syncing' | 'offline' | 'signedout' | 'error';
-/** Why a state is 'error' (or 'offline': 'network'). The UI words each. */
-export type SyncReason = '' | 'auth' | 'network' | 'http' | 'protocol' | 'method' | 'endpoint' | 'cache' | 'unexpected';
+/** Why a state is 'error' (or 'offline': 'network', or 'mode' for the person's
+ *  own offline switch). The UI words each. */
+export type SyncReason = '' | 'auth' | 'network' | 'mode' | 'http' | 'protocol' | 'method' | 'endpoint' | 'cache' | 'unexpected';
 export interface AccountStatus { state: SyncState; reason: SyncReason; at: number; messages: number }
 
 /** What a failed connect says: a reason, and for 'endpoint' the host the
@@ -97,13 +98,14 @@ export interface Identity { id: string; name: string; email: string }
 
 /** Whether a From address can be sent from, and through which account.
  *  `none`: no JMAP account at all; `nomatch`: no account sends as it;
- *  `checking`: an account has not said yet who it sends as. */
+ *  `checking`: an account has not said yet who it sends as; `offline`: nor
+ *  can it be asked now. */
 export type SendRoute =
   | { ok: true; accountId: string; identityId: string; account: string; delayMax: number }
-  | { ok: false; why: 'none' | 'nomatch' | 'checking' | 'signedout' | 'nosubmit' | 'noidentity'; account?: string };
+  | { ok: false; why: 'none' | 'nomatch' | 'checking' | 'offline' | 'signedout' | 'nosubmit' | 'noidentity'; account?: string };
 
 /** Why a send did not go. `maybe`: it is not known whether the server took it. */
-export type SendReason = 'signedout' | 'auth' | 'network' | 'refused' | 'mailboxes' | 'maybe' | 'failed'
+export type SendReason = 'signedout' | 'auth' | 'network' | 'mode' | 'refused' | 'mailboxes' | 'maybe' | 'failed'
   /** the server cannot hold it until then (send later) */
   | 'later'
   /** a cancel came too late: the server has already sent it */
@@ -148,9 +150,16 @@ export function sessionUrlOk(s: string): boolean {
   return u.protocol === 'https:' || (u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname));
 }
 
+/** No answer: the network's doing, or the person's own offline switch. */
+const noAnswer = (): 'network' | 'mode' => (offlineEnabled() ? 'mode' : 'network');
+
+/** An error only the person can end, by signing in or allowing a host. Being
+ *  offline does not hide it, and coming back would only meet it again. */
+const needsYou = (rt: Rt): boolean => rt.status.state === 'error' && (rt.status.reason === 'auth' || rt.status.reason === 'endpoint');
+
 function reasonOf(e: unknown): { state: SyncState; reason: SyncReason; host?: string } {
   if (e instanceof JmapError) {
-    if (e.kind === 'network') return { state: 'offline', reason: 'network' };
+    if (e.kind === 'network') return { state: 'offline', reason: noAnswer() };
     if (e.kind === 'protocol' && (e.type === 'endpointHost' || e.type === 'insecureUrl' || e.type === 'redirect' || e.type === 'endpointUrl')) {
       const host = e.type === 'endpointHost' && e.detail && /^[a-z0-9.-]{1,253}$/i.test(e.detail) ? e.detail.toLowerCase() : undefined;
       return host ? { state: 'error', reason: 'endpoint', host } : { state: 'error', reason: 'endpoint' };
@@ -209,7 +218,16 @@ export class SyncEngine {
         for (const rt of this.#rt.values()) if (rt.status.state === 'offline') void this.sync(rt.acct.id);
       });
       addEventListener('offline', () => {
-        for (const rt of this.#rt.values()) if (rt.status.state === 'connected') this.#set(rt, 'offline', 'network');
+        for (const rt of this.#rt.values()) if (rt.status.state === 'connected') this.#set(rt, 'offline', noAnswer());
+      });
+      // Offline mode. On: the kernel cuts what is running, and that sync says
+      // so itself; the others are told here. Off: catch up.
+      onOfflineSwitch((on) => {
+        for (const rt of this.#rt.values()) {
+          if (on) { if (rt.status.state !== 'signedout' && rt.status.state !== 'syncing' && !needsYou(rt)) this.#set(rt, 'offline', 'mode'); }
+          else if (rt.status.state === 'offline' || rt.status.state === 'syncing') void this.sync(rt.acct.id);
+        }
+        this.#emit();      // what can be sent, and what is said of it, changed
       });
     }
   }
@@ -325,13 +343,16 @@ export class SyncEngine {
       ?? list.find((rt) => (rt.acct.address ?? '').toLowerCase() === a);
     if (!mine) {
       const pending = list.find((rt) => rt.ids === null && (rt.status.state === 'syncing' || rt.running));
-      return pending ? { ok: false, why: 'checking', account: pending.acct.name } : { ok: false, why: 'nomatch' };
+      if (pending) return { ok: false, why: 'checking', account: pending.acct.name };
+      const away = list.find((rt) => rt.ids === null && rt.status.state === 'offline');
+      return away ? { ok: false, why: 'offline', account: away.acct.name } : { ok: false, why: 'nomatch' };
     }
     const account = mine.acct.name;
     const s = mine.status;
     if (s.state === 'signedout' || (s.state === 'error' && s.reason === 'auth')) return { ok: false, why: 'signedout', account };
     if (mine.ids === null) {
       if (s.state === 'syncing' || mine.running) return { ok: false, why: 'checking', account };
+      if (s.state === 'offline') return { ok: false, why: 'offline', account };
       return { ok: false, why: mine.canSubmit || s.state !== 'connected' ? 'noidentity' : 'nosubmit', account };
     }
     if (!mine.canSubmit) return { ok: false, why: 'nosubmit', account };
@@ -357,7 +378,7 @@ export class SyncEngine {
         if (e.type === 'maybeSent') throw new SendError('maybe');
         if (e.type === 'delayedSendUnsupported' || e.type === 'delayedSendTooFar') throw new SendError('later');
         if (e.kind === 'auth') throw new SendError('auth');
-        if (e.kind === 'network') throw new SendError('network');
+        if (e.kind === 'network') throw new SendError(noAnswer());
         if (e.kind === 'method') throw new SendError('refused');
       }
       throw new SendError('failed');
@@ -402,8 +423,10 @@ export class SyncEngine {
    */
   async cancelScheduled(accountId: string, submissionId: string): Promise<void> {
     const { rt, client } = await this.#client(accountId);
+    let asked = false;
     try {
       const { draftsId, sentId } = await this.#roles(rt, client);
+      asked = true;
       await client.cancelScheduled({ submissionId, draftsId, sentId });
     } catch (e) {
       if (e instanceof SendError) throw e;
@@ -414,10 +437,16 @@ export class SyncEngine {
           throw new SendError('gone');
         }
         if (e.kind === 'auth') throw new SendError('auth');
-        if (e.kind === 'network') throw new SendError('network');
         if (e.kind === 'method') throw new SendError('refused');
+        if (e.kind === 'network' && !asked) throw new SendError(noAnswer());
       }
-      throw new SendError('failed');
+      if (!asked) throw new SendError('failed');
+      // Asked, and no answer that says no: the server may have done it. What
+      // it holds is not known either, until it is asked again.
+      rt.scheduled = null;
+      this.#emit();
+      void this.sync(accountId);
+      throw new SendError('maybe');
     }
     if (rt.scheduled) { rt.scheduled = rt.scheduled.filter((s) => s.id !== submissionId); this.#emit(); }
     void this.sync(accountId);
@@ -438,7 +467,7 @@ export class SyncEngine {
       return { rt, client: new JmapClient(session, jo) };
     } catch (e) {
       if (e instanceof JmapError && e.kind === 'auth') throw new SendError('auth');
-      if (e instanceof JmapError && e.kind === 'network') throw new SendError('network');
+      if (e instanceof JmapError && e.kind === 'network') throw new SendError(noAnswer());
       throw new SendError('failed');
     }
   }
@@ -557,6 +586,7 @@ export class SyncEngine {
     try { grant = await this.#grants.get(id); } catch { grant = null; }
     if (!live()) return;
     if (!grant || !rt.acct.session) { this.#set(rt, 'signedout'); return; }
+    if (offlineEnabled()) { if (!needsYou(rt)) this.#set(rt, 'offline', 'mode'); return; }
     this.#set(rt, 'syncing');
     try {
       const o: JmapOptions = { sessionUrl: rt.acct.session, token: grant.token, fetch: this.#fetch, allowHosts: allowedHosts(this.#store.doc.docId, id) };
@@ -642,7 +672,8 @@ export class SyncEngine {
       await this.#askScheduled(rt, client);
       if (!live()) return;
       this.#project();
-      this.#set(rt, 'connected');
+      // the switch may go on after the last answer, with nothing left to cut
+      if (offlineEnabled()) this.#set(rt, 'offline', 'mode'); else this.#set(rt, 'connected');
     } catch (e) {
       if (!live()) return;
       this.#project();
