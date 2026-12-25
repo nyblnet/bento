@@ -39,8 +39,8 @@ block-beta
   chrome["hdr"]:3
   notice["NOTICE"]:4
   doc["#bento-doc — THE DOCUMENT (0 → n MB)"]:14
-  js["runtime JS — app + Reveal + Moveable/Selecto + charts-lite (~560 KB)"]:26
-  css["CSS (62 KB)"]:6
+  js["runtime JS — app + Reveal + Moveable/Selecto + charts-lite (~2 MB)"]:26
+  css["CSS (153 KB)"]:6
   splash["splash"]:3
 
   style chrome fill:#37485e,stroke:#22303f,color:#c8d4e2
@@ -72,8 +72,8 @@ else is the fixed *shell*. Skeleton of the actual markup
   </script>
 
   <!-- ═══ THE RUNTIME ═══ viewer + presenter + editor, one inlined bundle -->
-  <script type="module">/* ≈560 KB minified JS */</script>
-  <style>/* ≈62 KB minified CSS — editor chrome, present overlay, print rules */</style>
+  <script type="module">/* ≈2 MB minified JS */</script>
+  <style>/* ≈153 KB minified CSS — editor chrome, present overlay, print rules */</style>
   <style>/* splash CSS — paints before the bundle parses */</style>
 </head>
 <body>
@@ -92,13 +92,12 @@ runtime (the shipped shell is DEFLATE-compressed, see the v0.7.0 note above; the
 | 1 | Head chrome | 0.7 KB | doctype, metas, favicon, title |
 | 2 | NOTICE comment | 2 KB | bundled-library license notices |
 | 3 | **`#bento-doc` data block** | **0 → *n* MB** | **the document** — JSON, `<` escaped; assets are data URIs, so image-heavy decks dominate the file — written LAST, on their own line (`docText`), so a reader can stop before them |
-| 4 | Runtime JS | ~560 KB | app (~120 KB) + Reveal.js + Moveable/Selecto family + charts-lite (in-house SVG charts, replaced ECharts in v0.7.0) |
-| 5 | Runtime CSS | 62 KB | editor + present + print styles |
+| 4 | Runtime JS | ~2 MB | app + Reveal.js + Moveable/Selecto family + charts-lite (in-house SVG charts, replaced ECharts in v0.7.0) |
+| 5 | Runtime CSS | 153 KB | editor + present + print styles |
 | 6 | Splash CSS + body mounts | 2 KB | splash `<style>`/`<div>`, `#app` mount |
 
-Once DEFLATE-compressed for shipping, the whole shell is well under 600 KB on
-disk before any document content (≈558 KB in the current build; it grows slowly
-as features land — the v0.7.0 note records the compression milestone).
+Once compressed for shipping, the whole shell is about 810 KB on disk before any
+document content (1.4.0; it grows slowly as features land — the v0.7.0 note records the compression milestone).
 
 Two hard rules keep the file well-formed:
 

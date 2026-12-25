@@ -121,6 +121,7 @@ footer a{color:var(--dim)}
     <a href="#present">Presenting</a>
     <a href="#collab">Live collaboration</a>
     <a href="#save">Saving &amp; history</a>
+    <a href="#tidy">Find, sort &amp; check</a>
     <a href="#ai">Build with AI</a>
     <a href="#keys">Keyboard shortcuts</a>
   </nav>
@@ -148,8 +149,18 @@ footer a{color:var(--dim)}
         <div class="card"><span class="g">▶</span><h3>Media</h3><p>Video and audio. Short clips embed; for big ones, paste a hosted URL to keep the file small. <a href="#media">More below.</a></p></div>
         <div class="card"><span class="g">▤</span><h3>Table</h3><p>A real table — edit cells inline, <kbd>Tab</kbd> between them. Style presets, and a one-click bridge to turn it into a chart.</p></div>
         <div class="card"><span class="g">▥</span><h3>Chart</h3><p>Bar, line, pie, scatter — drawn by Bento's own engine. Edit it visually or link it live to a table. <a href="#data">More below.</a></p></div>
+        <div class="card"><span class="g">⎇</span><h3>Diagram</h3><p>Process, cycle, timeline, pyramid, matrix, comparison, funnel, org chart or Venn, in your deck's colours. It's made of ordinary shapes and text, so edit it like anything else.</p></div>
+        <div class="card"><span class="g">☺</span><h3>Icon</h3><p>About 290 line icons, built into the file. Search by name or by meaning: "launch" finds the rocket.</p></div>
       </div>
       <p>The left panel holds your slides; the right panel shows the properties of whatever you've selected — position, colour, typography, effects. Press <kbd>[</kbd> or <kbd>]</kbd> to collapse either panel.</p>
+      <h3>Don't start from a blank slide</h3>
+      <p>Click the bento/slides mark for the <b>File</b> menu:</p>
+      <ul>
+        <li><b>New from template…</b> — six complete decks to fill in: pitch, status update, lesson, launch, research talk and retrospective.</li>
+        <li><b>Slides from outline…</b> — paste notes or Markdown: <code>#</code> makes the title slide, <code>##</code> a slide, <code>- </code> a bullet. Code, tables and formulas come along.</li>
+        <li><b>Themes…</b> — twelve looks for the whole deck. Point at one to see it on your slide, click to apply it; colours you picked yourself stay.</li>
+      </ul>
+      <p>To rearrange one slide, choose <b>Apply layout…</b> in the Slide panel: it suggests layouts that fit what is already there.</p>
     </section>
 
     <section class="doc" id="morph">
@@ -246,8 +257,17 @@ footer a{color:var(--dim)}
       </ul>
     </section>
 
+    <section class="doc" id="tidy">
+      <h2><span class="ix">11</span>Find, sort &amp; check</h2>
+      <ul>
+        <li><b>Find and replace</b> (<kbd>⌘F</kbd>, <kbd>⌥⌘F</kbd>) searches the whole deck: text, tables, charts, notes and comments. One <kbd>⌘Z</kbd> takes back a Replace all.</li>
+        <li><b>Slide sorter</b> (<kbd>G</kbd>) shows every slide as a grid. Select several, then drag, duplicate, hide or delete them together. <b>Add section</b> groups slides under a name.</li>
+        <li><b>File ▸ Check accessibility</b> lists what a screen reader or the back row would miss, such as pictures without alt text or faint text. Most rows have a one-click fix.</li>
+      </ul>
+    </section>
+
     <section class="doc" id="ai">
-      <h2><span class="ix">11</span>Build with AI</h2>
+      <h2><span class="ix">12</span>Build with AI</h2>
       <p>Because the document is plain JSON inside the file, any AI can author or edit a deck. Drop the <code>.bento.html</code> into a chat or project (Cowork, Codex, Gemini, a ChatGPT project) and ask, or point a coding agent at it on disk.</p>
       <p>The recipe an assistant should read first is <a href="/agents.md">bento.page/agents.md</a> — it maps your material to the right feature so you get a real deck, not a wall of text.</p>
 
@@ -265,7 +285,7 @@ curl -fsSL https://bento.page/skills/bento-slides/SKILL.md \
     </section>
 
     <section class="doc" id="keys">
-      <h2><span class="ix">12</span>Keyboard shortcuts</h2>
+      <h2><span class="ix">13</span>Keyboard shortcuts</h2>
       <table class="keys">
         <tr><td><kbd>⌘S</kbd></td><td>Save</td></tr>
         <tr><td><kbd>⌘Z</kbd> · <kbd>⌘⇧Z</kbd></td><td>Undo · redo</td></tr>
@@ -279,6 +299,8 @@ curl -fsSL https://bento.page/skills/bento-slides/SKILL.md \
         <tr><td><kbd>⇧A</kbd></td><td>Wrap the selection in an auto-layout frame</td></tr>
         <tr><td><kbd>⌥⌘K</kbd></td><td>Create component</td></tr>
         <tr><td><kbd>⌥⇧U</kbd> · <kbd>S</kbd> · <kbd>I</kbd> · <kbd>E</kbd></td><td>Union · subtract · intersect · exclude</td></tr>
+        <tr><td><kbd>⌘F</kbd> · <kbd>⌥⌘F</kbd></td><td>Find · replace across the deck</td></tr>
+        <tr><td><kbd>G</kbd></td><td>Slide sorter</td></tr>
         <tr><td><kbd>[</kbd> · <kbd>]</kbd></td><td>Collapse the left · right panel</td></tr>
         <tr><td><kbd>?</kbd></td><td>Shortcuts &amp; tips</td></tr>
         <tr><td><kbd>F5</kbd></td><td>Present</td></tr>
