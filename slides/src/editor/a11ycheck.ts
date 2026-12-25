@@ -62,7 +62,7 @@ const textFor = (store: Store) => (html: string, slide: Slide) => resolveFields(
 function glyphMeter(store: Store) {
   const cache = new Map<string, Area[] | null>()
   const keyOf = (el: TextElement, slide: Slide) =>
-    JSON.stringify([textFor(store)(el.html, slide), el.w, el.h, el.fontSize, el.fontFamily, el.fontWeight, el.lineHeight, el.letterSpacing, el.align, el.valign, el.placeholder, el.textStroke, store.doc.theme.fontFamily])
+    JSON.stringify([textFor(store)(el.html, slide), el.w, el.h, el.fontSize, el.fontFamily, el.fontWeight, el.lineHeight, el.letterSpacing, el.align, el.valign, el.placeholder, el.textStroke, el.boxPadding, el.boxStrokeWidth, el.boxStroke, store.doc.theme.fontFamily])
   const prime = () => {
     // bounded, but never below what this deck needs: a cap under the deck's own size would re-measure everything on every refresh
     let texts = 0

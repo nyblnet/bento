@@ -461,6 +461,7 @@ export const TOKEN_KEYS: ReadonlySet<string> = new Set([
   'fill', 'fillGradient', 'fills', 'stroke', 'strokeWidth', 'strokeGradient', 'strokes', 'strokeDashes',
   'radius', 'radii', 'opacity', 'color', 'colorGradient', 'textStroke', 'fontSize', 'fontFamily', 'fontWeight',
   'letterSpacing', 'lineHeight', 'shadow', 'blur', 'backdropFilter', 'layout', 'w', 'h', 'style',
+  'boxFill', 'boxStroke', 'boxStrokeWidth', 'boxRadius', 'boxPadding',
 ])
 /** …and on a slide, its background. */
 export const SLIDE_TOKEN_KEYS: ReadonlySet<string> = new Set(['background'])
@@ -534,6 +535,8 @@ export const ELEMENT_CHECKS: Record<string, Check> = {
   textStroke: shape(['width', 'color', 'fill'], {
     width: num(0, 1e3), color: color(), fill: color(),
   }, ['width', 'color']),
+  boxFill: color(), boxStroke: color(),
+  boxStrokeWidth: num(0, 1000), boxRadius: num(0, 1e5), boxPadding: num(0, 1000),
   // shape
   shape: oneOf('rect', 'ellipse', 'triangle', 'arrow', 'line', 'path'),
   heads: num(2, 2),
@@ -691,7 +694,7 @@ export const SLIDE_CHECKS: Record<string, Check> = {
   // the shorthand's length — wide enough for a multi-stop linear-gradient(),
   // still no url() reaching for the network from a pasted slide
   background: color(LIMITS.scalar), notes: str(LIMITS.html),
-  hidden: bool, unnumbered: bool, section: str(LIMITS.prose),
+  hidden: bool, unnumbered: bool, section: str(LIMITS.prose), autoAdvance: num(0, 3600),
   transition: oneOf('none', 'fade', 'slide', 'zoom', 'morph'),
   hover: shape(['type', 'dim', 'default'], {
     type: oneOf('focus-group', 'reveal'), dim: num(0, 1), default: cssValue(),

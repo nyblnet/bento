@@ -58,6 +58,7 @@ import { packageProblems } from './verify.ts'
 import { writeCode, type CodeElIn } from './code.ts'
 import { writeEmbed, type EmbedElIn } from './embed.ts'
 import type { OutChart, OutTable } from '../types.ts'
+import { withDefaults } from './defaults.ts'
 
 // --- input --------------------------------------------------------------------
 // Structural mirror of the REAL bento/slides document (slides/src/model.ts is
@@ -454,7 +455,7 @@ export async function exportPptx(doc: ExportDoc, opts: ExportOpts = {}): Promise
     }
 
     for (const raw of slide.elements) {
-      const el = visiblePaint(raw)
+      const el = visiblePaint(withDefaults(raw, doc))
       const first = children.length
       if (hasStaticFx(el)) {
         // once per slide via the Report's (code, where) folding — #88's rule

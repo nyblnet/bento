@@ -81,7 +81,7 @@ export interface ElementBase {
      * `scale` is the far end of the zoom (e.g. 1.06), `duration` in seconds.
      */
     ken?: { dir?: 'drift' | 'out' | 'in'; scale?: number; duration?: number }
-    /** code only: the text types in a character at a time when it appears (present) */
+    /** code and text: the text types in a character at a time when it appears (present) */
     typeWriter?: boolean
     /** continuous looping animation */
     loop?:
@@ -308,6 +308,16 @@ export interface TextElement extends ElementBase {
    *  interior transparent (the classic hollow section-break word); default keeps
    *  the solid `color` fill and just adds an outline. */
   textStroke?: { width: number; color: string; fill?: string }
+  /** CSS colour for the text box's background fill; absent = transparent/none. */
+  boxFill?: string
+  /** CSS colour for the text box's border; absent = transparent/none. */
+  boxStroke?: string
+  /** Border width in px (0/absent = no border). */
+  boxStrokeWidth?: number
+  /** Corner radius in px (0/absent = square corners). */
+  boxRadius?: number
+  /** Inner padding in px (0/absent = no padding). */
+  boxPadding?: number
   /**
    * Layout placeholder prompt ("Click to add title"). While the element's
    * html is empty: the editor shows this dimmed; present and print hide the
@@ -757,6 +767,14 @@ export interface Slide {
    */
   section?: string
   /**
+   * Auto-advance timing for this slide, in seconds (discussion #822).
+   * Absent = inherit `doc.present.autoAdvance` (0 for states and hidden slides).
+   * 0 = stay manual / hold on this slide even when deck-wide auto-advance is set.
+   * > 0 = automatically advance to the next reveal step or linear slide after
+   * this many seconds (clamped to 0–3600 on read). Older shells ignore it.
+   */
+  autoAdvance?: number
+  /**
    * present-mode hover behaviour:
    * - focus-group: dim every element outside the hovered element's group
    * - reveal: show the showOnHover set matching the hovered group
@@ -916,10 +934,23 @@ export interface BentoDoc {
      */
     morphSeconds?: number
     /**
-     * Typewriter pace, in seconds per character. Absent = 0.08; clamped to
-     * 0.01–1 on read, and a whole run never takes longer than 6 seconds.
+     * Typewriter pace, in seconds per character. Absent = 0.08; clamped on
+     * read (texttypewriter.ts TYPE_WRITER_DURATION_MIN to 1), and a whole run never takes longer than 6 seconds.
      */
     typeWriterSeconds?: number
+    /**
+     * Deck-wide auto-advance interval, in seconds (discussion #822).
+     * Absent or 0 = manual advance. > 0 = automatically advance reveal steps
+     * and linear slides after this many seconds (clamped to 0–3600 on read);
+     * individual slides can override with `slide.autoAdvance` (including 0 to
+     * hold manually). Older shells ignore it.
+     */
+    autoAdvance?: number
+    /**
+     * Wrap back to the first linear slide after the last one when
+     * auto-advancing (discussion #822). Absent/false = stop at the end.
+     */
+    loop?: boolean
   }
   /** shared assets (raw SVG markup or data URIs), referenced by key */
   assets?: Record<string, string>

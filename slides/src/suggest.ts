@@ -489,6 +489,11 @@ class Planner {
     const rr = roundRect(r)
     const el = this.byId.get(it.ids[0])
     if (el?.type === 'text' && isRtl(el.html)) align = align === 'left' ? 'right' : align === 'right' ? 'left' : align
+    // white text belongs on the photo, not on a background of the text's own
+    if (extra?.color && el?.type === 'text' && el.boxFill && el.boxFill !== 'transparent' && el.boxFill !== 'none') {
+      const { color: _color, shadow: _shadow, ...rest } = extra
+      extra = rest
+    }
     this.set(it.ids[0], { ...rr, fontSize, align, valign, ...(extra ?? {}) } as Partial<SlideElement>)
     this.placed.push({ r: rr })
   }
