@@ -23621,6 +23621,64 @@ writes Word files itself (#1388), so it imports `docx-write` (one Word writer, s
 writer could not hold) and `xml` (the reader that refuses a DOCTYPE). `scripts/test-convert/boundary.ts` lists the three
 imports with their reasons; any other one, or a listed one that is gone, fails.
 
+## 2026-12-25 — bento/mail: what an action acts on, and what an Undo takes back (unreleased)
+
+- **An action never touches a conversation the person cannot see as chosen.**
+  One function decides (`targets()`, mailview.ts), in this order: the row a menu
+  or a swipe is on; the open conversation, alone; all the picked ones; the one
+  under the cursor. Picking puts an open conversation away, so the last thing
+  done is what counts. #1140 let picks win over the open conversation, and `e`
+  archived another one than the one being read.
+- **Picks belong to the list they were made in.** Another folder, label, split
+  or search ends them, compared by what the list shows, not at each way there.
+  New mail in the list is not picked. The bar's buttons act on the picks also
+  while a conversation is open, since they stand beside the count.
+- **What works on one conversation only** (reply, note, rename, merge, mute)
+  says so while several are picked. It never falls back to the cursor's row.
+- **⌘K is Ctrl+K only off Apple keyboards.** There Ctrl with a letter edits
+  text, in every field, the message body included. The palette needs each typed
+  word to begin a word of a command (or to be in one, from three letters):
+  slides' scattered letters would make a search word run a command on Enter.
+- **The toast's Undo is tied to a step (`store.undoStep`), not to `rev`.** Time
+  passing (`settle`) and a sync (`project`) are not steps and leave it valid.
+- **What the server last said of a message is kept on the message** (`srv`,
+  remote.ts), not in a table beside the document. An undo restores an older copy
+  of every message, and only a record of the same age tells the server's moves
+  since then from the person's. Like the message, it never reaches a file.
+- **An undo is brought in step with the server before anyone sees it**
+  (`store.onRestore`, set by sync.ts). Done after the redraw, as it was, the
+  mail that came since was gone for a moment: it closed when open, and was no
+  longer picked.
+- **A dialog that closes hands focus back, and that chooses nothing**
+  (`focusReturning`, mail-ui.ts). Focus on a row otherwise puts the cursor there,
+  and a command run from the palette would act on it.
+
+## 2026-12-25 — bento/talk: the bar as slides has it, and the messages from the keyboard (#1138 and #1151 together)
+
+- **Where a command lives** follows slides (2026-10-30): the wordmark is the File menu (export, import, JSON, About), Save ▾ holds
+  the ways to save and the password, Share holds going live and the copies for others, and the corner is the app's (shortcuts,
+  help, Preferences: appearance, language, notifications). About keeps *Show messages in the file preview*: that is the file's own
+  setting, and Preferences are the reader's.
+- **Share is on every copy**, also one that cannot write: a reading copy can be saved from it.
+- **A menu row that opens something puts the focus on the menu's button first.** The kernel's dialog gives the focus back to what
+  had it, and the row is gone from the screen by then. For any app that opens a dialog from a menu.
+- **A shortcut that opens a dialog goes in `commands.ts`,** whose dispatcher does nothing while a dialog is up. The shortcut sheet
+  reads its keys from there.
+- **The list's one tab stop is kept by the message's id** (`rove`, `src/focuskeep.ts`), since a row is a new node after every change.
+
+Guarded by `scripts/test-talk-keyboard-browser.mjs` and `scripts/test-talk-browser.mjs`.
+
+## 2026-12-25 — bento/spaces: every menu row is one line (reverses what was left of D2)
+
+D2 (2026-09-25) kept a visible second line where a row has a consequence, and was taken back for Save and for Share the day
+after. This takes it back for the rest: the page's ⋯ menu, a view's menus, the design picker and the `/` menu (#1137).
+
+- **The sentence is the tooltip and the accessible description**, as in Save and Share. Under a finger there is no hover, so
+  on a phone it is there for a screen reader only: what "Archive" or a page width does is no longer said on screen.
+- **A value is not a sentence.** The design a page wears, a sort direction, a field's type stay drawn, at the row's end.
+- **A row's name is its name.** A value, a Markdown trigger and the sentence are its description, each heard once
+  (`scripts/test-spaces-a11y-browser.mjs` reads them from Chromium's accessibility tree).
+
 ## 2026-12-25 — bento/type: Clear history, as bento/spaces has it
 
 In the version-history drawer, in spaces' words: what the versions hold, a confirm in flow, then every version "In the file" is

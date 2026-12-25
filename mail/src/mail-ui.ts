@@ -118,6 +118,11 @@ export function textButton(label: string, onClick: (e: MouseEvent) => void, cls 
 /** Open overlays, innermost last. Esc closes the last one. */
 const overlays: Array<() => void> = [];
 
+/** True while a closed dialog hands focus back: that is no choice of the
+ *  person's, so what gets it must not take it for one (the list's cursor). */
+let returning = false;
+export const focusReturning = (): boolean => returning;
+
 export const overlayOpen = (): boolean => overlays.length > 0;
 
 /** Close the innermost dialog or menu. False when there is none. */
@@ -164,7 +169,8 @@ export function openDialog(opts: {
     if (i >= 0) overlays.splice(i, 1);
     back.remove();
     opts.onClose?.();
-    try { before?.focus?.(); } catch { /* gone */ }
+    returning = true;
+    try { before?.focus?.(); } catch { /* gone */ } finally { returning = false; }
     // What had it may have been drawn anew meanwhile. Under another dialog the
     // focus must not fall through to the page behind.
     const under = Array.from(document.querySelectorAll<HTMLElement>('.mv-overlay')).at(-1);

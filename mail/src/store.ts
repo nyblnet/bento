@@ -24,7 +24,7 @@ import { FROM_LIVE } from '../../kernel/src/docfields.ts';
 export type StoreEvent = 'commit' | 'undo' | 'redo' | 'replace' | 'saved' | 'remote';
 export type Listener = (doc: MailDoc, why: StoreEvent) => void;
 
-interface Snap { doc: MailDoc; label: string }
+interface Snap { doc: MailDoc; label: string; step: number }
 
 const LIMIT = 100;
 
@@ -73,6 +73,13 @@ export class Store {
   #listeners = new Set<Listener>();
   #dirty = false;
   #rev = 0;
+  #steps = 0;
+  #also: ((doc: MailDoc) => void) | null = null;
+  /** Brings a restored snapshot in step with what is not the person's doing
+   *  and came since (a server's mail, sync.ts), before anyone sees it: else
+   *  an undo would show, for a moment, a mailbox without the newest mail, and
+   *  close what is open in it. */
+  onRestore: ((doc: MailDoc) => void) | null = null;
 
   constructor(doc: MailDoc) { this.#doc = doc; }
 
@@ -88,12 +95,18 @@ export class Store {
   get undoLabel(): string { return this.#undo.at(-1)?.label ?? ''; }
   get redoLabel(): string { return this.#redo.at(-1)?.label ?? ''; }
 
+  /** Which change the next undo takes back: a number no other step has, 0 for
+   *  none. An Undo offered for one change (the toast, views.ts) holds while
+   *  this is still that change: time passing (`settle`) and a sync (`project`)
+   *  are no steps, so neither takes the offer away. */
+  get undoStep(): number { return this.#undo.at(-1)?.step ?? 0; }
+
   /** Subscribe; returns the unsubscribe. */
   on(fn: Listener): () => void { this.#listeners.add(fn); return () => this.#listeners.delete(fn); }
   #emit(why: StoreEvent) { if (why !== 'saved' && why !== 'remote') this.#rev++; for (const fn of this.#listeners) fn(this.#doc, why); }
 
   #push(label: string) {
-    this.#undo.push({ doc: clone(this.#doc), label });
+    this.#undo.push({ doc: clone(this.#doc), label, step: ++this.#steps });
     if (this.#undo.length > LIMIT) this.#undo.shift();
     this.#redo.length = 0;
   }
@@ -105,14 +118,23 @@ export class Store {
    */
   commit(mutator: (doc: MailDoc) => void, label = ''): void {
     const before = clone(this.#doc);
-    try { mutator(this.#doc); }
+    const also = this.#also;
+    this.#also = null;
+    try { mutator(this.#doc); also?.(this.#doc); }
     catch (e) { this.#doc = before; throw e; }
-    this.#undo.push({ doc: before, label });
+    this.#undo.push({ doc: before, label, step: ++this.#steps });
     if (this.#undo.length > LIMIT) this.#undo.shift();
     this.#redo.length = 0;
     this.#doc.modified = new Date().toISOString();
     this.#dirty = true;
     this.#emit('commit');
+  }
+
+  /** `fn` goes into the commit that follows at once, so one undo takes both
+   *  back. If none does, it is settled, as time passing is. */
+  alsoNext(fn: (doc: MailDoc) => void): void {
+    this.#also = fn;
+    queueMicrotask(() => { if (this.#also === fn) { this.#also = null; this.settle(fn); } });
   }
 
   /**
@@ -154,8 +176,9 @@ export class Store {
   undo(): boolean {
     const s = this.#undo.pop();
     if (!s) return false;
-    this.#redo.push({ doc: clone(this.#doc), label: s.label });
+    this.#redo.push({ doc: clone(this.#doc), label: s.label, step: 0 });
     this.#doc = keepLive(s.doc, this.#doc);
+    this.onRestore?.(this.#doc);
     this.#dirty = true;
     this.#emit('undo');
     return true;
@@ -172,8 +195,9 @@ export class Store {
   redo(): boolean {
     const s = this.#redo.pop();
     if (!s) return false;
-    this.#undo.push({ doc: clone(this.#doc), label: s.label });
+    this.#undo.push({ doc: clone(this.#doc), label: s.label, step: ++this.#steps });
     this.#doc = keepLive(s.doc, this.#doc);
+    this.onRestore?.(this.#doc);
     this.#dirty = true;
     this.#emit('redo');
     return true;
