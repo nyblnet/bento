@@ -23656,8 +23656,8 @@ and taken for delivered. Two people could work on in different texts, without a 
   snapshot after every 200 edits goes the same way when something waits. Under the last number minus one, which was considered, two
   copies that store at once could have the same number. Not storing while something waits was tried first: one edit of somebody who
   never came back then kept everybody's from being stored.
-  - Not without end. At most 1,000,000 characters, about one frame, each time; and nothing that is more than 50,000 edits old by the
-    room's clock: that is weeks of work by several people, in which nobody had what it waits for. An edit left out is lost as before, but
+  - Not without end. At most 1,000,000 characters, about one frame, each time; and nothing that is more than 500,000 edits old by the
+    room's clock: typing makes about one in a tenth of a second, so that is weeks of a team's work, and nobody had what it waits for. An edit left out is lost as before, but
     the copies say that they lack it.
   - Such an edit can contain a word that was deleted since (the text it started from). It stays in the room, encrypted, for as long as the
     edit waits, where main dropped it at the next snapshot; it is in no file.

@@ -114,8 +114,8 @@ for (const app of ['slides', 'type']) {
     const huge = open('g5'), of = (n: number) => Array.from({ length: n }, (_, i) => ({ a: 'w', s: i + 1, l: 5, op: 'set', sl: 's', el: 's\u001fbig', k: `p${i}`, v: 'x'.repeat(20000) }))
     huge.st.apply(huge.doc, of(60)); const sent = huge.st.waiting?.() ?? [], lack = huge.st.toJSON().lack
     ok(sent.length > 45 && sent.length < 51 && lack?.w?.length === 60, `a megabyte at most is sent again (${sent.length} of 60), and the state names all that it lacks (${lack?.w?.length})`)
-    huge.st.apply(huge.doc, [{ a: 'y', s: 1, l: 60_000, op: 'set', k: 'title', v: 'much later' }])
-    ok(!huge.st.waiting?.().length && huge.st.toJSON().lack?.w?.length === 60, 'nor what had no place in fifty thousand edits, though it is still named')
+    huge.st.apply(huge.doc, [{ a: 'y', s: 1, l: 600_000, op: 'set', k: 'title', v: 'much later' }])
+    ok(!huge.st.waiting?.().length && huge.st.toJSON().lack?.w?.length === 60, 'nor what had no place in half a million edits, though it is still named')
     const one = open('g6'); one.st.apply(one.doc, [{ ...of(1)[0], v: 'x'.repeat(1_100_000) }]); ok(one.st.waiting?.().length === 1, 'a single large one is')
   }
   {
@@ -143,7 +143,8 @@ for (const app of ['slides', 'type']) {
     ok(!apart && waited > 100, `300 random lives, merged in four orders and more than once: the same document, and nothing waits at the end (${apart} differ, ${waited} had something waiting)`)
   }
   const junk = open('j'); for (const lack of [7, [], null, { a2: 7 }, { a2: [null, 'x', -1, 1.5] }, { nobody: [1] }, JSON.parse('{"__proto__":[1],"constructor":[1]}')]) { SyncState.fromJSON('k', { ...copy(waits), lack }); junk.st.mergeSnapshot(junk.doc, base(), { ...copy(waits), lack }); junk.st.missingFor(typed, {}, lack) }
-  ok(texts(junk) === 'old', 'and junk there does no harm')
+  let sent = 0; try { sent = junk.st.missingFor([...typed, { a: 'constructor', s: 1, l: 1, op: 'del', kind: 'element', id: 's\u001fq' }], {}, { a2: [1] }).length } catch { /* it throws */ }
+  ok(texts(junk) === 'old' && sent >= typed.length, 'and junk there does no harm, nor an author whose name every object knows')
 }
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

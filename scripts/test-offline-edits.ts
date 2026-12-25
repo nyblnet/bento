@@ -371,6 +371,14 @@ const big: typeof rows = [
     ok(await placed(c, 'ann: 1 A | ben: B | box TYPED'), `also when two store at the same time (“${read(c)}”)`); c.leave()
   },
   async () => {
+    // five are there. One of them stores: only that one sends the waiting edit again
+    const { doc, ann, ben } = await files(), { ops } = await placeless(ann), cs = Array.from({ length: 5 }, (_, i) => new Client(i ? ben : ann).join()); await settle(3000)
+    const z = new Client(ann).join(); await settle(400); tell(z, ops); await settle(500); z.leave(); await settle(500)
+    const who = new Set<number>(); cs.forEach((c, i) => { const { write } = c.tr as any; (c.tr as any).write = function (o: any) { if (o.ops?.some((x: any) => x.a === ops[0].a)) who.add(i); return write.call(this, o) } })
+    write(cs[2], 1, ' B'); await settle(500); const was = (await held(doc).get('snap')).q; (cs[2].tr as any).maybeSnapshot(200); await settle(5000)
+    ok((await held(doc).get('snap')).q > was && [...who].join() === '2', `only the copy that stores sends what waits again, not everybody who is there (${[...who].join() || 'nobody'} of 5)`); for (const c of cs) c.leave()
+  },
+  async () => {
     // the snapshot after every 200 edits
     const { doc, ann } = await files(), { box, ops } = await placeless(ann), a = new Client(ann).join(); await settle(500); tell(a, ops); a.session.applyRemote(ops); await settle(400)
     const was = (await held(doc).get('snap')).q; (a.tr as any).maybeSnapshot(200); await settle(1500); const now = (await held(doc).get('snap')).q; a.leave(); await settle(200)

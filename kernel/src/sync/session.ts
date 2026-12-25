@@ -568,18 +568,16 @@ export class SyncSession {
    * state, and a snapshot is how they travel.
    */
   private lacks(vv: Record<string, number>, lack?: Lack): boolean {
-    const mine = lackSets(this.state.lack()), theirs = lackSets(lack), inLog = new Set<string>()
+    const mine = lackSets(this.state.lack()), theirs = lackSets(lack), inLog = new Map<string, Set<number>>()
     const has = (a: string, s: number) => s <= (vv[a] ?? 0) && !theirs[a]?.has(s)
     const have = (a: string, s: number) => s <= (this.state.vv[a] ?? 0) && !mine[a]?.has(s)
-    for (const o of this.log) if (!has(o.a, o.s) && have(o.a, o.s)) inLog.add(`${o.a} ${o.s}`)
+    for (const o of this.log) if (!has(o.a, o.s) && have(o.a, o.s)) inLog.set(o.a, (inLog.get(o.a) ?? new Set()).add(o.s))
     return Object.entries(this.state.vv).some(([a, s]) => {
       const from = vv[a] ?? 0
       let n = Math.max(0, s - from)
       for (const x of mine[a] ?? []) if (x > from) n--
       for (const x of theirs[a] ?? []) if (x <= from && have(a, x)) n++
-      if (!n) return false
-      for (const k of inLog) if (k.startsWith(`${a} `)) n--
-      return n > 0
+      return n > (inLog.get(a)?.size ?? 0)
     })
   }
 
@@ -642,8 +640,11 @@ export class SyncSession {
       if (code === 'too-large') this.tooLargeAt = this.shadow.length
       return
     }
-    this.send({ t: 'need', a: this.actor, vv: state.vv, ...(state.lack ? { lack: state.lack } : {}), stored: q })
-    if (this.roomHolds(state.vv, state.lack, q)) this.roomIsOurs = true
+    // Not the state's own list: that names the edits which wait here, too. The room has them,
+    // behind the snapshot, and everybody would send them once more.
+    const lack = this.missing.get(state)
+    this.send({ t: 'need', a: this.actor, vv: state.vv, ...(lack ? { lack } : {}), stored: q })
+    if (this.roomHolds(state.vv, lack, q)) this.roomIsOurs = true
     this.forceStore = false
     this.tooLargeAt = 0
     if (!this.roomLacks) this.forkPending = false
@@ -2096,8 +2097,12 @@ export class SyncSession {
    *  relay upload (snapshot()), the hello re-snap, the fork broadcast, and the
    *  flush-time fork snap — builds from this and from nothing else. */
   private snapshotPair(): { doc: SyncDoc; state: SyncStateJSON } {
-    return { doc: this.snapshotDoc(), state: this.snapshotState() }
+    const pair = { doc: this.snapshotDoc(), state: this.snapshotState() }
+    this.missing.set(pair.state, this.state.lack())
+    return pair
   }
+  /** what this copy did not have at all when it made a state */
+  private missing = new WeakMap<SyncStateJSON, Lack | undefined>()
 
   /** The edits that wait here for their place: no snapshot has them (SyncEngine.waiting). */
   unplaced(): Op[] { return this.state.waiting() }

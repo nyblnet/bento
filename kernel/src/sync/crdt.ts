@@ -416,8 +416,8 @@ export const STAND_IN = `undelivered${'\u001f'}undelivered`
 /** Characters of waiting edits that a copy sends again when it stores: about one frame. */
 const WAIT_SIZE = 1_000_000
 /** An edit still without its place when the room's clock has moved this far is not sent
- *  again: weeks of work by several people, in which nobody had what it waits for. */
-const WAIT_AGE = 50_000
+ *  again: about as many batches of typing, weeks of a team's work, and nobody had what it waits for. */
+const WAIT_AGE = 500_000
 const CLOCK_FREE = 2 ** 52, CLOCK_REACH = 2 ** 24, CLOCK_STEP = 2 ** 20
 const strs = (x: unknown): boolean => x == null || (Array.isArray(x) && x.every(isStr))
 /** Can `id` go into an element key? A missing or numeric one can: a file may hold those. */
@@ -2350,7 +2350,8 @@ export class SyncEngine {
 /** What a peer says it lacks: junk out. */
 export const goodLack = (l: unknown): Lack => pick(isObj(l) ? l as Lack : {}, (a, ns) => !protoName(a) && Array.isArray(ns) && ns.every((n) => Number.isSafeInteger(n) && n > 0))
 export const lackSets = (l: unknown): Record<string, Set<number> | undefined> =>
-  Object.fromEntries(Object.entries(goodLack(l)).map(([a, ns]) => [a, new Set(ns)]))
+  // no prototype: it is asked for any author in the log, and one can be called "constructor"
+  Object.assign(Object.create(null), Object.fromEntries(Object.entries(goodLack(l)).map(([a, ns]) => [a, new Set(ns)])))
 
 const cmpReg = (x: Reg, y: Reg): number => x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0)
 
