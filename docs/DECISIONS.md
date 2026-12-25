@@ -23727,3 +23727,20 @@ Guarded by `scripts/test-type-clear-history-browser.mjs`, which searches the byt
   define one, so `#lineBreak` does what main did: a break on the screen only, gone at the next redraw.
 
 Guarded by `scripts/test-type-fuzz-browser.mjs` and `scripts/test-type-paste-remote-browser.mjs`.
+
+## 2026-12-25 — bento/type: marks that arrive are read against the text their sender had
+
+With two people suggesting in one paragraph, letters nobody typed could end up marked as inserted, in both copies and in the
+file, so that Accept or Reject acted on them. It did not go away by itself.
+
+- **Why.** The marks of a paragraph travel as one value counted in characters. Sent before my last letters had arrived there, it
+  sits that many characters early here. `ownMarks` (follow.ts) took such a mark on old words for one of mine, defended it, and
+  sent it back. In the app it needed two people under one name, which is anybody who never gave one ("Anonymous").
+- **Now** the marks are read without my last letter, my last two, and so on, and the reading that changes least on the letters
+  that were there before is believed (`#counted`). That holds for other people's marks too, so a slipped one is not passed on.
+- **The test had not been random.** `seed % n` of that generator just alternates, so both typed by strict turns and nothing was
+  found. Drawn properly, the old code marked wrongly in up to 93 of 100 runs, depending on who wrote the paragraph and how slow the line was.
+- **Not solved:** somebody taking back an acceptance in the seconds in which I type in the same paragraph can put the mark a few
+  letters off. A mark that names its letters instead of counting them would end all of this; that is the kernel's.
+
+Guarded by `scripts/test-type-follow.ts` and `scripts/test-type-remote-edit-more-browser.mjs`.
