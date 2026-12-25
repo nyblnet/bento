@@ -72,6 +72,11 @@ export const ENTRIES = [
   // that type into a spaces page, editor.ts is where most spaces work lands, and a regression in typing
   // or undo is the one a person meets first. Move them to full if the quick check's budget needs it.
   { rig: 'test-spaces-editing-browser.mjs', tier: 'fast', why: 'typing, undo, markdown, ⏎/⌫, the / menu, [[ and marks under trusted input: 3 s alone, 8 s inside a local quick check beside the build; one Chromium, every wait on a state, a red row costs at most a second (9 s on base); green with 16 copies side by side on 4 cores' },
+  // Over the 5 s rule and kept fast on purpose: every rig typed on one side at a time, so a page that
+  // threw away the other person's caret, and everything they typed next, reached main unseen.
+  { rig: 'test-spaces-remote-edit-browser.mjs', tier: 'fast', why: 'two people typing on one page, trusted keys on two pages of one file: every letter of both, both ways (about 12 s here, most of it the pauses between keys); red on a page rebuilt for each remote edit' },
+  { rig: 'test-spaces-remote-edit-browser.mjs', args: /\s--full\b/, tier: 'full', alone: true, why: 'about 3 minutes here: every state a remote edit can interrupt, 160 random edits against a whole redraw, and the cost of a letter on a 2,000-block page (timed, so alone); the typing itself is the fast rows' },
+  { rig: 'test-spaces-remote-text.ts', tier: 'fast', why: 'the caret and undo arithmetic under two people typing, in node against the real sync engine (0.4 s)' },
   { rig: 'test-spaces-views-browser.mjs', tier: 'fast', why: '⌘K, ⌘F, block and page drags, the board and both tables under trusted input: 3 s alone, 6.6 s inside a local quick check; one Chromium, every wait on a state (7 s on base); green with 16 copies side by side on 4 cores' },
   { rig: 'test-spaces-trash.ts', tier: 'fast', why: 'the Trash in node, no browser (about 1 s, through the esbuild resolve hooks): every surface leaves a deleted page out, the sealed copy carries none of it, restore/purge/empty, one undo each, CRDT convergence' },
   { rig: 'test-spaces-trash-browser.mjs', tier: 'fast', why: 'the Trash by trusted input on the built shell (about 5 s, one page load): delete from the page menu, the struck link measured, restore in place, one ⌘Z each' },
@@ -124,6 +129,8 @@ export const ENTRIES = [
   { rig: 'test-form-a11y-browser.mjs', tier: 'full', why: 'the accessibility audit of every form view in Chromium: Tab walks of each view twice (once under forced colours), a phone, a 320 px screen, right-to-left and two themes (about 40 s); the fast step keeps the shortcuts sheet rows in test-form-browser.mjs' },
   { rig: 'test-form-password-browser.mjs', tier: 'full', why: 'a browser rig beyond form\'s one headless load: the password gate, encrypted saves and the plain form copy, with two 3 s waits on the recovery snapshot (9 s)' },
   { rig: 'test-talk-scale.mjs', tier: 'full', alone: true, why: 'talk at 10,000 and 50,000 generated messages: builds two talks of 2 and 9.5 MB, boots each twice, and times boot, channel switch, search, post, save, export and tab-to-tab sync against budgets (about 25 s here); it times, so it runs alone' },
+  { rig: 'test-talk-typing-browser.mjs', tier: 'fast', why: 'the worst case of each part (about 5 s here): a channel deleted while somebody writes in it, the edit box with changes above it, a reply showing up in another thread, a first message losing its file' },
+  { rig: 'test-talk-typing-browser.mjs', args: /\s--full\b/, tier: 'full', why: 'about three minutes here: two or three tabs of one talk for each field, a change by somebody else after every letter, and it waits for each to arrive' },
   { rig: 'test-talk-sharing-browser.mjs', tier: 'full', why: 'a dozen browser pages in live sessions through the relay code (about 40 s): going live across tabs, a file saved off, stopping, inviting' },
 
   { rig: 'test-slides-iconlib.ts', tier: 'fast', why: 'the icon library in node: generated data current, licence notices, gate/schema rows for strokeCap/strokeJoin, search, size budget (under 1 s here, mostly the lzma pass)' },

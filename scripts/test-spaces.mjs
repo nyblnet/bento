@@ -216,6 +216,11 @@ const RIGS = [
   { name: 'split-browser', file: 'scripts/test-spaces-split-browser.mjs' },
   // the typing run keeps the index only when a full rebuild would equal it
   { name: 'liveindex', file: 'scripts/test-spaces-liveindex.ts', bundle: true },
+  // two people on one page: a caret kept by letter, undo that takes back only
+  // my own step, in node; then real keys on two pages of one file (`--full`
+  // for everything they can be in the middle of, `--fuzz`, `--long`)
+  { name: 'remote-text', file: 'scripts/test-spaces-remote-text.ts', bundle: true },
+  { name: 'remote-edit-browser', file: 'scripts/test-spaces-remote-edit-browser.mjs' },
   // a 5,000-page space in the built shell, against time budgets
   { name: 'perf-browser', file: 'scripts/test-spaces-perf-browser.mjs' },
 ]

@@ -650,3 +650,16 @@ runs:
         slides/node_modules/.bin/esbuild scripts/test-spaces-liveindex.ts --bundle --platform=node --format=esm \
           --outfile="$RUNNER_TEMP/test-spaces-liveindex.mjs"
         node "$RUNNER_TEMP/test-spaces-liveindex.mjs"
+
+    - name: Spaces remote text rig
+      # Two people in one line. A caret is kept beside its LETTER, by the names
+      # the sync engine gives letters, checked against the real engine over
+      # random crossing edits; undo takes back only this copy's own step, over
+      # 147 pairs of a collaborator's changes. Planted: a caret kept by number
+      # and an undo that puts its snapshot back must both fail. (Bundled:
+      # store.ts imports './model' extensionless.)
+      shell: bento-step {0}
+      run: |
+        slides/node_modules/.bin/esbuild scripts/test-spaces-remote-text.ts --bundle --platform=node --format=esm \
+          --outfile="$RUNNER_TEMP/test-spaces-remote-text.mjs"
+        node "$RUNNER_TEMP/test-spaces-remote-text.mjs"

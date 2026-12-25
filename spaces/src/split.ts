@@ -438,7 +438,8 @@ export class SplitView {
     clearTimeout(this.asideTimer)
     // a timeout, not a frame: a frame never comes in a hidden tab, and a pane
     // that stays stale until the tab is looked at is a pane that lied
-    this.asideTimer = setTimeout(() => this.paintOther(), 0)
+    // (a collaborator types a letter at a time: once they pause is soon enough)
+    this.asideTimer = setTimeout(() => this.paintOther(), this.h.store.arriving ? 200 : 0)
   }
 
   /** Repaint the pane without the focus from the store. */

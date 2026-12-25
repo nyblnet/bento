@@ -8,6 +8,17 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "Nothing was attached: the conversation it was for is not open any more.": "Es wurde nichts angehängt: Die Unterhaltung, für die es bestimmt war, ist nicht mehr geöffnet.",
+  "This channel was deleted.": "Dieser Kanal wurde gelöscht.",
+  "This channel was archived.": "Dieser Kanal wurde archiviert.",
+  "This message was deleted.": "Diese Nachricht wurde gelöscht.",
+  "The first message of this thread was deleted.": "Die erste Nachricht dieses Threads wurde gelöscht.",
+  "What you wrote is kept here and cannot be sent.": "Was Sie geschrieben haben, bleibt hier erhalten und kann nicht gesendet werden.",
+  "Copy text": "Text kopieren",
+  "Text copied": "Text kopiert",
+  "Go to another channel": "Zu einem anderen Kanal",
+  "#{name} was deleted. You are now in #{other}.": "#{name} wurde gelöscht. Sie sind jetzt in #{other}.",
+  "The message you were editing was deleted. Your text is in the message box.": "Die Nachricht, die Sie bearbeitet haben, wurde gelöscht. Ihr Text steht im Nachrichtenfeld.",
   "Offline mode is on in this browser: what you write here waits in this file until it is off.": "In diesem Browser ist der Offlinemodus aktiv: Was Sie hier schreiben, wartet in dieser Datei, bis er aus ist.",
   "Makes this talk live. The copy joins it and can write": "Schaltet diese Unterhaltung live. Die Kopie nimmt teil und kann schreiben",
   "Go live and save an invite copy…": "Live gehen und Einladungskopie speichern…",

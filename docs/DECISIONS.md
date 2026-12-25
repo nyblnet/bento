@@ -23538,3 +23538,60 @@ text in `collab.sync`: also in a file nobody had shared (slides, spaces, type), 
 The saved state was held to the engine before it by random lives, some copies on slides 1.3.2: equal documents after every step.
 Guarded by `scripts/test-deleted-content.ts`, `scripts/test-deleted-content-browser.mjs`, `scripts/test-share-opt-in.ts` and
 `scripts/test-sync-equiv.ts`.
+
+## 2026-12-24 — bento/talk: what somebody is writing in can go away, and the cursor never moves to another conversation
+
+Somebody deleting the open channel put the reader into another one with the cursor in its composer: the rest of the
+sentence, and Enter, were posted there. An edit box lost its cursor whenever a row above it was drawn again.
+
+- **A field being written in stays, the same DOM node,** when its channel is deleted or archived, its thread's first message
+  is deleted, or (its composer being taken) the message in it is. It says what happened (`role="alert"`), offers "Copy text",
+  and cannot be sent; Enter is a new line. So a composition goes on, and nothing typed lands anywhere else.
+- **The open channel can therefore be one that no longer exists**: `Store.hold` keeps `channelId` on it until the person chooses
+  to leave. Code that reads the open channel must take `channelOf()` returning undefined. If it comes back, writing goes on.
+- **Whoever is not writing is moved to a channel that is not archived, and told.** The focus goes to the message list, never to
+  a composer. The same when a thread closes because its first message was deleted.
+- **An edit of a deleted message moves to the composer of the same conversation** (a reply's, to its thread's) when that is empty,
+  after a word being composed is finished; else it stays in its box. It is decided once and never sent by itself.
+- **A reply begun in a thread belongs to that thread.** It used to stay in the field and show up in the next thread opened; it
+  is now kept per thread, in memory, until the tab closes.
+- **A list is repainted by taking out what goes before putting in what comes** (`place()`), so no row that stays is moved.
+
+Guarded by `scripts/test-talk-typing-browser.mjs` (its worst cases in the quick check, all of it with `--full`).
+
+## 2026-12-24 — bento/spaces: a remote edit is drawn around the caret, and undo takes back only my own step
+
+A remote edit rebuilt the whole page (`changeEvents: ['page']`), which destroyed the element holding the caret: 40 of 40
+letters typed next were lost, silently. scripts/test-spaces-remote-edit-browser.mjs holds what follows.
+
+- **The session captures the pages an edit names, and the page in view, before it applies and compares after**
+  (`spaces/src/arrival.ts`), and raises 'remote', not 'page'. `remotepaint.ts` redraws the blocks that differ. An editable
+  host is never replaced while its block keeps its kind; blocks that come, go or move are placed around the caret's
+  element, which does not move. Only a change of the page's look or frame redraws it whole, with the caret restored.
+- **A caret is kept by letter, not by number.** The engine names every letter (`txt` tokens); the caret goes after the
+  one it was after. Text comparison is the fallback, before a line has letters.
+- **Some moments cannot take a change at all:** an input method composing, a button held down, a drag, the @ menu, the
+  `[[` picker and the format bar's field, which count letters. Edits wait in the session, in order, for at most 30 s. A
+  snapshot for the relay and a save take them in first, since both speak for everything received.
+- **What is worked out from other blocks follows 0.3 s later** (views, embeds, contents, sums, the property strip,
+  footnotes, backlinks), and not while a menu is open or a field in it is being filled in.
+- **A line deleted under its writer.** The deletion stands. What was written in it since the caret entered it stays, as
+  a new line in the same place, made by that copy alone and so once for everybody, with the caret in it and one sentence
+  that says so; which letters those are is read from the names the engine gives them. (A table cell's words become a
+  line; a diagram's source is kept whole.) Nothing written: the caret goes to the nearest line, and a sentence says that.
+  bento/type does the same. A line split, joined or moved is not a line deleted: the caret goes with its words, and each
+  copy adds the letters of its own the other side had not seen yet.
+- **A table is one value under sync, so an edit made before mine arrived would take my last letters out.** Each copy looks
+  after what it wrote itself in the last 8 s, a cell or a row it put in, and puts it back when it returns as it was
+  before; a value nobody has seen is somebody writing there, and stands (`tablewatch.ts`; simulated with two, three and
+  four copies). With one other person, their having seen it settles whether they took it out; with more it cannot, so
+  taking out what somebody wrote seconds ago may need doing again. Two people in ONE cell, or in one page title, are
+  still last-writer-wins: that needs the kernel.
+- **Not changed, and worth knowing:** a typing run is sent when it pauses for 0.6 s (store.ts `runEdit`), so somebody
+  who types without stopping is seen all at once.
+- **Undo takes back a step whole, or refuses it with a sentence.** A step stays a snapshot of a page or the space, and what
+  collaborators changed since is made again in it on the way back: text by a three-way merge, a table cell by cell. Where
+  they changed the very thing the step would change back (one value, a line or a page I made that they wrote in), the
+  step is refused, counts as part of the document for the steps before it, and is gone from the list. Redo is the same.
+  Slides leaves out the clashing value and does the rest (`undodelta.ts`); a half-done undo was judged harder to
+  understand than a refused one.
