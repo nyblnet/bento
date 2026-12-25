@@ -90,6 +90,9 @@ try {
     if (how === 'frozen') url = fileOf(`frozen-${typeof v.w}`, { ...starter, policy: 'a-later-policy', sheets: [...starter.sheets, sheetWith(v)] })
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
     const fetched = []
+    // The app's own launch check for updates is off: on a slow machine its timer comes round
+    // while this page is open, and any request here must be the document's doing.
+    await ctx.addInitScript(() => { try { localStorage.setItem('bento-auto-check', 'off') } catch { /* an opaque origin */ } })
     await ctx.routeWebSocket(/.*/, (ws) => { fetched.push(ws.url()); ws.close() })
     await ctx.route('**/*', (route) => {
       const u = route.request().url()
