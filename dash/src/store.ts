@@ -29,7 +29,7 @@
 // means rewriting the store.
 
 import { revertThread } from './commentparts.ts'
-import { docChanged } from './edition.ts'
+import { cellsOnly, docChanged } from './edition.ts'
 import { applyCanvasShift, type CanvasShift } from './gridshift.ts'
 import { t } from './i18n.ts'
 import { applySheetProps } from './rowcol.ts'
@@ -1104,6 +1104,9 @@ export class Store {
    */
   revision = 0
 
+  /** Draw all of it again: the results may be others, the document is not (it is no edit, and there is nothing to save). */
+  redraw(): void { this.revision++; this.emit('view') }
+
   private emit(ev: StoreEvent): void {
     if (ev === 'doc') this.revision++
     for (const fn of this.listeners.get(ev) ?? []) fn()
@@ -1123,9 +1126,9 @@ export class Store {
    * was to reach through `unknown` and call the PRIVATE `emit`. That works
    * until the day the event names change, and nothing tells you.
    */
-  changedRemotely(touched: Touched = { all: true }): void {
+  changedRemotely(touched: Touched = { all: true }, cells = false): void {
     this.doc.modified = new Date().toISOString()
-    docChanged(this.doc)
+    docChanged(this.doc, cells)
     this.lastTouched = touched
     // NOT a barrier reset: somebody else's edit is not the reader's last
     // action, exactly as it is not an entry in their undo history.
@@ -1204,7 +1207,7 @@ export class Store {
 
   /** What live editing has to add to an edit (a cell somebody typed in a row that is back) is
    *  in the document before anybody draws or calculates it. */
-  private settled(): void { try { this.runAfter() } finally { docChanged(this.doc) } }
+  private settled(list: Patch[]): void { try { this.runAfter() } finally { docChanged(this.doc, cellsOnly(list)) } }
   private runAfter(): void {
     for (const fn of this.appliedHooks) fn()
   }
@@ -1225,14 +1228,14 @@ export class Store {
       merge(touched, r.touched)
     }
     this.push({ inverse, touched, bytes, mark: this.lineKeeper?.mark() })
-    this.touch()
+    this.touch(cellsOnly(list))
     this.lastTouched = touched
     // The reader's last action is a document edit again, so undo has something
     // of theirs to reverse and no reason to hesitate.
     this.viewBarrier = false
     this.inDocChange++
     try {
-      this.settled()
+      this.settled(list)
       this.emit('doc')
     } finally { this.inDocChange-- }
   }
@@ -1274,11 +1277,11 @@ export class Store {
       this.pending!.mark = this.lineKeeper?.mark(this.pending!.mark)
     }
     merge(this.pending!.touched, r.touched)
-    this.touch()
+    this.touch(cellsOnly(list))
     this.viewBarrier = false
     this.inDocChange++
     try {
-      this.settled()
+      this.settled(list)
       this.emit('doc')
     } finally { this.inDocChange-- }
     clearTimeout(this.runTimer)
@@ -1359,10 +1362,10 @@ export class Store {
   }
 
   /** Model changed without a new undo entry (mid-run). */
-  touch(): void {
+  touch(cells = false): void {
     this.revision++
     this.doc.modified = new Date().toISOString()
-    docChanged(this.doc)
+    docChanged(this.doc, cells)
   }
 
   private push(e: Entry): void {
@@ -1385,17 +1388,18 @@ export class Store {
     // edit does, and a collaborator has to hear about it. Without this the
     // session could not see them at all and fell back to broadcasting a whole
     // state snapshot. `substitute: false` — see runBefore.
-    for (const p of this.runBefore(this.lineKeeper ? this.lineKeeper.now(e.inverse, e.mark) : e.inverse, false)) {
+    const list = this.runBefore(this.lineKeeper ? this.lineKeeper.now(e.inverse, e.mark) : e.inverse, false)
+    for (const p of list) {
       const r = applyPatch(this.doc, p)
       inverse.unshift(r.inverse)
       bytes += patchBytes(r.inverse)
       merge(touched, r.touched)
     }
-    this.touch()
+    this.touch(cellsOnly(list))
     this.lastTouched = touched
     this.inDocChange++
     try {
-      this.settled()
+      this.settled(list)
       this.emit('doc')
     } finally { this.inDocChange-- }
     return { inverse, touched, bytes, mark: this.lineKeeper?.mark() }

@@ -5,6 +5,9 @@
 import { registerHooks } from 'node:module'
 registerHooks({ load: (u: string, c: unknown, n: any) => (u.endsWith('.css') ? { format: 'module', source: 'export {}', shortCircuit: true } : n(u, c)) } as never)
 export type Any = any
+// every result worked out in part is held against all of it (dash/src/calc.ts)
+Object.assign(globalThis, { bentoCalcCheck: true })
+const { calculated } = await import('../../dash/src/calc.ts') as Any
 export const { Store, applyPatch } = await import('../../dash/src/store.ts') as Any
 const crdt = await import('../../dash/src/sync/crdt.ts') as Any
 export const { DashSync, committableList } = crdt
@@ -25,10 +28,12 @@ export class Person {
     store.beforePatch((list: Any[]) => { const l = committableList(store.doc, list); this.refusedN += list.length - l.length; if (l.length) this.out.push(...copy(sync.local(store.doc, l))); return l }, { undo: true })
     store.afterPatch(() => { this.out.push(...copy(sync.untie(store.doc))); sync.settle(store.doc) })
     store.lineKeeper = { mark: (run: unknown) => sync.lineMark(run), now: (p: Any[], m: unknown) => sync.remap(store.doc, p, m) }
+    store.on('doc', () => { calculated(store.doc) }) // (as the grid does)
+    calculated(store.doc)
     sync.onRefused = () => this.refusedN++
     sync.onKept = (k: Any) => { this.kept++; this.keptLog.push(k) }
   }
-  hear(ops: Any[]): void { this.sync.apply(this.store.doc, copy(ops)); this.out.push(...copy(this.sync.returned(this.store.doc))) }
+  hear(ops: Any[]): void { const res = this.sync.apply(this.store.doc, copy(ops)); if (res.changed) this.store.changedRemotely(undefined, !res.structure && ops.every((o) => o.op === 'cvc')); this.out.push(...copy(this.sync.returned(this.store.doc))) }
   merge(o: Person): void { this.sync.mergeSnapshot(this.store.doc, copy(o.store.doc), copy(o.sync.toJSON())); this.out.push(...copy(this.sync.returned(this.store.doc))) }
   c(p: Any): void { kept(this.store, p) }
   sh(id = 's'): Any { return this.store.doc.sheets?.find?.((s: Any) => s?.id === id) }

@@ -592,7 +592,7 @@ export type ActionId =
   | 'import' | 'export' | 'import-xlsx' | 'export-xlsx'
   | 'print'
   | 'sql'
-  | 'goalseek'
+  | 'goalseek' | 'recalc'
   | 'flashfill'
   | 'dedupe' | 'trim'
   | 'lines' | 'group' | 'ungroup'
@@ -687,6 +687,8 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
       ? t('Goal Seek changes one cell to make a formula reach a target — this is a dataset. Use it on a spreadsheet.')
       : t('Goal Seek changes one cell to make a formula reach a target, and this sheet has no cells to change.'),
   },
+  // …of the workbook, whichever sheet is shown
+  recalc: { on: 'workbook' },
   // Flash Fill writes a column of cells, and both kinds have one.
   flashfill: {
     on: ['table', 'canvas'],

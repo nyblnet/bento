@@ -57,13 +57,14 @@ export function overlaySource(base: CellSource, placed: PlacedRead[]): CellSourc
   if (!placed.length) return base
   const hit = (r: number, c: number): PlacedRead | undefined =>
     placed.find((p) => contains(p.judged.rect, r, c))
-  const rows = Math.max(base.rows, ...placed.map((p) => p.judged.rect.r1 + 1))
-  const cols = Math.max(base.cols, ...placed.map((p) => p.judged.rect.c1 + 1))
+  // (asked each time: the cells below may be others by then, `renew`)
+  const down = Math.max(...placed.map((p) => p.judged.rect.r1 + 1)), across = Math.max(...placed.map((p) => p.judged.rect.c1 + 1))
   const totalsMemo = new Map<string, Map<string, Vec>>()
   return {
     ...base,
-    rows,
-    cols,
+    get rows() { return Math.max(base.rows, down) },
+    get cols() { return Math.max(base.cols, across) },
+    covered: (r, c) => !!hit(r, c),
     formulaAt: (r, c) => (hit(r, c) ? undefined : base.formulaAt(r, c)),
     valueAt: (r, c) => {
       const p = hit(r, c)
@@ -102,8 +103,8 @@ export function overlaySource(base: CellSource, placed: PlacedRead[]): CellSourc
       const from = range.from
       const to = {
         ...range.to,
-        row: Math.min(range.to.row, rows - 1),
-        col: Math.min(range.to.col, cols - 1),
+        row: Math.min(range.to.row, Math.max(base.rows, down) - 1),
+        col: Math.min(range.to.col, Math.max(base.cols, across) - 1),
       }
       if (to.row < from.row || to.col < from.col) return null
       return { from, to }

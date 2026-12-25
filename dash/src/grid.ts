@@ -741,6 +741,9 @@ export class Grid {
     this.store.on('view', () => this.paint())
   }
 
+  /** `store.redraw`, and the cells of a spreadsheet are read again. */
+  recalculated(): void { this.cvDirty = true; this.store.redraw(); this.announce() }
+
   /**
    * The patch that keeps every cell formula pointing at the right cells after
    * `count` rows or columns are inserted at canonical index `at` (removed, if

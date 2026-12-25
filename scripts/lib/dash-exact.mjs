@@ -27,7 +27,7 @@ const looks = new Map() // page → what to do after a step
 export async function watchScreen(browser) {
   const url = pathToFileURL(process.env.DASH_SHELL ?? fileURLToPath(new URL('../../dash/dist-single/Bento_Dash.bento.html', import.meta.url))).href
   const exact = await exactly(browser, url), make = browser.newContext.bind(browser), close = browser.close.bind(browser)
-  browser.newContext = async (...x) => { const ctx = await make(...x); ctx.on('page', (p) => exact.watch(p)); return ctx }
+  browser.newContext = async (...x) => { const ctx = await make(...x); await ctx.addInitScript(() => { window.bentoCalcCheck = true }); ctx.on('page', (p) => exact.watch(p)); return ctx }
   browser.close = async (...x) => {
     const bad = await exact.wrong().catch((e) => [String(e)])
     console.log(`  ${bad.length ? 'FAIL ' : 'ok   '} ${exact.said()}${bad.length ? `\n        ${bad.slice(0, 8).join('\n        ')}` : ''}`)

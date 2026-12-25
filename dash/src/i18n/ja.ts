@@ -7,6 +7,10 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Recalculate everything": "すべて再計算",
+  "Work out every formula of the workbook again (Ctrl+Alt+F9)": "ブックのすべての数式を計算し直します (Ctrl+Alt+F9)",
+  "Everything was worked out again. All results are the same as before.": "すべて計算し直しました。結果はすべて以前と同じです。",
+  "Some results on the screen were wrong and are right now ({n} cells). This is a mistake in dash: please report it.": "画面上の一部の結果が間違っていましたが、今は正しくなりました ({n} 個のセル)。これは dash の不具合です。報告をお願いします。",
   "Somebody else deleted the sheet you were typing in. You had typed: {what}": "入力中のシートをほかの人が削除しました。入力していた内容: {what}",
   "Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.": "入力したばかりのシートをほかの人が削除しました: {what}。その人が元に戻すと、また表示されます。",
   "Somebody else changed the type of the column you had just typed in. Not in it: {what}.": "入力したばかりの列の種類をほかの人が変更しました。含まれていない内容: {what}。",

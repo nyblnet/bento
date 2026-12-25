@@ -7,6 +7,10 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "Recalculate everything": "Tout recalculer",
+  "Work out every formula of the workbook again (Ctrl+Alt+F9)": "Recalculer toutes les formules du classeur (Ctrl+Alt+F9)",
+  "Everything was worked out again. All results are the same as before.": "Tout a été recalculé. Tous les résultats sont les mêmes qu’avant.",
+  "Some results on the screen were wrong and are right now ({n} cells). This is a mistake in dash: please report it.": "Certains résultats affichés étaient faux et sont maintenant justes ({n} cellules). C’est une erreur de dash : merci de la signaler.",
   "Somebody else deleted the sheet you were typing in. You had typed: {what}": "Quelqu’un d’autre a supprimé la feuille où vous écriviez. Vous aviez écrit : {what}",
   "Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.": "Quelqu’un d’autre a supprimé une feuille où vous veniez d’écrire : {what}. S’il annule, elle revient.",
   "Somebody else changed the type of the column you had just typed in. Not in it: {what}.": "Quelqu’un d’autre a changé le type de la colonne où vous veniez d’écrire. Il y manque : {what}.",

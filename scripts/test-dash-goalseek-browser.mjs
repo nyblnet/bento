@@ -136,6 +136,24 @@ try {
   await page.keyboard.press('Escape')
   ok(await dlg.count() === 0, 'Escape closes the dialog')
 
+  // ---- its neighbour, Recalculate everything: by hand and by Excel's key, and it is no edit
+  await page.evaluate(() => { window.bentoCalcCheck = true }) // (what is worked out in part is held against all of it)
+  for (const [n, want] of [['5', '25'], ['6', '36'], ['8', '64']]) {
+    await cellAt(0, 0).click(); await page.keyboard.type(n); await page.keyboard.press('Enter'); await page.waitForTimeout(100)
+    ok(await textAt(0, 1) === want, `A1 = ${n} gives ${want} (got "${await textAt(0, 1)}")`)
+  }
+  const modified = await page.evaluate(() => window.bento.doc.modified), said = page.locator('.dxs-toast')
+  await openMenu()
+  await page.locator('[data-act="recalc"]').click()
+  ok(/same as before/.test(await said.textContent()) && await textAt(0, 1) === '64', `Data ▸ Recalculate everything says that nothing changed ("${await said.textContent()}")`)
+  await page.evaluate(() => { document.querySelector('.dxs-toast')?.remove() })
+  await cellAt(2, 1).click()
+  await page.keyboard.press('Control+Alt+F9')
+  ok(await said.count() === 1 && await page.evaluate(() => window.bento.doc.modified) === modified, 'Ctrl+Alt+F9 does the same, and is no edit')
+  await page.evaluate(() => { const is = Object.is; Object.is = () => false; document.querySelector('[data-act="recalc"]').click(); Object.is = is })
+  const banner = await page.locator('.dx-findings, .dx-f').allTextContents()
+  ok(banner.some((x) => /were wrong and are right now \(\d+ cells\)/.test(x)), `a result that was wrong is said in the banner (${JSON.stringify(banner).slice(0, 140)})`)
+
   ok(errors.length === 0, `no page errors (${errors.join(' | ') || 'none'})`)
 } finally {
   await browser.close()

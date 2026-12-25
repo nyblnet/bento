@@ -24747,3 +24747,24 @@ dash follows the kernel's entry of the same day. Its files are created `on: fals
 - **After Reset access this browser's other windows and older files stay off** and say why (`dash/src/sync/online.ts`, `resetHere`).
 - **Reset access where nobody has shared yet** gives the other windows the same new keys, sealed under the old ones: nobody else has either.
 - **A share whose file dialog is cancelled stays live,** as before in dash; `settleShare` is not taken over.
+
+## 2026-12-25 — dash: after an edit only what hangs on it is worked out
+
+`dash/src/calc.ts`, `dash/src/readers.ts` and `Kept` in `dash/src/cellformula.ts`. Three rules make it safe:
+
+- **It is an answer only where it is certain to be the same as all of it from nothing.** Results are compared with `Object.is` and by type: 0 and -0 are two
+  results, and so are two errors that say something else. A circle, a cell where a result of several cells is or wants to be, a formula in a dataset: all of it.
+- **The cells are not believed, they are looked at.** Every edit compares what each cell says with what it said when it was last read, so a cell somebody
+  changed without a word is found too. That is most of the time a small edit takes, and is meant to be.
+- **What a formula reads that is NOT a cell is a calculation from nothing when it changes:** the names; the sheets, their ids, names, kinds and order; merged cells;
+  rows folded away or hidden (`rowOutline`, which SUBTOTAL and AGGREGATE read); where a table is placed; the columns, rows, data and own cells of a dataset; how the
+  person looking writes numbers (language and region); their time zone. `modified`, which NOW and TODAY read, works out the formulas that read
+  it. A dash workbook has no currency or date setting of its own; one would be a new field. The lists are `READ` and `NOT_READ` in `dash/src/edition.ts`, and
+  `scripts/test-dash-calc.ts` fails when a field of a workbook or a spreadsheet is on neither.
+
+An edit has to SAY that it is of cells only (`cellsOnly`); whoever says nothing gets all of it. Rows and columns put in or taken out, by oneself or by a merge, say
+nothing. **Workbooks that take less than 12 ms are always worked out whole,** and opening one costs nothing more: who reads what is noted at the first edit.
+
+**In the rigs `bentoCalcCheck` holds every such result against all of it and throws,** in the people rig and in every browser rig that watches the screen
+(`scripts/lib/dash-exact.mjs`). For whoever uses dash there is "Recalculate everything" (Ctrl+Alt+F9), which says so when something was wrong. It is no edit: NOW stays
+the time of the last one, and there is nothing to save.

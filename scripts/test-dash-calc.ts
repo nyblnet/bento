@@ -5,12 +5,15 @@
 //
 //   node scripts/test-dash-calc.ts
 
+import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 registerHooks({ load: (u: string, c: unknown, n: (u: string, c: unknown) => unknown) => (u.endsWith('.css') ? { format: 'module', source: 'export {}', shortCircuit: true } : n(u, c)) } as never)
 const { Store } = await import('../dash/src/store.ts')
 const { DashSync, committableList } = await import('../dash/src/sync/crdt.ts')
-const { calculated, calculateAll, editionOf } = await import('../dash/src/calc.ts')
-const { cellKey } = await import('../dash/src/cellformula.ts')
+const { calculated, calculateAll, different, editionOf, NOT_READ, READ, recalculate, tune } = await import('../dash/src/calc.ts')
+const { cellKey, sameCell } = await import('../dash/src/cellformula.ts')
+const { SHEET_FIELDS } = await import('../dash/src/addresses.ts')
+const { setViewerLocale } = await import('../dash/src/format.ts')
 type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any
 
 let checks = 0, failures = 0
@@ -58,6 +61,188 @@ console.log('nobody draws a workbook that is half changed')
   ann.store.on('doc', () => seen.push([ann.store.doc.sheets[0].cells.A3?.v, at(ann.store.doc, 0, 2)]))
   ann.store.undo()
   ok(JSON.stringify(seen) === '[[100,118]]' && at(ann.store.doc, 0, 2) === 118, `a row brought back holds what somebody typed in it when the screen is drawn, not one edit later (${JSON.stringify(seen)})`)
+}
+
+console.log('what a formula reads beside the cells')
+{
+  const worth = tune.worth
+  tune.worth = -1
+  const model = readFileSync(new URL('../dash/src/model.ts', import.meta.url), 'utf8')
+  const fields = (name: string): string[] => {
+    const i = model.indexOf(`export interface ${name} {`), body = model.slice(i, model.indexOf('\n}', i)).replace(/\/\*[\s\S]*?\*\//g, '')
+    return [...body.matchAll(/^ {2}([a-zA-Z]+)\??:/gm)].map((m) => m[1])
+  }
+  const listed = (k: 'doc' | 'canvas'): Set<string> => new Set([...READ[k], ...NOT_READ[k]])
+  const OF_DATASETS = ['condfmt', 'steps', 'formula:', 'columns', 'rids', 'nextRid', 'data', 'source', 'totals', 'tableName', 'tableViews', 'view', 'views', 'filters', 'sort', 'from', 'query', 'pivot', 'derived']
+  const missing = [...fields('DashDoc').filter((k) => !listed('doc').has(k)), ...fields('CanvasSheet').filter((k) => !listed('canvas').has(k)), ...Object.keys(SHEET_FIELDS).filter((k) => !OF_DATASETS.includes(k) && !listed('canvas').has(k))]
+  ok(fields('DashDoc').length > 15 && fields('CanvasSheet').length > 8 && !missing.length, `every field of a workbook and of a spreadsheet is on the list of what is read or on the list of what is not (edition.ts)${missing.length ? `: ${missing.join(', ')} on neither` : ''}`)
+  const make = (): Any => {
+    const st = new Store(book({ A1: { v: 1234.5 }, A2: { v: 2 }, A3: { v: 3 }, B1: { f: '=SUBTOTAL(109,A1:A3)' }, B2: { f: '=rate*2' }, B3: { f: '=TEXT(A1,"#,##0.0")' }, B4: { f: '=SUM(A1:A2)' }, B5: { f: '=A3' } })) as Any
+    st.doc.names = { rate: { ref: 'S!$A$2' }, other: { ref: 'S!$A$3' } }
+    calculated(st.doc)
+    st.commit({ op: 'setCanvasCells', sheet: 's', cells: { F1: { v: 1 } } }); calculated(st.doc)
+    return st
+  }
+  const all = (what: string, act: (st: Any) => void, changes = true): void => {
+    const st = make(), before = JSON.stringify([...calculated(st.doc).get('s')!.values]), n = tune.all
+    act(st)
+    const x = calculated(st.doc), y = calculateAll(st.doc), now = JSON.stringify([...x.get('s')!.values])
+    ok(tune.all > n && !different(x.get('s'), y.get('s')!).length && (now !== before) === changes, `${what}: worked out from nothing`)
+  }
+  all('rows folded away, which SUBTOTAL leaves out', (st) => st.commit({ op: 'setSheetProps', sheet: 's', props: { rowOutline: { hidden: [[1, 1]] } } }))
+  all('a name that stands for another cell', (st) => st.commit({ op: 'setDocProps', props: { names: { ...st.doc.names, rate: { ref: 'S!$A$3' } } } }))
+  all('cells merged over a value', (st) => st.commit({ op: 'setSheetProps', sheet: 's', props: { merges: [{ r0: 0, c0: 0, r1: 1, c1: 0 }] } }))
+  all('the way somebody writes numbers', () => setViewerLocale('de-DE'))
+  setViewerLocale(undefined)
+  { const zone = process.env.TZ; all('another time zone', () => { process.env.TZ = 'Asia/Tokyo' }, false); if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone }
+  all('a sheet more', (st) => st.commit({ op: 'setSheet', id: 'n', sheet: { id: 'n', name: 'N', kind: 'canvas', cells: {} }, at: 1 }), false)
+  all('a change nobody has described', (st) => { st.doc.sheets[0].cells.A3 = { v: 50 }; st.changedRemotely() })
+  {
+    const st = make(), n = tune.all
+    st.commit({ op: 'setCanvasCells', sheet: 's', cells: { A3: { v: 50 } } })
+    st.doc.sheets[0].cells.A2.v = 40 // (in place, and nobody said so)
+    ok(at(st.doc, 1, 1) === 80 && at(st.doc, 4, 1) === 50 && tune.all === n, 'a cell changed in place is seen with the next edit, whoever forgot to say it')
+  }
+  {
+    const st = make(), seen: unknown[] = []
+    let more = true
+    st.on('doc', () => { seen.push(at(st.doc, 4, 1)); if (more) { more = false; st.commit({ op: 'setCanvasCells', sheet: 's', cells: { A3: { v: 60 } } }) } seen.push(at(st.doc, 4, 1)) })
+    st.commit({ op: 'setCanvasCells', sheet: 's', cells: { A3: { v: 50 } } })
+    ok(JSON.stringify(seen) === '[50,60,60,60]' && at(st.doc, 4, 1) === 60, `an edit that comes while the one before is being drawn is not lost, and nothing is drawn from half of it (${JSON.stringify(seen)})`)
+  }
+  {
+    const st = make()
+    ok(!recalculate(st.doc).length, '“Recalculate everything” finds nothing to put right')
+    const r = calculated(st.doc).get('s')! as Any
+    r.values.set(cellKey(3, 1), -0); r.values.set(cellKey(4, 1), 'old')
+    const said = recalculate(st.doc).sort().join()
+    ok(said === 's 1,3,s 1,4' && at(st.doc, 4, 1) === 3 && !recalculate(st.doc).length, `…and where a result on the screen was wrong it says which, and it is right after it (${said})`)
+    ok(!sameCell(0, -0) && !sameCell(1, '1') && sameCell(NaN, NaN) && !sameCell(at(new Store(book({ A1: { f: '=1/0' } })).doc, 0, 0), at(new Store(book({ A1: { f: '=nope' } })).doc, 0, 0)), '0 and -0, 1 and “1” and two different errors are not the same')
+  }
+  tune.worth = worth
+}
+
+console.log('after an edit only what hangs on it is worked out, and comes to what all of it comes to')
+{
+  const rng = (seed: number) => { let a = seed >>> 0; return (n: number): number => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n } }
+  const A1 = (r: number, c: number): string => String.fromCharCode(65 + c) + (r + 1)
+  const table = (): Any => ({ id: 't', name: 'Sales', kind: 'table', columns: [{ id: 'k', name: 'City', type: 'text' }, { id: 'n', name: 'Amount', type: 'number' }, { id: 'd', name: 'Twice', type: 'number', formula: 'Amount * 2' }], rids: [[1, 4]], nextRid: 5, steps: [], cells: {}, totals: { n: 'sum' }, placed: { on: 's', r: 12, c: 6 }, data: { k: { enc: 'dict', dict: ['Ulm', 'Bonn'], idx: [0, 1, 0, 1] }, n: { enc: 'raw', v: [3, 4, 5, 6] }, d: { enc: 'raw', v: [null, null, null, null] } } })
+  const formula = (n: (x: number) => number, kinds: string[]): string => {
+    const a = (): string => A1(n(9), n(6)), w = (): string => (n(4) ? a() : `Other!${A1(n(6), n(4))}`)
+    const c = String.fromCharCode(65 + n(6)), r0 = n(6), q = `${A1(r0, n(3))}:${A1(r0 + n(12), 3 + n(3))}`
+    switch (kinds[n(kinds.length)]) {
+      case 'sum': return `=SUM(${q})`
+      case 'col': return `=SUM(${c}:${c})+${w()}`
+      case 'count': return `=COUNTA(${c}1:${c}400)`
+      case 'if': return `=IF(${a()}>5,${w()},"no")`
+      case 'text': return `=${a()}&"x"`
+      case 'div': return `=${w()}/${a()}`
+      case 'neg': return `=${a()}*-1`
+      case 'name': return `=rate*${a()}+SUM(block)`
+      case 'link': return `=HYPERLINK("https://example.com/"&${a()},${a()})`
+      case 'sub': return `=SUBTOTAL(109,${q})`
+      case 'spark': return `=SPARKLINE(${q})`
+      case 'now': return `=NOW()*24+SUM(${a()})`
+      case 'sumif': return `=SUMIF(${c}1:${c}20,">3",A1:A20)`
+      case 'look': return `=IFERROR(VLOOKUP(${a()},A1:F20,3,FALSE),"none")`
+      case 'table': return `=SUM(Sales[Amount])+SUM(Sales[Twice])+${a()}`
+      case 'placed': return `=H14+SUM(G13:I20)+${a()}`
+      case 'row': return '=SUM(3:4)'
+      case 'blank': return `=COUNTBLANK(${c}:${c})+COUNTBLANK(H:H)`
+      case 'rows': return `=ROWS(${c}:${c})+COLUMNS(2:2)+ROW(${a()})`
+      case 'dyn': return `=SUM(INDEX(A1:F20,${1 + n(9)},0))`
+      case 'let': return `=LET(x,${a()},SUM(${q})+x)`
+      case 'arr': return `=SUMPRODUCT((${c}1:${c}9>2)*1)`
+      case 'join': return `=TEXTJOIN(",",TRUE,${q})`
+      case 'err': return `=IF(ISERROR(${a()}),1,2)`
+      case 'spill': return n(2) ? `=SEQUENCE(${1 + n(3)})` : `=IF(SUM(${a()})>2,SEQUENCE(3),1)`
+      case 'sort': return `=SORT(${q})`
+      default: return `=${a()}+${w()}`
+    }
+  }
+  const CALM = ['sum', 'col', 'count', 'if', 'text', 'div', 'neg', 'name', 'link', 'sub', 'spark', 'now', 'sumif', 'look', 'table', 'placed', 'row', 'err', 'blank', 'rows', 'dyn', 'let', 'arr', 'join', 'add', 'add']
+  const VALUES = [0, -0, 1, 2, 3, 7, -4, 2.5, '', 'x', 'Ulm', true, false, null, '5']
+  const wrong = (doc: Any): string[] => { const x = calculated(doc), y = calculateAll(doc); return [...y].flatMap(([id, r]) => different(x.get(id), r).map((k) => `${id} ${k}: ${String((x.get(id) as Any)?.values.get(k))} and not ${String((r as Any).values.get(k))}`)) }
+  const RUNS = Number(process.env.RUNS ?? 60), SEED = Number(process.env.SEED ?? 1), STEPS = 25
+  const worth = tune.worth, rates = new Map<string, [number, number]>(), bad: string[] = []
+  const codes = new Map<string, number>()
+  tune.worth = -1
+  const run = (seed: number): string | null => {
+    const n = rng(seed), kinds = seed % 5 === 0 ? [...CALM, 'spill', 'spill', 'sort'] : CALM
+    // (a circle is worked out whole: most runs have none, as their formulas look only at what is above them)
+    const loop = seed % 4 === 0
+    const put = (r: number, c: number): Any => {
+      if (n(3)) return { v: VALUES[n(VALUES.length)] }
+      if (loop) return { f: formula(n, kinds) }
+      for (let i = 0; i < 60; i++) {
+        const f = formula(n, kinds), here = f.replace(/Other!\w+/g, '')
+        if (/[A-F]:[A-F]\)|\(3:4|[GHI]1/.test(here)) { if (r > 24) return { f }; continue }
+        if ([...here.matchAll(/([A-I])(\d+)/g)].every((m) => Number(m[2]) <= r)) return { f }
+      }
+      return { f: '=1+1' }
+    }
+    const cells: Any = {}, other: Any = {}
+    for (let i = 0; i < 40; i++) { const r = n(12), c = n(6); cells[cellKey(r, c)] = put(r, c) }
+    // (whole columns, rows and the table are read from a sheet that nobody reads)
+    const far: Any = {}
+    for (let i = 0; i < 12; i++) far[cellKey(n(40), n(6))] = { f: formula(n, CALM).replace(/(^|[^!A-Za-z0-9."\[/])(\$?[A-I]\d+:[A-I]\d+|[A-I]:[A-I]|\d+:\d+|[A-I]\d+)(?![\w(])/g, '$1S!$2') }
+    for (let i = 0; i < 10; i++) other[cellKey(n(6), n(4))] = { v: VALUES[n(VALUES.length)] }
+    const doc = book(cells)
+    doc.sheets.push({ id: 'o', name: 'Other', kind: 'canvas', cells: other }, { id: 'far', name: 'Far', kind: 'canvas', cells: far }, table())
+    doc.names = { rate: { ref: 'Other!$A$1' }, block: { ref: 'S!$A$1:$B$2' } }
+    const person = (name: string): Any => {
+      const sync = new DashSync(name) as Any, mine = copy(doc), out: Any[] = []
+      sync.adopt(mine)
+      const store = new Store(mine) as Any
+      store.beforePatch((l: Any[]) => { const k = committableList(store.doc, l); if (k.length) out.push(...copy(sync.local(store.doc, k))); return k }, { undo: true })
+      store.afterPatch(() => sync.settle(store.doc))
+      store.lineKeeper = { mark: () => sync.lineMark(), now: (p: Any[], m: unknown) => sync.remap(store.doc, p, m) }
+      return { store, sync, out }
+    }
+    const ann = person('ann'), bob = person('bob')
+    calculated(ann.store.doc)
+    for (let i = 0; i < STEPS; i++) {
+      const who = n(4) ? ann : bob, st = who.store, r = n(16), c = n(6), at = cellKey(r, c)
+      const cellsOf = (id: string, l: Any): Any => ({ op: 'setCanvasCells', sheet: id, cells: l })
+      const acts: Array<[string, () => void]> = [
+        ['a value', () => st.commit(cellsOf('s', { [at]: { v: VALUES[n(VALUES.length)] } }))],
+        ['a value', () => st.runEdit(`s:${at}`, cellsOf('s', { [at]: { v: n(30) } }))],
+        ['a formula', () => st.commit(cellsOf('s', { [at]: put(r, c) }))],
+        ['emptied', () => st.commit(cellsOf('s', Object.fromEntries(Object.keys(st.doc.sheets[0].cells).filter(() => !n(6)).map((k) => [k, null]))))],
+        ['far below', () => st.commit(cellsOf('s', { [cellKey(20 + n(300), c)]: n(3) ? { v: n(9) } : null }))],
+        ['another sheet', () => st.commit(cellsOf('o', { [cellKey(n(6), n(4))]: { v: VALUES[n(VALUES.length)] } }))],
+        ['many at once', () => st.commit(Array.from({ length: 5 }, () => cellsOf('s', { [cellKey(n(9), n(6))]: { v: n(9) } })))],
+        ['colour', () => { const x = st.doc.sheets[0].cells[at]; if (x) st.commit(cellsOf('s', { [at]: { ...x, bold: true } })) }],
+        ['width', () => st.commit({ op: 'setCanvasSizes', sheet: 's', cols: { [c]: 90 + i } })],
+        ['undo', () => st.undo()], ['undo', () => st.undo()], ['redo', () => st.redo()],
+        ['a name', () => st.commit({ op: 'setDocProps', props: { names: { ...st.doc.names, rate: { ref: `Other!$A$${1 + n(5)}` } } } })],
+        ['merged', () => st.commit({ op: 'setSheetProps', sheet: 's', props: { merges: n(2) ? [{ r0: r, c0: c, r1: r + 1, c1: c + 1 }] : [] } })],
+        ['a dataset', () => st.commit({ op: 'setCells', sheet: 't', col: 'n', rids: [1 + n(4)], v: [n(50)] })],
+        ['rows', () => st.commit({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: n(9), count: n(2) ? 1 : -1 })],
+      ]
+      const [what, act] = acts[n(seed % 3 ? 12 : acts.length)]
+      act()
+      const from = [tune.some, tune.all], kind = `${who === bob ? 'somebody else: ' : ''}${what}`
+      if (who === bob) {
+        const ops = copy(bob.out.splice(0)), res = ann.sync.apply(ann.store.doc, ops)
+        if (res.changed) ann.store.changedRemotely(undefined, ops.every((o: Any) => o.op === 'cvz') || (!res.structure && ops.every((o: Any) => o.op === 'cvc')))
+      }
+      ann.store.doc.modified = new Date(Date.UTC(2026, 0, 1) + i * 5_000_000).toISOString() // (time goes by)
+      const w = wrong(ann.store.doc)
+      if (i === STEPS - 1) for (const x of calculated(ann.store.doc).values()) for (const v of (x as Any).values.values()) { const k = v?.code ?? 'fine'; codes.set(k, (codes.get(k) ?? 0) + 1) }
+      if (w.length) return `seed ${seed}, step ${i + 1} (${kind} ${at}): ${w.slice(0, 3).join('; ')}`
+      if (seed % 4 && seed % 5) { const x = rates.get(kind) ?? [0, 0]; x[0] += tune.some - from[0]; x[1] += tune.all - from[1]; rates.set(kind, x) }
+      if (who === ann && ann.out.length) { bob.sync.apply(bob.store.doc, copy(ann.out.splice(0))); bob.store.changedRemotely() }
+    }
+    return null
+  }
+  for (let s = SEED; s < SEED + RUNS && bad.length < 3; s++) { const x = run(s); if (x) bad.push(x) }
+  ok(!bad.length, `${RUNS} workbooks changed ${STEPS} times each, by two people${bad.length ? `: ${bad.join(' | ')}` : ''}`)
+  const rate = (k: string): number => { const x = rates.get(k) ?? [0, 1]; return x[0] / Math.max(1, x[0] + x[1]) }
+  if (process.env.RATES) for (const [k, [a, b]] of [...rates].sort()) console.log(`      ${k}: ${a} of ${a + b} worked out in part`)
+  if (process.env.RATES) console.log('      results:', JSON.stringify([...codes]))
+  ok(['a value', 'far below', 'another sheet', 'somebody else: a value'].every((k) => rate(k) > 0.9), 'and for cells it is done in part, not all of it each time')
+  tune.worth = worth
 }
 
 console.log('how long it takes')

@@ -41,6 +41,8 @@ let viewerLocale: string | undefined
 export const setViewerLocale = (l: string | undefined): void => { viewerLocale = l }
 
 const forNumbers = (): string | undefined => viewerLocale ?? intlLocale()
+/** What of the person looking a formula can read: how they write numbers, and where their clock is. */
+export const viewerKey = (): string => `${forNumbers() ?? ''} ${new Date(2026, 0, 1).getTimezoneOffset()} ${new Date(2026, 6, 1).getTimezoneOffset()}`
 
 /**
  * The VIEWER's decimal separator — '.' or ','. What a typist means by `1,234`

@@ -174,6 +174,8 @@ console.log('\nthe matrix')
     // unavailable — a spreadsheet tab can still ask about Pipeline.
     'sql',
     // (Settings left the bar for About's footer and ⋯ — it is not a bar action)
+    // …and so is working all of it out again
+    'recalc',
     'save', 'about', 'help',
   ]
   // Goal Seek aims ONE formula cell by changing ONE value cell: a spreadsheet's

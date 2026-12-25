@@ -56,6 +56,7 @@
 // must stay index-aligned or `SUMIF(A1:A100, ">5", B1:B100)` pairs the wrong
 // rows together, and that is a wrong number that looks like a right one.
 
+import { Readers, type Box } from './readers.ts'
 import {
   lifted, byRows, corrections, dependencies, evaluate, givesTime, hasOwnFormulas, isErr, recalc, spillError, syntaxProblem, vecShape, FormulaError,
   type Cell, type Fix, type Shaped, type SyntaxProblem, type Vec,
@@ -69,7 +70,7 @@ import { columnWords } from './colnames.ts'
 import { bindingSpans } from './xlfn.ts'
 import { isTimeOnlyPattern, readTemporal } from './datetime.ts'
 import { readCell } from './store.ts'
-import type { CanvasCell, CanvasSheet, DashDoc, DefinedName, Sheet, TableSheet } from './model.ts'
+import type { CanvasSheet, DashDoc, DefinedName, Sheet, TableSheet } from './model.ts'
 import { isHiddenByMerge, mergeAt, mergesOf } from './merge.ts'
 import { outlineOf, runAt } from './outline.ts'
 import { judgePlacements, type Judged } from './placement.ts'
@@ -120,6 +121,9 @@ export interface CellSource {
    * available", and a blank would say the cell is empty when it plainly is not.
    */
   unavailable?: string
+  /** OPTIONAL. This source has been kept, and cells of its sheet may be others now: the positions (`col,row`) that are, or
+   *  null when it cannot tell. From here on it reads them as they are. */
+  renew?(sheet: Pick<CanvasSheet, 'cells'>): string[] | null
   /**
    * OPTIONAL. May an array result SPILL across this sheet?
    *
@@ -139,6 +143,8 @@ export interface CellSource {
   merged?(row: number, col: number): boolean
   /** OPTIONAL. Is this row folded away in a group, or hidden? SUBTOTAL(109, …) asks. */
   folded?(row: number): boolean
+  /** OPTIONAL. Is there a table on this sheet over the cell that is here? */
+  covered?(row: number, col: number): boolean
   /** OPTIONAL. The dataset cell shown here, when a table is placed on this sheet: one of its
    *  rows, or the total of a column. */
   placed?(row: number, col: number): { id: string; ci: number; row: number } | { id: string; ci: number; total: (v: Vec | undefined) => Cell } | null
@@ -1090,7 +1096,14 @@ const SPILL_PASSES = 6
  * Returns one result per sheet, keyed by `id` where it has one and by `name`
  * otherwise.
  */
-export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string, CellRecalc> {
+/**
+ * A calculation that is kept, for the next edit. `update` takes the cells that are others now, by the position of their
+ * sheet, and works out what hangs on them: the same results as all of it from nothing, or null when it cannot be sure of
+ * that, and then all of it is worked out. After null it is of no more use.
+ */
+export interface Kept { update(now: string | undefined, changes: ReadonlyMap<number, readonly string[]>): Map<string, CellRecalc> | null }
+
+export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kept?: Kept }): Map<string, CellRecalc> {
   /** name → the sheet POSITION a reference to that name resolves to. */
   const byName = new Map<string, number>()
   sheets.forEach((s, i) => {
@@ -1107,6 +1120,19 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
 
   // every formula in the workbook, and the one graph they all live in
   const formulas = new Map<string, { at: number; row: number; col: number; src: string }>()
+  /** the time a formula reads: the last edit's */
+  let clock = now
+  /** who reads which cell: made for the first edit, so that opening costs nothing more */
+  let readers: Readers | null = null
+  /** formulas that read the time */
+  const timed = new Set<string>()
+  const readsOf = (k: string, at: number, bound: { expr: string; deps: Dep[] }): void => {
+    readers!.set(k, bound.deps.flatMap((d): Box[] => {
+      const on = !d.at || d.positional ? -1 : d.sheet === undefined ? at : byName.get(sheetKey(d.sheet)) ?? -1
+      return on < 0 || d.at!.row < 0 || d.at!.col < 0 ? [] : [[on, d.at!.row, d.at!.col, d.at!.row + d.at!.rows - 1, d.at!.col + d.at!.cols - 1]]
+    }))
+    if (TIMED.test(bound.expr)) timed.add(k); else timed.delete(k)
+  }
   sheets.forEach((s, i) => {
     for (const f of formulasOf(s.source)) {
       formulas.set(node(i, f.row, f.col), { at: i, row: f.row, col: f.col, src: s.structured ? s.structured(f.src, f.row) : f.src })
@@ -1181,6 +1207,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     links: Map<string, string>
     sparks: Map<string, SparkSpec>
     arrays: Set<string>
+    update?: (now: string | undefined, changes: ReadonlyMap<number, readonly string[]>) => string[] | null
   }
 
   const anySpill = sheets.some((s) => s.source.spill)
@@ -1455,10 +1482,10 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       for (const ci of names) { const v = columnNow(f.at, ci); if (v) for (const k of out.keys()) if (g.keys[ci].includes(k.toLowerCase())) out.set(k, v) }
       return out
     }
-    const readers = new Map<number, (r: ScopedRef) => Cell>()
+    const reads = new Map<number, (r: ScopedRef) => Cell>()
     const readerOf = (at: number): (r: ScopedRef) => Cell => {
-      let rd = readers.get(at)
-      if (!rd) { rd = readFrom(at); readers.set(at, rd) }
+      let rd = reads.get(at)
+      if (!rd) { rd = readFrom(at); reads.set(at, rd) }
       return rd
     }
 
@@ -1497,6 +1524,8 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     }
 
     const attempts: Attempt[] = []
+    /** where results of several cells are, or would be if there was room: for `update`, whoever types there wants all of it worked out */
+    const rooms = new Map<string, Box>()
     const write = (a: Attempt, claims: Map<string, SpillClaim>): void => {
       const shape = { anchor: a.k, rows: a.rows, cols: a.cols }
       claims.set(a.k, shape)
@@ -1529,6 +1558,24 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     const order: string[] = []
     const sparks = new Map<string, SparkSpec>(), arrays = new Set<string>()
     const live = new Map<string, SpillClaim>()
+    /** One formula worked out, and what it comes to written down. */
+    const evaluated = (k: string, f: { at: number; row: number; col: number; src: string }): CellResult => {
+      const res = evalCellArray(f.src, readerOf(f.at), {
+        now: clock, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, mark: markOf(f.at), range: listOf(f.at),
+      })
+      values.set(k, res.value)
+      if (res.array) arrays.add(k)
+      // A HYPERLINK cell is evaluated a second time in link mode, so the
+      // address is whatever the formula computes — `HYPERLINK(A1, "Open")`.
+      if (namesHyperlink(f.src)) {
+        const to = evalCellArray(f.src, readerOf(f.at), {
+          now: clock, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, link: true, range: listOf(f.at),
+        }).value
+        if (typeof to === 'string' && to) links.set(k, to)
+      }
+      if (res.spark) sparks.set(k, res.spark)
+      return res
+    }
     // (by a number that goes up: `shift` moves everything behind it, 100,000 times 100,000)
     for (let at = 0; at < queue.length; at++) {
       const k = queue[at]
@@ -1542,24 +1589,12 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       const f = formulas.get(k)
       if (!f) { next(); continue } // a whole column: nothing to work out, it is ready
       order.push(k)
-      const res = evalCellArray(f.src, readerOf(f.at), {
-        now, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, mark: markOf(f.at), range: listOf(f.at),
-      })
-      values.set(k, res.value)
-      if (res.array) arrays.add(k)
-      // A HYPERLINK cell is evaluated a second time in link mode, so the
-      // address is whatever the formula computes — `HYPERLINK(A1, "Open")`.
-      if (namesHyperlink(f.src)) {
-        const to = evalCellArray(f.src, readerOf(f.at), {
-          now, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, link: true, range: listOf(f.at),
-        }).value
-        if (typeof to === 'string' && to) links.set(k, to)
-      }
-      if (res.spark) sparks.set(k, res.spark)
+      const res = evaluated(k, f)
       if (res.cells && sheets[f.at]?.source.spill) {
         const a: Attempt = {
           k, at: f.at, row: f.row, col: f.col, rows: res.rows, cols: res.cols, cells: res.cells,
         }
+        if (keep) rooms.set(k, [a.at, a.row, a.col, a.row + a.rows - 1, a.col + a.cols - 1])
         const why = blocked(a)
         if (why) values.set(k, spillError(why))
         else { attempts.push(a); write(a, live) }
@@ -1615,7 +1650,49 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       if (!settled.has(k)) { cycles.push(k); values.set(k, ERR_CYCLE()) }
     }
 
-    return { values, order, cycles, claims, links, sparks, arrays }
+    // (which formula waits for which is known by `readers`, and this is a lot)
+    needs.clear(); feeds.clear(); left.clear(); queue.length = 0; lists.clear()
+    const update = (at: string | undefined, changes: ReadonlyMap<number, readonly string[]>): string[] | null => {
+      clock = at
+      if (!readers) { readers = new Readers(node); for (const [k, f] of formulas) readsOf(k, f.at, bindRefs(formulaBody(f.src), scopeOf(f.at))) }
+      const from = new Map<string, { k: string; at: number; row: number; col: number }>(), due = new Set<string>(), did: string[] = []
+      for (const k of timed) { from.set(k, { k, ...formulas.get(k)! }); due.add(k) }
+      for (const [i, l] of changes) for (const key of l) {
+        const p = posOf(key), s = sheets[i]
+        if (!p || !s) return null
+        if (s.source.covered?.(p.row, p.col)) continue // (under a table: nobody reads it)
+        for (const b of rooms.values()) if (b[0] === i && p.row >= b[1] && p.col >= b[2] && p.row <= b[3] && p.col <= b[4]) return null
+        const k = node(i, p.row, p.col), was = formulas.get(k), text = s.source.formulaAt(p.row, p.col), src = text === undefined ? undefined : s.structured ? s.structured(text, p.row) : text
+        from.set(k, { k, at: i, row: p.row, col: p.col })
+        if (was && was.src === src) continue
+        for (const m of [values, links, sparks]) m.delete(k)
+        arrays.delete(k)
+        did.push(k)
+        if (src === undefined) { formulas.delete(k); readers!.drop(k); timed.delete(k); due.delete(k) } else {
+          formulas.set(k, { at: i, row: p.row, col: p.col, src })
+          readsOf(k, i, bindRefs(formulaBody(src), scopeOf(i)))
+          due.add(k)
+        }
+      }
+      const place = (k: string): { at: number; row: number; col: number } => formulas.get(k) ?? from.get(k)!
+      const work = (k: string, hot: boolean): boolean | null => {
+        const f = formulas.get(k)
+        if (!f) return true // (a value that was typed, or a cell cleared)
+        if (!hot && !due.has(k)) return false
+        if (sheets[f.at].graph || sheets[f.at].kind === 'dataset') return null // (a cell of a dataset: its columns hang on it)
+        if (rooms.has(k)) return null
+        const had = values.get(k), knew = values.has(k)
+        links.delete(k); sparks.delete(k); arrays.delete(k)
+        const res = evaluated(k, f)
+        if (res.cells && sheets[f.at].source.spill) return null
+        did.push(k)
+        return !knew || !sameCell(had, res.value)
+      }
+      const ok = readers!.run([...from.values()], place, work)
+      lists.clear()
+      return ok ? did : null
+    }
+    return { values, order, cycles, claims, links, sparks, arrays, ...(keep && !cycles.length ? { update } : {}) }
   }
 
   /** Do two passes agree about where every spill landed? */
@@ -1650,6 +1727,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
         if (k !== c.anchor) pass.values.delete(k)
       }
       pass.claims = new Map()
+      delete pass.update
     }
   }
 
@@ -1679,8 +1757,37 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
   for (const [id, c] of pass.claims) {
     bucket(id)?.spills.set(cellOf(id), { anchor: cellOf(c.anchor), rows: c.rows, cols: c.cols })
   }
+  const step = pass.update
+  if (keep && step) {
+    let last = out
+    keep.kept = { update: (at, changes) => {
+      const did = step(at, changes)
+      if (!did) return null
+      // whoever still holds the results of before keeps them as they were
+      const next = new Map(last), mine = new Set<string>()
+      for (const id of did) {
+        const s = keyed[Number(id.slice(0, id.indexOf(NODE_SEP)))], c = cellOf(id)
+        let b = next.get(s)!
+        if (!mine.has(s)) { mine.add(s); next.set(s, (b = { ...b, values: new Map(b.values), ...(b.links ? { links: new Map(b.links) } : {}), ...(b.arrays ? { arrays: new Set(b.arrays) } : {}), ...(b.sparks ? { sparks: new Map(b.sparks) } : {}) })) }
+        const put = <V,>(from: Map<string, V>, to: Map<string, V> | undefined, make: () => Map<string, V>): void => { if (from.has(id)) (to ?? make()).set(c, from.get(id)!); else to?.delete(c) }
+        put(pass.values, b.values, () => b.values)
+        put(pass.links, b.links, () => (b.links = new Map()))
+        put(pass.sparks, b.sparks, () => (b.sparks = new Map()))
+        if (pass.arrays.has(id)) (b.arrays ??= new Set()).add(c); else b.arrays?.delete(c)
+      }
+      return (last = next)
+    } }
+  }
   return out
 }
+
+/** Reads the time of the last edit. */
+const TIMED = /\b(?:NOW|TODAY)\s*\(/i
+
+/** The same result: `0` and `-0` are two, and so are two errors that say something else. */
+export const sameCell = (a: unknown, b: unknown): boolean => Object.is(a, b)
+  || (a instanceof FormulaError && b instanceof FormulaError && a.code === b.code && a.why === b.why)
+  || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => sameCell(x, b[i])))
 
 /**
  * How far a sheet is occupied once its spills are counted.
@@ -1812,7 +1919,8 @@ function posOf(key: string): { row: number; col: number } | null {
  */
 export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'>): CellSource {
   const hiddenRows = outlineOf(sheet, 'rows').hidden
-  const cells = new Map<string, CanvasCell>()
+  /** what each cell SAID, and not the cell: one that is changed in place is seen by `renew` too */
+  const cells = new Map<string, { v: unknown; f: unknown }>()
   // A cell under a merge that is not its anchor reads as EMPTY, as in Excel —
   // whatever a peer or an import left stored there (merge.ts).
   const merged = mergesOf(sheet)
@@ -1821,6 +1929,8 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'
   const reach = new Map<number, number>()
   let rows = 0
   let cols = 0
+  /** for `renew`: under which keys the cells were found */
+  let keys = 0
 
   // `Object.keys` and an index, not `Object.entries`: the same keys in the same
   // order, without a [key, value] pair allocated per cell — measured 2 to 3x
@@ -1834,7 +1944,8 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'
     // that the file does not say is there. validate.ts reports it.
     if (!p || !cell) continue
     if (merged.length && isHiddenByMerge(merged, p.row, p.col)) continue
-    cells.set(cellKey(p.row, p.col), cell)
+    keys++
+    cells.set(cellKey(p.row, p.col), { v: cell.v, f: cell.f })
     if (p.row >= rows) rows = p.row + 1
     if (p.col >= cols) cols = p.col + 1
     const far = reach.get(p.col)
@@ -1843,9 +1954,53 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'
     if (typeof f === 'string' && f.trim() !== '') formulas.push({ row: p.row, col: p.col, src: f })
   }
 
+  const renew = (now: Pick<CanvasSheet, 'cells'>): string[] | null => {
+    if (keys !== cells.size) return null // (one cell under two spellings: which of them counts is for a new source to say)
+    const all = now.cells ?? {}, out: string[] = [], shrunk = new Set<number>()
+    let seen = 0
+    for (const key of Object.keys(all)) {
+      const cell = all[key], same = cells.get(key)
+      if (same && cell && same.f === cell.f && Object.is(same.v, cell.v)) { seen++; continue } // (nearly all of them)
+      const p = posOf(key)
+      if (!p || !cell) continue
+      if (merged.length && isHiddenByMerge(merged, p.row, p.col)) continue
+      const k = cellKey(p.row, p.col), was = cells.get(k)
+      seen++
+      if (was && was.f === cell.f && Object.is(was.v, cell.v)) continue
+      cells.set(k, { v: cell.v, f: cell.f })
+      out.push(k)
+      if (p.row >= rows) rows = p.row + 1
+      if (p.col >= cols) cols = p.col + 1
+      const far = reach.get(p.col)
+      if (far === undefined || p.row > far) reach.set(p.col, p.row)
+    }
+    keys = cells.size
+    if (seen > cells.size) return null
+    if (seen < cells.size) {
+      const there = new Set<string>()
+      for (const key of Object.keys(all)) { const p = all[key] ? posOf(key) : null; if (p) there.add(cellKey(p.row, p.col)) }
+      for (const k of [...cells.keys()]) {
+        if (there.has(k)) continue
+        const p = posOf(k)!
+        cells.delete(k)
+        out.push(k)
+        if (reach.get(p.col) === p.row) shrunk.add(p.col)
+      }
+      keys = cells.size
+    }
+    if (shrunk.size) {
+      for (const c of shrunk) reach.delete(c)
+      for (const k of cells.keys()) { const p = posOf(k)!; if (shrunk.has(p.col) && p.row > (reach.get(p.col) ?? -1)) reach.set(p.col, p.row) }
+      rows = cols = 0
+      for (const [c, r] of reach) { rows = Math.max(rows, r + 1); cols = Math.max(cols, c + 1) }
+    }
+    return out
+  }
+
   return {
-    rows,
-    cols,
+    get rows() { return rows },
+    get cols() { return cols },
+    renew,
     // THE SPREADSHEET KIND, and the only one. See the SPILL block above.
     spill: true,
     ...(merged.length ? { merged: (r: number, c: number) => mergeAt(merged, r, c) !== null } : {}),

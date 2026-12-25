@@ -1259,6 +1259,11 @@ The version that came out of watching somebody use 0.2.0.
 - **Large workbooks calculate faster.** The workbook is worked out once for each
   change, and no longer once for the grid, once for each chart and once for the
   region label. Many formulas that read one cell no longer take many times longer.
+- **An edit works out only what depends on it.** With 100,000 formulas that is
+  0.1 to 0.8 seconds in place of 2.5. Rows put in or deleted, sheets, names and
+  edits of a dataset still work out everything.
+- **Data ▸ Recalculate everything** (Ctrl+Alt+F9) works out every formula again
+  and says so if a result on the screen was wrong.
 - **Charts of a dataset follow a colleague's edit** at once.
 - **Hide and show rows and columns** from the same menu, on a phone too. Hidden rows
   are not printed, SUBTOTAL(109) leaves them out, and they go to Excel and come

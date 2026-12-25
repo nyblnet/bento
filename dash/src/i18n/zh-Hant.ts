@@ -7,6 +7,10 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Recalculate everything": "全部重新計算",
+  "Work out every formula of the workbook again (Ctrl+Alt+F9)": "重新計算活頁簿中的每個公式 (Ctrl+Alt+F9)",
+  "Everything was worked out again. All results are the same as before.": "已全部重新計算。所有結果都與之前相同。",
+  "Some results on the screen were wrong and are right now ({n} cells). This is a mistake in dash: please report it.": "畫面上的一些結果曾經有誤，現在已更正（{n} 個儲存格）。這是 dash 的錯誤，請回報。",
   "Somebody else deleted the sheet you were typing in. You had typed: {what}": "其他人刪除了您正在輸入的工作表。您已輸入：{what}",
   "Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.": "其他人刪除了您剛剛輸入過內容的工作表：{what}。如果對方復原，它會回來。",
   "Somebody else changed the type of the column you had just typed in. Not in it: {what}.": "其他人變更了您剛剛輸入過的欄的類型。其中沒有：{what}。",

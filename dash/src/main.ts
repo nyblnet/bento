@@ -89,7 +89,7 @@ import {
   promoteRange, flattenToSpreadsheet, describeBox, detectHeader, trimBox, currentRegion,
   type CellBox, type CanvasView, type PromoteFinding,
 } from './promote.ts'
-import { calculated, editionOf } from './calc.ts'
+import { calculated, editionOf, recalculate } from './calc.ts'
 import { cellKey, isFormula } from './cellformula.ts'
 import { Store, type Patch, setColumnType } from './store.ts'
 import { starterDoc } from './starter.ts'
@@ -498,6 +498,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `<div class="dx-menu-sep"></div>` +
     // WHAT-IF, where Excel keeps it: Data ▸ What-If Analysis ▸ Goal Seek.
     barBtn('goalseek', ICON.goal, t('Goal Seek…'), t('Find the value of one cell that makes a formula reach a target')) +
+    barBtn('recalc', ICON.fx, t('Recalculate everything'), t('Work out every formula of the workbook again (Ctrl+Alt+F9)')) +
     `<div class="dx-menu-sep"></div>` +
     barBtn('flashfill', ICON.flash, t('Flash Fill'), t('Fill the column from the example typed beside your data (⌘E)')) +
     `<div class="dx-menu-sep"></div>` +
@@ -2257,6 +2258,19 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     }
     openGoalSeek({ store, sheetId: sheet.id, cursor: grid.sel?.cursor })
   })
+  // Every edit works out what hangs on it. This is all of it from nothing, for whoever doubts what they see, and it
+  // says whether anything on the screen was wrong.
+  const recalcAll = (): void => {
+    const wrong = recalculate(store.doc)
+    cvValues = null
+    grid.recalculated()
+    syncBridge()
+    if (!wrong.length) { toast(t('Everything was worked out again. All results are the same as before.')); return }
+    console.error('[bento-calc] results that were not right:', wrong.slice(0, 20).join(', '))
+    showFindings(findingsEl, [{ message: t('Some results on the screen were wrong and are right now ({n} cells). This is a mistake in dash: please report it.', { n: wrong.length }) }])
+  }
+  app.querySelector('[data-act="recalc"]')!.addEventListener('click', recalcAll)
+  document.addEventListener('keydown', (e) => { if (e.key === 'F9' && e.altKey && (e.ctrlKey || e.metaKey) && !e.shiftKey) { e.preventDefault(); recalcAll() } })
   // Rows and columns without a right click: on a phone, and from the keyboard.
   app.querySelector('[data-act="lines"]')!.addEventListener('click', () => {
     const r = app.querySelector('.dg-cell.dg-cursor')?.getBoundingClientRect(), x = r ? r.left : 80, y = r ? Math.min(r.bottom, innerHeight - 320) : 80
