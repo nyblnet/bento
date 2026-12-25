@@ -11,6 +11,7 @@
 // of a system notification (which shows text as text). No markup is built
 // from it here.
 
+import { noteEnd } from './atend.ts'
 import { t } from './i18n.ts'
 import { isBodySealed } from '../../kernel/src/save.ts'
 import { Arrivals, STALE_MS, badgeOf, countAttention, noticeOf, noticeTag, tabTitle, whyFor } from './attention.ts'
@@ -210,6 +211,7 @@ export function wireJumps(o: {
 
   jump.onclick = () => {
     divider()?.scrollIntoView({ block: 'start' })
+    noteEnd(o.scroll)
     sync()
   }
   done.onclick = () => { o.dismissNew(); sync() }

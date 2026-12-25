@@ -8,6 +8,17 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Nothing was attached: the conversation it was for is not open any more.": "何も添付されませんでした。添付先の会話はもう開かれていません。",
+  "This channel was deleted.": "このチャンネルは削除されました。",
+  "This channel was archived.": "このチャンネルはアーカイブされました。",
+  "This message was deleted.": "このメッセージは削除されました。",
+  "The first message of this thread was deleted.": "このスレッドの最初のメッセージが削除されました。",
+  "What you wrote is kept here and cannot be sent.": "書いた内容はここに残っていますが、送信できません。",
+  "Copy text": "テキストをコピー",
+  "Text copied": "テキストをコピーしました",
+  "Go to another channel": "別のチャンネルへ移動",
+  "#{name} was deleted. You are now in #{other}.": "#{name} は削除されました。現在 #{other} を表示しています。",
+  "The message you were editing was deleted. Your text is in the message box.": "編集中のメッセージが削除されました。書いた内容はメッセージ欄にあります。",
   "Offline mode is on in this browser: what you write here waits in this file until it is off.": "このブラウザーはオフラインモードです。解除するまで、ここに書いた内容はこのファイルに保管されます。",
   "Makes this talk live. The copy joins it and can write": "このトークをライブにします。コピーは参加し、書き込みもできます",
   "Go live and save an invite copy…": "ライブを開始して招待用コピーを保存…",

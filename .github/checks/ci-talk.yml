@@ -43,6 +43,11 @@ jobs:
         # The quick check's headless load for talk: the built shell on the
         # loader's inline path, offline, and a save round trip.
         run: node scripts/test-talk-boot-browser.mjs
+      - name: Writing while other people change the talk, the worst cases
+        # A deleted channel must not send the rest of a sentence to another one,
+        # the edit box keeps its cursor, a reply stays with its thread, a first
+        # message keeps its file. Every other case: talk-typing-browser below.
+        run: node scripts/test-talk-typing-browser.mjs
 
   talk-browser:
     runs-on: ubuntu-latest
@@ -119,3 +124,26 @@ jobs:
         # saved off gets back in; stopping holds. Through server/sync-worker's
         # Room in this process, never the deployed relay.
         run: node scripts/test-talk-sharing-browser.mjs
+
+  talk-typing-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix talk
+          npm run build:single --prefix talk
+      - name: Writing while other people change the talk, in a browser
+        # A change by somebody else after every letter: no field loses one, the
+        # caret stays, a composition is not cut off, a reader keeps their place.
+        run: node scripts/test-talk-typing-browser.mjs --full
