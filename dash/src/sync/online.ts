@@ -334,7 +334,7 @@ export class OnlineTransport implements Transport {
      *  that forgot everything (it expires when idle) */
     onReady: (seen: Set<string>, seq: number, whole: boolean) => boolean
     /** the relay has these edits */
-    onDelivered?: (ops: Op[]) => boolean | void
+    onDelivered?: (ops: Op[]) => 'now' | 'soon' | void
     onRefused?: (code: RefusalCode, ops: Op[] | null) => void
   }
   private auth?: AuthSpec
@@ -691,9 +691,9 @@ export class OnlineTransport implements Transport {
     this.inFlight = null
     this.stalls = 0
     if (!out) return
-    if (out.ops && this.hooks.onDelivered?.(out.ops)) this.snapSoon()
+    if (out.ops) this.snapSoon(this.hooks.onDelivered?.(out.ops))
     if (out.part && this.job && ++this.job.at >= this.job.parts) {
-      if (this.job.ops) { if (this.hooks.onDelivered?.(this.job.ops)) this.snapSoon() }
+      if (this.job.ops) this.snapSoon(this.hooks.onDelivered?.(this.job.ops))
       else this.snapNext = true // the room can have it as its snapshot now
       this.job = null
     }
@@ -863,9 +863,13 @@ export class OnlineTransport implements Transport {
   }
 
   /** A new snapshot now, or, when there was one just before, a little later for all that has come meanwhile. */
-  private snapSoon() {
-    const wait = this.soonAt + SNAP_GATHER_MS - Date.now()
+  private snapSoon(when: 'now' | 'soon' | void) {
+    if (!when) return
+    const wait = when === 'now' ? 0 : this.soonAt + SNAP_GATHER_MS - Date.now()
     if (wait <= 0) { this.soonAt = Date.now(); this.snapNext = true; return }
+    this.snapLater(wait)
+  }
+  private snapLater(wait: number) {
     this.soonTimer ??= setTimeout(() => {
       this.soonTimer = null
       this.soonAt = Date.now()
@@ -893,7 +897,7 @@ export class OnlineTransport implements Transport {
     this.snapInFlight = true
     try {
       const snap = this.hooks.getSnapshot()
-      if (!snap) return
+      if (!snap) { this.snapLater(SNAP_GATHER_MS); return }
       const text = await this.encrypt(new TextEncoder().encode(JSON.stringify(snap)))
       if (!text) return
       if (text.d.length + 260 > this.relayMax) {
@@ -918,7 +922,7 @@ export class OnlineTransport implements Transport {
     return { i: b64u.enc(iv), d: b64u.enc(new Uint8Array(ct)) }
   }
 
-  send(frame: Frame, must = false) {
+  send(frame: Frame, must: boolean | 'fits' = false) {
     this.head = { a: frame.a, pv: frame.pv }
     if (frame.t === 'ops') {
       for (const o of frame.ops) this.edits.set(`${o.a}:${o.s}`, o)
@@ -931,9 +935,9 @@ export class OnlineTransport implements Transport {
     void (async () => {
       // STORED, whatever its size: the room itself is what lacks this, and it drops
       // a snapshot that claims no more than the one it has.
-      if (must) { this.large = [frame]; this.pump(); return }
+      if (must === true) { this.large = [frame]; this.pump(); return }
       const bytes = new TextEncoder().encode(JSON.stringify(frame))
-      if (framed(bytes.length) > this.relayMax) return
+      if (framed(bytes.length) > this.relayMax) { if (must) { this.large = [frame]; this.pump() } return }
       const enc = await this.encrypt(bytes)
       if (!enc) return
       // the fork snapshot is ephemeral but replaces what every peer holds; sign
@@ -1004,7 +1008,7 @@ function transportFor(session: SyncSession, collab: CollabBlock, docId: string, 
   }
   return new OnlineTransport(collab.room, collab.key, docId, onFrame, {
     onSnap: (doc, state) => session.applySnapshot(doc, state, true),
-    getSnapshot: () => (session.state.missing.length ? null : session.snapshot()),
+    getSnapshot: () => (session.waitsForSheet ? null : session.snapshot()),
     onOpen: () => session.announce(),
     onReady: (seen, _q, whole) => session.onRelayReady(seen, whole),
     onDelivered: (ops) => session.delivered(ops),

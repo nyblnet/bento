@@ -9,7 +9,7 @@
 // hash of the content it describes and is ignored beside any other.
 
 import { readCell } from '../store.ts'
-import type { DashDoc, TableSheet } from '../model.ts'
+import type { DashDoc, TableSheet, Sheet } from '../model.ts'
 import { readLines } from './lines.ts'
 import { rowCount } from './check.ts'
 import { LOCAL_ONLY_DOC_KEYS, MAX_L, SYNC_V, hasUnsafeKeys, isBook, validOp, type Op, type SyncStateJSON } from './crdt.ts'
@@ -30,8 +30,8 @@ function shared(doc: DashDoc, lines = false): Record<string, unknown> {
 }
 
 /** 106 bits of a plain string hash: it tells documents apart, it does not prove anything. */
-export function contentHash(doc: DashDoc): string {
-  const s = JSON.stringify(shared(doc, true))
+export const contentHash = (doc: DashDoc): string => hashOf(JSON.stringify(shared(doc, true)))
+function hashOf(s: string): string {
   let a = 0xdeadbeef, b = 0x41c6ce57, c = 0x9e3779b9, d = 0x7f4a7c15
   for (let i = 0; i < s.length; i++) {
     const ch = s.charCodeAt(i)
@@ -43,6 +43,9 @@ export function contentHash(doc: DashDoc): string {
 
 const sorted = (_k: string, v: unknown): unknown => (v && typeof v === 'object' && !Array.isArray(v)
   ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v)
+
+/** what a sheet says, however a copy stores it, and what is known beside it (`DashSync.whatIsKnown`) */
+export const sheetHash = (s: Sheet, beside: unknown): string => hashOf(JSON.stringify([shared(tidy({ sheets: [s] } as unknown as DashDoc)), beside], sorted))
 
 const none = (v: unknown): boolean => !!v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length
 

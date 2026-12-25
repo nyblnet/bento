@@ -922,11 +922,16 @@ export class DashSync {
 
   /** sheets that somebody has shown again and that are not here: a file may leave out what is deleted */
   get lacking(): string[] {
-    const asked = Object.keys(this.pending).filter((n) => n[0] === 's' && !this.hidden(nodeSheet(n)) && this.pending[n].some((o) => o.op === 'und')).map(nodeSheet)
+    const asked = Object.keys(this.pending).filter((n) => n[0] === 's' && !this.hidden(nodeSheet(n)) && !!(this.pos[n] || this.tombs[n] || this.births[n]) && this.pending[n].some((o) => o.op === 'und')).map(nodeSheet)
     return [...asked, ...[...this.thin].filter((id) => !this.hidden(id) && !asked.includes(id))]
   }
   /** …of which nothing at all is here */
   get missing(): string[] { return this.lacking.filter((id) => !this.doc.sheets.some((s) => s.id === id)) }
+  /** What is known of a sheet beside what it shows: two copies that look the same may differ in it. */
+  whatIsKnown(sheet: string): unknown {
+    const of = <V,>(m: Record<string, V>): Record<string, V> => Object.fromEntries(Object.entries(m).filter(([n]) => nodeSheet(n) === sheet))
+    return [of(this.lost), of(this.stash), of(this.births), of(this.tombs), this.lines.sheetJSON(sheet) ?? null]
+  }
   /** a sheet, and since when it is shown (again) */
   shownSince(sheet: string): string { const n = shNode(sheet); return JSON.stringify([sheet, this.births[n], this.backs[n]]) }
   /** …or that are here as somebody put them in, without what was written on them before that was heard */
@@ -2341,17 +2346,18 @@ export class DashSync {
     }
   }
 
-  private pended = new WeakMap<Op[], Set<string>>()
+  private pended = new WeakMap<Op[], { n: number; keys: Set<string> }>()
   private pend(node: string, op: Op): void {
     dbg(node, `PEND ${op.op}@${op.l},${op.a}`)
     // (once: a snapshot brings what waits there, which may wait here too)
     const l = this.pending[node] ??= []
     let had = this.pended.get(l)
-    if (!had || had.size !== l.length) this.pended.set(l, had = new Set(l.map((o) => JSON.stringify(o))))
+    if (!had || had.n !== l.length) this.pended.set(l, had = { n: 0, keys: new Set(l.map((o) => JSON.stringify(o))) })
+    had.n = l.length
     const k = JSON.stringify(op)
-    if (had.has(k)) return
-    had.add(k)
-    l.push(op)
+    if (had.keys.has(k)) return
+    had.keys.add(k)
+    had.n = l.push(op)
   }
 
   /**
@@ -4703,7 +4709,14 @@ export class DashSync {
     this.readRefs(doc)
   }
   /** this state takes the place of another, beside the document that one had */
-  succeed(was: DashSync, doc: DashDoc): void {
+  /** What of this copy's sheets is deleted in the state that takes its place, and is not in it: with this state, as long as
+   *  the document is still this one's. */
+  leaving(next: DashSync, doc: DashDoc): { doc: DashDoc; state: SyncStateJSON } | null {
+    const sheets = [...this.doc.sheets, ...Object.values(this.attic)].filter((s) => !next.attic[s.id] && !this.own.has(s.id) && next.deleted(s.id) && !doc.sheets.some((x) => x.id === s.id))
+    return sheets.length ? clone({ doc: { ...this.doc, names: undefined, sheets: [...this.doc.sheets, ...Object.values(this.attic)] } as unknown as DashDoc, state: { ...this.toJSON(true), less: sheets.map((s) => s.id) } as SyncStateJSON }) : null
+  }
+  /** `kept`: what `leaving` said */
+  succeed(was: DashSync, doc: DashDoc, kept: ReturnType<DashSync['leaving']> = null): void {
     this.onLines = was.onLines
     this.onTaken = was.onTaken
     this.onKept = was.onKept
@@ -4715,13 +4728,17 @@ export class DashSync {
     this.again = was.again
     // The sheets that are deleted come with nobody's state: this window's undo needs them as it had them.
     const news = Object.entries(this.vv).some(([a, n]) => a !== this.actor && n > (was.vv[a] ?? 0))
-    for (const [id, sheet] of Object.entries(was.attic)) {
-      const n = shNode(id)
-      if (this.attic[id] || was.own.has(id) || !this.deleted(id) || doc.sheets.some((s) => s.id === id)) continue
+    this.doc = doc
+    // (their formulas say places as they were there: here others may have moved since)
+    const from = kept && new Theirs(kept.doc, kept.state), there = from?.inFrameOf(this, this.names())
+    for (const id of kept?.state.less ?? []) {
+      const n = shNode(id), sheet = there?.sheets.find((s) => s.id === id)
+      if (!from || !sheet) continue
       this.attic[id] = sheet
+      from.takeSheet(this, id)
       if (news || was.thin.has(id)) this.thin.add(id); else this.thin.delete(id)
       const mine = (node: string): boolean => node === n || nodeSheet(node) === id
-      for (const f of ['stash', 'lost', 'births', 'regs', 'rpos', 'rnamed'] as const) for (const [node, x] of Object.entries(was[f])) if (mine(node)) (this[f] as Record<string, unknown>)[node] ??= x
+      for (const f of ['stash', 'births', 'regs', 'rpos', 'rnamed'] as const) for (const [node, x] of Object.entries(was[f])) if (mine(node)) (this[f] as Record<string, unknown>)[node] ??= x
       if (was.base[id]) this.base[id] ??= was.base[id]
       if (was.born[id]) this.born[id] ??= was.born[id]
     }

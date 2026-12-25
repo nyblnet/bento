@@ -135,6 +135,7 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   const f = copy(B.file()), small = copy(B.doc), none = copy(B.doc), warn = console.warn; console.warn = () => {}
   B.session.stampInto(small, { edits: false }); B.session.stampInto(none, { budget: 10 }); console.warn = warn
   ok([f, small].every((x) => !x.collab.sync.attic && !JSON.stringify({ ...x.collab.sync, log: 0 }).includes('typed meanwhile') && JSON.stringify(x.collab.sync.tombs).includes('g')) && !JSON.stringify(small).includes('typed meanwhile'), 'its file and an invite say that there was such a sheet, and nothing that was in it')
+  await until(() => JSON.stringify(A.session.state.toJSON(true)).includes('typed meanwhile'), 5000) // (what was never sent is in no file)
   B.close(); await settle(100)
   const C: any = new Win(f).join(), D: any = new Win(small).join(), E: any = new Win(none).join(); await settle(400)
   A.store.undo()
@@ -249,6 +250,34 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   A.session.applyRemote(Array.from({ length: 3000 }, (_, i) => ({ a: 'zz', s: i + 1, l: 1, op: 'set', k: 'modified', of: `none${i}` })))
   ok(A.session.state.lacking.every((id: string) => id === 'g'), 'tabs that there never were are not asked for')
   A.close(); B.close(); C.close()
+}
+{
+  // shown again by somebody who closes at once: the room has it
+  const F: any = await sharedBook(), n = (w: any): any => w.doc.sheets.find((s: any) => s.id === 'n')?.cells.A1?.v, on = (w: any): Promise<boolean> => until(() => w.tr.status === 'open' && !w.tr.inReplay, 4000), snaps = (): number => relayOf(F).frames.filter((x) => x.kind === 'snap').length
+  const A: any = new Win(F).join(), B: any = new Win(F).join(); await on(A); await on(B)
+  A.commit({ op: 'setSheet', id: 'n', at: 1, sheet: { id: 'n', name: 'N', kind: 'canvas', cells: { A1: { v: 'n1' } } } }); await until(() => n(B) === 'n1', 3000)
+  B.leave(); A.commit({ op: 'setSheet', id: 'n' }); await settle(500); A.set('B1', 'x'); A.store.undo(); B.join(); await on(B); const gone = n(B) === undefined; const seen = snaps(); A.store.undo(); await until(() => snaps() > seen, 3000); A.close()
+  const C: any = new Win(F).join(); await on(C)
+  ok(gone && await until(() => n(C) === 'n1' && n(B) === 'n1', 3000), 'a tab brought back by somebody who then closes: it is there for who joins, and for who was away when it was deleted')
+  // …and who was away has it still when nobody sends it
+  const D: any = new Win(F), E: any = new Win(F); for (const w of [D, E]) w.commit({ op: 'setCanvasCells', sheet: 'g', cells: { C1: { v: 'both' } } }); D.session.applyRemote(copy(E.session.log)); E.session.applyRemote(copy(D.session.log)); for (const w of [D, E]) w.session.delivered(copy(w.session.log))
+  E.commit({ op: 'setSheet', id: 'g' }); const z = copy(E.session.snapshot()); D.session.applySnapshot(z.doc, z.state); const m = E.session.log.length; E.store.undo(); D.session.applyRemote(copy(E.session.log.slice(m)))
+  ok(D.cell('C1') === 'both' && !D.session.state.missing.length, 'a tab that a snapshot has not got stays with who had it, until it is shown again')
+  // …its formulas in the places of now
+  { const D: any = new Win(F), E: any = new Win(F); D.commit({ op: 'setSheet', id: 'm', at: 1, sheet: { id: 'm', name: 'M', kind: 'canvas', cells: { A1: { f: '=Grid!C1' } } } }); E.session.applyRemote(copy(D.session.log)); for (const w of [D, E]) w.session.delivered(copy(w.session.log))
+    E.commit({ op: 'setSheet', id: 'm' }); E.commit({ op: 'shiftCanvas', sheet: 'g', axis: 'col', at: 0, count: 1 }); const x = copy(E.session.snapshot()); D.session.applySnapshot(x.doc, x.state); D.session.applyRemote([{ a: 'w', s: 1, l: 99, op: 'und', n: 's\u001fm' }])
+    ok(D.doc.sheets.find((s: any) => s.id === 'm')?.cells.A1.f === '=Grid!D1', 'and its formulas point to where things are by then'); D.close(); E.close() }
+  // …and alone in the room
+  { const G: any = await sharedBook(), P: any = new Win(G).join(); await on(P); P.commit({ op: 'setSheet', id: 'n', at: 1, sheet: { id: 'n', name: 'N', kind: 'canvas', cells: { A1: { v: 'n1' } } } }); await settle(200); P.commit({ op: 'setSheet', id: 'n' }); await settle(700); P.store.undo(); await settle(700); P.close()
+    const Q: any = new Win(G).join(); ok(await until(() => n(Q) === 'n1', 2500), 'a tab brought back by somebody who closes a moment later, alone in the room: who comes next has it'); Q.close() }
+  // nobody has all of it, all have the same: nothing is sent; and one that there never was
+  for (const w of [B, C]) w.session.state.thin.add('n'); await settle(300); const k = snaps(), shipped: number[] = []; for (const w of [B, C]) { const real = w.session.shipSnapshot; w.session.shipSnapshot = (...a: any[]) => { shipped.push(1); real.apply(w.session, a) } }
+  B.session.ask(true); C.session.askedAt = 0; C.session.ask(true); await settle(2600)
+  ok(shipped.length === 0 && snaps() === k, 'who has the same of a tab as the one who asks sends nothing')
+  B.session.applyRemote([{ a: 'w', s: 1, l: 99, op: 'und', n: 's\u001fnever' }]); ok(!B.session.state.lacking.includes('never'), 'a tab that there never was is not waited for')
+  B.session.state.thin.add('n'); B.session.state.tombs['s\u001fq'] = [1, 'w']; B.session.applyRemote([{ a: 'w', s: 2, l: 100, op: 'und', n: 's\u001fq' }]); const holds = B.session.waitsForSheet
+  ok(holds && await until(() => !B.session.waitsForSheet, 24_000), 'a window that waits for a tab holds back the room’s snapshot, and not for good')
+  for (const w of [B, C, D, E]) w.close()
 }
 {
   // many tabs deleted one after the other

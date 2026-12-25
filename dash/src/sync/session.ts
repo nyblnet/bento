@@ -25,7 +25,7 @@ import type { CanvasSheet, DashDoc, Sheet } from '../model.ts'
 import { withUsedWords } from '../words.ts'
 import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, sheetOf, validOp, type Op, type SyncStateJSON } from './crdt.ts'
 import { collabOf, copyCanWrite, mintCollab } from './online.ts'
-import { contentHash, readState, sameContent, type SavedSync } from './origin.ts'
+import { contentHash, readState, sameContent, sheetHash, type SavedSync } from './origin.ts'
 import { mintDiff } from './restore.ts'
 import { shiftReader } from '../addresses.ts'
 import { lsGet, lsJson } from '../../../kernel/src/storage.ts'
@@ -53,7 +53,7 @@ export interface Peer extends PresenceInfo {
 
 interface HelloFrame { t: 'hello'; a: string; vv: Record<string, number>; p: PresenceInfo }
 interface OpsFrame { t: 'ops'; a: string; ops: Op[] }
-interface NeedFrame { t: 'need'; a: string; vv: Record<string, number>; lack?: string[] }
+interface NeedFrame { t: 'need'; a: string; vv: Record<string, number>; lack?: string[]; has?: Record<string, string> }
 interface PresFrame { t: 'p'; a: string; p: PresenceInfo }
 interface ByeFrame { t: 'bye'; a: string }
 interface SnapFrame { t: 'snap'; a: string; doc: DashDoc; state: SyncStateJSON }
@@ -68,8 +68,8 @@ export type Frame = (HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | 
 
 export interface Transport {
   readonly kind: string
-  /** `must`: a snapshot peers cannot do without, however large */
-  send(frame: Frame, must?: boolean): void
+  /** `must`: a snapshot peers cannot do without, however large. 'fits': the room keeps it only when it does not fit one frame */
+  send(frame: Frame, must?: boolean | 'fits'): void
   close(): void
 }
 
@@ -212,7 +212,7 @@ export class SyncSession {
     if (this.askTimer) clearTimeout(this.askTimer)
     if (this.lendTimer) clearTimeout(this.lendTimer)
     this.askTimer = this.lendTimer = null
-    for (const l of [this.leftOut, this.askedFor, this.lent, this.poorer, this.replayed]) l.clear()
+    for (const l of [this.leftOut, this.gaveUp, this.askedFor, this.lent, this.poorer, this.replayed]) l.clear()
     this.tainted = false
     this.begun = false
     this.edited = false
@@ -522,7 +522,7 @@ export class SyncSession {
     }
   }
 
-  private shipSnapshot(to: Transport[] = this.transports, must = false) {
+  private shipSnapshot(to: Transport[] = this.transports, must: boolean | 'fits' = false) {
     const s = this.snapshot()
     for (const tr of to) tr.send({ t: 'snap', a: this.actor, doc: s.doc, state: s.state, pv: SYNC_V }, must)
   }
@@ -596,18 +596,20 @@ export class SyncSession {
     this.onFrame(f, true)
   }
 
-  /** The relay holds these edits: everyone who joins is sent them. True when one is about a sheet that is deleted:
-   *  what was on it should leave the room, with the edits that a new snapshot takes the place of. */
-  delivered(ops: Op[]): boolean {
-    let old = false
+  /** The relay holds these edits: everyone who joins is sent them. Says when the room should have a new snapshot:
+   *  'soon' when one is about a sheet that is deleted (what was on it should leave the room, with the edits that a
+   *  snapshot takes the place of), 'now' when one shows a sheet again (the room's snapshot has not got it). */
+  delivered(ops: Op[]): 'now' | 'soon' | undefined {
+    let old = false, back = false
     for (const o of ops) {
       this.stored.add(keyOf(o))
       const id = o && typeof o === 'object' ? sheetOf(o) : undefined
       if (typeof id !== 'string') continue
       if (this.replaying) this.replayed.add(id)
       old ||= this.state.hidden(id)
+      back ||= o.op === 'und'
     }
-    return old
+    return back ? 'now' : old ? 'soon' : undefined
   }
   /** the sheets that the edits stored in the room are about */
   private replayed = new Set<string>()
@@ -647,19 +649,31 @@ export class SyncSession {
     const wait = first ? 0 : this.askedAt + ASK_AGAIN_MS - Date.now()
     if (wait <= 0) {
       this.askedAt = Date.now()
-      this.send({ t: 'need', a: this.actor, vv: this.state.vv, ...(more ? { lack } : {}) })
+      this.send({ t: 'need', a: this.actor, vv: this.state.vv, ...(more ? { lack, has: this.hashes(lack) } : {}) })
       if (more) this.asks++
     }
     if (more || wait > 0) this.askLater(wait > 0 ? wait : ASK_AGAIN_MS)
+  }
+  /** of the sheets that are here: who has just the same has nothing to give */
+  private hashes(ids: string[]): Record<string, string> {
+    return Object.fromEntries(this.store.doc.sheets.filter((s) => ids.includes(s.id)).map((s) => [s.id, sheetHash(s, this.state.whatIsKnown(s.id))]))
   }
   private askLater(ms: number, again = false) {
     this.askTimer ??= setTimeout(() => {
       this.askTimer = null
       if (this.state.gappedActors.length || (this.state.lacking.length && (again || this.asks < ASKS))) this.ask(again)
-      else this.tellLeftOut()
+      else {
+        for (const id of this.state.lacking) this.gaveUp.add(this.state.shownSince(id))
+        this.tellLeftOut()
+      }
     }, ms)
   }
   private asks = 0
+  /** …and nobody had the rest */
+  private gaveUp = new Set<string>()
+  /** A sheet is asked for that is not here at all: the room may still hold the edits that made it, and a snapshot
+   *  from here would take their place. (Not for good: nobody may have it.) */
+  get waitsForSheet(): boolean { return this.state.missing.some((id) => !this.gaveUp.has(this.state.shownSince(id))) }
   private askedFor = new Set<string>()
 
   /** Sheets of which the file held edits that nobody was sent, and that it left out as deleted (`stampInto`):
@@ -681,7 +695,7 @@ export class SyncSession {
     if (old) this.lent.clear()
     for (const k of keys) this.lent.add(k)
     this.lentAt = Date.now()
-    this.shipSnapshot(this.transports, true)
+    this.shipSnapshot(this.transports, 'fits')
   }
   /** Who may not have all of a sheet gives those who have a moment, and sends its own unless they did
    *  (or somebody sent the same). */
@@ -741,7 +755,8 @@ export class SyncSession {
         const poor = this.state.lacking, want = new Set<unknown>(Array.isArray(f.lack) ? f.lack : [])
         const here = want.size ? this.store.doc.sheets.map((s) => s.id).filter((id) => want.has(id)) : [], rest = here.filter((id) => poor.includes(id))
         if (rest.length < here.length) this.lend(here.filter((id) => !poor.includes(id)))
-        if (rest.length) this.lendLater(rest)
+        const has = f.has && typeof f.has === 'object' ? f.has : {}, mine = this.hashes(rest), other = rest.filter((id) => !Object.hasOwn(has, id) || has[id] !== mine[id])
+        if (other.length) this.lendLater(other)
         // (the answer goes to everybody: no need to ask the same)
         if (poor.length && poor.every((id) => want.has(id)) && Date.now() - this.askedAt > ASK_AGAIN_MS) { this.askedAt = Date.now(); this.asks = Math.max(this.asks, 1); this.askedFor = new Set(poor.map((id) => this.state.shownSince(id))); this.askLater(ASK_AGAIN_MS) }
         break
@@ -1036,7 +1051,7 @@ export class SyncSession {
       // here on it began where the room did, and can come back as above.
       if (state.o && !this.tainted && state.o !== this.state.origin) {
         const r = this.rebuilt(rdoc, state)
-        if (r && sameContent(r.doc, this.store.doc)) { r.state.succeed(this.state, this.store.doc); this.state = r.state }
+        if (r && sameContent(r.doc, this.store.doc)) { r.state.succeed(this.state, this.store.doc, this.state.leaving(r.state, r.doc)); this.state = r.state }
       }
     } finally {
       this.applying = false
@@ -1091,11 +1106,11 @@ export class SyncSession {
 
   /** Show the rebuilt document in place of this one, and keep what is this copy's own. */
   private become(r: { doc: DashDoc; state: DashSync }) {
-    const doc = this.store.doc as unknown as Record<string, unknown>, next = r.doc as unknown as Record<string, unknown>
+    const doc = this.store.doc as unknown as Record<string, unknown>, next = r.doc as unknown as Record<string, unknown>, kept = this.state.leaving(r.state, r.doc)
     for (const k of Object.keys(doc)) if (!LOCAL_ONLY_DOC_KEYS.has(k) && !(k in next)) delete doc[k]
     for (const k of Object.keys(next)) if (!LOCAL_ONLY_DOC_KEYS.has(k)) doc[k] = next[k]
     r.state.lamport = Math.max(r.state.lamport, this.state.lamport)
-    r.state.succeed(this.state, this.store.doc)
+    r.state.succeed(this.state, this.store.doc, kept)
     const was = this.state
     this.state = r.state
     // the editor, the selection and what is copied go with their rows, as for any insert
