@@ -80,9 +80,10 @@ const open = async (c, html) => {
 }
 const download = async (p, act) => { const [d] = await Promise.all([p.waitForEvent('download', { timeout: 8000 }), act()]); return readFileSync(await d.path(), 'utf8') }
 const save = (p) => download(p, () => p.click('#tkSave'))
-const menu = async (p, label) => { await p.click('#tkRight .bkm-trigger'); await p.locator('.bkm-item', { hasText: label }).first().click({ timeout: 4000 }) }
+// every row this rig presses is in the bar's Share menu
+const menu = async (p, label) => { await p.click('#tkLive'); await p.locator('.bkm-open .bkm-item', { hasText: label }).first().click({ timeout: 4000 }) }
 const live = (p, ms = 5000) => p.waitForFunction(() => window.bento.live() === 'open', null, { timeout: ms }).then(() => true, () => false)
-const goLive = async (p) => { await p.click('#tkLive'); return live(p) }
+const goLive = async (p) => { await menu(p, 'Start live session'); return live(p) }
 const says = (p, text) => p.evaluate((x) => window.bento.post(x), text)
 const hears = (p, text) => p.waitForFunction((x) => JSON.stringify(window.bento.doc.channels).includes(x), text, { timeout: 5000 }).then(() => true, () => false)
 const sharing = (p) => p.evaluate(() => { const c = window.bento.doc.collab; return { on: c.on, shared: c.shared, live: window.bento.live() } })
@@ -131,8 +132,7 @@ try {
     const eve = await person('Eve')
     const p = await open(eve, await savedChat(eve))
     await goLive(p)
-    await p.click('#tkLive')
-    await p.locator('.bkd-card button', { hasText: 'Stop sharing' }).click()
+    await menu(p, 'Stop sharing')
     await p.waitForFunction(() => window.bento.live() === 'off')
     const stopped = await save(p)
     await p.close()
@@ -185,8 +185,7 @@ try {
     const ana = await person('Ana')
     const a = await open(ana, await savedChat(ana))
     await goLive(a)
-    await a.click('#tkLive')
-    await a.locator('.bkd-card button', { hasText: 'Stop sharing' }).click()
+    await menu(a, 'Stop sharing')
     await a.waitForTimeout(300)
     ok((await sharing(a)).live === 'off' && docOf(await save(a)).collab.on === false, 'stopped, this copy is off and is saved off')
     const back = await open(ana, await save(a))
@@ -268,8 +267,7 @@ try {
     await offline.close()
     const v = await open(cy, await download(one, () => menu(one, 'Save a view-only copy…')))
     await two.close()
-    await one.click('#tkLive')
-    await one.locator('.bkd-card button', { hasText: 'Stop sharing' }).click()
+    await menu(one, 'Stop sharing')
     await one.waitForTimeout(300)
     ok(is(await line(one), CUT), `stopped, it says what is true then, not that only you can see it (${J(await line(one))})`)
     const back = await open(ana, await save(one))
@@ -300,12 +298,12 @@ try {
     const ana = await person('Ana', picker), ben = await person('Ben'), plain = await person('Dee')
     const file = await savedChat(plain)
     const a = await open(ana, file), other = await open(ana, file)
-    const state = (p) => p.evaluate(() => ({ collab: JSON.stringify(Object.entries(window.bento.doc.collab).sort()), live: window.bento.live(), save: document.getElementById('tkSave').textContent, line: document.getElementById('tkReach')?.textContent }))
+    const state = (p) => p.evaluate(() => ({ collab: JSON.stringify(Object.entries(window.bento.doc.collab).sort()), live: window.bento.live(), save: document.getElementById('tkSave').dataset.dirty, line: document.getElementById('tkReach')?.textContent }))
     const answer = (p, x) => p.evaluate((v) => { window.__answer = v }, x)
     const offers = async (p) => {
-      await p.click('#tkRight .bkm-trigger')
+      await p.click('#tkLive')
       const it = p.locator('.bkm-item', { hasText: 'Save an invite copy…' }).first()
-      const r = { text: await it.textContent(), off: await it.evaluate((n) => n.disabled || n.getAttribute('aria-disabled') === 'true') }
+      const r = { text: await it.textContent() + ' · ' + await it.getAttribute('title'), off: await it.evaluate((n) => n.disabled || n.getAttribute('aria-disabled') === 'true') }
       await p.keyboard.press('Escape')
       return r
     }
@@ -355,8 +353,8 @@ try {
       await menu(p, 'Save an invite copy…').catch(() => {})
       await p.waitForFunction((k) => window.__picked.length > k, n, { timeout: 2000 }).catch(() => {})
     }
-    const stop = async (p) => { await p.click('#tkLive'); await p.locator('.bkd-card button', { hasText: 'Stop sharing' }).click() }
-    const unsaved = (p) => p.evaluate(() => document.getElementById('tkSave').textContent.includes('•'))
+    const stop = async (p) => { await menu(p, 'Stop sharing') }
+    const unsaved = (p) => p.evaluate(() => document.getElementById('tkSave').dataset.dirty === '1')
     {
       const f = await savedChat(plain), p = await open(ana, f), n = world.log.sockets.length
       await dialog(p, 'cancel')

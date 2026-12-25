@@ -15,6 +15,15 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "“In the file” versions keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "As versões “No arquivo” guardam só o texto, não o das notas de rodapé. As de “Este navegador” ficam guardadas só aqui, por 30 dias.",
+  "Signatures made before this will show the history as changed.": "As assinaturas feitas antes mostrarão que o histórico mudou.",
+  "History takes {size} of this file.": "O histórico ocupa {size} deste arquivo.",
+  "Versions include text you have deleted. They travel in this file and in invites; reading copies, view-only copies and Copy document JSON leave them out.": "As versões incluem texto que você apagou. Elas viajam neste arquivo e nos convites; as cópias de leitura, as cópias somente para visualização e “Copiar JSON do documento” as deixam de fora.",
+  "Clear history…": "Limpar o histórico…",
+  "Clear history": "Limpar o histórico",
+  "The past text goes with them, including anything you deleted. Save the file for it to take effect.": "O texto anterior vai junto, incluindo o que você apagou. Salve o arquivo para que isso tenha efeito.",
+  "History removed. Save to write the file without it.": "Histórico limpo. Salve para gravar o arquivo sem ele.",
+  "The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.": "A imagem foi deixada de fora. Ela não pode ir em uma célula de tabela, em uma legenda ou em um documento com controle de alterações.",
   "Someone deleted the paragraph this note was for.": "Alguém excluiu o parágrafo ao qual esta nota se destinava.",
   "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "Nada foi alterado: outra pessoa trabalhou depois no mesmo texto, e isso removeria o trabalho dela. Pressione novamente para a etapa anterior.",
   "Someone deleted this paragraph. What you typed is kept.": "Alguém excluiu este parágrafo. O que você digitou foi mantido.",
@@ -91,7 +100,6 @@ export const pt: Catalog = {
   "Turn on smart quotes and dashes": "Ativar aspas e travessões tipográficos",
   "Smart quotes and dashes on": "Aspas e travessões tipográficos ativados",
   "Smart quotes and dashes off": "Aspas e travessões tipográficos desativados",
-  "“In the file” versions travel with every copy, but keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "As versões “No arquivo” acompanham cada cópia, mas guardam só o texto, não o das notas de rodapé. As de “Este navegador” ficam guardadas só aqui, por 30 dias.",
   "Restored the version of {when}. Footnote text isn’t kept in saved versions, so {n} footnote(s) deleted since could not come back. ⌘Z undoes it.": "A versão de {when} foi restaurada. As versões salvas não guardam o texto das notas de rodapé, então {n} nota(s) excluída(s) desde então não puderam voltar. ⌘Z desfaz.",
   "This document is sealed, so this browser keeps no copies of it.": "Este documento está selado, por isso este navegador não guarda cópias dele.",
   "No earlier versions yet. This browser keeps one as you edit, and “Name current version” records one in the file.": "Ainda não há versões anteriores. Este navegador guarda uma enquanto você edita, e “Nomear a versão atual” registra uma no arquivo.",

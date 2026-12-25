@@ -151,7 +151,7 @@ export class Store {
     // (touch) and a load (replace) do not come this way.
     const sealed = this.#unknownBlocks();
     if (scope !== 'doc' && sealed.has(scope.block)) return;
-    if (opts.undoable !== false && (run === null || run !== this.#run)) this.#push(this.#snap(scope));
+    if (opts.undoable !== false && !this.#together && (run === null || run !== this.#run)) this.#push(this.#snap(scope));
     this.#run = opts.undoable === false ? this.#run : run;
     fn(this.#doc);
     if (sealed.size) this.#doc.body.forEach((b, i) => {
@@ -167,6 +167,15 @@ export class Store {
     const out = new Map<string, string>();
     for (const b of this.#doc.body) if (!isKnownKind(b.kind)) out.set(b.id, JSON.stringify(b));
     return out;
+  }
+
+  #together = false;
+  /** The edits `fn` makes are one undo step. */
+  together(fn: () => void): void {
+    if (this.#locked) return;
+    this.#push(this.#snap('doc'));
+    this.#together = true;
+    try { fn(); } finally { this.#together = false; this.#run = null; }
   }
 
   /** End the current typing run, so the next edit starts a new undo step. */

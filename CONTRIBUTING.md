@@ -34,6 +34,14 @@ The current app lives in `slides/`. Common commands (run from `slides/`):
 | `npm run build:single` | Produces the shippable `dist-single/Bento_Slides.bento.html` — one file with the runtime, editor, and an empty document block. |
 | `node ../scripts/test-sync.ts` | The CRDT convergence rig. Run it after **any** change to `slides/src/sync/crdt.ts`; it has caught many ordering bugs. `SEEDS`, `STEPS`, and `ACTORS` env vars tune the fuzzing. |
 
+On Windows, the single-file build script uses Bash syntax. From PowerShell,
+run it with Git for Windows' Bash as npm's script shell for this command only
+(adjust the path if Git is installed elsewhere):
+
+```powershell
+npm --script-shell='C:/Program Files/Git/bin/bash.exe' run build:single
+```
+
 ## Where things live
 
 - `slides/src/model.ts` — the `bento/slides` JSON document model. **This is the

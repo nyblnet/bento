@@ -234,6 +234,33 @@ try {
   await p.keyboard.press('Escape')
   await p.waitForTimeout(60)
 
+
+  // ---- one-line menus: each thing is heard once ---------------------------------
+  // The sentence that was drawn under a name is a tooltip now, and a value stands
+  // at the row's end. In the tree: the name is the name alone, the rest its
+  // description.
+  console.log('\nmenu rows, as they are read out')
+  await p.keyboard.press('Escape')
+  await go('sd-writing')
+  const line = await p.evaluate(() => window.bento.insertBlocks('sd-writing', null, [{ type: 'p', html: '' }])[0])
+  await p.locator(`[data-edit="${line}"]`).click()
+  await p.keyboard.type('/')
+  await p.waitForSelector('.sp-slash .sp-result, .sp-pop [data-insert]')
+  const heard = (n) => ({ name: n.name, desc: n.by.get(n.id).description?.value ?? '' })
+  const slash = (await ax()).filter((n) => n.role === 'option').map(heard)
+  const drawn = await p.evaluate(() => [...document.querySelectorAll('.sp-pop [data-insert]')].map((b) => b.querySelector('.sp-result-name, strong').textContent))
+  ok(slash.length === drawn.length && slash.every((o, i) => o.name === drawn[i]), `the / menu: a kind is named by its name alone (${JSON.stringify(slash.find((o, i) => o.name !== drawn[i]) ?? slash[0])})`)
+  ok(slash.length > 10 && slash.every((o) => o.desc && !o.name.includes(o.desc)), 'and what it says besides, a sentence or a Markdown trigger, is its description, once')
+  await p.keyboard.type('warning')
+  await p.waitForTimeout(60)
+  const found = await p.evaluate(() => [...document.querySelectorAll('.sp-pop [data-insert]')].map((b) => b.dataset.insert))
+  ok(found.length === 1 && /callout/.test(found[0]), `a word that no kind is called finds the one it describes: "warning" (${found.join(', ')})`)
+  await p.keyboard.press('Escape')
+  await p.locator('.sp-treelink.sp-here .sp-rowmore').click({ force: true })
+  await p.waitForSelector('.bkm-open .bkm-item')
+  const design = (await ax()).filter((n) => n.role === 'menuitem').map(heard).find((r) => r.name.startsWith('Design'))
+  ok(design?.name === 'Design' && /^Inherited/.test(design.desc), `a row that reports a value: "Design", and the value after it (${JSON.stringify(design)})`)
+  await p.keyboard.press('Escape')
 } catch (e) {
   ok(false, `the run reached its end (stopped at: ${String(e?.message ?? e).split('\n')[0]})`)
 }

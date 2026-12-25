@@ -70,6 +70,10 @@ a password (below), light and dark themes, a phone layout, translations
   n-th link), on the row itself, on the
   neighbouring message when it was deleted, else on the composer. The thread
   pane does the same (`src/focuskeep.ts`).
+  One message of a list takes Tab: the one the reader was last at, kept by its
+  id, or the newest. ↑ ↓ Home End walk the messages, Tab goes on into the
+  controls of the one in focus, and Esc goes back: from a control to its
+  message, from there to the composer.
 
 - **Files.** The paperclip, a paste or a drop onto a composer attaches files
   to the next message: up to 4 a message, 7 MB a file, 16 MB of files a talk.
@@ -239,7 +243,7 @@ a password (below), light and dark themes, a phone layout, translations
   - It is **born live** (`collab.on: true`): it exists to be shared, so it and
     its invite copy join their own room when opened. A name is still a claim.
   - It is saved **without a password**, also when the open talk has one (that
-    password is the open talk's). Set one from the private talk's own About.
+    password is the open talk's). Set one from the private talk's own *Save ▾*.
 - **Writing.** Enter sends and Shift+Enter breaks the line. A toolbar over
   each composer writes talk's own markdown around the selection: bold, italic,
   strikethrough, code, a code block, a quote, a list (⌘B, ⌘I, ⌘⇧X, ⌘E, ⌘⇧E,
@@ -287,7 +291,7 @@ a password (below), light and dark themes, a phone layout, translations
   - The tab title follows Slack: `(N)` when N unread messages mention you,
     `*` when anything else is unread in a channel you did not mute. An
     installed app's badge shows the same (a number, or a mark).
-  - *About → Notify me of mentions and replies…* (off until you turn it on;
+  - *Preferences → Notify me of mentions and replies…* (off until you turn it on;
     the browser asks for permission on that click) shows a desktop
     notification while the tab is in the background for a message that
     mentions you or replies to yours. It is the sender's name and the text
@@ -384,7 +388,7 @@ a password (below), light and dark themes, a phone layout, translations
 
 ### Import history
 
-*⋯ → Import history…* brings a conversation's history in from another
+*bento/talk (the File menu) → Import history…* brings a conversation's history in from another
 messenger, so it is kept in a file you own, with no 90-day limit and no device
 it is tied to. It reads a **Slack export** (the workspace ZIP), a
 **DiscordChatExporter** JSON, a **WhatsApp** chat export (`.txt`, or the `.zip`
@@ -455,7 +459,7 @@ dialog and resolves to what it added (or, as a dry run, would add).
 
 ### Markdown export
 
-*⋯ → Export as Markdown…* downloads this channel or every channel as a `.md`
+*bento/talk (the File menu) → Export as Markdown…* downloads this channel or every channel as a `.md`
 file. `window.bento.markdown({ channelId?, since? })` returns the same string.
 
 - A message with no usable time (0, or one a Date cannot hold) is listed
@@ -478,7 +482,7 @@ file. `window.bento.markdown({ channelId?, since? })` returns the same string.
 
 ### A password
 
-*About → Set a password…* seals the talk with the suite's `bento/enc` envelope
+*Save ▾ → Set a password…* seals the talk with the suite's `bento/enc` envelope
 (`docs/PLATFORM.md` §4): from the next save on, the file's document block is
 ciphertext, and the file opens at a password gate. There is no recovery: a
 forgotten password leaves a file nobody can open.
@@ -508,10 +512,10 @@ Simplified and Traditional Chinese (`zh-Hans`, `zh-Hant`), Spanish (`es`),
 French (`fr`), German (`de`), Italian (`it`) and Portuguese (`pt`, Brazilian in
 wording, as in bento/slides). That sentence is a description, not the list:
 the list is `LOCALES` in `scripts/build-talk-i18n.mjs`, `ls talk/src/i18n/` is
-the check, and the script fails when the two disagree. The picker in About is
+the check, and the script fails when the two disagree. The picker in Preferences is
 built from the packed table, so it cannot offer a different set.
 
-- The language is the **reader's**: the browser's, or the choice made in About
+- The language is the **reader's**: the browser's, or the choice made in Preferences
   (kept in this browser). It is never written into the talk, and what people
   wrote is never translated.
 - **A new UI string goes into every catalog in the same pull request.** Strings
@@ -523,7 +527,7 @@ built from the packed table, so it cannot offer a different set.
 - The catalogs were **machine-drafted and have not been reviewed by native
   speakers**. Corrections are welcome as ordinary edits to one catalog file.
 - Dates and clock times follow the browser's own locale, not the language
-  chosen in About.
+  chosen in Preferences.
 
 ## What is not, yet
 
