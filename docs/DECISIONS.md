@@ -23613,3 +23613,10 @@ typing run is sent when it pauses, and that undo refuses a whole step over one v
   a mix. Footnotes are taken note by note, so a reference that comes back has its note.
 
 Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-edit-browser.mjs`.
+
+## 2026-12-25 — bento/type is the one app that imports `convert/`, and only the modules listed
+
+`convert/` stays a library beside the apps: slides, dash, spaces and the kernel import nothing from it. bento/type reads and
+writes Word files itself (#1388), so it imports `docx-write` (one Word writer, shared with the CLI), `report` (what the
+writer could not hold) and `xml` (the reader that refuses a DOCTYPE). `scripts/test-convert/boundary.ts` lists the three
+imports with their reasons; any other one, or a listed one that is gone, fails.
