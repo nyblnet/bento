@@ -47,7 +47,7 @@ import {
   countViolations, columnRulePatch, boxRef, type DataRule,
 } from './datavalid.ts'
 import { mountTabs, renameSheetPatches, type SheetViews } from './tabs.ts'
-import { inferComputedType, retypePatch } from './computedtype.ts'
+import { asNamed, inferComputedType, retypePatch } from './computedtype.ts'
 import { buildCondFmtSection, condFmtPatch, readCondFmt } from './condfmtui.ts'
 import { toast } from './saveui.ts'
 import type { CanvasSheet, Column, ColumnType, Sheet, TableSheet } from './model.ts'
@@ -602,6 +602,8 @@ export function mountPanels(host: PanelsHost): Panels {
 
     // One expression for the WHOLE column — shown for a computed column only.
     if (typeof col.formula === 'string' && col.formula) {
+      // (judged by the names it was written with: a colleague may rename a column meanwhile)
+      const then = asNamed(sheet)
       const formula = text(col.formula, (v) => {
         const next = v.trim()
         if (next === (col.formula ?? '')) return
@@ -614,7 +616,7 @@ export function mountPanels(host: PanelsHost): Panels {
         // a type chosen by hand in the dropdown two rows up must not be undone by
         // an unrelated edit here. See computedtype.ts.
         const before = inferComputedType(sheet, col.formula ?? '', col.id)
-        const after = inferComputedType(sheet, next, col.id)
+        const after = inferComputedType(then, next, col.id)
         commit({
           op: 'setColumn', sheet: sheet.id, col: col.id,
           patch: retypePatch(col, before, after, next),

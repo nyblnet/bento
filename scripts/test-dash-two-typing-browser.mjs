@@ -34,9 +34,9 @@ const book = () => [
   { id: 't', name: 'People', kind: 'table', rids: [[1, 40]], nextRid: 41, steps: [], columns: [{ id: 'n', name: 'Name', type: 'text' }, { id: 'k', name: 'City', type: 'text' }], data: { n: { enc: 'raw', v: Array.from({ length: 40 }, (_, i) => `p${String(40 - i).padStart(2, '0')}`) }, k: { enc: 'raw', v: Array(40).fill('x') } } },
 ]
 try {
-  const pair = async () => {
+  const pair = async (sheets = book()) => {
     const file = join(dir, `${++made}.bento.html`), ctx = await b.newContext({ viewport: { width: 1300, height: 800 }, locale: 'en-US' })
-    writeFileSync(file, shell.replace(BLOCK, (_, a, _b, c) => a + JSON.stringify({ format: 'bento/dash', version: 1, docId: `tt-${made}-${process.pid}`, title: 'Two', sheets: book() }).replace(/</g, '\\u003c') + c))
+    writeFileSync(file, shell.replace(BLOCK, (_, a, _b, c) => a + JSON.stringify({ format: 'bento/dash', version: 1, docId: `tt-${made}-${process.pid}`, title: 'Two', sheets }).replace(/</g, '\\u003c') + c))
     await ctx.route(/^https?:/, (r) => r.abort()); await ctx.routeWebSocket(/.*/, (ws) => ws.close())
     const open = async () => { const p = await ctx.newPage(); p.setDefaultTimeout(6000); p.on('pageerror', (e) => errors.push(e.message)); p.on('dialog', (d) => d.accept().catch(() => {})); await p.goto(pathToFileURL(file).href); await p.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-sizer .dg-cell')); return p }
     const A = await open(), B = await open(); await A.waitForTimeout(300); return [A, B, ctx]
@@ -79,6 +79,28 @@ try {
     const of = (p) => p.evaluate(() => { const t = window.bento.doc.sheets[2], v = (c) => { const x = t.data[c]; return x.enc === 'dict' ? x.idx.map((i) => (i === null ? null : x.dict[i])) : x.v }; return v('n').filter((_, i) => v('k')[i] === 'Rotterdam') })
     eq([await of(B), await of(A)], [['p35'], ['p35']], 'every letter, with the person it was typed for')
     await ctx.close()
+  })
+  await part('the heading of a column', async () => {
+    const [A, B, ctx] = await pair(), d = does(A, B), heads = (p) => p.evaluate(() => window.bento.doc.sheets.find((s) => s.id === 't').columns.map((c) => c.name)), n1 = (p) => p.evaluate(() => window.bento.doc.sheets.find((s) => s.id === 't').data.n.v[0])
+    const go = (o) => A.evaluate((o) => window.bento.commit(o), o), open = async (id) => { await B.bringToFront(); await tab(B, 'People').click(); await B.locator(`.dg-h[data-col="${id}"] .dg-name`).dblclick(); await B.keyboard.press('ControlOrMeta+a') }
+    await open('k'); await letters(B, 'Home town', { 2: d.types, 4: d.renames, 6: async () => { await go({ op: 'setCells', sheet: 't', col: 'k', rids: [3], v: ['new'] }) }, 7: async () => { await go({ op: 'addColumn', sheet: 't', column: { id: 'z', name: 'Front', type: 'text' }, at: 0 }) } })
+    const half = await heads(B); await B.keyboard.press('Enter'); await A.waitForTimeout(300)
+    eq([half, await heads(B), await heads(A), await n1(B), await n1(A)], [['Front', 'Name', 'City'], ['Front', 'Name', 'Home town'], ['Front', 'Name', 'Home town'], 'p40', 'p40'], 'every letter, once Enter is pressed, for both, and nothing in a cell')
+    await open('k'); await letters(B, 'Nowhere', { 3: d.types }); await B.keyboard.press('Escape'); await A.waitForTimeout(200); eq([await heads(B), await heads(A)], [['Front', 'Name', 'Home town'], ['Front', 'Name', 'Home town']], 'Escape leaves it')
+    await open('k'); await B.keyboard.press('ArrowRight'); await go({ op: 'setColumn', sheet: 't', col: 'k', patch: { name: 'Theirs' } }); await B.waitForTimeout(200); await B.keyboard.press('Enter'); await A.waitForTimeout(200); eq([await heads(B), await heads(A)], [['Front', 'Name', 'Theirs'], ['Front', 'Name', 'Theirs']], 'nothing typed, and a colleague names it: that name stays')
+    await open('k'); await letters(B, 'Residence', { 4: async () => { const { ops } = { ops: { op: 'removeColumn', sheet: 't', col: 'k' } }; await go(ops) } }); await A.waitForTimeout(200)
+    eq([await heads(B), await heads(A), /You had typed: “Resi/.test(await B.locator('body').innerText()), await n1(B), await n1(A)], [['Front', 'Name'], ['Front', 'Name'], true, await n1(A), await n1(A)], 'the column goes away in the middle of it: it says so')
+    await ctx.close()
+  })
+  await part('a formula, in a dialog and in the panel, while a colleague renames the columns', async () => {
+    const T = () => [{ id: 't', name: 'Sales', kind: 'table', rids: [[1, 3]], nextRid: 4, steps: [], columns: [{ id: 'c0', name: 'Item', type: 'text' }, { id: 'c1', name: 'Price', type: 'number' }, { id: 'c2', name: 'Qty', type: 'number' }, { id: 'c3', name: 'Total', type: 'number', formula: 'Price+Qty' }], data: { c0: { enc: 'raw', v: ['a', 'b', 'c'] }, c1: { enc: 'raw', v: [2, 3, 5] }, c2: { enc: 'raw', v: [10, 20, 30] } } }]
+    const swapNames = async (A, B) => { await A.evaluate(() => { const c = (col, name) => window.bento.commit({ op: 'setColumn', sheet: 't', col, patch: { name } }); c('c1', 'z9'); c('c2', 'Price'); c('c1', 'Qty') }); await B.waitForFunction(() => window.bento.doc.sheets[0].columns[1].name === 'Qty') }
+    const cols = (p) => p.evaluate(() => window.bento.doc.sheets[0].columns.slice(3).map((c) => `${c.type} ${c.formula}`)), shown = (p, id) => p.evaluate((id) => [...document.querySelectorAll(`.dg-row .dg-cell[data-col="${id}"]`)].map((c) => c.textContent.trim()).filter(Boolean).join(' '), id)
+    { const [A, B, ctx] = await pair(T()); await B.bringToFront(); await B.locator('[data-act="formula"]').click(); const f = B.getByPlaceholder('e.g. Price * Quantity'); await f.click(); await B.keyboard.press('ControlOrMeta+a'); await B.keyboard.type('Price * 100'); await swapNames(A, B)
+      await B.keyboard.press('Tab'); await B.locator('.dx-ask-go').last().click(); await A.waitForTimeout(400); const id = await B.evaluate(() => window.bento.doc.sheets[0].columns[4]?.id)
+      eq([await cols(B), await cols(A), await shown(B, id), await shown(A, id)], [['number Qty+Price', 'number Qty * 100'], ['number Qty+Price', 'number Qty * 100'], '200 300 500', '200 300 500'], 'a new formula column'); await ctx.close() }
+    { const [A, B, ctx] = await pair(T()); await B.bringToFront(); await B.locator('.dg-h[data-col="c3"] .dg-name').click(); const f = B.locator('[data-dp-field="formula"]'); await f.waitFor(); await f.click(); await B.keyboard.press('ControlOrMeta+a'); await B.keyboard.type('Price * 100'); await swapNames(A, B)
+      await B.keyboard.press('Enter'); await A.waitForTimeout(400); eq([await cols(B), await cols(A), await shown(A, 'c3')], [['number Qty * 100'], ['number Qty * 100'], '200 300 500'], 'in the panel'); await ctx.close() }
   })
   await part('a tab’s name, a comment, Find, and a dialog', async () => {
     const [A, B, ctx] = await pair(), d = does(A, B)

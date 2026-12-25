@@ -16,6 +16,7 @@ import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, TableSheet } from './model.ts'
 import { judgePlacements, overlaps, placedOn, tableRect, hasTotals, tableRows, type Judged } from './placement.ts'
 import { flattenToSpreadsheet, promoteRange, type CellBox, type PromoteFinding, type PromoteResult } from './promote.ts'
+import { columnWords } from './colnames.ts'
 import { answersByRow, isErr } from './formula.ts'
 import { placedReader } from './placedgrid.ts'
 import { optionsIn } from './kinds.ts'
@@ -259,7 +260,7 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
 
   // The structured index as it will be: this table placed where its cells land.
   const idx = tableIndex(doc, new Map([...honoured, [table.id, asPlaced]]))
-  if (!placedJ) idx.byName.set(table.name.toLowerCase(), { table, placed: asPlaced, host: hostName })
+  if (!placedJ) for (const [k, x] of idx.byName) if (x.table === table) idx.byName.set(k, { table, placed: asPlaced, host: hostName })
 
   /** Rewrite one formula on sheet `sheetId` at `row` so nothing names this table. */
   const rewrite = (src: string, sheetId: string, row: number): string => {
@@ -274,7 +275,7 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
       return qualify(hostName, u.to ? formatSpan(move(u.from), inGrid(move(u.to))) : formatRef(move(u.from)), u.to?.twice)
     })
     out = mapStructured(out, (tw, spec, text) =>
-      tw.toLowerCase() === table.name.toLowerCase()
+      idx.byName.get(tw.toLowerCase())?.table === table
         ? resolveStructured(idx, tw, spec, { sheetId: sheetId === table.id ? hostId : sheetId, row }) ?? text
         : text)
     return out
@@ -459,8 +460,7 @@ function shiftFormula(src: string, dRow: number, dCol: number): string {
  * this table, or reads a whole column at once: it cannot stand in one cell.
  */
 function columnFormulaToA1(t: TableSheet, expr: string, anchor: { r: number; c: number }): ((row: number) => string) | null {
-  const colAt = (name: string): number =>
-    t.columns.findIndex((c) => c.name.toLowerCase() === name.toLowerCase() || c.id === name)
+  const at = columnWords(t.columns), colAt = (name: string): number => at.get(name.toLowerCase()) ?? -1
   let unknown = false
   const words = new Set<string>()
   mapNames(expr, (w) => { words.add(w); return w })

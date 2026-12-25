@@ -141,6 +141,8 @@ export function mapProp(sheet: string, key: string, v: unknown, m: Reader): unkn
   return JSON.stringify(next) === same ? v : next
 }
 
+/** in a rule of a column this is what it is about, whatever a column is called (condfmt.ts) */
+const VALUE: ReadonlySet<string> = new Set(['value'])
 function read(sheet: string, key: string, v: unknown, m: Reader): unknown {
   const list = (f: (e: Record<string, unknown>) => unknown): unknown => {
     if (!Array.isArray(v)) return v
@@ -150,7 +152,7 @@ function read(sheet: string, key: string, v: unknown, m: Reader): unknown {
   const ref = (s: string, on = sheet): string => (m.ids ? m.text(s, on) : areas(m.text(s, on)))
   switch (fieldOf(key)) {
     case 'formula:': return typeof v === 'string' && m.column ? m.column(v, sheet) : v
-    case 'condfmt': return isObj(v) && m.column ? Object.fromEntries(Object.entries(v).map(([c, l]) => [c, Array.isArray(l) ? l.map((r) => (isObj(r) && typeof r.expr === 'string' ? { ...r, expr: m.column!(r.expr, sheet) } : r)) : l])) : v
+    case 'condfmt': return isObj(v) && m.column ? Object.fromEntries(Object.entries(v).map(([c, l]) => [c, Array.isArray(l) ? l.map((r) => (isObj(r) && typeof r.expr === 'string' ? { ...r, expr: m.column!(r.expr, sheet, VALUE) } : r)) : l])) : v
     case 'steps': {
       const on = m.from?.(sheet)
       if (on === undefined || !m.column) return v

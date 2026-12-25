@@ -96,5 +96,47 @@ start('What is typed in a dataset at the moment it goes')
   { const [a, b] = people(), l = told(b); a.c(deleteColumn(a.sh('t'), 'k')); type(b, 2, 'BOB'); swap(a, b); ok(JSON.stringify(l) === '[["col","BOB"]]', 'its column deleted: he is told', l); undo(a); swap(a, b); all([a, b], (p) => vals(p, 'k').join(''), 'aBOBcdef', '…and it comes back') }
   { const [a, b] = people(), l = told(b); a.c({ op: 'setSheet', id: 't' }); type(b, 2, 'BOB'); swap(a, b); ok(JSON.stringify(l) === '[["sheet","BOB"]]', 'its tab deleted: he is told', l); undo(a); swap(a, b); all([a, b], (p) => vals(p, 'k').join(''), 'aBOBcdef', '…and it comes back') }
 }
+start('What a colleague does to a dataset, or a column, at the moment it goes')
+{
+  const view = (p: Any): string => { const t = p.sh('t'); return t?.kind === 'table' ? t.columns.map((c: Any) => `${c.name}:${c.type}${c.formula ? `=${c.formula}` : `[${vals(p, c.id).map((v) => v ?? '_').join('')}]`}`).join(' ') : 'no dataset' }
+  const conv = (p: Any): void => p.c(convertToRange(p.store.doc, 't').patches), gone = (p: Any): void => p.c({ op: 'setSheet', id: 't' }), noC = (p: Any): void => p.c(deleteColumn(p.sh('t'), 'c'))
+  const set = (col: string, patch: Any) => (p: Any): void => p.c({ op: 'setColumn', sheet: 't', col, patch })
+  const doc = (p: Any): void => p.c({ op: 'addColumn', sheet: 't', column: { id: 'c', name: 'Calc', type: 'number', formula: 'M*2' }, at: 2 })
+  const base = 'K:text[abcdef] M:number[123456] Calc:number=M*2 Z:number['
+  for (const [what, bob, how, want] of [
+    ['a formula changed', set('c', { formula: 'M*3' }), [conv, gone, noC], ['K:text[abcdef] M:number[123456] Calc:number=M*3']],
+    ['a column renamed', set('c', { name: 'Mine' }), [conv, gone, noC], ['K:text[abcdef] M:number[123456] Mine:number=M*2']],
+    ['the column that a formula reads renamed, and that formula changed', (p: Any) => { set('m', { name: 'Much' })(p); set('c', { formula: 'Much*3' })(p) }, [conv, gone, noC], ['K:text[abcdef] Much:number[123456] Calc:number=Much*3']],
+    ['a column made another type', (p: Any) => set('z', { type: 'text' })(p), [conv, gone], ['K:text[abcdef] M:number[123456] Calc:number=M*2 Z:text[']],
+    ['a row put in with values', (p: Any) => { p.c({ op: 'insertRows', sheet: 't', rids: [77], at: [2], values: { k: ['X'], m: [9] } }); p.c({ op: 'setCells', sheet: 't', col: 'm', rids: [77], v: [8] }) }, [conv, gone], ['K:text[abXcdef] M:number[1283456] Calc:number=M*2']],
+    ['a row deleted', (p: Any) => del(p, 'b'), [conv, gone], ['K:text[acdef] M:number[13456] Calc:number=M*2']],
+    ['a column put in with values', (p: Any) => p.c({ op: 'addColumn', sheet: 't', column: { id: 'n', name: 'New', type: 'text' }, at: 1, data: { enc: 'raw', v: ['p', 'q', 'r', 's', 't', 'u'] } }), [conv, gone], ['K:text[abcdef] New:text[pqrstu] M:number[123456] Calc:number=M*2']],
+    ['a column put in and typed in', (p: Any) => { p.c({ op: 'addColumn', sheet: 't', column: { id: 'n', name: 'New', type: 'text' }, at: 1, data: { enc: 'raw', v: Array(6).fill(null) } }); p.c({ op: 'setCells', sheet: 't', col: 'n', rids: [2], v: ['q'] }) }, [conv, gone], ['K:text[abcdef] New:text[_q____] M:number[123456] Calc:number=M*2']],
+    ['a column deleted', (p: Any) => p.c(deleteColumn(p.sh('t'), 'z')), [conv, gone], ['K:text[abcdef] M:number[123456] Calc:number=M*2$']],
+  ] as Any) for (const act of how) for (const first of [0, 1]) {
+    const [x, y, c] = people(3), [a, b] = first ? [y, x] : [x, y]; doc(a); swap(a, b, c); act(a); bob(b); const m = [a.mail(), b.mail()]; b.hear(m[0]); a.hear(m[1]); c.hear(m[first]); c.hear(m[1 - first]); undo(a); swap(a, b, c)
+    const v = view(a), w = want[0]; ok([b, c].every((p) => view(p) === v) && (w.endsWith('$') ? v === w.slice(0, -1) : v.startsWith(w)) && !a.refusedN, `${act === conv ? 'made a spreadsheet' : act === gone ? 'the tab deleted' : 'the column deleted'} and undone, ${what} meanwhile${first ? ' (by the other one)' : ''}`, [a, b, c].map(view).concat(a.refusedN))
+  }
+  for (const act of [conv, gone]) { const [a, b, c] = people(3); doc(a); a.c({ op: 'setCanvasCells', sheet: 's', cells: { E1: { f: '=SUM(T[M])+SUM(T[Calc])' } } }); swap(a, b, c); act(a); set('m', { name: 'Calc' })(b); set('c', { name: 'M' })(b); swap(a, b, c); undo(a); swap(a, b, c); ok([a, b, c].every((p) => view(p).startsWith('K:text[abcdef] Calc2:number[123456] M:number=Calc2*2') && p.sh('s').cells.E1.f === '=SUM(T[Calc2])+SUM(T[M])'), 'two columns have changed names: a formula on another sheet reads what it read', [a, b, c].map((p) => [view(p), p.sh('s').cells.E1.f])) }
+  { const [a, b] = people(); conv(a); b.c({ op: 'insertRows', sheet: 't', rids: [77], at: [2], values: { k: ['X'] } }); swap(a, b); undo(a); swap(a, b); a.store.redo(); swap(a, b); ok([a, b].every((p) => view(p).startsWith('K:text[abXcdef]')) && a.refusedN === 1, '…and to do it again would drop that row: it is refused, and says so', [view(a), view(b), a.refusedN]) }
+  { const [a, b] = people(); conv(a); swap(a, b); undo(a); swap(a, b); a.store.redo(); swap(a, b); ok([a, b].every((p) => view(p) === 'no dataset') && !a.refusedN, '…with nothing of anybody else’s in it, it is done again', [view(a), view(b), a.refusedN]) }
+}
+{
+  const [a, b, c] = people(3), l = (p: Any): string => JSON.stringify(p.sh('t').rids); b.c({ op: 'insertRows', sheet: 't', rids: [2010, 2011], at: [1, 2] }); c.c({ op: 'insertRows', sheet: 't', rids: [3060, 3061], at: [0, 1] }); const m = b.mail(), n = c.mail(); a.hear(n); a.hear(m); b.hear(n); a.c(convertToRange(a.store.doc, 't').patches); undo(a); const u = a.mail(); c.hear(u); c.hear(m); b.hear(u)
+  ok(l(a) === l(b) && l(a) === l(c), 'two people put rows in, a third makes a spreadsheet of it and back: one hears of the rows after that, and has them in the same places', [l(a), l(b), l(c)])
+}
+{
+  const [a, b] = people(), l = (p: Any): string => JSON.stringify(p.sh('t').rids); a.c({ op: 'deleteRows', sheet: 't', rids: [6] }); a.c(convertToRange(a.store.doc, 't').patches); undo(a); a.c({ op: 'insertRows', sheet: 't', rids: [6, 7], at: [5, 6] }); swap(a, b); ok(l(a) === '[[1,7]]' && l(b) === l(a), 'a row deleted, a spreadsheet made of it and back, two rows put at its end: at the end for a colleague too', [l(a), l(b)])
+}
+start('…or is changed')
+{
+  const told = (p: Any): Any[] => { const l: Any[] = []; p.sync.onTaken = (s: Any) => l.push([s.axis, ...s.said]); return l }, S = (l: Any): string => JSON.stringify(l), conv = (p: Any): void => p.c(convertToRange(p.store.doc, 't').patches)
+  const text = (p: Any): void => p.c({ op: 'setColumn', sheet: 't', col: 'm', patch: { type: 'text' } }), put = (p: Any, v: Any, rid = 2): void => p.c({ op: 'setCells', sheet: 't', col: 'm', rids: [rid], v: [v] }), set = (p: Any, col: string, patch: Any): void => p.c({ op: 'setColumn', sheet: 't', col, patch })
+  for (const first of [0, 1]) { const ps = people(), [a, b] = first ? [ps[1], ps[0]] : ps, l = told(b), m = told(a); text(a); put(b, 300); swap(a, b); ok(S(l) === '[["type","300"]]' && !m.length && S(vals(a, 'm')) === S(vals(b, 'm')), 'a value typed in a column that a colleague makes text: he is told', [l, m, vals(b, 'm')]) }
+  { const [a, b] = people(), l = told(b); put(b, 300); swap(a, b); text(a); swap(a, b); ok(!l.length && String(vals(b, 'm')[1]) === '300', '…typed before, and in it: nothing is said', [l, vals(b, 'm')]) }
+  { const [a, b] = people(), l = told(b); a.c({ op: 'addColumn', sheet: 't', column: { id: 'c', name: 'Calc', type: 'number', formula: 'M*2' }, at: 2 }); swap(a, b); conv(a); set(b, 'c', { formula: 'M*3' }); set(b, 'k', { name: 'Word' }); swap(a, b); ok(S(l) === '[["range","M*3","Word"]]', 'a formula and a name given to columns of a dataset that a colleague makes a spreadsheet: he is told', l) }
+  { const [a, b] = people(), l = told(b); set(b, 'k', { name: 'Word' }); swap(a, b); conv(a); swap(a, b); ok(!l.length, '…given before: nothing is said', l) }
+  { const [a, b] = people(), l = told(b); a.c(deleteColumn(a.sh('t'), 'z')); set(b, 'z', { name: 'Word' }); swap(a, b); ok(S(l) === '[["col","Word"]]', 'a name given to a column that a colleague deletes: he is told', l) }
+}
 console.log(`\n${failures ? `FAILED ${failures} of ${checks}` : `ok: ${checks}`} checks`)
 process.exit(failures ? 1 : 0)

@@ -9,6 +9,7 @@ import type { Catalog } from '../i18n.ts'
 export const de: Catalog = {
   "Somebody else deleted the sheet you were typing in. You had typed: {what}": "Jemand anderes hat das Blatt gelöscht, in das Sie gerade schreiben. Ihr Text: {what}",
   "Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.": "Jemand anderes hat ein Blatt gelöscht, in das Sie gerade geschrieben hatten: {what}. Wird das rückgängig gemacht, ist es wieder da.",
+  "Somebody else changed the type of the column you had just typed in. Not in it: {what}.": "Jemand anderes hat den Typ der Spalte geändert, in die Sie gerade geschrieben hatten. Nicht enthalten: {what}.",
   "Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.": "Jemand anderes hat aus dem Datensatz, in den Sie gerade geschrieben hatten, ein Tabellenblatt gemacht. Nicht darin: {what}. Wird das rückgängig gemacht, ist es wieder da.",
   "That was not undone: what it was about has been changed, replaced or deleted since.": "Das wurde nicht rückgängig gemacht: Was es betraf, wurde seitdem geändert, ersetzt oder gelöscht.",
   "Hidden columns of “{sheet}” are in the file, hidden there too, and anybody can show them: {list}. Delete them first if they should not go along.": "Ausgeblendete Spalten von „{sheet}“ sind in der Datei, auch dort ausgeblendet, und jeder kann sie einblenden: {list}. Löschen Sie sie vorher, wenn sie nicht mitgehen sollen.",

@@ -67,6 +67,7 @@ import { compare, isBlank } from './filter.ts'
 import { planSplit, type SplitSpec } from './tocolumns.ts'
 import { dependencies, evaluate, hasOwnFormulas, isErr, recalc, type Cell, type EvalCtx, type Vec } from './formula.ts'
 import { seenColumns } from './seencolumns.ts'
+import { columnWords } from './colnames.ts'
 import { numberIn } from './xlrules.ts'
 
 // --- what a step run reports --------------------------------------------------
@@ -360,6 +361,16 @@ export function columnOf(frame: Frame, ref: string): Column | undefined {
   }
   return byName ?? byFold
 }
+/** …and what a word in an EXPRESSION means there: the column of that name before one of that id, as in every
+ *  formula (colnames.ts), so that a filter goes on reading its column when two change names. */
+function named(frame: Frame): (word: string) => Column | undefined {
+  // (one that a step made is meant by its name, also when a column of the dataset gets that name later)
+  let at: Map<string, number> | undefined, l: Column[] = []
+  return (w) => {
+    if (!at) at = columnWords(l = frame.derived.size ? [...frame.columns.filter((c) => frame.derived.has(c.id)), ...frame.columns.filter((c) => !frame.derived.has(c.id))] : frame.columns)
+    return l[at.get(w.toLowerCase()) ?? -1] ?? columnOf(frame, w)
+  }
+}
 
 /**
  * The values of one column IN FRAME ORDER.
@@ -430,9 +441,9 @@ function reindex(frame: Frame, pos: Int32Array): Frame {
 
 /** An expression's context: ONLY the columns it names get materialised. */
 function ctxFor(frame: Frame, src: string, now?: string): EvalCtx {
-  const cols = new Map<string, Vec>()
+  const cols = new Map<string, Vec>(), at = named(frame)
   for (const ref of dependencies(src)) {
-    const v = values(frame, ref)
+    const c = at(ref), v = c && values(frame, c.id)
     if (!v) continue
     cols.set(ref, v)
     cols.set(ref.toLowerCase(), v)
@@ -477,10 +488,10 @@ interface Evaluated {
 function evalRowwise(frame: Frame, src: string, now?: string): Evaluated {
   const rows = frame.rows
   if (rows !== null && !src.includes('(') && frame.n * 2 >= frame.src.n) {
-    const cols = new Map<string, Vec>()
+    const cols = new Map<string, Vec>(), at = named(frame)
     let usable = true
     for (const ref of dependencies(src)) {
-      const c = columnOf(frame, ref)
+      const c = at(ref)
       if (c && frame.derived.has(c.id)) { usable = false; break }
       const v = c ? frame.src.vec(c.id) : undefined
       if (!v) continue // an unknown name errors identically on either path

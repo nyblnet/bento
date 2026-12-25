@@ -683,8 +683,8 @@ const inRoom = (name: string, kinds: string, actors: number, attic: boolean): Pa
 // (Values of a dataset come over by edits here and never by snapshot: that is a step of its own, and the
 // four cases above say what is missing.)
 const parts: Record<string, Part> = {
-  alone: alone('one person, every kind of edit', `${MORE} old`, true, 14), long: alone('one person, thirty steps', `${MORE} old`, true, 30), data: alone('one person, and the dataset too', `${MORE} old tcell tcols trows tover ttype cname tform`, false, 12),
-  three: several('three people, a dataset that is converted again and again', `${MORE} convert tcell trows tcols comment cname tform`, 3, 0, 0), snaps: several('two people, snapshots and reopened files', MORE, 2, 0.15, 0.1),
+  alone: alone('one person, every kind of edit', `${MORE} old`, true, 14), long: alone('one person, thirty steps', `${MORE} old`, true, 30), data: alone('one person, and the dataset too', `${MORE} old tcell tcols trows tover ttype cname tform trule`, false, 12),
+  three: several('three people, a dataset that is converted again and again', `${MORE} convert tcell trows tcols comment cname tform trule`, 3, 0, 0), snaps: several('two people, snapshots and reopened files', MORE, 2, 0.15, 0.1),
   room: inRoom('two people in a room, with files', `${MORE} old`, 2, false), room3: inRoom('three people in a room', MORE, 3, false), attic: inRoom('files too full for the deleted sheets', `${MORE} old`, 2, true),
 }
 if (MIN) {

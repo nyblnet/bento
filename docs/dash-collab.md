@@ -275,7 +275,9 @@ A new name for a tab, a dataset or a column writes no formula (§6.9c, rule 2), 
 had, so it is between the rows it stood between, whichever of them are there; a column too, with each value in its own
 row, and what was in rows that are deleted is kept for them (`mintAway`). A tab, or a column, that was moved goes back
 behind the one it stood behind; only when somebody else has moved that same one since is it refused. What a colleague
-typed in a dataset, a row or a column of one while it was gone goes back with it (`withTyped`). Rows that a table stands on which
+typed in a dataset, a row or a column of one while it was gone goes back with it (`withTyped`), and so does what they did to the
+dataset itself: rows and columns put in or deleted, a name, a formula, a type (`typedOn`). A dataset that came back with something of
+somebody else's in it is not made a spreadsheet again by "redo", which would leave that out (`grew`): that is refused. Rows that a table stands on which
 somebody has made since are not taken from under it: that is refused.
 
 *It never shrinks a dictionary back.* `setCells`'s inverse carries
@@ -580,7 +582,11 @@ which is deleted at the moment, or that "Data" is a sheet whose name another she
    `#REF!`, with the text as it was typed. Only an undo step, and an older version of a sheet that is here,
    mean the sheet that was called that then (`asNow`). It works at once for whoever has such a sheet, and the next edit of a person who has one says,
    as an edit, which sheet it is (`bind`). Until then rows put in there do not move it. The same goes for a word that is
-   no column yet. Whoever is typing a formula while a colleague renames means what was called that when they began (`types`).
+   no column yet. Whoever is typing a formula while a colleague renames means what was called that when they began (`types`),
+   in a cell, in the formula bar, in a panel and in a dialog.
+   A word means the column of that NAME before one with that id, in a filter and a query too (`colnames.ts`). Where a name cannot be
+   written bare (it has brackets, it is `TRUE`, or LET calls something else that), the column's id is, `[price]`, and
+   `[#price]` where that is the name of another. What LET or LAMBDA names is that, and `value` in a rule is the column the rule is on, whatever is called that.
 8. **Copying makes new references.** Copy, cut and paste, fill, and duplicating a sheet take the text
    as it stands at the target. No identities go along.
 9. **An undo step knows what its text meant** (`prior`): what was known of every place it wrote, at the
@@ -593,7 +599,10 @@ person (each undo gives exactly the workbook before the step), for several, and 
 relay. `test-dash-addresses.ts` holds the list. In the browser rigs `lib/dash-exact.mjs` compares every
 formula on screen with a calculation from nothing after every step.
 
-**Limits.** A formula that names a tab which a colleague makes, moves rows in or renames at that very
+**Limits.** Changing the type of a column writes its values anew: what a colleague types in it at that very moment is lost, and they are
+told what it was; undoing the new type does not bring it back. A defined name written in a cell of a dataset, while a colleague gives a
+column that name, is read as the column by everybody.
+A formula that names a tab which a colleague makes, moves rows in or renames at that very
 moment keeps the text. By the words, and not by identity: a defined name in a formula (renaming one writes the formulas that say
 it), a query (SQL), a dataset's filters and new columns after a grouping or a join, the columns that a union matches, a measure,
 and `T!A5`, the fifth row of a dataset whichever that is. What a script changes in the

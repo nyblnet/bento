@@ -92,7 +92,7 @@ import {
 import { cellKey, isFormula, recalcWorkbook, workbookSources } from './cellformula.ts'
 import { Store, type Patch, setColumnType } from './store.ts'
 import { starterDoc } from './starter.ts'
-import { inferComputedType, retypePatch } from './computedtype.ts'
+import { asNamed, inferComputedType, retypePatch } from './computedtype.ts'
 import { validateDoc } from './validate.ts'
 import { mountHelp } from './help.ts'
 // The grid's three context menus, and the popover every menu in this file is
@@ -1856,7 +1856,16 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   grid.onTyping = (on) => sync.state.types(on || document.activeElement === fxEl)
   fxEl.addEventListener('focus', () => sync.state.types(true))
   fxEl.addEventListener('blur', () => sync.state.types(false))
-  sync.onTaken = (s) => showFindings(findingsEl, [{ message: (s.axis === 'range' ? t('Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.') : s.axis === 'sheet' ? t('Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.') : s.axis === 'row' ? t('Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.') : t('Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.')).replace('{what}', () => quoted(s.said)) }])
+  // …in a panel or a dialog too. A dialog says what was typed after it has closed.
+  const inField = (e: Event): Element | null => { const a = e.target instanceof Element && e.target !== fxEl ? e.target : null; return a?.closest('.dg-sizer') ? null : a?.closest('input, textarea') ?? null }
+  let asking: Element | null = null
+  document.addEventListener('focusin', (e) => { const f = inField(e), d = f?.closest('[role=dialog]') ?? null; if (!f || (d && d === asking)) return; asking = d; sync.state.types(false); sync.state.types(true) })
+  document.addEventListener('focusout', (e) => {
+    if (!inField(e)) return
+    if (!asking) sync.state.types(false)
+    else setTimeout(() => { if (!asking?.isConnected) { asking = null; if (!grid.busyTyping && document.activeElement !== fxEl) sync.state.types(false) } })
+  })
+  sync.onTaken = (s) => showFindings(findingsEl, [{ message: (s.axis === 'type' ? t('Somebody else changed the type of the column you had just typed in. Not in it: {what}.') : s.axis === 'range' ? t('Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.') : s.axis === 'sheet' ? t('Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.') : s.axis === 'row' ? t('Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.') : t('Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.')).replace('{what}', () => quoted(s.said)) }])
   grid.onEditLost = (axis, text) => {
     if (text.trim()) showFindings(findingsEl, [{ message: (axis === 'sheet' ? t('Somebody else deleted the sheet you were typing in. You had typed: {what}') : axis === 'row' ? t('Somebody else deleted the row you were typing in. You had typed: {what}') : t('Somebody else deleted the column you were typing in. You had typed: {what}')).replace('{what}', () => `“${text}”`) }])
     grid.focusGrid()
@@ -3226,6 +3235,7 @@ async function addFormula(store: Store, sheet: TableSheet): Promise<void> {
   // exist, presented as the example to follow.
   const nums = sheet.columns.filter((c) => c.type === 'number' || c.type === 'money' || c.type === 'percent')
   const example = nums.length >= 2 ? `${nums[0].name} * ${nums[1].name}` : nums.length === 1 ? `${nums[0].name} * 2` : ''
+  const then = asNamed(sheet)
   const got = await askForm({
     title: t('New formula column'),
     fields: [
@@ -3234,7 +3244,7 @@ async function addFormula(store: Store, sheet: TableSheet): Promise<void> {
     ],
     submit: t('Add column'),
     extra: formulaExtra(sheet),
-    check: (v) => (v.expr.trim() ? formulaProblem(sheet, v.expr) : t('A formula column needs a formula.')),
+    check: (v) => (v.expr.trim() ? formulaProblem(then, v.expr) && formulaProblem(sheet, v.expr) : t('A formula column needs a formula.')),
   })
   if (!got) return
   const id = `f-${Math.floor(Date.now() % 1e8).toString(36)}`
@@ -3246,7 +3256,7 @@ async function addFormula(store: Store, sheet: TableSheet): Promise<void> {
   // type that makes no claim.
   // …and a number computed from Money is Money, with its format and unit, so
   // `Value * 2` prints £8,600 beside £24,800 rather than 8600 beside 24,800.
-  const inferred = inferComputedType(sheet, got.expr)
+  const inferred = inferComputedType(formulaProblem(then, got.expr) ? sheet : then, got.expr)
   store.commit({
     op: 'addColumn', sheet: sheet.id,
     column: {
@@ -3259,7 +3269,7 @@ async function addFormula(store: Store, sheet: TableSheet): Promise<void> {
 /** Double-clicking a computed cell edits the expression that produced it. */
 /** `typed` is what somebody has typed so far, the `=` included. */
 async function editFormula(store: Store, sheet: TableSheet, col: Column, typed?: string): Promise<void> {
-  const bare = (x: string): string => x.trim().replace(/^=\s*/, '')
+  const bare = (x: string): string => x.trim().replace(/^=\s*/, ''), then = asNamed(sheet)
   const got = await askForm({
     title: t('Formula for “{col}”', { col: col.name }),
     fields: [{ key: 'expr', label: t('Formula'), value: typed ?? col.formula ?? '', typed: typed !== undefined, mono: true }],
@@ -3267,7 +3277,7 @@ async function editFormula(store: Store, sheet: TableSheet, col: Column, typed?:
     submit: t('Save formula'),
     extra: formulaExtra(sheet),
     // (a lone `=` is a formula somebody has begun, and not "no formula")
-    check: (v) => v.expr.trim() === '=' ? t('There’s a problem with this formula: it ends after “{near}”, where a value is missing.', { near: '=' }) : formulaProblem(sheet, bare(v.expr)),
+    check: (v) => v.expr.trim() === '=' ? t('There’s a problem with this formula: it ends after “{near}”, where a value is missing.', { near: '=' }) : formulaProblem(then, bare(v.expr)) && formulaProblem(sheet, bare(v.expr)),
   })
   if (!got) return
   got.expr = bare(got.expr)
@@ -3282,7 +3292,7 @@ async function editFormula(store: Store, sheet: TableSheet, col: Column, typed?:
   // moves only while it still matches what the OLD expression produced, which
   // is exactly the case "nobody has touched this".
   const before = inferComputedType(sheet, col.formula ?? '', col.id)
-  const after = inferComputedType(sheet, got.expr, col.id)
+  const after = inferComputedType(formulaProblem(then, got.expr) ? sheet : then, got.expr, col.id)
   store.commit({
     op: 'setColumn', sheet: sheet.id, col: col.id,
     patch: retypePatch(col, before, after, got.expr),

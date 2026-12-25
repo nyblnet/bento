@@ -561,6 +561,7 @@ export class Grid {
   private editing_: { rid: number; col: string } | null = null
   /** Somebody begins to type here, or has done (said when what they typed is written). */
   onTyping?: (on: boolean) => void
+  get busyTyping(): boolean { return !!(this.editing_ || this.cvEditing_) }
   private typing(): void {
     if (this.editing_ || this.cvEditing_) this.onTyping?.(true)
     else queueMicrotask(() => { if (!this.editing_ && !this.cvEditing_) this.onTyping?.(false) })
@@ -1477,9 +1478,30 @@ export class Grid {
     // (a word being composed cannot be moved without breaking it)
     if (this.composing && (this.editing || this.cvEditing)) { this.paintDue = true; return }
     this.paintDue = false
-    const kept = this.liftEditor()
+    const kept = this.liftEditor(), head = this.heading
+    if (head) head.held = document.activeElement === head.input ? [head.input.selectionStart ?? 0, head.input.selectionEnd ?? 0] : []
     this.paintAll()
     if (kept) this.placeEditor(kept)
+    if (head && head === this.heading) this.placeHeading(head)
+  }
+
+  /** The name of a column that somebody is typing in its heading. `held`: while the heading is drawn again, where the
+   *  caret was, and leaving the page is not leaving the field. */
+  private heading: { sheet: string; col: string; input: HTMLInputElement; finish: (write: boolean) => void; held?: number[] } | null = null
+  private placeHeading(h: NonNullable<Grid['heading']>): void {
+    const [from, to] = h.held ?? []
+    const label = h.sheet === this.sheetId && !this.canvas ? this.head.querySelector<HTMLElement>(`.dg-h[data-col="${CSS.escape(h.col)}"] .dg-name`) : null
+    if (label) {
+      label.replaceWith(h.input)
+      if (from !== undefined) { h.input.focus({ preventScroll: true }); h.input.setSelectionRange(from, to!) }
+      h.held = undefined
+      return
+    }
+    const s = this.store.doc.sheets.find((x) => x.id === h.sheet)
+    // its column is there, and out of the part that is drawn
+    if (s?.kind === 'table' && s.columns.some((c) => c.id === h.col)) { queueMicrotask(() => h.finish(true)); return }
+    this.heading = null
+    if (h.input.value !== h.input.defaultValue) this.onEditLost?.(s ? 'col' : 'sheet', h.input.value); else this.focusGrid()
   }
 
   private composing = false
@@ -5558,24 +5580,26 @@ export class Grid {
     if (!cell || !label || !col) return
     const input = document.createElement('input')
     input.className = 'dg-rename'
-    input.value = col.name
+    input.value = input.defaultValue = col.name
     input.spellcheck = false
     input.setAttribute('aria-label', t('Column name'))
     label.replaceWith(input)
     input.focus()
     input.select()
     let done = false
+    const sheetId = this.sheetId, was = col.name
     const finish = (write: boolean): void => {
       if (done) return
       done = true
+      if (this.heading?.input === input) this.heading = null
       const v = input.value.trim()
-      const sheetId = this.sheetId
-      if (write && v && v !== col.name) {
+      if (write && v && v !== was) {
         this.store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { name: v } })
       } else this.paint()
       this.focusGrid()
     }
-    input.addEventListener('blur', () => finish(true))
+    const head = this.heading = { sheet: sheetId, col: colId, input, finish } as NonNullable<Grid['heading']>
+    input.addEventListener('blur', () => { if (!head.held) finish(true) })
     input.addEventListener('mousedown', (e) => e.stopPropagation())
     input.addEventListener('dblclick', (e) => e.stopPropagation())
     input.addEventListener('keydown', (e) => {

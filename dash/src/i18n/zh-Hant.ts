@@ -9,6 +9,7 @@ import type { Catalog } from '../i18n.ts'
 export const zhHant: Catalog = {
   "Somebody else deleted the sheet you were typing in. You had typed: {what}": "其他人刪除了您正在輸入的工作表。您已輸入：{what}",
   "Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.": "其他人刪除了您剛剛輸入過內容的工作表：{what}。如果對方復原，它會回來。",
+  "Somebody else changed the type of the column you had just typed in. Not in it: {what}.": "其他人變更了您剛剛輸入過的欄的類型。其中沒有：{what}。",
   "Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.": "其他人將您剛剛輸入過的資料集轉換成了試算表。其中沒有：{what}。如果對方復原，內容會回來。",
   "That was not undone: what it was about has been changed, replaced or deleted since.": "未復原：相關內容之後已被變更、取代或刪除。",
   "Hidden columns of “{sheet}” are in the file, hidden there too, and anybody can show them: {list}. Delete them first if they should not go along.": "「{sheet}」的隱藏欄包含在檔案中，在那裡也是隱藏的，任何人都可以將其顯示：{list}。如果不應包含，請先刪除。",

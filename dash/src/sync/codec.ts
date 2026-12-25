@@ -15,6 +15,7 @@
 import { formatRef, formatSpan, mapAll, parseRef, qualify, REF_ERR, type RefUnit } from '../a1.ts'
 import { columnInTable, columnWord, tableWord } from '../colnames.ts'
 import { mapSpec } from '../structured.ts'
+import { bindingSpans } from '../xlfn.ts'
 import type { DefinedName, Sheet } from '../model.ts'
 import { CELL_FIELDS, SHEET_FIELDS, fieldOf, formulaKey, mapCell, mapName, mapProp, type Reader, type SheetNames } from '../addresses.ts'
 import { MAX_LINES, isLineId, lineId, splitId, type Axis, type AxisName, type LineId, type LineRun, Lines } from './lines.ts'
@@ -66,7 +67,9 @@ export class Codec {
   private each(src: string, self: string, to: { ref(u: RefUnit, i: number): string; err(i: number): string; /** `loose`: not all of it is known here */
     named(c: Named | null, text: string, i: number, loose: boolean): string }, column = false, but?: ReadonlySet<string>): string {
     let i = -1
-    const own = this.names.columns?.(self), word = (w: string, text: string): string => {
+    const own = this.names.columns?.(self), spans = own ? bindingSpans(src) : [], word = (w: string, text: string, at = -1): string => {
+      // (what LET or LAMBDA calls something is that, whatever a column is called)
+      if (spans.length && spans.some((s) => s.from <= at && at < s.to && s.name === w.toLowerCase())) return to.named(null, text, ++i, true)
       const id = but?.has(w.toLowerCase()) ? undefined : own?.at(w)
       if (id !== undefined) return to.named(['', COL + id + COL], text, ++i, false)
       return to.named(own && !/^(?:true|false)$/i.test(w) && !but?.has(w.toLowerCase()) ? ['', LOOSE + text] : null, text, ++i, true)
@@ -135,11 +138,11 @@ export class Codec {
     const cols = this.names.columns?.(on || self), gone = { text: REF_ERR, whole: false } // kept: it may come back
     if (!cols && on[0] !== LOOSE) return gone
     let there = true, whole = on[0] !== LOOSE
-    const name = (id: string): string => { const n = cols?.name(id); if (n === undefined) there = false; return n ?? '' }
-    if (!on) { const id = spec.slice(1, -1), n = name(id); return there ? { text: columnWord(n, id, busy()), whole } : gone }
+    const name = (id: string): void => { if (cols?.name(id) === undefined) there = false }
+    if (!on) { const id = spec.slice(1, -1); name(id); return there ? { text: columnWord(id, cols!, busy()), whole } : gone }
     const word = on[0] === LOOSE ? tableWord(on.slice(1)) : this.names.word?.(on)
     if (word === undefined) return gone
-    const text = spec.startsWith(COL + COL) ? spec.slice(2) : mapSpec(spec, (_n, where, was) => was.replace(COLS, (_, id) => { if (id[0] === LOOSE) { whole = false; return id.slice(1) } return columnInTable(name(id), id, where) }))
+    const text = spec.startsWith(COL + COL) ? spec.slice(2) : mapSpec(spec, (_n, where, was) => was.replace(COLS, (_, id) => { if (id[0] === LOOSE) { whole = false; return id.slice(1) } name(id); return there ? columnInTable(id, cols!, where) : '' }))
     return there ? { text: `${word}[${text}]`, whole } : gone
   }
   private showPlace(c: Place, self: string): { text: string; whole: boolean } {

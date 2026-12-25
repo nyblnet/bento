@@ -9,6 +9,7 @@ import type { Catalog } from '../i18n.ts'
 export const es: Catalog = {
   "Somebody else deleted the sheet you were typing in. You had typed: {what}": "Otra persona ha eliminado la hoja en la que estabas escribiendo. Habías escrito: {what}",
   "Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.": "Otra persona ha eliminado una hoja en la que acababas de escribir: {what}. Si lo deshace, volverá.",
+  "Somebody else changed the type of the column you had just typed in. Not in it: {what}.": "Otra persona ha cambiado el tipo de la columna en la que acababas de escribir. No está incluido: {what}.",
   "Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.": "Otra persona ha convertido en hoja de cálculo el conjunto de datos en el que acababas de escribir. No está en ella: {what}. Si lo deshace, volverá.",
   "That was not undone: what it was about has been changed, replaced or deleted since.": "Esto no se ha deshecho: lo que modificaba se ha cambiado, sustituido o eliminado desde entonces.",
   "Hidden columns of “{sheet}” are in the file, hidden there too, and anybody can show them: {list}. Delete them first if they should not go along.": "Las columnas ocultas de «{sheet}» van en el archivo, también ocultas, y cualquiera puede mostrarlas: {list}. Elimínelas antes si no deben ir.",

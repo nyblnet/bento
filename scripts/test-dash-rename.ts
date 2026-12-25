@@ -12,6 +12,9 @@ const { recalc } = await import('../dash/src/formula.ts') as Any
 const { deleteColumn } = await import('../dash/src/rowcol.ts') as Any
 const { convertToRange } = await import('../dash/src/tableize.ts') as Any
 const p0 = (p: Any): string => heads(p)
+const { runSteps } = await import('../dash/src/steps.ts') as Any
+const { evaluateRules, cfNamedCols } = await import('../dash/src/condfmt.ts') as Any
+const { runSql, sqlRows } = await import('../dash/src/sql.ts') as Any
 const { recalcWorkbook, workbookSources, cellKey } = await import('../dash/src/cellformula.ts') as Any
 const { importXlsx, exportXlsx } = await import('../dash/src/xlsx.ts') as Any
 let checks = 0, failures = 0
@@ -119,7 +122,7 @@ a.store.undo(); b.store.undo(); swap(a, b); still([a, b], 'Item|Cost|Qty|Total|N
   column(a, 'c1', 'Same'); column(b, 'c2', 'Same'); swap(a, b, c); still([a, b, c], 'Item|Same|Same|Total|Note', 'two people give two columns one name at the same moment'); const d = new Person('dan', data()); d.merge(b); still([a, d], heads(a), '…and one who joins has the same')
   c.c({ op: 'reorderColumns', sheet: 't', order: ['c2', 'k', 'c1', 'c3', 'c4'] }); swap(a, b, c); const mv = [a, b, c].map((p) => p.sh('t').columns[3].formula); ok(new Set(mv).size === 1 && [a, b, c].every((p) => (recalc(p.sh('t')).values.get('c3') as Any).join(' ') === '20 60 150'), '…and moving one before the other changes nothing', mv)
 }
-for (const n of ['Unit price', "Price '26", 'Price [USD]', 'Q3', 'TRUE', '2025', 'Preis €', '値段', 'a@b', '#1', 'x,y:z', 'z', 'value', 'c2', 'SUM', 'It\'s']) {
+for (const n of ['Unit price', "Price '26", 'Price [USD]', 'Q3', 'TRUE', '2025', 'Preis €', '値段', 'a@b', '#1', 'x,y:z', 'z', 'value', 'c2', 'SUM', 'It\'s', ']x', '[x', "x'", '@x', '#Totals', 'a]:[b', "'["]) {
   const [a, b] = people(2, data); column(a, 'c1', n); swap(a, b); still([a, b], `Item|${n}|Qty|Total|Note`, `a column named ${n}`)
   const file = new Person('dan', copy(b.store.doc)); column(file, 'c1', 'Price'); still([file], 'Item|Price|Qty|Total|Note', '…opened again, and named as before'); a.store.undo(); swap(a, b); still([a, b], 'Item|Price|Qty|Total|Note', '…taken back')
 }
@@ -163,6 +166,56 @@ for (const [n, c] of [['Q3 deals', 'Unit price'], ["It's", 'Price [USD]'], ['Cos
   const [a, b] = people(2, data); name(a, 't', n); column(b, 'c1', c); swap(a, b); const r = await importXlsx((await exportXlsx({ ...copy(b.store.doc), sheets: b.store.doc.sheets.filter((s: Any) => s.id !== 'w') })).bytes, { layout: 'auto', names: true, idPrefix: 'x' }), d = { ...data(), sheets: r.sheets, names: r.names }
   const x = r.sheets.find((s: Any) => s.name === 'X'), all = recalcWorkbook(workbookSources(d)).get(x.id).values, got = [0, 1, 2, 3, 4, 5, 6].map((i) => { const v = all.get(cellKey(i, 0)) ?? x.cells[`A${i + 1}`].v; return v?.code ?? v }).join(' ')
   ok(got === '10 70 60 230 300 3 50', `a dataset named ${n} with a column named ${c}, through an .xlsx file and back`, [got, r.sheets.map((s: Any) => [s.name, s.kind]), x.cells])
+}
+
+console.log('Words that mean something else')
+{ // dataset with ids that look like names, as an import makes them
+  const own = (n: Any = {}): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', sheets: [
+    { id: 'x', name: 'X', kind: 'canvas', cells: { A1: { f: '=SUM(Sales[Price])' }, A2: { f: '=SUM(Sales[Total])' }, A3: { f: '=SUM(Cheap[qty])' } } },
+    { id: 't', name: 'Sales', kind: 'table', steps: [], nextRid: 4, rids: [[1, 3]], columns: [{ id: 'price', name: 'Price', type: 'number' }, { id: 'qty', name: 'Qty', type: 'number' }, { id: 'value', name: 'Value', type: 'number' }, { id: 'total', name: 'Total', type: 'number', formula: 'Price*2' }, { id: 'true', name: 'Yes', type: 'number', formula: 'LET(p,Price,Value,2,p*Value)' }],
+      data: { price: { enc: 'raw', v: [2, 3, 5] }, qty: { enc: 'raw', v: [10, 20, 30] }, value: { enc: 'raw', v: [9, 1, 1] } }, condfmt: { price: [{ kind: 'formula', expr: 'value > 4', style: { bg: '#ff0000' } }, { kind: 'formula', expr: 'value > Qty', style: { bg: '#00ff00' } }] } },
+    { id: 'w', name: 'Cheap', kind: 'table', from: 't', nextRid: 1, rids: [], columns: [], data: {}, steps: [{ op: 'filter', where: '[qty] < 25' }] } ], ...n })
+  const see = (p: Any): string => [val(p, 'A1'), val(p, 'A2'), (recalc(p.sh('t')).values.get('true') as Any).join(','), (runSteps(p.sh('t'), p.sh('w').steps, { doc: p.store.doc }).frame.n)].join(' ')
+  const cf = (p: Any): string => { const t = p.sh('t'), v = recalc(t).values, at = (c: Any): Any => v.get(c.id) ?? t.data[c.id].v; return evaluateRules(t.condfmt.price, t.data.price.v, cfNamedCols(t, t.condfmt, at)).map((x: Any) => x?.bg ?? '-').join(' ') }
+  const [a0] = people(1, own), W = see(a0), C = cf(a0)
+  ok(W === '10 20 4,6,10 2', 'as it is', [W, C])
+  const same = (ps: Any[], msg: string): void => ok(ps.every((p) => see(p) === W && cf(p) === C) && new Set(ps.map((p) => JSON.stringify([p.sh('t').columns, p.sh('t').condfmt, p.sh('w').steps]))).size === 1, msg, ps.map((p) => [see(p), cf(p), p.sh('t').columns.map((c: Any) => [c.name, c.formula]), p.sh('t').condfmt, p.sh('w').steps]))
+  const files = (p: Any): Any => new Person('dan', copy(p.store.doc))
+  for (const [n, m] of [['Price [USD]', 'Price'], ['TRUE', 'Price'], ['value', 'Price'], ['p', 'Price'], ['Price [USD]', '#price'], ['Qty2', 'price']]) {
+    const [a, b] = people(2, own); column(a, 'price', n); swap(a, b); same([a, b, files(b)], `price is called ${n}`); column(a, 'qty', m); swap(a, b); same([a, b], `…and then qty is called ${m}`); same([files(b)], '…opened again')
+    column(b, 'qty', 'Qty'); column(b, 'price', 'Price'); swap(a, b); same([a, b], '…and both as before')
+  }
+  { const [a, b] = people(2, own); column(a, 'price', 'unit price'); column(a, 'qty', 'price'); swap(a, b); same([a, b, files(a)], 'a filter reads the column that has the name, and not the one with that id') }
+  { const [a] = people(1, own); column(a, 'price', 'unit price'); column(a, 'qty', 'price'); column(a, 'value', 'qty'); const q = (x: string): Any => { const r = runSql(x, { doc: a.store.doc }); return r.issues.length ? r.issues : sqlRows(r.frame).map((l: Any) => Object.values(l).join(':')).join(' ') }, g = [q('SELECT "unit price" FROM Sales WHERE "unit price" < 4')]; ok(g[0] === '2 3', 'a query names a column that is called like the id of another', g) }
+  { const [a, b] = people(2, own); column(a, 'value', 'Worth'); swap(a, b); same([a, b, files(a)], '`value` in a rule is the column the rule is on, whatever another is called'); ok(b.sh('t').condfmt.price[0].expr === 'value > 4' && b.sh('t').columns[4].formula === 'LET(p,Price,Value,2,p*Value)', '…and LET’s own word stays too', [b.sh('t').condfmt, b.sh('t').columns[4]]) }
+  { const [a, b] = people(2, own); a.c({ op: 'setColumn', sheet: 't', col: 'total', patch: { formula: 'value*2' } }); swap(a, b); ok([a, b].every((p) => p.sh('t').columns[3].formula === 'Value*2'), 'a column called Value is written so', b.sh('t').columns[3]) }
+  { const [a, b] = people(2, own); column(a, 'value', 'a.b'); swap(a, b); same([a, b], 'a column with a name that LET cannot have') }
+  { const [a] = people(1, own); a.c({ op: 'setColumn', sheet: 't', col: 'total', patch: { formula: 'qty*2' } }); column(a, 'qty', 'z9'); column(a, 'price', 'qty'); column(a, 'qty', 'price'); a.c({ op: 'setColumn', sheet: 't', col: 'true', patch: { formula: null } }); a.c(convertToRange(a.store.doc, 't').patches); ok(val(a, 'A1') === 10 && val(a, 'A2') === 120 && val(a, 'D2', 't') === 20, 'two columns change names and the dataset is made a spreadsheet', [val(a, 'A1'), val(a, 'A2'), a.sh('t')]) }
+  { const [a] = people(1, () => { const d = own(); d.sheets[1].tableName = 'Table1'; d.sheets[0].cells.A1.f = '=SUM(Table1[Price])'; return d }); a.c(convertToRange(a.store.doc, 't').patches); ok(val(a, 'A1') === 10 && val(a, 'A2') === 20, 'a dataset that Excel called Table1 is made a spreadsheet', [val(a, 'A1'), val(a, 'A2'), a.sh('x').cells]) }
+}
+
+{
+  { const [a, b] = people(2, data); a.c({ op: 'setColumn', sheet: 't', col: 'c4', patch: { formula: 'LET(p,2,p*Price)' } }); swap(a, b); const v = (p: Any): string => (recalc(p.sh('t')).values.get('c4') as Any).join(' '), was = v(a); column(a, 'c1', 'p'); swap(a, b); ok([a, b].every((p) => v(p) === was), 'a column gets the name that LET calls something else', [was, v(a), v(b), a.sh('t').columns[4]]) }
+  { const [a, b] = people(2, data); column(a, 'c1', "x'"); swap(a, b); b.c({ op: 'setCanvasCells', sheet: 'x', cells: { D1: { f: "=SUM(Sales[x'])" } } }); swap(a, b); ok([a, b].every((p) => val(p, 'D1') === 10), 'a name with a quote at its end, typed as it is', [a.sh('x').cells.D1, val(a, 'D1'), val(b, 'D1')]); column(a, 'c1', 'Price'); swap(a, b); ok([a, b].every((p) => p.sh('x').cells.D1.f === '=SUM(Sales[Price])'), '…and it follows', a.sh('x').cells.D1) }
+  { const [a, b] = people(2, data); column(a, 'c1', 'Q3'); a.c({ op: 'setColumn', sheet: 't', col: 'c4', patch: { formula: 'Q3*2' } }); swap(a, b); column(b, 'c1', 'Cost'); swap(a, b); ok([a, b].every((p) => p.sh('t').columns[4].formula === 'Cost*2'), 'a column called like a cell, typed bare', a.sh('t').columns[4]) }
+  { const [a, b] = people(2, data), run = (p: Any): string => { const f = runSteps(p.sh('t'), p.sh('w').steps, { doc: p.store.doc }).frame; return `${f.n}` }, three = (p: Any): void => p.c({ op: 'setSheetProps', sheet: 'w', props: { steps: [{ op: 'import', from: 't', at: '' }, { op: 'derive', col: 'd', name: 'Twice', expr: 'Price * 8' }, { op: 'filter', where: 'Twice > Qty' }] } }); three(a); swap(a, b); const was = run(a); column(a, 'c4', 'Twice'); swap(a, b); ok([a, b].every((p) => run(p) === was), 'a column gets the name that a query gave to one of its own', [was, run(a), a.sh('w').steps, a.sh('t').columns[4].name]) }
+  { const [a, b] = people(2, data); b.sync.types(true); name(a, 't', 'Tmp'); name(a, 'u', 'Sales'); name(a, 't', 'Costs'); swap(a, b); b.c({ op: 'setCanvasCells', sheet: 'x', cells: { D1: { f: '=SUM(Sales[Price])' } } }); swap(a, b); ok([a, b].every((p) => p.sh('x').cells.D1.f === '=SUM(Costs[Price])' && val(p, 'D1') === 10), 'somebody is typing a formula while two datasets change names', [a.sh('x').cells.D1, val(a, 'D1')]) }
+  { const [a, b] = people(2, data); a.c([{ op: 'setColumn', sheet: 't', col: 'c1', patch: { name: 'X' } }, { op: 'setColumn', sheet: 't', col: 'c2', patch: { name: 'X' } }]); swap(a, b); still([a, b], 'Item|X|X2|Total|Note', 'two columns get one name in one step') }
+  { const [a, b] = people(2, data), cf = (p: Any): string => { const t = p.sh('t'), v = recalc(t).values; return evaluateRules([{ kind: 'formula', expr: t.condfmt.c1[0].expr, style: { bold: true } }], t.data.c1.v, cfNamedCols(t, t.condfmt, (c: Any) => v.get(c.id) ?? t.data[c.id].v)).map((x: Any) => (x?.bold ? 1 : 0)).join('') }; for (const p of [a, b]) p.store.doc.sheets[1].data.c1.v = [2, 30, 5]; const was = cf(a); column(a, 'c1', 'Same'); column(b, 'c2', 'Same'); swap(a, b); ok(was === '010' && [a, b].every((p) => cf(p) === was), 'two columns with one name, and a rule that reads the second', [was, cf(a), cf(b), a.sh('t').condfmt]) }
+}
+{
+  const { undo } = { undo: (p: Any): void => p.store.undo() }
+  for (const back of [0, 1, 2]) { const [a, d] = people(2, data); column(a, 'c1', 'z9'); column(a, 'c2', 'Price'); column(a, 'c1', 'Qty'); if (back === 1) { a.c(convertToRange(a.store.doc, 't').patches); undo(a) } if (back === 2) { a.c({ op: 'setSheet', id: 't' }); undo(a) } a.mail(); d.merge(a); still([a, d], heads(a), `somebody with an older file joins after two columns have changed names${['', ', and the dataset was a spreadsheet and is one no more', ', and the dataset was deleted and is back'][back]}`) }
+  { const [a, b] = people(2, data); a.c(convertToRange(a.store.doc, 't').patches); swap(a, b); undo(a); swap(a, b); column(b, 'c1', 'Alpha'); b.c({ op: 'setSheetProps', sheet: 't', props: { condfmt: { c1: [{ kind: 'formula', expr: 'value > [Alpha]', style: {} }] } } }); swap(a, b); ok([a, b].every((p) => p.sh('t').condfmt.c1[0].expr === 'value > Alpha'), 'a rule with a new name, on a dataset that was a spreadsheet for a moment', [a, b].map((p) => p.sh('t').condfmt.c1[0].expr)) }
+  for (const order of ['naur', 'anur', 'aunr', 'anru', 'nrau', 'aurn']) for (const kind of [0, 1]) { const [a, b, c] = people(3, data); a.c(convertToRange(a.store.doc, 't').patches); const u0 = a.mail(); b.hear(u0); undo(a); const u1 = a.mail(); b.hear(u1); column(b, 'c1', 'Alpha'); const n = b.mail(); b.c(kind ? { op: 'setColumn', sheet: 't', col: 'c4', patch: { formula: '[Alpha]*2' } } : { op: 'setSheetProps', sheet: 't', props: { condfmt: { c1: [{ kind: 'formula', expr: 'value > [Alpha]', style: {} }] } } }); const r = b.mail(); for (const x of order) c.hear({ a: u0, u: u1, n, r }[x]); a.hear(n); a.hear(r); const T = (p: Any): string => (kind ? p.sh('t').columns[4].formula : p.sh('t').condfmt.c1[0].expr); ok([a, b, c].every((p) => T(p) === (kind ? 'Alpha*2' : 'value > Alpha')), `…also for somebody who hears of it all in another order (${order})`, [a, b, c].map(T)) }
+}
+{
+  const alike = (ps: Any[], msg: string): void => { const t = ps.map((p) => JSON.stringify([p.store.doc.sheets, p.store.doc.names])); ok(new Set(t).size === 1, `${msg}: the same text for everybody`, ps.map((p) => p.store.doc.sheets.filter((s: Any) => s.kind === 'table').map((s: Any) => [s.columns.map((c: Any) => c.formula ?? c.name), s.condfmt, s.steps, s.cells]))) }
+  const made = (id: string, n: string): Any => ({ id, name: n, kind: 'table', nextRid: 3, rids: [[1, 2]], columns: [{ id: 'a', name: 'Price', type: 'number' }, { id: 'b', name: 'Qty', type: 'number' }, { id: 'c', name: 'Total', type: 'number', formula: '[Price]*[Qty]+SUM(Sales[[Price]])' }], data: { a: { enc: 'raw', v: [1, 2] }, b: { enc: 'raw', v: [3, 4] } }, cells: { 'a:1': { f: '=[Qty]*2' } }, condfmt: { a: [{ kind: 'formula', expr: 'value > [Qty]', style: {} }] }, steps: [] })
+  { const [a, b] = people(2, data); a.c({ op: 'setSheet', id: 'm', at: 1, sheet: made('m', 'Sales copy') }); swap(a, b); alike([a, b], 'a dataset put in'); a.store.undo(); swap(a, b); a.store.redo(); swap(a, b); alike([a, b], '…taken back and done again') }
+  { const [a, b] = people(2, data); a.c({ op: 'setSheet', id: 'm', at: 1, sheet: { ...made('m', 'Few'), from: 't', steps: [{ op: 'filter', where: '[Qty] < 25' }] } }); swap(a, b); alike([a, b], 'the result of a query') }
+  { const [a, b] = people(2, data); a.c({ op: 'reorderColumns', sheet: 't', order: ['c2', 'k', 'c1', 'c3', 'c4'] }); swap(a, b); alike([a, b], 'a column moved') }
+  { const [a, b] = people(2, data); a.c({ op: 'addColumn', sheet: 't', column: { id: 'z', name: 'Price', type: 'number', formula: '[Qty]*[Price]' }, at: 0 }); swap(a, b); alike([a, b], 'a second column of a name put in front') ; b.c({ op: 'reorderColumns', sheet: 't', order: ['k', 'c1', 'c2', 'c3', 'c4', 'z'] }); swap(a, b); alike([a, b], '…and moved to the end') }
 }
 
 console.log(`\n${failures ? `FAILED ${failures} of ${checks}` : `ok: ${checks}`} checks`)

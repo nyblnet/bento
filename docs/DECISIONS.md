@@ -24199,3 +24199,7 @@ Guarded by `scripts/test-sharing-tabs.ts` and `scripts/test-sharing-tabs-browser
 - **`Sales[Amount]` says `#REF!` while the dataset or the column is deleted,** as Excel does, and reads on when it is back. It used to keep the words, and a
   new column of that name would have taken its place.
 - **What an undo puts back goes to its place among what is there now,** and takes along what a colleague typed there while it was gone.
+- **A word is a column's name before it is a column's id, everywhere,** also in a filter and a query. Where the name cannot be written bare the id is, `[price]`,
+  and `[#price]` where that is the name of another column. `[…]` got no escape of its own: every reader of formulas would have had to learn it.
+- **What cannot be kept is told.** Of what a colleague does to a dataset at the moment it goes, everything comes back with it. Only what is typed in a
+  column while its type is changed is lost, and they are told what it was: `hv` on the insert says how far its author had heard.

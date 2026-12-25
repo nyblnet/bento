@@ -135,6 +135,7 @@ import {
   columnOf, materialize, runSteps, values,
   type Frame, type StepIssue, type StepSeverity,
 } from './steps.ts'
+import { columnWords } from './colnames.ts'
 import { FUNCTIONS } from './formula.ts'
 
 // --- what a compile reports ---------------------------------------------------
@@ -877,13 +878,17 @@ const list = (xs: string[], max = 12): string =>
   xs.length <= max ? xs.join(', ') : `${xs.slice(0, max).join(', ')} and ${xs.length - max} more`
 
 /** A column reference formula.ts will read back as this exact name. */
-function refText(id: string, pos: number): string {
+function refText(id: string, pos: number, scope: readonly Bound[]): string {
   if (id.includes(']')) {
     fail('sql-unreferenceable-column',
       `The column id ${JSON.stringify(id)} contains a "]", so it cannot be written into an expression — formula.ts's [bracketed name] escape has no escape of its own. Rename the column.`,
       pos)
   }
-  return `[${id}]`
+  // (an expression means a column by its name first: `[price]` is another one when that is called "price")
+  const i = scope.findIndex((b) => b.id === id), at = i < 0 ? undefined : columnWords(scope)
+  let w = id
+  while (at && at.get(w.toLowerCase()) !== i && w.length < id.length + 99) w = `#${w}`
+  return `[${w}]`
 }
 
 /** A number, written so formula.ts's lexer reads it back unchanged. Its lexer
@@ -945,7 +950,7 @@ function emit(e: Expr, ctx: Ctx, min: number): string {
   // A grouped expression is READ, not recomputed. Empty until a group step has
   // been emitted, so this costs nothing in an ungrouped query.
   const key = ctx.keys.get(exprKey(e))
-  if (key) return refText(key, e.pos)
+  if (key) return refText(key, e.pos, ctx.scope)
   switch (e.k) {
     case 'num': return numText(e)
     case 'str': return strText(e.v, e.pos)
@@ -954,7 +959,7 @@ function emit(e: Expr, ctx: Ctx, min: number): string {
     case 'star':
       return fail('sql-star-in-expression',
         `SQL: "*" at position ${e.pos} means every column, and it can only stand on its own in the SELECT list or inside COUNT(*).`, e.pos)
-    case 'col': return refText(resolveCol(e, ctx).id, e.pos)
+    case 'col': return refText(resolveCol(e, ctx).id, e.pos, ctx.scope)
     case 'neg': {
       const s = `-${emit(e.e, ctx, 5)}`
       return min > 5 ? `(${s})` : s
@@ -993,7 +998,7 @@ function emit(e: Expr, ctx: Ctx, min: number): string {
             `SQL: ${e.name} at position ${e.pos} is an aggregate, and an aggregate can only appear in the SELECT list, in HAVING or in ORDER BY — never in WHERE, and never inside another aggregate. WHERE chooses rows BEFORE they are grouped; HAVING chooses groups after.`,
             e.pos)
         }
-        return refText(col, e.pos)
+        return refText(col, e.pos, ctx.scope)
       }
       if (!FUNCTIONS.includes(e.name)) {
         return fail('sql-unknown-function',
@@ -1348,7 +1353,7 @@ function compileCore(
     // INNER JOIN = the engine's left join, plus the filter that drops the rows
     // which found nothing. Visible in the step list, not hidden in a flag.
     if (j.kind === 'inner') {
-      steps.push({ op: 'filter', where: `NOT(ISBLANK(${refText(keyBound!.id, j.pos)}))` })
+      steps.push({ op: 'filter', where: `NOT(ISBLANK(${refText(keyBound!.id, j.pos, ctx.scope)}))` })
     }
   }
 

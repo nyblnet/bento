@@ -184,3 +184,7 @@ export function retypePatch(
   if (after.carry?.unit && !col.unit) patch.unit = after.carry.unit
   return patch
 }
+
+/** The dataset with its columns called what they are called now, whatever they are called later: for a formula
+ *  that somebody begins to type. */
+export const asNamed = (sheet: TableSheet): TableSheet => ({ ...sheet, columns: sheet.columns.map((c) => ({ ...c })) })

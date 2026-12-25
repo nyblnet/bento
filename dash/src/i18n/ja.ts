@@ -9,6 +9,7 @@ import type { Catalog } from '../i18n.ts'
 export const ja: Catalog = {
   "Somebody else deleted the sheet you were typing in. You had typed: {what}": "入力中のシートをほかの人が削除しました。入力していた内容: {what}",
   "Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.": "入力したばかりのシートをほかの人が削除しました: {what}。その人が元に戻すと、また表示されます。",
+  "Somebody else changed the type of the column you had just typed in. Not in it: {what}.": "入力したばかりの列の種類をほかの人が変更しました。含まれていない内容: {what}。",
   "Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.": "入力したばかりのデータセットをほかの人がスプレッドシートに変換しました。含まれていない内容: {what}。その人が元に戻すと復元されます。",
   "That was not undone: what it was about has been changed, replaced or deleted since.": "元に戻しませんでした。対象がその後に変更、置き換え、または削除されています。",
   "Hidden columns of “{sheet}” are in the file, hidden there too, and anybody can show them: {list}. Delete them first if they should not go along.": "「{sheet}」の非表示の列は、非表示のままファイルに含まれ、誰でも表示できます: {list}。含めたくない場合は先に削除してください。",

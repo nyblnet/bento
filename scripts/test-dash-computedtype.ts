@@ -150,12 +150,12 @@ console.log('\n5 · the caller calls it')
   const panels = readFileSync(new URL('../dash/src/panels.ts', import.meta.url), 'utf8')
   ok(!/type: 'number', formula:/.test(main),
     'main.ts no longer hardcodes `type: \'number\', formula:` — the line the bug was')
-  ok(/const inferred = inferComputedType\(sheet, got\.expr\)/.test(main) &&
+  ok(/const inferred = inferComputedType\([^;]*, got\.expr\)/.test(main) &&
     /type: inferred\.type, \.\.\.inferred\.carry/.test(main),
     'the New-formula-column dialog types the column from the expression, and carries money’s format')
-  ok(/inferComputedType\(sheet, got\.expr, col\.id\)/.test(main),
+  ok(/inferComputedType\([^;]*, got\.expr, col\.id\)/.test(main),
     'and editing an existing expression re-asks the question')
-  ok(/inferComputedType\(sheet, next, col\.id\)/.test(panels),
+  ok(/inferComputedType\(then, next, col\.id\)/.test(panels),
     'as does the panel’s Formula field, which is the other way in')
 }
 

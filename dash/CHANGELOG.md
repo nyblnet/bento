@@ -127,7 +127,14 @@ The version that came out of watching somebody use 0.2.0.
   in formulas: `='Q3 deals'[Amount]`.
 - **What you type in a dataset is never lost without a word.** If a colleague deletes
   the row, the column or the dataset at that moment, or makes a spreadsheet of it,
-  dash tells you what it was, and it is there again when they undo that.
+  dash tells you what it was, and it is there again when they undo that. So are the
+  rows and columns you put in meanwhile, a new name and a new formula. Only when a
+  colleague changes the type of the column at that moment is it gone: you are told
+  what it was, to type it again.
+- **Typing the name of a column goes on while a colleague works.** The heading was
+  closed in the middle of the word, with half a name that nobody else got, and the
+  rest went into a cell.
+- **A filter reads the same column after two have changed names.** So does a query.
 - **One bad cell from somebody else no longer stops the page,** and a file that has
   one opens again.
 - **Changing a column's type converts its values for everybody.** The others

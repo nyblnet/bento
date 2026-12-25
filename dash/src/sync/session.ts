@@ -339,7 +339,7 @@ export class SyncSession {
   onLines(fn: (s: { sheet: string; axis: 'row' | 'col'; at: number; count: number }, own: boolean) => void) { this.lineListeners.add(fn) }
   private lineListeners = new Set<(s: { sheet: string; axis: 'row' | 'col'; at: number; count: number }, own: boolean) => void>()
   /** …with something in them that this person had just typed */
-  onTaken?: (s: { sheet: string; axis: 'row' | 'col' | 'sheet' | 'range'; at: number; said: string[] }) => void
+  onTaken?: (s: { sheet: string; axis: 'row' | 'col' | 'sheet' | 'range' | 'type'; at: number; said: string[] }) => void
   /** an undo left rows or columns that somebody else has filled */
   onKept?: (s: { axis: 'row' | 'col' | 'cell'; count: number }) => void
   /** an undo step was not made: it would take away what somebody else did since */
@@ -477,7 +477,9 @@ export class SyncSession {
    * else). Returns the patches that survived.
    */
   private localPatches(patches: Patch[]): Patch[] {
-    if (this.applying) return patches // remote application, not a local edit
+    // An edit made while somebody else's is being taken in (a field that the redrawing closed) would be on this copy
+    // and on no other. It is made a moment later, as any other.
+    if (this.applying) { queueMicrotask(() => this.store.commit(patches)); return [] }
     const doc = this.store.doc
     const list = committableList(doc, patches)
     if (list.length !== patches.length) {
