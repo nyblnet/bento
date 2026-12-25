@@ -12,6 +12,8 @@ export const fr: Catalog = {
   "Clear history": "Effacer l’historique",
   "The past text goes with them, including anything you deleted. Save the file for it to take effect.": "Le texte du passé part avec elles, y compris ce que vous avez supprimé. Enregistrez le fichier pour que cela prenne effet.",
   "History removed. Save to write the file without it.": "Historique effacé. Enregistrez pour écrire le fichier sans lui.",
+  "The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.": "L’image a été laissée de côté. Elle ne peut pas aller dans une cellule de tableau, une légende ou un document avec suivi des modifications.",
+  "Embedded from {app}, without its comments and saved versions": "Intégré depuis {app}, sans ses commentaires ni ses versions enregistrées",
   "Someone deleted the paragraph this note was for.": "Quelqu’un a supprimé le paragraphe auquel cette note était destinée.",
   "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "Rien n’a été modifié : quelqu’un d’autre a depuis travaillé sur le même texte, et cela supprimerait son travail. Appuyez de nouveau pour l’étape précédente.",
   "Someone deleted this paragraph. What you typed is kept.": "Quelqu’un a supprimé ce paragraphe. Ce que vous avez saisi est conservé.",

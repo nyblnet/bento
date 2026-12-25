@@ -482,6 +482,12 @@ jobs:
         # no cursor in the editor, a capped run, and M or leaving the slide
         # settles it at once.
         run: node scripts/test-slides-typewriter-browser.mjs
+      - name: The text typewriter types on entry and morphs from common prefix in Chromium
+        # #1111: TextElement fx.typeWriter — rich HTML entry without layout
+        # jump, common-prefix morph ("Hello world" -> "Hello bento"), bulleted
+        # list & MathML stability, inspector toggle + speed field + morph hint,
+        # reduced motion, 6 s cap, and mid-run slide exit settle cleanly.
+        run: node scripts/test-slides-text-typewriter-browser.mjs
       - name: Connectors route on every slide in Chromium
         # #493: a deck saved or loaded with stale connector endpoints opens with
         # every slide's connectors on their elements' borders (thumbnail too),
@@ -873,6 +879,31 @@ jobs:
         # Show controls are one undo step each; alt "" saves; the pane speaks
         # German; a read-only copy lists and navigates without fix buttons.
         run: node scripts/test-slides-a11ycheck-browser.mjs
+      - name: Vector path morph in Chromium
+        if: ${{ !cancelled() }}
+        # #1113: Pen / path shapes morph point-to-point across different vertex
+        # counts and pathBoxes alongside fill/stroke/box morphs, open tipped
+        # curves stay open without touching <marker> tips in <defs>, multi-layer
+        # paint stacks and aligned-stroke clipPaths stay in sync, reduced motion
+        # snaps immediately, and the editor Preview scrubber restores cleanly
+        # across repeated scrubs.
+        run: node scripts/test-slides-path-morph-browser.mjs
+      - name: Text box style in Chromium
+        if: ${{ !cancelled() }}
+        # Discussion #571: Box inspector workflow (add, edit fill/border/width/
+        # radius/padding, undo/redo, remove, de-DE 1280px fit), inline editing
+        # chrome & height growth, measure() / Fit height to text, present mode
+        # & morph interpolation, save/reload persistence, and render-sink egress
+        # blocking of hostile url() box colours.
+        run: node scripts/test-slides-text-box-style-browser.mjs
+      - name: Auto-advancing slideshow in Chromium
+        if: ${{ !cancelled() }}
+        # Discussion #822: Deck and Slide inspector timing controls (including
+        # de-DE 1280px fit), reveal steps before slide advance, per-slide
+        # overrides and explicit 0 holds, looping wrap to slide 1 step 0,
+        # non-looping end stop, A pause/resume, B blackout suspend, speaker
+        # view toggle, readonly standalone player boot, and clean Esc exit.
+        run: node scripts/test-slides-autoadvance-browser.mjs
 
       - name: Icon library in Chromium
         if: ${{ !cancelled() }}

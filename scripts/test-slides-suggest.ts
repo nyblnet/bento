@@ -272,6 +272,10 @@ for (const doc of docs) {
   ok(!ids(f.impossible).includes('columns'), 'two 3000-character texts are not offered as columns (they cannot fit)')
   ok(!ids(f.fullBleedish).includes('full-bleed') === false, 'a photo below its title is offered full-bleed')
   const fb = suggestArrangements(f.fullBleedish, doc, measure).find((a) => a.id === 'full-bleed')!
+  const boxed = structuredClone(f.fullBleedish)
+  for (const e of boxed.elements) if (e.type === 'text') { e.boxFill = '#FFFFFF'; e.color = '#111111' }
+  const onBox = suggestArrangements(boxed, doc, measure).find((a) => a.id === 'full-bleed')!
+  ok(previewSlide(boxed, onBox).elements.every((e) => e.type !== 'text' || e.color === '#111111'), 'text on a background of its own keeps its colour over the photo')
   const fbImg = f.fullBleedish.elements[0]
   ok(!!fb && fb.patch[fbImg.id]?.fit === 'cover' && fb.patch[fbImg.id]?.w === doc.size.width, 'full-bleed covers the slide with the photo')
   const reorder = sl([f.fullBleedish.elements[1], f.fullBleedish.elements[2], f.fullBleedish.elements[0]])

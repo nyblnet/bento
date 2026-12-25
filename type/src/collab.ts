@@ -111,6 +111,7 @@ export function initCollab(store: Store, editor: Editor): void {
   editor.clock = () => session.state?.lamport ?? 0;
   editor.onCorrected = () => { setTimeout(() => session.flush(), 0); };
   store.onRefused = () => toast(t('Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.'));
+  editor.onLeftOut = () => toast(t('The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.'));
   editor.onKept = () => toast(t('Someone deleted this paragraph. What you typed is kept.'));
   // Remote carets: where each peer is typing, drawn on the page (carets.ts),
   // and our own caret pushed to them as it moves (throttled in the session).

@@ -23,11 +23,11 @@ import {
   type SymbolRect,
 } from './blueprint'
 import { chartSnapshotSvg, mountChart } from './charts'
-import type { BentoDoc, GradientFill, Morph, ShapeElement, Slide, SlideElement } from './model'
+import type { BentoDoc, GradientFill, Morph, ShapeElement, Slide, SlideElement, TextElement } from './model'
 import { morphKey, paginates, inLinearFlow, isWebUrl, visiblePaint } from './model'
 import { fillLayers, strokeLayers } from './stacks'
 import { isFrame, morphClip } from './layout'
-import { applyElementFrame, cssColor, fetchFreeOption, flipContent, flipOf, gradientLineCoords, paintSafeShape, radialGeom, renderSlide } from './render'
+import { applyElementFrame, applyTextBoxStyle, cssColor, cssNum, fetchFreeOption, flipContent, flipOf, gradientLineCoords, paintSafeShape, radialGeom, renderSlide } from './render'
 import { cropImgStyle, isIdentityCrop, lerpCrop } from './crop'
 import { hintWindow, paintSpeaker, setSpeakerWindow, speakerIdleBody, speakerWindow } from './screens'
 import { speakerWindowTitle } from './wintitle'
@@ -39,13 +39,22 @@ import type { ShowEvent, ShowVerbs } from '../../kernel/src/sync/session.ts'
 import { FollowState, laserDue } from './follow'
 import { StepState, stepOf, shownAt } from './steps'
 import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
+import { AutoAdvanceController, isDeckAutoAdvanceEnabled, resolveAutoAdvanceSeconds } from './autoadvance'
 import { countPlan } from './countnumber'
+import { preparePathMorph, type PathMorphPlan } from './pathmorph'
+import { shortenPathEnds, tipInsetPx } from './tips'
+import {
+  TYPE_WRITER_DURATION_DEFAULT,
+  TYPE_WRITER_MAX_TOTAL,
+  countsUp,
+  planUnitTypeWriter,
+  resolveTypeWriterSeconds,
+  segmentChars,
+  typeWriterTiming,
+} from './texttypewriter'
 
-const TYPE_WRITER_DURATION_DEFAULT = 0.08
 /** Seconds per typed character, per-deck by doc.present.typeWriterSeconds. */
 let TYPE_WRITER_DURATION = TYPE_WRITER_DURATION_DEFAULT
-/** No typewriter run lasts longer than this; a long snippet types faster. */
-const TYPE_WRITER_MAX_TOTAL = 6
 
 export interface PresentSession {
   exit(): void
@@ -103,7 +112,7 @@ export function startPresentation(
     broadcast?: PresentBroadcast
   } = {},
 ): PresentSession {
-  TYPE_WRITER_DURATION = Math.min(1, Math.max(0.01, doc.present?.typeWriterSeconds ?? TYPE_WRITER_DURATION_DEFAULT))
+  TYPE_WRITER_DURATION = resolveTypeWriterSeconds(doc.present?.typeWriterSeconds)
 
   const overlay = document.createElement('div')
   overlay.className = 'bento-present-overlay'
@@ -200,6 +209,7 @@ export function startPresentation(
     if (!reduceMotion) runEnterFx(doc.slides[cur], section, new Set(r.reveal.map((el) => el.id)), true)
     sendNav(cur)
     updateSpeakerControls()
+    scheduleAutoAdvance(cur)
   }
   const hideStep = (r: { step: number; hide: SlideElement[] }) => {
     const cur = deck.getIndices().h
@@ -208,6 +218,7 @@ export function startPresentation(
     for (const el of r.hide) {
       const node = section.querySelector<HTMLElement>(`[data-el-id="${CSS.escape(el.id)}"]`)
       if (!node) continue
+      settleTypeWriter(node)
       anim.killTweensOf(node)
       applyElementFrame(node, el)
       resetXform(node)
@@ -215,6 +226,7 @@ export function startPresentation(
     applyStep(section, doc.slides[cur], r.step)
     sendNav(cur)
     updateSpeakerControls()
+    scheduleAutoAdvance(cur)
   }
   const goNext = () => {
     const r = steps.next()
@@ -706,6 +718,7 @@ export function startPresentation(
     }
     blackout.hidden = !on
     sendBlackPoint(on)
+    syncAutoAdvanceSuspend()
     updateSpeakerControls()
   }
   const toggleBlack = () => setBlack(!blacked)
@@ -822,6 +835,48 @@ export function startPresentation(
   const follow = new FollowState(!!bc?.audience) // audience: follow ⇄ browse, lock
   let followChip: HTMLButtonElement | null = null
 
+  // ——— auto-advance (discussion #822) ———
+  // Present-only: editor, thumbnails, print and preview never run timers.
+  // Advances reveal steps before leaving a slide, respects per-slide overrides
+  // (including 0 to hold manually), wraps to the first linear slide when
+  // doc.present.loop is on, and suspends during blackout, hidden tabs,
+  // overview, and audience broadcast follow.
+  let wrappingLoop = false
+  // read each time: a live edit can put a slide before the first one
+  const firstInFlow = () => doc.slides.findIndex(inLinearFlow)
+  const autoAdvance = new AutoAdvanceController(() => {
+    if (exited || !deckReady) return
+    if (steps.hasNext()) {
+      goNext()
+    } else if (hasNext()) {
+      goNext()
+    } else if (doc.present?.loop && firstInFlow() >= 0 && deck.getIndices().h !== firstInFlow()) {
+      wrappingLoop = true
+      deck.slide(firstInFlow(), 0)
+    } else {
+      autoAdvance.clear()
+    }
+  })
+  // audience: the show is over (or this copy is no longer part of one), so the
+  // deck plays by its own timing again until a presenter names a slide
+  let showOver = false
+  const isAutoAdvanceSuspended = () =>
+    blacked || document.visibilityState !== 'visible' || (deckReady && deck.isOverview()) || !!(bc?.audience && follow.following && !showOver)
+  const autoWaitSaid = () => t('Auto-advance waits while the show’s window is covered or minimised.')
+  const syncAutoAdvanceSuspend = () => {
+    autoAdvance.setSuspended(isAutoAdvanceSuspended())
+  }
+  const scheduleAutoAdvance = (idx = deckReady ? deck.getIndices().h : startIndex) => {
+    if (exited || !deckReady) return
+    autoAdvance.schedule(resolveAutoAdvanceSeconds(doc.slides[idx], doc))
+  }
+  const toggleAutoAdvance = () => {
+    if (!isDeckAutoAdvanceEnabled(doc)) return
+    const paused = autoAdvance.togglePause()
+    flashPresentMsg(paused ? t('Auto-advance: paused') : t('Auto-advance: playing'))
+    updateSpeakerControls()
+  }
+
   // Laser frames leave at ≤ 20 fps; the viewer's dot glides between samples
   // (CSS tween, see setRemoteLaser) so the trail stays smooth. Nav and black
   // are rare and never throttled. `null` (pen up) always goes (follow.ts).
@@ -896,6 +951,17 @@ export function startPresentation(
     nav('black')?.classList.toggle('active', blacked)
     nav('laser')?.classList.toggle('active', laserEnabled)
     nav('laser')?.setAttribute('aria-pressed', String(laserEnabled))
+    const autoBtn = nav('auto')
+    if (autoBtn) {
+      const enabled = isDeckAutoAdvanceEnabled(doc)
+      autoBtn.hidden = !enabled
+      const playing = enabled && !autoAdvance.isPaused
+      autoBtn.classList.toggle('active', playing)
+      autoBtn.setAttribute('aria-pressed', String(playing))
+      const label = autoAdvance.isPaused ? t('Resume auto-advance (A)') : t('Pause auto-advance (A)')
+      autoBtn.title = label
+      autoBtn.setAttribute('aria-label', label)
+    }
     nav('reduce')?.classList.toggle('active', reduceMotion)
     const liveBtn = nav('live')
     if (liveBtn) {
@@ -908,7 +974,8 @@ export function startPresentation(
     if (said) {
       said.textContent = showWait ? t('Connecting — press the button again to cancel')
         : showFailed ? t('The broadcast did not start: no connection. Try again.')
-          : showStopped ? t('Sharing was stopped in another tab of this file') : showNote
+          : showStopped ? t('Sharing was stopped in another tab of this file')
+            : showNote || (document.visibilityState !== 'visible' && autoAdvance.isWaiting ? autoWaitSaid() : '')
     }
     const lockBtn = nav('lock')
     if (lockBtn) {
@@ -927,13 +994,13 @@ export function startPresentation(
   // A brief centred pill so a keypress (M) gives visible confirmation — the
   // audience overlay otherwise changes silently.
   let toastTimer = 0
-  const flashPresentMsg = (text: string) => {
+  const flashPresentMsg = (text: string, ms = 1400) => {
     let el = overlay.querySelector<HTMLElement>('.bento-present-toast')
     if (!el) { el = document.createElement('div'); el.className = 'bento-present-toast'; overlay.appendChild(el) }
     el.textContent = text
     el.classList.remove('show'); void el.offsetWidth; el.classList.add('show') // restart the fade
     clearTimeout(toastTimer)
-    toastTimer = window.setTimeout(() => el!.classList.remove('show'), 1400)
+    toastTimer = window.setTimeout(() => el!.classList.remove('show'), ms)
   }
 
   const stopShow = async () => {
@@ -1123,6 +1190,7 @@ export function startPresentation(
           navBtn('black', '■', t('Black screen (B)')) +
           navBtn('laser', ICONS.laser, t('Laser pointer (L)'), true) +
           navBtn('grid', '▦', t('All slides (G)')) +
+          `<button class="sv-btn" data-nav="auto" title="${t('Pause auto-advance (A)')}" aria-label="${t('Pause auto-advance (A)')}" aria-pressed="${String(!autoAdvance.isPaused)}"${isDeckAutoAdvanceEnabled(doc) ? '' : ' hidden'}>${ICONS.autoAdvance}</button>` +
           navBtn('reduce', '⏸', t('Reduce motion (M)')) +
           navBtn('live', ICONS.broadcast, t('Go live — audience copies follow your slides')) +
           navBtn('lock', '🔒', t('Lock keeps the audience on your slide. It does not hide the rest of the deck, which they already have.')) +
@@ -1217,6 +1285,7 @@ export function startPresentation(
       else if (k === 'black') toggleBlack()
       else if (k === 'laser') toggleLaser()
       else if (k === 'grid') toggleGrid()
+      else if (k === 'auto') toggleAutoAdvance()
       else if (k === 'reduce') toggleReduceMotion()
       else if (k === 'live') void toggleShow()
       else if (k === 'lock') toggleLock()
@@ -1239,6 +1308,9 @@ export function startPresentation(
       else if (k === 'Home') { ev.preventDefault(); goFirst() }
       else if (k === 'End') { ev.preventDefault(); goLast() }
       else if (k === 'b' || k === 'B') { ev.preventDefault(); toggleBlack() }
+      else if (!ev.metaKey && !ev.ctrlKey && !ev.altKey && (k === 'a' || k === 'A')) {
+        if (isDeckAutoAdvanceEnabled(doc)) { ev.preventDefault(); if (!ev.repeat) toggleAutoAdvance() }
+      }
       else if (k === 'g' || k === 'G') { ev.preventDefault(); toggleGrid() }
       else if (k === 'l' || k === 'L') { ev.preventDefault(); if (!ev.repeat) toggleLaser() }
       else if (k === 'm' || k === 'M') { ev.preventDefault(); toggleReduceMotion() }
@@ -1285,8 +1357,15 @@ export function startPresentation(
     void held?.release?.().catch(() => {})
   }
   const onVisibility = () => {
-    if (document.visibilityState === 'visible') void acquireWakeLock()
+    const visible = document.visibilityState === 'visible'
+    if (visible) void acquireWakeLock()
     else resetLaserPointer()
+    const waited = visible && autoAdvance.isWaiting
+    syncAutoAdvanceSuspend()
+    // a loop that stood still says why: here when the window is back, and in
+    // the speaker view meanwhile
+    if (waited && autoAdvance.isActive) flashPresentMsg(autoWaitSaid(), 4000)
+    updateSpeakerControls()
   }
   document.addEventListener('visibilitychange', onVisibility)
   void acquireWakeLock()
@@ -1316,6 +1395,7 @@ export function startPresentation(
   const exit = () => {
     if (exited) return
     exited = true
+    autoAdvance.dispose()
     stopActiveMorph()
     resetSlideNodes(slidesEl, undefined)
     void stopShow() // a broadcast never outlives its show
@@ -1400,6 +1480,13 @@ export function startPresentation(
       toggleBlack()
       return
     }
+    if (!ev.metaKey && !ev.ctrlKey && !ev.altKey && (ev.key === 'a' || ev.key === 'A')) {
+      if (!isDeckAutoAdvanceEnabled(doc)) return
+      ev.preventDefault()
+      ev.stopPropagation()
+      if (!ev.repeat) toggleAutoAdvance()
+      return
+    }
     const key = ev.key || ({ 32: ' ', 37: 'ArrowLeft', 39: 'ArrowRight', 33: 'PageUp', 34: 'PageDown' } as Record<number, string>)[ev.keyCode]
     if (key === 'ArrowRight' || key === 'PageDown' || key === ' ') {
       ev.preventDefault()
@@ -1436,6 +1523,9 @@ export function startPresentation(
     }
   }, { passive: true })
 
+  deck.on('overviewshown', syncAutoAdvanceSuspend)
+  deck.on('overviewhidden', syncAutoAdvanceSuspend)
+
   deck.on('slidechanged', ((event: any) => {
     const from = event.previousSlide as HTMLElement | undefined
     const to = event.currentSlide as HTMLElement
@@ -1456,8 +1546,10 @@ export function startPresentation(
     // The incoming section may still carry span state from a PREVIOUS visit
     // (Reveal keeps sections mounted) — start clean before any fx runs.
     sweepSymbolSpans(to)
+    settleTypeWriter(to)
     clearBlueprintOverlays(to)
-    const forward = toIdx > fromIdx
+    const forward = wrappingLoop || toIdx > fromIdx
+    wrappingLoop = false
     // Reveal steps: forward arrives with them hidden, backward fully shown —
     // unless the audience is following a presenter who named the step.
     steps.enter(doc.slides[toIdx]?.elements ?? [], forward)
@@ -1494,6 +1586,7 @@ export function startPresentation(
     cacheSlideSymbols(doc, to, toIdx)
     sendNav(toIdx)
     updateSpeaker()
+    scheduleAutoAdvance(toIdx)
   }) as any)
 
   // Open a web page from the show — always a NEW tab, never navigating the
@@ -1591,6 +1684,7 @@ export function startPresentation(
     followChip.title = state === 'locked'
       ? t('The presenter has locked the audience to their slide')
       : state === 'following' ? t('Click to browse the deck on your own') : t('Click to snap back to the presenter')
+    syncAutoAdvanceSuspend()
   }
   const offlineSaid = () => t('Offline mode is on — nothing leaves this computer.')
   const showCard = (text: string, sticky = false) => {
@@ -1648,12 +1742,15 @@ export function startPresentation(
       if (e.t === 'closed') {
         if (!bc.audience) return
         ended = e.code === 4001 || e.code === 1008
+        showOver = ended
+        syncAutoAdvanceSuspend()
         if (e.code === 4001) { follow.applyLock(false); updateFollowChip(); showCard(t('The show has ended — this copy stays a working deck')) }
         else if (e.code === 4002) showCard(t('Waiting for the presenter…'), true)
         else if (e.code === 1008) showCard(t('Your audience copy is no longer valid — ask the presenter for a new one'), true)
         return
       }
       if (!bc.audience) return
+      showOver = false
       const p = (e.payload ?? {}) as { id?: string; i?: number; on?: boolean; lock?: boolean }
       if (e.kind === 'nav') {
         overlay.querySelector<HTMLElement>('.bento-show-card')?.setAttribute('hidden', '')
@@ -1671,6 +1768,7 @@ export function startPresentation(
   }
 
   deck.initialize().then(() => {
+    if (exited) return
     deckReady = true
     if (startIndex > 0) deck.slide(startIndex, 0)
     revealEl.style.opacity = ''
@@ -1701,10 +1799,14 @@ export function startPresentation(
       mountLiveCharts(doc.slides[startIndex], first)
       startMediaIn(first)
     }
+    syncAutoAdvanceSuspend()
+    scheduleAutoAdvance(deck.getIndices().h)
     if (opts?.onDocChange) {
       opts.onDocChange({ slidesEl, deck, buildSection, redrawn: () => {
         const i = deck.getIndices().h, section = slidesEl.children[i] as HTMLElement | undefined
         if (section) applyStep(section, doc.slides[i], steps.step)
+        // an edit made during the show can change this slide's time
+        if (Math.round(resolveAutoAdvanceSeconds(doc.slides[i], doc) * 1000) !== autoAdvance.currentDelayMs) scheduleAutoAdvance(i)
       } })
     }
   })
@@ -1859,8 +1961,12 @@ function runEnterFx(slide: Slide, section: HTMLElement, only?: Set<string>, reve
         },
       )
     }
-    if (fx.countUp) runCountUp(node)
-    if (fx.typeWriter) runTypeWriter(node, [...node.querySelectorAll<HTMLElement>('[data-sym]')], 0.12 + Math.min(step, 24) * 0.05)
+    if (countsUp(fx)) runCountUp(node)
+    if (fx.typeWriter) {
+      const twDelay = (revealing ? 0 : 0.12) + Math.min(step, 24) * 0.05
+      if (el.type === 'text') runTextTypeWriter(node, twDelay, undefined, textCursorFallback(el))
+      else if (el.type === 'code') runTypeWriter(node, [...node.querySelectorAll<HTMLElement>('[data-sym]')], twDelay)
+    }
   })
   settleGuarantee(entering.map(([el, node]) => [node, el]))
 }
@@ -1883,7 +1989,7 @@ function runEnterFx(slide: Slide, section: HTMLElement, only?: Set<string>, reve
 function runMorphArrivalCountUps(from: Slide | undefined, to: Slide, section: HTMLElement) {
   const carried = new Set((from?.elements ?? []).map((el) => el.morphId || el.id))
   for (const [el, node] of fxNodes(to, section)) {
-    if (!el.fx!.countUp || el.showOnHover) continue
+    if (!countsUp(el.fx) || el.showOnHover) continue
     if (!carried.has(el.morphId || el.id)) runCountUp(node)
   }
 }
@@ -1974,7 +2080,7 @@ function runTypeWriter(node: HTMLElement, tokens: HTMLElement[], delay = 0) {
     total += len
   }
   if (!total) return
-  const per = Math.min(TYPE_WRITER_DURATION, TYPE_WRITER_MAX_TOTAL / total)
+  const { totalDuration } = typeWriterTiming(total, TYPE_WRITER_DURATION, TYPE_WRITER_MAX_TOTAL)
   // The cursor exists only while a run does. It is never part of the model
   // render, so the editor canvas, thumbnails, print and the file preview
   // cannot show it.
@@ -2011,7 +2117,7 @@ function runTypeWriter(node: HTMLElement, tokens: HTMLElement[], delay = 0) {
   typing.set(node, finish)
   anim.to(state, {
     k: total,
-    duration: per * total,
+    duration: totalDuration,
     delay,
     ease: 'none',
     onUpdate: () => paint(Math.floor(state.k)),
@@ -2020,6 +2126,331 @@ function runTypeWriter(node: HTMLElement, tokens: HTMLElement[], delay = 0) {
       anim.to(cursor, { opacity: 0, duration: 0.3, delay: 0.6, ease: 'power2.out', onComplete: finish })
     },
   })
+}
+
+const TW_BLOCK_TAGS = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'BLOCKQUOTE', 'PRE'])
+const TW_SKIP_WS_PARENTS = new Set(['UL', 'OL'])
+const TW_ATOM_TAGS = new Set(['MATH', 'IMG', 'SVG'])
+const TW_HIDE_CONTAINERS = new Set(['LI', 'CODE', 'MARK', 'A', 'U', 'S', 'DEL', 'INS'])
+
+type TextUnitItem =
+  | { kind: 'break'; key: '\n' }
+  | { kind: 'atom'; key: string; el: Element }
+  | { kind: 'char'; key: string; textNode: Text; start: number; end: number }
+
+/**
+ * Walk a `.bento-text-inner` subtree into reading-order typing units. Inline
+ * markup (`<b>`, `<i>`, `<u>`, `<a>`, `<ul><li>`, …) stays intact; MathML
+ * (`<math>`) and embedded graphics are treated as single opaque atoms so
+ * internal math DOM is never shattered.
+ */
+function collectTextUnits(root: HTMLElement): TextUnitItem[] {
+  const items: TextUnitItem[] = []
+  let hasContent = false
+  let pendingBreak = false
+
+  const flushBreak = () => {
+    if (pendingBreak && hasContent) items.push({ kind: 'break', key: '\n' })
+    pendingBreak = false
+  }
+
+  const walk = (node: Node) => {
+    if (node.nodeType === 3) {
+      const textNode = node as Text
+      const data = textNode.data
+      if (!data) return
+      const parentTag = textNode.parentElement?.tagName.toUpperCase() ?? ''
+      if (TW_SKIP_WS_PARENTS.has(parentTag) && !/\S/.test(data)) return
+      const chars = segmentChars(data)
+      if (!chars.length) return
+      flushBreak()
+      let off = 0
+      for (const ch of chars) {
+        items.push({ kind: 'char', key: ch, textNode, start: off, end: off + ch.length })
+        off += ch.length
+      }
+      hasContent = true
+      return
+    }
+    if (node.nodeType !== 1) return
+    const el = node as Element
+    const tag = el.tagName.toUpperCase()
+    if (tag === 'BR') {
+      if (hasContent) pendingBreak = true
+      return
+    }
+    if (TW_ATOM_TAGS.has(tag) || el.classList?.contains('bento-math')) {
+      flushBreak()
+      items.push({ kind: 'atom', key: `\uFFFC${el.textContent ?? ''}`, el })
+      hasContent = true
+      return
+    }
+    const isBlock = TW_BLOCK_TAGS.has(tag) && el !== root
+    if (isBlock && hasContent) pendingBreak = true
+    for (let child = el.firstChild; child; child = child.nextSibling) walk(child)
+    if (isBlock && hasContent) pendingBreak = true
+  }
+
+  walk(root)
+  return items
+}
+
+/** Element box in `host`'s unscaled local CSS pixels (immune to stage/morph transforms). */
+function elementLocalBox(el: Element, host: HTMLElement): { left: number; top: number; width: number; height: number } {
+  if (el instanceof HTMLElement) {
+    let left = el.offsetLeft
+    let top = el.offsetTop
+    let p = el.offsetParent as HTMLElement | null
+    while (p && p !== host && host.contains(p)) {
+      left += p.offsetLeft
+      top += p.offsetTop
+      p = p.offsetParent as HTMLElement | null
+    }
+    return { left, top, width: el.offsetWidth, height: el.offsetHeight }
+  }
+  const hb = host.getBoundingClientRect()
+  const rb = el.getBoundingClientRect()
+  const sx = host.offsetWidth ? hb.width / host.offsetWidth : 1
+  const sy = host.offsetHeight ? hb.height / host.offsetHeight : 1
+  return {
+    left: sx ? (rb.left - hb.left) / sx : 0,
+    top: sy ? (rb.top - hb.top) / sy : 0,
+    width: sx ? rb.width / sx : 0,
+    height: sy ? rb.height / sy : 0,
+  }
+}
+
+/** Fallback cursor ink when text uses a transparent fill (gradient or outline-only text). */
+function textCursorFallback(el: SlideElement): string | undefined {
+  if (el.type !== 'text') return undefined
+  const raw = el.colorGradient?.stops?.[0]?.color
+    ?? (el.textStroke?.fill === 'none' ? el.textStroke.color : undefined)
+    ?? el.color
+  return raw ? cssColor(raw, 'currentColor') : undefined
+}
+
+/**
+ * Typewriter for text elements (`fx.typeWriter` on `TextElement`).
+ *
+ * Keeps full layout stability by hiding unrevealed suffix graphemes with
+ * `visibility: hidden` inside temporary inline spans (preserving every tag,
+ * font, line wrap and alignment) and restores the exact original text nodes on
+ * settle. During a morph, `fromNode`'s leading common prefix stays untouched
+ * and visible immediately while only the new or changed suffix types out.
+ */
+function runTextTypeWriter(
+  node: HTMLElement,
+  delay = 0,
+  fromNode?: HTMLElement,
+  fallbackColor?: string,
+): number {
+  settleTypeWriter(node)
+  const inner = node.querySelector<HTMLElement>('.bento-text-inner')
+  if (!inner) return 0
+  const fromInner = fromNode?.querySelector<HTMLElement>('.bento-text-inner') ?? undefined
+  const fromItems = fromInner ? collectTextUnits(fromInner) : []
+  const toItems = collectTextUnits(inner)
+  if (!toItems.length) return 0
+
+  const plan = planUnitTypeWriter(
+    toItems.map((u) => u.key),
+    {
+      fromKeys: fromItems.map((u) => u.key),
+      secondsPerChar: TYPE_WRITER_DURATION,
+      maxTotal: TYPE_WRITER_MAX_TOTAL,
+      isStructural: (k) => k === '\n',
+    },
+  )
+  if (!plan.typedUnitCount) return 0
+
+  // Ancestors inside `inner` that already hold kept prefix content stay visible
+  // from frame 0; containers with only suffix content hide until their first unit.
+  const hasKeptPrefix = new Set<Element>()
+  for (let i = 0; i < plan.prefixKeyCount; i++) {
+    const item = toItems[i]
+    let cur: Element | null = item.kind === 'char' ? item.textNode.parentElement
+      : item.kind === 'atom' ? item.el : null
+    while (cur && cur !== inner) {
+      hasKeptPrefix.add(cur)
+      cur = cur.parentElement
+    }
+  }
+
+  const suffixByTextNode = new Map<Text, Array<{ itemIdx: number; start: number; end: number; ch: string }>>()
+  for (let i = plan.prefixKeyCount; i < toItems.length; i++) {
+    const item = toItems[i]
+    if (item.kind !== 'char') continue
+    let list = suffixByTextNode.get(item.textNode)
+    if (!list) { list = []; suffixByTextNode.set(item.textNode, list) }
+    list.push({ itemIdx: i, start: item.start, end: item.end, ch: item.key })
+  }
+
+  const restores: Array<{ parent: Node; original: Text; inserted: Node[] }> = []
+  const charSpansByItem = new Map<number, HTMLSpanElement>()
+  for (const [textNode, entries] of suffixByTextNode) {
+    const parent = textNode.parentNode
+    if (!parent) continue
+    const data = textNode.data
+    const firstStart = entries[0].start
+    const lastEnd = entries[entries.length - 1].end
+    const inserted: Node[] = []
+    const frag = document.createDocumentFragment()
+    if (firstStart > 0) {
+      const prefixNode = document.createTextNode(data.slice(0, firstStart))
+      frag.appendChild(prefixNode)
+      inserted.push(prefixNode)
+    }
+    for (const e of entries) {
+      const span = document.createElement('span')
+      span.className = 'bento-tw-ch'
+      span.textContent = e.ch
+      frag.appendChild(span)
+      inserted.push(span)
+      charSpansByItem.set(e.itemIdx, span)
+    }
+    if (lastEnd < data.length) {
+      const tailNode = document.createTextNode(data.slice(lastEnd))
+      frag.appendChild(tailNode)
+      inserted.push(tailNode)
+    }
+    parent.replaceChild(frag, textNode)
+    restores.push({ parent, original: textNode, inserted })
+  }
+
+  const restoreDom = () => {
+    for (const r of restores) {
+      if (r.inserted[0]?.parentNode === r.parent) r.parent.insertBefore(r.original, r.inserted[0])
+      for (const n of r.inserted) n.parentNode?.removeChild(n)
+    }
+  }
+
+  const revealUnits: Array<{ el: Element; prevVis: string; shown: boolean }> = []
+  for (let i = plan.prefixKeyCount; i < toItems.length; i++) {
+    const item = toItems[i]
+    if (item.kind === 'break') continue
+    const el = item.kind === 'atom' ? item.el : charSpansByItem.get(i)
+    if (!el) continue
+    const prevVis = (el as HTMLElement | MathMLElement).style?.visibility ?? ''
+    revealUnits.push({ el, prevVis, shown: true })
+  }
+  if (!revealUnits.length) { restoreDom(); return 0 }
+
+  const containerFirst = new Map<HTMLElement, number>()
+  revealUnits.forEach((u, idx) => {
+    let cur = u.el.parentElement
+    while (cur && cur !== inner) {
+      if (TW_HIDE_CONTAINERS.has(cur.tagName.toUpperCase()) && !hasKeptPrefix.has(cur) && !containerFirst.has(cur)) {
+        containerFirst.set(cur, idx)
+      }
+      cur = cur.parentElement
+    }
+  })
+  const containers = [...containerFirst.entries()].map(([el, firstIdx]) => ({
+    el,
+    firstIdx,
+    prevVis: el.style.visibility,
+    hidden: false,
+  }))
+
+  const cursor = document.createElement('span')
+  cursor.className = 'bento-tw-cursor'
+  cursor.setAttribute('aria-hidden', 'true')
+  // inside the words' own box, not the element's: a morph can move the words
+  // within the element (padding, border) while the cursor waits
+  const prevPosition = inner.style.position
+  inner.style.position = 'relative'
+  inner.appendChild(cursor)
+
+  const setVis = (el: Element, vis: string) => {
+    const s = (el as HTMLElement | MathMLElement).style
+    if (s) s.visibility = vis
+  }
+
+  const placeCursor = (k: number) => {
+    let idx = k > 0 ? k - 1 : 0
+    let after = k > 0
+    let box = elementLocalBox(revealUnits[idx].el, inner)
+    if (box.height <= 0) {
+      let found = false
+      if (after) {
+        for (let j = idx - 1; j >= 0; j--) {
+          const b = elementLocalBox(revealUnits[j].el, inner)
+          if (b.height > 0) { idx = j; box = b; found = true; break }
+        }
+      }
+      if (!found) {
+        for (let j = after ? idx + 1 : 1; j < revealUnits.length; j++) {
+          const b = elementLocalBox(revealUnits[j].el, inner)
+          if (b.height > 0) { idx = j; box = b; after = false; found = true; break }
+        }
+      }
+      if (!found) { cursor.style.visibility = 'hidden'; return }
+    }
+    cursor.style.visibility = ''
+    const cs = getComputedStyle(revealUnits[idx].el)
+    const rtl = cs.direction === 'rtl'
+    const x = after ? (rtl ? box.left : box.left + box.width) : (rtl ? box.left + box.width : box.left)
+    const h = Math.max(10, Math.round(box.height * 0.9))
+    const w = Math.max(2, Math.round(h * 0.07))
+    const y = box.top + (box.height - h) / 2
+    cursor.style.width = `${w}px`
+    cursor.style.height = `${h}px`
+    cursor.style.transform = `translate(${x}px, ${y}px)`
+    const ink = cs.color
+    cursor.style.background = !ink || ink === 'rgba(0, 0, 0, 0)' || ink === 'transparent'
+      ? (fallbackColor || 'currentColor')
+      : ink
+  }
+
+  let lastK = -1
+  const paint = (k: number) => {
+    const clamped = Math.max(0, Math.min(revealUnits.length, k))
+    if (clamped === lastK) return
+    lastK = clamped
+    for (let i = 0; i < revealUnits.length; i++) {
+      const show = i < clamped
+      const u = revealUnits[i]
+      if (u.shown !== show) {
+        u.shown = show
+        setVis(u.el, show ? u.prevVis : 'hidden')
+      }
+    }
+    for (const c of containers) {
+      const hide = clamped <= c.firstIdx
+      if (c.hidden !== hide) {
+        c.hidden = hide
+        c.el.style.visibility = hide ? 'hidden' : c.prevVis
+      }
+    }
+    placeCursor(clamped)
+  }
+
+  paint(0)
+  const state = { k: 0 }
+  const finish = () => {
+    if (typing.get(node) !== finish) return
+    typing.delete(node)
+    anim.killTweensOf(state)
+    anim.killTweensOf(cursor)
+    for (const c of containers) c.el.style.visibility = c.prevVis
+    for (const u of revealUnits) setVis(u.el, u.prevVis)
+    restoreDom()
+    cursor.remove()
+    inner.style.position = prevPosition
+  }
+  typing.set(node, finish)
+  anim.to(state, {
+    k: revealUnits.length,
+    duration: plan.totalDuration,
+    delay,
+    ease: 'none',
+    onUpdate: () => paint(Math.floor(state.k)),
+    onComplete: () => {
+      paint(revealUnits.length)
+      anim.to(cursor, { opacity: 0, duration: 0.3, delay: 0.6, ease: 'power2.out', onComplete: finish })
+    },
+  })
+  return delay + plan.totalDuration
 }
 
 /** Finish the typewriter runs inside `scope` at once: all text shown, no cursor. */
@@ -2333,7 +2764,10 @@ function morphMathSymbols(
     .filter((s) => !fromAt.has(s.dataset.sym!))
   // A typewriter element types its new text instead, once the travel is under way.
   // When a blueprint overlay is active, it drives the staggered pure fade for fresh tokens.
-  if (b.fx?.typeWriter) runTypeWriter(to, fresh, duration * 0.4)
+  if (b.type === 'code' && b.fx?.typeWriter) {
+    runTypeWriter(to, fresh, duration * 0.4)
+    scope.add(() => settleTypeWriter(to))
+  }
   else if (!blueprint) fresh.forEach((s, i) => {
     anim.fromTo(s, { opacity: 0 }, {
       opacity: 1,
@@ -2541,7 +2975,9 @@ function runMorph(
     if (m?.showOnHover && m.showOnHover !== activeSet) continue // hover-revealed, stays hidden
     if (m?.fx?.typeWriter) {
       // new to this slide: it types in, all of it — and rises only if it asked to
-      runTypeWriter(n, [...n.querySelectorAll<HTMLElement>('[data-sym]')], deckDuration * 0.4)
+      if (m.type === 'text') runTextTypeWriter(n, deckDuration * 0.4, undefined, textCursorFallback(m))
+      else if (m.type === 'code') runTypeWriter(n, [...n.querySelectorAll<HTMLElement>('[data-sym]')], deckDuration * 0.4)
+      scope.add(() => settleTypeWriter(n))
       if (!m.fx.enter) continue
     }
     entering.push([n, m?.opacity ?? 1])
@@ -2593,6 +3029,7 @@ function runMorph(
   const resetMatchedNode = (node: HTMLElement, b: SlideElement) => {
     anim.killTweensOf(node)
     sweepSymbolSpans(node)
+    settleTypeWriter(node)
     node.style.transformOrigin = ''
     applyElementFrame(node, b)
     resetXform(node)
@@ -2607,8 +3044,9 @@ function runMorph(
     cfg: Morph | undefined,
     isLoop: boolean,
     passScope: DisposableScope,
-  ) => {
+  ): number => {
     const duration = resolveMorphDuration(doc, cfg)
+    let needs = duration // seconds until this pass has shown everything
 
     // Geometry straight from the model — no DOM measuring needed (both sides'
     // frames are in the doc), so the outgoing section's Reveal styling is
@@ -2701,13 +3139,23 @@ function runMorph(
       })
     }
 
-    morphMathSymbols(
-      symCache.get(symKey(fromIdx, id)),
-      structCache.get(symKey(fromIdx, id)),
-      node, a, b, duration, passScope, blueprint,
-    )
+    if (!(b.type === 'text' && b.fx?.typeWriter)) {
+      morphMathSymbols(
+        symCache.get(symKey(fromIdx, id)),
+        structCache.get(symKey(fromIdx, id)),
+        node, a, b, duration, passScope, blueprint,
+      )
+    }
 
     blueprint?.finish()
+
+    if (b.type === 'text' && b.fx?.typeWriter) {
+      const fromNode = a.type === 'text' ? fromEls.get(id) : undefined
+      if (a.type !== 'text' || a.html !== b.html || b.html.includes('{{')) {
+        needs = Math.max(needs, runTextTypeWriter(node, duration * 0.4, fromNode, textCursorFallback(b)))
+        passScope.add(() => settleTypeWriter(node))
+      }
+    }
 
     // Styles morph straight from the model — exact values, no DOM sniffing.
     if (a.opacity !== b.opacity) {
@@ -2715,13 +3163,20 @@ function runMorph(
     }
     if (a.type === 'shape' && b.type === 'shape') {
       const svg = node.querySelector(':scope > svg')
-      if (svg) playSteps(shapePaintSteps(svg, a, b), duration, passScope)
+      if (svg) playSteps([...shapePaintSteps(svg, a, b), ...shapePathSteps(svg, a, b)], duration, passScope)
     }
-    if (a.type === 'text' && b.type === 'text' && a.color !== b.color) {
-      const inner = node.querySelector<HTMLElement>('.bento-text-inner')
-      if (inner) {
-        passScope.add(() => { anim.killTweensOf(inner); inner.style.color = b.color })
-        anim.fromTo(inner, { color: a.color }, { color: b.color, duration, ease: MORPH_EASE })
+    if (a.type === 'text' && b.type === 'text') {
+      if (a.color !== b.color) {
+        const inner = node.querySelector<HTMLElement>('.bento-text-inner')
+        if (inner) {
+          passScope.add(() => { anim.killTweensOf(inner); inner.style.color = b.color })
+          anim.fromTo(inner, { color: a.color }, { color: b.color, duration, ease: MORPH_EASE })
+        }
+      }
+      const boxSteps = textBoxSteps(node, a, b)
+      if (boxSteps.length) {
+        for (const s of boxSteps) s(0)
+        playSteps(boxSteps, duration, passScope)
       }
     }
     // A picture's crop (pan + zoom inside its frame) tweens numerically when
@@ -2746,6 +3201,7 @@ function runMorph(
         })
       }
     }
+    return needs
   }
 
   for (const node of matchedTo) {
@@ -2809,6 +3265,79 @@ export function mixColor(a: string, b: string, p: number): string {
   return rgbaStr([0, 1, 2, 3].map((k) => ca[k] + (cb[k] - ca[k]) * p) as [number, number, number, number])
 }
 
+const clearOf = (c: string): string => {
+  const [r, g, b] = colorParts(c)
+  return rgbaStr([r, g, b, 0])
+}
+
+/**
+ * Everything a text element's optional box styling (fill, border, radius,
+ * padding) does between two morph frames, as steppers shared by present.ts
+ * (runMorph) and editor/morph.ts (Preview scrubber). Every colour passes the
+ * render-sink colour gate first; at p >= 1 `applyTextBoxStyle(node, b)` lands
+ * on the destination's exact styles.
+ */
+export function textBoxSteps(node: HTMLElement, a: TextElement, b: TextElement): Array<(p: number) => void> {
+  const aFill = a.boxFill ? cssColor(a.boxFill, '') : ''
+  const bFill = b.boxFill ? cssColor(b.boxFill, '') : ''
+  const aHasFill = !!aFill && aFill !== 'transparent' && aFill !== 'none'
+  const bHasFill = !!bFill && bFill !== 'transparent' && bFill !== 'none'
+
+  const aBwRaw = cssNum(a.boxStrokeWidth, 0, 1000)
+  const bBwRaw = cssNum(b.boxStrokeWidth, 0, 1000)
+  const aStroke = a.boxStroke ? cssColor(a.boxStroke, '') : ''
+  const bStroke = b.boxStroke ? cssColor(b.boxStroke, '') : ''
+  const aHasBorder = aBwRaw > 0 && !!aStroke && aStroke !== 'transparent' && aStroke !== 'none'
+  const bHasBorder = bBwRaw > 0 && !!bStroke && bStroke !== 'transparent' && bStroke !== 'none'
+  const w0 = aHasBorder ? aBwRaw : 0
+  const w1 = bHasBorder ? bBwRaw : 0
+
+  const r0 = cssNum(a.boxRadius, 0, 1e5)
+  const r1 = cssNum(b.boxRadius, 0, 1e5)
+  const pad0 = cssNum(a.boxPadding, 0, 1000)
+  const pad1 = cssNum(b.boxPadding, 0, 1000)
+
+  const fillDiff = (aHasFill !== bHasFill) || (aHasFill && aFill !== bFill)
+  const borderDiff = (aHasBorder !== bHasBorder) || w0 !== w1 || (aHasBorder && aStroke !== bStroke)
+  const radDiff = r0 !== r1
+  const padDiff = pad0 !== pad1
+  if (!fillDiff && !borderDiff && !radDiff && !padDiff) return []
+
+  const f0 = aHasFill ? aFill : clearOf(bFill)
+  const f1 = bHasFill ? bFill : clearOf(aFill)
+  const s0 = aHasBorder ? aStroke : clearOf(bStroke)
+  const s1 = bHasBorder ? bStroke : clearOf(aStroke)
+
+  return [(p: number) => {
+    if (p >= 1) {
+      applyTextBoxStyle(node, b)
+      return
+    }
+    node.style.boxSizing = 'border-box'
+    if (fillDiff) node.style.backgroundColor = mixColor(f0, f1, p)
+    if (borderDiff) {
+      const w = w0 + (w1 - w0) * p
+      if (w > 0) {
+        node.style.borderStyle = 'solid'
+        node.style.borderWidth = `${w}px`
+        node.style.borderColor = mixColor(s0, s1, p)
+      } else {
+        node.style.borderStyle = ''
+        node.style.borderWidth = ''
+        node.style.borderColor = ''
+      }
+    }
+    if (radDiff) {
+      const r = r0 + (r1 - r0) * p
+      node.style.borderRadius = r > 0 ? `${r}px` : ''
+    }
+    if (padDiff) {
+      const pad = pad0 + (pad1 - pad0) * p
+      node.style.padding = pad > 0 ? `${pad}px` : ''
+    }
+  }]
+}
+
 /**
  * Everything a shape's paint does between two of its frames, as steppers:
  * each takes p (0 = element a's paint, 1 = b's) and writes it onto the
@@ -2848,7 +3377,11 @@ export function shapePaintSteps(svg: Element, a: ShapeElement, b: ShapeElement):
     const step = paintTween(target, 'stroke', sa[i], l)
     if (step) steps.push(step)
     // the drawn width is the layer's (an aligned stroke draws it doubled): scale it by the ratio
-    const w = parseFloat(target.getAttribute('stroke-width') ?? '')
+    let w = restStrokeW.get(target)
+    if (w === undefined) {
+      w = parseFloat(target.getAttribute('stroke-width') ?? '')
+      if (Number.isFinite(w)) restStrokeW.set(target, w)
+    }
     if (sa[i].width !== l.width && l.width > 0 && Number.isFinite(w)) {
       const from = (w * sa[i].width) / l.width
       steps.push((p) => target.setAttribute('stroke-width', String(p >= 1 ? w : from + (w - from) * p)))
@@ -2857,9 +3390,101 @@ export function shapePaintSteps(svg: Element, a: ShapeElement, b: ShapeElement):
   return steps
 }
 
-/** Play paint steppers over the morph's duration. */
+const restStrokeW = new WeakMap<Element, number>()
+const restPathD = new WeakMap<Element, string>()
+const morphPlanCache = new WeakMap<Element, { key: string; plan: PathMorphPlan | null }>()
+
+function topStrokeWidth(el: ShapeElement): number {
+  const top = [...strokeLayers(el)].reverse().find((l) => !l.hidden)
+  return top ? top.width : el.strokeWidth
+}
+
+function pathViewBox(el: ShapeElement): [number, number, number, number] {
+  return el.pathBox ?? [0, 0, Math.max(el.w, 1), Math.max(el.h, 1)]
+}
+
+function sameViewBox(a: [number, number, number, number], b: [number, number, number, number]): boolean {
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3]
+}
+
+/**
+ * Everything a Pen / path shape's vector outline does between two of its
+ * frames, as steppers (parallel to shapePaintSteps): each takes p (0 = element
+ * a's outline mapped into b's viewBox, 1 = b's resting outline) and updates
+ * every outline `<path>` node in `svg` — direct layers, aligned-stroke
+ * clipPath/mask copies, and crossfade clones, never `<marker>` tips in `<defs>`.
+ * Resting `d` and prepared plans are cached in WeakMaps so repeated Preview
+ * scrubbing and morph loops stay fast and restore byte-identically at p = 1.
+ */
+export function shapePathSteps(svg: Element, a: ShapeElement, b: ShapeElement): Array<(p: number) => void> {
+  if (a.shape !== 'path' || b.shape !== 'path' || !a.d || !b.d) return []
+  const aBox = pathViewBox(a)
+  const bBox = pathViewBox(b)
+  if (a.d === b.d && sameViewBox(aBox, bBox)) return []
+
+  const paths = Array.from(
+    svg.querySelectorAll<SVGPathElement>(':scope > path, :scope > defs > clipPath > path, :scope > defs > mask > path'),
+  )
+  if (!paths.length) return []
+
+  const key = `${a.d}\0${aBox.join(',')}\0${b.d}\0${bBox.join(',')}`
+  const cached = morphPlanCache.get(svg)
+  let plan: PathMorphPlan | null
+  if (cached && cached.key === key) {
+    plan = cached.plan
+  } else {
+    plan = preparePathMorph(
+      { d: a.d, pathBox: a.pathBox, w: a.w, h: a.h },
+      { d: b.d, pathBox: b.pathBox, w: b.w, h: b.h },
+    )
+    morphPlanCache.set(svg, { key, plan })
+  }
+  if (!plan) return []
+
+  const entries = paths.map((el) => {
+    let rest = restPathD.get(el)
+    if (rest === undefined) {
+      rest = el.getAttribute('d') ?? ''
+      restPathD.set(el, rest)
+    }
+    return {
+      el,
+      rest,
+      hasStart: el.hasAttribute('marker-start'),
+      hasEnd: el.hasAttribute('marker-end'),
+    }
+  })
+
+  const [, , pw, ph] = bBox
+  const swB = topStrokeWidth(b)
+  const swA = topStrokeWidth(a)
+  return [(p: number) => {
+    if (p >= 1) {
+      for (const { el, rest } of entries) el.setAttribute('d', rest)
+      return
+    }
+    const raw = plan.eval(p)
+    const canShorten = !/z\s*$/i.test(raw) && raw.indexOf(' M ') === -1
+    const sw = swA > 0 && swB > 0 ? swA + (swB - swA) * p : swB
+    for (const { el, hasStart, hasEnd } of entries) {
+      if ((hasStart || hasEnd) && canShorten && sw > 0) {
+        const cw = a.w + (b.w - a.w) * p
+        const ch = a.h + (b.h - a.h) * p
+        const k = ((cw / (pw || 1)) + (ch / (ph || 1))) / 2 || 1
+        const startBy = hasStart ? tipInsetPx(b.lineStart, sw) / k : 0
+        const endBy = hasEnd ? tipInsetPx(b.lineEnd, sw) / k : 0
+        el.setAttribute('d', shortenPathEnds(raw, startBy, endBy))
+        continue
+      }
+      el.setAttribute('d', raw)
+    }
+  }]
+}
+
+/** Play paint and path steppers over the morph's duration. */
 function playSteps(steps: Array<(p: number) => void>, duration: number, scope: DisposableScope) {
   if (!steps.length) return
+  for (const s of steps) s(0)
   const state = { p: 0 }
   scope.add(() => {
     anim.killTweensOf(state)

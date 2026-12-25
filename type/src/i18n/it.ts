@@ -12,6 +12,8 @@ export const it: Catalog = {
   "Clear history": "Cancella la cronologia",
   "The past text goes with them, including anything you deleted. Save the file for it to take effect.": "Il testo del passato se ne va con esse, compreso ciò che hai eliminato. Salva il file perché abbia effetto.",
   "History removed. Save to write the file without it.": "Cronologia cancellata. Salva per scrivere il file senza di essa.",
+  "The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.": "L’immagine è stata omessa. Non può andare in una cella di tabella, in una didascalia o in un documento con revisioni.",
+  "Embedded from {app}, without its comments and saved versions": "Incorporato da {app}, senza i commenti e le versioni salvate",
   "Someone deleted the paragraph this note was for.": "Qualcuno ha eliminato il paragrafo a cui era destinata questa nota.",
   "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "Non è stato modificato nulla: qualcun altro ha poi lavorato sullo stesso testo e il suo lavoro andrebbe perso. Premi di nuovo per il passaggio precedente.",
   "Someone deleted this paragraph. What you typed is kept.": "Qualcuno ha eliminato questo paragrafo. Ciò che hai scritto è stato conservato.",

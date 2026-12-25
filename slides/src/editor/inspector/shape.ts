@@ -5,7 +5,7 @@ import { tokenBind } from './tokenbind'
 import type { PropsPanel } from '../panels'
 import type { ShapeElement, LineEnding, PaintLayer, StrokeLayer, SlideElement, TextElement } from '../../model'
 import { TIPS } from '../../tips'
-import { optLabel, parseColor, SHADOW_PRESETS, roving, relOf } from './controls'
+import { optLabel, parseColor, relOf } from './controls'
 import { applyRel } from './numexpr'
 import { row, labeledSelect, toggle, section, field, mini, opBtn } from './fields'
 import { ICONS } from '../../icons'
@@ -447,12 +447,12 @@ function tipPicker(name: string, kind: string | undefined, atStart: boolean, pic
 }
 
 /**
- * Fill, Stroke and Shadow for several elements at once — shown when they all
- * have that property in the same form (every one a closed shape with a single
- * fill, every one a text box…), so recolouring three cards is one edit, not
- * three. A value they disagree on reads Mixed; a pick sets them all, one undo
- * step. A paint stack or a gradient is the element's own: such a selection
- * shows no shared Fill rather than one that would flatten it.
+ * Fill and Stroke for several elements at once — shown when they all have that
+ * property in the same form (every one a closed shape with a single fill,
+ * every one a text box…), so recolouring three cards is one edit, not three.
+ * A value they disagree on reads Mixed; a pick sets them all, one undo step.
+ * A paint stack or a gradient is the element's own: such a selection shows no
+ * shared Fill rather than one that would flatten it.
  */
 export function buildSharedPaint(p: PropsPanel, els: SlideElement[]) {
   const shapes = els.every((e) => e.type === 'shape') ? els as ShapeElement[] : null
@@ -513,33 +513,4 @@ export function buildSharedPaint(p: PropsPanel, els: SlideElement[]) {
       field(p, w)
     }
   }
-  // Shadow: added to every element, removed from every one, a preset for all
-  const shadowed = els.filter((e) => e.shadow)
-  section(p, t('Shadow'), shadowed.length
-    ? { add: false, hint: t('Remove shadow'), run: () => each((e) => { delete e.shadow }, true) }
-    : { add: true, hint: t('Add shadow'), run: () => each((e) => { e.shadow = { ...Object.values(SHADOW_PRESETS)[0] } }, true) })
-  if (!shadowed.length) return
-  const same = els.every((e) => JSON.stringify(e.shadow) === JSON.stringify(els[0].shadow))
-  const current = same ? Object.entries(SHADOW_PRESETS).find(([, s]) => JSON.stringify(s) === JSON.stringify(els[0].shadow))?.[0] : undefined
-  const tiles = document.createElement('div')
-  tiles.className = 'ed-shadow-tiles'
-  tiles.setAttribute('role', 'radiogroup')
-  tiles.setAttribute('aria-label', t('Shadow'))
-  for (const [key, sh] of Object.entries(SHADOW_PRESETS)) {
-    const b = document.createElement('button')
-    b.type = 'button'
-    b.className = 'ed-shadow-tile'
-    b.setAttribute('role', 'radio')
-    b.setAttribute('aria-checked', String(key === current))
-    const swatch = document.createElement('span')
-    swatch.className = 'ed-shadow-swatch'
-    swatch.style.boxShadow = `${(sh.x ?? 0) / 4}px ${(sh.y ?? 0) / 4}px ${sh.blur / 4}px ${sh.color}`
-    const name = document.createElement('span')
-    name.textContent = optLabel(key)
-    b.append(swatch, name)
-    b.addEventListener('click', () => each((e) => { e.shadow = { ...SHADOW_PRESETS[key] } }, true))
-    tiles.appendChild(b)
-  }
-  roving(tiles, 'radio')
-  p.host.appendChild(tiles)
 }

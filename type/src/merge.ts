@@ -80,6 +80,7 @@ import { registerMenuItem, type FeatureContext } from './features.ts';
 import { newDocId, spliceText, withoutEmbeddedCaps, type TypeDoc } from './model.ts';
 import { projectForCopy, withoutCaps } from '../../kernel/src/docfields.ts';
 import { TYPE_FIELDS } from './docclass.ts';
+import { withoutEmbeddedHistory } from './embedcopy.ts';
 // Importing fields.ts here is also what MOUNTS it: registry.ts switches this
 // feature on with one line, and the field engine comes with the merge that
 // needs it.
@@ -299,7 +300,7 @@ export function mergeDoc(template: TypeDoc, row: Record<string, string>,
   // because 'keep' carries values by reference: without it every letter's body
   // would share objects with the LIVE template.
   const out = JSON.parse(JSON.stringify(
-    projectForCopy(withoutEmbeddedCaps(withoutCaps(template)), TYPE_FIELDS, 'merge'))) as TypeDoc;
+    projectForCopy(withoutEmbeddedHistory(withoutEmbeddedCaps(withoutCaps(template))), TYPE_FIELDS, 'merge'))) as TypeDoc;
   // A reset field is ABSENT, and minting it is the caller's step — the same
   // sanctioned pattern 'duplicate' uses, not an edit of a kept field. Minted
   // here, per letter, rather than left to parseDoc at first open, so each letter

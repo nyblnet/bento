@@ -1019,6 +1019,14 @@ ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
     dropParked(off)
     ok(!JSON.stringify(off).includes('EXPIRED'), `with ${name}, the words of what had expired stay out`)
   }
+  {
+    // edits that wait for a message which never came here: it may have expired where it was written
+    const w = clone(a.doc), engine = SyncState.fromJSON('ana3', clone(a.engine.toJSON()) as never)
+    const gone = `${GENERAL}\u001fnever`
+    engine.apply(w as never, [{ a: 'far', s: 1, l: 900, op: 'set', sl: GENERAL, el: gone, k: 'text', v: 'WAIT-TEXT' }, { a: 'far', s: 2, l: 901, op: 'set', sl: GENERAL, el: gone, k: 'name', v: 'WAIT-NAME' }] as never)
+    const j = JSON.stringify(engine.toJSON())
+    ok((engine as { waiting?(): unknown[] }).waiting?.().length === 2 && !j.includes('WAIT-') && (engine.toJSON() as { lack?: Record<string, number[]> }).lack?.far?.length === 2, 'the words of edits that wait for a message are in no file, with a timer or without')
+  }
   // reopened from that file, the copy still refuses the message
   const saved = clone(a.doc)
   const again = SyncState.fromJSON('ana2', (() => { saved.collab = { v: 2, room: 'w', key: 'k', on: true, sync: clone(a.engine.toJSON()) } as never; dropParked(saved); return saved.collab!.sync as never })())

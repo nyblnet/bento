@@ -86,7 +86,10 @@ class FakeSocket {
   constructor(url: string) { this.url = url; FakeSocket.last = this; FakeSocket.all.push(this) }
   addEventListener(t: string, fn: Listener) { this.ls.set(t, [...(this.ls.get(t) ?? []), fn]) }
   removeEventListener(t: string, fn: Listener) { this.ls.set(t, (this.ls.get(t) ?? []).filter((f) => f !== fn)) }
-  send(s: string) { this.sent.push(s); FakeSocket.relay?.(this, s) }
+  send(s: string) {
+    if (s === 'ping') { setTimeout(() => this.onmessage?.({ data: 'pong' } as never), 0); return } // as the relay answers it
+    this.sent.push(s); FakeSocket.relay?.(this, s)
+  }
   /** a fake relay's answer to each frame the client sends */
   static relay: ((ws: FakeSocket, text: string) => void) | null = null
   close() { this.readyState = 3; this.fire('close', {}) }
@@ -396,12 +399,15 @@ for (const [name, Transport] of [['kernel', KernelTransport], ['dash', DashTrans
       return ws
     }
     // edit frames sent on every socket so far, and the ops in each
-    const frames = async () => {
+    // (without the empty ones, which say that a snapshot sent before them arrived: `proofs`)
+    const frames = async () => (await sentFrames()).flat().filter((f) => f.length)
+    const proofs = async () => (await sentFrames()).map((f) => f.filter((o) => !o.length).length)
+    const sentFrames = async () => Promise.all(sockets.map(async (ws) => {
       const out: number[][] = []
-      for (const ws of sockets) for (const t of ws.sent) if ((JSON.parse(t) as { p?: number }).p === 1) out.push((await open(t)).ops.map((o) => o.s))
+      for (const t of ws.sent) if ((JSON.parse(t) as { p?: number }).p === 1) out.push((await open(t)).ops.map((o) => o.s))
       return out
-    }
-    return { s, notices, sockets, edit, connect, frames }
+    }))
+    return { s, notices, sockets, edit, connect, frames, proofs }
   }
   const need = (w: Awaited<ReturnType<typeof world>>, a: string, vv: Record<string, number>) => w.s.onFrame({ t: 'need', a, vv, pv: 2 })
 
@@ -449,6 +455,7 @@ for (const [name, Transport] of [['kernel', KernelTransport], ['dash', DashTrans
     ok(last.length === 2 && last[0].join() === '1,2,3' && last[1].join() === '4', `${label}, then room again: all four arrive (${JSON.stringify(last)})`)
     await wait(1200)
     ok((await w.frames()).length === after + 3, `${label}, then room again: and nothing is sent twice after that`)
+    ok((await w.proofs()).every((n) => n <= 1), `${label}: at most one empty frame on each connection (${await w.proofs()})`)
   }
   {
     // one edit frame at a time: the next waits for this one's ack

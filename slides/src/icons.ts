@@ -63,6 +63,7 @@ export const ICONS = {
   broadcast: svg('<path d="M12 20V4"/><path d="M4.5 8.5a11 11 0 0 1 15 0"/><path d="M7.5 12.5a7 7 0 0 1 9 0"/><circle cx="12" cy="20" r="2" fill="currentColor" stroke="none"/>'),
   stop: svg('<rect x="7" y="7" width="10" height="10" rx="1.5"/>'),
   laser: svg('<circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/><path d="M12 6V2.5"/><path d="M12 21.5V18"/><path d="M6 12H2.5"/><path d="M21.5 12H18"/><path d="m8.2 8.2-4-4"/><path d="m15.8 15.8 4 4"/><path d="m15.8 8.2 4-4"/><path d="m8.2 15.8-4 4"/>'),
+  autoAdvance: svg('<circle cx="12" cy="12" r="9"/><polygon points="10 8.5 16 12 10 15.5" fill="currentColor" stroke="none"/>'),
   code: svg('<polyline points="8 6 4 12 8 18"/><polyline points="16 6 20 12 16 18"/>'),
   history: svg('<circle cx="12" cy="12" r="8.5"/><polyline points="12 7 12 12 15.5 14"/>'),
   exportDoc: svg('<path d="M19 13V8l-5-5H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7"/><path d="M14 3v5h5"/><path d="M13 17h9"/><path d="m19 14 3 3-3 3"/>'),
