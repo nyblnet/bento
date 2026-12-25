@@ -23877,6 +23877,8 @@ switched them on. Now the first share (`shared: false`) replaces them, so what i
   also makes two tabs with a file dialog each agree. The crash-recovery copy cannot do this, as it holds no keys on purpose.
   Without site data, or in another browser, that file starts a session of its own, so "Save this file too" matters more than it did.
   bento/home's store for one document has two fixed entries and does not hold the record yet.
+- **Two tabs that go live in the same moment** each make keys, as what one stores is not there for the other at once. The lower room id
+  wins, and the other tab moves there (`tie`), if both choices are at most 5 s apart: nobody can have a copy for the other yet.
 - **A copy written in offline mode has the new keys, too,** and the document keeps them, off, until somebody goes live.
 - **A share that wrote no copy puts the old keys back** (`settleShare`); the new ones wait in the record for the next time.
 - **Accepted cost.** Two copies edited apart before anybody shared no longer meet when both go live: somebody sends an invite. The

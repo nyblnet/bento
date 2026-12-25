@@ -239,6 +239,8 @@ const sealKey = (old: DocCreds) => crypto.subtle.importKey('raw', b64u.dec(old.k
 /** Access to this room was reset from this browser: nothing leads there any more. */
 export const wasReset = (room: string) => lsJson<{ reset?: true } | null>(keptAs(room), null)?.reset === true
 
+export const keepKeys = (sealed: SealedKeys) => lsSet(keptAs(sealed.room), JSON.stringify(sealed))
+
 /** The keys this browser already shares this document with, if it was shared from here. */
 export async function keptKeys(old: DocCreds): Promise<NextKeys | null> {
   const sealed = lsJson<SealedKeys | null>(keptAs(old.room), null)
@@ -257,7 +259,7 @@ export async function nextKeys(old: DocCreds | undefined): Promise<NextKeys | nu
   const other = await keptKeys(old) // another tab may have been quicker
   if (other) return other
   const sealed = { room: old.room, i: b64u.enc(iv), d: b64u.enc(new Uint8Array(enc)) }
-  lsSet(keptAs(old.room), JSON.stringify(sealed))
+  keepKeys(sealed)
   return { creds, sealed }
 }
 

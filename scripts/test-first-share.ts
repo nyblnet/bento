@@ -160,6 +160,20 @@ console.log('\nwhile the keys are made')
   ok(keys(A.c) === keys(B.c) && A.c.on && B.c.on && none(A.c, f.collab), 'two tabs pressed in the same moment: the same keys'); await done()
   ls.clear(); const [x, y] = await Promise.all([nextKeys(f.collab), nextKeys(f.collab)]); ok(keys(x.creds) === keys(y.creds), 'and when both make some: those of the first')
 }
+for (const third of [false, true]) {
+  // in two real tabs a record of one is not in the storage of the other at once: each makes its own
+  let bad = 0, rooms = 0
+  for (let i = 0; i < 12; i++) {
+    const f = await file(), A = open(f), B = open(f), C = third ? open(f) : null; await settle(); storing = i % 2 > 0
+    for (const t of [A, B]) { free(); t.s.enableSharing(); ls.clear(); const k = await nextKeys(f.collab); await startSharing(t.s, t.host, k); if (i % 3) t.s.tellTabs() }
+    if (keys(A.c) !== keys(B.c)) rooms++
+    if (!(i % 3)) { B.s.tellTabs(); A.s.tellTabs() }
+    storing = true; await settle(60); const all = [A, B, C].filter(Boolean)
+    if (!all.every((t: any) => t.c.on && keys(t.c) === keys(A.c)) || A.c.room > B.c.room) bad++
+    const late = open(f); await settle(); if (keys(late.c) !== keys(A.c)) bad++; await done()
+  }
+  ok(!bad && rooms > 5, `two tabs at once, each with keys of its own: they end with the same${third ? ', and a third tab' : ''} (${bad} of 12 do not; ${rooms} began apart)`)
+}
 {
   const f = await file(), g2 = await file(), A = open(f); await settle(); const p = startSharing(A.s, A.host); A.store.replaceDoc(copy(g2)); await p; await settle()
   ok(A.c.on === false && neverShared(A.host) && keys(A.c) === keys(g2.collab), 'another document opened meanwhile: it is not shared'); await done()

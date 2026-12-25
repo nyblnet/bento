@@ -42,7 +42,7 @@ import {
 // every consumer meets them through the session.
 export type { BlobRef, CollabCreds, SyncDoc }
 import { putBlob, getBlob, dataUriToBytes, bytesToDataUri, encodedSize, MAX_BLOB } from './blobs.ts'
-import { mintCollab, keptKeys, wasReset, openKeys, withKeys, type NextKeys, type SealedKeys, switchOn, switchOff, countChoice, type ShareMark, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
+import { mintCollab, keepKeys, keptKeys, wasReset, openKeys, withKeys, type NextKeys, type SealedKeys, switchOn, switchOff, countChoice, type ShareMark, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
 import { KeyProofs, signProof, roomIdOf, type KeyProof } from './keyproof.ts'
 import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, type IdKeyProof } from './idproof.ts'
 import type { IdentityAgent, IdentityProof, PublicIdentity, ResolvedIdentity } from '../identity.ts'
@@ -388,6 +388,8 @@ const KEPT_NOTICE_MS = 60_000
 /** The node a stand-in for an undeliverable op deletes (see `refused`). No app makes this id. */
 const isStandIn = (o: Op) => o.op === 'del' && o.id === STAND_IN
 const DIFF_DEBOUNCE_MS = 90
+/** first shares in two tabs this close together are one press too many, not two choices */
+const AT_ONCE_MS = 5000
 const HEARTBEAT_MS = 5000
 // The TTL must clear the worst LEGITIMATE beat interval, not a multiple of the
 // ideal one. A browser throttles a backgrounded tab's timers hard — Chrome to
@@ -763,10 +765,31 @@ export class SyncSession {
 
   /** The first share: this document goes on with new keys (online.ts nextKeys). */
   takeKeys({ creds, sealed }: NextKeys) {
+    this.before = this.store.doc.collab
     this.moved.set(creds.room, sealed)
     // our own doing, not a file loaded over this one: what was chosen before does not come back (newCollab)
     this.seenCollab = this.store.doc.collab = { ...withKeys(this.store.doc.collab!, creds), on: false }
   }
+  /** the block before the first share, for `tie` */
+  private before: CollabCreds | undefined
+
+  /** Two tabs shared this document for the first time within moments, each with keys of its
+   *  own: a record is not in another tab's storage at once. The lower room wins, and the
+   *  other tab moves there. Nobody has a copy for either yet. */
+  private tie(s: SharingFrame): boolean {
+    const c = this.store.doc.collab, mine = c && this.moved.get(c.room), at = c && this.choice(c.room)?.at
+    if (!s.on || !s.keys || !mine || !at || c.on === false || this.sharingOpen || c.room === s.room || mine.room !== s.keys.room || Math.abs(at - s.at) > AT_ONCE_MS) return false
+    const lost = c.room < s.room ? s.room : c.room // a tab opened later hears of one only
+    this.choices.delete(lost); this.moved.delete(lost)
+    if (c.room < s.room) { keepKeys(mine); this.toTabs(this.choiceFrame(c.room, this.choice(c.room)!)); return true }
+    keepKeys(s.keys)
+    this.choices.set(s.room, { on: true, at: s.at, nth: countChoice() })
+    switchOff(this, this.store)
+    this.seenCollab = this.store.doc.collab = { ...withKeys(c, this.before!), on: false, shared: false }
+    void this.moveTo(s.room, s.keys)
+    return true
+  }
+
   /** the room that `room` replaced at the first share */
   movedFrom(room: string) { return this.moved.get(room)?.room }
 
@@ -804,6 +827,7 @@ export class SyncSession {
       return
     }
     if (s.pv !== SYNC_V || typeof s.a !== 'string' || s.a === this.actor || typeof s.room !== 'string' || typeof s.on !== 'boolean' || !Number.isSafeInteger(s.at)) return
+    if (this.tie(s)) return
     if (s.keys && s.keys.room !== s.room && !this.moved.has(s.room) && this.moved.size < 20) this.moved.set(s.room, s.keys)
     const was = this.choice(s.room)
     if (was && (was.at > s.at || (was.at === s.at && (!was.on || s.on)))) return
