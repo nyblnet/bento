@@ -122,6 +122,7 @@ export const ENTRIES = [
   { rig: 'test-form-a11y-browser.mjs', tier: 'full', why: 'the accessibility audit of every form view in Chromium: Tab walks of each view twice (once under forced colours), a phone, a 320 px screen, right-to-left and two themes (about 40 s); the fast step keeps the shortcuts sheet rows in test-form-browser.mjs' },
   { rig: 'test-form-password-browser.mjs', tier: 'full', why: 'a browser rig beyond form\'s one headless load: the password gate, encrypted saves and the plain form copy, with two 3 s waits on the recovery snapshot (9 s)' },
   { rig: 'test-talk-scale.mjs', tier: 'full', alone: true, why: 'talk at 10,000 and 50,000 generated messages: builds two talks of 2 and 9.5 MB, boots each twice, and times boot, channel switch, search, post, save, export and tab-to-tab sync against budgets (about 25 s here); it times, so it runs alone' },
+  { rig: 'test-talk-typing-browser.mjs', tier: 'full', why: 'about three minutes here: two or three tabs of one talk for each field, a change by somebody else after every letter, and it waits for each to arrive' },
   { rig: 'test-talk-sharing-browser.mjs', tier: 'full', why: 'a dozen browser pages in live sessions through the relay code (about 40 s): going live across tabs, a file saved off, stopping, inviting' },
 
   { rig: 'test-slides-iconlib.ts', tier: 'fast', why: 'the icon library in node: generated data current, licence notices, gate/schema rows for strokeCap/strokeJoin, search, size budget (under 1 s here, mostly the lzma pass)' },

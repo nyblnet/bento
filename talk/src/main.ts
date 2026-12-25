@@ -469,6 +469,8 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       // The file name follows the talk's (neutral while a password is set, so
       // a channel's name is not added to it then).
       const ch = scope === 'channel' ? channelOf(store.doc, store.channelId) : undefined
+      // the open channel can be one that was deleted (view.ts, "gone"): never the whole talk instead
+      if (scope === 'channel' && !ch) { view.status(t('This channel was deleted.')); return }
       const part = ch && !isBodySealed() ? ch.name.replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, '') : ''
       const base = suggestedFileName(store.doc).replace(/\.bento\.html$/i, '')
       downloadFile(toMarkdown(store.doc, ch ? { channelId: ch.id } : {}), `${base}${part ? `-${part}` : ''}.md`)
