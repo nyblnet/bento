@@ -39,6 +39,7 @@ import type { ShowEvent, ShowVerbs } from '../../kernel/src/sync/session.ts'
 import { FollowState, laserDue } from './follow'
 import { StepState, stepOf, shownAt } from './steps'
 import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
+import { AutoAdvanceController, isDeckAutoAdvanceEnabled, resolveAutoAdvanceSeconds } from './autoadvance'
 import { countPlan } from './countnumber'
 import { preparePathMorph, type PathMorphPlan } from './pathmorph'
 import { shortenPathEnds, tipInsetPx } from './tips'
@@ -208,6 +209,7 @@ export function startPresentation(
     if (!reduceMotion) runEnterFx(doc.slides[cur], section, new Set(r.reveal.map((el) => el.id)), true)
     sendNav(cur)
     updateSpeakerControls()
+    scheduleAutoAdvance(cur)
   }
   const hideStep = (r: { step: number; hide: SlideElement[] }) => {
     const cur = deck.getIndices().h
@@ -224,6 +226,7 @@ export function startPresentation(
     applyStep(section, doc.slides[cur], r.step)
     sendNav(cur)
     updateSpeakerControls()
+    scheduleAutoAdvance(cur)
   }
   const goNext = () => {
     const r = steps.next()
@@ -715,6 +718,7 @@ export function startPresentation(
     }
     blackout.hidden = !on
     sendBlackPoint(on)
+    syncAutoAdvanceSuspend()
     updateSpeakerControls()
   }
   const toggleBlack = () => setBlack(!blacked)
@@ -831,6 +835,42 @@ export function startPresentation(
   const follow = new FollowState(!!bc?.audience) // audience: follow ⇄ browse, lock
   let followChip: HTMLButtonElement | null = null
 
+  // ——— auto-advance (discussion #822) ———
+  // Present-only: editor, thumbnails, print and preview never run timers.
+  // Advances reveal steps before leaving a slide, respects per-slide overrides
+  // (including 0 to hold manually), wraps to the first linear slide when
+  // doc.present.loop is on, and suspends during blackout, hidden tabs,
+  // overview, and audience broadcast follow.
+  let wrappingLoop = false
+  const autoAdvance = new AutoAdvanceController(() => {
+    if (exited || !deckReady) return
+    if (steps.hasNext()) {
+      goNext()
+    } else if (hasNext()) {
+      goNext()
+    } else if (doc.present?.loop && railIndices.length > 0 && deck.getIndices().h !== railIndices[0]) {
+      wrappingLoop = true
+      goFirst()
+    } else {
+      autoAdvance.clear()
+    }
+  })
+  const isAutoAdvanceSuspended = () =>
+    blacked || document.visibilityState !== 'visible' || (deckReady && deck.isOverview()) || !!(bc?.audience && follow.following)
+  const syncAutoAdvanceSuspend = () => {
+    autoAdvance.setSuspended(isAutoAdvanceSuspended())
+  }
+  const scheduleAutoAdvance = (idx = deckReady ? deck.getIndices().h : startIndex) => {
+    if (exited || !deckReady) return
+    autoAdvance.schedule(resolveAutoAdvanceSeconds(doc.slides[idx], doc))
+  }
+  const toggleAutoAdvance = () => {
+    if (!isDeckAutoAdvanceEnabled(doc)) return
+    const paused = autoAdvance.togglePause()
+    flashPresentMsg(paused ? t('Auto-advance: paused') : t('Auto-advance: playing'))
+    updateSpeakerControls()
+  }
+
   // Laser frames leave at ≤ 20 fps; the viewer's dot glides between samples
   // (CSS tween, see setRemoteLaser) so the trail stays smooth. Nav and black
   // are rare and never throttled. `null` (pen up) always goes (follow.ts).
@@ -905,6 +945,17 @@ export function startPresentation(
     nav('black')?.classList.toggle('active', blacked)
     nav('laser')?.classList.toggle('active', laserEnabled)
     nav('laser')?.setAttribute('aria-pressed', String(laserEnabled))
+    const autoBtn = nav('auto')
+    if (autoBtn) {
+      const enabled = isDeckAutoAdvanceEnabled(doc)
+      autoBtn.hidden = !enabled
+      const playing = enabled && !autoAdvance.isPaused
+      autoBtn.classList.toggle('active', playing)
+      autoBtn.setAttribute('aria-pressed', String(playing))
+      const label = autoAdvance.isPaused ? t('Resume auto-advance (A)') : t('Pause auto-advance (A)')
+      autoBtn.title = label
+      autoBtn.setAttribute('aria-label', label)
+    }
     nav('reduce')?.classList.toggle('active', reduceMotion)
     const liveBtn = nav('live')
     if (liveBtn) {
@@ -1132,6 +1183,7 @@ export function startPresentation(
           navBtn('black', '■', t('Black screen (B)')) +
           navBtn('laser', ICONS.laser, t('Laser pointer (L)'), true) +
           navBtn('grid', '▦', t('All slides (G)')) +
+          `<button class="sv-btn" data-nav="auto" title="${t('Pause auto-advance (A)')}" aria-label="${t('Pause auto-advance (A)')}" aria-pressed="${String(!autoAdvance.isPaused)}"${isDeckAutoAdvanceEnabled(doc) ? '' : ' hidden'}>${ICONS.autoAdvance}</button>` +
           navBtn('reduce', '⏸', t('Reduce motion (M)')) +
           navBtn('live', ICONS.broadcast, t('Go live — audience copies follow your slides')) +
           navBtn('lock', '🔒', t('Lock keeps the audience on your slide. It does not hide the rest of the deck, which they already have.')) +
@@ -1226,6 +1278,7 @@ export function startPresentation(
       else if (k === 'black') toggleBlack()
       else if (k === 'laser') toggleLaser()
       else if (k === 'grid') toggleGrid()
+      else if (k === 'auto') toggleAutoAdvance()
       else if (k === 'reduce') toggleReduceMotion()
       else if (k === 'live') void toggleShow()
       else if (k === 'lock') toggleLock()
@@ -1248,6 +1301,9 @@ export function startPresentation(
       else if (k === 'Home') { ev.preventDefault(); goFirst() }
       else if (k === 'End') { ev.preventDefault(); goLast() }
       else if (k === 'b' || k === 'B') { ev.preventDefault(); toggleBlack() }
+      else if (!ev.metaKey && !ev.ctrlKey && !ev.altKey && (k === 'a' || k === 'A')) {
+        if (isDeckAutoAdvanceEnabled(doc)) { ev.preventDefault(); if (!ev.repeat) toggleAutoAdvance() }
+      }
       else if (k === 'g' || k === 'G') { ev.preventDefault(); toggleGrid() }
       else if (k === 'l' || k === 'L') { ev.preventDefault(); if (!ev.repeat) toggleLaser() }
       else if (k === 'm' || k === 'M') { ev.preventDefault(); toggleReduceMotion() }
@@ -1296,6 +1352,7 @@ export function startPresentation(
   const onVisibility = () => {
     if (document.visibilityState === 'visible') void acquireWakeLock()
     else resetLaserPointer()
+    syncAutoAdvanceSuspend()
   }
   document.addEventListener('visibilitychange', onVisibility)
   void acquireWakeLock()
@@ -1325,6 +1382,7 @@ export function startPresentation(
   const exit = () => {
     if (exited) return
     exited = true
+    autoAdvance.dispose()
     stopActiveMorph()
     resetSlideNodes(slidesEl, undefined)
     void stopShow() // a broadcast never outlives its show
@@ -1409,6 +1467,13 @@ export function startPresentation(
       toggleBlack()
       return
     }
+    if (!ev.metaKey && !ev.ctrlKey && !ev.altKey && (ev.key === 'a' || ev.key === 'A')) {
+      if (!isDeckAutoAdvanceEnabled(doc)) return
+      ev.preventDefault()
+      ev.stopPropagation()
+      if (!ev.repeat) toggleAutoAdvance()
+      return
+    }
     const key = ev.key || ({ 32: ' ', 37: 'ArrowLeft', 39: 'ArrowRight', 33: 'PageUp', 34: 'PageDown' } as Record<number, string>)[ev.keyCode]
     if (key === 'ArrowRight' || key === 'PageDown' || key === ' ') {
       ev.preventDefault()
@@ -1445,6 +1510,9 @@ export function startPresentation(
     }
   }, { passive: true })
 
+  deck.on('overviewshown', syncAutoAdvanceSuspend)
+  deck.on('overviewhidden', syncAutoAdvanceSuspend)
+
   deck.on('slidechanged', ((event: any) => {
     const from = event.previousSlide as HTMLElement | undefined
     const to = event.currentSlide as HTMLElement
@@ -1467,7 +1535,8 @@ export function startPresentation(
     sweepSymbolSpans(to)
     settleTypeWriter(to)
     clearBlueprintOverlays(to)
-    const forward = toIdx > fromIdx
+    const forward = wrappingLoop || toIdx > fromIdx
+    wrappingLoop = false
     // Reveal steps: forward arrives with them hidden, backward fully shown —
     // unless the audience is following a presenter who named the step.
     steps.enter(doc.slides[toIdx]?.elements ?? [], forward)
@@ -1504,6 +1573,7 @@ export function startPresentation(
     cacheSlideSymbols(doc, to, toIdx)
     sendNav(toIdx)
     updateSpeaker()
+    scheduleAutoAdvance(toIdx)
   }) as any)
 
   // Open a web page from the show — always a NEW tab, never navigating the
@@ -1601,6 +1671,7 @@ export function startPresentation(
     followChip.title = state === 'locked'
       ? t('The presenter has locked the audience to their slide')
       : state === 'following' ? t('Click to browse the deck on your own') : t('Click to snap back to the presenter')
+    syncAutoAdvanceSuspend()
   }
   const offlineSaid = () => t('Offline mode is on — nothing leaves this computer.')
   const showCard = (text: string, sticky = false) => {
@@ -1681,6 +1752,7 @@ export function startPresentation(
   }
 
   deck.initialize().then(() => {
+    if (exited) return
     deckReady = true
     if (startIndex > 0) deck.slide(startIndex, 0)
     revealEl.style.opacity = ''
@@ -1711,6 +1783,8 @@ export function startPresentation(
       mountLiveCharts(doc.slides[startIndex], first)
       startMediaIn(first)
     }
+    syncAutoAdvanceSuspend()
+    scheduleAutoAdvance(deck.getIndices().h)
     if (opts?.onDocChange) {
       opts.onDocChange({ slidesEl, deck, buildSection, redrawn: () => {
         const i = deck.getIndices().h, section = slidesEl.children[i] as HTMLElement | undefined

@@ -11,7 +11,7 @@
 
 export const MODEL_KEYS = {
     "doc": ["assets", "blobs", "collab", "docId", "fonts", "format", "layouts", "meta", "modified", "present", "readonly", "size", "slides", "template", "theme", "title", "version"],
-    "slide": ["background", "comments", "elements", "hidden", "hover", "id", "name", "notes", "owner", "section", "stateOf", "status", "themeRefs", "transition", "unnumbered"],
+    "slide": ["autoAdvance", "background", "comments", "elements", "hidden", "hover", "id", "name", "notes", "owner", "section", "stateOf", "status", "themeRefs", "transition", "unnumbered"],
     "morph": ["animatePath", "duration", "infinite"],
     "comment": ["at", "author", "elementId", "id", "replies", "resolved", "text", "x", "y"],
     "element": {
@@ -46,7 +46,7 @@ export const MODEL_KEYS = {
     "themeCodePalette": ["a", "c", "d", "f", "k", "n", "p", "s"],
     "themeTokens": ["mode", "modes", "set"],
     "themeBrand": ["logo", "logoDark", "name"],
-    "present": ["controls", "morphSeconds", "numberHidden", "progress", "slideNumber", "typeWriterSeconds"],
+    "present": ["autoAdvance", "controls", "loop", "morphSeconds", "numberHidden", "progress", "slideNumber", "typeWriterSeconds"],
     "font": ["asset", "family", "style", "weight"],
   } as const
 

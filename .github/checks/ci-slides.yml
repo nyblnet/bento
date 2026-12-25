@@ -896,6 +896,14 @@ jobs:
         # & morph interpolation, save/reload persistence, and render-sink egress
         # blocking of hostile url() box colours.
         run: node scripts/test-slides-text-box-style-browser.mjs
+      - name: Auto-advancing slideshow in Chromium
+        if: ${{ !cancelled() }}
+        # Discussion #822: Deck and Slide inspector timing controls (including
+        # de-DE 1280px fit), reveal steps before slide advance, per-slide
+        # overrides and explicit 0 holds, looping wrap to slide 1 step 0,
+        # non-looping end stop, A pause/resume, B blackout suspend, speaker
+        # view toggle, readonly standalone player boot, and clean Esc exit.
+        run: node scripts/test-slides-autoadvance-browser.mjs
 
       - name: Icon library in Chromium
         if: ${{ !cancelled() }}

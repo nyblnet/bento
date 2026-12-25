@@ -2211,6 +2211,7 @@ body.ed-col-resizing { cursor: col-resize; user-select: none; }
   justify-content: center;
 }
 .sv-btn:hover:not([disabled]) { background: #2a323c; color: #fff; }
+.sv-btn[hidden] { display: none; }
 .sv-btn[disabled] { opacity: 0.35; cursor: default; }
 .sv-btn.active { background: var(--accent); border-color: var(--accent); color: #14181d; }
 .sv-main { display: grid; grid-template-columns: minmax(0, 3fr) 22px minmax(0, 2fr); padding: 14px 22px; flex: 1; min-height: 0; }

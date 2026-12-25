@@ -3464,6 +3464,11 @@
     "slide": {
       "type": "object",
       "properties": {
+        "autoAdvance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3600
+        },
         "background": {
           "type": "string",
           "maxLength": 200,
@@ -4038,8 +4043,18 @@
         "present": {
           "type": "object",
           "properties": {
+            "autoAdvance": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 3600,
+              "description": "auto-advance: default seconds per step or slide (absent or 0 = manual)"
+            },
             "controls": {
               "type": "boolean"
+            },
+            "loop": {
+              "type": "boolean",
+              "description": "auto-advance: wrap from the last linear slide back to the first"
             },
             "morphSeconds": {
               "type": "number",
