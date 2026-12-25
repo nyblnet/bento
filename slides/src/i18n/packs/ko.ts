@@ -868,6 +868,8 @@ export const strings: Catalog = {
   "Broadcast ended": "방송이 끝났습니다",
   "Broadcast failed": "방송에 실패했습니다",
   "Sharing was stopped in another tab of this file": "이 파일의 다른 탭에서 공유가 중지되었습니다",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "이 사본에는 접근 권한을 초기화하기 전의 키가 있어 공유되지 않습니다. 초기화한 뒤 저장한 파일을 열거나, 여기에서 ‘{reset}’를 사용해 새 키를 받으세요.",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "이 사본은 접근 권한을 초기화하기 전에 만들어져 더 이상 공유되지 않습니다. 새 사본을 요청하세요.",
   "Sharing was started in another tab of this file": "이 파일의 다른 탭에서 공유가 시작되었습니다",
   "Connecting — press the button again to cancel": "연결 중… 취소하려면 버튼을 다시 누르세요",
   "The broadcast did not start: no connection. Try again.": "방송이 시작되지 않았습니다. 연결이 없습니다. 다시 시도하세요.",

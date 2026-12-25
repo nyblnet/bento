@@ -785,6 +785,8 @@ export const it: Catalog = {
   "Go live": "Vai in diretta",
   "Stop sharing": "Interrompi condivisione",
   "Sharing was stopped in another tab of this file": "La condivisione è stata interrotta in un’altra scheda di questo file",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Questa copia ha ancora le chiavi di prima della reimpostazione dell’accesso, quindi non è condivisa: apri il file salvato dopo, oppure usa “{reset}” qui per avere nuove chiavi.",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "Questa copia è stata creata prima della reimpostazione dell’accesso, quindi non è più condivisa. Chiedine una nuova.",
   "Sharing was started in another tab of this file": "La condivisione è stata avviata in un’altra scheda di questo file",
   "Reset access…": "Reimposta accesso…",
   "Saves a copy to send. Whoever opens it edits this document live with you; you stay the owner and can remove them from the People list.": "Salva una copia da inviare. Chi la apre modifica questo documento in diretta con te; tu resti il proprietario e puoi rimuoverlo dall'elenco delle persone.",

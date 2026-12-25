@@ -104,6 +104,14 @@ class FakeSocket {
   deliver(env: Record<string, unknown>) { this.fire('message', { data: JSON.stringify(env) }) }
 }
 ;(globalThis as unknown as { WebSocket: unknown }).WebSocket = FakeSocket
+// A browser that stores. One that does not makes a copy wait before it connects, which has a row
+// of its own at the end.
+const stored = new Map<string, string>()
+let storing = true
+Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+  getItem: (k: string) => stored.get(k) ?? null, removeItem: (k: string) => void stored.delete(k),
+  setItem: (k: string, v: string) => { if (!storing) throw new Error('blocked'); stored.set(k, String(v)) },
+} })
 
 const { OnlineTransport: KernelTransport } = await import('../kernel/src/sync/online.ts')
 const { OnlineTransport: DashTransport } = await import('../dash/src/sync/online.ts')
@@ -714,6 +722,27 @@ for (const [name, Transport] of [['kernel', KernelTransport], ['dash', DashTrans
   const r = JSON.parse(line) as { connecting: number; built: number }
   ok(r.built === 0, `no socket is constructed in a sandboxed embed — netWebSocket refuses first (built=${r.built})`)
   ok(r.connecting === 1, `connect() runs once then stops — SandboxedError is terminal, no retry flap (connecting=${r.connecting}; a retry loop climbs past 1)`)
+}
+
+// ——— where nothing can be stored, a copy asks the other windows before it connects ———
+{
+  console.log('a browser that stores nothing: a copy waits for the other windows before it connects…')
+  const connects = async () => {
+    FakeSocket.last = null
+    const t0 = performance.now()
+    const tr = new KernelTransport('wss://relay.test/d/rWAITWAITWAITWAITWAITWAITWAITWAITWAITWAITWAI', keyB64, 'doc-1', () => {},
+      { onSnap() {}, getSnapshot: () => ({ doc: { docId: 'doc-1' }, state: { v: 2 } as never }), onOpen() {}, onReady: () => false }, undefined)
+    while (!FakeSocket.last && performance.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 5))
+    const ms = FakeSocket.last ? performance.now() - t0 : Infinity
+    tr.close()
+    return ms
+  }
+  const at = await connects()
+  storing = false
+  const later = await connects()
+  storing = true
+  // (a timer may fire a moment early, never late enough to matter here)
+  ok(at < later && later >= 290 && later < 5000, `it connects after 0.3 s there, and does not wait where it can store (${Math.round(later)} ms, ${Math.round(at)} ms)`)
 }
 
 console.log(failures === 0 ? `\nALL PASS (${checks} checks)` : `\n${failures} FAILURES of ${checks} checks`)

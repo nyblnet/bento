@@ -877,6 +877,8 @@ export const strings: Catalog = {
   "Broadcast ended": "השידור הסתיים",
   "Broadcast failed": "השידור נכשל",
   "Sharing was stopped in another tab of this file": "השיתוף הופסק בכרטיסייה אחרת של הקובץ הזה",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "בעותק הזה נמצאים המפתחות מלפני איפוס הגישה, ולכן הוא אינו משותף: פתחו את הקובץ ששמרתם לאחר מכן, או השתמשו כאן ב„{reset}” כדי לקבל מפתחות חדשים.",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "העותק הזה נוצר לפני איפוס הגישה, ולכן הוא אינו משותף עוד. בקשו עותק חדש.",
   "Sharing was started in another tab of this file": "השיתוף הופעל בכרטיסייה אחרת של הקובץ הזה",
   "Connecting — press the button again to cancel": "מתחבר… לחצו שוב על הכפתור לביטול",
   "The broadcast did not start: no connection. Try again.": "השידור לא התחיל: אין חיבור. נסו שוב.",

@@ -585,6 +585,11 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-first-share.ts
 
+    - name: after a reset, this browser's other windows and older files stay off
+      # Whatever is pressed there and whatever another window says, in all five apps.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-reset-stays-off.ts
+
     - name: What was deleted leaves its identity behind, never its content
       # The state in a saved file held every letter that was typed and deleted, and the
       # notes of a deleted slide.
