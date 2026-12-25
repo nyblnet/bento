@@ -470,14 +470,19 @@ export class View {
     side.setAttribute('aria-controls', 'tkNav')
     side.setAttribute('aria-expanded', 'false')
     // (the sidebar's own modules shut the drawer by its class)
-    new MutationObserver(() => side.setAttribute('aria-expanded', String(this.root.classList.contains('tk-side-open'))))
+    new MutationObserver(() => {
+      const open = this.root.classList.contains('tk-side-open')
+      if (!open && side.getAttribute('aria-expanded') === 'true' && this.$('tkNav').contains(document.activeElement)) side.focus()
+      side.setAttribute('aria-expanded', String(open))
+    })
       .observe(this.root, { attributes: true, attributeFilter: ['class'] })
     side.onclick = () => this.setDrawer(!this.root.classList.contains('tk-side-open'))
     // On a phone the channel list is a drawer over the talk: a tap anywhere
     // outside it, or Esc, puts it away again
     document.addEventListener('pointerdown', (e) => {
       if (!this.root.classList.contains('tk-side-open')) return
-      const on = e.target as Node
+      const on = e.target as Element
+      if (on.closest?.('.bkd-overlay')) return // a dialog opened from it
       if (this.$('tkNav').contains(on) || side.contains(on)) return
       this.setDrawer(false)
     })
@@ -573,7 +578,11 @@ export class View {
     this.buildThread()
     wireSearchBox(searchBox)
 
+    // Esc in an open menu is the menu's, and it has shut it by the time it gets here
+    let inMenu = false
+    document.addEventListener('keydown', () => { inMenu = !!document.querySelector('.bkm-open') }, true)
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && inMenu) return
       const mod = e.metaKey || e.ctrlKey
       if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); this.host.save() }
       else if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); searchBox.focus(); searchBox.select() }
@@ -591,7 +600,12 @@ export class View {
       else if (e.key === 'Escape' && this.threadId && !e.defaultPrevented) {
         const on = e.target as HTMLElement | null
         const field = !!on?.closest?.('input, textarea')
-        if (!field || this.$('tkThread').contains(on)) { e.preventDefault(); this.closeThread() }
+        if (!field || this.$('tkThread').contains(on)) {
+          e.preventDefault()
+          this.closeThread()
+          // no composer took the focus (a copy that cannot write, an archived channel)
+          if (!document.activeElement || document.activeElement === document.body || this.$('tkThread').contains(document.activeElement)) this.focusList()
+        }
       }
     })
   }
@@ -607,12 +621,20 @@ export class View {
       const on = e.target as HTMLElement
       if (!on.classList?.contains('tk-msg') || e.metaKey || e.ctrlKey || e.altKey) return
       if (e.key === 'Escape') {
+        const pane = list.id === 'tkThreadList'
+        // beside an open thread, Esc in the channel closes the thread first
+        if (!pane && this.threadId) return
+        const to = this.$(pane ? 'tkThreadInput' : 'tkInput')
+        // archived, or a copy that cannot write: there is no composer to go to
+        if (this.store.readOnly || to.offsetParent === null) return
         e.preventDefault()
-        if (list.id === 'tkThreadList') this.$<HTMLTextAreaElement>('tkThreadInput').focus()
-        else this.focusInput()
+        to.focus()
         return
       }
       if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return
+      // a message taller than the list is read to its end before the next one
+      const r = on.getBoundingClientRect(), box = list.parentElement!.getBoundingClientRect()
+      if ((e.key === 'ArrowDown' && r.bottom > box.bottom + 1) || (e.key === 'ArrowUp' && r.top < box.top - 1)) return
       e.preventDefault()
       const msgs = [...list.querySelectorAll<HTMLElement>(':scope > .tk-msg')]
       const i = msgs.indexOf(on)
@@ -709,8 +731,7 @@ export class View {
       : this.host.offline() ? t('Offline mode is on in this browser.')
         : state === 'connecting' ? t('Connecting to the relay…')
           : state === 'closed' ? t('The relay is not reachable. Messages you write are kept in this file and sent when it is.')
-            : isReaderCopy(this.store.doc) ? t('This is a view-only copy. It follows the talk live but cannot write to it.')
-              : t('Talk with other copies of this file in real time, end-to-end encrypted')))
+            : this.lockedWords() || t('Talk with other copies of this file in real time, end-to-end encrypted')))
     if (!live && !this.store.readOnly && reach !== 'offline') {
       this.menuRow(m, t('Start live session'), () => this.host.startLive(), { icon: BAR_ICONS.share })
     }
@@ -790,6 +811,19 @@ export class View {
     }
   }
 
+  /** A bar button's word, touched only when it changes. */
+  private word(b: HTMLElement, text: string): void {
+    const n = b.querySelector('.tk-label')!
+    if (n.textContent !== text) n.textContent = text
+  }
+
+  /** What a copy that cannot write is, when it is one. */
+  private lockedWords(): string {
+    return !this.store.readOnly ? '' : isReaderCopy(this.store.doc) ? t('This is a view-only copy. It follows the talk live but cannot write to it.')
+      : this.store.doc.readonly ? t('This is a reading copy: the conversation as it was saved. Nothing you do here changes it.')
+        : t('This file was written by a newer version of bento/talk. It is open read-only so nothing is lost.')
+  }
+
   private paintChrome(): void {
     this.paintReach()
     const doc = this.store.doc
@@ -807,12 +841,16 @@ export class View {
 
     const save = this.$('tkSave')
     const dirty = this.store.dirty
-    save.replaceChildren()
-    save.insertAdjacentHTML('afterbegin', BAR_ICONS.save) // a constant
-    save.append(el('span', 'tk-label', t('Save')))
+    // built once: a click is lost when what was pressed is replaced before the
+    // button is let go, and a press here can itself commit the title and repaint
+    if (!save.firstChild) {
+      save.insertAdjacentHTML('afterbegin', BAR_ICONS.save) // a constant
+      save.append(el('span', 'tk-label'), el('span', 'tk-dirty'))
+      save.lastElementChild!.setAttribute('aria-hidden', 'true')
+    }
+    this.word(save, t('Save'))
     // the amber unsaved-changes dot lives ON Save, as in slides
-    const dot = save.appendChild(el('span', 'tk-dirty' + (dirty ? ' on' : '')))
-    dot.setAttribute('aria-hidden', 'true')
+    save.lastElementChild!.classList.toggle('on', dirty)
     save.dataset.dirty = dirty ? '1' : ''
     save.title = t('Save this talk to its file (⌘S)')
     save.setAttribute('aria-label', dirty ? t('Save (unsaved changes)') : t('Save'))
@@ -830,12 +868,17 @@ export class View {
     const state = this.host.liveState()
     const n = this.host.peers().length
     live.dataset.state = state
-    live.replaceChildren()
-    live.insertAdjacentHTML('afterbegin', BAR_ICONS.share) // a constant
-    live.append(el('span', 'tk-label', t('Share')))
-    if (state === 'open' && n) live.append(el('span', 'tk-count', String(n + 1)))
+    if (!live.firstChild) {
+      live.insertAdjacentHTML('afterbegin', BAR_ICONS.share) // a constant
+      live.append(el('span', 'tk-label'), el('span', 'tk-count'))
+    }
+    this.word(live, t('Share'))
+    const count = live.lastElementChild as HTMLElement
+    count.hidden = !(state === 'open' && n)
+    const here = String(n + 1)
+    if (count.textContent !== here) count.textContent = here
     const said = state === 'off' && this.host.reach() === 'offline' ? t('Offline')
-      : state === 'off' ? t('Not live yet — share this talk or start a live session')
+      : state === 'off' ? this.lockedWords() || t('Not live yet — share this talk or start a live session')
       : state === 'open' ? (n ? t('Live · {n} here', { n: n + 1 }) : t('Live'))
         : state === 'connecting' ? t('Connecting…') : t('Offline')
     live.title = said

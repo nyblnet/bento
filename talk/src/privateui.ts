@@ -25,6 +25,7 @@ import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { mintCollab, mintInvite } from '../../kernel/src/sync/online.ts'
 import { serializeFile, writeUpdatedFileAs } from '../../kernel/src/save.ts'
 import { t } from './i18n.ts'
+import { leaveDrawer } from './sidebar.ts'
 import { channelOf, post, type TalkDoc } from './model.ts'
 import { STARTER_AUTHOR } from './starter.ts'
 import type { Store } from './store.ts'
@@ -64,7 +65,7 @@ export function wirePrivate(root: HTMLElement, host: PrivateHost): { open(name?:
   entry.id = 'tkPrivate'
   const sayEntry = (): void => { entry.textContent = t('Start a private talk…') }
   sayEntry()
-  entry.onclick = () => { root.classList.remove('tk-side-open'); open() }
+  entry.onclick = () => { leaveDrawer(root); open() }
   if (channels) {
     channels.after(entry)
     new MutationObserver(sayEntry).observe(channels, { childList: true })

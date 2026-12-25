@@ -13,7 +13,12 @@
 //  2. Share is there on every copy, also a view-only one that is not live.
 //  3. a message pinned or reacted to by keyboard keeps the focus, and the list's
 //     one tab stop stays at the message the reader was at when messages arrive,
-//     when it is drawn again, and next to it when it is deleted.
+//     when it is drawn again, and next to it when it is deleted. Esc closes an
+//     open thread also where there is no composer to go to, and a message taller
+//     than the list is read to its end with the arrows.
+//  4. one click on Save saves, also when the press itself repaints the bar.
+//  5. a phone: a dialog opened from the drawer gives the focus back, Esc in a menu
+//     is the menu's alone, and every menu is on the screen, in the longest words.
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 import { readFileSync } from 'node:fs'
@@ -139,6 +144,76 @@ try {
     ok(J(await stop()) === J([next]), 'deleted, the message after it has the stop')
     await p.focus(`#tkList [data-id="${next}"]`); await p.keyboard.press('Escape')
     ok(await on(p) === 'tkInput', 'Esc on a message goes back to the composer')
+    await p.close()
+  })
+  await part('Esc and the arrows', async () => {
+    const p = await open('/new')
+    const [root, tall] = await p.evaluate(() => { const r = window.bento.post('the root'); window.bento.post('a reply', undefined, r); return [r, window.bento.post(Array.from({ length: 90 }, (_, i) => 'line ' + i).join('\n'))] })
+    await p.evaluate(() => window.bento.post('after it'))
+    await p.focus(`#tkList [data-id="${tall}"]`)
+    await p.evaluate((id) => document.querySelector(`#tkList [data-id="${id}"]`).scrollIntoView({ block: 'start' }), tall)
+    await p.waitForTimeout(80)
+    const end = () => p.evaluate((id) => Math.round(document.querySelector(`#tkList [data-id="${id}"]`).getBoundingClientRect().bottom - document.getElementById('tkScroll').getBoundingClientRect().bottom), tall)
+    const e0 = await end(); await p.keyboard.press('ArrowDown'); await p.waitForTimeout(250)
+    const mid = [await on(p) === tall, await end() < e0]
+    let n = 0; while (await on(p) === tall && n++ < 90) { await p.keyboard.press('ArrowDown'); await p.waitForTimeout(15) }
+    ok(e0 > 300 && J(mid) === '[true,true]' && n > 3 && n < 90, `↓ on a message taller than the list scrolls it, and goes on to the next at its end (${J([e0, mid, n])})`)
+
+    const shut = () => p.$eval('#tkThread', (n) => n.hidden)
+    const thread = async () => { await p.locator(`#tkList [data-id="${root}"] .tk-thread-link`).click(); await p.waitForSelector('#tkThread:not([hidden])') }
+    await thread(); await p.focus(`#tkList [data-id="${root}"]`); await p.keyboard.press('Escape')
+    const beside = [await shut(), await on(p) === root]; await p.keyboard.press('Escape')
+    ok(J(beside) === '[true,true]' && await on(p) === 'tkInput', `beside an open thread, Esc on a message closes the thread, and the next one goes to the composer (${J(beside)})`)
+    await p.evaluate(() => { window.bento.addChannel('other'); window.bento.archive('c-general') })
+    await thread(); await p.focus(`#tkThreadList [data-id="${root}"]`); await p.keyboard.press('Escape')
+    ok(await shut() && await on(p) !== 'BODY', `in an archived channel, Esc on a message of the thread closes it (${J([await shut(), await on(p)])})`)
+    await p.close()
+  })
+
+  // ---- 4. one click --------------------------------------------------------------------------------
+  await part('one click', async () => {
+    const p = await open('/new')
+    await p.evaluate(() => { delete window.showSaveFilePicker; window.showSaveFilePicker = undefined })
+    await p.click('#tkTitle'); await p.keyboard.type(' renamed')
+    const [d] = await Promise.all([p.waitForEvent('download', { timeout: 2500 }).catch(() => null), p.click('#tkSave .tk-label')])
+    const title = d && docOf(readFileSync(await d.path(), 'utf8')).title
+    await p.click('#tkTitle'); await p.keyboard.type('!'); await p.click('#tkLive .tk-label')
+    const share = await p.$$eval('.bkm-open', (ns) => ns.length)
+    ok(/ renamed$/.test(title ?? '') && share === 1, `one click on Save, or on Share, is enough after typing in the title (${J([title, share])})`)
+    await p.close()
+  })
+
+  // ---- 5. a phone ------------------------------------------------------------------------------------
+  await part('a phone', async () => {
+    const p = await open('/new')
+    await p.setViewportSize({ width: 360, height: 740 })
+    const back = []
+    for (const id of ['#tkSavedOpen', '#tkPrivate']) {
+      await p.focus('#tkSide'); await p.keyboard.press('Enter'); await p.waitForTimeout(220)
+      await p.focus(id); await p.keyboard.press('Enter'); await p.waitForSelector('.bkd-card'); await p.waitForTimeout(220)
+      await p.keyboard.press('Escape'); back.push(await on(p))
+    }
+    ok(J(back) === '["tkSide","tkSide"]', `a dialog opened from the drawer gives the focus to the drawer's button (${J(back)})`)
+    const drawer = () => p.evaluate(() => document.querySelector('.tk-root').classList.contains('tk-side-open'))
+    await p.focus('#tkSide'); await p.keyboard.press('Enter'); await p.waitForTimeout(220)
+    await p.focus('#tkMark'); await p.keyboard.press('Enter'); await p.keyboard.press('Escape')
+    const one = [await drawer(), await on(p)]
+    await p.click('#tkMe'); await p.click('.bkd-card input')
+    const two = await drawer()
+    await p.keyboard.press('Escape'); await p.focus('#tkSide'); await p.keyboard.press('Escape')
+    ok(J([one, two, await drawer()]) === J([[true, 'tkMark'], true, false]), `Esc in a menu, and a tap in a dialog, leave the drawer open; Esc then shuts it (${J([one, two])})`)
+    const out = []
+    for (const width of [360, 1200]) for (const loc of ['en', 'de', 'es', 'fr', 'it', 'pt', 'ja']) {
+      await p.setViewportSize({ width, height: 740 })
+      await p.evaluate((l) => window.bento.i18n.setLocale(l), loc)
+      for (const t of ['#tkMark', '#tkLive', '#tkSaveMore', '#tkChMenu', ...(width > 700 ? ['#tkHelp'] : [])]) {
+        await p.focus(t); await p.keyboard.press('Enter')
+        const bad = await p.evaluate(() => { const m = document.querySelector('.bkm-open > .bkm-menu').getBoundingClientRect(); return m.left < 0 || m.right > innerWidth || [...document.querySelectorAll('.bkm-open .bkm-text')].some((x) => { const r = x.getBoundingClientRect(); return r.right > m.right - 4 || r.left < m.left }) })
+        if (bad) out.push(`${width} ${loc} ${t}`)
+        await p.keyboard.press('Escape')
+      }
+    }
+    ok(!out.length, `every menu is on the screen with its words inside it, at 360 and 1200 px in seven languages (${J(out)})`)
     await p.close()
   })
   ok(errors.length === 0 && outside.length === 0, `no page error, and nothing left this machine (${J([errors, outside])})`)

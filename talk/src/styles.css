@@ -133,21 +133,23 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .tk-share[data-state="connecting"]::after { background: #d9a13b; animation: tk-pulse 1.1s ease-in-out infinite; }
 .tk-share[data-state="open"]::after { background: #34a866; }
 @keyframes tk-pulse { 0%, 100% { opacity: 1 } 50% { opacity: 0.3 } }
+.tk-count[hidden] { display: none; }
 .tk-count {
   min-width: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; font-weight: 650; line-height: 18px;
   background: var(--chrome-2); color: var(--ink); text-align: center;
 }
 
 /* menus: slides' row metrics, a small caption over each group */
-.tk-root .bkm-menu { min-width: 230px; width: max-content; }
-.tk-root .bkm-text { white-space: nowrap; }
+.tk-bar .bkm-menu { min-width: 230px; width: max-content; }
+.tk-bar .bkm-text { white-space: nowrap; }
 .tk-menu-cap {
   padding: 6px 9px 2px; font-size: 10.5px; font-weight: 600; letter-spacing: .04em;
   text-transform: uppercase; color: var(--muted);
 }
 .tk-root .bkm-item.tk-danger { color: var(--bad); }
-.tk-root .tk-share-pop { width: 300px; }
-.tk-share-note { margin: 4px 9px 6px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
+/* as wide as its rows need; the note wraps to that and does not widen it */
+.tk-bar .tk-share-pop { min-width: 300px; }
+.tk-share-note { width: 0; min-width: calc(100% - 18px); margin: 4px 9px 6px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
 .tk-share-note.tk-dim { color: var(--muted); font-size: 12px; }
 
 /* preferences */
@@ -613,7 +615,7 @@ mark.tk-hl { padding: 0 1px; border-radius: 3px; background: rgb(247 166 0 / 0.3
     inset-inline: 8px; width: auto; min-width: 0; max-width: none;
     max-height: calc(100dvh - var(--tk-bar-bottom, 57px) - 16px); overflow-y: auto;
   }
-  .tk-root .bkm-text { white-space: normal; }
+  .tk-bar .bkm-text { white-space: normal; }
   .tk-main { position: relative; }
   .tk-msg { padding-inline: 12px; }
   /* the badges and buttons keep their size; when they fill the row (a timer,

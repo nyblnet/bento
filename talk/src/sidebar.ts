@@ -54,6 +54,15 @@ export interface SidebarHost {
   repaint(): void
 }
 
+/** Shut the phone's drawer for something that opens over the talk. What had the
+ *  focus in it is out of reach then, so the drawer's button gets it first, and
+ *  gets it back from a dialog. */
+export function leaveDrawer(root: HTMLElement): void {
+  if (!root.classList.contains('tk-side-open')) return
+  root.querySelector<HTMLElement>('#tkSide')?.focus()
+  root.classList.remove('tk-side-open')
+}
+
 export class Sidebar {
   private root: HTMLElement
   private host: SidebarHost

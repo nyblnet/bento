@@ -17,6 +17,7 @@
 import { claimedName } from './vouchstate.ts'
 import { whileOpen } from './whileopen.ts'
 import { t } from './i18n.ts'
+import { leaveDrawer } from './sidebar.ts'
 import { lsJson, lsSetJson } from '../../kernel/src/storage.ts'
 import { plain } from './md.ts'
 import { filesOf, shownFileName, findMessage, type Message } from './model.ts'
@@ -73,7 +74,7 @@ export class Saved {
     this.entry.type = 'button'
     this.entry.id = 'tkSavedOpen'
     this.entry.setAttribute('aria-haspopup', 'dialog')
-    this.entry.onclick = () => { root.classList.remove('tk-side-open'); this.openList() }
+    this.entry.onclick = () => { leaveDrawer(root); this.openList() }
     wrap.appendChild(this.entry)
     nav.prepend(wrap)
 
