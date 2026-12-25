@@ -336,9 +336,9 @@ export function openAbout(hooks: AboutHooks): void {
   // send people here for it.
   const offline = check(t('Offline mode — block all network features (updates, online collaboration)'), offlineEnabled(), (on) => {
     const stuck = setOffline(on)
-    onStatus?.(!stuck
-      ? t('Offline mode is on for this tab, but could not be saved — this browser is blocking site data, so it will not survive a reload')
-      : on ? t('Offline mode on — nothing leaves this computer') : t('Offline mode off — online features re-enabled'))
+    onStatus?.(!on ? t('Offline mode off — online features re-enabled')
+      : stuck ? t('Offline mode on — nothing leaves this computer')
+        : t('Offline mode is on for this tab, but could not be saved — this browser is blocking site data, so it will not survive a reload'))
   })
   offline.dataset.offline = ''
   upSec.append(offline)

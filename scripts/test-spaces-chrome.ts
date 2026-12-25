@@ -733,6 +733,18 @@ async function browser(chrome: string, html: string): Promise<void> {
     await js(`${OFF}?.click(); 1`)
     const o2 = await offline()
     ok(o2.box === false && o2.kept === 'off' && !/Offline mode is on/.test(o2.says), `and off again (${JSON.stringify(o2)})`)
+    // where the browser keeps nothing, each way still says what is true
+    const kept = await js<any>(`(async () => { const real = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('blocked') }
+      const said = async () => { ${OFF}.click(); await new Promise(r => setTimeout(r, 60)); return document.querySelector('.sp-notice.sp-on')?.textContent ?? '' }
+      const r = [await said(), await said()]; Storage.prototype.setItem = real; return r })()`)
+    ok(/could not be saved/.test(kept[0]) && /^Offline mode off/.test(kept[1]), `with site data blocked: on says it will not last, off says off (${JSON.stringify(kept)})`)
+    // a picture on the web is a request like any other
+    const pic = await js<any>(`(async () => { const wait = () => new Promise(r => setTimeout(r, 120)), at = () => document.querySelectorAll('.sp-page-inner img[src^="https://pic.example/"]').length
+      const id = window.bento.insertBlocks(window.bento.doc.home, null, [{ type: 'image', src: 'https://pic.example/a.png' }])[0]; location.hash = '#p/' + window.bento.doc.home; await wait()
+      const load = () => document.querySelector('[data-load-remote]')?.click(), r = []
+      ${OFF}.click(); load(); await wait(); r.push(at()); ${OFF}.click(); load(); await wait(); r.push(at()); ${OFF}.click(); await wait(); r.push(at()); ${OFF}.click(); await wait(); r.push(at())
+      window.bento.removeBlocks([id]); return r })()`)
+    ok(pic.join() === '0,1,0,1', `a picture from the web: not loaded while offline mode is on, loaded when asked, gone when it comes on, back after (${pic})`)
     await key('Escape', 0, 'Escape')
 
     // D3: an outcome is a notice the reader sees, not a whisper in the bar —

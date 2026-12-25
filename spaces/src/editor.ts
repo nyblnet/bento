@@ -93,7 +93,7 @@ import {
   typeSearchRows, typeSourceRows, typeButton,
 } from './collectionsui.ts'
 import { canWriteInPlace, parseEnvelope } from '../../kernel/src/save.ts'
-import { offlineEnabled } from '../../kernel/src/net.ts'
+import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
 import { withoutCaps } from '../../kernel/src/docfields.ts'
 import { neverShared, settleShare, shareState, startSharing } from '../../kernel/src/sync/online.ts'
 import * as shareModule from './share.ts'
@@ -270,6 +270,8 @@ export class Editor {
    * correct default for something that leaks an IP address.
    */
   private allowedRemote = new Set<string>()
+  /** …and offline mode overrules it: a picture on the web is a request like any other. */
+  private mayLoad(src: string): boolean { return !offlineEnabled() && this.allowedRemote.has(src) }
   private undoB: HTMLButtonElement | null = null
   private readB: HTMLButtonElement | null = null
   private redoB!: HTMLButtonElement
@@ -1149,6 +1151,8 @@ export class Editor {
     // be a different document with different credentials
     this.store.on('doc', () => this.collab?.tryJoin())
     this.collab.followOfflineSwitch()
+    // what was loaded from the web goes when offline mode comes on, and is back after it
+    onOfflineSwitch(() => { if (this.allowedRemote.size) this.paintPage() })
     if (this.liveSlot) this.liveSlot.replaceWith(this.collab.button())
   }
 
@@ -1612,7 +1616,7 @@ export class Editor {
       // a page in the Trash reads as locked too (`reading`), under its band
       editable: !s.readOnly && !this.reading,
       titleOf: (id) => s.index.page.get(id)?.title,
-      allowRemote: (src) => this.allowedRemote.has(src),
+      allowRemote: (src) => this.mayLoad(src),
       readerWidth: readerWidth(),
     }
   }
@@ -3538,6 +3542,7 @@ export class Editor {
     for (const btn of view.querySelectorAll<HTMLElement>('[data-load-remote]')) {
       btn.addEventListener('click', (e) => {
         e.preventDefault()
+        if (offlineEnabled()) { this.notice(t('Offline mode is on — nothing leaves this computer.')); return }
         this.allowedRemote.add(btn.dataset.loadRemote!)
         this.paintPage()
       })
@@ -4143,7 +4148,7 @@ export class Editor {
     return this.presenter ??= new Presenter({
       store: this.store,
       scroller: () => this.main,
-      allowRemote: (src) => this.allowedRemote.has(src),
+      allowRemote: (src) => this.mayLoad(src),
       pageIcon: (icon) => pageIcon(icon),
       notice: (msg) => this.notice(msg),
     })
@@ -7230,7 +7235,7 @@ export class Editor {
       host.append(renderPage(page, s.doc, {
         editable: false, forceOpen: true, printing: true, relCtx: rel,
         titleOf: (id) => s.index.page.get(id)?.title,
-        allowRemote: (src) => this.allowedRemote.has(src),
+        allowRemote: (src) => this.mayLoad(src),
       }))
     }
 

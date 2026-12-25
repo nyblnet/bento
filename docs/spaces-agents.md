@@ -14,11 +14,12 @@ pages**. The document lives in ONE plaintext block near the top:
 Two ways to work with it:
 
 1. **File harness** — edit the JSON inside `#bento-doc` in place. Escape every
-   `<` as `<` so the block can never contain a literal `</script>`. Leave
-   the rest of the file alone. **If the JSON holds `collab.sync`, the space has
-   been shared live: use the browser calls instead.** That state remembers the
-   text letter by letter, and an edit made beside it can be put back when the
-   space is next opened with others.
+   `<` as `\u003c` so the block can never contain a literal `</script>`. Leave
+   the rest of the file alone. **Do this only in a file without `collab.sync`**, such as
+   a new shell you are filling. Every space that has been saved holds it, shared
+   or not: it remembers the text letter by letter, and an edit made beside it can
+   be undone as soon as another copy is open, in a second tab or live. Use the
+   browser calls for those.
 2. **In the browser** — `window.bento` (below). Prefer the patch calls over
    `loadDoc`: rewriting the whole document to append a paragraph clobbers
    concurrent edits and flattens undo to one entry.
@@ -859,7 +860,9 @@ empty step for someone to undo.
 Most verbs return `{ok: true, …}` or `{ok: false, err, detail}` rather than
 `null`. `err` is one of `readonly`, `no-such-block`, `no-such-page`,
 `no-such-field`, `bad-patch`, `immutable`, `not-serializable`, `cycle`,
-`last-page`, `in-trash`, `not-in-trash`, `bad-value`, `computed`.
+`last-page`, `in-trash`, `not-in-trash`, `bad-value`, `computed`, `bad-name`,
+`bad-title`, `name-taken`, `no-status-field`, `no-such-template`,
+`no-such-type`.
 `insertBlocks` and `newPage` keep their original shapes (ids, or `null`),
 because files and scripts already depend on them.
 

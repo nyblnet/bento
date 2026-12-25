@@ -60,16 +60,21 @@ The first release of bento/spaces: notes, a wiki and a tracker, in one file.
 
 Good to know before you rely on it:
 
-- **Two people in the same small place at once.** A table cell, a page's title, and
-  the footnotes of a space are each kept as one value. If two people change the
-  same one in the same moment, one version wins. Everywhere else in the text both
-  people's letters are kept.
+- **Do not mail your own file of a space you have shared.** It holds the owner's
+  key, so whoever opens it can remove people or cut off every copy. Send a copy
+  from the Share button instead. A space you never shared is safe to mail.
+- **Two people in the same small place at once.** In the running text of a page both
+  people's letters are kept. A table cell, a title, a caption, a property and
+  the footnotes of a space are each one value: if two people change the same one
+  in the same moment, one version wins.
 - **What you deleted can still be sent.** When you go live, or invite somebody,
   the edits made since you opened the file go along, including text you wrote
   and deleted again in that time. Save, close and open the file first if that
   matters. Versions kept in the file hold deleted text as well.
-- **Everybody you invite can edit everything.** There are no roles for single
-  people. Give a reading copy to somebody who should only read.
+- **Everybody you invite to edit can edit everything.** For somebody who should
+  only read there is a reading copy, or a view-only copy that follows live.
+- **A lost password cannot be recovered.** Nobody can open the file then. A space
+  with a password also keeps no crash-recovery copy, so save often.
 - **Saving into the same file needs Chrome or Edge.** Other browsers download a
   new copy each time.
 - **The file grows with its pictures and clips.** An empty space is about 640 KB.

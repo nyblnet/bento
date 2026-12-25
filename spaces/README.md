@@ -258,8 +258,9 @@ pages are one document rather than one file each.
 ## Not built yet
 
 - **Roles for single people.** *Share → Invite to edit…* saves a copy that joins
-  the live session and *Save a reading copy…* one that cannot edit. Everybody
-  with an editing copy can edit everything: the file is the capability.
+  the live session, *View-only copy…* one that follows it, and *Save a reading
+  copy…* one without the editor. Everybody with an editing copy can edit
+  everything: the file is the capability.
 - **Fetched link previews.** A `link` block is a card for an address on the
   web, and every field in it is typed by the author and stored. Nothing is
   fetched — not at render and not in the editor: reading a url's OpenGraph tags
