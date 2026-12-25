@@ -44,6 +44,8 @@ const book = (): Any => {
   }
 }
 
+/** Who has lines back in which something was written that they have not got asks for that, and who has it gives it (session.ts `want`). */
+function wanted(ps: Any[]): void { for (const p of ps) for (const q of ps) if (q !== p && p.sync.wants.length) { p.sync.receive(p.store.doc, copy(q.sync.give(copy(p.sync.wants)))); p.out.push(...copy(p.sync.returned(p.store.doc))) } }
 /** One person: a store and an engine, joined as the session joins them. */
 class Person {
   store: Any; sync: Any; out: Any[] = []
@@ -192,10 +194,13 @@ function run(seed0: number): string | null {
   }
   people.forEach((_, i) => read(i, true))
   people.forEach((_, i) => read(i, true))
+  wanted(people)
   const show = (p: Person): string => canon({ sheets: p.store.doc.sheets, names: p.store.doc.names })
   const apart = (a: string, b: string): string => { let i = 0; while (a[i] === b[i]) i++; return `\n   …${a.slice(Math.max(0, i - 150), i + 150)}\n   …${b.slice(Math.max(0, i - 150), i + 150)}` }
   for (const p of people.slice(1)) if (show(p) !== show(people[0])) return `copies differ:${apart(show(people[0]), show(p))}`
-  const st = (p: Person): string => { const j = p.sync.toJSON(); return canon({ l: p.s.lines, lost: Object.fromEntries(Object.entries(j.lost ?? {}).map(([n, l]: Any) => [n, l.map((x: Any) => canon(x)).sort()])), r: j.regs }) }
+  // (what was in a deleted line is here, or that something was)
+  const known = (j: Any): Any => { const r = copy(j.regs); for (const [n, m] of Object.entries(j.gaps ?? {}) as Any) for (const [k, g] of Object.entries(m) as Any) { const h = r[n]?.[k]; if (g[0] > 0 && (!h || g[0] > h[0] || (g[0] === h[0] && g[1] > h[1]))) (r[n] ??= {})[k] = g } return r }
+  const st = (p: Person): string => { const j = p.sync.toJSON(true); return canon({ l: p.s.lines, lost: Object.fromEntries(Object.entries(j.lost ?? {}).map(([n, l]: Any) => [n, l.map((x: Any) => canon(x)).sort()])), r: known(j) }) }
   for (const p of people.slice(1)) if (st(p) !== st(people[0])) return `states differ:${apart(st(people[0]), st(p))}`
   // Every row and column of the file that is there has its name, and what the file had in it, unless
   // somebody wrote there. (Copies that lost the same text agree with each other.)

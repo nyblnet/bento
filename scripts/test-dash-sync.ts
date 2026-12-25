@@ -357,7 +357,7 @@ class Replica {
   }
 
   stateFingerprint(): string {
-    const j = this.state.toJSON() as unknown as Record<string, unknown>
+    const j = this.state.toJSON(true) as unknown as Record<string, unknown>
     // `stash` is deliberately excluded: it is a dead-window holding area whose
     // contents legitimately differ (one replica parks a value at delete time,
     // another never had it) and is only ever read through a register that both
@@ -548,9 +548,9 @@ function randomMutation(r: Replica, rnd: () => number): Patch[] {
     }
     if (bad) {
       for (const part of ['regs', 'pos', 'births', 'tombs', 'anchors', 'vv'] as const) {
-        const p0 = stable((reps[0].state.toJSON() as unknown as Record<string, unknown>)[part])
+        const p0 = stable((reps[0].state.toJSON(true) as unknown as Record<string, unknown>)[part])
         for (let i = 1; i < N; i++) {
-          const pi = stable((reps[i].state.toJSON() as unknown as Record<string, unknown>)[part])
+          const pi = stable((reps[i].state.toJSON(true) as unknown as Record<string, unknown>)[part])
           if (pi === p0) continue
           let d = 0
           while (d < p0.length && p0[d] === pi[d]) d++

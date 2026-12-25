@@ -222,6 +222,8 @@ for (const more of [0, 3]) for (const text of [true, false]) for (const soon of 
 }
 
 /** who shows a sheet again that they have not got, or not all of, asks, and everybody who has it sends it (session.ts `ask`) */
+/** Who has lines back in which something was written that they have not got asks for that, and who has it gives it (session.ts `want`). */
+function wanted(ps: Any[]): void { for (const p of ps) for (const q of ps) if (q !== p && p.sync.wants.length) { p.sync.receive(p.store.doc, copy(q.sync.give(copy(p.sync.wants)))); p.out.push(...copy(p.sync.returned(p.store.doc))) } }
 function asked(ps: Any[]): void { for (let i = 0; i < 3; i++) for (const p of ps) { const l: string[] = p.sync.lacking; if (l.length) for (const q of ps) if (q !== p && q.store.doc.sheets.some((s: Any) => l.includes(s.id))) p.merge(q) } }
 console.log('\nA deleted sheet goes on receiving what others do')
 {
@@ -233,7 +235,7 @@ console.log('\nA deleted sheet goes on receiving what others do')
   a.hear(y); b.hear(x); c.merge(a)
   ok(!a.s && !b.s && !c.s, 'it is not shown')
   a.undo()
-  const z = a.mail(); b.hear(z); c.hear(z); asked([a, b, c])
+  const z = a.mail(); b.hear(z); c.hear(z); asked([a, b, c]); wanted([a, b, c])
   ok([a, b, c].every((p) => p.at('A4') === 'typed meanwhile' && p.at('A1') === 'new first row' && p.s.cells.D2?.f === '=SUM(B2:B9)'), 'and when the delete is undone, all of it is there', [a, b, c].map((p) => p.s?.cells))
   ok(JSON.stringify(z).length < 400, 'undoing it sends no text')
 }
@@ -328,7 +330,7 @@ console.log('\nWhat only an undo step knows')
   const step = (cut: boolean, cleared: boolean): [Any, Any[], Person] => {
     const p = new Person('ann', book(column()))
     p.shift('row', 2, -1); p.mail()
-    const j = copy(p.sync.toJSON()); delete j.stash
+    const j = copy(p.sync.toJSON(true)); delete j.stash
     if (cut) j.cut = 1
     if (cleared) j.regs = { 's\u001fs': { 'g\u001fA3': [9, 'bob'] } }
     const next = DashSync.fromJSON('ann', j)
@@ -449,16 +451,16 @@ function together(seed: number): string | null {
     if (!p.quiet()) return `step ${t}: something was written after the change was told`
     post(i)
     if (R() < 0.55) read(I(ACTORS))
-    if (mail.every((m) => m.every((l) => !l.length))) asked(people)
+    if (mail.every((m) => m.every((l) => !l.length))) { asked(people); wanted(people) }
     const q = people[I(ACTORS)], bad = mail.every((m) => m.every((l) => !l.length)) ? w.differs(q) : null
     if (bad) return `step ${t}: ${q.sync.actor}: ${bad}`
   }
   for (const _ of [1, 2]) people.forEach((_p, i) => read(i, true))
-  asked(people)
+  asked(people); wanted(people)
   if (gone && !people[0].s) { for (const p of people) if (p.s) return 'some have the sheet and some do not'; return null }
   for (const p of people) { const d = w.differs(p); if (d) return `${p.sync.actor}: ${d}` }
   for (const p of people.slice(1)) if (shown(p) !== shown(people[0])) { const [x, y] = [shown(p), shown(people[0])]; let i = 0; while (x[i] === y[i]) i++; return `copies differ:\n   ${x.slice(Math.max(0, i - 80), i + 120)}\n   ${y.slice(Math.max(0, i - 80), i + 120)}` }
-  for (const p of people) { const st = p.sync.toJSON().stash?.['s\u001fs'] ?? {}; for (const [k, e] of Object.entries(st) as Any) { const at = k[0] === 'w' || k[0] === 'h' ? k[0] + k.slice(2) : `${k[0]} ${idsOf(k.slice(2))!.join(' ')}`, last = w.m.get(at), is = k[0] === 'w' || k[0] === 'h' ? String(e.v ?? '') : k[0] === 'g' ? Lastword.g(e.v) : Lastword.p(e.v); if (last && last.v !== is) return `${p.sync.actor} keeps ${is} for ${at} of ${e.r} (${p.sync.auth("s\u001fs", k)}), and the last write was ${last.v} of ${last.l},${last.a}` } }
+  for (const p of people) { const st = p.sync.toJSON(true).stash?.['s\u001fs'] ?? {}; for (const [k, e] of Object.entries(st) as Any) { if (p.sync.gaps['s\u001fs']?.[k]) continue; const at = k[0] === 'w' || k[0] === 'h' ? k[0] + k.slice(2) : `${k[0]} ${idsOf(k.slice(2))!.join(' ')}`, last = w.m.get(at), is = k[0] === 'w' || k[0] === 'h' ? String(e.v ?? '') : k[0] === 'g' ? Lastword.g(e.v) : Lastword.p(e.v); if (last && last.v !== is) return `${p.sync.actor} keeps ${is} for ${at} of ${e.r} (${p.sync.auth("s\u001fs", k)}), and the last write was ${last.v} of ${last.l},${last.a}` } }
   return null
 }
 

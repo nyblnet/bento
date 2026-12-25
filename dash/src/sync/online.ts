@@ -834,7 +834,7 @@ export class OnlineTransport implements Transport {
     // Decrypting proves the sender holds the READ key, which every copy does.
     // Authorship is the relay's to vouch for; refuse content frames without
     // its stamp. Same rule and same reasons as the kernel transport.
-    if ((frame.t === 'ops' || frame.t === 'snap') && !this.vouched(env)) return
+    if ((frame.t === 'ops' || frame.t === 'snap' || frame.t === 'give') && !this.vouched(env)) return
     if (this.inReplay && frame.t === 'ops') {
       for (const op of frame.ops) this.replaySeen.add(`${op.a}:${op.s}`)
     }
@@ -942,7 +942,7 @@ export class OnlineTransport implements Transport {
       if (!enc) return
       // the fork snapshot is ephemeral but replaces what every peer holds; sign
       // it so the relay can vouch for it (peers refuse an unstamped one)
-      const g = frame.t === 'snap' && this.signKey ? { g: await signFrame(this.signKey, enc.i, enc.d) } : {}
+      const g = (frame.t === 'snap' || frame.t === 'give') && this.signKey ? { g: await signFrame(this.signKey, enc.i, enc.d) } : {}
       try { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ k: nextFrameId(), ...enc, ...g })) } catch { /* reconnects */ }
     })()
   }

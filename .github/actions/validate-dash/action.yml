@@ -1225,6 +1225,10 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-people.ts
 
+    - name: dash - what was deleted leaves no window, rows and columns
+      shell: bento-step {0}
+      run: node scripts/test-dash-deleted-lines.ts
+
     - name: what an undo brings back in dash goes back to its place
       shell: bento-step {0}
       run: node scripts/test-dash-back.ts

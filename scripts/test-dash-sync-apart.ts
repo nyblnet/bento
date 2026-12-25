@@ -232,8 +232,10 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   type(A, 'B1', 'SECRETwork'); A.commit({ op: 'setSheet', id: 'pay', at: 1, sheet: { id: 'pay', name: 'Pay', kind: 'table', columns: [{ id: 'severance-offer', name: 'Severance offer', type: 'text' }], data: { 'severance-offer': { enc: 'raw', v: ['x'] } }, rids: [[1, 1]], nextRid: 2 } }); await settle(300)
   const held = (await room(F)).includes('severance'); A.commit([{ op: 'setSheet', id: 'pay' }, gone]); await settle(700); const f = B.file(); B.close()
   ok(held && !JSON.stringify(f).includes('everance') && !(await room(F)).match(/everance|SECRETwork/), 'what a deleted dataset’s columns were called is in no file and not in the room')
+  const ship = A.tr.uploadSnapshot; A.tr.uploadSnapshot = async () => {} // (as in a workbook too large for one)
   A.store.undo(); await settle(400); B = new Win(f).join()
-  ok(await until(() => B.cell('B1') === 'SECRETwork' && A.see() === B.see(), 4000), 'opened when the tab is back again: it is asked for at once')
+  ok(await until(() => B.cell('B1') === 'SECRETwork' && A.see() === B.see(), 900), 'opened when the tab is back again: it is asked for at once')
+  A.tr.uploadSnapshot = ship
   await settle(5500); A.commit(gone); type(B, 'D1', 'SECRETlate'); await until(() => !B.doc.sheets.some((s: any) => s.id === 'g') && B.tr.status === 'open', 5000)
   let left = true; for (let i = 0; left && i < 18; i++) { await settle(500); left = (await room(F)).includes('SECRET') }
   ok(!left, 'what somebody was typing on a tab when it was deleted leaves the room too')
@@ -480,7 +482,7 @@ console.log('\nrandom lives')
           if (!tr.open) return
           const g = copy(f)
           if (f.t === 'ops') { room.seq++; room.ops.push({ q: room.seq, f: g }); w.session.delivered?.(f.ops) }
-          else if (f.t !== 'snap' && f.t !== 'need' && f.t !== 'hello') return
+          else if (!['snap', 'need', 'hello', 'want', 'give'].includes(f.t)) return
           for (const o of room.here) if (o !== tr) o.box.push(copy(g))
         },
         close() { room.here.delete(tr); tr.open = false }, box: [] as any[],
@@ -553,7 +555,7 @@ console.log('\nrandom lives')
     for (const w of all) pump(w)
     // (a sheet that somebody has shown again and a file left out: who lacks it asks, and is sent it)
     for (let i = 0; i < 6; i++) for (const w of [...all, late]) { if (w.session.state.lacking.length || w.session.state.gappedActors.length) { for (const x of [...all, late]) x.session.lentAt = 0; w.session.askedAt = 0; w.session.ask(true) } for (const x of [...all, late]) pump(x); for (const x of [...all, late]) (x.session as any).lendRest() }
-    const see = all[0].see(), st = (w: any) => { const j = copy(w.session.state.toJSON()); return JSON.stringify([Object.entries(j.vv).sort(), Object.keys(j.regs).sort(), Object.keys(j.births).sort(), Object.keys(j.tombs).sort()]) }
+    const see = all[0].see(), st = (w: any) => { const j = copy(w.session.state.toJSON()); for (const [n, m] of Object.entries(j.gaps ?? {}) as any) for (const k in m) if (m[k][0] > 0) (j.regs[n] ??= {})[k] ??= m[k]; /* (one no newer than the insert of its row or column says nothing) */ for (const n in j.regs) { for (const k in j.regs[n]) if (j.births[n] && !(j.regs[n][k][0] > j.births[n][0] || (j.regs[n][k][0] === j.births[n][0] && j.regs[n][k][1] > j.births[n][1]))) delete j.regs[n][k]; if (!Object.keys(j.regs[n]).length) delete j.regs[n] } return JSON.stringify([Object.entries(j.vv).sort(), Object.keys(j.regs).sort(), Object.keys(j.births).sort(), Object.keys(j.tombs).sort()]) }
     const apart = [...all, late].findIndex((w) => w.see() !== see || st(w) !== st(all[0]))
     if (apart >= 0) {
       bad++

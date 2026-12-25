@@ -30,10 +30,12 @@ The version that came out of watching somebody use 0.2.0.
   cell said before you typed over it, stayed inside every file dash wrote, a
   view-only copy for somebody else included. Undo still brings it back. A
   deleted sheet is in no file either, not in an invite, and is not sent to
-  somebody who joins later. Whoever had the workbook open can still undo it. The
-  file of a shared workbook keeps one kind of deleted text, that of deleted rows,
-  columns and cells, because it lets copies combine. A view-only or reading copy never has
-  it, and "Save as new workbook…" starts without it. When you delete a sheet of a
+  somebody who joins later. The same goes for deleted rows, columns and comments
+  in a shared workbook. Whoever had the workbook open can still undo it. If
+  somebody was typing there at that moment and nobody who has the text is still
+  there, dash says which cells could not be brought back. Two places still hold
+  such text for a while: a live session, until it next tidies up its edits, and your own
+  file, for changes that have not been sent yet. When you delete a sheet of a
   shared workbook, dash says that people who already have it may still have it.
 - **Offline mode ends a live session in every open window at once,** and each comes back live by itself
   when you switch it off, with what you typed meanwhile.

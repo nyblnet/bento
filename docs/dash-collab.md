@@ -267,7 +267,7 @@ workbook, nobody can bring the sheet back. An edit that was never delivered and 
 in the file only as a stand-in that names the sheet (`of`); it can be had again only from the window it was made in. When the sheet
 turns out to be there after all, whoever opens that file is told that some of what was written is lost. A formula elsewhere that
 points to a column of the sheet keeps the column's id, which may be made from its name.
-Deleted ROWS and COLUMNS, and what a cell said before, are still in the state (§6.5).
+Deleted rows and columns: §6.5.
 
 ### 6.4 Undo under collaboration
 
@@ -329,11 +329,27 @@ state, `h`, a hash of the content it describes, and `log`, the edits the relay i
 not known to hold. `SyncSession.attach` takes it out of the open document, and
 ignores one whose hash or shape is wrong. DECISIONS 2026-12-23 says who carries it.
 
-**A shared workbook's file holds the text of deleted rows,** not of deleted sheets (§6.3). The state keeps the values of
-deleted rows, columns and cells (`stash`, `pending`), because an undo or a late edit
-can bring them back on another copy, and `log` keeps what was typed over before it was
-delivered. That is so for the owner's own file and an invite. A view-only copy, a
-reading copy, a template, an export and a workbook that is not shared hold none, in
+**What was written in deleted rows and columns leaves no window** (2026-12-25), nor in deleted comments, nor on an older
+version of a sheet (docs/PLATFORM.md, section 5). It is in no file, no invite and no snapshot (`withoutText`). Of each
+such value the state says that there was one, and since which edit (`gaps`: register and stamp). The open window keeps it, for
+its undo, also when it takes over the room's state (`succeed`).
+
+An undo sends what its window knows of the lines it brings back. When a line is back and a mark in it is newer than what came with it, the copy
+asks (`want`: the registers and their stamps), and who has them gives them (`give`), in the open sheet, parked, or put aside
+because the undo was a new insert (`past`). A dataset's row or column is put in anew by an undo, so what is given is
+written again by the person who undid it, like any edit that arrives late (`returned`). It is asked twice, and again when somebody else
+comes. When nobody has it, the person who undid it is told which cells they are (`unmet`). A mark wins over nothing: what a copy
+has of an older edit stays and is shown.
+
+What still holds such text:
+- **the room's edits**, until its next routine snapshot (every 200 edits, or when a sheet is deleted). Deleting rows makes none of its own;
+- **a person's own file**, for edits that were not sent yet, in rows and columns (not on deleted sheets);
+- files saved before this, until dash saves them again.
+
+So one thing can be lost: somebody types in a row at the moment it is deleted, the one who deleted it is cut off before that
+arrives, the room makes a snapshot, everybody who had the text closes the workbook, and then the delete is undone.
+
+A view-only copy, a reading copy, a template, an export and a workbook that is not shared never had any, in
 the state or in the document (words.ts).
 
 `state.o` is a hash of the document this copy's edits began from. The room's

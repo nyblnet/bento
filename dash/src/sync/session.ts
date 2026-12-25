@@ -64,7 +64,9 @@ interface ShareFrame { t: 'share'; a: string; room: string }
 
 /** Every frame is stamped with the sync protocol version (`pv`); frames
  *  without the current one are dropped, because their keys do not interoperate. */
-export type Frame = (HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | SnapFrame | ShareFrame) & { pv?: number }
+/** What is missing in lines that are back, and what somebody has of it: register, edit (and value) */
+interface WantFrame { t: 'want' | 'give'; a: string; list: unknown[] }
+export type Frame = (WantFrame | HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | SnapFrame | ShareFrame) & { pv?: number }
 
 export interface Transport {
   readonly kind: string
@@ -78,7 +80,9 @@ export interface Transport {
 export type RefusalCode = 'too-large' | 'storage-failed' | 'room-full' | 'rate-limited'
 
 export interface SyncNotice {
-  code: RefusalCode | 'patch-refused' | 'left-out'
+  code: RefusalCode | 'patch-refused' | 'left-out' | 'not-back'
+  /** 'not-back': an undo brought these back without what somebody else had written there */
+  cells?: string[]
   /** 'left-out': some of what was written on this sheet is nowhere any more */
   sheet?: string
   /** true = the change will never reach collaborators; false = retrying */
@@ -114,7 +118,7 @@ const tabActor = (): string => Math.random().toString(36).slice(2, 10)
 const HEARTBEAT_MS = 5000
 const ASK_AGAIN_MS = 10_000
 /** …how often for a sheet, and how long one who has not all of it leaves the answer to others */
-const ASKS = 2, LEND_AFTER_MS = 1000
+const ASKS = 2, LEND_AFTER_MS = 1000, WANT_MS = 2500
 const TELL_AGAIN_MS = 60_000
 const keyOf = (o: Op): string => `${o.a}:${o.s}`
 const PEER_TTL_MS = 13000
@@ -211,8 +215,9 @@ export class SyncSession {
     this.held = null
     if (this.askTimer) clearTimeout(this.askTimer)
     if (this.lendTimer) clearTimeout(this.lendTimer)
-    this.askTimer = this.lendTimer = null
-    for (const l of [this.leftOut, this.gaveUp, this.askedFor, this.lent, this.poorer, this.replayed]) l.clear()
+    if (this.wantTimer) clearTimeout(this.wantTimer)
+    this.askTimer = this.lendTimer = this.wantTimer = null
+    for (const l of [this.wantedFor, this.leftOut, this.gaveUp, this.askedFor, this.lent, this.poorer, this.replayed]) l.clear()
     this.tainted = false
     this.begun = false
     this.edited = false
@@ -513,6 +518,7 @@ export class SyncSession {
       this.broadcast({ t: 'ops', a: this.actor, ops: order })
     }
     this.state.settle(this.store.doc)
+    this.want()
     if (this.state.unsynced) {
       // a patch this engine cannot express as ops — ship the whole state
       // rather than let an edit the user believes landed reach nobody
@@ -686,6 +692,37 @@ export class SyncSession {
     }
   }
 
+  /** Lines are back in which something was written that this copy has not got (`DashSync.gaps`): who has it sends that. */
+  private want(again = false, due = false) {
+    const l = this.state.wants, first = l.some(([n, k, r]) => !this.wantedFor.has(`${n} ${k} ${r}`))
+    if (!l.length) return
+    if (first || again) this.wants = 0
+    if (this.wants >= ASKS || (!first && !again && !due && Date.now() - this.wantedAt < WANT_MS)) return
+    this.wantedFor = new Set(l.map(([n, k, r]) => `${n} ${k} ${r}`))
+    this.wantedAt = Date.now()
+    this.wants++
+    for (let i = 0; i < l.length; i += 5000) this.send({ t: 'want', a: this.actor, list: l.slice(i, i + 5000) })
+    this.wantTimer ??= setTimeout(() => { this.wantTimer = null; if (this.wants < ASKS) this.want(false, true); else this.tellUnmet() }, WANT_MS)
+  }
+  private wants = 0
+  private wantedAt = 0
+  private wantedFor = new Set<string>()
+  private wantTimer: ReturnType<typeof setTimeout> | null = null
+  private tellUnmet() { for (const { sheet, cells } of this.state.unmet()) this.emitNotice({ code: 'not-back', permanent: true, ops: 0, sheet, cells }) }
+  private give(list: unknown) {
+    let part: unknown[] = [], size = 0
+    const out = (): void => { if (part.length) this.send({ t: 'give', a: this.actor, list: part }); part = []; size = 0 }
+    for (const e of this.state.give(list)) { const n = JSON.stringify(e).length; if (size + n > 200_000) out(); part.push(e); size += n }
+    out()
+  }
+  private receive(list: unknown) {
+    this.applying = true
+    try {
+      const res = this.state.receive(this.store.doc, list)
+      if (this.giveBack() || res.changed) this.afterRemoteChange()
+    } finally { this.applying = false }
+  }
+
   /** when a sheet was last sent to somebody who had not got it, and which */
   private lentAt = 0
   private lent = new Set<string>()
@@ -733,6 +770,7 @@ export class SyncSession {
       case 'hello': {
         // (somebody else is here, who may have what nobody had)
         if (!this.peersMap.has(f.a) && this.state.lacking.length) this.askLater(LEND_AFTER_MS * (1 + Math.random()), true)
+        if (!this.peersMap.has(f.a)) this.want(true)
         this.touchPeer(f.a, f.p)
         // answer so the newcomer learns us, catch them up from our log, AND
         // tell them our vv so ops they minted before connecting flow back
@@ -761,6 +799,8 @@ export class SyncSession {
         if (poor.length && poor.every((id) => want.has(id)) && Date.now() - this.askedAt > ASK_AGAIN_MS) { this.askedAt = Date.now(); this.asks = Math.max(this.asks, 1); this.askedFor = new Set(poor.map((id) => this.state.shownSince(id))); this.askLater(ASK_AGAIN_MS) }
         break
       }
+      case 'want': if (copyCanWrite(collabOf(this.store.doc))) this.give(f.list); break
+      case 'give': this.receive(f.list); break
       case 'p':
         this.touchPeer(f.a, f.p)
         break
@@ -768,6 +808,7 @@ export class SyncSession {
         this.applySnapshot(f.doc, f.state)
         this.sent(f)
         if (!this.held && this.state.lacking.length) this.ask()
+        if (!this.held) this.want()
         break
       case 'bye':
         this.peersMap.delete(f.a)
@@ -788,6 +829,7 @@ export class SyncSession {
       this.applying = false
     }
     if (this.state.gappedActors.length || this.state.lacking.length) this.ask()
+    this.want()
   }
 
   /** Edits about something this person had put back already when they were made: made again (`DashSync.returned`). */
@@ -1163,6 +1205,7 @@ export class SyncSession {
     if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
     this.hello()
     if (this.state.lacking.length) this.ask()
+    this.want(true)
     this.onJoined?.()
     const owed = whole && this.onlyInState(this.roomHas)
     if (owed) this.shipSnapshot(this.transports.filter((t) => t.kind !== 'local'), true)

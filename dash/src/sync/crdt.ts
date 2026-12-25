@@ -785,6 +785,8 @@ export interface SyncStateJSON {
   born?: Record<string, { r: Reg; rids: Rle; cols: string[] }>
   /** deleted sheets that were left out (`withoutSheets`) */
   less?: string[]
+  /** what was written in lines that are deleted, and is not in here: by register, since which edit (`DashSync.gaps`) */
+  gaps?: Record<string, Record<string, Reg>>
   /** sheets that this copy may not have all of (`DashSync.thin`) */
   thin?: string[]
   /** hash of the document these edits began from (origin.ts). Two states with the
@@ -930,7 +932,7 @@ export class DashSync {
   /** What is known of a sheet beside what it shows: two copies that look the same may differ in it. */
   whatIsKnown(sheet: string): unknown {
     const of = <V,>(m: Record<string, V>): Record<string, V> => Object.fromEntries(Object.entries(m).filter(([n]) => nodeSheet(n) === sheet))
-    return [of(this.lost), of(this.stash), of(this.births), of(this.tombs), this.lines.sheetJSON(sheet) ?? null]
+    return [of(this.lost), of(this.births), of(this.tombs), this.lines.sheetJSON(sheet) ?? null]
   }
   /** a sheet, and since when it is shown (again) */
   shownSince(sheet: string): string { const n = shNode(sheet); return JSON.stringify([sheet, this.births[n], this.backs[n]]) }
@@ -1077,9 +1079,140 @@ export class DashSync {
    *  `all`: for this window itself, with what it keeps back. `formulas`: with what is known beside them */
   toJSON(all = false, formulas = true): SyncStateJSON {
     const j = this.whole_(formulas), own = all ? [] : [...new Set([...Object.keys(this.attic), ...Object.keys(this.tombs).filter((n) => n[0] === 's').map(nodeSheet).filter((id) => this.hidden(id))])]
-    if (all || (!this.own.size && !own.length)) return j
-    const told = Object.entries(this.stash).map(([n, st]) => [n, Object.fromEntries(Object.entries(st).filter(([k, e]) => this.own.get(`${n} ${k}`) !== e))] as const)
-    return withoutSheets({ ...j, stash: Object.fromEntries(told.filter(([, st]) => Object.keys(st).length)) }, own)
+    return all ? j : withoutSheets(this.withoutText(j), own)
+  }
+  /** …nor is what was written in rows and columns that are deleted, in comments that are, or on an older version of a
+   *  sheet (§6.5). Of each is said that there was something, and since which edit (`gaps`). */
+  private withoutText(j: SyncStateJSON): SyncStateJSON {
+    const stash: Record<string, Record<string, { v?: unknown; r: Reg }>> = {}, regs = { ...j.regs }, gaps = clone(this.gaps), pending: Record<string, Op[]> = {}
+    const gap = (n: string, k: string, r: Reg): void => {
+      const g = gaps[n]?.[k], had = regs[n]?.[k]
+      if (had && regNewer(had, r)) return // (written over since)
+      if (had) { regs[n] = { ...regs[n] }; delete regs[n][k]; if (!Object.keys(regs[n]).length) delete regs[n] }
+      // (of a dataset the row itself brings what the file had in it)
+      if ((r[0] > 0 || (n[0] === 's' && isCvKey(k))) && !(g && regNewer(g, r))) (gaps[n] ??= {})[k] = clone(r)
+    }
+    for (const [n, st] of Object.entries(this.stash)) for (const [k, e] of Object.entries(st)) {
+      if (this.own.get(`${n} ${k}`) === e) continue
+      if (e.v === undefined || e.v === null || (k === CM_GONE && e.v === true)) (stash[n] ??= {})[k] = e; else gap(n, k, e.r)
+    }
+    for (const [n, l] of Object.entries(this.pending)) {
+      const rest = this.forGood(n) ? l.filter((o) => { const at = cellsOf(o); for (const [m, k] of at) gap(m, k, [o.l, o.a]); return !at.length && o.op !== 'ins' && !(o.op === 'rins' && o.vals) }) : l
+      if (rest.length) pending[n] = rest
+    }
+    const lost = j.lost && Object.fromEntries(Object.entries(j.lost).filter(([n]) => !this.dead(n)))
+    const { pending: _p, lost: _l, gaps: _g, ...rest } = j
+    return { ...rest, regs, stash, ...(Object.keys(pending).length ? { pending } : {}), ...(lost && Object.keys(lost).length ? { lost } : {}), ...(Object.keys(gaps).length ? { gaps } : {}) } as SyncStateJSON
+  }
+  /** What waits here waits for something deleted, or for another version of a sheet that is here */
+  private forGood(n: string): boolean { return n[0] === 's' ? this.doc.sheets.some((s) => shNode(s.id) === n) : (n[0] === 'r' || n[0] === 'c') && this.dead(n) }
+
+  private gaps: Record<string, Record<string, Reg>> = {}
+  /** …where the lines are back: this copy asks for it (session.ts `want`). `mine`: by an undo of this window */
+  private wanted = new Map<string, { n: string; k: string; r: Reg; mine: boolean }>()
+  /** values that an insert put an end to, for somebody who put the lines back without them */
+  private past = new Map<string, { v: unknown; r: Reg }>()
+  private gapsDue = false
+  get wants(): Array<[string, string, Reg]> { return [...this.wanted.values()].map((w) => [w.n, w.k, w.r]) }
+  private checkGaps(doc: DashDoc): void {
+    if (!this.gapsDue) return
+    this.gapsDue = false
+    const cx = this.cx()
+    this.wanted = new Map([...this.wanted].filter(([, w]) => this.gaps[w.n]?.[w.k]))
+    for (const [n, m] of Object.entries(this.gaps)) {
+      for (const [k, r] of Object.entries(m)) {
+        const at = `${n}\u0000${k}`, sh = nodeSheet(n), s = doc.sheets.find((x) => x.id === sh), reg = this.reg(n, k), had = this.wanted.get(at)
+        const g = this.gave.get(n) ?? (n[0] === 'r' ? this.gave.get(colNode(sh, keyCol(k))) : undefined), mine = !!g && [n, n[0] === 'r' ? colNode(sh, keyCol(k)) : n].some((x) => { const b = this.births[x]; return !!b && cmpReg(b, g.r) === 0 })
+        // (a row that is put in says nothing of a column that it does not name)
+        const since = [n[0] === 'r' && isVKey(k) && !this.rowNames(n, keyCol(k)) ? undefined : this.births[n], this.births[shNode(sh)], n[0] === 'r' ? this.births[colNode(sh, keyCol(k))] : undefined].some((b) => !!b && regNewer(b, r))
+        // (written since, put in anew by somebody who had it, or given back)
+        if ((reg && !regNewer(r, reg) && !(mine && !regNewer(reg, [g!.l, this.actor]))) || (since && !mine)) { if (since && (!reg || regNewer(r, reg)) && !(this.births[n] && cmpReg(this.births[n], r) === 0)) this.setReg(n, k, clone(r)); delete m[k]; this.wanted.delete(at); continue }
+        if (!s) continue
+        const here = isCmNode(n) ? this.stash[n]?.[CM_GONE]?.v !== true
+          : n[0] === 'r' ? s.kind === 'table' && rleHas(s.rids, Number(nodeTail(n))) && s.columns.some((c) => c.id === keyCol(k))
+            : n[0] === 'c' ? s.kind === 'table' && s.columns.some((c) => colNode(sh, c.id) === n)
+              : isCvKey(k) ? s.kind === 'canvas' && this.where(sh, k, cx) !== null : true
+        // (what the file, or the version, had there without a stamp of its own is there again)
+        if (here && isCvKey(k) && n[0] === 's' && !reg && cmpReg(this.auth(n, k), r) === 0 && this.shownAt(s as CanvasSheet, k, cx)) { delete m[k]; this.wanted.delete(at); continue }
+        if (here) this.wanted.set(at, { n, k, r, mine: had?.mine || mine || this.undone })
+      }
+      if (!Object.keys(m).length) delete this.gaps[n]
+    }
+  }
+  private shownAt(s: CanvasSheet, k: string, cx: Codec): boolean {
+    const at = this.where(s.id, k, cx)
+    if (at === null) return false
+    if (k[0] === 'w' || k[0] === 'h') return (k[0] === 'w' ? s.cols : s.rows)?.[at] !== undefined
+    const v = halfOf(k, s.cells[at])
+    return v !== null && v !== undefined
+  }
+  /** an undo of this window is being made */
+  private undone = false
+  /** Of what somebody asks for, what this copy has. */
+  give(list: unknown): Array<[string, string, Reg, unknown]> {
+    if (!Array.isArray(list)) return []
+    const out: Array<[string, string, Reg, unknown]> = []
+    let live: Theirs | null = null
+    for (const e of list.slice(0, 20_000)) {
+      if (!Array.isArray(e) || typeof e[0] !== 'string' || typeof e[1] !== 'string' || !Array.isArray(e[2]) || e.some((x) => typeof x === 'string' && isUnsafeKey(x))) continue
+      const [n, k, r] = e as [string, string, Reg], own = this.own.get(`${n} ${k}`)
+      const same = (x: { v?: unknown; r: Reg } | undefined): boolean => !!x && x !== own && x.v !== undefined && cmpReg(x.r, r) === 0
+      const kept = Object.hasOwn(this.stash, n) && Object.hasOwn(this.stash[n], k) ? this.stash[n][k] : undefined, was = this.past.get(`${n} ${k}`)
+      // (what is there now is another insert's)
+      const anew = n[0] !== 's' && [n, shNode(nodeSheet(n)), n[0] === 'r' ? colNode(nodeSheet(n), keyCol(k)) : n].some((x) => !!this.births[x] && regNewer(this.births[x], r))
+      const v = same(kept) ? kept!.v : same(was) ? was!.v : !anew && Object.hasOwn(this.regs, n) && this.regs[n][k] && cmpReg(this.regs[n][k], r) === 0 && !kept || (!kept && n[0] === 's' && isCvKey(k) && cmpReg(this.auth(n, k), r) === 0)
+        ? isVKey(k) ? (() => { const t = tableOf(this.doc, nodeSheet(n)), i = t ? rleIndex(t.rids, Number(nodeTail(n))) : -1; return t && i >= 0 && t.data[keyCol(k)] ? readCell(t.data[keyCol(k)], i) : undefined })()
+          : isCmNode(n) ? remotePart(this.doc, this.stash, n, k, r).v : n[0] === 'c' ? this.kept(n, k, (localNode(this.doc, n) as Record<string, unknown> | undefined)?.[k])
+            : (live ??= new Theirs(this.doc, this.toJSON(true))).value(n, k) : undefined
+      if (v !== undefined && v !== null) out.push([n, k, [r[0], r[1]], clone(v)])
+    }
+    return out
+  }
+  /** What somebody gave of what this copy asked for. True when something came of it; `returned` has more. */
+  receive(doc: DashDoc, list: unknown): ApplyResult {
+    const res: ApplyResult = { changed: false, structure: false }
+    if (!Array.isArray(list)) return res
+    const ops: Op[] = [], cells: Array<[string, string, unknown, Reg]> = []
+    for (const e of list.slice(0, 20_000)) {
+      if (!Array.isArray(e) || typeof e[0] !== 'string' || typeof e[1] !== 'string' || !Array.isArray(e[2])) continue
+      const [n, k, r, v] = e as [string, string, Reg, unknown], at = `${n}\u0000${k}`, w = this.wanted.get(at)
+      if (!w || cmpReg(w.r, r) !== 0) continue
+      const op = opOf(n, k, v, w.r)
+      if (!op || isUnsafeOp(op) || !validOp(op)) continue
+      this.wanted.delete(at)
+      delete this.gaps[n]?.[k]
+      const g = this.gave.get(n) ?? (n[0] === 'r' ? this.gave.get(colNode(nodeSheet(n), keyCol(k))) : undefined)
+      if (g && !isCmNode(n)) this.late.push({ op, g }); else if (n[0] === 's' && isCvKey(k)) cells.push([n, k, v, w.r]); else ops.push(op)
+    }
+    if (ops.length || cells.length) this.whole(doc, () => {
+      for (const o of ops) this.applyEffect(doc, o, res)
+      const placing = new Map<string, Placing>()
+      for (const [n, k, v, r] of cells) { const sh = nodeSheet(n), b = placing.get(sh) ?? this.placing(doc, sh); placing.set(sh, b); if (b.sheet) this.place(b, k, v, r, 'lost') }
+      for (const b of placing.values()) this.write(doc, b, res)
+      this.finish(doc)
+    })
+    return res
+  }
+  private finish(doc: DashDoc): void {
+    this.reconcileParked(doc)
+    this.rematerialize(doc)
+    this.hideNow(doc)
+    this.writeLines(doc)
+    this.snapRids(doc)
+  }
+  /** Nobody has it: what an undo of this window could not bring back, as cells, by sheet. It is asked for again when somebody comes. */
+  unmet(): Array<{ sheet: string; cells: string[] }> {
+    const by = new Map<string, Set<string>>(), cx = this.cx()
+    for (const w of this.wanted.values()) {
+      if (!w.mine) continue
+      w.mine = false
+      const id = nodeSheet(w.n), s = this.doc.sheets.find((x) => x.id === id)
+      if (!s) continue
+      const col = (c: string): string => (s.kind === 'table' ? s.columns.find((x) => x.id === c)?.name : undefined) ?? c
+      const at = isCmNode(w.n) ? '' : w.n[0] === 'r' && s.kind === 'table' ? `${col(keyCol(w.k))} ${rleIndex(s.rids, Number(nodeTail(w.n))) + 1}` : w.n[0] === 'c' ? col(nodeTail(w.n)) : isCvKey(w.k) ? this.where(id, w.k, cx) ?? '' : ''
+      ;(by.get(s.name) ?? by.set(s.name, new Set()).get(s.name)!).add(at)
+    }
+    return [...by].map(([sheet, l]) => ({ sheet, cells: [...l].filter(Boolean) }))
   }
   private whole_(formulas = true): SyncStateJSON {
     const cx = this.cx()
@@ -1101,6 +1234,7 @@ export class DashSync {
       rnamed: this.rnamed,
       base: this.base,
       stash: this.stash,
+      ...(Object.keys(this.gaps).length ? { gaps: this.gaps } : {}),
       ...(Object.keys(this.born).length ? { born: this.born } : {}),
       ...(Object.keys(this.attic).length ? { attic: this.attic } : {}),
       ...(Object.keys(this.backs).length ? { backs: this.backs } : {}),
@@ -1130,6 +1264,8 @@ export class DashSync {
     s.rnamed = j.rnamed ?? {}
     s.base = j.base ?? {}
     s.stash = j.stash ?? {}
+    s.gaps = clone(j.gaps ?? {})
+    s.gapsDue = !!j.gaps
     s.born = j.born ?? {}
     s.attic = j.attic ?? {}
     s.backs = j.backs ?? {}
@@ -1333,6 +1469,7 @@ export class DashSync {
       this.gives.clear()
       if (this.giving) for (const g of this.gave.values()) if (g.hv === this.giving.hv) g.l = this.lamport
       this.giving = null
+      this.undone ||= this.undoing
       this.undoing = false
     }
     return ops
@@ -2243,6 +2380,7 @@ export class DashSync {
     this.hideNow(doc)
     this.writeLines(doc)
     this.snapRids(doc)
+    this.checkGaps(doc)
     return res
   }
 
@@ -2325,9 +2463,19 @@ export class DashSync {
       }
     } else this.takeEffect(doc, op, res)
   }
+  private passes(n: string, col?: string): void {
+    for (const [k, e] of Object.entries(this.stash[n] ?? {})) if (e.v !== undefined && e.v !== null && e.r[0] > 0 && (col === undefined || keyCol(k) === col) && this.own.get(`${n} ${k}`) !== e) this.past.set(`${n} ${k}`, { v: e.v, r: e.r })
+    for (const o of this.pending[n] ?? []) for (const [m, k, v] of cellsOf(o)) if (v !== null && v !== undefined && o.s > 0) this.past.set(`${m} ${k}`, { v, r: [o.l, o.a] })
+  }
   /** what is to be done when the names of the sheets are settled */
   private later: Array<() => void> | null = null
   private takeEffect(doc: DashDoc, op: Op, res: ApplyResult): void {
+    if (op.op === 'rins' || op.op === 'ins' || op.op === 'und' || op.op === 'lst') {
+      this.gapsDue = true
+      // (whoever puts it back may not have heard all of it)
+      if (op.op === 'rins') for (const rid of op.rids) this.passes(rowNode(op.sh, rid))
+      else if (op.op === 'ins' && op.n[0] === 'c') { const c = nodeTail(op.n); this.passes(op.n); for (const n of Object.keys(this.stash)) if (n[0] === 'r' && nodeSheet(n) === nodeSheet(op.n)) this.passes(n, c) }
+    }
     switch (op.op) {
       case 'lin': this.applyLin(doc, op, res); break
       case 'lst': this.applyLst(doc, op, res); break
@@ -2459,6 +2607,9 @@ export class DashSync {
     this.hideNow(doc)
     this.writeLines(doc)
     this.snapRids(doc)
+    this.gapsDue ||= this.undone
+    this.checkGaps(doc)
+    this.undone = false
     return res
   }
 
@@ -2839,7 +2990,7 @@ export class DashSync {
     const n = shNode(p.sheet), out: Record<string, unknown> = {}
     if (this.births[n] || this.partial) return out
     const cx = this.cx(), here = (k: string): boolean => (k[0] === 'w' || k[0] === 'h' ? was.sizeAt(p.sheet, k[0] + cvAddr(k)) : was.addr(p.sheet, cvAddr(k))) !== null
-    const take = (key: string, v: () => unknown): void => { if (!this.reg(n, key) && !this.parked(n, key) && !here(key)) out[key] = halfOf(key, v()) }
+    const take = (key: string, v: () => unknown): void => { if (!this.gaps[n]?.[key] && !this.reg(n, key) && !this.parked(n, key) && !here(key)) out[key] = halfOf(key, v()) }
     for (const [k, c] of Object.entries(p.restore ?? {})) {
       const id = cx.key(p.sheet, k)
       for (const pres of [false, true]) if (hasHalf(c, pres)) take(pres ? cvPKey(id) : cvKey(id), () => this.told(cx, n, cvKey(id), c, p.sheet))
@@ -3973,6 +4124,12 @@ export class DashSync {
       res.changed = true
       if (id[0] === 's') res.structure = true
     }
+    for (const [n, m] of Object.entries(rstate.gaps ?? {})) for (const [k, r] of Object.entries(m)) {
+      const had = this.reg(n, k), g = this.gaps[n]?.[k]
+      if ((had && !regNewer(r, had)) || (g && !regNewer(r, g))) continue
+      ;(this.gaps[n] ??= {})[k] = clone(r)
+    }
+    this.gapsDue = true
     // (what they know of a sheet that they left out, we may not have heard: when it is shown again somebody is asked)
     if (news) for (const l of [rstate.less, rstate.thin]) if (Array.isArray(l)) for (const id of l) this.suspect(id)
     for (const [id, r] of Object.entries(rstate.backs ?? {})) if (!this.backs[id] || regNewer(r, this.backs[id])) { this.backs[id] = clone(r); res.changed = res.structure = true }
@@ -4153,6 +4310,7 @@ export class DashSync {
     this.unparkAll(doc, res)
     this.writeLines(doc)
     this.snapRids(doc)
+    this.checkGaps(doc)
     return res
   }
 
@@ -4742,6 +4900,22 @@ export class DashSync {
       if (was.base[id]) this.base[id] ??= was.base[id]
       if (was.born[id]) this.born[id] ??= was.born[id]
     }
+    // …and what was written in lines that are deleted, on sheets that are there
+    const res: ApplyResult = { changed: false, structure: false }
+    this.whole(doc, () => {
+      const placing = new Map<string, Placing>()
+      for (const [n, st] of Object.entries(was.stash)) for (const [k, e] of Object.entries(st)) {
+        const g = this.gaps[n]?.[k], r = this.reg(n, k), sh = nodeSheet(n)
+        if (e.v === undefined || e.v === null || this.stash[n]?.[k] || was.own.get(`${n} ${k}`) === e || (r && !regNewer(e.r, r)) || (!g && e.r[0] > 0) || !doc.sheets.some((x) => x.id === sh)) continue
+        if (n[0] === 's' && isCvKey(k)) { const b = placing.get(sh) ?? this.placing(doc, sh); placing.set(sh, b); if (b.sheet) this.place(b, k, e.v, e.r, 'lost') } else if (e.r[0] > 0) { const o = opOf(n, k, e.v, e.r); if (o) this.applyEffect(doc, o, res) }
+        if (g && !regNewer(g, e.r)) delete this.gaps[n][k]
+      }
+      for (const b of placing.values()) this.write(doc, b, res)
+      this.finish(doc)
+    })
+    for (const [at, v] of was.past) this.past.set(at, v)
+    for (const [at, w] of was.wanted) if (w.mine && this.gaps[w.n]?.[w.k]) this.wanted.set(at, w)
+    this.gapsDue = true
     // What this window keeps back (`keepBack`) nobody else has, so it is in no state that comes from them.
     for (const [k, v] of was.own) {
       const i = k.indexOf(' '), n = i < 0 ? shNode(k) : k.slice(0, i)
@@ -4756,6 +4930,7 @@ export class DashSync {
     }
     this.stale = true
     this.whole(doc, () => this.writeLines(doc))
+    this.checkGaps(doc)
   }
   private stale = false
   /** …and puts down there what is known now */
@@ -5625,11 +5800,7 @@ export class DashSync {
         for (const [n, x] of this.gave) if (x === g) this.grew.set(n[0] === 's' ? nodeSheet(n) : n, g.l)
         out.push(mine)
       }
-      this.reconcileParked(doc)
-      this.rematerialize(doc)
-      this.hideNow(doc)
-      this.writeLines(doc)
-      this.snapRids(doc)
+      this.finish(doc)
       return out
     })
   }
@@ -5987,6 +6158,24 @@ export class DashSync {
 // helpers
 // ---------------------------------------------------------------------------
 
+/** The values that an edit writes, each with its register. */
+function cellsOf(o: Op): Array<[string, string, unknown]> {
+  if (o.op === 'cell') return o.rids.map((x, i) => [rowNode(o.sh, x), vKey(o.col), o.v[i]])
+  if (o.op === 'ovr') return o.keys.flatMap((k, i) => { const c = k.slice(0, k.indexOf(':')), n = rowNode(o.sh, Number(k.slice(c.length + 1))); return [...(o.m[i] & 1 ? [[n, oKey(c), halfOf('g', o.v[i])] as [string, string, unknown]] : []), ...(o.m[i] & 2 ? [[n, oPKey(c), halfOf('p', o.v[i])] as [string, string, unknown]] : [])] })
+  if (o.op === 'cvc') return o.keys.flatMap((k, i) => [...(o.m[i] & 1 ? [[shNode(o.sh), cvKey(k), halfOf('g', o.v[i])] as [string, string, unknown]] : []), ...(o.m[i] & 2 ? [[shNode(o.sh), cvPKey(k), halfOf('p', o.v[i])] as [string, string, unknown]] : [])])
+  if (o.op === 'cvz') return o.keys.map((k, i) => [shNode(o.sh), cvZKey(k[0] as 'w' | 'h', k.slice(1)), o.v[i]])
+  if (o.op === 'set' && o.n && o.n !== DOC_NODE && 'v' in o) return [[o.n, o.k, o.v]]
+  return []
+}
+/** …and the edit that writes one */
+function opOf(n: string, k: string, v: unknown, r: Reg): Op | null {
+  const sh = nodeSheet(n), o = { a: r[1], s: 1, l: r[0] }
+  if (isCmNode(n) || n[0] === 'c' || (n[0] === 's' && !isCvKey(k))) return { ...o, op: 'set', n, k, v } as Op
+  if (n[0] === 'r') { const rid = Number(nodeTail(n)); return (isVKey(k) ? { ...o, op: 'cell', sh, col: keyCol(k), rids: [rid], v: [v] } : { ...o, op: 'ovr', sh, keys: [`${keyCol(k)}:${rid}`], v: [v], m: [oHalf(k)] }) as Op }
+  if (n[0] !== 's') return null
+  return (k[0] === 'g' || k[0] === 'p' ? { ...o, op: 'cvc', sh, keys: [cvAddr(k)], v: [v], m: [k[0] === 'g' ? 1 : 2] } : { ...o, op: 'cvz', sh, keys: [k[0] + cvAddr(k)], v: [v] }) as Op
+}
+
 /** A state without these deleted sheets, and without what is known of them. Whoever undoes the
  *  delete has the sheet, and a copy that lacks it asks for it (session.ts `ask`). */
 export function withoutSheets<T extends SyncStateJSON>(s: T, ids: string[]): T {
@@ -5996,7 +6185,7 @@ export function withoutSheets<T extends SyncStateJSON>(s: T, ids: string[]): T {
   // (which rows and columns they have had is no content, and what comes later names them)
   const lines = { ...s.lines }
   for (const id of ids) { const l = (attic?.[id] as CanvasSheet | undefined)?.lines; if (l) lines[id] = l as LinesJSON[string] }
-  return { ...rest, less: [...new Set([...s.less ?? [], ...ids])], ...(Object.keys(lines).length ? { lines } : {}), ...(Object.keys(left).length ? { attic: left } : {}), regs: not(s.regs), births: not(s.births), rpos: not(s.rpos), rnamed: not(s.rnamed), stash: not(s.stash), base: not(s.base, same),
+  return { ...rest, less: [...new Set([...s.less ?? [], ...ids])], ...(Object.keys(lines).length ? { lines } : {}), ...(Object.keys(left).length ? { attic: left } : {}), regs: not(s.regs), births: not(s.births), rpos: not(s.rpos), rnamed: not(s.rnamed), stash: not(s.stash), ...(s.gaps ? { gaps: not(s.gaps) } : {}), base: not(s.base, same),
     tombs: Object.fromEntries(Object.entries(s.tombs).filter(([n]) => n[0] === 's' || !gone.has(nodeSheet(n)))),
     // (a column's id may be made from its name)
     pos: Object.fromEntries(Object.entries(s.pos).filter(([n]) => n[0] === 's' || !gone.has(nodeSheet(n)))),

@@ -814,6 +814,7 @@ export const zhHant: Catalog = {
   "Delete \"{name}\" and its {n} rows?": "要刪除「{name}」及其中的 {n} 列嗎？",
   "This workbook is shared: people who already have it may still have this sheet.": "此活頁簿已共用：已經擁有它的人可能仍保留此工作表。",
   "Some of what was written on “{name}” before it was deleted could not be brought back.": "「{name}」被刪除前寫入的部分內容無法復原。",
+  "“{sheet}”: what somebody else had just written in {cells} could not be brought back. Nobody who has it is here.": "「{sheet}」：其他人剛剛在 {cells} 中寫入的內容無法復原。擁有該內容的人不在此處。",
   "Delete \"{name}\"?": "刪除「{name}」？",
   "Delete column": "刪除欄",
   "Delete row": "刪除列",

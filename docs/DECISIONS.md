@@ -24418,5 +24418,6 @@ Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-
 - **What was on a deleted sheet is in no file, no invite and no snapshot,** and the room is given a new snapshot at once. The owner's decision. The id, and the
   ids of its rows and columns, stay. The windows that had it open keep it for the undo; whoever lacks it when it is shown again asks for it.
 - **Deleting a sheet of a shared workbook says so:** "This workbook is shared: people who already have it may still have this sheet."
-- **Deleted rows and columns are still in a shared workbook's file and in an invite.** Leaving them out needs the engine to know of each value
-  whether it is missing or was cleared, everywhere it reads one. Not done with this.
+- **Deleted rows, columns and comments the same way:** a state says that there was something and since which edit, never what. Who brings a line back
+  asks for exactly that, and is told which cells nobody had. Accepted: text typed at the moment of the delete can be lost when its author has closed and the room has made
+  a snapshot. No extra snapshot when rows are deleted; the room's edits and one's own unsent edits hold such text for a while (`docs/dash-collab.md` §6.5).

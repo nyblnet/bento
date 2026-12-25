@@ -112,6 +112,7 @@ export function readState(j: unknown): SavedSync | null {
     && each(s.rpos, (k) => typeof k === 'string')
     && each(s.rnamed, (l) => Array.isArray(l) && l.every((c) => typeof c === 'string'))
     && each(s.base, rle)
+    && each(s.gaps, (n) => each(n, reg))
     && each(s.stash, (n) => each(n, (e) => obj(e) && reg(e.r)))
     && each(s.born, (b) => obj(b) && reg(b.r) && rle(b.rids) && Array.isArray(b.cols) && b.cols.every((c) => typeof c === 'string'))
     && each(s.pending, (p) => p !== undefined && ops(p))

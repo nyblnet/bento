@@ -36,7 +36,9 @@ export class Person {
   reopen(name: string): Person { return new Person(name, copy(this.store.doc), copy(this.sync.toJSON())) }
 }
 /** Who shows a sheet again that they have not got, or not all of, asks, and everybody who has it sends it (session.ts `ask`). */
-export const asked = (ps: Any[]): void => { for (let i = 0; i < 3; i++) for (const p of ps) { const l: string[] = p.sync.lacking; if (l.length) for (const q of ps) if (q !== p && q.store.doc.sheets.some((s: Any) => l.includes(s.id))) p.sync.mergeSnapshot(p.store.doc, copy(q.store.doc), copy(q.sync.toJSON())) } }
+export const asked = (ps: Any[]): void => { for (let i = 0; i < 3; i++) for (const p of ps) { const l: string[] = p.sync.lacking; if (l.length) for (const q of ps) if (q !== p && q.store.doc.sheets.some((s: Any) => l.includes(s.id))) p.sync.mergeSnapshot(p.store.doc, copy(q.store.doc), copy(q.sync.toJSON())) } ; wanted(ps) }
+/** …and who has lines back in which something was written that they have not got asks for that (session.ts `want`). */
+const wanted = (ps: Any[]): boolean => { let any = false; for (const p of ps) for (const q of ps) if (q !== p && p.sync.wants.length) { const l = q.sync.give(copy(p.sync.wants)); if (!l.length) continue; any = true; p.sync.receive(p.store.doc, copy(l)); p.out.push(...copy(p.sync.returned(p.store.doc))) } return any }
 const { recalcWorkbook, workbookSources } = await import('../../dash/src/cellformula.ts') as Any
 const { recalc } = await import('../../dash/src/formula.ts') as Any
 const { columnInTable, tableWord } = await import('../../dash/src/colnames.ts') as Any
