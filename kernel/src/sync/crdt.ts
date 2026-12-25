@@ -414,10 +414,11 @@ const isStamp = (r: unknown): r is Reg => Array.isArray(r) && isClock(r[0]) && i
 /** A delete of something nobody has: it stands in for an edit whose number is needed and
  *  whose content is not. Every version takes it. */
 export const STAND_IN = `undelivered${'\u001f'}undelivered`
-/** no honest state has nearly as many waiting edits */
-const WAIT_MAX = 50_000
-/** characters of them that a state holds */
-const WAIT_SIZE = 400_000
+/** Characters of waiting edits that a copy sends again when it stores: about one frame. */
+const WAIT_SIZE = 1_000_000
+/** An edit still without its place when the room's clock has moved this far is not sent
+ *  again: about as many batches of typing, weeks of a team's work, and nobody had what it waits for. */
+const WAIT_AGE = 500_000
 const CLOCK_FREE = 2 ** 52, CLOCK_REACH = 2 ** 24, CLOCK_STEP = 2 ** 20
 const strs = (x: unknown): boolean => x == null || (Array.isArray(x) && x.every(isStr))
 /** Can `id` go into an element key? A missing or numeric one can: a file may hold those. */
@@ -640,13 +641,16 @@ export interface SyncStateJSON {
   /** live nodes whose winning parent is dead/absent (invisible but kept) */
   limbo: Record<string, SlideElement>
   /**
-   * Edits this copy has and cannot place yet: they wait for a box, a text or an edit in
-   * between that has not come. `vv` counts most of them as seen, so nobody sends them again,
-   * and the relay deletes them once a snapshot covers them: the state has to hold them.
-   * Only there when there are any. Versions before 2026-12 ignore it, and lose them as ever.
+   * Of the numbers that `vv` covers, those whose edit is NOT in this state: it waited for a
+   * box or a text that had not come. Numbers only, never what the edit said. A copy that has
+   * such an edit sends it again, and it is taken then. Only there when there are any; versions
+   * before 2026-12 ignore it, and go by `vv` alone, as ever.
    */
-  wait?: Op[]
+  lack?: Lack
 }
+
+/** edit numbers by actor */
+export type Lack = Record<string, number[]>
 
 export interface ApplyResult {
   /** anything changed at all */
@@ -682,6 +686,8 @@ export class SyncEngine {
   // intake guards (applyOne / applyEffect).
   /** ops targeting nodes we haven't seen yet, keyed by node id */
   private pending: Record<string, Op[]> = Object.create(null)
+  /** numbers `vv` covers whose edit never reached this copy (a snapshot said so) */
+  private lacks: Record<string, Set<number>> = Object.create(null)
   /** out-of-order ops per actor awaiting their gap to fill */
   private gap: Record<string, Op[]> = Object.create(null)
 
@@ -807,7 +813,7 @@ export class SyncEngine {
         'SyncStateJSON.txt note and docs/DECISIONS.md 2026-09-17. No shipping stamp path may use ' +
         'it; a rig that intends the lean shape passes { text: false, unsafeOmitTextHistory: true }.',
       )
-    const { txt, stash } = withoutDeleted(this), wait = this.waiting()
+    const { txt, stash } = withoutDeleted(this), lack = this.lack(true)
     return {
       v: SYNC_V,
       lamport: this.lamport,
@@ -821,75 +827,49 @@ export class SyncEngine {
       ...(opts.text === false ? {} : { txt }),
       stash,
       limbo: this.limbo,
-      ...(wait.length ? { wait } : {}),
+      ...(lack ? { lack } : {}),
     }
+  }
+
+  /** What `vv` covers and this copy does not have; `waiting`: nor its state, as the edit
+   *  is here and still waits. */
+  lack(waiting = false): Lack | undefined {
+    const out: Lack = {}
+    for (const [a, ns] of Object.entries(this.lacks)) if (ns.size) out[a] = [...ns]
+    if (waiting) for (const ops of Object.values(this.pending)) for (const o of ops) if (this.matters(o)) (out[o.a] ??= []).push(o.s)
+    const as = Object.keys(out).sort()
+    return as.length ? Object.fromEntries(as.map((a) => [a, [...new Set(out[a])].sort((x, y) => x - y)])) : undefined
+  }
+
+  /** Can this waiting edit still have an effect? Not when its node was deleted since, or
+   *  something newer is in its place. */
+  private matters(o: Op): boolean {
+    if (!this.goodOp(o)) return true // junk after a gap: whoever takes it only counts it
+    const node = o.op === 'set' ? o.el ?? o.sl ?? DOC_NODE : o.op === 'txt' ? o.el : o.id
+    const beaten = (r: Reg | undefined) => !!r && !newer(o.l, o.a, r)
+    const born = this.births[node], tomb = this.tombs[node]
+    if (o.op === 'txt') {
+      const set = this.regs[`${node} ${this.S.text}`]
+      return !(this.dead(node) && cmpReg(tomb, o.sd) > 0) && !(born && o.sd[0] < born[0]) && !(set && setBeatsSeed(set, o.sd))
+    }
+    // deleted: what is newer than the delete stays. Who made it had not heard of that
+    if (this.dead(node) && beaten(tomb)) return false
+    if (o.op === 'set') return !beaten(this.regs[`${node} ${o.k}`]) && !beaten(born)
+    return o.op !== 'ord' || !beaten(this.pos[node]?.r)
   }
 
   /**
-   * The edits that wait here, for the state. By the rule of withoutDeleted, no content that
-   * is gone: nothing for a deleted node that is older than the delete, no value that a newer one replaced, and no letter
-   * that another of them deletes. (Letters of the text an edit started from stay in it:
-   * later ones are counted from them.)
+   * The edits that wait here, to be sent again: the room is about to drop them, as a
+   * snapshot covers their numbers and does not hold them. Not without end (WAIT_SIZE,
+   * WAIT_AGE); what is left out, the snapshot's `lack` still names.
    */
-  private waiting(): Op[] {
+  waiting(): Op[] {
     const all = new Map<string, Op>()
-    for (const ops of Object.values(this.pending)) for (const o of ops) all.set(`${o.a} ${o.s}`, o)
-    const seen = new Set(all.keys())
-    for (const ops of Object.values(this.gap)) for (const o of ops) all.set(`${o.a} ${o.s}`, o)
-    if (!all.size) return []
-    const slot = (o: SetOp | OrdOp) => (o.op === 'set' ? `${o.el ?? o.sl ?? DOC_NODE} ${o.k}` : `${o.id}  order`)
-    const top = new Map<string, Reg>(), deleted = new Set<string>()
-    for (const o of [...all.values()]) {
-      if (!this.goodWait(o)) { all.delete(`${o.a} ${o.s}`); continue } // junk that came after a gap, unlooked at
-      if (o.op === 'set' || o.op === 'ord') { const k = slot(o), r = top.get(k); if (!r || newer(o.l, o.a, r)) top.set(k, [o.l, o.a]) }
-      if (o.op === 'txt') for (const id of o.del ?? []) deleted.add(id)
-    }
-    const out: Op[] = []
-    for (const [at, o] of all) {
-      const node = o.op === 'set' ? o.el ?? o.sl ?? DOC_NODE : o.op === 'txt' ? o.el : o.id
-      const beaten = (r: Reg | undefined) => !!r && regNewer(r, [o.l, o.a]), born = this.births[node]
-      // deleted: what is newer than the delete stays, as in withoutDeleted. Who made it had not
-      // heard of that, and a delete taken back needs it.
-      const ended = (id: string) => this.dead(id) && (o.op === 'txt' ? cmpReg(this.tombs[id], o.sd) > 0 : beaten(this.tombs[id]))
-      const gone = ended(node) || (node.includes(SEP) && ended(keySlide(node))) ||
-        // made for a node that was deleted and put in again since, or for a text that was replaced
-        (o.op === 'txt' ? (!!born && o.sd[0] < born[0]) || (!!this.regs[`${node} ${this.S.text}`] && setBeatsSeed(this.regs[`${node} ${this.S.text}`], o.sd))
-          : o.op === 'set' ? beaten(top.get(slot(o))) || beaten(this.regs[slot(o)]) || beaten(born)
-            : o.op === 'ord' && (beaten(top.get(slot(o))) || beaten(this.pos[node]?.r)))
-      if (gone) {
-        // seen: it is not needed. In a gap: its number is, or those after it wait for good
-        if (!seen.has(at)) out.push({ a: o.a, s: o.s, l: o.l, op: 'del', kind: 'element', id: STAND_IN })
-        continue
-      }
-      if (o.op !== 'txt' || !deleted.size || !o.ins) { out.push(o); continue }
-      out.push({ ...o, ins: o.ins.map((g) => ({ ...g, toks: g.toks.map((t, i) => (deleted.has(`${o.l}.${o.a}.${i}`) ? '' : t)) })) })
-    }
-    out.sort((x, y) => (x.a < y.a ? -1 : x.a > y.a ? 1 : x.s - y.s))
-    // Not without end: a state too large for the relay would keep everything else from it, too.
+    for (const m of [this.pending, this.gap]) for (const ops of Object.values(m)) for (const o of ops)
+      if (!protoOp(o) && !(this.lamport - o.l > WAIT_AGE) && this.matters(o)) all.set(`${o.a} ${o.s}`, o)
     let size = 0
-    return out.filter((o) => {
-      const n = JSON.stringify(o).length
-      if (size + n > WAIT_SIZE) return false
-      size += n
-      return true
-    })
-  }
-
-  /** Is this one of a state's waiting edits, or junk? The same checks as from the wire. */
-  private goodWait(op: Op): boolean {
-    return isOp(op) && op.a !== this.actor && !protoName(op.a) && !protoOp(op) && isClock(op.l) && this.goodOp(op)
-  }
-
-  /** Take over another state's waiting edits. Each has its effect at most once: what is
-   *  here already, or was beaten, changes nothing. */
-  private takeWaiting(doc: BentoDoc, ops: unknown, res: ApplyResult) {
-    if (!Array.isArray(ops) || !ops.length) return
-    const here = new Set(Object.values(this.pending).flatMap((ps) => ps.map((o) => `${o.a} ${o.s}`)))
-    for (const op of ops.slice(0, WAIT_MAX) as Op[]) {
-      if (!this.goodWait(op)) continue
-      if (op.s > (this.vv[op.a] ?? 0)) this.applyOne(doc, op, res)
-      else if (!here.has(`${op.a} ${op.s}`)) this.applyEffect(doc, op, res)
-    }
+    return [...all.values()].sort((x, y) => (x.a < y.a ? -1 : x.a > y.a ? 1 : x.s - y.s))
+      .filter((o, i) => (size += JSON.stringify(o).length) <= WAIT_SIZE || !i)
   }
 
   static fromJSON<T extends SyncEngine>(this: new (actor: string) => T, actor: string, j: SyncStateJSON): T {
@@ -913,11 +893,7 @@ export class SyncEngine {
     s.txt = j.txt ?? {}
     s.stash = j.stash ?? {}
     s.limbo = j.limbo ?? {}
-    if (Array.isArray(j.wait)) for (const op of j.wait.slice(0, WAIT_MAX)) {
-      if (!s.goodWait(op)) continue
-      if (op.s > (s.vv[op.a] ?? 0)) (s.gap[op.a] ??= []).push(op)
-      else (s.pending['el' in op && op.el ? op.el : 'id' in op ? op.id : ('sl' in op && op.sl) || DOC_NODE] ??= []).push(op)
-    }
+    for (const [a, ns] of Object.entries(goodLack(j.lack))) s.lacks[a] = new Set(ns.filter((n) => a !== actor && n <= (s.vv[a] ?? 0)))
     return s
   }
 
@@ -1531,7 +1507,11 @@ export class SyncEngine {
     // peer, so it is dropped before it can touch either table.
     if (protoName(op.a)) return
     const seen = this.vv[op.a] ?? 0
-    if (op.s <= seen) return // duplicate
+    if (op.s <= seen) {
+      // a duplicate, unless it is one that a snapshot counted without having it
+      if (this.lacks[op.a]?.delete(op.s)) this.applyEffect(doc, op, res)
+      return
+    }
     if (op.s > seen + 1) {
       // gap — buffer until the missing ops arrive (catch-up fills them)
       const g = (this.gap[op.a] ??= [])
@@ -2138,7 +2118,7 @@ export class SyncEngine {
     if (!Array.isArray(all)) return res
     const own = all.map((s) => (isObj(s) && this.S.children ? { ...s, [this.S.children]: 0 } : s))
     const kids = all.map((s) => isObj(s) && C(this.S, s as Slide))
-    if (hasProtoKey({ ...rstate, stash: 0, limbo: 0, txt: 0, wait: 0 }) || hasProtoKey({ ...rdoc, [this.S.parents]: 0 }, -1) ||
+    if (hasProtoKey({ ...rstate, stash: 0, limbo: 0, txt: 0 }) || hasProtoKey({ ...rdoc, [this.S.parents]: 0 }, -1) ||
       hasProtoKey([rstate.limbo, rstate.txt, own], -2) || hasProtoKey([rstate.stash, kids], -3)) return res
     const good = this.goodSnapshot(rdoc, rstate)
     if (!good) return res // before vv moves, so nothing counts as seen
@@ -2150,8 +2130,20 @@ export class SyncEngine {
     for (const r of [...[rstate.births, rstate.tombs, rstate.regs].flatMap((m) => Object.values(m)),
       ...Object.values(rstate.pos).map((e) => e.r), ...Object.values(rstate.txt ?? {}).map((t) => t.sd)])
       if (r[0] <= CLOCK_FREE) this.witness(r[0])
+    // a number counts as here when either side has its edit
+    const rlack = goodLack(rstate.lack), late: Op[] = []
+    for (const [a, ns] of Object.entries(this.lacks)) {
+      const theirs = new Set(rlack[a])
+      for (const n of ns) if (n <= (rstate.vv?.[a] ?? 0) && !theirs.has(n)) { ns.delete(n); res.changed = true }
+    }
     for (const [a, s] of Object.entries(rstate.vv ?? {})) {
       if ((this.vv[a] ?? 0) < s) {
+        const news = a === this.actor || protoName(a) ? [] : (rlack[a] ?? []).filter((n) => n > (this.vv[a] ?? 0) && n <= s)
+        if (news.length) {
+          const set = (this.lacks[a] ??= new Set())
+          for (const n of news) set.add(n)
+          late.push(...(this.gap[a] ?? []).filter((o) => set.has(o.s))) // waited here for a number before it
+        }
         this.vv[a] = s
         if (a === this.actor) this.seq = s
         this.gap[a] = (this.gap[a] ?? []).filter((o) => o.s > s)
@@ -2350,7 +2342,7 @@ export class SyncEngine {
     }
     // text that reached this copy before its node did, and that the other has not seen
     for (const el of Object.keys(this.txt)) if (!rstate.txt?.[el] && !this.dead(el) && this.showText(doc, el)) res.changed = true
-    this.takeWaiting(doc, rstate.wait, res)
+    for (const op of late) this.applyOne(doc, op, res)
     for (const a of this.gappedActors) this.closeGap(doc, a, res)
     // edits that were waiting for something this brought: nobody sends them again, as they count as seen
     for (const id of Object.keys(this.pending)) if (!this.dead(id) && this.findNode(doc, id)) { this.drainPending(doc, id); res.changed = true }
@@ -2390,10 +2382,17 @@ export class SyncEngine {
   }
 
   /** ops from our log that this version vector is missing (peer catch-up) */
-  missingFor(log: Op[], vv: Record<string, number>): Op[] {
-    return log.filter((o) => o.s > (vv[o.a] ?? 0))
+  missingFor(log: Op[], vv: Record<string, number>, lack?: Lack): Op[] {
+    const no = lackSets(lack)
+    return log.filter((o) => o.s > (vv[o.a] ?? 0) || no[o.a]?.has(o.s))
   }
 }
+
+/** What a peer says it lacks: junk out. */
+export const goodLack = (l: unknown): Lack => pick(isObj(l) ? l as Lack : {}, (a, ns) => !protoName(a) && Array.isArray(ns) && ns.every((n) => Number.isSafeInteger(n) && n > 0))
+export const lackSets = (l: unknown): Record<string, Set<number> | undefined> =>
+  // no prototype: it is asked for any author in the log, and one can be called "constructor"
+  Object.assign(Object.create(null), Object.fromEntries(Object.entries(goodLack(l)).map(([a, ns]) => [a, new Set(ns)])))
 
 const cmpReg = (x: Reg, y: Reg): number => x[0] - y[0] || (x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0)
 

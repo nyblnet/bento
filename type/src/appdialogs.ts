@@ -174,10 +174,12 @@ type Line = [label: string, keys: string];
 export function shortcutGroups(): Array<[string, Line[]]> {
   return [
     [t('Text'), [
-      [t('Bold'), '⌘B'], [t('Italic'), '⌘I'], [t('Underline'), '⌘U'],
+      [t('Bold'), '⌘B'], [t('Italic'), '⌘I'], [t('Underline'), '⌘U'], [t('Strikethrough'), '⇧⌘X'],
       [t('Link'), '⌘K'],
     ]],
     [t('Paragraph'), [
+      [t('Body'), '⌥⌘0'], [t('Title'), '⌥⌘1'], [t('Heading'), '⌥⌘2'], [t('Subheading'), '⌥⌘3'],
+      [t('Numbered list'), '⇧⌘7'], [t('Bulleted list'), '⇧⌘8'],
       [t('Align left'), '⇧⌘L'], [t('Centre'), '⇧⌘E'], [t('Align right'), '⇧⌘R'], [t('Justify'), '⇧⌘J'],
       [t('Indent a list item'), 'Tab'], [t('Outdent a list item'), '⇧Tab'],
       [t('Page break before'), '⌘↵'],

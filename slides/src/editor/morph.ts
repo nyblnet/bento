@@ -10,7 +10,7 @@
 // Preview scrubber in the Animate tab. Nothing here writes the model.
 
 import { inLinearFlow, morphKey, type BentoDoc, type Slide, type SlideElement } from '../model'
-import { mixColor, shapePaintSteps } from '../present'
+import { mixColor, shapePaintSteps, shapePathSteps, textBoxSteps } from '../present'
 import { isFrame, morphClip } from '../layout'
 import { fieldContext, renderElement } from '../render'
 
@@ -60,16 +60,23 @@ export function morphPairs(doc: BentoDoc, slide: Slide): Set<string> {
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 
-/** The paint the show tweens on a pair — a shape's fill and stroke layers,
- *  gradients included (the show's own steppers), a text's colour — at `t`. */
+/** The paint and vector outlines the show tweens on a pair — a shape's fill,
+ *  stroke layers (gradients included) and path outline (the show's own
+ *  steppers), a text's colour — at `t`. */
 function previewColours(node: HTMLElement, from: SlideElement, el: SlideElement, t: number) {
   if (from.type === 'shape' && el.type === 'shape') {
     const svg = node.querySelector(':scope > svg')
-    if (svg) for (const step of shapePaintSteps(svg, from, el)) step(t)
+    if (svg) {
+      for (const step of shapePaintSteps(svg, from, el)) step(t)
+      for (const step of shapePathSteps(svg, from, el)) step(t)
+    }
   }
-  if (from.type === 'text' && el.type === 'text' && from.color !== el.color) {
-    const inner = node.querySelector<HTMLElement>('.bento-text-inner')
-    if (inner) inner.style.color = mixColor(from.color, el.color, t)
+  if (from.type === 'text' && el.type === 'text') {
+    if (from.color !== el.color) {
+      const inner = node.querySelector<HTMLElement>('.bento-text-inner')
+      if (inner) inner.style.color = mixColor(from.color, el.color, t)
+    }
+    for (const step of textBoxSteps(node, from, el)) step(t)
   }
 }
 

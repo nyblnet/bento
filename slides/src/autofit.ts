@@ -174,12 +174,12 @@ export function fitSizes(els: TextElement[], doc: BentoDoc, measure: MeasureBatc
 }
 
 /** Keys that do not change how tall the text sets: paint, place, identity. A
- *  denylist, so a future layout key (padding, a border) is an input by default. */
+ *  denylist, so a layout key (boxPadding, boxStrokeWidth) is an input by default. */
 const NOT_INPUTS = new Set([
   'id', 'x', 'y', 'rotation', 'opacity', 'color', 'colorGradient', 'textStroke', 'fx', 'morph', 'morphId',
   'shadow', 'blur', 'backdropFilter', 'blend', 'name', 'groupName', 'group', 'groupId', 'locked', 'hidden',
   'link', 'alt', 'themeRefs', 'component', 'autofit', 'fontSize', 'showOnHover', 'flipX', 'flipY',
-  'fillHidden', 'strokeHidden', 'shadowHidden', 'blurHidden', 'parentId', 'sizing', 'placeholder',
+  'boxFill', 'boxRadius', 'fillHidden', 'strokeHidden', 'shadowHidden', 'blurHidden', 'parentId', 'sizing', 'placeholder',
 ])
 
 function fnv(s: string): string {

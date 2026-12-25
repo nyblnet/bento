@@ -56,20 +56,21 @@ const unmodule = (f: string) => stripTypeScriptTypes(readFileSync(join(KSRC, f),
 const NET = `${unmodule('storage.ts')}\n${unmodule('net.ts')}\nreturn { netWebSocket, netFetch, hostRelay, allowHostRelay, sandboxed, setOffline }`
 const GLOBALS = ['globalThis', 'self', 'top', 'WebSocket', 'fetch', 'addEventListener']
 
-type Spec = { decl: string; realm: 'frame' | 'top'; join: boolean; late?: boolean; offline?: boolean; probes: Array<{ kind: string; url: string; how?: unknown }> }
-type Res = { relay: string | null; sandboxed: boolean; out: string[]; redirects?: string[] }
+type Spec = { decl: string; realm: 'frame' | 'top'; join: boolean; late?: boolean; offline?: boolean; stored?: boolean; probes: Array<{ kind: string; url: string; how?: unknown }> }
+type Res = { relay: string | null; sandboxed: boolean; out: string[]; redirects?: string[]; watching?: boolean[] }
 async function run(spec: Spec): Promise<Res> {
-  const sockets: string[] = [], fetches: string[] = [], redirects: string[] = []
+  const sockets: string[] = [], fetches: string[] = [], redirects: string[] = [], watching: boolean[] = []
+  let watched = 0
   const frame = spec.realm === 'frame'
   const G: Record<string, unknown> = {}
   Object.defineProperty(G, 'origin', { value: frame ? 'null' : 'https://x.example' })
   Object.defineProperty(G, 'localStorage', { get() {
     if (frame) { const e = new Error('denied'); e.name = 'SecurityError'; throw e }
-    return { getItem: () => null, setItem() {}, removeItem() {} }
+    return { getItem: (k: string) => (spec.stored && k === 'bento-offline' ? 'on' : null), setItem() {}, removeItem() {} }
   } })
   const WS = class { constructor(u: unknown) { sockets.push(String(u)) } addEventListener() {} close() {} }
   const F = async (u: unknown, init?: { redirect?: string }) => { fetches.push(String(u)); redirects.push(init?.redirect ?? 'follow'); return new Response('') }
-  const args = [G, G, frame ? {} : G, WS, F, undefined]
+  const args = [G, G, frame ? {} : G, WS, F, (ev: string) => { if (ev === 'storage') watched++ }]
   const install = () => { if (spec.decl !== 'none') new Function('globalThis', spec.decl)(G) }
   try {
     if (!spec.late) install()
@@ -84,8 +85,9 @@ async function run(spec: Spec): Promise<Res> {
         if (p.kind === 'ws') { m.netWebSocket(p.url, p.how); out.push(sockets.length > before ? 'open' : 'no socket') }
         else { await m.netFetch(p.url, {}, p.how); out.push(fetches.length > before ? 'sent' : 'not sent') }
       } catch (e) { out.push((e as Error).name) }
+      watching.push(watched === 1)
     }
-    return { relay: m.hostRelay(), sandboxed: m.sandboxed(), out, redirects }
+    return { relay: m.hostRelay(), sandboxed: m.sandboxed(), out, redirects, watching }
   } catch (e) {
     return { relay: `CRASH ${(e as Error).message}`, sandboxed: false, out: [] }
   }
@@ -120,6 +122,24 @@ console.log('\n=== [host] a host-declared relay: the relay socket and blob fetch
 {
   const r = await run({ decl: decl(`Object.freeze(Object.assign(Object.create(null), { v: 1, relay: ${JSON.stringify(RELAY)} }))`), realm: 'frame', join: true, probes: [S(SOCK, R)] })
   ok(r.relay === RELAY && r.out[0] === 'open', `[host] a null-prototype declaration is honoured too (${r.relay}; ${r.out})`)
+}
+
+console.log('\n=== [switch] the page hears another tab turn offline mode on, from its first request on')
+{
+  const X = 'https://example.com/x', W = 'wss://example.com/x', first: string[] = []
+  const each = async (name: string, spec: Omit<Spec, 'probes'>, ws: unknown, http: unknown, says: string[], hears: boolean) => {
+    for (const [p, say] of [[ws, says[0]], [http, says[1]]] as const) {
+      const r = await run({ ...spec, probes: [p, p] as Spec['probes'] })
+      if (r.out[0] !== say || r.watching?.[0] !== hears || r.watching?.[1] !== hears) first.push(`${name}: ${r.out[0]}, ${r.watching}`)
+    }
+  }
+  await each('a page', { decl: 'none', realm: 'top', join: false }, S(W), H(X), ['open', 'sent'], true)
+  await each('opened in offline mode', { decl: 'none', realm: 'top', join: false, stored: true }, S(W), H(X), ['OfflineError', 'OfflineError'], true)
+  await each('a host frame with a relay', { decl: GOOD, realm: 'frame', join: true }, S(SOCK, R), H(BLOB, R), ['open', 'sent'], true)
+  await each('an embedded view', { decl: 'none', realm: 'frame', join: false }, S(W), H(X), ['SandboxedError', 'SandboxedError'], false)
+  ok(!first.length, `[switch] a page, one opened in offline mode, a host frame: once, by the first request or socket; an embedded view that may make none: not (${first.join('; ') || 'all four'})`)
+  const r = await run({ decl: GOOD, realm: 'frame', join: true, probes: [H(X), S(SOCK, R)] })
+  ok(r.out[0] === 'SandboxedError' && r.out[1] === 'open' && !r.watching?.[0] && !!r.watching?.[1], `[switch] a host frame whose first request was refused: by the first that passes (${r.out}; ${r.watching})`)
 }
 
 console.log('\n=== [optin] the app must opt in')

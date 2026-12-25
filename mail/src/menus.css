@@ -131,6 +131,8 @@
   font-size: 12.5px;
 }
 .m-keyhint[hidden] { display: none; }
+/* over the message that says what was done, not under it */
+body:has(> .m-toast:not([hidden])) .m-keyhint { bottom: 96px; }
 .m-keyhint .m-kbd { height: 20px; min-width: 20px; }
 .m-keyhint-x {
   border: 0; background: transparent; color: var(--muted); cursor: pointer;

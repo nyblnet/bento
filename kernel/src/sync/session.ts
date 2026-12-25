@@ -26,6 +26,8 @@ import {
   STAND_IN,
   SYNC_V,
   isOp,
+  lackSets,
+  type Lack,
   BLOB_INLINE_MAX,
   tooLargeForFrame,
   DOC_NODE,
@@ -208,11 +210,12 @@ export interface Peer extends PresenceInfo {
 
 /** identity in presence (idproof.ts): top-level, never inside `p` */
 interface IdFrameFields { idk?: string; idh?: string; ik?: IdKeyProof; idp?: IdentityProof }
-interface HelloFrame extends IdFrameFields { t: 'hello'; a: string; vv: Record<string, number>; p: PresenceInfo; kp?: KeyProof }
+/** `lack`: the numbers within `vv` whose edit the sender does not have (older versions ignore it) */
+interface HelloFrame extends IdFrameFields { t: 'hello'; a: string; vv: Record<string, number>; lack?: Lack; p: PresenceInfo; kp?: KeyProof }
 interface OpsFrame { t: 'ops'; a: string; ops: Op[] }
 /** `stored`: the room keeps a snapshot of `vv` now, under this number. `pictures`: keys of
  *  pictures this copy names and lacks. (Older versions ignore both.) */
-interface NeedFrame { t: 'need'; a: string; vv: Record<string, number>; stored?: number; pictures?: string[] }
+interface NeedFrame { t: 'need'; a: string; vv: Record<string, number>; lack?: Lack; stored?: number; pictures?: string[] }
 interface PresFrame extends IdFrameFields { t: 'p'; a: string; p: PresenceInfo; kp?: KeyProof }
 /** ask `to` for the identity proof whose hash is `h` */
 interface IdqFrame { t: 'idq'; a: string; to: string; h: string }
@@ -556,6 +559,7 @@ export class SyncSession {
    * the number it is kept under: the highest is the one that is there).
    */
   private roomVV: Record<string, number> = {}
+  private roomLack: Lack | undefined
   private roomQ = -1
   /** the last one stored, as far as this copy knows, is ours */
   private roomIsOurs = false
@@ -565,7 +569,7 @@ export class SyncSession {
   private tooLargeAt = 0
   private storeTimer: ReturnType<typeof setTimeout> | null = null
   /** Other copies that lack something only a snapshot can bring them, by what they have. */
-  private owed = new Map<string, { vv: Record<string, number>; tab: boolean }>()
+  private owed = new Map<string, { vv: Record<string, number>; lack?: Lack; tab: boolean }>()
   private owedTimer: ReturnType<typeof setTimeout> | null = null
   private paidAt = 0
 
@@ -577,10 +581,18 @@ export class SyncSession {
    * made before this file was opened are not in the log: they are in the document and its
    * state, and a snapshot is how they travel.
    */
-  private lacks(vv: Record<string, number>): boolean {
-    const inLog: Record<string, number> = {}
-    for (const o of this.log) if (o.s > (vv[o.a] ?? 0) && o.s <= (this.state.vv[o.a] ?? 0)) inLog[o.a] = (inLog[o.a] ?? 0) + 1
-    return Object.entries(this.state.vv).some(([a, s]) => s - (vv[a] ?? 0) > (inLog[a] ?? 0))
+  private lacks(vv: Record<string, number>, lack?: Lack): boolean {
+    const mine = lackSets(this.state.lack()), theirs = lackSets(lack), inLog = new Map<string, Set<number>>()
+    const has = (a: string, s: number) => s <= (vv[a] ?? 0) && !theirs[a]?.has(s)
+    const have = (a: string, s: number) => s <= (this.state.vv[a] ?? 0) && !mine[a]?.has(s)
+    for (const o of this.log) if (!has(o.a, o.s) && have(o.a, o.s)) inLog.set(o.a, (inLog.get(o.a) ?? new Set()).add(o.s))
+    return Object.entries(this.state.vv).some(([a, s]) => {
+      const from = vv[a] ?? 0
+      let n = Math.max(0, s - from)
+      for (const x of mine[a] ?? []) if (x > from) n--
+      for (const x of theirs[a] ?? []) if (x <= from && have(a, x)) n++
+      return n > (inLog.get(a)?.size ?? 0)
+    })
   }
 
   /**
@@ -588,15 +600,15 @@ export class SyncSession {
    * its own word is the only proof that ours arrived, whatever we sent before. Not at
    * once: it may be catching up, and of several copies that could help one is enough.
    */
-  private owe(peer: string, vv: Record<string, number>, tab: boolean) {
+  private owe(peer: string, vv: Record<string, number>, lack: Lack | undefined, tab: boolean) {
     if (!vv || typeof vv !== 'object') return
-    if (this.tooLarge || !this.lacks(vv)) { this.owed.delete(peer); return }
-    this.owed.set(peer, { vv: { ...vv }, tab })
+    if (this.tooLarge || !this.lacks(vv, lack)) { this.owed.delete(peer); return }
+    this.owed.set(peer, { vv: { ...vv }, lack, tab })
     if (this.owedTimer) return
     const wait = Math.max(OWED_WAIT_MS * (1 + Math.random()), this.paidAt + OWED_REPEAT_MS - Date.now())
     this.owedTimer = setTimeout(() => {
       this.owedTimer = null
-      const due = [...this.owed.values()].some((o) => this.lacks(o.vv))
+      const due = [...this.owed.values()].some((o) => this.lacks(o.vv, o.lack))
       this.owed.clear()
       if (!due) return
       this.paidAt = Date.now()
@@ -606,7 +618,7 @@ export class SyncSession {
   }
 
   /** Does the room lack something that only a snapshot can bring it? */
-  private get roomLacks(): boolean { return !this.tooLarge && (this.forceStore || this.lacks(this.roomVV)) }
+  private get roomLacks(): boolean { return !this.tooLarge && (this.forceStore || this.lacks(this.roomVV, this.roomLack)) }
 
   /**
    * The room lacks something, and somebody has to store it: whoever stored last without it,
@@ -727,7 +739,7 @@ export class SyncSession {
   private sayWhatWeHave() {
     this.sayTimer ??= setTimeout(() => {
       this.sayTimer = null
-      this.send({ t: 'need', a: this.actor, vv: this.state.vv })
+      this.send({ t: 'need', a: this.actor, ...this.have })
     }, OWED_WAIT_MS)
   }
 
@@ -735,13 +747,17 @@ export class SyncSession {
   roomStored(state: SyncStateJSON | null, code?: string, q = 0) {
     if (!state) {
       this.roomVV = {}
+      this.roomLack = undefined
       this.roomQ = -1
       this.forkPending = true
       if (code === 'too-large') this.tooLargeAt = this.shadow.length
       return
     }
-    this.send({ t: 'need', a: this.actor, vv: state.vv, stored: q })
-    if (this.roomHolds(state.vv, q)) this.roomIsOurs = true
+    // Not the state's own list: that names the edits which wait here, too. The room has them,
+    // behind the snapshot, and everybody would send them once more.
+    const lack = this.missing.get(state)
+    this.send({ t: 'need', a: this.actor, vv: state.vv, ...(lack ? { lack } : {}), stored: q })
+    if (this.roomHolds(state.vv, lack, q)) this.roomIsOurs = true
     this.forceStore = false
     this.tooLargeAt = 0
     if (!this.roomLacks) this.forkPending = false
@@ -749,17 +765,31 @@ export class SyncSession {
   }
 
   /** The room keeps a snapshot of `vv` under the number `q`, unless a later one is known. */
-  private roomHolds(vv: Record<string, number>, q: number): boolean {
+  private roomHolds(vv: Record<string, number>, lack: Lack | undefined, q: number): boolean {
     if (q <= this.roomQ) return false // of two with one number the relay keeps the first
     this.roomVV = { ...vv }
+    this.roomLack = lack
     this.roomQ = q
     this.roomIsOurs = false
     return true
   }
 
-  /** `vv` and also `more` */
-  private covers(vv: Record<string, number>, more: Record<string, number> | undefined) {
-    for (const [a, s] of Object.entries(more ?? {})) if (typeof s === 'number' && s > (vv[a] ?? 0)) vv[a] = s
+  /** What this copy has, for `hello` and `need`. */
+  private get have(): { vv: Record<string, number>; lack?: Lack } {
+    const lack = this.state.lack()
+    return { vv: this.state.vv, ...(lack ? { lack } : {}) }
+  }
+
+  /** `o` got the snapshot `st`, too */
+  private covers(o: { vv: Record<string, number>; lack?: Lack }, st: SyncStateJSON | undefined) {
+    const old = lackSets(o.lack), its = lackSets(st?.lack), left: Lack = {}
+    for (const a of new Set([...Object.keys(old), ...Object.keys(its)])) {
+      const was = o.vv[a] ?? 0, now = st?.vv?.[a] ?? 0
+      left[a] = [...new Set([...(old[a] ?? []), ...(its[a] ?? [])])].filter((n) =>
+        (n > was || old[a]?.has(n)) && (n > now || its[a]?.has(n)))
+    }
+    for (const [a, s] of Object.entries(st?.vv ?? {})) if (typeof s === 'number' && s > (o.vv[a] ?? 0)) o.vv[a] = s
+    o.lack = left
   }
 
   /** the loaded doc arrived carrying collab creds (was saved/shared) */
@@ -915,6 +945,7 @@ export class SyncSession {
     this.shadow = JSON.stringify(doc)
     this.log = []
     this.roomVV = {}
+    this.roomLack = undefined
     this.roomQ = -1
     this.roomIsOurs = this.forceStore = false
     this.tooLargeAt = 0
@@ -965,11 +996,12 @@ export class SyncSession {
   addTransport(mk: (docId: string, onFrame: (f: Frame) => void) => Transport): Transport {
     this.makeExtraTransports.push(mk)
     this.roomVV = {} // another room, or another time
+    this.roomLack = undefined
     this.roomQ = -1
     this.roomIsOurs = false
     const tr = mk(this.docId, (f) => this.onFrame(f))
     this.transports.push(tr)
-    this.sendPresence({ t: 'hello', a: this.actor, vv: this.state.vv, p: this.presence() })
+    this.sendPresence({ t: 'hello', a: this.actor, ...this.have, p: this.presence() })
     return tr
   }
 
@@ -1294,10 +1326,10 @@ export class SyncSession {
         const { room = '', on } = this.store.doc.collab ?? {}
         for (const [r, ch] of this.choices) this.toTabs({ t: 'sharing', a: this.actor, room: r, on: ch.on, at: ch.at })
         if (!this.choices.has(room) && room && on !== false && !this.sharingOpen) this.toTabs({ t: 'shared', a: this.actor, room })
-        this.send({ t: 'need', a: this.actor, vv: this.state.vv })
+        this.send({ t: 'need', a: this.actor, ...this.have })
         // answered like a `need`: the same request is not answered again soon
-        const missing = this.state.missingFor(this.log, f.vv)
-        if (missing.length && this.isNew(`${f.a} ${this.logChanges} ${JSON.stringify(f.vv)}`)) this.send({ t: 'ops', a: this.actor, ops: missing })
+        const missing = this.state.missingFor(this.log, f.vv, f.lack)
+        if (missing.length && this.isNew(`${f.a} ${this.logChanges} ${JSON.stringify([f.vv, f.lack])}`)) this.send({ t: 'ops', a: this.actor, ops: missing })
         // A fork's offline contributions aren't in the log — the log catch-up
         // above can't convey them. We snapshot them ONCE at our own hello, which
         // a peer that joins LATER misses; re-send to each genuinely new peer so
@@ -1308,7 +1340,7 @@ export class SyncSession {
           const s = this.snapshot()
           this.send({ t: 'snap', a: this.actor, doc: s.doc, state: s.state })
           this.paidAt = Date.now()
-        } else this.owe(f.a, f.vv, tab)
+        } else this.owe(f.a, f.vv, f.lack, tab)
         break
       }
       case 'ops':
@@ -1316,10 +1348,10 @@ export class SyncSession {
         break
       case 'need': {
         if (f.pictures) { this.answerPictures(f.pictures); break } // asks for nothing else
-        const missing = this.state.missingFor(this.log, f.vv)
-        if (missing.length && this.isNew(`${f.a} ${this.logChanges} ${JSON.stringify(f.vv)}`)) this.send({ t: 'ops', a: this.actor, ops: missing })
-        this.owe(f.a, f.vv, tab)
-        if (typeof f.stored === 'number' && f.vv && typeof f.vv === 'object' && this.roomHolds(f.vv, f.stored)) this.storeSoon()
+        const missing = this.state.missingFor(this.log, f.vv, f.lack)
+        if (missing.length && this.isNew(`${f.a} ${this.logChanges} ${JSON.stringify([f.vv, f.lack])}`)) this.send({ t: 'ops', a: this.actor, ops: missing })
+        this.owe(f.a, f.vv, f.lack, tab)
+        if (typeof f.stored === 'number' && f.vv && typeof f.vv === 'object' && this.roomHolds(f.vv, f.lack, f.stored)) this.storeSoon()
         break
       }
       case 'p':
@@ -1330,7 +1362,7 @@ export class SyncSession {
         break
       case 'snap':
         // they got it too, if they heard it the same way: a tab beside this one tells nobody else
-        for (const o of this.owed.values()) if (o.tab === tab) this.covers(o.vv, f.state?.vv)
+        for (const o of this.owed.values()) if (o.tab === tab) this.covers(o, f.state)
         this.applySnapshot(f.doc, f.state)
         break
       case 'shared': {
@@ -1395,7 +1427,7 @@ export class SyncSession {
     // nothing. With a gap before, more than these may have been applied.
     if (this.showCfg) this.projectToAudience(ops, gapped)
     if (this.state.gapKey && this.isNew(this.state.gapKey)) {
-      this.send({ t: 'need', a: this.actor, vv: this.state.vv })
+      this.send({ t: 'need', a: this.actor, ...this.have })
     }
   }
 
@@ -2190,8 +2222,15 @@ export class SyncSession {
    *  relay upload (snapshot()), the hello re-snap, the fork broadcast, and the
    *  flush-time fork snap — builds from this and from nothing else. */
   private snapshotPair(): { doc: SyncDoc; state: SyncStateJSON } {
-    return { doc: this.snapshotDoc(), state: this.snapshotState() }
+    const pair = { doc: this.snapshotDoc(), state: this.snapshotState() }
+    this.missing.set(pair.state, this.state.lack())
+    return pair
   }
+  /** what this copy did not have at all when it made a state */
+  private missing = new WeakMap<SyncStateJSON, Lack | undefined>()
+
+  /** The edits that wait here for their place: no snapshot has them (SyncEngine.waiting). */
+  unplaced(): Op[] { return this.state.waiting() }
 
   /** current (doc, sync-state) pair for an encrypted relay snapshot */
   snapshot(): { doc: SyncDoc; state: SyncStateJSON } {
@@ -2216,12 +2255,12 @@ export class SyncSession {
   /** merge a remote snapshot (relay replay for far-behind joiners) */
   applySnapshot(rdoc: SyncDoc, rstate: SyncStateJSON, fromRoom = false, q = 0) {
     if (!rstate || rstate.v !== SYNC_V) return // pre-v2 room snapshot — unusable
-    if (fromRoom) { this.roomQ = -1; this.roomHolds(rstate.vv ?? {}, q) } // the relay's own word, over anybody's
+    if (fromRoom) { this.roomQ = -1; this.roomHolds(rstate.vv ?? {}, rstate.lack, q) } // the relay's own word, over anybody's
     this.flush()
     this.applying = true
     const view = this.host.captureView?.()
     try {
-      const had = JSON.stringify(this.state.vv)
+      const had = JSON.stringify(this.have)
       const res = this.state.mergeSnapshot(this.store.doc, rdoc, rstate)
       if (res.changed) {
         this.afterRemoteChange(true, view)
@@ -2233,7 +2272,7 @@ export class SyncSession {
         this.carriesForkState = true
         this.projectToAudience()
         // what we have now: nobody needs to send it again
-        if (!fromRoom && JSON.stringify(this.state.vv) !== had) this.sayWhatWeHave()
+        if (!fromRoom && JSON.stringify(this.have) !== had) this.sayWhatWeHave()
       }
       if (!fromRoom) this.storeSoon()
     } finally {
@@ -2243,7 +2282,7 @@ export class SyncSession {
 
   /** re-announce (an online transport reconnected) */
   hello() {
-    this.sendPresence({ t: 'hello', a: this.actor, vv: this.state.vv, p: this.presence() })
+    this.sendPresence({ t: 'hello', a: this.actor, ...this.have, p: this.presence() })
     if (this.forkPending) {
       // rejoining offline fork: our contributions live in doc values +
       // restored registers, not ops — a state snapshot is how they travel
@@ -2263,11 +2302,11 @@ export class SyncSession {
    */
   onRelayReady(seen: Set<string>, q = Infinity): boolean | 'store' {
     // a lower number than one that was given: the room was emptied, or it is another relay
-    if (q < this.roomQ) { this.roomVV = {}; this.roomQ = -1; this.roomIsOurs = false }
+    if (q < this.roomQ) { this.roomVV = {}; this.roomLack = undefined; this.roomQ = -1; this.roomIsOurs = false }
     const missing = this.log.filter((o) => !seen.has(`${o.a}:${o.s}`))
     if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
     // what this copy has now that it caught up: whoever has more sends it
-    this.send({ t: 'need', a: this.actor, vv: this.state.vv })
+    this.send({ t: 'need', a: this.actor, ...this.have })
     if (this.roomLacks && this.forkPending) { this.send({ t: 'ops', a: this.actor, ops: [] }); return 'store' }
     this.lookForPictures(true)
     if (!this.roomLacks) this.forkPending = false

@@ -29,7 +29,10 @@ import { SyncState } from '../type/src/sync/crdt.ts';
 let checks = 0, failures = 0;
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
 const H = (s: string) => console.log(`\n=== ${s} ===`);
-const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+// The one line print.ts gained since the recording (spaces are kept, 2026-12-25) is taken out
+// first, so the hash still says that nothing ELSE changed; a second copy of it would show.
+const SPACES = '[data-id] { white-space: pre-wrap; }   /* spaces are kept, as on screen (styles.css) */\n';
+const sha = (s: string) => createHash('sha256').update(s.replace(SPACES, '')).digest('hex');
 
 function fixture(): { doc: TypeDoc; metrics: Metrics } {
   const doc = emptyDoc();
@@ -66,6 +69,7 @@ H('a document without `running` prints exactly as before the field existed');
   const plain = buildPrintDocument(doc, metrics);
   const options = buildPrintDocument(doc, metrics, { pageNumbers: true, bareFirstPage: true });
   if (process.env.PRINT_GOLDEN) console.log(JSON.stringify({ plain: sha(plain), options: sha(options) }));
+  ok(plain.split(SPACES).length === 2 && options.split(SPACES).length === 2, 'print keeps spaces, said once');
   ok(sha(plain) === GOLDEN.plain, `default print output is byte-identical to the base commit's (${sha(plain).slice(0, 12)})`);
   ok(sha(options) === GOLDEN.options, `with print options too (${sha(options).slice(0, 12)})`);
   ok(!plain.includes('t-run3'), 'no running-head stylesheet is added to an old file');

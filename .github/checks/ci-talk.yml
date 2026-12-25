@@ -43,6 +43,11 @@ jobs:
         # The quick check's headless load for talk: the built shell on the
         # loader's inline path, offline, and a save round trip.
         run: node scripts/test-talk-boot-browser.mjs
+      - name: The bar and the messages from the keyboard
+        # Real keys: a dialog opened from a menu gives the focus back, no dialog
+        # opens over another, a pinned or reacted-to message keeps the focus, and a
+        # message that arrives does not move the tab stop.
+        run: node scripts/test-talk-keyboard-browser.mjs
       - name: Writing while other people change the talk, the worst cases
         # A deleted channel must not send the rest of a sentence to another one,
         # the edit box keeps its cursor, a reply stays with its thread, a first

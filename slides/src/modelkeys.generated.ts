@@ -11,11 +11,11 @@
 
 export const MODEL_KEYS = {
     "doc": ["assets", "blobs", "collab", "docId", "fonts", "format", "layouts", "meta", "modified", "present", "readonly", "size", "slides", "template", "theme", "title", "version"],
-    "slide": ["background", "comments", "elements", "hidden", "hover", "id", "name", "notes", "owner", "section", "stateOf", "status", "themeRefs", "transition", "unnumbered"],
+    "slide": ["autoAdvance", "background", "comments", "elements", "hidden", "hover", "id", "name", "notes", "owner", "section", "stateOf", "status", "themeRefs", "transition", "unnumbered"],
     "morph": ["animatePath", "duration", "infinite"],
     "comment": ["at", "author", "elementId", "id", "replies", "resolved", "text", "x", "y"],
     "element": {
-      "text": ["align", "alt", "autofit", "backdropFilter", "blend", "blur", "blurHidden", "color", "colorGradient", "component", "fillHidden", "flipX", "flipY", "fontFamily", "fontSize", "fontWeight", "fx", "group", "groupId", "groupName", "h", "hidden", "html", "id", "keepAspectRatio", "letterSpacing", "lineHeight", "link", "locked", "morph", "morphId", "name", "opacity", "parentId", "placeholder", "role", "rotation", "shadow", "shadowHidden", "showOnHover", "sizing", "strokeHidden", "textStroke", "themeRefs", "type", "valign", "w", "x", "y"],
+      "text": ["align", "alt", "autofit", "backdropFilter", "blend", "blur", "blurHidden", "boxFill", "boxPadding", "boxRadius", "boxStroke", "boxStrokeWidth", "color", "colorGradient", "component", "fillHidden", "flipX", "flipY", "fontFamily", "fontSize", "fontWeight", "fx", "group", "groupId", "groupName", "h", "hidden", "html", "id", "keepAspectRatio", "letterSpacing", "lineHeight", "link", "locked", "morph", "morphId", "name", "opacity", "parentId", "placeholder", "role", "rotation", "shadow", "shadowHidden", "showOnHover", "sizing", "strokeHidden", "textStroke", "themeRefs", "type", "valign", "w", "x", "y"],
       "shape": ["alt", "backdropFilter", "blend", "blur", "blurHidden", "bool", "component", "d", "fill", "fillGradient", "fillHidden", "fills", "flipX", "flipY", "from", "fx", "group", "groupId", "groupName", "h", "heads", "hidden", "html", "id", "keepAspectRatio", "layout", "lineEnd", "lineStart", "link", "locked", "morphId", "name", "opacity", "parentId", "pathBox", "radii", "radius", "role", "rotation", "shadow", "shadowHidden", "shape", "showOnHover", "sizing", "stroke", "strokeAlign", "strokeCap", "strokeDash", "strokeDashes", "strokeGradient", "strokeHidden", "strokeJoin", "strokeStyle", "strokeWidth", "strokes", "themeRefs", "to", "type", "w", "x", "y"],
       "image": ["alt", "backdropFilter", "blend", "blur", "blurHidden", "component", "crop", "fillHidden", "fit", "flipX", "flipY", "fx", "group", "groupId", "groupName", "h", "hidden", "html", "id", "keepAspectRatio", "link", "locked", "morphId", "name", "opacity", "parentId", "radius", "role", "rotation", "shadow", "shadowHidden", "showOnHover", "sizing", "src", "strokeHidden", "themeRefs", "type", "w", "x", "y"],
       "svg": ["alt", "asset", "backdropFilter", "blend", "blur", "blurHidden", "component", "css", "fillHidden", "flipX", "flipY", "fx", "group", "groupId", "groupName", "h", "hidden", "html", "id", "keepAspectRatio", "link", "locked", "markup", "morphId", "name", "opacity", "parentId", "role", "rotation", "shadow", "shadowHidden", "showOnHover", "sizing", "strokeHidden", "themeRefs", "type", "w", "x", "y"],
@@ -46,7 +46,7 @@ export const MODEL_KEYS = {
     "themeCodePalette": ["a", "c", "d", "f", "k", "n", "p", "s"],
     "themeTokens": ["mode", "modes", "set"],
     "themeBrand": ["logo", "logoDark", "name"],
-    "present": ["controls", "morphSeconds", "numberHidden", "progress", "slideNumber", "typeWriterSeconds"],
+    "present": ["autoAdvance", "controls", "loop", "morphSeconds", "numberHidden", "progress", "slideNumber", "typeWriterSeconds"],
     "font": ["asset", "family", "style", "weight"],
   } as const
 

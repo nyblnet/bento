@@ -357,6 +357,8 @@ export class OnlineTransport implements Transport {
     private hooks: {
       onSnap: (doc: SyncDoc, state: SyncStateJSON, q?: number) => void
       getSnapshot: () => { doc: SyncDoc; state: SyncStateJSON }
+      /** edits that no snapshot of ours has, as they still wait for their place */
+      getWaiting: () => Op[]
       onOpen: () => void
       /** replay done: (actor,seq) pairs the room holds; return true to upload a snapshot,
        *  'store' when the room lacks something only a snapshot can bring it */
@@ -598,6 +600,7 @@ export class OnlineTransport implements Transport {
       // Edits made while away go out together at `ready`, from the log. Waiting
       // presence is out of date, and enough of it would use up the frame limit.
       this.edits.clear()
+      this.resent = null
       this.stopAckWait()
       this.queue = this.queue.filter((o) => o.snap)
       for (const out of this.queue.splice(0)) this.write(out)
@@ -741,6 +744,7 @@ export class OnlineTransport implements Transport {
         this.pump()
         return
       }
+      this.stored(culprit) // not kept: the snapshot makes room, and the next one sends them again
       this.pump()
     }
     console.warn(`[bento-sync] relay refused a frame (${env.code})`, env)
@@ -859,6 +863,7 @@ export class OnlineTransport implements Transport {
       for (const o of out.ops!) this.edits.delete(`${o.a}:${o.s}`)
       if (out.text.length > RELAY_FRAME) { // one edit, and every relay refuses it: say so without sending it
         this.hooks.onRefused?.('too-large', out.ops)
+        this.stored(out)
         this.pump()
         return
       }
@@ -900,7 +905,7 @@ export class OnlineTransport implements Transport {
     if (this.stalls++ < OnlineTransport.MAX_STALLS) { this.ws?.close(); return }
     this.awaitingAck = []
     this.wantStore = false // `ready` asks again
-    this.unproven = null
+    this.unproven = this.resent = null
     this.pump()
   }
 
@@ -973,8 +978,8 @@ export class OnlineTransport implements Transport {
         // the frame without edits: everything before it is there, and no snapshot has its number
         if (this.wantStore && typeof env.q === 'number' && landed?.ops && !landed.ops.length) {
           this.wantStore = false
-          void this.uploadSnapshot(env.q, true)
-        }
+          this.storeAt(env.q)
+        } else this.stored(landed)
         this.pump()
       }
       // A lower number than it gave before: the room was emptied, or it is another relay.
@@ -1175,9 +1180,31 @@ export class OnlineTransport implements Transport {
   /** The relay drops what a view-only copy writes, so it is not sent at all. */
   private get mayWrite(): boolean { return !this.audienceMode && (!this.signedRoom || !!this.signKey) }
 
+  /**
+   * Store under the number `q`. The relay then drops the edits up to `q`, and those that
+   * still wait for their place are in no snapshot: so they go once more first, under numbers
+   * after it, and are there behind the snapshot for whoever joins.
+   */
+  private storeAt(q: number) {
+    const again = this.hooks.getWaiting?.() ?? []
+    if (!again.length) { void this.uploadSnapshot(q, true); return }
+    this.resent = { q, left: new Set(again.map((o) => `${o.a}:${o.s}`)) }
+    for (const o of again) this.edits.set(`${o.a}:${o.s}`, o)
+  }
+  private resent: { q: number; left: Set<string> } | null = null
+  private stored(landed: Outbound | undefined) {
+    const r = this.resent
+    if (!r) return
+    for (const o of landed?.ops ?? []) r.left.delete(`${o.a}:${o.s}`)
+    if (r.left.size) return
+    this.resent = null
+    void this.uploadSnapshot(r.q, true)
+  }
+
   /** every SNAP_EVERY persisted ops, upload a fresh encrypted snapshot */
   private maybeSnapshot(q: number) {
     if (q === 0 || q % SNAP_EVERY !== 0) return
+    if (this.hooks.getWaiting?.().length) { this.store(); return }
     void this.uploadSnapshot(q)
   }
 
@@ -1484,6 +1511,7 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
       onSnap: (doc, state, q) => session.applySnapshot(doc, state, true, q),
       onSnapStored: (state, code, q) => session.roomStored(state, code, q),
       getSnapshot: () => session.snapshot(),
+      getWaiting: () => session.unplaced(),
       onOpen: () => session.hello(),
       onReady: (seen, q) => session.onRelayReady(seen, q),
       onRefused: (code, ops, opts) => {

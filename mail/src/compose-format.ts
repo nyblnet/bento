@@ -21,6 +21,7 @@
 import { el } from './chrome.ts';
 import { t } from './i18n.ts';
 import type { AppContext } from './ctx.ts';
+import { appleKeys } from './commands.ts';
 import { openDialog, icon, mem, type DialogAction } from './mail-ui.ts';
 import { clean, isBlock, toHtml, toText, fromText, htmlDocument, hasFormatting, toDom, safeHref, linkFromInput, type RNode } from './richtext.ts';
 import { areaField, richField, eitherField, type TextField } from './textfield.ts';
@@ -78,7 +79,7 @@ export function registerFormatCommands(ctx: AppContext): void {
 
 /** Which command a key pressed in the formatted body runs, if any. */
 function commandFor(e: KeyboardEvent): string | null {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey) return null;
+  if (!(e.metaKey || (e.ctrlKey && !appleKeys())) || e.altKey) return null;
   if (e.shiftKey) {
     return ({ Digit7: 'compose.numbered', Digit8: 'compose.bulleted', Digit9: 'compose.quote' } as Record<string, string>)[e.code] ?? null;
   }
