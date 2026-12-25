@@ -23613,3 +23613,21 @@ typing run is sent when it pauses, and that undo refuses a whole step over one v
   a mix. Footnotes are taken note by note, so a reference that comes back has its note.
 
 Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-edit-browser.mjs`.
+
+## 2026-12-25 — bento/type: a copy for somebody else treats the documents inside it as it treats itself
+
+A view-only copy, an invite without version history, Copy document JSON and a mail-merge letter leave out saved versions, the
+history salt and comments. The copy table works on top-level fields, so a document embedded in the text kept its own.
+
+- **`embedcopy.ts` takes them out of embedded documents too,** at every depth, for every Bento app: saved versions (type,
+  spaces), spaces' `trail`, comments (told by shape, so that a data column of that name stays), and a slide's status and
+  assignee. Sources kept as assets are cleaned as well; one that cannot be read is left out and its picture stays. Slides
+  does the same in `envelope.ts`.
+- **Kept, as in the document around it:** tracked changes, which are part of the text. And a deck's speaker notes, which are its
+  content, as in slides' own view-only copy.
+- **As they were:** the file itself, its recovery copy, and an invite that takes the history along.
+- **OPEN: the live session.** A block is sent whole. A view-only copy that is opened while the document is shared is sent the
+  embedded document as it is, saved versions included; those of the document itself are never sent. Leaving them
+  out when a document is embedded would end that, and costs the embedded copy its history.
+
+Guarded by `scripts/test-type-share.ts`.
