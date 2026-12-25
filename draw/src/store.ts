@@ -41,6 +41,7 @@
 // `router` (re-routing is an edit), the page list, the items and the review
 // comments, so that holds by construction.
 
+import { rebaseText } from './textmerge.ts'
 import type { DrawDoc, Item, Page } from './model.ts'
 import { FIRST_PAGE, frozenBy } from './model.ts'
 import { settleRemoved } from './comments.ts'
@@ -60,6 +61,17 @@ export interface Change {
   /** a remote change also changed the title or the page list (never set by a
    *  local change, whose page-list changes are `full`) */
   pages?: boolean
+  /** an undo or a redo left something where it is, because somebody else has
+   *  worked on it since */
+  kept?: boolean
+  /** a label being typed into (Store.typing): not a step yet, and the panels
+   *  need not follow every letter */
+  typing?: boolean
+  /** a remote change to the page shown itself (its name, its colour), not to
+   *  what is on it: its paper is painted again, and nothing under way ends */
+  look?: boolean
+  /** a remote change deleted the page this tab was on; another is shown now */
+  gone?: boolean
   /** a remote change: per item on the current page that it edited (not added
    *  or removed), the keys it changed. A running gesture folds them into what
    *  it would put back. */
@@ -102,15 +114,70 @@ export function mergeOrder(want: readonly string[], live: readonly string[], has
   return out
 }
 
+/**
+ * What this person moved between two orders of the same ids: the fewest that
+ * account for the difference (everything outside a longest common run).
+ */
+function movedBetween(from: readonly string[], to: readonly string[]): Set<string> {
+  const at = new Map(from.map((id, i) => [id, i]))
+  const seq = to.filter((id) => at.has(id))
+  const ends: number[] = [] // index in seq of the smallest end of a run of each length
+  const back = new Array<number>(seq.length).fill(-1)
+  seq.forEach((id, i) => {
+    const v = at.get(id)!
+    let lo = 0
+    let hi = ends.length
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (at.get(seq[ends[mid]])! < v) lo = mid + 1; else hi = mid }
+    if (lo) back[i] = ends[lo - 1]
+    ends[lo] = i
+  })
+  const moved = new Set(seq)
+  for (let i = ends.length ? ends[ends.length - 1] : -1; i >= 0; i = back[i]) moved.delete(seq[i])
+  return moved
+}
+
+/**
+ * The order an undo or a redo leaves: `want` (that side of the step), when what
+ * is there now is still in the order the step left (`prior`). If somebody else
+ * has re-ordered since, only what the step moved goes back; theirs stays.
+ */
+function orderFor(want: readonly string[], prior: readonly string[], live: readonly string[], has: ReadonlySet<string>): string[] {
+  const named = new Set(prior)
+  const both = new Set(live.filter((id) => named.has(id)))
+  const was = prior.filter((id) => both.has(id))
+  const now = live.filter((id) => both.has(id))
+  if (was.every((id, i) => id === now[i])) return mergeOrder(want, live, has)
+  const theirs = movedBetween(was, now)
+  const mine = movedBetween(was, want.filter((id) => both.has(id)))
+  return mergeOrder(live.filter((id) => !mine.has(id) || theirs.has(id)), want, has)
+}
+
+/** The same thing, whatever order its keys are in. */
+const canon = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x)
+  ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)))
+  : x))
+/** A comment as somebody wrote it: where it points moves with the shapes. */
+const saidIn = (c: object): string => { const { el: _e, x: _x, y: _y, ...rest } = c as Record<string, unknown>; return canon(rest) }
+
 const jsonEq = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+
+const textIn = (o: Record<string, unknown>): string => (typeof o.text === 'string' ? o.text : '')
+/** An emptied label is no label (model.ts). */
+const putText = (o: Record<string, unknown>, v: string): void => { if (v) o.text = v; else delete o.text }
 
 /**
  * Revert, on `cur`, the fields that still hold `from`'s value to `to`'s. A
- * field somebody else changed since keeps their value. In place.
+ * field somebody else changed since keeps their value, except an item's label:
+ * there the letters that are this person's go or come back, and the ones
+ * somebody else typed or took away stay as they are. In place.
  */
-function revertFields(cur: Record<string, unknown>, from: Record<string, unknown>, to: Record<string, unknown>): void {
+function revertFields(cur: Record<string, unknown>, from: Record<string, unknown>, to: Record<string, unknown>, label = false): void {
   for (const k of new Set([...Object.keys(from), ...Object.keys(to)])) {
-    if (k === 'id' || jsonEq(from[k], to[k]) || !jsonEq(cur[k], from[k])) continue
+    if (k === 'id' || jsonEq(from[k], to[k])) continue
+    if (!jsonEq(cur[k], from[k])) {
+      if (label && k === 'text') putText(cur, rebaseText(textIn(from), textIn(to), textIn(cur)))
+      continue
+    }
     if (k in to) cur[k] = JSON.parse(JSON.stringify(to[k])) as unknown
     else delete cur[k]
   }
@@ -124,6 +191,9 @@ interface ItemStep {
   after: Record<string, string | null>
   orderBefore?: string[]
   orderAfter?: string[]
+  /** what this step would have taken away, but somebody else already had: the
+   *  way back does not return it */
+  gone?: Set<string>
   key?: string
   at: number
   bytes: number
@@ -139,6 +209,10 @@ interface DocStep {
   after: Skeleton
   /** pages this step removed or added, kept whole so they can come back */
   stash: Map<string, Page>
+  /** each page this step brought in, as it was then: one somebody else has
+   *  worked on since is not taken away with the step */
+  held: Map<string, string>
+  gone?: Set<string>
   at: number
   bytes: number
 }
@@ -148,6 +222,7 @@ interface CommentStep {
   t: 'comments'
   before: Record<string, string | null>
   after: Record<string, string | null>
+  gone?: Set<string>
   at: number
   bytes: number
 }
@@ -326,7 +401,9 @@ export class Store {
       stash.set(id, p)
       bytes += JSON.stringify(p.shapes).length
     }
-    this.push({ t: 'doc', before, after, stash, at: Date.now(), bytes })
+    const held = new Map<string, string>()
+    for (const p of this.doc.pages) if (!pagesBefore.has(p.id)) { const j = this.workOn(p); held.set(p.id, j); bytes += j.length }
+    this.push({ t: 'doc', before, after, stash, held, at: Date.now(), bytes })
     for (const p of this.doc.pages) this.shadowOf(p)
     for (const id of stash.keys()) this.shadow.delete(id)
     this.clampPage()
@@ -427,21 +504,34 @@ export class Store {
     to.push(step)
     if (step.t === 'comments') {
       const map = (this.doc.comments ??= {})
+      const left = step[side === 'before' ? 'after' : 'before']
+      let kept = false
       for (const [id, json] of Object.entries(step[side])) {
-        if (json === null) delete map[id]
-        else map[id] = JSON.parse(json)
+        const cur = map[id]
+        const prior = left[id] ?? null
+        if (json === null) {
+          if (!this.takeAway(step, id, !!cur)) continue
+          // resolved, or answered, by somebody else since: it stays
+          const answered = Object.entries(map).some(([k, c]) => c.parent === id && step[side][k] !== null)
+          if (answered || prior === null || saidIn(cur) !== saidIn(JSON.parse(prior) as object)) { kept = true; continue }
+          delete map[id]
+        } else if (cur) {
+          if (prior === null) continue
+          if (JSON.stringify(cur) === prior) map[id] = JSON.parse(json)
+          else revertFields(cur as unknown as Record<string, unknown>, JSON.parse(prior) as Record<string, unknown>, JSON.parse(json) as Record<string, unknown>)
+        } else if (prior === null && !step.gone?.has(id)) map[id] = JSON.parse(json)
       }
       if (!Object.keys(map).length) delete this.doc.comments
-      this.announce({ pageId: this.pageId, ids: new Set(), order: false, full: false, comments: true })
+      this.announce({ pageId: this.pageId, ids: new Set(), order: false, full: false, comments: true, ...(kept ? { kept } : {}) })
       return true
     }
     const other = side === 'before' ? 'after' : 'before'
     if (step.t === 'doc') {
-      this.travelDoc(step, step[side], step[other])
+      const kept = this.travelDoc(step, step[side], step[other])
       this.reshadow()
       this.clampPage()
       this.selection.clear()
-      this.announce({ pageId: null, ids: new Set(), order: false, full: true })
+      this.announce({ pageId: null, ids: new Set(), order: false, full: true, ...(kept ? { kept } : {}) })
       this.emit('view')
       return true
     }
@@ -451,54 +541,80 @@ export class Store {
     const was = step[other]
     const byId = new Map(page.shapes.map((s) => [s.id, s]))
     const live = page.shapes.map((s) => s.id)
+    const kept = new Set<string>()
     for (const [id, json] of Object.entries(want)) {
       const it = byId.get(id)
       const prior = was[id] ?? null
-      if (json === null) { byId.delete(id); continue } // the step made it: take it away
+      if (json === null) {
+        // The step made it (or a redo deletes it again): take it away, unless
+        // somebody else has worked on it since. Their work would go with it.
+        if (!this.takeAway(step, id, !!it)) continue
+        if (prior !== null && canon(it) !== canon(JSON.parse(prior))) kept.add(id)
+        else byId.delete(id)
+        continue
+      }
       if (!it) {
         // the step removed it, so the walk brings it back; but an item the step
         // only EDITED that is gone now was deleted by somebody else since, and
         // a delete wins over undoing an edit
-        if (prior === null) byId.set(id, JSON.parse(json) as Item)
+        if (prior === null && !step.gone?.has(id)) byId.set(id, JSON.parse(json) as Item)
         continue
       }
+      if (prior === null) continue // it stayed, or is back already: as it is now
       // As the step left it: put back exactly (byte for byte, key order and
       // all). Changed since by somebody else: only the fields still as the step
       // left them.
-      if (prior !== null && JSON.stringify(it) === prior) byId.set(id, JSON.parse(json) as Item)
-      else revertFields(it as Record<string, unknown>, (prior === null ? {} : JSON.parse(prior)) as Record<string, unknown>, JSON.parse(json) as Record<string, unknown>)
+      if (JSON.stringify(it) === prior) byId.set(id, JSON.parse(json) as Item)
+      else revertFields(it as Record<string, unknown>, JSON.parse(prior) as Record<string, unknown>, JSON.parse(json) as Record<string, unknown>, true)
     }
     const order = side === 'before' ? step.orderBefore : step.orderAfter
-    const ids = order ?? live
-    const next: Item[] = mergeOrder(ids, live, new Set(byId.keys())).map((id) => byId.get(id)!)
+    const prior = side === 'before' ? step.orderAfter : step.orderBefore
+    const has = new Set(byId.keys())
+    const next: Item[] = (order && prior ? orderFor(order, prior, live, has) : mergeOrder(live, live, has)).map((id) => byId.get(id)!)
     page.shapes = next
-    this.settle(page.id, side === 'before' ? step.after : step.before, want)
+    this.settle(page.id, was, Object.fromEntries(Object.entries(want).filter(([id]) => !kept.has(id))))
     this.shadow.delete(page.id)
     this.shadowOf(page)
     const touched = new Set(Object.keys(want))
     if (this.pageId !== page.id) { this.pageId = page.id; this.selection.clear() }
     // select what came back, so the person sees what the step did
-    this.selection = new Set([...touched].filter((id) => want[id] !== null && byId.has(id)))
-    this.announce({ pageId: page.id, ids: touched, order: !!order, full: false })
+    this.selection = new Set([...touched].filter((id) => (want[id] !== null || kept.has(id)) && byId.has(id)))
+    this.announce({ pageId: page.id, ids: touched, order: !!order, full: false, ...(kept.size ? { kept: true } : {}) })
     this.emit('view')
     return true
   }
 
   /** Walk the title and the page list to `sk`, from `prior` (the other side of
    *  the step). Nobody else involved, it is exactly `sk`; otherwise what somebody
-   *  else changed since stays theirs (a page they added, renamed or deleted). */
-  private travelDoc(step: DocStep, sk: Skeleton, prior: Skeleton): void {
+   *  else changed since stays theirs (a page they added, renamed or deleted,
+   *  and a page of this step's that they have worked on). True when such a
+   *  page stayed. */
+  private travelDoc(step: DocStep, sk: Skeleton, prior: Skeleton): boolean {
     const live = new Map(this.doc.pages.map((p) => [p.id, p]))
     // a page leaving on this side is kept, so the opposite direction finds it
-    for (const [id, p] of live) if (!sk.pages.some((x) => x.id === id)) step.stash.set(id, p)
-    if (JSON.stringify(skeletonOf(this.doc)) === JSON.stringify(prior)) {
+    const kept = new Set<string>()
+    for (const { id } of prior.pages) {
+      if (sk.pages.some((x) => x.id === id)) continue
+      const p = live.get(id)
+      if (!this.takeAway(step, id, !!p)) continue
+      const held = step.held.get(id)
+      if (held !== undefined && this.workOn(p!) !== held) kept.add(id)
+      else step.stash.set(id, p!)
+    }
+    /** a page the step took away, back with what it held */
+    const back = (meta: PageMeta): Page => {
+      const p = { ...JSON.parse(JSON.stringify(meta)), shapes: step.stash.get(meta.id)?.shapes ?? [] } as Page
+      step.held.set(meta.id, this.workOn(p))
+      return p
+    }
+    if (!kept.size && !sk.pages.some((m) => !live.has(m.id) && step.gone?.has(m.id)) && JSON.stringify(skeletonOf(this.doc)) === JSON.stringify(prior)) {
       this.doc.title = sk.title
       this.doc.router = sk.router
       this.doc.pages = sk.pages.map((meta) => {
-        const src = live.get(meta.id) ?? step.stash.get(meta.id)
-        return { ...JSON.parse(JSON.stringify(meta)), shapes: src?.shapes ?? [] } as Page
+        const src = live.get(meta.id)
+        return src ? { ...JSON.parse(JSON.stringify(meta)), shapes: src.shapes } as Page : back(meta)
       })
-      return
+      return false
     }
     if (this.doc.title === prior.title) this.doc.title = sk.title
     if (this.doc.router === prior.router) this.doc.router = sk.router
@@ -508,9 +624,10 @@ export class Store {
       const p = live.get(meta.id)
       const before = priorMeta.get(meta.id)
       if (!before) {
-        // the step removed this page: it comes back with what it held
-        const src = p ?? step.stash.get(meta.id)
-        keep.set(meta.id, { ...JSON.parse(JSON.stringify(meta)), shapes: src?.shapes ?? [] } as Page)
+        // the step removed this page: it comes back with what it held, unless
+        // it is there already, or somebody else had deleted it first
+        if (p) keep.set(meta.id, p)
+        else if (!step.gone?.has(meta.id)) keep.set(meta.id, back(meta))
         continue
       }
       if (!p) continue // somebody else deleted it since
@@ -518,8 +635,35 @@ export class Store {
       keep.set(meta.id, p)
     }
     // pages somebody else added since stay
-    for (const [id, p] of live) if (!priorMeta.has(id) && !sk.pages.some((m) => m.id === id)) keep.set(id, p)
-    this.doc.pages = mergeOrder(sk.pages.map((m) => m.id), [...live.keys()], new Set(keep.keys())).map((id) => keep.get(id)!)
+    for (const [id, p] of live) if (kept.has(id) || !priorMeta.has(id) && !sk.pages.some((m) => m.id === id)) keep.set(id, p)
+    this.doc.pages = orderFor(sk.pages.map((m) => m.id), prior.pages.map((m) => m.id), [...live.keys()], new Set(keep.keys())).map((id) => keep.get(id)!)
+    return kept.size > 0
+  }
+
+  /** All that is on a page, and said about it. */
+  private workOn(p: Page): string {
+    return canon([p, Object.entries(this.doc.comments ?? {})
+      .filter(([, c]) => (c.parent ? this.doc.comments![c.parent]?.page : c.page) === p.id)
+      .map(([id, c]) => [id, saidIn(c)]).sort()])
+  }
+
+  /** Is `id` still there for a step to take away? What somebody else had already
+   *  deleted is remembered, so that the way back does not return it. */
+  private takeAway(step: Step, id: string, there: boolean): boolean {
+    if (there) step.gone?.delete(id)
+    else (step.gone ??= new Set()).add(id)
+    return there
+  }
+
+  /**
+   * This person is typing into item `id`: its label is already changed in
+   * place, so that it is sent letter by letter. Announced as 'doc' (the session
+   * sends it, the autosave hears it), with no step: that is the `change` that
+   * ends the typing, as for any gesture that edits in place.
+   */
+  typing(id: string, order = false): void {
+    if (this.readOnly) return
+    this.announce({ pageId: this.pageId, ids: new Set([id]), order, full: false, typing: true })
   }
 
   // ───────────────────────────────────────────────────────────── remote
@@ -530,6 +674,7 @@ export class Store {
    * `settleRemote` once the change is in.
    */
   markRemote(): RemoteMark {
+    this.emit('marking')
     const pages = new Map<string, Map<string, string>>()
     for (const p of this.doc.pages) {
       const m = new Map<string, string>()
@@ -559,6 +704,7 @@ export class Store {
     let ids = new Set<string>()
     let order = false
     let full = false
+    let look = false
     const edited = new Map<string, Set<string>>()
     for (const page of this.doc.pages) {
       const was = mark.pages.get(page.id)
@@ -609,6 +755,8 @@ export class Store {
         const n = JSON.parse(j) as Record<string, unknown>
         for (const k of new Set([...Object.keys(m), ...Object.keys(n)])) {
           if (jsonEq(m[k], n[k])) continue
+          // a label this person is typing in: their letters, not this person's too
+          if (k === 'text') { putText(s, rebaseText(textIn(m), textIn(n), textIn(s))); continue }
           if (k in n) s[k] = n[k]
           else delete s[k]
         }
@@ -630,12 +778,12 @@ export class Store {
     }
     const pages = JSON.stringify(skeletonOf(this.doc)) !== mark.meta
     if (pages) {
-      // the page shown changed its own settings (its colour): draw it again
+      // the page shown changed its own settings (its colour, its name)
       const meta = (sk: Skeleton): string => JSON.stringify(sk.pages.find((p) => p.id === this.pageId) ?? null)
-      if (meta(JSON.parse(mark.meta) as Skeleton) !== meta(skeletonOf(this.doc))) full = true
+      if (meta(JSON.parse(mark.meta) as Skeleton) !== meta(skeletonOf(this.doc))) look = true
     }
     const comments = mark.comments !== undefined && JSON.stringify(this.doc.comments ?? null) !== mark.comments
-    this.lastChange = { pageId: this.pageId, ids, order, full, pages, keys: edited, ...(comments ? { comments } : {}) }
+    this.lastChange = { pageId: this.pageId, ids, order, full, pages, keys: edited, ...(look ? { look } : {}), ...(comments ? { comments } : {}) }
     return this.clampRemote(mark.pageIndex)
   }
 
@@ -646,7 +794,7 @@ export class Store {
       const pages = this.doc.pages
       this.pageId = pages[Math.max(0, Math.min(index, pages.length - 1))]?.id ?? FIRST_PAGE
       this.selection.clear()
-      this.lastChange = { ...this.lastChange, pageId: this.pageId, full: true }
+      this.lastChange = { ...this.lastChange, pageId: this.pageId, full: true, gone: true }
       this.emit('view')
       return true
     }

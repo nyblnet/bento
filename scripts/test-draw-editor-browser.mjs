@@ -68,6 +68,19 @@
 //      socket. Shared in one tab, every tab of that file is live and saves a
 //      shared file, and a copy of it joins from another machine. Mutant: in
 //      live.ts keep `armed` as a flag of its own, or drop tellTabs().
+//   AR to AV. TWO PEOPLE AT ONCE, two tabs of one saved file. AR: a number or a
+//      name being typed in the Format panel, or in a page's tab, is neither
+//      taken nor lost when somebody else edits (typed or composed); Escape
+//      shows the present value; its shape or page deleted, no other takes it.
+//      AS: somebody renaming or recolouring the page, or adding, moving and
+//      deleting others, ends no stroke, eraser, lasso, open picker or keyboard
+//      connection; the page itself deleted ends it with a sentence. AT: both
+//      type in one label, at several places and among equal letters: every
+//      letter once, live, the caret where it was, one undo step, undo taking
+//      back only one's own; a composed word is whole. AU: the shape or the page
+//      typed in is deleted: the words go on, as free text or as a comment, with
+//      a sentence, one undo step. AV: undo and redo leave the other's work.
+//      (The orders and mixtures of undo are in scripts/test-draw-sync.ts.)
 //   AQ. THE WHOLE BUILD (integration). What an audit of every branch together
 //      found: presets inside the panel, one bar row at 1024 px, undo and a page
 //      turn putting back a drag, Shift holding an axis off the grid, Save and
@@ -662,6 +675,14 @@
 //      not stop the keys at the picker (an arrow key also nudges the source);
 //      drop the cut/paste and Alt/Ctrl+Left/Right preventDefault line in
 //      DropPicker.onKey (a paste lands under the open picker) -> AN goes red.
+//  AR. in format.ts paint(), do not wait for `typing`; or in textField, take
+//      the value without asking isConnected and stillFor -> AR goes red.
+//  AS. in canvas.ts onRemote, rebuild on `c.look` -> AS goes red.
+//  AT. in canvas.ts editText, do not send on beforeinput (two places are then
+//      one run); or in takeLabel, always use rebaseText -> AT goes red.
+//  AU. return at once from canvas.ts keepWords -> AU goes red.
+//  AV. in store.ts travel, always delete what the step made -> AV goes red,
+//      and so does test-draw-sync.ts.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { GOLDEN } from './lib/draw-golden.mjs'
@@ -739,6 +760,80 @@ const drag = async (p, from, to, steps = 6) => {
   await p.mouse.up()
   await frames(p)
 }
+/** Two tabs of one saved file, in step over BroadcastChannel (never the
+ *  network), and what the two-person sections (AR to AV) do with them. B works
+ *  with a real mouse and keyboard; what A does arrives in B through the real
+ *  session. A acts through the store, because a browser slows the mouse of a
+ *  tab that is not in front. */
+function twoPeople() {
+  const errors = [], outside = []
+  let made = 0
+  const world = async (shapes) => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    await ctx.route(/^https?:/, (r) => { outside.push(r.request().url()); return r.abort() })
+    await ctx.routeWebSocket(/.*/, (ws) => { outside.push(ws.url()); ws.close() })
+    const p0 = await ctx.newPage()
+    await p0.goto(SHELL_URL)
+    await p0.waitForFunction(() => !!window.bento?.store?.doc.collab?.key)
+    await p0.evaluate((s) => {
+      const d = JSON.parse(window.bento.serialize())
+      d.pages = [{ id: 'p1', name: 'One', shapes: s }, { id: 'p2', name: 'Two', shapes: [{ id: 'z', kind: 'rect', x: 40, y: 40, w: 80, h: 80, text: 'other' }] }]
+      window.bento.loadDoc(JSON.stringify(d))
+    }, shapes ?? [{ id: 'b1', kind: 'rect', x: 40, y: 40, w: 200, h: 120, text: 'one two six' }, { id: 'b2', kind: 'rect', x: 40, y: 240, w: 160, h: 80, text: 'two' }, { id: 'a1', kind: 'rect', x: 320, y: 40, w: 160, h: 80 }, { id: 'n', kind: 'rect', x: 560, y: 40, w: 120, h: 80, text: 'n' }])
+    const file = join(dir, `two-${++made}.bento.html`)
+    writeFileSync(file, await p0.evaluate(() => window.bento.file()))
+    await p0.close()
+    const tab = async () => {
+      const pg = await ctx.newPage()
+      pg.on('pageerror', (e) => errors.push(e.message))
+      pg.on('console', (m) => { if (m.type() === 'error' && /a view failed/.test(m.text())) errors.push(m.text()) })
+      await pg.goto(pathToFileURL(file).href)
+      await pg.waitForFunction(() => !!window.bento?.sync)
+      return pg
+    }
+    const A = await tab(), B = await tab()
+    for (const pg of [A, B]) await pg.waitForFunction(() => window.bento.sync.peers().length === 1)
+    await B.bringToFront()
+    await B.waitForTimeout(150)
+    for (const pg of [A, B]) await pg.evaluate(() => window.bento.canvas.setCamera({ x: 0, y: 0, z: 1 }))
+    return { ctx, A, B }
+  }
+  /** what the drawing says, whatever order a shape's keys are in */
+  const stateOf = (pg) => pg.evaluate(() => JSON.stringify(window.bento.store.doc.pages.map((g) => ({ n: g.name, bg: g.bg, s: g.shapes.map((s) => Object.fromEntries(Object.entries(s).sort())) }))))
+  const same = async ({ A, B }) => {
+    for (let i = 0; i < 40; i++) { if (await stateOf(A) === await stateOf(B)) return true; await B.waitForTimeout(50) }
+    return false
+  }
+  /** A does something, and B has it. `fn` runs on A's page `g`, one undo step. */
+  const byA = async (w, fn, arg) => {
+    await w.A.evaluate(([src, arg]) => { const st = window.bento.store; const f = (0, eval)(`(${src})`); st.change(() => f(st.page, arg)) }, [fn.toString(), arg])
+    await settle(w)
+  }
+  const docByA = async (w, fn) => { await w.A.evaluate((src) => { const st = window.bento.store; const f = (0, eval)(`(${src})`); st.changeDoc(() => f(st.doc)) }, fn.toString()); await settle(w) }
+  // long enough for A's change to be sent (90 ms) and drawn here
+  const settle = async ({ B }) => { await B.waitForTimeout(170); await frames(B) }
+  const moveOther = (w, i = 1) => byA(w, (g, i) => { g.shapes.find((s) => s.id === 'a1').x = 320 + i * 8 }, i)
+  const shapeOf = (pg, id, page = 0) => pg.evaluate(([id, page]) => JSON.parse(JSON.stringify(window.bento.store.doc.pages[page].shapes.find((s) => s.id === id) ?? null)), [id, page])
+  const depthOf = (pg) => pg.evaluate(() => window.bento.store.undoDepth)
+  const toastOf = (pg) => pg.evaluate(() => { const n = document.querySelector('.d-toast'); return n && !n.hidden ? n.textContent : '' })
+  const field = (B, name) => B.locator('.d-format').getByRole('textbox', { name, exact: true })
+  const editing = (B) => B.evaluate(() => { const n = document.querySelector('.d-edit'); return n && document.activeElement === n ? { v: n.value, at: n.selectionStart } : null })
+  const openLabel = async (B, id) => { const m = await midOf(B, id); await B.mouse.dblclick(m.x, m.y); await frames(B) }
+  const pressOn = async (B, k) => { await B.evaluate(() => window.bento.canvas.root.focus()); await B.keyboard.press(k) }
+  const compose = async (B, words, between = async () => {}) => {
+    const c = await B.context().newCDPSession(B)
+    for (const w of words) {
+      for (let k = 1; k <= w.length; k++) {
+        await c.send('Input.imeSetComposition', { text: w.slice(0, k), selectionStart: k, selectionEnd: k })
+        if (k === 2) await between()
+      }
+      await c.send('Input.insertText', { text: w })
+    }
+  }
+  const quiet = () => ok(outside.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([outside, errors])})`)
+  return { errors, quiet, world, stateOf, same, byA, docByA, settle, moveOther, shapeOf, depthOf, toastOf, field, editing, openLabel, pressOn, compose }
+}
+
 /** An animated PNG of noise, `frames` frames of w x h: it does not compress, and only an acTL chunk says it moves. */
 function apngOf(w, h, frames) {
   const chunk = (type, data) => {
@@ -4480,7 +4575,8 @@ try {
       b.select([])
       // every change from here on, as the page stood after it
       window.__hist = []
-      b.store.on('doc', () => window.__hist.push(JSON.stringify(b.store.page.shapes)))
+      // (a letter typed is announced too, and is no change of its own)
+      b.store.on('doc', () => b.store.lastChange.typing || window.__hist.push(JSON.stringify(b.store.page.shapes)))
     })
     const start = await snap()
     await p.getByRole('button', { name: 'More', exact: true }).click()
@@ -5447,12 +5543,14 @@ try {
     await a.evaluate(() => { const s = window.bento.store; s.change(() => { s.page.shapes = s.page.shapes.filter((x) => x.id !== 'receipt' && x.id !== 'done') }) })
     const goneB = await seen(b, () => !window.bento.store.page.shapes.some((x) => x.id === 'receipt'))
     await frames(b)
-    const after = await b.evaluate(() => ({ sel: [...window.bento.store.selection], edit: !!document.querySelector('.d-edit'), node: !!document.querySelector('.d-world .d-item[data-id="receipt"]') }))
-    ok(editing && goneB && !after.edit && !after.node, `a shape deleted in one tab ends a text edit on it in the other, and leaves the screen (${JSON.stringify(after)})`)
+    const after = await b.evaluate(() => ({ sel: [...window.bento.store.selection], edit: !!document.querySelector('.d-edit'), node: !!document.querySelector('.d-world .d-item[data-id="receipt"]'), real: [...window.bento.store.selection].every((id) => window.bento.store.page.shapes.some((x) => x.id === id && x.kind === 'text')) }))
+    ok(editing && goneB && after.edit && !after.node, `a shape deleted in one tab leaves the other's screen, and what is being typed in it goes on (section AU: as free text) (${JSON.stringify(after)})`)
     await b.keyboard.press('Escape')
     await frames(b)
     const back = await b.evaluate(() => window.bento.store.page.shapes.some((x) => x.id === 'receipt' || x.id === 'done'))
-    ok(!back && after.sel.length === 0, 'nothing selected is left that does not exist, and nothing comes back')
+    ok(!back && after.sel.length === 1 && after.real, 'nothing selected is left that does not exist, and nothing deleted comes back')
+    await b.evaluate(() => window.bento.store.undo()) // the words kept, away again
+    await frames(b)
 
     // a page deleted under the reader
     await a.evaluate(() => { const s = window.bento.store; s.changeDoc(() => { s.doc.pages.push({ id: 'p-x', name: 'Second', shapes: [{ id: 'q', kind: 'rect', x: 0, y: 0, w: 80, h: 40 }] }) }) })
@@ -8390,6 +8488,296 @@ try {
     ok(!!got && said, `exporting ink to draw.io says it is a plain box there (${JSON.stringify([!!got, said])})`)
     ok(requests.length === 0 && errors.length === 0, `no request and no page error (${JSON.stringify([requests, errors])})`)
     await ctx.close()
+  }
+  // ─────────── AR. two people: the panel's fields
+  if (section("AR. two people: the panel's fields")) {
+    const { quiet, world, same, byA, docByA, settle, moveOther, shapeOf, depthOf, field, compose } = twoPeople()
+    const WORDS = 'abcdefghijklmnop'
+    {
+      const w = await world(), { A, B, ctx } = w
+      await B.evaluate(() => window.bento.select(['b2'])); await frames(B)
+      await field(B, 'Width').click(); await B.keyboard.press('Control+a'); await B.keyboard.type('3')
+      const d0 = await depthOf(B)
+      await moveOther(w)
+      const mid = [(await shapeOf(B, 'b2')).w, (await shapeOf(A, 'b2')).w, await depthOf(B) - d0]
+      await B.keyboard.type('45'); await B.keyboard.press('Enter'); await settle(w)
+      ok(JSON.stringify(mid) === '[160,160,0]' && (await shapeOf(B, 'b2')).w === 345 && await depthOf(B) - d0 === 1, `a width half typed when somebody moves another shape is not taken; finished, it is 345 in one undo step (${JSON.stringify([mid, (await shapeOf(B, 'b2')).w, await depthOf(B) - d0])})`)
+
+      // the same width changed by A meanwhile: Escape shows theirs, Enter takes mine
+      await field(B, 'Width').click(); await B.keyboard.press('Control+a'); await B.keyboard.type('7')
+      await byA(w, (g) => { g.shapes.find((s) => s.id === 'b2').w = 222 })
+      await B.keyboard.press('Escape'); await frames(B)
+      const back = [await field(B, 'Width').inputValue(), (await shapeOf(B, 'b2')).w, await depthOf(B) - d0]
+      await field(B, 'Width').click(); await B.keyboard.press('Control+a'); await B.keyboard.type('18')
+      await byA(w, (g) => { g.shapes.find((s) => s.id === 'b2').w = 230 })
+      await B.keyboard.type('0'); await B.keyboard.press('Enter'); await settle(w)
+      ok(JSON.stringify(back) === '["222",222,1]' && (await shapeOf(A, 'b2')).w === 180, `their width while mine is typed: Escape shows theirs and records nothing, Enter takes mine (${JSON.stringify([back, (await shapeOf(A, 'b2')).w])})`)
+
+      // typed, then another shape is pressed: it is the first shape's width
+      await field(B, 'Width').click(); await B.keyboard.press('Control+a'); await B.keyboard.type('200')
+      await moveOther(w, 2)
+      const n = await midOf(B, 'n'); await B.mouse.click(n.x, n.y); await settle(w)
+      ok((await shapeOf(B, 'b2')).w === 200 && (await shapeOf(B, 'n')).w === 120, `a width typed and left by pressing another shape is the first shape's (${(await shapeOf(B, 'b2')).w}, ${(await shapeOf(B, 'n')).w})`)
+
+      // the shape deleted under the field: nothing else takes the number
+      await B.evaluate(() => window.bento.select(['b2'])); await frames(B)
+      await field(B, 'Width').click(); await B.keyboard.press('Control+a'); await B.keyboard.type('9')
+      const d1 = await depthOf(B)
+      await byA(w, (g) => { g.shapes = g.shapes.filter((s) => s.id !== 'b2') })
+      await B.keyboard.type('99'); await B.keyboard.press('Enter'); await settle(w)
+      const after = await B.evaluate(() => window.bento.store.page.shapes.map((s) => `${s.id}${s.w}`).join())
+      ok(after === 'b1200,a1160,n120' && await depthOf(B) === d1, `the shape deleted while its width is typed: the number goes nowhere (${after}, ${await depthOf(B) - d1} steps)`)
+      await ctx.close()
+    }
+    {
+      const w = await world(), { B, ctx } = w
+      await B.evaluate(() => window.bento.select([])); await frames(B)
+      await field(B, 'Page name').click(); await B.keyboard.press('Home')
+      for (let i = 0; i < WORDS.length; i += 4) { await B.keyboard.type(WORDS.slice(i, i + 4)); await moveOther(w, i + 1) }
+      await B.keyboard.press('Enter'); await settle(w)
+      const typed = [await B.evaluate(() => window.bento.doc.pages[0].name), await depthOf(B)]
+      ok(JSON.stringify(typed) === JSON.stringify([`${WORDS}One`, 1]), `a page name typed at its start while somebody works keeps its order, one undo step (${JSON.stringify(typed)})`)
+      await field(B, 'Page name').click(); await B.keyboard.press('Control+a')
+      await compose(B, ['nihon', 'gogo'], () => moveOther(w, 30 + Math.round(performance.now() % 9)))
+      await B.keyboard.press('Enter'); await settle(w)
+      const comp = [await B.evaluate(() => window.bento.doc.pages[0].name), await depthOf(B)]
+      ok(JSON.stringify(comp) === '["nihongogo",2]', `and through an input method, once and in one step (${JSON.stringify(comp)})`)
+      // the tab's own rename box
+      await B.locator('.d-tab').first().dblclick(); await B.keyboard.type('My')
+      await docByA(w, (d) => { d.pages.push({ id: 'p3', name: 'Three', shapes: [] }) })
+      await B.keyboard.type(' page'); await B.keyboard.press('Enter'); await settle(w)
+      const tabs = [await B.evaluate(() => window.bento.doc.pages.map((g) => g.name).join()), await B.locator('.d-tab').allTextContents(), await depthOf(B)]
+      ok(JSON.stringify(tabs) === '["My page,Two,Three",["My page","Two","Three"],3]', `a page renamed in its tab while somebody adds a page (${JSON.stringify(tabs)})`)
+      // the page itself deleted while its name is typed
+      await field(B, 'Page name').click(); await B.keyboard.press('Control+a'); await B.keyboard.type('Wro')
+      await docByA(w, (d) => { d.pages.shift() })
+      await B.keyboard.type('ng'); await B.keyboard.press('Enter'); await settle(w)
+      const gone = await B.evaluate(() => window.bento.doc.pages.map((g) => g.name).join())
+      ok(gone === 'Two,Three', `the page deleted while its name is typed: no other page takes the name (${gone})`)
+      await ctx.close()
+    }
+    quiet()
+  }
+  // ─────────── AS. two people: page settings
+  if (section('AS. two people: page settings')) {
+    const { quiet, world, docByA, settle, toastOf, pressOn } = twoPeople()
+    {
+      const w = await world(), { A, B, ctx } = w
+      let turn = 0
+      /** A renames the page and gives it a colour, halfway through what B does */
+      const set = async () => {
+        const n = ++turn
+        await A.evaluate((n) => { const st = window.bento.store; st.changeDoc(() => { st.page.name = `Named ${n}`; st.page.bg = ['#fff7ed', '#f0fdf4'][n % 2] }) }, n)
+        await settle(w)
+      }
+      const line = async (pts, between) => {
+        const at = await Promise.all(pts.map(([x, y]) => toClient(B, { x, y })))
+        await B.mouse.move(at[0].x, at[0].y); await B.mouse.down()
+        for (let i = 1; i < at.length; i++) { await B.mouse.move(at[i].x, at[i].y, { steps: 4 }); if (i === Math.floor(at.length / 2)) await between?.() }
+        await B.mouse.up(); await frames(B)
+      }
+      const strokes = () => B.evaluate(() => window.bento.store.page.shapes.filter((s) => s.kind === 'ink').map((s) => [Math.round(s.w), Math.round(s.h)]))
+      const wave = (y) => [[560, y], [600, y + 40], [660, y], [700, y + 40], [760, y]]
+      for (const [name, key, y] of [['pen', 'p', 400], ['highlighter', 'm', 520]]) {
+        const before = (await strokes()).length
+        await pressOn(B, key); await line(wave(y), set)
+        const now = (await strokes()).slice(before)
+        ok(now.length === 1 && near(now[0][0], 200, 24) && near(now[0][1], 40, 24), `the ${name} goes on when somebody renames and recolours the page (${JSON.stringify(now)})`)
+      }
+      const shown = await B.evaluate(() => [getComputedStyle(window.bento.canvas.root).backgroundColor, document.querySelector('.d-tab.on')?.textContent])
+      ok(shown[0] === (turn % 2 ? 'rgb(240, 253, 244)' : 'rgb(255, 247, 237)') && shown[1] === `Named ${turn}`, `and the page here has their colour and name (${JSON.stringify(shown)})`)
+      await pressOn(B, 'x'); await line([[600, 380], [600, 470], [600, 500], [600, 580]], set)
+      ok((await strokes()).length === 0, `the eraser too: one drag takes both strokes (${(await strokes()).length} left)`)
+      await pressOn(B, 'Shift+V'); await line([[540, 20], [700, 20], [700, 150], [540, 150], [540, 24]], set)
+      const lasso = await B.evaluate(() => [...window.bento.store.selection].join())
+      ok(lasso === 'n', `the lasso (${lasso})`)
+      await pressOn(B, 'v'); await B.evaluate(() => window.bento.select(['b2'])); await frames(B)
+      const dot = await B.evaluate(() => { const r = [...document.querySelectorAll('.d-h-connect')].map((n) => n.getBoundingClientRect()).sort((a, b) => b.y - a.y)[0]; return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })
+      await B.mouse.move(dot.x, dot.y); await B.mouse.down(); await B.mouse.move(dot.x + 20, dot.y + 120, { steps: 4 }); await B.mouse.move(dot.x + 20, dot.y + 220, { steps: 4 }); await B.mouse.up()
+      await frames(B)
+      const picks = [await B.locator('.d-pick').count()]
+      await set()
+      picks.push(await B.locator('.d-pick').count())
+      ok(picks.join() === '1,1', `the kind picker stays open (${picks})`)
+      await B.keyboard.press('Escape'); await frames(B)
+      await B.evaluate(() => window.bento.select(['b2'])); await pressOn(B, 'Shift+C'); await frames(B)
+      await set()
+      await B.keyboard.press('Enter'); await frames(B)
+      const linked = await B.evaluate(() => window.bento.store.page.shapes.filter((s) => s.kind === 'edge').length)
+      ok(linked === 1, `connecting by keyboard (${linked})`)
+      // other pages added, moved and deleted: a stroke goes on through each
+      const before = (await strokes()).length
+      await pressOn(B, 'p')
+      await line(wave(640), async () => {
+        await docByA(w, (d) => { d.pages.push({ id: 'p3', name: 'Three', shapes: [] }) })
+        await docByA(w, (d) => { d.pages.reverse() })
+        await docByA(w, (d) => { d.pages = d.pages.filter((g) => g.id !== 'p2') })
+      })
+      const kept = (await strokes()).slice(before)
+      ok(kept.length === 1 && near(kept[0][0], 200, 12) && await B.evaluate(() => window.bento.store.pageId) === 'p1', `other pages added, reordered and deleted end nothing (${JSON.stringify(kept)})`)
+      ok(await toastOf(B) === '', 'and nothing is said about it')
+      // the page itself
+      await pressOn(B, 'p')
+      await line(wave(300), () => docByA(w, (d) => { d.pages = d.pages.filter((g) => g.id !== 'p1') }))
+      const end = [await B.evaluate(() => window.bento.store.pageId), (await strokes()).length, await toastOf(B)]
+      ok(end[0] === 'p3' && end[1] === 0 && /page you were on was deleted/.test(end[2]), `the page being drawn on deleted: the stroke ends, with a sentence (${JSON.stringify(end)})`)
+      await ctx.close()
+    }
+    quiet()
+  }
+  // ─────────── AT. two people: one label
+  if (section('AT. two people: one label')) {
+    const { errors, quiet, world, same, byA, settle, shapeOf, depthOf, editing, openLabel, compose } = twoPeople()
+    {
+      const w = await world(), { A, B, ctx } = w
+      const textAt = async (pg, id = 'b1') => (await shapeOf(pg, id))?.text
+      await openLabel(B, 'b1')
+      const d0 = await depthOf(B)
+      await B.keyboard.press('Control+Home'); await B.keyboard.type('X')
+      await byA(w, (g) => { const s = g.shapes[0]; s.text = s.text.replace('two', 'twoPQ') })
+      const seen = await editing(B)
+      await B.keyboard.press('Control+End'); await B.keyboard.type('Y'); await settle(w)
+      const live = await textAt(A)
+      await B.keyboard.press('Escape'); await settle(w)
+      const done = [await textAt(A), await textAt(B), await depthOf(B) - d0]
+      ok(seen?.v === 'Xone twoPQ six' && seen.at === 1, `their letters show in the open label, my caret stays where it was (${JSON.stringify(seen)})`)
+      ok(live === 'Xone twoPQ sixY', `mine reach them while I type ("${live}")`)
+      ok(JSON.stringify(done) === '["Xone twoPQ sixY","Xone twoPQ sixY",1]', `typed at both ends around theirs: every letter once, one undo step (${JSON.stringify(done)})`)
+      // undo and redo of that, with more of theirs since
+      await byA(w, (g) => { const s = g.shapes[0]; s.text = s.text.replace('six', 'siRx') })
+      await B.evaluate(() => window.bento.store.undo()); await settle(w)
+      const un = await textAt(A)
+      await B.evaluate(() => window.bento.store.redo()); await settle(w)
+      ok(un === 'one twoPQ siRx' && await textAt(A) === 'Xone twoPQ siRxY', `undo takes my letters and only mine, redo brings back only them ("${un}", "${await textAt(A)}")`)
+
+      // letters that all look alike: the caret goes by which letter, not by what it says
+      await byA(w, (g) => { g.shapes[0].text = 'aaaa' })
+      await openLabel(B, 'b1'); await B.keyboard.press('Control+Home'); await B.keyboard.press('ArrowRight'); await B.keyboard.press('ArrowRight')
+      await byA(w, (g) => { g.shapes[0].text = 'baaaa' })
+      await byA(w, (g) => { g.shapes[0].text = 'baaaaa' })
+      await B.keyboard.type('X'); await settle(w)
+      const like = await textAt(A)
+      ok(like === 'baaXaaa', `the caret keeps its letter among equal ones ("${like}")`)
+      // typed in two places with no pause, before anything is sent
+      await B.keyboard.press('Control+Home'); await B.keyboard.type('1'); await B.keyboard.press('Control+End'); await B.keyboard.type('2')
+      await byA(w, (g) => { const s = g.shapes[0]; s.text = s.text.replace('X', 'XK') })
+      await B.keyboard.press('Escape'); await settle(w)
+      ok(await textAt(A) === '1baaXKaaa2' && await same(w), `two places typed at once ("${await textAt(A)}")`)
+
+      // an input method: their letters wait for the word to be finished
+      await byA(w, (g) => { g.shapes[0].text = 'one two' })
+      await openLabel(B, 'b1'); await B.keyboard.press('Control+Home')
+      let turn = 0
+      await compose(B, ['nihon', 'gogo'], () => byA(w, (g, c) => { const s = g.shapes[0]; s.text = `${c}${s.text}${c}` }, ['Q', 'R'][turn++]))
+      const during = await editing(B)
+      await B.keyboard.press('Escape'); await settle(w)
+      const ime = await textAt(A)
+      ok(during !== null && await same(w) && ime.includes('nihon') && ime.includes('gogo') && ime.length === 'one twonihongogoQQRR'.length && ime.endsWith('one twoQR'), `composed while they type at both ends: each word whole, once ("${ime}")`)
+
+      // which of several equal letters: by what it is, not by how the label reads
+      await byA(w, (g) => { g.shapes[0].text = 'aaaa' })
+      await openLabel(B, 'b1'); await B.keyboard.press('Control+Home'); for (let i = 0; i < 3; i++) await B.keyboard.press('ArrowRight')
+      await compose(B, ['ZZ'], async () => { for (const v of ['aaxaa', 'aaaxaa', 'aaaaa']) await byA(w, (g, v) => { g.shapes[0].text = v }, v) })
+      await B.keyboard.press('Escape'); await settle(w)
+      const equal = await textAt(A)
+      // The engine takes "<…>" as ONE letter: sent key by key, each key somebody
+      // else types in it at the same moment would leave another copy of it.
+      await byA(w, (g) => { g.shapes[0].text = 'a < b and c > d' })
+      await openLabel(B, 'b1'); await B.keyboard.press('Control+Home'); for (let i = 0; i < 11; i++) await B.keyboard.press('ArrowRight')
+      for (const [m, t] of [['W', '1'], ['X', '2'], ['Y', '3'], ['Z', '4']]) {
+        await Promise.all([B.keyboard.type(m), A.evaluate((t) => { const st = window.bento.store; st.change(() => { const s = st.page.shapes[0]; s.text = s.text.replace(' and', `${t} and`) }) }, t)])
+        await settle(w)
+      }
+      await B.keyboard.press('Escape'); await settle(w)
+      const angle = await textAt(A)
+      ok(angle === 'a < b1234 and cWXYZ > d' && await same(w), `both typing inside "<…>": once each ("${angle}")`)
+      await byA(w, (g) => { g.shapes[0].text = 'if a<b then c>d end' })
+      await openLabel(B, 'b1'); await B.evaluate(() => document.querySelector('.d-edit').setSelectionRange(7, 11))
+      await compose(B, ['else'], () => byA(w, (g) => { g.shapes[0].text += '!' }))
+      await B.keyboard.press('Escape'); await settle(w)
+      const word = await textAt(A)
+      ok(/^if a<b .*c>d end!$/.test(word) && !word.includes('then') && [...'else'].every((c) => word.slice(7).includes(c)), `a word composed over one inside "<…>" takes only that word ("${word}")`)
+      // a label that is no text, from a peer: the editor still closes
+      await openLabel(B, 'b1')
+      await A.evaluate(() => { window.bento.store.page.shapes[0].text = 5; window.bento.sync.flush() }); await settle(w)
+      await B.keyboard.press('Escape'); await frames(B)
+      const closed = await editing(B) === null && await B.evaluate(() => !document.querySelector('.d-edit'))
+      const turned = await B.evaluate(() => { window.bento.store.openPage('p2'); return window.bento.store.pageId })
+      // (drawing such a label fails, and is caught and said in the console, as before)
+      const thrown = errors.splice(0).filter((m) => !/a view failed/.test(m))
+      ok(closed && turned === 'p2' && thrown.length === 0, `a label sent as a number does not jam the open editor (${JSON.stringify([closed, turned, thrown])})`)
+      ok(equal === 'aaaaZZa', `a word composed after the third "a", while they put one before it, is still after that one ("${equal}")`)
+      await ctx.close()
+    }
+    quiet()
+  }
+  // ─────────── AU. two people: what I type in is deleted
+  if (section('AU. two people: what I type in is deleted')) {
+    const { quiet, world, same, byA, docByA, settle, depthOf, toastOf, editing, openLabel, pressOn } = twoPeople()
+    {
+      const w = await world(), { A, B, ctx } = w
+      await openLabel(B, 'b1'); await B.keyboard.press('Control+End'); await B.keyboard.type(' and my')
+      const d0 = await depthOf(B)
+      await byA(w, (g) => { g.shapes = g.shapes.filter((s) => s.id !== 'b1') })
+      const still = await editing(B)
+      const said = await toastOf(B)
+      await B.keyboard.type(' words'); await B.keyboard.press('Escape'); await settle(w)
+      const kept = await A.evaluate(() => window.bento.store.page.shapes.filter((s) => s.kind === 'text').map((s) => [s.text, s.x, s.y]))
+      ok(still !== null && kept.length === 1 && kept[0][0] === 'one two six and my words', `the shape deleted while I type in it: the text goes on as free text, on both (${JSON.stringify([still, kept])})`)
+      ok(kept[0] && near(kept[0][1], 40, 40) && near(kept[0][2], 80, 50) && /deleted/.test(said), `where the shape was, with a sentence ("${said}")`)
+      ok(await depthOf(B) - d0 === 1, `one undo step (${await depthOf(B) - d0})`)
+      await B.evaluate(() => window.bento.store.undo()); await settle(w)
+      ok(await A.evaluate(() => window.bento.store.page.shapes.map((s) => s.id).join()) === 'b2,a1,n', 'which undo takes away, on both')
+
+      // opened and not typed in: nothing is made of it
+      await openLabel(B, 'b2')
+      await byA(w, (g) => { g.shapes = g.shapes.filter((s) => s.id !== 'b2') })
+      ok(await B.evaluate(() => window.bento.store.page.shapes.map((s) => s.id).join()) === 'a1,n' && await editing(B) === null && /deleted/.test(await toastOf(B)), `opened but not typed in: nothing is left behind, and it is said ("${await toastOf(B)}")`)
+
+      // the page
+      await openLabel(B, 'n'); await B.keyboard.press('Control+End'); await B.keyboard.type('ew words')
+      await docByA(w, (d) => { d.pages.shift() })
+      const on = await editing(B)
+      await B.keyboard.type('!'); await B.keyboard.press('Escape'); await settle(w)
+      const there = await A.evaluate(() => window.bento.doc.pages.map((g) => g.shapes.map((s) => s.text)))
+      const inView = await B.evaluate(() => { const n = [...document.querySelectorAll('.d-world .d-item')].at(-1)?.getBoundingClientRect(); return !!n && n.x > 0 && n.y > 0 && n.right < innerWidth && n.bottom < innerHeight })
+      ok(on !== null && JSON.stringify(there) === '[["other","new words!"]]' && inView && /page/.test(await toastOf(B)), `the page deleted while I type on it: the text goes on, on the page now open, in view (${JSON.stringify([there, inView, await toastOf(B)])})`)
+      ok(await same(w), 'both have the same drawing')
+      await ctx.close()
+    }
+    {
+      // a comment being written on a page that is deleted
+      const w = await world(), { B, ctx } = w
+      await B.evaluate(() => window.bento.select(['b2'])); await pressOn(B, 'Alt+Shift+C'); await B.waitForTimeout(120)
+      await B.keyboard.type('Look at')
+      await docByA(w, (d) => { d.pages.shift() })
+      await B.waitForTimeout(80); await B.keyboard.type(' this')
+      const box = await B.evaluate(() => [document.querySelector('.d-cpop textarea')?.value ?? null, document.activeElement?.tagName, window.bento.store.pageId])
+      ok(JSON.stringify(box) === '["Look at this","TEXTAREA","p2"]', `a comment half written on a page that is deleted is still being written, on the page now open (${JSON.stringify(box)})`)
+      await ctx.close()
+    }
+    quiet()
+  }
+  // ─────────── AV. two people: undo
+  if (section('AV. two people: undo')) {
+    const { quiet, world, same, byA, settle, shapeOf, toastOf, pressOn } = twoPeople()
+    {
+      const w = await world(), { A, B, ctx } = w
+      await pressOn(B, 'r')
+      await drag(B, await toClient(B, { x: 600, y: 400 }), await toClient(B, { x: 720, y: 480 })); await settle(w)
+      const id = await B.evaluate(() => window.bento.store.page.shapes.at(-1).id)
+      await byA(w, (g, id) => { g.shapes.find((s) => s.id === id).fill = '#ff0000'; g.shapes.find((s) => s.id === 'a1').fill = '#00ff00' }, id)
+      const has = async () => { const [a, b] = [await shapeOf(A, id), await shapeOf(A, 'a1')]; return `${a?.fill},${b?.fill}` }
+      await pressOn(B, 'Control+z'); await settle(w)
+      const un = await has(), said = await toastOf(B)
+      await pressOn(B, 'Control+Shift+z'); await settle(w)
+      const re = await has()
+      ok(un === '#ff0000,#00ff00' && re === un, `I draw, they colour it and another; undo and redo leave their work (${un}; ${re})`)
+      ok(/changed/.test(said), `and undo says why the shape stays ("${said}")`)
+      ok(await same(w), 'both have the same drawing')
+      await ctx.close()
+    }
+    quiet()
   }
 } finally {
   await browser.close()

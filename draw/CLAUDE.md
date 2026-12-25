@@ -164,6 +164,11 @@ only known kinds, checked colours, bounded numbers, plain text, fresh ids.
 - Undo never moves identity or mode: steps touch only `title`, `router`, the
   page list and items. A removed page is stashed whole in its `DocStep`.
 - `replaceDoc` drops the history (it belongs to the old drawing).
+- **Undo with two people** (`travel`, `travelDoc`): a step takes away only what
+  is still as it left it (an item, a page, a comment somebody else has worked
+  on since stays: `lastChange.kept`, and main.ts says so), never returns what
+  somebody else deleted (`gone`), and moves back only what it moved
+  (`orderFor`). A label is taken back letter by letter (`rebaseText`).
 
 ## Canvas (canvas.ts)
 
@@ -184,6 +189,22 @@ only known kinds, checked colours, bounded numbers, plain text, fresh ids.
   in place and nodes redrawn; release calls one `store.change`; Escape
   (`cancelDrag`) restores originals. Turning, waypoint drags and pinches obey
   the same rule (section J). A pinch moves only the camera.
+- **A label being typed is in the model letter by letter** (`takeLabel` →
+  `store.typing`, a 'doc' with `lastChange.typing` and no step); closing the
+  editor is the one `change`. The sync engine finds what was typed since it last
+  looked as ONE run, so typing in a second place flushes first (`beforeinput`).
+  A remote change moves the caret by letter id (`textmerge.ts placeEdit`). A
+  composition is neither sent nor touched until it ends, nor is typing inside
+  a `<…>` or `&…;` until it moves on (`held`): the engine takes that as ONE
+  letter, and each key would replace it whole. Its shape or page
+  deleted, the same text box goes on over a new free text (`keepWords`).
+- **A remote change to the page's own settings is `lastChange.look`**, never
+  `full`: paper only. `full` for a remote change on the page shown redraws the
+  items (`remount`) and ends nothing; only `rebuild` (another page) ends gestures.
+- **A Format panel text field holds the repaint while it has unconfirmed
+  typing** (`format.ts textField`): use it for any new text field there. The
+  browser fires `change` on a field that is removed, so never commit from that
+  event directly.
 - `queueCull` runs in `requestAnimationFrame`: in a hidden tab culling never
   runs. Check `document.visibilityState` before calling it broken.
 - Input is Pointer Events on the root, with `setPointerCapture` in a try
@@ -281,6 +302,6 @@ Merge magnets (expect conflicts; resolve, do not pick a side):
   R (guides), S (quick-connect), T (commands), U (arrange), V (image export),
   W (mermaid), X/Xb (sync/collab), Y (ink), Z (images), AA (present),
   AB (Excalidraw), AC (find/minimap), AD (templates), AE to AN, AQ (the whole
-  build); AO and AP belong to the two unfinished branches. A two-letter id is
-  picked after a comma: `DRAW_SECTIONS=,AQ`. The header's mutant list and
+  build), AR to AV (two people at once); AO and AP belong to the two
+  unfinished branches. A two-letter id is picked after a comma: `DRAW_SECTIONS=,AQ`. The header's mutant list and
   the WebKit `'JNOP'` set are unioned too.

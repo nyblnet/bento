@@ -32,7 +32,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, normalize, posix } from 'node:path'
-import { matchTier } from './test-tiers.mjs'
+import { entryMatches, matchTier } from './test-tiers.mjs'
 
 export const APPS = ['slides', 'spaces', 'dash', 'type', 'talk', 'form', 'draw', 'mail']
 /** The app built when shared code changed and no app's own source did. */
@@ -423,6 +423,28 @@ export const ARTIFACTS = [
   { rig: 'test-frame-sandbox.mjs', sources: true, perShell: true, why: 'scans every <app>/src and kernel/src by a computed path the import graph cannot see: keyed on its sources, never only on the shell\'s bytes; scans each built shell on its own and notes one not built, so a release builds only its own' },
 ]
 
+/**
+ * Files a rig finds by listing folders, or by a path built from an app's name: the
+ * graph sees neither, so a change to one neither ran the rig nor renewed its cached
+ * pass. #1396 was merged that way with test-offline.ts red. Measured, not guessed: each
+ * fast rig was run with its file reads recorded, and what the graph did not know is here.
+ */
+const STYLES = /^(?:slides|spaces|dash|type)\/src\/styles\.css$/
+export const SCANS = [
+  { rig: 'test-offline.ts', files: /^[\w-]+\/src\/.*(?<!\.d)\.ts$/, why: 'no source file of any app may open a connection outside kernel/src/net.ts' },
+  { rig: 'test-css-balance.ts', files: /\.css$/, why: 'every stylesheet in the repository' },
+  { rig: 'test-frame-sandbox.mjs', files: /^[\w-]+\/src\/.*\.ts$/, why: 'every frame an app or the kernel makes' },
+  { rig: 'test-i18n-coverage.mjs', files: /^slides\/src\/i18n\//, why: 'every catalog and language pack' },
+  { rig: 'test-slides-pt-br.mjs', files: /^slides\/src\/i18n\/[\w-]+\.ts$/, why: 'the catalogs it compares' },
+  { rig: 'test-slides-sync-notice.ts', files: /^slides\/src\/i18n\/[\w-]+\.ts$/, why: 'its strings in every catalog' },
+  { rig: 'test-spaces-commands.ts', files: /^spaces\/src\/i18n\/[\w-]+\.ts$/, why: 'its strings in every catalog' },
+  { rig: 'test-ui-{dialog,menu,panel,toggle,tooltip}.ts', files: STYLES, why: 'the look each app gives the kernel\'s part' },
+  { rig: 'test-release-apps.mjs', files: /^(?:slides|spaces|dash)\/(?:package\.json|src\/main\.ts)$/, why: 'each app\'s version and name' },
+  { rig: 'test-export-secrets.ts', files: /^type\/src\/(?:about|main)\.ts$/, why: 'what type exports' },
+  { rig: 'test-dash-{coltype,surfaces,xlsx-carry,menu}.ts', files: /^dash\/src\/(?:main|panels|saveui|dropopen|filterui)\.ts$/, why: 'the app code around what each tests' },
+  { rig: 'test-webext-{background,connect}.ts', files: /^home\/webext\/src\/.*\.js$/, why: 'the extension\'s built-in scripts' },
+]
+
 /** Every app's build inputs: the app's folder (not its outputs) and everything its code imports. */
 export function buildInputs(graph, app) {
   const own = graph.files.filter((f) => f.startsWith(`${app}/`))
@@ -459,6 +481,7 @@ export function annotate(catalog, graph) {
     if (!step.scripts.some((s) => CODE.test(s)) && !tsc && step.wd !== '.') {
       for (const f of graph.dirFiles(`${step.wd}/`)) if (!reads.has(f)) reads.set(f, 1)
     }
+    for (const x of SCANS) if (step.scripts.some((p) => entryMatches({ rig: x.rig }, { scripts: [p], run: '', job: '' }))) for (const f of graph.files) if (x.files.test(f) && !(reads.get(f) <= 1)) reads.set(f, 1)
     // what the scripts/ half of its closure says it needs
     // (what it IMPORTS inside scripts/, not every file it reads as text: a rig
     // naming another script in a comment does not need that script's browser)

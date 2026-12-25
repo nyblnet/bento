@@ -1148,6 +1148,7 @@ export class Editor {
     // a document REPLACED under us (Replace-from-JSON, a restored version) may
     // be a different document with different credentials
     this.store.on('doc', () => this.collab?.tryJoin())
+    this.collab.followOfflineSwitch()
     if (this.liveSlot) this.liveSlot.replaceWith(this.collab.button())
   }
 

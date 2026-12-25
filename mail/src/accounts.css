@@ -5,6 +5,11 @@
 
 /* the bar: a small pill, a dot and a word, like slides' share state */
 .m-sync { gap: 6px; padding: 4px 9px; min-height: 28px; font-size: 12px; color: var(--muted); border-radius: 999px; }
+/* the person's own switch: a crossed-out cloud, readable where the word has no room */
+.m-sync > svg { display: none; }
+.m-sync-mode > svg { display: block; flex: none; }
+.m-sync-mode > .m-sync-dot { display: none; }
+.m-acct-offline { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font-size: 13px; }
 .m-sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good); flex: none; display: inline-block; }
 [data-state="syncing"] > .m-sync-dot, [data-state="syncing"] .m-acct-status .m-sync-dot { background: var(--blue); animation: m-sync-pulse 1.2s ease-in-out infinite; }
 [data-state="offline"] > .m-sync-dot, [data-state="offline"] .m-acct-status .m-sync-dot { background: var(--muted); }
