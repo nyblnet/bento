@@ -99,7 +99,7 @@ export function saveSearchDialog(ctx: AppContext, query: string): void {
     const p = viewProblem(ctx.store.doc, f.name.value, f.query.value);
     if (p) { f.err.textContent = problemText(p); (p === 'query' ? f.query : f.name).focus(); return false; }
     ctx.store.commit((doc) => { addView(doc, f.name.value, f.query.value); }, t('Save search'));
-    ctx.toast(t('Saved under Searches. Undo with ⌘Z.'));
+    ctx.toast(t('Saved under Searches.'), true);
   };
   const dlg = openDialog({ title: t('Save search'), cls: 'mvs-dialog', body: [f.box], actions: [{ label: t('Save'), kind: 'primary', run: save }] });
   f.name.select();
