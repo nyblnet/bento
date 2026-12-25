@@ -46,6 +46,7 @@ import { buildSpacePreview } from './preview'
 import { Store } from './store'
 import { Editor } from './editor'
 import { SyncSession } from './sync/session.ts'
+import { neverShared } from '../../kernel/src/sync/online.ts'
 import { isReaderCopy, stampSync } from './share.ts'
 import { recordOnSave } from './history.ts'
 import { projectForCopy } from '../../kernel/src/docfields.ts'
@@ -261,6 +262,13 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
   // wrote down: "A space does not phone home when it is opened".
   const session = new SyncSession(store)
   editor.connectSync(session)
+  // The recovery copy holds no keys. A space gets its own at its first share, so until
+  // it is saved this tab may be the only one that has them.
+  let savedRoom = store.doc.collab?.room
+  store.on('dirty', () => { if (!store.dirty) savedRoom = store.doc.collab?.room })
+  window.addEventListener('beforeunload', (e) => {
+    if (store.dirty && !store.readOnly && store.doc.collab && !neverShared(store) && savedRoom !== store.doc.collab.room) e.preventDefault()
+  })
 
   // A view-only copy is asked about FIRST: the kernel's copy table marks it
   // `readonly` as well (share.ts readerCopy), so a build that knows no roles

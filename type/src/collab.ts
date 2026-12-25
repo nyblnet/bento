@@ -366,9 +366,10 @@ export function initCollab(store: Store, editor: Editor): void {
     let written = false;
     await goLive();
     session.stampInto(store.doc);
+    // The keys are read again: the first share has just given the document its own.
     // Built in share.ts, the one place share copies are minted (and the place
     // test-export-secrets and test-type-share inspect).
-    const clone = await inviteCopy(store.doc, c.ownerPriv, { withHistory });
+    const clone = await inviteCopy(store.doc, store.doc.collab!.ownerPriv!, { withHistory });
     try {
       written = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'invite' });
       if (written) toastLive(t('Editor copy saved — recipients join live with edit access'));
@@ -535,7 +536,8 @@ export function initCollab(store: Store, editor: Editor): void {
       peers: () => session.peers(),
       flush: () => session.flush(),
       transports: () => session.transportKinds,
-      share: () => { void goLive().then(() => session.tellTabs()); return store.doc.collab; },
+      // resolves with the block once it is live: the first share gives it its keys
+      share: () => goLive().then(() => { session.tellTabs(); return store.doc.collab; }),
       unshare: () => stopSharing(session, hostStore(store)),
       online: () => onlineTransport()?.status ?? 'off',
     };
