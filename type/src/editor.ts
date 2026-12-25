@@ -49,6 +49,8 @@ export class Editor {
   onChange: (() => void) | null = null;
   /** fires when a peer deleted the paragraph being typed in, and what was typed was kept */
   onKept: (() => void) | null = null;
+  /** fires when a paste had a picture that cannot go where it was pasted */
+  onLeftOut: (() => void) | null = null;
   /** fires when a remote change had to be corrected here (#keep): the session does not
    *  listen while it applies one, so it has to be told that there is something to send */
   onCorrected: (() => void) | null = null;
@@ -798,8 +800,23 @@ export class Editor {
       const to = t && this.host.contains(t.startContainer) ? this.#resolve(t.startContainer, t.startOffset, 'start') : null;
       const drop = to && this.#real(to);
       this.#catchUp();
+      const m = drop && this.#moving;
+      this.#moving = null;
+      if (m) { this.#move(m, drop, e.dataTransfer); return; }
       this.#insertTransfer(e.dataTransfer, drop ? { a: drop, b: drop, collapsed: true } : this.#selectionEnds());
       return;
+    }
+    // The first half of a drag within the page. Across paragraphs it is an edit of the
+    // document, whose redraw would make Chrome give up the second half, and with it the
+    // words: keep the place, and do both when the drop comes.
+    this.#moving = null;
+    if (e.inputType === 'deleteByDrag') {
+      const s = this.#span();
+      if (s) {
+        e.preventDefault();
+        if (!this.store.locked) this.#moving = { a: this.#real(s.a), b: this.#real(s.b) };
+        return;
+      }
     }
     if (e.inputType !== 'insertCompositionText') this.#catchUp();
     // A selection the single-block path cannot follow — one that crosses
@@ -969,6 +986,25 @@ export class Editor {
     this.#replaceSpan(ends.a, ends.b, '', false, frags, plain);
   }
 
+  #moving: { a: Pos; b: Pos } | null = null;
+
+  /** Words dragged from a..b to `to`: one step, so one ⌘Z. */
+  #move({ a, b }: { a: Pos; b: Pos }, to: Pos, dt: DataTransfer | null): void {
+    const body = this.store.doc.body, i = (p: Pos) => body.findIndex(x => x.id === p.id);
+    const order = (p: Pos, q: Pos) => i(p) - i(q) || p.at - q.at;
+    if (i(a) < 0 || i(b) < 0 || i(to) < 0 || (order(to, a) >= 0 && order(to, b) <= 0)) return;   // dropped on itself
+    if (!readTransfer(dt).frags.length) return;
+    const at: Ends = { a: to, b: to, collapsed: true };
+    this.store.together(() => {
+      // the later place first: what is before it stays where it is
+      if (order(to, a) < 0) { this.#replaceSpan(a, b, '', false); this.#insertTransfer(dt, at); return; }
+      this.#insertTransfer(dt, at);
+      const c = this.caret();
+      this.#replaceSpan(a, b, '', false);
+      if (c && this.#el(c.id)) this.setCaret(c);
+    });
+  }
+
   // ───────────────────────────────────────────────────── ranges across blocks
 
   /**
@@ -1096,7 +1132,7 @@ export class Editor {
         at += line.length;
       }
       caret = { id: d.body[k].id, at };
-      if (frags?.length) caret = insertIn(d, k, at, frags, { plain, tracked, put });
+      if (frags?.length) caret = insertIn(d, k, at, frags, { plain, tracked, put, leftOut: () => this.onLeftOut?.() });
       if (split) {
         const tailId = splitIn(d, k, at);
         if (tailId) caret = { id: tailId, at: 0 };
@@ -1563,12 +1599,15 @@ const joinable = (f: Frag): boolean => f.kind !== 'cell' && f.kind !== 'image' &
  * Marks, atoms and comment threads on the split block follow splitIn's rules.
  */
 function insertIn(d: TypeDoc, k: number, at: number, frags: Frag[],
-                  o: { plain: boolean; tracked: boolean; put: (k: number, next: Block, caret?: number) => Block }): Caret {
+                  o: { plain: boolean; tracked: boolean; put: (k: number, next: Block, caret?: number) => Block; leftOut: () => void }): Caret {
   const host = d.body[k];
   if (!host || !TEXT_KINDS.has(host.kind)) return { id: host?.id ?? '', at };
   let fs = frags.filter(f => f.kind === 'image' ? !!f.image : true);
   if (!fs.length) return { id: host.id, at };
-  const intoInline = o.tracked || host.kind === 'cell' || host.kind === 'caption' || /^h[1-3]$/.test(host.kind);
+  // a picture is a paragraph of its own; into a heading it goes as one, after it
+  const picture = fs.some(f => f.kind === 'image');
+  const intoInline = o.tracked || host.kind === 'cell' || host.kind === 'caption' || (/^h[1-3]$/.test(host.kind) && !picture);
+  if (intoInline && picture) o.leftOut();
   if (intoInline || (fs.length === 1 && joinable(fs[0]))) {
     let text = '';
     const marks: Mark[] = [];
@@ -1625,7 +1664,8 @@ function insertIn(d: TypeDoc, k: number, at: number, frags: Frag[],
   // a table or a picture pasted into an empty paragraph takes its place
   const keepHead = !(wasEmpty && head.text === '' && !joinable(fs[0])
                      && !ATOM_KEYS.some(key => head[key]?.length));
-  d.body.splice(k, 2, ...(keepHead ? [head] : []), ...blocks, tail);
+  // not splice(…blocks): a long paste has more of them than a call takes arguments
+  d.body = [...d.body.slice(0, k), ...(keepHead ? [head] : []), ...blocks, tail, ...d.body.slice(k + 2)];
   return caret;
 }
 

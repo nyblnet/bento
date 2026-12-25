@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.": "圖片未貼上。圖片不能放入表格儲存格、標號或正在追蹤修訂的文件。",
   "Someone deleted the paragraph this note was for.": "有人刪除了此註腳所在的段落。",
   "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "未做任何變更：之後有人修改過同一段文字，執行此操作會刪掉對方的內容。再按一次可處理更早的一步。",
   "Someone deleted this paragraph. What you typed is kept.": "有人刪除了此段落。你輸入的內容已保留。",

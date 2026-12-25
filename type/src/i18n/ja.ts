@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.": "画像は貼り付けられませんでした。表のセル、キャプション、変更履歴を記録中の文書には入れられません。",
   "Someone deleted the paragraph this note was for.": "この脚注を付ける段落は、ほかの人が削除しました。",
   "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "変更は行われませんでした。その後ほかの人が同じ文章を編集しており、これを行うとその内容が失われます。もう一度押すと、その前の操作に進みます。",
   "Someone deleted this paragraph. What you typed is kept.": "この段落はほかの人が削除しました。入力した内容は残してあります。",

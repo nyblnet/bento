@@ -1048,6 +1048,24 @@ async function pasteShapes() {
       `a pasted table is a real table, header row kept, with a paragraph after it (${JSON.stringify(shape)})`)
   }
   {
+    // what a review of this found (2026-12-25)
+    const row = async (what, data, want) => { const { shape } = await pasteInto(p, data); ok(same(shape.map((x) => x.slice(0, 2).concat(x[4] ?? [])), want), `${what} (${JSON.stringify(shape).slice(0, 300)})`) }
+    await row('a cell over two rows leaves the place under it empty', { 'text/html': '<table><tr><th>Region</th><th>City</th></tr><tr><td rowspan="2">North</td><td>Oslo</td></tr><tr><td>Bergen</td></tr></table>' },
+      [['cell', 'Region', 'T1/2h'], ['cell', 'City', 'T1/2h'], ['cell', 'North', 'T1/2'], ['cell', 'Oslo', 'T1/2'], ['cell', '', 'T1/2'], ['cell', 'Bergen', 'T1/2'], ['para', '']])
+    await row('code keeps its indentation', { 'text/html': '<pre>if x:\n    return 1</pre>' }, [['para', 'if x:'], ['para', '    return 1']])
+    await row('and from an editor that styles its lines', { 'text/html': '<div style="white-space: pre;"><div><span>if x:</span></div><div><span>    </span><span>return 1</span></div></div>' }, [['para', 'if x:'], ['para', '    return 1']])
+    await row('part of a line keeps the space at its end', { 'text/html': '<meta charset="utf-8"><span>big </span>' }, [['para', 'big ']])
+    await row('a no-break space inside a number stays one', { 'text/html': '<p>10&nbsp;000 is&nbsp; much</p>' }, [['para', '10\u00a0000 is much']])
+    const clip = (body) => ({ 'application/x-bento-type': JSON.stringify({ format: 'bento/type-clip', v: 1, body }), 'text/plain': 'plain words' })
+    const c = (text, table, cols) => ({ kind: 'cell', text, cell: { table, cols } })
+    await row('a damaged fragment still makes whole tables', clip([c('1', 't', 3), c('2', 't', 2), c('3', 't', 3), c('4', 't', 3), { kind: 'para', text: 'x' }, c('5', 't', 2)]),
+      [['cell', '1', 'T1/3'], ['cell', '2', 'T1/3'], ['cell', '3', 'T1/3'], ['cell', '4', 'T1/3'], ['cell', '', 'T1/3'], ['cell', '', 'T1/3'], ['para', 'x'], ['cell', '5', 'T2/2'], ['cell', '', 'T2/2'], ['para', '']])
+    await row('one that cannot be read leaves the plain text', clip([{ kind: 'para', text: 'bad', marks: [{ t: 'link', from: 0, to: 3, href: {} }] }]), [['para', 'plain words']])
+    const many = Array.from({ length: 12000 }, (_, i) => ({ kind: 'para', text: `n${i}` }))
+    const { shape } = await pasteInto(p, clip(many))
+    ok(shape.length === 12000 && shape[11999][1] === 'n11999', `12,000 paragraphs all arrive (${shape.length}, ending ${JSON.stringify(shape.at(-1))})`)
+  }
+  {
     // a drop lands where it was dropped, not where the selection was
     await p.evaluate(([b]) => window.__pt.load(b), [[{ id: 'a', kind: 'para', text: 'Alpha beta' }, { id: 'b', kind: 'para', text: 'Gamma' }]])
     await p.evaluate(() => window.__pt.select(['b', 2]))

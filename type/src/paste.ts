@@ -77,7 +77,7 @@ const BLOCK = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquo
   'table', 'caption', 'tr', 'td', 'th', 'thead', 'tbody', 'tfoot', 'body', 'html']);
 
 interface Fmt { b: boolean; i: boolean; u: boolean; s: boolean; code: boolean; href: string | null }
-interface Ctx { kind: BlockKind; level: number; depth: number; pre?: boolean }
+interface Ctx { kind: BlockKind; level: number; depth: number; pre?: boolean; mid?: boolean }
 
 /** A style attribute as lower-cased declarations. Read, never applied. */
 function styleOf(el: Element): Map<string, string> {
@@ -153,12 +153,18 @@ export function fromHtml(html: string, parse: (s: string) => Document = s => new
     cur = null;
   };
   const text = (raw: string, fmt: Fmt, ctx: Ctx): void => {
-    // preformatted text keeps its lines as paragraphs
-    if (ctx.pre && !cell && /[\r\n]/.test(raw)) {
-      raw.split(/\r\n?|\n/).forEach((seg, n) => { if (n) flush(); text(seg, fmt, { ...ctx, pre: false }); });
+    // preformatted text keeps its lines as paragraphs, and its spaces
+    if (ctx.pre && !cell) {
+      if (/[\r\n]/.test(raw)) {
+        raw.split(/\r\n?|\n/).forEach((seg, n) => { if (n) flush(); text(seg, fmt, ctx); });
+        return;
+      }
+      if (!raw) return;
+      cur ??= { kind: ctx.kind, level: ctx.level, text: '', marks: [] };
+      add(cur, raw.replace(/\u00a0/g, ' '), fmt);
       return;
     }
-    let t = raw.replace(/[\t\n\f\r ]+/g, ' ').replace(/ /g, ' ');
+    let t = raw.replace(/[\t\n\f\r ]+/g, ' ').replace(/(^|\s)\u00a0|\u00a0(?=\s|$)/g, '$1 ');   // one between two words is meant (10\u00a0000)
     let into = target();
     if (!into) {
       if (!t.trim()) return;
@@ -167,7 +173,9 @@ export function fromHtml(html: string, parse: (s: string) => Document = s => new
     }
     if (!into.text || into.text.endsWith(' ')) t = t.replace(/^ +/, '');
     t = t.replace(/ {2,}/g, ' ');
-    if (!t) return;
+    if (t) add(into, t, fmt);
+  };
+  const add = (into: { text: string; marks: Mark[] }, t: string, fmt: Fmt): void => {
     const from = into.text.length;
     into.text += t;
     const to = into.text.length;
@@ -181,16 +189,19 @@ export function fromHtml(html: string, parse: (s: string) => Document = s => new
   };
   const space = () => { const t = target(); if (t && t.text && !t.text.endsWith(' ')) t.text += ' '; };
 
-  const walk = (node: Node, fmt: Fmt, ctx: Ctx): void => {
+  const walk = (node: Node, fmt: Fmt, around: Ctx): void => {
     for (const child of Array.from(node.childNodes)) {
-      if (child.nodeType === 3) { text(child.nodeValue ?? '', fmt, ctx); continue; }
+      if (child.nodeType === 3) { text(child.nodeValue ?? '', fmt, around); continue; }
       if (child.nodeType !== 1) continue;                       // comments, Word's conditional ones too
+      let ctx = around;
       const el = child as Element;
       const tag = el.localName.toLowerCase();
       if (DROP.has(tag)) continue;
       const st = styleOf(el);
       if (isMsoMarker(st) || hidden(st)) continue;
       const f = fmtOf(el, tag, fmt, st);
+      const ws = st.get('white-space');
+      if (ws !== undefined) ctx = { ...ctx, pre: /^(pre|pre-wrap|break-spaces)\b/.test(ws) };
       if (tag === 'br') { if (cell) space(); else flush(); continue; }
       if (tag === 'hr') { if (!cell) flush(); continue; }
       if (tag === 'table') { if (cell) { space(); walk(el, f, ctx); space(); } else table(el, f, ctx); continue; }
@@ -239,8 +250,23 @@ export function fromHtml(html: string, parse: (s: string) => Document = s => new
     flush();
     const rows = [...el.querySelectorAll('tr')].filter(tr => tr.closest('table') === el);
     const grid = rows.map(tr => [...tr.children].filter(c => c.localName === 'td' || c.localName === 'th'));
-    const width = (r: Element[]) => r.reduce((n, c) => n + Math.max(1, Math.min(MAX_TABLE_COLS, Number(c.getAttribute('colspan')) || 1)), 0);
-    const cols = Math.max(0, ...grid.map(width));
+    const span = (c: Element, k: 'colspan' | 'rowspan') => Math.max(1, Math.min(k === 'colspan' ? MAX_TABLE_COLS : grid.length, Math.floor(Number(c.getAttribute(k))) || 1));
+    // Where each cell stands. One that spans columns or rows has its words in the first
+    // of its places and leaves the others empty, so that nothing after it slips.
+    const places: (Element | null)[][] = grid.map(() => []);
+    let cols = 0;
+    grid.forEach((r, ri) => {
+      let at = 0;
+      for (const c of r) {
+        while (places[ri][at] !== undefined) at++;
+        const wide = span(c, 'colspan');
+        for (let y = ri; y < Math.min(grid.length, ri + span(c, 'rowspan')); y++)
+          for (let x = at; x < at + wide; x++) places[y][x] ??= null;
+        places[ri][at] = c;
+        at += wide;
+      }
+      cols = Math.max(cols, places[ri].length);
+    });
     if (grid.length < 2 || cols < 2 || cols > MAX_TABLE_COLS) {
       for (const r of grid) for (const c of r) { flush(); walk(c, fmtOf(c, c.localName, fmt, styleOf(c)), { ...ctx, kind: 'para', level: 0 }); flush(); }
       flush();
@@ -249,25 +275,34 @@ export function fromHtml(html: string, parse: (s: string) => Document = s => new
     const id = uid('t');
     grid.forEach((r, ri) => {
       const head = ri === 0 && (r.every(c => c.localName === 'th') || rows[0].closest('thead') !== null);
-      let n = 0;
-      for (const c of r) {
-        cell = { text: '', marks: [] };
-        walk(c, fmtOf(c, c.localName, fmt, styleOf(c)), ctx);
-        const t = cell.text.trimEnd();
-        out.push({ kind: 'cell', text: t, ...(cell.marks.length ? { marks: normalize(cell.marks, t.length) } : {}),
-                   cell: { table: id, cols, ...(head ? { head: true } : {}) } });
-        cell = null;
-        const span = Math.max(1, Math.min(MAX_TABLE_COLS, Number(c.getAttribute('colspan')) || 1));
-        n += span;
-        for (let k = 1; k < span; k++) out.push({ kind: 'cell', text: '', cell: { table: id, cols, ...(head ? { head: true } : {}) } });
+      for (let x = 0; x < cols; x++) {
+        const c = places[ri][x];
+        let t = '', marks: Mark[] = [];
+        if (c) {
+          cell = { text: '', marks: [] };
+          walk(c, fmtOf(c, c.localName, fmt, styleOf(c)), { ...ctx, pre: false });
+          t = cell.text.trimEnd();
+          marks = normalize(cell.marks, t.length);
+          cell = null;
+        }
+        out.push({ kind: 'cell', text: t, ...(marks.length ? { marks } : {}), cell: { table: id, cols, ...(head ? { head: true } : {}) } });
       }
-      for (; n < cols; n++) out.push({ kind: 'cell', text: '', cell: { table: id, cols, ...(head ? { head: true } : {}) } });
     });
   };
 
   const root = doc.body ?? doc.documentElement;
   if (root) walk(root, { b: false, i: false, u: false, s: false, code: false, href: null }, { kind: 'para', level: 0, depth: 0 });
   flush();
+  // Part of a line, with no block around it: the space at either edge is part of it.
+  const only = out[0];
+  if (out.length === 1 && only.kind === 'para' && root && ![...root.querySelectorAll('*')].some(e => BLOCK.has(e.localName) || e.localName === 'br')) {
+    const all = (root.textContent ?? '').replace(/^[\r\n]+|[\r\n]+$/g, '');
+    if (/^[ \u00a0]/.test(all) && !only.text.startsWith(' ')) {
+      only.text = ` ${only.text}`;
+      if (only.marks) only.marks = only.marks.map(m => ({ ...m, from: m.from + 1, to: m.to + 1 }));
+    }
+    if (/[ \u00a0]$/.test(all) && !only.text.endsWith(' ')) only.text += ' ';
+  }
   return out;
 }
 
@@ -299,9 +334,8 @@ export function fromClip(raw: string): Frag[] | null {
   if (!json || typeof json !== 'object' || (json as { format?: unknown }).format !== CLIP_FORMAT) return null;
   const body = (json as { body?: unknown }).body;
   if (!Array.isArray(body)) return null;
-  const parsed = parseDoc(JSON.stringify({ format: 'bento/type', body: body.slice(0, 10000) }));
+  const parsed = parseDoc(JSON.stringify({ format: 'bento/type', body }));
   if (!parsed.ok) return null;
-  const tables = new Map<string, string>();
   const out: Frag[] = [];
   for (const b of parsed.doc.body) {
     if (!FRAG_KINDS.has(b.kind)) continue;
@@ -310,8 +344,7 @@ export function fromClip(raw: string): Frag[] | null {
     if (marks.length) f.marks = marks;
     if (b.level !== undefined) f.level = b.level;
     if (b.cell) {
-      if (!tables.has(b.cell.table)) tables.set(b.cell.table, uid('t'));
-      f.cell = { table: tables.get(b.cell.table)!, cols: b.cell.cols, ...(b.cell.head ? { head: true } : {}) };
+      f.cell = { table: b.cell.table, cols: b.cell.cols, ...(b.cell.head ? { head: true } : {}) };
     }
     if (b.image) f.image = { ...b.image };
     if (b.caption) f.caption = { kind: b.caption.kind };   // what it captioned is in the other document
@@ -320,6 +353,20 @@ export function fromClip(raw: string): Frag[] | null {
     }
     if (b.kind === 'image' && !f.image) continue;
     out.push(f);
+  }
+  return wholeTables(out);
+}
+
+/** Every run of cells as one full grid with an id of its own, whatever the fragment claimed. */
+function wholeTables(frags: readonly Frag[]): Frag[] {
+  const out: Frag[] = [];
+  for (let k = 0; k < frags.length;) {
+    const c = frags[k].cell;
+    if (!c) { out.push(frags[k++]); continue; }
+    const table = uid('t'), cols = c.cols, from = c.table;
+    let n = 0;
+    for (; k < frags.length && frags[k].cell?.table === from; k++, n++) out.push({ ...frags[k], cell: { ...frags[k].cell!, table, cols } });
+    for (; n % cols; n++) out.push({ kind: 'cell', text: '', cell: { table, cols } });
   }
   return out;
 }
@@ -349,17 +396,15 @@ function cleanMarks(marks: readonly Mark[], len: number): Mark[] {
 export function readTransfer(dt: Pick<DataTransfer, 'getData' | 'types'> | null | undefined): { frags: Frag[]; plain: boolean } {
   if (!dt) return { frags: [], plain: true };
   const types = Array.from(dt.types ?? []);
-  if (types.includes(CLIP_MIME)) {
-    const frags = fromClip(dt.getData(CLIP_MIME));
-    if (frags) return { frags, plain: false };
-  }
-  if (types.includes('text/html')) {
-    const html = dt.getData('text/html');
-    if (html.trim()) {
-      const frags = fromHtml(html);
-      if (frags.length) return { frags, plain: false };
-    }
-  }
+  // one that cannot be read, however it was damaged, leaves the next to be tried
+  const read = (type: string, f: (s: string) => Frag[] | null): Frag[] | null => {
+    if (!types.includes(type)) return null;
+    try { return f(dt.getData(type)); } catch { return null; }
+  };
+  const own = read(CLIP_MIME, fromClip);
+  if (own) return { frags: own, plain: false };
+  const html = read('text/html', s => (s.trim() ? fromHtml(s) : null));
+  if (html?.length) return { frags: html, plain: false };
   return { frags: fromPlain(dt.getData('text/plain') ?? ''), plain: true };
 }
 
@@ -421,7 +466,7 @@ export function copiedCells(frags: readonly Frag[], offset: number): Frag[] {
     } else {
       const blank = (count: number, head?: boolean): Frag[] => Array.from({ length: count }, () =>
         ({ kind: 'cell', text: '', cell: { table: c.table, cols: c.cols, ...(head ? { head: true } : {}) } }));
-      out.push(...blank(before, c.head), ...run, ...blank((c.cols - (before + run.length) % c.cols) % c.cols));
+      for (const f of [...blank(before, c.head), ...run, ...blank((c.cols - (before + run.length) % c.cols) % c.cols)]) out.push(f);
     }
   }
   return out;

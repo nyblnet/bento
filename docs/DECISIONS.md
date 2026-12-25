@@ -23623,14 +23623,18 @@ Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-
   rules for a shared document (2026-12-24): the page catches up first, places are the document's, and in a tracked
   document the pasted words are marked where they went in.
 - **What a copy out of a table is:** one cell is its words; part of a row is a table of those cells; more than one row is
-  whole rows, the cells outside the selection empty, so that every column stays under its heading.
+  whole rows, the cells outside the selection empty, so that every column stays under its heading. What comes in is made
+  a full grid too: a cell over two rows leaves the place under it empty.
+- **Words dragged across paragraphs are moved in one step** when the drop comes. Deleting them first, as the browser asks,
+  redrew the page, Chrome gave up the drop, and the words were gone.
 - **A copy leaves out** footnotes, citations, cross-references and fields (each points into its document), embedded Bento
   documents, and blocks from a newer version. Captions, formulas and a contents list go along.
 - **`# `, `- `, `1. `, `> ` restyle a plain paragraph,** as a step of their own; not in a tracked document, which cannot record
   a change of style.
 - **A shortcut goes by the physical key only when the character says nothing** (⌘⌥1 types "¡"). Where the key typed a letter or a
   digit, that is the key: on Dvorak or AZERTY the marked one is another.
-- **Spaces are kept** (`white-space: pre-wrap`), on screen and in print. No line moves. The recorded print hashes are taken
+- **Spaces are kept** (`white-space: pre-wrap`), on screen and in print. No line moves, but in a file
+  that already has line feeds in a paragraph they now show as line breaks. The recorded print hashes are taken
   with that one line of CSS left out, so they still say that nothing else changed.
 - **OPEN, the owner's: Shift+Enter.** With spaces kept, a browser writes a line feed into the text. The format does not
   define one, so `#lineBreak` does what main did: a break on the screen only, gone at the next redraw.

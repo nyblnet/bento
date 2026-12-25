@@ -119,6 +119,29 @@ await run('Shift+Enter', async () => {
   is(await lines('g', 'h1'), ['liXne'], 'writes no line feed into the document')
 })
 
+await run('dragged across paragraphs', async () => {
+  const drag = async (a, b, at) => {
+    const pts = await B.evaluate(({ a, b, at }) => {
+      const el = (id) => document.querySelector(`#paper [data-id="${id}"]`), g = getSelection()
+      el(a[0]).scrollIntoView({ block: 'center' }); document.querySelector('#paper').focus()
+      g.setBaseAndExtent(el(a[0]).firstChild, a[1], el(b[0]).firstChild, b[1])
+      const pt = ([id, k]) => { const r = document.createRange(); r.setStart(el(id).firstChild, k); r.collapse(true); const q = r.getBoundingClientRect(); return [q.x + 1, q.y + q.height / 2] }
+      return [pt([a[0], a[1] + 1]), pt(at)]
+    }, { a, b, at })
+    await B.bringToFront(); await B.mouse.move(...pts[0]); await B.mouse.down(); await B.mouse.move(pts[0][0] + 8, pts[0][1], { steps: 3 }); await B.mouse.move(...pts[1], { steps: 8 }); await B.mouse.up(); await B.waitForTimeout(200)
+  }
+  await B.evaluate((more) => { window.bento.store.commit((d) => { d.body.splice(-1, 0, ...more) }); window.bento.editor.render() }, ['Red one', 'Blue two', 'Last line'].map((text, i) => ({ id: `r${i}`, kind: 'para', text })))
+  const now = () => lines('r0', 'z')
+  await drag(['r0', 4], ['r1', 4], ['r2', 5])
+  is(await now(), ['Red  two', 'Last one', 'Blueline'], 'down the page, the words arrive')
+  await key(B, 'z')
+  is(await now(), ['Red one', 'Blue two', 'Last line'], 'and one ⌘Z puts them back')
+  await drag(['r1', 5], ['r2', 4], ['r0', 4])
+  is(await now(), ['Red two', 'Lastone', 'Blue  line'], 'up the page as well')
+  await key(B, 'z')
+  is(await now(), ['Red one', 'Blue two', 'Last line'], 'and back')
+})
+
 await run('a caption and formulas', async () => {
   // last: `same` compares words, and a formula is drawn as something else
   await B.evaluate((more) => { window.bento.store.commit((d) => { d.body.splice(-1, 0, ...more) }); window.bento.editor.render() }, [{ id: 'k', kind: 'caption', text: 'Lamps', caption: { kind: 'table', of: 'x1' } }, { id: 'q', kind: 'math', text: 'x^2' }, { id: 'n', kind: 'para', text: 'Then y_1 too', marks: [{ t: 'math', from: 5, to: 8 }] }])

@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const fr: Catalog = {
+  "The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.": "L’image a été laissée de côté. Elle ne peut pas aller dans une cellule de tableau, une légende ou un document avec suivi des modifications.",
   "Someone deleted the paragraph this note was for.": "Quelqu’un a supprimé le paragraphe auquel cette note était destinée.",
   "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "Rien n’a été modifié : quelqu’un d’autre a depuis travaillé sur le même texte, et cela supprimerait son travail. Appuyez de nouveau pour l’étape précédente.",
   "Someone deleted this paragraph. What you typed is kept.": "Quelqu’un a supprimé ce paragraphe. Ce que vous avez saisi est conservé.",
