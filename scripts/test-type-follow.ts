@@ -9,6 +9,7 @@ import { SyncState } from '../type/src/sync/crdt.ts';
 import { Store } from '../type/src/store.ts';
 import { spliceText } from '../type/src/model.ts';
 import { trackEdit } from '../type/src/track.ts';
+import { commentsOnEdit } from '../type/src/comments.ts';
 import type { Block, TypeDoc } from '../type/src/model.ts';
 
 let checks = 0, failures = 0;
@@ -322,6 +323,29 @@ console.log('\n=== undo takes back mine only ===');
   const note = (id: string) => (d: TypeDoc) => { d.comments = { ...d.comments, [id]: { id } } as never; };
   r = run([{ text: 'one two' }, { text: 'last' }], s => s.commit(note('mine')), note('theirs'));
   ok(r.done && Object.keys(r.store.doc.comments ?? {}).join() === 'theirs', `a comment of mine goes, theirs beside it stays (${Object.keys(r.store.doc.comments ?? {})})`);
+}
+
+console.log('\n=== and the comments on the words ===');
+{
+  type Th = { block: string; from: number; to: number; orphan?: boolean; resolved?: boolean; messages: unknown[] };
+  const text = 'Alpha beta gamma delta', thread = (from: number, to: number) => ({ id: 'k', block: 'p0', from, to, quote: text.slice(from, to), messages: [{ id: 'm', author: 'Ann', at: 't', text: 'q' }] });
+  const go = (now: string, theirs: (d: TypeDoc) => void = () => {}, on = thread(6, 10)) => {
+    const store = new Store({ ...doc([{ text }, { text: 'last' }]), comments: { k: on } } as never), engine = new SyncState('me'); engine.adopt(store.doc as never);
+    const said = (): string => { const k = store.doc.comments?.k as unknown as Th | undefined, b = store.doc.body.find(x => x.id === k?.block); return !k ? 'gone' : k.orphan ? 'detached' : `${b?.text.slice(k.from, k.to)}${k.resolved ? ' resolved' : ''}${k.messages.length > 1 ? ' +1' : ''}`; };
+    store.commit(d => { const b = d.body[0], was = b.text; b.text = now; commentsOnEdit(d, 'p0', was, now); }, { scope: { block: 'p0' } });
+    const mid = said(), v = captureView(store.doc, engine, ['p0']); theirs(store.doc); store.touch(new RemoteChange(v, store.doc, engine));
+    store.undo(); const back = said(); store.redo(); const again = said(); store.undo();
+    return `${mid} > ${back} > ${again} > ${said()}`;
+  };
+  const edit = (f: (t: string) => string) => (d: TypeDoc) => { const b = d.body[0], was = b.text; b.text = f(was); commentsOnEdit(d, 'p0', was, b.text); };
+  const k = (f: (t: Th) => void) => (d: TypeDoc) => { const t = structuredClone(d.comments!.k) as unknown as Th; f(t); d.comments = { k: t } as never; };
+  const is = (got: string, want: string, what: string) => ok(got === want, `${what} (${got})`);
+  is(go('Alpha gamma delta'), 'detached > beta > detached > beta', 'deleted with its words, back with them, and so with redo');
+  is(go('Alpha be gamma delta'), 'be > beta > be > beta', 'cut short, and whole again');
+  is(go('MORE Alpha beta gamma delta'), 'beta > beta > beta > beta', 'typed before it: on the same words after undo');
+  is(go('Alpha gamma delta', edit(t => `THEIRS ${t}!`)), 'detached > beta > detached > beta', 'also when somebody has typed around it since');
+  is(go('Alpha gamma delta', k(t => { t.messages.push({}); t.resolved = true; })), 'detached > beta resolved +1 > detached > beta resolved +1', 'a reply and a tick made since are kept');
+  is(go('Alpha gamma delta', d => { d.comments = {}; }), 'detached > gone > gone > gone', 'a comment somebody deleted stays deleted');
 }
 
 const p: Pos = { id: 'p0', at: 0 }; void p;

@@ -23614,6 +23614,22 @@ typing run is sent when it pauses, and that undo refuses a whole step over one v
 
 Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-edit-browser.mjs`.
 
+## 2026-12-25 — slides: text box style, one text effect, and what auto-advance waits for
+
+- **Text box style** is five optional keys on a text element (`boxFill`, `boxStroke`, `boxStrokeWidth`, `boxRadius`,
+  `boxPadding`), inside the element's frame, which never moves. 1.3.2 draws plain text and keeps the keys on save. Text is
+  judged (contrast, a theme change) against its own opaque background first.
+- **One text effect.** Count-up and the typewriter rewrite the same words, so an element runs one. The panel switches one
+  off as the other goes on; a file that holds both runs the typewriter (`texttypewriter.ts countsUp`).
+- **The typewriter's bounds are constants** in `texttypewriter.ts`. The schema, the field and its tooltip read them; a
+  catalogue names them by `{min}` and `{max}`, never by number.
+- **Auto-advance holds where somebody went on purpose.** A state or a hidden slide takes no time from the deck, only one of
+  its own. An audience copy that follows never advances by itself; once the show has ended it does.
+- **A covered or minimised window makes auto-advance wait**, because animations stand still there. That is said in the
+  panel, in the speaker view, and in the show when the window is back.
+- **Path outlines morph** (`pathmorph.ts`), also from one library icon to another. This replaces "snaps at the swap" in
+  the icon library's entry of 2026-12-21.
+
 ## 2026-12-25 — bento/type is the one app that imports `convert/`, and only the modules listed
 
 `convert/` stays a library beside the apps: slides, dash, spaces and the kernel import nothing from it. bento/type reads and
@@ -23764,6 +23780,17 @@ history salt and comments. The copy table works on top-level fields, so a docume
 - **Known limit:** a document embedded before this keeps them in the file, and a live session still sends them.
 
 Guarded by `scripts/test-type-share.ts` and `scripts/test-type-embed-copy-browser.mjs`.
+
+## 2026-12-25 — bento/type: undo puts a comment back on its words
+
+A step that holds one paragraph held only that: ⌘Z brought back deleted words and left the comment on them detached, or on
+fewer words, or, after typing in front of it, on others.
+
+- **A paragraph's step also holds where its comments stood** (`store.ts` anchors), and only that. What was said or resolved
+  since stays; a comment somebody deleted stays deleted; one made since moves along with its words.
+- **It follows other people's typing** as the paragraph itself does. Redo is the same.
+
+Guarded by `scripts/test-type-follow.ts` and `scripts/test-type-remote-edit-more-browser.mjs`.
 
 ## 2026-12-25 — kernel: what arrives before its place is not lost
 
