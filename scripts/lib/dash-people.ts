@@ -33,7 +33,11 @@ export class Person {
     sync.onRefused = () => this.refusedN++
     sync.onKept = (k: Any) => { this.kept++; this.keptLog.push(k) }
   }
-  hear(ops: Any[]): void { const res = this.sync.apply(this.store.doc, copy(ops)); if (res.changed) this.store.changedRemotely(undefined, !res.structure && ops.every((o) => o.op === 'cvc')); this.out.push(...copy(this.sync.returned(this.store.doc))) }
+  hear(ops: Any[]): void {
+    const res = this.sync.apply(this.store.doc, copy(ops)), back = this.sync.returned(this.store.doc) // (as session.ts `applyRemote`)
+    if (back.length || res.changed) this.store.changedRemotely(undefined, !back.length && !res.structure && ops.every((o) => o.op === 'cvc'))
+    this.out.push(...copy(back))
+  }
   merge(o: Person): void { this.sync.mergeSnapshot(this.store.doc, copy(o.store.doc), copy(o.sync.toJSON())); this.out.push(...copy(this.sync.returned(this.store.doc))) }
   c(p: Any): void { kept(this.store, p) }
   sh(id = 's'): Any { return this.store.doc.sheets?.find?.((s: Any) => s?.id === id) }

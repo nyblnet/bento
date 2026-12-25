@@ -677,6 +677,18 @@ console.log('\nColumns of a dataset, and rows put back (what a reader of the las
     }
     ok(!wrong.length, 'many rows put in at once are in the same order for everybody', wrong.join(', '))
   }
+  { // a dataset put in whole again: where its rows stood in the version before is no news to those who hear of it from an old state
+    const [x, y, z] = ['ann', 'bob', 'cat'].map((n) => new Person(n, book({}))), put = (from: number, n: number, at: number): Any[] => { x.c({ op: 'insertRows', sheet: 't', rids: Array.from({ length: n }, (_, i) => from + i), at: Array.from({ length: n }, (_, i) => at + i) }); return x.mail() }
+    const early = put(10, 2, 5); y.hear(early); z.hear(early); z.hear(put(20, 6, 7))
+    x.c({ op: 'setSheet', id: 't', sheet: { id: 't', name: 'T', kind: 'canvas', cells: {} } }); x.store.undo(); z.hear(x.mail()); z.merge(y)
+    ok(JSON.stringify(z.sh('t').rids) === '[[1,5],[10,2],[20,6]]', 'an old state moves no row of a dataset that was put in again since', z.sh('t').rids)
+  }
+  { // a row that came with a value in a column that has been put in again since: by its edit and by a state the same
+    const [x, y, z, w] = ['ann', 'bob', 'cat', 'dan'].map((n) => new Person(n, book({})))
+    y.c({ op: 'insertRows', sheet: 't', rids: [30], at: [2], values: { k: ['z'], m: [77] } }); const rows = y.mail()
+    x.c({ op: 'removeColumn', sheet: 't', col: 'm' }); x.store.undo(); const back = x.mail(); z.hear(back); w.hear(back)
+    w.hear(rows); z.merge(y); ok(shown(z) === shown(w), 'a new row and a column that is back: the same by an edit and by a state', diff(shown(z), shown(w)))
+  }
   { // by a snapshot: a correction that came before its row, and one in a column that is gone here
     const a = new Person('ann', book({})), b = new Person('bob', book({})), c = new Person('cat', book({})); a.c({ op: 'insertRows', sheet: 't', rids: [2010], at: [2] }); b.hear(a.mail()); b.c({ op: 'setOverrides', sheet: 't', keys: ['m:2010'], v: [{ v: 7, was: null }] }); c.hear(b.mail()); c.merge(a)
     ok(T(c).cells?.['m:2010']?.v === 7, 'a correction heard before its row, which then comes by a snapshot: it is there', T(c).cells)

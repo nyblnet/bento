@@ -503,8 +503,14 @@ function namesOf(tree: Node): string[] {
   const out = new Set<string>()
   // A name LET or LAMBDA binds is not a column, inside the brackets that bind it.
   const walk = (n: Node, bound: ReadonlySet<string>): void => {
+    if (n.k === 'bin') {
+      const chain: Node[] = []
+      while (n.k === 'bin') { chain.push(n.r); n = n.l }
+      walk(n, bound)
+      while (chain.length) walk(chain.pop()!, bound)
+      return
+    }
     if (n.k === 'ref') { if (!bound.has(n.name.toLowerCase())) out.add(n.name) }
-    else if (n.k === 'bin') { walk(n.l, bound); walk(n.r, bound) }
     else if (n.k === 'neg') walk(n.e, bound)
     else if (n.k === 'invoke') { walk(n.fn, bound); n.args.forEach((a) => walk(a, bound)) }
     else if (n.k === 'call' && n.name === 'LAMBDA') {
@@ -1422,12 +1428,17 @@ function evalNode(node: Node, ctx: EvalCtx): Cell | Vec {
       return ctx.grid && isVec(e) && writtenSize(e) !== '1x1' ? elementwise([e], ([x]) => minus(x)) : map1(e, minus)
     }
     case 'bin': {
-      const l = evalNode(node.l, ctx), r = evalNode(node.r, ctx)
-      if (ctx.loose) {
-        if (LOOSE_OPS.has(node.op)) return carryLoose(node.op, l, r)
-        if (node.op !== '&') return binop(node.op, map1(l, unempty), map1(r, unempty))
+      // (a sum of thousands is that deep on the left: down it by steps, not by calls)
+      const chain: Array<Node & { k: 'bin' }> = []
+      let first: Node = node
+      while (first.k === 'bin') { chain.push(first); first = first.l }
+      let l = evalNode(first, ctx)
+      for (let i = chain.length - 1; i >= 0; i--) {
+        const op = chain[i].op, r = evalNode(chain[i].r, ctx)
+        l = !ctx.loose ? (ctx.grid ? binopGrid(op, l, r) : binop(op, l, r)) : LOOSE_OPS.has(op) ? carryLoose(op, l, r)
+          : op !== '&' ? binop(op, map1(l, unempty), map1(r, unempty)) : ctx.grid ? binopGrid(op, l, r) : binop(op, l, r)
       }
-      return ctx.grid ? binopGrid(node.op, l, r) : binop(node.op, l, r)
+      return l
     }
     case 'call': return callFn(node, ctx)
   }
@@ -2061,7 +2072,10 @@ function finder(hay: Vec, mode: number, dir: number, many: boolean): (needle: Ce
 const exactKey = (v: Cell): string => { const n = numberIn(v); return n !== null ? `n${digits15(n)}` : identity(v) }
 
 const asVec = (v: Cell | Vec): Vec => (Array.isArray(v) ? v : [v])
-const choosesInside = (n: Node): boolean => (n.k === 'call' ? BRANCHING.has(n.name) || n.args.some(choosesInside) : n.k === 'bin' ? choosesInside(n.l) || choosesInside(n.r) : n.k === 'neg' ? choosesInside(n.e) : false)
+const choosesInside = (n: Node): boolean => {
+  for (; n.k === 'bin'; n = n.l) if (choosesInside(n.r)) return true
+  return n.k === 'call' ? BRANCHING.has(n.name) || n.args.some(choosesInside) : n.k === 'neg' && choosesInside(n.e)
+}
 
 /** Was optional argument `i` given? An EMPTY one (`SEQUENCE(3,,5)`) was not. */
 const given = (a: ReadonlyArray<Cell | Vec | undefined>, i: number): boolean => a.length > i && a[i] !== undefined
