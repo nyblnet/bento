@@ -23638,7 +23638,8 @@ and taken for delivered. Two people could work on in different texts, without a 
   nothing new stores nothing.
 - **The relay keeps one snapshot, and tells nobody.** Two people who come back at almost the same time replace each other's. So a copy
   whose upload is confirmed says so to the others: `need` with `stored`, the number it is kept under. The relay cannot read it, and older
-  versions ignore it. What a copy knows of the room is replaced by the highest one, never added to. Whoever stored last without something
+  versions ignore it. It is signed, and counts only if the relay checked that (a view-only copy could stop everybody from storing
+  otherwise), and only up to the last number the relay gave. What a copy knows of the room is replaced by the highest one, never added to. Whoever stored last without something
   stores again when it learns of it; the others only after some seconds, if it is still missing. Saying so BEFORE the upload was tried
   first: when that person then closed the tab, everybody believed it for good.
 - **No snapshot while edits are missing in between, or wait for something that has not come** (`gapped`). It would claim a number it does

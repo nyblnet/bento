@@ -722,7 +722,11 @@ export class SyncSession {
    *  may switch this copy's sharing. */
   private onTabFrame(f: Frame) {
     const s = f as unknown as SharingFrame
-    if (s?.t !== 'sharing') { this.onFrame(f); return }
+    if (s?.t !== 'sharing') {
+      if (f?.t === 'need') delete f.stored // what the room holds is heard from the relay, which checks who says it
+      this.onFrame(f)
+      return
+    }
     if (s.pv !== SYNC_V || typeof s.a !== 'string' || s.a === this.actor || typeof s.room !== 'string' || typeof s.on !== 'boolean' || !Number.isSafeInteger(s.at)) return
     const was = this.choices.get(s.room)
     if (was && (was.at > s.at || (was.at === s.at && (!was.on || s.on)))) return
@@ -2082,7 +2086,7 @@ export class SyncSession {
   /** merge a remote snapshot (relay replay for far-behind joiners) */
   applySnapshot(rdoc: SyncDoc, rstate: SyncStateJSON, fromRoom = false, q = 0) {
     if (!rstate || rstate.v !== SYNC_V) return // pre-v2 room snapshot — unusable
-    if (fromRoom) this.roomHolds(rstate.vv ?? {}, q)
+    if (fromRoom) { this.roomQ = -1; this.roomHolds(rstate.vv ?? {}, q) } // the relay's own word, over anybody's
     this.flush()
     this.applying = true
     const view = this.host.captureView?.()

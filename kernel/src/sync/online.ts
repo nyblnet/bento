@@ -1052,6 +1052,9 @@ export class OnlineTransport implements Transport {
     // and only the relay can answer it, so content-bearing frames are refused
     // without its stamp.
     if ((frame.t === 'ops' || frame.t === 'snap') && !this.vouched(env)) return
+    // What the room is said to hold decides whether we store: only from who may write, as
+    // the relay checked, and no number that the relay has not given yet.
+    if (frame.t === 'need' && frame.stored !== undefined && !(this.vouched(env) && frame.stored <= this.seq)) delete frame.stored
     if (this.inReplay && frame.t === 'ops') {
       for (const op of frame.ops) if (isOp(op)) this.replaySeen.add(`${op.a}:${op.s}`)
     }
@@ -1310,6 +1313,8 @@ export class OnlineTransport implements Transport {
       if (!enc) return
       let env: Record<string, unknown> = enc
       const id = nextFrameId()
+      const claim = frame.t === 'need' && frame.stored !== undefined
+      if (claim && this.signKey) env = { k: id, ...enc, g: await signFrame(this.signKey, enc.i, enc.d) }
       if (frame.t === 'snap' && this.signKey) {
         // A rejoining fork's snapshot is ephemeral (never persisted) but it
         // REPLACES what every live peer holds — the same authority as an op

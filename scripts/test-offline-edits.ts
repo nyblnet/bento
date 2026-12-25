@@ -206,6 +206,25 @@ const more: typeof rows = [
 /** big documents: by themselves, or they hold up the others */
 const big: typeof rows = [
   async () => {
+    const bad: string[] = []
+    for (const who of ['view-only', 'editor'] as const) {
+      const { doc, ann, ben } = await files(), { storage } = relayOf(doc).state as any, put = storage.put
+      let shut = true
+      storage.put = async function (k: any, ...v: any[]) { if (k === 'snap' && shut) throw new Error('no'); return put.call(this, k, ...v) }
+      const b = new Client(ben).join(), file = { ...ben, collab: { ...ben.collab } }
+      if (who === 'view-only') { delete file.collab.ownerPriv; delete file.collab.writerPriv }
+      const liar = new Client(file).join(); await settle(600)
+      const a = new Client(edited(ann, 0, ' OFFLINE')).join(); await until(() => read(b).includes('OFFLINE'), 3000); a.leave(); shut = false
+      liar.session.storeSoon = () => {} // does nothing itself, and says that everything is there
+      liar.session.send({ t: 'need', a: liar.session.actor, vv: Object.fromEntries(Object.keys(b.session.state.vv).map((k) => [k, 1e9])), stored: 1e9 })
+      await settle(14000); b.leave(); liar.leave(); await settle(200)
+      const c = new Client(ann).join()
+      if (!await same([c], 'ann: 1 OFFLINE | ben:', 3000)) bad.push(`${who}: “${read(c)}”`)
+      c.leave()
+    }
+    ok(!bad.length, `somebody claims that the room holds everything: not believed (${bad.join('; ') || 'view-only copy, editor'})`)
+  },
+  async () => {
     const bad: string[] = [], at = [0, 200, 400, 700]
     await Promise.all(at.map(async (ms) => {
       const { ann, ben } = await files(), mine = heavy(ann, 200), b = new Client(heavy(ben, 200)).join(); await settle(800)
