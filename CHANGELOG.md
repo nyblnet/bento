@@ -212,11 +212,14 @@ pre-1.0.
   the name; the names offered are the people in the live session, you, the
   deck's author and names already used in the deck — no accounts. Status
   travels in the file and the live session; it is never shown in the show,
-  print or exports, and audience copies and templates leave it out. A present-only file keeps
-  it in its source.
-<!-- PLACE FOR #1425. NOT in this release as it stands. If it is merged first: end the entry above with "and audience copies, present-only files and templates leave it out.", and move this line out, to the left margin. Delete this comment before signing either way:
-    - **Copies you hand out leave the team's working notes at home.** A present-only file no longer holds comments and their authors' names; it does hold your speaker notes and hidden slides, and its button says so. A deck embedded in a slide is treated like the deck around it: before, its notes and comments stayed in the file, also in an audience copy. Copies saved before still hold them.
--->
+  print or exports, and audience
+  copies, present-only files and templates leave it out.
+- **Copies you hand out leave the team's working notes at home.** A
+  present-only file no longer holds comments and their authors' names; it does
+  hold your speaker notes and hidden slides, and its button says so. A deck
+  embedded in a slide is treated like the deck around it: before, its notes
+  and comments stayed in the file, also in an audience copy. Copies saved
+  before still hold them.
 - **A live show survives a lost connection.** When the connection drops, the
   presenter is told that the audience is not receiving, and the show goes live
   again by itself on the same slide; after ten minutes away it stays ended, and
@@ -253,12 +256,11 @@ pre-1.0.
   (it stopped at 0.08). It is a setting of the deck, `typeWriterSeconds` under
   `present` in the document JSON; the usual speed is unchanged, and 1.3.2 and
   earlier play a faster setting at 0.08. Thanks to tikurahul.
-<!-- PLACE FOR #1395. NOT in this release as it stands. If it is merged first, move this line out, to the left margin; delete the comment before signing either way:
-    - **Formulas with a macro inside brackets draw again,** such as (\dd x), (\grad f) or a macro of your own in ( ) or [ ]; before, the whole formula failed. Thanks to lvhaojie456.
--->
-<!-- PLACE FOR #1165. NOT in this release as it stands. It is for people who build Bento from source, not for deck users. If it is merged first, move this line out, to the left margin; delete the comment before signing either way:
-    - **Building the single file works on Windows,** from Git Bash. Thanks to terminalchai.
--->
+- **Formulas with a macro inside brackets draw again,** such as (\dd x),
+  (\grad f) or a macro of your own in ( ) or [ ]; before, the whole formula
+  failed. Thanks to lvhaojie456.
+- **Building the single file works on Windows,** from Git Bash. Thanks to
+  terminalchai.
 - **Saving works in more places.** Where the browser refuses to show its save
   dialog, Bento downloads the file instead. In a very large deck (over about
   127 MB), automatic saving no longer stops for good when the browser can't
