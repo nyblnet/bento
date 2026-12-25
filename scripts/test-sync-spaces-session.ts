@@ -578,6 +578,16 @@ H('the property schema: one person adding a property never removes another\'s')
 }
 
 // ---------------------------------------------------------------------------
+H('an edit that has no place, while the page may not change')
+{
+  // what is held back for an open menu has numbers the next snapshot covers: the relay drops it then
+  const s = space('doc-held'), session = new SyncSession(s) as unknown as { mayApply: () => boolean; applyRemote(o: unknown[]): void; unplaced?(): unknown[] }
+  session.mayApply = () => false
+  session.applyRemote([{ a: 'far', s: 1, l: 50, op: 'set', sl: s.doc.pages[0].id, el: `${s.doc.pages[0].id}\u001fnever`, k: 'indent', v: 3 }])
+  ok(session.unplaced?.().length === 1, 'is among those that are sent to the room again')
+}
+
+// ---------------------------------------------------------------------------
 H('the people UI: who is on which page')
 {
   // Only the pure part. The panel, the dots and the three button states were
