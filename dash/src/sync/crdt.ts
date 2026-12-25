@@ -827,6 +827,8 @@ export interface ApplyResult {
   changed: boolean
   /** rows/columns/sheets appeared or moved — the grid must relayout, not repaint */
   structure: boolean
+  /** something else than cells of a spreadsheet and widths was carried out: also an edit that had been waiting for this one */
+  more?: boolean
 }
 
 const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)) as T)
@@ -2511,6 +2513,7 @@ export class DashSync {
     // Delivered (the sequence advanced, so no gap and no `need` storm) but
     // without effect. Gap-buffered and parked ops replay through here too.
     if (isUnsafeOp(op) || !validOp(op)) return
+    if (op.op !== 'cvc' && op.op !== 'cvz') res.more = true
     // One that cannot be carried out takes none of those after it along.
     try { this.effect(doc, op, res) } catch (err) { DashSync.onFailed(err, op) }
   }

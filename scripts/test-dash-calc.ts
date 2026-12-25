@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 registerHooks({ load: (u: string, c: unknown, n: (u: string, c: unknown) => unknown) => (u.endsWith('.css') ? { format: 'module', source: 'export {}', shortCircuit: true } : n(u, c)) } as never)
-const { Store } = await import('../dash/src/store.ts')
+const { Store, applyPatch } = await import('../dash/src/store.ts')
 const { DashSync, committableList } = await import('../dash/src/sync/crdt.ts')
 const { calculated, calculateAll, different, editionOf, NOT_READ, READ, recalculate, tune } = await import('../dash/src/calc.ts')
 const { cellKey, sameCell } = await import('../dash/src/cellformula.ts')
@@ -126,6 +126,40 @@ console.log('what a formula reads beside the cells')
     ok(at(st.doc, 0, 0, 'z') === 10, `a whole column has its first row still, once a row is put in above all (${String(at(st.doc, 0, 0, 'z'))})`)
   }
   {
+    const run = (cells: Any, edits: Any[], want: unknown, what: string, more: (d: Any) => void = () => {}): void => {
+      const st = new Store(book(cells)) as Any
+      more(st.doc); calculated(st.doc)
+      for (const e of edits) { st.commit(typeof e === 'function' ? e(st.doc) : e.op ? e : { op: 'setCanvasCells', sheet: 's', cells: e }); calculated(st.doc) }
+      const got = at(st.doc, 0, 5) as Any, right = (calculateAll(st.doc).get('s') as Any).values.get(cellKey(0, 5))
+      ok(sameCell(got, right) && (got?.code ?? got) === want, `${what} (${String(got)})`)
+    }
+    const col = { A1: { v: 'x' }, A2: { v: 'y' }, A3: { v: 'z' }, C1: { v: 'x' }, D1: { v: 5 }, C2: { v: 'q' }, D2: { v: 6 } }, look = '=SUM(XLOOKUP(A1:A9,C1:C2,D1:D2,1))'
+    run({ ...col, F1: { f: look } }, [{ A20: { v: 'w' } }], 13, 'a cell far below a range lets more of the range in')
+    run({ ...col, A20: { v: 'w' }, F1: { f: look } }, [{ A20: null }], 7, '…and less, once it is cleared')
+    run({ ...col, A20: { v: 'w' }, F1: { f: look } }, [{ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 19, count: -1 }], 7, '…or its row is deleted')
+    run({ A1: { v: 1 }, D1: { f: '=A1:A5' }, F1: { f: '=SUM(D1:D9)' } }, [{ A12: { v: 'note' } }, { D4: { v: 3 } }], '#SPILL!', 'a range put down as it is needs its room, once there is a cell below it')
+    const t = { id: 't', name: 'T', kind: 'table', columns: [{ id: 'm', name: 'Amount', type: 'number' }], rids: [[1, 3]], nextRid: 6, steps: [], cells: {}, data: { m: { enc: 'raw', v: [1, 2, 3] } } }
+    run({ F1: { f: '="Total of "&hdr' } }, [{ op: 'setColumn', sheet: 't', col: 'm', patch: { name: 'AMOUNT' } }], 'Total of AMOUNT', 'a name for the heading of a column that is called otherwise now', (d) => { d.sheets.push(copy(t)); d.names = { hdr: { ref: 'T[[#Headers],[Amount]]' } } })
+    run({ A1: { v: 1 }, A3: { v: 3 }, F1: { f: '=SUM(A3:A1)' } }, [{ A2: { v: 2 } }], 6, 'a range written from its last cell, on a sheet with a table', (d) => d.sheets.push({ ...copy(t), placed: { on: 's', r: 20, c: 5 } }))
+    run({ ...col, F1: { f: look } }, [{ B1: { v: 1 } }, { op: 'setSheetProps', sheet: 's', props: { rowOutline: { hidden: [[30, 31]] } } }, { A20: { v: 'w' } }], 13, '…also after something else changed in between')
+    run({ F1: { f: '=B3' }, B3: { f: '=r' } }, [{ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 1, count: 1 }], 4, 'a name for ROW()', (d) => { d.names = { r: { ref: 'ROW()' } } })
+    const st = new Store(book({ F1: { f: '=SUM(T!A1:A3)' } })) as Any
+    st.doc.sheets.push(copy(t)); calculated(st.doc)
+    st.commit({ op: 'setCells', sheet: 't', col: 'm', rids: [1], v: [100] })
+    const data = st.doc.sheets[1].data, m = data.m
+    let once = true
+    Object.defineProperty(data, 'm', { configurable: true, enumerable: true, get() { if (once) { once = false; throw new Error('once') } return m } })
+    let threw = false; try { calculated(st.doc) } catch { threw = true }
+    ok(threw && at(st.doc, 0, 5) === 105, `after a calculation that broke off the next one is not half an old one (${String(at(st.doc, 0, 5))})`)
+    const ann = new DashSync('ann') as Any, bob = new DashSync('bob') as Any, mine = book({ A1: { v: 1 } }), his = book({ A1: { v: 1 } })
+    for (const d of [mine, his]) d.sheets.push(copy(t))
+    ann.adopt(mine); bob.adopt(his)
+    const sent = (p: Any): Any[] => { const l = copy(ann.local(mine, [p])); applyPatch(mine, p); return l }
+    const one = sent({ op: 'setCanvasCells', sheet: 's', cells: { A5: { v: 9 } } }), two = sent({ op: 'setCells', sheet: 't', col: 'm', rids: [1], v: [1000] })
+    const early = bob.apply(his, two), late = bob.apply(his, one)
+    ok(!early.changed && late.more === true && his.sheets[1].data.m.v[0] === 1000, 'an edit of a dataset that waited for the one before it is told with that one')
+  }
+  {
     const st = make(), seen: unknown[] = []
     let more = true
     st.on('doc', () => { seen.push(at(st.doc, 4, 1)); if (more) { more = false; st.commit({ op: 'setCanvasCells', sheet: 's', cells: { A3: { v: 60 } } }) } seen.push(at(st.doc, 4, 1)) })
@@ -169,6 +203,10 @@ console.log('after an edit only what hangs on it is worked out, and comes to wha
       case 'look': return `=IFERROR(VLOOKUP(${a()},A1:F20,3,FALSE),"none")`
       case 'table': return `=SUM(Sales[Amount])+SUM(Sales[Twice])+${a()}`
       case 'stock': return n(2) ? `=SUM(Stock[Amount])+${a()}` : `=IFERROR(Stock!C2,0)+SUM(Stock!B1:B3)`
+      case 'match': return n(2) ? `=IFERROR(MATCH(${a()},${c}1:${c}9),"none")` : `=SUM(--ISNA(MATCH(${c}1:${c}9,A1:A2,0)))`
+      case 'xlook': return `=SUM(IFERROR(XLOOKUP(${c}1:${c}14,A1:A4,B1:B4,1),1))`
+      case 'back': return `=SUM(${c}9:${c}2)+COUNTA(${c}9:${c}9)`
+      case 'named': return n(2) ? `=IFERROR(SUM(amt+0),"none")` : `="Total "&hdr`
       case 'placed': return `=H14+SUM(G13:I20)+${a()}`
       case 'row': return '=SUM(3:4)'
       case 'blank': return `=COUNTBLANK(${c}:${c})+COUNTBLANK(H:H)`
@@ -179,11 +217,12 @@ console.log('after an edit only what hangs on it is worked out, and comes to wha
       case 'join': return `=TEXTJOIN(",",TRUE,${q})`
       case 'err': return `=IF(ISERROR(${a()}),1,2)`
       case 'spill': return n(2) ? `=SEQUENCE(${1 + n(3)})` : `=IF(SUM(${a()})>2,SEQUENCE(3),1)`
+      case 'whole': return `=${c}1:${c}${2 + n(6)}`
       case 'sort': return `=SORT(${q})`
       default: return `=${a()}+${w()}`
     }
   }
-  const CALM = ['sum', 'col', 'count', 'if', 'text', 'div', 'neg', 'name', 'link', 'sub', 'spark', 'now', 'sumif', 'look', 'table', 'stock', 'placed', 'row', 'err', 'blank', 'rows', 'dyn', 'let', 'arr', 'join', 'add', 'add']
+  const CALM = ['sum', 'col', 'count', 'if', 'text', 'div', 'neg', 'name', 'link', 'sub', 'spark', 'now', 'sumif', 'look', 'match', 'match', 'xlook', 'xlook', 'back', 'named', 'table', 'stock', 'placed', 'row', 'err', 'blank', 'rows', 'dyn', 'let', 'arr', 'join', 'add', 'add']
   const VALUES = [0, -0, 1, 2, 3, 7, -4, 2.5, '', 'x', 'Ulm', true, false, null, '5']
   const wrong = (doc: Any): string[] => { const x = calculated(doc), y = calculateAll(doc); return [...y].flatMap(([id, r]) => different(x.get(id), r).map((k) => `${id} ${k}: ${String((x.get(id) as Any)?.values.get(k))} and not ${String((r as Any).values.get(k))}`)) }
   const RUNS = Number(process.env.RUNS ?? 60), SEED = Number(process.env.SEED ?? 1), STEPS = 25
@@ -191,7 +230,7 @@ console.log('after an edit only what hangs on it is worked out, and comes to wha
   const codes = new Map<string, number>()
   tune.worth = -1
   const run = (seed: number): string | null => {
-    const n = rng(seed), kinds = seed % 5 === 0 ? [...CALM, 'spill', 'spill', 'sort'] : CALM
+    const n = rng(seed), kinds = seed % 5 === 0 ? [...CALM, 'spill', 'spill', 'whole', 'whole', 'sort'] : CALM
     // (a circle is worked out whole: most runs have none, as their formulas look only at what is above them)
     const loop = seed % 4 === 0
     const put = (r: number, c: number): Any => {
@@ -214,7 +253,7 @@ console.log('after an edit only what hangs on it is worked out, and comes to wha
     for (let i = 0; i < 10; i++) other[key(n(6), n(4))] = { v: VALUES[n(VALUES.length)] }
     const doc = book(cells)
     doc.sheets.push({ id: 'o', name: 'Other', kind: 'canvas', cells: other }, { id: 'far', name: 'Far', kind: 'canvas', cells: far }, table(), { ...table(), id: 'k', name: 'Stock', placed: undefined })
-    doc.names = { rate: { ref: 'Other!$A$1' }, block: { ref: 'S!$A$1:$B$2' } }
+    doc.names = { rate: { ref: 'Other!$A$1' }, block: { ref: 'S!$A$1:$B$2' }, amt: { ref: 'Stock[Amount]' }, hdr: { ref: 'Sales[[#Headers],[Amount]]' } }
     const person = (name: string): Any => {
       const sync = new DashSync(name) as Any, mine = copy(doc), out: Any[] = []
       sync.adopt(mine)
@@ -248,6 +287,7 @@ console.log('after an edit only what hangs on it is worked out, and comes to wha
         ['rows in and out', () => { const x = n(9); st.commit([{ op: 'shiftCanvas', sheet: 's', axis: 'row', at: x, count: 1 }, { op: 'shiftCanvas', sheet: 's', axis: 'row', at: Math.max(0, x + n(5) - 2), count: -1 }]) }],
         ['the table moved', () => st.commit({ op: 'setSheetProps', sheet: 't', props: { placed: { on: n(4) ? 's' : 'o', r: 10 + n(4), c: 6 + n(2) } } })],
         ['a tab and formulas', () => { const x = st.doc.sheets.find((q: Any) => q.id === 'far'); if (x) st.commit([{ op: 'setSheetProps', sheet: 'far', props: { name: `Far${i}` } }, { op: 'setCanvasCells', sheet: 'far', cells: Object.fromEntries(Object.entries(x.cells).filter(([, y]: Any) => y?.f && !n(3)).map(([k, y]: Any) => [k, { f: `${y.f}&"."` }])) }]) }],
+        ['a column renamed', () => st.commit({ op: 'setColumn', sheet: n(2) ? 'k' : 't', col: 'n', patch: { name: n(2) ? 'Amount' : 'AMOUNT' } })],
         ['rows and a value', () => st.commit([{ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 3, count: 1 }, cellsOf('s', { [key(3, c)]: { v: n(9) } })])],
         ['rows of the dataset', () => st.commit({ op: 'insertRows', sheet: 't', rids: [100 + i], at: [n(4)], values: { k: ['x'], n: [n(9)] } })],
         ['a tab', () => { const x = st.doc.sheets.find((q: Any) => q.id === (n(2) ? 'o' : 's')); if (x) st.commit({ op: 'setSheetProps', sheet: x.id, props: { name: `Tab${i}` } }) }],
@@ -260,8 +300,12 @@ console.log('after an edit only what hangs on it is worked out, and comes to wha
       act()
       const from = [tune.some, tune.carried, tune.all], kind = `${who === bob ? 'somebody else: ' : ''}${what}`
       if (who === bob) {
-        const ops = copy(bob.out.splice(0)), res = ann.sync.apply(ann.store.doc, ops)
-        if (res.changed) ann.store.changedRemotely(undefined, ops.every((o: Any) => o.op === 'cvz') || (!res.structure && ops.every((o: Any) => o.op === 'cvc')))
+        // (what he does arrives later now and then, and the last of it first)
+        if (n(3) === 0 && i < STEPS - 1) continue
+        const ops = copy(bob.out.splice(0)), last = ops.length > 1 && n(2) ? ops.splice(-1) : []
+        if (last.length) { const r = ann.sync.apply(ann.store.doc, last); if (r.changed) ann.store.changedRemotely(undefined, !r.more && !r.structure) }
+        const res = ann.sync.apply(ann.store.doc, ops)
+        if (res.changed) ann.store.changedRemotely(undefined, !res.more && (!res.structure || ops.every((o: Any) => o.op === 'cvz')))
       }
       ann.store.doc.modified = new Date(Date.UTC(2026, 0, 1) + i * 5_000_000).toISOString() // (time goes by)
       const w = wrong(ann.store.doc)
@@ -293,6 +337,8 @@ console.log('how long it takes')
     calculated(st.doc)
     let i = 0
     const one = took(() => st.commit({ op: 'setCanvasCells', sheet: 's', cells: { A7: { v: ++i } } })), row = took(() => st.commit({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: N / 10 - 20, count: 1 }))
+    const many = took(() => st.commit(Array.from({ length: 60 }, () => ({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 9, count: 1 }))))
+    ok(many < chains * 2.5, `…and sixty rows put in one by one take no longer than all of it: ${many.toFixed(0)} ms`)
     ok(one < chains / 2 && row < chains, `…an edit of one cell takes much less than all of it, and a row put in less: ${one.toFixed(0)} and ${row.toFixed(0)} ms`)
     tune.worth = worth
   }

@@ -975,7 +975,7 @@ export class SyncSession {
     try {
       const res = this.state.apply(this.store.doc, ops), back = this.giveBack()
       // (cells of spreadsheets and nothing else: what does not hang on them need not be worked out again)
-      if (back || res.changed) { this.keepOne(); this.afterRemoteChange(!back && (ops.every((o) => o.op === 'cvz') || (!res.structure && ops.every((o) => o.op === 'cvc')))) }
+      if (back || res.changed) { this.keepOne(); this.afterRemoteChange(!back && !res.more && (!res.structure || ops.every((o) => o.op === 'cvz'))) }
     } finally {
       this.applying = false
     }

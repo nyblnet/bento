@@ -147,6 +147,8 @@ export interface CellSource {
   covered?(row: number, col: number): boolean
   /** OPTIONAL. …and where they are. */
   tables?: ReadonlyArray<{ r0: number; c0: number; r1: number; c1: number }>
+  /** OPTIONAL. Another number whenever its cells reach further, or less far: ranges are cut to that (`clipRange`). */
+  extent?(): number
   /** OPTIONAL. What the cells of the sheet itself say, as this source read them. */
   said?: ReadonlyMap<string, Said>
   /** OPTIONAL. The dataset cell shown here, when a table is placed on this sheet: one of its
@@ -1119,6 +1121,7 @@ interface Before {
   timed: ReadonlySet<string>
   readers: Readers | null
   reads(k: string): Reads
+  cut(b: Box): string
 }
 /** A formula without its references, and where those point; `odd`: one of them points to no place. */
 interface Reads { expr: string; boxes: readonly Box[]; odd: boolean }
@@ -1132,7 +1135,7 @@ const PLACED = /\b(?:ROWS?|COLUMNS?|SUBTOTAL|AGGREGATE)\s*\(/i
  * sheet, and works out what hangs on them: the same results as all of it from nothing, or null when it cannot be sure of
  * that, and then all of it is worked out. After null it is of no more use.
  */
-export interface Kept { update(now: string | undefined, changes: ReadonlyMap<number, readonly string[]>): Map<string, CellRecalc> | null; /** null when nothing of it can be taken over */ before(): Before | null }
+export interface Kept { update(now: string | undefined, changes: ReadonlyMap<number, readonly string[]>): Map<string, CellRecalc> | null; /** before the sources are renewed: who reads what, and how much of a range */ ready(): void; /** null when nothing of it can be taken over */ before(): Before | null }
 
 export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kept?: Kept; was?: Was; /** what `was` came to is in this one */ carried?: boolean }): Map<string, CellRecalc> {
   /** name → the sheet POSITION a reference to that name resolves to. */
@@ -1159,7 +1162,9 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
   const timed = new Set<string>()
   const boxesOf = (at: number, bound: { deps: Dep[] }): Box[] => bound.deps.flatMap((d): Box[] => {
     const on = !d.at || d.positional ? -1 : d.sheet === undefined ? at : byName.get(sheetKey(d.sheet)) ?? -1
-    return on < 0 || d.at!.row < 0 || d.at!.col < 0 ? [] : [[on, d.at!.row, d.at!.col, d.at!.row + d.at!.rows - 1, d.at!.col + d.at!.cols - 1]]
+    if (on < 0 || d.at!.row < 0 || d.at!.col < 0) return []
+    const r1 = d.at!.row + d.at!.rows - 1, c1 = d.at!.col + d.at!.cols - 1
+    return [d.width !== undefined && d.at!.rows * d.at!.cols === 1 ? [on, d.at!.row, d.at!.col, r1, c1, 1] : [on, d.at!.row, d.at!.col, r1, c1]]
   })
   const readsOf = (k: string, at: number, bound: { expr: string; deps: Dep[] }): void => {
     readers!.set(k, boxesOf(at, bound))
@@ -1241,12 +1246,13 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
     arrays: Set<string>
     update?: (now: string | undefined, changes: ReadonlyMap<number, readonly string[]>) => string[] | null
     before: () => Before | null
+    ready: () => unknown
   }
 
   const anySpill = sheets.some((s) => s.source.spill)
 
   /** `start`: most of it is known (`carry`). Null when that does not do. */
-  const runPass = (prior: Map<string, SpillClaim>, begin?: (reads: (k: string) => Reads) => Start | null): Pass | null => {
+  const runPass = (prior: Map<string, SpillClaim>, begin?: (reads: (k: string) => Reads, cut: (b: Box) => string) => Start | null): Pass | null => {
     // How far each sheet reaches once the PREVIOUS pass's spills are counted.
     // A range over spilled cells must bind them — `SUM(A1:A20)` under a spill
     // that fills A1:A10 on a sheet that stores only A1 would otherwise clip to
@@ -1315,7 +1321,14 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
       const f = formulas.get(k)!, bound = bindRefs(formulaBody(f.src), scopeOf(f.at)), boxes = boxesOf(f.at, bound)
       return { expr: bound.expr, boxes, odd: boxes.length < bound.deps.length }
     }
-    const start = begin?.(readsBy)
+    /** how much of a range a formula is given: rows and columns from its first cell */
+    const cut = (b: Box): string => {
+      const at = { absCol: false, absRow: false }, x = clipOn(b[0], { from: { row: b[1], col: b[2], ...at }, to: { row: b[3], col: b[4], ...at } })
+      return x ? `${x.to.row - b[1]},${x.to.col - b[2]}` : ''
+    }
+    const extents = (): string => sheets.map((s) => s.source.extent?.() ?? 0).join()
+    let far = keep ? extents() : ''
+    const start = begin?.(readsBy, cut)
     if (begin && !start) return null
 
     // Edges, counted between cells that hold formulas — and now also from a
@@ -1693,9 +1706,13 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
 
     // (which formula waits for which is known by `readers`, and this is a lot)
     needs.clear(); feeds.clear(); left.clear(); queue.length = 0; lists.clear()
+    const ready = (): Readers => {
+      if (!readers) { readers = new Readers(node, cut); for (const [k, f] of formulas) readsOf(k, f.at, bindRefs(formulaBody(f.src), scopeOf(f.at))) }
+      return readers
+    }
     const update = (at: string | undefined, changes: ReadonlyMap<number, readonly string[]>): string[] | null => {
       clock = at
-      if (!readers) { readers = new Readers(node); for (const [k, f] of formulas) readsOf(k, f.at, bindRefs(formulaBody(f.src), scopeOf(f.at))) }
+      ready()
       const from = new Map<string, Place>(), due = new Set<string>(), did: string[] = []
       for (const k of timed) { from.set(k, { k, ...formulas.get(k)! }); due.add(k) }
       for (const [i, l] of changes) for (const key of l) {
@@ -1715,6 +1732,8 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
           due.add(k)
         }
       }
+      const wide = extents()
+      if (wide !== far) { far = wide; for (const k of readers!.recut()) if (formulas.has(k)) { from.set(k, { k, ...formulas.get(k)! }); due.add(k) } }
       return follow(from, due, did) ? did : null
     }
     /** Works out `due` and all that hangs on `from`. False: all of it has to be, and this is of no more use. */
@@ -1738,8 +1757,8 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
       return ok
     }
     if (start && !follow(start.from, start.due, [])) return null
-    const asBefore = (): Before | null => (rooms.size || graphs || cycles.length ? null : { sheets, formulas, values, links, sparks, arrays, timed, readers, reads: readsBy })
-    return { values, order, cycles, claims, links, sparks, arrays, before: asBefore, ...(keep && !cycles.length ? { update } : {}) }
+    const asBefore = (): Before | null => (rooms.size || graphs || cycles.length ? null : { sheets, formulas, values, links, sparks, arrays, timed, readers, reads: readsBy, cut })
+    return { values, order, cycles, claims, links, sparks, arrays, before: asBefore, ready, ...(keep && !cycles.length ? { update } : {}) }
   }
 
   /**
@@ -1747,7 +1766,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
    * references, each of those is the same rows and columns as before (all of them, and none between), and none of the
    * cells in them says something else. The rest is worked out, and all that hangs on it.
    */
-  const carry = ({ kept, moves, moved, other }: Was, reads: (k: string) => Reads): Start | null => {
+  const carry = ({ kept, moves, moved, other }: Was, reads: (k: string) => Reads, cut: (b: Box) => string): Start | null => {
     const old = kept.before()
     if (!old || graphs) return null
     const to = old.sheets.map((s) => { const i = atOf.get(s.id ?? s.name) ?? -1; return i >= 0 && sheets[i].kind === s.kind ? i : -1 })
@@ -1772,17 +1791,26 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
       return x
     }
     const under = (s: SheetSource, b: Box): boolean => !!s.source.tables?.some((t) => t.r0 <= b[3] && t.r1 >= b[1] && t.c0 <= b[4] && t.c1 >= b[2])
+    const cuts = new Map<string, boolean>()
+    /** is as much of a range given to a formula as before? */
+    const sameCut = (b: Box, x: Box): boolean => {
+      if (!b[5] && b[1] === b[3] && b[2] === b[4]) return true
+      const k = b.join()
+      let same = cuts.get(k)
+      if (same === undefined) cuts.set(k, (same = old.cut(b) === cut(x)))
+      return same
+    }
     /** where what a formula reads is now (of a dataset nobody says what has changed: null) */
     const now = (b: Box): Box | null => {
       const on = to[b[0]]
       if (on < 0 || sheets[on].kind !== 'spreadsheet' || under(old.sheets[b[0]], b)) return null
-      const r = lines(b[0], 'row', b[1], b[3]), c = lines(b[0], 'col', b[2], b[4]), x: Box | null = r && c && [on, r[0], c[0], r[1], c[1]]
-      return x && under(sheets[on], x) ? null : x
+      const r = lines(b[0], 'row', b[1], b[3]), c = lines(b[0], 'col', b[2], b[4]), x: Box | null = r && c && (b[5] ? [on, r[0], c[0], r[1], c[1], 1] : [on, r[0], c[0], r[1], c[1]])
+      return !x || under(sheets[on], x) || !sameCut(b, x) ? null : x
     }
-    const alike = (a: Box | null, b: Box): boolean => !!a && a.every((x, i) => x === b[i])
+    const alike = (a: Box | null, b: Box): boolean => !!a && a.length === b.length && a.every((x, i) => x === b[i])
     const out: Start = { values: new Map(), links: new Map(), sparks: new Map(), arrays: new Set(), from: new Map(), due: new Set() }
     const still = !moves.length && to.every((x, i) => x === i) && old.readers
-    readers = still ? old.readers! : new Readers(node)
+    readers = still ? old.readers! : new Readers(node, cut)
     const back = new Map(to.map((i, j) => [i, j])), used = new Set<string>()
     for (const [k, f] of formulas) {
       const j = back.get(f.at) ?? -1, r = j < 0 ? -1 : was(j, 'row', f.row), c = j < 0 ? -1 : was(j, 'col', f.col), o = r < 0 || c < 0 ? undefined : node(j, r, c), g = o === undefined ? undefined : old.formulas.get(o)
@@ -1818,6 +1846,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
       }
     }
     if (still) for (const k of old.formulas.keys()) if (!used.has(k)) readers.drop(k)
+    if (still) readers.recut(cut) // (whoever is given more or less of one is in `due`)
     for (const [j, i] of to.entries()) {
       const a = old.sheets[j].source.said, b = i < 0 ? undefined : sheets[i].source.said
       if (!a || !b) continue
@@ -1846,7 +1875,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
     return true
   }
 
-  const known = keep?.was ? runPass(new Map(), (reads) => carry(keep.was!, reads)) : null
+  const known = keep?.was ? runPass(new Map(), (reads, cut) => carry(keep.was!, reads, cut)) : null
   if (known) keep!.carried = true
   if (keep) delete keep.was // (or each would hold on to all that were before it)
   let pass = known ?? runPass(new Map())!
@@ -1901,10 +1930,10 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
   for (const [id, c] of pass.claims) {
     bucket(id)?.spills.set(cellOf(id), { anchor: cellOf(c.anchor), rows: c.rows, cols: c.cols })
   }
-  const step = pass.update, before = pass.before
+  const step = pass.update, before = pass.before, ready = pass.ready
   if (keep && step) {
     let last = out
-    keep.kept = { before, update: (at, changes) => {
+    keep.kept = { before, ready: () => { ready() }, update: (at, changes) => {
       const did = step(at, changes)
       if (!did) return null
       // whoever still holds the results of before keeps them as they were
@@ -2073,6 +2102,7 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'
   const reach = new Map<number, number>()
   let rows = 0
   let cols = 0
+  let extent = 0
   /** …and the same by the key it has in the document (`E6`), for `renew` */
   const keyed = new Map<string, { v: unknown; f: unknown }>()
 
@@ -2120,7 +2150,7 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'
       if (p.row >= rows) rows = p.row + 1
       if (p.col >= cols) cols = p.col + 1
       const far = reach.get(p.col)
-      if (far === undefined || p.row > far) reach.set(p.col, p.row)
+      if (far === undefined || p.row > far) { reach.set(p.col, p.row); extent++ }
     }
     if (seen < keyed.size) for (const key of [...keyed.keys()]) {
       if (all[key]) continue
@@ -2131,6 +2161,7 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'
       if (reach.get(p.col) === p.row) shrunk.add(p.col)
     }
     if (shrunk.size) {
+      extent++
       for (const c of shrunk) reach.delete(c)
       for (const k of cells.keys()) { const p = posOf(k)!; if (shrunk.has(p.col) && p.row > (reach.get(p.col) ?? -1)) reach.set(p.col, p.row) }
       rows = cols = 0
@@ -2143,6 +2174,7 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'
     get rows() { return rows },
     get cols() { return cols },
     renew,
+    extent: () => extent,
     said: cells,
     // THE SPREADSHEET KIND, and the only one. See the SPILL block above.
     spill: true,

@@ -35,7 +35,7 @@ export class Person {
   }
   hear(ops: Any[]): void {
     const res = this.sync.apply(this.store.doc, copy(ops)), back = this.sync.returned(this.store.doc) // (as session.ts `applyRemote`)
-    if (back.length || res.changed) this.store.changedRemotely(undefined, !back.length && !res.structure && ops.every((o) => o.op === 'cvc'))
+    if (back.length || res.changed) this.store.changedRemotely(undefined, !back.length && !res.more && !res.structure)
     this.out.push(...copy(back))
   }
   merge(o: Person): void { this.sync.mergeSnapshot(this.store.doc, copy(o.store.doc), copy(o.sync.toJSON())); this.out.push(...copy(this.sync.returned(this.store.doc))) }

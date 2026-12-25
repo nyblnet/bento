@@ -101,11 +101,12 @@ export function overlaySource(base: CellSource, placed: PlacedRead[]): CellSourc
       // The base clips to the cells IT holds; a table can sit past them, so
       // widen the tail to cover every rectangle — never move the head (a bound
       // range is paired with its neighbours by index).
-      const from = range.from
+      const { from: a, to: b } = range
+      const from = { ...a, row: Math.min(a.row, b.row), col: Math.min(a.col, b.col) }
       const to = {
-        ...range.to,
-        row: Math.min(range.to.row, Math.max(base.rows, down) - 1),
-        col: Math.min(range.to.col, Math.max(base.cols, across) - 1),
+        ...b,
+        row: Math.min(Math.max(a.row, b.row), Math.max(base.rows, down) - 1),
+        col: Math.min(Math.max(a.col, b.col), Math.max(base.cols, across) - 1),
       }
       if (to.row < from.row || to.col < from.col) return null
       return { from, to }

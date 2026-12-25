@@ -4,9 +4,11 @@
 // which they need each other. A formula is known by the places it was WRITTEN with (`A:A`, and not the part of it that
 // holds something now), so a value typed below the last one is found too.
 
-/** sheet position, first row, first column, last row, last column */
-export type Box = readonly [at: number, r0: number, c0: number, r1: number, c1: number]
-interface Range { box: Box; readers: Set<string> }
+/** sheet position, first row, first column, last row, last column; `range`: written as one, though it is one cell (`A9:A9`) */
+export type Box = readonly [at: number, r0: number, c0: number, r1: number, c1: number, range?: 1]
+/** `cut`: how much of it is given to a formula, as a range is cut to the cells there are. A cell far OUTSIDE it can change that. */
+interface Range { box: Box; readers: Set<string>; cut: string }
+const single = (b: Box): boolean => !b[5] && b[1] === b[3] && b[2] === b[4]
 type Step = string | Range
 
 const ROWS = 1 << 20
@@ -23,7 +25,15 @@ export class Readers {
   private readonly parts = new Map<string, Map<number, Set<Range>>>()
   private readonly of = new Map<string, Box[]>()
   private readonly key: (at: number, row: number, col: number) => string
-  constructor(key: (at: number, row: number, col: number) => string) { this.key = key }
+  private cut: (b: Box) => string
+  constructor(key: (at: number, row: number, col: number) => string, cut: (b: Box) => string) { this.key = key; this.cut = cut }
+  /** The ranges of which another part is given to formulas now than when this was last asked: their formulas. */
+  recut(cut = this.cut): Set<string> {
+    this.cut = cut
+    const out = new Set<string>()
+    for (const r of this.ranges.values()) { const c = cut(r.box); if (c !== r.cut) { r.cut = c; for (const f of r.readers) out.add(f) } }
+    return out
+  }
 
   /** what a formula reads, in place of what it read before */
   set(f: string, boxes: Box[]): void {
@@ -31,17 +41,17 @@ export class Readers {
     if (!boxes.length) return
     this.of.set(f, boxes)
     for (const b of boxes) {
-      if (b[1] === b[3] && b[2] === b[4]) { const k = this.key(b[0], b[1], b[2]), s = this.cells.get(k); if (s) s.add(f); else this.cells.set(k, new Set([f])); continue }
+      if (single(b)) { const k = this.key(b[0], b[1], b[2]), s = this.cells.get(k); if (s) s.add(f); else this.cells.set(k, new Set([f])); continue }
       const id = b.join()
       let r = this.ranges.get(id)
-      if (!r) { r = { box: b, readers: new Set() }; this.ranges.set(id, r); this.each(b, (m, n) => { const s = m.get(n); if (s) s.add(r!); else m.set(n, new Set([r!])) }) }
+      if (!r) { r = { box: b, readers: new Set(), cut: this.cut(b) }; this.ranges.set(id, r); this.each(b, (m, n) => { const s = m.get(n); if (s) s.add(r!); else m.set(n, new Set([r!])) }) }
       r.readers.add(f)
     }
   }
   boxes(f: string): readonly Box[] { return this.of.get(f) ?? [] }
   drop(f: string): void {
     for (const b of this.of.get(f) ?? []) {
-      if (b[1] === b[3] && b[2] === b[4]) { const k = this.key(b[0], b[1], b[2]), s = this.cells.get(k); s?.delete(f); if (s && !s.size) this.cells.delete(k); continue }
+      if (single(b)) { const k = this.key(b[0], b[1], b[2]), s = this.cells.get(k); s?.delete(f); if (s && !s.size) this.cells.delete(k); continue }
       const id = b.join(), r = this.ranges.get(id)
       if (!r) continue
       r.readers.delete(f)

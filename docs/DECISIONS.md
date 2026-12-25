@@ -24767,6 +24767,9 @@ for its references, each of those is the same rows and columns, all of them and 
 (`linesMoved`): what is found there is compared, so a wrong or missing hint costs time and no result. Worked out again in any case: what reads a dataset or
 cells under a table, whole columns and rows once lines move, ROW, COLUMN, SUBTOTAL and AGGREGATE, and errors that say why.
 
+**A formula also reads how far the cells of a sheet reach:** `A1:A9` is given to it as far as there are cells, so one in A20 can change the result. Each range is noted with
+how much of it was given (`Readers.recut`), and where that is another part its formulas are worked out. A name that stands for part of a table counts as changed each time.
+
 An edit has to SAY that it is of cells only (`cellsOnly`); whoever says nothing gets the way above. **Workbooks that take less than 12 ms are always worked out whole,** and opening one costs nothing more: who reads what is noted at the first edit.
 
 **In the rigs `bentoCalcCheck` holds every such result against all of it and throws,** in the people rig and in every browser rig that watches the screen
