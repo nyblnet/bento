@@ -26,8 +26,10 @@
 //      '·' stays between label and an opposite-direction name (measured), a
 //      non-string owner is no name in the dialog, and Apply on the untouched
 //      field keeps a stored name longer than the dialog's cap;
-//  11. the bytes of a saved present-only file hold no status and no assignee,
-//      on slides, variants or layouts, and the open deck keeps them.
+//  11. the bytes of saved present-only, audience and template files: what each
+//      leaves out of a slide (status, assignee, comments, notes) is in no slide,
+//      variant, layout or embedded deck, what it keeps is there, and the open
+//      deck keeps everything.
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -367,25 +369,33 @@ try {
     await ctx.close()
   }
 
-  // 11. a present-only file is handed out: the team's workflow stays home
-  console.log('\n— a present-only file —\n')
+  // 11. copies are handed out: the team's workflow stays home
+  console.log('\n— the copies for others —\n')
   {
+    const work = (t) => ({ notes: `notes-${t}`, status: `status-${t}`, owner: `owner-${t}`, comments: [{ id: 'c', x: 1, y: 1, author: `commenter-${t}`, text: `comment-${t}`, at: '2026-12-01T00:00:00Z' }] })
+    const inside = { format: 'bento/slides', version: 1, docId: 'docid-in', title: 'inside', collab: { room: 'room-in', key: 'key-in' }, slides: [slide('q', work('in'))], layouts: [] }
     const d = deck({ docId: 'status-handout' })
-    Object.assign(d.slides[0], { status: 'review', owner: 'Zelda Workname' })
-    Object.assign(d.slides[4], { status: 'status-word-9', owner: 'Zelda Workname' })
-    d.layouts = [{ ...slide('lay1'), name: 'Mine', status: 'draft', owner: 'Zelda Workname' }]
+    Object.assign(d.slides[0], work('slide'))
+    Object.assign(d.slides[4], work('variant'))
+    d.slides[2].elements.push({ id: 'em', type: 'embed', x: 0, y: 0, w: 200, h: 100, app: 'bento/slides', view: '<svg xmlns="http://www.w3.org/2000/svg"/>', doc: inside })
+    d.layouts = [{ ...slide('lay1'), name: 'Mine', ...work('layout') }]
     const { p, ctx, errors } = await open(fileWith(d, 'handout'))
-    const before = await p.evaluate(() => JSON.stringify([window.bento.doc.slides, window.bento.doc.layouts]))
+    await ctx.routeWebSocket(/.*/, () => {}) // an audience copy goes live: nothing leaves this machine
+    const now = () => p.evaluate(() => JSON.stringify([window.bento.doc.slides, window.bento.doc.layouts]))
+    const before = await now(), at = ['slide', 'variant', 'layout', 'in']
+    ok(at.every((t) => before.includes(`commenter-${t}`)), 'control: the open deck holds it all, the embedded deck too')
     await p.evaluate(() => { delete window.showSaveFilePicker }) // the download fallback
-    await p.click('.ed-btn-share')
-    const [got] = await Promise.all([p.waitForEvent('download', { timeout: 15000 }), p.locator('.ed-share-pop button', { hasText: 'Present-only file' }).click()])
-    const html = readFileSync(await got.path(), 'utf8')
-    const saved = JSON.parse(/<script[^>]*id="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(html)[1])
-    const all = [...saved.slides, ...(saved.layouts ?? [])]
-    ok(saved.readonly === true && all.length === 7 && html.includes('Slide s3a'), `control: it is the present-only file, with every slide and layout (${all.length})`)
-    ok(!html.includes('Zelda Workname') && !html.includes('status-word-9'), 'no assignee and no status word anywhere in its bytes')
-    ok(all.every((s) => !('status' in s) && !('owner' in s)), 'and no slide, variant or layout has either field')
-    ok(await p.evaluate(() => JSON.stringify([window.bento.doc.slides, window.bento.doc.layouts])) === before && before.includes('Zelda Workname'), 'the open deck keeps them')
+    for (const [label, gone] of [['Present-only file', ['status', 'owner', 'commenter', 'comment']], ['Audience copy', ['status', 'owner', 'commenter', 'comment', 'notes']], ['Template', ['status', 'owner']]]) {
+      if (!await p.isVisible('.ed-share-pop')) await p.click('.ed-btn-share')
+      const [got] = await Promise.all([p.waitForEvent('download', { timeout: 15000 }), p.locator('.ed-share-pop button', { hasText: label }).click()])
+      const html = readFileSync(await got.path(), 'utf8')
+      const words = (kinds) => kinds.flatMap((k) => at.map((t) => `${k}-${t}`)).filter((w) => html.includes(w))
+      const stays = ['status', 'owner', 'commenter', 'comment', 'notes'].filter((k) => !gone.includes(k))
+      ok(words(gone).length === 0 && !/docid-in|room-in|key-in/.test(html), `${label}: no ${gone.join(', ')} anywhere in its bytes, nor the embedded deck's keys (${words(gone).join(', ') || 'none'})`)
+      ok(words(stays).length === stays.length * 4 && html.includes('Slide s3a') && html.includes('Slide q'), `${label}: every slide and the embedded deck are there${stays.length ? ', with ' + stays.join(', ') : ''}`)
+      await p.waitForTimeout(300)
+    }
+    ok(await now() === before, 'the open deck keeps them')
     ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors[0] : ''}`)
     await ctx.close()
   }

@@ -11,6 +11,7 @@
  * change is the user's explicit commit, so collab replicas never derive (and
  * re-send) a status from content. docs/DECISIONS.md 2026-12-21.
  */
+import { hideOnSlides, TEMPLATE_HIDES } from './envelope.ts'
 import type { BentoDoc, Slide } from './model'
 
 /** The statuses this build offers, in workflow order. */
@@ -123,12 +124,8 @@ export function ownerSuggestions(src: { peers: string[]; self?: string | null; a
   return out.slice(0, max)
 }
 
-/** For templates and present-only files: the workflow of the deck they were made
- *  from means nothing there, and collaborators' names must not travel into every
- *  copy. */
+/** For templates: the workflow of the deck it was made from means nothing in
+ *  a fresh deck, and collaborators' names must not travel into every copy. */
 export function stripWorkflow(doc: BentoDoc): void {
-  for (const s of [...doc.slides, ...(doc.layouts ?? [])]) {
-    delete s.status
-    delete s.owner
-  }
+  hideOnSlides(doc, TEMPLATE_HIDES)
 }
