@@ -72,7 +72,8 @@ a password (below), light and dark themes, a phone layout, translations
   pane does the same (`src/focuskeep.ts`).
   One message of a list takes Tab: the one the reader was last at, kept by its
   id, or the newest. ↑ ↓ Home End walk the messages, Tab goes on into the
-  controls of the one in focus, and Esc goes back to the composer.
+  controls of the one in focus, and Esc goes back: from a control to its
+  message, from there to the composer.
 
 - **Files.** The paperclip, a paste or a drop onto a composer attaches files
   to the next message: up to 4 a message, 7 MB a file, 16 MB of files a talk.

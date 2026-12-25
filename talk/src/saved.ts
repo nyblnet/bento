@@ -195,7 +195,9 @@ export class Saved {
       const body = b.appendChild(el('span', 'bkm-body'))
       body.appendChild(el('span', 'bkm-text', label))
       if (hint) body.appendChild(el('span', 'bkm-hint', hint))
-      b.onclick = (e) => { e.stopPropagation(); close(); run() }
+      // the button first: a message's controls are drawn only while it has the
+      // focus, and shutting the menu takes the focused row away
+      b.onclick = (e) => { e.stopPropagation(); trigger.focus(); close(); run() }
       menu.appendChild(b)
       return b
     }
@@ -224,7 +226,7 @@ export class Saved {
     const key = (e: KeyboardEvent): void => {
       // focus has gone elsewhere (Tab, the composer): the keys are the page's
       if (!wrap.contains(document.activeElement)) { close(); return }
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); trigger.focus(); return }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); trigger.focus(); close(); return }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
       const rows = [...menu.querySelectorAll<HTMLElement>('.bkm-item')]
       const at = rows.indexOf(document.activeElement as HTMLElement)

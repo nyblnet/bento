@@ -134,6 +134,32 @@ try {
     const reacted = [await p.evaluate((m) => Object.keys(window.bento.doc.reacts ?? {}).some((k) => k.startsWith(m)), m), await on(p)]
     ok(J(reacted) === J([true, `${m} react:👍`]), `a reaction given by keyboard, the focus is on it (${J(reacted)})`)
 
+    // Esc on every control of the message, reached by Tab: to the message, then the composer
+    const row = () => p.evaluate((m) => document.querySelector(`[data-id="${m}"]`).focus(), m)
+    const seen = [], wrong = []
+    for (let i = 1; i < 16; i++) {
+      await row()
+      for (let j = 0; j < i; j++) await p.keyboard.press('Tab')
+      const at = await on(p)
+      if (!at.startsWith(m + ' ')) break
+      seen.push(at.slice(m.length + 1))
+      await p.keyboard.press('Escape'); const one = await on(p)
+      await p.keyboard.press('Escape'); const two = await on(p)
+      if (one !== m || two !== 'tkInput') wrong.push([at, one, two])
+    }
+    ok(!wrong.length && ['react', 'reply', 'pin', 'edit', 'delete', 'save', 'later', 'react:👍'].every((c) => seen.includes(c)), `Esc on any control of a message goes to the message, and then to the composer (${J([seen, wrong])})`)
+    const steps = []
+    await row(); await to('react'); await p.keyboard.press('Enter'); await to('pick:👍')
+    const picker = () => p.$$eval('.tk-picker', (ns) => ns.length)
+    await p.keyboard.press('Escape'); steps.push([await on(p) === `${m} react`, await picker()])
+    await p.keyboard.press('Escape'); steps.push([await on(p) === m])
+    await to('later'); await p.keyboard.press('Enter'); const menu = await p.$$eval('.tk-later.bkm-open, .tk-later .bkm-menu', (ns) => ns.length)
+    await p.keyboard.press('Escape'); steps.push([menu > 0, await on(p) === `${m} later`])
+    await p.keyboard.press('Escape'); steps.push([await on(p) === m])
+    await to('later'); await p.keyboard.press('Enter'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter')
+    steps.push([await on(p) === `${m} later`])
+    ok(J(steps) === '[[true,0],[true],[true,true],[true],[true]]', `open reactions, or an open menu, shut first, and a row chosen in the menu leaves the focus on its button (${J(steps)})`)
+
     const stop = () => p.$$eval('#tkList > .tk-msg', (ns) => ns.filter((n) => n.tabIndex === 0).map((n) => n.dataset.id))
     await p.focus('#tkInput')
     const from = await stop()

@@ -615,11 +615,25 @@ export class View {
     this.root.classList.toggle('tk-side-open', open)
   }
 
-  /** The arrows walk a list's messages; Esc goes back to the composer. */
+  /** The arrows walk a list's messages; Esc goes from a control to its message,
+   *  and from there back to the composer. */
   private wireRove(list: HTMLElement): void {
     list.addEventListener('keydown', (e) => {
       const on = e.target as HTMLElement
-      if (!on.classList?.contains('tk-msg') || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (!on.classList?.contains('tk-msg')) {
+        // Esc on one of a message's controls: its open reactions shut first, then
+        // to the message. (The box it is edited in, and its open ⋯ menu, have an Esc
+        // of their own.)
+        const row = on.closest?.<HTMLElement>('.tk-msg')
+        if (e.key !== 'Escape' || e.defaultPrevented || !row || on.closest('.tk-editbox, .bkm-open')) return
+        e.preventDefault()
+        const picker = row.querySelector('.tk-picker')
+        const to = picker ? row.querySelector<HTMLElement>('.tk-act-react') : row
+        to?.focus() // before the picker goes, or the focus goes with it
+        picker?.remove()
+        return
+      }
       if (e.key === 'Escape') {
         const pane = list.id === 'tkThreadList'
         // beside an open thread, Esc in the channel closes the thread first
