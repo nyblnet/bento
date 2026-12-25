@@ -72,6 +72,27 @@ async function written(p, act) {
 const save = async (p) => { await p.keyboard.press('Escape'); await p.bringToFront(); return written(p, () => p.keyboard.press('Control+s')) }
 const write = async (p, title) => { await p.evaluate((title) => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.title = title; window.bento.loadDoc(JSON.stringify(d)) }, title); await p.waitForTimeout(900) }
 
+/** Can the sentence be READ now? It is on screen, opaque, whole, and it is what one sees at its middle and near its ends. */
+const readable = (p) => p.evaluate(([says, others]) => {
+  const t = [...document.querySelectorAll('.ed-toast')].find((t) => t.textContent.includes(says) || t.textContent.includes(others))
+  if (!t || +getComputedStyle(t).opacity < 0.95 || t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1) return false
+  const r = t.getBoundingClientRect(), was = [...document.querySelectorAll('.ed-toast')].map((o) => [o, o.style.pointerEvents])
+  for (const [o] of was) o.style.pointerEvents = 'auto' // toasts let the mouse through, and so would this look
+  const seen = [0.05, 0.25, 0.5, 0.75, 0.95].every((x) => [0.3, 0.7].every((y) => t.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y))))
+  for (const [o, v] of was) o.style.pointerEvents = v
+  return seen
+}, [SAYS, OTHERS])
+/** Opens a file and reads it 1 s and 6 s after the sentence came up, and 11 s after. `meanwhile` runs after 2 s. */
+async function reading(ctx, at, meanwhile) {
+  const p = await ctx.newPage(); p.on('dialog', (d) => d.accept())
+  await p.addInitScript((says) => { delete window.showSaveFilePicker; new MutationObserver(() => { if (!window.cameUpAt && [...document.querySelectorAll('.ed-toast')].some((t) => says.some((s) => t.textContent.includes(s)))) window.cameUpAt = performance.now() }).observe(document, { subtree: true, childList: true }) }, [SAYS, OTHERS])
+  await p.goto(pathToFileURL(at).href); await p.bringToFront(); await p.waitForFunction(() => window.cameUpAt, null, { timeout: 20000 })
+  const after = async (ms) => { await p.waitForTimeout(Math.max(0, ms - await p.evaluate(() => performance.now() - window.cameUpAt))); return readable(p) }
+  const one = await after(1000); await after(2000); const other = await meanwhile?.(p)
+  const six = await after(6000), gone = !await after(11000); await p.close()
+  return { one, six, gone, other }
+}
+
 const want = process.argv.slice(2)
 try {
   for (const app of ['slides', 'spaces', 'type']) {
@@ -148,6 +169,22 @@ try {
           await eve.close()
         }
         if (app === 'slides' && storing) {
+          {
+            // long enough to be read, and not only said
+            const eve = await context('eve'), R = await tab(eve, f1); await press(R, 'Reset access')
+            const beside = [await reading(eve, f1), await reading(eve, invite)]
+            const failed = await reading(eve, f1, async (p) => {
+              await p.evaluate(() => { window.showSaveFilePicker = async () => ({ name: 'x.html', createWritable: async () => { throw new Error('disk full') } }) })
+              await p.keyboard.press('Control+s'); await p.waitForTimeout(700)
+              return p.evaluate(() => { const t = [...document.querySelectorAll('.ed-toast')].find((t) => /Save failed/.test(t.textContent)); return !!t && +getComputedStyle(t).opacity > 0.95 })
+            })
+            await R.close(); const alone = [await reading(eve, f1), await reading(eve, invite)]
+            const read = (all) => all.every((r) => r.one && r.six && r.gone), show = (all) => all.map((r) => `${r.one} ${r.six} ${r.gone}`)
+            ok(read(beside), `with another window of the deck open, the sentence can be read 1 s and 6 s after it came up, then goes: the older file, an invite (${show(beside)})`)
+            ok(read(alone), `and with no other window (${show(alone)})`)
+            ok(read([failed]) && failed.other, `a save that fails meanwhile is said, too, and does not cover it (${show([failed])}, ${failed.other})`)
+            await eve.close()
+          }
           {
             // opened right into the show
             const eve = await context('eve'), R = await tab(eve, f1); await press(R, 'Reset access')
