@@ -1209,8 +1209,8 @@ function remoteHost(src: string): string {
  * them (scripts/build-spaces-i18n.mjs reads the source). Their call sites say
  * them; this says the part that is identical.
  */
-function remotePlaceholder(
-  src: string, b: Block, opts: RenderOpts, line0: string, action: string,
+export function remotePlaceholder(
+  src: string, b: { alt?: unknown }, opts: Pick<RenderOpts, 'printing' | 'editable' | 'allowRemote'>, line0: string, action: string,
 ): HTMLElement {
   const box = document.createElement('div')
   box.className = 'sp-remote'

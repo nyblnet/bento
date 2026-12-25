@@ -20,6 +20,7 @@ import { AtMentions, type AtHost } from './atmentionui.ts'
 import * as collabUi from './collabui.ts'
 import { syncNoticeText } from './syncnotice.ts'
 import { Store } from './store'
+import { takeDownRemote } from './remotemedia.ts'
 import { renderPage, renderBlock, renderBlocks, renderFootnotes, toneLabel, paintCode, type RenderOpts } from './render'
 import { htmlUnits, matchTokens, writtenSince } from './remotetext.ts'
 import { TableWatch } from './tablewatch.ts'
@@ -271,6 +272,11 @@ export class Editor {
    */
   private allowedRemote = new Set<string>()
   /** …and offline mode overrules it: a picture on the web is a request like any other. */
+  private askRemote(src: string): void {
+    if (offlineEnabled()) { this.notice(t('Offline mode is on — nothing leaves this computer.')); return }
+    this.allowedRemote.add(src)
+    this.paintPage()
+  }
   private mayLoad(src: string): boolean { return !offlineEnabled() && this.allowedRemote.has(src) }
   private undoB: HTMLButtonElement | null = null
   private readB: HTMLButtonElement | null = null
@@ -1151,8 +1157,13 @@ export class Editor {
     // be a different document with different credentials
     this.store.on('doc', () => this.collab?.tryJoin())
     this.collab.followOfflineSwitch()
-    // what was loaded from the web goes when offline mode comes on, and is back after it
-    onOfflineSwitch(() => { if (this.allowedRemote.size) this.paintPage() })
+    // what was loaded from the web goes when offline mode comes on, wherever it
+    // is shown, and is asked for again after it
+    onOfflineSwitch((on) => {
+      if (!on || !this.allowedRemote.size) return
+      this.allowedRemote.clear()
+      takeDownRemote(document, (src) => this.askRemote(src))
+    })
     if (this.liveSlot) this.liveSlot.replaceWith(this.collab.button())
   }
 
@@ -3542,9 +3553,7 @@ export class Editor {
     for (const btn of view.querySelectorAll<HTMLElement>('[data-load-remote]')) {
       btn.addEventListener('click', (e) => {
         e.preventDefault()
-        if (offlineEnabled()) { this.notice(t('Offline mode is on — nothing leaves this computer.')); return }
-        this.allowedRemote.add(btn.dataset.loadRemote!)
-        this.paintPage()
+        this.askRemote(btn.dataset.loadRemote!)
       })
     }
 

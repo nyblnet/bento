@@ -60,9 +60,11 @@ The first release of bento/spaces: notes, a wiki and a tracker, in one file.
 
 Good to know before you rely on it:
 
-- **Do not mail your own file of a space you have shared.** It holds the owner's
-  key, so whoever opens it can remove people or cut off every copy. Send a copy
-  from the Share button instead. A space you never shared is safe to mail.
+- **Your own file holds the owner's key,** also before you share the space. Once
+  people work in it together, whoever has a copy of that file can remove people
+  or cut off every other copy. To work with somebody, send a copy from the Share
+  button. To give the pages away, send *Duplicate as new space…*. If you
+  mailed your own file before, use *Reset access…* right after you go live.
 - **Two people in the same small place at once.** In the running text of a page both
   people's letters are kept. A table cell, a title, a caption, a property and
   the footnotes of a space are each one value: if two people change the same one

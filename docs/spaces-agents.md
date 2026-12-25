@@ -16,8 +16,8 @@ Two ways to work with it:
 1. **File harness** — edit the JSON inside `#bento-doc` in place. Escape every
    `<` as `\u003c` so the block can never contain a literal `</script>`. Leave
    the rest of the file alone. **Do this only in a file without `collab.sync`**, such as
-   a new shell you are filling. Every space that has been saved holds it, shared
-   or not: it remembers the text letter by letter, and an edit made beside it can
+   a new shell you are filling. Every space that was saved for editing holds it,
+   shared or not: it remembers the text letter by letter, and an edit made beside it can
    be undone as soon as another copy is open, in a second tab or live. Use the
    browser calls for those.
 2. **In the browser** — `window.bento` (below). Prefer the patch calls over
@@ -1283,9 +1283,9 @@ rather than vanishing quietly at save time.
   declare.
 - A remote image `src` shows a placeholder until the reader asks for it. Embed
   the bytes as an `asset:` instead — see **Images** above.
-- A shared space (its `collab` names a room) syncs between open copies, and a
-  saved copy carries its sync state in `collab.sync` so it can rejoin the
-  session later as a fork. Leave `collab` alone. An edit written into
+- Every space saved for editing carries its sync state in `collab.sync`, so that
+  a copy can rejoin the others later as a fork, and `collab` holds the owner's
+  keys: never print or pass it on. Leave `collab` alone. An edit written into
   `#bento-doc` from outside the app is not in that state, so it is not reliably
-  carried to the other copies when the file next joins — edit a shared space
+  carried to the other copies when the file next joins — edit a saved space
   through `window.bento` in the open file instead.

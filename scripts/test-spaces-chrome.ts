@@ -738,14 +738,28 @@ async function browser(chrome: string, html: string): Promise<void> {
       const said = async () => { ${OFF}.click(); await new Promise(r => setTimeout(r, 60)); return document.querySelector('.sp-notice.sp-on')?.textContent ?? '' }
       const r = [await said(), await said()]; Storage.prototype.setItem = real; return r })()`)
     ok(/could not be saved/.test(kept[0]) && /^Offline mode off/.test(kept[1]), `with site data blocked: on says it will not last, off says off (${JSON.stringify(kept)})`)
-    // a picture on the web is a request like any other
-    const pic = await js<any>(`(async () => { const wait = () => new Promise(r => setTimeout(r, 120)), at = () => document.querySelectorAll('.sp-page-inner img[src^="https://pic.example/"]').length
-      const id = window.bento.insertBlocks(window.bento.doc.home, null, [{ type: 'image', src: 'https://pic.example/a.png' }])[0]; location.hash = '#p/' + window.bento.doc.home; await wait()
-      const load = () => document.querySelector('[data-load-remote]')?.click(), r = []
-      ${OFF}.click(); load(); await wait(); r.push(at()); ${OFF}.click(); load(); await wait(); r.push(at()); ${OFF}.click(); await wait(); r.push(at()); ${OFF}.click(); await wait(); r.push(at())
-      window.bento.removeBlocks([id]); return r })()`)
-    ok(pic.join() === '0,1,0,1', `a picture from the web: not loaded while offline mode is on, loaded when asked, gone when it comes on, back after (${pic})`)
+    // a picture or a clip on the web is a request like any other. A button that was
+    // refused must not load by itself later, so each count is read before the next click.
+    const pic = await js<any>(`(async () => { const wait = () => new Promise(r => setTimeout(r, 150)), at = () => document.querySelectorAll('.sp-page-inner :is(img, video)[src^="https://pic.example/"]').length
+      const home = window.bento.doc.home, ids = window.bento.insertBlocks(home, null, [{ type: 'image', src: 'https://pic.example/a.png' }, { type: 'media', kind: 'video', src: 'https://pic.example/v.mp4' }, { type: 'p', html: 'end' }]); location.hash = '#p/' + home; await wait()
+      const load = async () => { for (let i = 0; i < 2; i++) { document.querySelector('.sp-page-inner [data-load-remote]')?.click(); await wait() } }, r = []
+      ${OFF}.click(); await load(); r.push(at()); const said = document.querySelector('.sp-notice.sp-on')?.textContent ?? ''
+      ${OFF}.click(); await wait(); r.push(at()); await load(); r.push(at())
+      window.__line = ids[2]; window.__ids = ids; return { r, said } })()`)
+    ok(pic.r.join() === '0,0,2' && /nothing leaves this computer/.test(pic.said), `a picture and a clip from the web: refused with a word while offline mode is on, not loaded by it going off, loaded when asked (${JSON.stringify(pic)})`)
     await key('Escape', 0, 'Escape')
+    // …and turned on in ANOTHER tab while a line is typed in here
+    const LINE = `document.querySelector('[data-edit="' + window.__line + '"]')`
+    await tap(LINE)
+    await key('End', 0, 'End', 35)
+    await send('Input.insertText', { text: 'abc' })
+    await js(`localStorage.setItem('bento-offline', 'on'); window.dispatchEvent(new StorageEvent('storage', { key: 'bento-offline', newValue: 'on', storageArea: localStorage })); 1`)
+    await sleep(150)
+    await send('Input.insertText', { text: 'def' })
+    const flip = await js<any>(`(() => { const r = { text: window.bento.doc.pages.flatMap(p => p.blocks).find(b => b.id === window.__line).html, media: document.querySelectorAll(':is(img, video)[src^="https://pic.example/"]').length, ask: document.querySelectorAll('.sp-page-inner [data-load-remote]').length }
+      localStorage.setItem('bento-offline', 'off'); window.dispatchEvent(new StorageEvent('storage', { key: 'bento-offline', newValue: 'off', storageArea: localStorage })); return r })()`)
+    ok(flip.text === 'endabcdef' && flip.media === 0 && flip.ask === 2, `offline mode turned on in another tab: the picture and the clip go, and no letter typed here is lost (${JSON.stringify(flip)})`)
+    await js(`window.bento.removeBlocks(window.__ids); 1`)
 
     // D3: an outcome is a notice the reader sees, not a whisper in the bar —
     // Copy document JSON from Save ▾ says whether the clipboard took it
