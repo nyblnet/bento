@@ -259,6 +259,42 @@ export function applyElementFrame(node: HTMLElement, el: SlideElement) {
   } else {
     node.style.backdropFilter = ''
   }
+  node.classList.toggle('bento-el-blur', !!(el.blur && el.blur >= 8))
+}
+
+const SVG_IMAGE_URI_CACHE_MAX = 64
+const svgImageUriCache = new Map<string, string>()
+
+/** Strip SMIL and CSS animations from SVG markup used as static <img> thumbnails. */
+function stripSvgAnimations(markup: string): string {
+  let out = markup
+    .replace(/<(animate|animateTransform|animateMotion|set)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<(animate|animateTransform|animateMotion|set)\b[^>]*\/?>/gi, '')
+  if (/animation|@keyframes/i.test(out)) {
+    const end = out.search(/<\/svg\s*>/i)
+    if (end >= 0) {
+      out = out.slice(0, end) + '<style>*{animation:none!important}</style>' + out.slice(end)
+    }
+  }
+  return out
+}
+
+function svgImageDataUri(markup: string): string {
+  const hit = svgImageUriCache.get(markup)
+  if (hit !== undefined) {
+    svgImageUriCache.delete(markup)
+    svgImageUriCache.set(markup, hit)
+    return hit
+  }
+  // markup written for inline use may omit the namespace, which an svg
+  // LOADED AS AN IMAGE cannot do without: it would draw as a broken picture
+  const standalone = markup.replace(/^(\s*<svg\b)(?![^>]*\sxmlns=)/, '$1 xmlns="http://www.w3.org/2000/svg"')
+  const uri = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(stripSvgAnimations(standalone))
+  svgImageUriCache.set(markup, uri)
+  if (svgImageUriCache.size > SVG_IMAGE_URI_CACHE_MAX) {
+    svgImageUriCache.delete(svgImageUriCache.keys().next().value!)
+  }
+  return uri
 }
 
 // The shape renderer moved to the kernel (kernel/src/shape.ts) so bento/spaces
@@ -898,12 +934,9 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
     case 'svg': {
       const markup = svgMarkup(el, doc)
       if (opts.svgAsImage) {
-        // thumbnails: one <img> instead of thousands of svg nodes
+        // thumbnails: one static <img> instead of thousands of svg nodes or live SMIL
         const img = document.createElement('img')
-        // markup written for inline use may omit the namespace, which an svg
-        // LOADED AS AN IMAGE cannot do without: it would draw as a broken picture
-        const standalone = markup.replace(/^(\s*<svg\b)(?![^>]*\sxmlns=)/, '$1 xmlns="http://www.w3.org/2000/svg"')
-        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(standalone)
+        img.src = svgImageDataUri(markup)
         img.draggable = false
         img.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block'
         node.appendChild(img)
@@ -944,7 +977,7 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
       if (markup) {
         if (opts.svgAsImage) {
           const img = document.createElement('img')
-          img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup)
+          img.src = svgImageDataUri(markup)
           img.draggable = false
           img.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block'
           node.appendChild(img)

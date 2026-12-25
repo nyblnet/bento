@@ -753,13 +753,16 @@ export function mountChart(
   const view: View = { start: 0, end: 1 }
   let disposed = false
   const clock = { t: 0 } // tween target — killed via killTweensOf(clock)
+  let currentOpt = option
+  let currentDigest = digest(option, w, h)
 
   const draw = (opt: Opt, sweep = 1) => {
     if (disposed) return
+    currentOpt = opt
+    currentDigest = digest(opt, w, h)
     host.querySelector('svg')?.remove()
     const svg = renderChart(opt, w, h, sweep, view)
     host.prepend(svg)
-    wireTooltips(svg, opt)
   }
 
   // tooltip overlay — FIXED to the viewport and parented to <body>, so it is
@@ -770,32 +773,30 @@ export function mountChart(
     'font-size:12px;line-height:1.5;padding:6px 10px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-110%)'
   document.body.appendChild(tipEl)
 
-  const digestNow = () => digest(option, w, h)
+  const digestNow = () => currentDigest
 
-  function wireTooltips(svg: SVGSVGElement, opt: Opt) {
-    const d = digest(opt, w, h)
+  host.addEventListener('mousemove', (ev) => {
+    const d = currentDigest
     if (!d.tooltipTrigger) return
-    svg.addEventListener('mousemove', (ev) => {
-      const target = ev.target as Element & { __tip?: any; __cat?: number }
-      if (d.tooltipTrigger === 'axis' && typeof target.__cat === 'number') {
-        const { cats, i0 } = catWindow(d, view)
-        const i = target.__cat
-        const rows = d.series
-          .filter((s) => s.type !== 'pie')
-          .map((s, si) => ({
-            name: String(s.name ?? `#${si + 1}`),
-            value: fmt(num((s.data ?? [])[i0 + i], 0)),
-            color: typeof s?.itemStyle?.color === 'string' ? s.itemStyle.color : d.colors[si % d.colors.length],
-          }))
-        showTip(cats[i] ?? '', rows, ev.clientX, ev.clientY)
-      } else if (target.__tip) {
-        showTip(target.__tip.title, target.__tip.rows, ev.clientX, ev.clientY)
-      } else if (d.tooltipTrigger === 'item') {
-        tipEl.style.display = 'none'
-      }
-    })
-    svg.addEventListener('mouseleave', () => { tipEl.style.display = 'none' })
-  }
+    const target = ev.target as Element & { __tip?: any; __cat?: number }
+    if (d.tooltipTrigger === 'axis' && typeof target.__cat === 'number') {
+      const { cats, i0 } = catWindow(d, view)
+      const i = target.__cat
+      const rows = d.series
+        .filter((s) => s.type !== 'pie')
+        .map((s, si) => ({
+          name: String(s.name ?? `#${si + 1}`),
+          value: fmt(num((s.data ?? [])[i0 + i], 0)),
+          color: typeof s?.itemStyle?.color === 'string' ? s.itemStyle.color : d.colors[si % d.colors.length],
+        }))
+      showTip(cats[i] ?? '', rows, ev.clientX, ev.clientY)
+    } else if (target.__tip) {
+      showTip(target.__tip.title, target.__tip.rows, ev.clientX, ev.clientY)
+    } else if (d.tooltipTrigger === 'item') {
+      tipEl.style.display = 'none'
+    }
+  })
+  host.addEventListener('mouseleave', () => { tipEl.style.display = 'none' })
 
   function showTip(title: string, rows: Array<{ name: string; value?: string; color: string }>, x: number, y: number) {
     // in fullscreen, only the fullscreened element's subtree paints — the
@@ -820,6 +821,8 @@ export function mountChart(
   }
 
   // inside dataZoom: wheel to zoom, drag to pan
+  let onWinMove: ((ev: MouseEvent) => void) | null = null
+  let onWinUp: (() => void) | null = null
   if (digestNow().zoomable && !digestNow().isPie) {
     host.addEventListener('wheel', (ev) => {
       ev.preventDefault()
@@ -832,11 +835,11 @@ export function mountChart(
       view.start = Math.max(0, anchor - newSpan * fx)
       view.end = Math.min(1, view.start + newSpan)
       view.start = Math.max(0, view.end - newSpan)
-      draw(option)
+      draw(currentOpt)
     }, { passive: false })
     let panFrom: { x: number; s: number; e: number } | null = null
     host.addEventListener('mousedown', (ev) => { panFrom = { x: ev.clientX, s: view.start, e: view.end } })
-    window.addEventListener('mousemove', (ev) => {
+    onWinMove = (ev: MouseEvent) => {
       if (!panFrom || disposed) return
       const rect = host.getBoundingClientRect()
       const dx = (ev.clientX - panFrom.x) / rect.width
@@ -845,9 +848,11 @@ export function mountChart(
       s = Math.max(0, Math.min(1 - span, s))
       view.start = s
       view.end = s + span
-      draw(option)
-    })
-    window.addEventListener('mouseup', () => { panFrom = null })
+      draw(currentOpt)
+    }
+    onWinUp = () => { panFrom = null }
+    window.addEventListener('mousemove', onWinMove)
+    window.addEventListener('mouseup', onWinUp)
   }
 
   // entrance / transition
@@ -882,6 +887,8 @@ export function mountChart(
   return () => {
     disposed = true
     anim.killTweensOf(clock)
+    if (onWinMove) window.removeEventListener('mousemove', onWinMove)
+    if (onWinUp) window.removeEventListener('mouseup', onWinUp)
     tipEl.remove()
     delete (host as HTMLElement & { __bentoChart?: unknown }).__bentoChart
     host.innerHTML = ''

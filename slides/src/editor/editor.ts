@@ -236,6 +236,8 @@ export class Editor {
   /** Name of a deck opened by DROP when no writable handle came with it. */
   private openedAs?: string
   private thumbTimer = 0
+  private thumbSigs = new Map<number, string>()
+  private thumbCtxSig = ''
   /** The slide the list last scrolled into view (highlightSidebar). */
   private thumbRevealed = -1
   private presenting = false
@@ -2364,7 +2366,11 @@ export class Editor {
     }
     // thumb width tracks the (resizable) sidebar; states render smaller
     const base = Math.max(96, this.panelW.left - 52)
-    const surface = renderThumbnail(slide, this.store.doc, isState ? Math.round(base * 0.84) : base)
+    const w = isState ? Math.round(base * 0.84) : base
+    const h = Math.round(this.store.doc.size.height * (w / this.store.doc.size.width))
+    item.style.containIntrinsicSize = `auto ${w}px ${h}px`
+    this.thumbSigs.set(i, this.slideThumbSig(slide, w))
+    const surface = renderThumbnail(slide, this.store.doc, w)
     if (slide.comments?.some((c) => !c.resolved)) {
       const badge = div('ed-thumb-cmt')
       badge.title = t('Open comments: {n}', { n: slide.comments.filter((c) => !c.resolved).length })
@@ -2448,11 +2454,24 @@ export class Editor {
     return band
   }
 
+  private slideThumbSig(slide: Slide, w: number): string {
+    return `${w}|${JSON.stringify(slide)}`
+  }
+
+  private thumbContextSig(base: number): string {
+    const doc = this.store.doc
+    const assets = Object.entries(doc.assets ?? {}).map(([k, v]) => `${k}:${v.length}`).join(',')
+    const pages = doc.slides.map((s) => `${s.id}:${s.stateOf ?? ''}:${s.hidden ? 1 : 0}:${s.unnumbered ? 1 : 0}`).join('|')
+    return `${base}|${doc.size.width}x${doc.size.height}|${doc.title}|${JSON.stringify(doc.theme)}|${JSON.stringify(doc.meta ?? null)}|${assets}|${pages}`
+  }
+
   private rebuildSidebar() {
     // States sit in doc order right after their parent and render nested —
     // smaller, indented, dimmed — so the structure reads at a glance.
     const scroll = this.sidebar.scrollTop
     this.thumbs.innerHTML = ''
+    this.thumbSigs.clear()
+    this.thumbCtxSig = this.thumbContextSig(Math.max(96, this.panelW.left - 52))
     const slides = this.store.doc.slides
     slides.forEach((slide, i) => {
       // hover gap = insert here; never between a parent and its states
@@ -2781,11 +2800,23 @@ export class Editor {
       const thumbs = this.sidebar.querySelectorAll<HTMLElement>('.ed-thumb')
       if (thumbs.length !== this.store.doc.slides.length) return this.rebuildSidebar()
       const base = Math.max(96, this.panelW.left - 52)
+      const ctxSig = this.thumbContextSig(base)
+      if (ctxSig !== this.thumbCtxSig) {
+        this.thumbSigs.clear()
+        this.thumbCtxSig = ctxSig
+      }
       thumbs.forEach((item) => {
-        const slide = this.store.doc.slides[Number(item.dataset.index)]
+        const idx = Number(item.dataset.index)
+        const slide = this.store.doc.slides[idx]
         if (!slide) return
         const w = slide.stateOf ? Math.round(base * 0.84) : base
-        item.querySelector('.bento-thumb-surface')?.replaceWith(renderThumbnail(slide, this.store.doc, w))
+        const sig = this.slideThumbSig(slide, w)
+        if (this.thumbSigs.get(idx) !== sig) {
+          this.thumbSigs.set(idx, sig)
+          const h = Math.round(this.store.doc.size.height * (w / this.store.doc.size.width))
+          item.style.containIntrinsicSize = `auto ${w}px ${h}px`
+          item.querySelector('.bento-thumb-surface')?.replaceWith(renderThumbnail(slide, this.store.doc, w))
+        }
         // comment badge tracks doc-level changes too (comments emit 'doc')
         const open = slide.comments?.some((c) => !c.resolved)
         const badge = item.querySelector('.ed-thumb-cmt')
@@ -3304,8 +3335,15 @@ export class Editor {
     this.canvas.commitTextEdit()
     document.querySelector('.ed-toast')?.remove() // never drawn over the show
     this.presenting = true
+    // Clear the editor canvas surface and hide the editor root while
+    // presenting: hiding with display:none alone would break SVG url(#id)
+    // paint servers in the show if a matching id sits inside the hidden
+    // .ed-stage (onExit re-renders the canvas via this.canvas.render()).
+    this.root.querySelector('.ed-stage .bento-slide')?.remove()
+    this.root.style.display = 'none'
     return startPresentation(this.store.doc, at, (last) => {
       this.presenting = false
+      this.root.style.display = ''
       this.store.goTo(last)
       this.canvas.render()
     }, { fullscreen, broadcast: this.presenterBroadcast() })

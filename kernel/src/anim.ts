@@ -114,6 +114,28 @@ function xformOf(el: HTMLElement | SVGElement): XForm {
 const REPLACED = new Set(['IMG', 'VIDEO', 'CANVAS', 'IFRAME', 'EMBED', 'OBJECT', 'SVG'])
 const inlineWarned = new WeakSet<Element>()
 let inlineWarnings = 0
+const pendingInlineChecks = new Set<HTMLElement | SVGElement>()
+let inlineCheckScheduled = false
+
+function flushInlineChecks() {
+  inlineCheckScheduled = false
+  if (inlineWarnings >= 5) { pendingInlineChecks.clear(); return }
+  for (const el of pendingInlineChecks) {
+    if (inlineWarnings >= 5) break
+    if ('isConnected' in el && !el.isConnected) continue
+    let display: string
+    try { display = getComputedStyle(el).display } catch { continue }
+    if (display !== 'inline') continue
+    inlineWarnings++
+    console.warn(
+      '[bento/anim] This element is display:inline, so the browser IGNORES the '
+      + 'transform and it will not move — even though style.transform reads back '
+      + 'correctly. Give it display:inline-block (or block) to animate it.',
+      el,
+    )
+  }
+  pendingInlineChecks.clear()
+}
 
 function warnIfUntransformable(el: HTMLElement | SVGElement) {
   if (inlineWarnings >= 5 || inlineWarned.has(el)) return
@@ -121,16 +143,14 @@ function warnIfUntransformable(el: HTMLElement | SVGElement) {
   if (typeof SVGElement !== 'undefined' && el instanceof SVGElement) return
   if (REPLACED.has(el.tagName.toUpperCase())) return
   if (typeof getComputedStyle !== 'function') return
-  let display: string
-  try { display = getComputedStyle(el).display } catch { return }
-  if (display !== 'inline') return
-  inlineWarnings++
-  console.warn(
-    '[bento/anim] This element is display:inline, so the browser IGNORES the '
-    + 'transform and it will not move — even though style.transform reads back '
-    + 'correctly. Give it display:inline-block (or block) to animate it.',
-    el,
-  )
+  // Positioned elements and slide wrappers (.bento-el) are blockified by CSS.
+  if (el.classList?.contains('bento-el') || el.style?.position === 'absolute' || el.style?.position === 'fixed') return
+  pendingInlineChecks.add(el)
+  if (!inlineCheckScheduled) {
+    inlineCheckScheduled = true
+    if (typeof queueMicrotask === 'function') queueMicrotask(flushInlineChecks)
+    else flushInlineChecks()
+  }
 }
 
 function writeXform(el: HTMLElement | SVGElement) {

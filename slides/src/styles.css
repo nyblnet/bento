@@ -410,6 +410,7 @@ a.ed-btn { text-decoration: none; }  /* the update block's "What's new" link is 
   cursor: pointer;
   flex: none;
   background: var(--surface);
+  content-visibility: auto;
 }
 .ed-thumb:hover { border-color: #c9d2de; }
 .ed-thumb.active { border-color: var(--accent); }
@@ -1237,6 +1238,7 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
   --r-overlay-element-fg-color: 0, 0, 0;
 }
 .bento-present-overlay .reveal .slides section { padding: 0; }
+.bento-present-overlay .bento-el-blur { will-change: transform, opacity; }
 /* Presenter laser: viewport-level so its screen-space size stays constant at
    every Reveal scale. The visual layer stays pointer-transparent so slide
    links, hover effects, charts and media remain interactive while it is armed. */
@@ -4038,20 +4040,14 @@ input.ed-toggle { width: 16px; height: 16px; accent-color: #5E7699; cursor: poin
 .ed-morph-ghost rect, .ed-morph-ghost path { fill: none; stroke: var(--morph); }
 
 /* ————— PRESENT MORPH PATHS (blueprint.ts, el.morph.animatePath — Clean Drafting) */
-.bento-morph-paths { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 999; }
-.bento-morph-paths path { fill: none; stroke-linecap: round; }
-.bento-morph-paths stop { stop-color: var(--bento-morph-ink, #1D6FA5); }
-.bento-morph-paths .bento-morph-guide { stroke: var(--bento-morph-ink, #1D6FA5); stroke-width: 1; }
-.bento-morph-paths .bento-morph-comet-halo { stroke-width: 5.5; }
-.bento-morph-paths .bento-morph-trace-sym { stroke-width: 2.1; }
-.bento-morph-paths .bento-morph-dot { fill: var(--bento-morph-ink, #1D6FA5); }
-.bento-morph-paths .bento-morph-box { fill: none; stroke-width: 1.2; stroke-linecap: round; }
-.bento-morph-paths .bento-morph-box-exit { stroke: var(--bento-morph-exit-ink, #C2572D); }
+.bento-morph-paths { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 999; }
+.bento-morph-exit-svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 999; }
+.bento-morph-exit-svg .bento-morph-box { fill: none; stroke-width: 1.2; stroke-linecap: round; }
+.bento-morph-exit-svg .bento-morph-box-exit { stroke: var(--bento-morph-exit-ink, #C2572D); }
 .bento-morph-ghosts { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 998; }
 .bento-morph-ghost-tray { position: absolute; inset: 0; pointer-events: none; }
 .bento-morph-ghost { position: absolute; display: flex; align-items: center; justify-content: center; transform-origin: 50% 50%; white-space: pre; pointer-events: none; user-select: none; }
 .bento-morph-ghost-exit { color: var(--bento-morph-exit-ink, #C2572D); transform-origin: 0 0; }
-.bento-morph-ghost-move { will-change: transform, opacity; }
 .ed-layer-morph { color: var(--morph); font-weight: 700; font-size: 11px; margin-inline-start: auto; }
 .ed-layer-act {
   display: inline-flex; flex: none; width: 20px; height: 20px; padding: 3px; border: 0; border-radius: 4px;

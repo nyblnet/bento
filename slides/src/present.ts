@@ -127,10 +127,7 @@ export function startPresentation(
   // descendant cannot override it.
   if (startIndex > 0) revealEl.style.opacity = '0'
 
-  // Extracted from the forEach so the broadcast viewer can rebuild one
-  // section when the presenter's document changes underneath it. The index
-  // is the loop's: `morphNext` looks one slide ahead.
-  const buildSection = (slide: BentoDoc['slides'][number], i: number) => {
+  const buildSectionShell = (slide: BentoDoc['slides'][number], i: number) => {
     const section = document.createElement('section')
     // Morph slides swap instantly; the Flip animation supplies the motion.
     //
@@ -151,15 +148,6 @@ export function startPresentation(
     section.dataset.transition =
       slide.transition === 'morph' || morphNext ? 'none' : slide.transition
     if (!inLinearFlow(slide)) section.dataset.bentoState = '1' // dimmed in overview
-    const surface = renderSlide(slide, doc, { hidePlaceholders: true, liveMedia: true })
-    // Web links: rel set AT MOUNT, in the show only, never stored — a click
-    // goes through openWeb, but the browser's own routes to an anchor (the
-    // context menu's "open in new tab", a drag) do not, and on a hosted deck
-    // they would otherwise send this page's location as the referrer.
-    for (const a of Array.from(surface.querySelectorAll<HTMLAnchorElement>('a[href]'))) a.rel = 'noopener noreferrer'
-    // reveal slides start with only the default hover set visible
-    if (slide.hover?.type === 'reveal') applyRevealSet(surface, slide.hover.default ?? null, slide.hover.default)
-    section.appendChild(surface)
     if (slide.notes) {
       const aside = document.createElement('aside')
       aside.className = 'notes'
@@ -168,7 +156,62 @@ export function startPresentation(
     }
     return section
   }
-  doc.slides.forEach((slide, i) => slidesEl.appendChild(buildSection(slide, i)))
+
+  const mountSectionSurface = (section: HTMLElement, slide: BentoDoc['slides'][number] | undefined) => {
+    if (!slide || section.querySelector('.bento-slide')) return
+    const surface = renderSlide(slide, doc, { hidePlaceholders: true, liveMedia: true })
+    // Web links: rel set AT MOUNT, in the show only, never stored — a click
+    // goes through openWeb, but the browser's own routes to an anchor (the
+    // context menu's "open in new tab", a drag) do not, and on a hosted deck
+    // they would otherwise send this page's location as the referrer.
+    for (const a of Array.from(surface.querySelectorAll<HTMLAnchorElement>('a[href]'))) a.rel = 'noopener noreferrer'
+    // reveal slides start with only the default hover set visible
+    if (slide.hover?.type === 'reveal') applyRevealSet(surface, slide.hover.default ?? null, slide.hover.default)
+    section.prepend(surface)
+    // Pause SMIL animations on off-screen mounted sections so Blink does not
+    // tick their timelines every frame until the slide becomes active.
+    pauseSvgAnimations(section)
+    invalidateElMap(section)
+  }
+
+  const unmountSectionSurface = (section: HTMLElement, slide: BentoDoc['slides'][number] | undefined) => {
+    const surface = section.querySelector('.bento-slide')
+    if (!surface) return
+    if (slide) disposeLiveCharts(slide, section)
+    pauseMediaIn(section)
+    resetSlideNodes(section, slide)
+    pauseSvgAnimations(section)
+    surface.remove()
+    delete section.dataset.hoverWired
+    invalidateElMap(section)
+  }
+
+  const MOUNT_RADIUS = 2
+  const syncMountedSections = (centerIdx: number, keepIdx = -1) => {
+    for (let i = 0; i < doc.slides.length; i++) {
+      const section = slidesEl.children[i] as HTMLElement | undefined
+      if (!section) continue
+      const want = Math.abs(i - centerIdx) <= MOUNT_RADIUS || i === keepIdx
+      if (want) mountSectionSurface(section, doc.slides[i])
+      else unmountSectionSurface(section, doc.slides[i])
+    }
+  }
+
+  // Extracted from the forEach so the broadcast viewer can rebuild one
+  // section when the presenter's document changes underneath it. The index
+  // is the loop's: `morphNext` looks one slide ahead.
+  const buildSection = (slide: BentoDoc['slides'][number], i: number) => {
+    const section = buildSectionShell(slide, i)
+    mountSectionSurface(section, slide)
+    return section
+  }
+  doc.slides.forEach((slide, i) => {
+    const section = buildSectionShell(slide, i)
+    if (Math.abs(i - startIndex) <= MOUNT_RADIUS || i === 0) {
+      mountSectionSurface(section, slide)
+    }
+    slidesEl.appendChild(section)
+  })
 
   document.body.appendChild(overlay)
 
@@ -185,9 +228,10 @@ export function startPresentation(
   const steps = new StepState<SlideElement>()
   /** Hide/show every stepped element of a section for the current step. */
   const applyStep = (section: HTMLElement, slide: Slide, step: number) => {
+    const els = elMapOf(section)
     for (const el of slide.elements ?? []) {
       if (!stepOf(el)) continue
-      const node = section.querySelector<HTMLElement>(`[data-el-id="${CSS.escape(el.id)}"]`)
+      const node = els.get(el.id)
       node?.classList.toggle('bento-step-hidden', !shownAt(el, step))
     }
   }
@@ -205,8 +249,9 @@ export function startPresentation(
     const cur = deck.getIndices().h
     const section = currentSection()
     if (!section) return
+    const els = elMapOf(section)
     for (const el of r.hide) {
-      const node = section.querySelector<HTMLElement>(`[data-el-id="${CSS.escape(el.id)}"]`)
+      const node = els.get(el.id)
       if (!node) continue
       anim.killTweensOf(node)
       applyElementFrame(node, el)
@@ -1021,8 +1066,9 @@ export function startPresentation(
     settleTypeWriter(section)
     settleCountUps(section)
     clearBlueprintOverlays(section)
+    const els = slide ? elMapOf(section) : null
     for (const el of slide?.elements ?? []) {
-      const node = section.querySelector<HTMLElement>(`[data-el-id="${CSS.escape(el.id)}"]`)
+      const node = els!.get(el.id)
       if (node) {
         applyElementFrame(node, el) // resets style.transform…
         resetXform(node) // …so the engine must forget its composed state
@@ -1050,7 +1096,8 @@ export function startPresentation(
       const slide = doc.slides[cur]
       if (section && slide) {
         resetSlideNodes(section, slide)
-        if (!on) { runEnterFx(slide, section); runAmbientFx(slide, section); restartSvgAnimations(section) }
+        if (on) pauseSvgAnimations(section)
+        else { runEnterFx(slide, section); runAmbientFx(slide, section); restartSvgAnimations(section) }
       }
     }
     updateSpeakerControls()
@@ -1436,6 +1483,16 @@ export function startPresentation(
     }
   }, { passive: true })
 
+  deck.on('overviewshown', (() => {
+    doc.slides.forEach((slide, i) => {
+      const sec = slidesEl.children[i] as HTMLElement | undefined
+      if (sec) mountSectionSurface(sec, slide)
+    })
+  }) as any)
+  deck.on('overviewhidden', (() => {
+    syncMountedSections(deck.getIndices().h)
+  }) as any)
+
   deck.on('slidechanged', ((event: any) => {
     const from = event.previousSlide as HTMLElement | undefined
     const to = event.currentSlide as HTMLElement
@@ -1443,12 +1500,14 @@ export function startPresentation(
     stopActiveMorph()
     const fromIdx = from ? [...slidesEl.children].indexOf(from) : -1
     const toIdx = [...slidesEl.children].indexOf(to)
+    mountSectionSurface(to, doc.slides[toIdx])
     if (from) {
       // Kill the outgoing slide's tweens, then restore model frames —
       // a tween killed during its delay would otherwise leave the element
       // stuck at its "from" state (invisible) for every future visit.
       const fromSlide = doc.slides[fromIdx]
       resetSlideNodes(from, fromSlide)
+      pauseSvgAnimations(from)
       if (fromSlide?.hover?.type === 'reveal') {
         applyRevealSet(from, null, fromSlide.hover.default)
       }
@@ -1463,6 +1522,11 @@ export function startPresentation(
     steps.enter(doc.slides[toIdx]?.elements ?? [], forward)
     if (pendingStep !== null) { steps.set(pendingStep); pendingStep = null }
     applyStep(to, doc.slides[toIdx], steps.step)
+    // Capture where this slide's formula/code symbols sit WHILE it is clean and
+    // on screen — before runMorph / runEnterFx apply transforms or spawn ghosts
+    // and overlays, so morphMathSymbols reuses the measurement with zero
+    // post-mutation forced layout.
+    cacheSlideSymbols(doc, to, toIdx)
     // Morph forward into a morph slide, and un-morph when backing out of one.
     const morphSlide = forward ? doc.slides[toIdx] : doc.slides[fromIdx]
     const morphing = !!(from && morphSlide?.transition === 'morph')
@@ -1479,19 +1543,15 @@ export function startPresentation(
     if (!reduceMotion) {
       runAmbientFx(doc.slides[toIdx], to)
       restartSvgAnimations(to)
+    } else {
+      pauseSvgAnimations(to)
     }
     wireHoverFocus(doc.slides[toIdx], to)
     if (from) disposeLiveCharts(doc.slides[fromIdx], from)
     mountLiveCharts(doc.slides[toIdx], to, morphing ? doc.slides[fromIdx] : undefined, deckMorphDur)
     if (from) pauseMediaIn(from)
     startMediaIn(to)
-    // Capture where this slide's formula symbols sit WHILE it is on screen —
-    // once it becomes the outgoing slide there is no layout left to measure.
-    // Synchronously, not in rAF: a backgrounded tab never runs animation
-    // frames, and a slide whose symbols were never captured simply doesn't
-    // symbol-morph on the way out. symbolOffsets normalises by the element's
-    // own box, so measuring mid-morph is safe.
-    cacheSlideSymbols(doc, to, toIdx)
+    syncMountedSections(toIdx, fromIdx)
     sendNav(toIdx)
     updateSpeaker()
   }) as any)
@@ -1687,17 +1747,21 @@ export function startPresentation(
     setTimeout(onResize, 600)
     const first = slidesEl.children[startIndex] as HTMLElement | undefined
     if (first) {
+      mountSectionSurface(first, doc.slides[startIndex])
+      syncMountedSections(startIndex)
       steps.enter(doc.slides[startIndex]?.elements ?? [], true)
       applyStep(first, doc.slides[startIndex], steps.step)
+      // the opening slide never gets a slidechanged, so capture its symbols
+      // here (before any fx runs) or the very first morph would have no from-side
+      cacheSlideSymbols(doc, first, startIndex)
       if (!reduceMotion) {
         runEnterFx(doc.slides[startIndex], first, undefined, false, steps.step)
         runAmbientFx(doc.slides[startIndex], first)
         restartSvgAnimations(first)
+      } else {
+        pauseSvgAnimations(first)
       }
       wireHoverFocus(doc.slides[startIndex], first)
-      // the opening slide never gets a slidechanged, so capture its symbols
-      // here or the very first morph would have no from-side to travel from
-      cacheSlideSymbols(doc, first, startIndex)
       mountLiveCharts(doc.slides[startIndex], first)
       startMediaIn(first)
     }
@@ -1737,9 +1801,10 @@ const chartHandles = new WeakMap<HTMLElement, Array<() => void>>()
 
 function mountLiveCharts(slide: Slide, section: HTMLElement, fromSlide?: Slide, morphDur?: number) {
   const handles: Array<() => void> = []
+  const els = elMapOf(section)
   for (const el of slide?.elements ?? []) {
     if (el.type !== 'chart') continue
-    const node = section.querySelector<HTMLElement>(`[data-el-id="${CSS.escape(el.id)}"]`)
+    const node = els.get(el.id)
     if (!node) continue
     // a matching chart on the other side of a morph: animate its data over
     const fromEl = fromSlide?.elements.find((e) => morphKey(e) === morphKey(el) && e.type === 'chart')
@@ -1781,11 +1846,34 @@ function disposeLiveCharts(_slide: Slide, section: HTMLElement) {
 
 // --- element fx -------------------------------------------------------------
 
+const sectionElMaps = new WeakMap<HTMLElement, Map<string, HTMLElement>>()
+const sectionElSurfaces = new WeakMap<HTMLElement, Element | null>()
+
+function invalidateElMap(section: HTMLElement) {
+  sectionElMaps.delete(section)
+  sectionElSurfaces.delete(section)
+}
+
+function elMapOf(section: HTMLElement): Map<string, HTMLElement> {
+  const surface = section.firstElementChild
+  let map = sectionElMaps.get(section)
+  if (!map || sectionElSurfaces.get(section) !== surface) {
+    map = new Map()
+    section.querySelectorAll<HTMLElement>('[data-el-id]').forEach((n) => {
+      map!.set(n.dataset.elId!, n)
+    })
+    sectionElMaps.set(section, map)
+    sectionElSurfaces.set(section, surface)
+  }
+  return map
+}
+
 function fxNodes(slide: Slide, section: HTMLElement): Array<[SlideElement, HTMLElement]> {
   const pairs: Array<[SlideElement, HTMLElement]> = []
+  const els = elMapOf(section)
   for (const el of slide?.elements ?? []) {
     if (!el.fx) continue
-    const node = section.querySelector<HTMLElement>(`[data-el-id="${CSS.escape(el.id)}"]`)
+    const node = els.get(el.id)
     if (node) pairs.push([el, node])
   }
   return pairs
@@ -2027,12 +2115,31 @@ function settleTypeWriter(scope: HTMLElement) {
   for (const [node, finish] of [...typing]) if (scope === node || scope.contains(node)) finish()
 }
 
-/** Re-parse inline svg elements so their CSS animations replay on entry. */
+/** Pause SMIL timelines on off-screen or reduced-motion SVG elements. */
+function pauseSvgAnimations(scope: HTMLElement) {
+  for (const host of scope.querySelectorAll<HTMLElement>('.bento-el-svg')) {
+    if (!host.querySelector('animate, animateTransform, animateMotion, set')) continue
+    const svg = host.querySelector<SVGSVGElement>('svg')
+    try { svg?.pauseAnimations?.() } catch { /* unsupported in synthetic DOM */ }
+  }
+}
+
+/** Replay inline svg animations on entry: reset SMIL clocks directly; only re-parse CSS-animated SVGs. */
 function restartSvgAnimations(section: HTMLElement) {
   for (const host of section.querySelectorAll<HTMLElement>('.bento-el-svg')) {
-    if (host.querySelector('animate, [style*="animation"], style')) {
+    const hasCssAnim = !!host.querySelector('[style*="animation"]') ||
+      Array.from(host.querySelectorAll('style')).some((s) => /@keyframes|animation\s*:/i.test(s.textContent ?? ''))
+    if (hasCssAnim) {
       // eslint-disable-next-line no-self-assign
       host.innerHTML = host.innerHTML
+      continue
+    }
+    if (host.querySelector('animate, animateTransform, animateMotion, set')) {
+      const svg = host.querySelector<SVGSVGElement>('svg')
+      try {
+        svg?.setCurrentTime?.(0)
+        svg?.unpauseAnimations?.()
+      } catch { /* unsupported in synthetic DOM */ }
     }
   }
 }
@@ -2229,7 +2336,7 @@ const symKey = (idx: number, flipId: string) => `${idx}${flipId}`
 /** Measure and cache every formula on a slide that is currently displayed. */
 function cacheSlideSymbols(doc: BentoDoc, section: HTMLElement, idx: number) {
   const slide = doc.slides[idx]
-  if (!slide) return
+  if (!slide || !section.querySelector('[data-sym]')) return
   const byKey = modelByMorphKey(doc, idx)
   for (const host of Array.from(section.querySelectorAll<HTMLElement>('[data-flip-id]'))) {
     if (!host.querySelector('[data-sym]')) continue
@@ -2307,11 +2414,18 @@ interface SymPair extends MorphSymbol {
   dx: number
   /** Straight-line offset from destination back to origin (`src.y - dst.y`, element-local px). */
   dy: number
+  phase?: 'wait' | 'fly' | 'done'
+  lastBx?: number
+  lastBy?: number
+  lastSx?: number
+  lastSy?: number
 }
 
 function morphMathSymbols(
   fromAt: Map<string, SymbolRect> | undefined,
   fromStruct: Map<string, SymbolRect> | undefined,
+  toAtCached: Map<string, SymbolRect> | undefined,
+  toStructCached: Map<string, SymbolRect> | undefined,
   to: HTMLElement,
   a: SlideElement,
   b: SlideElement,
@@ -2320,7 +2434,7 @@ function morphMathSymbols(
   blueprint?: Blueprint,
 ): boolean {
   if (!fromAt?.size || !to.querySelector('[data-sym]')) return false
-  const toAt = symbolOffsets(to, b.w, b.h)
+  const toAt = toAtCached?.size ? toAtCached : symbolOffsets(to, b.w, b.h)
   if (!toAt.size) return false
 
   // A symbol with no partner on the previous slide has nowhere to travel FROM,
@@ -2354,7 +2468,7 @@ function morphMathSymbols(
   // setting the box transparent, which leaves every symbol legible and in
   // place with the bars gone. Pinning is what makes it work: leaves inherit
   // colour, so they must carry their own before the box's is animated.
-  const toStruct = structGeometry(to, b.w, b.h)
+  const toStruct = toStructCached ?? structGeometry(to, b.w, b.h)
   // TWO passes, and the order is load-bearing. Scaffolding nests — a radical
   // inside a fraction — and anim renders a fromTo's from-state at creation, so
   // starting the outer box's fade first leaves the inner one inheriting a
@@ -2468,6 +2582,32 @@ function morphMathSymbols(
     const sy = box.h / Math.max(b.h, 0.01)
     for (const sym of pairs) {
       const u = sym.symbolDuration > 0 ? Math.max(0, Math.min(1, (elapsed - sym.symbolDelay) / sym.symbolDuration)) : 1
+      if (u <= 0) {
+        if (sym.phase === 'wait' && box.x === sym.lastBx && box.y === sym.lastBy && sx === sym.lastSx && sy === sym.lastSy) continue
+        sym.phase = 'wait'
+        sym.lastBx = box.x
+        sym.lastBy = box.y
+        sym.lastSx = sx
+        sym.lastSy = sy
+        if (blueprint && sym.curve) blueprint.updateSymbol(sym, sym.node, 0, 0, box, sx, sy)
+        else sym.node.style.transform = `translate(${sym.dx / sx}px, ${sym.dy / sy}px)`
+        continue
+      }
+      if (u >= 1) {
+        if (sym.phase === 'done') continue
+        sym.phase = 'done'
+        if (blueprint && sym.curve) {
+          blueprint.updateSymbol(sym, sym.node, 1, 1, box, sx, sy)
+        } else {
+          sym.node.style.transform = ''
+          sym.node.style.willChange = ''
+        }
+        continue
+      }
+      if (sym.phase !== 'fly') {
+        sym.phase = 'fly'
+        if (!(blueprint && sym.curve)) sym.node.style.willChange = 'transform'
+      }
       const p = ease(MORPH_SPRING, u)
       if (blueprint && sym.curve) {
         blueprint.updateSymbol(sym, sym.node, u, p, box, sx, sy)
@@ -2486,7 +2626,6 @@ function morphMathSymbols(
   }
 
   const state = { t: 0 }
-  for (const { node } of pairs) node.style.willChange = 'transform'
   // Hold staggered tokens at their `from` state while waiting for symbolDelay
   if (blueprint) applyAt(0)
   scope.add(() => {
@@ -2704,6 +2843,8 @@ function runMorph(
     morphMathSymbols(
       symCache.get(symKey(fromIdx, id)),
       structCache.get(symKey(fromIdx, id)),
+      symCache.get(symKey(toIdx, id)),
+      structCache.get(symKey(toIdx, id)),
       node, a, b, duration, passScope, blueprint,
     )
 
@@ -2883,10 +3024,21 @@ function playSteps(steps: Array<(p: number) => void>, duration: number, scope: D
  * destination gets a temporary gradient that collapses to the flat colour and
  * is removed at p = 1.
  */
+function sameGradient(a: GradientFill | undefined, b: GradientFill | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  if (a.kind !== b.kind || a.angle !== b.angle || a.cx !== b.cx || a.cy !== b.cy || a.r !== b.r) return false
+  if (a.stops.length !== b.stops.length) return false
+  for (let i = 0; i < a.stops.length; i++) {
+    if (a.stops[i].at !== b.stops[i].at || a.stops[i].color !== b.stops[i].color) return false
+  }
+  return true
+}
+
 function paintTween(target: SVGElement, attr: 'fill' | 'stroke', a: Paint, b: Paint): ((p: number) => void) | null {
   const ag = a.gradient?.stops.length ? a.gradient : undefined
   const bg = b.gradient?.stops.length ? b.gradient : undefined
-  if (a.color === b.color && JSON.stringify(ag) === JSON.stringify(bg)) return null
+  if (a.color === b.color && sameGradient(ag, bg)) return null
   if (!ag && !bg) return (p) => target.setAttribute(attr, p >= 1 ? b.color : mixColor(a.color, b.color, p))
   const svg = target.ownerSVGElement
   if (!svg) return null
