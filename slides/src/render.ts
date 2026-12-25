@@ -811,7 +811,9 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
       break
     }
     case 'shape': {
-      const svg = shapeSvg(paintSafeShape(el))
+      // a hand-written shape may leave the stroke width out: none, not NaN,
+      // which drew the whole shape as nothing
+      const svg = shapeSvg({ ...paintSafeShape(el), strokeWidth: cssNum(el.strokeWidth, 0, 1e6) })
       strokeEnds(svg, el)
       node.appendChild(svg)
       break
@@ -1039,7 +1041,7 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
       // transform and a sensible rect, all true, all outside a clipping box.
       if (!renderCodeInto(inner, el, doc)) {
         // Fallback to unformatted text
-        inner.innerText = el.content
+        inner.innerText = el.content ?? ''
       }
       node.appendChild(inner)
       break

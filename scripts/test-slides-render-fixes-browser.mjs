@@ -184,6 +184,33 @@ try {
   await row('pic').click(); await p.waitForTimeout(300)
   ok(await p.locator('.ed-props .ed-a11y-alt').count() === 1, '…and does for a shape')
 
+  // written by hand, with only what the schema requires and a frame
+  await p.evaluate(() => {
+    const d = JSON.parse(JSON.stringify(window.bento.doc)), at = (y) => ({ x: 40, y, w: 200, h: 80 })
+    d.slides = [{ id: 'hand', elements: [
+      { id: 'hr', type: 'shape', shape: 'rect', fill: '#5E7699', ...at(40) },
+      { id: 'hl', type: 'shape', shape: 'line', fill: '#5E7699', ...at(200) },
+      { id: 'hc', type: 'code', ...at(400) },
+    ] }]
+    localStorage.setItem('bento-hand', JSON.stringify(d))
+  })
+  const raw = await p.evaluate(() => localStorage.getItem('bento-hand'))
+  const hand = await ctx.newPage()
+  hand.on('pageerror', (e) => errors.push(e.message))
+  await hand.route(p.url(), async (route) => {
+    const html = readFileSync(new URL(p.url()), 'utf8'), open = '<script type="application/bento+json" id="bento-doc">', i = html.indexOf(open) + open.length
+    await route.fulfill({ contentType: 'text/html', body: html.slice(0, i) + raw.replace(/</g, '\\u003c') + html.slice(html.indexOf('</' + 'script>', i)) })
+  })
+  await hand.goto(p.url())
+  await hand.waitForSelector('.ed-stage-scale [data-el-id="hr"]')
+  const drawn = await hand.evaluate(() => {
+    const q = (s) => document.querySelector(`.ed-stage-scale ${s}`)
+    return { rect: q('[data-el-id="hr"] svg rect')?.getBoundingClientRect().width ?? 0, line: q('[data-el-id="hl"] svg line')?.getBoundingClientRect().width ?? 0, code: q('[data-el-id="hc"]')?.textContent }
+  })
+  ok(drawn.rect > 50 && drawn.line > 50, `a rect and a line without a stroke width are drawn (${JSON.stringify(drawn)})`)
+  ok(drawn.code === '', 'a code block without content is empty, not the word undefined')
+  await hand.close()
+
   ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`)
 } finally {
   await browser.close()
