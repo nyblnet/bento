@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Embedded from {app}, without its comments and saved versions": "Insertado desde {app}, sin sus comentarios ni versiones guardadas",
   "Someone deleted the paragraph this note was for.": "Alguien eliminó el párrafo al que pertenecía esta nota.",
   "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "No se ha cambiado nada: otra persona ha trabajado después en el mismo texto y esto eliminaría su trabajo. Pulse de nuevo para el paso anterior.",
   "Someone deleted this paragraph. What you typed is kept.": "Alguien eliminó este párrafo. Se ha conservado lo que escribió.",

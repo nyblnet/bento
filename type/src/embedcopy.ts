@@ -11,8 +11,9 @@
 // The embedded document can be any Bento app's, so its fields are named here, for each
 // app, by what they hold; slides/src/envelope.ts does the same for a deck's copies.
 //
-// Only for copies: the file itself, its recovery copy and an invite that takes the
-// history along keep an embedded document as it is.
+// The same is left out when a document is embedded (forEmbedding), so that none of it reaches
+// a live session, which sends a block whole. A document embedded before that keeps it in
+// the file, its recovery copy, an invite that takes the history along, and the session.
 
 import type { TypeDoc } from './model.ts';
 
@@ -87,6 +88,13 @@ function assetsOf(assets: Obj, sources: ReadonlySet<string>, depth: number): Obj
     if (kept !== undefined) out[k] = kept;
   }
   return out;
+}
+
+/** A document as it is embedded: how it stands now, without its past or what is said about
+ *  it. The file it came from keeps both. `less`: was there any? */
+export function forEmbedding(doc: unknown): { doc: unknown; less: boolean } {
+  const out = strip(doc, 0, true);
+  return { doc: out, less: JSON.stringify(out) !== JSON.stringify(doc) };
 }
 
 /** `doc` with what a copy for somebody else leaves out taken out of every document in it. */

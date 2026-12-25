@@ -23626,8 +23626,10 @@ history salt and comments. The copy table works on top-level fields, so a docume
 - **Kept, as in the document around it:** tracked changes, which are part of the text. And a deck's speaker notes, which are its
   content, as in slides' own view-only copy.
 - **As they were:** the file itself, its recovery copy, and an invite that takes the history along.
-- **OPEN: the live session.** A block is sent whole. A view-only copy that is opened while the document is shared is sent the
-  embedded document as it is, saved versions included; those of the document itself are never sent. Leaving them
-  out when a document is embedded would end that, and costs the embedded copy its history.
+- **Embedding a document leaves the same things out** (`forEmbedding`), and says so when there were any. A live session sends
+  a block whole, so a view-only copy opened while the document is shared would otherwise get them after all. What is embedded is
+  the document as it stands at that moment; the file it came from keeps its versions and comments. (The coordinator's
+  choice, for the owner to turn round.)
+- **Known limit:** a document embedded before this keeps them in the file, and a live session still sends them.
 
-Guarded by `scripts/test-type-share.ts`.
+Guarded by `scripts/test-type-share.ts` and `scripts/test-type-embed-copy-browser.mjs`.

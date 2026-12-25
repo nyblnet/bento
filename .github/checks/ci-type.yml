@@ -749,6 +749,8 @@ jobs:
         # in-file revisions; a named version is a revision IN THE FILE, off the
         # undo stack; a view-only copy is offered no Restore and no naming.
         run: node scripts/test-type-versions-browser.mjs
+      - name: An embedded document's drafts and comments stay out of the file, a view-only copy and the live session
+        run: node scripts/test-type-embed-copy-browser.mjs
   type-smartype-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15

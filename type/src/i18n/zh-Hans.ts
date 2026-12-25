@@ -4,6 +4,7 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "Embedded from {app}, without its comments and saved versions": "已从 {app} 嵌入，不含其评论和已保存的版本",
   "Someone deleted the paragraph this note was for.": "有人删除了此脚注所在的段落。",
   "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "未做任何更改：之后有人修改过同一段文字，执行此操作会删掉对方的内容。再按一次可处理更早的一步。",
   "Someone deleted this paragraph. What you typed is kept.": "有人删除了此段落。你输入的内容已保留。",
