@@ -35,7 +35,7 @@ ok(!/--/.test(notice.slice(4, -3)), 'and nothing in it that ends or breaks an HT
 const built = read('spaces/dist-single/Bento_Spaces.bento.html')
 const splash = built.match(/<style[^>]*>[^<]*#bento-splash\{[^<]*<\/style>/)?.[0] ?? ''
 ok(/@keyframes bsTile/.test(splash) && !/<style[^>]*>\$\{/.test(built), `the built shell paints its opening screen (${splash.length} letters of style)`)
-ok(/Lucide Icons and Contributors/.test(built) && /ISC License: Permission to use/.test(built) && /MIT License: Permission is hereby granted/.test(built), 'and carries the notices')
+ok(notice.length > 1000 && built.replace(/\s+/g, ' ').includes(notice), 'and carries the notices whole')
 
 const version = JSON.parse(read('spaces/package.json')).version
 const log = read('spaces/CHANGELOG.md')
