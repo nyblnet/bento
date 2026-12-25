@@ -132,6 +132,26 @@
 .mv-rows-none p { margin: 0 0 6px; }
 .mv-rows-none-lead { font-size: 14px; font-weight: 600; color: var(--ink-2); }
 
+/* picking several (mailview.ts): the box is over the unread dot, on hover and
+   on every row once anything is picked */
+.mv-tick {
+  position: absolute; inset-block-start: 5px; inset-inline-start: 0; width: 24px; height: 26px; padding: 0;
+  display: grid; place-items: center; color: transparent; background: none; border: 0; cursor: pointer; opacity: 0;
+}
+.mv-tick svg { box-sizing: border-box; width: 16px; height: 16px; padding: 1px; stroke-width: 3; background: var(--field); border: 1.5px solid var(--muted); border-radius: 5px; }
+.mv-row:hover .mv-tick, .mv-picking .mv-tick { opacity: 1; }
+.mv-row:hover .mv-row-dot, .mv-picking .mv-row-dot { visibility: hidden; }
+.mv-tick[aria-pressed="true"] svg { color: #fff; background: var(--blue); border-color: var(--blue); }
+.mv-row.mv-picked { background: color-mix(in srgb, var(--blue) 14%, var(--field)); }
+.mv-bulk { display: flex; align-items: center; gap: 1px; flex: 1; min-width: 0; margin-inline: 0 -8px; }
+.mv-bulk[hidden] { display: none; }
+.mv-bulk .mv-btn { margin: 0; }
+.mv-list-head.mv-picking { align-items: center; }
+.mv-list-head.mv-picking > :not(.mv-bulk) { display: none; }
+.mv-bulk-count { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* a phone has no hover: the box shows once picking has begun (the row's menu, Select) */
+@media (hover: none) { .mv-rows:not(.mv-picking) .mv-tick { display: none; } }
+
 /* a row whose conversation left the list: collapsed out by listsync.ts */
 .mv-row-leaving { overflow: hidden; pointer-events: none; }
 

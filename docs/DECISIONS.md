@@ -23613,3 +23613,28 @@ typing run is sent when it pauses, and that undo refuses a whole step over one v
   a mix. Footnotes are taken note by note, so a reference that comes back has its note.
 
 Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-edit-browser.mjs`.
+
+## 2026-12-25 — bento/mail: what an action acts on, and what an Undo takes back (unreleased)
+
+- **An action never touches a conversation the person cannot see as chosen.**
+  One function decides (`targets()`, mailview.ts), in this order: the row a menu
+  or a swipe is on; the open conversation, alone; all the picked ones; the one
+  under the cursor. Picking puts an open conversation away, so the last thing
+  done is what counts. #1140 let picks win over the open conversation, and `e`
+  archived another one than the one being read.
+- **Picks belong to the list they were made in.** Another folder, label, split
+  or search ends them, compared by what the list shows, not at each way there.
+  New mail in the list is not picked. The bar's buttons act on the picks also
+  while a conversation is open, since they stand beside the count.
+- **What works on one conversation only** (reply, note, rename, merge, mute)
+  says so while several are picked. It never falls back to the cursor's row.
+- **⌘K is Ctrl+K only off Apple keyboards.** There Ctrl with a letter edits
+  text, in every field, the message body included. The palette needs each typed
+  word to begin a word of a command (or to be in one, from three letters):
+  slides' scattered letters would make a search word run a command on Enter.
+- **The toast's Undo is tied to a step (`store.undoStep`), not to `rev`.** Time
+  passing (`settle`) and a sync (`project`) are not steps and leave it valid.
+- **What the server last said of a message is kept on the message** (`srv`,
+  remote.ts), not in a table beside the document. An undo restores an older copy
+  of every message, and only a record of the same age tells the server's moves
+  since then from the person's. Like the message, it never reaches a file.

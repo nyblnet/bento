@@ -30,8 +30,10 @@ export interface MuteUiDeps {
   view: HTMLElement;
   /** the conversation a key acts on */
   target(): Thread | null;
+  /** all it acts on: several when several are picked */
+  targets(): Thread[];
   /** leave a conversation that is about to go from the list */
-  stepPast(th: Thread): void;
+  stepPast(th: Thread | Thread[]): void;
   /** the list shown: a folder's role, 'muted', or '' (a label, a search, a folder with no role) */
   listRole(): FolderRole | 'muted' | '';
   /** open the Muted list */
@@ -93,7 +95,7 @@ export function mountMuteUi(d: MuteUiDeps): MuteUi {
       const drop = keysOf(th, keys);
       if (d.listRole() === 'muted') d.stepPast(th);
       store.commit((doc) => unmute(doc, drop), t('Unmute'));
-      ctx.toast(t('Unmuted. New replies will reach the inbox. Undo with ⌘Z.'));
+      ctx.toast(t('Unmuted. New replies will reach the inbox.'), true);
       return;
     }
     const live = liveItems(th);
@@ -104,12 +106,26 @@ export function mountMuteUi(d: MuteUiDeps): MuteUi {
     const onServer = holdsRemote(th);
     if (d.listRole() === 'inbox') d.stepPast(th);
     store.commit((doc) => { mute(doc, key, ids, onServer ? '' : live[0].msg.sum.subject, Date.now()); }, t('Mute'));
-    ctx.toast(onServer ? t('Muted in this window. This mail is on your server, which does not know: new replies will still reach the inbox. Undo with ⌘Z.')
-      : key ? t('Muted. New replies stay out of the inbox. Undo with ⌘Z.')
-      : t('Archived. This conversation has no Message-ID, so later replies cannot be recognised.'));
+    ctx.toast(onServer ? t('Muted in this window. This mail is on your server, which does not know: new replies will still reach the inbox.')
+      : key ? t('Muted. New replies stay out of the inbox.')
+      : t('Archived. This conversation has no Message-ID, so later replies cannot be recognised.'), true);
+  }
+
+  /** Several at once: one change, and no offer to block, which names one sender. */
+  function spamAll(ths: Thread[]) {
+    const free = ths.every(inSpam);
+    const going = free ? ths : ths.filter((th) => !inSpam(th) && movable(th).length > 0);
+    if (!going.length) return;
+    const ids = new Set(going.flatMap((th) => movable(th).map((it) => it.msg.id)));
+    d.stepPast(going);
+    store.commit((doc) => { if (free) notSpam(doc, ids); else reportSpam(doc, ids); }, free ? t('Not spam') : t('Report spam'));
+    ctx.toast(free ? t('Moved {n} conversations to the inbox.', { n: count(going.length) })
+      : going.length === 1 ? t('Reported as spam.') : t('Reported {n} conversations as spam.', { n: count(going.length) }), true);
   }
 
   function spam() {
+    const all = d.targets();
+    if (all.length > 1) { spamAll(all); return; }
     const th = d.target();
     if (!th) return;
     if (inSpam(th)) {
@@ -118,8 +134,8 @@ export function mountMuteUi(d: MuteUiDeps): MuteUi {
       let freed: string[] = [];
       store.commit((doc) => { freed = notSpam(doc, ids); }, t('Not spam'));
       ctx.toast(freed.length
-        ? t('Moved to the inbox, and unblocked {address}. Undo with ⌘Z.', { address: freed.join(', ') })
-        : t('Moved to the inbox. Undo with ⌘Z.'));
+        ? t('Moved to the inbox, and unblocked {address}.', { address: freed.join(', ') })
+        : t('Moved to the inbox.'), true);
       return;
     }
     const items = movable(th);
@@ -129,7 +145,7 @@ export function mountMuteUi(d: MuteUiDeps): MuteUi {
     d.stepPast(th);
     store.commit((doc) => { reportSpam(doc, ids); }, t('Report spam'));
     if (who && !blockedSet(store.doc).has(who)) showOffer(who);
-    else ctx.toast(t('Reported as spam. Undo with ⌘Z.'));
+    else ctx.toast(t('Reported as spam.'), true);
   }
 
   function blockAddress(address: string) {
@@ -142,15 +158,15 @@ export function mountMuteUi(d: MuteUiDeps): MuteUi {
     store.commit((doc) => { moved = block(doc, a, Date.now()); }, t('Block {address}', { address: a }));
     // a sync brings mail in where the server has it (remote.ts)
     ctx.toast(store.doc.accounts.some((x) => x.kind !== 'local')
-      ? t('Blocked {address} in this file. Your server does not know: new mail from there will still arrive. Undo with ⌘Z.', { address: a })
-      : moved === 0 ? t('Blocked {address}. Their mail will go to Spam. Undo with ⌘Z.', { address: a })
-      : moved === 1 ? t('Blocked {address}. 1 message moved to Spam. Undo with ⌘Z.', { address: a })
-        : t('Blocked {address}. {n} messages moved to Spam. Undo with ⌘Z.', { address: a, n: count(moved) }));
+      ? t('Blocked {address} in this file. Your server does not know: new mail from there will still arrive.', { address: a })
+      : moved === 0 ? t('Blocked {address}. Their mail will go to Spam.', { address: a })
+      : moved === 1 ? t('Blocked {address}. 1 message moved to Spam.', { address: a })
+        : t('Blocked {address}. {n} messages moved to Spam.', { address: a, n: count(moved) }), true);
   }
 
   function unblockAddress(address: string) {
     store.commit((doc) => unblock(doc, address), t('Unblock {address}', { address }));
-    ctx.toast(t('Unblocked {address}. Undo with ⌘Z.', { address }));
+    ctx.toast(t('Unblocked {address}.', { address }), true);
   }
 
   function blockKey() {

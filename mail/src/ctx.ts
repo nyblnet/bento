@@ -13,8 +13,9 @@ export type ViewName = 'mail' | 'calendar';
 export interface AppContext {
   store: Store;
   chrome: Chrome;
-  /** a short message at the bottom of the window; gone after a few seconds */
-  toast(text: string): void;
+  /** a short message at the bottom of the window; gone after a few seconds.
+   *  `undoable`: it carries an Undo button that takes the last change back. */
+  toast(text: string, undoable?: boolean): void;
   /** switch the visible view */
   show(view: ViewName): void;
   /** the IANA zone the viewer reads times in (viewer state, never in the file) */
@@ -34,4 +35,6 @@ export interface View {
   /** true while one of the view's own dialogs or popovers is open: the
    *  app's single-key commands stay off until it closes */
   busy?(): boolean;
+  /** run a search (the palette's "Search mail for …"); mail only */
+  search?(q: string): void;
 }
