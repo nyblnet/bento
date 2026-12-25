@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "Excel format code: positive;negative;zero;text sections, [Red] colours, [>=100] conditions": "Code de format Excel : sections positif;négatif;zéro;texte, couleurs [Red], conditions [>=100]",
   "(Blanks)": "(Vides)",
   "(Select all)": "(Tout sélectionner)",
   "(blank)": "(vide)",

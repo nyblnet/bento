@@ -753,6 +753,17 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-dates-oldshell.ts
 
+    - name: dash — Excel number-format codes
+      # numfmt.ts against Excel's TEXT() output, case by case: sections,
+      # [Red]/[ColorN] colours from a fixed palette, [>=100] conditions, 0 # ?
+      # placeholders, grouping and trailing-comma scaling, %, E+00, fractions,
+      # "literals", _x and *x, @, dates, AM/PM, [h]:mm elapsed and .000 seconds,
+      # rounding half away from zero on the 15-digit decimal. Then TEXT(), a
+      # column and a spreadsheet cell through the one engine, and the guards:
+      # no colour outside the palette, bounded codes, nothing throws.
+      shell: bento-step {0}
+      run: node scripts/test-dash-numfmt.ts
+
     - name: dash — a table placed inside a grid
       # Tables placed inside a grid (docs/dash-unified.md): the rectangle a
       # table covers, which part of which table a grid cell is, and the parse

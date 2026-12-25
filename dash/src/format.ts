@@ -19,7 +19,8 @@
 
 import type { Column, ColumnType } from './model.ts'
 import { intlLocale } from './i18n.ts'
-import { readTemporal, formatTemporal, isTemporalPattern, isTimeOnlyPattern } from './datetime.ts'
+import { readTemporal, formatTemporal, isTemporalPattern, isTimeOnlyPattern, names } from './datetime.ts'
+import { formatCode, datePartFor, codePrints, hasTextSection, serialOfDays, type NumfmtOpts, type Shown } from './numfmt.ts'
 
 /**
  * Viewer-scoped, never in the document.
@@ -78,6 +79,71 @@ export function typedNumber(n: number, minDp = 0): string {
     if (have < minDp) out = (at < 0 ? out + dec : out) + '0'.repeat(minDp - have)
   }
   return out
+}
+
+// ═══ FULL EXCEL CODES ═════════════════════════════════════════════════════
+//
+// numfmt.ts is the Excel format-code engine — sections, conditions, colours,
+// scaling, fractions, exponents, elapsed time. Every NUMBER shown under a code
+// goes through it, so a column, a cell and TEXT() print one answer. The two
+// things this file adds are its own rules: the glyphs and names are the
+// VIEWER's, and a number under a CALENDAR pattern is not read as a serial
+// (dash keeps a date as a date — datetime.ts). `readPattern` survives for the
+// panel's preset round trip and for the one case the engine is not asked:
+// a percent COLUMN whose pattern carries no `%`.
+
+const optsCache = new Map<string, NumfmtOpts>()
+function engineOpts(): NumfmtOpts {
+  const loc = forNumbers() ?? ''
+  const hit = optsCache.get(loc)
+  if (hit) return hit
+  let group = ','
+  try {
+    group = new Intl.NumberFormat(loc || undefined).formatToParts(1234567.5).find((p) => p.type === 'group')?.value ?? ','
+  } catch { /* the default */ }
+  const l = loc || undefined
+  const o: NumfmtOpts = {
+    decimal: viewerDecimal(),
+    group,
+    names: {
+      months: names(l, 'month', 'long'), monthsShort: names(l, 'month', 'short'),
+      days: names(l, 'weekday', 'long'), daysShort: names(l, 'weekday', 'short'),
+    },
+  }
+  optsCache.set(loc, o)
+  return o
+}
+
+/**
+ * A value under a full Excel code — text and the section's colour — or null
+ * when the engine is not the one to answer: no code, a code that prints
+ * nothing, a NUMBER under a calendar pattern (no serials), a date under a
+ * number code, or text with no text section to put it in.
+ */
+export function shownCode(v: unknown, fmt: unknown): Shown | null {
+  if (typeof fmt !== 'string' || !fmt || !codePrints(fmt)) return null
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v) || datePartFor(fmt, v) === 'calendar') return null
+    return formatCode(v, fmt, engineOpts())
+  }
+  if (typeof v !== 'string') return null
+  const t = readTemporal(v)
+  if (t) {
+    const serial = t.kind === 'time' ? t.days : serialOfDays(t.days)
+    return datePartFor(fmt, serial) ? formatCode(serial, fmt, engineOpts()) : null
+  }
+  return hasTextSection(fmt) ? formatCode(v, fmt, engineOpts()) : null
+}
+
+/** The colour a code's section paints this value in (`[Red]`), or undefined. */
+export const codeColor = (v: unknown, fmt: unknown): string | undefined => shownCode(v, fmt)?.color
+
+/**
+ * TEXT(value, code) where the engine answers, else null and formula.ts keeps
+ * its own refusals (a serial under a date pattern, a code that prints nothing).
+ */
+export function textOf(v: unknown, fmt: string): string | null {
+  return shownCode(v, fmt)?.text ?? null
 }
 
 /**
@@ -153,6 +219,8 @@ function assemble(
  * were no digit placeholders either, which `TEXT` refuses before it gets here).
  */
 export function formatNumber(n: number, fmt: string): string {
+  const coded = shownCode(n, fmt)
+  if (coded) return coded.text
   const p = readPattern(fmt)
   const shown = p.pct ? n * 100 : n
   return assemble(shown, p, p.dp ?? (shown % 1 === 0 ? 0 : 2), p.group)
@@ -190,6 +258,10 @@ export function formatValue(v: unknown, col: Pick<Column, 'type' | 'format'>): s
 
   const n = typeof v === 'number' ? v : Number(v)
   if (!Number.isFinite(n)) return String(v)
+  if (col.format && !(t === 'percent' && !col.format.includes('%'))) {
+    const coded = shownCode(n, col.format)
+    if (coded) return coded.text
+  }
 
   const p = readPattern(col.format)
   const isPct = p.pct || t === 'percent'
