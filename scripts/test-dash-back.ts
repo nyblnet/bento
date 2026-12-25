@@ -50,7 +50,8 @@ start('A column of a dataset')
 }
 {
   const [a, b, c] = people(3); b.c(deleteColumn(b.sh('t'), 'm')); c.c(convertToRange(c.store.doc, 't').patches); const m1 = c.mail(); a.hear(m1); c.store.undo(); const m2 = c.mail(); a.hear(m2); a.c({ op: 'setCells', sheet: 't', col: 'm', rids: [2], v: [101] }); a.c({ op: 'setOverrides', sheet: 't', keys: ['m:4'], v: [{ v: 44, was: 4 }] }); const v = a.mail(); b.hear(v); b.hear(m1); b.hear(m2); const d = b.mail(); a.hear(d); c.hear(d); c.hear(v)
-  ok([a, b, c].every((p) => vals(p, 'm')[1] === 101 && p.sh('t').cells['m:4']?.v === 44), 'typed in a column that Bob has deleted, while the dataset was a spreadsheet and back: the value is there for him too', [a, b, c].map((p) => vals(p, 'm')))
+  const told: string[] = []; a.sync.onTaken = (x: Any) => told.push(...x.said); swap(a, b, c); swap(a, b, c)
+  ok([a, b, c].every((p) => !p.sh('t').columns.some((x: Any) => x.id === 'm')) && told.join() === '101,44', 'a column that Bob deleted while Cat made a spreadsheet of the dataset and back stays deleted, and Ann, who typed in it, is told', [a, b, c].map((p) => p.sh('t').columns.map((x: Any) => x.id).join()).concat(told))
 }
 start('A tab')
 {
@@ -137,6 +138,31 @@ start('…or is changed')
   { const [a, b] = people(), l = told(b); a.c({ op: 'addColumn', sheet: 't', column: { id: 'c', name: 'Calc', type: 'number', formula: 'M*2' }, at: 2 }); swap(a, b); conv(a); set(b, 'c', { formula: 'M*3' }); set(b, 'k', { name: 'Word' }); swap(a, b); ok(S(l) === '[["range","M*3","Word"]]', 'a formula and a name given to columns of a dataset that a colleague makes a spreadsheet: he is told', l) }
   { const [a, b] = people(), l = told(b); set(b, 'k', { name: 'Word' }); swap(a, b); conv(a); swap(a, b); ok(!l.length, '…given before: nothing is said', l) }
   { const [a, b] = people(), l = told(b); a.c(deleteColumn(a.sh('t'), 'z')); set(b, 'z', { name: 'Word' }); swap(a, b); ok(S(l) === '[["col","Word"]]', 'a name given to a column that a colleague deletes: he is told', l) }
+}
+start('An undo made before the colleague’s edit is heard, or after it')
+{
+  const doc = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', sheets: [
+    { id: 't', name: 'Sales', kind: 'table', rids: [[1, 4]], nextRid: 5, steps: [], columns: [{ id: 'a', name: 'Item', type: 'text' }, { id: 'b', name: 'Price', type: 'number' }, { id: 'c', name: 'Qty', type: 'number' }, { id: 'd', name: 'Total', type: 'number', formula: 'Price*Qty' }], data: { a: { enc: 'raw', v: [...'pqrs'] }, b: { enc: 'raw', v: [2, 3, 5, 7] }, c: { enc: 'raw', v: [10, 20, 30, 40] } } }, { id: 'x', name: 'X', kind: 'canvas', cells: { A1: { f: '=SUM(Sales[Price])' } } }] })
+  const three = (): Any[] => ['ann', 'bob', 'cat'].map((k) => new Person(k, doc())), set = (col: string, patch: Any): Any => ({ op: 'setColumn', sheet: 't', col, patch }), over = (k: string, v: Any): Any => ({ op: 'setOverrides', sheet: 't', keys: [k], v: [v] })
+  const T = (p: Any): string => { const t = p.sh('t'); return t?.kind !== 'table' ? 'none' : JSON.stringify([t.columns.map((c: Any) => [c.name, c.type, c.formula]), rows1(p), vals(p, 'b'), t.cells ?? {}, p.sh('x').cells.A1.f]) }, rows1 = (p: Any): string => vals(p, 'a').join('')
+  const acts: Any = { 'made a spreadsheet': (p: Any) => p.c(convertToRange(p.store.doc, 't').patches), 'the tab deleted': (p: Any) => p.c({ op: 'setSheet', id: 't' }), 'the column deleted': (p: Any) => p.c(deleteColumn(p.sh('t'), 'b')) }
+  const edits: Any = { 'a value': { op: 'setCells', sheet: 't', col: 'b', rids: [3], v: [1001] }, 'a correction': over('b:3', { v: 1001 }), 'a formula in a cell': over('b:3', { f: '=Qty+1' }), 'a new name': set('b', { name: 'New' }), 'the formula of a column': set('d', { formula: 'Price+5' }) }
+  for (const [what, act] of Object.entries(acts) as Any) for (const [edit, e] of Object.entries(edits) as Any) for (const early of [true, false]) {
+    const [a, b, c] = three(), only = new Person('one', doc()); only.c(copy(e)); const want = T(only)
+    act(a); b.c(copy(e)); if (early) undo(a); else { swap(a, b, c); undo(a) } for (let i = 0; i < 3; i++) swap(a, b, c)
+    const ok1 = [a, b, c].every((p) => T(p) === want); a.refusedN = 0; a.store.redo(); swap(a, b, c)
+    ok(ok1 && (act === acts['the tab deleted'] || edit === 'the formula of a column' && act === acts['the column deleted'] || (a.refusedN === 1 && [a, b, c].every((p) => T(p) === want))), `${what} and undone ${early ? 'before' : 'after'} ${edit} by a colleague is heard: it is there for everybody, and no redo takes it away`, [want, ...[a, b, c].map(T), a.refusedN])
+  }
+  for (const n of [0, 1, 3, 7]) for (const early of [true, false]) {
+    const [a, b, c] = three(); for (let i = 0; i < 4; i++) a.c({ op: 'insertRows', sheet: 't', rids: [50 + i], at: [4 + i], values: { a: [String(i)] } }); swap(a, b, c)
+    acts['made a spreadsheet'](a); b.c({ op: 'insertRows', sheet: 't', rids: [90], at: [n], values: { a: ['X'] } }); const want = rows1(b); if (early) undo(a); else { swap(a, b, c); undo(a) } for (let i = 0; i < 3; i++) swap(a, b, c)
+    ok([a, b, c].every((p) => rows1(p) === want), `a row put in at ${n + 1} meanwhile, after others had been put in (${early ? 'heard after the undo' : 'heard before'}): in its place`, [want, ...[a, b, c].map(rows1)])
+  }
+  for (const [what, act] of [...Object.entries(acts), ['another type', (p: Any) => p.c(set('b', { type: 'text' }))]] as Any) for (const [edit, e] of Object.entries(edits).slice(0, 3) as Any) for (const how of [0, 1, 2]) {
+    const [a, b] = three(); b.c(copy(e)); act(a); undo(a); const m = [a.mail(), b.mail()]; if (how === 0) { a.merge(b); b.hear(m[0]) } else if (how === 1) { b.merge(a); a.hear(m[1]) } else { const d = new Person('old', copy(b.store.doc), copy(b.sync.toJSON())); b.merge(a); a.merge(d) }
+    for (let i = 0; i < 3; i++) swap(a, b); ok(T(a) === T(b), `${what} and undone, ${edit} by a colleague, and one catches up by a snapshot (${how}): both have the same`, [T(a), T(b)])
+  }
+  { const [a, b] = three(); a.c({ op: 'setCanvasCells', sheet: 'x', cells: { A2: { f: '=SUM(Sales[Total])' } } }); swap(a, b); acts['made a spreadsheet'](a); b.c(deleteColumn(b.sh('t'), 'd')); swap(a, b); undo(a); swap(a, b); ok([a, b].every((p) => p.sh('x').cells.A2.f === '=SUM(#REF!)'), 'a column deleted meanwhile: what named it says so', [a, b].map((p) => p.sh('x').cells.A2)) }
 }
 console.log(`\n${failures ? `FAILED ${failures} of ${checks}` : `ok: ${checks}`} checks`)
 process.exit(failures ? 1 : 0)

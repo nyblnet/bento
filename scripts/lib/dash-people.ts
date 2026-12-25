@@ -28,7 +28,7 @@ export class Person {
     sync.onRefused = () => this.refusedN++
     sync.onKept = (k: Any) => { this.kept++; this.keptLog.push(k) }
   }
-  hear(ops: Any[]): void { this.sync.apply(this.store.doc, copy(ops)) }
+  hear(ops: Any[]): void { this.sync.apply(this.store.doc, copy(ops)); this.out.push(...copy(this.sync.returned(this.store.doc))) }
   merge(o: Person): void { this.sync.mergeSnapshot(this.store.doc, copy(o.store.doc), copy(o.sync.toJSON())) }
   c(p: Any): void { kept(this.store, p) }
   sh(id = 's'): Any { return this.store.doc.sheets?.find?.((s: Any) => s?.id === id) }

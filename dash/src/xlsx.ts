@@ -73,6 +73,7 @@ import {
 import { emptyArgumentTo, FormulaError, FUNCTIONS, hasOwnFormulas } from './formula.ts'
 import { numberIn } from './xlrules.ts'
 import { COUNTS_PLACES, needsArray, readsOf, respell, settle, tableCells, unreachable, withoutTables, type LiveCell, type TableAt, type Reads, type Spelling, type Stored } from './xlsxlive.ts'
+import { ownColumns } from './colnames.ts'
 import { boundNames, fromXlsxFormula, toXlsxFormula, XLFN_LIVE } from './xlfn.ts'
 import { seenColumns } from './seencolumns.ts'
 import { flattenPlaced } from './tableize.ts'
@@ -3587,7 +3588,7 @@ function writeSheet(
         // it would run a cross-sheet reference through a1.ts, which cannot see
         // past the `!` and would silently renumber the other sheet's row.
         const body = live
-          ? toExcelFormula(refs.plain(src.replace(/^=/, ''), sheet.id, r), sheet.name, refs)
+          ? toExcelFormula(refs.plain(ownColumns(src.replace(/^=/, ''), sheet.columns, (c, text) => (rows ? `${colToLetters(c)}1:${colToLetters(c)}${rows}` : text)), sheet.id, r), sheet.name, refs)
           : src.replace(/^=/, '')
         // A cached value if dash happens to hold one. It is NOT authoritative —
         // dash computes a formula cell live and never writes the result back,

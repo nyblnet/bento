@@ -1476,7 +1476,7 @@ export class Grid {
    */
   paint(): void {
     // (a word being composed cannot be moved without breaking it)
-    if (this.composing && (this.editing || this.cvEditing)) { this.paintDue = true; return }
+    if (this.composing && (this.editing || this.cvEditing || this.heading)) { this.paintDue = true; return }
     this.paintDue = false
     const kept = this.liftEditor(), head = this.heading
     if (head) head.held = document.activeElement === head.input ? [head.input.selectionStart ?? 0, head.input.selectionEnd ?? 0] : []

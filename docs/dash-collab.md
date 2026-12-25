@@ -277,7 +277,9 @@ row, and what was in rows that are deleted is kept for them (`mintAway`). A tab,
 behind the one it stood behind; only when somebody else has moved that same one since is it refused. What a colleague
 typed in a dataset, a row or a column of one while it was gone goes back with it (`withTyped`), and so does what they did to the
 dataset itself: rows and columns put in or deleted, a name, a formula, a type (`typedOn`). A dataset that came back with something of
-somebody else's in it is not made a spreadsheet again by "redo", which would leave that out (`grew`): that is refused. Rows that a table stands on which
+somebody else's in it is not made a spreadsheet again by "redo", which would leave that out (`grew`): that is refused, as for a row or a column that
+came back with somebody else's text. **An edit that arrives after the undo** and was made before it is about what was put back: whoever undid
+it makes it again in their own name (`gave`, `returned`), so it is there for everybody. Rows that a table stands on which
 somebody has made since are not taken from under it: that is refused.
 
 *It never shrinks a dictionary back.* `setCells`'s inverse carries
@@ -584,6 +586,7 @@ which is deleted at the moment, or that "Data" is a sheet whose name another she
    as an edit, which sheet it is (`bind`). Until then rows put in there do not move it. The same goes for a word that is
    no column yet. Whoever is typing a formula while a colleague renames means what was called that when they began (`types`),
    in a cell, in the formula bar, in a panel and in a dialog.
+   What is written along with that and was there before, the other defined names, the other rules, says the names of now (`mixed`).
    A word means the column of that NAME before one with that id, in a filter and a query too (`colnames.ts`). Where a name cannot be
    written bare (it has brackets, it is `TRUE`, or LET calls something else that), the column's id is, `[price]`, and
    `[#price]` where that is the name of another. What LET or LAMBDA names is that, and `value` in a rule is the column the rule is on, whatever is called that.
@@ -599,7 +602,9 @@ person (each undo gives exactly the workbook before the step), for several, and 
 relay. `test-dash-addresses.ts` holds the list. In the browser rigs `lib/dash-exact.mjs` compares every
 formula on screen with a calculation from nothing after every step.
 
-**Limits.** Changing the type of a column writes its values anew: what a colleague types in it at that very moment is lost, and they are
+**Limits.** Undoing "convert to range" does not bring back that a colleague moved a column, changed a colour rule or renamed the tab at that
+moment; undoing the delete of a column not that they changed its type. When the undo is heard of only by a snapshot, what they typed meanwhile is
+gone too (they are told). Changing the type of a column writes its values anew: what a colleague types in it at that very moment is lost, and they are
 told what it was; undoing the new type does not bring it back. A defined name written in a cell of a dataset, while a colleague gives a
 column that name, is read as the column by everybody.
 A formula that names a tab which a colleague makes, moves rows in or renames at that very

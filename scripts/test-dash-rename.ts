@@ -218,5 +218,22 @@ console.log('Words that mean something else')
   { const [a, b] = people(2, data); a.c({ op: 'addColumn', sheet: 't', column: { id: 'z', name: 'Price', type: 'number', formula: '[Qty]*[Price]' }, at: 0 }); swap(a, b); alike([a, b], 'a second column of a name put in front') ; b.c({ op: 'reorderColumns', sheet: 't', order: ['k', 'c1', 'c2', 'c3', 'c4', 'z'] }); swap(a, b); alike([a, b], '…and moved to the end') }
 }
 
+{ // what is written along with something typed, and was there before
+  const book = (): Any => ({ ...page(), names: { jan: { ref: 'S!B4' }, feb: { ref: 'Other!B4' } } })
+  { const [a, b] = people(2, book); b.sync.types(true); name(a, 's', 'zz'); name(a, 'o', 'S'); name(a, 's', 'Other'); swap(a, b); b.c({ op: 'setDocProps', props: { names: { ...b.store.doc.names, mine: { ref: 'S!B4' } } } }); swap(a, b)
+    ok([a, b].every((p) => JSON.stringify(p.store.doc.names) === JSON.stringify({ jan: { ref: 'Other!B4' }, feb: { ref: 'S!B4' }, mine: { ref: 'Other!B4' } })), 'a name defined while two tabs change theirs: the other names stay what they are, and the new one is what was meant', b.store.doc.names) }
+  { const [a, b] = people(2, data); a.c({ op: 'setSheetProps', sheet: 't', props: { condfmt: { c1: [{ kind: 'formula', expr: 'Price > 2', style: {} }] } } }); swap(a, b); b.sync.types(true); column(a, 'c1', 'z9'); column(a, 'c2', 'Price'); column(a, 'c1', 'Qty'); swap(a, b); const l = b.sh('t').condfmt; b.c({ op: 'setSheetProps', sheet: 't', props: { condfmt: { ...l, c1: [...l.c1, { kind: 'formula', expr: 'Price > 7', style: {} }], c4: [{ kind: 'formula', expr: 'Price > 9', style: {} }] } } }); swap(a, b)
+    ok([a, b].every((p) => JSON.stringify([...p.sh('t').condfmt.c1, ...p.sh('t').condfmt.c4].map((r: Any) => r.expr)) === '["Qty > 2","Qty > 7","Qty > 9"]'), '…and so do the other rules of a dataset', b.sh('t').condfmt) }
+  { const [a, b] = people(2, data); b.sync.types(true); b.c({ op: 'setCanvasCells', sheet: 'x', cells: { D1: { v: 1 } } }); column(a, 'c1', 'z9'); column(a, 'c2', 'Price'); column(a, 'c1', 'Qty'); swap(a, b); b.sync.types(true); b.c({ op: 'setCanvasCells', sheet: 'x', cells: { D2: { f: '=SUM(Sales[Price])' } } }); swap(a, b); ok([a, b].every((p) => p.sh('x').cells.D2.f === '=SUM(Sales[Price])'), 'what is typed after something was written goes by the names of then', a.sh('x').cells.D2) }
+}
+{ // a query says a column by its name before it says one by its id
+  const T = (id: string, n: string, cols: Any[]): Any => ({ id, name: n, kind: 'table', rids: [[1, 2]], nextRid: 3, steps: [], columns: cols.map(([i, m, v]) => ({ id: i, name: m, type: typeof v[0] === 'string' ? 'text' : 'number' })), data: Object.fromEntries(cols.map(([i, , v]) => [i, { enc: 'raw', v }])) })
+  const d = { ...page(), sheets: [T('t', 'Sales', [['item', 'Item', ['a', 'b']], ['price', 'Qty', [10, 20]], ['qty', 'Price', [2, 3]]]), T('u', 'Rates', [['item', 'Item', ['a', 'b']], ['rate', 'Rate', [100, 1000]]])] }
+  for (const [q, want] of [['SELECT Item, Price FROM Sales WHERE Price > 2', 'b 3'], ['SELECT s.Item, s.Price * r.Rate AS v FROM Sales s JOIN Rates r ON s.Item = r.Item', 'a 200|b 3000'], ['SELECT s.Item, SUM(s.Price) AS v FROM Sales s GROUP BY s.Item', 'a 2|b 3'], ['SELECT Item, Qty, Price AS price FROM Sales ORDER BY price DESC', 'b 20 3|a 10 2']]) { const r = runSql(q, { doc: d }), got = r.frame ? sqlRows(r.frame).map((l: Any) => Object.values(l).join(' ')).join('|') : r.issues; ok(got === want, q, got) }
+}
+{ // a formula in one cell of a dataset that names its columns
+  for (const x of ['=Price+1', '=[Price]+SUM(Qty)', '=LET(Price,2,Price)']) { const [a] = people(1, () => { const d = data(); d.sheets[1].cells = { 'c4:2': { f: x } }; d.sheets[0].cells.A1 = { f: '=SUM(Sales[Note])' }; return d }), was = val(a, 'A1'); a.c(convertToRange(a.store.doc, 't').patches); ok(was === val(a, 'A1') && typeof was === 'number', `${x} in a dataset that is made a spreadsheet: the number stays`, [was, val(a, 'A1'), a.sh('t').cells.E3]) }
+}
+
 console.log(`\n${failures ? `FAILED ${failures} of ${checks}` : `ok: ${checks}`} checks`)
 process.exit(failures ? 1 : 0)

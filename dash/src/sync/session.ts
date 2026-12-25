@@ -677,11 +677,19 @@ export class SyncSession {
     this.applying = true
     try {
       const res = this.state.apply(this.store.doc, ops)
-      if (res.changed) { this.keepOne(); this.afterRemoteChange() }
+      if (this.giveBack() || res.changed) { this.keepOne(); this.afterRemoteChange() }
     } finally {
       this.applying = false
     }
     if (this.state.gappedActors.length || this.state.lacking.length) this.ask()
+  }
+
+  /** Edits about something this person had put back already when they were made: made again (`DashSync.returned`). */
+  private giveBack(): boolean {
+    if (!copyCanWrite(collabOf(this.store.doc))) return false
+    const ops = this.state.returned(this.store.doc)
+    if (ops.length) { this.remember(ops); this.broadcast({ t: 'ops', a: this.actor, ops }) }
+    return ops.length > 0
   }
 
   /** The last sheet, deleted by two people together, stays: who may write says so to the others. */

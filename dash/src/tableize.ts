@@ -16,7 +16,7 @@ import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, TableSheet } from './model.ts'
 import { judgePlacements, overlaps, placedOn, tableRect, hasTotals, tableRows, type Judged } from './placement.ts'
 import { flattenToSpreadsheet, promoteRange, type CellBox, type PromoteFinding, type PromoteResult } from './promote.ts'
-import { columnWords } from './colnames.ts'
+import { columnWords, ownColumns } from './colnames.ts'
 import { answersByRow, isErr } from './formula.ts'
 import { placedReader } from './placedgrid.ts'
 import { optionsIn } from './kinds.ts'
@@ -326,11 +326,22 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
   const computed = table.columns.some((c) => c.formula || c.kind) || Object.keys(table.cells ?? {}).length ? seenColumns(doc, table) : undefined
   const flat = flattenToSpreadsheet(table, { sheetId: hostId, name: hostName, computed, header: true })
   const cells: Record<string, CanvasCell> = {}
+  const placedSeen = (r: number, id?: string): unknown => { const v = id === undefined ? undefined : computed?.get(id)?.[r]; return isErr(v) ? String(v) : v }
+  /** does a formula in one cell name a column of its dataset by a word? It means all of the column, which a cell of a spreadsheet cannot hold */
+  const byWord = (src: string): boolean => { let any = false; ownColumns(src, table.columns, (_c, text) => { any = true; return text }); return any }
   for (const [k, cell] of Object.entries(flat.sheet.cells)) {
     const pos = posOfKey(k)
     const at = { row: pos.row + anchor.r, col: pos.col + anchor.c }
     const out: CanvasCell = { ...cell }
-    if (typeof out.f === 'string') out.f = shiftFormula(rewrite(out.f, table.id, pos.row - 1), anchor.r, anchor.c)
+    if (typeof out.f === 'string') {
+      if (!byWord(out.f)) out.f = shiftFormula(rewrite(out.f, table.id, pos.row - 1), anchor.r, anchor.c)
+      else {
+        const v = placedSeen(pos.row - 1, table.columns[pos.col]?.id)
+        delete out.f
+        if (v !== undefined && v !== null) out.v = v as CanvasCell['v']
+        findings.push({ severity: 'suspicious', code: 'formula-valued', column: table.columns[pos.col]?.name, message: `A formula in one cell of "${table.columns[pos.col]?.name}" names columns of the dataset, and is now the value it had.` })
+      }
+    }
     cells[key(at.row, at.col)] = out
   }
   const asValues = new Set<string>()

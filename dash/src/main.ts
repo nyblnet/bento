@@ -1853,17 +1853,22 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     fxEl.setSelectionRange(to(v.slice(0, a)).length, to(v.slice(0, b)).length)
   })
   // A formula being typed says the tabs as they were called when it was begun, also when a colleague renames one meanwhile.
-  grid.onTyping = (on) => sync.state.types(on || document.activeElement === fxEl)
-  fxEl.addEventListener('focus', () => sync.state.types(true))
-  fxEl.addEventListener('blur', () => sync.state.types(false))
-  // …in a panel or a dialog too. A dialog says what was typed after it has closed.
-  const inField = (e: Event): Element | null => { const a = e.target instanceof Element && e.target !== fxEl ? e.target : null; return a?.closest('.dg-sizer') ? null : a?.closest('input, textarea') ?? null }
-  let asking: Element | null = null
-  document.addEventListener('focusin', (e) => { const f = inField(e), d = f?.closest('[role=dialog]') ?? null; if (!f || (d && d === asking)) return; asking = d; sync.state.types(false); sync.state.types(true) })
+  // `on` is what is typed in: the grid, the bar, a field of a panel, or a whole dialog, which says it after it has closed.
+  let typedIn: unknown = null
+  const begins = (on: unknown): void => { if (on !== typedIn) sync.state.types(false); typedIn = on; sync.state.types(true) }
+  // (going to another window ends nothing)
+  const ends = (on: unknown): void => { if (on !== typedIn || !document.hasFocus()) return; typedIn = null; sync.state.types(false) }
+  grid.onTyping = (on) => (on ? begins(grid) : ends(grid))
+  const fieldOf = (e: Event): Element | null => {
+    const a = e.target instanceof Element ? e.target : null
+    return a === fxEl ? a : a?.closest('.dg-sizer') ? null : a?.closest('[role=dialog]') ?? a?.closest('input, textarea') ?? null
+  }
+  document.addEventListener('focusin', (e) => { const f = fieldOf(e); if (f) begins(f); else if (typedIn instanceof Element && !typedIn.isConnected) ends(typedIn) })
+  // (a letter typed after Enter, in the same field, begins the next one)
+  document.addEventListener('input', () => { if (typedIn) sync.state.types(true) }, true)
   document.addEventListener('focusout', (e) => {
-    if (!inField(e)) return
-    if (!asking) sync.state.types(false)
-    else setTimeout(() => { if (!asking?.isConnected) { asking = null; if (!grid.busyTyping && document.activeElement !== fxEl) sync.state.types(false) } })
+    const f = fieldOf(e)
+    if (f?.matches('[role=dialog]')) setTimeout(() => { if (!f.isConnected) ends(f) }); else if (f) ends(f)
   })
   sync.onTaken = (s) => showFindings(findingsEl, [{ message: (s.axis === 'type' ? t('Somebody else changed the type of the column you had just typed in. Not in it: {what}.') : s.axis === 'range' ? t('Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.') : s.axis === 'sheet' ? t('Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.') : s.axis === 'row' ? t('Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.') : t('Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.')).replace('{what}', () => quoted(s.said)) }])
   grid.onEditLost = (axis, text) => {

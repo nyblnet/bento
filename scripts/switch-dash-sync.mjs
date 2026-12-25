@@ -122,6 +122,10 @@ export const SWITCHES = [
   { off: "names change in the middle of a snapshot", by: "rename", find: "this.asOf = mid\n", put: "\n" },
   { off: "a dataset that comes in is read by its old column names", by: "rename", find: "if (src.kind === 'table') this.nameColumns(", put: "if (0) this.nameColumns(" },
   { off: "a row that came with its dataset is moved by an older insert", by: "back", find: "if (superseded && sheet && rleHas(sheet.rids, rid) && rleHas(this.base", put: "if (0 && sheet && rleHas(sheet.rids, rid) && rleHas(this.base" },
+  { off: "an edit heard after the undo is dropped", by: "back", method: "returned", start: "if (1) return [];" },
+  { off: "rows put in meanwhile go by made-up places", by: "back", find: "this.keyed.set(sheet.id, {", put: "void ({" },
+  { off: "values from before a dataset was put in again stay after a snapshot", by: "back", method: "fromBefore", start: "if (1) return;" },
+  { off: "what was there already is read by the names of when typing began", by: "rename", find: "const stood = !older && this.typing ?", put: "const stood = !older && this.typing && 0 ?" },
   { off: "a row's number used before gives its place", by: "back", find: "((this.births[node] || this.tombs[node]) && rleHas(this.base[p.sheet] ?? [], rid))", put: "(this.births[node] || this.tombs[node])" },
   { off: "what is kept back does not go along to a new state", by: "people", find: "    for (const [k, v] of was.own) {", put: "    for (const [k, v] of [] as Array<[string, unknown]>) {" },
   // the rest of that day

@@ -6,7 +6,8 @@
 // reads such a word asks here, and whatever writes one: so a word that is written is the column it was
 // written for, also when two have the same name, or one is called like the id of another.
 
-import { isNameLike } from './a1.ts'
+import { isNameLike, mapAll } from './a1.ts'
+import { bindingSpans } from './xlfn.ts'
 
 /** Of two columns with one name the first is meant by it; the next is `Total2`, as Excel would call it. */
 export function formulaNames(cols: ReadonlyArray<{ name: string }>): string[] {
@@ -53,3 +54,13 @@ export function columnInTable(id: string, cols: { at(word: string): string | und
 }
 /** The word for a dataset before `[…]`: quoted, as a sheet is, when it is not one word. */
 export const tableWord = (name: string): string => (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) ? name : `'${name.replace(/'/g, "''")}'`)
+
+/** A formula in one cell of a dataset, with `to(place)` for each word that means a column of it (all of the column).
+ *  What LET calls something is no column. */
+export function ownColumns(src: string, cols: ReadonlyArray<{ id: string; name: string }>, to: (at: number, text: string) => string): string {
+  const words = columnWords(cols), bound = bindingSpans(src)
+  return mapAll(src, { ref: (u) => u.text, err: (e) => e, struct: (_t, _s, text) => text, word: (w, text, at) => {
+    const k = w.toLowerCase(), c = words.get(k)
+    return c === undefined || /^(?:true|false)$/.test(k) || bound.some((b) => b.name === k && b.from <= at && at < b.to) ? text : to(c, text)
+  } })
+}
