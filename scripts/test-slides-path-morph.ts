@@ -365,6 +365,49 @@ console.log('\ndefensive fallbacks: empty, malformed, degenerate box, oversized\
     'preparePathMorph falls back to null on oversized path')
 }
 
+console.log('\nsmall viewBoxes: a step of rounding is never visible\n')
+{
+  // the same shape in a 0..1 box, a 24 box and a 1000 box, drawn 1000 px wide
+  const star = (k: number) => 'M ' + Array.from({ length: 10 }, (_, i) => {
+    const r = i % 2 ? 0.21 : 0.47, a = (i / 10) * 2 * Math.PI
+    return `${(0.5 + r * Math.cos(a)) * k} ${(0.5 + r * Math.sin(a)) * k}`
+  }).join(' L ') + ' Z'
+  const tri = (k: number) => `M ${0.5 * k} ${0.03 * k} L ${0.97 * k} ${0.91 * k} L ${0.03 * k} ${0.91 * k} Z`
+  const at = (k: number, t: number) => {
+    const box: [number, number, number, number] = [0, 0, k, k]
+    const d = preparePathMorph({ d: tri(k), pathBox: box, w: 1000, h: 1000 }, { d: star(k), pathBox: box, w: 1000, h: 1000 })!.eval(t)
+    return d.match(/-?[\d.]+/g)!.map((n) => (Number(n) / k) * 1000)
+  }
+  for (const k of [1, 24, 0.001]) {
+    let worst = 0
+    for (const t of [0, 0.137, 0.5, 0.861]) {
+      const want = at(1000, t), got = at(k, t)
+      ok(want.length === got.length, `box ${k}: same commands at t=${t}`)
+      want.forEach((v, i) => { worst = Math.max(worst, Math.abs(v - got[i])) })
+    }
+    ok(worst < 0.1, `box ${k}: within a tenth of a pixel on a 1000 px shape (${worst.toFixed(3)} px)`)
+  }
+  const tiny = preparePathMorph({ d: 'M 0 0 L 1e-9 0 L 1 1 Z', pathBox: [0, 0, 1, 1], w: 10, h: 10 },
+    { d: 'M 0 0 L 1 0 L 1 1 Z', pathBox: [0, 0, 0.0001, 0.0001], w: 10, h: 10 })!.eval(0.0001)
+  ok(!/e/i.test(tiny), 'a very small coordinate is never written with an exponent')
+}
+
+console.log('\nlong paths: the start point is still found, without comparing everything\n')
+{
+  // an off-centre wobble, so exactly one start is right
+  const ring = (n: number, off: number) => 'M ' + Array.from({ length: n }, (_, i) => {
+    const a = ((i + off) / n) * 2 * Math.PI, r = 300 + 60 * Math.sin(a * 3) + 40 * Math.cos(a)
+    return `${(500 + r * Math.cos(a)).toFixed(5)} ${(500 + r * Math.sin(a)).toFixed(5)}`
+  }).join(' L ') + ' Z'
+  const box: [number, number, number, number] = [0, 0, 1000, 1000]
+  for (const [n, off] of [[200, 71], [300, 111], [2000, 743], [2000, 1999]]) {
+    const plan = preparePathMorph({ d: ring(n, off), pathBox: box, w: 1000, h: 1000 }, { d: ring(n, 0), pathBox: box, w: 1000, h: 1000 })!
+    const pts = (d: string) => d.match(/-?[\d.]+/g)!.map(Number)
+    const a = pts(plan.eval(0)), b = pts(plan.eval(1))
+    ok(a.every((v, i) => Math.abs(v - b[i]) < 0.011), `${n} points, started ${off} later: the same outline does not turn while it morphs`)
+  }
+}
+
 console.log('\nwiring check: present.ts and editor/morph.ts\n')
 {
   const presentSrc = readFileSync(new URL('../slides/src/present.ts', import.meta.url), 'utf8')

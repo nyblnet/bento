@@ -518,12 +518,37 @@ function signedArea(segs: ReadonlyArray<CubicSeg>): number {
   return area / 2
 }
 
+/** Above this many segments the start point is searched on a sample first:
+ *  comparing every start with every anchor is n², 33 ms at 2,000 segments, and
+ *  it runs in the frame a transition starts in. */
+const EXACT_SHIFT_MAX = 256
+const SHIFT_SAMPLES = 64
+const SHIFT_FINALISTS = 16
+
+/** The starts worth a full comparison: all of them for an ordinary path, the
+ *  best few on a sample of the anchors for a very long one. */
+function shiftCandidates(aSegs: ReadonlyArray<CubicSeg>, bSegs: ReadonlyArray<CubicSeg>): number[] {
+  const n = aSegs.length
+  const all = Array.from({ length: n }, (_, i) => i)
+  if (n <= EXACT_SHIFT_MAX) return all
+  const costs = new Float64Array(n)
+  for (let k = 0; k < SHIFT_SAMPLES; k++) {
+    const i = Math.floor((k * n) / SHIFT_SAMPLES)
+    const bp = bSegs[i].p0
+    for (let shift = 0; shift < n; shift++) {
+      const ap = aSegs[(i + shift) % n].p0
+      costs[shift] += (ap.x - bp.x) ** 2 + (ap.y - bp.y) ** 2
+    }
+  }
+  return all.sort((x, y) => costs[x] - costs[y]).slice(0, SHIFT_FINALISTS)
+}
+
 /** Find the cyclic rotation of `aSegs` minimizing total squared anchor distance to `bSegs`. */
 function bestCyclicShift(aSegs: ReadonlyArray<CubicSeg>, bSegs: ReadonlyArray<CubicSeg>): { shift: number; cost: number } {
   const n = aSegs.length
   let bestShift = 0
   let bestCost = Infinity
-  for (let shift = 0; shift < n; shift++) {
+  for (const shift of shiftCandidates(aSegs, bSegs)) {
     let cost = 0
     for (let i = 0; i < n; i++) {
       const ap = aSegs[(i + shift) % n].p0
@@ -607,9 +632,20 @@ function remapSubpaths(
   }))
 }
 
-function fmt(v: number): string {
-  const n = Math.round(v * 100) / 100
-  return String(n === 0 ? 0 : n)
+function fmt(v: number, scale = 100): string {
+  const n = Math.round(v * scale) / scale
+  if (n === 0) return '0'
+  const s = String(n)
+  return s.includes('e') ? n.toFixed(Math.round(Math.log10(scale))) : s
+}
+
+/** Rounding for coordinates in this viewBox, as a power of ten: two decimals
+ *  for an ordinary box, more for a small one (a 0..1 or 0..24 box stretched
+ *  over a whole slide would otherwise move in visible steps). One step is at
+ *  most 1/10,000 of the box, so never as much as a pixel of the drawn shape. */
+function roundingFor(box: readonly [number, number, number, number]): number {
+  const digits = Math.ceil(Math.log10(10000 / Math.min(box[2], box[3])) - 1e-9)
+  return 10 ** Math.min(Math.max(digits, 2), 9)
 }
 
 /** Serialize cubic subpaths to a compact SVG path string (2 decimal places, no `-0`). */
@@ -679,7 +715,8 @@ export function preparePathMorph(a: PathMorphInput, b: PathMorphInput): PathMorp
     if (bothClosed && !degenerate && segCount > 1) {
       const areaA = signedArea(aSegs)
       const areaB = signedArea(bSegs)
-      if (Math.abs(areaA) > EPS && Math.abs(areaB) > EPS) {
+      const flat = EPS * bBox[2] * bBox[3]
+      if (Math.abs(areaA) > flat && Math.abs(areaB) > flat) {
         if (areaA * areaB < 0) aSegs = reverseSegs(aSegs)
         const { shift } = bestCyclicShift(aSegs, bSegs)
         aSegs = rotateSegs(aSegs, shift)
@@ -695,6 +732,7 @@ export function preparePathMorph(a: PathMorphInput, b: PathMorphInput): PathMorp
     pairs.push({ a: aSegs, b: bSegs, closed: bothClosed })
   }
 
+  const k = roundingFor(bBox)
   return {
     eval(t: number): string {
       const u = t <= 0 ? 0 : t >= 1 ? 1 : t
@@ -703,14 +741,14 @@ export function preparePathMorph(a: PathMorphInput, b: PathMorphInput): PathMorp
         const { a: aSegs, b: bSegs, closed } = pairs[p]
         const a0 = aSegs[0].p0
         const b0 = bSegs[0].p0
-        let s = `M ${fmt(lerp(a0.x, b0.x, u))} ${fmt(lerp(a0.y, b0.y, u))}`
+        let s = `M ${fmt(lerp(a0.x, b0.x, u), k)} ${fmt(lerp(a0.y, b0.y, u), k)}`
         for (let i = 0; i < aSegs.length; i++) {
           const sa = aSegs[i]
           const sb = bSegs[i]
           s +=
-            ` C ${fmt(lerp(sa.c1.x, sb.c1.x, u))} ${fmt(lerp(sa.c1.y, sb.c1.y, u))}` +
-            ` ${fmt(lerp(sa.c2.x, sb.c2.x, u))} ${fmt(lerp(sa.c2.y, sb.c2.y, u))}` +
-            ` ${fmt(lerp(sa.p3.x, sb.p3.x, u))} ${fmt(lerp(sa.p3.y, sb.p3.y, u))}`
+            ` C ${fmt(lerp(sa.c1.x, sb.c1.x, u), k)} ${fmt(lerp(sa.c1.y, sb.c1.y, u), k)}` +
+            ` ${fmt(lerp(sa.c2.x, sb.c2.x, u), k)} ${fmt(lerp(sa.c2.y, sb.c2.y, u), k)}` +
+            ` ${fmt(lerp(sa.p3.x, sb.p3.x, u), k)} ${fmt(lerp(sa.p3.y, sb.p3.y, u), k)}`
         }
         if (closed) s += ' Z'
         parts[p] = s
