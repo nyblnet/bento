@@ -16,6 +16,7 @@
 import { addVersion, clearRecovery, getRecovery, pruneOld, putRecovery } from '../../kernel/src/autosave.ts'
 import { isBodySealed } from '../../kernel/src/save.ts'
 import { frozenBy, keepIdentity, parseDoc, type DrawDoc } from './model.ts'
+import { withoutUnusedPictures } from './images.ts'
 import type { Store } from './store.ts'
 
 const DEBOUNCE_MS = 2500
@@ -25,7 +26,8 @@ const VERSION_EVERY_MS = 5 * 60 * 1000
  *  stamp every save and every edit moves, and without the live-collaboration
  *  capability (docclass.ts), which the session writes on its own. */
 export function contentKey(doc: DrawDoc): string {
-  const { modified: _m, collab: _c, ...rest } = doc
+  // (nor pictures nothing shows: the file was written without them)
+  const { modified: _m, collab: _c, ...rest } = withoutUnusedPictures(doc)
   return JSON.stringify(rest)
 }
 

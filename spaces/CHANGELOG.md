@@ -14,6 +14,11 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **A picture you delete leaves the file.** It used to stay inside, unseen, and
+  go out with every save and every copy you sent. Now only what the space still
+  shows is written: on a page, in the Trash, in a template, or in an earlier
+  version under Version history. A view-only copy has no history, so it does not
+  have those pictures either. Undo still brings a picture back.
 - **Two people can write on one page without losing letters.** When somebody
   else edited the page you were on, your cursor went away and what you typed
   next was lost, with no message. Now only the lines they changed are redrawn.

@@ -7,7 +7,7 @@
 // the work: identical bytes are stored once, and a photo off a phone is
 // downscaled before it travels, visibly and reversibly.
 
-import { pageAssetKeys, type SpacesDoc } from './model.ts'
+import { frozenBy, pageAssetKeys, type SpacesDoc } from './model.ts'
 import { designAssetKeys } from './designs.ts'
 
 /** Longest edge kept when downscaling. Above this, detail is invisible in a
@@ -109,22 +109,35 @@ export function orphanAssets(doc: SpacesDoc): string[] {
  * names. The open document keeps them, so undo, here or by somebody else in the session,
  * still finds them, and the next save writes them again.
  *
- * "Names" is any mention of the key anywhere, not a list of fields: a field added later
- * must not cost somebody a picture. That takes in the version history: a picture an
- * earlier version shows stays as long as that version does, and an invite or a view-only
- * copy, which leaves the history out, leaves it out too. The sync state is no mention: it
- * knows the key of every picture there ever was.
+ * "Names" is any mention of the key anywhere, however it is written, not a list of fields: a
+ * field added later must not cost somebody a picture. That takes in the Trash and the version
+ * history: a picture an earlier version shows stays as long as that version does, and a
+ * view-only copy, which leaves the history out, leaves it out too. The sync state is no
+ * mention: it knows the key of every picture there ever was. A picture that is only referred
+ * to (`blobs`, its bytes are on their way) goes by the same rule.
  */
 export function withoutUnusedAssets(doc: SpacesDoc): SpacesDoc {
-  if (!doc.assets) return doc
-  const { assets, collab: _c, blobs: _b, ...rest } = doc as SpacesDoc & { blobs?: Record<string, unknown> }
-  const text = JSON.stringify(rest), named = (k: string) => text.includes(JSON.stringify(k).slice(1, -1))
-  const kept = Object.entries(assets as Record<string, string>).filter(([k]) => named(k))
-  if (kept.length === Object.keys(assets as object).length) return doc
-  const out = { ...doc, assets: Object.fromEntries(kept) } as typeof doc & { blobs?: Record<string, unknown> }
-  if (!kept.length) delete out.assets
-  if (out.blobs) out.blobs = Object.fromEntries(Object.entries(out.blobs).filter(([k]) => named(k)))
-  return out
+  const { assets, collab: _c, blobs, ...rest } = doc as SpacesDoc & { blobs?: Record<string, unknown> }
+  // a newer build's space may name them in a way this one does not know
+  if ((!assets && !blobs) || frozenBy(doc)) return doc
+  // an asset that is not a picture's bytes may name others
+  const json = JSON.stringify([rest, Object.values(assets ?? {}).filter((v) => typeof v !== 'string' || !v.startsWith('data:'))])
+  // inside html its signs may be written as entities, and in an address in its own way
+  const sign: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '\\"', '#39': "'" }
+  const text = json + json.replace(/&(amp|lt|gt|quot|#39);/g, (_, n: string) => sign[n])
+  const esc = (k: string) => JSON.stringify(k).slice(1, -1) // (twice and more: a document kept as text inside this one)
+  const named = (k: string) => [k, encodeURIComponent(k), encodeURI(k), esc(k), esc(esc(k))].some((x) => text.includes(esc(x)))
+  const out = { ...doc } as Record<string, unknown>
+  let less = false
+  for (const [field, map] of [['assets', assets], ['blobs', blobs]] as const) {
+    if (!map || typeof map !== 'object') continue
+    const all = Object.entries(map), kept = all.filter(([k]) => named(k))
+    if (kept.length === all.length) continue
+    less = true
+    if (kept.length) out[field] = Object.fromEntries(kept)
+    else delete out[field]
+  }
+  return less ? out as SpacesDoc : doc
 }
 
 /** Roughly what this document weighs, for the readout. */

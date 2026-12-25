@@ -20,6 +20,9 @@ will say so here.
 
 ## Unreleased
 
+- **A picture you delete leaves the file at the next save,** also while undo could
+  still bring it back; undo does, and the save after that has it again. Saving no
+  longer takes a picture away from somebody else who is in the drawing.
 - **Two people at once, without getting in each other's way.** A number or a
   name you are typing in the Format panel (or a page's name in its tab) waits
   for you: somebody else's edit neither takes it half typed nor cuts it up, and

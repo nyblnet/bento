@@ -56,7 +56,7 @@ import { autoLayoutCommand, wireAutoLayout } from './autolayout.ts'
 import type { Dir } from './layout.ts'
 import { wireMindMap, type MindUi } from './mindmap-ui.ts'
 import { insertImages, isPictureFile } from './imagein.ts'
-import { adoptAssets, assetRefs, keysIn, pruneAssets, withoutUnusedPictures } from './images.ts'
+import { adoptAssets, assetRefs, withoutUnusedPictures } from './images.ts'
 import { wireTemplates } from './gallery.ts'
 import { wireExcalidraw } from './excalidraw-ui.ts'
 import { PRESENT_ICON, Presenter } from './present.ts'
@@ -959,7 +959,6 @@ function mount(doc: DrawDoc, repaired: string[]): void {
 
   // ── saving
   async function save(forcePicker = false): Promise<void> {
-    dropUnusedPictures()
     live.beforeWrite()
     const rev = store.revision
     let result: Awaited<ReturnType<typeof saveFile>>
@@ -1052,16 +1051,6 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     dlg.open()
   }
 
-  // ── pictures
-  /** Before a save: the pictures that no item and no undo or redo step names
-   *  leave the open drawing. Not an edit, and nothing else moves. The file does
-   *  not get those that only undo names, either (withoutUnusedPictures). */
-  function dropUnusedPictures(): void {
-    if (store.readOnly) return
-    const keep = new Set<string>()
-    store.eachInHistory((json) => keysIn(json, keep))
-    pruneAssets(store.doc, keep)
-  }
 
   /** Pictures at a page point, or where the canvas places an addition:
    *  under the pointer, else on a free spot near the middle of the view. */
@@ -1520,7 +1509,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     save: (picker = false) => save(picker),
     serialize: () => JSON.stringify(shown()),
     /** the whole file as a save would write it now (encrypted, if a password is set) */
-    file: () => { dropUnusedPictures(); live.beforeWrite(); return serializeAuto(withoutUnusedPictures(store.doc)) },
+    file: () => { live.beforeWrite(); return serializeAuto(withoutUnusedPictures(store.doc)) },
     /** the live-collaboration session, or null for a copy that may send nothing */
     get sync() { return live.session },
     /** the live connection, in one word: 'off', 'connecting', 'live', 'viewer' or 'offline' */

@@ -23924,3 +23924,26 @@ travelled: a broken picture for the first one, and for everybody who joined from
 - **Not cured:** somebody who still has 1.3.2 does not ask, and gets it only from an edit or a file.
 
 Guarded by `scripts/test-missing-pictures.ts` and `scripts/test-missing-pictures-browser.mjs`.
+
+## 2026-12-25 — bento/spaces and bento/draw: a file holds only the pictures something in it names
+
+Deleting an item takes away its mention of a picture, not the picture. It stayed in `assets`, and went out with every save and copy.
+slides has had the rule since #442.
+
+- **Left out of the file, never of the open document** (`withoutUnusedAssets`, `withoutUnusedPictures`), at the moment of writing: save,
+  copies, invite, view-only, duplicate, export, password, update, and the preview inside. So undo has the bytes, the next file has
+  them again, and it is no edit: nothing goes to colleagues. draw used to take them out of the open drawing before a save, and that went
+  out as a delete: somebody deleted a picture, another saved, the first undid, and the picture was gone for both.
+- **A name anywhere counts,** not a list of fields: at any depth, in html (also written as entities or as part of an address), in a
+  document kept as text inside this one, in an asset that is not a picture, in a field this version does not know. In doubt it stays. A
+  file of a newer format, or with another policy, is written whole. The sync state is no mention: it knows every key there ever was.
+- **spaces keeps what its Trash and its version history show,** in the owner's file and in an invite that takes the history along: they are
+  there to bring it back. It goes when they are cleared.
+- **A reference whose bytes are on their way** (`blobs`) goes by the same rule: named, it stays.
+- **A recovery copy still has the unused pictures.** Compared with the file it counts as the same, or every deleted picture would be
+  offered as unsaved work.
+- When somebody uses a picture again that a saved file lacks, it is sent again (“a picture that is used again is there for
+  everybody”).
+- **Open:** in slides, updating the app inside a file writes the unused pictures too.
+
+Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-browser.mjs`.

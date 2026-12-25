@@ -575,7 +575,7 @@
 //      size (no downscale); key it by a random value instead of its hash;
 //      keep the SVG markup instead of the PNG drawn from it. In canvas.ts,
 //      drop the lockAspect call. In main.ts, take the clip's assets without
-//      adoptAssets' hash check; skip dropUnusedPictures in file(). In svg.ts,
+//      adoptAssets' hash check; skip withoutUnusedPictures in file(). In svg.ts,
 //      write the href without safeImageHref; adopt every asset of a clip
 //      (no `wanted`); leave out the `settle` (canvas.cancelDrag) passed to
 //      insertImages. In canvas.ts, index a picture's caption below it,
@@ -5162,7 +5162,7 @@ try {
     const file = join(dir, 'pictures.bento.html')
     writeFileSync(file, await p.evaluate(() => window.bento.file()))
     const saved = JSON.parse(blockOf(readFileSync(file, 'utf8')))
-    ok(!saved.assets[`sha256-${'0'.repeat(64)}`] && saved.assets[c.key], 'a save drops a picture nothing names, and keeps one a deleted item that undo can bring back names')
+    ok(!saved.assets[`sha256-${'0'.repeat(64)}`] && (await assets()).includes(c.key) && Object.keys(saved.assets).every((k) => JSON.stringify(saved.pages).includes(k)), 'a save writes no picture that nothing names; the open drawing keeps them for undo')
     const re = await fresh(pathToFileURL(file).href)
     await frames(re.p)
     await re.p.evaluate(() => window.bento.fit())
