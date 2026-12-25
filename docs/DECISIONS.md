@@ -23946,7 +23946,9 @@ could be switched on again. Now such a copy stays off.
   after the reset runs in the new one, so it had nothing left to follow; it hears no other window, says so on the card at its end, and
   where the browser stores nothing it still connects, as a listener that hands nothing on.
 - **Only the document's own copy notes a room** (its owner's, or one from before there were owners). An invited copy that takes new keys
-  says nothing about its owner's room.
+  says nothing about its owner's room. So the older file of that copy goes on in that room, and beside the newer one hands on what is
+  written there: noting the room would switch off its owner's file in this browser.
+- **Two documents that began as one file copied in the file manager** have one room: a reset in one keeps the other off, too.
 - bento/draw and bento/talk have no “Reset access”, so they only have the rule.
 - **Reset, and closed without saving:** no file has the new keys then. The older one stays off here until “Reset access” is used in it.
 - **Limits:** another browser or another computer does not know of the reset. Nor does this browser once its site data are cleared, or a

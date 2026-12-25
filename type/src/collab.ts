@@ -276,7 +276,7 @@ export function initCollab(store: Store, editor: Editor): void {
   /** this document went live for the first time, and its own file does not know yet */
   let saveSoon = false;
   function toastLive(text = '') {
-    if (text && session.staysOff(true)) return; // access was reset while the copy was written: it leads nowhere
+    if (session.staysOff(!!text)) { saveSoon = false; return; } // access was reset while the copy was written: it leads nowhere
     const soon = saveSoon ? t('Save this file too, so it is live the next time you open it.') : '';
     saveSoon = false;
     if (text || soon) toast([text, soon].filter(Boolean).join(' '));

@@ -879,7 +879,7 @@ export class SyncSession {
     const c = this.store.doc.collab
     if (!c || !hasOldKeys(c)) return false
     this.sharingOpen = false
-    const live = this.transports.some((tr) => tr.begun)
+    const live = c.role !== 'reader' && this.transports.some((tr) => tr.begun) // (who only reads has nothing to save)
     const off = () => { if (this.store.doc.collab === c) switchOff(this, this.store, live) } // opening it is no edit
     if (this.show) { void this.endShow().finally(off); this.emitShow({ t: 'stopped' }) } else off()
     if (asked || this.toldOldKeys !== c) {

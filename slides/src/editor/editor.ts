@@ -328,7 +328,7 @@ export class Editor {
       this.wireOnlineStatus()
       this.renderSharePanel()
       const say = () => this.toast(own ? t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }) : t('This copy was made before access was reset, so it is not shared any more. Ask for a new one.'))
-      if (this.presenting) this.afterShow = say; else say()
+      if (this.presenting) this.afterShow = say; else { say(); this.oldKeysSaid = { say, toast: document.querySelector('.ed-toast') } }
     })
     const toasts = new PresenceToasts({
       toast: (kind, name) => this.toast(kind === 'joined' ? t('{name} joined', { name }) : t('{name} left', { name })),
@@ -2103,7 +2103,7 @@ export class Editor {
   private saveSoon = false
   /** Say so once, after the message `text` (or alone). */
   private toastLive(text = '') {
-    if (text && this.session?.staysOff(true)) return // access was reset while the copy was written: it leads nowhere
+    if (this.session?.staysOff(!!text)) { this.saveSoon = false; return } // access was reset while the copy was written: it leads nowhere
     const soon = this.saveSoon && this.store.dirty ? t('Save this file too, so it is live the next time you open it.') : ''
     this.saveSoon = false
     if (text || soon) this.toast([text, soon].filter(Boolean).join(' '))
@@ -3309,6 +3309,7 @@ export class Editor {
 
   /** a message that came up during the show, which nothing is drawn over */
   private afterShow: (() => void) | null = null
+  private oldKeysSaid: { say: () => void; toast: Element | null } | null = null
 
   present(fromStart = false, fullscreen = true, at = fromStart ? 0 : this.store.currentIndex) {
     if (this.presenting) return null
@@ -3316,7 +3317,9 @@ export class Editor {
     lsSet('bento-slideshow-started', '1')
     document.querySelector('.ed-hint-pulse')?.classList.remove('ed-hint-pulse')
     this.canvas.commitTextEdit()
-    document.querySelector('.ed-toast')?.remove() // never drawn over the show
+    const up = document.querySelector('.ed-toast')
+    if (up && up === this.oldKeysSaid?.toast) this.afterShow = this.oldKeysSaid.say // hardly seen yet: again when the show ends
+    up?.remove() // never drawn over the show
     this.presenting = true
     return startPresentation(this.store.doc, at, (last) => {
       this.presenting = false

@@ -29,7 +29,7 @@ const collabOf = (file) => JSON.parse(readFileSync(file, 'utf8').match(/id="bent
 const id = (room) => room.split('/').pop()
 let n = 0
 
-async function tab(ctx, at) {
+async function tab(ctx, at, hash = '') {
   const p = await ctx.newPage(); p.on('dialog', (d) => d.accept())
   await p.addInitScript(([says, others]) => {
     delete window.showSaveFilePicker
@@ -37,7 +37,7 @@ async function tab(ctx, at) {
     window.said = 0; window.stopped = false; window.other = false; let there = false
     new MutationObserver(() => { const text = document.body?.innerText ?? '', now = text.includes(says) || text.includes(others); if (text.includes(others)) window.other = true; if (now && !there) window.said++; there = now; if (/Sharing was stopped in another tab/.test(document.body?.innerText ?? '')) window.stopped = true }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
   }, [SAYS, OTHERS])
-  await p.goto(pathToFileURL(at).href)
+  await p.goto(pathToFileURL(at).href + hash)
   await p.waitForFunction(() => window.bento?.doc, null, { timeout: 20000 }); await p.waitForTimeout(1300)
   return p
 }
@@ -96,17 +96,17 @@ try {
         await press(A, 'Go live'); const f1 = await save(A), was = id(collabOf(f1).room)
         const invite = await written(A, () => press(A, 'Invite to edit')), viewer = await written(A, () => press(A, 'View-only copy')); await A.keyboard.press('Escape')
         const ben = await tab(away, invite)
-        const B = await tab(ann, f1), I = await tab(ann, invite) // open all the time; the second as its maker looks at it
+        const B = await tab(ann, f1), I = await tab(ann, invite), W = await tab(ann, viewer) // open all the time; the last two as their maker looks at them
         const before = [await state(A), await state(B), await state(I), await state(ben)]
         ok(before.every((s) => s.on && s.room === was) && tried(was) >= 2, 'shared, and open in two windows, with somebody else')
         await press(A, 'Reset access'); await A.waitForTimeout(500)
         const a = await state(A), b = await state(B)
         ok(!b.stopped && a.on && a.room !== was && a.said === 0 && !b.on && b.room === was && b.said === 1 && !world.open().some((s) => s.tag === 'ann' && s.name === was), `reset in one: it goes on in a new room, the other is off, and says so once (${b.on} ${b.said})`)
-        const V = await tab(ann, viewer), J = await tab(ann, invite), off = [await state(I), await state(J), await state(V)]
-        ok(off.every((s) => !s.on && s.room === was && s.said === 1 && s.other) && !b.other, `an invite and a view-only copy opened in this browser, before the reset and after it: off, with a sentence of their own (${off.map((s) => `${s.on} ${s.said} ${s.other}`)})`)
+        const V = await tab(ann, viewer), J = await tab(ann, invite), asked = await asks(W), off = [await state(I), await state(W), await state(J), await state(V)]
+        ok(!asked && off.every((s) => !s.on && s.room === was && s.said === 1 && s.other) && !b.other, `an invite and a view-only copy opened in this browser, before the reset and after it: off, with a sentence of their own, and closing the view-only one asks nothing (${asked}: ${off.map((s) => `${s.on} ${s.said} ${s.other}`)})`)
         await write(A, 'ONE'); const f2 = await save(A); await A.waitForTimeout(500)
         ok(tried(was) === 0 && !world.open().some((s) => s.tag === 'ann' && s.name === was) && (await state(I)).title === 'ONE' && (await state(ben)).title !== 'ONE', 'what is written in the new file is in them, too, and goes no further')
-        for (const p of [I, V, J]) await p.close()
+        for (const p of [I, W, V, J]) await p.close()
         ok((await state(B)).title === 'ONE' && (await state(ben)).title !== 'ONE', 'what is written then is in the other window here, and not in the old session')
         const C = await tab(ann, f1), c = await state(C)
         ok(!c.on && c.said === 1 && tried(was) === 0 && !c.stopped, `the older file opened beside it: off from the start, said once and nothing else (${c.on} ${c.said} ${c.stopped})`)
@@ -148,6 +148,13 @@ try {
           await eve.close()
         }
         if (app === 'slides' && storing) {
+          {
+            // opened right into the show
+            const eve = await context('eve'), R = await tab(eve, f1); await press(R, 'Reset access')
+            const D = await tab(eve, f1, '#present'), up = await D.evaluate((w) => !!document.querySelector('.bento-present-overlay') && !(document.querySelector('.ed-toast')?.textContent ?? '').includes(w), SAYS)
+            await D.evaluate(() => { window.said = 0 }); await D.keyboard.press('Escape'); await D.waitForTimeout(700); const s = await state(D)
+            ok(up && !s.on && s.said === 1, `the older file opened right into the show: it says so when the show ends (${up} ${s.said})`); await eve.close()
+          }
           const eve = await context('eve'), R = await tab(eve, f1), D = await tab(eve, f1)
           await D.evaluate(() => [...document.querySelectorAll('button')].find((b) => /Slideshow/.test(b.textContent + b.title))?.click())
           await D.waitForSelector('.bento-present-overlay'); await D.waitForTimeout(700)
