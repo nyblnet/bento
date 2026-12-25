@@ -602,6 +602,7 @@ export const strings: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "Et rektangel — runde hjørner, fyld, farveforløb og skygger i panelet",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "En genbrugelig startfil: alle, der åbner den, får deres egen friske, selvstændige præsentation.",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "En forseglet uddelingskopi, der åbner direkte i fremvisningen — ingen editor, ingen liveforbindelse.",
+  "The file holds your speaker notes and hidden slides, but no comments.": "Filen indeholder dine talernoter og skjulte dias, men ingen kommentarer.",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "En separat præsentation til dig — samme indhold, ny identitet; den synkroniserer aldrig med denne.",
   "A solid arrow shape": "En udfyldt pileform",
   "A triangle": "En trekant",

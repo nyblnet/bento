@@ -4032,7 +4032,7 @@
             },
             "typeWriterSeconds": {
               "type": "number",
-              "minimum": 0.08,
+              "minimum": 0.01,
               "maximum": 1,
               "description": "typewriter: seconds per character (absent = 0.08)"
             }

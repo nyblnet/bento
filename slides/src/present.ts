@@ -103,7 +103,7 @@ export function startPresentation(
     broadcast?: PresentBroadcast
   } = {},
 ): PresentSession {
-  TYPE_WRITER_DURATION = Math.min(1, Math.max(0.08, doc.present?.typeWriterSeconds ?? TYPE_WRITER_DURATION_DEFAULT))
+  TYPE_WRITER_DURATION = Math.min(1, Math.max(0.01, doc.present?.typeWriterSeconds ?? TYPE_WRITER_DURATION_DEFAULT))
 
   const overlay = document.createElement('div')
   overlay.className = 'bento-present-overlay'
