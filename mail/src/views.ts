@@ -53,8 +53,10 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
   // ending or a sync in between is no such change, and leaves it there.
   let toastStep = 0;
   const toastUndo = button('m-toast-undo', () => {
+    const had = toastBox.contains(document.activeElement);
     if (toastStep && store.undoStep === toastStep) store.undo();
     toastBox.hidden = true;
+    if (had) views[current].focusList?.();   // the button is gone: Tab goes on from the list
   });
   toastBox.append(toastText);
   store.on(() => { if (toastStep && store.undoStep !== toastStep) { toastStep = 0; toastUndo.remove(); } });

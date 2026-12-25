@@ -57,7 +57,10 @@ async function open({ apple = false, allow = '', viewport = { width: 1280, heigh
     await p.evaluate(({ box, labels }) => {
       const d = JSON.parse(window.bento.serialize())
       for (const f of d.folders) f.messages = []
-      for (const [role, list] of Object.entries(box)) d.folders.find((f) => f.role === role).messages.push(...list)
+      for (const [role, list] of Object.entries(box)) {
+        if (!d.folders.some((f) => f.role === role)) d.folders.push({ id: `f-${role}`, name: role, role, messages: [] })
+        d.folders.find((f) => f.role === role).messages.push(...list)
+      }
       window.bento.loadDoc(JSON.stringify({ ...d, labels }))
     }, { box, labels: LABELS })
     await folder('inbox')
@@ -267,6 +270,54 @@ try {
     const due = await p.evaluate(() => window.bento.doc.folders.flatMap((f) => f.messages).find((m) => m.id === 'due'))
     ok(!(await box('archive')) && !!due.back && !due.snooze, `a snooze that ended meanwhile stays ended, and the archive is taken back (${await box('archive')}; ${JSON.stringify(due.back)})`)
   })
+  await H('what the first review found', async () => {
+    const pal = async (text) => { await keys('Control+k'); await p.keyboard.type(text); await keys('Enter') }
+    await load({ inbox: five() })
+    await folder('inbox')
+    let before = await all()
+    ok(await p.evaluate(() => !!document.activeElement?.closest('.mv-row')) && await p.locator('.mv-cursor').count() === 0, 'control: focus is on a row that is not chosen')
+    await pal('delete')
+    ok(await all() === before, 'Delete from ⌘K with nothing chosen deletes nothing')
+    await keys('Control+k', 'Escape', 'e')
+    ok(await all() === before, 'nor has ⌘K and Esc chosen the row for the next key')
+
+    await keys('/')
+    await p.keyboard.type('example')
+    await p.waitForFunction(() => document.querySelector('.mv-list-title').textContent === 'Search results')
+    await row('Bravo').click({ modifiers: ['Shift'] })
+    await row('Delta').click({ modifiers: ['Shift'] })
+    await keys('e')
+    ok(await box('archive') === 'Bravo,Charlie,Delta' && await p.locator('.mv-search-input').inputValue() === 'example', `picked from the search box, e archives them and is no letter in the search (${await box('archive')})`)
+
+    await load({ spam: five() })
+    await p.evaluate(() => window.bento.store.commit((d) => { d.blocks = [{ address: 'ana@example.org', at: 1 }] }, 'rig'))
+    await folder('spam')
+    await p.evaluate(() => document.activeElement?.blur())
+    await keys('*')
+    await p.locator('.mv-bulk button[aria-label="More"]').click()
+    await p.locator('.mv-menu-item', { hasText: 'Not spam' }).click()
+    ok(/unblocked ana@example\.org/.test(await p.locator('.m-toast').textContent()), `Not spam on several says whom it unblocked (${await p.locator('.m-toast').textContent()})`)
+
+    await load({ inbox: five() })
+    await keys('j', 'x', 'j', 'x', 'B')
+    ok(/one conversation at a time/.test(await p.locator('.m-toast').textContent()), 'B with two picked says that it works on one')
+    await keys('Escape', 'j', 'e')
+    await undoes().focus()
+    await keys('Enter')
+    ok(await p.evaluate(() => !!document.activeElement?.closest('.mv-row')), 'Undo pressed by keyboard leaves focus in the list')
+
+    await load({ inbox: five({ unread: true }) })
+    await row('Alpha').click()
+    before = await all()
+    for (const k of ['!', 'm', 'e']) {
+      await keys(k)
+      const next = await p.locator('.mv-subject').textContent()
+      await p.waitForTimeout(20)
+      await keys('z')
+      ok(next === 'Bravo' && await all() === before, `${k} on an open one opens the next; one undo takes back both, its read mark too`)
+      await row('Alpha').click()
+    }
+  })
   await a.context.close()
 
   await H('⌘K', async () => {
@@ -288,6 +339,10 @@ try {
     ok(await b.p.locator('.m-cmdk').isVisible() && await b.p.locator('.m-cmdk-input').inputValue() === '', 'from the search box it opens, empty')
     await b.keys('Escape')
     ok(await b.p.locator('.mv-search-input').inputValue() === 'rental' && await b.p.evaluate(() => document.activeElement?.matches('.mv-search-input')), 'and Esc goes back to the search, as it was')
+    await b.keys('Control+k')
+    await b.p.keyboard.type('trav')
+    await b.keys('Enter', 'j')
+    ok(await b.p.locator('.mv-list-title').first().textContent() === 'Travel' && await b.p.locator('.mv-cursor').count() === 1, 'going to a label from the search box, the next j is for its list')
     await b.folder('inbox')
     await b.p.evaluate(() => document.activeElement?.blur())
     await b.keys('*', 'Control+k')
@@ -377,7 +432,10 @@ try {
     ok(await at('Re: Plan') === 'drafts' && await at('Moved meanwhile') === 'archive' && await seen('Read meanwhile'), 'control: a sync shows what the server changed')
     ok(await at('Plan') === 'archive', 'control: and leaves the archived one where the person put it')
     ok(await w.undoes().isVisible(), 'Undo is still offered: a sync is not a change of the person\'s')
+    await w.p.locator('.mv-row', { hasText: 'Fresh' }).click({ modifiers: ['ControlOrMeta'] })
+    await w.p.locator('.mv-row', { hasText: 'Read meanwhile' }).click({ modifiers: ['ControlOrMeta'] })
     await w.undoes().click()
+    ok((await w.picks()).join() === 'Fresh,Read meanwhile' && await w.bar() === '2 selected', `what is picked stays picked, the mail that came since too (${await w.picks()})`)
     await w.p.waitForFunction(() => window.bento.doc.folders.some((f) => f.role === 'inbox' && f.messages.some((m) => m.sum.subject === 'Fresh')))
     ok(await at('Plan') === 'inbox', 'the archive is taken back')
     ok(await at('Re: Plan') === 'drafts', `the answer whose sending was cancelled meanwhile stays a draft, not sent again (${await at('Re: Plan')})`)

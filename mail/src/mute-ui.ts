@@ -118,8 +118,10 @@ export function mountMuteUi(d: MuteUiDeps): MuteUi {
     if (!going.length) return;
     const ids = new Set(going.flatMap((th) => movable(th).map((it) => it.msg.id)));
     d.stepPast(going);
-    store.commit((doc) => { if (free) notSpam(doc, ids); else reportSpam(doc, ids); }, free ? t('Not spam') : t('Report spam'));
-    ctx.toast(free ? t('Moved {n} conversations to the inbox.', { n: count(going.length) })
+    let freed: string[] = [];
+    store.commit((doc) => { if (free) freed = notSpam(doc, ids); else reportSpam(doc, ids); }, free ? t('Not spam') : t('Report spam'));
+    ctx.toast(freed.length ? t('Moved {n} conversations to the inbox, and unblocked {address}.', { n: count(going.length), address: freed.join(', ') })
+      : free ? t('Moved {n} conversations to the inbox.', { n: count(going.length) })
       : going.length === 1 ? t('Reported as spam.') : t('Reported {n} conversations as spam.', { n: count(going.length) }), true);
   }
 
@@ -171,6 +173,7 @@ export function mountMuteUi(d: MuteUiDeps): MuteUi {
 
   function blockKey() {
     if (offered) { blockAddress(offered); return; }
+    if (d.targets().length > 1) { ctx.toast(t('This works on one conversation at a time. Esc clears the selection.')); return; }
     const th = d.target();
     const who = th ? senderOf(th, me()) : '';
     if (!who) return;

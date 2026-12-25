@@ -46,7 +46,7 @@ import { markRow, paintMatchNote } from './search-ui.ts';
 import { syncRows } from './listsync.ts';
 import { inboxZero, noMatches, nothingHere } from './emptystate.ts';
 import {
-  icon, iconButton, textButton, openDialog, confirmDialog, openMenu, closeTop, overlayOpen,
+  icon, iconButton, textButton, openDialog, confirmDialog, openMenu, closeTop, overlayOpen, focusReturning,
   listDate, fullDate, count, download, safeName, mem, hex, LABEL_COLORS, type MenuItem, exportOut, decoded } from './mail-ui.ts';
 import { createReader, showSource, type MessageAction, type ReaderEnv } from './mail-reader.ts';
 import { openComposer, myAddress, replyDraft, forwardDraft, editDraft, mailtoDraft } from './mail-compose.ts';
@@ -663,13 +663,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     star.dataset.cmd = 'mail.star';
     star.append(icon('star', 15));
     star.tabIndex = -1;
-    const pick = el('button', 'mv-tick');
-    pick.type = 'button';
-    pick.tabIndex = -1;
-    pick.title = t('Select (x). Shift-click selects a range.');
-    pick.setAttribute('aria-label', t('Select'));
-    pick.append(icon('check', 11));
-    row.append(el('span', 'mv-row-dot'), main, star, pick);
+    row.append(el('span', 'mv-row-dot'), main, star);
     row.tabIndex = -1;
     row.setAttribute('aria-label', rowLabel({
       who: whoText, subject: subject.textContent ?? '', date: date.title, unread, starred, messages: th.items.length,
@@ -677,6 +671,22 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     }));
     if (query) markRow(row, query);
     return row;
+  }
+
+  /** A row's pick box, made when it is first wanted (the pointer is on the row,
+   *  or picking has begun): two hundred of them cost a list 9 ms to draw. */
+  function tickOf(row: HTMLElement): HTMLElement {
+    const have = row.querySelector<HTMLElement>('.mv-tick');
+    if (have) return have;
+    const b = el('button', 'mv-tick');
+    b.type = 'button';
+    b.tabIndex = -1;
+    b.title = t('Select (x). Shift-click selects a range.');
+    b.setAttribute('aria-label', t('Select'));
+    b.setAttribute('aria-pressed', 'false');
+    b.append(icon('check', 11));
+    row.append(b);
+    return b;
   }
 
   function paintMarks() {
@@ -697,8 +707,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
       const chosen = picked.has(n.dataset.key);
       if (n.classList.contains('mv-picked') !== chosen) {
         n.classList.toggle('mv-picked', chosen);
-        n.querySelector('.mv-tick')?.setAttribute('aria-pressed', String(chosen));
-      }
+        tickOf(n).setAttribute('aria-pressed', String(chosen));
+      } else if (picked.size) tickOf(n);
       const on = String(picked.size ? chosen : n.dataset.key === cur);
       if (n.getAttribute('aria-selected') !== on) n.setAttribute('aria-selected', on);
       const isOpen = n.dataset.key === open;
@@ -891,6 +901,10 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   // which would move the cursor there
   // and a Shift-click picks a range: it must not select the text between
   rowsBox.addEventListener('mousedown', (e) => { if (e.button === 2 || (e.shiftKey && pickable())) e.preventDefault(); });
+  rowsBox.addEventListener('mouseover', (e) => {
+    const row = (e.target as Element).closest<HTMLElement>('.mv-row');
+    if (row?.dataset.key && pickable()) tickOf(row);
+  });
   const touching = (): boolean => { try { return matchMedia('(hover: none)').matches; } catch { return false; } };
   rowsBox.addEventListener('click', (e) => {
     const target = e.target as Element;
@@ -904,7 +918,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     // with a mouse a click opens, and the box, Shift, ⌘ or Ctrl picks.
     if (pickable() && (target.closest('.mv-tick') || e.shiftKey || e.metaKey || e.ctrlKey || (picked.size && touching()))) {
       togglePick(th, e.shiftKey);
-      if (rowsBox.contains(document.activeElement) || focusLost(document.activeElement)) focusRow();
+      focusRow();   // also from the search box: the next key is for the picks, not a letter in the search
       return;
     }
     openThread(th);
@@ -913,7 +927,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   rowsBox.addEventListener('focusin', (e) => {
     const row = (e.target as Element).closest<HTMLElement>('.mv-row');
     if (e.target === rowsBox) { focusRow(); return; }
-    if (placingFocus) return;   // focusRow put it there: the cursor stays as it is
+    if (placingFocus || focusReturning()) return;   // focusRow, or a dialog that closed, put it there: the cursor stays as it is
     if (row?.dataset.key && row.dataset.key !== cursorThread()?.id) {
       const th = index.of.get(row.dataset.key);
       if (th) { cursorMsg = th.items[th.items.length - 1].msg.id; paintMarks(); }
@@ -1146,7 +1160,7 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
         { label: t('Star or unstar (s)'), icon: 'star', run: run('mail.star') },
         { label: t('Snooze (h)'), icon: 'clock', run: run('mail.snooze') },
         { label: t('Reply later (l)'), icon: 'later', run: run('mail.later') },
-        { label: t('Report spam (!)'), icon: 'spam', run: run('mail.spam') },
+        { label: currentFolder()?.role === 'spam' ? t('Not spam (!)') : t('Report spam (!)'), icon: 'spam', run: run('mail.spam') },
         { label: picked.size === rows.length ? t('Select none (*)') : t('Select all {n} in this list (*)', { n: count(rows.length) }), icon: 'check', run: () => pickAll() },
       ])),
     );
@@ -1320,11 +1334,11 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     if (open && going.has(open)) { openMsg = ''; setPane('list'); }
     return [];
   }
-  /** stepPast for a change made elsewhere (snooze, mute, the splits), whose
-   *  commit follows: what opened in its place is read, whatever is undone */
+  /** leaveRows for a change made elsewhere (snooze, mute, the splits), whose
+   *  commit follows at once: what opened in its place is read in that commit */
   function passBy(ths: Thread | Thread[]): void {
     const ids = leaveRows(Array.isArray(ths) ? ths : [ths]);
-    if (ids.length) queueMicrotask(() => store.settle((doc) => markSeen(doc, ids)));
+    if (ids.length) store.alsoNext((doc) => markSeen(doc, ids));
   }
   const markSeen = (doc: MailDoc, ids: string[]) => { if (ids.length) eachMessage(doc, new Set(ids), (m) => { m.flags.seen = true; }); };
 
@@ -1804,9 +1818,16 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
     { id: 'file.import-mail', group: 'file', label: () => t('Import mail'), run: () => { ctx.show('mail'); fileInput.click(); } },
     { id: 'file.export-mbox', group: 'file', label: () => t('Export all mail'), run: () => exportMailbox() },
   );
+  // Going somewhere from the palette, which gives focus back to where it was
+  // opened: out of the search box, or the next j would be a search for "j".
+  const toList = () => { if (document.activeElement === search) search.blur(); if (focusLost(document.activeElement)) focusRow(); };
+  function goTo(next: Selection) { closeThread(); select(next); toList(); }
+  function goSearch(text: string) { closeThread(); if (files.active()) select(sel); search.value = text; runSearch(); toList(); }
+
   // What can only be done to one conversation says so while several are picked:
   // acting on the cursor's row would touch one the person did not choose.
-  for (const id of ['mail.reply', 'mail.reply-all', 'mail.forward', 'mail.mute', 'mail.note', 'mail.rename', 'mail.merge']) {
+  for (const id of ['mail.reply', 'mail.reply-all', 'mail.forward', 'mail.mute', 'mail.note', 'mail.rename', 'mail.merge',
+    'mail.nudge-dismiss', 'mail.screen-in', 'mail.screen-out']) {
     const c = ctx.commands.get(id)!;
     const several = () => targets().length > 1;
     ctx.commands.add({ ...c, enabled: () => several() || !c.enabled || c.enabled(),
@@ -1816,9 +1837,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   ctx.commands.add(...mailGoCommands(ctx, {
     folders: orderedFolders, labels: () => store.doc.labels, folderName,
     folderIcon: (f) => (f.role ? ROLE_ICON[f.role] : 'folder'),
-    showFolder: (id) => { closeThread(); select({ kind: 'folder', id }); },
-    showLabel: (id) => { closeThread(); select({ kind: 'label', id }); },
-    showSearch: (text) => { closeThread(); if (files.active()) select(sel); search.value = text; runSearch(); },
+    showFolder: (id) => goTo({ kind: 'folder', id }),
+    showLabel: (id) => goTo({ kind: 'label', id }),
+    showSearch: goSearch,
     step: (by) => { moveCursor(by); const th = cursorThread(); if (th) openThread(th); },
   }));
 
@@ -1826,9 +1847,9 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   const keyed: FolderRole[] = ['inbox', 'sent', 'drafts', 'archive'];
   ctx.commands.addSource(() => [
     ...orderedFolders().filter((f) => !f.role || !keyed.includes(f.role)).map((f): Command => ({ id: `go.folder.${f.id}`, group: 'go',
-      label: () => t('Go to {folder}', { folder: folderName(f) }), run: () => { ctx.show('mail'); closeThread(); select({ kind: 'folder', id: f.id }); } })),
+      label: () => t('Go to {folder}', { folder: folderName(f) }), run: () => { ctx.show('mail'); goTo({ kind: 'folder', id: f.id }); } })),
     ...store.doc.labels.map((l): Command => ({ id: `go.label.${l.id}`, group: 'go',
-      label: () => t('Go to label {label}', { label: l.name }), run: () => { ctx.show('mail'); closeThread(); select({ kind: 'label', id: l.id }); } })),
+      label: () => t('Go to label {label}', { label: l.name }), run: () => { ctx.show('mail'); goTo({ kind: 'label', id: l.id }); } })),
   ]);
 
   // Save as new mailbox and Print (handover-ui.ts)
@@ -1893,13 +1914,8 @@ export function mountMailView(root: HTMLElement, ctx: AppContext): View {
   }
 
   return {
-    search(q) {
-      closeThread();
-      if (files.active()) select(sel);
-      search.value = q;
-      runSearch();
-      if (focusLost(document.activeElement)) focusRow();
-    },
+    search: goSearch,
+    focusList: () => focusRow(),
     shown() {
       // dates are relative to now, and the viewer's zone may have changed
       tz = ctx.viewerTz();

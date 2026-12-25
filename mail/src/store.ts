@@ -74,6 +74,12 @@ export class Store {
   #dirty = false;
   #rev = 0;
   #steps = 0;
+  #also: ((doc: MailDoc) => void) | null = null;
+  /** Brings a restored snapshot in step with what is not the person's doing
+   *  and came since (a server's mail, sync.ts), before anyone sees it: else
+   *  an undo would show, for a moment, a mailbox without the newest mail, and
+   *  close what is open in it. */
+  onRestore: ((doc: MailDoc) => void) | null = null;
 
   constructor(doc: MailDoc) { this.#doc = doc; }
 
@@ -112,7 +118,9 @@ export class Store {
    */
   commit(mutator: (doc: MailDoc) => void, label = ''): void {
     const before = clone(this.#doc);
-    try { mutator(this.#doc); }
+    const also = this.#also;
+    this.#also = null;
+    try { mutator(this.#doc); also?.(this.#doc); }
     catch (e) { this.#doc = before; throw e; }
     this.#undo.push({ doc: before, label, step: ++this.#steps });
     if (this.#undo.length > LIMIT) this.#undo.shift();
@@ -120,6 +128,13 @@ export class Store {
     this.#doc.modified = new Date().toISOString();
     this.#dirty = true;
     this.#emit('commit');
+  }
+
+  /** `fn` goes into the commit that follows at once, so one undo takes both
+   *  back. If none does, it is settled, as time passing is. */
+  alsoNext(fn: (doc: MailDoc) => void): void {
+    this.#also = fn;
+    queueMicrotask(() => { if (this.#also === fn) { this.#also = null; this.settle(fn); } });
   }
 
   /**
@@ -163,6 +178,7 @@ export class Store {
     if (!s) return false;
     this.#redo.push({ doc: clone(this.#doc), label: s.label, step: 0 });
     this.#doc = keepLive(s.doc, this.#doc);
+    this.onRestore?.(this.#doc);
     this.#dirty = true;
     this.#emit('undo');
     return true;
@@ -181,6 +197,7 @@ export class Store {
     if (!s) return false;
     this.#undo.push({ doc: clone(this.#doc), label: s.label, step: ++this.#steps });
     this.#doc = keepLive(s.doc, this.#doc);
+    this.onRestore?.(this.#doc);
     this.#dirty = true;
     this.#emit('redo');
     return true;

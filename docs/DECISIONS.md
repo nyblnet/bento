@@ -23638,3 +23638,10 @@ Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-
   remote.ts), not in a table beside the document. An undo restores an older copy
   of every message, and only a record of the same age tells the server's moves
   since then from the person's. Like the message, it never reaches a file.
+- **An undo is brought in step with the server before anyone sees it**
+  (`store.onRestore`, set by sync.ts). Done after the redraw, as it was, the
+  mail that came since was gone for a moment: it closed when open, and was no
+  longer picked.
+- **A dialog that closes hands focus back, and that chooses nothing**
+  (`focusReturning`, mail-ui.ts). Focus on a row otherwise puts the cursor there,
+  and a command run from the palette would act on it.

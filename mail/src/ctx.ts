@@ -37,4 +37,6 @@ export interface View {
   busy?(): boolean;
   /** run a search (the palette's "Search mail for …"); mail only */
   search?(q: string): void;
+  /** put focus on the list, choosing nothing; mail only */
+  focusList?(): void;
 }
