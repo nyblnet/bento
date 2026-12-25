@@ -92,8 +92,9 @@ subpoena of the relay gets noise.
 
 ## Key lifecycle
 
-**Keys are born in the file, at creation — never fetched from a server.** When
-a document is created it mints two independent things
+**Keys are born in the file — never fetched from a server.** A document gets the ones it is
+shared with when it is first shared; those from its creation are switched off and are
+replaced then. Each time it mints two independent things
 ([`mintCollab`](../slides/src/sync/online.ts)):
 
 1. **A symmetric AES-GCM content key** — the *read capability*. It lives in

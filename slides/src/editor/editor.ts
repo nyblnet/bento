@@ -2051,7 +2051,9 @@ export class Editor {
   /** Turn the live session on (idempotent). Sharing a copy calls this first, so
    *  "share" is one action for users — no separate start-a-session step. */
   private async goLive(): Promise<void> {
-    if (!this.session || offlineEnabled()) return
+    if (!this.session) return
+    // offline: nothing goes live, but a copy made now has the keys the deck keeps
+    if (offlineEnabled()) { if (this.shareBusy) await startSharing(this.session, this.store); return }
     // An audience copy holds the SHOW key, not the room key, and must never
     // mint or join a session of its own — its only path is the show (main.ts).
     if (this.store.doc.collab?.role === 'audience') return

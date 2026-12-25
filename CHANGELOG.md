@@ -19,17 +19,19 @@ pre-1.0.
   until you press Share ▸ Go live, save a copy for others (Invite to edit…,
   View-only copy…, Audience copy…) or start a broadcast. So a plain file you
   email no longer connects the two of you: to work together, send the copy
-  that Invite to edit… saves, and save your own file too, so it is live the
-  next time you open it. Cancel the save dialog and the deck is not live,
-  though the relay may already have received its encrypted copy. Decks saved
-  by 1.3.2 or earlier, and copies of them, still connect whenever they are
-  opened, also after updating, because they can't be told apart from decks
-  that were really shared; Share ▸ Stop sharing, then a save, ends that for
-  the file and later copies of it. When you go live, the others get the deck
-  as it is and every edit made since you opened the file, including text you
-  typed and deleted again in that visit. If that matters, save, close and
-  reopen the file first.
-<!-- HOLD, keys at the first share: the owner is deciding. Do not sign before that. Check again in the entry above: "Now a new deck stays off the network until…", "So a plain file you email no longer connects the two of you…" and "When you go live, the others get…"; and the same sentences in site-src/help.html, site-src/landing.html, README.md and docs/security.md. Delete this line then. -->
+  that Invite to edit… saves. A deck gets its keys when it is first shared, so
+  a plain copy you gave away before that is a deck of its own. Save your own
+  file after the first share, so it is live the next time you open it; in
+  another browser or on another computer, a file you did not save since does
+  not find the session again. Decks shared before keep their keys. Cancel the
+  save dialog and the deck is not live, though the relay may already have
+  received its encrypted copy. Decks saved by 1.3.2 or earlier, and copies of
+  them, still connect whenever they are opened, also after updating, because
+  they can't be told apart from decks that were really shared; Share ▸ Stop
+  sharing, then a save, ends that for the file and later copies of it. When
+  you go live, the others get the deck as it is and every edit made since you
+  opened the file, including text you typed and deleted again in that visit.
+  If that matters, save, close and reopen the file first.
 - **A saved file no longer holds what you deleted.** The part of a file that
   lets copies edited apart be merged used to keep deleted text and the last
   values of deleted elements, readable to anyone who opened the file's source,
@@ -253,6 +255,9 @@ pre-1.0.
   online at the same time. The last words typed in a large deck before
   everybody closes it now arrive too. Someone still on 1.3.2 gets your edits,
   but their own offline edits can still be lost until they update.
+<!-- PLACE FOR #1418. NOT in this release as it stands. If it is merged first, move this line out, to the left margin; delete the comment before signing either way. Drafted from the pull request at eadb8ef06.
+    - **A picture that is used again comes back for everybody.** In a shared deck, a picture that one person had deleted and another put back could stay broken for the others, without a word. Now the picture travels with the change, and a copy that lacks one asks the others for it. Until somebody who has it opens the deck, a sentence stands in its place. Someone still on 1.3.2 cannot send it.
+-->
 - **Offline mode reaches every open tab.** Turning it on (in Preferences) now
   disconnects every open live deck in that browser at once and cuts a download
   under way; before, a tab could stay connected. What you write meanwhile
