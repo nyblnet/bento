@@ -22,8 +22,8 @@ const NOTE = 'n1'
 const w = await openPair([
   { id: 'p1', text: 'Kept opening. walrusword' },
   { id: 'p2', text: 'heronword' },
-  { id: 'c1', kind: 'cell', text: 'otterword', table: { id: 't1', row: 0, col: 0 } },
-  { id: 'c2', kind: 'cell', text: 'kept cell', table: { id: 't1', row: 0, col: 1 } },
+  { id: 'c1', kind: 'cell', text: 'otterword', cell: { table: 't1', cols: 2 } },
+  { id: 'c2', kind: 'cell', text: 'kept cell', cell: { table: 't1', cols: 2 } },
   { id: 'p3', text: 'Kept with a note.', notes: [{ id: NOTE, at: 17 }] },
   { id: 'p4', text: 'Kept and badgerword', marks: [{ from: 9, to: 19, type: 'del', author: 'Ann', at: '2026-12-01T10:00:00.000Z', id: 's1' }] },
   { id: 'p5', text: 'Kept beside a comment. lynxword' },
@@ -128,10 +128,11 @@ await run('cleared, then a crash before the save', async () => {
   const boot = async () => { await p.goto(url); await p.waitForFunction(() => window.bento?.editor, null, { timeout: 20000 }) }
   await boot()
   ok(await revisions(p) === 1, 'the older file opens with its version')
+  await w.put(p, 'p1', 0); await p.keyboard.type('Now '); await p.waitForTimeout(3500)   // a recovery copy WITH the version
   await drawer(p)
   await p.getByRole('button', { name: 'Clear history…' }).click()
   await p.locator('.t-hist-clear').getByRole('button', { name: 'Clear history', exact: true }).click()
-  await p.waitForTimeout(4000)      // the recovery copy is written after a pause
+  await p.waitForTimeout(400)       // sooner than the 2.5 s after which an edit is kept for recovery
   p.on('dialog', (d) => d.accept())
   await boot()
   ok(await revisions(p) === 1, 'the file on disk still has it')

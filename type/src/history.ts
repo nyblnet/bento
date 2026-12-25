@@ -40,7 +40,7 @@
 
 import './history.css';
 import { registerMenuItem, registerReady, type FeatureContext } from './features.ts';
-import { listVersions, type Snapshot } from './autosave.ts';
+import { listVersions, snapshotNow, type Snapshot } from './autosave.ts';
 import { isBodySealed } from '../../kernel/src/save.ts';
 import { gateRestored } from './restoregate.ts';
 import { parseDoc, uid, type Block, type TypeDoc } from './model.ts';
@@ -218,8 +218,12 @@ function clearRow(ctx: FeatureContext, canWrite: boolean): HTMLElement[] {
  */
 export function clearInFile(ctx: FeatureContext): boolean {
   if (ctx.store.locked || !ctx.store.doc.revisions.length) return false;
+  const gone = new Set(ctx.store.doc.revisions.map(r => JSON.stringify(r.body)));
   ctx.store.commit(d => { d.revisions = []; }, { undoable: false });
-  forgetReview();   // a redline against one of them still shows its text
+  forgetReview(base => gone.has(JSON.stringify(base)));   // it still shows their text
+  // This browser's recovery copy still has them, and is only written a moment after an
+  // edit: saved and closed before that, the file would be offered them back.
+  void snapshotNow(ctx);
   if (selected?.startsWith('file:')) selected = null;
   ctx.toast(t('History removed. Save to write the file without it.'));
   return true;

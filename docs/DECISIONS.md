@@ -23621,11 +23621,13 @@ out of the document, and the next save writes the file without them. No kernel c
 
 - **`revisions` becomes `[]`,** what a new type document has (spaces deletes the key, because there an absent list and an
   empty one differ). It is off the undo stack, like recording a version, and ⌘Z keeps history live, so nothing brings
-  them back; neither does a pasted copy, nor a crash-recovery copy made after clearing.
+  them back; neither does a pasted copy, nor crash recovery: this browser's
+  recovery copy is written again at once, not 2.5 s later.
 - **Only this copy.** `revisions` never syncs: other people in the document keep theirs, and so does every file already saved
   or sent.
 - **What stays in the file:** the document; comments, with the words they were made on; tracked deletions nobody has
-  accepted; footnote text whose mark is still there; the data of deleted pictures, which type never removes. Words
+  accepted; footnote text, also when its mark was deleted along with a sentence (only the footnote's own delete command removes it);
+  the data of deleted pictures, which type never removes. Words
   deleted for good are not in the sync state either (kernel #1406).
 - **What stays in this browser:** its own autosaved versions, for 30 days, as the drawer says. They are not in the file.
 - **A signature made before it says "The history has changed since you signed",** which is true. The confirm says so first.

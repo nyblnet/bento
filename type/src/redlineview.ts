@@ -139,8 +139,9 @@ export function showComparison(ctx: FeatureContext, o: {
   repaint?.();
 }
 
-/** Drop the redline on screen: the version it compares with is gone from the file. */
-export function forgetReview(): void {
+/** Drop the redline on screen if it compares with a version that is gone from the file. */
+export function forgetReview(gone: (base: Block[]) => boolean): void {
+  if (!baseBody || !gone(baseBody)) return;
   currentSet = null;
   baseBody = null;
   baseLabel = '';
