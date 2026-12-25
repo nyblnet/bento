@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "Fill the selection right from its left column": "Die Auswahl von ihrer linken Spalte aus nach rechts ausfüllen",
+  "AutoSum — add up the numbers above, or to the left": "AutoSumme — die Zahlen darüber oder links davon addieren",
+  "Enter today’s date": "Das heutige Datum eingeben",
+  "Enter the time now": "Die aktuelle Uhrzeit eingeben",
+  "Show formulas in the cells instead of their results": "Formeln statt ihrer Ergebnisse in den Zellen anzeigen",
+  "Format the selected cells": "Die ausgewählten Zellen formatieren",
+  "Comment on the active cell": "Die aktive Zelle kommentieren",
+  "Double-click the fill square to fill down as far as the column beside it goes. Hold Ctrl (⌥ on a Mac) while dragging it to count up from a single number, or to copy a series instead of continuing it.": "Doppelklicken Sie auf das Ausfüllkästchen, um so weit nach unten auszufüllen, wie die Spalte daneben reicht. Halten Sie beim Ziehen Strg (⌥ auf dem Mac) gedrückt, um von einer einzelnen Zahl aus hochzuzählen oder eine Reihe zu kopieren, statt sie fortzusetzen.",
+  "Ctrl+Enter (⌘Enter on a Mac) while typing puts the entry into every selected cell.": "Strg+Eingabe (⌘Eingabe auf dem Mac) während der Eingabe trägt den Eintrag in jede ausgewählte Zelle ein.",
   "(Blanks)": "(Leer)",
   "(Select all)": "(Alle auswählen)",
   "(blank)": "(leer)",

@@ -479,6 +479,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-fill.ts
 
+    - name: dash Excel keys rig
+      # The rules behind Excel's first-ten-minutes keys, each pinned to the
+      # case Excel gives: AutoSum's range (above, else left, blanks above
+      # skipped, labels stop it), the double-clicked fill handle's reach (the
+      # neighbouring column, never over data), Mon/January/Q4 lists that wrap,
+      # ctrl-drag's inverse fill, ⌘arrow from a BLANK cell landing on the
+      # next block's first cell, ⌘End on the last used cell, and the key map.
+      shell: bento-step {0}
+      run: node scripts/test-dash-excelkeys.ts
+
     - name: dash spreadsheet formula rig
       # Formulas on the SPREADSHEET kind, including cross-sheet references.
       # Sheet1!A1 used to bind to the LOCAL A1 — this sheet's number reported

@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const it: Catalog = {
+  "Fill the selection right from its left column": "Riempi la selezione verso destra a partire dalla prima colonna",
+  "AutoSum — add up the numbers above, or to the left": "Somma automatica — somma i numeri sopra, o a sinistra",
+  "Enter today’s date": "Inserisci la data di oggi",
+  "Enter the time now": "Inserisci l’ora attuale",
+  "Show formulas in the cells instead of their results": "Mostra nelle celle le formule invece dei loro risultati",
+  "Format the selected cells": "Formatta le celle selezionate",
+  "Comment on the active cell": "Commenta la cella attiva",
+  "Double-click the fill square to fill down as far as the column beside it goes. Hold Ctrl (⌥ on a Mac) while dragging it to count up from a single number, or to copy a series instead of continuing it.": "Fai doppio clic sul quadratino di riempimento per riempire verso il basso fin dove arriva la colonna accanto. Tieni premuto Ctrl (⌥ su un Mac) mentre lo trascini per contare a partire da un solo numero, o per copiare una serie invece di continuarla.",
+  "Ctrl+Enter (⌘Enter on a Mac) while typing puts the entry into every selected cell.": "Ctrl+Invio (⌘Invio su un Mac) mentre scrivi inserisce il valore in tutte le celle selezionate.",
   "(Blanks)": "(Vuote)",
   "(Select all)": "(Seleziona tutto)",
   "(blank)": "(vuoto)",

@@ -28,7 +28,7 @@ import { readCell, type Patch, type Store } from './store.ts'
 import { recalc, isErr, type Vec } from './formula.ts'
 import {
   Selection, keyToAction, applyMotion, contains, normalize, tsvFromRange, parseTsv,
-  fillCells, type Box, type FillCell, type FillMode, type Range,
+  fillCells, type Action, type Box, type FillCell, type FillMode, type Range,
 } from './select.ts'
 import { buildOrder, type ColumnFilter } from './filter.ts'
 import { evaluateRules, condCellCss, dataBarHtml, type CellStyle } from './condfmt.ts'
@@ -42,6 +42,7 @@ import {
 } from './cellformula.ts'
 import { mountFind, type FindUI, type Hit } from './find.ts'
 import { coerceInput, enteredForm, enteredNumber, isTextFormat, DATE_PATTERN } from './cellprops.ts'
+import { autoSumRange, dateStamp, fillHandleReach, timeStamp } from './excelkeys.ts'
 import { readEntryNumber } from './import.ts'
 import { viewerDecimal } from './format.ts'
 import { cellFormulaProblem } from './cellformula.ts'
@@ -84,6 +85,8 @@ const OVERSCAN = 8
  * million cells, and summing them on every arrow key is a frozen tab.
  */
 const SUMMARY_MAX = 200_000
+/** The most cells one ⌘R or ⌘Enter writes — a whole-column selection on a big sheet is a mistake, not a fill. */
+const FILL_MAX = 200_000
 
 export interface GridHost {
   el: HTMLElement
@@ -1539,7 +1542,9 @@ export class Grid {
           // format's background survives untouched.
           st += appearanceCss(over)
           const bar = dataBarHtml(cf)
-          const shown = isErr(v) ? String(v) : formatValue(v, c)
+          const shown = this.showFormulas && typeof over?.f === 'string' ? over.f
+            : this.showFormulas && c.formula ? `= ${c.formula}`
+              : isErr(v) ? String(v) : formatValue(v, c)
           const fz = this.freeze(ci)
           // Find's marks. Every match is tinted, the current one is filled: a
           // find that highlights only where it jumped tells you nothing about
@@ -2290,19 +2295,232 @@ export class Grid {
    */
   fillDownSelection(): void {
     const b = this.sel.bounds()
-    if (b.bottom <= b.top) return
+    // ONE ROW SELECTED: Excel copies the row ABOVE into it — ⌘D on a single
+    // cell is "same as the one above", the most-pressed form of the key.
+    if (b.bottom <= b.top) {
+      if (b.top > 0) this.fillVertical({ ...b, top: b.top - 1 }, b.top - 1, 'copy')
+      return
+    }
     this.fillVertical(b, b.top, 'copy')
+  }
+
+  /**
+   * ⌘R — Excel's Fill Right: the LEFT column of the selection copied across
+   * the rest, a formula's references moved by however many columns it went.
+   * One column selected copies the column to its LEFT into it, as ⌘D does
+   * from above. Formulas are translated here, by column; the writers then
+   * see a zero row distance (`src` is the cell's own row).
+   */
+  fillRightSelection(): void {
+    if (this.store.readOnly) return
+    let b = this.sel.bounds()
+    if (b.right <= b.left) {
+      if (b.left === 0) return
+      b = { ...b, left: b.left - 1 }
+    }
+    const rows = b.bottom - b.top + 1
+    if (rows * (b.right - b.left) > FILL_MAX) return
+    const out = new Map<number, FillCell[]>()
+    for (let c = b.left + 1; c <= b.right; c++) {
+      const filled: FillCell[] = []
+      for (let i = 0; i < rows; i++) {
+        const seed = this.sourceAt(b.top + i, b.left)
+        filled.push(seed.f !== undefined
+          ? { f: translateCellFormula(seed.f, 0, this.fileColDelta(b.left, c)), src: i }
+          : { v: seed.v })
+      }
+      out.set(c, filled)
+    }
+    if (this.canvas) this.writeCanvasFill(b, 0, out)
+    else this.writeTableFill(b, 0, out)
+  }
+
+  /**
+   * ⌘Enter WHILE TYPING: the entry goes into every cell of the selection, a
+   * formula relative to each cell as Excel enters it, as ONE undo step. The
+   * selection stays, so the next ⌘Enter fills the same block again.
+   */
+  private fillSelectionWith(text: string): void {
+    if (this.store.readOnly) return
+    const b = this.sel.bounds()
+    const cur = this.sel.cursor
+    if ((b.bottom - b.top + 1) * (b.right - b.left + 1) > FILL_MAX) return
+    const formula = isFormula(text.trim())
+    const cv = this.canvas
+    if (cv) {
+      const cells: Record<string, CanvasCell | null> = {}
+      for (let r = b.top; r <= b.bottom; r++) {
+        for (let c = b.left; c <= b.right; c++) {
+          if (r >= CANVAS_MAX_ROWS || c >= CANVAS_MAX_COLS) continue
+          const key = canvasKey(r, c)
+          const src = formula && !isTextFormat(cv.cells[key]?.format)
+            ? translateCellFormula(text.trim(), r - cur.row, c - cur.col) : text
+          const next = canvasCellEdit(cv.cells[key], src)
+          if (next !== null || cv.cells[key] !== undefined) cells[key] = next
+        }
+      }
+      this.writeCanvas(cells)
+      return
+    }
+    const vis = cols(this.sheet)
+    const out = new Map<number, FillCell[]>()
+    for (let c = b.left; c <= b.right; c++) {
+      const col = vis[c]
+      if (!col) continue
+      const f = formula ? translateCellFormula(text.trim(), 0, this.fileColDelta(cur.col, c)) : undefined
+      out.set(c, Array.from({ length: b.bottom - b.top + 1 }, () => f !== undefined
+        ? { f, src: cur.row - b.top }
+        : { v: coerceForColumn(text, col.type) }))
+    }
+    this.writeTableFill(b, 0, out)
+  }
+
+  /**
+   * How many columns a formula moves going from visible column `from` to
+   * visible column `to`. On a spreadsheet that is the visible distance; a
+   * dataset formula addresses the FILE's columns, so a hidden column between
+   * them counts (the same rule paste and `refFor` follow).
+   */
+  private fileColDelta(from: number, to: number): number {
+    if (this.canvas) return to - from
+    const s = this.sheet
+    const vis = cols(s)
+    const a = s.columns.indexOf(vis[from])
+    const z = s.columns.indexOf(vis[to])
+    return a < 0 || z < 0 ? to - from : z - a
+  }
+
+  /**
+   * AutoSum's proposal as a dataset formula spells it, or '' to propose an
+   * empty `=SUM()`. The run AutoSum found is in VISIBLE positions; it is only
+   * a range of the file when its rows are consecutive file rows in file order
+   * and its columns consecutive file columns. A sorted or filtered view, or a
+   * hidden column inside the run, makes the cells on screen something no one
+   * A1 range names, so nothing is proposed rather than a range over other cells.
+   */
+  private autoSumRef(box: Box): string {
+    if (this.canvas) {
+      return box.top === box.bottom && box.left === box.right ? canvasKey(box.top, box.left)
+        : `${canvasKey(box.top, box.left)}:${canvasKey(box.bottom, box.right)}`
+    }
+    const s = this.sheet
+    const vis = cols(s)
+    const r0 = this.canonicalRow(box.top)
+    for (let r = box.top; r <= box.bottom; r++) {
+      if (r0 < 0 || this.canonicalRow(r) !== r0 + (r - box.top)) return ''
+    }
+    const c0 = s.columns.indexOf(vis[box.left])
+    for (let c = box.left; c <= box.right; c++) {
+      if (c0 < 0 || s.columns.indexOf(vis[c]) !== c0 + (c - box.left)) return ''
+    }
+    return this.refFor({ row: box.top, col: box.left }, { row: box.bottom, col: box.right })
+  }
+
+  /** ⌘` — formulas shown in their cells instead of their results. A VIEW: never stored. */
+  showFormulas = false
+
+  /**
+   * The Excel keys that act rather than move (select.ts `fillRight` … `comment`).
+   * Returns false for anything else so `handleKey` carries on as before.
+   */
+  private excelKey(a: Action): boolean {
+    switch (a.kind) {
+      case 'fillRight': this.fillRightSelection(); return true
+      case 'showFormulas':
+        this.showFormulas = !this.showFormulas
+        this.paint()
+        return true
+      case 'formatCells': this.onFormatCells?.(); return true
+      case 'comment': this.onComment?.(); return true
+      case 'stamp': {
+        // Excel opens the cell holding the stamp; Enter (or ⌘Enter) commits it
+        // as a STATIC value — it never becomes =TODAY().
+        const now = new Date()
+        this.typeInto(a.what === 'date' ? dateStamp(now) : timeStamp(now))
+        return true
+      }
+      case 'autoSum': {
+        if (this.store.readOnly) return true
+        const box = autoSumRange((r, c) => {
+          const v = this.valueAt(r, c)
+          return typeof v === 'number' && Number.isFinite(v) ? 'number'
+            : v == null || v === '' ? 'blank' : 'other'
+        }, this.sel.cursor.row, this.sel.cursor.col)
+        const range = box === null ? '' : this.autoSumRef(box)
+        if (this.typeInto(`=SUM(${range})`) && range === '') {
+          // nothing to propose: the caret waits between the brackets
+          getSelection()?.modify('move', 'backward', 'character')
+        }
+        return true
+      }
+      default: return false
+    }
+  }
+
+  /**
+   * Excel keys INSIDE a cell editor: ⌘Enter commits into the whole selection
+   * (or, with one cell, commits and stays put), and ⌘; / ⌘⇧; insert the date
+   * or time at the caret.
+   */
+  private editorKey(e: KeyboardEvent, cell: HTMLElement, finish: (write: boolean) => void): boolean {
+    const cmd = e.metaKey || e.ctrlKey
+    if (e.key === 'Enter' && cmd && !e.altKey) {
+      e.preventDefault()
+      if (!this.sel.isRange()) { finish(true); return true }
+      const text = cell.textContent ?? ''
+      finish(false)
+      this.fillSelectionWith(text)
+      this.paint()
+      this.announce()
+      return true
+    }
+    const a = keyToAction(e)
+    if (a?.kind === 'stamp') {
+      e.preventDefault()
+      const now = new Date()
+      document.execCommand('insertText', false, a.what === 'date' ? dateStamp(now) : timeStamp(now))
+      return true
+    }
+    return false
+  }
+
+  /** ⌘1 and ⇧F2 open things the grid does not own; main.ts wires them. */
+  onFormatCells?: () => void
+  onComment?: () => void
+
+  /**
+   * DOUBLE-CLICK ON THE FILL HANDLE: fill the selection down as far as the
+   * neighbouring column's data goes (excelkeys.ts `fillHandleReach`).
+   */
+  fillHandleDouble(): void {
+    const seed = this.sel.bounds()
+    const end = fillHandleReach((r, c) => {
+      const v = this.valueAt(r, c)
+      return v != null && v !== ''
+    }, seed, this.canvas ? this.sel.rows : this.dataRows(), this.sel.cols)
+    if (end === null) return
+    this.sel.moveTo(seed.top, seed.left)
+    this.sel.extendTo(end, seed.right)
+    this.fillHandleTo(seed)
+    this.paint()
+    this.announce()
+  }
+
+  /** The dataset's real records on screen — the appender row is not one. */
+  private dataRows(): number {
+    return this.frontier() >= 0 ? this.selRows() - 1 : this.selRows()
   }
 
   /**
    * The fill HANDLE, released. `seed` is the block that was selected when the
    * drag began — that block is the seed, and everything the drag added below it
-   * continues the series it reads out of them.
+   * continues the series it reads out of them. `invert` is a ctrl-drag (⌥ on a
+   * Mac): Excel's inverse fill — a lone number counts, a series is copied.
    */
-  fillHandleTo(seed: Box): void {
+  fillHandleTo(seed: Box, invert = false): void {
     const b = this.sel.bounds()
     if (b.bottom <= seed.bottom) return
-    this.fillVertical({ ...b, left: seed.left, right: seed.right }, seed.bottom, 'series')
+    this.fillVertical({ ...b, left: seed.left, right: seed.right }, seed.bottom, invert ? 'invert' : 'series')
   }
 
   /**
@@ -2483,6 +2701,7 @@ export class Grid {
     if (a.kind === 'paste') return false          // the document paste listener has the data
     if (a.kind === 'undo') { this.store.undo(); return true }
     if (a.kind === 'redo') { this.store.redo(); return true }
+    if (this.excelKey(a)) return true
     // TAB AT THE SHEET'S EDGE LEAVES THE GRID. Inside, Tab is the next cell —
     // the data-entry run — but at the last column (or Shift+Tab at the first)
     // there is no next cell, and swallowing the key there made the grid a
@@ -2499,6 +2718,15 @@ export class Grid {
       filled: (row, col) => {
         const v = this.valueAt(row, col)
         return v != null && v !== ''
+      },
+      // ⌘End: the last USED cell, never the frontier rows past it
+      last: () => {
+        const cv = this.canvas
+        if (cv) {
+          this.cvRefresh(cv)
+          return { row: Math.max(0, this.cvUsed.rows - 1), col: Math.max(0, this.cvUsed.cols - 1) }
+        }
+        return { row: Math.max(0, this.dataRows() - 1), col: Math.max(0, this.sel.cols - 1) }
       },
     })
     if (!moved) return false
@@ -2914,7 +3142,7 @@ export class Grid {
           `role="gridcell" aria-colindex="${ariaColIndex(c)}" aria-selected="${inSel}" ` +
           `tabindex="${isCursor ? 0 : -1}" ` +
           `data-ci="${c}" data-key="${key}" style="${st}">` +
-          `<span class="dg-v">${esc(canvasShown(cell, v))}</span>${dvArrow}</div>`)
+          `<span class="dg-v">${esc(this.showFormulas && cell?.f ? cell.f : canvasShown(cell, v))}</span>${dvArrow}</div>`)
       }
       body.push(
         `<div class="dg-row" role="row" aria-rowindex="${ariaRowIndex(i)}" data-row="${i}" style="top:${rs.top(i)}px${hst}">` +
@@ -3001,18 +3229,19 @@ export class Grid {
             this.paint()
           }
         }
-        const up = () => {
+        const up = (u: MouseEvent) => {
           document.removeEventListener('mousemove', move)
           document.removeEventListener('mouseup', up)
           // The block that was selected when the drag began IS the seed — so
           // two cells holding 1 and 2 continue 3, 4, 5. ⌘D is the other
           // gesture and copies one row; they must not share a call.
-          this.fillHandleTo(start)
+          this.fillHandleTo(start, u.ctrlKey || u.altKey)
           this.announce()
         }
         document.addEventListener('mousemove', move)
         document.addEventListener('mouseup', up)
       }
+      handle.ondblclick = (e) => { e.preventDefault(); e.stopPropagation(); this.fillHandleDouble() }
     }
     // The whole letter cell selects the column, shift extends, ⌘ adds — the
     // same gesture as a dataset header (see `wire`).
@@ -3164,7 +3393,9 @@ export class Grid {
     cell.focus()
     const range = document.createRange()
     range.selectNodeContents(cell)
-    if (seed !== undefined) range.collapse(false)
+    // F2 is Excel's "edit with the caret at the END": the content is kept and
+    // a typed character appends. Selecting it all made F2 behave as a retype.
+    range.collapse(false)
     getSelection()?.removeAllRanges()
     getSelection()?.addRange(range)
 
@@ -3228,6 +3459,7 @@ export class Grid {
     cell.onkeydown = (e) => {
       e.stopPropagation()
       if (this.pointKey(e)) return
+      if (this.editorKey(e, cell, finish)) return
       if (e.key === 'Enter') { e.preventDefault(); finish(true, e.shiftKey ? 'up' : 'down'); return }
       if (e.key === 'Tab') { e.preventDefault(); finish(true, e.shiftKey ? 'left' : 'right'); return }
       if (e.key === 'Escape') { e.preventDefault(); finish(false) }
@@ -3395,15 +3627,16 @@ export class Grid {
             this.paint()
           }
         }
-        const up = () => {
+        const up = (u: MouseEvent) => {
           document.removeEventListener('mousemove', move)
           document.removeEventListener('mouseup', up)
-          this.fillHandleTo(start)   // the selected block seeds the series
+          this.fillHandleTo(start, u.ctrlKey || u.altKey)   // the selected block seeds the series
           this.announce()
         }
         document.addEventListener('mousemove', move)
         document.addEventListener('mouseup', up)
       }
+      handle.ondblclick = (e) => { e.preventDefault(); e.stopPropagation(); this.fillHandleDouble() }
     }
     // A HEADER CLICK SELECTS THE COLUMN. It used to SORT, which is the opposite
     // of what Excel, Sheets, Numbers and Airtable all do, and the selection
@@ -3799,7 +4032,7 @@ export class Grid {
     cell.focus()
     const range = document.createRange()
     range.selectNodeContents(cell)
-    if (seed !== undefined) range.collapse(false)   // caret AFTER the typed char
+    range.collapse(false)   // caret AFTER the typed char — and at the END on F2, as in Excel
     getSelection()?.removeAllRanges()
     getSelection()?.addRange(range)
 
@@ -3879,6 +4112,7 @@ export class Grid {
       // there no longer sees an editor — and Enter moved the cursor twice.
       e.stopPropagation()
       if (this.pointKey(e)) return
+      if (this.editorKey(e, cell, finish)) return
       if (e.key === 'Enter') { e.preventDefault(); finish(true, e.shiftKey ? 'up' : 'down'); return }
       if (e.key === 'Tab') { e.preventDefault(); finish(true, e.shiftKey ? 'left' : 'right'); return }
       if (e.key === 'Escape') { e.preventDefault(); finish(false) }
