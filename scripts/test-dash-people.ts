@@ -16,6 +16,7 @@ import { COLLAB, Copy, World, mode, names as NAMES, pump } from './lib/dash-bus.
 const { convertToRange } = await import('../dash/src/tableize.ts') as Any
 const { blankSheet, renameSheetPatches } = await import('../dash/src/tabs.ts') as Any
 const { deleteRowsAt, deleteColumn, setRidBlock } = await import('../dash/src/rowcol.ts') as Any
+const { kindPatches } = await import('../dash/src/kinds.ts') as Any
 let checks = 0, failures = 0
 /** What is known not to be right yet: a row here says so when it is. */
 const LATER = new Set<string>([])
@@ -611,6 +612,57 @@ go('Cat comments on the dataset; Ann makes it a spreadsheet', () => {}, (a) => {
   }
 }
 
+console.log('\nColumns of a dataset, and rows put back (what a reader of the last part found, and what that led to)')
+{
+  const T = (p: Any): Any => p.store.doc.sheets.find((s: Any) => s.id === 't'), cv = (p: Any): void => p.c(convertToRange(p.store.doc, 't').patches), col = (c: string, patch: Any): Any => ({ op: 'setColumn', sheet: 't', col: c, patch })
+  const cells = (c: string, rids: number[], v: Any[]): Any => ({ op: 'setCells', sheet: 't', col: c, rids, v }), later = (p: Person, n: number): void => { for (let i = 0; i < n; i++) p.c({ op: 'setTitle', title: `${p.name}${i}` }) }
+  const go = (name: string, f: (a: Person, b: Person, say: (from: Person, to: Person) => void) => void, right?: (a: Person) => boolean): void => {
+    const a = new Person('ann', book({})), b = new Person('bob', book({})), z = new Person('zed', book({})), heard: Any[] = []; let threw: Any = null
+    const tell = (): void => { const m = [a.mail(), b.mail()]; heard.push(...copy(m.flat())); z.hear(m[0]); z.hear(m[1]); b.hear(m[0]); a.hear(m[1]) }
+    try { f(a, b, (p, q) => { const m = p.mail(); z.hear(m); q.hear(m) }) } catch (e) { threw = String((e as Error).stack).slice(0, 300) }
+    for (let i = 0; i < 4; i++) { tell(); asked([a, b, z]) }
+    const x = [a, b, z].map((p) => shown(p)); ok(!threw && x.every((y) => y === x[0]) && (right?.(a) ?? true), name, threw ?? (x[1] !== x[0] ? diff(x[1], x[0]) : x[2] !== x[0] ? diff(x[2], x[0]) : JSON.stringify(T(a))))
+  }
+  const val = (p: Person, c: string, i: number): Any => { const d = T(p).data[c]; return d?.enc === 'dict' ? d.dict[d.idx[i]] : d?.v[i] }
+  go('typed in a row that was deleted and is back, and the column given another type by somebody a moment earlier, heard of by snapshot: it stays', (a, b) => { later(a, 2); b.c(cells('m', [2], [777])); b.c(deleteRowsAt(T(b), 1, 1)); later(b, 3); for (let i = 0; i < 4; i++) b.store.undo(); a.c(col('m', { type: 'text' })); b.merge(a) }, (a) => String(val(a, 'm', 1)) === '777')
+  go('a computed column made an ordinary one: what is typed in it is there for everybody', (a, b, say) => { a.c(col('m', { formula: 'K&"x"' })); a.c({ op: 'addColumn', sheet: 't', column: { id: 'f', name: 'F', type: 'number', formula: 'M*2' }, at: 2 }); say(a, b); a.c(col('f', { formula: undefined })); a.c(cells('f', [2], [7])) }, (a) => val(a, 'f', 1) === 7)
+  go('…and so it is when its type changed with its formula', (a, b, say) => { a.c({ op: 'addColumn', sheet: 't', column: { id: 'f', name: 'F', type: 'number', formula: 'M*2' }, at: 2 }); say(a, b); a.c(col('f', { type: 'text', formula: 'K&"x"' })); a.c(col('f', { formula: undefined })); a.c(cells('f', [2], ['typed'])) }, (a) => val(a, 'f', 1) === 'typed')
+  { const s = new Store(book({})); s.commit({ op: 'addColumn', sheet: 't', column: { id: 'f', name: 'F', type: 'number', formula: 'M*2' }, at: 2 }); s.commit(col('f', { formula: undefined })); let e = ''; try { s.commit(cells('f', [2], [7])) } catch (x) { e = String(x) } ok(!e && s.doc.sheets[2].data.f?.v[1] === 7, 'one person alone types in a column whose formula was taken away', e) }
+  go('a text column of numbers made a rating, and undone: it is a text column again for everybody', (a, b, say) => { const p = [...'12345']; a.c(cells('k', [1, 2, 3, 4, 5], p)); say(a, b); a.c(kindPatches(a.store.doc, T(a), T(a).columns[0], 'rating')); say(a, b); a.store.undo() }, (a) => T(a).columns[0].kind === undefined && T(a).columns[0].type === 'text')
+  go('a number column cleared in the step that gives it another type: it is empty for its author too', (a) => { a.c([col('m', { type: 'text' }), cells('m', [1, 2, 4, 5], [null, null, null, null])]) }, (a) => val(a, 'm', 0) == null)
+  { // a step that the store refuses leaves nothing behind
+    const a = new Person('ann', book({})), b = new Person('bob', book({})); let e = ''; b.c({ op: 'setTitle', title: 'x' }); try { b.store.commit([cells('k', [1, 2], ['p', 'q']), col('k', { type: 'number' })]) } catch (x) { e = String(x) }
+    a.c(cells('k', [1], ['ann'])); b.hear(a.mail()); ok(/cannot be read as/.test(e) && val(b, 'k', 0) === 'ann', 'a change that is refused does not count as written: what a colleague writes there comes', [e, val(b, 'k', 0)])
+  }
+  go('a rule put on a dataset that a colleague makes a spreadsheet, undone, heard of by snapshot: it says the column', (a, b, say) => { later(b, 4); b.c({ op: 'setSheetProps', sheet: 't', props: { condfmt: { m: [{ kind: 'formula', expr: 'value > [M]', style: { bold: true } }] } } }); cv(a); say(a, b); a.store.undo(); a.merge(b) }, (a) => T(a).condfmt?.m[0].expr === 'value > M')
+  go('the kind of a column set while a colleague has made a spreadsheet of the dataset, undone, and heard of by snapshot: all of it', (a, b, say) => { later(b, 2); cv(a); b.c(col('m', { kind: 'multi', options: ['one'], via: 'k' })); say(a, b); a.store.undo(); b.merge(a) }, (a) => T(a).columns[1].options?.length === 1 && T(a).columns[1].via === 'k')
+  go('…and by somebody for whom it is a spreadsheet then', (a, b) => { const c = new Person('cat', book({})); later(b, 4); b.c(col('m', { kind: 'multi', options: ['one'] })); cv(a); const m = copy(a.out); a.store.undo(); c.hear(m); c.merge(b); c.hear(copy(a.out).slice(m.length)); const x = T(c).columns[1]; if (x.kind !== 'multi' || !x.options?.length) throw new Error(JSON.stringify(x)) })
+  go('values cleared, the column given another type by a colleague, heard of by snapshot, and the clearing undone: text for everybody', (a, b, say) => { a.c(cells('m', [2, 5], [null, null])); say(a, b); b.c(col('m', { type: 'text' })); a.merge(b); a.store.undo() }, (a) => val(a, 'm', 1) === '2')
+  go('rows deleted, a column deleted and back by somebody who heard that, and the rows back: the same by a snapshot as by edits', (a, b, say) => { a.c(deleteRowsAt(T(a), 3, 2)); say(a, b); b.c({ op: 'removeColumn', sheet: 't', col: 'k' }); b.store.undo(); a.store.undo(); const c = new Person('cat', copy(b.store.doc), copy(b.sync.toJSON())); c.merge(a); a.merge(b); if (shown(c) !== shown(a)) throw new Error(diff(shown(c), shown(a))) })
+  { // the order of the rows, for one person who opened the file again
+    let a = new Person('ann', book({})); a.c({ op: 'insertRows', sheet: 't', rids: [1010], at: [5] }); a.mail(); a = a.reopen('ann2'); a.c({ op: 'deleteRows', sheet: 't', rids: [3, 4] }); cv(a); a.store.undo(); a.store.undo()
+    ok(JSON.stringify(T(a).rids) === '[[1,5],[1010,1]]', 'a row put in, the file opened again, two rows deleted, the dataset made a spreadsheet, and all undone: the rows are in their order', T(a).rids)
+  }
+  { // cleared, and written in a new row, while the dataset is something else; the file opened again
+    const a = new Person('ann', book({})), b = new Person('bob', book({})); let c = new Person('cat', book({})); cv(a); const m = a.mail(); b.hear(m); b.c({ op: 'setCanvasCells', sheet: 't', cells: { B3: null } }); const n = b.mail(); c.hear(n); c = c.reopen('cat2'); c.hear(m); a.hear(n); asked([a, b, c])
+    ok(shown(c) === shown(a) && T(c).cells.B3 === undefined, 'a cell cleared on a spreadsheet that this copy still has as a dataset, and the file opened again: it is empty', T(c).cells?.B3)
+  }
+  { const a = new Person('ann', book({})); let b = new Person('bob', book({})); a.c({ op: 'setTitle', title: 'x' }); cv(a); const m = a.mail(); a.store.undo(); const u = a.mail(); b.c({ op: 'insertRows', sheet: 't', rids: [2050, 2051], at: [3, 4] }); later(b, 3); b.c(cells('k', [2050], ['new'])); const n = b.mail(); b.hear(m); b = b.reopen('bob2'); b.hear(u); a.hear(n); b.hear(a.mail()); asked([a, b])
+    ok(shown(a) === shown(b) && val(b, 'k', 3) === 'new', 'typed in a new row, the dataset a spreadsheet for a moment, and the file opened again: it is asked for and given', val(b, 'k', 3)) }
+  { // a link that is corrected by a formula which reads that very cell
+    const d = book({}); d.sheets.push({ id: 'u', name: 'U', kind: 'table', columns: [{ id: 'l', name: 'L', type: 'text', kind: 'link', to: 't' }, { id: 'r', name: 'R', type: 'number', kind: 'rollup', via: 'l', field: 'm', agg: 'sum' }], rids: [[1, 2]], nextRid: 3, steps: [], data: { l: { enc: 'raw', v: [[1], [2]] } }, cells: { 'l:1': { f: '=U!A2' } } })
+    let e = '', r: Any; try { r = convertToRange(d, 't') } catch (x) { e = String(x) } ok(!e && r.ok, 'a correction in a Link column that reads itself: the workbook is worked out, and not for ever', e)
+  }
+  { // room for many
+    const N = 30_000, big = (): Any => { const d = book({}), t = d.sheets[2]; t.rids = [[1, N]]; t.nextRid = N + 1; t.data = { k: { enc: 'raw', v: Array.from({ length: N }, (_, i) => `t${i}`) }, m: { enc: 'raw', v: Array.from({ length: N }, (_, i) => i) } }; t.cells = Object.fromEntries(Array.from({ length: 6000 }, (_, i) => [`m:${i + 1}`, { v: -i, was: i }])); return d }
+    const took = (f: () => void): number => { const t = performance.now(); f(); return performance.now() - t }, a = new Person('ann', big()), b = new Person('bob', big())
+    a.store.commit({ op: 'deleteRows', sheet: 't', rids: Array.from({ length: 3000 }, (_, i) => i * 9 + 1) }); a.store.undo(); const m = a.mail(), ms = took(() => b.hear(m)); ok(ms < 1500, `three thousand rows here and there, deleted and back, heard as edits: no time (${ms.toFixed()} ms)`)
+    a.store.commit(col('m', { type: 'text' })); const d = copy(a.store.doc), j = copy(a.sync.toJSON()), s = took(() => b.sync.mergeSnapshot(b.store.doc, d, j)); ok(s < 2000, `a column with six thousand corrections given another type, by snapshot (${s.toFixed()} ms)`); a.mail()
+    a.store.commit({ op: 'insertRows', sheet: 't', rids: Array.from({ length: 5000 }, (_, i) => 100_000 + i), at: Array.from({ length: 5000 }, (_, i) => 100 + i) }); const size = JSON.stringify(a.mail()).length; ok(size < 200_000, `five thousand rows put in at one place: a small edit (${size} characters)`)
+    const keys = Array.from({ length: 5000 }, (_, i) => a.sync.rowOrderKey('t', 100_000 + i)); ok(keys.every((k, i) => !i || keys[i - 1] < k) && a.sync.rowOrderKey('t', 100) < keys[0] && keys[4999] < a.sync.rowOrderKey('t', 101), '…each in its place')
+  }
+}
+
 console.log('\nA dataset, and somebody who catches up by a snapshot')
 {
   const T = (p: Any): Any => p.store.doc.sheets.find((s: Any) => s.id === 't'), cells = (ks: number[], v: Any[]): Any => ({ op: 'setCells', sheet: 't', col: 'm', rids: ks, v }), cv = (d: Any): Any => convertToRange(d, 't').patches
@@ -752,6 +804,8 @@ const parts: Record<string, Part> = {
   alone: alone('one person, every kind of edit', `${MORE} old`, true, 14), long: alone('one person, thirty steps', `${MORE} old`, true, 30), data: alone('one person, and the dataset too', `${MORE} old tcell tcols trows tover ttype cname tform trule`, false, 12),
   dsnap: alone('one person, the dataset, and joining by snapshot', `${MORE} old tcell tcols trows tover ttype cname tform trule`, true, 12), dtwo: several('two people, datasets, snapshots and reopened files', 'type shift tcell tcell trows trows tcols tover ttype cname tform comment', 2, 0.15, 0.1),
   dthree: several('three people, datasets, snapshots and reopened files', 'type tcell tcell trows trows tcols tover convert', 3, 0.15, 0.1), droom: inRoom('two people in a room, datasets, with files', 'type tcell tcell trows trows tcols tover ttype convert', 2, false),
+  dkind: several('two people, kinds of columns, formulas and totals, snapshots and reopened files', 'tkind tkind tplain ttotal tchoice tcell trows tcols ttype tover trule convert', 2, 0.15, 0.1),
+  dkind3: several('three people, the same', 'tkind tkind tplain tchoice tcell trows tcols ttype convert', 3, 0.15, 0.1),
   three: several('three people, a dataset that is converted again and again', `${MORE} convert tcell trows tcols comment cname tform trule`, 3, 0, 0), snaps: several('two people, snapshots and reopened files', MORE, 2, 0.15, 0.1),
   room: inRoom('two people in a room, with files', `${MORE} old`, 2, false), room3: inRoom('three people in a room', MORE, 3, false), attic: inRoom('files too full for the deleted sheets', `${MORE} old`, 2, true),
 }

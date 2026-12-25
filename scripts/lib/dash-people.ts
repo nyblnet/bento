@@ -75,6 +75,7 @@ const { convertToRange } = await import('../../dash/src/tableize.ts') as Any
 const { insertRowsAt, deleteRowsAt, insertColumn, deleteColumn, moveColumn } = await import('../../dash/src/rowcol.ts') as Any
 const { duplicateSheetPatches, renameSheetPatches, moveSheetPatches } = await import('../../dash/src/tabs.ts') as Any
 const { planShift } = await import('../../dash/src/gridshift.ts') as Any
+const { kindPatches } = await import('../../dash/src/kinds.ts') as Any
 export const A = (r: number, c: number): string => `${colToLetters(c)}${r + 1}`
 export const ROWS = 7, COLS = 5
 export const book = (o: Any = {}): Any => {
@@ -134,6 +135,11 @@ export function anyStep(doc: Any, d: { R: () => number; I: (n: number) => number
     case 'trule': { if (!t || !t.columns.length) return null; const c = t.columns[I(t.columns.length)], w = (): string => { const x = t.columns[I(t.columns.length)]; return x.name.includes(']') ? `[${x.id}]` : `[${x.name}]` }; return [{ op: 'setSheetProps', sheet: t.id, props: { condfmt: { [c.id]: [{ kind: 'formula', expr: R() < 0.5 ? `value > ${w()}` : `LET(k,1,value > k+${w()})`, style: { bold: true } }] } } }] }
     case 'tform': { if (!t || !t.columns.length) return null; const w = (): string => { const c = t.columns[I(t.columns.length)]; return /^\w+$/.test(c.name) && R() < 0.7 ? c.name : c.name.includes(']') ? `[${c.id}]` : `[${c.name}]` }, c = t.columns[I(t.columns.length)], rids = t.rids.flatMap(([a, k]: Any) => Array.from({ length: k }, (_, i) => a + i))
       return R() < 0.5 && rids.length ? [{ op: 'setOverrides', sheet: t.id, keys: [`${c.id}:${rids[I(rids.length)]}`], v: [{ f: `=${R() < 0.5 ? one() : w()}+${w()}` }] }] : [{ op: 'setColumn', sheet: t.id, col: c.id, patch: { formula: R() < 0.2 ? undefined : `${w()}*2+${w()}` } }] }
+    // what the column's own menu does: another kind, a formula put in or taken away, a total, a choice added
+    case 'tkind': { const c = t?.columns[I(t.columns.length)]; if (!c) return null; try { return kindPatches(doc, t, c, [null, 'multi', 'rating', 'link', 'check', 'url'][I(6)], { to: tables.find((x: Any) => x.id !== t.id)?.id }) } catch { return null } }
+    case 'tplain': { const c = t?.columns[I(t.columns.length)]; if (!c) return null; const o = t.columns[I(t.columns.length)]; return [{ op: 'setColumn', sheet: t.id, col: c.id, patch: { formula: c.formula !== undefined ? undefined : `[${o.name.includes(']') ? o.id : o.name}]+1` } }] }
+    case 'ttotal': { const c = t?.columns[I(t.columns.length)]; return c ? [{ op: 'setSheetProps', sheet: t.id, props: { totals: { [c.id]: 'sum' } } }] : null }
+    case 'tchoice': { const c = t?.columns.find((x: Any) => x.kind === 'multi'); return c ? [{ op: 'setColumn', sheet: t.id, col: c.id, patch: { options: [...(c.options ?? []), n] } }] : null }
     case 'comment': { const s = doc.sheets[I(doc.sheets.length)], l = s.comments ?? []; if (l.length && R() < 0.6) { const c = l[I(l.length)]; const x = R(); return [{ op: 'setComment', sheet: s.id, id: c.id, comment: x < 0.3 ? undefined : x < 0.6 ? { ...c, text: n } : { ...c, replies: [...(c.replies ?? []), { id: n, author: 'a', at: '2026-01-01T00:00:00Z', text: n }] } }] } return [{ op: 'setComment', sheet: s.id, id: n, comment: { id: n, author: 'a', at: '2026-01-01T00:00:00Z', text: n } }] }
   }
   return null

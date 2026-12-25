@@ -675,7 +675,23 @@ naming a column says nothing of that column.
 - A dataset that is a spreadsheet here by now, and still a dataset there: the rows and columns put in on it wait, as they do when they are heard as edits
   (`waitTable`). In a file they are kept without their text (§6.5), and the text is asked for when it is a dataset again.
 
-Held by the random runs `dsnap`, `dtwo`, `dthree` and `droom` in `scripts/test-dash-people.ts`.
+- A value that came with its row is as old as the row. What a row holds from before its column was put in again is not in the column, whether the row comes as an edit
+  or by a snapshot (`beforeColumn`). A row or a column put in before its dataset was put in again is no news.
+- A column is stored as they store it (`raw` or `dict`), or the same value is text on one copy and a number on another.
+- What is set on a column of a dataset that is a spreadsheet here is kept for when it is a dataset again. In a file only that there was something is kept (`forGood`),
+  as for a deleted row; that a cell was cleared is no text, and stays in the file.
+- A column that was computed has no place for values. It gets one with the first value that is written in it, by its author and by everybody who hears of it (`room`).
+- A step that changes a column twice (undoing a change of kind) is sent patch by patch, each as the one before left the column (`twice`). What a step writes after a new
+  type stands. A step that the store refuses is tried on a copy first, so that nothing of it counts as written.
+- Rows that arrive together go in together (`rowsAtOnce`), and rows put in one below the other share out the gap between the two old ones: each used to have a longer key
+  than the one before it, and an edit of 20,000 rows was 80 MB.
+
+Known, all rare: somebody deletes a column and undoes that while the rows a colleague has just brought back are still on their way: that column is empty in those rows,
+for everybody. A change of a column's type or formula, or a rule, made while a colleague makes a spreadsheet of the dataset and undoes that at once, and heard of by snapshot
+only: it can be missing on one copy, or for everybody. A formula that says a name nobody has, and later a column gets that name: the formula means that column from then
+on, also when the renaming is undone.
+
+Held by the random runs `dsnap`, `dtwo`, `dthree`, `droom`, `dkind` and `dkind3` in `scripts/test-dash-people.ts`.
 
 ### 6.9d What another copy may say
 

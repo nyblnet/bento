@@ -50,7 +50,8 @@ export class World { ps: One[]; files: Any[]; relay = new Relay(); n = 0; o: Any
       case 'r': p.store.redo(); break
       case 'hear': p.hear(); break
       case 'p': try { p.store.commit(copy(a.p)) } catch (e) { if (!/cannot be read as/.test(String(e))) throw e } } }
-  quiet(ps: One[]): void { for (let k = 0; k < 30; k++) { let any = false; for (const p of ps) while (p.hear()) any = true; for (const p of ps) p.ses.lendRest?.(); if (!any && k > 3) return; for (const p of ps) if (p.ses.state.gappedActors.length || p.ses.state.lacking.length) { for (const q of ps) q.ses.lentAt = 0; p.ses.askedAt = 0; p.ses.ask(true) } for (const p of ps) p.ses.want(true) } }
+  // (what a session asks for it asks for again a few seconds later, and it is answered again by then: no time passes here)
+  quiet(ps: One[]): void { for (let k = 0; k < 30; k++) { let any = false; for (const p of ps) while (p.hear()) any = true; for (const p of ps) p.ses.lendRest?.(); if (!any && k > 3) return; for (const p of ps) if (p.ses.state.gappedActors.length || p.ses.state.lacking.length) { for (const q of ps) q.ses.lentAt = 0; p.ses.askedAt = 0; p.ses.ask(true) } for (const p of ps) { if (p.ses.state.wants.length) for (const q of ps) q.ses.gaveAt = 0; p.ses.want(true) } } }
   end(): string | null { for (const p of this.ps) if (!p.live) p.join(); this.quiet(this.ps)
     if (mode.attic && this.ps.some((p) => Object.keys(p.ses.state.attic).length)) { for (let g = 0; g < 9; g++) { const p = this.ps.find((q) => Object.keys(q.ses.state.attic).length); if (!p) break; const id = Object.keys(p.ses.state.attic)[0], o = { a: 'zz', s: g + 1, l: p.ses.state.lamport + 50 + g, op: 'und', n: `s\u001f${id}` }; for (const q of this.ps) q.ses.applyRemote([copy(o)]); this.quiet(this.ps) } }
     for (const p of this.ps) { const w = twice(p.store.doc); if (w) return w }

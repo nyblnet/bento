@@ -37,6 +37,15 @@ The version that came out of watching somebody use 0.2.0.
   such text for a while: a live session, until it next tidies up its edits, and your own
   file, for changes that have not been sent yet. When you delete a sheet of a
   shared workbook, dash says that people who already have it may still have it.
+- **You can type in a column whose formula you took away.** Nothing was written
+  there before, and in a shared workbook the others did not see it.
+- **Changing a number column into a Link clears it for you as for everybody.**
+  The numbers stayed in the window of the person who made the change.
+- **A correction in a Link column that reads its own cell says so.** Making a
+  spreadsheet of that dataset failed.
+- **Many rows at once no longer hold up a shared workbook.** Ten thousand rows
+  brought back by an undo took half a minute in the other windows, and twenty
+  thousand rows put in at one place were sent as eighty megabytes.
 - **Offline mode ends a live session in every open window at once,** and each comes back live by itself
   when you switch it off, with what you typed meanwhile.
 - **An Excel workbook goes on calculating.** Formulas that read other sheets,

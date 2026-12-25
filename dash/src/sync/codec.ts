@@ -376,7 +376,7 @@ export class Codec {
   }
   decSheet<T extends Sheet>(s: T, gone?: (key: string) => LineRun[]): { sheet: T; lost: Array<['cell' | 'over' | 'prop', string, unknown]> } {
     const lost: Array<['cell' | 'over' | 'prop', string, unknown]> = []
-    if (this.lines.plain && s.kind === 'canvas' && !names('validations', s.validations) && !Object.values((s as { cells?: Record<string, object> }).cells ?? {}).some((c) => c && CELL_FIELDS.some((f) => (c as Record<string, unknown>)[f]?.toString()[0] === MARK))) return { sheet: s, lost }
+    if (this.lines.plain && s.kind === 'canvas' && !Object.keys(s).some((k) => names(k, (s as unknown as Record<string, unknown>)[k])) && !Object.values((s as { cells?: Record<string, object> }).cells ?? {}).some((c) => c && CELL_FIELDS.some((f) => (c as Record<string, unknown>)[f]?.toString()[0] === MARK))) return { sheet: s, lost }
     const out = { ...s } as Record<string, unknown>
     if (s.kind === 'canvas' || s.kind === 'table') {
       const cells: Record<string, unknown> = {}

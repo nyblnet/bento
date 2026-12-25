@@ -1375,6 +1375,8 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       const g = sheets[at].graph!, name = g.keys[ci]?.[0], base = vectorsOf(at)?.get(name)
       if (!touched(at, ci)) return base
       const all = wide(at, ci)
+      // (a column that is made of itself by way of another one says so, and is not worked out for ever)
+      wholeMemo.set(k, new Array<Cell>(sheets[at].source.rows).fill(ERR_CYCLE()))
       const v = all ? g.column(ci, fixOf(at) ?? (() => undefined), (id) => fixOf(atOf.get(id) ?? -1)) : (base ?? []).slice()
       if (!all) for (const row of ownRows.get(at) ?? []) v[row] = cellNow(at, row, ci)
       wholeMemo.set(k, v)

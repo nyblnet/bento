@@ -16,6 +16,7 @@ const T = (w: Any): Any => w.doc.sheets.find((s: Any) => s.id === 't'), G = (w: 
 const row = (at: number, n: number): Any => ({ op: 'shiftCanvas', sheet: 'g', axis: 'row', at, count: n }), col = (at: number, n: number): Any => ({ ...row(at, n), axis: 'col' })
 const val = (w: Any, c: string, rid: number): Any => { const t = T(w), i = t.rids.flatMap(([a, n]: Any) => Array.from({ length: n }, (_, k) => a + k)).indexOf(rid), d = t.data[c]; return i < 0 || !d ? undefined : d.enc === 'dict' ? d.dict[d.idx[i]] : d.v[i] }
 /** Ann and Bob, live, and what is left of a word in all that Ann's window hands out */
+const { convertToRange } = await import('../dash/src/tableize.ts') as Any
 const two = async (): Promise<Any> => { const F: Any = await sharedBook(), A: Any = new Win(F).join(), B: Any = new Win(F).join(); await up(A); await up(B); await settle(150); return { F, A, B } }
 const out = async (w: Any, word: string): Promise<string[]> => {
   await quiet(w); await settle(50)
@@ -152,6 +153,12 @@ part(async () => {
   A.leave(); B.set('A1', 'x'); await settle(300); await B.tr.uploadSnapshot(B.tr.seq); await settle(200); B.close(); A.join(); await up(A); const x = A.cell('A1'); A.store.undo(); await settle(300)
   const C: Any = new Win(F).join(); await up(C)
   ok(x === 'x' && A.cell('B5') === 'mine' && !A.notices.length && await until(() => C.cell('B5') === 'mine', 3000), 'a row deleted, a snapshot of the room taken over, the other one gone, and undone: all of it is back, and whoever comes has it', [x, A.cell('B5'), A.notices]); A.close(); C.close()
+})
+part(async () => {
+  // what somebody set on a column while a colleague made a spreadsheet of the dataset waits, and is not for a file
+  const { A, B, F } = await two(), C: Any = new Win(F).join(); await up(C); A.leave(); B.set('A1', 'x'); B.set('A1', 'y'); B.commit([{ op: 'setColumn', sheet: 't', col: 'b', patch: { options: ['SECRETOPT'] } }, { op: 'setColumn', sheet: 't', col: 'b', patch: { formula: '1234567*2' } }]); await until(() => JSON.stringify(C.doc).includes('SECRETOPT'), 3000)
+  A.commit(convertToRange(A.doc, 't').patches); A.join(); await up(A); await until(() => A.cell('A1') === 'y', 3000); await quiet(A); const T = (w: Any): Any => w.doc.sheets.find((s: Any) => s.id === 't')
+  const j = JSON.stringify([A.file(), A.session.snapshot()]); ok(T(A).kind === 'canvas' && !/SECRETOPT|1234567/.test(j), 'a list of choices and a formula set on a dataset that is a spreadsheet here: in no file and no snapshot', j.match(/.{60}(SECRETOPT|1234567).{20}/g)); for (const w of [A, B, C]) w.close()
 })
 await Promise.all(jobs.map(async (f, i) => { try { await f() } catch (e) { ok(false, `part ${i} threw ${String((e as Error).stack).slice(0, 300)}`) } }))
 console.log(`\n${failures ? `FAILED ${failures} of ${checks}` : `ok: ${checks}`} checks`)

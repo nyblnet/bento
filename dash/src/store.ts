@@ -477,8 +477,13 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
   switch (p.op) {
     case 'setCells': {
       const sheet = table(doc, p.sheet)
-      const data = sheet.data[p.col]
-      if (!data) throw new Error(`no column data ${p.col}`)
+      let data = sheet.data[p.col]
+      if (!data) {
+        // a column that was computed until its formula was taken away: this is its first value
+        const col = sheet.columns.find((c) => c.id === p.col)
+        if (!col || col.formula) throw new Error(`no column data ${p.col}`)
+        data = sheet.data[p.col] = { enc: 'raw', v: new Array(totalRows(sheet)).fill(null) }
+      }
       const dictLen = data.enc === 'dict' ? data.dict.length : undefined
       const was: unknown[] = []
       p.rids.forEach((rid, i) => {
@@ -593,7 +598,8 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         if (v === undefined || v === null) delete sheet.cells![k]
         else sheet.cells![k] = v
       })
-      if (p.dropEmpty && Object.keys(sheet.cells).length === 0) delete sheet.cells
+      // (counted only when nothing was put in: ten thousand corrections one by one took half a minute)
+      if (p.dropEmpty && p.v.every((v) => v === undefined || v === null) && Object.keys(sheet.cells).length === 0) delete sheet.cells
       return {
         inverse: {
           op: 'setOverrides', sheet: p.sheet, keys: p.keys, v: was,
@@ -630,7 +636,23 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       const order = p.rids
         .map((rid, i) => ({ rid, at: Math.max(0, Math.min(p.at?.[i] ?? flat.length + i, flat.length + i)), i }))
         .sort((a, b) => a.at - b.at)
+      // Many at once: room for all of them in one go, and not everything below each of them moved each time.
+      const many = order.length > 32 && order.every((o, n) => !n || order[n - 1].at < o.at)
+      if (many) {
+        const open = <T>(l: T[], put: (n: number) => T): void => {
+          const out: T[] = []
+          let n = 0
+          for (let i = 0; i < l.length || n < order.length;) { if (n < order.length && order[n].at === out.length) out.push(put(n++)); else out.push(l[i++]) }
+          for (let i = 0; i < out.length; i++) l[i] = out[i]
+        }
+        open(flat, (n) => order[n].rid)
+        for (const d of Object.values(sheet.data)) if (d.enc === 'raw') open(d.v, () => null); else if (d.enc === 'dict') open(d.idx as Array<number | null>, () => null)
+      }
       for (const { rid, at, i } of order) {
+        if (many) {
+          for (const [col, d] of Object.entries(sheet.data)) { const v = p.values?.[col]?.[i] ?? null; if (v !== null) writeCell(d, at, v) }
+          continue
+        }
         flat.splice(at, 0, rid)
         for (const [col, d] of Object.entries(sheet.data)) {
           const v = p.values?.[col]?.[i] ?? null
@@ -674,7 +696,11 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       }
       // descending, so each splice leaves the remaining indices valid
       const flat = expandRids(sheet)
-      for (let i = taken.length - 1; i >= 0; i--) {
+      if (taken.length > 32) {
+        const gone = new Set(taken.map((t) => t.at)), close = <T>(l: T[]): void => { let n = 0; for (let i = 0; i < l.length; i++) if (!gone.has(i)) l[n++] = l[i]; l.length = n }
+        close(flat)
+        for (const d of Object.values(sheet.data)) if (d.enc === 'raw') close(d.v); else if (d.enc === 'dict') close(d.idx)
+      } else for (let i = taken.length - 1; i >= 0; i--) {
         flat.splice(taken[i].at, 1)
         for (const d of Object.values(sheet.data)) {
           if (d.enc === 'raw') d.v.splice(taken[i].at, 1)
@@ -803,7 +829,8 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       }
 
       const nextType = p.patch.type as ColumnType | undefined
-      if (nextType !== undefined && nextType !== col.type) {
+      // (a computed column has no values to convert, and is given none)
+      if (nextType !== undefined && nextType !== col.type && sheet.data[p.col]) {
         const n = totalRows(sheet)
         const src = sheet.data[p.col]
         const rawText: string[] = []
