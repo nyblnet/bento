@@ -754,6 +754,9 @@ export class SyncEngine {
   }
 
   /** what is missing, as text: it changes whenever a gap opens, grows, moves or closes */
+  /** Do edits wait here for something that has not come, and is not deleted? They count as
+   *  seen (`vv`), but no snapshot or file holds them. */
+  get waiting(): boolean { return Object.keys(this.pending).some((id) => !this.dead(id)) }
   get gapKey(): string { return this.gappedActors.map((a) => `${a} ${this.vv[a] ?? 0} ${this.gap[a].length}`).join() }
 
   /** dead iff the latest delete out-stamps the latest insert */

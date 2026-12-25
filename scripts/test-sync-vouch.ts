@@ -86,7 +86,10 @@ class FakeSocket {
   constructor(url: string) { this.url = url; FakeSocket.last = this; FakeSocket.all.push(this) }
   addEventListener(t: string, fn: Listener) { this.ls.set(t, [...(this.ls.get(t) ?? []), fn]) }
   removeEventListener(t: string, fn: Listener) { this.ls.set(t, (this.ls.get(t) ?? []).filter((f) => f !== fn)) }
-  send(s: string) { this.sent.push(s); FakeSocket.relay?.(this, s) }
+  send(s: string) {
+    if (s === 'ping') { setTimeout(() => this.onmessage?.({ data: 'pong' } as never), 0); return } // as the relay answers it
+    this.sent.push(s); FakeSocket.relay?.(this, s)
+  }
   /** a fake relay's answer to each frame the client sends */
   static relay: ((ws: FakeSocket, text: string) => void) | null = null
   close() { this.readyState = 3; this.fire('close', {}) }

@@ -123,6 +123,11 @@ Authoritative spec: `docs/collab-design.md`. The non-negotiables:
   with already-shipped clients (deploy relay before client when a handshake
   changes).
 
+- **Sent is not delivered.** Edits made before a file was opened travel as a snapshot, which the
+  relay does not acknowledge, and drops without a word unless its number is higher than the
+  stored one's. They are owed until the room has them, and to each copy whose `hello` or
+  `need` says that it lacks them.
+
 **What was deleted leaves its identity behind, never its content.** Every app, with the
 kernel's engine or one of its own:
 - The sync state in a file (`collab.sync`), an invite copy or a snapshot says THAT something

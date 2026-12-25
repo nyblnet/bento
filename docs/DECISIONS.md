@@ -23624,3 +23624,37 @@ An edit can reach a copy before the box or paragraph it belongs to, when a snaps
 - **A snapshot picks up the edits that were waiting for something it brought.** They count as seen, so nobody sends them again.
 
 Guarded by `scripts/test-early-edits.ts`.
+
+## 2026-12-25 — kernel: edits made offline are owed until they are there
+
+Edits made before a file is opened are not in the session's log; they travel as a snapshot of the whole document. That was sent once
+and taken for delivered. Two people could work on in different texts, without a word to either.
+
+- **The usual cause needs no lost connection.** The relay stores a snapshot only if its number is higher than the stored one's, and drops
+  an equal one silently. If nobody has typed since the last, the number is equal: open your copy and look, and the next person's offline
+  edits are not stored. So the client sends an edit frame first, an empty one if it has nothing to send, and uploads under the number the
+  relay gives that. Every version takes a frame with no edits. The relay and the protocol are unchanged.
+- **Only when the room lacks something.** What a copy has is compared with what the room's snapshot covers (`vv`). Opening a file with
+  nothing new stores nothing.
+- **The relay keeps one snapshot, and tells nobody.** Two people who come back at almost the same time replace each other's. So a copy
+  whose upload is confirmed says so to the others: `need` with `stored`, the number it is kept under. The relay cannot read it, and older
+  versions ignore it. What a copy knows of the room is replaced by the highest one, never added to. Whoever stored last without something
+  stores again when it learns of it; the others only after some seconds, if it is still missing. Saying so BEFORE the upload was tried
+  first: when that person then closed the tab, everybody believed it for good.
+- **No snapshot while edits are missing in between, or wait for something that has not come** (`gapped`). It would claim a number it does
+  not hold, and the relay deletes the edits up to that. While somebody's offline edits are missing for good, a copy that has edits
+  beside them stores nothing, and keeps its own in its file.
+- **A copy's own word is the proof.** `hello` and `need` say what the sender has. If it lacks something the log cannot give it, it gets a
+  snapshot: at most one in 10 s, for everybody who lacks something, and not if somebody else sent one first. A copy also says what it has
+  once it has caught up, and after it took a snapshot. 1.3.2 says so in its greeting, and so gets what it lacks; what it lost itself as
+  the sender, it still loses.
+- **Nothing is written into the file for this.** A file opened later compares again, so a tab that is closed too early costs nothing.
+- **An upload is confirmed by an answer to a ping sent behind it,** and that is taken back by a refusal, which names the frame now (one that
+  names none and fits no edit is the snapshot's). It is sent again after a minute, then at longer and longer intervals. One too large
+  is offered again when the document has become a tenth smaller.
+- **Frames are taken in the order they came.** A big snapshot takes longer to decrypt than the edits behind it. Those were applied first,
+  waited for their text, and nobody picked them up: with a deck of 1 MB the last words typed before everybody left were missing for the
+  next one in, 12 times of 12.
+- **A view-only copy sends no edits and no snapshots at all.** The relay dropped them before.
+
+Guarded by `scripts/test-offline-edits.ts`. bento/dash has its own session and transport, with the same code as before (read, not tested).
