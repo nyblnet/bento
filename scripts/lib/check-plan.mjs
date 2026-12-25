@@ -422,6 +422,7 @@ export const ARTIFACTS = [
   { rig: 'test-offline-tabs-browser.mjs', builds: LIVE_APPS, why: 'its apps come from a table, by a path the scan cannot read; a missing shell is a red row, so a release that built only slides and spaces could never pass' },
   { rig: 'test-deleted-content-browser.mjs', builds: LIVE_APPS, why: 'the same table of apps, the same red row' },
   { rig: 'test-sharing-tabs-browser.mjs', builds: LIVE_APPS, why: 'the same table; read as opening no shell, it was left out of every app\'s release check' },
+  { rig: 'test-reset-stays-off-browser.mjs', builds: () => ['slides', 'spaces', 'type'], why: 'the same, for the three apps that have “Reset access”' },
   { rig: 'test-share-opt-in-browser.mjs', builds: () => ['slides', 'spaces', 'type'], why: 'the same, for the three apps with a Share panel in its table' },
   { rig: 'test-ci-registered.ts', builds: () => [], drop: ['browser', 'jsdom'], why: 'imports this planner, whose patterns name shells and Playwright as data' },
   { rig: 'test-check.mjs', builds: () => [], drop: ['browser', 'jsdom'], why: 'its scratch repository names a shell and Playwright as fixture text' },

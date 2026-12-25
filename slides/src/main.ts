@@ -188,6 +188,8 @@ function audienceMode(doc: BentoDoc) {
 
   const store = new Store(doc)
   const session = new SyncSession(store)
+  let ended = false // access to the deck was reset in this browser: this copy follows no show any more
+  session.onOldKeys(() => { ended = true })
   joinFromDoc(session, store)
   // opened while offline mode was on: it joins once that is off
   const unSwitch = onOfflineSwitch((offline) => { if (!offline) joinFromDoc(session, store) })
@@ -204,7 +206,7 @@ function audienceMode(doc: BentoDoc) {
     card.className = 'ed-player'
     card.innerHTML =
       `<div class="ed-playercard"><h1>${doc.title.replace(/</g, '&lt;')}</h1>` +
-      `<p>${t('You left the show — reopen this file to rejoin')}</p></div>`
+      `<p>${ended ? t('This copy was made before access was reset, so it is not shared any more. Ask for a new one.') : t('You left the show — reopen this file to rejoin')}</p></div>`
     document.body.appendChild(card)
   }
 
