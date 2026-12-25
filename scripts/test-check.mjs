@@ -363,6 +363,15 @@ jobs:
     ok(releaseShells(every, 'slides').builds.join() === 'slides' && releaseShells(every, 'slides').needs.join() === 'build:slides', 'a rig whose shell path names no app (every app\'s) reads only this app\'s')
     ok(releaseShells({ builds: ['dash', 'spaces'], needs: [], perShell: true }, 'slides').builds.join() === 'dash,spaces', 'a per-shell rig that does not read this app\'s shell keeps what it reads')
 
+    // the rigs that boot the apps of a table of their own: the shells the plan builds are the
+    // table's, in a release too (a shell missing is a red row; none read left them out of it)
+    for (const rig of ['test-offline-tabs-browser.mjs', 'test-deleted-content-browser.mjs', 'test-sharing-tabs-browser.mjs', 'test-share-opt-in-browser.mjs']) {
+      const [s] = by(rig), table = /^const APPS = \{\n([\s\S]*?)^\}/m.exec(readFileSync(join(root, 'scripts', rig), 'utf8'))?.[1] ?? ''
+      const apps = [...table.matchAll(/^  (\w+):/gm)].map((m) => m[1]).sort().join()
+      const built = releaseShells(s, 'slides').builds.join()
+      ok(!!apps && [...new Set([...apps.split(','), 'slides'])].sort().join() === built, `${rig}: a slides release builds every shell it opens (table ${apps}; built ${built})`)
+    }
+
     // ...and that rig's --require-built follows the same scope: in slides' release
     // (check.mjs names the app in BENTO_RELEASE_APP) slides' shell is the one it
     // requires and the one built; in CI every shell is. The real rig, on stand-in
