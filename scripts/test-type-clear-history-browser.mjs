@@ -33,6 +33,7 @@ const w = await openPair([
   assets: { pic1: 'data:image/png;base64,iVBORw0KGgobentobeaver' },   // no paragraph shows it: a deleted picture
 })
 const { A, B } = w
+for (const p of [A, B]) p.setDefaultTimeout(5000)   // without the command, fail soon
 // a loaded document brings no comments (docclass.ts keepLiveHistory), so this one is made here
 await A.evaluate((k1) => window.bento.store.commit((d) => { d.comments = { k1 } }), { id: 'k1', block: 'p5', from: 23, to: 31, quote: 'lynxword', messages: [{ id: 'm1', author: 'Ann', at: '2026-12-01T10:00:00.000Z', text: 'Is this right?' }] })
 await w.settle()
@@ -123,6 +124,7 @@ await run('cleared, then a crash before the save', async () => {
   const url = A.url()
   await ctx.route(url, (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: before }))
   const p = await ctx.newPage()
+  p.setDefaultTimeout(5000)
   const boot = async () => { await p.goto(url); await p.waitForFunction(() => window.bento?.editor, null, { timeout: 20000 }) }
   await boot()
   ok(await revisions(p) === 1, 'the older file opens with its version')
