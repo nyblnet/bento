@@ -1532,4 +1532,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Koko esitykselle. Kuva, joka näkyy editorin yläpalkissa bento/slides-merkin tilalla. Se tallennetaan tiedostoon.",
   "Optional. Used instead of Logo when the editor is dark.": "Valinnainen. Käytetään Logon sijaan, kun editori on tumma.",
   "Kept because someone else changed it": "Säilytetty, koska joku muu muutti sitä",
+  "Box": "Laatikko",
+  "Add box style": "Lisää laatikon tyyli",
+  "Remove box style": "Poista laatikon tyyli",
+  "Add background": "Lisää tausta",
+  "Border": "Reunus",
+  "Add border": "Lisää reunus",
+  "Border width": "Reunuksen leveys",
+  "Padding": "Sisämarginaali",
 }

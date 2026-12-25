@@ -23,7 +23,7 @@ import { fitTabNames, iconTab, roving, slidingPill } from './inspector/controls'
 import { layerBlock, buildLayoutRole } from './inspector/arrange'
 import { section, opBtn } from './inspector/fields'
 import { revealRow, buildPresentingProps, buildMultiAnimation, buildMorphProps, applySteps } from './inspector/animate'
-import { buildTextProps, buildTextFill, buildTextStroke } from './inspector/text'
+import { buildTextProps, buildTextFill, buildTextStroke, buildTextBoxStyle } from './inspector/text'
 import { buildShapeProps, buildShapeFill, buildShapeStroke, buildSharedPaint } from './inspector/shape'
 import { buildImageProps, buildMediaProps, buildCodeProps, buildEmbedProps } from './inspector/media'
 import { buildChartProps } from './inspector/chart'
@@ -427,7 +427,7 @@ export class PropsPanel {
     // code) does not get the kind's name twice
     const next = kindHead.nextElementSibling
     if (!next || next.classList.contains('ed-section')) kindHead.remove()
-    if (el.type === 'text') { buildTextFill(this, el); buildTextStroke(this, el) }
+    if (el.type === 'text') { buildTextFill(this, el); buildTextStroke(this, el); buildTextBoxStyle(this, el) }
     if (el.type === 'shape') { buildShapeFill(this, el); buildShapeStroke(this, el) }
     buildShadow(this, el)
     buildBlur(this, el)

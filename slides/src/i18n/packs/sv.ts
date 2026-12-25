@@ -1524,4 +1524,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Gäller hela presentationen. En bild som visas i redigerarens översta fält i stället för bento/slides-märket. Den sparas i filen.",
   "Optional. Used instead of Logo when the editor is dark.": "Valfritt. Används i stället för Logotyp när redigeraren är mörk.",
   "Kept because someone else changed it": "Behölls eftersom någon annan har ändrat det",
+  "Box": "Ruta",
+  "Add box style": "Lägg till rutstil",
+  "Remove box style": "Ta bort rutstil",
+  "Add background": "Lägg till bakgrund",
+  "Border": "Ram",
+  "Add border": "Lägg till ram",
+  "Border width": "Rambredd",
+  "Padding": "Inre marginal",
 }

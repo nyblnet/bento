@@ -344,6 +344,31 @@
         "blurHidden": {
           "type": "boolean"
         },
+        "boxFill": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "CSS colour; no url()"
+        },
+        "boxPadding": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "boxRadius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "boxStroke": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "CSS colour; no url()"
+        },
+        "boxStrokeWidth": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
         "color": {
           "type": "string",
           "maxLength": 64,

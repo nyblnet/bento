@@ -1531,4 +1531,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "برای کل ارائه. تصویری که در نوار بالای ویرایشگر به‌جای نشان bento/slides نمایش داده می‌شود. در فایل ذخیره می‌شود.",
   "Optional. Used instead of Logo when the editor is dark.": "اختیاری. وقتی ویرایشگر تیره است به‌جای لوگو به کار می‌رود.",
   "Kept because someone else changed it": "نگه داشته شد، چون شخص دیگری آن را تغییر داده است",
+  "Box": "کادر",
+  "Add box style": "افزودن سبک کادر",
+  "Remove box style": "حذف سبک کادر",
+  "Add background": "افزودن پس‌زمینه",
+  "Border": "حاشیه",
+  "Add border": "افزودن حاشیه",
+  "Border width": "عرض حاشیه",
+  "Padding": "فاصلهٔ داخلی",
 }

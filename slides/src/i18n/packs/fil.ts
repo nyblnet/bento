@@ -1544,4 +1544,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Para sa buong deck. Larawang ipinapakita sa itaas na bar ng editor kapalit ng marka ng bento/slides. Naka-save ito sa file.",
   "Optional. Used instead of Logo when the editor is dark.": "Opsyonal. Ginagamit sa halip ng Logo kapag madilim ang editor.",
   "Kept because someone else changed it": "Pinanatili dahil may ibang nagbago nito",
+  "Box": "Kahon",
+  "Add box style": "Magdagdag ng estilo ng kahon",
+  "Remove box style": "Alisin ang estilo ng kahon",
+  "Add background": "Magdagdag ng background",
+  "Border": "Border",
+  "Add border": "Magdagdag ng border",
+  "Border width": "Lapad ng border",
+  "Padding": "Padding",
 }

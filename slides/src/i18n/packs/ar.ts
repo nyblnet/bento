@@ -1535,4 +1535,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "على مستوى العرض كله. صورة تظهر في الشريط العلوي للمحرر بدلًا من شعار bento/slides. تُحفظ في الملف.",
   "Optional. Used instead of Logo when the editor is dark.": "اختياري. يُستخدم بدلًا من الشعار عندما يكون المحرر داكنًا.",
   "Kept because someone else changed it": "تم الإبقاء عليه لأن شخصًا آخر غيّره",
+  "Box": "المربع",
+  "Add box style": "إضافة نمط المربع",
+  "Remove box style": "إزالة نمط المربع",
+  "Add background": "إضافة خلفية",
+  "Border": "الإطار",
+  "Add border": "إضافة إطار",
+  "Border width": "سمك الإطار",
+  "Padding": "الحشوة",
 }

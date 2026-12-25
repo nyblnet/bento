@@ -1527,4 +1527,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Gælder hele præsentationen. Et billede, der vises i editorens topbjælke i stedet for bento/slides-mærket. Det gemmes i filen.",
   "Optional. Used instead of Logo when the editor is dark.": "Valgfrit. Bruges i stedet for Logo, når editoren er mørk.",
   "Kept because someone else changed it": "Beholdt, fordi en anden har ændret det",
+  "Box": "Boks",
+  "Add box style": "Tilføj boksstil",
+  "Remove box style": "Fjern boksstil",
+  "Add background": "Tilføj baggrund",
+  "Border": "Kant",
+  "Add border": "Tilføj kant",
+  "Border width": "Kantbredde",
+  "Padding": "Indvendig margen",
 }

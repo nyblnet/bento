@@ -23,11 +23,11 @@ import {
   type SymbolRect,
 } from './blueprint'
 import { chartSnapshotSvg, mountChart } from './charts'
-import type { BentoDoc, GradientFill, Morph, ShapeElement, Slide, SlideElement } from './model'
+import type { BentoDoc, GradientFill, Morph, ShapeElement, Slide, SlideElement, TextElement } from './model'
 import { morphKey, paginates, inLinearFlow, isWebUrl, visiblePaint } from './model'
 import { fillLayers, strokeLayers } from './stacks'
 import { isFrame, morphClip } from './layout'
-import { applyElementFrame, cssColor, fetchFreeOption, flipContent, flipOf, gradientLineCoords, paintSafeShape, radialGeom, renderSlide } from './render'
+import { applyElementFrame, applyTextBoxStyle, cssColor, cssNum, fetchFreeOption, flipContent, flipOf, gradientLineCoords, paintSafeShape, radialGeom, renderSlide } from './render'
 import { cropImgStyle, isIdentityCrop, lerpCrop } from './crop'
 import { hintWindow, paintSpeaker, setSpeakerWindow, speakerIdleBody, speakerWindow } from './screens'
 import { speakerWindowTitle } from './wintitle'
@@ -2719,11 +2719,18 @@ function runMorph(
       const svg = node.querySelector(':scope > svg')
       if (svg) playSteps([...shapePaintSteps(svg, a, b), ...shapePathSteps(svg, a, b)], duration, passScope)
     }
-    if (a.type === 'text' && b.type === 'text' && a.color !== b.color) {
-      const inner = node.querySelector<HTMLElement>('.bento-text-inner')
-      if (inner) {
-        passScope.add(() => { anim.killTweensOf(inner); inner.style.color = b.color })
-        anim.fromTo(inner, { color: a.color }, { color: b.color, duration, ease: MORPH_EASE })
+    if (a.type === 'text' && b.type === 'text') {
+      if (a.color !== b.color) {
+        const inner = node.querySelector<HTMLElement>('.bento-text-inner')
+        if (inner) {
+          passScope.add(() => { anim.killTweensOf(inner); inner.style.color = b.color })
+          anim.fromTo(inner, { color: a.color }, { color: b.color, duration, ease: MORPH_EASE })
+        }
+      }
+      const boxSteps = textBoxSteps(node, a, b)
+      if (boxSteps.length) {
+        for (const s of boxSteps) s(0)
+        playSteps(boxSteps, duration, passScope)
       }
     }
     // A picture's crop (pan + zoom inside its frame) tweens numerically when
@@ -2809,6 +2816,79 @@ interface Paint { color: string; gradient?: GradientFill }
 export function mixColor(a: string, b: string, p: number): string {
   const ca = colorParts(a), cb = colorParts(b)
   return rgbaStr([0, 1, 2, 3].map((k) => ca[k] + (cb[k] - ca[k]) * p) as [number, number, number, number])
+}
+
+const clearOf = (c: string): string => {
+  const [r, g, b] = colorParts(c)
+  return rgbaStr([r, g, b, 0])
+}
+
+/**
+ * Everything a text element's optional box styling (fill, border, radius,
+ * padding) does between two morph frames, as steppers shared by present.ts
+ * (runMorph) and editor/morph.ts (Preview scrubber). Every colour passes the
+ * render-sink colour gate first; at p >= 1 `applyTextBoxStyle(node, b)` lands
+ * on the destination's exact styles.
+ */
+export function textBoxSteps(node: HTMLElement, a: TextElement, b: TextElement): Array<(p: number) => void> {
+  const aFill = a.boxFill ? cssColor(a.boxFill, '') : ''
+  const bFill = b.boxFill ? cssColor(b.boxFill, '') : ''
+  const aHasFill = !!aFill && aFill !== 'transparent' && aFill !== 'none'
+  const bHasFill = !!bFill && bFill !== 'transparent' && bFill !== 'none'
+
+  const aBwRaw = cssNum(a.boxStrokeWidth, 0, 1000)
+  const bBwRaw = cssNum(b.boxStrokeWidth, 0, 1000)
+  const aStroke = a.boxStroke ? cssColor(a.boxStroke, '') : ''
+  const bStroke = b.boxStroke ? cssColor(b.boxStroke, '') : ''
+  const aHasBorder = aBwRaw > 0 && !!aStroke && aStroke !== 'transparent' && aStroke !== 'none'
+  const bHasBorder = bBwRaw > 0 && !!bStroke && bStroke !== 'transparent' && bStroke !== 'none'
+  const w0 = aHasBorder ? aBwRaw : 0
+  const w1 = bHasBorder ? bBwRaw : 0
+
+  const r0 = cssNum(a.boxRadius, 0, 1e5)
+  const r1 = cssNum(b.boxRadius, 0, 1e5)
+  const pad0 = cssNum(a.boxPadding, 0, 1000)
+  const pad1 = cssNum(b.boxPadding, 0, 1000)
+
+  const fillDiff = (aHasFill !== bHasFill) || (aHasFill && aFill !== bFill)
+  const borderDiff = (aHasBorder !== bHasBorder) || w0 !== w1 || (aHasBorder && aStroke !== bStroke)
+  const radDiff = r0 !== r1
+  const padDiff = pad0 !== pad1
+  if (!fillDiff && !borderDiff && !radDiff && !padDiff) return []
+
+  const f0 = aHasFill ? aFill : clearOf(bFill)
+  const f1 = bHasFill ? bFill : clearOf(aFill)
+  const s0 = aHasBorder ? aStroke : clearOf(bStroke)
+  const s1 = bHasBorder ? bStroke : clearOf(aStroke)
+
+  return [(p: number) => {
+    if (p >= 1) {
+      applyTextBoxStyle(node, b)
+      return
+    }
+    node.style.boxSizing = 'border-box'
+    if (fillDiff) node.style.backgroundColor = mixColor(f0, f1, p)
+    if (borderDiff) {
+      const w = w0 + (w1 - w0) * p
+      if (w > 0) {
+        node.style.borderStyle = 'solid'
+        node.style.borderWidth = `${w}px`
+        node.style.borderColor = mixColor(s0, s1, p)
+      } else {
+        node.style.borderStyle = ''
+        node.style.borderWidth = ''
+        node.style.borderColor = ''
+      }
+    }
+    if (radDiff) {
+      const r = r0 + (r1 - r0) * p
+      node.style.borderRadius = r > 0 ? `${r}px` : ''
+    }
+    if (padDiff) {
+      const pad = pad0 + (pad1 - pad0) * p
+      node.style.padding = pad > 0 ? `${pad}px` : ''
+    }
+  }]
 }
 
 /**

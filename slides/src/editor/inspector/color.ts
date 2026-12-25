@@ -577,6 +577,6 @@ function slideColors(p: PropsPanel): string[] {
   }
   const slide = p.store.slide
   add(slide.background)
-  for (const el of slide.elements) for (const k of ['fill', 'color', 'stroke'] as const) add((el as unknown as Record<string, unknown>)[k])
+  for (const el of slide.elements) for (const k of ['fill', 'color', 'stroke', 'boxFill', 'boxStroke'] as const) add((el as unknown as Record<string, unknown>)[k])
   return [...out.values()].slice(0, 16)
 }

@@ -201,7 +201,7 @@ function eachHolder(doc: BentoDoc, fn: (h: Holder) => void) {
 }
 
 /** The colour paths a literal is adopted from: an element's paint and text, a slide's background. */
-const COLOR_PATHS = ['fill', 'stroke', 'color'] as const
+const COLOR_PATHS = ['fill', 'stroke', 'color', 'boxFill', 'boxStroke'] as const
 
 /** Every element (and slide background) whose literal colour is `hex`, ignoring
  *  its opacity, with no reference on that path yet. */

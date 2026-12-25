@@ -1527,4 +1527,12 @@ export const strings: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Для всей презентации. Изображение в верхней панели редактора вместо знака bento/slides. Хранится в файле.",
   "Optional. Used instead of Logo when the editor is dark.": "Необязательно. Используется вместо логотипа, когда редактор тёмный.",
   "Kept because someone else changed it": "Оставлено, потому что это изменил кто-то другой",
+  "Box": "Блок",
+  "Add box style": "Добавить стиль блока",
+  "Remove box style": "Удалить стиль блока",
+  "Add background": "Добавить фон",
+  "Border": "Рамка",
+  "Add border": "Добавить рамку",
+  "Border width": "Толщина рамки",
+  "Padding": "Внутренний отступ",
 }

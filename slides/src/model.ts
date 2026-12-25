@@ -308,6 +308,16 @@ export interface TextElement extends ElementBase {
    *  interior transparent (the classic hollow section-break word); default keeps
    *  the solid `color` fill and just adds an outline. */
   textStroke?: { width: number; color: string; fill?: string }
+  /** CSS colour for the text box's background fill; absent = transparent/none. */
+  boxFill?: string
+  /** CSS colour for the text box's border; absent = transparent/none. */
+  boxStroke?: string
+  /** Border width in px (0/absent = no border). */
+  boxStrokeWidth?: number
+  /** Corner radius in px (0/absent = square corners). */
+  boxRadius?: number
+  /** Inner padding in px (0/absent = no padding). */
+  boxPadding?: number
   /**
    * Layout placeholder prompt ("Click to add title"). While the element's
    * html is empty: the editor shows this dimmed; present and print hide the
