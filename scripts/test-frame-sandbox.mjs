@@ -77,6 +77,15 @@ function stripComments(src) {
     .replace(/(^|[^:'"`\\])\/\/[^\n]*/g, (m, p) => p)
 }
 
+/** Is the `<object` at `at` a TypeScript type argument (`new WeakMap<object, X>`) and not
+ *  a tag? It follows a name directly, only a type's punctuation comes after it, and it
+ *  is not inside quotes opened on its line. In doubt it is a tag. */
+function typeArgument(src, at) {
+  if (!/[\w$]/.test(src[at - 1] ?? '') || !/^<object\s*[,>|&[]/.test(src.slice(at, at + 40))) return false
+  const line = src.slice(src.lastIndexOf('\n', at) + 1, at).replace(/\\./g, '')
+  return ["'", '"', '`'].every((q) => (line.split(q).length - 1) % 2 === 0)
+}
+
 /** Name of the nearest `function name(` at or before `at` (sources only). */
 function fnAround(src, at) {
   const all = [...src.slice(0, at).matchAll(/function\s+([A-Za-z_$][\w$]*)\s*\(/g)]
@@ -92,6 +101,7 @@ export function scanText(text, id, { minified = false, allowSeen = new Set() } =
   if (bothAt >= 0) out.push({ line: lineOf(bothAt), why: 'allow-same-origin together with allow-scripts' })
   for (const m of src.matchAll(SITE)) {
     const at = m.index
+    if (!minified && /\.ts$/.test(id) && typeArgument(src, at)) continue
     const win = src.slice(Math.max(0, at - 500), at + 700)
     const near = win.match(SB_LIT)
     const line = lineOf(at)
@@ -207,6 +217,11 @@ else {
   expect('mutant: computed sandbox value', render.replace(SAFE, `frame.setAttribute('sandbox', flags.join(' '))`), R, true)
   expect('mutant: srcdoc markup, no sandbox', `el.innerHTML = '<iframe srcdoc="x"></iframe>'`, 'spaces/src/x.ts', true)
   expect('mutant: markup with both tokens', `el.innerHTML = '<iframe sandbox="allow-scripts allow-same-origin"></iframe>'`, 'dash/src/x.ts', true)
+  expect('control: a type argument is not a tag', `const a = new WeakMap<object, { t: string }>()\nconst b = new WeakSet<object>()\nlet c: Map<object[], X>`, 'draw/src/x.ts', false)
+  expect('mutant: a real <object> beside one', `const a = new WeakMap<object, X>()\nel.innerHTML = '<object data="x"></object>'`, 'draw/src/x.ts', true)
+  expect('mutant: an <object> that follows a word, in quotes', `el.innerHTML = 'see<object>' + rest`, 'draw/src/x.ts', true)
+  expect('mutant: an <object> in a template of several lines', 'el.innerHTML = `\n  see<object data="${url}">\n`', 'draw/src/x.ts', true)
+  expect('mutant: an <iframe> that follows a word', `el.innerHTML = 'see<iframe>' + rest`, 'draw/src/x.ts', true)
   const print = readFileSync(join(root, 'type/src/print.ts'), 'utf8')
   expect('control, allow-listed print frame', print, 'type/src/print.ts', false)
   expect('mutant: same frame under another name', print.replace('function printDocument(', 'function printSomethingElse('), 'type/src/print.ts', true)

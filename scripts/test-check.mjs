@@ -23,7 +23,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { APPS, keyFiles, releaseShells, planFor, previousTag, setupOf, shellKeyed, treeView, buildGraph, loadCatalog, annotate } from './lib/check-plan.mjs'
+import { APPS, SCANS, keyFiles, releaseShells, planFor, previousTag, setupOf, shellKeyed, treeView, buildGraph, loadCatalog, annotate } from './lib/check-plan.mjs'
 import { keyOf, workBlobs } from './lib/check-cache.mjs'
 import { matchTier, entryMatches, ENTRIES } from './lib/test-tiers.mjs'
 import { bisect, sinceGreen, isGreen, summaryLine } from './sweep.mjs'
@@ -232,6 +232,13 @@ jobs:
     const step = by('node scripts/test-ui-browser.mjs')
     ok(!!step && step.needs.includes('browser') && step.tier.tier === 'full', 'a rig driving a browser is full unless it is a headless load')
     ok(by('gate').tier.pin === true, 'the splice gate is pinned: run whenever reached, whatever the budget')
+  }
+  {
+    const view = treeView(root), graph = buildGraph(view), cat = loadCatalog(view); annotate(cat, graph)
+    const blind = SCANS.filter((x) => { const files = graph.files.filter((f) => x.files.test(f)), steps = cat.steps.filter((s) => s.reads && entryMatches({ rig: x.rig }, s)); return !x.why || !files.length || !steps.length || steps.some((s) => files.some((f) => !(s.reads.get(f) <= 1))) })
+    ok(SCANS.length && !blind.length, `a rig that finds its files by listing folders is reached by each of them (${blind.map((x) => x.rig).join(', ') || 'all'})`)
+    const offline = cat.steps.find((s) => s.scripts?.includes('scripts/test-offline.ts'))
+    ok(APPS.every((a) => offline.reads.get(`${a}/src/main.ts`) <= 1), 'the offline policy runs when any app\'s source changes')
   }
   ok(ENTRIES.every((e) => e.why && e.tier), 'every tier entry has a tier and a reason')
   ok(matchTier({ scripts: ['scripts/test-x.ts'], run: 'node scripts/test-x.ts', job: 'home-android-unit', needs: [] }).tier === 'deep', 'a step that needs an Android SDK is deep')
