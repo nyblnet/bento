@@ -31,6 +31,7 @@
 import './invite.css';
 import { el } from './chrome.ts';
 import { t, locale } from './i18n.ts';
+import { offlineEnabled } from './offline.ts';
 import type { AppContext } from './ctx.ts';
 import { uid, type MailDoc, type StoredMessage } from './model.ts';
 import { buildMessage, summarize, parseMessage, type Address, type ParsedMessage } from './mime.ts';
@@ -279,7 +280,8 @@ export function answer(ctx: AppContext, inv: Invitation, parsed: ParsedMessage, 
 /** The card's sentence about where the answer goes. */
 function whereText(ev: CalEvent): string {
   const s = sendingAs(ev);
-  if (!s) return t('Your reply is saved as a draft; connect an account to send it.');
+  if (s && offlineEnabled()) return t('Offline mode is on: your reply is put in Drafts, not sent.');
+  if (!s) return offlineEnabled() ? t('Offline mode is on: your reply is saved as a draft.') : t('Your reply is saved as a draft; connect an account to send it.');
   return t('Your reply goes to the organiser through {account}, as {addr}. You have {n} seconds to undo it.', { account: s.via.account, addr: s.me.addr, n: holdSeconds() });
 }
 

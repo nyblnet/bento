@@ -203,7 +203,7 @@ export function wireMailMenus(host: MailMenuHost): void {
 }
 
 /** Put text on the clipboard; true when it got there. */
-async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;
