@@ -18,6 +18,8 @@
 //   3. live edits, `projectOp`, on ops the REAL engine emits mid-show: an embed
 //      inserted, an embed's document replaced, a slide carrying one inserted,
 //      and "Save slide as layout" (one whole-value `layouts` register).
+// What belongs to the show (slide times, the typewriter, a text box's style)
+// travels in every kind of copy, in the deck and in a deck embedded in it.
 // Controls: the embedded CONTENT still arrives; the presenter's deck and the
 // ops sent to the real room are not modified (projection is copy-on-write);
 // a plain embed with no envelope passes through as the same object.
