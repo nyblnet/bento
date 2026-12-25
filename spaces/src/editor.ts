@@ -5447,6 +5447,7 @@ export class Editor {
     find.className = 'sp-find'
     find.placeholder = t('Filter blocks…')
     const list = el('ul', 'sp-results')
+    list.setAttribute('role', 'presentation')
     pop.append(find, list)
 
     // The bar's insert families, in the bar's order and under its names
@@ -5479,6 +5480,7 @@ export class Editor {
           if (deco) { deco.setAttribute('role', 'presentation'); list.append(deco) }
         }
         const li = document.createElement('li')
+        li.setAttribute('role', 'presentation') // or its option is read as a button outside any list
         const b = document.createElement('button')
         b.className = 'sp-result' + (i === sel ? ' sp-sel' : '')
         b.type = 'button'
@@ -5494,9 +5496,13 @@ export class Editor {
         b.innerHTML =
           `<span class="sp-result-ico">${ICONS[item.icon]}</span>` +
           `<span class="sp-result-name">${escapeHtml(t(item.label))}</span>` +
-          (md ? `<kbd class="sp-mkbd">${escapeHtml(md)}</kbd>` : '') +
+          (md ? `<kbd class="sp-mkbd" id="${descId}">${escapeHtml(md)}</kbd>` : '') +
           (desc ? `<span class="sp-vh" id="${descId}">${escapeHtml(desc)}</span>` : '')
-        if (desc) { b.title = desc; b.setAttribute('aria-describedby', descId) }
+        // the name alone is the name: an option is named by everything in it, so
+        // the sentence was read as part of the name and again as the description
+        b.setAttribute('aria-label', t(item.label))
+        b.setAttribute('aria-describedby', descId)
+        if (desc) b.title = desc
         b.addEventListener('click', () => commit(item))
         li.append(b)
         list.append(li)
@@ -5505,10 +5511,11 @@ export class Editor {
     }
     find.addEventListener('input', () => {
       const q = find.value.trim().toLowerCase()
-      // the description is matched too, now that it is a tooltip and not on
-      // screen: "warning" still finds Callout
-      items = q ? all.filter((i) => t(i.label).toLowerCase().includes(q) || i.type.includes(q)
-        || t(i.hint).toLowerCase().includes(q)) : all
+      items = q ? all.filter((i) => t(i.label).toLowerCase().includes(q) || i.type.includes(q)) : all
+      // No kind is called that: look in the descriptions, which are tooltips and
+      // not on screen, so "warning" finds Callout. Only then, or "head" would
+      // bring the contents block in among the headings.
+      if (!items.length) items = all.filter((i) => t(i.hint).toLowerCase().includes(q))
       sel = 0
       paint()
     })

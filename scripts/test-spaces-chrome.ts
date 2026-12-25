@@ -494,7 +494,8 @@ async function browser(chrome: string, html: string): Promise<void> {
     // look for one: a kernel hint, or any described row whose description is
     // painted bigger than a pixel.
     const drawn: string[] = []
-    const DRAWN = `(() => { const out = []; const scope = [...document.querySelectorAll('.bkm-open > .bkm-menu, .sp-pop')].filter(e => e.getBoundingClientRect().height > 0); for (const m of scope) { for (const h of m.querySelectorAll('.bkm-hint')) if (h.getBoundingClientRect().height > 1) out.push('hint: ' + h.textContent.slice(0, 30)); for (const r of m.querySelectorAll('[aria-describedby]')) { const d = document.getElementById(r.getAttribute('aria-describedby')); const b = d?.getBoundingClientRect(); if (b && (b.width > 1 || b.height > 1)) out.push('drawn: ' + d.textContent.slice(0, 30)) } } return out })()`
+    // (a value or a trigger at the row's end is meant to be drawn)
+    const DRAWN = `(() => { const out = []; const scope = [...document.querySelectorAll('.bkm-open > .bkm-menu, .sp-pop')].filter(e => e.getBoundingClientRect().height > 0); for (const m of scope) { for (const h of m.querySelectorAll('.bkm-hint')) if (h.getBoundingClientRect().height > 1) out.push('hint: ' + h.textContent.slice(0, 30)); for (const r of m.querySelectorAll('[aria-describedby]')) for (const id of r.getAttribute('aria-describedby').split(' ')) { const d = document.getElementById(id); if (d?.matches('.sp-mkbd')) continue; const b = d?.getBoundingClientRect(); if (b && (b.width > 1 || b.height > 1)) out.push('drawn: ' + d.textContent.slice(0, 30)) } } return out })()`
     for (const trig of ['Add text — a heading, a list, a quote, a callout or a divider', 'Add an image, a video, audio or a card', 'Save as… — copy, new space, password', 'Language']) {
       await tap(TRIG(trig)); drawn.push(...(await js<string[]>(DRAWN)).map((x) => `${trig.split(' ')[0]} ${x}`)); await key('Escape', 0, 'Escape')
     }
@@ -589,7 +590,7 @@ async function browser(chrome: string, html: string): Promise<void> {
     const slashRows = await js<any>(`(() => { const p = [...document.querySelectorAll('.sp-pop')].find(x => x.getBoundingClientRect().height > 0); const rs = p ? [...p.querySelectorAll('.sp-result')] : []
       return { n: rs.length, tall: rs.filter(r => Math.round(r.getBoundingClientRect().height) > 32).map(r => r.dataset.insert),
         bare: rs.filter(r => !r.querySelector('.sp-mkbd') && !r.title).map(r => r.dataset.insert),
-        drawnDesc: rs.filter(r => { const d = document.getElementById(r.getAttribute('aria-describedby') || ''); const b = d?.getBoundingClientRect(); return !!b && (b.width > 1 || b.height > 1) }).map(r => r.dataset.insert),
+        drawnDesc: rs.filter(r => { const d = document.getElementById(r.getAttribute('aria-describedby') || ''); if (d?.matches('.sp-mkbd')) return false; const b = d?.getBoundingClientRect(); return !!b && (b.width > 1 || b.height > 1) }).map(r => r.dataset.insert),
         font: rs[0] ? getComputedStyle(rs[0]).fontSize + '/' + getComputedStyle(rs[0]).fontWeight : '' } })()`)
     await key('Escape', 0, 'Escape')
     ok(slashRows.n > 10 && !slashRows.tall.length && !slashRows.bare.length && !slashRows.drawnDesc.length && slashRows.font === `${SLIDES_INS.font}/400`,

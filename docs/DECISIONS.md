@@ -23613,3 +23613,14 @@ typing run is sent when it pauses, and that undo refuses a whole step over one v
   a mix. Footnotes are taken note by note, so a reference that comes back has its note.
 
 Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-edit-browser.mjs`.
+
+## 2026-12-25 — bento/spaces: every menu row is one line (reverses what was left of D2)
+
+D2 (2026-09-25) kept a visible second line where a row has a consequence, and was taken back for Save and for Share the day
+after. This takes it back for the rest: the page's ⋯ menu, a view's menus, the design picker and the `/` menu (#1137).
+
+- **The sentence is the tooltip and the accessible description**, as in Save and Share. Under a finger there is no hover, so
+  on a phone it is there for a screen reader only: what "Archive" or a page width does is no longer said on screen.
+- **A value is not a sentence.** The design a page wears, a sort direction, a field's type stay drawn, at the row's end.
+- **A row's name is its name.** A value, a Markdown trigger and the sentence are its description, each heard once
+  (`scripts/test-spaces-a11y-browser.mjs` reads them from Chromium's accessibility tree).

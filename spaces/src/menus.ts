@@ -83,8 +83,8 @@ export function row(m: Menu, r: Row): HTMLButtonElement {
     icon: r.icon, off: r.off, selected: r.selected, keepOpen: r.keepOpen,
   })
   r = { ...r, desc: r.desc ?? r.hint }
-  // D2's second line is the row's DESCRIPTION, not part of its name: the name
-  // is the accessible name, the hint is announced through aria-describedby
+  // The sentence is the row's DESCRIPTION, not part of its name: the name
+  // is the accessible name, the sentence is announced through aria-describedby
   // (slides' menuLabel, #573). Without this a screen reader read name and
   // sentence as one run-on label.
   if (r.desc) {
@@ -103,8 +103,12 @@ export function row(m: Menu, r: Row): HTMLButtonElement {
   if (r.value) {
     const v = document.createElement('span')
     v.className = 'sp-mkbd sp-mval'
+    v.id = `sp-mval-${++descSeq}`
     v.textContent = r.value
     b.append(v)
+    // heard after the name, not as part of it: "Design", then "Inherited"
+    b.setAttribute('aria-label', r.label)
+    b.setAttribute('aria-describedby', [v.id, b.getAttribute('aria-describedby')].filter(Boolean).join(' '))
   }
   if (r.kbd) {
     const k = document.createElement('kbd')
