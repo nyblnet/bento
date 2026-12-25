@@ -29,7 +29,7 @@ const APPS = {
   spaces: { invite: [['Share', 'Not sharing yet'], ['Invite to edit…']], start: [['Share', 'Not sharing yet'], ['Go live']], stop: [['Live', 'Connecting', 'Share'], ['Stop sharing']] },
   type: { invite: [['Share', 'Not sharing yet'], ['Invite to edit…']], start: [['Share', 'Not sharing yet'], ['Go live']], stop: [['Live', 'Connecting', 'Share'], ['Stop sharing']] },
   draw: { start: [['Share'], ['Start sharing'], ['Done']], stop: [['Share', 'Live', 'Connecting'], ['Stop sharing'], ['Done']] },
-  talk: { start: [['Start live session', 'Go live']], stop: [['Live', 'Connecting', 'Offline', '…'], ['Stop sharing']] },
+  talk: { start: [['Share'], ['Start live session']], stop: [['Share'], ['Stop sharing']] },
 }
 const collabOf = (file) => JSON.parse(readFileSync(file, 'utf8').match(/id="bento-doc"[^>]*>([\s\S]*?)<\/script>/)[1]).collab
 let n = 0

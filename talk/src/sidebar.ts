@@ -229,7 +229,8 @@ export class Sidebar {
       else m.item(t('Archive channel'), () => this.setArchived(ch.id, true)).title = t('Out of the list and read-only, for everyone. Nothing is deleted.')
     }
     m.separator()
-    m.item(t('Browse channels…'), () => this.openBrowser())
+    // (the dialog gives the focus back to what had it: the row is gone by then)
+    m.item(t('Browse channels…'), () => { m.trigger.focus(); this.openBrowser() })
   }
 
   private toggleStar(): void {

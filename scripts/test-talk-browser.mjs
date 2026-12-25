@@ -546,7 +546,7 @@ try {
       return { rows, names: rows.map((r) => r.text), hints }
     }
     const file = await menuOf('#tkMark'), save = await menuOf('#tkSaveMore'), share = await menuOf('#tkLive')
-    ok(JSON.stringify(file.names) === JSON.stringify(['Export as Markdown…', 'Copy talk JSON', 'Replace from JSON…', 'About bento/talk']),
+    ok(JSON.stringify(file.names) === JSON.stringify(['Export as Markdown…', 'Import history…', 'Copy talk JSON', 'Replace from JSON…', 'About bento/talk']),
       `the wordmark opens the File menu: what acts on the talk (${file.names.join(' | ')})`)
     ok(JSON.stringify(save.names) === JSON.stringify(['Save a copy…', 'Start a fresh talk from this one…', 'Set a password…']),
       `Save's caret holds only the ways to save it (${save.names.join(' | ')})`)
@@ -869,7 +869,7 @@ try {
     'Save a view-only copy…': '#tkLive', 'Save a reading copy…': '#tkLive',
     'Save a copy…': '#tkSaveMore', 'Start a fresh talk from this one…': '#tkSaveMore',
     'Set a password…': '#tkSaveMore', 'Change password…': '#tkSaveMore', 'Remove password': '#tkSaveMore',
-    'Export as Markdown…': '#tkMark', 'Copy talk JSON': '#tkMark', 'Replace from JSON…': '#tkMark', 'About bento/talk': '#tkMark',
+    'Export as Markdown…': '#tkMark', 'Import history…': '#tkMark', 'Copy talk JSON': '#tkMark', 'Replace from JSON…': '#tkMark', 'About bento/talk': '#tkMark',
     'Keyboard shortcuts': '#tkHelp', 'Ask or report a problem': '#tkHelp',
   }
   const menuItem = async (pg, label) => {
@@ -1324,7 +1324,8 @@ try {
     // it is a date (digits): "Today", "Yesterday" and "New" are chrome.
     const plain = () => lp.evaluate(() => {
       // kbd: a key's cap, as printed on the keyboard (Enter, Esc, ⌘K), not a phrase
-      const SKIP = 'script, style, kbd, .tk-word, .tk-name, .tk-ch-name, .tk-chan-name, .tk-topic:not(.empty), .tk-re, .tk-replying-text, time, .tk-time, .tk-avatar, .tk-hash, .tk-chip, .tk-picker, #tkLang, #bento-doc'
+      // .tk-sr: an author's name, said where none is drawn
+      const SKIP = 'script, style, kbd, .tk-word, .tk-name, .tk-sr, .tk-ch-name, .tk-chan-name, .tk-topic:not(.empty), .tk-re, .tk-replying-text, time, .tk-time, .tk-avatar, .tk-hash, .tk-chip, .tk-picker, #tkLang, #bento-doc'
       const bad = []
       let seen = 0
       const check = (s, what = '') => { if (!/\p{L}/u.test(s)) return; if (s.includes('⟦')) seen++; else bad.push(what + s) }
@@ -2191,7 +2192,7 @@ try {
       return c
     }
     const ac = await mk('ana', 'Ana Example'), a = await openIn(ac, '/fresh.html')
-    await a.click('#tkLive')
+    await menuItem(a, 'Start live session')
     await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
     pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
     const bc = await mk('ben', 'Ben Example'), b = await openIn(bc, '/invite18.html')
@@ -2559,7 +2560,7 @@ try {
     await a.evaluate(() => window.bento.open('c-general'))
     await a.keyboard.press('Alt+Shift+ArrowDown')
     ok(await chan(a) === 'c-general', 'with nothing unread elsewhere, Alt+Shift+↓ stays put')
-    await a.click('#tkLive')
+    await menuItem(a, 'Start live session')
     await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
     pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
     const bc = await peer18(), b = await openIn(bc, '/invite18.html')
@@ -2675,7 +2676,7 @@ try {
     const title18 = await a.evaluate(() => window.bento.doc.title)
     const plainTitle = `${title18} — bento/talk`
     const asks = await a.evaluate(() => window.bento.post('can someone check this?'))
-    await a.click('#tkLive')
+    await menuItem(a, 'Start live session')
     await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
     pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
     const bc = await peer18(), b = await openIn(bc, '/invite18.html')
@@ -2697,15 +2698,15 @@ try {
     await a.waitForTimeout(200)
     ok(await titleOf() === plainTitle, `with everything read the tab title is the talk's own (${await titleOf()})`)
 
-    // the switch: in About, off until clicked; the browser is asked only then
-    await a.click('#tkMark')
+    // the switch: in Preferences, off until clicked; the browser is asked only then
+    await a.click('#tkPrefs')
     const before18 = await a.evaluate(() => ({ checked: document.querySelector('#tkNotify')?.checked, asked: window.__asked }))
     await a.locator('#tkNotify').click({ timeout: 3000 }).catch(() => {})
     await a.waitForFunction(() => document.querySelector('#tkNotify')?.checked && window.__asked === 1, null, { timeout: 3000 }).catch(() => {})
     const after18 = await a.evaluate(() => ({ checked: document.querySelector('#tkNotify')?.checked, asked: window.__asked }))
     await a.locator('.bkd-actions .tk-primary').click()
     ok(before18.checked === false && before18.asked === 0 && after18.checked && after18.asked === 1,
-      `notifications are off until the reader turns them on in About, and permission is asked by that click alone (${JSON.stringify([before18, after18])})`)
+      `notifications are off until the reader turns them on in Preferences, and permission is asked by that click alone (${JSON.stringify([before18, after18])})`)
 
     // Ana's tab goes to the background
     await a.evaluate(() => window.__hide(true))
@@ -2802,8 +2803,7 @@ try {
     await b.evaluate((id) => window.bento.post('unread again', id), side18)
     await a.waitForFunction(() => document.title.startsWith('* '), null, { timeout: 8000 }).catch(() => {})
     const unsealed = await titleOf()
-    await a.click('#tkMark')
-    await a.locator('.bkd-card button', { hasText: 'Set a password…' }).click()
+    await menuItem(a, 'Set a password…')
     for (const i of [0, 1]) await a.locator('.bkd-card input[type=password]').nth(i).fill('correct horse battery')
     await a.locator('.bkd-actions .tk-primary').click()
     await a.waitForFunction(() => window.bento.sealed === true)
@@ -2853,7 +2853,7 @@ try {
     const standup = await a.evaluate(() => window.bento.addChannel('standup'))
     await a.evaluate(() => window.bento.open('c-general'))
     const root = await a.evaluate(() => window.bento.post('the plan for monday'))
-    await a.click('#tkLive')
+    await menuItem(a, 'Start live session')
     await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
     pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
     const bc = await peer18(), b = await openIn(bc, '/invite18.html')
@@ -3324,7 +3324,7 @@ try {
       return c
     }
     const ac = await mk('ana', 'Ana Example'), a = await openIn(ac, '/fresh.html')
-    await a.click('#tkLive')
+    await menuItem(a, 'Start live session')
     await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
     pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
     const bc = await mk('ben', HOSTILE), b = await openIn(bc, '/invite18.html')
@@ -3496,7 +3496,7 @@ try {
       'a poll whose question and options are markup shows them as text: no element made, nothing run')
 
     // live: Ben joins through an invite
-    await a.click('#tkLive')
+    await menuItem(a, 'Start live session')
     await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
     pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
     const bc = await peer18(), b = await openIn(bc, '/invite18.html')
@@ -3622,7 +3622,7 @@ try {
     ok(!badge.hidden && badge.title === 'Messages disappear after 1 day' && badge.text === '1 day', `the channel header shows the timer badge (${JSON.stringify(badge)})`)
     const sys = await x.$$eval('#tkList .tk-sys', (ns) => ns.map((n) => n.textContent))
     ok(sys.length === 1 && sys[0] === 'Ana turned on disappearing messages: 1 day', `and a line in the channel says who turned it on (${JSON.stringify(sys)})`)
-    ok(await x.$eval('#tkSave', (n) => n.textContent.includes('•')), 'the talk is marked unsaved: the file on disk still holds it until the next save')
+    ok(await x.$eval('#tkSave', (n) => n.dataset.dirty === '1'), 'the talk is marked unsaved: the file on disk still holds it until the next save')
 
     // B. every way out of the tab runs the rule first: a message put straight into the document (no event) never leaves in one
     const plant = (pg, w) => pg.evaluate((w) => { window.bento.doc.channels[0].messages.push({ id: 'm-' + w, by: 'u-ana', name: 'Ana', at: Date.now() - 2 * 24 * 3600_000, text: w }) }, w)
@@ -3877,8 +3877,7 @@ try {
     const pick = async (name, buffer) => {
       try {
         const [fc] = await Promise.all([x.waitForEvent('filechooser', { timeout: 5000 }), (async () => {
-          await x.click('#tkRight .bkm-trigger')
-          await x.locator('.bkm-item', { hasText: 'Import history…' }).click({ timeout: 5000 })
+          await menuItem(x, 'Import history…')
         })()])
         await fc.setFiles({ name, mimeType: 'application/zip', buffer })
         return true
@@ -3959,7 +3958,7 @@ try {
     const reading = { ...(await x.evaluate(() => window.bento.read())), readonly: true }
     pages.set('/reading18.html', withDoc(shell, reading))
     const r = await openIn(ic, '/reading18.html')
-    await r.click('#tkRight .bkm-trigger')
+    await r.click('#tkMark')
     const off = await r.locator('.bkm-item', { hasText: 'Import history…' }).getAttribute('aria-disabled', { timeout: 5000 }).catch(() => null)
     await r.keyboard.press('Escape')
     const api = await r.evaluate(async (b64) => typeof window.bento.importHistory === 'function'
@@ -3998,8 +3997,7 @@ try {
     let sum19 = '', bar19 = ''
     try {
       const [fc] = await Promise.all([z.waitForEvent('filechooser', { timeout: 5000 }), (async () => {
-        await z.click('#tkRight .bkm-trigger')
-        await z.locator('.bkm-item', { hasText: 'Import history…' }).click({ timeout: 5000 })
+        await menuItem(z, 'Import history…')
       })()])
       await fc.setFiles({ name: 'solo.json', mimeType: 'application/json', buffer: Buffer.from(one) })
       await z.waitForSelector('.tk-import-sum', { timeout: 5000 })
@@ -4009,8 +4007,7 @@ try {
     let left19 = ''
     try {
       const [fc] = await Promise.all([z.waitForEvent('filechooser', { timeout: 5000 }), (async () => {
-        await z.click('#tkRight .bkm-trigger')
-        await z.locator('.bkm-item', { hasText: 'Import history…' }).click({ timeout: 5000 })
+        await menuItem(z, 'Import history…')
       })()])
       await fc.setFiles({ name: 'result.json', mimeType: 'application/json', buffer: Buffer.from(tg) })
       await z.waitForSelector('.tk-import-sum', { timeout: 5000 })
@@ -4021,8 +4018,7 @@ try {
       `and the summary says it is left out (${JSON.stringify(left19.slice(0, 200))})`)
     try {
       const [fc] = await Promise.all([z.waitForEvent('filechooser', { timeout: 5000 }), (async () => {
-        await z.click('#tkRight .bkm-trigger')
-        await z.locator('.bkm-item', { hasText: 'Import history…' }).click({ timeout: 5000 })
+        await menuItem(z, 'Import history…')
       })()])
       await fc.setFiles({ name: 'solo.json', mimeType: 'application/json', buffer: Buffer.from(one) })
       await z.waitForSelector('.tk-import-sum', { timeout: 5000 })
@@ -4089,12 +4085,12 @@ try {
       'by default it shows no message and no author: the talk never opted in')
 
     // opting in: About, a real click on the checkbox
-    await w.click('#tkMark')
+    await menuItem(w, 'About bento/talk')
     const box = w.locator('#tkPreviewText')
     ok(await box.isVisible() && !(await box.isChecked()) && !(await box.isDisabled()), 'About shows "Show messages in the file preview", off')
     await box.click()
     await w.locator('.bkd-actions .tk-primary').click()
-    ok(await w.evaluate(() => window.bento.doc.previewText === true) && await w.$eval('#tkSave', (n) => n.textContent.includes('•')),
+    ok(await w.evaluate(() => window.bento.doc.previewText === true) && await w.$eval('#tkSave', (n) => n.dataset.dirty === '1'),
       'checking it writes previewText: true into the talk and marks it unsaved')
     const on = await saveOf(w)
     const b = await probe(w, on)
@@ -4150,13 +4146,12 @@ try {
     ok(count(reading) === 3 && rc?.msgs.at(-1)?.text === mine.text, 'a reading copy carries the same preview, the choice with it')
     pages.set('/pv-reading.html', reading)
     const ro = await openIn(c, '/pv-reading.html')
-    await ro.click('#tkMark')
+    await menuItem(ro, 'About bento/talk')
     ok(await ro.locator('#tkPreviewText').isChecked() && await ro.locator('#tkPreviewText').isDisabled(), 'its reader sees the choice, and cannot change it')
     await ro.close()
 
     // a password set AFTER a preview was written: the next save drops it
-    await r.click('#tkMark')
-    await r.locator('.bkd-card button', { hasText: 'Set a password…' }).click()
+    await menuItem(r, 'Set a password…')
     for (const i of [0, 1]) await r.locator('.bkd-card input[type=password]').nth(i).fill('pear tree orchard')
     await r.locator('.bkd-actions .tk-primary').click()
     await r.waitForFunction(() => window.bento.sealed === true)
@@ -4165,13 +4160,13 @@ try {
       'a password set after a preview was written: the sealed save has no preview, no title, no channel and no message in it')
     const sealedCopy = await downloadOf(r, () => menuItem(r, 'Save a reading copy…'))
     ok(count(sealedCopy) === 0 && !/TANGERINE/.test(sealedCopy), 'nor does a copy taken while sealed')
-    await r.click('#tkMark')
+    await menuItem(r, 'About bento/talk')
     ok(await r.locator('#tkPreviewText').isDisabled() && await r.locator('.tk-preview-pref .tk-dim').textContent() === 'A password-protected talk has no file preview.',
       'and About says a password-protected talk has no file preview')
     await r.locator('.bkd-actions .tk-primary').click()
 
     // opting out again
-    await w.click('#tkMark')
+    await menuItem(w, 'About bento/talk')
     await w.locator('#tkPreviewText').click()
     await w.locator('.bkd-actions .tk-primary').click()
     const out = await saveOf(w)
@@ -4213,7 +4208,7 @@ try {
     const none = () => a.$eval('#tkPeople .tk-person-none', (n) => n.textContent).catch(() => '')
     ok(/^Only you\. Start a live session/.test(await none()) && (await a.$$('#tkPeople .tk-person-peer')).length === 0,
       `alone and not live, the panel says only you, and how to change that (${JSON.stringify(await none())})`)
-    await a.click('#tkLive')
+    await menuItem(a, 'Start live session')
     await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
     await a.waitForFunction(() => /so far/.test(document.querySelector('#tkPeople .tk-person-none')?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {})
     ok(/^Only you so far/.test(await none()), `live and alone: "only you so far" (${JSON.stringify(await none())})`)
@@ -4501,7 +4496,7 @@ try {
     await named(a, 'Ana Example')
     // the open talk: live (so it has a room and keys of its own), a second
     // channel, a message of Ana's and one from a person whose name is markup
-    await a.click('#tkLive')
+    await menuItem(a, 'Start live session')
     await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 }).catch(() => {})
     await a.evaluate((name) => {
       const d = window.bento.read()
@@ -4926,7 +4921,7 @@ try {
       a.on('pageerror', (e) => aerr.push(e.message))
       await named(a, 'Ana Example')
       noMic = !(await a.locator('#tkComposer .tk-mic').count())
-      await a.click('#tkLive')
+      await menuItem(a, 'Start live session')
       await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
       pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
       const bc = await peer('ben'), b = await openIn(bc, '/invite18.html')
@@ -5049,8 +5044,7 @@ try {
       await sc.routeWebSocket(/.*/, (ws) => { sockets++; ws.close() })
       await sc.addInitScript(() => { delete window.showSaveFilePicker; localStorage.setItem('bento-author', 'Ana Example') })
       const s = await openIn(sc, '/fresh.html')
-      await s.click('#tkMark')
-      await s.locator('.bkd-card button', { hasText: 'Set a password…' }).click()
+      await menuItem(s, 'Set a password…')
       for (const i of [0, 1]) await s.locator('.bkd-card input[type=password]').nth(i).fill('correct horse battery')
       await s.locator('.bkd-actions .tk-primary').click()
       await s.waitForFunction(() => window.bento.sealed === true)
@@ -5195,7 +5189,7 @@ try {
 
     const ac = await peer18(), a = await openIn(ac, '/fresh.html')
     await named(a, 'Ana Example')
-    await a.click('#tkLive')
+    await menuItem(a, 'Start live session')
     await a.waitForFunction(() => window.bento.live() === 'open', null, { timeout: 8000 })
     pages.set('/invite18.html', await downloadOf(a, () => menuItem(a, 'Save an invite copy…')))
     const bc = await peer18(), b = await openIn(bc, '/invite18.html')

@@ -914,7 +914,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     get channel() { return store.channelId },
     peers,
     live: liveState,
-    // setLocale here repaints, as the picker in About does
+    // setLocale here repaints, as the picker in Preferences does
     i18n: { ...i18nApi, setLocale: (code: string) => { setLocale(code); view.relabel() } },
     canWriteInPlace,
   })

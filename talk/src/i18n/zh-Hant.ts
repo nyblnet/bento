@@ -302,7 +302,7 @@ export const zhHant: Catalog = {
   "This is a private talk with {name}. It is its own file with its own key: only people holding this file or its invite copy can read it, and the members of any other talk can’t join it.": "這是與 {name} 的私密對話。它是一個擁有獨立金鑰的獨立檔案：只有持有此檔案或其邀請副本的人才能閱讀，其他對話的成員無法加入。",
   "This is a private talk. It is its own file with its own key: only people holding this file or its invite copy can read it, and the members of any other talk can’t join it.": "這是一個私密對話。它是一個擁有獨立金鑰的獨立檔案：只有持有此檔案或其邀請副本的人才能閱讀，其他對話的成員無法加入。",
   "Title": "標題",
-  "To bring someone in, send them the invite copy. To add a password, choose About → Set a password… here.": "要邀請別人，請把邀請副本傳給對方。要加上密碼，請在這裡選擇「關於」→「設定密碼…」。",
+  "To bring someone in, send them the invite copy. To add a password, choose Save ▾ → Set a password… here.": "要邀請別人，請把邀請副本傳給對方。要加上密碼，請在這裡選擇「儲存 ▾」→「設定密碼…」。",
   "With": "對方",
   "“{title}” has its own key. Only people holding its file or its invite copy can read it; the members of this talk can’t join it.": "「{title}」擁有獨立的金鑰。只有持有其檔案或邀請副本的人才能閱讀；此對話的成員無法加入。",
   "Bold": "粗體",

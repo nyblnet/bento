@@ -222,7 +222,7 @@ export function wirePrivate(root: HTMLElement, host: PrivateHost): { open(name?:
           who
             ? t('This is a private talk with {name}. It is its own file with its own key: only people holding this file or its invite copy can read it, and the members of any other talk can’t join it.', { name: asText(who) })
             : t('This is a private talk. It is its own file with its own key: only people holding this file or its invite copy can read it, and the members of any other talk can’t join it.'),
-          t('To bring someone in, send them the invite copy. To add a password, choose About → Set a password… here.'),
+          t('To bring someone in, send them the invite copy. To add a password, choose Save ▾ → Set a password… here.'),
         ],
         author: me(),
         first: first.value,

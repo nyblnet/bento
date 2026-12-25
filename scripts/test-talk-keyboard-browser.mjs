@@ -1,0 +1,149 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// bento/talk: the bar and the messages from the keyboard, in the built file.
+//
+//   cd talk && npm run build:single
+//   PLAYWRIGHT_MODULE=… node scripts/test-talk-keyboard-browser.mjs
+//
+// Real keys only, and the question is always where the focus is afterwards.
+//  1. a dialog opened from a menu of the bar gives the focus back to the menu's
+//     button; Ctrl+, and ? open nothing over a dialog that is up; the shortcut
+//     sheet lists every key of the command list.
+//  2. Share is there on every copy, also a view-only one that is not live.
+//  3. a message pinned or reacted to by keyboard keeps the focus, and the list's
+//     one tab stop stays at the message the reader was at when messages arrive,
+//     when it is drawn again, and next to it when it is deleted.
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+let checks = 0, failures = 0
+const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
+const J = JSON.stringify
+const shell = readFileSync(process.env.TALK_SHELL || fileURLToPath(new URL('../talk/dist-single/Bento_Talk.bento.html', import.meta.url)), 'utf8')
+const OPEN = '<script type="application/bento+json" id="bento-doc">', CLOSE = '</scr' + 'ipt>'
+const docOf = (html) => { const at = html.indexOf(OPEN) + OPEN.length; return JSON.parse(html.slice(at, html.indexOf(CLOSE, at))) }
+const withDoc = (doc) => { const at = shell.indexOf(OPEN) + OPEN.length; return shell.slice(0, at) + JSON.stringify(doc).replace(/</g, '\\u003c') + shell.slice(shell.indexOf(CLOSE, at)) }
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const errors = [], outside = []
+const files = new Map([['/new', shell]])
+try {
+  const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+  await ctx.route(/^https?:/, (r) => {
+    const u = new URL(r.request().url())
+    if (u.hostname === 'localhost' && files.has(u.pathname)) return r.fulfill({ contentType: 'text/html; charset=utf-8', body: files.get(u.pathname) })
+    outside.push(u.href)
+    return r.abort()
+  })
+  await ctx.routeWebSocket(/.*/, (ws) => { outside.push(ws.url()); ws.close() })
+  await ctx.addInitScript(() => { localStorage.setItem('bento-author', 'Ben'); localStorage.setItem('bento-talk-author-id', 'u-ben') })
+  const open = async (path) => {
+    const p = await ctx.newPage()
+    p.setDefaultTimeout(4000)
+    p.on('pageerror', (e) => errors.push(e.message))
+    await p.goto('http://localhost' + path)
+    await p.waitForFunction(() => window.bento?.doc)
+    return p
+  }
+  /** a part that cannot go on fails, and the next still runs */
+  const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: ${String(e.message).split('\n')[0]}`) } }
+  const on = (p) => p.evaluate(() => { const a = document.activeElement; return a.dataset?.ctl ? `${a.closest('.tk-msg').dataset.id} ${a.dataset.ctl}` : a.classList.contains('tk-msg') ? a.dataset.id : a.id || a.tagName })
+  const dialogs = (p) => p.$$eval('.bkd-card', (ns) => ns.map((n) => n.querySelector('.bkd-title')?.textContent ?? ''))
+
+  // ---- 1. the bar -------------------------------------------------------------------------
+  await part('the bar', async () => {
+    const p = await open('/new')
+    /** open a menu by its button, walk to a row and press it, all by keys */
+    const choose = async (trigger, label) => {
+      await p.focus(trigger)
+      await p.keyboard.press('Enter')
+      for (let i = 0; i < 12; i++) {
+        await p.keyboard.press('ArrowDown')
+        if (await p.evaluate((l) => document.activeElement.textContent.trim() === l, label)) break
+      }
+      await p.keyboard.press('Enter')
+      await p.waitForSelector('.bkd-card')
+    }
+    const back = []
+    for (const [trigger, label] of [['#tkMark', 'Export as Markdown…'], ['#tkMark', 'Replace from JSON…'], ['#tkMark', 'About bento/talk'], ['#tkSaveMore', 'Set a password…'], ['#tkHelp', 'Keyboard shortcuts'], ['#tkChMenu', 'Browse channels…']]) {
+      await choose(trigger, label)
+      await p.keyboard.press('Escape')
+      const at = await on(p)
+      if ('#' + at !== trigger) back.push(`${label}: ${at}`)
+    }
+    ok(!back.length, `Esc in a dialog opened from a menu puts the focus back on the menu's button (${J(back)})`)
+
+    await choose('#tkMark', 'About bento/talk')
+    await p.keyboard.press('Control+,')
+    await p.keyboard.press('?')
+    const over = await dialogs(p)
+    await p.keyboard.press('Escape')
+    await p.focus('#tkMark')
+    await p.keyboard.press('Control+,')
+    const alone = await dialogs(p)
+    await p.keyboard.press('Control+,')
+    const twice = await dialogs(p)
+    await p.keyboard.press('Escape')
+    ok(J([over, alone, twice]) === J([['About'], ['Preferences'], ['Preferences']]), `Ctrl+, and ? open nothing over a dialog, and Ctrl+, alone opens Preferences once (${J([over, alone, twice])})`)
+
+    await p.focus('#tkMark'); await p.keyboard.press('?')
+    const keys = await p.$$eval('.tk-keylist kbd', (ns) => ns.map((n) => n.textContent))
+    const want = ['Ctrl+K', 'Ctrl+Shift+F', 'Ctrl+S', 'Ctrl+,', 'Alt+↓', 'Alt+Shift+↑', 'Ctrl+B', '↑ ↓', '?'].filter((k) => !keys.includes(k))
+    const fits = await p.evaluate(() => { const c = document.querySelector('.bkd-card').getBoundingClientRect(), l = document.querySelector('.tk-keylist').getBoundingClientRect(), d = document.querySelector('.bkd-actions').getBoundingClientRect(); return c.bottom <= innerHeight && l.bottom <= d.top + 1 })
+    await p.keyboard.press('Escape')
+    ok(!want.length && fits, `? lists the talk's keys, whole on the screen (missing ${J(want)}; ${fits})`)
+    const doc = docOf(await p.evaluate(() => window.bento.serialize()))
+    files.set('/view-only', withDoc({ ...doc, readonly: true, collab: { ...doc.collab, on: false, role: 'reader', ownerPriv: undefined } }))
+    files.set('/reading', withDoc({ ...doc, readonly: true, collab: undefined }))
+    await p.close()
+  })
+
+  // ---- 2. Share on a copy that cannot write -----------------------------------------------------
+  for (const [name, path] of [['a view-only copy that is not live', '/view-only'], ['a reading copy', '/reading']]) await part(name, async () => {
+    const p = await open(path)
+    await p.focus('#tkLive'); await p.keyboard.press('Enter')
+    const rows = await p.$$eval('.bkm-open .bkm-item', (ns) => ns.filter((n) => n.getBoundingClientRect().height).map((n) => [n.textContent.trim(), n.getAttribute('aria-disabled') === 'true']))
+    ok(J(rows) === J([['Save an invite copy…', true], ['Save a view-only copy…', true], ['Save a reading copy…', false]]), `${name} has Share, with what it can do (${J(rows)})`)
+    await p.close()
+  })
+
+  // ---- 3. the messages -----------------------------------------------------------------------------
+  await part('the messages', async () => {
+    const p = await open('/new')
+    const [m, last] = await p.evaluate(() => { const ids = [1, 2, 3, 4, 5, 6].map((i) => window.bento.post('message ' + i)); return [ids[2], ids[5]] })
+    await p.focus('#tkSearch')
+    for (let i = 0; i < 4 && await on(p) !== last; i++) await p.keyboard.press('Tab')
+    const first = await on(p)
+    for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowUp')
+    ok(first === last && await on(p) === m, `Tab reaches the newest message and ↑ the ones before (${J([first === last, await on(p) === m])})`)
+    /** Tab on, inside the message, to one of its controls */
+    const to = async (ctl) => { for (let i = 0; i < 12 && await on(p) !== `${m} ${ctl}`; i++) await p.keyboard.press('Tab'); return on(p) }
+    const pin = await to('pin'); await p.keyboard.press('Enter')
+    const pinned = [await p.evaluate((m) => !!window.bento.doc.pins?.[m], m), await on(p)]
+    ok(pin === `${m} pin` && J(pinned) === J([true, `${m} pin`]), `pinned by keyboard, the focus stays on Pin (${J(pinned)})`)
+    await p.evaluate((m) => document.querySelector(`[data-id="${m}"]`).focus(), m)
+    await to('react'); await p.keyboard.press('Enter'); await to('pick:👍'); await p.keyboard.press('Enter')
+    const reacted = [await p.evaluate((m) => Object.keys(window.bento.doc.reacts ?? {}).some((k) => k.startsWith(m)), m), await on(p)]
+    ok(J(reacted) === J([true, `${m} react:👍`]), `a reaction given by keyboard, the focus is on it (${J(reacted)})`)
+
+    const stop = () => p.$$eval('#tkList > .tk-msg', (ns) => ns.filter((n) => n.tabIndex === 0).map((n) => n.dataset.id))
+    await p.focus('#tkInput')
+    const from = await stop()
+    await p.evaluate((m) => { window.bento.post('one more'); window.bento.edit(m, 'edited'); window.bento.react(m, '🎉'); window.bento.post('and another') }, m)
+    const after = await stop()
+    ok(J([from, after]) === J([[m], [m]]), `messages arriving, and the message being drawn again, leave the tab stop where the reader was (${J([from[0] === m, after[0] === m])})`)
+    const next = await p.evaluate((m) => { const n = document.querySelector(`#tkList [data-id="${m}"]`).nextElementSibling.dataset.id; window.bento.remove(m); return n }, m)
+    ok(J(await stop()) === J([next]), 'deleted, the message after it has the stop')
+    await p.focus(`#tkList [data-id="${next}"]`); await p.keyboard.press('Escape')
+    ok(await on(p) === 'tkInput', 'Esc on a message goes back to the composer')
+    await p.close()
+  })
+  ok(errors.length === 0 && outside.length === 0, `no page error, and nothing left this machine (${J([errors, outside])})`)
+} finally {
+  await browser.close()
+}
+console.log(`\n${checks - failures}/${checks} checks passed`)
+process.exit(failures ? 1 : 0)

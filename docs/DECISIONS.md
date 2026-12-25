@@ -23613,3 +23613,18 @@ typing run is sent when it pauses, and that undo refuses a whole step over one v
   a mix. Footnotes are taken note by note, so a reference that comes back has its note.
 
 Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-edit-browser.mjs`.
+
+## 2026-12-25 — bento/talk: the bar as slides has it, and the messages from the keyboard (#1138 and #1151 together)
+
+- **Where a command lives** follows slides (2026-10-30): the wordmark is the File menu (export, import, JSON, About), Save ▾ holds
+  the ways to save and the password, Share holds going live and the copies for others, and the corner is the app's (shortcuts,
+  help, Preferences: appearance, language, notifications). About keeps *Show messages in the file preview*: that is the file's own
+  setting, and Preferences are the reader's.
+- **Share is on every copy**, also one that cannot write: a reading copy can be saved from it.
+- **A menu row that opens something puts the focus on the menu's button first.** The kernel's dialog gives the focus back to what
+  had it, and the row is gone from the screen by then. For any app that opens a dialog from a menu.
+- **A shortcut that opens a dialog goes in `commands.ts`,** whose dispatcher does nothing while a dialog is up. The shortcut sheet
+  reads its keys from there.
+- **The list's one tab stop is kept by the message's id** (`rove`, `src/focuskeep.ts`), since a row is a new node after every change.
+
+Guarded by `scripts/test-talk-keyboard-browser.mjs` and `scripts/test-talk-browser.mjs`.

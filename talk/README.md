@@ -70,6 +70,9 @@ a password (below), light and dark themes, a phone layout, translations
   n-th link), on the row itself, on the
   neighbouring message when it was deleted, else on the composer. The thread
   pane does the same (`src/focuskeep.ts`).
+  One message of a list takes Tab: the one the reader was last at, kept by its
+  id, or the newest. ↑ ↓ Home End walk the messages, Tab goes on into the
+  controls of the one in focus, and Esc goes back to the composer.
 
 - **Files.** The paperclip, a paste or a drop onto a composer attaches files
   to the next message: up to 4 a message, 7 MB a file, 16 MB of files a talk.
@@ -239,7 +242,7 @@ a password (below), light and dark themes, a phone layout, translations
   - It is **born live** (`collab.on: true`): it exists to be shared, so it and
     its invite copy join their own room when opened. A name is still a claim.
   - It is saved **without a password**, also when the open talk has one (that
-    password is the open talk's). Set one from the private talk's own About.
+    password is the open talk's). Set one from the private talk's own *Save ▾*.
 - **Writing.** Enter sends and Shift+Enter breaks the line. A toolbar over
   each composer writes talk's own markdown around the selection: bold, italic,
   strikethrough, code, a code block, a quote, a list (⌘B, ⌘I, ⌘⇧X, ⌘E, ⌘⇧E,
@@ -287,7 +290,7 @@ a password (below), light and dark themes, a phone layout, translations
   - The tab title follows Slack: `(N)` when N unread messages mention you,
     `*` when anything else is unread in a channel you did not mute. An
     installed app's badge shows the same (a number, or a mark).
-  - *About → Notify me of mentions and replies…* (off until you turn it on;
+  - *Preferences → Notify me of mentions and replies…* (off until you turn it on;
     the browser asks for permission on that click) shows a desktop
     notification while the tab is in the background for a message that
     mentions you or replies to yours. It is the sender's name and the text
@@ -384,7 +387,7 @@ a password (below), light and dark themes, a phone layout, translations
 
 ### Import history
 
-*⋯ → Import history…* brings a conversation's history in from another
+*bento/talk (the File menu) → Import history…* brings a conversation's history in from another
 messenger, so it is kept in a file you own, with no 90-day limit and no device
 it is tied to. It reads a **Slack export** (the workspace ZIP), a
 **DiscordChatExporter** JSON, a **WhatsApp** chat export (`.txt`, or the `.zip`

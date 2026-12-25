@@ -302,7 +302,7 @@ export const es: Catalog = {
   "This is a private talk with {name}. It is its own file with its own key: only people holding this file or its invite copy can read it, and the members of any other talk can’t join it.": "Esta es una conversación privada con {name}. Es un archivo propio con su propia clave: solo quien tenga este archivo o su copia de invitación puede leerla, y los miembros de cualquier otra conversación no pueden unirse.",
   "This is a private talk. It is its own file with its own key: only people holding this file or its invite copy can read it, and the members of any other talk can’t join it.": "Esta es una conversación privada. Es un archivo propio con su propia clave: solo quien tenga este archivo o su copia de invitación puede leerla, y los miembros de cualquier otra conversación no pueden unirse.",
   "Title": "Título",
-  "To bring someone in, send them the invite copy. To add a password, choose About → Set a password… here.": "Para invitar a alguien, envíale la copia de invitación. Para añadir una contraseña, elige aquí Acerca de → Establecer una contraseña….",
+  "To bring someone in, send them the invite copy. To add a password, choose Save ▾ → Set a password… here.": "Para invitar a alguien, envíale la copia de invitación. Para añadir una contraseña, elige aquí Guardar ▾ → Establecer una contraseña….",
   "With": "Con",
   "“{title}” has its own key. Only people holding its file or its invite copy can read it; the members of this talk can’t join it.": "«{title}» tiene su propia clave. Solo quien tenga su archivo o su copia de invitación puede leerla; los miembros de esta conversación no pueden unirse.",
   "Bold": "Negrita",

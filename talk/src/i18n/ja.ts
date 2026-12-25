@@ -302,7 +302,7 @@ export const ja: Catalog = {
   "This is a private talk with {name}. It is its own file with its own key: only people holding this file or its invite copy can read it, and the members of any other talk can’t join it.": "これは {name} さんとのプライベートトークです。独自の鍵を持つ独立したファイルです。読めるのはこのファイルか招待用コピーを持っている人だけで、ほかのトークのメンバーは参加できません。",
   "This is a private talk. It is its own file with its own key: only people holding this file or its invite copy can read it, and the members of any other talk can’t join it.": "これはプライベートトークです。独自の鍵を持つ独立したファイルです。読めるのはこのファイルか招待用コピーを持っている人だけで、ほかのトークのメンバーは参加できません。",
   "Title": "タイトル",
-  "To bring someone in, send them the invite copy. To add a password, choose About → Set a password… here.": "誰かを招くには、招待用コピーを送ってください。パスワードを付けるには、ここで「情報」→「パスワードを設定…」を選びます。",
+  "To bring someone in, send them the invite copy. To add a password, choose Save ▾ → Set a password… here.": "誰かを招くには、招待用コピーを送ってください。パスワードを付けるには、ここで「保存 ▾」→「パスワードを設定…」を選びます。",
   "With": "相手",
   "“{title}” has its own key. Only people holding its file or its invite copy can read it; the members of this talk can’t join it.": "「{title}」は独自の鍵を持っています。読めるのはそのファイルか招待用コピーを持っている人だけで、このトークのメンバーは参加できません。",
   "Bold": "太字",

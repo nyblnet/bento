@@ -305,7 +305,7 @@ export const pt: Catalog = {
   "This is a private talk with {name}. It is its own file with its own key: only people holding this file or its invite copy can read it, and the members of any other talk can’t join it.": "Esta é uma conversa privada com {name}. É um arquivo próprio com chave própria: só quem tiver este arquivo ou a cópia de convite dele pode lê-la, e os membros de qualquer outra conversa não podem entrar.",
   "This is a private talk. It is its own file with its own key: only people holding this file or its invite copy can read it, and the members of any other talk can’t join it.": "Esta é uma conversa privada. É um arquivo próprio com chave própria: só quem tiver este arquivo ou a cópia de convite dele pode lê-la, e os membros de qualquer outra conversa não podem entrar.",
   "Title": "Título",
-  "To bring someone in, send them the invite copy. To add a password, choose About → Set a password… here.": "Para trazer alguém, envie a cópia de convite. Para adicionar uma senha, escolha aqui Sobre → Definir uma senha….",
+  "To bring someone in, send them the invite copy. To add a password, choose Save ▾ → Set a password… here.": "Para trazer alguém, envie a cópia de convite. Para adicionar uma senha, escolha aqui Salvar ▾ → Definir uma senha….",
   "With": "Com",
   "“{title}” has its own key. Only people holding its file or its invite copy can read it; the members of this talk can’t join it.": "“{title}” tem chave própria. Só quem tiver o arquivo dela ou a cópia de convite pode lê-la; os membros desta conversa não podem entrar.",
   "Bold": "Negrito",
