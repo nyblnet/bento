@@ -66,6 +66,9 @@ const STYLES: Array<[BlockKind, () => string, string, string]> = [
   ['ol', () => t('Numbered list'), 'Numbered list', 'ol ordered numbers'],
 ];
 
+/** Their keys (shortcuts.ts). */
+const STYLE_HINT: Partial<Record<BlockKind, string>> = { para: '⌥⌘0', h1: '⌥⌘1', h2: '⌥⌘2', h3: '⌥⌘3', ol: '⇧⌘7', ul: '⇧⌘8' };
+
 /** Aliases for the inserts other tools call by another name. */
 const ALIAS: Record<string, string> = {
   image: 'image photo img figure',
@@ -87,7 +90,7 @@ export function commands(_ctx: FeatureContext): Command[] {
   const style = t('Style');
 
   for (const [kind, label, source, alias] of STYLES) {
-    add({ id: `style:${kind}`, label: label(), source, alias, group: style, slash: kind !== 'para',
+    add({ id: `style:${kind}`, label: label(), source, alias, keys: STYLE_HINT[kind], group: style, slash: kind !== 'para',
           run: c => c.editor.setKind(kind) });
   }
   for (const group of ['insert', 'format', 'review', 'right'] as const) {

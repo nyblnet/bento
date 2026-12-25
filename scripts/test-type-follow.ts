@@ -14,7 +14,7 @@ import type { Block, TypeDoc } from '../type/src/model.ts';
 let checks = 0, failures = 0;
 const ok = (c: unknown, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
 let seed = 7;
-const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };   // not `seed % n`: its lowest bit just alternates
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 const doc = (body: Partial<Block>[]) => ({ format: 'bento/type', formatVersion: 1, docId: 'd', title: 't', footnotes: {}, comments: {}, revisions: [], body: body.map((b, i) => ({ id: `p${i}`, kind: 'para', text: '', ...b })) }) as unknown as TypeDoc;
 
@@ -95,20 +95,28 @@ console.log('\n=== a cursor stays behind its letter ===');
 }
 
 console.log('\n=== two people suggesting in one paragraph ===');
-for (const names of [['Ann', 'Ben'], ['Ann', 'Ann']]) {
+const RUNS = Number(process.env.RUNS) || 200;
+// Who wrote the paragraph they are in matters: the letters of a file belong to neither copy.
+// And two people can go by one name: anybody who never gave one is Anonymous.
+for (const names of [['Ann', 'Ben'], ['Ann', 'Ann']]) for (const wrote of ['the file', 'the first', 'the second']) {
   let wrong = 0, apart = 0, busy = 0;
-  for (let run = 0; run < 300; run++) {
-    const [a, b] = pair([{ text: 'some words that were here before' }]), me = [a, b];
+  for (let run = 0; run < RUNS; run++) {
+    const words = 'some words that were here before';
+    const [a, b] = pair([{ text: wrote === 'the file' ? words : '' }]), me = [a, b];
+    if (wrote !== 'the file') { const [x, y] = wrote === 'the first' ? [a, b] : [b, a]; x.text('p0', () => words); y.hear(x.flush(), ['p0']); }
+    const since = me.map(c => c.engine.lamport);           // as the editor asks: nobody has typed for a while
     const at = [rnd(32), rnd(32)], typed = ['', ''];
     let wire: [number, ReturnType<Copy['flush']>][] = [];
-    const deliver = () => {
-      const now = wire; wire = [];
+    // `held`: what is on its way to one of them arrives late, all of it at once
+    const deliver = (held = -1) => {
+      const now = wire.filter(([to]) => to !== held); wire = wire.filter(([to]) => to === held);
       for (const [to, ops] of now) {
         const w = me[to].flush(); if (w.length) wire.push([1 - to, w]);
         const c = me[to].hear(ops, ['p0']);
         at[to] = c.map({ id: 'p0', at: at[to] }).at;
-        const marks = c.ownMarks('p0', m => m.by === names[to], 0);
-        if (marks) me[to].block('p0').marks = marks;
+        const marks = c.ownMarks('p0', m => m.by === names[to], since[to]);
+        // a correction goes out by itself, soon, ahead of the next letter
+        if (marks) { me[to].block('p0').marks = marks; if (rnd(2)) { const f = me[to].flush(); if (f.length) wire.push([1 - to, f]); } }
       }
     };
     for (let step = 0; step < 20; step++) {
@@ -117,7 +125,7 @@ for (const names of [['Ann', 'Ben'], ['Ann', 'Ann']]) {
       Object.assign(blk, { marks: undefined }, trackEdit(blk, next, names[i], `t${step}`, at[i] + 1));
       at[i]++; typed[i] += ch;
       if (rnd(3) === 0) wire.push([1 - i, me[i].flush()]);
-      if (rnd(4) === 0) deliver();
+      if (rnd(4) === 0) deliver(rnd(3) - 1);
     }
     let k = 0;
     for (; k < 30; k++) { for (const i of [0, 1]) { const w = me[i].flush(); if (w.length) wire.push([1 - i, w]); } if (!wire.length) break; deliver(); }
@@ -127,14 +135,78 @@ for (const names of [['Ann', 'Ben'], ['Ann', 'Ann']]) {
     const by = (ch: string, i: number) => (/[A-Z]/.test(ch) ? names[1] : /[a-z ]/.test(ch) ? undefined : names[0]) === (p0.marks ?? []).find(m => m.t === 'ins' && m.from <= i && i < m.to)?.by;
     if (![...p0.text].every(by)) { wrong++; if (process.env.SHOW) console.log(run, p0.text, JSON.stringify(p0.marks), typed); }
   }
-  ok(!apart && !busy, `300 runs, ${names.join(' and ')}: both end with the same text and marks, and stop sending (${apart} apart, ${busy} still sending)`);
+  ok(!apart && !busy, `${RUNS} runs, ${names.join(' and ')}, in words of ${wrote}: both end with the same text and marks, and stop sending (${apart} apart, ${busy} still sending)`);
   ok(!wrong, `every letter is marked as typed by who typed it, and nothing else is (${wrong} runs are not so)`);
+}
+// The same as it goes between two computers: every letter is sent at once and takes a while,
+// a correction is sent by itself, and nothing is sent just because something arrives.
+for (const names of [['Ann', 'Ben'], ['Ann', 'Ann']]) for (const wrote of ['the file', 'the first', 'the second']) {
+  let wrong = 0, apart = 0;
+  for (let run = 0; run < RUNS; run++) {
+    const words = 'words here before.';
+    const [a, b] = pair([{ text: wrote === 'the file' ? words : '' }]), me = [a, b];
+    if (wrote !== 'the file') { const [x, y] = wrote === 'the first' ? [a, b] : [b, a]; x.text('p0', () => words); y.hear(x.flush(), ['p0']); }
+    const since = me.map(c => c.engine.lamport), at = [rnd(6), words.length], typed = ['', ''];
+    const wire: ReturnType<Copy['flush']>[][] = [[], []];     // to each of them, in order
+    const send = (i: number) => { const w = me[i].flush(); if (w.length) wire[1 - i].push(w); };
+    const hear = (to: number, n: number) => {
+      for (const ops of wire[to].splice(0, n)) {
+        const c = me[to].hear(ops, ['p0']);
+        at[to] = c.map({ id: 'p0', at: at[to] }).at;
+        const marks = c.ownMarks('p0', m => m.by === names[to], since[to]);
+        if (marks) { me[to].block('p0').marks = marks; send(to); }
+      }
+    };
+    for (let step = 0; typed[0].length + typed[1].length < 12; step++) {
+      const i = rnd(2);
+      if (typed[i].length < 6) {
+        const ch = (i ? 'UVWXYZ' : '012345')[typed[i].length], blk = me[i].block('p0');
+        Object.assign(blk, { marks: undefined }, trackEdit(blk, { ...spliceText(blk, at[i], 0, ch) }, names[i], `t${step}`, at[i] + 1));
+        at[i]++; typed[i] += ch; send(i);
+      }
+      if (rnd(3) === 0) hear(rnd(2), 1 + rnd(4));
+    }
+    for (let k = 0; k < 40 && wire.some(w => w.length); k++) hear(rnd(2), 1 + rnd(3));
+    for (let k = 0; k < 40 && wire.some(w => w.length); k++) for (const i of [0, 1]) hear(i, 1);
+    const p0 = a.block('p0'), q0 = b.block('p0');
+    if (JSON.stringify(p0.marks) !== JSON.stringify(q0.marks) || p0.text !== q0.text) apart++;
+    const by = (ch: string, i: number) => (/[U-Z]/.test(ch) ? names[1] : /[a-z .]/.test(ch) ? undefined : names[0]) === (p0.marks ?? []).find(m => m.from <= i && i < m.to)?.by;
+    if (![...p0.text].every(by)) { wrong++; if (process.env.SHOW) console.log(run, p0.text, JSON.stringify(p0.marks), typed); }
+  }
+  ok(!apart, `${RUNS} runs over a slow line, ${names.join(' and ')}, in words of ${wrote}: both end with the same (${apart} do not)`);
+  ok(!wrong, `and only what was typed is marked (${wrong} runs are not so)`);
 }
 {
   const [a, b] = pair([{ text: 'one mine two', marks: [{ t: 'ins', from: 4, to: 9, by: 'Ann', at: 't' }] as never }]);
   delete b.block('p0').marks;
   const c = a.hear(b.flush(), ['p0']);
   ok(c.ownMarks('p0', m => m.by === 'Ann') === null, 'a suggestion of mine that they accept stays accepted');
+}
+/** Of two values the later one stays: make this copy's next one the later. */
+const later = (c: Copy) => { (c.engine as { lamport: number }).lamport += 100; };
+{
+  // …also while I type in front of it, letters they have not seen: their marks are counted without them.
+  // (Taking such an acceptance BACK in that second is not told apart from a slipped mark.)
+  const mark = { t: 'ins', from: 4, to: 9, by: 'Ann', at: 't' };
+  const say = (c: Copy) => (c.block('p0').marks ?? []).map(m => `${m.t} ${c.block('p0').text.slice(m.from, m.to)}`).join();
+  const go = (start: unknown[], theirs: (c: Copy) => void) => {
+    const [a, b] = pair([{ text: 'one mine two and more.', marks: start as never }]), since = a.engine.lamport;
+    for (const ch of 'xyz') { const p = a.block('p0'); Object.assign(p, trackEdit(p, { ...spliceText(p, 2, 0, ch) }, 'Ann', 't2', 3)); }
+    a.flush(); later(b); theirs(b);
+    const c = a.hear(b.flush(), ['p0']), marks = c.ownMarks('p0', m => m.by === 'Ann', since);
+    if (marks) a.block('p0').marks = marks;
+    return say(a);
+  };
+  const accepted = go([mark], c => { delete c.block('p0').marks; });
+  ok(accepted === 'ins zyx', `accepted while I type before it: accepted, and what I type is marked (${accepted})`);
+}
+{
+  const long = 'The supplier shall keep records of the work. '.repeat(120), [a, b] = pair([{ text: long, marks: Array.from({ length: 100 }, (_, i) => ({ t: 'ins', from: i * 50, to: i * 50 + 9, by: 'Ben', at: 't' })) as never }]), since = a.engine.lamport;
+  a.text('p0', t => `${'typed just now, all of it '.repeat(2)}${t}`); a.flush();
+  later(b); b.block('p0').marks = (b.block('p0').marks ?? []).slice(1);
+  const c = a.hear(b.flush(), ['p0']), t0 = performance.now();
+  c.ownMarks('p0', m => m.by === 'Ann', since);
+  ok(performance.now() - t0 < 400, `a paragraph of ${long.length} letters with 100 suggestions: ${Math.round(performance.now() - t0)} ms`);
 }
 
 console.log('\n=== split and joined by somebody else ===');

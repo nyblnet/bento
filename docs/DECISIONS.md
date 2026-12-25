@@ -23679,6 +23679,92 @@ after. This takes it back for the rest: the page's ⋯ menu, a view's menus, the
 - **A row's name is its name.** A value, a Markdown trigger and the sentence are its description, each heard once
   (`scripts/test-spaces-a11y-browser.mjs` reads them from Chromium's accessibility tree).
 
+## 2026-12-25 — bento/type: Clear history, as bento/spaces has it
+
+In the version-history drawer, in spaces' words: what the versions hold, a confirm in flow, then every version "In the file" is
+out of the document, and the next save writes the file without them. No kernel change.
+
+- **`revisions` becomes `[]`,** what a new type document has (spaces deletes the key, because there an absent list and an
+  empty one differ). It is off the undo stack, like recording a version, and ⌘Z keeps history live, so nothing brings
+  them back; neither does a pasted copy, nor crash recovery: this browser's
+  recovery copy is written again at once, not 2.5 s later.
+- **Only this copy.** `revisions` never syncs: other people in the document keep theirs, and so does every file already saved
+  or sent.
+- **What stays in the file:** the document; comments, with the words they were made on; tracked deletions nobody has
+  accepted; footnote text, also when its mark was deleted along with a sentence (only the footnote's own delete command removes it);
+  the data of deleted pictures, which type never removes. Words
+  deleted for good are not in the sync state either (kernel #1406).
+- **What stays in this browser:** its own autosaved versions, for 30 days, as the drawer says. They are not in the file.
+- **A signature made before it says "The history has changed since you signed",** which is true. The confirm says so first.
+- The drawer said versions in the file "travel with every copy". Reading copies, view-only copies and Copy document JSON
+  leave them out, so it no longer does.
+
+Guarded by `scripts/test-type-clear-history-browser.mjs`, which searches the bytes of the saved file.
+
+## 2026-12-25 — bento/type: the clipboard goes through the document, and the keys other word processors have
+
+#1150 and #1148, brought onto main after #1388 and #1413.
+
+- **Paste, drop, copy and cut are edits of the document** (`paste.ts`), one undo step each. The clipboard is read by an
+  allowlist from an inert parse; type's own fragment goes through `parseDoc` like any untrusted document. They follow the
+  rules for a shared document (2026-12-24): the page catches up first, places are the document's, and in a tracked
+  document the pasted words are marked where they went in.
+- **What a copy out of a table is:** one cell is its words; part of a row is a table of those cells; more than one row is
+  whole rows, the cells outside the selection empty, so that every column stays under its heading. What comes in is made
+  a full grid too: a cell over two rows leaves the place under it empty.
+- **Words dragged across paragraphs are moved in one step** when the drop comes. Deleting them first, as the browser asks,
+  redrew the page, Chrome gave up the drop, and the words were gone.
+- **A copy leaves out** footnotes, citations, cross-references and fields (each points into its document), embedded Bento
+  documents, and blocks from a newer version. Captions, formulas and a contents list go along.
+- **`# `, `- `, `1. `, `> ` restyle a plain paragraph,** as a step of their own; not in a tracked document, which cannot record
+  a change of style.
+- **A shortcut goes by the physical key only when the character says nothing** (⌘⌥1 types "¡"). Where the key typed a letter or a
+  digit, that is the key: on Dvorak or AZERTY the marked one is another.
+- **Spaces are kept** (`white-space: pre-wrap`), on screen and in print. No line moves, but in a file
+  that already has line feeds in a paragraph they now show as line breaks. The recorded print hashes are taken
+  with that one line of CSS left out, so they still say that nothing else changed.
+- **OPEN, the owner's: Shift+Enter.** With spaces kept, a browser writes a line feed into the text. The format does not
+  define one, so `#lineBreak` does what main did: a break on the screen only, gone at the next redraw.
+
+Guarded by `scripts/test-type-fuzz-browser.mjs` and `scripts/test-type-paste-remote-browser.mjs`.
+
+## 2026-12-25 — bento/type: marks that arrive are read against the text their sender had
+
+With two people suggesting in one paragraph, letters nobody typed could end up marked as inserted, in both copies and in the
+file, so that Accept or Reject acted on them. It did not go away by itself.
+
+- **Why.** The marks of a paragraph travel as one value counted in characters. Sent before my last letters had arrived there, it
+  sits that many characters early here. `ownMarks` (follow.ts) took such a mark on old words for one of mine, defended it, and
+  sent it back. In the app it needed two people under one name, which is anybody who never gave one ("Anonymous").
+- **Now** the marks are read without my last letter, my last two, and so on, and the reading that changes least on the letters
+  that were there before is believed (`#counted`). That holds for other people's marks too, so a slipped one is not passed on.
+- **The test had not been random.** `seed % n` of that generator just alternates, so both typed by strict turns and nothing was
+  found. Drawn properly, the old code marked wrongly in up to 93 of 100 runs, depending on who wrote the paragraph and how slow the line was.
+- **Not solved:** somebody taking back an acceptance in the seconds in which I type in the same paragraph can put the mark a few
+  letters off. A mark that names its letters instead of counting them would end all of this; that is the kernel's.
+
+Guarded by `scripts/test-type-follow.ts` and `scripts/test-type-remote-edit-more-browser.mjs`.
+
+## 2026-12-25 — bento/type: a copy for somebody else treats the documents inside it as it treats itself
+
+A view-only copy, an invite without version history, Copy document JSON and a mail-merge letter leave out saved versions, the
+history salt and comments. The copy table works on top-level fields, so a document embedded in the text kept its own.
+
+- **`embedcopy.ts` takes them out of embedded documents too,** at every depth, for every Bento app: saved versions (type,
+  spaces), spaces' `trail`, comments (told by shape, so that a data column of that name stays), and a slide's status and
+  assignee. Sources kept as assets are cleaned as well; one that cannot be read is left out and its picture stays. Slides
+  does the same in `envelope.ts`.
+- **Kept, as in the document around it:** tracked changes, which are part of the text. And a deck's speaker notes, which are its
+  content, as in slides' own view-only copy.
+- **As they were:** the file itself, its recovery copy, and an invite that takes the history along.
+- **Embedding a document leaves the same things out** (`forEmbedding`), and says so when there were any. A live session sends
+  a block whole, so a view-only copy opened while the document is shared would otherwise get them after all. What is embedded is
+  the document as it stands at that moment; the file it came from keeps its versions and comments. (The coordinator's
+  choice, for the owner to turn round.)
+- **Known limit:** a document embedded before this keeps them in the file, and a live session still sends them.
+
+Guarded by `scripts/test-type-share.ts` and `scripts/test-type-embed-copy-browser.mjs`.
+
 ## 2026-12-25 — bento/spaces: what the first release says about itself
 
 - **`spaces/CHANGELOG.md` holds what a reader gets, one section per release.** The notes of the time before the first release
