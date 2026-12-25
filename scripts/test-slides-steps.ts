@@ -91,6 +91,16 @@ ok(/const goPrev = \(\) => \{\s*const r = steps\.prev\(\)/.test(present), 'goPre
 ok(/steps\.enter\(doc\.slides\[toIdx\]\?\.elements \?\? \[\], forward\)/.test(present), 'slidechanged enters the slide\'s steps with the direction')
 ok(/nav\(\{[^}]*step: steps\.step/.test(present), 'the presenter\'s nav payload carries the step')
 ok(/followStep\(jump, /.test(present), 'the audience applies the presenter\'s step')
+ok(
+  /key === 'ArrowRight' \|\| key === 'ArrowDown' \|\| key === 'PageDown' \|\| key === ' '[\s\S]*?goNext\(\)/.test(present) &&
+  /key === 'ArrowLeft' \|\| key === 'ArrowUp' \|\| key === 'PageUp'[\s\S]*?goPrev\(\)/.test(present),
+  'main present keydown routes ArrowDown and ArrowUp through goNext/goPrev'
+)
+ok(
+  /k === 'ArrowRight' \|\| k === 'ArrowDown' \|\| k === 'PageDown' \|\| k === ' ' \|\| k === 'n'[\s\S]*?goNext\(\)/.test(present) &&
+  /k === 'ArrowLeft' \|\| k === 'ArrowUp' \|\| k === 'PageUp' \|\| k === 'p'[\s\S]*?goPrev\(\)/.test(present),
+  'speaker view keydown routes ArrowDown and ArrowUp through goNext/goPrev'
+)
 ok(/\.bento-step-hidden/.test(readFileSync(join(root, 'slides/src/styles.css'), 'utf8')), 'the hidden-step class is styled (visibility, not display)')
 ok(/step: num\(0, 1e4\)/.test(readFileSync(join(root, 'slides/src/untrusted.ts'), 'utf8')), 'the shape gate bounds fx.step')
 

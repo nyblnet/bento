@@ -122,7 +122,7 @@ try {
     ok(middle.startsWith('2 /'), 'the splitter key check starts on a middle slide')
     const leaked = []
     for (const selector of ['.sv-splitter-columns', '.sv-splitter-rows']) {
-      for (const key of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+      for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']) {
         await sp.locator(selector).focus()
         await sp.keyboard.press(key)
         const now = await counter()
