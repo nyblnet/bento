@@ -74,6 +74,16 @@ console.log('\nafter earlier edits')
 
 console.log('\nwhat is kept back')
 {
+  // edits that wait for something the presenter's copy does not have are sent to the room again, never to the show
+  const r = await room(), l = 50, none = 's9\u001fnever'
+  r.c.session.applyRemote([{ a: 'far', s: 1, l, op: 'set', sl: 's9', k: 'notes', v: 'WAITnotes' }, { a: 'far', s: 2, l: l + 1, op: 'set', sl: 's9', el: none, k: 'alt', v: 'WAITalt' }, { a: 'far', s: 3, l: l + 2, op: 'txt', el: none, sd: [1, 'hztntfp'], base: '', ins: [{ at: '^', toks: [...'WAITtext'] }] }, { a: 'gap', s: 5, l, op: 'set', sl: 's1', k: 'notes', v: 'WAITgap' }])
+  await r.start(); const a = watch(r.hand()); await settle(80)
+  await r.edit(r.c, (d) => { d.slides[0].elements[1].x = 44 }); await r.c.session.showSnapshot(); await settle(120)
+  const has = (v: any) => /WAIT|"W","A","I","T"/.test(JSON.stringify(v))
+  ok(has(r.c.session.unplaced()) && r.snaps.length > 0 && !has(r.snaps) && !has(r.sent) && !has(r.old) && !has(a.doc) && !has(r.hand()), `edits that wait in the presenter's copy are in nothing the audience gets (${r.snaps.length} snapshots)`)
+  a.leave(); r.leave()
+}
+{
   const r = await room(); await r.start(); const a = watch(r.hand()); await settle(80)
   r.sent.length = 0
   await r.edit(r.c, (d) => { d.slides[0].notes = 'SECRET notes' }); await r.edit(r.co, (d) => { d.slides[1].notes = 'SECRET too'; d.slides[1].comments = [{ id: 'c', text: 'SECRET' }] }); await settle(40)

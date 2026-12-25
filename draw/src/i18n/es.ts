@@ -11,6 +11,11 @@
 import type { Catalog } from '../i18n'
 
 export const es: Catalog = {
+  "Someone else has changed this since, so it stays.": "Otra persona ha cambiado esto desde entonces, así que se queda.",
+  "The shape you were typing in was deleted.": "Se ha eliminado la forma en la que escribía.",
+  "The shape you were typing in was deleted. Your words go on here as text.": "Se ha eliminado la forma en la que escribía. Su texto continúa aquí como texto libre.",
+  "The page you were on was deleted. What you were writing goes on here.": "Se ha eliminado la página en la que estaba. Lo que escribía continúa aquí.",
+  "The page you were on was deleted.": "Se ha eliminado la página en la que estaba.",
   "File type": "Tipo de archivo",
   "Export picture": "Exportar imagen",
   "Include the editable drawing": "Incluir el dibujo editable",
@@ -827,4 +832,5 @@ export const es: Catalog = {
   "End the dot vote": "Terminar la votación con puntos",
   "Connect from the selection": "Conectar desde la selección",
   "Hear the selection's connections": "Oír las conexiones de la selección",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "Esta imagen no está en esta copia. Aparecerá cuando alguien que la tenga abra también el documento.",
 }

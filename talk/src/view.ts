@@ -15,6 +15,7 @@
 // row being edited is not torn out from under the person typing in it.
 
 import { t } from './i18n.ts'
+import { BAR_ICONS } from './icons.ts'
 import { createMenu, type Menu } from '../../kernel/src/ui/menu.ts'
 import '../../kernel/src/ui/menu.css'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
@@ -24,22 +25,25 @@ import {
   REACTIONS, channelOf, findMessage, post, editMessage, toggleReact, reactionIndex, reactionsOf, reactionsIn, messageIndex, addChannel,
   renameChannel, setTopic, deleteChannel, threadRoots, threadOf, people, mentionsOf, mentionIds,
   splitMentions, filesOf, fileRefusal, poolBytes, shownFileName, MAX_FILES, MAX_FILE_BYTES, MAX_POOL_BYTES,
-  togglePin, isPinned, pinsOf, MAX_PINS, MAX_REACTIONS, timeOf, type Channel, type Message, type Author, type NewFile,
+  isArchived, unarchiveChannel, togglePin, isPinned, pinsOf, MAX_PINS, MAX_REACTIONS, timeOf, assetBytes, type TalkDoc, type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
-import { fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
-import { holdFocus, keepDrawn, restoreFocus } from './focuskeep.ts'
+import { download, fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
+import { holdFocus, keepDrawn, keepStop, restoreFocus, rove } from './focuskeep.ts'
 import { paintSearchResults, wireSearchBox } from './searchview.ts'
+import { followImages, noteEnd } from './atend.ts'
 import { EmojiUi } from './emoji.ts'
 import { createPoll, parsePollCommand, vote, MAX_POLL_OPTIONS, MAX_POLL_OPTION, type Poll } from './model.ts'
 import { askPoll, labelPollButtons, pollButton, pollCard, pollSig, textIsQuestion } from './poll.ts'
 import { openImport, importBadge } from './importui.ts'
 import { Sidebar } from './sidebar.ts'
-import { wireComposer, wireFormatKeys, relabelComposers } from './composer.ts'
+import { wireComposer, wireFormatKeys, relabelComposers, formatKeys } from './composer.ts'
 import { labelVoice, wireVoice } from './voice.ts'
 import { EYE, type Receipts } from './seenui.ts'
 import type { Store } from './store.ts'
-import type { ViewActions } from './commands.ts'
+import { keyLabel, type Command, type ViewActions } from './commands.ts'
+import { isReaderCopy } from './share.ts'
 import { whileOpen } from './whileopen.ts'
+import { goneNotice, type GoneAct } from './gone.ts'
 import { Attention, wireJumps } from './attentionui.ts'
 import { MessageUndo } from './undotoast.ts'
 import { openTtl, paintTtlBadge, placeTtlLine } from './disappear.ts'
@@ -65,6 +69,8 @@ export interface PeerInfo {
 
 /** What the view asks of the app. The view owns no file, key or socket. */
 export interface ViewHost {
+  /** offline mode is on in this browser */
+  offline(): boolean
   store: Store
   save(): void
   saveCopy(kind: CopyKind): void
@@ -86,12 +92,17 @@ export interface ViewHost {
   /** download the open channel, or the whole talk, as Markdown */
   exportMarkdown(scope: 'channel' | 'all'): void
   about(): void
+  preferences(): void
+  /** how this file is sealed: by a password the reader set ('on'), by
+   *  something else ('sealed'), or not at all */
+  passwordState(): 'none' | 'on' | 'sealed'
+  setPassword(changing: boolean): void
+  removePassword(): void
 }
 
 const ICON = {
   send: '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M3 10l14-6-5 14-3-6-6-2z" fill="currentColor"/></svg>',
   plus: '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>',
-  more: '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="4" cy="10" r="1.6" fill="currentColor"/><circle cx="10" cy="10" r="1.6" fill="currentColor"/><circle cx="16" cy="10" r="1.6" fill="currentColor"/></svg>',
   reply: '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M8 5L3 10l5 5M3 10h9a5 5 0 015 5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   edit: '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M4 16l1-4 8-8 3 3-8 8-4 1z" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/></svg>',
   bin: '<svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -106,19 +117,18 @@ const ICON = {
 const BAR = `
   <header class="tk-bar">
     <button class="tk-btn tk-icon" id="tkSide" type="button"></button>
-    <button class="tk-mark" id="tkMark" type="button">
-      <svg viewBox="0 0 32 32" width="20" height="20" aria-hidden="true">
-        <rect width="32" height="32" rx="7" fill="#16273E"/>
-        <rect x="5" y="5" width="7" height="22" rx="2.5" fill="#5E7699"/>
-        <rect x="14" y="5" width="13" height="10" rx="2.5" fill="#FF9E8A"/>
-        <rect x="14" y="17" width="13" height="10" rx="2.5" fill="#F0EBE0"/>
-      </svg><b class="tk-word">bento<span>/</span>talk</b>
-    </button>
-    <input class="tk-title" id="tkTitle" spellcheck="false">
-    <span class="tk-status" id="tkStatus" role="status"></span>
+    <div class="tk-zone-doc" id="tkDoc">
+      <input class="tk-title" id="tkTitle" spellcheck="false">
+      <span class="tk-status" id="tkStatus" role="status"></span>
+    </div>
     <div class="tk-right" id="tkRight">
-      <button class="tk-btn" id="tkLive" type="button"></button>
-      <button class="tk-btn tk-primary" id="tkSave" type="button"></button>
+      <div class="tk-split" id="tkSaveBox">
+        <button class="tk-btn tk-save" id="tkSave" type="button"></button>
+      </div>
+      <div class="tk-app" id="tkApp" role="group">
+        <button class="tk-btn tk-icon" id="tkKeys" type="button"></button>
+        <button class="tk-btn tk-icon" id="tkPrefs" type="button"></button>
+      </div>
     </div>
   </header>
   <div class="tk-banners" id="tkBanners"></div>
@@ -142,6 +152,7 @@ const BAR = `
       <div class="tk-scroll" id="tkScroll"><div class="tk-list" id="tkList" role="log" aria-live="polite"></div></div>
       <button class="tk-newpill" id="tkNew" type="button" hidden></button>
       <div class="tk-typing" id="tkTyping"></div>
+      <div class="tk-gone-at" id="tkGoneAt"></div>
       <div class="tk-replying" id="tkReplying" hidden></div>
       <div class="tk-pending" id="tkPending" hidden></div>
       <p class="tk-reach" id="tkReach" hidden></p>
@@ -152,6 +163,14 @@ const BAR = `
     </section>
     <aside class="tk-thread" id="tkThread" hidden></aside>
   </div>`
+
+/** The wordmark: the File menu's trigger, as slides' is. */
+const MARK = `<svg viewBox="0 0 32 32" width="20" height="20" aria-hidden="true">
+    <rect width="32" height="32" rx="7" fill="#16273E"/>
+    <rect x="5" y="5" width="7" height="22" rx="2.5" fill="#5E7699"/>
+    <rect x="14" y="5" width="13" height="10" rx="2.5" fill="#FF9E8A"/>
+    <rect x="14" y="17" width="13" height="10" rx="2.5" fill="#F0EBE0"/>
+  </svg><b class="tk-word">bento<span>/</span>talk</b>`
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
   const n = document.createElement(tag)
@@ -201,12 +220,43 @@ interface RowOpts {
 /** Put `want` into `list` in order, moving as few nodes as the change needs:
  *  a node that is moved loses its focus and its caret. */
 function place(list: HTMLElement, want: HTMLElement[]): void {
+  // What goes, goes FIRST. With an old node left standing in the way, every node
+  // after it is inserted again: a node that is moved loses the focus and cuts a
+  // composition off (an open edit box), and the browser loses the row it was
+  // keeping in place for whoever is reading (scroll anchoring).
+  const keep = new Set<Node>(want)
+  const back = holdPlace(list, keep)
+  for (const n of [...list.childNodes]) if (!keep.has(n)) n.remove()
   let at = list.firstChild
   for (const node of want) {
     if (node === at) { at = at.nextSibling; continue }
     list.insertBefore(node, at)
   }
-  while (at) { const next = at.nextSibling; list.removeChild(at); at = next }
+  back()
+}
+
+/** The browser keeps the reader's place by a row on screen that stays. When every
+ *  row on screen is about to be drawn again (replies that all quote the message
+ *  just edited), there is none: then it is kept here, by the first one's id. */
+function holdPlace(list: HTMLElement, keep: Set<Node>): () => void {
+  const none = (): void => {}
+  const rows = [...list.children] as HTMLElement[]
+  if (rows.every((n) => keep.has(n))) return none
+  const scroll = list.parentElement!
+  const box = scroll.getBoundingClientRect()
+  let id: string | undefined, top = 0
+  for (const n of rows) {
+    const r = n.getBoundingClientRect()
+    if (r.bottom <= box.top) continue
+    if (r.top >= box.bottom) break
+    if (keep.has(n)) return none
+    if (id === undefined && n.dataset.id) { id = n.dataset.id; top = r.top }
+  }
+  if (id === undefined) return none
+  return () => {
+    const n = ([...list.children] as HTMLElement[]).find((x) => x.dataset.id === id)
+    if (n) scroll.scrollTop += n.getBoundingClientRect().top - top
+  }
 }
 
 export class View {
@@ -238,7 +288,11 @@ export class View {
   private query = ''
   /** the read mark as it was when this channel was opened: where "New" is drawn */
   private newFrom: string | undefined
-  private menu: Menu
+  /** the wordmark's File menu, Save's caret, Share, and Help */
+  private fileMenu: Menu
+  private saveMenu: Menu
+  private shareMenu: Menu
+  private helpMenu: Menu
   private typingTimer = 0
   private pendingNew = 0
   /** one relabel function per banner on screen */
@@ -260,15 +314,45 @@ export class View {
     if (remembered && channelOf(this.store.doc, remembered)) this.store.channelId = remembered
     this.newFrom = readMark(this.store.doc, this.store.channelId)
 
-    this.menu = createMenu('', t('More'), { alignEnd: true, fill: (_m, _close) => this.fillMenu() })
-    this.menu.trigger.classList.add('tk-btn', 'tk-icon')
-    this.menu.trigger.innerHTML = ICON.more
-    this.$('tkRight').appendChild(this.menu.root)
+    // THE BAR'S THREE KINDS, as slides has them (docs/DECISIONS.md
+    // 2026-10-30): the wordmark opens the FILE menu (what acts on the talk:
+    // export, the JSON round-trip, About); Save's caret holds only the ways to
+    // SAVE; Share holds what goes to other people; and the corner cluster is
+    // the APP (shortcuts, help, preferences), never the talk.
+    this.fileMenu = createMenu('', '', { fill: () => this.fillFile() })
+    this.fileMenu.trigger.id = 'tkMark'
+    this.fileMenu.trigger.className = 'bkm-trigger tk-mark'
+    this.fileMenu.trigger.innerHTML = MARK // a constant
+    this.$('tkDoc').prepend(this.fileMenu.root)
+
+    this.shareMenu = createMenu('', '', { alignEnd: true, menuClass: 'tk-share-pop', fill: () => this.fillShare() })
+    this.shareMenu.trigger.id = 'tkLive'
+    this.shareMenu.trigger.classList.add('tk-btn', 'tk-share')
+    this.$('tkRight').prepend(this.shareMenu.root)
+
+    this.saveMenu = createMenu('', '', { alignEnd: true, fill: () => this.fillSave() })
+    this.saveMenu.trigger.id = 'tkSaveMore'
+    this.saveMenu.trigger.classList.add('tk-btn', 'tk-save-caret')
+    this.saveMenu.trigger.innerHTML = '<span class="tk-caret" aria-hidden="true">▾</span>'
+    this.$('tkSaveBox').append(this.saveMenu.root)
+
+    this.helpMenu = createMenu('', '', { alignEnd: true, fill: () => this.fillHelp() })
+    this.helpMenu.trigger.id = 'tkHelp'
+    this.helpMenu.trigger.classList.add('tk-btn', 'tk-icon')
+    this.helpMenu.trigger.innerHTML = BAR_ICONS.helpCircle
+    this.$('tkPrefs').before(this.helpMenu.root)
 
     this.wire()
-    this.store.on('doc', () => this.paint(this.justPosted()))
+    this.store.hold = () => !!this.parked || this.writing()
+    this.store.on('doc', () => {
+      // the open channel deleted here: a remote delete is clamped by the session
+      if (this.store.clampChannel()) this.store.emit('view')
+      else this.paint(this.justPosted())
+    })
     this.store.on('remote', () => this.paint(false))
     this.store.on('view', () => this.onView())
+    // never 'view', which opens the channel afresh: somebody may be writing in it
+    this.store.on('name', () => this.paint(false))
     this.store.on('dirty', () => this.paintChrome())
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.maybeRead() })
     // what asks for the reader's attention (attentionui.ts): before the first paint
@@ -343,13 +427,14 @@ export class View {
    * row and kept while it is unchanged).
    */
   relabel(): void {
-    this.menu.trigger.title = t('More')
-    this.menu.trigger.setAttribute('aria-label', t('More'))
-    this.fillMenu()
+    // a shut menu still holds the rows it last opened with, in the old
+    // language: drop them (each is filled afresh when it opens)
+    for (const m of [this.fileMenu, this.saveMenu, this.shareMenu, this.helpMenu]) { m.close(); m.menu.replaceChildren() }
     for (const label of this.banners) label()
-    this.rows.clear()
-    // the thread pane's rows are built once too, and kept while unchanged
-    this.paneRows.clear()
+    // the thread pane's rows are built once too, and kept while unchanged; a row
+    // being edited is kept, with what is written in it
+    this.clearRows(this.rows)
+    this.clearRows(this.paneRows)
     if (this.replyTo) this.setReply(this.replyTo, false)
     relabelComposers()
     for (const input of this.pendBoxes.keys()) this.paintPending(input)
@@ -358,11 +443,23 @@ export class View {
     this.undoBar?.relabel()
   }
 
+  private clearRows(rows: Map<string, Row>): void {
+    for (const [id, r] of [...rows]) if (id !== this.editing || !r.el.querySelector('.tk-editbox')) rows.delete(id)
+  }
+
   /** Repaint everything that depends on who is here or how the link is. */
-  /** the open Live session dialog: gone when sharing is stopped, here or in another tab */
-  private liveDialog: { close(): void } | null = null
+  /** what the Share menu was last filled for */
+  private shared = ''
+  private shareSig(): string { return JSON.stringify([this.host.liveState(), this.host.reach(), this.host.offline(), this.host.canInvite()]) }
   refreshLive(): void {
-    if (this.liveDialog && this.host.liveState() === 'off') { this.liveDialog.close(); this.liveDialog = null }
+    // left open while the link changes, or while sharing is stopped in another
+    // tab: it says what holds now, the focus on the same row if it is still there
+    if (this.shareMenu.isOpen && this.shared !== this.shareSig()) {
+      const box = this.shareMenu.menu, on = box.contains(document.activeElement) ? document.activeElement!.textContent : null
+      box.replaceChildren()
+      this.fillShare()
+      if (on !== null) ([...box.querySelectorAll<HTMLElement>('.bkm-item')].find((b) => b.textContent === on) ?? this.shareMenu.trigger).focus()
+    }
     this.paintAll()
   }
   private paintAll(): void { this.paintChrome(); this.paintPeople(); this.paintTyping() }
@@ -370,14 +467,37 @@ export class View {
   private wire(): void {
     const side = this.$('tkSide')
     side.innerHTML = ICON.side
-    side.onclick = () => this.root.classList.toggle('tk-side-open')
+    side.setAttribute('aria-controls', 'tkNav')
+    side.setAttribute('aria-expanded', 'false')
+    // (the sidebar's own modules shut the drawer by its class)
+    new MutationObserver(() => {
+      const open = this.root.classList.contains('tk-side-open')
+      if (!open && side.getAttribute('aria-expanded') === 'true' && this.$('tkNav').contains(document.activeElement)) side.focus()
+      side.setAttribute('aria-expanded', String(open))
+    })
+      .observe(this.root, { attributes: true, attributeFilter: ['class'] })
+    side.onclick = () => this.setDrawer(!this.root.classList.contains('tk-side-open'))
+    // On a phone the channel list is a drawer over the talk: a tap anywhere
+    // outside it, or Esc, puts it away again
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.root.classList.contains('tk-side-open')) return
+      const on = e.target as Element
+      if (on.closest?.('.bkd-overlay')) return // a dialog opened from it
+      if (this.$('tkNav').contains(on) || side.contains(on)) return
+      this.setDrawer(false)
+    })
+    // the bar's height, for the menus a phone hangs from it (styles.css)
+    const bar = this.root.querySelector<HTMLElement>('.tk-bar')!
+    const publish = (): void => { this.root.style.setProperty('--tk-bar-bottom', `${Math.round(bar.getBoundingClientRect().bottom)}px`) }
+    new ResizeObserver(publish).observe(bar)
+    publish()
 
-    this.$('tkMark').onclick = () => this.host.about()
-    this.$('tkSave').onclick = () => this.host.save()
-    this.$('tkLive').onclick = () => {
-      if (this.host.liveState() === 'off') this.host.startLive()
-      else this.openLive()
-    }
+    const save = this.$('tkSave')
+    save.onclick = () => this.host.save()
+    this.$('tkKeys').innerHTML = BAR_ICONS.keyboard
+    this.$('tkKeys').onclick = () => this.openShortcuts()
+    this.$('tkPrefs').innerHTML = BAR_ICONS.settings
+    this.$('tkPrefs').onclick = () => this.host.preferences()
 
     const title = this.$<HTMLInputElement>('tkTitle')
     title.onchange = () => {
@@ -408,6 +528,7 @@ export class View {
 
     const scroll = this.$('tkScroll')
     followImages(scroll)
+    this.wireRove(this.$('tkList'))
     scroll.addEventListener('scroll', () => { if (this.atEnd()) { this.clearNewPill(); this.maybeRead() } }, { passive: true })
     this.$('tkNew').onclick = () => { this.scrollToEnd(); this.clearNewPill(); this.maybeRead() }
 
@@ -417,6 +538,7 @@ export class View {
     form.onsubmit = (e) => { e.preventDefault(); this.send() }
     input.onkeydown = (e) => {
       if (this.atKey(e) || this.emo.key(e)) return
+      if (this.parked) return // Enter is a new line there: there is nowhere to send to
       // Enter sends, Shift+Enter breaks the line. Not while an IME is composing:
       // that Enter belongs to the candidate window.
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.send() }
@@ -429,13 +551,20 @@ export class View {
       this.noteTyping(!!input.value)
       this.atInput(input)
       this.emo.input(input)
+      if (this.parked) this.paintGone()
     }
     input.onblur = () => { this.atClose(); this.emo.acClose() }
     input.value = draft(this.store.doc.docId, this.store.channelId)
     this.grow(input)
     this.wireAttach(form, input, this.$('tkPending'), 'tk')
     this.emo.composerButton(form, input, 'tk')
-    this.$('tkClip').after(pollButton(() => askPoll((poll) => this.sendPoll(poll))))
+    this.$('tkClip').after(pollButton(() => {
+      const id = this.store.channelId // the one it is for, whatever happens meanwhile
+      askPoll((poll) => this.sendPoll(poll), () => {
+        const ch = channelOf(this.store.doc, id)
+        return !ch ? t('This channel was deleted.') : isArchived(ch) || id !== this.store.channelId ? t('This channel was archived.') : ''
+      })
+    }))
     wireComposer(form, input) // formatting: toolbar, keys, help (composer.ts)
     // `#` offers the channels; a `#name` link opens one (forwardui.ts)
     wireChannelPicker(input, () => this.store.doc, () => this.store.readOnly)
@@ -449,18 +578,88 @@ export class View {
     this.buildThread()
     wireSearchBox(searchBox)
 
+    // Esc in an open menu is the menu's, and it has shut it by the time it gets here
+    let inMenu = false
+    document.addEventListener('keydown', () => { inMenu = !!document.querySelector('.bkm-open') }, true)
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && inMenu) return
       const mod = e.metaKey || e.ctrlKey
       if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); this.host.save() }
       else if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); searchBox.focus(); searchBox.select() }
+      // ? is the shortcut sheet, as in slides — but only outside a field,
+      // where it is a character someone is typing
+      else if (e.key === '?' && !mod && !(e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')
+        && !document.querySelector('.bkd-overlay')) { e.preventDefault(); this.openShortcuts() }
+      else if (e.key === 'Escape' && this.root.classList.contains('tk-side-open') && !e.defaultPrevented) {
+        e.preventDefault()
+        this.setDrawer(false)
+        this.$('tkSide').focus()
+      }
       // Esc closes the thread, unless it was pressed in a field outside the
       // pane (the search box, the channel's composer: it means something there)
       else if (e.key === 'Escape' && this.threadId && !e.defaultPrevented) {
         const on = e.target as HTMLElement | null
         const field = !!on?.closest?.('input, textarea')
-        if (!field || this.$('tkThread').contains(on)) { e.preventDefault(); this.closeThread() }
+        if (!field || this.$('tkThread').contains(on)) {
+          e.preventDefault()
+          this.closeThread()
+          // no composer took the focus (a copy that cannot write, an archived channel)
+          if (!document.activeElement || document.activeElement === document.body || this.$('tkThread').contains(document.activeElement)) this.focusList()
+        }
       }
     })
+  }
+
+  /** Open or shut the phone's channel drawer. */
+  private setDrawer(open: boolean): void {
+    this.root.classList.toggle('tk-side-open', open)
+  }
+
+  /** The arrows walk a list's messages; Esc goes from a control to its message,
+   *  and from there back to the composer. */
+  private wireRove(list: HTMLElement): void {
+    list.addEventListener('keydown', (e) => {
+      const on = e.target as HTMLElement
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (!on.classList?.contains('tk-msg')) {
+        // Esc on one of a message's controls: its open reactions shut first, then
+        // to the message. (The box it is edited in, and its open ⋯ menu, have an Esc
+        // of their own.)
+        const row = on.closest?.<HTMLElement>('.tk-msg')
+        if (e.key !== 'Escape' || e.defaultPrevented || !row || on.closest('.tk-editbox, .bkm-open')) return
+        e.preventDefault()
+        const picker = row.querySelector('.tk-picker')
+        const to = picker ? row.querySelector<HTMLElement>('.tk-act-react') : row
+        to?.focus() // before the picker goes, or the focus goes with it
+        picker?.remove()
+        return
+      }
+      if (e.key === 'Escape') {
+        const pane = list.id === 'tkThreadList'
+        // beside an open thread, Esc in the channel closes the thread first
+        if (!pane && this.threadId) return
+        const to = this.$(pane ? 'tkThreadInput' : 'tkInput')
+        // archived, or a copy that cannot write: there is no composer to go to
+        if (this.store.readOnly || to.offsetParent === null) return
+        e.preventDefault()
+        to.focus()
+        return
+      }
+      if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return
+      // a message taller than the list is read to its end before the next one
+      const r = on.getBoundingClientRect(), box = list.parentElement!.getBoundingClientRect()
+      const reading = r.height > box.height && r.bottom > box.top && r.top < box.bottom
+      if (reading && ((e.key === 'ArrowDown' && r.bottom > box.bottom + 1) || (e.key === 'ArrowUp' && r.top < box.top - 1))) return
+      e.preventDefault()
+      const msgs = [...list.querySelectorAll<HTMLElement>(':scope > .tk-msg')]
+      const i = msgs.indexOf(on)
+      const to = e.key === 'ArrowUp' ? msgs[i - 1] : e.key === 'ArrowDown' ? msgs[i + 1]
+        : e.key === 'Home' ? msgs[0] : msgs.at(-1)
+      if (!to) return
+      to.focus() // the tab stop goes with the focus (focuskeep.ts)
+      noteEnd(list.parentElement!)
+    })
+    keepStop(list)
   }
 
   private grow(input: HTMLTextAreaElement): void {
@@ -473,26 +672,138 @@ export class View {
 
   private noteTyping(on: boolean): void {
     window.clearTimeout(this.typingTimer)
+    on &&= !this.parked && !this.threadGone // nobody is waiting for it
     this.host.typing(on ? this.store.channelId : undefined)
     if (on) this.typingTimer = window.setTimeout(() => this.host.typing(undefined), 4000)
   }
 
-  private fillMenu(): void {
-    const m = this.menu
-    m.menu.replaceChildren()
-    const live = this.host.liveState() !== 'off'
-    m.item(t('Save a copy…'), () => this.host.saveCopy('copy'))
-    m.item(t('Save an invite copy…'), () => this.host.saveCopy('invite'), { off: !this.host.canInvite(), hint: this.host.reach() === 'shared' || this.host.reach() === 'offline' ? t('Joins this talk live and can write') : t('Makes this talk live. The copy joins it and can write') })
-    m.item(t('Save a view-only copy…'), () => this.host.saveCopy('viewonly'), { off: !live, hint: t('Follows this talk live and cannot write') })
-    m.item(t('Save a reading copy…'), () => this.host.saveCopy('reading'), { hint: t('The conversation so far, with no way back in') })
-    m.item(t('Start a fresh talk from this one…'), () => this.host.saveCopy('fresh'), { hint: t('The same channels, no messages, a new identity') })
+  /** A menu row. Its description is a TOOLTIP, never a second line under
+   *  the label (the suite's rule, 2026-09-26). */
+  private menuRow(m: Menu, label: string, run: () => void,
+    o: { icon?: string; tip?: string; off?: boolean; danger?: boolean } = {}): HTMLButtonElement {
+    // The row is gone from the screen once the menu shuts. A dialog it opens gives
+    // the focus back to what had it, so that has to be the menu's button.
+    const b = m.item(label, () => { m.trigger.focus(); run() }, { icon: o.icon, off: o.off })
+    if (o.tip) b.title = o.tip
+    if (o.danger) b.classList.add('tk-danger')
+    return b
+  }
+
+  /** A small heading over a group of rows: not a row, so arrows skip it. */
+  private cap(m: Menu, text: string): void {
+    const c = m.menu.appendChild(el('div', 'tk-menu-cap', text))
+    c.setAttribute('role', 'presentation')
+  }
+
+  /** The File menu: what acts on the talk. */
+  private fillFile(): void {
+    const m = this.fileMenu
+    this.cap(m, t('Export'))
+    this.menuRow(m, t('Export as Markdown…'), () => this.openExport(),
+      { icon: BAR_ICONS.exportDoc, tip: t('The conversation as a Markdown file: this channel or every channel') })
+    this.cap(m, t('Import'))
+    this.menuRow(m, t('Import history…'), () => openImport({ store: this.store, live: () => this.host.liveState() !== 'off', status: (w) => this.status(w) }),
+      { icon: BAR_ICONS.importDoc, off: this.store.readOnly, tip: t('A Slack, Discord, WhatsApp or Telegram export, as new channels') })
+    this.cap(m, t('Advanced'))
+    this.menuRow(m, t('Copy talk JSON'), () => this.host.copyJson(),
+      { icon: BAR_ICONS.code, tip: t('Copies this talk as plain JSON, with no live-session keys') })
+    this.menuRow(m, t('Replace from JSON…'), () => this.host.replaceFromJson(),
+      { icon: BAR_ICONS.code, off: this.store.readOnly, tip: t('Paste edited talk JSON to replace this talk') })
+    this.cap(m, t('App'))
+    this.menuRow(m, t('About bento/talk'), () => this.host.about(), { icon: BAR_ICONS.info, tip: t('Version and updates') })
+  }
+
+  /** Save's caret: only the ways to SAVE this talk. What goes to other people
+   *  is Share's; what acts on the talk is the File menu's. */
+  private fillSave(): void {
+    const m = this.saveMenu
+    this.menuRow(m, t('Save a copy…'), () => this.host.saveCopy('copy'),
+      { icon: BAR_ICONS.copy, tip: t('A backup of this talk for yourself: the same talk, the same live session') })
+    this.menuRow(m, t('Start a fresh talk from this one…'), () => this.host.saveCopy('fresh'),
+      { icon: BAR_ICONS.template, tip: t('The same channels, no messages, a new identity') })
+    if (this.store.readOnly) return
+    const pw = this.host.passwordState()
+    if (pw === 'on') {
+      m.separator()
+      this.menuRow(m, t('Change password…'), () => this.host.setPassword(true), { icon: BAR_ICONS.lock })
+      this.menuRow(m, t('Remove password'), () => this.host.removePassword(), { icon: BAR_ICONS.unlock, danger: true })
+    } else if (pw === 'none') {
+      m.separator()
+      this.menuRow(m, t('Set a password…'), () => this.host.setPassword(false),
+        { icon: BAR_ICONS.lock, tip: t('Every save and every copy is written encrypted') })
+    }
+  }
+
+  /** Share: going live, and the copies that let other people in. */
+  private fillShare(): void {
+    const m = this.shareMenu
+    this.shared = this.shareSig()
+    const state = this.host.liveState()
+    const live = state !== 'off'
+    const reach = this.host.reach()
+    m.menu.appendChild(el('p', 'tk-share-note', state === 'open'
+      ? t('This talk is live. Every copy of this file that is open joins it, end-to-end encrypted: the relay passes sealed messages it cannot read.')
+      : this.host.offline() ? t('Offline mode is on in this browser.')
+        : state === 'connecting' ? t('Connecting to the relay…')
+          : state === 'closed' ? t('The relay is not reachable. Messages you write are kept in this file and sent when it is.')
+            : this.lockedWords() || t('Talk with other copies of this file in real time, end-to-end encrypted')))
+    if (!live && !this.store.readOnly && reach !== 'offline') {
+      this.menuRow(m, t('Start live session'), () => this.host.startLive(), { icon: BAR_ICONS.share })
+    }
     m.separator()
-    m.item(t('Export as Markdown…'), () => this.openExport())
-    m.item(t('Import history…'), () => openImport({ store: this.store, live: () => this.host.liveState() !== 'off', status: (s) => this.status(s) }), { off: this.store.readOnly, hint: t('A Slack, Discord, WhatsApp or Telegram export, as new channels') })
-    m.item(t('Copy talk JSON'), () => this.host.copyJson())
-    m.item(t('Replace from JSON…'), () => this.host.replaceFromJson(), { off: this.store.readOnly })
-    m.separator()
-    m.item(t('About bento/talk'), () => this.host.about())
+    this.menuRow(m, t('Save an invite copy…'), () => this.host.saveCopy('invite'),
+      { icon: BAR_ICONS.plus, off: !this.host.canInvite(), tip: reach === 'shared' || reach === 'offline' ? t('Joins this talk live and can write') : t('Makes this talk live. The copy joins it and can write') })
+    this.menuRow(m, t('Save a view-only copy…'), () => this.host.saveCopy('viewonly'),
+      { icon: BAR_ICONS.window, off: !live, tip: t('Follows this talk live and cannot write') })
+    this.menuRow(m, t('Save a reading copy…'), () => this.host.saveCopy('reading'),
+      { icon: BAR_ICONS.copy, tip: t('The conversation so far, with no way back in') })
+    // offline mode holds the connection back, not the sharing: that can be stopped
+    if (live || reach === 'offline') {
+      m.separator()
+      this.menuRow(m, t('Stop sharing'), () => this.host.stopLive(), { danger: true })
+      m.menu.appendChild(el('p', 'tk-share-note tk-dim', t('The relay keeps a live talk for 30 days after anyone last used it. Your saved file is the record.')))
+    }
+  }
+
+  /** Help: where to learn the app. The shortcut sheet is also its own button. */
+  private fillHelp(): void {
+    const m = this.helpMenu
+    this.menuRow(m, t('Keyboard shortcuts'), () => this.openShortcuts(), { icon: BAR_ICONS.keyboard })
+    this.menuRow(m, t('Ask or report a problem'), () => { window.open('https://github.com/nyblnet/bento/issues', '_blank', 'noopener,noreferrer') },
+      { icon: BAR_ICONS.comment })
+  }
+
+  /** the registry's commands (palette.ts), once it is installed: their keys are listed */
+  commands: readonly Command[] = []
+
+  /** Every key the talk answers to, in one sheet. What the registry dispatches is
+   *  read from it, so a key added there is listed here. */
+  private openShortcuts(): void {
+    const rows: [string, string][] = [
+      [t('Send'), 'Enter'],
+      [t('New line'), 'Shift+Enter'],
+      [t('Edit your last message'), '↑'],
+      [t('Mention someone'), '@'],
+      [t('Cancel the reply, or close the thread'), 'Esc'],
+      [t('Move between messages'), '↑ ↓'],
+      ...this.commands.filter((c) => c.keys?.length).map((c): [string, string] => [c.label(), c.keys!.map((k) => keyLabel(k)).join(', ')]),
+      ...formatKeys(),
+      [t('Mark everything as read'), keyLabel('Shift+Esc')],
+    ]
+    const body = el('div', 'tk-form tk-keys')
+    const table = body.appendChild(el('dl', 'tk-keylist'))
+    for (const [what, keys] of rows) {
+      const row = table.appendChild(el('div', 'tk-keyrow'))
+      row.appendChild(el('dt', '', what))
+      const dd = row.appendChild(el('dd'))
+      dd.appendChild(el('kbd', '', keys))
+    }
+    const done = el('button', 'tk-btn tk-primary', t('Done'))
+    done.type = 'button'
+    const d = createDialog({ title: t('Keyboard shortcuts'), content: body, actions: [done] })
+    done.onclick = () => d.close()
+    d.open()
+    done.focus()
   }
 
   /**
@@ -515,6 +826,19 @@ export class View {
     }
   }
 
+  /** A bar button's word, touched only when it changes. */
+  private word(b: HTMLElement, text: string): void {
+    const n = b.querySelector('.tk-label')!
+    if (n.textContent !== text) n.textContent = text
+  }
+
+  /** What a copy that cannot write is, when it is one. */
+  private lockedWords(): string {
+    return !this.store.readOnly ? '' : isReaderCopy(this.store.doc) ? t('This is a view-only copy. It follows the talk live but cannot write to it.')
+      : this.store.doc.readonly ? t('This is a reading copy: the conversation as it was saved. Nothing you do here changes it.')
+        : t('This file was written by a newer version of bento/talk. It is open read-only so nothing is lost.')
+  }
+
   private paintChrome(): void {
     this.paintReach()
     const doc = this.store.doc
@@ -526,32 +850,64 @@ export class View {
     // neutral while sealed, like the saved file's own <title> and its filename
     this.attention.paint()
 
+    const mark = this.fileMenu.trigger
+    mark.title = t('File — export, the talk as JSON, About')
+    mark.setAttribute('aria-label', t('File'))
+
     const save = this.$('tkSave')
-    save.textContent = this.store.dirty ? t('Save') + ' •' : t('Save')
+    const dirty = this.store.dirty
+    // built once: a click is lost when what was pressed is replaced before the
+    // button is let go, and a press here can itself commit the title and repaint
+    if (!save.firstChild) {
+      save.insertAdjacentHTML('afterbegin', BAR_ICONS.save) // a constant
+      save.append(el('span', 'tk-label'), el('span', 'tk-dirty'))
+      save.lastElementChild!.setAttribute('aria-hidden', 'true')
+    }
+    this.word(save, t('Save'))
+    // the amber unsaved-changes dot lives ON Save, as in slides
+    save.lastElementChild!.classList.toggle('on', dirty)
+    save.dataset.dirty = dirty ? '1' : ''
     save.title = t('Save this talk to its file (⌘S)')
+    save.setAttribute('aria-label', dirty ? t('Save (unsaved changes)') : t('Save'))
+    const caret = this.saveMenu.trigger
+    caret.title = t('Save options — a copy, a fresh talk, a password')
+    caret.setAttribute('aria-label', t('Save options'))
 
     const side = this.$('tkSide')
     side.title = t('Channels')
     side.setAttribute('aria-label', t('Channels'))
 
-    const live = this.$('tkLive')
+    // Share: a dot says how the link is (grey not live, amber connecting,
+    // green live), a count says how many are here besides you
+    const live = this.shareMenu.trigger
     const state = this.host.liveState()
     const n = this.host.peers().length
     live.dataset.state = state
-    // two wordings, one shown: a narrow bar keeps the short one (styles.css),
-    // because a bar that overflows hides the menu at its far end
-    const long = state === 'off' ? t('Start live session')
+    if (!live.firstChild) {
+      live.insertAdjacentHTML('afterbegin', BAR_ICONS.share) // a constant
+      live.append(el('span', 'tk-label'), el('span', 'tk-count'))
+    }
+    this.word(live, t('Share'))
+    const count = live.lastElementChild as HTMLElement
+    count.hidden = !(state === 'open' && n)
+    const here = String(n + 1)
+    if (count.textContent !== here) count.textContent = here
+    const said = state === 'off' && this.host.reach() === 'offline' ? t('Offline')
+      : state === 'off' ? this.lockedWords() || t('Not live yet — share this talk or start a live session')
       : state === 'open' ? (n ? t('Live · {n} here', { n: n + 1 }) : t('Live'))
         : state === 'connecting' ? t('Connecting…') : t('Offline')
-    const short = state === 'off' ? t('Go live')
-      : state === 'open' ? (n ? t('Live · {n}', { n: n + 1 }) : t('Live'))
-        : state === 'connecting' ? '…' : t('Offline')
-    live.replaceChildren(el('span', 'tk-long', long), el('span', 'tk-short', short))
-    live.setAttribute('aria-label', long)
-    live.title =
-      state === 'off' ? t('Talk with other copies of this file in real time, end-to-end encrypted')
-        : t('Live session')
-    live.hidden = state === 'off' && this.store.readOnly
+    live.title = said
+    live.setAttribute('aria-label', t('Share') + ' — ' + said)
+
+    const keys = this.$('tkKeys')
+    keys.title = t('Keyboard shortcuts') + ' (?)'
+    keys.setAttribute('aria-label', t('Keyboard shortcuts'))
+    this.helpMenu.trigger.title = t('Help')
+    this.helpMenu.trigger.setAttribute('aria-label', t('Help'))
+    const prefs = this.$('tkPrefs')
+    prefs.title = t('Preferences') + ' (⌘,)'
+    prefs.setAttribute('aria-label', t('Preferences'))
+    this.$('tkApp').setAttribute('aria-label', t('App'))
 
     this.$('tkChHead').textContent = t('Channels')
     this.$('tkPeopleHead').textContent = t('Here now')
@@ -569,9 +925,10 @@ export class View {
 
     const input = this.$<HTMLTextAreaElement>('tkInput')
     const ch = channelOf(doc, this.store.channelId)
-    input.placeholder = ch ? t('Message #{name}', { name: ch.name }) : ''
-    input.setAttribute('aria-label', input.placeholder)
-    input.setAttribute('aria-describedby', 'tkReach')
+    const label = t('Message #{name}', { name: ch?.name ?? this.here?.name ?? '' })
+    input.placeholder = ch && !this.parked ? label : ''
+    input.setAttribute('aria-label', label)
+    input.setAttribute('aria-describedby', this.parked ? 'tkGoneWords' : 'tkReach')
     const send = this.$('tkSend')
     send.title = t('Send (Enter)')
     send.setAttribute('aria-label', t('Send'))
@@ -600,8 +957,9 @@ export class View {
     clip.type = 'button'
     clip.id = id + 'Clip'
     clip.innerHTML = ICON.clip // a constant
-    clip.onclick = () => pick.click()
-    pick.onchange = () => { const files = [...(pick.files ?? [])]; pick.value = ''; void this.addFiles(input, files) }
+    let at = '' // where the chooser was opened: it can stay open a long time
+    clip.onclick = () => { at = this.placeOf(input); pick.click() }
+    pick.onchange = () => { const files = [...(pick.files ?? [])]; pick.value = ''; void this.addFiles(input, files, at || undefined); at = '' }
     form.prepend(clip, pick)
     // the microphone: a recording is sent as a file of this composer (voice.ts)
     wireVoice(form, {
@@ -636,9 +994,20 @@ export class View {
     }
   }
 
+  /** Which conversation a composer writes to now. */
+  private placeOf(input: HTMLTextAreaElement): string {
+    return input.id === 'tkInput' ? this.store.channelId : `${this.store.channelId} ${this.threadId ?? ''}`
+  }
+
   /** Queue files for a composer's next message. Each refusal is one sentence. */
-  private async addFiles(input: HTMLTextAreaElement, files: File[]): Promise<void> {
+  private async addFiles(input: HTMLTextAreaElement, files: File[], at = this.placeOf(input)): Promise<void> {
     if (this.store.readOnly) return
+    const left = (): boolean => {
+      if (at === this.placeOf(input)) return false
+      this.status(t('Nothing was attached: the conversation it was for is not open any more.'))
+      return true
+    }
+    if (files.length && left()) return
     const list = this.pend.get(input) ?? []
     this.pend.set(input, list)
     for (const f of files) {
@@ -653,6 +1022,7 @@ export class View {
         continue
       }
       const read = await readFile(f)
+      if (left()) return
       if (!read) { this.status(t('“{name}” could not be read.', { name })); continue }
       if (list.length < MAX_FILES && !list.some((x) => x.key === read.key && x.name === read.name)) list.push(read)
     }
@@ -665,6 +1035,7 @@ export class View {
     if (!box) return
     const list = this.pend.get(input) ?? []
     box.hidden = !list.length
+    if (this.parked || this.threadGone) this.paintGone() // it offers to save them
     box.replaceChildren(...list.map((f) => {
       const chip = el('span', 'tk-pend')
       chip.appendChild(el('span', 'tk-pend-name', f.name))
@@ -750,7 +1121,7 @@ export class View {
         }
         b.appendChild(badge)
       }
-      b.onclick = () => { this.store.openChannel(c.id); this.root.classList.remove('tk-side-open') }
+      b.onclick = () => { this.store.openChannel(c.id); this.setDrawer(false) }
       li.appendChild(b)
       return li
     }))
@@ -782,25 +1153,249 @@ export class View {
   // ───────────────────────────────────────────────────────────── messages
 
   private onView(): void {
+    // the talk was replaced, and what is being written is for a channel it lacks
+    if (!channelOf(this.store.doc, this.store.channelId)) { this.paint(false); return }
+    // the channel was deleted and nothing was being written in it: the reader is
+    // moved, and told; the cursor is not put into a conversation nobody chose
+    const from = this.store.movedFrom
+    this.store.movedFrom = ''
+    const was = this.here?.id === from ? this.here : undefined
+    this.unguard()
+    this.emo.close() // a picker opened for the composer of the channel just left
+    const on = document.activeElement
+    const idle = !on || on === document.body || (!!on.closest('.tk-chan, .tk-thread') && on.id !== 'tkSearch')
+    this.stowEdit()
+    if (this.parked && this.here) this.pendGone.set(this.here.id, this.pend.get(this.$('tkInput')) ?? [])
+    this.parked = null
     rememberChannel(this.store.doc.docId, this.store.channelId)
     this.newFrom = readMark(this.store.doc, this.store.channelId)
     this.shown = WINDOW
     this.setReply(null, false)
     this.editing = null
     this.closeThread(false)
-    this.query = ''
-    this.$<HTMLInputElement>('tkSearch').value = ''
+    if (!from) {
+      this.query = ''
+      this.$<HTMLInputElement>('tkSearch').value = ''
+    }
     const input = this.$<HTMLTextAreaElement>('tkInput')
     input.value = draft(this.store.doc.docId, this.store.channelId)
     this.grow(input)
     this.takeFiles(input) // what was queued was for the channel just left
+    const waiting = this.pendGone.get(this.store.channelId)
+    if (waiting?.length) { this.pend.set(input, waiting); this.paintPending(input) }
+    this.pendGone.delete(this.store.channelId)
     this.rows.clear()
     this.$('tkList').replaceChildren()
     this.clearNewPill()
     this.paint(true)
     this.scrollToEnd()
     this.maybeRead()
-    this.focusInput()
+    if (!from) this.focusInput()
+    else {
+      if (idle) this.focusList()
+      else this.guard()
+      const name = channelOf(this.store.doc, this.store.channelId)!.name
+      if (was) this.status(t('#{name} was deleted. You are now in #{other}.', { name: was.name, other: name }))
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────── gone
+  //
+  // What somebody is writing in can go away: the channel is deleted or archived,
+  // the thread loses its first message, the message being edited is deleted.
+  // Two rules. THE CURSOR IS NEVER PUT INTO ANOTHER CONVERSATION: the rest of the
+  // sentence, and Enter, would be posted there. NOTHING TYPED IS DROPPED IN
+  // SILENCE: the field stays, the same node, says what happened (gone.ts), and
+  // can be copied from but not sent. When what went comes back, it goes on.
+  // Whose copy did it makes no difference: one's own other tab is another copy.
+
+  /** the open channel went away while it was being written in */
+  private parked: 'deleted' | 'archived' | null = null
+  /** the open thread did */
+  private threadGone = false
+  /** the text of a deleted message's edit box stays in the box */
+  private editKept = false
+  /** the edit box in which a word is being composed */
+  private composing: HTMLTextAreaElement | null = null
+  /** the open channel as last painted */
+  private here?: { id: string; name: string; arch: boolean }
+  /** what was written in a thread that was closed: root id → text */
+  private threadDrafts = new Map<string, string>()
+  private goneMain = goneNotice('tkGone')
+  private gonePane = goneNotice('tkThreadGone')
+  private goneEdit = goneNotice('tkEditGone')
+
+  /** files queued in a channel that went away, for when it is back */
+  private pendGone = new Map<string, NewFile[]>()
+  /** what was written in edit boxes that closed neither saved nor cancelled:
+   *  message id → text. Edit opens with it again. */
+  private editDrafts = new Map<string, string>()
+
+  private stowEdit(): void {
+    const ta = this.editArea()
+    if (ta && this.editing && this.editDirty()) this.editDrafts.set(this.editing, ta.value)
+    this.editing = null
+    this.editingPane = false
+  }
+
+  /** Edit a message. An edit already under way is kept for its message; one whose
+   *  message is gone has nowhere else to be, so it is finished with first. */
+  private startEdit(id: string, pane: boolean): void {
+    const ta = this.editArea()
+    if (ta && this.editing !== id && !findMessage(this.store.doc, this.editing!) && this.editDirty()) {
+      this.status(t('This message was deleted.') + ' ' + t('What you wrote is kept here and cannot be sent.'))
+      ta.focus()
+      return
+    }
+    if (this.editing !== id || this.editingPane !== pane) this.stowEdit()
+    this.editing = id
+    this.editingPane = pane
+    this.paintList(false)
+    this.paintThread(false)
+  }
+
+  // A dialog that was open while the reader was moved gives the focus back to
+  // the composer it was opened from, which is another channel's by now. Until
+  // they press something outside the dialog, it goes to the messages instead.
+  private unguard: () => void = () => {}
+  private guard(): void {
+    const input = this.$('tkInput')
+    const back = (): void => { this.unguard(); this.focusList() }
+    const act = (e: Event): void => { if (!(e.target as HTMLElement | null)?.closest?.('.bkd-overlay')) this.unguard() }
+    input.addEventListener('focus', back)
+    document.addEventListener('pointerdown', act, true)
+    document.addEventListener('keydown', act, true)
+    this.unguard = () => {
+      this.unguard = () => {}
+      input.removeEventListener('focus', back)
+      document.removeEventListener('pointerdown', act, true)
+      document.removeEventListener('keydown', act, true)
+    }
+  }
+
+  private holds(input: HTMLTextAreaElement): boolean {
+    return input.value !== '' || !!this.pend.get(input)?.length || !!input.form?.classList.contains('tk-recording')
+  }
+
+  private editArea(): HTMLTextAreaElement | null {
+    const row = this.editing ? (this.editingPane ? this.paneRows : this.rows).get(this.editing) : undefined
+    return row?.el.querySelector<HTMLTextAreaElement>('.tk-editbox textarea') ?? null
+  }
+
+  private editDirty(): boolean {
+    const ta = this.editArea()
+    return !!ta && (ta.value !== ta.defaultValue || ta === this.composing)
+  }
+
+  private editDirtyIn(pane: boolean): boolean { return this.editingPane === pane && this.editDirty() }
+
+  private writing(): boolean {
+    if (this.store.readOnly) return false
+    return this.holds(this.$('tkInput')) || (!!this.threadId && this.holds(this.$('tkThreadInput'))) || this.editDirty()
+  }
+
+  /** Before a paint: is the open channel still one that can be written in? */
+  private settleGone(): void {
+    const ch = channelOf(this.store.doc, this.store.channelId)
+    const arch = !!ch && isArchived(ch)
+    if (ch && !arch) {
+      if (this.parked) this.status(t('#{name} is back in the list', { name: ch.name }))
+      this.parked = null
+    } else {
+      const went = !ch || (this.here?.id === ch.id && !this.here.arch)
+      if (this.parked || (went && this.writing())) this.parked = ch ? 'archived' : 'deleted'
+      // an edit nobody had begun has nothing to keep
+      if (this.editing && !this.editDirty()) { this.editing = null; this.editingPane = false }
+    }
+    // (moved away and not told yet: onView still has to name the channel that went)
+    if (ch && !this.store.movedFrom) this.here = { id: ch.id, name: ch.name, arch }
+  }
+
+  private goneWords(): string {
+    return this.parked === 'deleted' ? t('This channel was deleted.') : this.parked ? t('This channel was archived.') : ''
+  }
+
+  private paintGone(): void {
+    this.root.classList.toggle('tk-parked', !!this.parked)
+    this.$('tkThread').classList.toggle('tk-parked', this.threadGone)
+    const kept = (input: HTMLTextAreaElement): string => (this.holds(input) ? ' ' + t('What you wrote is kept here and cannot be sent.') : '')
+    const copy = (input: HTMLTextAreaElement): GoneAct[] => {
+      const files = this.pend.get(input) ?? []
+      return [
+        ...(input.value ? [{ label: t('Copy text'), run: () => this.copyText(input) }] : []),
+        ...(files.length ? [{ label: t('Download'), run: () => { for (const f of files) { const b = assetBytes({ assets: { f: f.dataUri } } as unknown as TalkDoc, 'f'); if (b) download(f.name, b) } } }] : []),
+      ]
+    }
+    const input = this.$<HTMLTextAreaElement>('tkInput')
+    if (this.parked) {
+      const acts = copy(input)
+      if (this.parked === 'archived') acts.push({ label: t('Unarchive'), run: () => { this.store.commit(() => { unarchiveChannel(this.store.doc, this.store.channelId) }); this.focusInput() } })
+      const next = this.store.doc.channels.find((c) => c.id !== this.store.channelId && !isArchived(c))
+      if (next) acts.push({ label: t('Go to another channel'), run: () => this.store.openChannel(next.id) })
+      this.goneMain.show(this.goneWords() + kept(input), acts)
+    } else this.goneMain.hide()
+
+    const reply = this.$<HTMLTextAreaElement>('tkThreadInput')
+    if (this.threadId && (this.parked || this.threadGone)) {
+      this.gonePane.show((this.goneWords() || t('The first message of this thread was deleted.')) + kept(reply),
+        [...copy(reply), { label: t('Close thread'), run: () => this.closeThread() }])
+    } else this.gonePane.hide()
+
+    const ta = this.editArea()
+    const words = !ta ? '' : this.goneWords() || (findMessage(this.store.doc, this.editing!) ? '' : t('This message was deleted.'))
+    ta?.parentElement!.classList.toggle('gone', !!words)
+    if (ta) ta.nextElementSibling!.textContent = t('Enter to save · Esc to cancel') // the box outlives a change of language
+    if (ta && words) this.goneEdit.show(words + ' ' + t('What you wrote is kept here and cannot be sent.'), [...copy(ta), { label: t('Cancel'), run: () => this.endEdit(false) }])
+    else this.goneEdit.hide()
+  }
+
+  private copyText(input: HTMLTextAreaElement): void {
+    const fail = (): void => { this.status(t('The browser did not allow copying.')); input.select() }
+    input.focus()
+    try {
+      const p = navigator.clipboard?.writeText(input.value)
+      if (p) p.then(() => this.status(t('Text copied')), fail)
+      else fail()
+    } catch { fail() }
+  }
+
+  /** The message being edited is not in `rows`' list any more. Its text goes to
+   *  `input`, the composer of the same conversation, when nothing is in it; else
+   *  the row stays, and is returned. Decided once: it does not jump later. */
+  private lostEdit(input: HTMLTextAreaElement, there: boolean): HTMLElement | null {
+    const ta = this.editArea()
+    const row = ta?.closest<HTMLElement>('.tk-msg') ?? null
+    if (ta && (ta === this.composing || !there || this.editKept)) return row
+    const had = !!ta && document.activeElement === ta
+    const dirty = this.editDirty()
+    if (dirty && (this.holds(input) || (this.replyTo && input.id === 'tkInput'))) { this.editKept = true; return row }
+    const [from, to] = ta ? [ta.selectionStart, ta.selectionEnd] : [0, 0]
+    this.editing = null
+    this.editingPane = false
+    if (ta && dirty) {
+      input.value = ta.value
+      input.setSelectionRange(from, to)
+      this.grow(input)
+      this.picks.set(input, this.editPeople)
+      if (input.id === 'tkInput') setDraft(this.store.doc.docId, this.store.channelId, input.value)
+      this.status(t('The message you were editing was deleted. Your text is in the message box.'))
+    } else this.status(t('This message was deleted.'))
+    if (had) input.focus()
+    return null
+  }
+
+  /** Keep `row` in `want`, after the nearest row before it that is still there. */
+  private keepRow(want: HTMLElement[], row: HTMLElement): void {
+    let p = row.previousElementSibling as HTMLElement | null
+    while (p && !want.includes(p)) p = p.previousElementSibling as HTMLElement | null
+    want.splice(p ? want.indexOf(p) + 1 : 0, 0, row)
+  }
+
+  /** The focus, when no field may have it: the messages, where letters do nothing. */
+  private focusList(): void {
+    const s = this.$('tkScroll')
+    s.tabIndex = -1
+    s.focus({ preventScroll: true })
   }
 
   private atEnd(): boolean {
@@ -811,6 +1406,7 @@ export class View {
   private scrollToEnd(): void {
     const s = this.$('tkScroll')
     s.scrollTop = s.scrollHeight
+    noteEnd(s)
   }
 
   private clearNewPill(): void { this.pendingNew = 0; this.$('tkNew').hidden = true }
@@ -840,17 +1436,35 @@ export class View {
     const msgs = channelOf(this.store.doc, this.store.channelId)?.messages ?? []
     this.drawn = { last: msgs.at(-1)?.id ?? '', n: msgs.length }
     sweepFiles(this.store.doc)
+    this.settleGone()
     this.paintChrome()
     labelPollButtons(this.root)
     this.paintList(mine)
     this.paintThread(mine)
+    this.paintGone()
     this.paintChannels()
     this.paintPeople()
     this.paintTyping()
     this.afterPaint?.()
     this.receipts?.paint()
     // the message being answered is gone: the bar must not go on quoting it
-    if (this.replyTo && !findMessage(this.store.doc, this.replyTo)) this.setReply(null, false)
+    // (not while its whole channel is gone: that can come back)
+    if (this.replyTo && this.parked !== 'deleted' && !findMessage(this.store.doc, this.replyTo)) this.setReply(null, false)
+  }
+
+  /** "Show earlier messages": one button, kept, so that a paint moves nothing */
+  private earlier = this.earlierButton()
+  private earlierButton(): HTMLButtonElement {
+    const more = el('button', 'tk-earlier')
+    more.type = 'button'
+    more.onclick = () => {
+      const s = this.$('tkScroll')
+      const fromEnd = s.scrollHeight - s.scrollTop
+      this.shown += WINDOW
+      this.paintList(false)
+      s.scrollTop = s.scrollHeight - fromEnd
+    }
+    return more
   }
 
   private paintList(mine: boolean): void {
@@ -858,35 +1472,36 @@ export class View {
     const ch = channelOf(doc, this.store.channelId)
     const list = this.$('tkList')
     const name = this.$('tkChName')
-    name.textContent = ch ? '#' + ch.name : ''
+    name.textContent = ch || this.here ? '#' + (ch ?? this.here!).name : ''
     name.title = this.store.readOnly ? '' : t('Double-click to rename')
     const topic = this.$<HTMLButtonElement>('tkTopic')
     topic.textContent = ch?.topic || (this.store.readOnly ? '' : t('Add a topic'))
     topic.classList.toggle('empty', !ch?.topic)
     topic.disabled = this.store.readOnly
+    topic.hidden = !ch
     this.paintHeadTools(ch)
-    if (!ch) { list.replaceChildren(); return }
 
     if (this.query.trim()) { this.paintSearch(); return }
+    const lost = this.editing && !this.editingPane && !ch?.messages.some((m) => m.id === this.editing)
+      ? this.lostEdit(this.$('tkInput'), !this.parked) : null
+    if (!ch) {
+      for (const id of [...this.rows.keys()]) if (!lost || id !== this.editing) this.rows.delete(id)
+      place(list, lost ? [lost] : [])
+      return
+    }
 
     const wasAtEnd = this.atEnd()
     const before = ch.messages.length
-    const start = Math.max(0, ch.messages.length - this.shown)
+    // the message being edited is always drawn, however many came after it
+    const inEdit = this.editing && !this.editingPane ? ch.messages.findIndex((m) => m.id === this.editing) : -1
+    const start = Math.max(0, Math.min(ch.messages.length - this.shown, inEdit < 0 ? Infinity : inEdit))
     const visible = ch.messages.slice(start)
     const self = authorId()
 
     const want: HTMLElement[] = []
     if (start > 0) {
-      const more = el('button', 'tk-earlier', t('Show earlier messages'))
-      more.type = 'button'
-      more.onclick = () => {
-        const s = this.$('tkScroll')
-        const fromEnd = s.scrollHeight - s.scrollTop
-        this.shown += WINDOW
-        this.paintList(false)
-        s.scrollTop = s.scrollHeight - fromEnd
-      }
-      want.push(more)
+      this.earlier.textContent = t('Show earlier messages')
+      want.push(this.earlier)
     }
     if (!visible.length) want.push(el('div', 'tk-empty', t('Nothing here yet. Say something.')))
 
@@ -921,7 +1536,9 @@ export class View {
         // a row being edited keeps its node, or the caret would be thrown away
         if (row && editing && row.el.querySelector('.tk-editbox')) row.sig = sig
         else {
+          const old = row?.el
           row = { el: this.row(ch, m, cont, reacts, parent, editing, opts), sig }
+          this.carryPicker(old, row.el, m.id)
           this.rows.set(m.id, row)
         }
       }
@@ -929,6 +1546,7 @@ export class View {
       want.push(row.el)
       prev = m
     })
+    if (lost) { this.keepRow(want, lost); live.add(this.editing!) }
     for (const id of [...this.rows.keys()]) if (!live.has(id)) this.rows.delete(id)
     // who has read this reader's newest message, under it (read receipts)
     const seen = this.receipts?.line(ch, visible)
@@ -938,14 +1556,8 @@ export class View {
     const held = holdFocus(list)
     placeTtlLine(want, ch, doc) // who turned disappearing messages on or off
 
-    // place the wanted nodes with as few moves as the change needs
-    let at = list.firstChild
-    for (const node of want) {
-      if (node === at) { at = at.nextSibling; continue }
-      list.insertBefore(node, at)
-    }
-    while (at) { const next = at.nextSibling; list.removeChild(at); at = next }
-
+    place(list, want)
+    rove(list)
     restoreFocus(list, held, () => this.focusInput())
     if (mine || wasAtEnd) this.scrollToEnd()
     else if (before > Number(list.dataset.count ?? before)) {
@@ -1089,10 +1701,16 @@ export class View {
     const own = m.by === self
     const art = el('article', 'tk-msg' + (cont ? ' cont' : '') + (own ? ' own' : '') + (mentionsOf(m).includes(self) ? ' mention-me' : ''))
     art.dataset.id = m.id
+    // reachable from the keyboard: one message in a list takes Tab, the
+    // arrows move between them (rove), and a focused message shows its
+    // controls, as a hovered one does
+    art.tabIndex = -1
     const gutter = el('div', 'tk-gutter')
     if (cont) {
       const tm = el('time', 'tk-time-mini', clock(m.at))
       gutter.appendChild(tm)
+      // a follow-on message draws no name; a screen reader still says whose it is
+      gutter.appendChild(el('span', 'tk-sr', claimedName(m.name) || t('Someone')))
     } else gutter.appendChild(this.avatar(m.by, m.name))
     art.appendChild(gutter)
 
@@ -1193,19 +1811,8 @@ export class View {
       }
       const smile = act(ICON.smile, t('React'), () => {
         const open = acts.querySelector('.tk-picker')
-        if (open) { open.remove(); return }
-        const pick = el('div', 'tk-picker')
-        for (const e of REACTIONS) {
-          const b = el('button', '', e)
-          b.type = 'button'
-          // react first: the repaint finds the focus here, on the emoji, and
-          // puts it on the reaction's chip (removing the picker first drops it)
-          b.onclick = () => { this.react(m.id, e); pick.remove() }
-          b.dataset.ctl = 'pick:' + e
-          pick.appendChild(b)
-        }
-        pick.appendChild(this.moreReactions(m.id, () => pick.remove()))
-        acts.appendChild(pick)
+        if (open) open.remove()
+        else acts.appendChild(this.quickReactions(m.id))
       }, 'react')
       smile.classList.add('tk-act-react')
       // in the pane every reply answers the thread: Reply is its composer
@@ -1216,7 +1823,7 @@ export class View {
       pin.setAttribute('aria-pressed', String(!!opts.pinned))
       if (opts.pinned) pin.title = t('Unpin')
       if (own) {
-        act(ICON.edit, t('Edit'), () => { this.editing = m.id; this.editingPane = !!opts.pane; this.paintList(false); this.paintThread(false) }, 'edit')
+        act(ICON.edit, t('Edit'), () => this.startEdit(m.id, !!opts.pane), 'edit')
         act(ICON.bin, t('Delete'), () => this.confirmDelete(ch, m), 'delete')
       }
       if (own && opts.seen) act(EYE, t('Seen by'), () => this.receipts?.openList(ch.id, m.id), 'seen').classList.add('tk-act-seen')
@@ -1226,15 +1833,50 @@ export class View {
     return art
   }
 
+  /** A message's quick row of reactions. */
+  private quickReactions(id: string): HTMLElement {
+    const pick = el('div', 'tk-picker')
+    // chosen: a row drawn again for this very reaction does not open it again
+    const done = (): void => { pick.classList.add('done') }
+    for (const e of REACTIONS) {
+      const b = el('button', '', e)
+      b.type = 'button'
+      // react first: the repaint finds the focus here, on the emoji, and
+      // puts it on the reaction's chip (removing the picker first drops it)
+      b.onclick = () => { done(); this.react(id, e); pick.remove() }
+      b.dataset.ctl = 'pick:' + e
+      pick.appendChild(b)
+    }
+    pick.appendChild(this.moreReactions(id, () => pick.remove()))
+    return pick
+  }
+
+  /** `next` takes the place of `old`, the same message drawn again: quick
+   *  reactions that were open stay open (somebody else reacted, meanwhile). */
+  private carryPicker(old: HTMLElement | undefined, next: HTMLElement, id: string): void {
+    if (old?.querySelector('.tk-acts > .tk-picker:not(.done)')) next.querySelector('.tk-acts')?.appendChild(this.quickReactions(id))
+  }
+
+  /** ends the edit under way, saved or not */
+  private endEdit: (save: boolean) => void = () => {}
+  private editPeople: Author[] = []
   private editBox(m: Message): HTMLElement {
     const wrap = el('div', 'tk-editbox')
     const ta = el('textarea')
     // a forward's comment is edited; what it forwarded stays (forward.ts)
-    ta.value = commentOf(m)
+    ta.defaultValue = commentOf(m) // what it was, to tell whether anything was written
+    ta.value = this.editDrafts.get(m.id) ?? ta.defaultValue
+    this.editDrafts.delete(m.id)
     ta.rows = 1
-    const done = (save: boolean): void => {
+    // whom it mentions, should its text go on in a composer
+    const names = this.known()
+    this.editPeople = mentionsOf(m).flatMap((by) => (names.get(by) ?? []).map((name) => ({ by, name })))
+    this.editKept = false
+    this.goneEdit.hide()
+    const done = this.endEdit = (save: boolean): void => {
       const text = ta.value
       const inPane = this.editingPane
+      if (save && (this.parked || !findMessage(this.store.doc, m.id))) return
       this.editing = null
       this.editingPane = false
       if (save && text.trim() && withComment(m, text) !== m.text) {
@@ -1249,7 +1891,14 @@ export class View {
       if (inPane && this.threadId) this.$<HTMLTextAreaElement>('tkThreadInput').focus()
       else this.focusInput()
     }
+    ta.addEventListener('compositionstart', () => { this.composing = ta })
+    ta.addEventListener('compositionend', () => {
+      this.composing = null
+      // its message went meanwhile: what waited for the word to be finished
+      window.setTimeout(() => { if (this.editing === m.id && !findMessage(this.store.doc, m.id)) this.paint(false) })
+    })
     ta.onkeydown = (e) => {
+      if (e.key === 'Enter' && wrap.classList.contains('gone')) return // a new line: it cannot be saved
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); done(true) }
       else if (e.key === 'Escape') { e.preventDefault(); done(false) }
     }
@@ -1257,12 +1906,14 @@ export class View {
     wireFormatKeys(ta)
     wrap.appendChild(ta)
     wrap.appendChild(el('span', 'tk-edit-hint', t('Enter to save · Esc to cancel')))
+    wrap.appendChild(this.goneEdit.el)
     queueMicrotask(() => { this.grow(ta); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length) })
     return wrap
   }
 
   private paintSearch(): void {
-    this.rows.clear()
+    // (an edit under way is still there when the search is over)
+    this.clearRows(this.rows)
     paintSearchResults(this.$('tkList'), {
       doc: this.store.doc,
       query: this.query,
@@ -1286,6 +1937,7 @@ export class View {
     const row = this.rows.get(id)?.el
     if (!row) return
     row.scrollIntoView({ block: 'center' })
+    noteEnd(this.$('tkScroll'))
     row.classList.add('flash')
     window.setTimeout(() => row.classList.remove('flash'), 1400)
   }
@@ -1296,6 +1948,7 @@ export class View {
     const searchBox = (): HTMLInputElement => this.$<HTMLInputElement>('tkSearch')
     return {
       host: this.host,
+      shortcuts: () => this.openShortcuts(),
       newChannel: () => this.askChannelName(),
       renameChannel: () => this.askRename(),
       setTopic: () => this.askTopic(),
@@ -1356,7 +2009,7 @@ export class View {
   private send(): void {
     const input = this.$<HTMLTextAreaElement>('tkInput')
     const text = input.value
-    if ((!text.trim() && !this.pend.get(input)?.length) || this.store.readOnly) return
+    if ((!text.trim() && !this.pend.get(input)?.length) || this.store.readOnly || this.parked) return
     if (!authorName()) { this.askName(() => this.send()); return }
     const re = this.replyTo ?? undefined
     const cmd = parsePollCommand(text)
@@ -1379,7 +2032,7 @@ export class View {
   /** Post a poll from the composer's command or its dialog. A command that
    *  is not a poll is said so and kept in the composer, never sent as text. */
   private sendPoll(poll: Poll | 'bad' | 'long', re?: string, input?: HTMLTextAreaElement): void {
-    if (this.store.readOnly) return
+    if (this.store.readOnly || this.parked) return
     if (poll === 'bad') { this.status(t('A poll needs a question and at least 2 different options: /poll Question? | Option A | Option B')); return }
     if (poll === 'long') { this.status(t('A poll has at most {n} options of {max} characters each.', { n: MAX_POLL_OPTIONS, max: MAX_POLL_OPTION })); return }
     if (!authorName()) { this.askName(() => this.sendPoll(poll, re, input)); return }
@@ -1431,6 +2084,7 @@ export class View {
     scroll.id = 'tkThreadScroll'
     const list = el('div', 'tk-list')
     list.id = 'tkThreadList'
+    this.wireRove(list)
     scroll.appendChild(list)
     const form = el('form', 'tk-composer')
     form.id = 'tkThreadComposer'
@@ -1444,11 +2098,17 @@ export class View {
     form.append(input, send)
     form.onsubmit = (e) => { e.preventDefault(); this.sendThread() }
     input.onkeydown = (e) => {
-      if (this.atKey(e) || this.emo.key(e)) return
+      if (this.atKey(e) || this.emo.key(e) || this.parked || this.threadGone) return
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.sendThread() }
       else if (e.key === 'ArrowUp' && !input.value) { this.editLastOwn(true); e.preventDefault() }
     }
-    input.oninput = () => { this.grow(input); this.noteTyping(!!input.value); this.atInput(input); this.emo.input(input) }
+    input.oninput = () => {
+      this.grow(input)
+      this.noteTyping(!!input.value)
+      this.atInput(input)
+      this.emo.input(input)
+      if (this.parked || this.threadGone) this.paintGone()
+    }
     input.onblur = () => { this.atClose(); this.emo.acClose() }
     const pending = el('div', 'tk-pending')
     pending.id = 'tkThreadPending'
@@ -1461,24 +2121,48 @@ export class View {
     const reach = el('p', 'tk-reach tk-reach-thread')
     reach.id = 'tkThreadReach'
     reach.setAttribute('aria-hidden', 'true') // the field is described by tkReach, which says the same
-    pane.append(head, scroll, pending, reach, form)
+    pane.append(head, scroll, this.gonePane.el, pending, reach, form)
+    this.$('tkGoneAt').replaceWith(this.goneMain.el)
+  }
+
+  /** What is written in the open thread leaves the field with the thread, or it
+   *  would be sent to the next one opened; it is there again with this one. */
+  private stowReply(): void {
+    const input = this.$<HTMLTextAreaElement>('tkThreadInput')
+    if (this.threadId && input.value) this.threadDrafts.set(this.threadId, input.value)
+    else if (this.threadId) this.threadDrafts.delete(this.threadId)
+    input.value = ''
+    this.grow(input)
   }
 
   private openThread(id: string): void {
-    this.threadId = id
-    this.paneRows.clear()
+    if (id !== this.threadId) {
+      this.stowReply()
+      if (this.editingPane) this.stowEdit()
+      this.takeFiles(this.$<HTMLTextAreaElement>('tkThreadInput'))
+      this.threadGone = false
+      this.threadId = id
+      const input = this.$<HTMLTextAreaElement>('tkThreadInput')
+      input.value = this.threadDrafts.get(id) ?? ''
+    }
+    this.clearRows(this.paneRows)
     this.paintThread(true)
+    this.grow(this.$('tkThreadInput'))
+    this.paintGone()
     if (this.threadId && !this.store.readOnly) this.$<HTMLTextAreaElement>('tkThreadInput').focus()
   }
 
   private closeThread(focus = true): void {
     if (!this.threadId) return
     const inside = this.$('tkThread').contains(document.activeElement)
+    this.stowReply()
     this.threadId = null
-    if (this.editingPane) { this.editing = null; this.editingPane = false }
+    this.threadGone = false
+    if (this.editingPane) this.stowEdit()
     this.takeFiles(this.$<HTMLTextAreaElement>('tkThreadInput'))
     this.atClose()
     this.paintThread(false)
+    this.paintGone()
     if (focus && inside) this.focusInput()
   }
 
@@ -1489,16 +2173,31 @@ export class View {
     const msgs = this.threadId && ch ? threadOf(doc, this.threadId) : []
     // the root is gone (deleted, or its channel is): there is no thread to show
     if (!ch || !msgs.length || msgs[0].id !== this.threadId || !ch.messages.includes(msgs[0])) {
-      // the thread went away under the focus (its root deleted): the channel's composer
+      const list = this.$('tkThreadList')
+      const inEdit = !!this.editing && this.editingPane
+      if (inEdit && !this.editDirty()) { this.editing = null; this.editingPane = false }
+      // something is being written in it: it stays, and says so ("gone")
+      if (this.threadId && (this.threadGone || this.editDirtyIn(true) || this.holds(this.$('tkThreadInput')))) {
+        this.threadGone = true
+        const row = this.editing && this.editingPane ? this.paneRows.get(this.editing)?.el : undefined
+    for (const id of [...this.paneRows.keys()]) if (!row || id !== this.editing) this.paneRows.delete(id)
+        place(list, row ? [row] : [])
+        return
+      }
       const lost = !!this.threadId && pane.contains(document.activeElement)
+      if (this.threadId) this.threadDrafts.delete(this.threadId) // (nothing is in it)
+      if (lost && !this.parked) this.status(t('The first message of this thread was deleted.'))
       this.threadId = null
+      this.threadGone = false
       this.paneRows.clear()
       pane.hidden = true
       this.root.classList.remove('tk-thread-open')
-      this.$('tkThreadList').replaceChildren()
-      if (lost && (!document.activeElement || document.activeElement === document.body)) this.focusInput()
+      list.replaceChildren()
+      // not to the channel's composer: what is typed on would be posted there
+      if (lost) this.focusList()
       return
     }
+    this.threadGone = false
     pane.hidden = false
     this.root.classList.add('tk-thread-open')
     pane.setAttribute('aria-label', t('Thread'))
@@ -1521,6 +2220,8 @@ export class View {
     const self = authorId()
     const known = this.known()
     const rootId = msgs[0].id
+    const edited = this.editing && this.editingPane && !msgs.some((m) => m.id === this.editing)
+      ? this.lostEdit(this.$('tkThreadInput'), !this.parked) : null
     const want: HTMLElement[] = []
     const live = new Set<string>()
     const reactIdx = reactionIndex(doc)
@@ -1530,12 +2231,14 @@ export class View {
       const parent = m.re ? byId.get(m.re) : undefined
       const editing = this.editing === m.id && this.editingPane
       const opts: RowOpts = { names: this.namesFor(m, known), pane: true, noQuote: i === 0 || m.re === rootId, pinned: isPinned(doc, m.id), ...this.fwdOpts(m) }
-      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, reacts, parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m)), pollSig(doc, m)])
+      const sig = JSON.stringify([m.text, m.name, m.at, m.edited ?? 0, reacts, opts.noQuote ? '' : parent ? [parent.name, parent.text] : m.re ? 'gone' : '', editing, m.by === self, this.store.readOnly, opts, mentionsOf(m).includes(self), fileStamp(doc, filesOf(m)), pollSig(doc, m)])
       let row = this.paneRows.get(m.id)
       if (!row || row.sig !== sig) {
         if (row && editing && row.el.querySelector('.tk-editbox')) row.sig = sig
         else {
+          const old = row?.el
           row = { el: this.row(ch, m, false, reacts, parent, editing, opts), sig }
+          this.carryPicker(old, row.el, m.id)
           this.paneRows.set(m.id, row)
         }
       }
@@ -1546,10 +2249,12 @@ export class View {
         want.push(this.divider(n === 1 ? t('1 reply') : t('{n} replies', { n }), 'thread', 'tk-thread-count'))
       }
     })
+    if (edited) { this.keepRow(want, edited); live.add(this.editing!) }
     for (const id of [...this.paneRows.keys()]) if (!live.has(id)) this.paneRows.delete(id)
     const held = holdFocus(this.$('tkThreadList'))
     place(this.$('tkThreadList'), want)
-    if (mine || wasAtEnd) scroll.scrollTop = scroll.scrollHeight
+    rove(this.$('tkThreadList'))
+    if (mine || wasAtEnd) { scroll.scrollTop = scroll.scrollHeight; noteEnd(scroll) }
     restoreFocus(this.$('tkThreadList'), held, () => this.focusThreadInput())
   }
 
@@ -1557,13 +2262,14 @@ export class View {
     const input = this.$<HTMLTextAreaElement>('tkThreadInput')
     const text = input.value
     const root = this.threadId
-    if ((!text.trim() && !this.pend.get(input)?.length) || this.store.readOnly || !root) return
+    if ((!text.trim() && !this.pend.get(input)?.length) || this.store.readOnly || !root || this.parked || this.threadGone) return
     if (!authorName()) { this.askName(() => this.sendThread()); return }
     const cmd = parsePollCommand(text)
     if (cmd) { this.sendPoll(cmd, root, input); return }
     const mentions = this.takeMentions(input, text)
     const files = this.takeFiles(input)
     this.store.commit(() => { post(this.store.doc, this.store.channelId, me(), text, root, undefined, mentions, files) })
+    this.threadDrafts.delete(root)
     input.value = ''
     this.grow(input)
     this.noteTyping(false)
@@ -1713,10 +2419,7 @@ export class View {
     const msgs = pane ? (this.threadId && ch ? threadOf(this.store.doc, this.threadId) : []) : ch?.messages ?? []
     const last = msgs.slice().reverse().find((m) => m.by === self)
     if (!last) return
-    this.editing = last.id
-    this.editingPane = pane
-    this.paintList(false)
-    this.paintThread(false)
+    this.startEdit(last.id, pane)
   }
 
   private setReply(id: string | null, focus = true): void {
@@ -1770,7 +2473,6 @@ export class View {
       if (!v.trim()) return
       setAuthorName(v)
       this.host.nameChanged()
-      this.paint(false)
       then?.()
     })
   }
@@ -1780,7 +2482,7 @@ export class View {
       let made: Channel | null = null
       this.store.commit(() => { made = addChannel(this.store.doc, v) })
       const ch = made as Channel | null
-      if (ch) this.store.openChannel(ch.id)
+      if (ch) { this.store.openChannel(ch.id); this.setDrawer(false) }
     })
   }
 
@@ -1804,6 +2506,7 @@ export class View {
       return del
     }
     this.prompt(t('Rename channel'), t('Name'), ch.name, t('Rename'), (v) => {
+      if (!channelOf(this.store.doc, ch.id)) { this.status(t('This channel was deleted.')); return }
       this.store.commit(() => { renameChannel(this.store.doc, ch.id, v) })
     }, removal)
   }
@@ -1812,6 +2515,7 @@ export class View {
     const ch = channelOf(this.store.doc, this.store.channelId)
     if (!ch || this.store.readOnly) return
     this.prompt(t('Topic of #{name}', { name: ch.name }), t('What this channel is for'), ch.topic ?? '', t('Save'), (v) => {
+      if (!channelOf(this.store.doc, ch.id)) { this.status(t('This channel was deleted.')); return }
       this.store.commit(() => { setTopic(this.store.doc, ch.id, v) })
     }, (close) => {
       // the channel's other setting: its disappearing messages (disappear.ts)
@@ -1873,28 +2577,6 @@ export class View {
     all.onclick = () => { d.close(); this.host.exportMarkdown('all') }
     d.open()
   }
-
-  private openLive(): void {
-    const body = el('div', 'tk-form')
-    const state = this.host.liveState()
-    body.appendChild(el('p', '', state === 'open'
-      ? t('This talk is live. Every copy of this file that is open joins it, end-to-end encrypted: the relay passes sealed messages it cannot read.')
-      : state === 'connecting' ? t('Connecting to the relay…')
-        : t('The relay is not reachable. Messages you write are kept in this file and sent when it is.')))
-    body.appendChild(el('p', 'tk-dim', t('The relay keeps a live talk for 30 days after anyone last used it. Your saved file is the record.')))
-    const invite = el('button', 'tk-btn', t('Save an invite copy…'))
-    invite.type = 'button'
-    invite.disabled = !this.host.canInvite()
-    const stop = el('button', 'tk-btn tk-danger', t('Stop sharing'))
-    stop.type = 'button'
-    const close = el('button', 'tk-btn tk-primary', t('Done'))
-    close.type = 'button'
-    const d = this.liveDialog = createDialog({ title: t('Live session'), content: body, actions: [stop, invite, close] })
-    invite.onclick = () => { d.close(); this.host.saveCopy('invite') }
-    stop.onclick = () => { d.close(); this.host.stopLive() }
-    close.onclick = () => d.close()
-    d.open()
-  }
 }
 
 // ─────────────────────────────────────────────────────────────── rendering
@@ -1952,16 +2634,6 @@ function renderInline(into: HTMLElement, nodes: Inline[], names: string[], chans
       into.appendChild(node)
     }
   }
-}
-
-/** An image takes its height only once it is decoded, after the list has been
- *  scrolled. A reader who was at the end stays at the end. `load` does not
- *  bubble, so it is caught on the way down; growing fires no scroll event, so
- *  `end` still says where the reader was before it. */
-function followImages(scroll: HTMLElement): void {
-  let end = true
-  scroll.addEventListener('scroll', () => { end = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 48 }, { passive: true })
-  scroll.addEventListener('load', () => { if (end) scroll.scrollTop = scroll.scrollHeight }, true)
 }
 
 /** A message in a few words: its text, or the name of what it carries. */

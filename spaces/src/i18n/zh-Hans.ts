@@ -792,6 +792,12 @@ export const zh_Hans: Catalog = {
   "Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.": "直接发送此文件不会与任何人连接。要一起编辑，请通过“{invite}”发送副本。",
   "Access reset — copies you sent before can no longer join": "访问已重置 — 之前发送的副本无法再加入",
   "Turn on the live session for this file. A plain copy you saved before does not connect; send a new one.": "为此文件开启实时会话。之前保存的普通副本不会连接，请发送新的副本。",
+  "Someone deleted the line you were in.": "有人删除了你所在的那一行。",
+  "Someone deleted the page you were on.": "有人删除了你所在的页面。",
+  "Someone moved the line you were in to another page.": "有人把你所在的那一行移到了另一个页面。",
+  "Someone deleted this line. What you wrote in it is kept as a new line.": "有人删除了这一行。你在其中写的内容已保留为新的一行。",
+  "Someone has changed this since, so it was left as it is.": "之后有人改动过这里，因此保持原样。",
+  "Someone has changed part of this since; that part was left as it is.": "之后有人改动过其中一部分，该部分保持原样。",
   "Save this file too, so it is live the next time you open it.": "请同时保存此文件，这样下次打开时仍会实时连接。",
   "Not loaded — opening it would tell that site you opened this space.": "未加载 — 加载会让该网站知道你打开了这个空间。",
   "Not sharing yet — click to start a live session": "尚未共享 — 点击开始实时协作",
@@ -1463,4 +1469,5 @@ export const zh_Hans: Catalog = {
   "Keep the file": "保留文件",
   "Restore anyway": "仍然恢复",
   "Crash recovery is off for this space — it’s too large to keep a backup copy. Save often.": "此空间的崩溃恢复已关闭 — 文件太大，无法保留备份。请经常保存。",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "此副本中没有这张图片。当拥有该图片的人也打开此文档时，它就会显示。",
 }

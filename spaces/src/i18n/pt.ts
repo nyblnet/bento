@@ -799,6 +799,12 @@ export const pt: Catalog = {
   "Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.": "Enviar este arquivo como está não conecta ninguém. Para trabalhar em conjunto, envie uma cópia em “{invite}”.",
   "Access reset — copies you sent before can no longer join": "Acesso redefinido — as cópias que você enviou antes não podem mais entrar",
   "Turn on the live session for this file. A plain copy you saved before does not connect; send a new one.": "Ative a sessão ao vivo para este arquivo. Uma cópia simples salva antes não se conecta; envie uma nova.",
+  "Someone deleted the line you were in.": "Alguém excluiu a linha em que você estava.",
+  "Someone deleted the page you were on.": "Alguém excluiu a página em que você estava.",
+  "Someone moved the line you were in to another page.": "Alguém moveu a linha em que você estava para outra página.",
+  "Someone deleted this line. What you wrote in it is kept as a new line.": "Alguém excluiu esta linha. O que você escreveu nela foi mantido em uma nova linha.",
+  "Someone has changed this since, so it was left as it is.": "Alguém alterou isto depois, então ficou como está.",
+  "Someone has changed part of this since; that part was left as it is.": "Alguém alterou parte disto depois; essa parte ficou como está.",
   "Save this file too, so it is live the next time you open it.": "Salve também este arquivo para que ele esteja ao vivo na próxima vez que você o abrir.",
   "Not loaded — opening it would tell that site you opened this space.": "Não carregada — abri-la diria a esse site que você abriu este espaço.",
   "Not sharing yet — click to start a live session": "Ainda não está compartilhando — clique para iniciar uma sessão ao vivo",
@@ -1470,4 +1476,5 @@ export const pt: Catalog = {
   "Keep the file": "Manter o arquivo",
   "Restore anyway": "Restaurar mesmo assim",
   "Crash recovery is off for this space — it’s too large to keep a backup copy. Save often.": "A recuperação de falhas está desativada para este espaço: ele é grande demais para manter uma cópia de segurança. Salve com frequência.",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "Esta imagem não está nesta cópia. Ela aparecerá quando alguém que a tenha também abrir o documento.",
 }

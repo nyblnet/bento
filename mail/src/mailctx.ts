@@ -42,6 +42,8 @@ export interface MailMenuHost {
   starred(th: Thread): boolean;
   moveChoices(th: Thread): MenuItem[];
   labelChoices(th: Thread): MenuItem[];
+  /** picking several: whether this list can, whether it is, and do or undo it */
+  pick: { can(): boolean; has(th: Thread): boolean; toggle(th: Thread): void };
   exportEml(item: ThreadMessage): void;
   /** the message's source, in its own window */
   source(item: ThreadMessage): void;
@@ -76,6 +78,7 @@ export function wireMailMenus(host: MailMenuHost): void {
     const inArchive = th.items.every((it) => it.folder.role === 'archive');
     const items: CtxItem[] = [
       run('mail.open', t('Open')),
+      ...(host.pick.can() ? [{ label: host.pick.has(th) ? t('Unselect') : t('Select'), run: () => host.pick.toggle(th) }] : []),
       'sep',
       run('mail.reply'), run('mail.reply-all'), run('mail.forward'),
       'sep',
@@ -203,7 +206,7 @@ export function wireMailMenus(host: MailMenuHost): void {
 }
 
 /** Put text on the clipboard; true when it got there. */
-async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;

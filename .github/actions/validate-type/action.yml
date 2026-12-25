@@ -440,6 +440,13 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-type-canon.ts
 
+    - name: Type follow rig
+      # Where a cursor goes when somebody else edits: 400 random sessions of two
+      # people in one paragraph on the real sync engine, a paragraph split,
+      # joined and deleted by the other, and undo that leaves their edits alone.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-type-follow.ts
+
     - name: Type compare rig
       # Comparing with another file is a VIEW: nothing commits, and the diff
       # runs from that file to this one. Asserts which side is <del> and which

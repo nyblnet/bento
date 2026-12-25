@@ -34,7 +34,7 @@ import './collab.css';
 import { inviteCopy, readerCopy } from './share.ts';
 import { serializeAuto, writeUpdatedFileAs } from '../../kernel/src/save.ts';
 import { lsGet, lsSet } from '../../kernel/src/storage.ts';
-import { offlineEnabled } from '../../kernel/src/net.ts';
+import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts';
 import {
   joinFromDoc, neverShared, onlineTransport, rotateKeys, settleShare, shareState,
   sharingOn, startSharing, stopSharing,
@@ -92,6 +92,10 @@ function blockLabel(doc: TypeDoc, blockId: string): string {
 
 // ───────────────────────────────────────────────────────────────── the wire
 
+/** Bring the sync state in the document up to date, before the file is written: the timer
+ *  below may be half a second behind, and hold what was just deleted. */
+export let stampNow = (): void => {};
+
 export function initCollab(store: Store, editor: Editor): void {
   const paper = document.getElementById('paper');
 
@@ -101,8 +105,14 @@ export function initCollab(store: Store, editor: Editor): void {
     // The LAST caret in the document, not null, while focus is in the chrome:
     // a peer reaching for the toolbar has not left the paragraph.
     () => { const c = editor.caret() ?? lastCaret; lastCaret = c; return { block: c?.id ?? '', at: c?.at, to: c?.to }; },
-    () => { editor.render(); repaint(); },
+    (change) => { editor.applyRemote(change); repaint(); },
+    () => editor.near(),
   );
+  editor.clock = () => session.state?.lamport ?? 0;
+  editor.onCorrected = () => { setTimeout(() => session.flush(), 0); };
+  store.onRefused = () => toast(t('Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.'));
+  editor.onLeftOut = () => toast(t('The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.'));
+  editor.onKept = () => toast(t('Someone deleted this paragraph. What you typed is kept.'));
   // Remote carets: where each peer is typing, drawn on the page (carets.ts),
   // and our own caret pushed to them as it moves (throttled in the session).
   if (paper) mountCarets(session, store, paper);
@@ -131,6 +141,7 @@ export function initCollab(store: Store, editor: Editor): void {
   // a stamp that is at most a beat stale is exactly as good as one taken at
   // the instant of the click — the state itself is already flushed/diffed.
   let stampT: number | undefined;
+  stampNow = () => { clearTimeout(stampT); session.stampInto(store.doc); };
   store.on(() => {
     clearTimeout(stampT); // stampInto itself leaves a file whose sharing was stopped alone
     stampT = setTimeout(() => session.stampInto(store.doc), 500) as unknown as number;
@@ -175,9 +186,10 @@ export function initCollab(store: Store, editor: Editor): void {
 
   function wireOnlineStatus() {
     const tr = onlineTransport();
+    const offline = offlineEnabled();
     if (!tr) {
       shareB.classList.remove('live', 'connecting');
-      shareB.title = t('Not sharing yet — click to start a live session');
+      shareB.title = offline ? t('Offline mode is on — nothing leaves this computer.') : t('Not sharing yet — click to start a live session');
       return;
     }
     // Now, and once more when the caller is done: a transport closed because its
@@ -185,8 +197,8 @@ export function initCollab(store: Store, editor: Editor): void {
     // and the button would stay on "Connecting…" over a document nobody shared.
     tr.onStatus = () => { wireOnlineStatus(); queueMicrotask(wireOnlineStatus); };
     shareB.classList.toggle('live', tr.status === 'open');
-    shareB.classList.toggle('connecting', tr.status !== 'open');
-    shareB.title = tr.status === 'open'
+    shareB.classList.toggle('connecting', tr.status !== 'open' && !offline);
+    shareB.title = offline ? t('Offline mode is on — nothing leaves this computer.') : tr.status === 'open'
       ? t('Live — this document is being shared')
       : t('Connecting to the live session…');
     if (wrap.classList.contains('open')) renderPanel();
@@ -354,9 +366,10 @@ export function initCollab(store: Store, editor: Editor): void {
     let written = false;
     await goLive();
     session.stampInto(store.doc);
+    // The keys are read again: the first share has just given the document its own.
     // Built in share.ts, the one place share copies are minted (and the place
     // test-export-secrets and test-type-share inspect).
-    const clone = await inviteCopy(store.doc, c.ownerPriv, { withHistory });
+    const clone = await inviteCopy(store.doc, store.doc.collab!.ownerPriv!, { withHistory });
     try {
       written = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'invite' });
       if (written) toastLive(t('Editor copy saved — recipients join live with edit access'));
@@ -512,6 +525,8 @@ export function initCollab(store: Store, editor: Editor): void {
   wireOnlineStatus();
   tryJoin();
   store.on(() => tryJoin());
+  // offline mode turned here or in another tab: join if shared, and say what holds now
+  onOfflineSwitch((offline) => { if (!offline) tryJoin(); wireOnlineStatus(); if (wrap.classList.contains('open')) renderPanel(); });
 
   // scripting surface, per PLATFORM §7 (mirrors bento/slides window.bento.sync)
   const w = window as unknown as { bento?: Record<string, unknown> };
@@ -521,7 +536,8 @@ export function initCollab(store: Store, editor: Editor): void {
       peers: () => session.peers(),
       flush: () => session.flush(),
       transports: () => session.transportKinds,
-      share: () => { void goLive().then(() => session.tellTabs()); return store.doc.collab; },
+      // resolves with the block once it is live: the first share gives it its keys
+      share: () => goLive().then(() => { session.tellTabs(); return store.doc.collab; }),
       unshare: () => stopSharing(session, hostStore(store)),
       online: () => onlineTransport()?.status ?? 'off',
     };

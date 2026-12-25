@@ -54,6 +54,15 @@ export interface SidebarHost {
   repaint(): void
 }
 
+/** Shut the phone's drawer for something that opens over the talk. What had the
+ *  focus in it is out of reach then, so the drawer's button gets it first, and
+ *  gets it back from a dialog. */
+export function leaveDrawer(root: HTMLElement): void {
+  if (!root.classList.contains('tk-side-open')) return
+  root.querySelector<HTMLElement>('#tkSide')?.focus()
+  root.classList.remove('tk-side-open')
+}
+
 export class Sidebar {
   private root: HTMLElement
   private host: SidebarHost
@@ -229,7 +238,8 @@ export class Sidebar {
       else m.item(t('Archive channel'), () => this.setArchived(ch.id, true)).title = t('Out of the list and read-only, for everyone. Nothing is deleted.')
     }
     m.separator()
-    m.item(t('Browse channels…'), () => this.openBrowser())
+    // (the dialog gives the focus back to what had it: the row is gone by then)
+    m.item(t('Browse channels…'), () => { m.trigger.focus(); this.openBrowser() })
   }
 
   private toggleStar(): void {

@@ -792,6 +792,12 @@ export const zh_Hant: Catalog = {
   "Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.": "直接傳送此檔案不會與任何人連線。要一起編輯，請透過「{invite}」傳送副本。",
   "Access reset — copies you sent before can no longer join": "存取權已重設 — 之前傳送的副本無法再加入",
   "Turn on the live session for this file. A plain copy you saved before does not connect; send a new one.": "為此檔案開啟即時會話。之前儲存的一般副本不會連線，請傳送新的副本。",
+  "Someone deleted the line you were in.": "有人刪除了你所在的那一行。",
+  "Someone deleted the page you were on.": "有人刪除了你所在的頁面。",
+  "Someone moved the line you were in to another page.": "有人把你所在的那一行移到了另一個頁面。",
+  "Someone deleted this line. What you wrote in it is kept as a new line.": "有人刪除了這一行。你在其中寫的內容已保留為新的一行。",
+  "Someone has changed this since, so it was left as it is.": "之後有人改動過這裡，因此保持原樣。",
+  "Someone has changed part of this since; that part was left as it is.": "之後有人改動過其中一部分，該部分保持原樣。",
   "Save this file too, so it is live the next time you open it.": "請同時儲存此檔案，這樣下次開啟時仍會即時連線。",
   "Not loaded — opening it would tell that site you opened this space.": "未載入 — 載入會讓該網站知道你開啟了這個空間。",
   "Not sharing yet — click to start a live session": "尚未共享 — 點擊開始即時協作",
@@ -1463,4 +1469,5 @@ export const zh_Hant: Catalog = {
   "Keep the file": "保留檔案",
   "Restore anyway": "仍然還原",
   "Crash recovery is off for this space — it’s too large to keep a backup copy. Save often.": "此空間的當機復原已關閉 — 檔案太大，無法保留備份。請經常儲存。",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "此副本中沒有這張圖片。當擁有該圖片的人也開啟此文件時，它就會顯示。",
 }

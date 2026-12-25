@@ -28,8 +28,8 @@ const APPS = {
   slides: { invite: [['Share', 'Not sharing yet'], ['Invite to edit…']], start: [['Not sharing yet', 'Share'], ['Go live']], stop: [['Live', 'Connecting', 'Share'], ['Stop sharing']] },
   spaces: { invite: [['Share', 'Not sharing yet'], ['Invite to edit…']], start: [['Share', 'Not sharing yet'], ['Go live']], stop: [['Live', 'Connecting', 'Share'], ['Stop sharing']] },
   type: { invite: [['Share', 'Not sharing yet'], ['Invite to edit…']], start: [['Share', 'Not sharing yet'], ['Go live']], stop: [['Live', 'Connecting', 'Share'], ['Stop sharing']] },
-  draw: { start: [['Share'], ['Start sharing'], ['Done']], stop: [['Share', 'Live', 'Connecting'], ['Stop sharing'], ['Done']] },
-  talk: { start: [['Start live session', 'Go live']], stop: [['Live', 'Connecting', 'Offline', '…'], ['Stop sharing']] },
+  draw: { copy: [['Share', 'Live', 'Connecting'], ['Save an invite copy…']], start: [['Share'], ['Start sharing'], ['Done']], stop: [['Share', 'Live', 'Connecting'], ['Stop sharing'], ['Done']] },
+  talk: { copy: [['Share'], ['Save an invite copy…']], start: [['Share'], ['Start live session']], stop: [['Share'], ['Stop sharing']] },
 }
 const collabOf = (file) => JSON.parse(readFileSync(file, 'utf8').match(/id="bento-doc"[^>]*>([\s\S]*?)<\/script>/)[1]).collab
 let n = 0
@@ -77,6 +77,8 @@ async function save(t) {
   await d.saveAs(file); await t.p.waitForTimeout(300)
   return file
 }
+/** would closing this tab ask first? */
+const asks = (t) => t.p.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); dispatchEvent(e); return e.defaultPrevented })
 const context = () => browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 900 } })
 const opens = async (file) => { const ctx = await context(), t = await tab(ctx, file), k = t.opened; await ctx.close(); return k }
 
@@ -117,7 +119,36 @@ try {
       }
       const again = await save(B)
       ok(again && collabOf(again).on === true && await opens(again) === 1, 'and what the other one saves connects when it is opened')
+      {
+        // the first share gave the document its keys: both tabs have them, and a file from before finds them here
+        const [was, a, b] = [file, both, again].map(collabOf)
+        await A.p.close(); await B.p.close()
+        const late = await tab(ctx, file), off = !await on(late); await press(late, how.start)
+        const l = collabOf(await save(late))
+        // stopped in the saved file, then one press in the one from before beside it
+        const S = await tab(ctx, again); await press(S, how.stop); await press(late, how.start)
+        const two = [await on(S), await on(late), S.live, late.live].join(' ')
+        ok(two === 'true true 1 1', `the saved file and the one from before, side by side: Go live in either holds in both (${two})`); await S.p.close()
+        ok(['room', 'key', 'ownerPriv'].every((k) => was[k] !== a[k] && a[k] === b[k] && a[k] === l[k]) && off, 'its keys are new since the first share, the same in both tabs, and in the file from before when that is shared again')
+      }
       await ctx.close()
+      {
+        // the first thing somebody presses is an invite
+        const ctx = await context(), D = await tab(ctx, file)
+        if (app === 'draw') await press(D, how.start, true) // it offers copies once it is live
+        const got = D.p.waitForEvent('download', { timeout: 9000 }).catch(() => null)
+        await press(D, how.invite ?? how.copy, true)
+        let d = await Promise.race([got, D.p.waitForTimeout(1500).then(() => null)])
+        if (!d) { await D.p.keyboard.press('Enter'); d = await got }
+        const at = join(dir, `invite-${app}.bento.html`); await d.saveAs(at); await D.p.waitForTimeout(500)
+        await D.p.waitForTimeout(3500) // a recovery copy is made by then: it has no keys
+        ok(await asks(D), 'closing without saving asks first: this tab may be the only one that has the keys')
+        const c = collabOf(at), mine = await D.p.evaluate(() => window.bento.doc.collab?.room ?? null), was = collabOf(file), { pub, role, exp, sig } = c.invite ?? {}
+        const key = await crypto.subtle.importKey('raw', Buffer.from(c.owner, 'base64url'), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'])
+        const signed = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, Buffer.from(sig, 'base64url'), new TextEncoder().encode(`inv.${pub}.${role}.${exp ?? 0}`))
+        ok(signed && c.room !== was.room && (mine === null || mine === c.room) && !c.ownerPriv && await opens(at) === 1, `an invite as the first share: signed for the new keys, and it connects (${signed}, ${mine === c.room})`)
+        await ctx.close()
+      }
       if (how.invite) {
         // the file dialog of a share, up while another tab is opened, and then cancelled
         const ctx = await context(), D = await tab(ctx, file)

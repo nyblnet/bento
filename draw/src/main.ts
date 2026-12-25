@@ -40,6 +40,7 @@ import { isInkTool } from './inktools.ts'
 import { starterDoc } from './starter.ts'
 import { savedNow, wireAutosave } from './autosave.ts'
 import { buildDrawPreview } from './preview.ts'
+import { elKey } from './sync/crdt.ts'
 import { wireLive } from './live.ts'
 import { createCollab } from './collab.ts'
 import { decorate, readStyle, type NewStyle } from './presets.ts'
@@ -277,6 +278,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   let repaintStyle = (): void => {}
   const canvas = new Canvas(store, stage, {
     onLabel: (id) => mind?.onLabel(id),
+    onSay: (text) => toast(text),
     onTool: (tool) => { for (const [b, on] of toolButtons) b.classList.toggle('on', on(tool)); paintInk(); repaintStyle(); comments?.toolChanged(); toolHook(tool) },
     onCamera: (cam) => {
       comments?.onCamera()
@@ -697,7 +699,12 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     if (p.shapes.length && !confirm(t('Delete "{name}" and the {n} items on it?', { name: p.name, n: String(p.shapes.length) }))) return
     store.changeDoc(() => { removePage(store.doc, p.id) })
   }
+  /** A page being renamed in its tab: the strip waits for it (somebody else
+   *  adding a page would take the box away, with half a name in it). */
+  let renaming: { page: string; input: HTMLInputElement } | null = null
   const paintPages = (): void => {
+    if (renaming?.input.isConnected && store.doc.pages.some((p) => p.id === renaming!.page)) return
+    if (renaming) { const { input } = renaming; renaming = null; input.dispatchEvent(new Event('d-gone')) }
     const word = pagesMenu.trigger.querySelector('.bkm-label') as HTMLElement
     word.textContent = store.page.name
     word.dir = 'auto'
@@ -718,17 +725,23 @@ function mount(doc: DrawDoc, repaired: string[]): void {
         b.replaceWith(input)
         input.focus()
         input.select()
+        renaming = { page: p.id, input }
         let done = false
+        // its page was deleted: the name is nobody's
+        input.addEventListener('d-gone', () => { done = true })
         const end = (keep: boolean): void => {
           if (done) return
           done = true
+          renaming = null
           const v = input.value.trim().slice(0, 80)
-          if (keep && v && v !== p.name) store.changeDoc(() => { p.name = v })
+          const page = store.doc.pages.find((g) => g.id === p.id)
+          if (keep && page && v && v !== page.name) store.changeDoc(() => { page.name = v })
           else paintPages()
         }
         input.addEventListener('blur', () => end(true))
         input.addEventListener('keydown', (e) => {
           e.stopPropagation()
+          if (e.isComposing) return
           if (e.key === 'Enter') end(true)
           if (e.key === 'Escape') end(false)
         })
@@ -914,7 +927,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     requestAnimationFrame(() => { outlineQueued = false; paintOutline() })
   }
 
-  store.on('doc', () => { paintStatus(); paintProps(); queueOutline(); if (store.lastChange.full) paintPages() })
+  store.on('doc', () => { paintStatus(); if (!store.lastChange.typing) paintProps(); queueOutline(); if (store.lastChange.full) paintPages(); if (store.lastChange.kept) toast(t('Someone else has changed this since, so it stays.')) })
   store.on('dirty', paintStatus)
   store.on('view', () => {
     if (store.pageId !== lastPage) { lastPage = store.pageId; paintPages(); placeCamera(); saveView() }
@@ -1471,6 +1484,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
   // ── somebody else's change (sync/session.ts): the chrome follows the drawing
   // without calling it this person's edit
   const live = wireLive(store)
+  const session = live.session
+  if (session) canvas.labels = { flush: () => session.flush(), toks: (page, id) => session.state.txt[elKey(page, id)]?.toks }
   // Share, the faces of who is here, and their pointers on the canvas
   const collab = createCollab({ store, canvas, live, toast })
   status.before(collab.root)
@@ -1481,6 +1496,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     paintProps()
     queueOutline()
     if (store.lastChange.full || store.lastChange.pages) paintPages()
+    // what was under way on it ended with it (canvas.ts), so it is said
+    if (store.lastChange.gone) toast(t('The page you were on was deleted.'))
   })
 
   wireAutosave(store, (restore, discard) => {

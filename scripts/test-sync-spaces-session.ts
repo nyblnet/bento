@@ -196,8 +196,8 @@ H("changeEvents: a remote change must not say 'Edited'")
 {
   const s = space('events')
   const h = host(new SyncSession(s))
-  ok(h.changeEvents.join(',') === 'page',
-    `changeEvents is 'page' — EVERY remote change repaints, not just structural ones (got [${h.changeEvents}])`)
+  ok(h.changeEvents.join(',') === 'remote',
+    `changeEvents is 'remote' — EVERY remote change repaints, not just structural ones (got [${h.changeEvents}])`)
   ok(!h.changeEvents.includes('doc') && !h.structureEvents.includes('doc'),
     "and neither list contains 'doc', which is this app's \"you edited something\" signal")
   ok(h.structureEvents.join(',') === 'tree', `structureEvents is tree (got [${h.structureEvents}])`)
@@ -280,11 +280,11 @@ H('end to end: two tabs of one space converge')
   // bug two browser tabs found and this rig had not: the model held the new
   // sentence while the screen kept the old one.
   let repaints = 0
-  a.on('page', () => { repaints++ })
+  a.on('remote', () => { if (a.arrival?.pages.some((p) => p.blocks.some((x) => /rewritten in B/.test(x.after ?? '')))) repaints++ })
   b.commit(() => { b.doc.pages[0].blocks[0].html = 'rewritten in B' })
   await settle()
   ok(a.doc.pages[0].blocks[0].html === 'rewritten in B', 'a remote text edit reaches the model')
-  ok(repaints > 0, `…and raises a repaint (page events ${repaints})`)
+  ok(repaints > 0, `…and raises a repaint that says which block it is about (${repaints})`)
   ok(saidEdited === 0, `and tab A never said 'doc' — no "Edited" for a colleague's typing (got ${saidEdited})`)
   ok(dot === 1 && a.dirty === true, `but the unsaved dot moved (dirty events ${dot}, flag ${a.dirty})`)
 
@@ -575,6 +575,16 @@ H('the property schema: one person adding a property never removes another\'s')
   await settle(600)
   ok(keys(own) === 'only', `a read-only copy takes what it is sent (${keys(own)})`)
   closeTab(so); closeTab(si)
+}
+
+// ---------------------------------------------------------------------------
+H('an edit that has no place, while the page may not change')
+{
+  // what is held back for an open menu has numbers the next snapshot covers: the relay drops it then
+  const s = space('doc-held'), session = new SyncSession(s) as unknown as { mayApply: () => boolean; applyRemote(o: unknown[]): void; unplaced?(): unknown[] }
+  session.mayApply = () => false
+  session.applyRemote([{ a: 'far', s: 1, l: 50, op: 'set', sl: s.doc.pages[0].id, el: `${s.doc.pages[0].id}\u001fnever`, k: 'indent', v: 3 }])
+  ok(session.unplaced?.().length === 1, 'is among those that are sent to the room again')
 }
 
 // ---------------------------------------------------------------------------

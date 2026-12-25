@@ -9,7 +9,7 @@ import { anim } from './anim'
 import { configureApp } from '../../kernel/src/app.ts'
 import { deckWindowTitle } from './wintitle'
 import { startTheme } from '../../kernel/src/theme.ts'
-import { allowHostRelay, startNetGuard } from '../../kernel/src/net.ts'
+import { allowHostRelay, onOfflineSwitch, startNetGuard } from '../../kernel/src/net.ts'
 import {
   capturePristine, readEmbeddedDoc, serializeFile, serializeAuto, downloadFile,
   suggestedFileName, parseEnvelope, decryptEnvelope, setEncryptionPassword,
@@ -189,12 +189,15 @@ function audienceMode(doc: BentoDoc) {
   const store = new Store(doc)
   const session = new SyncSession(store)
   joinFromDoc(session, store)
+  // opened while offline mode was on: it joins once that is off
+  const unSwitch = onOfflineSwitch((offline) => { if (!offline) joinFromDoc(session, store) })
 
   let exited = false
   let unsubscribeDoc: (() => void) | null = null
   const exitCard = () => {
     if (exited) return
     exited = true
+    unSwitch()
     disconnectOnline(session)
     unsubscribeDoc?.()
     const card = document.createElement('div')
@@ -367,7 +370,9 @@ dismissSplash()
     /**
      * Start an online session (mints doc.collab, connects the relay). Returns
      * status only — `{ started, online }` — never the session block: the keys
-     * stay in the document, where the share copies take them from.
+     * stay in the document, where the share copies take them from. The first share
+     * gives the deck its keys, which takes a moment: wait until `online()` is not
+     * 'off' before you serialize a copy to send.
      */
     share: () => {
       // same guard as editor.goLive(): an audience copy never mints a session

@@ -20,13 +20,19 @@
 
 import type { Block, TypeDoc } from './model.ts';
 import { copyIsReceiveOnly } from './model.ts';
+import { spliceText } from './model.ts';
 import { isKnownKind } from './kinds.ts';
+import { edits, rebase, rebaseField, type RemoteChange } from './follow.ts';
+import { shiftAnchor, textEdit } from './comments.ts';
 import { FROM_LIVE, applyRestore, type RestoreDirection } from '../../kernel/src/docfields.ts';
 import { RESTORE_RULES } from './restorerules.ts';
 
+/** `theirs`: somebody else has since worked on what this step would take away. */
 type Snap =
-  | { kind: 'doc'; doc: TypeDoc }
-  | { kind: 'block'; id: string; index: number; block: Block };
+  | { kind: 'doc'; doc: TypeDoc; theirs?: true }
+  | { kind: 'block'; id: string; index: number; block: Block; anchors: Anchors; theirs?: true };
+/** Where the comments on a block stood in its text, by their key in the document. */
+type Anchors = Record<string, { from: number; to: number; orphan?: true }>;
 
 export type Scope = 'doc' | { block: string };
 type Listener = (doc: TypeDoc) => void;
@@ -109,7 +115,38 @@ export class Store {
     if (scope === 'doc') return { kind: 'doc', doc: clone(this.#doc) };
     const index = this.#doc.body.findIndex(b => b.id === scope.block);
     if (index < 0) return { kind: 'doc', doc: clone(this.#doc) };
-    return { kind: 'block', id: scope.block, index, block: clone(this.#doc.body[index]) };
+    return { kind: 'block', id: scope.block, index, block: clone(this.#doc.body[index]), anchors: this.#anchors(scope.block) };
+  }
+
+  #anchors(id: string): Anchors {
+    const out: Anchors = {};
+    for (const [k, th] of Object.entries(this.#doc.comments ?? {})) {
+      if (th?.block === id) out[k] = { from: th.from, to: th.to, ...(th.orphan ? { orphan: true } : {}) };
+    }
+    return out;
+  }
+
+  /**
+   * Put the comments on a block back where they stood in the text that comes back.
+   * Only where they stand: what was said since, or resolved, stays, and a comment that
+   * is gone stays gone. One made since the step moves along with its words.
+   */
+  #replaceAnchors(id: string, to: Anchors, text: string, back: string): void {
+    const all = this.#doc.comments;
+    if (!all) return;
+    const e = textEdit(text, back), out = { ...all };
+    let moved = false;
+    for (const [k, th] of Object.entries(all)) {
+      if (th?.block !== id) continue;
+      const known = Object.hasOwn(to, k);
+      if (!known && (th.orphan || !e)) continue;
+      const a: Anchors[string] = known ? to[k] : shiftAnchor(th, e!.at, e!.removed, e!.added.length, back.length) ?? { from: th.from, to: th.to, orphan: true as const };
+      if (a.from === th.from && a.to === th.to && !!a.orphan === !!th.orphan) continue;
+      const { orphan: _was, ...rest } = th;
+      out[k] = { ...rest, ...a };
+      moved = true;
+    }
+    if (moved) this.#doc.comments = out;
   }
 
   #push(s: Snap) {
@@ -148,7 +185,7 @@ export class Store {
     // (touch) and a load (replace) do not come this way.
     const sealed = this.#unknownBlocks();
     if (scope !== 'doc' && sealed.has(scope.block)) return;
-    if (opts.undoable !== false && (run === null || run !== this.#run)) this.#push(this.#snap(scope));
+    if (opts.undoable !== false && !this.#together && (run === null || run !== this.#run)) this.#push(this.#snap(scope));
     this.#run = opts.undoable === false ? this.#run : run;
     fn(this.#doc);
     if (sealed.size) this.#doc.body.forEach((b, i) => {
@@ -166,6 +203,15 @@ export class Store {
     return out;
   }
 
+  #together = false;
+  /** The edits `fn` makes are one undo step. */
+  together(fn: () => void): void {
+    if (this.#locked) return;
+    this.#push(this.#snap('doc'));
+    this.#together = true;
+    try { fn(); } finally { this.#together = false; this.#run = null; }
+  }
+
   /** End the current typing run, so the next edit starts a new undo step. */
   breakRun(): void { this.#run = null; }
 
@@ -178,7 +224,89 @@ export class Store {
    * make it revert a colleague's paragraph instead — while also making their
    * edit re-appear on redo, which is worse.
    */
-  touch(): void { this.#emit(); }
+  touch(change?: RemoteChange): void {
+    if (change) for (const s of [...this.#undo, ...this.#redo]) if (!s.theirs && !this.#rebase(s, change)) s.theirs = true;
+    this.#emit();
+  }
+
+  /**
+   * Make a peer's edit in a kept step too. A step holds a whole block, or the whole
+   * document, as it was: put back unchanged, it would also take out everything
+   * others wrote since, here and then in every other copy.
+   *
+   * False when that cannot be done: the step would remove the very paragraph they
+   * wrote in (the second half of one I split), or we changed the same setting. Such a
+   * step is refused when its turn comes (undo). An undo is done whole or not at all.
+   */
+  #rebase(s: Snap, c: RemoteChange): boolean {
+    if (s.kind === 'block') {
+      if (c.removed.has(s.id)) return false;
+      const was = c.edited.has(s.id) ? c.was(s.id) : undefined, now = was && this.block(s.id);
+      if (!was || !now) return true;
+      const b = rebase(s.block, was, now, spliceText);
+      if (!b) return false;
+      for (const [k, a] of Object.entries(s.anchors)) {
+        if (a.orphan) continue;
+        let at: { from: number; to: number } | null = a;
+        for (const e of edits(s.block.text, b.text).reverse()) at &&= shiftAnchor(at, e.from, e.to - e.from, e.text.length, Infinity);
+        s.anchors[k] = at ? { from: at.from, to: at.to } : { ...a, orphan: true };
+      }
+      s.block = b;
+      return true;
+    }
+    const d = s.doc as unknown as Record<string, unknown>, live = this.#doc as unknown as Record<string, unknown>;
+    const fields: [string, unknown][] = [];
+    for (const k of c.fields) {
+      const old = c.before.fields.get(k), to = rebaseField(d[k], old ? JSON.parse(old) : undefined, live[k]);
+      if (!to) return false;
+      fields.push([k, to.value]);
+    }
+    let body = s.doc.body;
+    const redone: [number, Block][] = [];
+    for (const id of c.edited) {
+      const n = this.#doc.body.findIndex(b => b.id === id), now = this.#doc.body[n], was = c.was(id);
+      const i = body[n]?.id === id ? n : body.findIndex(b => b.id === id);      // mostly where it is now
+      if (i < 0 || !now || !was) return false;
+      const b = rebase(body[i], was, now, spliceText, true);
+      if (!b) return false;
+      redone.push([i, b]);
+    }
+    const at = c.removed.size || c.added.size ? new Set(body.map(b => b.id)) : new Set<string>();
+    for (const id of c.removed) if (!at.has(id)) return false;
+    for (const [i, b] of redone) body[i] = b;
+    if (c.removed.size) body = body.filter(b => !c.removed.has(b.id));
+    if (c.added.size) {
+      body = [...body];
+      this.#doc.body.forEach((b, i) => {
+        if (!c.added.has(b.id) || at.has(b.id)) return;
+        let to = 0;
+        for (let k = i - 1; k >= 0; k--) {
+          const j = body.findIndex(x => x.id === this.#doc.body[k].id);
+          if (j >= 0) { to = j + 1; break; }
+        }
+        body.splice(to, 0, clone(b));
+      });
+    }
+    for (const [k, v] of fields) if (v === undefined) delete d[k]; else d[k] = v;
+    // A picture a peer added since: the step would drop its bytes (they are not among
+    // the compared fields, being large). Kept by reference, never copied.
+    for (const k of ['assets', 'blobs']) {
+      const have = live[k] as Record<string, unknown> | undefined;
+      if (have) d[k] = { ...have, ...(d[k] as Record<string, unknown> | undefined) };
+    }
+    s.doc.body = body;
+    return true;
+  }
+
+  /** fires when an undo or redo was refused, so that the person can be told why */
+  onRefused: (() => void) | null = null;
+  /** A step that would take somebody else's work away is dropped, and nothing changes. */
+  #refuse(s: Snap): boolean {
+    if (!s.theirs) return false;
+    this.#run = null;
+    this.onRefused?.();
+    return true;
+  }
 
   /** Replace the whole document — loading a file, or restoring a revision. */
   /**
@@ -231,19 +359,21 @@ export class Store {
     // it had, rather than dropping the user's text on the floor.
     const at = this.#doc.body.findIndex(b => b.id === s.id);
     if (at >= 0) {
-      const inverse: Snap = { kind: 'block', id: s.id, index: at, block: clone(this.#doc.body[at]) };
+      const inverse: Snap = { kind: 'block', id: s.id, index: at, block: clone(this.#doc.body[at]), anchors: this.#anchors(s.id) };
+      this.#replaceAnchors(s.id, s.anchors, inverse.block.text, s.block.text);
       this.#doc.body[at] = s.block;
       return inverse;
     }
     const index = Math.min(s.index, this.#doc.body.length);
     const inverse: Snap = { kind: 'doc', doc: clone(this.#doc) };
+    this.#replaceAnchors(s.id, s.anchors, '', s.block.text);
     this.#doc.body.splice(index, 0, s.block);
     return inverse;
   }
 
   undo(): boolean {
     const s = this.#undo.pop();
-    if (!s) return false;
+    if (!s || this.#refuse(s)) return false;
     this.#redo.push(this.#apply(s));
     this.#run = null;
     this.#emit();
@@ -252,7 +382,7 @@ export class Store {
 
   redo(): boolean {
     const s = this.#redo.pop();
-    if (!s) return false;
+    if (!s || this.#refuse(s)) return false;
     this.#undo.push(this.#apply(s));
     this.#run = null;
     this.#emit();

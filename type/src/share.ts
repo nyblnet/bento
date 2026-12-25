@@ -28,6 +28,7 @@ import { mintInvite } from './sync/online.ts';
 import { projectForCopy } from '../../kernel/src/docfields.ts';
 import { withoutEmbeddedCaps, type TypeDoc } from './model.ts';
 import { TYPE_FIELDS, HISTORY_CLASS } from './docclass.ts';
+import { withoutEmbeddedHistory } from './embedcopy.ts';
 
 // Every share copy starts here, so every one is embed-safe: an embedded
 // document never carries its own sharing keys out of this file, however it got
@@ -57,7 +58,8 @@ export async function inviteCopy(doc: TypeDoc, ownerPriv: string, opts: InviteOp
   // sync, the FRESH invite — never a private half), the modes dropped (a
   // template:true copy would open as a roomless new document), history kept,
   // and any key this build does not declare left behind.
-  const out = projectForCopy(clone(doc), TYPE_FIELDS, 'invite', { invite });
+  const src = clone(doc);
+  const out = projectForCopy(opts.withHistory === false ? withoutEmbeddedHistory(src) : src, TYPE_FIELDS, 'invite', { invite });
   if (out.collab) out.collab.on = true;
   // The inviter chose to leave history out: drop it by CLASS, never by name.
   if (opts.withHistory === false) {
@@ -75,7 +77,8 @@ export async function inviteCopy(doc: TypeDoc, ownerPriv: string, opts: InviteOp
 export function readerCopy(doc: TypeDoc): TypeDoc {
   // Tier 'reader': collab through collabForReader, readonly SET true, and every
   // history field — revisions, comments, signatures — dropped.
-  const out = projectForCopy(clone(doc), TYPE_FIELDS, 'reader');
+  // The same goes for documents embedded in it (embedcopy.ts).
+  const out = projectForCopy(withoutEmbeddedHistory(clone(doc)), TYPE_FIELDS, 'reader');
   if (out.collab) out.collab.on = true;
   return out;
 }

@@ -344,6 +344,31 @@
         "blurHidden": {
           "type": "boolean"
         },
+        "boxFill": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "CSS colour; no url()"
+        },
+        "boxPadding": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "boxRadius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "boxStroke": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "CSS colour; no url()"
+        },
+        "boxStrokeWidth": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
         "color": {
           "type": "string",
           "maxLength": 64,
@@ -3439,6 +3464,11 @@
     "slide": {
       "type": "object",
       "properties": {
+        "autoAdvance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 3600
+        },
         "background": {
           "type": "string",
           "maxLength": 200,
@@ -4013,8 +4043,18 @@
         "present": {
           "type": "object",
           "properties": {
+            "autoAdvance": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 3600,
+              "description": "auto-advance: default seconds per step or slide (absent or 0 = manual)"
+            },
             "controls": {
               "type": "boolean"
+            },
+            "loop": {
+              "type": "boolean",
+              "description": "auto-advance: wrap from the last linear slide back to the first"
             },
             "morphSeconds": {
               "type": "number",
@@ -4032,7 +4072,7 @@
             },
             "typeWriterSeconds": {
               "type": "number",
-              "minimum": 0.08,
+              "minimum": 0.01,
               "maximum": 1,
               "description": "typewriter: seconds per character (absent = 0.08)"
             }

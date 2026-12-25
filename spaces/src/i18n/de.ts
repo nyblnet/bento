@@ -792,6 +792,12 @@ export const de: Catalog = {
   "Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.": "Diese Datei so zu versenden verbindet niemanden. Um zusammenzuarbeiten, senden Sie eine Kopie über „{invite}“.",
   "Access reset — copies you sent before can no longer join": "Zugriff zurückgesetzt — zuvor gesendete Kopien können nicht mehr beitreten",
   "Turn on the live session for this file. A plain copy you saved before does not connect; send a new one.": "Live-Sitzung für diese Datei einschalten. Eine vorher gespeicherte einfache Kopie verbindet sich nicht; senden Sie eine neue.",
+  "Someone deleted the line you were in.": "Jemand hat die Zeile gelöscht, in der du warst.",
+  "Someone deleted the page you were on.": "Jemand hat die Seite gelöscht, auf der du warst.",
+  "Someone moved the line you were in to another page.": "Jemand hat die Zeile, in der du warst, auf eine andere Seite verschoben.",
+  "Someone deleted this line. What you wrote in it is kept as a new line.": "Jemand hat diese Zeile gelöscht. Was du darin geschrieben hast, bleibt als neue Zeile erhalten.",
+  "Someone has changed this since, so it was left as it is.": "Jemand hat das inzwischen geändert, deshalb bleibt es, wie es ist.",
+  "Someone has changed part of this since; that part was left as it is.": "Jemand hat einen Teil davon inzwischen geändert; dieser Teil bleibt, wie er ist.",
   "Save this file too, so it is live the next time you open it.": "Speichern Sie auch diese Datei, damit sie beim nächsten Öffnen live ist.",
   "Not loaded — opening it would tell that site you opened this space.": "Nicht geladen — beim Laden erfährt diese Website, dass du diesen Space geöffnet hast.",
   "Not sharing yet — click to start a live session": "Noch nicht geteilt — zum Starten einer Live-Sitzung klicken",
@@ -1463,4 +1469,5 @@ export const de: Catalog = {
   "Keep the file": "Datei behalten",
   "Restore anyway": "Trotzdem wiederherstellen",
   "Crash recovery is off for this space — it’s too large to keep a backup copy. Save often.": "Die Absturzwiederherstellung ist für diesen Space deaktiviert – er ist zu groß für eine Sicherungskopie. Speichern Sie häufig.",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "Dieses Bild ist nicht in dieser Kopie. Es erscheint, sobald jemand, der es hat, das Dokument auch öffnet.",
 }

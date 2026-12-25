@@ -11,7 +11,9 @@
 //   - edits made during the show, after earlier ones and to an older copy, are shown;
 //   - a cut connection: the speaker view says that the audience is not receiving, and
 //     afterwards the audience is on the presenter's slide, with the deck as it is now;
-//   - a show ended while the connection was away does not come back.
+//   - a show ended while the connection was away does not come back;
+//   - a deck that advances by itself: the audience keeps to the presenter's slide, and
+//     once the show has ended its copy goes on by itself.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -61,14 +63,14 @@ const shown = (p, text) => wait(p, (t) => {
   return !!s && s.textContent.includes(t) && s.getBoundingClientRect().width > 0
 }, text)
 
-async function show() {
+async function show(present) {
   const x = await page(), p = x.p
   await p.goto(SHELL); await p.waitForFunction(() => window.bento?.doc?.collab); await p.waitForTimeout(300)
   // two plain slides, then the audience's copy of them
-  await p.evaluate(() => {
+  await p.evaluate((present) => {
     const text = (html) => ({ id: 'e1', type: 'text', x: 100, y: 100, w: 900, h: 200, html })
-    window.bento.loadDoc(JSON.stringify({ ...window.bento.doc, collab: undefined, slides: ['alpha', 'beta'].map((t, i) => ({ id: 's' + (i + 1), background: '#fff', transition: 'none', notes: 'SECRET', elements: [text(t)] })) }))
-  })
+    window.bento.loadDoc(JSON.stringify({ ...window.bento.doc, collab: undefined, present, slides: ['alpha', 'beta', ...(present ? ['gamma'] : [])].map((t, i) => ({ id: 's' + (i + 1), background: '#fff', transition: 'none', notes: 'SECRET', elements: [text(t)] })) }))
+  }, present)
   const got = p.waitForEvent('download', { timeout: 15000 })
   await click(p, 'Not sharing yet'); await p.waitForTimeout(300); await click(p, 'Audience copy…')
   const file = join(dir, `${Math.random().toString(36).slice(2)}.bento.html`)
@@ -126,6 +128,20 @@ try {
     s.x.restore(); await s.p.waitForTimeout(3000)
     const card = await wait(s.a.p, () => /The show has ended/.test(document.querySelector('.bento-show-card')?.textContent ?? ''), null, 4000)
     ok(!(await s.isLive()) && card, 'ended while the connection was away: it does not come back, and the audience is told')
+    await s.close()
+  }
+  {
+    const s = await show({ autoAdvance: 1.5 })
+    await s.press('auto') // the presenter holds
+    await s.press('first')
+    ok(await shown(s.a.p, 'alpha'), 'a deck that advances by itself, held by the presenter')
+    await s.a.p.waitForTimeout(2500)
+    ok(await shown(s.a.p, 'alpha'), 'the audience stays with the presenter')
+    await s.press('next')
+    ok(await shown(s.a.p, 'beta'), 'and follows')
+    await s.press('live') // ends it
+    const card = await wait(s.a.p, () => /The show has ended/.test(document.querySelector('.bento-show-card')?.textContent ?? ''), null, 4000)
+    ok(card && await wait(s.a.p, () => /gamma/.test(document.querySelector('.bento-present-overlay section.present')?.textContent ?? ''), null, 5000), 'the show has ended: the copy goes on by itself')
     await s.close()
   }
 } finally { await browser.close(); rmSync(dir, { recursive: true, force: true }) }

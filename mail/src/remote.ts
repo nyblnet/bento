@@ -51,10 +51,16 @@ const RANK: Record<string, number> = { trash: 0, spam: 1, inbox: 2, drafts: 3, s
 
 const flagsKey = (f: MessageFlags): string => `${f.seen ? 1 : 0}${f.star ? 1 : 0}${f.answered ? 1 : 0}${f.draft ? 1 : 0}`;
 
-/** Where each message was put and with which server flags, so a later sync
- *  moves or re-flags only what the server changed, never what the person did
- *  here since. */
-const placed = new Map<string, { folder: string; flags: string }>();
+/** Where the server had a message, and with which flags, when this copy of it
+ *  was last brought in step: a later sync moves or re-flags only what the
+ *  server changed, never what the person did here since. It is ON THE MESSAGE,
+ *  not in a table beside the document, because an undo brings back an older
+ *  copy: with a table saying "the server's archive, seen" about a copy that
+ *  still sits unread in the inbox, the next look took the old place for the
+ *  person's own doing, and undoing one archive brought back another message
+ *  the server had moved meanwhile. Like the message, it never reaches a file. */
+type Projected = StoredMessage & { acct: string; srv?: string };
+const srvOf = (folder: string, flags: string): string => `${flags}|${folder}`;
 
 /**
  * Make the document show exactly `states`: add what is missing, take out what
@@ -118,14 +124,15 @@ export function project(doc: MailDoc, states: RemoteState[]): boolean {
       const w = want.get(m.id);
       if (!w || present.has(m.id)) { changed = true; continue; }   // gone from the server (or a duplicate)
       present.add(m.id);
-      const last = placed.get(m.id);
+      const srv = (m as Projected).srv;
+      const last = srv ? { flags: srv.slice(0, srv.indexOf('|')), folder: srv.slice(srv.indexOf('|') + 1) } : null;
       const serverFlags = flagsKey(w.m.flags);
       if ((!last || last.flags !== serverFlags) && flagsKey(m.flags) !== serverFlags) { m.flags = { ...w.m.flags }; changed = true; }
       // Where the person filed it here stays; otherwise follow the server.
       const personMoved = !!last && last.folder !== f.id;
       if (!personMoved && w.folder !== f.id && byId.has(w.folder)) { moves.push([w.folder, m]); changed = true; }
       else keep.push(m);
-      placed.set(m.id, { folder: w.folder, flags: serverFlags });
+      (m as Projected).srv = srvOf(w.folder, serverFlags);
     }
     if (keep.length !== f.messages.length) f.messages = keep;
   }
@@ -133,13 +140,12 @@ export function project(doc: MailDoc, states: RemoteState[]): boolean {
   // What is new.
   for (const [id, w] of want) {
     if (present.has(id)) continue;
-    const msg: StoredMessage & { acct: string } = {
+    const msg: Projected = {
       id, raw: w.m.raw, sum: { ...w.m.sum, to: [...w.m.sum.to], refs: [...w.m.sum.refs] },
-      flags: { ...w.m.flags }, labels: [], added: w.m.receivedAt, acct: w.acct,
+      flags: { ...w.m.flags }, labels: [], added: w.m.receivedAt, acct: w.acct, srv: srvOf(w.folder, flagsKey(w.m.flags)),
     };
     msgIds.add(id);
     byId.get(w.folder)?.messages.push(msg);
-    placed.set(id, { folder: w.folder, flags: flagsKey(w.m.flags) });
     changed = true;
   }
   // A projected folder no account wants any more goes once nothing is in it.

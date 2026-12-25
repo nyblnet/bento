@@ -62,6 +62,7 @@ const PATHS: Record<string, string[]> = {
   mute: ['M13.73 21a2 2 0 0 1-3.46 0', 'M18.63 13A17.89 17.89 0 0 1 18 8', 'M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14', 'M18 8a6 6 0 0 0-9.33-5', 'M1 1l22 22'],
   block: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M4.93 4.93l14.14 14.14'],
   link: ['M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71', 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'],
+  offline: ['M22.6 16.9A5 5 0 0 0 18 10h-1.3A8 8 0 0 0 9.9 5.1', 'M5 5a8 8 0 0 0 4 15h9a5 5 0 0 0 1.7-.3', 'M1 1l22 22'],
   schedule: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 6v6l4 2'],
 };
 
@@ -117,6 +118,11 @@ export function textButton(label: string, onClick: (e: MouseEvent) => void, cls 
 /** Open overlays, innermost last. Esc closes the last one. */
 const overlays: Array<() => void> = [];
 
+/** True while a closed dialog hands focus back: that is no choice of the
+ *  person's, so what gets it must not take it for one (the list's cursor). */
+let returning = false;
+export const focusReturning = (): boolean => returning;
+
 export const overlayOpen = (): boolean => overlays.length > 0;
 
 /** Close the innermost dialog or menu. False when there is none. */
@@ -163,7 +169,12 @@ export function openDialog(opts: {
     if (i >= 0) overlays.splice(i, 1);
     back.remove();
     opts.onClose?.();
-    try { before?.focus?.(); } catch { /* gone */ }
+    returning = true;
+    try { before?.focus?.(); } catch { /* gone */ } finally { returning = false; }
+    // What had it may have been drawn anew meanwhile. Under another dialog the
+    // focus must not fall through to the page behind.
+    const under = Array.from(document.querySelectorAll<HTMLElement>('.mv-overlay')).at(-1);
+    if (under && !under.contains(document.activeElement)) under.querySelector<HTMLElement>('button, input, textarea, select')?.focus();
   };
   const cancel = opts.cancel ?? t('Cancel');
   if (cancel) foot.append(textButton(cancel, close, 'mv-dialog-cancel'));

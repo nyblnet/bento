@@ -33,6 +33,7 @@ import type { Folder, StoredMessage } from './model.ts';
 import { bytesToBinary, binaryToBytes, type Address, type ParsedMessage, type Part } from './mime.ts';
 import { sanitizeHtml, inspectLink, type SafeHtml } from './sanitize.ts';
 import { messageFrame } from './frame.ts';
+import { offlineEnabled, onOfflineSwitch, webActions } from './offline.ts';
 import type { ThreadMessage } from './thread.ts';
 import { attachmentStrip } from './attpreview.ts';
 import { when } from './thread.ts';
@@ -78,6 +79,8 @@ export interface Reader {
   show(key: string, items: ThreadMessage[]): void;
   /** the message Reply and the other per-message actions apply to */
   focused(): ThreadMessage | null;
+  /** done with it: stop listening for offline mode */
+  dispose(): void;
   /** offer to unsubscribe from the focused message's list; false when it is not list mail */
   unsubscribe(): boolean;
   /** open this message of the conversation shown, focus it and scroll to it */
@@ -135,15 +138,16 @@ export function showLink(href: string, text: string, env: Pick<ReaderEnv, 'mailt
     }
     body.push(list);
   }
+  const web = rep.url ? webActions(rep.url, {
+    label: t('Open'), kind: rep.warn.length ? undefined : 'primary',
+    tip: t('Opens in a new tab. The site is not told where you came from.'),
+  }, () => showLink(href, text, env)) : { note: [], actions: [] };
+  body.push(...web.note);
   openDialog({
     title: rep.warn.length ? t('Check this link before you open it') : t('Open this link?'),
     cls: `mv-linkdlg${rep.warn.length ? ' mv-linkdlg-warn' : ''}`,
     body,
-    actions: rep.url ? [{
-      label: t('Open'), kind: rep.warn.length ? undefined : 'primary',
-      tip: t('Opens in a new tab. The site is not told where you came from.'),
-      run: () => { window.open(rep.url, '_blank', 'noopener,noreferrer'); },
-    }] : [],
+    actions: web.actions,
   });
 }
 
@@ -237,6 +241,12 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
    *  star, a fold) would fetch them again and tell the sender about it. There
    *  is no per-sender choice: anyone can write any address in From */
   const loadNext = new Set<string>();
+  /** messages whose frame, as drawn now, may load remote images, and how to
+   *  put one that may not in its place */
+  const drawnRemote = new Map<string, () => void>();
+  /** the "images were not loaded" notices on screen: what each says depends
+   *  on offline mode, and it can change under them */
+  const remoteNotices = new Map<string, () => void>();
   /** messages shown as plain text though they have HTML */
   const plain = new Set<string>();
   const nodes = new Map<string, HTMLElement>();
@@ -429,28 +439,55 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     let safe: SafeHtml | null = null;
     let trust: TrustReport | null = null;
     trimFolded.delete(msg.id);
+    drawnRemote.delete(msg.id);
+    remoteNotices.delete(msg.id);
     if (!asText) {
-      const remote = loadNext.delete(msg.id);
+      // The frame's images are the browser's own loads: no fetch the kernel
+      // could refuse, so offline mode is asked here.
+      const remote = loadNext.delete(msg.id) && !offlineEnabled();
       // HTML history is always folded until asked: the frame cannot say what it shows
       const showTrim = trimChoice.get(msg.id) === true;
-      safe = sanitizeHtml(p.html, { remote, cid: cidResolver(p), trim: { label: t('Show trimmed content'), open: showTrim } });
+      const clean = (r: boolean) => sanitizeHtml(p.html, { remote: r, cid: cidResolver(p), trim: { label: t('Show trimmed content'), open: showTrim } });
+      safe = clean(remote);
       if (safe.trimmed > 0) trimFolded.set(msg.id, !showTrim);
-      if (safe.blocked > 0) {
+      const remoteNotice = (blocked: number): HTMLElement => {
         const tip = t('Images load straight from the sender’s server, which then learns your network address and when you opened this.');
-        const once = textButton(t('Load for this message'), () => { loadNext.add(msg.id); redraw(msg.id); }, 'mv-notice-btn');
-        once.title = tip;
-        const text = safe.blocked === 1
+        const once = textButton(t('Load for this message'), () => {
+          if (offlineEnabled()) return;
+          loadNext.add(msg.id);
+          redraw(msg.id);
+        }, 'mv-notice-btn');
+        const text = blocked === 1
           ? t('1 remote image was not loaded')
-          : t('{n} remote images were not loaded', { n: count(safe.blocked) });
-        notices.append(notice('remote', 'image', text, [once]));
-      }
+          : t('{n} remote images were not loaded', { n: count(blocked) });
+        const row = notice('remote', 'image', text, [once]);
+        const paint = () => {
+          const off = offlineEnabled();
+          row.querySelector('.mv-notice-text')!.textContent = off ? `${text}. ${t('Offline mode is on, so remote images stay off.')}` : text;
+          // aria-disabled, not disabled: a disabled button cannot keep the focus
+          once.setAttribute('aria-disabled', String(off));
+          once.title = off ? t('Offline mode is on: nothing is loaded from the internet') : tip;
+        };
+        paint();
+        remoteNotices.set(msg.id, paint);
+        return row;
+      };
+      if (safe.blocked > 0) notices.append(remoteNotice(safe.blocked));
       if (safe.trackers > 0) {
         const { found, trackers } = safe;
         const details = textButton(t('Details'), () => showTrackers(found, trackers), 'mv-notice-btn');
         details.title = t('Which trackers, and why');
         notices.append(notice('trackers', 'info', trackerLine(found, trackers), [details]));
       }
-      body.append(messageFrame(safe, remote));
+      const frame = messageFrame(safe, remote);
+      body.append(frame);
+      // Only the frame is changed: a note half typed on the card stays.
+      if (remote) drawnRemote.set(msg.id, () => {
+        drawnRemote.delete(msg.id);
+        const bare = clean(false);
+        frame.replaceWith(messageFrame(bare, false));
+        if (bare.blocked > 0) notices.prepend(remoteNotice(bare.blocked));
+      });
       trust = mine || msg.flags.draft ? null : trustOf(p, safe.links);
       const links = linkList(safe.links, trust);
       if (links) body.append(links);
@@ -477,7 +514,7 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     if (asText && !mine && !msg.flags.draft) trust = trustOf(p, hasHtml ? sanitizeHtml(p.html, { remote: false }).links : []);
     const banner = trust ? trustBanner(trust) : null;
     if (banner) card.append(banner);
-    if (notices.childNodes.length) card.append(notices);
+    card.append(notices);
 
     for (const fn of cards) {
       let made: HTMLElement | null = null;
@@ -523,11 +560,20 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
     old.replaceWith(made);
   }
 
+  // The switch goes on: a frame drawn with remote images is drawn again without
+  // them, which also stops the ones still on their way. It goes off: nothing is
+  // loaded until it is asked for again.
+  const dispose = onOfflineSwitch((on) => {
+    if (on) for (const bare of [...drawnRemote.values()]) bare();
+    for (const paint of remoteNotices.values()) paint();
+  });
+
   const signature = (list: ThreadMessage[]) => `${env.ctx.viewerTz()}|${env.currentFolderId()}|` +
     list.map((it) => `${it.msg.id}:${it.folder.id}:${it.msg.raw.length}:${it.msg.flags.star ? 1 : 0}${it.msg.flags.draft ? 1 : 0}`).join(',');
 
   return {
     root,
+    dispose,
     show(nextKey, next) {
       const fresh = nextKey !== key;
       if (fresh) {
@@ -550,6 +596,8 @@ export function createReader(env: ReaderEnv, scroller: HTMLElement): Reader {
       items = next;
       if (!fresh && s === sig) return;
       sig = s;
+      drawnRemote.clear();
+      remoteNotices.clear();
       const top = fresh ? 0 : scroller.scrollTop;
       nodes.clear();
       const made = next.map((it) => { const n = build(it); nodes.set(it.msg.id, n); return n; });

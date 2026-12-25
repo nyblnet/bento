@@ -21,7 +21,7 @@
 // puts back a message its author has just deleted, as a new change.
 
 import type { TalkDoc } from './model.ts'
-import { GENERAL } from './model.ts'
+import { isArchived, GENERAL } from './model.ts'
 
 type Fn = () => void
 
@@ -87,10 +87,17 @@ export class Store {
     this.emit('view')
   }
 
+  /** The view's: somebody is writing in the open channel (view.ts, "gone"). It
+   *  then stays the open one though it is gone, until they choose to leave it. */
+  hold?: () => boolean
+  /** the channel clampChannel last left, until the view has said so */
+  movedFrom = ''
+
   /** Keep `channelId` on a channel that exists. True if it had to move. */
   clampChannel(): boolean {
-    if (this.doc.channels.some((c) => c.id === this.channelId)) return false
-    this.channelId = this.doc.channels[0]?.id ?? GENERAL
+    if (this.doc.channels.some((c) => c.id === this.channelId) || this.hold?.()) return false
+    this.movedFrom = this.channelId
+    this.channelId = (this.doc.channels.find((c) => !isArchived(c)) ?? this.doc.channels[0])?.id ?? GENERAL
     return true
   }
 

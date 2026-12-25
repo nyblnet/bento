@@ -991,9 +991,12 @@ ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
   const id = a.doc.channels[0].messages[0].id
   const oa = local(a, (d) => { setTtl(d, GENERAL, DAY, ANA.by, Date.now()); expire(d); deleteMessage(d, kept.id) })
   const late = (d: TalkDoc, mid: string, w: string): void => { const m = d.channels.flatMap((c) => c.messages).find((x) => x.id === mid)!; m.name = `${w}-NAME`; m.text = `${w}-TEXT` }
+  // edits the delete had not seen and that are newer by the clock: the engine keeps those (older ones it drops itself)
+  const obs: Op[] = []
+  for (let i = 0; i < 9; i++) { const was = clone(b.doc); b.doc.title = `t${i}`; obs.push(...(b.engine.diff(was as never, b.doc as never) as Op[])) }
   const before = clone(b.doc)
   late(b.doc, id, 'EXPIRED'); late(b.doc, kept.id, 'DELETED')
-  const ob = b.engine.diff(before as never, b.doc as never) as Op[] // whole values, as for a large edit
+  const ob = [...obs, ...(b.engine.diff(before as never, b.doc as never) as Op[])] // whole values, as for a large edit
   deliver(a, ob); deliver(b, oa)
   for (const r of [a, b]) {
     const saved = clone(r.doc)
@@ -1015,6 +1018,14 @@ ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
     off.collab = { v: 2, room: 'w', key: 'k', on: true, sync: clone(a.engine.toJSON()) } as never
     dropParked(off)
     ok(!JSON.stringify(off).includes('EXPIRED'), `with ${name}, the words of what had expired stay out`)
+  }
+  {
+    // edits that wait for a message which never came here: it may have expired where it was written
+    const w = clone(a.doc), engine = SyncState.fromJSON('ana3', clone(a.engine.toJSON()) as never)
+    const gone = `${GENERAL}\u001fnever`
+    engine.apply(w as never, [{ a: 'far', s: 1, l: 900, op: 'set', sl: GENERAL, el: gone, k: 'text', v: 'WAIT-TEXT' }, { a: 'far', s: 2, l: 901, op: 'set', sl: GENERAL, el: gone, k: 'name', v: 'WAIT-NAME' }] as never)
+    const j = JSON.stringify(engine.toJSON())
+    ok((engine as { waiting?(): unknown[] }).waiting?.().length === 2 && !j.includes('WAIT-') && (engine.toJSON() as { lack?: Record<string, number[]> }).lack?.far?.length === 2, 'the words of edits that wait for a message are in no file, with a timer or without')
   }
   // reopened from that file, the copy still refuses the message
   const saved = clone(a.doc)

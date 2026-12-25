@@ -99,6 +99,43 @@ export function holdFocus(list: HTMLElement): HeldFocus | null {
 const usable = (n: HTMLElement): boolean =>
   !(n as HTMLButtonElement).disabled && !n.hidden && n.isConnected
 
+// ---- the tab stop ------------------------------------------------------------
+//
+// One message of a list takes Tab: the one the reader was last at, kept BY ITS ID,
+// since its row is a new node after a reaction, a pin or an edit. Gone, it is the
+// nearest message that is there. Until the reader has been at one, it is the newest;
+// after that a message arriving does not move it.
+
+const stops = new WeakMap<HTMLElement, { id?: string; ids: string[] }>()
+
+/** Place the tab stop. Call it after every placement of `list`'s rows. */
+export function rove(list: HTMLElement): void {
+  const rows = rowsOf(list)
+  if (!rows.length) return // search results, or nothing yet: the stop is kept
+  const s = stops.get(list) ?? { ids: [] }
+  const has = new Set(rows.map((r) => r.dataset.id!))
+  if (s.id !== undefined && !has.has(s.id)) {
+    const at = s.ids.indexOf(s.id)
+    s.id = at < 0 ? undefined : nearOrder(s.ids, at).find((id) => has.has(id))
+  }
+  s.ids = rows.map((r) => r.dataset.id!)
+  stops.set(list, s)
+  const id = s.id ?? s.ids.at(-1)
+  for (const r of rows) r.tabIndex = r.dataset.id === id ? 0 : -1
+}
+
+/** The stop follows the focus: onto a message, or any control in one. */
+export function keepStop(list: HTMLElement): void {
+  list.addEventListener('focusin', (e) => {
+    const row = rowsOf(list).find((r) => r.contains(e.target as Node))
+    if (!row) return
+    const s = stops.get(list) ?? { ids: rowsOf(list).map((r) => r.dataset.id!) }
+    s.id = row.dataset.id
+    stops.set(list, s)
+    for (const r of rowsOf(list)) r.tabIndex = r === row ? 0 : -1
+  })
+}
+
 /** Where a roving tabindex is in use (one row of the list at tabindex 0), the
  *  tab stop moves to the row the focus is put back in, so Tab and the arrows
  *  carry on from there whichever of the two runs last. Without one, nothing

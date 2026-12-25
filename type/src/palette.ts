@@ -66,6 +66,9 @@ const STYLES: Array<[BlockKind, () => string, string, string]> = [
   ['ol', () => t('Numbered list'), 'Numbered list', 'ol ordered numbers'],
 ];
 
+/** Their keys (shortcuts.ts). */
+const STYLE_HINT: Partial<Record<BlockKind, string>> = { para: '⌥⌘0', h1: '⌥⌘1', h2: '⌥⌘2', h3: '⌥⌘3', ol: '⇧⌘7', ul: '⇧⌘8' };
+
 /** Aliases for the inserts other tools call by another name. */
 const ALIAS: Record<string, string> = {
   image: 'image photo img figure',
@@ -87,7 +90,7 @@ export function commands(_ctx: FeatureContext): Command[] {
   const style = t('Style');
 
   for (const [kind, label, source, alias] of STYLES) {
-    add({ id: `style:${kind}`, label: label(), source, alias, group: style, slash: kind !== 'para',
+    add({ id: `style:${kind}`, label: label(), source, alias, keys: STYLE_HINT[kind], group: style, slash: kind !== 'para',
           run: c => c.editor.setKind(kind) });
   }
   for (const group of ['insert', 'format', 'review', 'right'] as const) {
@@ -294,9 +297,9 @@ registerMenuItem({
 const SLASH_KINDS = new Set<BlockKind>(['para', 'h1', 'h2', 'h3', 'quote', 'ul', 'ol']);
 
 interface SlashState {
-  block: string;
+  readonly block: string;
   /** offset of the "/" */
-  start: number;
+  readonly start: number;
   query: string;
   at: number;
   shown: Command[];
@@ -386,7 +389,9 @@ function openSlash(ctx: FeatureContext, block: string, start: number): void {
   list.setAttribute('aria-label', t('Insert'));
   el.appendChild(list);
   document.body.appendChild(el);
-  slash = { block, start, query: '', at: 0, shown: [], all, el, list, base };
+  // held: a peer can type before the “/” while the list is open
+  const mark = ctx.editor.range(block, start, start + 1);
+  slash = { get block() { return mark.id; }, get start() { return mark.from; }, query: '', at: 0, shown: [], all, el, list, base };
   const host = ctx.editor.host;
   host.setAttribute('aria-controls', list.id);
   host.setAttribute('aria-expanded', 'true');

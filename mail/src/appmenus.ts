@@ -22,6 +22,8 @@ import { reminderPrefRow } from './meetings-ui.ts';
 import { keyTipsPref } from './tips.ts';
 import { swipePrefRows } from './touch.ts';
 import { layoutPrefRows } from './layout.ts';
+import { offlinePref } from './offline-ui.ts';
+import { offlineEnabled } from './offline.ts';
 import { nudgesPref } from './nudges-ui.ts';
 
 const GROUPS: Array<[CommandGroup, () => string]> = [
@@ -106,7 +108,8 @@ export function openShortcuts(ctx: AppContext): void {
 const themeText = (c: ThemeChoice): string => ({ auto: t('Auto'), light: t('Light'), dark: t('Dark') })[c];
 
 /** Preferences: how the app looks and reads for this viewer. Never in the file. */
-export function openPreferences(ctx: AppContext): void {
+/** `at`: open with the focus on that row. */
+export function openPreferences(ctx: AppContext, at?: 'offline'): void {
   const rows: HTMLElement[] = [];
 
   const appearance = el('div', 'm-pref');
@@ -183,7 +186,15 @@ export function openPreferences(ctx: AppContext): void {
   snips.append(manageSnips);
   rows.push(snips);
 
-  const dlg = openDialog({ title: t('Preferences'), cls: 'm-prefs', body: rows, actions: [], cancel: t('Done') });
+  const offline = offlinePref();
+  rows.push(offline.node);
+
+  const dlg = openDialog({ title: t('Preferences'), cls: 'm-prefs', body: rows, actions: [], cancel: t('Done'), onClose: () => {
+    offline.dispose();
+    // opened from the bar's status, which is gone once the switch is off
+    setTimeout(() => { if (document.activeElement === document.body) ctx.chrome.prefsBtn.focus(); }, 0);
+  } });
+  if (at === 'offline') { offline.box.focus(); offline.node.scrollIntoView({ block: 'center' }); }
   manage.addEventListener('click', () => { dlg.close(); ctx.commands.run('app.accounts'); });
 }
 
@@ -216,6 +227,8 @@ export function openFileMenu(ctx: AppContext, anchor: HTMLElement): void {
       tip: t('Encrypt the saved file: it opens only with the password') },
     ...(isEncryptionActive() ? [{ label: t('Remove password'), icon: 'lock', run: run('file.remove-password') }] : []),
     { label: t('Accounts…'), icon: 'mail', run: run('app.accounts'), tip: t('Connect a JMAP mail account, sign in again, or sync') },
+    // also here: a meeting to join takes the status' place in a phone's bar
+    ...(offlineEnabled() ? [{ label: t('Offline mode…'), icon: 'offline', run: run('app.offline'), tip: t('It is on. Open the switch in Preferences') }] : []),
     { label: t('Snippets and signatures…'), icon: 'edit', run: run('mail.snippets'), tip: t('Text to insert by typing ; and the signatures below what you write, kept in this file') },
     { label: t('Save as new mailbox…'), icon: 'download', run: run('file.handover'), tip: t('The conversations the list shows (this folder, label or search) as a mailbox file of their own') },
     { label: t('About bento/mail'), icon: 'info', run: run('app.about') },

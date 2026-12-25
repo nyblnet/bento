@@ -792,6 +792,12 @@ export const fr: Catalog = {
   "Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.": "Envoyer ce fichier tel quel ne connecte personne. Pour travailler ensemble, envoyez une copie depuis « {invite} ».",
   "Access reset — copies you sent before can no longer join": "Accès réinitialisé — les copies déjà envoyées ne peuvent plus rejoindre la session",
   "Turn on the live session for this file. A plain copy you saved before does not connect; send a new one.": "Activez la session live pour ce fichier. Une simple copie enregistrée avant ne se connecte pas ; envoyez-en une nouvelle.",
+  "Someone deleted the line you were in.": "Quelqu’un a supprimé la ligne où vous étiez.",
+  "Someone deleted the page you were on.": "Quelqu’un a supprimé la page où vous étiez.",
+  "Someone moved the line you were in to another page.": "Quelqu’un a déplacé la ligne où vous étiez vers une autre page.",
+  "Someone deleted this line. What you wrote in it is kept as a new line.": "Quelqu’un a supprimé cette ligne. Ce que vous y avez écrit est conservé dans une nouvelle ligne.",
+  "Someone has changed this since, so it was left as it is.": "Quelqu’un a modifié ceci depuis, rien n’a donc été changé.",
+  "Someone has changed part of this since; that part was left as it is.": "Quelqu’un en a modifié une partie depuis ; cette partie est restée telle quelle.",
   "Save this file too, so it is live the next time you open it.": "Enregistrez aussi ce fichier pour qu’il soit live à la prochaine ouverture.",
   "Not loaded — opening it would tell that site you opened this space.": "Non chargée : la charger indiquerait à ce site que vous avez ouvert cet espace.",
   "Not sharing yet — click to start a live session": "Pas encore partagé — cliquez pour démarrer une session en direct",
@@ -1463,4 +1469,5 @@ export const fr: Catalog = {
   "Keep the file": "Garder le fichier",
   "Restore anyway": "Restaurer quand même",
   "Crash recovery is off for this space — it’s too large to keep a backup copy. Save often.": "La récupération après plantage est désactivée pour cet espace : il est trop volumineux pour en garder une copie de secours. Enregistrez souvent.",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "Cette image n’est pas dans cette copie. Elle apparaîtra quand une personne qui l’a ouvrira aussi le document.",
 }

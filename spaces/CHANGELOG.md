@@ -14,6 +14,19 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **Two people can write on one page without losing letters.** When somebody
+  else edited the page you were on, your cursor went away and what you typed
+  next was lost, with no message. Now only the lines they changed are redrawn.
+  Your cursor stays beside the letter it was beside, also when you both write in
+  the same line, and nothing they do interrupts a word you are composing, a
+  menu, a drag, a selection, a table cell or a comment.
+- **If somebody deletes the line you are writing in, what you wrote stays**, as a
+  new line in the same place, and you are told. If they split it, join it to
+  another or move it, your cursor goes with your words.
+- **Undo takes back only what you did.** ⌘Z used to take back what other people
+  had written on the page since, too. What somebody else has changed since is
+  left as it is, and you are told.
+- **Others see you type as you type,** not only once you pause.
 - **The file is about 143 KB smaller.** The app inside each space is packed more
   tightly: an empty space is 627 KB instead of 770 KB. Opening takes a little
   longer (about a tenth of a second). Spaces saved before this open
@@ -2122,6 +2135,18 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
   Start still sits on its Start day, and a journal entry still sits on its own
   date. The line above the grid states the order, for example "Dated by the
   journal date, then Due, Start."
+
+- **Every menu row is one line, as in slides.** The `/` menu drew each kind
+  of block on two lines, its name over a sentence, so a laptop screen showed
+  ten kinds; it shows nearly twice that now. The name stands alone, a Markdown
+  trigger (`#`, `1.`, `---`) sits at the row's end where the kind has one, and
+  the sentence is the row's tooltip and its screen-reader description. Typing
+  in the filter still matches it, so "warning" finds Callout. The page's ⋯
+  menu, a view's source and filter menus and the design picker follow the same
+  rule. Where a row reports something rather than describing itself (the
+  design a page wears, which way a view is sorted, a field's type), that value
+  sits at the row's end. A sorted row now shows the direction it IS sorted,
+  where it used to show the direction a click would switch to.
 
 ## [0.1.0] — 2026-08-03
 

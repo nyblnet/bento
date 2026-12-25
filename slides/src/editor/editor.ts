@@ -72,12 +72,12 @@ import { disconnectOnline, joinFromDoc, mintCollab, mintInvite, mintRoomKey, nev
 import { ShowStartError } from '../sync/session'
 import { readerCopy, inviteCopy } from '../share'
 import { projectDoc, projectOp, type AudienceTicket } from '../audience'
-import { stripCollabSecrets } from '../envelope'
+import { hideOnSlides, stripCollabSecrets, PRESENT_ONLY_HIDES, TEMPLATE_HIDES } from '../envelope'
 import { compactJson } from '../compact'
 import { parseDocInputReport } from '../compactload'
 import { gateRestored, guardOpenedDoc } from '../restoregate'
 import { lsGet, lsJson, lsSet, lsSetJson } from '../../../kernel/src/storage.ts'
-import { hostRelay } from '../../../kernel/src/net.ts'
+import { hostRelay, onOfflineSwitch } from '../../../kernel/src/net.ts'
 import { shrinkImageFile, shrinkEnabled, setShrinkEnabled, shrinkNote, fmtBytes, type ShrinkResult } from './shrink'
 import { deletePlan, expand, parents as selParents, range as selRange, toggle as selToggle } from './slidesel'
 import { dryRun, applyCompress, type DryRun } from './compressdeck'
@@ -351,6 +351,10 @@ export class Editor {
     // opted in). A never-saved demo/template stays off the relay.
     this.tryJoin()
     this.store.on('doc', () => this.tryJoin())
+    // offline mode turned here or in another tab: a deck that is shared connects again,
+    // also one opened meanwhile, and the button says what holds now
+    onOfflineSwitch((offline) => { if (!offline) this.tryJoin(); this.wireOnlineStatus() })
+    if (offlineEnabled()) this.wireOnlineStatus()
   }
 
   /** Connect to the relay if the current doc is live AND share-eligible. */
@@ -421,12 +425,13 @@ export class Editor {
   private wireOnlineStatus() {
     this.useIdentityHere()
     const tr = onlineTransport()
-    if (!tr) {
+    if (tr) tr.onStatus = () => this.wireOnlineStatus()
+    if (!tr || offlineEnabled()) {
       this.shareB.classList.remove('ed-btn-live', 'ed-btn-connecting')
-      this.shareB.title = t('Not sharing yet — click to start a live session')
+      this.shareB.title = offlineEnabled() ? t('Offline mode is on — nothing leaves this computer.') : t('Not sharing yet — click to start a live session')
+      if (this.shareWrap.classList.contains('open')) this.renderSharePanel()
       return
     }
-    tr.onStatus = () => this.wireOnlineStatus()
     this.shareB.classList.toggle('ed-btn-live', tr.status === 'open')
     this.shareB.classList.toggle('ed-btn-connecting', tr.status !== 'open')
     this.shareB.title = tr.status === 'open'
@@ -1460,7 +1465,8 @@ export class Editor {
   private async savePresentationPackage() {
     const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
     clone.readonly = true
-    stripCollabSecrets(clone) // a sealed package must not join (or leak) the live room
+    hideOnSlides(clone, PRESENT_ONLY_HIDES) // a hand-out: comments, status and assignees are the team's; notes stay, whoever presents needs them
+    stripCollabSecrets(clone, { hides: PRESENT_ONLY_HIDES }) // a sealed package must not join (or leak) the live room
     try {
       const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'presentonly' })
       if (ok) this.toast(t('Presentation package saved — it opens straight into the show'))
@@ -1761,7 +1767,7 @@ export class Editor {
     const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
     clone.template = true
     stripWorkflow(clone) // status and assignees belong to this deck's team, not to every deck made from it
-    stripCollabSecrets(clone) // instances mint their own credentials
+    stripCollabSecrets(clone, { hides: TEMPLATE_HIDES }) // instances mint their own credentials
     delete (clone as { docId?: string }).docId
     try {
       // serializeAuto, never serializeFile: a template is the copy people hand
@@ -2003,7 +2009,7 @@ export class Editor {
       action(ICONS.eye, t('View-only copy…'), () => void this.saveReaderCopy(),
         t('A live viewer: follows every edit as it happens but can never change the deck — the relay enforces it.'))
       action(ICONS.slideshow, t('Present-only file…'), () => void this.savePresentationPackage(),
-        t('A sealed hand-out that opens straight into the show — no editor, no live connection.'))
+        t('A sealed hand-out that opens straight into the show — no editor, no live connection.') + ' ' + t('The file holds your speaker notes and hidden slides, but no comments.'))
       action(ICONS.broadcast, t('Audience copy…'), () => void this.saveAudienceCopy(),
         t('A hand-out for a live show: opens into the presentation and follows your slides while you are live. Never carries your speaker notes or comments.'))
       if (this.store.doc.collab?.audience) {
@@ -2045,7 +2051,9 @@ export class Editor {
   /** Turn the live session on (idempotent). Sharing a copy calls this first, so
    *  "share" is one action for users — no separate start-a-session step. */
   private async goLive(): Promise<void> {
-    if (!this.session || offlineEnabled()) return
+    if (!this.session) return
+    // offline: nothing goes live, but a copy made now has the keys the deck keeps
+    if (offlineEnabled()) { if (this.shareBusy) await startSharing(this.session, this.store); return }
     // An audience copy holds the SHOW key, not the room key, and must never
     // mint or join a session of its own — its only path is the show (main.ts).
     if (this.store.doc.collab?.role === 'audience') return

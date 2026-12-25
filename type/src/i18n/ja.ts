@@ -4,6 +4,19 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "“In the file” versions keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "「ファイル内」のバージョンに保存されるのは本文のみで、脚注の文は含まれません。「このブラウザー」のバージョンはここだけに 30 日間保存されます。",
+  "Signatures made before this will show the history as changed.": "これより前の署名では、履歴が変更されたと表示されます。",
+  "History takes {size} of this file.": "履歴はこのファイルの {size} を使っています。",
+  "Versions include text you have deleted. They travel in this file and in invites; reading copies, view-only copies and Copy document JSON leave them out.": "バージョンには、削除した本文も含まれます。このファイルと招待には含まれますが、閲覧用コピー、表示専用コピー、「ドキュメント JSON をコピー」には含まれません。",
+  "Clear history…": "履歴を削除…",
+  "Clear history": "履歴を削除",
+  "The past text goes with them, including anything you deleted. Save the file for it to take effect.": "過去の本文も一緒に消えます。削除したものも含めてです。反映するにはファイルを保存してください。",
+  "History removed. Save to write the file without it.": "履歴を削除しました。保存すると、履歴のないファイルが書き出されます。",
+  "The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.": "画像は貼り付けられませんでした。表のセル、キャプション、変更履歴を記録中の文書には入れられません。",
+  "Embedded from {app}, without its comments and saved versions": "{app} から埋め込みました（コメントと保存済みのバージョンは含まれません）",
+  "Someone deleted the paragraph this note was for.": "この脚注を付ける段落は、ほかの人が削除しました。",
+  "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "変更は行われませんでした。その後ほかの人が同じ文章を編集しており、これを行うとその内容が失われます。もう一度押すと、その前の操作に進みます。",
+  "Someone deleted this paragraph. What you typed is kept.": "この段落はほかの人が削除しました。入力した内容は残してあります。",
   "Custom headers and footers, a watermark and line numbers are left out.": "独自のヘッダーとフッター、透かし、行番号は含まれません。",
   "Turn off Track changes first — adding or replacing whole paragraphs cannot be recorded as a change.": "先に変更履歴の記録をオフにしてください。段落全体の追加や置き換えは変更として記録できません。",
   "Content from a newer version of bento/type was written as plain paragraphs.": "このアプリより新しいバージョンの内容は、通常の段落として書き出されました。",
@@ -77,7 +90,6 @@ export const ja: Catalog = {
   "Turn on smart quotes and dashes": "スマート引用符とダッシュをオンにする",
   "Smart quotes and dashes on": "スマート引用符とダッシュ: オン",
   "Smart quotes and dashes off": "スマート引用符とダッシュ: オフ",
-  "“In the file” versions travel with every copy, but keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "「ファイル内」のバージョンはすべてのコピーに含まれますが、保存されるのは本文のみで脚注の文は含まれません。「このブラウザー」のバージョンはここだけに 30 日間保存されます。",
   "Restored the version of {when}. Footnote text isn’t kept in saved versions, so {n} footnote(s) deleted since could not come back. ⌘Z undoes it.": "{when} のバージョンを復元しました。保存されたバージョンには脚注の文が含まれないため、その後削除された脚注 {n} 件は戻せませんでした。⌘Z で元に戻せます。",
   "This document is sealed, so this browser keeps no copies of it.": "この文書は封印されているため、このブラウザーはコピーを保存しません。",
   "No earlier versions yet. This browser keeps one as you edit, and “Name current version” records one in the file.": "以前のバージョンはまだありません。編集するとこのブラウザーが保存し、「現在のバージョンに名前を付ける」でファイルに記録できます。",

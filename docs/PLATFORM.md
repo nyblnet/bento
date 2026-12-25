@@ -115,13 +115,39 @@ Authoritative spec: `docs/collab-design.md`. The non-negotiables:
 - Credentials are minted at creation, switched off (`on: false, shared: false`).
   Only a share action switches them on (kernel `startSharing`), **before** the
   copy is written. Until then the document is **dormant**: new, saved, reopened or
-  mailed, it never phones home. A file from before 2026-12 (`on: true`, or v0.8
+  mailed, it never phones home. **The first share gives the document its keys**: those from
+  its creation are replaced (`nextKeys`), and a copy made before is a document of its own.
+  An app that builds a share copy reads `doc.collab` after `startSharing`, or asks `nextKeys`
+  first and hands them in. A file from before 2026-12 (`on: true`, or v0.8
   with no `on`) joins as it always did, shared or not.
 - Engine changes (`sync/crdt.ts`) require the convergence rig
   (`node scripts/test-sync.ts`) before merge. No exceptions.
 - Relay changes require `wrangler deploy` and must stay backward-compatible
   with already-shipped clients (deploy relay before client when a handshake
   changes).
+
+- **Sent is not delivered.** Edits made before a file was opened travel as a snapshot, which the
+  relay does not acknowledge, and drops without a word unless its number is higher than the
+  stored one's. They are owed until the room has them, and to each copy whose `hello` or
+  `need` says that it lacks them.
+
+- **`collab.sync.lack` (added 2026-12, optional)** names, by author, the edits that `vv` counts and
+  the state does not have, because they still wait for their place: `{"<author>": [5, 8]}`.
+  Numbers only: an edit that could not be placed is never written into a file or a snapshot.
+  A transport that stores a snapshot sends those edits again behind it (`getWaiting`), or the
+  relay drops them for good.
+
+**What was deleted leaves its identity behind, never its content.** Every app, with the
+kernel's engine or one of its own:
+- The sync state in a file (`collab.sync`), an invite copy or a snapshot says THAT something
+  was deleted, when and under which id. It holds no deleted text, letter by letter included,
+  and no last values of what is gone, unless they are newer than the delete.
+- Not covered yet: the edits themselves. One sent later than it was made (going live, coming
+  back, answering a tab) still carries what has been deleted since.
+- Bring the state up to date in the same step as the save, never on a timer alone, and also
+  in a file whose sharing was stopped.
+- What cannot be taken back is what was sent or saved before. A file is cleaned when a
+  version that knows this rule saves it.
 
 ## 6. Signed self-update
 

@@ -11,6 +11,11 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Someone else has changed this since, so it stays.": "此後有其他人改動過它，因此予以保留。",
+  "The shape you were typing in was deleted.": "你正在輸入的圖形已被刪除。",
+  "The shape you were typing in was deleted. Your words go on here as text.": "你正在輸入的圖形已被刪除。你的文字以文字方塊保留在這裡。",
+  "The page you were on was deleted. What you were writing goes on here.": "你所在的頁面已被刪除。你正在寫的內容保留在這裡。",
+  "The page you were on was deleted.": "你所在的頁面已被刪除。",
   "File type": "檔案類型",
   "Export picture": "匯出圖片",
   "Include the editable drawing": "包含可編輯的繪圖",
@@ -827,4 +832,5 @@ export const zhHant: Catalog = {
   "End the dot vote": "結束圓點投票",
   "Connect from the selection": "從所選內容連接",
   "Hear the selection's connections": "朗讀所選內容的連接",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "此副本中沒有這張圖片。當擁有該圖片的人也開啟此文件時，它就會顯示。",
 }

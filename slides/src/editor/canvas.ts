@@ -1378,7 +1378,7 @@ export class SlideCanvas {
     if (this.cropEditor?.active) this.cropEditor.cancel()
     const slide = this.store.slide
     // the canvas alone marks a formula that did not render (#540)
-    const next = renderSlide(slide, this.store.doc, { mathHint: mathHintTitle })
+    const next = renderSlide(slide, this.store.doc, { mathHint: mathHintTitle, missingPicture: t('This picture is not in this copy. It appears when somebody who has it opens the document too.') })
     // hover-reveal slides: preview one set at a time; hidden sets are
     // display:none so they don't block selection
     const sets = [...new Set(slide.elements.map((e) => e.showOnHover).filter(Boolean))] as string[]
@@ -2398,7 +2398,10 @@ export class SlideCanvas {
     // once the edit ends they become real list items, so a long bullet wraps
     // under its text rather than under the glyph (#502, editor/bullets.ts)
     const html = bulletsToLists(sanitizeHtml(stripMarkerEscapes(inner.innerHTML.replace(/\u200B/g, ''))))
-    const grownH = Math.max(parseFloat(node.style.height) || 0, inner.scrollHeight)
+    const cs = getComputedStyle(node)
+    const chromeY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+      + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0)
+    const grownH = Math.max(parseFloat(node.style.height) || 0, inner.scrollHeight + chromeY)
     const el = this.store.doc.slides
       .find((slide) => slide.id === slideId)
       ?.elements.find((element) => element.id === id)

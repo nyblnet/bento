@@ -21,11 +21,12 @@ import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } fr
 import { putRecovery, getRecovery, clearRecovery, pruneOld } from '../../kernel/src/autosave.ts'
 import { APP_VERSION, checkForUpdates, applyUpdate, offlineEnabled } from '../../kernel/src/update.ts'
 import { docContentKey, FROM_LIVE } from '../../kernel/src/docfields.ts'
-import { joinFromDoc, startSharing, stopSharing, switchOff, sharingOn, neverShared, onlineTransport, mintInvite } from '../../kernel/src/sync/online.ts'
+import { joinFromDoc, startSharing, stopSharing, switchOff, shareMark, sharingOn, neverShared, onlineTransport, mintInvite, nextKeys, withKeys, type NextKeys } from '../../kernel/src/sync/online.ts'
 import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale, setLocale, localeChoices } from './i18n.ts'
 import { notifyRow } from './attentionui.ts'
+import { BAR_ICONS } from './icons.ts'
 import {
   FORMAT, parseDoc, dropDanglingPins, post, editMessage, deleteMessage, toggleReact, addChannel, messageCount, threadOf, channelOf,
   type TalkDoc,
@@ -364,10 +365,10 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   }
 
   /** Switch sharing on, here and in this browser's other tabs of the talk. */
-  const goLive = async (): Promise<void> => {
+  const goLive = async (next?: NextKeys | null): Promise<void> => {
     if (!session) return
     session.enableSharing()
-    await startSharing(session, store)
+    await startSharing(session, store, next)
     session.tellTabs()
     watchTransport()
     view.refreshLive()
@@ -390,14 +391,17 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     const off = !sharingOn(store)
     if (off && offlineEnabled()) { view.status(t('Offline mode is on in this browser.')); return }
     inviting = true
-    const since = Date.now()
+    const since = shareMark()
     try {
-      const copy = inviteCopy(store.doc, await mintInvite(store.doc.collab!.ownerPriv!, 'writer'))
+      // the first share gives the talk its keys, and the copy has them already
+      const next = await nextKeys(store.doc.collab)
+      const from = next ? { ...store.doc, collab: withKeys(store.doc.collab!, next.creds) } : store.doc
+      const copy = inviteCopy(from, await mintInvite(from.collab!.ownerPriv!, 'writer'))
       if (copy) await writeCopy(copy, 'invite', async () => {
         // what was pressed during the dialog stands, in this tab or another, also a
         // Stop that found this one off already
         const start = off && !session.cancelled(since)
-        if (start) await goLive()
+        if (start) await goLive(next)
         else tryJoin() // it was on: only the connection may be missing
         if (start && !sharingOn(store)) return t('Offline mode is on in this browser.') + ' ' + t('Not live: what you write here reaches nobody else until you start a live session.')
         return off && sharingOn(store) ? t('Live now. Send the invite copy, and save this talk too.') : t('Invite copy saved — send it to bring someone in')
@@ -454,7 +458,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       : !sharingOn(store) ? 'stopped' : offlineEnabled() ? 'offline' : 'shared',
     peers,
     typing: (channelId) => session?.setEditing(channelId),
-    nameChanged: () => store.emit('view'), // a presence event: peers see the new name
+    nameChanged: () => store.emit('name'), // a presence event: peers see the new name
     copyJson: () => {
       sweep()
       const json = JSON.stringify(forClipboard(store.doc), null, 2)
@@ -469,11 +473,18 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       // The file name follows the talk's (neutral while a password is set, so
       // a channel's name is not added to it then).
       const ch = scope === 'channel' ? channelOf(store.doc, store.channelId) : undefined
+      // the open channel can be one that was deleted (view.ts, "gone"): never the whole talk instead
+      if (scope === 'channel' && !ch) { view.status(t('This channel was deleted.')); return }
       const part = ch && !isBodySealed() ? ch.name.replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, '') : ''
       const base = suggestedFileName(store.doc).replace(/\.bento\.html$/i, '')
       downloadFile(toMarkdown(store.doc, ch ? { channelId: ch.id } : {}), `${base}${part ? `-${part}` : ''}.md`)
     },
     about: () => openAbout(),
+    preferences: () => openPreferences(),
+    offline: () => offlineEnabled(),
+    passwordState: () => isEncryptionActive() ? 'on' : isBodySealed() ? 'sealed' : 'none',
+    setPassword: (changing) => openPassword(changing),
+    removePassword: () => openRemovePassword(),
   })
 
   // read receipts: off unless this reader turns them on (seenui.ts)
@@ -487,7 +498,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   if (repaired.length) view.banner(() => t('{n} damaged item(s) in this file were repaired on opening.', { n: repaired.length }))
 
   // ⌘K: the quick switcher and the keys of the command list (palette.ts)
-  installPalette(store, view.actions())
+  view.commands = installPalette(store, view.actions()).commands
 
   if (session) {
     let here = 0
@@ -526,7 +537,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
 
   // A private talk is ANOTHER talk, made and written from here; this one is
   // not touched (privateui.ts).
-  wirePrivate(document.getElementById('app')!, { store, status: (s) => view.status(s), nameChanged: () => store.emit('view') })
+  wirePrivate(document.getElementById('app')!, { store, status: (s) => view.status(s), nameChanged: () => store.emit('name') })
 
   // ─────────────────────────────────────────────────────────── recovery
   //
@@ -563,8 +574,13 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   // not in the recovery snapshot either. A live talk is "unsaved" most of the
   // time, and a prompt on every close would teach people to ignore it.
   window.addEventListener('beforeunload', (e) => {
-    if (store.dirty && !store.readOnly && keptRevision !== store.revision) e.preventDefault()
+    if (store.dirty && !store.readOnly && (keptRevision !== store.revision || keysUnsaved())) e.preventDefault()
   })
+  // The recovery snapshot holds no keys. The talk's own are made at its first share, so
+  // until it is saved this tab may be the only one that has them.
+  let savedRoom = store.doc.collab?.room
+  const keysUnsaved = (): boolean => !!store.doc.collab && !neverShared(store) && savedRoom !== store.doc.collab.room
+  store.on('dirty', () => { if (!store.dirty) savedRoom = store.doc.collab?.room })
   void pruneOld()
   // A SEALED TALK IS NEVER OFFERED A PLAINTEXT COPY, and one an unsealed
   // session left for this docId is deleted (this docId's only).
@@ -641,7 +657,8 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     ta.focus()
   }
 
-  function openAbout(atLanguage = false): void {
+  /** About is only about: the version, what is in this file, updates. */
+  function openAbout(): void {
     const body = document.createElement('div')
     body.className = 'tk-form tk-about'
     const p = (text: string, cls = ''): HTMLElement => {
@@ -657,47 +674,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       doc: () => store.doc, readOnly: () => store.readOnly, sealed: () => isBodySealed(), commit: (fn) => store.commit(fn),
     }))
     p(t('{n} message(s) in {c} channel(s).', { n: messageCount(store.doc), c: store.doc.channels.length }), 'tk-dim')
-
-    const themeRow = document.createElement('label')
-    themeRow.textContent = t('Theme')
-    const sel = document.createElement('select')
-    const labels: Record<ThemeChoice, string> = { auto: t('Match the system'), light: t('Light'), dark: t('Dark') }
-    for (const c of THEME_CHOICES) {
-      const o = document.createElement('option')
-      o.value = c
-      o.textContent = labels[c]
-      o.selected = c === themeChoice()
-      sel.append(o)
-    }
-    sel.onchange = () => setTheme(sel.value as ThemeChoice)
-    themeRow.append(sel)
-    body.append(themeRow)
-
-    // The language is the READER's (this browser's), like the theme: it is
-    // never written into the talk. Each choice is labelled in its own language.
-    const langRow = document.createElement('label')
-    langRow.textContent = t('Language')
-    const lang = document.createElement('select')
-    lang.id = 'tkLang'
-    for (const c of localeChoices()) {
-      const o = document.createElement('option')
-      o.value = c.code
-      o.lang = c.code
-      o.textContent = c.label
-      o.selected = c.code === locale()
-      lang.append(o)
-    }
-    lang.onchange = () => {
-      setLocale(lang.value)
-      view.relabel()
-      // this dialog's own words are rebuilt by opening it again
-      d.close()
-      openAbout(true)
-    }
-    langRow.append(lang)
-    body.append(langRow)
-    // desktop notifications: the reader's, like the theme (attentionui.ts)
-    body.append(notifyRow(store.doc.docId))
+    if (isEncryptionActive()) p(t('This talk is password-protected. Every save and every copy is written encrypted.'), 'tk-dim')
 
     const upd = button(t('Check for updates'))
     const result = p('', 'tk-dim')
@@ -717,25 +694,95 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     }
     body.insertBefore(upd, result)
 
-    // The password. Not on a copy that cannot be written to, and only where a
-    // PASSWORD is what seals the file (isEncryptionActive, not isBodySealed).
-    if (!store.readOnly) {
-      if (isEncryptionActive()) {
-        p(t('This talk is password-protected. Every save and every copy is written encrypted.'), 'tk-dim')
-        const change = button(t('Change password…'))
-        change.onclick = () => { d.close(); openPassword(true) }
-        const remove = button(t('Remove password'), 'tk-btn tk-danger')
-        remove.onclick = () => { d.close(); openRemovePassword() }
-        body.append(change, remove)
-      } else if (!isBodySealed()) {
-        const set = button(t('Set a password…'))
-        set.onclick = () => { d.close(); openPassword(false) }
-        body.append(set)
-      }
-    }
-
     const close = button(t('Done'), 'tk-btn tk-primary')
     const d = createDialog({ title: t('About'), content: body, actions: [close] })
+    close.onclick = () => d.close()
+    d.open()
+  }
+
+  /** The reader's own settings for this browser: never written into the talk. */
+  function openPreferences(atLanguage = false): void {
+    const body = document.createElement('div')
+    body.className = 'tk-form tk-prefs'
+
+    // Appearance, as slides words and draws it: three choices in one row,
+    // the system's first because it is what most people want
+    const themeRow = document.createElement('div')
+    themeRow.className = 'tk-pref-row'
+    const themeCap = document.createElement('span')
+    themeCap.id = 'tkThemeCap'
+    themeCap.textContent = t('Appearance')
+    const seg = document.createElement('div')
+    seg.className = 'tk-seg'
+    seg.setAttribute('role', 'radiogroup')
+    seg.setAttribute('aria-labelledby', themeCap.id)
+    const labels: Record<ThemeChoice, string> = { auto: t('Match my system'), light: t('Light mode'), dark: t('Dark mode') }
+    const icons: Record<ThemeChoice, string> = { auto: BAR_ICONS.window, light: BAR_ICONS.sun, dark: BAR_ICONS.moon }
+    const opts: HTMLButtonElement[] = []
+    const mark = (): void => {
+      for (const o of opts) {
+        const on = o.dataset.v === themeChoice()
+        o.setAttribute('aria-checked', String(on))
+        o.tabIndex = on ? 0 : -1
+      }
+    }
+    for (const c of THEME_CHOICES) {
+      const o = document.createElement('button')
+      o.type = 'button'
+      o.className = 'tk-seg-opt'
+      o.dataset.v = c
+      o.setAttribute('role', 'radio')
+      o.title = labels[c]
+      o.setAttribute('aria-label', labels[c])
+      o.innerHTML = icons[c] // a constant
+      o.onclick = () => { setTheme(c); mark() }
+      o.onkeydown = (e) => {
+        const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+        if (!step) return
+        e.preventDefault()
+        const i = (opts.indexOf(o) + step + opts.length) % opts.length
+        opts[i].click()
+        opts[i].focus()
+      }
+      opts.push(o)
+      seg.append(o)
+    }
+    mark()
+    themeRow.append(themeCap, seg)
+    body.append(themeRow)
+
+    // The language is the READER's (this browser's), like the theme: it is
+    // never written into the talk. Each choice is labelled in its own language.
+    const langRow = document.createElement('div')
+    langRow.className = 'tk-pref-row'
+    const langCap = document.createElement('span')
+    langCap.id = 'tkLangCap'
+    langCap.textContent = t('Language')
+    const lang = document.createElement('select')
+    lang.id = 'tkLang'
+    lang.setAttribute('aria-labelledby', langCap.id)
+    for (const c of localeChoices()) {
+      const o = document.createElement('option')
+      o.value = c.code
+      o.lang = c.code
+      o.textContent = c.label
+      o.selected = c.code === locale()
+      lang.append(o)
+    }
+    lang.onchange = () => {
+      setLocale(lang.value)
+      view.relabel()
+      // this dialog's own words are rebuilt by opening it again
+      d.close()
+      openPreferences(true)
+    }
+    langRow.append(langCap, lang)
+    body.append(langRow)
+    // desktop notifications: the reader's, like the theme (attentionui.ts)
+    body.append(notifyRow(store.doc.docId))
+
+    const close = button(t('Done'), 'tk-btn tk-primary')
+    const d = createDialog({ title: t('Preferences'), content: body, actions: [close] })
     close.onclick = () => d.close()
     d.open()
     if (atLanguage) lang.focus()
@@ -875,7 +922,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     get channel() { return store.channelId },
     peers,
     live: liveState,
-    // setLocale here repaints, as the picker in About does
+    // setLocale here repaints, as the picker in Preferences does
     i18n: { ...i18nApi, setLocale: (code: string) => { setLocale(code); view.relabel() } },
     canWriteInPlace,
   })

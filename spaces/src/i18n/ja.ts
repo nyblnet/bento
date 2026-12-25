@@ -792,6 +792,12 @@ export const ja: Catalog = {
   "Sending this file as it is connects nobody. To work together, send a copy from “{invite}”.": "このファイルをそのまま送っても、誰ともつながりません。一緒に作業するには「{invite}」からコピーを送ってください。",
   "Access reset — copies you sent before can no longer join": "アクセスをリセットしました — 以前送ったコピーはもう参加できません",
   "Turn on the live session for this file. A plain copy you saved before does not connect; send a new one.": "このファイルのライブセッションをオンにします。これより前に保存した通常のコピーは接続しません。新しいコピーを送ってください。",
+  "Someone deleted the line you were in.": "カーソルのあった行はほかの人に削除されました。",
+  "Someone deleted the page you were on.": "開いていたページはほかの人に削除されました。",
+  "Someone moved the line you were in to another page.": "カーソルのあった行はほかの人が別のページに移動しました。",
+  "Someone deleted this line. What you wrote in it is kept as a new line.": "この行はほかの人に削除されました。あなたが書いた部分は新しい行として残しました。",
+  "Someone has changed this since, so it was left as it is.": "その後ほかの人が変更したため、そのままにしました。",
+  "Someone has changed part of this since; that part was left as it is.": "その後ほかの人が一部を変更したため、その部分はそのままにしました。",
   "Save this file too, so it is live the next time you open it.": "次に開いたときもライブになるよう、このファイルも保存してください。",
   "Not loaded — opening it would tell that site you opened this space.": "未読み込み — 読み込むと、このスペースを開いたことがそのサイトに伝わります。",
   "Not sharing yet — click to start a live session": "まだ共有していません — クリックしてライブセッションを開始",
@@ -1463,4 +1469,5 @@ export const ja: Catalog = {
   "Keep the file": "ファイルを使う",
   "Restore anyway": "それでも復元",
   "Crash recovery is off for this space — it’s too large to keep a backup copy. Save often.": "このスペースのクラッシュ復旧はオフです — 大きすぎてバックアップを保存できません。こまめに保存してください。",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "この画像はこのコピーに含まれていません。画像を持っている人が文書を開くと表示されます。",
 }

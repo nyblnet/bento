@@ -236,6 +236,20 @@ jobs:
         # ⏎ splits and leaves an empty list item, ⌫ merges, the / menu, [[,
         # ⌘B/⌘I and the colour swatch, and reading view refusing every edit.
         run: node scripts/test-spaces-editing-browser.mjs
+      - name: Two people typing on one page (spaces, Chromium)
+        # Two pages of one saved file and trusted keys. A caret is placed once;
+        # every letter typed after that arrives once, in order, in the paragraph
+        # the caret was in, on both sides, whatever the other side does: turns,
+        # both at once, one line, lines added and deleted above. No block that
+        # did not change is built again.
+        run: node scripts/test-spaces-remote-edit-browser.mjs
+      - name: Two people on one page, every row (spaces, Chromium)
+        # The rest: an input method composing, the / and @ menus, table cells,
+        # code, a title, footnotes, find, selections, comments, a line deleted
+        # or moved under the caret, undo; 160 random edits after each of which
+        # the patched page equals one drawn whole; and at 2,000 blocks a letter
+        # that arrives costs no more than one typed here.
+        run: node scripts/test-spaces-remote-edit-browser.mjs --full --fuzz --long
       - name: Spaces finding, dragging and views under a real mouse (Chromium)
         # ⌘K and ⌘F land on the match (in view, measured); a block dragged by
         # its grip and a page dragged in the tree move in the model AND on

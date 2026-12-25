@@ -259,7 +259,8 @@ export function colorField(col: HTMLInputElement, alpha?: HTMLInputElement, unpa
       if (alpha && full.length === 8) alpha.value = String(Math.round((parseInt(full.slice(6), 16) / 255) * 100))
       else if (alpha && unpainted && alphaOf(alpha) === 0) alpha.value = '100'
       const next = '#' + full.slice(0, 6).toLowerCase()
-      if (next !== col.value || alpha?.value !== was) {
+      if (box.classList.contains('ed-color-mixed') || next !== col.value || alpha?.value !== was) {
+        box.classList.remove('ed-color-mixed')
         col.value = next
         col.dispatchEvent(new Event('input'))
         col.dispatchEvent(new Event('change'))
@@ -576,6 +577,6 @@ function slideColors(p: PropsPanel): string[] {
   }
   const slide = p.store.slide
   add(slide.background)
-  for (const el of slide.elements) for (const k of ['fill', 'color', 'stroke'] as const) add((el as unknown as Record<string, unknown>)[k])
+  for (const el of slide.elements) for (const k of ['fill', 'color', 'stroke', 'boxFill', 'boxStroke'] as const) add((el as unknown as Record<string, unknown>)[k])
   return [...out.values()].slice(0, 16)
 }

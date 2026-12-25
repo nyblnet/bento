@@ -250,7 +250,7 @@ export function mountAnswer(env: AnswerEnv): Answer {
     store.commit((doc) => { id = answerAndClear(doc, r.item, Date.now(), draft); }, withReply ? t('Answer and clear') : t('Done with Reply later'));
     r.draftId = id;
     paint();
-    ctx.toast(withReply ? t('Answered. The reply is in Drafts. Undo with ⌘Z.') : t('Taken off Reply later. Undo with ⌘Z.'));
+    ctx.toast(withReply ? t('Answered. The reply is in Drafts.') : t('Taken off Reply later.'), true);
     // on to the next one still waiting
     const i = rows.indexOf(r);
     const next = rows.findIndex((x, j) => j > i && !isAnswered(store.doc, x.item));
@@ -305,6 +305,7 @@ export function mountAnswer(env: AnswerEnv): Answer {
         }
       }, { root: scroll, rootMargin: '600px 0px' })
       : null;
+    for (const r of rows) r.reader?.dispose();        // asked again while it is open
     rows = items.map((it, i) => build(it, i, items.length));
     stack.replaceChildren(...rows.map((r) => r.box));
     screen.hidden = false;
@@ -331,6 +332,7 @@ export function mountAnswer(env: AnswerEnv): Answer {
     screen.hidden = true;
     stack.replaceChildren();
     end.replaceChildren();
+    for (const r of rows) r.reader?.dispose();
     rows = [];
     if (back?.isConnected) back.focus({ preventScroll: true });
     back = null;

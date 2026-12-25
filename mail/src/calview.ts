@@ -1458,7 +1458,7 @@ export function mountCalendarView(root: HTMLElement, ctx: AppContext): View {
         while (cal.events.some((e) => e.id === twin.id)) twin.id = uid('e');
         cal.events.push(twin);
       }, t('Duplicate event'));
-      ctx.toast(t('Event duplicated. Undo with ⌘Z.'));
+      ctx.toast(t('Event duplicated.'), true);
     },
     remove: (it) => { void deleteEvent(deps, it.cal.id, it.ev, it.occ); },
     exportIcs: (it) => exportEvents(it.title, [it.ev]),

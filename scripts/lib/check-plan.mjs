@@ -32,7 +32,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, normalize, posix } from 'node:path'
-import { matchTier } from './test-tiers.mjs'
+import { entryMatches, matchTier } from './test-tiers.mjs'
 
 export const APPS = ['slides', 'spaces', 'dash', 'type', 'talk', 'form', 'draw', 'mail']
 /** The app built when shared code changed and no app's own source did. */
@@ -414,13 +414,40 @@ export const hash = (s) => createHash('sha256').update(s).digest('hex').slice(0,
  * imports; these say otherwise. When unsure, a rig goes to `full`
  * (test-tiers.mjs), not here.
  */
+const LIVE_APPS = () => ['slides', 'spaces', 'type', 'draw', 'talk']
 export const ARTIFACTS = [
   { rig: 'test-ci-skips.mjs', builds: () => [], why: 'names spaces/dist-single only inside skip-line fixtures it matches; reads no shell' },
   { rig: 'test-release-channel.mjs', builds: (s) => [/--app[= ](\w+)/.exec(s.run)?.[1] ?? 'slides'], why: 'rehearses release.mjs for the one app its --app names' },
   { rig: 'test-shell-standalone.mjs', builds: () => APPS, perShell: true, why: 'checks every app\'s built shell (the list comes from apps.mjs, not a path the scan can read), each on its own' },
+  { rig: 'test-offline-tabs-browser.mjs', builds: LIVE_APPS, why: 'its apps come from a table, by a path the scan cannot read; a missing shell is a red row, so a release that built only slides and spaces could never pass' },
+  { rig: 'test-deleted-content-browser.mjs', builds: LIVE_APPS, why: 'the same table of apps, the same red row' },
+  { rig: 'test-sharing-tabs-browser.mjs', builds: LIVE_APPS, why: 'the same table; read as opening no shell, it was left out of every app\'s release check' },
+  { rig: 'test-share-opt-in-browser.mjs', builds: () => ['slides', 'spaces', 'type'], why: 'the same, for the three apps with a Share panel in its table' },
   { rig: 'test-ci-registered.ts', builds: () => [], drop: ['browser', 'jsdom'], why: 'imports this planner, whose patterns name shells and Playwright as data' },
   { rig: 'test-check.mjs', builds: () => [], drop: ['browser', 'jsdom'], why: 'its scratch repository names a shell and Playwright as fixture text' },
   { rig: 'test-frame-sandbox.mjs', sources: true, perShell: true, why: 'scans every <app>/src and kernel/src by a computed path the import graph cannot see: keyed on its sources, never only on the shell\'s bytes; scans each built shell on its own and notes one not built, so a release builds only its own' },
+]
+
+/**
+ * Files a rig finds by listing folders, or by a path built from an app's name: the
+ * graph sees neither, so a change to one neither ran the rig nor renewed its cached
+ * pass. #1396 was merged that way with test-offline.ts red. Measured, not guessed: each
+ * fast rig was run with its file reads recorded, and what the graph did not know is here.
+ */
+const STYLES = /^(?:slides|spaces|dash|type)\/src\/styles\.css$/
+export const SCANS = [
+  { rig: 'test-offline.ts', files: /^[\w-]+\/src\/.*(?<!\.d)\.ts$/, why: 'no source file of any app may open a connection outside kernel/src/net.ts' },
+  { rig: 'test-css-balance.ts', files: /\.css$/, why: 'every stylesheet in the repository' },
+  { rig: 'test-frame-sandbox.mjs', files: /^[\w-]+\/src\/.*\.ts$/, why: 'every frame an app or the kernel makes' },
+  { rig: 'test-i18n-coverage.mjs', files: /^slides\/src\/i18n\//, why: 'every catalog and language pack' },
+  { rig: 'test-slides-pt-br.mjs', files: /^slides\/src\/i18n\/[\w-]+\.ts$/, why: 'the catalogs it compares' },
+  { rig: 'test-slides-sync-notice.ts', files: /^slides\/src\/i18n\/[\w-]+\.ts$/, why: 'its strings in every catalog' },
+  { rig: 'test-spaces-commands.ts', files: /^spaces\/src\/i18n\/[\w-]+\.ts$/, why: 'its strings in every catalog' },
+  { rig: 'test-ui-{dialog,menu,panel,toggle,tooltip}.ts', files: STYLES, why: 'the look each app gives the kernel\'s part' },
+  { rig: 'test-release-apps.mjs', files: /^(?:slides|spaces|dash)\/(?:package\.json|src\/main\.ts)$/, why: 'each app\'s version and name' },
+  { rig: 'test-export-secrets.ts', files: /^type\/src\/(?:about|main)\.ts$/, why: 'what type exports' },
+  { rig: 'test-dash-{coltype,surfaces,xlsx-carry,menu}.ts', files: /^dash\/src\/(?:main|panels|saveui|dropopen|filterui)\.ts$/, why: 'the app code around what each tests' },
+  { rig: 'test-webext-{background,connect}.ts', files: /^home\/webext\/src\/.*\.js$/, why: 'the extension\'s built-in scripts' },
 ]
 
 /** Every app's build inputs: the app's folder (not its outputs) and everything its code imports. */
@@ -459,6 +486,7 @@ export function annotate(catalog, graph) {
     if (!step.scripts.some((s) => CODE.test(s)) && !tsc && step.wd !== '.') {
       for (const f of graph.dirFiles(`${step.wd}/`)) if (!reads.has(f)) reads.set(f, 1)
     }
+    for (const x of SCANS) if (step.scripts.some((p) => entryMatches({ rig: x.rig }, { scripts: [p], run: '', job: '' }))) for (const f of graph.files) if (x.files.test(f) && !(reads.get(f) <= 1)) reads.set(f, 1)
     // what the scripts/ half of its closure says it needs
     // (what it IMPORTS inside scripts/, not every file it reads as text: a rig
     // naming another script in a comment does not need that script's browser)
