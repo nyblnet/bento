@@ -22,7 +22,7 @@ import { buildSlidePanel } from './inspector/slide'
 import { fitTabNames, iconTab, roving, slidingPill } from './inspector/controls'
 import { layerBlock, buildLayoutRole } from './inspector/arrange'
 import { section, opBtn } from './inspector/fields'
-import { revealRow, buildPresentingProps, buildMorphProps, applySteps } from './inspector/animate'
+import { revealRow, buildPresentingProps, buildMultiAnimation, buildMorphProps, applySteps } from './inspector/animate'
 import { buildTextProps, buildTextFill, buildTextStroke } from './inspector/text'
 import { buildShapeProps, buildShapeFill, buildShapeStroke, buildSharedPaint } from './inspector/shape'
 import { buildImageProps, buildMediaProps, buildCodeProps, buildEmbedProps } from './inspector/media'
@@ -30,7 +30,7 @@ import { buildChartProps } from './inspector/chart'
 import { buildTableProps } from './inspector/table'
 import { buildAutoLayout, wrapInFrame } from './inspector/layout'
 import { reflowByArray, moveIntoFrame, moveOutBeside } from '../layout'
-import { buildShadow, buildBlur } from './inspector/effects'
+import { buildShadow, buildBlur, buildMultiShadow, buildMultiBlur } from './inspector/effects'
 
 export class PropsPanel {
   private burst = false
@@ -400,8 +400,9 @@ export class PropsPanel {
     componentHeader(this, els)
     layerBlock(this, els)
     buildSharedPaint(this, els)
-    section(this, t('Animation'))
-    revealRow(this, els)
+    buildMultiShadow(this, els)
+    buildMultiBlur(this, els)
+    buildMultiAnimation(this, els, () => revealRow(this, els))
   }
 
   private buildElementPanel(el: SlideElement) {

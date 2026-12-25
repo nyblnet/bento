@@ -1072,7 +1072,6 @@ export const ja: Catalog = {
   "Behind": "背景",
   "Hide speaker notes": "スピーカーノートを非表示",
   "Letter spacing": "文字間隔",
-  "Remove shadow": "シャドウを削除",
   "Remove stroke": "線を削除",
   "Rename": "名前を変更",
   "Show speaker notes": "スピーカーノートを表示",

@@ -1070,7 +1070,6 @@ export const pt: Catalog = {
   "Behind": "Atrás",
   "Hide speaker notes": "Ocultar notas do apresentador",
   "Letter spacing": "Espaçamento entre letras",
-  "Remove shadow": "Remover sombra",
   "Remove stroke": "Remover contorno",
   "Rename": "Renomear",
   "Show speaker notes": "Mostrar notas do apresentador",

@@ -1072,7 +1072,6 @@ export const zhHans: Catalog = {
   "Behind": "背景",
   "Hide speaker notes": "隐藏演讲者备注",
   "Letter spacing": "字间距",
-  "Remove shadow": "移除阴影",
   "Remove stroke": "移除描边",
   "Rename": "重命名",
   "Show speaker notes": "显示演讲者备注",
