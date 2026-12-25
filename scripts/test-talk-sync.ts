@@ -1019,6 +1019,20 @@ ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
     dropParked(off)
     ok(!JSON.stringify(off).includes('EXPIRED'), `with ${name}, the words of what had expired stay out`)
   }
+  {
+    // edits that wait for a message which never came here: it may have expired where it was written
+    const w = clone(a.doc), engine = SyncState.fromJSON('ana3', clone(a.engine.toJSON()) as never)
+    const gone = `${GENERAL}\u001fnever`
+    engine.apply(w as never, [{ a: 'far', s: 1, l: 900, op: 'set', sl: GENERAL, el: gone, k: 'text', v: 'WAIT-TEXT' }, { a: 'far', s: 2, l: 901, op: 'set', sl: GENERAL, el: gone, k: 'name', v: 'WAIT-NAME' }] as never)
+    const save = (timer: boolean): { had: boolean; json: string; sync: { vv: Record<string, number> } } => {
+      const d = clone(w); if (!timer) for (const c of d.channels) { delete c.ttl; delete c.ttlSet }
+      d.collab = { v: 2, room: 'w', key: 'k', on: true, sync: clone(engine.toJSON()) } as never
+      const had = JSON.stringify(d).includes('WAIT-TEXT'); dropParked(d); return { had, json: JSON.stringify(d), sync: d.collab!.sync as never }
+    }
+    const timed = save(true)
+    ok(timed.had && !timed.json.includes('WAIT-') && timed.sync.vv.far === 2, 'in a talk with a timer the words of edits that wait for a message are not saved, either')
+    ok(save(false).json.includes('WAIT-TEXT'), 'without a timer they are, and nothing is lost')
+  }
   // reopened from that file, the copy still refuses the message
   const saved = clone(a.doc)
   const again = SyncState.fromJSON('ana2', (() => { saved.collab = { v: 2, room: 'w', key: 'k', on: true, sync: clone(a.engine.toJSON()) } as never; dropParked(saved); return saved.collab!.sync as never })())

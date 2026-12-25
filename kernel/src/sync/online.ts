@@ -256,7 +256,9 @@ export type OnlineStatus = 'connecting' | 'open' | 'closed'
  *  has to reach the session (an unsendable op must leave the resend log). */
 type Outbound = { id: string; text: string; ops: Op[] | null; bytes: number; tries: number; snap?: boolean
   /** the snapshot this edit frame was sent behind */
-  behind?: string }
+  behind?: string
+  /** all that was sent on this connection, up to and with this frame */
+  sentAt?: number }
 
 let frameSeq = 0
 /** Short opaque per-frame id. Emitted FIRST in the envelope so the relay can
@@ -585,6 +587,7 @@ export class OnlineTransport implements Transport {
       this.inReplay = true
       this.replaySeen = new Set()
       this.unproven = null
+      this.sentSize = this.landedSize = 0
       this.wantStore = false // `ready` says so again
       // acks don't survive the socket: whatever was un-acked is unknowable now,
       // and a stale entry would mis-name a later refusal. Delivery of those ops
@@ -683,8 +686,9 @@ export class OnlineTransport implements Transport {
    * the ops in its log, and the next reconnect sends them again.
    */
   private handleRefusal(env: RefusedEnv) {
-    // An older relay does not name the frame. Then it is the snapshot if it is no edit.
-    if (this.unproven && (env.k ? env.k === this.unproven.id : env.code !== 'rate-limited' && (env.code as string) !== 'show-full' && !this.matchRefused(env))) this.notStored(env.code ?? '')
+    // An older relay does not name the frame. Then it may have been the snapshot, which is
+    // sent once more; too large is only one that is no edit.
+    if (this.unproven && (env.k ? env.k === this.unproven.id : (env.code as string) !== 'show-full' && (env.code !== 'too-large' || !this.matchRefused(env)))) this.notStored(env.code ?? '')
     // A refused fork snapshot is not dropped: its contributions live only in
     // this replica's doc values and registers, so live peers would otherwise
     // not get them until a reload. Send it again later.
@@ -814,16 +818,18 @@ export class OnlineTransport implements Transport {
       }
       try {
         this.ws.send(out.text)
+        this.sentSize += out.text.length
       } catch {
         this.park(out) // send threw → onclose will reconnect and flush
         return
       }
       if (out.ops) {
         out.behind = this.unproven?.id
+        out.sentAt = this.sentSize
         this.awaitingAck.push(out)
         this.nextEditAt = Date.now() + Math.max(OnlineTransport.EDIT_GAP_MS, out.text.length / OnlineTransport.EDIT_BYTES_PER_MS)
         this.stopAckWait() // a safety net: unreachable while the one-frame guard above holds
-        this.ackTimer = setTimeout(() => this.stall(), OnlineTransport.ACK_WAIT_MS + (out.text.length + (this.unproven?.size ?? 0)) / 20)
+        this.ackTimer = setTimeout(() => this.stall(), OnlineTransport.ACK_WAIT_MS + (this.sentSize - this.landedSize) / 20)
       }
       return
     }
@@ -960,6 +966,7 @@ export class OnlineTransport implements Transport {
       // one ack = the oldest un-acked persisted frame landed
       if (env.ctl === 'ack') {
         const landed = this.awaitingAck.shift()
+        this.landedSize = landed?.sentAt ?? this.landedSize
         this.stopAckWait()
         this.stalls = 0
         this.proven(landed)
@@ -1131,6 +1138,10 @@ export class OnlineTransport implements Transport {
   private snapInFlight = false
   /** a snapshot the room lacks is to be uploaded, after the next acknowledged edit frame */
   private wantStore = false
+  /** characters sent on this connection, and up to the last frame that was acknowledged:
+   *  an answer is not late while what was sent before it is still on its way */
+  private sentSize = 0
+  private landedSize = 0
   private storeAgain = false
   private storeTimer: ReturnType<typeof setTimeout> | null = null
   private storeWait = 0
@@ -1152,7 +1163,7 @@ export class OnlineTransport implements Transport {
    *  sent behind the snapshot says that this was dealt with, and a refusal has come before
    *  it. (Not the answer to a ping: the platform gives that by itself, at any time.)
    *  `sure`: false when its number may have been taken by another one. */
-  private unproven: { id: string; state: SyncStateJSON; q: number; sure: boolean; size: number } | null = null
+  private unproven: { id: string; state: SyncStateJSON; q: number; sure: boolean } | null = null
   private proven(by: Outbound | undefined) {
     const u = this.unproven
     if (!u || by?.behind !== u.id) return
@@ -1189,7 +1200,8 @@ export class OnlineTransport implements Transport {
         if (ws?.readyState !== WebSocket.OPEN) return
         const frame = JSON.stringify(env)
         ws.send(frame)
-        this.unproven = { id, state: snap.state, q, sure, size: frame.length }
+        this.sentSize += frame.length
+        this.unproven = { id, state: snap.state, q, sure }
       }
     } finally {
       this.snapInFlight = false

@@ -23645,8 +23645,11 @@ and taken for delivered. Two people could work on in different texts, without a 
 - **A state holds the edits that wait** (`wait`, in a file and in a snapshot), for a box, a text or an edit in between that has not come.
   `vv` counts them as seen, and the relay deletes them once a snapshot covers them. Not storing at all while something waits was tried
   first: one edit of somebody who never came back then kept everybody's from being stored, and the room was never tidied. The field is
-  there only when something waits. Older versions ignore it, and lose those edits as they always did. What waits for something deleted
-  is not kept.
+  there only when something waits. Older versions ignore it, and lose those edits as they always did. It keeps no content that is gone
+  (PLATFORM §5; what is newer than a delete stays, as a delete taken back needs it), with one exception: letters of the text an edit started from stay in that edit, as later ones are counted from them.
+  Of many values for one thing only the newest waits, and at most 400,000 characters in all: past that the later ones are left out, as a
+  state too large for the relay would keep everybody else's edits from it.
+  A show's audience never gets it: its state is made from the shown document alone.
 - **A room that was emptied** (idle for 30 days, or another relay) gives a lower number than before. All that is known of it is
   forgotten, and it is read from the start.
 - **A copy's own word is the proof.** `hello` and `need` say what the sender has. If it lacks something the log cannot give it, it gets a

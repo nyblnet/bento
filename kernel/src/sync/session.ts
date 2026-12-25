@@ -22,12 +22,12 @@
 
 import {
   SyncEngine,
+  STAND_IN,
   SYNC_V,
   isOp,
   BLOB_INLINE_MAX,
   tooLargeForFrame,
   DOC_NODE,
-  elKey,
   type BlobRef,
   type CollabCreds,
   type Lost,
@@ -382,7 +382,6 @@ const STORE_OTHERS_MS = 6_000
  *  does for a rate limit). */
 const KEPT_NOTICE_MS = 60_000
 /** The node a stand-in for an undeliverable op deletes (see `refused`). No app makes this id. */
-const STAND_IN = elKey('undelivered', 'undelivered')
 const isStandIn = (o: Op) => o.op === 'del' && o.id === STAND_IN
 const DIFF_DEBOUNCE_MS = 90
 const HEARTBEAT_MS = 5000
