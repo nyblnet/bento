@@ -338,7 +338,7 @@ An undo sends what its window knows of the lines it brings back. When a line is 
 asks (`want`: the registers and their stamps), and who has them gives them (`give`), in the open sheet, parked, or put aside
 because the undo was a new insert (`past`). A dataset's row or column is put in anew by an undo, so what is given is
 written again by the person who undid it, like any edit that arrives late (`returned`). It is asked twice, and again when somebody else
-comes. When nobody has it, the person who undid it is told which cells they are (`unmet`). A mark wins over nothing: what a copy
+comes. What is in a line that is still deleted for the one who is asked is given to nobody (`isHere`). When nobody has it, the person who undid it is told which cells they are (`unmet`). A mark wins over nothing: what a copy
 has of an older edit stays and is shown.
 
 What still holds such text:

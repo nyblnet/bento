@@ -1071,7 +1071,7 @@ export class DashSync {
   private own = new Map<string, unknown>()
   keepBack(): void {
     this.own = new Map(Object.entries(this.attic))
-    for (const [n, st] of Object.entries(this.stash)) if (!isCmNode(n)) for (const [k, e] of Object.entries(st)) this.own.set(`${n} ${k}`, e)
+    for (const [n, st] of Object.entries(this.stash)) for (const [k, e] of Object.entries(st)) if (k !== CM_GONE) this.own.set(`${n} ${k}`, e)
   }
 
   /** What was deleted is in nothing that leaves this window: no file, no invite, and not what somebody who joins is sent
@@ -1085,10 +1085,11 @@ export class DashSync {
    *  sheet (§6.5). Of each is said that there was something, and since which edit (`gaps`). */
   private withoutText(j: SyncStateJSON): SyncStateJSON {
     const stash: Record<string, Record<string, { v?: unknown; r: Reg }>> = {}, regs = { ...j.regs }, gaps = clone(this.gaps), pending: Record<string, Op[]> = {}
+    const copied = new Set<string>()
     const gap = (n: string, k: string, r: Reg): void => {
       const g = gaps[n]?.[k], had = regs[n]?.[k]
       if (had && regNewer(had, r)) return // (written over since)
-      if (had) { regs[n] = { ...regs[n] }; delete regs[n][k]; if (!Object.keys(regs[n]).length) delete regs[n] }
+      if (had) { if (!copied.has(n)) { copied.add(n); regs[n] = { ...regs[n] } } delete regs[n][k] }
       // (of a dataset the row itself brings what the file had in it)
       if ((r[0] > 0 || (n[0] === 's' && isCvKey(k))) && !(g && regNewer(g, r))) (gaps[n] ??= {})[k] = clone(r)
     }
@@ -1101,6 +1102,7 @@ export class DashSync {
       if (rest.length) pending[n] = rest
     }
     const lost = j.lost && Object.fromEntries(Object.entries(j.lost).filter(([n]) => !this.dead(n)))
+    for (const n of copied) if (!Object.keys(regs[n]).length) delete regs[n]
     const { pending: _p, lost: _l, gaps: _g, ...rest } = j
     return { ...rest, regs, stash, ...(Object.keys(pending).length ? { pending } : {}), ...(lost && Object.keys(lost).length ? { lost } : {}), ...(Object.keys(gaps).length ? { gaps } : {}) } as SyncStateJSON
   }
@@ -1128,10 +1130,7 @@ export class DashSync {
         // (written since, put in anew by somebody who had it, or given back)
         if ((reg && !regNewer(r, reg) && !(mine && !regNewer(reg, [g!.l, this.actor]))) || (since && !mine)) { if (since && (!reg || regNewer(r, reg)) && !(this.births[n] && cmpReg(this.births[n], r) === 0)) this.setReg(n, k, clone(r)); delete m[k]; this.wanted.delete(at); continue }
         if (!s) continue
-        const here = isCmNode(n) ? this.stash[n]?.[CM_GONE]?.v !== true
-          : n[0] === 'r' ? s.kind === 'table' && rleHas(s.rids, Number(nodeTail(n))) && s.columns.some((c) => c.id === keyCol(k))
-            : n[0] === 'c' ? s.kind === 'table' && s.columns.some((c) => colNode(sh, c.id) === n)
-              : isCvKey(k) ? s.kind === 'canvas' && this.where(sh, k, cx) !== null : true
+        const here = this.isHere(s, n, k, cx)
         // (what the file, or the version, had there without a stamp of its own is there again)
         if (here && isCvKey(k) && n[0] === 's' && !reg && cmpReg(this.auth(n, k), r) === 0 && this.shownAt(s as CanvasSheet, k, cx)) { delete m[k]; this.wanted.delete(at); continue }
         if (here) this.wanted.set(at, { n, k, r, mine: had?.mine || mine || this.undone })
@@ -1148,14 +1147,29 @@ export class DashSync {
   }
   /** an undo of this window is being made */
   private undone = false
-  /** Of what somebody asks for, what this copy has. */
-  give(list: unknown): Array<[string, string, Reg, unknown]> {
+  /** Is the line of a register there, and the sheet as it was? */
+  private isHere(s: Sheet | undefined, n: string, k: string, cx: Codec): boolean {
+    const sh = nodeSheet(n)
+    if (!s) return false
+    return isCmNode(n) ? this.stash[n]?.[CM_GONE]?.v !== true
+      : n[0] === 'r' ? s.kind === 'table' && rleHas(s.rids, Number(nodeTail(n))) && s.columns.some((c) => c.id === keyCol(k))
+        : n[0] === 'c' ? s.kind === 'table' && s.columns.some((c) => colNode(sh, c.id) === n)
+          : isCvKey(k) ? s.kind === 'canvas' && this.where(sh, k, cx) !== null : true
+  }
+  /** Of what somebody asks for, what this copy has. Only of lines that are back here too: what is deleted is told to
+   *  nobody. (`asked`: the rest, for when they are.) */
+  give(list: unknown, asked?: Map<string, [string, string, Reg]>): Array<[string, string, Reg, unknown]> {
     if (!Array.isArray(list)) return []
     const out: Array<[string, string, Reg, unknown]> = []
+    const seen = new Set<string>(), cx = this.cx()
     let live: Theirs | null = null
     for (const e of list.slice(0, 20_000)) {
       if (!Array.isArray(e) || typeof e[0] !== 'string' || typeof e[1] !== 'string' || !Array.isArray(e[2]) || e.some((x) => typeof x === 'string' && isUnsafeKey(x))) continue
-      const [n, k, r] = e as [string, string, Reg], own = this.own.get(`${n} ${k}`)
+      const [n, k, r] = e as [string, string, Reg], own = this.own.get(`${n} ${k}`), id = `${n}\u0000${k}\u0000${r}`
+      if (seen.has(id)) continue
+      seen.add(id)
+      const sheet = this.doc.sheets.find((s) => s.id === nodeSheet(n))
+      if (!this.isHere(sheet, n, k, cx)) { if (asked && asked.size < 50_000) asked.set(id, [n, k, r]); continue }
       const same = (x: { v?: unknown; r: Reg } | undefined): boolean => !!x && x !== own && x.v !== undefined && cmpReg(x.r, r) === 0
       const kept = Object.hasOwn(this.stash, n) && Object.hasOwn(this.stash[n], k) ? this.stash[n][k] : undefined, was = this.past.get(`${n} ${k}`)
       // (what is there now is another insert's)
@@ -1181,11 +1195,12 @@ export class DashSync {
       if (!op || isUnsafeOp(op) || !validOp(op)) continue
       this.wanted.delete(at)
       delete this.gaps[n]?.[k]
+      if (this.gaps[n] && !Object.keys(this.gaps[n]).length) delete this.gaps[n]
       const g = this.gave.get(n) ?? (n[0] === 'r' ? this.gave.get(colNode(nodeSheet(n), keyCol(k))) : undefined)
       if (g && !isCmNode(n)) this.late.push({ op, g }); else if (n[0] === 's' && isCvKey(k)) cells.push([n, k, v, w.r]); else ops.push(op)
     }
     if (ops.length || cells.length) this.whole(doc, () => {
-      for (const o of ops) this.applyEffect(doc, o, res)
+      this.giveCells(doc, ops, res)
       const placing = new Map<string, Placing>()
       for (const [n, k, v, r] of cells) { const sh = nodeSheet(n), b = placing.get(sh) ?? this.placing(doc, sh); placing.set(sh, b); if (b.sheet) this.place(b, k, v, r, 'lost') }
       for (const b of placing.values()) this.write(doc, b, res)
@@ -1193,6 +1208,12 @@ export class DashSync {
     })
     return res
   }
+  /** Values that were taken from their registers, put back. One that came with its row has the row's own stamp. */
+  private giveCells(doc: DashDoc, ops: readonly Op[], res: ApplyResult): void {
+    this.given = true
+    try { for (const o of ops) this.applyEffect(doc, o, res) } finally { this.given = false }
+  }
+  private given = false
   private finish(doc: DashDoc): void {
     this.reconcileParked(doc)
     this.rematerialize(doc)
@@ -2766,7 +2787,7 @@ export class DashSync {
       // The row's insert supersedes older writes ONLY into the columns it
       // carried; a write into any other column is untouched by it.
       const birth = this.births[node]
-      if (birth && !newer(op.l, op.a, birth) && this.rowNames(node, op.col)) {
+      if (birth && !newer(op.l, op.a, birth) && this.rowNames(node, op.col) && !(this.given && cmpReg([op.l, op.a], birth) === 0)) {
         this.setReg(node, key, [op.l, op.a])
         continue
       }
@@ -4907,7 +4928,7 @@ export class DashSync {
       for (const [n, st] of Object.entries(was.stash)) for (const [k, e] of Object.entries(st)) {
         const g = this.gaps[n]?.[k], r = this.reg(n, k), sh = nodeSheet(n)
         if (e.v === undefined || e.v === null || this.stash[n]?.[k] || was.own.get(`${n} ${k}`) === e || (r && !regNewer(e.r, r)) || (!g && e.r[0] > 0) || !doc.sheets.some((x) => x.id === sh)) continue
-        if (n[0] === 's' && isCvKey(k)) { const b = placing.get(sh) ?? this.placing(doc, sh); placing.set(sh, b); if (b.sheet) this.place(b, k, e.v, e.r, 'lost') } else if (e.r[0] > 0) { const o = opOf(n, k, e.v, e.r); if (o) this.applyEffect(doc, o, res) }
+        if (n[0] === 's' && isCvKey(k)) { const b = placing.get(sh) ?? this.placing(doc, sh); placing.set(sh, b); if (b.sheet) this.place(b, k, e.v, e.r, 'lost') } else if (e.r[0] > 0) { const o = opOf(n, k, e.v, e.r); if (o) this.giveCells(doc, [o], res) }
         if (g && !regNewer(g, e.r)) delete this.gaps[n][k]
       }
       for (const b of placing.values()) this.write(doc, b, res)
@@ -5741,8 +5762,13 @@ export class DashSync {
     return { ...p, values, ...(Object.keys(over).length ? { overrides: over } : {}) }
   }
   private withTypedIn(p: Extract<Patch, { op: 'addColumn' }>, rows: number[]): Extract<Patch, { op: 'addColumn' }> {
-    const late = this.pending[colNode(p.sheet, p.column.id)]
-    if (!late?.length) return p
+    const c = p.column.id, late = [...this.pending[colNode(p.sheet, c)] ?? []]
+    // (and what came with a row that was put in while the column was gone)
+    rows.forEach((rid, i) => {
+      const st = this.stash[rowNode(p.sheet, rid)], e = st?.[vKey(c)]
+      if (e && e.v !== undefined && e.v !== null && e.r[1] !== this.actor && e.r[0] > 0 && p.data && !same(readCell(p.data, i) ?? null, e.v)) late.push({ op: 'cell', a: e.r[1], s: 0, l: e.r[0], sh: p.sheet, col: c, rids: [rid], v: [clone(e.v)] })
+    })
+    if (!late.length) return p
     this.grew.set(colNode(p.sheet, p.column.id), this.lamport)
     const sheet = { id: p.sheet, name: tableOf(this.doc, p.sheet)?.name ?? '', kind: 'table', columns: [p.column], rids: rleCompress(rows), nextRid: 0, steps: [], data: p.data ? { [p.column.id]: p.data } : {}, cells: p.overrides ?? {} } as unknown as TableSheet, to = this.typedOn(sheet, late.filter((o) => o.op === 'cell' || o.op === 'ovr'), [], tableOf(this.doc, p.sheet)?.columns).sheet
     return { ...p, ...(p.data ? { data: to.data[p.column.id] } : {}), ...(Object.keys(to.cells ?? {}).length ? { overrides: to.cells } : {}) }

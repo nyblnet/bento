@@ -118,7 +118,7 @@ const tabActor = (): string => Math.random().toString(36).slice(2, 10)
 const HEARTBEAT_MS = 5000
 const ASK_AGAIN_MS = 10_000
 /** …how often for a sheet, and how long one who has not all of it leaves the answer to others */
-const ASKS = 2, LEND_AFTER_MS = 1000, WANT_MS = 2500
+const ASKS = 2, LEND_AFTER_MS = 1000, WANT_MS = 2500, GIVE_MAX = 20_000_000
 const TELL_AGAIN_MS = 60_000
 const keyOf = (o: Op): string => `${o.a}:${o.s}`
 const PEER_TTL_MS = 13000
@@ -216,8 +216,10 @@ export class SyncSession {
     if (this.askTimer) clearTimeout(this.askTimer)
     if (this.lendTimer) clearTimeout(this.lendTimer)
     if (this.wantTimer) clearTimeout(this.wantTimer)
-    this.askTimer = this.lendTimer = this.wantTimer = null
-    for (const l of [this.wantedFor, this.leftOut, this.gaveUp, this.askedFor, this.lent, this.poorer, this.replayed]) l.clear()
+    if (this.askedTimer) clearTimeout(this.askedTimer)
+    this.askTimer = this.lendTimer = this.wantTimer = this.askedTimer = null
+    this.asked.clear()
+    for (const l of [this.gaveNow, this.wantedFor, this.leftOut, this.gaveUp, this.askedFor, this.lent, this.poorer, this.replayed]) l.clear()
     this.tainted = false
     this.begun = false
     this.edited = false
@@ -712,9 +714,28 @@ export class SyncSession {
   private give(list: unknown) {
     let part: unknown[] = [], size = 0
     const out = (): void => { if (part.length) this.send({ t: 'give', a: this.actor, list: part }); part = []; size = 0 }
-    for (const e of this.state.give(list)) { const n = JSON.stringify(e).length; if (size + n > 200_000) out(); part.push(e); size += n }
+    const now = Date.now()
+    // (an answer goes to everybody, so the same is not said twice in a moment; and nobody is made to say without end)
+    if (now - this.gaveAt > WANT_MS * 0.8) { this.gaveAt = now; this.gaveNow.clear(); this.gaveSize = 0 }
+    for (const e of this.state.give(list, this.asked)) {
+      const k = `${e[0]}\u0000${e[1]}\u0000${e[2]}`
+      if (this.gaveNow.has(k) || this.gaveSize > GIVE_MAX) continue
+      this.gaveNow.add(k)
+      const n = JSON.stringify(e).length
+      this.gaveSize += n
+      if (size + n > 200_000) out()
+      part.push(e)
+      size += n
+    }
     out()
+    if (this.asked.size) this.askedTimer ??= setTimeout(() => { this.askedTimer = null; const l = [...this.asked.values()]; this.asked.clear(); this.give(l); this.asked.clear() }, 600)
   }
+  private gaveAt = 0
+  private gaveSize = 0
+  private gaveNow = new Set<string>()
+  /** asked for by somebody who has a line back of which that has not been heard here yet */
+  private asked = new Map<string, [string, string, [number, string]]>()
+  private askedTimer: ReturnType<typeof setTimeout> | null = null
   private receive(list: unknown) {
     this.applying = true
     try {

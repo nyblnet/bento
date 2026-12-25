@@ -112,8 +112,29 @@ part(async () => {
 part(async () => {
   // the row put in anew reaches who has the late text before the question does
   const { A, B } = await two(), n = 'r\u001ft\u001f3', k = 'v\u001fa'; B.commit({ op: 'setCells', sheet: 't', col: 'a', rids: [3], v: ['late'] }); const r = copy(B.session.state.regs[n][k]); A.commit({ op: 'deleteRows', sheet: 't', rids: [3] })
-  await until(() => A.see() === B.see() && val(B, 'a', 3) === undefined, 3000); await quiet(A); A.commit({ op: 'insertRows', sheet: 't', rids: [3], at: [2], values: { a: ['other'] } }); await until(() => val(B, 'a', 3) === 'other', 3000)
+  await until(() => A.see() === B.see() && val(B, 'a', 3) === undefined, 3000); ok(!B.session.state.give([[n, k, r]]).length, 'what is in a row that is still deleted is given to nobody'); await quiet(A); A.commit({ op: 'insertRows', sheet: 't', rids: [3], at: [2], values: { a: ['other'] } }); await until(() => val(B, 'a', 3) === 'other', 3000)
   const got = B.session.state.give([[n, k, r]]); ok(got.length === 1 && got[0][3] === 'late', 'who has it gives what was typed, also when the row has been put in anew since, and not what is there now', got); A.close(); B.close()
+})
+part(async () => {
+  // a row put in with values while the column was being deleted: the value is as old as the row
+  for (const heard of [false, true]) {
+    const { A, B, F } = await two(), C: Any = new Win(F).join(); await up(C); B.set('A1', 'x'); B.set('A1', 'y'); await quiet(B); await until(() => A.cell('A1') === 'y', 3000)
+    if (!heard) A.leave()
+    B.commit({ op: 'insertRows', sheet: 't', rids: [9001], at: [4], values: { a: ['BOBS'], b: [9] } }); A.commit({ op: 'removeColumn', sheet: 't', col: 'a' }); if (!heard) { A.join(); await up(A) }
+    await until(() => A.see() === B.see() && A.see() === C.see(), 3000); await quiet(A); await C.tr.uploadSnapshot(C.tr.seq); await settle(200); A.store.undo(); await settle(300); const D: Any = new Win(F).join(); await up(D)
+    ok(await until(() => [A, B, C, D].every((w) => val(w, 'a', 9001) === 'BOBS') && [B, C, D].every((w) => w.see() === A.see()), 4000), `a row put in with values while its column was being deleted${heard ? ', heard before the undo' : ''}: undone, the values are there for everybody, who comes later too`, [A, B, C, D].map((w) => val(w, 'a', 9001))); for (const w of [A, B, C, D]) w.close()
+  }
+})
+part(async () => {
+  // much, and much asked for
+  const { A, B } = await two(), cells: Any = {}; for (let r = 0; r < 1000; r++) for (let c = 0; c < 10; c++) cells[`${'ABCDEFGHIJ'[c]}${r + 2}`] = { v: r }
+  A.leave(); A.commit({ op: 'setCanvasCells', sheet: 'g', cells }); A.commit(row(1, -1000)); let t = performance.now(); A.session.snapshot(); t = performance.now() - t; ok(t < 1000, `10,000 written cells deleted: a snapshot takes no time (${t.toFixed()} ms)`)
+  const big = 'x'.repeat(200_000); B.set('Z1', big); const n = 's\u001fg', k = 'g\u001fZ1', r = B.session.state.regs[n][k], given = B.session.state.give(Array.from({ length: 20_000 }, () => [n, k, r])); ok(given.length === 1, 'the same asked for twenty thousand times is given once', given.length); A.close(); B.close()
+})
+part(async () => {
+  // a comment deleted before the workbook was shared is nobody else's business
+  const F: Any = await sharedBook(); F.collab.on = false; const A: Any = new Win(F); A.commit({ op: 'setComment', sheet: 'g', id: 'c', comment: { id: 'c', author: 'a', at: '2026-01-01T00:00:00Z', text: 'SECRET' } }); A.commit({ op: 'setComment', sheet: 'g', id: 'c' })
+  A.doc.collab.on = true; A.session.keepBack(); const s = JSON.stringify(A.session.snapshot()); ok(!s.includes('SECRET') && !s.includes('"gaps"'), 'a comment deleted before sharing: not even that there was a text'); A.store.undo(); ok(G(A).comments?.[0]?.text === 'SECRET', 'and its undo brings it back'); A.close()
 })
 part(async () => {
   // peers: nothing that was not asked for, and no other version of the format

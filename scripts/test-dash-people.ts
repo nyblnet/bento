@@ -579,6 +579,17 @@ go('Cat comments on the dataset; Ann makes it a spreadsheet', () => {}, (a) => {
     b.c(wide); b.c(gone); a.hear(b.mail()); a = a.reopen('ann2'); b.store.undo(); a.hear(b.mail()); a.merge(c); const half = [E(a), a.sync.lacking]; asked([a, b, c])
     ok(!half[0] && half[1].includes('s') && E(a) === 95, 'a tab that a file left out, from a colleague who has not heard all: it is asked for until it is whole', [half, E(a)])
 
+    // (a reviewer's) A row put in with values, its column deleted by somebody who has not heard of it, a snapshot, and undone: the value is as old as the row
+    for (const stays of [false, true]) {
+      mode.actors = 4; mode.attic = false
+      const r = new World({}), [an, bo, ca, da] = r.ps, go4 = (i: number, k: string, x?: Any): void => r.act({ i, k, p: x }); bo.join(); ca.join()
+      for (const v of ['x', 'y']) go4(1, 'p', [{ op: 'setCanvasCells', sheet: 's', cells: { A1: { v } } }])
+      go4(1, 'p', [{ op: 'insertRows', sheet: 't', rids: [6], at: [5], values: { k: ['BOBS'], m: [6] } }]); go4(0, 'p', [{ op: 'removeColumn', sheet: 't', col: 'k' }]); r.quiet([bo, ca]); if (!stays) go4(1, 'net')
+      go4(2, 'up'); go4(0, 'u'); r.quiet([an, ca, ...(stays ? [bo] : [])]); if (!stays) go4(1, 'net'); da.join(); r.quiet(r.ps)
+      const got = r.ps.map((p) => { const t = p.store.doc.sheets.find((x: Any) => x.id === 't'), d = t.data.k; return d.enc === 'dict' ? d.dict[d.idx[5]] : d.v[5] })
+      ok(got.every((x) => x === 'BOBS'), `a row put in with values while its column is deleted, a snapshot, and undone${stays ? '' : ' while its author is away'}: the value is there for everybody, and for who opens the first file then`, got)
+    }
+
     // …all three tabs deleted by two people, and none of them has all: one stays, the same for both
     mode.actors = 2; mode.attic = false
     const l = new World({}), go2 = (i: number, k: string, more: Any = {}): void => l.act({ i, k, ...more }), del = (id: string): Any => ({ p: [{ op: 'setSheet', id }] })
