@@ -812,6 +812,7 @@ export const fr: Catalog = {
   "Decimals": "Décimales",
   "Delete": "Supprimer",
   "Delete \"{name}\" and its {n} rows?": "Supprimer « {name} » et ses {n} lignes ?",
+  "This workbook is shared: people who already have it may still have this sheet.": "Ce classeur est partagé : les personnes qui l’ont déjà peuvent encore avoir cette feuille.",
   "Delete \"{name}\"?": "Supprimer « {name} » ?",
   "Delete column": "Supprimer la colonne",
   "Delete row": "Supprimer la ligne",

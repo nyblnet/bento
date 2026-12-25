@@ -812,6 +812,7 @@ export const zhHant: Catalog = {
   "Decimals": "小數位數",
   "Delete": "刪除",
   "Delete \"{name}\" and its {n} rows?": "要刪除「{name}」及其中的 {n} 列嗎？",
+  "This workbook is shared: people who already have it may still have this sheet.": "此活頁簿已共用：已經擁有它的人可能仍保留此工作表。",
   "Delete \"{name}\"?": "刪除「{name}」？",
   "Delete column": "刪除欄",
   "Delete row": "刪除列",

@@ -133,8 +133,8 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   B.join()
   ok(await until(() => !grid(B) && !grid(A), 5000), 'a sheet that somebody deletes goes for the one who was typing in it')
   const f = copy(B.file()), small = copy(B.doc), none = copy(B.doc), warn = console.warn; console.warn = () => {}
-  B.session.stampInto(small, { budget: JSON.stringify(f.collab.sync).length - 1 }); B.session.stampInto(none, { budget: 10 }); console.warn = warn
-  ok(!!f.collab.sync.attic?.g && !small.collab.sync.attic && !JSON.stringify({ ...small.collab.sync, log: 0 }).includes('typed meanwhile') && JSON.stringify(small.collab.sync.tombs).includes('g'), 'its file keeps the sheet, and one that is too full leaves out that first')
+  B.session.stampInto(small, { edits: false }); B.session.stampInto(none, { budget: 10 }); console.warn = warn
+  ok([f, small].every((x) => !x.collab.sync.attic && !JSON.stringify({ ...x.collab.sync, log: 0 }).includes('typed meanwhile') && JSON.stringify(x.collab.sync.tombs).includes('g')) && !JSON.stringify(small).includes('typed meanwhile'), 'its file and an invite say that there was such a sheet, and nothing that was in it')
   B.close(); await settle(100)
   const C: any = new Win(f).join(), D: any = new Win(small).join(), E: any = new Win(none).join(); await settle(400)
   A.store.undo()
@@ -155,6 +155,39 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   const pay = (w: any): any => w.doc.sheets.find((s: any) => s.id === 'u')?.cells
   ok(await until(() => pay(B)?.A1?.v === 'PRIVATE' && pay(B)?.A2?.v === 'and PRIVATE too' && A.see() === B.see(), 6000), `undone, everybody has it, with those rows (${JSON.stringify(pay(B))})`)
   A.close(); B.close()
+}
+{
+  // deleted in a shared workbook: gone from every file and copy at once, and from the room, so whoever joins is not sent it
+  const F: any = await sharedBook(), S = 'SECRET', pay = { op: 'setSheet', id: 'u', at: 1, sheet: { id: 'u', name: 'SECRETpay', kind: 'canvas', cells: { A1: { v: S } }, comments: [{ id: 'q', text: S, author: 'a', at: '2026-01-01T00:00:00Z' }] } }
+  const { inviteCopy, readerCopy, readingCopy } = await import('../dash/src/share.ts')
+  const parts = async (w: any): Promise<string[]> => { const inv: any = await inviteCopy(w.doc); w.session.stampInto(inv, { edits: false }); const eye: any = readerCopy(w.doc), paper: any = readingCopy(w.doc); for (const d of [eye, paper]) w.session.stampInto(d); return Object.entries({ 'the file': w.file(), 'an invite': inv, 'a view-only copy': eye, 'a reading copy': paper, 'the snapshot': w.session.snapshot() }).filter(([, d]) => JSON.stringify(d).includes(S)).map(([k]) => k) }
+  const work = (w: any): void => { w.commit(pay); w.commit({ op: 'setCanvasCells', sheet: 'u', cells: { A2: { v: S } } }); w.commit({ op: 'shiftCanvas', sheet: 'u', axis: 'row', at: 0, count: -1 }); w.commit({ op: 'setSheetProps', sheet: 'u', props: { name: 'SECRETtoo' } }); w.set('D1', 'kept') }
+  let A: any = new Win(F); work(A); A.commit({ op: 'setCanvasCells', sheet: 'g', cells: { E1: { f: '=SECRETtoo!A1' } } }); const before = await parts(A); A.commit({ op: 'setSheet', id: 'u' })
+  ok(before.length === 5 && !(await parts(A)).length, `a tab deleted while away: it was in ${before.length} of five, and is in none (${(await parts(A)).join(', ')})`)
+  const f = A.file(), n = (f.collab.sync.log ?? []).length; A.close(); A = new Win(copy(f)); const B: any = new Win(F).join(); await settle(200); A.join()
+  ok(n > 5 && await until(() => B.cell('D1') === 'kept' && A.see() === B.see(), 6000), 'its file, opened again: what else was done there reaches the others'); A.close(); await settle(100)
+  const C: any = new Win(F).join(); await settle(200); work(C); await until(() => B.doc.sheets.some((s: any) => s.id === 'u' && s.name === 'SECRETtoo'), 5000); C.commit({ op: 'setSheet', id: 'u' })
+  ok(await until(() => !B.doc.sheets.some((s: any) => s.id === 'u'), 5000) && !(await parts(B)).length && !(await parts(C)).length, 'deleted while live: in nothing that the one or the other hands out')
+  const real = (online as any).OnlineTransport.prototype, sent: string[] = [], was = SyncSession.prototype.applySnapshot, ops = SyncSession.prototype.applyRemote; void real
+  await settle(600); SyncSession.prototype.applySnapshot = function (...a: any[]) { sent.push(JSON.stringify(a)); return (was as any).apply(this, a) }; SyncSession.prototype.applyRemote = function (...a: any[]) { sent.push(JSON.stringify(a)); return (ops as any).apply(this, a) }
+  const D: any = new Win(F).join(); ok(await until(() => D.see() === B.see(), 6000) && sent.length > 0 && !sent.join().includes(S), 'whoever joins after that is not sent it'); SyncSession.prototype.applySnapshot = was; SyncSession.prototype.applyRemote = ops
+  C.store.undo(); const has = (w: any): boolean => w.doc.sheets.find((s: any) => s.id === 'u')?.cells.A1?.v === S
+  ok(await until(() => [B, C, D].every(has) && B.see() === C.see() && D.see() === C.see(), 9000), 'and undone, everybody has it, who never had it too ' + JSON.stringify([B, C, D].map((w) => [has(w), w.session.state.lacking, w.session.state.gappedActors, w.see() === C.see()])))
+  for (const w of [B, C, D]) w.close()
+}
+{
+  // …with a snapshot in between, that has not got the sheet either; and only who has all of it answers
+  const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F)
+  A.commit({ op: 'setSheet', id: 'u', at: 1, sheet: { id: 'u', name: 'U', kind: 'canvas', cells: { A1: { v: 'mine' } } } }); B.session.applyRemote(copy(A.session.log)); const n = A.session.log.length
+  B.commit({ op: 'setCanvasCells', sheet: 'u', cells: { A2: { v: 'theirs, late' } } }); A.commit({ op: 'setSheet', id: 'u' }); A.session.applyRemote(copy(B.session.log)); B.session.applyRemote(copy(A.session.log.slice(n))); B.set('B1', 'later')
+  const z = copy(B.session.snapshot()); ok(!JSON.stringify(z).includes('mine'), 'a deleted tab is not in a snapshot')
+  A.session.delivered(copy(A.session.log)); A.session.applySnapshot(z.doc, z.state); A.store.undo(); const u = A.doc.sheets.find((s: any) => s.id === 'u')?.cells
+  ok(A.cell('B1') === 'later' && u?.A1?.v === 'mine' && u.A2?.v === 'theirs, late', 'a tab deleted, a snapshot taken over, and undone: it is back with what was in it, a colleague’s late edit too')
+  const C: any = new Win(F); C.session.applySnapshot(z.doc, z.state); C.session.applyRemote(copy(A.session.log)); C.session.state.thin.add('g')
+  const sent = (w: any, lack: string[]): number => { let k = 0; const real = w.session.shipSnapshot; w.session.shipSnapshot = () => { k++ }; w.session.onFrame({ t: 'need', a: 'dan', vv: w.session.state.vv, lack, pv: SYNC_V }); w.session.shipSnapshot = real; return k }
+  const has = (w: any): boolean => w.doc.sheets.some((s: any) => s.id === 'g')
+  ok(has(C) && sent(C, ['g']) === 0 && sent(C, ['g']) === 1 && sent(B, ['g']) === 1, 'who may not have all of a tab lets others answer first')
+  for (const w of [A, B, C]) w.close()
 }
 {
   // a snapshot that breaks a merge halfway leaves everything as it was
@@ -421,6 +454,8 @@ console.log('\nrandom lives')
     for (let i = 0; i < 6; i++) for (const w of all) pump(w)
     const late = open(start); room.connect(late); pump(late)
     for (const w of all) pump(w)
+    // (a sheet that somebody has shown again and a file left out: who lacks it asks, and is sent it)
+    for (let i = 0; i < 6; i++) for (const w of [...all, late]) { if (w.session.state.lacking.length || w.session.state.gappedActors.length) { for (const x of [...all, late]) x.session.lentAt = 0; w.session.askedAt = 0; w.session.ask() } for (const x of [...all, late]) pump(x) }
     const see = all[0].see(), st = (w: any) => { const j = copy(w.session.state.toJSON()); return JSON.stringify([Object.entries(j.vv).sort(), Object.keys(j.regs).sort(), Object.keys(j.births).sort(), Object.keys(j.tombs).sort()]) }
     const apart = [...all, late].findIndex((w) => w.see() !== see || st(w) !== st(all[0]))
     if (apart >= 0) {

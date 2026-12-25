@@ -24412,3 +24412,11 @@ Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-
   and `[#price]` where that is the name of another column. `[…]` got no escape of its own: every reader of formulas would have had to learn it.
 - **What cannot be kept is told.** Of what a colleague does to a dataset at the moment it goes, everything comes back with it. Only what is typed in a
   column while its type is changed is lost, and they are told what it was: `hv` on the insert says how far its author had heard.
+
+## 2026-12-25 — dash: a deleted sheet leaves no window
+
+- **What was on a deleted sheet is in no file, no invite and no snapshot,** and the room is given a new snapshot at once. The owner's decision. The id, and the
+  ids of its rows and columns, stay. The windows that had it open keep it for the undo; whoever lacks it when it is shown again asks for it.
+- **Deleting a sheet of a shared workbook says so:** "This workbook is shared: people who already have it may still have this sheet."
+- **Deleted rows and columns are still in a shared workbook's file and in an invite.** Leaving them out needs the engine to know of each value
+  whether it is missing or was cleared, everywhere it reads one. Not done with this.

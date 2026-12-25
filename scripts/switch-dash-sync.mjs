@@ -98,7 +98,7 @@ export const SWITCHES = [
   { off: "backwards ranges", by: "people", file: "codec", find: "return x.near(a) > x.near(b)", put: "return false" },
   { off: "keepBack nothing", by: "people", method: "keepBack", start: "if (1) return;" },
   { off: "a snapshot that failed is not rolled back", by: "sync-apart", file: "session", find: "        this.become({ doc: back.doc, state: old })\n", put: "" },
-  { off: "lack is not answered", by: "people", file: "session", find: "if (Array.isArray(f.lack) &&", put: "if (false && Array.isArray(f.lack) &&" },
+  { off: "lack is not answered", by: "sync-apart", file: "session", find: "lack = Array.isArray(f.lack) ?", put: "lack = false && Array.isArray(f.lack) ?" },
   { off: "text on a sheet that is a dataset again is dropped", by: "people", find: "if (src.kind !== 'canvas') this.wait(node, later)", put: "" },
   { off: "the names of sheets that a snapshot brings are not weighed", by: "people", find: "for (const s of this.coming) by.set", put: "for (const s of [] as Coming[]) by.set" },
   { off: "undoing an insert takes lines that others have filled", by: "people", find: "if (dead && full?.has(id)) { kept++; continue }", put: "" },
@@ -120,7 +120,7 @@ export const SWITCHES = [
   { off: "…nor to a column that is gone", by: "back", find: "for (const [k, e] of Object.entries(this.stash[node] ?? {})) { const r = this.reg(node, k); if (r && r[1]", put: "for (const [k, e] of Object.entries(this.stash[node] ?? {})) { const r = this.reg(node, k); if (0 && r && r[1]" },
   { off: "nobody is told what a new type left out", by: "back", find: "if (op.hv) this.takenIn(", put: "if (0) this.takenIn(" },
   { off: "names change in the middle of a snapshot", by: "rename", find: "this.asOf = mid\n", put: "\n" },
-  { off: "a dataset that comes in is read by its old column names", by: "rename", find: "if (src.kind === 'table') this.nameColumns(", put: "if (0) this.nameColumns(" },
+  { off: "a dataset that comes in is read by its old column names", by: "rename", find: "this.nameColumns(t); this.pruneDead(doc, t)", put: "this.pruneDead(doc, t)" },
   { off: "a row that came with its dataset is moved by an older insert", by: "back", find: "if (superseded && sheet && rleHas(sheet.rids, rid) && rleHas(this.base", put: "if (0 && sheet && rleHas(sheet.rids, rid) && rleHas(this.base" },
   { off: "an edit heard after the undo is dropped", by: "back", method: "returned", start: "if (1) return [];" },
   { off: "rows put in meanwhile go by made-up places", by: "back", find: "this.keyed.set(sheet.id, {", put: "void ({" },
@@ -152,6 +152,15 @@ export const SWITCHES = [
   { off: "redo of a delete takes what others wrote since", by: "people", find: "full = dead ? this.filled(", put: "full = p.undoes ? this.filled(" },
   { off: "redo of a delete is refused for what others wrote before", by: "people", find: "this.othersIn(p.id, m)", put: "this.othersIn(p.id)" },
   { off: "read in pieces, a file is read once more", by: "people", find: "this.unread = g; return } } })", put: "return } } })" },
+  // what was on a deleted sheet leaves no window (§6.3)
+  { off: "a state does not say what it left out", by: "people", find: "for (const id of part) if (", put: "for (const id of part) if (0 && " },
+  { off: "a poorer copy counts as all of a sheet", by: "people", find: "if (!behind) this.thin.delete(s.id)", put: "if (1) this.thin.delete(s.id)" },
+  { off: "this window loses deleted sheets with a snapshot", by: "sync-apart", find: "for (const [id, sheet] of Object.entries(was.attic)) {", put: "for (const [id, sheet] of [] as Array<[string, Sheet]>) {" },
+  { off: "edits left out of a file are not said to be", by: "people", find: "if (op.of !== undefined) this.thin.add(op.of);", put: "" },
+  { off: "unsent edits of a deleted sheet go into the file", by: "sync-apart", file: "session", find: "const log = gone.size ? unsent.map(said) : unsent", put: "const log = unsent" },
+  { off: "the room keeps a deleted sheet", by: "sync-apart", file: "online", find: ".some((o) => o.op === 'del' && o.n[0] === 's')) this.snapNext = true", put: ".some((o) => o.op === 'del' && o.n[0] === 's')) void 0" },
+  { off: "one that lacks a sheet answers for it", by: "sync-apart", file: "session", find: "(!poor.includes(id) || this.wanted.has(id))", put: "true" },
+  { off: "deleted sheets are in every file", by: "sync-apart", find: "if (all || (!this.own.size && !own.length)) return j", put: "if (1) return j" },
 ]
 const RIGS = ['people', 'parked', 'sync-apart', 'lines', 'lines-exact', 'sheetsync', 'hostile', 'sync', 'canvassync', 'hide', 'sync-undo', 'sync-inbound']
 const root = fileURLToPath(new URL('..', import.meta.url)), fileOf = (s) => `dash/src/sync/${s.file ?? 'crdt'}.ts`, sourceOf = (s) => readFileSync(join(root, fileOf(s)), 'utf8')

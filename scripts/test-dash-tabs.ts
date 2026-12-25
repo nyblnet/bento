@@ -629,6 +629,8 @@ console.log('\nnon-table sheets are named as what they are')
     src.name = name
     ok(deleteQuestion(src).startsWith(`Delete "${name}" and its `) && /its \d+ rows\?$/.test(deleteQuestion(src)),
       `Delete asks about a sheet called ${name} by its own name (${deleteQuestion(src)})`)
+    ok(!deleteQuestion(src).includes('shared') && deleteQuestion(src, true) === `${deleteQuestion(src)}\n\nThis workbook is shared: people who already have it may still have this sheet.`,
+      'and says in a shared workbook that others may still have it')
   }
 }
 

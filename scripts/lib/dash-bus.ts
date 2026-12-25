@@ -33,7 +33,7 @@ export class One { store: Any; ses: Any; box: Any[] = []; tr: Any = null; onfram
     r.on.add(this); this.ses.onRelayReady(seen, true) }
   leave() { if (!this.tr) return; while (this.hear()); this.relay.on.delete(this); this.ses.removeTransport(this.tr); this.tr = null }
   hear(): boolean { const f = this.box.shift(); if (!f) return false; this.onframe?.(f); return true }
-  file(bare: boolean): Any { const d = copy(this.store.doc); if (mode.attic && Object.keys(this.ses.state.attic).length) { this.ses.stampInto(d, {}); const n = JSON.stringify(d.collab.sync).length; const e = copy(this.store.doc); this.ses.stampInto(e, { budget: n - 1 }); if (e.collab.sync.attic || !Object.keys(e.collab.sync.vv).length) throw new Error('harness'); return JSON.parse(JSON.stringify(e)) } this.ses.stampInto(d, bare ? { budget: 0 } : {}); return JSON.parse(JSON.stringify(d)) }
+  file(bare: boolean): Any { const d = copy(this.store.doc); this.ses.stampInto(d, bare ? { budget: 0 } : {}); return JSON.parse(JSON.stringify(d)) }
   upload() { if (this.box.length || this.ses.state.gappedActors.length) return; const s = this.ses.snapshot(); this.relay.snap = copy(s); this.relay.log = this.relay.log.map((l) => Object.assign(l.filter((o: Any) => o.s > (s.state.vv[o.a] ?? 0)), { from: (l as Any).from })).filter((l) => l.length) } }
 const shown = (o: One): string => { const { modified: _m, collab: _c, ...d } = o.store.doc; for (const k of ['names', 'measures']) if (d[k] && !Object.keys(d[k]).length) delete d[k]; return canon({ ...d, sheets: d.sheets.map((s: Any) => show1(s)) }) }
 export const names = ['Ann', 'Bob', 'Cat', 'Dan']

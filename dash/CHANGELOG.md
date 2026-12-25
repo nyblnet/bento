@@ -28,10 +28,13 @@ The version that came out of watching somebody use 0.2.0.
   saving it wrote the file as not shared. Stop sharing is still for one window.
 - **Deleted text is no longer in the files.** A deleted row's text, or what a
   cell said before you typed over it, stayed inside every file dash wrote, a
-  view-only copy for somebody else included. Undo still brings it back. The file
-  of a shared workbook is the exception: what lets copies combine includes text
-  that was deleted since it was shared, deleted sheets and all. A view-only or reading copy never has
-  it, and "Save as new workbook…" starts without it.
+  view-only copy for somebody else included. Undo still brings it back. A
+  deleted sheet is in no file either, not in an invite, and is not sent to
+  somebody who joins later. Whoever had the workbook open can still undo it. The
+  file of a shared workbook keeps one kind of deleted text, that of deleted rows,
+  columns and cells, because it lets copies combine. A view-only or reading copy never has
+  it, and "Save as new workbook…" starts without it. When you delete a sheet of a
+  shared workbook, dash says that people who already have it may still have it.
 - **An Excel workbook goes on calculating.** Formulas that read other sheets,
   defined names, Excel tables and array formulas arrived as fixed numbers. They
   are live now: change an input on one sheet and the summary on another follows.

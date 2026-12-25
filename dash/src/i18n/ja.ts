@@ -812,6 +812,7 @@ export const ja: Catalog = {
   "Decimals": "小数点以下の桁数",
   "Delete": "削除",
   "Delete \"{name}\" and its {n} rows?": "「{name}」とその {n} 行を削除しますか？",
+  "This workbook is shared: people who already have it may still have this sheet.": "このブックは共有されています。すでに持っている人の手元には、このシートが残っている可能性があります。",
   "Delete \"{name}\"?": "「{name}」を削除しますか？",
   "Delete column": "列を削除",
   "Delete row": "行を削除",

@@ -241,9 +241,22 @@ once somebody else has worked in the new version.
 window keeps of deleted rows and sheets is marked (`keepBack`): it serves the undo here, and is in no
 file and no message. Undoing such a delete puts the sheet in, for everybody.
 
-A file whose sync state is too large leaves the attic out first (`withoutSheets`). A copy opened from
-one asks for the sheet when somebody shows it again, or puts another version in under its name
-(`lacking`, `thin`; the `lack` of a `need` frame).
+**What was on a deleted sheet leaves no window** (2026-12-25). It is in no file, no invite, no view-only copy and
+not in what somebody who joins is sent (`toJSON`, `withoutSheets`). That there was a sheet with that id, and which
+rows and columns it had, stays known; its name, cells and comments do not. The windows that were open when it was deleted
+keep it, for the undo, also when they take over the room's state (`succeed`). As soon as the delete is delivered the
+room gets a new snapshot, which takes the place of the edits that made the sheet.
+
+A copy that has not got it asks when somebody shows it again, or puts another version in under its name
+(`lacking`, `thin`; the `lack` of a `need` frame), and who has all of it answers. `less` in a state says what it left
+out, so a copy that kept an older version of the sheet knows that it may have missed something.
+
+Limits. A room of a workbook too large for a snapshot keeps its edits, a deleted sheet's too. Files saved
+before stay as they are until dash saves them again. When everybody who was there at the delete has closed the
+workbook, nobody can bring the sheet back. An edit that
+was never delivered and was left out of a file goes out of that file as a stand-in that names the sheet (`of`); it can be had
+again only from the window it was made in.
+Deleted ROWS and COLUMNS, and what a cell said before, are still in the state (§6.5).
 
 ### 6.4 Undo under collaboration
 
@@ -305,7 +318,7 @@ state, `h`, a hash of the content it describes, and `log`, the edits the relay i
 not known to hold. `SyncSession.attach` takes it out of the open document, and
 ignores one whose hash or shape is wrong. DECISIONS 2026-12-23 says who carries it.
 
-**A shared workbook's file holds deleted text.** The state keeps the values of
+**A shared workbook's file holds the text of deleted rows,** not of deleted sheets (§6.3). The state keeps the values of
 deleted rows, columns and cells (`stash`, `pending`), because an undo or a late edit
 can bring them back on another copy, and `log` keeps what was typed over before it was
 delivered. That is so for the owner's own file and an invite. A view-only copy, a

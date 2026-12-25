@@ -498,7 +498,7 @@ console.log('\n…and the sheet was deleted and brought back meanwhile')
     const whole = back(a) // (at 2, ann)
     rename(b, 's', 'Before'); rename(b, 's', 'Plan'); b.hear([whole[0]])
     const named = b.out.splice(0)
-    take(a, b); b.hear(whole); c.hear(whole); c.hear(named)
+    take(a, b); b.hear(whole); c.hear(whole); c.hear(named); if (a.sync.lacking.includes('s')) { take(a, b); take(a, c) } // (the snapshot said nothing of the deleted sheet: asked for)
     ok(same2(a, b) && same2(b, c) && a.s.name === 'Plan' && f(a, 'A1', 'o') === '=Plan!C4', `a name given to it is kept, though the sheet is deleted where the snapshot is from (${a.s.name}, ${f(a, 'A1', 'o')})`)
   }
   { // deleted and undone, while the row a formula reads goes

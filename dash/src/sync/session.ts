@@ -23,7 +23,7 @@
 import type { Store, Patch } from '../store.ts'
 import type { CanvasSheet, DashDoc, Sheet } from '../model.ts'
 import { withUsedWords } from '../words.ts'
-import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, validOp, withoutSheets, type Op, type SyncStateJSON } from './crdt.ts'
+import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, sheetOf, validOp, type Op, type SyncStateJSON } from './crdt.ts'
 import { collabOf, copyCanWrite, mintCollab } from './online.ts'
 import { contentHash, readState, sameContent, type SavedSync } from './origin.ts'
 import { mintDiff } from './restore.ts'
@@ -614,10 +614,11 @@ export class SyncSession {
   /** Ask for what is missing — not once per frame that arrives meanwhile, or a
    *  large edit on its way would be sent again for each of them. */
   private ask() {
-    const wait = this.askedAt + ASK_AGAIN_MS - Date.now()
+    // (a sheet that was not asked for yet is asked for now: somebody has just shown it again)
+    const lack = this.state.lacking, wait = lack.some((id) => !this.askedFor.has(this.state.shownSince(id))) ? 0 : this.askedAt + ASK_AGAIN_MS - Date.now()
+    this.askedFor = new Set(lack.map((id) => this.state.shownSince(id)))
     if (wait <= 0) {
       this.askedAt = Date.now()
-      const lack = this.state.lacking
       this.send({ t: 'need', a: this.actor, vv: this.state.vv, ...(lack.length ? { lack } : {}) })
     } else this.askTimer ??= setTimeout(() => {
       this.askTimer = null
@@ -625,8 +626,12 @@ export class SyncSession {
     }, wait)
   }
 
-  /** when a sheet was last sent to somebody who had not got it */
+  private askedFor = new Set<string>()
+  /** when a sheet was last sent to somebody who had not got it, and which */
   private lentAt = 0
+  private lent = new Set<string>()
+  /** …and what somebody else asked for that this copy lacks too */
+  private wanted = new Set<string>()
 
   private onFrame(f: Frame, relay = false) {
     if (!f || typeof f !== 'object') return
@@ -654,7 +659,15 @@ export class SyncSession {
         const missing = this.state.missingFor(this.log, f.vv)
         if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
         // (no edit brings back a sheet that a file left out: `stampInto`)
-        if (Array.isArray(f.lack) && this.store.doc.sheets.some((s) => f.lack!.includes(s.id)) && Date.now() - this.lentAt > ASK_AGAIN_MS) { this.lentAt = Date.now(); this.shipSnapshot(this.transports, true) }
+        // (who has all of it answers. The room keeps one snapshot: a poorer one is sent only when nobody did.)
+        const poor = this.state.lacking, lack = Array.isArray(f.lack) ? this.store.doc.sheets.map((s) => s.id).filter((id) => f.lack!.includes(id) && (!poor.includes(id) || this.wanted.has(id))) : []
+        this.wanted = new Set((Array.isArray(f.lack) ? f.lack : []).filter((id) => poor.includes(id)))
+        if (lack.length && (Date.now() - this.lentAt > ASK_AGAIN_MS || lack.some((id) => !this.lent.has(this.state.shownSince(id))))) {
+          if (Date.now() - this.lentAt > ASK_AGAIN_MS) this.lent.clear()
+          for (const id of lack) this.lent.add(this.state.shownSince(id))
+          this.lentAt = Date.now()
+          this.shipSnapshot(this.transports, true)
+        }
         break
       }
       case 'p':
@@ -1072,6 +1085,8 @@ export class SyncSession {
    * copy, taken from the open workbook in the same moment. Every path that writes a
    * file comes here (saving.ts): one that did not would write a different file.
    *
+   * WHAT WAS ON A DELETED SHEET IS IN NO FILE (`DashSync.toJSON`).
+   *
    * ONLY A SHARED WORKBOOK. The state tells of deleted rows and cells, with their
    * values; one that nobody shared, or whose sharing was stopped, carries none.
    * Nor does a copy that cannot write.
@@ -1086,8 +1101,8 @@ export class SyncSession {
   stampInto(doc: DashDoc, { edits = true, budget = SYNC_STAMP_BUDGET } = {}) {
     // (in every file, shared or not: the text of a total cut short does not say what it was)
     delete doc.refs
-    const c = collabOf(doc), known = (deleted: boolean): void => { const refs = this.state.refs(this.store.doc, deleted); if (refs) doc.refs = JSON.parse(JSON.stringify(refs)) }
-    known(false)
+    const c = collabOf(doc), refs = this.state.refs(this.store.doc)
+    if (refs) doc.refs = JSON.parse(JSON.stringify(refs))
     if (!c) return
     delete c.sync
     if (c.on === false || !copyCanWrite(c)) return
@@ -1097,19 +1112,24 @@ export class SyncSession {
     const bare = { v: SYNC_V, lamport: this.state.lamport, vv: {}, regs: {}, pos: {}, births: {}, tombs: {}, rpos: {}, rnamed: {}, base: {}, stash: {}, cut: 1 as const, o: h, h } satisfies SavedSync
     if (this.tainted) { c.sync = bare; return }
     this.begin()
-    const log = edits ? this.log.filter((o) => !this.isStored(o)) : []
+    const unsent = edits ? this.log.filter((o) => !this.isStored(o)) : []
+    // (a sheet deleted since: that it was is said, and not what had been written on it. The numbers stay, the others count them.)
+    const gone = new Set(unsent.flatMap((o) => (o.op === 'del' && o.n[0] === 's' && this.state.hidden(sheetOf(o)!) ? [sheetOf(o)!] : [])))
+    const said = (o: Op): Op => {
+      if (!gone.has(sheetOf(o) ?? '') || ['del', 'und', 'ord', 'lin', 'hid', 'rdel'].includes(o.op)) return o
+      if (o.op === 'lst') { const { vals: _, ...rest } = o; return rest } // (which rows and columns there were is no content, and later edits count on it)
+      return { a: o.a, s: o.s, l: o.l, op: 'set', k: 'modified', of: sheetOf(o) } // (who shows it again asks for what it was)
+    }
+    const log = gone.size ? unsent.map(said) : unsent
     const state = this.state.toJSON(false, false)
     const whole: SavedSync = { ...state, h, ...(log.length ? { log } : {}) }
-    let text = JSON.stringify(whole)
-    // (what a deleted sheet had in it is the first to go)
-    if (text.length > budget && whole.attic) text = JSON.stringify(withoutSheets(whole, Object.keys(whole.attic)))
+    const text = JSON.stringify(whole)
     if (text.length > budget) {
       console.warn(`[bento-sync] sync state is ${(text.length / 1024 / 1024).toFixed(1)} MB — not put into the file`)
       c.sync = bare
       return
     }
     c.sync = JSON.parse(text) as SavedSync
-    if (c.sync.attic) known(true)
   }
 
   // --- plumbing -------------------------------------------------------------

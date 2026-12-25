@@ -11,7 +11,7 @@
 // every undo gives exactly the workbook before the step, every redo the one after it. Several: at the end
 // everybody has the same, by edits, by snapshots, and through real sessions with files and a relay.
 
-import { DashSync, Person, Store, afresh, anyStep, book, canon, copy, dice, diff, failed, shown, shrink, twice, undone, type Any } from './lib/dash-people.ts'
+import { asked, DashSync, Person, Store, afresh, anyStep, book, canon, copy, dice, diff, failed, shown, shrink, twice, undone, type Any } from './lib/dash-people.ts'
 import { COLLAB, Copy, World, mode, names as NAMES, pump } from './lib/dash-bus.ts'
 const { convertToRange } = await import('../dash/src/tableize.ts') as Any
 const { blankSheet, renameSheetPatches } = await import('../dash/src/tabs.ts') as Any
@@ -183,7 +183,7 @@ console.log('\nOne rule each: what is known beside the text')
   {
     // The text wins: a file whose formula somebody changed who knows nothing of what is kept beside it.
     const [a] = people(1); a.c({ op: 'setSheet', id: 's' })
-    const doc = copy(a.store.doc), state = copy(a.sync.toJSON()); doc.refs = a.sync.refs(a.store.doc, true); delete state.lost
+    const doc = copy(a.store.doc), state = copy(a.sync.toJSON(true)); doc.refs = a.sync.refs(a.store.doc, true); delete state.lost
     ok(!!doc.refs && doc.sheets[0].cells.A1.f === '=#REF!', 'the file says #REF!, and beside it what that was', doc.refs)
     const as = (text: string): Person => { const d = copy(doc); d.sheets[0].cells.A1 = { f: text }; const p = new Person('bob', d, copy(state)); p.hear([{ a: 'zed', s: 1, l: 90, op: 'und', n: 's\u001fs' }]); return p }
     ok(f(as('=#REF!'), 'o', 'A1') === '=S!C3', 'nobody changed it: it reads on when the tab is back')
@@ -565,7 +565,28 @@ go('Cat comments on the dataset; Ann makes it a spreadsheet', () => {}, (a) => {
     const page = (on: boolean): Any => ({ ...book({}), collab: { ...COLLAB, on } }), gone = (c: Copy): void => { c.store.commit({ op: 'setCanvasCells', sheet: 'o', cells: { D1: { f: '=Payroll2027!A1' } } }); c.store.commit({ op: 'setSheet', id: 'o' }) }
     const a = new Copy('ann', page(false)), b = new Copy('bob', page(true)); gone(a); gone(b); b.ses.delivered(b.ses.log) // (an edit that nobody has yet is in the file whatever it says)
     const alone = JSON.stringify(a.save()), room = JSON.stringify(b.save()), full = JSON.stringify(b.save({ budget: JSON.stringify((b.save() as Any).collab.sync).length - 1 }))
-    ok(!alone.includes('Payroll2027') && room.includes('Payroll2027') && !full.includes('Payroll2027') && alone.includes('"refs"'), 'what a deleted tab named is in the file of a shared workbook with the tab, and in no other', [alone.includes('Payroll2027'), room.includes('Payroll2027'), full.includes('Payroll2027')]); a.shut(); b.shut()
+    ok(!alone.includes('Payroll2027') && !room.includes('Payroll2027') && !full.includes('Payroll2027') && alone.includes('"refs"'), 'what a deleted tab named is in no file', [alone.includes('Payroll2027'), room.includes('Payroll2027'), full.includes('Payroll2027')]); a.shut(); b.shut()
+  }
+  {
+    // What was written on a deleted sheet is in no file and no snapshot (§6.3); who shows it again gets all of it.
+    const E = (p: Any): Any => p.sh()?.cols?.E, wide = { op: 'setCanvasSizes', sheet: 's', cols: { E: 95 } }, gone = { op: 'setSheet', id: 's' }
+    let a = new Person('ann', book({})), b = new Person('bob', book({}))
+    a.c(gone); b.c(wide); b.hear(a.mail()); a.merge(b); a.store.undo(); b.hear(a.mail()); asked([a, b])
+    ok(E(a) === 95 && E(b) === 95, 'a tab deleted while a colleague wrote on it, who is known of by snapshot only: the undo brings that too', [E(a), E(b)])
+
+    // …not from one who knows less of it than the copy that asks
+    a = new Person('ann', book({})); b = new Person('bob', book({})); const c = new Person('cat', book({}))
+    b.c(wide); b.c(gone); a.hear(b.mail()); a = a.reopen('ann2'); b.store.undo(); a.hear(b.mail()); a.merge(c); const half = [E(a), a.sync.lacking]; asked([a, b, c])
+    ok(!half[0] && half[1].includes('s') && E(a) === 95, 'a tab that a file left out, from a colleague who has not heard all: it is asked for until it is whole', [half, E(a)])
+
+    // …and an edit that nobody had yet when the file was saved is asked for by whoever hears that there was one
+    mode.actors = 3; mode.attic = false
+    const w = new World({}), act = (i: number, k: string, more: Any = {}): void => w.act({ i, k, ...more })
+    act(1, 'p', { p: [wide] }); act(1, 'p', { p: [gone] }); act(1, 'save')
+    for (const v of [1, 2]) act(2, 'p', { p: [{ op: 'setCanvasCells', sheet: 'o', cells: { Z9: { v } } }] }) // (the undo is the later one, whoever has which number)
+    act(2, 'p', { p: [gone] }); act(0, 'open', { f: 1 }); act(2, 'u')
+    const said = JSON.stringify(w.files[1].collab.sync), why = w.end()
+    ok(!why && !said.includes('95') && w.ps.every((p) => p.store.doc.sheets.find((x: Any) => x.id === 's')?.cols.E === 95), 'written on a tab, the tab deleted, the file opened by one colleague and the tab brought back by another: all of it is back', [why, said.includes('95')])
   }
   for (const budget of [2 << 20, 0]) {
     const bb = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', collab: { ...COLLAB }, sheets: [{ id: 's', name: 'S', kind: 'canvas', cells: { D1: { f: '=SUM(B2:B5)' }, B2: { v: 1 }, B3: { v: 10 }, B4: { v: 100 }, B5: { v: 1000 } } }] })
@@ -601,7 +622,7 @@ const alone = (name: string, kinds: string, snapshots: boolean, steps: number): 
     if (shown(c) !== now) return `one who joins ${snapshots ? 'by snapshot' : 'by all edits at once'} has something else${diff(shown(c), now)}`
     const r = p.reopen('me2'); if (shown(r) !== now) return `the reopened file says something else${diff(shown(r), now)}`
     while (past.length) { p.store.undo(); now = past.pop()!; if (shown(p) !== now) return `an undo at the end does not give what was before${diff(shown(p), now)}` }
-    const m = p.mail(); for (const [q, w] of [[b, 'the colleague'], [c, 'the one who joined'], [r, 'the reopened file']] as const) { q.hear(m); if (shown(q) !== start) return `after undoing all, ${w} has something else${diff(shown(q), start)}` }
+    const m = p.mail(); for (const [q, w] of [[b, 'the colleague'], [c, 'the one who joined'], [r, 'the reopened file']] as const) { q.hear(m); asked([q, p]); if (shown(q) !== start) return `after undoing all, ${w} has something else${diff(shown(q), start)}` }
     return null
   })
   return { name, play, make: (seed) => {
@@ -633,6 +654,7 @@ const several = (name: string, kinds: string, actors: number, snap: number, open
     }
     end(): string | null {
       for (let k = 0; k < 4; k++) this.ps.forEach((_, i) => this.ps.forEach((_, j) => { while (this.mail[i][j].length) this.act({ i, d: j }) }))
+      asked(this.ps)
       if (this.bad) return this.bad
       const s0 = shown(this.ps[0]), q = this.ps.find((p) => shown(p) !== s0)
       if (!q && twice(this.ps[0].store.doc)) return twice(this.ps[0].store.doc)

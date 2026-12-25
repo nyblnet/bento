@@ -426,9 +426,9 @@ export function deleteSheetPlan(
  * placeholder after another, so text a person typed goes last, where nothing
  * can be spliced into it (a sheet may be called "{n}").
  */
-export const deleteQuestion = (sheet: Sheet): string => isTable(sheet)
+export const deleteQuestion = (sheet: Sheet, shared = false): string => (isTable(sheet)
   ? t('Delete "{name}" and its {n} rows?', { n: String(rowsOf(sheet)), name: sheet.name })
-  : t('Delete "{name}"?', { name: sheet.name })
+  : t('Delete "{name}"?', { name: sheet.name })) + (shared ? `\n\n${t('This workbook is shared: people who already have it may still have this sheet.')}` : '')
 
 /**
  * The sheet ctrl+PgUp / ctrl+PgDn lands on, or null at the end of the workbook.
@@ -1341,7 +1341,7 @@ export function mountTabs(host: TabsHost): Tabs {
     if ('refuse' in plan) { window.alert(plan.refuse); return }
     // Undoable, so the warning no longer has to say otherwise — but a sheet is
     // a lot of rows to remove on one click, so it still asks.
-    if (!window.confirm(deleteQuestion(sheet))) return
+    if (!window.confirm(deleteQuestion(sheet, !!store.doc.collab && (store.doc.collab as { on?: boolean }).on !== false))) return
     commit(plan.patch)
     if (plan.show && plan.show !== showing()) grid.setSheet(plan.show)
     refresh(true)

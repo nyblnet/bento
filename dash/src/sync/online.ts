@@ -674,6 +674,8 @@ export class OnlineTransport implements Transport {
     this.inFlight = null
     this.stalls = 0
     if (!out) return
+    // (a sheet was deleted: what was in it leaves the room now, with the edits that a new snapshot takes the place of)
+    if ([...out.ops ?? [], ...(this.job && this.job.at + 1 >= this.job.parts ? this.job.ops ?? [] : [])].some((o) => o.op === 'del' && o.n[0] === 's')) this.snapNext = true
     if (out.ops) this.hooks.onDelivered?.(out.ops)
     if (out.part && this.job && ++this.job.at >= this.job.parts) {
       if (this.job.ops) this.hooks.onDelivered?.(this.job.ops)

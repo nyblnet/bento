@@ -221,6 +221,8 @@ for (const more of [0, 3]) for (const text of [true, false]) for (const soon of 
   ok([a, b, c].every((p) => p.s.cells.C1?.bold === true && w.differs(p) === null), `bold set while somebody deletes the sheet and undoes it is there for everybody (${text ? 'a cell with text' : 'an empty cell'}, ${more} edits before)`, [a, b, c].map((p) => p.s.cells.C1))
 }
 
+/** who shows a sheet again that they have not got, or not all of, asks, and everybody who has it sends it (session.ts `ask`) */
+function asked(ps: Any[]): void { for (let i = 0; i < 3; i++) for (const p of ps) { const l: string[] = p.sync.lacking; if (l.length) for (const q of ps) if (q !== p && q.store.doc.sheets.some((s: Any) => l.includes(s.id))) p.merge(q) } }
 console.log('\nA deleted sheet goes on receiving what others do')
 {
   const [a, b, c] = three(column())
@@ -231,7 +233,7 @@ console.log('\nA deleted sheet goes on receiving what others do')
   a.hear(y); b.hear(x); c.merge(a)
   ok(!a.s && !b.s && !c.s, 'it is not shown')
   a.undo()
-  const z = a.mail(); b.hear(z); c.hear(z)
+  const z = a.mail(); b.hear(z); c.hear(z); asked([a, b, c])
   ok([a, b, c].every((p) => p.at('A4') === 'typed meanwhile' && p.at('A1') === 'new first row' && p.s.cells.D2?.f === '=SUM(B2:B9)'), 'and when the delete is undone, all of it is there', [a, b, c].map((p) => p.s?.cells))
   ok(JSON.stringify(z).length < 400, 'undoing it sends no text')
 }
@@ -447,10 +449,12 @@ function together(seed: number): string | null {
     if (!p.quiet()) return `step ${t}: something was written after the change was told`
     post(i)
     if (R() < 0.55) read(I(ACTORS))
+    if (mail.every((m) => m.every((l) => !l.length))) asked(people)
     const q = people[I(ACTORS)], bad = mail.every((m) => m.every((l) => !l.length)) ? w.differs(q) : null
     if (bad) return `step ${t}: ${q.sync.actor}: ${bad}`
   }
   for (const _ of [1, 2]) people.forEach((_p, i) => read(i, true))
+  asked(people)
   if (gone && !people[0].s) { for (const p of people) if (p.s) return 'some have the sheet and some do not'; return null }
   for (const p of people) { const d = w.differs(p); if (d) return `${p.sync.actor}: ${d}` }
   for (const p of people.slice(1)) if (shown(p) !== shown(people[0])) { const [x, y] = [shown(p), shown(people[0])]; let i = 0; while (x[i] === y[i]) i++; return `copies differ:\n   ${x.slice(Math.max(0, i - 80), i + 120)}\n   ${y.slice(Math.max(0, i - 80), i + 120)}` }
