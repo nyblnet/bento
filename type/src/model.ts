@@ -14,6 +14,7 @@
 import { normalize, shift as shiftMarks, type Mark } from './inline.ts';
 import { withoutCaps, projectForCopy } from '../../kernel/src/docfields.ts';
 import { TYPE_FIELDS } from './docclass.ts';
+import { withoutEmbeddedHistory } from './embedcopy.ts';
 import { sigId } from './canon.ts';
 import type { LineNumbers } from './linenumcore.ts';
 // value import is safe: xref.ts imports only TYPES from this module, precisely
@@ -567,7 +568,7 @@ export function copyIsReceiveOnly(collab: TypeDoc['collab'] | undefined): boolea
  * fresh docId per output — see the tier-gap note there.
  */
 export function docForExport(doc: TypeDoc): TypeDoc {
-  return projectForCopy(withoutEmbeddedCaps(withoutCaps(doc)), TYPE_FIELDS, 'copyJSON');
+  return projectForCopy(withoutEmbeddedHistory(withoutEmbeddedCaps(withoutCaps(doc))), TYPE_FIELDS, 'copyJSON');
 }
 
 /**

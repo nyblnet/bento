@@ -23744,3 +23744,23 @@ file, so that Accept or Reject acted on them. It did not go away by itself.
   letters off. A mark that names its letters instead of counting them would end all of this; that is the kernel's.
 
 Guarded by `scripts/test-type-follow.ts` and `scripts/test-type-remote-edit-more-browser.mjs`.
+
+## 2026-12-25 — bento/type: a copy for somebody else treats the documents inside it as it treats itself
+
+A view-only copy, an invite without version history, Copy document JSON and a mail-merge letter leave out saved versions, the
+history salt and comments. The copy table works on top-level fields, so a document embedded in the text kept its own.
+
+- **`embedcopy.ts` takes them out of embedded documents too,** at every depth, for every Bento app: saved versions (type,
+  spaces), spaces' `trail`, comments (told by shape, so that a data column of that name stays), and a slide's status and
+  assignee. Sources kept as assets are cleaned as well; one that cannot be read is left out and its picture stays. Slides
+  does the same in `envelope.ts`.
+- **Kept, as in the document around it:** tracked changes, which are part of the text. And a deck's speaker notes, which are its
+  content, as in slides' own view-only copy.
+- **As they were:** the file itself, its recovery copy, and an invite that takes the history along.
+- **Embedding a document leaves the same things out** (`forEmbedding`), and says so when there were any. A live session sends
+  a block whole, so a view-only copy opened while the document is shared would otherwise get them after all. What is embedded is
+  the document as it stands at that moment; the file it came from keeps its versions and comments. (The coordinator's
+  choice, for the owner to turn round.)
+- **Known limit:** a document embedded before this keeps them in the file, and a live session still sends them.
+
+Guarded by `scripts/test-type-share.ts` and `scripts/test-type-embed-copy-browser.mjs`.

@@ -13,6 +13,7 @@ export const ja: Catalog = {
   "The past text goes with them, including anything you deleted. Save the file for it to take effect.": "過去の本文も一緒に消えます。削除したものも含めてです。反映するにはファイルを保存してください。",
   "History removed. Save to write the file without it.": "履歴を削除しました。保存すると、履歴のないファイルが書き出されます。",
   "The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.": "画像は貼り付けられませんでした。表のセル、キャプション、変更履歴を記録中の文書には入れられません。",
+  "Embedded from {app}, without its comments and saved versions": "{app} から埋め込みました（コメントと保存済みのバージョンは含まれません）",
   "Someone deleted the paragraph this note was for.": "この脚注を付ける段落は、ほかの人が削除しました。",
   "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "変更は行われませんでした。その後ほかの人が同じ文章を編集しており、これを行うとその内容が失われます。もう一度押すと、その前の操作に進みます。",
   "Someone deleted this paragraph. What you typed is kept.": "この段落はほかの人が削除しました。入力した内容は残してあります。",

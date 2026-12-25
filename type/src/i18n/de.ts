@@ -13,6 +13,7 @@ export const de: Catalog = {
   "The past text goes with them, including anything you deleted. Save the file for it to take effect.": "Der Text von früher geht mit ihnen — auch das, was Sie gelöscht haben. Speichern Sie die Datei, damit es wirksam wird.",
   "History removed. Save to write the file without it.": "Verlauf gelöscht. Speichern Sie, um die Datei ohne ihn zu schreiben.",
   "The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.": "Das Bild wurde weggelassen. Es kann nicht in eine Tabellenzelle, eine Beschriftung oder ein Dokument mit nachverfolgten Änderungen eingefügt werden.",
+  "Embedded from {app}, without its comments and saved versions": "Eingebettet aus {app}, ohne Kommentare und gespeicherte Versionen",
   "Someone deleted the paragraph this note was for.": "Jemand hat den Absatz gelöscht, zu dem diese Fußnote gehörte.",
   "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "Es wurde nichts geändert: Jemand anderes hat seitdem am selben Text gearbeitet, und dessen Arbeit ginge verloren. Drücken Sie erneut für den Schritt davor.",
   "Someone deleted this paragraph. What you typed is kept.": "Jemand hat diesen Absatz gelöscht. Was Sie geschrieben haben, bleibt erhalten.",

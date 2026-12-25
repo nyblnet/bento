@@ -751,6 +751,8 @@ jobs:
         # in-file revisions; a named version is a revision IN THE FILE, off the
         # undo stack; a view-only copy is offered no Restore and no naming.
         run: node scripts/test-type-versions-browser.mjs
+      - name: An embedded document's drafts and comments stay out of the file, a view-only copy and the live session
+        run: node scripts/test-type-embed-copy-browser.mjs
       - name: Clear history takes the versions, and the deleted words in them, out of the saved file
         # The words are searched for in the bytes of the saved file, before and
         # after, with a second person typing meanwhile; then a crash before the save.
