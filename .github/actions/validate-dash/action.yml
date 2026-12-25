@@ -389,6 +389,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-recovery.ts
 
+    - name: dash cell history rig
+      # A cell diffed across a synthetic autosave timeline lists each distinct
+      # value once, oldest first, with the snapshot that recorded it; the CRDT
+      # register maps to "you", a live peer's presence name, or "someone not
+      # here" (never a remembered name), converging under concurrent writes;
+      # Show changes marks value and formula edits, never style-only ones.
+      shell: bento-step {0}
+      run: node scripts/test-dash-cellhistory.ts
+
     - name: dash CSV export rig
       # Text starting = + - @ tab or CR is exported with a leading quote, so
       # opening the CSV in a spreadsheet never runs it as a formula.
