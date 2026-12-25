@@ -270,6 +270,14 @@ pre-1.0.
 - **Start or stop sharing in one tab, and every open tab of that deck in the
   same browser follows,** and says so. Tabs still running an older version, and
   other browsers, do not.
+- **Reset access holds in every window of your browser.** After Share ▸ Reset
+  access…, no other copy of the deck goes live in that browser any more: its
+  other open windows and older files stay off and say so, and so do invited,
+  view-only and audience copies from before. What you wrote in them stays.
+  Save the deck after a reset, or no file has the new keys; then send new
+  copies from it. If an older file of your own is the one you want to go on
+  with, Reset access… there gives it new keys and a live session of its own.
+  Another browser or computer does not know about the reset.
 - **A very large edit no longer blocks the ones after it.** In a live deck, a
   large new slide or a long text now reaches everyone. A single text or other
   value over the live limit (about 1 MB) still can't be sent: Bento tells you,

@@ -896,6 +896,8 @@ export const strings: Catalog = {
   "Broadcast ended": "Ýaýlym tamamlandy",
   "Broadcast failed": "Ýaýlym şowsuz boldy",
   "Sharing was stopped in another tab of this file": "Paýlaşma bu faýlyň başga bir goýmasynda duruzyldy",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Bu nusgada rugsat täzeden bellenmezinden öňki açarlar bar, şonuň üçin ol paýlaşylmaýar: şondan soň ýatda saklan faýlyňyzy açyň ýa-da täze açarlar üçin şu ýerde “{reset}” ulanyň.",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "Bu nusga rugsat täzeden bellenmezinden öň döredildi, şonuň üçin ol indi paýlaşylmaýar. Täzesini soraň.",
   "Sharing was started in another tab of this file": "Paýlaşma bu faýlyň başga bir goýmasynda başladyldy",
   "Connecting — press the button again to cancel": "Baglanýar… Ýatyrmak üçin düwmä ýene basyň",
   "The broadcast did not start: no connection. Try again.": "Ýaýlym başlamady: baglanyşyk ýok. Gaýtadan synanyşyň.",

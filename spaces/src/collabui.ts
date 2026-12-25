@@ -453,6 +453,7 @@ export class CollabUi {
           void this.host.goLive().then(() => {
             this.host.session.tellTabs()
             this.sync(); this.host.paintTree()
+            if (this.host.session.staysOff()) return
             this.host.status(first ? t('Save this file too, so it is live the next time you open it.') : t('Live — send someone the file to bring them in'))
           })
         }))

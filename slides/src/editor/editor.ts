@@ -324,6 +324,12 @@ export class Editor {
       this.renderSharePanel()
       if (!this.presenting) this.toast(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'))
     })
+    session.onOldKeys((own) => {
+      this.wireOnlineStatus()
+      this.renderSharePanel()
+      const say = () => this.toast(own ? t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }) : t('This copy was made before access was reset, so it is not shared any more. Ask for a new one.'))
+      if (this.presenting) this.afterShow = say; else { say(); this.oldKeysSaid = { say, toast: document.querySelector('.ed-toast') } }
+    })
     const toasts = new PresenceToasts({
       toast: (kind, name) => this.toast(kind === 'joined' ? t('{name} joined', { name }) : t('{name} left', { name })),
     }, session.peers())
@@ -2051,7 +2057,7 @@ export class Editor {
   /** Turn the live session on (idempotent). Sharing a copy calls this first, so
    *  "share" is one action for users — no separate start-a-session step. */
   private async goLive(): Promise<void> {
-    if (!this.session) return
+    if (!this.session || this.session.staysOff(true)) return
     // offline: nothing goes live, but a copy made now has the keys the deck keeps
     if (offlineEnabled()) { if (this.shareBusy) await startSharing(this.session, this.store); return }
     // An audience copy holds the SHOW key, not the room key, and must never
@@ -2075,6 +2081,7 @@ export class Editor {
     try {
       const settle = this.settleAfter()
       await this.goLive()
+      if (this.session?.staysOff()) { settle(false); return } // access was reset: no copy, and it said why
       let written = false
       try { written = await write() } finally { settle(written) }
     } finally { this.shareBusy = false }
@@ -2096,6 +2103,7 @@ export class Editor {
   private saveSoon = false
   /** Say so once, after the message `text` (or alone). */
   private toastLive(text = '') {
+    if (this.session?.staysOff(!!text)) { this.saveSoon = false; return } // access was reset while the copy was written: it leads nowhere
     const soon = this.saveSoon && this.store.dirty ? t('Save this file too, so it is live the next time you open it.') : ''
     this.saveSoon = false
     if (text || soon) this.toast([text, soon].filter(Boolean).join(' '))
@@ -3299,18 +3307,26 @@ export class Editor {
     if (!w) this.toast(t('Couldn’t open the speaker view — allow pop-ups for this site.'))
   }
 
+  /** a message that came up during the show, which nothing is drawn over */
+  private afterShow: (() => void) | null = null
+  private oldKeysSaid: { say: () => void; toast: Element | null } | null = null
+
   present(fromStart = false, fullscreen = true, at = fromStart ? 0 : this.store.currentIndex) {
     if (this.presenting) return null
     // They've started a slideshow — retire the first-run nudge for good.
     lsSet('bento-slideshow-started', '1')
     document.querySelector('.ed-hint-pulse')?.classList.remove('ed-hint-pulse')
     this.canvas.commitTextEdit()
-    document.querySelector('.ed-toast')?.remove() // never drawn over the show
+    const up = document.querySelector('.ed-toast')
+    if (up && up === this.oldKeysSaid?.toast) this.afterShow = this.oldKeysSaid.say // hardly seen yet: again when the show ends
+    up?.remove() // never drawn over the show
     this.presenting = true
     return startPresentation(this.store.doc, at, (last) => {
       this.presenting = false
       this.store.goTo(last)
       this.canvas.render()
+      this.afterShow?.()
+      this.afterShow = null
     }, { fullscreen, broadcast: this.presenterBroadcast() })
   }
 
@@ -3370,6 +3386,7 @@ export class Editor {
     let started = false
     try {
       await this.goLive(); still()
+      if (session.staysOff()) throw new Error('access was reset')
       const ticket = await this.audienceTicket(); still()
       if (!ticket) throw new Error('only the deck owner can broadcast')
       await session.startShow({

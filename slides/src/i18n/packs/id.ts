@@ -874,6 +874,8 @@ export const strings: Catalog = {
   "Broadcast ended": "Siaran berakhir",
   "Broadcast failed": "Siaran gagal",
   "Sharing was stopped in another tab of this file": "Berbagi dihentikan di tab lain untuk file ini",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Salinan ini memakai kunci dari sebelum akses disetel ulang, jadi tidak dibagikan: buka file yang Anda simpan setelahnya, atau gunakan “{reset}” di sini untuk mendapatkan kunci baru.",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "Salinan ini dibuat sebelum akses disetel ulang, jadi tidak dibagikan lagi. Mintalah yang baru.",
   "Sharing was started in another tab of this file": "Berbagi dimulai di tab lain untuk file ini",
   "Connecting — press the button again to cancel": "Menghubungkan… Tekan tombol lagi untuk membatalkan",
   "The broadcast did not start: no connection. Try again.": "Siaran tidak dimulai: tidak ada koneksi. Coba lagi.",
