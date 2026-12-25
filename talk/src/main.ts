@@ -454,7 +454,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       : !sharingOn(store) ? 'stopped' : offlineEnabled() ? 'offline' : 'shared',
     peers,
     typing: (channelId) => session?.setEditing(channelId),
-    nameChanged: () => store.emit('view'), // a presence event: peers see the new name
+    nameChanged: () => store.emit('name'), // a presence event: peers see the new name
     copyJson: () => {
       sweep()
       const json = JSON.stringify(forClipboard(store.doc), null, 2)
@@ -528,7 +528,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
 
   // A private talk is ANOTHER talk, made and written from here; this one is
   // not touched (privateui.ts).
-  wirePrivate(document.getElementById('app')!, { store, status: (s) => view.status(s), nameChanged: () => store.emit('view') })
+  wirePrivate(document.getElementById('app')!, { store, status: (s) => view.status(s), nameChanged: () => store.emit('name') })
 
   // ─────────────────────────────────────────────────────────── recovery
   //

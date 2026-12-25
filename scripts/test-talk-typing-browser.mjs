@@ -4,7 +4,7 @@
 // bento/talk: writing while other people change the talk, in the built file.
 //
 //   cd talk && npm run build:single
-//   PLAYWRIGHT_MODULE=… node scripts/test-talk-typing-browser.mjs
+//   PLAYWRIGHT_MODULE=… node scripts/test-talk-typing-browser.mjs [--full]
 //
 // Ben types with real keys. After EVERY letter somebody else changes the talk,
 // and the next letter waits until Ben's copy has that change: a letter lost, a
@@ -26,6 +26,11 @@
 //     happened, and sends nothing anywhere; when the channel comes back it goes
 //     on. Nobody who was not writing gets a cursor in a channel they did not
 //     choose.
+//  6. one's own name, set or changed, takes nothing away of what is being
+//     written: the text, a waiting file, whom it answers, an open thread or edit.
+//
+// Without `--full`, only the worst cases (a few seconds, the fast tier); every
+// row is in the release check.
 
 import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
@@ -36,6 +41,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 let checks = 0, failures = 0
 const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
 const J = JSON.stringify
+const QUICK = !process.argv.includes('--full')
 
 const shell = readFileSync(process.env.TALK_SHELL || fileURLToPath(new URL('../talk/dist-single/Bento_Talk.bento.html', import.meta.url)), 'utf8')
 const OPEN = '<script type="application/bento+json" id="bento-doc">', CLOSE = '</scr' + 'ipt>'
@@ -192,7 +198,7 @@ const typed = async (path, name, letters, ...others) => {
 console.log('bento/talk — writing while others change the talk\n')
 try {
   // ---- 1. every letter ------------------------------------------------------------------
-  {
+  if (!QUICK) {
     const LETTERS = 'abcdefghijklmnopqrstuvwx' // twice round the twelve changes
     for (const name of Object.keys(FIELDS)) {
       const r = await typed('/talk', name, LETTERS, 'Ann')
@@ -209,7 +215,7 @@ try {
   }
 
   // ---- 2. an input method -------------------------------------------------------------------
-  for (const name of ['the composer', 'the box a message is edited in', 'a thread', 'the box a reply is edited in, in its thread', 'the talk’s title']) {
+  if (!QUICK) for (const name of ['the composer', 'the box a message is edited in', 'a thread', 'the box a reply is edited in, in its thread', 'the talk’s title']) {
     const { all: [ann, ben], close } = await people('/talk', 'Ann', 'Ben')
     const [open, sel] = FIELDS[name]
     await open(ben)
@@ -231,7 +237,7 @@ try {
   }
 
   // ---- 3. the place somebody is reading ---------------------------------------------------------
-  for (const [name, box, open, on] of [['a channel', '#tkScroll', async () => {}, null], ['a channel, among replies that quote what is edited', '#tkScroll', async () => {}, 'r6'], ['a thread', '#tkThreadScroll', thread, null]]) {
+  if (!QUICK) for (const [name, box, open, on] of [['a channel', '#tkScroll', async () => {}, null], ['a channel, among replies that quote what is edited', '#tkScroll', async () => {}, 'r6'], ['a thread', '#tkThreadScroll', thread, null]]) {
     const { all: [ann, ben], close } = await people('/talk', 'Ann', 'Ben')
     await open(ben)
     await ben.evaluate(([box, on]) => { const s = document.querySelector(box); if (on) s.querySelector(`[data-id="${on}"]`).scrollIntoView({ block: 'center' }); else s.scrollTop = (s.scrollHeight - s.clientHeight) / 2 }, [box, on])
@@ -255,7 +261,7 @@ try {
   }
 
   // ---- 4. quick reactions ------------------------------------------------------------------------
-  {
+  if (!QUICK) {
     const { all: [ann, ben], close } = await people('/talk', 'Ann', 'Ben')
     const row = '#tkList .tk-msg[data-id="m64"]', st = () => ben.evaluate((row) => { const p = document.querySelector(row + ' .tk-picker'); return { open: !!p?.getBoundingClientRect().width, on: document.activeElement?.dataset?.ctl ?? null } }, row)
     await act(ben, '#tkList', 'm64', 'React')
@@ -281,7 +287,7 @@ try {
   }
 
   // ---- 5. what is being written in goes away -----------------------------------------------------
-  {
+  five: {
     /** a part of its own: one that cannot go on fails, and the next still runs */
     const part = async (name, fn) => { try { await fn() } catch (e) { ok(false, `${name}: ${String(e.message).split('\n')[0]}`) } }
     const A = 'abcdefghij', B = 'klmnopqrst'
@@ -318,6 +324,72 @@ try {
       'the edit box': [FIELDS['the box a message is edited in'][0], 'edit', 'box', EDITED, 'edit'],
     }
     const NOTICE = { main: 'tkGone', pane: 'tkThreadGone', box: 'tkEditGone' }
+
+    // ---- 6. one's own name
+    const setName = async (p, name) => { await p.fill('.bkd-card input', name); await p.keyboard.press('Enter') }
+    const noName = (p) => p.evaluate(() => localStorage.removeItem('bento-author'))
+    const attach = async (p, input = '#tkFile', box = '#tkPending') => { await p.setInputFiles(input, { name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('the plan') }); await p.waitForSelector(`${box} .tk-pend`) }
+    const sent = (p, text) => p.evaluate((text) => { const m = window.bento.doc.channels.flatMap((c) => c.messages).find((m) => m.text === text); return m ? { name: m.name, re: m.re, files: m.files?.map((f) => f.name) } : null }, text)
+    const firstReply = () => part('a first message', async () => {
+      const { all: [ann, ben], close } = await people('/talk', 'Ann', 'Ben')
+      await noName(ben)
+      await act(ben, '#tkList', 'm64', 'Reply'); await type(ben, A); await attach(ben); await ben.focus('#tkInput')
+      await ben.keyboard.press('Enter'); await setName(ben, 'Benny'); await settled([ann, ben])
+      const m = await sent(ann, A)
+      ok(J(m) === J({ name: 'Benny', re: 'm64', files: ['plan.txt'] }) && (await look(ben)).composer === '', `the first message of somebody with no name yet, a reply with a file, is sent whole once they have given one (${J(m)})`)
+      await close()
+    })
+    if (!QUICK) {
+      await firstReply()
+      await part('a first reply', async () => {
+        const { all: [ann, ben], close } = await people('/talk', 'Ann', 'Ben')
+        await noName(ben)
+        await thread(ben); await type(ben, A); await attach(ben, '#tkThreadFile', '#tkThreadPending'); await ben.focus('#tkThreadInput')
+        await ben.keyboard.press('Enter'); await setName(ben, 'Benny'); await settled([ann, ben])
+        const m = await sent(ann, A), s = await look(ben)
+        ok(J(m) === J({ name: 'Benny', re: 'm40', files: ['plan.txt'] }) && s.thread === '' && s.on === 'tkThreadInput', `and so is a first reply in a thread, which stays open (${J([m, s.thread, s.on])})`)
+        await close()
+      })
+      for (const [how, was] of [['set', false], ['changed', true]]) for (const [place, [open, key,, before]] of Object.entries(PLACES)) await part(`a name ${how} in ${place}`, async () => {
+        const { all: [ann, ben], close } = await people('/talk', 'Ann', 'Ben')
+        if (!was) await noName(ben)
+        if (place === 'the composer') { await act(ben, '#tkList', 'm64', 'Reply'); await attach(ben) } else await open(ben)
+        await type(ben, A); await ben.keyboard.press('ArrowLeft')
+        await ben.click('#tkMe'); await setName(ben, 'Benny')
+        const seen = await ann.waitForFunction(() => window.bento.peers()[0]?.name === 'Benny', null, { timeout: 3000 }).then(() => true, () => false)
+        const s = await look(ben)
+        const extra = place !== 'the composer' || await ben.evaluate(() => !document.getElementById('tkReplying').hidden && document.querySelectorAll('#tkPending .tk-pend').length === 1)
+        const caret = await ben.evaluate((k) => document.querySelector({ composer: '#tkInput', thread: '#tkThreadInput', edit: '.tk-editbox textarea' }[k])?.selectionStart, key)
+        ok(s[key] === before + A && extra && caret === before.length + A.length - 1 && seen, `one's name ${how} while writing in ${place}: nothing of it goes, and the others see the name (${J([s[key], extra, caret, seen])})`)
+        await close()
+      })
+    }
+
+    // ---- 5, the cases
+    const nextThread = () => part('the next thread', async () => {
+      const { all: [ben], close } = await people('/talk', 'Ben')
+      await thread(ben); await type(ben, A)
+      await ben.click('#tkThreadClose')
+      await thread(ben, 'm44')
+      const other = (await look(ben)).thread
+      await ben.click('#tkThreadClose'); await thread(ben)
+      ok(other === '' && (await look(ben)).thread === A, `a reply begun in one thread is not in the next one opened; it is there again in its own (${J([other, (await look(ben)).thread])})`)
+      await close()
+    })
+    if (QUICK) {
+      const r = await typed('/talk', 'the box a message is edited in', 'abcd', 'Ann')
+      ok(r.good, `the box a message is edited in, with changes above it: every letter, in order, the caret in place${r.good ? '' : ' ' + r.why}`)
+      const { all: [ann, ben], close } = await people('/talk', 'Ann', 'Ben')
+      await ben.click('#tkInput'); await type(ben, A)
+      await deleteChannel(ann); await settled([ann, ben])
+      await type(ben, B); await ben.keyboard.press('Enter')
+      const s = await look(ben)
+      ok(s.composer === A + B + '\n' && s.on === 'tkInput' && s.main?.said === DELETED + KEPT && !(await posted(ben)).length, `the channel deleted while Ben writes in it: the rest goes on into that field, and is sent nowhere (${J([s.composer, s.main?.said, await posted(ben)])})`)
+      await close()
+      await nextThread()
+      await firstReply()
+      break five
+    }
 
     for (const [what, words, change, other] of [['deleted', DELETED, deleteChannel, 'Ann'], ['deleted in Ben’s other tab', DELETED, deleteChannel, 'Ben'], ['archived', ARCHIVED, archive, 'Ann']])
       for (const [place, [open, key, where, was, id]] of Object.entries(PLACES)) {
@@ -457,16 +529,7 @@ try {
       ok(s.thread === null && s.composer === '' && !(await posted(ben)).length && /first message of this thread was deleted/.test(s.status), `with nothing written the pane closes, and what is typed next does not go to the channel (${J([s.on, s.composer, s.status])})`)
       await close()
     })
-    await part('a part of 5', async () => {
-      const { all: [ben], close } = await people('/talk', 'Ben')
-      await thread(ben); await type(ben, A)
-      await ben.click('#tkThreadClose')
-      await thread(ben, 'm44')
-      const other = (await look(ben)).thread
-      await ben.click('#tkThreadClose'); await thread(ben)
-      ok(other === '' && (await look(ben)).thread === A, `a reply begun in one thread is not in the next one opened; it is there again in its own (${J([other, (await look(ben)).thread])})`)
-      await close()
-    })
+    await nextThread()
 
     // everything else that is held, or leads somewhere, across the going away
     const ANN_BEN = () => people('/talk', 'Ann', 'Ben')

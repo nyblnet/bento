@@ -23520,4 +23520,4 @@ sentence, and Enter, were posted there. An edit box lost its cursor whenever a r
   is now kept per thread, in memory, until the tab closes.
 - **A list is repainted by taking out what goes before putting in what comes** (`place()`), so no row that stays is moved.
 
-Guarded by `scripts/test-talk-typing-browser.mjs`.
+Guarded by `scripts/test-talk-typing-browser.mjs` (its worst cases in the quick check, all of it with `--full`).

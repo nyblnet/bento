@@ -55,7 +55,8 @@ function talkHost(store: Store): SyncHost {
     // treats it as "you changed something" (store.ts).
     changeEvents: ['remote'],
     structureEvents: [],
-    presenceEvents: ['view'],
+    // 'name': the reader's own name, and nothing else, is another one now
+    presenceEvents: ['view', 'name'],
 
     carriesMedia,
   }
