@@ -876,6 +876,8 @@ export const strings: Catalog = {
   "Broadcast ended": "Трансляция завершена",
   "Broadcast failed": "Трансляция не удалась",
   "Sharing was stopped in another tab of this file": "Общий доступ остановлен в другой вкладке этого файла",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "В этой копии ключи, выданные до сброса доступа, поэтому она не участвует в общем доступе: откройте файл, сохранённый после сброса, или нажмите здесь «{reset}», чтобы получить новые ключи.",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "Эта копия создана до сброса доступа, поэтому она больше не участвует в общем доступе. Попросите новую.",
   "Sharing was started in another tab of this file": "Общий доступ включён в другой вкладке этого файла",
   "Connecting — press the button again to cancel": "Подключение… Нажмите кнопку ещё раз, чтобы отменить",
   "The broadcast did not start: no connection. Try again.": "Трансляция не началась: нет соединения. Попробуйте ещё раз.",

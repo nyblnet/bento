@@ -14,6 +14,12 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
+- **After Reset access, older files of the space stay off in this browser.** A file
+  you saved before the reset, or a window that was still open with it, no longer
+  goes live: it tells you to open the file you saved afterwards, or to use Reset
+  access there for new keys. What you wrote in it stays. An invite or a view-only
+  copy from before the reset stays off in this browser, too. Another browser or
+  computer does not know about the reset.
 - **A picture you delete leaves the file.** It used to stay inside, unseen, and
   go out with every save and every copy you sent. Now only what the space still
   shows is written: on a page, in the Trash, in a template, or in an earlier

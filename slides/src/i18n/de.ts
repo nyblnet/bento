@@ -747,6 +747,8 @@ export const de: Catalog = {
   "Broadcast ended": "Übertragung beendet",
   "Broadcast failed": "Übertragung fehlgeschlagen",
   "Sharing was stopped in another tab of this file": "Das Teilen wurde in einem anderen Tab dieser Datei beendet",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Diese Kopie hat noch die Schlüssel von vor dem Zurücksetzen des Zugriffs und wird daher nicht geteilt: Öffnen Sie die danach gespeicherte Datei, oder holen Sie sich hier mit „{reset}“ neue Schlüssel.",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "Diese Kopie wurde vor dem Zurücksetzen des Zugriffs erstellt und wird daher nicht mehr geteilt. Bitten Sie um eine neue.",
   "Sharing was started in another tab of this file": "Das Teilen wurde in einem anderen Tab dieser Datei gestartet",
   "Connecting — press the button again to cancel": "Verbindung wird hergestellt … Zum Abbrechen erneut drücken",
   "The broadcast did not start: no connection. Try again.": "Die Übertragung wurde nicht gestartet: keine Verbindung. Versuchen Sie es erneut.",

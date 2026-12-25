@@ -23925,6 +23925,40 @@ travelled: a broken picture for the first one, and for everybody who joined from
 
 Guarded by `scripts/test-missing-pictures.ts` and `scripts/test-missing-pictures-browser.mjs`.
 
+## 2026-12-25 — kernel: after a reset, this browser's other windows and older files stay off
+
+“Reset access” gives a document new keys. A file saved before it, and a window that was open with it, still have the old ones, and
+could be switched on again. Now such a copy stays off.
+
+- **The room is noted, never a key:** in this browser (`bento-share-<room>` = `{"reset":true}`, as since the first-share keys), and in the
+  memory of every page that did the reset or heard of it. The other windows are told by a `sharing` message with `reset: true`, which is
+  repeated to every window that opens. So it works where the browser stores nothing, as long as one of those pages is open; there, a
+  copy waits 0.3 s for the answer before it connects. One that answers later (a busy page, a frozen tab) still switches it off.
+- **Asked wherever something is switched on or connected** (`hasOldKeys`, `session.staysOff`): on opening, at every connection the
+  transport makes, Go live, before a copy is written, on what another window says, and after the keys of a first share are opened. A copy whose file
+  dialog was up during the reset is not reported as good.
+- **The user is told once,** and again whenever they try to share it: open the file saved after that, or use “Reset access” here for new
+  keys. That works, and leads to a room of its own. Being switched off on opening is no edit. What was typed stays, and the windows of
+  the document in this browser go on sharing edits.
+- **Any copy of that room stays off here, whoever it was made for:** an invited, a view-only and an audience copy as well. An invited one
+  beside the new file would hand on what is written there. It has a sentence of its own: ask for a new one. Two people who use one
+  browser on one computer are both cut off, which is what a reset means. An audience copy belongs to the room it was made in, and a show
+  after the reset runs in the new one, so it had nothing left to follow; it hears no other window, says so on the card at its end, and
+  where the browser stores nothing it still connects, as a listener that hands nothing on.
+- **Only the document's own copy notes a room** (its owner's, or one from before there were owners). An invited copy that takes new keys
+  says nothing about its owner's room. So the older file of that copy goes on in that room, and beside the newer one hands on what is
+  written there: noting the room would switch off its owner's file in this browser.
+- **Two documents that began as one file copied in the file manager** have one room: a reset in one keeps the other off, too.
+- bento/draw and bento/talk have no “Reset access”, so they only have the rule.
+- **Reset, and closed without saving:** no file has the new keys then. The older one stays off here until “Reset access” is used in it.
+- **Limits:** another browser or another computer does not know of the reset. Nor does this browser once its site data are cleared, or a
+  window that runs an older version. A browser that keeps the storage of each local file apart may not know either (not tried).
+- **Known, not cured here** (the first share, #1430): a third window that is just taking the keys of one of two windows that shared in the
+  same moment remembers both rooms, and tells one opened right after of both, which may take the wrong one. About one in a hundred such
+  moments. `scripts/test-first-share.ts` counts it and does not fail for it.
+
+Guarded by `scripts/test-reset-stays-off.ts`, and in the built apps by `scripts/test-reset-stays-off-browser.mjs`.
+
 ## 2026-12-25 — bento/spaces and bento/draw: a file holds only the pictures something in it names
 
 Deleting an item takes away its mention of a picture, not the picture. It stayed in `assets`, and went out with every save and copy.
