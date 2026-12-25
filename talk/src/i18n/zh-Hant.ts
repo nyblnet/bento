@@ -8,6 +8,17 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Nothing was attached: the conversation it was for is not open any more.": "未附加任何內容：目標對話已不再開啟。",
+  "This channel was deleted.": "此頻道已被刪除。",
+  "This channel was archived.": "此頻道已被封存。",
+  "This message was deleted.": "此訊息已被刪除。",
+  "The first message of this thread was deleted.": "此討論串的第一則訊息已被刪除。",
+  "What you wrote is kept here and cannot be sent.": "你寫的內容保留在這裡，無法傳送。",
+  "Copy text": "複製文字",
+  "Text copied": "已複製文字",
+  "Go to another channel": "前往其他頻道",
+  "#{name} was deleted. You are now in #{other}.": "#{name} 已被刪除。你現在位於 #{other}。",
+  "The message you were editing was deleted. Your text is in the message box.": "你正在編輯的訊息已被刪除。你的文字在訊息框中。",
   "Offline mode is on in this browser: what you write here waits in this file until it is off.": "此瀏覽器已開啟離線模式：在關閉之前，你在這裡寫的內容會留在此檔案中等待傳送。",
   "Makes this talk live. The copy joins it and can write": "會讓此對話進入即時狀態。副本會加入並可以寫入",
   "Go live and save an invite copy…": "進入即時狀態並儲存邀請副本…",

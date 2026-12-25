@@ -21,7 +21,7 @@ import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } fr
 import { putRecovery, getRecovery, clearRecovery, pruneOld } from '../../kernel/src/autosave.ts'
 import { APP_VERSION, checkForUpdates, applyUpdate, offlineEnabled } from '../../kernel/src/update.ts'
 import { docContentKey, FROM_LIVE } from '../../kernel/src/docfields.ts'
-import { joinFromDoc, startSharing, stopSharing, switchOff, sharingOn, neverShared, onlineTransport, mintInvite } from '../../kernel/src/sync/online.ts'
+import { joinFromDoc, startSharing, stopSharing, switchOff, shareMark, sharingOn, neverShared, onlineTransport, mintInvite } from '../../kernel/src/sync/online.ts'
 import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale, setLocale, localeChoices } from './i18n.ts'
@@ -390,7 +390,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     const off = !sharingOn(store)
     if (off && offlineEnabled()) { view.status(t('Offline mode is on in this browser.')); return }
     inviting = true
-    const since = Date.now()
+    const since = shareMark()
     try {
       const copy = inviteCopy(store.doc, await mintInvite(store.doc.collab!.ownerPriv!, 'writer'))
       if (copy) await writeCopy(copy, 'invite', async () => {
@@ -454,7 +454,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       : !sharingOn(store) ? 'stopped' : offlineEnabled() ? 'offline' : 'shared',
     peers,
     typing: (channelId) => session?.setEditing(channelId),
-    nameChanged: () => store.emit('view'), // a presence event: peers see the new name
+    nameChanged: () => store.emit('name'), // a presence event: peers see the new name
     copyJson: () => {
       sweep()
       const json = JSON.stringify(forClipboard(store.doc), null, 2)
@@ -469,6 +469,8 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       // The file name follows the talk's (neutral while a password is set, so
       // a channel's name is not added to it then).
       const ch = scope === 'channel' ? channelOf(store.doc, store.channelId) : undefined
+      // the open channel can be one that was deleted (view.ts, "gone"): never the whole talk instead
+      if (scope === 'channel' && !ch) { view.status(t('This channel was deleted.')); return }
       const part = ch && !isBodySealed() ? ch.name.replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, '') : ''
       const base = suggestedFileName(store.doc).replace(/\.bento\.html$/i, '')
       downloadFile(toMarkdown(store.doc, ch ? { channelId: ch.id } : {}), `${base}${part ? `-${part}` : ''}.md`)
@@ -526,7 +528,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
 
   // A private talk is ANOTHER talk, made and written from here; this one is
   // not touched (privateui.ts).
-  wirePrivate(document.getElementById('app')!, { store, status: (s) => view.status(s), nameChanged: () => store.emit('view') })
+  wirePrivate(document.getElementById('app')!, { store, status: (s) => view.status(s), nameChanged: () => store.emit('name') })
 
   // ─────────────────────────────────────────────────────────── recovery
   //

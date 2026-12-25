@@ -23404,3 +23404,47 @@ Guarded by `scripts/test-sharing-tabs.ts` and `scripts/test-sharing-tabs-browser
   so a directory entry never collapses onto a file of the same name.
 - **Damage stays a ZipError.** A central record, extra field or ZIP64 offset that points outside the file
   used to throw a bare RangeError from a DataView read; callers that catch `instanceof ZipError` missed it.
+
+## 2026-12-24 — kernel: offline mode hangs up every live tab, of every app
+
+The switch says that nothing leaves this computer. Only slides listened for it being turned in another tab, so a live tab of
+talk, spaces, type or draw stayed connected and sent what was typed. bento/mail called `fetch` itself and was not covered at all.
+
+- **The kernel listens, from the first request or socket of the page** (`netFetch`, `netWebSocket`, `setOffline`, `onOfflineSwitch`).
+  No app has to start it for its connections to be cut.
+- **A connection asks to be told: `onOfflineSwitch(fn: (offline: boolean) => void): () => void`** (kernel/src/net.ts). The relay
+  transport hangs up at once, without waiting for the relay's answer, says `closed` and not `connecting`, and connects again when
+  the switch is off. It exists only while its document is shared, so one that was stopped is never connected by the switch.
+- **An app asks too**, for a tab without a connection: a shared file that was opened while the switch was on joins when it is off, and
+  the button says what holds now.
+- **A request is cut until its body is read**, not only until its headers are there. Reading it then fails with `OfflineError`.
+- **In a live show both sides are told**, from the switch and not from the connection, which may have been away already. A
+  presenter's show goes on by the rules for a lost connection.
+- **bento/dash has its own transport.** It is hung up too, but has to call `onOfflineSwitch` to come back.
+- **What was chosen during a share action is told by counting, not by the clock** (`shareMark`; this replaces the time in "starting or
+  stopping sharing holds in every open tab"). After the clock was set back, a Stop is dated later than now, and every invite
+  until then was taken for one that had been stopped while its dialog was open. The time is still what the tabs tell each other.
+- **A rig that finds its files by listing folders says so in `SCANS`** (scripts/lib/check-plan.mjs). The quick check follows imports
+  and paths it can read, so `test-offline.ts`, which scans every app, did not run for a change to an app. 20 fast rigs had that gap.
+
+Guarded by `scripts/test-offline.ts`, `scripts/test-offline-tabs-browser.mjs`, `scripts/test-sharing-tabs.ts` and `scripts/test-check.mjs`.
+
+## 2026-12-24 — bento/talk: what somebody is writing in can go away, and the cursor never moves to another conversation
+
+Somebody deleting the open channel put the reader into another one with the cursor in its composer: the rest of the
+sentence, and Enter, were posted there. An edit box lost its cursor whenever a row above it was drawn again.
+
+- **A field being written in stays, the same DOM node,** when its channel is deleted or archived, its thread's first message
+  is deleted, or (its composer being taken) the message in it is. It says what happened (`role="alert"`), offers "Copy text",
+  and cannot be sent; Enter is a new line. So a composition goes on, and nothing typed lands anywhere else.
+- **The open channel can therefore be one that no longer exists**: `Store.hold` keeps `channelId` on it until the person chooses
+  to leave. Code that reads the open channel must take `channelOf()` returning undefined. If it comes back, writing goes on.
+- **Whoever is not writing is moved to a channel that is not archived, and told.** The focus goes to the message list, never to
+  a composer. The same when a thread closes because its first message was deleted.
+- **An edit of a deleted message moves to the composer of the same conversation** (a reply's, to its thread's) when that is empty,
+  after a word being composed is finished; else it stays in its box. It is decided once and never sent by itself.
+- **A reply begun in a thread belongs to that thread.** It used to stay in the field and show up in the next thread opened; it
+  is now kept per thread, in memory, until the tab closes.
+- **A list is repainted by taking out what goes before putting in what comes** (`place()`), so no row that stays is moved.
+
+Guarded by `scripts/test-talk-typing-browser.mjs` (its worst cases in the quick check, all of it with `--full`).
