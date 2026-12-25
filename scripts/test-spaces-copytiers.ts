@@ -617,7 +617,7 @@ console.log('\nevery builder routes through projectForCopy (source)')
       '"Save a reading copy…" writes readingCopy\'s output, and nothing else')
   }
   ok(/projectForCopy\(clone\(doc\), SPACES_FIELDS, 'duplicate'\)/.test(body(portable, 'extractSpace')), 'extractSpace → tier duplicate')
-  ok(/return projectForCopy\(doc, SPACES_FIELDS, 'copyJSON'\)/.test(body(model, 'docForExport')), 'docForExport → tier copyJSON')
+  ok(/return withoutUnusedAssets\(projectForCopy\(doc, SPACES_FIELDS, 'copyJSON'\)\)/.test(body(model, 'docForExport')), 'docForExport → tier copyJSON')
   ok(/docForExport\(h\.store\.doc\)/.test(body(cmds, 'copyJson')), 'Copy document JSON writes docForExport\'s output')
   ok(/projectForCopy\(store\.doc, SPACES_FIELDS, 'file'\)/.test(main), '"Save a copy…" → tier file')
   // nothing rebuilds a copy by hand: no `delete x.collab`, no withoutCaps on a

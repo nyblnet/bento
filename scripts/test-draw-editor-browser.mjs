@@ -5212,7 +5212,8 @@ try {
         images: all.filter((n) => n.localName === 'image').length,
         handlers: all.flatMap((n) => [...n.attributes]).filter((a) => /^on/i.test(a.name)).length,
         hrefs: all.flatMap((n) => [...n.attributes]).filter((a) => /href|src/i.test(a.name)).length,
-        foreign: all.filter((n) => !['svg', 'g', 'path', 'rect', 'text', 'tspan', 'image'].includes(n.localName)).map((n) => n.localName),
+        // (a <title> that is only words is the tooltip of an empty frame)
+        foreign: all.filter((n) => !['svg', 'g', 'path', 'rect', 'text', 'tspan', 'image'].includes(n.localName) && !(n.localName === 'title' && !n.children.length && !n.attributes.length)).map((n) => n.localName),
         pwned: window.__pwned,
       }
     })
