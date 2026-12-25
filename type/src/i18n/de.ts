@@ -4,6 +4,9 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "Someone deleted the paragraph this note was for.": "Jemand hat den Absatz gelöscht, zu dem diese Fußnote gehörte.",
+  "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "Es wurde nichts geändert: Jemand anderes hat seitdem am selben Text gearbeitet, und dessen Arbeit ginge verloren. Drücken Sie erneut für den Schritt davor.",
+  "Someone deleted this paragraph. What you typed is kept.": "Jemand hat diesen Absatz gelöscht. Was Sie geschrieben haben, bleibt erhalten.",
   "Custom headers and footers, a watermark and line numbers are left out.": "Eigene Kopf- und Fußzeilen, ein Wasserzeichen und Zeilennummern werden weggelassen.",
   "Turn off Track changes first — adding or replacing whole paragraphs cannot be recorded as a change.": "Schalten Sie zuerst „Änderungen nachverfolgen“ aus – das Hinzufügen oder Ersetzen ganzer Absätze kann nicht als Änderung aufgezeichnet werden.",
   "Content from a newer version of bento/type was written as plain paragraphs.": "Inhalte aus einer neueren Version von bento/type wurden als normale Absätze geschrieben.",

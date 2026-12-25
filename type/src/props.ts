@@ -508,7 +508,7 @@ function rememberSelection(host: HTMLElement, ctx: FeatureContext): void {
   // would overwrite the very thing being preserved.
   if (host.contains(document.activeElement)) return;
   const c = ctx.editor.caret();
-  if (c) lastRange = { id: c.id, at: c.at, to: c.to };
+  if (c) lastRange = c;                                      // held by the editor: it follows the text
 }
 
 function onSelection(ctx: FeatureContext, run: () => void): void {

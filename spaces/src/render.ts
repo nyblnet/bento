@@ -1447,7 +1447,7 @@ export function renderPage(page: Page, doc: SpacesDoc, opts: RenderOpts = {}): H
  * `data-edit`: that name means "this element's html IS a BLOCK's html", and the
  * editor's generic input handler would write a note over a block.
  */
-function renderFootnotes(page: Page, doc: SpacesDoc, opts: RenderOpts): HTMLElement | null {
+export function renderFootnotes(page: Page, doc: SpacesDoc, opts: RenderOpts): HTMLElement | null {
   const notes = notesOnPage(doc, page)
   if (!notes.order.length) return null
   const sec = document.createElement('section')

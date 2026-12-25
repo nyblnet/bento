@@ -101,7 +101,8 @@ export function groupBlocks(body: readonly Block[]): GroupToken[] {
   return out;
 }
 
-/** Footnote markers are ATOMS: they occupy a position but no characters. */
+/** Footnote markers are ATOMS: they occupy a position but no characters. So is
+ *  everything else that shows what the block's text does not say. */
 export const isNoteAtom = (el: Element) =>
   (el.tagName === 'SUP' && el.classList.contains('t-note')) ||
   // DERIVED content — a section number, a contents list — is an atom for the
@@ -109,7 +110,11 @@ export const isNoteAtom = (el: Element) =>
   // characters, and readBlock must never absorb it into the text. Broadened
   // here rather than at every call site so nothing downstream has to learn a
   // second predicate.
-  el.hasAttribute('data-derived');
+  el.hasAttribute('data-derived') ||
+  // A citation, a reference, a caption's number and a field show text the model does
+  // not hold. Counted, they put every offset after them off by what they show, and a
+  // peer's edit or a comment then lands letters away from where it was meant.
+  isXrefAtom(el) || isCiteAtom(el) || isFieldAtom(el);
 
 /**
  * Decorators — a feature's chance to add derived content to a block.

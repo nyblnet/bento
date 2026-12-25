@@ -548,7 +548,7 @@ console.log('\n8. every entry point names its direction\n')
   const calls = (main + cmds).match(/\.replaceDoc\(/g) ?? []
   ok(calls.length === 0, 'no app file calls replaceDoc directly (only restoregate.ts does)')
   ok(!/keepLiveIdentity|keepLiveHistory/.test(store + gate), 'no hand-rolled keep-live remains in store.ts or restoregate.ts')
-  ok(/applyRestore\(this\.doc, JSON\.parse\(entry\.json\) as SpacesDoc, 'back', UNDO_RULES\)/.test(store), 'undo/redo: one applyRestore, \'back\', with the undo-only rules')
+  ok(/applyRestore\(this\.doc, next \?\? \(JSON\.parse\(entry\.json\) as SpacesDoc\), 'back', UNDO_RULES\)/.test(store), 'undo/redo: one applyRestore, \'back\', with the undo-only rules')
   ok(/keepLive: \{ assets: 'live' \}/.test(store), '…whose only override is the assets pool')
   ok(/RECOVER_RULES: RestoreRules = \{\s*\.\.\.RESTORE_RULES,\s*wholeSnapshot: true,[\s\S]{0,800}?keepLiveWhenAbsent: \['trail'\],\s*\}/.test(store),
     'the recovery rules state wholeSnapshot: true and keepLiveWhenAbsent: [\'trail\'] in source')

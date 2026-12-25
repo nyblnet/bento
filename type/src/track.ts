@@ -116,6 +116,13 @@ const plainSpaces = (s: string): string => s.replace(/\u00a0/g, ' ');
 /** Where the caret belongs after `trackEdit` — past anything just typed. */
 export const caretAfter = (s: Span): number => s.head + s.added.length;
 
+/** `b` with [from, to) marked as typed by `by`, and as nobody else's. */
+export function asTyped(b: Block, from: number, to: number, by: string, at: string): Block {
+  const marks = (b.marks ?? []).flatMap(m => (m.t !== 'ins' && m.t !== 'del') || m.to <= from || m.from >= to ? [m]
+    : [{ ...m, to: from }, { ...m, from: to }].filter(x => x.to > x.from));
+  return markRange({ ...b, marks }, from, to, 'ins', by, at);
+}
+
 export function trackEdit(prev: Block, next: Block, by: string, at: string, caret?: number): Block {
   if (prev.text === next.text) return next;
   const { head, removed, added } = editSpan(prev, next, caret);
@@ -137,10 +144,7 @@ export function trackEdit(prev: Block, next: Block, by: string, at: string, care
     // Words typed inside someone's deletion (or insertion) land inside its
     // <del> on screen and read back as part of it. They are neither: struck,
     // accepting the deletion would take the new words with it.
-    const end = head + added.length;
-    out = { ...out, marks: (out.marks ?? []).flatMap(m => (m.t !== 'ins' && m.t !== 'del') || m.to <= head || m.from >= end ? [m]
-      : [{ ...m, to: head }, { ...m, from: end }].filter(x => x.to > x.from)) };
-    out = markRange(out, head, end, 'ins', by, at);
+    out = asTyped(out, head, head + added.length, by, at);
   }
   // Put the removed characters back after the insertion, struck through — all
   // but your OWN pending insertions, which were never in the document: deleting

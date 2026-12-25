@@ -97,6 +97,8 @@ export class FormatBar {
    * and to nothing else.
    */
   private locked = false
+  /** …asked from outside: the bar works on letters by number, so they must stay put */
+  get busy(): boolean { return this.locked && !!this.bar }
 
   constructor(private readonly app: FormatBarHost) {
     document.addEventListener('selectionchange', this.schedule)

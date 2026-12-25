@@ -394,6 +394,15 @@ mark.tk-hl { padding: 0 1px; border-radius: 3px; background: rgb(247 166 0 / 0.3
 /* who can see what is written, until everyone with a copy can (view.ts paintReach) */
 .tk-reach { flex: none; margin: 0; padding: 0 20px 6px; font-size: 12.5px; line-height: 1.35; color: var(--ink-2); }
 .tk-reach[hidden], .tk-reach-thread { display: none; }
+/* what was being written in went away (gone.ts): it says so, the field stays */
+.tk-gone { flex: none; margin: 0 16px 8px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); border-inline-start: 3px solid var(--bad); background: var(--chrome); font-size: 13px; }
+.tk-gone[hidden] { display: none; }
+.tk-gone p { margin: 0; }
+.tk-gone div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.tk-gone .tk-btn { min-height: 28px; padding: 3px 10px; }
+.tk-editbox .tk-gone { margin: 6px 0 0; }
+.tk-editbox.gone .tk-edit-hint, .tk-parked .tk-composer:not(.tk-recording) > .tk-btn, .tk-parked .tk-fmt, .tk-parked .tk-reach { display: none !important; }
+#tkScroll:focus { outline: none; }
 .tk-composer {
   flex: none; display: flex; align-items: flex-end; gap: 8px;
   padding: 0 16px 14px; padding-bottom: max(14px, env(safe-area-inset-bottom));

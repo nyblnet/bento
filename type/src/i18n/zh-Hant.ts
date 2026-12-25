@@ -4,6 +4,9 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "Someone deleted the paragraph this note was for.": "有人刪除了此註腳所在的段落。",
+  "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "未做任何變更：之後有人修改過同一段文字，執行此操作會刪掉對方的內容。再按一次可處理更早的一步。",
+  "Someone deleted this paragraph. What you typed is kept.": "有人刪除了此段落。你輸入的內容已保留。",
   "Custom headers and footers, a watermark and line numbers are left out.": "自訂頁首頁尾、浮水印和行號未包含在內。",
   "Turn off Track changes first — adding or replacing whole paragraphs cannot be recorded as a change.": "請先關閉追蹤修訂——新增或取代整個段落無法記錄為修訂。",
   "Content from a newer version of bento/type was written as plain paragraphs.": "來自較新版本 bento/type 的內容已以一般段落寫出。",

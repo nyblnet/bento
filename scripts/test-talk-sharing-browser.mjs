@@ -12,7 +12,9 @@
 //
 //  1. two tabs of one chat file: one goes live, the other, open already or
 //     opened later, goes live too; a file saved from either is a live one, and
-//     its owner is back in the chat on opening it.
+//     its owner is back in the chat on opening it. So it is for a chat that
+//     was stopped and is started again, and for a file from before files said
+//     whether they had ever been shared.
 //  2. a file an earlier build saved with sharing off while its chat was live:
 //     the owner opens it, is told it is not live, and one press brings them
 //     back with everything written since.
@@ -124,6 +126,32 @@ try {
       await back.close()
     }
     await ana.close(); await ben.close()
+  }
+  {
+    const eve = await person('Eve')
+    const p = await open(eve, await savedChat(eve))
+    await goLive(p)
+    await p.click('#tkLive')
+    await p.locator('.bkd-card button', { hasText: 'Stop sharing' }).click()
+    await p.waitForFunction(() => window.bento.live() === 'off')
+    const stopped = await save(p)
+    await p.close()
+    const early = docOf(await savedChat(eve))
+    delete early.collab.shared // as builds wrote it before there was such a field
+    for (const [name, file] of [['stopped, then started again', stopped], ['saved by an older build', withDoc(early)]]) {
+      const c = docOf(file).collab
+      const one = await open(eve, file), two = await open(eve, file)
+      await two.waitForTimeout(400)
+      const before = [(await sharing(one)).live, (await sharing(two)).live]
+      await goLive(one)
+      const both = [await live(one), await live(two)]
+      const later = await open(eve, file)
+      both.push(await live(later))
+      const saved = [docOf(await save(two)).collab, docOf(await save(later)).collab]
+      ok(c.on === false && !('shared' in c) && J(before) === '["off","off"]' && J(both) === '[true,true,true]' && saved.every((x) => x.on === true && x.room === c.room), `a chat ${name}: going live in one tab takes along the tab already open and one opened later, and each saves a live file (${J({ before, both, saved: saved.map((x) => x.on) })})`)
+      for (const x of [one, two, later]) await x.close()
+    }
+    await eve.close()
   }
 
   // ---- 2. a file saved off while its chat was live ------------------------------------------

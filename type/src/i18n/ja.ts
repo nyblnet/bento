@@ -4,6 +4,9 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Someone deleted the paragraph this note was for.": "この脚注を付ける段落は、ほかの人が削除しました。",
+  "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "変更は行われませんでした。その後ほかの人が同じ文章を編集しており、これを行うとその内容が失われます。もう一度押すと、その前の操作に進みます。",
+  "Someone deleted this paragraph. What you typed is kept.": "この段落はほかの人が削除しました。入力した内容は残してあります。",
   "Custom headers and footers, a watermark and line numbers are left out.": "独自のヘッダーとフッター、透かし、行番号は含まれません。",
   "Turn off Track changes first — adding or replacing whole paragraphs cannot be recorded as a change.": "先に変更履歴の記録をオフにしてください。段落全体の追加や置き換えは変更として記録できません。",
   "Content from a newer version of bento/type was written as plain paragraphs.": "このアプリより新しいバージョンの内容は、通常の段落として書き出されました。",

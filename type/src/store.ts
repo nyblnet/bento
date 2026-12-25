@@ -20,13 +20,16 @@
 
 import type { Block, TypeDoc } from './model.ts';
 import { copyIsReceiveOnly } from './model.ts';
+import { spliceText } from './model.ts';
 import { isKnownKind } from './kinds.ts';
+import { rebase, rebaseField, type RemoteChange } from './follow.ts';
 import { FROM_LIVE, applyRestore, type RestoreDirection } from '../../kernel/src/docfields.ts';
 import { RESTORE_RULES } from './restorerules.ts';
 
+/** `theirs`: somebody else has since worked on what this step would take away. */
 type Snap =
-  | { kind: 'doc'; doc: TypeDoc }
-  | { kind: 'block'; id: string; index: number; block: Block };
+  | { kind: 'doc'; doc: TypeDoc; theirs?: true }
+  | { kind: 'block'; id: string; index: number; block: Block; theirs?: true };
 
 export type Scope = 'doc' | { block: string };
 type Listener = (doc: TypeDoc) => void;
@@ -178,7 +181,82 @@ export class Store {
    * make it revert a colleague's paragraph instead — while also making their
    * edit re-appear on redo, which is worse.
    */
-  touch(): void { this.#emit(); }
+  touch(change?: RemoteChange): void {
+    if (change) for (const s of [...this.#undo, ...this.#redo]) if (!s.theirs && !this.#rebase(s, change)) s.theirs = true;
+    this.#emit();
+  }
+
+  /**
+   * Make a peer's edit in a kept step too. A step holds a whole block, or the whole
+   * document, as it was: put back unchanged, it would also take out everything
+   * others wrote since, here and then in every other copy.
+   *
+   * False when that cannot be done: the step would remove the very paragraph they
+   * wrote in (the second half of one I split), or we changed the same setting. Such a
+   * step is refused when its turn comes (undo). An undo is done whole or not at all.
+   */
+  #rebase(s: Snap, c: RemoteChange): boolean {
+    if (s.kind === 'block') {
+      if (c.removed.has(s.id)) return false;
+      const was = c.edited.has(s.id) ? c.was(s.id) : undefined, now = was && this.block(s.id);
+      if (!was || !now) return true;
+      const b = rebase(s.block, was, now, spliceText);
+      if (b) s.block = b;
+      return !!b;
+    }
+    const d = s.doc as unknown as Record<string, unknown>, live = this.#doc as unknown as Record<string, unknown>;
+    const fields: [string, unknown][] = [];
+    for (const k of c.fields) {
+      const old = c.before.fields.get(k), to = rebaseField(d[k], old ? JSON.parse(old) : undefined, live[k]);
+      if (!to) return false;
+      fields.push([k, to.value]);
+    }
+    let body = s.doc.body;
+    const redone: [number, Block][] = [];
+    for (const id of c.edited) {
+      const n = this.#doc.body.findIndex(b => b.id === id), now = this.#doc.body[n], was = c.was(id);
+      const i = body[n]?.id === id ? n : body.findIndex(b => b.id === id);      // mostly where it is now
+      if (i < 0 || !now || !was) return false;
+      const b = rebase(body[i], was, now, spliceText, true);
+      if (!b) return false;
+      redone.push([i, b]);
+    }
+    const at = c.removed.size || c.added.size ? new Set(body.map(b => b.id)) : new Set<string>();
+    for (const id of c.removed) if (!at.has(id)) return false;
+    for (const [i, b] of redone) body[i] = b;
+    if (c.removed.size) body = body.filter(b => !c.removed.has(b.id));
+    if (c.added.size) {
+      body = [...body];
+      this.#doc.body.forEach((b, i) => {
+        if (!c.added.has(b.id) || at.has(b.id)) return;
+        let to = 0;
+        for (let k = i - 1; k >= 0; k--) {
+          const j = body.findIndex(x => x.id === this.#doc.body[k].id);
+          if (j >= 0) { to = j + 1; break; }
+        }
+        body.splice(to, 0, clone(b));
+      });
+    }
+    for (const [k, v] of fields) if (v === undefined) delete d[k]; else d[k] = v;
+    // A picture a peer added since: the step would drop its bytes (they are not among
+    // the compared fields, being large). Kept by reference, never copied.
+    for (const k of ['assets', 'blobs']) {
+      const have = live[k] as Record<string, unknown> | undefined;
+      if (have) d[k] = { ...have, ...(d[k] as Record<string, unknown> | undefined) };
+    }
+    s.doc.body = body;
+    return true;
+  }
+
+  /** fires when an undo or redo was refused, so that the person can be told why */
+  onRefused: (() => void) | null = null;
+  /** A step that would take somebody else's work away is dropped, and nothing changes. */
+  #refuse(s: Snap): boolean {
+    if (!s.theirs) return false;
+    this.#run = null;
+    this.onRefused?.();
+    return true;
+  }
 
   /** Replace the whole document — loading a file, or restoring a revision. */
   /**
@@ -243,7 +321,7 @@ export class Store {
 
   undo(): boolean {
     const s = this.#undo.pop();
-    if (!s) return false;
+    if (!s || this.#refuse(s)) return false;
     this.#redo.push(this.#apply(s));
     this.#run = null;
     this.#emit();
@@ -252,7 +330,7 @@ export class Store {
 
   redo(): boolean {
     const s = this.#redo.pop();
-    if (!s) return false;
+    if (!s || this.#refuse(s)) return false;
     this.#undo.push(this.#apply(s));
     this.#run = null;
     this.#emit();

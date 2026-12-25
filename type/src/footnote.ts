@@ -32,7 +32,7 @@ import { t } from './i18n.ts';
 import { tracking } from './track.ts';
 import { canInsertNote, cleanNoteText, deleteNote, findNote, insertNote, noteList, setNoteText } from './notes.ts';
 
-type Target = { kind: 'new'; block: string; at: number } | { kind: 'edit'; id: string };
+type Target = { kind: 'new'; block: string; at: number; gone?: boolean } | { kind: 'edit'; id: string };
 
 const ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" ' +
@@ -174,9 +174,9 @@ function openEditor(ctx: FeatureContext, tgt: Target, rect: DOMRect): void {
   let refused = false;
   refuseCommit = readOnly ? null : () => {
     if (refused) return false;
-    const locked = ctx.store.locked;
-    if (!locked && !tracking(ctx.store.doc)) return false;
-    const msg = locked
+    const locked = ctx.store.locked, gone = tgt.kind === 'new' && !!tgt.gone;
+    if (!locked && !gone && !tracking(ctx.store.doc)) return false;
+    const msg = gone ? t('Someone deleted the paragraph this note was for.') : locked
       ? t('This is a view-only copy — it follows the live session but can’t change the document.')
       : TRACK_MSG();
     ctx.toast(msg);
@@ -249,7 +249,9 @@ function insertAtCaret(ctx: FeatureContext): void {
   const ok = canInsertNote(ctx.store.doc, c.id, at);
   if (ok === 'not-text' || ok === 'no-block') { ctx.toast(t('A footnote can only go in text')); return; }
   if (ok === 'occupied') { ctx.toast(t('There is already a footnote here')); return; }
-  openEditor(ctx, { kind: 'new', block: c.id, at }, caretRect(ctx, c.id));
+  // held, so that it follows the words while the note is being written
+  const p = ctx.editor.pin(c.id, at);
+  openEditor(ctx, { kind: 'new', get block() { return p.id; }, get at() { return p.at; }, get gone() { return !!p.gone; } }, caretRect(ctx, c.id));
 }
 
 function editNote(ctx: FeatureContext, id: string, anchor?: Element | null): void {

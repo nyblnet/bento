@@ -144,6 +144,36 @@ console.log('\nat the same time')
   ok(one === 'off off' && late === 'off off off' && two === 'on on on' && is(A, B, C) === 'off off off', `the clock is set back: what is pressed still counts, for a tab opened then too (${one}; ${late}; ${two}; ${is(A, B, C)})`)
   await done()
 }
+for (const [way, by] of [['back', -3600_000], ['forward', 3600_000]] as const) {
+  // the clock is set by an hour, before a share action or in the middle of one. What an
+  // app holds from before it is shareState's `at` (talk: shareMark), as here.
+  const real = Date.now, set = (ms: number) => { Date.now = () => real() + ms }
+  const share = async (t: any) => { for (const x of tabs) disconnectOnline(x.s); t.s.enableSharing(); await startSharing(t.s, t.store) }
+  {
+    const f = await file(live), A = open(f), B = open(f); await settle(); await start(A)
+    set(by); await stop(A)
+    const quiet = A.s.cancelled(shareState(A.store).at)
+    await start(A); await stop(A); const again = A.s.cancelled(shareState(A.store).at)
+    ok(!quiet && !again, `set ${way}, then stopped: nobody chose anything during an action that begins after that (${quiet}, ${again})`)
+    const was = shareState(A.store); await share(A); settleShare(A.s, A.store, was, true); await settle()
+    ok(is(A, B) === 'on on', `and a copy that is saved puts sharing on, in every tab: ${is(A, B)}`)
+    set(0); await done()
+  }
+  {
+    const f = await file(live), A = open(f), B = open(f); await settle(); set(by); await start(A); await stop(B); set(0)
+    const was = shareState(A.store); await share(A); settleShare(A.s, A.store, was, true); await settle()
+    ok(is(A, B) === 'on on', `set ${way} for a while, and right again: the same (${is(A, B)})`)
+    await done()
+  }
+  {
+    const f = await file(stopped), A = open(f), B = open(f); await settle()
+    const mark = shareState(A.store).at; set(by); await start(B); await stop(B)
+    const heard = A.s.cancelled(mark), was = shareState(A.store); await share(A); set(0)
+    await start(B); await stop(B); settleShare(A.s, A.store, was, true); await settle()
+    ok(heard && is(A, B) === 'off off', `set ${way} during one: a Stop pressed meanwhile in another tab stands (${heard}; ${is(A, B)})`)
+    await done()
+  }
+}
 {
   // the file as it was while live, loaded over a tab that stopped
   const f = await file(live), A = open(f), B = open(f); await settle(); const then = saved(A); await stop(A)

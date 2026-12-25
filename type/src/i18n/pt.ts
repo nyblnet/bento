@@ -15,6 +15,9 @@
 import type { Catalog } from '../i18n'
 
 export const pt: Catalog = {
+  "Someone deleted the paragraph this note was for.": "Alguém excluiu o parágrafo ao qual esta nota se destinava.",
+  "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "Nada foi alterado: outra pessoa trabalhou depois no mesmo texto, e isso removeria o trabalho dela. Pressione novamente para a etapa anterior.",
+  "Someone deleted this paragraph. What you typed is kept.": "Alguém excluiu este parágrafo. O que você digitou foi mantido.",
   "Custom headers and footers, a watermark and line numbers are left out.": "Cabeçalhos e rodapés personalizados, a marca-d’água e os números de linha são omitidos.",
   "Turn off Track changes first — adding or replacing whole paragraphs cannot be recorded as a change.": "Desative primeiro o controle de alterações — adicionar ou substituir parágrafos inteiros não pode ser registrado como uma alteração.",
   "Content from a newer version of bento/type was written as plain paragraphs.": "O conteúdo de uma versão mais recente do bento/type foi escrito como parágrafos comuns.",
