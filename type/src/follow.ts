@@ -35,6 +35,9 @@ type Engine = Pick<SyncEngine, 'txt' | 'actor' | 'births' | 'tombs'>;
  *  or that never sync: not compared (see RemoteChange.fields). */
 const UNWATCHED = new Set(['body', 'assets', 'blobs', 'collab', 'revisions', 'historySalt', 'modified', 'docId', 'format']);
 
+const isChange = (m: Mark): boolean => m.t === 'ins' || m.t === 'del';
+const over = (list: Mark[], i: number): Mark[] => list.filter(m => m.from <= i && i < m.to);
+
 /** The visible letters of one block: id, text, and the offset each one ends at. */
 interface Letters { ids: string[]; text: string[]; end: number[] }
 
@@ -583,34 +586,70 @@ export class RemoteChange {
   ownMarks(id: string, mine: (m: Mark) => boolean, since = Infinity): Mark[] | null {
     const b = this.#blocks.get(id), was = this.edited.has(id) ? this.was(id) : undefined;
     if (!b || !was) return null;
-    const all = b.text !== was.text;
-    const own = (m: Mark) => (m.t === 'ins' || m.t === 'del') && mine(m);
-    const mineWas = (was.marks ?? []).filter(own), now = b.marks ?? [], mineNow = now.filter(own);
-    if (!mineWas.length && !mineNow.length) return null;
+    const all = b.text !== was.text, now = b.marks ?? [];
+    const before = (was.marks ?? []).filter(isChange), after = now.filter(isChange);
+    if (!before.length && !after.length) return null;
     const l = this.#letters(id), cur = lettersOf(this.#engine, id, b.text);
     if (!l || !cur) return null;
     const stood = new Map(l.ids.map((x, i) => [x, l.end[i] - 1]));
-    const at = (list: Mark[], i: number) => list.find(m => m.from <= i && i < m.to);
-    const runs: Mark[] = [];
+    const held = cur.ids.map(x => { const p = stood.get(x); return p === undefined ? undefined : over(before, p); });
+    const arrived = this.#counted(cur, held, before, after, since);
+    const runs: Mark[] = [], open: Mark[] = [];
     cur.ids.forEach((x, i) => {
-      const to = cur.end[i], from = to - cur.text[i].length, before = stood.get(x);
+      const to = cur.end[i], from = to - cur.text[i].length, had = held[i];
       // a letter another copy typed is that copy's to mark, also when we share a name
       const theirs = !x.startsWith('s') && !this.#mine(x);
-      const known = before !== undefined && !theirs && (all || (this.#mine(x) && parseInt(x, 10) > since));
-      const m = !known ? at(mineNow, to - 1) : at(mineWas, before!);
-      if (!m) return;
-      const last = runs[runs.length - 1];
-      if (last && last.to === from && last.t === m.t && last.at === m.at && last.by === m.by) last.to = to;
-      else runs.push({ ...m, from, to });
+      const known = had && !theirs && (all || this.#fresh(x, since));
+      let marks = known ? [...arrived[i].filter(m => !mine(m)), ...had.filter(mine)] : arrived[i];
+      // a letter is inserted by one person: theirs does not cover mine
+      if (marks.some(m => m.t === 'ins' && mine(m))) marks = marks.filter(m => m.t !== 'ins' || mine(m));
+      for (const m of marks) {
+        const last = open.find(r => r.to === from && r.t === m.t && r.at === m.at && r.by === m.by);
+        if (last) last.to = to;
+        else { const r = { ...m, from, to }; runs.push(r); open.push(r); }
+      }
+      for (let k = open.length - 1; k >= 0; k--) if (open[k].to < to) open.splice(k, 1);
     });
-    // a letter is inserted by one person: theirs does not cover mine
-    const ins = runs.filter(m => m.t === 'ins');
-    const rest = now.filter(m => !own(m)).flatMap(m => (m.t !== 'ins' ? [m] : ins.reduce<Mark[]>((parts, r) => parts.flatMap(p =>
-      (p.to <= r.from || p.from >= r.to ? [p] : [{ ...p, to: r.from }, { ...p, from: r.to }].filter(q => q.to > q.from))), [m])));
-    const out = normalize([...rest, ...runs], b.text.length);
+    const out = normalize([...now.filter(m => !isChange(m)), ...runs], b.text.length);
     // a different time on the same mark is not worth sending, and both sides would
     const said = (list: Mark[]) => JSON.stringify(normalize(list.map(m => ({ ...m, at: undefined })), b.text.length));
     return said(out) === said(now) ? null : out;
+  }
+
+  #fresh(x: string, since: number): boolean { return this.#mine(x) && parseInt(x, 10) > since; }
+
+  /**
+   * Which marks each letter was given by the marks that arrived.
+   *
+   * They are counted in characters of the text their SENDER had, and that may lack the
+   * last letters I typed: read against my text they sit that many characters early, on
+   * words nobody wrote. Taken for true once, such a mark is defended and sent back, and
+   * both copies keep it. So try them without my last letter, my last two, and so on, and
+   * believe the reading that changes least on the letters that were here before. (Somebody
+   * accepting a suggestion changes it in every reading, and least in the right one.)
+   */
+  #counted(cur: Letters, held: (Mark[] | undefined)[], was: Mark[], now: Mark[], since: number): Mark[][] {
+    // not new marks at all: the ones there were, and letters came
+    if (JSON.stringify(was) === JSON.stringify(now)) return held.map(m => m ?? []);
+    const fresh = cur.ids.filter(x => this.#fresh(x, since)).sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
+    const skip = new Set(fresh), unseen = new Set<string>(), key = (list: Mark[]) => list.map(m => `${m.t} ${m.by}`).sort().join();
+    const keys = held.map((m, i) => (m && !skip.has(cur.ids[i]) ? key(m) : undefined));
+    const young = cur.ids.map(x => !x.startsWith('s') && !this.#mine(x) && parseInt(x, 10) > since);
+    let best: Mark[][] = [], least = Infinity;
+    for (let k = 0; ; k++) {
+      let pos = 0, off = 0;
+      const got = cur.ids.map((x, i) => {
+        if (unseen.has(x)) return [];
+        pos += cur.text[i].length;
+        const m = over(now, pos - 1);
+        // one of theirs, typed just now, may have come before its mark did
+        if (keys[i] !== undefined && key(m) !== keys[i] && !(young[i] && !keys[i])) off++;
+        return m;
+      });
+      if (off < least) { least = off; best = got; }
+      if (!least || k === fresh.length) return best;
+      unseen.add(fresh[k]);
+    }
   }
 
   /** Must this block be drawn again? (A split's new half and a kept paragraph are both new to `before`.) */
