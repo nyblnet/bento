@@ -96,6 +96,7 @@ export const ENTRIES = [
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-type-remote-edit-browser.mjs', tier: 'fast', why: 'about 8 s: two people writing in one document. When it broke, what they typed was mixed letter by letter at the top of it' },
   { rig: 'test-type-remote-edit-more-browser.mjs', tier: 'full', why: 'about 110 s here: twenty things an edit from elsewhere must not interrupt, and a 110-page document typed into by turns to compare what a letter costs' },
+  { rig: 'test-type-clear-history-browser.mjs', tier: 'full', why: 'about 18 s here: two windows of one document, three real saves searched for deleted words, and a 4 s wait for the recovery copy' },
   { rig: 'test-type-footnote-browser.mjs', tier: 'full', why: 'footnotes inserted, edited and deleted by hand: two page loads, a 40-paragraph document paginated and printed, an IME composition (about 7 s here). The edit rules are in test-type-footnote.ts (fast)' },
   { rig: 'test-type-carets-browser.mjs', tier: 'full', why: 'two tabs of one document over the same-machine channel, a 2.6 s wait for the name flag to fade and forged presence frames (about 12 s); the wire gate itself is test-type-carets.ts (fast)' },
   { rig: 'test-type-focus-browser.mjs', tier: 'full', why: 'about 15 s here: three browser contexts, 40 typed lines past a repagination, screenshot pixel sampling and a reload; the sentence and word rules themselves are in test-type-writing.ts (fast)' },

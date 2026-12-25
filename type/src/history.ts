@@ -44,8 +44,9 @@ import { listVersions, type Snapshot } from './autosave.ts';
 import { isBodySealed } from '../../kernel/src/save.ts';
 import { gateRestored } from './restoregate.ts';
 import { parseDoc, uid, type Block, type TypeDoc } from './model.ts';
+import { humanSize } from './image.ts';
 import { redline } from './redline.ts';
-import { showComparison } from './redlineview.ts';
+import { forgetReview, showComparison } from './redlineview.ts';
 import { knownAuthor } from './comments.ts';
 import { t } from './i18n.ts';
 import {
@@ -173,8 +174,55 @@ async function paint(ctx: FeatureContext): Promise<void> {
     body.append(list);
   }
 
-  const foot = el('p', 't-hist-foot', t('“In the file” versions travel with every copy, but keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.'));
+  const foot = el('div', 't-hist-foot');
+  foot.append(...clearRow(ctx, canWrite),
+    el('p', '', t('“In the file” versions keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.')));
   drawer.replaceChildren(head, body, foot);
+}
+
+/**
+ * "Clear history…", the same words and the same effect as bento/spaces' (its
+ * doccmds.ts): what the file's versions hold, a confirm IN FLOW, then the
+ * versions are gone from the document and the next save writes it without them.
+ */
+function clearRow(ctx: FeatureContext, canWrite: boolean): HTMLElement[] {
+  const doc = ctx.store.doc;
+  if (!doc.revisions.length) return [];
+  const out = [
+    el('p', '', t('History takes {size} of this file.', { size: humanSize(Math.max(1024, new TextEncoder().encode(JSON.stringify(doc.revisions)).length)) })),
+    el('p', '', t('Versions include text you have deleted. They travel in this file and in invites; reading copies, view-only copies and Copy document JSON leave them out.')),
+  ];
+  if (!canWrite) return out;
+  const box = el('div', 't-hist-clear');
+  const open = btn('t-btn', t('Clear history…'), () => {
+    const cancel = btn('t-btn', t('Cancel'), () => { box.replaceChildren(open); open.focus(); });
+    const acts = el('div', 't-hist-clear-acts');
+    acts.append(cancel, btn('t-btn t-primary', t('Clear history'), () => {
+      clearInFile(ctx);
+      void paint(ctx).then(() => drawer?.querySelector<HTMLElement>('.t-hist-close')?.focus());
+    }));
+    box.replaceChildren(
+      el('p', '', t('The past text goes with them, including anything you deleted. Save the file for it to take effect.')),
+      ...(Object.keys(doc.signatures ?? {}).length ? [el('p', '', t('Signatures made before this will show the history as changed.'))] : []),
+      acts);
+    cancel.focus();
+  });
+  box.append(open);
+  return [...out, box];
+}
+
+/**
+ * Take every version out of the document. Off the undo stack, as recording one
+ * is: a document-level undo keeps history live (store.ts #apply), so ⌘Z cannot
+ * bring them back. Nothing is sent to anybody: `revisions` never syncs.
+ */
+export function clearInFile(ctx: FeatureContext): boolean {
+  if (ctx.store.locked || !ctx.store.doc.revisions.length) return false;
+  ctx.store.commit(d => { d.revisions = []; }, { undoable: false });
+  forgetReview();   // a redline against one of them still shows its text
+  if (selected?.startsWith('file:')) selected = null;
+  ctx.toast(t('History removed. Save to write the file without it.'));
+  return true;
 }
 
 function row(ctx: FeatureContext, e: VersionEntry, canWrite: boolean): HTMLElement {
