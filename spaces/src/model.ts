@@ -32,7 +32,7 @@ import type { Periods } from './periods.ts'
 // A VALUE import of a leaf: trash.ts imports only types from here (and two
 // leaves of its own), so there is no cycle at run time.
 import { trashedIds, type TrashMark } from './trash.ts'
-import { withoutUnusedAssets } from './assets.ts'
+import { withoutUnusedAssets } from './usedassets.ts'
 import type { FieldSpec } from './fields.ts'
 import type { PageType } from './collections.ts'
 
@@ -603,8 +603,7 @@ export interface SpacesDoc {
  * has decided is safe to hand out. Content and the docId travel.
  */
 export function docForExport(doc: SpacesDoc): SpacesDoc {
-  // projected first: what only the version history shows is not in it
-  return withoutUnusedAssets(projectForCopy(doc, SPACES_FIELDS, 'copyJSON'))
+  return withoutUnusedAssets(projectForCopy(doc, SPACES_FIELDS, 'copyJSON')) // (projected first: no history, nor its pictures)
 }
 
 export const uid = (p = 'b'): string => {

@@ -45,7 +45,7 @@
 
 import { parseDoc, docContentKey, type SpacesDoc } from './model.ts'
 import { sanitizeInline } from './sanitize.ts'
-import { withoutUnusedAssets } from './assets.ts'
+import { withoutUnusedAssets } from './usedassets.ts'
 import { rulesFor, restoreAt, type Store } from './store.ts'
 import { applyRestore, type RestoreDirection } from '../../kernel/src/docfields.ts'
 

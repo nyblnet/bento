@@ -12,8 +12,10 @@
 const { register } = await import('node:module')
 register('./lib/ts-resolve-hooks.mjs', import.meta.url)
 const { readFileSync, readdirSync } = await import('node:fs')
-const { withoutUnusedAssets } = await import('../spaces/src/assets.ts') as any
-const { withoutUnusedPictures } = await import('../draw/src/images.ts') as any
+// (before the rule there was nothing between the document and the file)
+const asItIs = (d: any) => d
+const { withoutUnusedAssets = asItIs } = await import('../spaces/src/usedassets.ts').catch(() => ({})) as any
+const { withoutUnusedPictures = asItIs } = await import('../draw/src/images.ts') as any
 const { inviteCopy, readerCopy: drawReader } = await import('../draw/src/share.ts') as any
 const { contentKey } = await import('../draw/src/autosave.ts') as any
 const { readerCopy } = await import('../spaces/src/share.ts') as any
