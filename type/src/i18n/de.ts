@@ -4,6 +4,15 @@
 import type { Catalog } from '../i18n'
 
 export const de: Catalog = {
+  "“In the file” versions keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "Versionen „In der Datei“ speichern nur den Text – nicht den Text der Fußnoten. Versionen „Dieser Browser“ werden nur hier gespeichert, 30 Tage lang.",
+  "Signatures made before this will show the history as changed.": "Frühere Signaturen zeigen dann an, dass sich der Verlauf geändert hat.",
+  "History takes {size} of this file.": "Der Verlauf belegt {size} dieser Datei.",
+  "Versions include text you have deleted. They travel in this file and in invites; reading copies, view-only copies and Copy document JSON leave them out.": "Versionen enthalten auch Text, den Sie gelöscht haben. Sie reisen in dieser Datei und in Einladungen mit; Lesekopien, Nur-Ansehen-Kopien und „Dokument-JSON kopieren“ lassen sie weg.",
+  "Clear history…": "Verlauf löschen…",
+  "Clear history": "Verlauf löschen",
+  "The past text goes with them, including anything you deleted. Save the file for it to take effect.": "Der Text von früher geht mit ihnen — auch das, was Sie gelöscht haben. Speichern Sie die Datei, damit es wirksam wird.",
+  "History removed. Save to write the file without it.": "Verlauf gelöscht. Speichern Sie, um die Datei ohne ihn zu schreiben.",
+  "The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.": "Das Bild wurde weggelassen. Es kann nicht in eine Tabellenzelle, eine Beschriftung oder ein Dokument mit nachverfolgten Änderungen eingefügt werden.",
   "Embedded from {app}, without its comments and saved versions": "Eingebettet aus {app}, ohne Kommentare und gespeicherte Versionen",
   "Someone deleted the paragraph this note was for.": "Jemand hat den Absatz gelöscht, zu dem diese Fußnote gehörte.",
   "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "Es wurde nichts geändert: Jemand anderes hat seitdem am selben Text gearbeitet, und dessen Arbeit ginge verloren. Drücken Sie erneut für den Schritt davor.",
@@ -81,7 +90,6 @@ export const de: Catalog = {
   "Turn on smart quotes and dashes": "Typografische Anführungszeichen und Striche einschalten",
   "Smart quotes and dashes on": "Typografische Anführungszeichen und Striche an",
   "Smart quotes and dashes off": "Typografische Anführungszeichen und Striche aus",
-  "“In the file” versions travel with every copy, but keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "Versionen „In der Datei“ reisen mit jeder Kopie, speichern aber nur den Text – nicht den Text der Fußnoten. Versionen „Dieser Browser“ werden nur hier gespeichert, 30 Tage lang.",
   "Restored the version of {when}. Footnote text isn’t kept in saved versions, so {n} footnote(s) deleted since could not come back. ⌘Z undoes it.": "Version vom {when} wiederhergestellt. Gespeicherte Versionen enthalten keinen Fußnotentext, daher konnten {n} seither gelöschte Fußnote(n) nicht zurückkommen. ⌘Z macht es rückgängig.",
   "This document is sealed, so this browser keeps no copies of it.": "Dieses Dokument ist versiegelt, daher behält dieser Browser keine Kopien davon.",
   "No earlier versions yet. This browser keeps one as you edit, and “Name current version” records one in the file.": "Noch keine früheren Versionen. Dieser Browser speichert beim Bearbeiten eine, und „Aktuelle Version benennen“ hält eine in der Datei fest.",

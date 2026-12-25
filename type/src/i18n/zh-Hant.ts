@@ -4,6 +4,15 @@
 import type { Catalog } from '../i18n'
 
 export const zhHant: Catalog = {
+  "“In the file” versions keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "「在檔案中」的版本只保存正文，不含註腳文字。「此瀏覽器」的版本僅保存在這裡，保留 30 天。",
+  "Signatures made before this will show the history as changed.": "在此之前的簽名會顯示歷史已變更。",
+  "History takes {size} of this file.": "歷史佔用了此檔案的 {size}。",
+  "Versions include text you have deleted. They travel in this file and in invites; reading copies, view-only copies and Copy document JSON leave them out.": "版本中包含你刪掉的文字。它們會隨此檔案和邀請一起流轉；閱讀副本、僅檢視副本和「複製文件 JSON」都不包含它們。",
+  "Clear history…": "清除歷史…",
+  "Clear history": "清除歷史",
+  "The past text goes with them, including anything you deleted. Save the file for it to take effect.": "過去的文字也會隨之消失，包括你刪掉的內容。需要儲存檔案才會生效。",
+  "History removed. Save to write the file without it.": "歷史已清除。儲存後，檔案將不再包含它。",
+  "The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.": "圖片未貼上。圖片不能放入表格儲存格、標號或正在追蹤修訂的文件。",
   "Embedded from {app}, without its comments and saved versions": "已從 {app} 嵌入，不含其評論和已儲存的版本",
   "Someone deleted the paragraph this note was for.": "有人刪除了此註腳所在的段落。",
   "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "未做任何變更：之後有人修改過同一段文字，執行此操作會刪掉對方的內容。再按一次可處理更早的一步。",
@@ -81,7 +90,6 @@ export const zhHant: Catalog = {
   "Turn on smart quotes and dashes": "開啟智慧型引號與破折號",
   "Smart quotes and dashes on": "智慧型引號與破折號已開啟",
   "Smart quotes and dashes off": "智慧型引號與破折號已關閉",
-  "“In the file” versions travel with every copy, but keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "「在檔案中」的版本會隨每個副本一起傳遞，但只保存正文，不含註腳文字。「此瀏覽器」的版本僅保存在這裡，保留 30 天。",
   "Restored the version of {when}. Footnote text isn’t kept in saved versions, so {n} footnote(s) deleted since could not come back. ⌘Z undoes it.": "已還原 {when} 的版本。儲存的版本不含註腳文字，因此之後刪除的 {n} 則註腳無法恢復。按 ⌘Z 可復原。",
   "This document is sealed, so this browser keeps no copies of it.": "此文件已封存，因此此瀏覽器不保留其副本。",
   "No earlier versions yet. This browser keeps one as you edit, and “Name current version” records one in the file.": "還沒有早期版本。編輯時此瀏覽器會保留版本，「為目前版本命名」會在檔案中記錄一個版本。",

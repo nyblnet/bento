@@ -181,5 +181,62 @@ deepCase('a type doc nested in a slides embed', slidesWithType, ['L1', 'TY'], ['
   ok(out !== inner && JSON.stringify(inner).includes('ID2-ROOM-KEY'), 'a dirty one is copied, and the input is not modified')
 }
 
+// ---- 5 · what the audience never gets of the deck around it, it never gets of a deck inside it ----
+console.log('\n5 · the embedded deck\'s notes, comments, status and assignees, at every depth\n')
+{
+  const { stripCollabSecrets, PRESENT_ONLY_HIDES, TEMPLATE_HIDES } = await import('../slides/src/envelope.ts') as {
+    stripCollabSecrets: (d: BentoDoc, o?: { hides?: readonly string[] }) => void; PRESENT_ONLY_HIDES: string[]; TEMPLATE_HIDES: string[] }
+  const work = (tag: string) => ({ notes: `${tag}-NOTES`, comments: [{ id: 'c', x: 0, y: 0, author: `${tag}-COMMENTER`, text: `${tag}-COMMENT`, at: '' }], status: `${tag}-STATUS`, owner: `${tag}-OWNER` })
+  const deckOf = (tag: string, inner?: unknown) => ({ format: 'bento/slides', version: 1, title: `deck ${tag}`, layouts: [{ id: 'l', elements: [], ...work(`${tag}LAY`) }],
+    slides: [{ id: 's', elements: inner === undefined ? [] : [{ id: 'e', type: 'embed', app: 'x', doc: inner }], ...work(tag) }] })
+  // each app's own review threads, where that app saves them; and a data column that only shares the name
+  const others = [
+    { format: 'bento/type', title: 'a report', comments: { c1: { id: 'c1', block: 'b', quote: 'q', assignee: 'TYPE-ASSIGNEE', messages: [{ id: 'm', author: 'TYPE-COMMENTER', at: '', text: 'x' }] } } },
+    { format: 'bento/spaces', title: 'a space', pages: [{ id: 'p', comments: [{ id: 'c', author: 'SPACES-COMMENTER', at: '', text: 'x' }], blocks: [{ id: 'b', html: 'words', comments: [{ id: 'c', author: 'SPACES-BLOCK-COMMENTER', at: '', text: 'x' }] }] }] },
+    { format: 'bento/draw', title: 'a drawing', comments: { c1: { id: 'c1', author: 'DRAW-COMMENTER', at: '', text: 'x' } } },
+    { format: 'bento/dash', title: 'a sheet', comments: [{ id: 'c', anchor: {}, author: 'DASH-COMMENTER', at: '', text: 'x' }], sheets: [{ columns: { comments: ['CELL-ONE', 'CELL-TWO'] }, rows: [{ comments: 'CELL-THREE' }] }] },
+  ]
+  const inner = { ...deckOf('W1', deckOf('W2')), attachments: others }
+  const text = JSON.stringify(inner)
+  const at = (...ks: string[]) => ['W1', 'W1LAY', 'W2', 'W2LAY'].flatMap((t) => ks.map((k) => `${t}-${k}`))
+  const threads = ['TYPE-COMMENTER', 'TYPE-ASSIGNEE', 'SPACES-COMMENTER', 'SPACES-BLOCK-COMMENTER', 'DRAW-COMMENTER', 'DASH-COMMENTER']
+  const secret = ['ASSET-ROOM-KEY', 'ASSET-DOCID']
+  const asAsset = (extra: string) => ({ ...JSON.parse(text), docId: 'ASSET-DOCID', collab: { room: 'wR', key: 'ASSET-ROOM-KEY' }, title: extra })
+  const b64 = (o: unknown) => 'data:application/json;base64,' + Buffer.from(JSON.stringify(o)).toString('base64')
+  const PIC = 'data:image/png;base64,iVBORw0KGgo='
+  const outer = (): BentoDoc => {
+    const d = presenter()
+    const put = (id: string, doc: unknown) => (d.slides[2].elements as unknown[]).push({ id, type: 'embed', x: 0, y: 0, w: 1, h: 1, rotation: 0, opacity: 1, app: 'x', doc })
+    put('in', JSON.parse(text)); put('raw', 'asset:raw'); put('uri', 'asset:uri'); put('bad', 'asset:bad')
+    Object.assign(d, { assets: { raw: JSON.stringify(asAsset('RAW-TITLE')), uri: b64(asAsset('URI-TITLÉ')), bad: '{"collab":{"key":"ASSET-ROOM-KEY"', pic: PIC, note: '{"just":"data"}' } })
+    return d
+  }
+  const flat = (o: unknown) => JSON.stringify(o) + Object.values(((o as { assets?: Record<string, string> }).assets) ?? {}).map((v) => String(v).startsWith('data:application/json;base64,') ? Buffer.from(String(v).split(',')[1], 'base64').toString() : v).join('\n')
+  const found = (o: unknown, ks: string[]) => { const t = flat(o); return ks.filter((k) => t.includes(k)) }
+  ok(found(outer(), [...at('NOTES', 'COMMENTER', 'STATUS', 'OWNER'), ...threads, ...secret]).length === 24, 'the fixture carries all of it, inside embeds and in assets that embeds name')
+  const kept = ['deck W1', 'deck W2', 'a report', 'a space', 'a drawing', 'a sheet', 'words', 'CELL-ONE', 'CELL-THREE', 'RAW-TITLE', 'URI-TITLÉ']
+  const copy = (hides: string[]) => { const d = JSON.parse(JSON.stringify(outer())) as BentoDoc; stripCollabSecrets(d, { hides }); return d }
+  const cases: [string, unknown, string[], string[]][] = [
+    ['audience copy', projectDoc(outer(), ticket).doc, [...at('NOTES', 'COMMENTER', 'STATUS', 'OWNER'), ...threads], []],
+    ['present-only file', copy(PRESENT_ONLY_HIDES), [...at('COMMENTER', 'STATUS', 'OWNER'), ...threads], at('NOTES')],
+    ['template', copy(TEMPLATE_HIDES), at('STATUS', 'OWNER'), [...at('NOTES', 'COMMENTER'), ...threads]],
+  ]
+  for (const [name, out, gone, stays] of cases) {
+    ok(found(out, gone).length === 0, `${name}: none of it at any depth (${found(out, gone).join(', ') || 'none'})`)
+    ok(found(out, secret).length === 0, `${name}: no key or id of a deck kept as an asset (${found(out, secret).join(', ') || 'none'})`)
+    ok(found(out, [...stays, ...kept]).length === stays.length + kept.length, `${name}: what it keeps is kept, the content and a data column called comments included`)
+    const a = (out as { assets: Record<string, string> }).assets
+    ok(a.pic === PIC && a.note === '{"just":"data"}' && !('bad' in a), `${name}: pictures and other data are untouched; a source nobody can read is left out`)
+  }
+  const clean = JSON.stringify(outer()); const src2 = outer(); projectDoc(src2, ticket)
+  ok(JSON.stringify(src2) === clean, "the presenter's deck is untouched")
+  for (const [name, op] of [['replaced', { op: 'set', sl: 's1', el: 'e1', k: 'doc', v: inner }], ['sent as an asset', { op: 'set', k: 'assets.raw', v: JSON.stringify(asAsset('RAW-TITLE')) }]] as const) {
+    const out = projectOp(op as unknown as Op)
+    ok(!!out && found(out, [...at('NOTES', 'COMMENTER', 'STATUS', 'OWNER'), ...threads, ...secret]).length === 0 && JSON.stringify(out).includes('deck W2'), `live, an embedded deck ${name}: none of it reaches the audience, the content does`)
+  }
+  const pic = { op: 'set', k: 'assets.pic', v: PIC } as unknown as Op
+  ok(projectOp(pic) === pic, 'a picture sent live passes through as the same op')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed${MUTATE ? ' (mutated: failures expected)' : ''}`)
 process.exit(failures ? 1 : 0)

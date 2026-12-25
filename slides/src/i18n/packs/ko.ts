@@ -586,6 +586,7 @@ export const strings: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "직사각형 — 둥근 모서리, 채우기, 그라디언트, 그림자는 패널에서 설정합니다",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "재사용 가능한 시작점: 이를 여는 사람마다 자신만의 새롭고 독립적인 프레젠테이션을 받습니다.",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "바로 프레젠테이션으로 열리는 봉인된 배포본 — 편집기도, 실시간 연결도 없습니다.",
+  "The file holds your speaker notes and hidden slides, but no comments.": "파일에는 발표자 노트와 숨긴 슬라이드가 들어 있지만 댓글은 없습니다.",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "나를 위한 별도의 프레젠테이션 — 같은 내용, 새로운 정체성이며 이 문서와는 동기화되지 않습니다.",
   "A solid arrow shape": "속이 채워진 화살표 도형",
   "A triangle": "삼각형",

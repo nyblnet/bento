@@ -414,10 +414,15 @@ export const hash = (s) => createHash('sha256').update(s).digest('hex').slice(0,
  * imports; these say otherwise. When unsure, a rig goes to `full`
  * (test-tiers.mjs), not here.
  */
+const LIVE_APPS = () => ['slides', 'spaces', 'type', 'draw', 'talk']
 export const ARTIFACTS = [
   { rig: 'test-ci-skips.mjs', builds: () => [], why: 'names spaces/dist-single only inside skip-line fixtures it matches; reads no shell' },
   { rig: 'test-release-channel.mjs', builds: (s) => [/--app[= ](\w+)/.exec(s.run)?.[1] ?? 'slides'], why: 'rehearses release.mjs for the one app its --app names' },
   { rig: 'test-shell-standalone.mjs', builds: () => APPS, perShell: true, why: 'checks every app\'s built shell (the list comes from apps.mjs, not a path the scan can read), each on its own' },
+  { rig: 'test-offline-tabs-browser.mjs', builds: LIVE_APPS, why: 'its apps come from a table, by a path the scan cannot read; a missing shell is a red row, so a release that built only slides and spaces could never pass' },
+  { rig: 'test-deleted-content-browser.mjs', builds: LIVE_APPS, why: 'the same table of apps, the same red row' },
+  { rig: 'test-sharing-tabs-browser.mjs', builds: LIVE_APPS, why: 'the same table; read as opening no shell, it was left out of every app\'s release check' },
+  { rig: 'test-share-opt-in-browser.mjs', builds: () => ['slides', 'spaces', 'type'], why: 'the same, for the three apps with a Share panel in its table' },
   { rig: 'test-ci-registered.ts', builds: () => [], drop: ['browser', 'jsdom'], why: 'imports this planner, whose patterns name shells and Playwright as data' },
   { rig: 'test-check.mjs', builds: () => [], drop: ['browser', 'jsdom'], why: 'its scratch repository names a shell and Playwright as fixture text' },
   { rig: 'test-frame-sandbox.mjs', sources: true, perShell: true, why: 'scans every <app>/src and kernel/src by a computed path the import graph cannot see: keyed on its sources, never only on the shell\'s bytes; scans each built shell on its own and notes one not built, so a release builds only its own' },
