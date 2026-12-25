@@ -145,6 +145,10 @@ export interface CellSource {
   folded?(row: number): boolean
   /** OPTIONAL. Is there a table on this sheet over the cell that is here? */
   covered?(row: number, col: number): boolean
+  /** OPTIONAL. …and where they are. */
+  tables?: ReadonlyArray<{ r0: number; c0: number; r1: number; c1: number }>
+  /** OPTIONAL. What the cells of the sheet itself say, as this source read them. */
+  said?: ReadonlyMap<string, Said>
   /** OPTIONAL. The dataset cell shown here, when a table is placed on this sheet: one of its
    *  rows, or the total of a column. */
   placed?(row: number, col: number): { id: string; ci: number; row: number } | { id: string; ci: number; total: (v: Vec | undefined) => Cell } | null
@@ -1096,14 +1100,41 @@ const SPILL_PASSES = 6
  * Returns one result per sheet, keyed by `id` where it has one and by `name`
  * otherwise.
  */
+/** What a cell says: a value, or a formula. */
+interface Said { v: unknown; f: unknown }
+/** Rows or columns that were put in (`count` above 0) or taken out of a spreadsheet. */
+export interface Moved { sheet: string; axis: 'row' | 'col'; at: number; count: number }
+/** A calculation from before, for one of the same workbook after rows, sheets, names or a dataset changed. `moves` is a
+ *  hint: it says where to look for the old result of a formula, and what is found there is compared. `moved`: what a
+ *  formula of that sheet says after them, and with the sheets as they are called now. `other`: does it say, before or
+ *  after, the name of a sheet or a defined name that is not what it was? */
+export interface Was { kept: Kept; moves: readonly Moved[]; moved(src: string, sheet: string): string; other(before: string, after: string): boolean }
+interface Before {
+  sheets: SheetSource[]
+  formulas: ReadonlyMap<string, { at: number; row: number; col: number; src: string }>
+  values: ReadonlyMap<string, Cell>
+  links: ReadonlyMap<string, string>
+  sparks: ReadonlyMap<string, SparkSpec>
+  arrays: ReadonlySet<string>
+  timed: ReadonlySet<string>
+  readers: Readers | null
+  reads(k: string): Reads
+}
+/** A formula without its references, and where those point; `odd`: one of them points to no place. */
+interface Reads { expr: string; boxes: readonly Box[]; odd: boolean }
+interface Start { values: Map<string, Cell>; links: Map<string, string>; sparks: Map<string, SparkSpec>; arrays: Set<string>; from: Map<string, Place>; due: Set<string> }
+interface Place { k: string; at: number; row: number; col: number }
+/** Reads where a cell is, or how it is shown, and not only what is in it: never taken over from before. */
+const PLACED = /\b(?:ROWS?|COLUMNS?|SUBTOTAL|AGGREGATE)\s*\(/i
+
 /**
  * A calculation that is kept, for the next edit. `update` takes the cells that are others now, by the position of their
  * sheet, and works out what hangs on them: the same results as all of it from nothing, or null when it cannot be sure of
  * that, and then all of it is worked out. After null it is of no more use.
  */
-export interface Kept { update(now: string | undefined, changes: ReadonlyMap<number, readonly string[]>): Map<string, CellRecalc> | null }
+export interface Kept { update(now: string | undefined, changes: ReadonlyMap<number, readonly string[]>): Map<string, CellRecalc> | null; /** null when nothing of it can be taken over */ before(): Before | null }
 
-export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kept?: Kept }): Map<string, CellRecalc> {
+export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kept?: Kept; was?: Was; /** what `was` came to is in this one */ carried?: boolean }): Map<string, CellRecalc> {
   /** name → the sheet POSITION a reference to that name resolves to. */
   const byName = new Map<string, number>()
   sheets.forEach((s, i) => {
@@ -1126,11 +1157,12 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
   let readers: Readers | null = null
   /** formulas that read the time */
   const timed = new Set<string>()
+  const boxesOf = (at: number, bound: { deps: Dep[] }): Box[] => bound.deps.flatMap((d): Box[] => {
+    const on = !d.at || d.positional ? -1 : d.sheet === undefined ? at : byName.get(sheetKey(d.sheet)) ?? -1
+    return on < 0 || d.at!.row < 0 || d.at!.col < 0 ? [] : [[on, d.at!.row, d.at!.col, d.at!.row + d.at!.rows - 1, d.at!.col + d.at!.cols - 1]]
+  })
   const readsOf = (k: string, at: number, bound: { expr: string; deps: Dep[] }): void => {
-    readers!.set(k, bound.deps.flatMap((d): Box[] => {
-      const on = !d.at || d.positional ? -1 : d.sheet === undefined ? at : byName.get(sheetKey(d.sheet)) ?? -1
-      return on < 0 || d.at!.row < 0 || d.at!.col < 0 ? [] : [[on, d.at!.row, d.at!.col, d.at!.row + d.at!.rows - 1, d.at!.col + d.at!.cols - 1]]
-    }))
+    readers!.set(k, boxesOf(at, bound))
     if (TIMED.test(bound.expr)) timed.add(k); else timed.delete(k)
   }
   sheets.forEach((s, i) => {
@@ -1208,11 +1240,13 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
     sparks: Map<string, SparkSpec>
     arrays: Set<string>
     update?: (now: string | undefined, changes: ReadonlyMap<number, readonly string[]>) => string[] | null
+    before: () => Before | null
   }
 
   const anySpill = sheets.some((s) => s.source.spill)
 
-  const runPass = (prior: Map<string, SpillClaim>): Pass => {
+  /** `start`: most of it is known (`carry`). Null when that does not do. */
+  const runPass = (prior: Map<string, SpillClaim>, begin?: (reads: (k: string) => Reads) => Start | null): Pass | null => {
     // How far each sheet reaches once the PREVIOUS pass's spills are counted.
     // A range over spilled cells must bind them — `SUM(A1:A20)` under a spill
     // that fills A1:A10 on a sheet that stores only A1 would otherwise clip to
@@ -1277,6 +1311,13 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
       return sc
     }
 
+    const readsBy = (k: string): Reads => {
+      const f = formulas.get(k)!, bound = bindRefs(formulaBody(f.src), scopeOf(f.at)), boxes = boxesOf(f.at, bound)
+      return { expr: bound.expr, boxes, odd: boxes.length < bound.deps.length }
+    }
+    const start = begin?.(readsBy)
+    if (begin && !start) return null
+
     // Edges, counted between cells that hold formulas — and now also from a
     // SPILL ANCHOR to whoever reads a cell it covers. Without that edge the
     // reader is ordered before the anchor and sees the stored (empty) cell.
@@ -1328,7 +1369,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
       const a = prior.get(dk)?.anchor
       return a === undefined ? [] : [a]
     }
-    for (const [k, f] of [...formulas]) {
+    if (!start) for (const [k, f] of [...formulas]) {
       const n = new Set<string>()
       const deps = bindRefs(formulaBody(f.src), scopeOf(f.at)).deps
       for (const d of deps) if (d.box) {
@@ -1365,8 +1406,8 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
       needs.set(k, n)
     }
 
-    const values = new Map<string, Cell>()
-    const links = new Map<string, string>()
+    const values = start?.values ?? new Map<string, Cell>()
+    const links = start?.links ?? new Map<string, string>()
     const left = new Map<string, number>()
     const queue: string[] = []
     for (const [k, n] of needs) {
@@ -1556,7 +1597,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
     }
 
     const order: string[] = []
-    const sparks = new Map<string, SparkSpec>(), arrays = new Set<string>()
+    const sparks = start?.sparks ?? new Map<string, SparkSpec>(), arrays = start?.arrays ?? new Set<string>()
     const live = new Map<string, SpillClaim>()
     /** One formula worked out, and what it comes to written down. */
     const evaluated = (k: string, f: { at: number; row: number; col: number; src: string }): CellResult => {
@@ -1646,7 +1687,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
     // the occupancy check proved hold neither a value nor a formula.
     const cycles: string[] = []
     const settled = new Set(order)
-    for (const k of formulas.keys()) {
+    if (!start) for (const k of formulas.keys()) {
       if (!settled.has(k)) { cycles.push(k); values.set(k, ERR_CYCLE()) }
     }
 
@@ -1655,7 +1696,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
     const update = (at: string | undefined, changes: ReadonlyMap<number, readonly string[]>): string[] | null => {
       clock = at
       if (!readers) { readers = new Readers(node); for (const [k, f] of formulas) readsOf(k, f.at, bindRefs(formulaBody(f.src), scopeOf(f.at))) }
-      const from = new Map<string, { k: string; at: number; row: number; col: number }>(), due = new Set<string>(), did: string[] = []
+      const from = new Map<string, Place>(), due = new Set<string>(), did: string[] = []
       for (const k of timed) { from.set(k, { k, ...formulas.get(k)! }); due.add(k) }
       for (const [i, l] of changes) for (const key of l) {
         const p = posOf(key), s = sheets[i]
@@ -1674,6 +1715,10 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
           due.add(k)
         }
       }
+      return follow(from, due, did) ? did : null
+    }
+    /** Works out `due` and all that hangs on `from`. False: all of it has to be, and this is of no more use. */
+    const follow = (from: Map<string, Place>, due: ReadonlySet<string>, did: string[]): boolean => {
       const place = (k: string): { at: number; row: number; col: number } => formulas.get(k) ?? from.get(k)!
       const work = (k: string, hot: boolean): boolean | null => {
         const f = formulas.get(k)
@@ -1690,9 +1735,105 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
       }
       const ok = readers!.run([...from.values()], place, work)
       lists.clear()
-      return ok ? did : null
+      return ok
     }
-    return { values, order, cycles, claims, links, sparks, arrays, ...(keep && !cycles.length ? { update } : {}) }
+    if (start && !follow(start.from, start.due, [])) return null
+    const asBefore = (): Before | null => (rooms.size || graphs || cycles.length ? null : { sheets, formulas, values, links, sparks, arrays, timed, readers, reads: readsBy })
+    return { values, order, cycles, claims, links, sparks, arrays, before: asBefore, ...(keep && !cycles.length ? { update } : {}) }
+  }
+
+  /**
+   * What of a calculation from before is certain to be the same now. A formula is, when it says the same but for its
+   * references, each of those is the same rows and columns as before (all of them, and none between), and none of the
+   * cells in them says something else. The rest is worked out, and all that hangs on it.
+   */
+  const carry = ({ kept, moves, moved, other }: Was, reads: (k: string) => Reads): Start | null => {
+    const old = kept.before()
+    if (!old || graphs) return null
+    const to = old.sheets.map((s) => { const i = atOf.get(s.id ?? s.name) ?? -1; return i >= 0 && sheets[i].kind === s.kind ? i : -1 })
+    const steps = old.sheets.map((s) => moves.filter((m) => m.sheet === (s.id ?? s.name)))
+    /** where the lines from `lo` to `hi` are now; null when they are not these lines and no others */
+    const lines = (at: number, axis: 'row' | 'col', lo: number, hi: number): [number, number] | null => {
+      for (const m of steps[at]) {
+        if (m.axis !== axis || m.at > hi) continue
+        // (…nor of what reaches the edge of the sheet, as `A:A` does: that stays there)
+        if ((m.count > 0 ? m.at > lo : m.at - m.count > lo) || hi + Math.max(0, m.count) >= (axis === 'row' ? SHEET_ROWS : SHEET_COLS) - 1) return null
+        lo += m.count; hi += m.count
+      }
+      return [lo, hi]
+    }
+    /** …and where one that is here now was */
+    const was = (at: number, axis: 'row' | 'col', x: number): number => {
+      for (const m of [...steps[at]].reverse()) {
+        if (m.axis !== axis || x < m.at) continue
+        if (m.count > 0 && x < m.at + m.count) return -1
+        x -= m.count
+      }
+      return x
+    }
+    const under = (s: SheetSource, b: Box): boolean => !!s.source.tables?.some((t) => t.r0 <= b[3] && t.r1 >= b[1] && t.c0 <= b[4] && t.c1 >= b[2])
+    /** where what a formula reads is now (of a dataset nobody says what has changed: null) */
+    const now = (b: Box): Box | null => {
+      const on = to[b[0]]
+      if (on < 0 || sheets[on].kind !== 'spreadsheet' || under(old.sheets[b[0]], b)) return null
+      const r = lines(b[0], 'row', b[1], b[3]), c = lines(b[0], 'col', b[2], b[4]), x: Box | null = r && c && [on, r[0], c[0], r[1], c[1]]
+      return x && under(sheets[on], x) ? null : x
+    }
+    const alike = (a: Box | null, b: Box): boolean => !!a && a.every((x, i) => x === b[i])
+    const out: Start = { values: new Map(), links: new Map(), sparks: new Map(), arrays: new Set(), from: new Map(), due: new Set() }
+    const still = !moves.length && to.every((x, i) => x === i) && old.readers
+    readers = still ? old.readers! : new Readers(node)
+    const back = new Map(to.map((i, j) => [i, j])), used = new Set<string>()
+    for (const [k, f] of formulas) {
+      const j = back.get(f.at) ?? -1, r = j < 0 ? -1 : was(j, 'row', f.row), c = j < 0 ? -1 : was(j, 'col', f.col), o = r < 0 || c < 0 ? undefined : node(j, r, c), g = o === undefined ? undefined : old.formulas.get(o)
+      let boxes: readonly Box[] | null = null
+      const v = g && old.values.get(o!)
+      if (g) {
+        used.add(o!)
+        // (which read the time is noted with who reads what, at the first edit)
+        const clocked = old.readers ? old.timed.has(o!) : TIMED.test(old.reads(o!).expr)
+        if (!clocked && !PLACED.test(f.src) && !Array.isArray(v) && !(v instanceof FormulaError && v.why !== undefined)) {
+          if (!other(g.src, f.src) && f.src === moved(g.src, old.sheets[g.at].id ?? '')) {
+            const l = (old.readers?.boxes(o!) ?? old.reads(o!).boxes).map(now)
+            if (l.every((b) => b)) boxes = l as Box[]
+          } else {
+            const a = old.reads(o!), b = reads(k)
+            if (!a.odd && !b.odd && a.expr === b.expr && a.boxes.length === b.boxes.length && a.boxes.every((x, i) => alike(now(x), b.boxes[i]))) boxes = b.boxes
+          }
+        }
+        out.values.set(k, v!) // (one that comes to the same again stops there)
+      }
+      if (boxes) {
+        if (!still) readers.set(k, boxes as Box[])
+        const link = old.links.get(o!), spark = old.sparks.get(o!)
+        if (link !== undefined) out.links.set(k, link)
+        if (spark) out.sparks.set(k, spark)
+        if (old.arrays.has(o!)) out.arrays.add(k)
+      } else {
+        out.due.add(k)
+        out.from.set(k, { k, at: f.at, row: f.row, col: f.col })
+        const b = reads(k)
+        readers.set(k, [...b.boxes])
+        if (TIMED.test(b.expr)) timed.add(k)
+      }
+    }
+    if (still) for (const k of old.formulas.keys()) if (!used.has(k)) readers.drop(k)
+    for (const [j, i] of to.entries()) {
+      const a = old.sheets[j].source.said, b = i < 0 ? undefined : sheets[i].source.said
+      if (!a || !b) continue
+      const news = (key: string): void => { const k = `${i}${NODE_SEP}${key}`; out.from.set(k, { k, at: i, ...posOf(key)! }) }
+      const isF = (x: Said): boolean => typeof x.f === 'string' && x.f.trim() !== ''
+      const here = (key: string): string | null => { if (!steps[j].length) return key; const p = posOf(key)!, r = lines(j, 'row', p.row, p.row), c = lines(j, 'col', p.col, p.col); return r && c && cellKey(r[0], c[0]) }
+      const there = (key: string): string | null => { if (!steps[j].length) return key; const p = posOf(key)!, r = was(j, 'row', p.row), c = was(j, 'col', p.col); return r < 0 || c < 0 ? null : cellKey(r, c) }
+      let met = 0
+      for (const [key, x] of a) {
+        const k = here(key), y = k === null ? undefined : b.get(k)
+        if (y) met++
+        if (k !== null && (!y || isF(x) !== isF(y) || (!isF(x) && !Object.is(x.v, y.v)))) news(k)
+      }
+      if (met < b.size) for (const key of b.keys()) { const k = there(key); if (k === null || !a.has(k)) news(key) }
+    }
+    return out
   }
 
   /** Do two passes agree about where every spill landed? */
@@ -1705,11 +1846,14 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
     return true
   }
 
-  let pass = runPass(new Map())
+  const known = keep?.was ? runPass(new Map(), (reads) => carry(keep.was!, reads)) : null
+  if (known) keep!.carried = true
+  if (keep) delete keep.was // (or each would hold on to all that were before it)
+  let pass = known ?? runPass(new Map())!
   if (anySpill && pass.claims.size) {
     let settled = false
     for (let i = 0; i < SPILL_PASSES; i++) {
-      const next = runPass(pass.claims)
+      const next = runPass(pass.claims)!
       if (same(next.claims, pass.claims)) { pass = next; settled = true; break }
       pass = next
     }
@@ -1757,10 +1901,10 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
   for (const [id, c] of pass.claims) {
     bucket(id)?.spills.set(cellOf(id), { anchor: cellOf(c.anchor), rows: c.rows, cols: c.cols })
   }
-  const step = pass.update
+  const step = pass.update, before = pass.before
   if (keep && step) {
     let last = out
-    keep.kept = { update: (at, changes) => {
+    keep.kept = { before, update: (at, changes) => {
       const did = step(at, changes)
       if (!did) return null
       // whoever still holds the results of before keeps them as they were
@@ -1929,8 +2073,8 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'
   const reach = new Map<number, number>()
   let rows = 0
   let cols = 0
-  /** for `renew`: under which keys the cells were found */
-  let keys = 0
+  /** …and the same by the key it has in the document (`E6`), for `renew` */
+  const keyed = new Map<string, { v: unknown; f: unknown }>()
 
   // `Object.keys` and an index, not `Object.entries`: the same keys in the same
   // order, without a [key, value] pair allocated per cell — measured 2 to 3x
@@ -1944,8 +2088,9 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'
     // that the file does not say is there. validate.ts reports it.
     if (!p || !cell) continue
     if (merged.length && isHiddenByMerge(merged, p.row, p.col)) continue
-    keys++
-    cells.set(cellKey(p.row, p.col), { v: cell.v, f: cell.f })
+    const said = { v: cell.v, f: cell.f as unknown }
+    cells.set(cellKey(p.row, p.col), said)
+    keyed.set(key, said)
     if (p.row >= rows) rows = p.row + 1
     if (p.col >= cols) cols = p.col + 1
     const far = reach.get(p.col)
@@ -1955,38 +2100,35 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'
   }
 
   const renew = (now: Pick<CanvasSheet, 'cells'>): string[] | null => {
-    if (keys !== cells.size) return null // (one cell under two spellings: which of them counts is for a new source to say)
+    if (keyed.size !== cells.size) return null // (one cell under two spellings: which of them counts is for a new source to say)
     const all = now.cells ?? {}, out: string[] = [], shrunk = new Set<number>()
     let seen = 0
     for (const key of Object.keys(all)) {
-      const cell = all[key], same = cells.get(key)
-      if (same && cell && same.f === cell.f && Object.is(same.v, cell.v)) { seen++; continue } // (nearly all of them)
+      const cell = all[key], had = keyed.get(key)
+      if (!cell) continue
+      if (had) {
+        seen++
+        if (had.f === cell.f && Object.is(had.v, cell.v)) continue // (nearly all of them)
+      }
       const p = posOf(key)
-      if (!p || !cell) continue
-      if (merged.length && isHiddenByMerge(merged, p.row, p.col)) continue
-      const k = cellKey(p.row, p.col), was = cells.get(k)
-      seen++
-      if (was && was.f === cell.f && Object.is(was.v, cell.v)) continue
-      cells.set(k, { v: cell.v, f: cell.f })
+      if (!p || (merged.length && isHiddenByMerge(merged, p.row, p.col))) continue
+      const k = cellKey(p.row, p.col), said = { v: cell.v, f: cell.f as unknown }
+      if (!had) { if (cells.has(k)) return null; seen++ }
+      cells.set(k, said)
+      keyed.set(key, said)
       out.push(k)
       if (p.row >= rows) rows = p.row + 1
       if (p.col >= cols) cols = p.col + 1
       const far = reach.get(p.col)
       if (far === undefined || p.row > far) reach.set(p.col, p.row)
     }
-    keys = cells.size
-    if (seen > cells.size) return null
-    if (seen < cells.size) {
-      const there = new Set<string>()
-      for (const key of Object.keys(all)) { const p = all[key] ? posOf(key) : null; if (p) there.add(cellKey(p.row, p.col)) }
-      for (const k of [...cells.keys()]) {
-        if (there.has(k)) continue
-        const p = posOf(k)!
-        cells.delete(k)
-        out.push(k)
-        if (reach.get(p.col) === p.row) shrunk.add(p.col)
-      }
-      keys = cells.size
+    if (seen < keyed.size) for (const key of [...keyed.keys()]) {
+      if (all[key]) continue
+      const p = posOf(key)!, k = cellKey(p.row, p.col)
+      keyed.delete(key)
+      cells.delete(k)
+      out.push(k)
+      if (reach.get(p.col) === p.row) shrunk.add(p.col)
     }
     if (shrunk.size) {
       for (const c of shrunk) reach.delete(c)
@@ -2001,6 +2143,7 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'
     get rows() { return rows },
     get cols() { return cols },
     renew,
+    said: cells,
     // THE SPREADSHEET KIND, and the only one. See the SPILL block above.
     spill: true,
     ...(merged.length ? { merged: (r: number, c: number) => mergeAt(merged, r, c) !== null } : {}),

@@ -29,7 +29,7 @@
 // means rewriting the store.
 
 import { revertThread } from './commentparts.ts'
-import { cellsOnly, docChanged } from './edition.ts'
+import { cellsOnly, docChanged, linesMoved } from './edition.ts'
 import { applyCanvasShift, type CanvasShift } from './gridshift.ts'
 import { t } from './i18n.ts'
 import { applySheetProps } from './rowcol.ts'
@@ -1207,7 +1207,10 @@ export class Store {
 
   /** What live editing has to add to an edit (a cell somebody typed in a row that is back) is
    *  in the document before anybody draws or calculates it. */
-  private settled(list: Patch[]): void { try { this.runAfter() } finally { docChanged(this.doc, cellsOnly(list)) } }
+  private settled(list: Patch[]): void {
+    for (const p of list) if (p.op === 'shiftCanvas') linesMoved(this.doc, { sheet: p.sheet, axis: p.axis, at: p.at, count: p.count })
+    try { this.runAfter() } finally { docChanged(this.doc, cellsOnly(list)) }
+  }
   private runAfter(): void {
     for (const fn of this.appliedHooks) fn()
   }

@@ -24756,14 +24756,18 @@ dash follows the kernel's entry of the same day. Its files are created `on: fals
   results, and so are two errors that say something else. A circle, a cell where a result of several cells is or wants to be, a formula in a dataset: all of it.
 - **The cells are not believed, they are looked at.** Every edit compares what each cell says with what it said when it was last read, so a cell somebody
   changed without a word is found too. That is most of the time a small edit takes, and is meant to be.
-- **What a formula reads that is NOT a cell is a calculation from nothing when it changes:** the names; the sheets, their ids, names, kinds and order; merged cells;
+- **What a formula reads that is NOT a cell is no edit of cells when it changes,** and takes the way below, or all of it: the names; the sheets, their ids, names, kinds and order; merged cells;
   rows folded away or hidden (`rowOutline`, which SUBTOTAL and AGGREGATE read); where a table is placed; the columns, rows, data and own cells of a dataset; how the
-  person looking writes numbers (language and region); their time zone. `modified`, which NOW and TODAY read, works out the formulas that read
+  person looking writes numbers (language and region) and their time zone, which are always all of it. `modified`, which NOW and TODAY read, works out the formulas that read
   it. A dash workbook has no currency or date setting of its own; one would be a new field. The lists are `READ` and `NOT_READ` in `dash/src/edition.ts`, and
   `scripts/test-dash-calc.ts` fails when a field of a workbook or a spreadsheet is on neither.
 
-An edit has to SAY that it is of cells only (`cellsOnly`); whoever says nothing gets all of it. Rows and columns put in or taken out, by oneself or by a merge, say
-nothing. **Workbooks that take less than 12 ms are always worked out whole,** and opening one costs nothing more: who reads what is noted at the first edit.
+**After rows, columns, sheets, names or a dataset changed** (`carry` in `dash/src/cellformula.ts`) a result is taken over where the formula says the same as before but
+for its references, each of those is the same rows and columns, all of them and none between, and no cell in them says something else. Where the rows went is a hint
+(`linesMoved`): what is found there is compared, so a wrong or missing hint costs time and no result. Worked out again in any case: what reads a dataset or
+cells under a table, whole columns and rows once lines move, ROW, COLUMN, SUBTOTAL and AGGREGATE, and errors that say why.
+
+An edit has to SAY that it is of cells only (`cellsOnly`); whoever says nothing gets the way above. **Workbooks that take less than 12 ms are always worked out whole,** and opening one costs nothing more: who reads what is noted at the first edit.
 
 **In the rigs `bentoCalcCheck` holds every such result against all of it and throws,** in the people rig and in every browser rig that watches the screen
 (`scripts/lib/dash-exact.mjs`). For whoever uses dash there is "Recalculate everything" (Ctrl+Alt+F9), which says so when something was wrong. It is no edit: NOW stays

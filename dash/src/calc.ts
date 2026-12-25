@@ -11,12 +11,14 @@
 // gives (cellformula.ts `Kept`). Everything else a formula can read is listed below, and a change of any of it is a
 // calculation from nothing. DECISIONS 2026-12-25; scripts/test-dash-calc.ts holds the lists to the format.
 
-import { recalcWorkbook, sameCell, workbookSources, type CellRecalc, type Kept, type SheetSource } from './cellformula.ts'
-import { editionOf, onlyCells } from './edition.ts'
+import { renameSheetRefs } from './a1.ts'
+import { sheetNames, shiftReader } from './addresses.ts'
+import { recalcWorkbook, sameCell, workbookSources, type CellRecalc, type Kept, type Moved, type SheetSource, type Was } from './cellformula.ts'
+import { editionOf, sinceLast } from './edition.ts'
 import { viewerKey } from './format.ts'
 import { VOLATILE } from './formula.ts'
 import { linkedColumns } from './linkedcols.ts'
-import type { CanvasSheet, DashDoc, TableSheet } from './model.ts'
+import type { CanvasSheet, DashDoc, DefinedName, TableSheet } from './model.ts'
 
 export { cellsOnly, docChanged, editionOf, NOT_READ, READ } from './edition.ts'
 export type Calculated = Map<string, CellRecalc>
@@ -27,11 +29,12 @@ const frame = (doc: DashDoc): string => JSON.stringify([viewerKey(), doc.names, 
   return [s.id, s.name, s.kind, x.merges, x.rowOutline, x.placed, x.columns, x.rids]
 })])
 
-interface Held { edition: number; viewer: string; now: string | undefined; all: Calculated; kept?: Kept; sources: SheetSource[]; frame: string }
+interface Held { edition: number; viewer: string; now: string | undefined; all: Calculated; kept?: Kept; sources: SheetSource[]; frame: string; called: Called }
 const held = new WeakMap<object, Held>()
+const NOTHING: Called = { names: {}, sheets: [] }
 /** So long as all of it takes no longer than this, all of it is worked out: nothing is gained, and it needs no trust. */
 const WORTH_MS = 12
-export const tune = { worth: WORTH_MS, /** how often each was done, for the rigs */ some: 0, all: 0 }
+export const tune = { worth: WORTH_MS, /** how often each was done, for the rigs */ some: 0, carried: 0, all: 0 }
 
 /** Does a calculated column of a dataset read the time? Those are worked out with the rest only. */
 const timedColumns = (doc: DashDoc): boolean => doc.sheets.some((s) => s.kind === 'table' && (s as TableSheet).columns.some((c) => typeof c.formula === 'string' && [...VOLATILE].some((v) => c.formula!.toUpperCase().includes(v))))
@@ -39,12 +42,64 @@ const timedColumns = (doc: DashDoc): boolean => doc.sheets.some((s) => s.kind ==
 /** The whole workbook from nothing. What print, export and opening use. */
 export const calculateAll = (doc: DashDoc): Calculated => recalcWorkbook(workbookSources(doc, linkedColumns(doc)), doc.modified)
 
-function afresh(doc: DashDoc, edition: number): Calculated {
-  const t = performance.now(), sources = workbookSources(doc, linkedColumns(doc)), keep: { kept?: Kept } = {}
+/** What the names are, and the sheets. */
+interface Called { names: Record<string, DefinedName>; sheets: Array<{ id: string; name: string }> }
+const calledNow = (doc: DashDoc): Called => ({ names: structuredClone(doc.names ?? {}), sheets: doc.sheets.map(({ id, name }) => ({ id, name })) })
+/** more of them than this, and every formula is taken to say one */
+const MANY = 40
+/** From the calculation before to this one (cellformula.ts `Was`). */
+function since(kept: Kept, was: Called, doc: DashDoc, moves: readonly Moved[]): Was {
+  const low = (x: unknown): string => String(x).toLowerCase(), quoted = (x: string): string => x.split("'").join("''")
+  const first = (l: Called['sheets']): Map<string, string> => new Map(l.map((s): [string, string] => [low(s.name), s.id]).reverse())
+  const a = first(was.sheets), b = first(doc.sheets), words = new Set<string>(), gone = new Set<string>(), come = new Set<string>()
+  // a sheet that has a new name, which none had, and whose old one none has: its formulas are known. Any other: `words`
+  const renamed: Array<{ from: string; to: string }> = []
+  for (const s of doc.sheets) {
+    const o = was.sheets.find((x) => x.id === s.id)
+    if (!o || low(o.name) === low(s.name) || a.get(low(o.name)) !== s.id || b.has(low(o.name)) || a.has(low(s.name)) || b.get(low(s.name)) !== s.id) continue
+    renamed.push({ from: o.name, to: s.name }); gone.add(quoted(low(o.name))); come.add(quoted(low(s.name)))
+  }
+  for (const n of [...a.keys(), ...b.keys()]) { const q = quoted(n); if (a.get(n) !== b.get(n) && !gone.has(q) && !come.has(q)) words.add(q) }
+  const says = (src: string, l: ReadonlySet<string>): boolean => {
+    if (!l.size) return false
+    if (l.size > MANY) return true
+    const t = src.toLowerCase()
+    for (const w of l) if (t.includes(w)) return true
+    return false
+  }
+  const steps = moves.map((m) => shiftReader(m.sheet, m.axis, m.at, m.count, sheetNames(was.sheets)))
+  const moved = (src: string, sheet: string): string => {
+    const t = steps.reduce((x, m) => m.text(x, sheet), src)
+    return says(t, gone) ? renamed.reduce((x, r) => renameSheetRefs(x, r.from, r.to), t) : t
+  }
+  // (a formula that said a new name before it was one, or says one that is gone, reads something else)
+  const other = (before: string, after: string): boolean => says(before, words) || says(after, words) || says(before, come) || says(after, gone)
+  const names = doc.names ?? {}, rest = (d: DefinedName | undefined): string => JSON.stringify(d && { ...d, ref: '' }) ?? ''
+  let late = Object.keys({ ...was.names, ...names }).filter((n) => {
+    const o = was.names[n], d = names[n], x = String(o?.ref), y = String(d?.ref)
+    return !o || !d || rest(o) !== rest(d) || moved(x, '') !== y || other(x, y)
+  })
+  // (and a name may be made of names)
+  while (late.length) {
+    for (const n of late) words.add(low(n))
+    late = Object.entries(names).filter(([n, d]) => !words.has(low(n)) && says(String(d?.ref), words)).map(([n]) => n)
+  }
+  return { kept, moves, moved, other }
+}
+/** a defined name may stand for `ROW()`: no formula says so */
+const PLACE_IN_NAMES = /ROW|COLUMN|SUBTOTAL|AGGREGATE/i
+
+/** All of it; `was`: but for what is certain to be what it was. */
+function afresh(doc: DashDoc, edition: number, was?: Was): Calculated {
+  const t = performance.now(), sources = workbookSources(doc, linkedColumns(doc)), keep: { kept?: Kept; was?: Was; carried?: boolean } = { was }
   const all = recalcWorkbook(sources, doc.modified, keep), took = performance.now() - t
-  tune.all++
+  if (keep.carried) tune.carried++; else tune.all++
   // (what is kept is a lot of memory: not for a workbook that is quick as it is)
-  if (edition) { const kept = (took > tune.worth || checking()) && !timedColumns(doc) ? keep.kept : undefined; held.set(doc, { edition, viewer: viewerKey(), now: doc.modified, all, kept, sources: kept ? sources : [], frame: kept ? frame(doc) : '' }) }
+  if (edition) {
+    const kept = (keep.carried || took > tune.worth || checking()) && !timedColumns(doc) ? keep.kept : undefined
+    held.set(doc, { edition, viewer: viewerKey(), now: doc.modified, all, kept, sources: kept ? sources : [], frame: kept ? frame(doc) : '', called: kept ? calledNow(doc) : NOTHING })
+  }
+  if (keep.carried && checking()) agree(doc, all)
   return all
 }
 
@@ -72,7 +127,7 @@ export function calculated(doc: DashDoc): Calculated {
   const edition = editionOf(doc), h = held.get(doc)
   if (!edition) return calculateAll(doc)
   if (h && h.edition === edition && h.now === doc.modified && h.viewer === viewerKey()) return h.all
-  const cells = onlyCells(doc)
+  const { cells, moves } = sinceLast(doc)
   if (h?.kept && cells && h.frame === frame(doc)) {
     const kept = h.kept
     h.kept = undefined // (whatever happens in here, half of it is not used again)
@@ -83,14 +138,16 @@ export function calculated(doc: DashDoc): Calculated {
       if (checking()) agree(doc, all)
       return all
     }
+    return afresh(doc, edition)
   }
-  return afresh(doc, edition)
+  // (after another way to write numbers, or another time zone, every result may be another)
+  return afresh(doc, edition, h?.kept && h.viewer === viewerKey() && !PLACE_IN_NAMES.test(JSON.stringify(doc.names ?? '')) ? since(h.kept, h.called, doc, moves) : undefined)
 }
 
 /** "Recalculate everything": from nothing, and where the results of before were not the same, by sheet and cell. */
 export function recalculate(doc: DashDoc): string[] {
   const was = calculated(doc), all = afresh(doc, editionOf(doc)), out: string[] = []
-  onlyCells(doc)
+  sinceLast(doc)
   for (const [id, r] of all) out.push(...different(was.get(id), r).map((k) => `${id} ${k}`))
   return out
 }

@@ -20,6 +20,7 @@
 // already describe every mutation exactly, and they are minted BEFORE the
 // store applies them (crdt.ts `local()` explains why it has to be that way).
 
+import { linesMoved } from '../edition.ts'
 import type { Store, Patch } from '../store.ts'
 import type { CanvasSheet, DashDoc, Sheet } from '../model.ts'
 import { withUsedWords } from '../words.ts'
@@ -246,6 +247,7 @@ export class SyncSession {
     }
     this.state.adopt(doc)
     this.state.onLines = (s, own) => {
+      if (!own) linesMoved(this.store.doc, s) // (one's own the store has said)
       // their cursors are on the cells they were on; each says so itself in a moment
       const m = shiftReader(s.sheet, s.axis, s.at, s.count, { id: () => undefined, name: () => undefined }), k = s.axis === 'row' ? 'r' as const : 'c' as const
       for (const p of this.peersMap.values()) {

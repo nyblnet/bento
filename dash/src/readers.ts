@@ -38,6 +38,7 @@ export class Readers {
       r.readers.add(f)
     }
   }
+  boxes(f: string): readonly Box[] { return this.of.get(f) ?? [] }
   drop(f: string): void {
     for (const b of this.of.get(f) ?? []) {
       if (b[1] === b[3] && b[2] === b[4]) { const k = this.key(b[0], b[1], b[2]), s = this.cells.get(k); s?.delete(f); if (s && !s.size) this.cells.delete(k); continue }
