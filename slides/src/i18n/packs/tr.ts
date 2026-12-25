@@ -1535,7 +1535,8 @@ export const strings: Catalog = {
   "Border width": "Kenarlık genişliği",
   "Padding": "İç boşluk",
   "Typewriter (s)": "Daktilo (sn)",
-  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Tüm sunum genelinde. Daktilo animasyonları için karakter başına saniye (0,08–1).",
+  "Deck-wide. Seconds per character for typewriter animations ({min}–{max}).": "Tüm sunum genelinde. Daktilo animasyonları için karakter başına saniye ({min}–{max}).",
   "Text or code types in a character at a time, behind a cursor, when it appears": "Metin veya kod göründüğünde, bir imlecin ardından karakter karakter yazılır",
   "Unchanged text stays steady; new text types in while position and size morph.": "Değişmeyen metin sabit kalır; konum ve boyut dönüşürken yeni metin yazılır.",
+  "One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.": "Aynı anda tek metin efekti: “Daktilo” açılınca “Artan sayı sayacı” kapanır; tersi de geçerlidir.",
 }

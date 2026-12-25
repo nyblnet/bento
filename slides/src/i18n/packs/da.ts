@@ -1536,7 +1536,8 @@ export const strings: Catalog = {
   "Border width": "Kantbredde",
   "Padding": "Indvendig margen",
   "Typewriter (s)": "Skrivemaskine (s)",
-  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "For hele præsentationen. Sekunder pr. tegn for skrivemaskineanimationer (0,08–1).",
+  "Deck-wide. Seconds per character for typewriter animations ({min}–{max}).": "For hele præsentationen. Sekunder pr. tegn for skrivemaskineanimationer ({min}–{max}).",
   "Text or code types in a character at a time, behind a cursor, when it appears": "Tekst eller kode skrives ét tegn ad gangen bag en markør, når den vises",
   "Unchanged text stays steady; new text types in while position and size morph.": "Uændret tekst bliver stående; ny tekst skrives ind, mens placering og størrelse morpher.",
+  "One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.": "Kun én teksteffekt ad gangen: Når „Skrivemaskine“ slås til, slås „Tæl tal op“ fra, og omvendt.",
 }

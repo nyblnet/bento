@@ -1534,7 +1534,8 @@ export const strings: Catalog = {
   "Border width": "Lebar bingkai",
   "Padding": "Padding",
   "Typewriter (s)": "Mesin tik (d)",
-  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Untuk seluruh dek. Detik per karakter untuk animasi mesin tik (0,08–1).",
+  "Deck-wide. Seconds per character for typewriter animations ({min}–{max}).": "Untuk seluruh dek. Detik per karakter untuk animasi mesin tik ({min}–{max}).",
   "Text or code types in a character at a time, behind a cursor, when it appears": "Teks atau kode diketik satu karakter demi satu karakter, di belakang kursor, saat muncul",
   "Unchanged text stays steady; new text types in while position and size morph.": "Teks yang tidak berubah tetap stabil; teks baru diketik saat posisi dan ukuran morph.",
+  "One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.": "Satu efek teks dalam satu waktu: menyalakan “Mesin tik” mematikan “Hitung naik angka”, dan sebaliknya.",
 }

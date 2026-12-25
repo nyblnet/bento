@@ -1473,7 +1473,8 @@ export const zhHans: Catalog = {
   "Border width": "边框宽度",
   "Padding": "内边距",
   "Typewriter (s)": "打字机（秒）",
-  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "应用于整个演示文稿。打字机动画每个字符的秒数（0.08–1）。",
+  "Deck-wide. Seconds per character for typewriter animations ({min}–{max}).": "应用于整个演示文稿。打字机动画每个字符的秒数（{min}–{max}）。",
   "Text or code types in a character at a time, behind a cursor, when it appears": "出现时，文字或代码在光标后逐字键入",
   "Unchanged text stays steady; new text types in while position and size morph.": "未变的文字保持不动；在位置和大小变形时逐字键入新文字。",
+  "One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.": "一次只能用一种文字效果：打开“打字机”会关闭“数字递增”，反之亦然。",
 }

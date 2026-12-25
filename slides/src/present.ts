@@ -45,6 +45,7 @@ import { shortenPathEnds, tipInsetPx } from './tips'
 import {
   TYPE_WRITER_DURATION_DEFAULT,
   TYPE_WRITER_MAX_TOTAL,
+  countsUp,
   planUnitTypeWriter,
   resolveTypeWriterSeconds,
   segmentChars,
@@ -1868,7 +1869,7 @@ function runEnterFx(slide: Slide, section: HTMLElement, only?: Set<string>, reve
         },
       )
     }
-    if (fx.countUp) runCountUp(node)
+    if (countsUp(fx)) runCountUp(node)
     if (fx.typeWriter) {
       const twDelay = (revealing ? 0 : 0.12) + Math.min(step, 24) * 0.05
       if (el.type === 'text') runTextTypeWriter(node, twDelay, undefined, textCursorFallback(el))
@@ -1896,7 +1897,7 @@ function runEnterFx(slide: Slide, section: HTMLElement, only?: Set<string>, reve
 function runMorphArrivalCountUps(from: Slide | undefined, to: Slide, section: HTMLElement) {
   const carried = new Set((from?.elements ?? []).map((el) => el.morphId || el.id))
   for (const [el, node] of fxNodes(to, section)) {
-    if (!el.fx!.countUp || el.showOnHover) continue
+    if (!countsUp(el.fx) || el.showOnHover) continue
     if (!carried.has(el.morphId || el.id)) runCountUp(node)
   }
 }

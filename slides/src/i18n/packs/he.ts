@@ -1537,7 +1537,8 @@ export const strings: Catalog = {
   "Border width": "עובי מסגרת",
   "Padding": "ריפוד",
   "Typewriter (s)": "מכונת כתיבה (שנ׳)",
-  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "לכל המצגת. שניות לכל תו בהנפשות מכונת כתיבה (0.08–1).",
+  "Deck-wide. Seconds per character for typewriter animations ({min}–{max}).": "לכל המצגת. שניות לכל תו בהנפשות מכונת כתיבה ({min}–{max}).",
   "Text or code types in a character at a time, behind a cursor, when it appears": "הטקסט או הקוד מוקלד תו אחר תו, מאחורי סמן, כשהוא מופיע",
   "Unchanged text stays steady; new text types in while position and size morph.": "טקסט שלא השתנה נשאר קבוע; טקסט חדש מוקלד בזמן שהמיקום והגודל משתנים.",
+  "One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.": "אפקט טקסט אחד בכל פעם: הפעלת ”מכונת כתיבה“ מכבה את ”ספירה עולה של מספרים“, ולהפך.",
 }

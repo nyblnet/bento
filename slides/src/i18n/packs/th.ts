@@ -1538,7 +1538,8 @@ export const strings: Catalog = {
   "Border width": "ความหนาขอบ",
   "Padding": "ระยะขอบใน",
   "Typewriter (s)": "พิมพ์ดีด (วินาที)",
-  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "ทั้งชุดสไลด์ วินาทีต่อตัวอักษรสำหรับแอนิเมชันพิมพ์ดีด (0.08–1)",
+  "Deck-wide. Seconds per character for typewriter animations ({min}–{max}).": "ทั้งชุดสไลด์ วินาทีต่อตัวอักษรสำหรับแอนิเมชันพิมพ์ดีด ({min}–{max})",
   "Text or code types in a character at a time, behind a cursor, when it appears": "ข้อความหรือโค้ดค่อย ๆ พิมพ์ทีละตัวอักษรตามเคอร์เซอร์เมื่อปรากฏ",
   "Unchanged text stays steady; new text types in while position and size morph.": "ข้อความที่เหมือนเดิมจะคงอยู่ ส่วนข้อความใหม่จะค่อย ๆ พิมพ์ขณะตำแหน่งและขนาดมอร์ฟ",
+  "One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.": "ใช้เอฟเฟกต์ข้อความได้ครั้งละหนึ่งอย่าง: เปิด “พิมพ์ดีด” จะปิด “นับตัวเลขขึ้น” และในทางกลับกัน",
 }

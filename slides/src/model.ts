@@ -926,8 +926,8 @@ export interface BentoDoc {
      */
     morphSeconds?: number
     /**
-     * Typewriter pace, in seconds per character. Absent = 0.08; clamped to
-     * 0.08–1 on read, and a whole run never takes longer than 6 seconds.
+     * Typewriter pace, in seconds per character. Absent = 0.08; clamped on
+     * read (texttypewriter.ts TYPE_WRITER_DURATION_MIN to 1), and a whole run never takes longer than 6 seconds.
      */
     typeWriterSeconds?: number
   }

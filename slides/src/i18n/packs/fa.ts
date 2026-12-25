@@ -1540,7 +1540,8 @@ export const strings: Catalog = {
   "Border width": "عرض حاشیه",
   "Padding": "فاصلهٔ داخلی",
   "Typewriter (s)": "ماشین تحریر (ثانیه)",
-  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "در سطح کل ارائه. ثانیه به ازای هر نویسه برای پویانمایی ماشین تحریر (0.08–1).",
+  "Deck-wide. Seconds per character for typewriter animations ({min}–{max}).": "در سطح کل ارائه. ثانیه به ازای هر نویسه برای پویانمایی ماشین تحریر ({min}–{max}).",
   "Text or code types in a character at a time, behind a cursor, when it appears": "متن یا کد هنگام ظاهر شدن، نویسه به نویسه پشت یک مکان‌نما تایپ می‌شود",
   "Unchanged text stays steady; new text types in while position and size morph.": "متن بدون تغییر ثابت می‌ماند؛ متن جدید هنگام تبدیل جایگاه و اندازه تایپ می‌شود.",
+  "One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.": "هر بار فقط یک جلوهٔ متن: با روشن شدن «ماشین تحریر»، «شمارش صعودی اعداد» خاموش می‌شود و برعکس.",
 }

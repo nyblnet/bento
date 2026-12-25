@@ -313,7 +313,8 @@ All `fx` behaviour runs in **present mode only**.
 |---|---|---|
 | `enter?` | `'fade-up' \| 'fade' \| 'fade-down' \| 'slide-left' \| 'slide-right' \| 'slide-up' \| 'slide-down'` | Entrance animation. `fade-*` nudge ~16px; `slide-*` sweep ~120px from an edge. Only runs on non-morph arrivals. |
 | `order?` | `number` | Stagger step in the entrance sequence; **equal values enter together**. |
-| `countUp?` | `boolean` | Animate numeric parts of the text from 0 to their final value. |
+| `countUp?` | `boolean` | Animate numeric parts of the text from 0 to their final value. Not together with `typeWriter`. |
+| `typeWriter?` | `boolean` | Text and code: the content types in a character at a time. On a morph, a text that starts the same keeps that part and types the rest. Where both are set, `typeWriter` runs and `countUp` does not. A shell up to 1.3.2 types code only. |
 | `ambient?` | `'kenburns'` | Continuous ambient motion for full-bleed photos. |
 | `ken?` | `{ dir?, scale?, duration? }` | Ken-burns tuning. `dir: 'drift'` (default) is an endless slow yoyo zoom; `'out'`/`'in'` play once per slide entry (`'out'` starts zoomed by `scale` and settles). `duration` in seconds. |
 | `loop?` | dash-march or motion-path | Continuous loop (below). |

@@ -1534,7 +1534,8 @@ export const strings: Catalog = {
   "Border width": "Độ rộng viền",
   "Padding": "Lề trong",
   "Typewriter (s)": "Máy đánh chữ (giây)",
-  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Cho cả bài thuyết trình. Số giây mỗi ký tự cho hiệu ứng máy đánh chữ (0,08–1).",
+  "Deck-wide. Seconds per character for typewriter animations ({min}–{max}).": "Cho cả bài thuyết trình. Số giây mỗi ký tự cho hiệu ứng máy đánh chữ ({min}–{max}).",
   "Text or code types in a character at a time, behind a cursor, when it appears": "Chữ hoặc mã được gõ ra từng ký tự, sau con trỏ, khi xuất hiện",
   "Unchanged text stays steady; new text types in while position and size morph.": "Phần chữ không đổi giữ nguyên; phần chữ mới được gõ ra trong khi vị trí và kích thước biến hình.",
+  "One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.": "Mỗi lần chỉ một hiệu ứng chữ: bật “Máy đánh chữ” sẽ tắt “Đếm số tăng dần”, và ngược lại.",
 }

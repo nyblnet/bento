@@ -5,6 +5,7 @@ import { type BentoDoc, uid } from '../../model'
 import { t, locale } from '../../i18n'
 import { ICONS } from '../../icons'
 import { evalNumber, type RelOp } from './numexpr'
+import { TYPE_WRITER_DURATION_MAX, TYPE_WRITER_DURATION_MIN } from '../../texttypewriter'
 
 // Hover help for panel rows, keyed by the RAW English label (translated at
 // render). A missing entry means no tooltip — better silence than an echo.
@@ -17,6 +18,11 @@ import { evalNumber, type RelOp } from './numexpr'
  * outside [A-Za-z0-9._-], so no stored morphId can ever contain '#'.
  */
 export const UNPAIR = '#unpair'
+
+/** What a tip's {placeholders} stand for, by the same label. */
+export const ROW_TIP_VALUES: Record<string, () => Record<string, string>> = {
+  'Typewriter (s)': () => ({ min: numberText(TYPE_WRITER_DURATION_MIN), max: numberText(TYPE_WRITER_DURATION_MAX) }),
+}
 
 export const ROW_TIPS: Record<string, string> = {
   'Page size': 'Deck-wide slide size. Elements keep their positions — changing size reframes the canvas, never rescales your art.',
@@ -49,7 +55,7 @@ export const ROW_TIPS: Record<string, string> = {
   'Appears on click': '0 = shown with the slide. 1 = appears on the first click or → press, 2 = on the second, and so on. Elements with the same number appear together.',
   'Count up numbers': 'Numbers in this text count up from zero when the slide enters',
   'Typewriter': 'Text or code types in a character at a time, behind a cursor, when it appears',
-  'Typewriter (s)': 'Deck-wide. Seconds per character for typewriter animations (0.08–1).',
+  'Typewriter (s)': 'Deck-wide. Seconds per character for typewriter animations ({min}–{max}).',
   'Pan & zoom': 'Slow, continuous Ken Burns motion while the slide is on screen — made for full-bleed photos.',
   'Motion': 'Drift: an endless slow pan and zoom. Zoom out / Zoom in: one smooth zoom each time the slide appears.',
   'Zoom': 'How far the picture is zoomed inside its frame',
@@ -313,6 +319,9 @@ export function numeric(input: HTMLInputElement, unit?: string): HTMLInputElemen
 export function decimalMark(): '.' | ',' {
   try { return new Intl.NumberFormat(locale()).formatToParts(1.5).find((x) => x.type === 'decimal')?.value === ',' ? ',' : '.' } catch { return '.' }
 }
+
+/** A short number as this interface language writes it. */
+const numberText = (n: number) => String(n).replace('.', decimalMark())
 
 let whyIds = 0
 /** A typed value the field cannot read: the old value comes back, the field

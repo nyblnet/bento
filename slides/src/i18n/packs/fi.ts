@@ -1541,7 +1541,8 @@ export const strings: Catalog = {
   "Border width": "Reunuksen leveys",
   "Padding": "Sisämarginaali",
   "Typewriter (s)": "Kirjoituskone (s)",
-  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Koko esitykselle. Sekuntia merkkiä kohti kirjoituskoneanimaatioissa (0,08–1).",
+  "Deck-wide. Seconds per character for typewriter animations ({min}–{max}).": "Koko esitykselle. Sekuntia merkkiä kohti kirjoituskoneanimaatioissa ({min}–{max}).",
   "Text or code types in a character at a time, behind a cursor, when it appears": "Teksti tai koodi kirjoittuu näkyviin merkki kerrallaan kohdistimen perässä, kun se ilmestyy",
   "Unchanged text stays steady; new text types in while position and size morph.": "Muuttumaton teksti pysyy paikallaan; uusi teksti kirjoittuu sijainnin ja koon muuttuessa.",
+  "One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.": "Vain yksi tekstitehoste kerrallaan: kun ”Kirjoituskone” otetaan käyttöön, ”Laske luvut ylös” poistuu käytöstä, ja päinvastoin.",
 }

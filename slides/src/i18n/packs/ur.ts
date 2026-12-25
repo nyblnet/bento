@@ -1554,7 +1554,8 @@ export const strings: Catalog = {
   "Border width": "بارڈر کی چوڑائی",
   "Padding": "پیڈنگ",
   "Typewriter (s)": "ٹائپ رائٹر (سیکنڈ)",
-  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "پوری پریزنٹیشن کے لیے۔ ٹائپ رائٹر اینیمیشن کے لیے فی حرف سیکنڈ (0.08–1)۔",
+  "Deck-wide. Seconds per character for typewriter animations ({min}–{max}).": "پوری پریزنٹیشن کے لیے۔ ٹائپ رائٹر اینیمیشن کے لیے فی حرف سیکنڈ ({min}–{max})۔",
   "Text or code types in a character at a time, behind a cursor, when it appears": "ظاہر ہوتے وقت متن یا کوڈ کرسر کے پیچھے ایک ایک حرف ٹائپ ہوتا ہے",
   "Unchanged text stays steady; new text types in while position and size morph.": "غیر تبدیل شدہ متن برقرار رہتا ہے؛ جگہ اور سائز مورف ہوتے وقت نیا متن ٹائپ ہوتا ہے۔",
+  "One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.": "ایک وقت میں ایک ہی متن ایفیکٹ: “ٹائپ رائٹر” آن کرنے سے “نمبروں کی بڑھتی گنتی” بند ہو جاتی ہے، اور اس کے برعکس بھی۔",
 }

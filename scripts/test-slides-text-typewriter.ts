@@ -15,7 +15,7 @@
 //   3. `planUnitTypeWriter` handles DOM unit streams with structural block
 //      breaks (`\n`) and opaque math atoms (`\uFFFC...`) without counting
 //      structural breaks as typing beats;
-//   4. `resolveTypeWriterSeconds` and `typeWriterTiming` clamp into [0.08, 1] s
+//   4. `resolveTypeWriterSeconds` and `typeWriterTiming` clamp into [TYPE_WRITER_DURATION_MIN, 1] s
 //      and cap every run at TYPE_WRITER_MAX_TOTAL (6 s);
 //   5. `untrusted.ts` and `compact.ts` preserve `fx.typeWriter` on TextElement
 //      and `doc.present.typeWriterSeconds` cleanly;
@@ -23,13 +23,14 @@
 //      typewriter entry, morph, settle, and inspector controls through
 //      `texttypewriter.ts`.
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { register } from 'node:module'
 register('./lib/ts-resolve-hooks.mjs', import.meta.url)
 
 const {
   TYPE_WRITER_DURATION_DEFAULT,
   TYPE_WRITER_DURATION_MIN,
+  countsUp,
   TYPE_WRITER_DURATION_MAX,
   TYPE_WRITER_MAX_TOTAL,
   resolveTypeWriterSeconds,
@@ -133,11 +134,12 @@ console.log('\n4. unit-key planning with block breaks and math atoms\n')
 
 console.log('\n5. pacing clamp and 6 s duration cap\n')
 {
-  ok(TYPE_WRITER_DURATION_DEFAULT === 0.08 && TYPE_WRITER_DURATION_MIN === 0.08 && TYPE_WRITER_DURATION_MAX === 1 && TYPE_WRITER_MAX_TOTAL === 6,
-    'constants match the format spec (0.08–1 s/char, 6 s cap)')
+  const MIN = TYPE_WRITER_DURATION_MIN
+  ok(TYPE_WRITER_DURATION_DEFAULT === 0.08 && MIN > 0 && MIN <= TYPE_WRITER_DURATION_DEFAULT && TYPE_WRITER_DURATION_MAX === 1 && TYPE_WRITER_MAX_TOTAL === 6,
+    `the default pace is 0.08 s and within the bounds (${MIN}–1 s/char, 6 s cap)`)
   ok(resolveTypeWriterSeconds(undefined) === 0.08, 'undefined resolves to 0.08 s')
   ok(resolveTypeWriterSeconds(Number.NaN) === 0.08, 'NaN resolves to 0.08 s')
-  ok(resolveTypeWriterSeconds(0.01) === 0.08 && resolveTypeWriterSeconds(-2) === 0.08, 'values below 0.08 clamp to 0.08 s')
+  ok(resolveTypeWriterSeconds(MIN / 2) === MIN && resolveTypeWriterSeconds(-2) === MIN, `values below ${MIN} clamp to ${MIN} s`)
   ok(resolveTypeWriterSeconds(3.5) === 1, 'values above 1 clamp to 1 s')
   ok(resolveTypeWriterSeconds(0.25) === 0.25, 'in-range values pass through')
 
@@ -152,6 +154,26 @@ console.log('\n5. pacing clamp and 6 s duration cap\n')
 
   const zero = typeWriterTiming(0, 0.08)
   ok(zero.perChar === 0 && zero.totalDuration === 0, '0 chars produces 0 duration')
+}
+
+console.log('\n5b. the lowest pace is written once\n')
+{
+  const read = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+  const schema = JSON.parse(read('schema/slides.json'))
+  ok(JSON.stringify(schema).includes(`"typeWriterSeconds":{"type":"number","minimum":${TYPE_WRITER_DURATION_MIN},`), 'schema/slides.json carries the constant')
+  const dir = new URL('../slides/src/i18n/', import.meta.url)
+  const files = [...readdirSync(dir).filter((f) => f !== 'packed.ts'), ...readdirSync(new URL('packs/', dir)).map((f) => `packs/${f}`)].filter((f) => f.endsWith('.ts'))
+  const bad = files.filter((f) => {
+    const line = read(`slides/src/i18n/${f}`).split('\n').find((l) => l.includes('Seconds per character for typewriter animations'))
+    return !line || (line.match(/\{min\}/g) ?? []).length !== 2 || (line.match(/\{max\}/g) ?? []).length !== 2
+  })
+  ok(files.length > 20 && bad.length === 0, `the tooltip names the bounds by placeholder in all ${files.length} languages (${bad.join(', ') || 'none missing'})`)
+}
+
+console.log('\n5c. one text effect at a time\n')
+{
+  ok(countsUp({ countUp: true }) && !countsUp({ countUp: true, typeWriter: true }) && !countsUp({ typeWriter: true }) && !countsUp(undefined),
+    'count-up runs only without the typewriter')
 }
 
 console.log('\n6. untrusted gate and compact round-trip on TextElement\n')

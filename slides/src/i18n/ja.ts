@@ -1473,7 +1473,8 @@ export const ja: Catalog = {
   "Border width": "枠線の太さ",
   "Padding": "余白",
   "Typewriter (s)": "タイプライター（秒）",
-  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "デッキ全体の設定。タイプライターの1文字あたりの秒数（0.08〜1）。",
+  "Deck-wide. Seconds per character for typewriter animations ({min}–{max}).": "デッキ全体の設定。タイプライターの1文字あたりの秒数（{min}〜{max}）。",
   "Text or code types in a character at a time, behind a cursor, when it appears": "表示されると、テキストやコードがカーソルの後ろで1文字ずつ入力されます",
   "Unchanged text stays steady; new text types in while position and size morph.": "変わらない文字はそのまま残り、位置とサイズがモーフするあいだに新しい文字が入力されます。",
+  "One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.": "テキスト効果は一度に1つだけです。「タイプライター」をオンにすると「数字をカウントアップ」はオフになり、逆も同じです。",
 }

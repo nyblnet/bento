@@ -1544,7 +1544,8 @@ export const strings: Catalog = {
   "Border width": "سمك الإطار",
   "Padding": "الحشوة",
   "Typewriter (s)": "آلة كاتبة (ث)",
-  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "على مستوى العرض كله. الثواني لكل حرف في حركات الآلة الكاتبة (0.08–1).",
+  "Deck-wide. Seconds per character for typewriter animations ({min}–{max}).": "على مستوى العرض كله. الثواني لكل حرف في حركات الآلة الكاتبة ({min}–{max}).",
   "Text or code types in a character at a time, behind a cursor, when it appears": "يُكتب النص أو الشيفرة حرفًا حرفًا خلف مؤشر عند ظهوره",
   "Unchanged text stays steady; new text types in while position and size morph.": "يبقى النص غير المتغيّر ثابتًا؛ ويُكتب النص الجديد أثناء تحوّل الموضع والحجم.",
+  "One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.": "تأثير نصي واحد في كل مرة: تشغيل «آلة كاتبة» يوقف «عدّ الأرقام تصاعديًا»، والعكس صحيح.",
 }

@@ -7,15 +7,28 @@
 // morph-prefix rules present.ts runs.
 
 export const TYPE_WRITER_DURATION_DEFAULT = 0.08
+/** The fastest pace a deck may ask for. The one place it is written: the input
+ *  field, its tooltip in every language, the schema (schema/slides.json is
+ *  generated from it) and the show all read this constant. */
 export const TYPE_WRITER_DURATION_MIN = 0.08
 export const TYPE_WRITER_DURATION_MAX = 1
 /** No typewriter run lasts longer than this; a long passage types faster. */
 export const TYPE_WRITER_MAX_TOTAL = 6
 
-/** Clamp a deck's `present.typeWriterSeconds` into the supported [0.08, 1] s range. */
+/** Clamp a deck's `present.typeWriterSeconds` into the supported range. */
 export function resolveTypeWriterSeconds(raw?: number): number {
   const v = typeof raw === 'number' && Number.isFinite(raw) ? raw : TYPE_WRITER_DURATION_DEFAULT
   return Math.min(TYPE_WRITER_DURATION_MAX, Math.max(TYPE_WRITER_DURATION_MIN, v))
+}
+
+/**
+ * Does this element count its numbers up? Count-up and the typewriter each
+ * rewrite the same words while they run, so an element runs one of them. The
+ * inspector switches one off as the other goes on; in a file that holds both,
+ * the typewriter runs.
+ */
+export function countsUp(fx?: { countUp?: boolean; typeWriter?: boolean }): boolean {
+  return !!fx?.countUp && !fx.typeWriter
 }
 
 /**

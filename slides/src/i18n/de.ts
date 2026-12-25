@@ -1473,7 +1473,8 @@ export const de: Catalog = {
   "Border width": "Rahmenbreite",
   "Padding": "Innenabstand",
   "Typewriter (s)": "Schreibmaschine (Sek.)",
-  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Für die gesamte Präsentation. Sekunden pro Zeichen für Schreibmaschinen-Animationen (0,08–1).",
+  "Deck-wide. Seconds per character for typewriter animations ({min}–{max}).": "Für die gesamte Präsentation. Sekunden pro Zeichen für Schreibmaschinen-Animationen ({min}–{max}).",
   "Text or code types in a character at a time, behind a cursor, when it appears": "Text oder Code wird beim Erscheinen Zeichen für Zeichen hinter einem Cursor getippt",
   "Unchanged text stays steady; new text types in while position and size morph.": "Unveränderter Text bleibt stehen; neuer Text wird getippt, während Position und Größe morphen.",
+  "One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.": "Immer nur ein Texteffekt: „Schreibmaschine“ schaltet „Zahlen hochzählen“ aus und umgekehrt.",
 }

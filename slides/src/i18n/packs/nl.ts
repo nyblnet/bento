@@ -1532,7 +1532,8 @@ export const strings: Catalog = {
   "Border width": "Randbreedte",
   "Padding": "Binnenmarge",
   "Typewriter (s)": "Typemachine (s)",
-  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Voor de hele presentatie. Seconden per teken voor typemachine-animaties (0,08–1).",
+  "Deck-wide. Seconds per character for typewriter animations ({min}–{max}).": "Voor de hele presentatie. Seconden per teken voor typemachine-animaties ({min}–{max}).",
   "Text or code types in a character at a time, behind a cursor, when it appears": "Tekst of code verschijnt teken voor teken achter een cursor zodra het wordt weergegeven",
   "Unchanged text stays steady; new text types in while position and size morph.": "Ongewijzigde tekst blijft staan; nieuwe tekst wordt ingetypt terwijl positie en grootte morphen.",
+  "One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.": "Eén teksteffect tegelijk: ‘Typemachine’ inschakelen zet ‘Getallen optellen’ uit, en andersom.",
 }

@@ -1553,7 +1553,8 @@ export const strings: Catalog = {
   "Border width": "Lapad ng border",
   "Padding": "Padding",
   "Typewriter (s)": "Typewriter (s)",
-  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Para sa buong deck. Segundo bawat karakter para sa mga typewriter animation (0.08–1).",
+  "Deck-wide. Seconds per character for typewriter animations ({min}–{max}).": "Para sa buong deck. Segundo bawat karakter para sa mga typewriter animation ({min}–{max}).",
   "Text or code types in a character at a time, behind a cursor, when it appears": "Isa-isang tina-type ang teksto o code, karakter bawat karakter, kasunod ng cursor, kapag lumabas ito",
   "Unchanged text stays steady; new text types in while position and size morph.": "Mananatili ang hindi nagbagong teksto; tina-type ang bagong teksto habang nagmo-morph ang posisyon at laki.",
+  "One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.": "Isang text effect lang sa bawat pagkakataon: kapag binuksan ang “Typewriter”, mapapatay ang “Count up ng numero”, at gayundin ang kabaligtaran.",
 }

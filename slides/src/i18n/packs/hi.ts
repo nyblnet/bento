@@ -1544,7 +1544,8 @@ export const strings: Catalog = {
   "Border width": "बॉर्डर की चौड़ाई",
   "Padding": "पैडिंग",
   "Typewriter (s)": "टाइपराइटर (सेकंड)",
-  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "पूरे डेक के लिए। टाइपराइटर एनिमेशन के लिए प्रति अक्षर सेकंड (0.08–1)।",
+  "Deck-wide. Seconds per character for typewriter animations ({min}–{max}).": "पूरे डेक के लिए। टाइपराइटर एनिमेशन के लिए प्रति अक्षर सेकंड ({min}–{max})।",
   "Text or code types in a character at a time, behind a cursor, when it appears": "दिखने पर टेक्स्ट या कोड कर्सर के पीछे एक-एक अक्षर करके टाइप होता है",
   "Unchanged text stays steady; new text types in while position and size morph.": "न बदला हुआ टेक्स्ट स्थिर रहता है; जगह और आकार मॉर्फ होते समय नया टेक्स्ट टाइप होता है।",
+  "One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.": "एक समय में एक ही टेक्स्ट इफ़ेक्ट: “टाइपराइटर” चालू करने पर “नंबर काउंट अप” बंद हो जाता है, और इसका उल्टा भी।",
 }

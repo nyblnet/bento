@@ -5,7 +5,7 @@ import { PropsPanel } from '../panels'
 import { ICONS } from '../../icons'
 import { lsJson, lsSet } from '../../../../kernel/src/storage.ts'
 import { t } from '../../i18n'
-import { ROW_TIPS, scrub, bound, SCRUB, optLabel, SEG_ICONS, roving, numeric } from './controls'
+import { ROW_TIPS, ROW_TIP_VALUES, scrub, bound, SCRUB, optLabel, SEG_ICONS, roving, numeric } from './controls'
 
 /** Native <select> with distinct value/label pairs (for model-word values). */
 export function labeledSelect(pairs: Array<[string, string]>, value: string, onChange: (v: string) => void): HTMLSelectElement {
@@ -97,7 +97,7 @@ export function row(p: PropsPanel, label: string, input: HTMLElement): HTMLEleme
   // real help on hover (label + control): looked up by the RAW English label;
   // rows without an entry get no tooltip — never a useless label echo
   const tip = ROW_TIPS[label]
-  if (tip && !input.title) row.title = t(tip)
+  if (tip && !input.title) row.title = t(tip, ROW_TIP_VALUES[label]?.())
   if (input instanceof HTMLInputElement && input.classList.contains('ed-num')) scrub(span, input)
   row.append(span, input)
   p.host.appendChild(row)

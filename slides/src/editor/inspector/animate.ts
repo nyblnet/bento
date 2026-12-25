@@ -37,6 +37,7 @@ import {
   TYPE_WRITER_DURATION_DEFAULT,
   TYPE_WRITER_DURATION_MAX,
   TYPE_WRITER_DURATION_MIN,
+  countsUp,
   resolveTypeWriterSeconds,
 } from '../../texttypewriter'
 
@@ -664,11 +665,19 @@ export function buildPresentingProps(p: PropsPanel, el: SlideElement) {
     p.host.appendChild(hint)
   }
   // counting up only means something where there is a number to count
-  if (el.fx?.countUp || hasNumber(el)) row(p, 'Count up numbers', toggle(!!el.fx?.countUp,
-    (on) => setFx({ countUp: on ? true : undefined })))
+  // and only without the typewriter, which writes the same words (countsUp)
+  const mayCount = !!el.fx?.countUp || hasNumber(el)
+  if (mayCount) row(p, 'Count up numbers', toggle(countsUp(el.fx),
+    (on) => setFx(on ? { countUp: true, typeWriter: undefined } : { countUp: undefined })))
   if (el.type === 'code' || el.type === 'text') {
     row(p, 'Typewriter', toggle(!!el.fx?.typeWriter,
-      (on) => setFx({ typeWriter: on ? true : undefined })))
+      (on) => setFx(on ? { typeWriter: true, countUp: undefined } : { typeWriter: undefined })))
+    if (mayCount && (el.fx?.countUp || el.fx?.typeWriter)) {
+      const note = document.createElement('p')
+      note.className = 'ed-hint ed-status ed-one-text-effect'
+      note.textContent = t('One text effect at a time: turning on Typewriter turns off Count up numbers, and the other way round.')
+      p.host.appendChild(note)
+    }
     if (el.fx?.typeWriter) {
       row(p, 'Typewriter (s)', number(
         resolveTypeWriterSeconds(p.store.doc.present?.typeWriterSeconds),

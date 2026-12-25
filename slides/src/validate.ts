@@ -374,9 +374,13 @@ export function validateDoc(doc: BentoDoc, opts: ValidateOpts = {}): ValidateRes
         add({ ...at, code: 'entrance-on-motion-path', severity: 'warning', path: 'fx.enter',
           message: `An entrance tween and a motion-path loop fight over the same transform — the element can freeze off its path. Use one or the other.` })
       }
-      if (el.fx?.countUp && isMorphArrival && partners.has(mk)) {
+      if (el.fx?.countUp && !el.fx.typeWriter && isMorphArrival && partners.has(mk)) {
         add({ ...at, code: 'inert-countup', severity: 'info', path: 'fx.countUp',
           message: `This element morphs in from the previous slide already showing its number, so the count-up is skipped by design. Give it a morph key that is new to this slide if you want it to count.` })
+      }
+      if (el.fx?.countUp && el.fx.typeWriter) {
+        add({ ...at, code: 'inert-countup', severity: 'info', path: 'fx.countUp',
+          message: `Count up and typewriter rewrite the same text, so only the typewriter runs. Remove one of them.` })
       }
       if (el.fx?.loop?.type === 'dash-march') {
         const dashed = el.type === 'shape' && (el.strokeStyle === 'dashed' || el.strokeStyle === 'dotted')
