@@ -312,7 +312,7 @@ export function violationOf(rule: DataRule, v: unknown): string | null {
     const allowed = rule.list ?? []
     const key = listKey(String(v))
     if (allowed.some((a) => listKey(a) === key)) return null
-    return say(t('Must be one of: {list}').replace('{list}', allowed.join(', ')))
+    return say(t('Must be one of: {list}', { list: allowed.join(', ') }))
   }
 
   if (rule.kind === 'number') {
@@ -347,10 +347,10 @@ function rangeWhy(
   loText?: string, hiText?: string,
 ): string | null {
   if (lo !== null && n < lo) {
-    return say(t('Must be {min} or more.').replace('{min}', loText || show(lo)))
+    return say(t('Must be {min} or more.', { min: loText || show(lo) }))
   }
   if (hi !== null && n > hi) {
-    return say(t('Must be {max} or less.').replace('{max}', hiText || show(hi)))
+    return say(t('Must be {max} or less.', { max: hiText || show(hi) }))
   }
   return null
 }
@@ -366,7 +366,7 @@ export const hasDropdown = (rule: DataRule | null): boolean =>
 /** One line describing the rule, for the panel and for a cell's tooltip. */
 export function describeRule(rule: DataRule): string {
   if (rule.kind === 'list') {
-    return t('One of: {list}').replace('{list}', (rule.list ?? []).join(', '))
+    return t('One of: {list}', { list: (rule.list ?? []).join(', ') })
   }
   if (rule.kind === 'formula') return t('Custom formula (not checked by this build)')
   const lo = rule.min
