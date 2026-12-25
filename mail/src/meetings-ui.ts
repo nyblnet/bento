@@ -27,6 +27,7 @@ import { t } from './i18n.ts';
 import type { AppContext } from './ctx.ts';
 import { openDialog, icon } from './mail-ui.ts';
 import { inspectLink } from './sanitize.ts';
+import { webActions } from './offline.ts';
 import { fmtTime } from './cal-ui.ts';
 import {
   SERVICE_NAMES, dueReminders, findJoinLink, joinLinkOf, nextMeeting, reminders, upcoming,
@@ -96,15 +97,16 @@ export function confirmJoin(link: JoinLink, title: string): void {
     body.push(list);
   }
   const named = link.service !== 'link';
+  const web = webActions(rep.url, {
+    label: t('Join'), kind: rep.warn.length ? undefined : 'primary',
+    tip: t('Opens in a new tab. The site is not told where you came from.'),
+  }, () => confirmJoin(link, title));
+  body.push(...web.note);
   openDialog({
     title: named ? t('Join {service}?', { service: SERVICE_NAMES[link.service] }) : t('Open this meeting link?'),
     cls: `mv-linkdlg m-joindlg${rep.warn.length ? ' mv-linkdlg-warn' : ''}`,
     body,
-    actions: [{
-      label: t('Join'), kind: rep.warn.length ? undefined : 'primary',
-      tip: t('Opens in a new tab. The site is not told where you came from.'),
-      run: () => { window.open(rep.url, '_blank', 'noopener,noreferrer'); },
-    }],
+    actions: web.actions,
   });
 }
 

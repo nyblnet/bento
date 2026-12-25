@@ -30,7 +30,7 @@ import { ICONS } from './icons.ts'
 import type { Store } from './store.ts'
 import type { SyncSession } from './sync/session.ts'
 import { sharingOn, neverShared, onlineTransport, joinFromDoc, stopSharing, rotateKeys } from '../../kernel/src/sync/online.ts'
-import { offlineEnabled } from '../../kernel/src/net.ts'
+import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
 import { canWrite, fingerprint, isOwner, isReaderCopy, type ShareKind } from './share.ts'
 
 export interface Peerish {
@@ -169,6 +169,12 @@ export class CollabUi {
     const tr = onlineTransport()
     if (!tr || !sharingOn(this.host.store)) return 'off'
     return tr.status === 'open' ? 'live' : 'connecting'
+  }
+
+  /** Offline mode turned here or in another tab: join if shared, and say what holds now.
+   *  An open panel would go on saying Live. */
+  followOfflineSwitch(): void {
+    onOfflineSwitch((offline) => { this.closePanel?.(); if (offline) this.sync(); else this.tryJoin() })
   }
 
   /** Sharing was switched from another tab: an open panel would offer what no longer holds. */
