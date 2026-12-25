@@ -123,8 +123,12 @@ export class EmojiUi {
     box.append(search, tabs, grid, foot)
 
     const docId = this.host.docId()
+    // To the button it was opened from, before the picker goes. A message's own
+    // buttons are drawn only while it has the focus: so the message first.
+    const back = (): void => { anchor.closest<HTMLElement>('.tk-msg')?.focus({ preventScroll: true }); anchor.focus({ preventScroll: true }) }
     const pick = (emoji: string): void => {
       rememberEmoji(docId, emoji)
+      back()
       this.close()
       onPick(emoji)
     }
@@ -193,7 +197,7 @@ export class EmojiUi {
       else cells[Math.min(to, cells.length - 1)]?.focus()
     }
     box.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.close(); anchor.focus() }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); back(); this.close() }
     })
 
     document.body.appendChild(box)

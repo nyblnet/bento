@@ -90,7 +90,9 @@ export interface ViewActions {
     canInvite(): boolean
     reach(): string
     about(): void
+    preferences(): void
   }
+  shortcuts(): void
   newChannel(): void
   renameChannel(): void
   setTopic(): void
@@ -144,6 +146,9 @@ export function talkCommands(h: CommandHost): Command[] {
     { id: 'export-markdown', label: () => t('Export as Markdown…'), run: () => v.exportMarkdown() },
     { id: 'theme', label: () => (h.dark() ? t('Switch to the light theme') : t('Switch to the dark theme')), run: () => h.toggleTheme() },
     { id: 'name', label: () => t('Change your name…'), run: () => v.setName() },
+    { id: 'preferences', label: () => t('Preferences'), keys: ['Mod+,'], run: () => v.host.preferences() },
+    // answered by view.ts: `?` is a character in a field, and Shift+something on most keyboards
+    { id: 'shortcuts', label: () => t('Keyboard shortcuts'), keys: ['?'], elsewhere: true, run: () => v.shortcuts() },
     { id: 'about', label: () => t('About bento/talk'), run: () => v.host.about() },
   ]
 }

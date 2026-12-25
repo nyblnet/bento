@@ -23653,6 +23653,32 @@ imports with their reasons; any other one, or a listed one that is gone, fails.
   (`focusReturning`, mail-ui.ts). Focus on a row otherwise puts the cursor there,
   and a command run from the palette would act on it.
 
+## 2026-12-25 — bento/talk: the bar as slides has it, and the messages from the keyboard (#1138 and #1151 together)
+
+- **Where a command lives** follows slides (2026-10-30): the wordmark is the File menu (export, import, JSON, About), Save ▾ holds
+  the ways to save and the password, Share holds going live and the copies for others, and the corner is the app's (shortcuts,
+  help, Preferences: appearance, language, notifications). About keeps *Show messages in the file preview*: that is the file's own
+  setting, and Preferences are the reader's.
+- **Share is on every copy**, also one that cannot write: a reading copy can be saved from it.
+- **A menu row that opens something puts the focus on the menu's button first.** The kernel's dialog gives the focus back to what
+  had it, and the row is gone from the screen by then. For any app that opens a dialog from a menu.
+- **A shortcut that opens a dialog goes in `commands.ts`,** whose dispatcher does nothing while a dialog is up. The shortcut sheet
+  reads its keys from there.
+- **The list's one tab stop is kept by the message's id** (`rove`, `src/focuskeep.ts`), since a row is a new node after every change.
+
+Guarded by `scripts/test-talk-keyboard-browser.mjs` and `scripts/test-talk-browser.mjs`.
+
+## 2026-12-25 — bento/spaces: every menu row is one line (reverses what was left of D2)
+
+D2 (2026-09-25) kept a visible second line where a row has a consequence, and was taken back for Save and for Share the day
+after. This takes it back for the rest: the page's ⋯ menu, a view's menus, the design picker and the `/` menu (#1137).
+
+- **The sentence is the tooltip and the accessible description**, as in Save and Share. Under a finger there is no hover, so
+  on a phone it is there for a screen reader only: what "Archive" or a page width does is no longer said on screen.
+- **A value is not a sentence.** The design a page wears, a sort direction, a field's type stay drawn, at the row's end.
+- **A row's name is its name.** A value, a Markdown trigger and the sentence are its description, each heard once
+  (`scripts/test-spaces-a11y-browser.mjs` reads them from Chromium's accessibility tree).
+
 ## 2026-12-25 — kernel: what arrives before its place is not lost
 
 An edit can reach a copy before the box or paragraph it belongs to, when a snapshot brings that later. `mergeSnapshot` left both as they were.
