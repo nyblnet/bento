@@ -26,8 +26,9 @@ g.BroadcastChannel = class {
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   getItem: (k: string) => (storing ? ls.get(k) ?? null : null), setItem: (k: string, v: string) => { if (!storing) throw new Error('blocked'); ls.set(k, String(v)) }, removeItem: (k: string) => { ls.delete(k) },
 } })
-const sockets: string[] = []
-g.WebSocket = class { static OPEN = 1; readyState = 0; constructor(u: string) { sockets.push(u) } addEventListener() {} send() {} close() {} }
+const sockets: string[] = [], sockets_: any[] = []
+g.WebSocket = class { static OPEN = 1; readyState = 0; constructor(u: string) { sockets.push(u); sockets_.push(this) } addEventListener() {} send() {} close() {} }
+const lastSocket = (): any => sockets_.at(-1)
 
 const { register } = await import('node:module')
 register('./lib/ts-resolve-hooks.mjs', import.meta.url)
@@ -51,7 +52,7 @@ const open = (f: any): any => {
   const store = new Store(copy(f)), s = new SyncSession(store), t: any = { store, s, unsaved: 0, reset: 0 }
   Object.defineProperty(t, 'c', { get: () => store.doc.collab })
   store.on('unsaved', () => t.unsaved++) // (main.ts: the dot, and what closing asks by)
-  s.onShared = () => { free(); void startSharing(s, store) }; t.live = () => sockets.filter((u) => u.startsWith(t.c.room)).length; s.onReset = () => t.reset++
+  s.onShared = () => { free(); void startSharing(s, store) }; t.live = () => sockets.filter((u) => u.startsWith(t.c.room)).length; s.onReset = (own: boolean) => { t.reset++; t.own = own }
   tabs.push(t)
   return t
 }
@@ -118,13 +119,32 @@ console.log('\nA file from before, and access that was reset')
   const E = open(await file()), k = copy(E.c); await rotateKeys(E.s, E.store); ok(none(E.c, k) && neverShared(E.store) && !ls.has(`bento-share-${k.room.split('/').pop()}`), 'Reset access where nobody shared: other keys, still never shared'); await done()
 }
 
+{ // a reset that this window was not told of is found when it connects again; and whose room is noted
+  const A = open(await file({ on: true, shared: undefined })); free(); joinFromDoc(A.s, A.store); await settle(); const n = sockets.length, id = A.c.room.split('/').pop()
+  ls.set(`bento-share-${id}`, '{"reset":true}'); lastSocket().onclose?.({ code: 1006 }); await settle(1500)
+  ok(n > 0 && sockets.length === n && A.c.on === false && A.reset === 1 && A.unsaved > 0, 'a lost connection is not made again once access was reset, and the file has to learn it', [n, sockets.length, A.c.on, A.reset, A.unsaved]); await done()
+  const f = await file({ on: true, shared: undefined }), G = open({ ...f, collab: { ...f.collab, ownerPriv: undefined, role: 'writer', invite: { pub: 'p', priv: 'q', role: 'writer', sig: 's' } } }); await rotateKeys(G.s, G.store)
+  ok(!ls.has(`bento-share-${f.collab.room.split('/').pop()}`) && G.c.room !== f.collab.room, 'an invited copy that takes new keys notes nothing about its owner’s room'); await done()
+}
+
 for (storing of [true, false]) {
   // this browser's other windows and older files stay off
   const how = storing ? '' : ', without site data', f = await file({ on: true, shared: undefined }), A = open(f), B = open(f), C = open(f); stopSharing(C.s, C.store); await settle(); const old = saved(A), room = A.c.room
   await rotateKeys(A.s, A.store); await settle(); const n = sockets.length, now = keys(A.c)
-  ok(!B.c.on && !C.c.on && B.reset === 1 && C.reset === 1, `Reset access: a live window and a stopped one are told, once${how}`, [B.c.on, C.c.on, B.reset, C.reset])
+  ok(!B.c.on && !C.c.on && B.reset === 1 && C.reset === 1 && B.own === true, `Reset access: a live window and a stopped one are told, once${how}`, [B.c.on, C.c.on, B.reset, C.reset])
   await start(B); await start(C); const D = open(old); await settle(); free(); joinFromDoc(D.s, D.store); await start(D); await settle()
   ok(sockets.slice(n).every((u) => !u.startsWith(room)) && ![B, C, D].some((t) => t.c.on), `and they stay off, by Go live too, and so does an older file opened now${how}`, [sockets.slice(n), B.c.on, C.c.on, D.c.on])
+  B.s.staysOff(true)
+  ok(B.reset === 2 && D.reset > 0 && !D.unsaved, `each says so once more when somebody presses Go live in it, and opening an old file is no edit${how}`, [B.reset, D.reset, D.unsaved])
+  { // connects at once, before another window has answered
+    free(); const m = sockets.length, W = open(old); joinFromDoc(W.s, W.store); await settle(450)
+    ok(sockets.length === m && !W.c.on, `one that joins as it opens waits for the other windows’ word${how}`, sockets.slice(m)); free()
+  }
+  { // whoever the copy was made for, and nobody's connection that was made before
+    const guest = (role: string, more: any): any => ({ ...copy(old), collab: { ...copy(old.collab), ownerPriv: undefined, role, on: true, ...more } }), m = sockets.length
+    const G = open(guest('writer', { invite: { pub: 'p', priv: 'q', role: 'writer', sig: 's' } })), R = open(guest('reader', {})); await settle(); free(); joinFromDoc(G.s, G.store); free(); joinFromDoc(R.s, R.store); await settle()
+    await settle(400); ok(sockets.length === m && !G.c.on && !R.c.on && G.own === false && R.own === false && !R.unsaved, `an invited and a view-only copy stay off too, and are told to ask for a new one${how}`, [sockets.slice(m), G.c.on, R.c.on, G.own, R.own])
+  }
   await rotateKeys(D.s, D.store); await start(D); ok(D.c.on && D.c.room !== room && keys(A.c) === now, `Reset access there gives that one keys of its own, and it can be shared${how}`, D.c); await done()
 }
 storing = true

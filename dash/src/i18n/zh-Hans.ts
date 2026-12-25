@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "此副本使用的是重置访问权限之前的密钥，因此不会共享：请打开重置后保存的文件，或在此使用“{reset}”获取新密钥。",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "此副本是在重置访问权限之前创建的，因此不再共享。请索取新的副本。",
   "Recalculate everything": "全部重新计算",
   "Work out every formula of the workbook again (Ctrl+Alt+F9)": "重新计算工作簿中的每个公式 (Ctrl+Alt+F9)",
   "Everything was worked out again. All results are the same as before.": "已全部重新计算。所有结果都与之前相同。",
@@ -1458,8 +1460,6 @@ export const zhHans: Catalog = {
   "Shown next to your cursor and in the People list — stored only in this browser.": "显示在你的光标旁和成员列表中 — 仅保存在此浏览器。",
   "Start from scratch…": "从头开始…",
   "Stopped sharing": "已停止共享",
-  "Access was reset in another window. This one is no longer live: close it, or open the file again.": "已在另一个窗口中重置访问权限。此窗口不再实时同步：请关闭它，或重新打开文件。",
-  "Access to this workbook was reset, and this copy still has the old keys. Open the file saved after that, or use “Reset access…” here to give this one new keys.": "此工作簿的访问权限已重置，而此副本仍使用旧密钥。请打开重置后保存的文件，或在此处使用“重置访问权限…”为它生成新密钥。",
   "These windows are on this computer. Start a session to work with someone elsewhere.": "这些窗口都在本机。若要与其他地方的人协作，请开始一个会话。",
   "This copy goes offline; the others carry on": "此副本将离线；其他人继续协作",
   "This is a view-only copy — it follows the live session but can’t change this workbook.": "这是只读副本 — 跟随实时会话，但无法更改此工作簿。",

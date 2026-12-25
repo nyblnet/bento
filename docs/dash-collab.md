@@ -967,7 +967,7 @@ The first share gives the workbook other keys, for good (`dash/src/sync/keys.ts`
 windows, and one opened later from the file as it was, get them sealed under the keys they have, by the `share` message between windows or from the record in this browser.
 Until a file has its keys it is unsaved, and closing the window asks.
 
-After **Reset access** this browser's other windows and older files stay off (`resetHere`) and say why. Reset access there gives such a copy keys of its own. The other
+After **Reset access** this browser's other windows and older files stay off (`staysOff`, the kernel’s rule) and say why. Reset access there gives such a copy keys of its own. The other
 windows, live or stopped, are told, and so is one opened later (`reset` in the `share` message).
 
 What is typed in a window that is in no room shows in the live one beside it, which passes it on (`alone`).

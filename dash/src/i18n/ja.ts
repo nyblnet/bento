@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "このコピーの鍵はアクセスをリセットする前のものなので、共有されません。リセット後に保存したファイルを開くか、ここで「{reset}」を使って新しい鍵を作成してください。",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "このコピーはアクセスがリセットされる前に作成されたため、もう共有されていません。新しいコピーを依頼してください。",
   "Recalculate everything": "すべて再計算",
   "Work out every formula of the workbook again (Ctrl+Alt+F9)": "ブックのすべての数式を計算し直します (Ctrl+Alt+F9)",
   "Everything was worked out again. All results are the same as before.": "すべて計算し直しました。結果はすべて以前と同じです。",
@@ -1458,8 +1460,6 @@ export const ja: Catalog = {
   "Shown next to your cursor and in the People list — stored only in this browser.": "カーソルの横とメンバーリストに表示されます — このブラウザにのみ保存されます。",
   "Start from scratch…": "最初から始める…",
   "Stopped sharing": "共有を停止しました",
-  "Access was reset in another window. This one is no longer live: close it, or open the file again.": "別のウィンドウでアクセスがリセットされました。このウィンドウはもうライブではありません。閉じるか、ファイルを開き直してください。",
-  "Access to this workbook was reset, and this copy still has the old keys. Open the file saved after that, or use “Reset access…” here to give this one new keys.": "このブックへのアクセスはリセットされましたが、このコピーにはまだ古いキーが入っています。リセット後に保存したファイルを開くか、ここで「アクセスをリセット…」を使って新しいキーにしてください。",
   "These windows are on this computer. Start a session to work with someone elsewhere.": "これらのウィンドウはこのパソコン内のものです。別の場所にいる人と作業するにはセッションを開始してください。",
   "This copy goes offline; the others carry on": "このコピーはオフラインになります。ほかの人はそのまま続けられます",
   "This is a view-only copy — it follows the live session but can’t change this workbook.": "これは閲覧専用コピーです — ライブセッションに追従しますが、このブックは変更できません。",

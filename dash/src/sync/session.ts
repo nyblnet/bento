@@ -27,7 +27,7 @@ import { withUsedWords } from '../words.ts'
 import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, sheetOf, validOp, type Op, type SyncStateJSON } from './crdt.ts'
 import { collabOf, copyCanWrite, mintCollab, switchOff, type CollabBlock } from './online.ts'
 import { offlineEnabled } from '../../../kernel/src/net.ts'
-import { cameFrom, hearReset, keepKeys, keptKeys, neverSharedYet, noteFrom, openKeys, wasReset, withKeys, type NextKeys, type SealedKeys } from './keys.ts'
+import { cameFrom, hasOldKeys, hearReset, keepKeys, keptKeys, neverSharedYet, noteFrom, openKeys, ownCopy, wasReset, withKeys, type NextKeys, type SealedKeys } from './keys.ts'
 import { contentHash, readState, sameContent, sheetHash, type SavedSync } from './origin.ts'
 import { mintDiff } from './restore.ts'
 import { shiftReader } from '../addresses.ts'
@@ -78,6 +78,8 @@ export type Frame = (WantFrame | HelloFrame | OpsFrame | NeedFrame | PresFrame |
 
 export interface Transport {
   readonly kind: string
+  /** a connection was made at some time (the relay's) */
+  readonly begun?: boolean
   /** `must`: a snapshot peers cannot do without, however large. 'fits': the room keeps it only when it does not fit one frame */
   send(frame: Frame, must?: boolean | 'fits'): void
   close(): void
@@ -608,8 +610,9 @@ export class SyncSession {
 
   /** another window of this workbook turned sharing on */
   onShared?: () => void
-  /** another window of this workbook reset the access to the room that this one was in */
-  onReset?: () => void
+  /** Access to the room of this copy was reset in this browser, so it is off and stays off (`staysOff`). Told once, and
+   *  whenever somebody tries to share it. `own`: it can take new keys, as it was not made for somebody else. */
+  onReset?: (own: boolean) => void
 
   /** rooms that this workbook got at its first share, with what tells another window (the kernel's `nextKeys`) */
   private moved = new Map<string, SealedKeys>()
@@ -663,7 +666,18 @@ export class SyncSession {
     this.follow(f)
   }
 
-  private toldReset = ''
+  private toldReset: unknown
+  /** Was access reset since this copy got its keys? Then it is switched off, and its user told: once, or each time they
+   *  `asked` for sharing. What was typed stays, and its other windows. (The kernel's rule and name.) */
+  staysOff(asked = false): boolean {
+    const c = collabOf(this.store.doc)
+    if (!c || !hasOldKeys(c)) return false
+    this.declined = true
+    // (opening it is no edit, and who only reads has nothing to save)
+    switchOff(this, this.store, c.role !== 'reader' && this.transports.some((x) => x.begun))
+    if (asked || this.toldReset !== c) { this.toldReset = c; this.onReset?.(ownCopy(c)) }
+    return true
+  }
   private heardReset(f: ShareFrame, c: CollabBlock) {
     if (f.keys) { // nobody had shared it: other keys, and still not shared
       if (c.room !== f.room || !neverSharedYet(c) || !c.ownerPriv) return
@@ -675,10 +689,8 @@ export class SyncSession {
       return
     }
     hearReset(f.room)
-    if (c.room !== f.room || neverSharedYet(c)) return
-    switchOff(this, this.store)
-    this.declined = true
-    if (this.toldReset !== f.room) { this.toldReset = f.room; this.onReset?.() }
+    if (this.resets.size < 50) this.resets.add(f.room) // (this one tells the windows opened later, too)
+    this.staysOff()
   }
 
   /** go live as the other window did */
@@ -707,7 +719,7 @@ export class SyncSession {
       const c = collabOf(this.store.doc)
       if (f.pv !== SYNC_V || typeof f.room !== 'string' || !c?.room) return
       if (f.reset) { this.heardReset(f, c); return }
-      if (this.tie(f, c) || c.on !== false || this.declined) return
+      if (this.tie(f, c) || c.on !== false || this.declined || hasOldKeys(c)) return
       if (c.room !== f.room) { void this.moveTo(f); return }
       // (one that is opened with sharing stopped in its file stays off)
       if (f.late && c.shared !== false) return

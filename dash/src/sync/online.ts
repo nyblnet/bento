@@ -31,7 +31,7 @@ import { isActor } from './presence.ts'
 import { offlineEnabled } from '../../../kernel/src/update.ts'
 import { netWebSocket, onOfflineSwitch } from '../../../kernel/src/net.ts'
 import { lsGet, lsSet } from '../../../kernel/src/storage.ts'
-import { keptKeys, neverSharedYet, nextKeys, noteReset, seal, wasReset, type NextKeys } from './keys.ts'
+import { hasOldKeys, keptKeys, neverSharedYet, nextKeys, noteReset, ownCopy, seal, stores, wasReset, type NextKeys } from './keys.ts'
 import { carryThroughRotation, collabForReader, collabForInvite } from '../../../kernel/src/docfields.ts'
 
 export const DEFAULT_SYNC_HOST = 'wss://sync.bento.page'
@@ -221,6 +221,8 @@ export function syncHost(): string {
   }
 }
 
+/** How long a window that may store nothing waits for what the others say, before it connects. */
+const WINDOWS_ANSWER_MS = 300
 export type OnlineStatus = 'connecting' | 'open' | 'closed'
 
 /** The one stored frame that is on its way: a batch of edits, or one part of a job. */
@@ -344,7 +346,11 @@ export class OnlineTransport implements Transport {
     /** the relay has these edits */
     onDelivered?: (ops: Op[]) => 'now' | 'soon' | void
     onRefused?: (code: RefusalCode, ops: Op[] | null) => void
+    /** access to this room was reset in this browser: no connection was tried */
+    onOldKeys?: () => void
   }
+  /** was there ever a connection? */
+  begun = false
   private auth?: AuthSpec
   private keyB64: string
 
@@ -436,7 +442,10 @@ export class OnlineTransport implements Transport {
     } else {
       this.url = `${room}?tok=${tok}`
     }
-    this.connect()
+    // Was access reset? Where the browser stores nothing only the windows that know can say so, and they answer this one's
+    // hello (as the kernel's).
+    if (!stores()) await new Promise((r) => setTimeout(r, WINDOWS_ANSWER_MS))
+    if (!this.ws) this.connect() // (offline mode switched off meanwhile connects too)
   }
 
   private setStatus(s: OnlineStatus) {
@@ -458,6 +467,7 @@ export class OnlineTransport implements Transport {
   private connect() {
     if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
     if (this.closed) return
+    if (wasReset(this.url)) { this.closed = true; this.unSwitch(); this.setStatus('closed'); this.hooks.onOldKeys?.(); return }
     // (nothing is connecting, and nothing tries, until the switch is off again)
     if (offlineEnabled()) { this.setStatus('closed'); return }
     this.setStatus('connecting')
@@ -469,6 +479,7 @@ export class OnlineTransport implements Transport {
       return
     }
     this.ws = ws
+    this.begun = true
     ws.onopen = () => {
       this.backoff = 800
       this.inReplay = true
@@ -1023,6 +1034,7 @@ function transportFor(session: SyncSession, collab: CollabBlock, docId: string, 
     onReady: (seen, _q, whole) => session.onRelayReady(seen, whole),
     onDelivered: (ops) => session.delivered(ops),
     onRefused: (code, ops) => session.refused(code, ops),
+    onOldKeys: () => session.staysOff(),
   }, auth)
 }
 
@@ -1036,13 +1048,14 @@ export function connect(session: SyncSession, store: Store): OnlineTransport {
 export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport | null {
   if (offlineEnabled()) return null // the hard no-network switch wins over everything
   if (active) return active
-  if (!sharingOn(store) || resetHere(store)) return null
+  if (!sharingOn(store) || session.staysOff()) return null
   session.addTransport((docId, onFrame) => {
     // re-invoked whenever the session re-keys (doc replaced): consult the
     // CURRENT document — its collab config may differ or be off
     const collab = collabOf(store.doc)
-    if (!collab?.room || !collab.key || collab.on === false || store.doc.docId !== docId || wasReset(collab.room)) {
+    if (!collab?.room || !collab.key || collab.on === false || store.doc.docId !== docId || hasOldKeys(collab)) {
       active = null
+      if (hasOldKeys(collab)) queueMicrotask(() => session.staysOff())
       return new NullTransport()
     }
     active?.close()
@@ -1053,7 +1066,7 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
 }
 
 /** Was access to this copy's room reset from this browser? Then it stays off. Reset access gives this copy keys of its own. */
-export const resetHere = (store: Store): boolean => { const c = collabOf(store.doc); return !!c?.room && !neverSharedYet(c) && wasReset(c.room) }
+export const resetHere = (store: Store): boolean => hasOldKeys(collabOf(store.doc))
 
 /** Has nobody shared this workbook yet? (One that is off for another reason was, and copies may be out there.) */
 export const neverShared = (store: Store): boolean => neverSharedYet(collabOf(store.doc))
@@ -1080,7 +1093,7 @@ export async function startSharing(session: SyncSession, store: Store): Promise<
     // (loaded again meanwhile, never shared and with other keys: those are not its keys either)
     if (first || c === old || !neverShared(store) || !c.ownerPriv) break
   }
-  if (resetHere(store)) return null
+  if (session.staysOff()) return null // nothing is switched on, and no copy may be written
   if (first) session.takeKeys(next!)
   const collab = collabOf(store.doc)!
   const was = collab.on
@@ -1112,14 +1125,14 @@ export function stopSharing(session: SyncSession, store: Store) {
   switchOff(session, store)
 }
 
-/** Off and disconnected, without a person having said so here. */
-export function switchOff(session: SyncSession, store: Store) {
+/** Off and disconnected, without a person having said so here. `dirty`: the file has to learn it. */
+export function switchOff(session: SyncSession, store: Store, dirty = true) {
   if (active) {
     session.removeTransport(active)
     active = null
   }
   const c = collabOf(store.doc)
-  if (c && c.on !== false) { c.on = false; delete c.shared; store.markUnsaved() }
+  if (c && c.on !== false) { c.on = false; delete c.shared; if (dirty) store.markUnsaved() }
 }
 
 /** revocation: mint a fresh room + key. Every previously sent copy loses
@@ -1128,7 +1141,8 @@ export async function rotateKeys(session: SyncSession, store: Store) {
   // New keys are not a decision to share, or to stop: a workbook that was
   // shared stays so under its new room, and one that was not stays off.
   const shared = sharingOn(store), old = collabOf(store.doc)
-  if (old && !neverShared(store)) {
+  // (an invited copy that takes new keys says nothing about its owner's room)
+  if (old && !neverShared(store) && ownCopy(old)) {
     // this browser's other windows and older files stay off from here on (`resetHere`)
     noteReset(old.room)
     session.announceReset(old.room)

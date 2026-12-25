@@ -435,10 +435,22 @@ try {
       const D = await openIn(A.context(), g); await D.waitForTimeout(400); ok(!(await asks(D)), '  and closing it asks nothing')
       const before = file(await save(A))
       await share(A, 'reset'); await A.waitForTimeout(400)
-      ok((await collab(A)).room !== l[0].room && (await collab(C)).on === false && (await word(C)) === 'Share' && /Access was reset in another window/.test(await toast(C)), 'access reset in one window: the others switch off, and say so')
+      ok((await collab(A)).room !== l[0].room && (await collab(C)).on === false && (await word(C)) === 'Share' && /has the keys from before access was reset/.test(await toast(C)), 'access reset in one window: the others switch off, and say so')
       const O = await openIn(A.context(), before), on = async (p) => (await p.evaluate(() => window.__open.length)); await O.waitForTimeout(2200)
-      ok((await on(O)) === 0 && (await word(O)) === 'Share' && /this copy still has the old keys/.test(await toast(O)), 'a file saved before the reset, opened now: it stays off, and says why')
+      ok((await on(O)) === 0 && (await word(O)) === 'Share' && /has the keys from before access was reset.*“Reset access…” here/.test(await toast(O)), 'a file saved before the reset, opened now: it stays off, and says why')
       await share(O, 'golive'); await O.waitForTimeout(300); ok((await on(O)) === 0 && !/send someone the file/.test(await toast(O)), '  nor by Go live')
+      await A.context().close()
+    }
+    {
+      // …where the browser stores nothing: only the window that did it knows
+      const s = await open(SHELL); await share(s, 'golive'); await s.waitForTimeout(300); const f = file(await save(s)), room = (await collab(s)).room; await s.context().close()
+      const A = await open(f); await A.context().addInitScript(() => { Storage.prototype.setItem = () => { throw new Error('blocked') } })
+      await A.goto('about:blank'); await A.goto(f); await A.waitForFunction(() => window.bento?.doc); await A.waitForTimeout(700)
+      ok((await A.evaluate(() => window.__ws.length)) > 0, 'nothing can be stored: a shared workbook still connects')
+      await share(A, 'reset'); await A.waitForTimeout(400)
+      await A.evaluate(() => { const post = BroadcastChannel.prototype.postMessage; BroadcastChannel.prototype.postMessage = function (m) { setTimeout(() => post.call(this, m), 150) } }) // (a window that is busy)
+      const O = await openIn(A.context(), f); await O.waitForTimeout(1800)
+      ok(!(await O.evaluate((r) => window.__ws.some((u) => u.startsWith(r)), room)) && (await collab(O)).on === false && /has the keys from before access was reset/.test(await toast(O)), '  and an older file opened after a reset never connects', await O.evaluate(() => window.__ws))
       await A.context().close()
     }
     {

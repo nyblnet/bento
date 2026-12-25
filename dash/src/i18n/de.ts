@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Diese Kopie hat noch die Schlüssel von vor dem Zurücksetzen des Zugriffs und wird daher nicht geteilt: Öffnen Sie die danach gespeicherte Datei, oder holen Sie sich hier mit „{reset}“ neue Schlüssel.",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "Diese Kopie wurde vor dem Zurücksetzen des Zugriffs erstellt und wird daher nicht mehr geteilt. Bitten Sie um eine neue.",
   "Recalculate everything": "Alles neu berechnen",
   "Work out every formula of the workbook again (Ctrl+Alt+F9)": "Jede Formel der Arbeitsmappe neu berechnen (Strg+Alt+F9)",
   "Everything was worked out again. All results are the same as before.": "Alles wurde neu berechnet. Alle Ergebnisse sind dieselben wie vorher.",
@@ -1458,8 +1460,6 @@ export const de: Catalog = {
   "Shown next to your cursor and in the People list — stored only in this browser.": "Erscheint neben deinem Cursor und in der Personenliste — nur in diesem Browser gespeichert.",
   "Start from scratch…": "Von vorne beginnen…",
   "Stopped sharing": "Teilen beendet",
-  "Access was reset in another window. This one is no longer live: close it, or open the file again.": "Der Zugriff wurde in einem anderen Fenster zurückgesetzt. Dieses ist nicht mehr live: Schließ es oder öffne die Datei noch einmal.",
-  "Access to this workbook was reset, and this copy still has the old keys. Open the file saved after that, or use “Reset access…” here to give this one new keys.": "Der Zugriff auf diese Arbeitsmappe wurde zurückgesetzt, und diese Kopie hat noch die alten Schlüssel. Öffne die danach gespeicherte Datei oder gib dieser hier mit „Zugriff zurücksetzen…“ neue Schlüssel.",
   "These windows are on this computer. Start a session to work with someone elsewhere.": "Diese Fenster sind auf diesem Computer. Starte eine Sitzung, um mit jemand anderem zu arbeiten.",
   "This copy goes offline; the others carry on": "Diese Kopie geht offline; die anderen machen weiter",
   "This is a view-only copy — it follows the live session but can’t change this workbook.": "Dies ist eine Nur-Lese-Kopie – sie folgt der Live-Sitzung, kann diese Arbeitsmappe aber nicht ändern.",

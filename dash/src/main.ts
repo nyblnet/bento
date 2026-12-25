@@ -1956,6 +1956,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       await writeExport(out, kind === 'invite' ? 'invite' : 'viewonly', kind === 'invite'
         ? t('Editor copy saved — recipients join live with edit access')
         : t('Read-only copy saved — it follows the live session, view only'))
+      sync.staysOff(true) // (reset while the file dialog was up: the copy leads nowhere, and this says so in place of “saved”)
     },
   })
   app.querySelector('.dx-share-slot')!.replaceWith(share.wrap)

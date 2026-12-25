@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Cette copie a encore les clés d’avant la réinitialisation de l’accès, elle n’est donc pas partagée : ouvrez le fichier enregistré après, ou utilisez « {reset} » ici pour obtenir de nouvelles clés.",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "Cette copie a été créée avant la réinitialisation de l’accès, elle n’est donc plus partagée. Demandez-en une nouvelle.",
   "Recalculate everything": "Tout recalculer",
   "Work out every formula of the workbook again (Ctrl+Alt+F9)": "Recalculer toutes les formules du classeur (Ctrl+Alt+F9)",
   "Everything was worked out again. All results are the same as before.": "Tout a été recalculé. Tous les résultats sont les mêmes qu’avant.",
@@ -1458,8 +1460,6 @@ export const fr: Catalog = {
   "Shown next to your cursor and in the People list — stored only in this browser.": "Affiché près de votre curseur et dans la liste Personnes — stocké uniquement dans ce navigateur.",
   "Start from scratch…": "Repartir de zéro…",
   "Stopped sharing": "Partage arrêté",
-  "Access was reset in another window. This one is no longer live: close it, or open the file again.": "L’accès a été réinitialisé dans une autre fenêtre. Celle-ci n’est plus en direct : fermez-la ou rouvrez le fichier.",
-  "Access to this workbook was reset, and this copy still has the old keys. Open the file saved after that, or use “Reset access…” here to give this one new keys.": "L’accès à ce classeur a été réinitialisé et cette copie a encore les anciennes clés. Ouvrez le fichier enregistré ensuite, ou utilisez « Réinitialiser l’accès… » ici pour lui donner de nouvelles clés.",
   "These windows are on this computer. Start a session to work with someone elsewhere.": "Ces fenêtres sont sur cet ordinateur. Démarrez une session pour travailler avec quelqu’un ailleurs.",
   "This copy goes offline; the others carry on": "Cette copie passe hors ligne ; les autres continuent",
   "This is a view-only copy — it follows the live session but can’t change this workbook.": "Ceci est une copie en lecture seule — elle suit la session en direct mais ne peut pas modifier ce classeur.",

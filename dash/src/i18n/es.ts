@@ -7,6 +7,8 @@
 import type { Catalog } from '../i18n.ts'
 
 export const es: Catalog = {
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Esta copia tiene las claves de antes de restablecer el acceso, así que no se comparte: abre el archivo que guardaste después o usa «{reset}» aquí para obtener claves nuevas.",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "Esta copia se creó antes de restablecer el acceso, así que ya no se comparte. Pide una nueva.",
   "Recalculate everything": "Recalcular todo",
   "Work out every formula of the workbook again (Ctrl+Alt+F9)": "Volver a calcular todas las fórmulas del libro (Ctrl+Alt+F9)",
   "Everything was worked out again. All results are the same as before.": "Todo se ha vuelto a calcular. Todos los resultados son los mismos que antes.",
@@ -1458,8 +1460,6 @@ export const es: Catalog = {
   "Shown next to your cursor and in the People list — stored only in this browser.": "Aparece junto a tu cursor y en la lista de Personas — se guarda solo en este navegador.",
   "Start from scratch…": "Empezar de cero…",
   "Stopped sharing": "Has dejado de compartir",
-  "Access was reset in another window. This one is no longer live: close it, or open the file again.": "El acceso se restableció en otra ventana. Esta ya no está en vivo: ciérrala o vuelve a abrir el archivo.",
-  "Access to this workbook was reset, and this copy still has the old keys. Open the file saved after that, or use “Reset access…” here to give this one new keys.": "El acceso a este libro se restableció y esta copia aún tiene las claves antiguas. Abre el archivo guardado después o usa «Restablecer acceso…» aquí para darle claves nuevas.",
   "These windows are on this computer. Start a session to work with someone elsewhere.": "Estas ventanas están en este ordenador. Inicia una sesión para trabajar con alguien en otro sitio.",
   "This copy goes offline; the others carry on": "Esta copia se desconecta; las demás siguen",
   "This is a view-only copy — it follows the live session but can’t change this workbook.": "Esta es una copia de solo lectura: sigue la sesión en vivo, pero no puede cambiar este libro.",

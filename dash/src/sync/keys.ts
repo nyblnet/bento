@@ -12,7 +12,7 @@
 // A PORT of the same functions in kernel/src/sync/online.ts, like the rest of dash's transport (online.ts says why).
 // The record is ONE format, under one name: scripts/test-dash-first-share.ts opens each side's with the other.
 
-import { lsGet, lsSet } from '../../../kernel/src/storage.ts'
+import { lsDel, lsGet, lsSet } from '../../../kernel/src/storage.ts'
 import { carryThroughRotation } from '../../../kernel/src/docfields.ts'
 import { b64u, mintCollab, type CollabBlock, type CollabCreds } from './online.ts'
 
@@ -32,9 +32,16 @@ const sealKey = (old: CollabBlock): Promise<CryptoKey> => crypto.subtle.importKe
 /** Access to this room was reset from this browser: nothing leads there any more, and no window joins it. (`heard`: also
  *  where the browser stores nothing.) */
 const heard = new Set<string>()
-export const wasReset = (room: string): boolean => heard.has(room) || kept(room)?.reset === true
-export const hearReset = (room: string): void => { heard.add(room) }
-export const noteReset = (room: string): void => { heard.add(room); lsSet(keptAs(room), '{"reset":true}') }
+export const wasReset = (room: string): boolean => heard.has(keptAs(room)) || kept(room)?.reset === true
+export const hearReset = (room: string): void => { if (roomIdOf(room)) heard.add(keptAs(room)) }
+export const noteReset = (room: string): void => { hearReset(room); lsSet(keptAs(room), '{"reset":true}') }
+/** Does this copy speak for the workbook itself: its owner's, or one from before there were owners? (Not an invited or a
+ *  view-only one.) Only such a one notes a reset, and can take keys of its own. */
+export const ownCopy = (c: CollabBlock): boolean => c.role !== 'reader' && (c.role as string) !== 'audience' && (!!c.ownerPriv || !c.invite)
+/** Has this copy the keys from before access was reset in this browser? It stays off, whoever it was made for. */
+export const hasOldKeys = (c: CollabBlock | undefined): boolean => !!c?.room && !neverSharedYet(c) && wasReset(c.room)
+/** Can this browser keep a record at all? */
+export const stores = (): boolean => { const k = 'bento-share-?', can = lsSet(k, '?'.repeat(80)); lsDel(k); return can }
 /** Which room this one took the place of, for a copy from before that is loaded over this window. An address, no key. */
 export const cameFrom = (room: string): string | null => lsGet(`bento-share-was-${roomIdOf(room) ?? ''}`)
 export const noteFrom = (room: string, was: string): void => { lsSet(`bento-share-was-${roomIdOf(room) ?? ''}`, was) }

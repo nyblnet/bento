@@ -20,10 +20,12 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Esta cópia tem as chaves de antes da redefinição do acesso, por isso não é compartilhada: abra o arquivo salvo depois disso ou use “{reset}” aqui para obter novas chaves.",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "Esta cópia foi criada antes da redefinição do acesso, por isso não é mais compartilhada. Peça uma nova.",
   "Recalculate everything": "Recalcular tudo",
-  "Work out every formula of the workbook again (Ctrl+Alt+F9)": "Voltar a calcular todas as fórmulas do livro (Ctrl+Alt+F9)",
+  "Work out every formula of the workbook again (Ctrl+Alt+F9)": "Recalcular todas as fórmulas da pasta de trabalho (Ctrl+Alt+F9)",
   "Everything was worked out again. All results are the same as before.": "Tudo foi recalculado. Todos os resultados são os mesmos de antes.",
-  "Some results on the screen were wrong and are right now ({n} cells). This is a mistake in dash: please report it.": "Alguns resultados no ecrã estavam errados e agora estão certos ({n} células). É um erro do dash: comunique-o, por favor.",
+  "Some results on the screen were wrong and are right now ({n} cells). This is a mistake in dash: please report it.": "Alguns resultados na tela estavam errados e agora estão certos ({n} células). É um erro do dash: informe-o, por favor.",
   "Somebody else deleted the sheet you were typing in. You had typed: {what}": "Outra pessoa excluiu a planilha em que você estava escrevendo. Você tinha escrito: {what}",
   "Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.": "Outra pessoa excluiu uma planilha em que você tinha acabado de escrever: {what}. Se ela desfizer, a planilha volta.",
   "Somebody else changed the type of the column you had just typed in. Not in it: {what}.": "Outra pessoa mudou o tipo da coluna em que você tinha acabado de escrever. Não está incluído: {what}.",
@@ -1471,8 +1473,6 @@ export const pt: Catalog = {
   "Shown next to your cursor and in the People list — stored only in this browser.": "Exibido ao lado do seu cursor e na lista de Pessoas — guardado apenas neste navegador.",
   "Start from scratch…": "Começar do zero…",
   "Stopped sharing": "Compartilhamento encerrado",
-  "Access was reset in another window. This one is no longer live: close it, or open the file again.": "O acesso foi redefinido em outra janela. Esta não está mais ao vivo: feche-a ou abra o arquivo de novo.",
-  "Access to this workbook was reset, and this copy still has the old keys. Open the file saved after that, or use “Reset access…” here to give this one new keys.": "O acesso a esta pasta de trabalho foi redefinido, e esta cópia ainda tem as chaves antigas. Abra o arquivo salvo depois disso ou use “Redefinir acesso…” aqui para dar chaves novas a esta.",
   "These windows are on this computer. Start a session to work with someone elsewhere.": "Estas janelas estão neste computador. Inicie uma sessão para trabalhar com alguém em outro lugar.",
   "This copy goes offline; the others carry on": "Esta cópia fica offline; as outras continuam",
   "This is a view-only copy — it follows the live session but can’t change this workbook.": "Esta é uma cópia somente leitura — acompanha a sessão ao vivo, mas não pode alterar esta pasta de trabalho.",
