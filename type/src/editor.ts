@@ -73,6 +73,7 @@ export class Editor {
     host.addEventListener('paste', this.#paste);
     host.addEventListener('copy', this.#copy);
     host.addEventListener('cut', this.#cut);
+    host.addEventListener('dragstart', this.#dragstart);
     document.addEventListener('selectionchange', this.#selectionChange);
     host.addEventListener('compositionstart', this.#compose);
     host.addEventListener('compositionend', this.#compose);
@@ -895,6 +896,15 @@ export class Editor {
     this.#write(e.clipboardData, ends.a, ends.b);
   };
 
+  /** What is dragged carries what a copy would: the browser's own HTML loses edge spaces. */
+  #dragstart = (e: DragEvent): void => {
+    const ends = this.#selectionEnds();
+    if (fieldTarget(e) || !ends || ends.collapsed || !e.dataTransfer) return;
+    // a picture or a link dragged by itself is not the selection
+    if (e.target instanceof Element && e.target.closest('img, a') && !getSelection()?.containsNode(e.target, true)) return;
+    this.#write(e.dataTransfer, ends.a, ends.b);
+  };
+
   #cut = (e: ClipboardEvent): void => {
     this.#catchUp();
     const ends = this.#selectionEnds();
@@ -936,7 +946,7 @@ export class Editor {
     const out: Frag[] = [];
     for (let n = i; n <= j; n++) {
       const blk = body[n];
-      if (!TEXT_KINDS.has(blk.kind)) { if (blk.kind === 'image') out.push(accepted(blk)); continue; }
+      if (!TEXT_KINDS.has(blk.kind)) { if (CARRIED.has(blk.kind)) out.push(accepted(blk)); continue; }
       const from = n === i ? Math.min(a.at, blk.text.length) : 0;
       const to = n === j ? Math.min(b.at, blk.text.length) : blk.text.length;
       const f = accepted(spliceKeep(blk, from, Math.max(from, to)));
@@ -1454,6 +1464,7 @@ export class Editor {
     this.host.removeEventListener('paste', this.#paste);
     this.host.removeEventListener('copy', this.#copy);
     this.host.removeEventListener('cut', this.#cut);
+    this.host.removeEventListener('dragstart', this.#dragstart);
     document.removeEventListener('selectionchange', this.#selectionChange);
     this.host.removeEventListener('compositionstart', this.#compose);
     this.host.removeEventListener('compositionend', this.#compose);
@@ -1531,6 +1542,9 @@ function splitIn(d: TypeDoc, i: number, at: number): string | null {
 const fieldTarget = (e: Event): boolean =>
   !!(e.target as Element | null)?.closest?.('input, textarea, select');
 
+/** Blocks without a caret that a copy takes along. */
+const CARRIED: ReadonlySet<Block['kind']> = new Set<Block['kind']>(['image', 'math', 'toc']);
+
 /** A fragment that can share a block with the text around the caret. */
 const joinable = (f: Frag): boolean => f.kind !== 'cell' && f.kind !== 'image' && TEXT_KINDS.has(f.kind);
 
@@ -1559,9 +1573,10 @@ function insertIn(d: TypeDoc, k: number, at: number, frags: Frag[],
     let text = '';
     const marks: Mark[] = [];
     for (const f of fs) {
-      if (f.kind === 'image') continue;
+      if (f.kind === 'image' || f.kind === 'toc') continue;
       if (text && f.text) text += ' ';
       for (const m of f.marks ?? []) marks.push({ ...m, from: m.from + text.length, to: m.to + text.length });
+      if (f.kind === 'math') marks.push({ t: 'math', from: text.length, to: text.length + f.text.length });
       text += f.text;
     }
     if (!text) return { id: host.id, at };
@@ -1569,7 +1584,7 @@ function insertIn(d: TypeDoc, k: number, at: number, frags: Frag[],
     // a heading, quote or list item pasted into an EMPTY paragraph becomes one
     const f = fs[0];
     if (!o.plain && !intoInline && host.kind === 'para' && host.text === '' && f.kind !== 'para') {
-      next = { ...next, kind: f.kind };
+      next = { ...next, kind: f.kind, ...(f.caption ? { caption: f.caption } : {}) };
       if (f.level) next.level = f.level;
     }
     o.put(k, next, at + text.length);
@@ -1591,7 +1606,7 @@ function insertIn(d: TypeDoc, k: number, at: number, frags: Frag[],
     const first = blocks.shift()!;
     let joined = joinBlocks(head, first);
     if (head.text === '' && head.kind === 'para' && first.kind !== 'para') {
-      joined = { ...joined, kind: first.kind };
+      joined = { ...joined, kind: first.kind, ...(first.caption ? { caption: first.caption } : {}) };
       if (first.level) joined.level = first.level; else delete joined.level;
     }
     commentsOnEdit(d, head.id, head.text, joined.text);

@@ -32,7 +32,10 @@ import { SyncState } from '../type/src/sync/crdt.ts';
 let checks = 0, failures = 0;
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
 const H = (s: string) => console.log(`\n=== ${s} ===`);
-const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+// The one line print.ts gained since the recording (spaces are kept, 2026-12-25) is taken out
+// first, so the hash still says that nothing ELSE changed; a second copy of it would show.
+const SPACES = '[data-id] { white-space: pre-wrap; }   /* spaces are kept, as on screen (styles.css) */\n';
+const sha = (s: string) => createHash('sha256').update(s.replace(SPACES, '')).digest('hex');
 
 function fixture(): { doc: TypeDoc; metrics: Metrics } {
   const doc = emptyDoc();

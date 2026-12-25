@@ -466,6 +466,8 @@ jobs:
         # suggesting, find, a paragraph deleted under the cursor, the place on the
         # screen, and the cost of a letter in 100 pages.
         run: node scripts/test-type-remote-edit-more-browser.mjs
+      - name: Paste, cut, autoformat and style keys while somebody else types; what a copy out of a table is
+        run: node scripts/test-type-paste-remote-browser.mjs
   type-never-shared-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15

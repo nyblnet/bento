@@ -23613,3 +23613,26 @@ typing run is sent when it pauses, and that undo refuses a whole step over one v
   a mix. Footnotes are taken note by note, so a reference that comes back has its note.
 
 Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-edit-browser.mjs`.
+
+## 2026-12-25 — bento/type: the clipboard goes through the document, and the keys other word processors have
+
+#1150 and #1148, brought onto main after #1388 and #1413.
+
+- **Paste, drop, copy and cut are edits of the document** (`paste.ts`), one undo step each. The clipboard is read by an
+  allowlist from an inert parse; type's own fragment goes through `parseDoc` like any untrusted document. They follow the
+  rules for a shared document (2026-12-24): the page catches up first, places are the document's, and in a tracked
+  document the pasted words are marked where they went in.
+- **What a copy out of a table is:** one cell is its words; part of a row is a table of those cells; more than one row is
+  whole rows, the cells outside the selection empty, so that every column stays under its heading.
+- **A copy leaves out** footnotes, citations, cross-references and fields (each points into its document), embedded Bento
+  documents, and blocks from a newer version. Captions, formulas and a contents list go along.
+- **`# `, `- `, `1. `, `> ` restyle a plain paragraph,** as a step of their own; not in a tracked document, which cannot record
+  a change of style.
+- **A shortcut goes by the physical key only when the character says nothing** (⌘⌥1 types "¡"). Where the key typed a letter or a
+  digit, that is the key: on Dvorak or AZERTY the marked one is another.
+- **Spaces are kept** (`white-space: pre-wrap`), on screen and in print. No line moves. The recorded print hashes are taken
+  with that one line of CSS left out, so they still say that nothing else changed.
+- **OPEN, the owner's: Shift+Enter.** With spaces kept, a browser writes a line feed into the text. The format does not
+  define one, so `#lineBreak` does what main did: a break on the screen only, gone at the next redraw.
+
+Guarded by `scripts/test-type-fuzz-browser.mjs` and `scripts/test-type-paste-remote-browser.mjs`.

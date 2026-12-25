@@ -37,9 +37,9 @@ const CLIP_FORMAT = 'bento/type-clip';
 export type Frag = { [K in keyof Block as Exclude<K, 'id'>]: Block[K] };
 
 /** The marks a pasted run may carry. Tracked-change marks never ride in. */
-const PASTE_MARKS: ReadonlySet<string> = new Set(['b', 'i', 'u', 's', 'code', 'link', 'font']);
+const PASTE_MARKS: ReadonlySet<string> = new Set(['b', 'i', 'u', 's', 'code', 'link', 'font', 'math']);
 /** The block kinds a fragment may hold. */
-const FRAG_KINDS: ReadonlySet<BlockKind> = new Set<BlockKind>(['para', 'h1', 'h2', 'h3', 'quote', 'ul', 'ol', 'cell', 'image']);
+const FRAG_KINDS: ReadonlySet<BlockKind> = new Set<BlockKind>(['para', 'h1', 'h2', 'h3', 'quote', 'ul', 'ol', 'cell', 'image', 'caption', 'math', 'toc']);
 
 // ─────────────────────────────────────────────────────────────── plain text
 
@@ -314,6 +314,7 @@ export function fromClip(raw: string): Frag[] | null {
       f.cell = { table: tables.get(b.cell.table)!, cols: b.cell.cols, ...(b.cell.head ? { head: true } : {}) };
     }
     if (b.image) f.image = { ...b.image };
+    if (b.caption) f.caption = { kind: b.caption.kind };   // what it captioned is in the other document
     for (const k of ['align', 'sb', 'sa', 'lh', 'ind', 'keepNext', 'keepTogether', 'breakBefore', 'styleId'] as const) {
       if (b[k] !== undefined) (f as Record<string, unknown>)[k] = b[k];
     }
@@ -387,6 +388,7 @@ export function accepted(b: Block): Frag {
   if (isList(b.kind) && b.level) f.level = b.level;
   if (b.cell) f.cell = { ...b.cell };
   if (b.image) f.image = { ...b.image };
+  if (b.caption) f.caption = { kind: b.caption.kind };
   for (const k of ['align', 'sb', 'sa', 'lh', 'ind', 'keepNext', 'keepTogether', 'breakBefore', 'styleId'] as const) {
     if (b[k] !== undefined) (f as Record<string, unknown>)[k] = b[k];
   }
@@ -442,6 +444,7 @@ export function toClipboard(frags: readonly Frag[]): { plain: string; html: stri
       continue;
     }
     if (f.kind === 'image') { if (f.image?.alt) lines.push(f.image.alt); continue; }
+    if (f.kind === 'toc') continue;                          // computed from the headings
     lines.push(f.text);
   }
   return {
@@ -456,7 +459,7 @@ export function toHtmlBlocks(frags: readonly Frag[]): string {
   let out = '';
   const lists: string[] = [];
   const closeLists = (to: number) => { while (lists.length > to) out += `</li></${lists.pop()}>`; };
-  const inline = (f: Frag) => toHtml(f.text, f.marks ?? []);
+  const inline = (f: Frag) => toHtml(f.text, (f.marks ?? []).filter(m => m.t !== 'math'));   // a formula leaves as its TeX
   for (let k = 0; k < frags.length; k++) {
     const f = frags[k];
     if (isList(f.kind)) {
@@ -470,6 +473,7 @@ export function toHtmlBlocks(frags: readonly Frag[]): string {
       continue;
     }
     closeLists(0);
+    if (f.kind === 'toc') continue;
     if (f.kind === 'cell' && f.cell) {
       const { table, cols } = f.cell;
       out += '<table>';
