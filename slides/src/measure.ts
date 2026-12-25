@@ -36,6 +36,9 @@ export interface TextMeasureSpec {
   fontWeight?: number
   lineHeight?: number
   letterSpacing?: number
+  boxPadding?: number
+  boxStrokeWidth?: number
+  boxStroke?: string
 }
 
 export interface TextMeasurement {
@@ -98,10 +101,11 @@ function measureInto(host: HTMLElement, spec: TextMeasureSpec, doc: BentoDoc): T
   node.style.height = 'auto'
   host.appendChild(node)
   const inner = node.querySelector<HTMLElement>('.bento-text-inner') ?? node
-  const height = Math.ceil(inner.getBoundingClientRect().height)
+  const innerHeight = Math.ceil(inner.getBoundingClientRect().height)
+  const height = Math.ceil(node.getBoundingClientRect().height)
   // lineHeight is unitless in the model, so one line is fontSize * lineHeight
   const per = (el.fontSize ?? 16) * (el.lineHeight ?? 1.2)
-  const lines = Math.max(1, Math.round(height / Math.max(per, 1)))
+  const lines = Math.max(1, Math.round(innerHeight / Math.max(per, 1)))
   node.remove()
   const out: TextMeasurement = { height, width: spec.w, lines }
   if (typeof spec.h === 'number') {
@@ -163,7 +167,13 @@ export function measureBoxOverflow(els: Array<CodeElement | TextElement>, doc: B
     const node = renderElement({ ...el, x: 0, y: 0 }, doc)
     host.appendChild(node)
     const inner = node.querySelector<HTMLElement>('.bento-text-inner') ?? node
-    const over = Math.max(0, Math.ceil(inner.scrollWidth - el.w), Math.ceil(inner.getBoundingClientRect().height - el.h))
+    // a text box's own padding and border take their share of the frame
+    const cs = getComputedStyle(node)
+    const px = (...v: string[]) => v.reduce((sum, x) => sum + (parseFloat(x) || 0), 0)
+    const own = inner !== node && el.type === 'text'
+    const w = el.w - (own ? px(cs.paddingLeft, cs.paddingRight, cs.borderLeftWidth, cs.borderRightWidth) : 0)
+    const h = el.h - (own ? px(cs.paddingTop, cs.paddingBottom, cs.borderTopWidth, cs.borderBottomWidth) : 0)
+    const over = Math.max(0, Math.ceil(inner.scrollWidth - w), Math.ceil(inner.getBoundingClientRect().height - h))
     node.remove()
     return over
   }))
@@ -178,6 +188,9 @@ const specOf = (el: TextElement): TextMeasureSpec => ({
   fontWeight: el.fontWeight,
   lineHeight: el.lineHeight,
   letterSpacing: el.letterSpacing,
+  ...(el.boxPadding ? { boxPadding: el.boxPadding } : {}),
+  ...(el.boxStrokeWidth ? { boxStrokeWidth: el.boxStrokeWidth } : {}),
+  ...(el.boxStroke ? { boxStroke: el.boxStroke } : {}),
 })
 
 /**

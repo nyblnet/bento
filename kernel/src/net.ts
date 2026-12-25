@@ -286,7 +286,8 @@ let guarding = false
  * Watch the switch in other tabs. `storage` fires only in the tabs that did
  * NOT make the change, which is exactly the set that needs telling.
  *
- * Started by the first request or socket of the page (netFetch, netWebSocket), so
+ * Started by the first request or socket of the page (netFetch, netWebSocket), also one
+ * that offline mode refuses, but not one that an embedded view may not make, so
  * that no app can forget it: while only slides called it, a live tab of any other app
  * stayed connected, and sent what was typed under the words "offline mode is on".
  */
@@ -307,13 +308,13 @@ export function startNetGuard(): void {
 /** fetch(), refused when offline and abortable the moment the switch flips.
  *  `how.relay` asks for the host-frame relay exception (relay blobs only). */
 export async function netFetch(input: string | URL, init: RequestInit = {}, how: NetHow = {}): Promise<Response> {
-  startNetGuard()
   if (sandboxed()) {
     if (!hostRelayPermits(String(input), 'http', how)) throw new SandboxedError(String(input))
     // Let through by the host's declaration: never follow a redirect. The frame's
     // CSP refuses a hop off the relay anyway (measured); this does not lean on it.
     init = { ...init, redirect: 'error' }
   }
+  startNetGuard()
   if (offlineEnabled()) throw new OfflineError(String(input))
   const ac = new AbortController(), theirs = init.signal
   inFlight.add(ac)
@@ -370,8 +371,8 @@ function untilRead(res: Response, done: () => void): Response {
 /** new WebSocket(), refused when offline and closed the moment the switch flips.
  *  `how.relay` asks for the host-frame relay exception (the relay socket only). */
 export function netWebSocket(url: string, how: NetHow = {}): WebSocket {
-  startNetGuard()
   if (sandboxed() && !hostRelayPermits(url, 'ws', how)) throw new SandboxedError(url)
+  startNetGuard()
   if (offlineEnabled()) throw new OfflineError(url)
   const ws = new WebSocket(url)
   sockets.add(ws)

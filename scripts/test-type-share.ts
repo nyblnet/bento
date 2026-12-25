@@ -450,5 +450,35 @@ H('Replace from JSON brings CONTENT, never history')
   ok(!/store\.replace\(parsed\.doc\)/.test(replaceBody + loadBody), 'neither replaces with the raw paste')
 }
 
+console.log('\nan embedded document leaves behind what the document around it does\n')
+{
+  const thread = (w: string) => ({ k1: { id: 'k1', block: 'x', from: 0, to: 1, quote: 'q', messages: [{ id: 'm', author: 'Ann', at: 't', text: w }] } })
+  const typeIn = (tag: string, more: object = {}) => ({ format: 'bento/type', docId: `d-${tag}`, body: [{ id: 'x', kind: 'para', text: `kept ${tag}` }], comments: thread(`gone ${tag} comment`),
+    revisions: [{ id: 'r', at: 't', label: 'l', body: [{ id: 'x', kind: 'para', text: `gone ${tag} draft` }] }], historySalt: `gone-${tag}-salt`, collab: { room: `gone-${tag}-room` }, ...more })
+  const deck = (inner?: object) => ({ format: 'bento/slides', slides: [{ id: 's', status: 'gone status', owner: 'gone owner', notes: 'kept notes', comments: [{ id: 'c', author: 'Ann', text: 'gone slide comment' }], elements: [{ id: 'e', type: 'embed', app: 'bento/type', doc: inner }] }] })
+  const space = { format: 'bento/spaces', pages: [{ id: 'p', title: 'kept page', blocks: [{ id: 'b', html: 'kept block', comments: [{ id: 'c', author: 'Ann', text: 'gone page comment' }] }] }], trail: ['gone trail'], revisions: [{ id: 'gone revision' }] }
+  const data = { format: 'bento/dash', tables: [{ id: 't', rows: [{ comments: 'kept column', status: 'kept state' }] }] }
+  const embed = (id: string, doc: unknown) => ({ id, kind: 'embed', text: '', embed: { app: 'bento/x', view: '<svg></svg>', doc } })
+  let deep: object = typeIn('deepest')
+  for (let i = 0; i < 20; i++) deep = typeIn('nest', { body: [embed(`n${i}`, deep)] })
+  const src = { ...arrived(), revisions: [], assets: {
+      a1: JSON.stringify(typeIn('asset')), a2: `data:application/json;base64,${btoa(JSON.stringify(typeIn('base64')))}`, a3: 'gone unreadable {', pic: 'data:image/png;base64,KEPTPIC' },
+    body: [embed('e1', typeIn('one')), embed('e2', deck(typeIn('two'))), embed('e3', space), embed('e4', data), embed('e5', 'asset:a1'), embed('e6', 'asset:a2'), embed('e7', 'asset:a3'), embed('e8', deep), { id: 'p', kind: 'para', text: 'kept words' }] } as unknown as TypeDoc
+  const before = JSON.stringify(src), ownerPriv = (await mintCollab()).ownerPriv as string
+  // everything a copy holds, assets opened
+  const all = (d: TypeDoc) => JSON.stringify(d) + Object.values(d.assets ?? {}).join('\n') + Object.values(d.assets ?? {}).map((a) => (/^data:application\/json;base64,/.test(a) ? atob(a.split(',')[1]) : '')).join('')
+  const gone = (d: TypeDoc) => [...new Set(all(d).match(/gone[ -][\w-]+(?: \w+)?/g) ?? [])]
+  const KEPT = ['kept one', 'kept two', 'kept notes', 'kept page', 'kept block', 'kept column', 'kept state', 'kept asset', 'kept base64', 'KEPTPIC', 'kept words']
+  ok(gone(src).length > 12, `the source holds all of it (${gone(src).length} things to leave out)`)
+  for (const [name, d] of [['a view-only copy', readerCopy(src)], ['an invite without history', await inviteCopy(src, ownerPriv, { withHistory: false })],
+    ['Copy document JSON', docForExport(src)], ['a mail-merge letter', mergeDoc(src, {}, [], 'x.csv')]] as [string, TypeDoc][]) {
+    ok(gone(d).length === 0, `${name}: no earlier version, comment, status, assignee or key of a document inside it (${gone(d).slice(0, 4).join(', ') || 'none'})`)
+    ok(KEPT.every((k) => all(d).includes(k)), `${name}: and the rest of those documents is there (${KEPT.filter((k) => !all(d).includes(k)).join(', ') || 'all'})`)
+  }
+  const inv = await inviteCopy(src, ownerPriv)
+  ok(/gone one draft/.test(all(inv)) && /gone one comment/.test(all(inv)), 'an invite that takes the history along takes theirs along')
+  ok(JSON.stringify(src) === before, 'and the open document is as it was')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 if (failures) process.exit(1)

@@ -209,11 +209,33 @@ export const panels = (side: 'left' | 'right' = 'left'): PanelSpec[] =>
   byOrder(PANELS.filter(p => (p.side ?? 'left') === side));
 export const keys = (): KeySpec[] => KEYS;
 
+const onMac = (): boolean =>
+  typeof navigator !== 'undefined'
+  && /mac/i.test((navigator as { userAgentData?: { platform?: string } }).userAgentData?.platform
+                 ?? navigator.platform ?? '');
+
+/**
+ * Is `k` the PHYSICAL key this event pressed, when the character says nothing?
+ *
+ * Option on a Mac and Shift everywhere change the character a key types: ⌘⌥1
+ * reports "¡", ⌘⇧7 "&" (or "/" on a German layout), so a shortcut on a digit or
+ * a letter with those modifiers never matched by name. Then `e.code` decides.
+ * Not when the key typed a letter or a digit: that IS the key, on this layout
+ * (on Dvorak the key marked D types E, and ⌘⇧E must centre). And not for Alt off
+ * the Mac: there Ctrl+Alt is AltGr on most European layouts, and AltGr+7 is how
+ * a German keyboard types "{".
+ */
+function sameKey(k: KeySpec, e: KeyboardEvent): boolean {
+  if (!/^[a-z0-9]$/.test(k.key) || /^[a-z0-9]$/i.test(e.key)) return false;
+  if (e.code !== (/[0-9]/.test(k.key) ? 'Digit' : 'Key') + k.key.toUpperCase()) return false;
+  return onMac() ? e.altKey || e.shiftKey : e.shiftKey && !e.altKey;
+}
+
 /** Does this event match a registered shortcut? Returns the first match. */
 export function matchKey(e: KeyboardEvent): KeySpec | undefined {
   const mod = e.metaKey || e.ctrlKey;
   return KEYS.find(k => {
-    if (k.key !== e.key.toLowerCase()) return false;
+    if (k.key !== e.key.toLowerCase() && !sameKey(k, e)) return false;
     if (!!k.shift !== e.shiftKey || !!k.alt !== e.altKey) return false;
     // `ctrl` asks for Control SPECIFICALLY — and not Command, or a Mac user
     // pressing ⌘⇧↑ (select to the start of the document) would move a block.

@@ -7,7 +7,7 @@
 // WHAT THIS PROVES — every control has ONE home, decided by what it is about:
 //   1. Format (how it looks), in Penpot's order: a header-less block on top —
 //      the align/order toolbar, blend mode with opacity, the measures — then
-//      the element's own section, Fill, Stroke, Shadow, Blur, and Layout,
+//      the element's own section, Fill, Stroke, Box (a text's), Shadow, Blur, and Layout,
 //      which carries Role (what the box IS to the slide's layout);
 //   2. Animate (how it moves): Animation and Morph — and, for a slide, its
 //      Transition, which used to sit on the look side beside Background;
@@ -31,12 +31,12 @@ function ok(cond, msg) {
   if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
 }
 const EN = {
-  format: 'Format', animate: 'Animate', interact: 'Interact', text: 'Text', fill: 'Fill', stroke: 'Stroke', shadow: 'Shadow', blur: 'Blur',
+  format: 'Format', animate: 'Animate', interact: 'Interact', text: 'Text', fill: 'Fill', stroke: 'Stroke', box: 'Box', shadow: 'Shadow', blur: 'Blur',
   anim: 'Animation', morph: 'Morph', inter: 'Interactivity', slide: 'Slide', layout: 'Layout', roleSec: 'Placeholder role', theme: 'Theme', deck: 'Deck', trans: 'Transition', exp: 'Export',
   role: 'Layout role', opacity: 'Opacity', pageSize: 'Page size', link: 'Link to', empty: 'Nothing to set here for this selection.',
 }
 const PT = {
-  format: 'Formato', animate: 'Animar', interact: 'Interação', text: 'Texto', fill: 'Preenchimento', stroke: 'Contorno', shadow: 'Sombra', blur: 'Desfoque',
+  format: 'Formato', animate: 'Animar', interact: 'Interação', text: 'Texto', fill: 'Preenchimento', stroke: 'Contorno', box: 'Caixa', shadow: 'Sombra', blur: 'Desfoque',
   anim: 'Animação', morph: 'Morph', inter: 'Interatividade', slide: 'Slide', layout: 'Layout', roleSec: 'Função do espaço reservado', theme: 'Tema', deck: 'Documento', trans: 'Transição', exp: 'Exportar',
   role: 'Função no layout', opacity: 'Opacidade', pageSize: 'Tamanho da página', link: 'Vincular a', empty: 'Nada a ajustar aqui para esta seleção.',
 }
@@ -82,7 +82,7 @@ try {
     const field = await p.locator('.ed-props input.ed-num').first().elementHandle()
 
     let v = await on(L.format)
-    ok(JSON.stringify(v) === JSON.stringify([L.text, L.fill, L.stroke, L.shadow, L.blur, L.roleSec, L.exp]), `${tag} Format: the look, in order, Export last (${v.join(', ')})`)
+    ok(JSON.stringify(v) === JSON.stringify([L.text, L.fill, L.stroke, L.box, L.shadow, L.blur, L.roleSec, L.exp]), `${tag} Format: the look, in order, Export last (${v.join(', ')})`)
     ok((await rowsIn(L.roleSec)).includes(L.role), `${tag} Role sits in its own section, named for what it holds`)
     const block = await p.evaluate(() => {
       const b = document.querySelector('.ed-props > .ed-layer-block')
