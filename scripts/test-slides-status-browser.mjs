@@ -25,7 +25,9 @@
 //      chip or its tooltip, a huge status word cannot hide the assignee, the
 //      '·' stays between label and an opposite-direction name (measured), a
 //      non-string owner is no name in the dialog, and Apply on the untouched
-//      field keeps a stored name longer than the dialog's cap.
+//      field keeps a stored name longer than the dialog's cap;
+//  11. the bytes of a saved present-only file hold no status and no assignee,
+//      on slides, variants or layouts, and the open deck keeps them.
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -361,6 +363,29 @@ try {
     const v3 = await p.evaluate(() => document.querySelector('dialog.ed-assign input').value)
     ok(v3 === '', `a non-string owner shows as an empty field, never "[object Object]" ("${v3}")`)
     await p.keyboard.press('Escape')
+    ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors[0] : ''}`)
+    await ctx.close()
+  }
+
+  // 11. a present-only file is handed out: the team's workflow stays home
+  console.log('\n— a present-only file —\n')
+  {
+    const d = deck({ docId: 'status-handout' })
+    Object.assign(d.slides[0], { status: 'review', owner: 'Zelda Workname' })
+    Object.assign(d.slides[4], { status: 'status-word-9', owner: 'Zelda Workname' })
+    d.layouts = [{ ...slide('lay1'), name: 'Mine', status: 'draft', owner: 'Zelda Workname' }]
+    const { p, ctx, errors } = await open(fileWith(d, 'handout'))
+    const before = await p.evaluate(() => JSON.stringify([window.bento.doc.slides, window.bento.doc.layouts]))
+    await p.evaluate(() => { delete window.showSaveFilePicker }) // the download fallback
+    await p.click('.ed-btn-share')
+    const [got] = await Promise.all([p.waitForEvent('download', { timeout: 15000 }), p.locator('.ed-share-pop button', { hasText: 'Present-only file' }).click()])
+    const html = readFileSync(await got.path(), 'utf8')
+    const saved = JSON.parse(/<script[^>]*id="bento-doc"[^>]*>([\s\S]*?)<\/script>/.exec(html)[1])
+    const all = [...saved.slides, ...(saved.layouts ?? [])]
+    ok(saved.readonly === true && all.length === 7 && html.includes('Slide s3a'), `control: it is the present-only file, with every slide and layout (${all.length})`)
+    ok(!html.includes('Zelda Workname') && !html.includes('status-word-9'), 'no assignee and no status word anywhere in its bytes')
+    ok(all.every((s) => !('status' in s) && !('owner' in s)), 'and no slide, variant or layout has either field')
+    ok(await p.evaluate(() => JSON.stringify([window.bento.doc.slides, window.bento.doc.layouts])) === before && before.includes('Zelda Workname'), 'the open deck keeps them')
     ok(errors.length === 0, `no page errors${errors.length ? ': ' + errors[0] : ''}`)
     await ctx.close()
   }

@@ -123,8 +123,9 @@ export function ownerSuggestions(src: { peers: string[]; self?: string | null; a
   return out.slice(0, max)
 }
 
-/** For templates: the workflow of the deck it was made from means nothing in
- *  a fresh deck, and collaborators' names must not travel into every copy. */
+/** For templates and present-only files: the workflow of the deck they were made
+ *  from means nothing there, and collaborators' names must not travel into every
+ *  copy. */
 export function stripWorkflow(doc: BentoDoc): void {
   for (const s of [...doc.slides, ...(doc.layouts ?? [])]) {
     delete s.status
