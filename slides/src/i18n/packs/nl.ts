@@ -598,6 +598,7 @@ export const strings: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "Een rechthoek — afgeronde hoeken, vullingen, verlopen en schaduwen in het paneel",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "Een herbruikbaar startpunt: iedereen die het opent, krijgt een eigen frisse, onafhankelijke presentatie.",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "Een verzegelde hand-out die meteen in de voorstelling opent — geen editor, geen live verbinding.",
+  "The file holds your speaker notes and hidden slides, but no comments.": "Het bestand bevat je sprekersnotities en verborgen dia’s, maar geen opmerkingen.",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "Een aparte presentatie voor jou — dezelfde inhoud, een nieuwe identiteit; die synchroniseert nooit met deze.",
   "A solid arrow shape": "Een gevulde pijlvorm",
   "A triangle": "Een driehoek",

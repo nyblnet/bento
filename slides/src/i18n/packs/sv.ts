@@ -599,6 +599,7 @@ export const strings: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "En rektangel — rundade hörn, fyllningar, toningar och skuggor i panelen",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "En återanvändbar utgångspunkt: alla som öppnar den får en egen, ny och fristående presentation.",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "Ett förseglat utdelningsexemplar som öppnas direkt i bildspelet — ingen redigerare, ingen liveanslutning.",
+  "The file holds your speaker notes and hidden slides, but no comments.": "Filen innehåller dina talaranteckningar och dolda bilder, men inga kommentarer.",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "En separat presentation åt dig — samma innehåll, ny identitet; den synkroniseras aldrig med den här.",
   "A solid arrow shape": "En fylld pilfigur",
   "A triangle": "En triangel",

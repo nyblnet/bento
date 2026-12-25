@@ -602,6 +602,7 @@ export const strings: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "Прямоугольник — скругление углов, заливки, градиенты и тени настраиваются на панели",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "Многоразовая заготовка: каждый, кто её откроет, получит свою новую независимую презентацию.",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "Запечатанный раздаточный файл, который открывается сразу в режиме показа — без редактора и без подключения к сеансу.",
+  "The file holds your speaker notes and hidden slides, but no comments.": "Файл содержит ваши заметки докладчика и скрытые слайды, но не комментарии.",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "Отдельная презентация для вас — то же содержимое, новый идентификатор; она никогда не синхронизируется с этой.",
   "A solid arrow shape": "Сплошная фигура-стрелка",
   "A triangle": "Треугольник",

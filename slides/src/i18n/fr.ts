@@ -559,6 +559,7 @@ export const fr: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "Un rectangle — coins arrondis, remplissages, dégradés et ombres dans le panneau",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "Un modèle réutilisable : chaque personne qui l’ouvre obtient son propre deck indépendant.",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "Un fichier scellé qui s’ouvre directement sur le diaporama — sans éditeur ni connexion live.",
+  "The file holds your speaker notes and hidden slides, but no comments.": "Le fichier contient vos notes de l'orateur et les diapositives masquées, mais pas les commentaires.",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "Un deck séparé pour vous — même contenu, nouvelle identité ; jamais synchronisé avec celui-ci.",
   "A solid arrow shape": "Une flèche pleine",
   "A triangle": "Un triangle",

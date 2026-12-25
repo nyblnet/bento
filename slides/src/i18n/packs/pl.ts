@@ -601,6 +601,7 @@ export const strings: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "Prostokąt — zaokrąglone narożniki, wypełnienia, gradienty i cienie w panelu",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "Punkt wyjścia wielokrotnego użytku: każdy, kto go otworzy, dostaje własną, świeżą i niezależną prezentację.",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "Zapieczętowany materiał do rozdania, który otwiera się od razu w pokazie — bez edytora, bez połączenia na żywo.",
+  "The file holds your speaker notes and hidden slides, but no comments.": "Plik zawiera notatki prelegenta i ukryte slajdy, ale bez komentarzy.",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "Osobna prezentacja dla Ciebie — ta sama treść, nowa tożsamość; nigdy nie synchronizuje się z tą.",
   "A solid arrow shape": "Pełny kształt strzałki",
   "A triangle": "Trójkąt",

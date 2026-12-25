@@ -23629,3 +23629,10 @@ Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-
   panel, in the speaker view, and in the show when the window is back.
 - **Path outlines morph** (`pathmorph.ts`), also from one library icon to another. This replaces "snaps at the swap" in
   the icon library's entry of 2026-12-21.
+
+## 2026-12-25 — bento/type is the one app that imports `convert/`, and only the modules listed
+
+`convert/` stays a library beside the apps: slides, dash, spaces and the kernel import nothing from it. bento/type reads and
+writes Word files itself (#1388), so it imports `docx-write` (one Word writer, shared with the CLI), `report` (what the
+writer could not hold) and `xml` (the reader that refuses a DOCTYPE). `scripts/test-convert/boundary.ts` lists the three
+imports with their reasons; any other one, or a listed one that is gone, fails.

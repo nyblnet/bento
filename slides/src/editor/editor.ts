@@ -72,7 +72,7 @@ import { disconnectOnline, joinFromDoc, mintCollab, mintInvite, mintRoomKey, nev
 import { ShowStartError } from '../sync/session'
 import { readerCopy, inviteCopy } from '../share'
 import { projectDoc, projectOp, type AudienceTicket } from '../audience'
-import { stripCollabSecrets } from '../envelope'
+import { hideOnSlides, stripCollabSecrets, PRESENT_ONLY_HIDES, TEMPLATE_HIDES } from '../envelope'
 import { compactJson } from '../compact'
 import { parseDocInputReport } from '../compactload'
 import { gateRestored, guardOpenedDoc } from '../restoregate'
@@ -1465,7 +1465,8 @@ export class Editor {
   private async savePresentationPackage() {
     const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
     clone.readonly = true
-    stripCollabSecrets(clone) // a sealed package must not join (or leak) the live room
+    hideOnSlides(clone, PRESENT_ONLY_HIDES) // a hand-out: comments, status and assignees are the team's; notes stay, whoever presents needs them
+    stripCollabSecrets(clone, { hides: PRESENT_ONLY_HIDES }) // a sealed package must not join (or leak) the live room
     try {
       const ok = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'presentonly' })
       if (ok) this.toast(t('Presentation package saved — it opens straight into the show'))
@@ -1766,7 +1767,7 @@ export class Editor {
     const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
     clone.template = true
     stripWorkflow(clone) // status and assignees belong to this deck's team, not to every deck made from it
-    stripCollabSecrets(clone) // instances mint their own credentials
+    stripCollabSecrets(clone, { hides: TEMPLATE_HIDES }) // instances mint their own credentials
     delete (clone as { docId?: string }).docId
     try {
       // serializeAuto, never serializeFile: a template is the copy people hand
@@ -2008,7 +2009,7 @@ export class Editor {
       action(ICONS.eye, t('View-only copy…'), () => void this.saveReaderCopy(),
         t('A live viewer: follows every edit as it happens but can never change the deck — the relay enforces it.'))
       action(ICONS.slideshow, t('Present-only file…'), () => void this.savePresentationPackage(),
-        t('A sealed hand-out that opens straight into the show — no editor, no live connection.'))
+        t('A sealed hand-out that opens straight into the show — no editor, no live connection.') + ' ' + t('The file holds your speaker notes and hidden slides, but no comments.'))
       action(ICONS.broadcast, t('Audience copy…'), () => void this.saveAudienceCopy(),
         t('A hand-out for a live show: opens into the presentation and follows your slides while you are live. Never carries your speaker notes or comments.'))
       if (this.store.doc.collab?.audience) {

@@ -604,6 +604,7 @@ export const strings: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "สี่เหลี่ยม — ปรับมุมมน สีพื้น ไล่สี และเงาได้ในแผงด้านข้าง",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "จุดตั้งต้นที่ใช้ซ้ำได้: ทุกคนที่เปิดจะได้งานนำเสนอใหม่ที่เป็นอิสระของตัวเอง",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "เอกสารแจกแบบปิดผนึกที่เปิดแล้วเข้าสู่การนำเสนอทันที — ไม่มีตัวแก้ไข ไม่มีการเชื่อมต่อสด",
+  "The file holds your speaker notes and hidden slides, but no comments.": "ไฟล์มีโน้ตผู้บรรยายและสไลด์ที่ซ่อนไว้ แต่ไม่มีความคิดเห็น",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "งานนำเสนอแยกอีกชุดสำหรับคุณ — เนื้อหาเดิม ตัวตนใหม่ จะไม่ซิงค์กับไฟล์นี้",
   "A solid arrow shape": "รูปลูกศรทึบ",
   "A triangle": "สามเหลี่ยม",

@@ -603,6 +603,7 @@ export const strings: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "Segi empat tepat — sudut bulat, isian, gradien dan bayang tersedia dalam panel",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "Titik mula yang boleh digunakan berulang kali: setiap orang yang membukanya mendapat pembentangan baharu yang bebas.",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "Bahan edaran dimeterai yang terus membuka persembahan — tiada penyunting, tiada sambungan langsung.",
+  "The file holds your speaker notes and hidden slides, but no comments.": "Fail ini mengandungi nota pembentang dan slaid tersembunyi anda, tetapi tiada komen.",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "Pembentangan berasingan untuk anda — kandungan sama, identiti baharu; ia tidak pernah disegerakkan dengan yang ini.",
   "A solid arrow shape": "Bentuk anak panah padu",
   "A triangle": "Sebuah segi tiga",

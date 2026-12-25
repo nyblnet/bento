@@ -607,6 +607,7 @@ export const strings: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "Suorakulmio — pyöristetyt kulmat, täytöt, liukuvärit ja varjot löytyvät paneelista",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "Uudelleenkäytettävä pohja: jokainen avaaja saa oman uuden, itsenäisen esityksensä.",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "Sinetöity jakoversio, joka avautuu suoraan esitykseen — ei editoria, ei live-yhteyttä.",
+  "The file holds your speaker notes and hidden slides, but no comments.": "Tiedosto sisältää puhujan muistiinpanot ja piilotetut diat, mutta ei kommentteja.",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "Erillinen esitys sinulle — sama sisältö, uusi identiteetti; se ei koskaan synkronoidu tämän kanssa.",
   "A solid arrow shape": "Umpinainen nuolimuoto",
   "A triangle": "Kolmio",

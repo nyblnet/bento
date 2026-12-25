@@ -619,6 +619,7 @@ export const strings: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "Isang rectangle — bilugang sulok, fill, gradient at shadow sa panel",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "Isang muling nagagamit na panimula: lahat ng magbubukas nito ay makakakuha ng sarili nilang sariwa at malayang deck.",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "Isang selyadong hand-out na diretsong bumubukas sa palabas — walang editor, walang live na koneksyon.",
+  "The file holds your speaker notes and hidden slides, but no comments.": "Nasa file ang iyong mga speaker note at mga nakatagong slide, pero walang mga komento.",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "Isang hiwalay na deck para sa iyo — parehong nilalaman, bagong pagkakakilanlan; hindi ito kailanman magsi-sync sa isang ito.",
   "A solid arrow shape": "Isang solidong hugis-arrow",
   "A triangle": "Isang triangle",

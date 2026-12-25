@@ -559,6 +559,7 @@ export const zhHant: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "矩形 — 圓角、填色、漸層和陰影在面板中設定",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "可重複使用的範本：每個開啟的人都會獲得自己獨立的新文稿。",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "密封的發佈檔案：開啟即直接播放 — 無編輯器、無即時連線。",
+  "The file holds your speaker notes and hidden slides, but no comments.": "檔案包含您的簡報者備忘稿和隱藏的投影片，但不包含註解。",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "屬於你的獨立文稿 — 內容相同但身份全新，永不與原稿同步。",
   "A solid arrow shape": "實心箭頭形狀",
   "A triangle": "三角形",

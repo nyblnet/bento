@@ -234,8 +234,8 @@ ok(/delete doc\.collab\b(?!\.)/.test(stripper),
   // call is pinned by name; the export strip is pinned by name AND run above
   ok(/const embedDoc[^\n]*stripEnvelope\(/.test(read('slides/src/untrusted.ts')),
     'the shape gate (embedDoc) strips through the same rule')
-  ok(/stripEmbeddedEnvelopes\(doc\)/.test(stripper) && stripper.indexOf('stripEmbeddedEnvelopes') < stripper.indexOf('if (!doc.collab)'),
-    'stripCollabSecrets walks embedded documents FIRST — before the early return for a copy with no collab of its own')
+  ok(/stripEmbeddedEnvelopes\(doc, opts\.hides\)/.test(stripper) && stripper.indexOf('stripEmbeddedEnvelopes') < stripper.indexOf('if (!doc.collab)'),
+    'stripCollabSecrets walks embedded documents FIRST, with what this copy leaves out — before the early return for a copy with no collab of its own')
 }
 
 // --- 2. no export carries the session ---------------------------------------

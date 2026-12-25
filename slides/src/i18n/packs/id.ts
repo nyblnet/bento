@@ -600,6 +600,7 @@ export const strings: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "Sebuah persegi panjang — sudut membulat, isi, gradien, dan bayangan tersedia di panel",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "Titik awal yang bisa dipakai berulang: setiap orang yang membukanya mendapat presentasi baru yang mandiri.",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "Materi bagikan tersegel yang langsung membuka tayangan — tanpa editor, tanpa koneksi langsung.",
+  "The file holds your speaker notes and hidden slides, but no comments.": "File ini berisi catatan pembicara dan slide tersembunyi Anda, tetapi tanpa komentar.",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "Presentasi terpisah untuk Anda — konten sama, identitas baru; ia tidak pernah tersinkron dengan yang ini.",
   "A solid arrow shape": "Bentuk panah padat",
   "A triangle": "Sebuah segitiga",

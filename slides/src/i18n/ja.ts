@@ -559,6 +559,7 @@ export const ja: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "長方形 — 角丸・塗り・グラデーション・影はパネルで設定",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "再利用できるひな形：開いた人それぞれが独立した新しいデッキを手に入れます。",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "封印された配布用ファイル：開くとそのままショーが始まります — エディタなし、ライブ接続なし。",
+  "The file holds your speaker notes and hidden slides, but no comments.": "ファイルにはスピーカーノートと非表示のスライドが含まれますが、コメントは含まれません。",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "あなた用の別デッキ — 内容は同じで新しいアイデンティティ。元のデッキとは同期しません。",
   "A solid arrow shape": "塗りつぶしの矢印",
   "A triangle": "三角形",
