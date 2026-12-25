@@ -24758,6 +24758,8 @@ Guarded by `scripts/test-reset-stays-off.ts`, and in the built apps by `scripts/
 - **Two people who take back the same thing at the same time** (a column deleted, or given another type) each had the other's edits made again (`returned`), and an insert
   that is made again empties the column. Now what is in the column goes along with it; the delete of a column that this person has put back is not made again; and an insert
   or a delete that was made again (`re` on the edit) nobody repeats, or two copies would do it without end.
+- **A value that is put back or made again is as old as it was** (`from` on the edit, additive). Its stamp has to be a new one, and what somebody typed after the old one, and is
+  still on its way, used to lose against it. Whoever wrote the later stamp makes the newer value again. Undoing a change of type counts as putting back; the change does not.
 - **What cannot be kept is told.** Of what a colleague does to a dataset at the moment it goes, everything comes back with it. Only what is typed in a
   column while its type is changed is lost, and they are told what it was: `hv` on the insert says how far its author had heard.
 

@@ -700,6 +700,31 @@ console.log('\nColumns of a dataset, and rows put back (what a reader of the las
     { const d = book({}); d.sheets[0].cells.H1 = { f: '=Costs!A2' }; const [x, y, z] = people(d); x.c({ op: 'setSheet', id: 'n', sheet: { id: 'n', name: 'Costs', kind: 'canvas', cells: { A2: { v: 5 } } }, at: 1 }); y.hear(x.mail()); x.c(name('n', 'Kosten')); y.hear(x.mail()); z.merge(x)
       ok([x, y, z].every((p) => f(p, 'H1') === '=Kosten!A2'), 'a file says a tab it has not got; one of that name is put in, and called otherwise: the formula follows', [x, y, z].map((p) => f(p, 'H1'))) }
   }
+  { // what is typed, named or coloured in a dataset at the moment two people take something back in it (a reviewer's cases)
+    const bk = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', modified: '2026-01-01T00:00:00Z', sheets: [{ id: 's', name: 'S', kind: 'canvas', cells: {} }, { id: 't', name: 'T', kind: 'table', columns: [{ id: 'k', name: 'K', type: 'text' }, { id: 'm', name: 'M', type: 'number' }], rids: [[1, 6]], nextRid: 7, steps: [], cells: { 'm:2': { bold: true } }, data: { k: { enc: 'raw', v: ['a', 'b', 'c', 'd', 'e', 'f'] }, m: { enc: 'raw', v: [1, 2, 3, 4, 5, 6] } } }] })
+    const back = (p: Any, step: Any): void => { p.c(step); p.store.undo() }, W: Record<string, (p: Any) => void> = {
+      col: (p) => back(p, { op: 'removeColumn', sheet: 't', col: 'm' }), type: (p) => back(p, { op: 'setColumn', sheet: 't', col: 'm', patch: { type: 'text' } }), row: (p) => back(p, { op: 'deleteRows', sheet: 't', rids: [6] }),
+      sheet: (p) => { const { kind: _k, ...x } = copy(p.sh('t')); back(p, { op: 'setSheet', id: 't', sheet: { id: 't', name: x.name, kind: 'canvas', cells: {} } }) },
+      first: (p) => p.c({ op: 'setCells', sheet: 't', col: 'm', rids: [1], v: [101] }), then: (p) => p.c({ op: 'setCells', sheet: 't', col: 'm', rids: [1], v: [103] }), text: (p) => p.c({ op: 'setColumn', sheet: 't', col: 'm', patch: { type: 'text' } }), name: (p) => p.c({ op: 'setColumn', sheet: 't', col: 'm', patch: { name: 'New' } }), red: (p) => p.c({ op: 'setOverrides', sheet: 't', keys: ['m:2'], v: [{ bold: true, bg: 'red' }] }), blue: (p) => p.c({ op: 'setOverrides', sheet: 't', keys: ['m:2'], v: [{ bold: true, bg: 'blue' }] }),
+    }
+    const LOOK = (p: Any): string => { const t = p.sh('t'), i = t.rids.flatMap(([a, n]: number[]) => Array.from({ length: n }, (_, j) => a + j)), c = t.columns.find((x: Any) => x.id === 'm'); return [i.join(), t.data.m.v.join(), c?.name, c?.type, t.cells?.['m:2']?.bg ?? '', t.cells?.['m:2']?.bold ?? ''].join(' ') }
+    for (const [what, acts, want] of [
+      ['a dataset replaced and undone; a row deleted and undone', 'b:sheet a:row', '1,2,3,4,5,6 1,2,3,4,5,6 M number  true'], ['a value typed twice; the column deleted and undone', 'a:first a:then c:col', '1,2,3,4,5,6 103,2,3,4,5,6 M number  true'], ['a value typed twice; the column given another type and undone', 'a:first a:then c:type', '1,2,3,4,5,6 103,2,3,4,5,6 M number  true'],
+      ['a value typed twice; the dataset replaced and undone', 'a:first a:then c:sheet', '1,2,3,4,5,6 103,2,3,4,5,6 M number  true'], ['a value typed once two have the column back', 'a:col b:col b:row a:then', '1,2,3,4,5,6 103,2,3,4,5,6 M number  true'], ['two colours; the column deleted and undone', 'a:red a:blue c:col', '1,2,3,4,5,6 1,2,3,4,5,6 M number blue true'], ['two colours; the column given another type and undone', 'a:red a:blue c:type', '1,2,3,4,5,6 1,2,3,4,5,6 M number blue true'],
+      ['another type, the column back and a new name; its type back', 'b:text c:type b:col b:name', '1,2,3,4,5,6 1,2,3,4,5,6 New'],
+      ['a new name; its type back for two, the column for one', 'c:name b:type a:type b:col', '1,2,3,4,5,6 1,2,3,4,5,6 New number'],
+      ['a new name; its type back for one, the column for another', 'c:name a:type b:col', '1,2,3,4,5,6 1,2,3,4,5,6 New number'],
+      ['a value typed; the column back twice; a row back', 'a:col b:then b:row', '1,2,3,4,5,6 103,2,3,4,5,6 M number  true'], ['a new name; the column back; its type back', 'c:col a:name a< a:type', '1,2,3,4,5,6 1,2,3,4,5,6 New number  true'],
+    ] as Array<[string, string, string]>) for (const each of [false, true]) {
+      const ps = ['ann', 'bob', 'cat'].map((n) => new Person(n, bk())), box: Any[][][] = [[], [], []], said: string[] = [], send = (i: number): void => { const l = ps[i].mail(); if (l.length) box.forEach((b, j) => { if (j !== i) b.push(...(each ? l.map((o: Any) => [o]) : [l])) }) }, hear = (i: number): void => { ps[i].hear(box[i].shift()!); send(i) }
+      ps.forEach((p) => { p.sync.onTaken = (t: Any) => said.push(`${p.name} ${t.axis} ${t.said}`) })
+      for (const w of acts.split(' ')) { const i = 'abc'.indexOf(w[0]); if (w[1] === '<') { while (box[i].length) hear(i) } else { W[w.slice(2)](ps[i]); send(i) } }
+      let n = 0
+      for (; n < 600 && box.some((b) => b.length); n++) hear(box.findIndex((b, j) => b.length && j >= n % 3) < 0 ? box.findIndex((b) => b.length) : box.findIndex((b, j) => b.length && j >= n % 3))
+      ok(n < 600 && new Set(ps.map(LOOK)).size === 1 && LOOK(ps[0]).startsWith(want), `${what}${each ? ', heard one by one' : ''}: all of it is there, the last word for the last word`, ps.map(LOOK))
+      if (what.startsWith('a value typed once')) ok(!said.some((x) => x.includes(' type ')), '  and nobody is told of another type', said)
+    }
+  }
   { // a dataset put in whole again: where its rows stood in the version before is no news to those who hear of it from an old state
     const [x, y, z] = ['ann', 'bob', 'cat'].map((n) => new Person(n, book({}))), put = (from: number, n: number, at: number): Any[] => { x.c({ op: 'insertRows', sheet: 't', rids: Array.from({ length: n }, (_, i) => from + i), at: Array.from({ length: n }, (_, i) => at + i) }); return x.mail() }
     const early = put(10, 2, 5); y.hear(early); z.hear(early); z.hear(put(20, 6, 7))
