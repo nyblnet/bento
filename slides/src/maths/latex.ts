@@ -176,7 +176,7 @@ class Parser {
     const out: Tok[] = []
     for (let j = 0; j < m.body.length; j++) {
       const t = m.body[j], d = m.body[j + 1]
-      if (t.t === 'ch' && t.v === '#' && d?.t === 'ch' && /[1-9]/.test(d.v)) { out.push(...(args[+d.v - 1] ?? [])); j++ } else out.push(t)
+      if (t.t === 'ch' && t.v === '#' && d?.t === 'ch' && /[1-9]/.test(d.v)) { out.push(...(args[+d.v - 1] ?? []).map((a) => ({ ...a }))); j++ } else out.push({ ...t })
     }
     this.toks.splice(this.i, 0, ...out)
     const p = this.peek()
@@ -315,7 +315,8 @@ class Parser {
         else if (t.t === 'ch' && t.v === close) { if (depth === 0) { found = true; break } depth-- }
       }
       if (found) {
-        const c = this.parseRow((t) => t.t === 'ch' && t.v === close && this.i === j)
+        const closer = this.toks[j]
+        const c = this.parseRow((t) => t === closer)
         this.next()
         return { k: 'fence', l: v, r: close, c }
       }
