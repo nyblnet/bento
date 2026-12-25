@@ -258,6 +258,19 @@ await run('paragraphs changing places', async () => {
   ok(/hB1.*hA2/.test(see) && see.indexOf('nB') < see.indexOf('nA') && await drawn(B), `headings and notes are numbered anew (${see})`)
 })
 
+await run('undo puts a comment back on its words', async () => {
+  await make('noted', 'Alpha beta gamma delta')
+  const id = await A.evaluate(() => { const b = window.bento.doc.body.find((x) => x.text === 'Alpha beta gamma delta').id; window.bento.store.commit((d) => { d.comments = { ...d.comments, kk: { id: 'kk', block: b, from: 6, to: 10, quote: 'beta', messages: [{ id: 'm', author: 'Ann', at: '2026-01-01T00:00:00.000Z', text: 'q' }] } } }); return b })
+  await settle()
+  const on = (p) => p.evaluate((id) => { const k = window.bento.doc.comments.kk, t = window.bento.doc.body.find((x) => x.id === id).text; return `${k.orphan ? 'detached' : t.slice(k.from, k.to)} | ${t}` }, id)
+  await put(A, id, 5, 16); await A.keyboard.press('Backspace'); await settle()
+  await put(B, id, 0); await B.keyboard.type('So '); await settle()
+  const mid = await on(A)
+  await A.bringToFront(); await A.keyboard.press('ControlOrMeta+z'); await settle()
+  const back = [await on(A), await on(B)]
+  ok(mid === 'detached | So Alpha delta' && back.every((x) => x === 'beta | So Alpha beta gamma delta'), `with their words in front of it, in both windows (${mid} → ${back.join(' / ')})`)
+})
+
 await run('suggesting', async () => {
   await A.evaluate(() => { window.bento.store.commit((d) => { d.track = true }) })
   await B.evaluate(() => { window.bento.store.commit((d) => { d.track = true }) })

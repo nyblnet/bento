@@ -113,7 +113,7 @@ function commitPlan(store: Store, plan: ImportPlan): ImportSummary | null {
   return s
 }
 
-/** The ⋯ menu's *Import history…*: pick, read, ask, add. */
+/** The File menu's *Import history…*: pick, read, ask, add. */
 export function openImport(host: ImportHost): void {
   const no = refusal(host)
   if (no) { tell(no); return }

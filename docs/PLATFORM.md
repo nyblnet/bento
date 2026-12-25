@@ -123,6 +123,17 @@ Authoritative spec: `docs/collab-design.md`. The non-negotiables:
   with already-shipped clients (deploy relay before client when a handshake
   changes).
 
+- **Sent is not delivered.** Edits made before a file was opened travel as a snapshot, which the
+  relay does not acknowledge, and drops without a word unless its number is higher than the
+  stored one's. They are owed until the room has them, and to each copy whose `hello` or
+  `need` says that it lacks them.
+
+- **`collab.sync.lack` (added 2026-12, optional)** names, by author, the edits that `vv` counts and
+  the state does not have, because they still wait for their place: `{"<author>": [5, 8]}`.
+  Numbers only: an edit that could not be placed is never written into a file or a snapshot.
+  A transport that stores a snapshot sends those edits again behind it (`getWaiting`), or the
+  relay drops them for good.
+
 **What was deleted leaves its identity behind, never its content.** Every app, with the
 kernel's engine or one of its own:
 - The sync state in a file (`collab.sync`), an invite copy or a snapshot says THAT something

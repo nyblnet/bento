@@ -157,33 +157,40 @@ function hold(o: any, name: string) {
   o[name] = async function (...a: any[]) { if (a[0] === null || a[0] === 'end') return was.apply(this, a); const v = await was.apply(this, a); reached(); await gate; return v }
   return { at, release: () => { o[name] = was; release() } }
 }
-/** Keep the next call of a crypto function waiting: a frame half made. */
-function holdCrypto(name: 'sign' | 'encrypt' | 'importKey') {
+/** Which call is the show's: the room's own frames (what this copy has, an empty edit frame,
+ *  presence) can still be under way when it starts, however long that is after `ready`. */
+const OF_SHOW: Record<string, (a: any[], c: any) => boolean> = {
+  importKey: (a) => a[0] === 'raw' && (a[2]?.name ?? a[2]) === 'AES-GCM', // (format, bytes, algorithm)
+  sign: (a) => new TextDecoder().decode(a[2]) === 'live',
+  encrypt: (a, c) => a[1] === c.tr.showKey, // sealed under the show's key, not the room's
+}
+/** Keep the show's next call of a crypto function waiting: a frame half made. */
+function holdCrypto(name: 'sign' | 'encrypt' | 'importKey', c: any) {
   const s = crypto.subtle as any, was = s[name].bind(s)
   let release = () => {}, reached = () => {}
   const at = new Promise<void>((r) => { reached = r }), gate = new Promise<void>((r) => { release = r })
-  s[name] = async (...a: any[]) => { delete s[name]; reached(); await gate; return was(...a) }
+  s[name] = async (...a: any[]) => { if (!OF_SHOW[name](a, c)) return was(...a); delete s[name]; reached(); await gate; return was(...a) }
   return { at, release: () => { delete s[name]; release() } }
 }
 const STEPS: Array<[string, (c: any) => ReturnType<typeof hold>]> = [
   ['the key is in', (c) => hold(c.tr, 'setShowKey')],
-  ['the key is being made', () => holdCrypto('importKey')],
+  ['the key is being made', (c) => holdCrypto('importKey', c)],
   ['the connection is ready', (c) => hold(c.tr, c.tr.showReady ? 'showReady' : 'writeReady')],
-  ['`live` is being signed', () => holdCrypto('sign')],
+  ['`live` is being signed', (c) => holdCrypto('sign', c)],
   ['`live` is out', (c) => hold(c.tr, 'sendVerb')],
-  ['the snapshot is being sealed', () => holdCrypto('encrypt')],
+  ['the snapshot is being sealed', (c) => holdCrypto('encrypt', c)],
   ['the snapshot is out', (c) => hold(c.tr, 'sendAudSnap')],
 ]
 for (const [what, held] of STEPS) {
   const c = await presenter(); c.join(); await until(() => c.tr.writeTicket, 3000)
-  await settle(40); log = [] // presence and the first snapshot are out: the next frame made is the show's
+  await settle(40); log = [] // presence and the first snapshot are out
   const h = held(c), s = start(c)
-  await Promise.race([h.at, settle(1500)])
+  const there = await Promise.race([h.at.then(() => true), settle(1500).then(() => false)])
   const before = log.length, stop = c.session.endShow()
   await settle(15); h.release(); await stop; await settle(30)
   edit(c, 'after the stop'); await settle(30)
   const after = log.slice(before).join(' ')
-  ok(s.how === 'cancelled' && (after === '' || after === 'end') && !await relayLive(c.doc) && idle(c), `${what}: ${s.how}; after the stop it sends ${after || 'nothing'}`)
+  ok(there && s.how === 'cancelled' && (after === '' || after === 'end') && !await relayLive(c.doc) && idle(c), `${what}: ${s.how}; after the stop it sends ${after || 'nothing'}`)
   c.leave()
 }
 
@@ -233,12 +240,12 @@ console.log('\nin order')
   // an edit is sealed faster than a whole deck: it must not overtake the snapshot,
   // which replaces what the relay holds
   const c = await presenter(); c.join(); await until(() => c.tr.writeTicket, 3000); await settle(60); log = []
-  const h = holdCrypto('encrypt'), s = start(c)
-  await Promise.race([h.at, settle(1500)])
+  const h = holdCrypto('encrypt', c), s = start(c)
+  const sealing = await Promise.race([h.at.then(() => true), settle(1500).then(() => false)])
   edit(c, 'typed while the snapshot is sealed'); await settle(50); h.release()
   await until(() => s.how !== 'pending', 3000); await settle(100)
   const held = [...(await relayOf(c.doc).state.storage.list({ prefix: 'show:op:' })).keys()].length
-  ok(said() === 'live audsnap edit' && held === 1, `an edit made while the first snapshot is sealed follows it (${said()}; the relay holds ${held})`)
+  ok(sealing && said() === 'live audsnap edit' && held === 1, `an edit made while the first snapshot is sealed follows it (${said()}; the relay holds ${held})`)
   c.leave()
 }
 

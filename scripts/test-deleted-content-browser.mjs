@@ -66,7 +66,7 @@ const HOW = {
   spaces: { start: [SHARE, ['Go live']], invite: [SHARE, ['Invite to edit']], stop: [SHARE, ['Stop sharing']] },
   type: { start: [SHARE, ['Go live']], invite: [SHARE, ['Invite to edit']], stop: [SHARE, ['Stop sharing']] },
   draw: { start: [['Share'], ['Start sharing']], invite: [['Share'], ['Save an invite copy']], stop: [['Share'], ['Stop sharing']] },
-  talk: { start: [['Start live session', 'Go live']], invite: [['More', 'Menu'], ['Save an invite copy', 'Go live and save']], stop: [['Live'], ['Stop sharing']] },
+  talk: { start: [['Share'], ['Start live session']], invite: [['Share'], ['Save an invite copy']], stop: [['Share'], ['Stop sharing']] },
 }
 
 async function press(p, steps) {

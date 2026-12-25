@@ -157,6 +157,17 @@ function engineOf(label: string, M: CrdtModule): Engine {
     return j
   }
 }
+// AND ONE ADDITION, 2026-12-25: a state also names the edits that are counted and not in it
+// (SyncStateJSON.lack). It is taken off here, after a look at it, so that everything else
+// must match as before; scripts/test-early-edits.ts is about the field itself.
+{
+  const proto = CANDIDATE_MODULE.SyncState.prototype as unknown as { toJSON(): StateJSON }, now = proto.toJSON
+  proto.toJSON = function (this: EngineState) {
+    const { lack, ...j } = now.call(this)
+    if (lack !== undefined && !(Object.keys(lack).length && Object.entries(lack).every(([a, ns]) => Array.isArray(ns) && ns.length && ns.every((n) => Number.isSafeInteger(n) && n > 0 && n <= j.vv[a])))) throw new Error('`lack` is there, and is not a list of counted edits')
+    return j
+  }
+}
 const BASELINE = engineOf('baseline', BASELINE_MODULE)
 const CANDIDATE = engineOf('candidate', CANDIDATE_MODULE)
 /**

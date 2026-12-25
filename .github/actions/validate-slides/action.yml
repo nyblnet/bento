@@ -936,3 +936,34 @@ runs:
       # names; the library stays inside its LZMA size budget.
       shell: bento-step {0}
       run: node scripts/test-slides-iconlib.ts
+    - name: Vector path morph engine rig
+      # slides/src/pathmorph.ts, DOM-free (#1113): parses all SVG path commands
+      # (including compact arc flags, scientific notation, implicit repeats) to
+      # cubic Béziers, equalizes mismatched vertex and subpath counts, aligns
+      # closed winding and cyclic start rotation, normalizes across differing
+      # pathBox viewBoxes, keeps open paths open, and returns null on malformed
+      # or oversized paths.
+      shell: bento-step {0}
+      run: node scripts/test-slides-path-morph.ts
+    - name: Text box style rig
+      # Discussion #571: TextElement boxFill, boxStroke, boxStrokeWidth,
+      # boxRadius and boxPadding — untrusted gate (accepting valid styles and
+      # dropping hostile url()/CSS breakouts), TOKEN_KEYS palette and design
+      # token binding, schema bounds, compact round-trip, CRDT sync and WCAG
+      # contrast compositing.
+      shell: bento-step {0}
+      run: node scripts/test-slides-text-box-style.ts
+    - name: Text typewriter planner and wiring rig
+      # #1111: fx.typeWriter on TextElement — common-prefix morph diffing,
+      # grapheme-safe Unicode/emoji splitting, block breaks and math atoms,
+      # [0.08, 1] s/char clamping with 6 s cap, gate/compact round-trip, and
+      # present.ts / inspector wiring pins.
+      shell: bento-step {0}
+      run: node scripts/test-slides-text-typewriter.ts
+    - name: Slides auto-advance rig
+      # Discussion #822: per-slide and deck-wide auto-advance timing resolution
+      # (including explicit 0 manual holds and interactive state slides),
+      # deterministic timer lifecycle (pause/resume/suspend/dispose), untrusted
+      # gate [0, 3600], JSON Schema parity, compact round-trip, and CRDT sync.
+      shell: bento-step {0}
+      run: node scripts/test-slides-autoadvance.ts

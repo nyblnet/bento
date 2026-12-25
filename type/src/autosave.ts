@@ -101,6 +101,12 @@ function scheduleAutosave(ctx: FeatureContext) {
   autosaveTimer = setTimeout(() => { void runAutosave(ctx); }, AUTOSAVE_DEBOUNCE_MS);
 }
 
+/** Write the recovery copy now, for a change it must not be older than. */
+export function snapshotNow(ctx: FeatureContext): Promise<void> {
+  if (autosaveTimer) clearTimeout(autosaveTimer);
+  return runAutosave(ctx);
+}
+
 async function runAutosave(ctx: FeatureContext): Promise<void> {
   const doc = ctx.store.doc;
   if (doc.readonly) return;

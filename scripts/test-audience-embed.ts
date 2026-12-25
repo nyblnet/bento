@@ -18,6 +18,8 @@
 //   3. live edits, `projectOp`, on ops the REAL engine emits mid-show: an embed
 //      inserted, an embed's document replaced, a slide carrying one inserted,
 //      and "Save slide as layout" (one whole-value `layouts` register).
+// What belongs to the show (slide times, the typewriter, a text box's style)
+// travels in every kind of copy, in the deck and in a deck embedded in it.
 // Controls: the embedded CONTENT still arrives; the presenter's deck and the
 // ops sent to the real room are not modified (projection is copy-on-write);
 // a plain embed with no envelope passes through as the same object.
@@ -236,6 +238,31 @@ console.log('\n5 · the embedded deck\'s notes, comments, status and assignees, 
   }
   const pic = { op: 'set', k: 'assets.pic', v: PIC } as unknown as Op
   ok(projectOp(pic) === pic, 'a picture sent live passes through as the same op')
+}
+
+console.log('\nwhat belongs to the show travels, in the deck and in a deck embedded in it\n')
+{
+  const { stripCollabSecrets, PRESENT_ONLY_HIDES, TEMPLATE_HIDES } = await import('../slides/src/envelope.ts')
+  const showDeck = (extra: object = {}) => ({
+    format: 'bento/slides', version: 1, title: 'show', size: { width: 1280, height: 720 }, theme: {},
+    present: { autoAdvance: 5, loop: true, typeWriterSeconds: 0.01 },
+    slides: [{ id: 'w1', background: '#fff', transition: 'none', notes: 'NOTES', comments: [{ id: 'c', author: 'SOMEBODY', text: 'x' }], status: 'draft', owner: 'SOMEBODY', autoAdvance: 0,
+      elements: [{ id: 't', type: 'text', x: 0, y: 0, w: 9, h: 9, html: 'words', fx: { typeWriter: true }, boxFill: '#eee', boxStroke: '#111', boxStrokeWidth: 2, boxRadius: 3, boxPadding: 4 }] }],
+    ...extra,
+  })
+  const fields = (d: { present?: unknown; slides: Array<Record<string, unknown>> }) => JSON.stringify([d.present, d.slides[0].autoAdvance, (d.slides[0].elements as unknown[])[0]])
+  const want = fields(showDeck())
+  const whole = () => {
+    const d = showDeck({ assets: { src: JSON.stringify(showDeck(INNER)) }, docId: 'PRESENTER-DOCID', collab: { room: 'wPRESENTER-ROOM', key: 'K' } })
+    ;(d.slides[0].elements as unknown[]).push({ id: 'e', type: 'embed', app: 'slides', doc: showDeck(INNER) }, { id: 'f', type: 'embed', app: 'slides', doc: 'asset:src' })
+    return d as unknown as BentoDoc
+  }
+  const copy = (hides: readonly string[]) => { const d = whole(); stripCollabSecrets(d, { hides }); return d }
+  for (const [name, out] of [['audience copy', projectDoc(whole(), ticket).doc], ['present-only file', copy(PRESENT_ONLY_HIDES)], ['template', copy(TEMPLATE_HIDES)]] as const) {
+    const at = out as unknown as { slides: Array<{ elements: Array<{ doc?: never }> }>; assets: Record<string, string> }
+    ok(fields(out as never) === want && fields(at.slides[0].elements[1].doc!) === want && fields(JSON.parse(at.assets.src)) === want,
+      `${name}: slide times, the typewriter and a text box's style arrive, at both depths`)
+  }
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed${MUTATE ? ' (mutated: failures expected)' : ''}`)
