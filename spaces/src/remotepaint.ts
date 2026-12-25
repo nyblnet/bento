@@ -724,16 +724,26 @@ export class RemotePaint {
       // Where the cut was: what is left of the line is its start and then what
       // they had not seen; the new line is the rest, but for that. (A space on
       // both sides of the cut makes more than one place possible.)
-      for (let h = most; h >= 0; h--) {
+      // "this and " is "this " and "and ", or "this", " and" and " ": a letter on
+      // both sides of what they had not seen can be either one. The first way is
+      // right far more often, so it is tried everywhere before the second.
+      for (const second of [false, true]) for (let h = most; h >= 0; h--) {
         const extra = now.slice(h)
         let from = h
         while (from < mine.length && sp(mine[from]) === ' ') from++
-        const got = has(cut, from)
+        const rest = (g: Set<number>): number[] => mine.map((_, i) => i).filter((i) => i >= from && !g.has(i))
+        const is = (at: number[], part: string[]): boolean => at.length === part.length && at.every((i, k) => sp(mine[i]) === sp(part[k]))
+        let got = has(cut, from)
         if (!got) continue
-        const missing = mine.map((_, i) => i).filter((i) => i >= from && !got.has(i))
-        if (missing.length !== extra.length || missing.some((i, k) => sp(mine[i]) !== sp(extra[k]))) continue
+        let missing = rest(got)
+        if (!is(missing, extra)) {
+          const theirs = second ? has(extra, from) : null
+          if (!theirs || !is(rest(theirs), cut)) continue
+          missing = [...theirs]
+          got = new Set(rest(theirs))
+        }
         if (Math.min(s.a.u, s.f.u) <= htmlUnits(mine.slice(0, h).join(''))) return
-        const kept = (i: number): boolean => i >= from && (got.has(i) || !!wrote[i])
+        const there = got, kept = (i: number): boolean => i >= from && (there.has(i) || !!wrote[i])
         if (missing.some((i) => wrote[i])) {
           write(s.id, mine.slice(0, h).join('') + extra.filter((_, k) => !wrote[missing[k]]).join(''))
           write(b.id, mine.filter((_, i) => kept(i)).join(''))

@@ -182,6 +182,22 @@ try {
     ok(await both(A, B, 'last', `Last line${LET.slice(0, 14)}`), 'A adds lines above and takes them away while B types')
     await B.keyboard.press(`${MOD}+z`)
     ok(await both(A, B, 'last', 'Last line') && await both(A, B, 'a', `Alpha:hello${DIG.slice(0, 20)}`), 'B\'s undo takes back B\'s words and none of A\'s')
+    // no pause in it anywhere near the 0.6 s that ends an undo step
+    await sit(A, 'a')
+    const seen = B.evaluate(() => new Promise((done) => {
+      const t0 = performance.now(), at = []; let last = window.H('a').length
+      const id = setInterval(() => {
+        const n = window.H('a').length
+        if (n !== last) { last = n; at.push(performance.now() - t0) }
+        if (performance.now() - t0 > 3600) { clearInterval(id); done(at) }
+      }, 20)
+    }))
+    for (let i = 0; i < 40; i++) { await A.keyboard.type(LET[i]); await pause(60) }
+    const when = [0, ...await seen], gap = Math.max(0, ...when.slice(1).map((t, i) => t - when[i]))
+    ok(when.length > 3 && gap < 1000, `forty letters without a pause are seen while they are typed, never more than a second behind (${when.length - 1} times, longest wait ${gap.toFixed(0)} ms)`)
+    await both(A, B, 'a', `Alpha:hello${DIG.slice(0, 20)}${LET}`)
+    await A.keyboard.press(`${MOD}+z`)
+    ok(await both(A, B, 'a', `Alpha:hello${DIG.slice(0, 20)}`), 'and one undo takes back all forty')
     await agree(A, B, 'and both have the same page, shown as it is stored')
     ok(!A.errors.length && !B.errors.length, `no errors (${[...A.errors, ...B.errors].slice(0, 2).join(' | ')})`)
     await close()
@@ -310,6 +326,14 @@ try {
     ok(await B.evaluate(() => window.host('b').textContent) === 'Bravo:にほん', 'a word being composed is not touched by an edit that arrives')
     await cdp.send('Input.insertText', { text: '日本' })
     ok(await both(A, B, 'b', 'Bravo:日本') && await both(A, B, 'a', 'Alpha:during'), 'it ends as the word that was chosen, and what had arrived is there')
+    // …while the writer's own run is due to go out
+    await sit(B, 's2')
+    await B.keyboard.type('ab')
+    for (const text of ['か', 'かん', 'かんじ', 'かんじで']) { await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length }); await pause(300) }
+    ok(await B.evaluate(() => window.host('s2').textContent) === 'second of threeabかんじで', 'a word that takes over a second to compose is not cut by a run being sent')
+    await cdp.send('Input.insertText', { text: '漢字で' })
+    ok(await both(A, B, 's2', 'second of threeab漢字で'), 'and is there as it was chosen')
+    await sit(B, 'b')
     // …in the very line the other person is typing in
     await sit(A, 'b', 0)
     await cdp.send('Input.imeSetComposition', { text: 'ご', selectionStart: 1, selectionEnd: 1 })
@@ -417,6 +441,14 @@ try {
     for (let i = 0; i < 6; i++) { await A.keyboard.press(`${MOD}+Shift+z`); await pause(120) }
     await agree(A, B, 'and redoes as often')
     ok(await shot() === full, 'the page is what it was before the first undo')
+    // two values in one step, and B has changed one of them since
+    await A.evaluate(() => window.bento.updateBlock('code', { html: 'y = 2', lang: 'python' }))
+    await until(B, () => window.B('code').lang === 'python')
+    await B.evaluate(() => window.bento.updateBlock('code', { lang: 'ts' }))
+    await until(A, () => window.B('code').lang === 'ts')
+    await A.keyboard.press(`${MOD}+z`)
+    ok(await both(A, B, 'code', 'let x = 1') && await until(B, () => window.B('code').lang === 'ts') && await A.evaluate(() => window.B('code').lang) === 'ts', 'what B has changed since stays, and the rest of A\'s step is taken back')
+    ok(/part of this/.test(await A.evaluate(() => document.querySelector('.sp-notice.sp-on')?.textContent ?? '')), 'and A is told')
     // what cannot be taken back without taking B's work with it is not
     await A.keyboard.press(`${MOD}+Alt+n`); await pause(400)
     const pg = await A.evaluate(() => window.bento.doc.pages.at(-1).id)
@@ -476,15 +508,16 @@ try {
     await A.evaluate(() => window.bento.moveBlock('s2', { pageId: 'other' })); await pause(600)
     ok(await B.evaluate(() => window.bento.doc.pages.flatMap((p) => p.blocks).filter((b) => /second of three/.test(b.html ?? '')).length === 1) && /moved/.test(await notice(B)), 'a line moved to another page is there once, and B is told it was moved')
     // joined and split while B writes on
-    for (const [round, act] of [['joined', async () => { await A.keyboard.press('Home'); await A.keyboard.press('Backspace') }], ['split', async () => { await A.keyboard.press('Enter') }]]) {
+    // (120 to 140 ms in is when the space they typed is there and the word after it is not)
+    for (const when of [130, 140, 200]) for (const [round, act] of [['joined', async () => { await A.keyboard.press('Home'); await A.keyboard.press('Backspace') }], ['split', async () => { await A.keyboard.press('Enter') }]]) {
       const ids = await A.evaluate((r) => window.bento.insertBlocks('pg', null, [{ type: 'p', html: `${r} first` }, { type: 'p', html: 'then this' }]), round)
       await until(B, (i) => !!window.host(i), ids[1])
       await sit(B, ids[1]); await sit(A, ids[1], 4)
       const go = (async () => { for (const c of ' and on') { await B.keyboard.type(c); await pause(45) } })()
-      await pause(140); await act(); await go; await pause(600)
-      const got = await A.evaluate((r) => { const l = window.bento.doc.pages[0].blocks.map((b) => (b.html ?? '').replace(/&nbsp;/g, ' ')); const i = l.findIndex((h) => h.startsWith(r)); return l.slice(i, i + 3) }, round)
+      await pause(when); await act(); await go; await pause(600)
+      const got = await A.evaluate((r) => { const l = window.bento.doc.pages[0].blocks.map((b) => (b.html ?? '').replace(/&nbsp;/g, ' ')); const i = l.findLastIndex((h) => h.startsWith(r)); return l.slice(i, i + 3) }, round)
       const want = round === 'joined' ? got[0] === 'joined firstthen this and on' && !/then|and on/.test(got[1]) : got[0] === 'split first' && got[1].trim() === 'then' && got[2].trim() === 'this and on'
-      ok(want, `a line ${round} while B writes at its end: B's words stay with it, once (${JSON.stringify(got)})`)
+      ok(want, `a line ${round} ${when} ms into a run B writes at its end: B's words stay with it, once (${JSON.stringify(got)})`)
     }
     // undo through formatting: letters keep their place and their order
     await B.locator('[data-edit="sel"]').click(); await B.keyboard.press('Home'); await B.keyboard.press('Shift+End'); await B.keyboard.press(`${MOD}+b`); await pause(500)

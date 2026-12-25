@@ -1141,6 +1141,7 @@ export class Editor {
       this.notice(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'))
     })
     session.mayApply = () => this.mayApply()
+    this.store.onPartly = () => this.notice(t('Someone has changed part of this since; that part was left as it is.'))
     this.store.onRefused = () => { this.syncHistoryButtons(); this.notice(t('Someone has changed this since, so it was left as it is.')) }
     this.watchHands()
     this.collab.tryJoin()
