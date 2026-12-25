@@ -21,7 +21,7 @@ for (const app of ['slides', 'spaces', 'type', 'draw', 'talk']) {
   st.apply(d, [copy(early)])
   const j = copy(st.toJSON()), again = SyncState.fromJSON('b', j), d2 = copy(d); again.adopt(d2)
   const place = { a: 'y', s: 1, l: 4, op: 'ins', kind: 'slide', id: 'p', ord: 'k', node: { id: 'p', name: 'first', ...(inner[app] ? { [inner[app]]: [] } : {}) } }
-  again.apply(d2, copy([place, early])); const twice = again.lack(true); again.apply(d2, copy([{ ...early, v: 'no' }]))
+  again.apply(d2, copy([place, early])); const twice = again.lack?.(true); again.apply(d2, copy([{ ...early, v: 'no' }]))
   ok(JSON.stringify(j.lack) === '{"z":[1]}' && !JSON.stringify(j).includes('waits') && d2[kids[app]][0]?.name === 'waits' && !twice, `${app}: a file says which edit is not in it, and nothing of what that said; sent again, it is taken, once`)
 }
 for (const app of ['slides', 'type']) {
@@ -71,24 +71,24 @@ for (const app of ['slides', 'type']) {
   for (const x of [ben, c, dan]) { x.st.apply(x.doc, copy(box)); x.st.apply(x.doc, copy([...typed, ...more])) }
   ok([ben, c, dan].every((x) => texts(x) === 'old|box one two') && !dan.st.toJSON().lack, `the box comes: they are in it (“${texts(dan)}”), and nothing waits any more`)
   const eva = open('e'); eva.st.apply(eva.doc, copy([...box, ...more])) // the one between is missing
-  const fay = again(eva, 'f'); fay.st.apply(fay.doc, copy([...typed, ...eva.st.waiting()]))
+  const fay = again(eva, 'f'); fay.st.apply(fay.doc, copy([...typed, ...(eva.st.waiting?.() ?? [])]))
   ok(texts(eva) === 'old|box' && texts(fay) === 'old|box one two', `nor is an edit lost that came before the one it follows, if it is sent again (“${texts(fay)}”)`)
   const gus = open('g'); gus.st.apply(gus.doc, copy(box)); gus.st.apply(gus.doc, copy(typed).map((o: any) => ({ ...o, el: 's\u001fgone' })))
   gus.st.apply(gus.doc, [{ a: 'z', s: 1, l: 99, op: 'del', kind: 'element', id: 's\u001fgone' }])
-  ok(!gus.st.toJSON().lack && !gus.st.waiting().length, 'what waits for something deleted is not missing, and not sent again')
+  ok(!gus.st.toJSON().lack && !gus.st.waiting?.().length, 'what waits for something deleted is not missing, and not sent again')
   const old = open('h', Older); old.st.mergeSnapshot(old.doc, base(), copy(waits))
   ok(texts(old) === 'old' && texts({ doc: base(), st: Older.fromJSON('i', copy(waits)) }) === 'old', 'an older version opens and merges such a state')
   {
     // an edit after a gap is in no state either; `vv` stops before it. One of a kind that only a later version knows, too
     const x = open('x'), after = [{ a: 'u', s: 2, l: 9, op: 'set', k: 'title', v: 'AFTER' }, { a: 'later', s: 3, l: 9, op: 'mark', at: 7 }]
     x.st.apply(x.doc, copy(after)); const j = JSON.stringify(x.st.toJSON()), y = again(x, 'y')
-    ok(!j.includes('AFTER') && !y.st.vv.u && JSON.stringify(x.st.waiting().map((o: any) => o.a)) === '["later","u"]', 'an edit after a gap is sent again, too, and also one of a newer version; saving goes on')
-    y.st.apply(y.doc, copy([{ a: 'u', s: 1, l: 8, op: 'set', k: 'title', v: 'one' }, ...x.st.waiting()]))
+    ok(!j.includes('AFTER') && !y.st.vv.u && JSON.stringify((x.st.waiting?.() ?? []).map((o: any) => o.a)) === '["later","u"]', 'an edit after a gap is sent again, too, and also one of a newer version; saving goes on')
+    y.st.apply(y.doc, copy([{ a: 'u', s: 1, l: 8, op: 'set', k: 'title', v: 'one' }, ...(x.st.waiting?.() ?? [])]))
     ok(y.doc.title === 'AFTER' && y.st.vv.u === 2, 'and has its turn when the one before it comes')
     // the real edit is never refused for something that stood in for it
     const t = open('t'), del = { a: 't2', s: 1, l: 99, op: 'del', kind: 'element', id: 's\u001fk' }, put = { a: 'v', s: 2, l: 5, op: 'ins', kind: 'element', id: 's\u001fk', sl: 's', ord: 'k', node: { id: 'k', type: 'text', html: 'KEPT' } }
     t.st.apply(t.doc, copy([put, del])); const t2 = again(t, 't3'); t2.st.apply(t2.doc, copy([{ a: 'v', s: 1, l: 4, op: 'set', k: 'title', v: 'v' }, put, { ...put, a: 'w2', s: 1, l: 120 }]))
-    ok(!t.st.waiting().length && texts(t2) === 'old|KEPT', 'after a gap, for something deleted: not sent again, and taken by a copy that gets it')
+    ok(!t.st.waiting?.().length && texts(t2) === 'old|KEPT', 'after a gap, for something deleted: not sent again, and taken by a copy that gets it')
   }
   {
     // Ben deletes a box while Ann types in it, and takes that back: her words are beaten, and nobody sees them
@@ -100,7 +100,7 @@ for (const app of ['slides', 'type']) {
     // a slide deleted by somebody who did not know the box, and put back: the box is there, and what was set there early
     const c = open('o'), box2 = { a: 'w', s: 1, l: 4, op: 'ins', kind: 'element', id: 's2\u001fbox', sl: 's2', ord: 'k', node: { id: 'box', type: 'text', html: '' } }, set = { a: 'w3', s: 1, l: 5, op: 'set', sl: 's2', el: 's2\u001fbox', k: 'alt', v: 'EARLY' }
     c.st.apply(c.doc, copy([set, { a: 'v', s: 1, l: 9, op: 'del', kind: 'slide', id: 's2' }]))
-    const c2 = again(c, 'o2'); c2.st.apply(c2.doc, copy([box2, ...c.st.waiting(), { a: 'v', s: 2, l: 10, op: 'ins', kind: 'slide', id: 's2', ord: 'z', node: { id: 's2', background: '#fff', notes: '', elements: [] } }]))
+    const c2 = again(c, 'o2'); c2.st.apply(c2.doc, copy([box2, ...(c.st.waiting?.() ?? []), { a: 'v', s: 2, l: 10, op: 'ins', kind: 'slide', id: 's2', ord: 'z', node: { id: 's2', background: '#fff', notes: '', elements: [] } }]))
     ok(c2.doc.slides[1]?.elements[0]?.alt === 'EARLY' && !JSON.stringify(c.st.toJSON()).includes('EARLY'), 'a slide deleted by somebody who did not know the box on it: what waits for the box is not over')
   }
   {
@@ -112,18 +112,18 @@ for (const app of ['slides', 'type']) {
   {
     // not without end: what nobody can place is sent again only up to a size, and not for years
     const huge = open('g5'), of = (n: number) => Array.from({ length: n }, (_, i) => ({ a: 'w', s: i + 1, l: 5, op: 'set', sl: 's', el: 's\u001fbig', k: `p${i}`, v: 'x'.repeat(20000) }))
-    huge.st.apply(huge.doc, of(60)); const sent = huge.st.waiting(), lack = huge.st.toJSON().lack
+    huge.st.apply(huge.doc, of(60)); const sent = huge.st.waiting?.() ?? [], lack = huge.st.toJSON().lack
     ok(sent.length > 45 && sent.length < 51 && lack?.w?.length === 60, `a megabyte at most is sent again (${sent.length} of 60), and the state names all that it lacks (${lack?.w?.length})`)
     huge.st.apply(huge.doc, [{ a: 'y', s: 1, l: 60_000, op: 'set', k: 'title', v: 'much later' }])
-    ok(!huge.st.waiting().length && huge.st.toJSON().lack?.w?.length === 60, 'nor what had no place in fifty thousand edits, though it is still named')
-    const one = open('g6'); one.st.apply(one.doc, [{ ...of(1)[0], v: 'x'.repeat(1_100_000) }]); ok(one.st.waiting().length === 1, 'a single large one is')
+    ok(!huge.st.waiting?.().length && huge.st.toJSON().lack?.w?.length === 60, 'nor what had no place in fifty thousand edits, though it is still named')
+    const one = open('g6'); one.st.apply(one.doc, [{ ...of(1)[0], v: 'x'.repeat(1_100_000) }]); ok(one.st.waiting?.().length === 1, 'a single large one is')
   }
   {
     // an edit on its way to a copy that merges a snapshot meanwhile: both sides of `lack`
     const h = open('h4'), r = open('r4'), set = { a: 'w', s: 1, l: 5, op: 'set', sl: 's', el: 's\u001fz', k: 'alt', v: 'EARLY' }, z = { a: 'q', s: 1, l: 3, op: 'ins', kind: 'element', id: 's\u001fz', sl: 's', ord: 'k', node: { id: 'z', type: 'text', html: '' } }
     h.st.apply(h.doc, copy([set])); r.st.apply(r.doc, copy([z, set])); h.st.mergeSnapshot(h.doc, copy(r.doc), copy(r.st.toJSON()))
-    const u = again(h, 'u'), v = open('v5'), w5 = open('w5'); w5.st.apply(w5.doc, copy([set])); v.st.mergeSnapshot(v.doc, base(), copy(w5.st.toJSON())); const was = v.st.lack(); v.st.mergeSnapshot(v.doc, copy(r.doc), copy(r.st.toJSON()))
-    ok(els(u.doc)[1]?.alt === 'EARLY' && !u.st.lack(true) && was?.w?.[0] === 1 && !v.st.lack(true) && els(v.doc)[1]?.alt === 'EARLY', 'a snapshot that has the edit brings it, and nothing is missing any more')
+    const u = again(h, 'u'), v = open('v5'), w5 = open('w5'); w5.st.apply(w5.doc, copy([set])); v.st.mergeSnapshot(v.doc, base(), copy(w5.st.toJSON())); const was = v.st.lack?.(); v.st.mergeSnapshot(v.doc, copy(r.doc), copy(r.st.toJSON()))
+    ok(els(u.doc)[1]?.alt === 'EARLY' && !u.st.lack?.(true) && was?.w?.[0] === 1 && !v.st.lack?.(true) && els(v.doc)[1]?.alt === 'EARLY', 'a snapshot that has the edit brings it, and nothing is missing any more')
   }
   {
     // whatever the order and however often: the same document

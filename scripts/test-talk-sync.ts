@@ -1025,7 +1025,7 @@ ok(TALK_SHAPE.maps.has('votes'), 'poll votes are a per-key map')
     const gone = `${GENERAL}\u001fnever`
     engine.apply(w as never, [{ a: 'far', s: 1, l: 900, op: 'set', sl: GENERAL, el: gone, k: 'text', v: 'WAIT-TEXT' }, { a: 'far', s: 2, l: 901, op: 'set', sl: GENERAL, el: gone, k: 'name', v: 'WAIT-NAME' }] as never)
     const j = JSON.stringify(engine.toJSON())
-    ok(engine.waiting().length === 2 && !j.includes('WAIT-') && (engine.toJSON() as { lack?: Record<string, number[]> }).lack?.far?.length === 2, 'the words of edits that wait for a message are in no file, with a timer or without')
+    ok((engine as { waiting?(): unknown[] }).waiting?.().length === 2 && !j.includes('WAIT-') && (engine.toJSON() as { lack?: Record<string, number[]> }).lack?.far?.length === 2, 'the words of edits that wait for a message are in no file, with a timer or without')
   }
   // reopened from that file, the copy still refuses the message
   const saved = clone(a.doc)
