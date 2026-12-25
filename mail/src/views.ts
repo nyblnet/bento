@@ -12,9 +12,10 @@ import type { Store } from './store.ts';
 import type { Chrome } from './chrome.ts';
 import { mountMailView } from './mailview.ts';
 import { mountCalendarView } from './calview.ts';
-import { Commands, withKey } from './commands.ts';
+import { Commands, withKey, appleKeys } from './commands.ts';
 import { mountKeySeq } from './goto.ts';
 import { overlayOpen } from './mail-ui.ts';
+import { openPalette } from './palette.ts';
 import { announce, speakUndo } from './announce.ts';
 import { installSnippetCommands } from './snippets-ui.ts';
 import { mountMeetings } from './meetings-ui.ts';
@@ -46,18 +47,41 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
   const toastBox = el('div', 'm-toast');
   speakUndo(store);
   toastBox.hidden = true;
+  const toastText = el('span', 'm-toast-text');
+  // Undo on the toast takes back the change the toast announced and no other:
+  // it is there while that change is the one the next undo takes back. A snooze
+  // ending or a sync in between is no such change, and leaves it there.
+  let toastStep = 0;
+  const toastUndo = button('m-toast-undo', () => {
+    const had = toastBox.contains(document.activeElement);
+    if (toastStep && store.undoStep === toastStep) store.undo();
+    toastBox.hidden = true;
+    if (had) views[current].focusList?.();   // the button is gone: Tab goes on from the list
+  });
+  toastBox.append(toastText);
+  store.on(() => { if (toastStep && store.undoStep !== toastStep) { toastStep = 0; toastUndo.remove(); } });
   let toastTimer = 0;
+  const hideToast = () => {
+    // not from under the pointer, or a keyboard on its way to Undo
+    if (!toastUndo.isConnected || !toastBox.matches(':hover, :focus-within')) toastBox.hidden = true;
+    else toastTimer = window.setTimeout(hideToast, 1500);
+  };
 
   const commands = new Commands();
   const ctx: AppContext = {
     store, chrome, viewerTz, commands,
     prefsChanged() { views[current].shown?.(); },
-    toast(text) {
-      toastBox.textContent = text;
+    toast(text, undoable = false) {
+      toastText.textContent = text;
+      toastUndo.textContent = t('Undo');
+      toastUndo.title = t('Undo (⌘Z)');
+      toastStep = undoable ? store.undoStep : 0;
+      if (toastStep) toastBox.append(toastUndo); else toastUndo.remove();
       toastBox.hidden = false;
-      announce(text);
+      // said with the key: by the time the button is found, it may be gone
+      announce(toastStep ? `${text} ${t('Undo with ⌘Z.')}` : text);
       clearTimeout(toastTimer);
-      toastTimer = window.setTimeout(() => { toastBox.hidden = true; }, 4000);
+      toastTimer = window.setTimeout(hideToast, toastStep ? 6000 : 4000);
     },
     show(view) {
       current = view;
@@ -98,6 +122,8 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
     { id: 'file.save-as', group: 'file', label: () => t('Save as…'), shown: '⇧⌘S', run: () => void save(true) },
     { id: 'app.undo', group: 'app', label: () => t('Undo'), shown: '⌘Z', keys: ['z'], enabled: () => store.canUndo, run: () => { store.undo(); } },
     { id: 'app.redo', group: 'app', label: () => t('Redo'), shown: '⇧⌘Z', enabled: () => store.canRedo, run: () => { store.redo(); } },
+    { id: 'app.palette', group: 'app', label: () => t('Command palette'), shown: '⌘K',
+      run: () => openPalette(ctx, current, (q) => { ctx.show('mail'); views.mail.search?.(q); }) },
     { id: 'app.shortcuts', group: 'app', label: () => t('Keyboard shortcuts'), keys: ['?'], run: () => openShortcuts(ctx) },
     { id: 'app.preferences', group: 'app', label: () => t('Preferences'), shown: '⌘,', run: () => openPreferences(ctx) },
     { id: 'app.offline', group: 'app', label: () => t('Offline mode…'), run: () => openPreferences(ctx, 'offline') },
@@ -120,6 +146,16 @@ export function mountViews(store: Store, chrome: Chrome, save: (forcePicker?: bo
     if (mod && !e.altKey && e.key.toLowerCase() === 'z' && !typing) {
       e.preventDefault();
       if (e.shiftKey) store.redo(); else store.undo();
+      return;
+    }
+    // ⌘K, also from a text field such as the search box, where it means nothing
+    // else. On an Apple keyboard Ctrl+K is not it: there it deletes to the end
+    // of the line, in every field.
+    if ((appleKeys() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+      seqKeys.cancel();
+      if (overlayOpen() || views[current].busy?.()) return;
+      e.preventDefault();
+      commands.run('app.palette');
       return;
     }
     if (mod && !e.altKey && !e.shiftKey && e.key === ',') {

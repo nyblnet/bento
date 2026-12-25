@@ -23621,6 +23621,38 @@ writes Word files itself (#1388), so it imports `docx-write` (one Word writer, s
 writer could not hold) and `xml` (the reader that refuses a DOCTYPE). `scripts/test-convert/boundary.ts` lists the three
 imports with their reasons; any other one, or a listed one that is gone, fails.
 
+## 2026-12-25 — bento/mail: what an action acts on, and what an Undo takes back (unreleased)
+
+- **An action never touches a conversation the person cannot see as chosen.**
+  One function decides (`targets()`, mailview.ts), in this order: the row a menu
+  or a swipe is on; the open conversation, alone; all the picked ones; the one
+  under the cursor. Picking puts an open conversation away, so the last thing
+  done is what counts. #1140 let picks win over the open conversation, and `e`
+  archived another one than the one being read.
+- **Picks belong to the list they were made in.** Another folder, label, split
+  or search ends them, compared by what the list shows, not at each way there.
+  New mail in the list is not picked. The bar's buttons act on the picks also
+  while a conversation is open, since they stand beside the count.
+- **What works on one conversation only** (reply, note, rename, merge, mute)
+  says so while several are picked. It never falls back to the cursor's row.
+- **⌘K is Ctrl+K only off Apple keyboards.** There Ctrl with a letter edits
+  text, in every field, the message body included. The palette needs each typed
+  word to begin a word of a command (or to be in one, from three letters):
+  slides' scattered letters would make a search word run a command on Enter.
+- **The toast's Undo is tied to a step (`store.undoStep`), not to `rev`.** Time
+  passing (`settle`) and a sync (`project`) are not steps and leave it valid.
+- **What the server last said of a message is kept on the message** (`srv`,
+  remote.ts), not in a table beside the document. An undo restores an older copy
+  of every message, and only a record of the same age tells the server's moves
+  since then from the person's. Like the message, it never reaches a file.
+- **An undo is brought in step with the server before anyone sees it**
+  (`store.onRestore`, set by sync.ts). Done after the redraw, as it was, the
+  mail that came since was gone for a moment: it closed when open, and was no
+  longer picked.
+- **A dialog that closes hands focus back, and that chooses nothing**
+  (`focusReturning`, mail-ui.ts). Focus on a row otherwise puts the cursor there,
+  and a command run from the palette would act on it.
+
 ## 2026-12-25 — bento/talk: the bar as slides has it, and the messages from the keyboard (#1138 and #1151 together)
 
 - **Where a command lives** follows slides (2026-10-30): the wordmark is the File menu (export, import, JSON, About), Save ▾ holds

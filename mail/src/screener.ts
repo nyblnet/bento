@@ -89,6 +89,8 @@ export interface Splits {
   /** the strip of tabs (and the New split button); paint() shows it over the inbox */
   strip: HTMLElement;
   paint(): void;
+  /** the split the inbox shows */
+  current(): string;
   /** back to the first split: the inbox was picked from the sidebar */
   home(): void;
   /** the "Move sender to" menu */
@@ -163,8 +165,8 @@ export function createSplits(d: SplitsDeps): Splits {
       setSenderAction(doc, v.sender, split ? { screen, split } : { screen }, () => uid('r'));
     }, screen === 'in' ? t('Let in {sender}', { sender: name }) : t('Screen out {sender}', { sender: name }));
     ctx.toast(screen === 'in'
-      ? (split ? t('{sender} is in, in {split}. Undo with ⌘Z.', { sender: name, split: splitName(split) }) : t('{sender} is in. Undo with ⌘Z.', { sender: name }))
-      : t('{sender} is screened out. Undo with ⌘Z.', { sender: name }));
+      ? (split ? t('{sender} is in, in {split}.', { sender: name, split: splitName(split) }) : t('{sender} is in.', { sender: name }))
+      : t('{sender} is screened out.', { sender: name }), true);
   }
 
   function moveSender(th: Thread, split: string) {
@@ -173,7 +175,7 @@ export function createSplits(d: SplitsDeps): Splits {
     if (split !== v.split) d.stepPast(th);
     store.commit((doc) => { setSenderAction(doc, v.sender, { split }, () => uid('r')); },
       t('Move sender to {split}', { split: splitName(split) }));
-    ctx.toast(t('Mail from {sender} goes to {split} now. Undo with ⌘Z.', { sender: who(v), split: splitName(split) }));
+    ctx.toast(t('Mail from {sender} goes to {split} now.', { sender: who(v), split: splitName(split) }), true);
   }
 
   function setScreening(on: boolean) {
@@ -481,6 +483,7 @@ export function createSplits(d: SplitsDeps): Splits {
   return {
     reset() { cls = null; verdicts = new Map(); waiting = null; inbox = null; keptBefore = kept; kept = new Map(); },
     forget() { kept = new Map(); keptBefore = new Map(); keptRev = ''; },
+    current: () => current,
     home() { current = 'people'; },
     inboxRows(threads) {
       if (!splitIds().includes(current)) current = 'people';
