@@ -265,6 +265,8 @@ console.log('\nundo with somebody else in the space\n')
   const say = (s: Store): (() => number) => { let n = 0; s.onRefused = () => { n++ }; return () => n }
   const both = new Store(doc('one'))
   const told = say(both)
+  let part = 0
+  both.onPartly = () => { part++ }
   both.commit(() => { both.page!.blocks[1].html = 'older step' })
   both.commit(() => { const b = both.page!.blocks[0] as Block & { done?: boolean; tone?: string }; b.done = true; b.tone = 'tip' })
   both.commit(() => { both.doc.pages.push({ id: 'mine', title: 'Mine', blocks: [{ id: 'mb', type: 'p', html: 'x' }] } as never) })
@@ -274,12 +276,65 @@ console.log('\nundo with somebody else in the space\n')
   both.undo()
   ok(told() === 1 && both.block('mb')?.html === 'x theirs', 'a page I made and they wrote on: refused, and said')
   both.undo()
-  const b0 = both.page!.blocks[0] as Block & { done?: boolean; tone?: string }
-  ok(told() === 2 && b0.done === true && b0.tone === 'warning', 'two values in one step, one of them changed by them: neither moves')
+  const b0 = (): Block & { done?: boolean; tone?: string } => both.page!.blocks[0] as Block & { done?: boolean; tone?: string }
+  ok(told() === 1 && part === 1 && b0().done === undefined && b0().tone === 'warning', 'two plain values in one step, one of them changed by them: mine goes back, theirs stays, and it is said')
   both.undo()
-  ok(told() === 2 && both.page!.blocks[1].html === 'second' && both.block('mb')?.html === 'x theirs' && b0.tone === 'warning' && (both.page!.blocks[0] as { done?: boolean }).done === true && both.page!.blocks[2].html === 'third and theirs', 'the step before them is still undone, and only that')
+  ok(told() === 1 && part === 1 && both.page!.blocks[1].html === 'second' && both.block('mb')?.html === 'x theirs' && b0().tone === 'warning' && both.page!.blocks[2].html === 'third and theirs', 'the step before them is undone, with nothing to say')
   both.redo()
   ok(both.page!.blocks[1].html === 'older step' && both.block('mb')?.html === 'x theirs', 'and redone')
+  both.redo()
+  ok(b0().done === true && b0().tone === 'warning', 'and the one after it, but for theirs')
+
+  const kind = new Store(doc('one')), toldK = say(kind)
+  kind.commit(() => { kind.page!.blocks[0].type = 'h2'; (kind.page!.blocks[0] as { done?: boolean }).done = true })
+  land(kind, (d) => { d.pages[0].blocks[0].type = 'quote' })
+  kind.undo()
+  ok(toldK() === 1 && kind.page!.blocks[0].type === 'quote' && (kind.page!.blocks[0] as { done?: boolean }).done === true, 'a line both turned into something else: refused whole')
+
+  // a step of mine on one block, a change of theirs to it, ⌘Z: what is there, and was it refused?
+  type Any = Record<string, unknown>
+  const clash = (start: Any, mine: Any, theirs: Any): { b: Any; refused: number; partly: number } => {
+    const d = doc('')
+    d.pages[0].blocks[0] = { id: 'b', type: 'p', html: '', ...start } as Block
+    const s = new Store(d), refused = say(s)
+    let partly = 0
+    s.onPartly = () => { partly++ }
+    s.commit(() => { Object.assign(s.page!.blocks[0], mine) })
+    land(s, (x) => { Object.assign(x.pages[0].blocks[0], theirs) })
+    s.undo()
+    return { b: s.page!.blocks[0] as unknown as Any, refused: refused(), partly }
+  }
+  const prop = (value: string): Any => ({ type: 'prop', key: 'status', value, html: `Status: ${value}` })
+  const c1 = clash(prop('Todo'), prop('Doing'), prop('Done'))
+  ok(c1.refused === 1 && c1.b.value === 'Done' && c1.b.html === 'Status: Done', `one property set by both: theirs, and its text is its value's (${c1.b.html})`)
+  const link = (u: string): Any => ({ type: 'link', url: u, html: `<a href="${u}">${u}</a>` })
+  const c2 = clash({ ...link('https://a.example/') }, { ...link('https://bee.example/x'), caption: 'mine' }, link('https://sea.example/y'))
+  ok(c2.partly === 1 && c2.b.html === link('https://sea.example/y').html && c2.b.caption === undefined, `a link card: their address whole, and my caption goes back (${c2.b.html})`)
+  const embed = (p: string): Any => ({ type: 'embed', page: p, html: `<a href="#p/${p}">${p}</a>` })
+  const c3 = clash({}, embed('q'), embed('r'))
+  ok(c3.refused === 1 && c3.b.type === 'embed' && c3.b.page === 'r' && c3.b.html === embed('r').html, 'a line I turned into an embed, that they point elsewhere: refused whole')
+  const c4 = clash({}, { type: 'image', src: 'asset:m' }, { caption: 'theirs' })
+  ok(c4.refused === 1 && c4.b.type === 'image' && c4.b.caption === 'theirs', 'a line I turned into a picture, that they give a caption: refused whole')
+  const c5 = clash({ html: 'words' }, { type: 'h2' }, { html: 'words, more' })
+  ok(c5.refused === 0 && c5.partly === 0 && c5.b.type === 'p' && c5.b.html === 'words, more', 'a line I made a heading, that they write on in: a line again, with their words')
+  const grid = (rows: string[][], cols: number[]): Any => ({ type: 'table', rows, cols, html: 'x' })
+  const c6 = clash(grid([['a', 'b']], [1, 3]), grid([['', 'a', 'b']], [1, 1, 3]), { cols: [1, 1, 5] })
+  ok(c6.refused === 1 && JSON.stringify(c6.b.cols) === '[1,1,5]' && (c6.b.rows as string[][])[0].length === 3, 'a column I added, a width they set since: refused whole')
+
+  const fn = new Store({ ...doc('see[^1]'), footnotes: { 1: 'my note', 2: 'other' } } as SpacesDoc), toldF = say(fn)
+  let partF = 0
+  fn.onPartly = () => { partF++ }
+  fn.commit(() => { fn.page!.blocks[0].html = 'see'; fn.doc.footnotes = { 2: 'other' } })
+  land(fn, (d) => { d.footnotes = { 2: 'other, theirs' } })
+  fn.undo()
+  ok(fn.page!.blocks[0].html === 'see[^1]' && JSON.stringify(fn.doc.footnotes) === '{"1":"my note","2":"other, theirs"}' && toldF() + partF === 0, 'a footnote I took out comes back with its note, and their edit of another stays')
+  const list = new Store({ ...doc('x'), fields: [{ key: 'a' }] } as unknown as SpacesDoc), toldL = say(list)
+  const keys = (): string => (list.doc as unknown as { fields: Array<{ key: string }> }).fields.map((f) => f.key).join()
+  const fields = (d: SpacesDoc, ...k: string[]): void => { (d as unknown as Record<string, unknown>).fields = k.map((key) => ({ key })) }
+  list.commit(() => { fields(list.doc); list.page!.blocks[0].html = 'without a' })
+  land(list, (d) => fields(d, 'theirs'))
+  list.undo()
+  ok(toldL() === 1 && keys() === 'theirs' && list.page!.blocks[0].html === 'without a', 'a property I took out, the list changed since: refused whole, so no value is left without its property')
 
   const r2 = new Store(doc('one')), told2 = say(r2)
   r2.commit(() => { r2.page!.blocks.splice(1, 1) }) // I delete a line

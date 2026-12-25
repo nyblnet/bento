@@ -23558,3 +23558,21 @@ letters typed next were lost, silently. scripts/test-spaces-remote-edit-browser.
   step is refused, counts as part of the document for the steps before it, and is gone from the list. Redo is the same.
   Slides leaves out the clashing value and does the rest (`undodelta.ts`); a half-done undo was judged harder to
   understand than a refused one.
+
+## 2026-12-25 — bento/spaces: typing is sent while it goes on, and undo leaves out a value somebody else has changed
+
+Replaces two points of "a remote edit is drawn around the caret, and undo takes back only my own step" (2026-12-24): that a
+typing run is sent when it pauses, and that undo refuses a whole step over one value.
+
+- **Typing is sent while it goes on.** While somebody else is here a run goes out every 0.25 s, or after twenty times what the
+  last send took if that is longer: a send compares the whole document. (type sends every 90 ms, slides when a text box is
+  left.) Such a send waits for a word being composed. Undo steps are what they were: 'typed' is an event for the session, not
+  an edit.
+- **A plain value they changed too stays theirs, and the rest of the step goes back,** as in slides (`undodelta.ts`), with a
+  sentence. What was not taken back counts as part of the document for the steps before it. Redo is the same.
+- **Still whole or refused: what the page is made of.** A line or a page I made that they wrote in, a line I turned into
+  something they then set up, a line's place, a table's size, the space's list of properties.
+- **A block whose `html` is its value written out** (a property, a link card, an embed) is one value with it: theirs whole, never
+  a mix. Footnotes are taken note by note, so a reference that comes back has its note.
+
+Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-edit-browser.mjs`.

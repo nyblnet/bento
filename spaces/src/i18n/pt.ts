@@ -804,6 +804,7 @@ export const pt: Catalog = {
   "Someone moved the line you were in to another page.": "Alguém moveu a linha em que você estava para outra página.",
   "Someone deleted this line. What you wrote in it is kept as a new line.": "Alguém excluiu esta linha. O que você escreveu nela foi mantido em uma nova linha.",
   "Someone has changed this since, so it was left as it is.": "Alguém alterou isto depois, então ficou como está.",
+  "Someone has changed part of this since; that part was left as it is.": "Alguém alterou parte disto depois; essa parte ficou como está.",
   "Save this file too, so it is live the next time you open it.": "Salve também este arquivo para que ele esteja ao vivo na próxima vez que você o abrir.",
   "Not loaded — opening it would tell that site you opened this space.": "Não carregada — abri-la diria a esse site que você abriu este espaço.",
   "Not sharing yet — click to start a live session": "Ainda não está compartilhando — clique para iniciar uma sessão ao vivo",

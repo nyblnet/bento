@@ -204,6 +204,9 @@ function spacesHost(store: Store, schemaChanged: (before: unknown) => void, touc
   }
 }
 
+/** How often a run is sent while it goes on, where sending is cheap. */
+const SEND_EVERY_MS = 250
+
 /** What joins a page id and a block id in an op's address. */
 const SEP = elKey('', '')
 
@@ -260,6 +263,7 @@ export class SyncSession extends KernelSession {
     super(spacesHost(store, (before) => queueMicrotask(() => this.repairSchema(before)), touches))
     this.space = store
     this.touches = touches
+    store.on('typed', () => this.typed())
   }
   private readonly space: Store
   private readonly touches: Touches
@@ -298,6 +302,33 @@ export class SyncSession extends KernelSession {
     while (this.waiting?.length) {
       try { this.waiting.shift()!() } catch (err) { console.error('[bento-sync] a waiting edit failed', err) }
     }
+  }
+
+  // ---- typing that does not stop ---------------------------------------------
+  //
+  // A typing run ends when it pauses, and only its end is an edit ('doc'). So
+  // somebody who wrote without a pause was seen by nobody until they stopped:
+  // 40 letters at once after five seconds. While somebody else is here, a run is
+  // sent as it goes. bento/type sends every 90 ms; a send compares the whole
+  // document, which in a large space takes long enough to feel, so here it waits
+  // for twenty times what the last one took: a twentieth of the time at most.
+  private sendTimer: ReturnType<typeof setTimeout> | null = null
+  private sent = { at: 0, took: 0 }
+
+  private typed(least = 0): void {
+    if (this.sendTimer || !this.peers().length) return
+    const gap = Math.max(SEND_EVERY_MS, this.sent.took * 20)
+    this.sendTimer = setTimeout(() => {
+      this.sendTimer = null
+      // a word being composed is not written yet: it goes with the next send
+      if (this.mayApply()) this.flush(); else this.typed(SEND_EVERY_MS)
+    }, Math.max(least, Math.min(gap, this.sent.at + gap - Date.now())))
+  }
+  override flush(): void {
+    const t = performance.now()
+    super.flush()
+    // (the kernel's constructor may call this before there is a field to fill)
+    if (this.sent) this.sent = { at: Date.now(), took: performance.now() - t }
   }
 
   override applyRemote(ops: Op[]): void {
