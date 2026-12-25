@@ -29,6 +29,7 @@ pre-1.0.
   as it is and every edit made since you opened the file, including text you
   typed and deleted again in that visit. If that matters, save, close and
   reopen the file first.
+<!-- HOLD, keys at the first share: the owner is deciding. Do not sign before that. Check again in the entry above: "Now a new deck stays off the network until…", "So a plain file you email no longer connects the two of you…" and "When you go live, the others get…"; and the same sentences in site-src/help.html, site-src/landing.html, README.md and docs/security.md. Delete this line then. -->
 <!-- PLACE FOR #1414 (offline edits). It is NOT in this release as it stands. If it lands first, check the two sentences above ("When you go live…") and the offline entry below against it. Delete this line before signing. -->
 - **A saved file no longer holds what you deleted.** The part of a file that
   lets copies edited apart be merged used to keep deleted text and the last
@@ -213,6 +214,7 @@ pre-1.0.
   travels in the file and the live session; it is never shown in the show,
   print or exports, and audience copies and templates leave it out. A present-only file keeps
   it in its source.
+<!-- PLACE FOR #1425. NOT in this release as it stands. If it is merged first, end the entry above with: "and audience copies, present-only files and templates leave it out." Delete this line either way. -->
 - **A live show survives a lost connection.** When the connection drops, the
   presenter is told that the audience is not receiving, and the show goes live
   again by itself on the same slide; after ten minutes away it stays ended, and
@@ -233,7 +235,8 @@ pre-1.0.
   large new slide or a long text now reaches everyone. A single text or other
   value over the live limit (about 1 MB) still can't be sent: Bento tells you,
   and everything else you change still gets through. Pictures travel
-  separately, up to about 8 MB each.
+  separately, up to about 8 MB each; a larger one stays an empty frame for the
+  others, without a message.
 - **Two people changing the same text at the same moment end with the same
   text.** In rare cases their copies could stay different without a word.
   Something placed between two items that were added at the same spot now stays
