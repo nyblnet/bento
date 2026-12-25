@@ -25,6 +25,7 @@ import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { mintCollab, mintInvite } from '../../kernel/src/sync/online.ts'
 import { serializeFile, writeUpdatedFileAs } from '../../kernel/src/save.ts'
 import { t } from './i18n.ts'
+import { leaveDrawer } from './sidebar.ts'
 import { channelOf, post, type TalkDoc } from './model.ts'
 import { STARTER_AUTHOR } from './starter.ts'
 import type { Store } from './store.ts'
@@ -64,7 +65,7 @@ export function wirePrivate(root: HTMLElement, host: PrivateHost): { open(name?:
   entry.id = 'tkPrivate'
   const sayEntry = (): void => { entry.textContent = t('Start a private talk…') }
   sayEntry()
-  entry.onclick = () => { root.classList.remove('tk-side-open'); open() }
+  entry.onclick = () => { leaveDrawer(root); open() }
   if (channels) {
     channels.after(entry)
     new MutationObserver(sayEntry).observe(channels, { childList: true })
@@ -222,7 +223,7 @@ export function wirePrivate(root: HTMLElement, host: PrivateHost): { open(name?:
           who
             ? t('This is a private talk with {name}. It is its own file with its own key: only people holding this file or its invite copy can read it, and the members of any other talk can’t join it.', { name: asText(who) })
             : t('This is a private talk. It is its own file with its own key: only people holding this file or its invite copy can read it, and the members of any other talk can’t join it.'),
-          t('To bring someone in, send them the invite copy. To add a password, choose About → Set a password… here.'),
+          t('To bring someone in, send them the invite copy. To add a password, choose Save ▾ → Set a password… here.'),
         ],
         author: me(),
         first: first.value,

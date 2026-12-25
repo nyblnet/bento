@@ -33,7 +33,7 @@ const APPS = {
   spaces: { says: '.sp-live', start: [['Share', 'Not sharing yet'], ['Go live']], stop: [['Live', 'Share'], ['Stop sharing']] },
   type: { says: '.tc-share-btn', start: [['Share', 'Not sharing yet'], ['Go live']], stop: [['Live', 'Share'], ['Stop sharing']] },
   draw: { says: '.d-share-btn', start: [['Share'], ['Start sharing'], ['Done']], stop: [['Share', 'Live'], ['Stop sharing'], ['Done']] },
-  talk: { says: '#tkLive', start: [['Start live session', 'Go live']], stop: [['Live'], ['Stop sharing']] },
+  talk: { says: '#tkLive', start: [['Share'], ['Start live session']], stop: [['Share'], ['Stop sharing']] },
 }
 const shell = (app) => { const d = join(root, app, 'dist-single'); return existsSync(d) && join(d, readdirSync(d).find((f) => f.endsWith('.html'))) }
 let n = 0

@@ -300,7 +300,7 @@ export function createNotes(d: NotesDeps): Notes {
       // merge() refuses the same conversation or mail in Trash or Spam: no step then
       try { store.commit((doc) => { if (!merge(doc, from, into)) throw new Error('bento/mail: nothing to merge'); }, t('Merge conversations')); }
       catch { return; }
-      ctx.toast(t('Merged into “{subject}”. Undo with ⌘Z.', { subject: shownSubject(into) }));
+      ctx.toast(t('Merged into “{subject}”.', { subject: shownSubject(into) }), true);
     };
     const dlg = openDialog({
       title: t('Merge into…'), cls: 'mv-mergedlg',
@@ -320,7 +320,7 @@ export function createNotes(d: NotesDeps): Notes {
   function doUnmerge(th: Thread) {
     try { store.commit((doc) => { if (!unmerge(doc, th)) throw new Error('bento/mail: nothing to unmerge'); }, t('Unmerge conversations')); }
     catch { return; }
-    ctx.toast(t('Split back into the conversations it was merged from. Undo with ⌘Z.'));
+    ctx.toast(t('Split back into the conversations it was merged from.'), true);
   }
 
   function head(th: Thread, h1: HTMLElement, meta: HTMLElement): void {

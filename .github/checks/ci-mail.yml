@@ -914,6 +914,31 @@ jobs:
         # when a server's mail is snoozed, muted or handed over (JMAP mock).
         run: node scripts/test-mail-together-browser.mjs
 
+  mail-picks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix mail
+          npm run build:single --prefix mail
+      - name: Picking several, the palette, and Undo on the toast
+        # An open conversation is acted on alone; the picks end with the folder,
+        # label or search; the bar counts them; each action is one change; Undo
+        # after a sync, with a snooze and with an answer held for later (JMAP
+        # mock); ⌘K, and a Mac's Ctrl+K left to the text field.
+        run: node scripts/test-mail-picks-browser.mjs
+
   mail-offline:
     runs-on: ubuntu-latest
     timeout-minutes: 15

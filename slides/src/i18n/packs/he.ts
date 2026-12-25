@@ -603,6 +603,7 @@ export const strings: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "מלבן — פינות מעוגלות, מילויים, מעברי צבע וצללים בחלונית",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "נקודת פתיחה לשימוש חוזר: כל מי שפותח אותה מקבל מצגת חדשה ועצמאית משלו.",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "עותק חתום לחלוקה שנפתח ישר למצגת — בלי עורך ובלי חיבור חי.",
+  "The file holds your speaker notes and hidden slides, but no comments.": "הקובץ כולל את הערות המגיש והשקופיות המוסתרות, אבל לא תגובות.",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "מצגת נפרדת עבורכם — אותו תוכן, זהות חדשה; היא לעולם לא מסתנכרנת עם זו.",
   "A solid arrow shape": "צורת חץ מלאה",
   "A triangle": "משולש",

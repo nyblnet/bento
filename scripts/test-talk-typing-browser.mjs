@@ -539,7 +539,7 @@ try {
       await ben.click('#tkInput'); await type(ben, A)
       await act(ben, '#tkList', 'm64', 'Reply')
       await deleteChannel(ann); await settled([ann, ben])
-      await ben.click('#tkRight .bkm-trigger'); await ben.locator('.bkm-item', { hasText: 'Export as Markdown…' }).click()
+      await ben.click('#tkMark'); await ben.locator('.bkm-item', { hasText: 'Export as Markdown…' }).click()
       const file = ben.waitForEvent('download', { timeout: 800 }).then(() => 'a file', () => null)
       await ben.click('.bkd-card button:text-is("This channel")')
       const got = await file
@@ -677,7 +677,7 @@ try {
     // deleted while Ben has no connection, over the relay
     await part('a part of 5', async () => {
       const one = await context('ann'), ann = await person(one, 'Ann', '/talk')
-      await ann.click('#tkLive'); await ann.waitForFunction(() => window.bento.live() === 'open')
+      await ann.click('#tkLive'); await ann.locator('.bkm-item', { hasText: 'Start live session' }).click(); await ann.waitForFunction(() => window.bento.live() === 'open')
       const invite = await ann.evaluate(() => { const c = window.bento.doc.collab; return c.on })
       pages.set('/live', await ann.evaluate(() => window.bento.serialize()))
       // Ben's sockets, which this row can cut and refuse
