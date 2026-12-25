@@ -1466,4 +1466,5 @@ export const it: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "Per tutta la presentazione. Un’immagine mostrata nella barra superiore dell’editor al posto del simbolo bento/slides. Viene salvata nel file.",
   "Optional. Used instead of Logo when the editor is dark.": "Facoltativo. Usato al posto del Logo quando l’editor è scuro.",
   "Kept because someone else changed it": "Mantenuto perché qualcun altro lo ha modificato",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "Questa immagine non è in questa copia. Comparirà quando anche qualcuno che ce l’ha aprirà il documento.",
 }

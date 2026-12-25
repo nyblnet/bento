@@ -1466,4 +1466,5 @@ export const ja: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "デッキ全体の設定。エディターの上部バーで bento/slides のマークの代わりに表示される画像です。ファイルに保存されます。",
   "Optional. Used instead of Logo when the editor is dark.": "任意。エディターがダークのときに「ロゴ」の代わりに使われます。",
   "Kept because someone else changed it": "他の人が変更したため、そのまま残しました",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "この画像はこのコピーに含まれていません。画像を持っている人が文書を開くと表示されます。",
 }

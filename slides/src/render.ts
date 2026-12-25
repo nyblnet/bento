@@ -4,6 +4,7 @@
 // editor canvas, sidebar thumbnails, and Reveal.js sections.
 
 import { flagged, frameClip } from './layout'
+import { hasAsset } from '../../kernel/src/sync/pictures.ts'
 import { offlineEnabled, isRemoteUrl, remoteSrcBlocked } from '../../kernel/src/net.ts'
 import type { BentoDoc, EmbedElement, ShapeElement, Slide, SlideElement, SvgElement, TableElement } from './model'
 import { morphKey, paginates, isWebUrl, visiblePaint } from './model'
@@ -38,6 +39,9 @@ export interface RenderOpts {
    *  "spaces" for `$ x^2 $`). Thumbnails, present, print and the static
    *  preview never pass it, so the hint never leaves the editor. */
   mathHint?: (what: string) => string
+  /** EDITOR CANVAS only: what to say in place of a picture this copy does not
+   *  have (pictures.ts in the kernel). Elsewhere its place stays empty. */
+  missingPicture?: string
   /** PRINT only: draw the slide at this click step (elements above it
    *  hidden). Absent draws every element — the final state. */
   step?: number
@@ -795,6 +799,14 @@ export function renderElement(el: SlideElement, doc: BentoDoc, opts: RenderOpts 
       const imgSrc = assetSrc(doc, el.src)
       if (imgSrc) img.src = imgSrc
       else img.dataset.bentoOffline = '1'
+      if (opts.missingPicture && el.src?.startsWith('asset:') && !hasAsset(doc, el.src.slice(6))) {
+        const box = document.createElement('div')
+        box.dataset.missingPicture = '1'
+        box.textContent = opts.missingPicture
+        box.style.cssText = `width:100%;height:100%;box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:8px;text-align:center;font:14px/1.35 system-ui,sans-serif;color:#5b6675;background:#eef2f8;border:1px dashed #aeb8c6;border-radius:${cssNum(el.radius, 0)}px`
+        node.appendChild(box)
+        break
+      }
       img.draggable = false
       if (el.crop && !isIdentityCrop(el.crop)) {
         // A crop: the frame clips and carries the radius; the picture inside

@@ -596,8 +596,18 @@ export class Canvas {
     this.followLabel()
     if (c.look) this.paintPaper()
     if (c.full) { this.remount(); return } // this page went and came back in one change
+    // a picture that has come changes no item, and has to be drawn in those that name it
+    const came = [...this.nodes.keys()].filter((id) => this.noPicture.has(id) && this.pictureHere(itemOf(this.page, id)))
+    if (came.length) this.refresh(new Set(came))
     if (c.ids.size || c.order) { this.onDoc(); return }
     this.paintOverlay()
+  }
+
+  /** items drawn without the picture they name */
+  private noPicture = new Set<string>()
+  private pictureHere(it: Item | undefined): boolean {
+    const a = this.store.doc.assets
+    return it?.kind === 'image' && typeof it.src === 'string' && !!a && Object.hasOwn(a, it.src)
   }
 
   private onView(): void {
@@ -694,7 +704,9 @@ export class Canvas {
     node.style.top = `${it.y}px`
     node.style.transform = it.rot ? `rotate(${it.rot}deg)` : ''
     // svg.ts escapes every character that comes from the drawing
-    const markup = shapeMarkup(it, this.measure, this.urls.href, { votes: true, me: voterId() })
+    const markup = shapeMarkup(it, this.measure, this.urls.href, { votes: true, me: voterId(), missing: t('This picture is not in this copy. It appears when somebody who has it opens the document too.') })
+    if (it.kind === 'image' && !this.pictureHere(it)) this.noPicture.add(it.id)
+    else this.noPicture.delete(it.id)
     if (this.drawn.get(node) !== markup) { node.innerHTML = markup; this.drawn.set(node, markup) }
     const dots = voteTotal(it)
     node.setAttribute('aria-label', `${it.text?.trim() || t('(no text)')}, ${t(kindOf(it.kind).name)}${dots ? `, ${t('Dots: {n}', { n: String(dots) })}` : ''}`)

@@ -1466,4 +1466,5 @@ export const zhHant: Catalog = {
   "Deck-wide. A picture shown in the editor’s top bar in place of the bento/slides mark. It is stored in the file.": "整份簡報適用。在編輯器頂列中取代 bento/slides 標誌顯示的圖片，儲存在檔案中。",
   "Optional. Used instead of Logo when the editor is dark.": "選用。編輯器為深色時取代「標誌」使用。",
   "Kept because someone else changed it": "已保留，因為其他人變更了它",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "此副本中沒有這張圖片。當擁有該圖片的人也開啟此文件時，它就會顯示。",
 }
