@@ -23791,3 +23791,69 @@ fewer words, or, after typing in front of it, on others.
 - **It follows other people's typing** as the paragraph itself does. Redo is the same.
 
 Guarded by `scripts/test-type-follow.ts` and `scripts/test-type-remote-edit-more-browser.mjs`.
+
+## 2026-12-25 — kernel: what arrives before its place is not lost
+
+An edit can reach a copy before the box or paragraph it belongs to, when a snapshot brings that later. `mergeSnapshot` left both as they were.
+
+- **Text that is there before its node is what the node says** (`showText`), as it was already for an element that an edit brings; now
+  also for a paragraph of type and for what a snapshot brings. The document and the engine said different things, and the next letter
+  typed there replaced the whole text, for everybody: 10 of 40,000 random lives, now none.
+- **A snapshot picks up the edits that were waiting for something it brought.** They count as seen, so nobody sends them again.
+
+Guarded by `scripts/test-early-edits.ts`.
+
+## 2026-12-25 — kernel: edits made offline are owed until they are there
+
+Edits made before a file is opened are not in the session's log; they travel as a snapshot of the whole document. That was sent once
+and taken for delivered. Two people could work on in different texts, without a word to either.
+
+- **The usual cause needs no lost connection.** The relay stores a snapshot only if its number is higher than the stored one's, and drops
+  an equal one silently. If nobody has typed since the last, the number is equal: open your copy and look, and the next person's offline
+  edits are not stored. So the client sends an edit frame first, an empty one if it has nothing to send, and uploads under the number the
+  relay gives that. Every version takes a frame with no edits. The relay and the protocol are unchanged.
+- **Only when the room lacks something.** What a copy has is compared with what the room's snapshot covers (`vv`). Opening a file with
+  nothing new stores nothing.
+- **The relay keeps one snapshot, and tells nobody.** Two people who come back at almost the same time replace each other's. So a copy
+  whose upload is confirmed says so to the others: `need` with `stored`, the number it is kept under. The relay cannot read it, and older
+  versions ignore it. It is signed, and counts only if the relay checked that (a view-only copy could stop everybody from storing
+  otherwise), and only up to the last number the relay gave. What a copy knows of the room is replaced by the highest one, never added to. Whoever stored last without something
+  stores again when it learns of it; the others only after some seconds, if it is still missing. Saying so BEFORE the upload was tried
+  first: when that person then closed the tab, everybody believed it for good.
+- **A state says which edits it counts and does not have** (`lack`: numbers by author, in a file, a snapshot, `hello` and `need`). An edit
+  can wait for a box, a text or an edit in between that has not come. `vv` counts it as seen; it was in no state, and the relay deleted it
+  as covered. Now whoever has such an edit sends it to a copy that says so, and there it is taken, once. The field is there only when
+  something is missing. What is over (its node deleted since, something newer in its place) is not missing.
+  - **No edit of anybody is written into a file or a snapshot for this.** That was built first (`wait`, never released) and was wrong in
+    seven ways, all from the one choice: words that were deleted stayed in other people's files, one edit of an unknown kind stopped
+    saving, a stand-in for a dropped edit refused the real one, and the state grew too large for the relay.
+  - `vv` itself is as before, not lowered to where the first one is missing: 1.3.2 ignores the list, and would wait for the edits after it
+    for good. It goes by `vv` alone and loses those edits, as it always did.
+- **The room keeps the edits that wait, as edits.** A copy that stores sends the empty frame, which gives the number q, then the waiting
+  edits once more, then the snapshot under q. The relay drops what came up to q, and the waiting edits stay behind the snapshot. The
+  snapshot after every 200 edits goes the same way when something waits. Under the last number minus one, which was considered, two
+  copies that store at once could have the same number. Not storing while something waits was tried first: one edit of somebody who
+  never came back then kept everybody's from being stored.
+  - Not without end. At most 1,000,000 characters, about one frame, each time; and nothing that is more than 500,000 edits old by the
+    room's clock: typing makes about one in a tenth of a second, so that is weeks of a team's work, and nobody had what it waits for. An edit left out is lost as before, but
+    the copies say that they lack it.
+  - Such an edit can contain a word that was deleted since (the text it started from). It stays in the room, encrypted, for as long as the
+    edit waits, where main dropped it at the next snapshot; it is in no file.
+- **A room that was emptied** (idle for 30 days, or another relay) gives a lower number than before. All that is known of it is
+  forgotten, and it is read from the start.
+- **A copy's own word is the proof.** `hello` and `need` say what the sender has. If it lacks something the log cannot give it, it gets a
+  snapshot: at most one in 10 s, for everybody who lacks something, and not if somebody else sent one first. A copy also says what it has
+  once it has caught up, and after it took a snapshot. 1.3.2 says so in its greeting, and so gets what it lacks; what it lost itself as
+  the sender, it still loses.
+- **Nothing is written into the file for this.** A file opened later compares again, so a tab that is closed too early costs nothing.
+- **An upload is confirmed by the acknowledgement of an edit frame sent behind it,** an empty one if there is none. The relay deals with
+  frames in order, so a refusal has come by then, and where it drops frames without a word (more than 200 in 10 s) it drops that one,
+  too. The answer to a ping proves nothing: the platform gives it by itself. A refusal names the frame now (one that names none and fits
+  no edit is the snapshot's). It is sent again after a minute, then at longer and longer intervals. One too large is offered again when
+  the document has become a tenth smaller.
+- **Frames are taken in the order they came.** A big snapshot takes longer to decrypt than the edits behind it. Those were applied first,
+  waited for their text, and nobody picked them up: with a deck of 1 MB the last words typed before everybody left were missing for the
+  next one in, 12 times of 12.
+- **A view-only copy sends no edits and no snapshots at all.** The relay dropped them before.
+
+Guarded by `scripts/test-offline-edits.ts`. bento/dash has its own session and transport, with the same code as before (read, not tested).
