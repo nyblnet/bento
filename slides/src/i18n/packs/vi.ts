@@ -600,6 +600,7 @@ export const strings: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "Một hình chữ nhật — bo góc, màu tô, chuyển màu và đổ bóng nằm trong bảng thuộc tính",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "Một bản khởi đầu dùng lại được: ai mở nó cũng có một bản trình bày mới, độc lập của riêng mình.",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "Một bản phát tay đã niêm phong, mở ra là vào thẳng buổi trình chiếu — không có trình soạn thảo, không có kết nối trực tiếp.",
+  "The file holds your speaker notes and hidden slides, but no comments.": "Tệp chứa ghi chú người trình bày và các trang chiếu ẩn, nhưng không có nhận xét.",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "Một bản trình bày riêng cho bạn — cùng nội dung, danh tính mới; nó không bao giờ đồng bộ với bản này.",
   "A solid arrow shape": "Một hình mũi tên đặc",
   "A triangle": "Một hình tam giác",
