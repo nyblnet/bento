@@ -1378,7 +1378,7 @@ export class SlideCanvas {
     if (this.cropEditor?.active) this.cropEditor.cancel()
     const slide = this.store.slide
     // the canvas alone marks a formula that did not render (#540)
-    const next = renderSlide(slide, this.store.doc, { mathHint: mathHintTitle })
+    const next = renderSlide(slide, this.store.doc, { mathHint: mathHintTitle, missingPicture: t('This picture is not in this copy. It appears when somebody who has it opens the document too.') })
     // hover-reveal slides: preview one set at a time; hidden sets are
     // display:none so they don't block selection
     const sets = [...new Set(slide.elements.map((e) => e.showOnHover).filter(Boolean))] as string[]

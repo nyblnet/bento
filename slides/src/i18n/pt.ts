@@ -1492,4 +1492,5 @@ export const pt: Catalog = {
   "Resume auto-advance (A)": "Retomar avanço automático (A)",
   "Pause or resume auto-advance": "Pausar ou retomar avanço automático",
   "Auto-advance waits while the show’s window is covered or minimised.": "O avanço automático espera enquanto a janela da apresentação está coberta ou minimizada.",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "Esta imagem não está nesta cópia. Ela aparecerá quando alguém que a tenha também abrir o documento.",
 }

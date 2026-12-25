@@ -418,7 +418,7 @@ function picturePlaceholder(w: number, h: number): string {
 /** A picture, in its own coordinates: an optional fill behind it, the
  *  picture covering its box and cut to it (a box resized out of proportion
  *  crops, it never stretches), an optional outline, the caption. */
-function imageMarkup(s: Shape, asset: AssetHref | undefined, measure: Measure): string {
+function imageMarkup(s: Shape, asset: AssetHref | undefined, measure: Measure, missing?: string): string {
   const look = lookOf(s)
   const box = `M0 0H${n(s.w)}V${n(s.h)}H0Z`
   let out = ''
@@ -427,7 +427,7 @@ function imageMarkup(s: Shape, asset: AssetHref | undefined, measure: Measure): 
   let href: string | undefined
   try { href = typeof s.src === 'string' && ASSET_KEY.test(s.src) && asset ? asset(s.src) : undefined } catch { href = undefined }
   if (safeImageHref(href)) out += `<image href="${esc(href)}" width="${n(s.w)}" height="${n(s.h)}" preserveAspectRatio="xMidYMid slice"/>`
-  else out += picturePlaceholder(s.w, s.h)
+  else out += (missing && typeof s.src === 'string' ? `<title>${esc(missing)}</title>` : '') + picturePlaceholder(s.w, s.h)
   const stroke = safeColor(look.stroke, 'none')
   if (stroke !== 'none' && look.sw > 0) out += `<path d="${box}" fill="none" stroke="${stroke}" stroke-width="${n(look.sw)}" stroke-linejoin="round"${dashAttrs(look.dash, look.sw)}/>`
   const l = labelLayout(s, measure)
@@ -442,6 +442,8 @@ export interface ShapeOpts {
   votes?: boolean
   /** the voter id whose own dots the badge marks */
   me?: string
+  /** what a picture says that is not in this copy */
+  missing?: string
 }
 
 /**
@@ -480,7 +482,7 @@ export function shapeMarkup(s0: Shape, measure: Measure, assetOrOpts?: AssetHref
   const asset = typeof assetOrOpts === 'function' ? assetOrOpts : undefined
   const opts = typeof assetOrOpts === 'object' && assetOrOpts ? assetOrOpts : more
   const s = sane(s0)
-  if (s.kind === 'image') return imageMarkup(s, asset, measure)
+  if (s.kind === 'image') return imageMarkup(s, asset, measure, opts.missing)
   const kind = kindOf(s.kind)
   const look = lookOf(s)
   if (s.kind === 'ink') return faded(inkMarkup(s, look.stroke, kind.stroke) + labelMarkup(s, measure, safeColor(look.color, kind.color)), look.opacity)

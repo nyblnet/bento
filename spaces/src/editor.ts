@@ -1614,6 +1614,7 @@ export class Editor {
       titleOf: (id) => s.index.page.get(id)?.title,
       allowRemote: (src) => this.allowedRemote.has(src),
       readerWidth: readerWidth(),
+      missingPicture: t('This picture is not in this copy. It appears when somebody who has it opens the document too.'),
     }
   }
 
