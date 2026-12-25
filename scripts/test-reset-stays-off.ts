@@ -141,6 +141,12 @@ console.log('\nwhile something is under way')
   ok(B.c.on === false && !tried(f.collab.room) && B.said === 1 && !B.s.transportKinds.includes('online'), 'a connection that is made again: not to a room that was reset meanwhile'); await done()
 }
 {
+  // the oldest files have a room and a key, and nothing to sign with
+  const f = await file('slides', { v: undefined, owner: undefined, ownerPriv: undefined }), B = open(f); await settle(); const tr = B.join(); await settle(); const had = sockets.length; sockets.length = 0
+  ls.set(`bento-share-${id(f.collab.room)}`, '{"reset":true}'); (tr as any).connect(); await settle()
+  ok(had > 0 && B.c.on === false && !tried(f.collab.room) && B.said === 1, 'nor one of the oldest files (v0.8)'); await done()
+}
+{
   // another file is loaded over the one that is live
   const { f1, A, was } = await reset(); A.join(); await settle(); sockets.length = 0; A.store.doc.collab = copy(f1.collab); A.store.emit('doc'); await settle(); A.join()
   ok(A.c.on === false && !tried(was) && A.said === 1, 'the older file loaded over the newer one: off'); await done()

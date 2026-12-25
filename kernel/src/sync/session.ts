@@ -244,6 +244,8 @@ export type Frame = (HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | 
 
 export interface Transport {
   readonly kind: string
+  /** a connection was made at some time (the online transport) */
+  readonly begun?: boolean
   send(frame: Frame): void
   close(): void
   // ——— broadcast (the online transport only; BroadcastChannel has no show) ———
@@ -852,7 +854,7 @@ export class SyncSession {
 
   /** Access to `room` was reset here (online.ts rotateKeys): the other tabs hear of it. */
   tellReset(room: string) {
-    const at = this.choice(room)?.at ?? Date.now()
+    const at = Math.max(Date.now(), (this.choice(room)?.at ?? 0) + 1)
     this.keepReset(room, at)
     this.toTabs(this.resetFrame(room, at))
   }
@@ -876,7 +878,7 @@ export class SyncSession {
     const c = this.store.doc.collab
     if (!c || !hasOldKeys(c)) return false
     this.sharingOpen = false
-    const live = this.transports.some((tr) => tr.kind !== 'local' && tr.kind !== 'off')
+    const live = this.transports.some((tr) => tr.begun)
     const off = () => { if (this.store.doc.collab === c) switchOff(this, this.store, live) } // opening it is no edit
     if (this.show) { void this.endShow().finally(off); this.emitShow({ t: 'stopped' }) } else off()
     if (asked || this.toldOldKeys !== c) {
@@ -1443,8 +1445,8 @@ export class SyncSession {
         // a tab opened since, from the file as it was. The time is the choice's own, so
         // this never undoes a later one
         const { room = '', on } = this.store.doc.collab ?? {}
-        for (const [r, ch] of this.choices) this.toTabs(this.choiceFrame(r, ch))
         for (const [r, at] of this.resets.get(this.docId) ?? []) this.toTabs(this.resetFrame(r, at))
+        for (const [r, ch] of this.choices) this.toTabs(this.choiceFrame(r, ch))
         if (!this.choices.has(room) && room && on !== false && !this.sharingOpen) this.toTabs({ t: 'shared', a: this.actor, room })
         this.send({ t: 'need', a: this.actor, ...this.have })
         // answered like a `need`: the same request is not answered again soon

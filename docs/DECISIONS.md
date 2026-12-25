@@ -23933,17 +23933,20 @@ could be switched on again. Now such a copy stays off.
 - **The room is noted, never a key:** in this browser (`bento-share-<room>` = `{"reset":true}`, as since the first-share keys), and in the
   memory of every page that did the reset or heard of it. The other windows are told by a `sharing` message with `reset: true`, which is
   repeated to every window that opens. So it works where the browser stores nothing, as long as one of those pages is open; there, a
-  copy waits 0.3 s for the answer before it connects.
+  copy waits 0.3 s for the answer before it connects. One that answers later (a busy page, a frozen tab) still switches it off.
 - **Asked wherever something is switched on or connected** (`hasOldKeys`, `session.staysOff`): on opening, at every connection the
-  transport makes, Go live, before a copy is written, on what another window says, and after the keys of a first share are opened.
+  transport makes, Go live, before a copy is written, on what another window says, and after the keys of a first share are opened. A copy whose file
+  dialog was up during the reset is not reported as good.
 - **The user is told once,** and again whenever they try to share it: open the file saved after that, or use “Reset access” here for new
   keys. That works, and leads to a room of its own. Being switched off on opening is no edit. What was typed stays, and the windows of
   the document in this browser go on sharing edits.
 - **Only for copies that speak for the document:** its owner's, and those from before there were owners. An invited, a view-only or an
-  audience copy opened in the same browser is as before: it connects to the room it was made for, and shares edits with this browser's
-  other windows of the document. An invited copy that takes new keys says nothing about its owner's room.
+  audience copy opened in the same browser is as before: it connects to the room it was made for, unless a page that heard of the reset
+  is open, which stops it like any Stop sharing, until somebody goes live there. An invited one shares edits with this browser's other
+  windows of the document. An invited copy that takes new keys says nothing about its owner's room.
 - bento/draw and bento/talk have no “Reset access”, so they only have the rule.
+- **Reset, and closed without saving:** no file has the new keys then. The older one stays off here until “Reset access” is used in it.
 - **Limits:** another browser or another computer does not know of the reset. Nor does this browser once its site data are cleared, or a
-  window that runs an older version.
+  window that runs an older version. A browser that keeps the storage of each local file apart may not know either (not tried).
 
 Guarded by `scripts/test-reset-stays-off.ts`, and in the built apps by `scripts/test-reset-stays-off-browser.mjs`.

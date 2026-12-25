@@ -7332,7 +7332,7 @@ export class Editor {
         return
       }
       written = !!await this.onShareCopy?.(out, kind)
-      if (written) {
+      if (written && !this.session?.staysOff(true)) { // (reset while it was written: the copy leads nowhere, and it said why)
         const said = kind === 'invite'
           ? t('Editor copy saved — recipients join live with edit access')
           : t('Read-only copy saved — it follows the live session, view only')

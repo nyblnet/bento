@@ -320,7 +320,11 @@ export function syncHost(): string {
 
 /** How long a page that may store nothing waits for what the other tabs say, before it connects. */
 const TABS_ANSWER_MS = 300
-const stores = () => { const k = 'bento-share-?', can = lsSet(k, '1'); lsDel(k); return can }
+const stores = () => {
+  const k = 'bento-share-?', can = lsSet(k, '?'.repeat(80)) // (longer than the note of a reset)
+  lsDel(k)
+  return can
+}
 
 export type OnlineStatus = 'connecting' | 'open' | 'closed'
 
@@ -467,6 +471,8 @@ export class OnlineTransport implements Transport {
       onOldKeys?: () => void
     },
     private auth?: AuthSpec,
+    /** the document's own copy (ownCopy), which stays off once access was reset */
+    private own = false,
   ) {
     this.docId = docId
     this.writeReadyP = new Promise<void>((r) => { this.resolveWriteReady = r })
@@ -478,6 +484,8 @@ export class OnlineTransport implements Transport {
   }
 
   private docId = ''
+  /** was there ever a connection? */
+  begun = false
 
   /** (actor,seq) pairs seen in the current connection's replay */
   private replaySeen = new Set<string>()
@@ -612,8 +620,8 @@ export class OnlineTransport implements Transport {
     }
     // Was access reset? Where the browser stores nothing, only the page that did it knows, and
     // it answers this one's hello.
-    if (a?.kind === 'direct' && !stores()) await new Promise((r) => setTimeout(r, TABS_ANSWER_MS))
-    this.connect()
+    if (this.own && !stores()) await new Promise((r) => setTimeout(r, TABS_ANSWER_MS))
+    if (!this.ws) this.connect() // (offline mode switched off meanwhile connects, too)
   }
 
   private lastSeq(): number {
@@ -645,7 +653,7 @@ export class OnlineTransport implements Transport {
   private connect() {
     if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
     if (this.closed) return
-    if (this.auth?.kind === 'direct' && wasReset(this.url)) { this.closed = true; this.unSwitch(); this.setStatus('closed'); this.hooks.onOldKeys?.(); return }
+    if (this.own && wasReset(this.url)) { this.closed = true; this.unSwitch(); this.setStatus('closed'); this.hooks.onOldKeys?.(); return }
     // not "connecting": nothing is, until the switch is off again
     if (offlineEnabled()) { if (this.status !== 'closed') this.setStatus('closed'); this.retry(); return }
     this.setStatus('connecting')
@@ -663,6 +671,7 @@ export class OnlineTransport implements Transport {
       return
     }
     this.ws = ws
+    this.begun = true
     ws.onopen = () => {
       this.backoff = 800
       this.inReplay = true
@@ -1606,7 +1615,7 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
       onLost: (heard) => session.showLost(heard),
       onRevoked: (pub) => session.noteRevoked(pub),
       onOldKeys: () => session.staysOff(),
-    }, auth)
+    }, auth, ownCopy(collab))
     return active
   })
   return active
@@ -1621,7 +1630,8 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
  *  undo). collab is excluded from the sync diff, so emitting 'doc' sends no op. */
 function markShared(store: Store, fn: () => void, dirty = true) {
   fn()
-  if (dirty) store.setDirty(true)
+  if (!dirty) return // 'doc' alone counts as an edit in bento/type
+  store.setDirty(true)
   store.emit('doc')
 }
 
@@ -1744,8 +1754,8 @@ export async function rotateKeys(session: SyncSession, store: Store) {
   const c = store.doc.collab, own = c && !neverShared(store) && ownCopy(c) ? c.room : null
   if (own) { noteReset(own); lsSet(keptAs(own), '{"reset":true}') }
   // Other tabs hold the old keys: they stop. The new ones are not sent to them.
+  if (own) session.tellReset(own) // before the plain stop, which has another message
   stopSharing(session, store)
-  if (own) session.tellReset(own)
   const fresh = await mintCollab()
   fresh.on = on
   if (on) delete fresh.shared

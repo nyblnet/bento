@@ -327,7 +327,8 @@ export class Editor {
     session.onOldKeys(() => {
       this.wireOnlineStatus()
       this.renderSharePanel()
-      this.toast(t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }))
+      const say = () => this.toast(t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }))
+      if (this.presenting) this.afterShow = say; else say()
     })
     const toasts = new PresenceToasts({
       toast: (kind, name) => this.toast(kind === 'joined' ? t('{name} joined', { name }) : t('{name} left', { name })),
@@ -2102,6 +2103,7 @@ export class Editor {
   private saveSoon = false
   /** Say so once, after the message `text` (or alone). */
   private toastLive(text = '') {
+    if (text && this.session?.staysOff(true)) return // access was reset while the copy was written: it leads nowhere
     const soon = this.saveSoon && this.store.dirty ? t('Save this file too, so it is live the next time you open it.') : ''
     this.saveSoon = false
     if (text || soon) this.toast([text, soon].filter(Boolean).join(' '))
@@ -3305,6 +3307,9 @@ export class Editor {
     if (!w) this.toast(t('Couldn’t open the speaker view — allow pop-ups for this site.'))
   }
 
+  /** a message that came up during the show, which nothing is drawn over */
+  private afterShow: (() => void) | null = null
+
   present(fromStart = false, fullscreen = true, at = fromStart ? 0 : this.store.currentIndex) {
     if (this.presenting) return null
     // They've started a slideshow — retire the first-run nudge for good.
@@ -3317,6 +3322,8 @@ export class Editor {
       this.presenting = false
       this.store.goTo(last)
       this.canvas.render()
+      this.afterShow?.()
+      this.afterShow = null
     }, { fullscreen, broadcast: this.presenterBroadcast() })
   }
 
