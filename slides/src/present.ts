@@ -40,6 +40,8 @@ import { FollowState, laserDue } from './follow'
 import { StepState, stepOf, shownAt } from './steps'
 import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
 import { countPlan } from './countnumber'
+import { preparePathMorph, type PathMorphPlan } from './pathmorph'
+import { shortenPathEnds, tipInsetPx } from './tips'
 
 const TYPE_WRITER_DURATION_DEFAULT = 0.08
 /** Seconds per typed character, per-deck by doc.present.typeWriterSeconds. */
@@ -2715,7 +2717,7 @@ function runMorph(
     }
     if (a.type === 'shape' && b.type === 'shape') {
       const svg = node.querySelector(':scope > svg')
-      if (svg) playSteps(shapePaintSteps(svg, a, b), duration, passScope)
+      if (svg) playSteps([...shapePaintSteps(svg, a, b), ...shapePathSteps(svg, a, b)], duration, passScope)
     }
     if (a.type === 'text' && b.type === 'text' && a.color !== b.color) {
       const inner = node.querySelector<HTMLElement>('.bento-text-inner')
@@ -2848,7 +2850,11 @@ export function shapePaintSteps(svg: Element, a: ShapeElement, b: ShapeElement):
     const step = paintTween(target, 'stroke', sa[i], l)
     if (step) steps.push(step)
     // the drawn width is the layer's (an aligned stroke draws it doubled): scale it by the ratio
-    const w = parseFloat(target.getAttribute('stroke-width') ?? '')
+    let w = restStrokeW.get(target)
+    if (w === undefined) {
+      w = parseFloat(target.getAttribute('stroke-width') ?? '')
+      if (Number.isFinite(w)) restStrokeW.set(target, w)
+    }
     if (sa[i].width !== l.width && l.width > 0 && Number.isFinite(w)) {
       const from = (w * sa[i].width) / l.width
       steps.push((p) => target.setAttribute('stroke-width', String(p >= 1 ? w : from + (w - from) * p)))
@@ -2857,9 +2863,101 @@ export function shapePaintSteps(svg: Element, a: ShapeElement, b: ShapeElement):
   return steps
 }
 
-/** Play paint steppers over the morph's duration. */
+const restStrokeW = new WeakMap<Element, number>()
+const restPathD = new WeakMap<Element, string>()
+const morphPlanCache = new WeakMap<Element, { key: string; plan: PathMorphPlan | null }>()
+
+function topStrokeWidth(el: ShapeElement): number {
+  const top = [...strokeLayers(el)].reverse().find((l) => !l.hidden)
+  return top ? top.width : el.strokeWidth
+}
+
+function pathViewBox(el: ShapeElement): [number, number, number, number] {
+  return el.pathBox ?? [0, 0, Math.max(el.w, 1), Math.max(el.h, 1)]
+}
+
+function sameViewBox(a: [number, number, number, number], b: [number, number, number, number]): boolean {
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3]
+}
+
+/**
+ * Everything a Pen / path shape's vector outline does between two of its
+ * frames, as steppers (parallel to shapePaintSteps): each takes p (0 = element
+ * a's outline mapped into b's viewBox, 1 = b's resting outline) and updates
+ * every outline `<path>` node in `svg` — direct layers, aligned-stroke
+ * clipPath/mask copies, and crossfade clones, never `<marker>` tips in `<defs>`.
+ * Resting `d` and prepared plans are cached in WeakMaps so repeated Preview
+ * scrubbing and morph loops stay fast and restore byte-identically at p = 1.
+ */
+export function shapePathSteps(svg: Element, a: ShapeElement, b: ShapeElement): Array<(p: number) => void> {
+  if (a.shape !== 'path' || b.shape !== 'path' || !a.d || !b.d) return []
+  const aBox = pathViewBox(a)
+  const bBox = pathViewBox(b)
+  if (a.d === b.d && sameViewBox(aBox, bBox)) return []
+
+  const paths = Array.from(
+    svg.querySelectorAll<SVGPathElement>(':scope > path, :scope > defs > clipPath > path, :scope > defs > mask > path'),
+  )
+  if (!paths.length) return []
+
+  const key = `${a.d}\0${aBox.join(',')}\0${b.d}\0${bBox.join(',')}`
+  const cached = morphPlanCache.get(svg)
+  let plan: PathMorphPlan | null
+  if (cached && cached.key === key) {
+    plan = cached.plan
+  } else {
+    plan = preparePathMorph(
+      { d: a.d, pathBox: a.pathBox, w: a.w, h: a.h },
+      { d: b.d, pathBox: b.pathBox, w: b.w, h: b.h },
+    )
+    morphPlanCache.set(svg, { key, plan })
+  }
+  if (!plan) return []
+
+  const entries = paths.map((el) => {
+    let rest = restPathD.get(el)
+    if (rest === undefined) {
+      rest = el.getAttribute('d') ?? ''
+      restPathD.set(el, rest)
+    }
+    return {
+      el,
+      rest,
+      hasStart: el.hasAttribute('marker-start'),
+      hasEnd: el.hasAttribute('marker-end'),
+    }
+  })
+
+  const [, , pw, ph] = bBox
+  const swB = topStrokeWidth(b)
+  const swA = topStrokeWidth(a)
+  return [(p: number) => {
+    if (p >= 1) {
+      for (const { el, rest } of entries) el.setAttribute('d', rest)
+      return
+    }
+    const raw = plan.eval(p)
+    const canShorten = !/z\s*$/i.test(raw) && raw.indexOf(' M ') === -1
+    const sw = swA > 0 && swB > 0 ? swA + (swB - swA) * p : swB
+    for (const { el, hasStart, hasEnd } of entries) {
+      if ((hasStart || hasEnd) && canShorten && sw > 0) {
+        const cw = a.w + (b.w - a.w) * p
+        const ch = a.h + (b.h - a.h) * p
+        const k = ((cw / (pw || 1)) + (ch / (ph || 1))) / 2 || 1
+        const startBy = hasStart ? tipInsetPx(b.lineStart, sw) / k : 0
+        const endBy = hasEnd ? tipInsetPx(b.lineEnd, sw) / k : 0
+        el.setAttribute('d', shortenPathEnds(raw, startBy, endBy))
+        continue
+      }
+      el.setAttribute('d', raw)
+    }
+  }]
+}
+
+/** Play paint and path steppers over the morph's duration. */
 function playSteps(steps: Array<(p: number) => void>, duration: number, scope: DisposableScope) {
   if (!steps.length) return
+  for (const s of steps) s(0)
   const state = { p: 0 }
   scope.add(() => {
     anim.killTweensOf(state)

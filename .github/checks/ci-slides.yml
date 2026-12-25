@@ -873,6 +873,15 @@ jobs:
         # Show controls are one undo step each; alt "" saves; the pane speaks
         # German; a read-only copy lists and navigates without fix buttons.
         run: node scripts/test-slides-a11ycheck-browser.mjs
+      - name: Vector path morph in Chromium
+        if: ${{ !cancelled() }}
+        # #1113: Pen / path shapes morph point-to-point across different vertex
+        # counts and pathBoxes alongside fill/stroke/box morphs, open tipped
+        # curves stay open without touching <marker> tips in <defs>, multi-layer
+        # paint stacks and aligned-stroke clipPaths stay in sync, reduced motion
+        # snaps immediately, and the editor Preview scrubber restores cleanly
+        # across repeated scrubs.
+        run: node scripts/test-slides-path-morph-browser.mjs
 
       - name: Icon library in Chromium
         if: ${{ !cancelled() }}

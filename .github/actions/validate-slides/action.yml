@@ -936,3 +936,12 @@ runs:
       # names; the library stays inside its LZMA size budget.
       shell: bento-step {0}
       run: node scripts/test-slides-iconlib.ts
+    - name: Vector path morph engine rig
+      # slides/src/pathmorph.ts, DOM-free (#1113): parses all SVG path commands
+      # (including compact arc flags, scientific notation, implicit repeats) to
+      # cubic Béziers, equalizes mismatched vertex and subpath counts, aligns
+      # closed winding and cyclic start rotation, normalizes across differing
+      # pathBox viewBoxes, keeps open paths open, and returns null on malformed
+      # or oversized paths.
+      shell: bento-step {0}
+      run: node scripts/test-slides-path-morph.ts
