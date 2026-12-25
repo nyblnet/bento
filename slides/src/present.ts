@@ -38,7 +38,7 @@ import { lsGet, lsSet } from '../../kernel/src/storage.ts'
 import type { ShowEvent, ShowVerbs } from '../../kernel/src/sync/session.ts'
 import { FollowState, laserDue } from './follow'
 import { StepState, stepOf, shownAt } from './steps'
-import { offlineEnabled } from './update'
+import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
 import { countPlan } from './countnumber'
 
 const TYPE_WRITER_DURATION_DEFAULT = 0.08
@@ -1320,6 +1320,7 @@ export function startPresentation(
     resetSlideNodes(slidesEl, undefined)
     void stopShow() // a broadcast never outlives its show
     unShow?.()
+    unSwitch?.()
     // measurements are keyed by slide INDEX, so they'd be wrong for the next
     // show if the deck was edited in between — never carry them across
     symCache.clear()
@@ -1591,6 +1592,7 @@ export function startPresentation(
       ? t('The presenter has locked the audience to their slide')
       : state === 'following' ? t('Click to browse the deck on your own') : t('Click to snap back to the presenter')
   }
+  const offlineSaid = () => t('Offline mode is on — nothing leaves this computer.')
   const showCard = (text: string, sticky = false) => {
     let el = overlay.querySelector<HTMLElement>('.bento-show-card')
     if (!el) { el = document.createElement('div'); el.className = 'bento-show-card'; overlay.appendChild(el) }
@@ -1608,10 +1610,21 @@ export function startPresentation(
     })
     overlay.appendChild(followChip)
     updateFollowChip()
-    showCard(t('Waiting for the presenter…'), true)
+    showCard(offlineEnabled() ? offlineSaid() : t('Waiting for the presenter…'), true)
   }
-  let unShow: (() => void) | undefined
+  let unShow: (() => void) | undefined, unSwitch: (() => void) | undefined
   if (bc) {
+    let lost = false // presenter: the connection is gone, and the show with it for now
+    let ended = false // audience: this copy's show is over, and it asks no more
+    const lostSaid = () => (offlineEnabled() ? offlineSaid() : t('Connection lost: the audience is not receiving. Trying again…'))
+    // Offline mode, turned here or in another tab. Said from the switch and not from the
+    // connection: that may have been away already, or not be back at once.
+    unSwitch = onOfflineSwitch((offline) => {
+      if (bc.audience) { if (!ended) showCard(offline ? offlineSaid() : t('Waiting for the presenter…'), true); return }
+      if (!showOn || !(offline || lost)) return
+      showNote = lostSaid()
+      updateSpeakerControls()
+    })
     unShow = bc.onShow((e) => {
       if (e.t === 'count') { showCount = e.n; updateSpeakerControls(); return }
       if (e.t === 'checkpoint') return // the session re-sends the audsnap itself
@@ -1622,9 +1635,10 @@ export function startPresentation(
       }
       if (e.t === 'link' || e.t === 'over') {
         // the session itself puts the audience back where the presenter is
+        lost = e.t === 'link' && !e.on
         if (e.t === 'over') { showOn = false; showLock = false; showCount = 0 }
         showNote = e.t === 'over' ? t('You were offline too long, and the broadcast has ended. Press the button to go live again.')
-          : !e.on ? t('Connection lost: the audience is not receiving. Trying again…')
+          : !e.on ? lostSaid()
             : e.away > 60_000 ? t('Live again. Anyone whose copy says that the show has ended can reopen it.') : ''
         updateSpeakerControls()
         // no speaker view to read it in
@@ -1633,6 +1647,7 @@ export function startPresentation(
       }
       if (e.t === 'closed') {
         if (!bc.audience) return
+        ended = e.code === 4001 || e.code === 1008
         if (e.code === 4001) { follow.applyLock(false); updateFollowChip(); showCard(t('The show has ended — this copy stays a working deck')) }
         else if (e.code === 4002) showCard(t('Waiting for the presenter…'), true)
         else if (e.code === 1008) showCard(t('Your audience copy is no longer valid — ask the presenter for a new one'), true)
