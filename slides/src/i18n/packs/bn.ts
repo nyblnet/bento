@@ -613,6 +613,7 @@ export const strings: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "একটি আয়তক্ষেত্র — গোল কোণ, ফিল, গ্রেডিয়েন্ট আর ছায়া প্যানেলে পাবেন",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "বারবার ব্যবহার করার মতো একটি শুরুয়াত: যে-ই এটি খুলবেন, তিনি নিজের একেবারে নতুন, স্বতন্ত্র প্রেজেন্টেশন পাবেন।",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "একটি সিল করা হ্যান্ড-আউট, খুললেই সরাসরি শো শুরু হয় — কোনো এডিটর নেই, কোনো লাইভ সংযোগ নেই।",
+  "The file holds your speaker notes and hidden slides, but no comments.": "ফাইলটিতে আপনার স্পিকার নোট ও লুকানো স্লাইড থাকে, কিন্তু কোনো মন্তব্য থাকে না।",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "আপনার জন্য আলাদা একটি প্রেজেন্টেশন — একই কনটেন্ট, নতুন পরিচয়; এটির সাথে সেটি কখনো সিঙ্ক হয় না।",
   "A solid arrow shape": "একটি নিরেট তীরের আকৃতি",
   "A triangle": "একটি ত্রিভুজ",

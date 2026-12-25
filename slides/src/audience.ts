@@ -36,7 +36,7 @@
  * the field names — the boundary is slides' and lives here only.
  */
 import type { BentoDoc, Slide } from './model'
-import { stripEnvelope } from './envelope.ts' // .ts: this module stays node-importable for the rigs
+import { stripAsset, stripEmbeddedEnvelopes, stripEnvelope } from './envelope.ts' // .ts: this module stays node-importable for the rigs
 import type { Op } from '../../kernel/src/sync/crdt'
 
 /** Slide-level fields an audience never receives. Comments are slide-level
@@ -79,13 +79,14 @@ function projectSlide(slide: Slide): Slide {
 /**
  * An embed's `doc` is another deck's JSON, and that deck's ENVELOPE (`collab` —
  * room, read key, private halves — and `docId`) must never reach an audience
- * (envelope.ts: the same rule every other copy applies via stripCollabSecrets).
+ * (envelope.ts: the same rule every other copy applies via stripCollabSecrets),
+ * and neither may its slides' hidden fields or another app's review threads.
  * Copy-on-write: the element and its doc are replaced, never edited, because
  * the op this runs on is the same object the presenter sends to the real room.
  */
 function projectElement<T>(el: T): T {
   const src = (el as { doc?: unknown } | null)?.doc
-  const doc = stripEnvelope(src)
+  const doc = stripEnvelope(src, AUDIENCE_HIDDEN as readonly string[])
   return doc === src ? el : { ...el, doc }
 }
 
@@ -114,6 +115,7 @@ export function projectDoc(doc: BentoDoc, ticket: AudienceTicket): { doc: BentoD
     const list = (copy as unknown as Record<string, unknown>)[k]
     if (Array.isArray(list)) (copy as unknown as Record<string, unknown>)[k] = list.map((x) => projectSlide(x as Slide))
   }
+  stripEmbeddedEnvelopes(copy, AUDIENCE_HIDDEN as readonly string[]) // embeds are done by projectSlide; their sources kept as assets are not
   const missingAssets: string[] = []
   if (copy.blobs) {
     for (const k of Object.keys(copy.blobs)) if (!copy.assets?.[k]) missingAssets.push(k)
@@ -169,8 +171,13 @@ export function projectOp(op: Op): Op | null {
     return node === op.node ? op : { ...op, node }
   }
   if (op.op === 'set' && op.el !== undefined && op.k === 'doc') {
-    const v = stripEnvelope(op.v)
+    const v = stripEnvelope(op.v, AUDIENCE_HIDDEN as readonly string[])
     return v === op.v ? op : { ...op, v }
+  }
+  // an asset that is a document: an embed's source, sent apart from the embed that names it
+  if (op.op === 'set' && op.sl === undefined && op.k.startsWith('assets.') && typeof op.v === 'string') {
+    const v = stripAsset(op.v, false, AUDIENCE_HIDDEN as readonly string[])
+    return v === op.v ? op : v === null ? null : { ...op, v }
   }
   return op
 }
@@ -188,6 +195,7 @@ export function carriesHidden(doc: BentoDoc): string[] {
     if (s.status !== undefined) hits.push(`${s.id}.status`)
     if (s.owner !== undefined) hits.push(`${s.id}.owner`)
   }
+  if (stripEmbeddedEnvelopes(JSON.parse(JSON.stringify(doc)) as BentoDoc, AUDIENCE_HIDDEN as readonly string[])) hits.push('embedded documents')
   if (doc.blobs) hits.push('blobs')
   if (c?.ownerPriv) hits.push('collab.ownerPriv')
   if (c?.writerPriv) hits.push('collab.writerPriv')
