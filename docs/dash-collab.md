@@ -663,6 +663,20 @@ opens an older file. Two windows of an unshared file, each with tabs made and mo
 `=SUM(Data!A1:Data!A3)` keeps its value and does not calculate after a trip through .xlsx. A dataset brought in before
 2026-12-24 with a heading "Constructor" or "Prototype" keeps the id it got, and is not sent to others.
 
+### 6.9e A dataset, by snapshot
+
+A dataset's rows, columns and the dataset itself are put in anew by an undo, by a conversion there and back, and a column by a new type.
+Such an insert says all that is in it, at one moment, and most of its values have no stamp of their own. So a copy that catches up by a snapshot takes from it, for all
+that was put in anew elsewhere, every value and correction, except what was written here since (`fromBefore`, rows together in one pass). A row that is put in without
+naming a column says nothing of that column.
+
+- The rows the dataset began with (`base`) are those of the version that is there. A state of the version before says nothing about them.
+- A formula comes with what is known of it: it may name a column that comes with the same snapshot.
+- A dataset that is a spreadsheet here by now, and still a dataset there: the rows and columns put in on it wait, as they do when they are heard as edits
+  (`waitTable`). In a file they are kept without their text (§6.5), and the text is asked for when it is a dataset again.
+
+Held by the random runs `dsnap`, `dtwo`, `dthree` and `droom` in `scripts/test-dash-people.ts`.
+
 ### 6.9d What another copy may say
 
 A peer, a relay and a file are untrusted, and an edit is looked at as closely as a whole document

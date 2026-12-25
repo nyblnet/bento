@@ -17,10 +17,8 @@ const { convertToRange } = await import('../dash/src/tableize.ts') as Any
 const { blankSheet, renameSheetPatches } = await import('../dash/src/tabs.ts') as Any
 const { deleteRowsAt, deleteColumn, setRidBlock } = await import('../dash/src/rowcol.ts') as Any
 let checks = 0, failures = 0
-/** What is not right yet: the rows and values of a dataset, when somebody catches up by a snapshot. It is
- *  the next piece of work (docs/dash-excel-gap-2026-12.md), and the row says so when it is done. */
-const LATER = new Set(['Dataset: Ann types in a row, deletes it and undoes that; Bob catches up by her snapshot',
-  'Ann types in a row, deletes it, undoes the delete'])
+/** What is known not to be right yet: a row here says so when it is. */
+const LATER = new Set<string>([])
 const ok = (cond: boolean, msg: string, more?: unknown): void => {
   const later = LATER.has(msg)
   checks++; if (cond === later) failures++
@@ -613,6 +611,35 @@ go('Cat comments on the dataset; Ann makes it a spreadsheet', () => {}, (a) => {
   }
 }
 
+console.log('\nA dataset, and somebody who catches up by a snapshot')
+{
+  const T = (p: Any): Any => p.store.doc.sheets.find((s: Any) => s.id === 't'), cells = (ks: number[], v: Any[]): Any => ({ op: 'setCells', sheet: 't', col: 'm', rids: ks, v }), cv = (d: Any): Any => convertToRange(d, 't').patches
+  const go = (name: string, f: (a: Person, b: Person, c: Person) => void): void => {
+    const a = new Person('ann', book({ over: true })), b = new Person('bob', book({ over: true })), c = new Person('cat', book({ over: true })); let threw: Any = null
+    try { f(a, b, c) } catch (e) { threw = String((e as Error).stack).slice(0, 300) }
+    for (let i = 0; i < 3; i++) for (const p of [a, b, c]) { const m = p.mail(); for (const q of [a, b, c]) if (q !== p) q.hear(m) }
+    asked([a, b, c]); const x = [a, b, c].map((p) => shown(p)); ok(!threw && x.every((y) => y === x[0]), name, threw ?? (x[1] !== x[0] ? diff(x[1], x[0]) : diff(x[2], x[0])))
+  }
+  go('a value cleared, another written, their rows deleted and back: both have what the rows came back with', (a, b) => { a.c(cells([2, 1], [null, 41])); a.c({ op: 'deleteRows', sheet: 't', rids: [1, 2] }); a.store.undo(); b.merge(a) })
+  go('a value cleared, and then the column of another type', (a, b) => { a.c(cells([4, 3], [null, 41])); a.c({ op: 'setColumn', sheet: 't', col: 'm', patch: { type: 'text' } }); b.merge(a) })
+  go('rows deleted and back after the column was given another type', (a, b) => { a.c({ op: 'setColumn', sheet: 't', col: 'm', patch: { type: 'text' } }); a.c({ op: 'deleteRows', sheet: 't', rids: [4, 5] }); a.store.undo(); b.merge(a) })
+  go('a cell made bold and a value written, the dataset made a spreadsheet, and back', (a, b) => { a.c({ op: 'setOverrides', sheet: 't', keys: ['m:2'], v: [{ bold: true }] }); a.c(cells([1, 5], [null, 9])); a.c(cv(a.store.doc)); a.store.undo(); b.merge(a) })
+  go('a row deleted, and an empty one put in with its number', (a, b) => { a.c({ op: 'deleteRows', sheet: 't', rids: [5] }); a.c({ op: 'insertRows', sheet: 't', rids: [5], at: [1] }); b.merge(a) })
+  go('a column put in, and a formula that names it in a column that was given another type then', (a, b) => { a.c({ op: 'addColumn', sheet: 't', column: { id: 'z1', name: 'z1', type: 'text' }, at: 1, data: { enc: 'raw', v: ['1', '2', null, null, null] } }); a.c({ op: 'setColumn', sheet: 't', col: 'm', patch: { formula: '[z1]*2' } }); a.c({ op: 'setColumn', sheet: 't', col: 'm', patch: { type: 'text' } }); b.merge(a) })
+  go('rows put in on a dataset that was a spreadsheet meanwhile, and then the state of somebody who has heard nothing', (a, b, c) => { a.c({ op: 'deleteRows', sheet: 't', rids: [5] }); a.c(cv(a.store.doc)); a.store.undo(); a.c({ op: 'insertRows', sheet: 't', rids: [1060, 1061], at: [1, 2] }); a.merge(b); a.merge(c) })
+  go('a column put in on a dataset that is a spreadsheet for somebody else, who hears of it by snapshot; then it is a dataset again', (a, b, c) => { c.c({ op: 'deleteRows', sheet: 't', rids: [2, 3] }); c.store.undo(); a.c(cv(a.store.doc)); const m = a.mail(); b.hear(m); c.c({ op: 'addColumn', sheet: 't', column: { id: 'z7', name: 'z7', type: 'text' }, at: 0, data: { enc: 'raw', v: ['7', '7', null, null, null] } }); b.merge(c); c.hear(m); a.store.undo() })
+  go('a comment put on, undone, a snapshot, and redone', (a, b) => { a.c({ op: 'setComment', sheet: 't', id: 'c', comment: { id: 'c', author: 'a', at: '2026-01-01T00:00:00Z', text: 'hello' } }); a.store.undo(); b.merge(a); a.store.redo() })
+  { // a column that waits for the dataset, in a file saved while that is a spreadsheet
+    const a = new Person('ann', book({ over: true })); let b = new Person('bob', book({ over: true })); for (const v of ['x', 'y', 'z']) b.c({ op: 'setCells', sheet: 't', col: 'k', rids: [2], v: [v] }) // (his column is later than her undo)
+    b.c({ op: 'deleteRows', sheet: 't', rids: [3] }); b.c({ op: 'setColumn', sheet: 't', col: 'm', patch: { type: 'text' } }); a.c(cv(a.store.doc)); b.hear(a.mail()); const mine = b.mail(); b = b.reopen('bob2')
+    a.store.undo(); b.hear(a.mail()); a.hear(mine); b.hear(a.mail()); asked([a, b]); a.hear(b.mail()); b.hear(a.mail()); ok(shown(a) === shown(b) && T(b)?.columns?.length === 2 && T(b).columns[1].name === 'M', 'a column of another type while the dataset is a spreadsheet elsewhere, the file saved and opened, and it is a dataset again: the column is there, with its name', diff(shown(b), shown(a)))
+  }
+  { // many rows at once
+    const N = 20_000, big = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', sheets: [{ id: 't', name: 'T', kind: 'table', columns: [{ id: 'a', name: 'a', type: 'number' }], rids: [[1, N]], nextRid: N + 1, steps: [], data: { a: { enc: 'raw', v: Array.from({ length: N }, (_, i) => i) } } }] }), a = new Person('ann', big()), b = new Person('bob', big())
+    a.store.commit({ op: 'deleteRows', sheet: 't', rids: Array.from({ length: 1000 }, (_, i) => 2 * i + 1) }); a.store.undo(); const d = copy(a.store.doc), j = copy(a.sync.toJSON()), t = performance.now(); b.sync.mergeSnapshot(b.store.doc, d, j); const ms = performance.now() - t; ok(ms < 1500, `a thousand rows deleted and back, among twenty thousand: a snapshot of it takes no time (${ms.toFixed()} ms)`)
+  }
+}
+
 // --- random edits -------------------------------------------------------------------------------
 const RUNS = Number(process.env.RUNS ?? 120), SEED = Number(process.env.SEED ?? 1), MIN = process.env.MIN ?? ''
 const NOD = 'type type formula formula shift shifts plan size hide props names rename drop move dup comment cname', MORE = `${NOD} convert`
@@ -721,10 +748,10 @@ const inRoom = (name: string, kinds: string, actors: number, attic: boolean): Pa
     } return w.end() }) }
   } }
 }
-// (Values of a dataset come over by edits here and never by snapshot: that is a step of its own, and the
-// four cases above say what is missing.)
 const parts: Record<string, Part> = {
   alone: alone('one person, every kind of edit', `${MORE} old`, true, 14), long: alone('one person, thirty steps', `${MORE} old`, true, 30), data: alone('one person, and the dataset too', `${MORE} old tcell tcols trows tover ttype cname tform trule`, false, 12),
+  dsnap: alone('one person, the dataset, and joining by snapshot', `${MORE} old tcell tcols trows tover ttype cname tform trule`, true, 12), dtwo: several('two people, datasets, snapshots and reopened files', 'type shift tcell tcell trows trows tcols tover ttype cname tform comment', 2, 0.15, 0.1),
+  dthree: several('three people, datasets, snapshots and reopened files', 'type tcell tcell trows trows tcols tover convert', 3, 0.15, 0.1), droom: inRoom('two people in a room, datasets, with files', 'type tcell tcell trows trows tcols tover ttype convert', 2, false),
   three: several('three people, a dataset that is converted again and again', `${MORE} convert tcell trows tcols comment cname tform trule`, 3, 0, 0), snaps: several('two people, snapshots and reopened files', MORE, 2, 0.15, 0.1),
   room: inRoom('two people in a room, with files', `${MORE} old`, 2, false), room3: inRoom('three people in a room', MORE, 3, false), attic: inRoom('files too full for the deleted sheets', `${MORE} old`, 2, true),
 }
