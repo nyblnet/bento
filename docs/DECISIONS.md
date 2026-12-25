@@ -23860,7 +23860,7 @@ Guarded by `scripts/test-offline-edits.ts`. bento/dash has its own session and t
 
 ## 2026-12-25 — kernel: a document gets its keys when it is first shared
 
-Proposed; the owner's yes comes with the merge, as this changes the rule of 2026-12-24 that no key goes to another tab. A document got its room, read key and owner key at creation, and the first share only
+The owner's yes came with the merge (#1430), also to this change of the rule of 2026-12-24 that no key goes to another tab. A document got its room, read key and owner key at creation, and the first share only
 switched them on. Now the first share (`shared: false`) replaces them, so what is shared starts with the share.
 
 - **One place: `startSharing`,** which every share action of slides, spaces, type, draw and talk calls before it writes its copy
