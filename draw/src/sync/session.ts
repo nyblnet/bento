@@ -60,6 +60,7 @@ export function drawHost(store: Store, where: () => string[] = () => []): SyncHo
     structureEvents: [],
     presenceEvents: ['view', 'presence'],
 
+    namesPictures: true,
     carriesMedia,
   }
 }

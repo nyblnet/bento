@@ -1473,4 +1473,5 @@ export const zh_Hant: Catalog = {
   "Keep the file": "保留檔案",
   "Restore anyway": "仍然還原",
   "Crash recovery is off for this space — it’s too large to keep a backup copy. Save often.": "此空間的當機復原已關閉 — 檔案太大，無法保留備份。請經常儲存。",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "此副本中沒有這張圖片。當擁有該圖片的人也開啟此文件時，它就會顯示。",
 }

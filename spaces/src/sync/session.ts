@@ -200,6 +200,7 @@ function spacesHost(store: Store, schemaChanged: (before: unknown) => void, touc
     presenceEvents: ['page', 'selection'],
     stateBeforeSharing: true,
 
+    namesPictures: true,
     carriesMedia,
   }
 }
@@ -276,7 +277,8 @@ export class SyncSession extends KernelSession {
   // and is applied in the order it came. Nothing is lost by waiting: the version
   // vector has not moved, so a peer asked in between sends it again. But a
   // snapshot of this copy claims everything the relay has delivered, and a saved
-  // file is this copy as it is, so both take in what waits first.
+  // file is this copy as it is, so both take in what waits first. So does the question
+  // which edits have no place here (unplaced), asked before a snapshot is stored.
   private readonly waiting: Array<() => void> = []
   private waitTimer: ReturnType<typeof setTimeout> | null = null
   private waitedSince = 0
@@ -342,6 +344,7 @@ export class SyncSession extends KernelSession {
     this.whenFree(() => { try { super.applySnapshot(...a) } finally { this.space.arrival = null } })
   }
   override snapshot(): ReturnType<KernelSession['snapshot']> { this.takeIn(); return super.snapshot() }
+  override unplaced(): Op[] { this.takeIn(); return super.unplaced() }
   override stampInto(doc: Parameters<KernelSession['stampInto']>[0]): void { this.takeIn(); super.stampInto(doc) }
 
   /** The letters of a block as the engine keeps them, for a caret that has to

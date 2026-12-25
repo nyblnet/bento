@@ -34,6 +34,12 @@
 //   8. The Stroke line's Position never runs under its Weight, at 1280 and
 //      1440 wide, in English and German.
 //   9. A gradient fill's ⠿ (colours & tokens) is off and says why.
+//  10. Multi-select effects and animation (Discussion #1088): Shadow (chip,
+//      presets, X/Y/Blur, colour, eye, remove), Blur (chip, Blur/Behind, eye,
+//      remove), and Animation (Entrance, Direction, Entrance (s), Pan & zoom,
+//      Reveal, Appears on click) stay available across multi-selections
+//      (including mixed element types), show Mixed when elements disagree,
+//      commit in one undo step, and fit the panel in en and de.
 import { fileURLToPath } from 'node:url'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const { queue, routed } = await import('./lib/rig-parallel.mjs')
@@ -46,6 +52,7 @@ function okDirect(cond, msg) {
   if (!cond) { failures++; console.log(`  FAIL  ${msg}`) } else console.log(`  ok    ${msg}`)
 }
 const shape = (id, x, extra = {}) => ({ id, type: 'shape', shape: 'rect', x, y: 100, w: 200, h: 100, rotation: 0, opacity: 1, fill: '#ff0000', stroke: 'transparent', strokeWidth: 0, radius: 0, ...extra })
+const text = (id, x, extra = {}) => ({ id, type: 'text', x, y: 100, w: 240, h: 80, rotation: 0, opacity: 1, html: 'Hello', fontSize: 28, fontFamily: 'sans-serif', fontWeight: 400, color: '#111111', align: 'left', valign: 'top', lineHeight: 1.25, ...extra })
 
 // a section that throws (an older build lacks what it drives) counts as one
 // failure and the next section still runs
@@ -328,6 +335,199 @@ try {
     const g = { off: await cat.isDisabled(), tip: await cat.getAttribute('title') }
     await select('s')
     ok(g.off && /gradient/i.test(g.tip) && !(await cat.isDisabled()), `a gradient fill's ⠿ is off and says why; a solid fill's works (${g.tip})`)
+    await ctx.close()
+  })
+
+  q.head('\n10. multi-select effects and animation\n')
+  // 10a: Blur on mixed element types (shape + text), add/undo, eye, mixed values, remove
+  run(async () => {
+    const { ctx, p, errors, select, el, undo } = await open('en-US', 1440, [shape('a', 100), text('b', 500)])
+    p.setDefaultTimeout(2000)
+    await select('a', 'b')
+    const hasBoth = await p.locator('.ed-props .ed-section[data-key="Shadow"]').count() === 1 && await p.locator('.ed-props .ed-section[data-key="Blur"]').count() === 1
+    ok(hasBoth, 'multi-selecting shape + text shows both Shadow and Blur on Format')
+    if (!hasBoth) { await ctx.close(); return }
+    await p.locator('.ed-props .ed-section[data-key="Blur"] .ed-sec-act').click(); await p.waitForTimeout(250)
+    ok((await el('a')).blur === 4 && (await el('b')).blur === 4, '+ Add blur sets blur 4 on both elements')
+    await undo()
+    ok(!(await el('a')).blur && !(await el('b')).blur, 'one undo removes blur from both elements')
+    await p.locator('.ed-props .ed-section[data-key="Blur"] .ed-sec-act').click(); await p.waitForTimeout(250)
+    const blurBody = p.locator('.ed-props .ed-section[data-key="Blur"] + .ed-section-body')
+    await blurBody.locator('.ed-paint-eye').click(); await p.waitForTimeout(200)
+    ok((await el('a')).blurHidden === true && (await el('b')).blurHidden === true, 'Blur eye toggle sets blurHidden on both')
+    await undo()
+    ok(!(await el('a')).blurHidden && !(await el('b')).blurHidden, 'one undo restores blur visibility on both')
+    // mixed blur (4 vs 10)
+    await p.evaluate(() => {
+      const d = JSON.parse(JSON.stringify(window.bento.doc))
+      d.slides[0].elements[0].blur = 4
+      d.slides[0].elements[1].blur = 10
+      window.bento.loadDoc(JSON.stringify(d))
+    })
+    await p.waitForTimeout(250)
+    await select('a', 'b')
+    const chip = blurBody.locator('.ed-effect-chip')
+    ok((await chip.textContent())?.trim() === 'Mixed', `mixed blur chip reads Mixed (${(await chip.textContent())?.trim()})`)
+    if ((await chip.getAttribute('aria-expanded')) !== 'true') { await chip.click(); await p.waitForTimeout(200) }
+    const blurInput = blurBody.locator('.ed-mini', { has: p.locator(':scope > span', { hasText: /^Blur$/ }) }).locator('input')
+    const behindInput = blurBody.locator('.ed-mini', { has: p.locator(':scope > span', { hasText: /^Behind$/ }) }).locator('input')
+    ok((await blurInput.inputValue()) === '' && (await blurInput.getAttribute('placeholder')) === 'Mixed', 'mixed Blur input shows Mixed placeholder')
+    await blurInput.fill('8'); await blurInput.press('Enter'); await p.waitForTimeout(250)
+    ok((await el('a')).blur === 8 && (await el('b')).blur === 8, 'editing mixed Blur updates both to 8')
+    await undo()
+    ok((await el('a')).blur === 4 && (await el('b')).blur === 10, 'one undo restores mixed Blur (4 and 10)')
+    await behindInput.fill('6'); await behindInput.press('Enter'); await p.waitForTimeout(250)
+    ok((await el('a')).backdropFilter === 6 && (await el('b')).backdropFilter === 6, 'editing Behind updates backdropFilter on both')
+    await blurBody.locator('.ed-paint-remove').click(); await p.waitForTimeout(250)
+    const [aEnd, bEnd] = [await el('a'), await el('b')]
+    ok(!aEnd.blur && !aEnd.backdropFilter && !aEnd.blurHidden && !bEnd.blur && !bEnd.backdropFilter && !bEnd.blurHidden, 'removing Blur clears blur, backdropFilter and blurHidden on both')
+    await undo()
+    ok((await el('a')).blur === 4 && (await el('b')).blur === 10, 'one undo restores removed Blur on both')
+    ok(errors.length === 0, `10a no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`)
+    await ctx.close()
+  })
+
+  // 10b: Shadow multi-select (chip, presets, X/Y/Blur, colour, eye, remove, partial/mixed)
+  run(async () => {
+    const { ctx, p, errors, select, el, undo } = await open('en-US', 1440, [shape('a', 100), text('b', 500)])
+    p.setDefaultTimeout(2000)
+    await select('a', 'b')
+    const shHead = p.locator('.ed-props .ed-section[data-key="Shadow"]')
+    const shBody = p.locator('.ed-props .ed-section[data-key="Shadow"] + .ed-section-body')
+    await shHead.locator('.ed-sec-act').click(); await p.waitForTimeout(250)
+    ok(!!(await el('a')).shadow && !!(await el('b')).shadow, '+ Add shadow adds shadow to both elements')
+    const chipOpen = await shBody.locator('.ed-effect-chip[aria-expanded="true"]').count() === 1
+    ok(chipOpen, 'Shadow chip opens on add')
+    if (!chipOpen) { await ctx.close(); return }
+    await undo()
+    ok(!(await el('a')).shadow && !(await el('b')).shadow, 'one undo removes added shadow from both')
+    await shHead.locator('.ed-sec-act').click(); await p.waitForTimeout(250)
+    await shBody.locator('.ed-shadow-tile', { hasText: 'Soft' }).click(); await p.waitForTimeout(250)
+    ok((await el('a')).shadow?.blur === 28 && (await el('b')).shadow?.blur === 28, 'clicking Soft preset updates shadow on both')
+    await undo()
+    ok((await el('a')).shadow?.blur === 10 && (await el('b')).shadow?.blur === 10, 'one undo reverts preset on both')
+    await shBody.locator('.ed-paint-eye').click(); await p.waitForTimeout(200)
+    ok((await el('a')).shadowHidden === true && (await el('b')).shadowHidden === true, 'Shadow eye toggle sets shadowHidden on both')
+    await shBody.locator('.ed-paint-eye').click(); await p.waitForTimeout(200)
+    ok(!(await el('a')).shadowHidden && !(await el('b')).shadowHidden, 'Shadow eye toggle clears shadowHidden on both')
+    // partial + mixed shadow: only a has shadow (+ themeRef), b has none
+    await p.evaluate(() => {
+      const d = JSON.parse(JSON.stringify(window.bento.doc))
+      d.slides[0].elements[0].shadow = { x: 2, y: 4, blur: 12, color: 'rgba(255, 0, 0, 0.5)' }
+      d.slides[0].elements[0].themeRefs = { shadow: '$shadow.card' }
+      delete d.slides[0].elements[1].shadow
+      window.bento.loadDoc(JSON.stringify(d))
+    })
+    await p.waitForTimeout(250)
+    await select('a', 'b')
+    const chip = shBody.locator('.ed-effect-chip')
+    ok((await chip.textContent())?.trim() === 'Mixed', `partial/mixed shadow chip reads Mixed (${(await chip.textContent())?.trim()})`)
+    if ((await chip.getAttribute('aria-expanded')) !== 'true') { await chip.click(); await p.waitForTimeout(200) }
+    ok(await shBody.locator('.ed-shadow-tile[aria-checked="true"]').count() === 0, 'no shadow preset tile checked when mixed')
+    const shBlur = shBody.locator('.ed-mini input[aria-label="Blur"]')
+    const shHex = shBody.locator('.ed-color-hex')
+    ok((await shBlur.getAttribute('placeholder')) === 'Mixed' && (await shHex.getAttribute('placeholder')) === 'Mixed', 'mixed shadow Blur and colour read Mixed')
+    await shBlur.fill('16'); await shBlur.press('Enter'); await p.waitForTimeout(250)
+    ok((await el('a')).shadow?.blur === 16 && (await el('b')).shadow?.blur === 16, 'editing mixed shadow Blur updates both and creates shadow on unshadowed element')
+    await undo()
+    ok((await el('a')).shadow?.blur === 12 && !(await el('b')).shadow, 'one undo restores partial shadow state')
+    if ((await chip.getAttribute('aria-expanded')) !== 'true') { await chip.click(); await p.waitForTimeout(200) }
+    await shHex.fill('00ff00'); await shHex.press('Enter'); await p.waitForTimeout(250)
+    ok(/0,\s*255,\s*0|#00ff00/i.test((await el('a')).shadow?.color ?? '') && /0,\s*255,\s*0|#00ff00/i.test((await el('b')).shadow?.color ?? ''),
+      `editing mixed shadow colour updates both (${(await el('a')).shadow?.color})`)
+    await shBody.locator('.ed-paint-remove').click(); await p.waitForTimeout(250)
+    const [aCleared, bCleared] = [await el('a'), await el('b')]
+    ok(!aCleared.shadow && !aCleared.shadowHidden && !aCleared.themeRefs?.shadow && !bCleared.shadow && !bCleared.shadowHidden,
+      'removing Shadow clears shadow, shadowHidden and themeRefs.shadow on both')
+    ok(errors.length === 0, `10b no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`)
+    await ctx.close()
+  })
+
+  // 10c: Animation multi-select (Entrance, Direction, Entrance (s), Pan & zoom, Reveal, Appears on click, Mixed) + de-DE fit
+  run(async () => {
+    const { ctx, p, errors, select, el, undo } = await open('en-US', 1440, [shape('a', 100), text('b', 500)])
+    p.setDefaultTimeout(2000)
+    await select('a', 'b')
+    await p.locator('.ed-props .ed-tabs [role=tab][aria-label="Animate"]').click(); await p.waitForTimeout(200)
+    const anim = p.locator('.ed-props .ed-section[data-key="Animation"] + .ed-section-body')
+    const rowOf = (caption) => anim.locator('.ed-row', { has: p.locator(':scope > span:first-child', { hasText: new RegExp(`^${caption.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) })
+    const hasAnim = await rowOf('Entrance').isVisible() && await rowOf('Pan & zoom').isVisible() && await anim.locator('.ed-reveal-row').isVisible() && await rowOf('Appears on click').isVisible()
+    ok(hasAnim, 'Animate tab shows Entrance, Pan & zoom, Reveal and Appears on click for multi-selection')
+    if (!hasAnim) { await ctx.close(); return }
+    // set Fade entrance on both + undo
+    await rowOf('Entrance').locator('button[data-value="fade"]').click(); await p.waitForTimeout(250)
+    ok((await el('a')).fx?.enter === 'fade' && (await el('b')).fx?.enter === 'fade', 'choosing Fade entrance applies to both')
+    ok(await rowOf('Direction').isVisible() && await rowOf('Entrance (s)').isVisible(), 'Direction and Entrance (s) appear when Entrance is set')
+    await undo()
+    ok(!(await el('a')).fx && !(await el('b')).fx, 'one undo removes Entrance and empty fx from both')
+    // set Fly in + duration + clear back to None
+    await rowOf('Entrance').locator('button[data-value="fly"]').click(); await p.waitForTimeout(250)
+    ok((await el('a')).fx?.enter === 'slide-up' && (await el('b')).fx?.enter === 'slide-up', 'choosing Fly in applies slide-up to both')
+    const durIn = rowOf('Entrance (s)').locator('input')
+    await durIn.fill('1.2'); await durIn.press('Enter'); await p.waitForTimeout(250)
+    ok((await el('a')).fx?.enterDur === 1.2 && (await el('b')).fx?.enterDur === 1.2, 'editing Entrance (s) sets enterDur on both')
+    await rowOf('Entrance').locator('button[data-value="none"]').click(); await p.waitForTimeout(250)
+    ok(!(await el('a')).fx && !(await el('b')).fx, 'choosing None clears enter/enterDur and deletes empty fx on both')
+    // Pan & zoom (ambient) toggle + undo
+    await rowOf('Pan & zoom').locator('input.ed-toggle').click(); await p.waitForTimeout(250)
+    ok((await el('a')).fx?.ambient === 'kenburns' && (await el('b')).fx?.ambient === 'kenburns', 'Pan & zoom toggle enables kenburns on both')
+    await undo()
+    ok(!(await el('a')).fx && !(await el('b')).fx, 'one undo clears Pan & zoom on both')
+    // Mixed animation state: different entrances, different durations, one ambient, different steps
+    await p.evaluate(() => {
+      const d = JSON.parse(JSON.stringify(window.bento.doc))
+      d.slides[0].elements[0].fx = { enter: 'fade-up', enterDur: 0.4, ambient: 'kenburns', step: 1 }
+      d.slides[0].elements[1].fx = { enter: 'slide-up', enterDur: 1.0, step: 2 }
+      window.bento.loadDoc(JSON.stringify(d))
+    })
+    await p.waitForTimeout(250)
+    await select('a', 'b')
+    ok(await rowOf('Entrance').locator('button[aria-checked="true"]').count() === 0 && await rowOf('Entrance').locator('.ed-mixed-tag').textContent() === 'Mixed',
+      'different entrances show no checked button and Mixed')
+    ok((await rowOf('Entrance (s)').locator('input').inputValue()) === '' && (await rowOf('Entrance (s)').locator('input').getAttribute('placeholder')) === 'Mixed',
+      'different entrance durations show Mixed placeholder')
+    ok(await rowOf('Pan & zoom').locator('input.ed-toggle').evaluate((cb) => cb.indeterminate) && await rowOf('Pan & zoom').locator('.ed-mixed-tag').textContent() === 'Mixed',
+      'mixed Pan & zoom shows indeterminate toggle and Mixed')
+    ok((await rowOf('Appears on click').locator('input').getAttribute('placeholder')) === 'Mixed', 'different steps show Mixed placeholder')
+    await rowOf('Entrance (s)').locator('input').fill('0.9'); await rowOf('Entrance (s)').locator('input').press('Enter'); await p.waitForTimeout(250)
+    ok((await el('a')).fx?.enterDur === 0.9 && (await el('b')).fx?.enterDur === 0.9, 'editing mixed Entrance (s) updates both')
+    await undo()
+    ok((await el('a')).fx?.enterDur === 0.4 && (await el('b')).fx?.enterDur === 1.0, 'one undo restores mixed Entrance (s)')
+    await rowOf('Entrance').locator('button[data-value="fade"]').click(); await p.waitForTimeout(250)
+    ok((await el('a')).fx?.enter === 'fade-up' && (await el('b')).fx?.enter === 'fade-up', 'picking Fade on mixed entrances unifies both (keeping shared up direction)')
+    await rowOf('Pan & zoom').locator('input.ed-toggle').click(); await p.waitForTimeout(250)
+    ok((await el('a')).fx?.ambient === 'kenburns' && (await el('b')).fx?.ambient === 'kenburns', 'clicking mixed Pan & zoom enables both')
+    // nothing overflows the panel in mixed Animation state
+    const overflow = await p.evaluate(() => {
+      const pr = document.querySelector('.ed-props').getBoundingClientRect()
+      return [...document.querySelectorAll('.ed-props .ed-section-body *')].filter((n) => n.offsetParent && n.getBoundingClientRect().right > pr.right - 0.5).length
+    })
+    ok(overflow === 0, `nothing overflows the panel in multi-select Animation (${overflow})`)
+    ok(errors.length === 0, `10c no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`)
+    await ctx.close()
+  })
+
+  // 10d: German (de-DE) at 1280 wide with mixed Shadow, Blur and Animation open — nothing overflows
+  run(async () => {
+    const { ctx, p, errors, select } = await open('de-DE', 1280, [
+      shape('a', 100, { shadow: { x: 0, y: 2, blur: 10, color: 'rgba(10,16,28,0.25)' }, blur: 4, fx: { enter: 'fade-up', enterDur: 0.4, ambient: 'kenburns', step: 1 } }),
+      text('b', 500, { blur: 10, fx: { enter: 'slide-up', enterDur: 1.0, step: 2 } }),
+    ])
+    p.setDefaultTimeout(2000)
+    await select('a', 'b')
+    for (const chip of await p.locator('.ed-props .ed-effect-chip').all()) {
+      if ((await chip.getAttribute('aria-expanded')) !== 'true') { await chip.click(); await p.waitForTimeout(150) }
+    }
+    const overflow = () => p.evaluate(() => {
+      const pr = document.querySelector('.ed-props').getBoundingClientRect()
+      return [...document.querySelectorAll('.ed-props .ed-section-body *')].filter((n) => n.offsetParent && n.getBoundingClientRect().right > pr.right - 0.5).map((n) => n.textContent?.trim().slice(0, 24) || n.tagName)
+    })
+    const overFmt = await overflow()
+    ok(overFmt.length === 0, `[de-DE 1280] mixed Shadow + Blur fit the panel${overFmt.length ? `: ${overFmt.join(', ')}` : ''}`)
+    await p.locator('.ed-props .ed-tabs [role=tab]').nth(1).click(); await p.waitForTimeout(200)
+    const overAnim = await overflow()
+    ok(overAnim.length === 0, `[de-DE 1280] mixed Animation fits the panel${overAnim.length ? `: ${overAnim.join(', ')}` : ''}`)
+    ok(errors.length === 0, `10d no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`)
     await ctx.close()
   })
   await q.drain(okDirect, 4)

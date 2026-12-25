@@ -83,7 +83,7 @@ deep dive: [docs/architecture.md](docs/architecture.md).
 
 ## Security model, honestly
 
-- Collab keys are minted client-side at document creation and live only in
+- Collab keys are minted client-side when a document is first shared and live in
   the file. Possession of the file = membership; "Rotate keys" = revocation.
 - A new deck connects to the relay only after someone shares it. Decks saved by
   1.3.2 or earlier connect whenever a copy is opened, shared or not; *Stop

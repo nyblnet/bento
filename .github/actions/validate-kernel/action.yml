@@ -580,11 +580,39 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-sharing-tabs.ts
 
+    - name: a document gets its keys when it is first shared
+      # In every open tab, in a file not saved since, and never in one shared before.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-first-share.ts
+
     - name: What was deleted leaves its identity behind, never its content
       # The state in a saved file held every letter that was typed and deleted, and the
       # notes of a deleted slide.
       shell: bento-step {0}
       run: node --no-warnings scripts/test-deleted-content.ts
+
+    - name: An edit that arrives before its place is not lost
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-early-edits.ts
+
+    - name: Edits made offline reach everybody
+      # Real sessions and relay code. They travelled once, as a snapshot that the relay may
+      # drop without a word, and were taken for delivered.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-offline-edits.ts
+
+    - name: Edits made offline reach everybody, over refusals and dropped connections
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-offline-edits.ts --all
+
+    - name: A picture that is used again is there for everybody
+      # Files are saved without the pictures nothing uses; a mention alone does not bring one back.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-missing-pictures.ts
+
+    - name: A picture that is used again, asked for and within limits
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-missing-pictures.ts --all
 
     - name: Room snapshot carries no capability fields
       # Every snapshot path (relay upload, fork broadcast, re-snap, flush-time

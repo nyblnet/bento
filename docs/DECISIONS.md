@@ -23614,6 +23614,22 @@ typing run is sent when it pauses, and that undo refuses a whole step over one v
 
 Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-edit-browser.mjs`.
 
+## 2026-12-25 — slides: text box style, one text effect, and what auto-advance waits for
+
+- **Text box style** is five optional keys on a text element (`boxFill`, `boxStroke`, `boxStrokeWidth`, `boxRadius`,
+  `boxPadding`), inside the element's frame, which never moves. 1.3.2 draws plain text and keeps the keys on save. Text is
+  judged (contrast, a theme change) against its own opaque background first.
+- **One text effect.** Count-up and the typewriter rewrite the same words, so an element runs one. The panel switches one
+  off as the other goes on; a file that holds both runs the typewriter (`texttypewriter.ts countsUp`).
+- **The typewriter's bounds are constants** in `texttypewriter.ts`. The schema, the field and its tooltip read them; a
+  catalogue names them by `{min}` and `{max}`, never by number.
+- **Auto-advance holds where somebody went on purpose.** A state or a hidden slide takes no time from the deck, only one of
+  its own. An audience copy that follows never advances by itself; once the show has ended it does.
+- **A covered or minimised window makes auto-advance wait**, because animations stand still there. That is said in the
+  panel, in the speaker view, and in the show when the window is back.
+- **Path outlines morph** (`pathmorph.ts`), also from one library icon to another. This replaces "snaps at the swap" in
+  the icon library's entry of 2026-12-21.
+
 ## 2026-12-25 — bento/type is the one app that imports `convert/`, and only the modules listed
 
 `convert/` stays a library beside the apps: slides, dash, spaces and the kernel import nothing from it. bento/type reads and
@@ -23764,6 +23780,150 @@ history salt and comments. The copy table works on top-level fields, so a docume
 - **Known limit:** a document embedded before this keeps them in the file, and a live session still sends them.
 
 Guarded by `scripts/test-type-share.ts` and `scripts/test-type-embed-copy-browser.mjs`.
+
+## 2026-12-25 — bento/type: undo puts a comment back on its words
+
+A step that holds one paragraph held only that: ⌘Z brought back deleted words and left the comment on them detached, or on
+fewer words, or, after typing in front of it, on others.
+
+- **A paragraph's step also holds where its comments stood** (`store.ts` anchors), and only that. What was said or resolved
+  since stays; a comment somebody deleted stays deleted; one made since moves along with its words.
+- **It follows other people's typing** as the paragraph itself does. Redo is the same.
+
+Guarded by `scripts/test-type-follow.ts` and `scripts/test-type-remote-edit-more-browser.mjs`.
+
+## 2026-12-25 — kernel: what arrives before its place is not lost
+
+An edit can reach a copy before the box or paragraph it belongs to, when a snapshot brings that later. `mergeSnapshot` left both as they were.
+
+- **Text that is there before its node is what the node says** (`showText`), as it was already for an element that an edit brings; now
+  also for a paragraph of type and for what a snapshot brings. The document and the engine said different things, and the next letter
+  typed there replaced the whole text, for everybody: 10 of 40,000 random lives, now none.
+- **A snapshot picks up the edits that were waiting for something it brought.** They count as seen, so nobody sends them again.
+
+Guarded by `scripts/test-early-edits.ts`.
+
+## 2026-12-25 — kernel: edits made offline are owed until they are there
+
+Edits made before a file is opened are not in the session's log; they travel as a snapshot of the whole document. That was sent once
+and taken for delivered. Two people could work on in different texts, without a word to either.
+
+- **The usual cause needs no lost connection.** The relay stores a snapshot only if its number is higher than the stored one's, and drops
+  an equal one silently. If nobody has typed since the last, the number is equal: open your copy and look, and the next person's offline
+  edits are not stored. So the client sends an edit frame first, an empty one if it has nothing to send, and uploads under the number the
+  relay gives that. Every version takes a frame with no edits. The relay and the protocol are unchanged.
+- **Only when the room lacks something.** What a copy has is compared with what the room's snapshot covers (`vv`). Opening a file with
+  nothing new stores nothing.
+- **The relay keeps one snapshot, and tells nobody.** Two people who come back at almost the same time replace each other's. So a copy
+  whose upload is confirmed says so to the others: `need` with `stored`, the number it is kept under. The relay cannot read it, and older
+  versions ignore it. It is signed, and counts only if the relay checked that (a view-only copy could stop everybody from storing
+  otherwise), and only up to the last number the relay gave. What a copy knows of the room is replaced by the highest one, never added to. Whoever stored last without something
+  stores again when it learns of it; the others only after some seconds, if it is still missing. Saying so BEFORE the upload was tried
+  first: when that person then closed the tab, everybody believed it for good.
+- **A state says which edits it counts and does not have** (`lack`: numbers by author, in a file, a snapshot, `hello` and `need`). An edit
+  can wait for a box, a text or an edit in between that has not come. `vv` counts it as seen; it was in no state, and the relay deleted it
+  as covered. Now whoever has such an edit sends it to a copy that says so, and there it is taken, once. The field is there only when
+  something is missing. What is over (its node deleted since, something newer in its place) is not missing.
+  - **No edit of anybody is written into a file or a snapshot for this.** That was built first (`wait`, never released) and was wrong in
+    seven ways, all from the one choice: words that were deleted stayed in other people's files, one edit of an unknown kind stopped
+    saving, a stand-in for a dropped edit refused the real one, and the state grew too large for the relay.
+  - `vv` itself is as before, not lowered to where the first one is missing: 1.3.2 ignores the list, and would wait for the edits after it
+    for good. It goes by `vv` alone and loses those edits, as it always did.
+- **The room keeps the edits that wait, as edits.** A copy that stores sends the empty frame, which gives the number q, then the waiting
+  edits once more, then the snapshot under q. The relay drops what came up to q, and the waiting edits stay behind the snapshot. The
+  snapshot after every 200 edits goes the same way when something waits. Under the last number minus one, which was considered, two
+  copies that store at once could have the same number. Not storing while something waits was tried first: one edit of somebody who
+  never came back then kept everybody's from being stored.
+  - Not without end. At most 1,000,000 characters, about one frame, each time; and nothing that is more than 500,000 edits old by the
+    room's clock: typing makes about one in a tenth of a second, so that is weeks of a team's work, and nobody had what it waits for. An edit left out is lost as before, but
+    the copies say that they lack it.
+  - Such an edit can contain a word that was deleted since (the text it started from). It stays in the room, encrypted, for as long as the
+    edit waits, where main dropped it at the next snapshot; it is in no file.
+- **A room that was emptied** (idle for 30 days, or another relay) gives a lower number than before. All that is known of it is
+  forgotten, and it is read from the start.
+- **A copy's own word is the proof.** `hello` and `need` say what the sender has. If it lacks something the log cannot give it, it gets a
+  snapshot: at most one in 10 s, for everybody who lacks something, and not if somebody else sent one first. A copy also says what it has
+  once it has caught up, and after it took a snapshot. 1.3.2 says so in its greeting, and so gets what it lacks; what it lost itself as
+  the sender, it still loses.
+- **Nothing is written into the file for this.** A file opened later compares again, so a tab that is closed too early costs nothing.
+- **An upload is confirmed by the acknowledgement of an edit frame sent behind it,** an empty one if there is none. The relay deals with
+  frames in order, so a refusal has come by then, and where it drops frames without a word (more than 200 in 10 s) it drops that one,
+  too. The answer to a ping proves nothing: the platform gives it by itself. A refusal names the frame now (one that names none and fits
+  no edit is the snapshot's). It is sent again after a minute, then at longer and longer intervals. One too large is offered again when
+  the document has become a tenth smaller.
+- **Frames are taken in the order they came.** A big snapshot takes longer to decrypt than the edits behind it. Those were applied first,
+  waited for their text, and nobody picked them up: with a deck of 1 MB the last words typed before everybody left were missing for the
+  next one in, 12 times of 12.
+- **A view-only copy sends no edits and no snapshots at all.** The relay dropped them before.
+
+Guarded by `scripts/test-offline-edits.ts`. bento/dash has its own session and transport, with the same code as before (read, not tested).
+
+## 2026-12-25 — kernel: a document gets its keys when it is first shared
+
+The owner's yes came with the merge (#1430), also to this change of the rule of 2026-12-24 that no key goes to another tab. A document got its room, read key and owner key at creation, and the first share only
+switched them on. Now the first share (`shared: false`) replaces them, so what is shared starts with the share.
+
+- **One place: `startSharing`,** which every share action of slides, spaces, type, draw and talk calls before it writes its copy
+  (Go live, invite, view-only, audience copy, show). bento/talk writes the invite first and goes live only once there is one: it asks
+  `nextKeys` for the keys, builds the copy with them, and hands them to `startSharing`. An app reads `doc.collab` again after
+  `startSharing`: bento/type signed its invite with the owner key it had read before.
+- **It is still created with keys, switched off.** Every shipped version makes a document without any one that joins on opening.
+- **What was shared before keeps its keys**: `on: true`, no `on`, stopped, a member's or view-only copy, one key pair (v1).
+- **Every tab of the browser goes on with the same ones.** The choice that goes over the BroadcastChannel carries them (`keys`),
+  encrypted with the read key they replace: what is not this document cannot read them. A choice made about the old keys counts for the
+  new ones. "Never a key" (2026-12-24) holds for a key in the clear, and for Reset access, which still tells no tab.
+- **The same record stays in this browser** (localStorage `bento-share-<old room id>`, a few hundred bytes). An owner who shares and
+  closes the file without saving it has the old one on disk: it opens off, as before, and sharing it again leads to the same room. It
+  also makes two tabs with a file dialog each agree. The crash-recovery copy cannot do this, as it holds no keys on purpose.
+  Without site data, or in another browser, that file starts a session of its own, so "Save this file too" matters more than it did.
+  bento/home's store for one document has two fixed entries and does not hold the record yet.
+- **Two tabs that go live in the same moment** each make keys, as what one stores is not there for the other at once. The lower room id
+  wins, and the other tab moves there (`tie`), if both choices are at most 5 s apart: nobody can have a copy for the other yet.
+- **A copy written in offline mode has the new keys, too,** and the document keeps them, off, until somebody goes live.
+- **A share that wrote no copy puts the old keys back** (`settleShare`); the new ones wait in the record for the next time.
+- **Accepted cost.** Two copies edited apart before anybody shared no longer meet when both go live: somebody sends an invite. The
+  sync state in files nobody shared (`stateBeforeSharing`, 2026-12-22) stays all the same: two tabs opened from different saves
+  still merge by it, and so does the file of an owner who worked on offline.
+- **Closing without saving asks first,** in all five apps, for as long as the file does not have its keys. bento/spaces never asked, and
+  bento/talk counted its recovery copy as saved. With write access to the file, slides and talk write it again by themselves, as after any edit.
+- **Reset access ends the record too:** it notes that the room was reset, and a file from before the first share then gets keys of its
+  own when it is shared. It is never led to the room that was reset, nor given the newest keys. **Stop** changes nothing in the record.
+- **Known: a file duplicated in the file manager before it was shared is the same document** (one docId, one block). Both opened and
+  shared by their owner in one browser lead to one room, as before. Two such copies cannot be told from one file in two versions.
+  “Save as new” (a new docId) is the way to two documents.
+- **A record that is cut off, junk, or sealed under another key is ignored, and sharing works when it cannot be stored.** In Firefox and
+  Safari a file opened from disk may have storage of its own: then it counts as another browser (reasoned, not tried).
+- **Reset access** on a document nobody shared gives other keys and leaves it unshared, as before; both use `mintCollab` and keep the
+  same fields (`carryThroughRotation`).
+- **bento/dash is not changed.** Its files are created switched on, so it first needs the rule of 2026-12-22 (`on: false, shared: false`).
+  Then its `startSharing` can call the kernel's `nextKeys`, and its session needs the tab messages.
+
+Guarded by `scripts/test-first-share.ts`, and in the built apps by `scripts/test-sharing-tabs-browser.mjs`.
+
+## 2026-12-25 — kernel: a picture that is used again is there for everybody
+
+A file is saved without the pictures nothing uses (slides #447, draw). Whoever opens it knows of the picture, by its register in the
+sync state, and does not have it. When somebody whose copy still had it put it in again, or took the delete back, only the mention
+travelled: a broken picture for the first one, and for everybody who joined from that copy, for good.
+
+- **An edit that puts a picture into use again takes it along,** as an ordinary edit of `assets.<key>` (`resendAsset`). So the room keeps
+  it, and 1.3.2 takes it as well. A large one goes as the reference to its bytes, as always.
+- **A merge never takes away a picture that something here uses,** and takes one that is missing here from the other. "Newer there, and no
+  value" is a delete, or a file that was saved while nothing in it used the picture: the state does not say which. A deleted picture that
+  nothing uses is not brought back.
+- **What is still missing is asked for:** `need` with `pictures`, the keys, 20 at a time, each once, and again when somebody new comes or
+  the connection was away. Older versions take it for a plain `need`. A copy that has some and still uses them sends them one at a time,
+  in any order, and leaves out what somebody else sent meanwhile. The same one is sent again three times at most, counted over everybody,
+  and 8 million characters in all: a view-only copy may ask as well, and must not fill the room. It never answers.
+- **Of a reference and small bytes beside it, the bytes are sent if they have the size the reference names,** as what it points to may be
+  gone from the relay. Another size: they are from before it (a compression that was taken back), and the reference is sent.
+- **Nobody has it:** a sentence stands in its place on screen (slides' canvas, spaces' page; in draw a frame with a tooltip). A show, a
+  printout and the preview in the file leave the place empty.
+- **What names a picture is read from the text of the document** (kernel/src/sync/pictures.ts), without the version history and the sync
+  state. An app opts in with `namesPictures`. talk does not: it deletes a file for everybody together with its message.
+- **Not cured:** somebody who still has 1.3.2 does not ask, and gets it only from an edit or a file.
+
+Guarded by `scripts/test-missing-pictures.ts` and `scripts/test-missing-pictures-browser.mjs`.
 
 ## 2026-12-25 — bento/spaces: what the first release says about itself
 

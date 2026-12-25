@@ -1473,4 +1473,5 @@ export const fr: Catalog = {
   "Keep the file": "Garder le fichier",
   "Restore anyway": "Restaurer quand même",
   "Crash recovery is off for this space — it’s too large to keep a backup copy. Save often.": "La récupération après plantage est désactivée pour cet espace : il est trop volumineux pour en garder une copie de secours. Enregistrez souvent.",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "Cette image n’est pas dans cette copie. Elle apparaîtra quand une personne qui l’a ouvrira aussi le document.",
 }

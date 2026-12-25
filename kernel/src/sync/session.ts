@@ -20,14 +20,17 @@
 // session's shadow → ops out. Remote ops apply surgically by id and re-emit
 // the same store events the editor already listens to. Zero editor rewrites.
 
+import { assetsInUse, hasAsset, namedAssets } from './pictures.ts'
 import {
   SyncEngine,
+  STAND_IN,
   SYNC_V,
   isOp,
+  lackSets,
+  type Lack,
   BLOB_INLINE_MAX,
   tooLargeForFrame,
   DOC_NODE,
-  elKey,
   type BlobRef,
   type CollabCreds,
   type Lost,
@@ -40,7 +43,7 @@ import {
 // every consumer meets them through the session.
 export type { BlobRef, CollabCreds, SyncDoc }
 import { putBlob, getBlob, dataUriToBytes, bytesToDataUri, encodedSize, MAX_BLOB } from './blobs.ts'
-import { mintCollab, switchOn, switchOff, countChoice, type ShareMark, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
+import { mintCollab, keepKeys, keptKeys, wasReset, openKeys, withKeys, type NextKeys, type SealedKeys, switchOn, switchOff, countChoice, type ShareMark, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
 import { KeyProofs, signProof, roomIdOf, type KeyProof } from './keyproof.ts'
 import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, type IdKeyProof } from './idproof.ts'
 import type { IdentityAgent, IdentityProof, PublicIdentity, ResolvedIdentity } from '../identity.ts'
@@ -148,6 +151,9 @@ export interface SyncHost {
    * that was deleted, so an app that never put it in such files leaves this out.
    */
   readonly stateBeforeSharing?: boolean
+  /** Items name pictures by key (pictures.ts), and files are saved without those nothing
+   *  names: a picture that is named again travels again, and one that is missing is asked for. */
+  readonly namesPictures?: boolean
   /** Structural probe: does this refused batch carry embedded media? */
   carriesMedia(ops: Op[]): boolean
   /**
@@ -204,9 +210,12 @@ export interface Peer extends PresenceInfo {
 
 /** identity in presence (idproof.ts): top-level, never inside `p` */
 interface IdFrameFields { idk?: string; idh?: string; ik?: IdKeyProof; idp?: IdentityProof }
-interface HelloFrame extends IdFrameFields { t: 'hello'; a: string; vv: Record<string, number>; p: PresenceInfo; kp?: KeyProof }
+/** `lack`: the numbers within `vv` whose edit the sender does not have (older versions ignore it) */
+interface HelloFrame extends IdFrameFields { t: 'hello'; a: string; vv: Record<string, number>; lack?: Lack; p: PresenceInfo; kp?: KeyProof }
 interface OpsFrame { t: 'ops'; a: string; ops: Op[] }
-interface NeedFrame { t: 'need'; a: string; vv: Record<string, number> }
+/** `stored`: the room keeps a snapshot of `vv` now, under this number. `pictures`: keys of
+ *  pictures this copy names and lacks. (Older versions ignore both.) */
+interface NeedFrame { t: 'need'; a: string; vv: Record<string, number>; lack?: Lack; stored?: number; pictures?: string[] }
 interface PresFrame extends IdFrameFields { t: 'p'; a: string; p: PresenceInfo; kp?: KeyProof }
 /** ask `to` for the identity proof whose hash is `h` */
 interface IdqFrame { t: 'idq'; a: string; to: string; h: string }
@@ -225,8 +234,9 @@ interface SnapFrame {
  *  copy's own and never syncs, so a second tab would stay off, and save a file that is. */
 interface SharedFrame { t: 'shared'; a: string; room: string }
 /** Between tabs of one browser only: a person started or stopped sharing this document,
- *  at `at`. Never a key. Versions that do not know it ignore it. */
-interface SharingFrame { t: 'sharing'; a: string; room: string; on: boolean; at: number; pv?: number }
+ *  at `at`. Never a key as it is: `keys` are those of `room`, for a tab that still has the
+ *  ones from before the first share (online.ts nextKeys). Older versions ignore it. */
+interface SharingFrame { t: 'sharing'; a: string; room: string; on: boolean; at: number; keys?: SealedKeys; pv?: number }
 export type Frame = (HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | SnapFrame | IdqFrame | SharedFrame) & {
   pv?: number
 }
@@ -251,6 +261,8 @@ export interface Transport {
   sendAudSnap?(doc: SyncDoc, state: SyncStateJSON): void | Promise<unknown>
   /** a control verb: live/end (signed literal) or nav/black/laser (under Ke) */
   sendVerb?(kind: 'live' | 'end' | 'nav' | 'black' | 'laser', payload?: unknown): void | Promise<unknown>
+  /** store a snapshot in the room, after the edit frame that announces it */
+  store?(): void
 }
 
 /** Why a show did not start. `no-connection`: the relay could not be reached in
@@ -367,13 +379,31 @@ function tabActor(): string {
 /** The same catch-up is neither asked for nor answered again this soon. Without
  *  this, one op whose gap never closes kept two copies answering each other. */
 const NEED_REPEAT_MS = 30_000
+/** how long a copy that lacks something may be catching up by itself; up to twice this */
+const OWED_WAIT_MS = 700
+/** a snapshot is the whole document: at most one in this time, for whoever lacks something */
+const OWED_REPEAT_MS = 10_000
+/** the room lacks something: how long until it is stored, up to twice this, by the one it is
+ *  up to, and by any other copy if that one did not */
+const STORE_WAIT_MS = 1_000
+const STORE_OTHERS_MS = 6_000
+/** pictures: how long until a copy looks for those it lacks, and until one that has them
+ *  answers (up to twice each); how many at once; how often the same one is
+ *  sent again, by anybody */
+const PICTURES_WAIT_MS = 1_000
+const PICTURES_ANSWER_MS = 400
+const PICTURES_AT_ONCE = 20
+const PICTURE_TIMES = 3
+/** and how much of them in all, in characters, whoever sends them */
+const PICTURES_SIZE = 8_000_000
 /** A refusal that keeps the edit is told at most this often (as the transport
  *  does for a rate limit). */
 const KEPT_NOTICE_MS = 60_000
 /** The node a stand-in for an undeliverable op deletes (see `refused`). No app makes this id. */
-const STAND_IN = elKey('undelivered', 'undelivered')
 const isStandIn = (o: Op) => o.op === 'del' && o.id === STAND_IN
 const DIFF_DEBOUNCE_MS = 90
+/** first shares in two tabs this close together are one press too many, not two choices */
+const AT_ONCE_MS = 5000
 const HEARTBEAT_MS = 5000
 // The TTL must clear the worst LEGITIMATE beat interval, not a multiple of the
 // ideal one. A browser throttles a backgrounded tab's timers hard — Chrome to
@@ -525,6 +555,246 @@ export class SyncSession {
    */
   private carriesForkState = false
 
+  /**
+   * What the room's stored snapshot covers, as far as this copy knows. The relay keeps ONE
+   * and tells nobody, so this is replaced, never added to: by the one it sent us, by ours
+   * once it got through, and by another copy's once that one says so (`need` with `stored`,
+   * the number it is kept under: the highest is the one that is there).
+   */
+  private roomVV: Record<string, number> = {}
+  private roomLack: Lack | undefined
+  private roomQ = -1
+  /** the last one stored, as far as this copy knows, is ours */
+  private roomIsOurs = false
+  /** store one although the versions say that nothing is missing (recoverFromDiffFailure) */
+  private forceStore = false
+  /** the size at which the relay found this document too large */
+  private tooLargeAt = 0
+  private storeTimer: ReturnType<typeof setTimeout> | null = null
+  /** Other copies that lack something only a snapshot can bring them, by what they have. */
+  private owed = new Map<string, { vv: Record<string, number>; lack?: Lack; tab: boolean }>()
+  private owedTimer: ReturnType<typeof setTimeout> | null = null
+  private paidAt = 0
+
+  /** Too large for the relay, and not much smaller since. */
+  private get tooLarge(): boolean { return !!this.tooLargeAt && this.shadow.length > this.tooLargeAt * 0.9 }
+
+  /**
+   * Is there anything here that a copy with `vv` lacks and the log cannot give it? Edits
+   * made before this file was opened are not in the log: they are in the document and its
+   * state, and a snapshot is how they travel.
+   */
+  private lacks(vv: Record<string, number>, lack?: Lack): boolean {
+    const mine = lackSets(this.state.lack()), theirs = lackSets(lack), inLog = new Map<string, Set<number>>()
+    const has = (a: string, s: number) => s <= (vv[a] ?? 0) && !theirs[a]?.has(s)
+    const have = (a: string, s: number) => s <= (this.state.vv[a] ?? 0) && !mine[a]?.has(s)
+    for (const o of this.log) if (!has(o.a, o.s) && have(o.a, o.s)) inLog.set(o.a, (inLog.get(o.a) ?? new Set()).add(o.s))
+    return Object.entries(this.state.vv).some(([a, s]) => {
+      const from = vv[a] ?? 0
+      let n = Math.max(0, s - from)
+      for (const x of mine[a] ?? []) if (x > from) n--
+      for (const x of theirs[a] ?? []) if (x <= from && have(a, x)) n++
+      return n > (inLog.get(a)?.size ?? 0)
+    })
+  }
+
+  /**
+   * A copy told what it has. If that lacks something of this one's, it gets a snapshot:
+   * its own word is the only proof that ours arrived, whatever we sent before. Not at
+   * once: it may be catching up, and of several copies that could help one is enough.
+   */
+  private owe(peer: string, vv: Record<string, number>, lack: Lack | undefined, tab: boolean) {
+    if (!vv || typeof vv !== 'object') return
+    if (this.tooLarge || !this.lacks(vv, lack)) { this.owed.delete(peer); return }
+    this.owed.set(peer, { vv: { ...vv }, lack, tab })
+    if (this.owedTimer) return
+    const wait = Math.max(OWED_WAIT_MS * (1 + Math.random()), this.paidAt + OWED_REPEAT_MS - Date.now())
+    this.owedTimer = setTimeout(() => {
+      this.owedTimer = null
+      const due = [...this.owed.values()].some((o) => this.lacks(o.vv, o.lack))
+      this.owed.clear()
+      if (!due) return
+      this.paidAt = Date.now()
+      const s = this.snapshot()
+      this.broadcast({ t: 'snap', a: this.actor, doc: s.doc, state: s.state })
+    }, Math.min(wait, OWED_REPEAT_MS))
+  }
+
+  /** Does the room lack something that only a snapshot can bring it? */
+  private get roomLacks(): boolean { return !this.tooLarge && (this.forceStore || this.lacks(this.roomVV, this.roomLack)) }
+
+  /**
+   * The room lacks something, and somebody has to store it: whoever stored last without it,
+   * or whose edits they are, soon; the others later, if it is still missing then.
+   */
+  private storeSoon() {
+    if (this.storeTimer || !this.roomLacks) return
+    const wait = this.roomIsOurs || this.forkPending ? STORE_WAIT_MS : STORE_OTHERS_MS
+    this.storeTimer = setTimeout(() => {
+      this.storeTimer = null
+      if (!this.roomLacks) return
+      this.send({ t: 'ops', a: this.actor, ops: [] })
+      for (const tr of this.transports) tr.store?.()
+    }, wait * (1 + Math.random()))
+  }
+
+  private lookTimer: ReturnType<typeof setTimeout> | null = null
+  /** pictures this copy has asked for */
+  private asked = new Set<string>()
+  private answerTimer: ReturnType<typeof setTimeout> | null = null
+  /** pictures to send again, with the register each had when it was asked for */
+  private wanted = new Map<string, string>()
+  /** those that somebody asked for: how often each was sent since by anybody, and how much that was */
+  private sentAgain = new Map<string, number>()
+  private sentAgainSize = 0
+
+  private inUse(doc: SyncDoc): Set<string> { return assetsInUse(doc as never, this.state.S.skipDoc, this.state.S.parents) }
+
+  /** The pictures this document names and does not have. */
+  missingPictures(): string[] {
+    if (!this.host.namesPictures) return []
+    return [...this.inUse(this.store.doc)].filter((k) => !hasAsset(this.store.doc as never, k))
+  }
+
+  /** Ask for what is missing: once for each, and again (`anew`) when somebody new is there. */
+  private lookForPictures(anew = false) {
+    if (!this.host.namesPictures) return
+    if (anew) this.asked.clear()
+    this.lookTimer ??= setTimeout(() => {
+      this.lookTimer = null
+      const left = this.missingPictures().filter((k) => !this.asked.has(k)), pictures = left.slice(0, PICTURES_AT_ONCE)
+      if (!pictures.length) return
+      for (const k of pictures) this.asked.add(k)
+      this.send({ t: 'need', a: this.actor, vv: this.state.vv, pictures })
+      if (left.length > pictures.length) this.lookForPictures()
+    }, PICTURES_WAIT_MS * (1 + Math.random()))
+  }
+
+  private pictureReg(k: string): string { return JSON.stringify(['assets', 'blobs'].map((f) => this.state.regs[`${DOC_NODE} ${f}.${k}`] ?? 0)) }
+
+  /** May this copy change the document for others? */
+  private get mayEdit(): boolean {
+    const role = this.store.doc.collab?.role
+    return !this.store.readOnly && role !== 'reader' && role !== 'audience'
+  }
+
+  private maySendAgain(k: string): boolean {
+    return hasAsset(this.store.doc as never, k) && (this.sentAgain.get(k) ?? 0) < PICTURE_TIMES && this.sentAgainSize < PICTURES_SIZE
+  }
+
+  /** Somebody lacks these. One copy that has a picture, and still uses it, sends it again as
+   *  an edit: the room keeps it then, and everybody else who lacks it has it too. */
+  private answerPictures(keys: unknown) {
+    if (!this.host.namesPictures || !this.mayEdit || !Array.isArray(keys)) return
+    const some = keys.slice(0, PICTURES_AT_ONCE).filter((k): k is string => typeof k === 'string' && k.length <= 200 && this.maySendAgain(k))
+    if (!some.length) return
+    for (const k of some) if (!this.sentAgain.has(k)) this.sentAgain.set(k, 0)
+    const used = this.inUse(this.store.doc)
+    for (const k of some) if (used.has(k)) this.wanted.set(k, this.pictureReg(k))
+    this.answerNext()
+  }
+
+  /** One at a time, any of them: of several copies that have them, each sends others. */
+  private answerNext() {
+    if (!this.wanted.size) return
+    this.answerTimer ??= setTimeout(() => {
+      this.answerTimer = null
+      // not those that somebody sent meanwhile
+      for (const [k, reg] of this.wanted) if (this.pictureReg(k) !== reg || !this.maySendAgain(k)) this.wanted.delete(k)
+      const due = [...this.wanted.keys()], k = due[Math.floor(Math.random() * due.length)]
+      if (k === undefined || !this.mayEdit) return
+      this.wanted.delete(k)
+      this.flush()
+      const ops = this.state.resendAsset(this.store.doc, k)
+      if (ops.length) {
+        this.countAgain(ops)
+        this.log.push(...ops)
+        this.logChanges++
+        this.broadcast({ t: 'ops', a: this.actor, ops })
+      }
+      this.answerNext()
+    }, PICTURES_ANSWER_MS * (1 + Math.random()))
+  }
+
+  /** Pictures sent since somebody asked for them, by us or by others. */
+  private countAgain(ops: Op[]) {
+    for (const o of ops) {
+      if (o.op !== 'set' || o.el || o.sl || !/^(assets|blobs)\./.test(o.k) || o.v === undefined) continue
+      const k = o.k.slice(o.k.indexOf('.') + 1)
+      const n = this.sentAgain.get(k)
+      if (n === undefined) continue // an ordinary edit: a new picture, or the reference to one
+      this.sentAgain.set(k, n + 1)
+      this.sentAgainSize += typeof o.v === 'string' ? o.v.length : 200
+    }
+  }
+
+  /** Pictures that `ops` put into use again. Others may have saved without them since. */
+  private usedAgain(before: SyncDoc, ops: Op[]): string[] {
+    if (!this.host.namesPictures) return []
+    const named = [...namedAssets(JSON.stringify(ops))].filter((k) => hasAsset(before as never, k) && hasAsset(this.store.doc as never, k))
+    if (!named.length) return []
+    const was = this.inUse(before)
+    return named.filter((k) => !was.has(k))
+  }
+
+  private sayTimer: ReturnType<typeof setTimeout> | null = null
+  /** What we have now, so that nobody sends it again: once for several that came together. */
+  private sayWhatWeHave() {
+    this.sayTimer ??= setTimeout(() => {
+      this.sayTimer = null
+      this.send({ t: 'need', a: this.actor, ...this.have })
+    }, OWED_WAIT_MS)
+  }
+
+  /** The relay has our snapshot of `state`; null: it refused it, so it is still owed. */
+  roomStored(state: SyncStateJSON | null, code?: string, q = 0) {
+    if (!state) {
+      this.roomVV = {}
+      this.roomLack = undefined
+      this.roomQ = -1
+      this.forkPending = true
+      if (code === 'too-large') this.tooLargeAt = this.shadow.length
+      return
+    }
+    // Not the state's own list: that names the edits which wait here, too. The room has them,
+    // behind the snapshot, and everybody would send them once more.
+    const lack = this.missing.get(state)
+    this.send({ t: 'need', a: this.actor, vv: state.vv, ...(lack ? { lack } : {}), stored: q })
+    if (this.roomHolds(state.vv, lack, q)) this.roomIsOurs = true
+    this.forceStore = false
+    this.tooLargeAt = 0
+    if (!this.roomLacks) this.forkPending = false
+    this.storeSoon() // something came while it was on its way
+  }
+
+  /** The room keeps a snapshot of `vv` under the number `q`, unless a later one is known. */
+  private roomHolds(vv: Record<string, number>, lack: Lack | undefined, q: number): boolean {
+    if (q <= this.roomQ) return false // of two with one number the relay keeps the first
+    this.roomVV = { ...vv }
+    this.roomLack = lack
+    this.roomQ = q
+    this.roomIsOurs = false
+    return true
+  }
+
+  /** What this copy has, for `hello` and `need`. */
+  private get have(): { vv: Record<string, number>; lack?: Lack } {
+    const lack = this.state.lack()
+    return { vv: this.state.vv, ...(lack ? { lack } : {}) }
+  }
+
+  /** `o` got the snapshot `st`, too */
+  private covers(o: { vv: Record<string, number>; lack?: Lack }, st: SyncStateJSON | undefined) {
+    const old = lackSets(o.lack), its = lackSets(st?.lack), left: Lack = {}
+    for (const a of new Set([...Object.keys(old), ...Object.keys(its)])) {
+      const was = o.vv[a] ?? 0, now = st?.vv?.[a] ?? 0
+      left[a] = [...new Set([...(old[a] ?? []), ...(its[a] ?? [])])].filter((n) =>
+        (n > was || old[a]?.has(n)) && (n > now || its[a]?.has(n)))
+    }
+    for (const [a, s] of Object.entries(st?.vv ?? {})) if (typeof s === 'number' && s > (o.vv[a] ?? 0)) o.vv[a] = s
+    o.lack = left
+  }
+
   /** the loaded doc arrived carrying collab creds (was saved/shared) */
   private bornWithCollab = false
   /** the user opted in this session (shared a copy, or hit "Go live") */
@@ -563,12 +833,12 @@ export class SyncSession {
     this.sharingOpen = false
     const c = this.store.doc.collab, room = c?.room
     if (!room || c.role === 'reader') return // a view-only copy speaks for nobody
-    const was = this.choices.get(room)
+    const was = this.choice(room)
     if (!since || !was || was.nth <= since.heard) {
       // newer than anything before it, whatever became of the clock
       const at = Math.max(since?.at ?? Date.now(), was ? was.at + 1 : 0)
       this.choices.set(room, { on, at, nth: countChoice() })
-      this.toTabs({ t: 'sharing', a: this.actor, room, on, at })
+      this.toTabs(this.choiceFrame(room, { on, at }))
       if (on) this.toTabs({ t: 'shared', a: this.actor, room }) // all that builds of 2026-12-22 on know
     }
     this.follow(room)
@@ -578,7 +848,7 @@ export class SyncSession {
    *  Then this one does as it says. */
   cancelled(since: ShareMark): boolean {
     this.sharingOpen = false
-    const room = this.store.doc.collab?.room, choice = room && this.choices.get(room)
+    const room = this.store.doc.collab?.room, choice = room && this.choice(room)
     if (!choice || choice.nth <= since.heard) return false
     this.follow(room!)
     return true
@@ -590,9 +860,71 @@ export class SyncSession {
     const c = this.store.doc.collab
     if (c === this.seenCollab) return
     this.seenCollab = c
-    if (c?.room) this.follow(c.room)
+    if (!c?.room) return
+    this.follow(c.room)
+    for (const [room, sealed] of this.moved) if (sealed.room === c.room && this.choices.has(room)) void this.moveTo(room, sealed)
   }
   private seenCollab: unknown
+
+  /** rooms this document was moved to at its first share, with what tells another tab */
+  private moved = new Map<string, SealedKeys>()
+
+  /** What people chose last about `room`, also when they chose it for the keys that the
+   *  document had before its first share. */
+  private choice(room: string) {
+    const now = this.choices.get(room), was = this.choices.get(this.moved.get(room)?.room ?? '')
+    return now && was ? (was.nth > now.nth ? was : now) : now ?? was
+  }
+
+  /** The first share: this document goes on with new keys (online.ts nextKeys). */
+  takeKeys({ creds, sealed }: NextKeys) {
+    this.before = this.store.doc.collab
+    this.moved.set(creds.room, sealed)
+    // our own doing, not a file loaded over this one: what was chosen before does not come back (newCollab)
+    this.seenCollab = this.store.doc.collab = { ...withKeys(this.store.doc.collab!, creds), on: false }
+  }
+  /** the block before the first share, for `tie` */
+  private before: CollabCreds | undefined
+
+  /** Two tabs shared this document for the first time within moments, each with keys of its
+   *  own: a record is not in another tab's storage at once. The lower room wins, and the
+   *  other tab moves there. Nobody has a copy for either yet. */
+  private tie(s: SharingFrame): boolean {
+    const c = this.store.doc.collab, mine = c && this.moved.get(c.room), at = c && this.choice(c.room)?.at
+    if (!s.on || !s.keys || !mine || !at || c.on === false || this.sharingOpen || c.room === s.room || mine.room !== s.keys.room || Math.abs(at - s.at) > AT_ONCE_MS) return false
+    const lost = c.room < s.room ? s.room : c.room // a tab opened later hears of one only
+    this.choices.delete(lost); this.moved.delete(lost)
+    if (c.room < s.room) { keepKeys(mine); this.toTabs(this.choiceFrame(c.room, this.choice(c.room)!)); return true }
+    keepKeys(s.keys)
+    this.choices.set(s.room, { on: true, at: s.at, nth: countChoice() })
+    switchOff(this, this.store)
+    this.seenCollab = this.store.doc.collab = { ...withKeys(c, this.before!), on: false, shared: false }
+    void this.moveTo(s.room, s.keys)
+    return true
+  }
+
+  /** the room that `room` replaced at the first share */
+  movedFrom(room: string) { return this.moved.get(room)?.room }
+
+  /** A choice about `room`, which this copy knows under its keys from before the first
+   *  share: it takes the new ones, and then does as the choice says. */
+  private async moveTo(room: string, sealed: SealedKeys) {
+    const old = this.store.doc.collab
+    if (!old || old.on !== false || old.room !== sealed.room || !old.ownerPriv || wasReset(room)) return
+    const creds = await openKeys(old, sealed)
+    if (creds?.room !== room || this.store.doc.collab !== old || old.on !== false) return
+    this.takeKeys({ creds, sealed })
+    this.store.setDirty(true)
+    if (this.choice(room)?.on) { this.follow(room); return }
+    this.store.emit('doc')
+    for (const fn of this.sharingListeners) this.quietly(() => fn(false)) // stopped again already
+  }
+
+  /** the choice about `room`, as another tab hears it */
+  private choiceFrame(room: string, { on, at }: { on: boolean; at: number }) {
+    const keys = this.moved.get(room)
+    return { t: 'sharing', a: this.actor, room, on, at, ...(keys ? { keys } : {}) }
+  }
 
   private toTabs(f: Record<string, unknown>) {
     for (const tr of this.transports) if (tr.kind === 'local') tr.send({ ...f, pv: SYNC_V } as unknown as Frame)
@@ -602,29 +934,39 @@ export class SyncSession {
    *  may switch this copy's sharing. */
   private onTabFrame(f: Frame) {
     const s = f as unknown as SharingFrame
-    if (s?.t !== 'sharing') { this.onFrame(f); return }
+    if (s?.t !== 'sharing') {
+      if (f?.t === 'need') delete f.stored // what the room holds is heard from the relay, which checks who says it
+      this.onFrame(f, true)
+      return
+    }
     if (s.pv !== SYNC_V || typeof s.a !== 'string' || s.a === this.actor || typeof s.room !== 'string' || typeof s.on !== 'boolean' || !Number.isSafeInteger(s.at)) return
-    const was = this.choices.get(s.room)
+    if (this.tie(s)) return
+    if (s.keys && s.keys.room !== s.room && !this.moved.has(s.room) && this.moved.size < 20) this.moved.set(s.room, s.keys)
+    const was = this.choice(s.room)
     if (was && (was.at > s.at || (was.at === s.at && (!was.on || s.on)))) return
     this.choices.set(s.room, { on: s.on, at: s.at, nth: countChoice() })
-    this.follow(s.room)
+    const c = this.store.doc.collab
+    if (c?.room === s.room) this.follow(s.room)
+    else if (s.keys?.room === c?.room && s.keys) void this.moveTo(s.room, s.keys)
+    // said by a tab that never had the old keys (its file was saved since), and this one has a file from before
+    else if (c?.on === false && c.shared === false && c.ownerPriv) void keptKeys(c).then((k) => { if (k?.creds.room === s.room) void this.moveTo(s.room, k.sealed) })
   }
 
   /** Do as the newest choice says, if this tab does not already. */
   private follow(room: string) {
     const differs = () => {
-      const c = this.store.doc.collab, choice = this.choices.get(room)
+      const c = this.store.doc.collab, choice = this.choice(room)
       return !!choice && c?.room === room && c.role !== 'audience' && (c.on !== false) !== choice.on
     }
     const tell = (on: boolean) => { for (const fn of this.sharingListeners) this.quietly(() => fn(on)) }
     if (!differs()) return
-    if (this.choices.get(room)!.on) {
+    if (this.choice(room)!.on) {
       this.enableSharing()
       switchOn(this.store) // the app joins, as for any document that is on
       tell(true)
       return
     }
-    const off = () => { if (differs() && !this.choices.get(room)!.on) { switchOff(this, this.store); tell(false) } }
+    const off = () => { if (differs() && !this.choice(room)!.on) { switchOff(this, this.store); tell(false) } }
     if (!this.show) { off(); return }
     // the audience is told first; by then a newer choice may hold, or another document
     void this.endShow().finally(off)
@@ -673,6 +1015,21 @@ export class SyncSession {
     this.state.adopt(doc)
     this.shadow = JSON.stringify(doc)
     this.log = []
+    this.roomVV = {}
+    this.roomLack = undefined
+    this.roomQ = -1
+    this.roomIsOurs = this.forceStore = false
+    this.tooLargeAt = 0
+    this.owed.clear()
+    if (this.owedTimer) { clearTimeout(this.owedTimer); this.owedTimer = null }
+    if (this.storeTimer) { clearTimeout(this.storeTimer); this.storeTimer = null }
+    if (this.lookTimer) { clearTimeout(this.lookTimer); this.lookTimer = null }
+    if (this.answerTimer) { clearTimeout(this.answerTimer); this.answerTimer = null }
+    this.asked.clear()
+    this.wanted.clear()
+    this.sentAgain.clear()
+    this.sentAgainSize = 0
+    if (this.sayTimer) { clearTimeout(this.sayTimer); this.sayTimer = null }
     this.lost.clear()
     this.logChanges++
     this.peersMap.clear()
@@ -709,9 +1066,13 @@ export class SyncSession {
   /** register a factory for an additional transport (online relay) and connect it */
   addTransport(mk: (docId: string, onFrame: (f: Frame) => void) => Transport): Transport {
     this.makeExtraTransports.push(mk)
+    this.roomVV = {} // another room, or another time
+    this.roomLack = undefined
+    this.roomQ = -1
+    this.roomIsOurs = false
     const tr = mk(this.docId, (f) => this.onFrame(f))
     this.transports.push(tr)
-    this.sendPresence({ t: 'hello', a: this.actor, vv: this.state.vv, p: this.presence() })
+    this.sendPresence({ t: 'hello', a: this.actor, ...this.have, p: this.presence() })
     return tr
   }
 
@@ -948,6 +1309,7 @@ export class SyncSession {
     // the edit itself goes out whatever happens here
     if (ops.length) try { this.state.untie(this.store.doc, ops) } catch (err) { console.error('[bento-sync] order repair failed', err) }
     this.shadow = JSON.stringify(this.store.doc)
+    if (this.tooLargeAt && !this.tooLarge) { this.tooLargeAt = 0; this.storeSoon() } // made smaller: once more
     // A slide this copy just (re)inserted gets back the elements others added
     // to it while it was deleted here (crdt.ts restoreLimbo). They are other
     // copies' content, already theirs everywhere else: no op, a remote-style
@@ -961,6 +1323,8 @@ export class SyncSession {
       if (this.showCfg && this.shadow !== was) this.projectToAudience() // such an asset
       return
     }
+    this.lookForPictures()
+    for (const k of this.usedAgain(before, ops)) ops.push(...this.state.resendAsset(this.store.doc, k))
     this.log.push(...ops)
     this.logChanges++
     this.broadcast({ t: 'ops', a: this.actor, ops })
@@ -1002,7 +1366,7 @@ export class SyncSession {
     console.error('[bento-sync] diff failed; recovering via snapshot', err)
     this.shadow = JSON.stringify(this.store.doc)
     this.forkPending = true
-    this.carriesForkState = true
+    this.carriesForkState = this.forceStore = true
     try {
       // snapshotPair() rather than this.snapshot() — that calls flush(), and
       // flush() is our caller
@@ -1016,12 +1380,13 @@ export class SyncSession {
 
   // --- remote frames --------------------------------------------------------
 
-  private onFrame(f: Frame) {
+  private onFrame(f: Frame, tab = false) {
     if (f.pv !== SYNC_V || typeof f.a !== 'string') return // old-protocol frame (bare-id keys) — ignore
     if (f.a === this.actor) return
     switch (f.t) {
       case 'hello': {
         const newcomer = !this.peersMap.has(f.a)
+        if (newcomer) this.lookForPictures(true)
         this.notePresence(f.a, f.p, f.kp, f)
         // answer so the newcomer learns us + catch them up from our log,
         // AND tell them our vv so ops they minted before connecting (which
@@ -1030,12 +1395,12 @@ export class SyncSession {
         // a tab opened since, from the file as it was. The time is the choice's own, so
         // this never undoes a later one
         const { room = '', on } = this.store.doc.collab ?? {}
-        for (const [r, ch] of this.choices) this.toTabs({ t: 'sharing', a: this.actor, room: r, on: ch.on, at: ch.at })
+        for (const [r, ch] of this.choices) this.toTabs(this.choiceFrame(r, ch))
         if (!this.choices.has(room) && room && on !== false && !this.sharingOpen) this.toTabs({ t: 'shared', a: this.actor, room })
-        this.send({ t: 'need', a: this.actor, vv: this.state.vv })
+        this.send({ t: 'need', a: this.actor, ...this.have })
         // answered like a `need`: the same request is not answered again soon
-        const missing = this.state.missingFor(this.log, f.vv)
-        if (missing.length && this.isNew(`${f.a} ${this.logChanges} ${JSON.stringify(f.vv)}`)) this.send({ t: 'ops', a: this.actor, ops: missing })
+        const missing = this.state.missingFor(this.log, f.vv, f.lack)
+        if (missing.length && this.isNew(`${f.a} ${this.logChanges} ${JSON.stringify([f.vv, f.lack])}`)) this.send({ t: 'ops', a: this.actor, ops: missing })
         // A fork's offline contributions aren't in the log — the log catch-up
         // above can't convey them. We snapshot them ONCE at our own hello, which
         // a peer that joins LATER misses; re-send to each genuinely new peer so
@@ -1045,15 +1410,19 @@ export class SyncSession {
         if (newcomer && this.carriesForkState) {
           const s = this.snapshot()
           this.send({ t: 'snap', a: this.actor, doc: s.doc, state: s.state })
-        }
+          this.paidAt = Date.now()
+        } else this.owe(f.a, f.vv, f.lack, tab)
         break
       }
       case 'ops':
         this.applyRemote(f.ops)
         break
       case 'need': {
-        const missing = this.state.missingFor(this.log, f.vv)
-        if (missing.length && this.isNew(`${f.a} ${this.logChanges} ${JSON.stringify(f.vv)}`)) this.send({ t: 'ops', a: this.actor, ops: missing })
+        if (f.pictures) { this.answerPictures(f.pictures); break } // asks for nothing else
+        const missing = this.state.missingFor(this.log, f.vv, f.lack)
+        if (missing.length && this.isNew(`${f.a} ${this.logChanges} ${JSON.stringify([f.vv, f.lack])}`)) this.send({ t: 'ops', a: this.actor, ops: missing })
+        this.owe(f.a, f.vv, f.lack, tab)
+        if (typeof f.stored === 'number' && f.vv && typeof f.vv === 'object' && this.roomHolds(f.vv, f.lack, f.stored)) this.storeSoon()
         break
       }
       case 'p':
@@ -1063,13 +1432,25 @@ export class SyncSession {
         this.answerIdq(f)
         break
       case 'snap':
+        // they got it too, if they heard it the same way: a tab beside this one tells nobody else
+        for (const o of this.owed.values()) if (o.tab === tab) this.covers(o, f.state)
         this.applySnapshot(f.doc, f.state)
         break
       case 'shared': {
         // the other tab is live because its file is: only for the same file, by its room,
         // that nobody has shared in this tab, nor stopped
         const c = this.store.doc.collab
-        if (c?.on !== false || c.shared !== false || f.room !== c.room || this.choices.has(c.room)) break
+        if (c?.on !== false || c.shared !== false || this.choices.has(c.room)) break
+        if (f.room !== c.room) {
+          // or by the keys it was shared with from this browser, when this tab has a file from before
+          if (c.ownerPriv) void keptKeys(c).then((k) => {
+            if (k?.creds.room !== f.room || this.store.doc.collab !== c || c.on !== false || c.shared !== false || this.choices.has(f.room)) return
+            this.takeKeys(k)
+            this.enableSharing()
+            switchOn(this.store)
+          })
+          break
+        }
         c.on = true
         delete c.shared
         this.enableSharing()
@@ -1104,6 +1485,7 @@ export class SyncSession {
   applyRemote(ops: Op[]) {
     // nothing else may be logged: every later batch and catch-up reads the log
     ops = ops.filter(isOp)
+    if (this.host.namesPictures) this.countAgain(ops.filter((o) => o.s > (this.state.vv[o.a] ?? 0)))
     // make sure our own pending edits are diffed first (they pre-date the
     // remote batch locally; LWW settles the rest)
     this.flush()
@@ -1126,12 +1508,13 @@ export class SyncSession {
     // nothing. With a gap before, more than these may have been applied.
     if (this.showCfg) this.projectToAudience(ops, gapped)
     if (this.state.gapKey && this.isNew(this.state.gapKey)) {
-      this.send({ t: 'need', a: this.actor, vv: this.state.vv })
+      this.send({ t: 'need', a: this.actor, ...this.have })
     }
   }
 
   private afterRemoteChange(structure: boolean, view?: unknown) {
     void this.resolveBlobs()
+    this.lookForPictures()
     const store = this.store
     // A delete-everything race can leave a document with no content at all,
     // which no editor can render. What "empty" means and what repairs it are
@@ -1920,8 +2303,15 @@ export class SyncSession {
    *  relay upload (snapshot()), the hello re-snap, the fork broadcast, and the
    *  flush-time fork snap — builds from this and from nothing else. */
   private snapshotPair(): { doc: SyncDoc; state: SyncStateJSON } {
-    return { doc: this.snapshotDoc(), state: this.snapshotState() }
+    const pair = { doc: this.snapshotDoc(), state: this.snapshotState() }
+    this.missing.set(pair.state, this.state.lack())
+    return pair
   }
+  /** what this copy did not have at all when it made a state */
+  private missing = new WeakMap<SyncStateJSON, Lack | undefined>()
+
+  /** The edits that wait here for their place: no snapshot has them (SyncEngine.waiting). */
+  unplaced(): Op[] { return this.state.waiting() }
 
   /** current (doc, sync-state) pair for an encrypted relay snapshot */
   snapshot(): { doc: SyncDoc; state: SyncStateJSON } {
@@ -1944,12 +2334,14 @@ export class SyncSession {
   }
 
   /** merge a remote snapshot (relay replay for far-behind joiners) */
-  applySnapshot(rdoc: SyncDoc, rstate: SyncStateJSON) {
+  applySnapshot(rdoc: SyncDoc, rstate: SyncStateJSON, fromRoom = false, q = 0) {
     if (!rstate || rstate.v !== SYNC_V) return // pre-v2 room snapshot — unusable
+    if (fromRoom) { this.roomQ = -1; this.roomHolds(rstate.vv ?? {}, rstate.lack, q) } // the relay's own word, over anybody's
     this.flush()
     this.applying = true
     const view = this.host.captureView?.()
     try {
+      const had = JSON.stringify(this.have)
       const res = this.state.mergeSnapshot(this.store.doc, rdoc, rstate)
       if (res.changed) {
         this.afterRemoteChange(true, view)
@@ -1960,7 +2352,10 @@ export class SyncSession {
         // joins asking B) over replay-less BroadcastChannel.
         this.carriesForkState = true
         this.projectToAudience()
+        // what we have now: nobody needs to send it again
+        if (!fromRoom && JSON.stringify(this.have) !== had) this.sayWhatWeHave()
       }
+      if (!fromRoom) this.storeSoon()
     } finally {
       this.applying = false
     }
@@ -1968,7 +2363,7 @@ export class SyncSession {
 
   /** re-announce (an online transport reconnected) */
   hello() {
-    this.sendPresence({ t: 'hello', a: this.actor, vv: this.state.vv, p: this.presence() })
+    this.sendPresence({ t: 'hello', a: this.actor, ...this.have, p: this.presence() })
     if (this.forkPending) {
       // rejoining offline fork: our contributions live in doc values +
       // restored registers, not ops — a state snapshot is how they travel
@@ -1981,14 +2376,23 @@ export class SyncSession {
    * Relay replay finished. `seen` holds the (actor,seq) pairs the room
    * already has; anything in our log it lacks gets (re)sent for persistence
    * — covers ops minted before the transport connected. Returns whether a
-   * fresh server snapshot should be uploaded (fork just merged).
+   * fresh server snapshot should be uploaded: 'store' when the room lacks edits
+   * that only a snapshot can bring it. They stay owed until it is there
+   * (roomStored), over any number of connections, and a file opened later finds
+   * out for itself, by comparing with what the room holds then.
    */
-  onRelayReady(seen: Set<string>): boolean {
+  onRelayReady(seen: Set<string>, q = Infinity): boolean | 'store' {
+    // a lower number than one that was given: the room was emptied, or it is another relay
+    if (q < this.roomQ) { this.roomVV = {}; this.roomLack = undefined; this.roomQ = -1; this.roomIsOurs = false }
     const missing = this.log.filter((o) => !seen.has(`${o.a}:${o.s}`))
     if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
-    const fork = this.forkPending
-    this.forkPending = false
-    return fork
+    // what this copy has now that it caught up: whoever has more sends it
+    this.send({ t: 'need', a: this.actor, ...this.have })
+    if (this.roomLacks && this.forkPending) { this.send({ t: 'ops', a: this.actor, ops: [] }); return 'store' }
+    this.lookForPictures(true)
+    if (!this.roomLacks) this.forkPending = false
+    this.storeSoon()
+    return false
   }
 
   /**

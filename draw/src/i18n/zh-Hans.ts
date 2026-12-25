@@ -832,4 +832,5 @@ export const zhHans: Catalog = {
   "End the dot vote": "结束圆点投票",
   "Connect from the selection": "从所选内容连接",
   "Hear the selection's connections": "朗读所选内容的连接",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "此副本中没有这张图片。当拥有该图片的人也打开此文档时，它就会显示。",
 }

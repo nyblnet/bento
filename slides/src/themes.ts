@@ -340,7 +340,7 @@ type Slot = keyof Omit<Palette, 'hlink' | 'folHlink'>
 const SURFACE_ORDER: Slot[] = ['bg1', 'bg2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'tx1', 'tx2']
 const INK_ORDER: Slot[] = ['tx1', 'tx2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'bg1', 'bg2']
 /** Paths whose colour is a surface (prefers a background slot); everything else is ink. */
-const SURFACE = new Set(['background', 'fill', 'style.headerBg'])
+const SURFACE = new Set(['background', 'fill', 'boxFill', 'style.headerBg'])
 
 /** The slot a colour exactly is, in the order its role prefers. */
 function slotFor(colour: string, path: string, palette: Palette): Slot | null {
@@ -373,12 +373,13 @@ function opaque(c: string): boolean {
 }
 
 /**
- * What a text box reads against: the topmost opaque shape under its centre,
- * else its slide's background. As a colour (`rrggbb`), or null when that is
+ * What a text box reads against: its own opaque background, else the topmost
+ * opaque shape under its centre, else its slide's background. As a colour (`rrggbb`), or null when that is
  * not a plain colour (a gradient string, an image).
  */
 function surfaceUnder(s: Slide, i: number): string | null {
   const el = s.elements[i]
+  if (el.type === 'text' && typeof el.boxFill === 'string' && rgbOf(el.boxFill) && !transparent(el.boxFill) && opaque(el.boxFill)) return rgbOf(el.boxFill)
   const cx = el.x + el.w / 2, cy = el.y + el.h / 2
   for (let j = i - 1; j >= 0; j--) {
     const e = s.elements[j]
@@ -397,6 +398,8 @@ function colourPaths(el: Holder): string[] {
   if (typeof el.fill === 'string' && !Array.isArray(el.fills)) out.push('fill')
   if (typeof el.stroke === 'string' && !Array.isArray(el.strokes)) out.push('stroke')
   if (typeof el.color === 'string') out.push('color')
+  if (typeof el.boxFill === 'string') out.push('boxFill')
+  if (typeof el.boxStroke === 'string') out.push('boxStroke')
   for (const g of ['fillGradient', 'strokeGradient', 'colorGradient']) {
     const stops = (el[g] as { stops?: Array<{ color?: unknown }> } | undefined)?.stops
     if (Array.isArray(stops)) stops.forEach((st, i) => { if (typeof st?.color === 'string') out.push(`${g}.stops.${i}.color`) })

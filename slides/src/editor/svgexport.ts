@@ -394,9 +394,14 @@ export async function nativeSlideSvg(doc: BentoDoc, slide: Slide, box?: Box): Pr
         const cx = el.w / 2, cy = el.h / 2
         if (el.flipX || el.flipY) inner = `<g transform="translate(${n(cx)} ${n(cy)}) scale(${el.flipX ? -1 : 1} ${el.flipY ? -1 : 1}) translate(${n(-cx)} ${n(-cy)})">${inner}</g>`
         const ns = getComputedStyle(node)
-        // the node's own box paints too (a code block's or embed's background lives on it)
+        // the node's own box paints too (a text box's, code block's or embed's background/border lives on it)
+        const nrr = radii(ns)
         let own = ''
-        if (visible(ns.backgroundColor)) own = `${roundRect(0, 0, el.w, el.h, radii(ns))} fill="${esc(ns.backgroundColor)}"/>`
+        if (visible(ns.backgroundColor)) own += `${roundRect(0, 0, el.w, el.h, nrr)} fill="${esc(ns.backgroundColor)}"/>`
+        const nbw = parseFloat(ns.borderTopWidth) || 0
+        if (nbw > 0 && ns.borderTopStyle !== 'none' && ns.borderTopStyle !== 'hidden' && visible(ns.borderTopColor)) {
+          own += `${roundRect(nbw / 2, nbw / 2, el.w - nbw, el.h - nbw, nrr.map((v) => Math.max(0, v - nbw / 2)) as typeof nrr)} fill="none" stroke="${esc(ns.borderTopColor)}" stroke-width="${n(nbw)}"/>`
+        }
         const attrs = [
           `transform="translate(${n(el.x)} ${n(el.y)})${el.rotation ? ` rotate(${n(el.rotation)} ${n(cx)} ${n(cy)})` : ''}"`,
           `data-el-id="${esc(el.id)}"`,

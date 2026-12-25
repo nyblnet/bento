@@ -1473,4 +1473,5 @@ export const ja: Catalog = {
   "Keep the file": "ファイルを使う",
   "Restore anyway": "それでも復元",
   "Crash recovery is off for this space — it’s too large to keep a backup copy. Save often.": "このスペースのクラッシュ復旧はオフです — 大きすぎてバックアップを保存できません。こまめに保存してください。",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "この画像はこのコピーに含まれていません。画像を持っている人が文書を開くと表示されます。",
 }

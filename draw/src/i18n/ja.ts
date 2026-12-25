@@ -832,4 +832,5 @@ export const ja: Catalog = {
   "End the dot vote": "ドット投票を終了",
   "Connect from the selection": "選択から接続",
   "Hear the selection's connections": "選択範囲の接続を読み上げる",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "この画像はこのコピーに含まれていません。画像を持っている人が文書を開くと表示されます。",
 }

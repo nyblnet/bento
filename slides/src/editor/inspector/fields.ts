@@ -5,7 +5,7 @@ import { PropsPanel } from '../panels'
 import { ICONS } from '../../icons'
 import { lsJson, lsSet } from '../../../../kernel/src/storage.ts'
 import { t } from '../../i18n'
-import { ROW_TIPS, scrub, bound, SCRUB, optLabel, SEG_ICONS, roving, numeric } from './controls'
+import { ROW_TIPS, ROW_TIP_VALUES, scrub, bound, SCRUB, optLabel, SEG_ICONS, roving, numeric } from './controls'
 
 /** Native <select> with distinct value/label pairs (for model-word values). */
 export function labeledSelect(pairs: Array<[string, string]>, value: string, onChange: (v: string) => void): HTMLSelectElement {
@@ -97,7 +97,7 @@ export function row(p: PropsPanel, label: string, input: HTMLElement): HTMLEleme
   // real help on hover (label + control): looked up by the RAW English label;
   // rows without an entry get no tooltip — never a useless label echo
   const tip = ROW_TIPS[label]
-  if (tip && !input.title) row.title = t(tip)
+  if (tip && !input.title) row.title = t(tip, ROW_TIP_VALUES[label]?.())
   if (input instanceof HTMLInputElement && input.classList.contains('ed-num')) scrub(span, input)
   row.append(span, input)
   p.host.appendChild(row)
@@ -148,7 +148,9 @@ export function mini(label: string, value: number, onChange: (v: number, final: 
 export function number(value: number, step: number, onEdit: (v: number, final: boolean) => void, range?: { min?: number; max?: number }): HTMLElement {
   const input = document.createElement('input')
   input.step = String(step)
-  input.value = String(value)
+  // NaN = the selection disagrees: the field shows Mixed until it is given a value
+  if (Number.isNaN(value)) input.placeholder = t('Mixed')
+  else input.value = String(value)
   if (range?.min !== undefined) input.min = String(range.min)
   if (range?.max !== undefined) input.max = String(range.max)
   numeric(input)

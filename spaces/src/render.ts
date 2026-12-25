@@ -16,6 +16,7 @@ import { decorateTags } from './tags.ts'
 import { decorateAt } from './atmentionui.ts'
 import { tokenize } from './highlight'
 import { t, locale } from './i18n'
+import { hasAsset } from '../../kernel/src/sync/pictures.ts'
 import { TAG_OF, LIST_OF, SPEC, TONE, mediaPlayback, isToggleHeading } from './blocks'
 import {
   fieldByKey, fieldsOf, optionOf, viewRows, headerLength, propBlockOf,
@@ -58,6 +59,9 @@ import { renderDiagram } from './diagram/block.ts'
 import { renderMathBlock, decorateMath } from './maths.ts'
 
 export interface RenderOpts {
+  /** ON SCREEN only: what to say in place of a picture this copy does not have. A printout,
+   *  a show and the preview in the file leave the place empty. */
+  missingPicture?: string
   /** editable per-block hosts (the editor); false for reader/print */
   editable?: boolean
   /**
@@ -353,6 +357,27 @@ export function renderBlock(b: Block, doc: SpacesDoc, opts: RenderOpts = {}, cal
       if (loadsRemotely(rawSrc, doc) && !opts.allowRemote?.(rawSrc)) {
         fig.appendChild(remotePlaceholder(rawSrc, b, opts,
           t('Image from {host}', { host: remoteHost(resolveSrc(rawSrc, doc)) }), t('Load this image')))
+        if (b.caption) {
+          const cap = document.createElement('figcaption')
+          cap.innerHTML = sanitizeInline(String(b.caption))
+          fig.appendChild(cap)
+        }
+        el.appendChild(fig)
+        return el
+      }
+
+      if (opts.missingPicture && rawSrc.startsWith('asset:') && !hasAsset(doc as never, rawSrc.slice(6))) {
+        const box = document.createElement('div')
+        box.className = 'sp-remote'
+        box.dataset.missingPicture = '1'
+        for (const [cls, text] of [['sp-remote-why', opts.missingPicture], ['sp-remote-alt', String(b.alt ?? '')]]) {
+          if (!text) continue
+          const line = document.createElement('div')
+          line.className = cls
+          line.textContent = text
+          box.appendChild(line)
+        }
+        fig.appendChild(box)
         if (b.caption) {
           const cap = document.createElement('figcaption')
           cap.innerHTML = sanitizeInline(String(b.caption))
