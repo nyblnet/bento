@@ -1140,6 +1140,10 @@ export class Editor {
       this.collab?.switched()
       this.notice(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'))
     })
+    session.onOldKeys(() => {
+      this.collab?.switched()
+      this.notice(t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }))
+    })
     session.mayApply = () => this.mayApply()
     this.store.onPartly = () => this.notice(t('Someone has changed part of this since; that part was left as it is.'))
     this.store.onRefused = () => { this.syncHistoryButtons(); this.notice(t('Someone has changed this since, so it was left as it is.')) }
@@ -7310,6 +7314,7 @@ export class Editor {
     let written = false
     try {
       await this.goLive()
+      if (this.session?.staysOff()) return // access was reset: no copy, and it said why
       // Committed first for the same reason slides commits its text edit: a
       // half-typed block that only exists in the DOM is not in the copy.
       this.store.endRun()
@@ -7397,7 +7402,7 @@ export class Editor {
 
   /** Turn the live session on (idempotent). Sharing a copy calls this first. */
   async goLive(): Promise<void> {
-    if (!this.session || offlineEnabled()) return
+    if (!this.session || this.session.staysOff(true) || offlineEnabled()) return
     this.session.enableSharing()
     await startSharing(this.session, this.store)
     // A transport made just now is a NEW object with its own callback slot —

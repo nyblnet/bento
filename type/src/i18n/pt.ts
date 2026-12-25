@@ -671,6 +671,7 @@ export const pt: Catalog = {
   "Stop": "Parar",
   "Stop sharing": "Parar de compartilhar",
   "Sharing was stopped in another tab of this file": "O compartilhamento foi encerrado em outra aba deste arquivo",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Esta cópia tem as chaves de antes da redefinição do acesso, por isso não é compartilhada: abra o arquivo salvo depois disso ou use “{reset}” aqui para obter novas chaves.",
   "Sharing was started in another tab of this file": "O compartilhamento foi iniciado em outra aba deste arquivo",
   "Stopped after {n} of {all} document(s)": "Parado após {n} de {all} documento(s)",
   "Stored only in this browser, never in the file or online.": "Armazenado apenas neste navegador, nunca no arquivo nem online.",

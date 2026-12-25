@@ -880,6 +880,7 @@ export const strings: Catalog = {
   "Broadcast ended": "پخش پایان یافت",
   "Broadcast failed": "پخش ناموفق بود",
   "Sharing was stopped in another tab of this file": "اشتراک‌گذاری در زبانهٔ دیگری از این فایل متوقف شد",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "این نسخه کلیدهای پیش از بازنشانی دسترسی را دارد، پس به اشتراک گذاشته نمی‌شود: پرونده‌ای را که پس از آن ذخیره کرده‌اید باز کنید، یا برای کلیدهای تازه همین‌جا از «{reset}» استفاده کنید.",
   "Sharing was started in another tab of this file": "اشتراک‌گذاری در زبانهٔ دیگری از این فایل آغاز شد",
   "Connecting — press the button again to cancel": "در حال اتصال… برای لغو دوباره دکمه را فشار دهید",
   "The broadcast did not start: no connection. Try again.": "پخش شروع نشد: اتصال برقرار نیست. دوباره تلاش کنید.",

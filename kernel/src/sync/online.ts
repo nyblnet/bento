@@ -13,7 +13,7 @@
 import type { CollabCreds as DocCreds, Op, SyncStateJSON } from './crdt.ts'
 import { isOp, RELAY_FRAME } from './crdt.ts'
 import type { Frame, HostStore, RefusalCode, SyncDoc, SyncSession, Transport } from './session.ts'
-import { lsGet, lsJson, lsSet } from '../storage.ts'
+import { lsDel, lsGet, lsJson, lsSet } from '../storage.ts'
 import { docStore, getJSON, setJSON } from '../docstore.ts'
 import { carryThroughRotation } from '../docfields.ts'
 import { offlineEnabled } from '../update.ts'
@@ -236,8 +236,17 @@ export interface NextKeys { creds: CollabCreds; sealed: SealedKeys }
 const keptAs = (room: string) => `bento-share-${roomIdOf(room) ?? ''}`
 const sealKey = (old: DocCreds) => crypto.subtle.importKey('raw', b64u.dec(old.key) as BufferSource, 'AES-GCM', false, ['encrypt', 'decrypt'])
 
+/** Rooms whose access was reset, as this page did it or heard of it: a browser may store nothing. */
+const resets = new Set<string>()
 /** Access to this room was reset from this browser: nothing leads there any more. */
-export const wasReset = (room: string) => lsJson<{ reset?: true } | null>(keptAs(room), null)?.reset === true
+export const wasReset = (room: string) => resets.has(keptAs(room)) || lsJson<{ reset?: true } | null>(keptAs(room), null)?.reset === true
+export const noteReset = (room: string) => { if (roomIdOf(room)) resets.add(keptAs(room)) }
+
+/** Is this a copy that speaks for the document itself: its owner's, or one from before there
+ *  were owners? (Not an invited one, a view-only one or an audience's.) */
+const ownCopy = (c: DocCreds) => c.role !== 'reader' && c.role !== 'audience' && (!!c.ownerPriv || !c.invite)
+/** Does this copy still have the keys from before access was reset in this browser? It stays off. */
+export const hasOldKeys = (c: DocCreds | undefined): boolean => !!c?.room && ownCopy(c) && wasReset(c.room)
 
 export const keepKeys = (sealed: SealedKeys) => lsSet(keptAs(sealed.room), JSON.stringify(sealed))
 
@@ -308,6 +317,10 @@ export function syncHost(): string {
     return configured || DEFAULT_SYNC_HOST
   }
 }
+
+/** How long a page that may store nothing waits for what the other tabs say, before it connects. */
+const TABS_ANSWER_MS = 300
+const stores = () => { const k = 'bento-share-?', can = lsSet(k, '1'); lsDel(k); return can }
 
 export type OnlineStatus = 'connecting' | 'open' | 'closed'
 
@@ -450,6 +463,8 @@ export class OnlineTransport implements Transport {
       onLost?: (heard: number) => void
       /** a key was revoked in this room (the relay's note, or our own revoke) */
       onRevoked?: (pub: string) => void
+      /** access to this room was reset in this browser: no connection was tried */
+      onOldKeys?: () => void
     },
     private auth?: AuthSpec,
   ) {
@@ -595,6 +610,9 @@ export class OnlineTransport implements Transport {
     } else {
       this.url = `${room}?tok=${tok}`
     }
+    // Was access reset? Where the browser stores nothing, only the page that did it knows, and
+    // it answers this one's hello.
+    if (a?.kind === 'direct' && !stores()) await new Promise((r) => setTimeout(r, TABS_ANSWER_MS))
     this.connect()
   }
 
@@ -627,6 +645,7 @@ export class OnlineTransport implements Transport {
   private connect() {
     if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
     if (this.closed) return
+    if (this.auth?.kind === 'direct' && wasReset(this.url)) { this.closed = true; this.unSwitch(); this.setStatus('closed'); this.hooks.onOldKeys?.(); return }
     // not "connecting": nothing is, until the switch is off again
     if (offlineEnabled()) { if (this.status !== 'closed') this.setStatus('closed'); this.retry(); return }
     this.setStatus('connecting')
@@ -1536,13 +1555,14 @@ export function neverShared(store: Store): boolean {
 export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport | null {
   if (offlineEnabled()) return null // the hard no-network switch wins over everything
   if (active) return active
-  if (!sharingOn(store)) return null
+  if (!sharingOn(store) || session.staysOff()) return null
   session.addTransport((docId, onFrame) => {
     // re-invoked whenever the session re-keys (doc replaced): consult the
     // CURRENT document — its collab config may differ or be off
     const collab = store.doc.collab
-    if (!collab?.room || !collab.key || collab.on === false || store.doc.docId !== docId) {
+    if (!collab?.room || !collab.key || collab.on === false || store.doc.docId !== docId || hasOldKeys(collab)) {
       active = null
+      if (hasOldKeys(collab)) queueMicrotask(() => session.staysOff())
       return new NullTransport()
     }
     active?.close()
@@ -1585,6 +1605,7 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
       onShowClosed: (code) => session.showClosed(code),
       onLost: (heard) => session.showLost(heard),
       onRevoked: (pub) => session.noteRevoked(pub),
+      onOldKeys: () => session.staysOff(),
     }, auth)
     return active
   })
@@ -1598,9 +1619,9 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
  *  key. The doc is still marked dirty so the change saves, and 'doc' is emitted
  *  so the Live UI refreshes, but it never goes through store.commit (which pushes
  *  undo). collab is excluded from the sync diff, so emitting 'doc' sends no op. */
-function markShared(store: Store, fn: () => void) {
+function markShared(store: Store, fn: () => void, dirty = true) {
   fn()
-  store.setDirty(true)
+  if (dirty) store.setDirty(true)
   store.emit('doc')
 }
 
@@ -1626,6 +1647,7 @@ export async function startSharing(session: SyncSession, store: Store, next?: Ne
     if (first || c === old || !c || !neverShared(store) || !c.ownerPriv) break
     next = undefined
   }
+  if (session.staysOff()) return null // access was reset: nothing is switched on, and no copy may be written
   const offline = offlineEnabled()
   if (active && !offline) return active
   if (first) session.takeKeys(next!)
@@ -1700,7 +1722,7 @@ export function stopSharing(session: SyncSession, store: Store) {
 }
 
 /** Off and disconnected in this tab, without telling the others. */
-export function switchOff(session: SyncSession, store: Store) {
+export function switchOff(session: SyncSession, store: Store, dirty = true) {
   if (active) {
     session.removeTransport(active)
     active = null
@@ -1709,7 +1731,7 @@ export function switchOff(session: SyncSession, store: Store) {
     markShared(store, () => {
       store.doc.collab!.on = false
       delete store.doc.collab!.shared // stopped, not never shared: an older version leaves this behind
-    })
+    }, dirty)
   }
 }
 
@@ -1719,9 +1741,11 @@ export async function rotateKeys(session: SyncSession, store: Store) {
   // New keys do not change whether this file joins: a live one goes on in the new
   // room; one that is off stays off, and nobody has a copy for the new room yet.
   const on = store.doc.collab ? store.doc.collab.on !== false : false
-  if (store.doc.collab && !neverShared(store)) lsSet(keptAs(store.doc.collab.room), '{"reset":true}')
+  const c = store.doc.collab, own = c && !neverShared(store) && ownCopy(c) ? c.room : null
+  if (own) { noteReset(own); lsSet(keptAs(own), '{"reset":true}') }
   // Other tabs hold the old keys: they stop. The new ones are not sent to them.
   stopSharing(session, store)
+  if (own) session.tellReset(own)
   const fresh = await mintCollab()
   fresh.on = on
   if (on) delete fresh.shared

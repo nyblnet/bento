@@ -240,6 +240,11 @@ export function initCollab(store: Store, editor: Editor): void {
     renderPanel();
     toast(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'));
   });
+  session.onOldKeys(() => {
+    wireOnlineStatus();
+    renderPanel();
+    toast(t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }));
+  });
   session.onPeers(() => {
     repaint();
     const now = new Map(session.peers().map(p => [p.actor, p.name]));
@@ -277,7 +282,7 @@ export function initCollab(store: Store, editor: Editor): void {
   }
 
   async function goLive() {
-    if (offlineEnabled()) return;
+    if (session.staysOff(true) || offlineEnabled()) return;
     if (neverShared(hostStore(store))) saveSoon = true;
     session.enableSharing();
     await startSharing(session, hostStore(store));
@@ -365,6 +370,7 @@ export function initCollab(store: Store, editor: Editor): void {
     const before = shareState(hostStore(store));
     let written = false;
     await goLive();
+    if (session.staysOff()) return; // access was reset: no copy, and it said why
     session.stampInto(store.doc);
     // The keys are read again: the first share has just given the document its own.
     // Built in share.ts, the one place share copies are minted (and the place
@@ -388,6 +394,7 @@ export function initCollab(store: Store, editor: Editor): void {
     const before = shareState(hostStore(store));
     let written = false;
     await goLive();
+    if (session.staysOff()) return;
     const clone = readerCopy(store.doc);
     try {
       written = await writeUpdatedFileAs(await serializeAuto(clone), clone, { suffix: 'viewonly' });

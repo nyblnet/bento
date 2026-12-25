@@ -887,6 +887,7 @@ export const strings: Catalog = {
   "Broadcast ended": "সম্প্রচার শেষ",
   "Broadcast failed": "সম্প্রচার ব্যর্থ",
   "Sharing was stopped in another tab of this file": "এই ফাইলের অন্য একটি ট্যাবে শেয়ার করা বন্ধ করা হয়েছে",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "এই কপিতে অ্যাক্সেস রিসেট করার আগের কী রয়েছে, তাই এটি শেয়ার করা হচ্ছে না: এর পরে সংরক্ষণ করা ফাইলটি খুলুন, অথবা নতুন কী পেতে এখানে “{reset}” ব্যবহার করুন।",
   "Sharing was started in another tab of this file": "এই ফাইলের অন্য একটি ট্যাবে শেয়ার করা শুরু হয়েছে",
   "Connecting — press the button again to cancel": "সংযোগ হচ্ছে… বাতিল করতে বোতামটি আবার চাপুন",
   "The broadcast did not start: no connection. Try again.": "সম্প্রচার শুরু হয়নি: সংযোগ নেই। আবার চেষ্টা করুন।",

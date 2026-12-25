@@ -881,6 +881,7 @@ export const strings: Catalog = {
   "Broadcast ended": "Lähetys päättyi",
   "Broadcast failed": "Lähetys epäonnistui",
   "Sharing was stopped in another tab of this file": "Jakaminen lopetettiin tämän tiedoston toisessa välilehdessä",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Tässä kopiossa on avaimet ajalta ennen käyttöoikeuksien nollaamista, joten sitä ei jaeta: avaa sen jälkeen tallentamasi tiedosto tai hanki uudet avaimet valitsemalla tässä ”{reset}”.",
   "Sharing was started in another tab of this file": "Jakaminen aloitettiin tämän tiedoston toisessa välilehdessä",
   "Connecting — press the button again to cancel": "Yhdistetään… Peruuta painamalla painiketta uudelleen",
   "The broadcast did not start: no connection. Try again.": "Lähetys ei alkanut: ei yhteyttä. Yritä uudelleen.",

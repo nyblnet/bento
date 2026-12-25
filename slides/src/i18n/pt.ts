@@ -745,6 +745,7 @@ export const pt: Catalog = {
   "Broadcast ended": "Transmissão encerrada",
   "Broadcast failed": "Falha na transmissão",
   "Sharing was stopped in another tab of this file": "O compartilhamento foi encerrado em outra aba deste arquivo",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Esta cópia tem as chaves de antes da redefinição do acesso, por isso não é compartilhada: abra o arquivo salvo depois disso ou use “{reset}” aqui para obter novas chaves.",
   "Sharing was started in another tab of this file": "O compartilhamento foi iniciado em outra aba deste arquivo",
   "Connecting — press the button again to cancel": "Conectando… Pressione o botão novamente para cancelar",
   "The broadcast did not start: no connection. Try again.": "A transmissão não começou: sem conexão. Tente novamente.",

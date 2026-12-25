@@ -894,6 +894,7 @@ export const strings: Catalog = {
   "Broadcast ended": "نشریات ختم",
   "Broadcast failed": "نشریات ناکام",
   "Sharing was stopped in another tab of this file": "اس فائل کے دوسرے ٹیب میں شیئرنگ روک دی گئی",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "اس کاپی میں رسائی دوبارہ مقرر کرنے سے پہلے کی کلیدیں ہیں، اس لیے یہ شیئر نہیں ہو رہی: اس کے بعد محفوظ کی گئی فائل کھولیں، یا نئی کلیدوں کے لیے یہاں “{reset}” استعمال کریں۔",
   "Sharing was started in another tab of this file": "اس فائل کے دوسرے ٹیب میں شیئرنگ شروع کی گئی",
   "Connecting — press the button again to cancel": "منسلک ہو رہا ہے… منسوخ کرنے کے لیے بٹن دوبارہ دبائیں",
   "The broadcast did not start: no connection. Try again.": "نشریات شروع نہیں ہوئیں: کنکشن نہیں ہے۔ دوبارہ کوشش کریں۔",

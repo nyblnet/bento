@@ -954,6 +954,7 @@ export const zh_Hant: Catalog = {
   "Stop widening every page": "不再加寬所有頁面",
   "Stopped sharing": "已停止分享",
   "Sharing was stopped in another tab of this file": "已在此檔案的另一個分頁中停止分享",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "此副本使用的是重設存取權限之前的金鑰，因此不會分享：請開啟重設後儲存的檔案，或在此使用「{reset}」取得新金鑰。",
   "Sharing was started in another tab of this file": "已在此檔案的另一個分頁中開始分享",
   "Strikethrough": "刪除線",
   "Strikethrough — ⇧⌘S": "刪除線 — ⇧⌘S",

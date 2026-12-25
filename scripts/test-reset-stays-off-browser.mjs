@@ -1,0 +1,133 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// After “Reset access”, this browser's other windows and older files stay off, in built apps.
+//
+//   npm run build:single --prefix <app>   (slides, spaces, type), then
+//   node --no-warnings scripts/test-reset-stays-off-browser.mjs [slides|spaces|type …]
+//
+// Through each app's own buttons, with somebody else in the old session and the REAL relay code
+// in this process. A document is shared and saved, access is reset, something is written and
+// saved. Then the older file is opened: beside the page that reset, after everything was closed
+// and in either order, and as a window that was open all the time. Every connection is counted.
+// Once with a browser that stores nothing, where only the page that reset knows. bento/draw and
+// bento/talk have no “Reset access”; the rules, for all five, are in test-reset-stays-off.ts.
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { relayWorld } from './lib/relay-route.mjs'
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
+
+let checks = 0, failures = 0
+const ok = (c, m) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
+const root = fileURLToPath(new URL('..', import.meta.url)), dir = mkdtempSync(join(tmpdir(), 'bento-reset-'))
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
+const SAYS = 'This copy has the keys from before access was reset'
+const PANEL = ['Share', 'Not sharing yet', 'Live', 'Connecting']
+const collabOf = (file) => JSON.parse(readFileSync(file, 'utf8').match(/id="bento-doc"[^>]*>([\s\S]*?)<\/script>/)[1]).collab
+const id = (room) => room.split('/').pop()
+let n = 0
+
+async function tab(ctx, at) {
+  const p = await ctx.newPage(); p.on('dialog', (d) => d.accept())
+  await p.addInitScript((says) => {
+    delete window.showSaveFilePicker
+    // how often the sentence came up: every time it was not there a moment before
+    window.said = 0; let there = false
+    new MutationObserver(() => { const now = (document.body?.innerText ?? '').includes(says); if (now && !there) window.said++; there = now }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
+  }, SAYS)
+  await p.goto(pathToFileURL(at).href)
+  await p.waitForFunction(() => window.bento?.doc, null, { timeout: 20000 }); await p.waitForTimeout(1300)
+  return p
+}
+const state = (p) => p.evaluate(() => ({ on: window.bento.doc.collab?.on !== false, room: window.bento.doc.collab?.room.split('/').pop(), said: window.said, title: window.bento.doc.title }))
+async function press(p, name) {
+  await p.bringToFront()
+  for (const names of [PANEL, [name]]) {
+    const hit = await p.evaluate(([names, next]) => {
+      const label = (b) => [(b.textContent || '').trim(), b.getAttribute('aria-label') || '', b.title || '']
+      const all = [...document.querySelectorAll('button,[role=menuitem],[role=button]')].filter((b) => b.offsetParent !== null)
+      if (next && all.some((b) => (b.textContent || '').trim().startsWith(next))) return true // the panel is open already
+      for (const s of names) { const b = all.find((b) => label(b).some((l) => l.startsWith(s))); if (b) { b.click(); return true } }
+      return false
+    }, [names, names === PANEL ? name : null])
+    if (!hit) throw new Error(`no button: ${names.join(' / ')}`)
+    await p.waitForTimeout(350)
+  }
+  await p.waitForTimeout(700)
+}
+async function written(p, act) {
+  const got = p.waitForEvent('download', { timeout: 6000 }).catch(() => null)
+  await act()
+  let d = await Promise.race([got, p.waitForTimeout(1500).then(() => null)])
+  if (!d) { await p.keyboard.press('Enter'); d = await got } // a question first
+  if (!d) return null
+  const file = join(dir, `${++n}.bento.html`)
+  await d.saveAs(file); await p.keyboard.press('Escape'); await p.waitForTimeout(300)
+  return file
+}
+const save = async (p) => { await p.keyboard.press('Escape'); await p.bringToFront(); return written(p, () => p.keyboard.press('Control+s')) }
+const write = async (p, title) => { await p.evaluate((title) => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.title = title; window.bento.loadDoc(JSON.stringify(d)) }, title); await p.waitForTimeout(900) }
+
+const want = process.argv.slice(2)
+try {
+  for (const app of ['slides', 'spaces', 'type']) {
+    if (want.length && !want.includes(app)) continue
+    const dist = join(root, app, 'dist-single')
+    if (!existsSync(dist)) { ok(false, `${app}: not built`); continue }
+    for (const storing of [true, false]) {
+      console.log(`\n${app}${storing ? '' : ', in a browser that stores nothing'}`)
+      const world = relayWorld()
+      const context = async (tag) => {
+        const c = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 900 } })
+        await c.route(/^https?:/, (r) => r.abort()); await world.attach(c, tag); await world.attachBlobs(c, tag)
+        if (!storing && tag === 'ann') await c.addInitScript(() => { for (const k of ['localStorage', 'indexedDB']) Object.defineProperty(window, k, { configurable: true, get() { throw new DOMException('blocked', 'SecurityError') } }) })
+        return c
+      }
+      const ann = await context('ann'), away = await context('ben')
+      try {
+        /** Ann's connections to `room` since the last look, also those that were tried and refused */
+        let seen = 0
+        const tried = (room) => { const all = world.log.sockets.slice(seen).filter((s) => s.tag === 'ann' && s.name === room).length; seen = world.log.sockets.length; return all }
+        const A = await tab(ann, join(dist, readdirSync(dist).find((f) => f.endsWith('.html'))))
+        await press(A, 'Go live'); const f1 = await save(A), was = id(collabOf(f1).room)
+        const ben = await tab(away, await written(A, () => press(A, 'Invite to edit')))
+        const B = await tab(ann, f1) // open all the time
+        const before = [await state(A), await state(B), await state(ben)]
+        ok(before.every((s) => s.on && s.room === was) && tried(was) >= 2, 'shared, and open in two windows, with somebody else')
+        await press(A, 'Reset access'); await A.waitForTimeout(500)
+        const a = await state(A), b = await state(B)
+        ok(a.on && a.room !== was && a.said === 0 && !b.on && b.room === was && b.said === 1 && !world.open().some((s) => s.tag === 'ann' && s.name === was), `reset in one: it goes on in a new room, the other is off, and says so once (${b.on} ${b.said})`)
+        await write(A, 'ONE'); const f2 = await save(A); tried(was)
+        ok((await state(B)).title === 'ONE' && (await state(ben)).title !== 'ONE', 'what is written then is in the other window here, and not in the old session')
+        const C = await tab(ann, f1), c = await state(C)
+        ok(!c.on && c.said === 1 && tried(was) === 0, `the older file opened beside it: off from the start, said once (${c.on} ${c.said})`)
+        for (const [p, what] of [[B, 'the window that was open'], [C, 'the older file']]) {
+          await p.waitForTimeout(500); await press(p, 'Go live'); const s = await state(p), file = await written(p, () => press(p, 'Invite to edit')), view = await written(p, () => press(p, 'View-only copy'))
+          ok(!s.on && !file && !view && !(await state(p)).on && tried(was) === 0, `Go live, an invite and a view-only copy in ${what}: none (${s.on} ${!!file} ${!!view})`)
+          await p.keyboard.press('Escape')
+        }
+        if (storing) {
+          for (const p of [A, B, C]) await p.close()
+          for (const files of [[f1, f2], [f2, f1]]) {
+            const two = [await tab(ann, files[0]), await tab(ann, files[1])], [x, y] = files[0] === f1 ? two : [two[1], two[0]]; await x.waitForTimeout(600)
+            const [o, m] = [await state(x), await state(y)]
+            ok(!o.on && o.said === 1 && m.on && m.room === a.room && m.said === 0 && tried(was) === 0, `everything closed, then ${files[0] === f1 ? 'the older file and the newer' : 'the newer file and the older'}: only the newer is on`)
+            if (files[0] === f2) {
+              await press(x, 'Reset access'); await press(x, 'Go live'); await x.waitForTimeout(500); const s = await state(x), z = await state(y)
+              ok(s.on && ![was, a.room].includes(s.room) && z.on && z.room === a.room && world.open().some((k) => k.name === s.room), 'Reset access in the older one, then Go live: a room of its own, and the newer stays in its')
+            }
+            for (const p of two) await p.close()
+          }
+          const next = await context('eve'), saved = await tab(next, f2), inv = await written(saved, () => press(saved, 'Invite to edit')), I = await tab(next, inv)
+          ok(id(collabOf(inv).room) === a.room && (await state(I)).on && world.open().some((k) => k.name === a.room), 'a new invite joins the new room'); await next.close()
+        }
+        ok((await state(ben)).title !== 'ONE' && (await state(ben)).room === was, 'and nothing of it reached the old session')
+      } catch (e) { ok(false, `${app}: ${String(e.message).split('\n')[0]}`) }
+      await ann.close(); await away.close()
+    }
+  }
+} finally { await browser.close(); rmSync(dir, { recursive: true, force: true }) }
+console.log(`\n${checks - failures}/${checks} checks passed`)
+process.exit(failures ? 1 : 0)

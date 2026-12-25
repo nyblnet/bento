@@ -23924,3 +23924,26 @@ travelled: a broken picture for the first one, and for everybody who joined from
 - **Not cured:** somebody who still has 1.3.2 does not ask, and gets it only from an edit or a file.
 
 Guarded by `scripts/test-missing-pictures.ts` and `scripts/test-missing-pictures-browser.mjs`.
+
+## 2026-12-25 — kernel: after a reset, this browser's other windows and older files stay off
+
+“Reset access” gives a document new keys. A file saved before it, and a window that was open with it, still have the old ones, and
+could be switched on again. Now such a copy stays off.
+
+- **The room is noted, never a key:** in this browser (`bento-share-<room>` = `{"reset":true}`, as since the first-share keys), and in the
+  memory of every page that did the reset or heard of it. The other windows are told by a `sharing` message with `reset: true`, which is
+  repeated to every window that opens. So it works where the browser stores nothing, as long as one of those pages is open; there, a
+  copy waits 0.3 s for the answer before it connects.
+- **Asked wherever something is switched on or connected** (`hasOldKeys`, `session.staysOff`): on opening, at every connection the
+  transport makes, Go live, before a copy is written, on what another window says, and after the keys of a first share are opened.
+- **The user is told once,** and again whenever they try to share it: open the file saved after that, or use “Reset access” here for new
+  keys. That works, and leads to a room of its own. Being switched off on opening is no edit. What was typed stays, and the windows of
+  the document in this browser go on sharing edits.
+- **Only for copies that speak for the document:** its owner's, and those from before there were owners. An invited, a view-only or an
+  audience copy opened in the same browser is as before: it connects to the room it was made for, and shares edits with this browser's
+  other windows of the document. An invited copy that takes new keys says nothing about its owner's room.
+- bento/draw and bento/talk have no “Reset access”, so they only have the rule.
+- **Limits:** another browser or another computer does not know of the reset. Nor does this browser once its site data are cleared, or a
+  window that runs an older version.
+
+Guarded by `scripts/test-reset-stays-off.ts`, and in the built apps by `scripts/test-reset-stays-off-browser.mjs`.

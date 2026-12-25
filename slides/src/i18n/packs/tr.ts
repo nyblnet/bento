@@ -875,6 +875,7 @@ export const strings: Catalog = {
   "Broadcast ended": "Yayın sona erdi",
   "Broadcast failed": "Yayın başarısız oldu",
   "Sharing was stopped in another tab of this file": "Paylaşım bu dosyanın başka bir sekmesinde durduruldu",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Bu kopyada erişim sıfırlanmadan önceki anahtarlar var, bu yüzden paylaşılmıyor: Sonrasında kaydettiğiniz dosyayı açın veya yeni anahtarlar için burada “{reset}” seçeneğini kullanın.",
   "Sharing was started in another tab of this file": "Paylaşım bu dosyanın başka bir sekmesinde başlatıldı",
   "Connecting — press the button again to cancel": "Bağlanıyor… İptal etmek için düğmeye yeniden basın",
   "The broadcast did not start: no connection. Try again.": "Yayın başlamadı: bağlantı yok. Yeniden deneyin.",

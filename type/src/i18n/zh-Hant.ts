@@ -785,6 +785,7 @@ export const zhHant: Catalog = {
   "Go live": "開始即時協作",
   "Stop sharing": "停止共用",
   "Sharing was stopped in another tab of this file": "已在此檔案的另一個分頁中停止分享",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "此副本使用的是重設存取權限之前的金鑰，因此不會分享：請開啟重設後儲存的檔案，或在此使用「{reset}」取得新金鑰。",
   "Sharing was started in another tab of this file": "已在此檔案的另一個分頁中開始分享",
   "Reset access…": "重設存取權…",
   "Saves a copy to send. Whoever opens it edits this document live with you; you stay the owner and can remove them from the People list.": "儲存一個可傳送的副本。開啟它的人可以與你即時協作編輯這份文件；你仍是擁有者，並可從協作者清單中移除他們。",

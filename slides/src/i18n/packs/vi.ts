@@ -874,6 +874,7 @@ export const strings: Catalog = {
   "Broadcast ended": "Phát trực tiếp đã kết thúc",
   "Broadcast failed": "Phát trực tiếp thất bại",
   "Sharing was stopped in another tab of this file": "Đã dừng chia sẻ trong một thẻ khác của tệp này",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Bản sao này vẫn dùng khóa từ trước khi đặt lại quyền truy cập nên không được chia sẻ: hãy mở tệp bạn đã lưu sau đó hoặc dùng “{reset}” tại đây để có khóa mới.",
   "Sharing was started in another tab of this file": "Đã bắt đầu chia sẻ trong một thẻ khác của tệp này",
   "Connecting — press the button again to cancel": "Đang kết nối… Nhấn lại nút để hủy",
   "The broadcast did not start: no connection. Try again.": "Phát trực tiếp chưa bắt đầu: không có kết nối. Hãy thử lại.",

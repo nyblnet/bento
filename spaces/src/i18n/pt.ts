@@ -961,6 +961,7 @@ export const pt: Catalog = {
   "Stop widening every page": "Parar de alargar todas as páginas",
   "Stopped sharing": "Compartilhamento encerrado",
   "Sharing was stopped in another tab of this file": "O compartilhamento foi encerrado em outra aba deste arquivo",
+  "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Esta cópia tem as chaves de antes da redefinição do acesso, por isso não é compartilhada: abra o arquivo salvo depois disso ou use “{reset}” aqui para obter novas chaves.",
   "Sharing was started in another tab of this file": "O compartilhamento foi iniciado em outra aba deste arquivo",
   "Strikethrough": "Tachado",
   "Strikethrough — ⇧⌘S": "Tachado — ⇧⌘S",
