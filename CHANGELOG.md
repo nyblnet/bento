@@ -30,7 +30,6 @@ pre-1.0.
   typed and deleted again in that visit. If that matters, save, close and
   reopen the file first.
 <!-- HOLD, keys at the first share: the owner is deciding. Do not sign before that. Check again in the entry above: "Now a new deck stays off the network until…", "So a plain file you email no longer connects the two of you…" and "When you go live, the others get…"; and the same sentences in site-src/help.html, site-src/landing.html, README.md and docs/security.md. Delete this line then. -->
-<!-- PLACE FOR #1414 (offline edits). It is NOT in this release as it stands. If it lands first, check the two sentences above ("When you go live…") and the offline entry below against it. Delete this line before signing. -->
 - **A saved file no longer holds what you deleted.** The part of a file that
   lets copies edited apart be merged used to keep deleted text and the last
   values of deleted elements, readable to anyone who opened the file's source,
@@ -227,6 +226,9 @@ pre-1.0.
   another press cancels it; if the relay can't be reached it gives up after 45
   seconds and says so, instead of waiting without a word and perhaps going live
   later. The audience now gets every edit it may see while the show runs.
+<!-- PLACE FOR #1414. NOT in this release as it stands. If it is merged first, move this line out, to the left margin; delete the comment before signing either way. It was drafted from the pull request at b376a5b37: read it again against what is merged.
+    - **What you change offline reaches everybody.** Edits to a shared deck made without a connection could stay on your computer for good, without a word, when the others had opened their copies in between. Now Bento keeps sending them until the live session has them, also when you and the others are never online at the same time. The last words typed in a large deck before everybody closes it now arrive too. Someone still on 1.3.2 gets your edits, but their own offline edits can still be lost until they update.
+-->
 - **Offline mode reaches every open tab.** Turning it on (in Preferences) now
   disconnects every open live deck in that browser at once and cuts a download
   under way; before, a tab could stay connected. What you write meanwhile
