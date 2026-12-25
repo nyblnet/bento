@@ -291,6 +291,17 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   A.close()
 }
 {
+  // a room that refuses to store what only a file's state still knows (it was emptied since)
+  const T = online.OnlineTransport as any, [first, most] = [T.REFUSED_MS, T.REFUSED_MAX_MS]; T.REFUSED_MS = 100; T.REFUSED_MAX_MS = 400
+  const only = async (): Promise<any> => { const F: any = await sharedBook(), A: any = new Win(F).join(); await until(() => A.tr.status === 'open' && !A.tr.inReplay, 4000); A.set('B1', 'kept'); await settle(300); const f = A.file(); A.close(); await settle(50); relayOf(F).expire(); return [F, f] }
+  const [F, f] = await only(); for (let i = 0; i < 3; i++) relayOf(F).refuse.push({ code: 'storage-failed' }); const warn = console.warn; console.warn = () => {}
+  const B: any = new Win(f).join(); await until(() => relayOf(F).refusals.length === 3 && !B.tr.inFlight && !B.tr.job, 6000); await settle(300); B.close(); const C: any = new Win(F).join()
+  ok(relayOf(F).refusals.length === 3 && await until(() => C.cell('B1') === 'kept', 3000), 'edits that the room refused are offered again in the same window, and who joins later has them'); C.close()
+  const [G, g] = await only(); for (let i = 0; i < 200; i++) relayOf(G).refuse.push({ code: 'room-full' }); const D: any = new Win(g).join(); await settle(3000); const n = relayOf(G).refusals.length; D.close(); console.warn = warn
+  ok(n >= 5 && n <= 11 && first === 10_000 && most === 60_000, `a room that refuses for good is asked less and less often (${n} times in 30 of the shortest waits)`)
+  T.REFUSED_MS = first; T.REFUSED_MAX_MS = most
+}
+{
   // the offline switch, turned here or in another tab: hangs up at once, stays away, and comes back by itself
   const { setOffline } = await import('../kernel/src/net.ts'), F: any = await sharedBook(), A: any = new Win(F).join(), B: any = new Win(F).join(), C: any = new Win(F).join()
   await until(() => [A, B, C].every((w) => w.tr.status === 'open'), 4000)

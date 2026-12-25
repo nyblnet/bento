@@ -185,6 +185,8 @@ export const SWITCHES = [
   { off: "a column that is back leaves out the rows put in meanwhile", by: "deleted-lines", find: "if (e && e.v !== undefined && e.v !== null && e.r[1] !== this.actor", put: "if (0 && e && e.v !== undefined && e.v !== null && e.r[1] !== this.actor" },
   { off: "what is deleted is given to who asks", by: "deleted-lines", find: "if (!this.isHere(sheet, n, k, cx)) {", put: "if (0) {" },
   { off: "comments from before sharing leave a mark", by: "deleted-lines", find: "if (k !== CM_GONE) this.own.set", put: "if (!isCmNode(n)) this.own.set" },
+  { off: "refused edits wait a minute", by: "sync-apart", file: "online", find: "Math.min(OnlineTransport.REFUSED_MS * 2 ** this.refusals++, OnlineTransport.REFUSED_MAX_MS)", put: "60_000" },
+  { off: "a room that refuses is asked as often as ever", by: "sync-apart", file: "online", find: "2 ** this.refusals++", put: "1" },
   { off: "asked for without end", by: "sync-apart", file: "session", find: "const ASKS = 2,", put: "const ASKS = 1e9," },
   { off: "nobody is told what a file left out", by: "sync-apart", file: "session", find: "if (s) this.emitNotice({ code: 'left-out'", put: "if (0) this.emitNotice({ code: 'left-out'" },
   { off: "columns of a deleted dataset stay in the state", by: "sync-apart", find: "pos: Object.fromEntries(Object.entries(s.pos).filter(([n]) => n[0] === 's' || !gone.has(nodeSheet(n)))),", put: "" },

@@ -291,6 +291,9 @@ export class OnlineTransport implements Transport {
   /** The relay takes 200 frames (it drops the rest without a reply) and 8 MiB per
    *  10 s from one connection, and presence counts too. This leaves it a third. */
   private static readonly GAP_MS = 75
+  /** the room refuses to store: when it is asked again first, and at most how long after the last time */
+  static REFUSED_MS = 10_000
+  static REFUSED_MAX_MS = 60_000
   private static readonly CHARS_PER_MS = 600
   /** how long an ack may take, plus a millisecond for each 20 characters */
   private static readonly ACK_WAIT_MS = 20_000
@@ -562,8 +565,8 @@ export class OnlineTransport implements Transport {
       return
     }
     // room-full, storage-failed, or a code from a newer relay: it may take the
-    // same frame later, so nothing is given up and it is tried again.
-    this.pause(60_000, mine)
+    // same frame later, so nothing is given up and it is tried again: soon, then less and less often.
+    this.pause(Math.min(OnlineTransport.REFUSED_MS * 2 ** this.refusals++, OnlineTransport.REFUSED_MAX_MS), mine)
     if (env.code === 'room-full' || env.code === 'storage-failed') this.hooks.onRefused?.(env.code, null)
   }
 
@@ -575,6 +578,7 @@ export class OnlineTransport implements Transport {
     this.pump()
   }
 
+  private refusals = 0
   /** Hold everything for a while, then send `again` once more: it did not land. */
   private pause(ms: number, again: Outbound | null) {
     this.paused = true
@@ -586,7 +590,7 @@ export class OnlineTransport implements Transport {
       if (again && again === this.inFlight) this.put(again)
       else if (this.inFlight) this.waitForAck(this.inFlight)
       this.pump()
-    }, Math.min(Math.max(ms, 1000), 60_000))
+    }, Math.min(Math.max(ms, Math.min(1000, OnlineTransport.REFUSED_MS)), 60_000))
   }
 
   private stopAckWait() {
@@ -690,6 +694,7 @@ export class OnlineTransport implements Transport {
     this.stopAckWait()
     this.inFlight = null
     this.stalls = 0
+    this.refusals = 0
     if (!out) return
     if (out.ops) this.snapSoon(this.hooks.onDelivered?.(out.ops))
     if (out.part && this.job && ++this.job.at >= this.job.parts) {

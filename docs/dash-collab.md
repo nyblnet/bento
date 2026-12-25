@@ -344,7 +344,10 @@ has of an older edit stays and is shown.
 What still holds such text:
 - **the room's edits**, until its next routine snapshot (every 200 edits, or when a sheet is deleted). Deleting rows makes none of its own;
 - **a person's own file**, for edits that were not sent yet, in rows and columns (not on deleted sheets);
-- files saved before this, until dash saves them again.
+- files saved before this, until dash saves them again;
+- **edits that wait** for a row, a column or a sheet that has not arrived (`pending`). The kernel's apps never write those into a file (`collab.sync.lack`,
+  docs/PLATFORM.md); dash does, so nobody has to send them again. When what they wait for turns out to be deleted they go. Known limit: when it never
+  comes, because its author never came back, the edit stays in the file.
 
 So one thing can be lost: somebody types in a row at the moment it is deleted, the one who deleted it is cut off before that
 arrives, the room makes a snapshot, everybody who had the text closes the workbook, and then the delete is undone.
