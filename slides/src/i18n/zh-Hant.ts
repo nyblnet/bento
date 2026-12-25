@@ -1494,4 +1494,5 @@ export const zhHant: Catalog = {
   "Resume auto-advance (A)": "繼續自動播放 (A)",
   "Pause or resume auto-advance": "暫停或繼續自動播放",
   "Auto-advance waits while the show’s window is covered or minimised.": "放映視窗被遮住或最小化時，自動播放會等待。",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "此副本中沒有這張圖片。當擁有該圖片的人也開啟此文件時，它就會顯示。",
 }

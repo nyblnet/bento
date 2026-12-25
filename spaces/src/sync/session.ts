@@ -200,6 +200,7 @@ function spacesHost(store: Store, schemaChanged: (before: unknown) => void, touc
     presenceEvents: ['page', 'selection'],
     stateBeforeSharing: true,
 
+    namesPictures: true,
     carriesMedia,
   }
 }

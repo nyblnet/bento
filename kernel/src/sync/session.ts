@@ -20,6 +20,7 @@
 // session's shadow → ops out. Remote ops apply surgically by id and re-emit
 // the same store events the editor already listens to. Zero editor rewrites.
 
+import { assetsInUse, hasAsset, namedAssets } from './pictures.ts'
 import {
   SyncEngine,
   STAND_IN,
@@ -150,6 +151,9 @@ export interface SyncHost {
    * that was deleted, so an app that never put it in such files leaves this out.
    */
   readonly stateBeforeSharing?: boolean
+  /** Items name pictures by key (pictures.ts), and files are saved without those nothing
+   *  names: a picture that is named again travels again, and one that is missing is asked for. */
+  readonly namesPictures?: boolean
   /** Structural probe: does this refused batch carry embedded media? */
   carriesMedia(ops: Op[]): boolean
   /**
@@ -209,8 +213,9 @@ interface IdFrameFields { idk?: string; idh?: string; ik?: IdKeyProof; idp?: Ide
 /** `lack`: the numbers within `vv` whose edit the sender does not have (older versions ignore it) */
 interface HelloFrame extends IdFrameFields { t: 'hello'; a: string; vv: Record<string, number>; lack?: Lack; p: PresenceInfo; kp?: KeyProof }
 interface OpsFrame { t: 'ops'; a: string; ops: Op[] }
-/** `stored`: the room keeps a snapshot of `vv` now, under this number (older versions ignore it) */
-interface NeedFrame { t: 'need'; a: string; vv: Record<string, number>; lack?: Lack; stored?: number }
+/** `stored`: the room keeps a snapshot of `vv` now, under this number. `pictures`: keys of
+ *  pictures this copy names and lacks. (Older versions ignore both.) */
+interface NeedFrame { t: 'need'; a: string; vv: Record<string, number>; lack?: Lack; stored?: number; pictures?: string[] }
 interface PresFrame extends IdFrameFields { t: 'p'; a: string; p: PresenceInfo; kp?: KeyProof }
 /** ask `to` for the identity proof whose hash is `h` */
 interface IdqFrame { t: 'idq'; a: string; to: string; h: string }
@@ -382,6 +387,15 @@ const OWED_REPEAT_MS = 10_000
  *  up to, and by any other copy if that one did not */
 const STORE_WAIT_MS = 1_000
 const STORE_OTHERS_MS = 6_000
+/** pictures: how long until a copy looks for those it lacks, and until one that has them
+ *  answers (up to twice each); how many at once; how often the same one is
+ *  sent again, by anybody */
+const PICTURES_WAIT_MS = 1_000
+const PICTURES_ANSWER_MS = 400
+const PICTURES_AT_ONCE = 20
+const PICTURE_TIMES = 3
+/** and how much of them in all, in characters, whoever sends them */
+const PICTURES_SIZE = 8_000_000
 /** A refusal that keeps the edit is told at most this often (as the transport
  *  does for a rate limit). */
 const KEPT_NOTICE_MS = 60_000
@@ -622,6 +636,105 @@ export class SyncSession {
       this.send({ t: 'ops', a: this.actor, ops: [] })
       for (const tr of this.transports) tr.store?.()
     }, wait * (1 + Math.random()))
+  }
+
+  private lookTimer: ReturnType<typeof setTimeout> | null = null
+  /** pictures this copy has asked for */
+  private asked = new Set<string>()
+  private answerTimer: ReturnType<typeof setTimeout> | null = null
+  /** pictures to send again, with the register each had when it was asked for */
+  private wanted = new Map<string, string>()
+  /** those that somebody asked for: how often each was sent since by anybody, and how much that was */
+  private sentAgain = new Map<string, number>()
+  private sentAgainSize = 0
+
+  private inUse(doc: SyncDoc): Set<string> { return assetsInUse(doc as never, this.state.S.skipDoc, this.state.S.parents) }
+
+  /** The pictures this document names and does not have. */
+  missingPictures(): string[] {
+    if (!this.host.namesPictures) return []
+    return [...this.inUse(this.store.doc)].filter((k) => !hasAsset(this.store.doc as never, k))
+  }
+
+  /** Ask for what is missing: once for each, and again (`anew`) when somebody new is there. */
+  private lookForPictures(anew = false) {
+    if (!this.host.namesPictures) return
+    if (anew) this.asked.clear()
+    this.lookTimer ??= setTimeout(() => {
+      this.lookTimer = null
+      const left = this.missingPictures().filter((k) => !this.asked.has(k)), pictures = left.slice(0, PICTURES_AT_ONCE)
+      if (!pictures.length) return
+      for (const k of pictures) this.asked.add(k)
+      this.send({ t: 'need', a: this.actor, vv: this.state.vv, pictures })
+      if (left.length > pictures.length) this.lookForPictures()
+    }, PICTURES_WAIT_MS * (1 + Math.random()))
+  }
+
+  private pictureReg(k: string): string { return JSON.stringify(['assets', 'blobs'].map((f) => this.state.regs[`${DOC_NODE} ${f}.${k}`] ?? 0)) }
+
+  /** May this copy change the document for others? */
+  private get mayEdit(): boolean {
+    const role = this.store.doc.collab?.role
+    return !this.store.readOnly && role !== 'reader' && role !== 'audience'
+  }
+
+  private maySendAgain(k: string): boolean {
+    return hasAsset(this.store.doc as never, k) && (this.sentAgain.get(k) ?? 0) < PICTURE_TIMES && this.sentAgainSize < PICTURES_SIZE
+  }
+
+  /** Somebody lacks these. One copy that has a picture, and still uses it, sends it again as
+   *  an edit: the room keeps it then, and everybody else who lacks it has it too. */
+  private answerPictures(keys: unknown) {
+    if (!this.host.namesPictures || !this.mayEdit || !Array.isArray(keys)) return
+    const some = keys.slice(0, PICTURES_AT_ONCE).filter((k): k is string => typeof k === 'string' && k.length <= 200 && this.maySendAgain(k))
+    if (!some.length) return
+    for (const k of some) if (!this.sentAgain.has(k)) this.sentAgain.set(k, 0)
+    const used = this.inUse(this.store.doc)
+    for (const k of some) if (used.has(k)) this.wanted.set(k, this.pictureReg(k))
+    this.answerNext()
+  }
+
+  /** One at a time, any of them: of several copies that have them, each sends others. */
+  private answerNext() {
+    if (!this.wanted.size) return
+    this.answerTimer ??= setTimeout(() => {
+      this.answerTimer = null
+      // not those that somebody sent meanwhile
+      for (const [k, reg] of this.wanted) if (this.pictureReg(k) !== reg || !this.maySendAgain(k)) this.wanted.delete(k)
+      const due = [...this.wanted.keys()], k = due[Math.floor(Math.random() * due.length)]
+      if (k === undefined || !this.mayEdit) return
+      this.wanted.delete(k)
+      this.flush()
+      const ops = this.state.resendAsset(this.store.doc, k)
+      if (ops.length) {
+        this.countAgain(ops)
+        this.log.push(...ops)
+        this.logChanges++
+        this.broadcast({ t: 'ops', a: this.actor, ops })
+      }
+      this.answerNext()
+    }, PICTURES_ANSWER_MS * (1 + Math.random()))
+  }
+
+  /** Pictures sent since somebody asked for them, by us or by others. */
+  private countAgain(ops: Op[]) {
+    for (const o of ops) {
+      if (o.op !== 'set' || o.el || o.sl || !/^(assets|blobs)\./.test(o.k) || o.v === undefined) continue
+      const k = o.k.slice(o.k.indexOf('.') + 1)
+      const n = this.sentAgain.get(k)
+      if (n === undefined) continue // an ordinary edit: a new picture, or the reference to one
+      this.sentAgain.set(k, n + 1)
+      this.sentAgainSize += typeof o.v === 'string' ? o.v.length : 200
+    }
+  }
+
+  /** Pictures that `ops` put into use again. Others may have saved without them since. */
+  private usedAgain(before: SyncDoc, ops: Op[]): string[] {
+    if (!this.host.namesPictures) return []
+    const named = [...namedAssets(JSON.stringify(ops))].filter((k) => hasAsset(before as never, k) && hasAsset(this.store.doc as never, k))
+    if (!named.length) return []
+    const was = this.inUse(before)
+    return named.filter((k) => !was.has(k))
   }
 
   private sayTimer: ReturnType<typeof setTimeout> | null = null
@@ -910,6 +1023,12 @@ export class SyncSession {
     this.owed.clear()
     if (this.owedTimer) { clearTimeout(this.owedTimer); this.owedTimer = null }
     if (this.storeTimer) { clearTimeout(this.storeTimer); this.storeTimer = null }
+    if (this.lookTimer) { clearTimeout(this.lookTimer); this.lookTimer = null }
+    if (this.answerTimer) { clearTimeout(this.answerTimer); this.answerTimer = null }
+    this.asked.clear()
+    this.wanted.clear()
+    this.sentAgain.clear()
+    this.sentAgainSize = 0
     if (this.sayTimer) { clearTimeout(this.sayTimer); this.sayTimer = null }
     this.lost.clear()
     this.logChanges++
@@ -1204,6 +1323,8 @@ export class SyncSession {
       if (this.showCfg && this.shadow !== was) this.projectToAudience() // such an asset
       return
     }
+    this.lookForPictures()
+    for (const k of this.usedAgain(before, ops)) ops.push(...this.state.resendAsset(this.store.doc, k))
     this.log.push(...ops)
     this.logChanges++
     this.broadcast({ t: 'ops', a: this.actor, ops })
@@ -1265,6 +1386,7 @@ export class SyncSession {
     switch (f.t) {
       case 'hello': {
         const newcomer = !this.peersMap.has(f.a)
+        if (newcomer) this.lookForPictures(true)
         this.notePresence(f.a, f.p, f.kp, f)
         // answer so the newcomer learns us + catch them up from our log,
         // AND tell them our vv so ops they minted before connecting (which
@@ -1296,6 +1418,7 @@ export class SyncSession {
         this.applyRemote(f.ops)
         break
       case 'need': {
+        if (f.pictures) { this.answerPictures(f.pictures); break } // asks for nothing else
         const missing = this.state.missingFor(this.log, f.vv, f.lack)
         if (missing.length && this.isNew(`${f.a} ${this.logChanges} ${JSON.stringify([f.vv, f.lack])}`)) this.send({ t: 'ops', a: this.actor, ops: missing })
         this.owe(f.a, f.vv, f.lack, tab)
@@ -1362,6 +1485,7 @@ export class SyncSession {
   applyRemote(ops: Op[]) {
     // nothing else may be logged: every later batch and catch-up reads the log
     ops = ops.filter(isOp)
+    if (this.host.namesPictures) this.countAgain(ops.filter((o) => o.s > (this.state.vv[o.a] ?? 0)))
     // make sure our own pending edits are diffed first (they pre-date the
     // remote batch locally; LWW settles the rest)
     this.flush()
@@ -1390,6 +1514,7 @@ export class SyncSession {
 
   private afterRemoteChange(structure: boolean, view?: unknown) {
     void this.resolveBlobs()
+    this.lookForPictures()
     const store = this.store
     // A delete-everything race can leave a document with no content at all,
     // which no editor can render. What "empty" means and what repairs it are
@@ -2264,6 +2389,7 @@ export class SyncSession {
     // what this copy has now that it caught up: whoever has more sends it
     this.send({ t: 'need', a: this.actor, ...this.have })
     if (this.roomLacks && this.forkPending) { this.send({ t: 'ops', a: this.actor, ops: [] }); return 'store' }
+    this.lookForPictures(true)
     if (!this.roomLacks) this.forkPending = false
     this.storeSoon()
     return false

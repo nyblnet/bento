@@ -255,9 +255,12 @@ pre-1.0.
   online at the same time. The last words typed in a large deck before
   everybody closes it now arrive too. Someone still on 1.3.2 gets your edits,
   but their own offline edits can still be lost until they update.
-<!-- PLACE FOR #1418. NOT in this release as it stands. If it is merged first, move this line out, to the left margin; delete the comment before signing either way. Drafted from the pull request at eadb8ef06.
-    - **A picture that is used again comes back for everybody.** In a shared deck, a picture that one person had deleted and another put back could stay broken for the others, without a word. Now the picture travels with the change, and a copy that lacks one asks the others for it. Until somebody who has it opens the deck, a sentence stands in its place. Someone still on 1.3.2 can neither send it nor ask for it until they update.
--->
+- **A picture that is used again comes back for everybody.** In a shared deck,
+  a picture that one person had deleted and another put back could stay broken
+  for the others, without a word. Now the picture travels with the change, and
+  a copy that lacks one asks the others for it. Until somebody who has it
+  opens the deck, a sentence stands in its place. Someone still on 1.3.2 can
+  neither send it nor ask for it until they update.
 - **Offline mode reaches every open tab.** Turning it on (in Preferences) now
   disconnects every open live deck in that browser at once and cuts a download
   under way; before, a tab could stay connected. What you write meanwhile

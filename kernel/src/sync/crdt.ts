@@ -44,6 +44,7 @@
  * under two keys named by the DocShape below. Every app's model satisfies it.
  */
 import type { FieldClass, FieldsOfClass } from '../docfields.ts'
+import { assetsInUse, dataSize, hasAsset } from './pictures.ts'
 
 type BentoDoc = object
 type Slide = { id: string }
@@ -2266,6 +2267,7 @@ export class SyncEngine {
       res.changed = true
       if (isSlide) res.structure = true
     }
+    const lacked: [string, string][] = [], unused: [string, string][] = []
     for (const [rk, rr] of Object.entries(rstate.regs ?? {})) {
       const sp = rk.indexOf(' ')
       const nodeId = rk.slice(0, sp)
@@ -2273,7 +2275,12 @@ export class SyncEngine {
       // The snapshot path writes doc fields too, so it obeys the same receive
       // rule as applySet: a key this peer knows as non-content never lands.
       if (nodeId === DOC_NODE && this.ignoreInboundDocKey(this.docField(key))) continue
-      if (!regNewer(rr, this.regs[rk])) continue
+      if (!regNewer(rr, this.regs[rk])) {
+        // a picture only the other still has: this file was saved while nothing named it
+        const mk = nodeId === DOC_NODE ? this.mapKey(key) : undefined
+        if (mk && (mk[0] === 'assets' || mk[0] === 'blobs')) lacked.push(mk)
+        continue
+      }
       this.regs[rk] = clone(rr) // registers advance even for dead nodes
       if (nodeId !== DOC_NODE) {
         const b = this.births[nodeId]
@@ -2301,8 +2308,11 @@ export class SyncEngine {
         const [field, ak] = mk
         const rm = ((rdoc as unknown as Record<string, Record<string, unknown>>)[field] ?? {})
         const lm = ((doc as unknown as Record<string, Record<string, unknown>>)[field] ??= {})
-        if (rm[ak] === undefined) delete lm[ak]
-        else lm[ak] = clone(rm[ak])
+        if (rm[ak] !== undefined) lm[ak] = clone(rm[ak])
+        // Newer there, and no value: deleted, or left out of their file as nothing there used
+        // it. If something here does, it stays (below).
+        else if (field === 'assets' || field === 'blobs') unused.push([field, ak])
+        else delete lm[ak]
       } else if (src[key] === undefined) delete dst[key]
       else dst[key] = clone(src[key])
       res.changed = true
@@ -2337,7 +2347,38 @@ export class SyncEngine {
     // edits that were waiting for something this brought: nobody sends them again, as they count as seen
     for (const id of Object.keys(this.pending)) if (!this.dead(id) && this.findNode(doc, id)) { this.drainPending(doc, id); res.changed = true }
     if (res.structure) this.rematerialize(doc)
+    if (lacked.length || unused.length) {
+      const inUse = assetsInUse(doc as never, this.S.skipDoc, this.S.parents)
+      for (const [field, k] of unused) if (!inUse.has(k)) delete (doc as unknown as Record<string, Record<string, unknown> | undefined>)[field]?.[k]
+      for (const [field, k] of lacked) {
+        const theirs = (rdoc as unknown as Record<string, Record<string, unknown>>)[field]
+        if (hasAsset(doc as never, k) || !inUse.has(k) || !theirs || !Object.hasOwn(theirs, k)) continue
+        ;((doc as unknown as Record<string, Record<string, unknown>>)[field] ??= {})[k] = clone(theirs[k])
+        res.changed = true
+      }
+    }
     return res
+  }
+
+  /**
+   * The picture under `key` once more, as edits like any other: for a copy that knows of it
+   * and does not have it. A large one goes as the reference to where its bytes are kept;
+   * none yet: nothing, the session makes one.
+   */
+  resendAsset(doc: BentoDoc, key: string): Op[] {
+    const out: Op[] = []
+    const { assets, blobs } = doc as unknown as { assets?: Record<string, unknown>; blobs?: Record<string, BlobRef> }
+    const ref = blobs?.[key], bytes = assets?.[key], small = typeof bytes === 'string' && bytes.length <= BLOB_INLINE_MAX
+    // Beside a reference, bytes in the document may be from before it (a compression that was
+    // taken back): then they have another size. If they are the ones, they go: what a
+    // reference points to may be gone from the relay.
+    const [field, v] = small && (!ref || dataSize(bytes) === ref.size) ? ['assets', bytes] : ['blobs', ref]
+    if (v !== undefined) {
+      const o: SetOp = { ...this.stamp(), op: 'set', k: `${field}.${key}`, v: clone(v) }
+      this.regs[`${DOC_NODE} ${o.k}`] = [o.l, o.a]
+      out.push(o)
+    }
+    return out
   }
 
   /** ops from our log that this version vector is missing (peer catch-up) */
