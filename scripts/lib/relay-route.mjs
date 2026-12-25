@@ -47,8 +47,9 @@ export function relayWorld(opts = {}) {
     if (!url.startsWith(origin + '/')) { log.other.push(url); opts.onOther?.(url); ws.close(); return }
     const name = new URL(url).pathname.match(/^\/d\/([A-Za-z0-9._-]{1,80})$/)?.[1]
     if (!name) { log.refused.push(url); ws.close({ code: 1008, reason: 'no room' }); return }
+    if (world.unreachable?.(tag)) { ws.close({ code: 1001, reason: 'unreachable' }); return } // a rig's own lost network
     const r = roomOf(name)
-    const entry = { url, name, tag, open: true, closedBy: null, server: null }
+    const entry = { url, name, tag, open: true, closedBy: null, server: null, cut: () => ws.close({ code: 1001, reason: 'cut' }) }
     log.sockets.push(entry)
     const run = (fn) => { const p = r.queue.then(fn); r.queue = p.catch(() => {}); return p }
     // messages that arrive while the upgrade is in flight wait for it
@@ -72,6 +73,7 @@ export function relayWorld(opts = {}) {
     entry.server = server
     const send = (t) => { log.frames.push({ dir: 'out', name, text: t }); try { ws.send(t) } catch { /* closed */ } }
     for (const t of server.sent) send(t) // the ready frame, sent during the upgrade
+    if (server.closed) { entry.open = false; ws.close({ code: server.closeCode ?? 1000, reason: server.closeReason ?? '' }); upgraded(server); return } // refused at the door
     server.send = function (t) { this.sent.push(t); send(t) }
     server.close = function (code, reason) {
       this.closed = true; this.closeCode = code ?? null; this.closeReason = reason ?? null
@@ -116,6 +118,6 @@ export function relayWorld(opts = {}) {
     log.blobs.push({ tag, method: q.method(), path: new URL(q.url()).pathname, status: res.status, size: (body ?? out).length })
     await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: out })
   })
-  const world = { origin, rooms, log, blobs, attach, attachBlobs, beforeBlob: null, open: () => log.sockets.filter((s) => s.open) }
+  const world = { origin, rooms, log, blobs, attach, attachBlobs, beforeBlob: null, unreachable: null, open: () => log.sockets.filter((s) => s.open) }
   return world
 }

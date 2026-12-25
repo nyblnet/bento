@@ -44,6 +44,8 @@ const fakeDoc = {
   addEventListener: (ev: string, fn: () => void) => { if (ev === 'visibilitychange') visHandlers.push(fn); },
 };
 (globalThis as unknown as { document: unknown }).document = fakeDoc;
+// type's session listens on the page itself (its `beforeunload`), not through `window`
+(globalThis as unknown as { addEventListener: unknown }).addEventListener ??= () => {};
 /** background/foreground every tab and fire visibilitychange, as a browser does */
 const setHidden = (h: boolean) => { fakeDoc.hidden = h; for (const fn of visHandlers) fn(); };
 

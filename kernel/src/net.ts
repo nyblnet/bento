@@ -239,7 +239,8 @@ export const offlineEnabled = (): boolean =>
 export const setOffline = (on: boolean): boolean => {
   sessionOffline = on
   const stuck = lsSet('bento-offline', on ? 'on' : 'off')
-  if (on) enforceOffline()
+  startNetGuard()
+  switched(on)
   return stuck
 }
 
@@ -266,10 +267,28 @@ export function enforceOffline(): void {
   sockets.clear()
 }
 
+const switchListeners = new Set<(offline: boolean) => void>()
+/** Told when the switch is turned, in this tab or another one: a connection hangs up
+ *  and says so at once, and comes back when it is off again. Returns the unsubscribe. */
+export function onOfflineSwitch(fn: (offline: boolean) => void): () => void {
+  startNetGuard()
+  switchListeners.add(fn)
+  return () => { switchListeners.delete(fn) }
+}
+
+function switched(on: boolean): void {
+  if (on) enforceOffline()
+  for (const fn of [...switchListeners]) try { fn(on) } catch (err) { console.error('[bento-net]', err) }
+}
+
 let guarding = false
 /**
  * Watch the switch in other tabs. `storage` fires only in the tabs that did
  * NOT make the change, which is exactly the set that needs telling.
+ *
+ * Started by the first request or socket of the page (netFetch, netWebSocket), so
+ * that no app can forget it: while only slides called it, a live tab of any other app
+ * stayed connected, and sent what was typed under the words "offline mode is on".
  */
 export function startNetGuard(): void {
   if (guarding || typeof addEventListener !== 'function') return
@@ -279,7 +298,7 @@ export function startNetGuard(): void {
     // Mirror the other tab's decision into this one, or a session flag set
     // here would outrank it and keep letting requests out.
     sessionOffline = e.newValue === 'on'
-    if (sessionOffline) enforceOffline()
+    switched(sessionOffline)
   })
 }
 
@@ -288,6 +307,7 @@ export function startNetGuard(): void {
 /** fetch(), refused when offline and abortable the moment the switch flips.
  *  `how.relay` asks for the host-frame relay exception (relay blobs only). */
 export async function netFetch(input: string | URL, init: RequestInit = {}, how: NetHow = {}): Promise<Response> {
+  startNetGuard()
   if (sandboxed()) {
     if (!hostRelayPermits(String(input), 'http', how)) throw new SandboxedError(String(input))
     // Let through by the host's declaration: never follow a redirect. The frame's
@@ -295,23 +315,62 @@ export async function netFetch(input: string | URL, init: RequestInit = {}, how:
     init = { ...init, redirect: 'error' }
   }
   if (offlineEnabled()) throw new OfflineError(String(input))
-  const ac = new AbortController()
+  const ac = new AbortController(), theirs = init.signal
   inFlight.add(ac)
   // Honour a caller's own signal as well as ours.
-  if (init.signal) {
-    if (init.signal.aborted) ac.abort(init.signal.reason)
-    else init.signal.addEventListener('abort', () => ac.abort(init.signal!.reason), { once: true })
-  }
+  const passOn = () => ac.abort(theirs!.reason)
+  if (theirs?.aborted) passOn()
+  else theirs?.addEventListener('abort', passOn, { once: true })
+  const done = () => { inFlight.delete(ac); theirs?.removeEventListener('abort', passOn) }
   try {
-    return await fetch(input, { ...init, signal: ac.signal })
-  } finally {
-    inFlight.delete(ac)
+    return untilRead(await fetch(input, { ...init, signal: ac.signal }), done)
+  } catch (err) {
+    done()
+    throw err
   }
+}
+
+const unread = typeof FinalizationRegistry === 'function' ? new FinalizationRegistry<() => void>((done) => done()) : null
+
+/**
+ * fetch() answers when the headers are there; the body may be minutes of download. So a
+ * request stays one the switch can cut until its body has been read or given up, and
+ * reading it then fails with OfflineError. The response is the browser's own (its url,
+ * type and redirected flag are read by callers); only its readers are watched. One that
+ * nobody reads is let go with the response.
+ */
+function untilRead(res: Response, done: () => void): Response {
+  if (!res?.body) { done(); return res }
+  const token = {}
+  unread?.register(res, done, token)
+  // from the first read on, the reader says when it is over, not the response object
+  const reading = () => { unread?.unregister(token) }
+  for (const how of ['arrayBuffer', 'blob', 'bytes', 'formData', 'json', 'text'] as const) {
+    const read = (res as unknown as Record<string, unknown>)[how]
+    if (typeof read !== 'function') continue
+    Object.defineProperty(res, how, { configurable: true, value: () => { reading(); return (read.call(res) as Promise<unknown>).finally(done) } })
+  }
+  const body = res.body, getReader = body.getReader?.bind(body) as ((o?: unknown) => ReadableStreamDefaultReader) | undefined
+  if (getReader) Object.defineProperty(body, 'getReader', { configurable: true, value: (o?: unknown) => {
+    const reader = getReader(o), release = reader.releaseLock?.bind(reader)
+    reading()
+    // released, the body can be read on by another reader: that is not the end of it
+    let released = false
+    if (release) Object.defineProperty(reader, 'releaseLock', { configurable: true, value: () => { released = true; release() } })
+    reader.closed.then(done, () => { if (!released) done() })
+    return reader
+  } })
+  if (typeof body.cancel === 'function') {
+    const cancel = body.cancel.bind(body)
+    Object.defineProperty(body, 'cancel', { configurable: true, value: (why?: unknown) => { reading(); return cancel(why).finally(done) } })
+  }
+  return res
 }
 
 /** new WebSocket(), refused when offline and closed the moment the switch flips.
  *  `how.relay` asks for the host-frame relay exception (the relay socket only). */
 export function netWebSocket(url: string, how: NetHow = {}): WebSocket {
+  startNetGuard()
   if (sandboxed() && !hostRelayPermits(url, 'ws', how)) throw new SandboxedError(url)
   if (offlineEnabled()) throw new OfflineError(url)
   const ws = new WebSocket(url)

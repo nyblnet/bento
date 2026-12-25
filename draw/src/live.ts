@@ -19,7 +19,7 @@
 // are kept in step over BroadcastChannel, which never leaves the browser.
 
 import { joinFromDoc, onlineTransport, sharingOn, startSharing, stopSharing } from '../../kernel/src/sync/online.ts'
-import { offlineEnabled } from '../../kernel/src/update.ts'
+import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
 import { SyncSession } from './sync/session.ts'
 import { copyCanWrite } from './share.ts'
 import type { Store } from './store.ts'
@@ -126,6 +126,8 @@ export function wireLive(store: Store): Live {
   }
   // another tab shared it: the kernel switched it on here and says 'doc'
   store.on('doc', () => { if (sharingOn(store) && !onlineTransport()) live.tryJoin() })
+  // offline mode turned here or in another tab: join if shared, and say what holds now
+  onOfflineSwitch((offline) => { if (offline) changed(); else live.tryJoin() })
   live.tryJoin()
   return live
 }
