@@ -38,11 +38,14 @@ const neverShared = (online as any).neverShared ?? (() => null)
 let failures = 0, checks = 0
 const ok = (cond: unknown, msg: string) => { checks++; if (!cond) failures++; console.log(`  ${cond ? 'ok  ' : 'FAIL'}  ${msg}`) }
 const copy = <T>(x: T): T => JSON.parse(JSON.stringify(x))
+/** a sync state as text, letters joined */
+const spelled = (s: any) => JSON.stringify(s) + Object.values(s.txt ?? {}).map((t: any) => t.toks.map((x: any) => x.t).join('')).join('|')
 let requests = 0
 g.fetch = async () => { requests++; throw new Error('no network in this rig') }
 const settle = (ms = 40) => new Promise((r) => setTimeout(r, ms))
 
 interface App { name: string; fresh: () => any; open: (doc: any) => { store: any; host: any; s: any }; text: (doc: any, t?: string) => string; edit: (o: any, f: (doc: any) => void) => void; keeps: boolean }
+const { setEncryptionPassword, encodeDocBody, decryptEnvelope } = await import('../kernel/src/save.ts') as any
 const slides = { S: await import('../slides/src/store.ts'), Y: await import('../slides/src/sync/session.ts'), M: await import('../slides/src/model.ts'), C: await import('../slides/src/share.ts') }
 const spaces = { S: await import('../spaces/src/store.ts'), Y: await import('../spaces/src/sync/session.ts'), T: await import('../spaces/src/starter.ts'), C: await import('../spaces/src/share.ts') } as any
 const type = { S: await import('../type/src/store.ts'), Y: await import('../type/src/sync/session.ts'), M: await import('../type/src/model.ts'), C: await import('../type/src/share.ts') } as any
@@ -89,12 +92,28 @@ for (const app of APPS) {
     const room = p.store.doc.collab.room
     await rotateKeys(p.s, p.host)
     ok(p.store.doc.collab.on === true && !('shared' in p.store.doc.collab) && p.store.doc.collab.room !== room, 'Reset access on a live one: a new room, still on')
+    app.edit(p, (d) => app.text(d, 'typed while it was shared'))
+    const mailed = app.open(saved(p)) // a copy, edited apart before sharing is stopped
+    app.edit(mailed, (d) => app.text(d, 'NEW typed while it was shared')); const apart = saved(mailed)
     stopSharing(p.s, p.host)
-    const state = JSON.stringify(p.store.doc.collab.sync)
-    app.edit(p, (d) => app.text(d, 'typed after stopping'))
-    const off = saved(p)
+    app.edit(p, (d) => app.text(d, ''))
+    const off = saved(p), none = copy(p.store.doc)
+    delete none.collab.sync
+    const bare = saved(app.open(none))
     ok(await dialled(() => tryJoin(app.open(off))) === 0 && off.collab.on === false && neverShared(p.host) === false, 'stopped, saved, opened again: no socket')
-    ok(JSON.stringify(off.collab.sync) === state, 'and no state is added to a file whose sharing was stopped')
+    ok(!!off.collab.sync && !/typed while/.test(spelled(off.collab.sync)) && !bare.collab.sync, 'its state is brought up to date, without what was deleted since; one that has none gets none')
+    {
+      const again = app.open(off), was = apart.collab.sync
+      again.s.enableSharing(); again.store.doc.collab.on = true // started again
+      again.s.applySnapshot(copy(apart), copy(was)); const other = app.open(apart); other.s.applySnapshot(copy(again.store.doc), copy(saved(again).collab.sync))
+      ok(app.text(again.store.doc) === 'NEW ' && app.text(other.store.doc) === 'NEW ' && !/typed while/.test(spelled(saved(other).collab.sync)), `started again: a copy edited apart before the stop is merged, and what was deleted stays so (“${app.text(again.store.doc)}”)`)
+    }
+    {
+      setEncryptionPassword('open sesame')
+      const body = await encodeDocBody(off); setEncryptionPassword(null)
+      const inside = JSON.parse(await decryptEnvelope(JSON.parse(body), 'open sesame') ?? '{}')
+      ok(!body.includes('typed') && !!inside.collab?.sync && !/typed while/.test(spelled(inside.collab.sync)), 'a file with a password, unpacked: nothing of it either')
+    }
     await rotateKeys(p.s, p.host)
     ok(p.store.doc.collab.on === false && p.store.doc.collab.shared === false, 'Reset access on a stopped one: still off, and nobody has a copy for the new room')
     // an older version switches `on` and does not know `shared`
