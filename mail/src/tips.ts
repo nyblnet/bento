@@ -168,6 +168,8 @@ export function wireTips(commands: Commands): void {
 
   document.addEventListener('click', (e) => {
     // detail 0 is a click made by Enter or Space: that person has the keys
+    // and a touch screen teaches no keys, whatever was plugged into it
+    if (matchMedia('(hover: none)').matches) return;
     if (e.detail === 0 || lastPointer === 'touch' || lastPointer === 'pen') return;
     const b = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-cmd], button, [role="button"]');
     if (!b || b.closest('.m-ctx')) return; // a menu row already shows its key
