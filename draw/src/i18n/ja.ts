@@ -11,6 +11,11 @@
 import type { Catalog } from '../i18n'
 
 export const ja: Catalog = {
+  "Someone else has changed this since, so it stays.": "その後ほかの人が変更したため、そのまま残しました。",
+  "The shape you were typing in was deleted.": "入力していた図形は削除されました。",
+  "The shape you were typing in was deleted. Your words go on here as text.": "入力していた図形は削除されました。入力した文字はテキストとしてここに残っています。",
+  "The page you were on was deleted. What you were writing goes on here.": "開いていたページは削除されました。書きかけの内容はここに残っています。",
+  "The page you were on was deleted.": "開いていたページは削除されました。",
   "File type": "ファイル形式",
   "Export picture": "画像を書き出す",
   "Include the editable drawing": "編集できる図を含める",

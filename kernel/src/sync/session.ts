@@ -1994,14 +1994,15 @@ export class SyncSession {
   /**
    * Stamp the CRDT state into doc.collab.sync so the SAVED file can rejoin
    * as a true fork later. Called by the save/serialize paths. A file whose
-   * sharing was stopped is not stamped; one that was never shared is, where the
-   * app says so (SyncHost.stateBeforeSharing).
+   * sharing was stopped gets no state, but one it has is brought up to date: left as
+   * it was, it goes on holding what was deleted since. One that was never shared
+   * is stamped where the app says so (SyncHost.stateBeforeSharing).
    */
   stampInto(doc: SyncDoc) {
     if (!doc.collab) return
     // an audience copy has no edits to bring back, and what it was sent is for no room
     if (doc.collab.role === 'audience') { delete doc.collab.sync; return }
-    if (doc.collab.on === false && !(doc.collab.shared === false && this.host.stateBeforeSharing)) return
+    if (doc.collab.on === false && !doc.collab.sync && !(doc.collab.shared === false && this.host.stateBeforeSharing)) return
     this.flush()
     doc.collab.sync = copy(this.state.toJSON())
   }
