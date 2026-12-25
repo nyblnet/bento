@@ -8,6 +8,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "Move between messages": "Zwischen Nachrichten wechseln",
   "Mark everything as read": "Alles als gelesen markieren",
   "Nothing was attached: the conversation it was for is not open any more.": "Es wurde nichts angehängt: Die Unterhaltung, für die es bestimmt war, ist nicht mehr geöffnet.",
   "This channel was deleted.": "Dieser Kanal wurde gelöscht.",

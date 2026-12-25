@@ -8,6 +8,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Move between messages": "メッセージ間を移動",
   "Mark everything as read": "すべて既読にする",
   "Nothing was attached: the conversation it was for is not open any more.": "何も添付されませんでした。添付先の会話はもう開かれていません。",
   "This channel was deleted.": "このチャンネルは削除されました。",

@@ -146,7 +146,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
   text-transform: uppercase; color: var(--muted);
 }
 .tk-root .bkm-item.tk-danger { color: var(--bad); }
-.tk-share-pop { width: 300px; }
+.tk-root .tk-share-pop { width: 300px; }
 .tk-share-note { margin: 4px 9px 6px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
 .tk-share-note.tk-dim { color: var(--muted); font-size: 12px; }
 
@@ -162,7 +162,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .tk-seg-opt:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 
 /* the shortcut sheet */
-.tk-keylist { margin: 0; display: grid; gap: 2px; min-width: min(380px, 80vw); }
+.tk-keys { max-height: 65vh; overflow-y: auto; }
+.tk-keylist { margin: 0; display: grid; gap: 2px 32px; min-width: min(380px, 80vw); }
+@media (min-width: 760px) { .tk-keylist { grid-template-columns: 1fr 1fr; width: min(720px, 90vw); } .bkd-card:has(.tk-keylist) { max-width: none; } }
 .tk-keyrow { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .tk-keyrow:last-child { border-bottom: 0; }
 .tk-keyrow dt { color: var(--ink-2); }
@@ -290,6 +292,9 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .tk-msg { position: relative; display: flex; gap: 10px; padding: 6px 20px 2px; }
 .tk-msg.cont { padding-top: 1px; }
 .tk-msg:hover, .tk-msg:focus-within { background: var(--hover); }
+.tk-msg:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+/* said to a screen reader, never drawn */
+.tk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .tk-msg.flash { animation: tk-flash 1.4s ease-out; }
 .tk-msg.pinned { background: var(--own); }
 .tk-pinned { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 11px; font-weight: 600; }

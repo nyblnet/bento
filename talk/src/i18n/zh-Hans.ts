@@ -8,6 +8,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Move between messages": "在消息之间移动",
   "Mark everything as read": "全部标记为已读",
   "Nothing was attached: the conversation it was for is not open any more.": "未附加任何内容：目标对话已不再打开。",
   "This channel was deleted.": "此频道已被删除。",

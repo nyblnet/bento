@@ -8,6 +8,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Move between messages": "在訊息之間移動",
   "Mark everything as read": "全部標示為已讀",
   "Nothing was attached: the conversation it was for is not open any more.": "未附加任何內容：目標對話已不再開啟。",
   "This channel was deleted.": "此頻道已被刪除。",

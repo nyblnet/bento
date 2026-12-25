@@ -28,7 +28,7 @@ import {
   isArchived, unarchiveChannel, togglePin, isPinned, pinsOf, MAX_PINS, MAX_REACTIONS, timeOf, assetBytes, type TalkDoc, type Channel, type Message, type Author, type NewFile,
 } from './model.ts'
 import { download, fileList, fileStamp, readFile, sizeText, sweepFiles } from './files.ts'
-import { holdFocus, keepDrawn, restoreFocus } from './focuskeep.ts'
+import { holdFocus, keepDrawn, keepStop, restoreFocus, rove } from './focuskeep.ts'
 import { paintSearchResults, wireSearchBox } from './searchview.ts'
 import { followImages, noteEnd } from './atend.ts'
 import { EmojiUi } from './emoji.ts'
@@ -523,6 +523,7 @@ export class View {
 
     const scroll = this.$('tkScroll')
     followImages(scroll)
+    this.wireRove(this.$('tkList'))
     scroll.addEventListener('scroll', () => { if (this.atEnd()) { this.clearNewPill(); this.maybeRead() } }, { passive: true })
     this.$('tkNew').onclick = () => { this.scrollToEnd(); this.clearNewPill(); this.maybeRead() }
 
@@ -598,6 +599,30 @@ export class View {
   /** Open or shut the phone's channel drawer. */
   private setDrawer(open: boolean): void {
     this.root.classList.toggle('tk-side-open', open)
+  }
+
+  /** The arrows walk a list's messages; Esc goes back to the composer. */
+  private wireRove(list: HTMLElement): void {
+    list.addEventListener('keydown', (e) => {
+      const on = e.target as HTMLElement
+      if (!on.classList?.contains('tk-msg') || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        if (list.id === 'tkThreadList') this.$<HTMLTextAreaElement>('tkThreadInput').focus()
+        else this.focusInput()
+        return
+      }
+      if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return
+      e.preventDefault()
+      const msgs = [...list.querySelectorAll<HTMLElement>(':scope > .tk-msg')]
+      const i = msgs.indexOf(on)
+      const to = e.key === 'ArrowUp' ? msgs[i - 1] : e.key === 'ArrowDown' ? msgs[i + 1]
+        : e.key === 'Home' ? msgs[0] : msgs.at(-1)
+      if (!to) return
+      to.focus() // the tab stop goes with the focus (focuskeep.ts)
+      noteEnd(list.parentElement!)
+    })
+    keepStop(list)
   }
 
   private grow(input: HTMLTextAreaElement): void {
@@ -724,6 +749,7 @@ export class View {
       [t('Edit your last message'), '↑'],
       [t('Mention someone'), '@'],
       [t('Cancel the reply, or close the thread'), 'Esc'],
+      [t('Move between messages'), '↑ ↓'],
       ...this.commands.filter((c) => c.keys?.length).map((c): [string, string] => [c.label(), c.keys!.map((k) => keyLabel(k)).join(', ')]),
       ...formatKeys(),
       [t('Mark everything as read'), keyLabel('Shift+Esc')],
@@ -1473,6 +1499,7 @@ export class View {
     placeTtlLine(want, ch, doc) // who turned disappearing messages on or off
 
     place(list, want)
+    rove(list)
     restoreFocus(list, held, () => this.focusInput())
     if (mine || wasAtEnd) this.scrollToEnd()
     else if (before > Number(list.dataset.count ?? before)) {
@@ -1616,10 +1643,16 @@ export class View {
     const own = m.by === self
     const art = el('article', 'tk-msg' + (cont ? ' cont' : '') + (own ? ' own' : '') + (mentionsOf(m).includes(self) ? ' mention-me' : ''))
     art.dataset.id = m.id
+    // reachable from the keyboard: one message in a list takes Tab, the
+    // arrows move between them (rove), and a focused message shows its
+    // controls, as a hovered one does
+    art.tabIndex = -1
     const gutter = el('div', 'tk-gutter')
     if (cont) {
       const tm = el('time', 'tk-time-mini', clock(m.at))
       gutter.appendChild(tm)
+      // a follow-on message draws no name; a screen reader still says whose it is
+      gutter.appendChild(el('span', 'tk-sr', claimedName(m.name) || t('Someone')))
     } else gutter.appendChild(this.avatar(m.by, m.name))
     art.appendChild(gutter)
 
@@ -1993,6 +2026,7 @@ export class View {
     scroll.id = 'tkThreadScroll'
     const list = el('div', 'tk-list')
     list.id = 'tkThreadList'
+    this.wireRove(list)
     scroll.appendChild(list)
     const form = el('form', 'tk-composer')
     form.id = 'tkThreadComposer'
@@ -2161,6 +2195,7 @@ export class View {
     for (const id of [...this.paneRows.keys()]) if (!live.has(id)) this.paneRows.delete(id)
     const held = holdFocus(this.$('tkThreadList'))
     place(this.$('tkThreadList'), want)
+    rove(this.$('tkThreadList'))
     if (mine || wasAtEnd) { scroll.scrollTop = scroll.scrollHeight; noteEnd(scroll) }
     restoreFocus(this.$('tkThreadList'), held, () => this.focusThreadInput())
   }
