@@ -23780,3 +23780,14 @@ history salt and comments. The copy table works on top-level fields, so a docume
 - **Known limit:** a document embedded before this keeps them in the file, and a live session still sends them.
 
 Guarded by `scripts/test-type-share.ts` and `scripts/test-type-embed-copy-browser.mjs`.
+
+## 2026-12-25 — bento/type: undo puts a comment back on its words
+
+A step that holds one paragraph held only that: ⌘Z brought back deleted words and left the comment on them detached, or on
+fewer words, or, after typing in front of it, on others.
+
+- **A paragraph's step also holds where its comments stood** (`store.ts` anchors), and only that. What was said or resolved
+  since stays; a comment somebody deleted stays deleted; one made since moves along with its words.
+- **It follows other people's typing** as the paragraph itself does. Redo is the same.
+
+Guarded by `scripts/test-type-follow.ts` and `scripts/test-type-remote-edit-more-browser.mjs`.
