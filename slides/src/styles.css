@@ -1399,6 +1399,13 @@ body.ed-row-resizing, body.ed-row-resizing * { cursor: ns-resize; user-select: n
   max-width: min(92vw, 560px);
 }
 .ed-recover .ed-btn { padding: 5px 12px; }
+/* The notice is dark in both themes, so its buttons have colours of their own and not the
+   chrome's: --ink-2 on it was 1.5:1 in light. At rest, hovered, pressed: over 6:1. */
+.ed-recover .ed-btn:not(.ed-btn-primary) { color: #f2f0ea; }
+.ed-recover .ed-btn:not(.ed-btn-primary):hover { background: rgb(242 240 234 / 0.14); }
+.ed-recover .ed-btn:not(.ed-btn-primary):active { background: rgb(242 240 234 / 0.24); }
+.ed-recover .ed-btn-primary { border-color: rgb(242 240 234 / 0.6); }
+.ed-recover .ed-btn:focus-visible { outline-color: #f7a600; }
 /* "Saved" / "Backed up in this browser" OVERLAYS the end of the deck title
    (editor.ts flashSaved places it) instead of taking a slot in the bar. As a
    flex item it pushed everything after it sideways on every auto-save, so the

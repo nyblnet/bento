@@ -20,7 +20,13 @@
 //      section; Accent 2–6 can be added and removed; every colour picker
 //      offers every palette colour; picking Accent 3 and then editing
 //      Accent 3 re-colours the shape, one undo step each.
-import { fileURLToPath } from 'node:url'
+//   5. Every button in the dark notices (restore, updated, cannot save in place,
+//      changed on disk) has at least 4.5:1 text at rest, hovered, focused and
+//      pressed, in both themes; a filled one's edge and the focus ring 3:1.
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const { cases } = await import('./lib/rig-parallel.mjs')
 const SHELL = process.env.SHELL_HTML || fileURLToPath(new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url))
@@ -462,6 +468,63 @@ await run(async () => {
   ok(!!sec && sec.closed && sec.rows > 0, `a deck with code has its own Code colors section, folded (${JSON.stringify(sec)})`)
   await ctx.close()
 })
+
+// ---------------------------------------------------------------- 5
+console.log('\n5. the buttons in the notices can be read\n')
+const dir = mkdtempSync(join(tmpdir(), 'bento-notices-'))
+if (process.env.SHOT_DIR) mkdirSync(process.env.SHOT_DIR, { recursive: true })
+for (const theme of ['light', 'dark']) await run(async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true })
+  await ctx.route(/^https?:/, (r) => r.abort())
+  await ctx.addInitScript((theme) => { delete window.showSaveFilePicker; localStorage.setItem('bento-slideshow-started', '1'); localStorage.setItem('bento-theme', theme) }, theme)
+  const p = await ctx.newPage(); p.on('dialog', (d) => d.accept())
+  const boot = async (go) => { await go(); await p.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-props .ed-tabs')); await p.waitForTimeout(500) }
+  /** text and edge contrast of a button as it is painted now, over the notice and any see-through layer */
+  const look = (b) => b.evaluate((b) => {
+    const rgba = (c) => { const m = c.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m[3] ?? 1] }
+    const over = (a, b) => [0, 1, 2].map((i) => a[i] * a[3] + b[i] * (1 - a[3]))
+    const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05) }
+    const cs = getComputedStyle(b), bar = rgba(getComputedStyle(b.closest('.ed-recover')).backgroundColor).slice(0, 3)
+    const back = over(rgba(cs.backgroundColor), bar)
+    return { text: ratio(over(rgba(cs.color), back), back), edge: Math.max(ratio(over(rgba(cs.borderTopColor), back), bar), ratio(back, bar)), ring: cs.outlineStyle === 'none' ? 0 : ratio(over(rgba(cs.outlineColor), bar), bar), hovered: b.matches(':hover'), pressed: b.matches(':active') }
+  })
+  const measure = async (name, sel = '.ed-recover') => {
+    await p.waitForSelector(sel, { timeout: 8000 })
+    if (process.env.SHOT_DIR) { const r = await p.locator(sel).boundingBox(); await p.screenshot({ path: join(process.env.SHOT_DIR, `${name.replace(/\W+/g, '-')}-${theme}.png`), clip: { x: r.x - 30, y: r.y - 20, width: r.width + 60, height: r.height + 40 } }) }
+    const buttons = await p.locator(`${sel} .ed-btn`).all(), got = []
+    for (const b of buttons) {
+      const label = (await b.textContent()).trim(), filled = await b.evaluate((b) => b.classList.contains('ed-btn-primary')), at = {}
+      await p.mouse.move(5, 895); await p.waitForTimeout(60); at.rest = await look(b)
+      await p.keyboard.press('Shift'); await b.focus(); at.focus = await look(b)
+      const r = await b.boundingBox(); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await p.waitForTimeout(60); at.hover = await look(b)
+      await p.mouse.down(); at.press = await look(b); await p.mouse.move(5, 895); await p.mouse.up() // let go elsewhere: nothing is pressed
+      const fine = Object.values(at).every((x) => x.text >= 4.5 && (!filled || x.edge >= 3)) && at.focus.ring >= 3 && at.hover.hovered && at.press.pressed
+      got.push({ fine, said: `${label}: ${Object.entries(at).map(([k, x]) => `${k} ${x.text.toFixed(1)}`).join(', ')}${filled ? `, edge ${at.rest.edge.toFixed(1)}` : ''}, ring ${at.focus.ring.toFixed(1)}` })
+    }
+    ok(got.length > 0 && got.every((g) => g.fine), `${theme}, ${name}: ${got.map((g) => g.said).join(' | ')}`)
+  }
+  await boot(() => p.goto(pathToFileURL(SHELL).href))
+  await measure('cannot save in place')
+  await p.locator('.ed-recover .ed-btn').click()
+  await ctx.addInitScript((key) => localStorage.setItem(key, 'seen'), 'bento-save-notice') // one notice at a time from here on
+  await p.evaluate(() => sessionStorage.setItem('bento-just-updated', window.bento.updates.version))
+  await boot(() => p.reload())
+  await measure('updated')
+  await p.locator('.ed-recover button').click()
+  // a file with unsaved changes, opened again
+  const [down] = await Promise.all([p.waitForEvent('download'), p.keyboard.press(process.platform === 'darwin' ? 'Meta+s' : 'Control+s')])
+  const file = join(dir, `${theme}.bento.html`); writeFileSync(file, readFileSync(await down.path()))
+  await boot(() => p.goto(pathToFileURL(file).href))
+  await p.evaluate(() => { const d = structuredClone(window.bento.doc); d.slides[0].notes = 'not saved'; window.bento.loadDoc(JSON.stringify(d)) }); await p.waitForTimeout(4000) // past the auto-save
+  await boot(() => p.reload())
+  await measure('restore')
+  // changed on disk needs a file handle; the same notice, built as editor.ts showDiskChangedBanner does
+  await p.evaluate(() => { document.querySelector('.ed-recover')?.remove(); const d = document.createElement('div'); d.className = 'ed-recover ed-disk-changed'; d.innerHTML = '<span>x.bento.html was changed by another program.</span><button class="ed-btn ed-btn-primary ed-disk-load">Load the version on disk</button><button class="ed-btn ed-disk-keep">Keep mine</button>'; document.body.appendChild(d) })
+  await measure('changed on disk', '.ed-disk-changed')
+  await ctx.close()
+})
+rmSync(dir, { recursive: true, force: true })
 
 await browser.close()
 console.log(`\n${checks - failures}/${checks} checks passed`)
