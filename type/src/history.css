@@ -51,9 +51,13 @@
   margin: 0; padding: 10px 18px 14px; border-top: 1px solid var(--line);
   font-size: 12px; line-height: 1.45; color: var(--muted);
 }
+.t-hist-foot p { margin: 0 0 8px; }
+.t-hist-foot p:last-child { margin-bottom: 0; }
+.t-hist-clear { margin-bottom: 10px; }
+.t-hist-clear-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 700px) {
   .t-hist { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 70vh; }
-  .t-hist-row, .t-hist-acts .t-btn, .t-hist-close { min-height: 44px; }
+  .t-hist-row, .t-hist-acts .t-btn, .t-hist-clear .t-btn, .t-hist-close { min-height: 44px; }
 }
 @media (forced-colors: active) {
   .t-hist, .t-hist-where { border-color: CanvasText; }

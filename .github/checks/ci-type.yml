@@ -466,6 +466,8 @@ jobs:
         # suggesting, find, a paragraph deleted under the cursor, the place on the
         # screen, and the cost of a letter in 100 pages.
         run: node scripts/test-type-remote-edit-more-browser.mjs
+      - name: Paste, cut, autoformat and style keys while somebody else types; what a copy out of a table is
+        run: node scripts/test-type-paste-remote-browser.mjs
   type-never-shared-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -749,6 +751,12 @@ jobs:
         # in-file revisions; a named version is a revision IN THE FILE, off the
         # undo stack; a view-only copy is offered no Restore and no naming.
         run: node scripts/test-type-versions-browser.mjs
+      - name: An embedded document's drafts and comments stay out of the file, a view-only copy and the live session
+        run: node scripts/test-type-embed-copy-browser.mjs
+      - name: Clear history takes the versions, and the deleted words in them, out of the saved file
+        # The words are searched for in the bytes of the saved file, before and
+        # after, with a second person typing meanwhile; then a crash before the save.
+        run: node scripts/test-type-clear-history-browser.mjs
   type-smartype-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
