@@ -12,6 +12,7 @@ export const zhHans: Catalog = {
   "Clear history": "清除历史",
   "The past text goes with them, including anything you deleted. Save the file for it to take effect.": "过去的文字也会随之消失，包括你删掉的内容。需要保存文件才会生效。",
   "History removed. Save to write the file without it.": "历史已清除。保存后，文件将不再包含它。",
+  "The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.": "图片未粘贴。图片不能放入表格单元格、题注或正在跟踪修订的文档。",
   "Someone deleted the paragraph this note was for.": "有人删除了此脚注所在的段落。",
   "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "未做任何更改：之后有人修改过同一段文字，执行此操作会删掉对方的内容。再按一次可处理更早的一步。",
   "Someone deleted this paragraph. What you typed is kept.": "有人删除了此段落。你输入的内容已保留。",
