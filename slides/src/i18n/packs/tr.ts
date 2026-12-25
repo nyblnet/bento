@@ -409,7 +409,7 @@ export const strings: Catalog = {
   "Your name": "Adınız",
   "Guest": "Konuk",
   "Offline mode is on — nothing leaves this computer.": "Çevrimdışı mod açık — bu bilgisayardan hiçbir şey çıkmaz.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Bu bilgisayardaki sekmeler yine de eşitlenir; çevrimiçi birlikte çalışmak için Hakkında penceresinden çevrimdışı modu kapatın.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Bu bilgisayardaki sekmeler yine de eşitlenir; çevrimiçi birlikte çalışmak için Tercihler penceresinden çevrimdışı modu kapatın.",
   "Offline mode — block all network features (updates, online collaboration)": "Çevrimdışı mod — tüm ağ özelliklerini engeller (güncellemeler, çevrimiçi ortak çalışma)",
   "Offline mode on — nothing leaves this computer": "Çevrimdışı mod açık — bu bilgisayardan hiçbir şey çıkmaz",
   "Offline mode off — online features re-enabled": "Çevrimdışı mod kapalı — çevrimiçi özellikler yeniden etkin",

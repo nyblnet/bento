@@ -397,7 +397,7 @@ export const ja: Catalog = {
   "Your name": "あなたの名前",
   "Guest": "ゲスト",
   "Offline mode is on — nothing leaves this computer.": "オフラインモードがオンです — このコンピュータから何も送信されません。",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "同じマシンのタブ同士は引き続き同期します。オンラインで共同編集するには「About」でオフラインモードを解除してください。",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "同じマシンのタブ同士は引き続き同期します。オンラインで共同編集するには「環境設定」でオフラインモードを解除してください。",
   "Offline mode — block all network features (updates, online collaboration)": "オフラインモード — すべてのネットワーク機能を遮断（更新確認・オンライン共同編集）",
   "Offline mode on — nothing leaves this computer": "オフラインモード オン — このコンピュータから何も送信されません",
   "Offline mode off — online features re-enabled": "オフラインモード オフ — オンライン機能を再有効化しました",

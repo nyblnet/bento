@@ -418,7 +418,7 @@ export const strings: Catalog = {
   "Your name": "आपका नाम",
   "Guest": "मेहमान",
   "Offline mode is on — nothing leaves this computer.": "ऑफ़लाइन मोड चालू है — इस कंप्यूटर से कुछ भी बाहर नहीं जाता।",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "इस कंप्यूटर के टैब फिर भी सिंक होते हैं; ऑनलाइन साथ काम करने के लिए 'इसके बारे में' डायलॉग में ऑफ़लाइन मोड बंद करें।",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "इस कंप्यूटर के टैब फिर भी सिंक होते हैं; ऑनलाइन साथ काम करने के लिए 'प्राथमिकताएँ' में ऑफ़लाइन मोड बंद करें।",
   "Offline mode — block all network features (updates, online collaboration)": "ऑफ़लाइन मोड — नेटवर्क की सभी सुविधाएं रोकें (अपडेट, ऑनलाइन सहयोग)",
   "Offline mode on — nothing leaves this computer": "ऑफ़लाइन मोड चालू — इस कंप्यूटर से कुछ भी बाहर नहीं जाता",
   "Offline mode off — online features re-enabled": "ऑफ़लाइन मोड बंद — ऑनलाइन सुविधाएं दोबारा चालू",

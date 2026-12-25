@@ -219,6 +219,26 @@ pre-1.0.
   embedded in a slide is treated like the deck around it: before, its notes
   and comments stayed in the file, also in an audience copy. Copies saved
   before still hold them.
+- **A slideshow can run by itself.** In the slide panel, set Auto-advance (s)
+  for the deck or Advance after (s) for one slide, and turn on Loop slideshow
+  to start again after the last one. Press A during the show to pause and go
+  on. It waits while the show's window is covered or minimised. 1.3.2 and
+  earlier wait for a click.
+- **Text boxes can have a background, a border, round corners and padding.**
+  Open Box in the Format tab. The PowerPoint export keeps them; older versions
+  of Bento show the plain text and keep the settings.
+- **Text can type itself out.** Turn on Typewriter in the Animate tab. On a
+  Morph slide the words that stay the same stand still and only the new ones
+  are typed. Typewriter (s) sets the pace, now down to 0.01 seconds per
+  character (it stopped at 0.08). Older versions of Bento type code blocks
+  only, and no faster than 0.08. Thanks to tikurahul for the faster pace.
+- **Drawn shapes morph point by point.** On a Morph slide, a pen shape, a path
+  or an icon now changes its outline smoothly into the next one.
+- **Shadow, blur and animation can be set on several elements at once.**
+  Select them, set it once, and one undo takes it back.
+- **More decks export to PowerPoint.** A deck written by hand or by an AI
+  agent that leaves out optional settings no longer stops the export. A shape
+  in such a deck without a line width, which was not drawn at all, now shows.
 - **A live show survives a lost connection.** When the connection drops, the
   presenter is told that the audience is not receiving, and the show goes live
   again by itself on the same slide; after ten minutes away it stays ended, and
@@ -254,10 +274,6 @@ pre-1.0.
   behind it, ⌘V no longer pastes onto that slide, and Space presses the
   dialog's button instead of grabbing the canvas. Esc now closes an open menu
   in the top bar.
-- **The typewriter effect can run faster,** down to 0.01 seconds per character
-  (it stopped at 0.08). It is a setting of the deck, `typeWriterSeconds` under
-  `present` in the document JSON; the usual speed is unchanged, and 1.3.2 and
-  earlier play a faster setting at 0.08. Thanks to tikurahul.
 - **Formulas with a macro inside brackets draw again,** such as (\dd x),
   (\grad f) or a macro of your own in ( ) or [ ]; before, the whole formula
   failed. Thanks to lvhaojie456.

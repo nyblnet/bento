@@ -1962,7 +1962,7 @@ export class Editor {
 
     if (offlineEnabled()) {
       note(t('Offline mode is on — nothing leaves this computer.'))
-      note(t('Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.'))
+      note(t('Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.'))
       return
     }
 

@@ -397,7 +397,7 @@ export const zhHant: Catalog = {
   "Your name": "你的名字",
   "Guest": "訪客",
   "Offline mode is on — nothing leaves this computer.": "離線模式已開啟 — 任何資料都不會離開這台電腦。",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "本機的分頁仍會同步；要線上協作，請在「關於」對話方塊中關閉離線模式。",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "本機的分頁仍會同步；要線上協作，請在「偏好設定」中關閉離線模式。",
   "Offline mode — block all network features (updates, online collaboration)": "離線模式 — 封鎖所有網路功能（更新檢查、線上協作）",
   "Offline mode on — nothing leaves this computer": "離線模式已開啟 — 任何資料都不會離開這台電腦",
   "Offline mode off — online features re-enabled": "離線模式已關閉 — 線上功能已恢復",

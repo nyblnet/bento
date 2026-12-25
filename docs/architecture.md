@@ -96,7 +96,7 @@ runtime (the shipped shell is DEFLATE-compressed, see the v0.7.0 note above; the
 | 5 | Runtime CSS | 153 KB | editor + present + print styles |
 | 6 | Splash CSS + body mounts | 2 KB | splash `<style>`/`<div>`, `#app` mount |
 
-Once compressed for shipping, the whole shell is about 810 KB on disk before any
+Once compressed for shipping, the whole shell is about 830 KB on disk before any
 document content (1.4.0; it grows slowly as features land — the v0.7.0 note records the compression milestone).
 
 Two hard rules keep the file well-formed:

@@ -418,7 +418,7 @@ export const strings: Catalog = {
   "Your name": "Ваше ім’я",
   "Guest": "Гість",
   "Offline mode is on — nothing leaves this computer.": "Автономний режим увімкнено — нічого не залишає цей комп’ютер.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Вкладки на цьому комп’ютері й далі синхронізуються; вимкніть автономний режим у вікні «Про програму», щоб працювати разом онлайн.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Вкладки на цьому комп’ютері й далі синхронізуються; вимкніть автономний режим у вікні «Налаштування», щоб працювати разом онлайн.",
   "Offline mode — block all network features (updates, online collaboration)": "Автономний режим — блокувати всі мережеві функції (оновлення, спільна робота онлайн)",
   "Offline mode on — nothing leaves this computer": "Автономний режим увімкнено — нічого не залишає цей комп’ютер",
   "Offline mode off — online features re-enabled": "Автономний режим вимкнено — мережеві функції знову доступні",

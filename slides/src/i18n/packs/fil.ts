@@ -427,7 +427,7 @@ export const strings: Catalog = {
   "Your name": "Pangalan mo",
   "Guest": "Bisita",
   "Offline mode is on — nothing leaves this computer.": "Naka-on ang offline mode — walang lumalabas sa computer na ito.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Nagsi-sync pa rin ang mga tab sa makinang ito; i-off ang offline mode sa About dialog para makipagtulungan online.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Nagsi-sync pa rin ang mga tab sa makinang ito; i-off ang offline mode sa Mga kagustuhan para makipagtulungan online.",
   "Offline mode — block all network features (updates, online collaboration)": "Offline mode — harangin ang lahat ng network feature (mga update, online na pagtutulungan)",
   "Offline mode on — nothing leaves this computer": "Naka-on ang offline mode — walang lumalabas sa computer na ito",
   "Offline mode off — online features re-enabled": "Naka-off ang offline mode — bumalik ang mga online na feature",
