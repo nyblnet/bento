@@ -158,6 +158,14 @@ predates a tag unwraps it and keeps the words),
 `placeholder` (a dimmed prompt shown while `html` is empty; hidden in
 present/print).
 
+A text element may draw its own box: `boxFill?` and `boxStroke?` (CSS colours),
+`boxStrokeWidth?` (px, 0 to 1000), `boxRadius?` (px) and `boxPadding?` (px, 0 to
+1000). Each is absent by default, and an absent one draws nothing. The border
+needs both `boxStroke` and a width above 0. Border and padding lie inside
+`w` × `h`, so the text wraps in what is left and the element's frame does not
+move. All five take a `themeRefs` entry. A shell that predates them draws the
+plain text at the edge of its frame and keeps the fields when it saves.
+
 `morph?` (text holding a formula, and `code`): `{ duration?, animatePath?,
 infinite? }`, how this element's symbols morph when the slide's transition is
 `morph`. `duration` is seconds, 0.1 to 30 (absent = the deck's

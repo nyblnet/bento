@@ -218,5 +218,26 @@ console.log('\nWCAG contrast\n')
   ok(!!semi && semi.ratio > 3 && semi.ratio < 7, `translucent boxFill composites over slide background (${semi?.ratio.toFixed(2)})`)
 }
 
+console.log('\nwith themes, shrink-to-fit and Suggest layouts\n')
+{
+  const { applyTheme, BUILTIN_THEMES } = await import('../slides/src/themes.ts')
+  const { fitSignature } = await import('../slides/src/autofit.ts')
+  const midnight = BUILTIN_THEMES.find((t) => t.id === 'midnight')!
+  const slot = makeDoc([baseText({ boxFill: '#f7a600', boxStroke: '#111111', boxStrokeWidth: 2 })])
+  applyTheme(slot, midnight)
+  const refs = slot.slides[0].elements[0].themeRefs ?? {}
+  ok(!!refs.boxFill && !!refs.boxStroke, 'a box in the deck\'s own colours follows a new theme')
+  const own = makeDoc([baseText({ boxFill: '#fdfbf0' })])
+  applyTheme(own, midnight)
+  const r = measureContrast(own.slides[0].elements[0], own.slides[0])
+  ok((own.slides[0].elements[0] as TextElement).boxFill === '#fdfbf0', 'a box colour the author picked stays')
+  ok(!!r && r.ratio >= 4.5, `text on it stays readable under a dark theme (${r?.ratio.toFixed(2)})`)
+
+  const doc = makeDoc([])
+  const sig = (x: Record<string, unknown>) => fitSignature(baseText(x) as unknown as TextElement, doc)
+  ok(sig({ boxPadding: 4 }) !== sig({ boxPadding: 40 }) && sig({ boxStrokeWidth: 1, boxStroke: '#000' }) !== sig({ boxStrokeWidth: 9, boxStroke: '#000' }), 'shrink-to-fit refits when padding or border changes')
+  ok(sig({ boxFill: '#fff' }) === sig({ boxFill: '#000' }) && sig({ boxRadius: 1 }) === sig({ boxRadius: 9 }), 'and not when only the paint does')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)
