@@ -204,6 +204,11 @@ export class SyncEngine {
     this.#backend = o.backend ?? chooseBackend();
     let docId = store.doc.docId;
     this.#recent = Math.max(1, Math.min(RECENT, o.recent ?? RECENT));
+    // only accounts the restored document has: the others are for #reconcile, below
+    store.onRestore = (doc) => {
+      const has = new Set(doc.accounts.map((a) => a.id));
+      project(doc, this.#states().filter((s) => has.has(s.accountId)));
+    };
     store.on((_doc, why: StoreEvent) => {
       if (why === 'remote' || why === 'saved') return;
       // after the event: a store listener must not change the store mid-emit
