@@ -12,6 +12,22 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **Flash Fill (⌘E / ctrl+E, and Data ▸ Flash Fill).** Type "John" beside
+  "John Smith" and press the key: the rest of the column fills with first
+  names. One or two examples are enough for last names, initials (J.S.), the
+  user part of an email, "Smith, John", first + last from two columns, the
+  digits of "Order #12345", an area code, or capitalising. It works on a
+  spreadsheet (the block around the active cell, columns on either side as
+  sources) and on a dataset (the whole column, from the other columns). It is
+  one undo, never writes over a cell that already holds something, says how
+  many cells it changed, and when no pattern explains every example it says
+  "Flash Fill didn’t find a pattern" instead of guessing.
+  A constant word keeps its letters even when one of them begins a source
+  word: "Smith (Sales)" fills "Jones (Sales)", and "Mr. Smith" beside
+  "Mark Smith" fills "Mr. Lovelace", not "Jones (Jalej)" or "Ar. Lovelace".
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.

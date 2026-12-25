@@ -1862,6 +1862,9 @@ export class Grid {
     return this.valueAt(this.sel.cursor.row, this.sel.cursor.col)
   }
 
+  /** What a SPREADSHEET cell shows (a formula's result) — Flash Fill's sources. */
+  shownValue(row: number, col: number): unknown { return this.cvValueAt(row, col) }
+
   /** Value at a VISIBLE position — what the clipboard and the status bar read. */
   private valueAt(row: number, ci: number): unknown {
     if (this.canvas) return this.cvValueAt(row, ci)
