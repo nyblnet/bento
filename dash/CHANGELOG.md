@@ -35,6 +35,8 @@ The version that came out of watching somebody use 0.2.0.
   columns and cells, because it lets copies combine. A view-only or reading copy never has
   it, and "Save as new workbook…" starts without it. When you delete a sheet of a
   shared workbook, dash says that people who already have it may still have it.
+- **Offline mode ends a live session in every open window at once,** and each comes back live by itself
+  when you switch it off, with what you typed meanwhile.
 - **An Excel workbook goes on calculating.** Formulas that read other sheets,
   defined names, Excel tables and array formulas arrived as fixed numbers. They
   are live now: change an input on one sheet and the summary on another follows.

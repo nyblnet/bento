@@ -205,6 +205,19 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   A.close(); G.close()
 }
 {
+  // the offline switch, turned here or in another tab: hangs up at once, stays away, and comes back by itself
+  const { setOffline } = await import('../kernel/src/net.ts'), F: any = await sharedBook(), A: any = new Win(F).join(), B: any = new Win(F).join(), C: any = new Win(F).join()
+  await until(() => [A, B, C].every((w) => w.tr.status === 'open'), 4000)
+  const said: string[] = [], was = A.tr.onStatus; A.tr.onStatus = (s: string) => { was?.(s); said.push(s) }
+  setOffline(true); const at = A.tr.status, gone = C.tr; C.close()
+  A.set('B1', 'typed offline'); await settle(2500); const n = relayOf(F).frames.length; await settle(300)
+  ok(at === 'closed' && !A.tr.ws && !said.includes('connecting') && relayOf(F).frames.length === n && B.cell('B1') === undefined, `offline mode hangs up at once and nothing tries again (${said.join(', ')})`)
+  setOffline(false)
+  ok(await until(() => A.tr.status === 'open' && B.tr.status === 'open' && B.cell('B1') === 'typed offline', 5000), 'and when it is off again the window is live, and what was typed meanwhile is sent')
+  ok(!gone.ws && gone.status === 'closed', 'a window that was closed stays closed')
+  A.close(); B.close()
+}
+{
   // one op at the end of the clock, from somebody who may write
   const F = await sharedBook(); const A: any = new Win(F).join(), B: any = new Win(F).join(); await settle(300)
   for (const l of [Number.MAX_SAFE_INTEGER, 2 ** 50, 'x', null]) A.session.send({ t: 'ops', a: A.session.actor, ops: [{ a: `bad${typeof l}${String(l).length}`, s: 1, l, op: 'set', k: 'title', v: 'mine now' }] })

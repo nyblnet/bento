@@ -29,7 +29,7 @@ import type { Op, SyncStateJSON } from './crdt.ts'
 import type { Frame, RefusalCode, SyncSession, Transport } from './session.ts'
 import { isActor } from './presence.ts'
 import { offlineEnabled } from '../../../kernel/src/update.ts'
-import { netWebSocket } from '../../../kernel/src/net.ts'
+import { netWebSocket, onOfflineSwitch } from '../../../kernel/src/net.ts'
 import { lsGet, lsSet } from '../../../kernel/src/storage.ts'
 import { carryThroughRotation, collabForReader, collabForInvite } from '../../../kernel/src/docfields.ts'
 
@@ -434,16 +434,28 @@ export class OnlineTransport implements Transport {
     this.onStatus?.(s)
   }
 
-  private connect() {
+  private retryTimer: ReturnType<typeof setTimeout> | null = null
+  /** ends this connection now, as a lost one; null while there is none */
+  private hangUp: (() => void) | null = null
+  /** Offline mode was switched, here or in another tab. On: hang up at once, so that nobody is told they
+   *  are live meanwhile. Off: connect again. */
+  private readonly unSwitch = onOfflineSwitch((offline) => {
     if (this.closed) return
+    if (offline) { this.hangUp?.(); this.setStatus('closed') }
+    else if (!this.ws && this.url) { this.backoff = 800; this.connect() }
+  })
+
+  private connect() {
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
+    if (this.closed) return
+    // (nothing is connecting, and nothing tries, until the switch is off again)
+    if (offlineEnabled()) { this.setStatus('closed'); return }
     this.setStatus('connecting')
     let ws: WebSocket
     try {
       ws = netWebSocket(`${this.url}&since=${this.seq}`)
     } catch {
-      // Offline is a decision, not an outage: retrying would spin until the
-      // switch flips, and net.ts has closed anything already open anyway.
-      if (!offlineEnabled()) this.retry()
+      this.retry()
       return
     }
     this.ws = ws
@@ -475,9 +487,11 @@ export class OnlineTransport implements Transport {
       if (this.ws !== ws) return
       this.stopHeartbeat()
       this.ws = null
+      this.hangUp = null
       this.setStatus('closed')
       this.retry()
     }
+    this.hangUp = () => { try { ws.close() } catch { /* already gone */ } drop() }
     ws.onclose = drop
     ws.onerror = drop
   }
@@ -504,8 +518,9 @@ export class OnlineTransport implements Transport {
   }
 
   private retry() {
-    if (this.closed) return
-    setTimeout(() => this.connect(), this.backoff)
+    if (this.closed || offlineEnabled()) return
+    if (this.retryTimer) clearTimeout(this.retryTimer)
+    this.retryTimer = setTimeout(() => this.connect(), this.backoff)
     this.backoff = Math.min(this.backoff * 1.8, 30000)
   }
 
@@ -915,6 +930,9 @@ export class OnlineTransport implements Transport {
 
   close() {
     this.closed = true
+    this.unSwitch()
+    this.hangUp = null
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
     if (this.pauseTimer) { clearTimeout(this.pauseTimer); this.pauseTimer = null }
     if (this.pumpTimer) { clearTimeout(this.pumpTimer); this.pumpTimer = null }
     this.stopAckWait()

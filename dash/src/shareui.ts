@@ -30,7 +30,7 @@ import { ICONS, menuLabel } from './icons.ts'
 import type { Store } from './store.ts'
 import type { SyncSession, Peer } from './sync/session.ts'
 import { sharingOn, onlineTransport, joinFromDoc, startSharing, stopSharing, rotateKeys, collabOf } from './sync/online.ts'
-import { offlineEnabled } from '../../kernel/src/net.ts'
+import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
 import { canWrite, fingerprint, isOwner, isReaderCopy, type ShareKind } from './share.ts'
 import { lsGet, lsSet } from '../../kernel/src/storage.ts'
 import { safeColor } from './color.ts'
@@ -83,6 +83,8 @@ export class ShareUi {
     this.btn.innerHTML = `${ICONS.share}<span class="dx-share-lab"></span><span class="dx-share-n"></span>`
     this.pop = el('div', 'dx-menu dx-share-pop')
     this.wrap.append(this.btn, this.pop)
+    // (switched here or in another tab; one that was opened under it joins when it is off)
+    onOfflineSwitch((offline) => { if (offline) this.sync(); else this.tryJoin() })
     this.btn.addEventListener('click', (e) => {
       e.stopPropagation()
       const opening = !this.wrap.classList.contains('open')
