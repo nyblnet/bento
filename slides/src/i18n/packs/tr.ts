@@ -601,6 +601,7 @@ export const strings: Catalog = {
   "A rectangle — rounded corners, fills, gradients and shadows in the panel": "Bir dikdörtgen — yuvarlatılmış köşeler, dolgular, gradyanlar ve gölgeler panelde",
   "A reusable starter: everyone who opens it gets their own fresh, independent deck.": "Yeniden kullanılabilir bir başlangıç noktası: onu açan herkes kendi yeni, bağımsız sunusunu alır.",
   "A sealed hand-out that opens straight into the show — no editor, no live connection.": "Doğrudan gösterimle açılan mühürlü bir dağıtım kopyası — düzenleyici yok, canlı bağlantı yok.",
+  "The file holds your speaker notes and hidden slides, but no comments.": "Dosyada konuşmacı notlarınız ve gizli slaytlar bulunur, ancak yorumlar bulunmaz.",
   "A separate deck for you — same content, new identity; it never syncs with this one.": "Size ait ayrı bir sunu — aynı içerik, yeni kimlik; bu sunuyla asla eşitlenmez.",
   "A solid arrow shape": "Dolu bir ok şekli",
   "A triangle": "Bir üçgen",
