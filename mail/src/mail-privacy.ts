@@ -27,6 +27,7 @@ import './privacy.css';
 import { el } from './chrome.ts';
 import { t } from './i18n.ts';
 import type { AppContext } from './ctx.ts';
+import { netFetch } from '../../kernel/src/net.ts';
 import { uid } from './model.ts';
 import { buildMessage, summarize } from './mime.ts';
 import { openDialog, icon, count } from './mail-ui.ts';
@@ -103,7 +104,7 @@ async function postOneClick(ctx: AppContext, web: UnsubWeb): Promise<void> {
     return;
   }
   try {
-    await fetch(web.url, {
+    await netFetch(web.url, {
       method: 'POST',
       body: new URLSearchParams([ONE_CLICK_BODY.split('=') as [string, string]]),
       credentials: 'omit',
