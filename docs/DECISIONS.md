@@ -23613,3 +23613,15 @@ typing run is sent when it pauses, and that undo refuses a whole step over one v
   a mix. Footnotes are taken note by note, so a reference that comes back has its note.
 
 Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-edit-browser.mjs`.
+
+## 2026-12-25 — bento/spaces: what the first release says about itself
+
+- **`spaces/CHANGELOG.md` holds what a reader gets, one section per release.** The notes of the time before the first release
+  moved whole to `spaces/HISTORY.md`. The first six lead-ins of a section are signed into the manifest and are all the
+  update dialog shows, so the log of a cycle is rewritten for readers before a release.
+- **"What's new" opens `spaces-vX.Y.Z`**, the tag a spaces release gets. It pointed at `vX.Y.Z`, a release of slides.
+  `scripts/test-spaces-release.ts` holds the address to `scripts/apps.mjs`.
+- **Offline mode has its switch in About**, the kernel's, as in slides: the Share panel and `docs/security.md` send people there.
+- **The shell carries its notices**: MIT, and ISC for the interface icons that are Lucide's.
+- **A first release has no tag to be compared with**, so its release check takes the commit before the app existed:
+  `node scripts/sweep.mjs --release spaces <commit> --since e0a495b24`.

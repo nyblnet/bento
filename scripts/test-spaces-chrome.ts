@@ -395,6 +395,9 @@ async function browser(chrome: string, html: string): Promise<void> {
       (await js<boolean>(`navigator.platform.toLowerCase().includes('mac')`)) ? 4 : 2
     await send('Page.enable')
     await send('Runtime.enable')
+    // the shell's own launch check would ask bento.page for a manifest
+    await send('Network.enable')
+    await send('Network.setBlockedURLs', { urls: ['*bento.page*'] })
     await send('Emulation.setFocusEmulationEnabled', { enabled: true })
 
     const TRIG = (label: string) => `[...document.querySelectorAll('.sp-bar button')].find(b => b.getAttribute('aria-label') === ${JSON.stringify(label)})`
@@ -718,6 +721,18 @@ async function browser(chrome: string, html: string): Promise<void> {
     const about = await js<any>(`(() => { const d = [...document.querySelectorAll('[aria-modal="true"]')].pop(); const a = d.querySelector('.sp-ab-promo a'); const b = [...d.querySelectorAll('.sp-btn:not(.sp-primary)')][0]; return { link: ${CONTRAST}(a), frame: getComputedStyle(b).borderTopColor } })()`)
     ok(about.link >= 4.5, `About's links clear 4.5:1 (${about.link}; 3.23 before)`)
     ok(!/rgba\(0, 0, 0, 0\)/.test(about.frame), `a dialog's secondary button has a visible frame (${about.frame})`)
+    // Offline mode: the Share panel and the security page send people to About for it
+    const OFF = `document.querySelector('[aria-modal="true"] [data-offline] input')`
+    const offline = async () => js<any>(`({ box: ${OFF}?.checked ?? null, kept: localStorage.getItem('bento-offline'), says: document.querySelector('.sp-ab-status')?.textContent ?? '', notice: document.querySelector('.sp-notice.sp-on')?.textContent ?? '' })`)
+    const o0 = await offline()
+    await js(`${OFF}?.click(); 1`)
+    const o1 = await offline()
+    ok(o0.box === false && o1.box === true && o1.kept === 'on' && /nothing leaves this computer/.test(o1.says) && /nothing leaves/.test(o1.notice), `About has the Offline mode switch, and says what it does (${JSON.stringify([o0, o1])})`)
+    await tap(`[...document.querySelectorAll('[aria-modal="true"] .sp-btn')].find(b => b.textContent === 'Check for updates')`)
+    ok(/nothing leaves this computer/.test((await offline()).says), 'a check asked for while it is on says why there is none')
+    await js(`${OFF}?.click(); 1`)
+    const o2 = await offline()
+    ok(o2.box === false && o2.kept === 'off' && !/Offline mode is on/.test(o2.says), `and off again (${JSON.stringify(o2)})`)
     await key('Escape', 0, 'Escape')
 
     // D3: an outcome is a notice the reader sees, not a whisper in the bar —

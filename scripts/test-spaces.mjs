@@ -221,6 +221,8 @@ const RIGS = [
   // for everything they can be in the middle of, `--fuzz`, `--long`)
   { name: 'remote-text', file: 'scripts/test-spaces-remote-text.ts', bundle: true },
   { name: 'remote-edit-browser', file: 'scripts/test-spaces-remote-edit-browser.mjs' },
+  // the release link, the licence notices and the changelog's lead-ins
+  { name: 'release', file: 'scripts/test-spaces-release.ts' },
   // a 5,000-page space in the built shell, against time budgets
   { name: 'perf-browser', file: 'scripts/test-spaces-perf-browser.mjs' },
 ]

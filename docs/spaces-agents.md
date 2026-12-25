@@ -15,7 +15,10 @@ Two ways to work with it:
 
 1. **File harness** — edit the JSON inside `#bento-doc` in place. Escape every
    `<` as `<` so the block can never contain a literal `</script>`. Leave
-   the rest of the file alone.
+   the rest of the file alone. **If the JSON holds `collab.sync`, the space has
+   been shared live: use the browser calls instead.** That state remembers the
+   text letter by letter, and an edit made beside it can be put back when the
+   space is next opened with others.
 2. **In the browser** — `window.bento` (below). Prefer the patch calls over
    `loadDoc`: rewriting the whole document to append a paragraph clobbers
    concurrent edits and flattens undo to one entry.
@@ -110,7 +113,7 @@ always follows its parent, which is what lets one forward pass rebuild the
 tree. Do not nest arrays inside arrays.
 
 **Every id is unique across the WHOLE document and is never reused.** Links,
-backlinks and (later) collaboration key on them. A duplicate is repaired
+backlinks and collaboration key on them. A duplicate is repaired
 deterministically at load and reported — but a repaired id is a *new* id, so
 anything pointing at the old one is now pointing at the wrong node. Emit
 unique ids the first time.
@@ -135,10 +138,11 @@ unique ids the first time.
 | `embed` | `page`, `anchor`, `html` | a live view of another page, or one section of it — see **Embeds** |
 | `link` | `url`, `title`, `desc`, `site`, `icon`, `image`, `html` | a card linking OUT of the space — see **Link cards** |
 | `prop` | `key`, `value`, `html` | one field value — see **The issue tracker** |
-| `view` | `layout`, `groupBy`, `source`, `filter`, `sort`, `html` | a board, list, table, gallery, timeline or workload chart of this space's pages |
-| `view` | `layout`, `span`, `groupBy`, `html` | a board, list, table, gallery or calendar of this space's pages |
-| `view` | `layout`, `groupBy`, `sort`, `source`, `filter`, `html` | a board or list of this space's issues |
+| `view` | `layout`, `span`, `groupBy`, `source`, `filter`, `sort`, `html` | a board, list, table, gallery, calendar, timeline or workload chart of this space's pages — see **The issue tracker** |
 | `chart` | `kind` (`burndown`/`burnup`/`cfd`), `period`, `html` | a progress chart over `doc.trail` — see **Progress charts** |
+| `columns` | — | a layout of blocks side by side; it holds `column` blocks and nothing else, up to five |
+| `column` | `parent` (its `columns` block), `weight` | one column; blocks whose `parent` is its id are inside it. `weight` is relative (2 beside 1 is two thirds); leave it out for equal widths |
+| `toc` | `html` | a list of the page's headings, worked out when it is drawn |
 
 `type` is a **string**, not a closed set: an unknown type survives a round trip
 and renders its `html` as a fallback. Properties are **flat on the block** —
@@ -333,7 +337,7 @@ Obsidian or Pandoc vault keeps its footnotes in both directions.
 
 "Download as Markdown" writes every page as one `.md` file, and "Import
 Markdown" reads `.md` files, a folder of them or an Obsidian vault. For every
-block type except `prop`, a block that goes out comes back as the same block,
+block type except `prop` and `chart`, a block that goes out comes back as the same block,
 with the same JSON apart from its id and the same text on the next export
 (`scripts/test-spaces-md-strict.ts` holds that bar type by type). You can
 write these forms by hand or generate them, and they are what this app reads.
@@ -357,6 +361,10 @@ which everything else shows as code.
 | `pagelink` | `[[Page title]]` alone on its line |
 | `view` | a fence `` ```bento-view `` holding ONE JSON line, `{"name":"Issues","layout":"board","groupBy":"status"}`, which may be followed by `//` lines (ignored) |
 | `canvas` | a fence `` ```bento-canvas `` holding `{"name":"Map","ratio":1.6,"cards":[[40,60],null]}`, then the cards as the next blocks at the same level, one per `cards` entry |
+| `columns`, `column` | Pandoc fenced divs: `::: columns`, then `::: column` (or `::: {.column width="40%"}`), each closed by `:::` |
+| `embed` | `![[Page]]`, or `![[Page#Section]]`, alone on its line. `![[picture.png]]` stays an image |
+| footnotes | `[^1]` in the text and `[^1]: the note.` below |
+| `chart` | `**Its caption**`: Markdown has no chart, so it comes back as a paragraph |
 | `prop` | `**Status:** In progress`, which comes back as a paragraph. Fields will move to front matter |
 
 Inline marks: `**bold**`, `*italic*`, `***both***`, `~~strike~~`,
@@ -380,18 +388,6 @@ thumbnails go through the same allowlists as the editor: `https:`, `http:` and
 for media; and never `javascript:`, svg data or a relative path for a player.
 No attribute is copied from html by name. Fences are read with `JSON.parse`,
 and a fence cannot set `id`, `type`, `parent`, `html` or `comments`.
-
-### Reserved syntax, for features not yet on main
-
-These features exist only on unmerged branches. When they land, their
-Markdown form is this one, so every branch reads the same file the same way:
-
-| feature | Markdown | why |
-|---|---|---|
-| chart | `` ```chart bar `` (or `line`, `pie` …), holding a GFM table or CSV of the data | everything else shows the data as a readable table. The chart type is the word after `chart` |
-| transclusion | `![[Page]]`, or `![[Page#Section]]` for part of a page, alone on its line | Obsidian's embed. `![[picture.png]]` stays an image |
-| footnotes | `[^1]` in the text and `[^1]: the note.` below | GFM footnotes, which GitHub renders |
-| layout | `:::columns`, `:::hero` and `:::card` fenced divs, closed by `:::` | Pandoc and markdown-it-container read them, and anything else shows the markers as text around readable content |
 
 ## The issue tracker
 
@@ -860,8 +856,8 @@ empty step for someone to undo.
 
 ### Results are tagged
 
-The verbs added after 0.1.0 return `{ok: true, …}` or `{ok: false, err, detail}`
-rather than `null`. `err` is one of `readonly`, `no-such-block`, `no-such-page`,
+Most verbs return `{ok: true, …}` or `{ok: false, err, detail}` rather than
+`null`. `err` is one of `readonly`, `no-such-block`, `no-such-page`,
 `no-such-field`, `bad-patch`, `immutable`, `not-serializable`, `cycle`,
 `last-page`, `in-trash`, `not-in-trash`, `bad-value`, `computed`.
 `insertBlocks` and `newPage` keep their original shapes (ids, or `null`),
