@@ -615,8 +615,15 @@ export class Editor {
   // ─────────────────────────────────────────────────────────── input
 
   #runId: string | null = null;
+  /**
+   * Where the caret goes when the NEXT ⌘Z undoes an autoformat: after the
+   * marker it put back, where the person's hands were. Valid only while the
+   * undo stack is as deep as the autoformat left it and the block is as the
+   * autoformat left it.
+   */
+  #undoCaret: { depth: number; caret: Caret; block: string } | null = null;
 
-  #input = (): void => {
+  #input = (e: Event): void => {
     this.#typed.push({ t: Date.now(), clock: this.clock() });
     if (this.#typed.length > 500) this.#justNow();
     const c = this.#shownCaret();
@@ -677,6 +684,9 @@ export class Editor {
       fillFields(fresh, this.store.doc);
       if (caretAt !== undefined) this.setCaret({ id: c.id, at: caretAt });
     }
+    const ie = e as InputEvent;
+    if (!rerender && ie.inputType === 'insertText' && !ie.isComposing
+        && (ie.data === ' ' || ie.data === '\u00a0') && this.#autoformat(c)) return;
     this.onChange?.();
   };
 
@@ -718,6 +728,52 @@ export class Editor {
     // It shows the letters typed now; that it differs from the document is what gets it redrawn.
     b.shown.set(c.id, JSON.stringify(next));
     this.onChange?.();
+  }
+
+  /**
+   * Markdown-style autoformat: `# ` at the start of a paragraph makes it a
+   * heading, `- ` or `* ` a bulleted list, `1. ` or `1) ` a numbered one, `> `
+   * a quote. Fired by the space that completes the marker, and only when the
+   * marker is everything before the caret.
+   *
+   * Its own undo step, AFTER the typing run that wrote the marker: one ⌘Z
+   * gives back the paragraph with the marker as typed (so `# ` can be written
+   * literally), a second takes the typing back.
+   *
+   * Only from a plain paragraph: a heading, list item or quote already has a
+   * kind, and a table cell or caption must keep its own. Not in a tracked
+   * document: the restyle is not a change the track can record, and the typed
+   * marker is already there as a tracked insertion, so removing it would leave
+   * an insertion nobody can see.
+   */
+  #autoformat(c: Caret): boolean {
+    const doc = this.store.doc;
+    const blk = this.store.block(c.id);
+    if (!blk || blk.kind !== 'para' || tracking(doc)) return false;
+    const kind = autoformatKind(blk.text.slice(0, c.at));
+    if (!kind) return false;
+    // a footnote, reference or field INSIDE the marker would be deleted with it
+    if (ATOM_KEYS.some(key => (blk[key] ?? []).some(x => x.at > 0 && x.at < c.at))) return false;
+    this.store.breakRun();
+    this.#runId = null;
+    this.store.commit(d => {
+      const i = d.body.findIndex(b => b.id === c.id);
+      if (i < 0) return;
+      const prev = d.body[i];
+      const next = spliceText(prev, 0, c.at, '');
+      next.kind = kind;
+      delete next.level;
+      d.body[i] = next;
+      commentsOnEdit(d, c.id, prev.text, next.text);
+    }, { scope: { block: c.id } });
+    // valid while the undo stack is as deep as this left it AND the block is as
+    // this left it (a full stack keeps its depth while it takes new steps)
+    const after = this.store.block(c.id);
+    this.#undoCaret = { depth: this.store.undoDepth, caret: { id: c.id, at: c.at }, block: JSON.stringify(after) };
+    this.render();
+    this.setCaret({ id: c.id, at: 0 });
+    this.onChange?.();
+    return true;
   }
 
   /**
@@ -782,6 +838,11 @@ export class Editor {
         return;
       }
       this.#splitBlock(c);
+      return;
+    }
+    if (e.inputType === 'insertLineBreak') {
+      e.preventDefault();
+      this.#lineBreak(c);
       return;
     }
     if (c.to !== undefined && c.to !== c.at) return;          // a range inside one block: the browser's
@@ -1036,6 +1097,32 @@ export class Editor {
     this.onChange?.();
   }
 
+  /**
+   * ⇧Enter: a break on the screen that the document does not have, gone at the next
+   * redraw. That is what the browser did here while spaces collapsed. Now that they are
+   * kept (styles.css) it would write a line feed into the text instead, which the
+   * format does not define. Whether it should is open (docs/DECISIONS.md, 2026-12-25).
+   */
+  #lineBreak(c: Caret): void {
+    if (c.to !== undefined && c.to !== c.at) {
+      this.#replaceSpan({ id: c.id, at: Math.min(c.at, c.to) }, { id: c.id, at: Math.max(c.at, c.to) }, '', false);
+    }
+    const sel = getSelection();
+    if (!sel?.rangeCount) return;
+    const r = sel.getRangeAt(0), br = document.createElement('br');
+    r.insertNode(br);
+    // a break that ends the block shows no line of its own without a second one
+    const after = document.createRange();
+    after.setStartAfter(br);
+    const el = this.#el(c.id);
+    if (el) after.setEnd(el, el.childNodes.length);
+    if (!after.toString()) br.after(document.createElement('br'));
+    r.setStartAfter(br);
+    r.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+
   #splitBlock(c: Caret): void {
     const i = this.store.doc.body.findIndex(b => b.id === c.id);
     if (i < 0) return;
@@ -1266,19 +1353,24 @@ export class Editor {
     return true;
   }
 
-  setKind(kind: Block['kind']): void {
+  /**
+   * Give every paragraph the selection reaches a style. With `toggle` (the list
+   * shortcuts), one that is all `kind` already goes back to body text. A table cell,
+   * a caption, a picture or a contents block keeps what it is.
+   */
+  setKind(kind: Block['kind'], toggle = false): void {
     const c = this.caret();
     if (!c) return;
-    // every paragraph the selection reaches, not only its first. A table cell,
-    // a picture or a contents block in between keeps what it is.
     const span = this.#span();
     const body = this.store.doc.body;
     const at = (id: string) => body.findIndex(b => b.id === id);
-    const ids = new Set(span
-      ? body.slice(at(span.a.id), at(span.b.id) + 1).filter(b => RESTYLED.has(b.kind)).map(b => b.id)
-      : [c.id]);
+    const ids = new Set((span
+      ? body.slice(at(span.a.id), at(span.b.id) + 1)
+      : body.filter(b => b.id === c.id)).filter(b => RESTYLED.has(b.kind)).map(b => b.id));
     if (!ids.size) return;
+    if (toggle && body.every(b => !ids.has(b.id) || b.kind === kind)) kind = 'para';
     this.store.breakRun();
+    this.#runId = null;
     this.store.commit(d => {
       for (const b of d.body) {
         if (!ids.has(b.id)) continue;
@@ -1310,8 +1402,15 @@ export class Editor {
     const k = e.key.toLowerCase();
     if (k === 'z') {
       e.preventDefault();
-      const c = this.caret();
+      let c = this.caret();
+      const hint = this.#undoCaret;
+      if (!e.shiftKey && hint && hint.depth === this.store.undoDepth
+          && JSON.stringify(this.store.block(hint.caret.id)) === hint.block) {
+        c = hint.caret;
+        this.#undoCaret = null;
+      }
       if (e.shiftKey) this.store.redo(); else this.store.undo();
+      this.#runId = null;
       this.render();
       if (c && this.#el(c.id)) this.setCaret(c);
       this.onChange?.();
@@ -1369,6 +1468,19 @@ export class Editor {
 /** How many of the letters in `runs` come before `at`. */
 const before = (runs: readonly (readonly [number, number])[], at: number): number =>
   runs.reduce((n, [a, b]) => n + Math.max(0, Math.min(b, at) - a), 0);
+
+/**
+ * The kind a typed marker asks for: the text before the caret, which ends in
+ * the space that completed it (a non-breaking one too: a browser types one at
+ * the end of a line where a plain space would collapse).
+ */
+export function autoformatKind(before: string): Block['kind'] | null {
+  const m = /^(#{1,3}|[-*]|1[.)]|>)[ \u00a0]$/.exec(before);
+  if (!m) return null;
+  const k = m[1];
+  return k === '#' ? 'h1' : k === '##' ? 'h2' : k === '###' ? 'h3'
+    : k === '-' || k === '*' ? 'ul' : k === '>' ? 'quote' : 'ol';
+}
 
 /** Blocks whose text the caret edits; the rest (picture, formula, contents) are atoms. */
 const TEXT_KINDS: ReadonlySet<Block['kind']> = new Set<Block['kind']>(['para', 'h1', 'h2', 'h3', 'quote', 'ul', 'ol', 'cell', 'caption']);
