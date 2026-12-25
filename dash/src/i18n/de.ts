@@ -1454,6 +1454,8 @@ export const de: Catalog = {
   "Shown next to your cursor and in the People list — stored only in this browser.": "Erscheint neben deinem Cursor und in der Personenliste — nur in diesem Browser gespeichert.",
   "Start from scratch…": "Von vorne beginnen…",
   "Stopped sharing": "Teilen beendet",
+  "Access was reset in another window. This one is no longer live: close it, or open the file again.": "Der Zugriff wurde in einem anderen Fenster zurückgesetzt. Dieses ist nicht mehr live: Schließ es oder öffne die Datei noch einmal.",
+  "Access to this workbook was reset, and this copy still has the old keys. Open the file saved after that, or use “Reset access…” here to give this one new keys.": "Der Zugriff auf diese Arbeitsmappe wurde zurückgesetzt, und diese Kopie hat noch die alten Schlüssel. Öffne die danach gespeicherte Datei oder gib dieser hier mit „Zugriff zurücksetzen…“ neue Schlüssel.",
   "These windows are on this computer. Start a session to work with someone elsewhere.": "Diese Fenster sind auf diesem Computer. Starte eine Sitzung, um mit jemand anderem zu arbeiten.",
   "This copy goes offline; the others carry on": "Diese Kopie geht offline; die anderen machen weiter",
   "This is a view-only copy — it follows the live session but can’t change this workbook.": "Dies ist eine Nur-Lese-Kopie – sie folgt der Live-Sitzung, kann diese Arbeitsmappe aber nicht ändern.",

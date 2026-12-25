@@ -31,13 +31,14 @@ import { isActor } from './presence.ts'
 import { offlineEnabled } from '../../../kernel/src/update.ts'
 import { netWebSocket, onOfflineSwitch } from '../../../kernel/src/net.ts'
 import { lsGet, lsSet } from '../../../kernel/src/storage.ts'
+import { keptKeys, neverSharedYet, nextKeys, noteReset, seal, wasReset, type NextKeys } from './keys.ts'
 import { carryThroughRotation, collabForReader, collabForInvite } from '../../../kernel/src/docfields.ts'
 
 export const DEFAULT_SYNC_HOST = 'wss://sync.bento.page'
 const SNAP_EVERY = 200 // ops between encrypted snapshot uploads
 const SNAP_GATHER_MS = 5000 // …and between those for deleted sheets
 
-const b64u = {
+export const b64u = {
   enc(bytes: Uint8Array): string {
     let s = ''
     for (const b of bytes) s += String.fromCharCode(b)
@@ -101,6 +102,8 @@ export interface CollabBlock {
   room: string
   key: string
   on?: boolean
+  /** `false`: nobody has shared this workbook yet, and no copy of it has these keys. Gone from the first share on. */
+  shared?: false
   v?: number
   owner?: string
   ownerPriv?: string
@@ -173,6 +176,7 @@ export type CollabCreds = {
   room: string
   key: string
   on: boolean
+  shared?: false
   v: number
   owner: string
   ownerPriv: string
@@ -186,7 +190,7 @@ export type CollabCreds = {
  * merely saving a workbook made every later open of it join a room on the relay.
  * A file that says `on: true`, or is older than the field, joins as it always did.
  *
- * dash's own copy of this function: the kernel's default does not decide it.
+ * `shared: false`: nobody has shared it. The first share gives it other keys, for good (keys.ts).
  *
  * The room id COMMITS to the owner's public key — `w` + b64url(SHA-256(pub)) —
  * so the relay pins the writer key trustlessly: a viewer holds the room id but
@@ -200,6 +204,7 @@ export async function mintCollab(): Promise<CollabCreds> {
     room: `${syncHost()}/d/w${b64u.enc(commit)}`,
     key: mintRoomKey(),
     on: false,
+    shared: false,
     v: 2,
     owner: kp.pub,
     ownerPriv: kp.priv,
@@ -1031,12 +1036,12 @@ export function connect(session: SyncSession, store: Store): OnlineTransport {
 export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport | null {
   if (offlineEnabled()) return null // the hard no-network switch wins over everything
   if (active) return active
-  if (!sharingOn(store)) return null
+  if (!sharingOn(store) || resetHere(store)) return null
   session.addTransport((docId, onFrame) => {
     // re-invoked whenever the session re-keys (doc replaced): consult the
     // CURRENT document — its collab config may differ or be off
     const collab = collabOf(store.doc)
-    if (!collab?.room || !collab.key || collab.on === false || store.doc.docId !== docId) {
+    if (!collab?.room || !collab.key || collab.on === false || store.doc.docId !== docId || wasReset(collab.room)) {
       active = null
       return new NullTransport()
     }
@@ -1047,20 +1052,42 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
   return active
 }
 
-/** flip sharing on and connect — the "Start live session" action. Credentials
- *  already exist (minted at creation, off); this is what turns them on, and
- *  every share route comes through here BEFORE it writes a copy. */
+/** Was access to this copy's room reset from this browser? Then it stays off. Reset access gives this copy keys of its own. */
+export const resetHere = (store: Store): boolean => { const c = collabOf(store.doc); return !!c?.room && !neverSharedYet(c) && wasReset(c.room) }
+
+/** Has nobody shared this workbook yet? (One that is off for another reason was, and copies may be out there.) */
+export const neverShared = (store: Store): boolean => neverSharedYet(collabOf(store.doc))
+
+/** flip sharing on and connect — the "Start live session" action. The one place where a workbook is shared for the
+ *  first time, and gets its keys then (the kernel's `nextKeys`). Every share route comes through here BEFORE it
+ *  writes a copy, and reads `doc.collab` again afterwards. */
 export async function startSharing(session: SyncSession, store: Store): Promise<OnlineTransport | null> {
   if (offlineEnabled()) return null
   if (!store.doc.collab) {
     const creds = await mintCollab()
     store.doc.collab ??= creds // the session may have minted while we did
   }
-  const collab = store.doc.collab as CollabBlock
+  const { docId } = store.doc
+  let next: NextKeys | null = null, first = false
+  for (;;) {
+    const old = collabOf(store.doc)
+    next = await nextKeys(old)
+    // another workbook was opened, or offline mode switched on: nobody shared that
+    if (store.doc.docId !== docId || offlineEnabled()) return null
+    const c = collabOf(store.doc)
+    if (!c) return null
+    first = !!next && neverShared(store) && c.room === next.sealed.room
+    // (loaded again meanwhile, never shared and with other keys: those are not its keys either)
+    if (first || c === old || !neverShared(store) || !c.ownerPriv) break
+  }
+  if (resetHere(store)) return null
+  if (first) session.takeKeys(next!)
+  const collab = collabOf(store.doc)!
   const was = collab.on
   collab.on = true
+  delete collab.shared
   if (was !== true) session.keepBack()
-  // the file has to learn it is shared, or a copy saved from it never joins
+  // the file has to learn it is shared, or a copy saved from it never joins. Until it is written, closing asks.
   if (was !== true) store.markUnsaved()
   session.enableSharing()
   if (was !== true) session.announceSharing(collab.room)
@@ -1081,13 +1108,18 @@ export function disconnectOnline(session: SyncSession) {
 /** flip sharing off and disconnect. Credentials stay — copies saved during the
  *  session can rejoin if sharing is turned back on. */
 export function stopSharing(session: SyncSession, store: Store) {
+  session.declineSharing()
+  switchOff(session, store)
+}
+
+/** Off and disconnected, without a person having said so here. */
+export function switchOff(session: SyncSession, store: Store) {
   if (active) {
     session.removeTransport(active)
     active = null
   }
-  session.declineSharing()
   const c = collabOf(store.doc)
-  if (c && c.on !== false) { c.on = false; store.markUnsaved() }
+  if (c && c.on !== false) { c.on = false; delete c.shared; store.markUnsaved() }
 }
 
 /** revocation: mint a fresh room + key. Every previously sent copy loses
@@ -1095,9 +1127,23 @@ export function stopSharing(session: SyncSession, store: Store) {
 export async function rotateKeys(session: SyncSession, store: Store) {
   // New keys are not a decision to share, or to stop: a workbook that was
   // shared stays so under its new room, and one that was not stays off.
-  const shared = sharingOn(store)
+  const shared = sharingOn(store), old = collabOf(store.doc)
+  if (old && !neverShared(store)) {
+    // this browser's other windows and older files stay off from here on (`resetHere`)
+    noteReset(old.room)
+    session.announceReset(old.room)
+  }
   stopSharing(session, store)
-  const fresh = { ...(await mintCollab()), on: shared }
+  const minted = await mintCollab(), fresh: CollabBlock = { ...minted, on: shared }
+  if (old && neverShared(store)) {
+    // (a file from before the first share: it was shared from here under other keys, and those are reset)
+    const had = await keptKeys(old)
+    if (had) { noteReset(had.creds.room); session.announceReset(had.creds.room) }
+    // nobody has any of these, so the other windows go on with the same new ones
+    const { shared: _s, ...creds } = minted
+    session.announceReset(old.room, await seal(old, creds))
+  }
+  if (old && old.shared !== false) delete fresh.shared
   const doc = store.doc as DashDoc & { collab?: CollabBlock }
   // fresh keys = the revocation; carry the rotate-survivors (sync, links) from
   // the old block (kernel/src/docfields.ts COLLAB_ROTATE_KEEP)

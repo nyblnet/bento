@@ -24732,3 +24732,18 @@ Guarded by `scripts/test-missing-pictures.ts` and `scripts/test-missing-pictures
 - **Deleted rows, columns and comments the same way:** a state says that there was something and since which edit, never what. Who brings a line back
   asks for exactly that, and is told which cells nobody had. Accepted: text typed at the moment of the delete can be lost when its author has closed and the room has made
   a snapshot. No extra snapshot when rows are deleted; the room's edits and one's own unsent edits hold such text for a while (`docs/dash-collab.md` §6.5).
+
+## 2026-12-25 — dash: a workbook gets its keys when it is first shared
+
+dash follows the kernel's entry of the same day. Its files are created `on: false, shared: false`, which completes the rule of 2026-12-22 for dash.
+
+- **One place: `startSharing`** (`dash/src/sync/online.ts`), which Go live, the palette, an invite and a view-only copy call before the copy is written.
+- **dash has a copy of the kernel's key functions** (`dash/src/sync/keys.ts`), as `kernel/src/sync/online.ts` cannot be loaded by Node as it is, and most of dash's rigs load
+  the session directly. The record in the browser is ONE format under one name: `scripts/test-dash-first-share.ts` opens each side's with the other. A change of
+  that format has to be made in both.
+- **The word to the other windows is dash's own `share` message,** now with the sealed keys and the time; `tie` is the kernel's rule (5 s, the lower room). A window that
+  is opened later is told too, and follows if its file was never shared.
+- **Stop stays one window's own in dash.** The kernel's apps stop in every tab.
+- **After Reset access this browser's other windows and older files stay off** and say why (`dash/src/sync/online.ts`, `resetHere`).
+- **Reset access where nobody has shared yet** gives the other windows the same new keys, sealed under the old ones: nobody else has either.
+- **A share whose file dialog is cancelled stays live,** as before in dash; `settleShare` is not taken over.

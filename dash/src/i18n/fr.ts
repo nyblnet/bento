@@ -1454,6 +1454,8 @@ export const fr: Catalog = {
   "Shown next to your cursor and in the People list — stored only in this browser.": "Affiché près de votre curseur et dans la liste Personnes — stocké uniquement dans ce navigateur.",
   "Start from scratch…": "Repartir de zéro…",
   "Stopped sharing": "Partage arrêté",
+  "Access was reset in another window. This one is no longer live: close it, or open the file again.": "L’accès a été réinitialisé dans une autre fenêtre. Celle-ci n’est plus en direct : fermez-la ou rouvrez le fichier.",
+  "Access to this workbook was reset, and this copy still has the old keys. Open the file saved after that, or use “Reset access…” here to give this one new keys.": "L’accès à ce classeur a été réinitialisé et cette copie a encore les anciennes clés. Ouvrez le fichier enregistré ensuite, ou utilisez « Réinitialiser l’accès… » ici pour lui donner de nouvelles clés.",
   "These windows are on this computer. Start a session to work with someone elsewhere.": "Ces fenêtres sont sur cet ordinateur. Démarrez une session pour travailler avec quelqu’un ailleurs.",
   "This copy goes offline; the others carry on": "Cette copie passe hors ligne ; les autres continuent",
   "This is a view-only copy — it follows the live session but can’t change this workbook.": "Ceci est une copie en lecture seule — elle suit la session en direct mais ne peut pas modifier ce classeur.",

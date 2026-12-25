@@ -29,7 +29,7 @@ export class Person {
     sync.onKept = (k: Any) => { this.kept++; this.keptLog.push(k) }
   }
   hear(ops: Any[]): void { this.sync.apply(this.store.doc, copy(ops)); this.out.push(...copy(this.sync.returned(this.store.doc))) }
-  merge(o: Person): void { this.sync.mergeSnapshot(this.store.doc, copy(o.store.doc), copy(o.sync.toJSON())) }
+  merge(o: Person): void { this.sync.mergeSnapshot(this.store.doc, copy(o.store.doc), copy(o.sync.toJSON())); this.out.push(...copy(this.sync.returned(this.store.doc))) }
   c(p: Any): void { kept(this.store, p) }
   sh(id = 's'): Any { return this.store.doc.sheets?.find?.((s: Any) => s?.id === id) }
   mail(): Any[] { return this.out.splice(0) }

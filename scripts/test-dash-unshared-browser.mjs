@@ -217,8 +217,9 @@ try {
   await section('\nevery way to share one', async () => {
     for (const [act, name] of [['invite', '“Invite to edit…”'], ['viewonly', '“View-only copy…”']]) {
       const p = await open(SHELL)
-      const { room, on } = await collab(p)
-      const copy = await caught(p, () => share(p, act))
+      const { room: first, on } = await collab(p)
+      const copy = await caught(p, () => share(p, act)), { room } = await collab(p)
+      ok(on === false && first && room && room !== first && docIn(copy).collab.room === room, `${name} gives it its keys, the same in the copy and here`)
       ok(on === false && docIn(copy).collab.on === true && (await collab(p)).on === true, `${name} turns sharing on, in the copy and here`)
       await p.waitForTimeout(200)
       const here = await sockets(p)
@@ -243,11 +244,11 @@ try {
       ['“Go live” in the command palette', async (p) => { await p.keyboard.press('ControlOrMeta+k'); await p.keyboard.type('go live'); await p.waitForTimeout(150); await p.keyboard.press('Enter') }],
     ]) {
       const p = await open(SHELL)
-      const { room } = await collab(p)
+      const { room: first } = await collab(p)
       await go(p)
       await p.waitForTimeout(300)
-      const ws = await sockets(p)
-      ok(ws.length === 1 && ws[0].startsWith(room), `${name} joins the room (${ws.length})`)
+      const ws = await sockets(p), { room } = await collab(p)
+      ok(ws.length === 1 && ws[0].startsWith(room) && room !== first, `${name} joins a room that it got just now (${ws.length})`)
       ok(await p.evaluate(() => /save this workbook, then send/.test(document.body.innerText)), '  and says to save before sending the file')
       await joins('  the file saved after it joins on opening', await save(p), room)
       await p.context().close()
@@ -303,8 +304,8 @@ try {
       const room = (await collab(p)).room
       await share(p, 'golive')
       await p.waitForTimeout(300)
-      const ws = await sockets(p)
-      ok(ws.length === 2 && ws[1].startsWith(room), '  and sharing it joins a room of its own')
+      const ws = await sockets(p), now = (await collab(p)).room
+      ok(ws.length === 2 && ws[1].startsWith(now) && now !== room && !ws[0].startsWith(now), '  and sharing it joins a room of its own')
       await p.context().close()
       await staysHome('  the file it was saved to', await open(file(f)))
     }
@@ -406,6 +407,38 @@ try {
       ok((await word(A)) === 'Live' && (await word(B)) === 'Share', '  and another going live does not undo it')
       const other = await openIn(A.context(), SHELL)
       ok((await sockets(other)).length === 0 && (await word(other)) === 'Share', 'control: a different workbook in the next window is left alone')
+      await A.context().close()
+    }
+    {
+      // offline mode switched on (elsewhere) while the menu is open: no copy that nobody can meet
+      const p = await open(SHELL); let copies = 0; p.on('download', () => copies++)
+      await p.locator('.dx-share').first().click(); await p.evaluate(() => localStorage.setItem('bento-offline', 'on')); await p.locator('[data-share="invite"]').click(); await p.waitForTimeout(500)
+      const c = await p.evaluate(() => window.bento.doc.collab); ok(copies === 0 && c.on === false && c.shared === false && /Offline mode is on/.test(await toast(p)), 'an invite asked for when offline mode has just been switched on: none is written, and it says why')
+      await p.context().close()
+    }
+    {
+      // the first share gives new keys: the other windows, the file as it was, and closing without saving
+      const s = await open(SHELL)
+      await edit(s, 'base')
+      const f = file(await save(s)), first = await collab(s)
+      await s.context().close()
+      const A = await open(f), B = await openIn(A.context(), f), asks = async (p) => { let n = 0; p.on('dialog', (d) => { n++; void d.dismiss().catch(() => {}) }); await p.mouse.click(5, 5); await p.close({ runBeforeUnload: true }); await new Promise((r) => setTimeout(r, 600)); return n > 0 }
+      await edit(B, 'only here'); await B.waitForTimeout(200)
+      await share(A, 'golive'); await A.waitForTimeout(400)
+      const C = await openIn(A.context(), f); await C.waitForTimeout(500)
+      const l = [await collab(A), await collab(B), await collab(C)]
+      ok(l.every((c) => c.on === true && c.room !== first.room && c.room === l[0].room && c.key === l[0].key), 'going live: the other window, and one opened later from the file as it was, have the new keys')
+      ok(!(await A.evaluate((c) => JSON.stringify({ ...localStorage }).includes(c.key) || JSON.stringify({ ...localStorage }).includes(c.ownerPriv), l[0])), '  which are not in the browser’s storage as they are')
+      await agrees(C, 'the one opened later')
+      ok(await asks(B), 'closing a window whose file does not have its keys asks first')
+      const g = file(await save(A)); ok(docIn(readFileSync(fileURLToPath(g), 'utf8')).collab.room === l[0].room, 'control: saved, the file has them')
+      const D = await openIn(A.context(), g); await D.waitForTimeout(400); ok(!(await asks(D)), '  and closing it asks nothing')
+      const before = file(await save(A))
+      await share(A, 'reset'); await A.waitForTimeout(400)
+      ok((await collab(A)).room !== l[0].room && (await collab(C)).on === false && (await word(C)) === 'Share' && /Access was reset in another window/.test(await toast(C)), 'access reset in one window: the others switch off, and say so')
+      const O = await openIn(A.context(), before), on = async (p) => (await p.evaluate(() => window.__open.length)); await O.waitForTimeout(2200)
+      ok((await on(O)) === 0 && (await word(O)) === 'Share' && /this copy still has the old keys/.test(await toast(O)), 'a file saved before the reset, opened now: it stays off, and says why')
+      await share(O, 'golive'); await O.waitForTimeout(300); ok((await on(O)) === 0 && !/send someone the file/.test(await toast(O)), '  nor by Go live')
       await A.context().close()
     }
     {

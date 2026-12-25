@@ -1454,6 +1454,8 @@ export const ja: Catalog = {
   "Shown next to your cursor and in the People list — stored only in this browser.": "カーソルの横とメンバーリストに表示されます — このブラウザにのみ保存されます。",
   "Start from scratch…": "最初から始める…",
   "Stopped sharing": "共有を停止しました",
+  "Access was reset in another window. This one is no longer live: close it, or open the file again.": "別のウィンドウでアクセスがリセットされました。このウィンドウはもうライブではありません。閉じるか、ファイルを開き直してください。",
+  "Access to this workbook was reset, and this copy still has the old keys. Open the file saved after that, or use “Reset access…” here to give this one new keys.": "このブックへのアクセスはリセットされましたが、このコピーにはまだ古いキーが入っています。リセット後に保存したファイルを開くか、ここで「アクセスをリセット…」を使って新しいキーにしてください。",
   "These windows are on this computer. Start a session to work with someone elsewhere.": "これらのウィンドウはこのパソコン内のものです。別の場所にいる人と作業するにはセッションを開始してください。",
   "This copy goes offline; the others carry on": "このコピーはオフラインになります。ほかの人はそのまま続けられます",
   "This is a view-only copy — it follows the live session but can’t change this workbook.": "これは閲覧専用コピーです — ライブセッションに追従しますが、このブックは変更できません。",

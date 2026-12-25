@@ -1941,7 +1941,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       }
       // A live copy is useless to its recipient unless this copy is live too,
       // so sharing one goes live on the way out — as in spaces and slides.
-      await share.goLive()
+      if (!(await share.goLive())) return
       let out = kind === 'invite' ? await inviteCopy(store.doc) : readerCopy(store.doc)
       if (out && kind === 'invite') {
         // the state and the content have to be of one moment

@@ -26,6 +26,16 @@ The version that came out of watching somebody use 0.2.0.
 - **Going live in one window takes the workbook's other windows live too.** They
   are the same workbook, but the second one's edits were not passed on, and
   saving it wrote the file as not shared. Stop sharing is still for one window.
+  A window you open later from the file as it was before is live too.
+- **A workbook gets its keys when you first share it.** It had them from the
+  moment it was made, so a copy you had given somebody before could have joined.
+  Such a copy is a workbook of its own now. Save after sharing: until the file
+  has the new keys, closing it asks first. If you forget, sharing the old file
+  again in the same browser leads back to the same people.
+- **Reset access counts for all of this browser.** Your other windows with the
+  workbook switch off and say so, and so does an older file you open later.
+- **Undone rows are whole.** If a colleague had changed a column's type, or deleted
+  a column and undone that, the rows you brought back were empty in it.
 - **Deleted text is no longer in the files.** A deleted row's text, or what a
   cell said before you typed over it, stayed inside every file dash wrote, a
   view-only copy for somebody else included. Undo still brings it back. A

@@ -24,7 +24,9 @@ import type { Store, Patch } from '../store.ts'
 import type { CanvasSheet, DashDoc, Sheet } from '../model.ts'
 import { withUsedWords } from '../words.ts'
 import { DashSync, SYNC_V, DOC_NODE, LOCAL_ONLY_DOC_KEYS, committableList, heard, isBook, sheetOf, validOp, type Op, type SyncStateJSON } from './crdt.ts'
-import { collabOf, copyCanWrite, mintCollab } from './online.ts'
+import { collabOf, copyCanWrite, mintCollab, switchOff, type CollabBlock } from './online.ts'
+import { offlineEnabled } from '../../../kernel/src/net.ts'
+import { cameFrom, hearReset, keepKeys, keptKeys, neverSharedYet, noteFrom, openKeys, wasReset, withKeys, type NextKeys, type SealedKeys } from './keys.ts'
 import { contentHash, readState, sameContent, sheetHash, type SavedSync } from './origin.ts'
 import { mintDiff } from './restore.ts'
 import { shiftReader } from '../addresses.ts'
@@ -52,15 +54,20 @@ export interface Peer extends PresenceInfo {
 }
 
 interface HelloFrame { t: 'hello'; a: string; vv: Record<string, number>; p: PresenceInfo }
-interface OpsFrame { t: 'ops'; a: string; ops: Op[] }
+/** `alone`: between windows of one computer, from one that is in no room: a live one beside it passes that on */
+interface OpsFrame { t: 'ops'; a: string; ops: Op[]; alone?: true }
 interface NeedFrame { t: 'need'; a: string; vv: Record<string, number>; lack?: string[]; has?: Record<string, string> }
 interface PresFrame { t: 'p'; a: string; p: PresenceInfo }
 interface ByeFrame { t: 'bye'; a: string }
 interface SnapFrame { t: 'snap'; a: string; doc: DashDoc; state: SyncStateJSON }
 
 /** Between windows of ONE COMPUTER only (see `onLocalFrame`): sharing was turned
- *  on in one of them. Off the relay it means nothing and is ignored. */
-interface ShareFrame { t: 'share'; a: string; room: string }
+ *  on in one of them, at `at`. Off the relay it means nothing and is ignored. `keys`: those of `room`, sealed under the
+ *  ones that the workbook had before its first share (never a key as it is). `late`: told to a window that has just been
+ *  opened. `reset`: access to `room` was reset. */
+interface ShareFrame { t: 'share'; a: string; room: string; at?: number; keys?: SealedKeys; late?: true; reset?: true }
+/** Two windows that share a workbook for the first time within this long each made keys (as in the kernel's session.ts) */
+const AT_ONCE_MS = 5000
 
 /** Every frame is stamped with the sync protocol version (`pv`); frames
  *  without the current one are dropped, because their keys do not interoperate. */
@@ -200,6 +207,7 @@ export class SyncSession {
   private attach() {
     this.docId = this.store.doc.docId
     const doc = this.store.doc
+    if (doc.collab && typeof doc.collab !== 'object') delete doc.collab // (a damaged file)
     this.bornWithCollab = !!doc.collab
     this.declined = false
     this.explicitShare = false
@@ -449,7 +457,14 @@ export class SyncSession {
     // over first): the second, in the same turn, is adopted afresh too.
     let swapping = false
     store.replaceDoc = (next: DashDoc) => {
-      const was = collabOf(store.doc), will = collabOf(next)
+      const was = collabOf(store.doc)
+      let will = collabOf(next)
+      // a copy from before the first share: this window has the keys that took the place of those
+      if (was && will && will.room !== was.room && was.ownerPriv && (this.moved.get(was.room)?.room ?? cameFrom(was.room)) === will.room) {
+        next.collab = { ...withKeys(will, was), on: was.on } as DashDoc['collab']
+        will = collabOf(next)
+        queueMicrotask(() => store.markUnsaved())
+      }
       const from = was?.room, to = will?.room
       // The same workbook, from before the switch was last used here: the switch
       // is this window's. Following the copy's left a live window connected under
@@ -560,6 +575,9 @@ export class SyncSession {
     tr.close()
     this.transports = this.transports.filter((x) => x !== tr)
     this.makeExtraTransports = []
+    // what the room has not got yet: a live window beside this one passes it on
+    const left = this.log.filter((o) => !this.isStored(o))
+    if (left.length && copyCanWrite(collabOf(this.store.doc))) this.send({ t: 'ops', a: this.actor, ops: left })
   }
 
   get transportKinds(): string[] {
@@ -569,8 +587,18 @@ export class SyncSession {
   /** Sharing was turned on here: say so to this workbook's other windows. */
   announceSharing(room: string) {
     this.declined = false
-    this.transports.find((t) => t.kind === 'local')?.send({ t: 'share', a: this.actor, room, pv: SYNC_V })
+    // (one that follows another is live since that one is)
+    this.sharedAt = this.followed ?? Date.now()
+    this.followed = undefined
+    this.toWindows({ t: 'share', a: this.actor, room, at: this.sharedAt, ...(this.moved.has(room) ? { keys: this.moved.get(room)! } : {}) })
   }
+  /** Access to this room was reset here. No key goes along. */
+  announceReset(room: string, keys?: SealedKeys) {
+    if (!keys) this.resets.add(room) // (a window opened later from an older file is told: the browser may keep no record)
+    this.toWindows({ t: 'share', a: this.actor, room, reset: true, ...(keys ? { keys } : {}) })
+  }
+  private resets = new Set<string>()
+  private toWindows(f: ShareFrame) { this.transports.find((t) => t.kind === 'local')?.send({ ...f, pv: SYNC_V }) }
 
   /** "Stop sharing" was chosen in THIS window: another one going live is no reason to undo it. */
   declineSharing() { this.declined = true }
@@ -578,6 +606,93 @@ export class SyncSession {
 
   /** another window of this workbook turned sharing on */
   onShared?: () => void
+  /** another window of this workbook reset the access to the room that this one was in */
+  onReset?: () => void
+
+  /** rooms that this workbook got at its first share, with what tells another window (the kernel's `nextKeys`) */
+  private moved = new Map<string, SealedKeys>()
+  /** the block before that, for `tie` */
+  private before: CollabBlock | undefined
+  private sharedAt = 0
+  private followed: number | undefined
+
+  /** The first share: this workbook goes on with new keys. */
+  takeKeys({ creds, sealed }: NextKeys) {
+    this.before = collabOf(this.store.doc)
+    this.moved.set(creds.room, sealed)
+    noteFrom(creds.room, sealed.room)
+    this.store.doc.collab = { ...withKeys(this.before!, creds), on: false } as DashDoc['collab']
+    this.forgetRoom()
+  }
+
+  /** Two windows shared this workbook for the first time within moments, each with keys of its own: a record is not in
+   *  another window's storage at once. The lower room wins, and the other window moves there. Nobody has a copy yet. */
+  private tie(f: ShareFrame, c: CollabBlock): boolean {
+    const mine = this.moved.get(c.room)
+    if (c.on === false || !mine || !f.keys || !this.before || c.room === f.room || mine.room !== f.keys.room || !this.sharedAt || !(Math.abs(this.sharedAt - Number(f.at)) <= AT_ONCE_MS)) return false
+    if (c.room < f.room) {
+      keepKeys(mine)
+      this.toWindows({ t: 'share', a: this.actor, room: c.room, at: this.sharedAt, keys: mine })
+      return true
+    }
+    const before = this.before, keys = f.keys
+    void openKeys(before, keys).then((creds) => {
+      if (creds?.room !== f.room || wasReset(f.room) || collabOf(this.store.doc) !== c || c.on === false) return // (no key of theirs: this one stays)
+      keepKeys(keys)
+      this.moved.delete(c.room)
+      switchOff(this, this.store)
+      this.store.doc.collab = { ...withKeys(c, before), on: false, shared: false } as DashDoc['collab']
+      this.takeKeys({ creds, sealed: keys })
+      this.follow(f)
+    })
+    return true
+  }
+
+  /** Another window is live under keys that this one does not have: with those it had before the first share it can
+   *  read them, from the message or from the record in this browser. */
+  private async moveTo(f: ShareFrame) {
+    const old = collabOf(this.store.doc)
+    if (!old || old.on !== false || old.shared !== false || !old.ownerPriv || wasReset(f.room)) return
+    const creds = f.keys ? await openKeys(old, f.keys) : null
+    const next = creds ? { creds, sealed: f.keys! } : await keptKeys(old)
+    if (next?.creds.room !== f.room || collabOf(this.store.doc) !== old || old.on !== false || this.declined || wasReset(f.room)) return
+    this.takeKeys(next)
+    this.store.markUnsaved()
+    this.follow(f)
+  }
+
+  private toldReset = ''
+  private heardReset(f: ShareFrame, c: CollabBlock) {
+    if (f.keys) { // nobody had shared it: other keys, and still not shared
+      if (c.room !== f.room || !neverSharedYet(c) || !c.ownerPriv) return
+      void openKeys(c, f.keys).then((creds) => {
+        if (!creds || collabOf(this.store.doc) !== c || !neverSharedYet(c)) return
+        this.store.doc.collab = { ...withKeys(c, creds), on: false, shared: false } as DashDoc['collab']
+        this.store.markUnsaved()
+      })
+      return
+    }
+    hearReset(f.room)
+    if (c.room !== f.room || neverSharedYet(c)) return
+    switchOff(this, this.store)
+    this.declined = true
+    if (this.toldReset !== f.room) { this.toldReset = f.room; this.onReset?.() }
+  }
+
+  /** go live as the other window did */
+  private follow(f: ShareFrame) {
+    this.followed = Number.isSafeInteger(f.at) ? f.at : undefined
+    if (!offlineEnabled()) { this.onShared?.(); return }
+    // (in offline mode it is shared as the other one is, and joins when that ends)
+    const c = collabOf(this.store.doc)
+    if (!c || c.on !== false) return
+    c.on = true
+    delete c.shared
+    this.sharedAt = this.followed ?? 0
+    this.keepBack()
+    this.enableSharing()
+    this.store.markUnsaved()
+  }
 
   /**
    * A frame from another window on this computer. One workbook open in two
@@ -588,10 +703,22 @@ export class SyncSession {
   private onLocalFrame(f: Frame) {
     if (f && typeof f === 'object' && f.t === 'share') {
       const c = collabOf(this.store.doc)
-      if (f.pv === SYNC_V && c?.room && c.room === f.room && c.on === false && !this.declined) this.onShared?.()
+      if (f.pv !== SYNC_V || typeof f.room !== 'string' || !c?.room) return
+      if (f.reset) { this.heardReset(f, c); return }
+      if (this.tie(f, c) || c.on !== false || this.declined) return
+      if (c.room !== f.room) { void this.moveTo(f); return }
+      // (one that is opened with sharing stopped in its file stays off)
+      if (f.late && c.shared !== false) return
+      delete c.shared
+      this.follow(f)
       return
     }
     this.onFrame(f)
+    if (f?.t === 'ops' && f.alone && f.pv === SYNC_V && Array.isArray(f.ops) && this.inRoom() && copyCanWrite(collabOf(this.store.doc))) for (const tr of this.transports) if (tr.kind !== 'local') tr.send({ t: 'ops', a: this.actor, ops: f.ops, pv: SYNC_V })
+    if (f?.t === 'hello' && f.pv === SYNC_V) for (const room of this.resets) this.toWindows({ t: 'share', a: this.actor, room, reset: true })
+    // A window opened since, from a file as it was before the first share: it is live too, and does not save that over this
+    const c = f?.t === 'hello' && f.pv === SYNC_V ? collabOf(this.store.doc) : undefined
+    if (c?.room && c.on !== false && c.ownerPriv) this.toWindows({ t: 'share', a: this.actor, room: c.room, at: this.sharedAt, late: true, ...(this.moved.has(c.room) ? { keys: this.moved.get(c.room)! } : {}) })
   }
 
   // --- remote frames --------------------------------------------------------
@@ -1117,6 +1244,7 @@ export class SyncSession {
         if (r && sameContent(r.doc, this.store.doc)) { r.state.succeed(this.state, this.store.doc, this.state.leaving(r.state, r.doc)); this.state = r.state }
       }
     } finally {
+      if (this.giveBack()) this.afterRemoteChange()
       this.applying = false
     }
   }
@@ -1297,8 +1425,9 @@ export class SyncSession {
 
   // --- plumbing -------------------------------------------------------------
 
+  private inRoom(): boolean { return this.transports.some((x) => x.kind === 'online') }
   private send(frame: Frame) {
-    const stamped = { ...frame, pv: SYNC_V }
+    const stamped = { ...frame, pv: SYNC_V, ...(frame.t === 'ops' && !this.inRoom() ? { alone: true as const } : {}) }
     for (const tr of this.transports) tr.send(stamped)
   }
 

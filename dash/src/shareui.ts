@@ -29,7 +29,7 @@ import { t } from './i18n.ts'
 import { ICONS, menuLabel } from './icons.ts'
 import type { Store } from './store.ts'
 import type { SyncSession, Peer } from './sync/session.ts'
-import { sharingOn, onlineTransport, joinFromDoc, startSharing, stopSharing, rotateKeys, collabOf } from './sync/online.ts'
+import { sharingOn, onlineTransport, resetHere, joinFromDoc, startSharing, stopSharing, rotateKeys, collabOf } from './sync/online.ts'
 import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
 import { canWrite, fingerprint, isOwner, isReaderCopy, type ShareKind } from './share.ts'
 import { lsGet, lsSet } from '../../kernel/src/storage.ts'
@@ -103,6 +103,7 @@ export class ShareUi {
     // another workbook on screen: join ITS room if it arrived shared, as on opening
     host.session.onAttach = () => this.tryJoin()
     host.session.onShared = () => void this.goLive()
+    host.session.onReset = () => { this.sync(); if (this.toldReset !== collabOf(host.store.doc)?.room) host.toast(t('Access was reset in another window. This one is no longer live: close it, or open the file again.')) }
     this.sync()
   }
 
@@ -299,6 +300,7 @@ export class ShareUi {
         ? t('These windows are on this computer. Start a session to work with someone elsewhere.')
         // Only true of a workbook that is not shared. One that is (its access
         // was just reset, or offline mode turned off) joins on its next opening.
+        : resetHere(this.host.store) ? this.resetText()
         : sharingOn(this.host.store)
           ? t('This workbook is shared, but this window is not connected. Its file connects when it is opened.')
           : t('Nothing leaves this file until you start a session.')))
@@ -381,19 +383,25 @@ export class ShareUi {
     // The file on disk may still say it is not shared, or hold keys that were
     // reset since, and a copy of THAT joins nothing: say to save first.
     const behind = collabOf(this.host.store.doc)?.on !== true || !!this.host.unsaved?.()
-    void this.goLive().then(() => this.host.toast(behind
+    void this.goLive().then((live) => live && this.host.toast(behind
       ? t('Live — save this workbook, then send someone the file to bring them in')
       : t('Live — send someone the file to bring them in')))
   }
 
-  /** Turn the live session on (idempotent). Sharing a live copy calls it first. */
-  async goLive(): Promise<void> {
-    if (offlineEnabled()) return
+  /** Turn the live session on (idempotent). Sharing a live copy calls it first, and writes none when this says no: the copy
+   *  would have keys that nobody meets anybody with. Why is said here. */
+  async goLive(): Promise<boolean> {
+    if (offlineEnabled()) { this.host.toast(t('Offline mode is on — nothing leaves this computer.')); return false }
+    if (resetHere(this.host.store)) { this.tellReset(); return false }
     this.host.session.enableSharing()
     await startSharing(this.host.session, this.host.store)
     this.watchStatus()
     this.sync()
+    return sharingOn(this.host.store)
   }
+  private resetText(): string { return t('Access to this workbook was reset, and this copy still has the old keys. Open the file saved after that, or use “Reset access…” here to give this one new keys.') }
+  private tellReset(): void { this.host.toast(this.resetText()) }
+  private toldReset = ''
 
   /**
    * Join the relay if this workbook ARRIVED shared (or was shared this
@@ -402,7 +410,12 @@ export class ShareUi {
    */
   tryJoin(): void {
     const s = this.host.session
-    if (sharingOn(this.host.store) && s.shareEligible() && !onlineTransport()) joinFromDoc(s, this.host.store)
+    if (sharingOn(this.host.store) && s.shareEligible() && !onlineTransport()) {
+      const room = collabOf(this.host.store.doc)!.room
+      if (!resetHere(this.host.store)) joinFromDoc(s, this.host.store)
+      // (after “… joined” of the window beside it, which would take its place; the menu says it too)
+      else if (this.toldReset !== room) { this.toldReset = room; setTimeout(() => this.tellReset(), 1200) }
+    }
     this.watchStatus()
     this.sync()
   }

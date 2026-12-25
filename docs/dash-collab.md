@@ -686,8 +686,11 @@ naming a column says nothing of that column.
 - Rows that arrive together go in together (`rowsAtOnce`), and rows put in one below the other share out the gap between the two old ones: each used to have a longer key
   than the one before it, and an edit of 20,000 rows was 80 MB.
 
-Known, all rare: somebody deletes a column and undoes that while the rows a colleague has just brought back are still on their way: that column is empty in those rows,
-for everybody. A change of a column's type or formula, or a rule, made while a colleague makes a spreadsheet of the dataset and undoes that at once, and heard of by snapshot
+- **Rows that came back and a column put in anew, by two people who had not heard of each other:** the column's author did not have those rows, so in it they were empty for
+  everybody. Whoever of the two sees that writes what was there again, as an edit of now (`handBack`, `again_`): values as the column's type holds them, corrections and formats.
+- A dataset that is put in again says nothing of a row that was deleted then (`withSheet`), nor does a state of the version before of where rows stand.
+
+Known, all rare: a change of a column's type or formula, or a rule, made while a colleague makes a spreadsheet of the dataset and undoes that at once, and heard of by snapshot
 only: it can be missing on one copy, or for everybody. A formula that says a name nobody has, and later a column gets that name: the formula means that column from then
 on, also when the renaming is undone.
 
@@ -959,6 +962,15 @@ and dormant-until-shared eligibility.
 
 dash's credentials are minted switched off (`collab.on: false`); `startSharing` is
 the one thing that turns them on. DECISIONS 2026-12-22.
+
+The first share gives the workbook other keys, for good (`dash/src/sync/keys.ts`, DECISIONS 2026-12-25): a copy of the file from before is a workbook of its own. The other
+windows, and one opened later from the file as it was, get them sealed under the keys they have, by the `share` message between windows or from the record in this browser.
+Until a file has its keys it is unsaved, and closing the window asks.
+
+After **Reset access** this browser's other windows and older files stay off (`resetHere`) and say why. Reset access there gives such a copy keys of its own. The other
+windows, live or stopped, are told, and so is one opened later (`reset` in the `share` message).
+
+What is typed in a window that is in no room shows in the live one beside it, which passes it on (`alone`).
 
 **Ported, not imported:** `online.ts`. Slides' module reaches into slides'
 store, model and update modules, so importing it would pull the whole slides

@@ -1454,6 +1454,8 @@ export const zhHans: Catalog = {
   "Shown next to your cursor and in the People list — stored only in this browser.": "显示在你的光标旁和成员列表中 — 仅保存在此浏览器。",
   "Start from scratch…": "从头开始…",
   "Stopped sharing": "已停止共享",
+  "Access was reset in another window. This one is no longer live: close it, or open the file again.": "已在另一个窗口中重置访问权限。此窗口不再实时同步：请关闭它，或重新打开文件。",
+  "Access to this workbook was reset, and this copy still has the old keys. Open the file saved after that, or use “Reset access…” here to give this one new keys.": "此工作簿的访问权限已重置，而此副本仍使用旧密钥。请打开重置后保存的文件，或在此处使用“重置访问权限…”为它生成新密钥。",
   "These windows are on this computer. Start a session to work with someone elsewhere.": "这些窗口都在本机。若要与其他地方的人协作，请开始一个会话。",
   "This copy goes offline; the others carry on": "此副本将离线；其他人继续协作",
   "This is a view-only copy — it follows the live session but can’t change this workbook.": "这是只读副本 — 跟随实时会话，但无法更改此工作簿。",

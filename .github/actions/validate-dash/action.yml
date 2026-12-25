@@ -1225,6 +1225,10 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-people.ts
 
+    - name: dash - a workbook gets its keys when it is first shared
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-dash-first-share.ts
+
     - name: dash - what was deleted leaves no window, rows and columns
       shell: bento-step {0}
       run: node scripts/test-dash-deleted-lines.ts

@@ -638,7 +638,23 @@ console.log('\nColumns of a dataset, and rows put back (what a reader of the las
   go('the kind of a column set while a colleague has made a spreadsheet of the dataset, undone, and heard of by snapshot: all of it', (a, b, say) => { later(b, 2); cv(a); b.c(col('m', { kind: 'multi', options: ['one'], via: 'k' })); say(a, b); a.store.undo(); b.merge(a) }, (a) => T(a).columns[1].options?.length === 1 && T(a).columns[1].via === 'k')
   go('…and by somebody for whom it is a spreadsheet then', (a, b) => { const c = new Person('cat', book({})); later(b, 4); b.c(col('m', { kind: 'multi', options: ['one'] })); cv(a); const m = copy(a.out); a.store.undo(); c.hear(m); c.merge(b); c.hear(copy(a.out).slice(m.length)); const x = T(c).columns[1]; if (x.kind !== 'multi' || !x.options?.length) throw new Error(JSON.stringify(x)) })
   go('values cleared, the column given another type by a colleague, heard of by snapshot, and the clearing undone: text for everybody', (a, b, say) => { a.c(cells('m', [2, 5], [null, null])); say(a, b); b.c(col('m', { type: 'text' })); a.merge(b); a.store.undo() }, (a) => val(a, 'm', 1) === '2')
-  go('rows deleted, a column deleted and back by somebody who heard that, and the rows back: the same by a snapshot as by edits', (a, b, say) => { a.c(deleteRowsAt(T(a), 3, 2)); say(a, b); b.c({ op: 'removeColumn', sheet: 't', col: 'k' }); b.store.undo(); a.store.undo(); const c = new Person('cat', copy(b.store.doc), copy(b.sync.toJSON())); c.merge(a); a.merge(b); if (shown(c) !== shown(a)) throw new Error(diff(shown(c), shown(a))) })
+  // rows deleted, a colleague puts a column in anew, and the rows undone: in that column they were empty, for everybody
+  for (const [what, put, m45, k5] of [
+    ['a colleague gives a column another type', (b: Person) => b.c(col('m', { type: 'text' })), ['4', '5'], 'b'],
+    ['a colleague deletes a column of numbers and undoes that', (b: Person) => { b.c({ op: 'removeColumn', sheet: 't', col: 'm' }); b.store.undo() }, [4, 5], 'b'],
+    ['a colleague deletes a column of text and undoes that', (b: Person) => { b.c({ op: 'removeColumn', sheet: 't', col: 'k' }); b.store.undo() }, [4, 5], 'b'],
+  ] as Any) for (const how of ['both hear the other’s edits', 'the rows’ author by a snapshot', 'the column’s author by a snapshot', 'the column’s author has left', 'the rows’ author has left']) {
+    go(`rows deleted, ${what}, and the rows undone (${how}): all of it is back, with what was typed over it`, (a, b, say) => {
+      a.c({ op: 'setOverrides', sheet: 't', keys: ['m:5'], v: [{ v: 99, was: 5, bold: true }] }); a.c(deleteRowsAt(T(a), 3, 2)); say(a, b); put(b); a.store.undo()
+      if (how.startsWith('the rows’ author by')) a.merge(b); else if (how.startsWith('the column’s author by')) b.merge(a); else if (how.startsWith('the column’s author has')) { say(b, a); say(a, b); b.sync.returned = () => [] } else if (how.startsWith('the rows’ author has')) { say(a, b); a.sync.returned = () => []; say(b, a) }
+    }, (a) => JSON.stringify([val(a, 'm', 3), val(a, 'm', 4)]) === JSON.stringify(m45) && val(a, 'k', 4) === k5 && T(a).cells?.['m:5']?.v === 99 && T(a).cells['m:5'].bold === true)
+  }
+  { // a value in a row that somebody else has deleted, the dataset a spreadsheet meanwhile, and both undone
+    const a = new Person('p0', book({})), b = new Person('p1', book({})), c = new Person('p2', book({})); c.c({ op: 'deleteRows', sheet: 't', rids: [4, 5] }); const c1 = c.mail(); a.hear(c1); cv(a); const a1 = a.mail()
+    c.c({ op: 'deleteRows', sheet: 't', rids: [1, 2] }); c.c({ op: 'addColumn', sheet: 't', column: { id: 'n', name: 'n', type: 'text' }, at: 0, data: { enc: 'raw', v: ['new'] } }); const c2 = c.mail(); b.c({ op: 'deleteRows', sheet: 't', rids: [2, 3] }); const b1 = b.mail(); a.hear(b1); a.hear(c2); b.store.undo(); const b2 = b.mail(); a.store.undo(); const a2 = a.mail()
+    a.hear(b2); for (const m of [b1, b2, a1, a2]) c.hear(m); for (const m of [c1, c2, a1, a2]) b.hear(m); for (let i = 0; i < 3; i++) { const l = [a, b, c].map((p) => p.mail()); l.forEach((m, j) => [a, b, c].forEach((p, i) => { if (i !== j) p.hear(m) })); asked([a, b, c]) }
+    ok([a, b, c].every((p) => shown(p) === shown(a)) && val(a, 'n', 0) === 'new', 'three people: a new column, its row deleted and back, the dataset a spreadsheet meanwhile: its value is there for everybody', [a, b, c].map((p) => T(p).data))
+  }
   { // the order of the rows, for one person who opened the file again
     let a = new Person('ann', book({})); a.c({ op: 'insertRows', sheet: 't', rids: [1010], at: [5] }); a.mail(); a = a.reopen('ann2'); a.c({ op: 'deleteRows', sheet: 't', rids: [3, 4] }); cv(a); a.store.undo(); a.store.undo()
     ok(JSON.stringify(T(a).rids) === '[[1,5],[1010,1]]', 'a row put in, the file opened again, two rows deleted, the dataset made a spreadsheet, and all undone: the rows are in their order', T(a).rids)
@@ -652,6 +668,20 @@ console.log('\nColumns of a dataset, and rows put back (what a reader of the las
   { // a link that is corrected by a formula which reads that very cell
     const d = book({}); d.sheets.push({ id: 'u', name: 'U', kind: 'table', columns: [{ id: 'l', name: 'L', type: 'text', kind: 'link', to: 't' }, { id: 'r', name: 'R', type: 'number', kind: 'rollup', via: 'l', field: 'm', agg: 'sum' }], rids: [[1, 2]], nextRid: 3, steps: [], data: { l: { enc: 'raw', v: [[1], [2]] } }, cells: { 'l:1': { f: '=U!A2' } } })
     let e = '', r: Any; try { r = convertToRange(d, 't') } catch (x) { e = String(x) } ok(!e && r.ok, 'a correction in a Link column that reads itself: the workbook is worked out, and not for ever', e)
+  }
+  { // many rows at once, by people of any name: each one's key is after that of the row above it
+    const wrong: string[] = []
+    for (const who of ['ann', 'zed', '0a', 'k3f9x2ab', '7xyz0012']) for (const n of [9, 10, 62, 63, 83, 105, 201, 999]) {
+      const a = new Person(who, book({})), b = new Person('bob', book({})), rids = Array.from({ length: n }, (_, i) => 5000 + i); a.c({ op: 'insertRows', sheet: 't', rids, at: rids.map((_, i) => 2 + i) }); const c = new Person('cat', book({})); c.merge(a); b.hear(a.mail())
+      if (shown(a) !== shown(b) || shown(c) !== shown(a) || rids.some((r, i) => i && a.sync.rowOrderKey('t', rids[i - 1]) >= a.sync.rowOrderKey('t', r))) wrong.push(`${who} ${n}`)
+    }
+    ok(!wrong.length, 'many rows put in at once are in the same order for everybody', wrong.join(', '))
+  }
+  { // by a snapshot: a correction that came before its row, and one in a column that is gone here
+    const a = new Person('ann', book({})), b = new Person('bob', book({})), c = new Person('cat', book({})); a.c({ op: 'insertRows', sheet: 't', rids: [2010], at: [2] }); b.hear(a.mail()); b.c({ op: 'setOverrides', sheet: 't', keys: ['m:2010'], v: [{ v: 7, was: null }] }); c.hear(b.mail()); c.merge(a)
+    ok(T(c).cells?.['m:2010']?.v === 7, 'a correction heard before its row, which then comes by a snapshot: it is there', T(c).cells)
+    const d = new Person('dan', book({})), e = new Person('eve', book({})); e.c({ op: 'insertRows', sheet: 't', rids: [3010], at: [1] }); e.c({ op: 'setOverrides', sheet: 't', keys: ['k:3010'], v: [{ v: 'SECRET', was: null }] }); later(d, 5); d.c({ op: 'removeColumn', sheet: 't', col: 'k' }); d.merge(e)
+    ok(!JSON.stringify(d.store.doc).includes('SECRET'), 'a correction in a column that was deleted here does not come in with its row', T(d).cells)
   }
   { // room for many
     const N = 30_000, big = (): Any => { const d = book({}), t = d.sheets[2]; t.rids = [[1, N]]; t.nextRid = N + 1; t.data = { k: { enc: 'raw', v: Array.from({ length: N }, (_, i) => `t${i}`) }, m: { enc: 'raw', v: Array.from({ length: N }, (_, i) => i) } }; t.cells = Object.fromEntries(Array.from({ length: 6000 }, (_, i) => [`m:${i + 1}`, { v: -i, was: i }])); return d }
