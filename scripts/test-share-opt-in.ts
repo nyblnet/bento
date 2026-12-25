@@ -142,7 +142,7 @@ for (const app of APPS) {
     const wire: any[] = []; for (const t of A.s.transports) t.send = (f: any) => { wire.push(copy(f)) }
     const stopped = app.open(file); stopSharing(stopped.s, stopped.host); delete stopped.store.doc.collab.shared; await settle(5)
     A.s.enableSharing(); await startSharing(A.s, A.host); A.s.tellTabs?.(); close(A)
-    n = await dialled(() => { for (const f of wire.filter((f) => f.t === 'shared' || f.t === 'sharing')) for (const o of [B, other, stopped]) (o.s.onTabFrame ?? o.s.onFrame).call(o.s, f); tryJoin(B); tryJoin(other); tryJoin(stopped) }, 1)
+    n = await dialled(async () => { for (const f of wire.filter((f) => f.t === 'shared' || f.t === 'sharing')) for (const o of [B, other, stopped]) (o.s.onTabFrame ?? o.s.onFrame).call(o.s, f); await settle(); tryJoin(B); tryJoin(other); tryJoin(stopped) }, 1)
     ok(n === 1 && B.store.doc.collab.on === true && !('shared' in B.store.doc.collab) && other.store.doc.collab.on === false && stopped.store.doc.collab.on === true, `shared in one tab: other tabs of that file follow, one stopped before included; another file does not (${n})`)
     close(B)
   }

@@ -21,7 +21,7 @@ import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } fr
 import { putRecovery, getRecovery, clearRecovery, pruneOld } from '../../kernel/src/autosave.ts'
 import { APP_VERSION, checkForUpdates, applyUpdate, offlineEnabled } from '../../kernel/src/update.ts'
 import { docContentKey, FROM_LIVE } from '../../kernel/src/docfields.ts'
-import { joinFromDoc, startSharing, stopSharing, switchOff, shareMark, sharingOn, neverShared, onlineTransport, mintInvite } from '../../kernel/src/sync/online.ts'
+import { joinFromDoc, startSharing, stopSharing, switchOff, shareMark, sharingOn, neverShared, onlineTransport, mintInvite, nextKeys, withKeys, type NextKeys } from '../../kernel/src/sync/online.ts'
 import { i18nApi } from '../../kernel/src/i18n.ts'
 import { createDialog } from '../../kernel/src/ui/dialog.ts'
 import { t, locale, setLocale, localeChoices } from './i18n.ts'
@@ -365,10 +365,10 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   }
 
   /** Switch sharing on, here and in this browser's other tabs of the talk. */
-  const goLive = async (): Promise<void> => {
+  const goLive = async (next?: NextKeys | null): Promise<void> => {
     if (!session) return
     session.enableSharing()
-    await startSharing(session, store)
+    await startSharing(session, store, next)
     session.tellTabs()
     watchTransport()
     view.refreshLive()
@@ -393,12 +393,15 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
     inviting = true
     const since = shareMark()
     try {
-      const copy = inviteCopy(store.doc, await mintInvite(store.doc.collab!.ownerPriv!, 'writer'))
+      // the first share gives the talk its keys, and the copy has them already
+      const next = await nextKeys(store.doc.collab)
+      const from = next ? { ...store.doc, collab: withKeys(store.doc.collab!, next.creds) } : store.doc
+      const copy = inviteCopy(from, await mintInvite(from.collab!.ownerPriv!, 'writer'))
       if (copy) await writeCopy(copy, 'invite', async () => {
         // what was pressed during the dialog stands, in this tab or another, also a
         // Stop that found this one off already
         const start = off && !session.cancelled(since)
-        if (start) await goLive()
+        if (start) await goLive(next)
         else tryJoin() // it was on: only the connection may be missing
         if (start && !sharingOn(store)) return t('Offline mode is on in this browser.') + ' ' + t('Not live: what you write here reaches nobody else until you start a live session.')
         return off && sharingOn(store) ? t('Live now. Send the invite copy, and save this talk too.') : t('Invite copy saved — send it to bring someone in')
@@ -571,8 +574,13 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   // not in the recovery snapshot either. A live talk is "unsaved" most of the
   // time, and a prompt on every close would teach people to ignore it.
   window.addEventListener('beforeunload', (e) => {
-    if (store.dirty && !store.readOnly && keptRevision !== store.revision) e.preventDefault()
+    if (store.dirty && !store.readOnly && (keptRevision !== store.revision || keysUnsaved())) e.preventDefault()
   })
+  // The recovery snapshot holds no keys. The talk's own are made at its first share, so
+  // until it is saved this tab may be the only one that has them.
+  let savedRoom = store.doc.collab?.room
+  const keysUnsaved = (): boolean => !!store.doc.collab && !neverShared(store) && savedRoom !== store.doc.collab.room
+  store.on('dirty', () => { if (!store.dirty) savedRoom = store.doc.collab?.room })
   void pruneOld()
   // A SEALED TALK IS NEVER OFFERED A PLAINTEXT COPY, and one an unsealed
   // session left for this docId is deleted (this docId's only).
