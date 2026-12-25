@@ -11,12 +11,38 @@ pre-1.0.
 
 ## [Unreleased]
 
-- **Keys typed in a dialog stay in the dialog.** With Export slides as images,
-  Compress pictures or Document properties open, Delete, the arrow keys and
-  tool letters no longer delete, move or edit what is selected on the slide
-  behind it, ⌘V no longer pastes onto that slide, and Space presses the
-  dialog's button instead of grabbing the canvas. Esc now closes an open menu
-  in the top bar.
+## [1.4.0] — not released
+
+- **A new deck is live only after you share it.** Up to 1.3.2, a deck
+  connected to the relay from its first save, whether or not anyone had shared
+  it. Now a new deck stays off the network until you press Share ▸ Go live,
+  save a copy for others (Invite to edit…, View-only copy…, Audience copy…) or
+  start a broadcast. So a plain file you email no longer connects the two of
+  you: to work together, send the copy that Invite to edit… saves, and save
+  your own file too, so it is live the next time you open it. Cancel the
+  save dialog and the deck stays as it was. Decks saved by 1.3.2 or
+  earlier, and copies of them, still connect whenever they are opened, also
+  after updating, because they can't be told apart from decks that were really
+  shared; Share ▸ Stop sharing, then a save, ends that for the file and later
+  copies of it. When you go live, the others get the deck as it is and every
+  edit made since you opened the file, including text you typed and deleted
+  again in that visit. If that matters, save, close and reopen the file first.
+<!-- PLACE FOR #1414 (offline edits). It is NOT in this release as it stands. If it lands first, check the two sentences above ("When you go live…") and the offline entry below against it. Delete this line before signing. -->
+- **Themes: restyle a whole deck in one click.** File ▸ Themes… (also in ⌘K and
+  the slide panel's Theme section) shows twelve themes — Classic, Bento, Paper,
+  Swiss, Mint, Midnight, Ember, Terminal, Aurora, Dune, Blueprint and Bloom —
+  each previewing the slide you are on. Pick one and every slide takes its
+  colours, fonts and chart colours at once; colours you chose yourself stay as they are (see-through ones too),
+  each tile shows exactly what clicking it will do, clicking the theme the deck
+  already has changes nothing, text that would become hard
+  to read on its new background is given a readable theme colour, a big number
+  that a wider font would push onto a second line is set a little smaller so it
+  still fits its box, and one ⌘Z (also while the gallery is open) takes the
+  whole restyle back. Works offline, and older versions of Bento open
+  a restyled deck with the same colours. The built-in layouts now follow the
+  deck's theme too, so a new slide on a dark deck comes out dark; their grey
+  text is now the deck's text colour, slightly faded, which on a white slide
+  looks almost exactly like before.
 - **Find and replace across the whole deck.** Press ⌘F (Ctrl+F) to search
   every slide at once: text boxes, tables, code, chart titles and labels,
   speaker notes and comments, including hidden slides and states. Enter, F3
@@ -28,21 +54,21 @@ pre-1.0.
   each. Fields such as {{page}} and formulas are never changed, comments are
   found but never replaced, and what you search for is not saved anywhere.
   Read-only viewers can search but not replace.
-- **Check accessibility.** File ▸ Check accessibility (or ⌘K, "accessibility")
-  lists what stands between your deck and someone using a screen reader or
-  sitting at the back of the room: pictures, diagrams and charts with no alt
-  text, text that is too faint against what is behind it (measured where its
-  letters actually are), slides with no title or the same title as another,
-  very small text, slides read aloud in a different order than they are laid
-  out, empty text boxes, charts that tell series apart by colour alone,
-  endless motion, and clips that play on their own without controls. Click a
-  row to go to it. Most rows have a fix one click away — Add alt text, Mark
-  decorative, Use as title, Fix order (which never changes how the slide
-  looks), Delete, Add legend, Show controls — and each one is a single undo.
-  The list keeps up as you, or anyone editing with you, change the deck. Mark
-  decorative records that a picture needs no description; older versions of
-  Bento show such a deck exactly as before. While you edit, screen readers now
-  also hear which slide you are on and what you have selected.
+- **New from template.** File ▸ New from template… (also in ⌘K, and at the
+  foot of the New-slide picker) opens six ready-made decks: a pitch deck, a
+  project status update, a lesson, a product launch, a research talk and a
+  sprint retrospective. Each is a complete, editable deck of 7 to 9 slides with
+  its own colours, type and layouts, charts and tables, and speaker notes that
+  coach the presenter. They are built into the file, so they work offline and
+  need no account. Use template replaces this deck's slides and theme but keeps
+  its name, document properties and live session; Add its slides puts them
+  after the current slide in this deck's own colours. ⌘Z undoes either in one
+  step. The template's layouts then appear under This document in the
+  New-slide picker, so new slides match it. Template text is in English.
+  Every template passes an accessibility review as shipped: each chart has
+  alt text that reads out its values, every slide (quote slides included) has
+  a title, all text reaches WCAG contrast against what lies behind it, and
+  each slide's layer order is its reading order.
 - **Slide sorter and sections.** Press G (with no text box selected: a
   selected text box takes the letter as typing), or the grid button beside the
   Slides tab, to see the whole deck as a grid of slides. Select several with
@@ -74,7 +100,7 @@ pre-1.0.
   background, text colour and fonts — and follow a later theme change.
   The new slides go in after the current one, and ⌘Z takes them all back in one step. Files made
   this way open in older versions of Bento unchanged.
-- **Slides from outline: code, maths, tables and images.** A ``` code fence
+- **An outline can hold code, maths, tables and images.** A ``` code fence
   in the outline becomes a real code block, coloured for its language
   (```js, ```py…); `$$ … $$` becomes a formula; a Markdown table
   (`| a | b |` over `|---|---|`) becomes a table, with its columns aligned as
@@ -88,49 +114,20 @@ pre-1.0.
   carry on to the next slide, a table keeping one type size throughout. All of it
   can be edited like anything you insert yourself, and ⌘Z still takes the
   whole paste back in one step.
-- **Suggest layouts.** Pick ⧉ Apply layout… in the slide panel (or ⌘K →
-  Suggest layouts) and the slide's own content is offered in up to six
-  arrangements that fit it — a picture beside the text or filling the slide, a
-  title and its text, columns, a big number, a centred title, a quote, a figure
-  with its caption — each drawn as a live thumbnail. They are worked out on
-  your computer, nothing is uploaded, and the same slide always gets the same
-  suggestions. One click rearranges the slide as one undo step and keeps every
-  element: nothing is added, removed or rewritten, and colours stay yours
-  (only the full-bleed picture turns its text white, and that text then stops
-  following the theme's colours). Right-to-left text stays aligned to the
-  right, and tables and code are moved but never squeezed. Because the elements
-  stay the same, a duplicated slide set to Morph animates into its new
-  arrangement.
-- **Themes: restyle a whole deck in one click.** File ▸ Themes… (also in ⌘K and
-  the slide panel's Theme section) shows eight themes — Classic, Bento, Paper,
-  Swiss, Mint, Midnight, Ember and Terminal — each previewing the slide you are
-  on. Pick one and every slide takes its colours, fonts and chart colours at
-  once; colours you chose yourself stay as they are (see-through ones too),
-  each tile shows exactly what clicking it will do, clicking the theme the deck
-  already has changes nothing, text that would become hard
-  to read on its new background is given a readable theme colour, a big number
-  that a wider font would push onto a second line is set a little smaller so it
-  still fits its box, and one ⌘Z (also while the gallery is open) takes the
-  whole restyle back. Works offline, and older versions of Bento open
-  a restyled deck with the same colours. The built-in layouts now follow the
-  deck's theme too, so a new slide on a dark deck comes out dark; their grey
-  text is now the deck's text colour, slightly faded, which on a white slide
-  looks almost exactly like before.
-- **New from template.** File ▸ New from template… (also in ⌘K, and at the
-  foot of the New-slide picker) opens six ready-made decks: a pitch deck, a
-  project status update, a lesson, a product launch, a research talk and a
-  sprint retrospective. Each is a complete, editable deck of 7 to 9 slides with
-  its own colours, type and layouts, charts and tables, and speaker notes that
-  coach the presenter. They are built into the file, so they work offline and
-  need no account. Use template replaces this deck's slides and theme but keeps
-  its name, document properties and live session; Add its slides puts them
-  after the current slide in this deck's own colours. ⌘Z undoes either in one
-  step. The template's layouts then appear under This document in the
-  New-slide picker, so new slides match it. Template text is in English.
-  Every template passes an accessibility review as shipped: each chart has
-  alt text that reads out its values, every slide (quote slides included) has
-  a title, all text reaches WCAG contrast against what lies behind it, and
-  each slide's layer order is its reading order.
+- **Four themes come with a backdrop, and every theme previews live.** Aurora,
+  Dune, Blueprint and Bloom lay a soft backdrop under every slide: a gentle
+  gradient, a glow of the accent colour or a faint pattern of arcs or grid
+  lines, on ordinary slides and (in their own shade) on section slides. The
+  backdrop follows the deck's colours if you change them later, stays put
+  while you edit (it is locked, so clicks go to your content), and goes away
+  when you pick a theme without one or give a slide a colour of its own.
+  "Send to back" puts things just above it, never behind it. In
+  the Themes panel, now docked beside the slide, hover over a theme (or
+  arrow to it) to see it on the slide itself before you apply it; nothing
+  changes until you click. Works offline, and older versions of Bento show
+  the same backdrop. Applying a layout there takes the backdrop off that
+  slide; choosing the theme again here puts it back. (Older versions list it
+  as a layout of the deck's own, "Theme backdrop".)
 - **Insert a diagram.** The new Diagram button (and ⌘K, Add a diagram…) draws
   a process, cycle, timeline, pyramid, 2×2 matrix, comparison columns, funnel,
   org chart or Venn diagram in your deck's colours, with live previews and 2–8
@@ -152,6 +149,34 @@ pre-1.0.
   draws them with square ends. The path tools (Corner, Smooth, Close path) and
   the line-end tips no longer appear for a path made of several parts, where
   they would have merged its parts or put arrowheads on its seams.
+- **Suggest layouts.** Pick ⧉ Apply layout… in the slide panel (or ⌘K →
+  Suggest layouts) and the slide's own content is offered in up to six
+  arrangements that fit it — a picture beside the text or filling the slide, a
+  title and its text, columns, a big number, a centred title, a quote, a figure
+  with its caption — each drawn as a live thumbnail. They are worked out on
+  your computer, nothing is uploaded, and the same slide always gets the same
+  suggestions. One click rearranges the slide as one undo step and keeps every
+  element: nothing is added, removed or rewritten, and colours stay yours
+  (only the full-bleed picture turns its text white, and that text then stops
+  following the theme's colours). Right-to-left text stays aligned to the
+  right, and tables and code are moved but never squeezed. Because the elements
+  stay the same, a duplicated slide set to Morph animates into its new
+  arrangement.
+- **Check accessibility.** File ▸ Check accessibility (or ⌘K, "accessibility")
+  lists what stands between your deck and someone using a screen reader or
+  sitting at the back of the room: pictures, diagrams and charts with no alt
+  text, text that is too faint against what is behind it (measured where its
+  letters actually are), slides with no title or the same title as another,
+  very small text, slides read aloud in a different order than they are laid
+  out, empty text boxes, charts that tell series apart by colour alone,
+  endless motion, and clips that play on their own without controls. Click a
+  row to go to it. Most rows have a fix one click away — Add alt text, Mark
+  decorative, Use as title, Fix order (which never changes how the slide
+  looks), Delete, Add legend, Show controls — and each one is a single undo.
+  The list keeps up as you, or anyone editing with you, change the deck. Mark
+  decorative records that a picture needs no description; older versions of
+  Bento show such a deck exactly as before. While you edit, screen readers now
+  also hear which slide you are on and what you have selected.
 - **Text boxes can shrink their text to fit.** Turn on Format ▸ Text ▸ Shrink
   text on overflow (or ⌘K, "Shrink text on overflow") and the text gets
   smaller as you type, paste or narrow the box, and grows back to the size
@@ -174,20 +199,48 @@ pre-1.0.
   deck's author and names already used in the deck — no accounts. Status
   travels in the file and the live session; it is never shown in the show,
   print or exports, and audience copies and templates leave it out.
-- **Themes, part 2: backdrops and a live preview.** Four new themes — Aurora,
-  Dune, Blueprint and Bloom — lay a soft backdrop under every slide: a gentle
-  gradient, a glow of the accent colour or a faint pattern of arcs or grid
-  lines, on ordinary slides and (in their own shade) on section slides. The
-  backdrop follows the deck's colours if you change them later, stays put
-  while you edit (it is locked, so clicks go to your content), and goes away
-  when you pick a theme without one or give a slide a colour of its own.
-  "Send to back" puts things just above it, never behind it. In
-  the Themes panel, now docked beside the slide, hover over a theme (or
-  arrow to it) to see it on the slide itself before you apply it; nothing
-  changes until you click. Works offline, and older versions of Bento show
-  the same backdrop. Applying a layout there takes the backdrop off that
-  slide; choosing the theme again here puts it back. (Older versions list it
-  as a layout of the deck's own, "Theme backdrop".)
+- **A live show survives a lost connection.** When the connection drops, the
+  presenter is told that the audience is not receiving, and the show goes live
+  again by itself on the same slide; after ten minutes away it stays ended, and
+  says so. While a broadcast starts, the button says that it is connecting and
+  another press cancels it; if the relay can't be reached it gives up after 45
+  seconds and says so, instead of waiting without a word and perhaps going live
+  later. The audience now gets every edit it may see while the show runs.
+- **A saved file no longer holds what you deleted.** The part of a file that
+  lets copies edited apart be merged used to keep deleted text and the last
+  values of deleted elements, readable to anyone who opened the file's source,
+  also in decks nobody had shared. Saving with this version clears it out. Files
+  and copies saved before still hold it, and so does an edit that goes out when
+  you go live (see the first entry).
+- **Offline mode reaches every open tab.** Turning it on (in About) now
+  disconnects every open live deck in that browser at once and cuts a download
+  under way; before, a tab could stay connected. What you write meanwhile stays
+  in the file, and the decks connect again when you turn it off. The Share
+  button says when offline mode is on. It belongs to the browser, not to the
+  file, as before.
+- **Start or stop sharing in one tab, and every open tab of that deck in the
+  same browser follows,** and says so. Tabs still running an older version, and
+  other browsers, do not.
+- **A very large edit no longer blocks the ones after it.** In a live deck, a
+  large new slide or a long text now reaches everyone. A single picture or
+  value over the live limit (about 1 MB) still can't be sent: Bento tells you,
+  and everything else you change still gets through.
+- **Two people changing the same text at the same moment end with the same
+  text.** In rare cases their copies could stay different without a word.
+  Something placed between two items that were added at the same spot now stays
+  there for everyone.
+- **Keys typed in a dialog stay in the dialog.** With Export slides as images,
+  Compress pictures or Document properties open, Delete, the arrow keys and
+  tool letters no longer delete, move or edit what is selected on the slide
+  behind it, ⌘V no longer pastes onto that slide, and Space presses the
+  dialog's button instead of grabbing the canvas. Esc now closes an open menu
+  in the top bar.
+- **Saving works in more places.** Where the browser refuses to show its save
+  dialog, Bento downloads the file instead. In a very large deck (over about
+  127 MB), automatic saving no longer stops for good when the browser can't
+  store the recovery copy.
+- **The dimmed prompt in an empty text box goes away as soon as you start
+  editing it.**
 
 ## [1.3.2] — 2026-12-10
 

@@ -107,7 +107,7 @@ Both are generated with WebCrypto in your browser. **Neither ever leaves the
 file or your machine.** The relay only ever sees the *hash* of the content key
 and the *public* half of the writer key.
 
-- **"Rotate keys" = revocation.** It mints a fresh room and fresh keys. Every
+- **Resetting access (*Share → Reset access…*) = revocation.** It mints a fresh room and fresh keys. Every
   copy handed out before the rotation can no longer follow the new session —
   the old key opens the old file, not the live room.
 - **Possession of the file is membership.** Anyone you give the file to holds
@@ -198,10 +198,9 @@ point.
 - **The room key is a read capability.** Anyone you give the file to can read
   the live session and the document. That's the model — the file *is* the
   invitation.
-- **Undo under live collaboration is snapshot-based (LWW).** If two people edit
-  the same property at once, last-writer-wins; an undo can revert a
-  collaborator's concurrent same-property edit. They redo, and the CRDT keeps
-  everyone converged — but it is not per-user isolated undo.
+- **Two people changing the same property at once: the last writer wins.** Undo
+  takes back only your own change (since 1.3.2): what someone else has changed
+  since stays as they left it, and Bento says when it kept something.
 - **Same-machine tab sync is cooperative.** Two tabs on one computer sync over
   BroadcastChannel — same trust domain, *not* relay-enforced. Read-only is
   enforced over the network, disabled-in-UI locally.
