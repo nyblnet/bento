@@ -20,6 +20,18 @@ will say so here.
 
 ## Unreleased
 
+- **Two people at once, without getting in each other's way.** A number or a
+  name you are typing in the Format panel (or a page's name in its tab) waits
+  for you: somebody else's edit neither takes it half typed nor cuts it up, and
+  Escape shows the value it has now. Somebody renaming or recolouring the page,
+  or adding, moving and deleting other pages, no longer ends your pen stroke,
+  eraser, lasso, open shape picker or keyboard connection. Two people typing in
+  one label see each other's letters as they come, wherever each types, and the
+  caret stays put; closing the label is one undo step, and undoing it takes back
+  your letters alone. If the shape or the page you are typing in is deleted,
+  your words go on as text on the page (a comment as a comment), and you are
+  told. Undo and redo leave alone what somebody else has changed since, and do
+  not bring back what they deleted.
 - **Present a drawing.** Present (F5, Ctrl/⌘+Enter, the bar or More) turns
   the board into a talk without leaving the file: its frames are the steps,
   in reading order (rows from the top, then left to right), page by page; a

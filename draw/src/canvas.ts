@@ -49,7 +49,9 @@ import { InkTools, isInkTool, type InkTool } from './inktools.ts'
 import { AssetUrls } from './imagein.ts'
 import { assetRefs, captionBounds, lockAspect } from './images.ts'
 import { POINTER_FRESH_MS, freeSpot, overlaps } from './place.ts'
-import { rebaseText } from './textmerge.ts'
+import { editAt, inToken, lettersOf, placeByText, placeEdit, rebaseText } from './textmerge.ts'
+import type { Letter } from './textmerge.ts'
+import { tokenize } from './sync/crdt.ts'
 import { describeEdge, describeLinks, joinedTo, linkable, linkTargets, nameAndKind, nameOf, stepTarget, wayOfKey } from './keylink.ts'
 import { DropPicker, recentKinds, rememberKind } from './droppicker.ts'
 import { dropConnect, dropEnd, kindDropBox, pickable, pickerKinds, stillThere } from './drop.ts'
@@ -62,6 +64,41 @@ export type Tool = { t: 'select' } | { t: 'pan' } | { t: 'place'; kind: string }
 
 export interface Camera { x: number; y: number; z: number }
 
+/** The label being typed into, and the text box over it. */
+interface Editing {
+  id: string
+  ta: HTMLTextAreaElement
+  /** what the label said when it was opened */
+  base: string
+  /** what the text box and the model last agreed on */
+  seen: string
+  /** this person changed it */
+  typed: boolean
+  /** they did since the engine last looked */
+  unsent: boolean
+  composing: boolean
+  /** typed inside a "<…>" and not taken yet (takeLabel) */
+  held: boolean
+  /** the caret after the last letter typed */
+  at: number
+  /** the letters of `seen`, from just before somebody else's change or the
+   *  start of a composition */
+  letters?: Letter[]
+  /** where the label is on the page */
+  box?: Box
+}
+
+/** What the canvas asks the sync session about a label (main.ts). */
+export interface Labels {
+  /** send what was changed since it last looked, now */
+  flush(): void
+  /** the letters of an item's label, by id; undefined when none is known yet */
+  toks(pageId: string, id: string): readonly Letter[] | undefined
+}
+
+/** A label as a text box holds it. */
+const lines = (s: string | undefined): string => (typeof s === 'string' ? s : '').replace(/\r\n?/g, '\n')
+
 export interface CanvasHooks {
   /** the tool changed (a placed shape returns to Select) */
   onTool(tool: Tool): void
@@ -73,6 +110,8 @@ export interface CanvasHooks {
   /** a label was committed: called inside that change, so what it does to
    *  the page (a mind-map topic fitting its words) is the same undo step */
   onLabel?(id: string): void
+  /** something happened to what this person is doing that they must be told */
+  onSay?(text: string): void
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -206,7 +245,11 @@ export class Canvas {
   /** fingers on the canvas now, by pointer id */
   private touches = new Map<number, Pt>()
   /** `base`: the label as it was when the box opened (textmerge.ts) */
-  private editing: { id: string; ta: HTMLTextAreaElement; base: string } | null = null
+  private editing: Editing | null = null
+  /** the sync session's side of a label being typed (main.ts); null in a copy
+   *  that sends nothing */
+  labels: Labels | null = null
+  private docShown: unknown = null
   private spaceDown = false
   private cullQueued = false
   private pageShown = ''
@@ -229,7 +272,7 @@ export class Canvas {
   private linkHeld = ''
 
   constructor(private store: Store, host: HTMLElement, private hooks: CanvasHooks) {
-    store.dropGesture = () => { if (!this.busy && !this.ink.busy) return false; this.cancelDrag(); return true }
+    store.dropGesture = () => { if (!this.busy && !this.ink.busy) { this.closeEditor(true); return false } this.cancelDrag(); return true }
     const root = (this.root = document.createElement('div'))
     root.className = 'd-canvas'
     root.tabIndex = 0
@@ -282,6 +325,7 @@ export class Canvas {
     store.on('doc', () => this.onDoc())
     store.on('view', () => this.onView())
     store.on('remote', () => this.onRemote())
+    store.on('marking', () => { const ed = this.editing; if (ed && !ed.composing && !ed.held) ed.letters = this.lettersNow(ed) })
     this.rebuild()
     this.relabel()
   }
@@ -448,15 +492,9 @@ export class Canvas {
   /** Start again from the model: a page switch, an undo of the page list, a
    *  replaced document. */
   rebuild(): void {
-    this.closeEditor(false)
+    // a label being typed in the same drawing, on a page still shown, goes on
+    if (!(this.editing && this.docShown === this.store.doc && this.store.pageId === this.pageShown && itemOf(this.page, this.editing.id))) this.closeEditor(false)
     this.closeDrop(false)
-    for (const n of this.nodes.values()) n.remove()
-    this.lookup = null
-    this.nodes.clear()
-    this.routes.clear()
-    this.reaches.clear()
-    this.grid.clear()
-    this.z.clear()
     this.drag = null
     // a stroke, an eraser drag or a lasso belongs to the page it began on
     this.ink.cancel()
@@ -464,14 +502,39 @@ export class Canvas {
     this.hover = null
     this.way = null
     this.endLink(false)
+    this.remount()
+  }
+
+  /** The page's colour, which is not one of its items. */
+  private paintPaper(): void {
+    const bg = this.page.bg
+    this.root.style.backgroundColor = bg && /^#[0-9a-fA-F]{3,8}$/.test(bg) ? bg : PAPER
+  }
+
+  /** Every item of the page drawn again from the model. What this person is in
+   *  the middle of (a label, a stroke, a drag, an open picker) is no item, and
+   *  carries on. */
+  private remount(): void {
+    for (const n of this.nodes.values()) n.remove()
+    this.lookup = null
+    this.nodes.clear()
+    this.routes.clear()
+    this.reaches.clear()
+    this.grid.clear()
+    this.z.clear()
     const page = this.page
     this.pageShown = page.id
-    this.root.style.backgroundColor = page.bg && /^#[0-9a-fA-F]{3,8}$/.test(page.bg) ? page.bg : PAPER
+    this.docShown = this.store.doc
+    this.paintPaper()
     page.shapes.forEach((it, i) => this.z.set(it.id, i))
     // shapes first: an edge's bounds need its route, and a route needs shapes
     for (const it of page.shapes) if (isShape(it)) this.grid.set(it.id, this.boundsOf(it))
     for (const it of page.shapes) if (isEdge(it)) this.grid.set(it.id, this.boundsOf(it))
     this.cull()
+    if (this.editing) {
+      this.nodes.get(this.editing.id)?.classList.add('d-editing')
+      this.placeEditor()
+    }
     this.paintOverlay()
   }
 
@@ -501,6 +564,7 @@ export class Canvas {
    *  and let go of a gesture whose item they deleted. A gesture on what still
    *  exists runs on; it commits as this person's change on release. */
   private onRemote(): void {
+    this.keepWords()
     const c = this.store.lastChange
     const d = this.drag
     const on = (id: string): boolean => !!itemOf(this.page, id)
@@ -525,28 +589,19 @@ export class Canvas {
         d.orig.set(id, JSON.stringify(o))
       }
     }
-    if (c.full || this.store.pageId !== this.pageShown) {
-      if (this.store.pageId !== this.pageShown) { this.rebuild(); return }
-      // the page shown was redrawn from scratch (its colour, its name): what
-      // this person is in the middle of, a label or a gesture, carries on
-      const { editing, drag, ghost } = this
-      this.editing = null
-      this.rebuild()
-      this.drag = drag
-      this.ghost = ghost
-      if (editing) {
-        this.editing = editing
-        this.nodes.get(editing.id)?.classList.add('d-editing')
-        this.placeEditor()
-        this.paintOverlay()
-      }
-      return
-    }
+    // Only the page this tab is on being deleted ends what this person is in
+    // the middle of. Its colour or its name changing, or other pages coming,
+    // going and moving, end nothing.
+    if (this.store.pageId !== this.pageShown) { this.rebuild(); return }
+    this.followLabel()
+    if (c.look) this.paintPaper()
+    if (c.full) { this.remount(); return } // this page went and came back in one change
     if (c.ids.size || c.order) { this.onDoc(); return }
     this.paintOverlay()
   }
 
   private onView(): void {
+    this.keepWords()
     if (this.store.pageId !== this.pageShown) { this.rebuild(); return }
     if (this.editing && !this.store.selection.has(this.editing.id)) this.closeEditor(true)
     if (this.way && !this.store.selection.has(this.way.id)) this.way = null
@@ -1605,11 +1660,23 @@ export class Canvas {
     ta.spellcheck = false
     ta.setAttribute('aria-label', t('Text'))
     ta.dir = 'auto'
-    this.editing = { id, ta, base: it.text ?? '' }
+    // a text box has its own line ends; from here on, what it says is `seen`
+    this.editing = { id, ta, base: ta.value, seen: ta.value, typed: false, unsent: false, composing: false, held: false, at: -1 }
     this.root.append(ta)
     this.nodes.get(id)?.classList.add('d-editing')
     this.placeEditor()
-    ta.addEventListener('input', () => this.placeEditor())
+    const ed = this.editing
+    ta.addEventListener('beforeinput', () => {
+      // Letters typed in two places are sent apart: the engine finds what was
+      // typed since it last looked as ONE run, and two of them with somebody
+      // else's letters between would take those along.
+      if (!ed.composing && (ta.selectionStart !== ed.at || ta.selectionEnd !== ed.at)) { if (ed.held) this.takeLabel(true); this.sendLabel(ed) }
+    })
+    ta.addEventListener('input', () => { if (!ed.composing) this.takeLabel(); this.placeEditor() })
+    // A word being composed is the input method's until it is finished: it is
+    // neither sent nor touched, and then goes where it was begun.
+    ta.addEventListener('compositionstart', () => { this.takeLabel(true); this.sendLabel(ed); ed.letters = this.lettersNow(ed); ed.composing = true })
+    ta.addEventListener('compositionend', () => { ed.composing = false; this.takeLabel(); this.placeEditor() })
     ta.addEventListener('keydown', (e) => {
       // Save and Present are the app's here too, and take the label as typed.
       // Stopped with the rest, they were the browser's Save Page and Reload.
@@ -1646,6 +1713,7 @@ export class Canvas {
       middle = look.valign === 'middle'
       ta.style.textAlign = look.align
     }
+    ed.box = box
     const p = this.toScreen({ x: box.x, y: box.y })
     ta.style.width = `${Math.max(40, box.w * z)}px`
     ta.style.font = `${look.bold ? 600 : 400} ${size * z}px/${LINE_HEIGHT} ${FONT}`
@@ -1657,20 +1725,151 @@ export class Canvas {
     ta.style.top = `${middle ? p.y + (box.h * z - h) / 2 : p.y}px`
   }
 
+  // The label being typed into is the drawing's all along: each letter goes
+  // into the model as it is typed (takeLabel), the session sends it, and the
+  // engine knows it by its id (textmerge.ts). Somebody else's letters come into
+  // the text box the same way (followLabel). Closing it records one undo step.
+
+  private lettersNow(ed: Editing): Letter[] {
+    return lettersOf(this.labels?.toks(this.pageShown, ed.id), ed.seen, tokenize)
+  }
+
+  private sendLabel(ed: Editing): void {
+    if (ed.unsent) this.labels?.flush()
+    ed.unsent = false
+  }
+
+  /**
+   * What is in the text box into the model.
+   *
+   * The engine takes a "<…>" or a "&…;" in the words as ONE letter, so every
+   * key typed in one replaces all of it, and two people typing in one at the
+   * same moment would leave a copy per key. What is typed there waits in the
+   * text box, until typing goes on somewhere else or the label is closed
+   * (`all`), and goes as one change.
+   */
+  private takeLabel(all = false): void {
+    const ed = this.editing
+    const it = ed && itemOf(this.page, ed.id)
+    if (!ed || !it) return
+    const { ta } = ed
+    const value = ta.value
+    const now = lines(it.text)
+    let next = now
+    let at = ed.held ? ed.at : ta.selectionEnd
+    if (value !== ed.seen) {
+      if (!all && !ed.held && now === ed.seen) {
+        const cut = editAt(ed.seen, value, at)
+        if (inToken(value, cut.start, cut.start + cut.ins.length, tokenize) || inToken(ed.seen, cut.start, cut.end, tokenize)) {
+          this.sendLabel(ed)
+          ed.letters = this.lettersNow(ed)
+          ed.held = true
+        }
+      }
+      if (!all && ed.held) { ed.at = ta.selectionEnd; return }
+      if (now === ed.seen) next = value
+      else {
+        // they changed it while this word was composed: it goes after the
+        // letter it was begun after, and takes only the letters it replaced
+        const cut = editAt(ed.seen, value, at)
+        const put = placeEdit(ed.letters ?? [], this.labels?.toks(this.pageShown, ed.id) ?? [], cut.start, cut.end, cut.ins)
+        next = put?.text ?? rebaseText(ed.seen, value, now)
+        at = put?.at ?? placeByText(value, next, at)
+      }
+      if (next) it.text = next
+      else delete it.text
+      ed.typed = ed.unsent = true
+    } else if (now !== value) at = this.placeNow(ed, at, now)
+    ed.seen = next
+    if (value !== next) {
+      // typing went on somewhere else: the caret is there, not after this edit
+      const [a, b] = ed.held ? [ta.selectionStart, ta.selectionEnd].map((x) => placeByText(value, next, x)) : [at, at]
+      ta.value = next
+      ta.setSelectionRange(a, b)
+    }
+    ed.held = false
+    ed.at = at
+    if (ed.unsent && next !== now) this.store.typing(ed.id)
+  }
+
+  /** Where the place `at` in the text box is, now that the label says `now`. */
+  private placeNow(ed: Editing, at: number, now: string): number {
+    const put = placeEdit(ed.letters ?? [], this.labels?.toks(this.pageShown, ed.id) ?? [], at, at, '')
+    return put && put.text === now ? put.at : placeByText(ed.seen, now, at)
+  }
+
+  /** Somebody else changed the drawing: their letters into the text box, the
+   *  caret and the selection still at the letters they were at. */
+  private followLabel(): void {
+    const ed = this.editing
+    const it = ed && itemOf(this.page, ed.id)
+    if (!ed || !it || ed.composing || ed.held) return
+    const now = lines(it.text)
+    if (now !== ed.seen) {
+      const { ta } = ed
+      const [a, b, way] = [ta.selectionStart, ta.selectionEnd, ta.selectionDirection]
+      const na = this.placeNow(ed, a, now)
+      const nb = a === b ? na : this.placeNow(ed, b, now)
+      ta.value = ed.seen = now
+      ta.setSelectionRange(na, nb, way)
+      if (ed.at === b) ed.at = nb
+    }
+    this.placeEditor()
+  }
+
+  /**
+   * Somebody else deleted what this person is typing in: the shape, or the page
+   * it is on. What was typed is not lost with it. It goes on as free text, where
+   * the shape was, or in the middle of the page now open; the text box is the
+   * same one, so the caret, a word being composed and the next key are where
+   * they were (put away, that key would be a shortcut). One undo step, when it
+   * is closed. Opened and not typed in, it is only said.
+   */
+  private keepWords(): void {
+    const ed = this.editing
+    if (!ed || itemOf(this.page, ed.id)) return
+    const { ta, box } = ed
+    const typed = (ed.typed || ta.value !== ed.seen) && !!ta.value.trim()
+    const moved = this.store.pageId !== this.pageShown
+    this.editing = null
+    if (!typed) { ta.remove(); this.root.focus({ preventScroll: true }) }
+    // after this change is in and drawn: what is made here is this person's
+    queueMicrotask(() => {
+      if (!typed) { if (!moved) this.hooks.onSay?.(t('The shape you were typing in was deleted.')); return }
+      const v = this.viewBox()
+      const s = newShape(uid('s'), 'text', v.x + v.w / 2, v.y + v.h / 2)
+      if (box) {
+        s.w = Math.max(s.w, Math.round(box.w))
+        if (moved) s.x = Math.round(v.x + (v.w - s.w) / 2)
+        else { s.x = Math.round(box.x); s.y = Math.round(box.y) }
+      }
+      s.text = ta.value
+      this.page.shapes.push(s)
+      Object.assign(ed, { id: s.id, base: '', seen: ta.value, typed: true, unsent: true, held: false, letters: undefined })
+      this.editing = ed
+      this.store.typing(s.id, true)
+      this.store.select([s.id])
+      this.nodes.get(s.id)?.classList.add('d-editing')
+      this.placeEditor()
+      this.hooks.onSay?.(moved ? t('The page you were on was deleted. What you were writing goes on here.') : t('The shape you were typing in was deleted. Your words go on here as text.'))
+    })
+  }
+
   private closeEditor(commit: boolean): void {
     const ed = this.editing
     if (!ed) return
+    ed.composing = false
+    if (commit) this.takeLabel(true)
     this.editing = null
-    const value = ed.ta.value.replace(/\r\n?/g, '\n').replace(/\s+$/, '')
     ed.ta.remove()
     this.nodes.get(ed.id)?.classList.remove('d-editing')
     const it = itemOf(this.page, ed.id)
-    // what somebody else typed into this label meanwhile stays (textmerge.ts)
-    const merged = it ? rebaseText(ed.base, value, it.text ?? '') : value
-    if (commit && it && (it.text ?? '') !== merged) {
-      this.store.change(() => {
-        if (merged) it.text = merged
+    if (commit && it && ed.typed) {
+      const text = ed.seen.replace(/\s+$/, '')
+      const step = this.store.change(() => {
+        if (text) it.text = text
         else delete it.text
+        if (text === ed.base) return
         // free text grows to hold what was typed; it is never clipped by its own box
         if (isShape(it) && it.kind === 'text') {
           const l = labelLayout(it, this.measure)
@@ -1678,6 +1877,8 @@ export class Canvas {
         }
         this.hooks.onLabel?.(it.id)
       })
+      // it says what it said before: no step, but what was sent is not that
+      if (!step) this.store.typing(it.id)
     }
     // free text nobody typed into is not left behind as an invisible box
     if (it && isShape(it) && it.kind === 'text' && !it.text) {
