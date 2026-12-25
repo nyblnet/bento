@@ -21958,6 +21958,27 @@ flag did not follow, so such a tab stayed offline and saved a file that was swit
 
 Guarded by section Xd of `scripts/test-draw-editor-browser.mjs`.
 
+## 2026-12-24 — bento/draw: two people at once
+
+Measured with two tabs of one file, then fixed. What other work on draw should keep:
+
+- **A field being typed in holds the panel's repaint**, and is confirmed by Enter or by leaving it. The browser fires `change` on
+  a field that is removed with something typed in it, so that event alone never commits; the value goes only to the shape or page
+  the field was drawn for.
+- **Only the page shown being deleted may end what somebody is doing**, and then it is said. A page's own settings repaint its paper.
+- **A label is shared as it is typed**, not when it is closed: letters get their ids from the sync engine, which finds what changed
+  since it last looked as one run, so a second place typed in is sent apart. The remaining comparison of texts is in undo, whose
+  history keeps texts: a label is taken back letter by letter, and among equal letters it cannot tell whose is whose.
+- **A `<…>` or `&…;` in a label is one letter to the engine** (its tokens are made for slides' HTML). What is typed inside one is held
+  and goes as one change, so two people typing there at the same moment can leave one copy of it, not one per key. Labels whose `<`
+  and `&` do not group would end that, but change what is sent: to be decided before the first release.
+- **Words outlive what they were typed in.** Its shape deleted, a label being typed goes on as free text where the shape was; its
+  page deleted, on the page now open. Free text, not a new copy of the shape: the shape was deleted on purpose.
+- **Undo takes away only what is still as the step left it.** A shape, page or comment somebody else has worked on since stays, and
+  that is said; what they deleted does not come back by undo or redo; of an order, only what the step moved goes back.
+
+Guarded by sections AR to AV of `scripts/test-draw-editor-browser.mjs` and by `scripts/test-draw-sync.ts` (4 and 7).
+
 ## 2026-12-21 — bento/mail: a year of mail in one file (proposed, needs maintainer; unreleased)
 
 Design and measurements in `docs/mail-large-mailboxes.md`, numbers from
@@ -23428,6 +23449,58 @@ talk, spaces, type or draw stayed connected and sent what was typed. bento/mail 
   and paths it can read, so `test-offline.ts`, which scans every app, did not run for a change to an app. 20 fast rigs had that gap.
 
 Guarded by `scripts/test-offline.ts`, `scripts/test-offline-tabs-browser.mjs`, `scripts/test-sharing-tabs.ts` and `scripts/test-check.mjs`.
+
+## 2026-12-24 — bento/mail: what offline mode means for mail (provisional, recommended; unreleased)
+
+- **One switch, the kernel's.** Mail has no switch of its own: it follows the one other Bento pages of the same origin set,
+  also while open (`onOfflineSwitch`). A switch in mail's Preferences is a possible addition.
+- **What the kernel cannot refuse, mail does.** A message's pictures are the browser's own loads: with the switch on none is
+  let into the frame, and an open message drawn with them is drawn again without. Off again loads nothing unasked: a
+  picture tells the sender when the mail was read.
+- **Pages in a tab are refused too**, as slides refuses a link in a show: links in messages, unsubscribe pages and Join say
+  that links are off and offer the address to copy.
+- **A cut request is never called unsent.** Cut during EmailSubmission/set, a cancel or a one-click unsubscribe, the app says
+  that it is not known, as it does when the network is lost; it never sends again by itself. Refused before it started, it says that nothing was sent.
+- **Off again, every account that was offline syncs**, once. Nothing that was refused is retried.
+  An error only the person can end (a refused sign-in, a host to allow) stays said while offline mode is on.
+- **Nothing promises a send while it is on.** The composer, the hold bar and an invitation's card say that Send goes to Drafts.
+- Guarded by `scripts/test-mail-offline-browser.mjs` (full) and the kernel's `scripts/test-offline.ts`.
+
+## 2026-12-24 — bento/mail: the offline switch in mail's Preferences (unreleased)
+
+- **The owner asked for it.** It replaces "mail has no switch of its own" above. It is the kernel's switch (`setOffline`), not a
+  setting of mail's: the row shows the state as it is, whichever tab turned it.
+- **It says how far it reaches.** The state is kept per origin, so it covers the Bento pages this browser opens from the same
+  place, not every one it can open. Where the browser keeps no site data it holds for this tab until a reload, and says so.
+- **The bar says Offline mode before anything else**, one click from the switch: with no account too, for pictures and links
+  are off, and over a refused sign-in, which cannot be mended before it is off. The Accounts sheet says both.
+- **Mail a server holds for later still goes out**, and the row says so: no switch here reaches it.
+- **It says what becomes of a message on its way out** in the row itself, before and after; no second dialog.
+
+## 2026-12-24 — kernel: what was deleted leaves its identity behind, never its content
+
+A saved file held every letter that was typed and deleted, and the last values of a deleted slide, its notes included, in plain
+text in `collab.sync`: also in a file nobody had shared (slides, spaces, type), and in every invite copy. The rule is in PLATFORM.md §5.
+
+- **A deleted letter keeps its id and loses the letter** (`withoutDeleted`). Its id is where an older copy anchors what it typed
+  beside it; nothing reads the letter again. A copy that still has it cannot bring it back: a merge takes the ids, and the next save
+  empties what came along.
+- **A deleted node's last values go when the delete is newer than they are.** They are kept for a re-insert that is older than they
+  are, and such a one is older than the delete too, so it does not bring the node back. Newer ones stay: they are needed.
+- **A file whose sharing was stopped keeps its state, brought up to date.** One without a state still gets none.
+- **Not yet: edits that go out late.** Going live sends the edits made since the file was opened as they were made, with what was
+  deleted since. Emptying them was built and held back: with the letters of a living text blanked, copies that type before the later
+  edits arrive count from different texts, and one side's words are lost. An emptied edit can also outgrow the frame limit, or leave
+  another waiting for it, and waiting edits are not saved. Nobody's words may be lost for this.
+- **Not yet: pictures.** One whose element was deleted stays in the document's list of pictures.
+- **What stays.** That something was deleted, when, and by which random id. A 32-bit hash of the text that a paragraph's letters were
+  first counted from: two copies that begin at the same text have to name its letters alike, and 1.3.2 reads that name, so it cannot
+  be salted; a very short text can be guessed from it. Version history that an app keeps in the document (spaces, type) is content.
+  Files saved before stay as they are until a version with this saves them, and slides 1.3.2 goes on saving it all.
+
+The saved state was held to the engine before it by random lives, some copies on slides 1.3.2: equal documents after every step.
+Guarded by `scripts/test-deleted-content.ts`, `scripts/test-deleted-content-browser.mjs`, `scripts/test-share-opt-in.ts` and
+`scripts/test-sync-equiv.ts`.
 
 ## 2026-12-24 — bento/talk: what somebody is writing in can go away, and the cursor never moves to another conversation
 
