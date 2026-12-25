@@ -1554,4 +1554,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "Otomatik geçişi duraklat (A)",
   "Resume auto-advance (A)": "Otomatik geçişi sürdür (A)",
   "Pause or resume auto-advance": "Otomatik geçişi duraklat veya sürdür",
+  "Auto-advance waits while the show’s window is covered or minimised.": "Gösteri penceresi örtülüyken veya simge durumundayken otomatik geçiş bekler.",
 }

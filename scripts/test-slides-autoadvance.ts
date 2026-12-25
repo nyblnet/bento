@@ -137,6 +137,11 @@ console.log('\n1. resolveAutoAdvanceSeconds & isDeckAutoAdvanceEnabled\n')
     'interactive state slide defaults to 0 instead of inheriting deck autoAdvance',
   )
   ok(
+    resolveAutoAdvanceSeconds({ hidden: true }, { present: { autoAdvance: 5 } }) === 0
+      && resolveAutoAdvanceSeconds({ hidden: true, autoAdvance: 3 }, { present: { autoAdvance: 5 } }) === 3,
+    'a hidden, link-only slide holds too, unless it has a time of its own',
+  )
+  ok(
     resolveAutoAdvanceSeconds({ stateOf: 's1', autoAdvance: 3 }, { present: { autoAdvance: 5 } }) === 3,
     'interactive state slide honors explicit slide.autoAdvance > 0',
   )

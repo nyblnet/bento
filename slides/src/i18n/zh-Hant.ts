@@ -1492,4 +1492,5 @@ export const zhHant: Catalog = {
   "Pause auto-advance (A)": "暫停自動播放 (A)",
   "Resume auto-advance (A)": "繼續自動播放 (A)",
   "Pause or resume auto-advance": "暫停或繼續自動播放",
+  "Auto-advance waits while the show’s window is covered or minimised.": "放映視窗被遮住或最小化時，自動播放會等待。",
 }

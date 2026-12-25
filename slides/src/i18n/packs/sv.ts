@@ -1552,4 +1552,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "Pausa autobyte (A)",
   "Resume auto-advance (A)": "Återuppta autobyte (A)",
   "Pause or resume auto-advance": "Pausa eller återuppta autobyte",
+  "Auto-advance waits while the show’s window is covered or minimised.": "Autobytet väntar medan visningens fönster är täckt eller minimerat.",
 }

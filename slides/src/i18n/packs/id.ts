@@ -1553,4 +1553,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "Jeda lanjut otomatis (A)",
   "Resume auto-advance (A)": "Lanjutkan otomatis (A)",
   "Pause or resume auto-advance": "Jeda atau lanjutkan lanjut otomatis",
+  "Auto-advance waits while the show’s window is covered or minimised.": "Lanjut otomatis menunggu selama jendela pertunjukan tertutup atau diminimalkan.",
 }

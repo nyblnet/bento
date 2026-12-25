@@ -1559,4 +1559,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "مکث پیشروی خودکار (A)",
   "Resume auto-advance (A)": "ادامه پیشروی خودکار (A)",
   "Pause or resume auto-advance": "مکث یا ادامه پیشروی خودکار",
+  "Auto-advance waits while the show’s window is covered or minimised.": "تا وقتی پنجرهٔ نمایش پوشیده یا کمینه باشد، پیشروی خودکار منتظر می‌ماند.",
 }

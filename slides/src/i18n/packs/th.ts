@@ -1557,4 +1557,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "หยุดเลื่อนอัตโนมัติชั่วคราว (A)",
   "Resume auto-advance (A)": "เล่นเลื่อนอัตโนมัติต่อ (A)",
   "Pause or resume auto-advance": "หยุดชั่วคราวหรือเล่นเลื่อนอัตโนมัติต่อ",
+  "Auto-advance waits while the show’s window is covered or minimised.": "การเลื่อนอัตโนมัติจะรอขณะที่หน้าต่างการนำเสนอถูกบังหรือย่ออยู่",
 }

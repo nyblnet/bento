@@ -1551,4 +1551,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "Automatisch doorgaan pauzeren (A)",
   "Resume auto-advance (A)": "Automatisch doorgaan hervatten (A)",
   "Pause or resume auto-advance": "Automatisch doorgaan pauzeren of hervatten",
+  "Auto-advance waits while the show’s window is covered or minimised.": "Automatisch doorgaan wacht zolang het venster van de show bedekt of geminimaliseerd is.",
 }

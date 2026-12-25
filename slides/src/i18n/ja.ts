@@ -1492,4 +1492,5 @@ export const ja: Catalog = {
   "Pause auto-advance (A)": "自動再生を一時停止 (A)",
   "Resume auto-advance (A)": "自動再生を再開 (A)",
   "Pause or resume auto-advance": "自動再生を一時停止または再開",
+  "Auto-advance waits while the show’s window is covered or minimised.": "スライドショーのウィンドウが隠れているか最小化されている間、自動再生は待機します。",
 }

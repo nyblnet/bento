@@ -1566,4 +1566,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "স্বয়ংক্রিয় অগ্রগতি বিরতি দিন (A)",
   "Resume auto-advance (A)": "স্বয়ংক্রিয় অগ্রগতি চালু করুন (A)",
   "Pause or resume auto-advance": "স্বয়ংক্রিয় অগ্রগতি বিরতি দিন বা চালু করুন",
+  "Auto-advance waits while the show’s window is covered or minimised.": "শো-এর উইন্ডো ঢাকা বা মিনিমাইজ করা থাকলে স্বয়ংক্রিয় অগ্রগতি অপেক্ষা করে।",
 }

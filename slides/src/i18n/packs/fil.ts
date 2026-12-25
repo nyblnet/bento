@@ -1572,4 +1572,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "I-pause ang auto-usad (A)",
   "Resume auto-advance (A)": "Ituloy ang auto-usad (A)",
   "Pause or resume auto-advance": "I-pause o ituloy ang auto-usad",
+  "Auto-advance waits while the show’s window is covered or minimised.": "Naghihintay ang auto-usad habang natatakpan o naka-minimize ang window ng palabas.",
 }

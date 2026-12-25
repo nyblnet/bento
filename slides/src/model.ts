@@ -768,7 +768,7 @@ export interface Slide {
   section?: string
   /**
    * Auto-advance timing for this slide, in seconds (discussion #822).
-   * Absent = inherit `doc.present.autoAdvance` (0 for interactive state slides).
+   * Absent = inherit `doc.present.autoAdvance` (0 for states and hidden slides).
    * 0 = stay manual / hold on this slide even when deck-wide auto-advance is set.
    * > 0 = automatically advance to the next reveal step or linear slide after
    * this many seconds (clamped to 0–3600 on read). Older shells ignore it.

@@ -1573,4 +1573,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "خودکار پیش رفت روکیں (A)",
   "Resume auto-advance (A)": "خودکار پیش رفت دوبارہ شروع کریں (A)",
   "Pause or resume auto-advance": "خودکار پیش رفت روکیں یا دوبارہ شروع کریں",
+  "Auto-advance waits while the show’s window is covered or minimised.": "جب تک شو کی ونڈو ڈھکی یا چھوٹی کی ہوئی ہو، خودکار پیش رفت انتظار کرتی ہے۔",
 }

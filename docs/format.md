@@ -61,7 +61,7 @@ the string `</script>` can never appear and terminate the block.
 | `theme` | `Theme` | yes | Deck-wide defaults (see below). |
 | `slides` | `Slide[]` | yes | Linear order; state slides sit right after their parent. Must be non-empty. |
 | `modified` | `string` (ISO) | yes | Last-modified timestamp. |
-| `present?` | `{ slideNumber?, controls?, progress? }` | no | Present-mode Reveal chrome toggles. |
+| `present?` | `{ slideNumber?, controls?, progress?, autoAdvance?, loop?, typeWriterSeconds?, … }` | no | Present-mode settings. `autoAdvance` (seconds, 0 to 3600; absent or 0 = manual) moves on to the next reveal step or slide by itself; `loop` starts again after the last slide. A shell up to 1.3.2 ignores both and waits for a click. |
 | `assets?` | `Record<string,string>` | no | Shared blobs (raw SVG markup or `data:` URIs), referenced by key as `"asset:<key>"`. |
 | `fonts?` | `Array<{ family, asset, weight?, style? }>` | no | Embedded `@font-face`s injected at boot; `asset` is a key into `assets` (a woff2 data URI). |
 | `layouts?` | `Slide[]` | no | Slide-shaped templates (see [Layouts](#layouts)). Absent = the built-in starter layouts are offered. |
@@ -97,6 +97,7 @@ the string `</script>` can never appear and terminate the block.
 | `notes` | `string` | yes | Speaker notes (travel in the file; shown in speaker view). |
 | `name?` | `string` | no | Friendly label for link pickers / state badges. |
 | `stateOf?` | `string` | no | Marks this slide a hidden *state* variant of the slide with this id (see [Interactive states](#interactive-states)). |
+| `autoAdvance?` | `number` | no | Seconds this slide (and each of its reveal steps) stays in an auto-advancing show, in place of `present.autoAdvance`; `0` = wait for a click. A state or a hidden slide takes no time from the deck, only one of its own. |
 | `hover?` | `{ type, dim?, default? }` | no | Present-mode hover behaviour: `type: 'focus-group'` (dim elements outside the hovered group) or `'reveal'` (`showOnHover` set swap; `default` names the resting set). |
 | `comments?` | `Comment[]` | no | Review threads. Editor-only — never rendered in present/print, but saved in the file. |
 

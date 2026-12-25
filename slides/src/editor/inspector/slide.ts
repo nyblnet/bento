@@ -16,7 +16,7 @@ import {
   MORPH_DURATION_MIN,
   resolveMorphDuration,
 } from '../../blueprint'
-import { AUTO_ADVANCE_MAX, AUTO_ADVANCE_MIN } from '../../autoadvance'
+import { AUTO_ADVANCE_MAX, AUTO_ADVANCE_MIN, isDeckAutoAdvanceEnabled } from '../../autoadvance'
 import { ROW_TIPS } from './controls'
 import { slideLabel, syncStateFromParent } from './animate'
 import { ICONS } from '../../icons'
@@ -71,7 +71,8 @@ export function buildSlidePanel(p: PropsPanel) {
     }
     const deckAuto = p.store.doc.present?.autoAdvance
     const hasDeckAuto = typeof deckAuto === 'number' && Number.isFinite(deckAuto) && deckAuto > 0
-    if (hasDeckAuto) {
+    // a hidden slide never takes the deck's time (autoadvance.ts), only its own
+    if (hasDeckAuto && !slide.hidden) {
       const mode = slide.autoAdvance === undefined ? 'deck' : slide.autoAdvance <= 0 ? 'off' : 'custom'
       row(p, 'Slide timing', labeledSelect(
         [['deck', t('Deck default')], ['off', t('Off (manual)')], ['custom', t('Custom')]],
@@ -255,6 +256,12 @@ export function buildSlidePanel(p: PropsPanel) {
   ))
   row(p, 'Loop slideshow', toggle(pres.loop ?? false,
     (v) => setPresent('loop', v, false)))
+  if (isDeckAutoAdvanceEnabled(p.store.doc)) {
+    const hint = document.createElement('p')
+    hint.className = 'ed-hint ed-status ed-auto-wait'
+    hint.textContent = t('Auto-advance waits while the show’s window is covered or minimised.')
+    p.host.appendChild(hint)
+  }
   // the editor's top bar for this deck: name and logos (theme.brand)
   buildBrandProps(p)
 

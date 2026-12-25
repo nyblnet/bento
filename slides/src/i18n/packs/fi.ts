@@ -1560,4 +1560,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "Keskeytä automaattinen vaihto (A)",
   "Resume auto-advance (A)": "Jatka automaattista vaihtoa (A)",
   "Pause or resume auto-advance": "Keskeytä tai jatka automaattista vaihtoa",
+  "Auto-advance waits while the show’s window is covered or minimised.": "Automaattinen vaihto odottaa, kun esityksen ikkuna on peitettynä tai pienennettynä.",
 }

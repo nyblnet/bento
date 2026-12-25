@@ -1492,4 +1492,5 @@ export const fr: Catalog = {
   "Pause auto-advance (A)": "Mettre en pause l’avance auto (A)",
   "Resume auto-advance (A)": "Reprendre l’avance auto (A)",
   "Pause or resume auto-advance": "Mettre en pause ou reprendre l’avance automatique",
+  "Auto-advance waits while the show’s window is covered or minimised.": "L’avance automatique attend tant que la fenêtre du diaporama est masquée ou réduite.",
 }

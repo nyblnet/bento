@@ -441,6 +441,63 @@ try {
   }
 
   // -------------------------------------------------------------------------
+  // 4b. A hidden slide reached by a link holds; a covered window says so
+  // -------------------------------------------------------------------------
+  console.log('\n4b. Hidden slide, covered window\n')
+  {
+    const url = spliceDeck('hidden.bento.html', baseDoc([
+      slide('h1', [txt('h1-t', 'Ask me', { link: 'h2' })], { autoAdvance: 30 }),
+      slide('h2', [txt('h2-t', 'The answer')], { hidden: true }),
+      slide('h3', [txt('h3-t', 'Next')]),
+      slide('h4', [txt('h4-t', 'Last')]),
+    ], { present: { autoAdvance: 0.3, loop: true } }))
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'en-US' })
+    await ctx.route(/^https?:/, (r) => r.abort())
+    await ctx.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1') } catch {} })
+    const p = await ctx.newPage()
+    const errors = []
+    p.on('pageerror', (e) => errors.push(e.message))
+    await p.goto(url)
+    await p.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-sidebar .ed-thumb'))
+    await p.keyboard.press('Escape')
+    await p.locator('.ed-props .ed-tabs [role="tab"]').first().click()
+    ok(await p.locator('.ed-auto-wait').count() === 1, 'the panel says that a covered window makes auto-advance wait')
+    const rows = () => p.locator('.ed-props .ed-row > span:first-child').allTextContents()
+    ok((await rows()).includes('Slide timing'), 'a slide in the show may follow the deck')
+    await p.locator('.ed-sidebar .ed-thumb').nth(1).click()
+    await p.waitForTimeout(250)
+    const r2 = await rows()
+    ok(!r2.includes('Slide timing') && r2.includes('Advance after (s)'), 'a hidden slide only offers a time of its own')
+    await p.locator('.ed-sidebar .ed-thumb').nth(0).click()
+    await p.keyboard.press('F5')
+    await p.waitForSelector('.bento-present-overlay section.present [data-el-id="h1-t"]')
+    await p.waitForTimeout(400)
+    const at = await p.locator('.bento-present-overlay section.present [data-el-id="h1-t"]').boundingBox()
+    await p.mouse.click(at.x + 40, at.y + at.height / 2)
+    const there = await waitOk(p, () => !!document.querySelector('.bento-present-overlay section.present [data-el-id="h2-t"]'))
+    await p.waitForTimeout(1200)
+    ok(there && await activeSlideIdx(p) === 1, 'a hidden slide opened by its link stays while the deck runs at 0.3 s')
+    const cover = (state) => p.evaluate((s) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, state)
+    const toast = () => p.evaluate(() => { const t = document.querySelector('.bento-present-toast.show'); return t ? t.textContent : '' })
+    await cover('hidden'); await cover('visible')
+    ok(await toast() === '', 'nothing is said where the slide holds anyway')
+    await p.keyboard.press('ArrowRight')
+    await waitOk(p, () => !!document.querySelector('.bento-present-overlay section.present [data-el-id="h3-t"]'))
+    await cover('hidden')
+    const held = await activeSlideIdx(p)
+    await p.waitForTimeout(900)
+    ok(await activeSlideIdx(p) === held, 'a covered window makes the loop wait')
+    await cover('visible')
+    ok(/waits while the show/.test(await toast()), `and it says why when it is back (${await toast()})`)
+    ok(await waitOk(p, (i) => [...document.querySelectorAll('.bento-present-overlay .reveal .slides > section')].findIndex((s) => s.classList.contains('present')) !== i, held), 'and goes on')
+    ok(errors.length === 0, `no page errors ${errors.join(' | ')}`)
+    await ctx.close()
+  }
+
+  // -------------------------------------------------------------------------
   // 5. Speaker View auto-advance toolbar button
   // -------------------------------------------------------------------------
   console.log('\n5. Speaker View toolbar button\n')
@@ -478,6 +535,15 @@ try {
     })
     ok(st0?.hidden === false && st0.vis && st0.active && st0.pressed === 'true' && st0.title === 'Pause auto-advance (A)',
       `speaker view shows active Pause auto-advance (A) button when enabled (${JSON.stringify(st0)})`)
+    const cover = (state) => a.p.evaluate((s) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, state)
+    const said = () => a.sp.evaluate(() => { const e = document.querySelector('.sv-bcast-said'); return e && e.offsetParent !== null ? e.textContent : '' })
+    await cover('hidden')
+    ok(/waits while the show/.test(await said()), `the speaker view says that a covered show waits (${await said()})`)
+    await cover('visible')
+    ok(await said() === '', 'and stops saying it')
     if (st0) {
       await a.sp.locator('.sv-btn[data-nav="auto"]').click()
       await a.p.waitForTimeout(150)

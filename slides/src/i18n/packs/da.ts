@@ -1555,4 +1555,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "Sæt autoskift på pause (A)",
   "Resume auto-advance (A)": "Genoptag autoskift (A)",
   "Pause or resume auto-advance": "Sæt autoskift på pause eller genoptag",
+  "Auto-advance waits while the show’s window is covered or minimised.": "Autoskift venter, mens præsentationens vindue er dækket eller minimeret.",
 }

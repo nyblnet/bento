@@ -842,21 +842,27 @@ export function startPresentation(
   // doc.present.loop is on, and suspends during blackout, hidden tabs,
   // overview, and audience broadcast follow.
   let wrappingLoop = false
+  // read each time: a live edit can put a slide before the first one
+  const firstInFlow = () => doc.slides.findIndex(inLinearFlow)
   const autoAdvance = new AutoAdvanceController(() => {
     if (exited || !deckReady) return
     if (steps.hasNext()) {
       goNext()
     } else if (hasNext()) {
       goNext()
-    } else if (doc.present?.loop && railIndices.length > 0 && deck.getIndices().h !== railIndices[0]) {
+    } else if (doc.present?.loop && firstInFlow() >= 0 && deck.getIndices().h !== firstInFlow()) {
       wrappingLoop = true
-      goFirst()
+      deck.slide(firstInFlow(), 0)
     } else {
       autoAdvance.clear()
     }
   })
+  // audience: the show is over (or this copy is no longer part of one), so the
+  // deck plays by its own timing again until a presenter names a slide
+  let showOver = false
   const isAutoAdvanceSuspended = () =>
-    blacked || document.visibilityState !== 'visible' || (deckReady && deck.isOverview()) || !!(bc?.audience && follow.following)
+    blacked || document.visibilityState !== 'visible' || (deckReady && deck.isOverview()) || !!(bc?.audience && follow.following && !showOver)
+  const autoWaitSaid = () => t('Auto-advance waits while the show’s window is covered or minimised.')
   const syncAutoAdvanceSuspend = () => {
     autoAdvance.setSuspended(isAutoAdvanceSuspended())
   }
@@ -968,7 +974,8 @@ export function startPresentation(
     if (said) {
       said.textContent = showWait ? t('Connecting — press the button again to cancel')
         : showFailed ? t('The broadcast did not start: no connection. Try again.')
-          : showStopped ? t('Sharing was stopped in another tab of this file') : showNote
+          : showStopped ? t('Sharing was stopped in another tab of this file')
+            : showNote || (document.visibilityState !== 'visible' && autoAdvance.isWaiting ? autoWaitSaid() : '')
     }
     const lockBtn = nav('lock')
     if (lockBtn) {
@@ -987,13 +994,13 @@ export function startPresentation(
   // A brief centred pill so a keypress (M) gives visible confirmation — the
   // audience overlay otherwise changes silently.
   let toastTimer = 0
-  const flashPresentMsg = (text: string) => {
+  const flashPresentMsg = (text: string, ms = 1400) => {
     let el = overlay.querySelector<HTMLElement>('.bento-present-toast')
     if (!el) { el = document.createElement('div'); el.className = 'bento-present-toast'; overlay.appendChild(el) }
     el.textContent = text
     el.classList.remove('show'); void el.offsetWidth; el.classList.add('show') // restart the fade
     clearTimeout(toastTimer)
-    toastTimer = window.setTimeout(() => el!.classList.remove('show'), 1400)
+    toastTimer = window.setTimeout(() => el!.classList.remove('show'), ms)
   }
 
   const stopShow = async () => {
@@ -1350,9 +1357,15 @@ export function startPresentation(
     void held?.release?.().catch(() => {})
   }
   const onVisibility = () => {
-    if (document.visibilityState === 'visible') void acquireWakeLock()
+    const visible = document.visibilityState === 'visible'
+    if (visible) void acquireWakeLock()
     else resetLaserPointer()
+    const waited = visible && autoAdvance.isWaiting
     syncAutoAdvanceSuspend()
+    // a loop that stood still says why: here when the window is back, and in
+    // the speaker view meanwhile
+    if (waited && autoAdvance.isActive) flashPresentMsg(autoWaitSaid(), 4000)
+    updateSpeakerControls()
   }
   document.addEventListener('visibilitychange', onVisibility)
   void acquireWakeLock()
@@ -1729,12 +1742,15 @@ export function startPresentation(
       if (e.t === 'closed') {
         if (!bc.audience) return
         ended = e.code === 4001 || e.code === 1008
+        showOver = ended
+        syncAutoAdvanceSuspend()
         if (e.code === 4001) { follow.applyLock(false); updateFollowChip(); showCard(t('The show has ended — this copy stays a working deck')) }
         else if (e.code === 4002) showCard(t('Waiting for the presenter…'), true)
         else if (e.code === 1008) showCard(t('Your audience copy is no longer valid — ask the presenter for a new one'), true)
         return
       }
       if (!bc.audience) return
+      showOver = false
       const p = (e.payload ?? {}) as { id?: string; i?: number; on?: boolean; lock?: boolean }
       if (e.kind === 'nav') {
         overlay.querySelector<HTMLElement>('.bento-show-card')?.setAttribute('hidden', '')
@@ -1789,6 +1805,8 @@ export function startPresentation(
       opts.onDocChange({ slidesEl, deck, buildSection, redrawn: () => {
         const i = deck.getIndices().h, section = slidesEl.children[i] as HTMLElement | undefined
         if (section) applyStep(section, doc.slides[i], steps.step)
+        // an edit made during the show can change this slide's time
+        if (Math.round(resolveAutoAdvanceSeconds(doc.slides[i], doc) * 1000) !== autoAdvance.currentDelayMs) scheduleAutoAdvance(i)
       } })
     }
   })

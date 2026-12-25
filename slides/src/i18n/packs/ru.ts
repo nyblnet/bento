@@ -1555,4 +1555,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "Приостановить автопереход (A)",
   "Resume auto-advance (A)": "Возобновить автопереход (A)",
   "Pause or resume auto-advance": "Приостановить или возобновить автопереход",
+  "Auto-advance waits while the show’s window is covered or minimised.": "Автопереход ждёт, пока окно показа закрыто другим окном или свёрнуто.",
 }

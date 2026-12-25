@@ -1579,4 +1579,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "Awto geçmegi sägindirmek (A)",
   "Resume auto-advance (A)": "Awto geçmegi dowam etdirmek (A)",
   "Pause or resume auto-advance": "Awto geçmegi sägindirmek ýa-da dowam etdirmek",
+  "Auto-advance waits while the show’s window is covered or minimised.": "Görkeziş penjiresi örtülen ýa-da kiçeldilen wagty awto geçmek garaşýar.",
 }

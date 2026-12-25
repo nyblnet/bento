@@ -1492,4 +1492,5 @@ export const it: Catalog = {
   "Pause auto-advance (A)": "Metti in pausa l’avanzamento automatico (A)",
   "Resume auto-advance (A)": "Riprendi l’avanzamento automatico (A)",
   "Pause or resume auto-advance": "Metti in pausa o riprendi l’avanzamento automatico",
+  "Auto-advance waits while the show’s window is covered or minimised.": "L’avanzamento automatico attende finché la finestra della presentazione è coperta o ridotta a icona.",
 }

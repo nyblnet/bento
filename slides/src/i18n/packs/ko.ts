@@ -1547,4 +1547,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "자동 진행 일시 정지 (A)",
   "Resume auto-advance (A)": "자동 진행 재개 (A)",
   "Pause or resume auto-advance": "자동 진행 일시 정지 또는 재개",
+  "Auto-advance waits while the show’s window is covered or minimised.": "쇼 창이 가려져 있거나 최소화되어 있는 동안 자동 진행은 기다립니다.",
 }

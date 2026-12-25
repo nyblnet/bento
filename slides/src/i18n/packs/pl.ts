@@ -1554,4 +1554,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "Wstrzymaj auto-przejście (A)",
   "Resume auto-advance (A)": "Wznów auto-przejście (A)",
   "Pause or resume auto-advance": "Wstrzymaj lub wznów auto-przejście",
+  "Auto-advance waits while the show’s window is covered or minimised.": "Auto-przejście czeka, gdy okno pokazu jest zasłonięte lub zminimalizowane.",
 }

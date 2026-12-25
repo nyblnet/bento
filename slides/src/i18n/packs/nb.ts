@@ -1557,4 +1557,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "Sett automatisk bytte på pause (A)",
   "Resume auto-advance (A)": "Fortsett automatisk bytte (A)",
   "Pause or resume auto-advance": "Sett automatisk bytte på pause eller fortsett",
+  "Auto-advance waits while the show’s window is covered or minimised.": "Automatisk bytte venter mens visningens vindu er dekket eller minimert.",
 }

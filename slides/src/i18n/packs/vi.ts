@@ -1553,4 +1553,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "Tạm dừng tự chuyển (A)",
   "Resume auto-advance (A)": "Tiếp tục tự chuyển (A)",
   "Pause or resume auto-advance": "Tạm dừng hoặc tiếp tục tự chuyển",
+  "Auto-advance waits while the show’s window is covered or minimised.": "Tự chuyển sẽ chờ khi cửa sổ trình chiếu bị che hoặc thu nhỏ.",
 }

@@ -1492,4 +1492,5 @@ export const de: Catalog = {
   "Pause auto-advance (A)": "Auto-Weiter pausieren (A)",
   "Resume auto-advance (A)": "Auto-Weiter fortsetzen (A)",
   "Pause or resume auto-advance": "Auto-Weiter pausieren oder fortsetzen",
+  "Auto-advance waits while the show’s window is covered or minimised.": "Auto-Weiter wartet, solange das Fenster der Präsentation verdeckt oder minimiert ist.",
 }

@@ -1556,4 +1556,5 @@ export const strings: Catalog = {
   "Pause auto-advance (A)": "השהה התקדמות אוטומטית (A)",
   "Resume auto-advance (A)": "המשך התקדמות אוטומטית (A)",
   "Pause or resume auto-advance": "השהה או המשך התקדמות אוטומטית",
+  "Auto-advance waits while the show’s window is covered or minimised.": "ההתקדמות האוטומטית ממתינה כל עוד חלון המצגת מוסתר או ממוזער.",
 }

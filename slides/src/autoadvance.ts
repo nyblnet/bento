@@ -11,9 +11,11 @@
  *   2. Explicit finite `slide.autoAdvance` → clamped to [0, 3600].
  *      Setting `0` on a slide explicitly holds manually even when a deck-wide
  *      `doc.present.autoAdvance` is configured.
- *   3. Interactive state slide (`slide.stateOf`) without an explicit
- *      `slide.autoAdvance` → 0 (reached by click, so it holds until navigated
- *      away unless the author explicitly gave the state slide its own timer).
+ *   3. A slide outside the walk — an interactive state (`slide.stateOf`) or a
+ *      hidden, link-only slide (`slide.hidden`) — without an explicit
+ *      `slide.autoAdvance` → 0. Somebody went there on purpose, often to answer
+ *      a question: it holds until they leave, unless the author gave that very
+ *      slide a time.
  *   4. Deck-wide `doc.present.autoAdvance` > 0 → clamped to [0, 3600].
  *   5. Otherwise → 0 (manual).
  *
@@ -36,14 +38,14 @@ function clampSeconds(seconds: number): number {
  * Returns `0` when the slide should wait for manual navigation.
  */
 export function resolveAutoAdvanceSeconds(
-  slide: Pick<Slide, 'autoAdvance' | 'stateOf'> | undefined,
+  slide: Pick<Slide, 'autoAdvance' | 'stateOf' | 'hidden'> | undefined,
   doc: Pick<BentoDoc, 'present'>,
 ): number {
   if (!slide) return 0
   if (typeof slide.autoAdvance === 'number' && Number.isFinite(slide.autoAdvance)) {
     return clampSeconds(slide.autoAdvance)
   }
-  if (slide.stateOf) return 0
+  if (slide.stateOf || slide.hidden) return 0
   const deck = doc.present?.autoAdvance
   if (typeof deck === 'number' && Number.isFinite(deck) && deck > 0) {
     return clampSeconds(deck)
@@ -115,6 +117,11 @@ export class AutoAdvanceController<Handle = ReturnType<typeof setTimeout>> {
 
   get isActive(): boolean {
     return this.handle !== null
+  }
+
+  /** Suspended, and it will go on by itself once that is lifted. */
+  get isWaiting(): boolean {
+    return this.suspended && !this.paused && !this.disposed && this.delayMs > 0
   }
 
   get currentDelayMs(): number {
