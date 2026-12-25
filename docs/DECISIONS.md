@@ -23700,3 +23700,34 @@ out of the document, and the next save writes the file without them. No kernel c
   leave them out, so it no longer does.
 
 Guarded by `scripts/test-type-clear-history-browser.mjs`, which searches the bytes of the saved file.
+
+## 2026-12-25 — kernel: a document gets its keys when it is first shared
+
+Approved by the owner on 25 December. A document got its room, read key and owner key at creation, and the first share only
+switched them on. Now the first share (`shared: false`) replaces them, so what is shared starts with the share.
+
+- **One place: `startSharing`,** which every share action of slides, spaces, type, draw and talk calls before it writes its copy
+  (Go live, invite, view-only, audience copy, show). bento/talk writes the invite first and goes live only once there is one: it asks
+  `nextKeys` for the keys, builds the copy with them, and hands them to `startSharing`. An app reads `doc.collab` again after
+  `startSharing`: bento/type signed its invite with the owner key it had read before.
+- **It is still created with keys, switched off.** Every shipped version makes a document without any one that joins on opening.
+- **What was shared before keeps its keys**: `on: true`, no `on`, stopped, a member's or view-only copy, one key pair (v1).
+- **Every tab of the browser goes on with the same ones.** The choice that goes over the BroadcastChannel carries them (`keys`),
+  encrypted with the read key they replace: what is not this document cannot read them. A choice made about the old keys counts for the
+  new ones. "Never a key" (2026-12-24) holds for a key in the clear, and for Reset access, which still tells no tab.
+- **The same record stays in this browser** (localStorage `bento-share-<old room id>`, a few hundred bytes). An owner who shares and
+  closes the file without saving it has the old one on disk: it opens off, as before, and sharing it again leads to the same room. It
+  also makes two tabs with a file dialog each agree. The crash-recovery copy cannot do this, as it holds no keys on purpose.
+  Without site data, or in another browser, that file starts a session of its own, so "Save this file too" matters more than it did.
+  bento/home's store for one document has two fixed entries and does not hold the record yet.
+- **A copy written in offline mode has the new keys, too,** and the document keeps them, off, until somebody goes live.
+- **A share that wrote no copy puts the old keys back** (`settleShare`); the new ones wait in the record for the next time.
+- **Accepted cost.** Two copies edited apart before anybody shared no longer meet when both go live: somebody sends an invite. The
+  sync state in files nobody shared (`stateBeforeSharing`, 2026-12-22) stays all the same: two tabs opened from different saves
+  still merge by it, and so does the file of an owner who worked on offline.
+- **Reset access** on a document nobody shared gives other keys and leaves it unshared, as before; both use `mintCollab` and keep the
+  same fields (`carryThroughRotation`).
+- **bento/dash is not changed.** Its files are created switched on, so it first needs the rule of 2026-12-22 (`on: false, shared: false`).
+  Then its `startSharing` can call the kernel's `nextKeys`, and its session needs the tab messages.
+
+Guarded by `scripts/test-first-share.ts`, and in the built apps by `scripts/test-sharing-tabs-browser.mjs`.

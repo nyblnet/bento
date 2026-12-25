@@ -40,7 +40,7 @@ import {
 // every consumer meets them through the session.
 export type { BlobRef, CollabCreds, SyncDoc }
 import { putBlob, getBlob, dataUriToBytes, bytesToDataUri, encodedSize, MAX_BLOB } from './blobs.ts'
-import { mintCollab, switchOn, switchOff, countChoice, type ShareMark, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
+import { mintCollab, keptKeys, openKeys, withKeys, type NextKeys, type SealedKeys, switchOn, switchOff, countChoice, type ShareMark, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
 import { KeyProofs, signProof, roomIdOf, type KeyProof } from './keyproof.ts'
 import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, type IdKeyProof } from './idproof.ts'
 import type { IdentityAgent, IdentityProof, PublicIdentity, ResolvedIdentity } from '../identity.ts'
@@ -225,8 +225,9 @@ interface SnapFrame {
  *  copy's own and never syncs, so a second tab would stay off, and save a file that is. */
 interface SharedFrame { t: 'shared'; a: string; room: string }
 /** Between tabs of one browser only: a person started or stopped sharing this document,
- *  at `at`. Never a key. Versions that do not know it ignore it. */
-interface SharingFrame { t: 'sharing'; a: string; room: string; on: boolean; at: number; pv?: number }
+ *  at `at`. Never a key as it is: `keys` are those of `room`, for a tab that still has the
+ *  ones from before the first share (online.ts nextKeys). Older versions ignore it. */
+interface SharingFrame { t: 'sharing'; a: string; room: string; on: boolean; at: number; keys?: SealedKeys; pv?: number }
 export type Frame = (HelloFrame | OpsFrame | NeedFrame | PresFrame | ByeFrame | SnapFrame | IdqFrame | SharedFrame) & {
   pv?: number
 }
@@ -563,12 +564,12 @@ export class SyncSession {
     this.sharingOpen = false
     const c = this.store.doc.collab, room = c?.room
     if (!room || c.role === 'reader') return // a view-only copy speaks for nobody
-    const was = this.choices.get(room)
+    const was = this.choice(room)
     if (!since || !was || was.nth <= since.heard) {
       // newer than anything before it, whatever became of the clock
       const at = Math.max(since?.at ?? Date.now(), was ? was.at + 1 : 0)
       this.choices.set(room, { on, at, nth: countChoice() })
-      this.toTabs({ t: 'sharing', a: this.actor, room, on, at })
+      this.toTabs(this.choiceFrame(room, { on, at }))
       if (on) this.toTabs({ t: 'shared', a: this.actor, room }) // all that builds of 2026-12-22 on know
     }
     this.follow(room)
@@ -578,7 +579,7 @@ export class SyncSession {
    *  Then this one does as it says. */
   cancelled(since: ShareMark): boolean {
     this.sharingOpen = false
-    const room = this.store.doc.collab?.room, choice = room && this.choices.get(room)
+    const room = this.store.doc.collab?.room, choice = room && this.choice(room)
     if (!choice || choice.nth <= since.heard) return false
     this.follow(room!)
     return true
@@ -590,9 +591,47 @@ export class SyncSession {
     const c = this.store.doc.collab
     if (c === this.seenCollab) return
     this.seenCollab = c
-    if (c?.room) this.follow(c.room)
+    if (!c?.room) return
+    this.follow(c.room)
+    for (const [room, sealed] of this.moved) if (sealed.room === c.room && this.choices.has(room)) void this.moveTo(room, sealed)
   }
   private seenCollab: unknown
+
+  /** rooms this document was moved to at its first share, with what tells another tab */
+  private moved = new Map<string, SealedKeys>()
+
+  /** What people chose last about `room`, also when they chose it for the keys that the
+   *  document had before its first share. */
+  private choice(room: string) {
+    const now = this.choices.get(room), was = this.choices.get(this.moved.get(room)?.room ?? '')
+    return now && was ? (was.nth > now.nth ? was : now) : now ?? was
+  }
+
+  /** The first share: this document goes on with new keys (online.ts nextKeys). */
+  takeKeys({ creds, sealed }: NextKeys) {
+    this.moved.set(creds.room, sealed)
+    this.store.doc.collab = { ...withKeys(this.store.doc.collab!, creds), on: false }
+  }
+
+  /** A choice about `room`, which this copy knows under its keys from before the first
+   *  share: it takes the new ones, and then does as the choice says. */
+  private async moveTo(room: string, sealed: SealedKeys) {
+    const old = this.store.doc.collab
+    if (!old || old.on !== false || old.room !== sealed.room || !old.ownerPriv) return
+    const creds = await openKeys(old, sealed)
+    if (creds?.room !== room || this.store.doc.collab !== old || old.on !== false) return
+    this.takeKeys({ creds, sealed })
+    this.store.setDirty(true)
+    if (this.choice(room)?.on) { this.follow(room); return }
+    this.store.emit('doc')
+    for (const fn of this.sharingListeners) this.quietly(() => fn(false)) // stopped again already
+  }
+
+  /** the choice about `room`, as another tab hears it */
+  private choiceFrame(room: string, { on, at }: { on: boolean; at: number }) {
+    const keys = this.moved.get(room)
+    return { t: 'sharing', a: this.actor, room, on, at, ...(keys ? { keys } : {}) }
+  }
 
   private toTabs(f: Record<string, unknown>) {
     for (const tr of this.transports) if (tr.kind === 'local') tr.send({ ...f, pv: SYNC_V } as unknown as Frame)
@@ -604,27 +643,29 @@ export class SyncSession {
     const s = f as unknown as SharingFrame
     if (s?.t !== 'sharing') { this.onFrame(f); return }
     if (s.pv !== SYNC_V || typeof s.a !== 'string' || s.a === this.actor || typeof s.room !== 'string' || typeof s.on !== 'boolean' || !Number.isSafeInteger(s.at)) return
-    const was = this.choices.get(s.room)
+    if (s.keys && s.keys.room !== s.room && !this.moved.has(s.room) && this.moved.size < 20) this.moved.set(s.room, s.keys)
+    const was = this.choice(s.room)
     if (was && (was.at > s.at || (was.at === s.at && (!was.on || s.on)))) return
     this.choices.set(s.room, { on: s.on, at: s.at, nth: countChoice() })
-    this.follow(s.room)
+    if (s.keys && s.keys.room === this.store.doc.collab?.room) void this.moveTo(s.room, s.keys)
+    else this.follow(s.room)
   }
 
   /** Do as the newest choice says, if this tab does not already. */
   private follow(room: string) {
     const differs = () => {
-      const c = this.store.doc.collab, choice = this.choices.get(room)
+      const c = this.store.doc.collab, choice = this.choice(room)
       return !!choice && c?.room === room && c.role !== 'audience' && (c.on !== false) !== choice.on
     }
     const tell = (on: boolean) => { for (const fn of this.sharingListeners) this.quietly(() => fn(on)) }
     if (!differs()) return
-    if (this.choices.get(room)!.on) {
+    if (this.choice(room)!.on) {
       this.enableSharing()
       switchOn(this.store) // the app joins, as for any document that is on
       tell(true)
       return
     }
-    const off = () => { if (differs() && !this.choices.get(room)!.on) { switchOff(this, this.store); tell(false) } }
+    const off = () => { if (differs() && !this.choice(room)!.on) { switchOff(this, this.store); tell(false) } }
     if (!this.show) { off(); return }
     // the audience is told first; by then a newer choice may hold, or another document
     void this.endShow().finally(off)
@@ -1030,7 +1071,7 @@ export class SyncSession {
         // a tab opened since, from the file as it was. The time is the choice's own, so
         // this never undoes a later one
         const { room = '', on } = this.store.doc.collab ?? {}
-        for (const [r, ch] of this.choices) this.toTabs({ t: 'sharing', a: this.actor, room: r, on: ch.on, at: ch.at })
+        for (const [r, ch] of this.choices) this.toTabs(this.choiceFrame(r, ch))
         if (!this.choices.has(room) && room && on !== false && !this.sharingOpen) this.toTabs({ t: 'shared', a: this.actor, room })
         this.send({ t: 'need', a: this.actor, vv: this.state.vv })
         // answered like a `need`: the same request is not answered again soon
@@ -1069,7 +1110,17 @@ export class SyncSession {
         // the other tab is live because its file is: only for the same file, by its room,
         // that nobody has shared in this tab, nor stopped
         const c = this.store.doc.collab
-        if (c?.on !== false || c.shared !== false || f.room !== c.room || this.choices.has(c.room)) break
+        if (c?.on !== false || c.shared !== false || this.choices.has(c.room)) break
+        if (f.room !== c.room) {
+          // or by the keys it was shared with from this browser, when this tab has a file from before
+          if (c.ownerPriv) void keptKeys(c).then((k) => {
+            if (k?.creds.room !== f.room || this.store.doc.collab !== c || c.on !== false || c.shared !== false || this.choices.has(f.room)) return
+            this.takeKeys(k)
+            this.enableSharing()
+            switchOn(this.store)
+          })
+          break
+        }
         c.on = true
         delete c.shared
         this.enableSharing()

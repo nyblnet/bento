@@ -10,10 +10,10 @@
 // last acked seq, with client-produced encrypted snapshots capping replay
 // length. See docs/collab-design.md.
 
-import type { Op, SyncStateJSON } from './crdt.ts'
+import type { CollabCreds as DocCreds, Op, SyncStateJSON } from './crdt.ts'
 import { isOp, RELAY_FRAME } from './crdt.ts'
 import type { Frame, HostStore, RefusalCode, SyncDoc, SyncSession, Transport } from './session.ts'
-import { lsGet, lsSet } from '../storage.ts'
+import { lsGet, lsJson, lsSet } from '../storage.ts'
 import { docStore, getJSON, setJSON } from '../docstore.ts'
 import { carryThroughRotation } from '../docfields.ts'
 import { offlineEnabled } from '../update.ts'
@@ -22,6 +22,7 @@ import { offlineEnabled } from '../update.ts'
 import { netWebSocket, onOfflineSwitch, SandboxedError, sharedStorageOrigin } from '../net.ts'
 import { appConfig } from '../app.ts'
 import { b64u } from './blobs.ts'
+import { roomIdOf } from './keyproof.ts'
 
 /** the app's store, structurally — see session.ts HostStore */
 type Store = HostStore
@@ -219,6 +220,60 @@ export async function mintCollab(): Promise<CollabCreds> {
     role: 'writer',
   }
 }
+
+/**
+ * A document gets its keys when it is first shared. It is created with some, switched off,
+ * as every shipped version makes a document without any one that joins; they never open a
+ * room. The first share replaces them (startSharing), and a copy made before that is a
+ * document of its own.
+ *
+ * The other tabs of this browser, and a file here that was not saved since, still hold the
+ * first ones. They find the new ones in a record that only a holder of the first can open:
+ * it goes to the tabs with the choice (session.chose), and stays in this browser.
+ */
+export interface SealedKeys { room: string; i: string; d: string }
+export interface NextKeys { creds: CollabCreds; sealed: SealedKeys }
+const keptAs = (room: string) => `bento-share-${roomIdOf(room) ?? ''}`
+const sealKey = (old: DocCreds) => crypto.subtle.importKey('raw', b64u.dec(old.key) as BufferSource, 'AES-GCM', false, ['encrypt', 'decrypt'])
+
+/** The keys this browser already shares this document with, if it was shared from here. */
+export async function keptKeys(old: DocCreds): Promise<NextKeys | null> {
+  const sealed = lsJson<SealedKeys | null>(keptAs(old.room), null)
+  const creds = sealed && await openKeys(old, sealed)
+  return creds ? { creds, sealed } : null
+}
+
+/** The keys this document is shared with from now on, the same in every tab. Null when it
+ *  keeps those it has: it was shared before, or this copy is not its owner's. */
+export async function nextKeys(old: DocCreds | undefined): Promise<NextKeys | null> {
+  if (!old || old.on !== false || old.shared !== false || old.v !== 2 || !old.ownerPriv) return null
+  const had = await keptKeys(old)
+  if (had) return had
+  const { shared: _shared, ...creds } = await mintCollab(), iv = crypto.getRandomValues(new Uint8Array(12))
+  const enc = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await sealKey(old), new TextEncoder().encode(JSON.stringify(creds)))
+  const other = await keptKeys(old) // another tab may have been quicker
+  if (other) return other
+  const sealed = { room: old.room, i: b64u.enc(iv), d: b64u.enc(new Uint8Array(enc)) }
+  lsSet(keptAs(old.room), JSON.stringify(sealed))
+  return { creds, sealed }
+}
+
+/** Open such a record with the keys it replaces. Null: it is not for them, or not whole. */
+export async function openKeys(old: DocCreds, s: unknown): Promise<CollabCreds | null> {
+  const { room: was, i, d } = (s ?? {}) as Partial<SealedKeys>
+  if (was !== old.room || typeof i !== 'string' || typeof d !== 'string') return null
+  try {
+    const text = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64u.dec(i) as BufferSource }, await sealKey(old), b64u.dec(d) as BufferSource)
+    const { room, key, owner, ownerPriv } = JSON.parse(new TextDecoder().decode(text)) as CollabCreds
+    // a room is its owner's: any other pair would open nothing
+    const commit = b64u.enc(new Uint8Array(await crypto.subtle.digest('SHA-256', b64u.dec(owner!) as BufferSource)))
+    if (roomIdOf(room) !== `w${commit}` || typeof key !== 'string' || typeof ownerPriv !== 'string') return null
+    return { room, key, on: false, v: 2, owner, ownerPriv, role: 'writer' }
+  } catch { return null }
+}
+
+/** `old` with other keys, and with what a document keeps through that (docfields.ts). */
+export const withKeys = (old: DocCreds, creds: DocCreds): DocCreds => carryThroughRotation({ ...creds }, old)
 
 /** The relay host: the localStorage dev override (e.g. ws://localhost:8787),
  *  else the host the app configured (a fork running its own relay), else the
@@ -1419,14 +1474,27 @@ function markShared(store: Store, fn: () => void) {
 }
 
 /** flip sharing on and connect — the "Start live session" action.
- * Credentials already exist (minted at creation, switched off); this only arms
- * them. Call it BEFORE a copy is made to send: a copy carries `on` as it is. */
-export async function startSharing(session: SyncSession, store: Store): Promise<OnlineTransport | null> {
-  if (offlineEnabled()) return null
-  if (active) return active
+ * The one place where a document is shared for the first time, and gets its keys then
+ * (nextKeys). Call it BEFORE a copy is made to send: a copy carries `on` and the keys as
+ * they are. An app that makes the copy first asks nextKeys itself and hands them in. */
+export async function startSharing(session: SyncSession, store: Store, next?: NextKeys | null): Promise<OnlineTransport | null> {
+  if (active && !offlineEnabled()) return active
   if (!store.doc.collab) {
     const creds = await mintCollab()
     markShared(store, () => { store.doc.collab = creds })
+  }
+  const old = store.doc.collab
+  next ??= await nextKeys(old)
+  const offline = offlineEnabled()
+  if (active && !offline) return active
+  // still as it was: no other tab shared it meanwhile, and no other document was opened
+  const first = !!next && !!old && store.doc.collab === old && old.on === false && old.room === next.sealed.room
+  if (first) session.takeKeys(next!)
+  // Nothing connects in offline mode, and nothing is switched on. But a copy can be made, and
+  // whoever gets it must find this document later: so it has its keys from here on.
+  if (offline) {
+    if (first) markShared(store, () => { delete store.doc.collab!.shared })
+    return null
   }
   // until a person's choice is told (tellTabs) or the action settled (settleShare)
   if (!sharingOn(store)) session.sharingOpen = true
@@ -1451,7 +1519,7 @@ export const countChoice = (): number => ++choicesHeard
 export const shareMark = (): ShareMark => ({ at: Date.now(), heard: choicesHeard })
 
 /** How a document stands before a share action, and when that began, for settleShare. */
-export const shareState = (store: Store) => ({ on: store.doc.collab?.on, shared: store.doc.collab?.shared, at: shareMark() })
+export const shareState = (store: Store) => ({ on: store.doc.collab?.on, shared: store.doc.collab?.shared, collab: store.doc.collab, at: shareMark() })
 
 /**
  * A share action is over. It switched the document on before it wrote the copy, so
@@ -1462,8 +1530,12 @@ export const shareState = (store: Store) => ({ on: store.doc.collab?.on, shared:
 export function settleShare(session: SyncSession, store: Store, before: ReturnType<typeof shareState>, written: boolean) {
   if (written && (session.sharingOpen || sharingOn(store))) { session.chose(true, before.at); return }
   if (session.cancelled(before.at) || before.on !== false) return
+  // written in offline mode: off, with the keys the copy has, in the other tabs too
+  if (written && !neverShared(store)) { session.chose(false, before.at); return }
   switchOff(session, store)
-  if (before.shared === false && store.doc.collab) markShared(store, () => { store.doc.collab!.shared = false })
+  // never shared, with the keys it had: those that no copy was written with are for the next time
+  const c = store.doc.collab
+  if (before.shared === false && c) markShared(store, () => { store.doc.collab = { ...(before.collab ? withKeys(c, before.collab) : c), on: false, shared: false } })
 }
 
 /**

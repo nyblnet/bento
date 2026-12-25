@@ -115,7 +115,10 @@ Authoritative spec: `docs/collab-design.md`. The non-negotiables:
 - Credentials are minted at creation, switched off (`on: false, shared: false`).
   Only a share action switches them on (kernel `startSharing`), **before** the
   copy is written. Until then the document is **dormant**: new, saved, reopened or
-  mailed, it never phones home. A file from before 2026-12 (`on: true`, or v0.8
+  mailed, it never phones home. **The first share gives the document its keys**: those from
+  its creation are replaced (`nextKeys`), and a copy made before is a document of its own.
+  An app that builds a share copy reads `doc.collab` after `startSharing`, or asks `nextKeys`
+  first and hands them in. A file from before 2026-12 (`on: true`, or v0.8
   with no `on`) joins as it always did, shared or not.
 - Engine changes (`sync/crdt.ts`) require the convergence rig
   (`node scripts/test-sync.ts`) before merge. No exceptions.

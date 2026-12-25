@@ -416,6 +416,9 @@ the read capability.*
   `rev` set, closes matching sockets, fans out `{ctl:'revoked', p}` (clients
   seeing their own key stand down permanently), and refuses future connects/
   writes for revoked member OR invite keys.
+- A document gets its keys when it is first shared (2026-12). localStorage
+  `bento-share-<room id from before>` keeps them for this browser, encrypted with the
+  key they replace, for a file here that was not saved since.
 - Member device keys live in localStorage (`bento-member-<docId>`), never in
   the file. Presence carries `pub` + derived `role` → key-bound names in the
   People panel; the owner gets per-member Remove.
