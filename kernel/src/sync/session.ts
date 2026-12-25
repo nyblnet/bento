@@ -40,7 +40,7 @@ import {
 // every consumer meets them through the session.
 export type { BlobRef, CollabCreds, SyncDoc }
 import { putBlob, getBlob, dataUriToBytes, bytesToDataUri, encodedSize, MAX_BLOB } from './blobs.ts'
-import { mintCollab, keptKeys, openKeys, withKeys, type NextKeys, type SealedKeys, switchOn, switchOff, countChoice, type ShareMark, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
+import { mintCollab, keptKeys, wasReset, openKeys, withKeys, type NextKeys, type SealedKeys, switchOn, switchOff, countChoice, type ShareMark, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
 import { KeyProofs, signProof, roomIdOf, type KeyProof } from './keyproof.ts'
 import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, type IdKeyProof } from './idproof.ts'
 import type { IdentityAgent, IdentityProof, PublicIdentity, ResolvedIdentity } from '../identity.ts'
@@ -610,14 +610,17 @@ export class SyncSession {
   /** The first share: this document goes on with new keys (online.ts nextKeys). */
   takeKeys({ creds, sealed }: NextKeys) {
     this.moved.set(creds.room, sealed)
-    this.store.doc.collab = { ...withKeys(this.store.doc.collab!, creds), on: false }
+    // our own doing, not a file loaded over this one: what was chosen before does not come back (newCollab)
+    this.seenCollab = this.store.doc.collab = { ...withKeys(this.store.doc.collab!, creds), on: false }
   }
+  /** the room that `room` replaced at the first share */
+  movedFrom(room: string) { return this.moved.get(room)?.room }
 
   /** A choice about `room`, which this copy knows under its keys from before the first
    *  share: it takes the new ones, and then does as the choice says. */
   private async moveTo(room: string, sealed: SealedKeys) {
     const old = this.store.doc.collab
-    if (!old || old.on !== false || old.room !== sealed.room || !old.ownerPriv) return
+    if (!old || old.on !== false || old.room !== sealed.room || !old.ownerPriv || wasReset(room)) return
     const creds = await openKeys(old, sealed)
     if (creds?.room !== room || this.store.doc.collab !== old || old.on !== false) return
     this.takeKeys({ creds, sealed })
@@ -647,8 +650,11 @@ export class SyncSession {
     const was = this.choice(s.room)
     if (was && (was.at > s.at || (was.at === s.at && (!was.on || s.on)))) return
     this.choices.set(s.room, { on: s.on, at: s.at, nth: countChoice() })
-    if (s.keys && s.keys.room === this.store.doc.collab?.room) void this.moveTo(s.room, s.keys)
-    else this.follow(s.room)
+    const c = this.store.doc.collab
+    if (c?.room === s.room) this.follow(s.room)
+    else if (s.keys?.room === c?.room && s.keys) void this.moveTo(s.room, s.keys)
+    // said by a tab that never had the old keys (its file was saved since), and this one has a file from before
+    else if (c?.on === false && c.shared === false && c.ownerPriv) void keptKeys(c).then((k) => { if (k?.creds.room === s.room) void this.moveTo(s.room, k.sealed) })
   }
 
   /** Do as the newest choice says, if this tab does not already. */

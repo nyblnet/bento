@@ -23703,7 +23703,7 @@ Guarded by `scripts/test-type-clear-history-browser.mjs`, which searches the byt
 
 ## 2026-12-25 — kernel: a document gets its keys when it is first shared
 
-Approved by the owner on 25 December. A document got its room, read key and owner key at creation, and the first share only
+Proposed; the owner's yes comes with the merge, as this changes the rule of 2026-12-24 that no key goes to another tab. A document got its room, read key and owner key at creation, and the first share only
 switched them on. Now the first share (`shared: false`) replaces them, so what is shared starts with the share.
 
 - **One place: `startSharing`,** which every share action of slides, spaces, type, draw and talk calls before it writes its copy
@@ -23725,6 +23725,15 @@ switched them on. Now the first share (`shared: false`) replaces them, so what i
 - **Accepted cost.** Two copies edited apart before anybody shared no longer meet when both go live: somebody sends an invite. The
   sync state in files nobody shared (`stateBeforeSharing`, 2026-12-22) stays all the same: two tabs opened from different saves
   still merge by it, and so does the file of an owner who worked on offline.
+- **Closing without saving asks first,** in all five apps, for as long as the file does not have its keys. bento/spaces never asked, and
+  bento/talk counted its recovery copy as saved. With write access to the file, slides and talk write it again by themselves, as after any edit.
+- **Reset access ends the record too:** it notes that the room was reset, and a file from before the first share then gets keys of its
+  own when it is shared. It is never led to the room that was reset, nor given the newest keys. **Stop** changes nothing in the record.
+- **Known: a file duplicated in the file manager before it was shared is the same document** (one docId, one block). Both opened and
+  shared by their owner in one browser lead to one room, as before. Two such copies cannot be told from one file in two versions.
+  “Save as new” (a new docId) is the way to two documents.
+- **A record that is cut off, junk, or sealed under another key is ignored, and sharing works when it cannot be stored.** In Firefox and
+  Safari a file opened from disk may have storage of its own: then it counts as another browser (reasoned, not tried).
 - **Reset access** on a document nobody shared gives other keys and leaves it unshared, as before; both use `mintCollab` and keep the
   same fields (`carryThroughRotation`).
 - **bento/dash is not changed.** Its files are created switched on, so it first needs the rule of 2026-12-22 (`on: false, shared: false`).

@@ -535,7 +535,8 @@ export function initCollab(store: Store, editor: Editor): void {
       peers: () => session.peers(),
       flush: () => session.flush(),
       transports: () => session.transportKinds,
-      share: () => { void goLive().then(() => session.tellTabs()); return store.doc.collab; },
+      // resolves with the block once it is live: the first share gives it its keys
+      share: () => goLive().then(() => { session.tellTabs(); return store.doc.collab; }),
       unshare: () => stopSharing(session, hostStore(store)),
       online: () => onlineTransport()?.status ?? 'off',
     };

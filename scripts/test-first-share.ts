@@ -31,6 +31,7 @@ g.WebSocket = class { static OPEN = 1; readyState = 0; addEventListener() {} sen
 const { register } = await import('node:module')
 register('./lib/ts-resolve-hooks.mjs', import.meta.url)
 const { mintCollab, startSharing, stopSharing, shareState, settleShare, rotateKeys, disconnectOnline, neverShared, mintInvite, nextKeys, openKeys, withKeys } = await import('../kernel/src/sync/online.ts') as any
+const { setEncryptionPassword, encodeDocBody, decryptEnvelope } = await import('../kernel/src/save.ts') as any
 const { setOffline } = await import('../kernel/src/net.ts') as any
 const { SYNC_V } = await import('../kernel/src/sync/crdt.ts') as any
 const from = async (app: string, ...ms: string[]) => Object.assign({}, ...await Promise.all(ms.map((m) => import(`../${app}/src/${m}.ts`)))) as any
@@ -137,6 +138,74 @@ console.log('\na file from before, in this browser and in another')
   for (const [k, v] of kept) ls.set(k, v)
 }
 
+console.log('\nthe saved file, and one from before beside it')
+for (const app of Object.keys(APPS)) {
+  const f = await file(app), A = open(f, app); await settle(); await start(A); await stopSharing(A.s, A.host); const now = saved(A), as = keys(A.c); await done()
+  {
+    // reopened, the saved one is on and stopped there; then the one from before is opened, and somebody goes live in it
+    const S = open({ ...now, collab: { ...now.collab, on: true } }, app); await settle(); await stopSharing(S.s, S.host); const B = open(f, app); await settle()
+    await start(B)
+    ok(B.c.on && S.c.on && keys(B.c) === as && keys(S.c) === as, `${app}: stopped in the saved one, live in the one from before: one press, and both are`); await done()
+  }
+  {
+    const S = open(now, app), B = open(f, app); await settle(); await start(S)
+    ok(S.c.on && B.c.on && keys(B.c) === as, `${app}: live in the saved one: the one from before follows`); await done()
+  }
+}
+
+console.log('\nwhile the keys are made')
+{
+  const f = await file(), A = open(f), B = open(f); await settle(); free(); ls.clear(); A.s.enableSharing(); B.s.enableSharing()
+  await Promise.all([startSharing(A.s, A.host), startSharing(B.s, B.host)]); A.s.tellTabs(); B.s.tellTabs(); await settle()
+  ok(keys(A.c) === keys(B.c) && A.c.on && B.c.on && none(A.c, f.collab), 'two tabs pressed in the same moment: the same keys'); await done()
+  ls.clear(); const [x, y] = await Promise.all([nextKeys(f.collab), nextKeys(f.collab)]); ok(keys(x.creds) === keys(y.creds), 'and when both make some: those of the first')
+}
+{
+  const f = await file(), g2 = await file(), A = open(f); await settle(); const p = startSharing(A.s, A.host); A.store.replaceDoc(copy(g2)); await p; await settle()
+  ok(A.c.on === false && neverShared(A.host) && keys(A.c) === keys(g2.collab), 'another document opened meanwhile: it is not shared'); await done()
+  const B = open(f); await settle(); const q = startSharing(B.s, B.host); B.store.doc.collab = copy(f.collab); await q; B.s.tellTabs(); await settle()
+  ok(B.c.on && none(B.c, f.collab), 'its block put back meanwhile, by an undo or the same file loaded: new keys all the same'); await done()
+  const other = await file(), C = open(f); await settle(); const r = startSharing(C.s, C.host); C.store.doc.collab = copy(other.collab); await r
+  ok(C.c.on && none(C.c, f.collab) && none(C.c, other.collab), 'and with another block, never shared either'); await done()
+}
+{
+  // a file that was shared, loaded over it while the dialog is up
+  const f = await file(), was = await file('slides', { on: true, shared: undefined }), A = open(f); await settle(); const mark = shareState(A.host); await startSharing(A.s, A.host)
+  A.store.doc.collab = copy(was.collab); settleShare(A.s, A.host, mark, false)
+  ok(keys(A.c) === keys(was.collab) && !neverShared(A.host), 'a cancelled dialog leaves the keys of a file loaded meanwhile'); await done()
+}
+{
+  const f = await file(), A = open(f), B = open(f); await settle(); B.store.setDirty(false); A.store.setDirty(false); await start(A)
+  ok(A.store.dirty && B.store.dirty, 'both have something to save, though everything was saved a moment before'); await done()
+}
+{
+  const f = await file(), A = open(f), B = open(f), g2 = await file(); await settle(); const p = start(A); await new Promise((r) => { const t = B.s.onTabFrame.bind(B.s); B.s.onTabFrame = (x: any) => { t(x); if (x.keys) { B.store.doc.collab = copy(g2.collab); r(0) } } }); await p
+  ok(keys(B.c) === keys(g2.collab) && !B.c.on, 'a tab whose file was replaced while it opened the keys does not take them'); await done()
+}
+
+{
+  // a stop is heard, and Go live pressed here before the keys it speaks of are open
+  const f = await file(), A = open(f); await settle(); await start(A); const as = keys(A.c), room = A.c.room; await done()
+  const B = open(f); await settle(); B.s.onTabFrame({ t: 'sharing', a: 'x', pv: SYNC_V, room, on: false, at: Date.now() }); B.s.enableSharing(); await startSharing(B.s, B.host); B.s.tellTabs(); await settle()
+  ok(B.c.on && keys(B.c) === as, 'Go live pressed right after a stop elsewhere: it is live'); await done()
+  const C = open(f); await settle(); C.store.setDirty(false); C.s.onTabFrame({ t: 'sharing', a: 'x', pv: SYNC_V, room, on: false, at: Date.now() }); await settle()
+  ok(!C.c.on && keys(C.c) === as && C.store.dirty, 'a tab that only hears the stop has the keys, and has them to save'); await done()
+}
+
+console.log('\nReset access, and a dialog cancelled before')
+{
+  const f = await file('slides', { links: [{ id: 'l' }] }), A = open(f); await settle(); const mark = shareState(A.host); await startSharing(A.s, A.host); const during = keys(A.c); settleShare(A.s, A.host, mark, false)
+  A.host.commit(() => { A.store.doc.title = 'edited since' }); A.s.flush(); await start(A)
+  const inv = await slides.inviteCopy(copy(A.store.doc), A.c.ownerPriv)
+  ok(keys(A.c) === during && inv.collab.room === A.c.room && JSON.stringify(A.c.links) === '[{"id":"l"}]' && !JSON.stringify(ls.get([...ls.keys()][0])).includes(A.c.key), 'an invite cancelled, an edit, then Go live: one set of keys, in the invite too, and the links are there')
+  const B = open(f); await settle(); const first = keys(A.c)
+  await rotateKeys(A.s, A.host); await settle(); const reset = keys(A.c)
+  ok(reset !== first && !B.c.on && keys(B.c) !== reset, 'Reset access: the other tab stops, and does not get the new ones'); await done()
+  const late = open(f); await settle(); await start(late)
+  ok(late.c.on && ![first, reset, keys(f.collab)].includes(keys(late.c)), 'a file from before the first share, shared after that: neither the room that was reset nor the new one'); const own = keys(late.c); await done()
+  const again = open(f); await start(again); ok(keys(again.c) === own, 'and there again the next time'); await done()
+}
+
 console.log('\nin offline mode')
 {
   const f = await file(), A = open(f), B = open(f); await settle(); setOffline(true)
@@ -145,6 +214,13 @@ console.log('\nin offline mode')
   const invite = await slides.inviteCopy(copy(A.store.doc), A.c.ownerPriv); settleShare(A.s, A.host, before, true); await settle(); setOffline(false)
   const off = [A, B].every((t) => t.c.on === false && !neverShared(t.host) && t.c.room === invite.collab.room); await start(B)
   ok(back && none(A.c, f.collab) && off && [A, B].every((t) => t.c.on && t.c.room === invite.collab.room), 'an invite written then: nothing is live, and the deck is found where the invite says once somebody goes live; cancelled, it is as it was'); await done()
+}
+
+{
+  // with a password: the block, keys and all, is inside
+  const f = await file(), A = open(f); await settle(); await start(A); setEncryptionPassword('open sesame')
+  const body = await encodeDocBody(saved(A)), back = JSON.parse(await decryptEnvelope(JSON.parse(body), 'open sesame')); setEncryptionPassword(null)
+  const B = open(back); ok(lacks(body, A.c) && keys(B.c) === keys(A.c) && B.c.on, 'saved with a password and opened again: the same keys, and none outside'); await done()
 }
 
 console.log('\nwhat was shared before keeps its keys')
@@ -166,12 +242,14 @@ console.log('\nrecords that do not fit')
   ok(keys(await openKeys(f.collab, next.sealed)) === keys(next.creds) && keys((await nextKeys(f.collab)).creds) === keys(next.creds), 'asked twice: the same')
   const b = (x: Uint8Array) => Buffer.from(x).toString('base64url'), seal = async (c: any, by = f.collab) => { const k = await crypto.subtle.importKey('raw', Buffer.from(by.key, 'base64url'), 'AES-GCM', false, ['encrypt']), iv = crypto.getRandomValues(new Uint8Array(12)); return { room: f.collab.room, i: b(iv), d: b(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, text(c)))) } }
   const bad = [null, 7, {}, { ...next.sealed, room: 'x' }, { ...next.sealed, d: 'AAAA' }, { ...next.sealed, i: 5 }, await seal(next.creds, other), await seal({ ...next.creds, owner: other.owner }), await seal({ room: next.creds.room }), await seal(null)]
+  const kept = [...ls]; ls.clear() // what this browser has of its own would be taken, rightly
   const A = open(f); await settle(); let took = 0
   for (const k of bad) { if (await openKeys(f.collab, k)) took++; A.s.onTabFrame({ t: 'sharing', a: 'x', pv: SYNC_V, room: next.creds.room, on: true, at: Date.now(), keys: k }) }
   await settle()
   ok(!took && keys(A.c) === keys(f.collab) && A.c.on === false, 'junk, one for other keys, one whose room is not its owner\'s: nothing is taken')
   A.s.onFrame({ t: 'sharing', a: 'x', pv: SYNC_V, room: next.creds.room, on: true, at: Date.now(), keys: next.sealed }); await settle()
   ok(keys(A.c) === keys(f.collab), 'nor anything that comes over the relay')
+  for (const [k, v] of kept) ls.set(k, v)
   for (const k of ls.keys()) ls.set(k, '{"room":'); const again = await nextKeys(f.collab)
   ok(again && none(again.creds, f.collab), 'a record that cannot be read: new keys')
   ok(keys(withKeys({ ...f.collab, sync: 1, links: 2, audience: 3 }, again.creds)) === keys(again.creds) && !withKeys({ ...f.collab, audience: 3 }, again.creds).audience, 'tickets of the old keys do not go along'); await done()

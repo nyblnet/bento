@@ -236,11 +236,14 @@ export interface NextKeys { creds: CollabCreds; sealed: SealedKeys }
 const keptAs = (room: string) => `bento-share-${roomIdOf(room) ?? ''}`
 const sealKey = (old: DocCreds) => crypto.subtle.importKey('raw', b64u.dec(old.key) as BufferSource, 'AES-GCM', false, ['encrypt', 'decrypt'])
 
+/** Access to this room was reset from this browser: nothing leads there any more. */
+export const wasReset = (room: string) => lsJson<{ reset?: true } | null>(keptAs(room), null)?.reset === true
+
 /** The keys this browser already shares this document with, if it was shared from here. */
 export async function keptKeys(old: DocCreds): Promise<NextKeys | null> {
   const sealed = lsJson<SealedKeys | null>(keptAs(old.room), null)
   const creds = sealed && await openKeys(old, sealed)
-  return creds ? { creds, sealed } : null
+  return creds && !wasReset(creds.room) ? { creds, sealed } : null
 }
 
 /** The keys this document is shared with from now on, the same in every tab. Null when it
@@ -1483,12 +1486,20 @@ export async function startSharing(session: SyncSession, store: Store, next?: Ne
     const creds = await mintCollab()
     markShared(store, () => { store.doc.collab = creds })
   }
-  const old = store.doc.collab
-  next ??= await nextKeys(old)
+  const { docId } = store.doc
+  let first = false
+  for (;;) {
+    const old = store.doc.collab
+    next ??= await nextKeys(old)
+    if (store.doc.docId !== docId) return null // another document was opened: nobody shared that one
+    const c = store.doc.collab
+    first = !!next && !!c && neverShared(store) && c.room === next.sealed.room
+    // loaded again or undone meanwhile, never shared and with other keys: those are not its keys either
+    if (first || c === old || !c || !neverShared(store) || !c.ownerPriv) break
+    next = undefined
+  }
   const offline = offlineEnabled()
   if (active && !offline) return active
-  // still as it was: no other tab shared it meanwhile, and no other document was opened
-  const first = !!next && !!old && store.doc.collab === old && old.on === false && old.room === next.sealed.room
   if (first) session.takeKeys(next!)
   // Nothing connects in offline mode, and nothing is switched on. But a copy can be made, and
   // whoever gets it must find this document later: so it has its keys from here on.
@@ -1535,7 +1546,9 @@ export function settleShare(session: SyncSession, store: Store, before: ReturnTy
   switchOff(session, store)
   // never shared, with the keys it had: those that no copy was written with are for the next time
   const c = store.doc.collab
-  if (before.shared === false && c) markShared(store, () => { store.doc.collab = { ...(before.collab ? withKeys(c, before.collab) : c), on: false, shared: false } })
+  // (a file loaded over it meanwhile has its own)
+  if (before.shared !== false || !c || !before.collab || (c.room !== before.collab.room && session.movedFrom(c.room) !== before.collab.room)) return
+  markShared(store, () => { store.doc.collab = { ...withKeys(c, before.collab!), on: false, shared: false } })
 }
 
 /**
@@ -1578,6 +1591,7 @@ export async function rotateKeys(session: SyncSession, store: Store) {
   // New keys do not change whether this file joins: a live one goes on in the new
   // room; one that is off stays off, and nobody has a copy for the new room yet.
   const on = store.doc.collab ? store.doc.collab.on !== false : false
+  if (store.doc.collab && !neverShared(store)) lsSet(keptAs(store.doc.collab.room), '{"reset":true}')
   // Other tabs hold the old keys: they stop. The new ones are not sent to them.
   stopSharing(session, store)
   const fresh = await mintCollab()

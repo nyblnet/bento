@@ -574,8 +574,13 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   // not in the recovery snapshot either. A live talk is "unsaved" most of the
   // time, and a prompt on every close would teach people to ignore it.
   window.addEventListener('beforeunload', (e) => {
-    if (store.dirty && !store.readOnly && keptRevision !== store.revision) e.preventDefault()
+    if (store.dirty && !store.readOnly && (keptRevision !== store.revision || keysUnsaved())) e.preventDefault()
   })
+  // The recovery snapshot holds no keys. The talk's own are made at its first share, so
+  // until it is saved this tab may be the only one that has them.
+  let savedRoom = store.doc.collab?.room
+  const keysUnsaved = (): boolean => !!store.doc.collab && !neverShared(store) && savedRoom !== store.doc.collab.room
+  store.on('dirty', () => { if (!store.dirty) savedRoom = store.doc.collab?.room })
   void pruneOld()
   // A SEALED TALK IS NEVER OFFERED A PLAINTEXT COPY, and one an unsealed
   // session left for this docId is deleted (this docId's only).
