@@ -68,7 +68,7 @@ function fakeSession() {
   const made: unknown[] = []
   return {
     made,
-    enableSharing() {}, announceSharing() {}, announceReset() {}, declineSharing() {}, forgetRoom() {}, takeKeys() {},
+    enableSharing() {}, staysOff: () => false, announceSharing() {}, announceReset() {}, declineSharing() {}, forgetRoom() {}, takeKeys() {},
     addTransport(factory: (docId: string, onFrame: () => void) => unknown) { made.push(factory('d', () => {})) },
     removeTransport() {},
     applySnapshot() {}, snapshot() { return null }, hello() {}, onRelayReady() {}, refused() {}, keepBack() {},

@@ -677,6 +677,29 @@ console.log('\nColumns of a dataset, and rows put back (what a reader of the las
     }
     ok(!wrong.length, 'many rows put in at once are in the same order for everybody', wrong.join(', '))
   }
+  { // the same column, deleted or given another type and undone by two people who have not heard of each other
+    type Do = (p: Any) => void
+    const again: Do = (p) => { p.c({ op: 'removeColumn', sheet: 't', col: 'k' }); p.store.undo() }, retype: Do = (p) => { p.c({ op: 'setColumn', sheet: 't', col: 'm', patch: { type: 'text' } }); p.store.undo() }, typed: Do = (p) => p.c({ op: 'setColumn', sheet: 't', col: 'm', patch: { type: 'text' } })
+    const full = (p: Any): string => { const t = p.sh('t'); return t.columns.map((c: Any) => { const d = t.data[c.id]; return (d.enc === 'dict' ? d.idx.map((x: number | null) => (x === null ? null : d.dict[x])) : d.v).map(String).join() }).join(' ') }
+    for (const [what, first, second, more] of [['deleted and undone by two, and once more by one of them', again, again, again], ['deleted and undone by two', again, again, null], ['deleted and undone by two, one of whom has heard the other, and by three', again, again, null], ['given another type and undone by two', retype, retype, null], ['given another type by one, and by another who undoes it', retype, typed, null], ['the other way round', typed, retype, null]] as Array<[string, Do, Do, Do | null]>) for (const one of [false, true]) {
+      const [x, y, z] = ['ann', 'cat', 'eve'].map((n) => new Person(n, book({}))), was = full(x), box = new Map<Any, Any[]>([[x, []], [y, []], [z, []]])
+      const send = (p: Any): void => { const l = p.mail(); if (l.length) for (const [q, b] of box) if (q !== p) b.push(...(one ? l.map((o: Any) => [o]) : [l])) }, hear = (p: Any): void => { p.hear(box.get(p)!.shift()!); send(p) }
+      if (what.endsWith('three')) { second(y); send(y); while (box.get(x)!.length) hear(x); first(z); first(x) } else { first(x); second(y) } send(x); send(y); send(z); if (more) { while (box.get(y)!.length) hear(y); more(y); send(y) }
+      for (let i = 0; i < 400 && [...box.values()].some((b) => b.length); i++) for (const p of [x, y, z]) if (box.get(p)!.length) hear(p)
+      ok([x, y, z].every((p) => full(p) === was) && ![...box.values()].some((b) => b.length), `a column ${what}${one ? ', heard edit by edit' : ''}: nothing in it is lost, for anybody`, [x, y, z].map(full))
+    }
+  }
+  { // formulas and the names of tabs, in the order of things that shows one rule each (scripts/switch-dash-sync.mjs)
+    const f = (p: Any, k: string, sh = 's'): unknown => p.sh(sh)?.cells[k]?.f, cells = (sh: string, c: Any): Any => ({ op: 'setCanvasCells', sheet: sh, cells: c }), name = (id: string, to: string): Any => ({ op: 'setSheetProps', sheet: id, props: { name: to } }), people = (d = book({})): Any[] => ['ann', 'bob', 'cat', 'dan'].map((n) => new Person(n, copy(d)))
+    { const [x, y, z, w] = people(); w.c(cells('s', { H1: { f: '=O!A2' } })); const late = w.mail(); y.c({ op: 'setSheet', id: 'o' }); const gone = y.mail(); x.hear(gone); z.hear(gone); x.hear(late); z.merge(x); y.store.undo(); const back = y.mail(); x.hear(back); z.hear(back)
+      ok(f(x, 'H1') === '=O!A2' && f(z, 'H1') === '=O!A2', 'a formula that named a deleted tab when it arrived, and is heard of by a snapshot: whole again with the tab', [f(x, 'H1'), f(z, 'H1')]) }
+    for (const lines of [false, true]) { const [x, y] = people(); x.c(cells('o', { C1: { f: '=S!B2' } })); y.hear(x.mail()); x.c([name('s', 'X'), cells('o', { C1: { v: 1 } }), ...(lines ? [{ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 0, count: 1 }] : [])]); y.hear(x.mail()); y.c(name('t', 'S')); x.hear(y.mail()); x.store.undo(); y.hear(x.mail())
+      ok([x, y].every((p) => f(p, 'C1', 'o') === "='S (2)'!B2"), `a step with a new name and a formula undone, and the old name is taken by now${lines ? ', with a row put in' : ''}: the formula says the name the tab gets`, [f(x, 'C1', 'o'), f(y, 'C1', 'o')]) }
+    { const [x, y] = people(); x.c(cells('o', { C1: { f: '=S!B2' } })); y.hear(x.mail()); x.c([name('s', 'X'), cells('o', { C1: { v: 1 } })]); y.hear(x.mail()); y.c({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 0, count: 1 }); x.hear(y.mail()); x.store.undo(); y.hear(x.mail())
+      ok([x, y].every((p) => f(p, 'C1', 'o') === '=S!B3'), '…and a colleague has put a row in there: the formula goes with its cell', [f(x, 'C1', 'o'), f(y, 'C1', 'o')]) }
+    { const d = book({}); d.sheets[0].cells.H1 = { f: '=Costs!A2' }; const [x, y, z] = people(d); x.c({ op: 'setSheet', id: 'n', sheet: { id: 'n', name: 'Costs', kind: 'canvas', cells: { A2: { v: 5 } } }, at: 1 }); y.hear(x.mail()); x.c(name('n', 'Kosten')); y.hear(x.mail()); z.merge(x)
+      ok([x, y, z].every((p) => f(p, 'H1') === '=Kosten!A2'), 'a file says a tab it has not got; one of that name is put in, and called otherwise: the formula follows', [x, y, z].map((p) => f(p, 'H1'))) }
+  }
   { // a dataset put in whole again: where its rows stood in the version before is no news to those who hear of it from an old state
     const [x, y, z] = ['ann', 'bob', 'cat'].map((n) => new Person(n, book({}))), put = (from: number, n: number, at: number): Any[] => { x.c({ op: 'insertRows', sheet: 't', rids: Array.from({ length: n }, (_, i) => from + i), at: Array.from({ length: n }, (_, i) => at + i) }); return x.mail() }
     const early = put(10, 2, 5); y.hear(early); z.hear(early); z.hear(put(20, 6, 7))

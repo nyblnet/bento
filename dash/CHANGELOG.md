@@ -1259,6 +1259,8 @@ The version that came out of watching somebody use 0.2.0.
 - **Large workbooks calculate faster.** The workbook is worked out once for each
   change, and no longer once for the grid, once for each chart and once for the
   region label. Many formulas that read one cell no longer take many times longer.
+- **A dataset column no longer comes back empty** when two people delete it, or
+  give it another type, and undo that at the same time.
 - **An edit works out only what depends on it.** With 100,000 formulas that is
   0.1 to 0.8 seconds in place of 2.5. Rows put in or deleted, a new tab name, a
   defined name or an edit of a dataset take 0.8 to 1.6 seconds.

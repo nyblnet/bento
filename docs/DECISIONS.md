@@ -24755,6 +24755,9 @@ Guarded by `scripts/test-reset-stays-off.ts`, and in the built apps by `scripts/
 - **What an undo puts back goes to its place among what is there now,** and takes along what a colleague typed there while it was gone.
 - **A word is a column's name before it is a column's id, everywhere,** also in a filter and a query. Where the name cannot be written bare the id is, `[price]`,
   and `[#price]` where that is the name of another column. `[…]` got no escape of its own: every reader of formulas would have had to learn it.
+- **Two people who take back the same thing at the same time** (a column deleted, or given another type) each had the other's edits made again (`returned`), and an insert
+  that is made again empties the column. Now what is in the column goes along with it; the delete of a column that this person has put back is not made again; and an insert
+  or a delete that was made again (`re` on the edit) nobody repeats, or two copies would do it without end.
 - **What cannot be kept is told.** Of what a colleague does to a dataset at the moment it goes, everything comes back with it. Only what is typed in a
   column while its type is changed is lost, and they are told what it was: `hv` on the insert says how far its author had heard.
 

@@ -211,6 +211,9 @@ export const SWITCHES = [
   { off: "…also when the column's author hears of them", by: "people", method: "again_", start: "if (1) return;" },
   { off: "a dataset that is back speaks for rows it had not", by: "people", method: "withSheet", start: "if (1) return this.births[shNode(nodeSheet(node))];" },
   { off: "old places of rows come back with an old state", by: "people", find: "if (sb && !(theirs && cmpReg(sb, theirs) === 0) && !(own && regNewer(own, sb))) continue\n      if (!(id in", put: "if (!(id in" },
+  { off: "an insert that is made again leaves the column empty", by: "people", find: "if (c && values) make(", put: "if (0) make(" },
+  { off: "two people repeat each other's inserts without end", by: "people", find: "|| (op.re && op.op !== 'cell' && op.op !== 'ovr')) return", put: ") return" },
+  { off: "a column that this person put back is deleted again for a colleague", by: "people", find: "(this.gave.get(op.n) === g || ins.some", put: "(ins.some" },
   { off: "keys of many rows are cut short", by: "people", find: "=> spreadKey(i, n).padEnd(spreadWidth(n), '0')", put: "=> spreadKey(i, n)" },
   // the keys at the first share (keys.ts, session.ts, online.ts)
   { off: "the first share keeps the old keys", by: "first-share", file: "online", find: "if (first) session.takeKeys(next!)", put: "" },
@@ -219,7 +222,7 @@ export const SWITCHES = [
   { off: "a window opened later is not told", by: "first-share", file: "session", find: "if (c?.room && c.on !== false && c.ownerPriv) this.toWindows(", put: "if (0) this.toWindows(" },
   { off: "a copy from before the first share brings its keys", by: "first-share", file: "session", find: "if (was && will && will.room !== was.room", put: "if (0 && will.room !== was.room" },
   { off: "the other windows are not told of a reset", by: "first-share", file: "online", find: "    session.announceReset(old.room)\n", put: "" },
-  { off: "an older file does not stay off after a reset", by: "first-share", file: "online", find: "return !!c?.room && !neverSharedYet(c) && wasReset(c.room) }", put: "return false }" },
+  { off: "an older file does not stay off after a reset", by: "first-share", file: "keys", find: "=> !!c?.room && !neverSharedYet(c) && wasReset(c.room)", put: "=> false" },
   { off: "a window opened later is not told of a reset", by: "first-share", file: "session", find: "for (const room of this.resets) this.toWindows(", put: "for (const room of [] as string[]) this.toWindows(" },
   { off: "a stopped window's edits stay in this computer", by: "first-share", file: "session", find: "if (f?.t === 'ops' && f.alone &&", put: "if (0 && f?.t === 'ops' && f.alone &&" },
   { off: "where the room came from is forgotten", by: "first-share", file: "session", find: "?.room ?? cameFrom(was.room)) ===", put: "?.room) ===" },

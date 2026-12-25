@@ -611,6 +611,9 @@ export interface OpBase {
   a: string // actor
   s: number // per-actor contiguous sequence (delivery / version vector)
   l: number // lamport (conflict order)
+  /** made again by whoever had put back what it is about (`returned`): an insert or a delete is not repeated once more, or two
+   *  people would do it without end */
+  re?: 1
 }
 
 /** per-(node, key) LWW register. `n` absent = the document node. `v` absent =
@@ -6014,7 +6017,7 @@ export class DashSync {
   }
   private arrives(op: Op): void {
     const sh = sheetOf(op)
-    if (sh === undefined) return
+    if (sh === undefined || (op.re && op.op !== 'cell' && op.op !== 'ovr')) return
     const at = [shNode(sh), ...(op.op === 'cell' ? [colNode(sh, op.col), ...op.rids.map((x) => rowNode(sh, x))] : op.op === 'ovr' ? op.keys.flatMap((k) => [colNode(sh, k.slice(0, k.indexOf(':'))), rowNode(sh, Number(k.slice(k.indexOf(':') + 1)))]) : (op.op === 'set' || op.op === 'ins' || op.op === 'del') && op.n?.[0] === 'c' ? [op.n] : op.op === 'rins' || op.op === 'rdel' ? [] : ['']) ]
     if (at.includes('')) return
     for (const n of at) { const g = this.gave.get(n); if (g && cmpReg(this.births[n], g.r) === 0 && !newer(op.l, op.a, [g.l, this.actor]) && op.s > (g.hv[op.a] ?? 0)) { this.late.push({ op: clone(op), g }); return } }
@@ -6024,7 +6027,20 @@ export class DashSync {
     if (!late.length) return []
     return this.whole(doc, () => {
       const out: Op[] = [], res: ApplyResult = { changed: false, structure: true }
+      // The delete of a column that this person has put back is not made again: whoever made it may have taken it back since,
+      // and two people who each repeat the other's end without it. It is there, and can be deleted. (One of a column of a
+      // dataset that is back as a whole is, unless its author has put the column in again.) An insert that is made again empties the column, so what is in it now, from whoever, goes along (`full`).
+      const ins = late.flatMap(({ op }) => (op.op === 'ins' && op.n[0] === 'c' ? [op] : [])), full = new Map<string, CellOp>(), over = new Map<string, OvrOp>()
+      for (const { n } of ins) {
+        const sh = nodeSheet(n), col = nodeTail(n), t = tableOf(doc, sh), d = t?.data[col], base = { a: this.actor, s: 0, l: 0, sh }
+        if (!t || !d) continue
+        const l = rleExpand(t.rids).flatMap((rid, i) => { const v = readCell(d, i); return v === null || v === undefined ? [] : [[rid, v] as const] }), keys = Object.keys(t.cells ?? {}).filter((k) => k.startsWith(`${col}:`))
+        if (l.length) full.set(n, { ...base, op: 'cell', col, rids: l.map(([x]) => x), v: l.map(([, v]) => clone(v)) })
+        if (keys.length) over.set(n, { ...base, op: 'ovr', keys, v: keys.map((k) => { const x = rowNode(sh, Number(k.slice(col.length + 1))); return ovMerge(this.kept(x, oKey(col), t.cells![k]) as CellOverride, this.kept(x, oPKey(col), t.cells![k]) as CellOverride, 2) }), m: keys.map(() => 3) })
+      }
+      const make = (o: Op): Op => { const { a: _a, s: _s, l: _l, ...body } = o, mine = { ...body, ...('hv' in o && o.hv ? this.heardOf() : {}), re: 1, ...this.stamp() } as Op; this.applyEffect(doc, clone(mine), res); out.push(mine); return mine }
       for (const { op, g } of late) {
+        if (op.op === 'del' && (this.gave.get(op.n) === g || ins.some((o) => o.n === op.n && o.a === op.a && o.s > op.s))) continue
         const sh = 'sh' in op ? op.sh : nodeSheet((op as { n: string }).n), t = tableOf(doc, sh), free = (n: string, k: string): boolean => { const x = this.reg(n, k); return !x || !regNewer(x, [g.l, this.actor]) || cmpReg(x, [op.l, op.a]) === 0 }
         if (!t) continue
         let o: Op | null = op
@@ -6040,10 +6056,15 @@ export class DashSync {
           o = on.length ? { ...op, rids: on.map((i) => op.rids[i]), ord, ...(op.vals ? { vals: Object.fromEntries(Object.entries(op.vals).map(([c, v]) => [c, on.map((i) => v[i])])) } : {}) } : null
         }
         if (!o) continue
-        const { a: _a, s: _s, l: _l, ...body } = o, mine = { ...body, ...this.stamp() } as Op
-        this.applyEffect(doc, clone(mine), res)
+        const mine = make(o)
+        if (mine.op === 'ins' && mine.n[0] === 'c') {
+          const c = tableOf(doc, sh)?.columns.find((x) => colNode(sh, x.id) === mine.n), values = full.get(mine.n), looks = over.get(mine.n)
+          if (c && values) make({ ...values, v: values.v.map((v) => asType(v, c.type)) })
+          if (c && looks) make(looks)
+          // (what its author wrote in it next is still on its way, and is about this one)
+          this.gave.set(mine.n, { r: [mine.l, mine.a], l: mine.l, hv: g.hv })
+        }
         for (const [n, x] of this.gave) if (x === g) this.grew.set(n[0] === 's' ? nodeSheet(n) : n, g.l)
-        out.push(mine)
       }
       this.finish(doc)
       return out
