@@ -53,7 +53,6 @@
 // Formats are additive (docs/PLATFORM.md §3): every key this build does not
 // know is kept through load and save.
 
-import { STAND_IN } from '../../kernel/src/sync/crdt.ts'
 import type { CollabCreds, BlobRef } from '../../kernel/src/sync/crdt.ts'
 import { DOC_MAPS } from './docclass.ts'
 import { parse as parseMd, type Inline } from './md.ts'
@@ -1060,7 +1059,7 @@ export function adoptTtl(next: TalkDoc, open: TalkDoc): void {
  * Returns how many messages' values went.
  */
 export function dropParked(doc: TalkDoc): number {
-  const sync = doc.collab?.sync as { stash?: unknown; wait?: unknown } | undefined
+  const sync = doc.collab?.sync as { stash?: unknown } | undefined
   if (!sync || !isObj(sync.stash)) return 0
   // a timer turned off since counts: what expired before is still gone
   const timed = doc.channels.some((c) => ttlOf(c) || c.ttlSet || c.messages.some((m) => fwdTtl(doc, m)))
@@ -1071,14 +1070,6 @@ export function dropParked(doc: TalkDoc): number {
     const i = k.indexOf('\u001f')
     if (i > 0 && (timed || !channelOf(doc, k.slice(0, i)))) { delete sync.stash[k]; n++ }
   }
-  // Edits that wait for a message that has not come (kernel SyncStateJSON.wait): it may be one
-  // that expired where it was written. Its words go, and the edit's number stays.
-  if (Array.isArray(sync.wait)) sync.wait = sync.wait.map((o: Record<string, unknown>) => {
-    const k = String(o?.el ?? o?.id ?? ''), i = k.indexOf('\u001f')
-    if (!isObj(o) || o.op === 'del' || !(i > 0 && (timed || !channelOf(doc, k.slice(0, i))))) return o
-    n++
-    return { a: o.a, s: o.s, l: o.l, op: 'del', kind: 'element', id: STAND_IN }
-  })
   return n
 }
 

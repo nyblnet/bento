@@ -259,7 +259,8 @@ console.log('\na good edit is never given up on a guess')
 console.log('\nordinary changes send what they always sent')
 {
   const { base, A, B } = await pair()
-  const n0 = A.session.log.length, f0 = relayOf(base).frames.length
+  const n0 = A.session.log.length, came: string[] = [], take = B.session.applyRemote.bind(B.session)
+  B.session.applyRemote = (o: any[]) => { came.push(o.map((x) => x.s).join()); take(o) }
   A.edit((d) => { d.slides.push(slide('s2', many(20, 1000))) })
   await same(A, B)
   const ops = A.session.log.slice(n0)
@@ -267,7 +268,7 @@ console.log('\nordinary changes send what they always sent')
   A.edit((d) => { els(d)[0].html = 'hello, world' })
   await same(A, B)
   ok(A.session.log.length === n0 + 2 && A.session.log.at(-1).op === 'txt', 'typing is one text op')
-  ok(relayOf(base).frames.slice(f0).filter((f) => f.kind === 'ops').length === 2, 'and each went in one frame')
+  ok([ops[0].s, A.session.log.at(-1).s].every((n) => came.includes(`${n}`)), `and each went in one frame (${came})`)
 }
 
 console.log('\nlarge changes, small ones and dropped connections, at random')

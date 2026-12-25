@@ -128,14 +128,11 @@ Authoritative spec: `docs/collab-design.md`. The non-negotiables:
   stored one's. They are owed until the room has them, and to each copy whose `hello` or
   `need` says that it lacks them.
 
-- **`collab.sync.wait` (added 2026-12, optional)** holds the edits a copy has and cannot place
-  yet, as edits like those on the wire, and checked like those. It is there only when
-  something waits. It holds nothing for what is deleted
-  unless it is newer than the delete, no value that was replaced and no
-  letter deleted since. What waits for a box that never comes stays in the file, and nobody
-  sees it: a copy that drops `collab` (a duplicate, a view-only or JSON copy) drops it, an
-  invite copy keeps it. An app that cleans `stash` for its own reasons cleans `wait` too
-  (bento/talk does, for messages that expire).
+- **`collab.sync.lack` (added 2026-12, optional)** names, by author, the edits that `vv` counts and
+  the state does not have, because they still wait for their place: `{"<author>": [5, 8]}`.
+  Numbers only: an edit that could not be placed is never written into a file or a snapshot.
+  A transport that stores a snapshot sends those edits again behind it (`getWaiting`), or the
+  relay drops them for good.
 
 **What was deleted leaves its identity behind, never its content.** Every app, with the
 kernel's engine or one of its own:

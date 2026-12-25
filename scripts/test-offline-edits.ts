@@ -60,7 +60,28 @@ const all = process.argv.includes('--all')
 const heavy = (file: any, kb: number) => ({ ...file, slides: [...file.slides, ...Array.from({ length: kb / 10 }, (_, i) => ({ ...file.slides[0], id: `z${i}`, elements: [textEl(`t${i}`, 'x'.repeat(10000))] }))] })
 /** a connection that carries so many bytes a second */
 const slow = (c: any, up: number) => { const { connect } = c.tr; c.tr.connect = function () { connect.call(this); if (this.ws) this.ws.up = up }; if (c.tr.ws) c.tr.ws.up = up; return c }
+/** Ann adds a box without a connection, opens the file again and types in it: the file with the empty
+ *  box, and what she typed, as edits. Without the box they have no place: they wait. */
+async function placeless(ann: any, was = 'box', now = 'box TYPED') {
+  const c = new Client(ann); c.edit((d: any) => { d.slides[0].elements.push(textEl('n', was)) }); const box = c.file(); c.session.stop?.()
+  const l = new Client(box), ops: any[] = []; l.session.addTransport(() => ({ send: (f: any) => { if (f.t === 'ops') ops.push(...f.ops) }, close() {} }))
+  l.edit((d: any) => { d.slides[0].elements[2].html = now; d.slides[0].elements[2].x = 77 }); l.session.flush(); l.session.stop?.()
+  return { box, ops: JSON.parse(JSON.stringify(ops)) }
+}
+/** all of it is there: the text, which any state holds, and a value, which only the edit does */
+const placed = async (c: any, text: string) => await same([c], text, 4000) && until(() => c.doc.slides[0].elements[2].x === 77, 1000)
+/** they come from somebody who is gone by the time anybody stores */
+const tell = (c: any, ops: any[]) => c.session.send({ t: 'ops', a: c.session.actor, ops })
+const held = (doc: any) => (relayOf(doc).state as any).storage
 const rows: Array<() => Promise<void>> = [
+  async () => {
+    const { doc, ann, ben } = await files(), { box, ops } = await placeless(ann), z = new Client(ann).join(); await settle(400); tell(z, ops); await settle(300); z.leave()
+    const files2: string[] = []
+    for (const [f, i, w] of [[ann, 0, ' A'], [ben, 1, ' B']] as const) files2.push(JSON.stringify(await visit(edited(f, i, w)))) // two store, one after the other
+    const q = (await held(doc).get('snap')).q, a = new Client(box).join()
+    ok(await placed(a, 'ann: 1 A | ben: B | box TYPED') && q > 3 && files2.every((x) => !x.includes('TYPED') && !x.includes('T","Y')), `an edit that waits stays in the room while others store, and is in nobody's file (“${read(a)}”)`)
+    a.leave()
+  },
   async () => {
     const { ann } = await files(), c = new Client(edited(heavy(ann, 600), 0, ' OFFLINE')).join()
     await settle(1100); write(c, 0, ' LAST'); await settle(300); c.leave(); await settle(100)
@@ -341,6 +362,54 @@ const big: typeof rows = [
       c.leave()
     }))
     ok(!bad.length, `two come back almost at once, one on a slow line: the room ends with the edits of both (${bad.join('; ') || `${at.length} of ${at.length}`})`)
+  },
+  async () => {
+    // two store at once
+    const { ann, ben } = await files(), { box, ops } = await placeless(ann), z = new Client(ann).join(); await settle(400); tell(z, ops); await settle(300); z.leave()
+    const [a, b] = [edited(ann, 0, ' A'), edited(ben, 1, ' B')].map((f) => new Client(f).join()); await settle(5000); a.leave(); b.leave(); await settle(200)
+    const c = new Client(box).join()
+    ok(await placed(c, 'ann: 1 A | ben: B | box TYPED'), `also when two store at the same time (“${read(c)}”)`); c.leave()
+  },
+  async () => {
+    // the snapshot after every 200 edits
+    const { doc, ann } = await files(), { box, ops } = await placeless(ann), a = new Client(ann).join(); await settle(500); tell(a, ops); a.session.applyRemote(ops); await settle(400)
+    const was = (await held(doc).get('snap')).q; (a.tr as any).maybeSnapshot(200); await settle(1500); const now = (await held(doc).get('snap')).q; a.leave(); await settle(200)
+    const c = new Client(box).join()
+    ok(now > was && await placed(c, 'ann: 1 | ben: | box TYPED'), `and when somebody stores because of many edits (“${read(c)}”, ${was} → ${now})`); c.leave()
+  },
+  async () => {
+    // a full room takes a snapshot, which makes room, and no edits before that
+    const { doc, ann } = await files(), { box, ops } = await placeless(ann), st = held(doc), z = new Client(ann).join(); await settle(400); tell(z, ops); await settle(300); z.leave(); await settle(100)
+    const { put } = st; let full = false
+    st.put = async function (k: any, ...v: any[]) { if (full && String(k).startsWith('op:')) throw new Error('full'); return put.call(this, k, ...v) }
+    const a = new Client(edited(ann, 0, ' A')); full = true; a.join(); await settle(2500); full = false; write(a, 0, ' MORE'); await settle(9000); a.leave(); await settle(200)
+    const c = new Client(box).join()
+    ok(await placed(c, 'ann: 1 A MORE | ben: | box TYPED'), `a relay that takes no edits for a time: the edit that waits is sent again (“${read(c)}”)`); c.leave()
+  },
+  async () => {
+    // nobody has the box, and nobody ever will
+    const { doc, ann, ben } = await files(), { ops } = await placeless(ann), a = new Client(edited(ann, 0, ' A')).join(); await settle(400); tell(a, ops); a.session.applyRemote(ops); await settle(4000)
+    const his = a.file(), b = new Client(his).join(); await settle(1500); const asked = !b.session.state.lack() && !!his.collab.sync.lack; a.leave()
+    const d = new Client(JSON.parse(JSON.stringify(ben))).join(); await settle(13000); const n = frames(doc), size = relayOf(doc).frames.length; await settle(12000)
+    ok(asked, 'a file that lacks an edit gets it from whoever has it')
+    ok(frames(doc) - n < 2, `an edit that nobody can place does not keep the room busy (${frames(doc) - n} more in 12 s, ${relayOf(doc).frames.length - size} of all kinds)`)
+    b.leave(); d.leave(); await settle(200)
+    const [e, f] = [his, his].map((x) => { const y = JSON.parse(JSON.stringify(x)); y.collab.sync.lack.gone = [1]; y.collab.sync.vv.gone = 3; return new Client(y).join() }); await settle(8000); const m = relayOf(doc).frames.length; await settle(8000)
+    ok(relayOf(doc).frames.length - m < 12, `nor one that nobody has at all (${relayOf(doc).frames.length - m} frames in 8 s)`); e.leave(); f.leave()
+  },
+  async () => {
+    // Ann's box has a word in it that she takes out after opening the file again. That edit names the old text
+    const { ann, ben } = await files(), word = /SECRET|S","E","C/, { ops } = await placeless(ann, 'plan SECRET 1', 'plan 1')
+    const b = new Client(ben).join(), a = new Client(ann).join(); await settle(600); tell(a, ops); await settle(500); a.leave()
+    const had = word.test(JSON.stringify(ops)) && b.session.unplaced().length > 0, first = JSON.stringify(b.file()); await b.tr.uploadSnapshot(b.tr.seq); write(b, 1, ' more'); await settle(2000)
+    ok(had && !word.test(first) && !word.test(JSON.stringify(b.file())) && !word.test(JSON.stringify(b.session.snapshot())), 'what somebody deleted is in no other file, however early the edit that says so came'); b.leave()
+  },
+  async () => {
+    const { ann, ben } = await files(), ops = [{ a: 'gone', s: 1, l: 50, op: 'set', sl: 's1', el: 's1\u001fnever', k: 'alt', v: 'x'.repeat(380_000) }], a = new Client(heavy(ann, 1150)).join(), b = new Client(heavy(ben, 1150)).join(); await settle(5000)
+    tell(a, ops); await settle(1500); a.leave(); await settle(300)
+    const c = new Client(edited(heavy(ben, 1150), 1, ' CARL')).join(); await settle(16000); b.leave(); c.leave(); await settle(300)
+    const d = new Client(heavy(ben, 1150)).join()
+    ok(await until(() => read(d).includes('CARL'), 6000) && !c.notices.length, `a document near the limit is stored however much waits (“${read(d).slice(0, 60)}”)`); d.leave()
   },
   async () => {
     const { ann } = await files(), c = new Client(edited(heavy(ann, 1800), 0, ' OFFLINE')).join()

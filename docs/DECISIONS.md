@@ -23642,14 +23642,25 @@ and taken for delivered. Two people could work on in different texts, without a 
   otherwise), and only up to the last number the relay gave. What a copy knows of the room is replaced by the highest one, never added to. Whoever stored last without something
   stores again when it learns of it; the others only after some seconds, if it is still missing. Saying so BEFORE the upload was tried
   first: when that person then closed the tab, everybody believed it for good.
-- **A state holds the edits that wait** (`wait`, in a file and in a snapshot), for a box, a text or an edit in between that has not come.
-  `vv` counts them as seen, and the relay deletes them once a snapshot covers them. Not storing at all while something waits was tried
-  first: one edit of somebody who never came back then kept everybody's from being stored, and the room was never tidied. The field is
-  there only when something waits. Older versions ignore it, and lose those edits as they always did. It keeps no content that is gone
-  (PLATFORM §5; what is newer than a delete stays, as a delete taken back needs it), with one exception: letters of the text an edit started from stay in that edit, as later ones are counted from them.
-  Of many values for one thing only the newest waits, and at most 400,000 characters in all: past that the later ones are left out, as a
-  state too large for the relay would keep everybody else's edits from it.
-  A show's audience never gets it: its state is made from the shown document alone.
+- **A state says which edits it counts and does not have** (`lack`: numbers by author, in a file, a snapshot, `hello` and `need`). An edit
+  can wait for a box, a text or an edit in between that has not come. `vv` counts it as seen; it was in no state, and the relay deleted it
+  as covered. Now whoever has such an edit sends it to a copy that says so, and there it is taken, once. The field is there only when
+  something is missing. What is over (its node deleted since, something newer in its place) is not missing.
+  - **No edit of anybody is written into a file or a snapshot for this.** That was built first (`wait`, never released) and was wrong in
+    seven ways, all from the one choice: words that were deleted stayed in other people's files, one edit of an unknown kind stopped
+    saving, a stand-in for a dropped edit refused the real one, and the state grew too large for the relay.
+  - `vv` itself is as before, not lowered to where the first one is missing: 1.3.2 ignores the list, and would wait for the edits after it
+    for good. It goes by `vv` alone and loses those edits, as it always did.
+- **The room keeps the edits that wait, as edits.** A copy that stores sends the empty frame, which gives the number q, then the waiting
+  edits once more, then the snapshot under q. The relay drops what came up to q, and the waiting edits stay behind the snapshot. The
+  snapshot after every 200 edits goes the same way when something waits. Under the last number minus one, which was considered, two
+  copies that store at once could have the same number. Not storing while something waits was tried first: one edit of somebody who
+  never came back then kept everybody's from being stored.
+  - Not without end. At most 1,000,000 characters, about one frame, each time; and nothing that is more than 50,000 edits old by the
+    room's clock: that is weeks of work by several people, in which nobody had what it waits for. An edit left out is lost as before, but
+    the copies say that they lack it.
+  - Such an edit can contain a word that was deleted since (the text it started from). It stays in the room, encrypted, for as long as the
+    edit waits, where main dropped it at the next snapshot; it is in no file.
 - **A room that was emptied** (idle for 30 days, or another relay) gives a lower number than before. All that is known of it is
   forgotten, and it is read from the start.
 - **A copy's own word is the proof.** `hello` and `need` say what the sender has. If it lacks something the log cannot give it, it gets a
