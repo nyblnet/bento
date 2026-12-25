@@ -4,9 +4,9 @@
 v0.8.0) — `slides/src/sync/` (engine, session, online transport),
 `server/sync-worker/` (relay), `scripts/test-sync.ts` (convergence rig).
 Notable deviations from the proposal, all deliberate:
-share links became **the file itself** — and since v0.8.1 credentials are
-minted at CREATION (random room ids, never docId), switched off (`collab.on`
-false) until someone shares the document: a file that was only saved never
+share links became **the file itself** — and credentials (random room ids,
+never docId) are minted when someone first shares the document; those it is
+created with are switched off (`collab.on` false) and replaced then: a file that was only saved never
 joins, and a copy saved after sharing joins when it is opened (files from
 before 2026-12 were switched on from the start, and still join) and "Rotate keys"
 is revocation; a hosted `/s/` joiner page can wrap this later. Offline
@@ -416,6 +416,9 @@ the read capability.*
   `rev` set, closes matching sockets, fans out `{ctl:'revoked', p}` (clients
   seeing their own key stand down permanently), and refuses future connects/
   writes for revoked member OR invite keys.
+- A document gets its keys when it is first shared (2026-12). localStorage
+  `bento-share-<room id from before>` keeps them for this browser, encrypted with the
+  key they replace, for a file here that was not saved since.
 - Member device keys live in localStorage (`bento-member-<docId>`), never in
   the file. Presence carries `pub` + derived `role` → key-bound names in the
   People panel; the owner gets per-member Remove.

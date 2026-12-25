@@ -580,6 +580,11 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-sharing-tabs.ts
 
+    - name: a document gets its keys when it is first shared
+      # In every open tab, in a file not saved since, and never in one shared before.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-first-share.ts
+
     - name: What was deleted leaves its identity behind, never its content
       # The state in a saved file held every letter that was typed and deleted, and the
       # notes of a deleted slide.

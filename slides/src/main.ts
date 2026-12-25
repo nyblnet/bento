@@ -370,7 +370,9 @@ dismissSplash()
     /**
      * Start an online session (mints doc.collab, connects the relay). Returns
      * status only — `{ started, online }` — never the session block: the keys
-     * stay in the document, where the share copies take them from.
+     * stay in the document, where the share copies take them from. The first share
+     * gives the deck its keys, which takes a moment: wait until `online()` is not
+     * 'off' before you serialize a copy to send.
      */
     share: () => {
       // same guard as editor.goLive(): an audience copy never mints a session
