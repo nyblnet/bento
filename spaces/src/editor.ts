@@ -20,6 +20,7 @@ import { AtMentions, type AtHost } from './atmentionui.ts'
 import * as collabUi from './collabui.ts'
 import { syncNoticeText } from './syncnotice.ts'
 import { Store } from './store'
+import { takeDownRemote } from './remotemedia.ts'
 import { renderPage, renderBlock, renderBlocks, renderFootnotes, toneLabel, paintCode, type RenderOpts } from './render'
 import { htmlUnits, matchTokens, writtenSince } from './remotetext.ts'
 import { TableWatch } from './tablewatch.ts'
@@ -93,7 +94,7 @@ import {
   typeSearchRows, typeSourceRows, typeButton,
 } from './collectionsui.ts'
 import { canWriteInPlace, parseEnvelope } from '../../kernel/src/save.ts'
-import { offlineEnabled } from '../../kernel/src/net.ts'
+import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
 import { withoutCaps } from '../../kernel/src/docfields.ts'
 import { neverShared, settleShare, shareState, startSharing } from '../../kernel/src/sync/online.ts'
 import * as shareModule from './share.ts'
@@ -270,6 +271,13 @@ export class Editor {
    * correct default for something that leaks an IP address.
    */
   private allowedRemote = new Set<string>()
+  /** …and offline mode overrules it: a picture on the web is a request like any other. */
+  private askRemote(src: string): void {
+    if (offlineEnabled()) { this.notice(t('Offline mode is on — nothing leaves this computer.')); return }
+    this.allowedRemote.add(src)
+    this.paintPage()
+  }
+  private mayLoad(src: string): boolean { return !offlineEnabled() && this.allowedRemote.has(src) }
   private undoB: HTMLButtonElement | null = null
   private readB: HTMLButtonElement | null = null
   private redoB!: HTMLButtonElement
@@ -1149,6 +1157,13 @@ export class Editor {
     // be a different document with different credentials
     this.store.on('doc', () => this.collab?.tryJoin())
     this.collab.followOfflineSwitch()
+    // what was loaded from the web goes when offline mode comes on, wherever it
+    // is shown, and is asked for again after it
+    onOfflineSwitch((on) => {
+      if (!on || !this.allowedRemote.size) return
+      this.allowedRemote.clear()
+      takeDownRemote(document, (src) => this.askRemote(src))
+    })
     if (this.liveSlot) this.liveSlot.replaceWith(this.collab.button())
   }
 
@@ -1612,7 +1627,7 @@ export class Editor {
       // a page in the Trash reads as locked too (`reading`), under its band
       editable: !s.readOnly && !this.reading,
       titleOf: (id) => s.index.page.get(id)?.title,
-      allowRemote: (src) => this.allowedRemote.has(src),
+      allowRemote: (src) => this.mayLoad(src),
       readerWidth: readerWidth(),
       missingPicture: t('This picture is not in this copy. It appears when somebody who has it opens the document too.'),
     }
@@ -3540,8 +3555,7 @@ export class Editor {
     for (const btn of view.querySelectorAll<HTMLElement>('[data-load-remote]')) {
       btn.addEventListener('click', (e) => {
         e.preventDefault()
-        this.allowedRemote.add(btn.dataset.loadRemote!)
-        this.paintPage()
+        this.askRemote(btn.dataset.loadRemote!)
       })
     }
 
@@ -4145,7 +4159,7 @@ export class Editor {
     return this.presenter ??= new Presenter({
       store: this.store,
       scroller: () => this.main,
-      allowRemote: (src) => this.allowedRemote.has(src),
+      allowRemote: (src) => this.mayLoad(src),
       pageIcon: (icon) => pageIcon(icon),
       notice: (msg) => this.notice(msg),
     })
@@ -7251,7 +7265,7 @@ export class Editor {
       host.append(renderPage(page, s.doc, {
         editable: false, forceOpen: true, printing: true, relCtx: rel,
         titleOf: (id) => s.index.page.get(id)?.title,
-        allowRemote: (src) => this.allowedRemote.has(src),
+        allowRemote: (src) => this.mayLoad(src),
       }))
     }
 
