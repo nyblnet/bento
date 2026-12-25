@@ -214,7 +214,9 @@ pre-1.0.
   travels in the file and the live session; it is never shown in the show,
   print or exports, and audience copies and templates leave it out. A present-only file keeps
   it in its source.
-<!-- PLACE FOR #1425. NOT in this release as it stands. If it is merged first, end the entry above with: "and audience copies, present-only files and templates leave it out." Delete this line either way. -->
+<!-- PLACE FOR #1425. NOT in this release as it stands. If it is merged first: end the entry above with "and audience copies, present-only files and templates leave it out.", and move this line out, to the left margin. Delete this comment before signing either way:
+    - **Copies you hand out leave the team's working notes at home.** A present-only file no longer holds comments and their authors' names; it does hold your speaker notes and hidden slides, and its button says so. A deck embedded in a slide is treated like the deck around it: before, its notes and comments stayed in the file, also in an audience copy. Copies saved before still hold them.
+-->
 - **A live show survives a lost connection.** When the connection drops, the
   presenter is told that the audience is not receiving, and the show goes live
   again by itself on the same slide; after ten minutes away it stays ended, and
