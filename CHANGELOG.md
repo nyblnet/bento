@@ -246,9 +246,13 @@ pre-1.0.
   another press cancels it; if the relay can't be reached it gives up after 45
   seconds and says so, instead of waiting without a word and perhaps going live
   later. The audience now gets every edit it may see while the show runs.
-<!-- PLACE FOR #1414. NOT in this release as it stands. If it is merged first, move this line out, to the left margin; delete the comment before signing either way. It was drafted from the pull request at b376a5b37: read it again against what is merged.
-    - **What you change offline reaches everybody.** Edits to a shared deck made without a connection could stay on your computer for good, without a word, when the others had opened their copies in between. Now Bento keeps sending them until the live session has them, also when you and the others are never online at the same time. The last words typed in a large deck before everybody closes it now arrive too. Someone still on 1.3.2 gets your edits, but their own offline edits can still be lost until they update.
--->
+- **What you change offline reaches everybody.** Edits to a shared deck made
+  without a connection could stay on your computer for good, without a word,
+  when the others had opened their copies in between. Now Bento keeps sending
+  them until the live session has them, also when you and the others are never
+  online at the same time. The last words typed in a large deck before
+  everybody closes it now arrive too. Someone still on 1.3.2 gets your edits,
+  but their own offline edits can still be lost until they update.
 - **Offline mode reaches every open tab.** Turning it on (in Preferences) now
   disconnects every open live deck in that browser at once and cuts a download
   under way; before, a tab could stay connected. What you write meanwhile
