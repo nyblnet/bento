@@ -26,7 +26,11 @@ export function withoutUnusedAssets(doc: SpacesDoc): SpacesDoc {
   const sign: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '\\"', '#39': "'" }
   const text = json + json.replace(/&(amp|lt|gt|quot|#39);/g, (_, n: string) => sign[n])
   const esc = (k: string) => JSON.stringify(k).slice(1, -1) // (twice and more: a document kept as text inside this one)
-  const named = (k: string) => [k, encodeURIComponent(k), encodeURI(k), esc(k), esc(esc(k))].some((x) => text.includes(esc(x)))
+  const named = (k: string) => {
+    if (/^[\w.~-]+$/.test(k)) return json.includes(k) // (the keys the app makes: written the same everywhere)
+    // half a character cannot be written in an address: in doubt it stays
+    try { return [k, encodeURIComponent(k), encodeURI(k), esc(k), esc(esc(k))].some((x) => text.includes(esc(x))) } catch { return true }
+  }
   const out = { ...doc } as Record<string, unknown>
   let less = false
   for (const [field, map] of [['assets', assets], ['blobs', blobs]] as const) {

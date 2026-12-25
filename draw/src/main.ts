@@ -529,7 +529,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'export', label: () => t('Copy as SVG'), run: () => void images.copySvg(), hint: () => (store.selection.size ? t('The selection') : t('The whole page')) },
     { section: 'export', label: () => t('Copy the page as text'), run: () => void copy(describe(store.doc), t('Copied as text')) },
     // content only: a shared drawing's room key and signing key stay in the file
-    { section: 'export', label: () => t('Copy document JSON'), run: () => { const { collab: _keys, ...content } = store.doc; void copy(JSON.stringify(content, null, 1), t('Copied document JSON')) } },
+    { section: 'export', label: () => t('Copy document JSON'), run: () => { const { collab: _keys, ...content } = withoutUnusedPictures(store.doc); void copy(JSON.stringify(content, null, 1), t('Copied document JSON')) } },
     { section: 'arrange', label: () => t('Connect from the selection'), key: 'Shift+C', run: () => { canvas.root.focus(); canvas.startLink() }, off: () => store.readOnly || store.selection.size !== 1 },
     { section: 'arrange', label: () => t('Auto-layout'), key: 'Shift+L', run: () => layoutCmd.run(), off: () => !layoutCmd.when(), hint: () => t('Lays out the selection, or what on this page is not in order') },
     { section: 'arrange', label: () => t('Auto-layout, top to bottom'), run: () => layout.autoLayout('TB'), off: ro },
@@ -1507,7 +1507,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     get doc() { return shown() },
     store, canvas,
     save: (picker = false) => save(picker),
-    serialize: () => JSON.stringify(shown()),
+    serialize: () => JSON.stringify(withoutUnusedPictures(shown())),
     /** the whole file as a save would write it now (encrypted, if a password is set) */
     file: () => { live.beforeWrite(); return serializeAuto(withoutUnusedPictures(store.doc)) },
     /** the live-collaboration session, or null for a copy that may send nothing */

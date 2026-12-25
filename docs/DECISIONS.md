@@ -23941,9 +23941,14 @@ slides has had the rule since #442.
   there to bring it back. It goes when they are cleared.
 - **A reference whose bytes are on their way** (`blobs`) goes by the same rule: named, it stays.
 - **A recovery copy still has the unused pictures.** Compared with the file it counts as the same, or every deleted picture would be
-  offered as unsaved work.
+  offered as unsaved work. A picture only the history shows counts as unused there: the file may have been written after the history was
+  cleared or shortened.
 - When somebody uses a picture again that a saved file lacks, it is sent again (“a picture that is used again is there for
-  everybody”).
+  everybody”), or asked for. Two cases are left:
+  - Somebody used it in a second place while it was deleted and saved here. Only the mention arrives, as it was in use there all the time.
+    It is missing here until somebody who has it is in the room.
+  - A large one, whose bytes the relay has dropped after its 30 idle days: the reference comes back with the undo and points to nothing,
+    and nobody asks, as a reference counts as there. Whoever closed the document in between does not get it back; the others have it.
 - **Open:** in slides, updating the app inside a file writes the unused pictures too.
 
 Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-browser.mjs`.

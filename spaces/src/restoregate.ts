@@ -117,7 +117,10 @@ function gateOnly(json: unknown, live: SpacesDoc): Gated {
  */
 export function recoveryOffered(json: unknown, live: SpacesDoc, at?: number): boolean {
   const g = gateRestored(json, live, 'recover', at)
-  return g.ok && docContentKey(withoutUnusedAssets(g.doc)) !== docContentKey(withoutUnusedAssets(live)) // the file has no unused pictures
+  // The file has no unused pictures. The history is not compared, so a picture only it shows
+  // is none either: the file may have been written after the history was cleared or shortened.
+  const key = (d: SpacesDoc) => docContentKey(withoutUnusedAssets({ ...d, revisions: undefined }))
+  return g.ok && key(g.doc) !== key(live)
 }
 
 /**

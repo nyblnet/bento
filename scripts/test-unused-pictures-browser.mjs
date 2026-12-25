@@ -77,6 +77,12 @@ async function written(p, act) {
 }
 const open = async (ctx, url) => { const p = await ctx.newPage(); p.on('dialog', (d) => d.accept()); await p.goto(url); await p.waitForFunction(() => window.bento); return p }
 const ready = async (p) => { await p.waitForFunction(() => window.bento?.doc?.collab); await p.waitForTimeout(500) }
+/** the menu's "Copy document JSON", as it reaches the clipboard */
+async function copied(p) {
+  await p.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.copiedText = t } } }) })
+  await press(p, [['Save as…', 'More'], ['Copy document JSON']]); await p.waitForTimeout(300)
+  return p.evaluate(() => window.copiedText ?? '')
+}
 const undo = (p) => p.evaluate(() => (window.bento.undo ?? (() => window.bento.store.undo()))())
 const read = (f) => readFileSync(f, 'utf8'), kb = (f) => `${Math.round(statSync(f).size / 1024)} KB`
 
@@ -122,6 +128,8 @@ try {
       const own = app === 'spaces' ? 'kept and deleted' : 'kept', words = app === 'spaces' ? ', which its version history still shows' : ''
       ok(holds(read(file)) === own, `deleted and saved: ${holds(read(file))}${words} (${kb(file)})`)
       ok(holds(await a.text(p)) === own, 'and the file as window.bento gives it')
+      const json = await copied(p)
+      ok(holds(json) === 'kept', `and the document copied as JSON: ${holds(json)}`)
       const view = await written(p, () => press(p, a.view)); await p.keyboard.press('Escape'); await p.waitForTimeout(300)
       ok(holds(read(view)) === 'kept', `a view-only copy: ${holds(read(view))} (${kb(view)})`)
       const inv = await written(p, () => press(p, a.invite)); await p.keyboard.press('Escape'); await p.waitForTimeout(300)

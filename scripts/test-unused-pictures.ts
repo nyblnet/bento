@@ -70,6 +70,15 @@ console.log('\nspaces: every place that can name one')
   ok(withoutUnusedAssets(newer) === newer && withoutUnusedAssets({ ...doc, policy: 'other' }).assets.gone, 'a space of a newer version is written whole')
   const { doc: rec } = parseDoc(JSON.stringify({ ...doc, docId: 'x', format: 'bento/spaces' })) as any, file = parseDoc(JSON.stringify(withoutUnusedAssets(rec))).doc
   ok(!recoveryOffered(JSON.stringify(rec), file) && recoveryOffered(JSON.stringify({ ...rec, title: 'edited' }), file), 'a recovery copy that only has the unused picture more is not offered; one with an edit is')
+  // the file was saved after the history was cleared, or its oldest versions were folded
+  const { recordRevision } = await import('../spaces/src/history.ts') as any
+  const past = parseDoc(JSON.stringify({ ...doc, revisions: undefined, docId: 'x', format: 'bento/spaces', pages: [{ id: 'p', title: 'P', blocks: [img('pic'), img('earlier')] }] })).doc
+  recordRevision(past); past.pages[0].blocks.pop(); recordRevision(past)
+  const cleared = parseDoc(JSON.stringify(withoutUnusedAssets({ ...past, revisions: undefined }))).doc
+  ok(withoutUnusedAssets(past).assets.earlier && !recoveryOffered(JSON.stringify(past), cleared), 'nor is one that still has a history, and the pictures only it shows')
+  const half: any = { ...doc, assets: { pic: png('1'), 'a\ud800': png('h'), gone: png('3') } }
+  let o: any; try { o = withoutUnusedAssets(half) } catch { /* it cannot be saved */ }
+  ok(o?.assets.pic && o.assets['a\ud800'] && !o.assets.gone, 'a key that cannot be written in an address stays, and the space can be saved')
 }
 
 console.log('\ndraw: every place that can name one')
@@ -120,7 +129,7 @@ for (const [app, own] of [['spaces', ['save.ts']]] as const) {
   const look = (dir: string) => { for (const f of readdirSync(new URL(dir, import.meta.url), { withFileTypes: true })) {
     if (f.isDirectory()) { look(`${dir}${f.name}/`); continue }
     if (!f.name.endsWith('.ts') || (dir === `../${app}/src/` && (own as readonly string[]).includes(f.name))) continue
-    for (const m of readFileSync(new URL(dir + f.name, import.meta.url), 'utf8').matchAll(/import\s*\{([^}]*)\}\s*from\s*'[^']*kernel\/src\/(?:save|update)\.ts'/g)) if (WRITES.test(m[1])) past.push(f.name)
+    for (const m of readFileSync(new URL(dir + f.name, import.meta.url), 'utf8').matchAll(/import\s*(\*|\{[^}]*\})[^;'"{}]*from\s*'[^']*kernel\/src\/(?:save|update)\.ts'/g)) if (m[1] === '*' || WRITES.test(m[1])) past.push(f.name)
   } }
   look(`../${app}/src/`)
   ok(!past.length, `${app}: none goes past the app's own (${past.join(', ') || 'none'})`)
@@ -128,6 +137,9 @@ for (const [app, own] of [['spaces', ['save.ts']]] as const) {
 {
   const main = readFileSync(new URL('../draw/src/main.ts', import.meta.url), 'utf8')
   const raw = [...main.matchAll(/\b(?:saveFile|serializeAuto|applyUpdate)\((?!withoutUnusedPictures\()(?!\w+, withoutUnusedPictures\()[^)]*\)/g)].map((m) => m[0])
+  if (/JSON\.stringify\((?:store\.doc|shown\(\))/.test(main) || /\} = store\.doc;/.test(main)) raw.push('as JSON')
+  const share = readFileSync(new URL('../draw/src/collab.ts', import.meta.url), 'utf8')
+  if (/serializeAuto\((?!copy\))|writeCopy\((?!copy\b|inviteCopy\(|readerCopy\()/.test(share)) raw.push('a copy for others')
   ok(!raw.length, `draw: none writes the drawing as it is (${raw.join(', ') || 'none'})`)
 }
 
