@@ -440,7 +440,11 @@ registerPanel({
     // `current` is the formula the panel is editing, resolved on every update.
     // Held here rather than read back from the DOM so that a re-render between
     // keystrokes cannot make the panel write into the wrong block.
-    let current: { id: string; from: number; to: number; display: boolean } | null = null;
+    type Held = { readonly id: string; readonly from: number; readonly to: number; display: boolean };
+    let current: Held | null = null;
+    // held by the editor: a peer can type before the formula while its source is edited
+    const hold = (id: string, from: number, to: number, display: boolean): Held =>
+      Object.assign(ctx.editor.range(id, from, to), { display });
 
     const draw = () => {
       const src = area.value;
@@ -458,11 +462,11 @@ registerPanel({
           const b = d.body.find(x => x.id === current!.id);
           if (b) b.text = src;
         }, { scope: { block: current.id } });
-        current = { ...current, to: src.length };
+        current = hold(current.id, 0, src.length, true);
         ctx.refresh();
       } else {
         setSource(ctx, current.id, current.from, current.to, src);
-        current = { ...current, to: current.from + src.length };
+        current = hold(current.id, current.from, current.from + src.length, false);
       }
     });
 
@@ -472,13 +476,13 @@ registerPanel({
       const c = ctx.editor.caret();
       const blk = c ? ctx.store.block(c.id) : undefined;
       if (blk && (blk.kind as string) === MATH_KIND) {
-        current = { id: blk.id, from: 0, to: blk.text.length, display: true };
+        current = hold(blk.id, 0, blk.text.length, true);
         if (document.activeElement !== area) area.value = blk.text;
         area.disabled = false;
       } else {
         const f = formulaAt(ctx);
         if (f) {
-          current = { id: f.block.id, from: f.mark.from, to: f.mark.to, display: false };
+          current = hold(f.block.id, f.mark.from, f.mark.to, false);
           if (document.activeElement !== area) area.value = f.block.text.slice(f.mark.from, f.mark.to);
           area.disabled = false;
         } else {

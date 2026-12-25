@@ -25,9 +25,15 @@ import { isList, uid, spliceText, MAX_LIST_LEVEL, type Block, type TypeDoc } fro
 import type { Store } from './store.ts';
 import { commentsOnEdit, commentsOnSplit, commentsOnMerge } from './comments.ts';
 import { knownAuthor } from './comments.ts';
-import { tracking, trackEdit, editSpan, caretAfter } from './track.ts';
+import { tracking, trackEdit, asTyped, editSpan, caretAfter } from './track.ts';
+import { patchBody } from './patch.ts';
+import { shift, type Pos, type RemoteChange, type Visit } from './follow.ts';
 
-export interface Caret { id: string; at: number; to?: number }
+export interface Caret {
+  id: string; at: number; to?: number;
+  /** the paragraph this was in is gone; the place is only the nearest one left */
+  gone?: boolean;
+}
 
 /** The kinds a paragraph style moves between (the bar's style picker). */
 const RESTYLED: ReadonlySet<Block['kind']> = new Set(['para', 'h1', 'h2', 'h3', 'quote', 'ul', 'ol']);
@@ -37,6 +43,13 @@ export class Editor {
   readonly store: Store;
   /** fires after the model changed and the DOM was reconciled */
   onChange: (() => void) | null = null;
+  /** fires when a peer deleted the paragraph being typed in, and what was typed was kept */
+  onKept: (() => void) | null = null;
+  /** fires when a remote change had to be corrected here (#keep): the session does not
+   *  listen while it applies one, so it has to be told that there is something to send */
+  onCorrected: (() => void) | null = null;
+  /** the sync engine's clock, for telling what was typed on this visit (follow.ts) */
+  clock: () => number = () => 0;
   /** fires when the caret moves, so a toolbar can show what is active */
   onSelection: ((marks: Set<MarkType>) => void) | null = null;
 
@@ -54,16 +67,446 @@ export class Editor {
     host.addEventListener('input', this.#input);
     host.addEventListener('keydown', this.#keydown);
     document.addEventListener('selectionchange', this.#selectionChange);
+    host.addEventListener('compositionstart', this.#compose);
+    host.addEventListener('compositionend', this.#compose);
+    host.addEventListener('mousedown', this.#press);
+    for (const k of ['mouseup', 'dragend', 'drop', 'blur']) addEventListener(k, this.#unpress, true);
+    for (const k of ['mousemove', 'keydown']) addEventListener(k, this.#over, true);
+    host.addEventListener('blur', this.#over);
   }
 
   render(): void {
+    this.#behind = null;
     renderBody(this.store.doc, this.host);
+  }
+
+  // ─────────────────────────────────────────────────── somebody else's edit
+
+  /**
+   * Places the app is holding: every caret handed out by caret() that something
+   * still refers to (an open menu, a dialog, the last caret before the chrome took
+   * the focus), and every pin(). They are moved along with the text, so what is
+   * done with one later lands where it was meant to.
+   */
+  #held: WeakRef<Caret>[] = [];
+  #hold(c: Caret): Caret {
+    if (this.#held.length > 200) this.#held = this.#held.filter(r => r.deref());
+    this.#held.push(new WeakRef(c));
+    return c;
+  }
+  /** A place that follows the text for as long as the object is kept. */
+  pin(id: string, at: number, to?: number): Caret { return this.#hold(to === undefined ? { id, at } : { id, at, to }); }
+
+  /** The same for a stretch of text a dialog is going to act on. */
+  range(id: string, from: number, to: number): { readonly id: string; readonly from: number; readonly to: number } {
+    const p = this.pin(id, from, to);
+    return { get id() { return p.id; }, get from() { return p.at; }, get to() { return p.to!; } };
+  }
+
+  /** Letters moved after the words around them just now, and the block they were in. */
+  #carried: { block: string; text: string; t: number }[] = [];
+  /** The paragraph last kept from a deletion, and which one it was kept from. */
+  #rescued: { from: string; id: string; text: string } | null = null;
+  /** Where the person is, since when, and what the block said then. */
+  #visit: Visit | null = null;
+  #place: Caret | null = null;
+  #arrive(id: string): void {
+    if (this.#visit?.id === id) return;
+    this.#visit = { id, since: this.clock(), text: this.store.block(id)?.text ?? '' };
+  }
+
+  /** The engine's clock before each of the last few seconds' letters. */
+  #typed: { t: number; clock: number }[] = [];
+  #justNow(ms = 4000): number {
+    const now = Date.now();
+    this.#typed = this.#typed.filter(x => now - x.t < 4000);
+    return this.#typed.find(x => now - x.t < ms)?.clock ?? Infinity;
+  }
+
+  /** The blocks in which places must be followed letter by letter. */
+  near(): Set<string> {
+    const out = new Set<string>();
+    for (const p of this.#ends() ?? []) out.add(p.id);
+    if (this.#behind) for (const list of this.#behind.at.values()) for (const p of list) out.add(p.id);
+    if (this.#visit) out.add(this.#visit.id);
+    for (const r of this.#held) { const c = r.deref(); if (c) out.add(c.id); }
+    // the block before one can take its text in (a join)
+    const body = this.store.doc.body;
+    for (const id of [...out]) { const i = body.findIndex(b => b.id === id); if (i > 0) out.add(body[i - 1].id); }
+    return out;
+  }
+
+  /** Both ends of the selection as they were made, as the page shows them. */
+  #ends(): [Pos, Pos] | null {
+    const sel = getSelection();
+    if (!sel?.rangeCount || !sel.anchorNode || !sel.focusNode) return null;
+    if (!this.host.contains(sel.anchorNode) || !this.host.contains(sel.focusNode)) return null;
+    const back = !!(sel.anchorNode.compareDocumentPosition(sel.focusNode) & Node.DOCUMENT_POSITION_PRECEDING);
+    const a = this.#resolve(sel.anchorNode, sel.anchorOffset, back ? 'end' : 'start');
+    const f = sel.isCollapsed ? a : this.#resolve(sel.focusNode, sel.focusOffset, back ? 'start' : 'end');
+    return a && f ? [a, f] : null;
+  }
+
+  /**
+   * The page, while it must stand still: the browser is composing a character in it
+   * (Japanese, a dead key), or a selection is being dragged. Touching the text under
+   * either ends it. The document goes on taking everybody's edits; `at` says, for
+   * every place in a block being written in, where it is in the document by now.
+   * Null while the page shows the document as it is.
+   */
+  #behind: { shown: Map<string, string>; fields: Set<string>; at: Map<string, Pos[]> } | null = null;
+  #composing = false;
+  #pressed = false;
+
+  /**
+   * It must also end when its end is never told: a button let go outside the window, a
+   * composition the browser dropped. Whatever shows that it is over ends it (`#over`),
+   * and if nothing at all happens, time does.
+   */
+  #limit: ReturnType<typeof setTimeout> | undefined;
+  #over = (e?: Event): void => {
+    if (!this.#composing && !this.#pressed) return;
+    const mouse = e instanceof MouseEvent, key = e instanceof KeyboardEvent;
+    if (mouse && e.buttons & 1) { this.#watch(); return; }
+    if (key && (e.isComposing || e.keyCode === 229)) { this.#watch(); return; }
+    if (!mouse) this.#composing = false;
+    if (!key) this.#pressed = false;
+    setTimeout(this.#catchUp, 0);
+  };
+  #watch(): void {
+    clearTimeout(this.#limit);
+    this.#limit = setTimeout(() => this.#over(), this.#composing ? 60_000 : 10_000);
+  }
+
+  #compose = (e: Event): void => {
+    this.#composing = e.type === 'compositionstart';
+    this.#watch();
+    if (!this.#composing) setTimeout(this.#catchUp, 0);     // after the browser's own last input event
+  };
+  #press = (e: MouseEvent): void => { if (e.button === 0) { this.#pressed = true; this.#watch(); } };
+  #unpress = (e: Event): void => {
+    if (!this.#pressed || (e.type === 'blur' && e.target !== window)) return;
+    this.#pressed = false;
+    setTimeout(this.#catchUp, 0);                           // after the click has placed the caret
+  };
+
+  /** Follow the places of a block the page shows, from now on. */
+  #track(id: string): Pos[] {
+    const b = this.#behind!;
+    let list = b.at.get(id);
+    if (!list) {
+      const json = b.shown.get(id), text = json === undefined ? '' : (JSON.parse(json) as Block).text;
+      b.at.set(id, list = Array.from({ length: text.length + 1 }, (_, at) => ({ id, at })));
+    }
+    return list;
+  }
+
+  /** From a place on the page to the same place in the document. */
+  #real(p: Pos): Pos {
+    const b = this.#behind;
+    if (!b) return p;
+    const list = b.at.get(p.id);
+    if (list) return { ...list[Math.min(p.at, list.length - 1)] };
+    // a block nobody was in when the page stopped: compare what it shows with what it says
+    const was = b.shown.get(p.id), now = this.store.block(p.id);
+    if (!was || !now) return p;
+    return { id: p.id, at: shift((JSON.parse(was) as Block).text, now.text, p.at) };
+  }
+
+  /**
+   * A collaborator's edit is in the document. Bring the page up to date around the
+   * person working in it: the selection stays between the same letters, the text in
+   * front of them stays where it is on the screen, and nothing they have open
+   * notices. Without a change to go by (a picture's bytes arrived), all of it is drawn.
+   */
+  applyRemote(change?: RemoteChange): void {
+    const ends = this.#ends();
+    if (!change) {
+      if (this.#composing || this.#pressed) { this.#stop(null); this.#behind!.fields.add('assets'); return; }
+      const now = ends?.map(p => this.#real(p)) as [Pos, Pos] | undefined;
+      this.#steady(now, () => this.render());
+      return;
+    }
+    // as long as a letter may take to reach them; a sentence older than that they saw,
+    // and where they left it is where it belongs
+    change.just = this.#justNow(1500);
+    if (this.#visit) this.#keep(change, this.#visit);
+    const was = this.#visit, typed = was && this.#place && (change.removed.has(was.id) || change.edited.has(was.id)) ? change.typed(was) : [];
+    for (const r of this.#held) {
+      const c = r.deref();
+      if (!c) continue;
+      if (!change.kept.has(c.id) && change.goneFrom(c)) c.gone = true;
+      const from = change.map(c, c.to !== undefined && c.to !== c.at);
+      if (c.to !== undefined) { const to = change.map({ id: c.id, at: c.to }); c.to = to.id === from.id ? to.at : from.at; }
+      c.id = from.id; c.at = from.at;
+    }
+    // still the same visit, wherever the cursor went with the words
+    if (this.#visit && this.#place && this.#visit.id !== this.#place.id) {
+      const id = this.#place.id, kept = change.kept.has(was!.id) && this.#rescued?.id === id;
+      const brought = kept ? [] : typed.flatMap(([a, b]) => {
+        const from = change.map({ id: was!.id, at: a }, true), to = change.map({ id: was!.id, at: b });
+        return from.id === id && to.id === id && to.at > from.at ? [this.pin(id, from.at, to.at)] : [];
+      });
+      this.#visit = { ...this.#visit, id, text: this.store.block(id)?.text ?? '', brought };
+    }
+
+    if (this.#behind || this.#composing || this.#pressed) {
+      this.#stop(change);
+      for (const f of change.fields) this.#behind!.fields.add(f);
+      for (const p of ends ?? []) if (!this.#behind!.at.has(p.id)) this.#track(p.id);
+      for (const [id, list] of this.#behind!.at) this.#behind!.at.set(id, list.map(p => change.map(p)));
+      if (!this.#composing && !this.#pressed) this.#catchUp();
+      return;
+    }
+    const now = ends ? this.#mapEnds(ends, change) : undefined;
+    this.#steady(now, () => { patchBody(this.store.doc, this.host, {
+      shown: change.before.json, fields: change.fields, moved: change.moved || change.added.size > 0,
+      changed: { has: id => change.touched(id) },
+    }); });
+  }
+
+  #mapEnds([a, f]: [Pos, Pos], change: RemoteChange): [Pos, Pos] {
+    const i = (p: Pos) => change.before.order.indexOf(p.id);
+    const order = a.id === f.id ? a.at - f.at : i(a) - i(f);
+    return [change.map(a, order < 0), change.map(f, order > 0)];
+  }
+
+  /** From a place in the document to the same place on a page that is behind. */
+  #onPage(p: Pos): Pos {
+    const b = this.#behind;
+    if (!b) return p;
+    for (const [id, list] of b.at) {
+      const at = list.findIndex(x => x.id === p.id && x.at === p.at);
+      if (at >= 0) return { id, at };
+    }
+    const was = b.shown.get(p.id), now = this.store.block(p.id);
+    return was && now ? { id: p.id, at: shift(now.text, (JSON.parse(was) as Block).text, p.at) } : p;
+  }
+
+  /** The page stops following the document: remember what it shows. */
+  #stop(change: RemoteChange | null): void {
+    this.#behind ??= {
+      shown: new Map(change?.before.json ?? this.store.doc.body.map(b => [b.id, JSON.stringify(b)])),
+      fields: new Set(), at: new Map(),
+    };
+  }
+
+  /**
+   * For what rewrites a paragraph's markup without changing its text (micro.ts): the
+   * selection is the same afterwards, whole and in its direction. While the page must
+   * stand still it is not run; a layout pass follows, and with it another chance.
+   */
+  undisturbed(fn: () => void): void {
+    if (this.#composing || this.#pressed) { this.#late = true; return; }
+    // One that was between paragraphs already (after a load) is not the pass's to mend.
+    const ends = this.#inBlocks() ? this.#ends() : null;
+    fn();
+    if (ends) this.#restore(ends);
+  }
+  #late = false;
+
+  #restore(ends: [Pos, Pos]): void {
+    const now = this.#ends(), same = (a: Pos, b: Pos) => a.id === b.id && a.at === b.at;
+    // A selection whose paragraph was replaced is left BETWEEN paragraphs, which reads as
+    // the right place (#resolve) and is not one: the next Backspace would be the browser's.
+    if (this.#inBlocks() && now && same(now[0], ends[0]) && same(now[1], ends[1])) return;
+    // Chrome moves the focus along with a selection: out of an open dialog, whose Enter
+    // would then be typed into the text.
+    const focus = document.activeElement;
+    this.#select(ends[0], ends[1]);
+    if (focus instanceof HTMLElement && focus !== document.activeElement && focus.isConnected) focus.focus({ preventScroll: true });
+  }
+  /** Are both ends of the selection in a paragraph, and not between two? */
+  #inBlocks(): boolean {
+    const sel = getSelection();
+    return !!sel?.anchorNode && !!sel.focusNode && !!this.#blockOf(sel.anchorNode) && !!this.#blockOf(sel.focusNode);
+  }
+
+  /** And follows it again. */
+  #catchUp = (): void => {
+    if (this.#composing || this.#pressed) return;
+    if (this.#late) { this.#late = false; this.host.dispatchEvent(new Event('t-relayout')); }
+    const b = this.#behind;
+    if (!b) return;
+    const now = this.#ends()?.map(p => this.#real(p)) as [Pos, Pos] | undefined;
+    this.#behind = null;
+    this.#steady(now, () => { patchBody(this.store.doc, this.host, b); });
+    this.onChange?.();
+  };
+
+  /** Redraw, with the selection at `ends` afterwards and the text in view unmoved. */
+  #steady(ends: [Pos, Pos] | undefined, draw: () => void): void {
+    const scroller = this.host.closest<HTMLElement>('.t-scroll');
+    // what the reader is looking at: the line they are writing, if it is in view, else the top one
+    const box = scroller?.getBoundingClientRect();
+    const inView = (e: Element | null): e is HTMLElement => {
+      if (!e || !box) return false;
+      const r = e.getBoundingClientRect();
+      return r.bottom > box.top && r.top < box.bottom;
+    };
+    const line = (p: Pos): number | null => {
+      const el = this.#el(p.id), at = el && this.#pointAt(el, p.at);
+      if (!at) return null;
+      const r = document.createRange();
+      r.setStart(at.node, at.offset);
+      const c = r.getClientRects()[0] ?? el!.getBoundingClientRect();
+      return c.top;
+    };
+    const old = this.#ends()?.[1];
+    let seen: (() => number | null) | null = null, was: number | null = null;
+    if (scroller && box) {
+      const y = old && line(old);
+      if (ends && y !== null && y !== undefined && y >= box.top && y < box.bottom) { was = y; seen = () => line(ends[1]); }
+      else {
+        const id = this.#firstInView(box, inView);
+        if (id) { was = this.#el(id)!.getBoundingClientRect().top; seen = () => this.#el(id)?.getBoundingClientRect().top ?? null; }
+      }
+    }
+    // Chrome keeps the place itself on some changes and not on others; doing it here
+    // as well would count twice.
+    const anchor = scroller?.style.overflowAnchor ?? '';
+    if (scroller) scroller.style.overflowAnchor = 'none';
+    draw();
+    if (ends) {
+      this.#restore(ends);
+    }
+    if (scroller) {
+      const y = seen?.();
+      if (was !== null && y !== null && y !== undefined && Math.abs(y - was) > 0.5) scroller.scrollTop += y - was;
+      scroller.style.overflowAnchor = anchor;
+    }
+  }
+
+  /** The first block in view that will still be there after the change. */
+  #firstInView(box: DOMRect, inView: (e: Element | null) => boolean): string | null {
+    const kids = this.host.children;
+    let lo = 0, hi = kids.length;                            // top-level elements run down the page
+    while (lo < hi) { const m = (lo + hi) >> 1; if (kids[m].getBoundingClientRect().bottom <= box.top) lo = m + 1; else hi = m; }
+    for (let i = lo; i < kids.length && inView(kids[i]); i++) {
+      const el = (kids[i] as HTMLElement).dataset.id ? kids[i] : kids[i].querySelector('[data-id]');
+      const id = (el as HTMLElement | null)?.dataset.id;
+      if (id && this.store.block(id)) return id;
+    }
+    return null;
+  }
+
+  /**
+   * What I typed and a peer's edit would lose, because they had not seen it or
+   * deleted the paragraph around it.
+   *
+   *   split, joined   my letters go to where the words around them went
+   *   deleted         what I typed there since I came to the paragraph stays, as a
+   *                   paragraph in the same place. Older text goes, as they meant.
+   */
+  #keep(change: RemoteChange, visit: Visit): void {
+    // They took the deletion back: the paragraph is there again, with my words in it.
+    const r = this.#rescued;
+    if (r && change.added.has(r.from)) {
+      this.#rescued = null;
+      const copy = this.store.block(r.id), old = this.store.block(r.from), at = old?.text.indexOf(r.text.trim()) ?? -1;
+      if (copy && old && at >= 0 && copy.text.trim() === r.text.trim()) {
+        this.store.commit(d => { d.body = d.body.filter(b => b.id !== r.id); }, { undoable: false });
+        change.kept.set(r.id, { id: r.from, at: n => Math.min(at + n, old.text.length) });
+        change.dropped(r.id);
+        this.onCorrected?.();
+        return;
+      }
+    }
+    // my letters, moved, are still my suggestion
+    const mine = (d: TypeDoc, b: Block, at: number, text: string): Block => {
+      const out = spliceText(b, at, 0, text);
+      return tracking(d) ? asTyped(out, at, at + text.length, knownAuthor() || 'Anonymous', new Date().toISOString()) : out;
+    };
+    const now = Date.now();
+    this.#carried = this.#carried.filter(x => now - x.t < 10_000);
+    for (const x of this.#carried) {
+      const p = change.twice(x.block, x.text);
+      if (!p) continue;
+      this.store.commit(d => { const i = d.body.findIndex(b => b.id === p.id); if (i >= 0) d.body[i] = spliceText(d.body[i], p.at, x.text.length, ''); }, { undoable: false });
+      this.onCorrected?.();
+    }
+    const strays = change.strays(visit.id);
+    const me = knownAuthor() || 'Anonymous';
+    const marks = strays.length ? null : change.ownMarks(visit.id, m => m.by === me, this.#justNow());
+    if (marks) {
+      this.store.commit(d => {
+        const b = d.body.find(x => x.id === visit.id);
+        if (!b) return;
+        if (marks.length) b.marks = marks; else delete b.marks;
+      }, { undoable: false });
+      this.onCorrected?.();
+    }
+    if (strays.length) {
+      for (const x of strays) this.#carried.push({ block: x.block, text: x.text, t: now });
+      this.onCorrected?.();
+      this.store.commit(d => {
+        const from = d.body.findIndex(b => b.id === strays[0].block), into = d.body.findIndex(b => b.id === strays[0].into);
+        if (from < 0 || into < 0) return;
+        for (const s of [...strays].reverse()) {
+          d.body[from] = spliceText(d.body[from], s.from, s.text.length, '');
+          d.body[into] = mine(d, d.body[into], s.at, s.text);
+        }
+      }, { undoable: false });
+      return;
+    }
+    if (!change.removed.has(visit.id)) return;
+    if (change.found(visit.id)) {
+      const missing = change.missing(visit);
+      if (!missing.length) return;
+      this.onCorrected?.();
+      this.store.commit(doc => {
+        // from the end, so that one does not move the place of another
+        for (const x of [...missing].sort((a, b) => b.at - a.at)) {
+          const i = doc.body.findIndex(b => b.id === x.id);
+          if (i >= 0) doc.body[i] = mine(doc, doc.body[i], x.at, x.text);
+        }
+      }, { undoable: false });
+      return;
+    }
+    // Not when I have left the text for the panels and typed nothing lately: then I am
+    // not in that paragraph any more, whatever the selection remembers.
+    if (document.activeElement !== this.host && this.#justNow() === Infinity) return;
+    const was = change.was(visit.id)!, typed = change.nowhere(visit);
+    const text = typed.map(([a, b]) => was.text.slice(a, b)).join('');
+    if (!text.trim()) return;
+    const id = uid();
+    this.store.commit(doc => {
+      const order = change.before.order;
+      let at = 0;
+      for (let k = order.indexOf(visit.id) - 1; k >= 0; k--) {
+        const i = doc.body.findIndex(b => b.id === order[k]);
+        if (i >= 0) { at = i + 1; break; }
+      }
+      // never into the middle of a table
+      const cell = doc.body[at - 1]?.cell?.table;
+      while (cell && doc.body[at]?.cell?.table === cell) at++;
+      const kind = was.kind === 'cell' ? 'para' : was.kind;
+      const marks = tracking(doc) ? { marks: [{ t: 'ins' as const, from: 0, to: text.length, by: knownAuthor() || 'Anonymous', at: new Date().toISOString() }] } : {};
+      doc.body.splice(at, 0, { id, kind, text, ...(was.level ? { level: was.level } : {}), ...marks });
+    });
+    change.kept.set(visit.id, { id, at: n => before(typed, n) });
+    // It is kept once. If they delete this one too, only what I type in it from now on is.
+    this.#visit = { id, since: this.clock(), text };
+    this.#rescued = { from: visit.id, id, text };
+    this.onKept?.();
+    this.onCorrected?.();
   }
 
   // ───────────────────────────────────────────────────────── caret ↔ model
 
   /** Where the caret is, in the document's own coordinates. */
   caret(): Caret | null {
+    const c = this.#shownCaret();
+    if (!c) return null;
+    if (this.#behind) {
+      const a = this.#real(c), b = c.to === undefined ? undefined : this.#real({ id: c.id, at: c.to });
+      return this.#hold(b && b.id === a.id ? { ...a, to: b.at } : a);
+    }
+    return this.#hold(c);
+  }
+
+  /** The caret in the page's own terms: the document's, unless it is behind. */
+  #shownCaret(): Caret | null {
     const sel = getSelection();
     if (!sel || !sel.rangeCount) return null;
     const r = sel.getRangeAt(0);
@@ -79,6 +522,11 @@ export class Editor {
 
   setCaret(c: Caret | null): void {
     if (!c) return;
+    this.#catchUp();
+    if (this.#behind) {                                      // it cannot yet: `c` is a place in the document
+      const a = this.#onPage(c), b = c.to === undefined ? undefined : this.#onPage({ id: c.id, at: c.to });
+      c = b && b.id === a.id ? { ...a, to: b.at } : a;
+    }
     const block = this.#el(c.id);
     if (!block) return;
     const a = this.#pointAt(block, c.at);
@@ -162,10 +610,15 @@ export class Editor {
   #runId: string | null = null;
 
   #input = (): void => {
-    const c = this.caret();
+    this.#typed.push({ t: Date.now(), clock: this.clock() });
+    if (this.#typed.length > 500) this.#justNow();
+    const c = this.#shownCaret();
     if (!c) return;
     const el = this.#el(c.id);
     if (!el) return;
+    // Tracked text is redrawn as it is typed, which would end a composition: hold it too.
+    if (this.#composing && tracking(this.store.doc)) this.#stop(null);
+    if (this.#behind) { this.#inputBehind(c, el); return; }
     const prev = this.store.block(c.id);
     if (!prev) return;
     const next = readBlock(el, prev);
@@ -192,7 +645,7 @@ export class Editor {
     const caretAt = !rerender ? undefined : span.added || span.removed ? caretAfter(span) : c.at;
 
     // one undo step per typing run, per block
-    this.#runId ??= `type:${c.id}:${Date.now()}`;
+    if (!this.#runId?.startsWith(`type:${c.id}:`)) this.#runId = `type:${c.id}:${Date.now()}`;
     this.store.commit(d => {
       const i = d.body.findIndex(b => b.id === c.id);
       if (i >= 0) d.body[i] = tracked;
@@ -221,6 +674,46 @@ export class Editor {
   };
 
   /**
+   * Typing into a page that is behind the document (#behind). What the browser did is
+   * read against what the page SHOWED, and made in the document where those letters
+   * are by now; reading the whole block back would take out what others wrote in it.
+   */
+  #inputBehind(c: Caret, el: HTMLElement): void {
+    const b = this.#behind!, json = b.shown.get(c.id);
+    if (json === undefined) return;
+    const list = this.#track(c.id);
+    const prev = JSON.parse(json) as Block, next = readBlock(el, prev);
+    if (next.text === prev.text) return;
+    const s = editSpan(prev, next, c.at), was = s.head + s.removed.length;
+    const start = list[s.head];
+    if (!this.#runId?.startsWith(`type:${c.id}:`)) this.#runId = `type:${c.id}:${Date.now()}`;
+    let grown = 0;
+    this.store.commit(d => {
+      // the letters taken out, one by one: a peer's may stand between them by now
+      const gone: number[] = [];
+      for (let i = s.head; i < was; i++) {
+        const p = list[i + 1], blk = d.body.find(x => x.id === p.id);
+        if (p.id === start.id && p.at > (list[i].id === p.id ? list[i].at : 0) && blk?.text[p.at - 1] === prev.text[i]) gone.push(p.at - 1);
+      }
+      const i = d.body.findIndex(x => x.id === start.id);
+      if (i < 0) return;
+      const old = d.body[i];
+      let edit = old;
+      for (const at of gone.reverse()) edit = spliceText(edit, at, 1, '');
+      edit = spliceText(edit, start.at, 0, s.added);
+      const out = tracking(d) ? trackEdit(old, edit, knownAuthor() || 'Anonymous', new Date().toISOString(), start.at + s.added.length) : edit;
+      grown = out.text.length - old.text.length;
+      commentsOnEdit(d, old.id, old.text, out.text);
+      d.body[i] = out;
+    }, { scope: { block: start.id }, run: this.#runId });
+    const after = list.slice(was + 1).map(p => (p.id === start.id && p.at >= start.at ? { id: p.id, at: p.at + grown } : p));
+    b.at.set(c.id, [...list.slice(0, s.head + 1), ...Array.from({ length: s.added.length }, (_, i) => ({ id: start.id, at: start.at + i + 1 })), ...after]);
+    // It shows the letters typed now; that it differs from the document is what gets it redrawn.
+    b.shown.set(c.id, JSON.stringify(next));
+    this.onChange?.();
+  }
+
+  /**
    * Structural edits are done in the MODEL, not by contentEditable.
    *
    * Left to itself the browser splits a paragraph by cloning the element —
@@ -229,6 +722,7 @@ export class Editor {
    * split is intercepted and the new block gets a fresh id here.
    */
   #beforeInput = (e: InputEvent): void => {
+    if (e.inputType !== 'insertCompositionText') this.#catchUp();
     // A selection the single-block path cannot follow — one that crosses
     // blocks, or one with an end outside every block (Select All over a
     // document that starts or ends with a table) — is
@@ -739,6 +1233,8 @@ export class Editor {
   }
 
   #selectionChange = (): void => {
+    const at = this.#ends()?.[1];
+    if (at) { this.#place = this.#hold(this.#real(at)); this.#arrive(this.#place.id); }
     if (!this.onSelection) return;
     const marks = this.activeMarks();
     if (!this.caret()) return;
@@ -750,8 +1246,19 @@ export class Editor {
     this.host.removeEventListener('input', this.#input);
     this.host.removeEventListener('keydown', this.#keydown);
     document.removeEventListener('selectionchange', this.#selectionChange);
+    this.host.removeEventListener('compositionstart', this.#compose);
+    this.host.removeEventListener('compositionend', this.#compose);
+    this.host.removeEventListener('mousedown', this.#press);
+    for (const k of ['mouseup', 'dragend', 'drop', 'blur']) removeEventListener(k, this.#unpress, true);
+    for (const k of ['mousemove', 'keydown']) removeEventListener(k, this.#over, true);
+    this.host.removeEventListener('blur', this.#over);
+    clearTimeout(this.#limit);
   }
 }
+
+/** How many of the letters in `runs` come before `at`. */
+const before = (runs: readonly (readonly [number, number])[], at: number): number =>
+  runs.reduce((n, [a, b]) => n + Math.max(0, Math.min(b, at) - a), 0);
 
 /** Blocks whose text the caret edits; the rest (picture, formula, contents) are atoms. */
 const TEXT_KINDS: ReadonlySet<Block['kind']> = new Set<Block['kind']>(['para', 'h1', 'h2', 'h3', 'quote', 'ul', 'ol', 'cell', 'caption']);

@@ -665,14 +665,10 @@ export const opticalOn = (doc: Pick<TypeDoc, 'optical'>): boolean => doc.optical
 export let lastPass: MicroStats = { blocks: 0, hung: 0, reverted: 0, replayed: 0, ms: 0 };
 
 registerPaginated((ctx, _metrics, host) => {
-  // The caret is saved and put back around the pass. Wrapping splits a text
-  // node, and a split under a live selection is how a caret jumps a character
-  // while somebody is typing — the model position is the one that survives it
-  // (editor.ts rule 1).
-  const focused = host.contains(document.activeElement) || host === document.activeElement;
-  const caret = focused ? ctx.editor.caret() : null;
-  lastPass = applyOptical(host, opticalOn(ctx.store.doc));
-  if (caret) ctx.editor.setCaret(caret);
+  // Wrapping splits a text node, and a split under a live selection is how a caret
+  // jumps a character while somebody is typing, and how a composition ends. The
+  // editor keeps the selection around the pass, or puts the pass off.
+  ctx.editor.undisturbed(() => { lastPass = applyOptical(host, opticalOn(ctx.store.doc)); });
 });
 
 registerReady(ctx => {

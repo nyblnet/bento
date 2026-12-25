@@ -23426,6 +23426,43 @@ Guarded by `scripts/test-sharing-tabs.ts` and `scripts/test-sharing-tabs-browser
 - **Damage stays a ZipError.** A central record, extra field or ZIP64 offset that points outside the file
   used to throw a bare RangeError from a DataView read; callers that catch `instanceof ZipError` missed it.
 
+## 2026-12-24 — bento/type: somebody else's edit is drawn around the person writing
+
+**Context.** Every remote change redrew the whole paper. The text node the cursor was in went with it, and the
+browser put the next letter at the top of the document: two people typing at once got all their letters mixed there.
+
+- **A place is held by the letter it follows** (`follow.ts`), by the ids the sync engine gives letters, taken in the
+  kernel's `captureView`/`clampView` hooks. The start of a selection is held by the letter after it. Where a stretch was
+  sent again with new ids (two edits in one paragraph within one flush), the texts are aligned instead.
+- **Text is followed into other blocks.** Nothing on the wire names a split, a join or a deletion over several paragraphs;
+  they are recognised by the words having turned up elsewhere, and nothing is called lost before that has been asked.
+  Letters of mine the other person had not seen are moved after them, by my copy only, so once. Not when other text
+  stayed behind: then they moved a sentence out, and the rest is not to follow it.
+- **Only what changed is redrawn** (`patch.ts`). An element whose block is the same is neither replaced nor moved.
+- **The page stands still during a composition or a mouse drag**, while the document takes every edit. What is typed
+  meanwhile is made in the document where those letters are by then. It ends by itself when the
+  end is never told (a button let go outside the window): at the next mouse move, key or blur, or after a time.
+  `editor.undisturbed` is for passes that rewrite markup (micro.ts): they wait as well.
+- **Anything that acts later on a place takes it from `editor.caret()`, `pin()` or `range()`** and keeps the object.
+  The editor moves it. A copied number goes stale with the next letter somebody types.
+- **Undo takes back what I did, whole, or says that it cannot.** Undo steps are rebased on every remote edit. A step that
+  would remove a paragraph others have written in since (the second half of one I split), or undo a setting we both
+  changed, is refused with a sentence and dropped; the next press takes the step before it.
+- **If my paragraph is deleted by somebody else**, what I typed there since I came to it stays, as a paragraph in the same
+  place with the cursor in it, and a message says so. Older text goes, mine included, as they meant. It is kept once: if
+  they delete that one too, only what I typed in it since stays. If they take the deletion back, the copy goes.
+  With nothing typed, the cursor waits at the end of the paragraph before.
+- **Each copy puts its own suggestions right.** Marks travel as one value for a block, counted in characters, beside a text
+  that merges by letter, so of two people suggesting in one paragraph the later value left the other's letters unmarked:
+  a change in a contract nobody is told about. A copy knows by id which letters it had marked, and restores those
+  (`ownMarks`). Marks that change without the text are an accept or a reject and stand, except on letters typed in the
+  last four seconds, which their sender may not have seen.
+- **Known limit.** Other marks and anchors (bold, links, footnotes) still merge as whole values: two people formatting
+  or adding notes in one paragraph in the same instant can shift each other's.
+- **Known limit.** With three people in one paragraph while one of them splits and joins it many times a second, a few
+  letters can end up out of order, or twice; none is lost and all copies agree (4 of 34 random rounds; 0 of 34 with two).
+- **Citations, references, caption numbers and fields count for nothing** in a position (`isNoteAtom`): they show text the
+  document does not hold, and counted, put every place after them off by what they show.
 ## 2026-12-24 — kernel: offline mode hangs up every live tab, of every app
 
 The switch says that nothing leaves this computer. Only slides listened for it being turned in another tab, so a live tab of
