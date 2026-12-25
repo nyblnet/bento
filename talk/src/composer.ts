@@ -27,6 +27,9 @@ export function keyLabel(f: FormatCommand): string {
   return isMac() ? '⌘' + (f.shift ? '⇧' : '') + f.key : 'Ctrl+' + (f.shift ? 'Shift+' : '') + f.key
 }
 
+/** The formatting keys, for the shortcut sheet: what each does, and its key. */
+export const formatKeys = (): Array<[string, string]> => FORMATS.map((f) => [label(f.id), keyLabel(f)])
+
 function label(id: FormatId): string {
   switch (id) {
     case 'bold': return t('Bold')

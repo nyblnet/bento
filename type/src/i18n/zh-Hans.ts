@@ -4,6 +4,14 @@
 import type { Catalog } from '../i18n'
 
 export const zhHans: Catalog = {
+  "“In the file” versions keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "“在文件中”的版本只保存正文，不含脚注文字。“此浏览器”的版本仅保存在这里，保留 30 天。",
+  "Signatures made before this will show the history as changed.": "在此之前的签名会显示历史已更改。",
+  "History takes {size} of this file.": "历史占用了此文件的 {size}。",
+  "Versions include text you have deleted. They travel in this file and in invites; reading copies, view-only copies and Copy document JSON leave them out.": "版本中包含你删掉的文字。它们会随此文件和邀请一起流转；阅读副本、仅查看副本和“复制文档 JSON”都不包含它们。",
+  "Clear history…": "清除历史…",
+  "Clear history": "清除历史",
+  "The past text goes with them, including anything you deleted. Save the file for it to take effect.": "过去的文字也会随之消失，包括你删掉的内容。需要保存文件才会生效。",
+  "History removed. Save to write the file without it.": "历史已清除。保存后，文件将不再包含它。",
   "The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.": "图片未粘贴。图片不能放入表格单元格、题注或正在跟踪修订的文档。",
   "Someone deleted the paragraph this note was for.": "有人删除了此脚注所在的段落。",
   "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "未做任何更改：之后有人修改过同一段文字，执行此操作会删掉对方的内容。再按一次可处理更早的一步。",
@@ -81,7 +89,6 @@ export const zhHans: Catalog = {
   "Turn on smart quotes and dashes": "打开智能引号和破折号",
   "Smart quotes and dashes on": "智能引号和破折号已打开",
   "Smart quotes and dashes off": "智能引号和破折号已关闭",
-  "“In the file” versions travel with every copy, but keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "“在文件中”的版本随每个副本一起传递，但只保存正文，不含脚注文字。“此浏览器”的版本仅保存在这里，保留 30 天。",
   "Restored the version of {when}. Footnote text isn’t kept in saved versions, so {n} footnote(s) deleted since could not come back. ⌘Z undoes it.": "已恢复 {when} 的版本。保存的版本不含脚注文字，因此之后删除的 {n} 条脚注无法恢复。按 ⌘Z 可撤销。",
   "This document is sealed, so this browser keeps no copies of it.": "此文档已封存，因此此浏览器不保留其副本。",
   "No earlier versions yet. This browser keeps one as you edit, and “Name current version” records one in the file.": "还没有早期版本。编辑时此浏览器会保留版本，“命名当前版本”会在文件中记录一个版本。",

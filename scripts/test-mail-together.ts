@@ -5,7 +5,8 @@
 //
 // Each feature has a rig of its own. These rows are for what one must know of
 // another: a mute and a merge made by hand, a handover and the owner's snooze,
-// a handover and a server's mail, and a recovery copy and a server's mail.
+// a handover and a server's mail, a recovery copy and a server's mail, and an
+// undo and what a sync brought meanwhile.
 
 import { buildMessage, summarize } from '../mail/src/mime.ts';
 import { emptyDoc, parseDoc, forFile, type MailDoc, type StoredMessage } from '../mail/src/model.ts';
@@ -16,6 +17,7 @@ import { handover } from '../mail/src/handover.ts';
 import { project, withoutRemote, isRemoteMessage } from '../mail/src/remote.ts';
 import { inboxRows } from '../mail/src/snooze.ts';
 import { gateRecovery } from '../mail/src/recoverygate.ts';
+import { Store } from '../mail/src/store.ts';
 
 let checks = 0, failures = 0;
 const ok = (c: boolean, m: string) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`); } else console.log(`  ok    ${m}`); };
@@ -80,7 +82,7 @@ console.log('\n=== a handover holds a server\'s mail; a save of the mailbox does
   const kept = file.folders.flatMap((f) => f.messages);
   const text = JSON.stringify(forFile(file));
   ok(res.messages === 2 && kept.length === 2 && kept.every((m) => m.raw === r), `the two messages it counts are in the file, byte for byte (${kept.length} of ${res.messages})`);
-  ok(new Set(kept.map((m) => m.id)).size === 2 && kept.every((m) => !m.id.startsWith('r:') && !('acct' in m)) && !text.includes('"acct"'), 'under ids of their own, naming no account');
+  ok(new Set(kept.map((m) => m.id)).size === 2 && kept.every((m) => !m.id.startsWith('r:') && !('acct' in m) && !('srv' in m)) && !text.includes('"acct"'), 'under ids of their own, naming no account');
   ok(file.folders.some((f) => f.name === 'Case' && !f.id.startsWith('rf:') && f.messages.length === 1), 'in the folder the server had one in');
   const back = parseDoc(text);
   ok(back.ok && back.repaired.length === 0, 'and the file opens with nothing to repair');
@@ -93,6 +95,40 @@ console.log('\n=== a handover holds a server\'s mail; a save of the mailbox does
   ok(!g.ok && g.why === 'same', `the same mailbox, with synced mail shown: nothing to restore (${g.ok ? 'offered' : g.why})`);
   const edited = JSON.parse(copy); edited.title = 'Edited';
   ok(gateRecovery(JSON.stringify(edited), d).ok, 'control: one that differs is offered');
+}
+
+console.log('\n=== an undo takes back what the person did, not what the server did meanwhile ===');
+{
+  const store = new Store(emptyDoc());
+  const boxes = [{ id: 'I', name: 'Inbox', role: 'inbox', parentId: null, sort: 0 }, { id: 'A', name: 'Archive', role: 'archive', parentId: null, sort: 1 }];
+  const r = (id: string) => raw(id, id);
+  const mail = (id: string, box = 'I', seen = false) => ({ id, mailboxIds: [box], flags: seen ? { seen: true } : {}, sum: summarize(r(id)), raw: r(id), receivedAt: T0 });
+  const sync = (...m: unknown[]) => store.project((d) => project(d, [{ accountId: 'u', boxes, mail: m }] as never));
+  const where = (id: string) => store.doc.folders.filter((f) => f.messages.some((m) => m.id === `r:u:${id}`)).map((f) => f.role).join();
+  const move = (id: string, role: string) => store.commit((d) => {
+    const from = d.folders.find((f) => f.messages.some((m) => m.id === `r:u:${id}`))!;
+    d.folders.find((f) => f.role === role)!.messages.push(...from.messages.splice(from.messages.findIndex((m) => m.id === `r:u:${id}`), 1));
+  }, 'Move');
+  sync(mail('mine'), mail('moved'), mail('read'), mail('gone'), mail('before'));
+  move('before', 'trash');
+  move('mine', 'archive');
+  const step = store.undoStep;
+  const later = [mail('mine'), mail('moved', 'A'), mail('read', 'I', true), mail('fresh'), mail('before')];
+  sync(...later);
+  ok(where('mine') === 'archive' && where('moved') === 'archive', 'control: a sync leaves my archive and shows the server\'s move');
+  store.settle(() => { /* time passes */ });
+  ok(step > 0 && store.undoStep === step, 'neither a sync nor time passing is the next thing to undo');
+  store.undo();
+  sync(...later);   // what sync.ts does after every undo
+  const read = store.doc.folders.flatMap((f) => f.messages).find((m) => m.id === 'r:u:read');
+  ok(where('mine') === 'inbox', 'mine is back in the inbox');
+  ok(where('moved') === 'archive', `the one the server moved stays there (${where('moved')})`);
+  ok(read?.flags.seen === true, 'the one read elsewhere stays read');
+  ok(where('fresh') === 'inbox' && where('gone') === '', 'what is new is here, what is gone is gone');
+  ok(where('before') === 'trash', `and what I had filed before that is where I put it (${where('before')})`);
+  ok(store.undoStep !== step, 'the next undo is another change');
+  store.redo();
+  ok(where('mine') === 'archive' && store.undoStep !== step, 'redone, it is a step of its own');
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`);

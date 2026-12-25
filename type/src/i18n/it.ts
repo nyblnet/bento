@@ -4,6 +4,14 @@
 import type { Catalog } from '../i18n'
 
 export const it: Catalog = {
+  "“In the file” versions keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "Le versioni «Nel file» conservano solo il testo, non quello delle note a piè di pagina. Quelle di «Questo browser» sono conservate solo qui, per 30 giorni.",
+  "Signatures made before this will show the history as changed.": "Le firme apposte prima mostreranno la cronologia come modificata.",
+  "History takes {size} of this file.": "La cronologia occupa {size} di questo file.",
+  "Versions include text you have deleted. They travel in this file and in invites; reading copies, view-only copies and Copy document JSON leave them out.": "Le versioni includono testo che hai eliminato. Viaggiano in questo file e negli inviti; le copie di lettura, le copie di sola visualizzazione e «Copia JSON del documento» le escludono.",
+  "Clear history…": "Cancella la cronologia…",
+  "Clear history": "Cancella la cronologia",
+  "The past text goes with them, including anything you deleted. Save the file for it to take effect.": "Il testo del passato se ne va con esse, compreso ciò che hai eliminato. Salva il file perché abbia effetto.",
+  "History removed. Save to write the file without it.": "Cronologia cancellata. Salva per scrivere il file senza di essa.",
   "The picture was left out. It cannot go into a table cell, a caption or a document with tracked changes.": "L’immagine è stata omessa. Non può andare in una cella di tabella, in una didascalia o in un documento con revisioni.",
   "Someone deleted the paragraph this note was for.": "Qualcuno ha eliminato il paragrafo a cui era destinata questa nota.",
   "Nothing was changed: someone else has since worked on the same text, and this would take their work away. Press again for the step before it.": "Non è stato modificato nulla: qualcun altro ha poi lavorato sullo stesso testo e il suo lavoro andrebbe perso. Premi di nuovo per il passaggio precedente.",
@@ -81,7 +89,6 @@ export const it: Catalog = {
   "Turn on smart quotes and dashes": "Attiva virgolette e trattini tipografici",
   "Smart quotes and dashes on": "Virgolette e trattini tipografici attivati",
   "Smart quotes and dashes off": "Virgolette e trattini tipografici disattivati",
-  "“In the file” versions travel with every copy, but keep the text only — not footnote text. “This browser” versions are kept only here, for 30 days.": "Le versioni «Nel file» viaggiano con ogni copia, ma conservano solo il testo, non quello delle note a piè di pagina. Quelle di «Questo browser» sono conservate solo qui, per 30 giorni.",
   "Restored the version of {when}. Footnote text isn’t kept in saved versions, so {n} footnote(s) deleted since could not come back. ⌘Z undoes it.": "Versione del {when} ripristinata. Le versioni salvate non conservano il testo delle note a piè di pagina, quindi {n} nota/e eliminata/e da allora non è stato possibile recuperarle. ⌘Z la annulla.",
   "This document is sealed, so this browser keeps no copies of it.": "Questo documento è sigillato, quindi questo browser non ne conserva copie.",
   "No earlier versions yet. This browser keeps one as you edit, and “Name current version” records one in the file.": "Ancora nessuna versione precedente. Questo browser ne conserva una mentre modifichi, e «Assegna un nome alla versione attuale» ne registra una nel file.",
