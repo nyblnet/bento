@@ -45,6 +45,7 @@
 
 import { parseDoc, docContentKey, type SpacesDoc } from './model.ts'
 import { sanitizeInline } from './sanitize.ts'
+import { withoutUnusedAssets } from './usedassets.ts'
 import { rulesFor, restoreAt, type Store } from './store.ts'
 import { applyRestore, type RestoreDirection } from '../../kernel/src/docfields.ts'
 
@@ -116,7 +117,10 @@ function gateOnly(json: unknown, live: SpacesDoc): Gated {
  */
 export function recoveryOffered(json: unknown, live: SpacesDoc, at?: number): boolean {
   const g = gateRestored(json, live, 'recover', at)
-  return g.ok && docContentKey(g.doc) !== docContentKey(live)
+  // The file has no unused pictures. The history is not compared, so a picture only it shows
+  // is none either: the file may have been written after the history was cleared or shortened.
+  const key = (d: SpacesDoc) => docContentKey(withoutUnusedAssets({ ...d, revisions: undefined }))
+  return g.ok && key(g.doc) !== key(live)
 }
 
 /**

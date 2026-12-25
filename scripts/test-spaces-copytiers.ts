@@ -110,7 +110,7 @@ function source(extra: Obj = {}): SpacesDoc {
     home: 'p1',
     modified: '2026-10-10T00:00:00.000Z',
     pages: [
-      { id: 'p1', title: 'Home', blocks: [{ id: 'b1', type: 'p', html: 'hello [^1]' }] },
+      { id: 'p1', title: 'Home', cover: 'asset:a1', blocks: [{ id: 'b1', type: 'p', html: 'hello [^1]' }] },
       { id: 'p2', title: 'Child', parent: 'p1', blocks: [{ id: 'b2', type: 'p', html: 'kid' }] },
     ],
     theme: { background: '#FFFFFF', color: '#1E2A3A', accent: '#F7A600', fontFamily: 'sans-serif', measure: 720 },
@@ -547,7 +547,7 @@ console.log('\nthe page extract — "Export page as a space…" (portable.ts ext
   const o = out as Obj
   // (no page in the fixture references `a1`, so the extract's own asset rule
   // drops the pool — that is portable.ts, not the table)
-  ok(same(keys(o), sorted([...CONTENT.filter((k) => k !== 'assets'), 'docId', 'readonly', 'futureField'])), `extract: EXACT top-level keys (${show(o)})`)
+  ok(same(keys(o), sorted([...CONTENT, 'docId', 'readonly', 'futureField'])), `extract: EXACT top-level keys (${show(o)})`)
   ok(o.futureField === 'FROM-A-NEWER-BUILD', 'extract: the undeclared key is KEPT (a new identity of the owner\'s own, like a duplicate)')
   ok(!('revisions' in o) && !('trail' in o), 'extract: NO history — it records the whole space, the pages left out included')
   ok(!JSON.stringify(o).includes('THE-WHOLE-SPACE'), 'extract: nothing of the history survives anywhere in it')
@@ -617,7 +617,7 @@ console.log('\nevery builder routes through projectForCopy (source)')
       '"Save a reading copy…" writes readingCopy\'s output, and nothing else')
   }
   ok(/projectForCopy\(clone\(doc\), SPACES_FIELDS, 'duplicate'\)/.test(body(portable, 'extractSpace')), 'extractSpace → tier duplicate')
-  ok(/return projectForCopy\(doc, SPACES_FIELDS, 'copyJSON'\)/.test(body(model, 'docForExport')), 'docForExport → tier copyJSON')
+  ok(/return withoutUnusedAssets\(projectForCopy\(doc, SPACES_FIELDS, 'copyJSON'\)\)/.test(body(model, 'docForExport')), 'docForExport → tier copyJSON')
   ok(/docForExport\(h\.store\.doc\)/.test(body(cmds, 'copyJson')), 'Copy document JSON writes docForExport\'s output')
   ok(/projectForCopy\(store\.doc, SPACES_FIELDS, 'file'\)/.test(main), '"Save a copy…" → tier file')
   // nothing rebuilds a copy by hand: no `delete x.collab`, no withoutCaps on a

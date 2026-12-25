@@ -32,6 +32,7 @@ import type { Periods } from './periods.ts'
 // A VALUE import of a leaf: trash.ts imports only types from here (and two
 // leaves of its own), so there is no cycle at run time.
 import { trashedIds, type TrashMark } from './trash.ts'
+import { withoutUnusedAssets } from './usedassets.ts'
 import type { FieldSpec } from './fields.ts'
 import type { PageType } from './collections.ts'
 
@@ -602,13 +603,17 @@ export interface SpacesDoc {
  * has decided is safe to hand out. Content and the docId travel.
  */
 export function docForExport(doc: SpacesDoc): SpacesDoc {
-  return projectForCopy(doc, SPACES_FIELDS, 'copyJSON')
+  return withoutUnusedAssets(projectForCopy(doc, SPACES_FIELDS, 'copyJSON')) // (projected first: no history, nor its pictures)
 }
 
 export const uid = (p = 'b'): string => {
   const r = globalThis.crypto?.randomUUID?.()
   return r ? `${p}-${r.slice(0, 8)}` : `${p}-${Math.random().toString(36).slice(2, 10)}`
 }
+
+/** What in a file is newer than this build: it is shown, and never rewritten. */
+export const frozenBy = ({ version, policy }: { version?: unknown; policy?: unknown }): 'policy' | 'version' | undefined =>
+  typeof version === 'number' && version > FORMAT_VERSION ? 'version' : typeof policy === 'string' && policy !== 'bento-spaces-1' ? 'policy' : undefined
 
 const newDocId = (): string => globalThis.crypto?.randomUUID?.() ?? uid('doc')
 
@@ -692,8 +697,7 @@ export function parseDoc(json: string): ParseResult {
 
   const version = typeof raw.version === 'number' ? raw.version : FORMAT_VERSION
   const policy = typeof raw.policy === 'string' ? raw.policy : 'bento-spaces-1'
-  const frozen: 'policy' | 'version' | undefined =
-    version > FORMAT_VERSION ? 'version' : policy !== 'bento-spaces-1' ? 'policy' : undefined
+  const frozen = frozenBy({ version, policy })
 
   const repaired: string[] = []
   const seen = new Set<string>()

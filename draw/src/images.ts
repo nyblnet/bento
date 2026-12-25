@@ -24,11 +24,12 @@
 //   and turns it into a PNG first.
 // - A KEY THIS BUILD DOES NOT OWN IS KEPT. Only `sha256-` keys are ever pruned,
 //   so whatever a later build keeps in `assets` survives this one.
-// - PRUNED ON SAVE, NEVER IN BETWEEN. An asset that no item and no undo step
-//   names is dropped just before a save (pruneAssets). Adding a picture is
-//   not an undo step of its own: the bytes stay while ⌘Z could bring the item
-//   back, and the next save after a redo keeps them because they are named
-//   again.
+// - PRUNED IN THE FILE, NEVER IN THE OPEN DRAWING (withoutUnusedPictures). Adding a
+//   picture is not an undo step of its own: the bytes stay while this drawing is open, so
+//   ⌘Z finds them, and the next save has them because they are named again. Taking them
+//   out of the open drawing would also be an edit, and take them from colleagues.
+
+import { frozenBy } from './model.ts'
 
 /** What an asset key looks like. */
 export const ASSET_KEY = /^sha256-[0-9a-f]{64}$/
@@ -239,19 +240,30 @@ export function keysIn(text: string, out = new Set<string>()): Set<string> {
 }
 
 /**
- * Drop the pictures nothing names: no item in the drawing and nothing in
- * `keep` (what undo and redo could bring back). Only keys this build owns
- * (`sha256-`) are ever dropped. Returns the keys dropped.
+ * The drawing as a FILE holds it: without the pictures nothing in it names. The open drawing
+ * keeps them, so undo, here or by somebody else in the session, still finds them, and the
+ * next save writes them again. A name anywhere counts, at any depth, also in a field or an
+ * asset this build does not know. The sync state is no mention: it may still hold the last
+ * values of an item that was deleted. A picture that is only referred to (`blobs`, its bytes
+ * are on their way) goes by the same rule.
  */
-export function pruneAssets(doc: WithAssets, keep: ReadonlySet<string> = new Set()): string[] {
-  if (!isAssets(doc.assets)) return []
-  const used = assetRefs(doc)
-  const gone: string[] = []
-  for (const key of Object.keys(doc.assets)) {
-    if (ASSET_KEY.test(key) && !used.has(key) && !keep.has(key)) { delete doc.assets[key]; gone.push(key) }
+export function withoutUnusedPictures<T extends WithAssets>(doc: T): T {
+  // a newer build's drawing may name them in a way this one does not know
+  if (frozenBy(doc as unknown as { version: number; router: number })) return doc
+  const { assets, blobs, collab: _c, ...rest } = doc as WithAssets
+  const texts = isAssets(assets) ? Object.values(assets).filter((v) => typeof v !== 'string' || !v.startsWith('data:')) : []
+  const used = keysIn(JSON.stringify([rest, texts]))
+  const out: Record<string, unknown> = { ...doc }
+  let less = false
+  for (const [field, map] of [['assets', assets], ['blobs', blobs]] as const) {
+    if (!isAssets(map)) continue
+    const all = Object.entries(map), kept = all.filter(([k]) => !ASSET_KEY.test(k) || used.has(k))
+    if (kept.length === all.length) continue
+    less = true
+    if (kept.length) out[field] = Object.fromEntries(kept)
+    else delete out[field]
   }
-  if (!Object.keys(doc.assets).length) delete doc.assets
-  return gone
+  return less ? out as T : doc
 }
 
 /** What the pictures in a drawing weigh, in bytes, near enough. */

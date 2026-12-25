@@ -113,6 +113,8 @@ jobs:
         run: node --no-warnings scripts/test-offline-tabs-browser.mjs
       - name: A picture that is not in this copy says so, and appears when it comes
         run: node --no-warnings scripts/test-missing-pictures-browser.mjs
+      - name: A picture that was deleted is in no file spaces and draw write
+        run: node --no-warnings scripts/test-unused-pictures-browser.mjs
       - name: Deleted content is in no sync state the apps write
         run: node --no-warnings scripts/test-deleted-content-browser.mjs
 

@@ -56,7 +56,7 @@ import { autoLayoutCommand, wireAutoLayout } from './autolayout.ts'
 import type { Dir } from './layout.ts'
 import { wireMindMap, type MindUi } from './mindmap-ui.ts'
 import { insertImages, isPictureFile } from './imagein.ts'
-import { adoptAssets, assetRefs, keysIn, pruneAssets } from './images.ts'
+import { adoptAssets, assetRefs, withoutUnusedPictures } from './images.ts'
 import { wireTemplates } from './gallery.ts'
 import { wireExcalidraw } from './excalidraw-ui.ts'
 import { PRESENT_ICON, Presenter } from './present.ts'
@@ -529,7 +529,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     { section: 'export', label: () => t('Copy as SVG'), run: () => void images.copySvg(), hint: () => (store.selection.size ? t('The selection') : t('The whole page')) },
     { section: 'export', label: () => t('Copy the page as text'), run: () => void copy(describe(store.doc), t('Copied as text')) },
     // content only: a shared drawing's room key and signing key stay in the file
-    { section: 'export', label: () => t('Copy document JSON'), run: () => { const { collab: _keys, ...content } = store.doc; void copy(JSON.stringify(content, null, 1), t('Copied document JSON')) } },
+    { section: 'export', label: () => t('Copy document JSON'), run: () => { const { collab: _keys, ...content } = withoutUnusedPictures(store.doc); void copy(JSON.stringify(content, null, 1), t('Copied document JSON')) } },
     { section: 'arrange', label: () => t('Connect from the selection'), key: 'Shift+C', run: () => { canvas.root.focus(); canvas.startLink() }, off: () => store.readOnly || store.selection.size !== 1 },
     { section: 'arrange', label: () => t('Auto-layout'), key: 'Shift+L', run: () => layoutCmd.run(), off: () => !layoutCmd.when(), hint: () => t('Lays out the selection, or what on this page is not in order') },
     { section: 'arrange', label: () => t('Auto-layout, top to bottom'), run: () => layout.autoLayout('TB'), off: ro },
@@ -959,11 +959,10 @@ function mount(doc: DrawDoc, repaired: string[]): void {
 
   // ── saving
   async function save(forcePicker = false): Promise<void> {
-    dropUnusedPictures()
     live.beforeWrite()
     const rev = store.revision
     let result: Awaited<ReturnType<typeof saveFile>>
-    try { result = await saveFile(store.doc, forcePicker) } catch (e) {
+    try { result = await saveFile(withoutUnusedPictures(store.doc), forcePicker) } catch (e) {
       toast(t('Could not save: {why}', { why: (e as Error).message }))
       return
     }
@@ -1052,15 +1051,6 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     dlg.open()
   }
 
-  // ── pictures
-  /** Before a save: the pictures that no item and no undo or redo step names
-   *  are not written. Not an edit, and nothing else moves. */
-  function dropUnusedPictures(): void {
-    if (store.readOnly) return
-    const keep = new Set<string>()
-    store.eachInHistory((json) => keysIn(json, keep))
-    pruneAssets(store.doc, keep)
-  }
 
   /** Pictures at a page point, or where the canvas places an addition:
    *  under the pointer, else on a free spot near the middle of the view. */
@@ -1310,7 +1300,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
         else upStatus.textContent = t('Could not check right now.')
       })
     })
-    apply.addEventListener('click', () => { if (found) { live.beforeWrite(); void applyUpdate(found, store.doc) } })
+    apply.addEventListener('click', () => { if (found) { live.beforeWrite(); void applyUpdate(found, withoutUnusedPictures(store.doc)) } })
     body.append(upStatus)
     const dlg = createDialog({ title: t('About bento/draw'), content: body, actions: [check, apply] })
     dlg.open()
@@ -1517,9 +1507,9 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     get doc() { return shown() },
     store, canvas,
     save: (picker = false) => save(picker),
-    serialize: () => JSON.stringify(shown()),
+    serialize: () => JSON.stringify(withoutUnusedPictures(shown())),
     /** the whole file as a save would write it now (encrypted, if a password is set) */
-    file: () => { dropUnusedPictures(); live.beforeWrite(); return serializeAuto(store.doc) },
+    file: () => { live.beforeWrite(); return serializeAuto(withoutUnusedPictures(store.doc)) },
     /** the live-collaboration session, or null for a copy that may send nothing */
     get sync() { return live.session },
     /** the live connection, in one word: 'off', 'connecting', 'live', 'viewer' or 'offline' */
