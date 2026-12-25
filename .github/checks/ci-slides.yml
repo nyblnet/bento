@@ -109,6 +109,8 @@ jobs:
         run: node scripts/test-sharing-tabs-browser.mjs
       - name: Offline mode switched on in one tab reaches every live tab of every app
         run: node --no-warnings scripts/test-offline-tabs-browser.mjs
+      - name: Deleted content is in no sync state the apps write
+        run: node --no-warnings scripts/test-deleted-content-browser.mjs
 
   slides-font-browser:
     runs-on: ubuntu-latest

@@ -139,6 +139,24 @@ function engineOf(label: string, M: CrdtModule): Engine {
   }
 }
 
+// THE ONE CHANGE MADE ON PURPOSE since the copy was frozen, 2026-12-24: a saved state
+// holds nothing that was deleted (crdt.ts withoutDeleted). Written out here a second time,
+// on the baseline's side only, so that an engine which forgets more, or less, is still
+// different bytes. Everything else must match as before.
+{
+  const proto = BASELINE_MODULE.SyncState.prototype as unknown as { toJSON(): StateJSON }, shipped = proto.toJSON
+  proto.toJSON = function (this: EngineState) {
+    const j = JSON.parse(JSON.stringify(shipped.call(this))) as StateJSON
+    for (const el of Object.keys(j.txt)) j.txt[el].toks = j.txt[el].toks.map((t: { d?: 1 }) => (t.d ? { ...t, t: '' } : t))
+    for (const id of Object.keys(j.stash)) {
+      const [tl, ta] = j.tombs[id] ?? [-1, '']
+      const kept = Object.entries(j.stash[id] as Record<string, { r: [number, string] }>).filter(([, e]) => e.r[0] > tl || (e.r[0] === tl && e.r[1] > ta))
+      if (kept.length) j.stash[id] = Object.fromEntries(kept)
+      else if (tl >= 0) delete j.stash[id]
+    }
+    return j
+  }
+}
 const BASELINE = engineOf('baseline', BASELINE_MODULE)
 const CANDIDATE = engineOf('candidate', CANDIDATE_MODULE)
 /**

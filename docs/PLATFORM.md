@@ -123,6 +123,18 @@ Authoritative spec: `docs/collab-design.md`. The non-negotiables:
   with already-shipped clients (deploy relay before client when a handshake
   changes).
 
+**What was deleted leaves its identity behind, never its content.** Every app, with the
+kernel's engine or one of its own:
+- The sync state in a file (`collab.sync`), an invite copy or a snapshot says THAT something
+  was deleted, when and under which id. It holds no deleted text, letter by letter included,
+  and no last values of what is gone, unless they are newer than the delete.
+- Not covered yet: the edits themselves. One sent later than it was made (going live, coming
+  back, answering a tab) still carries what has been deleted since.
+- Bring the state up to date in the same step as the save, never on a timer alone, and also
+  in a file whose sharing was stopped.
+- What cannot be taken back is what was sent or saved before. A file is cleaned when a
+  version that knows this rule saves it.
+
 ## 6. Signed self-update
 
 - Shipped files check `https://bento.page/releases/<app>/manifest.json`
