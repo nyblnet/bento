@@ -43,7 +43,7 @@ read, and keeps it until about 30 days after the last connection.
   made from it afterwards stay off until someone presses *Go live* or shares a
   copy. Copies you made earlier still connect. What the relay already stored is
   not deleted at once; it expires as above.
-- **Everything in one browser:** turn on *Offline mode* in the About dialog. It
+- **Everything in one browser:** turn on *Offline mode* in Preferences. It
   belongs to that browser, not to the file.
 
 A *present-only* file and a *template* never carry a session.
@@ -166,7 +166,7 @@ honour-system flag and not a permissions table someone can misconfigure.**
 
 ## Offline mode — nothing leaves this computer
 
-An **Offline switch** (in the About dialog of slides and dash) hard-blocks every network touch:
+An **Offline switch** (in Preferences in slides, in Settings in dash) hard-blocks every network touch:
 the update check *and* the relay transport are refused before they open a
 socket ([`joinFromDoc`](../slides/src/sync/online.ts) returns early;
 same-machine tab sync over BroadcastChannel is not networking and stays on).

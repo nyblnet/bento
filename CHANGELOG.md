@@ -212,12 +212,12 @@ pre-1.0.
   also in decks nobody had shared. Saving with this version clears it out. Files
   and copies saved before still hold it, and so does an edit that goes out when
   you go live (see the first entry).
-- **Offline mode reaches every open tab.** Turning it on (in About) now
+- **Offline mode reaches every open tab.** Turning it on (in Preferences) now
   disconnects every open live deck in that browser at once and cuts a download
-  under way; before, a tab could stay connected. What you write meanwhile stays
-  in the file, and the decks connect again when you turn it off. The Share
-  button says when offline mode is on. It belongs to the browser, not to the
-  file, as before.
+  under way; before, a tab could stay connected. What you write meanwhile
+  stays in the file, and the decks connect again when you turn it off. The
+  Share button says when offline mode is on. It belongs to the browser, not to
+  the file, as before.
 - **Start or stop sharing in one tab, and every open tab of that deck in the
   same browser follows,** and says so. Tabs still running an older version, and
   other browsers, do not.
@@ -235,6 +235,10 @@ pre-1.0.
   behind it, ⌘V no longer pastes onto that slide, and Space presses the
   dialog's button instead of grabbing the canvas. Esc now closes an open menu
   in the top bar.
+- **The typewriter effect can run faster,** down to 0.01 seconds per character
+  (it stopped at 0.08). It is a setting of the deck, `typeWriterSeconds` under
+  `present` in the document JSON; the usual speed is unchanged, and 1.3.2 and
+  earlier play a faster setting at 0.08.
 - **Saving works in more places.** Where the browser refuses to show its save
   dialog, Bento downloads the file instead. In a very large deck (over about
   127 MB), automatic saving no longer stops for good when the browser can't

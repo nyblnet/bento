@@ -151,11 +151,11 @@ console.log('\n3. after the fence, html is empty everywhere and no prose is left
   const F = P.save(), P2 = new Peer('p2aaaaaa', F.json, F.state)
   ok(type(P2) === 'code' && html(P2) === '' && !F.json.includes('secret words'), `receiver saved and reopened: html "", no prose in its document (${J(html(P2))})`)
   for (const c of [P, Q, N]) if (J(c.doc).includes('secret words')) ok(false, 'a receiver document holds the prose')
-  // Stated on purpose: the old text stays in the sync history as deleted tokens
-  // (like any deleted text). A change that starts scrubbing them must change this row.
+  // What was deleted leaves its identity behind, never its content (docs/PLATFORM.md §5):
+  // the history keeps every letter's id, marked deleted, and no letter.
   const tj = A.st.toJSON()
-  const toks = (tj.txt?.['s1\u001ft1']?.toks ?? []) as Array<{ t: string; d?: unknown }>
-  ok(toks.filter((t) => t.d).map((t) => t.t).join('') === 'secret words' && toks.every((t) => t.d), 'the sync history keeps the old text as deleted tokens only (known, by the ruling)')
+  const toks = (tj.txt?.['s1\u001ft1']?.toks ?? []) as Array<{ t?: string; d?: unknown }>
+  ok(toks.length === 'secret words'.length && toks.every((t) => t.d) && !toks.some((t) => t.t?.trim()) && !J(tj).includes('secret words'), `the sync history keeps ${toks.length} deleted ids and none of the old text (${J(toks[0])})`)
 }
 
 console.log('\n3b. KNOWN RESIDUAL: words typed by someone else while the box converts stay hidden in html')

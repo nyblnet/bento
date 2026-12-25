@@ -132,7 +132,7 @@ footer a{color:var(--dim)}
       <ul>
         <li><b>Open</b> the file in any modern browser — it boots straight into the editor.</li>
         <li><b>Edit</b> on the canvas: click to select, drag to move, drag the handles to resize. Double-click text to type.</li>
-        <li><b>Present</b> with the round ▶ button (bottom-left) or <kbd>F5</kbd> — real fullscreen, arrow keys to advance.</li>
+        <li><b>Present</b> with the <b>Slideshow</b> button (bottom right) or <kbd>F5</kbd> — real fullscreen, arrow keys to advance.</li>
         <li><b>Save</b> with <kbd>⌘S</kbd>. The file rewrites itself with your changes; your work also auto-saves as you go.</li>
       </ul>
       <div class="note">The whole app travels <b>inside</b> the file. Email it, drop it in Drive, keep it on a USB stick — whoever opens it gets the deck <i>and</i> the editor, offline, forever.</div>
@@ -164,22 +164,22 @@ footer a{color:var(--dim)}
 
     <section class="doc" id="motion">
       <h2><span class="ix">4</span>Motion &amp; effects</h2>
-      <p>The cinematic touches — photos that slowly drift, elements that fly in, numbers that count up — all live in the right panel's <b>Presenting</b> section. Select an element, then:</p>
+      <p>The cinematic touches — photos that slowly drift, elements that fly in, numbers that count up — all live in the right panel's <b>Animate</b> tab. Select an element, then:</p>
       <h3>Ken Burns — the slow drift on photos</h3>
-      <p>That living, breathing quality on full-bleed images is <b>ambient motion</b>. Select an image → <b>Presenting → Ambient → Ken&nbsp;Burns</b>, then choose the style and pace:</p>
+      <p>That living, breathing quality on full-bleed images is <b>ambient motion</b>. Select an image → <b>Animate → Pan&nbsp;&amp;&nbsp;zoom</b>, then choose the motion and pace:</p>
       <ul>
         <li><b>Drift</b> — an endless, gentle pan-and-zoom that loops forever. The default, and what makes a cover photo feel alive like a video.</li>
         <li><b>Zoom in / Zoom out</b> — a one-shot push or pull that settles as the slide arrives, for a deliberate reveal.</li>
-        <li><b>Zoom %</b> sets how far it travels; <b>Zoom secs</b> sets how long — a big number gives a slow, luxurious move.</li>
+        <li><b>Zoom amount&nbsp;%</b> sets how far it travels; <b>Pan &amp; zoom (s)</b> sets how long — a big number gives a slow, luxurious move.</li>
       </ul>
       <h3>Entrances — how elements arrive</h3>
-      <p>Give an element an <b>Enter</b> animation and it animates in as the slide appears — <b>fade</b>, <b>fade up/down</b>, or <b>slide</b> in from any edge. Two knobs shape the choreography:</p>
+      <p>Give an element an <b>Entrance</b> and it animates in as the slide appears — <b>fade</b>, <b>fade up/down</b>, or <b>slide</b> in from an edge. Then shape the choreography:</p>
       <ul>
-        <li><b>Order</b> — the stagger. Lower order arrives first; give several elements the <i>same</i> order and they enter together (reveal a diagram band-by-band).</li>
-        <li><b>Enter secs</b> — the speed. Lower is snappier, higher is more languid.</li>
+        <li><b>Reveal</b> — select several elements and press <b>In order</b> to bring them in one per click, or <b>Together</b> to bring them all in on one click. <b>Appears on click</b> sets the click for a single element.</li>
+        <li><b>Entrance (s)</b> — the speed. Lower is snappier, higher is more languid.</li>
       </ul>
       <h3>Count-up</h3>
-      <p>Turn on <b>Count&nbsp;up</b> for a text element containing a number and it rolls from 0 to its value as the slide enters — the easy way to make a statistic land.</p>
+      <p>Turn on <b>Count&nbsp;up&nbsp;numbers</b> for a text element containing a number and it rolls from 0 to its value as the slide enters — the easy way to make a statistic land.</p>
       <div class="note">Two more motion tricks live elsewhere: <b><a href="#morph">Morph</a></b> (§3) glides an element between slides, and <b><a href="#interactive">Loops</a></b> — a marching dashed line or an element following a motion path you draw — give endless movement like an orbiting dot.</div>
     </section>
 
@@ -216,10 +216,10 @@ footer a{color:var(--dim)}
     <section class="doc" id="present">
       <h2><span class="ix">8</span>Presenting</h2>
       <ul>
-        <li>Start from the round <b>▶</b> button (fullscreen) or the small one beside it (tab-fill, for screen-sharing a window). <kbd>F</kbd> toggles fullscreen; <kbd>Esc</kbd> ends the show.</li>
+        <li>Start from the <b>Slideshow</b> button (fullscreen), or choose <b>Present in this tab</b> from the ▴ menu beside it (for screen-sharing a window). <kbd>F</kbd> toggles fullscreen; <kbd>Esc</kbd> ends the show.</li>
         <li><b>Speaker view</b> (<kbd>S</kbd>): current + next slide, your notes, and a timer — in a separate window.</li>
         <li><b>Laser pointer</b> (<kbd>L</kbd>): toggle a virtual laser pointer.</li>
-        <li><b>Second screen:</b> in the Slide panel's <b>Speaker notes</b> section, enable "Use a second screen for notes" once (grant the browser's window permission). Then pressing <kbd>S</kbd> puts the notes on your other display automatically.</li>
+        <li><b>Second screen:</b> before the show, choose <b>Open speaker view</b> from the ▴ menu beside Slideshow and drag that window to your other display. The show uses it when you start.</li>
         <li>Write <b>speaker notes</b> per slide — they travel in the file and double as the talk track.</li>
       </ul>
     </section>
@@ -231,7 +231,7 @@ footer a{color:var(--dim)}
         <li><b>End-to-end encrypted:</b> the keys live inside your file. The relay only ever sees ciphertext — it can't read your deck.</li>
         <li><b>No account:</b> sharing is just sharing the file.</li>
         <li><b>Sending a plain file connects nobody.</b> A deck joins a live session only after you share it, and only in copies saved after that. Save your own file too, so you are there the next time you open it.</li>
-        <li><b>Decks saved by version 1.3.2 or earlier</b> connect whenever they are opened, shared or not. To stop one, choose <b>Share → Stop sharing</b>, then save. Or turn on <b>Offline mode</b> in About; that covers this browser only. The relay keeps the encrypted copy it already has for about 30 days after the last connection.</li>
+        <li><b>Decks saved by version 1.3.2 or earlier</b> connect whenever they are opened, shared or not. To stop one, choose <b>Share → Stop sharing</b>, then save. Or turn on <b>Offline mode</b> in Preferences (the gear, top right); that covers this browser only. The relay keeps the encrypted copy it already has for about 30 days after the last connection.</li>
         <li>Set your name in the Share panel so your cursor has one. "Reset access…" there cuts off the copies you sent before.</li>
       </ul>
     </section>
@@ -241,7 +241,7 @@ footer a{color:var(--dim)}
       <ul>
         <li><kbd>⌘S</kbd> rewrites the file in place (or downloads a copy the first time, depending on your browser).</li>
         <li><b>Auto-save</b> keeps a local safety net as you work — if a tab crashes, you're offered a restore on reopen.</li>
-        <li><b>Version history:</b> the bento/slides menu → Version history lists earlier local snapshots; restore any one (it's undoable).</li>
+        <li><b>Version history:</b> <b>File ▸ Version history…</b> (click the bento/slides mark) lists earlier local snapshots; restore any one (it's undoable).</li>
         <li><b>Password protection</b> is in the Save menu; <b>read-only</b> and <b>present-only</b> copies are in Share, for hand-out and private decks.</li>
       </ul>
     </section>
