@@ -162,9 +162,9 @@ try {
     await row('Delta').click({ modifiers: ['Shift'] })
     ok((await picks()).join() === 'Bravo,Charlie,Delta', `the box, then Shift-click: the range (${await picks()})`)
     ok(await p.evaluate(() => String(getSelection())) === '', 'and no text is selected by it')
-    const at = () => p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(); const row = r('.mv-row'), svg = r('.mv-tick svg'), main = r('.mv-row-main'); return { inside: svg.left >= row.left && svg.right <= main.left, top: row.top } })
+    const at = () => p.evaluate(() => { const r = (q) => document.querySelector(q).getBoundingClientRect(); const row = r('.mv-row'), svg = r('.mv-tick svg'), main = r('.mv-row-main'); return { inside: svg.left >= row.left && main.left - svg.right >= 4, gap: main.left - svg.right, top: row.top } })
     const on = await at()
-    ok(on.inside, 'the box is inside the row, clear of the words')
+    ok(on.inside, `the box is inside the row, clear of the words (${on.gap} px)`)
     await keys('Escape')
     ok((await at()).top === on.top, 'the list does not move as the bar comes and goes')
     await row('Bravo').locator('.mv-tick, .mv-pick').click()
@@ -213,6 +213,17 @@ try {
       ok(/one conversation at a time/.test(await p.locator('.m-toast').textContent()) && await p.locator('.m-toast').isVisible() && await p.locator('.mv-overlay').count() === 0, `${k} with two picked says that it works on one`)
     }
     ok(await all() === before && await bar() === '2 selected', 'nothing was changed, and the picks stand')
+  })
+
+  await H('the tip about a key does not lie under the message with Undo', async () => {
+    await load({ inbox: five() })
+    await keys('j', 'x')
+    await p.evaluate(() => localStorage.removeItem('bento-mail-keytips-day'))
+    await p.locator('.mv-bulk button[aria-label^="Delete"]').click()
+    const tip = p.locator('.m-keyhint')
+    await tip.waitFor()
+    const [a1, b1] = [await tip.boundingBox(), await p.locator('.m-toast').boundingBox()]
+    ok(await undoes().isVisible() && a1.y + a1.height <= b1.y, `with a mouse both show, one above the other (${Math.round(b1.y - a1.y - a1.height)} px between)`)
   })
 
   await H('Merge still shows the conversations to merge with', async () => {
@@ -393,6 +404,12 @@ try {
     ok(fits, 'and the bar fits the screen')
     await t.p.locator('.mv-bulk button[aria-label^="Archive"]').tap()
     ok(await t.box('archive') === 'Alpha,Charlie', `the bar archives them (${await t.box('archive')})`)
+    // a mouse click on the same screen: what decides is that the screen is touched, not this press
+    await t.p.locator('.mv-row').first().click({ button: 'right' })
+    await t.p.locator('.m-ctx-item', { hasText: 'Select' }).click()
+    await t.p.locator('.mv-bulk button[aria-label^="Delete"]').click()
+    await t.p.waitForTimeout(50)
+    ok(await t.box('trash') === 'Bravo' && await t.undoes().isVisible() && await t.p.locator('.m-keyhint').isHidden(), 'the message with Undo is there, and no tip about a key')
     await t.context.close()
   })
 

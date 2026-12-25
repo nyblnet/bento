@@ -135,10 +135,10 @@
 /* picking several (mailview.ts): the box is over the unread dot, on hover and
    on every row once anything is picked */
 .mv-tick {
-  position: absolute; inset-block-start: 5px; inset-inline-start: 0; width: 24px; height: 26px; padding: 0;
-  display: grid; place-items: center; color: transparent; background: none; border: 0; cursor: pointer; opacity: 0;
+  position: absolute; inset-block-start: 5px; inset-inline-start: 0; width: 24px; height: 26px; padding: 0 2px;
+  display: grid; place-items: center start; color: transparent; background: none; border: 0; cursor: pointer; opacity: 0;
 }
-.mv-tick svg { box-sizing: border-box; width: 16px; height: 16px; padding: 1px; stroke-width: 3; background: var(--field); border: 1.5px solid var(--muted); border-radius: 5px; }
+.mv-tick svg { box-sizing: border-box; width: 14px; height: 14px; padding: 1px; stroke-width: 3; background: var(--field); border: 1.5px solid var(--muted); border-radius: 4px; }
 .mv-row:hover .mv-tick, .mv-picking .mv-tick { opacity: 1; }
 .mv-row:hover .mv-row-dot, .mv-picking .mv-row-dot { visibility: hidden; }
 .mv-tick[aria-pressed="true"] svg { color: #fff; background: var(--blue); border-color: var(--blue); }
