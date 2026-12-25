@@ -1494,4 +1494,5 @@ export const fr: Catalog = {
   "Resume auto-advance (A)": "Reprendre l’avance auto (A)",
   "Pause or resume auto-advance": "Mettre en pause ou reprendre l’avance automatique",
   "Auto-advance waits while the show’s window is covered or minimised.": "L’avance automatique attend tant que la fenêtre du diaporama est masquée ou réduite.",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "Cette image n’est pas dans cette copie. Elle apparaîtra quand une personne qui l’a ouvrira aussi le document.",
 }

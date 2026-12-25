@@ -73,6 +73,7 @@ function slidesHost(store: Store): SyncHost {
     presenceEvents: ['current', 'selection'],
     stateBeforeSharing: true,
 
+    namesPictures: true,
     carriesMedia,
   };
 }

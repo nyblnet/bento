@@ -1494,4 +1494,5 @@ export const ja: Catalog = {
   "Resume auto-advance (A)": "自動再生を再開 (A)",
   "Pause or resume auto-advance": "自動再生を一時停止または再開",
   "Auto-advance waits while the show’s window is covered or minimised.": "スライドショーのウィンドウが隠れているか最小化されている間、自動再生は待機します。",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "この画像はこのコピーに含まれていません。画像を持っている人が文書を開くと表示されます。",
 }

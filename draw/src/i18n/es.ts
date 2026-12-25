@@ -832,4 +832,5 @@ export const es: Catalog = {
   "End the dot vote": "Terminar la votación con puntos",
   "Connect from the selection": "Conectar desde la selección",
   "Hear the selection's connections": "Oír las conexiones de la selección",
+  "This picture is not in this copy. It appears when somebody who has it opens the document too.": "Esta imagen no está en esta copia. Aparecerá cuando alguien que la tenga abra también el documento.",
 }

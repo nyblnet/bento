@@ -605,6 +605,15 @@ runs:
       shell: bento-step {0}
       run: node --no-warnings scripts/test-offline-edits.ts --all
 
+    - name: A picture that is used again is there for everybody
+      # Files are saved without the pictures nothing uses; a mention alone does not bring one back.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-missing-pictures.ts
+
+    - name: A picture that is used again, asked for and within limits
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-missing-pictures.ts --all
+
     - name: Room snapshot carries no capability fields
       # Every snapshot path (relay upload, fork broadcast, re-snap, flush-time
       # fork snap) builds from one helper that strips the never-synced fields.

@@ -24587,7 +24587,7 @@ Guarded by `scripts/test-offline-edits.ts`. bento/dash has its own session and t
 
 ## 2026-12-25 — kernel: a document gets its keys when it is first shared
 
-Proposed; the owner's yes comes with the merge, as this changes the rule of 2026-12-24 that no key goes to another tab. A document got its room, read key and owner key at creation, and the first share only
+The owner's yes came with the merge (#1430), also to this change of the rule of 2026-12-24 that no key goes to another tab. A document got its room, read key and owner key at creation, and the first share only
 switched them on. Now the first share (`shared: false`) replaces them, so what is shared starts with the share.
 
 - **One place: `startSharing`,** which every share action of slides, spaces, type, draw and talk calls before it writes its copy
@@ -24626,6 +24626,31 @@ switched them on. Now the first share (`shared: false`) replaces them, so what i
   Then its `startSharing` can call the kernel's `nextKeys`, and its session needs the tab messages.
 
 Guarded by `scripts/test-first-share.ts`, and in the built apps by `scripts/test-sharing-tabs-browser.mjs`.
+
+## 2026-12-25 — kernel: a picture that is used again is there for everybody
+
+A file is saved without the pictures nothing uses (slides #447, draw). Whoever opens it knows of the picture, by its register in the
+sync state, and does not have it. When somebody whose copy still had it put it in again, or took the delete back, only the mention
+travelled: a broken picture for the first one, and for everybody who joined from that copy, for good.
+
+- **An edit that puts a picture into use again takes it along,** as an ordinary edit of `assets.<key>` (`resendAsset`). So the room keeps
+  it, and 1.3.2 takes it as well. A large one goes as the reference to its bytes, as always.
+- **A merge never takes away a picture that something here uses,** and takes one that is missing here from the other. "Newer there, and no
+  value" is a delete, or a file that was saved while nothing in it used the picture: the state does not say which. A deleted picture that
+  nothing uses is not brought back.
+- **What is still missing is asked for:** `need` with `pictures`, the keys, 20 at a time, each once, and again when somebody new comes or
+  the connection was away. Older versions take it for a plain `need`. A copy that has some and still uses them sends them one at a time,
+  in any order, and leaves out what somebody else sent meanwhile. The same one is sent again three times at most, counted over everybody,
+  and 8 million characters in all: a view-only copy may ask as well, and must not fill the room. It never answers.
+- **Of a reference and small bytes beside it, the bytes are sent if they have the size the reference names,** as what it points to may be
+  gone from the relay. Another size: they are from before it (a compression that was taken back), and the reference is sent.
+- **Nobody has it:** a sentence stands in its place on screen (slides' canvas, spaces' page; in draw a frame with a tooltip). A show, a
+  printout and the preview in the file leave the place empty.
+- **What names a picture is read from the text of the document** (kernel/src/sync/pictures.ts), without the version history and the sync
+  state. An app opts in with `namesPictures`. talk does not: it deletes a file for everybody together with its message.
+- **Not cured:** somebody who still has 1.3.2 does not ask, and gets it only from an edit or a file.
+
+Guarded by `scripts/test-missing-pictures.ts` and `scripts/test-missing-pictures-browser.mjs`.
 
 ## 2026-12-24 — dash: hidden rows, frozen panes, and Excel's kept values
 
