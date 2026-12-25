@@ -692,6 +692,20 @@ export function preparePathMorph(a: PathMorphInput, b: PathMorphInput): PathMorp
   const pairs: Array<{ a: CubicSeg[]; b: CubicSeg[]; closed: boolean }> = []
   let totalSegs = 0
 
+  // One turn for the whole outline, taken from its largest contour: a hole is
+  // a hole only while it winds against the contour around it (fill-rule
+  // nonzero), so turning one contour alone fills it in from the first frame.
+  const flat = EPS * bBox[2] * bBox[3]
+  let turn = false
+  let largest = 0
+  for (let i = 0; i < Math.min(mappedA.length, parsedB.length); i++) {
+    if (!mappedA[i].closed || !parsedB[i].closed) continue
+    const areaA = signedArea(mappedA[i].segs), areaB = signedArea(parsedB[i].segs)
+    if (Math.abs(areaA) <= flat || Math.abs(areaB) <= flat || Math.abs(areaA) <= largest) continue
+    largest = Math.abs(areaA)
+    turn = areaA * areaB < 0
+  }
+
   for (let i = 0; i < pairCount; i++) {
     let subA = mappedA[i]
     let subB = parsedB[i]
@@ -709,19 +723,17 @@ export function preparePathMorph(a: PathMorphInput, b: PathMorphInput): PathMorp
     if (totalSegs > MAX_MORPH_SEGMENTS) return null
 
     let aSegs = subdivideToCount(subA.segs, segCount)
+    if (turn && subA.closed) aSegs = reverseSegs(aSegs)
     const bSegs = subdivideToCount(subB.segs, segCount)
 
     const bothClosed = subA.closed && subB.closed
     if (bothClosed && !degenerate && segCount > 1) {
       const areaA = signedArea(aSegs)
-      const areaB = signedArea(bSegs)
-      const flat = EPS * bBox[2] * bBox[3]
-      if (Math.abs(areaA) > flat && Math.abs(areaB) > flat) {
-        if (areaA * areaB < 0) aSegs = reverseSegs(aSegs)
+      if (Math.abs(areaA) > flat) {
         const { shift } = bestCyclicShift(aSegs, bSegs)
         aSegs = rotateSegs(aSegs, shift)
       } else {
-        // One contour has zero area (e.g. collapsed line): pick orientation + shift with least travel.
+        // Zero area (e.g. a collapsed line) paints the same either way: pick orientation + shift with least travel.
         const fwd = bestCyclicShift(aSegs, bSegs)
         const revSegs = reverseSegs(aSegs)
         const rev = bestCyclicShift(revSegs, bSegs)

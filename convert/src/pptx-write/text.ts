@@ -486,15 +486,18 @@ function boxOf(el: TextElIn, report?: Report, where = ''): { geom: XNode; paint:
   const stroke = px(el.boxStrokeWidth) ? colour(el.boxStroke) : undefined
   const bw = (parseColor(stroke)?.alpha ?? 0) > 0 ? px(el.boxStrokeWidth) : 0
   const short = Math.max(Math.min(el.w, el.h), 1)
-  const radius = Math.min(px(el.boxRadius), short / 2)
+  const opacity = clamp(el.opacity ?? 1, 0, 1) // a hand-written deck may leave it out
+  // corners of nothing painted would only move the words
+  const painted = bw > 0 || (parseColor(fill)?.alpha ?? 0) > 0
+  const radius = painted ? Math.min(px(el.boxRadius), short / 2) : 0
   const geom = radius
     ? x('a:prstGeom', { prst: 'roundRect' }, [
         x('a:avLst', undefined, [x('a:gd', { name: 'adj', fmla: `val ${Math.round((radius / short) * 100000)}` })]),
       ])
     : x('a:prstGeom', { prst: 'rect' }, [x('a:avLst')])
-  const paint = [paintFill(fill, clamp(el.opacity, 0, 1))]
+  const paint = [paintFill(fill, opacity)]
   // CSS draws the border inside the box: algn="in"
-  if (bw) paint.push(x('a:ln', { w: pxEmu(bw), algn: 'in' }, [paintFill(stroke, clamp(el.opacity, 0, 1))]))
+  if (bw) paint.push(x('a:ln', { w: pxEmu(bw), algn: 'in' }, [paintFill(stroke, opacity)]))
   return { geom, paint, inset: Math.max(0, pxEmu(px(el.boxPadding) + bw - radius * ROUND_INSET)) }
 }
 

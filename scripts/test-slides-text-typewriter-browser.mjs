@@ -420,6 +420,31 @@ try {
   const gaps = []
   for (let i = 0; i < 5; i++) { gaps.push(await gap()); await q.evaluate(() => window.bento.anim.tick(0.15)) }
   ok(gaps.every((g) => g !== null && g < 4), `the waiting cursor stays in its line while the padding morphs (${gaps.map((g) => g?.toFixed(1)).join(', ')})`)
+  // a looping morph types the whole text before it starts again
+  await q.evaluate(() => window.bento.anim.setManual(false))
+  await q.keyboard.press('Escape'); await q.waitForSelector('.bento-present-overlay', { state: 'detached' })
+  const long = 'Tea, then a walk to the lake $x^2$ and back'
+  await q.evaluate((slides) => { window.bento.loadDoc(JSON.stringify({ ...JSON.parse(JSON.stringify(window.bento.doc)), present: { typeWriterSeconds: 0.08 }, slides })) }, [
+    slide('l1', [textEl('n', 'Tea $x$')]),
+    slide('l2', [textEl('n', long, { morph: { infinite: true, duration: 0.6 }, fx: { typeWriter: true } })], { transition: 'morph' }),
+  ])
+  await q.waitForTimeout(300)
+  await q.evaluate(() => document.querySelectorAll('.ed-sidebar .ed-thumb')[0].click())
+  await q.keyboard.press('F5'); await q.waitForSelector('.bento-present-overlay section.present'); await q.waitForTimeout(800)
+  await q.evaluate(() => window.bento.anim.setManual(true))
+  await q.keyboard.press('ArrowRight'); await q.waitForTimeout(400)
+  let most = 0, restarted = false, total = 0
+  for (let i = 0; i < 60 && !restarted; i++) {
+    await q.evaluate(() => window.bento.anim.tick(0.1))
+    const [on, all] = await q.evaluate(() => {
+      const c = [...document.querySelectorAll('.bento-present-overlay section.present [data-el-id="n"] .bento-tw-ch')]
+      return [c.filter((x) => getComputedStyle(x).visibility !== 'hidden').length, c.length]
+    })
+    total = Math.max(total, all)
+    if (all && on < most) restarted = true
+    most = Math.max(most, on)
+  }
+  ok(restarted && total > 20 && most === total, `a looping morph types all of it, then starts again (${most} of ${total}, again ${restarted})`)
   await bx.close()
 } finally {
   await browser.close()

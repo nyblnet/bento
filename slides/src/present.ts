@@ -2243,14 +2243,14 @@ function runTextTypeWriter(
   delay = 0,
   fromNode?: HTMLElement,
   fallbackColor?: string,
-) {
+): number {
   settleTypeWriter(node)
   const inner = node.querySelector<HTMLElement>('.bento-text-inner')
-  if (!inner) return
+  if (!inner) return 0
   const fromInner = fromNode?.querySelector<HTMLElement>('.bento-text-inner') ?? undefined
   const fromItems = fromInner ? collectTextUnits(fromInner) : []
   const toItems = collectTextUnits(inner)
-  if (!toItems.length) return
+  if (!toItems.length) return 0
 
   const plan = planUnitTypeWriter(
     toItems.map((u) => u.key),
@@ -2261,7 +2261,7 @@ function runTextTypeWriter(
       isStructural: (k) => k === '\n',
     },
   )
-  if (!plan.typedUnitCount) return
+  if (!plan.typedUnitCount) return 0
 
   // Ancestors inside `inner` that already hold kept prefix content stay visible
   // from frame 0; containers with only suffix content hide until their first unit.
@@ -2333,7 +2333,7 @@ function runTextTypeWriter(
     const prevVis = (el as HTMLElement | MathMLElement).style?.visibility ?? ''
     revealUnits.push({ el, prevVis, shown: true })
   }
-  if (!revealUnits.length) { restoreDom(); return }
+  if (!revealUnits.length) { restoreDom(); return 0 }
 
   const containerFirst = new Map<HTMLElement, number>()
   revealUnits.forEach((u, idx) => {
@@ -2450,6 +2450,7 @@ function runTextTypeWriter(
       anim.to(cursor, { opacity: 0, duration: 0.3, delay: 0.6, ease: 'power2.out', onComplete: finish })
     },
   })
+  return delay + plan.totalDuration
 }
 
 /** Finish the typewriter runs inside `scope` at once: all text shown, no cursor. */
@@ -3043,8 +3044,9 @@ function runMorph(
     cfg: Morph | undefined,
     isLoop: boolean,
     passScope: DisposableScope,
-  ) => {
+  ): number => {
     const duration = resolveMorphDuration(doc, cfg)
+    let needs = duration // seconds until this pass has shown everything
 
     // Geometry straight from the model — no DOM measuring needed (both sides'
     // frames are in the doc), so the outgoing section's Reveal styling is
@@ -3150,7 +3152,7 @@ function runMorph(
     if (b.type === 'text' && b.fx?.typeWriter) {
       const fromNode = a.type === 'text' ? fromEls.get(id) : undefined
       if (a.type !== 'text' || a.html !== b.html || b.html.includes('{{')) {
-        runTextTypeWriter(node, duration * 0.4, fromNode, textCursorFallback(b))
+        needs = Math.max(needs, runTextTypeWriter(node, duration * 0.4, fromNode, textCursorFallback(b)))
         passScope.add(() => settleTypeWriter(node))
       }
     }
@@ -3199,6 +3201,7 @@ function runMorph(
         })
       }
     }
+    return needs
   }
 
   for (const node of matchedTo) {

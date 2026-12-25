@@ -392,6 +392,21 @@ console.log('\nsmall viewBoxes: a step of rounding is never visible\n')
   ok(!/e/i.test(tiny), 'a very small coordinate is never written with an exponent')
 }
 
+console.log('\nholes stay holes\n')
+{
+  const sq = (x: number, y: number, s: number, back = false) => back
+    ? `M ${x} ${y} L ${x} ${y + s} L ${x + s} ${y + s} L ${x + s} ${y} Z` : `M ${x} ${y} L ${x + s} ${y} L ${x + s} ${y + s} L ${x} ${y + s} Z`
+  const box: [number, number, number, number] = [0, 0, 100, 100]
+  const signs = (d: string) => parsePathToCubics(d)!.map((x) => Math.sign(Math.round(subpathArea(x))))
+  const ring = `${sq(10, 10, 80)} ${sq(30, 30, 40, true)}`
+  for (const [name, to] of [['two bars', `${sq(0, 0, 40)} ${sq(60, 0, 40)}`], ['a ring wound the other way', `${sq(10, 10, 80, true)} ${sq(30, 30, 40)}`]]) {
+    const plan = preparePathMorph({ d: ring, pathBox: box, w: 100, h: 100 }, { d: to, pathBox: box, w: 100, h: 100 })!
+    const s0 = signs(plan.eval(0)), s1 = signs(plan.eval(1))
+    ok(s0[0] === -s0[1], `a ring to ${name}: the hole is open in the first frame (${s0})`)
+    ok(s1.join() === signs(to).join(), `and it ends as ${name} is drawn (${s1})`)
+  }
+}
+
 console.log('\nlong paths: the start point is still found, without comparing everything\n')
 {
   // an off-centre wobble, so exactly one start is right
