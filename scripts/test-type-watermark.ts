@@ -65,6 +65,7 @@ H('a document without a watermark prints exactly as before the field existed');
   const { doc, metrics } = fixture();
   const plain = buildPrintDocument(doc, metrics);
   const options = buildPrintDocument(doc, metrics, { pageNumbers: true, bareFirstPage: true });
+  ok(plain.split(SPACES).length === 2 && options.split(SPACES).length === 2, 'print keeps spaces, said once');
   ok(sha(plain) === GOLDEN.plain, `default print output is byte-identical to the base commit's (${sha(plain).slice(0, 12)})`);
   ok(sha(options) === GOLDEN.options, `with print options too (${sha(options).slice(0, 12)})`);
   ok(!plain.includes('t-wm'), 'no watermark markup or rule at all');

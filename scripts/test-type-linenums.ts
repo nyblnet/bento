@@ -71,6 +71,7 @@ H('a document without `lineNumbers` prints exactly as before the field existed')
   setPassLines(metrics, [{ page: 0, top: 0, height: 20, n: 1 }]);
   const plain = buildPrintDocument(doc, metrics);
   const options = buildPrintDocument(doc, metrics, { pageNumbers: true, bareFirstPage: true });
+  ok(plain.split(SPACES).length === 2 && options.split(SPACES).length === 2, 'print keeps spaces, said once');
   ok(sha(plain) === GOLDEN.plain, `default print output is byte-identical to the base commit's (${sha(plain).slice(0, 12)})`);
   ok(sha(options) === GOLDEN.options, `with print options too (${sha(options).slice(0, 12)})`);
   ok(!plain.includes('t-ln'), 'no line-number markup or stylesheet in an old file');

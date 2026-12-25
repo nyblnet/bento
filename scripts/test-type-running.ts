@@ -69,6 +69,7 @@ H('a document without `running` prints exactly as before the field existed');
   const plain = buildPrintDocument(doc, metrics);
   const options = buildPrintDocument(doc, metrics, { pageNumbers: true, bareFirstPage: true });
   if (process.env.PRINT_GOLDEN) console.log(JSON.stringify({ plain: sha(plain), options: sha(options) }));
+  ok(plain.split(SPACES).length === 2 && options.split(SPACES).length === 2, 'print keeps spaces, said once');
   ok(sha(plain) === GOLDEN.plain, `default print output is byte-identical to the base commit's (${sha(plain).slice(0, 12)})`);
   ok(sha(options) === GOLDEN.options, `with print options too (${sha(options).slice(0, 12)})`);
   ok(!plain.includes('t-run3'), 'no running-head stylesheet is added to an old file');
