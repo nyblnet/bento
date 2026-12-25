@@ -308,6 +308,8 @@ export class AtMentions {
   private day = ''
   /** a picker is open: the line's blur must not redraw chips under its @ */
   private picking = false
+  /** the @ menu is open over a line */
+  get isPicking(): boolean { return this.picking }
 
   constructor(host: AtHost) {
     this.host = host

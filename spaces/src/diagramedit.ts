@@ -9,7 +9,7 @@
 // editor.ts is the file every parallel change collides in.
 //
 // THE MODEL, AND WHY IT SURVIVES A REPAINT. The editor repaints the whole page
-// on undo, on a structural change and on every remote edit, and a repaint
+// on undo and on a structural change, and a repaint
 // throws away every node — this textarea included. So the open diagram, the
 // caret and "was it focused" live HERE, not in the DOM, and wire() puts the
 // editor back exactly where it was. The text always comes from the block: an
@@ -28,6 +28,7 @@
 import type { Store } from './store'
 import { t } from './i18n.ts'
 import { diagramHtml, diagramSource } from './diagram/source.ts'
+import { moveUnit } from './remotetext.ts'
 import { diagramBody, issueLine, modelOf } from './diagram/block.ts'
 
 export interface DiagramEditHost {
@@ -87,6 +88,7 @@ export class DiagramEditor {
     if (!el || !this.host.editable()) return false
     if (this.openId && this.openId !== id) this.close(false)
     this.openId = id
+    this.was = this.host.store().block(id)?.html
     const src = diagramSource(this.host.store().block(id)?.html)
     this.sel = [src.length, src.length]
     this.mount(el, id, true)
@@ -107,6 +109,30 @@ export class DiagramEditor {
     el.querySelector('.sp-dg-edit')?.remove()
     this.redraw(el, id, false)
     if (focusBlock) el.querySelector<HTMLElement>('.sp-dg-body')?.focus()
+  }
+
+  /** has the open source been changed since it was opened? */
+  get changed(): boolean { return !!this.openId && this.host.store().block(this.openId)?.html !== this.was }
+  private was: string | undefined
+
+  /** Is the diagram whose source is open somewhere under `root`? */
+  openIn(root: ParentNode): boolean {
+    return !!this.openId && !!root.querySelector(`.sp-b-diagram[data-block-id="${CSS.escape(this.openId)}"]`)
+  }
+
+  /** Somebody else changed the source that is open here: the new text goes into
+   *  the field, and the caret stays beside the letter it was beside. */
+  arrive(id: string, before: string, after: string): boolean {
+    const el = this.openId === id ? this.host.main().querySelector<HTMLElement>(`.sp-b-diagram[data-block-id="${CSS.escape(id)}"]`) : null
+    const ta = el && this.textarea(el)
+    if (!el || !ta) return false
+    this.sel = [moveUnit(before, after, ta.selectionStart), moveUnit(before, after, ta.selectionEnd)]
+    ta.value = diagramSource(after)
+    ta.setSelectionRange(this.sel[0], this.sel[1])
+    ta.style.height = 'auto'
+    ta.style.height = `${ta.scrollHeight + 2}px`
+    this.redraw(el, id, true)
+    return true
   }
 
   private textarea(el: HTMLElement): HTMLTextAreaElement | null {

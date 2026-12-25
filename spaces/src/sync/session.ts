@@ -17,11 +17,13 @@ export * from '../../../kernel/src/sync/session.ts'
 
 import { SyncSession as KernelSession, type SyncHost } from '../../../kernel/src/sync/session.ts'
 import type { Op } from '../../../kernel/src/sync/crdt.ts'
-import { SyncState } from './crdt.ts'
+import { elKey, SyncState } from './crdt.ts'
+import type { Letter } from '../remotetext.ts'
 import { homePage, type Block, type Page } from '../model.ts'
 import type { Store } from '../store.ts'
 import { keepFields } from '../fields.ts'
 import { presentingSel } from '../presentmark.ts'
+import { capture, compare, type Capture } from '../arrival.ts'
 
 /** Where this tab was looking, recorded BEFORE a remote change lands. */
 interface ViewSnapshot {
@@ -33,6 +35,8 @@ interface ViewSnapshot {
   sel: string[]
   /** the property schema as it was — see schemaChanged */
   fields: unknown
+  /** what the edit may touch, to say afterwards what it did (arrival.ts) */
+  cap: Capture | null
 }
 
 /**
@@ -62,6 +66,15 @@ function healId(store: Store): string {
   return `heal-${collab?.room || store.doc.docId || 'space'}`
 }
 
+/** A document nobody can compare is redrawn whole; it must not stop the sync,
+ *  and the kernel calls this where a throw would. */
+function captured(store: Store, pages: Set<string> | null): Capture | null {
+  try { return capture(store.doc, pages && new Set([...pages, store.pageId])) } catch (err) { console.error('[bento-sync] capturing failed', err); return null }
+}
+
+/** The edit being applied: the pages it names (null: any), and who sent it. */
+interface Touches { pages: Set<string> | null; by: string }
+
 /** The ancestor chain of a page, nearest first, cycle-safe. */
 function ancestorsOf(store: Store, id: string): string[] {
   const out: string[] = []
@@ -76,7 +89,7 @@ function ancestorsOf(store: Store, id: string): string[] {
 }
 
 /** What a space knows about itself that the session cannot work out. */
-function spacesHost(store: Store, schemaChanged: (before: unknown) => void): SyncHost {
+function spacesHost(store: Store, schemaChanged: (before: unknown) => void, touches: Touches): SyncHost {
   return {
     store,
     engine: SyncState,
@@ -102,7 +115,9 @@ function spacesHost(store: Store, schemaChanged: (before: unknown) => void): Syn
         ancestors: ancestorsOf(store, store.pageId),
         sel: store.selection.slice(),
         fields: (store.doc as { fields?: unknown }).fields,
+        cap: captured(store, touches.pages),
       }
+      store.emit('incoming')
       return snap
     },
 
@@ -117,6 +132,7 @@ function spacesHost(store: Store, schemaChanged: (before: unknown) => void): Syn
       store.reindex()
 
       const snap = view as ViewSnapshot | undefined
+      if (snap?.cap) try { store.noteArrival({ ...compare(snap.cap, store.doc), by: touches.by }, snap.cap) } catch (err) { console.error('[bento-sync] comparing failed', err) }
       // a remote change always REPLACES the schema value, never edits it in
       // place, so identity is the whole test
       if (snap?.fields !== undefined && snap.fields !== (store.doc as { fields?: unknown }).fields) schemaChanged(snap.fields)
@@ -173,16 +189,34 @@ function spacesHost(store: Store, schemaChanged: (before: unknown) => void): Syn
     // page-level structure (a new page, a delete) was repainting, because those
     // are the changes that happen to be flagged structural.
     //
-    // 'page' is the repaint: editor.ts binds it to paintPage + paintTree, and
-    // it carries no status text. 'tree' on top of it is what a structural
-    // change needs when the current page is not the one that moved.
-    changeEvents: ['page'],
+    // 'remote' is that repaint. It was 'page', which rebuilds the whole page —
+    // and with it the element holding the caret of whoever is reading this: the
+    // next forty letters they typed went nowhere. editor.ts binds 'remote' to
+    // remotepaint.ts, which redraws only what `store.arrival` says changed, and
+    // passes it on as 'page' to the panels. 'tree' on top of it is what a
+    // structural change needs when the current page is not the one that moved.
+    changeEvents: ['remote'],
     structureEvents: ['tree'],
     presenceEvents: ['page', 'selection'],
     stateBeforeSharing: true,
 
     carriesMedia,
   }
+}
+
+/** What joins a page id and a block id in an op's address. */
+const SEP = elKey('', '')
+
+/** The pages a batch of ops names. (One op may wait in the engine for another
+ *  and land with a later batch: the page in view is always captured, so the
+ *  screen is right either way.) */
+function pagesOf(ops: Op[]): Set<string> {
+  const out = new Set<string>()
+  for (const o of ops) {
+    const x = o as { sl?: unknown; el?: unknown; id?: unknown }
+    for (const v of [x.sl, x.el, x.id]) if (typeof v === 'string') out.add(v.split(SEP)[0])
+  }
+  return out
 }
 
 /**
@@ -222,10 +256,85 @@ function carriesMedia(ops: Op[]): boolean {
  */
 export class SyncSession extends KernelSession {
   constructor(store: Store) {
-    super(spacesHost(store, (before) => queueMicrotask(() => this.repairSchema(before))))
+    const touches: Touches = { pages: null, by: '' }
+    super(spacesHost(store, (before) => queueMicrotask(() => this.repairSchema(before)), touches))
     this.space = store
+    this.touches = touches
   }
   private readonly space: Store
+  private readonly touches: Touches
+
+  // ---- edits that arrive at a bad moment -------------------------------------
+  //
+  // An input method composing a word owns the text node it composes in, a drag
+  // owns the element under the pointer, and a menu opened from the caret counts
+  // letters from it. For as long as one of those lasts, what arrives waits here
+  // and is applied in the order it came. Nothing is lost by waiting: the version
+  // vector has not moved, so a peer asked in between sends it again. But a
+  // snapshot of this copy claims everything the relay has delivered, and a saved
+  // file is this copy as it is, so both take in what waits first.
+  private readonly waiting: Array<() => void> = []
+  private waitTimer: ReturnType<typeof setTimeout> | null = null
+  private waitedSince = 0
+  /** The editor's answer to "may the page change now?" */
+  mayApply: () => boolean = () => true
+
+  private whenFree(apply: () => void): void {
+    if (!this.waiting.length && this.mayApply()) { apply(); return }
+    if (!this.waiting.length) this.waitedSince = Date.now()
+    this.waiting.push(apply)
+    this.waitTimer ??= setTimeout(() => this.retry(), 60)
+  }
+  private retry(): void {
+    this.waitTimer = null
+    // a menu left open over lunch must not keep the page out of date for ever
+    if (this.mayApply() || Date.now() - this.waitedSince > 30_000) this.takeIn()
+    else if (this.waiting.length) this.waitTimer = setTimeout(() => this.retry(), 60)
+  }
+  /** Apply whatever is waiting, now. */
+  takeIn(): void {
+    // (a file that was shared says hello, with a snapshot, from the kernel's
+    // constructor: before this class has its own fields)
+    while (this.waiting?.length) {
+      try { this.waiting.shift()!() } catch (err) { console.error('[bento-sync] a waiting edit failed', err) }
+    }
+  }
+
+  override applyRemote(ops: Op[]): void {
+    this.whenFree(() => {
+      this.touches.pages = pagesOf(ops)
+      this.touches.by = ops.find((o) => typeof o?.a === 'string')?.a ?? ''
+      try { super.applyRemote(ops) } finally { this.touches.pages = null; this.space.arrival = null }
+    })
+  }
+  override applySnapshot(...a: Parameters<KernelSession['applySnapshot']>): void {
+    this.whenFree(() => { try { super.applySnapshot(...a) } finally { this.space.arrival = null } })
+  }
+  override snapshot(): ReturnType<KernelSession['snapshot']> { this.takeIn(); return super.snapshot() }
+  override stampInto(doc: Parameters<KernelSession['stampInto']>[0]): void { this.takeIn(); super.stampInto(doc) }
+
+  /** The letters of a block as the engine keeps them, for a caret that has to
+   *  stay beside one of them (remotetext.ts). */
+  letters(pageId: string, blockId: string): readonly Letter[] | null {
+    return this.state.txt[elKey(pageId, blockId)]?.toks ?? null
+  }
+
+  /** The engine's clock now: a letter written later has a later one. */
+  clock(): number { return this.state.lamport }
+  /** Did this copy make this block, after the clock said `since`? */
+  madeHere(pageId: string, blockId: string, since: number): boolean {
+    const born = this.state.births[elKey(pageId, blockId)]
+    return !!born && born[1] === this.actor && born[0] > since
+  }
+
+  /** Mint a change of this copy's own that is nobody's edit: no undo step, no "Edited". */
+  repair(mutate: () => void): void {
+    if (this.space.readOnly) return
+    this.flush()
+    mutate()
+    this.flush()
+    this.space.reindex()
+  }
 
   /**
    * Put back the properties a collaborator's schema dropped (fields.ts
@@ -244,10 +353,7 @@ export class SyncSession extends KernelSession {
     if (s.readOnly) return
     const fields = keepFields(before, s.doc)
     if (!fields) return
-    this.flush()
-    s.doc.fields = fields
-    this.flush()
-    s.reindex()
-    s.emit('page')
+    this.repair(() => { s.doc.fields = fields })
+    s.emit('remote')
   }
 }
