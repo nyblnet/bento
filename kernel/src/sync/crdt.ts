@@ -1671,6 +1671,19 @@ export class SyncEngine {
       P(this.S, doc).push(sl)
       this.replayStash(sl as unknown as Record<string, unknown>, id, stamp)
     }
+    this.showText(doc, id)
+  }
+
+  /** A text generation that is there before its node, or survived the node's death, is what
+   *  the node says, whatever the node came with. Left as it came, the next edit here would
+   *  find that the two differ, and replace the text for everybody. */
+  private showText(doc: BentoDoc, id: string): boolean {
+    const gen = this.txt[id], node = gen && this.findNode(doc, id) as Record<string, unknown> | undefined
+    if (!node) return false
+    const text = materialize(gen)
+    if (node[this.S.text] === text) return false
+    node[this.S.text] = text
+    return true
   }
 
   private insertElement(doc: BentoDoc, id: string, parent: string, ord: string, node: SlideElement, stamp: Reg, res: ApplyResult) {
@@ -2241,6 +2254,10 @@ export class SyncEngine {
       if (node) (node as unknown as Record<string, string>)[this.S.text] = materialize(this.txt[el]) // key or not, as in applyTxt
       res.changed = true
     }
+    // text that reached this copy before its node did, and that the other has not seen
+    for (const el of Object.keys(this.txt)) if (!rstate.txt?.[el] && !this.dead(el) && this.showText(doc, el)) res.changed = true
+    // edits that were waiting for something this brought: nobody sends them again, as they count as seen
+    for (const id of Object.keys(this.pending)) if (!this.dead(id) && this.findNode(doc, id)) { this.drainPending(doc, id); res.changed = true }
     if (res.structure) this.rematerialize(doc)
     return res
   }

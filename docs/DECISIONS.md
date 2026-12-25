@@ -23613,3 +23613,14 @@ typing run is sent when it pauses, and that undo refuses a whole step over one v
   a mix. Footnotes are taken note by note, so a reference that comes back has its note.
 
 Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-edit-browser.mjs`.
+
+## 2026-12-25 — kernel: what arrives before its place is not lost
+
+An edit can reach a copy before the box or paragraph it belongs to, when a snapshot brings that later. `mergeSnapshot` left both as they were.
+
+- **Text that is there before its node is what the node says** (`showText`), as it was already for an element that an edit brings; now
+  also for a paragraph of type and for what a snapshot brings. The document and the engine said different things, and the next letter
+  typed there replaced the whole text, for everybody: 10 of 40,000 random lives, now none.
+- **A snapshot picks up the edits that were waiting for something it brought.** They count as seen, so nobody sends them again.
+
+Guarded by `scripts/test-early-edits.ts`.
