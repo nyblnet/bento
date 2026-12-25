@@ -93,6 +93,7 @@ export const ENTRIES = [
   { rig: 'test-spaces-commands.ts', tier: 'fast', why: 'the command registry in plain node, no browser (0.3 s): completeness, every label in every catalogue, ranking and off-rules' },
   { rig: 'test-spaces-palette-browser.mjs', tier: 'fast', why: 'the command palette driven by trusted keys on the built spaces shell (3.3 s here, one browser boot): what a change to the palette, the registry or the editor keymap must not break' },
   { rig: 'test-dash-gate-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for dash: boots behind its gate (2 s)' },
+  { rig: 'test-dash-goalseek-browser.mjs', tier: 'full', why: 'a browser rig beyond dash\'s one headless load: Goal Seek driven through the Data menu and dialog, about 5 s here; the solver and workbook rows are in test-dash-goalseek.ts (fast)' },
   { rig: 'test-type-boot-browser.mjs', tier: 'fast', why: 'the quick check\'s headless load for type (3 s)' },
   { rig: 'test-type-remote-edit-browser.mjs', tier: 'fast', why: 'about 8 s: two people writing in one document. When it broke, what they typed was mixed letter by letter at the top of it' },
   { rig: 'test-type-remote-edit-more-browser.mjs', tier: 'full', why: 'about 110 s here: twenty things an edit from elsewhere must not interrupt, and a 110-page document typed into by turns to compare what a letter costs' },

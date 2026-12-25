@@ -12,6 +12,24 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **Goal Seek: Data ▸ Goal Seek…** on a spreadsheet, as in Excel's What-If
+  Analysis. Set cell (the selected cell is offered), To value, By changing
+  cell; it finds the number that makes the formula reach the target, starting
+  from what the cell holds (x² = 49 from 1 is 7, from -1 is -7), with Excel's
+  defaults of 100 iterations and 0.001. The status card says "Goal Seeking
+  with Cell B1 found a solution" (or "may not have found a solution") with the
+  target and current value; OK keeps the answer as one edit that one Undo
+  takes back, Cancel writes nothing. It refuses as Excel does — "Cell must
+  contain a formula.", "Cell must contain a value." — and nothing is written,
+  or sent to a collaborator, while it searches.
+  To value is read the way a typed cell is, in your own decimal separator
+  (`0,5` is a half in German; `50%` is 0.5). Each try recomputes only the
+  formulas the Set cell actually reads, so a large workbook stays responsive:
+  a sheet with 20,000 unrelated formulas used to lock the page for over a
+  minute on a search with no answer, and now takes under two seconds.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.
