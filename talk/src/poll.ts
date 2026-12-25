@@ -126,7 +126,8 @@ export function labelPollButtons(root: HTMLElement): void {
 /** Ask for a poll: a question, one option a line, and whether several may be
  *  chosen. `run` gets a cleaned poll; the dialog stays open, saying why, while
  *  what was typed is not one. */
-export function askPoll(run: (poll: Poll) => void): void {
+/** `refuse`: why it cannot be posted now, if it cannot; the dialog then stays. */
+export function askPoll(run: (poll: Poll) => void, refuse: () => string = () => ''): void {
   const body = el('div', 'tk-form')
   const qLab = el('label', '', t('Question'))
   const q = el('input')
@@ -161,6 +162,8 @@ export function askPoll(run: (poll: Poll) => void): void {
       why.textContent = t('A poll has at most {n} options of {max} characters each.', { n: MAX_POLL_OPTIONS, max: MAX_POLL_OPTION })
       return
     }
+    why.textContent = refuse()
+    if (why.textContent) return
     d.close()
     run(poll)
   }

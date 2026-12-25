@@ -454,7 +454,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       : !sharingOn(store) ? 'stopped' : offlineEnabled() ? 'offline' : 'shared',
     peers,
     typing: (channelId) => session?.setEditing(channelId),
-    nameChanged: () => store.emit('view'), // a presence event: peers see the new name
+    nameChanged: () => store.emit('name'), // a presence event: peers see the new name
     copyJson: () => {
       sweep()
       const json = JSON.stringify(forClipboard(store.doc), null, 2)
@@ -469,6 +469,8 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
       // The file name follows the talk's (neutral while a password is set, so
       // a channel's name is not added to it then).
       const ch = scope === 'channel' ? channelOf(store.doc, store.channelId) : undefined
+      // the open channel can be one that was deleted (view.ts, "gone"): never the whole talk instead
+      if (scope === 'channel' && !ch) { view.status(t('This channel was deleted.')); return }
       const part = ch && !isBodySealed() ? ch.name.replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, '') : ''
       const base = suggestedFileName(store.doc).replace(/\.bento\.html$/i, '')
       downloadFile(toMarkdown(store.doc, ch ? { channelId: ch.id } : {}), `${base}${part ? `-${part}` : ''}.md`)
@@ -526,7 +528,7 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
 
   // A private talk is ANOTHER talk, made and written from here; this one is
   // not touched (privateui.ts).
-  wirePrivate(document.getElementById('app')!, { store, status: (s) => view.status(s), nameChanged: () => store.emit('view') })
+  wirePrivate(document.getElementById('app')!, { store, status: (s) => view.status(s), nameChanged: () => store.emit('name') })
 
   // ─────────────────────────────────────────────────────────── recovery
   //

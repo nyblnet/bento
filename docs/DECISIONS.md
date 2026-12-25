@@ -23502,6 +23502,26 @@ The saved state was held to the engine before it by random lives, some copies on
 Guarded by `scripts/test-deleted-content.ts`, `scripts/test-deleted-content-browser.mjs`, `scripts/test-share-opt-in.ts` and
 `scripts/test-sync-equiv.ts`.
 
+## 2026-12-24 — bento/talk: what somebody is writing in can go away, and the cursor never moves to another conversation
+
+Somebody deleting the open channel put the reader into another one with the cursor in its composer: the rest of the
+sentence, and Enter, were posted there. An edit box lost its cursor whenever a row above it was drawn again.
+
+- **A field being written in stays, the same DOM node,** when its channel is deleted or archived, its thread's first message
+  is deleted, or (its composer being taken) the message in it is. It says what happened (`role="alert"`), offers "Copy text",
+  and cannot be sent; Enter is a new line. So a composition goes on, and nothing typed lands anywhere else.
+- **The open channel can therefore be one that no longer exists**: `Store.hold` keeps `channelId` on it until the person chooses
+  to leave. Code that reads the open channel must take `channelOf()` returning undefined. If it comes back, writing goes on.
+- **Whoever is not writing is moved to a channel that is not archived, and told.** The focus goes to the message list, never to
+  a composer. The same when a thread closes because its first message was deleted.
+- **An edit of a deleted message moves to the composer of the same conversation** (a reply's, to its thread's) when that is empty,
+  after a word being composed is finished; else it stays in its box. It is decided once and never sent by itself.
+- **A reply begun in a thread belongs to that thread.** It used to stay in the field and show up in the next thread opened; it
+  is now kept per thread, in memory, until the tab closes.
+- **A list is repainted by taking out what goes before putting in what comes** (`place()`), so no row that stays is moved.
+
+Guarded by `scripts/test-talk-typing-browser.mjs` (its worst cases in the quick check, all of it with `--full`).
+
 ## 2026-12-24 — bento/spaces: a remote edit is drawn around the caret, and undo takes back only my own step
 
 A remote edit rebuilt the whole page (`changeEvents: ['page']`), which destroyed the element holding the caret: 40 of 40
