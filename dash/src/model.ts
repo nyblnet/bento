@@ -338,6 +338,10 @@ export interface CanvasCell {
   border?: string
   borderColor?: string
   borderStyle?: string
+  /** an in-cell CHECKBOX (Insert ▸ Checkbox): the value is the boolean, this
+   *  is only the face. Optional, absent = a plain cell; content, not
+   *  appearance — checkcell.ts says why. */
+  check?: boolean
   [extra: string]: unknown
 }
 

@@ -299,6 +299,9 @@ export const ENTRIES = [
   // check (hidden mount 0.8 to 1.2 s against 0.4 s), whether run last and alone, first and
   // alone, or after a Chrome warm-up. Cause not found. The splice gate (pinned) still checks
   // every built shell per change; this rig runs in the sweep a release requires.
+  // dash cell checkboxes and dropdown chips (2026-12-21)
+  { rig: 'test-dash-checkcell.ts', tier: 'fast', why: 'dash checkbox value semantics, the additive `check` field and its CRDT race, in node with the stub DOM (under 1 s)' },
+  { rig: 'test-dash-checkcell-browser.mjs', tier: 'full', why: 'drives a browser against the built dash shell (about 5 s with the boot): the click, Space and Alt+Down gestures; the rules themselves are fast rows in test-dash-checkcell.ts' },
   { rig: 'test-shell-loader.ts', tier: 'full', alone: true, why: 'its 50 ms hidden-tab splash timing fails inside the quick check on the runner (51 to 164 ms; 5 to 12 ms run alone); the release check runs it, alone' },
 ]
 

@@ -98,6 +98,12 @@ jobs:
         # dates, 3/4/2026 stays text, the formula bar shows 100% not 1, and
         # =A11+ is refused in the cell and the bar with the reason shown.
         run: node scripts/test-dash-entryparse-browser.mjs
+      - name: Checkboxes and dropdown chips in spreadsheet cells
+        # Insert ▸ Checkbox from the toolbar draws real boxes (measured); a
+        # mouse click and Space toggle them and =COUNTIF(…,TRUE) repaints; one
+        # Ctrl+Z undoes one toggle; a list cell paints a chip, Alt+↓ opens the
+        # searchable picker, typing filters, ↓ Enter picks, Escape cancels.
+        run: node scripts/test-dash-checkcell-browser.mjs
       - name: Dates and times in a spreadsheet cell are values
         # In New York time, with the real keyboard and a paste: 2026-03-04,
         # 2026-03-04 22:30, 9:05 and 2:30 PM store canonical values with their

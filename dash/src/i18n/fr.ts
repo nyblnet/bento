@@ -7,6 +7,12 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "Checkbox": "Case à cocher",
+  "Turn the selected cells into checkboxes, or back": "Transformer les cellules sélectionnées en cases à cocher, ou l’inverse",
+  "A dataset’s checkboxes are its Yes/No columns — set the column’s type to Yes/No.": "Les cases à cocher d’un jeu de données sont ses colonnes Oui/Non — définissez le type de la colonne sur Oui/Non.",
+  "Checkboxes go in a spreadsheet’s cells, and this sheet has none.": "Les cases à cocher vont dans les cellules d’un tableur, et cette feuille n’en a pas.",
+  "Search": "Rechercher",
+  "Search the list": "Rechercher dans la liste",
   "(Blanks)": "(Vides)",
   "(Select all)": "(Tout sélectionner)",
   "(blank)": "(vide)",
