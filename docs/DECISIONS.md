@@ -23642,17 +23642,23 @@ and taken for delivered. Two people could work on in different texts, without a 
   otherwise), and only up to the last number the relay gave. What a copy knows of the room is replaced by the highest one, never added to. Whoever stored last without something
   stores again when it learns of it; the others only after some seconds, if it is still missing. Saying so BEFORE the upload was tried
   first: when that person then closed the tab, everybody believed it for good.
-- **No snapshot while edits are missing in between, or wait for something that has not come** (`gapped`). It would claim a number it does
-  not hold, and the relay deletes the edits up to that. While somebody's offline edits are missing for good, a copy that has edits
-  beside them stores nothing, and keeps its own in its file.
+- **A state holds the edits that wait** (`wait`, in a file and in a snapshot), for a box, a text or an edit in between that has not come.
+  `vv` counts them as seen, and the relay deletes them once a snapshot covers them. Not storing at all while something waits was tried
+  first: one edit of somebody who never came back then kept everybody's from being stored, and the room was never tidied. The field is
+  there only when something waits. Older versions ignore it, and lose those edits as they always did. What waits for something deleted
+  is not kept.
+- **A room that was emptied** (idle for 30 days, or another relay) gives a lower number than before. All that is known of it is
+  forgotten, and it is read from the start.
 - **A copy's own word is the proof.** `hello` and `need` say what the sender has. If it lacks something the log cannot give it, it gets a
   snapshot: at most one in 10 s, for everybody who lacks something, and not if somebody else sent one first. A copy also says what it has
   once it has caught up, and after it took a snapshot. 1.3.2 says so in its greeting, and so gets what it lacks; what it lost itself as
   the sender, it still loses.
 - **Nothing is written into the file for this.** A file opened later compares again, so a tab that is closed too early costs nothing.
-- **An upload is confirmed by an answer to a ping sent behind it,** and that is taken back by a refusal, which names the frame now (one that
-  names none and fits no edit is the snapshot's). It is sent again after a minute, then at longer and longer intervals. One too large
-  is offered again when the document has become a tenth smaller.
+- **An upload is confirmed by the acknowledgement of an edit frame sent behind it,** an empty one if there is none. The relay deals with
+  frames in order, so a refusal has come by then, and where it drops frames without a word (more than 200 in 10 s) it drops that one,
+  too. The answer to a ping proves nothing: the platform gives it by itself. A refusal names the frame now (one that names none and fits
+  no edit is the snapshot's). It is sent again after a minute, then at longer and longer intervals. One too large is offered again when
+  the document has become a tenth smaller.
 - **Frames are taken in the order they came.** A big snapshot takes longer to decrypt than the edits behind it. Those were applied first,
   waited for their text, and nobody picked them up: with a deck of 1 MB the last words typed before everybody left were missing for the
   next one in, 12 times of 12.

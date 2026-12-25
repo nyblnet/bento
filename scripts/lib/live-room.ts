@@ -153,8 +153,8 @@ export class Client {
     const s = this.session, c = this.store.doc.collab
     const pub = c.owner ?? c.writerPub, priv = c.ownerPriv ?? c.writerPriv
     this.tr = s.addTransport((docId: string, onFrame: any) => new this.Transport(c.room, c.key, docId, onFrame, {
-      onSnap: (d: any, st: any, q: any) => s.applySnapshot(d, st, true, q), onSnapStored: (st: any, code: any, q: any) => s.roomStored?.(st, code, q), mayStore: () => !s.gapped, getSnapshot: () => s.snapshot(), onOpen: () => s.hello(),
-      onReady: (seen: any) => s.onRelayReady(seen), onRefused: (code: any, ops: any, o: any) => s.refused(code, ops, o),
+      onSnap: (d: any, st: any, q: any) => s.applySnapshot(d, st, true, q), onSnapStored: (st: any, code: any, q: any) => s.roomStored?.(st, code, q), getSnapshot: () => s.snapshot(), onOpen: () => s.hello(),
+      onReady: (seen: any, q: any) => s.onRelayReady(seen, q), onRefused: (code: any, ops: any, o: any) => s.refused(code, ops, o),
       onShowCount: (n: any) => s.showCount?.(n), onLost: (heard: any) => s.showLost?.(heard), onShowCheckpoint: () => s.showCheckpoint?.(),
     }, { kind: 'direct', pub, priv }))
     return this

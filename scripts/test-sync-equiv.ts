@@ -157,6 +157,17 @@ function engineOf(label: string, M: CrdtModule): Engine {
     return j
   }
 }
+// AND ONE ADDITION, 2026-12-25: a state also holds the edits that wait for something that has
+// not come (SyncStateJSON.wait). It is taken off here, after a look at it, so that
+// everything else must match as before; scripts/test-early-edits.ts is about the field itself.
+{
+  const proto = CANDIDATE_MODULE.SyncState.prototype as unknown as { toJSON(): StateJSON }, now = proto.toJSON
+  proto.toJSON = function (this: EngineState) {
+    const { wait, ...j } = now.call(this)
+    if (wait !== undefined && !(Array.isArray(wait) && wait.length && wait.every((o: Op) => typeof o.a === 'string' && Number.isSafeInteger(o.s)))) throw new Error('`wait` is there, and is not a list of edits')
+    return j
+  }
+}
 const BASELINE = engineOf('baseline', BASELINE_MODULE)
 const CANDIDATE = engineOf('candidate', CANDIDATE_MODULE)
 /**

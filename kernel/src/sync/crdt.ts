@@ -631,6 +631,13 @@ export interface SyncStateJSON {
   stash: Record<string, Record<string, { v?: unknown; r: Reg }>>
   /** live nodes whose winning parent is dead/absent (invisible but kept) */
   limbo: Record<string, SlideElement>
+  /**
+   * Edits this copy has and cannot place yet: they wait for a box, a text or an edit in
+   * between that has not come. `vv` counts most of them as seen, so nobody sends them again,
+   * and the relay deletes them once a snapshot covers them: the state has to hold them.
+   * Only there when there are any. Versions before 2026-12 ignore it, and lose them as ever.
+   */
+  wait?: Op[]
 }
 
 export interface ApplyResult {
@@ -754,9 +761,6 @@ export class SyncEngine {
   }
 
   /** what is missing, as text: it changes whenever a gap opens, grows, moves or closes */
-  /** Do edits wait here for something that has not come, and is not deleted? They count as
-   *  seen (`vv`), but no snapshot or file holds them. */
-  get waiting(): boolean { return Object.keys(this.pending).some((id) => !this.dead(id)) }
   get gapKey(): string { return this.gappedActors.map((a) => `${a} ${this.vv[a] ?? 0} ${this.gap[a].length}`).join() }
 
   /** dead iff the latest delete out-stamps the latest insert */
@@ -795,7 +799,7 @@ export class SyncEngine {
         'SyncStateJSON.txt note and docs/DECISIONS.md 2026-09-17. No shipping stamp path may use ' +
         'it; a rig that intends the lean shape passes { text: false, unsafeOmitTextHistory: true }.',
       )
-    const { txt, stash } = withoutDeleted(this)
+    const { txt, stash } = withoutDeleted(this), wait = this.waiting()
     return {
       v: SYNC_V,
       lamport: this.lamport,
@@ -809,6 +813,26 @@ export class SyncEngine {
       ...(opts.text === false ? {} : { txt }),
       stash,
       limbo: this.limbo,
+      ...(wait.length ? { wait } : {}),
+    }
+  }
+
+  /** The edits that wait here; not for something deleted: that is not kept (withoutDeleted). */
+  private waiting(): Op[] {
+    const out = new Map<string, Op>()
+    for (const [id, ops] of Object.entries(this.pending)) if (!this.dead(id)) for (const o of ops) out.set(`${o.a} ${o.s}`, o)
+    for (const ops of Object.values(this.gap)) for (const o of ops) out.set(`${o.a} ${o.s}`, o)
+    return [...out.values()].sort((x, y) => (x.a < y.a ? -1 : x.a > y.a ? 1 : x.s - y.s))
+  }
+
+  /** Take over another state's waiting edits. Each has its effect at most once: what is
+   *  here already, or was beaten, changes nothing. */
+  private takeWaiting(doc: BentoDoc, ops: unknown, res: ApplyResult) {
+    if (!Array.isArray(ops)) return
+    for (const op of ops as Op[]) {
+      if (!isOp(op) || op.a === this.actor || protoName(op.a) || protoOp(op)) continue
+      if (op.s > (this.vv[op.a] ?? 0)) this.applyOne(doc, op, res)
+      else if (!Object.values(this.pending).some((ps) => ps.some((o) => o.a === op.a && o.s === op.s))) this.applyEffect(doc, op, res)
     }
   }
 
@@ -842,6 +866,11 @@ export class SyncEngine {
     s.txt = j.txt ?? {}
     s.stash = j.stash ?? {}
     s.limbo = j.limbo ?? {}
+    if (Array.isArray(j.wait)) for (const op of j.wait) {
+      if (!isOp(op) || protoName(op.a) || protoOp(op) || !s.goodOp(op)) continue
+      if (op.s > (s.vv[op.a] ?? 0)) (s.gap[op.a] ??= []).push(op)
+      else (s.pending['el' in op && op.el ? op.el : 'id' in op ? op.id : ('sl' in op && op.sl) || DOC_NODE] ??= []).push(op)
+    }
     return s
   }
 
@@ -2259,6 +2288,7 @@ export class SyncEngine {
     }
     // text that reached this copy before its node did, and that the other has not seen
     for (const el of Object.keys(this.txt)) if (!rstate.txt?.[el] && !this.dead(el) && this.showText(doc, el)) res.changed = true
+    this.takeWaiting(doc, rstate.wait, res)
     // edits that were waiting for something this brought: nobody sends them again, as they count as seen
     for (const id of Object.keys(this.pending)) if (!this.dead(id) && this.findNode(doc, id)) { this.drainPending(doc, id); res.changed = true }
     if (res.structure) this.rematerialize(doc)
