@@ -126,7 +126,7 @@ export function handover(source: MailDoc, conversationIds: Iterable<string>, opt
   const freshId = (p: string): string => { let id = ''; do id = `${p}${++serial}`; while (taken.has(id)); taken.add(id); return id; };
   const own = (m: StoredMessage): StoredMessage => {
     const c = copy(m) as StoredMessage & Record<string, unknown>;
-    if (isRemoteMessage(m.id)) { c.id = freshId('h'); delete c.acct; }
+    if (isRemoteMessage(m.id)) { c.id = freshId('h'); delete c.acct; delete c.srv; }
     // when the owner meant to come back to it is theirs, not the reader's (and
     // a snoozed conversation would open as an empty inbox)
     for (const k of ['snooze', 'remind', 'later', 'back']) delete c[k];

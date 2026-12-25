@@ -134,57 +134,63 @@ export function snoozeMarks(th: Thread, now: number, tz: string): HTMLElement[] 
  * out of the list being looked at (snoozing from the inbox).
  */
 export function mountSnooze(o: {
-  ctx: AppContext; index: () => ThreadIndex; target: () => Thread | null; me: () => string;
-  leave: (th: Thread) => void;
-}): { commands: Command[]; check(): void; archiveBack(th: Thread, also?: (doc: MailDoc) => void): boolean; opened(th: Thread): void } {
+  ctx: AppContext; index: () => ThreadIndex; targets: () => Thread[]; me: () => string;
+  leave: (ths: Thread[]) => void;
+}): { commands: Command[]; check(): void; onlyBack(th: Thread): boolean; archiveBack(th: Thread, also?: (doc: MailDoc) => void): boolean; opened(th: Thread): void } {
   const { ctx } = o;
   const { store } = ctx;
-  const ids = (th: Thread) => new Set(th.items.map((it) => it.msg.id));
+  const ids = (...ths: Thread[]) => new Set(ths.flatMap((th) => th.items.map((it) => it.msg.id)));
+  const onlyBack = (th: Thread): boolean => !!backOf(th) && !th.items.some((it) => it.folder.role === 'inbox');
 
   function snooze() {
-    const th = o.target();
-    if (!th) return;
-    const cur = snoozeOf(th);
+    const ths = o.targets();
+    if (!ths.length) return;
+    const n = ths.length;
+    const cur = n === 1 ? snoozeOf(ths[0]) : null;
+    const any = ths.some(snoozeOf);
     const tz = ctx.viewerTz();
     openWhenPicker({
       title: t('Snooze until…'), action: t('Snooze'), tz, current: cur,
       pick: (w) => {
-        o.leave(th);
-        store.commit((doc) => { setField(doc, ids(th), 'snooze', timed(w, Date.now())); setField(doc, ids(th), 'back', null); }, t('Snooze'));
-        ctx.toast(holdsRemote(th)
-          ? t('Snoozed until {when}, while this window stays open: this mail is on your server, not in the file. Undo with ⌘Z.', { when: whenText(w, tz) })
-          : t('Snoozed until {when}. Undo with ⌘Z.', { when: whenText(w, tz) }));
+        o.leave(ths);
+        store.commit((doc) => { setField(doc, ids(...ths), 'snooze', timed(w, Date.now())); setField(doc, ids(...ths), 'back', null); }, t('Snooze'));
+        ctx.toast(ths.some(holdsRemote)
+          ? t('Snoozed until {when}, while this window stays open: this mail is on your server, not in the file.', { when: whenText(w, tz) })
+          : n > 1 ? t('Snoozed {n} conversations until {when}.', { n: count(n), when: whenText(w, tz) })
+          : t('Snoozed until {when}.', { when: whenText(w, tz) }), true);
       },
-      clear: cur ? { label: t('Unsnooze'), run: () => store.commit((doc) => setField(doc, ids(th), 'snooze', null), t('Unsnooze')) } : undefined,
+      clear: any ? { label: t('Unsnooze'), run: () => store.commit((doc) => setField(doc, ids(...ths), 'snooze', null), t('Unsnooze')) } : undefined,
     });
   }
 
   function remind() {
-    const th = o.target();
-    if (!th) return;
-    const cur = remindOf(th);
+    const ths = o.targets();
+    if (!ths.length) return;
+    const n = ths.length;
+    const cur = n === 1 ? remindOf(ths[0]) : null;
+    const any = ths.some(remindOf);
     const tz = ctx.viewerTz();
     openWhenPicker({
       title: t('Remind me if no reply by…'), action: t('Remind me'), tz, current: cur,
       pick: (w) => {
-        store.commit((doc) => setField(doc, ids(th), 'remind', timed(w, Date.now())), t('Remind me'));
-        ctx.toast(holdsRemote(th)
+        store.commit((doc) => setField(doc, ids(...ths), 'remind', timed(w, Date.now())), t('Remind me'));
+        ctx.toast(ths.some(holdsRemote)
           ? t('If no one replies by {when}, it comes back to the inbox, if this window is still open: this mail is on your server, not in the file.', { when: whenText(w, tz) })
           : t('If no one replies by {when}, it comes back to the inbox.', { when: whenText(w, tz) }));
       },
-      clear: cur ? { label: t('Cancel reminder'), run: () => store.commit((doc) => setField(doc, ids(th), 'remind', null), t('Cancel reminder')) } : undefined,
+      clear: any ? { label: t('Cancel reminder'), run: () => store.commit((doc) => setField(doc, ids(...ths), 'remind', null), t('Cancel reminder')) } : undefined,
     });
   }
 
   function later() {
-    const th = o.target();
-    if (!th) return;
-    if (laterOf(th)) {
-      store.commit((doc) => setField(doc, ids(th), 'later', null), t('Done with Reply later'));
-      ctx.toast(t('Taken off Reply later.'));
+    const ths = o.targets();
+    if (!ths.length) return;
+    if (ths.every(laterOf)) {
+      store.commit((doc) => setField(doc, ids(...ths), 'later', null), t('Done with Reply later'));
+      ctx.toast(t('Taken off Reply later.'), true);
     } else {
-      store.commit((doc) => setField(doc, ids(th), 'later', { set: Date.now() }), t('Reply later'));
-      ctx.toast(holdsRemote(th) ? t('Put on Reply later, while this window stays open: this mail is on your server, not in the file.') : t('Put on Reply later.'));
+      store.commit((doc) => setField(doc, ids(...ths.filter((th) => !laterOf(th))), 'later', { set: Date.now() }), t('Reply later'));
+      ctx.toast(ths.some(holdsRemote) ? t('Put on Reply later, while this window stays open: this mail is on your server, not in the file.') : t('Put on Reply later.'), true);
     }
   }
 
@@ -207,13 +213,15 @@ export function mountSnooze(o: {
       cmd('mail.later', () => t('Reply later, or done with it'), 'l', later),
     ],
     check,
+    /** in the inbox only because it came back */
+    onlyBack,
     /** Archive on a conversation that is in the inbox only because it came
      *  back (a reminder on mail in Sent): the marker goes, nothing moves. */
     archiveBack(th, also) {
-      if (!backOf(th) || th.items.some((it) => it.folder.role === 'inbox')) return false;
-      o.leave(th);
+      if (!onlyBack(th)) return false;
+      o.leave([th]);
       store.commit((doc) => { setField(doc, ids(th), 'back', null); also?.(doc); }, t('Archive'));
-      ctx.toast(t('Archived. Undo with ⌘Z.'));
+      ctx.toast(t('Archived.'), true);
       return true;
     },
     /** Opening a conversation that came back and has mail in the inbox: it

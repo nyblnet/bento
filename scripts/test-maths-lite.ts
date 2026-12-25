@@ -308,5 +308,21 @@ ok(SYMBOLS.every((s) => [...s.cp].length >= 1) && firstUnnamed > 150 && SYMBOLS.
 ok(styledChar('R', 'bb') === 'ℝ' && styledChar('a', 'bb') === '𝕒' && styledChar('7', 'bb') === '𝟟', 'styledChar: holes patched, lowercase and digits from the block')
 ok(styledChar('x', 'rm') === 'x' && styledChar('!', 'bf') === '!', 'rm and non-letters pass through')
 
+console.log('\nmacro expansion inside (...) and [...] fences\n')
+for (const src of [
+  '(\\dd x)',
+  '(\\grad f)',
+  '(\\dv f x)',
+  '(a \\cross b)',
+  '[\\dd t]',
+  '\\newcommand{\\R}{\\mathbb{R}} (\\R^n)',
+  '\\DeclareMathOperator{\\Tr}{Tr} (\\Tr A)',
+  '\\newcommand{\\f}[1]{(#1)} \\f{\\f{\\dd x}}',
+  '\\newcommand{\\dup}[1]{#1+#1} \\dup{(\\dd x)}',
+]) {
+  const html = renderMath(src)
+  ok(html !== null && html.startsWith('<math '), `macro inside fence renders: ${src}`)
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)
