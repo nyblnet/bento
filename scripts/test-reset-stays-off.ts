@@ -7,7 +7,7 @@
 //
 // Whatever is pressed there, and whatever another window says: no connection is made with the
 // old keys, no copy is offered with them, the user is told once, and their edits stay. The
-// window that reset goes on in the new room; copies made for others are as before. Real stores
+// window that reset goes on in the new room; copies made for others stay off as well. Real stores
 // and sessions of the five apps, a BroadcastChannel of this process, and sockets that are only
 // counted. What needs pages with a memory of their own, such as a browser that stores nothing,
 // is in scripts/test-reset-stays-off-browser.mjs.
@@ -58,7 +58,7 @@ async function file(app = 'slides', collab: any = {}) {
 function open(f: any, app = 'slides') {
   const t = APPS[app].open(copy(f)); tabs.push(t); t.said = 0
   Object.defineProperty(t, 'c', { get: () => t.store.doc.collab })
-  t.s.onOldKeys?.(() => { t.said++ })
+  t.s.onOldKeys?.((own: boolean) => { t.said++; t.own = own })
   if (t.store.setDirty) t.store.setDirty(false); else t.store.dirty = false
   t.join = () => { free(); return joinFromDoc(t.s, t.host) }
   t.join(); return t
@@ -164,10 +164,22 @@ console.log('\nwhile something is under way')
   ok(C.c.room === h.collab.room && C.c.on === false && !tried(next.creds.room), 'the new keys arrive, and the reset right behind them: they are not taken'); await done()
 }
 
-console.log('\ncopies made for others, opened in the same browser: as before')
-for (const [what, c] of [['an invited one', { ownerPriv: undefined, invite: await mintInvite((await mintCollab()).ownerPriv, 'writer') }], ['a view-only one', { ownerPriv: undefined, role: 'reader' }]] as Array<[string, any]>) {
-  const { f1, was } = await reset(); await done(); const M = open({ ...f1, collab: { ...f1.collab, ...c } }); for (let i = 0; i < 50 && !sockets.length; i++) await settle()
-  ok(M.c.on === true && tried(was) > 0 && M.said === 0, `${what}: it connects to the room it was made for`); await done()
+console.log('\ncopies made for others, opened in the same browser')
+{
+  const inv = async (role = 'writer') => mintInvite((await mintCollab()).ownerPriv, role)
+  for (const [what, c, local] of [['an invited one', { ownerPriv: undefined, invite: await inv() }, true], ['a view-only one', { ownerPriv: undefined, role: 'reader' }, true], ['an audience\'s', { ownerPriv: undefined, role: 'audience', invite: await inv('audience') }, false]] as Array<[string, any, boolean]>) {
+    const wait = async () => { for (let i = 0; i < 40 && !sockets.length; i++) await settle() }
+    const f = await file(), was = f.collab.room, other = () => ({ ...f, collab: { ...f.collab, ...c } })
+    const before = open(other()); await wait(); const joined = tried(was), A = open(f); await settle(); before.join(); await settle(); sockets.length = 0
+    free(); await rotateKeys(A.s, A.host); await settle(); before.join(); const later = open(other()); await settle(60); await start(later); later.join(); await settle(60)
+    // (an audience's hears no other window: it is asked the next time it connects)
+    ok(joined > 0 && [before, later].every((t) => t.c.on === false && t.own === false && t.said > 0) && later.said === 1 && !tried(was), `${what}: it connects until access is reset, and then stays off, open or opened later, and says it is not one for new keys`)
+    A.host.commit(() => { A.store.doc.title = 'ONE' }); A.s.flush(); await settle(60)
+    ok(!tried(was) && (!local || later.store.doc.title === 'ONE'), local ? 'what is written in the new file is in it, too, and goes no further' : 'and hears nothing of what is written in the new file'); await done()
+    // the room of another document, that nobody reset here
+    const g2 = await file(), M = open({ ...g2, collab: { ...g2.collab, ...c } }); await wait()
+    ok(M.c.on === true && tried(g2.collab.room) > 0 && M.said === 0, 'one whose room was not reset here: it connects as before'); await done()
+  }
 }
 {
   // its own reset gives it a document of its own, and says nothing about the owner's room

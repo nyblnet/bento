@@ -885,6 +885,7 @@ export const strings: Catalog = {
   "Broadcast failed": "فشل البث",
   "Sharing was stopped in another tab of this file": "أُوقفت المشاركة في علامة تبويب أخرى لهذا الملف",
   "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "تحتوي هذه النسخة على المفاتيح السابقة لإعادة تعيين الوصول، لذلك لا تتم مشاركتها: افتح الملف الذي حفظته بعد ذلك، أو استخدم «{reset}» هنا للحصول على مفاتيح جديدة.",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "أُنشئت هذه النسخة قبل إعادة تعيين الوصول، لذلك لم تعد مشتركة. اطلب نسخة جديدة.",
   "Sharing was started in another tab of this file": "بدأت المشاركة في علامة تبويب أخرى لهذا الملف",
   "Connecting — press the button again to cancel": "جارٍ الاتصال… اضغط الزر مرة أخرى للإلغاء",
   "The broadcast did not start: no connection. Try again.": "لم يبدأ البث: لا يوجد اتصال. حاول مرة أخرى.",

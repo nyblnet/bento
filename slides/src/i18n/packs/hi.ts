@@ -885,6 +885,7 @@ export const strings: Catalog = {
   "Broadcast failed": "प्रसारण विफल",
   "Sharing was stopped in another tab of this file": "इस फ़ाइल के दूसरे टैब में शेयर करना बंद किया गया",
   "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "इस कॉपी में पहुंच रीसेट होने से पहले की कुंजियां हैं, इसलिए यह शेयर नहीं है: उसके बाद सेव की गई फ़ाइल खोलें, या नई कुंजियों के लिए यहां “{reset}” का उपयोग करें।",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "यह कॉपी पहुंच रीसेट होने से पहले बनाई गई थी, इसलिए यह अब शेयर नहीं है। नई कॉपी मांगें।",
   "Sharing was started in another tab of this file": "इस फ़ाइल के दूसरे टैब में शेयर करना शुरू किया गया",
   "Connecting — press the button again to cancel": "कनेक्ट हो रहा है… रद्द करने के लिए बटन फिर दबाएँ",
   "The broadcast did not start: no connection. Try again.": "प्रसारण शुरू नहीं हुआ: कनेक्शन नहीं है। फिर कोशिश करें।",

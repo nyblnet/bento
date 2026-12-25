@@ -955,6 +955,7 @@ export const ja: Catalog = {
   "Stopped sharing": "共有を停止しました",
   "Sharing was stopped in another tab of this file": "このファイルの別のタブで共有が停止されました",
   "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "このコピーの鍵はアクセスをリセットする前のものなので、共有されません。リセット後に保存したファイルを開くか、ここで「{reset}」を使って新しい鍵を作成してください。",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "このコピーはアクセスがリセットされる前に作成されたため、もう共有されていません。新しいコピーを依頼してください。",
   "Sharing was started in another tab of this file": "このファイルの別のタブで共有が開始されました",
   "Strikethrough": "取り消し線",
   "Strikethrough — ⇧⌘S": "取り消し線 — ⇧⌘S",

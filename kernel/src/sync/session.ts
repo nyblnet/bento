@@ -43,7 +43,7 @@ import {
 // every consumer meets them through the session.
 export type { BlobRef, CollabCreds, SyncDoc }
 import { putBlob, getBlob, dataUriToBytes, bytesToDataUri, encodedSize, MAX_BLOB } from './blobs.ts'
-import { mintCollab, keepKeys, keptKeys, wasReset, noteReset, hasOldKeys, openKeys, withKeys, type NextKeys, type SealedKeys, switchOn, switchOff, countChoice, type ShareMark, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
+import { mintCollab, keepKeys, keptKeys, wasReset, noteReset, hasOldKeys, ownCopy, openKeys, withKeys, type NextKeys, type SealedKeys, switchOn, switchOff, countChoice, type ShareMark, cachedMemberPub, cachedMemberIdentity, importSignKey } from './online.ts'
 import { KeyProofs, signProof, roomIdOf, type KeyProof } from './keyproof.ts'
 import { IdProofs, proofHash, idNonce, idProveText, ID_PROOF_REFRESH_MS, type IdKeyProof } from './idproof.ts'
 import type { IdentityAgent, IdentityProof, PublicIdentity, ResolvedIdentity } from '../identity.ts'
@@ -863,11 +863,12 @@ export class SyncSession {
     if (its.size < 50 && !its.has(room)) this.resets.set(this.docId, its.set(room, at))
   }
 
-  private oldKeysListeners = new Set<() => void>()
+  private oldKeysListeners = new Set<(own: boolean) => void>()
   private toldOldKeys: unknown
   /** This copy has the keys from before access was reset in this browser, so it is off and
-   *  stays off (staysOff). Called once, and whenever somebody tries to share it. */
-  onOldKeys(fn: () => void): () => void {
+   *  stays off (staysOff). Called once, and whenever somebody tries to share it. `own`:
+   *  it can take new keys, as it is not a copy made for somebody else. */
+  onOldKeys(fn: (own: boolean) => void): () => void {
     this.oldKeysListeners.add(fn)
     return () => this.oldKeysListeners.delete(fn)
   }
@@ -883,7 +884,7 @@ export class SyncSession {
     if (this.show) { void this.endShow().finally(off); this.emitShow({ t: 'stopped' }) } else off()
     if (asked || this.toldOldKeys !== c) {
       this.toldOldKeys = c
-      for (const fn of this.oldKeysListeners) this.quietly(fn)
+      for (const fn of this.oldKeysListeners) this.quietly(() => fn(ownCopy(c)))
     }
     return true
   }

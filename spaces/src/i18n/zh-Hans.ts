@@ -955,6 +955,7 @@ export const zh_Hans: Catalog = {
   "Stopped sharing": "已停止共享",
   "Sharing was stopped in another tab of this file": "已在此文件的另一个标签页中停止共享",
   "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "此副本使用的是重置访问权限之前的密钥，因此不会共享：请打开重置后保存的文件，或在此使用“{reset}”获取新密钥。",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "此副本是在重置访问权限之前创建的，因此不再共享。请索取新的副本。",
   "Sharing was started in another tab of this file": "已在此文件的另一个标签页中开始共享",
   "Strikethrough": "删除线",
   "Strikethrough — ⇧⌘S": "删除线 — ⇧⌘S",

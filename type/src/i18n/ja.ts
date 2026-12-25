@@ -786,6 +786,7 @@ export const ja: Catalog = {
   "Stop sharing": "共有を停止",
   "Sharing was stopped in another tab of this file": "このファイルの別のタブで共有が停止されました",
   "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "このコピーの鍵はアクセスをリセットする前のものなので、共有されません。リセット後に保存したファイルを開くか、ここで「{reset}」を使って新しい鍵を作成してください。",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "このコピーはアクセスがリセットされる前に作成されたため、もう共有されていません。新しいコピーを依頼してください。",
   "Sharing was started in another tab of this file": "このファイルの別のタブで共有が開始されました",
   "Reset access…": "アクセスをリセット…",
   "Saves a copy to send. Whoever opens it edits this document live with you; you stay the owner and can remove them from the People list.": "送信用のコピーを保存します。それを開いた人はこの文書をあなたとライブで編集できます。所有者はあなたのままで、ユーザー一覧から削除できます。",

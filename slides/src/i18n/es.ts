@@ -748,6 +748,7 @@ export const es: Catalog = {
   "Broadcast failed": "Transmisión fallida",
   "Sharing was stopped in another tab of this file": "Se dejó de compartir en otra pestaña de este archivo",
   "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Esta copia tiene las claves de antes de restablecer el acceso, así que no se comparte: abre el archivo que guardaste después o usa «{reset}» aquí para obtener claves nuevas.",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "Esta copia se creó antes de restablecer el acceso, así que ya no se comparte. Pide una nueva.",
   "Sharing was started in another tab of this file": "Se empezó a compartir en otra pestaña de este archivo",
   "Connecting — press the button again to cancel": "Conectando… Pulse el botón de nuevo para cancelar",
   "The broadcast did not start: no connection. Try again.": "La transmisión no se inició: no hay conexión. Inténtelo de nuevo.",

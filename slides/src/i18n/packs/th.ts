@@ -879,6 +879,7 @@ export const strings: Catalog = {
   "Broadcast failed": "การถ่ายทอดล้มเหลว",
   "Sharing was stopped in another tab of this file": "หยุดการแชร์แล้วในแท็บอื่นของไฟล์นี้",
   "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "สำเนานี้ใช้คีย์จากก่อนการรีเซ็ตสิทธิ์เข้าถึง จึงไม่ได้แชร์อยู่: เปิดไฟล์ที่คุณบันทึกหลังจากนั้น หรือใช้ “{reset}” ที่นี่เพื่อรับคีย์ใหม่",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "สำเนานี้สร้างขึ้นก่อนการรีเซ็ตสิทธิ์เข้าถึง จึงไม่ได้แชร์อีกต่อไป โปรดขอสำเนาใหม่",
   "Sharing was started in another tab of this file": "เริ่มการแชร์แล้วในแท็บอื่นของไฟล์นี้",
   "Connecting — press the button again to cancel": "กำลังเชื่อมต่อ… กดปุ่มอีกครั้งเพื่อยกเลิก",
   "The broadcast did not start: no connection. Try again.": "การถ่ายทอดไม่ได้เริ่ม: ไม่มีการเชื่อมต่อ ลองอีกครั้ง",

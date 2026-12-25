@@ -885,6 +885,7 @@ export const strings: Catalog = {
   "Broadcast failed": "Трансляція не вдалася",
   "Sharing was stopped in another tab of this file": "Спільний доступ зупинено в іншій вкладці цього файлу",
   "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "У цій копії ключі, видані до скидання доступу, тому спільний доступ для неї вимкнено: відкрийте файл, збережений після скидання, або скористайтеся тут «{reset}», щоб отримати нові ключі.",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "Цю копію створено до скидання доступу, тому спільний доступ для неї вимкнено. Попросіть нову.",
   "Sharing was started in another tab of this file": "Спільний доступ увімкнено в іншій вкладці цього файлу",
   "Connecting — press the button again to cancel": "З’єднання… Натисніть кнопку ще раз, щоб скасувати",
   "The broadcast did not start: no connection. Try again.": "Трансляція не почалася: немає з’єднання. Спробуйте ще раз.",

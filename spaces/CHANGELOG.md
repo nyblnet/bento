@@ -17,7 +17,8 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 - **After Reset access, older files of the space stay off in this browser.** A file
   you saved before the reset, or a window that was still open with it, no longer
   goes live: it tells you to open the file you saved afterwards, or to use Reset
-  access there for new keys. What you wrote in it stays. Another browser or
+  access there for new keys. What you wrote in it stays. An invite or a view-only
+  copy from before the reset stays off in this browser, too. Another browser or
   computer does not know about the reset.
 - **Two people can write on one page without losing letters.** When somebody
   else edited the page you were on, your cursor went away and what you typed

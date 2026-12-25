@@ -894,6 +894,7 @@ export const strings: Catalog = {
   "Broadcast failed": "Nabigo ang broadcast",
   "Sharing was stopped in another tab of this file": "Itinigil ang pagbabahagi sa ibang tab ng file na ito",
   "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Ang kopyang ito ay may mga key mula bago na-reset ang access, kaya hindi ito ibinabahagi: buksan ang file na na-save mo pagkatapos noon, o gamitin ang “{reset}” dito para sa mga bagong key.",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "Ginawa ang kopyang ito bago na-reset ang access, kaya hindi na ito ibinabahagi. Humingi ng bago.",
   "Sharing was started in another tab of this file": "Sinimulan ang pagbabahagi sa ibang tab ng file na ito",
   "Connecting — press the button again to cancel": "Kumokonekta… Pindutin muli ang button para kanselahin",
   "The broadcast did not start: no connection. Try again.": "Hindi nagsimula ang broadcast: walang koneksyon. Subukang muli.",

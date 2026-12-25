@@ -23940,13 +23940,19 @@ could be switched on again. Now such a copy stays off.
 - **The user is told once,** and again whenever they try to share it: open the file saved after that, or use “Reset access” here for new
   keys. That works, and leads to a room of its own. Being switched off on opening is no edit. What was typed stays, and the windows of
   the document in this browser go on sharing edits.
-- **Only for copies that speak for the document:** its owner's, and those from before there were owners. An invited, a view-only or an
-  audience copy opened in the same browser is as before: it connects to the room it was made for, unless a page that heard of the reset
-  is open, which stops it like any Stop sharing, until somebody goes live there. An invited one shares edits with this browser's other
-  windows of the document. An invited copy that takes new keys says nothing about its owner's room.
+- **Any copy of that room stays off here, whoever it was made for:** an invited, a view-only and an audience copy as well. An invited one
+  beside the new file would hand on what is written there. It has a sentence of its own: ask for a new one. Two people who use one
+  browser on one computer are both cut off, which is what a reset means. An audience copy belongs to the room it was made in, and a show
+  after the reset runs in the new one, so it had nothing left to follow; it hears no other window, says so on the card at its end, and
+  where the browser stores nothing it still connects, as a listener that hands nothing on.
+- **Only the document's own copy notes a room** (its owner's, or one from before there were owners). An invited copy that takes new keys
+  says nothing about its owner's room.
 - bento/draw and bento/talk have no “Reset access”, so they only have the rule.
 - **Reset, and closed without saving:** no file has the new keys then. The older one stays off here until “Reset access” is used in it.
 - **Limits:** another browser or another computer does not know of the reset. Nor does this browser once its site data are cleared, or a
   window that runs an older version. A browser that keeps the storage of each local file apart may not know either (not tried).
+- **Known, not cured here** (the first share, #1430): a third window that is just taking the keys of one of two windows that shared in the
+  same moment remembers both rooms, and tells one opened right after of both, which may take the wrong one. About one in a hundred such
+  moments. `scripts/test-first-share.ts` counts it and does not fail for it.
 
 Guarded by `scripts/test-reset-stays-off.ts`, and in the built apps by `scripts/test-reset-stays-off-browser.mjs`.

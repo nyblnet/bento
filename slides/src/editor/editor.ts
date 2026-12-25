@@ -324,10 +324,10 @@ export class Editor {
       this.renderSharePanel()
       if (!this.presenting) this.toast(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'))
     })
-    session.onOldKeys(() => {
+    session.onOldKeys((own) => {
       this.wireOnlineStatus()
       this.renderSharePanel()
-      const say = () => this.toast(t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }))
+      const say = () => this.toast(own ? t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }) : t('This copy was made before access was reset, so it is not shared any more. Ask for a new one.'))
       if (this.presenting) this.afterShow = say; else say()
     })
     const toasts = new PresenceToasts({

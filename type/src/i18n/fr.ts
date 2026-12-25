@@ -786,6 +786,7 @@ export const fr: Catalog = {
   "Stop sharing": "Arrêter le partage",
   "Sharing was stopped in another tab of this file": "Le partage a été arrêté dans un autre onglet de ce fichier",
   "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "Cette copie a encore les clés d’avant la réinitialisation de l’accès, elle n’est donc pas partagée : ouvrez le fichier enregistré après, ou utilisez « {reset} » ici pour obtenir de nouvelles clés.",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "Cette copie a été créée avant la réinitialisation de l’accès, elle n’est donc plus partagée. Demandez-en une nouvelle.",
   "Sharing was started in another tab of this file": "Le partage a été lancé dans un autre onglet de ce fichier",
   "Reset access…": "Réinitialiser l'accès…",
   "Saves a copy to send. Whoever opens it edits this document live with you; you stay the owner and can remove them from the People list.": "Enregistre une copie à envoyer. La personne qui l'ouvre modifie ce document en direct avec vous ; vous restez propriétaire et pouvez la retirer depuis la liste des personnes.",

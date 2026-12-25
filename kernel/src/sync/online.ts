@@ -244,9 +244,10 @@ export const noteReset = (room: string) => { if (roomIdOf(room)) resets.add(kept
 
 /** Is this a copy that speaks for the document itself: its owner's, or one from before there
  *  were owners? (Not an invited one, a view-only one or an audience's.) */
-const ownCopy = (c: DocCreds) => c.role !== 'reader' && c.role !== 'audience' && (!!c.ownerPriv || !c.invite)
-/** Does this copy still have the keys from before access was reset in this browser? It stays off. */
-export const hasOldKeys = (c: DocCreds | undefined): boolean => !!c?.room && ownCopy(c) && wasReset(c.room)
+export const ownCopy = (c: DocCreds) => c.role !== 'reader' && c.role !== 'audience' && (!!c.ownerPriv || !c.invite)
+/** Does this copy still have the keys from before access was reset in this browser? It stays off,
+ *  whoever it was made for: beside the document's new file it would hand on what is written there. */
+export const hasOldKeys = (c: DocCreds | undefined): boolean => !!c?.room && wasReset(c.room)
 
 export const keepKeys = (sealed: SealedKeys) => lsSet(keptAs(sealed.room), JSON.stringify(sealed))
 
@@ -471,8 +472,6 @@ export class OnlineTransport implements Transport {
       onOldKeys?: () => void
     },
     private auth?: AuthSpec,
-    /** the document's own copy (ownCopy), which stays off once access was reset */
-    private own = false,
   ) {
     this.docId = docId
     this.writeReadyP = new Promise<void>((r) => { this.resolveWriteReady = r })
@@ -620,7 +619,7 @@ export class OnlineTransport implements Transport {
     }
     // Was access reset? Where the browser stores nothing, only the page that did it knows, and
     // it answers this one's hello.
-    if (this.own && !stores()) await new Promise((r) => setTimeout(r, TABS_ANSWER_MS))
+    if (!this.audienceMode && !stores()) await new Promise((r) => setTimeout(r, TABS_ANSWER_MS))
     if (!this.ws) this.connect() // (offline mode switched off meanwhile connects, too)
   }
 
@@ -653,7 +652,7 @@ export class OnlineTransport implements Transport {
   private connect() {
     if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
     if (this.closed) return
-    if (this.own && wasReset(this.url)) { this.closed = true; this.unSwitch(); this.setStatus('closed'); this.hooks.onOldKeys?.(); return }
+    if (wasReset(this.url)) { this.closed = true; this.unSwitch(); this.setStatus('closed'); this.hooks.onOldKeys?.(); return }
     // not "connecting": nothing is, until the switch is off again
     if (offlineEnabled()) { if (this.status !== 'closed') this.setStatus('closed'); this.retry(); return }
     this.setStatus('connecting')
@@ -1615,7 +1614,7 @@ export function joinFromDoc(session: SyncSession, store: Store): OnlineTransport
       onLost: (heard) => session.showLost(heard),
       onRevoked: (pub) => session.noteRevoked(pub),
       onOldKeys: () => session.staysOff(),
-    }, auth, ownCopy(collab))
+    }, auth)
     return active
   })
   return active

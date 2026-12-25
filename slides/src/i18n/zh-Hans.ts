@@ -748,6 +748,7 @@ export const zhHans: Catalog = {
   "Broadcast failed": "广播失败",
   "Sharing was stopped in another tab of this file": "已在此文件的另一个标签页中停止共享",
   "This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.": "此副本使用的是重置访问权限之前的密钥，因此不会共享：请打开重置后保存的文件，或在此使用“{reset}”获取新密钥。",
+  "This copy was made before access was reset, so it is not shared any more. Ask for a new one.": "此副本是在重置访问权限之前创建的，因此不再共享。请索取新的副本。",
   "Sharing was started in another tab of this file": "已在此文件的另一个标签页中开始共享",
   "Connecting — press the button again to cancel": "正在连接… 再次按下按钮可取消",
   "The broadcast did not start: no connection. Try again.": "广播未开始：没有连接。请重试。",

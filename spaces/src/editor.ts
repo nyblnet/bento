@@ -1140,9 +1140,9 @@ export class Editor {
       this.collab?.switched()
       this.notice(on ? t('Sharing was started in another tab of this file') : t('Sharing was stopped in another tab of this file'))
     })
-    session.onOldKeys(() => {
+    session.onOldKeys((own) => {
       this.collab?.switched()
-      this.notice(t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }))
+      this.notice(own ? t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }) : t('This copy was made before access was reset, so it is not shared any more. Ask for a new one.'))
     })
     session.mayApply = () => this.mayApply()
     this.store.onPartly = () => this.notice(t('Someone has changed part of this since; that part was left as it is.'))
