@@ -378,6 +378,49 @@ try {
     `prefers-reduced-motion: reduce shows final text immediately with no cursor (${JSON.stringify(osRm)})`)
   ok(rmErrors.length === 0, `no page error under prefers-reduced-motion${rmErrors.length ? ' — ' + rmErrors[0] : ''}`)
   await rmCtx.close()
+
+  // --- with a text box's own style, and with count up ---
+  console.log('\nbeside box padding and count up\n')
+  const bx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' })
+  await bx.route(/^https?:/, (r) => r.abort())
+  await bx.addInitScript(() => { try { localStorage.setItem('bento-slideshow-started', '1') } catch {} })
+  const q = await bx.newPage()
+  await q.goto('file://' + file)
+  await q.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-props .ed-tabs'))
+  await q.evaluate((slides) => {
+    window.bento.loadDoc(JSON.stringify({ ...JSON.parse(JSON.stringify(window.bento.doc)), present: { morphSeconds: 2 }, slides }))
+  }, [
+    slide('b1', [textEl('n', 'Orders rose 42 percent', { boxPadding: 0 })]),
+    slide('b2', [textEl('n', 'Orders rose 57 percent', { boxPadding: 60, boxFill: '#dddddd', fx: { typeWriter: true } })], { transition: 'morph' }),
+  ])
+  await q.waitForTimeout(400)
+  await q.keyboard.press('Escape')
+  const at = await q.locator('.ed-stage-scale [data-el-id="n"]').first().boundingBox()
+  await q.mouse.click(at.x + 40, at.y + 20)
+  await q.locator('.ed-props .ed-tabs [role=tab]').nth(1).click()
+  const box = (label) => q.locator('.ed-props .ed-row', { has: q.locator(`span:first-child:text-is("${label}")`) }).locator('input[type=checkbox]')
+  const fx = () => q.evaluate(() => { const f = window.bento.doc.slides[0].elements[0].fx ?? {}; return `${!!f.countUp}/${!!f.typeWriter}` })
+  await box('Count up numbers').click(); await q.waitForTimeout(200)
+  await box('Typewriter').click(); await q.waitForTimeout(200)
+  ok(await fx() === 'false/true' && !(await box('Count up numbers').isChecked()), 'turning on Typewriter turns off Count up numbers')
+  ok(await q.locator('.ed-one-text-effect').isVisible(), 'and the panel says so')
+  await box('Count up numbers').click(); await q.waitForTimeout(200)
+  ok(await fx() === 'true/false', 'and the other way round')
+  await box('Count up numbers').click(); await q.waitForTimeout(200)
+  await q.keyboard.press('F5')
+  await q.waitForSelector('.bento-present-overlay section.present [data-el-id="n"]'); await q.waitForTimeout(800)
+  await q.evaluate(() => window.bento.anim.setManual(true))
+  await q.keyboard.press('ArrowRight'); await q.waitForTimeout(400)
+  const gap = () => q.evaluate(() => {
+    const n = document.querySelector('.bento-present-overlay section.present [data-el-id="n"]'), c = n?.querySelector('.bento-tw-cursor'), w = n?.querySelector('.bento-text-inner')
+    if (!c) return null
+    const a = c.getBoundingClientRect(), b = w.getBoundingClientRect()
+    return Math.abs(a.top + a.height / 2 - (b.top + b.height / 2))
+  })
+  const gaps = []
+  for (let i = 0; i < 5; i++) { gaps.push(await gap()); await q.evaluate(() => window.bento.anim.tick(0.15)) }
+  ok(gaps.every((g) => g !== null && g < 4), `the waiting cursor stays in its line while the padding morphs (${gaps.map((g) => g?.toFixed(1)).join(', ')})`)
+  await bx.close()
 } finally {
   await browser.close()
 }

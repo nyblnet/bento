@@ -23613,3 +23613,19 @@ typing run is sent when it pauses, and that undo refuses a whole step over one v
   a mix. Footnotes are taken note by note, so a reference that comes back has its note.
 
 Guarded by `scripts/test-spaces-remote-text.ts` and `scripts/test-spaces-remote-edit-browser.mjs`.
+
+## 2026-12-25 — slides: text box style, one text effect, and what auto-advance waits for
+
+- **Text box style** is five optional keys on a text element (`boxFill`, `boxStroke`, `boxStrokeWidth`, `boxRadius`,
+  `boxPadding`), inside the element's frame, which never moves. 1.3.2 draws plain text and keeps the keys on save. Text is
+  judged (contrast, a theme change) against its own opaque background first.
+- **One text effect.** Count-up and the typewriter rewrite the same words, so an element runs one. The panel switches one
+  off as the other goes on; a file that holds both runs the typewriter (`texttypewriter.ts countsUp`).
+- **The typewriter's bounds are constants** in `texttypewriter.ts`. The schema, the field and its tooltip read them; a
+  catalogue names them by `{min}` and `{max}`, never by number.
+- **Auto-advance holds where somebody went on purpose.** A state or a hidden slide takes no time from the deck, only one of
+  its own. An audience copy that follows never advances by itself; once the show has ended it does.
+- **A covered or minimised window makes auto-advance wait**, because animations stand still there. That is said in the
+  panel, in the speaker view, and in the show when the window is back.
+- **Path outlines morph** (`pathmorph.ts`), also from one library icon to another. This replaces "snaps at the swap" in
+  the icon library's entry of 2026-12-21.

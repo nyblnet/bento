@@ -2355,7 +2355,11 @@ function runTextTypeWriter(
   const cursor = document.createElement('span')
   cursor.className = 'bento-tw-cursor'
   cursor.setAttribute('aria-hidden', 'true')
-  node.appendChild(cursor)
+  // inside the words' own box, not the element's: a morph can move the words
+  // within the element (padding, border) while the cursor waits
+  const prevPosition = inner.style.position
+  inner.style.position = 'relative'
+  inner.appendChild(cursor)
 
   const setVis = (el: Element, vis: string) => {
     const s = (el as HTMLElement | MathMLElement).style
@@ -2365,18 +2369,18 @@ function runTextTypeWriter(
   const placeCursor = (k: number) => {
     let idx = k > 0 ? k - 1 : 0
     let after = k > 0
-    let box = elementLocalBox(revealUnits[idx].el, node)
+    let box = elementLocalBox(revealUnits[idx].el, inner)
     if (box.height <= 0) {
       let found = false
       if (after) {
         for (let j = idx - 1; j >= 0; j--) {
-          const b = elementLocalBox(revealUnits[j].el, node)
+          const b = elementLocalBox(revealUnits[j].el, inner)
           if (b.height > 0) { idx = j; box = b; found = true; break }
         }
       }
       if (!found) {
         for (let j = after ? idx + 1 : 1; j < revealUnits.length; j++) {
-          const b = elementLocalBox(revealUnits[j].el, node)
+          const b = elementLocalBox(revealUnits[j].el, inner)
           if (b.height > 0) { idx = j; box = b; after = false; found = true; break }
         }
       }
@@ -2432,6 +2436,7 @@ function runTextTypeWriter(
     for (const u of revealUnits) setVis(u.el, u.prevVis)
     restoreDom()
     cursor.remove()
+    inner.style.position = prevPosition
   }
   typing.set(node, finish)
   anim.to(state, {
