@@ -19,7 +19,7 @@ import { carryThroughRotation } from '../docfields.ts'
 import { offlineEnabled } from '../update.ts'
 // Every request in the app goes through the one chokepoint (kernel/src/net.ts)
 // so the offline switch cannot be forgotten — see GHSA-5c3x-xqp6-g94r.
-import { netWebSocket, SandboxedError, sharedStorageOrigin } from '../net.ts'
+import { netWebSocket, onOfflineSwitch, SandboxedError, sharedStorageOrigin } from '../net.ts'
 import { appConfig } from '../app.ts'
 import { b64u } from './blobs.ts'
 
@@ -543,8 +543,23 @@ export class OnlineTransport implements Transport {
     this.onStatus?.(s)
   }
 
-  private connect() {
+  private retryTimer: ReturnType<typeof setTimeout> | null = null
+  /** ends this connection now, as a lost one; null while there is none */
+  private hangUp: (() => void) | null = null
+  /** Offline mode was switched, here or in another tab. On: hang up without waiting
+   *  for the relay's answer, so that nobody is told they are live meanwhile. Off: this
+   *  transport is there only while its document is shared, so it connects again. */
+  private readonly unSwitch = onOfflineSwitch((offline) => {
     if (this.closed) return
+    if (offline) { this.hangUp?.(); this.setStatus('closed') }
+    else if (!this.ws && this.url) { this.backoff = 800; this.connect() }
+  })
+
+  private connect() {
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
+    if (this.closed) return
+    // not "connecting": nothing is, until the switch is off again
+    if (offlineEnabled()) { if (this.status !== 'closed') this.setStatus('closed'); this.retry(); return }
     this.setStatus('connecting')
     let ws: WebSocket
     try {
@@ -555,7 +570,7 @@ export class OnlineTransport implements Transport {
       // flap 'connecting' forever. Treat it as TERMINAL, exactly as drop()
       // treats close codes 4001/1008: stop, schedule no reconnect. (The offline
       // switch is different — it can flip back off, so it stays retryable.)
-      if (e instanceof SandboxedError) { this.closed = true; this.setStatus('closed'); return }
+      if (e instanceof SandboxedError) { this.closed = true; this.unSwitch(); this.setStatus('closed'); return }
       this.retry()
       return
     }
@@ -592,7 +607,7 @@ export class OnlineTransport implements Transport {
       if (this.ws !== ws) return
       this.stopHeartbeat()
       this.stopAckWait()
-      this.ws = null
+      this.ws = this.hangUp = null
       this.canShow = false
       // a proof that can no longer arrive; the waiting snapshot sees no socket
       this.settleProof()
@@ -609,11 +624,12 @@ export class OnlineTransport implements Transport {
       this.lostAt ||= this.heard
       try { this.hooks.onLost?.(this.heard) } catch (err) { console.error('[bento-sync]', err) } // still reconnects
       if (code && code >= 4001 && code <= 4003 || code === 1008) this.hooks.onShowClosed?.(code!)
-      if (code === 4001 || code === 1008) { this.closed = true; this.settleShowWaits(false); return }
+      if (code === 4001 || code === 1008) { this.closed = true; this.unSwitch(); this.settleShowWaits(false); return }
       this.retry()
     }
     ws.onclose = drop
     ws.onerror = () => drop()
+    this.hangUp = () => { try { ws.close(1000, 'offline mode') } catch { /* already closing */ } drop() }
   }
 
   private startHeartbeat(ws: WebSocket) {
@@ -639,7 +655,8 @@ export class OnlineTransport implements Transport {
 
   private retry() {
     if (this.closed) return
-    setTimeout(() => this.connect(), this.backoff)
+    if (this.retryTimer) clearTimeout(this.retryTimer)
+    this.retryTimer = setTimeout(() => this.connect(), this.backoff)
     this.backoff = Math.min(this.backoff * 1.8, 30000)
   }
 
@@ -1278,13 +1295,15 @@ export class OnlineTransport implements Transport {
 
   close() {
     this.closed = true
+    this.unSwitch()
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
     if (this.pauseTimer) { clearTimeout(this.pauseTimer); this.pauseTimer = null }
     if (this.editTimer) { clearTimeout(this.editTimer); this.editTimer = null }
     this.stopAckWait()
     if (this.forkRetryTimer) { clearTimeout(this.forkRetryTimer); this.forkRetryTimer = null }
     this.stopHeartbeat()
     this.ws?.close()
-    this.ws = null
+    this.ws = this.hangUp = null
     this.setStatus('closed')
   }
 
@@ -1423,8 +1442,16 @@ export function switchOn(store: Store) {
   })
 }
 
+/** When a share action began: the time, for the other tabs, and how many choices this
+ *  page had heard of by then. The clock can be set, so only the count tells what came
+ *  first here (session.chose, session.cancelled). */
+export interface ShareMark { at: number; heard: number }
+let choicesHeard = 0
+export const countChoice = (): number => ++choicesHeard
+export const shareMark = (): ShareMark => ({ at: Date.now(), heard: choicesHeard })
+
 /** How a document stands before a share action, and when that began, for settleShare. */
-export const shareState = (store: Store) => ({ on: store.doc.collab?.on, shared: store.doc.collab?.shared, at: Date.now() })
+export const shareState = (store: Store) => ({ on: store.doc.collab?.on, shared: store.doc.collab?.shared, at: shareMark() })
 
 /**
  * A share action is over. It switched the document on before it wrote the copy, so

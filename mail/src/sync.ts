@@ -45,6 +45,7 @@ import { openCache, CacheError, type AccountCache, type CachedMailbox } from './
 import { Grants, chooseBackend, type GrantBackend } from './grants.ts';
 import { project, type RemoteBox, type RemoteState } from './remote.ts';
 import { uid, type Account } from './model.ts';
+import { netFetch } from '../../kernel/src/net.ts';
 import type { Store, StoreEvent } from './store.ts';
 import { t } from './i18n.ts';
 
@@ -188,7 +189,7 @@ export class SyncEngine {
 
   constructor(store: Store, o: SyncOptions = {}) {
     this.#store = store;
-    this.#fetch = o.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.#fetch = o.fetch ?? ((input, init) => netFetch(input as string | URL, init));
     this.#backend = o.backend ?? chooseBackend();
     let docId = store.doc.docId;
     this.#recent = Math.max(1, Math.min(RECENT, o.recent ?? RECENT));
