@@ -231,6 +231,10 @@ jobs:
         # Two windows, real keys: tabs, datasets and columns renamed, to taken names
         # too; the cells of both are read as they stand, and in a copy opened afresh.
         run: node scripts/test-dash-rename-browser.mjs
+      - name: a double click on a tab in dash is for that tab
+        # A real mouse, both clicks at one point, while the tabs change their width;
+        # and a right click or a drag begun just after the first click.
+        run: node scripts/test-dash-tabclick-browser.mjs
       - name: rows come and go in dash while somebody else is typing
         # Two windows of one workbook in the built app: the open editor, the undo
         # and the file follow; and the menu without a right click, on a phone.

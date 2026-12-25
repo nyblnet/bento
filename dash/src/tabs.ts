@@ -57,6 +57,8 @@ const LS_SHUT = 'bento-dash-tabs-shut'
 
 /** Pixels of horizontal movement before a press becomes a reorder. */
 const DRAG_SLOP = 4
+/** what comes this soon after a press, at the same point, is about the tab that was pressed (ms) */
+const AT_ONCE = 700
 
 /** Blank rows a new sheet starts with — enough to type into, few enough to save. */
 const NEW_ROWS = 20
@@ -1023,6 +1025,40 @@ export function mountTabs(host: TabsHost): Tabs {
   const sheetOf = (el: HTMLElement): Sheet | undefined =>
     store.doc.sheets.find((s) => s.id === el.dataset.sheet)
 
+  // --- the tab pressed first ----------------------------------------------------
+  //
+  // Opening a tab makes it wider and the one before it narrower, and may scroll the
+  // strip: between the two clicks of a double click the tabs move, and the second
+  // fell on another tab or beside them all. The name then typed went over the data
+  // of that sheet. So whatever follows a press at the same point at once, a second
+  // click, a right click or a drag, is for the tab that was pressed.
+
+  let pressed: { id: string; x: number; y: number; at: number } | null = null
+  /** the tab an event is about, when it is not the one under the pointer */
+  const meant = (e: MouseEvent): HTMLElement | null => {
+    const p = pressed
+    if (!p || Math.abs(e.clientX - p.x) >= DRAG_SLOP || Math.abs(e.clientY - p.y) >= DRAG_SLOP) return null
+    // (the system may allow a double click more time than this)
+    if (e.timeStamp - p.at > AT_ONCE && e.detail < 2) return null
+    if (tabAt(e)?.dataset.sheet === p.id) return null
+    return [...strip.querySelectorAll<HTMLElement>('.dx-tab')].find((el) => el.dataset.sheet === p.id) ?? null
+  }
+  const act: Record<string, (el: HTMLElement, e: MouseEvent) => void> = { mousedown: startDrag, click: openTab, dblclick: renameTab, contextmenu: menuOf }
+  // on the whole bar: the tabs may have moved out from under the pointer altogether
+  for (const [type, run] of Object.entries(act)) nav.addEventListener(type, (ev) => {
+    const e = ev as MouseEvent
+    if (grid.isPointing()) return
+    const el = meant(e)
+    if (el) { e.preventDefault(); e.stopPropagation(); run(el, e) }
+    if (type !== 'mousedown' || e.button !== 0) return
+    const id = el?.dataset.sheet ?? tabAt(e)?.dataset.sheet
+    pressed = id ? { id, x: el ? pressed!.x : e.clientX, y: el ? pressed!.y : e.clientY, at: e.timeStamp } : null
+  }, true)
+
+  // (whoever scrolls the tabs or types something has begun anew)
+  nav.addEventListener('wheel', () => { pressed = null }, { capture: true, passive: true })
+  window.addEventListener('keydown', () => { pressed = null }, true)
+
   // --- switching ---------------------------------------------------------------
 
   // POINT MODE: a tab clicked while a formula is waiting for a reference puts
@@ -1038,10 +1074,9 @@ export function mountTabs(host: TabsHost): Tabs {
     if (grid.pointToSheet(el.dataset.sheet)) suppressClick = true
   }, true)
 
-  strip.addEventListener('click', (e) => {
+  strip.addEventListener('click', (e) => { const el = tabAt(e); if (el) openTab(el); else suppressClick = false })
+  function openTab(el: HTMLElement): void {
     if (suppressClick) { suppressClick = false; return }
-    const el = tabAt(e)
-    if (!el) return
     const sheet = sheetOf(el)
     if (!sheet) return
     // A tab this build cannot open explains itself rather than doing nothing:
@@ -1063,11 +1098,11 @@ export function mountTabs(host: TabsHost): Tabs {
     }
     if (sheet.id === showing()) return
     grid.setSheet(sheet.id)
-  })
+  }
 
-  strip.addEventListener('dblclick', (e) => {
-    const el = tabAt(e)
-    if (!el || ro()) return
+  strip.addEventListener('dblclick', (e) => { const el = tabAt(e); if (el) renameTab(el, e) })
+  function renameTab(el: HTMLElement, e: MouseEvent): void {
+    if (ro()) return
     const sheet = sheetOf(el)
     // A NAME IS A NAME WHATEVER THE KIND, and there is no longer any exception.
     // Renaming writes `setSheetProps`, which touches nothing but the name — but
@@ -1082,15 +1117,14 @@ export function mountTabs(host: TabsHost): Tabs {
     if (!sheet) return
     e.preventDefault()
     startRename(el, sheet)
-  })
+  }
 
-  strip.addEventListener('contextmenu', (e) => {
-    const el = tabAt(e)
-    if (!el) return
+  strip.addEventListener('contextmenu', (e) => { const el = tabAt(e); if (el) menuOf(el, e) })
+  function menuOf(el: HTMLElement, e: MouseEvent): void {
     e.preventDefault()
     const sheet = sheetOf(el)
     if (sheet) openMenu(el, sheet)
-  })
+  }
 
   // A mouse wheel has no horizontal axis, so without this a twenty-sheet strip
   // is reachable only by dragging its scrollbar. Claimed ONLY when the strip
@@ -1147,10 +1181,9 @@ export function mountTabs(host: TabsHost): Tabs {
 
   let suppressClick = false
 
-  strip.addEventListener('mousedown', (down) => {
+  strip.addEventListener('mousedown', (down) => { const el = tabAt(down); if (el) startDrag(el, down) })
+  function startDrag(el: HTMLElement, down: MouseEvent): void {
     if (down.button !== 0 || ro()) return
-    const el = tabAt(down)
-    if (!el) return
     const id = el.dataset.sheet
     if (!id) return
     const startX = down.clientX
@@ -1196,7 +1229,7 @@ export function mountTabs(host: TabsHost): Tabs {
     }
     window.addEventListener('mousemove', move)
     window.addEventListener('mouseup', up)
-  })
+  }
 
   /** Which GAP the pointer is over: 0 before the first tab, n after the last. */
   function gapAt(clientX: number): number {

@@ -91,6 +91,7 @@ export const ENTRIES = [
   { rig: 'test-dash-typing-browser.mjs', tier: 'full', why: 'drives a browser and types every value with real keys at a person\'s pace (about 45 s here), which is the point of it' },
   { rig: 'test-dash-back.ts', tier: 'fast', why: 'an undone row, column or tab goes back beside its neighbours, whoever worked there since; node only, seconds' },
   { rig: 'test-dash-rename.ts', tier: 'fast', why: 'a tab, a dataset and a column get other names, taken ones too, and every number stays; node only, seconds' },
+  { rig: 'test-dash-tabclick-browser.mjs', tier: 'full', why: 'a real mouse on every tab from every other one, at both ends' },
   { rig: 'test-dash-rename-browser.mjs', tier: 'full', why: 'two windows with real keys; reads the numbers in the cells of both after a rename, and opens each result again' },
   { rig: 'test-dash-two-typing-browser.mjs', tier: 'full', why: 'drives two windows and types every letter with real keys between a colleague\'s edits (about 60 s here), which is the point of it' },
   { rig: 'test-dash-excelresults-browser.mjs', tier: 'full', why: 'drives a browser (about 12 s here). The answers are fast rows in test-dash-excel-docs.ts' },

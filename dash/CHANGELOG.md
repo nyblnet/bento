@@ -131,6 +131,10 @@ The version that came out of watching somebody use 0.2.0.
   rows and columns you put in meanwhile, a new name and a new formula. Only when a
   colleague changes the type of the column at that moment is it gone: you are told
   what it was, to type it again.
+- **A double click on a tab renames that tab.** The tabs move a little when another
+  one opens, so the second click could fall on the next tab, and the name you typed
+  went over the first cell of that sheet. A right click or a drag right after the
+  first click is for the tab you pressed as well.
 - **Typing the name of a column goes on while a colleague works.** The heading was
   closed in the middle of the word, with half a name that nobody else got, and the
   rest went into a cell.
