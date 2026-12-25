@@ -1553,4 +1553,8 @@ export const strings: Catalog = {
   "Add border": "بارڈر شامل کریں",
   "Border width": "بارڈر کی چوڑائی",
   "Padding": "پیڈنگ",
+  "Typewriter (s)": "ٹائپ رائٹر (سیکنڈ)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "پوری پریزنٹیشن کے لیے۔ ٹائپ رائٹر اینیمیشن کے لیے فی حرف سیکنڈ (0.08–1)۔",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "ظاہر ہوتے وقت متن یا کوڈ کرسر کے پیچھے ایک ایک حرف ٹائپ ہوتا ہے",
+  "Unchanged text stays steady; new text types in while position and size morph.": "غیر تبدیل شدہ متن برقرار رہتا ہے؛ جگہ اور سائز مورف ہوتے وقت نیا متن ٹائپ ہوتا ہے۔",
 }

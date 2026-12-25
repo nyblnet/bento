@@ -1527,4 +1527,8 @@ export const strings: Catalog = {
   "Add border": "테두리 추가",
   "Border width": "테두리 두께",
   "Padding": "안쪽 여백",
+  "Typewriter (s)": "타자기 (초)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "전체 덱 설정. 타자기 애니메이션의 글자당 초(0.08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "텍스트나 코드가 나타날 때 커서를 따라 한 글자씩 입력됩니다",
+  "Unchanged text stays steady; new text types in while position and size morph.": "바뀌지 않은 텍스트는 그대로 유지되고, 위치와 크기가 모프되는 동안 새 텍스트가 입력됩니다.",
 }

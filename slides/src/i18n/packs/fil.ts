@@ -1552,4 +1552,8 @@ export const strings: Catalog = {
   "Add border": "Magdagdag ng border",
   "Border width": "Lapad ng border",
   "Padding": "Padding",
+  "Typewriter (s)": "Typewriter (s)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Para sa buong deck. Segundo bawat karakter para sa mga typewriter animation (0.08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "Isa-isang tina-type ang teksto o code, karakter bawat karakter, kasunod ng cursor, kapag lumabas ito",
+  "Unchanged text stays steady; new text types in while position and size morph.": "Mananatili ang hindi nagbagong teksto; tina-type ang bagong teksto habang nagmo-morph ang posisyon at laki.",
 }

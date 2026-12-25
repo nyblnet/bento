@@ -1536,4 +1536,8 @@ export const strings: Catalog = {
   "Add border": "הוספת מסגרת",
   "Border width": "עובי מסגרת",
   "Padding": "ריפוד",
+  "Typewriter (s)": "מכונת כתיבה (שנ׳)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "לכל המצגת. שניות לכל תו בהנפשות מכונת כתיבה (0.08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "הטקסט או הקוד מוקלד תו אחר תו, מאחורי סמן, כשהוא מופיע",
+  "Unchanged text stays steady; new text types in while position and size morph.": "טקסט שלא השתנה נשאר קבוע; טקסט חדש מוקלד בזמן שהמיקום והגודל משתנים.",
 }

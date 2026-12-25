@@ -655,7 +655,6 @@ export const de: Catalog = {
   'This slide’s background colour': 'Hintergrundfarbe dieser Folie',
   'How long the entrance takes, in seconds': 'Dauer des Eingangs in Sekunden',
   'Numbers in this text count up from zero when the slide enters': 'Zahlen in diesem Text zählen beim Folieneintritt von null hoch',
-  'Code types in a character at a time, behind a cursor, when it appears': 'Code wird beim Erscheinen Zeichen für Zeichen hinter einem Cursor getippt',
   'How far the Ken Burns zoom travels': 'Wie weit der Ken-Burns-Zoom fährt',
   'A repeating animation: marching dashes along strokes, or motion along a drawn path': 'Eine Endlos-Animation: wandernde Striche entlang Konturen oder Bewegung entlang eines gezeichneten Pfads',
   'The motion path — edit it as draggable points on the canvas': 'Der Bewegungspfad — als ziehbare Punkte auf der Leinwand editierbar',
@@ -1473,4 +1472,8 @@ export const de: Catalog = {
   "Add border": "Rahmen hinzufügen",
   "Border width": "Rahmenbreite",
   "Padding": "Innenabstand",
+  "Typewriter (s)": "Schreibmaschine (Sek.)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Für die gesamte Präsentation. Sekunden pro Zeichen für Schreibmaschinen-Animationen (0,08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "Text oder Code wird beim Erscheinen Zeichen für Zeichen hinter einem Cursor getippt",
+  "Unchanged text stays steady; new text types in while position and size morph.": "Unveränderter Text bleibt stehen; neuer Text wird getippt, während Position und Größe morphen.",
 }

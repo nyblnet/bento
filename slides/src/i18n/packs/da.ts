@@ -1535,4 +1535,8 @@ export const strings: Catalog = {
   "Add border": "Tilføj kant",
   "Border width": "Kantbredde",
   "Padding": "Indvendig margen",
+  "Typewriter (s)": "Skrivemaskine (s)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "For hele præsentationen. Sekunder pr. tegn for skrivemaskineanimationer (0,08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "Tekst eller kode skrives ét tegn ad gangen bag en markør, når den vises",
+  "Unchanged text stays steady; new text types in while position and size morph.": "Uændret tekst bliver stående; ny tekst skrives ind, mens placering og størrelse morpher.",
 }

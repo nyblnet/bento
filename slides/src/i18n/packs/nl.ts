@@ -1531,4 +1531,8 @@ export const strings: Catalog = {
   "Add border": "Rand toevoegen",
   "Border width": "Randbreedte",
   "Padding": "Binnenmarge",
+  "Typewriter (s)": "Typemachine (s)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Voor de hele presentatie. Seconden per teken voor typemachine-animaties (0,08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "Tekst of code verschijnt teken voor teken achter een cursor zodra het wordt weergegeven",
+  "Unchanged text stays steady; new text types in while position and size morph.": "Ongewijzigde tekst blijft staan; nieuwe tekst wordt ingetypt terwijl positie en grootte morphen.",
 }

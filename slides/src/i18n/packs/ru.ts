@@ -1535,4 +1535,8 @@ export const strings: Catalog = {
   "Add border": "Добавить рамку",
   "Border width": "Толщина рамки",
   "Padding": "Внутренний отступ",
+  "Typewriter (s)": "Пишущая машинка (с)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Для всей презентации. Секунд на символ в анимации пишущей машинки (0,08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "Текст или код печатается по одному символу за курсором, когда появляется",
+  "Unchanged text stays steady; new text types in while position and size morph.": "Неизменившийся текст остаётся на месте; новый текст печатается, пока положение и размер трансформируются.",
 }

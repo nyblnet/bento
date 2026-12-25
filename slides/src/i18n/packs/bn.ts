@@ -1546,4 +1546,8 @@ export const strings: Catalog = {
   "Add border": "বর্ডার যোগ করুন",
   "Border width": "বর্ডারের প্রস্থ",
   "Padding": "প্যাডিং",
+  "Typewriter (s)": "টাইপরাইটার (সে.)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "পুরো ডেকের জন্য। টাইপরাইটার অ্যানিমেশনে প্রতি অক্ষরের সেকেন্ড (0.08–1)।",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "দেখা দেওয়ার সময় লেখা বা কোড কার্সরের পেছনে একটি একটি অক্ষর করে টাইপ হয়",
+  "Unchanged text stays steady; new text types in while position and size morph.": "অপরিবর্তিত লেখা স্থির থাকে; অবস্থান ও আকার মর্ফ হওয়ার সময় নতুন লেখা টাইপ হয়।",
 }

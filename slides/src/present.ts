@@ -42,12 +42,17 @@ import { offlineEnabled, onOfflineSwitch } from '../../kernel/src/net.ts'
 import { countPlan } from './countnumber'
 import { preparePathMorph, type PathMorphPlan } from './pathmorph'
 import { shortenPathEnds, tipInsetPx } from './tips'
+import {
+  TYPE_WRITER_DURATION_DEFAULT,
+  TYPE_WRITER_MAX_TOTAL,
+  planUnitTypeWriter,
+  resolveTypeWriterSeconds,
+  segmentChars,
+  typeWriterTiming,
+} from './texttypewriter'
 
-const TYPE_WRITER_DURATION_DEFAULT = 0.08
 /** Seconds per typed character, per-deck by doc.present.typeWriterSeconds. */
 let TYPE_WRITER_DURATION = TYPE_WRITER_DURATION_DEFAULT
-/** No typewriter run lasts longer than this; a long snippet types faster. */
-const TYPE_WRITER_MAX_TOTAL = 6
 
 export interface PresentSession {
   exit(): void
@@ -105,7 +110,7 @@ export function startPresentation(
     broadcast?: PresentBroadcast
   } = {},
 ): PresentSession {
-  TYPE_WRITER_DURATION = Math.min(1, Math.max(0.08, doc.present?.typeWriterSeconds ?? TYPE_WRITER_DURATION_DEFAULT))
+  TYPE_WRITER_DURATION = resolveTypeWriterSeconds(doc.present?.typeWriterSeconds)
 
   const overlay = document.createElement('div')
   overlay.className = 'bento-present-overlay'
@@ -210,6 +215,7 @@ export function startPresentation(
     for (const el of r.hide) {
       const node = section.querySelector<HTMLElement>(`[data-el-id="${CSS.escape(el.id)}"]`)
       if (!node) continue
+      settleTypeWriter(node)
       anim.killTweensOf(node)
       applyElementFrame(node, el)
       resetXform(node)
@@ -1458,6 +1464,7 @@ export function startPresentation(
     // The incoming section may still carry span state from a PREVIOUS visit
     // (Reveal keeps sections mounted) — start clean before any fx runs.
     sweepSymbolSpans(to)
+    settleTypeWriter(to)
     clearBlueprintOverlays(to)
     const forward = toIdx > fromIdx
     // Reveal steps: forward arrives with them hidden, backward fully shown —
@@ -1862,7 +1869,11 @@ function runEnterFx(slide: Slide, section: HTMLElement, only?: Set<string>, reve
       )
     }
     if (fx.countUp) runCountUp(node)
-    if (fx.typeWriter) runTypeWriter(node, [...node.querySelectorAll<HTMLElement>('[data-sym]')], 0.12 + Math.min(step, 24) * 0.05)
+    if (fx.typeWriter) {
+      const twDelay = (revealing ? 0 : 0.12) + Math.min(step, 24) * 0.05
+      if (el.type === 'text') runTextTypeWriter(node, twDelay, undefined, textCursorFallback(el))
+      else if (el.type === 'code') runTypeWriter(node, [...node.querySelectorAll<HTMLElement>('[data-sym]')], twDelay)
+    }
   })
   settleGuarantee(entering.map(([el, node]) => [node, el]))
 }
@@ -1976,7 +1987,7 @@ function runTypeWriter(node: HTMLElement, tokens: HTMLElement[], delay = 0) {
     total += len
   }
   if (!total) return
-  const per = Math.min(TYPE_WRITER_DURATION, TYPE_WRITER_MAX_TOTAL / total)
+  const { totalDuration } = typeWriterTiming(total, TYPE_WRITER_DURATION, TYPE_WRITER_MAX_TOTAL)
   // The cursor exists only while a run does. It is never part of the model
   // render, so the editor canvas, thumbnails, print and the file preview
   // cannot show it.
@@ -2013,12 +2024,331 @@ function runTypeWriter(node: HTMLElement, tokens: HTMLElement[], delay = 0) {
   typing.set(node, finish)
   anim.to(state, {
     k: total,
-    duration: per * total,
+    duration: totalDuration,
     delay,
     ease: 'none',
     onUpdate: () => paint(Math.floor(state.k)),
     onComplete: () => {
       paint(total)
+      anim.to(cursor, { opacity: 0, duration: 0.3, delay: 0.6, ease: 'power2.out', onComplete: finish })
+    },
+  })
+}
+
+const TW_BLOCK_TAGS = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'BLOCKQUOTE', 'PRE'])
+const TW_SKIP_WS_PARENTS = new Set(['UL', 'OL'])
+const TW_ATOM_TAGS = new Set(['MATH', 'IMG', 'SVG'])
+const TW_HIDE_CONTAINERS = new Set(['LI', 'CODE', 'MARK', 'A', 'U', 'S', 'DEL', 'INS'])
+
+type TextUnitItem =
+  | { kind: 'break'; key: '\n' }
+  | { kind: 'atom'; key: string; el: Element }
+  | { kind: 'char'; key: string; textNode: Text; start: number; end: number }
+
+/**
+ * Walk a `.bento-text-inner` subtree into reading-order typing units. Inline
+ * markup (`<b>`, `<i>`, `<u>`, `<a>`, `<ul><li>`, …) stays intact; MathML
+ * (`<math>`) and embedded graphics are treated as single opaque atoms so
+ * internal math DOM is never shattered.
+ */
+function collectTextUnits(root: HTMLElement): TextUnitItem[] {
+  const items: TextUnitItem[] = []
+  let hasContent = false
+  let pendingBreak = false
+
+  const flushBreak = () => {
+    if (pendingBreak && hasContent) items.push({ kind: 'break', key: '\n' })
+    pendingBreak = false
+  }
+
+  const walk = (node: Node) => {
+    if (node.nodeType === 3) {
+      const textNode = node as Text
+      const data = textNode.data
+      if (!data) return
+      const parentTag = textNode.parentElement?.tagName.toUpperCase() ?? ''
+      if (TW_SKIP_WS_PARENTS.has(parentTag) && !/\S/.test(data)) return
+      const chars = segmentChars(data)
+      if (!chars.length) return
+      flushBreak()
+      let off = 0
+      for (const ch of chars) {
+        items.push({ kind: 'char', key: ch, textNode, start: off, end: off + ch.length })
+        off += ch.length
+      }
+      hasContent = true
+      return
+    }
+    if (node.nodeType !== 1) return
+    const el = node as Element
+    const tag = el.tagName.toUpperCase()
+    if (tag === 'BR') {
+      if (hasContent) pendingBreak = true
+      return
+    }
+    if (TW_ATOM_TAGS.has(tag) || el.classList?.contains('bento-math')) {
+      flushBreak()
+      items.push({ kind: 'atom', key: `\uFFFC${el.textContent ?? ''}`, el })
+      hasContent = true
+      return
+    }
+    const isBlock = TW_BLOCK_TAGS.has(tag) && el !== root
+    if (isBlock && hasContent) pendingBreak = true
+    for (let child = el.firstChild; child; child = child.nextSibling) walk(child)
+    if (isBlock && hasContent) pendingBreak = true
+  }
+
+  walk(root)
+  return items
+}
+
+/** Element box in `host`'s unscaled local CSS pixels (immune to stage/morph transforms). */
+function elementLocalBox(el: Element, host: HTMLElement): { left: number; top: number; width: number; height: number } {
+  if (el instanceof HTMLElement) {
+    let left = el.offsetLeft
+    let top = el.offsetTop
+    let p = el.offsetParent as HTMLElement | null
+    while (p && p !== host && host.contains(p)) {
+      left += p.offsetLeft
+      top += p.offsetTop
+      p = p.offsetParent as HTMLElement | null
+    }
+    return { left, top, width: el.offsetWidth, height: el.offsetHeight }
+  }
+  const hb = host.getBoundingClientRect()
+  const rb = el.getBoundingClientRect()
+  const sx = host.offsetWidth ? hb.width / host.offsetWidth : 1
+  const sy = host.offsetHeight ? hb.height / host.offsetHeight : 1
+  return {
+    left: sx ? (rb.left - hb.left) / sx : 0,
+    top: sy ? (rb.top - hb.top) / sy : 0,
+    width: sx ? rb.width / sx : 0,
+    height: sy ? rb.height / sy : 0,
+  }
+}
+
+/** Fallback cursor ink when text uses a transparent fill (gradient or outline-only text). */
+function textCursorFallback(el: SlideElement): string | undefined {
+  if (el.type !== 'text') return undefined
+  const raw = el.colorGradient?.stops?.[0]?.color
+    ?? (el.textStroke?.fill === 'none' ? el.textStroke.color : undefined)
+    ?? el.color
+  return raw ? cssColor(raw, 'currentColor') : undefined
+}
+
+/**
+ * Typewriter for text elements (`fx.typeWriter` on `TextElement`).
+ *
+ * Keeps full layout stability by hiding unrevealed suffix graphemes with
+ * `visibility: hidden` inside temporary inline spans (preserving every tag,
+ * font, line wrap and alignment) and restores the exact original text nodes on
+ * settle. During a morph, `fromNode`'s leading common prefix stays untouched
+ * and visible immediately while only the new or changed suffix types out.
+ */
+function runTextTypeWriter(
+  node: HTMLElement,
+  delay = 0,
+  fromNode?: HTMLElement,
+  fallbackColor?: string,
+) {
+  settleTypeWriter(node)
+  const inner = node.querySelector<HTMLElement>('.bento-text-inner')
+  if (!inner) return
+  const fromInner = fromNode?.querySelector<HTMLElement>('.bento-text-inner') ?? undefined
+  const fromItems = fromInner ? collectTextUnits(fromInner) : []
+  const toItems = collectTextUnits(inner)
+  if (!toItems.length) return
+
+  const plan = planUnitTypeWriter(
+    toItems.map((u) => u.key),
+    {
+      fromKeys: fromItems.map((u) => u.key),
+      secondsPerChar: TYPE_WRITER_DURATION,
+      maxTotal: TYPE_WRITER_MAX_TOTAL,
+      isStructural: (k) => k === '\n',
+    },
+  )
+  if (!plan.typedUnitCount) return
+
+  // Ancestors inside `inner` that already hold kept prefix content stay visible
+  // from frame 0; containers with only suffix content hide until their first unit.
+  const hasKeptPrefix = new Set<Element>()
+  for (let i = 0; i < plan.prefixKeyCount; i++) {
+    const item = toItems[i]
+    let cur: Element | null = item.kind === 'char' ? item.textNode.parentElement
+      : item.kind === 'atom' ? item.el : null
+    while (cur && cur !== inner) {
+      hasKeptPrefix.add(cur)
+      cur = cur.parentElement
+    }
+  }
+
+  const suffixByTextNode = new Map<Text, Array<{ itemIdx: number; start: number; end: number; ch: string }>>()
+  for (let i = plan.prefixKeyCount; i < toItems.length; i++) {
+    const item = toItems[i]
+    if (item.kind !== 'char') continue
+    let list = suffixByTextNode.get(item.textNode)
+    if (!list) { list = []; suffixByTextNode.set(item.textNode, list) }
+    list.push({ itemIdx: i, start: item.start, end: item.end, ch: item.key })
+  }
+
+  const restores: Array<{ parent: Node; original: Text; inserted: Node[] }> = []
+  const charSpansByItem = new Map<number, HTMLSpanElement>()
+  for (const [textNode, entries] of suffixByTextNode) {
+    const parent = textNode.parentNode
+    if (!parent) continue
+    const data = textNode.data
+    const firstStart = entries[0].start
+    const lastEnd = entries[entries.length - 1].end
+    const inserted: Node[] = []
+    const frag = document.createDocumentFragment()
+    if (firstStart > 0) {
+      const prefixNode = document.createTextNode(data.slice(0, firstStart))
+      frag.appendChild(prefixNode)
+      inserted.push(prefixNode)
+    }
+    for (const e of entries) {
+      const span = document.createElement('span')
+      span.className = 'bento-tw-ch'
+      span.textContent = e.ch
+      frag.appendChild(span)
+      inserted.push(span)
+      charSpansByItem.set(e.itemIdx, span)
+    }
+    if (lastEnd < data.length) {
+      const tailNode = document.createTextNode(data.slice(lastEnd))
+      frag.appendChild(tailNode)
+      inserted.push(tailNode)
+    }
+    parent.replaceChild(frag, textNode)
+    restores.push({ parent, original: textNode, inserted })
+  }
+
+  const restoreDom = () => {
+    for (const r of restores) {
+      if (r.inserted[0]?.parentNode === r.parent) r.parent.insertBefore(r.original, r.inserted[0])
+      for (const n of r.inserted) n.parentNode?.removeChild(n)
+    }
+  }
+
+  const revealUnits: Array<{ el: Element; prevVis: string; shown: boolean }> = []
+  for (let i = plan.prefixKeyCount; i < toItems.length; i++) {
+    const item = toItems[i]
+    if (item.kind === 'break') continue
+    const el = item.kind === 'atom' ? item.el : charSpansByItem.get(i)
+    if (!el) continue
+    const prevVis = (el as HTMLElement | MathMLElement).style?.visibility ?? ''
+    revealUnits.push({ el, prevVis, shown: true })
+  }
+  if (!revealUnits.length) { restoreDom(); return }
+
+  const containerFirst = new Map<HTMLElement, number>()
+  revealUnits.forEach((u, idx) => {
+    let cur = u.el.parentElement
+    while (cur && cur !== inner) {
+      if (TW_HIDE_CONTAINERS.has(cur.tagName.toUpperCase()) && !hasKeptPrefix.has(cur) && !containerFirst.has(cur)) {
+        containerFirst.set(cur, idx)
+      }
+      cur = cur.parentElement
+    }
+  })
+  const containers = [...containerFirst.entries()].map(([el, firstIdx]) => ({
+    el,
+    firstIdx,
+    prevVis: el.style.visibility,
+    hidden: false,
+  }))
+
+  const cursor = document.createElement('span')
+  cursor.className = 'bento-tw-cursor'
+  cursor.setAttribute('aria-hidden', 'true')
+  node.appendChild(cursor)
+
+  const setVis = (el: Element, vis: string) => {
+    const s = (el as HTMLElement | MathMLElement).style
+    if (s) s.visibility = vis
+  }
+
+  const placeCursor = (k: number) => {
+    let idx = k > 0 ? k - 1 : 0
+    let after = k > 0
+    let box = elementLocalBox(revealUnits[idx].el, node)
+    if (box.height <= 0) {
+      let found = false
+      if (after) {
+        for (let j = idx - 1; j >= 0; j--) {
+          const b = elementLocalBox(revealUnits[j].el, node)
+          if (b.height > 0) { idx = j; box = b; found = true; break }
+        }
+      }
+      if (!found) {
+        for (let j = after ? idx + 1 : 1; j < revealUnits.length; j++) {
+          const b = elementLocalBox(revealUnits[j].el, node)
+          if (b.height > 0) { idx = j; box = b; after = false; found = true; break }
+        }
+      }
+      if (!found) { cursor.style.visibility = 'hidden'; return }
+    }
+    cursor.style.visibility = ''
+    const cs = getComputedStyle(revealUnits[idx].el)
+    const rtl = cs.direction === 'rtl'
+    const x = after ? (rtl ? box.left : box.left + box.width) : (rtl ? box.left + box.width : box.left)
+    const h = Math.max(10, Math.round(box.height * 0.9))
+    const w = Math.max(2, Math.round(h * 0.07))
+    const y = box.top + (box.height - h) / 2
+    cursor.style.width = `${w}px`
+    cursor.style.height = `${h}px`
+    cursor.style.transform = `translate(${x}px, ${y}px)`
+    const ink = cs.color
+    cursor.style.background = !ink || ink === 'rgba(0, 0, 0, 0)' || ink === 'transparent'
+      ? (fallbackColor || 'currentColor')
+      : ink
+  }
+
+  let lastK = -1
+  const paint = (k: number) => {
+    const clamped = Math.max(0, Math.min(revealUnits.length, k))
+    if (clamped === lastK) return
+    lastK = clamped
+    for (let i = 0; i < revealUnits.length; i++) {
+      const show = i < clamped
+      const u = revealUnits[i]
+      if (u.shown !== show) {
+        u.shown = show
+        setVis(u.el, show ? u.prevVis : 'hidden')
+      }
+    }
+    for (const c of containers) {
+      const hide = clamped <= c.firstIdx
+      if (c.hidden !== hide) {
+        c.hidden = hide
+        c.el.style.visibility = hide ? 'hidden' : c.prevVis
+      }
+    }
+    placeCursor(clamped)
+  }
+
+  paint(0)
+  const state = { k: 0 }
+  const finish = () => {
+    if (typing.get(node) !== finish) return
+    typing.delete(node)
+    anim.killTweensOf(state)
+    anim.killTweensOf(cursor)
+    for (const c of containers) c.el.style.visibility = c.prevVis
+    for (const u of revealUnits) setVis(u.el, u.prevVis)
+    restoreDom()
+    cursor.remove()
+  }
+  typing.set(node, finish)
+  anim.to(state, {
+    k: revealUnits.length,
+    duration: plan.totalDuration,
+    delay,
+    ease: 'none',
+    onUpdate: () => paint(Math.floor(state.k)),
+    onComplete: () => {
+      paint(revealUnits.length)
       anim.to(cursor, { opacity: 0, duration: 0.3, delay: 0.6, ease: 'power2.out', onComplete: finish })
     },
   })
@@ -2335,7 +2665,10 @@ function morphMathSymbols(
     .filter((s) => !fromAt.has(s.dataset.sym!))
   // A typewriter element types its new text instead, once the travel is under way.
   // When a blueprint overlay is active, it drives the staggered pure fade for fresh tokens.
-  if (b.fx?.typeWriter) runTypeWriter(to, fresh, duration * 0.4)
+  if (b.type === 'code' && b.fx?.typeWriter) {
+    runTypeWriter(to, fresh, duration * 0.4)
+    scope.add(() => settleTypeWriter(to))
+  }
   else if (!blueprint) fresh.forEach((s, i) => {
     anim.fromTo(s, { opacity: 0 }, {
       opacity: 1,
@@ -2543,7 +2876,9 @@ function runMorph(
     if (m?.showOnHover && m.showOnHover !== activeSet) continue // hover-revealed, stays hidden
     if (m?.fx?.typeWriter) {
       // new to this slide: it types in, all of it — and rises only if it asked to
-      runTypeWriter(n, [...n.querySelectorAll<HTMLElement>('[data-sym]')], deckDuration * 0.4)
+      if (m.type === 'text') runTextTypeWriter(n, deckDuration * 0.4, undefined, textCursorFallback(m))
+      else if (m.type === 'code') runTypeWriter(n, [...n.querySelectorAll<HTMLElement>('[data-sym]')], deckDuration * 0.4)
+      scope.add(() => settleTypeWriter(n))
       if (!m.fx.enter) continue
     }
     entering.push([n, m?.opacity ?? 1])
@@ -2595,6 +2930,7 @@ function runMorph(
   const resetMatchedNode = (node: HTMLElement, b: SlideElement) => {
     anim.killTweensOf(node)
     sweepSymbolSpans(node)
+    settleTypeWriter(node)
     node.style.transformOrigin = ''
     applyElementFrame(node, b)
     resetXform(node)
@@ -2703,13 +3039,23 @@ function runMorph(
       })
     }
 
-    morphMathSymbols(
-      symCache.get(symKey(fromIdx, id)),
-      structCache.get(symKey(fromIdx, id)),
-      node, a, b, duration, passScope, blueprint,
-    )
+    if (!(b.type === 'text' && b.fx?.typeWriter)) {
+      morphMathSymbols(
+        symCache.get(symKey(fromIdx, id)),
+        structCache.get(symKey(fromIdx, id)),
+        node, a, b, duration, passScope, blueprint,
+      )
+    }
 
     blueprint?.finish()
+
+    if (b.type === 'text' && b.fx?.typeWriter) {
+      const fromNode = a.type === 'text' ? fromEls.get(id) : undefined
+      if (a.type !== 'text' || a.html !== b.html || b.html.includes('{{')) {
+        runTextTypeWriter(node, duration * 0.4, fromNode, textCursorFallback(b))
+        passScope.add(() => settleTypeWriter(node))
+      }
+    }
 
     // Styles morph straight from the model — exact values, no DOM sniffing.
     if (a.opacity !== b.opacity) {

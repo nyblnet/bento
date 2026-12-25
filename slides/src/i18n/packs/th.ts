@@ -1537,4 +1537,8 @@ export const strings: Catalog = {
   "Add border": "เพิ่มขอบ",
   "Border width": "ความหนาขอบ",
   "Padding": "ระยะขอบใน",
+  "Typewriter (s)": "พิมพ์ดีด (วินาที)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "ทั้งชุดสไลด์ วินาทีต่อตัวอักษรสำหรับแอนิเมชันพิมพ์ดีด (0.08–1)",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "ข้อความหรือโค้ดค่อย ๆ พิมพ์ทีละตัวอักษรตามเคอร์เซอร์เมื่อปรากฏ",
+  "Unchanged text stays steady; new text types in while position and size morph.": "ข้อความที่เหมือนเดิมจะคงอยู่ ส่วนข้อความใหม่จะค่อย ๆ พิมพ์ขณะตำแหน่งและขนาดมอร์ฟ",
 }

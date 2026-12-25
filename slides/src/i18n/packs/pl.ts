@@ -1534,4 +1534,8 @@ export const strings: Catalog = {
   "Add border": "Dodaj obramowanie",
   "Border width": "Grubość obramowania",
   "Padding": "Margines wewnętrzny",
+  "Typewriter (s)": "Maszyna do pisania (s)",
+  "Deck-wide. Seconds per character for typewriter animations (0.08–1).": "Dla całej prezentacji. Sekundy na znak w animacjach maszyny do pisania (0,08–1).",
+  "Text or code types in a character at a time, behind a cursor, when it appears": "Tekst lub kod pojawia się znak po znaku, za kursorem, gdy element się wyświetla",
+  "Unchanged text stays steady; new text types in while position and size morph.": "Niezmieniony tekst pozostaje na miejscu; nowy tekst wpisuje się podczas przekształcania położenia i rozmiaru.",
 }
