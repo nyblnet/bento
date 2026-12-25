@@ -238,7 +238,13 @@ pre-1.0.
 - **The typewriter effect can run faster,** down to 0.01 seconds per character
   (it stopped at 0.08). It is a setting of the deck, `typeWriterSeconds` under
   `present` in the document JSON; the usual speed is unchanged, and 1.3.2 and
-  earlier play a faster setting at 0.08.
+  earlier play a faster setting at 0.08. Thanks to tikurahul.
+<!-- PLACE FOR #1395. NOT in this release as it stands. If it is merged first, move this line out, to the left margin; delete the comment before signing either way:
+    - **Formulas with a macro inside brackets draw again,** such as (\dd x), (\grad f) or a macro of your own in ( ) or [ ]; before, the whole formula failed. Thanks to lvhaojie456.
+-->
+<!-- PLACE FOR #1165. NOT in this release as it stands. It is for people who build Bento from source, not for deck users. If it is merged first, move this line out, to the left margin; delete the comment before signing either way:
+    - **Building the single file works on Windows,** from Git Bash. Thanks to terminalchai.
+-->
 - **Saving works in more places.** Where the browser refuses to show its save
   dialog, Bento downloads the file instead. In a very large deck (over about
   127 MB), automatic saving no longer stops for good when the browser can't

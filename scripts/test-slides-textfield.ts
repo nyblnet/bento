@@ -151,11 +151,16 @@ console.log('\n3. after the fence, html is empty everywhere and no prose is left
   const F = P.save(), P2 = new Peer('p2aaaaaa', F.json, F.state)
   ok(type(P2) === 'code' && html(P2) === '' && !F.json.includes('secret words'), `receiver saved and reopened: html "", no prose in its document (${J(html(P2))})`)
   for (const c of [P, Q, N]) if (J(c.doc).includes('secret words')) ok(false, 'a receiver document holds the prose')
-  // What was deleted leaves its identity behind, never its content (docs/PLATFORM.md §5):
-  // the history keeps every letter's id, marked deleted, and no letter.
-  const tj = A.st.toJSON()
-  const toks = (tj.txt?.['s1\u001ft1']?.toks ?? []) as Array<{ t?: string; d?: unknown }>
-  ok(toks.length === 'secret words'.length && toks.every((t) => t.d) && !toks.some((t) => t.t?.trim()) && !J(tj).includes('secret words'), `the sync history keeps ${toks.length} deleted ids and none of the old text (${J(toks[0])})`)
+  // What was deleted leaves its identity behind, never its content (#1406, docs/PLATFORM.md §5):
+  // no saved state holds the words, the letters' ids stay, and every copy still agrees.
+  const states = { sender: A.st.toJSON(), receiver: P.st.toJSON(), 'receiver by snapshot': Q.st.toJSON(), newcomer: N.st.toJSON() }
+  for (const [who, st] of Object.entries(states)) {
+    const toks = (st.txt?.['s1\u001ft1']?.toks ?? []) as Array<{ t?: string; d?: unknown }>
+    ok(toks.length === 'secret words'.length && toks.every((t) => t.d && !t.t) && !J(st).includes('secret words'), `${who}: the saved state keeps ${toks.length} deleted ids and none of the words (${J(toks[0])})`)
+  }
+  // (the order of an element's keys may differ between copies; what they hold may not)
+  const sorted = (v: any): any => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v
+  ok([P, Q, N].every((c) => J(sorted(c.doc.slides)) === J(sorted(A.store.doc.slides))), 'and every copy holds the same slides')
 }
 
 console.log('\n3b. KNOWN RESIDUAL: words typed by someone else while the box converts stay hidden in html')
