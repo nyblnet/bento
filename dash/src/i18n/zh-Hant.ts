@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Tab inserts · Esc closes": "Tab 插入 · Esc 關閉",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",
