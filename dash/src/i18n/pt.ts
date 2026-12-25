@@ -1406,6 +1406,7 @@ export const pt: Catalog = {
   "＋ Comment on the selected cell": "＋ Comentar na célula selecionada",
   "Delete \"{name}\" and its {n} rows?": "Excluir “{name}” e suas {n} linhas?",
   "This workbook is shared: people who already have it may still have this sheet.": "Esta pasta de trabalho está compartilhada: quem já a tem pode continuar com esta planilha.",
+  "Some of what was written on “{name}” before it was deleted could not be brought back.": "Parte do que foi escrito em “{name}” antes da exclusão não pôde ser recuperada.",
   "Delete \"{name}\"?": "Excluir “{name}”?",
   "Open \"{name}\" as a spreadsheet": "Abrir “{name}” como planilha",
   "Not a number — left out of totals, and a formula that reads it gives #VALUE!": "Não é um número — fica fora dos totais, e uma fórmula que o lê dá #VALUE!",

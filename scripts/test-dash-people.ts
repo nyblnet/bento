@@ -19,8 +19,8 @@ const { deleteRowsAt, deleteColumn, setRidBlock } = await import('../dash/src/ro
 let checks = 0, failures = 0
 /** What is not right yet: the rows and values of a dataset, when somebody catches up by a snapshot. It is
  *  the next piece of work (docs/dash-excel-gap-2026-12.md), and the row says so when it is done. */
-const LATER = new Set(['Dataset: Ann types in a row, deletes it and undoes that; Bob catches up by her snapshot', 'Dataset: Ann marks a value, then deletes that column; Bob catches up by her snapshot',
-  'Ann types in a row, deletes it, undoes the delete', 'Ann deletes a column that has a correction in it'])
+const LATER = new Set(['Dataset: Ann types in a row, deletes it and undoes that; Bob catches up by her snapshot',
+  'Ann types in a row, deletes it, undoes the delete'])
 const ok = (cond: boolean, msg: string, more?: unknown): void => {
   const later = LATER.has(msg)
   checks++; if (cond === later) failures++
@@ -579,6 +579,12 @@ go('Cat comments on the dataset; Ann makes it a spreadsheet', () => {}, (a) => {
     b.c(wide); b.c(gone); a.hear(b.mail()); a = a.reopen('ann2'); b.store.undo(); a.hear(b.mail()); a.merge(c); const half = [E(a), a.sync.lacking]; asked([a, b, c])
     ok(!half[0] && half[1].includes('s') && E(a) === 95, 'a tab that a file left out, from a colleague who has not heard all: it is asked for until it is whole', [half, E(a)])
 
+    // …all three tabs deleted by two people, and none of them has all: one stays, the same for both
+    mode.actors = 2; mode.attic = false
+    const l = new World({}), go2 = (i: number, k: string, more: Any = {}): void => l.act({ i, k, ...more }), del = (id: string): Any => ({ p: [{ op: 'setSheet', id }] })
+    go2(1, 'p', del('o')); go2(0, 'p', del('t')); go2(0, 'save'); go2(0, 'open', { f: 1 }); go2(1, 'p', del('s')); const end = l.end()
+    ok(!end && l.ps[0].store.doc.sheets.length > 0, 'every tab deleted by somebody, and one of them left out of a file: the same is left for both', end)
+
     // …and an edit that nobody had yet when the file was saved is asked for by whoever hears that there was one
     mode.actors = 3; mode.attic = false
     const w = new World({}), act = (i: number, k: string, more: Any = {}): void => w.act({ i, k, ...more })
@@ -643,7 +649,8 @@ const several = (name: string, kinds: string, actors: number, snap: number, open
   class Room {
     n = 0; ps: Person[]; mail: Any[][][]; bad: string | null = null
     constructor(o: Any) { this.ps = Array.from({ length: actors }, (_, i) => new Person(`p${i}`, book(o))); this.mail = this.ps.map(() => this.ps.map(() => [])) }
-    post(i: number): void { const m = this.ps[i].mail(); if (m.length) this.ps.forEach((_, j) => { if (j !== i) this.mail[j][i].push(m) }) }
+    // (the last sheet stays, and that is said: session.ts `keepOne`)
+    post(i: number): void { const p = this.ps[i], m = [...p.mail(), ...copy(p.sync.rescue(p.store.doc))]; if (m.length) this.ps.forEach((_, j) => { if (j !== i) this.mail[j][i].push(m) }) }
     act(a: Any): void {
       const i = a.i, p = this.ps[i]
       if (a.u || a.r) this.bad ??= undone(p, (a.u ? p.store.undoStack : p.store.redoStack).at(-1)?.mark, () => { if (a.u) p.store.undo(); else p.store.redo() }); else if ('m' in a) p.merge(this.ps[a.m])
@@ -655,6 +662,7 @@ const several = (name: string, kinds: string, actors: number, snap: number, open
     end(): string | null {
       for (let k = 0; k < 4; k++) this.ps.forEach((_, i) => this.ps.forEach((_, j) => { while (this.mail[i][j].length) this.act({ i, d: j }) }))
       asked(this.ps)
+      for (let k = 0; k < 3; k++) { this.ps.forEach((_, i) => this.post(i)); this.ps.forEach((_, i) => this.ps.forEach((_, j) => { while (this.mail[i][j].length) this.act({ i, d: j }) })); asked(this.ps) }
       if (this.bad) return this.bad
       const s0 = shown(this.ps[0]), q = this.ps.find((p) => shown(p) !== s0)
       if (!q && twice(this.ps[0].store.doc)) return twice(this.ps[0].store.doc)

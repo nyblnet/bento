@@ -813,6 +813,7 @@ export const de: Catalog = {
   "Delete": "Löschen",
   "Delete \"{name}\" and its {n} rows?": "„{name}“ mit seinen {n} Zeilen löschen?",
   "This workbook is shared: people who already have it may still have this sheet.": "Diese Arbeitsmappe ist geteilt: Wer sie schon hat, hat dieses Blatt vielleicht noch.",
+  "Some of what was written on “{name}” before it was deleted could not be brought back.": "Ein Teil dessen, was vor dem Löschen auf „{name}“ geschrieben wurde, konnte nicht wiederhergestellt werden.",
   "Delete \"{name}\"?": "„{name}“ löschen?",
   "Delete column": "Spalte löschen",
   "Delete row": "Zeile löschen",

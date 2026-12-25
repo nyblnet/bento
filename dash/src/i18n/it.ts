@@ -813,6 +813,7 @@ export const it: Catalog = {
   "Delete": "Elimina",
   "Delete \"{name}\" and its {n} rows?": "Eliminare \"{name}\" e le sue {n} righe?",
   "This workbook is shared: people who already have it may still have this sheet.": "Questa cartella di lavoro è condivisa: chi l’ha già potrebbe avere ancora questo foglio.",
+  "Some of what was written on “{name}” before it was deleted could not be brought back.": "Parte di ciò che era stato scritto su “{name}” prima dell’eliminazione non è stata recuperata.",
   "Delete \"{name}\"?": "Eliminare «{name}»?",
   "Delete column": "Elimina colonna",
   "Delete row": "Elimina riga",

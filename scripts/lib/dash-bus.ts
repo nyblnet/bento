@@ -34,7 +34,7 @@ export class One { store: Any; ses: Any; box: Any[] = []; tr: Any = null; onfram
   leave() { if (!this.tr) return; while (this.hear()); this.relay.on.delete(this); this.ses.removeTransport(this.tr); this.tr = null }
   hear(): boolean { const f = this.box.shift(); if (!f) return false; this.onframe?.(f); return true }
   file(bare: boolean): Any { const d = copy(this.store.doc); this.ses.stampInto(d, bare ? { budget: 0 } : {}); return JSON.parse(JSON.stringify(d)) }
-  upload() { if (this.box.length || this.ses.state.gappedActors.length) return; const s = this.ses.snapshot(); this.relay.snap = copy(s); this.relay.log = this.relay.log.map((l) => Object.assign(l.filter((o: Any) => o.s > (s.state.vv[o.a] ?? 0)), { from: (l as Any).from })).filter((l) => l.length) } }
+  upload() { if (this.box.length || this.ses.state.gappedActors.length || this.ses.state.missing?.length) return; const s = this.ses.snapshot(); this.relay.snap = copy(s); this.relay.log = this.relay.log.map((l) => Object.assign(l.filter((o: Any) => o.s > (s.state.vv[o.a] ?? 0)), { from: (l as Any).from })).filter((l) => l.length) } }
 const shown = (o: One): string => { const { modified: _m, collab: _c, ...d } = o.store.doc; for (const k of ['names', 'measures']) if (d[k] && !Object.keys(d[k]).length) delete d[k]; return canon({ ...d, sheets: d.sheets.map((s: Any) => show1(s)) }) }
 export const names = ['Ann', 'Bob', 'Cat', 'Dan']
 export class World { ps: One[]; files: Any[]; relay = new Relay(); n = 0; o: Any
@@ -50,7 +50,7 @@ export class World { ps: One[]; files: Any[]; relay = new Relay(); n = 0; o: Any
       case 'r': p.store.redo(); break
       case 'hear': p.hear(); break
       case 'p': try { p.store.commit(copy(a.p)) } catch (e) { if (!/cannot be read as/.test(String(e))) throw e } } }
-  quiet(ps: One[]): void { for (let k = 0; k < 30; k++) { let any = false; for (const p of ps) while (p.hear()) any = true; if (!any && k > 3) return; for (const p of ps) if (p.ses.state.gappedActors.length || p.ses.state.lacking.length) { for (const q of ps) q.ses.lentAt = 0; p.ses.askedAt = 0; p.ses.ask() } } }
+  quiet(ps: One[]): void { for (let k = 0; k < 30; k++) { let any = false; for (const p of ps) while (p.hear()) any = true; for (const p of ps) p.ses.lendRest?.(); if (!any && k > 3) return; for (const p of ps) if (p.ses.state.gappedActors.length || p.ses.state.lacking.length) { for (const q of ps) q.ses.lentAt = 0; p.ses.askedAt = 0; p.ses.ask(true) } } }
   end(): string | null { for (const p of this.ps) if (!p.live) p.join(); this.quiet(this.ps)
     if (mode.attic && this.ps.some((p) => Object.keys(p.ses.state.attic).length)) { for (let g = 0; g < 9; g++) { const p = this.ps.find((q) => Object.keys(q.ses.state.attic).length); if (!p) break; const id = Object.keys(p.ses.state.attic)[0], o = { a: 'zz', s: g + 1, l: p.ses.state.lamport + 50 + g, op: 'und', n: `s\u001f${id}` }; for (const q of this.ps) q.ses.applyRemote([copy(o)]); this.quiet(this.ps) } }
     for (const p of this.ps) { const w = twice(p.store.doc); if (w) return w }

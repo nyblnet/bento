@@ -813,6 +813,7 @@ export const zhHans: Catalog = {
   "Delete": "删除",
   "Delete \"{name}\" and its {n} rows?": "删除“{name}”及其 {n} 行数据？",
   "This workbook is shared: people who already have it may still have this sheet.": "此工作簿已共享：已经拥有它的人可能仍保留此工作表。",
+  "Some of what was written on “{name}” before it was deleted could not be brought back.": "“{name}”被删除前写入的部分内容无法恢复。",
   "Delete \"{name}\"?": "删除“{name}”？",
   "Delete column": "删除列",
   "Delete row": "删除行",

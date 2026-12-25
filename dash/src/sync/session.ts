@@ -78,7 +78,9 @@ export interface Transport {
 export type RefusalCode = 'too-large' | 'storage-failed' | 'room-full' | 'rate-limited'
 
 export interface SyncNotice {
-  code: RefusalCode | 'patch-refused'
+  code: RefusalCode | 'patch-refused' | 'left-out'
+  /** 'left-out': some of what was written on this sheet is nowhere any more */
+  sheet?: string
   /** true = the change will never reach collaborators; false = retrying */
   permanent: boolean
   /** how many ops (or patches) were abandoned */
@@ -111,6 +113,8 @@ const tabActor = (): string => Math.random().toString(36).slice(2, 10)
 
 const HEARTBEAT_MS = 5000
 const ASK_AGAIN_MS = 10_000
+/** …how often for a sheet, and how long one who has not all of it leaves the answer to others */
+const ASKS = 2, LEND_AFTER_MS = 1000
 const TELL_AGAIN_MS = 60_000
 const keyOf = (o: Op): string => `${o.a}:${o.s}`
 const PEER_TTL_MS = 13000
@@ -205,6 +209,10 @@ export class SyncSession {
     this.stored.clear()
     this.roomHas = {}
     this.held = null
+    if (this.askTimer) clearTimeout(this.askTimer)
+    if (this.lendTimer) clearTimeout(this.lendTimer)
+    this.askTimer = this.lendTimer = null
+    for (const l of [this.leftOut, this.askedFor, this.lent, this.poorer, this.replayed]) l.clear()
     this.tainted = false
     this.begun = false
     this.edited = false
@@ -216,6 +224,7 @@ export class SyncSession {
       const { h: _h, log, ...state } = saved
       this.state = DashSync.fromJSON(this.actor, state, doc)
       this.remember(log ?? [])
+      for (const o of this.log) if (o.op === 'set' && o.of !== undefined) this.leftOut.add(o.of)
       this.begun = true
     } else {
       this.state = new DashSync(this.actor)
@@ -587,10 +596,21 @@ export class SyncSession {
     this.onFrame(f, true)
   }
 
-  /** The relay holds these edits: everyone who joins is sent them. */
-  delivered(ops: Op[]) {
-    for (const o of ops) this.stored.add(keyOf(o))
+  /** The relay holds these edits: everyone who joins is sent them. True when one is about a sheet that is deleted:
+   *  what was on it should leave the room, with the edits that a new snapshot takes the place of. */
+  delivered(ops: Op[]): boolean {
+    let old = false
+    for (const o of ops) {
+      this.stored.add(keyOf(o))
+      const id = o && typeof o === 'object' ? sheetOf(o) : undefined
+      if (typeof id !== 'string') continue
+      if (this.replaying) this.replayed.add(id)
+      old ||= this.state.hidden(id)
+    }
+    return old
   }
+  /** the sheets that the edits stored in the room are about */
+  private replayed = new Set<string>()
 
   private isStored(o: Op): boolean {
     return this.stored.has(keyOf(o)) || o.s <= (this.roomHas[o.a] ?? 0)
@@ -612,26 +632,82 @@ export class SyncSession {
   keepBack() { this.state.keepBack() }
 
   /** Ask for what is missing — not once per frame that arrives meanwhile, or a
-   *  large edit on its way would be sent again for each of them. */
-  private ask() {
+   *  large edit on its way would be sent again for each of them.
+   *
+   *  For a sheet that is not all here (`lacking`) at most ASKS times, and then only when somebody else has come
+   *  (`again`): it may be that nobody has the rest. */
+  private ask(again = false) {
+    const lack = this.state.lacking.slice(0, 500), at = new Set(lack.map((id) => this.state.shownSince(id)))
     // (a sheet that was not asked for yet is asked for now: somebody has just shown it again)
-    const lack = this.state.lacking, wait = lack.some((id) => !this.askedFor.has(this.state.shownSince(id))) ? 0 : this.askedAt + ASK_AGAIN_MS - Date.now()
-    this.askedFor = new Set(lack.map((id) => this.state.shownSince(id)))
+    const first = [...at].some((k) => !this.askedFor.has(k))
+    if (first || again) this.asks = 0
+    this.askedFor = at
+    const more = lack.length > 0 && this.asks < ASKS
+    if (!more && !this.state.gappedActors.length) return
+    const wait = first ? 0 : this.askedAt + ASK_AGAIN_MS - Date.now()
     if (wait <= 0) {
       this.askedAt = Date.now()
-      this.send({ t: 'need', a: this.actor, vv: this.state.vv, ...(lack.length ? { lack } : {}) })
-    } else this.askTimer ??= setTimeout(() => {
+      this.send({ t: 'need', a: this.actor, vv: this.state.vv, ...(more ? { lack } : {}) })
+      if (more) this.asks++
+    }
+    if (more || wait > 0) this.askLater(wait > 0 ? wait : ASK_AGAIN_MS)
+  }
+  private askLater(ms: number, again = false) {
+    this.askTimer ??= setTimeout(() => {
       this.askTimer = null
-      if (this.state.gappedActors.length || this.state.lacking.length) this.ask()
-    }, wait)
+      if (this.state.gappedActors.length || (this.state.lacking.length && (again || this.asks < ASKS))) this.ask(again)
+      else this.tellLeftOut()
+    }, ms)
+  }
+  private asks = 0
+  private askedFor = new Set<string>()
+
+  /** Sheets of which the file held edits that nobody was sent, and that it left out as deleted (`stampInto`):
+   *  when one is there after all, and nobody has the rest, that is said. */
+  private leftOut = new Set<string>()
+  private tellLeftOut() {
+    for (const id of this.state.lacking) {
+      const s = this.leftOut.delete(id) && this.store.doc.sheets.find((x) => x.id === id)
+      if (s) this.emitNotice({ code: 'left-out', permanent: true, ops: 0, sheet: s.name })
+    }
   }
 
-  private askedFor = new Set<string>()
   /** when a sheet was last sent to somebody who had not got it, and which */
   private lentAt = 0
   private lent = new Set<string>()
-  /** …and what somebody else asked for that this copy lacks too */
-  private wanted = new Set<string>()
+  private lend(ids: string[]) {
+    const keys = ids.map((id) => this.state.shownSince(id)), old = Date.now() - this.lentAt > ASK_AGAIN_MS
+    if (!old && keys.every((k) => this.lent.has(k))) return
+    if (old) this.lent.clear()
+    for (const k of keys) this.lent.add(k)
+    this.lentAt = Date.now()
+    this.shipSnapshot(this.transports, true)
+  }
+  /** Who may not have all of a sheet gives those who have a moment, and sends its own unless they did
+   *  (or somebody sent the same). */
+  private poorer = new Set<string>()
+  private lendTimer: ReturnType<typeof setTimeout> | null = null
+  private lendLater(ids: string[]) {
+    for (const id of ids) this.poorer.add(id)
+    this.lendTimer ??= setTimeout(() => this.lendRest(), LEND_AFTER_MS * (1 + Math.random()))
+  }
+  private lendRest() {
+    if (this.lendTimer) clearTimeout(this.lendTimer)
+    this.lendTimer = null
+    const l = this.store.doc.sheets.map((s) => s.id).filter((id) => this.poorer.has(id))
+    this.poorer.clear()
+    if (l.length) this.lend(l)
+  }
+  private sent(f: SnapFrame) {
+    const thin = new Set<unknown>(Array.isArray(f.state?.thin) ? f.state.thin : [])
+    for (const id of this.poorer) {
+      const theirs = f.doc?.sheets?.find?.((s) => s?.id === id)
+      if (theirs && (!thin.has(id) || JSON.stringify(theirs) === JSON.stringify(this.store.doc.sheets.find((s) => s.id === id)))) this.poorer.delete(id)
+    }
+    // (an answer from one who has not all of it either is an answer)
+    const lack = this.state.lacking
+    if (lack.length && lack.every((id) => thin.has(id))) this.asks = ASKS
+  }
 
   private onFrame(f: Frame, relay = false) {
     if (!f || typeof f !== 'object') return
@@ -641,6 +717,8 @@ export class SyncSession {
     if (f.a === this.actor) return
     switch (f.t) {
       case 'hello': {
+        // (somebody else is here, who may have what nobody had)
+        if (!this.peersMap.has(f.a) && this.state.lacking.length) this.askLater(LEND_AFTER_MS * (1 + Math.random()), true)
         this.touchPeer(f.a, f.p)
         // answer so the newcomer learns us, catch them up from our log, AND
         // tell them our vv so ops they minted before connecting flow back
@@ -659,15 +737,13 @@ export class SyncSession {
         const missing = this.state.missingFor(this.log, f.vv)
         if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
         // (no edit brings back a sheet that a file left out: `stampInto`)
-        // (who has all of it answers. The room keeps one snapshot: a poorer one is sent only when nobody did.)
-        const poor = this.state.lacking, lack = Array.isArray(f.lack) ? this.store.doc.sheets.map((s) => s.id).filter((id) => f.lack!.includes(id) && (!poor.includes(id) || this.wanted.has(id))) : []
-        this.wanted = new Set((Array.isArray(f.lack) ? f.lack : []).filter((id) => poor.includes(id)))
-        if (lack.length && (Date.now() - this.lentAt > ASK_AGAIN_MS || lack.some((id) => !this.lent.has(this.state.shownSince(id))))) {
-          if (Date.now() - this.lentAt > ASK_AGAIN_MS) this.lent.clear()
-          for (const id of lack) this.lent.add(this.state.shownSince(id))
-          this.lentAt = Date.now()
-          this.shipSnapshot(this.transports, true)
-        }
+        // (who has all of it answers; the room keeps one snapshot, and a poorer one is no good there)
+        const poor = this.state.lacking, want = new Set<unknown>(Array.isArray(f.lack) ? f.lack : [])
+        const here = want.size ? this.store.doc.sheets.map((s) => s.id).filter((id) => want.has(id)) : [], rest = here.filter((id) => poor.includes(id))
+        if (rest.length < here.length) this.lend(here.filter((id) => !poor.includes(id)))
+        if (rest.length) this.lendLater(rest)
+        // (the answer goes to everybody: no need to ask the same)
+        if (poor.length && poor.every((id) => want.has(id)) && Date.now() - this.askedAt > ASK_AGAIN_MS) { this.askedAt = Date.now(); this.asks = Math.max(this.asks, 1); this.askedFor = new Set(poor.map((id) => this.state.shownSince(id))); this.askLater(ASK_AGAIN_MS) }
         break
       }
       case 'p':
@@ -675,6 +751,8 @@ export class SyncSession {
         break
       case 'snap':
         this.applySnapshot(f.doc, f.state)
+        this.sent(f)
+        if (!this.held && this.state.lacking.length) this.ask()
         break
       case 'bye':
         this.peersMap.delete(f.a)
@@ -930,7 +1008,8 @@ export class SyncSession {
       if (this.state.origin && state.o === this.state.origin) {
         const news = Object.entries(state.vv).some(([a, s]) => s > (this.state.vv[a] ?? 0))
         if (!news && !this.state.lacking.length) { this.applyTail(tail); return }
-        if (!this.onlyInState(state.vv)) {
+        // (when it has not got all of a sheet that is here, theirs in place of ours would lose what only ours has)
+        if (!this.onlyInState(state.vv) && !this.state.holdsMore(rdoc, state)) {
           const r = this.rebuilt(rdoc, state)
           if (r) { this.become(r); return }
         }
@@ -1038,6 +1117,7 @@ export class SyncSession {
   announce() {
     this.replaying = true
     this.replayHas = {}
+    this.replayed.clear()
     this.pushPresence()
   }
 
@@ -1067,10 +1147,14 @@ export class SyncSession {
     const missing = this.log.filter((o) => !this.isStored(o))
     if (missing.length) this.send({ t: 'ops', a: this.actor, ops: missing })
     this.hello()
+    if (this.state.lacking.length) this.ask()
     this.onJoined?.()
     const owed = whole && this.onlyInState(this.roomHas)
     if (owed) this.shipSnapshot(this.transports.filter((t) => t.kind !== 'local'), true)
-    return owed
+    // (edits of a sheet that is deleted now: with a new snapshot they leave the room)
+    const old = this.replayed.size > 0 && copyCanWrite(collabOf(this.store.doc)) && [...this.replayed].some((id) => this.state.hidden(id))
+    this.replayed.clear()
+    return owed || old
   }
 
   /** New keys, new room: it holds nothing yet. */
@@ -1114,9 +1198,9 @@ export class SyncSession {
     this.begin()
     const unsent = edits ? this.log.filter((o) => !this.isStored(o)) : []
     // (a sheet deleted since: that it was is said, and not what had been written on it. The numbers stay, the others count them.)
-    const gone = new Set(unsent.flatMap((o) => (o.op === 'del' && o.n[0] === 's' && this.state.hidden(sheetOf(o)!) ? [sheetOf(o)!] : [])))
+    const gone = new Set(unsent.map(sheetOf).filter((id): id is string => id !== undefined && this.state.hidden(id)))
     const said = (o: Op): Op => {
-      if (!gone.has(sheetOf(o) ?? '') || ['del', 'und', 'ord', 'lin', 'hid', 'rdel'].includes(o.op)) return o
+      if (!gone.has(sheetOf(o) ?? '') || ['und', 'lin', 'hid', 'rdel'].includes(o.op) || ((o.op === 'del' || o.op === 'ord') && o.n[0] === 's')) return o // (a column's id may be made from its name)
       if (o.op === 'lst') { const { vals: _, ...rest } = o; return rest } // (which rows and columns there were is no content, and later edits count on it)
       return { a: o.a, s: o.s, l: o.l, op: 'set', k: 'modified', of: sheetOf(o) } // (who shows it again asks for what it was)
     }

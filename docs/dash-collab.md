@@ -247,15 +247,21 @@ rows and columns it had, stays known; its name, cells and comments do not. The w
 keep it, for the undo, also when they take over the room's state (`succeed`). As soon as the delete is delivered the
 room gets a new snapshot, which takes the place of the edits that made the sheet.
 
-A copy that has not got it asks when somebody shows it again, or puts another version in under its name
-(`lacking`, `thin`; the `lack` of a `need` frame), and who has all of it answers. `less` in a state says what it left
-out, so a copy that kept an older version of the sheet knows that it may have missed something.
+A copy that has not got it asks (`lacking`, `thin`; the `lack` of a `need` frame): when somebody shows it again, when
+the copy connects, and when somebody else comes. Not more than twice each time, since it may be that nobody has the
+rest. Who has all of it answers at once. Who may not have all of it waits a moment, and sends its own unless a better one,
+or the same, has come. `less` in a state says what it left out, so a copy that kept an older version of the sheet knows
+that it may have missed something. Only sheets that there have been are asked for (`suspect`).
+
+Edits of a deleted sheet leave the room as well: whoever delivers one, or finds one stored there on connecting, sends a new
+snapshot (`delivered`, `snapSoon`; one at once, then one for all that come within five seconds).
 
 Limits. A room of a workbook too large for a snapshot keeps its edits, a deleted sheet's too. Files saved
 before stay as they are until dash saves them again. When everybody who was there at the delete has closed the
-workbook, nobody can bring the sheet back. An edit that
-was never delivered and was left out of a file goes out of that file as a stand-in that names the sheet (`of`); it can be had
-again only from the window it was made in.
+workbook, nobody can bring the sheet back. An edit that was never delivered and is on a sheet that is deleted now is
+in the file only as a stand-in that names the sheet (`of`); it can be had again only from the window it was made in. When the sheet
+turns out to be there after all, whoever opens that file is told that some of what was written is lost. A formula elsewhere that
+points to a column of the sheet keeps the column's id, which may be made from its name.
 Deleted ROWS and COLUMNS, and what a cell said before, are still in the state (§6.5).
 
 ### 6.4 Undo under collaboration

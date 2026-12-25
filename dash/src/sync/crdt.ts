@@ -925,10 +925,27 @@ export class DashSync {
     const asked = Object.keys(this.pending).filter((n) => n[0] === 's' && !this.hidden(nodeSheet(n)) && this.pending[n].some((o) => o.op === 'und')).map(nodeSheet)
     return [...asked, ...[...this.thin].filter((id) => !this.hidden(id) && !asked.includes(id))]
   }
+  /** …of which nothing at all is here */
+  get missing(): string[] { return this.lacking.filter((id) => !this.doc.sheets.some((s) => s.id === id)) }
   /** a sheet, and since when it is shown (again) */
   shownSince(sheet: string): string { const n = shNode(sheet); return JSON.stringify([sheet, this.births[n], this.backs[n]]) }
   /** …or that are here as somebody put them in, without what was written on them before that was heard */
   private thin = new Set<string>()
+  /** Has this copy something of a sheet that is there by now, and that they may not have (all of)? */
+  holdsMore(rdoc: DashDoc, r: SyncStateJSON): boolean {
+    const thin = new Set<unknown>(Array.isArray(r.thin) ? r.thin : []), theirs = new Set(rdoc.sheets.map((s) => s.id))
+    return [...this.doc.sheets.map((s) => s.id), ...Object.keys(this.attic)].some((id) => {
+      if (theirs.has(id)) return thin.has(id)
+      const n = shNode(id), t = r.tombs?.[n]
+      return !!t && [this.births[n], this.backs[n], r.births?.[n], r.backs?.[n]].some((x) => !!x && regNewer(x, t))
+    })
+  }
+  /** (from others: only of a sheet that there was, and not without end) */
+  private suspect(id: unknown): void {
+    if (typeof id !== 'string' || isUnsafeKey(id) || this.thin.size >= 1000) return
+    const n = shNode(id)
+    if (this.pos[n] || this.tombs[n] || this.births[n]) this.thin.add(id)
+  }
   /** is this sheet deleted? It is kept all the same (`attic`), and is edited as if it were not */
   hidden(sheet: string): boolean { return this.deleted(sheet) && this.spare() !== sheet }
   private deleted(sheet: string): boolean {
@@ -1082,7 +1099,7 @@ export class DashSync {
       ...(Object.keys(this.born).length ? { born: this.born } : {}),
       ...(Object.keys(this.attic).length ? { attic: this.attic } : {}),
       ...(Object.keys(this.backs).length ? { backs: this.backs } : {}),
-      ...(this.thin.size ? { thin: [...this.thin] } : {}),
+      ...(this.thin.size || this.missing.length ? { thin: [...new Set([...this.thin, ...this.missing])] } : {}),
       ...(this.partial ? { cut: 1 } : {}),
       ...(this.origin ? { o: this.origin } : {}),
       ...(Object.keys(this.pending).length ? { pending: this.pending } : {}),
@@ -1112,7 +1129,7 @@ export class DashSync {
     s.attic = j.attic ?? {}
     s.backs = j.backs ?? {}
     s.partial = !!j.cut
-    s.thin = new Set((Array.isArray(j.thin) ? j.thin : []).filter((x) => typeof x === 'string'))
+    for (const id of Array.isArray(j.thin) ? j.thin : []) s.suspect(id)
     s.origin = j.o
     s.pending = j.pending ?? {}
     s.begin(Lines.fromJSON(j.lines))
@@ -2309,7 +2326,7 @@ export class DashSync {
     switch (op.op) {
       case 'lin': this.applyLin(doc, op, res); break
       case 'lst': this.applyLst(doc, op, res); break
-      case 'set': if (op.of !== undefined) this.thin.add(op.of); this.applySet(doc, op, res); break
+      case 'set': if (op.of !== undefined) this.suspect(op.of); this.applySet(doc, op, res); break
       case 'cell': this.applyCell(doc, op, res); break
       case 'ovr': this.applyOvr(doc, op, res); break
       case 'cvc': this.applyCvCell(doc, op, res); break
@@ -2324,9 +2341,17 @@ export class DashSync {
     }
   }
 
+  private pended = new WeakMap<Op[], Set<string>>()
   private pend(node: string, op: Op): void {
     dbg(node, `PEND ${op.op}@${op.l},${op.a}`)
-    ;(this.pending[node] ??= []).push(op)
+    // (once: a snapshot brings what waits there, which may wait here too)
+    const l = this.pending[node] ??= []
+    let had = this.pended.get(l)
+    if (!had || had.size !== l.length) this.pended.set(l, had = new Set(l.map((o) => JSON.stringify(o))))
+    const k = JSON.stringify(op)
+    if (had.has(k)) return
+    had.add(k)
+    l.push(op)
   }
 
   /**
@@ -3890,11 +3915,10 @@ export class DashSync {
   private mergeAll(doc: DashDoc, rdoc: DashDoc, rstate: SyncStateJSON): ApplyResult {
     const res: ApplyResult = { changed: false, structure: false }
     // (one that this copy left out when it was saved comes from somebody who may know less than it did)
-    const behind = Object.entries(this.vv).some(([a, n]) => n > (typeof rstate.vv?.[a] === 'number' ? rstate.vv[a] : 0))
-    for (const s of rdoc.sheets) if (!behind) this.thin.delete(s.id); else if (this.tombs[shNode(s.id)] && !doc.sheets.some((x) => x.id === s.id)) this.thin.add(s.id)
-    // (what they know of a sheet that they left out, we may not have heard: when it is shown again somebody is asked)
-    const part = [rstate.less, rstate.thin].flatMap((l) => (Array.isArray(l) ? l : []))
-    if (part.length && Object.entries(rstate.vv ?? {}).some(([a, n]) => typeof n === 'number' && n > (this.vv[a] ?? 0))) for (const id of part) if (typeof id === 'string' && !isUnsafeKey(id)) this.thin.add(id)
+    const behind = Object.entries(this.vv).some(([a, n]) => a !== this.actor && n > (typeof rstate.vv?.[a] === 'number' ? rstate.vv[a] : 0))
+    const poor = new Set<unknown>(Array.isArray(rstate.thin) ? rstate.thin : [])
+    for (const s of rdoc.sheets) if (!behind && !poor.has(s.id)) this.thin.delete(s.id); else if (this.tombs[shNode(s.id)] && !doc.sheets.some((x) => x.id === s.id)) this.thin.add(s.id)
+    const news = Object.entries(rstate.vv ?? {}).some(([a, n]) => typeof n === 'number' && n > (this.vv[a] ?? 0))
     // Every map in the state is keyed by a remote node id, actor or register
     // name, and the document's sheets and columns are inserted by their ids —
     // one unsafe key anywhere and the WHOLE snapshot is refused. A snapshot is
@@ -3943,6 +3967,8 @@ export class DashSync {
       res.changed = true
       if (id[0] === 's') res.structure = true
     }
+    // (what they know of a sheet that they left out, we may not have heard: when it is shown again somebody is asked)
+    if (news) for (const l of [rstate.less, rstate.thin]) if (Array.isArray(l)) for (const id of l) this.suspect(id)
     for (const [id, r] of Object.entries(rstate.backs ?? {})) if (!this.backs[id] || regNewer(r, this.backs[id])) { this.backs[id] = clone(r); res.changed = res.structure = true }
     for (const [id, k] of Object.entries(rstate.rpos ?? {})) {
       if (!(id in this.rpos)) this.rpos[id] = k
@@ -4212,8 +4238,10 @@ export class DashSync {
     const value = isVKey(key)
       ? (rAt >= 0 && rsheet ? readCell(rsheet.data[col], rAt) : rstate.stash?.[node]?.[key]?.v)
       : (theirs.value(node, key) ?? rstate.stash?.[node]?.[key]?.v)
-    if (this.dead(node) || !sheet || !rleHas(sheet.rids, rid)) {
-      ;(this.stash[node] ??= {})[key] = { v: clone(value), r: clone(rr) }
+    // (nor is a correction in a column that is deleted drawn)
+    if (this.dead(node) || !sheet || !rleHas(sheet.rids, rid) || (this.dead(colNode(sh, col)) && !sheet.data[col])) {
+      const kept = rstate.stash?.[node]?.[key]
+      ;(this.stash[node] ??= {})[key] = { v: clone(value ?? kept?.v), r: clone(rr) }
       return
     }
     if (isVKey(key)) {
@@ -4686,11 +4714,12 @@ export class DashSync {
     this.echo = was.echo
     this.again = was.again
     // The sheets that are deleted come with nobody's state: this window's undo needs them as it had them.
+    const news = Object.entries(this.vv).some(([a, n]) => a !== this.actor && n > (was.vv[a] ?? 0))
     for (const [id, sheet] of Object.entries(was.attic)) {
       const n = shNode(id)
       if (this.attic[id] || was.own.has(id) || !this.deleted(id) || doc.sheets.some((s) => s.id === id)) continue
       this.attic[id] = sheet
-      this.thin.add(id)
+      if (news || was.thin.has(id)) this.thin.add(id); else this.thin.delete(id)
       const mine = (node: string): boolean => node === n || nodeSheet(node) === id
       for (const f of ['stash', 'lost', 'births', 'regs', 'rpos', 'rnamed'] as const) for (const [node, x] of Object.entries(was[f])) if (mine(node)) (this[f] as Record<string, unknown>)[node] ??= x
       if (was.base[id]) this.base[id] ??= was.base[id]
@@ -5952,6 +5981,8 @@ export function withoutSheets<T extends SyncStateJSON>(s: T, ids: string[]): T {
   for (const id of ids) { const l = (attic?.[id] as CanvasSheet | undefined)?.lines; if (l) lines[id] = l as LinesJSON[string] }
   return { ...rest, less: [...new Set([...s.less ?? [], ...ids])], ...(Object.keys(lines).length ? { lines } : {}), ...(Object.keys(left).length ? { attic: left } : {}), regs: not(s.regs), births: not(s.births), rpos: not(s.rpos), rnamed: not(s.rnamed), stash: not(s.stash), base: not(s.base, same),
     tombs: Object.fromEntries(Object.entries(s.tombs).filter(([n]) => n[0] === 's' || !gone.has(nodeSheet(n)))),
+    // (a column's id may be made from its name)
+    pos: Object.fromEntries(Object.entries(s.pos).filter(([n]) => n[0] === 's' || !gone.has(nodeSheet(n)))),
     ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(s.pending ? { pending: not(s.pending) } : {}) } as unknown as T
 }
 

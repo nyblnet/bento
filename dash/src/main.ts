@@ -1828,6 +1828,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   sync.onNotice((n) => {
     if (n.code === 'too-large') toast(t('One change is too large to share live. The others don’t have it. Your later changes still reach them.'))
     else if (n.code === 'room-full') toast(t('The live session is full, so your latest changes are not reaching the others. They are kept in this workbook.'))
+    else if (n.code === 'left-out') toast(t('Some of what was written on “{name}” before it was deleted could not be brought back.', { name: n.sheet ?? '' }))
     else if (n.code === 'storage-failed') toast(t('Your latest changes have not reached the others yet. Trying again.'))
   })
   // Rows and columns that come and go under this person's hands (gridshift.ts).

@@ -35,6 +35,7 @@ import { carryThroughRotation, collabForReader, collabForInvite } from '../../..
 
 export const DEFAULT_SYNC_HOST = 'wss://sync.bento.page'
 const SNAP_EVERY = 200 // ops between encrypted snapshot uploads
+const SNAP_GATHER_MS = 5000 // …and between those for deleted sheets
 
 const b64u = {
   enc(bytes: Uint8Array): string {
@@ -326,13 +327,14 @@ export class OnlineTransport implements Transport {
   private onFrame: (f: Frame) => void
   private hooks: {
     onSnap: (doc: DashDoc, state: SyncStateJSON) => void
-    getSnapshot: () => { doc: DashDoc; state: SyncStateJSON }
+    /** null: this copy waits for a whole sheet, so its state must not take the place of the edits that hold it */
+    getSnapshot: () => { doc: DashDoc; state: SyncStateJSON } | null
     onOpen: () => void
     /** `whole`: the replay was of all the room holds: the first here, or a room
      *  that forgot everything (it expires when idle) */
     onReady: (seen: Set<string>, seq: number, whole: boolean) => boolean
     /** the relay has these edits */
-    onDelivered?: (ops: Op[]) => void
+    onDelivered?: (ops: Op[]) => boolean | void
     onRefused?: (code: RefusalCode, ops: Op[] | null) => void
   }
   private auth?: AuthSpec
@@ -689,11 +691,9 @@ export class OnlineTransport implements Transport {
     this.inFlight = null
     this.stalls = 0
     if (!out) return
-    // (a sheet was deleted: what was in it leaves the room now, with the edits that a new snapshot takes the place of)
-    if ([...out.ops ?? [], ...(this.job && this.job.at + 1 >= this.job.parts ? this.job.ops ?? [] : [])].some((o) => o.op === 'del' && o.n[0] === 's')) this.snapNext = true
-    if (out.ops) this.hooks.onDelivered?.(out.ops)
+    if (out.ops && this.hooks.onDelivered?.(out.ops)) this.snapSoon()
     if (out.part && this.job && ++this.job.at >= this.job.parts) {
-      if (this.job.ops) this.hooks.onDelivered?.(this.job.ops)
+      if (this.job.ops) { if (this.hooks.onDelivered?.(this.job.ops)) this.snapSoon() }
       else this.snapNext = true // the room can have it as its snapshot now
       this.job = null
     }
@@ -862,6 +862,20 @@ export class OnlineTransport implements Transport {
     }
   }
 
+  /** A new snapshot now, or, when there was one just before, a little later for all that has come meanwhile. */
+  private snapSoon() {
+    const wait = this.soonAt + SNAP_GATHER_MS - Date.now()
+    if (wait <= 0) { this.soonAt = Date.now(); this.snapNext = true; return }
+    this.soonTimer ??= setTimeout(() => {
+      this.soonTimer = null
+      this.soonAt = Date.now()
+      // (after what is being read: a snapshot says up to which edit it goes)
+      this.inbound = this.inbound.then(() => { if (this.closed) return; if (this.snapInFlight || this.halfWay()) this.snapNext = true; else void this.uploadSnapshot(this.seq) })
+    }, wait)
+  }
+  private soonAt = 0
+  private soonTimer: ReturnType<typeof setTimeout> | null = null
+
   /** every SNAP_EVERY persisted ops, upload a fresh encrypted snapshot */
   private maybeSnapshot(q: number) {
     if (q === 0 || q % SNAP_EVERY !== 0 || q < this.snapNotBefore) return
@@ -879,6 +893,7 @@ export class OnlineTransport implements Transport {
     this.snapInFlight = true
     try {
       const snap = this.hooks.getSnapshot()
+      if (!snap) return
       const text = await this.encrypt(new TextEncoder().encode(JSON.stringify(snap)))
       if (!text) return
       if (text.d.length + 260 > this.relayMax) {
@@ -932,6 +947,7 @@ export class OnlineTransport implements Transport {
     this.closed = true
     this.unSwitch()
     this.hangUp = null
+    if (this.soonTimer) { clearTimeout(this.soonTimer); this.soonTimer = null }
     if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null }
     if (this.pauseTimer) { clearTimeout(this.pauseTimer); this.pauseTimer = null }
     if (this.pumpTimer) { clearTimeout(this.pumpTimer); this.pumpTimer = null }
@@ -988,7 +1004,7 @@ function transportFor(session: SyncSession, collab: CollabBlock, docId: string, 
   }
   return new OnlineTransport(collab.room, collab.key, docId, onFrame, {
     onSnap: (doc, state) => session.applySnapshot(doc, state, true),
-    getSnapshot: () => session.snapshot(),
+    getSnapshot: () => (session.state.missing.length ? null : session.snapshot()),
     onOpen: () => session.announce(),
     onReady: (seen, _q, whole) => session.onRelayReady(seen, whole),
     onDelivered: (ops) => session.delivered(ops),
