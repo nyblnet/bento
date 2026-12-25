@@ -135,7 +135,7 @@ console.log('\n4. unit-key planning with block breaks and math atoms\n')
 console.log('\n5. pacing clamp and 6 s duration cap\n')
 {
   const MIN = TYPE_WRITER_DURATION_MIN
-  ok(TYPE_WRITER_DURATION_DEFAULT === 0.08 && MIN > 0 && MIN <= TYPE_WRITER_DURATION_DEFAULT && TYPE_WRITER_DURATION_MAX === 1 && TYPE_WRITER_MAX_TOTAL === 6,
+  ok(TYPE_WRITER_DURATION_DEFAULT === 0.08 && MIN === 0.01 && TYPE_WRITER_DURATION_MAX === 1 && TYPE_WRITER_MAX_TOTAL === 6,
     `the default pace is 0.08 s and within the bounds (${MIN}–1 s/char, 6 s cap)`)
   ok(resolveTypeWriterSeconds(undefined) === 0.08, 'undefined resolves to 0.08 s')
   ok(resolveTypeWriterSeconds(Number.NaN) === 0.08, 'NaN resolves to 0.08 s')

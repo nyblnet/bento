@@ -10,7 +10,7 @@ export const TYPE_WRITER_DURATION_DEFAULT = 0.08
 /** The fastest pace a deck may ask for. The one place it is written: the input
  *  field, its tooltip in every language, the schema (schema/slides.json is
  *  generated from it) and the show all read this constant. */
-export const TYPE_WRITER_DURATION_MIN = 0.08
+export const TYPE_WRITER_DURATION_MIN = 0.01
 export const TYPE_WRITER_DURATION_MAX = 1
 /** No typewriter run lasts longer than this; a long passage types faster. */
 export const TYPE_WRITER_MAX_TOTAL = 6
