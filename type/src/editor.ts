@@ -298,7 +298,8 @@ export class Editor {
    */
   undisturbed(fn: () => void): void {
     if (this.#composing || this.#pressed) { this.#late = true; return; }
-    const ends = this.#ends();
+    // One that was between paragraphs already (after a load) is not the pass's to mend.
+    const ends = this.#inBlocks() ? this.#ends() : null;
     fn();
     if (ends) this.#restore(ends);
   }
@@ -308,9 +309,17 @@ export class Editor {
     const now = this.#ends(), same = (a: Pos, b: Pos) => a.id === b.id && a.at === b.at;
     // A selection whose paragraph was replaced is left BETWEEN paragraphs, which reads as
     // the right place (#resolve) and is not one: the next Backspace would be the browser's.
+    if (this.#inBlocks() && now && same(now[0], ends[0]) && same(now[1], ends[1])) return;
+    // Chrome moves the focus along with a selection: out of an open dialog, whose Enter
+    // would then be typed into the text.
+    const focus = document.activeElement;
+    this.#select(ends[0], ends[1]);
+    if (focus instanceof HTMLElement && focus !== document.activeElement && focus.isConnected) focus.focus({ preventScroll: true });
+  }
+  /** Are both ends of the selection in a paragraph, and not between two? */
+  #inBlocks(): boolean {
     const sel = getSelection();
-    const inside = !!sel?.anchorNode && !!sel.focusNode && !!this.#blockOf(sel.anchorNode) && !!this.#blockOf(sel.focusNode);
-    if (!inside || !now || !same(now[0], ends[0]) || !same(now[1], ends[1])) this.#select(ends[0], ends[1]);
+    return !!sel?.anchorNode && !!sel.focusNode && !!this.#blockOf(sel.anchorNode) && !!this.#blockOf(sel.focusNode);
   }
 
   /** And follows it again. */
@@ -353,7 +362,6 @@ export class Editor {
         if (id) { was = this.#el(id)!.getBoundingClientRect().top; seen = () => this.#el(id)?.getBoundingClientRect().top ?? null; }
       }
     }
-    const focus = document.activeElement;
     // Chrome keeps the place itself on some changes and not on others; doing it here
     // as well would count twice.
     const anchor = scroller?.style.overflowAnchor ?? '';
@@ -361,7 +369,6 @@ export class Editor {
     draw();
     if (ends) {
       this.#restore(ends);
-      if (focus instanceof HTMLElement && focus !== document.activeElement && focus.isConnected) focus.focus({ preventScroll: true });
     }
     if (scroller) {
       const y = seen?.();

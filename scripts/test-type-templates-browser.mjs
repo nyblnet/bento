@@ -157,6 +157,9 @@ try {
   ok(!!conf && conf.role === 'alertdialog' && conf.modal === 'true' && conf.described && conf.r > 200,
      'choosing a template over a document with words asks first, in a labelled alert dialog')
   ok(conf?.focusCancel, 'with Cancel focused, so Enter is never the destructive choice')
+  // The layout pass a document loaded a moment ago is still due. It mends the selection
+  // the load left between two paragraphs, and setting one takes the focus in Chrome.
+  ok(await p.evaluate(() => { window.bento.paginate(); return document.activeElement?.textContent }) === 'Cancel', 'and it stays there when the page is laid out behind the dialog')
   await p.keyboard.press('Escape')
   ok(await p.evaluate((b) => !document.querySelector('.t-tpl-confirm') && window.bento.doc.docId === b.docId
       && window.bento.doc.body.map((x) => x.text).join(' ') === b.text, before),
