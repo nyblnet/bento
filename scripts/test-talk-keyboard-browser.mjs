@@ -125,7 +125,7 @@ try {
     for (let i = 0; i < 3; i++) await p.keyboard.press('ArrowUp')
     ok(first === last && await on(p) === m, `Tab reaches the newest message and ↑ the ones before (${J([first === last, await on(p) === m])})`)
     /** Tab on, inside the message, to one of its controls */
-    const to = async (ctl) => { for (let i = 0; i < 12 && await on(p) !== `${m} ${ctl}`; i++) await p.keyboard.press('Tab'); return on(p) }
+    const to = async (ctl) => { for (let i = 0; i < 24 && await on(p) !== `${m} ${ctl}`; i++) await p.keyboard.press('Tab'); return on(p) }
     const pin = await to('pin'); await p.keyboard.press('Enter')
     const pinned = [await p.evaluate((m) => !!window.bento.doc.pins?.[m], m), await on(p)]
     ok(pin === `${m} pin` && J(pinned) === J([true, `${m} pin`]), `pinned by keyboard, the focus stays on Pin (${J(pinned)})`)
@@ -160,6 +160,16 @@ try {
     steps.push([await on(p) === `${m} later`])
     ok(J(steps) === '[[true,0],[true],[true,true],[true],[true]]', `open reactions, or an open menu, shut first, and a row chosen in the menu leaves the focus on its button (${J(steps)})`)
 
+    const full = []
+    for (const key of ['Escape', 'Enter']) {
+      await row(); await to('react'); await p.keyboard.press('Enter'); await to('pick-more'); await p.keyboard.press('Enter')
+      await p.waitForSelector('.tk-emoji-search')
+      if (key === 'Enter') { await p.keyboard.type('rocket'); await p.waitForTimeout(50) }
+      await p.keyboard.press(key); await p.waitForTimeout(50)
+      full.push([await p.$$eval('.tk-emoji-pop', (ns) => ns.length), await on(p)])
+    }
+    ok(J(full) === J([[0, `${m} react`], [0, `${m} react`]]) && await p.evaluate((m) => Object.keys(window.bento.doc.reacts).some((k) => k.startsWith(m) && k.includes('🚀')), m), `the full emoji picker, shut or chosen from, gives the focus back to React (${J(full)})`)
+
     const stop = () => p.$$eval('#tkList > .tk-msg', (ns) => ns.filter((n) => n.tabIndex === 0).map((n) => n.dataset.id))
     await p.focus('#tkInput')
     const from = await stop()
@@ -184,6 +194,16 @@ try {
     const mid = [await on(p) === tall, await end() < e0]
     let n = 0; while (await on(p) === tall && n++ < 90) { await p.keyboard.press('ArrowDown'); await p.waitForTimeout(15) }
     ok(e0 > 300 && J(mid) === '[true,true]' && n > 3 && n < 90, `↓ on a message taller than the list scrolls it, and goes on to the next at its end (${J([e0, mid, n])})`)
+
+    // a short one that is off the screen: the next press moves on, it does not crawl
+    const near = await p.evaluate(() => { const ids = []; for (let i = 0; i < 60; i++) ids.push(window.bento.post('short ' + i)); return ids })
+    await p.focus(`#tkList [data-id="${near[50]}"]`)
+    await p.evaluate(() => { document.getElementById('tkScroll').scrollTop = 0 }); await p.waitForTimeout(80)
+    await p.keyboard.press('ArrowDown'); const a = await on(p)
+    await p.evaluate(() => { document.getElementById('tkScroll').scrollTop = 1e6 }); await p.focus(`#tkList [data-id="${near[10]}"]`)
+    await p.evaluate(() => { document.getElementById('tkScroll').scrollTop = 1e6 }); await p.waitForTimeout(80)
+    await p.keyboard.press('ArrowUp'); const b = await on(p)
+    ok(a === near[51] && b === near[9], `from a message off the screen, one press goes to the next (${J([a === near[51], b === near[9]])})`)
 
     const shut = () => p.$eval('#tkThread', (n) => n.hidden)
     const thread = async () => { await p.locator(`#tkList [data-id="${root}"] .tk-thread-link`).click(); await p.waitForSelector('#tkThread:not([hidden])') }
@@ -228,6 +248,9 @@ try {
     const two = await drawer()
     await p.keyboard.press('Escape'); await p.focus('#tkSide'); await p.keyboard.press('Escape')
     ok(J([one, two, await drawer()]) === J([[true, 'tkMark'], true, false]), `Esc in a menu, and a tap in a dialog, leave the drawer open; Esc then shuts it (${J([one, two])})`)
+    await p.focus('#tkSide'); await p.keyboard.press('Enter'); await p.waitForTimeout(220)
+    await p.click('#tkAddCh'); await p.click('.bkd-card input'); await p.keyboard.type('made here'); await p.keyboard.press('Enter'); await p.waitForTimeout(250)
+    ok(!await drawer() && await p.$eval('#tkChName', (n) => n.textContent.startsWith('#made')), 'a channel made from the drawer is opened, and the drawer goes')
     const out = []
     for (const width of [360, 1200]) for (const loc of ['en', 'de', 'es', 'fr', 'it', 'pt', 'ja']) {
       await p.setViewportSize({ width, height: 740 })

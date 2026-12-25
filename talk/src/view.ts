@@ -648,7 +648,8 @@ export class View {
       if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return
       // a message taller than the list is read to its end before the next one
       const r = on.getBoundingClientRect(), box = list.parentElement!.getBoundingClientRect()
-      if ((e.key === 'ArrowDown' && r.bottom > box.bottom + 1) || (e.key === 'ArrowUp' && r.top < box.top - 1)) return
+      const reading = r.height > box.height && r.bottom > box.top && r.top < box.bottom
+      if (reading && ((e.key === 'ArrowDown' && r.bottom > box.bottom + 1) || (e.key === 'ArrowUp' && r.top < box.top - 1))) return
       e.preventDefault()
       const msgs = [...list.querySelectorAll<HTMLElement>(':scope > .tk-msg')]
       const i = msgs.indexOf(on)
@@ -2481,7 +2482,7 @@ export class View {
       let made: Channel | null = null
       this.store.commit(() => { made = addChannel(this.store.doc, v) })
       const ch = made as Channel | null
-      if (ch) this.store.openChannel(ch.id)
+      if (ch) { this.store.openChannel(ch.id); this.setDrawer(false) }
     })
   }
 
