@@ -27,7 +27,7 @@ import { needsWorkbook, seenColumns } from './seencolumns.ts'
 import { workbookReader } from './sheetchartread.ts'
 import { isTemporal, readTemporal } from './datetime.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnType, Sheet, TableSheet } from './model.ts'
-import { appearanceCss } from './cellfmt.ts'
+import { ALIGNS, appearanceCss } from './cellfmt.ts'
 import { colW } from './model.ts'
 import { protectionHits } from './protect.ts'
 import { readCell, type Patch, type Store } from './store.ts'
@@ -554,7 +554,7 @@ export function canvasHasFormulas(sheet: CanvasSheet): boolean {
 
 
 export const canvasAlign = (cell: CanvasCell | undefined, v: unknown): string =>
-  cell?.align ?? ((cell?.format === DATE_PATTERN && typeof v === 'string') || isTemporal(v)
+  (ALIGNS as readonly unknown[]).includes(cell?.align) ? cell!.align! : ((cell?.format === DATE_PATTERN && typeof v === 'string') || isTemporal(v)
     ? 'right'                  // a date is a quantity of days: it sits with the numbers
     : alignFor(canvasType(v)))
 

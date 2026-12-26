@@ -320,6 +320,7 @@ ok(canvasShown({ f: '=1/0' }, '#DIV/0!') === '#DIV/0!', 'an error prints its cod
 ok(canvasAlign({ v: 1 }, 1) === 'right' && canvasAlign({ v: 'a' }, 'a') === 'left',
   'alignment follows the VALUE, not a column type')
 ok(canvasAlign({ v: 1, align: 'left' }, 1) === 'left', "…unless the cell says otherwise")
+ok(canvasAlign({ v: 1, align: 'left;x:y' }, 1) === 'right' && canvasAlign({ v: 'a', align: 3 } as never, 'a') === 'left', 'and that is one of three, on the screen and on paper')
 
 // --------------------------------------------------------------- 7. bounds
 
