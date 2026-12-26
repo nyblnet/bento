@@ -55,7 +55,10 @@ async function page(app, html, handle) {
   await p.goto(ORIGIN); await p.waitForFunction(() => window.bento?.doc, null, { timeout: 20000 }); await p.waitForTimeout(1200)
   return [c, p]
 }
-const edit = async (p, title) => { await p.evaluate((t) => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.title = t; window.bento.loadDoc(JSON.stringify(d)) }, title); await p.waitForTimeout(3300) }
+const edit = async (p, title) => { await p.evaluate((t) => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.title = t; d.modified = new Date().toISOString(); window.bento.loadDoc(JSON.stringify(d)) }, title); await p.waitForTimeout(3300) }
+const filled = (html, doc) => html.replace(/(id="bento-doc"[^>]*>)([\s\S]*?)(<\/script>)/, (_, a, _b, z) => a + doc.replace(/</g, '\\u003c') + z)
+const serve = async (c, p, file) => { await c.unroute(/^https?:/); await c.route(/^https?:/, (r) => (r.request().url().startsWith(ORIGIN) ? r.fulfill({ body: file, contentType: 'text/html' }) : r.abort())) }
+const down = (p, is) => p.evaluate((is) => { sessionStorage.down = is ? '1' : '0'; window.down = is }, is)
 const kept = (p) => p.evaluate(async () => { window.looking = true; const n = (await indexedDB.databases()).map((d) => d.name).find((x) => /^bento-.+-autosave$/.test(x)); if (!n) return null; const db = await new Promise((r) => { const q = indexedDB.open(n); q.onsuccess = () => r(q.result) }); if (![...db.objectStoreNames].includes('recovery')) { db.close(); return null } const all = await new Promise((r) => { const q = db.transaction('recovery').objectStore('recovery').getAll(); q.onsuccess = () => r(q.result) }); db.close(); window.looking = false; return all.map((x) => x.title).join() || null })
 // the bars that lie over the page, and how many pairs of them share a place
 const BARS = { slides: '.ed-recover', type: '.t-recover', dash: '.dxr-bar', draw: '.d-note' }
@@ -103,8 +106,8 @@ async function app(name) {
     {
       // a copy from an earlier visit, a store that does not open at first, and one word about size
       const [c4, p4] = await page(name, html, false), doc = await p4.evaluate(() => JSON.stringify(window.bento.doc))
-      const file = html.replace(/(id="bento-doc"[^>]*>)([\s\S]*?)(<\/script>)/, (_, a, _b, z) => a + doc.replace(/</g, '\\u003c') + z)
-      await c4.unroute(/^https?:/); await c4.route(/^https?:/, (r) => (r.request().url().startsWith(ORIGIN) ? r.fulfill({ body: file, contentType: 'text/html' }) : r.abort()))
+      // (spaces writes a link to a website another way when it reads a copy, so that one always counts as different)
+      await serve(c4, p4, filled(html, name === 'spaces' ? doc.replace(/<a href=\\"https:[^>]*>(.*?)<\/a>/g, '$1') : doc))
       const load = async () => { await p4.goto(ORIGIN); await p4.waitForFunction(() => window.bento?.doc, null, { timeout: 20000 }); await p4.waitForTimeout(1200) }
       const restore = () => p4.evaluate(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Restore' && x.offsetParent); if (!b) return 'none'; const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(at) ? 'there' : 'covered' })
       await load(); await edit(p4, 'EARLIER'); const had = await kept(p4)
@@ -126,7 +129,20 @@ async function app(name) {
       await p4.evaluate(() => { window.refuse = null }); await edit(p4, 'OLDER'); await p4.evaluate(() => { sessionStorage.down = '1' }); await load(); await p4.waitForTimeout(1500)
       await p4.evaluate(() => { sessionStorage.down = '0'; window.down = false }); await p4.waitForTimeout(3000); await edit(p4, 'NEWER')
       const did = await p4.evaluate(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Discard' && x.offsetParent); b?.click(); return !!b }); await p4.waitForTimeout(500)
-      row(did === !['talk', 'form'].includes(name) && await kept(p4) === 'NEWER', `discarded: what is on screen still has its copy (${did}, ${await kept(p4)})`); await c4.close()
+      row(did === !['talk', 'form'].includes(name) && await kept(p4) === 'NEWER', `discarded: what is on screen still has its copy (${did}, ${await kept(p4)})`)
+      // the copy is what the file holds: nothing to offer, though the document has been edited by now
+      await serve(c4, p4, filled(html, await p4.evaluate(() => JSON.stringify(window.bento.doc)))); await down(p4, true); await load(); await p4.waitForTimeout(1500)
+      await down(p4, false); await p4.waitForTimeout(3000); await edit(p4, 'LAST'); const any = await p4.evaluate(() => [...document.querySelectorAll('button')].filter((x) => /^(Restore|Keep the file)/.test(x.textContent.trim()) && x.offsetParent).length), last = await kept(p4)
+      row(any === 0 && last === 'LAST', `the copy that could not be read is what the file holds: nothing is offered later (${any}, ${last})`); await c4.close()
+    }
+    if (name === 'slides') {
+      // the file changed on disk, and then the late offer
+      const [c6, p6] = await page(name, html, true); await serve(c6, p6, filled(html, await p6.evaluate(() => JSON.stringify(window.bento.doc))))
+      const load = async () => { await p6.goto(ORIGIN); await p6.waitForFunction(() => window.bento?.doc, null, { timeout: 20000 }); await p6.waitForTimeout(2700) }
+      await load(); await edit(p6, 'EARLIER'); await down(p6, true); await load(); await p6.keyboard.press('Control+s'); await p6.waitForTimeout(1500)
+      await p6.evaluate(() => { window.foreign = new File(['somebody else'], 'x.bento.html', { lastModified: Date.now() + 5000 }) }); await edit(p6, 'two'); const up = await p6.locator('.ed-disk-changed').count()
+      await down(p6, false); await p6.waitForTimeout(3000); await edit(p6, 'three'); const [disk, offer] = [await p6.locator('.ed-disk-changed').count(), await p6.getByRole('button', { name: 'Restore', exact: true }).count()]
+      row(up === 1 && disk === 1 && offer === 1 && await bars(p6, name) === '2,0', `a late offer leaves the bar about the changed file where it is (${up}, ${disk}, ${offer})`); await c6.close()
     }
     if (name === 'draw') {
       // a password: the older versions kept here go as well, at once and when the file is opened again

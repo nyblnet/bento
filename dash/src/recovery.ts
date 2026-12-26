@@ -295,7 +295,8 @@ export function quietBar(text: string): HTMLElement {
   return bar
 }
 
-export async function mountRecovery(host: WorkbookHost, late?: Snapshot): Promise<NoOfferReason | 'offered'> {
+/** `late`: a copy that could not be read when the workbook was opened, as `opened` */
+export async function mountRecovery(host: WorkbookHost, late?: Snapshot, opened?: DashDoc): Promise<NoOfferReason | 'offered'> {
   const doc = host.store.doc
   // Rule 2, enforced before the read as well as inside `decide`: a sealed
   // body never offers a plaintext copy, and never keeps one. Copies this
@@ -306,10 +307,11 @@ export async function mountRecovery(host: WorkbookHost, late?: Snapshot): Promis
     return 'encrypted'
   }
   let snapshot: Snapshot | null = late ?? null
-  try { snapshot ??= await getRecovery(doc.docId) } catch { return 'none' }
-  const d = decide({ snapshot, doc, encrypted: false, readOnly: host.store.readOnly })
+  try { snapshot ??= await getRecovery(doc.docId, doc) } catch { return 'none' }
+  const d = decide({ snapshot, doc: opened ?? doc, encrypted: false, readOnly: host.store.readOnly })
   if (!d.offer) return d.why
-  showRecoveryBanner(host, d.doc, d.at, d.older, undefined, !!late)
+  // (under the identity it has now)
+  showRecoveryBanner(host, opened ? keepLiveIdentity(d.doc, doc) : d.doc, d.at, d.older, undefined, !!late)
   return 'offered'
 }
 

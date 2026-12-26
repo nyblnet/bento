@@ -10,7 +10,7 @@ import {
   BACKDROP_LAYOUT_ID, applyChartPalette, applyLayout, builtinLayouts, defaultChart, defaultCode, defaultImage, defaultMedia, defaultShape, defaultTable, defaultText,
   instantiateLayout, isLightBg, layoutElementIds, newDocId, parseDoc, readableInk, syncLinkedChart, uid,
   paginates,
-  type ChartElement, type ShapeKind, type ShapeElement, type Slide, type SlideElement, type TableElement } from '../model'
+  type BentoDoc, type ChartElement, type ShapeKind, type ShapeElement, type Slide, type SlideElement, type TableElement } from '../model'
 import { THEME_CHOICES, onThemeChange, setTheme, themeChoice } from '../../../kernel/src/theme.ts'
 import { isEqual, renderTopbarBrand, resolveBrand, type Brand } from './brand'
 import type { InPlaceOutcome } from '../update'
@@ -3643,7 +3643,7 @@ export class Editor {
     this.store.on('doc', () => this.scheduleAutosave())
     onRecoveryOff((docId) => this.noticeRecoveryOff(docId))
     noticeRecovery({ docId: () => this.store.doc.docId, show: (kind) => { this.noCopy = kind }, hide: () => { this.noCopy = null; this.noCopyBar?.bar.remove(); this.noCopyBar = null } })
-    onLateRecovery((snap) => { if (snap.docId === this.store.doc.docId) return this.checkRecovery(snap) })
+    onLateRecovery((snap, opened) => { if (snap.docId === this.store.doc.docId) return this.checkRecovery(snap, opened as BentoDoc) })
     onFileChangedOnDisk(({ name }) => this.showDiskChangedBanner(name))
   }
 
@@ -3767,7 +3767,8 @@ export class Editor {
     this.dirtyDot.title = t('Unsaved changes — kept in this browser at {when} and offered back if you reopen. ⌘S downloads an updated copy.', { when })
   }
 
-  private async checkRecovery(late?: Snapshot) {
+  /** `late`: a copy that could not be read when the deck was opened, as `opened` */
+  private async checkRecovery(late?: Snapshot, opened?: BentoDoc) {
     const doc = this.store.doc
     // A sealed document never offers or keeps an unsealed snapshot: anything
     // stored for this docId came from an earlier session that was not sealed,
@@ -3778,14 +3779,15 @@ export class Editor {
       await clearVersions(doc.docId)
       return
     }
-    const snap = late ?? await getRecovery(doc.docId)
+    const snap = late ?? await getRecovery(doc.docId, doc)
     if (!snap) return
     // A snapshot is foreign input (restoregate.ts): offered only if it is a
     // document after the untrusted gate, compared as it WOULD be restored
-    const gated = gateRestored(snap.json, doc)
+    const file = opened ?? doc
+    const gated = gateRestored(snap.json, file)
     if (!gated) return
-    if (docContentKey(gated.doc) === docContentKey(doc)) return // the file already has these edits
-    this.showRecoveryBanner(snap, !!late)
+    if (docContentKey(gated.doc) === docContentKey(file)) return // the file already has these edits
+    this.showRecoveryBanner(snap, file, !!late)
   }
 
   /**
@@ -4164,8 +4166,8 @@ export class Editor {
     })
   }
 
-  private showRecoveryBanner(snap: Snapshot, late = false) {
-    document.querySelector('.ed-recover:not(.ed-no-copy)')?.remove()
+  private showRecoveryBanner(snap: Snapshot, file: BentoDoc, late = false) {
+    document.querySelector('.ed-recover:not(.ed-no-copy, .ed-disk-changed)')?.remove()
     const bar = div('ed-recover')
     const when = new Date(snap.at).toLocaleString([], { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })
     // The kernel's SIGNAL (recoveryLooksOlder): the snapshot is older than the
@@ -4173,7 +4175,7 @@ export class Editor {
     // still offered, and a false "older" (two devices' clocks) must never cost
     // work, so "Keep the file" dismisses without deleting it. When the signal is
     // false the banner is the plain one and claims nothing ("newer", "safe").
-    const older = recoveryLooksOlder(snap, this.store.doc)
+    const older = recoveryLooksOlder(snap, file)
     const msg = document.createElement('span')
     msg.textContent = older
       ? t('This recovered copy looks older than the file you opened. Keep the file unless you know it’s newer.')

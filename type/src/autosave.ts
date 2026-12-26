@@ -126,7 +126,8 @@ async function runAutosave(ctx: FeatureContext): Promise<void> {
   }
 }
 
-async function checkRecovery(ctx: FeatureContext, late?: Snapshot): Promise<void> {
+/** `late`: a copy that could not be read when the document was opened, as `opened` */
+async function checkRecovery(ctx: FeatureContext, late?: Snapshot, opened?: TypeDoc): Promise<void> {
   const doc = ctx.store.doc;
   // A SEALED body: plaintext copies this browser kept for this document in an
   // earlier, unsealed session are never offered (no banner, nothing in
@@ -137,19 +138,20 @@ async function checkRecovery(ctx: FeatureContext, late?: Snapshot): Promise<void
     await Promise.all([clearRecovery(doc.docId), clearVersions(doc.docId)]);
     return;
   }
-  const snap = late ?? await getRecovery(doc.docId);
+  const snap = late ?? await getRecovery(doc.docId, doc);
   if (!snap) return;
   // A snapshot is foreign input (restoregate.ts): format-checked, and never
   // allowed to bring its own identity. Anything parseDoc refuses is simply
   // not offered — the file on disk is still the file.
-  const recovered = gateRestored(snap.json, doc);
+  const file = opened ?? doc;
+  const recovered = gateRestored(snap.json, file);
   if (!recovered) return;
   // The file on disk already has these edits (this save cycle wrote both) —
   // nothing to offer back. Compared with the shared content key, not a
   // byte comparison, so volatile churn (modified timestamps, sync state)
   // never trips a false banner.
-  if (docContentKey(recovered) === docContentKey(doc)) return;
-  showRecoveryBanner(ctx, snap, !!late);
+  if (docContentKey(recovered) === docContentKey(file)) return;
+  showRecoveryBanner(ctx, snap, file, !!late);
 }
 
 let styleInjected = false;
@@ -188,13 +190,13 @@ export function recoveryBanner(snap: Snapshot, doc: TypeDoc): { older: boolean; 
   return { older, defaultAction: older ? 'keep' : 'restore' };
 }
 
-function showRecoveryBanner(ctx: FeatureContext, snap: Snapshot, late = false): void {
+function showRecoveryBanner(ctx: FeatureContext, snap: Snapshot, file: TypeDoc, late = false): void {
   ensureStyle();
   document.querySelector('.t-recover:not(.t-recover-off)')?.remove();
   const bar = document.createElement('div');
   bar.className = 't-recover';
   bar.setAttribute('role', 'alert');
-  const plan = recoveryBanner(snap, ctx.store.doc);
+  const plan = recoveryBanner(snap, file);
   const when = new Date(snap.at).toLocaleString([], { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' });
   const msg = document.createElement('span');
   msg.textContent = plan.older
@@ -274,7 +276,7 @@ function wireAutosave(ctx: FeatureContext): void {
   stackBars('.t-recover');
   void pruneOld();
   void checkRecovery(ctx);
-  onLateRecovery(snap => { if (snap.docId === ctx.store.doc.docId) return checkRecovery(ctx, snap); });
+  onLateRecovery((snap, opened) => { if (snap.docId === ctx.store.doc.docId) return checkRecovery(ctx, snap, opened as TypeDoc); });
   onRecoveryOff(docId => { if (docId === ctx.store.doc.docId) showRecoveryOff(); });
   noticeRecovery({
     docId: () => ctx.store.doc.docId,

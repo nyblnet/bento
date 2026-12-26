@@ -593,20 +593,22 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   // session left for this docId is deleted (this docId's only).
   if (isBodySealed()) void clearRecovery(store.doc.docId)
   else if (!store.readOnly) void checkRecovery()
-  if (!store.readOnly) onLateRecovery((snap) => { if (snap.docId === store.doc.docId) return checkRecovery(snap) })
+  if (!store.readOnly) onLateRecovery((snap, opened) => { if (snap.docId === store.doc.docId) return checkRecovery(snap, opened as TalkDoc) })
 
-  async function checkRecovery(late?: Snapshot): Promise<void> {
-    const snap = late ?? await getRecovery(store.doc.docId)
+  /** `late`: a copy that could not be read when the talk was opened, as `opened` */
+  async function checkRecovery(late?: Snapshot, opened?: TalkDoc): Promise<void> {
+    const snap = late ?? await getRecovery(store.doc.docId, store.doc)
     if (!snap) return
     const recovered = gate(snap.json)
     if (!recovered) return
+    const file = opened ?? store.doc
     const swept = sweepRecovered(recovered, store.doc) > 0 && !late // (then a newer copy takes its place anyway)
-    if (docContentKey(recovered, TALK_FIELDS) === docContentKey(store.doc, TALK_FIELDS)) {
+    if (docContentKey(recovered, TALK_FIELDS) === docContentKey(file, TALK_FIELDS)) {
       if (swept) await clearRecovery(store.doc.docId)
       return
     }
     if (swept) await putRecovery(recovered)
-    const extra = messageCount(recovered) - messageCount(store.doc)
+    const extra = messageCount(recovered) - messageCount(file)
     view.banner(
       () => extra > 0
         ? t('This browser kept {n} message(s) that are not in this file.', { n: extra })

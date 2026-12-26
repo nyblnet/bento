@@ -1791,7 +1791,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   }
   stackBars('.dxr-bar')
   void mountRecovery(openHost)
-  onLateRecovery((snap) => { if (snap.docId === store.doc.docId) return mountRecovery(openHost, snap) })
+  onLateRecovery((snap, opened) => { if (snap.docId === store.doc.docId) return mountRecovery(openHost, snap, opened as DashDoc) })
   mountDropOpen({
     ...openHost,
     importText: (text: string, source: string) => applyImport(store, findingsEl, grid, text, source),

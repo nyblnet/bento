@@ -23968,6 +23968,7 @@ What the entry of 2026-12-22 left open.
   and opened anew. The older shared database is carried over once in a page, so nothing that was deleted comes back.
 - **What could not be read is not written over unseen.** If the copy of an earlier visit cannot be read when the document opens, it is
   asked for once more. Then the app is handed it as soon as it can be read (`onLateRecovery`), and offers it without taking the keyboard;
+  the app compares it with the document as it was opened, not with the one on screen, which has been edited since;
   only after that the next copy takes its place, so closing such an offer, or keeping the file, gives the old one up. A save before that
   does not delete it. An app that does not listen (mail) keeps the old one for the next opening, and gets no new one until then.
 - **Discard takes the copy that was offered,** by its time, not one written since.

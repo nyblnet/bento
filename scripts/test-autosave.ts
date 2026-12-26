@@ -315,6 +315,11 @@ if (APP === 'bento-slides') {
   await getRecovery('re-none'); await sleep(20); const survived = await there('re-1')
   offered.length = 0; await putRecovery(doc('re-1', 'later')); quiet()
   ok(survived === '[["EARLIER"],[]]' && offered.join() === 'EARLIER', `a save while it cannot be read does not delete it: it is still offered (${survived}, ${offered})`)
+  // the offer comes with the document as it was opened, and what is kept is what it is by the end of the offer
+  await putRecovery(doc('re-1', 'EARLIER')); await cut(); plan = ['fail', 'fail', 'fail']; const open1: any = { ...doc('re-1', 'FILE'), collab: { k: 1 } }
+  await getRecovery('re-1', open1); open1.title = 'typed'; pass(70_000); plan = ['slow']; let was: any; const quiet2 = onLateRecovery((_: any, opened: any) => { was = opened })
+  const one1 = putRecovery(open1); await sleep(20); open1.title = 'typed more'; release(); const did1 = await one1; quiet2()
+  ok(did1 && was?.title === 'FILE' && !was.collab && await there('re-1') === '[["typed more"],[]]', `the late offer brings the document as it was opened, and the newest text is kept after it (${was?.title}, ${await there('re-1')})`)
 
   // a document with a password: no plaintext, and what was there goes, whatever the database does
   await cut(); plan = ['fail']; setEncryptionPassword('pw')
@@ -336,6 +341,11 @@ if (APP === 'bento-slides') {
   setEncryptionPassword(null); await putRecovery(doc('re-1', 'one')); const again1 = (await getRecovery('re-1'))?.at ?? 0; await sleep(3); await putRecovery(doc('re-1', 'SAVED'))
   await cut(); plan = ['fail', 'fail']; await clearRecovery('re-1'); await clearRecovery('re-1', again1); await sleep(5); pass(70_000); plan = []; await getRecovery('re-none'); await sleep(20)
   ok(await there('re-1') === '[[],[]]', `a deletion of everything is not made smaller by a later one of one copy (${await there('re-1')})`)
+  // sealed, and the deletion comes late: what another window wrote since goes as well
+  await putRecovery(doc('re-1', 'one')); await cut(); plan = ['fail', 'fail', 'fail']; setEncryptionPassword('pw'); await clearRecovery('re-1'); await sleep(5)
+  await new Promise<void>((r) => { const q = real.call(indexedDB, EXPECTED_DB); q.onsuccess = () => { const d = q.result, t = d.transaction('recovery', 'readwrite'); t.objectStore('recovery').put({ docId: 're-1', at: Date.now(), title: 'SINCE', json: '{}' }); t.oncomplete = () => { d.close(); r() } } })
+  const since = await there('re-1'); pass(70_000); plan = []; await clearVersions('re-1'); await sleep(20)
+  ok(since === '[["SINCE"],[]]' && await there('re-1') === '[[],[]]', `sealed, a deletion that comes late takes what was written since (${since} → ${await there('re-1')})`)
   // written while the clock was wrong
   setEncryptionPassword(null); const now = Date.now; Date.now = () => now() + 3_600_000; await putRecovery(doc('re-1', 'FUTURE')); await addVersion(doc('re-1', 'FUTURE')); Date.now = now
   const future = await there('re-1'); setEncryptionPassword('pw'); await clearRecovery('re-1'); await clearVersions('re-1')

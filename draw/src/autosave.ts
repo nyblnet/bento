@@ -60,20 +60,21 @@ export function wireAutosave(store: Store, offer: (restore: () => void, discard:
   }
   store.on('doc', queue)
   store.on('remote', queue)
-  const check = async (late?: Snapshot): Promise<void> => {
+  // (`late`: a copy that could not be read when the drawing was opened, as `opened`)
+  const check = async (late?: Snapshot, opened?: DrawDoc): Promise<void> => {
     const id = store.doc.docId
     if (isBodySealed()) { await forgetCopies(store); return } // (it may have got its password in an older version)
-    const snap = late ?? await getRecovery(id)
+    const snap = late ?? await getRecovery(id, store.doc)
     if (!snap) return
-    const recovered = gateRestored(snap.json, store.doc)
-    if (!recovered || contentKey(recovered) === contentKey(store.doc)) return
+    const file = opened ?? store.doc, recovered = gateRestored(snap.json, file)
+    if (!recovered || contentKey(recovered) === contentKey(file)) return
     offer(
       () => { const again = gateRestored(snap.json, store.doc); if (again) store.replaceDoc(again) },
       () => { void clearRecovery(id, snap.at) },
     )
   }
   void check()
-  onLateRecovery((snap) => { if (snap.docId === store.doc.docId) return check(snap) })
+  onLateRecovery((snap, opened) => { if (snap.docId === store.doc.docId) return check(snap, opened as DrawDoc) })
 }
 
 /** The drawing has a password now: no copy of it that can be read without one stays here. */

@@ -1637,15 +1637,17 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   // session left for this docId is deleted (PLATFORM §4).
   if (isBodySealed()) { void clearRecovery(store.doc.docId); versions.purge() }
   else if (!store.readOnly && !fromStarter) void checkRecovery()
-  if (!store.readOnly && !fromStarter) onLateRecovery((snap) => { if (snap.docId === store.doc.docId) return checkRecovery(snap) })
+  if (!store.readOnly && !fromStarter) onLateRecovery((snap, opened) => { if (snap.docId === store.doc.docId) return checkRecovery(snap, opened as FormDoc) })
 
-  async function checkRecovery(late?: Snapshot): Promise<void> {
-    const snap = late ?? await getRecovery(store.doc.docId)
+  /** `late`: a copy that could not be read when the form was opened, as `opened` */
+  async function checkRecovery(late?: Snapshot, opened?: FormDoc): Promise<void> {
+    const snap = late ?? await getRecovery(store.doc.docId, store.doc)
     if (!snap) return
     const recovered = gate(snap.json)
     if (!recovered) return
-    if (docContentKey(recovered, {}) === docContentKey(store.doc, {})) return
-    const extra = responseList(recovered).filter((r) => !Object.hasOwn(store.doc.responses ?? {}, r.rid)).length
+    const file = opened ?? store.doc
+    if (docContentKey(recovered, { collab: 'capability' }) === docContentKey(file, { collab: 'capability' })) return
+    const extra = responseList(recovered).filter((r) => !Object.hasOwn(file.responses ?? {}, r.rid)).length
     notice(
       notices,
       extra > 0

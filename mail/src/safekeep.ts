@@ -302,7 +302,7 @@ async function offerRecovery(ctx: AppContext): Promise<void> {
   const discard = el('button', 'mv-btn', t('Discard'));
   discard.type = 'button';
   discard.title = t('Delete the copy this browser kept');
-  discard.addEventListener('click', () => { void clearRecovery(docId); close(); });
+  discard.addEventListener('click', () => { void clearRecovery(docId, snap.at); close(); });
   const keep = el('button', 'mv-btn', older ? t('Keep the file') : t('Not now'));
   keep.type = 'button';
   keep.title = t('Open the file as it is and keep the copy for later');

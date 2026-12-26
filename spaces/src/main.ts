@@ -496,7 +496,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
   })
   void pruneOld()
   void offerRecovery(doc, store, editor)
-  onLateRecovery((snap) => { if (snap.docId === store.doc.docId) return offerRecovery(store.doc, store, editor, snap) })
+  onLateRecovery((snap, opened) => { if (snap.docId === store.doc.docId) return offerRecovery(opened as SpacesDoc ?? store.doc, store, editor, snap) })
   // A host that refuses the recovery copy (too large) turns crash recovery off
   // for this space; say so once, where the save status shows, held long enough
   // to read (slides holds it 8s). Never for a sealed space.
@@ -827,12 +827,12 @@ async function offerRecovery(doc: SpacesDoc, store: Store, editor: Editor, late?
     await clearVersions(doc.docId)
     return
   }
-  const snap = late ?? await getRecovery(doc.docId)
+  const snap = late ?? await getRecovery(doc.docId, doc)
   if (!snap || !recoveryOffered(snap.json, doc, snap.at)) return
   // What the banner SAYS is recoverynotice.ts: when the snapshot looks older
   // than the file it warns, and "Keep the file" is the default — but the
   // snapshot is still offered, and keeping the file deletes nothing.
-  const spec = recoveryBanner(snap, store.doc)
+  const spec = recoveryBanner(snap, doc)
   const run: Record<RecoveryAction, () => void> = {
     restore: () => {
       // re-gated against the space as it is NOW (recoverInto). A refusal

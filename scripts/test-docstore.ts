@@ -41,6 +41,7 @@ const ls = new Map<string, string>()
 // is logged, so a fallback into the shared origin can be SEEN, not assumed.
 const idb = new Map<string, unknown>()
 const idbWrites: string[] = []
+let broken = false
 const later = <T>(r: { result?: T; onsuccess?: () => void }, v: T) => { setTimeout(() => { r.result = v; r.onsuccess?.() }, 0); return r }
 ;(globalThis as { indexedDB?: unknown }).indexedDB = {
   open: () => {
@@ -49,6 +50,7 @@ const later = <T>(r: { result?: T; onsuccess?: () => void }, v: T) => { setTimeo
       createObjectStore: () => ({ createIndex() {} }),
       close() {},
       transaction: () => {
+        if (broken) throw new Error('no database just now')
         const t: { oncomplete?: () => void; objectStore: (s: string) => unknown } = {
           objectStore: (s: string) => ({
             put: (v: { docId: string }) => { idbWrites.push(`put ${s}`); idb.set(`${s}:${v.docId}`, v); return later({}, v.docId) },
@@ -116,7 +118,7 @@ register('./lib/ts-resolve-hooks.mjs', import.meta.url)
 const { configureApp } = await import('../kernel/src/app.ts')
 configureApp({ appId: 'bento-rig', appName: 'Rig', manifestUrl: 'https://example.invalid/m.json' })
 const { docStore, resetDocStoreForTest, ExtensionBackend } = await import('../kernel/src/docstore.ts')
-const { putRecovery, getRecovery, clearRecovery, recoveryOff, onRecoveryOff } = await import('../kernel/src/autosave.ts')
+const { putRecovery, getRecovery, clearRecovery, recoveryOff, onRecoveryOff, onLateRecovery } = await import('../kernel/src/autosave.ts')
 // One module instance; the member-key cache is per docId, and every row uses
 // its own docId, so no row sees another's cached identity.
 const { deviceIdentity, cachedMemberPub } = await import('../kernel/src/sync/online.ts')
@@ -159,6 +161,11 @@ H('recovery round-trips through the host, for THIS document only')
   // migration: an old copy this origin holds from before the host is still readable
   idb.set('recovery:d1old', { docId: 'd1old', at: 1, title: 't', json: '{}' })
   ok((await getRecovery('d1old'))?.docId === 'd1old', 'an older copy left in IndexedDB is still read (migration)')
+  // the same, and it cannot be read when the document is opened
+  const heard: string[] = [], quiet = onLateRecovery((snap) => { heard.push(snap.docId) })
+  broken = true; const none = await getRecovery('d1old'); broken = false
+  const put = await putRecovery(doc('d1old') as never); await new Promise((r) => setTimeout(r, 50)); quiet()
+  ok(none === null && put && heard.join() === 'd1old', `one that could not be read at first is offered later, before it is removed (${heard})`)
 }
 
 H('member key: the private half lives in the host; localStorage keeps only the pubkey')
