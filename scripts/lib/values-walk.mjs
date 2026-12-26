@@ -8,8 +8,9 @@
 // goes wrong is split until one is left. A value that keeps a document from opening hides what else is wrong there: the app names
 // those (`alone`), and they are looked at by themselves.
 
-/** The kinds of value: a text, an address in a style, and the text where a list, a list of lists or an object belongs. */
-export const formsOf = (text) => ({ text, address: 'url(http://127.0.0.1:9/f)', object: { length: text, code: text, name: text, f: text }, list: [text], lists: [[text]] })
+/** The kinds of value: a text, an address where a colour is, the same behind a value that a style takes, and the text where a list, a
+ *  list of lists or an object belongs; and nothing, a number, and the place left out, which carry no text and only show what it costs. */
+export const formsOf = (text) => ({ text, address: 'url(http://127.0.0.1:9/f)', style: 'red;background:url(http://127.0.0.1:9/f)', object: { length: text, code: text, name: text, f: text }, list: [text], lists: [[text]], nothing: null, number: 5, gone: undefined })
 
 export const named = (place) => place.join('.')
 
@@ -29,16 +30,21 @@ export function replaced(doc, list, value) {
 
 const inside = (a, b) => a.length < b.length && a.every((k, i) => k === b[i])
 
-/** What to open: `{ form, v, list }`, about `each` places in one. `alone`: by form, the names of those to look at by themselves. */
-export function jobsFor(all, forms, alone = {}, each = 25) {
+/** What to open: `{ form, v, list }`, about `each` places in one. `alone`: by form, the names of those to look at by themselves.
+ *  `deciding`: does a place decide whether something else is shown at all (an id, a list of columns)? Such a one hides what is wrong
+ *  elsewhere, so it is with none but its like, `few` at a time and far apart. */
+export function jobsFor(all, forms, alone = {}, each = 25, deciding = () => false, few = 6) {
   const jobs = []
+  // (a place and one inside it cannot both be replaced: that one goes to the next group that has room for it)
+  const share = (list, size) => {
+    const n = Math.max(1, Math.ceil(list.length / size)), groups = Array.from({ length: n }, () => [])
+    list.forEach((p, i) => { let g = i % n; while (groups[g]?.some((x) => inside(x, p) || inside(p, x))) g++; (groups[g] ??= []).push(p) })
+    return groups.filter((g) => g.length)
+  }
   for (const [form, v] of Object.entries(forms)) {
-    const by = new Set(alone[form] ?? []), many = all.filter((p) => !by.has(named(p)))
+    const by = new Set(alone[form] ?? []), rest = all.filter((p) => !by.has(named(p)))
     for (const p of all) if (by.has(named(p))) jobs.push({ form, v, list: [p] })
-    const n = Math.max(1, Math.ceil(many.length / each)), groups = Array.from({ length: n }, () => [])
-    // (a place and one inside it cannot both be replaced: that one goes to the next group that has room for it)
-    many.forEach((p, i) => { let g = i % n; while (groups[g]?.some((x) => inside(x, p) || inside(p, x))) g++; (groups[g] ??= []).push(p) })
-    for (const list of groups) if (list?.length) jobs.push({ form, v, list })
+    for (const list of [...share(rest.filter((p) => !deciding(p)), each), ...share(rest.filter(deciding), few)]) jobs.push({ form, v, list })
   }
   return jobs
 }

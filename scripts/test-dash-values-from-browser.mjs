@@ -76,7 +76,7 @@ try {
     // (these hold the package together: together they would only be refused, so few go into each file)
     const bone = (x) => /\b(Id|Target|Type|ContentType|PartName|Extension|r:id|sheetId|r|t|s|ref|cellXfs|xfId|numFmtId)$/.test(x.k), soft = at.filter((x) => !bone(x)), hard = at.filter(bone)
     const jobs = []; for (const [list, size] of [[soft, 30], [hard, 6]]) { const n = Math.ceil(list.length / size); for (let i = 0; i < n; i++) jobs.push(list.filter((_, k) => k % n === i)) }
-    const total = jobs.length, bad = []; let opened = 0, refused = 0, silent = []
+    const total = jobs.length, bad = []; const late = [], silent = []; let opened = 0, refused = 0
     await Promise.all(Array.from({ length: Number(process.env.AT_ONCE ?? 4) }, async () => {
       const ctx = await context()
       for (let list = jobs.shift(); list; list = jobs.shift()) {
@@ -84,12 +84,12 @@ try {
         const p = await open(ctx, write(small())); await drop(p, await build(list), 'a.xlsx')
         const got = await taken(p); if (got) opened++; else if (got === false) refused++; else silent.push(list.map((x) => x.k).slice(0, 3).join(', '))
         const h = await holes(p, ctx, got ? tour : LOOK); await p.close({ runBeforeUnload: false })
+        if (h.late) late.push(`${list.map((x) => x.k).slice(0, 2).join(', ')}: ${h.late}`)
         if (h.list.length) { if (list.length > 1) { jobs.push(list.slice(0, list.length >> 1), list.slice(list.length >> 1)) } else bad.push(`${list[0].k}: ${h.list.slice(0, 3)}`) }
       }
       await ctx.close()
     }))
-    ok(!bad.length && opened > 5, `${at.length} attributes and texts of ${xml.size} parts, in ${total} files: ${opened} opened, ${refused} refused, nothing of theirs in the page${bad.length ? `\n        ${bad.slice(0, 12).join('\n        ')}` : ''}`)
-    if (process.env.LIST) console.log(`no answer: ${silent.join(' | ')}`)
+    ok(!bad.length && opened > 5 && !silent.length && !late.length, `${at.length} attributes and texts of ${xml.size} parts, in ${total} files: ${opened} opened, ${refused} refused, nothing of theirs in the page${late.length ? `; NO ANSWER ${late.slice(0, 3).join(' | ')}` : ''}${silent.length ? `; NOTHING SAID OF ${silent.slice(0, 3).join(' | ')}` : ''}${bad.length ? `\n        ${bad.slice(0, 12).join('\n        ')}` : ''}`)
     const ctx = await context(), p = await open(ctx, write(small())); await drop(p, await build([]), `a${TEXT.replace(/\//g, '')}.xlsx`); ok(await taken(p), 'the whole file as it is opens'); const h = await holes(p, ctx); ok(!h.list.length && !h.late, `with texts in every name, note and cell ${said(h)}`); await ctx.close()
   }
 
@@ -131,18 +131,26 @@ try {
 
   if (part('a colleague')) {
     console.log('a colleague')
-    const ctx = await context(), d = fullDoc(); d.docId = 'from-live'; const url = write(d), p = await open(ctx, url), q = await open(ctx, url); await p.waitForTimeout(600)
+    // (nothing protected at the start, or their edits are refused and prove nothing: it comes last)
+    const ctx = await context(), d = fullDoc(); d.docId = 'from-live'; for (const x of d.sheets) { delete x.protect; delete x.protectedRanges }
+    const url = write(d), p = await open(ctx, url), q = await open(ctx, url); await p.waitForTimeout(600)
     const t = texted(fullDoc())
-    const sent = await q.evaluate((t) => { let n = 0; const go = (x) => { try { window.bento.commit(x); n++ } catch { /* refused */ } }
+    await q.evaluate((t) => { const go = (x) => { try { window.bento.commit(x) } catch { /* not taken: seen below */ } }
       const [g, s] = t.sheets; go({ op: 'setTitle', title: t.title }); go({ op: 'setCanvasCells', sheet: 'g', cells: g.cells }); go({ op: 'setOverrides', sheet: 'd', keys: Object.keys(s.cells), v: Object.values(s.cells) })
-      for (const c of s.columns) { const { id, ...patch } = c; go({ op: 'setColumn', sheet: 'd', col: id, patch }) }
-      go({ op: 'setCells', sheet: 'd', col: 't', rids: [1, 2, 3, 4], v: s.data.t.v })
-      for (const [k, v] of Object.entries(g)) if (!['id', 'kind', 'cells'].includes(k)) go({ op: 'setSheetProps', sheet: 'g', props: { [k]: v } })
-      for (const [k, v] of Object.entries(s)) if (!['id', 'kind', 'cells', 'columns', 'data', 'rids', 'nextRid'].includes(k)) go({ op: 'setSheetProps', sheet: 'd', props: { [k]: v } })
+      for (const [col, c] of Object.entries(s.data)) { const v = c.dict ? c.idx.map((i) => (i === null || i < 0 ? null : c.dict[i])) : c.v; go({ op: 'setCells', sheet: 'd', col, rids: [1, 2, 3, 4], v }) }
+      for (const c of s.columns) { const { id, type: _t, ...patch } = c; go({ op: 'setColumn', sheet: 'd', col: id, patch }) }
+      const last = ['protect', 'protectedRanges'], keys = (x, but) => Object.keys(x).filter((k) => !but.includes(k)).sort((a, b) => last.includes(a) - last.includes(b))
+      for (const k of keys(s, ['id', 'kind', 'cells', 'columns', 'data', 'rids', 'nextRid', 'name'])) go({ op: 'setSheetProps', sheet: 'd', props: { [k]: s[k] } })
+      for (const k of keys(g, ['id', 'kind', 'cells', 'name'])) go({ op: 'setSheetProps', sheet: 'g', props: { [k]: g[k] } })
       for (const k of ['meta', 'names', 'chart', 'theme', 'story', 'views']) go({ op: 'setDocProps', props: { [k]: t[k] } })
-      go({ op: 'setSheet', id: 'new', sheet: { ...g, id: 'new' } }); return n }, t)
-    await p.bringToFront(); await p.waitForFunction(() => window.bento.doc.sheets.length > 4, null, { timeout: 8000 }); await p.waitForTimeout(300)
-    const h = await holes(p, ctx); ok(sent > 40 && !h.list.length && !h.late, `${sent} edits of theirs ${said(h)}`); await ctx.close()
+      go({ op: 'setSheet', id: 'new', sheet: { ...g, id: 'new' } }) }, t)
+    await p.bringToFront(); await p.waitForFunction(() => window.bento.doc.sheets.length > 4, null, { timeout: 8000 }); await p.waitForTimeout(400)
+    // WHAT ARRIVED, not what was sent: every text of theirs, by its place
+    const [got, mine] = [await p.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc))), t].map((doc) => { const o = new Set(), walk = (x, at) => { if (typeof x === 'string') { if (x.includes('onerror')) o.add(at.join('.')) } else if (x && typeof x === 'object') for (const k of Object.keys(x)) walk(x[k], [...at, k]) }; const [g, s] = ['g', 'd'].map((id) => doc.sheets.find((x) => x.id === id)); walk({ g, s, title: doc.title, meta: doc.meta, names: doc.names, chart: doc.chart, theme: doc.theme, story: doc.story, views: doc.views }, []); return o })
+    // (a sheet's name has an op of its own; a list of equal words comes back as the words themselves)
+    const away = [...mine].filter((k) => !got.has(k) && !/^[gs]\.name$/.test(k) && !(/^s\.data\.e\.dict/.test(k) && [...got].some((g) => g.startsWith('s.data.e.'))))
+    ok(mine.size > 60 && !away.length, `${mine.size} texts of theirs, and all are here${away.length ? `: not ${away.slice(0, 12).join(', ')}` : ''}`)
+    const h = await holes(p, ctx); ok(!h.list.length && !h.late, `shown as text ${said(h)}`); await ctx.close()
   }
 } finally { await browser.close(); rmSync(dir, { recursive: true, force: true }) }
 console.log(`\n${checks - failures}/${checks} checks passed`)
