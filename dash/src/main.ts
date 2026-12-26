@@ -21,6 +21,7 @@
 // as the starter and saves over itself.
 
 import { columnWords } from './colnames.ts'
+import { dressOfColumn } from './looks.ts'
 import { csvOf } from './csvout.ts'
 import './styles.css'
 import { configureApp, appConfig } from '../../kernel/src/app.ts'
@@ -2547,7 +2548,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
           const key = canvasKey(r, c)
           // Inside a placed table the clip holds what the TABLE shows, and
           // nothing of the grid cell hidden under it (placedgrid.ts).
-          if (grid.placedAt(r, c)) { line.push({ r, c, v: grid.shownAt(r, c) }); continue }
+          if (grid.placedAt(r, c)) { line.push({ r, c, v: grid.shownAt(r, c), look: {}, format: (grid.dressAt(r, c).format as string | undefined) ?? null }); continue }
           const cell = cv.cells[key]
           const fv = view.computed?.get(cellKey(r, c))
           const look = pickLook(cell as Record<string, unknown> | undefined)
@@ -2555,7 +2556,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
             r, c,
             v: fv !== undefined ? fv : cell && 'v' in cell ? cell.v : null,
             ...(isFormula(cell?.f) ? { f: cell!.f } : {}),
-            ...(look ? { look } : {}),
+            look: look ?? {},
+            format: cell?.format ?? null,
           })
         }
         rows.push(line)
@@ -2592,7 +2594,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
           : over && 'v' in over ? over.v
             : comp ? comp[dr] : readCell(s.data[col.id], dr)
         const look = pickLook(over as Record<string, unknown> | undefined)
-        line.push({ r: dr, c: ci, v, ...(f !== undefined ? { f } : {}), ...(look ? { look } : {}) })
+        line.push({ r: dr, c: ci, v, format: (dressOfColumn(col, v).format as string | undefined) ?? null, ...(f !== undefined ? { f } : {}), look: look ?? {} })
       }
       rows.push(line)
     }

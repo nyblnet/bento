@@ -1,0 +1,124 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// THE NUMBER FORMAT AND THE LOOK OF A CELL GO ALONG when it is copied, cut or filled, as in Excel: with real keys and a real
+// clipboard, in a spreadsheet, a dataset and a table placed on a sheet, and between them.
+//
+//   node scripts/test-dash-carry-browser.mjs      (needs dash/dist-single)
+
+import { createRequire } from 'node:module'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { watchScreen } from './lib/dash-exact.mjs'
+
+const require = createRequire(import.meta.url)
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
+const shell = readFileSync(process.env.DASH_SHELL ?? fileURLToPath(new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url)), 'utf8')
+const BLOCK = /(<script type="application\/bento\+json" id="bento-doc">)([\s\S]*?)(<\/script>)/
+let checks = 0, failures = 0
+const plain = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x))
+const eq = (a, b, m) => { checks++; const x = plain(a), y = plain(b); if (x !== y) failures++; console.log(`  ${x === y ? 'ok  ' : 'FAIL'}  ${m}${x === y ? '' : `: got ${x}, wanted ${y}`}`) }
+/** A part of the rig: what goes wrong in it is one failure, and the next part still runs. */
+const part = async (name, f) => { console.log(name); try { await f() } catch (e) { checks++; failures++; console.log(`  FAIL  ${name}: ${String(e.message).split('\n')[0]}`) } }
+const dir = mkdtempSync(join(tmpdir(), 'dash-ca-'))
+let made = 0
+const write = (sheets) => { const f = join(dir, `${++made}.bento.html`); writeFileSync(f, sheets ? shell.replace(BLOCK, (_, a, _b, c) => a + JSON.stringify({ format: 'bento/dash', version: 1, docId: `ca-${made}`, title: 'Typing', sheets }).replace(/</g, '\\u003c') + c) : shell); return pathToFileURL(f).href }
+const b = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+await watchScreen(b)
+const errors = []
+const PACE = { delay: 35 }
+const grid = (cells = {}, x = {}) => ({ id: 'g', name: 'Sheet1', kind: 'canvas', cells, ...x })
+const table = (x = {}) => ({ id: 't', name: 'Data', kind: 'table', rids: [[1, 60]], nextRid: 61, steps: [], columns: [{ id: 'k', name: 'Kind', type: 'text', w: 380 }, { id: 'p', name: 'Price', type: 'number', w: 380 }, { id: 'z', name: 'Double', type: 'number', formula: 'Price * 2', w: 200 }, { id: 'n', name: 'Note', type: 'text', w: 200 }], data: { k: { enc: 'raw', v: Array(60).fill('a') }, p: { enc: 'raw', v: Array.from({ length: 60 }, (_, i) => i + 1) }, n: { enc: 'raw', v: Array(60).fill(null) } }, ...x })
+try {
+  const open = async (url, opts = {}) => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 }, locale: 'en-US', ...opts })
+    await ctx.route(/^https?:/, (r) => r.abort()); await ctx.routeWebSocket(/.*/, (ws) => ws.close())
+    const p = await ctx.newPage(); p.setDefaultTimeout(6000)
+    p.on('pageerror', (e) => errors.push(e.message)); p.on('dialog', (d) => d.accept().catch(() => {}))
+    await p.goto(url); await p.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-sizer .dg-cell')); return p
+  }
+  const cell = (p, k) => p.locator(`.dg-cell[data-key="${k}"]`)
+  const at = (p, row, col) => p.locator(`.dg-row[data-row="${row}"] .dg-cell[data-col="${col}"]`)
+  const held = (p, k, id = 'g') => p.evaluate(([k, id]) => window.bento.doc.sheets.find((s) => s.id === id || s.name === id).cells?.[k] ?? null, [k, id])
+  const stored = (p, col, i) => p.evaluate(([c, i]) => window.bento.doc.sheets.find((s) => s.kind === 'table').data[c].v[i], [col, i])
+  const editor = (p) => p.evaluate(() => { const e = document.querySelector('.dg-editing'); return e && document.activeElement === e ? e.textContent : null })
+  /** (as an event: the headless shell has no clipboard to read) */
+  const paste = (p, text) => p.evaluate((text) => { const dt = new DataTransfer(); dt.setData('text/plain', text); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt })) }, text)
+  /** where the browser says a cell is cut off */
+  const cut = (p, sel) => p.evaluate((sel) => { const c = document.querySelector(sel).getBoundingClientRect(), s = document.querySelector('.dg-scroll'), r = s.getBoundingClientRect(); return { right: c.left < r.left + s.clientWidth && c.right > r.left + s.clientWidth, bottom: c.top < r.top + s.clientHeight && c.bottom > r.top + s.clientHeight } }, sel)
+
+  const look = (c) => { if (!c) return null; const { v: _v, f: _f, ...rest } = c; return rest }
+  const cv = (p, k, id = 'g') => held(p, k, id), text = (p, k) => cell(p, k).innerText(), w = (p) => p.waitForTimeout(120)
+  const css = (p, k) => cell(p, k).evaluate((e) => { const s = getComputedStyle(e.querySelector('.dg-v') ?? e), b = getComputedStyle(e); return [Number(s.fontWeight) >= 600, s.color, b.backgroundColor, b.textAlign] })
+  const drag = async (p, a, z) => { await cell(p, a).click(); await cell(p, z).click({ modifiers: ['Shift'] }) }
+  const key = async (p, k) => { await p.keyboard.press(k); await w(p) }
+  const D = { bold: true, color: '#aa0000', bg: '#ffeecc', align: 'center', border: 'tb' }, clip = { permissions: ['clipboard-read', 'clipboard-write'] }
+  const start = () => grid({ A1: { v: '2026-03-04 22:30', format: 'yyyy-mm-dd hh:mm', ...D }, B1: { v: 1234.5, format: '#,##0.00 €', italic: true }, C1: { f: '=B1*2', format: '0.0', note: 'mine' }, D1: { v: 0.256, format: '0.0%' }, E1: { v: 'plain' }, A2: { v: 5, bold: true, bg: '#00ff00', note: 'keep' }, H1: { v: true, check: true } })
+  const both = () => write([start(), { id: 'g2', name: 'Sheet2', kind: 'canvas', cells: {} }, table({ rids: [[1, 4]], columns: [{ id: 'k', name: 'Kind', type: 'text' }, { id: 'd', name: 'When', type: 'date' }, { id: 'p', name: 'Price', type: 'money', unit: 'EUR' }, { id: 'c', name: 'Share', type: 'percent' }, { id: 'n', name: 'Many', type: 'number', format: '#,##0.0' }], data: { k: { enc: 'raw', v: ['a', 'b', 'c', 'd'] }, d: { enc: 'raw', v: ['2026-03-04', '2026-03-05', null, null] }, p: { enc: 'raw', v: [1234.5, 6, null, null] }, c: { enc: 'raw', v: [0.45, 0.5, null, null] }, n: { enc: 'raw', v: [1000, 2, null, null] } }, cells: { 'k:1': { bold: true, color: '#aa0000' } } })])
+
+  await part('fill down and right', async () => {
+    const p = await open(both(), clip)
+    await drag(p, 'A1', 'D3'); await key(p, 'Control+d')
+    eq([await text(p, 'A3'), await text(p, 'B3'), await text(p, 'C3'), await text(p, 'D3')], ['2026-03-04 22:30', '1,234.50 €', '2469.0', '25.6%'], 'Ctrl+D: every cell shows what the first one shows')
+    eq([look(await cv(p, 'A3')), (await cv(p, 'C3')).f, look(await cv(p, 'C3')), look(await cv(p, 'A2'))], [{ ...D, format: 'yyyy-mm-dd hh:mm' }, '=B3*2', { format: '0.0' }, { ...D, format: 'yyyy-mm-dd hh:mm', note: 'keep' }], 'bold, colours, border and alignment too; a note stays where it is')
+    await cell(p, 'E6').click(); eq(await css(p, 'A3'), await css(p, 'A1'), 'and it looks the same on the screen'); await key(p, 'Control+z'); eq([await cv(p, 'A3'), await cv(p, 'A2')], [null, { v: 5, bold: true, bg: '#00ff00', note: 'keep' }], 'one undo')
+    await drag(p, 'D1', 'F1'); await key(p, 'Control+r'); eq([await text(p, 'E1'), await text(p, 'F1'), look(await cv(p, 'E1'))], ['25.6%', '25.6%', { format: '0.0%' }], 'Ctrl+R'); await key(p, 'Control+z'); eq(await cv(p, 'E1'), { v: 'plain' }, 'undone')
+    await cell(p, 'A1').click(); const h = await p.locator('.dg-handle').boundingBox(), z = await cell(p, 'A6').boundingBox(); await p.mouse.move(h.x + 3, h.y + 3); await p.mouse.down(); await p.mouse.move(z.x + 20, z.y + 8, { steps: 5 }); await p.mouse.up(); await w(p)
+    eq([look(await cv(p, 'A6')), (await text(p, 'A6')).startsWith('2026-03-0')], [{ ...D, format: 'yyyy-mm-dd hh:mm' }, true], 'the fill handle'); await p.close()
+  })
+
+  await part('copy, cut and paste', async () => {
+    const p = await open(both(), clip)
+    await drag(p, 'A1', 'E1'); await key(p, 'Control+c'); await cell(p, 'A5').click(); await key(p, 'Control+v')
+    eq([await text(p, 'A5'), await text(p, 'B5'), await text(p, 'C5'), await text(p, 'D5'), await text(p, 'E5')], ['2026-03-04 22:30', '1,234.50 €', '2469.0', '25.6%', 'plain'], 'copied: shown as the original')
+    eq([look(await cv(p, 'A5')), (await cv(p, 'C5')).f, look(await cv(p, 'C5'))], [{ ...D, format: 'yyyy-mm-dd hh:mm' }, '=B5*2', { format: '0.0' }], 'with its look, and the note stays with the original')
+    await cell(p, 'E1').click(); await key(p, 'Control+c'); await cell(p, 'A2').click(); await key(p, 'Control+v'); eq(await cv(p, 'A2'), { note: 'keep', v: 'plain' }, 'a plain cell pasted over a green one is plain, and the note there stays')
+    await cell(p, 'H1').click(); await key(p, 'Control+c'); await cell(p, 'H3').click(); await key(p, 'Control+v'); eq(await cv(p, 'H3'), { v: true, check: true }, 'a checkbox is one')
+    await drag(p, 'A1', 'B1'); await key(p, 'Control+x'); eq([(await cv(p, 'A1')).v ?? null, look(await cv(p, 'A1'))], [null, { ...D, format: 'yyyy-mm-dd hh:mm' }], 'cut, not pasted yet: its look is there still'); await cell(p, 'B1').click(); await key(p, 'Control+v')
+    eq([await cv(p, 'A1'), await text(p, 'B1'), await text(p, 'C1'), look(await cv(p, 'B1'))], [null, '2026-03-04 22:30', '1,234.50 €', { ...D, format: 'yyyy-mm-dd hh:mm' }], 'cut and pasted beside: the old place is empty altogether')
+    await key(p, 'Control+z'); eq([look(await cv(p, 'A1')), (await cv(p, 'C1')).f], [{ ...D, format: 'yyyy-mm-dd hh:mm' }, '=B1*2'], 'one undo for the paste')
+    await key(p, 'Control+z'); eq((await cv(p, 'A1')).v, '2026-03-04 22:30', 'and one for the cut')
+    await cell(p, 'A1').click(); await key(p, 'Control+x'); await p.locator('.dx-tab', { hasText: 'Sheet2' }).click(); await cell(p, 'B2').click(); await key(p, 'Control+v'); eq([look(await cv(p, 'B2', 'g2')), await cv(p, 'A1')], [{ ...D, format: 'yyyy-mm-dd hh:mm' }, null], 'to another sheet')
+    await cell(p, 'B4').click(); await p.evaluate(() => navigator.clipboard.writeText('x\t7')); await p.keyboard.press('Control+v'); await w(p); eq([await cv(p, 'B4', 'g2'), await cv(p, 'C4', 'g2')], [{ v: 'x' }, { v: 7 }], 'text from elsewhere brings no look'); await p.close()
+  })
+
+  await part('what a cut takes along, and when', async () => {
+    const cut = async (p, a, z) => { await drag(p, a, z); await key(p, 'Control+x') }, G = { bg: '#00ff00', bold: true }
+    let p = await open(write([grid({ A1: { v: 5, bold: true }, B1: { ...G }, C1: { v: 7 }, A9: { v: 1, ...G } })]), clip)
+    await cut(p, 'A1', 'C1'); await key(p, 'Control+z'); await cell(p, 'A5').click(); await key(p, 'Control+v'); eq([await cv(p, 'B1'), await cv(p, 'A1'), look(await cv(p, 'B5'))], [G, { v: 5, bold: true }, G], 'a cut that was undone takes nothing away'); await p.close()
+    p = await open(write([grid({ A1: { v: 5, ...G } })]), clip); await cell(p, 'A1').click(); await key(p, 'Control+x'); await cell(p, 'C3').click(); await key(p, 'Control+v'); await key(p, 'Control+z'); eq([await cv(p, 'A1'), await cv(p, 'C3')], [G, null], 'pasted and undone'); await cell(p, 'D4').click(); await key(p, 'Control+v'); eq([await cv(p, 'A1'), await cv(p, 'D4')], [null, { v: 5, ...G }], 'and pasted again: it goes along'); await p.close()
+    p = await open(write([grid({ A2: { v: 1, bold: true }, A3: { v: 2, bold: true }, A4: { v: 3, bold: true }, A5: { ...G }, A6: { ...G } })]), clip); await cut(p, 'A2', 'A4'); await p.evaluate(() => window.bento.commit({ op: 'shiftCanvas', sheet: 'g', axis: 'row', at: 2, count: -1 })); await cell(p, 'D9').click(); await key(p, 'Control+v')
+    eq([await cv(p, 'A2'), await cv(p, 'A3'), await cv(p, 'A4'), await cv(p, 'A5')], [null, null, G, G], 'a row of it deleted meanwhile: the cells below keep theirs'); await p.close()
+    p = await open(write([grid({ A1: { v: 5, ...G } }), { id: 'g2', name: 'Sheet2', kind: 'canvas', cells: {} }]), clip); await cell(p, 'A1').click(); await key(p, 'Control+x'); await p.evaluate(() => window.bento.commit({ op: 'setSheetProps', sheet: 'g', props: { protect: { mode: 'block' } } })); await p.locator('.dx-tab', { hasText: 'Sheet2' }).click(); await cell(p, 'B2').click(); await key(p, 'Control+v')
+    eq([await cv(p, 'B2', 'g2'), await cv(p, 'A1')], [{ v: 5, ...G }, G], 'a sheet protected meanwhile: the paste is made, and the look stays there too'); await p.close()
+  })
+
+  await part('between a dataset and a spreadsheet', async () => {
+    const p = await open(both(), clip), data = p.locator('.dx-tab', { hasText: 'Data' }), two = p.locator('.dx-tab', { hasText: 'Sheet2' })
+    await data.click(); await at(p, 0, 'k').click(); await at(p, 1, 'n').click({ modifiers: ['Shift'] }); await key(p, 'Control+c'); await two.click(); await cell(p, 'A1').click(); await key(p, 'Control+v')
+    eq([await text(p, 'A1'), await text(p, 'B1'), await text(p, 'C1'), await text(p, 'D1'), await text(p, 'E1')], ['a', '2026-03-04', '1,234.50', '45%', '1,000.0'], 'a dataset’s cells in a spreadsheet: shown as there'); eq([await cv(p, 'A1', 'g2'), await cv(p, 'D1', 'g2')], [{ bold: true, color: '#aa0000', v: 'a' }, { format: '0%', v: 0.45 }], 'the values are what they were')
+    await p.locator('.dx-tab', { hasText: 'Sheet1' }).click(); await drag(p, 'A1', 'B1'); await key(p, 'Control+c'); await data.click(); await at(p, 2, 'd').click(); await key(p, 'Control+v')
+    eq([await stored(p, 'd', 2), await stored(p, 'p', 2), await p.evaluate(() => { const s = window.bento.doc.sheets.find((x) => x.kind === 'table'); return s.cells['d:3'] })], ['2026-03-04 22:30', 1234.5, D], 'a spreadsheet’s cells in a dataset: the look, and the column says the format')
+    await at(p, 0, 'k').click(); await at(p, 2, 'k').click({ modifiers: ['Shift'] }); await key(p, 'Control+d'); eq(await p.evaluate(() => { const s = window.bento.doc.sheets.find((x) => x.kind === 'table'); return [s.cells['k:3'], s.data.k.v[2]] }), [{ bold: true, color: '#aa0000' }, 'a'], 'Ctrl+D in a dataset'); await key(p, 'Control+z'); eq(await stored(p, 'k', 2), 'c', 'one undo')
+    await at(p, 0, 'k').click(); await key(p, 'Control+x'); await at(p, 3, 'k').click(); await key(p, 'Control+v'); eq(await p.evaluate(() => { const s = window.bento.doc.sheets.find((x) => x.kind === 'table'); return [s.cells['k:1'] ?? null, s.cells['k:4'], s.data.k.v] }), [null, { bold: true, color: '#aa0000' }, [null, 'b', 'c', 'a']], 'cut and pasted in a dataset'); await p.close()
+  })
+
+  await part('seconds, and Paste Special from a plain cell', async () => {
+    const p = await open(write([table({ rids: [[1, 4]], columns: [{ id: 'd', name: 'When', type: 'date' }], data: { d: { enc: 'raw', v: ['2026-03-04 22:30:15', '10:30:15', '2026-03-04 22:30', '10:30'] } } }), grid({ F1: { v: 'plain' }, F2: { v: 0.5, format: '0%', italic: true, color: '#aa0000' } })]), clip)
+    await at(p, 0, 'd').click(); await at(p, 3, 'd').click({ modifiers: ['Shift'] }); await key(p, 'Control+c'); await p.locator('.dx-tab', { hasText: 'Sheet1' }).click(); await cell(p, 'A1').click(); await key(p, 'Control+v')
+    eq([await text(p, 'A1'), await text(p, 'A2'), await text(p, 'A3'), await text(p, 'A4')], ['2026-03-04 22:30:15', '10:30:15', '2026-03-04 22:30', '10:30'], 'a time with seconds shows them')
+    await cell(p, 'F1').click(); await key(p, 'Control+c'); await cell(p, 'F2').click(); await key(p, 'Control+Shift+v'); await p.getByText('Formats only').first().click(); await w(p); eq(await cv(p, 'F2'), { v: 0.5 }, 'Formats only from a plain cell: plain, and the value stays'); await p.close()
+  })
+
+  await part('a table placed on a sheet', async () => {
+    const p = await open(write([grid({ F2: { v: 77, bold: true, format: '0.00' } }), table({ rids: [[1, 3]], placed: { on: 'g', r: 1, c: 1 }, columns: [{ id: 'k', name: 'Kind', type: 'text' }, { id: 'c', name: 'Share', type: 'percent' }], data: { k: { enc: 'raw', v: ['a', 'b', 'c'] }, c: { enc: 'raw', v: [0.45, 0.5, 0.6] } } })]), clip)
+    await drag(p, 'C3', 'C4'); await key(p, 'Control+c'); await cell(p, 'G3').click(); await key(p, 'Control+v'); eq([await text(p, 'G3'), await cv(p, 'G4')], ['45%', { format: '0%', v: 0.5 }], 'out of it')
+    await cell(p, 'F2').click(); await key(p, 'Control+c'); await cell(p, 'B4').click(); await key(p, 'Control+v'); eq([await stored(p, 'k', 1), await cv(p, 'B4')], ['77', null], 'into it: the value, and nothing in the cell below')
+    await drag(p, 'C3', 'C5'); await key(p, 'Control+d'); eq(await p.evaluate(() => window.bento.doc.sheets.find((x) => x.kind === 'table').data.c.v), [0.45, 0.45, 0.45], 'filled inside'); await p.close()
+  })
+  eq(errors, [], 'no page errors')
+} finally { await b.close(); rmSync(dir, { recursive: true, force: true }) }
+console.log(`\n${checks - failures}/${checks} checks passed`)
+process.exit(failures ? 1 : 0)

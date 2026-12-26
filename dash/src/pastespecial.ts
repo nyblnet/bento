@@ -99,6 +99,8 @@ export interface ClipCell {
   v?: unknown
   f?: string
   look?: Look
+  /** the number format; null: it has none. Undefined: nothing is known of it, and the target keeps its own */
+  format?: string | null
   r: number
   c: number
 }
@@ -158,6 +160,8 @@ export interface PlannedCell {
   v?: unknown
   f?: string
   look?: Look
+  /** as `ClipCell.format`; a dataset's column has its own */
+  format?: string | null
   /** write the appearance and LEAVE the value and formula exactly as they are */
   looksOnly?: boolean
 }
@@ -216,10 +220,11 @@ export function planPasteSpecial(
       if (what === 'formats') {
         at.looksOnly = true
         at.look = cell.look
+        at.format = cell.format
         cells.push(at)
         continue
       }
-      if (what === 'all') at.look = cell.look
+      if (what === 'all') { at.look = cell.look; at.format = cell.format }
       const wantsFormula = (what === 'formulas' || what === 'all') && cell.f !== undefined
       if (wantsFormula) {
         at.f = cell.f
@@ -287,6 +292,18 @@ export interface CanvasTarget {
   maxCols: number
 }
 
+/** …without the look it had, when another's takes its place: a plain one is a look too */
+function plainly(cell: object | null | undefined, look: Look | undefined): Record<string, unknown> {
+  const out = { ...(cell ?? {}) } as Record<string, unknown>
+  if (look) for (const k of APPEARANCE_FIELDS) delete out[k]
+  return out
+}
+/** …with that number format: a string, none at all (null), or its own (undefined) */
+function formatted(cell: CanvasCell, format: string | null | undefined): CanvasCell {
+  if (format === null) delete cell.format; else if (format !== undefined) cell.format = format
+  return cell
+}
+
 /**
  * A plan into `setCanvasCells` — ONE patch, so it is ONE undo step however many
  * cells it covers.
@@ -307,15 +324,16 @@ export function canvasPastePatches(
     const key = formatRef({ row: r, col: c, absRow: false, absCol: false })
     const had = target.cellAt(r, c)
     if (p.looksOnly) {
-      if (!p.look) continue
-      const next = { ...(had ?? {}), ...p.look } as CanvasCell
-      cells[key] = next
+      if (!p.look && p.format === undefined) continue
+      const next = formatted({ ...plainly(had, p.look), ...p.look } as CanvasCell, p.format)
+      if (Object.keys(next).length || had) cells[key] = Object.keys(next).length ? next : null
       continue
     }
     // Keep everything that is NOT value, formula or appearance — a note, a
     // number format someone set. A paste replaces content, not annotation.
     const rest = { ...withoutContent(had) } as Record<string, unknown>
     for (const k of APPEARANCE_FIELDS) delete rest[k]
+    formatted(rest as CanvasCell, p.format)
     const look = p.look ?? pickLook(had as Record<string, unknown> | undefined)
     if (p.f !== undefined) {
       const dRow = plan.cut ? 0 : r - p.sr
@@ -397,16 +415,17 @@ export function tablePastePatches(
     const key = `${col.id}:${rid}`
     const had = target.overrideAt(key)
     if (p.looksOnly) {
-      if (!p.look) continue
+      if (!p.look || (!had && !Object.keys(p.look).length)) continue
+      const next = { ...plainly(had, p.look), ...p.look }
       keys.push(key)
-      overs.push({ ...(had ?? {}), ...p.look })
+      overs.push(Object.keys(next).length ? next : null)
       continue
     }
     if (p.f !== undefined) {
       const dRow = plan.cut ? 0 : target.rowOf(rid) - p.sr
       const dCol = plan.cut ? 0 : col.index - p.sc
       keys.push(key)
-      overs.push({ ...withoutContent(had), ...(p.look ?? {}), f: translateCellFormula(p.f, dRow, dCol) })
+      overs.push({ ...plainly(withoutContent(had), p.look), ...(p.look ?? {}), f: translateCellFormula(p.f, dRow, dCol) })
       continue
     }
     const e = byCol.get(col.id) ?? { rids: [], v: [] }
@@ -415,8 +434,8 @@ export function tablePastePatches(
     byCol.set(col.id, e)
     // A pasted VALUE over a formula cell has to remove the formula, or the
     // formula simply recomputes and the paste appears to have done nothing.
-    if (holdsContent(had) || p.look) {
-      const rest = { ...withoutContent(had) } as Record<string, unknown>
+    if (holdsContent(had) || (p.look && (had || Object.keys(p.look).length))) {
+      const rest = plainly(withoutContent(had), p.look)
       const next = { ...rest, ...(p.look ?? {}) }
       keys.push(key)
       overs.push(Object.keys(next).length ? next : null)

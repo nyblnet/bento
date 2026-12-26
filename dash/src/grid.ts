@@ -30,6 +30,7 @@ import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnType, Sheet, 
 import { ALIGNS, appearanceCss } from './cellfmt.ts'
 import { colW } from './model.ts'
 import { protectionHits } from './protect.ts'
+import { alike, dressOf, dressOfColumn, redressed, undressed, type Dress } from './looks.ts'
 import { readCell, type Patch, type Store } from './store.ts'
 import { recalc, isErr, type Vec } from './formula.ts'
 import {
@@ -2471,7 +2472,9 @@ export class Grid {
   private clip: {
     tsv: string
     /** `up`: so many rows further down is where it was taken than where it lies in the block (filtered rows are left out) */
-    block: Array<Array<{ v: unknown; f?: string; up?: number }>>
+    block: ClipLine[]
+    /** what a cut took away: its look goes when it is pasted (`movedOut`) */
+    from?: Array<{ name: string; dress: Dress; held: boolean }>
     /** a CUT, not a copy — see writeClip for why that changes the answer */
     cut?: boolean
   } | null = null
@@ -2485,7 +2488,7 @@ export class Grid {
     navigator.clipboard?.writeText(this.copyTsv()).catch(() => { /* a browser that refuses the clipboard still gets the internal clip */ })
     const box = this.sel.bounds()
     if (cut) {
-      if (this.clip) this.clip.cut = true
+      if (this.clip) { this.clip.cut = true; this.clip.from = this.cutFrom(box) }
       this.clearSelection()
     }
     // THE MARCHING ANTS. Set AFTER a cut's clear, whose own doc event would
@@ -2693,15 +2696,15 @@ export class Grid {
       // Visible IS canonical here — there is no order vector to see through —
       // so the offset a paste translates by is measured straight off the
       // selection.
-      const block: Array<Array<{ v: unknown; f?: string; up?: number }>> = []
+      const block: ClipLine[] = []
       // (rows that a filter hides are not copied)
       for (const [p, q] of cut?.length ? cut : [[b.top, b.bottom]]) for (let r = p; r <= q; r++) {
-        const line: Array<{ v: unknown; f?: string; up?: number }> = [], up = r - b.top - block.length
+        const line: ClipLine = [], up = r - b.top - block.length
         for (let c = b.left; c <= b.right; c++) {
           // Inside a placed table the clip is what the TABLE shows: the grid
           // cell hidden under it must not ride out on a copy (placedgrid.ts).
           const f = this.placedAt(r, c) ? undefined : cv.cells[canvasKey(r, c)]?.f
-          line.push({ v: this.cvValueAt(r, c), f, ...(f && up ? { up } : {}) })
+          line.push({ v: this.cvValueAt(r, c), f, dress: this.dressAt(r, c), ...(f && up ? { up } : {}) })
         }
         block.push(line)
       }
@@ -2711,14 +2714,14 @@ export class Grid {
       return tsv
     }
     const s = this.sheet
-    const block: Array<Array<{ v: unknown; f?: string }>> = []
+    const block: ClipLine[] = []
     for (let r = b.top; r <= b.bottom; r++) {
-      const line: Array<{ v: unknown; f?: string }> = []
+      const line: ClipLine = []
       for (let c = b.left; c <= b.right; c++) {
         const col = cols(s)[c]
-        const dr = dataRow(s, ridAt(this.store, s, r))
+        const rid = ridAt(this.store, s, r), dr = dataRow(s, rid)
         line.push({
-          v: this.valueAt(r, c),
+          v: this.valueAt(r, c), dress: col ? dressOfColumn(col, this.valueAt(r, c), s.cells?.[`${col.id}:${rid}`]) : {},
           f: col ? this.formulaAtPos(dr, s.columns.findIndex((x) => x.id === col.id)) : undefined,
         })
       }
@@ -2770,7 +2773,7 @@ export class Grid {
    * they appear to have moved.
    */
   private writeClip(
-    row: number, ci: number, block: Array<Array<{ v: unknown; f?: string; up?: number }>>,
+    row: number, ci: number, block: ClipLine[],
   ): void {
     const s = this.sheet
     const vis = cols(s)
@@ -2802,14 +2805,14 @@ export class Grid {
           const dRow = cut ? 0 : dataRow(s, rid) - (srcTop + dr)
           const dColIdx = cut ? 0 : s.columns.findIndex((x) => x.id === c.id) - (srcLeft + dc)
           keys.push(key)
-          overs.push({ ...withoutContent(s.cells?.[key]), f: translateCellFormula(cellv.f, dRow - (cut ? 0 : cellv.up ?? 0), dColIdx) })
+          overs.push({ ...redressed(s.cells?.[key], ofTable(cellv.dress)), f: translateCellFormula(cellv.f, dRow - (cut ? 0 : cellv.up ?? 0), dColIdx) })
         } else {
           const e = byCol.get(c.id) ?? { rids: [], v: [] }
           e.rids.push(rid); e.v.push(cellv.v)
           byCol.set(c.id, e)
           // pasting a plain value over a formula cell must REMOVE the formula
-          const had = s.cells?.[key]
-          if (holdsContent(had)) { keys.push(key); overs.push(withoutContent(had) as Record<string, unknown> | null) }
+          const had = s.cells?.[key], next = redressed(had, ofTable(cellv.dress))
+          if (holdsContent(had) || !alike(next, had)) { keys.push(key); overs.push(Object.keys(next).length ? next : null) }
         }
       })
     })
@@ -2817,7 +2820,58 @@ export class Grid {
     if (keys.length) {
       patches.push({ op: 'setOverrides', sheet: s.id, keys, v: overs as never, dropEmpty: true })
     }
+    patches.push(...this.movedOut(new Set(byCol.size || keys.length ? block.flatMap((line, dr) => line.map((_, dc) => `${vis[ci + dc]?.id}:${ridAt(this.store, s, row + dr)}`)) : [])))
     if (patches.length) this.store.commit(patches)
+  }
+  /**
+   * The look of what was cut goes with it, when it is pasted: Excel empties the cell that it came from altogether. Only a cell that is as
+   * the cut left it, by name (rows come and go meanwhile); none at all when the cut was undone, or where the sheet is protected.
+   * `onto`: the cells just pasted into.
+   */
+  private movedOut(onto: ReadonlySet<string>): Patch[] {
+    const from = this.clip?.cut ? this.clip.from : undefined, s = this.store.doc.sheets.find((x) => x.id === this.clipSheet)
+    if (!from?.length || !s || s.kind !== 'canvas' && s.kind !== 'table') return []
+    const now = s.kind === 'canvas' ? this.cellsNamed(s.id) : (k: string): string | null => k
+    const at = from.map((f) => { const key = now(f.name); return { ...f, key, cell: key === null ? undefined : s.cells?.[key] as CanvasCell | undefined } })
+    // (what a dataset's cell holds is in its column)
+    const full = (f: { key: string | null; cell?: CanvasCell }): boolean => { if (holdsContent(f.cell)) return true; if (s.kind !== 'table' || !f.key) return false; const i = f.key.lastIndexOf(':'), r = dataRow(s, Number(f.key.slice(i + 1))), d = s.data[f.key.slice(0, i)]; return r >= 0 && !!d && (readCell(d, r) ?? '') !== '' }
+    if (at.some((f) => f.held) && at.every((f) => !f.held || full(f))) return []
+    const cells: Record<string, CanvasCell | null> = {}
+    for (const f of at) {
+      if (f.key === null || (s.id === this.sheetId && onto.has(f.key)) || full(f)) continue
+      const v = undressed(f.cell)
+      if (v !== undefined && alike(dressOf(f.cell), f.dress)) cells[f.key] = v
+    }
+    const keys = Object.keys(cells)
+    const out: Patch[] = !keys.length ? [] : s.kind === 'canvas' ? [{ op: 'setCanvasCells', sheet: s.id, cells }] : [{ op: 'setOverrides', sheet: s.id, keys, v: Object.values(cells) as never, dropEmpty: true }]
+    return protectionHits(this.store.doc, out).length ? [] : out
+  }
+  /** What a cut is about to empty: the cells by name, how each looks, and whether it holds anything. */
+  private cutFrom(b: Box): NonNullable<NonNullable<Grid['clip']>['from']> {
+    const out: NonNullable<NonNullable<Grid['clip']>['from']> = [], cv = this.canvas
+    if (cv) {
+      const hid = filteredOut(cv)
+      for (const key in cv.cells) {
+        const p = canvasPos(key)
+        if (!p || p.row < b.top || p.row > b.bottom || p.col < b.left || p.col > b.right || runAt(hid, p.row) || this.placedAt(p.row, p.col)) continue
+        out.push({ name: this.nameCell(cv.id, key), dress: dressOf(cv.cells[key]), held: holdsContent(cv.cells[key]) })
+      }
+      return out
+    }
+    const s = this.sheet, vis = cols(s)
+    if (s.cells) for (let r = b.top; r <= b.bottom; r++) for (let c = b.left; c <= b.right; c++) {
+      const name = `${vis[c]?.id}:${ridAt(this.store, s, r)}`, over = s.cells[name]
+      if (over) out.push({ name, dress: dressOf(over), held: holdsContent(over) || (this.valueAt(r, c) ?? '') !== '' })
+    }
+    return out
+  }
+  /** How the cell on screen looks, for a copy or a fill: in a placed table, as its column shows it. */
+  dressAt(row: number, ci: number): Dress {
+    const cv = this.canvas
+    if (!cv) { const c = cols(this.sheet)[ci]; return c ? dressOf(this.sheet.cells?.[`${c.id}:${ridAt(this.store, this.sheet, row)}`], false) : {} }
+    const ph = this.placed.length ? placedHit(this.placed, row, ci) : null
+    if (!ph) return dressOf(cv.cells[canvasKey(row, ci)])
+    return ph.col && ph.part !== 'header' ? dressOfColumn(ph.col, this.cvValueAt(row, ci)) : {}
   }
 
   /**
@@ -2826,7 +2880,7 @@ export class Grid {
    * re-points a moved formula at the wrong data.
    */
   private writeCanvasClip(
-    row: number, col: number, block: Array<Array<{ v: unknown; f?: string; up?: number }>>,
+    row: number, col: number, block: ClipLine[],
   ): void {
     const s = this.canvas
     if (!s) return
@@ -2841,7 +2895,7 @@ export class Grid {
         if (r >= CANVAS_MAX_ROWS || c >= CANVAS_MAX_COLS) return
         const key = canvasKey(r, c)
         const had = s.cells[key]
-        const rest = { ...withoutContent(had) } as CanvasCell
+        const rest = redressed(had, cellv.dress) as CanvasCell
         if (cellv.f !== undefined) {
           cells[key] = { ...rest, f: translateCellFormula(cellv.f, dRow - (cut ? 0 : cellv.up ?? 0), dCol) }
         } else {
@@ -2852,7 +2906,7 @@ export class Grid {
         }
       })
     })
-    this.writeCanvas(cells)
+    this.writeCanvas(cells, undefined, undefined, this.movedOut(new Set(Object.keys(cells))))
   }
 
   /** Canonical top-left of the remembered clip, for measuring the paste offset. */
@@ -2942,8 +2996,9 @@ export class Grid {
       }
       out.set(c, filled)
     }
-    if (this.canvas) this.writeCanvasFill(b, 0, out)
-    else this.writeTableFill(b, 0, out)
+    const look = (i: number): Dress => this.dressAt(b.top + i, b.left)
+    if (this.canvas) this.writeCanvasFill(b, 0, out, undefined, look)
+    else this.writeTableFill(b, 0, out, look)
   }
 
   /**
@@ -3160,12 +3215,13 @@ export class Grid {
       for (let i = 0; i < seedRows; i++) seeds.push(this.sourceAt(shown[i], c))
       out.set(c, fillCells(seeds, rows, mode))
     }
-    if (this.canvas) this.writeCanvasFill(b, seedRows, out, shown)
-    else this.writeTableFill(b, seedRows, out)
+    const look = (i: number, c: number): Dress => this.dressAt(shown[i % seedRows], c)
+    if (this.canvas) this.writeCanvasFill(b, seedRows, out, shown, look)
+    else this.writeTableFill(b, seedRows, out, look)
   }
 
   /** The filled cells, written into a DATASET — values and formulas together. */
-  private writeTableFill(b: Box, seedRows: number, out: Map<number, FillCell[]>): void {
+  private writeTableFill(b: Box, seedRows: number, out: Map<number, FillCell[]>, look?: (i: number, c: number) => Dress): void {
     const s = this.sheet
     const vis = cols(s)
     const patches: Patch[] = []
@@ -3187,7 +3243,7 @@ export class Grid {
           const srcRid = ridAt(this.store, s, b.top + (cell.src ?? 0))
           const dRow = dataRow(s, rid) - dataRow(s, srcRid)
           keys.push(key)
-          overs.push({ ...withoutContent(s.cells?.[key]), f: translateCellFormula(cell.f, dRow, 0) })
+          overs.push({ ...redressed(s.cells?.[key], look?.(i, c)), f: translateCellFormula(cell.f, dRow, 0) })
           continue
         }
         // THE LAST GATE. An error is a computed thing and has no business in
@@ -3198,10 +3254,10 @@ export class Grid {
         e.rids.push(rid); e.v.push(cell.v)
         byCol.set(col.id, e)
         // filling a plain value over a formula cell removes the formula
-        const had = s.cells?.[key]
-        if (holdsContent(had)) {
+        const had = s.cells?.[key], next = redressed(had, look?.(i, c))
+        if (holdsContent(had) || !alike(next, had)) {
           keys.push(key)
-          overs.push(withoutContent(had) as Record<string, unknown> | null)
+          overs.push(Object.keys(next).length ? next : null)
         }
       }
     }
@@ -3211,7 +3267,7 @@ export class Grid {
   }
 
   /** The same fill on a SPREADSHEET: one cell is `{v}` or `{f}` at an A1 key. */
-  private writeCanvasFill(b: Box, seedRows: number, out: Map<number, FillCell[]>, at?: number[]): void {
+  private writeCanvasFill(b: Box, seedRows: number, out: Map<number, FillCell[]>, at?: number[], look?: (i: number, c: number) => Dress): void {
     const cv = this.canvas
     if (!cv) return
     const cells: Record<string, CanvasCell | null> = {}, hid = filteredOut(cv)
@@ -3223,7 +3279,7 @@ export class Grid {
         if (r >= CANVAS_MAX_ROWS) continue
         const key = canvasKey(r, c)
         const had = cv.cells[key]
-        const rest = { ...withoutContent(had) } as CanvasCell
+        const rest = redressed(had, look?.(i, c)) as CanvasCell
         const cell = filled[i]
         if (cell.f !== undefined) {
           cells[key] = { ...rest, f: translateCellFormula(cell.f, r - (at?.[cell.src ?? 0] ?? b.top + (cell.src ?? 0)), 0) }
@@ -4928,7 +4984,7 @@ export class Grid {
   }
 
   /** Write cells into a canvas sheet. One patch, one undo step. */
-  private writeCanvas(cells: Record<string, CanvasCell | null>, run?: string, typed?: string): void {
+  private writeCanvas(cells: Record<string, CanvasCell | null>, run?: string, typed?: string, also: Patch[] = []): void {
     const s = this.canvas
     if (!s || this.store.readOnly || !Object.keys(cells).length) return
     // Inside a placed table the write goes to the TABLE, never to the grid
@@ -4942,6 +4998,7 @@ export class Grid {
     const grown = this.placed.length ? grow(this.store.doc, s.id, routed.canvas, coerceForColumn, typed, this.growRules()) : null
     const list: Patch[] = [...routed.patches, ...grown?.patches ?? []]
     if (!grown && Object.keys(routed.canvas).length) list.unshift({ op: 'setCanvasCells', sheet: s.id, cells: routed.canvas })
+    list.push(...also)
     if (!list.length) return
     const p: Patch | Patch[] = list.length === 1 ? list[0] : list
     const keys = Object.keys(cells), at = keys.length === 1 && cells[keys[0]] ? canvasPos(keys[0]) : null, lost = at && runAt(filteredOut(s), at.row) ? at : null, said = lost ? null : this.hiddenNote(list)
@@ -4956,6 +5013,8 @@ export class Grid {
 
   /** a name for a cell that stays, wherever its row goes (growthui.ts) */
   nameCell = (_sheet: string, key: string): string => key
+  /** …and where a cell with such a name is now; null: its row or column is gone */
+  cellsNamed = (_sheet: string): ((name: string) => string | null) => (name) => name
   /** What was written below a table is rows of it now (growthui.ts). */
   onGrown?: (parts: GrownPart[], sheet: string, cells: Record<string, CanvasCell | null>) => void
   /** Does this column take that value? */
@@ -6496,3 +6555,7 @@ const esc = (s: string): string =>
 const isInput = (el: HTMLElement): el is HTMLInputElement => el.tagName === 'INPUT'
 /** what is in the editor: a cell of the grid, or the formula bar */
 const typedOf = (el: HTMLElement): string => (isInput(el) ? el.value : el.textContent ?? '')
+/** one row of what was copied; `up`: see `clip` */
+type ClipLine = Array<{ v: unknown; f?: string; up?: number; dress?: Dress }>
+/** In a dataset the column says how a number is shown, and a cell's own format would say nothing. */
+const ofTable = (d: Dress | undefined): Dress | undefined => { if (!d) return d; const { format: _f, check: _c, ...look } = d; return look }

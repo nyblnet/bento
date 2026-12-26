@@ -58,6 +58,7 @@ export function installGrowth(h: GrowthHost): void {
   // --- what does not show --------------------------------------------------
   const may = (x: TableSheet, sheet: string): ((key: string) => boolean) => { const l = x.placed?.under as unknown, names = Array.isArray(l) ? new Set(l) : null; return (k) => !!names?.has(h.names().nameOfCell(sheet, k)) }
   grid.nameCell = (sheet, key) => h.names().nameOfCell(sheet, key)
+  grid.cellsNamed = (sheet) => h.names().cellsNamed(sheet)
   let shown = ''
   const look = (): void => {
     const sheet = grid.showingId(), l = covered(store.doc, sheet).flatMap((x) => { const ok = may(x.table, sheet), keys = x.keys.filter((k) => !ok(k)); return keys.length ? [{ ...x, keys }] : [] }), is = l.length ? JSON.stringify([sheet, l.map((x) => [x.table.id, x.keys])]) : ''

@@ -219,6 +219,8 @@ jobs:
         # Both import doors in the built app: a changed input reaches the summary,
         # what differs from Excel is marked, and typing over it takes the mark away.
         run: node scripts/test-dash-xlsx-live-browser.mjs
+      - name: The number format and the look of a cell go along (copy, cut, fill)
+        run: node scripts/test-dash-carry-browser.mjs
       - name: what somebody types in dash is what the cell holds
         # Real keys at a person's pace in the built app: over cut-off columns and
         # rows, while a colleague edits, with two spaces, over a calculated cell.

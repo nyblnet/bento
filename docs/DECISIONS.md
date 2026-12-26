@@ -24900,6 +24900,10 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
   cannot be read is never entered; the bar holds it once, and whoever goes on finds it in the strip. Nothing typed, nothing entered, Enter too.
   WHAT THE BAR HOLDS BELONGS TO THE CELL, COLUMN AND SHEET IT WAS OPENED FOR, by identity (`barWrites`); nothing reads the cursor when it is entered.
 - **The cursor on a dataset's line for a new row stays on that line** when a colleague adds one: the number it had is that of their row now.
+- **Copy, cut and fill carry the number format and the look of a cell** (`dash/src/looks.ts`), as Excel does: the target takes both from the
+  source, also from a plain one. A note stays where it was written, and a checkbox goes along. A dataset's or a placed table's value in a
+  spreadsheet gets the format that shows it as its column does; into a dataset goes the look only, because the column says the format. After a
+  cut the old cell loses its look when it is pasted, not before, and only while it is empty. Text from another program brings no look.
 - **One adder for every total that dash shows by itself** (`Total` in format.ts: totals row, status bar, pivot, metric, chart, file preview): what each step rounds away is carried along, and the total has no more decimals than its numbers have. A ledger that balances is 0, one cent over is 0.01, and the order of the rows never changes it. A formula reads a total only in the totals row of a placed table, which is a cell and stays a plain sum; that and `=SUM()` keep their last remainder of 5.55E-17, as in Excel.
 - **A type that dash guessed is changed by writing what reads otherwise, and the type alone** (`setColumn … bare`), so what a colleague types meanwhile in the other cells stays. What somebody is told as lost when a type changes is asked again after two seconds.
 - **It is changed by the viewer's rules** (`readAs`): `1.200 €` is 1200 in a German window; days in the order that one of them settles, else as the viewer's language writes them, which is said, as is how many values stayed text.
