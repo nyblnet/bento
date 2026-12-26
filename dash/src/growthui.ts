@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-// What the screen says when a table on a spreadsheet grows (growth.ts): that it did, with a way out; that it grew over
-// something this person wrote; and which cells lie under a table, with a way to see them again.
+// What the screen says when a table on a spreadsheet grows (growth.ts): that it did, with a way out; and which cells lie
+// under a table, until somebody puts them below it or says that they may lie there.
 
 import { t } from './i18n.ts'
-import { Covers, covered, outOfTable, putBelow, type Coerce, type GrownPart, type Wrote } from './growth.ts'
+import { covered, outOfTable, putBelow, type GrownPart } from './growth.ts'
 import type { Grid } from './grid.ts'
 import type { CanvasCell, TableSheet } from './model.ts'
 import { judgePlacements } from './placement.ts'
 import type { Store } from './store.ts'
 
 export interface StripNotice { message: string; actions?: Array<{ label: string; run: () => void }> }
+/** a name for a cell that stays, wherever its row goes; and where these are now (sync/crdt.ts) */
+export interface CellNames { nameOfCell(sheet: string, key: string): string; cellsNamed(sheet: string): (name: string) => string | null }
 export interface GrowthHost {
   store: Store
   grid: Grid
-  sync: () => Wrote
-  coerce: Coerce
+  /** (the session can be another one after a while: asked each time) */
+  names: () => CellNames
   say(text: string, stands?: boolean): void
   /** the line under the bar; null takes it away, if it is still this one */
   strip(of: string, n: StripNotice | null): void
@@ -28,24 +30,20 @@ const HOLD_MS = 12_000
 
 export function installGrowth(h: GrowthHost): void {
   const { store, grid } = h
-  // (the session can be another one after a while: asked each time)
-  const wrote: Wrote = { wroteHere: (s, k) => h.sync().wroteHere(s, k), nameOfCell: (s, k) => h.sync().nameOfCell(s, k), cellsNamed: (s) => h.sync().cellsNamed(s), placedBy: (x) => h.sync().placedBy(x) }
-  const covers = new Covers(store, wrote, h.coerce, { may: (c, v) => grid.takes(c, v) })
-  covers.onTaken = (table, cells) => { grid.editorInto(table.id, cells); h.say(t('The table “{name}” grew over what you had written in {cells}. It belongs to the table now.', { name: table.name, cells: some([...cells.keys()]) }), true) }
-
   // --- it grew -------------------------------------------------------------
   let timer: ReturnType<typeof setTimeout> | undefined, grown: GrownPart[] = []
-  const rows = (id: string): TableSheet['rids'] => store.doc.sheets.find((x): x is TableSheet => x.id === id && x.kind === 'table')?.rids ?? []
+  /** are its new rows or columns still there? */
+  const there = (p: GrownPart): boolean => { const x = store.doc.sheets.find((q): q is TableSheet => q.id === p.table.id && q.kind === 'table'); return !!x && (p.cols.length ? x.columns.some((c) => c.id === p.cols[0].id) : x.rids.some(([a, n]) => p.rids[0] >= a && p.rids[0] < a + n)) }
   const over = (): void => { clearTimeout(timer); grown = []; h.strip('grown', null); look() }
   grid.onGrown = (parts, sheet, cells) => {
-    const was = Object.entries(cells).map(([k, cell]): [string, { cell: CanvasCell | null; made: unknown }] => [wrote.nameOfCell(sheet, k), { cell, made: parts.find((p) => k in p.made)?.made[k] }])
+    const was = Object.entries(cells).map(([k, cell]): [string, { cell: CanvasCell | null; made: unknown }] => [h.names().nameOfCell(sheet, k), { cell, made: parts.find((p) => k in p.made)?.made[k] }])
     clearTimeout(timer)
     grown = parts
-    h.strip('grown', { message: t('What you wrote below the table “{name}” belongs to it now. New rows: {n}.', { name: parts.map((p) => p.table.name).join(', '), n: parts.reduce((n, p) => n + p.rids.length, 0) }), actions: [{ label: t('Keep it out of the table'), run: () => {
+    h.strip('grown', { message: parts[0].cols.length ? t('What you wrote beside the table “{name}” is a column of it now: {columns}.', { name: parts[0].table.name, columns: parts[0].cols.map((c) => c.name).join(', ') }) : t('What you wrote below the table “{name}” belongs to it now. New rows: {n}.', { name: parts.map((p) => p.table.name).join(', '), n: parts.reduce((n, p) => n + p.rids.length, 0) }), actions: [{ label: t('Keep it out of the table'), run: () => {
       // (with all that is in these rows by now, from whoever; and if they are not the last ones any more, they stay)
-      const at = wrote.cellsNamed(sheet), looks = Object.fromEntries(was.flatMap(([n, c]) => { const k = at(n); return k === null ? [] : [[k, c]] })), l = parts.map((p) => outOfTable(store.doc, sheet, p, looks))
+      const at = h.names().cellsNamed(sheet), looks = Object.fromEntries(was.flatMap(([n, c]) => { const k = at(n); return k === null ? [] : [[k, c]] })), l = parts.map((p) => outOfTable(store.doc, sheet, p, looks))
       grown = []
-      if (l.every((p) => p !== null)) store.commit(l.flat()); else h.say(t('These rows cannot be taken out of the table any more. Delete them there.'))
+      if (l.every((p) => p !== null)) store.commit(l.flat()); else h.say(parts[0].cols.length ? t('This column cannot be taken out of the table any more. Delete it there.') : t('These rows cannot be taken out of the table any more. Delete them there.'))
       grid.focusGrid()
       look()
     } }] })
@@ -89,8 +87,8 @@ export function installGrowth(h: GrowthHost): void {
 
   store.on('doc', () => {
     // (undone: there is nothing to keep out)
-    if (grown.length && grown.some((p) => !rows(p.table.id).some(([a, n]) => p.rids[0] >= a && p.rids[0] < a + n))) over()
-    if (store.fromOthers) queueMicrotask(() => { covers.look(); look() }); else look()
+    if (grown.length && !grown.every(there)) over()
+    look()
     meet()
   })
   const had = grid.onSheetChange

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-// A TABLE ON A SPREADSHEET GROWS WHEN SOMEBODY TYPES BELOW IT, and others type there at that moment. Every text is typed once and has
-// a name of its own; in the end it is seen once, in the table or beside it, and not under it. And all copies are equal.
+// A TABLE ON A SPREADSHEET GROWS WHEN SOMEBODY TYPES BELOW OR BESIDE IT, and others type there at that moment. Every text is typed once and has
+// a name of its own; in the end it is seen once, in the table or beside it, or it is under it and named. And all copies are equal.
 //
 //   node scripts/test-dash-grow.ts        (RUNS=n SEED=n for the random part; ONLY=hand|random; OLD=1: as before there was growth)
 
@@ -25,14 +25,12 @@ const book = (o: { two?: boolean; totals?: boolean; wide?: boolean } = {}): Any 
 }
 const TOLD = new Set<string>()
 class Typist extends Person {
-  watch: Any = null; block: number; turn = 0 // (a row's number is used once: the app keeps count, here each turn has its own)
+  block: number; turn = 0 // (a row's number is used once: the app keeps count, here each turn has its own)
   /** texts of theirs that went with a row that somebody deleted, or undid: they were told */
-  constructor(name: string, doc: Any, state?: Any, block = 1) { super(name, doc, state); this.block = block; this.sync.onTaken = (x: Any) => { for (const v of x.said) TOLD.add(v) }; if (G) this.watch = new G.Covers(this.store, this.sync) }
+  constructor(name: string, doc: Any, state?: Any, block = 1) { super(name, doc, state); this.block = block; this.sync.onTaken = (x: Any) => { for (const v of x.said) TOLD.add(v) }; }
   on<T>(f: () => T): T { setRidBlock(this.block * 3 * 8_388_608 + this.turn++ * 1_000); try { return f() } finally { setRidBlock(null) } }
-  hear(m: Any[]): void { this.on(() => { super.hear(m); this.watch?.look() }) }
-  merge(o: Any): void { this.on(() => { super.merge(o); this.watch?.look() }) }
   /** what the screen does with cells that are written */
-  write(cells: Any): void { this.on(() => { const g = G?.growDown(this.store.doc, 's', cells, coerceForColumn); this.c(g ? g.patches : { op: 'setCanvasCells', sheet: 's', cells }) }) }
+  write(cells: Any): void { this.on(() => { const g = G?.grow(this.store.doc, 's', cells, coerceForColumn); this.c(g ? g.patches : { op: 'setCanvasCells', sheet: 's', cells }) }) }
   at(id = 't'): Any { return placedOn(this.store.doc, 's').find((j: Any) => j.table.id === id) }
 }
 /** every text on the sheet and in its tables, and where: `T3`, `B7`, or `under B7` */
@@ -47,16 +45,20 @@ const people = (n = 2, doc = book()): Any[] => ['ann', 'bob', 'cat'].slice(0, n)
 const settle = (ps: Any[]): void => { for (let i = 0; i < 40; i++) { let any = false; for (const p of ps) { const m = p.mail(); if (!m.length) continue; any = true; for (const q of ps) if (q !== p) q.hear(copy(m)) } if (!any) break } asked(ps) }
 /** in the first row below the table, which is empty, or `down` rows further */
 const below = (p: Any, col: number, down = 0, id = 't'): string | null => { const j = p.at(id); if (!j) return null; const key = A(j.rect.r1 + 1 + down, 1 + col), v = `${p.name}#${uid++}`; if ((down ? p.sh().cells[key] : j.table.columns.some((_: Any, c: number) => p.sh().cells[A(j.rect.r1 + 1, 1 + c)])) || placedOn(p.store.doc, 's').some((x: Any) => j.rect.r1 + 1 + down >= x.rect.r0 && j.rect.r1 + 1 + down <= x.rect.r1)) return null; p.write({ [key]: { v } }); return v }
+/** in the free column beside the table, in this record of it */
+const beside = (p: Any, i: number, id = 't'): string | null => { const j = p.at(id); if (!j) return null; const n = j.rect.r1 - j.rect.r0, c = j.rect.c1 + 1, key = A(j.rect.r0 + 1 + (i % n), c), v = `${p.name}#${uid++}`; for (let r = j.rect.r0; r <= j.rect.r1; r++) if (p.sh().cells[A(r, c)]) return null; p.write({ [key]: { v } }); return v }
 const grew = (p: Any, id = 't'): number => { const j = p.at(id); return j ? j.rect.r1 - j.rect.r0 : -1 }
-const right = (ps: Any[], want: Any[]): string | null => { const s = seen(ps[0]), d = ps.slice(1).map((p) => shown(p)).find((x) => x !== shown(ps[0])); if (d) return `copies differ${diff(d, shown(ps[0]))}`; for (const [v, w] of s) if (w.length > 1) return `${v} is there ${w.length} times: ${w}`; for (const v of want) { const w = s.get(v); if (!w && TOLD.has(v)) continue; if (!w) return `${v} is gone`; if (w[0].startsWith('under')) return `${v} is ${w[0]}` } return null }
+const right = (ps: Any[], want: Any[]): string | null => { const s = seen(ps[0]), d = ps.slice(1).map((p) => shown(p)).find((x) => x !== shown(ps[0])); if (d) return `copies differ${diff(d, shown(ps[0]))}`; for (const [v, w] of s) if (w.length > 1) return `${v} is there ${w.length} times: ${w}`; for (const v of want) { const w = s.get(v); if (!w && TOLD.has(v)) continue; if (!w) return `${v} is gone`; if (w[0].startsWith('under') && !(G && G.covered(ps[0].store.doc, 's').some((c: Any) => c.keys.includes(w[0].slice(6))))) return `${v} is ${w[0]}, and nobody says so` } return null }
 
 if (process.env.ONLY !== 'random') {
   console.log('by hand')
   { const [a] = people(1), v = below(a, 0); ok(grew(a) === 4 && seen(a).get(v!)?.[0] === 'T.k3', 'typed right below a table: a row of it', [grew(a), [...seen(a)]]); a.store.undo(); ok(grew(a) === 3 && !seen(a).size, '…and one undo takes back both', [grew(a), [...seen(a)]]); a.store.redo(); ok(grew(a) === 4 && seen(a).get(v!)?.[0] === 'T.k3', '…and redo') }
   { const ps = people(2), [a, b] = ps, v = below(a, 0), w = below(b, 1); settle(ps); const y = right(ps, [v, w]); ok(!y && grew(a) === 5, 'two type below it at the same moment: two rows, one for each', y ?? grew(a)); a.store.undo(); settle(ps); const z = right(ps, [w]); ok(!z && grew(a) === 4 && !seen(a).has(v!), '…and one undoes theirs: the other row stays', z ?? [...seen(a)]) }
-  { const ps = people(2), [a, b] = ps, v = below(a, 0), w = below(b, 1, 1), x = below(a, 0), y0 = below(a, 2); settle(ps); const y = right(ps, [v, w, x, y0]); ok(!y, 'one types some way below it while the table grows over that place: it becomes a row, once', y); b.store.undo(); settle(ps); const z = right(ps, [v, x, y0]); ok(!z && !seen(a).has(w!), '…and its author undoes it: that text goes, and nothing else', z ?? [...seen(a)]); b.store.redo(); settle(ps); const q = right(ps, [v, w, x, y0]); ok(!q, '…and redoes it', q) }
+  { const ps = people(2), [a, b] = ps, v = below(a, 0), w = below(b, 1, 1), x = below(a, 0), y0 = below(a, 2); settle(ps); const y = right(ps, [v, w, x, y0]); ok(!y && grew(a) === 6 && seen(a).get(w!)?.[0] === 'under C7', 'a table grows over a note some way below it: no record is made of it, and it is named', [y, seen(a).get(w!)]); b.store.undo(); settle(ps); const z = right(ps, [v, x, y0]); ok(!z && !seen(a).has(w!), '…and its author undoes it: that text goes, and nothing else', z) }
+  { const [a] = people(1), v = beside(a, 1); const t = a.at().table; ok(t.columns.length === 4 && t.columns[3].name === 'Column 1' && seen(a).get(v!)?.[0].startsWith('T.c'), 'typed right beside a table: a column of it', [...seen(a)]); a.store.undo(); ok(a.at().table.columns.length === 3 && !seen(a).size, '…and one undo'); a.store.redo(); ok(seen(a).get(v!)?.[0].startsWith('T.c'), '…and redo') }
+  { const ps = people(2), [a, b] = ps, v = beside(a, 0), w = beside(b, 0); settle(ps); const y = right(ps, [v, w]), n = a.at().table.columns.length; ok(!y && n === 5, 'two type beside it at the same moment: a column each', y ?? n); a.store.undo(); settle(ps); ok(!right(ps, [w]) && !seen(a).has(v!), '…and one undoes theirs: the other stays', right(ps, [w])) }
   if (G) {
-    const { growDown, covered, putBelow, rowAtEnd } = G, id = (s: string): string => s, one = (doc: Any, cells: Any, typed?: string): Any => growDown(doc, 's', cells, id, typed)
+    const { grow, growDown, growRight, covered, putBelow, rowAtEnd } = G, id = (s: string): string => s, one = (doc: Any, cells: Any, typed?: string): Any => growDown(doc, 's', cells, id, typed)
     const why = (doc: Any, cells: Any): number | null => one(doc, cells)?.parts[0].rids.length ?? null, x = { v: 'x' }
     ok([why(book(), { B6: x }), why(book(), { B6: x, C7: x, B9: x }), why(book({ totals: true }), { B7: x }), why(book(), { B7: x }), why(book(), { A6: x, E6: x }), why(book(), { B6: { f: '=1' } }), why(book(), { B6: null }), why(book(), { B6: { v: '' } }), why(book(), { B6: { bold: true } })].join() === '1,2,,,,,,,', 'below it: grows by the rows that follow without a gap; not below totals, further down, beside it, by a formula, an emptied or a coloured cell')
     { const d = book(); d.sheets[0].cells.D6 = x; ok(why(d, { B6: x }) === null, 'not into a row that is partly full') }
@@ -70,16 +72,18 @@ if (process.env.ONLY !== 'random') {
     { const d = book(); d.sheets.push({ ...copy(d.sheets[1]), id: 'w', name: 'W', placed: { on: 's', r: 1, c: 6 } }); const g = one(d, { B6: x, G6: x }); ok(g.parts.length === 2 && g.patches.length === 2, 'pasted below two tables side by side: both grow') }
     { const d = book(); ok(growDown(d, 's', { B6: x }, id, undefined, { full: (row: number, c: number) => row === 5 && c === 2 }) === null && growDown(d, 's', { B6: x }, id, undefined, { may: () => false }) === null, 'nor over the result of a formula that fills several cells, nor by a value that the column refuses') }
     { const ps = people(2), [a, b] = ps; b.c({ op: 'setCanvasCells', sheet: 's', cells: { E3: { v: 'late payer#1' } } }); settle(ps); a.c({ op: 'addColumn', sheet: 't', column: { id: 'q', name: 'Q', type: 'text' } }); settle(ps); ok(grew(a) === 3 && covered(a.store.doc, 's')[0]?.keys.join() === 'E3', 'a table that got wider over a note beside it: the note is no new record, and it is named as covered', [grew(a), covered(a.store.doc, 's').map((c: Any) => c.keys)]) }
-    { // typed as people type: a name, then the number beside it
-      const ps = people(2), [a, b] = ps, grow = (): void => { below(a, 0); below(a, 0) }; b.write({ B7: { v: 'name#n' } }); b.write({ C7: { v: '77#n' } }); grow(); settle(ps); const at = (v: string): string => seen(a).get(v)?.[0] ?? '-', one_ = [at('name#n'), at('77#n')]; b.store.undo(); settle(ps); const two_ = [at('name#n'), at('77#n')]; b.store.undo(); settle(ps); const three = [at('name#n'), at('77#n')]; b.store.redo(); b.store.redo(); settle(ps)
-      ok(one_[0].startsWith('T.k') && one_[1] === one_[0].replace('.k', '.m') && two_.join() === `${one_[0]},-` && three.join() === '-,-' && right(ps, ['name#n', '77#n']) === null, 'two cells typed one after the other become one row, and undo takes them back one by one; and redo', [one_, two_, three, [...seen(a)]]) }
-    { const ps = people(2), [a, b] = ps; b.write({ B7: { v: 'p#1' }, B9: { v: 'p#2' } }); below(a, 0); below(a, 0); settle(ps); below(a, 0); below(a, 0); settle(ps); const was = right(ps, ['p#1', 'p#2']); b.store.undo(); settle(ps); const gone = !seen(a).has('p#1') && !seen(a).has('p#2'); b.store.redo(); settle(ps); ok(!was && gone && right(ps, ['p#1', 'p#2']) === null, 'one step whose cells become rows at two moments: undone and done again as a whole', [was, gone, right(ps, ['p#1', 'p#2'])]) }
     { const d = book(); d.sheets[1].columns[0].type = 'date'; const g = growDown(d, 's', { B6: { v: '2026-12-25', format: 'd mmm yyyy' } }, id, '25 Dec 2026'), [p] = people(1, d); p.c(g.patches); const out = G.outOfTable(p.store.doc, 's', g.parts[0], { B6: { cell: { v: '2026-12-25', format: 'd mmm yyyy' }, made: g.parts[0].made.B6 } }); ok(JSON.stringify(out?.at(-1).cells) === '{"B6":{"v":"2026-12-25","format":"d mmm yyyy"}}', 'a day taken out of the table is a day', out) }
-    { const j = book(); ok(G.rowOf(j, 's', 't', 1, '=1+1', id) === null && G.rowOf(j, 's', 't', 1, 'x', id)?.row === 5, 'a formula that was being typed below is no row, other text is') }
-    { // corrected, and the correction undone, before the table grows over it
-      const ps = people(2), [a, b] = ps; b.write({ C7: { v: '77#c' } }); b.write({ B7: { v: 'Jhon#c' } }); b.write({ B7: { v: 'John#c' } }); b.store.undo(); below(a, 0); below(a, 0); settle(ps); const one_ = right(ps, ['77#c', 'Jhon#c']); b.store.undo(); settle(ps); const two_ = [seen(a).has('Jhon#c'), right(ps, ['77#c'])]; b.store.undo(); settle(ps); ok(!one_ && !two_[0] && !two_[1] && !seen(a).has('77#c'), 'a correction that was undone first: undo takes the name, and then the number', [one_, two_, [...seen(a)]]) }
     { const d = book(), g = one(d, { B6: { v: 'Ada' } }), [p] = people(1, d); p.c(g.patches); const rid = g.parts[0].rids[0]; p.c({ op: 'setOverrides', sheet: 't', keys: [`n:${rid}`], v: [{ v: 99 }] }); const out = G.outOfTable(p.store.doc, 's', g.parts[0], { B6: { cell: { v: 'Ada', bold: true }, made: 'Ada' } }); ok(JSON.stringify(out?.at(-1).cells) === '{"B6":{"v":"Ada","bold":true},"D6":{"v":99}}', 'taken out of the table: with what was typed over a calculated cell, and as it looked', out) }
-    { const [p] = people(1, book()); const cells: Any = {}; for (let i = 0; i < 900; i++) cells[`B${i + 100}`] = { v: `x${i}` }; p.write(cells); p.write(Object.fromEntries(Object.entries(cells).map(([k, v]) => [k.replace('B', 'C'), v]))); const t = performance.now(); for (let i = 0; i < 20; i++) p.write({ F1: { v: i } }); const ms = (performance.now() - t) / 20; ok(ms < 25, `an edit after 1,800 cells were written beside a table: ${ms.toFixed(1)} ms`) }
+    { // to the right
+      const col = (d: Any, cells: Any): Any => growRight(d, 's', cells)?.parts[0].cols.map((c: Any) => `${c.name} ${c.type}${c.format ? ` ${c.format}` : ''}`).join() ?? null, h = (d: Any, cells: Any): Any => (Object.assign(d.sheets[0].cells, cells), d), D = (v: Any, format?: string): Any => ({ v, ...(format ? { format } : {}) })
+      const got = [col(book(), { E3: D(5) }), col(h(book(), { E2: D('Price') }), { E3: D(5, '$0.00') }), col(book(), { E2: D('Price') }), col(book(), { E2: D('Due'), E3: D('2026-12-25', 'd mmm'), E4: D('2026-12-26', 'd mmm') }), col(book(), { E3: D(true) }), col(book(), { E3: D(5), E4: D('x') }), col(book(), { E2: D('k'), E3: D('x') }), col(book(), { E2: D('P'), E3: D(1), F2: D('Q'), F4: D(2) })]
+      ok(got.join(' | ') === 'Column 1 number | Price number $0.00 |  | Due date d mmm | Column 1 bool | Column 1 text | k 2 text | P number,Q number', 'what a new column is called and what it holds; a heading by itself waits for its first value', got)
+      const no = [col(book(), { E3: { f: '=B3' } }), col(book(), { E3: D(1), E6: D(2) }), col(book(), { E1: D('x'), E3: D(1) }), col(book(), { F3: D(1) }), col(h(book(), { E4: D('note') }), { E3: D(1) }), col(book({ totals: true }), { E3: D(1), E6: D(2) }), (() => { const d = book(); d.sheets[0].merges = [{ r0: 2, c0: 4, r1: 3, c1: 5 }]; return col(d, { E3: D(1) }) })(), (() => { const d = book(); d.sheets[1].protect = { mode: 'block' }; return col(d, { E3: D(1) }) })(), (() => { const d = book(); d.sheets[1].steps = [{ kind: 'sort' }]; return col(d, { E3: D(1) }) })(), (() => { const d = book(); d.sheets.push({ ...copy(d.sheets[1]), id: 'w', name: 'W', placed: { on: 's', r: 1, c: 4 } }); return col(d, { E3: D(1) }) })()]
+      ok(no.every((x) => x === null) && col(book({ totals: true }), { E3: D(1) }) === 'Column 1 number', 'no column: a formula, a block taller than the table, not right beside it, over a note, below totals, merged, protected, worked out, another table; but beside a table with totals', no)
+      { const d = book(); d.sheets[1].columns[1].name = 'Qtr 1'; d.sheets[1].columns[2].name = 'Qtr 2'; ok(col(d, { E3: D(1) }) === 'Qtr 3 number', 'after Qtr 1 and Qtr 2 comes Qtr 3') }
+      { const d = h(book(), { E2: D('Price', undefined) }); d.sheets[0].cells.E2.bold = true; const g = grow(d, 's', { E3: D(5, '$0.00') }, id), [p] = people(1, d); p.c(g.patches); const none = p.sh().cells.E2, c = g.parts[0].cols[0].id; p.c({ op: 'setCells', sheet: 't', col: c, rids: [2], v: [7] }); const out = G.outOfTable(p.store.doc, 's', g.parts[0], { E3: { cell: D(5, '$0.00'), made: 5 } }); p.c(out); ok(!none && JSON.stringify(['E2', 'E3', 'E4'].map((k) => p.sh().cells[k]?.v)) === '["Price",5,7]' && p.sh().cells.E4.format === '$0.00' && p.at().table.columns.length === 3, 'the heading that lay there is its name; and out of the table again, with what was typed since', [none, out]) }
+      { const N = 20_000, d = book(); d.sheets[1].rids = [[1, N]]; d.sheets[1].nextRid = N + 1; for (const c of ['k', 'm', 'n']) d.sheets[1].data[c].v = Array.from({ length: N }, (_, i) => `${c}${i}`); const [a, b] = people(2, d), cells: Any = {}; for (let i = 0; i < N; i++) cells[`E${i + 3}`] = { v: i }; const t = performance.now(), g = grow(a.store.doc, 's', cells, id); a.c(g.patches); const m = a.mail(); b.hear(m); const ms = Math.round(performance.now() - t); ok(shown(a) === shown(b) && b.at().table.columns.length === 4 && ms < 4_000, `a column of ${N} values pasted beside it: ${ms} ms with a colleague`, ms) }
+    }
     for (const under of ['x', -1, NaN, {}, 1e99]) { const d = book(); d.sheets[1].placed.under = under; d.sheets[0].cells.B4 = x; ok(covered(d, 's').length === 1, `a file that says nonsense about them (${JSON.stringify(under)}): still found`) }
     { const cells: Any = {}, N = 20_000; for (let i = 0; i < N; i++) for (const c of 'BCD') cells[c + (i + 6)] = { v: c + i }; const [a, b] = people(2), t = performance.now(), g = one(a.store.doc, cells); a.c(g.patches); const m = a.mail(); b.hear(m); const ms = Math.round(performance.now() - t); ok(m.length === 1 && grew(b) === N + 3 && shown(a) === shown(b) && ms < 4_000, `${N} rows pasted below it: one edit, ${ms} ms with a colleague`, [m.length, grew(b), ms]); a.store.undo(); ok(grew(a) === 3, '…and one undo') }
   }
@@ -87,7 +91,7 @@ if (process.env.ONLY !== 'random') {
 
 if (process.env.ONLY !== 'hand') {
   const RUNS = Number(process.env.RUNS ?? 300), SEED = Number(process.env.SEED ?? 1), bad: string[] = []
-  const KINDS = ['under', 'under', 'under', 'low', 'low', 'pair', 'pair', 'in', 'row', 'hin', 'del', 'undo', 'redo', 'hear', 'hear', 'hear', 'hear', 'merge', 'reopen']
+  const KINDS = ['under', 'under', 'under', 'low', 'low', 'pair', 'pair', 'side', 'side', 'side', 'in', 'row', 'hin', 'del', 'undo', 'redo', 'hear', 'hear', 'hear', 'hear', 'merge', 'reopen']
   const play = (acts: Any[], two: boolean): string | null => {
     uid = 1; failed.length = 0; TOLD.clear()
     const ps = people(3, book({ two, wide: true })), box: Any[][][] = [[], [], []], calm = !acts.some((x) => x.k === 'del'), firm = [0, 1, 2].map((i) => !acts.some((x) => x.i === i && ['undo', 'redo', 'reopen'].includes(x.k))), said: string[] = []
@@ -99,6 +103,7 @@ if (process.env.ONLY !== 'hand') {
         // (each has a column of their own for what lies loose: two in one cell is another matter)
         const put = (v: string | null): void => { if (v && firm[i]) said.push(v) }
         if (k === 'under') put(below(p, y % 3, 0, id)); else if (k === 'low') put(below(p, i, 1 + (x % 3), id))
+        else if (k === 'side') put(beside(p, x, id))
         // (a cell and then the one beside it, as people type: two steps)
         else if (k === 'pair') { put(below(p, i, 1 + (x % 3), id)); put(below(p, i + 3, 1 + (x % 3), id)) }
         else if (k === 'in' && j) { const key = A(j.rect.r0 + 1 + (x % n), 1 + i), t = j.table, d = t.data['kmn'[i]]; const v = readCell(d, x % n); if (v === null || v === undefined) { const w = `${p.name}#${uid++}`; void key; p.c({ op: 'setCells', sheet: id, col: 'kmn'[i], rids: [ridAt(t, x % n)], v: [w] }); put(w) } }
@@ -113,7 +118,7 @@ if (process.env.ONLY !== 'hand') {
         send(i)
       }
       if (!drain()) return 'they never stop'
-      asked(ps); for (let i = 0; i < 3; i++) { ps[i].watch?.look(); send(i) }
+      asked(ps); for (let i = 0; i < 3; i++) { send(i) }
       if (!drain()) return 'they never stop'
       if (failed.length) return `an edit threw: ${failed[0]}`
       return right(ps, calm ? said : [])
@@ -129,7 +134,7 @@ if (process.env.ONLY !== 'hand') {
     if (bad.length < 4) for (let more = true; more;) { more = false; for (let i = 0; i < acts.length; i++) { const l = acts.filter((_, j) => j !== i), w = play(l, two); if (w && w.replace(/[\w#]+/, '').slice(0, 9) === why!.replace(/[\w#]+/, '').slice(0, 9)) { acts = l; why = w; more = true; break } } }
     bad.push(`${seed}${two ? ' two' : ''}: ${acts.map((x) => `${'abc'[x.i]}:${x.k}${x.x}${x.y}`).join(' ')}  ${why!.slice(0, 420)}`)
   }
-  ok(!bad.length, `in any order: ${RUNS - bad.length} of ${RUNS} end the same, no text twice; every text of those who undid nothing themselves is seen, or they were told (${quiet} without any undo or delete)`, bad.slice(0, 5).join('\n        '))
+  ok(!bad.length, `in any order: ${RUNS - bad.length} of ${RUNS} end the same, no text twice; every text of those who undid nothing themselves is seen, or named as covered, or they were told (${quiet} without any undo or delete)`, bad.slice(0, 5).join('\n        '))
 }
 console.log(`\n${failures ? `FAILED ${failures} of ${checks}` : `ok: ${checks}`} checks`)
 process.exit(failures ? 1 : 0)

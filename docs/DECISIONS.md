@@ -24866,14 +24866,16 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
   gives way to a delete, was not needed. A filter hides records, wherever a sort that was made at the same moment puts them. Fifty sorts are kept as one.
 - **Where a sort still writes cells:** in a list with a formula that reads another row by its place (a running total). There the later of two edits of one cell stands, and within 15 seconds whoever sorted is told
   which cell it was. Formulas that read their own row, `$` rows and whole columns move with their record.
-- **A table on a spreadsheet grows down** (2026-12-26, the coordinator's decision; `growth.ts`). What is typed, pasted or filled into the row right below it is a row of it, as Microsoft describes: only when that row is empty
-  as wide as the table, and columns wider than the table stay cells. So nothing below has to move, and the older rules for that (cells moving down, whole sheet rows put in) are not used here. Not below a row of totals, by a
-  formula, a value that the column refuses or would not show (text below a yes/no column, a link, a lookup, tags), into merged cells or the result of a formula that fills several cells, into another table, or where the table is protected or its rows are worked out: then it is a cell, as before. Text and growth are one undo; Excel has two, and the message's "Keep it
-  out of the table" does what its first undo does. Whether filling down grows a table in Excel is not in Microsoft's pages; here it does, like a paste. To the right: later.
-- **What a table grows over** when two people are apart: cells under a table are kept and do not show. The window that wrote such a cell makes a row of it, as an edit, and only that window, so it is made once; each time a
-  cell leaves the sheet, so it ends; and its author's undo takes back both (`Store.takeIn`). A cell that cannot be a row, or whose author is not there, stays; whoever has the sheet open is told which cells do not
-  show, on opening a file too, and can put them below the table or leave them (`placed.under`, how many may stay; additive). A table that somebody has just put there or moved there is no growth. Nor is one that got wider over notes beside it: these are named. Each step gets its own part, so undo
-  takes back a name and the number beside it one by one. Who is typing in the free row below when it becomes somebody else's gets a row of their own.
+- **A table on a spreadsheet grows** (2026-12-26, the coordinator's decision; `growth.ts`). What is typed, pasted or filled into the row right below it is a row of it, and into the column right beside it a column, as Microsoft
+  describes: only where that row or column is empty as far as the table goes; what is wider than the table stays outside. So nothing has to move, and the older rules for that (cells moving down, whole sheet rows put in)
+  are not used here. Not below a row of totals, by a formula, a value that the column refuses or would not show (text below a yes/no column, a link, a lookup, tags), into merged cells or the result of a formula that fills
+  several cells, into another table, or where the table is protected or its rows are worked out: then it is a cell, as before. Text and growth are one undo; Excel has two, and the message's "Keep it out of the table" does
+  what its first undo does. Whether filling down grows a table in Excel is not in Microsoft's pages; here it does, like a paste. Who is typing in the free row or column when it becomes somebody else's gets one of their own.
+- **A new column takes its type from its first values.** A heading by itself adds none: it lies beside the table as a cell until there is a value below it, and is the column's name then. Excel adds the column at the heading; here
+  its type would have to be guessed, and to change a type later can cost what a colleague has just typed. Two people who add a column at the same moment have two, and dash's own names for them can be the same.
+- **What a table grows over** when two people are apart was no part of it, and nobody makes it one: a note would be a record, and a number typed by hand would go into `Sales[Sum]` (the coordinator's point; for one push the
+  window that wrote such a cell made a row of it). It is kept and does not show; whoever has the sheet open is told which cells do not, on opening a file too, for as long as nobody puts them below the table or leaves them
+  there (`placed.under`, how many may stay; additive).
 - **What dash does on opening is no undo step** (`Store.commitForGood`): undo would hide other rows than were hidden.
 - **Who may only read** can filter on their own screen: other fields for the sheet, in memory only (`setOwnFilter`), in no file and no edit. SUBTOTAL and AGGREGATE follow, and dash says so.
 - **A protected sheet** is not filtered, unless its owner allows it (`protect.filter`, Excel's "Use AutoFilter"). An older dash ignores the field.

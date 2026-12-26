@@ -5744,12 +5744,9 @@ export class DashSync {
     if (had?.at[1] === this.actor && op.a !== this.actor && newer(op.l, op.a, [had.at[0], had.at[1]]) && !(op.on && !older(op.on[0], op.on[1], [had.at[0], had.at[1]]))) this.onOutsorted?.(op.sh)
     this.putSeat(doc, op.sh, { order: { at: [op.l, op.a], groups }, l: op.l, a: op.a }, res)
   }
-  /** Was what this cell says written in this window? (growth.ts) */
-  wroteHere(sheet: string, a1: string): boolean { return this.reg(shNode(sheet), cvKey(this.cx().key(sheet, a1)))?.[1] === this.actor }
-  /** a name for a cell that stays, wherever its row goes */
+  /** a name for a cell that stays, wherever its row goes (growthui.ts) */
   nameOfCell(sheet: string, a1: string): string { return this.cx().key(sheet, a1) }
   cellsNamed(sheet: string): (name: string) => string | null { const cx = this.cx(); return (name) => cx.addr(sheet, name) }
-  placedBy(table: string): string { return String(this.reg(shNode(table), 'placed') ?? '') }
   /** somebody else sorted the list of this sheet at the same moment, and theirs stands */
   onOutsorted?: (sheet: string) => void
   private putSeat(doc: DashDoc, sh: string, s: LineStep, res: ApplyResult): void {

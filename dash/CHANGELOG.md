@@ -69,15 +69,17 @@ The version that came out of watching somebody use 0.2.0.
   row does not come or go while you type: press **Apply again**. If somebody else
   filters while you work, dash says so, and where the text is that you had just
   written.
-- **A table grows when you type below it.** On a spreadsheet, what you type, paste
-  or fill into the empty row right below a table becomes a row of it: calculated
-  columns fill themselves, and charts and `Sales[Amount]` follow. One undo takes
-  back both; **Keep it out of the table** makes it loose cells again. Tab in the
-  last cell adds a row, above the totals too. If two people type there at the same
-  moment, each gets a row. Below a row of totals nothing grows, as in Excel.
-- **Text under a table is no longer lost from sight.** If a table grows over what
-  somebody else has just written, it becomes a row of the table. Any other cells
-  that a table hides are named, with a button that puts them below it.
+- **A table grows when you type below or beside it.** On a spreadsheet, what you
+  type, paste or fill into the empty row right below a table becomes a row of it:
+  calculated columns fill themselves, and `Sales[Amount]` follows. In the empty
+  column beside it, it becomes a column; type a heading first and it is the
+  column's name. One undo takes back both; **Keep it out of the table** makes it
+  loose cells again. Tab in the last cell adds a row, above the totals too. If two
+  people type there at the same moment, each gets a row or column. Below a row of
+  totals nothing grows, as in Excel.
+- **Text under a table is no longer lost from sight.** Cells that a table lies
+  over, because it grew while somebody else wrote there, are named until somebody
+  puts them below it or leaves them there.
 - **Sorting a spreadsheet's list moves its records.** What a colleague types
   while you sort lands in the record they typed it for, also when they were
   offline. If you both sort at the same moment, one order stands for everybody
