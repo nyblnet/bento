@@ -415,7 +415,7 @@ export const strings: Catalog = {
   "Your name": "Nimesi",
   "Guest": "Vieras",
   "Offline mode is on — nothing leaves this computer.": "Offline-tila on käytössä — mikään ei lähde tästä tietokoneesta.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Tämän koneen välilehdet synkronoituvat silti; ota offline-tila pois käytöstä Tietoja-ikkunassa, jos haluat tehdä yhteistyötä verkossa.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Tämän koneen välilehdet synkronoituvat silti; ota offline-tila pois käytöstä Asetuksissa, jos haluat tehdä yhteistyötä verkossa.",
   "Offline mode — block all network features (updates, online collaboration)": "Offline-tila — estä kaikki verkko-ominaisuudet (päivitykset, verkkoyhteistyö)",
   "Offline mode on — nothing leaves this computer": "Offline-tila käytössä — mikään ei lähde tästä tietokoneesta",
   "Offline mode off — online features re-enabled": "Offline-tila pois käytöstä — verkko-ominaisuudet taas käytössä",

@@ -438,7 +438,7 @@ export class PropsPanel {
   }
 
   toast(message: string) {
-    document.querySelector('.ed-toast')?.remove()
+    document.querySelector('.ed-toast:not([data-kind="stands"])')?.remove() // (that one stays: Editor.toast)
     const t = document.createElement('div')
     t.className = 'ed-toast'
     t.textContent = message

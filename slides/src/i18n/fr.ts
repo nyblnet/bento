@@ -397,7 +397,7 @@ export const fr: Catalog = {
   "Your name": "Votre nom",
   "Guest": "Invité",
   "Offline mode is on — nothing leaves this computer.": "Le mode hors ligne est activé — rien ne quitte cet ordinateur.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Les onglets de cette machine restent synchronisés ; désactivez le mode hors ligne dans « À propos » pour collaborer en ligne.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Les onglets de cette machine restent synchronisés ; désactivez le mode hors ligne dans « Préférences » pour collaborer en ligne.",
   "Offline mode — block all network features (updates, online collaboration)": "Mode hors ligne — bloque toutes les fonctions réseau (mises à jour, collaboration en ligne)",
   "Offline mode on — nothing leaves this computer": "Mode hors ligne activé — rien ne quitte cet ordinateur",
   "Offline mode off — online features re-enabled": "Mode hors ligne désactivé — fonctions en ligne réactivées",

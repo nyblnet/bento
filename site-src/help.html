@@ -121,6 +121,7 @@ footer a{color:var(--dim)}
     <a href="#present">Presenting</a>
     <a href="#collab">Live collaboration</a>
     <a href="#save">Saving &amp; history</a>
+    <a href="#tidy">Find, sort &amp; check</a>
     <a href="#ai">Build with AI</a>
     <a href="#keys">Keyboard shortcuts</a>
   </nav>
@@ -132,7 +133,7 @@ footer a{color:var(--dim)}
       <ul>
         <li><b>Open</b> the file in any modern browser — it boots straight into the editor.</li>
         <li><b>Edit</b> on the canvas: click to select, drag to move, drag the handles to resize. Double-click text to type.</li>
-        <li><b>Present</b> with the round ▶ button (bottom-left) or <kbd>F5</kbd> — real fullscreen, arrow keys to advance.</li>
+        <li><b>Present</b> with the <b>Slideshow</b> button (bottom right) or <kbd>F5</kbd> — real fullscreen, arrow keys to advance.</li>
         <li><b>Save</b> with <kbd>⌘S</kbd>. The file rewrites itself with your changes; your work also auto-saves as you go.</li>
       </ul>
       <div class="note">The whole app travels <b>inside</b> the file. Email it, drop it in Drive, keep it on a USB stick — whoever opens it gets the deck <i>and</i> the editor, offline, forever.</div>
@@ -148,8 +149,18 @@ footer a{color:var(--dim)}
         <div class="card"><span class="g">▶</span><h3>Media</h3><p>Video and audio. Short clips embed; for big ones, paste a hosted URL to keep the file small. <a href="#media">More below.</a></p></div>
         <div class="card"><span class="g">▤</span><h3>Table</h3><p>A real table — edit cells inline, <kbd>Tab</kbd> between them. Style presets, and a one-click bridge to turn it into a chart.</p></div>
         <div class="card"><span class="g">▥</span><h3>Chart</h3><p>Bar, line, pie, scatter — drawn by Bento's own engine. Edit it visually or link it live to a table. <a href="#data">More below.</a></p></div>
+        <div class="card"><span class="g">⎇</span><h3>Diagram</h3><p>Process, cycle, timeline, pyramid, matrix, comparison, funnel, org chart or Venn, in your deck's colours. It's made of ordinary shapes and text, so edit it like anything else.</p></div>
+        <div class="card"><span class="g">☺</span><h3>Icon</h3><p>About 290 line icons, built into the file. Search by name or by meaning: "launch" finds the rocket.</p></div>
       </div>
       <p>The left panel holds your slides; the right panel shows the properties of whatever you've selected — position, colour, typography, effects. Press <kbd>[</kbd> or <kbd>]</kbd> to collapse either panel.</p>
+      <h3>Don't start from a blank slide</h3>
+      <p>Click the bento/slides mark for the <b>File</b> menu:</p>
+      <ul>
+        <li><b>New from template…</b> — six complete decks to fill in: pitch, status update, lesson, launch, research talk and retrospective.</li>
+        <li><b>Slides from outline…</b> — paste notes or Markdown: <code>#</code> makes the title slide, <code>##</code> a slide, <code>- </code> a bullet. Code, tables and formulas come along.</li>
+        <li><b>Themes…</b> — twelve looks for the whole deck. Point at one to see it on your slide, click to apply it; colours you picked yourself stay.</li>
+      </ul>
+      <p>To rearrange one slide, choose <b>Apply layout…</b> in the Slide panel: it suggests layouts that fit what is already there.</p>
     </section>
 
     <section class="doc" id="morph">
@@ -157,29 +168,29 @@ footer a{color:var(--dim)}
       <p>Give an element the <b>same name (id)</b> on two consecutive slides and set the later slide's transition to <b>Morph</b> — the element glides between its two positions, sizes and colours when you advance. It's how the best Bento decks feel alive.</p>
       <ul>
         <li>The easy way: <b>duplicate a slide</b>, then move, resize or recolour things. The shared elements already have matching ids, so they morph automatically.</li>
-        <li>Set a slide's transition to <b>Morph</b> in the Slide panel (or copy a slide that already uses it).</li>
+        <li>With nothing selected, open the <b>Animate</b> tab and set <b>Transition</b> to <b>Morph</b> (or copy a slide that already uses it).</li>
         <li>Keep a logo or header at the same id across every slide and it stays put while everything else changes.</li>
       </ul>
     </section>
 
     <section class="doc" id="motion">
       <h2><span class="ix">4</span>Motion &amp; effects</h2>
-      <p>The cinematic touches — photos that slowly drift, elements that fly in, numbers that count up — all live in the right panel's <b>Presenting</b> section. Select an element, then:</p>
+      <p>The cinematic touches — photos that slowly drift, elements that fly in, numbers that count up — all live in the right panel's <b>Animate</b> tab. Select an element, then:</p>
       <h3>Ken Burns — the slow drift on photos</h3>
-      <p>That living, breathing quality on full-bleed images is <b>ambient motion</b>. Select an image → <b>Presenting → Ambient → Ken&nbsp;Burns</b>, then choose the style and pace:</p>
+      <p>That living, breathing quality on full-bleed images is <b>ambient motion</b>. Select an image → <b>Animate → Pan&nbsp;&amp;&nbsp;zoom</b>, then choose the motion and pace:</p>
       <ul>
         <li><b>Drift</b> — an endless, gentle pan-and-zoom that loops forever. The default, and what makes a cover photo feel alive like a video.</li>
         <li><b>Zoom in / Zoom out</b> — a one-shot push or pull that settles as the slide arrives, for a deliberate reveal.</li>
-        <li><b>Zoom %</b> sets how far it travels; <b>Zoom secs</b> sets how long — a big number gives a slow, luxurious move.</li>
+        <li><b>Zoom amount&nbsp;%</b> sets how far it travels; <b>Pan &amp; zoom (s)</b> sets how long — a big number gives a slow, luxurious move.</li>
       </ul>
       <h3>Entrances — how elements arrive</h3>
-      <p>Give an element an <b>Enter</b> animation and it animates in as the slide appears — <b>fade</b>, <b>fade up/down</b>, or <b>slide</b> in from any edge. Two knobs shape the choreography:</p>
+      <p>Give an element an <b>Entrance</b> and it animates in as the slide appears — <b>fade</b>, <b>fade up/down</b>, or <b>slide</b> in from an edge. Then shape the choreography:</p>
       <ul>
-        <li><b>Order</b> — the stagger. Lower order arrives first; give several elements the <i>same</i> order and they enter together (reveal a diagram band-by-band).</li>
-        <li><b>Enter secs</b> — the speed. Lower is snappier, higher is more languid.</li>
+        <li><b>Reveal</b> — select several elements and press <b>In order</b> to bring them in one per click, or <b>Together</b> to bring them all in on one click. <b>Appears on click</b> sets the click for a single element.</li>
+        <li><b>Entrance (s)</b> — the speed. Lower is snappier, higher is more languid.</li>
       </ul>
       <h3>Count-up</h3>
-      <p>Turn on <b>Count&nbsp;up</b> for a text element containing a number and it rolls from 0 to its value as the slide enters — the easy way to make a statistic land.</p>
+      <p>Turn on <b>Count&nbsp;up&nbsp;numbers</b> for a text element containing a number and it rolls from 0 to its value as the slide enters — the easy way to make a statistic land.</p>
       <div class="note">Two more motion tricks live elsewhere: <b><a href="#morph">Morph</a></b> (§3) glides an element between slides, and <b><a href="#interactive">Loops</a></b> — a marching dashed line or an element following a motion path you draw — give endless movement like an orbiting dot.</div>
     </section>
 
@@ -206,7 +217,7 @@ footer a{color:var(--dim)}
     <section class="doc" id="interactive">
       <h2><span class="ix">7</span>Interactivity</h2>
       <ul>
-        <li><b>Links &amp; state slides:</b> give an element a link to another slide. A <b>state slide</b> is a hidden variant reached only by clicking — arrow keys skip it, <kbd>←</kbd> returns to the parent. Great for "click to drill in" without cluttering the linear story.</li>
+        <li><b>Links &amp; variants:</b> give an element a link to another slide. A <b>variant</b> is a hidden version of a slide, reached only by clicking — arrow keys skip it, <kbd>←</kbd> returns to the parent. Great for "click to drill in" without cluttering the linear story.</li>
         <li><b>Hover reveal:</b> swap content in place when the pointer is over an element.</li>
         <li><b>Loops:</b> a dashed line that marches, or an element that follows a motion path you draw on the canvas — with variable speed per point.</li>
         <li><b>Comments:</b> the 💬 tool (<kbd>C</kbd>) pins a comment to an element or a spot. Comments live in the file but never show in present or print.</li>
@@ -216,10 +227,11 @@ footer a{color:var(--dim)}
     <section class="doc" id="present">
       <h2><span class="ix">8</span>Presenting</h2>
       <ul>
-        <li>Start from the round <b>▶</b> button (fullscreen) or the small one beside it (tab-fill, for screen-sharing a window). <kbd>F</kbd> toggles fullscreen; <kbd>Esc</kbd> ends the show.</li>
+        <li>Start from the <b>Slideshow</b> button (fullscreen), or choose <b>Present in this tab</b> from the ▴ menu beside it (for screen-sharing a window). <kbd>F</kbd> toggles fullscreen; <kbd>Esc</kbd> ends the show.</li>
         <li><b>Speaker view</b> (<kbd>S</kbd>): current + next slide, your notes, and a timer — in a separate window.</li>
         <li><b>Laser pointer</b> (<kbd>L</kbd>): toggle a virtual laser pointer.</li>
-        <li><b>Second screen:</b> in the Slide panel's <b>Speaker notes</b> section, enable "Use a second screen for notes" once (grant the browser's window permission). Then pressing <kbd>S</kbd> puts the notes on your other display automatically.</li>
+        <li><b>Second screen:</b> before the show, choose <b>Open speaker view</b> from the ▴ menu beside Slideshow and drag that window to your other display. The show uses it when you start.</li>
+        <li><b>Let it run by itself:</b> with nothing selected, set <b>Auto-advance (s)</b> in the Format tab, and turn on <b>Loop slideshow</b> for a screen at a stand. <kbd>A</kbd> pauses it.</li>
         <li>Write <b>speaker notes</b> per slide — they travel in the file and double as the talk track.</li>
       </ul>
     </section>
@@ -230,9 +242,9 @@ footer a{color:var(--dim)}
       <ul>
         <li><b>End-to-end encrypted:</b> the keys live inside your file. The relay only ever sees ciphertext — it can't read your deck.</li>
         <li><b>No account:</b> sharing is just sharing the file.</li>
-        <li><b>Sending a plain file connects nobody.</b> A deck joins a live session only after you share it, and only in copies saved after that. Save your own file too, so you are there the next time you open it.</li>
-        <li><b>Decks saved by version 1.3.2 or earlier</b> connect whenever they are opened, shared or not. To stop one, choose <b>Share → Stop sharing</b>, then save. Or turn on <b>Offline mode</b> in About; that covers this browser only. The relay keeps the encrypted copy it already has for about 30 days after the last connection.</li>
-        <li>Set your name via the Live popover so your cursor has one. "Rotate keys" revokes old copies.</li>
+        <li><b>Sending a plain file connects nobody.</b> A deck gets its keys when you first share it, so a plain copy you gave away before is a deck of its own. Save your own file after sharing too, so you are there the next time you open it, on any computer.</li>
+        <li><b>Decks saved by version 1.3.2 or earlier</b> connect whenever they are opened, shared or not. To stop one, choose <b>Share → Stop sharing</b>, then save. Or turn on <b>Offline mode</b> in Preferences (the gear, top right); that covers this browser only. The relay keeps the encrypted copy it already has for about 30 days after the last connection.</li>
+        <li>Set your name in the Share panel so your cursor has one. "Reset access…" there cuts off the copies you sent before. Save the deck afterwards, or no file has the new keys, and send new copies from it.</li>
       </ul>
     </section>
 
@@ -241,13 +253,22 @@ footer a{color:var(--dim)}
       <ul>
         <li><kbd>⌘S</kbd> rewrites the file in place (or downloads a copy the first time, depending on your browser).</li>
         <li><b>Auto-save</b> keeps a local safety net as you work — if a tab crashes, you're offered a restore on reopen.</li>
-        <li><b>Version history:</b> the bento/slides menu → Version history lists earlier local snapshots; restore any one (it's undoable).</li>
-        <li><b>Password protection</b> is in the Save menu; <b>read-only</b> and <b>present-only</b> copies are in Share, for hand-out and private decks.</li>
+        <li><b>Version history:</b> <b>File ▸ Version history…</b> (click the bento/slides mark) lists earlier local snapshots; restore any one (it's undoable).</li>
+        <li><b>Password protection</b> is in the Save menu; <b>View-only copy…</b> and <b>Present-only file…</b> are in Share, for hand-out and private decks.</li>
+      </ul>
+    </section>
+
+    <section class="doc" id="tidy">
+      <h2><span class="ix">11</span>Find, sort &amp; check</h2>
+      <ul>
+        <li><b>Find and replace</b> (<kbd>⌘F</kbd>, <kbd>⌥⌘F</kbd>) searches the whole deck: text, tables, charts, notes and comments. One <kbd>⌘Z</kbd> takes back a Replace all.</li>
+        <li><b>Slide sorter</b> (<kbd>G</kbd>) shows every slide as a grid. Select several, then drag, duplicate, hide or delete them together. <b>Add section</b> groups slides under a name.</li>
+        <li><b>File ▸ Check accessibility</b> lists what a screen reader or the back row would miss, such as pictures without alt text or faint text. Most rows have a one-click fix.</li>
       </ul>
     </section>
 
     <section class="doc" id="ai">
-      <h2><span class="ix">11</span>Build with AI</h2>
+      <h2><span class="ix">12</span>Build with AI</h2>
       <p>Because the document is plain JSON inside the file, any AI can author or edit a deck. Drop the <code>.bento.html</code> into a chat or project (Cowork, Codex, Gemini, a ChatGPT project) and ask, or point a coding agent at it on disk.</p>
       <p>The recipe an assistant should read first is <a href="/agents.md">bento.page/agents.md</a> — it maps your material to the right feature so you get a real deck, not a wall of text.</p>
 
@@ -265,7 +286,7 @@ curl -fsSL https://bento.page/skills/bento-slides/SKILL.md \
     </section>
 
     <section class="doc" id="keys">
-      <h2><span class="ix">12</span>Keyboard shortcuts</h2>
+      <h2><span class="ix">13</span>Keyboard shortcuts</h2>
       <table class="keys">
         <tr><td><kbd>⌘S</kbd></td><td>Save</td></tr>
         <tr><td><kbd>⌘Z</kbd> · <kbd>⌘⇧Z</kbd></td><td>Undo · redo</td></tr>
@@ -279,6 +300,8 @@ curl -fsSL https://bento.page/skills/bento-slides/SKILL.md \
         <tr><td><kbd>⇧A</kbd></td><td>Wrap the selection in an auto-layout frame</td></tr>
         <tr><td><kbd>⌥⌘K</kbd></td><td>Create component</td></tr>
         <tr><td><kbd>⌥⇧U</kbd> · <kbd>S</kbd> · <kbd>I</kbd> · <kbd>E</kbd></td><td>Union · subtract · intersect · exclude</td></tr>
+        <tr><td><kbd>⌘F</kbd> · <kbd>⌥⌘F</kbd></td><td>Find · replace across the deck</td></tr>
+        <tr><td><kbd>G</kbd></td><td>Slide sorter</td></tr>
         <tr><td><kbd>[</kbd> · <kbd>]</kbd></td><td>Collapse the left · right panel</td></tr>
         <tr><td><kbd>?</kbd></td><td>Shortcuts &amp; tips</td></tr>
         <tr><td><kbd>F5</kbd></td><td>Present</td></tr>

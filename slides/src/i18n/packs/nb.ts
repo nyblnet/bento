@@ -412,7 +412,7 @@ export const strings: Catalog = {
   "Your name": "Navnet ditt",
   "Guest": "Gjest",
   "Offline mode is on — nothing leaves this computer.": "Offline-modus er på — ingenting forlater denne maskinen.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Faner på denne maskinen synkroniserer fortsatt; slå av offline-modus i Om-dialogen for å samarbeide på nettet.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Faner på denne maskinen synkroniserer fortsatt; slå av offline-modus i Innstillinger for å samarbeide på nettet.",
   "Offline mode — block all network features (updates, online collaboration)": "Offline-modus — blokker alle nettverksfunksjoner (oppdateringer, samarbeid på nettet)",
   "Offline mode on — nothing leaves this computer": "Offline-modus på — ingenting forlater denne maskinen",
   "Offline mode off — online features re-enabled": "Offline-modus av — nettfunksjonene er slått på igjen",

@@ -394,7 +394,7 @@ export const strings: Catalog = {
   "Your name": "이름",
   "Guest": "게스트",
   "Offline mode is on — nothing leaves this computer.": "오프라인 모드가 켜져 있습니다 — 아무것도 이 컴퓨터를 벗어나지 않습니다.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "이 컴퓨터의 탭끼리는 계속 동기화됩니다. 온라인으로 공동 작업하려면 정보 대화상자에서 오프라인 모드를 끄세요.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "이 컴퓨터의 탭끼리는 계속 동기화됩니다. 온라인으로 공동 작업하려면 환경설정에서 오프라인 모드를 끄세요.",
   "Offline mode — block all network features (updates, online collaboration)": "오프라인 모드 — 모든 네트워크 기능 차단(업데이트, 온라인 공동 작업)",
   "Offline mode on — nothing leaves this computer": "오프라인 모드 켜짐 — 아무것도 이 컴퓨터를 벗어나지 않습니다",
   "Offline mode off — online features re-enabled": "오프라인 모드 꺼짐 — 온라인 기능이 다시 활성화되었습니다",

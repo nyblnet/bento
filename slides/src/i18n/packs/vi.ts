@@ -408,7 +408,7 @@ export const strings: Catalog = {
   "Your name": "Tên của bạn",
   "Guest": "Khách",
   "Offline mode is on — nothing leaves this computer.": "Chế độ ngoại tuyến đang bật — không có gì rời khỏi máy tính này.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Các tab trên máy này vẫn đồng bộ với nhau; hãy tắt chế độ ngoại tuyến trong hộp thoại Giới thiệu để cộng tác trực tuyến.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Các tab trên máy này vẫn đồng bộ với nhau; hãy tắt chế độ ngoại tuyến trong Tùy chọn để cộng tác trực tuyến.",
   "Offline mode — block all network features (updates, online collaboration)": "Chế độ ngoại tuyến — chặn mọi tính năng mạng (cập nhật, cộng tác trực tuyến)",
   "Offline mode on — nothing leaves this computer": "Chế độ ngoại tuyến đã bật — không có gì rời khỏi máy tính này",
   "Offline mode off — online features re-enabled": "Chế độ ngoại tuyến đã tắt — các tính năng trực tuyến được bật lại",

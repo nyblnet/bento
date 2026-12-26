@@ -48,15 +48,14 @@ import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { createInterface } from 'node:readline'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { mintLogKeys } from '../server/directory/logkeys.mjs'
 import { siteHandler } from '../server/signin/local.mjs'
 import { parseHeaders } from '../home/web/serve.mjs'
 import { derivePins } from './lib/release-pins.mjs'
-import { savedBy } from './lib/saved-by.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const TRY = process.argv.includes('--try')
@@ -205,7 +204,34 @@ const { relayWorld } = await import(join(ROOT, 'scripts/lib/relay-route.mjs'))
   globalThis.Response = Either
 }
 const relay = relayWorld({ origin: RELAY, onOther: (u) => sockets.push(u) })
-let lib = null, signin = null, deckBytes = null, deckName = 'Team plan.bento.html'
+/**
+ * The deck, as its author hands it on: a new deck is not live until its author says so, so they
+ * open the Share panel, press "Go live", and save the file (⌘S; the download fallback). The
+ * author's browser reaches this run's relay and nothing else.
+ */
+async function savedLiveDeck(browser, shellPath) {
+  const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1400, height: 900 } })
+  await ctx.route(/^https?:/, (r) => r.abort())
+  await relay.attach(ctx, 'author')
+  await ctx.addInitScript(() => { delete window.showSaveFilePicker; delete window.showOpenFilePicker })
+  const page = await ctx.newPage()
+  try {
+    await page.goto(pathToFileURL(shellPath).href)
+    await page.waitForFunction(() => window.bento?.doc && document.querySelector('.ed-btn-share'), null, { timeout: 30000 })
+    await sleep(1500)
+    ok(relay.log.sockets.length === 0, `a new deck contacts no relay by itself (${relay.log.sockets.length} sockets)`)
+    await page.click('.ed-btn-share')
+    await page.locator('.ed-dropdown.open button', { hasText: /^Go live/ }).click({ timeout: 8000 })
+    const live = await until(async () => relay.open().some((s) => s.tag === 'author'), 15000)
+    ok(!!live, 'its author presses "Go live": it joins its room on the relay')
+    const download = page.waitForEvent('download', { timeout: 15000 })
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+s' : 'Control+s')
+    return readFileSync(await (await download).path(), 'utf8')
+  } finally {
+    await ctx.close()
+  }
+}
+let signedHistory = '', lib = null, signin = null, deckBytes = null, deckName = 'Team plan.bento.html'
 const creds = { alice: new Map(), bob: new Map() } // a person's passkeys, synced across their browsers (like a platform keychain)
 const people = [] // { who, name, ctx, page, auths: Map<page, {c, id}> }
 
@@ -239,6 +265,8 @@ async function person(who, name, browser) {
   await ctx.route('**/*', (route) => { refused.push(route.request().url()); return route.abort() })
   await relay.attach(ctx, name)
   await ctx.route('https://bento.page/**', (route) => route.fulfill({ status: 404, body: '' })) // the kill switch's status: unanswered
+  // the release channel's signed history: the library makes an identity port only in a visit that reached it (#1116)
+  await ctx.route('https://bento.page/releases/slides/history.json', (route) => route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: signedHistory }))
   // each site serves exactly the paths its _headers names, with those headers (as the host would)
   const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', webmanifest: 'application/manifest+json', png: 'image/png' }
   const serveSite = (site) => (route) => {
@@ -489,16 +517,17 @@ try {
 
   const shellPath = argOf('--shell') ?? await slidesShell()
   const shell = readFileSync(shellPath, 'utf8')
-  const saved = await savedBy(browser, shellPath)
+  const saved = await savedLiveDeck(browser, resolve(shellPath))
   const pins = derivePins(shell, saved)
   deckBytes = Buffer.from(saved)
   writeFileSync(join(work, deckName), deckBytes)
   const docInfo = JSON.parse(saved.match(/<script[^>]*id="bento-doc"[^>]*>([\s\S]*?)<\/script>/)?.[1] ?? 'null')
-  ok(!!docInfo?.collab?.room && docInfo.collab.on !== false, `the deck is a saved live deck (room ${docInfo?.collab?.room ? 'set' : 'missing'}, v${docInfo?.collab?.v})`)
+  ok(!!docInfo?.collab?.room && docInfo.collab.on === true, `the deck is a saved live deck (room ${docInfo?.collab?.room ? 'set' : 'missing'}, v${docInfo?.collab?.v})`)
   const real = JSON.parse(JSON.parse(readFileSync(join(ROOT, 'home/fixtures/gate1/real/slides-1.2.10/history.json'), 'utf8')).payload)
   const entry = { version: '1.99.0', sha256: hex(shell), at: new Date().toISOString(), pins }
   const historyFile = join(work, 'history.json')
-  writeFileSync(historyFile, await signEnvelope(JSON.stringify({ ...real, releases: [entry, ...real.releases] })))
+  signedHistory = await signEnvelope(JSON.stringify({ ...real, releases: [entry, ...real.releases] }))
+  writeFileSync(historyFile, signedHistory)
 
   const out = join(work, 'home-web')
   const b = spawnSync(process.execPath, [join(ROOT, 'home/web/build.mjs'), '--dev', '--identity', '--directory-keys', dirKeysFile, '--key', relKeyFile,

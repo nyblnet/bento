@@ -412,7 +412,7 @@ export const strings: Catalog = {
   "Your name": "ชื่อของคุณ",
   "Guest": "ผู้เยี่ยมชม",
   "Offline mode is on — nothing leaves this computer.": "เปิดโหมดออฟไลน์อยู่ — ไม่มีข้อมูลใดออกจากเครื่องนี้",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "แท็บบนเครื่องนี้ยังซิงค์กัน ปิดโหมดออฟไลน์ในหน้าต่างเกี่ยวกับเพื่อทำงานร่วมกันออนไลน์",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "แท็บบนเครื่องนี้ยังซิงค์กัน ปิดโหมดออฟไลน์ในการตั้งค่าเพื่อทำงานร่วมกันออนไลน์",
   "Offline mode — block all network features (updates, online collaboration)": "โหมดออฟไลน์ — ปิดฟีเจอร์เครือข่ายทั้งหมด (อัปเดต การทำงานร่วมกันออนไลน์)",
   "Offline mode on — nothing leaves this computer": "เปิดโหมดออฟไลน์ — ไม่มีข้อมูลใดออกจากเครื่องนี้",
   "Offline mode off — online features re-enabled": "ปิดโหมดออฟไลน์ — เปิดใช้ฟีเจอร์ออนไลน์อีกครั้ง",

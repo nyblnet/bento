@@ -418,7 +418,7 @@ export const strings: Catalog = {
   "Your name": "اسمك",
   "Guest": "ضيف",
   "Offline mode is on — nothing leaves this computer.": "وضع عدم الاتصال مفعّل — لا يغادر أي شيء هذا الجهاز.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "علامات التبويب على هذا الجهاز لا تزال تتزامن؛ عطّل وضع عدم الاتصال من نافذة “حول” للتعاون عبر الإنترنت.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "علامات التبويب على هذا الجهاز لا تزال تتزامن؛ عطّل وضع عدم الاتصال من “التفضيلات” للتعاون عبر الإنترنت.",
   "Offline mode — block all network features (updates, online collaboration)": "وضع عدم الاتصال — حظر كل ميزات الشبكة (التحديثات والتعاون عبر الإنترنت)",
   "Offline mode on — nothing leaves this computer": "وضع عدم الاتصال مفعّل — لا يغادر أي شيء هذا الجهاز",
   "Offline mode off — online features re-enabled": "وضع عدم الاتصال معطّل — أُعيد تفعيل ميزات الإنترنت",

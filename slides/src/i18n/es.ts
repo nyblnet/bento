@@ -397,7 +397,7 @@ export const es: Catalog = {
   "Your name": "Tu nombre",
   "Guest": "Invitado",
   "Offline mode is on — nothing leaves this computer.": "El modo sin conexión está activo: nada sale de este equipo.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Las pestañas de este equipo siguen sincronizándose; desactiva el modo sin conexión en «Acerca de» para colaborar en línea.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Las pestañas de este equipo siguen sincronizándose; desactiva el modo sin conexión en «Preferencias» para colaborar en línea.",
   "Offline mode — block all network features (updates, online collaboration)": "Modo sin conexión: bloquea todas las funciones de red (actualizaciones, colaboración en línea)",
   "Offline mode on — nothing leaves this computer": "Modo sin conexión activado: nada sale de este equipo",
   "Offline mode off — online features re-enabled": "Modo sin conexión desactivado: funciones en línea reactivadas",

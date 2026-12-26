@@ -19,7 +19,7 @@ feature tour. Or grab a designed template from the
 **Download the app:** grab the single `Bento_Slides.bento.html` from the
 [GitHub Releases](https://github.com/nyblnet/bento/releases) page or straight
 from [bento.page](https://bento.page/releases/slides/Bento_Slides.bento.html)
-(~560 KB, no account, no installer). Open it in any modern browser and it *is*
+(~830 KB, no account, no installer). Open it in any modern browser and it *is*
 the editor. Save, and it rewrites itself with your deck inside.
 
 ## Why this exists
@@ -47,7 +47,7 @@ company keeps its servers on. Bento takes the other path:
 | **Charts, built in** | Bar / line / pie / scatter drawn by our own dependency-free engine, live during presentations: tooltips, zoom, and data that morphs when a bar chart becomes a pie. |
 | **Designed for AI** | The document is plain JSON in the file, so agents edit `.bento.html` files in place and chatbots round-trip the JSON (`window.bento.loadDoc`). See [docs/agents.md](docs/agents.md). |
 | **Signed self-updates** | Releases are ECDSA-signed and offered in-app. Updating writes a *new* file — the old one stays as your rollback. No server ever touches your documents. |
-| **Everything else** | Speaker view, comments, layouts, hidden interactive states, hover reveals, motion paths, PDF export, page sizes, 8 UI languages — in a ~560 KB shell. |
+| **Everything else** | Speaker view, comments, layouts, hidden interactive states, hover reveals, motion paths, PDF export, page sizes, 9 UI languages — in a ~830 KB shell. |
 
 ## Use it with AI
 
@@ -77,14 +77,14 @@ this repo at [docs/agents.md](docs/agents.md)).
 DOM). Animation is an in-house engine (`anim.ts`), charts are in-house
 (`charts.ts`), collaboration is an in-house CRDT (`sync/crdt.ts` — pure
 data, fuzz-tested by `scripts/test-sync.ts` across hundreds of thousands of
-convergence checks). The shell compresses to ~560 KB with the document block
+convergence checks). The shell compresses to ~830 KB with the document block
 left as plaintext so old files and outside tools can always splice it. The
 deep dive: [docs/architecture.md](docs/architecture.md).
 
 ## Security model, honestly
 
 - Collab keys are minted client-side when a document is first shared and live in
-  the file. Possession of the file = membership; "Rotate keys" = revocation.
+  the file. Possession of the file = membership; *Share → Reset access…* = revocation.
 - A new deck connects to the relay only after someone shares it. Decks saved by
   1.3.2 or earlier connect whenever a copy is opened, shared or not; *Stop
   sharing* or Offline mode prevents it ([docs/security.md](docs/security.md#when-a-file-connects-to-the-relay)).
@@ -94,9 +94,8 @@ deep dive: [docs/architecture.md](docs/architecture.md).
   enterprise identity would need signed frames (designed, not built).
 - Update checks fetch a static manifest and send nothing about you or your
   document. Signature + hash + version monotonicity are verified in-app.
-- Known trade-offs: undo during live collab is snapshot-based and can revert
-  a collaborator's concurrent edit to the same property; editing is
-  desktop-first (phones view and present well).
+- Known trade-offs: editing is desktop-first (phones view and present
+  well).
 
 ## Build from source
 
