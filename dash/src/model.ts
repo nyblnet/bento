@@ -456,6 +456,9 @@ export interface CanvasCell {
    *  is only the face. Optional, absent = a plain cell; content, not
    *  appearance — checkcell.ts says why. */
   check?: boolean
+  /** where the cell leads (Excel's hyperlink), whatever it says. Untrusted: opened through hyperlink.ts `openLink` only, and never
+   *  written into the page. A formula with HYPERLINK leads where that says. */
+  link?: string
   [extra: string]: unknown
 }
 

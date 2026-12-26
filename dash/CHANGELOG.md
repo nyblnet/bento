@@ -106,6 +106,8 @@ The version that came out of watching somebody use 0.2.0.
   what somebody had put out of sight. dash itself shows them, and says so when you import.
 - **More of an Excel workbook survives the trip.** A duration goes out as 1:30:00, not as 5400 (unless a formula counts
   with it). A rule for whole numbers stays one. The print area and the rows that repeat on every page go both ways.
+- **Links on cells come in from Excel and go back.** Web and mail addresses open from the arrow in the cell, or with
+  Ctrl and a click; the right-click menu removes one. Addresses in a dataset are links in the export.
 - **A template you drop on the window stays a template.** What you typed was saved over it.
 - **Totals add up to the cent.** A long ledger that balances is 0 in the totals row, the status bar, a pivot, a metric and a
   chart, and no longer -3.08E-12 or "-0.00"; the order of the rows never changes a total.

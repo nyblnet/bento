@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 // WHAT AN EXCEL WORKBOOK SAYS BESIDE ITS CELLS, there and back: a duration, a rule for whole numbers, what is printed and which rows
-// stand on every page. (Hidden sheets are in test-dash-xlsx.ts.) Files "from Excel" are ours with the part in question written by hand.
+// stand on every page, and links. (Hidden sheets are in test-dash-xlsx.ts.) Files "from Excel" are ours with the part in question written by hand.
 //
 //   node scripts/test-dash-xlsx-kept.ts        (Node >= 23.6 strips types natively)
 
@@ -63,6 +63,27 @@ console.log('\nwhat is printed')
   eq([two.sheets[1].pageSetup?.printArea, two.findings.filter((f: Any) => f.code === 'print-setup').length], ['A1:C20', 1], 'of two areas the first, and that is said')
   const lost = await importXlsx(await changed(x, 'xl/workbook.xml', (s) => s.replace(/[^>]*!\$A\$1:\$C\$20</, '#REF!<')), { layout: 'grid' } as Any) as Any
   eq([lost.sheets[1].pageSetup?.printArea, lost.findings.filter((f: Any) => f.code === 'print-setup').length], [undefined, 0], 'an area that is gone in Excel is none')
+}
+
+console.log('\nlinks')
+{
+  const web = 'https://a.example/x?y=1&z=2', { x, part } = await out(doc([grid({ A1: { v: 'Our site', link: web }, A2: { v: 5, link: 'mailto:a@b.example' }, A3: { v: 'no', link: 'javascript:alert(1)' }, A4: { v: 'again', link: web } })]))
+  const ws = part('xl/worksheets/sheet1.xml'), rels = part('xl/worksheets/_rels/sheet1.xml.rels')
+  eq([(ws.match(/<hyperlink /g) ?? []).length, (rels.match(/hyperlink"/g) ?? []).length, rels.includes('https://a.example/x?y=1&amp;z=2" TargetMode="External"'), /javascript/.test(ws + rels), ws.indexOf('<hyperlinks>') < ws.indexOf('<pageMargins') || !ws.includes('<pageMargins')], [3, 2, true, false, true], 'where a cell leads is in the export, each address once, and nothing but web and mail')
+  const r = await importXlsx(x.bytes, { layout: 'grid' } as Any) as Any, c = r.sheets[0].cells
+  eq([c.A1.v, c.A1.link, c.A2.v, c.A2.link, c.A3.link], ['Our site', web, 5, 'mailto:a@b.example', undefined], 'and comes back; what the cell says is not touched')
+  const in5 = await changed(x, 'xl/worksheets/sheet1.xml', (s) => s.replace('</hyperlinks>', `<hyperlink ref="A3" location="'Grid'!A1" display="x"/></hyperlinks>`)), five = await importXlsx(in5, { layout: 'grid' } as Any) as Any
+  eq([five.findings.filter((f: Any) => f.code === 'link-dropped').map((f: Any) => /: 1\./.test(f.message)), five.sheets[0].cells.A3.link], [[true], undefined], 'one to a place in the workbook is counted as not kept')
+  const evil = await importXlsx(await changed(x, 'xl/worksheets/_rels/sheet1.xml.rels', (s) => s.replace('https://a.example/x?y=1&amp;z=2', 'file:///etc/passwd')), { layout: 'grid' } as Any) as Any
+  eq([evil.sheets[0].cells.A1.link, evil.findings.some((f: Any) => f.code === 'link-dropped')], [undefined, true], 'nor one to a file')
+
+  const cols = [{ id: 'n', name: 'Name', type: 'text' }, { id: 'u', name: 'Site', type: 'text', kind: 'url' }, { id: 'e', name: 'Mail', type: 'text', kind: 'email' }], vals = { n: ['a', 'b', 'c'], u: ['a.example', 'https://b.example/', 'not one'], e: ['x@y.example', null, 'z@y.example'] }
+  const t = await out(doc([data(cols, vals)]))
+  eq([...t.part('xl/worksheets/sheet1.xml').matchAll(/<hyperlink ref="([A-Z0-9]+)"/g)].map((m) => m[1]), ['B2', 'B3', 'C2', 'C4'], 'addresses in a dataset are links in Excel')
+  const u = await out(doc([data(cols, { ...vals, u: ['https://a.example/', 'https://b.example/', null] })])), back = await importXlsx(u.x.bytes, { layout: 'dataset' } as Any) as Any
+  eq([back.sheets[0].columns.map((k: Any) => k.kind ?? ''), back.findings.filter((f: Any) => f.code === 'link-dropped').length], [['', 'url', 'email'], 0], 'and such a column comes back as one of addresses')
+  const placed = await out(doc([grid({ A1: { v: 'x' } }), data(cols, vals, { placed: { on: 'g', r: 2, c: 2 } })]))
+  eq([...placed.part('xl/worksheets/sheet1.xml').matchAll(/<hyperlink ref="([A-Z0-9]+)"/g)].map((m) => m[1]).sort(), ['D4', 'D5', 'E4', 'E6'], 'in a table on a spreadsheet, too')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

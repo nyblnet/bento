@@ -19,7 +19,7 @@ import { flattenToSpreadsheet, promoteRange, type CellBox, type PromoteFinding, 
 import { columnWords, ownColumns } from './colnames.ts'
 import { answersByRow, isErr } from './formula.ts'
 import { placedReader } from './placedgrid.ts'
-import { optionsIn } from './kinds.ts'
+import { optionsIn, safeHref } from './kinds.ts'
 import { seenColumns } from './seencolumns.ts'
 import { applyPatch, readCell, type Patch } from './store.ts'
 import { planUnmerge } from './merge.ts'
@@ -431,7 +431,7 @@ export function flattenPlaced(doc: DashDoc): { doc: DashDoc; names: string[] } {
           // an error stays one: what sums the column shows it too
           cells[k] = err === '#DIV/0!' ? { ...look, f: '=1/0' } : err === '#N/A' ? { ...look, f: '=NA()' }
             : v === null || v === undefined || v === '' ? (Object.keys(look).length ? look : null)
-              : { ...look, v: err || (Array.isArray(v) ? optionsIn(v).join(', ') : v) }
+              : { ...look, v: err || (Array.isArray(v) ? optionsIn(v).join(', ') : v), ...leads(placed.table.columns[col - c0]?.kind, v) }
         }
       }
     }
@@ -441,6 +441,9 @@ export function flattenPlaced(doc: DashDoc): { doc: DashDoc; names: string[] } {
   }
   return { doc: out, names }
 }
+
+/** An address of a web or mail column is one to click as a cell, too. */
+const leads = (kind: unknown, v: unknown): { link?: string } => { const href = kind === 'url' || kind === 'email' ? safeHref(kind, v) : null; return href ? { link: href } : {} }
 
 /** 0-based row of a grid cell key (A1 spelling). */
 function rowOfKey(k: string): number { return posOfKey(k).row }

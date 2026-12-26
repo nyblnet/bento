@@ -539,6 +539,7 @@ export function openCanvasMenu(
   const rowHide = item('row-hide', t('Hide {n}').replace('{n}', rn)) + (R.some(([p, q]) => hiddenAt(sheet, 'rows', p, q).length) ? item('row-show', t('Show hidden rows')) : '')
   const colHide = item('col-hide', t('Hide {n}').replace('{n}', cn)) + (C.some(([p, q]) => hiddenAt(sheet, 'cols', p, q).length) ? item('col-show', t('Show hidden columns')) : '')
   const kept = switchable(sheet, keysIn(grid, Object.keys(sheet.cells), (k) => { const r = parseRef(k); return r ? [r.row, r.col] : [-1, -1] }))
+  const linkedKeys = keysIn(grid, Object.keys(sheet.cells).filter((k) => sheet.cells[k]?.link !== undefined), (k) => { const r = parseRef(k); return r ? [r.row, r.col] : [-1, -1] })
   const fz = readFrozen(sheet as unknown as TableSheet)
   const unfreeze = fz.rows || fz.cols ? item('unfreeze', t('Unfreeze panes')) : ''
   const colItems = (both: boolean): string =>
@@ -550,14 +551,15 @@ export function openCanvasMenu(
     : where === 'col'
       ? colItems(true) + sep + colHide + sep + item('freeze-cols', t('Freeze columns A to {n}').replace('{n}', colToLetters(b.right))) + unfreeze + sep + item('clear', t('Clear contents'))
       : where === 'lines' ? rowItems(true) + rowHide + sep + colItems(true) + colHide + sep + (b.top || b.left ? item('freeze-here', t('Freeze above and left of {cell}').replace('{cell}', `${colToLetters(b.left)}${b.top + 1}`)) : '') + unfreeze
-      : keptItem(kept.length) + rowItems(false) + sep + colItems(false) + sep +
+      : keptItem(kept.length) + (linkedKeys.length ? item('unlink', t('Remove link')) + sep : '') + rowItems(false) + sep + colItems(false) + sep +
         item('fill', t('Fill down')) + item('clear', t('Clear contents')) + sep +
         (b.top || b.left ? item('freeze-here', t('Freeze above and left of {cell}').replace('{cell}', `${colToLetters(b.left)}${b.top + 1}`)) : '') + unfreeze + (b.top || b.left || unfreeze ? sep : '') +
         item('paste-special', t('Paste special…'))
   const el = popover(x, y, (where === 'lines' ? '' : clipboardItems() + sep) + body)
   onPick(el, (a) => {
     if (runClipboard(a, hooks)) return
-    if (a === 'row-above') shiftGrid(store, sheet.id, 'row', R.map(([p, q]) => [p, q - p + 1]), hooks)
+    if (a === 'unlink') store.commit({ op: 'setCanvasCells', sheet: sheet.id, cells: Object.fromEntries(linkedKeys.map((k) => { const { link: _l, ...rest } = sheet.cells[k]; return [k, Object.keys(rest).length ? rest : null] })) })
+    else if (a === 'row-above') shiftGrid(store, sheet.id, 'row', R.map(([p, q]) => [p, q - p + 1]), hooks)
     else if (a === 'row-below') shiftGrid(store, sheet.id, 'row', [[b.bottom + 1, rows]], hooks)
     else if (a === 'row-del') shiftGrid(store, sheet.id, 'row', R.flatMap(([p, q]) => unfiltered(sheet, p, q)).map(([p, q]) => [p, p - q - 1]), hooks) // (not what a filter hides)
     else if (a === 'col-left') shiftGrid(store, sheet.id, 'col', C.map(([p, q]) => [p, q - p + 1]), hooks)

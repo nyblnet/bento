@@ -22,7 +22,7 @@ const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true })
 try {
-  const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'en-US' })
+  const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'en-US', permissions: ['clipboard-read', 'clipboard-write'] })
   const page = await ctx.newPage()
   const errors = []
   const dialogs = []
@@ -77,6 +77,22 @@ try {
     ok(await textAt(row, 4) === label, `${f} paints "${label}" (got "${await textAt(row, 4)}")`)
     ok(await isLink(row, 4) === (to !== null), `${to ? 'is' : 'is NOT'} styled as a link with a ↗: ${f}`)
   }
+
+  // A LINK ON A CELL, whatever the cell says (Excel's): from a file, so any address may be in it.
+  await page.evaluate(() => window.bento.commit({ op: 'setCanvasCells', sheet: 'sheet-scratch', cells: { G13: { v: 'Our site', link: 'https://example.com/cell' }, G14: { v: 'Not this', link: 'javascript:alert(1)' }, G15: { v: 5, link: 'mailto:cell@example.com' } } }))
+  await page.waitForTimeout(200)
+  ok(await isLink(12, 6) && await isLink(14, 6) && !await isLink(13, 6), 'a cell with a web or mail address on it is a link, one with a script is text')
+  await cellAt(12, 6).locator('.dg-linkgo').click()
+  ok((await opened()).at(-1)?.[0] === 'https://example.com/cell' && /noopener/.test((await opened()).at(-1)?.[2] ?? ''), 'and its arrow opens it')
+  await cellAt(12, 6).click(); await page.keyboard.press('ControlOrMeta+c'); await cellAt(12, 7).click(); await page.keyboard.press('ControlOrMeta+v'); await page.waitForTimeout(200)
+  ok(await isLink(12, 7), `a copy leads there too (${JSON.stringify(await page.evaluate(() => window.bento.doc.sheets.find((x) => x.id === 'sheet-scratch').cells.H13 ?? null))})`)
+  await cellAt(12, 6).click(); await page.keyboard.type('New words'); await page.keyboard.press('Enter'); await page.waitForTimeout(150)
+  ok(await isLink(12, 6) && await textAt(12, 6) === 'New words', 'typed over, it still does, as in Excel')
+  await cellAt(12, 6).click({ button: 'right' }); await page.locator('.dx-pop [data-a="unlink"]').click(); await page.waitForTimeout(200)
+  ok(!await isLink(12, 6) && await textAt(12, 6) === 'New words', 'Remove link leaves the words')
+  await page.keyboard.press('ControlOrMeta+z'); await page.waitForTimeout(200)
+  ok(await isLink(12, 6), 'and is one step to undo')
+  await page.evaluate(() => { window.__opened = [] })
 
   // Nothing in the page carries any of these addresses as an attribute.
   const attrs = await page.evaluate(() => {

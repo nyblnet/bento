@@ -17,6 +17,7 @@ export function dressOf(cell: CanvasCell | CellOverride | undefined | null, form
   const from = (cell ?? {}) as Record<string, unknown>, out: Record<string, unknown> = {}
   for (const k of KEYS) if (from[k] !== undefined && (format || k !== 'format')) out[k] = from[k]
   if (from.check === true && format) out.check = true
+  if (typeof from.link === 'string' && format) out.link = from.link // (Excel copies where it leads, too)
   return out
 }
 
@@ -38,6 +39,7 @@ export function redressed(had: CanvasCell | CellOverride | undefined, dress: Dre
   const rest = { ...withoutContent(had as CellOverride | undefined) } as Record<string, unknown>
   if (!dress) return rest
   for (const k of KEYS) delete rest[k]
+  delete rest.link
   return Object.assign(rest, dress)
 }
 

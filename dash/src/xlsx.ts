@@ -95,6 +95,8 @@ import { boxRef, canvasRules, columnRule, describeRule, refBox } from './dataval
 import { mergeRef, mergesOf, parseMergeRef, type Merge } from './merge.ts'
 import { dxfXml, readCondFmt, readDxfs, writeCondFmt } from './condfmtxlsx.ts'
 import type { CellStyle } from './condfmt.ts'
+import { safeLink } from './hyperlink.ts'
+import { safeHref } from './kinds.ts'
 import { pageSetupFromXl, pageSetupToXl, printNamesXml, printNameToField, type PageSetup } from './pagesetup.ts'
 import { isTemporalPattern, isTimeOnlyPattern } from './datetime.ts'
 
@@ -120,7 +122,7 @@ export interface XlsxFinding {
   code:
     | 'date-system' | 'date-1900-bug' | 'merged-cells' | 'mixed-types'
     | 'coerce-failed' | 'no-header' | 'duplicate-header' | 'empty-header'
-    | 'formula-not-live' | 'formula-differs' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'rows-shown' | 'hidden-column' | 'protection-dropped' | 'filter' | 'print-setup' | 'time-of-day'
+    | 'formula-not-live' | 'formula-differs' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'rows-shown' | 'hidden-column' | 'protection-dropped' | 'filter' | 'link-dropped' | 'print-setup' | 'time-of-day'
     | 'leading-blanks' | 'formula-column' | 'chart-dropped' | 'chart-changed' | 'renamed-sheet'
     | 'data-validation' | 'defined-name' | 'header-row' | 'totals-row'
     | 'cell-format' | 'as-spreadsheet' | 'sheet-too-large' | 'conditional-format'
@@ -615,6 +617,35 @@ export function relTargets(xml: string): Map<string, { target: string; type: str
     if (id && target) out.set(id, { target, type: attr(r.a, 'Type') ?? '' })
   }
   return out
+}
+
+/** Where the cells of a worksheet lead, by address; `away`: how many lead where dash does not go (a place in the workbook, a file). */
+function readLinks(xml: string, rels: string | undefined): Map<string, string> & { away: number } {
+  const out = Object.assign(new Map<string, string>(), { away: 0 }), block = element(xml, 'hyperlinks')
+  if (!block) return out
+  const to = rels ? relTargets(rels) : new Map<string, { target: string }>()
+  for (const h of elements(block.body, 'hyperlink')) {
+    const ref = attr(h.a, 'ref') ?? '', r = parseRange(ref.includes(':') ? ref : `${ref}:${ref}`), href = safeLink(unescapeXml(to.get(attr(h.a, 'id') ?? '')?.target ?? '')), at = attr(h.a, 'location')
+    if (!r || !href || (r.to.row - r.from.row + 1) * (r.to.col - r.from.col + 1) > 10_000) { out.away++; continue }
+    const full = at && !href.includes('#') ? safeLink(`${href}#${unescapeXml(at)}`) ?? href : href
+    for (let row = r.from.row; row <= r.to.row; row++) for (let col = r.from.col; col <= r.to.col; col++) out.set(`${colToLetters(col)}${row + 1}`, full)
+  }
+  return out
+}
+
+/** A link stays on a spreadsheet's cell. A dataset has them by the column, when what it says is where it leads. How many did not stay. */
+function setLinks(read: TableSheet | CanvasSheet, links: ReadonlyMap<string, string>): number {
+  let left = 0
+  if (read.kind === 'canvas') { for (const [k, link] of links) if (read.cells[k]) read.cells[k] = { ...read.cells[k], link }; else left++; return left }
+  const by = new Map<number, Array<[number, string]>>()
+  for (const [k, link] of links) { const at = parseRef(k); if (at) by.set(at.col, [...(by.get(at.col) ?? []), [at.row, link]]) }
+  for (const [c, l] of by) {
+    const col = read.columns[c], n = read.rids.reduce((x, [, y]) => x + y, 0), same = new Set(l.map((x) => x[1]))
+    const vals = col && (col.type === 'text' || col.type === 'enum') && !col.kind ? Array.from({ length: n }, (_, i) => readCell(read.data[col.id], i)).filter((v) => typeof v === 'string' && v.trim() !== '') : []
+    const kind = (['url', 'email'] as const).find((k) => vals.length && vals.every((v) => { const h = safeHref(k, v); return h !== null && same.has(h) }))
+    if (kind) { col.kind = kind; col.type = 'text' } else left += l.length
+  }
+  return left
 }
 
 /** Join an OPC part path with a relationship target (which may be relative). */
@@ -1930,7 +1961,10 @@ export async function importXlsx(
     const drawn = readCharts(partPath, xml, text)
     became.set(name.toLowerCase(), id)
     if (drawn.more) findings.push({ code: 'chart-dropped', sheet: name, message: t('Charts not imported from “{sheet}” because dash does not draw their kind: {n}.', { sheet: name, n: drawn.more }) })
+    const links = readLinks(xml, text(resolvePart(partPath, `_rels/${partPath.split('/').pop()}.rels`)))
     const put = (read: TableSheet | CanvasSheet): void => {
+      const left = links.size || links.away ? setLinks(read, links) + links.away : 0
+      if (left) findings.push({ code: 'link-dropped', sheet: name, message: t('Links on cells of “{sheet}” that are not kept: {n}. dash keeps web and mail addresses, on spreadsheets and in columns of addresses.', { sheet: name, n: left }) })
       const rows = [...xml.matchAll(/<(?:[\w.-]+:)?row\s([^<>]*)>/g)].filter((m) => /\shidden="(?:1|true)"/.test(` ${m[1]}`)).map((m) => Number(/\br="(\d+)"/.exec(m[1])?.[1]) - 1)
       const cs = [...xml.matchAll(/<(?:[\w.-]+:)?col\s([^<>]*)>/g)].filter((m) => /\shidden="(?:1|true)"/.test(` ${m[1]}`)).map((m): [number, number] => [Number(/\bmin="(\d+)"/.exec(m[1])?.[1]) - 1, Number(/\bmax="(\d+)"/.exec(m[1])?.[1]) - 1])
       hid.set(name.toLowerCase(), { rows, cols: cs })
@@ -3423,6 +3457,7 @@ export async function exportXlsx(
 
   const sheetXml: string[] = []
   const tableXml: Array<string | undefined> = []
+  const linkRels: string[][] = []
   const names: string[] = []
   const filterNames: string[] = []
 
@@ -3474,6 +3509,7 @@ export async function exportXlsx(
       : writeSheet(sheet, styles, strings, opts, findings, sheetXml.length, refs)
     sheetXml.push(drawings[sheetXml.length]?.charts.length ? written.xml.replace(/<\/worksheet>$/, '<drawing r:id="rIdD"/></worksheet>') : written.xml)
     tableXml.push(written.table)
+    linkRels.push(written.links ?? [])
     // What is printed of a spreadsheet, and its rows on every page. A dataset has a heading of its own here, on every page.
     const at = sheetXml.length - 1, prints = sheet.kind === 'canvas' ? printNamesXml(sheet.pageSetup, names[at], at) : sheet.pageSetup ? printNamesXml({ titleRows: '1:1' }, names[at], at) : ''
     if (prints) filterNames.push(prints)
@@ -3534,17 +3570,14 @@ export async function exportXlsx(
   sheetXml.forEach((x, i) => add(`xl/worksheets/sheet${i + 1}.xml`, x))
   // A table is reached through its WORKSHEET's relationships, so the rels part
   // exists only for the sheets that have one.
-  tableXml.forEach((t, i) => {
-    if (!t) return
-    add(`xl/worksheets/_rels/sheet${i + 1}.xml.rels`,
-      `${DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
-      `<Relationship Id="rIdT" Type="${REL_NS}/table" Target="../tables/table${i + 1}.xml"/></Relationships>`)
-    add(`xl/tables/table${i + 1}.xml`, t)
-  })
+  tableXml.forEach((t, i) => { if (t) add(`xl/tables/table${i + 1}.xml`, t) })
   const relsXml = (list: string[]): string => `${DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.join('')}</Relationships>`
+  sheetXml.forEach((_, i) => {
+    const list = [...(tableXml[i] ? [`<Relationship Id="rIdT" Type="${REL_NS}/table" Target="../tables/table${i + 1}.xml"/>`] : []), ...(drawings[i]?.charts.length ? [`<Relationship Id="rIdD" Type="${REL_NS}/drawing" Target="../drawings/drawing${i + 1}.xml"/>`] : []), ...linkRels[i]]
+    if (list.length) add(`xl/worksheets/_rels/sheet${i + 1}.xml.rels`, relsXml(list))
+  })
   drawings.forEach((d, i) => {
     if (!d?.charts.length) return
-    add(`xl/worksheets/_rels/sheet${i + 1}.xml.rels`, relsXml([`<Relationship Id="rIdD" Type="${REL_NS}/drawing" Target="../drawings/drawing${i + 1}.xml"/>`]))
     add(`xl/drawings/drawing${i + 1}.xml`, DECL + d.drawing)
     add(`xl/drawings/_rels/drawing${i + 1}.xml.rels`, relsXml(d.charts.map((_, k) => `<Relationship Id="rId${k + 1}" Type="${REL_NS}/chart" Target="../charts/chart${i + 1}_${k + 1}.xml"/>`)))
     d.charts.forEach((c, k) => add(`xl/charts/chart${i + 1}_${k + 1}.xml`, DECL + c))
@@ -3675,7 +3708,7 @@ function xlsxStill(cell: Record<string, unknown>): boolean {
 function writeSheet(
   sheet: TableSheet, styles: StyleBook, strings: Strings,
   opts: XlsxExportOpts, findings: XlsxFinding[], index: number, refs: ExcelRefs,
-): { xml: string; table?: string } {
+): { xml: string; table?: string; links?: string[] } {
   // Hidden columns go along, hidden, as in Excel: formulas elsewhere count on their place.
   const cols = sheet.columns, unseen = cols.filter((c) => c.hidden === true)
   if (unseen.length) findings.push({ code: 'hidden-column', sheet: sheet.name, message: t('Hidden columns of “{sheet}” are in the file, hidden there too, and anybody can show them: {list}. Delete them first if they should not go along.', { sheet: sheet.name, list: unseen.slice(0, 5).map((c) => c.name).join(', ') + (unseen.length > 5 ? ', …' : '') }) })
@@ -3857,6 +3890,13 @@ function writeSheet(
   // dataset IS (docs/dash-sheet-kinds.md) — and writing only the formulas
   // means a re-import cannot tell the total from a deal, so the round trip
   // comes home flatter than it left and the total sorts into the data.
+  // A web address is one to click in Excel too.
+  const links = linksXml((function* () {
+    for (const [i, col] of cols.entries()) if (col.kind === 'url' || col.kind === 'email') for (let r = 0; r < rows; r++) {
+      const over = overrides[`${col.id}:${rids[r]}`], href = safeHref(col.kind, over && 'v' in over ? over.v : computed?.has(col.id) ? computed.get(col.id)![r] : readCell(sheet.data[col.id], r))
+      if (href) yield [`${colToLetters(i)}${r + 2}`, href] as const
+    }
+  })(), sheet.name, findings)
   const table = totalsXml || refs.tables.has(sheet.id) ? tablePart(sheet, cols, rows, index, findings, !!totalsXml, refs.tables.get(sheet.id)) : undefined
 
   // PAGE SETUP, in schema order: `<sheetPr>` first of all, the print elements
@@ -3871,11 +3911,28 @@ function writeSheet(
       `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
       '<sheetFormatPr defaultRowHeight="15"/>' +
       (widths ? `<cols>${widths}</cols>` : '') +
-      `<sheetData>${out.join('')}${totalsXml}</sheetData>${cf.xml}${dv}${print.tail}` +
+      `<sheetData>${out.join('')}${totalsXml}</sheetData>${cf.xml}${dv}${links.xml}${print.tail}` +
       (table ? '<tableParts count="1"><tablePart r:id="rIdT"/></tableParts>' : '') +
       '</worksheet>',
+    links: links.rels,
     ...(table ? { table } : {}),
   }
+}
+
+/** As many as a worksheet of Excel's may have */
+const MAX_LINKS = 65_530
+/** `<hyperlinks>`, and the relationships that say where they lead. */
+function linksXml(all: Iterable<readonly [string, string]>, sheet: string, findings: XlsxFinding[]): { xml: string; rels: string[] } {
+  const out: string[] = [], rels: string[] = [], ids = new Map<string, string>()
+  let more = 0
+  for (const [ref, href] of all) {
+    if (out.length >= MAX_LINKS) { more++; continue }
+    let id = ids.get(href)
+    if (!id) { id = `rIdL${ids.size + 1}`; ids.set(href, id); rels.push(`<Relationship Id="${id}" Type="${REL_NS}/hyperlink" Target="${escapeXml(href)}" TargetMode="External"/>`) }
+    out.push(`<hyperlink ref="${ref}" r:id="${id}"/>`)
+  }
+  if (more) findings.push({ code: 'link-dropped', sheet, message: t('“{sheet}” has more links than Excel takes on a sheet ({n} more). Those addresses are text in the export.', { sheet, n: more }) })
+  return { xml: out.length ? `<hyperlinks>${out.join('')}</hyperlinks>` : '', rels }
 }
 
 /** Would Excel take this code? One that it does not know makes it call the whole file damaged, so what is not surely good does not go out
@@ -4004,7 +4061,7 @@ function outlineRows(sheet: CanvasSheet): { long: number; kept: XlsxOutlineEntry
 function writeGridSheet(
   sheet: CanvasSheet, styles: StyleBook, strings: Strings, findings: XlsxFinding[],
   refs: ExcelRefs,
-): { xml: string; table?: string; filter?: string } {
+): { xml: string; table?: string; filter?: string; links?: string[] } {
   const byRow = new Map<number, Array<{ col: number; cell: CanvasCell }>>()
   let sparklines = 0
   let lastRow = 0
@@ -4137,6 +4194,7 @@ function writeGridSheet(
   }
   for (const m of mergesOf(sheet)) { lastRow = Math.max(lastRow, m.r1); lastCol = Math.max(lastCol, m.c1) }
   const print = pageSetupToXl((sheet as unknown as Record<string, unknown>).pageSetup)
+  const links = linksXml(Object.entries(sheet.cells).flatMap(([k, c]) => { const href = c?.link === undefined ? null : safeLink(c.link); return href && parseRef(k) ? [[k, href] as const] : [] }), sheet.name, findings)
 
   return {
     xml: `${DECL}<worksheet xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">` +
@@ -4147,8 +4205,9 @@ function writeGridSheet(
       (widths ? `<cols>${widths}</cols>` : '') +
       `<sheetData>${out.join('')}</sheetData>${filter?.xml ?? ''}${mergeCellsXml(sheet as { merges?: unknown })}` +
       (dv.length ? `<dataValidations count="${dv.length}">${dv.join('')}</dataValidations>` : '') +
-      print.tail +
+      links.xml + print.tail +
       '</worksheet>',
+    links: links.rels,
     ...(filter ? { filter: filter.ref } : {}),
   }
 }

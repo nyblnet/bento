@@ -4052,8 +4052,8 @@ export class Grid {
    * become links, and the address never enters the grid's markup.
    */
   private cvLinkAt(row: number, col: number): string | null {
-    if (this.cellLinks === EMPTY_LINKS) return null
-    return safeLink(this.cellLinks.get(cellKey(row, col)))
+    if (this.placed.length && placedHit(this.placed, row, col)) return null
+    return safeLink(this.cellLinks.get(cellKey(row, col)) ?? this.canvas?.cells[canvasKey(row, col)]?.link)
   }
 
   /** What a canvas cell SHOWS — a formula's result, else the stored value. */
@@ -4317,7 +4317,7 @@ export class Grid {
     const list = !!rule && hasDropdown(rule), xl = why === null ? fromExcel(cell) : null
     // A HYPERLINK cell: styled as a link, with a small ↗ to open it. The
     // markup carries NO address — the click reads it back (`cvLinkAt`).
-    const linked = cell?.f !== undefined && this.cvLinkAt(row, col) !== null
+    const linked = (cell?.f !== undefined || cell?.link !== undefined) && this.cvLinkAt(row, col) !== null
     const source = this.showFormulas && cell?.f ? cell.f : null // ctrl+` shows the formula, whatever it draws
     const all = canvasShown(cell, v), fit = inRoom(this.table, v, { type: 'number', format: cell?.format }, oneLine(all), px - (list ? CHIP : 0) - edgeRoom(cell?.border), cell?.bold === true, !list && free)
     const face = source !== null ? esc(source) : this.cellFace(isCheckCell(cell) ? checkState(v) : null,
