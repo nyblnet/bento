@@ -31,6 +31,8 @@
 
 import 'fake-indexeddb/auto'
 import { configureApp } from '../kernel/src/app.ts'
+import { setEncryptionPassword } from '../kernel/src/save.ts'
+import * as autosave from '../kernel/src/autosave.ts'
 import { putRecovery, getRecovery, clearRecovery, addVersion, listVersions, clearVersions, recoveryLooksOlder } from '../kernel/src/autosave.ts'
 
 const APP = process.env.BENTO_TEST_APP || 'bento-slides'
@@ -173,7 +175,8 @@ ok(after.length === 4, `adding one version gives 4, not 7 — the legacy rows we
 
 // ---- every write settles, and "stored" means committed ----------------------
 // Chromium refuses a value over 127 MiB by aborting the TRANSACTION, with no
-// event on the request (measured in Chromium 158: transaction error, then abort,
+// event on the request (measured in Chromium 158; 149, which the browser rigs
+// use, has no such limit: transaction error, then abort,
 // about 0.3 s after the put). Waiting on the request alone never settled, so an
 // app that awaits its recovery write stopped there: no more copies, and in
 // slides no write back to the file either. The faults are planted on the store's
@@ -236,6 +239,104 @@ ok(after.length === 4, `adding one version gives 4, not 7 — the legacy rows we
   ok((await listVersions('deck-tx')).length === 2, 'control: versions still add and list')
   await clearVersions('deck-tx'); await clearRecovery('deck-tx')
   ok((await listVersions('deck-tx')).length === 0 && await getRecovery('deck-tx') === null, 'control: and still delete')
+}
+
+// ---- a failed open, or a connection the browser closed, is not for good ------
+// One of either turned recovery off until the page was loaded again, with no word.
+{
+  const factory = Object.getPrototypeOf(indexedDB), real = factory.open, conns: any[] = []
+  let opens = 0, plan: Array<'fail' | 'slow' | 'later'> = [], release = () => {}
+  factory.open = function (name: string, v?: number) {
+    if (name !== EXPECTED_DB) return real.call(this, name, v)
+    opens++
+    const how = plan.shift()
+    if (how === 'fail') throw new DOMException('planted', 'UnknownError')
+    const q = real.call(this, name, v)
+    if (how === 'slow') {
+      // the answer is held back until release()
+      const held = new Promise<void>((r) => { release = r }); let fn: any
+      Object.defineProperty(q, 'onsuccess', { configurable: true, set(x) { fn = x }, get() { return null } })
+      q.addEventListener('success', (e: any) => { void held.then(() => { conns.push(q.result); fn?.call(q, e) }) })
+    } else q.addEventListener('success', () => conns.push(q.result))
+    return q
+  }
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  /** the page's clock goes on, without the wait */
+  const clock = performance.now.bind(performance); let ahead = 0; performance.now = () => clock() + ahead; const pass = (ms: number) => { ahead += ms }
+  const doc = (docId: string, title: string) => ({ docId, title }) as any
+  /** the browser closes what is open: site data cleared, a storage failure */
+  const cut = async () => { for (const c of conns.splice(0)) { c.close(); c.onclose?.({}) } await sleep(5) }
+  /** what is really there, over a connection of our own */
+  const there = async (id: string) => { const db = await new Promise<any>((r) => { const q = real.call(indexedDB, EXPECTED_DB); q.onsuccess = () => r(q.result) }); const of = async (s: string) => (await readAll(db, s)).filter((x: any) => x.docId === id).map((x: any) => x.title); const out = [await of('recovery'), await of('versions')]; db.close(); return JSON.stringify(out) }
+  const before = await putRecovery(doc('re-1', 'one'))
+  // (an app's own connection is only known to us once it was opened here)
+  const known = conns.length > 0
+  ok(before && await there('re-1') === '[["one"],[]]', 'control: a copy is kept')
+  if (!known) { const db = (IDBDatabase.prototype as any), tx = db.transaction; db.transaction = function (...a: any[]) { if (this.name === EXPECTED_DB && !conns.includes(this)) conns.push(this); return tx.apply(this, a) }; await putRecovery(doc('re-1', 'one')); db.transaction = tx }
+
+  await cut(); opens = 0
+  ok(await putRecovery(doc('re-1', 'two')) === true && opens === 1 && await there('re-1') === '[["two"],[]]', `the browser closed the connection: the next copy is kept, over a new one (${opens})`)
+  // closed without a word, as a page sees it that was asleep
+  for (const c of conns) c.close()
+  ok(await putRecovery(doc('re-1', 'three')) === true && await there('re-1') === '[["three"],[]]', 'closed, and nobody said so: the copy is kept all the same')
+  // another page wants a newer version, or to delete the database: this one is not in its way
+  const c = conns.at(-1); c?.onversionchange?.({}); await sleep(5); let closed = false; try { c.transaction('recovery') } catch { closed = true }
+  ok(closed && await putRecovery(doc('re-1', 'four')) === true, 'it closes when another page needs the database, and opens it again')
+
+  // opens that fail
+  await cut(); opens = 0; plan = ['fail', 'fail', 'fail']
+  const one = await putRecovery(doc('re-1', 'five')); for (let i = 0; i < 20; i++) await putRecovery(doc('re-1', 'five'))
+  ok(one === false && opens === 1, `an open that fails: not kept, and not tried again for each of 20 more writes (${opens} opens)`)
+  pass(1050); await putRecovery(doc('re-1', 'five')); const second = opens; pass(1050); await putRecovery(doc('re-1', 'five'))
+  ok(second === 2 && opens === 2, `a second later it is, and the pause after that is longer (${second}, ${opens})`)
+  pass(1000); await putRecovery(doc('re-1', 'five')); pass(4050)
+  ok(opens === 3 && await putRecovery(doc('re-1', 'six')) === true && await there('re-1') === '[["six"],[]]', 'and once it opens again, the next copy is kept')
+
+  // a copy from the visit before, which could not be read when the document was opened
+  await cut(); opens = 0; plan = ['fail']
+  ok((await getRecovery('re-1'))?.title === 'six', 'the open that fails is the one for the copy to offer: it is read a moment later')
+  await cut(); plan = ['fail', 'fail']; const none = await getRecovery('re-1'); pass(2050)
+  ok(none === null && await putRecovery(doc('re-1', 'seven')) === true && await there('re-1') === '[["seven"],["six"]]', 'it cannot be read at all: the next copy does not take its place unseen, it goes to the versions')
+  await clearVersions('re-1')
+
+  // a document with a password: no plaintext, and what was there goes, whatever the database does
+  await cut(); plan = ['fail']; setEncryptionPassword('pw')
+  await clearRecovery('re-1'); await clearVersions('re-1'); await sleep(20)
+  ok(await there('re-1') === '[[],[]]', 'a password is set and the first open fails: the copy is deleted')
+  setEncryptionPassword(null); await putRecovery(doc('re-1', 'plain')); await addVersion(doc('re-1', 'plain')); await cut()
+  plan = ['fail', 'fail']; setEncryptionPassword('pw'); await clearRecovery('re-1'); await clearVersions('re-1'); const left = await there('re-1')
+  for (let i = 0; i < 100 && await there('re-1') !== '[[],[]]'; i++) await sleep(100)
+  ok(left !== '[[],[]]' && await there('re-1') === '[[],[]]', `it does not open for a while: deleted as soon as it does, though nothing is written (${left})`)
+  await cut(); opens = 0
+  const refused = [await putRecovery(doc('re-1', 'SECRET')), await getRecovery('re-1')]; await addVersion(doc('re-1', 'SECRET'))
+  ok(refused[0] === false && refused[1] === null && opens === 0 && await there('re-1') === '[[],[]]', 'sealed, after the connection was lost: nothing is written, read or opened')
+  setEncryptionPassword(null); await cut(); plan = ['slow']
+  const w = putRecovery(doc('re-1', 'SECRET')), v = addVersion(doc('re-1', 'SECRET')); await sleep(20); setEncryptionPassword('pw'); release(); const during = await w; await v; await sleep(20)
+  ok(during === false && await there('re-1') === '[[],[]]', 'the password is set while the database is opened again for a copy: it is not written')
+  setEncryptionPassword(null); plan = []; factory.open = real; performance.now = clock
+}
+
+// ---- why a copy was not kept, and one quiet word about it --------------------
+{
+  const proto = IDBObjectStore.prototype as any, real = proto.put, { recoveryFault = () => 'unknown', noticeRecovery = () => () => {} } = autosave as any
+  const doc = (docId: string, title = 't') => ({ docId, title }) as any
+  const says: string[] = []; let open = 'why'; const off = noticeRecovery({ docId: () => open, show: (k: string) => says.push(k), hide: () => says.push('hide') })
+  /** the transaction ends with this error, as Chromium 158 does it */
+  const failing = async (name: string, message: string, d: any) => {
+    proto.put = function (...a: any[]) { const t = this.transaction, q = real.apply(this, a); Object.defineProperty(t, 'error', { configurable: true, get: () => new DOMException(message, name) }); q.addEventListener('success', () => t.abort()); return q }
+    try { return await putRecovery(d) } finally { proto.put = real }
+  }
+  const LARGE = 'The serialized keys and/or value are too large (size=134217787 bytes, max=133169152 bytes).'
+  const a = [await failing('UnknownError', LARGE, doc('why')), recoveryFault('why')], b = [await failing('QuotaExceededError', '', doc('why2')), recoveryFault('why2')], c = [await failing('UnknownError', 'Internal error.', doc('why3')), recoveryFault('why3')]
+  ok(JSON.stringify([a, b, c]) === '[[false,"too-large"],[false,"no-room"],[false,"unavailable"]]', `a caller still reads false, and can ask why (${JSON.stringify([a, b, c])})`)
+  let threw = false; const d = await putRecovery({ docId: 'why4', title: 't', get big() { throw new RangeError('Invalid string length') } } as any).catch(() => { threw = true })
+  ok(!threw && d === false && recoveryFault('why4') === 'too-large', 'a document no text can hold: false, not an error nobody catches')
+  ok(says.join() === 'too-large', `said once, for the document that is open (${says})`)
+  await failing('UnknownError', LARGE, doc('why')); await putRecovery(doc('why')); const kept = recoveryFault('why'); await failing('QuotaExceededError', '', doc('why'))
+  ok(kept === null && says.join() === 'too-large,hide', `it goes when a later copy is kept, and is not said again in this visit (${says})`)
+  open = 'why5'; await failing('QuotaExceededError', '', doc('why5')); open = 'why6'; await failing('UnknownError', 'Internal error.', doc('why6'))
+  ok(says.join() === 'too-large,hide,no-room', `another document has a word of its own; a store that is only away has none (${says})`)
+  off()
 }
 
 console.log(`\n[${APP}] ${checks - failures}/${checks} checks passed`)
