@@ -24827,3 +24827,10 @@ An edit has to SAY that it is of cells only (`cellsOnly`); whoever says nothing 
 **In the rigs `bentoCalcCheck` holds every such result against all of it and throws,** in the people rig and in every browser rig that watches the screen
 (`scripts/lib/dash-exact.mjs`). For whoever uses dash there is "Recalculate everything" (Ctrl+Alt+F9), which says so when something was wrong. It is no edit: NOW stays
 the time of the last one, and there is nothing to save.
+
+## 2026-12-26 — dash: a filter on a spreadsheet is for everybody
+
+Decided by the owner: a filter that somebody sets on a spreadsheet hides the rows for everybody in the workbook, as in Excel and Google Sheets.
+
+- **Why:** SUBTOTAL, AGGREGATE and whatever else counts the rows that are shown have one result, and it has to be the same for all who read it.
+- **A view of one's own** may come later as an extra. Nothing is built for it now; the form in which a filter is stored must leave room for it.
