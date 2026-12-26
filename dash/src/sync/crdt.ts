@@ -6673,6 +6673,7 @@ export class DashSync {
           break
         }
         case 'setCanvasSizes': {
+          if (p.fits) { const cols = Object.fromEntries(Object.entries(p.cols ?? {}).filter(([k]) => this.whose(m, shNode(p.sheet), cvZKey('w', cx.sizeKey(p.sheet, `w${k}`).slice(1))) === null)); if (Object.keys(cols).length) out.push({ ...p, cols }); break }
           for (const [w, bag] of [['w', p.cols], ['h', p.rows]] as const) for (const k of Object.keys(bag ?? {})) if (ask(shNode(p.sheet), cvZKey(w, cx.sizeKey(p.sheet, w + k).slice(1)))) clash = true
           out.push(p)
           break
@@ -6694,7 +6695,8 @@ export class DashSync {
           break
         }
         case 'setSheetProps': for (const k of [...Object.keys(p.props), ...p.drop ?? []]) if (k !== 'comments' && ask(shNode(p.sheet), k)) clash = true; out.push(p); break
-        case 'setColumn': if (Object.keys(p.patch).some((k) => ask(colNode(p.sheet, p.col), k)) || (p.data && inColumn(p.sheet, p.col))) clash = true; out.push(p); break
+        case 'setColumn': if (p.fits && this.whose(m, colNode(p.sheet, p.col), 'w') !== null) break
+          if (Object.keys(p.patch).some((k) => ask(colNode(p.sheet, p.col), k)) || (p.data && inColumn(p.sheet, p.col))) clash = true; out.push(p); break
         case 'deleteRows': if (p.rids.some((r) => filled(rowNode(p.sheet, r)) || theirs(rowNode(p.sheet, r)))) clash = true; out.push(p); break
         case 'removeColumn': if (inColumn(p.sheet, p.col) || theirs(colNode(p.sheet, p.col))) clash = true; out.push(p); break
         case 'setMeasure': ask(DOC_NODE, `measures.${p.name}`); out.push(p); break

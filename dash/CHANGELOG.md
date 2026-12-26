@@ -90,6 +90,11 @@ The version that came out of watching somebody use 0.2.0.
   list are no longer cut to the time of day.
 - **Names are not made "no":** a column of words can no longer be changed to Yes/No
   by accident, which turned every word into FALSE.
+- **Columns make room for what you type.** A date with a time, or a long number, widens its column instead of showing
+  `####`, unless its width was set. Undo takes back both.
+- **The formula bar keeps what you typed.** Clicking another cell, a tab, a menu or Save enters it, where it was lost
+  before. In a formula, a click puts in the cell. An unfinished formula no longer empties a dataset's column.
+- **Two people adding a row at the same time get a row each.** The second one was written over the first.
 - **Totals add up to the cent.** A long ledger that balances is 0 in the totals row, the status bar, a pivot, a metric and a
   chart, and no longer -3.08E-12 or "-0.00"; the order of the rows never changes a total.
 - **A number without a format shows its digits:** 1234.567 and 0.256, no longer

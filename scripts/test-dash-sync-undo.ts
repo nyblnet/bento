@@ -107,6 +107,24 @@ await check('and undoing it', (A) => { A.commit({ op: 'setCells', sheet: T, col:
   ok(B.cell('A1') === 'next', 'and the next edit still arrives')
 }
 
+console.log('\na column made wider by what was typed (store.ts `widening`)')
+{
+  const [A, B] = await pair(), asked: string[] = [], w = (x: any, c = 'C'): unknown => x.doc.sheets.find((q: any) => q.id === 'g').cols?.[c] ?? null
+  const own = (n: string, x: any) => { x.store.widening = (l: any[]) => { asked.push(n); return l.some((q) => q.op === 'setCanvasCells' && q.cells.C1?.v) ? [{ op: 'setCanvasSizes', sheet: 'g', cols: { C: 140 }, fits: true }] : [] } }
+  own('A', A); own('B', B)
+  A.set('C1', 'day'); await settle(30); ok(w(A) === 140 && w(B) === 140 && asked.join() === 'A', `only the window that types is asked, and both have the width (${asked})`)
+  A.store.undo(); await settle(30); ok(!A.cell('C1') && w(A) === null && !B.cell('C1') && w(B) === null && asked.join() === 'A', 'one undo takes back both, for both')
+  A.store.redo(); await settle(30); ok(B.cell('C1') === 'day' && w(B) === 140 && asked.join() === 'A', 'and redo brings both')
+  B.commit({ op: 'setCanvasSizes', sheet: 'g', cols: { C: 220 } }); await settle(30); A.store.undo(); await settle(30)
+  ok(!A.cell('C1') && !B.cell('C1') && w(A) === 220 && w(B) === 220 && A.see() === B.see(), `somebody has set the width since: the text is taken back, their width stays (${A.cell('C1')}, ${w(A)}, ${w(B)})`)
+  const cw = (x: any): unknown => t(x).columns.find((c: any) => c.id === 'b').w ?? null, first = vals(A, 'b')[0]
+  A.store.widening = (l: any[]) => (l.some((q) => q.op === 'setCells') ? [{ op: 'setColumn', sheet: T, col: 'b', patch: { w: 160 }, fits: true }] : [])
+  A.commit({ op: 'setCells', sheet: T, col: 'b', rids: [1], v: [77] }); await settle(30); A.store.undo(); await settle(30); ok(vals(B, 'b')[0] === first && cw(B) === null, 'the same in a dataset')
+  A.store.redo(); await settle(30); ok(vals(B, 'b')[0] === 77 && cw(B) === 160, 'and redo'); B.commit({ op: 'setColumn', sheet: T, col: 'b', patch: { w: 300 } }); await settle(30); A.store.undo(); await settle(30)
+  ok(vals(A, 'b')[0] === first && vals(B, 'b')[0] === first && cw(A) === 300 && A.see() === B.see(), `and somebody's own width stays there (${vals(A, 'b')[0]}, ${cw(A)})`)
+  for (const x of [A, B]) x.session.transports.forEach((q: any) => q.close())
+}
+
 console.log('\none commit that writes a cell twice')
 await check('a value and then back, in a spreadsheet', () => {}, (A) => A.commit([{ op: 'setCanvasCells', sheet: 'g', cells: { A1: { v: 'x' } } }, { op: 'setCanvasCells', sheet: 'g', cells: { A1: { v: 'base' } } }]), (_A, B) => B.cell('A1') === 'base')
 

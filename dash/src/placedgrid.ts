@@ -333,7 +333,7 @@ export function newPlacedTable(
     let nm = String(sc.name || `Column${i + 1}`)
     for (let k = 2; seen.has(nm.toLowerCase()); k++) nm = `${sc.name || 'Column'}${k}`
     seen.add(nm.toLowerCase())
-    return { id: `${id}-c${i + 1}`, name: nm, type: sc.type ?? 'text', w: 110 }
+    return { id: `${id}-c${i + 1}`, name: nm, type: sc.type ?? 'text' }
   })
   const data: TableSheet['data'] = {}
   for (const col of columns) {

@@ -652,6 +652,8 @@ export const ja: Catalog = {
   "Difference from previous": "前の項目との差分",
   "% difference from previous": "前の項目との差分の比率",
   "Running total in": "累計",
+  "“{col}” cannot be calculated from itself. Use another column.": "「{col}」をその列自体から計算することはできません。別の列を使ってください。",
+  "Not entered: {what}": "入力されませんでした: {what}",
   "Rank largest to smallest": "降順で順位を付ける",
   "Show values as": "計算の種類",
   "Base field": "基準フィールド",

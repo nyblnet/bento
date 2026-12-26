@@ -652,6 +652,8 @@ export const de: Catalog = {
   "Difference from previous": "Differenz zum vorherigen",
   "% difference from previous": "% Differenz zum vorherigen",
   "Running total in": "Ergebnis in",
+  "“{col}” cannot be calculated from itself. Use another column.": "„{col}“ kann nicht aus sich selbst berechnet werden. Verwenden Sie eine andere Spalte.",
+  "Not entered: {what}": "Nicht eingetragen: {what}",
   "Rank largest to smallest": "Rangfolge nach Größe (absteigend)",
   "Show values as": "Werte anzeigen als",
   "Base field": "Basisfeld",

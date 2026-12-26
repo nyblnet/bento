@@ -652,6 +652,8 @@ export const zhHant: Catalog = {
   "Difference from previous": "與上一個項目的差異",
   "% difference from previous": "與上一個項目的差異百分比",
   "Running total in": "累計總和",
+  "“{col}” cannot be calculated from itself. Use another column.": "「{col}」不能用自身來計算。請使用其他欄。",
+  "Not entered: {what}": "未輸入：{what}",
   "Rank largest to smallest": "從最大到最小排列",
   "Show values as": "值的顯示方式",
   "Base field": "基本欄位",

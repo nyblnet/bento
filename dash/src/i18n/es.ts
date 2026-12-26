@@ -652,6 +652,8 @@ export const es: Catalog = {
   "Difference from previous": "Diferencia con el anterior",
   "% difference from previous": "% de diferencia con el anterior",
   "Running total in": "Total en",
+  "“{col}” cannot be calculated from itself. Use another column.": "«{col}» no se puede calcular a partir de sí misma. Use otra columna.",
+  "Not entered: {what}": "No introducido: {what}",
   "Rank largest to smallest": "Clasificar de mayor a menor",
   "Show values as": "Mostrar valores como",
   "Base field": "Campo base",

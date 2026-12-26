@@ -652,6 +652,8 @@ export const zhHans: Catalog = {
   "Difference from previous": "与上一项的差异",
   "% difference from previous": "与上一项的差异百分比",
   "Running total in": "累计总数",
+  "“{col}” cannot be calculated from itself. Use another column.": "“{col}”不能用自身来计算。请使用其他列。",
+  "Not entered: {what}": "未输入：{what}",
   "Rank largest to smallest": "降序排列",
   "Show values as": "值显示方式",
   "Base field": "基本字段",

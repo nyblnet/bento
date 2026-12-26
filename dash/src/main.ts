@@ -890,7 +890,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // A formula the grid will not take keeps the bar OPEN with the reason under
   // it (finding 3.4) — the same refusal the in-cell editor makes. Escape
   // abandons the edit and puts the cell's own contents back.
-  let fxValueAtFocus = ''
+  let fxValueAtFocus = '', fxAway = false, fxHeld = '', fxWrite: (text: string) => string | null = () => null
   const fxTipClear = () => {
     fxEl.classList.remove('dv-refused')
     fxEl.removeAttribute('aria-invalid')
@@ -898,11 +898,73 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   }
   // The same function list, argument tooltip and F4 as the cell editor.
   attachFormulaAssist(fxEl, (x) => (x === fxEl ? fxEl : null))
-  fxEl.addEventListener('focus', () => { fxValueAtFocus = fxEl.value })
+  // (back from another window it is the same edit still)
+  fxEl.addEventListener('focus', () => { if (fxAway) { fxAway = false; return } fxValueAtFocus = fxEl.value; fxWrite = grid.barWrites() })
   fxEl.addEventListener('input', fxTipClear)
-  fxEl.addEventListener('blur', fxTipClear)
   grid.holdCursor = () => document.activeElement === fxEl
-  fxEl.addEventListener('blur', () => grid.settleCursor())
+  grid.bar = fxEl
+  const fxRefused = (why: string): void => {
+    fxTipClear()
+    fxEl.classList.add('dv-refused')
+    fxEl.setAttribute('aria-invalid', 'true')
+    const tip = document.createElement('div')
+    tip.className = 'dg-refuse-tip dx-fx-tip'
+    tip.setAttribute('role', 'alert')
+    tip.textContent = `${why} ${t('Press Esc to cancel.')}`
+    const r = fxEl.getBoundingClientRect()
+    tip.style.left = `${Math.round(r.left)}px`
+    tip.style.top = `${Math.round(r.bottom + 4)}px`
+    document.body.appendChild(tip)
+  }
+  /** What is typed in the bar goes into its cell, whatever the bar is left for: another cell, a tab, a menu, Save, closing the window. It
+   *  was lost without a word, but for Enter. False: it cannot be entered, and the bar stays open and says why. */
+  const fxEnter = (): boolean => {
+    if (fxEl.value === fxValueAtFocus) return true
+    const why = fxWrite(fxEl.value)
+    if (why !== null) {
+      // (a column's formula holds nobody for ever: said once, and whoever goes on finds it in the strip)
+      const what = `${grid.showingId()} ${fxEl.value}`
+      if (grid.canvas || what !== fxHeld) { fxHeld = what; fxRefused(why); return false }
+      showFindings(findingsEl, [{ message: t('Not entered: {what}', { what: `“${fxEl.value}”. ${why}` }) }])
+      fxEl.value = fxValueAtFocus
+      fxTipClear()
+    }
+    fxHeld = ''
+    fxValueAtFocus = fxEl.value
+    return true
+  }
+  /** its cell is gone, and what was typed is said elsewhere */
+  const fxDrop = (): void => { fxValueAtFocus = fxEl.value; fxTipClear(); fxEl.blur(); fxAway = false } // (no blur is told while another window is in front)
+  grid.columnFormula = (sheet, col, text) => {
+    const why = columnProblem(sheet, asNamed(sheet), col, text), expr = text.trim().replace(/^=\s*/, '')
+    if (why === null && expr !== col.formula) setFormula(store, sheet, col, expr)
+    return why
+  }
+  grid.leaveBar = () => document.activeElement !== fxEl || fxEnter()
+  fxEl.addEventListener('blur', () => {
+    if (document.activeElement === fxEl) { fxAway = true; return } // (another window is in front)
+    fxAway = false
+    fxTipClear()
+    if (!fxEnter()) { setTimeout(() => { fxAway = true; fxEl.focus() }); return }
+    grid.pointed()
+    if (!store.doc.sheets.some((x) => x.id === grid.showingId())) return // (gone: another one is shown in a moment)
+    grid.settleCursor()
+    grid.announce()
+  })
+  // BEFORE THE PRESS DOES ANYTHING: the cell that was pressed is the cursor's by the time the bar is left.
+  const fxPress = (e: Event): void => {
+    const on = e.target instanceof Element ? e.target : null
+    if (document.activeElement !== fxEl || !on || on === fxEl || on.closest('.dx-ac, .dx-ac-tip')) return
+    if (grid.isPointing() && on.closest('.dg-cell[data-ci], .dx-tab')) return // (it puts its address into the formula)
+    if (on.closest('.ol-btn')) return // (folding a group leaves the bar open, and is drawn anew by an edit: the click would be lost)
+    if (fxEnter()) return
+    const stop = (x: Event): void => { x.preventDefault(); x.stopImmediatePropagation() }, all = ['mousedown', 'mouseup', 'click', 'contextmenu', 'dblclick']
+    stop(e)
+    for (const k of all) window.addEventListener(k, stop, true)
+    const end = (): void => { setTimeout(() => { for (const k of all) window.removeEventListener(k, stop, true) }, 60) }
+    window.addEventListener('pointerup', end, { capture: true, once: true }); window.addEventListener('pointercancel', end, { capture: true, once: true })
+  }
+  window.addEventListener('pointerdown', fxPress, true)
   fxEl.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault()
@@ -911,23 +973,13 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       fxEl.blur()
       return
     }
-    if (e.key !== 'Enter') return
-    const why = grid.setActiveCell(fxEl.value)
-    if (why !== null) {
-      e.preventDefault()
-      fxTipClear()
-      fxEl.classList.add('dv-refused')
-      fxEl.setAttribute('aria-invalid', 'true')
-      const tip = document.createElement('div')
-      tip.className = 'dg-refuse-tip dx-fx-tip'
-      tip.setAttribute('role', 'alert')
-      tip.textContent = `${why} ${t('Press Esc to cancel.')}`
-      const r = fxEl.getBoundingClientRect()
-      tip.style.left = `${Math.round(r.left)}px`
-      tip.style.top = `${Math.round(r.bottom + 4)}px`
-      document.body.appendChild(tip)
-      return
-    }
+    if ((e.metaKey || e.ctrlKey) && (e.key === 's' || e.key === 'p')) { if (!fxEnter()) { e.preventDefault(); e.stopPropagation() } return }
+    // (nothing typed, nothing entered: somebody else may have written there meanwhile)
+    if (e.key === 'Enter' && fxEl.value === fxValueAtFocus) { fxEl.blur(); return }
+    if (e.key !== 'Enter') { if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete') grid.pointed(); return }
+    const why = fxWrite(fxEl.value)
+    if (why !== null) { e.preventDefault(); fxRefused(why); return }
+    fxValueAtFocus = fxEl.value
     fxEl.blur()
   })
 
@@ -1854,14 +1906,13 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   const quoted = (list: string[]): string => list.slice(0, 3).map((s) => `“${s}”`).join(', ') + (list.length > 3 ? ' …' : '')
   sync.onLines((s, own) => {
     if (!own) linesOf?.(s)
-    const at = grid.sel.cursor[s.axis], typing = !own && document.activeElement === fxEl
+    const typing = !own && document.activeElement === fxEl, at = (typing && grid.barAt ? grid.barAt : grid.sel.cursor)[s.axis]
     grid.linesMoved(s, own)
     if (!typing) return
     if (s.count < 0 && s.sheet === grid.showingId() && at >= s.at && at < s.at - s.count) {
       // the cell in the bar is gone: Enter would write into the one that took its place
       const text = fxEl.value, typed = text !== fxValueAtFocus
-      fxTipClear()
-      fxEl.blur()
+      fxDrop()
       if (typed) grid.onEditLost?.(s.axis, text)
       return
     }
@@ -1880,8 +1931,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     if (went.to < 0) {
       if (!typing) return
       const text = fxEl.value, typed = text !== fxValueAtFocus
-      fxTipClear()
-      fxEl.blur()
+      fxDrop()
       if (typed) grid.onEditLost?.('row', text)
       return
     }
@@ -1926,8 +1976,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   grid.onSheetGone = () => {
     if (document.activeElement !== fxEl) return
     const text = fxEl.value, typed = text !== fxValueAtFocus
-    fxTipClear()
-    fxEl.blur()
+    fxDrop()
     if (typed) queueMicrotask(() => grid.onEditLost?.('sheet', text))
   }
   sync.onKept = (s) => toast((s.axis === 'cell' ? t('Cells kept because somebody else has changed them: {n}') : s.axis === 'row' ? t('Rows kept because somebody else has filled them in: {n}') : t('Columns kept because somebody else has filled them in: {n}')).replace('{n}', String(s.count)))
@@ -2966,7 +3015,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   }
 
   window.addEventListener('beforeunload', (e) => {
-    if (dirty && !store.readOnly) { e.preventDefault(); e.returnValue = '' }
+    // (what is being typed is part of it: entered, or a reason to ask)
+    const open = !store.readOnly && (!(document.activeElement !== fxEl || fxEnter()) || !grid.leaveCell())
+    if ((dirty || open) && !store.readOnly) { e.preventDefault(); e.returnValue = '' }
   })
 
   // --- the scripting/agent surface
@@ -3343,6 +3394,13 @@ async function addFormula(store: Store, sheet: TableSheet): Promise<void> {
 
 /** Double-clicking a computed cell edits the expression that produced it. */
 /** `typed` is what somebody has typed so far, the `=` included. */
+/** Why this cannot be a column's formula. (a lone `=` is one that somebody has begun, and not "no formula") */
+const columnProblem = (sheet: TableSheet, then: TableSheet, col: Column, text: string): string | null => {
+  const expr = text.trim().replace(/^=\s*/, ''), words = columnWords(then.columns), own = then.columns.findIndex((c) => c.id === col.id)
+  if (own >= 0 && dependencies(expr).some((d) => words.get(d.toLowerCase()) === own)) return t('“{col}” cannot be calculated from itself. Use another column.', { col: col.name })
+  return text.trim() === '=' ? t('There’s a problem with this formula: it ends after “{near}”, where a value is missing.', { near: '=' }) : formulaProblem(then, expr) && formulaProblem(sheet, expr)
+}
+
 async function editFormula(store: Store, sheet: TableSheet, col: Column, typed?: string): Promise<void> {
   const bare = (x: string): string => x.trim().replace(/^=\s*/, ''), then = asNamed(sheet)
   const got = await askForm({
@@ -3351,12 +3409,14 @@ async function editFormula(store: Store, sheet: TableSheet, col: Column, typed?:
     hint: t('Leave it empty to turn this back into an ordinary column.'),
     submit: t('Save formula'),
     extra: formulaExtra(sheet),
-    // (a lone `=` is a formula somebody has begun, and not "no formula")
-    check: (v) => v.expr.trim() === '=' ? t('There’s a problem with this formula: it ends after “{near}”, where a value is missing.', { near: '=' }) : formulaProblem(then, bare(v.expr)) && formulaProblem(sheet, bare(v.expr)),
+    check: (v) => columnProblem(sheet, then, col, v.expr),
   })
-  if (!got) return
-  got.expr = bare(got.expr)
-  if (!got.expr) {
+  if (got) setFormula(store, sheet, col, bare(got.expr))
+}
+
+function setFormula(store: Store, sheet: TableSheet, col: Column, expr: string): void {
+  const then = asNamed(sheet)
+  if (!expr) {
     store.commit({ op: 'setColumn', sheet: sheet.id, col: col.id, patch: { formula: undefined } })
     return
   }
@@ -3367,11 +3427,10 @@ async function editFormula(store: Store, sheet: TableSheet, col: Column, typed?:
   // moves only while it still matches what the OLD expression produced, which
   // is exactly the case "nobody has touched this".
   const before = inferComputedType(sheet, col.formula ?? '', col.id)
-  const after = inferComputedType(formulaProblem(then, got.expr) ? sheet : then, got.expr, col.id)
-  store.commit({
-    op: 'setColumn', sheet: sheet.id, col: col.id,
-    patch: retypePatch(col, before, after, got.expr),
-  })
+  const after = inferComputedType(formulaProblem(then, expr) ? sheet : then, expr, col.id)
+  const say = (patch: Record<string, unknown>): void => store.commit({ op: 'setColumn', sheet: sheet.id, col: col.id, patch })
+  // (words that the new type cannot hold: the formula goes in, and the type stays. The store refuses such a type with an error)
+  try { say(retypePatch(col, before, after, expr)) } catch { say({ formula: expr }) }
 }
 
 

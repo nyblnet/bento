@@ -24888,6 +24888,18 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
   article numbers never look alike. A filter's list of values has every digit.
 - **A number or a day is never cut off** (roomfor.ts): what does not fit is `####`, with the whole on hover and for screen readers; only text is cut. Measured with the cells' own font; one that just misses has the padding too, since columns
   fitted by Excel are narrow and the font here can be wider. The value, copies and .csv are the whole value, as before.
+- **What somebody types makes its column wider, as in Excel** (`widening` in grid.ts, asked by the store after an edit of this window): a number
+  or a day that would be `####`, typed, pasted or given a format, in a spreadsheet, a placed table and a dataset. Up to 300 px, never narrower,
+  never where a width is stored (a file's own widths count as set), never for a result that grows later or for an edit that comes from somebody
+  else, and not on a protected sheet. The width is part of the same step of undo, marked `fits`: an undo leaves it where somebody has set
+  it since or something else in the column needs it, and takes the text back all the same. NO COLUMN MOVES UNDER A PRESS: what a press
+  enters gets its width half a second after the release, or with the next key; a right-click or a double-click would find the neighbour.
+- **What is typed in the formula bar is entered, whatever the bar is left for** (`fxEnter` in main.ts): another cell, a tab, a menu, Save,
+  closing the window; before the press does anything, because then the cursor is elsewhere. Escape throws it away, an unfinished formula keeps
+  the bar open, and while a formula waits for a reference a click puts it in, as in a cell. In a dataset a formula is the whole column's: one that
+  cannot be read is never entered; the bar holds it once, and whoever goes on finds it in the strip. Nothing typed, nothing entered, Enter too.
+  WHAT THE BAR HOLDS BELONGS TO THE CELL, COLUMN AND SHEET IT WAS OPENED FOR, by identity (`barWrites`); nothing reads the cursor when it is entered.
+- **The cursor on a dataset's line for a new row stays on that line** when a colleague adds one: the number it had is that of their row now.
 - **One adder for every total that dash shows by itself** (`Total` in format.ts: totals row, status bar, pivot, metric, chart, file preview): what each step rounds away is carried along, and the total has no more decimals than its numbers have. A ledger that balances is 0, one cent over is 0.01, and the order of the rows never changes it. A formula reads a total only in the totals row of a placed table, which is a cell and stays a plain sum; that and `=SUM()` keep their last remainder of 5.55E-17, as in Excel.
 - **A type that dash guessed is changed by writing what reads otherwise, and the type alone** (`setColumn … bare`), so what a colleague types meanwhile in the other cells stays. What somebody is told as lost when a type changes is asked again after two seconds.
 - **It is changed by the viewer's rules** (`readAs`): `1.200 €` is 1200 in a German window; days in the order that one of them settles, else as the viewer's language writes them, which is said, as is how many values stayed text.

@@ -113,7 +113,7 @@ export type Patch =
       dropEmptyCells?: boolean
     }
   | { op: 'deleteRows'; sheet: string; rids: number[] }
-  | { op: 'setColumn'; sheet: string; col: string; patch: Record<string, unknown>; follows?: true;
+  | { op: 'setColumn'; sheet: string; col: string; patch: Record<string, unknown>; follows?: true; fits?: true;
       /** the declaration alone: its values are what they should be (`setColumnType` has written those that change) */
       bare?: true;
       /** the pre-conversion bytes, set only on the INVERSE of a type change */
@@ -271,7 +271,8 @@ export type Patch =
    * for every other reader to diff.
    */
   | {
-      op: 'setCanvasSizes'; sheet: string
+      /** `fits`: a width that only goes along with what was typed; an undo leaves it where somebody has set it since */
+      op: 'setCanvasSizes'; sheet: string; fits?: true
       cols?: Record<string, number | null>; rows?: Record<string, number | null>
     }
   /**
@@ -600,7 +601,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       const rows = axis('rows', p.rows)
       return {
         inverse: {
-          op: 'setCanvasSizes', sheet: p.sheet,
+          op: 'setCanvasSizes', sheet: p.sheet, ...(p.fits ? { fits: true } : {}),
           ...(cols ? { cols } : {}), ...(rows ? { rows } : {}),
         },
         touched: { sheet: p.sheet },
@@ -892,7 +893,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       Object.assign(col, p.patch)
       return {
         inverse: {
-          op: 'setColumn', sheet: p.sheet, col: p.col, patch: was,
+          op: 'setColumn', sheet: p.sheet, col: p.col, patch: was, ...(p.fits ? { fits: true } : {}),
           ...(dataWas !== undefined ? { data: dataWas } : {}),
         },
         touched: { sheet: p.sheet, cols: [p.col], ...(dataWas !== undefined ? { structural: true } : {}) },
@@ -1158,6 +1159,7 @@ export class Store {
   changedRemotely(touched: Touched = { all: true }, cells = false, others = true): void {
     this.doc.modified = new Date().toISOString()
     docChanged(this.doc, cells)
+    if (!cells) this.later = null
     this.lastTouched = touched
     this.fromOthers = others
     // NOT a barrier reset: somebody else's edit is not the reader's last
@@ -1264,7 +1266,8 @@ export class Store {
       bytes += patchBytes(r.inverse)
       merge(touched, r.touched)
     }
-    this.push({ inverse, touched, bytes, mark: this.lineKeeper?.mark() })
+    const step: Entry = { inverse, touched, bytes, mark: this.lineKeeper?.mark() }
+    this.push(step)
     this.touch(cellsOnly(list))
     this.lastTouched = touched
     // The reader's last action is a document edit again, so undo has something
@@ -1275,7 +1278,44 @@ export class Store {
       this.settled(list)
       this.emit('doc')
     } finally { this.inDocChange-- }
+    this.fit(list, step)
   }
+
+  /**
+   * What an edit of this window leaves too wide for its column (grid.ts `widening`): asked once the edit is drawn, and what it says
+   * belongs to the same step of undo. Not for undo itself, and not for what comes from somebody else.
+   */
+  widening: ((patches: readonly Patch[]) => Patch[]) | null = null
+  private fit(list: readonly Patch[], step: Entry | null): void {
+    this.later = null
+    if (this.held && step && !this.forGood) { this.later = { list, step }; return }
+    const more = step && this.widening && !this.forGood ? this.widening(list) : []
+    if (!step || !more.length) return
+    const out = this.runBefore(more)
+    for (const p of out) {
+      const r = applyPatch(this.doc, p)
+      step.inverse.unshift(r.inverse)
+      step.bytes += patchBytes(r.inverse)
+      merge(step.touched, r.touched)
+      this.lastTouched = r.touched
+    }
+    if (!out.length) return
+    step.mark = this.lineKeeper?.mark(step.mark)
+    this.touch(cellsOnly(out))
+    this.inDocChange++
+    try {
+      this.settled(out)
+      this.emit('doc')
+    } finally { this.inDocChange-- }
+  }
+  private forGood = false
+  /** While a button or a finger is down, and a double-click may follow (grid.ts `pressed`), the widening waits. Any other edit, an undo, or
+   *  somebody else's that is more than cells comes first: then there is none. */
+  held = false
+  private later: { list: readonly Patch[]; step: Entry } | null = null
+  release(): void { this.held = false; const l = this.later; if (l) this.fit(l.list, l.step) }
+  /** (grid.ts) does something else need the width that this step of undo would take away? */
+  stillNeeds: ((p: Patch, step: readonly Patch[]) => boolean) | null = null
 
   /**
    * An edit inside a typing run. The FIRST edit in a cell opens the entry;
@@ -1321,6 +1361,7 @@ export class Store {
       this.settled(list)
       this.emit('doc')
     } finally { this.inDocChange-- }
+    this.fit(list, this.pending)
     clearTimeout(this.runTimer)
     this.runTimer = setTimeout(() => this.endRun(), RUN_IDLE_MS)
   }
@@ -1408,7 +1449,7 @@ export class Store {
   }
 
   /** An edit that nobody has asked for (sheetfilterui.ts, on opening): undo does not take it back. */
-  commitForGood(p: Patch): void { const n = this.undoStack.length, redo = [...this.redoStack]; this.commit(p); if (this.undoStack.length > n) this.undoStack.pop(); this.redoStack.splice(0, Infinity, ...redo) }
+  commitForGood(p: Patch): void { const n = this.undoStack.length, redo = [...this.redoStack]; this.forGood = true; try { this.commit(p) } finally { this.forGood = false } if (this.undoStack.length > n) this.undoStack.pop(); this.redoStack.splice(0, Infinity, ...redo) }
 
   private push(e: Entry): void {
     this.undoStack.push(e)
@@ -1430,7 +1471,9 @@ export class Store {
     // edit does, and a collaborator has to hear about it. Without this the
     // session could not see them at all and fell back to broadcasting a whole
     // state snapshot. `substitute: false` — see runBefore.
-    const list = this.runBefore(this.lineKeeper ? this.lineKeeper.now(e.inverse, e.mark) : e.inverse, false)
+    this.later = null
+    const back = this.lineKeeper ? this.lineKeeper.now(e.inverse, e.mark) : e.inverse
+    const list = this.runBefore(back.some((p) => 'fits' in p) ? back.filter((p) => !('fits' in p) || !this.stillNeeds?.(p, back)) : back, false)
     for (const p of list) {
       const r = applyPatch(this.doc, p)
       inverse.unshift(r.inverse)

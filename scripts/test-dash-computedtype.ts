@@ -153,7 +153,7 @@ console.log('\n5 · the caller calls it')
   ok(/const inferred = inferComputedType\([^;]*, got\.expr\)/.test(main) &&
     /type: inferred\.type, \.\.\.inferred\.carry/.test(main),
     'the New-formula-column dialog types the column from the expression, and carries money’s format')
-  ok(/inferComputedType\([^;]*, got\.expr, col\.id\)/.test(main),
+  ok(/inferComputedType\([^;]*, expr, col\.id\)/.test(main) && /if \(got\) setFormula\(/.test(main) && /setFormula\(store, sheet, col, expr\)/.test(main),
     'and editing an existing expression re-asks the question')
   ok(/inferComputedType\(then, next, col\.id\)/.test(panels),
     'as does the panel’s Formula field, which is the other way in')

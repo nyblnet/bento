@@ -29,6 +29,7 @@ import { isTemporal, readTemporal } from './datetime.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnType, Sheet, TableSheet } from './model.ts'
 import { appearanceCss } from './cellfmt.ts'
 import { colW } from './model.ts'
+import { protectionHits } from './protect.ts'
 import { readCell, type Patch, type Store } from './store.ts'
 import { recalc, isErr, type Vec } from './formula.ts'
 import {
@@ -449,6 +450,8 @@ const FRONTIER_ROWS = 20
 const FRONTIER_COLS = 4
 /** A column with no stored width. Sheets' default; Excel's is 64px. */
 const CANVAS_COL_W = 100
+/** No column is made wider than this for what is typed in it. */
+const WIDEN_MAX = 300
 const MIN_COL_W = 32
 const MIN_ROW_H = 14
 
@@ -738,8 +741,13 @@ export class Grid {
       // and insert/delete renumber the rows underneath them. Leaving it alone
       // left the grid drawing blanks and rows in an order matching nothing.
       // …and a derived sheet's rows change whenever its SOURCE does.
+      // THE LINE FOR A NEW ROW STAYS THAT LINE. A colleague adds a row, and its number is that of their row now: what was typed
+      // here next was written over theirs. (asked first: `applyView` draws)
+      const onNew = this.store.fromOthers && this.newRowAt >= 0 && this.sel.cursor.row === this.newRowAt && !this.sel.isRange()
       if (this.store.lastTouched.structural || this.store.lastTouched.all || isDerived(this.store.doc.sheets.find((x) => x.id === this.sheetId))) this.applyView()
+      const front = this.frontier(), follow = onNew && front >= 0 && front !== this.sel.cursor.row
       this.sel.resize(this.selRows(), cols(this.sheet).length)
+      if (follow) this.sel.moveTo(front, this.sel.cursor.col)
       this.mistyped.clear()   // counts are a fact about the document; re-derive after any change
       this.paint()
       // …AND ANNOUNCE HERE TOO. The paragraph above says why the formula bar is
@@ -751,6 +759,123 @@ export class Grid {
       this.announce()
     })
     this.store.on('view', () => this.paint())
+    this.store.widening = (patches) => this.widening(patches)
+    this.store.stillNeeds = (p, step) => this.stillNeeds(p, step)
+    this.pressed()
+  }
+
+  /** The widths that this window gave by itself. One of them may grow again; any other that is stored was chosen by somebody. */
+  private readonly widened = new Map<string, number>()
+  /**
+   * NO COLUMN MOVES UNDER A FINGER. A press closes the editor, and a column that got wider by that was gone from under the pointer: the
+   * right-click, the drag or the second press of a double-click then found the neighbour. What is entered during a press waits until half a second after it.
+   */
+  private pressed(): void {
+    if (typeof window === 'undefined') return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const down = (): void => { clearTimeout(timer); this.store.held = true }
+    const up = (): void => { clearTimeout(timer); this.store.held = false; timer = setTimeout(() => this.store.release(), 500) }
+    for (const k of ['pointerdown', 'mousedown', 'touchstart']) window.addEventListener(k, down, { capture: true, passive: true })
+    window.addEventListener('mouseup', up, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', (e) => { if (e.pointerType === 'mouse') up() }, true)
+    for (const k of ['touchend', 'touchcancel'] as const) window.addEventListener(k, (e) => { if (!e.touches.length) up() }, { capture: true, passive: true })
+    // (released where no event came from: another window, a menu of the system)
+    window.addEventListener('pointermove', (e) => { if (this.store.held && e.pointerType === 'mouse' && e.buttons === 0) up() }, { capture: true, passive: true })
+    window.addEventListener('keydown', () => { if (!this.editing && !this.cvEditing) this.store.release() }, true)
+  }
+  /** Does anything else in that column need the width that an undo would take away? (`gone`: what the undo itself takes back) */
+  private stillNeeds(p: Patch, step: readonly Patch[]): boolean {
+    const cv = this.canvas, all: Patch[] = [], skip = new Set<string>()
+    for (const q of step) {
+      if (q.op === 'setCanvasCells') for (const k in q.cells) skip.add(`${q.sheet} ${k}`)
+      else if (q.op === 'setCells') for (const r of q.rids) skip.add(`${q.sheet} ${q.col}:${r}`)
+      else if (q.op === 'setOverrides') for (const k of q.keys) skip.add(`${q.sheet} ${k}`)
+      else if (q.op === 'deleteRows') for (const r of q.rids) skip.add(`${q.sheet} :${r}`)
+      else if (q.op === 'removeColumn') skip.add(`${q.sheet} ${q.col}:`)
+      else if (q.op === 'setColumn' && !q.fits && ['format', 'type', 'kind', 'formula'].some((k) => k in q.patch)) return false
+    }
+    if (p.op === 'setCanvasSizes' && cv && p.sheet === cv.id) {
+      const letters = Object.keys(p.cols ?? {}).filter((k) => (p.cols?.[k] ?? CANVAS_COL_W) < (cv.cols?.[k] ?? CANVAS_COL_W)) // (one that a redo makes wider is no question)
+      if (!letters.length) return false
+      all.push({ op: 'setCanvasCells', sheet: cv.id, cells: Object.fromEntries(Object.entries(cv.cells).filter(([k]) => letters.includes(k.replace(/\d+$/, '')) && !skip.has(`${cv.id} ${k}`))) })
+      for (const j of this.placed) for (const c of j.table.columns) all.push({ op: 'setColumn', sheet: j.table.id, col: c.id, patch: { format: c.format } })
+      return letters.some((k) => [...this.narrow(all, (x) => x === k, p.cols?.[k] ?? CANVAS_COL_W, skip).keys()].length > 0)
+    }
+    if (p.op !== 'setColumn' || p.sheet !== this.sheetId) return false
+    const w = colW({ w: p.patch.w })
+    return w < colW(this.sheet.columns.find((c) => c.id === p.col)) && this.narrow([{ op: 'setColumn', sheet: p.sheet, col: p.col, patch: { format: '' } }], (k) => k === p.col, w, skip).size > 0
+  }
+  /**
+   * The columns that are too narrow for a number or a day that was just typed, pasted or given a format here, as wide as it needs
+   * (store.ts `widening`): `####` is no answer to somebody who types a date. Only what the edit names is looked at, so a result that
+   * grows later is `####`, as in Excel; so is what needs more than WIDEN_MAX.
+   */
+  private widening(patches: readonly Patch[]): Patch[] {
+    if (!this.host.isConnected || this.showFormulas) return []
+    const id = this.sheetId, need = this.narrow(patches, (key, w) => w === undefined || w === null || this.widened.get(`${id}!${key}`) === w)
+    if (!need.size) return []
+    const s = this.canvas ? null : cols(this.sheet)
+    const out: Patch[] = s ? [...need].map(([ci, w]) => ({ ...resizeColumn(this.sheet, s[ci].id, w), fits: true }) as Patch)
+      : [{ op: 'setCanvasSizes', sheet: id, cols: Object.fromEntries([...need].map(([c, w]) => [colToLetters(c), w])), fits: true }]
+    if (protectionHits(this.store.doc, out).length) return []
+    for (const [c, w] of need) this.widened.set(`${id}!${s ? s[c].id : colToLetters(c)}`, w)
+    return out
+  }
+  /** The columns too narrow for what the patches wrote, and the width each needs. `at`: were they that wide. `skip`: not these cells. */
+  private narrow(patches: readonly Patch[], free: (key: string, w: unknown) => boolean, at?: number, skip?: ReadonlySet<string>): Map<number, number> {
+    const need = new Map<number, number>(), cv = this.canvas, id = this.sheetId
+    const left = (t: TableSheet, col: string, r: number): boolean => !skip?.size || ![`${col}:${ridForDataRow(t, r)}`, `:${ridForDataRow(t, r)}`, `${col}:`].some((k) => skip.has(`${t.id} ${k}`))
+    /** (`px`: what the cell has now; `more`: what of it is not for the text) */
+    const look = (c: number, v: unknown, col: Pick<Column, 'type' | 'format'> & { kind?: Column['kind'] }, text: () => string, bold: boolean, px: number, more: number, tight: boolean): void => {
+      if (v === null || v === undefined || v === '' || typeof v === 'boolean' || isErr(v)) return
+      const all = text(), fit = inRoom(this.table, v, col, all, Math.max(px, need.get(c) ?? 0) - more, bold, tight)
+      if (fit.whole === undefined || !/^#+$/.test(fit.text)) return
+      const w = Math.ceil(widthOf(this.table, all, bold)) + 18 + more
+      if (w <= WIDEN_MAX) need.set(c, w)
+    }
+    /** the rows of a dataset that an edit says something about; of a whole long column some, and its largest and smallest number */
+    const rowsIn = (p: Patch, t: TableSheet, c: Column, at: (r: number) => unknown): number[] => {
+      if (p.op === 'setCells' && p.col === c.id || p.op === 'insertRows' && p.values?.[c.id]) return p.rids.map((r) => dataRow(t, r)).filter((r) => r >= 0)
+      if (p.op === 'setOverrides') return p.keys.filter((k) => k.slice(0, k.lastIndexOf(':')) === c.id).map((k) => dataRow(t, Number(k.slice(k.lastIndexOf(':') + 1)))).filter((r) => r >= 0)
+      if (!(p.op === 'setColumn' && p.col === c.id && ['type', 'kind', 'format', 'formula'].some((k) => k in p.patch) || p.op === 'addColumn' && p.column.id === c.id)) return []
+      const n = rowCount(t), by = Math.max(1, Math.ceil(n / 2_000)), out: number[] = []
+      let lo = -1, hi = -1, least = Infinity, most = -Infinity
+      for (let r = 0; r < n; r++) { if (r % by === 0) out.push(r); if (by === 1) continue; const v = at(r); if (typeof v === 'number') { if (v < least) { least = v; lo = r } if (v > most) { most = v; hi = r } } }
+      return [...out, lo, hi].filter((r) => r >= 0)
+    }
+    if (cv) {
+      const ms = this.cvMerges(cv), list = filterOf(cv), rules = canvasRules(cv)
+      const open = (c: number): boolean => this.canvasColW(cv, c) > 0 && free(colToLetters(c), cv.cols?.[colToLetters(c)])
+      for (const p of patches) {
+        if (p.op === 'setCanvasCells' && p.sheet === id) for (const k in p.cells) {
+          const pos = p.cells[k] ? canvasPos(k) : null, cell = pos ? cv.cells[k] : undefined
+          if (!pos || !cell || !open(pos.col) || isCheckCell(cell) || (this.placed.length && placedHit(this.placed, pos.row, pos.col)) || (ms.length && mergeAt(ms, pos.row, pos.col))) continue
+          const v = this.cvValueAt(pos.row, pos.col), rule = rules.length ? canvasRuleAt(rules, pos.row, pos.col) : null, chip = !!rule && hasDropdown(rule)
+          const head = !!list && pos.row === list.r0 && pos.col >= list.c0 && pos.col <= list.c1
+          look(pos.col, v, { type: 'number', format: cell.format }, () => oneLine(canvasShown(cell, v)), cell.bold === true, at ?? this.canvasColW(cv, pos.col), (chip ? CHIP : 0) + (head ? 16 : 0) + edgeRoom(cell.border) + 1, !chip && !head)
+        }
+        for (const j of this.placed) if ('sheet' in p && p.sheet === j.table.id) for (let c = j.rect.c0; c <= j.rect.c1; c++) {
+          const col = placedHit(this.placed, j.rect.r0, c)?.col
+          if (!col || !open(c)) continue
+          const read = (r: number): unknown => this.cvValueAt(j.rect.r0 + 1 + r, c)
+          for (const r of rowsIn(p, j.table, col, read)) if (left(j.table, col.id, r)) { const v = read(r); look(c, v, col, () => formatValue(v, col), false, at ?? this.canvasColW(cv, c), 0, false) }
+        }
+      }
+      return need
+    }
+    const s = this.store.doc.sheets.find((x): x is TableSheet => x.id === id && x.kind === 'table')
+    if (!s) return need
+    cols(s).forEach((c, ci) => {
+      if (!free(c.id, c.w)) return
+      const comp = this.computed.get(c.id), own = (r: number): CellOverride | undefined => s.cells?.[`${c.id}:${ridForDataRow(s, r)}`], chip = columnRule(c)?.kind === 'list'
+      const read = (r: number): unknown => { const fv = this.cellFormulaValue(r, c.id), o = own(r); return fv !== undefined ? fv : o && 'v' in o ? o.v : comp ? comp[r] : readCell(s.data[c.id], r) }
+      for (const p of patches) if ('sheet' in p && p.sheet === id) for (const r of rowsIn(p, s, c, read)) if (left(s, c.id, r)) {
+        const v = read(r), icon = !!this.styles.get(c.id)?.[r]?.icon
+        look(ci, v, c, () => formatValue(v, c), own(r)?.bold === true, at ?? colW(c), (chip ? CHIP : 0) + (icon ? 14 : 0) + 1, !chip && !icon)
+      }
+    })
+    return need
   }
 
   /** `store.redraw`, and the cells of a spreadsheet are read again. */
@@ -812,6 +937,7 @@ export class Grid {
     // landed; neither rig could see it, because each mounts one sheet.
     document.querySelector('.dx-pop')?.remove()
     // What is being typed belongs to the sheet that is left.
+    if (id !== this.sheetId) { if (!this.store.doc.sheets.some((s) => s.id === this.sheetId)) this.onSheetGone?.(); else if (this.leaveBar?.() === false) return }
     if ((this.editing || this.cvEditing) && this.store.doc.sheets.some((s) => s.id === this.sheetId)) {
       this.table.querySelector<HTMLElement>('.dg-editing')?.onblur?.(new FocusEvent('blur'))
       // Refused (`=A11+`): it says why, and the sheet stays until it is put right, as in Excel.
@@ -1481,6 +1607,7 @@ export class Grid {
    * The cursor is on the appender and something is about to write there — turn
    * it into a real row first. False means the write must not happen.
    */
+  private newRowAt = -1
   private materialiseCursorRow(): boolean {
     if (!this.isFrontier(this.sel.cursor.row)) return true
     // `carry: true` — this is the "add a person" gesture, and finding 11 is
@@ -1691,6 +1818,7 @@ export class Grid {
     const order = this.store.order[s.id]
     const n = order ? order.length : all
     const front = this.frontier()
+    this.newRowAt = front
     // The appender is a row of the grid: the selection reaches it, the sizer is
     // tall enough for it, and the lattice stops after it.
     const gridN = front >= 0 ? n + 1 : n
@@ -2236,7 +2364,49 @@ export class Grid {
    * one refusal is a spreadsheet formula that does not parse — the same check
    * the in-cell editor makes, so the bar is not the door that lets `=A11+` in.
    */
-  setActiveCell(text: string): string | null {
+  /** The formula bar (main.ts): references can be put into it by a click; is it left with all that was typed in it? */
+  bar: HTMLInputElement | null = null
+  leaveBar?: () => boolean
+  /** The cell that is open in the grid is left, with what was typed in it. False: it cannot be entered as it is. */
+  leaveCell(): boolean {
+    this.table.querySelector<HTMLElement>('.dg-editing')?.onblur?.(new FocusEvent('blur'))
+    return !this.table.querySelector('.dg-editing.dv-refused')
+  }
+  /** (main.ts) a formula for the whole column: taken, or why not */
+  columnFormula?: (sheet: TableSheet, col: Column, text: string) => string | null
+  /** The cell of a spreadsheet that the bar was opened for, as rows and columns come and go (`linesMoved`, `recordsMoved`). */
+  barAt: Pos | null = null
+  /**
+   * Writes into the cell that the bar shows now; the answer is `setActiveCell`'s. WHAT THE BAR HOLDS BELONGS TO THE CELL, THE COLUMN AND THE
+   * SHEET IT WAS OPENED FOR, by identity: nothing here asks where the cursor is by the time it is entered.
+   */
+  barWrites(): (text: string) => string | null {
+    const id = this.sheetId, c = this.canvas ? undefined : cols(this.sheet)[this.sel.cursor.col], first = c && !this.isFrontier(this.sel.cursor.row) ? ridAt(this.store, this.sheet, this.sel.cursor.row) : -1
+    let rid = first
+    const at = this.barAt = this.canvas ? { ...this.sel.cursor } : null, rec = at && this.placedAt(at.row, at.col) ? this.onRecord : null
+    return (text) => {
+      if (this.sheetId !== id) { this.onEditLost?.('sheet', text); return null } // (`setSheet` has asked before)
+      if (this.store.readOnly) return null
+      if (at) {
+        const to = rec ? this.placedSpot(rec) : at
+        if (!to) { this.onEditLost?.('row', text); return null }
+        return this.setActiveCell(text, to)
+      }
+      const s = this.sheet, col = c && s.columns.find((x) => x.id === c.id)
+      if (col && text.trim().startsWith('=')) return this.columnFormula ? this.columnFormula(s, col, text) : null
+      if (col && first < 0) {
+        const why = this.refusal(columnRule(col), coerceForColumn(text, col.type)), row = why === null ? this.appendRows(1, true) : -1
+        if (why !== null) return why
+        rid = row < 0 ? -1 : ridAt(this.store, this.sheet, row)
+      }
+      if (!col || dataRow(this.sheet, rid) < 0) { this.onEditLost?.(col ? 'row' : 'col', text); return null }
+      const w = datasetWrite(this.sheet, col, rid, text)
+      if ('refused' in w) return w.refused
+      if (w.patches.length) this.store.commit(w.patches)
+      return null
+    }
+  }
+  setActiveCell(text: string, cur: Pos = this.sel.cursor): string | null {
     // On a SPREADSHEET a leading `=` is a cell formula, full stop. The dataset
     // path sends it to the COLUMN's expression because that is where a dataset
     // keeps one; here there is no column to own it, which is the whole reason
@@ -2244,7 +2414,6 @@ export class Grid {
     // land.
     if (this.canvas) {
       if (this.store.readOnly) return null
-      const cur = this.sel.cursor
       const key = canvasKey(cur.row, cur.col)
       const ph = this.placed.length ? placedHit(this.placed, cur.row, cur.col) : null
       if (ph) {
@@ -2271,9 +2440,7 @@ export class Grid {
     if (text.trim().startsWith('=')) {
       // a leading = in the formula bar sets the COLUMN's expression: dash's
       // formulas are per column, so this is the honest place for it to land
-      const formula = text.trim().slice(1).trim()
-      if (formula !== c.formula) this.store.commit({ op: 'setColumn', sheet: this.sheetId, col: c.id, patch: { formula } })
-      return null
+      return this.columnFormula ? this.columnFormula(this.sheet, c, text) : null
     }
     // A VALUE needs a row to live in, so the formula bar over the appender
     // appends one — the same rule as typing into the cell directly. (The `=`
@@ -2401,6 +2568,7 @@ export class Grid {
         if (cell) { cell.onblur = null; cell.remove(); this.onEditLost?.(axis, cell.textContent ?? '') }
       }
     }
+    if (this.barAt) { const b = this.barAt, to = m.span(s.sheet, axis, row ? b.row : b.col, row ? b.row : b.col); if (to) { if (row) b.row = to[0]; else b.col = to[0] } } // (gone: main.ts says so)
     const go = (p: { row: number; col: number }): void => { if (row) p.row = m.near(s.sheet, axis, p.row); else p.col = m.near(s.sheet, axis, p.col) }
     // (whole rows and columns reach the edge of the sheet, and still do)
     this.sel.rows = Math.max(this.sel.rows, this.sel.rows + (row ? count : 0))
@@ -2433,7 +2601,7 @@ export class Grid {
       if (!same) this.copyMark = null // (what was copied can still be pasted)
     }
     if (s.sheet !== this.sheetId || !this.canvas) return null
-    const e = this.cvEditing, cur = this.sel.cursor, all = this.sel.ranges(), box = this.sel.bounds(), single = all.length === 1 && box.top === box.bottom && box.left === box.right, on = e && !e.pt ? e : single || bar ? cur : null
+    const e = this.cvEditing, cur = this.sel.cursor, all = this.sel.ranges(), box = this.sel.bounds(), single = all.length === 1 && box.top === box.bottom && box.left === box.right, on = e && !e.pt ? e : bar && this.barAt ? this.barAt : single || bar ? cur : null
     if (!on) return null
     const { row, col } = on, to = s.to(row, col)
     if (to === row) return null
@@ -2453,6 +2621,7 @@ export class Grid {
       this.point = null
       e.row = to
     }
+    if (bar && this.barAt && to >= 0) this.barAt = Object.assign(this.barAt, { row: to })
     // (of a range what is typed in the bar goes to one cell: that one is what is selected then)
     if (to >= 0 && cur.row === row && cur.col === col && (single || bar)) { if (single) for (const p of [cur, all[0].anchor, all[0].head]) p.row = to; else this.sel.moveTo(to, col) }
     return { row, col, to }
@@ -4847,7 +5016,11 @@ export class Grid {
   private wasFree: { at: string; near: NextTo } = { at: '', near: { below: [], right: [] } }
   private followRecord(): void {
     if (!this.store.fromOthers || !this.canvas) return
-    const cur = this.sel.cursor
+    const cur = this.sel.cursor, b = this.barAt, was = b && b.row === cur.row && b.col === cur.col
+    this.follow(cur)
+    if (was) Object.assign(b, { row: this.sel.cursor.row, col: this.sel.cursor.col })
+  }
+  private follow(cur: Pos): void {
     // (a free cell below a table, or beside it, where somebody else has just put a row or a column: still the free one next to it)
     if (!this.onRecord && this.wasFree.at === `${this.sheetId} ${canvasKey(cur.row, cur.col)}`) {
       const ph = placedHit(placedList(this.store.doc, this.sheetId), cur.row, cur.col)
@@ -5977,19 +6150,21 @@ export class Grid {
 
   /** The editing cell, when its caret is somewhere an address can go. */
   private pointable(): HTMLElement | null {
-    if (!this.editing && !this.cvEditing) return null
-    const cell = this.table.querySelector<HTMLElement>('.dg-editing')
+    const inBar = !!this.bar && document.activeElement === this.bar
+    if (!inBar && !this.editing && !this.cvEditing) return null
+    const cell = inBar ? this.bar : this.table.querySelector<HTMLElement>('.dg-editing')
     if (!cell) return null
     const c = this.caretIn(cell)
     if (!c) return null
     const p = this.point
     if (p && p.cell === cell && c.end === p.end && (c.start === p.start || c.start === c.end)) return cell
     if (c.start !== c.end) return null
-    return acceptsRef((cell.textContent ?? '').slice(0, c.start)) ? cell : null
+    return acceptsRef(typedOf(cell).slice(0, c.start)) ? cell : null
   }
 
   /** The editor's selection as text offsets, or null when it is elsewhere. */
   private caretIn(cell: HTMLElement): { start: number; end: number } | null {
+    if (isInput(cell)) return { start: cell.selectionStart ?? cell.value.length, end: cell.selectionEnd ?? cell.value.length }
     const sel = getSelection()
     if (!sel || !sel.rangeCount) return null
     const r = sel.getRangeAt(0)
@@ -6027,16 +6202,17 @@ export class Grid {
     const start = p ? p.start : c.start
     const end = p ? p.end : c.end
     const ref = sheet ? refText(anchor, head, sheet.name) : this.refFor(anchor, head)
-    const text = cell.textContent ?? ''
-    cell.textContent = text.slice(0, start) + ref + text.slice(end)
+    const text = typedOf(cell), next = text.slice(0, start) + ref + text.slice(end)
     const at = start + ref.length
+    this.point = { cell, start, end: at, anchor, head, sheet }
+    if (isInput(cell)) { cell.value = next; cell.setSelectionRange(at, at); this.drawPoint(); return true }
+    cell.textContent = next
     const node = cell.firstChild ?? cell
     const range = document.createRange()
     range.setStart(node, at)
     range.collapse(true)
     getSelection()?.removeAllRanges()
     getSelection()?.addRange(range)
-    this.point = { cell, start, end: at, anchor, head, sheet }
     this.drawPoint()
     return true
   }
@@ -6059,6 +6235,8 @@ export class Grid {
     this.table.appendChild(el)
   }
 
+  /** no more pointing from the bar */
+  pointed(): void { this.endPoint() }
   private endPoint(): void {
     if (!this.point) return
     this.point = null
@@ -6315,3 +6493,6 @@ const fmtNum = (n: number): string => {
 
 const esc = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+const isInput = (el: HTMLElement): el is HTMLInputElement => el.tagName === 'INPUT'
+/** what is in the editor: a cell of the grid, or the formula bar */
+const typedOf = (el: HTMLElement): string => (isInput(el) ? el.value : el.textContent ?? '')
