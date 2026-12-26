@@ -245,7 +245,7 @@ function openDb(now = false): Promise<IDBDatabase | null> {
       migrated = true
       try { await migrateLegacy(db, name) } catch { /* best effort, never fatal */ }
     }
-    for (const [store, ids] of owed) for (const docId of [...ids]) await erase(db, store, docId)
+    for (const [store, ids] of owed) for (const docId of [...ids.keys()]) await erase(db, store, docId)
     return db
   })()
   dbPromise = mine
@@ -270,27 +270,29 @@ async function tx<T>(
 }
 
 /** Deletions that could not be made, as there was no connection: a copy that somebody had removed,
- *  by setting a password say, must not stay because of that. Made as soon as there is one. */
-const owed = new Map<string, Set<string>>([[RECOVERY, new Set()], [VERSIONS, new Set()]])
+ *  by setting a password say, must not stay because of that. Made as soon as there is one, and
+ *  only of what was there when it was asked for: another window may have written since. */
+const owed = new Map<string, Map<string, number>>([[RECOVERY, new Map()], [VERSIONS, new Map()]]) // store → docId → when it was asked for
 let owedTimer: ReturnType<typeof setTimeout> | null = null
 
-/** Delete everything one store has of a document. True if it is gone. */
+/** Delete what one store has of a document from before the deletion was asked for. True if it is gone. */
 function erase(db: IDBDatabase, store: string, docId: string): Promise<boolean> {
   return new Promise((resolve) => {
+    const before = owed.get(store)!.get(docId)
+    if (before === undefined) { resolve(true); return } // a newer copy was written meanwhile
     try {
-      const t = db.transaction(store, 'readwrite')
-      t.oncomplete = () => { owed.get(store)!.delete(docId); resolve(true) }
+      const t = db.transaction(store, 'readwrite'), os = t.objectStore(store)
+      // (asked for again meanwhile: that one is still owed)
+      t.oncomplete = () => { if (owed.get(store)!.get(docId) === before) owed.get(store)!.delete(docId); resolve(true) }
       t.onerror = t.onabort = () => resolve(false)
-      const os = t.objectStore(store)
-      if (store === RECOVERY) { os.delete(docId); return }
-      const cur = os.index('docId').openCursor(IDBKeyRange.only(docId))
-      cur.onsuccess = () => { const c = cur.result; if (c) { c.delete(); c.continue() } }
+      const only = IDBKeyRange.only(docId), cur = store === RECOVERY ? os.openCursor(only) : os.index('docId').openCursor(only)
+      cur.onsuccess = () => { const c = cur.result; if (c) { if (!((c.value as Snapshot).at > before)) c.delete(); c.continue() } }
     } catch { resolve(false) }
   })
 }
 
 async function eraseAll(store: string, docId: string): Promise<void> {
-  owed.get(store)!.add(docId)
+  owed.get(store)!.set(docId, Date.now())
   for (let i = 0; i < 2; i++) {
     const opened = openDb(true), db = await opened // it makes what is owed when it opens
     if (!owed.get(store)!.has(docId) || (db && await erase(db, store, docId))) return
@@ -307,7 +309,7 @@ function eraseLater(): void {
     owedTimer = null
     void (async () => {
       const db = await openDb(true)
-      if (db) for (const [store, ids] of owed) for (const docId of [...ids]) await erase(db, store, docId)
+      if (db) for (const [store, ids] of owed) for (const docId of [...ids.keys()]) await erase(db, store, docId)
       eraseLater()
     })()
   }, pause)
@@ -450,7 +452,10 @@ export async function putRecovery(doc: KernelDoc): Promise<boolean> {
     // Nobody could be offered the copy from before this page. It is not written over unseen.
     const old = await tx<Snapshot>(RECOVERY, 'readonly', (s) => s.get(doc.docId), how)
     if (old === null) return failed()
-    if (old && old.json !== json && await tx(VERSIONS, 'readwrite', (s) => s.add(old), how) === null) return failed()
+    if (old && old.json !== json && !(await versionsOf(doc.docId)).some((v) => v.json === old.json)) {
+      if (await tx(VERSIONS, 'readwrite', (s) => s.add(old), how) === null) return failed()
+      await pruneVersions(doc.docId)
+    }
     unread.delete(doc.docId)
   }
   owed.get(RECOVERY)!.delete(doc.docId) // this one is newer than what was to go
@@ -564,12 +569,13 @@ export async function addVersion(doc: KernelDoc): Promise<void> {
   let snap: Snapshot
   try { snap = { docId: doc.docId, at: Date.now(), title: doc.title, json: contentOnly(doc) } } catch { return } // over the engine's limit
   await tx(VERSIONS, 'readwrite', (s) => s.add(snap), { may: () => !isBodySealed() && !owed.get(VERSIONS)!.has(doc.docId) })
-  // prune to the newest MAX_VERSIONS for this doc
-  const all = await versionsOf(doc.docId)
-  if (all.length > MAX_VERSIONS) {
-    const doomed = all.slice(MAX_VERSIONS)
-    await Promise.all(doomed.map((v) => tx(VERSIONS, 'readwrite', (s) => s.delete(v.id!))))
-  }
+  await pruneVersions(doc.docId)
+}
+
+/** Keep the newest MAX_VERSIONS of a document. */
+async function pruneVersions(docId: string): Promise<void> {
+  const doomed = (await versionsOf(docId)).slice(MAX_VERSIONS)
+  await Promise.all(doomed.map((v) => tx(VERSIONS, 'readwrite', (s) => s.delete(v.id!))))
 }
 
 export async function listVersions(docId: string): Promise<Snapshot[]> {

@@ -23967,9 +23967,10 @@ What the entry of 2026-12-22 left open.
   minute). A connection that the browser closed (site data cleared, a storage failure), or that another page needs closed, is dropped
   and opened anew. The older shared database is carried over once in a page, so nothing that was deleted comes back.
 - **What could not be read is not written over unseen.** If the copy of an earlier visit cannot be read when the document opens, it is
-  asked for once more; failing that, the next copy moves it to the versions first.
+  asked for once more; failing that, the next copy moves it to the versions first, unless they have it.
 - **A deletion does not wait, and is made up for.** Setting a password deletes the copies; if there is no database just then, they are
-  deleted as soon as there is one, though a sealed document opens it for nothing else. And the seal is asked again right before a copy
+  deleted as soon as there is one, though a sealed document opens it for nothing else. Only what was there when the deletion was asked
+  for: a copy written since, by this window or another one, stays. And the seal is asked again right before a copy
   is written, as opening may take a while.
 - **`putRecovery` still says yes or no; `recoveryFault` says why not:** too large, no room, no store, or refused by a host. For the first
   two, `noticeRecovery` has the app say one quiet sentence, once for a document and a visit; it goes when a later copy is kept. Where the
@@ -23978,6 +23979,10 @@ What the entry of 2026-12-22 left open.
 - **The size limit, corrected.** 127 MiB belongs to Chromium's newer IndexedDB engine, and a text with one character outside Latin-1
   counts two bytes for each. Measured: 153 and 158 use that engine for data kept in memory, such as private windows, and 158 also for a
   profile on disk when it is switched on; an ordinary profile kept 300 MB, and 149 has no limit in either.
+- **Follow-up, not built: a large copy as a Blob.** With that engine, text and UTF-8 bytes over the limit are refused and a Blob is kept
+  (140 MB tried; with today's engine 65, 130 and 250 MB, read back equal, the memory about the same, less disk than text). Slides 1.3.2
+  offers nothing from such a record and writes its own copy over it. To settle first: how soon the bytes of a deleted Blob leave the
+  disk (they were still there after 2.5 s), as a readable copy must go when a password is set.
 - Remembering the file handle (`save.ts`) and reading the picture cache (`blobs.ts`) settle on the transaction, too: ⌘S waited for one.
 
 Guarded by `scripts/test-autosave.ts`, `scripts/test-file-handle.ts`, `scripts/test-blobcache.ts` and, in the built apps,

@@ -243,7 +243,8 @@ ok(after.length === 4, `adding one version gives 4, not 7 — the legacy rows we
 
 // ---- a failed open, or a connection the browser closed, is not for good ------
 // One of either turned recovery off until the page was loaded again, with no word.
-{
+// (the same for every app: once is enough)
+if (APP === 'bento-slides') {
   const factory = Object.getPrototypeOf(indexedDB), real = factory.open, conns: any[] = []
   let opens = 0, plan: Array<'fail' | 'slow' | 'later'> = [], release = () => {}
   factory.open = function (name: string, v?: number) {
@@ -263,6 +264,8 @@ ok(after.length === 4, `adding one version gives 4, not 7 — the legacy rows we
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
   /** the page's clock goes on, without the wait */
   const clock = performance.now.bind(performance); let ahead = 0; performance.now = () => clock() + ahead; const pass = (ms: number) => { ahead += ms }
+  // (nor for the second attempt to read a copy)
+  const timer = globalThis.setTimeout; (globalThis as any).setTimeout = (f: () => void, ms = 0, ...a: any[]) => { const skip = ms > 900 && ms < 1100; if (skip) pass(ms); return timer(f, skip ? 0 : ms, ...a) }
   const doc = (docId: string, title: string) => ({ docId, title }) as any
   /** the browser closes what is open: site data cleared, a storage failure */
   const cut = async () => { for (const c of conns.splice(0)) { c.close(); c.onclose?.({}) } await sleep(5) }
@@ -310,10 +313,24 @@ ok(after.length === 4, `adding one version gives 4, not 7 — the legacy rows we
   await cut(); opens = 0
   const refused = [await putRecovery(doc('re-1', 'SECRET')), await getRecovery('re-1')]; await addVersion(doc('re-1', 'SECRET'))
   ok(refused[0] === false && refused[1] === null && opens === 0 && await there('re-1') === '[[],[]]', 'sealed, after the connection was lost: nothing is written, read or opened')
+  // the deletion comes late: what was written since is not its business
+  setEncryptionPassword(null); for (const id of ['re-1', 're-2']) { await putRecovery(doc(id, 'old')); await addVersion(doc(id, 'old')) }
+  await cut(); plan = ['fail', 'fail', 'fail', 'fail']; setEncryptionPassword('pw'); for (const id of ['re-1', 're-2']) { await clearRecovery(id); await clearVersions(id) }
+  setEncryptionPassword(null); await sleep(5)
+  // another window of re-2 keeps a copy, and this one of re-1, before the deletion is made
+  const other = await new Promise<any>((r) => { const q = real.call(indexedDB, EXPECTED_DB); q.onsuccess = () => r(q.result) })
+  await new Promise<void>((r) => { const t = other.transaction(['recovery', 'versions'], 'readwrite'); t.oncomplete = () => r(); const row = { docId: 're-2', at: Date.now(), title: 'theirs', json: '{}' }; t.objectStore('recovery').put(row); t.objectStore('versions').add(row) }); other.close()
+  pass(70_000); const mineKept = await putRecovery(doc('re-1', 'mine')); await putRecovery(doc('re-3', 'x')); await sleep(30); await addVersion(doc('re-1', 'mine')); await sleep(30)
+  ok(mineKept === true && await there('re-1') === '[["mine"],["mine"]]' && await there('re-2') === '[["theirs"],["theirs"]]', `a deletion that comes late takes what was there when it was asked for, not a copy written since, here or in another window (${await there('re-1')} ${await there('re-2')})`)
+  // the same copy, unreadable at one opening after the other
+  await clearVersions('re-1')
+  for (let i = 0; i < 4; i++) { await cut(); plan = ['fail', 'fail']; await getRecovery('re-1'); pass(70_000); await putRecovery(doc('re-1', i % 2 ? 'mine' : 'next')) }
+  ok(await there('re-1') === '[["mine"],["mine","next"]]', `unreadable at four openings: each copy goes to the versions once (${await there('re-1')})`)
+  await clearRecovery('re-1'); await clearVersions('re-1')
   setEncryptionPassword(null); await cut(); plan = ['slow']
   const w = putRecovery(doc('re-1', 'SECRET')), v = addVersion(doc('re-1', 'SECRET')); await sleep(20); setEncryptionPassword('pw'); release(); const during = await w; await v; await sleep(20)
   ok(during === false && await there('re-1') === '[[],[]]', 'the password is set while the database is opened again for a copy: it is not written')
-  setEncryptionPassword(null); plan = []; factory.open = real; performance.now = clock
+  setEncryptionPassword(null); plan = []; factory.open = real; performance.now = clock; globalThis.setTimeout = timer
 }
 
 // ---- why a copy was not kept, and one quiet word about it --------------------
