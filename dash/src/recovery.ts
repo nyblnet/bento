@@ -323,9 +323,9 @@ export function showRecoveryBanner(
   host: WorkbookHost, recovered: DashDoc, at: number, older = false,
   clear: (docId: string) => unknown = clearRecovery,
 ): void {
-  document.querySelector('.dxr-bar:not(.dxr-quiet)')?.remove()
+  document.querySelector('.dxr-offer')?.remove() // (not a sentence of quietBar's)
   const bar = document.createElement('div')
-  bar.className = 'dxr-bar'
+  bar.className = 'dxr-bar dxr-offer'
   bar.setAttribute('role', 'status')
 
   const when = new Date(at).toLocaleString([], {
@@ -434,9 +434,9 @@ function closeBtn(bar: HTMLElement, title: string): HTMLElement {
  * should not be racing a timer to change their mind.
  */
 export function offerUndoRestore(host: WorkbookHost, before: DashDoc, message: string): void {
-  document.querySelector('.dxr-bar:not(.dxr-quiet)')?.remove()
+  document.querySelector('.dxr-offer')?.remove() // (not a sentence of quietBar's)
   const bar = document.createElement('div')
-  bar.className = 'dxr-bar'
+  bar.className = 'dxr-bar dxr-offer'
   bar.setAttribute('role', 'status')
 
   const msg = document.createElement('span')
