@@ -58,6 +58,8 @@ export const ja: Catalog = {
   "Values that do not read as “{type}” and stay text: {n}.": "「{type}」として読み取れず、文字列のまま残した値: {n}。",
   "Days such as 3/4 were read as day and month, as your language writes them.": "3/4 のような日付は、お使いの言語の書き方に合わせて日・月の順に読み取りました。",
   "Days such as 3/4 were read as month and day, as your language writes them.": "3/4 のような日付は、お使いの言語の書き方に合わせて月・日の順に読み取りました。",
+  "Date, as your language writes it": "日付（お使いの言語の書き方）",
+  "Date and time, as your language writes them": "日付と時刻（お使いの言語の書き方）",
   "Somebody else sorted this list. The cell you were in is {cell} now.": "ほかの人がこのリストを並べ替えました。あなたがいたセルは、今は {cell} です。",
   "Somebody else sorted “{sheet}” at the same moment, and their order stands. If you need yours, sort again.": "ほかの人が同時に「{sheet}」を並べ替え、その順序が有効になりました。あなたの順序が必要な場合は、もう一度並べ替えてください。",
   "Somebody else wrote in {cell} while you sorted. What the sort had put there is gone: look at that row, or undo the sort.": "並べ替え中に、ほかの人が {cell} に入力しました。並べ替えでそこに入った内容は失われました。その行を確認するか、並べ替えを元に戻してください。",

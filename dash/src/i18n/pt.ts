@@ -71,6 +71,8 @@ export const pt: Catalog = {
   "Values that do not read as “{type}” and stay text: {n}.": "Valores que não podem ser lidos como “{type}” e continuam como texto: {n}.",
   "Days such as 3/4 were read as day and month, as your language writes them.": "Datas como 3/4 foram lidas como dia e mês, como o seu idioma as escreve.",
   "Days such as 3/4 were read as month and day, as your language writes them.": "Datas como 3/4 foram lidas como mês e dia, como o seu idioma as escreve.",
+  "Date, as your language writes it": "Data, como o seu idioma a escreve",
+  "Date and time, as your language writes them": "Data e hora, como o seu idioma as escreve",
   "Somebody else sorted this list. The cell you were in is {cell} now.": "Outra pessoa classificou esta lista. A célula em que você estava agora é {cell}.",
   "Somebody else sorted “{sheet}” at the same moment, and their order stands. If you need yours, sort again.": "Outra pessoa classificou “{sheet}” no mesmo momento, e vale a ordem dela. Se precisar da sua, classifique novamente.",
   "Somebody else wrote in {cell} while you sorted. What the sort had put there is gone: look at that row, or undo the sort.": "Outra pessoa escreveu em {cell} enquanto você classificava. O que a classificação havia colocado ali se perdeu: confira essa linha ou desfaça a classificação.",

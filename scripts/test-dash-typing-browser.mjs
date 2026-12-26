@@ -167,6 +167,27 @@ try {
     await q.close()
   })
 
+  await part("Excel's plain dates", async () => {
+    const f = '[$-sys]m/d/yyyy', p = await open(write([grid({ A1: { v: 'Day' }, A2: { v: '2026-03-04', format: f }, A3: { v: '2026-03-05', format: f }, A4: { v: '2026-04-03', format: f }, B2: { f: '=A3-A2' } })])), of = (k) => cell(p, k).innerText()
+    const was = await of('A3'); await cell(p, 'A3').click(); await p.keyboard.type('3/6/2026', PACE); await p.keyboard.press('Enter'); eq([was, await of('A3'), (await held(p, 'A3')).v, await of('B2')], ['3/5/2026', '3/6/2026', '2026-03-06', '2'], 'typed as it is shown, it is a day, and formulas count with it')
+    await cell(p, 'A3').click(); const list = p.locator('[data-dp-field="number-format"]'); if (await list.count()) eq(await list.evaluate((e) => e.selectedOptions[0].textContent), 'Date, as your language writes it', 'the format list has a name for it')
+    await cell(p, 'A2').click(); await p.keyboard.press('ControlOrMeta+Shift+l'); await p.waitForTimeout(150); await p.locator('.dg-fbtn').first().click(); await p.waitForTimeout(150); const shown = await p.locator('.dfx').innerText(); await p.locator('.dfx-op').selectOption({ index: 1 }); const op = await p.locator('.dfx-op').evaluate((e) => e.selectedOptions[0].textContent); await p.locator('.dfx-a').fill('3/6/2026'); await p.locator('[data-a="apply"]').click(); await p.waitForTimeout(200)
+    eq([/3\/4\/2026/.test(shown), await p.evaluate(() => [...document.querySelectorAll('.dg-cell[data-key^="A"]')].map((e) => e.innerText.trim()).filter((x) => /\d/.test(x)).join())], [true, '3/6/2026,4/3/2026'], `a filter asks as the cells show it (${op})`); await p.close()
+  })
+
+  await part('hours in a dataset', async () => {
+    const p = await open(write([table({ rids: [[1, 3]], columns: [{ id: 'k', name: 'Kind', type: 'text' }, { id: 'n', name: 'Hours', type: 'number', format: '[h]:mm:ss' }, { id: 'd', name: 'Day', type: 'date', format: '[$-sys]m/d/yyyy' }], data: { k: { enc: 'raw', v: ['a', 'b', 'c'] }, n: { enc: 'raw', v: [25.6 / 24, 17.6 / 24, 1] }, d: { enc: 'raw', v: ['2026-03-04', '2026-03-05', null] } }, totals: { n: 'sum' } })]))
+    await at(p, 1, 'n').click(); const bar = await p.locator('.dx-fx-input').inputValue(); await p.keyboard.type('1:30', PACE); await p.keyboard.press('Enter'); await at(p, 2, 'n').click(); await p.keyboard.type('40:15', PACE); await p.keyboard.press('Enter'); await p.waitForTimeout(80)
+    eq([bar.trim(), await at(p, 1, 'n').innerText(), await stored(p, 'n', 1), await at(p, 2, 'n').innerText(), await p.locator('.dv-bad').count(), /67:21:00/.test(await p.locator('.dg-tot, .dg-foot').allInnerTexts().then((l) => l.join(' ')))], ['17:36', '1:30:00', 0.0625, '40:15:00', 0, true], 'are typed as hours, offered as hours, and add up')
+    await p.locator('.dg-h[data-col="d"]').hover(); await p.locator('[data-filter="d"]').click(); await p.waitForTimeout(150); const menu = p.locator('.dfx'); eq([(await at(p, 0, 'd').innerText()), /2026-03-04/.test(await menu.first().innerText())], ['2026-03-04', true], 'the filter lists days as the column shows them'); await p.close()
+  })
+
+  await part('one day, two orders', async () => {
+    const f = '[$-sys]m/d/yyyy', url = write([grid({ A2: { v: '2026-03-04', format: f } })]).replace(/$/, ''), l = []; const { readFileSync, writeFileSync: put } = await import('node:fs'), file = fileURLToPath(url); put(file, readFileSync(file, 'utf8').replace('"title":"Typing"', `"title":"Typing","collab":{"on":true,"room":"w-day","key":"${'K'.repeat(43)}"}`))
+    const ctx = await b.newContext({ locale: 'en-US' }), other = await b.newContext({ locale: 'en-GB' }); for (const c of [ctx, other]) { await c.route(/^https?:/, (r) => r.abort()); await c.routeWebSocket(/.*/, (ws) => ws.close()); const p = await c.newPage(); await p.goto(url); await p.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-sizer .dg-cell')); await cell(p, 'A3').click(); await p.evaluate((f) => window.bento.commit({ op: 'setCanvasCells', sheet: 'g', cells: { A3: { format: f } } }), f); await p.keyboard.type('3/6/2026', PACE); await p.keyboard.press('Enter'); await p.waitForTimeout(100); l.push([await cell(p, 'A2').innerText(), await cell(p, 'A3').innerText(), (await held(p, 'A3')).v]); await c.close() }
+    eq(l, [['3/4/2026', '3/6/2026', '2026-03-06'], ['04/03/2026', '03/06/2026', '2026-06-03']], 'the same day in an American and a British window, and 3/6 typed in each is what each reads')
+  })
+
   await part('a double-click', async () => {
     // (the first press draws the cells anew, and then the browser sends no dblclick at all: it opened nothing, in either grid)
     const p = await open(write([grid({ F6: { v: 'one two three' }, H6: { f: '=1+1' } }), table({ id: 'u', name: 'U', rids: [[1, 1]], columns: [{ id: 'k', name: 'Kind', type: 'text', w: 200 }], data: { k: { enc: 'raw', v: ['a'] } }, placed: { on: 'g', r: 0, c: 0 } })])), inside = async (l) => { const q = await l.boundingBox(); return [q.x + 12, q.y + q.height / 2] }

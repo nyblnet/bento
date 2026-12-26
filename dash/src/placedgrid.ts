@@ -24,6 +24,7 @@
 
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnType, DashDoc, TableSheet } from './model.ts'
 import type { Patch } from './store.ts'
+import { readHours, showsHours } from './format.ts'
 import { formatRef, parseRef } from './a1.ts'
 import { holdsContent, withoutContent } from './canvascell.ts'
 export { holdsContent, withoutContent } from './canvascell.ts'
@@ -103,9 +104,11 @@ export function placedTextPatch(
   return { patches: [...valuePatches(t, col, rid, v), ...widened(t, col, [v])] }
 }
 
-/** A column that dash called text or a day by its first value (`seen`) holds a number that is typed there later as a number, or it would be
+/** What is typed in this column is this number, where its type alone does not say so. Hours, where it shows hours. And a column that dash called text or a day by its first value (`seen`) holds a number that is typed there later as a number, or it would be
  *  missing in a sum. Only one that is shown as it was typed: `007` stays text. */
-export const plainNumber = (col: Pick<Column, 'type' | 'seen'>, text: string): number | undefined => { const s = text.trim(); return typeof col.seen === 'string' && (col.type === 'text' || col.type === 'date') && s !== '' && Number.isFinite(Number(s)) && String(Number(s)) === s ? Number(s) : undefined }
+export const plainNumber = (col: Pick<Column, 'type' | 'seen' | 'format'>, text: string): number | undefined => { const s = text.trim(), hours = col.type === 'number' && showsHours(col.format) ? readHours(s) : null; return hours !== null ? hours : typeof col.seen === 'string' && (col.type === 'text' || col.type === 'date') && s !== '' && Number.isFinite(Number(s)) && String(Number(s)) === s ? Number(s) : undefined }
+/** Is it a sign, digits and a sign, to which a decimal can be added? (`0.00E+00`, `mm:ss.0`, `# ?/?` and a format of several parts are not) */
+export const plainDigits = (format: string): boolean => /^[^0#?;[\]:/E]*[#0,]*0(?:\.0+)?[^0#?;[\]:/E]*$/.test(format.replace(/\[\$[^\]]*\]|"[^"]*"/g, ''))
 /** `$#,##0` with so many decimals */
 export const withDecimals = (format: string, dp: number): string => format.replace(/0(?:\.0+)?(?=[^0#]*$)/, dp ? `0.${'0'.repeat(dp)}` : '0')
 const decimalsIn = (format: string): number => /0\.(0+)(?=[^0#]*$)/.exec(format)?.[1].length ?? 0
@@ -120,7 +123,7 @@ export function decimalsOf(l: readonly unknown[], format: string): number {
  *  somebody chose stays. */
 export function widened(t: TableSheet, col: Column, l: readonly unknown[]): Patch[] {
   const f = col.format
-  if (typeof f !== 'string' || !f || col.seen !== f || f.includes(';')) return []
+  if (typeof f !== 'string' || !f || col.seen !== f || !plainDigits(f)) return []
   const dp = decimalsOf(l, f)
   if (dp <= decimalsIn(f)) return []
   const format = withDecimals(f, dp)

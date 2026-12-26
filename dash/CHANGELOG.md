@@ -83,6 +83,13 @@ The version that came out of watching somebody use 0.2.0.
 - **Number formats from Excel show what Excel shows:** thousands (`12.0k`), hours
   past a day (`36:00`), leading zeros, fractions, phone numbers, scientific and
   accounting. Some showed another number. They go back to Excel as they were.
+- **Excel's own formats come in as they are.** Numbers in brackets for negatives no
+  longer get a dollar sign, durations stay durations, and scientific numbers and
+  fractions keep their look. A plain Excel date shows the way your language
+  writes dates, and you can type and filter it that way. Hours past a day in a
+  list are no longer cut to the time of day.
+- **Names are not made "no":** a column of words can no longer be changed to Yes/No
+  by accident, which turned every word into FALSE.
 - **An open menu has the keys:** arrows, Enter, Escape and first letters. What you
   type no longer lands in a cell behind it.
 - **Text that a sum leaves out is marked** when it reads as a number, in a column

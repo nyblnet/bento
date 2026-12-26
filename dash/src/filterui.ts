@@ -65,7 +65,7 @@ import type { ColumnType, TableSheet } from './model.ts'
 import type { ColumnFilter, Predicate } from './filter.ts'
 import { BLANK_KEY, buildOrder, distinctValues, matchKey } from './filter.ts'
 import { readCell, type Store } from './store.ts'
-import { listLabel } from './format.ts'
+import { formatTemporalValue, isSystemDate, readSystemDate, SYSTEM_DATE_TIME, listLabel } from './format.ts'
 import {
   autoFitWidth, setHidden, freezeAt, readFrozen, resizeColumn,
 } from './rowcol.ts'
@@ -413,6 +413,8 @@ export function columnMenuReason(grid: GridLike): string {
 export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
   if (columnMenuReason(o.grid)) return null
   const shared = o.shared
+  /** a value as its cells show it: on a spreadsheet, a plain Excel date in the viewer's order (with its time, or two of one day look alike) */
+  const said = (v: unknown): string => (shared && isSystemDate(col?.format) ? formatTemporalValue(v, typeof v === 'string' && v.includes(':') ? SYSTEM_DATE_TIME : col?.format) : null) ?? listLabel(v, col)
   // CAPTURED ONCE, at the moment the caret was clicked — the menu is about THIS
   // sheet's column, and ctrl+PgDn switches sheets without dismissing a popover.
   // Re-reading `grid.sheet` when an item is picked is a throw on a spreadsheet
@@ -508,7 +510,7 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
       // not its value, and BLANK_KEY is the single spelling of which one it is
       // AS THE COLUMN SHOWS IT: £4,300 in a money column, never the stored
       // 4300 (format.ts `listLabel` says why, and why Yes/No stays as stored).
-      const label = k === BLANK_KEY ? t('(Blanks)') : listLabel(v, col)
+      const label = k === BLANK_KEY ? t('(Blanks)') : said(v)
       return `<label class="dfx-item"><input type="checkbox" data-k="${esc(k)}"` +
         `${ticked.has(k) ? ' checked' : ''}><span>${esc(label)}</span></label>`
     }).join('')
@@ -588,6 +590,8 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
     allEl.checked = all
   }
 
+  /** (a day as its cells show it is the day that they hold) */
+  const asKept = (x: string): string => (shared && isSystemDate(col.format) ? readSystemDate(x) ?? x : x)
   const ticks = (): Predicate | null => checklistPredicate(ticked, known, { keys: fullKeys, complete: !full.truncated })
   const applyTicks = (): void => {
     by = 'list'
@@ -597,7 +601,7 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
 
   const repaintList = (): void => {
     shown = distinctValues(get, o.colId, rows, LIST_CAP,
-      { rows: base ?? undefined, match: query || undefined, display: (v) => listLabel(v, col) })
+      { rows: base ?? undefined, match: query || undefined, display: said })
     for (const v of shown.values) known.set(matchKey(v), v)
     listEl.innerHTML = listHtml()
     noteEl.innerHTML = noteHtml()
@@ -656,13 +660,13 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
       if (shared) {
         close()
         if (a === 'asc' || a === 'desc') shared.sort?.(a); else if (a === 'again') shared.again(); else if (a === 'off') shared.off()
-        else shared.apply(a === 'apply' ? (by === 'cond' ? buildPredicate(op, aEl.value, bEl.value, type) : ticks()) : null)
+        else shared.apply(a === 'apply' ? (by === 'cond' ? buildPredicate(op, asKept(aEl.value), asKept(bEl.value), type) : ticks()) : null)
         return
       }
       if (a === 'asc' || a === 'desc') o.grid.addSort(o.colId, a)
       else if (a === 'apply') {
         o.grid.setFilter(o.colId,
-          predToFilter(o.colId, buildPredicate(op, aEl.value, bEl.value, type)))
+          predToFilter(o.colId, buildPredicate(op, asKept(aEl.value), asKept(bEl.value), type)))
       } else if (a === 'clearcol') o.grid.setFilter(o.colId, null)
       else if (a === 'clear') o.grid.clearView()
       else if (a === 'hide') o.store.commit(setHidden(sheet, o.colId, true) as never)

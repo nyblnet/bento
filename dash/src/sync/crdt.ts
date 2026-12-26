@@ -2346,7 +2346,7 @@ export class DashSync {
    */
   private retyped(doc: DashDoc, p: Extract<Patch, { op: 'setColumn' }>): { column: Column; data: ColumnData } | null {
     const sheet = tableOf(doc, p.sheet), was = sheet?.data[p.col]
-    if (!sheet || !was || was.enc === 'pack' || (p.data === undefined && p.patch.type === undefined)) return null
+    if (!sheet || !was || was.enc === 'pack' || p.bare || (p.data === undefined && p.patch.type === undefined)) return null
     const scratch = { sheets: [{ ...sheet, columns: sheet.columns.map((c) => (c.id === p.col ? clone(c) : c)), data: { [p.col]: clone(was) } }] } as unknown as DashDoc
     applyPatch(scratch, clone(p))
     const t = scratch.sheets[0] as TableSheet, data = t.data[p.col], n = rleCount(sheet.rids)
@@ -5253,7 +5253,8 @@ export class DashSync {
   /** Called with every insert or delete made on screen; `own`: by this person. */
   onLines?: (s: { sheet: string; axis: AxisName; at: number; count: number }, own: boolean) => void
   /** …and with what this person typed not long ago in a line, or a sheet, that is deleted */
-  onTaken?: (s: { sheet: string; axis: AxisName | 'sheet' | 'range' | 'type'; at: number; said: string[] }) => void
+  /** (`cells`, of a type: where they were typed; some may come back with the other's next edits, `notThere`) */
+  onTaken?: (s: { sheet: string; axis: AxisName | 'sheet' | 'range' | 'type'; at: number; said: string[]; cells?: Array<{ col: string; rid: number }> }) => void
   /** cells written here, and when */
   private typed = new Map<string, number>()
   /** …and by which edit of this session */
@@ -5678,7 +5679,7 @@ export class DashSync {
   /** …and in a dataset: what goes with these rows or columns, or is not in the spreadsheet that somebody made of it (`now`). */
   private takenIn(t: TableSheet, axis: 'row' | 'col' | 'sheet' | 'range' | 'type', gone: (rid: number, col: string) => boolean, now?: CanvasSheet, heard?: Record<string, number>): void {
     if (!this.onTaken || !this.typed.size) return
-    const said: string[] = [], when = Date.now(), rids = rleExpand(t.rids)
+    const said: string[] = [], cells: Array<{ col: string; rid: number }> = [], when = Date.now(), rids = rleExpand(t.rids)
     const known = (k: string): boolean => !!heard && typeof heard[this.actor] === 'number' && (this.typedAs.get(k) ?? 0) <= heard[this.actor]
     // (the name or the formula of a column, too)
     if (axis !== 'row') for (const [k, at] of this.typed) {
@@ -5692,11 +5693,12 @@ export class DashSync {
       if (i < 0 || when - at > 120_000 || !gone(rid, col) || known(k)) continue
       const node = rowNode(t.id, rid), c = t.cells?.[m], r = rids.indexOf(rid), v = c?.f ?? c?.v ?? (t.data[col] && r >= 0 ? readCell(t.data[col], r) : undefined)
       if (v === undefined || v === null || v === '' || (this.reg(node, vKey(col))?.[1] !== this.actor && this.reg(node, oKey(col))?.[1] !== this.actor)) continue
+      if (axis === 'type') cells.push({ col, rid })
       if (now) { const there = now.cells[formatRef({ row: r + 1, col: t.columns.findIndex((x) => x.id === col), absRow: false, absCol: false })]; if (there && (c?.f !== undefined ? there.f !== undefined : String(there.v) === String(v))) continue }
       said.push(String(v).slice(0, 80))
       this.typed.delete(k)
     }
-    if (said.length) this.onTaken({ sheet: t.id, axis, at: 0, said })
+    if (said.length) this.onTaken({ sheet: t.id, axis, at: 0, said, ...(axis === 'type' ? { cells } : {}) })
   }
   private takenSheet(sh: string): void {
     if (!this.onTaken || !this.typed.size) return
@@ -7725,3 +7727,11 @@ function fitted(doc: DashDoc, p: Patch): Patch | null {
 
 /** Exposed for the convergence rig, as store.ts does — not an app surface. */
 export const _internals = { rleExpand, rleCompress, rleIndex, rleAt, permuteRows, longestIncreasing }
+
+/** What somebody typed in a column that got another type meanwhile (`onTaken`), and is not in it now that everybody has heard of everything. */
+export function notThere(doc: DashDoc, s: { sheet: string; said: string[]; cells?: Array<{ col: string; rid: number }> }): string[] {
+  const t = tableOf(doc, s.sheet)
+  if (!t || !s.cells) return s.said
+  const first = s.said.length - s.cells.length // (a name or a formula stands before them)
+  return s.said.filter((x, i) => { const c = s.cells![i - first], d = c && t.data[c.col]; return !d || String(readCell(d, rleIndex(t.rids, c.rid)) ?? '').slice(0, 80) !== x })
+}

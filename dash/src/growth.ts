@@ -14,7 +14,7 @@ import { canvasShown, holdsContent } from './canvascell.ts'
 import { APPEARANCE_FIELDS, type CanvasCell, type CanvasSheet, type Column, type ColumnData, type ColumnType, type DashDoc, type TableSheet } from './model.ts'
 import { protectionHits } from './protect.ts'
 import { mergeAt, mergesOf } from './merge.ts'
-import { decimalsOf, plainNumber, widened, withDecimals } from './placedgrid.ts'
+import { decimalsOf, plainDigits, plainNumber, widened, withDecimals } from './placedgrid.ts'
 import { runAt } from './outline.ts'
 import { filterOf, hiddenRows } from './sheetfilter.ts'
 import { readTemporal } from './datetime.ts'
@@ -104,7 +104,7 @@ function kindOf(l: readonly CanvasCell[]): { type: ColumnType; format?: string }
   const one = l.every((c) => c.format === l[0].format) ? l[0].format : undefined, numbers = l.filter((c) => typeof c.v === 'number')
   if (numbers.length && numbers.length * 2 >= l.length) {
     // (`$5` and `$6.50` are both dollars)
-    const f = numbers.map((c) => c.format ?? ''), base = withDecimals(f[0], 0), same = !!f[0] && !f[0].includes(';') && f.every((x) => withDecimals(x, 0) === base)
+    const f = numbers.map((c) => c.format ?? ''), base = withDecimals(f[0], 0), same = !!f[0] && plainDigits(f[0]) && f.every((x) => withDecimals(x, 0) === base)
     return { type: 'number', ...(same ? { format: withDecimals(f[0], Math.max(...f.map((x) => /0\.(0+)(?=[^0#]*$)/.exec(x)?.[1].length ?? 0), decimalsOf(numbers.map((c) => c.v), f[0]))) } : one ? { format: one } : {}) }
   }
   if (l.every((c) => typeof c.v === 'boolean')) return { type: 'bool' }

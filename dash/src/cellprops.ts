@@ -103,7 +103,7 @@
 
 import './cellprops.css'
 import { t } from './i18n.ts'
-import { formatValue, formatTemporalValue, readPattern, typedNumber, viewerDecimal, shownCode, spacedNumber, dayFirst, TYPE_LABEL } from './format.ts'
+import { formatValue, formatTemporalValue, readPattern, typedNumber, viewerDecimal, shownCode, spacedNumber, dayFirst, isSystemDate, readHours, readSystemDate, showsHours, typedHours, SYSTEM_DATE, SYSTEM_DATE_TIME, TYPE_LABEL } from './format.ts'
 import { readEntryNumber, type EntryNumber } from './import.ts'
 import { formatRef } from './a1.ts'
 import { isFormula } from './cellformula.ts'
@@ -422,9 +422,11 @@ export function coerceInput(prev: CanvasCell | undefined, text: string): CanvasC
     (choice.kind === 'number' || choice.kind === 'currency' || choice.kind === 'percent')
 
   // hours past a day, in a cell that shows them: `40:00` (as a time of day it is none, and it would be text)
-  const span = has && /\[(?:h+|m+|s+)\]/i.test(rest.format as string) ? /^(-?)(\d{1,6}):([0-5]\d)(?::([0-5]\d))?$/.exec(s) : null
-  if (span && (span[1] || Number(span[2]) > 23)) return { ...rest, v: (span[1] ? -1 : 1) * (Number(span[2]) * 3600 + Number(span[3]) * 60 + Number(span[4] ?? 0)) / 86_400 }
-  if (span) { const tm = readTypedTime(s); if (tm) return { ...rest, v: tm } }
+  const span = has && showsHours(rest.format) ? readHours(s) : null
+  if (span !== null && (span < 0 || span >= 1)) return { ...rest, v: span }
+  if (span !== null) { const tm = readTypedTime(s); if (tm) return { ...rest, v: tm } }
+
+  if (isSystemDate(rest.format)) { const own = readSystemDate(s); if (own) return { ...rest, v: own } }
 
   // rule 3: strict (leading zeros are a label) unless the cell says it is a quantity
   const num = readTypedNumber(s, { strict: !numeric })
@@ -578,6 +580,7 @@ export function enteredForm(cell: CanvasCell | undefined): string {
  */
 export function enteredNumber(v: number, kind: 'percent' | 'currency' | 'plain', fmt?: string): string {
   if (!Number.isFinite(v)) return String(v)
+  if (showsHours(fmt)) return typedHours(v) ?? typedNumber(v)
   if (kind === 'percent') {
     const shown = Number((v * 100).toPrecision(15))
     // full precision, but never the binary noise of ×100 (0.07·100)
@@ -869,7 +872,7 @@ const valueType = (v: unknown): ColumnType =>
 // still writes its own `format`, a spreadsheet cell still writes its own.
 
 /** What the preset select can stand on besides a FormatKind. */
-export type FormatOption = FormatKind | 'inherit'
+export type FormatOption = FormatKind | 'inherit' | 'sysdate' | 'sysdatetime'
 
 export interface NumberFormatCtx {
   host: HTMLElement
@@ -903,6 +906,7 @@ export function formatOptionFor(
   fmt: string | undefined, kinds: readonly FormatOption[],
 ): FormatOption | 'custom' {
   if (!fmt) return kinds.includes('inherit') ? 'inherit' : 'general'
+  if (isSystemDate(fmt)) return fmt === SYSTEM_DATE ? 'sysdate' : 'sysdatetime'
   if (isCustomPattern(fmt)) return 'custom'
   const k = classifyFormat(fmt).kind
   return kinds.includes(k) ? k : 'custom'
@@ -935,13 +939,15 @@ export function buildNumberFormat(ctx: NumberFormatCtx): void {
   }
 
   const options: Array<readonly [string, string]> = [
-    ...kinds.map((k) => [k, k === 'inherit' ? t('Same as column') : kindLabel(k)] as const),
+    ...kinds.flatMap((k): Array<readonly [string, string]> => [[k, k === 'inherit' ? t('Same as column') : kindLabel(k as FormatKind)],
+      ...(k === 'date' ? [['sysdate', t('Date, as your language writes it')] as const] : k === 'datetime' ? [['sysdatetime', t('Date and time, as your language writes them')] as const] : [])]),
     ['custom', t('Custom…')] as const,
   ]
   const sel = kit.select(options, shown, (v) => {
     if (v === 'custom') { customOpen = ctx.key; focusPattern = true; ctx.rerender(); return }
     customOpen = null
     if (v === 'inherit' || v === 'general') { w(undefined); ctx.rerender(); return }
+    if (v === 'sysdate' || v === 'sysdatetime') { w(v === 'sysdate' ? SYSTEM_DATE : SYSTEM_DATE_TIME); ctx.rerender(); return }
     const kind = v as FormatKind
     // No pattern yet: the preset's own defaults. A pattern already: keep the
     // decimals its author chose — switching Currency to Number must not

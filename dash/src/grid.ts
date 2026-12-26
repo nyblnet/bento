@@ -2182,7 +2182,7 @@ export class Grid {
         if (holdsContent(had) && !done.has(`${c.id}:${rid}`)) { own.push(`${c.id}:${rid}`); left.push(withoutContent(had)) }
         const e = byCol.get(c.id) ?? { rids: [], v: [] }
         // (text from another program: `777` in a column of numbers is a number, as it is typed)
-        e.rids.push(rid); e.v.push(typeof val === 'string' && c.type !== 'text' && !c.kind ? coerceForColumn(val, c.type) : val)
+        e.rids.push(rid); e.v.push(typeof val === 'string' && c.type !== 'text' && !c.kind ? plainNumber(c, val) ?? coerceForColumn(val, c.type) : val)
         byCol.set(c.id, e)
       })
     })
@@ -2808,7 +2808,7 @@ export class Grid {
       const f = formula ? translateCellFormula(text.trim(), 0, this.fileColDelta(cur.col, c)) : undefined
       out.set(c, Array.from({ length: b.bottom - b.top + 1 }, () => f !== undefined
         ? { f, src: cur.row - b.top }
-        : { v: coerceForColumn(text, col.type) }))
+        : { v: plainNumber(col, text) ?? coerceForColumn(text, col.type) }))
     }
     this.writeTableFill(b, 0, out)
   }

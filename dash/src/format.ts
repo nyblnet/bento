@@ -158,6 +158,7 @@ export function shownCode(v: unknown, fmt: unknown): Shown | null {
   if (typeof v !== 'string') return null
   const t = readTemporal(v)
   if (t) {
+    if (t.kind !== 'time' && (fmt === SYSTEM_DATE || fmt === SYSTEM_DATE_TIME)) { const text = systemDate(t, fmt === SYSTEM_DATE_TIME); if (text !== null) return { text } }
     const serial = t.kind === 'time' ? t.days : serialOfDays(t.days)
     return datePartFor(fmt, serial) ? formatCode(serial, fmt, engineOpts()) : null
   }
@@ -272,6 +273,46 @@ export function formatNumber(n: number, fmt: string): string {
   const p = readPattern(fmt)
   const shown = p.pct ? n * 100 : n
   return assemble(shown, p, p.dp ?? (shown % 1 === 0 ? 0 : 2), p.group)
+}
+
+/** Excel's short date of the system (its formats 14 and 22, which go by number): everybody sees it as their own language writes a date. The
+ *  rest of the code is for whoever does not know the mark, an older dash. */
+export const SYSTEM_DATE = '[$-sys]m/d/yyyy', SYSTEM_DATE_TIME = '[$-sys]m/d/yyyy h:mm'
+/** Is it a format that shows a number as hours: `[h]:mm`, `h:mm:ss`? */
+export const showsHours = (f: unknown): boolean => typeof f === 'string' && (/\[(?:h+|m+|s+)\]/i.test(f) || isTimeOnlyPattern(f))
+/** Hours typed where hours are shown, as the days that Excel counts them in: `1:30`, `40:00`, `-0:15:30`. */
+export function readHours(text: string): number | null {
+  const m = /^(-?)(\d{1,6}):([0-5]\d)(?::([0-5]\d))?$/.exec(text.trim())
+  return m ? ((m[1] ? -1 : 1) * (Number(m[2]) * 3600 + Number(m[3]) * 60 + Number(m[4] ?? 0))) / 86_400 : null
+}
+/** …and such a number as somebody would type it, or null when it is no whole number of seconds. */
+export function typedHours(n: number): string | null {
+  const s = Math.round(Math.abs(n) * 86_400)
+  if (!Number.isFinite(n) || s > 3.6e9 || Math.abs(Math.abs(n) * 86_400 - s) > 1e-4) return null
+  const two = (x: number): string => String(x).padStart(2, '0')
+  return `${n < 0 ? '-' : ''}${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}${s % 60 ? `:${two(s % 60)}` : ''}`
+}
+export const isSystemDate = (f: unknown): boolean => f === SYSTEM_DATE || f === SYSTEM_DATE_TIME
+/** What such a cell shows can be typed into it, and asked for in its filter: 3/4/2026 in the order that the viewer sees. The day as dash
+ *  keeps it, or null when it is none. (Anywhere else 3/4 is two days, and is not guessed.) */
+export function readSystemDate(text: string): string | null {
+  const x = text.trim().replace(/[\u200e\u200f]/g, '').replace(/(\d) г\./, '$1'), // (Bulgarian: 4.03.2026 г.)
+     at = /(?:,? +(\d{1,2}):(\d{2})(?::(\d{2}))?(?: ?([ap])\.?m\.?)?)$/i.exec(x), day = (at ? x.slice(0, at.index) : x).trim()
+  // (the year first: 2026. 3. 4. in Korean, 2026/3/4 in Japanese)
+  const front = /^(\d{4})([/.-]) ?(\d{1,2})\2 ?(\d{1,2})\.?$/.exec(day), m = front ? null : /^(\d{1,2})([/.-]) ?(\d{1,2})\2 ?(\d{4}|\d{2})\.?$/.exec(day)
+  if (!front && !m) return null
+  const a = Number(m?.[1]), b = Number(m?.[3]), y = front ? Number(front[1]) : m![4].length === 2 ? Number(m![4]) + (Number(m![4]) < 30 ? 2000 : 1900) : Number(m![4]), first = a > 12 || (b <= 12 && dayFirst())
+  const d = front ? Number(front[4]) : first ? a : b, mo = front ? Number(front[3]) : first ? b : a, on = new Date(Date.UTC(y, mo - 1, d)), two = (n: string | number): string => String(n).padStart(2, '0')
+  let h = Number(at?.[1] ?? 0)
+  if (at?.[4]) { if (h < 1 || h > 12) return null; h = (h % 12) + (/p/i.test(at[4]) ? 12 : 0) }
+  if (on.getUTCMonth() !== mo - 1 || on.getUTCDate() !== d || h > 23 || Number(at?.[2] ?? 0) > 59 || Number(at?.[3] ?? 0) > 59) return null
+  return `${String(y).padStart(4, '0')}-${two(mo)}-${two(d)}${at ? ` ${two(h)}:${at[2]}${at[3] ? `:${at[3]}` : ''}` : ''}`
+}
+function systemDate(t: { days: number }, time: boolean): string | null {
+  try {
+    const at = new Date(Math.floor(t.days * 1440 + 1e-4) * 60_000)
+    return new Intl.DateTimeFormat(forReading(), { year: 'numeric', month: 'numeric', day: 'numeric', timeZone: 'UTC', calendar: 'gregory', numberingSystem: 'latn' }).format(at).replace(/[\u200e\u200f]/g, '') + (time ? ` ${at.getUTCHours()}:${String(at.getUTCMinutes()).padStart(2, '0')}` : '')
+  } catch { return null }
 }
 
 /**

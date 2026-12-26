@@ -46,6 +46,7 @@ import { mountPanels, KIT, type Panels } from './panels.ts'
 import { installStory, closeStoryEditor } from './story.ts'
 import { Dashboard } from './dashboard.ts'
 import { SyncSession } from './sync/session.ts'
+import { notThere } from './sync/crdt.ts'
 import { mountPresence } from './presenceui.ts'
 import { mountCellHistory } from './cellhistoryui.ts'
 import { ShareUi } from './shareui.ts'
@@ -1912,7 +1913,12 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     const f = fieldOf(e)
     if (f?.matches('[role=dialog]')) setTimeout(() => { if (!f.isConnected) ends(f) }); else if (f) ends(f)
   })
-  sync.onTaken = (s) => showFindings(findingsEl, [{ message: (s.axis === 'type' ? t('Somebody else changed the type of the column you had just typed in. Not in it: {what}.') : s.axis === 'range' ? t('Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.') : s.axis === 'sheet' ? t('Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.') : s.axis === 'row' ? t('Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.') : t('Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.')).replace('{what}', () => quoted(s.said)) }])
+  sync.onTaken = (s) => {
+    if (s.axis !== 'type') { taken(s); return }
+    // (what the other window gives back when it hears of it is not lost: asked again in a moment)
+    setTimeout(() => { const said = notThere(store.doc, s); if (said.length) taken({ ...s, said }) }, 2_000)
+  }
+  const taken = (s: Parameters<NonNullable<typeof sync.onTaken>>[0]): void => showFindings(findingsEl, [{ message: (s.axis === 'type' ? t('Somebody else changed the type of the column you had just typed in. Not in it: {what}.') : s.axis === 'range' ? t('Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.') : s.axis === 'sheet' ? t('Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.') : s.axis === 'row' ? t('Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.') : t('Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.')).replace('{what}', () => quoted(s.said)) }])
   grid.onEditLost = (axis, text) => {
     if (text.trim()) showFindings(findingsEl, [{ message: (axis === 'sheet' ? t('Somebody else deleted the sheet you were typing in. You had typed: {what}') : axis === 'row' ? t('Somebody else deleted the row you were typing in. You had typed: {what}') : t('Somebody else deleted the column you were typing in. You had typed: {what}')).replace('{what}', () => `“${text}”`) }])
     grid.focusGrid()

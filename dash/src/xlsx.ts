@@ -85,7 +85,7 @@ import { outlineAttrs, outlineFromXlsx, outlineOf, outlineToXlsx, runAt, sheetFo
 import { hasProtection } from './protect.ts'
 import { t } from './i18n.ts'
 import { chartParts, placeCharts, readCharts, type ChartParts, type FoundChart, type HiddenCells } from './xlsxchart.ts'
-import { TYPE_LABEL, formatValue, readPattern, shownCode } from './format.ts'
+import { SYSTEM_DATE, SYSTEM_DATE_TIME, TYPE_LABEL, formatValue, readPattern, shownCode } from './format.ts'
 import { readCell, type Patch } from './store.ts'
 import type {
   CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, ColumnType, DashDoc,
@@ -342,26 +342,22 @@ export function isoToSerial(iso: string): number | null {
 // --- number formats ------------------------------------------------------------
 
 /**
- * The built-in format ids every consumer is required to know. Only the ones
- * that CHANGE A TYPE are listed: 14–22 are dates and times, 9/10 are percent,
- * 5–8 and 37–44 are currency/accounting. Everything else is a number, and 49
- * (`@`) is text.
+ * THE BUILT-IN FORMATS. Excel writes them by number alone, without their code, so these are the most frequent ones in real files. Each has
+ * the code that Microsoft documents for it and goes the way of every other code. (They stood here as classes of format, and 12,000
+ * under `#,##0_);(#,##0)` came in as $12,000.00.) 14 and 22 are the system's own short date: whoever looks sees their own order
+ * (format.ts `SYSTEM_DATE`), and they go back by number.
  *
- * The CJK block (27–36, 50–58) is date formats in the Japanese, Chinese and
- * Korean locales. They are omitted deliberately: they are locale-dependent, a
- * file carrying them will normally also carry an explicit custom format, and
- * claiming a range we have not tested is how a number column becomes a column
- * of 1970s dates.
+ * Not here: 27 to 36 and 50 to 58, dates of the Japanese, Chinese and Korean Excel, which say something else in each.
  */
-const BUILTIN: Record<number, 'date' | 'time' | 'percent' | 'money' | 'text'> = {
-  5: 'money', 6: 'money', 7: 'money', 8: 'money',
-  9: 'percent', 10: 'percent',
-  14: 'date', 15: 'date', 16: 'date', 17: 'date', 18: 'time', 19: 'time',
-  20: 'time', 21: 'time', 22: 'date',
-  37: 'money', 38: 'money', 39: 'money', 40: 'money',
-  41: 'money', 42: 'money', 43: 'money', 44: 'money',
-  45: 'time', 46: 'time', 47: 'time',
-  49: 'text',
+const BUILTIN: Readonly<Record<number, string>> = {
+  0: 'General', 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00',
+  5: '$#,##0_);($#,##0)', 6: '$#,##0_);[Red]($#,##0)', 7: '$#,##0.00_);($#,##0.00)', 8: '$#,##0.00_);[Red]($#,##0.00)',
+  9: '0%', 10: '0.00%', 11: '0.00E+00', 12: '# ?/?', 13: '# ??/??',
+  14: SYSTEM_DATE, 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss', 22: SYSTEM_DATE_TIME,
+  37: '#,##0_);(#,##0)', 38: '#,##0_);[Red](#,##0)', 39: '#,##0.00_);(#,##0.00)', 40: '#,##0.00_);[Red](#,##0.00)',
+  41: '_(* #,##0_);_(* (#,##0);_(* "-"_);_(@_)', 42: '_($* #,##0_);_($* (#,##0);_($* "-"_);_(@_)',
+  43: '_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)', 44: '_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_)',
+  45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss.0', 48: '##0.0E+0', 49: '@',
 }
 
 const CURRENCY = /[$£€¥₹₩]|\[\$|"[A-Z]{3}"/
@@ -571,7 +567,7 @@ function readStyles(xml: string): Styles {
   if (block) {
     for (const e of elements(block.body, 'xf')) {
       const id = Number(attr(e.a, 'numFmtId') ?? 0)
-      xf.push(codes.get(id) ?? BUILTIN_CODE[id] ?? '')
+      xf.push(codes.get(id) ?? BUILTIN[id] ?? '')
       const merged: CellLook = {
         ...(fonts[Number(attr(e.a, 'fontId') ?? 0)] ?? {}),
         ...(borders[Number(attr(e.a, 'borderId') ?? 0)] ?? {}),
@@ -596,23 +592,6 @@ function readStyles(xml: string): Styles {
   }
   return { xf, look, layout, dxfs: readDxfs(xml) }
 }
-
-/** A stand-in code for the built-ins we classify by id. Only the letters
- *  matter — `classifyFormat` reads these, nothing displays them. */
-const BUILTIN_CODE: Record<number, string> = (() => {
-  const out: Record<number, string> = {}
-  for (const [id, kind] of Object.entries(BUILTIN)) {
-    out[Number(id)] = kind === 'date' ? 'yyyy-mm-dd' : kind === 'time' ? 'hh:mm:ss'
-      : kind === 'percent' ? '0%' : kind === 'money' ? '$#,##0.00' : '@'
-  }
-  // 22 is `m/d/yyyy h:mm` — the one built-in DATE that carries a time (what
-  // Excel stamps when you type `1/1/2026 12:00`). A date-only stand-in made
-  // `formatHasTime` false and the import dropped the hour without a word.
-  out[22] = 'yyyy-mm-dd hh:mm'
-  // the plain numbers and times, which a file names by id alone: without these 1,200.00 came in as 1200, and 8:30 as 08:30:00
-  Object.assign(out, { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 10: '0.00%', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss' })
-  return out
-})()
 
 function readSharedStrings(xml: string): string[] {
   const out: string[] = []
@@ -1158,6 +1137,8 @@ function planColumn(cells: Array<RawCell | undefined>, styles: Styles): ColumnPl
     return { type: 'date', failed, format, hasTime: !!format && formatHasTime(format) }
   }
   if (bestFam === 'bool') return { type: 'bool', failed }
+  // Hours past a day, or a format that counts them: numbers, or 25:36 would be 1:36 (a time of day is all that text can say)
+  if (bestFam === 'text' && kinds.every((k) => k === 'time') && present.some((c) => Number(c.v) >= 1 || Number(c.v) < 0 || ELAPSED.test(styles.xf[c.s] ?? ''))) return { type: 'number', failed: 0, format }
   if (bestFam === 'text') return { type: 'text', failed: 0 }
 
   // numeric: money vs percent vs number is a DISPLAY choice over the same
@@ -1206,12 +1187,12 @@ function coerceCell(
         const iso = serialToIso(num(), epoch1904)
         return { v: iso ?? c.v, lost: false, leap1900: false }
       }
-      if (k === 'time') return { v: clock(num() % 1), lost: false, leap1900: false }
+      if (k === 'time') return { v: num() >= 1 || num() < 0 ? shownCode(num(), '[h]:mm:ss')?.text ?? c.v : clock(num() % 1), lost: false, leap1900: false }
       return { v: c.v, lost: false, leap1900: false }
     default: {
       // number / money / percent — all stored as the plain number Excel holds.
       // PERCENT IS NOT MULTIPLIED: Excel stores 15% as 0.15 and so does dash.
-      if (familyOf(k) !== 'numeric') return { v: null, lost: true, leap1900: false }
+      if (familyOf(k) !== 'numeric' && k !== 'time') return { v: null, lost: true, leap1900: false }
       const n = num()
       return { v: Number.isFinite(n) ? n : null, lost: !Number.isFinite(n), leap1900: false }
     }
@@ -2554,6 +2535,7 @@ function cleanTable(sheet: TableSheet, trial: readonly XlsxFinding[]): boolean {
 /** A date/time code dash's own formatter reads the same way Excel does:
  *  letters, separators and AM/PM only, with the locale tag `[$-409]` gone. */
 function simpleTemporal(code: string): string | undefined {
+  if (code === SYSTEM_DATE || code === SYSTEM_DATE_TIME) return code
   // (`;@` only says that a text is shown as it is. Words between the parts stay: `yyyy"年"m"月"d"日"`)
   code = code.replace(/;@$/, '')
   const worded = code.replace(/\[\$-[0-9A-Fa-f]+\]/g, ''), bare = worded.replace(/"[^"]*"|\\./g, '')
@@ -2680,6 +2662,8 @@ function gridValue(
       // A DURATION past a day (`[h]:mm` over 1.5) is not a time of day, and
       // dash's time text cannot spell 36:00 — it stays the number it is.
       if (!Number.isFinite(n) || n < 0 || n >= 1) return { v: Number.isFinite(n) ? n : c.v, ...(Number.isFinite(n) && shownCode(n, code) ? { format: code } : {}) }
+      // (text says whole seconds: tenths, and what a sum of hours would lose, stay a number)
+      if ((ELAPSED.test(code) || /s\.0/i.test(code)) && Math.abs(n * 86_400 - Math.round(n * 86_400)) > 1e-3 && shownCode(n, code)) return { v: n, format: code }
       const full = clock(n)
       const short = full.endsWith(':00') ? full.slice(0, 5) : full
       return { v: short, format: ELAPSED.test(code) ? code : simpleTemporal(code) ?? (shownCode(short, code) ? code : short.length > 5 ? 'hh:mm:ss' : 'hh:mm') }
@@ -3148,7 +3132,7 @@ class StyleBook {
     let fmt = 0
     if (code) {
       const i = this.codes.indexOf(code)
-      fmt = 164 + (i >= 0 ? i : this.codes.push(code) - 1)
+      fmt = code === SYSTEM_DATE ? 14 : code === SYSTEM_DATE_TIME ? 22 : 164 + (i >= 0 ? i : this.codes.push(code) - 1)
     }
     const at = this.xfs.push({
       fmt,

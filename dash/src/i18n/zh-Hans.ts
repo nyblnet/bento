@@ -58,6 +58,8 @@ export const zhHans: Catalog = {
   "Values that do not read as “{type}” and stay text: {n}.": "无法读取为“{type}”、仍为文本的值：{n}。",
   "Days such as 3/4 were read as day and month, as your language writes them.": "像 3/4 这样的日期已按您语言的写法读作日、月。",
   "Days such as 3/4 were read as month and day, as your language writes them.": "像 3/4 这样的日期已按您语言的写法读作月、日。",
+  "Date, as your language writes it": "日期（按您语言的写法）",
+  "Date and time, as your language writes them": "日期和时间（按您语言的写法）",
   "Somebody else sorted this list. The cell you were in is {cell} now.": "其他人对此列表进行了排序。你原来所在的单元格现在是 {cell}。",
   "Somebody else sorted “{sheet}” at the same moment, and their order stands. If you need yours, sort again.": "其他人同时对“{sheet}”进行了排序，并以其顺序为准。如需你的顺序，请重新排序。",
   "Somebody else wrote in {cell} while you sorted. What the sort had put there is gone: look at that row, or undo the sort.": "你排序时，其他人在 {cell} 中输入了内容。排序放到那里的内容已丢失：请检查该行，或撤销排序。",

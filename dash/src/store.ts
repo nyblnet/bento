@@ -114,6 +114,8 @@ export type Patch =
     }
   | { op: 'deleteRows'; sheet: string; rids: number[] }
   | { op: 'setColumn'; sheet: string; col: string; patch: Record<string, unknown>; follows?: true;
+      /** the declaration alone: its values are what they should be (`setColumnType` has written those that change) */
+      bare?: true;
       /** the pre-conversion bytes, set only on the INVERSE of a type change */
       data?: ColumnData }
   /** `at` is the position; omitted appends. `data` is omitted for a FORMULA
@@ -412,9 +414,12 @@ export function setColumnType(
     // A type that dash guessed from the first values (`seen`, growth.ts) can be put right although a word stands among them:
     // the word stays what it is, as one typed into a column of numbers does. (In any other column it is refused: applyPatch.)
     const col = kinded?.columns.find((c) => c.id === colId)
-    if (read && kinded && typeof col?.seen === 'string' && !col.formula && next !== col.type && next !== 'text' && kinded.data[colId]) {
-      const { v, said } = read(next, Array.from({ length: totalRows(kinded) }, (_, i) => readCell(kinded.data[colId], i)))
-      store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next }, data: { enc: 'raw', v: v.map((x) => x ?? null) as Array<string | number | boolean | null> } })
+    if (read && kinded && typeof col?.seen === 'string' && !col.formula && next !== col.type && next !== 'text' && kinded.data[colId] && kinded.data[colId].enc !== 'pack') {
+      const rids = expandRids(kinded), was = rids.map((_, i) => readCell(kinded.data[colId], i)), { v, said } = read(next, was), on = rids.map((_, i) => i).filter((i) => (v[i] ?? null) !== (was[i] ?? null))
+      // Only what reads otherwise is written: what a colleague types meanwhile in the other cells stays.
+      // (a column of repeated texts is kept as a list of them, which holds no numbers: that one is written whole)
+      if (kinded.data[colId].enc === 'raw') store.commit([...(on.length ? [{ op: 'setCells', sheet: sheetId, col: colId, rids: on.map((i) => rids[i]), v: on.map((i) => v[i] ?? null) } as Patch] : []), { op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next }, bare: true }])
+      else store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next }, data: { enc: 'raw', v: v.map((x) => x ?? null) as Array<string | number | boolean | null> } })
       if (said.length) report(said.join(' '))
     } else store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next } })
     return true
@@ -848,6 +853,10 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         }
       }
 
+      if (p.bare) {
+        Object.assign(col, p.patch)
+        return { inverse: { op: 'setColumn', sheet: p.sheet, col: p.col, patch: was, bare: true }, touched: { sheet: p.sheet, cols: [p.col], structural: true } }
+      }
       const nextType = p.patch.type as ColumnType | undefined
       // (a computed column has no values to convert, and is given none)
       if (nextType !== undefined && nextType !== col.type && sheet.data[p.col]) {
@@ -865,7 +874,8 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         for (let i = 0; i < n; i++) {
           const t = rawText[i]
           if (t.trim() === '') { out.push(null); continue }
-          const c = coerce(t, inf)
+          // (`coerce` calls every word that is no yes a no: Kim, Bo and Al were FALSE, FALSE, FALSE)
+          const c = nextType === 'bool' && !/^(?:true|yes|y|t|1|false|no|n|f|0|✓|✗)$/i.test(t.trim()) ? null : coerce(t, inf)
           if (c === null) { lost++; if (!firstLost) firstLost = t }
           out.push(c)
         }
