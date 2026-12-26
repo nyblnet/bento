@@ -82,7 +82,7 @@ import { filterFromXlsx, filterToXlsx, general, type SeenCell, type Xml } from '
 import { formatCode, isNumberCode } from './numfmt.ts'
 import { canvasShown } from './canvascell.ts'
 import { outlineAttrs, outlineFromXlsx, outlineOf, outlineToXlsx, runAt, sheetFormatPrOutline, type Outline, type XlsxOutlineEntry } from './outline.ts'
-import { hasProtection } from './protect.ts'
+import { hasProtection, mayFilter, protectedRanges, sheetProtection } from './protect.ts'
 import { t } from './i18n.ts'
 import { chartParts, placeCharts, readCharts, type ChartParts, type FoundChart, type HiddenCells } from './xlsxchart.ts'
 import { SYSTEM_DATE, SYSTEM_DATE_TIME, TYPE_LABEL, formatValue, readPattern, shownCode } from './format.ts'
@@ -122,7 +122,7 @@ export interface XlsxFinding {
   code:
     | 'date-system' | 'date-1900-bug' | 'merged-cells' | 'mixed-types'
     | 'coerce-failed' | 'no-header' | 'duplicate-header' | 'empty-header'
-    | 'formula-not-live' | 'formula-differs' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'rows-shown' | 'hidden-column' | 'protection-dropped' | 'filter' | 'link-dropped' | 'print-setup' | 'time-of-day'
+    | 'formula-not-live' | 'formula-differs' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'rows-shown' | 'hidden-column' | 'protection-dropped' | 'protection-kept' | 'part-dropped' | 'filter' | 'link-dropped' | 'print-setup' | 'time-of-day'
     | 'leading-blanks' | 'formula-column' | 'chart-dropped' | 'chart-changed' | 'renamed-sheet'
     | 'data-validation' | 'defined-name' | 'header-row' | 'totals-row'
     | 'cell-format' | 'as-spreadsheet' | 'sheet-too-large' | 'conditional-format'
@@ -439,6 +439,8 @@ interface Styles {
    * reads this one, so a dataset import is byte-for-byte what it was.
    */
   layout?: Array<{ align?: 'left' | 'center' | 'right'; wrap?: true } | undefined>
+  /** cellXfs index → may it be changed on a protected sheet (Excel's Locked taken off) */
+  open?: boolean[]
   /** `<dxfs>` index → the style a conditional format's match wears */
   dxfs?: CellStyle[]
 }
@@ -565,7 +567,7 @@ function readStyles(xml: string): Styles {
   const block = element(xml, 'cellXfs')
   const xf: string[] = []
   const look: Array<CellLook | undefined> = []
-  const layout: NonNullable<Styles['layout']> = []
+  const layout: NonNullable<Styles['layout']> = [], open: boolean[] = []
   if (block) {
     for (const e of elements(block.body, 'xf')) {
       const id = Number(attr(e.a, 'numFmtId') ?? 0)
@@ -581,6 +583,8 @@ function readStyles(xml: string): Styles {
       // alignments dash draws are read; `general` is the type's own default
       // (dash's absent field), and fill/justify/distributed have no dash
       // spelling, so they stay absent rather than become a wrong one.
+      const lock = element(e.body, 'protection')
+      open.push(!!lock && /^(0|false)$/.test(attr(lock.a, 'locked') ?? ''))
       const al = element(e.body, 'alignment')
       const h = al ? attr(al.a, 'horizontal') ?? '' : ''
       const align = h === 'left' || h === 'right' || h === 'center' ? h
@@ -592,7 +596,7 @@ function readStyles(xml: string): Styles {
         : undefined)
     }
   }
-  return { xf, look, layout, dxfs: readDxfs(xml) }
+  return { xf, look, layout, open, dxfs: readDxfs(xml) }
 }
 
 function readSharedStrings(xml: string): string[] {
@@ -616,6 +620,19 @@ export function relTargets(xml: string): Map<string, { target: string; type: str
     const target = attr(r.a, 'Target')
     if (id && target) out.set(id, { target, type: attr(r.a, 'Type') ?? '' })
   }
+  return out
+}
+
+/** What a workbook has that is no cell, and that dash does not carry: by the names of its parts. */
+function leftBehind(names: readonly string[], text: (n: string) => string | undefined): XlsxFinding[] {
+  const n = (re: RegExp): string[] => names.filter((x) => re.test(x)), out: XlsxFinding[] = [], say = (many: number, message: string): void => { if (many) out.push({ code: 'part-dropped', message }) }
+  say(n(/^xl\/vbaProject\.bin$/i).length, t('Macros of this workbook do not come along. dash has none.'))
+  const pivots = n(/^xl\/pivotTables\/[^/]+\.xml$/i).length; say(pivots, t('Pivot tables come in as the cells they fill, with the numbers they had last: {n}.', { n: pivots }))
+  const slicers = n(/^xl\/(?:slicers|timelines)\/[^/]+\.xml$/i).reduce((k, x) => k + [...elements(text(x) ?? '', 'slicer'), ...elements(text(x) ?? '', 'timeline')].length, 0); say(slicers, t('Slicers and timelines do not come along: {n}.', { n: slicers }))
+  say(n(/^xl\/(?:connections\.xml|queryTables\/)/i).length, t('Connections to other data do not come along. The cells keep what they had last.'))
+  const pictures = n(/^xl\/media\/[^/]+$/i).length; say(pictures, t('Pictures do not come along: {n}.', { n: pictures }))
+  // (a thread is in the file twice, once as a note for older versions of Excel)
+  const notes = n(/^xl\/comments[^/]*\.xml$/i).reduce((k, x) => k + [...elements(text(x) ?? '', 'comment')].length, 0); say(notes, t('Notes and comments on cells do not come along: {n}.', { n: notes }))
   return out
 }
 
@@ -1965,7 +1982,17 @@ export async function importXlsx(
     became.set(name.toLowerCase(), id)
     if (drawn.more) findings.push({ code: 'chart-dropped', sheet: name, message: t('Charts not imported from “{sheet}” because dash does not draw their kind: {n}.', { sheet: name, n: drawn.more }) })
     const links = readLinks(xml, text(resolvePart(partPath, `_rels/${partPath.split('/').pop()}.rels`)))
+    const guard = element(xml, 'sheetProtection'), shut = !!guard && /^(1|true)$/.test(attr(guard.a, 'sheet') ?? '')
+    // (a column or a row that is open in one piece: a million cells to say so of, one by one)
+    const wide = shut && [...xml.matchAll(/<(?:[\w.-]+:)?(?:col\s[^<>]*?\sstyle|row\s[^<>]*?\ss)="(\d+)"/g)].some((m) => styles.open?.[Number(m[1])])
     const put = (read: TableSheet | CanvasSheet): void => {
+      if (shut) {
+        const why = read.kind === 'table' ? t('it is a dataset here') : wide ? t('whole columns or rows of it are open for changes, which dash cannot say') : ''
+        if (!why) (read as { protect?: unknown }).protect = /^(0|false)$/.test(attr(guard!.a, 'autoFilter') ?? '') ? { filter: true } : {}
+        else if (read.kind === 'canvas') for (const c of Object.values(read.cells)) delete (c as { unlocked?: unknown }).unlocked
+        if (why) findings.push({ code: 'protection-dropped', sheet: name, message: t('“{sheet}” is protected in Excel and is not here: {why}.', { sheet: name, why }) })
+        else findings.push({ code: 'protection-kept', sheet: name, message: t('“{sheet}” is protected in Excel, and here too, against changes by mistake. A password is not kept: anybody can take the protection off.', { sheet: name }) })
+      }
       const left = links.size || links.away ? setLinks(read, links) + links.away : 0
       if (left) findings.push({ code: 'link-dropped', sheet: name, message: t('Links on cells of “{sheet}” that are not kept: {n}. dash keeps web and mail addresses, on spreadsheets and in columns of addresses.', { sheet: name, n: left }) })
       const rows = [...xml.matchAll(/<(?:[\w.-]+:)?row\s([^<>]*)>/g)].filter((m) => /\shidden="(?:1|true)"/.test(` ${m[1]}`)).map((m) => Number(/\br="(\d+)"/.exec(m[1])?.[1]) - 1)
@@ -2008,7 +2035,7 @@ export async function importXlsx(
     }
     const parsed = ahead.get(rid)?.parsed ?? readSheetCells(xml, shared)
     const layout = opts.layout ?? 'dataset'
-    const ctx: SheetCtx = { liveNames, drops, tables: tableXml, parsed, reach, live }
+    const ctx: SheetCtx = { liveNames, drops, tables: tableXml, parsed, reach, live, shut }
     if (layout === 'dataset' || (tableXml.length && !cellwise.has(name))) {
       if (around.has(name)) findings.push({ code: 'sheet-too-large', sheet: name, message: t('“{sheet}” has {n} filled cells, more than a spreadsheet here holds comfortably, so it came in as a dataset: typed columns built for volume. Cells above, below and beside its Excel table are among the rows, or are missing.', { sheet: name, n: parsed.cells.length }) })
       put(readOneSheet(xml, name, id, shared, styles, epoch1904, findings, opts, ctx))
@@ -2067,6 +2094,7 @@ export async function importXlsx(
     if (cell.f.includes('!')) cell.f = shiftRefsForInsert(cell.f, 'row', 0, -drop, { on, self: c.sheet.name === on ? '' : c.sheet.name })
   }
   if (carryNames) shiftNamesForImport(nameImport.names, drops)
+  findings.push(...leftBehind([...parts.keys()], text))
   const core = text('docProps/core.xml'), when = core ? element(core, 'modified')?.body.trim() : undefined
   findings.push(...settle(sheets, carryNames ? nameImport.names : {}, live, { epoch1904, saved: when && Number.isFinite(Date.parse(when)) ? new Date(when).toISOString() : undefined }))
   // Charts last: they may draw from any sheet. A dataset has no cells for a chart to sit
@@ -2125,6 +2153,7 @@ function condense(findings: XlsxFinding[]): XlsxFinding[] {
   const out: XlsxFinding[] = []
   const extra = new Map<string, { n: number; f: XlsxFinding }>()
   for (const f of findings) {
+    if (f.code === 'part-dropped') { out.push(f); continue } // (each is another thing)
     const key = `${f.code}${f.sheet ?? ''}`
     const n = (seen.get(key) ?? 0) + 1
     seen.set(key, n)
@@ -2152,6 +2181,8 @@ function condense(findings: XlsxFinding[]): XlsxFinding[] {
 /** What one sheet needs from the workbook around it, and what it reports back
  *  to it. Bundled rather than added to an already long parameter list. */
 interface SheetCtx {
+  /** the sheet is protected: what may be changed all the same is marked */
+  shut?: boolean
   /** names a formula on this sheet may mention and still go live */
   liveNames: ReadonlySet<string>
   /** filled in: sheet name → rows Excel had that dash does not */
@@ -2779,10 +2810,10 @@ function readGridSheet(
   // every cell must not become a document that is mostly paint.
   const paint = (cell: CanvasCell, s: number): boolean => {
     const look = styles.look[s]
-    const lay = styles.layout?.[s]
-    if (!look && !lay) return false
+    const lay = styles.layout?.[s], open = ctx.shut === true && styles.open?.[s] === true
+    if (!look && !lay && !open) return false
     if (painted >= CELL_FORMAT_BUDGET) { paintSkipped++; return false }
-    Object.assign(cell, look ?? {}, lay ?? {})
+    Object.assign(cell, look ?? {}, lay ?? {}, open ? { unlocked: true } : {})
     painted++
     return true
   }
@@ -3137,6 +3168,8 @@ interface Paint {
   /** written only by the spreadsheet path (`writeGridSheet`), so a dataset's
    *  export is what it was */
   align?: 'left' | 'center' | 'right'; wrap?: boolean
+  /** may be changed on a protected sheet */
+  open?: boolean
 }
 
 /** `#rrggbb` → Excel's opaque ARGB. Anything else is not a colour we wrote. */
@@ -3173,7 +3206,7 @@ class StyleBook {
    *  start at 2. Getting this wrong is the repair dialog. */
   private fills: Array<string | undefined> = [undefined, undefined]
   private borders: Paint[] = [{}]
-  xfs: Array<{ fmt: number; font: number; fill: number; border: number; align?: string; wrap?: boolean }> =
+  xfs: Array<{ fmt: number; font: number; fill: number; border: number; align?: string; wrap?: boolean; open?: boolean }> =
     [{ fmt: 0, font: 0, fill: 0, border: 0 }]
   private seen = new Map<string, number>()
   private fontAt = new Map<string, number>()
@@ -3195,7 +3228,7 @@ class StyleBook {
     const sig = paint
       ? `${paint.bold ? 'b' : ''}${paint.italic ? 'i' : ''}${paint.underline ? 'u' : ''}` +
         `|${paint.color ?? ''}|${paint.bg ?? ''}|${paint.border ?? ''}|${paint.borderColor ?? ''}|${paint.borderStyle ?? ''}` +
-        (paint.align || paint.wrap ? `|${paint.align ?? ''}|${paint.wrap ? 'w' : ''}` : '')
+        (paint.align || paint.wrap || paint.open ? `|${paint.align ?? ''}|${paint.wrap ? 'w' : ''}|${paint.open ? 'o' : ''}` : '')
       : ''
     const key = `${code}|${sig}`
     const hit = this.seen.get(key)
@@ -3212,6 +3245,7 @@ class StyleBook {
       border: this.border(paint),
       ...(paint?.align ? { align: paint.align } : {}),
       ...(paint?.wrap ? { wrap: true } : {}),
+      ...(paint?.open ? { open: true } : {}),
     }) - 1
     this.seen.set(key, at)
     return at
@@ -3283,8 +3317,8 @@ class StyleBook {
         `<xf numFmtId="${x.fmt}" fontId="${x.font}" fillId="${x.fill}" borderId="${x.border}" xfId="0"` +
         `${x.fmt ? ' applyNumberFormat="1"' : ''}${x.font ? ' applyFont="1"' : ''}` +
         `${x.fill ? ' applyFill="1"' : ''}${x.border ? ' applyBorder="1"' : ''}` +
-        (x.align || x.wrap
-          ? ` applyAlignment="1"><alignment${x.align ? ` horizontal="${x.align}"` : ''}${x.wrap ? ' wrapText="1"' : ''}/></xf>`
+        (x.align || x.wrap || x.open
+          ? `${x.align || x.wrap ? ' applyAlignment="1"' : ''}${x.open ? ' applyProtection="1"' : ''}>${x.align || x.wrap ? `<alignment${x.align ? ` horizontal="${x.align}"` : ''}${x.wrap ? ' wrapText="1"' : ''}/>` : ''}${x.open ? '<protection locked="0"/>' : ''}</xf>`
           : '/>')).join('')}</cellXfs>` +
       '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
       `<dxfs count="${this.dxfList.length}">${this.dxfList.join('')}</dxfs></styleSheet>`
@@ -3440,7 +3474,7 @@ export async function exportXlsx(
     const { long, kept } = s.kind === 'canvas' ? outlineRows(s as CanvasSheet) : { long: 0, kept: [] }
     if (long && kept.length) findings.push({ code: 'groups-dropped', sheet: s.name, message: t('“{sheet}” hides or groups rows far below its last filled one, more than an export carries ({n}). Those are shown.', { sheet: s.name, n: long }) })
     else if (long) findings.push({ code: 'groups-dropped', sheet: s.name, message: t('“{sheet}” has more grouped or hidden rows than an export carries ({n}). They are shown, without their groups.', { sheet: s.name, n: long }) })
-    if (hasProtection(s)) findings.push({ code: 'protection-dropped', sheet: s.name, message: t('“{sheet}” is protected in this workbook. The exported copy is not.', { sheet: s.name }) })
+    if (hasProtection(s) && (!guardXml(s) || protectedRanges(s).length)) findings.push({ code: 'protection-dropped', sheet: s.name, message: t('“{sheet}” is protected in this workbook. The exported copy is not.', { sheet: s.name }) })
   }
   // Of a dataset's chart and the dashboards there is nothing in Excel to write yet.
   if (doc.chart) findings.push({ code: 'chart-dropped', message: t('The chart of a dataset is not in the export. A chart that sits on a spreadsheet is.') })
@@ -3916,13 +3950,16 @@ function writeSheet(
       `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
       '<sheetFormatPr defaultRowHeight="15"/>' +
       (widths ? `<cols>${widths}</cols>` : '') +
-      `<sheetData>${out.join('')}${totalsXml}</sheetData>${cf.xml}${dv}${links.xml}${print.tail}` +
+      `<sheetData>${out.join('')}${totalsXml}</sheetData>${guardXml(sheet)}${cf.xml}${dv}${links.xml}${print.tail}` +
       (table ? '<tableParts count="1"><tablePart r:id="rIdT"/></tableParts>' : '') +
       '</worksheet>',
     links: links.rels,
     ...(table ? { table } : {}),
   }
 }
+
+/** A sheet that is protected here is protected there, without a password. One that only warns is not: Excel would refuse. */
+const guardXml = (s: TableSheet | CanvasSheet | DashDoc['sheets'][number]): string => (sheetProtection(s as CanvasSheet)?.mode === 'block' ? `<sheetProtection sheet="1" objects="1" scenarios="1"${mayFilter(s as CanvasSheet) ? ' autoFilter="0"' : ''}/>` : '')
 
 /** As many as a worksheet of Excel's may have */
 const MAX_LINKS = 65_530
@@ -4123,8 +4160,8 @@ function writeGridSheet(
       const code = excelPattern(cell.format)
       const paint: Paint | undefined = paintOf(cell as CellOverride)
       const align = cell.align === 'left' || cell.align === 'center' || cell.align === 'right' ? cell.align : undefined
-      const look: Paint | undefined = align || cell.wrap === true
-        ? { ...(paint ?? {}), ...(align ? { align } : {}), ...(cell.wrap === true ? { wrap: true } : {}) }
+      const look: Paint | undefined = align || cell.wrap === true || cell.unlocked === true
+        ? { ...(paint ?? {}), ...(align ? { align } : {}), ...(cell.wrap === true ? { wrap: true } : {}), ...(cell.unlocked === true ? { open: true } : {}) }
         : paint
       const style = code || look ? styles.at(code, look) : 0
       const live = typeof cell.f === 'string' && cell.f ? cell.f : undefined
@@ -4208,7 +4245,7 @@ function writeGridSheet(
       `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
       `<sheetFormatPr defaultRowHeight="15"${sheetFormatPrOutline(sheet)}/>` +
       (widths ? `<cols>${widths}</cols>` : '') +
-      `<sheetData>${out.join('')}</sheetData>${filter?.xml ?? ''}${mergeCellsXml(sheet as { merges?: unknown })}` +
+      `<sheetData>${out.join('')}</sheetData>${guardXml(sheet)}${filter?.xml ?? ''}${mergeCellsXml(sheet as { merges?: unknown })}` +
       (dv.length ? `<dataValidations count="${dv.length}">${dv.join('')}</dataValidations>` : '') +
       links.xml + print.tail +
       '</worksheet>',

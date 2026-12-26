@@ -106,5 +106,28 @@ console.log('\nlinks')
   eq([...placed.part('xl/worksheets/sheet1.xml').matchAll(/<hyperlink ref="([A-Z0-9]+)"/g)].map((m) => m[1]).sort(), ['D4', 'D5', 'E4', 'E6'], 'in a table on a spreadsheet, too')
 }
 
+console.log('\nprotection')
+{
+  const { x, part } = await out(doc([grid({ A1: { v: 'Price' }, B1: { v: 5, unlocked: true }, B2: { unlocked: true } }, { protect: { filter: true } }), { ...grid({ A1: { v: 1 } }), id: 'w', name: 'Warned', protect: { mode: 'warn' } }])), ws = part('xl/worksheets/sheet1.xml')
+  eq([/<\/sheetData><sheetProtection sheet="1"[^>]* autoFilter="0"\/>/.test(ws), (part('xl/styles.xml').match(/<protection locked="0"\/>/g) ?? []).length, /<c r="B2" s="\d+"\/>/.test(ws)], [true, 1, true], 'a protected sheet is protected in Excel, and what may be changed here may be changed there, an empty cell too')
+  eq([part('xl/worksheets/sheet2.xml').includes('sheetProtection'), x.findings.filter((f: Any) => f.code === 'protection-dropped').map((f: Any) => f.sheet)], [false, ['Warned']], 'one that only warns is not, or Excel would refuse, and that is said')
+  const r = await importXlsx(x.bytes, { layout: 'grid' } as Any) as Any, c = r.sheets[0].cells
+  eq([r.sheets[0].protect, c.A1.unlocked, c.B1.unlocked, c.B2, r.sheets[1].protect, r.findings.filter((f: Any) => f.code === 'protection-kept').length], [{ filter: true }, undefined, true, { unlocked: true }, undefined, 1], 'and comes back so')
+  const free = await importXlsx(await changed(x, 'xl/worksheets/sheet1.xml', (s) => s.replace(/<sheetProtection[^>]*>/, '')), { layout: 'grid' } as Any) as Any
+  eq([free.sheets[0].protect, free.sheets[0].cells.B1], [undefined, { v: 5 }], 'on a sheet that is not protected nothing is marked')
+  const wide = await importXlsx(await changed(x, 'xl/worksheets/sheet1.xml', (s) => s.replace('<sheetData>', `<cols><col min="3" max="3" width="9" style="${/<c r="B2" s="(\d+)"/.exec(ws)![1]}"/></cols><sheetData>`)), { layout: 'grid' } as Any) as Any
+  eq([wide.sheets[0].protect, wide.sheets[0].cells.B1.unlocked, wide.findings.filter((f: Any) => f.code === 'protection-dropped').length], [undefined, undefined, 1], 'a whole column that is open cannot be said here: not protected, and that is said, rather than shut')
+  const t = await importXlsx(await changed((await out(doc([data([{ id: 'a', name: 'A', type: 'number' }], { a: [1, 2] }, { protect: {} })]))).x, 'x', (s) => s), { layout: 'dataset' } as Any) as Any
+  eq([t.sheets[0].protect, t.findings.some((f: Any) => f.code === 'protection-dropped')], [undefined, true], 'a dataset made of a protected sheet is not protected, and that is said')
+}
+
+console.log('\nwhat dash does not carry')
+{
+  const { x } = await out(doc([grid({ A1: { v: 1 } })])), z = await readZip(x.bytes), enc = new TextEncoder(), more: Record<string, string> = { 'xl/vbaProject.bin': 'x', 'xl/pivotTables/pivotTable1.xml': '<pivotTableDefinition/>', 'xl/pivotTables/_rels/pivotTable1.xml.rels': '<x/>', 'xl/slicers/slicer1.xml': '<slicers><slicer name="a"/><slicer name="b"/></slicers>', 'xl/connections.xml': '<connections/>', 'xl/media/image1.png': 'x', 'xl/comments1.xml': '<comments><commentList><comment ref="A1"><text/></comment><comment ref="A2"><text/></comment></commentList></comments>', 'xl/threadedComments/threadedComment1.xml': '<ThreadedComments/>' }
+  const r = await importXlsx(await writeZip([...[...z].map(([name, d]) => ({ name, data: d })), ...Object.entries(more).map(([name, s]) => ({ name, data: enc.encode(s) }))]), { layout: 'grid' } as Any) as Any
+  eq(r.findings.filter((f: Any) => f.code === 'part-dropped').map((f: Any) => f.message.split(/[ -]/).slice(0, 2).join(' ') + (/: (\d+)\./.exec(f.message)?.[1] ?? '')), ['Macros of', 'Pivot tables1', 'Slicers and2', 'Connections to', 'Pictures do1', 'Notes and2'], 'each is named, with how many')
+  eq((await importXlsx(x.bytes, { layout: 'grid' } as Any) as Any).findings.filter((f: Any) => f.code === 'part-dropped'), [], 'and nothing is, when there is none')
+}
+
 console.log(`\n${checks - failures}/${checks} checks passed`)
 process.exit(failures ? 1 : 0)

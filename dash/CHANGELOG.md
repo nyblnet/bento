@@ -112,6 +112,9 @@ The version that came out of watching somebody use 0.2.0.
   their column does.
 - **Rules that refuse a value do so in Excel too.** They went out without the mark that makes Excel check them. A category
   column has a list to choose from there.
+- **A protected Excel sheet stays protected,** with the cells that may be changed, and goes back so. A password is not kept.
+- **What an Excel workbook has and dash does not is named on import:** macros, pivot tables, slicers, connections, pictures and
+  notes, with how many.
 - **Links on cells come in from Excel and go back.** Web and mail addresses open from the arrow in the cell, or with
   Ctrl and a click; the right-click menu removes one. Addresses in a dataset are links in the export.
 - **A template you drop on the window stays a template.** What you typed was saved over it.
