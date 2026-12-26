@@ -20,6 +20,7 @@ import { columnWords, ownColumns } from './colnames.ts'
 import { answersByRow, isErr } from './formula.ts'
 import { placedReader } from './placedgrid.ts'
 import { optionsIn, safeHref } from './kinds.ts'
+import { dressOfColumn } from './looks.ts'
 import { seenColumns } from './seencolumns.ts'
 import { applyPatch, readCell, type Patch } from './store.ts'
 import { planUnmerge } from './merge.ts'
@@ -367,7 +368,7 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
       const spec = table.totals?.[col.id]
       if (typeof spec !== 'string' || !AGG[spec]) return
       const L = colToLetters(anchor.c + ci)
-      cells[key(anchor.r + n + 1, anchor.c + ci)] = { f: `=${AGG[spec]}(${L}${anchor.r + 2}:${L}${anchor.r + n + 1})`, bold: true }
+      cells[key(anchor.r + n + 1, anchor.c + ci)] = { f: `=${AGG[spec]}(${L}${anchor.r + 2}:${L}${anchor.r + n + 1})`, bold: true, ...(spec === 'count' ? {} : dressOfColumn(col, 0)) }
     })
   }
   for (const f of flat.findings) if (f.code !== 'copy-not-move' && (f.code !== 'column-formula-flattened' || asValues.has(f.column ?? ''))) findings.push(f)

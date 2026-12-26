@@ -74,6 +74,7 @@ import {
 import { isErr } from './formula.ts'
 import { coerce, encodeColumn, inferColumn, type Inference } from './import.ts'
 import { optionsIn } from './kinds.ts'
+import { dressOfColumn } from './looks.ts'
 import { readCell } from './store.ts'
 import type {
   CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, TableSheet,
@@ -868,11 +869,8 @@ export function flattenToSpreadsheet(sheet: TableSheet, opts: FlattenOptions): F
         // a multiple choice holds a list; a cell holds its words
         cell.v = isErr(value) ? String(value) : Array.isArray(value) ? optionsIn(value).join(', ') : value
       }
-      if (col.format) cell.format = col.format
-      for (const k of ['color', 'bg', 'bold', 'align', 'note'] as const) {
-        const got = over?.[k]
-        if (got !== undefined) (cell as Record<string, unknown>)[k] = got
-      }
+      // (shown as its column shows it: 0.123 of a percent column is 12%, and an amount has its cents)
+      Object.assign(cell, dressOfColumn(col, value, over), over?.note !== undefined ? { note: over.note } : {})
       if (Object.keys(cell).length) cells[addr(r + top, ci)] = cell
     }
   })

@@ -65,6 +65,14 @@ console.log('\nwhat is printed')
   eq([lost.sheets[1].pageSetup?.printArea, lost.findings.filter((f: Any) => f.code === 'print-setup').length], [undefined, 0], 'an area that is gone in Excel is none')
 }
 
+console.log('\na table on a spreadsheet')
+{
+  const cols = [{ id: 'p', name: 'Share', type: 'percent' }, { id: 'm', name: 'Net', type: 'money' }, { id: 'n', name: 'N', type: 'number' }], { part } = await out(doc([grid({ A1: { v: 'x' } }), data(cols, { p: [0.12, 0.5], m: [12.5, 1000], n: [1, 2] }, { placed: { on: 'g', r: 2, c: 0 }, totals: { p: 'avg', m: 'sum', n: 'count' } })]))
+  const st = part('xl/styles.xml'), xf = [.../<cellXfs[^>]*>([^]*?)<\/cellXfs>/.exec(st)![1].matchAll(/<xf [^>]*numFmtId="(\d+)"/g)].map((m) => Number(m[1])), code = (r: string): string => { const id = xf[Number(new RegExp(`<c r="${r}" s="(\\d+)"`).exec(part('xl/worksheets/sheet1.xml'))?.[1])]; return new RegExp(`numFmtId="${id}" formatCode="([^"]*)"`).exec(st)?.[1] ?? String(id) }
+  eq(['A4', 'B4', 'C4', 'A6', 'B6', 'C6'].map(code), [code('A4'), code('B4'), '0', code('A4'), code('B4'), '0'], 'a total looks as its column does')
+  eq([/%|^(?:9|10)$/.test(code('A4')), /0\.00|^(?:2|4)$/.test(code('B4'))], [true, true], 'a share is a percentage in Excel, not 0.12, and an amount has its cents')
+}
+
 console.log('\nlinks')
 {
   const web = 'https://a.example/x?y=1&z=2', { x, part } = await out(doc([grid({ A1: { v: 'Our site', link: web }, A2: { v: 5, link: 'mailto:a@b.example' }, A3: { v: 'no', link: 'javascript:alert(1)' }, A4: { v: 'again', link: web } })]))
