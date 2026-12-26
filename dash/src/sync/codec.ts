@@ -166,6 +166,15 @@ export class Codec {
     if (c[3] === 'col' || (own && (c[0] || self) !== own.on)) return false
     return [c[1], c[2]].some((k) => !!k && !(k[2] & 1) && (own ? !(k[2] & 8) && k[0] === own.row : !!(k[2] & 8)))
   }
+  /** What is known of a cell but for the places that its text says as well (`alike`): a formula that is typed there anew means what it says. */
+  unlike(kept: LostCell, self: string, key?: string): LostCell | undefined {
+    const own = this.own(self, key), out: LostCell = {}
+    for (const f of CELL_FIELDS) {
+      const l = kept[f]?.filter(([, c]) => typeof c[1] === 'string' || !this.alike(c as Place, self, own) || !this.showPlace(own ? this.seated(c as Place, self, own) : c as Place, self).whole)
+      if (l?.length) out[f] = l
+    }
+    return Object.keys(out).length ? out : undefined
+  }
   /** a reference as the cell has it that is in another row now */
   private seated(c: Place, self: string, own: Own): Place {
     if ((c[0] || self) !== own.on || c[3] === 'col') return c

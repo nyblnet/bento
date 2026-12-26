@@ -92,6 +92,20 @@ if (process.env.ONLY !== 'random') {
     const d = start(); d.sheets[0].cells = Object.fromEntries(Object.entries(d.sheets[0].cells).filter(([k]) => k[0] !== 'D')) as Any; for (let r = 2; r < 8; r++) d.sheets[0].cells[`D${r}`] = { v: 1, xlsxV: 1, xlsxF: `=SUM(B${r}*2)`, xlsxArray: `D${r}:D${r}` }
     const ps = people(2, d), [a] = ps; sort(a, 'B', 'desc'); settle(ps); ok(shown(ps[0]) === shown(ps[1]) && [2, 3, 4, 5, 6, 7].every((r) => a.sh().cells[`D${r}`].xlsxArray === `D${r}:D${r}`), 'the range of an Excel array formula goes with its row')
   }
+  { // a formula that said another row, in a cell that lies in that row by now: what is typed there anew means its own row, and a colour changes nothing
+    const D = (p: Any): string => [2, 3, 4, 5, 6, 7].map((r) => p.sh().cells[`D${r}`]?.f ?? '·').join(' '), fill = (p: Any): void => p.c({ op: 'setCanvasCells', sheet: 's', cells: Object.fromEntries([2, 3, 4, 5, 6, 7].map((r) => [`D${r}`, { f: `=B${r}*2` }])) }), own = '=B2*2 =B3*2 =B4*2 =B5*2 =B6*2 =B7*2', bad: string[] = []
+    for (const who of [0, 1]) for (const way of ['typed over', 'cleared first', 'after an undo', 'coloured']) {
+      const ps = people(2), [a, b] = ps; let at = 0
+      if (way === 'after an undo') { const home = a.sh().cells.A2.v; sort(a, 'B'); settle(ps); at = [...look(b.sh()).recs].find(([, v]) => v === home)![0] + 1; b.c({ op: 'setCanvasCells', sheet: 's', cells: { [`D${at}`]: { f: '=B2' } } }); settle(ps); a.store.undo(); settle(ps); at = 2 }
+      else { const to = [2, 3, 4, 5, 6, 7].find((r) => { const p = people(1)[0], v = p.sh().cells.A2.v; sort(p, 'B'); return p.sh().cells[`A${r}`].v === v })!; a.c({ op: 'setCanvasCells', sheet: 's', cells: { D2: { f: `=B${to}` } } }); sort(b, 'B'); settle(ps); at = to }
+      const said = a.sh().cells[`D${at}`].f, p = ps[who]
+      if (way === 'cleared first') { p.c({ op: 'setCanvasCells', sheet: 's', cells: { [`D${at}`]: null } }); settle(ps) }
+      if (way === 'coloured') p.c({ op: 'setCanvasCells', sheet: 's', cells: { [`D${at}`]: { ...p.sh().cells[`D${at}`], bold: true } } }); else fill(p)
+      settle(ps); sort(a, 'C', 'desc'); settle(ps); sort(b, 'B', 'desc'); settle(ps)
+      if (D(a) !== D(b) || (way === 'coloured' ? !D(a).split(' ').includes(said) : D(a) !== own)) bad.push(`${way} by ${who}, it said ${said}: ${D(a)} | ${D(b)}`)
+    }
+    ok(!bad.length, 'typed anew over a formula that read another row: it reads its own; coloured only, it still reads the other', bad)
+  }
   { // what no dash writes: nothing, and quickly
     const { readLines, Lines } = await import('../dash/src/sync/lines.ts') as Any, { validOp } = await import('../dash/src/sync/crdt.ts') as Any, g = (rows: Any, recs: Any): Any => [1, 'x', [[0, 3, rows, recs]]]
     ok([g([[1, 2]], [1, 1]), g([[1, 2]], [1, 9]), g([[0, 1e12]], [[0, 1e12]]), g('ab', 'cd'), [1, 'x', [['__proto__', 3, [[1, 2]], [2, 1]]]]].every((o) => !readLines({ o })) && !validOp({ op: 'srt', a: 'q', s: 1, l: 2, sh: 's', v: [[0, 3, [[1, 2]], [2, 2]]] }) && validOp({ op: 'srt', a: 'q', s: 1, l: 2, sh: 's', v: [[0, 3, [[1, 2]], [2, 1]]] }), 'an order with a record in two rows, in none, or without end is none')

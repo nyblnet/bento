@@ -5331,7 +5331,11 @@ export class DashSync {
         if (!same(d.cell, v)) this.healed.set(`${node} ${at}`, was)
         return e
       }
-      for (const k of known) {
+      // (a new formula in a cell where one said a row that is the cell's own by now: only the same text still means that row)
+      const here = own === undefined ? null : this.cx().addr(self, own), is = here === null ? undefined : canvasOf(this.doc, self)?.cells[here], now = this.lost[node]?.[at]
+      for (const kept of known) {
+        const same_ = kept === now && !!is && CELL_FIELDS.every((f) => (is as unknown as Record<string, unknown>)[f] === (v as Record<string, unknown>)[f]), k = same_ || own === undefined ? kept : cx.unlike(kept as LostCell, self, own)
+        if (k === undefined) continue
         const e = cx.encCell(v as object, self, k as LostCell, own), d = cx.decCell(e, self, own)
         if (d.lost && JSON.stringify(d.lost) === JSON.stringify(k) && same(d.cell, v)) return e
       }
