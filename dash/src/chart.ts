@@ -45,7 +45,7 @@ import { CHART_PRESETS, chartSnapshotSvg, mountChart, type ChartLike } from '../
 import type { TableSheet } from './model.ts'
 import { isErr } from './formula.ts'
 import { readCell } from './store.ts'
-import { readPattern } from './format.ts'
+import { readPattern, totalOfAll } from './format.ts'
 import { t } from './i18n.ts'
 import { safeColor } from './color.ts'
 
@@ -375,8 +375,8 @@ export function optionFor(
         const vals = buckets.get(k)![si]
         if (!vals.length) return null            // a gap, never a zero
         if (agg === 'count') return vals.length
-        const sum = vals.reduce((a, b) => a + b, 0)
-        return agg === 'avg' ? sum / vals.length : sum
+        const total = totalOfAll(vals)
+        return agg === 'avg' ? total.avg : total.sum
       }),
     }))
   }

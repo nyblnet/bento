@@ -4,7 +4,7 @@
 // reads cells without drawing them (charts, the Excel files) does not load the grid.
 
 import { formatRef, parseRef } from './a1.ts'
-import { formatTemporalValue, formatValue, shownCode } from './format.ts'
+import { isGeneral, formatTemporalValue, formatValue, shownCode } from './format.ts'
 import { isErr } from './formula.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, ColumnType } from './model.ts'
 
@@ -54,7 +54,7 @@ export function canvasShown(cell: CanvasCell | undefined, v: unknown): string {
   if (v === undefined || v === null || v === '') return ''
   if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE'
   // a full Excel code (numfmt.ts): sections, scaling, fractions, [h]:mm, @
-  const coded = shownCode(v, cell?.format)
+  const coded = typeof v === 'number' && isGeneral({ type: 'number', format: cell?.format }) ? null : shownCode(v, cell?.format)
   if (coded) return coded.text
   // a date or time under a date/time pattern (`dd mmm yyyy`, `h:mm AM/PM`)
   const moment = formatTemporalValue(v, cell?.format)

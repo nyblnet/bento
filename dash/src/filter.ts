@@ -42,6 +42,7 @@
 // accessor, so the whole surface is provable in node.
 
 import { compareTemporal } from './datetime.ts'
+import { Total } from './format.ts'
 
 /**
  * What a filter menu offers.
@@ -595,16 +596,14 @@ export interface Summary {
  * up to nothing", `Math.min()` of an empty list is Infinity, and an average of
  * 0/0 is NaN. A text column has no sum, and saying so is the honest answer.
  *
- * The sum accumulates naively, exactly as formula.ts's SUM does. A status bar
- * that disagrees with the totals row above it — even in the last bits — costs
- * more trust than the drift does, so the two stay identical rather than one
- * being independently more accurate.
+ * The sum is format.ts's `Total`, as in the totals row, the status bar and a
+ * pivot: they all say the same digits of the same rows.
  */
 export function summarize(get: Get, col: string, order: number[]): Summary {
   let count = 0
   let numeric = 0
   let blanks = 0
-  let sum = 0
+  const total = new Total()
   let min: number | null = null
   let max: number | null = null
   for (const row of order) {
@@ -614,15 +613,15 @@ export function summarize(get: Get, col: string, order: number[]): Summary {
     const n = asNumber(v)
     if (n === null) continue
     numeric++
-    sum += n
+    total.add(n)
     if (min === null || n < min) min = n
     if (max === null || n > max) max = n
   }
   return {
     count,
     numeric,
-    sum: numeric ? sum : null,
-    avg: numeric ? sum / numeric : null,
+    sum: numeric ? total.sum : null,
+    avg: numeric ? total.avg : null,
     min,
     max,
     blanks,

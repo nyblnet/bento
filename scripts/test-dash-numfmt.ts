@@ -274,5 +274,39 @@ ok(canvasShown({ format: 'yyyy-mm-dd' } as never, 46085) !== '2026-03-04',
   'control: a number under a calendar code is NOT painted as a serial date on the grid')
 ok(canvasShown({ format: '#,##0.00' } as never, 1234.5) === '1,234.50', 'control: a plain pattern prints as before')
 
+// A number without a format: Excel's General, in eleven characters or in as many as the cell has room for
+{
+  const { generalText, averaged } = await import('../dash/src/format.ts'), show = (v: number): string => formatValue(v, { type: 'number' })
+  const l: Array<[number, string]> = [[1234.567, '1234.567'], [0.256, '0.256'], [0.1 + 0.2, '0.3'], [1 / 3, '0.333333333'], [-1 / 3, '-0.333333333'], [2 / 3, '0.666666667'], [1e5 / 3, '33333.33333'], [5, '5'], [0, '0'], [-0.5, '-0.5'], [12345678901, '12345678901'], [123456789012, '123456789012'], [9783161484100, '9783161484100'], [-999999999999999, '-999999999999999'], [1e15, '1E+15'], [123456789012.5, '1.23457E+11'], [1e21, '1E+21'], [0.0001234, '0.0001234'], [1.5e-10, '1.5E-10'], [7.894410268e-8, '7.89441E-08'], [0.00001, '0.00001'], [99999999999.9, '1E+11'], [1.0000000001, '1'], [2026, '2026']]
+  const bad = l.filter(([v, want]) => show(v) !== want || canvasShown({ v } as never, v) !== want).map(([v, want]) => `${v}: ${show(v)}, wanted ${want}`); ok(!bad.length, `a number without a format shows its digits ${bad.join(' | ')}`)
+  const narrow = ([[1234.567, 6, '1234.6'], [1234.567, 5, '1235'], [1234.567, 4, '1235'], [1234.567, 3, '####'], [1 / 3, 4, '0.33'], [123456789, 9, '123456789'], [123456789, 7, '####'], [123456789.5, 7, '1.2E+08'], [123456789.5, 5, '1E+08'], [123456789.5, 4, '####'], [2e18, 5, '2E+18'], [-1234.567, 6, '-1235'], [0.00012, 4, '0'], [9.99, 3, '10'], [999.9, 3, '####']] as Array<[number, number, string]>).filter(([v, n, want]) => generalText(v, n) !== want).map(([v, n, want]) => `${v} in ${n}: ${generalText(v, n)}, wanted ${want}`); ok(!narrow.length, `…and in a narrow cell it is rounded, never cut ${narrow.join(' | ')}`)
+  let cut = 0; for (let i = 0; i < 20_000; i++) { const v = (Math.random() - 0.5) * 10 ** (Math.random() * 24 - 8), n = 1 + Math.floor(Math.random() * 11), s = generalText(v, n); if (s === '####') continue; const m = /^-?\d+(?:\.(\d+))?(?:E([+-]\d+))?$/.exec(s), step = m ? 10 ** (Number(m[2] ?? 0) - (m[1]?.length ?? 0)) : 0; if (!m || (n < 11 ? s.length > n : s.replace('-', '').length > 11) || Math.abs(Number(s) - v) > step * 0.500001) cut++ } ok(cut === 0, `20,000 numbers in cells of every width: each fits, and is itself rounded to the last place shown (${cut} are not)`)
+  { const { listLabel, Total, totalOfAll } = await import('../dash/src/format.ts'), { aggregate } = await import('../dash/src/grid.ts'), col = { type: 'number' as const }, ids = [9783161484100, 9783161484117, 1 / 3]; ok(JSON.stringify(ids.map((v) => listLabel(v, col))) === '["9783161484100","9783161484117","0.3333333333333333"]', 'a list of values has every digit of them')
+    const sum = (l: number[]) => aggregate('sum', (i) => l[i], l.length, null); ok(sum([0.1, 0.2, -0.3]) === 0 && sum([19.99, -19.99, 100.1, -100.1, 0.3, -0.1, -0.2]) === 0 && sum([1e-17]) === 1e-17 && sum([1, 1e-9]) === 1 + 1e-9 && sum([1e-20, 2e-20]) === 3e-20 && sum([900000000000000, -899999999999999]) === 1 && sum([5e12, -4999999999999.99]) === 0.01 && sum([1234567.1, -1234567]) === 0.1 && sum([1 / 3]) === 1 / 3 && Object.is(sum([0.1, -0.1]), 0) && Object.is(sum([-0]), 0) && sum([1e308, 1e308]) === Infinity, 'a total that cancels out is nothing, and a small one is itself'); const l = evaluate('=SUM(0.1,0.2,-0.3)'.slice(1), {} as never) as unknown; ok(typeof l !== 'number' || l !== 0, '=SUM() is left as Excel has it')
+    // ledgers: debits first, then the credits in another order; one cent over; the rows in any order; the same digits everywhere
+    let x = 7; const rnd = () => (x = (x * 48271) % 2147483647) / 2147483647, mix = (a: number[]) => a.map((v) => [rnd(), v]).sort((p, q) => p[0] - q[0]).map((p) => p[1])
+    let open = 0, cent = 0, exact = 0, order = 0, tried = 0
+    for (const most of [100, 1e6, 1e9]) for (const n of [10, 50, 200, 1000, 5000]) for (let i = 0; i < 20; i++) {
+      tried++; const c = Array.from({ length: n }, () => Math.round(rnd() * most * 100)), a = c.map((v) => v / 100), all = [...a, ...mix(a.map((v) => -v))]
+      if (!Object.is(sum(all), 0)) open++; if (sum([...all, 0.01]) !== 0.01) cent++
+      const signed = c.map((v, k) => (k % 3 ? v : -v)), s = sum(signed.map((v) => v / 100)); if (s !== signed.reduce((p, q) => p + q, 0) / 100) exact++
+      const thirds = signed.map((v) => v / 300), day = signed.map((v) => v / 86400); if (new Set([0, 1, 2].map(() => sum(mix(thirds)))).size > 1 || new Set([0, 1, 2].map(() => sum(mix(day)))).size > 1) order++
+    }
+    ok(open === 0 && cent === 0 && exact === 0, `${tried} ledgers: balanced is 0, one cent over is 0.01, and cents add up to the cent (${open}/${cent}/${exact})`); ok(order === 0, `the order of the rows does not change a total, of thirds and of seconds either (${order})`)
+    // (the exact sum of the numbers as they are stored, by whole numbers)
+    const units = (v: number): bigint => { let e = 0n; while (!Number.isInteger(v)) { v *= 2; e++ } return (BigInt(v) << 200n) >> e }, truly = (l: number[]): number => Number(l.reduce((t, v) => t + units(v), 0n) * 1000000n >> 200n) / 1e6
+    let lost = 0, columns = 0
+    for (const [most, n] of [[4e9, 20000], [5e8, 100000], [2.5e9, 20000], [1e10, 5000], [1e10, 100000]]) for (let i = 0; i < 3; i++) for (const more of [[most], [most, -most]]) { columns++; const l = [...more, ...Array.from({ length: n }, () => Math.round(rnd() * 1e4) * 1.19)]; if (Math.abs(sum(l)! - truly(l)) > 0.005) lost++; if (sum([...l, ...mix(l.map((v) => -v))]) !== 0) lost++ }
+    ok(lost === 0, `amounts that are not rounded keep their cents beside a very large one (${lost} of ${columns})`)
+    const { runPivot } = await import('../dash/src/pivot.ts'), { summarize } = await import('../dash/src/filter.ts'), rows = Array.from({ length: 900 }, (_, i) => Math.round((rnd() - 0.5) * 1e7) / 100 + (i % 7 ? 0 : 1 / 3)), g = rows.map((_, i) => 'abc'[i % 3])
+    const sheet = { id: 't', kind: 'table', name: 'T', rids: [[1, 900]], columns: [{ id: 'g', name: 'G', type: 'text' }, { id: 'v', name: 'V', type: 'number' }], data: { g: { enc: 'raw', v: g }, v: { enc: 'raw', v: rows } } }
+    const text = JSON.stringify(runPivot(sheet as never, { from: 't', rows: ['g'], cols: [], values: [{ col: 'v', fn: 'sum' }, { col: 'v', fn: 'avg' }] } as never)), dash = sum(rows)!, mean = aggregate('avg', (i) => rows[i], 900, null)!
+    ok(text.includes(`"v":${dash}`) && text.includes(`"v":${mean}`) && 'abc'.split('').every((k) => text.includes(`"v":${sum(rows.filter((_, i) => g[i] === k))}`)), 'a pivot says the digits of the totals row: every group, the grand total and the average')
+    const m = summarize((_c, r) => rows[r], 'v', rows.map((_, i) => i)); ok(m.sum === dash && m.avg === mean && totalOfAll(rows).sum === dash && new Total().sum === 0, 'and so does a metric') }
+  setViewerLocale('de-DE'); ok(show(1234.567) === '1234,567', "with the viewer's decimal sign"); setViewerLocale('en-US')
+  ok(formatValue(1234.567, { type: 'money' }) === '1,234.57' && formatValue(0.256, { type: 'percent' }) === '26%' && formatValue(1234.567, { type: 'number', format: '0.00' }) === '1234.57', 'money, percent and whatever has a format are as before')
+  ok(formatValue(10 / 3, averaged({ type: 'number' }, 'avg')) === '3.33' && formatValue(10 / 3, averaged({ type: 'number' }, 'sum')) === '3.333333333' && averaged({ type: 'number', format: '0.0' }, 'avg').format === '0.0', 'an average has two decimals where its column says nothing')
+}
+
 console.log(`\n${pass}/${pass + fail} checks passed`)
 if (fail) process.exit(1)

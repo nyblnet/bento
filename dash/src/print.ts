@@ -102,7 +102,7 @@
 import './print.css'
 import { printedCharts, type PrintedChart } from './sheetchartprint.ts'
 import { t } from './i18n.ts'
-import { formatValue, alignFor, typeLabel } from './format.ts'
+import { averaged, formatValue, alignFor, typeLabel } from './format.ts'
 import { readCell, type Store } from './store.ts'
 import { hiddenSet, readFrozen } from './rowcol.ts'
 import { outlineOf, runAt } from './outline.ts'
@@ -825,7 +825,7 @@ function tableMarkup(
         // dash, but printing a fabricated 0 that the screen no longer shows
         // would break this row's one promise: the paper cannot say a number the
         // screen does not.
-        const shown = value === null ? NO_TOTAL : spec === 'count' ? nf(value) : formatValue(value, c)
+        const shown = value === null ? NO_TOTAL : spec === 'count' ? nf(value) : formatValue(value, averaged(c, spec))
         return `<td style="text-align:${alignFor(c.type)}">` +
           `<span class="dxpr-agg">${esc(label)}</span> ${esc(shown)}</td>`
       })

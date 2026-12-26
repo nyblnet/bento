@@ -20,7 +20,7 @@
 import type { Column, ColumnKind, ColumnType } from './model.ts'
 import { intlLocale } from './i18n.ts'
 import { readTemporal, formatTemporal, isTemporalPattern, isTimeOnlyPattern, names } from './datetime.ts'
-import { formatCode, datePartFor, codePrints, hasTextSection, serialOfDays, type NumfmtOpts, type Shown } from './numfmt.ts'
+import { formatCode, datePartFor, codePrints, hasTextSection, serialOfDays, type NumfmtOpts, type Shown, generalIn } from './numfmt.ts'
 
 /**
  * Viewer-scoped, never in the document.
@@ -61,13 +61,15 @@ export const viewerKey = (): string => `${forNumbers() ?? ''} ${new Date(2026, 0
  * that what it shows is what the same person would type to get it again.
  */
 export function viewerDecimal(): '.' | ',' {
-  try {
-    const part = new Intl.NumberFormat(forNumbers()).formatToParts(1.5).find((p) => p.type === 'decimal')
-    return part?.value === ',' ? ',' : '.'
-  } catch {
-    return '.'
-  }
+  // (asked for every number that is drawn, and each answer makes a formatter)
+  const l = forNumbers() ?? ''
+  if (decimalOf?.l === l) return decimalOf.is
+  let is: '.' | ',' = '.'
+  try { if (new Intl.NumberFormat(l || undefined).formatToParts(1.5).find((p) => p.type === 'decimal')?.value === ',') is = ',' } catch { /* the point */ }
+  decimalOf = { l, is }
+  return is
 }
+let decimalOf: { l: string; is: '.' | ',' } | null = null
 
 /** `1 200,50`: digits in groups of three with a space between, where the viewer's language writes them so (French, Polish, Swedish…), be
  *  it a plain, a no-break or a narrow one. The text without them, or null when it is no such number. */
@@ -151,7 +153,7 @@ export function shownCode(v: unknown, fmt: unknown): Shown | null {
   if (typeof v === 'number') {
     if (!Number.isFinite(v)) return null
     // less than no time: -1:30 (Excel, which fills the cell with #, cannot say it)
-    if (v < 0 && /^\[[hms]+\]/i.test(fmt)) { const s = shownCode(-v, fmt); return s && { ...s, text: `-${s.text}` } }
+    if (v < 0 && (/^\[[hms]+\]/i.test(fmt) || (showsHours(fmt) && codePrints(fmt)))) { const s = shownCode(-v, fmt); return s && { ...s, text: `-${s.text}` } }
     if (datePartFor(fmt, v) === 'calendar') return null
     return formatCode(v, fmt, engineOpts())
   }
@@ -337,6 +339,64 @@ export function formatTemporalValue(v: unknown, fmt: unknown): string | null {
   return t ? formatTemporal(t, f, forNumbers()) : null
 }
 
+/**
+ * A NUMBER WITHOUT A FORMAT SHOWS ITS DIGITS, as Excel's General does: 1234.567 and not 1234.57, 0.3 for 0.1+0.2, a third with as many as
+ * fit, eleven characters at most, and very large and very small ones as a power. `chars`: the room that a cell has; what does not fit is
+ * rounded to it and never cut, and `####` when not even a power fits. The value stays what it is.
+ *
+ * NOT AS EXCEL: a whole number of up to fifteen digits is shown whole or not at all. Excel makes 9.78316E+12 of the article number
+ * 9783161484100, and of the next one too.
+ */
+export function generalText(n: number, chars?: number): string {
+  if (Number.isInteger(n) && Math.abs(n) < 1e15) { const all = String(n === 0 ? 0 : n); return chars !== undefined && all.length > chars ? '####' : all }
+  const max = chars ?? 11
+  return generalIn(n, max - (n < 0 && max < 11 ? 1 : 0), viewerDecimal()) ?? '####'
+}
+/**
+ * A total that dash shows by itself (totals row, status bar, pivot, metric, chart, file preview). Two errors are kept out of it, which
+ * `a + b + c` shows as 5.55E-17 where 0.1 + 0.2 - 0.3 is nothing, and as -3.08E-12 under a ledger that balances:
+ *  - THE ADDING: what each step rounds away is carried along (Neumaier, and what that rounds away too), so the order of the rows does not matter.
+ *  - THE NUMBERS: 0.1 is not quite a tenth. A total has no more decimals than the numbers have (cents add up to cents); where they have no
+ *    last decimal (a third, net * 1.19), it ends where their own rounding errors begin: the sum of their sizes, and not the largest times
+ *    their count, which takes the cents from a long column with one large number in it.
+ * `=SUM()` is what it is, as in Excel.
+ */
+export class Total {
+  n = 0
+  private s = 0
+  private lost = 0
+  private rest = 0
+  private sizes = 0
+  /** the decimals that every number so far does with; 13 is "no end to them" */
+  private places = 0
+  add(v: number): void {
+    const t = this.s + v, a = Math.abs(v)
+    const e = Math.abs(this.s) >= a ? (this.s - t) + v : (v - t) + this.s, l = this.lost + e
+    this.rest += Math.abs(this.lost) >= Math.abs(e) ? (this.lost - l) + e : (e - l) + this.lost
+    this.s = t; this.lost = l; this.n++
+    this.sizes += a
+    if (this.places > 12 || Math.round(v * TEN[this.places]) / TEN[this.places] === v) return
+    let k = 0 // (from the start: what does with 7 may not do with 9, where the digits end, and the order must not tell)
+    while (k < 13 && Math.round(v * TEN[k]) / TEN[k] !== v) k++
+    if (k > this.places) this.places = k
+  }
+  get sum(): number {
+    if (!Number.isFinite(this.s)) return this.s
+    const sum = this.s + (this.lost + this.rest)
+    if (this.n < 2 || Number.isInteger(sum)) return sum + 0
+    const to = this.places < 13 ? this.places : Math.floor(-Math.log10(this.sizes * 2 ** -52))
+    return to >= 0 && to <= 100 ? Number(sum.toFixed(to)) + 0 : sum
+  }
+  get avg(): number { return this.sum / this.n }
+}
+const TEN = Array.from({ length: 13 }, (_, i) => 10 ** i)
+export const totalOfAll = (list: Iterable<number>): Total => { const t = new Total(); for (const v of list) t.add(v); return t }
+
+/** Is a number in this column, or under this format, shown so? */
+export const isGeneral = (col: Pick<Column, 'type' | 'format'> & { kind?: Column['kind'] }): boolean => (!col.format || /^general$/i.test(col.format.trim())) && col.kind !== 'rating' && col.kind !== 'duration' && col.type !== 'money' && col.type !== 'percent'
+/** An average has two decimals, where its column says nothing: `Avg 3.3333333333` is nobody's wish. */
+export const averaged = <C extends Pick<Column, 'type' | 'format'>>(col: C, fn: unknown): C => (fn === 'avg' && isGeneral(col) ? { ...col, format: '0.00' } : col)
+
 /** Format one value for display. Never mutates, never throws. */
 export function formatValue(v: unknown, col: Pick<Column, 'type' | 'format'> & { kind?: Column['kind'] }): string {
   if (v == null || v === '') return ''
@@ -363,13 +423,16 @@ export function formatValue(v: unknown, col: Pick<Column, 'type' | 'format'> & {
   }
   const n = typeof v === 'number' ? v : Number(v)
   if (!Number.isFinite(n)) return String(v)
-  if (col.format && !(t === 'percent' && !col.format.includes('%'))) {
+  if (col.format && !isGeneral(col) && !(t === 'percent' && !col.format.includes('%'))) {
     const coded = shownCode(n, col.format)
     if (coded) return coded.text
   }
+  if (isGeneral(col)) return generalText(n)
 
   const p = readPattern(col.format)
   const isPct = p.pct || t === 'percent'
+  // (a format that says nothing of digits, `"txt"`: the number as it is)
+  if (!p.digits && !isPct && t !== 'money') return generalText(n)
   const shown = isPct ? n * 100 : n
   // Intl.NumberFormat throws for more than 100 fraction digits, so a format
   // string like "0.000…" (long enough) would break the never-throws contract.
@@ -404,7 +467,8 @@ export function listLabel(v: unknown, col: Pick<Column, 'type' | 'format'> | und
   const t = col?.type
   if (col && (t === 'number' || t === 'money' || t === 'percent')) {
     const n = typeof v === 'number' ? v : Number(v)
-    if (Number.isFinite(n) && String(v).trim() !== '') return formatValue(n, col)
+    // (every digit there is: two values must not look alike in a list)
+    if (Number.isFinite(n) && String(v).trim() !== '') return isGeneral(col) ? typedNumber(n) : formatValue(n, col)
   }
   return String(v)
 }

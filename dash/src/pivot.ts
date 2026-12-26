@@ -78,7 +78,7 @@ import './pivot.css'
 import type { Column, ColumnData, Sheet, StoredPredicate, TableSheet } from './model.ts'
 import { readCell } from './store.ts'
 import { buildOrder, isBlank, type ColumnFilter, type Get, type Predicate } from './filter.ts'
-import { formatValue } from './format.ts'
+import { averaged, Total, totalOfAll, formatValue } from './format.ts'
 import { t, intlLocale } from './i18n.ts'
 
 // --- the spec --------------------------------------------------------------
@@ -609,7 +609,8 @@ interface Acc {
   numeric: number
   /** present values that are not numbers. Recorded, never coerced to zero. */
   skipped: number
-  sum: number
+  /** null where the function asks for no sum: it is the one that costs time */
+  total: Total | null
   min: number | null
   max: number | null
   /** median is not a streaming aggregate; allocated only when one is asked for */
@@ -627,7 +628,7 @@ interface Bucket {
 }
 
 const newAcc = (fn: AggFn): Acc => ({
-  present: 0, numeric: 0, skipped: 0, sum: 0, min: null, max: null,
+  present: 0, numeric: 0, skipped: 0, total: fn === 'sum' || fn === 'avg' ? new Total() : null, min: null, max: null,
   vals: fn === 'median' ? [] : null,
   keys: fn === 'countDistinct' ? new Set<string>() : null,
 })
@@ -978,7 +979,7 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
             const num = p.num(r)
             if (num === null) { a.skipped++; continue }
             a.numeric++
-            a.sum += num
+            a.total?.add(num)
             if (a.min === null || num < a.min) a.min = num
             if (a.max === null || num > a.max) a.max = num
             if (a.vals) a.vals.push(num)
@@ -1184,9 +1185,7 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
         return prev === 0 ? out(null, '#DIV/0!') : out((v - prev) / prev)
       }
       case 'runningTotal': {
-        let sum = 0
-        for (let i = 0; i <= idx; i++) sum += at(sibs[i]) ?? 0
-        return out(sum)
+        return out(totalOfAll(sibs.slice(0, idx + 1).map((s) => at(s) ?? 0)).sum)
       }
       case 'rankDesc': {
         // Dense: equal values share a rank, and the next value takes the next
@@ -1295,8 +1294,8 @@ function finish(b: Bucket | undefined, fn: AggFn, vi: number): PivotCell {
   switch (fn) {
     case 'count': return { ...base, v: a.present }
     case 'countDistinct': return { ...base, v: a.keys ? a.keys.size : 0 }
-    case 'sum': return { ...base, v: a.numeric ? a.sum : null }
-    case 'avg': return { ...base, v: a.numeric ? a.sum / a.numeric : null }
+    case 'sum': return { ...base, v: a.numeric && a.total ? a.total.sum : null }
+    case 'avg': return { ...base, v: a.numeric && a.total ? a.total.avg : null }
     case 'min': return { ...base, v: a.min }
     case 'max': return { ...base, v: a.max }
     case 'median': return { ...base, v: a.numeric && a.vals ? median(a.vals) : null }
@@ -1552,7 +1551,7 @@ function formatAgg(v: number | null, fn: AggFn, source: Column | undefined, cell
   if (fn === 'count' || fn === 'countDistinct') {
     return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(v)
   }
-  return formatValue(v, source ?? { type: 'number' })
+  return formatValue(v, averaged(source ?? { type: 'number' as const }, fn))
 }
 
 /**

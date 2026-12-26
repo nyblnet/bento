@@ -592,6 +592,15 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
 
   /** (a day as its cells show it is the day that they hold) */
   const asKept = (x: string): string => (shared && isSystemDate(col.format) ? readSystemDate(x) ?? x : x)
+  /** …and what shows no time, or no seconds, is asked for as it shows: "equal to 3/4/2026" is that whole day, of values with a time */
+  const timed = (): boolean => [...known.values()].some((v) => typeof v === 'string' && v.includes(':'))
+  const condition = (): Predicate | null => {
+    const a = asKept(aEl.value), day = /^\d{4}-\d\d-\d\d(?: \d\d:\d\d)?$/.test(a), end = `${a}${a.length > 10 ? '' : ' 23:59'}:59`
+    if (shared && isSystemDate(col?.format) && op === '<>' && day && timed()) return { op: 'notContains', v: a }
+    if (shared && isSystemDate(col?.format) && op === 'between' && bEl.value.trim()) { const b = asKept(bEl.value); return buildPredicate(op, a, /^\d{4}-\d\d-\d\d(?: \d\d:\d\d)?$/.test(b) ? `${b}${b.length > 10 ? '' : ' 23:59'}:59` : b, type) }
+    if (shared && isSystemDate(col?.format) && day && ['=', '<=', '>'].includes(op) && timed()) return op === '=' ? { op: 'between', lo: a, hi: end } : { op: op === '>' ? 'greater' : 'lessOrEqual', v: end }
+    return buildPredicate(op, a, asKept(bEl.value), type)
+  }
   const ticks = (): Predicate | null => checklistPredicate(ticked, known, { keys: fullKeys, complete: !full.truncated })
   const applyTicks = (): void => {
     by = 'list'
@@ -660,13 +669,13 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
       if (shared) {
         close()
         if (a === 'asc' || a === 'desc') shared.sort?.(a); else if (a === 'again') shared.again(); else if (a === 'off') shared.off()
-        else shared.apply(a === 'apply' ? (by === 'cond' ? buildPredicate(op, asKept(aEl.value), asKept(bEl.value), type) : ticks()) : null)
+        else shared.apply(a === 'apply' ? (by === 'cond' ? condition() : ticks()) : null)
         return
       }
       if (a === 'asc' || a === 'desc') o.grid.addSort(o.colId, a)
       else if (a === 'apply') {
         o.grid.setFilter(o.colId,
-          predToFilter(o.colId, buildPredicate(op, asKept(aEl.value), asKept(bEl.value), type)))
+          predToFilter(o.colId, condition()))
       } else if (a === 'clearcol') o.grid.setFilter(o.colId, null)
       else if (a === 'clear') o.grid.clearView()
       else if (a === 'hide') o.store.commit(setHidden(sheet, o.colId, true) as never)

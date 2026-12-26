@@ -360,23 +360,31 @@ const group3 = (s: string, sep: string): string => s.replace(/\B(?=(\d{3})+(?!\d
 
 // --- General ---------------------------------------------------------------------
 
-/** Excel's General, as TEXT(x, "General") prints it: up to 11 characters. */
-function general(v: number, o: Required<Pick<NumfmtOpts, 'decimal'>>): string {
-  const abs = Math.abs(v)
+/** Excel's General, as TEXT(x, "General") prints it: up to 11 characters, the decimal point among them and a minus not. */
+const general = (v: number, o: Required<Pick<NumfmtOpts, 'decimal'>>): string => generalIn(v, 11, o.decimal)!
+/** …and in a cell that has room for `max` of them: rounded to that, or as a power, and null when not even that fits. */
+export function generalIn(v: number, max: number, decimal = '.'): string | null {
+  const o = { decimal }, abs = Math.abs(v)
   const sign = v < 0 ? '-' : ''
+  max = Math.min(11, max)
+  if (max < 1) return null
   if (abs === 0) return '0'
-  if (abs < 1e11 && abs >= 1e-9) {
+  if (abs < 10 ** max && abs >= 1e-9) {
     const { int } = roundTo(abs, 0)
-    const room = Math.max(0, 10 - int.length)
+    const room = Math.max(0, max - 1 - int.length)
     const r = roundTo(abs, room)
     const frac = r.frac.replace(/0+$/, '')
-    if (r.int !== '0' || frac) return sign + r.int + (frac ? o.decimal + frac : '')
+    // (a very small number, of which a power would show more: 7.9E-08 and not 0.0000001)
+    const more = abs < 1e-4 && frac.replace(/^0+/, '').length < Math.min(6, max - 5) && Number(`0.${frac}`) !== abs
+    if ((r.int !== '0' || frac) && r.int.length <= max && !more) return sign + r.int + (frac ? o.decimal + frac : '')
   }
   // scientific, five decimals at most, trailing zeros trimmed
+  const tail = abs >= 1e100 || abs < 1e-99 ? 5 : 4, dp = Math.min(5, max - 2 - tail)
+  if (max < 1 + tail) return abs < 0.5 ? '0' : null // (0.0001 where only one digit fits)
   const d = toDec(abs)
   let e = d.e
-  let m = roundTo(abs, 5, -e)
-  if (m.int.length > 1) { e++; m = roundTo(abs, 5, -e) }
+  let m = roundTo(abs, Math.max(0, dp), -e)
+  if (m.int.length > 1) { e++; m = roundTo(abs, Math.max(0, dp), -e) }
   const frac = m.frac.replace(/0+$/, '')
   return `${sign}${m.int}${frac ? o.decimal + frac : ''}E${e < 0 ? '-' : '+'}${String(Math.abs(e)).padStart(2, '0')}`
 }

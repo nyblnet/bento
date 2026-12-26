@@ -54,7 +54,7 @@ import { optionFor, type ChartBinding } from './chart.ts'
 import {
   buildOrder, isBlank, summarize, type ColumnFilter, type Get,
 } from './filter.ts'
-import { formatValue } from './format.ts'
+import { averaged, formatValue } from './format.ts'
 import { t } from './i18n.ts'
 import { safeColor } from './color.ts'
 import type { Column, DashDoc, Sheet, TableSheet, View } from './model.ts'
@@ -1125,7 +1125,7 @@ export class Dashboard {
     const asText = (v: number | null, col?: Column): string =>
       v === null ? '—'
         : td.agg === 'count' ? v.toLocaleString()
-          : formatValue(v, col ?? { type: 'number' })
+          : formatValue(v, averaged(col ?? { type: 'number' as const }, td.agg))
     const value = asText(td.value, td.column)
     let sub: string
     if (td.compare === 'all' && td.baseline !== null) {

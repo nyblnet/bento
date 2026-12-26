@@ -306,11 +306,10 @@ ok(canvasType(1) === 'number', 'a number is a number')
 ok(canvasType('x') === 'text', 'a string is text')
 ok(canvasType(true) === 'bool', 'a boolean is a boolean')
 // Through `formatValue` — the app's ONE formatter, shared with the dataset
-// path, so a number reads the same in both kinds. Its unformatted rule is two
-// decimals for a fraction and grouping from 10,000 up, which is not Excel's
-// General (1234.5) and is not this file's to change: a second rule here would
-// make the same number read differently on two sheets of one workbook.
-ok(canvasShown({ v: 1234.5 }, 1234.5) === '1234.50', 'a bare fraction takes the shared default')
+// path, so a number reads the same in both kinds. Without a format it shows
+// its digits, eleven characters at most, as Excel's General: a second rule here
+// would make the same number read differently on two sheets of one workbook.
+ok(canvasShown({ v: 1234.5 }, 1234.5) === '1234.5', 'a bare fraction shows its digits')
 ok(canvasShown({ v: 1234 }, 1234) === '1234', 'a whole number keeps no decimals')
 ok(canvasShown({ v: 0.42, format: '0%' }, 0.42) === '42%', "the CELL's own format is honoured")
 ok(canvasShown({ v: 1234, format: '£#,##0' }, 1234) === '£1,234', 'a currency pattern too')

@@ -20,7 +20,7 @@
 // the type as a control, not a label.
 
 import { chartsOn } from './sheetchart.ts'
-import { formatValue, codeColor, alignFor, TYPE_LABEL, typeLabel, AGG_SHORT } from './format.ts'
+import { averaged, formatValue, generalText, Total, totalOfAll, codeColor, alignFor, TYPE_LABEL, typeLabel, AGG_SHORT } from './format.ts'
 import { liveSheet, isDerived } from './derived.ts'
 import { computedColumns } from './links.ts'
 import { needsWorkbook, seenColumns } from './seencolumns.ts'
@@ -58,6 +58,7 @@ import { coerceInput, enteredForm, enteredNumber, isTextFormat, DATE_PATTERN } f
 import { autoSumRange, dateStamp, fillHandleReach, timeStamp } from './excelkeys.ts'
 import { readEntryNumber } from './import.ts'
 import { derivedFor, withDerived, decorateKinds, kindEdit, kindName, parseDuration, formatDuration } from './fieldkinds.ts'
+import { inRoom, wholeAttr, widthOf } from './roomfor.ts'
 import { spacedNumber, viewerDecimal } from './format.ts'
 import { calculated, docChanged } from './calc.ts'
 import { cellFormulaProblem, formulaGivesTime } from './cellformula.ts'
@@ -372,6 +373,7 @@ export function aggregate(
   rows: number[] | null,
 ): number | null {
   let acc = 0
+  const total = new Total()
   let seen = 0
   for (let j = 0; j < n; j++) {
     const v = read(rows ? rows[j] : j)
@@ -379,11 +381,11 @@ export function aggregate(
     seen++
     if (spec === 'min') acc = seen === 1 ? v : Math.min(acc, v)
     else if (spec === 'max') acc = seen === 1 ? v : Math.max(acc, v)
-    else acc += v
+    else if (spec !== 'count') total.add(v)
   }
   if (spec === 'count') return seen
   if (!seen) return null
-  return spec === 'avg' ? acc / seen : acc
+  return spec === 'min' || spec === 'max' ? acc : spec === 'avg' ? total.avg : total.sum
 }
 
 /** What a total with nothing to total looks like. One spelling, two readouts. */
@@ -1256,11 +1258,12 @@ export class Grid {
       // eight deals in a £ column rendered as "count £8.00". Nobody hit this
       // while the only way to choose `count` was a dropdown in a side panel;
       // it is one click from the number now.
-      const shown = out === null ? NO_TOTAL : spec === 'count' ? fmtNum(out) : formatValue(out, c)
+      const shown = out === null ? NO_TOTAL : spec === 'count' ? fmtNum(out) : formatValue(out, averaged(c, spec))
+      const fit = inRoom(this.table, out, averaged(c, spec), shown, colW(c) - widthOf(this.table, `${label} `, true), true)
       return `<div class="dg-cell${fz.cls}${filtered ? ' dg-part' : ''}${this.store.readOnly ? '' : ' dg-tot'}"${aria} ` +
-        `${this.store.readOnly ? '' : `data-tcol="${esc(c.id)}" title="${esc(hint)}" `}` +
-        `style="${w};text-align:${alignFor(c.type)}">` +
-        `<span class="dg-agg">${esc(label)}</span> ${esc(shown)}</div>`
+        `${this.store.readOnly ? '' : `data-tcol="${esc(c.id)}"`}${wholeAttr(esc, fit.whole === undefined ? undefined : `${label} ${fit.whole}`, this.store.readOnly ? undefined : hint)} ` +
+        `style="${w};text-align:${alignFor(c.type)}${fit.css ?? ''}">` +
+        `<span class="dg-agg">${esc(label)}</span> ${esc(fit.text)}</div>`
     }).join('')}`
   }
 
@@ -1706,10 +1709,11 @@ export class Grid {
     // called for the PAINTED WINDOW only — the mark is derived, never stored,
     // because a stored flag is stale the instant the value or the rule moves
     // (datavalid.ts's header argues this at length).
-    const dvRules = new Map<string, DataRule>()
+    const dvRules = new Map<string, DataRule>(), lists = new Set<string>() // (those whose values are chips with an arrow)
     for (const c of cols(s)) {
       const rule = columnRule(c)
       if (rule) dvRules.set(c.id, rule)
+      if (rule && hasDropdown(rule)) lists.add(c.id)
     }
 
     const body: string[] = []
@@ -1751,9 +1755,10 @@ export class Grid {
           if (fcc) st += `;color:${fcc}`
           const bar = dataBarHtml(cf)
           // an icon set's "Show Icon Only" hides the value, never an error
+          let cut: string | undefined, fits = ''
           const shown = this.showFormulas && typeof over?.f === 'string' ? over.f
             : this.showFormulas && c.formula ? `= ${c.formula}`
-              : isErr(v) ? String(v) : cfIconOnly(cf) ? '' : formatValue(v, c)
+              : isErr(v) ? String(v) : cfIconOnly(cf) ? '' : ((x) => { cut = x.whole; fits = x.css ?? ''; return x.text })(inRoom(this.table, v, c, formatValue(v, c), colW(c) - (cf?.icon ? 14 : 0) - (lists.has(c.id) ? CHIP : 0) - edgeRoom(over?.border) - (this.freeze(ci).cls.includes('freeze-edge') ? 1 : 0), over?.bold === true || cf?.bold === true, !cf?.icon && !lists.has(c.id)))
           const fz = this.freeze(ci)
           // Find's marks. Every match is tinted, the current one is filled: a
           // find that highlights only where it jumped tells you nothing about
@@ -1779,7 +1784,8 @@ export class Grid {
           const dvArrow = rule && hasDropdown(rule) ? DROPDOWN_HTML : ''
           const lone = c.formula !== undefined && overOwnsValue(over) ? ' dg-lone' : ''
           const xl = why === null && !lone ? fromExcel(over, v) : null
-          const dvTitle = why !== null ? ` title="${esc(why)}"` : xl ? ` title="${esc(xl.why)}"` : lone ? ` title="${esc(loneText())}"` : ''
+          const dvTitle = wholeAttr(esc, cut, why !== null ? why : xl ? xl.why : lone ? loneText() : undefined)
+          st += fits
           // A Yes/No column draws a checkbox: the dataset's own boolean type,
           // the same face a spreadsheet's Insert ▸ Checkbox gives a cell.
           const face = this.cellFace(c.type === 'bool' && !isErr(v) ? checkState(v) : null,
@@ -3196,12 +3202,13 @@ export class Grid {
         if (tm?.kind === 'time') { nums.push(tm.days); times++ }
       }
     }
+    const sum = totalOfAll(nums).sum
     if (times && times === nums.length) {
-      const all = nums.reduce((a, x) => a + x, 0), hours = (n: number): string => canvasShown({ format: '[h]:mm' }, n)
-      return `Sum ${hours(all)}  ·  Avg ${hours(all / nums.length)}  ·  Count ${nums.length}  ·  Cells ${cells}`
+      const hours = (n: number): string => canvasShown({ format: '[h]:mm' }, n)
+      return `Sum ${hours(sum)}  ·  Avg ${hours(sum / nums.length)}  ·  Count ${nums.length}  ·  Cells ${cells}`
     }
     return nums.length
-      ? `Sum ${fmtNum(nums.reduce((a, x) => a + x, 0))}  ·  Avg ${fmtNum(nums.reduce((a, x) => a + x, 0) / nums.length)}  ·  Count ${nums.length}  ·  Cells ${cells}`
+      ? `Sum ${fmtNum(sum)}  ·  Avg ${fmtNum(sum / nums.length)}  ·  Count ${nums.length}  ·  Cells ${cells}`
       : `Cells ${cells}`
   }
 
@@ -3965,7 +3972,7 @@ export class Grid {
         // loop above calls the same function. Two paint sites with two ideas
         // of what "bold" means is how they drifted the first time.
         st += appearanceCss(cell)
-        const face = this.cvFace(cell, v, i, c, dvRules)
+        const face = this.cvFace(cell, v, i, c, dvRules, this.canvasColW(s, c) - (st.includes('padding-right:24px') ? 16 : 0) - (pin.cls.includes('freeze-edge') ? 1 : 0), !st.includes('padding-right:24px'))
         st += face.css + pin.st
         if (i < fr || c < fc) st = st.replace(/(^|;)background:([^;]+)/g, '$1background:linear-gradient($2,$2) var(--bg)') // (the rest scrolls under it)
         into.push(
@@ -4076,7 +4083,7 @@ export class Grid {
    * plain text while each of these was drawn in the row loop alone.
    */
   private cvFace(
-    cell: CanvasCell | undefined, v: unknown, row: number, col: number, dvRules: ReturnType<typeof canvasRules>,
+    cell: CanvasCell | undefined, v: unknown, row: number, col: number, dvRules: ReturnType<typeof canvasRules>, px: number, free: boolean,
   ): { cls: string; title: string; css: string; html: string } {
     // a code's section colour (`[Red]`) — a fixed palette value, never file text
     const fc = isErr(v) ? undefined : codeColor(v, cell?.format)
@@ -4087,13 +4094,14 @@ export class Grid {
     // markup carries NO address — the click reads it back (`cvLinkAt`).
     const linked = cell?.f !== undefined && this.cvLinkAt(row, col) !== null
     const source = this.showFormulas && cell?.f ? cell.f : null // ctrl+` shows the formula, whatever it draws
+    const all = canvasShown(cell, v), fit = inRoom(this.table, v, { type: 'number', format: cell?.format }, oneLine(all), px - (list ? CHIP : 0) - edgeRoom(cell?.border), cell?.bold === true, !list && free)
     const face = source !== null ? esc(source) : this.cellFace(isCheckCell(cell) ? checkState(v) : null,
-      cell?.f !== undefined, rule, v, esc(cell?.wrap ? canvasShown(cell, v) : oneLine(canvasShown(cell, v))))
+      cell?.f !== undefined, rule, v, esc(cell?.wrap && fit.whole === undefined ? all : fit.text))
     return {
       cls: `${linked ? ' dg-link' : ''}${cell?.note ? ' dg-noted' : ''}${isErr(v) ? ' dg-err' : ''}` +
         `${why !== null ? ` ${INVALID_CLASS}` : ''}${list ? ' dv-list' : ''}${xl?.cls ?? ''}`,
-      title: why !== null ? ` title="${esc(why)}"` : xl ? ` title="${esc(xl.why)}"` : '',
-      css: fc ? `;color:${fc}` : '',
+      title: wholeAttr(esc, source === null ? fit.whole : undefined, why !== null ? why : xl ? xl.why : undefined),
+      css: (fc ? `;color:${fc}` : '') + (source === null ? fit.css ?? '' : ''),
       html: `<span class="dg-v">${face}</span>${list ? DROPDOWN_HTML : ''}` +
         (linked ? `<span class="dg-linkgo" role="link" title="${esc(t('Open link (or Ctrl+click the cell)'))}">↗</span>` : ''),
     }
@@ -4135,7 +4143,7 @@ export class Grid {
       if (width <= 0 || height <= 0) continue // every row or column of it is collapsed
       const list = filterOf(s)
       if (list && m.r0 <= list.r0 && m.r1 >= list.r0 && m.c0 <= list.c1 && m.c1 >= list.c0) st += ';padding-right:24px'
-      const face = this.cvFace(cell, v, m.r0, m.c0, dvRules)
+      const face = this.cvFace(cell, v, m.r0, m.c0, dvRules, width - (st.includes('padding-right:24px') ? 16 : 0), !st.includes('padding-right:24px'))
       st += appearanceCss(cell) + face.css
       const spark = v === null && !this.showFormulas ? this.cellSparks?.get(cellKey(m.r0, m.c0)) : undefined
       if (spark) sparks.push({ spec: spark, w: width, h: height })
@@ -4379,9 +4387,10 @@ export class Grid {
     const shown = v === null || v === undefined ? ''
       : isErr(v) ? String(v)
         : ph.part === 'header' || !col ? String(v)
-          : formatValue(v, col)
+          : formatValue(v, ph.part === 'totals' ? averaged(col, ph.judged.table.totals?.[col.id]) : col)
+    const fit: ReturnType<typeof inRoom> = ph.part === 'header' || !col || isErr(v) ? { text: shown } : inRoom(this.table, v, col, shown, w, ph.part === 'totals')
     const idx = ptText.length
-    ptText.push(ph.part === 'header' && col ? { v: oneLine(shown), chip: t('Type: {type}. Click to change it.', { type: TYPE_LABEL[col.type] ?? col.type }) } : { v: oneLine(shown) })
+    ptText.push(ph.part === 'header' && col ? { v: oneLine(shown), chip: t('Type: {type}. Click to change it.', { type: TYPE_LABEL[col.type] ?? col.type }) } : { v: oneLine(fit.text) })
     const why = ph.part === 'row' && col && !col.formula ? mistypedWhy(col, v) : null
     const text = ph.part === 'row' && col ? uncountedWhy(col, v) : null
     const lone = ph.part === 'row' && col?.formula !== undefined && overOwnsValue(ph.judged.table.cells?.[`${col.id}:${ridForDataRow(ph.judged.table, ph.ri)}`])
@@ -4389,7 +4398,7 @@ export class Grid {
       `${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}" ` +
       `role="${ph.part === 'header' ? 'columnheader' : 'gridcell'}" aria-colindex="${ariaColIndex(c)}" aria-selected="${inSel}" ` +
       `tabindex="${isCursor ? 0 : -1}" data-ci="${c}" data-key="${key}" data-pt="${idx}" ` +
-      `style="width:${w}px;text-align:${align}${hst}"${lone || text !== null ? ` title="${esc(text ?? loneText())}"` : ''}><span class="dg-v"></span></div>`
+      `style="width:${w}px;text-align:${align}${hst}${fit.css ?? ''}"${wholeAttr(esc, fit.whole, text ?? (lone ? loneText() : undefined))}><span class="dg-v"></span></div>`
   }
 
   /**
@@ -5537,7 +5546,10 @@ export class Grid {
         const w = autoFitWidth(
           (row) => comp ? comp[row] : readCell(s2.data[id], row),
           col, rowCount(s2))
-        this.store.commit(resizeColumn(s2, id, w))
+        // (that is an estimate, and a number that does not quite fit is not shown at all: measured, of as many rows)
+        let need = 0
+        if (col.type !== 'text' && col.type !== 'enum' && col.type !== 'bool') for (let i = 0, n = rowCount(s2), by = Math.max(1, Math.ceil(n / 500)); i < n; i += by) { const v = comp ? comp[i] : readCell(s2.data[id], i); if (v !== null && v !== undefined) need = Math.max(need, widthOf(this.table, formatValue(v, col), false) + (columnRule(col)?.kind === 'list' ? CHIP : 0) + (this.styles.get(id)?.[i]?.icon ? 14 : 0)) }
+        this.store.commit(resizeColumn(s2, id, Math.max(w, Math.ceil(need) + 18)))
       }
     })
     // row header selects the row
@@ -6290,8 +6302,16 @@ export function datasetEntered(v: unknown, col: Pick<Column, 'type' | 'format'>)
   return String(v)
 }
 
-const fmtNum = (n: number): string =>
-  new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(n)
+/** for the bar at the bottom: grouped, and with the digits that a cell would show */
+/** what a chip has beside its words: its padding, and the 4px that it keeps from the edge (datavalid.css) */
+const CHIP = 20
+/** a border of the cell's own on its left is one more than the grid's */
+const edgeRoom = (border: unknown): number => (typeof border === 'string' && border.includes('l') ? 1 : 0)
+const fmtNum = (n: number): string => {
+  // (eleven digits, and never less than the cents)
+  const whole = Math.abs(n) < 1 ? 1 : Math.floor(Math.log10(Math.abs(n))) + 1, plain = !Number.isFinite(n) || n === 0 || (Math.abs(n) >= 1e-4 && Math.abs(n) < 1e15)
+  return plain ? new Intl.NumberFormat(undefined, { maximumFractionDigits: Number.isFinite(n) ? Math.max(2, Math.min(10, 11 - whole)) : 2 }).format(n) : generalText(n)
+}
 
 const esc = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')

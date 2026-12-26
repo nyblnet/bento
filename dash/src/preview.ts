@@ -49,7 +49,7 @@
 // `buildSheetPreview`, which is the only function the kernel calls.
 
 import { isBodySealed } from '../../kernel/src/save.ts'
-import { formatValue, alignFor, TYPE_LABEL } from './format.ts'
+import { averaged, Total, formatValue, alignFor, TYPE_LABEL } from './format.ts'
 import { readCell } from './store.ts'
 import { hiddenSet } from './rowcol.ts'
 import { colToLetters } from './a1.ts'
@@ -249,20 +249,21 @@ function totalsRow(
     if (typeof spec !== 'string') return { label: 'ƒ', value: '' }
     const comp = computed?.get(col.id)
     const data = sheet.data[col.id]
-    let sum = 0, count = 0, min = Infinity, max = -Infinity
+    const total = new Total()
+    let count = 0, min = Infinity, max = -Infinity
     for (let r = 0; r < n; r++) {
       const raw = comp ? comp[r] : readCell(data, r)
       if (raw == null || raw === '' || isErr(raw)) continue
       const num = typeof raw === 'number' ? raw : Number(raw)
       if (!Number.isFinite(num)) { count++; continue }
-      sum += num; count++
+      total.add(num); count++
       if (num < min) min = num
       if (num > max) max = num
     }
     const value = spec === 'count' ? String(count)
       : count === 0 ? ''
-        : spec === 'sum' ? formatValue(sum, col)
-          : spec === 'avg' ? formatValue(sum / count, col)
+        : spec === 'sum' ? formatValue(total.sum, col)
+          : spec === 'avg' ? formatValue(total.sum / count, averaged(col, spec))
             : spec === 'min' ? formatValue(min, col)
               : spec === 'max' ? formatValue(max, col)
                 : ''

@@ -43,7 +43,7 @@ try {
   await type(p, 'C1', '=B1-A1'); await type(p, 'C2', '=B2-A2'); await type(p, 'C3', '=B3-A3'); await type(p, 'C4', '=SUM(C1:C3)')
   eq([await shown(p, 'C1'), await shown(p, 'C4')], ['8:24', '30:24'], 'hours worked, and their sum past a day')
   await type(p, 'D1', '=C4*24'); await type(p, 'D2', '=SUM(A1:A3)'); await type(p, 'D3', '=B1-A1-A3'); await type(p, 'D4', '=MAX(B1:B3)'); await type(p, 'D5', '=A1-B1'); await type(p, 'D6', '=MROUND(B1,"0:15")')
-  eq([await shown(p, 'D1'), await shown(p, 'D2'), await shown(p, 'D3'), await shown(p, 'D4'), await shown(p, 'D5'), await shown(p, 'D6')], ['30.40', '24:45', '0:54', '19:00', '-8:24', '17:30'], 'as a number, a sum of times, three of them, the latest, a negative, a rounded one')
+  eq([await shown(p, 'D1'), await shown(p, 'D2'), await shown(p, 'D3'), await shown(p, 'D4'), await shown(p, 'D5'), await shown(p, 'D6')], ['30.4', '24:45', '0:54', '19:00', '-8:24', '17:30'], 'as a number, a sum of times, three of them, the latest, a negative, a rounded one')
   eq(await p.evaluate(() => [window.bento.doc.sheets[0].cells.C1, window.bento.doc.sheets[0].cells.D1]), [{ f: '=B1-A1', format: '[h]:mm' }, { f: '=C4*24' }], 'the hours are a format of the cell, and a plain number has none')
   await cell(p, 'A1').click(); await cell(p, 'B2').click({ modifiers: ['Shift'] }); eq(await p.evaluate(() => document.querySelector('.dx-status-sum').textContent), 'Sum 53:24  ·  Avg 13:21  ·  Count 4  ·  Cells 4', 'times picked out are added up below')
   await cell(p, 'C4').click(); await p.keyboard.press('Control+z'); await p.keyboard.press('Control+z'); eq(await p.evaluate(() => !!window.bento.doc.sheets[0].cells.D6), false, 'one undo takes the formula and its format')

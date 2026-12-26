@@ -57,8 +57,14 @@ try {
     `2:30 PM is 14:30 (${JSON.stringify(await stored('F17'))})`)
   ok(JSON.stringify(await stored('F18')) === JSON.stringify({ v: '3/4/2026' }),
     `3/4/2026 is still refused and kept as text (${JSON.stringify(await stored('F18'))})`)
+  // (a column of the usual width has no room for it: #### and never half a day, the whole of it on hover; widened, all of it)
+  const tight = await cellAt(14, 5).evaluate((el) => [el.textContent.trim(), el.title, el.getAttribute('aria-label')])
+  ok(JSON.stringify(tight) === JSON.stringify(['####', '2026-03-04 22:30', '2026-03-04 22:30']), `with no room for it: ${JSON.stringify(tight)}`)
+  const wideF = async (w) => { await page.evaluate((F) => window.bento.commit({ op: 'setCanvasSizes', sheet: 'sheet-scratch', cols: { F } }), w); await page.waitForTimeout(200) }
+  await wideF(180)
   ok(await textAt(14, 5) === '2026-03-04 22:30' && await textAt(15, 5) === '09:05',
     `they paint as typed, canonical (${await textAt(14, 5)}, ${await textAt(15, 5)})`)
+  await wideF(null) // (the columns to its right are needed next)
 
   // ---- a paste goes through the same reader
   await cellAt(12, 8).click()
@@ -117,6 +123,7 @@ try {
   const label = await fmtSelect.locator('option[value="datetime"]').textContent()
   ok(label === 'Date and time', `labelled "Date and time" (got "${label}")`)
   await fmtSelect.selectOption('datetime')
+  await wideF(180)
   await page.waitForTimeout(200)
   ok(await textAt(12, 5) === '2026-03-04 00:00', `a date under Date and time paints midnight (got "${await textAt(12, 5)}")`)
   await page.evaluate(() => {

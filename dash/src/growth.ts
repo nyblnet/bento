@@ -18,6 +18,7 @@ import { decimalsOf, plainDigits, plainNumber, widened, withDecimals } from './p
 import { runAt } from './outline.ts'
 import { filterOf, hiddenRows } from './sheetfilter.ts'
 import { readTemporal } from './datetime.ts'
+import { isGeneral, typedNumber } from './format.ts'
 import { t } from './i18n.ts'
 import { hasTotals, placedOn, tableRows, type Judged } from './placement.ts'
 import { deleteColumn, deleteRowsAt, insertRowsAt } from './rowcol.ts'
@@ -123,7 +124,7 @@ export function nextName(columns: readonly Column[], taken: ReadonlySet<string>)
 /** Are these cells where nobody but their owner may write? Then they are written, or refused, as cells. */
 const shut = (doc: DashDoc, s: CanvasSheet, keys: readonly string[]): boolean => protectionHits(doc, [{ op: 'setCanvasCells', sheet: s.id, cells: Object.fromEntries(keys.map((k) => [k, { v: 0 }])) }]).length > 0
 /** the text that a heading shows; '' for none */
-const titleOf = (c: CanvasCell | null | undefined): string => (c && c.f === undefined && ['string', 'number', 'boolean'].includes(typeof c.v) ? canvasShown(c, c.v).trim() : '')
+const titleOf = (c: CanvasCell | null | undefined): string => (c && c.f === undefined && ['string', 'number', 'boolean'].includes(typeof c.v) ? (typeof c.v === 'number' && isGeneral({ type: 'number', format: c.format }) ? typedNumber(c.v) : canvasShown(c, c.v)).trim() : '')
 
 /** `cells` written on this sheet, with the columns that they add to a table right beside them. A heading by itself adds none: with
  *  the first value below it is known what the column holds, and the heading, which lies there by then, is its name. */

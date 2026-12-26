@@ -197,7 +197,12 @@ function conditionXml(where: StoredPredicate, cells: () => SeenCell[], number: (
     case 'notEquals': return customs([cf('notEqual', isBlank(p.v) ? ' ' : said(p.v))])
     case 'greater': case 'less': case 'greaterOrEqual': case 'lessOrEqual': return isBlank(p.v) ? null : customs([cf(EXCEL[p.op], said(p.v))])
     case 'contains': return customs([cf('equal', `*${starred(p.v)}*`)])
-    case 'notContains': return customs([cf('notEqual', `*${starred(p.v)}*`)])
+    case 'notContains': {
+      // (not that day, or that minute, of days with a time: before it, or after it)
+      const day = dated && typeof p.v === 'string' && /^\d{4}-\d\d-\d\d(?: \d\d:\d\d)?$/.test(p.v) ? number(p.v) : null
+      if (day !== null) return customs([cf('lessThan', String(day)), cf('greaterThanOrEqual', String(day + (String(p.v).length > 10 ? 1 / 1440 : 1)))])
+      return customs([cf('notEqual', `*${starred(p.v)}*`)])
+    }
     case 'startsWith': return customs([cf('equal', `${starred(p.v)}*`)])
     case 'endsWith': return customs([cf('equal', `*${starred(p.v)}`)])
     case 'between': {
