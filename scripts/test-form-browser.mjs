@@ -3422,6 +3422,10 @@ try {
     await phone.route(/^https?:/, (r) => r.abort())
     const mob = await phone.newPage()
     watch(mob, 'sign on a phone')
+    // Playwright starts catching file pickers when something first listens, and a
+    // key pressed right after can get there first: a bare <input type=file> missed
+    // 4 in 100. Listening from here on, the two waits below start nothing.
+    mob.on('filechooser', () => {})
     await mob.goto(pathToFileURL(sigFile).href)
     await mob.waitForFunction(() => window.bento?.doc)
     const tabTo = async (pred) => {
