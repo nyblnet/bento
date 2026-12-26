@@ -178,6 +178,25 @@ try {
     })
     await ctx.close(); void p
   }
+  // ---- the steps of a story, in its panel: a list is counted, and what is no list is not one
+  for (const how of ['from-a-file', 'from-a-colleague']) {
+    const steps = texts.flatMap((x, i) => [{ length: x }, x, [x], { 0: x }].flatMap((v, j) => ['filters', 'sorts', 'caption', 'notes', 'chart', 'viz', 'id', 'sheet'].map((k) => ({ id: `s${i}${j}${k}`, sheet: 'Data', caption: 'c', [k]: k === 'chart' || k === 'viz' ? { kind: v } : v }))))
+    steps.unshift({ id: 'good', sheet: 'Data', caption: 'c', filters: [{}, {}], sorts: [{}] })
+    const story = { steps }, sheets = [tableOf('Data', { cells: {} })], f = join(dir, `story-${how}.bento.html`)
+    writeFileSync(f, shell.replace(BLOCK, () => '<script type="application/bento+json" id="bento-doc">\n' + JSON.stringify({ format: 'bento/dash', version: 1, docId: `zq-story-${how}`, title: 'T', sheets, ...(how === 'from-a-file' ? { story } : {}) }).replace(/</g, '\\u003c') + '\n</scr' + 'ipt>'))
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } }), fetched = []
+    await ctx.routeWebSocket(/.*/, (ws) => ws.close())
+    await ctx.route('**/*', (route) => { const u = route.request().url(); if (/^(file|data|blob):/.test(u) && !/\/x$/.test(u)) return route.continue(); fetched.push(u); return route.abort() })
+    await ctx.addInitScript(() => { try { localStorage.setItem('bento-auto-check', 'off') } catch { /* no storage */ } })
+    const show = async () => { const p = await ctx.newPage(); await p.goto('file://' + f); await p.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-cell')); return p }
+    const p = await show()
+    if (how === 'from-a-colleague') { const q = await show(); await q.waitForTimeout(400); await q.evaluate((story) => window.bento.commit({ op: 'setDocProps', props: { story } }), story); await p.bringToFront(); await p.waitForFunction(() => window.bento.doc.story?.steps?.length > 9, null, { timeout: 8000 }) }
+    await p.evaluate(() => document.querySelector('[data-act="story"]').click()); await p.waitForSelector('.ds-editor .ds-step'); await p.waitForTimeout(300)
+    const r = await p.evaluate(() => [window.__zqRan ?? 0, [...document.querySelectorAll('*')].filter((e) => [...e.attributes].some((a) => /^on/i.test(a.name))).length, document.querySelectorAll('.ds-editor img').length])
+    ok(JSON.stringify(r) === '[0,0,0]' && !fetched.length, `a story ${how}: nothing runs, no handler, no element of the document's, nothing fetched (${r} ${fetched.slice(0, 2)})`)
+    ok(/2f · 1↕/.test(await p.locator('.ds-editor .ds-meta').first().innerText()), 'and a real one says how many filters and sorts it has')
+    await ctx.close()
+  }
   {
     const [, ctx] = await look('copied-and-pasted', [...all(), { id: 'to', name: 'To', kind: 'canvas', cells: {} }], async (p) => {
       for (const [from, sel, to] of [['Cells', '.dg-cell[data-key="A1"]', 'A1'], ['Data', '.dg-row[data-row="0"] .dg-cell[data-col="k"]', 'C1']]) {

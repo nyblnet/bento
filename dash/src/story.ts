@@ -1020,8 +1020,8 @@ export function openStoryEditor(src: StorySource): HTMLElement {
       const bits = [
         sheet ? esc(sheet.name) : `<b class="ds-warn">${esc(t('missing sheet'))}</b>`,
         what,
-        s.filters?.length ? `${s.filters.length}f` : '',
-        s.sorts?.length ? `${s.sorts.length}↕` : '',
+        Array.isArray(s.filters) && s.filters.length ? `${s.filters.length}f` : '',
+        Array.isArray(s.sorts) && s.sorts.length ? `${s.sorts.length}↕` : '',
       ].filter(Boolean).join(' · ')
       return (
         `<li class="ds-step" data-id="${esc(s.id)}">` +
