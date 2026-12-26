@@ -15,7 +15,7 @@ import { t } from './i18n.ts'
 import type { CanvasSheet, ColumnType, TableSheet } from './model.ts'
 import { normalize } from './select.ts'
 import { mapProp, sheetNames, shiftReader } from './addresses.ts'
-import { countShown, filterAfter, filteredOut, filterOf, ownFilter, planCondition, planFilterOff, planFilterOn, planReapply, planSort, planUnfit, setOwnFilter, type FilterBox, type SheetFilter, type ValueAt } from './sheetfilter.ts'
+import { countShown, filterAfter, filteredOut, filterOf, ownFilter, planCondition, planFilterOff, planFilterOn, planReapply, planShowRow, planSort, planUnfit, setOwnFilter, type FilterBox, type SheetFilter, type ValueAt } from './sheetfilter.ts'
 import { runAt } from './outline.ts'
 import { cellKey } from './cellformula.ts'
 import { applyPatch, type Patch, type Store } from './store.ts'
@@ -28,6 +28,8 @@ export interface SheetFilterHost {
   region(sheet: CanvasSheet, at: { row: number; col: number }): FilterBox
   /** `stands`: not taken away by the next message */
   say(text: string, stands?: boolean): void
+  /** the line under the bar, with a button; null: that one is over */
+  strip(n: { message: string; action: { label: string; run: () => void } } | null): void
   /** rows or columns of a spreadsheet were put in or taken out by somebody else */
   onLines(f: (l: { sheet: string; axis: 'row' | 'col'; at: number; count: number }) => void): void
 }
@@ -57,7 +59,7 @@ export function installSheetFilter(h: SheetFilterHost): SheetFilterUi {
   const { store, grid } = h
   const sheet = (): CanvasSheet | null => grid.canvas as CanvasSheet | null
   /** an edit for everybody; or, for who may only read, on this screen */
-  const commit = (p: Patch | null, s = sheet()): boolean => {
+  const commit = (p: Patch | null, s: CanvasSheet | null | undefined = sheet()): boolean => {
     if (!p || !s) return false
     // (a protected sheet may have refused it)
     if (!store.readOnly) { const n = store.revision; store.commit(p); return store.revision !== n }
@@ -114,7 +116,8 @@ export function installSheetFilter(h: SheetFilterHost): SheetFilterUi {
     return true
   }
   const again = (s = sheet()): void => { if (s) commit(planReapply(s, valuesOf(store, s)), s) }
-  const says = (x: { v?: unknown; f?: unknown } | null | undefined): string => JSON.stringify([x?.f ?? null, x?.f === undefined ? x?.v ?? null : null])
+  /** what a cell holds: of a formula not the places and names in it, which others may move and rename */
+  const says = (x: { v?: unknown; f?: unknown } | null | undefined): string => (typeof x?.f === 'string' ? `=${x.f.replace(/#REF!/g, '#').replace(/"[^"]*"|(?:'(?:[^']|'')*'!?|[$\p{L}_][$\p{L}\p{N}_.]*!?(?!\())+/gu, (m) => (m[0] === '"' ? m : '#')).replace(/(?:#[:!]?)+/g, '#')}` : JSON.stringify(x?.v ?? null))
 
   // --- what somebody else's filter does here -------------------------------------------------
   /** …`rough`: without the places, where rows have come or gone */
@@ -123,9 +126,9 @@ export function installSheetFilter(h: SheetFilterHost): SheetFilterUi {
   let seen = looks()
   /** sheets whose rows have moved since */
   const moved = new Set<string>()
-  const wrote = new Map<string, { sheet: string; key: string; at: number; says: string }>()
+  const wrote = new Map<string, { sheet: string; key: string; at: number; says: string; text: string }>()
   store.beforePatch((list) => {
-    for (const p of list) if (p.op === 'setCanvasCells' && Object.keys(p.cells).length < 50) for (const [k, c] of Object.entries(p.cells)) if (c?.v !== undefined || c?.f !== undefined) { const id = `${p.sheet} ${k}`; wrote.delete(id); wrote.set(id, { sheet: p.sheet, key: k, at: Date.now(), says: says(c) }) }
+    for (const p of list) if (p.op === 'setCanvasCells' && Object.keys(p.cells).length < 50) for (const [k, c] of Object.entries(p.cells)) if (c?.v !== undefined || c?.f !== undefined) { const id = `${p.sheet} ${k}`; wrote.delete(id); wrote.set(id, { sheet: p.sheet, key: k, at: Date.now(), says: says(c), text: String(c.f ?? c.v) }) }
     while (wrote.size > 200) wrote.delete(wrote.keys().next().value!)
     return list
   })
@@ -167,10 +170,10 @@ export function installSheetFilter(h: SheetFilterHost): SheetFilterUi {
     const n = countShown(s), f = filterOf(s)
     if (!f) { h.say(t('Somebody else took the filter off.')); return }
     if (!n || (!filteredOut(s).length && !was.has(s.id))) return
-    let text = t('Somebody else changed the filter: {n} of {all} rows show.', { n: n.shown, all: n.all })
+    const text = t('Somebody else changed the filter: {n} of {all} rows show.', { n: n.shown, all: n.all })
     const typed = [...wrote.values()].reverse().find((w) => w.sheet === s.id && Date.now() - w.at < 120_000 && runAt(filteredOut(s), Number(/\d+$/.exec(w.key)![0]) - 1) && s.cells[w.key])
-    if (typed) text += ` ${t('What you wrote in row {row} is still there, in a row that the filter hides.', { row: /\d+$/.exec(typed.key)![0] })}`
     h.say(text)
+    if (typed) where(s.id, typed.key)
   })
 
   /** Typed at the same moment: the later of two edits of one cell stands. Whose text or record that cost is told, for a moment. */
@@ -186,10 +189,29 @@ export function installSheetFilter(h: SheetFilterHost): SheetFilterUi {
     for (const [id, w] of wrote) {
       if (cell(w.sheet, w.key) === w.says) continue
       wrote.delete(id)
-      if (store.fromOthers && w.at > late && store.doc.sheets.some((x) => x.id === w.sheet)) { const [f, v] = JSON.parse(w.says) as [unknown, unknown]; text ??= t('“{text}”, which you wrote in {cell}, was just replaced by somebody else.', { text: String(f ?? v).slice(0, 80), cell: w.key }) }
+      if (store.fromOthers && w.at > late && store.doc.sheets.some((x) => x.id === w.sheet)) { text ??= t('“{text}”, which you wrote in {cell}, was just replaced by somebody else.', { text: w.text.slice(0, 80), cell: w.key }) }
     }
     return text
   }
+
+  // Text of this person's in a row that the filter hides: said until the row shows, or something else is said there.
+  let hides: { sheet: string; key: string } | null = null
+  const where = (sheet: string, key: string): void => {
+    hides = { sheet, key }
+    const row = canvasPos(key)!.row
+    h.strip({ message: t('What you wrote in {cell} is still there, in a row that the filter hides.', { cell: key }), action: { label: t('Show row {row} for everybody', { row: row + 1 }), run: () => {
+      const cv = store.doc.sheets.find((x): x is CanvasSheet => x.id === sheet && x.kind === 'canvas'), at = canvasPos(hides?.key ?? key)!
+      hides = null
+      commit(cv ? planShowRow(cv, at.row) : null, cv)
+      if (grid.showingId() === sheet) grid.goTo(at.row, at.col)
+    } } })
+  }
+  grid.sayWhere = (sheet, at) => where(sheet, canvasKey(at.row, at.col))
+  store.on('doc', () => {
+    if (!hides) return
+    const cv = store.doc.sheets.find((x): x is CanvasSheet => x.id === hides!.sheet && x.kind === 'canvas')
+    if (!cv || !cv.cells[hides.key] || !runAt(filteredOut(cv), canvasPos(hides.key)!.row)) { hides = null; h.strip(null) }
+  })
 
   h.onLines((l) => { // what is remembered by its place goes along
     if (l.axis === 'row') moved.add(l.sheet)
@@ -197,6 +219,7 @@ export function installSheetFilter(h: SheetFilterHost): SheetFilterUi {
     if (menu?.sheet === l.sheet && l.axis === 'col' && menu.c >= 0) menu.c = to(menu.c)
     const key = (k: string): string | null => { const p = canvasPos(k), n = p && to(p[l.axis]); return !p || n! < 0 ? null : canvasKey(l.axis === 'row' ? n! : p.row, l.axis === 'col' ? n! : p.col) }
     for (const [id, w] of [...wrote]) if (w.sheet === l.sheet) { wrote.delete(id); const k = key(w.key); if (k) wrote.set(`${w.sheet} ${k}`, { ...w, key: k }) }
+    if (hides?.sheet === l.sheet) { const k = key(hides.key), was = hides.key; if (!k) { hides = null; h.strip(null) } else if (k !== was) where(l.sheet, k) }
     if (sorted?.sheet === l.sheet) sorted = { ...sorted, cells: new Map([...sorted.cells].flatMap(([k, x]) => { const n = key(k); return n ? [[n, x] as [string, string]] : [] })) }
   })
   h.onLines((l) => { // (rows the author puts in and takes out move those that this reader's filter hides)

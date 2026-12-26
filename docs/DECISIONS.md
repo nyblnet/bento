@@ -24844,6 +24844,11 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **Rows by identity,** like every place in a sheet (`addresses.ts`): what is put in among hidden rows shows, and a hidden row that was deleted is hidden again when it is back.
 - **SUBTOTAL and AGGREGATE:** a row that a filter hides is left out by SUBTOTAL 1-11 and 101-111, and by AGGREGATE with options 1, 3, 5 and 7. Rows hidden by hand stay in
   `rowOutline` and are counted as before.
+- **Excel's filter, both ways** (`xlsxfilter.ts`): a worksheet's `<autoFilter>` hides exactly the rows that the file hides. Excel does not say which column hides a row, so each condition gets the
+  hidden rows that it does not let through, and the rest goes to one that dash cannot work out, or else to the first. A list of texts becomes the values that they stand for, compared with what
+  Excel shows of each cell; a row that shows and is not in the list has been changed since, and goes at "Apply again", as in Excel. A condition that dash does
+  not have is kept as `{ op: 'excel', … }`, hides what it hid and goes back as it was, but for colours and icons, which are numbers into Excel's own styles; the import names it. Rows of a folded
+  group stay in the group. A worksheet with a condition comes in as a spreadsheet, since a dataset cannot hide rows for everybody.
 - **An older dash** shows every row and keeps the fields, but does not move them. So a file with a filter that hides rows says when a dash that knows filters wrote it (`fits`, the
   document's `modified`). Where it was changed since, or does not say, every row is shown on opening, the conditions stay, and dash says so; that is an edit, for everybody in a shared
   workbook. Whether rows moved is not asked: a hash of the cells was tried, and missed a row put in and another taken out. Opened there and saved without a change, the filter is as it was.
@@ -24859,7 +24864,8 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **A protected sheet** is not filtered, unless its owner allows it (`protect.filter`, Excel's "Use AutoFilter"). An older dash ignores the field.
 - **dash's `SYNC_V` is 4** (2026-12-26, the coordinator's decision). Version 3 was only in development builds of this branch. They do not move the hidden rows, and passed on a room and a
   file with others hidden. The two take nothing from each other live, neither edits nor the room's snapshot. The version 4 window says that somebody is there with an older dash, or with a newer
-  one; a version 3 build cannot be taught to, and says nothing. A FILE of version 3 is read with its state, so that edits its author has not sent yet reach the others; one of version 2
+  one, or that the room still holds edits of an older one; a version 3 build cannot be taught to, and says nothing. In a room used by both, each writes its snapshot over the other's, so somebody
+  who joins then may wait for edits until one who has them is there. No such build was released. A FILE of version 3 is read with its state, so that edits its author has not sent yet reach the others; one of version 2
   opens as a fresh copy, as before. Guarded by `scripts/test-dash-previous-version.ts`, with the real build.
 - **Size:** hidden rows are runs. Every other one of 100,000 rows is 690,000 characters in the file and on the wire, a block of them 70. Guarded by `scripts/test-dash-sheetfilter.ts` and
   `test-dash-sheetfilter-browser.mjs`.

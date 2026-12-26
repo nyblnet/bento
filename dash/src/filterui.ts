@@ -552,7 +552,7 @@ export function openColumnMenu(o: ColumnMenuOpts): HTMLElement | null {
     `<input class="dx-pop-in dfx-a" spellcheck="false" aria-label="${esc(t('Value'))}"${arity ? '' : ' hidden'}>` +
     `<div class="dfx-and"${arity === 2 ? '' : ' hidden'}>${esc(t('and'))}</div>` +
     `<input class="dx-pop-in dfx-b" spellcheck="false" aria-label="${esc(t('Value'))}"${arity === 2 ? '' : ' hidden'}>` +
-    `<button data-a="apply">${esc(t('Apply filter'))}</button>` +
+    `<button data-a="apply" class="dfx-apply">${esc(t('Apply filter'))}</button>` +
     `<div class="dx-pop-sep"></div>` +
     `<button data-a="clearcol">${esc(t('Clear this column’s filter'))}</button>` +
     (shared ? `<button data-a="again">${esc(t('Apply again'))}</button><button data-a="off">${esc(shared.offLabel)}</button>` :

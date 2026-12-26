@@ -521,6 +521,12 @@ runs:
       # Also the size guards (past XFD, a hostile <col max>, 200k cells).
       shell: bento-step {0}
       run: node scripts/test-dash-xlsx-grid.ts
+    - name: a filtered Excel worksheet, in and out
+      shell: bento-step {0}
+      # Each kind of condition: the rows that Excel hid and no others, the
+      # condition as dash's own where it has one, kept and named where not, and
+      # the same in the file that goes back; SUBTOTAL agrees with Excel's result.
+      run: node scripts/test-dash-xlsx-filter.ts
     - name: an Excel workbook of several sheets stays alive in dash
       shell: bento-step {0}
       # Models of 2 to 14 sheets, and one workbook a rule: other sheets, names,

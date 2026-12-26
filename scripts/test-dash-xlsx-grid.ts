@@ -174,7 +174,7 @@ ok(cell(grid, 'C4').v === '2026-01-01' && cell(grid, 'C4').format === 'yyyy-mm-d
 ok(cell(grid, 'C5').v === 0.15 && cell(grid, 'C5').format === '0.0%', 'a percent is NOT multiplied, and keeps its decimals')
 ok(cell(grid, 'D4').wrap === true, 'wrapText arrives as wrap')
 ok(cell(grid, 'D5').v === true, 'a boolean is a boolean')
-ok(cell(grid, 'E4').v === '12:00' && /^hh:mm/.test(String(cell(grid, 'E4').format)), `a time of day is time text (${cell(grid, 'E4').v})`)
+ok(cell(grid, 'E4').v === '12:00' && /^h:mm$/.test(String(cell(grid, 'E4').format)), `a time of day is time text (${cell(grid, 'E4').v})`)
 ok(cell(grid, 'F4').border === 'trbl' && !('v' in cell(grid, 'F4')), 'a bordered BLANK keeps its box (a form\'s input cell)')
 ok(grid.cols?.A === 145, `column A's width arrives in px (${grid.cols?.A})`)
 ok(Object.keys(grid.cols ?? {}).length < 40, `a <col> to the right edge of the sheet is not stored 16,000 times (${Object.keys(grid.cols ?? {}).length})`)

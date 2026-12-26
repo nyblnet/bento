@@ -2287,8 +2287,8 @@ export class Grid {
    */
   private clip: {
     tsv: string
-    /** `was`: the formula as it stands where it was taken, for a cut (`f` may have closed up over filtered rows) */
-    block: Array<Array<{ v: unknown; f?: string; was?: string }>>
+    /** `up`: so many rows further down is where it was taken than where it lies in the block (filtered rows are left out) */
+    block: Array<Array<{ v: unknown; f?: string; up?: number }>>
     /** a CUT, not a copy — see writeClip for why that changes the answer */
     cut?: boolean
   } | null = null
@@ -2369,7 +2369,7 @@ export class Grid {
     }
     if (this.clip && this.clipSheet) {
       // (what was copied on another sheet may point here)
-      for (const l of this.clip.block) for (const c of l) { if (c.f !== undefined) c.f = m.text(c.f, this.clipSheet); if (c.was !== undefined) c.was = m.text(c.was, this.clipSheet) }
+      for (const l of this.clip.block) for (const c of l) { if (c.f !== undefined) c.f = m.text(c.f, this.clipSheet) }
       if (this.clipSheet === s.sheet) {
         if (row) this.clipTop = m.near(s.sheet, axis, this.clipTop ?? 0); else this.clipLeft = m.near(s.sheet, axis, this.clipLeft ?? 0)
       }
@@ -2467,16 +2467,15 @@ export class Grid {
       // Visible IS canonical here — there is no order vector to see through —
       // so the offset a paste translates by is measured straight off the
       // selection.
-      const block: Array<Array<{ v: unknown; f?: string; was?: string }>> = []
-      // (rows that a filter hides are not copied; a formula says what it would where its row lands)
+      const block: Array<Array<{ v: unknown; f?: string; up?: number }>> = []
+      // (rows that a filter hides are not copied)
       for (const [p, q] of cut?.length ? cut : [[b.top, b.bottom]]) for (let r = p; r <= q; r++) {
-        const line: Array<{ v: unknown; f?: string; was?: string }> = []
-        const by = b.top + block.length - r, say = (f: string | undefined): string | undefined => (f && by ? translateCellFormula(f, by, 0) : f)
+        const line: Array<{ v: unknown; f?: string; up?: number }> = [], up = r - b.top - block.length
         for (let c = b.left; c <= b.right; c++) {
           // Inside a placed table the clip is what the TABLE shows: the grid
           // cell hidden under it must not ride out on a copy (placedgrid.ts).
           const f = this.placedAt(r, c) ? undefined : cv.cells[canvasKey(r, c)]?.f
-          line.push({ v: this.cvValueAt(r, c), f: say(f), was: f })
+          line.push({ v: this.cvValueAt(r, c), f, ...(f && up ? { up } : {}) })
         }
         block.push(line)
       }
@@ -2545,7 +2544,7 @@ export class Grid {
    * they appear to have moved.
    */
   private writeClip(
-    row: number, ci: number, block: Array<Array<{ v: unknown; f?: string; was?: string }>>,
+    row: number, ci: number, block: Array<Array<{ v: unknown; f?: string; up?: number }>>,
   ): void {
     const s = this.sheet
     const vis = cols(s)
@@ -2577,7 +2576,7 @@ export class Grid {
           const dRow = cut ? 0 : dataRow(s, rid) - (srcTop + dr)
           const dColIdx = cut ? 0 : s.columns.findIndex((x) => x.id === c.id) - (srcLeft + dc)
           keys.push(key)
-          overs.push({ ...withoutContent(s.cells?.[key]), f: cut ? cellv.was ?? cellv.f : translateCellFormula(cellv.f, dRow, dColIdx) })
+          overs.push({ ...withoutContent(s.cells?.[key]), f: translateCellFormula(cellv.f, dRow - (cut ? 0 : cellv.up ?? 0), dColIdx) })
         } else {
           const e = byCol.get(c.id) ?? { rids: [], v: [] }
           e.rids.push(rid); e.v.push(cellv.v)
@@ -2601,7 +2600,7 @@ export class Grid {
    * re-points a moved formula at the wrong data.
    */
   private writeCanvasClip(
-    row: number, col: number, block: Array<Array<{ v: unknown; f?: string; was?: string }>>,
+    row: number, col: number, block: Array<Array<{ v: unknown; f?: string; up?: number }>>,
   ): void {
     const s = this.canvas
     if (!s) return
@@ -2618,7 +2617,7 @@ export class Grid {
         const had = s.cells[key]
         const rest = { ...withoutContent(had) } as CanvasCell
         if (cellv.f !== undefined) {
-          cells[key] = { ...rest, f: cut ? cellv.was ?? cellv.f : translateCellFormula(cellv.f, dRow, dCol) }
+          cells[key] = { ...rest, f: translateCellFormula(cellv.f, dRow - (cut ? 0 : cellv.up ?? 0), dCol) }
         } else {
           const next: CanvasCell | null = cellv.v == null || cellv.v === ''
             ? (Object.keys(rest).length ? rest : null)
@@ -3358,7 +3357,7 @@ export class Grid {
         if (what(s.cells[key]) !== what(next)) n++
       }
     }
-    return !n ? null : filteredOut(s).length ? t('{n} cell(s) that do not show, in hidden or filtered rows or columns, were changed too. Undo puts them back.', { n }) : t('{n} cell(s) in collapsed rows or columns were changed too. Undo puts them back.', { n })
+    return !n ? null : filteredOut(s).length ? (n === 1 ? t('One cell that does not show, in a hidden or filtered row or column, was changed too. Undo puts it back.') : t('{n} cells that do not show, in hidden or filtered rows or columns, were changed too. Undo puts them back.', { n })) : n === 1 ? t('One cell in a collapsed row or column was changed too. Undo puts it back.') : t('{n} cells in collapsed rows or columns were changed too. Undo puts them back.', { n })
   }
 
   /**
@@ -3804,7 +3803,7 @@ export class Grid {
     this.host.classList.add('dg-canvas')
     this.olBar.inset(s)
     this.landVisible(s)
-    const ext = this.canvasExtent(s, this.sel.cursor), sifted = filteredOut(s).length ? filterOf(s) : null
+    const ext = this.canvasExtent(s, this.sel.cursor), list = filterOf(s), sifted = filteredOut(s).length ? list : null
     this.sel.resize(ext.rows, ext.cols)
     const ms = this.cvMerges(s)
     this.snapToMerges(ms)
@@ -3905,6 +3904,8 @@ export class Grid {
         // top, which is what wrapping is for.
         if (h !== ROW_H && !cell?.wrap) st += `;line-height:${h - 1}px`
         else if (cell?.wrap) st += ';line-height:1.35;align-self:start;padding-top:3px'
+        // (the text of a header ends before its filter button: "21" under it read as 2)
+        if (list && i === list.r0 && c >= list.c0 && c <= list.c1) st += ';padding-right:24px'
         // The cell's OWN appearance. These were three hand-written lines for
         // the three fields `CanvasCell` carried since commit one; both kinds
         // now share one vocabulary, so this is `appearanceCss` and the dataset
@@ -4079,6 +4080,8 @@ export class Grid {
       let st = `left:${left}px;top:${top}px;width:${width}px;height:${height}px;text-align:${canvasAlign(cell, v)}`
       st += cell?.wrap ? ';line-height:1.35;white-space:normal;padding-top:3px' : `;line-height:${height - 1}px`
       if (width <= 0 || height <= 0) continue // every row or column of it is collapsed
+      const list = filterOf(s)
+      if (list && m.r0 <= list.r0 && m.r1 >= list.r0 && m.c0 <= list.c1 && m.c1 >= list.c0) st += ';padding-right:24px'
       const face = this.cvFace(cell, v, m.r0, m.c0, dvRules)
       st += appearanceCss(cell) + face.css
       const spark = v === null && !this.showFormulas ? this.cellSparks?.get(cellKey(m.r0, m.c0)) : undefined
@@ -4704,11 +4707,19 @@ export class Grid {
     if (Object.keys(routed.canvas).length) list.unshift({ op: 'setCanvasCells', sheet: s.id, cells: routed.canvas })
     if (!list.length) return
     const p: Patch | Patch[] = list.length === 1 ? list[0] : list
-    const said = this.hiddenNote(list)
+    const keys = Object.keys(cells), at = keys.length === 1 && cells[keys[0]] ? canvasPos(keys[0]) : null, lost = at && runAt(filteredOut(s), at.row) ? at : null, said = lost ? null : this.hiddenNote(list)
     if (run) this.store.runEdit(run, p)
     else this.store.commit(p)
     if (said) this.onNotice?.([said])
+    // typed while somebody else's filter took the row away
+    if (lost) this.sayWhere?.(s.id, lost)
   }
+
+  /** Put the cursor there, in view, with the keyboard. */
+  goTo(row: number, col: number): void { this.sel.moveTo(row, col); this.scrollIntoView(); this.paint(); this.focusGrid() }
+
+  /** What this person has just written is in a row that the filter hides (sheetfilterui.ts says where, and has the button). */
+  sayWhere?: (sheet: string, at: { row: number; col: number }) => void
 
   /** Why a placed cell will not take what was typed, in words. */
   private placedRefusalText(why: PlacedRefusal): string {
@@ -4890,6 +4901,8 @@ export class Grid {
         // which lands here, and this was a plain directional move: no run
         // recorded, no homing, and Enter after a row of typing sat in the last
         // column typed. Measured: Gadget⇥3⏎ left the cursor on row 3 col B.
+        // (a filter took this row away meanwhile, and the cursor with it: go on from here)
+        if (runAt(filteredOut(this.canvas ?? s), row)) this.sel.moveTo(row, col)
         this.leaveMerge(move === 'down' ? 1 : move === 'up' ? -1 : 0, move === 'right' ? 1 : move === 'left' ? -1 : 0)
         const across = move === 'right' || move === 'left'
         const back = move === 'left' || move === 'up'

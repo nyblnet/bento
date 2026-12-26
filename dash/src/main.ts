@@ -969,7 +969,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   let linesOf: ((l: { sheet: string; axis: 'row' | 'col'; at: number; count: number }) => void) | null = null
   // the filter of a spreadsheet (sheetfilterui.ts), and the menu of a dataset's column by the keyboard
   const sheetFilter = installSheetFilter({
-    store, grid, say: (m, stands) => toast(m, stands), onLines: (f) => { const had = linesOf; linesOf = (l) => { had?.(l); f(l) } },
+    store, grid, say: (m, stands) => toast(m, stands), strip: (n) => { if (n) { showFindings(findingsEl, [n]); findingsEl.dataset.of = 'filter' } else if (findingsEl.dataset.of) showFindings(findingsEl, []) }, onLines: (f) => { const had = linesOf; linesOf = (l) => { had?.(l); f(l) } },
     region: (cv, at) => { const b = currentRegion(canvasView(cv), at); return { r0: b.top, c0: b.left, r1: b.bottom, c1: b.right } },
   })
   const filterHere = (): void => {
@@ -1840,6 +1840,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     else if (n.code === 'left-out') toast(t('Some of what was written on “{name}” before it was deleted could not be brought back.', { name: n.sheet ?? '' }))
     else if (n.code === 'not-back') toast(t('“{sheet}”: what somebody else had just written in {cells} could not be brought back. Nobody who has it is here.', { sheet: n.sheet ?? '', cells: n.cells?.length ? n.cells.slice(0, 5).join(', ') + (n.cells.length > 5 ? ' …' : '') : t('Comment') }))
     else if (n.code === 'older-dash') toast(t('This workbook is also open in an older version of dash. What is written there does not arrive here, nor the other way round. Open it there with this version.'), true)
+    else if (n.code === 'older-room') toast(t('The live session holds changes that were made in an older version of dash. They do not arrive here. Save the workbook there, and open that file with this version.'), true)
     else if (n.code === 'newer-dash') toast(t('This workbook is also open in a newer version of dash. What is written there does not arrive here, nor the other way round. Open it here with that version.'), true)
     else if (n.code === 'storage-failed') toast(t('Your latest changes have not reached the others yet. Trying again.'))
   })
@@ -3079,13 +3080,16 @@ function applyImport(store: Store, host: HTMLElement, grid: Grid, text: string, 
  * because they answer the same question — "what did opening this file decide
  * on my behalf?" — so they get one type rather than one borrowed from import.
  */
-interface Notice { message: string }
+interface Notice { message: string; action?: { label: string; run: () => void } }
 
 function showFindings(host: HTMLElement, findings: Notice[]): void {
+  delete host.dataset.of
   if (!findings.length) { host.hidden = true; host.innerHTML = ''; return }
   host.hidden = false
   host.innerHTML = findings.map((f) =>
-    `<div class="dx-f"><span class="dx-dot">●</span><span>${esc(f.message)}</span></div>`).join('')
+    `<div class="dx-f"><span class="dx-dot">●</span><span>${esc(f.message)}</span>${f.action ? `<button class="dx-btn dx-f-act">${esc(f.action.label)}</button>` : ''}</div>`).join('')
+  const acts = findings.flatMap((f) => (f.action ? [f.action] : []))
+  host.querySelectorAll<HTMLElement>('.dx-f-act').forEach((b, i) => b.addEventListener('click', () => { showFindings(host, []); acts[i].run() }))
 }
 
 /** The correctable half of the type row: import guesses, you settle it. */

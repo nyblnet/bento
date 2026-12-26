@@ -69,6 +69,14 @@ The version that came out of watching somebody use 0.2.0.
   row does not come or go while you type: press **Apply again**. If somebody else
   filters while you work, dash says so, and where the text is that you had just
   written.
+- **A filter goes to Excel and comes back.** The same rows are hidden, and lists,
+  dates, comparisons, text conditions and the largest or smallest are conditions
+  you can change. Others, such as above average or a colour, keep their rows
+  hidden and are named after the import. A filtered worksheet opens as a
+  spreadsheet, also where it would have been a dataset.
+- **Numbers from Excel keep their thousands separator.** The formats `#,##0` and
+  `#,##0.00` were dropped on import, and 1,200.00 showed as 1200. A time in
+  Excel's own `h:mm` shows as 8:30 and no longer as 08:30:00.
 - **In a view-only copy you can filter for yourself.** The rows and the totals
   follow on your screen, dash says "Filtered only for you", and the workbook is
   as it was. On a protected sheet people can filter if you tick **People may

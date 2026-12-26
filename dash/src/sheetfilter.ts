@@ -211,6 +211,13 @@ export function planReapply(sheet: CanvasSheet, valueAt: ValueAt): Patch | null 
   return Object.keys(props).length ? say(sheet, props, []) : null
 }
 
+/** Let this row show, for everybody, whatever its conditions say, until the filter is applied again. */
+export function planShowRow(sheet: CanvasSheet, row: number): Patch | null {
+  const f = filterOf(sheet), props: Fields = {}
+  for (const b of f?.by ?? []) if (runAt(b.hidden, row)) props[b.key] = { ...(fields(sheet)[b.key] as Fields), hidden: stored(b.hidden.flatMap(([a, z, l]): Runs => (row < a || row > z ? [[a, z, l]] : [...(row > a ? [[a, row - 1, l] as Runs[number]] : []), ...(row < z ? [[row + 1, z, l] as Runs[number]] : [])]))) }
+  return Object.keys(props).length ? say(sheet, props, []) : null
+}
+
 // --- editing with rows filtered out --------------------------------------------------------
 // As in Excel: copying, clearing, filling, colouring and deleting rows leave alone what a FILTER hides. Pasting a block goes
 // into the rows as they lie, and says how many cells do not show. (Rows hidden by hand or folded away are in all of it.)

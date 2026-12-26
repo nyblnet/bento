@@ -69,5 +69,18 @@ const quit = (l: Copy[]): void => l.forEach((c) => c.s.destroy?.())
   const bad = JSON.parse(new Copy(PREV, FILE).save()); bad.collab.sync = { ...bad.collab.sync, v: 2 }; const two = new Copy(NEW, JSON.stringify(bad)); ok(two.cells().includes('A2=Kim'), 'a state of version 2 is not read, and the file opens')
   const n = new Copy(NEW, FILE); n.type('B1', 'x'); const back = new Copy(PREV, n.save()); ok(back.cells() === n.cells(), 'a file of this version opens in the old one with everything in it'); quit([two, n, back])
 }
+{
+  // the real relay: somebody with the old build was the only one there, and somebody with this one comes
+  const L = await import('./lib/dash-live-room.ts') as Any, oldOnline = await import(pathToFileURL(join(dir, 'dash/src/sync/online.ts')).href) as Any, win = (b: Any, on: Any, doc: Any): Any => { const r = b.parseDoc(JSON.stringify(doc)), store = new b.Store(r.doc), ses = new b.SyncSession(store), told: string[] = []; ses.onNotice((n: Any) => told.push(n.code)); const tr = on.connect(ses, store); return { store, ses, told, tr, set: (k: string, v: string) => store.commit({ op: 'setCanvasCells', sheet: 'g', cells: { [k]: { v } } }), v: (k: string) => store.doc.sheets[0].cells[k]?.v, end: () => { ses.removeTransport(tr); clearInterval(ses.heartbeat) } } }
+  L.Relay.unlimited = true
+  for (const many of [false, true]) {
+    const doc = await L.sharedBook(), o = win(PREV, oldOnline, doc); await L.settle(300); for (let i = 0; i < (many ? 205 : 3); i++) { o.set(`B${i + 1}`, `old ${i}`); if (i % 20 === 0) await L.settle(30) } await L.settle(many ? 1500 : 400)
+    const snap = L.relayOf(doc).frames.some((f: Any) => f.kind === 'snap'), here = clone(o.store.doc); o.ses.stampInto(here)
+    const a = win(NEW, L.online, doc); await L.settle(500); ok(a.told.join() === 'older-room' && a.v('A1') === 'base' && a.v('B1') === undefined && !a.ses.held, `the old window is the only one there${many ? ', with 200 edits' : ''}: the new one says so, takes nothing, and goes on`, [a.told, snap])
+    o.ses.hello(); await L.settle(100); ok(snap && a.told.join() === 'older-room,older-dash', '(it has put its snapshot into the room, and is heard of itself with its next sign of life)', [snap, a.told]); a.set('C1', 'new'); await L.settle(200); ok(o.v('C1') === undefined && o.v('B1') === 'old 0', '…and the old one keeps what it has'); a.end(); o.end(); await L.settle(100)
+    const c = win(NEW, L.online, doc); await L.settle(500); ok(c.told.join() === 'older-room' && c.v('B1') === undefined, 'nobody is there any more, and the room holds what the old one wrote: that is said, once', c.told); ok(c.v('C1') === 'new', '…and what this version wrote arrives', c.v('C1')); c.end()
+    const f = win(NEW, L.online, here); await L.settle(500); ok(f.v('B1') === 'old 0' && f.v('C1') === 'new', 'the file of the old one opened here: all of both', [f.v('B1'), f.v('C1')]); ok(f.told.join() === '', '…and nothing is said, since nothing is missing', f.told); f.end()
+  }
+}
 console.log(`\n${failures ? `FAILED ${failures} of ${checks}` : `ok: ${checks}`} checks`)
 process.exit(failures ? 1 : 0)

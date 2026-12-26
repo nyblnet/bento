@@ -109,3 +109,7 @@
 .dg-canvas .dg-gutter.dg-gutter-f { color: var(--blue); font-weight: 600; }
 @media (pointer: coarse) { .dg-fbtn::after { content: ''; position: absolute; inset: -10px; } }
 @media print { .dg-fbtn { display: none; } }
+/* the one thing to press in the menu */
+.dx-pop.dfx button.dfx-apply { width: auto; margin: 4px 9px 5px; text-align: center; background: var(--accent); color: #1e2a3a; font-weight: 600; }
+.dx-pop.dfx button.dfx-apply:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
+.dx-f-act { flex: 0 0 auto; }

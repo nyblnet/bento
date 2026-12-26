@@ -64,13 +64,13 @@ import {
   readZip, writeZip, ZipError, ZipLimitError, type ZipEntry,
 } from './zip.ts'
 import {
-  colToLetters, formatRef, formatSpan, lettersToCol, mapNames, mapRefs, mapStructured, parseRef, moveSpan, qualify,
+  colToLetters, formatRef, formatSpan, lettersToCol, mapNames, mapRefs, mapStructured, parseRange, parseRef, moveSpan, qualify,
   renameSheetRefs, REF_ERR, shiftRefsForInsert,
 } from './a1.ts'
 import {
   cellKey, documentNames, expandNames, nameText, recalcWorkbook, translateCellFormula, validateDefinedName, workbookSources, type CellRecalc, type NameProblem,
 } from './cellformula.ts'
-import { emptyArgumentTo, FormulaError, FUNCTIONS, hasOwnFormulas } from './formula.ts'
+import { emptyArgumentTo, FormulaError, FUNCTIONS, hasOwnFormulas, isErr } from './formula.ts'
 import { numberIn } from './xlrules.ts'
 import { COUNTS_PLACES, needsArray, readsOf, respell, settle, tableCells, unreachable, withoutTables, type LiveCell, type TableAt, type Reads, type Spelling, type Stored } from './xlsxlive.ts'
 import { ownColumns } from './colnames.ts'
@@ -78,7 +78,10 @@ import { boundNames, fromXlsxFormula, toXlsxFormula, XLFN_LIVE } from './xlfn.ts
 import { seenColumns } from './seencolumns.ts'
 import { flattenPlaced } from './tableize.ts'
 import { resolveStructured, tableIndex } from './structured.ts'
-import { outlineAttrs, outlineFromXlsx, outlineToXlsx, sheetFormatPrOutline, type Outline, type XlsxOutlineEntry } from './outline.ts'
+import { filterFromXlsx, filterToXlsx, general, type SeenCell, type Xml } from './xlsxfilter.ts'
+import { formatCode } from './numfmt.ts'
+import { canvasShown } from './canvascell.ts'
+import { outlineAttrs, outlineFromXlsx, outlineOf, outlineToXlsx, runAt, sheetFormatPrOutline, type Outline, type XlsxOutlineEntry } from './outline.ts'
 import { hasProtection } from './protect.ts'
 import { t } from './i18n.ts'
 import { chartParts, placeCharts, readCharts, type ChartParts, type FoundChart, type HiddenCells } from './xlsxchart.ts'
@@ -117,7 +120,7 @@ export interface XlsxFinding {
   code:
     | 'date-system' | 'date-1900-bug' | 'merged-cells' | 'mixed-types'
     | 'coerce-failed' | 'no-header' | 'duplicate-header' | 'empty-header'
-    | 'formula-not-live' | 'formula-differs' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'rows-shown' | 'hidden-column' | 'protection-dropped' | 'time-of-day'
+    | 'formula-not-live' | 'formula-differs' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'rows-shown' | 'hidden-column' | 'protection-dropped' | 'filter' | 'time-of-day'
     | 'leading-blanks' | 'formula-column' | 'chart-dropped' | 'chart-changed' | 'renamed-sheet'
     | 'data-validation' | 'defined-name' | 'header-row' | 'totals-row'
     | 'cell-format' | 'as-spreadsheet' | 'sheet-too-large' | 'conditional-format'
@@ -605,6 +608,8 @@ const BUILTIN_CODE: Record<number, string> = (() => {
   // Excel stamps when you type `1/1/2026 12:00`). A date-only stand-in made
   // `formatHasTime` false and the import dropped the hour without a word.
   out[22] = 'yyyy-mm-dd hh:mm'
+  // the plain numbers and times, which a file names by id alone: without these 1,200.00 came in as 1200, and 8:30 as 08:30:00
+  Object.assign(out, { 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 10: '0.00%', 18: 'h:mm AM/PM', 19: 'h:mm:ss AM/PM', 20: 'h:mm', 21: 'h:mm:ss' })
   return out
 })()
 
@@ -1909,7 +1914,28 @@ export async function importXlsx(
       if (drawn.charts.length) found.push({ on: read.kind === 'canvas' ? id : '', name, at: sheets.length + 1, charts: drawn.charts })
       if (Object.keys(setup).length) (read as unknown as Record<string, unknown>).pageSetup = setup
       // hidden and grouped rows and columns stay so. A dataset hides columns, not rows.
-      if (read.kind === 'canvas') Object.assign(read, readOutlines(xml))
+      if (read.kind === 'canvas') {
+        const af = filterXml(xml, tableXml), byHand = readOutlines(xml)
+        if (af) {
+          // (a row of a group that is folded is not filtered)
+          const levels = outlineOf(byHand as CanvasSheet, 'rows').levels, folded = foldedRows(byHand.rowOutline), seen = new Map(parsed.cells.map((c) => [c.row * SHEET_MAX_COLS + c.col, c])), end = parsed.cells.reduce((k, c) => Math.max(k, c.row), 0)
+          const at = (r: number, c: number): SeenCell => {
+            const raw = seen.get(r * SHEET_MAX_COLS + c), x = raw && gridValue(raw, styles, epoch1904)
+            if (!raw || x!.v === undefined) return { v: null, shown: '' }
+            const n = kindOf(raw, styles) === 'text' || raw.v === '' ? NaN : Number(raw.v), code = styles.xf[raw.s] ?? '', plain = typeof x!.v === 'number'
+            return { v: x!.v, shown: typeof x!.v === 'boolean' || !Number.isFinite(n) ? canvasShown(x as CanvasCell, x!.v) : (code && code !== 'General' ? formatCode(n, code)?.text : null) ?? general(n), ...(Number.isFinite(n) && !plain && typeof x!.v === 'string' ? { n } : {}) }
+          }
+          const got = filterFromXlsx(af, rows.filter((r) => r >= 0 && !runAt(folded, r)).sort((a, b) => a - b), at, (d) => { const l = serialToIso(d, epoch1904, d % 1 !== 0)?.replace('T', ' '); return l ? (l.endsWith(':00') && l.length > 16 ? l.slice(0, 16) : l) : null }, (d) => (d >= 0 && d < 1 ? clock(d).replace(/^(\d\d:\d\d):00$/, '$1') : null), end, (r) => runAt(levels, r) > 0)
+          if (got) {
+            Object.assign(read, got.fields)
+            if (byHand.rowOutline?.hidden && got.rows.size) byHand.rowOutline = outlineFromXlsx('rows', outlineToXlsx({ ...read, rowOutline: byHand.rowOutline } as CanvasSheet, 'rows').flatMap((e) => (e.hidden ? Array.from({ length: e.last - e.first + 1 }, (_, i) => ({ ...e, first: e.first + i, last: e.first + i, hidden: !got.rows.has(e.first + i) })) : [e])))
+            if (!byHand.rowOutline) delete byHand.rowOutline
+            const head = (l: number[]): string => l.map((c) => { const x = seen.get(parseRange(String((got.fields.filter as { ref: string }).ref))!.from.row * SHEET_MAX_COLS + c); return `“${(x && String(gridValue(x, styles, epoch1904).v ?? '')) || colToLetters(c)}”` }).join(', ')
+            if (got.unknown.length) findings.push({ code: 'filter', sheet: name, message: t('“{sheet}” is filtered by {columns} in a way that dash does not have. The rows stay as Excel hid them, and “Apply again” does not work them out anew.', { sheet: name, columns: head(got.unknown) }) + (got.lost.length ? ` ${t('Back to Excel go the hidden rows, but not the condition on {columns}.', { columns: head(got.lost) })}` : '') })
+          }
+        }
+        Object.assign(read, byHand)
+      }
       else {
         for (const [a, b] of cs) read.columns.forEach((c, i) => { if (i >= a && i <= b) c.hidden = true })
         if (read.columns.length && read.columns.every((c) => c.hidden)) for (const c of read.columns) delete c.hidden
@@ -1935,7 +1961,8 @@ export async function importXlsx(
     }
     // (a sheet with a chart on it stays one a chart can sit on)
     if (cellwise.has(name)) findings.push({ code: 'table-flattened', sheet: name, message: t('“{sheet}” held an Excel table. It came in as a spreadsheet, with every cell where Excel had it, because formulas count its rows or read its headings, its totals row or a column of mixed values. It no longer grows by itself, and goes back to Excel as plain cells.', { sheet: name }) })
-    if (layout === 'auto' && !cellwise.has(name) && !drawn.charts.length && looksTabular(parsed)) {
+    // (one that is filtered stays as it is seen: a dataset's rows cannot be hidden)
+    if (layout === 'auto' && !cellwise.has(name) && !drawn.charts.length && !filterXml(xml, [])?.all('filterColumn').length && looksTabular(parsed)) {
       // The trial: read it as a dataset into SCRATCH findings and drops, and
       // keep that only if the dataset import had nothing to apologise for.
       const trialFindings: XlsxFinding[] = []
@@ -3249,9 +3276,10 @@ const AGG_FN: Record<string, string> = {
  *   finding says the expression did not.
  */
 /** The workbook's names, which its formulas use, in Excel's coordinates. */
-function namesXml(doc: DashDoc, refs: ExcelRefs): string {
-  const out: string[] = []
+function namesXml(doc: DashDoc, refs: ExcelRefs, more: readonly string[] = []): string {
+  const out: string[] = [...more]
   for (const [name, d] of Object.entries(doc.names ?? {})) {
+    if (/^_xlnm\./i.test(name)) continue // (Excel's own, written above)
     if (validateDefinedName(name)) continue
     let body: string | undefined
     const kept = d?.xlsx && typeof d.xlsx.was === 'string' && d.xlsx.now === d.ref && QUALIFIED_REF.test(d.xlsx.was) ? refs.renamed.reduce((f, r) => renameSheetRefs(f, r.from, r.to), d.xlsx.was) : null
@@ -3307,6 +3335,7 @@ export async function exportXlsx(
   const sheetXml: string[] = []
   const tableXml: Array<string | undefined> = []
   const names: string[] = []
+  const filterNames: string[] = []
 
   // Names first, so every formula can be told what the sheets it names are
   // called in Excel and which of them count rows from a header (`ExcelRefs`).
@@ -3348,6 +3377,8 @@ export async function exportXlsx(
       : writeSheet(sheet, styles, strings, opts, findings, sheetXml.length, refs)
     sheetXml.push(drawings[sheetXml.length]?.charts.length ? written.xml.replace(/<\/worksheet>$/, '<drawing r:id="rIdD"/></worksheet>') : written.xml)
     tableXml.push(written.table)
+    // (the name that Excel gives a filtered range, and looks for)
+    if ('filter' in written && typeof written.filter === 'string') filterNames.push(`<definedName name="_xlnm._FilterDatabase" localSheetId="${sheetXml.length - 1}" hidden="1">${escapeXml(`'${names[sheetXml.length - 1].replace(/'/g, "''")}'!${written.filter}`)}</definedName>`)
   }
 
   const parts: ZipEntry[] = []
@@ -3390,7 +3421,7 @@ export async function exportXlsx(
   add('xl/workbook.xml', `${DECL}<workbook xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">` +
     `<sheets>${names.map((nm, i) =>
       `<sheet name="${escapeXml(nm)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>` +
-    namesXml(doc, refs) + '<calcPr calcId="0" fullCalcOnLoad="1"/></workbook>')
+    namesXml(doc, refs, filterNames) + '<calcPr calcId="0" fullCalcOnLoad="1"/></workbook>')
 
   add('xl/_rels/workbook.xml.rels',
     `${DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
@@ -3790,6 +3821,29 @@ function gridValueXml(ref: string, style: number, v: unknown, fmt: unknown, stri
  * cached, number patterns, appearance, alignment, wrap, column widths, row
  * heights, frozen panes and range validation rules.
  */
+/** The rows of groups that are folded: Excel marks the row beside such a group. */
+function foldedRows(o: Outline | undefined): Array<[number, number, number]> {
+  const st = outlineOf({ rowOutline: o } as CanvasSheet, 'rows'), out: Array<[number, number, number]> = []
+  if (st.collapsed.size) for (let k = 1; k <= 7; k++) {
+    let run: [number, number] | null = null
+    const end = (): void => { if (run && (st.collapsed.has(run[1] + 1) || st.collapsed.has(run[0] - 1))) out.push([run[0], run[1], 1]) }
+    for (const [a, b, l] of st.levels) { if (l < k) continue; if (run && run[1] + 1 === a) run[1] = b; else { end(); run = [a, b] } }
+    end()
+  }
+  out.sort((x, y) => x[0] - y[0])
+  return out.reduce<typeof out>((l, x) => { const p = l[l.length - 1]; if (p && x[0] <= p[1] + 1) p[1] = Math.max(p[1], x[1]); else l.push(x); return l }, [])
+}
+
+/** The filter of a worksheet: its own, or that of the one Excel table on it which came in cell for cell. */
+function filterXml(xml: string, tables: readonly string[]): Xml | null {
+  const node = (e: { a: Attrs; body: string }): Xml => ({ attr: (n) => attr(e.a, n), all: (n) => [...elements(e.body, n)].map(node) })
+  // (after the cells, whose text may say anything, and before the views that people have saved, with filters of their own)
+  const own = element(xml.slice(xml.search(/<\/(?:[\w.-]+:)?sheetData\s*>/) + 1).split(/<(?:[\w.-]+:)?customSheetViews[\s>]/)[0], 'autoFilter')
+  if (own) return node(own)
+  const l = tables.map((x) => element(x, 'autoFilter')).filter((e) => e && element(e.body, 'filterColumn'))
+  return l.length === 1 ? node(l[0]!) : null
+}
+
 /** `<row outlineLevel hidden collapsed>` and `<col …>` of a worksheet. */
 function readOutlines(xml: string): { rowOutline?: Outline; colOutline?: Outline } {
   const num = (a: string, k: string): number => Number(new RegExp(`\\s${k}="(\\d+)"`).exec(` ${a}`)?.[1] ?? 0)
@@ -3817,7 +3871,7 @@ function outlineRows(sheet: CanvasSheet): { long: number; kept: XlsxOutlineEntry
 function writeGridSheet(
   sheet: CanvasSheet, styles: StyleBook, strings: Strings, findings: XlsxFinding[],
   refs: ExcelRefs,
-): { xml: string; table?: string } {
+): { xml: string; table?: string; filter?: string } {
   const byRow = new Map<number, Array<{ col: number; cell: CanvasCell }>>()
   let sparklines = 0
   let lastRow = 0
@@ -3850,6 +3904,20 @@ function writeGridSheet(
     folded.set(r, outlineAttrs(e))
     if (!byRow.has(r)) byRow.set(r, [])
   }
+
+  const results = refs.results?.get(sheet.id)?.values
+  const inNumbers = (v: string): number | null => { const m = TIME_TEXT.exec(v.trim()), frac = m ? (Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] ?? 0)) / 86400 : NaN; return m ? (frac < 1 ? frac : null) : isoToSerial(v) }
+  const filter = filterToXlsx(sheet, (r, c) => {
+    const cell = src[`${colToLetters(c)}${r + 1}`], x = cell?.f !== undefined ? results?.get(cellKey(r, c)) ?? null : cell?.v, v = isErr(x) ? String(x) : x, code = excelPattern(cell?.format)
+    // (as `gridValueXml` writes it)
+    const n = typeof v === 'string' && isTemporalPattern(cell?.format) ? inNumbers(v) : null
+    return { v, shown: typeof v === 'number' ? (code && code !== 'General' ? formatCode(v, code)?.text : null) ?? general(v) : canvasShown(cell, v), ...(n === null ? {} : { n }) }
+  }, inNumbers, lastRow)
+  for (const [a, b] of filter?.hidden ?? []) for (let r = a; r <= b; r++) {
+    if (!folded.get(r)?.includes(' hidden=')) folded.set(r, `${folded.get(r) ?? ''} hidden="1"`)
+    if (!byRow.has(r)) byRow.set(r, [])
+  }
+  if (filter?.lost.length) findings.push({ code: 'filter', sheet: sheet.name, message: t('Excel has no such condition as the filter of “{sheet}” on column {columns}. The export hides the same rows, without it.', { sheet: sheet.name, columns: filter.lost.join(', ') }) })
 
   const out: string[] = []
   for (const r of [...byRow.keys()].sort((a, b) => a - b)) {
@@ -3944,10 +4012,11 @@ function writeGridSheet(
       `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
       `<sheetFormatPr defaultRowHeight="15"${sheetFormatPrOutline(sheet)}/>` +
       (widths ? `<cols>${widths}</cols>` : '') +
-      `<sheetData>${out.join('')}</sheetData>${mergeCellsXml(sheet as { merges?: unknown })}` +
+      `<sheetData>${out.join('')}</sheetData>${filter?.xml ?? ''}${mergeCellsXml(sheet as { merges?: unknown })}` +
       (dv.length ? `<dataValidations count="${dv.length}">${dv.join('')}</dataValidations>` : '') +
       print.tail +
       '</worksheet>',
+    ...(filter ? { filter: filter.ref } : {}),
   }
 }
 

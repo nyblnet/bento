@@ -91,7 +91,7 @@ export interface Transport {
 export type RefusalCode = 'too-large' | 'storage-failed' | 'room-full' | 'rate-limited'
 
 export interface SyncNotice {
-  code: RefusalCode | 'patch-refused' | 'left-out' | 'not-back' | 'older-dash' | 'newer-dash'
+  code: RefusalCode | 'patch-refused' | 'left-out' | 'not-back' | 'older-dash' | 'older-room' | 'newer-dash'
   /** 'not-back': an undo brought these back without what somebody else had written there */
   cells?: string[]
   /** 'left-out': some of what was written on this sheet is nowhere any more */
@@ -925,6 +925,16 @@ export class SyncSession {
 
   /** has somebody with an older dash (true), or a newer one, been here? Each is told once. */
   private others = new Set<boolean>()
+  /** The room holds edits of an older dash, and nobody of them may be here to be told of: once, and not when that was said already. */
+  private toldRoom = false
+  private olderRoom(what: unknown): void {
+    if (this.toldRoom || this.others.has(true)) return
+    // (all of it is here: their file has been opened with this version)
+    const has = (a: unknown, s: unknown): boolean => typeof a === 'string' && typeof s === 'number' && s <= (this.state.vv[a] ?? 0)
+    if (Array.isArray(what) ? what.every((o) => has((o as Op | null)?.a, (o as Op | null)?.s)) : !!what && typeof what === 'object' && Object.entries(what).every(([a, s]) => has(a, s))) return
+    this.toldRoom = true
+    this.emitNotice({ code: 'older-room', permanent: true, ops: 0 })
+  }
   /** whose frame is being read */
   private from = ''
   private onFrame(f: Frame, relay = false) {
@@ -932,6 +942,8 @@ export class SyncSession {
     if (f.pv !== SYNC_V) { // old-protocol frame — ignore
       // (but whoever is here now with another version is there in vain, and does not see it: only this one can say so)
       if ((f.t === 'hello' || f.t === 'p') && isActor(f.a) && Number.isSafeInteger(f.pv) && !this.others.has(f.pv! < SYNC_V)) { this.others.add(f.pv! < SYNC_V); this.emitNotice({ code: f.pv! < SYNC_V ? 'older-dash' : 'newer-dash', permanent: true, ops: 0 }) }
+      // (…or was: what the room has kept of their edits)
+      else if ((f.t === 'ops' || f.t === 'snap') && Number.isSafeInteger(f.pv) && f.pv! < SYNC_V) this.olderRoom(f.t === 'ops' ? f.ops : f.state?.vv)
       return
     }
     // the sender keys the peer map and the follow state: a bounded token or nothing
@@ -1218,7 +1230,7 @@ export class SyncSession {
 
   /** `replay`: this is the room's own snapshot, and what followed it comes next. */
   applySnapshot(rdoc: DashDoc, rstate: SyncStateJSON, replay = false) {
-    if (!rstate || rstate.v !== SYNC_V) return // pre-v1 / foreign room snapshot
+    if (!rstate || rstate.v !== SYNC_V) { if (Number.isSafeInteger(rstate?.v) && rstate.v < SYNC_V) this.olderRoom(rstate.vv); return } // pre-v1 / foreign room snapshot
     this.begin()
     if (replay) { this.held = { doc: rdoc, state: rstate, tail: [] }; return }
     this.take(rdoc, rstate, [])
