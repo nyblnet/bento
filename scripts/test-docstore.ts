@@ -118,7 +118,7 @@ register('./lib/ts-resolve-hooks.mjs', import.meta.url)
 const { configureApp } = await import('../kernel/src/app.ts')
 configureApp({ appId: 'bento-rig', appName: 'Rig', manifestUrl: 'https://example.invalid/m.json' })
 const { docStore, resetDocStoreForTest, ExtensionBackend } = await import('../kernel/src/docstore.ts')
-const { putRecovery, getRecovery, clearRecovery, recoveryOff, onRecoveryOff, onLateRecovery } = await import('../kernel/src/autosave.ts')
+const { putRecovery, getRecovery, clearRecovery, recoveryOff, onRecoveryOff, onLateRecovery = () => () => {} } = await import('../kernel/src/autosave.ts')
 // One module instance; the member-key cache is per docId, and every row uses
 // its own docId, so no row sees another's cached identity.
 const { deviceIdentity, cachedMemberPub } = await import('../kernel/src/sync/online.ts')
