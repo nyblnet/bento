@@ -42,7 +42,7 @@ import {
 } from '../../kernel/src/save.ts'
 import { SaveQueue } from '../../kernel/src/savequeue.ts'
 import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } from '../../kernel/src/theme.ts'
-import { putRecovery, getRecovery, clearRecovery, pruneOld, noticeRecovery } from '../../kernel/src/autosave.ts'
+import { putRecovery, getRecovery, clearRecovery, pruneOld, noticeRecovery, onLateRecovery } from '../../kernel/src/autosave.ts'
 import { docContentKey } from '../../kernel/src/docfields.ts'
 import { lsJson, lsSetJson, lsDel } from '../../kernel/src/storage.ts'
 import { createMenu } from '../../kernel/src/ui/menu.ts'
@@ -1624,7 +1624,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   let noCopy: HTMLElement | undefined
   noticeRecovery({
     docId: () => store.doc.docId,
-    show: (kind) => { noCopy = notice(notices, kind === 'too-large' ? t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.')) },
+    show: (kind) => { noCopy = notice(notices, kind === 'too-large' ? t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.')); noCopy.setAttribute('role', 'status') },
     hide: () => noCopy?.remove(),
   })
   // Ask before leaving when something would really be lost: unsaved, and not
@@ -1637,6 +1637,7 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   // session left for this docId is deleted (PLATFORM §4).
   if (isBodySealed()) { void clearRecovery(store.doc.docId); versions.purge() }
   else if (!store.readOnly && !fromStarter) void checkRecovery()
+  if (!store.readOnly && !fromStarter) onLateRecovery((docId) => { if (docId === store.doc.docId) return checkRecovery() })
 
   async function checkRecovery(): Promise<void> {
     const snap = await getRecovery(store.doc.docId)

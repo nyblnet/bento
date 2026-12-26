@@ -23967,14 +23967,17 @@ What the entry of 2026-12-22 left open.
   minute). A connection that the browser closed (site data cleared, a storage failure), or that another page needs closed, is dropped
   and opened anew. The older shared database is carried over once in a page, so nothing that was deleted comes back.
 - **What could not be read is not written over unseen.** If the copy of an earlier visit cannot be read when the document opens, it is
-  asked for once more; failing that, the next copy moves it to the versions first, unless they have it.
+  asked for once more, and offered as soon as it can be read (`onLateRecovery`), before the next copy takes its place. An app that
+  does not listen (mail, a collector) keeps the old one for the next opening, and gets no new one until then.
 - **A deletion does not wait, and is made up for.** Setting a password deletes the copies; if there is no database just then, they are
   deleted as soon as there is one, though a sealed document opens it for nothing else. Only what was there when the deletion was asked
-  for: a copy written since, by this window or another one, stays. And the seal is asked again right before a copy
+  for: a copy written since, by this window or another one, stays. The same for the older shared database. After ten tries, some seven
+  minutes, it is left to the next opening of the document. And the seal is asked again right before a copy
   is written, as opening may take a while.
 - **`putRecovery` still says yes or no; `recoveryFault` says why not:** too large, no room, no store, or refused by a host. For the first
-  two, `noticeRecovery` has the app say one quiet sentence, once for a document and a visit; it goes when a later copy is kept. Where the
-  app writes the open file by itself (slides, dash), it says that only the copy is missing. An older copy may still be there; the
+  two, `noticeRecovery` has the app say one quiet sentence, once for a document and a visit; it goes when a later copy is kept. Where
+  the app writes the open file by itself and keeps a copy as well (slides, dash), it says that only the copy is missing, as long as that
+  is so. An older copy may still be there; the
   sentence does not say so. bento/mail does not say it yet.
 - **The size limit, corrected.** 127 MiB belongs to Chromium's newer IndexedDB engine, and a text with one character outside Latin-1
   counts two bytes for each. Measured: 153 and 158 use that engine for data kept in memory, such as private windows, and 158 also for a

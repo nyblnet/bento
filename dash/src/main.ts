@@ -30,7 +30,7 @@ import {
   currentFileName, hasFileHandle,
 } from '../../kernel/src/save.ts'
 import { startTheme } from '../../kernel/src/theme.ts'
-import { putRecovery, pruneOld, onRecoveryOff, recoveryOff, recoveryFault, noticeRecovery } from '../../kernel/src/autosave.ts'
+import { putRecovery, pruneOld, onRecoveryOff, recoveryOff, recoveryFault, noticeRecovery, onLateRecovery } from '../../kernel/src/autosave.ts'
 import { FileWriteBack } from './writeback.ts'
 import { mountAbout, openAbout, openSettings, rememberVersion, checkAtLaunch } from './about.ts'
 import { runSql, sqlRows } from './sql.ts'
@@ -1573,11 +1573,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
           // fact from a browser with no storage, and has its own message — see
           // onRecoveryOff below. Saying "this browser will not keep a backup"
           // there would blame the wrong thing and advise the wrong fix.
-          // No room for it is another fact again (noticeRecovery below), and a store that
-          // was only closed is open again for the next copy: said when that fails, too.
-          const why = recoveryFault(store.doc.docId)
-          noStore = !stored && why === 'unavailable' ? noStore + 1 : 0
-          if (noStore < 2 || warnedNoBackstop || recoveryOff(store.doc.docId)) return
+          // No room for it is another fact again (noticeRecovery below).
+          if (stored || warnedNoBackstop || recoveryOff(store.doc.docId) || recoveryFault(store.doc.docId) !== 'unavailable') return
           warnedNoBackstop = true
           toast(t('This browser will not keep a local backup of your work. Save the file yourself to keep changes.'))
         })
@@ -1593,22 +1590,24 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     }, 2500)
   }
   let warnedNoBackstop = false
-  let copied: Promise<void> | undefined, noStore = 0
+  let copied: Promise<void> | undefined
   // This browser has no room for a recovery copy. Said once, when the file was written or was
   // not, as that decides the words; it goes when a copy is kept.
   let noCopy: 'too-large' | 'no-room' | null = null, noCopyBar: HTMLElement | undefined
   noticeRecovery({
     docId: () => store.doc.docId,
     show: (kind) => { noCopy = kind },
-    hide: () => { noCopy = null; noCopyBar?.remove() },
+    hide: () => { noCopy = null; noCopyBar?.remove(); noCopyBar = undefined },
   })
+  /** After every automatic save: whether the file has the changes can become true, or stop being so. */
   function sayNoCopy(): void {
     const kind = noCopy, saved = hasFileHandle() && !dirty
-    if (!kind) return
-    noCopy = null
-    noCopyBar = quietBar(kind === 'too-large'
+    if (!kind || isBodySealed()) { noCopyBar?.remove(); return }
+    const text = kind === 'too-large'
       ? saved ? t('This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.') : t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.')
-      : saved ? t('There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.'))
+      : saved ? t('There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.')
+    if (noCopyBar) noCopyBar.querySelector('.dxr-msg')!.textContent = text
+    else noCopyBar = quietBar(text)
   }
   // CRASH RECOVERY OFF, said once per workbook (maintainer wording 2026-10-15,
   // slides' string with "workbook"). The kernel fires this when the
@@ -1789,6 +1788,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     },
   }
   void mountRecovery(openHost)
+  onLateRecovery((docId) => { if (docId === store.doc.docId) return mountRecovery(openHost) })
   mountDropOpen({
     ...openHost,
     importText: (text: string, source: string) => applyImport(store, findingsEl, grid, text, source),

@@ -299,8 +299,12 @@ if (APP === 'bento-slides') {
   await cut(); opens = 0; plan = ['fail']
   ok((await getRecovery('re-1'))?.title === 'six', 'the open that fails is the one for the copy to offer: it is read a moment later')
   await cut(); plan = ['fail', 'fail']; const none = await getRecovery('re-1'); pass(2050)
-  ok(none === null && await putRecovery(doc('re-1', 'seven')) === true && await there('re-1') === '[["seven"],["six"]]', 'it cannot be read at all: the next copy does not take its place unseen, it goes to the versions')
-  await clearVersions('re-1')
+  const alone = await putRecovery(doc('re-1', 'seven'))
+  ok(none === null && alone === false && await there('re-1') === '[["six"],[]]', 'it cannot be read at all, and the app does not ask to hear later: it is not written over unseen')
+  const { onLateRecovery = () => () => {} } = autosave as any, offered: any[] = []
+  const quiet = onLateRecovery(async (id: string) => { offered.push([id, (await getRecovery(id))?.title, await there('re-1')]) })
+  const then = await putRecovery(doc('re-1', 'seven')), again = await putRecovery(doc('re-1', 'eight')); quiet()
+  ok(then === true && again === true && JSON.stringify(offered) === JSON.stringify([['re-1', 'six', '[["six"],[]]']]) && await there('re-1') === '[["eight"],[]]', `an app that does is told once, reads it, and only then the next copy takes its place (${JSON.stringify(offered)})`)
 
   // a document with a password: no plaintext, and what was there goes, whatever the database does
   await cut(); plan = ['fail']; setEncryptionPassword('pw')
@@ -322,11 +326,29 @@ if (APP === 'bento-slides') {
   await new Promise<void>((r) => { const t = other.transaction(['recovery', 'versions'], 'readwrite'); t.oncomplete = () => r(); const row = { docId: 're-2', at: Date.now(), title: 'theirs', json: '{}' }; t.objectStore('recovery').put(row); t.objectStore('versions').add(row) }); other.close()
   pass(70_000); const mineKept = await putRecovery(doc('re-1', 'mine')); await putRecovery(doc('re-3', 'x')); await sleep(30); await addVersion(doc('re-1', 'mine')); await sleep(30)
   ok(mineKept === true && await there('re-1') === '[["mine"],["mine"]]' && await there('re-2') === '[["theirs"],["theirs"]]', `a deletion that comes late takes what was there when it was asked for, not a copy written since, here or in another window (${await there('re-1')} ${await there('re-2')})`)
-  // the same copy, unreadable at one opening after the other
-  await clearVersions('re-1')
-  for (let i = 0; i < 4; i++) { await cut(); plan = ['fail', 'fail']; await getRecovery('re-1'); pass(70_000); await putRecovery(doc('re-1', i % 2 ? 'mine' : 'next')) }
-  ok(await there('re-1') === '[["mine"],["mine","next"]]', `unreadable at four openings: each copy goes to the versions once (${await there('re-1')})`)
+  // deleted, and an edit at once whose copy is refused
+  await putRecovery(doc('re-1', 'DELETED')); const p = IDBObjectStore.prototype as any, put = p.put
+  p.put = function (...a: any[]) { const q = put.apply(this, a); q.addEventListener('success', () => this.transaction.abort()); return q }
+  const gone = clearRecovery('re-1'), no = await putRecovery(doc('re-1', 'large')); await gone; p.put = put
+  ok(no === false && await there('re-1') === '[[],["mine"]]', `a copy deleted, and the next one refused: the deleted one does not stay (${await there('re-1')})`)
   await clearRecovery('re-1'); await clearVersions('re-1')
+  // the older shared database, while nothing opens
+  setEncryptionPassword(null)
+  const old = await new Promise<any>((r) => { const q = real.call(indexedDB, LEGACY); q.onsuccess = () => r(q.result) })
+  await new Promise<void>((r) => { const t = old.transaction('recovery', 'readwrite'); t.oncomplete = () => r(); t.objectStore('recovery').put({ docId: 're-9', at: 1, title: 'PLAIN', json: '{}' }) })
+  const shared = async () => (await readAll(old, 'recovery')).some((x: any) => x.docId === 're-9')
+  let down = true; const opened = factory.open; factory.open = function (n: string, v?: number) { if (down) throw new DOMException('planted', 'UnknownError'); return opened.call(this, n, v) }
+  await cut(); setEncryptionPassword('pw'); await clearRecovery('re-9'); const stays = await shared(); down = false
+  for (let i = 0; i < 100 && await shared(); i++) await sleep(100)
+  ok(stays && !await shared(), 'the older shared database could not be opened either: its copy is deleted a little later'); old.close(); factory.open = opened
+  // somebody sets the password while a copy is asked for the second time
+  setEncryptionPassword(null); await putRecovery(doc('re-1', 'PLAIN')); await cut(); plan = ['fail']; const asking = getRecovery('re-1'); await sleep(0); setEncryptionPassword('pw')
+  ok(await asking === null, 'the password is set while a copy is asked for again: it is not handed out')
+  setEncryptionPassword(null); await clearRecovery('re-1')
+  // no database at all: nothing to wait for
+  await cut(); const idb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB')!; Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: undefined }); const t0 = clock()
+  const nothing = [await getRecovery('re-1'), await putRecovery(doc('re-1', 'x')), await clearRecovery('re-1'), (await listVersions('re-1')).length]; const ms = clock() - t0; Object.defineProperty(globalThis, 'indexedDB', idb)
+  ok(JSON.stringify(nothing) === '[null,false,null,0]' && ms < 200, `a browser without one: an answer at once (${JSON.stringify(nothing)}, ${Math.round(ms)} ms)`)
   setEncryptionPassword(null); await cut(); plan = ['slow']
   const w = putRecovery(doc('re-1', 'SECRET')), v = addVersion(doc('re-1', 'SECRET')); await sleep(20); setEncryptionPassword('pw'); release(); const during = await w; await v; await sleep(20)
   ok(during === false && await there('re-1') === '[[],[]]', 'the password is set while the database is opened again for a copy: it is not written')
@@ -352,7 +374,12 @@ if (APP === 'bento-slides') {
   await failing('UnknownError', LARGE, doc('why')); await putRecovery(doc('why')); const kept = recoveryFault('why'); await failing('QuotaExceededError', '', doc('why'))
   ok(kept === null && says.join() === 'too-large,hide', `it goes when a later copy is kept, and is not said again in this visit (${says})`)
   open = 'why5'; await failing('QuotaExceededError', '', doc('why5')); open = 'why6'; await failing('UnknownError', 'Internal error.', doc('why6'))
-  ok(says.join() === 'too-large,hide,no-room', `another document has a word of its own; a store that is only away has none (${says})`)
+  ok(says.join() === 'too-large,hide,no-room,hide', `another document has a word of its own; a store that is only away has none, and takes that word away (${says})`)
+  // refused while another document is open, and again when this one is
+  says.length = 0; open = 'why6'; await failing('UnknownError', LARGE, doc('why7')); open = 'why7'; await failing('UnknownError', LARGE, doc('why7'))
+  ok(says.join() === 'too-large', `refused while another one was open, and once more: said then (${says})`)
+  says.length = 0; open = 'why8'; const slow = failing('UnknownError', LARGE, doc('why8')); setEncryptionPassword('pw'); await slow; setEncryptionPassword(null)
+  ok(!says.includes('too-large'), `never for a document with a password (${says})`)
   off()
 }
 

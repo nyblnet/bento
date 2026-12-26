@@ -44,7 +44,10 @@ async function page(app, html, handle) {
       }
       return q
     }
-    if (handle) window.showSaveFilePicker = async () => { let file = new File([''], 'x.bento.html'); return { kind: 'file', name: 'x.bento.html', getFile: async () => file, createWritable: async () => ({ write: async (b) => { file = new File([b], 'x.bento.html'); window.wrote = (window.wrote ?? 0) + 1 }, close: async () => {}, abort: async () => {} }), queryPermission: async () => 'granted', requestPermission: async () => 'granted', isSameEntry: async () => true } }
+    // the store does not open for a while, or does not open at all at first
+    const open = IDBFactory.prototype.open
+    IDBFactory.prototype.open = function (n, v) { if (window.down ??= sessionStorage.down === '1') { if (/^bento-.+-autosave$/.test(n) && !window.looking) throw new DOMException('Internal error opening backing store', 'UnknownError') } return open.call(this, n, v) }
+    if (handle) window.showSaveFilePicker = async () => { let file = new File([''], 'x.bento.html'); return { kind: 'file', name: 'x.bento.html', getFile: async () => file, createWritable: async () => { if (window.unwritable) throw new DOMException('no', 'NotAllowedError'); return { write: async (b) => { file = new File([b], 'x.bento.html'); window.wrote = (window.wrote ?? 0) + 1 }, close: async () => {}, abort: async () => {} } }, queryPermission: async () => 'granted', requestPermission: async () => 'granted', isSameEntry: async () => true } }
     else delete window.showSaveFilePicker
   }, handle)
   const p = await c.newPage(); p.errors = []; p.on('pageerror', (e) => p.errors.push(e.message))
@@ -52,7 +55,7 @@ async function page(app, html, handle) {
   return [c, p]
 }
 const edit = async (p, title) => { await p.evaluate((t) => { const d = JSON.parse(JSON.stringify(window.bento.doc)); d.title = t; window.bento.loadDoc(JSON.stringify(d)) }, title); await p.waitForTimeout(3300) }
-const kept = (p) => p.evaluate(async () => { const n = (await indexedDB.databases()).map((d) => d.name).find((x) => /^bento-.+-autosave$/.test(x)); if (!n) return null; const db = await new Promise((r) => { const q = indexedDB.open(n); q.onsuccess = () => r(q.result) }); if (![...db.objectStoreNames].includes('recovery')) { db.close(); return null } const all = await new Promise((r) => { const q = db.transaction('recovery').objectStore('recovery').getAll(); q.onsuccess = () => r(q.result) }); db.close(); return all.map((x) => x.title).join() || null })
+const kept = (p) => p.evaluate(async () => { window.looking = true; const n = (await indexedDB.databases()).map((d) => d.name).find((x) => /^bento-.+-autosave$/.test(x)); if (!n) return null; const db = await new Promise((r) => { const q = indexedDB.open(n); q.onsuccess = () => r(q.result) }); if (![...db.objectStoreNames].includes('recovery')) { db.close(); return null } const all = await new Promise((r) => { const q = db.transaction('recovery').objectStore('recovery').getAll(); q.onsuccess = () => r(q.result) }); db.close(); window.looking = false; return all.map((x) => x.title).join() || null })
 const says = (p) => p.evaluate(() => ({ text: document.body.innerText, ...window.came }))
 
 const want = process.argv.slice(2)
@@ -83,7 +86,25 @@ async function app(name) {
     if (WRITES.includes(name)) {
       const [c3, p3] = await page(name, html, true); await p3.keyboard.press('Control+s'); await p3.waitForTimeout(1500); const w0 = await p3.evaluate(() => window.wrote ?? 0)
       await p3.evaluate(() => { window.refuse = 'large' }); await edit(p3, 'one'); const g = await says(p3), w = await p3.evaluate(() => window.wrote ?? 0)
-      row(w0 > 0 && w > w0 && g.text.includes(`${LARGE} ${WRITTEN}`), `the file is written by itself: it says that only the copy is missing (${w0} → ${w} writes)`); await c3.close()
+      row(w0 > 0 && w > w0 && g.text.includes(`${LARGE} ${WRITTEN}`), `the file is written by itself: it says that only the copy is missing (${w0} → ${w} writes)`)
+      await p3.evaluate(() => { window.unwritable = true }); await edit(p3, 'two'); const h = await says(p3)
+      row(!h.text.includes(WRITTEN) && h.text.includes(`${LARGE} ${SAVE}`), 'and no longer says so when the file cannot be written any more'); await c3.close()
+    }
+    {
+      // a copy from an earlier visit, a store that does not open at first, and one word about size
+      const [c4, p4] = await page(name, html, false), doc = await p4.evaluate(() => JSON.stringify(window.bento.doc))
+      const file = html.replace(/(id="bento-doc"[^>]*>)([\s\S]*?)(<\/script>)/, (_, a, _b, z) => a + doc.replace(/</g, '\\u003c') + z)
+      await c4.unroute(/^https?:/); await c4.route(/^https?:/, (r) => (r.request().url().startsWith(ORIGIN) ? r.fulfill({ body: file, contentType: 'text/html' }) : r.abort()))
+      const load = async () => { await p4.goto(ORIGIN); await p4.waitForFunction(() => window.bento?.doc, null, { timeout: 20000 }); await p4.waitForTimeout(1200) }
+      const restore = () => p4.evaluate(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Restore' && x.offsetParent); if (!b) return 'none'; const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return b.contains(at) ? 'there' : 'covered' })
+      await load(); await edit(p4, 'EARLIER'); const had = await kept(p4)
+      await p4.evaluate(() => { sessionStorage.down = '1' }); await load(); await p4.waitForTimeout(1500); const at0 = await restore()
+      await p4.evaluate(() => { sessionStorage.down = '0'; window.down = false }); await p4.waitForTimeout(3000); await edit(p4, 'NOW'); const at1 = await restore(), now = await kept(p4)
+      row(had === 'EARLIER' && at0 === 'none' && at1 === 'there' && now === 'NOW', `the copy of an earlier visit could not be read at first: it is offered once it can, and the new one is kept (${had}, ${at0}, ${at1}, ${now})`)
+      await p4.evaluate(() => { window.refuse = 'large' }); await edit(p4, 'BIG'); const both = [await restore(), (await says(p4)).text.includes(LARGE)]
+      row(both.join() === 'there,true', `both at once: Restore is not covered (${both})`)
+      await p4.evaluate(() => [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Restore' && x.offsetParent).click()); await p4.waitForTimeout(800)
+      row(await p4.evaluate(() => window.bento.doc.title) === 'EARLIER', 'and brings it back'); await c4.close()
     }
   } catch (e) { row(false, String(e.message).split('\n')[0]) }
   return out

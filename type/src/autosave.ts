@@ -36,7 +36,7 @@
 import { isBodySealed } from '../../kernel/src/save.ts';
 import {
   putRecovery, getRecovery, clearRecovery, addVersion, listVersions, pruneOld,
-  clearVersions, recoveryLooksOlder, onRecoveryOff, noticeRecovery, type Snapshot,
+  clearVersions, recoveryLooksOlder, onRecoveryOff, noticeRecovery, onLateRecovery, type Snapshot,
 } from '../../kernel/src/autosave.ts';
 import { canonicalize } from './canon.ts';
 import { registerReady, type FeatureContext } from './features.ts';
@@ -189,7 +189,7 @@ export function recoveryBanner(snap: Snapshot, doc: TypeDoc): { older: boolean; 
 
 function showRecoveryBanner(ctx: FeatureContext, snap: Snapshot): void {
   ensureStyle();
-  document.querySelector('.t-recover')?.remove();
+  document.querySelector('.t-recover:not(.t-recover-off)')?.remove();
   const bar = document.createElement('div');
   bar.className = 't-recover';
   bar.setAttribute('role', 'alert');
@@ -274,6 +274,7 @@ function wireAutosave(ctx: FeatureContext): void {
   if (ctx.store.doc.readonly) return; // a player file has nothing to protect
   void pruneOld();
   void checkRecovery(ctx);
+  onLateRecovery(docId => { if (docId === ctx.store.doc.docId) return checkRecovery(ctx); });
   onRecoveryOff(docId => { if (docId === ctx.store.doc.docId) showRecoveryOff(); });
   noticeRecovery({
     docId: () => ctx.store.doc.docId,

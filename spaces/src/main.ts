@@ -19,7 +19,7 @@ import {
   isBodySealed,
 } from '../../kernel/src/save.ts'
 import { setTabTitle, setNeutralTabTitle } from './tabtitle.ts'
-import { putRecovery, getRecovery, clearRecovery, clearVersions, pruneOld, addVersion, noticeRecovery } from '../../kernel/src/autosave.ts'
+import { putRecovery, getRecovery, clearRecovery, clearVersions, pruneOld, addVersion, noticeRecovery, onLateRecovery } from '../../kernel/src/autosave.ts'
 import { APP_VERSION, applyUpdateInPlace } from '../../kernel/src/update.ts'
 import { t, locale, applyDirection } from './i18n'
 import { i18nApi } from '../../kernel/src/i18n.ts'
@@ -496,6 +496,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
   })
   void pruneOld()
   void offerRecovery(doc, store, editor)
+  onLateRecovery((docId) => { if (docId === store.doc.docId) return offerRecovery(store.doc, store, editor) })
   // A host that refuses the recovery copy (too large) turns crash recovery off
   // for this space; say so once, where the save status shows, held long enough
   // to read (slides holds it 8s). Never for a sealed space.

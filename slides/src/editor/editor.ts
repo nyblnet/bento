@@ -50,7 +50,7 @@ import { adoptFileHandle, canWriteInPlace, currentFileName, decryptEnvelope, emb
 import { createSaveQueue, saveRevision } from '../saving'
 import type { SaveQueue } from '../../../kernel/src/savequeue.ts'
 import { noteSavedFromWeb } from './returngate'
-import { addVersion, clearRecovery, clearVersions, docContentKey, getRecovery, listVersions, noticeRecovery, onRecoveryOff, pruneOld, putRecovery, recoveryLooksOlder, type Snapshot } from '../autosave'
+import { addVersion, clearRecovery, clearVersions, docContentKey, getRecovery, listVersions, noticeRecovery, onLateRecovery, onRecoveryOff, pruneOld, putRecovery, recoveryLooksOlder, type Snapshot } from '../autosave'
 import { freshGroups, insertElements, insertSlides, parseClip, serializeElements, serializeSlides } from './clipboard'
 import { estimatedFrames, fencedElements, splitFences } from './codefence'
 import { keepSpaces } from './markdown'
@@ -3640,7 +3640,8 @@ export class Editor {
     this.noticeIfJustUpdated()
     this.store.on('doc', () => this.scheduleAutosave())
     onRecoveryOff((docId) => this.noticeRecoveryOff(docId))
-    noticeRecovery({ docId: () => this.store.doc.docId, show: (kind) => { this.noCopy = kind }, hide: () => { this.noCopy = null; this.noCopyBar?.remove() } })
+    noticeRecovery({ docId: () => this.store.doc.docId, show: (kind) => { this.noCopy = kind }, hide: () => { this.noCopy = null; this.noCopyBar?.bar.remove(); this.noCopyBar = null } })
+    onLateRecovery((docId) => { if (docId === this.store.doc.docId) return this.checkRecovery() })
     onFileChangedOnDisk(({ name }) => this.showDiskChangedBanner(name))
   }
 
@@ -3673,28 +3674,31 @@ export class Editor {
   /** This browser has no room for a recovery copy of the deck (kernel noticeRecovery). Said once
    *  the file was written, or was not: that decides the words. It goes when a copy is kept. */
   private noCopy: 'too-large' | 'no-room' | null = null
-  private noCopyBar: HTMLElement | null = null
+  private noCopyBar: { bar: HTMLElement; msg: HTMLElement } | null = null
+  /** After every auto-save: whether the file has the changes can become true, or stop being so. */
   private sayNoCopy() {
     const kind = this.noCopy, saved = hasFileHandle() && !this.store.dirty
-    if (!kind) return
-    this.noCopy = null
-    this.lastBackupAt = 0 // the dot's tooltip no longer says that the work is kept in this browser
-    this.dirtyDot.title = canWriteInPlace()
-      ? t('Unsaved changes — ⌘S saves this file in place')
-      : t('Unsaved changes — ⌘S downloads an updated copy (this browser can’t rewrite the file)')
-    const bar = div('ed-recover ed-no-copy'), msg = document.createElement('span'), ok = document.createElement('button')
-    bar.setAttribute('role', 'status')
-    msg.textContent = kind === 'too-large'
+    if (!kind || isBodySealed()) { this.noCopyBar?.bar.remove(); return }
+    if (!this.noCopyBar) {
+      this.lastBackupAt = 0 // the dot's tooltip no longer says that the work is kept in this browser
+      this.dirtyDot.title = canWriteInPlace()
+        ? t('Unsaved changes — ⌘S saves this file in place')
+        : t('Unsaved changes — ⌘S downloads an updated copy (this browser can’t rewrite the file)')
+      const bar = div('ed-recover ed-no-copy'), msg = document.createElement('span'), ok = document.createElement('button')
+      bar.setAttribute('role', 'status')
+      ok.className = 'ed-btn'
+      ok.textContent = t('Got it')
+      ok.addEventListener('click', () => bar.remove())
+      bar.append(msg, ok)
+      document.querySelector('.ed-in-place')?.remove() // it says that the work is kept here (and comes again next time)
+      const above = [...document.querySelectorAll('.ed-recover')].pop() // under one that is there already
+      if (above) bar.style.top = `${above.getBoundingClientRect().bottom + 8}px`
+      document.body.appendChild(bar)
+      this.noCopyBar = { bar, msg }
+    }
+    this.noCopyBar.msg.textContent = kind === 'too-large'
       ? saved ? t('This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.') : t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.')
       : saved ? t('There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.')
-    ok.className = 'ed-btn'
-    ok.textContent = t('Got it')
-    ok.addEventListener('click', () => bar.remove())
-    bar.append(msg, ok)
-    const above = [...document.querySelectorAll('.ed-recover')].pop() // under one that is there already
-    if (above) bar.style.top = `${above.getBoundingClientRect().bottom + 8}px`
-    document.body.appendChild(bar)
-    this.noCopyBar = bar
   }
 
   private async runAutosave() {
@@ -3964,7 +3968,7 @@ export class Editor {
   private noticeIfCannotWriteInPlace() {
     if (canWriteInPlace()) return
     if (lsGet(SAVE_NOTICE_KEY) === 'seen') return
-    const bar = div('ed-recover')
+    const bar = div('ed-recover ed-in-place')
     const msg = document.createElement('span')
     msg.textContent = t('This browser can’t rewrite files in place. ⌘S will download an updated copy instead — your work is also kept in this browser and offered back if you reopen.')
     const ok = document.createElement('button')
@@ -4160,7 +4164,7 @@ export class Editor {
   }
 
   private showRecoveryBanner(snap: Snapshot) {
-    document.querySelector('.ed-recover')?.remove()
+    document.querySelector('.ed-recover:not(.ed-no-copy)')?.remove()
     const bar = div('ed-recover')
     const when = new Date(snap.at).toLocaleString([], { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })
     // The kernel's SIGNAL (recoveryLooksOlder): the snapshot is older than the

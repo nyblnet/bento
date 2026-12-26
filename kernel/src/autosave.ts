@@ -105,18 +105,18 @@ function open(name: string, failed: (error: unknown) => void = () => {}): Promis
  * to create it (an upgrade from version 0), abort that upgrade: the browser
  * then discards the database it was creating, and this resolves null.
  */
-function openExisting(name: string): Promise<IDBDatabase | null> {
+function openExisting(name: string, failed: () => void): Promise<IDBDatabase | null> {
   return new Promise((resolve) => {
     if (typeof indexedDB === 'undefined') { resolve(null); return }
     let req: IDBOpenDBRequest
-    try { req = indexedDB.open(name) } catch { resolve(null); return }
+    try { req = indexedDB.open(name) } catch { failed(); resolve(null); return }
     let created = false
     req.onupgradeneeded = (e) => {
       if (e.oldVersion === 0) { created = true; req.transaction?.abort() }
     }
     req.onsuccess = () => { if (created) { req.result.close(); resolve(null) } else resolve(req.result) }
-    req.onerror = (e) => { e.preventDefault(); resolve(null) } // the abort lands here
-    req.onblocked = () => resolve(null)
+    req.onerror = (e) => { e.preventDefault(); if (!created) failed(); resolve(null) } // the abort lands here
+    req.onblocked = () => { failed(); resolve(null) }
   })
 }
 
@@ -222,6 +222,7 @@ let migrated = false
  *  `now`: a deletion does not wait for the pause. */
 function openDb(now = false): Promise<IDBDatabase | null> {
   if (dbPromise) return dbPromise
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null)
   if (!now && performance.now() < notBefore) return Promise.resolve(null)
   let name: string
   try { name = dbName() } catch { return Promise.resolve(null) } // configureApp() never ran
@@ -292,7 +293,9 @@ function erase(db: IDBDatabase, store: string, docId: string): Promise<boolean> 
 }
 
 async function eraseAll(store: string, docId: string): Promise<void> {
+  if (typeof indexedDB === 'undefined') return
   owed.get(store)!.set(docId, Date.now())
+  tries = 0
   for (let i = 0; i < 2; i++) {
     const opened = openDb(true), db = await opened // it makes what is owed when it opens
     if (!owed.get(store)!.has(docId) || (db && await erase(db, store, docId))) return
@@ -302,18 +305,31 @@ async function eraseAll(store: string, docId: string): Promise<void> {
   eraseLater()
 }
 
-/** Nothing else may open the database again: a sealed document writes no copies. */
+/** What the older shared database still has of a sealed document, if it could not be reached. */
+const owedLegacy = new Map<string, () => Promise<boolean>>()
+
+/** Nothing else may open the database again: a sealed document writes no copies. After ten
+ *  tries, some seven minutes, it is left to the next opening, which deletes them as well. */
+let tries = 0
 function eraseLater(): void {
-  if (owedTimer || ![...owed.values()].some((ids) => ids.size)) return
+  if (owedTimer) return
+  if (!owedLegacy.size && ![...owed.values()].some((ids) => ids.size)) { tries = 0; return }
+  if (tries >= 10) return
   owedTimer = setTimeout(() => {
     owedTimer = null
+    tries++
     void (async () => {
       const db = await openDb(true)
       if (db) for (const [store, ids] of owed) for (const docId of [...ids.keys()]) await erase(db, store, docId)
+      // (one whose password was removed again is no longer anybody's to purge there)
+      for (const [key, purge] of [...owedLegacy]) if (!isBodySealed() || await purge()) owedLegacy.delete(key)
       eraseLater()
     })()
-  }, pause)
+  }, Math.max(pause, FIRST_PAUSE_MS))
 }
+
+/** The time of a copy written now: later than any deletion asked for before it. */
+const timeOf = (store: string, docId: string): number => Math.max(Date.now(), (owed.get(store)!.get(docId) ?? 0) + 1)
 
 /**
  * A recovery/version snapshot is CONTENT ONLY — `doc.collab` is dropped.
@@ -378,7 +394,6 @@ const faultListeners = new Set<(docId: string, fault: RecoveryFault | null) => v
 export const recoveryFault = (docId: string): RecoveryFault | null => faults.get(docId) ?? null
 
 function fault(docId: string, now: RecoveryFault | null): void {
-  if (now && now === recoveryFault(docId)) return // (a copy that was kept is always told: the notice of another document may be up)
   if (now) faults.set(docId, now); else faults.delete(docId)
   for (const fn of faultListeners) { try { fn(docId, now) } catch { /* a listener's problem */ } }
 }
@@ -404,11 +419,14 @@ export interface RecoveryNotice {
  *  a recovery copy of it. Returns unsubscribe. */
 export function noticeRecovery(w: RecoveryNotice): () => void {
   const said = new Set<string>()
+  let up: string | null = null
   const hear = (docId: string, now: RecoveryFault | null): void => {
     if (docId !== w.docId()) return
-    if (now === null) { w.hide(); return }
+    if (up && up !== docId) { up = null; w.hide() } // it was about another document
+    if (now === null) { up = null; w.hide(); return }
     if ((now !== 'too-large' && now !== 'no-room') || isBodySealed() || said.has(docId)) return
     said.add(docId)
+    up = docId
     w.show(now)
   }
   faultListeners.add(hear)
@@ -419,7 +437,7 @@ export async function putRecovery(doc: KernelDoc): Promise<boolean> {
   if (sealedRefusal()) return false
   let json: string
   try { json = contentOnly(doc) } catch (e) { fault(doc.docId, faultOf(e)); return false }
-  const snap: Snapshot = { docId: doc.docId, at: Date.now(), title: doc.title, json }
+  const snap: Snapshot = { docId: doc.docId, at: timeOf(RECOVERY, doc.docId), title: doc.title, json }
   // Under a host with a per-document store (docstore.ts), the recovery copy
   // lives THERE — out of the storage origin every local file shares — and any
   // copy this origin still holds is removed. While that host is present the
@@ -449,16 +467,13 @@ export async function putRecovery(doc: KernelDoc): Promise<boolean> {
   const may = () => !isBodySealed(), how = { may, why: (e: unknown) => { error = e ?? 'closed' } }
   const failed = (): false => { if (may()) fault(doc.docId, faultOf(error)); return false }
   if (unread.has(doc.docId)) {
-    // Nobody could be offered the copy from before this page. It is not written over unseen.
+    // Nobody could be offered the copy from before this page. It is not written over unseen: the app
+    // offers it now. One that does not listen keeps it for the next opening, and gets no new one.
     const old = await tx<Snapshot>(RECOVERY, 'readonly', (s) => s.get(doc.docId), how)
-    if (old === null) return failed()
-    if (old && old.json !== json && !(await versionsOf(doc.docId)).some((v) => v.json === old.json)) {
-      if (await tx(VERSIONS, 'readwrite', (s) => s.add(old), how) === null) return failed()
-      await pruneVersions(doc.docId)
-    }
+    if (old === null || (old && old.json !== json && !lateListeners.size)) return failed()
     unread.delete(doc.docId)
+    if (old && old.json !== json) for (const fn of lateListeners) { try { await fn(doc.docId) } catch { /* a listener's problem */ } }
   }
-  owed.get(RECOVERY)!.delete(doc.docId) // this one is newer than what was to go
   if (await tx(RECOVERY, 'readwrite', (s) => s.put(snap), how) == null) return failed()
   fault(doc.docId, null)
   return true
@@ -466,6 +481,15 @@ export async function putRecovery(doc: KernelDoc): Promise<boolean> {
 
 /** Documents whose copy could not be read in this page, as the database did not open. */
 const unread = new Set<string>()
+const lateListeners = new Set<(docId: string) => unknown>()
+
+/** Be told that the copy from an earlier visit, which could not be read when the document opened,
+ *  can be read now: ask for it (getRecovery) and offer it. The next copy waits for `fn`, and then
+ *  takes its place in the store. Returns unsubscribe. */
+export function onLateRecovery(fn: (docId: string) => unknown): () => void {
+  lateListeners.add(fn)
+  return () => { lateListeners.delete(fn) }
+}
 
 export async function getRecovery(docId: string): Promise<Snapshot | null> {
   if (sealedRefusal()) return null
@@ -478,7 +502,7 @@ export async function getRecovery(docId: string): Promise<Snapshot | null> {
     } catch { /* host unavailable: fall back to this origin's store */ }
   }
   let snap = await tx<Snapshot>(RECOVERY, 'readonly', (s) => s.get(docId))
-  if (snap === null) {
+  if (snap === null && typeof indexedDB !== 'undefined') {
     // It is asked for once, when the document opens: worth a second attempt.
     await new Promise((r) => setTimeout(r, Math.max(0, Math.min(notBefore - performance.now(), FIRST_PAUSE_MS)) + 20))
     if (sealedRefusal()) return null
@@ -518,7 +542,7 @@ export async function clearRecovery(docId: string): Promise<void> {
   }
   unread.delete(docId)
   await eraseAll(RECOVERY, docId)
-  if (isBodySealed()) await purgeLegacy(docId, RECOVERY)
+  if (isBodySealed()) await purgeLegacyOrOwe(docId, RECOVERY)
 }
 
 /** Delete every version-history snapshot for a docId. Used when a deck is
@@ -526,7 +550,7 @@ export async function clearRecovery(docId: string): Promise<void> {
  *  not linger in IndexedDB (they'd defeat the encryption the user just turned on). */
 export async function clearVersions(docId: string): Promise<void> {
   await eraseAll(VERSIONS, docId)
-  if (isBodySealed()) await purgeLegacy(docId, VERSIONS)
+  if (isBodySealed()) await purgeLegacyOrOwe(docId, VERSIONS)
 }
 
 /**
@@ -538,37 +562,44 @@ export async function clearVersions(docId: string): Promise<void> {
  * only, by docId. Outside a seal, clearRecovery/clearVersions leave the legacy
  * database alone, as before.
  */
-async function purgeLegacy(docId: string, store: typeof RECOVERY | typeof VERSIONS): Promise<void> {
+async function purgeLegacy(docId: string, store: typeof RECOVERY | typeof VERSIONS): Promise<boolean> {
+  let ok = true
   let name: string
-  try { name = dbName() } catch { return }
-  if (name === LEGACY_DB_NAME) return // already purged above
-  const legacy = await openExisting(LEGACY_DB_NAME)
-  if (!legacy) return
+  try { name = dbName() } catch { return true }
+  if (name === LEGACY_DB_NAME) return true // already purged above
+  const legacy = await openExisting(LEGACY_DB_NAME, () => { ok = false })
+  if (!legacy) return ok
   try {
     await new Promise<void>((resolve) => {
       try {
         const t = legacy.transaction(store, 'readwrite')
         t.oncomplete = () => resolve()
-        t.onerror = () => resolve()
-        t.onabort = () => resolve()
+        t.onerror = t.onabort = () => { ok = false; resolve() }
         const os = t.objectStore(store)
         if (store === RECOVERY) os.delete(docId)
         else {
           const cur = os.index('docId').openCursor(IDBKeyRange.only(docId))
           cur.onsuccess = () => { const c = cur.result; if (c) { c.delete(); c.continue() } }
         }
-      } catch { resolve() }
+      } catch { ok = false; resolve() }
     })
   } finally {
     legacy.close()
   }
+  return ok
+}
+
+async function purgeLegacyOrOwe(docId: string, store: typeof RECOVERY | typeof VERSIONS): Promise<void> {
+  if (typeof indexedDB === 'undefined' || await purgeLegacy(docId, store)) return
+  owedLegacy.set(`${store} ${docId}`, () => purgeLegacy(docId, store))
+  eraseLater()
 }
 
 export async function addVersion(doc: KernelDoc): Promise<void> {
   if (sealedRefusal()) return
   let snap: Snapshot
-  try { snap = { docId: doc.docId, at: Date.now(), title: doc.title, json: contentOnly(doc) } } catch { return } // over the engine's limit
-  await tx(VERSIONS, 'readwrite', (s) => s.add(snap), { may: () => !isBodySealed() && !owed.get(VERSIONS)!.has(doc.docId) })
+  try { snap = { docId: doc.docId, at: timeOf(VERSIONS, doc.docId), title: doc.title, json: contentOnly(doc) } } catch { return } // over the engine's limit
+  await tx(VERSIONS, 'readwrite', (s) => s.add(snap), { may: () => !isBodySealed() })
   await pruneVersions(doc.docId)
 }
 

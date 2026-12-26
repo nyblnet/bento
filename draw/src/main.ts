@@ -654,6 +654,8 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       b.addEventListener('click', () => { n.remove(); fn() })
       n.append(b)
     }
+    const above = [...stage.querySelectorAll<HTMLElement>('.d-note')].pop() // under one that is there already
+    if (above) n.style.top = `${above.offsetTop + above.offsetHeight + 8}px`
     stage.append(n)
     return n
   }

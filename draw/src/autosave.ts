@@ -13,7 +13,7 @@
 // gets, and never brings its own identity or mode: docId, readonly and
 // template are the OPEN FILE's, whatever the snapshot says.
 
-import { addVersion, clearRecovery, getRecovery, pruneOld, putRecovery } from '../../kernel/src/autosave.ts'
+import { addVersion, clearRecovery, getRecovery, pruneOld, putRecovery, onLateRecovery } from '../../kernel/src/autosave.ts'
 import { isBodySealed } from '../../kernel/src/save.ts'
 import { frozenBy, keepIdentity, parseDoc, type DrawDoc } from './model.ts'
 import type { Store } from './store.ts'
@@ -60,7 +60,7 @@ export function wireAutosave(store: Store, offer: (restore: () => void, discard:
   }
   store.on('doc', queue)
   store.on('remote', queue)
-  void (async () => {
+  const check = async (): Promise<void> => {
     const id = store.doc.docId
     if (isBodySealed()) { await clearRecovery(id); return }
     const snap = await getRecovery(id)
@@ -71,7 +71,9 @@ export function wireAutosave(store: Store, offer: (restore: () => void, discard:
       () => { const again = gateRestored(snap.json, store.doc); if (again) store.replaceDoc(again) },
       () => { void clearRecovery(id) },
     )
-  })()
+  }
+  void check()
+  onLateRecovery((docId) => { if (docId === store.doc.docId) return check() })
 }
 
 /** After a real save the file holds everything: the recovery copy has nothing

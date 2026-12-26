@@ -14,11 +14,10 @@ Versions follow `0.MINOR.PATCH` while pre-1.0.
 
 ## [Unreleased]
 
-- **The recovery copy in this browser is more dependable, and you are told when
-  there is none.** When the browser had closed its store, or could not open it,
-  no copy was kept until you reopened the space. Now the next edit keeps one again.
-  If the space is too large for a copy, or the device is full, it says so once.
-
+- **The recovery copy in this browser is more dependable.** When the browser had
+  closed its store, or could not open it, no copy was kept until you reopened the
+  space. Now one is kept again soon after. If the space is too large for a
+  copy, or the device is full, you are told once.
 - **After Reset access, older files of the space stay off in this browser.** A file
   you saved before the reset, or a window that was still open with it, no longer
   goes live: it tells you to open the file you saved afterwards, or to use Reset

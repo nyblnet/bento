@@ -323,7 +323,7 @@ export function showRecoveryBanner(
   host: WorkbookHost, recovered: DashDoc, at: number, older = false,
   clear: (docId: string) => unknown = clearRecovery,
 ): void {
-  document.querySelector('.dxr-bar')?.remove()
+  document.querySelector('.dxr-bar:not(.dxr-quiet)')?.remove()
   const bar = document.createElement('div')
   bar.className = 'dxr-bar'
   bar.setAttribute('role', 'status')
@@ -434,7 +434,7 @@ function closeBtn(bar: HTMLElement, title: string): HTMLElement {
  * should not be racing a timer to change their mind.
  */
 export function offerUndoRestore(host: WorkbookHost, before: DashDoc, message: string): void {
-  document.querySelector('.dxr-bar')?.remove()
+  document.querySelector('.dxr-bar:not(.dxr-quiet)')?.remove()
   const bar = document.createElement('div')
   bar.className = 'dxr-bar'
   bar.setAttribute('role', 'status')
