@@ -137,7 +137,7 @@ ok(gateRestored(JSON.stringify({ ...clone(live), slides: [{ no: 'id' }] }), live
 console.log('\nevery restore path uses the gate\n')
 {
   const src = readFileSync(join(root, 'slides/src/editor/editor.ts'), 'utf8')
-  const check = src.slice(src.indexOf('private async checkRecovery()'), src.indexOf('private async checkRecovery()') + 900)
+  const check = src.slice(src.indexOf('private async checkRecovery('), src.indexOf('private async checkRecovery(') + 900)
   // to the end of the method (its closing brace at class indent), not a fixed byte count that goes stale as the banner grows
   const bannerAt = src.indexOf('private showRecoveryBanner(')
   const banner = src.slice(bannerAt, src.indexOf('\n  }\n', bannerAt))

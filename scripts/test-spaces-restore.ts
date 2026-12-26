@@ -653,8 +653,8 @@ console.log('\n9. the recovery banner\'s words, and the recovery-off notice\n')
   const main = readFileSync(join(process.cwd(), 'spaces/src/main.ts'), 'utf8')
   ok(/wireRecoveryOff\(\{\s*docId: \(\) => store\.doc\.docId,\s*encrypted: isBodySealed,\s*say: \(msg\) => editor\.status\(msg, 8000\),?\s*\}\)/.test(main),
     'main.ts registers the notice for the open space, seal-aware (isBodySealed), in the save status for 8s')
-  ok(/const spec = recoveryBanner\(snap, store\.doc\)[\s\S]{0,1200}?banner\(spec\.text, spec\.buttons\.map\(\(b\) => \[b\.label, run\[b\.action\], b\.primary, b\.focus\]\)\)/.test(main),
-    'the recovery banner shows what recoveryBanner says, primary and focus and all')
+  ok(/const spec = recoveryBanner\(snap, store\.doc\)[\s\S]{0,1200}?banner\(spec\.text, spec\.buttons\.map\(\(b\) => \[b\.label, run\[b\.action\], b\.primary, b\.focus && !late\]\)\)/.test(main),
+    'the recovery banner shows what recoveryBanner says, primary and focus and all; one that comes late takes no focus')
   ok(/keep: \(\) => \{\}/.test(main), '"Keep the file" deletes nothing')
 }
 
