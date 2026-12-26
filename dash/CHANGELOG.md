@@ -106,6 +106,10 @@ The version that came out of watching somebody use 0.2.0.
   what somebody had put out of sight. dash itself shows them, and says so when you import.
 - **More of an Excel workbook survives the trip.** A duration goes out as 1:30:00, not as 5400 (unless a formula counts
   with it). A rule for whole numbers stays one. The print area and the rows that repeat on every page go both ways.
+- **One copied cell fills everything you selected,** and a block fills a selection it fits into several times, as in Excel.
+  Ctrl+Enter fills the selection in a table on a spreadsheet, too.
+- **A table on a spreadsheet looks the same in Excel:** 12% is 12% and no longer 0.12, amounts have their cents, totals look as
+  their column does.
 - **Links on cells come in from Excel and go back.** Web and mail addresses open from the arrow in the cell, or with
   Ctrl and a click; the right-click menu removes one. Addresses in a dataset are links in the export.
 - **A template you drop on the window stays a template.** What you typed was saved over it.

@@ -2749,8 +2749,18 @@ export class Grid {
     }
     // our own clip, still intact on the system clipboard? then formulas ride
     // along, TRANSLATED by how far the block moved
+    const own = this.clip && this.clip.tsv === text ? this.clip : null
+    const filled = own?.cut ? null : this.repeated(own ? own.block : parseTsv(text))
+    if (filled) {
+      const { at, block } = filled
+      if (this.canvas && this.refuseOverMerge({ top: at.top, left: at.left, bottom: at.bottom, right: at.right }, true)) return
+      if (!own) this.writeBlock(at.top, at.left, block as string[][])
+      else if (this.canvas) this.writeCanvasClip(at.top, at.left, block as ClipLine[])
+      else this.writeClip(at.top, at.left, block as ClipLine[])
+      return
+    }
     if (this.canvas) {
-      const blk: unknown[][] = this.clip && this.clip.tsv === text ? this.clip.block : parseTsv(text)
+      const blk: unknown[][] = own ? own.block : parseTsv(text)
       const w = Math.max(1, ...blk.map((l) => l.length))
       if (this.refuseOverMerge({ top: cur.row, left: cur.col, bottom: cur.row + Math.max(1, blk.length) - 1, right: cur.col + w - 1 }, true)) return
     }
@@ -2762,6 +2772,23 @@ export class Grid {
     const grid = parseTsv(text)
     if (!grid.length) return
     this.writeBlock(cur.row, cur.col, grid)
+  }
+
+  /**
+   * What was copied, as often as it fits into a larger selection: Excel's rule, when the selection is a whole number of blocks high and
+   * wide. One cell fills all of it. A formula moves with each copy; a row that a filter hides is left alone. Null: it goes in once.
+   */
+  private repeated(block: ClipLine[] | string[][]): { at: Box; block: Array<ClipLine | string[]> } | null {
+    const at = this.sel.bounds(), h = block.length, w = Math.max(0, ...block.map((l) => l.length))
+    const H = at.bottom - at.top + 1, W = at.right - at.left + 1
+    if (!h || !w || this.sel.ranges().length > 1 || (H <= h && W <= w) || H % h || W % w || H * W > FILL_MAX) return null
+    const hid = this.canvas ? filteredOut(this.canvas) : []
+    return { at, block: Array.from({ length: H }, (_, r) => (runAt(hid, at.top + r) ? [] : Array.from({ length: W }, (_, c) => {
+      const cell = block[r % h][c % w]
+      if (typeof cell !== 'object' || cell === null) return cell ?? ''
+      const down = r - (r % h), over = c - (c % w)
+      return cell.f === undefined ? cell : { ...cell, f: translateCellFormula(cell.f, down, over ? this.fileColDelta(at.left + (c % w), at.left + c) : 0) }
+    })) as ClipLine) }
   }
 
   /**
@@ -5190,6 +5217,7 @@ export class Grid {
     cell.onblur = () => finish(true)
     cell.onkeydown = (e) => {
       e.stopPropagation()
+      if (this.editorKey(e, cell, finish)) return // (⌘Enter fills the selection here too)
       if (e.key === 'Enter') { e.preventDefault(); finish(true, e.shiftKey ? 'up' : 'down'); return }
       if (e.key === 'Tab') { e.preventDefault(); finish(true, e.shiftKey ? 'left' : 'right'); return }
       if (e.key === 'Escape') { e.preventDefault(); finish(false) }
@@ -6558,4 +6586,4 @@ const typedOf = (el: HTMLElement): string => (isInput(el) ? el.value : el.textCo
 /** one row of what was copied; `up`: see `clip` */
 type ClipLine = Array<{ v: unknown; f?: string; up?: number; dress?: Dress }>
 /** In a dataset the column says how a number is shown, and a cell's own format would say nothing. */
-const ofTable = (d: Dress | undefined): Dress | undefined => { if (!d) return d; const { format: _f, check: _c, ...look } = d; return look }
+const ofTable = (d: Dress | undefined): Dress | undefined => { if (!d) return d; const { format: _f, check: _c, link: _l, ...look } = d; return look }

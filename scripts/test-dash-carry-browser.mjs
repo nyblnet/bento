@@ -112,11 +112,25 @@ try {
     await cell(p, 'F1').click(); await key(p, 'Control+c'); await cell(p, 'F2').click(); await key(p, 'Control+Shift+v'); await p.getByText('Formats only').first().click(); await w(p); eq(await cv(p, 'F2'), { v: 0.5 }, 'Formats only from a plain cell: plain, and the value stays'); await p.close()
   })
 
+  await part('a copy into a larger selection', async () => {
+    const p = await open(both(), clip), col = async (c, a, z) => { const o = []; for (let r = a; r <= z; r++) o.push((await cv(p, `${c}${r}`))?.f ?? (await cv(p, `${c}${r}`))?.v ?? null); return o }
+    await cell(p, 'B1').click(); await key(p, 'Control+c'); await drag(p, 'B4', 'C6'); await key(p, 'Control+v')
+    eq([await col('B', 4, 7), await col('C', 4, 7), look(await cv(p, 'C6'))], [[1234.5, 1234.5, 1234.5, null], [1234.5, 1234.5, 1234.5, null], { format: '#,##0.00 €', italic: true }], 'one cell fills all of it, with its look'); await key(p, 'Control+z'); eq(await col('B', 4, 6), [null, null, null], 'one undo')
+    await cell(p, 'C1').click(); await key(p, 'Control+c'); await drag(p, 'C8', 'D10'); await key(p, 'Control+v'); eq([await col('C', 8, 10), await col('D', 8, 10)], [['=B8*2', '=B9*2', '=B10*2'], ['=C8*2', '=C9*2', '=C10*2']], 'a formula counts with its own neighbours in each')
+    await drag(p, 'D1', 'E1'); await key(p, 'Control+c'); await drag(p, 'B12', 'E13'); await key(p, 'Control+v'); eq([await col('B', 12, 13), await col('C', 12, 13), await col('D', 12, 13), await col('E', 12, 13)], [[0.256, 0.256], ['plain', 'plain'], [0.256, 0.256], ['plain', 'plain']], 'two cells, as often as they fit')
+    await drag(p, 'B15', 'D15'); await key(p, 'Control+v'); eq([await cv(p, 'B15').then((c) => c?.v), await cv(p, 'D15')], [0.256, null], 'and once where they do not')
+    await cell(p, 'E1').click(); await key(p, 'Control+x'); await drag(p, 'G4', 'G6'); await key(p, 'Control+v'); eq([await col('G', 4, 6), await cv(p, 'E1')], [['plain', null, null], null], 'what is cut is moved, once')
+    await p.evaluate(() => navigator.clipboard.writeText('7')); await drag(p, 'H4', 'H6'); await key(p, 'Control+v'); eq(await col('H', 4, 6), [7, 7, 7], 'a value from another program, too')
+    await p.locator('.dx-tab', { hasText: 'Data' }).click(); await at(p, 0, 'p').click(); await key(p, 'Control+c'); await at(p, 1, 'p').click(); await at(p, 3, 'p').click({ modifiers: ['Shift'] }); await key(p, 'Control+v'); const v = await p.evaluate(() => window.bento.doc.sheets.find((x) => x.kind === 'table').data.p.v); eq(new Set(v).size, 1, `in a dataset (${v})`); await p.close()
+  })
+
   await part('a table placed on a sheet', async () => {
     const p = await open(write([grid({ F2: { v: 77, bold: true, format: '0.00' } }), table({ rids: [[1, 3]], placed: { on: 'g', r: 1, c: 1 }, columns: [{ id: 'k', name: 'Kind', type: 'text' }, { id: 'c', name: 'Share', type: 'percent' }], data: { k: { enc: 'raw', v: ['a', 'b', 'c'] }, c: { enc: 'raw', v: [0.45, 0.5, 0.6] } } })]), clip)
     await drag(p, 'C3', 'C4'); await key(p, 'Control+c'); await cell(p, 'G3').click(); await key(p, 'Control+v'); eq([await text(p, 'G3'), await cv(p, 'G4')], ['45%', { format: '0%', v: 0.5 }], 'out of it')
     await cell(p, 'F2').click(); await key(p, 'Control+c'); await cell(p, 'B4').click(); await key(p, 'Control+v'); eq([await stored(p, 'k', 1), await cv(p, 'B4')], ['77', null], 'into it: the value, and nothing in the cell below')
-    await drag(p, 'C3', 'C5'); await key(p, 'Control+d'); eq(await p.evaluate(() => window.bento.doc.sheets.find((x) => x.kind === 'table').data.c.v), [0.45, 0.45, 0.45], 'filled inside'); await p.close()
+    await drag(p, 'C3', 'C5'); await key(p, 'Control+d'); eq(await p.evaluate(() => window.bento.doc.sheets.find((x) => x.kind === 'table').data.c.v), [0.45, 0.45, 0.45], 'filled inside')
+    await drag(p, 'B3', 'B5'); await p.keyboard.type('all', PACE); await key(p, 'Control+Enter'); eq(await p.evaluate(() => window.bento.doc.sheets.find((x) => x.kind === 'table').data.k).then((d) => d.dict ? d.idx.map((i) => d.dict[i]) : d.v), ['all', 'all', 'all'], 'Ctrl+Enter fills the selection')
+    await cell(p, 'C3').click(); await key(p, 'Control+c'); await drag(p, 'C4', 'C5'); await key(p, 'Control+v'); eq(await p.evaluate(() => window.bento.doc.sheets.find((x) => x.kind === 'table').data.c.v), [0.45, 0.45, 0.45], 'and a copy fills it'); await p.close()
   })
   eq(errors, [], 'no page errors')
 } finally { await b.close(); rmSync(dir, { recursive: true, force: true }) }
