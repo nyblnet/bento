@@ -184,7 +184,9 @@ console.log('\nthe editor writes through the queue')
   const manual = body('async save(forcePicker: boolean)')
   const update = body("inPlaceB.addEventListener('click', async () => {", 1200)
   check(/saveRevision\(this\.store, this\.saveQueue,[\s\S]*writeUpdatedFile\(await serializeAuto\(snapshot\)\)/.test(auto), 'auto-save writes the queue\'s snapshot')
-  check(/saveRevision\(this\.store, this\.saveQueue,[\s\S]*saveFile\(snapshot, forcePicker\)/.test(manual), '⌘S and Save a copy write the queue\'s snapshot')
+  check(/saveRevision\(this\.store, this\.saveQueue,[\s\S]*this\.writeDeck\(snapshot, forcePicker\)/.test(manual)
+    && /saveFile\(snapshot, forcePicker\)[\s\S]*writeUpdatedFileAs\(await serializeAuto\(snapshot\), snapshot,/.test(body('private async writeDeck(', 900)),
+    '⌘S and Save a copy write the queue\'s snapshot')
   check(/saveRevision\(this\.store, this\.saveQueue,[\s\S]*applyUpdateInPlace\(release, snapshot\)/.test(update), 'Update this file writes the queue\'s snapshot')
   // One clear that is not a save is allowed: "Load the version on disk"
   // (loadDiskVersion) makes the deck EQUAL to the file and writes nothing, so
