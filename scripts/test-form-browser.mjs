@@ -636,8 +636,24 @@ try {
       }, { store, picker, slow, hollow, limit, locks })
       return { c, disk }
     }
+    /** A page in a browser window of its OWN. newPage() makes a tab, and in full
+     *  Chrome (not the headless shell) a tab behind another draws about one
+     *  frame a second once its page has redrawn. Playwright's click waits for
+     *  frames, so each click there took 1.5 to 2 s: the rows below then timed
+     *  the clicks, not the app's save. */
+    const ownWindow = async (c) => {
+      if (ENGINE !== 'chromium' || !c.pages().length) return c.newPage()
+      const s = await c.newCDPSession(c.pages()[0])
+      const { targetInfo } = await s.send('Target.getTargetInfo')
+      await s.detach()
+      const top = await browser.newBrowserCDPSession()
+      const opened = c.waitForEvent('page', { timeout: 5000 })
+      const [p] = await Promise.all([opened, top.send('Target.createTarget', { url: 'about:blank', browserContextId: targetInfo.browserContextId, newWindow: true })])
+      await top.detach()
+      return p
+    }
     const win = async (c, name, at = url) => {
-      const p = await c.newPage()
+      const p = await ownWindow(c)
       watch(p, name)
       await p.goto(at)
       await p.waitForFunction(() => window.bento?.mode)
@@ -672,6 +688,7 @@ try {
     /** Save the responses as their own file, and say it is there. Gives its text. */
     const exportAndCheck = async (p, check = true) => {
       const dl = p.waitForEvent('download', { timeout: 5000 })
+      dl.catch(() => {}) // if the click fails, that row fails; the wait left behind must not end the rig
       await p.locator('[data-export]').click({ timeout: 2000 })
       const text = readFileSync(await (await dl).path(), 'utf8')
       if (check) await p.locator('[data-checked]').check({ timeout: 2000 })
@@ -736,6 +753,13 @@ try {
       // A's write is held open while B saves: without the lock B reads the
       // file as it was, writes, reads its own write back, and then A's lands on it
       let go
+      // said in the row: near 0 means the browser hardly draws window A, and its clicks are what is slow
+      const drawn = await a.evaluate(() => new Promise((r) => {
+        let n = 0
+        const f = () => { n++; requestAnimationFrame(f) }
+        requestAnimationFrame(f)
+        setTimeout(() => r(n), 500)
+      }))
       off.disk.hold = new Promise((r) => { go = r })
       const before = off.disk.writes
       const fromA = submit(a)
@@ -747,7 +771,7 @@ try {
       const waited = off.disk.writes === before + 1
       go()
       const pair = await Promise.all([fromA, fromB])
-      ok(wrote && waited && inFile(off.disk, pair), `a save waits for another window's save to finish, and both responses are in the file (A wrote ${wrote}, waited ${waited}, A's ${inFile(off.disk, [pair[0]])}, B's ${inFile(off.disk, [pair[1]])})`)
+      ok(wrote && waited && inFile(off.disk, pair), `a save waits for another window's save to finish, and both responses are in the file (A wrote ${wrote}, waited ${waited}, A drew ${drawn} frames in 0.5 s, A's ${inFile(off.disk, [pair[0]])}, B's ${inFile(off.disk, [pair[1]])})`)
     }
     ok(!await warns(a) && !await warns(b) && !await asksToClose(a), 'with everything in the file nothing warns and closing does not ask')
 
