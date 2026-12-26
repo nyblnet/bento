@@ -283,8 +283,8 @@ function erase(db: IDBDatabase, store: string, docId: string): Promise<boolean> 
   return new Promise((resolve) => {
     const debts = owed.get(store)!, debt = debts.get(docId)
     if (!debt) { resolve(true); return }
-    const goes = ({ at }: Snapshot) => debt.only !== undefined ? at === debt.only
-      : !debt.late || isBodySealed() || !(at > debt.asked) || at > Date.now()
+    const goes = ({ at }: Snapshot) => isBodySealed() || (debt.only !== undefined ? at === debt.only
+      : !debt.late || !(at > debt.asked) || at > Date.now())
     try {
       const t = db.transaction(store, 'readwrite'), os = t.objectStore(store)
       // (asked for again meanwhile: that one is still owed)
@@ -298,7 +298,9 @@ function erase(db: IDBDatabase, store: string, docId: string): Promise<boolean> 
 
 async function eraseAll(store: string, docId: string, only?: number): Promise<void> {
   if (typeof indexedDB === 'undefined') return
-  const debt: Debt = { asked: Date.now(), late: false, only }
+  // one copy never takes the place of everything that is still owed
+  const wider = only === undefined ? undefined : owed.get(store)!.get(docId)
+  const debt: Debt = wider && wider.only === undefined ? wider : { asked: Date.now(), late: false, only }
   owed.get(store)!.set(docId, debt)
   tries = 0
   for (let i = 0; i < 2; i++) {

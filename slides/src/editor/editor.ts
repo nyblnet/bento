@@ -50,6 +50,7 @@ import { adoptFileHandle, canWriteInPlace, currentFileName, decryptEnvelope, emb
 import { createSaveQueue, saveRevision } from '../saving'
 import type { SaveQueue } from '../../../kernel/src/savequeue.ts'
 import { noteSavedFromWeb } from './returngate'
+import { stackBars } from '../../../kernel/src/ui/stackbars'
 import { addVersion, clearRecovery, clearVersions, docContentKey, getRecovery, listVersions, noticeRecovery, onLateRecovery, onRecoveryOff, pruneOld, putRecovery, recoveryLooksOlder, type Snapshot } from '../autosave'
 import { freshGroups, insertElements, insertSlides, parseClip, serializeElements, serializeSlides } from './clipboard'
 import { estimatedFrames, fencedElements, splitFences } from './codefence'
@@ -3634,6 +3635,7 @@ export class Editor {
 
   private wireAutosave() {
     if (this.store.doc.readonly) return // player file — nothing to autosave
+    stackBars('.ed-recover')
     void pruneOld()
     void this.checkRecovery()
     this.noticeIfCannotWriteInPlace()
@@ -3691,8 +3693,6 @@ export class Editor {
       ok.addEventListener('click', () => bar.remove())
       bar.append(msg, ok)
       document.querySelector('.ed-in-place')?.remove() // it says that the work is kept here (and comes again next time)
-      const above = [...document.querySelectorAll('.ed-recover')].pop() // under one that is there already
-      if (above) bar.style.top = `${above.getBoundingClientRect().bottom + 8}px`
       document.body.appendChild(bar)
       this.noCopyBar = { bar, msg }
     }

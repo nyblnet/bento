@@ -94,6 +94,7 @@ import {
 } from './cellfmt.ts'
 import { rangeKeys, stylePatch } from './cellprops.ts'
 import { mountComments, flatComments } from './comments.ts'
+import { stackBars } from '../../kernel/src/ui/stackbars.ts'
 import { mountRecovery, quietBar, recoveryOffNotice } from './recovery.ts'
 import { mountDropOpen } from './dropopen.ts'
 import { Grid, canvasKey, CANVAS_MAX_ROWS, CANVAS_MAX_COLS } from './grid.ts'
@@ -1788,6 +1789,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       document.title = tabTitle(next.title)
     },
   }
+  stackBars('.dxr-bar')
   void mountRecovery(openHost)
   onLateRecovery((snap) => { if (snap.docId === store.doc.docId) return mountRecovery(openHost, snap) })
   mountDropOpen({

@@ -23975,6 +23975,8 @@ What the entry of 2026-12-22 left open.
   deleted as soon as there is one, though a sealed document opens it for nothing else. The same for the older shared database. After ten
   tries, some seven minutes, it is left to the next opening. A deletion made late in a document without a password takes only what was
   there when it was asked for. And the seal is asked again right before a copy is written, as opening may take a while.
+  Discarding one copy never takes the place of a deletion of all that is still owed. bento/draw deletes its copies and older
+  versions with a password now, as the others do.
 - **`putRecovery` still says yes or no; `recoveryFault` says why not:** too large, no room, no store, or refused by a host. For the first
   two, `noticeRecovery` has the app say one quiet sentence, once for a document and a visit; it goes when a later copy is kept. Where
   the app writes the open file by itself and keeps a copy as well (slides, dash), it says that only the copy is missing, as long as that
@@ -23986,6 +23988,7 @@ What the entry of 2026-12-22 left open.
   (140 MB tried; with today's engine 65, 130 and 250 MB, read back equal, the memory about the same, less disk than text). Slides 1.3.2
   offers nothing from such a record and writes its own copy over it. To settle first: how soon the bytes of a deleted Blob leave the
   disk (they were still there after 2.5 s), as a readable copy must go when a password is set.
+- Bars that lie over the page (slides, type, draw, dash) stand one under the other: `kernel/src/ui/stackbars.ts`.
 - Remembering the file handle (`save.ts`) and reading the picture cache (`blobs.ts`) settle on the transaction, too: ⌘S waited for one.
 
 Guarded by `scripts/test-autosave.ts`, `scripts/test-file-handle.ts`, `scripts/test-blobcache.ts` and, in the built apps,

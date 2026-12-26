@@ -291,8 +291,6 @@ export function quietBar(text: string): HTMLElement {
   msg.className = 'dxr-msg'
   msg.textContent = text
   bar.append(msg, closeBtn(bar, t('Close')))
-  const above = [...document.querySelectorAll('.dxr-bar')].pop() // under one that is there already
-  if (above) bar.style.top = `${above.getBoundingClientRect().bottom + 8}px`
   document.body.append(bar)
   return bar
 }

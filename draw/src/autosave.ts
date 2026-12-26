@@ -13,7 +13,7 @@
 // gets, and never brings its own identity or mode: docId, readonly and
 // template are the OPEN FILE's, whatever the snapshot says.
 
-import { addVersion, clearRecovery, getRecovery, pruneOld, putRecovery, onLateRecovery, type Snapshot } from '../../kernel/src/autosave.ts'
+import { addVersion, clearRecovery, clearVersions, getRecovery, pruneOld, putRecovery, onLateRecovery, type Snapshot } from '../../kernel/src/autosave.ts'
 import { isBodySealed } from '../../kernel/src/save.ts'
 import { frozenBy, keepIdentity, parseDoc, type DrawDoc } from './model.ts'
 import type { Store } from './store.ts'
@@ -62,7 +62,7 @@ export function wireAutosave(store: Store, offer: (restore: () => void, discard:
   store.on('remote', queue)
   const check = async (late?: Snapshot): Promise<void> => {
     const id = store.doc.docId
-    if (isBodySealed()) { await clearRecovery(id); return }
+    if (isBodySealed()) { await forgetCopies(store); return } // (it may have got its password in an older version)
     const snap = late ?? await getRecovery(id)
     if (!snap) return
     const recovered = gateRestored(snap.json, store.doc)
@@ -74,6 +74,12 @@ export function wireAutosave(store: Store, offer: (restore: () => void, discard:
   }
   void check()
   onLateRecovery((snap) => { if (snap.docId === store.doc.docId) return check(snap) })
+}
+
+/** The drawing has a password now: no copy of it that can be read without one stays here. */
+export async function forgetCopies(store: Store): Promise<void> {
+  const id = store.doc.docId
+  await Promise.all([clearRecovery(id), clearVersions(id)])
 }
 
 /** After a real save the file holds everything: the recovery copy has nothing

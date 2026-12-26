@@ -38,6 +38,7 @@ import {
   putRecovery, getRecovery, clearRecovery, addVersion, listVersions, pruneOld,
   clearVersions, recoveryLooksOlder, onRecoveryOff, noticeRecovery, onLateRecovery, type Snapshot,
 } from '../../kernel/src/autosave.ts';
+import { stackBars } from '../../kernel/src/ui/stackbars.ts';
 import { canonicalize } from './canon.ts';
 import { registerReady, type FeatureContext } from './features.ts';
 import { withoutEmbeddedCaps, type TypeDoc } from './model.ts';
@@ -264,14 +265,13 @@ function quietBar(text: string): HTMLElement {
   close.textContent = t('Close');
   close.addEventListener('click', () => bar.remove());
   bar.append(msg, close);
-  const above = [...document.querySelectorAll('.t-recover')].pop(); // under one that is there already
-  if (above) bar.style.top = `${above.getBoundingClientRect().bottom + 8}px`;
   document.body.appendChild(bar);
   return bar;
 }
 
 function wireAutosave(ctx: FeatureContext): void {
   if (ctx.store.doc.readonly) return; // a player file has nothing to protect
+  stackBars('.t-recover');
   void pruneOld();
   void checkRecovery(ctx);
   onLateRecovery(snap => { if (snap.docId === ctx.store.doc.docId) return checkRecovery(ctx, snap); });

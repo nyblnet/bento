@@ -327,6 +327,15 @@ if (APP === 'bento-slides') {
   await cut(); opens = 0
   const refused = [await putRecovery(doc('re-1', 'SECRET')), await getRecovery('re-1')]; await addVersion(doc('re-1', 'SECRET'))
   ok(refused[0] === false && refused[1] === null && opens === 0 && await there('re-1') === '[[],[]]', 'sealed, after the connection was lost: nothing is written, read or opened')
+  // everything is owed, and somebody presses Discard on a bar that is still up
+  setEncryptionPassword(null); await putRecovery(doc('re-1', 'one')); const oneAt = (await getRecovery('re-1'))?.at ?? 0; await sleep(3); await putRecovery(doc('re-1', 'PLAIN'))
+  await cut(); plan = ['fail', 'fail', 'fail']; setEncryptionPassword('pw'); await clearRecovery('re-1'); await clearRecovery('re-1', oneAt); await sleep(5); pass(70_000); plan = []
+  await clearVersions('re-1'); await sleep(20)
+  ok(await there('re-1') === '[[],[]]', `a password is set, and an older copy discarded, before either could be deleted: nothing stays (${await there('re-1')})`)
+  // the same without a password at the end: the wider one still holds
+  setEncryptionPassword(null); await putRecovery(doc('re-1', 'one')); const again1 = (await getRecovery('re-1'))?.at ?? 0; await sleep(3); await putRecovery(doc('re-1', 'SAVED'))
+  await cut(); plan = ['fail', 'fail']; await clearRecovery('re-1'); await clearRecovery('re-1', again1); await sleep(5); pass(70_000); plan = []; await getRecovery('re-none'); await sleep(20)
+  ok(await there('re-1') === '[[],[]]', `a deletion of everything is not made smaller by a later one of one copy (${await there('re-1')})`)
   // written while the clock was wrong
   setEncryptionPassword(null); const now = Date.now; Date.now = () => now() + 3_600_000; await putRecovery(doc('re-1', 'FUTURE')); await addVersion(doc('re-1', 'FUTURE')); Date.now = now
   const future = await there('re-1'); setEncryptionPassword('pw'); await clearRecovery('re-1'); await clearVersions('re-1')

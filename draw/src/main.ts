@@ -38,7 +38,8 @@ import { FILLS, STROKES, TIPS, createFormat } from './format.ts'
 import { createInkBar } from './inkbar.ts'
 import { isInkTool } from './inktools.ts'
 import { starterDoc } from './starter.ts'
-import { savedNow, wireAutosave } from './autosave.ts'
+import { stackBars } from '../../kernel/src/ui/stackbars.ts'
+import { forgetCopies, savedNow, wireAutosave } from './autosave.ts'
 import { noticeRecovery } from '../../kernel/src/autosave.ts'
 import { buildDrawPreview } from './preview.ts'
 import { elKey } from './sync/crdt.ts'
@@ -654,8 +655,6 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       b.addEventListener('click', () => { n.remove(); fn() })
       n.append(b)
     }
-    const above = [...stage.querySelectorAll<HTMLElement>('.d-note')].pop() // under one that is there already
-    if (above) n.style.top = `${above.offsetTop + above.offsetHeight + 8}px`
     stage.append(n)
     return n
   }
@@ -1266,6 +1265,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
       if (a.value.length < 4) { err.textContent = t('Use at least four characters.'); return }
       if (a.value !== b.value) { err.textContent = t('The two passwords differ.'); return }
       setEncryptionPassword(a.value)
+      void forgetCopies(store) // what this browser kept until now can be read without it
       store.setDirty(true)
       dlg.close()
       toast(t('Password set. Save to write the protected file.'))
@@ -1503,6 +1503,7 @@ function mount(doc: DrawDoc, repaired: string[]): void {
     if (store.lastChange.gone) toast(t('The page you were on was deleted.'))
   })
 
+  stackBars('.d-note', stage)
   wireAutosave(store, (restore, discard) => {
     note(t('Unsaved changes from an earlier session were found in this browser.'), [
       [t('Restore'), () => { restore(); requestAnimationFrame(openingView) }],
