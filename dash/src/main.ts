@@ -62,6 +62,7 @@ import { buildPivotFields } from './pivotfields.ts'
 import { buildSheetPreview } from './preview.ts'
 import { installPrint, openPrintDialog } from './print.ts'
 import { openGoalSeek } from './goalseekui.ts'
+import { askExport, importStrip, showImport, type Listed } from './excellist.ts'
 import { openPageSetup } from './pagesetupui.ts'
 import './ask.css'
 import { openColumnMenu } from './filterui.ts'
@@ -2254,6 +2255,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       validation: () => panels?.reveal(t('Validation')),
       // the Share menu's own row, its gate and its toast (shareui.ts)
       goLive: () => share.goLiveNow(),
+      importList: () => { if (!showImport()) toast(t('No Excel file has been imported in this window yet.')) },
       nextChart: () => { if (!sheetCharts.next()) toast(t('There are no charts on this sheet.')) },
     },
     can: {
@@ -3645,7 +3647,7 @@ async function pickXlsx(store: Store, host: HTMLElement, grid: Grid): Promise<vo
         })
         if (r.sheets.length) store.commit(importPatches(store.doc, r.sheets, r.names))
         if (r.sheets.length) grid.setSheet(r.sheets[0].id)
-        showFindings(host, r.findings as never)
+        showFindings(host, importStrip(f.name, r.findings))
       } catch (e) {
         // A refusal, not a crash: the file on disk is untouched.
         showFindings(host, [{ message: `${t('That .xlsx could not be opened.')} ${e instanceof Error ? e.message : String(e)}` }] as never)
@@ -3681,6 +3683,10 @@ async function saveXlsx(
     computed: Object.fromEntries(store.doc.sheets.filter((s): s is TableSheet => s.kind === 'table')
       .map((s) => [s.id, shown?.id === s.id ? shown.computed : columnsSeen(store.doc, s)])),
   }), store.doc.sheets.reduce((n, s) => n + (s.kind === 'canvas' ? Object.keys(s.cells).length : s.kind === 'table' ? s.columns.length * s.rids.reduce((k, [, c]) => k + c, 0) : 0), 0) > 20_000)
+  const more: Listed[] = [...r.findings, ...(dropped.length ? [{
+    code: 'part-dropped', message: t('{n} sheet(s) are not datasets and are not in the .xlsx: {names}.', { n: String(dropped.length), names: dropped.map((s) => s.name).join(', ') }),
+  }] : [])]
+  if (!await askExport(store.doc.docId, more)) return
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([r.bytes as BlobPart], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -3688,11 +3694,6 @@ async function saveXlsx(
   a.download = xlsxFileName(store.doc.title)
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-  showFindings(host, [
-    ...(r.findings as unknown as Notice[]),
-    ...(dropped.length ? [{
-      message: t('{n} sheet(s) are not datasets and are not in the .xlsx: {names}.', { n: String(dropped.length), names: dropped.map((s) => s.name).join(', ') }),
-    }] : []),
-  ])
+  showFindings(host, more)
 }
 

@@ -53,6 +53,7 @@ import { importXlsx, importPatches } from './xlsx.ts'
 import { parseDoc } from './model.ts'
 import { swapWorkbook, type WorkbookHost } from './recovery.ts'
 import { adoptFileHandle, hasFileHandle, isBodySealed } from '../../kernel/src/save.ts'
+import { importStrip } from './excellist.ts'
 import { afterPendingWrites, savingFor } from './saving.ts'
 import { toast, forkTemplate, applyDocLock } from './saveui.ts'
 import { t } from './i18n.ts'
@@ -274,7 +275,7 @@ async function readXlsx(host: DropHost, file: File, buf: ArrayBuffer): Promise<v
   // The array, unflattened. One bullet per finding, the same as the menu path.
   host.notice([
     { message: t('Imported {n} sheet(s) from “{name}”.', { n: r.sheets.length, name: file.name }) },
-    ...(r.findings as Array<{ message: string }>),
+    ...importStrip(file.name, r.findings),
   ])
 }
 

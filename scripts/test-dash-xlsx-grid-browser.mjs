@@ -98,7 +98,7 @@ try {
   // ---- and out again as .xlsx, the formula still a formula
   const [dl] = await Promise.all([
     page.waitForEvent('download'),
-    page.evaluate(() => document.querySelector('[data-act="export-xlsx"]').click()),
+    page.evaluate(() => document.querySelector('[data-act="export-xlsx"]').click()).then(() => page.locator('.dxl-go').click({ timeout: 4000 }).catch(() => {})) /* (the list of what Excel does not have, if there is one) */,
   ])
   const zip = await readZip(new Uint8Array(await (await import('node:fs/promises')).readFile(await dl.path())))
   const names = [...zip.keys()].filter((k) => k.startsWith('xl/worksheets/sheet'))

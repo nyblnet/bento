@@ -122,7 +122,7 @@ try {
 
     // xlsx: export the starter (it has a totals row), then import it back —
     // which is the round trip the review found the developer-voice notices on
-    const [dl] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => document.querySelector('[data-act="export-xlsx"]').click())])
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => document.querySelector('[data-act="export-xlsx"]').click()).then(() => page.locator('.dxl-go').click({ timeout: 4000 }).catch(() => {}))])
     const xlsx = await dl.path()
     const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.evaluate(() => document.querySelector('[data-act="import-xlsx"]').click())])
     await fc.setFiles(xlsx)

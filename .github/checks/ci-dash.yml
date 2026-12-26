@@ -223,6 +223,8 @@ jobs:
         run: node scripts/test-dash-values-browser.mjs
       - name: and wherever they come from (files, a backup, a colleague, a show)
         run: node scripts/test-dash-values-from-browser.mjs
+      - name: what an Excel file lost is a list, and an export asks before it loses something
+        run: node scripts/test-dash-excellist-browser.mjs
       - name: a dropped workbook is saved into its file, a template never
         run: node scripts/test-dash-drop-browser.mjs
       - name: The number format and the look of a cell go along (copy, cut, fill)

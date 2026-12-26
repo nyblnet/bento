@@ -53,7 +53,7 @@ export const HOOK_IDS = [
   'settings', 'versionHistory', 'startFromScratch',
   'newDataset', 'newSpreadsheet',
   'freeze', 'unfreeze', 'sortAsc', 'sortDesc', 'filter',
-  'condFmt', 'validation', 'goLive', 'nextChart',
+  'condFmt', 'validation', 'goLive', 'nextChart', 'importList',
 ] as const
 export type HookId = (typeof HOOK_IDS)[number]
 
@@ -124,6 +124,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: 'export-csv', label: 'Export CSV', aliases: ['download csv', 'save as csv'], route: { act: 'export' } },
   { id: 'import-xlsx', label: 'Import Excel…', aliases: ['open xlsx', 'open excel', 'load workbook'], route: { act: 'import-xlsx' } },
   { id: 'export-xlsx', label: 'Export Excel', aliases: ['download xlsx', 'save as excel'], route: { act: 'export-xlsx' } },
+  { id: 'import-list', label: 'What the last Excel import changed', aliases: ['import report', 'what was lost'], route: { hook: 'importList' } },
   { id: 'print', label: 'Print…', aliases: ['pdf', 'save as pdf', 'page setup'], route: { act: 'print' }, chord: { key: 'p', mod: true } },
   { id: 'share', label: 'Share', aliases: ['collaborate', 'invite', 'people', 'live'], route: { act: 'share' } },
   { id: 'go-live', label: 'Go live', aliases: ['start live session', 'collaborate', 'real time'], route: { hook: 'goLive' } },

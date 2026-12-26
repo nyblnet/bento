@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+.dxl-card { width: min(680px, calc(100vw - 32px)); }
+.dxl-list { max-height: 50vh; overflow: auto; margin: 8px 0; }
+.dxl-group + .dxl-group { margin-top: 12px; }
+.dxl-group > h3, .dxl-group > summary { font-size: 13px; font-weight: 650; margin: 0 0 4px; }
+.dxl-group > summary { cursor: pointer; }
+.dxl-differs > h3 { color: var(--accent); }
+.dxl-group ul { margin: 0; padding-inline-start: 20px; font-size: 13px; line-height: 1.45; }
+.dxl-group li { margin: 3px 0; overflow-wrap: anywhere; }

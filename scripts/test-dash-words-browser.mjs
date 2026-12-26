@@ -82,7 +82,7 @@ try {
   // a tab deleted in a shared workbook: kept for an undo in the copies that people work in, and nowhere else
   await p.evaluate(() => { window.bento.commit({ op: 'setCanvasCells', sheet: 'after', cells: { A2: { v: 'SECRET-salaries' } } }); window.bento.commit({ op: 'setSheet', id: 'after' }) })
   clean('a view-only copy, with no sync state', await caught(share('viewonly')))
-  { const [x] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => document.querySelector('[data-act="export-xlsx"]').click())])
+  { const [x] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => document.querySelector('[data-act="export-xlsx"]').click()).then(() => p.locator('.dxl-go').click({ timeout: 4000 }).catch(() => {}))])
     const parts = Object.values(unzip(readFileSync(await x.path()))).join('')
     ok(parts.includes('three') && !has(parts), `Export Excel, unpacked (${has(parts) || 'none'})`) }
   await p.evaluate(() => { window.__printed = ''; window.print = () => { const c = document.documentElement.cloneNode(true); for (const s of c.querySelectorAll('script')) s.remove(); window.__printed += c.outerHTML } })
