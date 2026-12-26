@@ -78,7 +78,7 @@ export function checkState(v: unknown): boolean | null {
  */
 export function checkHtml(on: boolean, readOnly: boolean): string {
   return `<span class="dg-check${on ? ' dg-check-on' : ''}" role="checkbox" ` +
-    `aria-checked="${on}" aria-label="${t('Checkbox')}"` +
+    `aria-checked="${on}" aria-label="${t('Checkbox').replace(/[&<"]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&quot;'))}"` +
     `${readOnly ? ' aria-readonly="true"' : ''} data-check="1"></span>`
 }
 

@@ -301,10 +301,10 @@ async function passwordGate(raw: string): Promise<void> {
   markMountedWithoutDoc()
   dismissSplashNow()
   document.body.innerHTML =
-    `<div class="dx-gate"><h1>${t('This file is encrypted.')}</h1>` +
-    `<p>${t('Enter the password to open this workbook.')}</p>` +
+    `<div class="dx-gate"><h1>${esc(t('This file is encrypted.'))}</h1>` +
+    `<p>${esc(t('Enter the password to open this workbook.'))}</p>` +
     `<input type="password" class="dx-title" autocomplete="current-password" style="width:100%">` +
-    `<p><button class="dx-btn dx-unlock">${t('Unlock')}</button> <span class="dx-err"></span></p></div>`
+    `<p><button class="dx-btn dx-unlock">${esc(t('Unlock'))}</button> <span class="dx-err"></span></p></div>`
   const input = document.querySelector<HTMLInputElement>('input')!
   const err = document.querySelector<HTMLElement>('.dx-err')!
   const tryUnlock = async () => {
@@ -336,12 +336,12 @@ function refuse(res: Extract<ParseResult, { ok: false }>): void {
   const found = 'found' in res && res.found ? ` (${res.found})` : ''
   document.body.innerHTML =
     `<div class="dx-gate">` +
-    `<h1>${t('This file could not be opened as a bento/dash workbook.')}</h1>` +
+    `<h1>${esc(t('This file could not be opened as a bento/dash workbook.'))}</h1>` +
     `<p>${esc(why)}${esc(found)}</p>` +
-    `<p>${t('Your data has not been changed, and this build will not write to this file. You can take the contents out below.')}</p>` +
+    `<p>${esc(t('Your data has not been changed, and this build will not write to this file. You can take the contents out below.'))}</p>` +
     `<code id="dx-raw"></code>` +
-    `<button class="dx-btn" id="dx-copy">${t('Copy document JSON')}</button>` +
-    `<button class="dx-btn" id="dx-download">${t('Save an untouched copy')}</button>` +
+    `<button class="dx-btn" id="dx-copy">${esc(t('Copy document JSON'))}</button>` +
+    `<button class="dx-btn" id="dx-download">${esc(t('Save an untouched copy'))}</button>` +
     `</div>`
   const raw = readEmbeddedDoc() ?? ''
 
@@ -460,7 +460,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `<div class="dx-phone-tools">` +
     `<div class="dx-dd dx-insert-dd dx-phone-only">` +
     `<button class="dx-btn dx-dd-trig" type="button" title="${esc(t('Insert a formula column, chart, pivot, dashboard or story'))}">` +
-    `${ICON.plus}<span>${t('Insert')}</span></button>` +
+    `${ICON.plus}<span>${esc(t('Insert'))}</span></button>` +
     `<div class="dx-menu"></div></div>` +
     `<div class="dx-group dx-history">` +
     // Icon-only, as in slides and spaces: the arrows are the convention.
@@ -485,7 +485,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `<div class="dx-group dx-bar-end">` +
     `<div class="dx-dd dx-data-dd">` +
     `<button class="dx-btn dx-dd-trig" data-dd="data" title="${esc(t('Import and export CSV and Excel files'))}">` +
-    `${ICON.data}<span>${t('Data')}</span>${ICON.down}</button>` +
+    `${ICON.data}<span>${esc(t('Data'))}</span>${ICON.down}</button>` +
     `<div class="dx-menu">` +
     barBtn('import', ICON.imp, t('Import CSV…'), t('Add a sheet from a CSV or TSV file')) +
     barBtn('export', ICON.exp, t('Export CSV'), t('Download this sheet as CSV')) +
@@ -520,7 +520,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // control the user names when it is missing.
     // The unsaved dot badges its corner rather than floating loose in the bar.
     `<button class="dx-btn dx-btn-save" data-act="save" title="${esc(t('Save this workbook (⌘S)'))}">` +
-    `${ICON.save}<span class="dx-save-lab">${t('Save')}</span><span class="dx-dirty" hidden></span>` +
+    `${ICON.save}<span class="dx-save-lab">${esc(t('Save'))}</span><span class="dx-dirty" hidden></span>` +
     // The write-back tag. INSIDE the button because `.dx-btn-save` is the
     // positioned box, and the tag must be absolutely positioned: appearing
     // must not move Save.
@@ -528,7 +528,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // Format: the properties panel, on a phone where its edge tab is not a
     // thing a thumb finds. Slides' Format button, in the same place.
     `<button class="dx-btn dx-format-btn dx-phone-only" type="button" title="${esc(t('Show or hide the properties panel'))}">` +
-    `${SHARED.panelRight}<span>${t('Format')}</span></button>` +
+    `${SHARED.panelRight}<span>${esc(t('Format'))}</span></button>` +
     `</div>` +
     // ⋯ — empty on a wide screen; the fold parks the occasional controls here.
     `<div class="dx-dd dx-more-dd dx-phone-only">` +
@@ -541,7 +541,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `<div class="dx-formula"><input class="dx-ref" value="A1" spellcheck="false" autocomplete="off" aria-label="${esc(t('Name Box'))}">` +
     `<button class="dx-btn dx-nb-trig" type="button" title="${esc(t('Names'))}" aria-label="${esc(t('Names'))}" aria-haspopup="menu">▾</button>` +
     `<span class="dx-fx-mark">fx</span>` +
-    `<input class="dx-fx-input" spellcheck="false" placeholder="${t('value or = formula')}">` +
+    `<input class="dx-fx-input" spellcheck="false" placeholder="${esc(t('value or = formula'))}">` +
     // THE BRIDGE, and it lives here rather than in the top bar for two reasons.
     // It is about the SELECTION, which is what this row is already about — and
     // the toolbar's `data-act` namespace is a closed table in tabs.ts that says
@@ -564,8 +564,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `<div class="dx-pivotview-body"></div></div>` +
     `<div class="dx-chart" hidden><div class="dx-chart-head">` +
     `<span class="dx-chart-title"></span>` +
-    `<button class="dx-btn dx-chart-kind">${t('Bar')}</button>` +
-    `<button class="dx-btn dx-chart-close" title="${t('Hide chart')}">✕</button>` +
+    `<button class="dx-btn dx-chart-kind">${esc(t('Bar'))}</button>` +
+    `<button class="dx-btn dx-chart-close" title="${esc(t('Hide chart'))}">✕</button>` +
     `</div><div class="dx-chart-body"></div></div></div>` +
     `<footer class="dx-status"><span class="dx-status-view"></span>` +
     `<span class="dx-status-sum"></span></footer>`

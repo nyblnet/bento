@@ -219,6 +219,10 @@ jobs:
         # Both import doors in the built app: a changed input reaches the summary,
         # what differs from Excel is marked, and typing over it takes the mark away.
         run: node scripts/test-dash-xlsx-live-browser.mjs
+      - name: values of a document are shown as text, in every field and view
+        run: node scripts/test-dash-values-browser.mjs
+      - name: and wherever they come from (files, a backup, a colleague, a show)
+        run: node scripts/test-dash-values-from-browser.mjs
       - name: The number format and the look of a cell go along (copy, cut, fill)
         run: node scripts/test-dash-carry-browser.mjs
       - name: what somebody types in dash is what the cell holds
