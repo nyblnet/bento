@@ -24876,6 +24876,13 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
   stays that word (it became FALSE). The format is taken from the first values too, and gets the decimals that a later one needs, as long as nobody has chosen one (`Column.seen`, additive). A heading cell gives the name as it is
   shown (`50%`). In a column that
   dash called text by its first value, a plain number typed later is a number and is added up; `007`, `$6` and days are text there, until its type is changed.
+  Such text is marked in its cell (`uncountedWhy`), since a sum leaves it out; and the type of such a column can be changed with the word in it, which stays (elsewhere the change is refused, as before).
+- **An open menu has the keys** (`menukeys.ts`, one listener for every menu). They went into the grid behind it. A key with Ctrl or Cmd closes the menu and does what it always does.
+- **Number formats between dash and Excel are measured, not guessed** (xlsx.ts `numberPattern`, `excelCode`). dash's short spelling (`0 h`, `#,##0.00 CHF`) is used where it shows the same as Excel's code for a set of numbers, and else the
+  whole code, which `numfmt.ts` reads: `0.0,"k"` showed 12000.0k for 12.0k, `[h]:mm` 1.5 for 36:00. Out: the short spelling with its words in quotes; if that shows something else, the whole code, when every part of it is one that Excel documents
+  (Excel calls a file damaged for one it does not know); if not, the nearest that shows the same number, never a date. Guessing from letters wrote `0.00 CHF` as a clock. In the editor such a cell offers its plain number.
+- **A type that dash guessed is changed by the viewer's rules** (`readAs`): `1.200 €` is 1200 in a German window; days in the order that one of them settles, else as the viewer's language writes them, which is said, as is how many values stayed text.
+- **`1 200,50` is a number** where the viewer's language groups digits with a space, groups of three only, be it a plain, a no-break or a narrow space.
 - **Two people who add a column at the same moment** have two. When both have one name, the window whose column has the greater id renames it (`Price 2`) and says so, which is no undo step, or `Sales[Price]` would add up one of them without a word.
 - **No growth over a note on an empty cell, into protected cells, or into a list with a filter of its own.**
 - **The heading of a placed table can be typed over**, which names its column, as in Excel. It was refused, and a table that names its new columns itself needs it.

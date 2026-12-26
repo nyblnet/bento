@@ -79,13 +79,13 @@ import { seenColumns } from './seencolumns.ts'
 import { flattenPlaced } from './tableize.ts'
 import { resolveStructured, tableIndex } from './structured.ts'
 import { filterFromXlsx, filterToXlsx, general, type SeenCell, type Xml } from './xlsxfilter.ts'
-import { formatCode } from './numfmt.ts'
+import { formatCode, isNumberCode } from './numfmt.ts'
 import { canvasShown } from './canvascell.ts'
 import { outlineAttrs, outlineFromXlsx, outlineOf, outlineToXlsx, runAt, sheetFormatPrOutline, type Outline, type XlsxOutlineEntry } from './outline.ts'
 import { hasProtection } from './protect.ts'
 import { t } from './i18n.ts'
 import { chartParts, placeCharts, readCharts, type ChartParts, type FoundChart, type HiddenCells } from './xlsxchart.ts'
-import { TYPE_LABEL, readPattern } from './format.ts'
+import { TYPE_LABEL, formatValue, readPattern, shownCode } from './format.ts'
 import { readCell, type Patch } from './store.ts'
 import type {
   CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, ColumnType, DashDoc,
@@ -383,7 +383,8 @@ const CURRENCY = /[$£€¥₹₩]|\[\$|"[A-Z]{3}"/
  * — an ordinary accounting number — came out as a DATE, because of the `\(`.
  */
 export function classifyFormat(code: string): 'date' | 'time' | 'percent' | 'money' | 'text' | 'number' {
-  if (!code || code === 'General') return 'number'
+  code = (code ?? '').replace(/General/gi, '')
+  if (!code) return 'number'
   const money = CURRENCY.test(code)
   let s = ''
   let elapsed = false
@@ -2553,6 +2554,10 @@ function cleanTable(sheet: TableSheet, trial: readonly XlsxFinding[]): boolean {
 /** A date/time code dash's own formatter reads the same way Excel does:
  *  letters, separators and AM/PM only, with the locale tag `[$-409]` gone. */
 function simpleTemporal(code: string): string | undefined {
+  // (`;@` only says that a text is shown as it is. Words between the parts stay: `yyyy"年"m"月"d"日"`)
+  code = code.replace(/;@$/, '')
+  const worded = code.replace(/\[\$-[0-9A-Fa-f]+\]/g, ''), bare = worded.replace(/"[^"]*"|\\./g, '')
+  if (worded.includes('"') && worded.length <= 255 && /^(?:[ymdhs]|AM\/PM|A\/P|[/:.\-, ])+$/i.test(bare) && isTemporalPattern(worded)) return worded
   const c = code.replace(/\[\$-[0-9A-Fa-f]+\]/g, '').replace(/\\(.)/g, '$1').trim()
   return /^(?:[ymdhs]|AM\/PM|[/:.\-, ])+$/i.test(c) && isTemporalPattern(c) ? c : undefined
 }
@@ -2569,7 +2574,25 @@ function simpleTemporal(code: string): string | undefined {
  * percent) and re-spelled. Scientific notation has no dash spelling and stays
  * General rather than becoming a fixed-point number that hides its exponent.
  */
-function gridNumberPattern(code: string): string | undefined {
+/**
+ * TWO SPELLINGS OF ONE LOOK, and neither is guessed from its letters: `0 h` is a number of hours, `h` a clock, and Excel writes
+ * the first `0" h"`. dash's short spelling is used where it SHOWS the same as Excel's code, over `SAMPLES`; the whole code else.
+ */
+const SAMPLES = [0, 1, -5, 0.005, 0.25, -0.5, 12.345, 45, 1234.5, -1234.567, 1234567.891]
+const looks = (f: string, v: number, excel: boolean): string => { const x = shownCode(v, f), s = x || excel ? x?.text ?? '' : formatValue(v, { type: 'number', format: f }); return `${s.replace(/[\u00a0\u202f]/g, ' ').trim()} ${x?.color ?? ''}` }
+/** does dash's `short` show what Excel shows by `code`? */
+const alike = (short: string, code: string): boolean => SAMPLES.every((v) => looks(short, v, false) === looks(code, v, true))
+const patterns = new Map<string, string | undefined>()
+function numberPattern(code: string): string | undefined {
+  if (patterns.has(code)) return patterns.get(code)
+  const short = shortPattern(code), is = isNumberCode(code) && !/^General$/i.test(code) && (!short || !alike(short, code)) ? code : short
+  if (patterns.size > 4_000) patterns.clear()
+  patterns.set(code, is)
+  return is
+}
+/** hours past a day: a time of day cannot say it */
+const ELAPSED = /^(?:\[[$][^\]]*\])?\[(?:h+|m+|s+)\]/i
+function shortPattern(code: string): string | undefined {
   if (!code || code === 'General') return undefined
   let prefix = ''
   let suffix = ''
@@ -2611,8 +2634,8 @@ function patternOf(code: string): string | undefined {
   const k = classifyFormat(code)
   if (k === 'text') return '@'
   if (k === 'date') return simpleTemporal(code) ?? (formatHasTime(code) ? 'yyyy-mm-dd hh:mm' : 'yyyy-mm-dd')
-  if (k === 'time') return simpleTemporal(code) ?? 'hh:mm'
-  return gridNumberPattern(code)
+  if (k === 'time') return ELAPSED.test(code) ? code : simpleTemporal(code) ?? (shownCode(0.75, code) ? code : 'hh:mm')
+  return numberPattern(code)
 }
 
 /**
@@ -2656,14 +2679,14 @@ function gridValue(
     case 'time': {
       // A DURATION past a day (`[h]:mm` over 1.5) is not a time of day, and
       // dash's time text cannot spell 36:00 — it stays the number it is.
-      if (!Number.isFinite(n) || n < 0 || n >= 1) return { v: Number.isFinite(n) ? n : c.v }
+      if (!Number.isFinite(n) || n < 0 || n >= 1) return { v: Number.isFinite(n) ? n : c.v, ...(Number.isFinite(n) && shownCode(n, code) ? { format: code } : {}) }
       const full = clock(n)
       const short = full.endsWith(':00') ? full.slice(0, 5) : full
-      return { v: short, format: simpleTemporal(code) ?? (short.length > 5 ? 'hh:mm:ss' : 'hh:mm') }
+      return { v: short, format: ELAPSED.test(code) ? code : simpleTemporal(code) ?? (shownCode(short, code) ? code : short.length > 5 ? 'hh:mm:ss' : 'hh:mm') }
     }
     default: {
       if (!Number.isFinite(n)) return { v: c.v }
-      const format = gridNumberPattern(code)
+      const format = numberPattern(code)
       return { v: n, ...(format ? { format } : {}) }
     }
   }
@@ -3217,7 +3240,8 @@ class StyleBook {
  *  `Column.format` wins — model.ts says it is an Excel-style pattern and it is
  *  DOCUMENT data, so passing it through is both correct and free. */
 function formatFor(col: Column, timed = false): string {
-  if (typeof col.format === 'string' && col.format) return col.format
+  const own = excelPattern(col.format)
+  if (own) return own
   switch (col.type) {
     // ISO, deliberately: `mm/dd/yyyy` renders as 4 March in half the world and
     // 3 April in the other half, and the export is what someone else opens.
@@ -3789,23 +3813,54 @@ function writeSheet(
   }
 }
 
+/** Would Excel take this code? One that it does not know makes it call the whole file damaged, so what is not surely good does not go out
+ *  as it is. `clock`: years to seconds, and no digits. */
+function excelTakes(code: string, clock = false): boolean {
+  if (code.length > 255) return false
+  const sections = code.replace(/"[^"]*"|\\.|[_*]./g, ' ').split(';')
+  return sections.length <= 4 && sections.every((x, i) => {
+    let marks = 0
+    const s = x.replace(/\[(?:\$[^[\]]*|black|white|red|green|blue|yellow|magenta|cyan|color(?:[1-9]|[1-4]\d|5[0-6])|(?:<=|>=|<>|<|>|=)-?\d+(?:\.\d+)?)\]/gi, (m) => { if (m[1] !== '$') marks++; return '' })
+    if (marks > 2) return false
+    if (clock) return /^[ -]*(?:\[(?:h+|m+|s+)\])?(?:y{2}|y{4}|m{1,5}|d{1,4}|h{1,2}|s{1,2}(?:\.0{1,3})?|AM\/PM|A\/P|[ :.,\-/()])*$/i.test(s) || (i > 0 && /^ *@? *$/.test(s))
+    // (letters beside General, @ and the E of a power are words, and need quotes)
+    return /^[ $€£¥\-+():!^&'~{}<>=,%/#0-9?.]*$/.test(s.replace(/General|@/i, '').replace(/([#0?])E[+-](?=[#0?])/, '$1')) && (s.match(/\./g) ?? []).length <= 1 && (s.match(/\//g) ?? []).length <= 1 && !(/General|@/i.test(s) && /[#0?]/.test(s))
+  })
+}
+/** a number shown as hours, minutes and seconds; `0 h` is none */
+const isClock = (fmt: string): boolean => classifyFormat(fmt) === 'time' && excelTakes(fmt, true)
+
 /**
- * A spreadsheet's number pattern as an Excel format code. dash's patterns ARE
- * Excel's for dates, times, `@` and the digits; the one difference is the
- * prefix and suffix, which dash reads literally and Excel only accepts bare
- * for a few characters (`$`, `-`, space…). So any other literal is quoted —
- * `£#,##0.00` goes out as `"£"#,##0.00`, which `gridNumberPattern` reads back
- * as `£#,##0.00`.
+ * A spreadsheet's number format as an Excel code. dash's short spelling is Excel's own, except for the words around the digits,
+ * which dash reads as they are and Excel takes only in quotes: `£#,##0.00` goes out as `"£"#,##0.00`, `0 h` as `0" h"`. What that would
+ * show differently is a whole code, and goes out as it is if Excel surely takes it; or else as the nearest that shows the same number,
+ * never as a date.
  */
+const sent = new Map<string, string>()
 function excelPattern(fmt: unknown): string {
   if (typeof fmt !== 'string' || !fmt) return ''
-  if (fmt === '@' || isTemporalPattern(fmt)) return fmt
-  const p = readPattern(fmt)
-  if (!p.digits) return ''
-  const q = (x: string): string => (!x ? '' : x === '$' ? '$'
-    : x.length > 1 && x.startsWith('"') && x.endsWith('"') ? x : `"${x.replace(/"/g, '')}"`)
-  const digits = `${p.group ? '#,##0' : '0'}${p.dp ? `.${'0'.repeat(p.dp)}` : ''}`
-  return `${q(p.prefix)}${digits}${p.pct ? '%' : ''}${q(p.suffix)}`
+  if (fmt === '@') return fmt
+  let is = sent.get(fmt)
+  if (is === undefined) { if (sent.size > 4_000) sent.clear(); sent.set(fmt, is = excelCode(fmt)) }
+  return is
+}
+function excelCode(fmt: string): string {
+  if (isClock(fmt)) return fmt
+  if (isTemporalPattern(fmt) && !/General/i.test(fmt)) return excelTakes(fmt, true) ? fmt : ELAPSED.test(fmt) ? '[h]:mm:ss' : isTimeOnlyPattern(fmt) ? 'hh:mm:ss' : formatHasTime(fmt) ? 'yyyy-mm-dd hh:mm' : 'yyyy-mm-dd'
+  const respelled = (f: string): string => {
+    const p = readPattern(f)
+    if (!p.digits) return ''
+    const q = (x: string): string => (!x ? '' : x === '$' ? '$' : x.length > 1 && x.startsWith('"') && x.endsWith('"') && !x.slice(1, -1).includes('"') ? x : `"${x.replace(/["\\]/g, '')}"`)
+    return `${q(p.prefix)}${p.group ? '#,##0' : '0'}${p.dp ? `.${'0'.repeat(p.dp)}` : ''}${p.pct ? '%' : ''}${q(p.suffix)}`
+  }
+  const short = respelled(fmt), same = (code: string): boolean => code !== '' && code.length <= 255 && alike(fmt, code)
+  if (same(short)) return short
+  if (excelTakes(fmt)) return fmt
+  // (bare words in a code of several parts: in quotes)
+  const quoted = fmt.replace(/"[^"]*"|\\.|[_*].|\[[^\]]*\]|General|E[+-]|[^\s\d#?.,%/$\-+():;@!^&'~{}<>=€£¥"\\[\]]+/gi, (x) => (/^["\\_*[]|^General$|^E[+-]$/i.test(x) ? x : `"${x}"`))
+  if (excelTakes(quoted) && same(quoted)) return quoted
+  const plain = respelled(fmt.split(';')[0].replace(/\[[^\]]*\]|[_*]./g, ''))
+  return plain.length <= 255 ? plain : ''
 }
 
 const TIME_TEXT = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/
@@ -3814,9 +3869,10 @@ const TIME_TEXT = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/
  *  date or time pattern goes out as the serial Excel stores, so Excel sees a
  *  date and not a string that looks like one. */
 function gridValueXml(ref: string, style: number, v: unknown, fmt: unknown, strings: Strings): string {
-  if (typeof v === 'string' && isTemporalPattern(fmt)) {
+  const clock = typeof fmt === 'string' && isClock(fmt) // (`[h]:mm` and `mm:ss.0` too)
+  if (typeof v === 'string' && (clock || isTemporalPattern(fmt))) {
     const tm = TIME_TEXT.exec(v.trim())
-    if (tm && isTimeOnlyPattern(fmt)) {
+    if (tm && (clock || isTimeOnlyPattern(fmt))) {
       const frac = (Number(tm[1]) * 3600 + Number(tm[2]) * 60 + Number(tm[3] ?? 0)) / 86400
       if (frac < 1) return `<c r="${ref}" s="${style}"><v>${frac}</v></c>`
     }

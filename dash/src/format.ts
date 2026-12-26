@@ -41,6 +41,16 @@ let viewerLocale: string | undefined
 export const setViewerLocale = (l: string | undefined): void => { viewerLocale = l }
 
 const forNumbers = (): string | undefined => viewerLocale ?? intlLocale()
+/** How somebody WRITES what dash reads (days, digits in groups): dash's own language, and of it the browser's country, as 3/4 is a day in
+ *  April in Britain and one in March in America. Where dash has no such language and shows English for it, the browser's own. */
+const OWN = new Set(['en', 'de', 'es', 'fr', 'it', 'ja', 'pt', 'zh'])
+function forReading(): string | undefined {
+  if (viewerLocale) return viewerLocale
+  const own = intlLocale(), nav = typeof navigator !== 'undefined' ? navigator.language : undefined, base = (l: string): string => l.split('-')[0].toLowerCase()
+  if (!nav || own === nav) return own
+  try { new Intl.Locale(nav) } catch { return own }
+  return base(own) === base(nav) || (base(own) === 'en' && !OWN.has(base(nav))) ? nav : own
+}
 /** What of the person looking a formula can read: how they write numbers, and where their clock is. */
 export const viewerKey = (): string => `${forNumbers() ?? ''} ${new Date(2026, 0, 1).getTimezoneOffset()} ${new Date(2026, 6, 1).getTimezoneOffset()}`
 
@@ -57,6 +67,20 @@ export function viewerDecimal(): '.' | ',' {
   } catch {
     return '.'
   }
+}
+
+/** `1 200,50`: digits in groups of three with a space between, where the viewer's language writes them so (French, Polish, Swedish…), be
+ *  it a plain, a no-break or a narrow one. The text without them, or null when it is no such number. */
+export function spacedNumber(text: string): string | null {
+  if (!/^[^\d]*[1-9]\d{0,2}(?:[ \u00a0\u202f]\d{3})+(?:,\d+)?[^\d]*$/.test(text)) return null
+  try {
+    const by = new Intl.NumberFormat(forReading()).formatToParts(1234567).find((p) => p.type === 'group')?.value
+    return by && /^\s$/.test(by) ? text.replace(/(\d)[ \u00a0\u202f](?=\d{3})/g, '$1') : null
+  } catch { return null }
+}
+/** Does the viewer's language write the day before the month? */
+export function dayFirst(): boolean {
+  try { const l = new Intl.DateTimeFormat(forReading(), { day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(0).map((p) => p.type); return l.indexOf('day') < l.indexOf('month') } catch { return false }
 }
 
 /**

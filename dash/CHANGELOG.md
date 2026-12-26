@@ -80,6 +80,17 @@ The version that came out of watching somebody use 0.2.0.
   A new column keeps what you type: a word in a yes/no column stays a word, an
   `n/a` among numbers leaves them numbers, and `$6.50` below `$5` shows its cents.
 - **Type over a table's heading** on a spreadsheet to rename the column.
+- **Number formats from Excel show what Excel shows:** thousands (`12.0k`), hours
+  past a day (`36:00`), leading zeros, fractions, phone numbers, scientific and
+  accounting. Some showed another number. They go back to Excel as they were.
+- **An open menu has the keys:** arrows, Enter, Escape and first letters. What you
+  type no longer lands in a cell behind it.
+- **Text that a sum leaves out is marked** when it reads as a number, in a column
+  that began with a word. Changing the column's type then keeps the word.
+- **`1 200,50` is a number** if your language writes numbers with a space between
+  the thousands, such as French, Polish or Swedish.
+- **Days from Excel keep their look,** also with words between their parts, such as
+  2026年12月24日, and in Excel's own `24-Dec-26`.
 - **Double-click opens a cell again,** on a spreadsheet and in a dataset; it did
   nothing. In an open cell, a click puts the cursor where you click.
 - **Text under a table is no longer lost from sight.** Cells that a table lies

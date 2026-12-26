@@ -94,6 +94,7 @@ import { cellKey, isFormula } from './cellformula.ts'
 import { Store, type Patch, setColumnType } from './store.ts'
 import { installSheetFilter } from './sheetfilterui.ts'
 import { filteredOut, followRow } from './sheetfilter.ts'
+import { installMenuKeys } from './menukeys.ts'
 import { installGrowth } from './growthui.ts'
 import { runAt } from './outline.ts'
 import { starterDoc } from './starter.ts'
@@ -112,7 +113,7 @@ import {
   appearancePatch, overrideKeys, ridAt, toggleTarget,
   type AppearanceField, type CellRange,
 } from './cellfmt.ts'
-import { rangeKeys, stylePatch } from './cellprops.ts'
+import { rangeKeys, readAs, stylePatch } from './cellprops.ts'
 import { openRemoveDuplicates, trimSelection } from './dedupeui.ts'
 import { mountComments, flatComments } from './comments.ts'
 import { backupCopy, keepUnanswered, mountRecovery, recoveryOffNotice } from './recovery.ts'
@@ -2099,6 +2100,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     shutMenus(app, dd)
   })
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') shutMenus(app) })
+  installMenuKeys({ shut: () => shutMenus(app), back: () => grid.focusGrid() })
 
   // --- actions
   app.querySelector('[data-act="save"]')!.addEventListener('click', () => { void doSave() })
@@ -3144,7 +3146,7 @@ function retype(store: Store, sheet: TableSheet, col: Column, x: number, y: numb
       // be refused, and this menu closes itself before the commit — so without
       // a report the reader picks a type, the menu vanishes, and nothing at all
       // happens or explains why.
-      setColumnType(store, sheet.id, col.id, next, toast)
+      setColumnType(store, sheet.id, col.id, next, toast, readAs)
     }
   })
   // …and the field kinds (link, lookup, rollup, rating…) under them, AFTER the

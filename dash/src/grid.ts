@@ -58,7 +58,7 @@ import { coerceInput, enteredForm, enteredNumber, isTextFormat, DATE_PATTERN } f
 import { autoSumRange, dateStamp, fillHandleReach, timeStamp } from './excelkeys.ts'
 import { readEntryNumber } from './import.ts'
 import { derivedFor, withDerived, decorateKinds, kindEdit, kindName, parseDuration, formatDuration } from './fieldkinds.ts'
-import { viewerDecimal } from './format.ts'
+import { spacedNumber, viewerDecimal } from './format.ts'
 import { calculated, docChanged } from './calc.ts'
 import { cellFormulaProblem, formulaGivesTime } from './cellformula.ts'
 import { openLink, safeLink } from './hyperlink.ts'
@@ -402,6 +402,12 @@ export function mistypedWhy(c: Column, v: unknown): string | null {
   if (typeof v !== 'string' || v.trim() === '') return null
   if (Number.isFinite(Number(v))) return null
   return t('Not a number — left out of totals, and a formula that reads it gives #VALUE!')
+}
+
+/** …and text in a column that dash called text by its first value (growth.ts), where it reads as a number: a sum leaves it out. */
+export function uncountedWhy(c: Column, v: unknown): string | null {
+  if (c.type !== 'text' || typeof c.seen !== 'string' || c.formula || typeof v !== 'string' || typeof coerceInput(undefined, v.trim())?.v !== 'number') return null
+  return t('Text here, so a sum leaves it out. If it is a number, change the type of the column on its heading.')
 }
 
 // --- the spreadsheet kind (`kind: 'canvas'`) ---------------------------------
@@ -4375,14 +4381,15 @@ export class Grid {
         : ph.part === 'header' || !col ? String(v)
           : formatValue(v, col)
     const idx = ptText.length
-    ptText.push(ph.part === 'header' && col ? { v: oneLine(shown), chip: TYPE_LABEL[col.type] ?? col.type } : { v: oneLine(shown) })
+    ptText.push(ph.part === 'header' && col ? { v: oneLine(shown), chip: t('Type: {type}. Click to change it.', { type: TYPE_LABEL[col.type] ?? col.type }) } : { v: oneLine(shown) })
     const why = ph.part === 'row' && col && !col.formula ? mistypedWhy(col, v) : null
+    const text = ph.part === 'row' && col ? uncountedWhy(col, v) : null
     const lone = ph.part === 'row' && col?.formula !== undefined && overOwnsValue(ph.judged.table.cells?.[`${col.id}:${ridForDataRow(ph.judged.table, ph.ri)}`])
-    return `<div class="dg-cell dg-pt${lone ? ' dg-lone' : ''}${part}${isErr(v) ? ' dg-err' : ''}${why !== null ? ` ${INVALID_CLASS}` : ''}` +
+    return `<div class="dg-cell dg-pt${lone ? ' dg-lone' : ''}${text !== null ? ' dg-astext' : ''}${part}${isErr(v) ? ' dg-err' : ''}${why !== null ? ` ${INVALID_CLASS}` : ''}` +
       `${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}" ` +
       `role="${ph.part === 'header' ? 'columnheader' : 'gridcell'}" aria-colindex="${ariaColIndex(c)}" aria-selected="${inSel}" ` +
       `tabindex="${isCursor ? 0 : -1}" data-ci="${c}" data-key="${key}" data-pt="${idx}" ` +
-      `style="width:${w}px;text-align:${align}${hst}"${lone ? ` title="${esc(loneText())}"` : ''}><span class="dg-v"></span></div>`
+      `style="width:${w}px;text-align:${align}${hst}"${lone || text !== null ? ` title="${esc(text ?? loneText())}"` : ''}><span class="dg-v"></span></div>`
   }
 
   /**
@@ -4406,8 +4413,8 @@ export class Grid {
       if (t0.chip !== undefined) {
         const chip = document.createElement('span')
         chip.className = 'dg-pt-chip'
-        chip.textContent = t0.chip
-        chip.title = t('Change this column’s type')
+        chip.textContent = '▾'
+        chip.title = t0.chip
         el.appendChild(chip)
       }
     })
@@ -4432,7 +4439,7 @@ export class Grid {
       tab.className = 'dg-pt-name'
       if (rect.r0 === 0) tab.classList.add('dg-pt-name-in')
       tab.textContent = j.table.name
-      tab.title = t('Select this table')
+      tab.title = `${j.table.name}: ${t('Select this table')}`
       tab.dataset.table = j.table.id
       frame.appendChild(tab)
       this.table.appendChild(frame)
@@ -6222,7 +6229,7 @@ export function coerceForColumn(text: string, type: ColumnType): unknown {
     // not a whole number (`12abc`) is kept rather than read as its digits.
     // A `%` divides by 100 in ANY numeric column — `15%` is 0.15 wherever it
     // is typed — and a bare `15` in a percent column stays 15, as before.
-    const r = readEntryNumber(s, { prefer: viewerDecimal() })
+    const r = readEntryNumber(spacedNumber(s) ?? s, { prefer: viewerDecimal() })
     return r ? r.n : s                      // keep what they typed rather than silently zeroing
   }
   // (another word is kept, as text in a column of numbers is: `maybe` used to become FALSE without a word)

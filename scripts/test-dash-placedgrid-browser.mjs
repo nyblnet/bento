@@ -81,7 +81,8 @@ try {
   ok(!!head && /dg-pt-h/.test(head.cls), `C3 draws the table's header cell (${head?.cls})`)
   ok(!!head && near(head.x, colC.x) && near(head.w, colC.w) && near(head.y, row3.y),
     `the header sits over C3: x ${head?.x} vs column C ${colC.x}, y ${head?.y} vs row 3 ${row3.y}`)
-  ok(/^Amount/.test(head?.text ?? '') && /number/i.test(head?.text ?? ''), `the header shows the column name and a type chip ("${head?.text}")`)
+  const sign = await page.locator('.dg-cell[data-key="C3"] .dg-pt-chip').getAttribute('title')
+  ok(/^Amount▾$/.test(head?.text ?? '') && /number/i.test(sign ?? ''), `the header shows the column name, and its sign says the type ("${head?.text}", "${sign}")`)
   const d3 = await box('.dg-cell[data-key="D3"]')
   ok(/^Qty/.test(d3?.text ?? '') && near(d3.x, colD.x), `D3 is the second column's header ("${d3?.text}")`)
   const c4 = await box('.dg-cell[data-key="C4"]')
@@ -154,6 +155,7 @@ try {
   await page.keyboard.press('Escape')
 
   // the type chip opens the retype menu for the TABLE's column
+  await page.locator('.dg-cell[data-key="D3"]').hover() // (the sign is there when the heading is pointed at)
   await page.locator('.dg-cell[data-key="D3"] .dg-pt-chip').click()
   await page.waitForTimeout(150)
   const menu = await page.$$eval('.dx-pop button', (els) => els.map((e) => e.textContent.trim()))

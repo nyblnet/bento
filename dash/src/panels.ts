@@ -36,7 +36,7 @@ import { t, intlLocale } from './i18n.ts'
 import { lsJson, lsSet } from '../../kernel/src/storage.ts'
 import { TYPE_LABEL, typeLabel, AGG_WORD, formatValue } from './format.ts'
 import { buildProtectionSection, mountProtection } from './protectui.ts'
-import { buildCellProps, buildNumberFormat, type CellRange, type PanelKit } from './cellprops.ts'
+import { buildCellProps, buildNumberFormat, readAs, type CellRange, type PanelKit } from './cellprops.ts'
 import { openCellHistory } from './cellhistoryui.ts'
 import {
   appearancePatch, buildAppearanceSection, describeOverrideSelection,
@@ -596,7 +596,7 @@ export function mountPanels(host: PanelsHost): Panels {
       // the type the reader picked while the header chip shows the one the
       // column still has. Report, then rebuild so the control tells the truth.
       (v) => {
-        if (!setColumnType(store, sheet.id, col.id, v as ColumnType, toast)) render(true)
+        if (!setColumnType(store, sheet.id, col.id, v as ColumnType, toast, readAs)) render(true)
       },
     ))
 

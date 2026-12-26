@@ -1180,6 +1180,8 @@ button.dx-pitem:hover { background: var(--hover); }
 .dg-cell.dg-differs { background-image: linear-gradient(135deg, var(--warn-ink) 7px, transparent 7.5px) !important; background-repeat: no-repeat !important; }
 /* a value typed over a calculated column, in this cell only */
 .dg-cell.dg-lone { background-image: linear-gradient(135deg, var(--accent) 5px, transparent 5.5px) !important; background-repeat: no-repeat !important; }
+/* text that reads as a number, in a column that dash itself called text: Excel's mark, at the same corner */
+.dg-cell.dg-astext { background-image: linear-gradient(135deg, #1e8e3e 5px, transparent 5.5px) !important; background-repeat: no-repeat !important; }
 .dg-cell.dg-editing {
   white-space: pre !important;
   text-overflow: clip;
@@ -1892,27 +1894,25 @@ button.dx-pitem:hover { background: var(--hover); }
   background: var(--accent-wash);
   display: flex; align-items: center; gap: 6px;
 }
-/* The NAME wins the width; the chip takes what is left and shrinks to an
-   ellipsis (or nothing) in a narrow column, rather than eating the name. */
 .dg-cell.dg-pt-h .dg-v { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .dg-cell.dg-pt-band:not(.dg-sel):not(.dg-cursor) { background: var(--wash); }
 .dg-cell.dg-pt-t { font-weight: 600; border-top: 2px solid var(--line-strong); }
+/* A sign, and only on the heading that is selected or pointed at: the word of the
+   heading has the room. It says the type in its tooltip. */
 .dg-pt-chip {
-  font: 500 10px/1.6 inherit;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  position: absolute; right: 2px; top: 50%; transform: translateY(-50%); z-index: 1;
+  width: 15px; height: 15px;
+  font: 500 10px/13px inherit;
+  text-align: center;
   color: var(--muted);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 5px;
-  padding: 0 4px;
+  border-radius: 4px;
   cursor: pointer;
-  flex: 0 1 auto;
-  min-width: 0;
-  margin-left: auto;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  position: relative; z-index: 1;
+  opacity: 0; pointer-events: none;
 }
+.dg-pt-h:hover .dg-pt-chip, .dg-pt-h.dg-cursor .dg-pt-chip { opacity: 1; pointer-events: auto; }
+.dg-cell.dg-editing .dg-pt-chip { display: none; }
 .dg-pt-chip:hover { border-color: var(--accent); color: var(--ink); }
 .dg-pt-frame {
   position: absolute;
@@ -1938,8 +1938,8 @@ button.dx-pitem:hover { background: var(--hover); }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   cursor: pointer;
 }
-/* A table anchored on row 1 has no room above it: the tab sits inside, right. */
-.dg-pt-name.dg-pt-name-in { bottom: auto; top: 0; left: auto; right: 0; border-radius: 0 0 0 4px; border: 0; }
+/* A table anchored on row 1 has no room above it: a small corner there, which covers no heading. Its tooltip says the name. */
+.dg-pt-name.dg-pt-name-in { bottom: auto; top: 0; left: 0; width: 7px; height: 7px; padding: 0; border: 0; border-radius: 0; font-size: 0; background: var(--accent); clip-path: polygon(0 0, 100% 0, 0 100%); }
 
 /* --- at work (working.ts): on screen before a long calculation begins. The ring is
    turned by a transform, which goes on while the page itself is busy. */

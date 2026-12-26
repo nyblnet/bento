@@ -103,7 +103,7 @@
 
 import './cellprops.css'
 import { t } from './i18n.ts'
-import { formatValue, formatTemporalValue, readPattern, typedNumber, viewerDecimal, shownCode } from './format.ts'
+import { formatValue, formatTemporalValue, readPattern, typedNumber, viewerDecimal, shownCode, spacedNumber, dayFirst, TYPE_LABEL } from './format.ts'
 import { readEntryNumber, type EntryNumber } from './import.ts'
 import { formatRef } from './a1.ts'
 import { isFormula } from './cellformula.ts'
@@ -233,12 +233,13 @@ export function classifyFormat(fmt: string | undefined): FormatChoice {
   if (looksLikeDate(f)) return { ...DEFAULT_CHOICE, kind: 'date' }
 
   const pct = f.includes('%')
-  const body = f.replace('%', '')
+  const body = f.replace(/\[[^\]$][^\]]*\]/g, '').replace('%', '') // (a colour and a condition are no sign)
   const m = body.match(/[#0][#0,]*(?:\.0+)?/)      // format.ts readPattern's own shape
   const digits = m?.[0] ?? ''
   const at = m ? body.indexOf(digits) : -1
   const dot = digits.indexOf('.')
-  const prefix = at >= 0 ? body.slice(0, at) : ''
+  // (of a whole Excel code, the sign in it: `_($* ` is a dollar with its padding, `[Red]` none)
+  const raw = at >= 0 ? body.slice(0, at) : '', prefix = /[[_*\\]/.test(raw) ? raw.replace(/\[\$([^\]-]*)[^\]]*\]/g, '$1').replace(/[_*].|["\\(]/g, '').trim() : raw
   return {
     kind: pct ? 'percent' : prefix ? 'currency' : 'number',
     dp: dot >= 0 ? digits.length - dot - 1 : 0,
@@ -276,7 +277,8 @@ export type TypedNumber = EntryNumber
  * reads 3.5 to everybody, as it does on import. See `readEntryNumber`.
  */
 export function readTypedNumber(text: string, opts: { strict?: boolean } = {}): TypedNumber | null {
-  return readEntryNumber(text, { strict: opts.strict, prefer: viewerDecimal() })
+  const flat = spacedNumber(text), n = readEntryNumber(flat ?? text, { strict: opts.strict, prefer: viewerDecimal() })
+  return n && flat !== null ? { ...n, group: true } : n
 }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
@@ -418,6 +420,11 @@ export function coerceInput(prev: CanvasCell | undefined, text: string): CanvasC
   const choice = has ? classifyFormat(rest.format as string) : null
   const numeric = choice !== null &&
     (choice.kind === 'number' || choice.kind === 'currency' || choice.kind === 'percent')
+
+  // hours past a day, in a cell that shows them: `40:00` (as a time of day it is none, and it would be text)
+  const span = has && /\[(?:h+|m+|s+)\]/i.test(rest.format as string) ? /^(-?)(\d{1,6}):([0-5]\d)(?::([0-5]\d))?$/.exec(s) : null
+  if (span && (span[1] || Number(span[2]) > 23)) return { ...rest, v: (span[1] ? -1 : 1) * (Number(span[2]) * 3600 + Number(span[3]) * 60 + Number(span[4] ?? 0)) / 86_400 }
+  if (span) { const tm = readTypedTime(s); if (tm) return { ...rest, v: tm } }
 
   // rule 3: strict (leading zeros are a label) unless the cell says it is a quantity
   const num = readTypedNumber(s, { strict: !numeric })
@@ -578,10 +585,38 @@ export function enteredNumber(v: number, kind: 'percent' | 'currency' | 'plain',
   }
   if (kind === 'currency') {
     const p = readPattern(fmt)
-    const body = typedNumber(Math.abs(v), p.dp ?? 0)
-    return `${v < 0 ? '-' : ''}${p.prefix}${body}${p.suffix}`
+    const body = typedNumber(Math.abs(v), p.dp ?? 0), form = `${v < 0 ? '-' : ''}${p.prefix}${body}${p.suffix}`
+    // THE RULE IS THE ROUND TRIP, so it is asked: of a whole Excel code what stands around the digits is no symbol that
+    // anybody types, and with one digit changed the number was text and missing in the sum. Then the number by itself.
+    return readTypedNumber(form)?.n === v ? form : typedNumber(v)
   }
   return typedNumber(v)
+}
+
+/** The values of a column that gets another type, where dash had only guessed the one it had (store.ts `setColumnType`): text is read by
+ *  the viewer's rules, dates in the order that the column settles, and what does not read as that type stays exactly what it is.
+ *  `said`: what somebody has to know about it. */
+export function readAs(type: ColumnType, values: readonly unknown[]): { v: unknown[]; said: string[] } {
+  const slash = (v: unknown): [number, number, number] | null => { const m = typeof v === 'string' ? /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})$/.exec(v.trim()) : null; return m && [Number(m[1]), Number(m[3]), m[4].length === 2 ? Number(m[4]) + (Number(m[4]) < 30 ? 2000 : 1900) : Number(m[4])] }
+  const all = type === 'date' ? values.map(slash).filter((x) => x !== null) : [], day = all.some(([a]) => a > 12), month = all.some(([, b]) => b > 12)
+  // (settled by one of them; by none, or by two that contradict each other: as the viewer's language writes it)
+  const first = day !== month ? day : dayFirst()
+  let left = 0, guessed = false
+  const v = values.map((x) => {
+    if (typeof x !== 'string' || !x.trim()) return x
+    let is: unknown
+    if (type === 'bool') is = /^(?:y|yes|true|1|✓)$/i.test(x.trim()) ? true : /^(?:n|no|false|0|✗)$/i.test(x.trim()) ? false : undefined
+    else if (type === 'date') {
+      const p = slash(x), c = p ? null : coerceInput(undefined, x)
+      if (p) { const [a, b, y] = p, own = a > 12 ? true : b > 12 ? false : first; is = iso(y, own ? b : a, own ? a : b) ?? undefined; if (is && a <= 12 && b <= 12 && a !== b && day === month) guessed = true } else if (typeof c?.v === 'string' && c.format) is = c.v
+    } else is = readTypedNumber(x)?.n
+    if (is === undefined) { left++; return x }
+    return is
+  })
+  return { v, said: [
+    ...(left ? [t('Values that do not read as “{type}” and stay text: {n}.', { type: t(TYPE_LABEL[type]), n: left })] : []),
+    ...(guessed ? [first ? t('Days such as 3/4 were read as day and month, as your language writes them.') : t('Days such as 3/4 were read as month and day, as your language writes them.')] : []),
+  ] }
 }
 
 // --- selections, as A1 keys -------------------------------------------------

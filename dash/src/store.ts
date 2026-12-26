@@ -396,6 +396,8 @@ export function setColumnType(
   colId: string,
   next: ColumnType,
   report: (message: string) => void,
+  /** how its values read as that type (cellprops.ts `readAs`) */
+  read?: (type: ColumnType, values: readonly unknown[]) => { v: unknown[]; said: string[] },
 ): boolean {
   // A field kind (link, rating, duration…) owns its base type (model.ts
   // KIND_BASE): a Number under a link turns its rid lists into decimals and
@@ -407,7 +409,14 @@ export function setColumnType(
     return false
   }
   try {
-    store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next } })
+    // A type that dash guessed from the first values (`seen`, growth.ts) can be put right although a word stands among them:
+    // the word stays what it is, as one typed into a column of numbers does. (In any other column it is refused: applyPatch.)
+    const col = kinded?.columns.find((c) => c.id === colId)
+    if (read && kinded && typeof col?.seen === 'string' && !col.formula && next !== col.type && next !== 'text' && kinded.data[colId]) {
+      const { v, said } = read(next, Array.from({ length: totalRows(kinded) }, (_, i) => readCell(kinded.data[colId], i)))
+      store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next }, data: { enc: 'raw', v: v.map((x) => x ?? null) as Array<string | number | boolean | null> } })
+      if (said.length) report(said.join(' '))
+    } else store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next } })
     return true
   } catch (e) {
     report(e instanceof Error ? e.message : String(e))
