@@ -720,6 +720,8 @@ export const zhHant: Catalog = {
   "Triangle": "三角形",
   "Turn 15° (. and , turn it back)": "旋轉 15°（. 旋轉，, 反向旋轉）",
   "Unsaved changes from an earlier session were found in this browser.": "在此瀏覽器中找到了先前工作階段未儲存的變更。",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "此文件太大，無法在此瀏覽器中保留復原副本。請儲存檔案以保留變更。",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "此裝置上沒有空間保留復原副本。請儲存檔案以保留變更。",
   "Untitled drawing": "未命名的繪圖",
   "Up to date: v{v}.": "已是最新版本：v{v}。",
   "Update this file": "更新此檔案",

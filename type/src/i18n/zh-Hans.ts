@@ -823,6 +823,8 @@ export const zhHans: Catalog = {
   "Keep the file": "保留文件",
   "Restore anyway": "仍然恢复",
   "Crash recovery is off for this document — it’s too large to keep a backup copy. Save often.": "此文档的崩溃恢复已关闭 — 文件太大，无法保留备份。请经常保存。",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "此文档太大，无法在此浏览器中保留恢复副本。请保存文件以保留更改。",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "此设备上没有空间保留恢复副本。请保存文件以保留更改。",
   "✓ valid": "✓ 有效",
   "✕ the content has changed since this was signed": "✕ 签名后内容已被更改",
   "✕ invalid signature": "✕ 签名无效",

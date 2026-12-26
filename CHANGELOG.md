@@ -11,6 +11,12 @@ pre-1.0.
 
 ## [Unreleased]
 
+- **The recovery copy in this browser is more dependable, and you are told when
+  there is none.** When the browser had closed its store, or could not open it,
+  no copy was kept until you reopened the deck. Now the next edit keeps one again.
+  If the deck is too large for a copy, or the device is full, it says so once, and
+  whether your changes are in the file.
+
 ## [1.4.0] — 2026-12-26
 
 - **A new deck goes online only when you share it; before, every saved deck

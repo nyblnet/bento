@@ -16,6 +16,11 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 ## [Unreleased]
 
+- **The recovery copy in this browser is more dependable, and you are told when
+  there is none.** When the browser had closed its store, or could not open it,
+  no copy was kept until you reopened the talk. Now the next edit keeps one again.
+  If the talk is too large for a copy, or the device is full, it says so once.
+
 bento/talk has not been released yet. Work before the first release is
 summarised in that release's entry rather than tracked here — add a block
 below once a change is user-visible in a shipped file.

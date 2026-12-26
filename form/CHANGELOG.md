@@ -13,6 +13,11 @@ from every earlier version, and unknown fields are preserved. Versions follow
 
 ## [Unreleased]
 
+- **The recovery copy in this browser is more dependable, and you are told when
+  there is none.** When the browser had closed its store, or could not open it,
+  no copy was kept until you reopened the form. Now the next edit keeps one again.
+  If the form is too large for a copy, or the device is full, it says so once.
+
 bento/form has not been released yet.
 
 - **Nothing goes missing when features meet.** A response that arrives while

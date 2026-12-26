@@ -23958,3 +23958,27 @@ could be switched on again. Now such a copy stays off.
   moments. `scripts/test-first-share.ts` counts it and does not fail for it.
 
 Guarded by `scripts/test-reset-stays-off.ts`, and in the built apps by `scripts/test-reset-stays-off-browser.mjs`.
+
+## 2026-12-26 — kernel: a recovery store that fails is tried again, and a copy that cannot be kept is said
+
+What the entry of 2026-12-22 left open.
+
+- **A failure is not remembered.** A database that did not open is opened again by the next copy, after a pause (1 s, doubling to a
+  minute). A connection that the browser closed (site data cleared, a storage failure), or that another page needs closed, is dropped
+  and opened anew. The older shared database is carried over once in a page, so nothing that was deleted comes back.
+- **What could not be read is not written over unseen.** If the copy of an earlier visit cannot be read when the document opens, it is
+  asked for once more; failing that, the next copy moves it to the versions first.
+- **A deletion does not wait, and is made up for.** Setting a password deletes the copies; if there is no database just then, they are
+  deleted as soon as there is one, though a sealed document opens it for nothing else. And the seal is asked again right before a copy
+  is written, as opening may take a while.
+- **`putRecovery` still says yes or no; `recoveryFault` says why not:** too large, no room, no store, or refused by a host. For the first
+  two, `noticeRecovery` has the app say one quiet sentence, once for a document and a visit; it goes when a later copy is kept. Where the
+  app writes the open file by itself (slides, dash), it says that only the copy is missing. An older copy may still be there; the
+  sentence does not say so. bento/mail does not say it yet.
+- **The size limit, corrected.** 127 MiB belongs to Chromium's newer IndexedDB engine, and a text with one character outside Latin-1
+  counts two bytes for each. Measured: 153 and 158 use that engine for data kept in memory, such as private windows, and 158 also for a
+  profile on disk when it is switched on; an ordinary profile kept 300 MB, and 149 has no limit in either.
+- Remembering the file handle (`save.ts`) and reading the picture cache (`blobs.ts`) settle on the transaction, too: ⌘S waited for one.
+
+Guarded by `scripts/test-autosave.ts`, `scripts/test-file-handle.ts`, `scripts/test-blobcache.ts` and, in the built apps,
+`scripts/test-recovery-notice-browser.mjs`.

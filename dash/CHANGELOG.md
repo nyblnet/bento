@@ -14,6 +14,12 @@ status is the authority. The first published version will say so here.
 
 ## [0.3.0] — unreleased
 
+- **The recovery copy in this browser is more dependable, and you are told when
+  there is none.** When the browser had closed its store, or could not open it,
+  no copy was kept until you reopened the workbook. Now the next edit keeps one again.
+  If the workbook is too large for a copy, or the device is full, it says so once, and
+  whether your changes are in the file.
+
 The version that came out of watching somebody use 0.2.0.
 
 - **Pivot tables have a field editor, and open like any sheet.** Click a

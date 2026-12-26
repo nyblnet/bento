@@ -18,7 +18,7 @@ import {
 } from '../../kernel/src/save.ts'
 import { SaveQueue } from '../../kernel/src/savequeue.ts'
 import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } from '../../kernel/src/theme.ts'
-import { putRecovery, getRecovery, clearRecovery, pruneOld } from '../../kernel/src/autosave.ts'
+import { putRecovery, getRecovery, clearRecovery, pruneOld, noticeRecovery } from '../../kernel/src/autosave.ts'
 import { APP_VERSION, checkForUpdates, applyUpdate, offlineEnabled } from '../../kernel/src/update.ts'
 import { docContentKey, FROM_LIVE } from '../../kernel/src/docfields.ts'
 import { joinFromDoc, startSharing, stopSharing, switchOff, shareMark, sharingOn, neverShared, onlineTransport, mintInvite, nextKeys, withKeys, type NextKeys } from '../../kernel/src/sync/online.ts'
@@ -570,6 +570,13 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   }
   store.on('doc', autosave)
   store.on('remote', autosave)
+  // this browser has no room for a recovery copy: said once, and it goes when one is kept
+  let noCopy: HTMLElement | undefined
+  noticeRecovery({
+    docId: () => store.doc.docId,
+    show: (kind) => { noCopy = view.banner(() => kind === 'too-large' ? t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.')) },
+    hide: () => noCopy?.remove(),
+  })
   // Ask before leaving only when something would really be lost: unsaved, and
   // not in the recovery snapshot either. A live talk is "unsaved" most of the
   // time, and a prompt on every close would teach people to ignore it.

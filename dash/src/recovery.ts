@@ -283,6 +283,20 @@ export function recoveryOffNotice(store: Store, say: (message: string) => void):
   }
 }
 
+/** A sentence that stays until it is closed, or removed by whoever asked for it. */
+export function quietBar(text: string): HTMLElement {
+  const bar = document.createElement('div'), msg = document.createElement('span')
+  bar.className = 'dxr-bar dxr-quiet'
+  bar.setAttribute('role', 'status')
+  msg.className = 'dxr-msg'
+  msg.textContent = text
+  bar.append(msg, closeBtn(bar, t('Close')))
+  const above = [...document.querySelectorAll('.dxr-bar')].pop() // under one that is there already
+  if (above) bar.style.top = `${above.getBoundingClientRect().bottom + 8}px`
+  document.body.append(bar)
+  return bar
+}
+
 export async function mountRecovery(host: WorkbookHost): Promise<NoOfferReason | 'offered'> {
   const doc = host.store.doc
   // Rule 2, enforced before the read as well as inside `decide`: a sealed

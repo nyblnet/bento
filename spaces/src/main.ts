@@ -19,7 +19,7 @@ import {
   isBodySealed,
 } from '../../kernel/src/save.ts'
 import { setTabTitle, setNeutralTabTitle } from './tabtitle.ts'
-import { putRecovery, getRecovery, clearRecovery, clearVersions, pruneOld, addVersion } from '../../kernel/src/autosave.ts'
+import { putRecovery, getRecovery, clearRecovery, clearVersions, pruneOld, addVersion, noticeRecovery } from '../../kernel/src/autosave.ts'
 import { APP_VERSION, applyUpdateInPlace } from '../../kernel/src/update.ts'
 import { t, locale, applyDirection } from './i18n'
 import { i18nApi } from '../../kernel/src/i18n.ts'
@@ -511,6 +511,14 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
     say: (msg) => editor.status(msg, 8000),
   })
 
+  // This browser has no room for a recovery copy: said once, and it goes when one is kept.
+  let noCopy: HTMLElement | undefined
+  noticeRecovery({
+    docId: () => store.doc.docId,
+    show: (kind) => { noCopy = banner(kind === 'too-large' ? t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.')); noCopy.setAttribute('role', 'status') },
+    hide: () => noCopy?.remove(),
+  })
+
   // ---- the AI round-trip (PLATFORM §7) -----------------------------------
   //
   // Every write verb is ONE undoable step, and every one of them runs its plan
@@ -771,7 +779,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
 /** A strip across the top. An action marked primary is styled as the default;
  *  one marked focus takes focus when the banner appears. The two are separate
  *  because slides' recovery banner separates them. */
-function banner(text: string, actions: Array<[string, () => void, boolean?, boolean?]> = []): void {
+function banner(text: string, actions: Array<[string, () => void, boolean?, boolean?]> = []): HTMLElement {
   const bar = document.createElement('div')
   bar.className = 'sp-banner'
   const span = document.createElement('span')
@@ -794,6 +802,7 @@ function banner(text: string, actions: Array<[string, () => void, boolean?, bool
   bar.append(close)
   document.body.prepend(bar)
   focused?.focus()
+  return bar
 }
 
 /**

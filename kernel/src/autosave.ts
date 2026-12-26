@@ -124,7 +124,8 @@ function openExisting(name: string): Promise<IDBDatabase | null> {
  * One request in its own transaction. ALWAYS settles, never rejects: the
  * request's result, or null if anything failed.
  *
- * The TRANSACTION decides, not the request. Chromium (153 and 158; 149 does not)
+ * The TRANSACTION decides, not the request. Chromium's newer IndexedDB engine (153
+ * and 158 use it for private windows, not yet for a profile on disk; 149 not at all)
  * refuses a value over 127 MiB, two bytes a character as soon as one is outside
  * Latin-1, by aborting the transaction with no event on the request at all, so
  * waiting for the request alone waited forever, and the app awaiting it with it.
@@ -375,7 +376,7 @@ const faultListeners = new Set<(docId: string, fault: RecoveryFault | null) => v
 export const recoveryFault = (docId: string): RecoveryFault | null => faults.get(docId) ?? null
 
 function fault(docId: string, now: RecoveryFault | null): void {
-  if (now === recoveryFault(docId)) return
+  if (now && now === recoveryFault(docId)) return // (a copy that was kept is always told: the notice of another document may be up)
   if (now) faults.set(docId, now); else faults.delete(docId)
   for (const fn of faultListeners) { try { fn(docId, now) } catch { /* a listener's problem */ } }
 }

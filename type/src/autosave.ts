@@ -36,7 +36,7 @@
 import { isBodySealed } from '../../kernel/src/save.ts';
 import {
   putRecovery, getRecovery, clearRecovery, addVersion, listVersions, pruneOld,
-  clearVersions, recoveryLooksOlder, onRecoveryOff, type Snapshot,
+  clearVersions, recoveryLooksOlder, onRecoveryOff, noticeRecovery, type Snapshot,
 } from '../../kernel/src/autosave.ts';
 import { canonicalize } from './canon.ts';
 import { registerReady, type FeatureContext } from './features.ts';
@@ -245,19 +245,29 @@ let recoveryOffShown = false;
 function showRecoveryOff(): void {
   if (recoveryOffShown) return;
   recoveryOffShown = true;
+  quietBar(t('Crash recovery is off for this document — it’s too large to keep a backup copy. Save often.'));
+}
+
+/** This browser has no room for a recovery copy (kernel noticeRecovery): gone when one is kept. */
+let noCopy: HTMLElement | null = null;
+
+function quietBar(text: string): HTMLElement {
   ensureStyle();
   const bar = document.createElement('div');
   bar.className = 't-recover t-recover-off';
   bar.setAttribute('role', 'status');
   const msg = document.createElement('span');
-  msg.textContent = t('Crash recovery is off for this document — it’s too large to keep a backup copy. Save often.');
+  msg.textContent = text;
   const close = document.createElement('button');
   close.className = 't-btn';
   close.type = 'button';
   close.textContent = t('Close');
   close.addEventListener('click', () => bar.remove());
   bar.append(msg, close);
+  const above = [...document.querySelectorAll('.t-recover')].pop(); // under one that is there already
+  if (above) bar.style.top = `${above.getBoundingClientRect().bottom + 8}px`;
   document.body.appendChild(bar);
+  return bar;
 }
 
 function wireAutosave(ctx: FeatureContext): void {
@@ -265,6 +275,11 @@ function wireAutosave(ctx: FeatureContext): void {
   void pruneOld();
   void checkRecovery(ctx);
   onRecoveryOff(docId => { if (docId === ctx.store.doc.docId) showRecoveryOff(); });
+  noticeRecovery({
+    docId: () => ctx.store.doc.docId,
+    show: kind => { noCopy = quietBar(kind === 'too-large' ? t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.')); },
+    hide: () => { noCopy?.remove(); noCopy = null; },
+  });
   ctx.store.on(() => scheduleAutosave(ctx));
 }
 

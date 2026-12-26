@@ -537,6 +537,8 @@ export const zhHans: Catalog = {
   "The relay keeps a live talk for 30 days after anyone last used it. Your saved file is the record.": "中继会在最后一次有人使用后保留实时对话 30 天。你保存的文件才是记录。",
   "The same channels, no messages, a new identity": "相同的频道，没有消息，全新的身份",
   "This browser kept a different version of this talk than the file holds.": "此浏览器保留的对话版本与文件中的不同。",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "此文档太大，无法在此浏览器中保留恢复副本。请保存文件以保留更改。",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "此设备上没有空间保留恢复副本。请保存文件以保留更改。",
   "This browser kept {n} message(s) that are not in this file.": "此浏览器保留了 {n} 条不在此文件中的消息。",
   "This channel": "此频道",
   "This channel already has {n} pinned messages. Unpin one first.": "此频道已有 {n} 条置顶消息。请先取消一条。",

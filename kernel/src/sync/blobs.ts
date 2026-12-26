@@ -223,7 +223,8 @@ export async function cacheGet(key: string): Promise<Uint8Array | null> {
   if (!d) return null
   return new Promise((resolve) => {
     try {
-      const r = d.transaction(STORE, 'readonly').objectStore(STORE).get(key)
+      const t = d.transaction(STORE, 'readonly'), r = t.objectStore(STORE).get(key)
+      t.onabort = () => resolve(null) // which can come with no event on the request (autosave.ts run)
       r.onsuccess = () => resolve(r.result ? new Uint8Array(r.result as ArrayBuffer) : null)
       r.onerror = () => resolve(null)
     } catch { resolve(null) }

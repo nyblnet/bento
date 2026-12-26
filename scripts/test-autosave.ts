@@ -175,8 +175,8 @@ ok(after.length === 4, `adding one version gives 4, not 7 — the legacy rows we
 
 // ---- every write settles, and "stored" means committed ----------------------
 // Chromium refuses a value over 127 MiB by aborting the TRANSACTION, with no
-// event on the request (measured in Chromium 158; 149, which the browser rigs
-// use, has no such limit: transaction error, then abort,
+// event on the request (measured in Chromium 158, with data kept in memory; 149,
+// which the browser rigs use, has no such limit: transaction error, then abort,
 // about 0.3 s after the put). Waiting on the request alone never settled, so an
 // app that awaits its recovery write stopped there: no more copies, and in
 // slides no write back to the file either. The faults are planted on the store's

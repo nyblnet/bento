@@ -720,6 +720,8 @@ export const it: Catalog = {
   "Triangle": "Triangolo",
   "Turn 15° (. and , turn it back)": "Ruota di 15° (. ruota, , ruota al contrario)",
   "Unsaved changes from an earlier session were found in this browser.": "In questo browser sono state trovate modifiche non salvate di una sessione precedente.",
+  "This document is too large for a recovery copy in this browser. Save the file to keep your changes.": "Questo documento è troppo grande per una copia di recupero in questo browser. Salva il file per conservare le modifiche.",
+  "There is no room for a recovery copy on this device. Save the file to keep your changes.": "Non c’è spazio per una copia di recupero su questo dispositivo. Salva il file per conservare le modifiche.",
   "Untitled drawing": "Disegno senza titolo",
   "Up to date: v{v}.": "Aggiornato: v{v}.",
   "Update this file": "Aggiorna questo file",

@@ -42,7 +42,7 @@ import {
 } from '../../kernel/src/save.ts'
 import { SaveQueue } from '../../kernel/src/savequeue.ts'
 import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } from '../../kernel/src/theme.ts'
-import { putRecovery, getRecovery, clearRecovery, pruneOld } from '../../kernel/src/autosave.ts'
+import { putRecovery, getRecovery, clearRecovery, pruneOld, noticeRecovery } from '../../kernel/src/autosave.ts'
 import { docContentKey } from '../../kernel/src/docfields.ts'
 import { lsJson, lsSetJson, lsDel } from '../../kernel/src/storage.ts'
 import { createMenu } from '../../kernel/src/ui/menu.ts'
@@ -205,7 +205,7 @@ function relabel(b: HTMLButtonElement, label: string): void {
 }
 
 /** A line under the bar that stays until dismissed. */
-function notice(into: HTMLElement, text: string, action?: { label: string; run: () => void }): void {
+function notice(into: HTMLElement, text: string, action?: { label: string; run: () => void }): HTMLElement {
   const n = h('div', 'fm-notice')
   n.append(h('span', '', text))
   if (action) {
@@ -221,6 +221,7 @@ function notice(into: HTMLElement, text: string, action?: { label: string; run: 
   x.onclick = () => n.remove()
   n.append(x)
   into.append(n)
+  return n
 }
 
 /** A name a file system accepts, from a title somebody typed. */
@@ -1619,6 +1620,13 @@ function bootOwner(doc: FormDoc, repaired: string[], frozen: 'version' | undefin
   }
   store.on('doc', autosave)
   store.on('dirty', autosave)
+  // this browser has no room for a recovery copy: said once, and it goes when one is kept
+  let noCopy: HTMLElement | undefined
+  noticeRecovery({
+    docId: () => store.doc.docId,
+    show: (kind) => { noCopy = notice(notices, kind === 'too-large' ? t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.')) },
+    hide: () => noCopy?.remove(),
+  })
   // Ask before leaving when something would really be lost: unsaved, and not
   // in a recovery snapshot a later window could find.
   window.addEventListener('beforeunload', (e) => {
