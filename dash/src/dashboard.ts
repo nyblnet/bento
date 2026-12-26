@@ -984,7 +984,7 @@ export class Dashboard {
    * as it was two edits ago, which is exactly the staleness deriving at render
    * exists to prevent. Reading it through a function cannot go stale.
    */
-  computed?: () => Map<string, unknown[]> | undefined
+  computed?: (sheet: TableSheet) => Map<string, unknown[]> | undefined
   onSelectionChange?: (sel: CrossSelection) => void
 
   constructor(opts: DashboardHost) {
@@ -1087,7 +1087,7 @@ export class Dashboard {
     const sheet = tableOf(doc, tile.bind?.sheet)
     // EVERY PAINT RE-DERIVES (rule 2): the filters, the rows and the numbers.
     const filters = selectionFilters(this.selection, tile)
-    const computed = this.computed?.()
+    const computed = sheet && this.computed?.(sheet)
     const rows = sheet ? rowsForTile(sheet, sheetGet(sheet, computed), filters) : null
     const td = deriveTile(doc, tile, rows, computed)
 
@@ -1147,7 +1147,7 @@ export class Dashboard {
   private tableHtml(tile: DashTile, td: Extract<TileData, { kind: 'table' }>): string {
     const doc = this.store.doc
     const sheet = tableOf(doc, tile.bind?.sheet)!
-    const get = sheetGet(sheet, this.computed?.())
+    const get = sheetGet(sheet, this.computed?.(sheet))
     const by = td.by
     const on = pickedOn(this.selection, tile, by)
     const shown = td.rows.slice(0, TABLE_ROWS)

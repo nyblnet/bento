@@ -49,13 +49,14 @@
 // same findings and the same single undo checkpoint. The xlsx path has no such
 // shared function to borrow (main.ts's lives inside its file picker), so it is
 // spelled out below.
-import { importXlsx, installNames } from './xlsx.ts'
+import { importXlsx, importPatches } from './xlsx.ts'
 import { parseDoc } from './model.ts'
 import { swapWorkbook, type WorkbookHost } from './recovery.ts'
 import { adoptFileHandle, hasFileHandle, isBodySealed } from '../../kernel/src/save.ts'
 import { afterPendingWrites } from './saving.ts'
 import { toast, forkTemplate, applyDocLock } from './saveui.ts'
 import { t } from './i18n.ts'
+import { working } from './working.ts'
 
 // --- routing (pure) ----------------------------------------------------------
 
@@ -246,6 +247,9 @@ async function handleDrop(host: DropHost, ev: DragEvent): Promise<void> {
  *  Import Excel button does. */
 async function openXlsx(host: DropHost, file: File): Promise<void> {
   const buf = await file.arrayBuffer()
+  await working(t('Reading {name}…', { name: file.name }), () => readXlsx(host, file, buf), buf.byteLength > 200_000)
+}
+async function readXlsx(host: DropHost, file: File, buf: ArrayBuffer): Promise<void> {
   // `names: true` is the caller's half of a two-part contract, and the gate
   // TRUSTS it: `liveFormula` lets a formula go live when every bare word it
   // mentions is a name the import carried. Ask for the names and then fail to
@@ -257,14 +261,15 @@ async function openXlsx(host: DropHost, file: File): Promise<void> {
     at: new Date().toISOString(),
     idPrefix: `xl-${Math.floor(Date.now() % 1e8).toString(36)}`,
     names: true,
+    // A worksheet that is not one clean table lands as a spreadsheet — its
+    // layout, formulas in place and formats (xlsx.ts, `layout`).
+    layout: 'auto',
   })
   if (!r.sheets.length) {
     host.notice(t('“{name}” has no worksheet dash could read.', { name: file.name }))
     return
   }
-  host.store.doc.sheets.push(...r.sheets)
-  installNames(host.store.doc, r.names)
-  host.store.replaceDoc(host.store.doc)
+  host.store.commit(importPatches(host.store.doc, r.sheets, r.names))
   host.showSheet(r.sheets[0].id)
   // The array, unflattened. One bullet per finding, the same as the menu path.
   host.notice([

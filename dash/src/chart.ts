@@ -41,7 +41,7 @@
 // entirely, and a series with nothing in it renders as absent rather than as a
 // flat line at zero.
 
-import { CHART_PRESETS, mountChart, type ChartLike } from '../../kernel/src/charts.ts'
+import { CHART_PRESETS, chartSnapshotSvg, mountChart, type ChartLike } from '../../kernel/src/charts.ts'
 import type { TableSheet } from './model.ts'
 import { isErr } from './formula.ts'
 import { readCell } from './store.ts'
@@ -70,7 +70,102 @@ export interface ChartBinding {
    * a line over a text axis is refused and drawn as bars (see `lineRefused`).
    */
   allowLine?: boolean
+  /**
+   * The Excel chart type, when `kind` alone does not say it: an AREA is a line
+   * with its fill, a DONUT a pie with a hole, a COMBO bars and lines on one
+   * plot. See `ChartType` for why this is a refinement of `kind` and not a new
+   * value of it.
+   */
+  variant?: ChartVariant
+  /** combo only: 'bar' or 'line' per series, by column id; absent = Excel's
+   *  default — the first series columns, the rest lines */
+  seriesType?: Record<string, 'bar' | 'line'>
+  /** combo only: the series ids plotted against a second value axis, on the
+   *  right; absent = none (Excel's default) */
+  secondary?: string[]
   [extra: string]: unknown
+}
+
+// --- chart types -------------------------------------------------------------
+//
+// AREA, DONUT AND COMBO ARE REFINEMENTS OF A KIND EVERY BUILD ALREADY DRAWS, not
+// new values of `kind`. An earlier build hands `kind` straight to charts-lite as
+// the series type and looks it up in CHART_PRESETS; `kind:'area'` there is a
+// series type the renderer has never heard of, so the file it opened would show
+// an empty axis — a chart of nothing, which reads as a chart of zeroes. Stored
+// as `kind:'line', variant:'area'` the same build draws the line (its fill is
+// the only thing lost), `kind:'pie', variant:'donut'` draws the pie, and
+// `kind:'bar', variant:'combo'` draws every series as columns. Additive in the
+// PLATFORM sense: the older build loses decoration, never data.
+//
+// A variant counts ONLY beside the kind it refines. An earlier build's type
+// picker rewrites `kind` and leaves fields it does not know alone, so a donut
+// switched to Bar there comes back here as `{kind:'bar', variant:'donut'}` —
+// and that is a bar chart, which is what its author last chose.
+
+export type ChartVariant = 'area' | 'donut' | 'combo'
+/** What the editor's Type picker offers — Excel's names, dash's spelling. */
+export type ChartType = 'bar' | 'line' | 'area' | 'pie' | 'donut' | 'scatter' | 'combo'
+export const CHART_TYPES: readonly ChartType[] = ['bar', 'line', 'area', 'pie', 'donut', 'scatter', 'combo']
+const BASE_KINDS: ReadonlyArray<ChartBinding['kind']> = ['bar', 'line', 'pie', 'scatter']
+const VARIANT_KIND: Record<ChartVariant, ChartBinding['kind']> = { area: 'line', donut: 'pie', combo: 'bar' }
+const isVariant = (v: unknown): v is ChartVariant =>
+  typeof v === 'string' && Object.prototype.hasOwnProperty.call(VARIANT_KIND, v)
+
+/**
+ * The chart type a binding asks for, or null for a `kind` this build does not
+ * know (a later build's). An unknown kind is KEPT in the file and drawn as
+ * columns, never rewritten: the editor offers it back under its own name.
+ */
+export function chartTypeOf(b: Pick<ChartBinding, 'kind' | 'variant'>): ChartType | null {
+  if (!BASE_KINDS.includes(b.kind)) return null
+  return isVariant(b.variant) && VARIANT_KIND[b.variant] === b.kind ? b.variant : b.kind
+}
+
+/**
+ * The binding as another chart type. Everything that was ABOUT the old type
+ * goes with it: the line permission (it was given for a line), and the
+ * combo's per-series choices (Excel forgets them too on a type change).
+ * Everything else — title, colours, legend, unknown fields — stays.
+ */
+export function withChartType(b: ChartBinding, type: ChartType): ChartBinding {
+  const next: ChartBinding = { ...b, series: [...b.series] }
+  delete next.allowLine; delete next.variant; delete next.seriesType; delete next.secondary
+  if (isVariant(type)) { next.kind = VARIANT_KIND[type]; next.variant = type } else next.kind = type
+  return next
+}
+
+/** A combo series' plot type: its own choice, else Excel's default (first
+ *  series columns, the rest lines). Not a combo: the chart's own kind. */
+export function seriesTypeOf(b: ChartBinding, id: string): 'bar' | 'line' {
+  const own = b.seriesType?.[id]
+  if (own === 'bar' || own === 'line') return own
+  return b.series.indexOf(id) <= 0 ? 'bar' : 'line'
+}
+
+/** Is this series on the right-hand axis? Only a combo has one. */
+export function onSecondary(b: ChartBinding, id: string): boolean {
+  return chartTypeOf(b) === 'combo' && Array.isArray(b.secondary) && b.secondary.includes(id)
+}
+
+/**
+ * Read the chart type back out of a charts-lite option — the inverse of
+ * `optionFor`'s choice, so a rig can prove the option actually SAYS area,
+ * donut or combo to the renderer rather than trusting the binding.
+ */
+export function chartTypeOfOption(o: Record<string, unknown>): ChartType | null {
+  const ss = (Array.isArray(o.series) ? o.series : []) as Array<Record<string, unknown>>
+  const pie = ss.find((s) => s?.type === 'pie')
+  if (pie) {
+    const r = pie.radius
+    return Array.isArray(r) && parseFloat(String(r[0])) > 0 ? 'donut' : 'pie'
+  }
+  const types = new Set(ss.map((s) => s?.type))
+  if (types.has('scatter')) return 'scatter'
+  if ((types.has('bar') && types.has('line')) || ss.some((s) => s?.yAxisIndex === 1)) return 'combo'
+  if (types.has('line')) return ss.every((s) => s?.areaStyle) ? 'area' : 'line'
+  if (types.has('bar')) return 'bar'
+  return null
 }
 
 type ColLike = { id: string; type?: string; format?: string; name?: string }
@@ -97,7 +192,13 @@ export const isOrdered = (c: Pick<ColLike, 'type'> | undefined): boolean =>
  * and the panel says so with a button that sets `allowLine`.
  */
 export function lineRefused(sheet: TableSheet, bind: ChartBinding): boolean {
-  if (bind.kind !== 'line' || bind.allowLine) return false
+  if (bind.allowLine) return false
+  // An AREA is a line with its fill, and a combo's line series is a line: the
+  // same claim that the space between two categories means something.
+  const type = chartTypeOf(bind)
+  const line = type === 'line' || type === 'area' ||
+    (type === 'combo' && bind.series.some((id) => seriesTypeOf(bind, id) === 'line'))
+  if (!line) return false
   return !isOrdered(sheet.columns.find((c) => c.id === bind.x))
 }
 
@@ -188,6 +289,16 @@ export interface ChartViewOpts {
 
 const PALETTE = ['#F7A600', '#5B8DEF', '#2FB47C', '#E1616C', '#8B6FD3', '#3FA9B8']
 
+/** Days since 1899-12-30 (Excel's count) of a date as dash keeps one, `2026-03-04 09:30`. */
+export const dayOf = (v: unknown): number | null => {
+  const m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(v) : null
+  if (!m) return null
+  const n = Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0)) / 86_400_000 + 25569
+  return Number.isFinite(n) ? n : null
+}
+/** (spreading a long list into Math.min overflows the stack) */
+const minMax = (l: number[]): number[] => { let a = Infinity, b = -Infinity; for (const x of l) { if (x < a) a = x; if (x > b) b = x } return l.length ? [a, b] : [0, 0] }
+
 const asNumber = (v: unknown): number | null => {
   if (v == null || v === '' || isErr(v)) return null
   const n = typeof v === 'number' ? v : Number(String(v).replace(/[,\s£$€¥%]/g, ''))
@@ -270,7 +381,8 @@ export function optionFor(
     }))
   }
 
-  if (bind.kind === 'pie') {
+  const type = chartTypeOf(bind) ?? 'bar'   // a kind from a later build: columns
+  if (type === 'pie' || type === 'donut') {
     const first = series[0]
     return {
       ...CHART_PRESETS.pie(),
@@ -278,7 +390,8 @@ export function optionFor(
       ...(bind.legend === false ? { legend: undefined } : {}),
       series: [{
         type: 'pie',
-        radius: '68%',
+        // Excel's doughnut hole is 75% of the ring's outer size (c:holeSize 75).
+        radius: type === 'donut' ? ['51%', '68%'] : '68%',
         data: cats
           .map((c, i) => ({ name: c, value: first?.data[i] }))
           .filter((d) => d.value != null),
@@ -289,9 +402,25 @@ export function optionFor(
   // A line through unordered categories is REFUSED here, at the one place the
   // option is built, so every surface that draws a binding (panel, story,
   // dashboard) refuses it alike rather than one of them forgetting to.
-  const kind = lineRefused(sheet, bind) ? 'bar' : bind.kind
+  const refused = lineRefused(sheet, bind)
+  // The plot type of each series. A refused line is a column wherever it
+  // appears — a line chart's series, an area's, a combo's line series.
+  const plotOf = (id: string): string => {
+    const want = type === 'combo' ? seriesTypeOf(bind, id)
+      : type === 'area' ? 'line' : type
+    return refused && want === 'line' ? 'bar' : want
+  }
+  const kind = refused ? 'bar' : type === 'area' ? 'line' : type === 'combo' ? 'bar' : type
   const base = CHART_PRESETS[kind]?.() ?? CHART_PRESETS.bar()
-  const ax = axisFormat(sheet, bind.series)
+  // A SECOND VALUE AXIS, only when both sides have a series: everything on the
+  // right is just the left axis drawn on the wrong side. Each axis takes its
+  // own series' format, which is the point of it — £ on the left, % on the
+  // right, instead of the bare numbers `axisFormat` falls back to when mixed.
+  const right = bind.series.filter((id) => onSecondary(bind, id))
+  const left = bind.series.filter((id) => !right.includes(id))
+  const twoAxes = right.length > 0 && left.length > 0
+  const ax = axisFormat(sheet, twoAxes ? left : bind.series)
+  const ax2 = twoAxes ? axisFormat(sheet, right) : null
   const showLegend = bind.legend ?? series.length > 1
   // Colours are matched to SERIES, by column id — never by position: removing
   // the first series must not repaint the second in the first one's colour.
@@ -303,14 +432,49 @@ export function optionFor(
     ...base,
     color: colors,
     xAxis: { type: 'category', data: cats },
-    yAxis: { type: 'value', ...(ax.formatter ? { axisLabel: { formatter: ax.formatter } } : {}) },
-    series: series.map((s) => ({
-      type: kind,
-      name: s.name,
-      data: ax.scale === 1 ? s.data : s.data.map((v) => (v === null ? null : v * ax.scale)),
-      ...(kind === 'line' ? { smooth: false, symbolSize: 6 } : {}),
-    })),
+    yAxis: ax2
+      ? [
+          { type: 'value', ...(ax.formatter ? { axisLabel: { formatter: ax.formatter } } : {}) },
+          { type: 'value', ...(ax2.formatter ? { axisLabel: { formatter: ax2.formatter } } : {}) },
+        ]
+      : { type: 'value', ...(ax.formatter ? { axisLabel: { formatter: ax.formatter } } : {}) },
+    series: series.map((s, i) => {
+      const id = bind.series[i]
+      const second = twoAxes && right.includes(id)
+      const scale = (second ? ax2!.scale : ax.scale)
+      const plot = plotOf(id)
+      return {
+        type: plot,
+        name: s.name,
+        data: scale === 1 ? s.data : s.data.map((v) => (v === null ? null : v * scale)),
+        ...(plot === 'line' ? { smooth: false, symbolSize: 6 } : {}),
+        ...(plot === 'line' && type === 'area' ? { areaStyle: {} } : {}),
+        ...(second ? { yAxisIndex: 1 } : {}),
+      }
+    }),
   }
+  // A SCATTER'S POINTS ARE PAIRS on a value axis. Given categories and bare numbers
+  // the engine drew no point at all. An x that is not a number has no place on the
+  // axis: with none at all the points are 1, 2, 3… (Excel), else that row is left out.
+  if (type === 'scatter' && !refused) {
+    const days = cats.map((c) => dayOf(c)), dates = days.some((x) => x !== null) && days.every((x, i) => x !== null || cats[i] === '')
+    const xn = dates ? days : cats.map((c) => asNumber(c)), any = xn.some((x) => x !== null)
+    // The engine's axis starts at zero, which puts dates, or 1,000 to 1,010, in one
+    // corner. As Excel does, it starts near them; `repairPlot` puts the numbers back.
+    const seen = xn.filter((x): x is number => x !== null), lo = Math.min(...minMax(seen)), hi = Math.max(...minMax(seen))
+    const step = 10 ** Math.floor(Math.log10(Math.max(hi - lo, 1e-9))), from = any && lo > 0 && (dates || hi - lo < hi / 6) ? Math.floor(lo / step) * step : 0
+    // …and names steps no finer than hundredths: a narrow axis is drawn larger.
+    const by = any && hi > lo && hi - lo < 1 ? 10 ** Math.ceil(1 - Math.log10(hi - lo)) : 1
+    if (from || dates || by > 1) option.xFrom = { at: from, dates, by }
+    option.xAxis = { type: 'value' }
+    for (const s of option.series as Array<Record<string, unknown>>) {
+      s.data = (s.data as Array<number | null>).map((y, i) => [any ? (xn[i] === null ? null : (xn[i]! - from) * by) : i + 1, y]).filter(([x, y]) => x !== null && y !== null)
+      s.symbolSize = 9
+    }
+    option.tooltip = { trigger: 'item' }
+  }
+  // Room for the right-hand labels: the preset's 20px is sized for none.
+  if (ax2) option.grid = { ...(option.grid as Record<string, unknown> ?? {}), right: 56 }
   // charts-lite reads a PRESENT `legend` as "draw one" and ignores `show`, so
   // a hidden legend is an absent key — `{show:false}` drew it anyway.
   if (showLegend) option.legend = { bottom: 0 }
@@ -503,8 +667,122 @@ export function renderChart(
     h: plot.clientHeight || 320,
     option: optionFor(sheet, live, computed, { rows: opts.rows, palette: opts.palette }),
   }
-  const down = mountChart(el, plot)
+  const down = mountPlot(el, plot)
   return () => { down(); host.innerHTML = '' }
+}
+
+/**
+ * Mount a chart, with a GAP where a series has no value.
+ *
+ * The shared engine draws a missing point of a line, and says it in the tooltip, as
+ * zero: a number nobody typed. So those points are taken out of what it drew, and the
+ * tooltip, which it words from the same reading, is the marks' own.
+ */
+export function mountPlot(el: ChartLike, host: HTMLElement, from?: Record<string, unknown>): () => void {
+  el = { ...el, option: withRoom(el.option, el.w, el.h) }
+  const o = el.option as { series?: Array<{ type?: string; data?: unknown[] }>; tooltip?: unknown }
+  const holes = (o.series ?? []).some((s) => (s.type === 'line' || s.type === 'bar') && s.data?.some((v) => v === null))
+  // What is repaired is the drawing, and a transition draws many: such a chart is shown
+  // at once, or it would come to rest unrepaired.
+  const odd = (x: unknown): boolean => { const p = x as { xFrom?: unknown; series?: Array<{ data?: unknown[] }> } | undefined; return !!p && (!!p.xFrom || (p.series ?? []).some((s) => s.data?.some((v) => v === null))) }
+  if (from && (odd(el.option) || odd(from))) from = undefined
+  const down = mountChart(holes ? { ...el, option: { ...el.option, tooltip: { trigger: 'item' } } } : el, host, from)
+  const svg = host.querySelector('svg')
+  if (svg && !from) repairPlot(svg, el.option)
+  return down
+}
+
+/**
+ * Margins as wide as the axis labels are. The engine's are fixed, at a width that fits
+ * `80,000`: the `£` of £300,000 was outside the picture. The labels are drawn once out of
+ * sight and measured, since only the browser knows how wide its font is. Where they would
+ * take most of a small chart, they are written smaller instead.
+ */
+export function withRoom(option: Record<string, unknown>, w: number, h: number): Record<string, unknown> {
+  const g = option.grid as { left?: number; right?: number } | undefined
+  if (!g || typeof g.left !== 'number' || typeof g.right !== 'number' || typeof document === 'undefined' || !document.body) return option
+  const probe = document.createElement('div')
+  probe.setAttribute('aria-hidden', 'true')
+  probe.style.cssText = `position:fixed;left:0;top:0;width:${w}px;height:${h}px;visibility:hidden;pointer-events:none;overflow:hidden`
+  probe.innerHTML = chartSnapshotSvg({ w, h, option }) // (the serializer has escaped its text)
+  document.body.append(probe)
+  const EDGE = 4, GAP = 8, near = (a: number, b: number): boolean => Math.abs(a - b) < 0.5
+  let left = 0, right = 0, before = 0, after = 0
+  try {
+    const svg = probe.querySelector('svg')
+    if (svg) repairPlot(svg, option)
+    const value = (option.xAxis as { type?: string } | undefined)?.type === 'value'
+    for (const q of svg?.querySelectorAll('text') ?? []) {
+      const x = Number(q.getAttribute('x')), at = q.getAttribute('text-anchor'), b = q.getBBox()
+      if (at === 'end' && near(x, g.left - GAP)) left = Math.max(left, b.width)
+      else if (at === 'start' && near(x, w - g.right + GAP)) right = Math.max(right, b.width)
+      else if (at === 'middle' && value) { before = Math.max(before, EDGE - b.x); after = Math.max(after, b.x + b.width - w + EDGE) }
+    }
+  } catch { /* nothing to measure with */ } finally { probe.remove() }
+  const axes = Array.isArray(option.yAxis) ? option.yAxis as Array<Record<string, unknown>> : [option.yAxis as Record<string, unknown> ?? {}]
+  const most = w * (axes.length > 1 ? 0.3 : 0.45)
+  const side = (now: number, label: number): { px: number; small: number } => {
+    const want = label ? Math.ceil(label) + GAP + EDGE : 0, cap = Math.max(now, most)
+    return { px: Math.max(now, Math.min(want, cap)), small: want > cap ? (cap - GAP - EDGE) / label : 1 }
+  }
+  const l = side(g.left, left), r = side(g.right, right)
+  const px = { left: Math.max(l.px, Math.min(g.left + Math.max(0, before), most)), right: Math.max(r.px, Math.min(g.right + Math.max(0, after), most)) }
+  if (px.left === g.left && px.right === g.right && l.small === 1 && r.small === 1) return option
+  const sized = axes.map((a, i) => {
+    const k = (i ? r : l).small, had = (a.axisLabel ?? {}) as { fontSize?: number }
+    return k === 1 ? a : { ...a, axisLabel: { ...had, fontSize: Math.floor((had.fontSize ?? 12) * k * 10) / 10 } }
+  })
+  return { ...option, grid: { ...g, ...px }, yAxis: Array.isArray(option.yAxis) ? sized : sized[0] }
+}
+
+/** What the engine cannot be told: gaps, and a scatter's axis that does not start at 0. */
+export function repairPlot(svg: SVGElement, option: Record<string, unknown>): void {
+  openGaps(svg, option)
+  const x = option.xFrom as { at: number; dates: boolean; by?: number } | undefined
+  if (!x) return
+  const by = x.by ?? 1, ticks = [...svg.querySelectorAll('text')].filter((q) => q.getAttribute('text-anchor') === 'middle' && /^-?[\d,.]+$/.test(q.textContent ?? '')), at = (q: Element): number => Number((q.textContent ?? '').replace(/,/g, ''))
+  const xs = ((option.series ?? []) as Array<{ data?: Array<[number, number]> }>).flatMap((s) => (s.data ?? []).map((p) => p[0] / by))
+  // what falls inside a day is told apart by the hour
+  const [lo, hi] = minMax(xs), part = (v: number): boolean => Math.abs(v + x.at - Math.round(v + x.at)) > 1e-6
+  const hours = x.dates && hi - lo < 14 && (xs.some(part) || ticks.some((q) => part(at(q) / by)))
+  const say = (v: number): string => (x.dates
+    ? new Date(Math.round((v / by + x.at - 25569) * 1440) * 60_000).toLocaleString(undefined, { timeZone: 'UTC', day: 'numeric', month: 'short', ...(hours ? { hour: '2-digit', minute: '2-digit' } : { year: '2-digit' }) })
+    : (v / by + x.at).toLocaleString(undefined, { maximumFractionDigits: Math.min(20, 6 + Math.round(Math.log10(by))) }))
+  for (const q of ticks) q.textContent = say(at(q))
+  const dots = [...svg.querySelectorAll('circle')] as Array<SVGCircleElement & { __tip?: { rows: Array<{ name: string }> } }>
+  const pts = ((option.series ?? []) as Array<{ data?: Array<[number, number]> }>).flatMap((s) => s.data ?? [])
+  if (dots.length === pts.length) dots.forEach((d, i) => { if (d.__tip) d.__tip.rows[0].name = `${say(pts[i][0])}, ${pts[i][1].toLocaleString()}` })
+}
+
+/** Break the engine's lines (`M x y L x y …`, one per line series, in order) at the
+ *  points that have no value. */
+export function openGaps(svg: SVGElement, option: Record<string, unknown>): void {
+  const lines = ((option.series ?? []) as Array<{ type?: string; data?: unknown[]; areaStyle?: unknown }>).filter((s) => s.type === 'line')
+  const strokes = [...svg.querySelectorAll('path')].filter((p) => p.getAttribute('fill') === 'none')
+  const dots = [...svg.querySelectorAll('circle')]
+  let at = 0, k = 0
+  for (const s of lines) {
+    const data = s.data ?? []
+    if (data.length < 2) continue // the engine draws none for it
+    const line = strokes[k++], mine = dots.slice(at, at + data.length)
+    at += data.length
+    if (!line || !data.some((v) => v === null)) continue
+    const nums = (line.getAttribute('d') ?? '').match(/-?\d+(?:\.\d+)?(?:e-?\d+)?/g)?.map(Number) ?? []
+    if (nums.length !== data.length * 2) continue
+    const parts: string[][] = []
+    data.forEach((v, i) => {
+      if (v === null) { mine[i]?.remove(); parts.push([]); return }
+      if (!parts.length) parts.push([])
+      parts[parts.length - 1].push(`${nums[i * 2]} ${nums[i * 2 + 1]}`)
+    })
+    const runs = parts.filter((p) => p.length)
+    if (s.areaStyle) {
+      const area = line.previousElementSibling
+      const foot = (area?.getAttribute('d') ?? '').match(/(-?[\d.e-]+) L -?[\d.e-]+ -?[\d.e-]+ Z$/)?.[1]
+      if (area && foot) area.setAttribute('d', runs.map((p) => `M ${p.join(' L ')} L ${p[p.length - 1].split(' ')[0]} ${foot} L ${p[0].split(' ')[0]} ${foot} Z`).join(' '))
+    }
+    line.setAttribute('d', runs.map((p) => `M ${p.join(' L ')}${p.length === 1 ? ` L ${p[0]}` : ''}`).join(' '))
+  }
 }
 
 /**

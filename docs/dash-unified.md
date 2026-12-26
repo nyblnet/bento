@@ -55,6 +55,8 @@ interface TableSheet {
 
 - Canvas cells under a placed table's rectangle are **kept but hidden**, never
   deleted. Moving the table away shows them again.
+- Typing right below a table grows it into an empty row, and nothing moves
+  (DECISIONS 2026-12-26, `growth.ts`). For the other ways:
 - When a table grows (a row is appended or inserted, or the totals row is
   turned on), canvas cells **in the table's column span** below it shift
   down. This matches Excel's table-row insert. Cells outside the span don't

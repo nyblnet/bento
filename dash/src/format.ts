@@ -17,9 +17,10 @@
 // punctuate it. Getting this backwards either freezes one reader's separators
 // into everyone else's file, or lets the author's chosen precision drift.
 
-import type { Column, ColumnType } from './model.ts'
+import type { Column, ColumnKind, ColumnType } from './model.ts'
 import { intlLocale } from './i18n.ts'
-import { readTemporal, formatTemporal, isTemporalPattern, isTimeOnlyPattern } from './datetime.ts'
+import { readTemporal, formatTemporal, isTemporalPattern, isTimeOnlyPattern, names } from './datetime.ts'
+import { formatCode, datePartFor, codePrints, hasTextSection, serialOfDays, type NumfmtOpts, type Shown } from './numfmt.ts'
 
 /**
  * Viewer-scoped, never in the document.
@@ -40,6 +41,8 @@ let viewerLocale: string | undefined
 export const setViewerLocale = (l: string | undefined): void => { viewerLocale = l }
 
 const forNumbers = (): string | undefined => viewerLocale ?? intlLocale()
+/** What of the person looking a formula can read: how they write numbers, and where their clock is. */
+export const viewerKey = (): string => `${forNumbers() ?? ''} ${new Date(2026, 0, 1).getTimezoneOffset()} ${new Date(2026, 6, 1).getTimezoneOffset()}`
 
 /**
  * The VIEWER's decimal separator — '.' or ','. What a typist means by `1,234`
@@ -78,6 +81,74 @@ export function typedNumber(n: number, minDp = 0): string {
     if (have < minDp) out = (at < 0 ? out + dec : out) + '0'.repeat(minDp - have)
   }
   return out
+}
+
+// ═══ FULL EXCEL CODES ═════════════════════════════════════════════════════
+//
+// numfmt.ts is the Excel format-code engine — sections, conditions, colours,
+// scaling, fractions, exponents, elapsed time. Every NUMBER shown under a code
+// goes through it, so a column, a cell and TEXT() print one answer. The two
+// things this file adds are its own rules: the glyphs and names are the
+// VIEWER's, and a number under a CALENDAR pattern is not read as a serial
+// (dash keeps a date as a date — datetime.ts). `readPattern` survives for the
+// panel's preset round trip and for the one case the engine is not asked:
+// a percent COLUMN whose pattern carries no `%`.
+
+const optsCache = new Map<string, NumfmtOpts>()
+function engineOpts(): NumfmtOpts {
+  const loc = forNumbers() ?? ''
+  const hit = optsCache.get(loc)
+  if (hit) return hit
+  let group = ','
+  try {
+    group = new Intl.NumberFormat(loc || undefined).formatToParts(1234567.5).find((p) => p.type === 'group')?.value ?? ','
+  } catch { /* the default */ }
+  const l = loc || undefined
+  const o: NumfmtOpts = {
+    decimal: viewerDecimal(),
+    group,
+    names: {
+      months: names(l, 'month', 'long'), monthsShort: names(l, 'month', 'short'),
+      days: names(l, 'weekday', 'long'), daysShort: names(l, 'weekday', 'short'),
+    },
+  }
+  optsCache.set(loc, o)
+  return o
+}
+
+/**
+ * A value under a full Excel code — text and the section's colour — or null
+ * when the engine is not the one to answer: no code, a code that prints
+ * nothing, a NUMBER under a calendar pattern (no serials), a date under a
+ * number code, or text with no text section to put it in.
+ */
+export function shownCode(v: unknown, fmt: unknown): Shown | null {
+  if (typeof fmt !== 'string' || !fmt || !codePrints(fmt)) return null
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v)) return null
+    // less than no time: -1:30 (Excel, which fills the cell with #, cannot say it)
+    if (v < 0 && /^\[[hms]+\]/i.test(fmt)) { const s = shownCode(-v, fmt); return s && { ...s, text: `-${s.text}` } }
+    if (datePartFor(fmt, v) === 'calendar') return null
+    return formatCode(v, fmt, engineOpts())
+  }
+  if (typeof v !== 'string') return null
+  const t = readTemporal(v)
+  if (t) {
+    const serial = t.kind === 'time' ? t.days : serialOfDays(t.days)
+    return datePartFor(fmt, serial) ? formatCode(serial, fmt, engineOpts()) : null
+  }
+  return hasTextSection(fmt) ? formatCode(v, fmt, engineOpts()) : null
+}
+
+/** The colour a code's section paints this value in (`[Red]`), or undefined. */
+export const codeColor = (v: unknown, fmt: unknown): string | undefined => shownCode(v, fmt)?.color
+
+/**
+ * TEXT(value, code) where the engine answers, else null and formula.ts keeps
+ * its own refusals (a serial under a date pattern, a code that prints nothing).
+ */
+export function textOf(v: unknown, fmt: string): string | null {
+  return shownCode(v, fmt)?.text ?? null
 }
 
 /**
@@ -124,17 +195,36 @@ export function readPattern(fmt: string | undefined): {
 }
 
 /**
+ * One `Intl.NumberFormat` per (locale, decimals, grouping), made once.
+ *
+ * Constructing one is the expensive part of formatting a number, and this
+ * ran once per CELL per paint: scrolling a 50k-row sheet of numbers spent
+ * more time building formatters than drawing. The key holds everything the
+ * options say, and the locale, so a language switch gets new ones.
+ */
+const formatters = new Map<string, Intl.NumberFormat>()
+function numberFormat(locale: string | undefined, dp: number, group: boolean): Intl.NumberFormat {
+  const key = `${locale ?? ''}|${dp}|${group}`
+  let f = formatters.get(key)
+  if (!f) {
+    f = new Intl.NumberFormat(locale, {
+      minimumFractionDigits: dp,
+      maximumFractionDigits: dp,
+      useGrouping: group,
+    })
+    formatters.set(key, f)
+  }
+  return f
+}
+
+/**
  * Assemble the digits. `Intl` does the punctuation, so the VIEWER's separators
  * apply to the AUTHOR's precision — the split this file exists to make.
  */
 function assemble(
   shown: number, p: ReturnType<typeof readPattern>, dp: number, group: boolean,
 ): string {
-  const body = new Intl.NumberFormat(forNumbers(), {
-    minimumFractionDigits: dp,
-    maximumFractionDigits: dp,
-    useGrouping: group,
-  }).format(shown)
+  const body = numberFormat(forNumbers(), dp, group).format(shown)
   return `${p.prefix}${body}${p.suffix}${p.pct && !p.suffix ? '%' : ''}`
 }
 
@@ -153,6 +243,8 @@ function assemble(
  * were no digit placeholders either, which `TEXT` refuses before it gets here).
  */
 export function formatNumber(n: number, fmt: string): string {
+  const coded = shownCode(n, fmt)
+  if (coded) return coded.text
   const p = readPattern(fmt)
   const shown = p.pct ? n * 100 : n
   return assemble(shown, p, p.dp ?? (shown % 1 === 0 ? 0 : 2), p.group)
@@ -181,15 +273,35 @@ export function formatTemporalValue(v: unknown, fmt: unknown): string | null {
 }
 
 /** Format one value for display. Never mutates, never throws. */
-export function formatValue(v: unknown, col: Pick<Column, 'type' | 'format'>): string {
+export function formatValue(v: unknown, col: Pick<Column, 'type' | 'format'> & { kind?: Column['kind'] }): string {
   if (v == null || v === '') return ''
+  // The Airtable layer: a list (tags, attachments, a lookup's values) reads as
+  // its items joined, whatever the base type says; a link's display is
+  // resolved by links.ts, since a rid means nothing without its table.
+  if (Array.isArray(v)) return v.filter((x) => x != null && x !== '').map(String).join(', ')
   const t: ColumnType = col.type
-  if (t === 'bool') return v ? '✓' : ''
+  if (t === 'bool') return typeof v === 'string' && !/^(?:true|false|yes|no|y|n|0|1|✓|✗)$/i.test(v.trim()) ? v : v ? '✓' : ''
+  if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE' // a formula's answer, in a column of something else
   if (t === 'date') return String(v)
   if (t === 'text' || t === 'enum') return String(v)
-
+  if (col.kind === 'rating') {
+    const n = Math.max(0, Math.round(Number(v)))
+    return Number.isFinite(n) ? '★'.repeat(Math.min(n, 10)) : String(v)
+  }
+  if (col.kind === 'duration') {
+    const secs = Number(v)
+    if (!Number.isFinite(secs)) return String(v)
+    const sign = secs < 0 ? '-' : ''
+    const a = Math.abs(Math.round(secs))
+    const h = Math.floor(a / 3600), m = Math.floor((a % 3600) / 60), s2 = a % 60
+    return `${sign}${h}:${String(m).padStart(2, '0')}:${String(s2).padStart(2, '0')}`
+  }
   const n = typeof v === 'number' ? v : Number(v)
   if (!Number.isFinite(n)) return String(v)
+  if (col.format && !(t === 'percent' && !col.format.includes('%'))) {
+    const coded = shownCode(n, col.format)
+    if (coded) return coded.text
+  }
 
   const p = readPattern(col.format)
   const isPct = p.pct || t === 'percent'
@@ -252,4 +364,23 @@ export const AGG_WORD: Record<'sum' | 'avg' | 'count' | 'min' | 'max', string> =
  *  short word only. Same keys, the catalogs' short forms ("Mittelw."). */
 export const AGG_SHORT: Record<'sum' | 'avg' | 'count' | 'min' | 'max', string> = {
   sum: 'sum', avg: 'avg', count: 'count', min: 'min', max: 'max',
+}
+
+/** The label for a field kind of the Airtable layer. */
+export const KIND_LABEL: Record<ColumnKind, string> = {
+  link: 'Link', lookup: 'Lookup', rollup: 'Rollup', multi: 'Tags',
+  attachment: 'Attachment', url: 'URL', email: 'Email', phone: 'Phone',
+  rating: 'Rating', duration: 'Duration',
+}
+
+/**
+ * The label a column's type control shows — its kind's when it has one, its
+ * type's otherwise, and NEVER undefined: a file from a newer build may carry a
+ * type or kind this build has never heard of, and a missing label is exactly
+ * what stopped the previous build from opening such a file at all.
+ */
+export function typeLabel(col: { type: string; kind?: string }): string {
+  return (col.kind && (KIND_LABEL as Record<string, string>)[col.kind])
+    || (TYPE_LABEL as Record<string, string>)[col.type]
+    || col.kind || col.type || 'Text'
 }

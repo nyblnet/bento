@@ -27,6 +27,7 @@
 // Every row has a control showing the path ran (the selection moved, the menu
 // opened, the click still commits where no reference can go, …).
 // DASH_SHELL=<path> runs it against another build (the fails-on-old-code check).
+import { watchScreen } from './lib/dash-exact.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 let checks = 0
@@ -42,6 +43,7 @@ const SHELL = process.env.DASH_SHELL
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
+await watchScreen(browser)
 const errors = []
 
 async function fresh() {

@@ -1101,6 +1101,7 @@ button.dx-pitem:hover { background: var(--hover); }
    as one more gridline. */
 .dg-head-row { top: 0; border-bottom: 2px solid var(--line-strong); }
 .dg-foot-row { bottom: 0; border-top: 2px solid var(--line-strong); font-weight: 600; }
+.dg-foot-row[hidden] { display: none; } /* a spreadsheet has no totals row: it covered the last line on the screen */
 
 /* A TOTAL OVER A FILTERED SHEET SAYS SO. The number is now correct — it covers
    the rows on screen — but "correct" is not the same as "unambiguous": £69,050
@@ -1170,7 +1171,18 @@ button.dx-pitem:hover { background: var(--hover); }
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
+/* Every space somebody typed is shown, and kept: where white space collapses, a browser puts
+   a no-break space for the second of two, which no lookup, TRIM or COUNTIF finds again. */
+.dg-cell:not([style*="white-space"]) > .dg-v { white-space: pre; }
+/* from an Excel file: its result kept, where dash cannot work the formula out; and a result
+   dash came to that Excel did not */
+.dg-cell.dg-kept { background-image: linear-gradient(135deg, var(--muted) 5px, transparent 5.5px) !important; background-repeat: no-repeat !important; }
+.dg-cell.dg-differs { background-image: linear-gradient(135deg, var(--warn-ink) 7px, transparent 7.5px) !important; background-repeat: no-repeat !important; }
+/* a value typed over a calculated column, in this cell only */
+.dg-cell.dg-lone { background-image: linear-gradient(135deg, var(--accent) 5px, transparent 5.5px) !important; background-repeat: no-repeat !important; }
 .dg-cell.dg-editing {
+  white-space: pre !important;
+  text-overflow: clip;
   background: var(--bg);
   box-shadow: inset 0 0 0 2px var(--accent);
   overflow: visible;
@@ -1427,6 +1439,14 @@ button.dx-pitem:hover { background: var(--hover); }
 .dg-head-row .dg-cell.dg-corner { position: sticky; left: 0; z-index: 6; }
 .dg-head-row .dg-cell.dg-gutter { z-index: 6; }
 .dg-v { position: relative; z-index: 1; }
+/* HYPERLINK cells (hyperlink.ts): underlined, with a small ↗ that opens the
+   link. Ctrl/Cmd + click on the cell does the same; a plain click selects. */
+.dg-cell.dg-link .dg-v { text-decoration: underline; text-underline-offset: 2px; color: var(--ink-2); }
+.dg-cell .dg-linkgo {
+  position: absolute; z-index: 2; right: 2px; top: 50%; translate: 0 -50%;
+  display: inline-block; padding: 1px 3px; line-height: 1; font-size: 11px; border-radius: 3px;
+  color: var(--accent-ink); background: var(--accent-wash); cursor: pointer;
+}
 
 /* ————— conditional formatting —————
    THESE COLOURS ARE DATA, NOT CHROME. A colour scale and a data bar are
@@ -1463,6 +1483,14 @@ button.dx-pitem:hover { background: var(--hover); }
   opacity: var(--bar-opacity);
   z-index: 0;
 }
+
+/* =SPARKLINE(...) — sparkline.ts draws it; these are its DEFAULT colours, so
+   it follows the theme until the author picks one (set inline, validated). */
+.dg-spark { position: absolute; left: 3px; top: 3px; pointer-events: none; overflow: visible; z-index: 0; }
+.dg-spark-line { fill: none; stroke: var(--accent); stroke-linejoin: round; stroke-linecap: round; }
+.dg-spark-pos, .dg-spark-neg, .dg-spark-bar1 { fill: var(--accent); }
+.dg-spark-bar2 { fill: var(--muted); }
+.dg-spark-axis { stroke: var(--muted); stroke-width: 1; }
 
 /* ————— header controls ————— */
 .dg-filter {
@@ -1844,3 +1872,104 @@ button.dx-pitem:hover { background: var(--hover); }
    against a real mouse where it stands; this one has the strip to itself. */
 .dg-canvas .dg-grip { right: 0; width: 6px; }
 .dg-canvas .dg-gutter { position: sticky; }
+
+/* ————— merged cells (merge.ts) —————
+   One absolutely placed cell over the rectangle, above the blank placeholders
+   that keep each row's layout (grid.ts `mergeOverlays`). Opaque, so the grid
+   lines of the cells it covers do not show through; under the row gutter
+   (z 3) and the selection outline (z 4). */
+.dg-cell.dg-merge { position: absolute; z-index: 2; background: var(--bg); }
+.dg-cell.dg-merge.dg-cursor { z-index: 2; }
+.dg-cell.dg-merged { color: transparent; }
+
+/* ————— a table placed on a grid (placedgrid.ts, docs/dash-unified.md) —————
+   Excel's default table look, in this app's tokens: a header band carrying the
+   names and type chips, zebra rows, a totals row under a double rule, and one
+   outline round the whole rectangle with the table's name on a tab above it.
+   The frame is ONE element per table, so a 100k-row table costs one node. */
+.dg-cell.dg-pt-h {
+  font-weight: 600;
+  background: var(--accent-wash);
+  display: flex; align-items: center; gap: 6px;
+}
+/* The NAME wins the width; the chip takes what is left and shrinks to an
+   ellipsis (or nothing) in a narrow column, rather than eating the name. */
+.dg-cell.dg-pt-h .dg-v { flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.dg-cell.dg-pt-band:not(.dg-sel):not(.dg-cursor) { background: var(--wash); }
+.dg-cell.dg-pt-t { font-weight: 600; border-top: 2px solid var(--line-strong); }
+.dg-pt-chip {
+  font: 500 10px/1.6 inherit;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0 4px;
+  cursor: pointer;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  position: relative; z-index: 1;
+}
+.dg-pt-chip:hover { border-color: var(--accent); color: var(--ink); }
+.dg-pt-frame {
+  position: absolute;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 1.5px solid var(--accent);
+  border-radius: 2px;
+  z-index: 3;
+}
+.dg-pt-name {
+  position: absolute;
+  left: -1.5px;
+  bottom: 100%;
+  pointer-events: auto;
+  font: 600 10.5px/16px inherit;
+  color: var(--accent-ink);
+  background: var(--surface);
+  border: 1.5px solid var(--accent);
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  padding: 0 6px;
+  max-width: 220px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  cursor: pointer;
+}
+/* A table anchored on row 1 has no room above it: the tab sits inside, right. */
+.dg-pt-name.dg-pt-name-in { bottom: auto; top: 0; left: auto; right: 0; border-radius: 0 0 0 4px; border: 0; }
+
+/* --- at work (working.ts): on screen before a long calculation begins. The ring is
+   turned by a transform, which goes on while the page itself is busy. */
+.dx-working {
+  position: fixed; z-index: 9999; left: 50%; top: 88px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px;
+  max-width: calc(100vw - 32px); padding: 10px 16px;
+  border-radius: 10px; background: var(--toast-bg); color: var(--toast-ink);
+  font-size: 13px; line-height: 1.4; box-shadow: 0 6px 24px rgb(0 0 0 / .25);
+}
+.dx-working-spin {
+  flex: 0 0 auto; width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid currentColor; border-top-color: transparent;
+  animation: dx-working-turn .9s linear infinite; will-change: transform;
+}
+@keyframes dx-working-turn { to { transform: rotate(360deg); } }
+
+/* --- a spreadsheet's frozen panes (grid.ts `panes`). The rows are a band the browser
+   keeps under the header; the columns are pinned in each row, as a dataset's are. What
+   stays is opaque: the rest of the sheet scrolls under it. */
+.dg-fz { position: sticky; z-index: 5; height: 0; }
+.dg-fz .dg-cell:not(.dg-gutter) { background-color: var(--bg); }
+.dg-fz .dg-cell.dg-pt-band:not(.dg-sel):not(.dg-cursor), .dg-cell.dg-frozen.dg-pt-band:not(.dg-sel):not(.dg-cursor) { background: linear-gradient(var(--wash), var(--wash)) var(--bg); }
+.dg-fz .dg-cell.dg-pt-h:not(.dg-sel):not(.dg-cursor), .dg-cell.dg-frozen.dg-pt-h:not(.dg-sel):not(.dg-cursor) { background: linear-gradient(var(--accent-wash), var(--accent-wash)) var(--bg); }
+.dg-fz .dg-row.dg-freeze-foot .dg-cell { border-bottom: 2px solid var(--line-strong); }
+.dg-canvas .dg-head-row { z-index: 7; }
+.dg-canvas .dg-cell.dg-sel.dg-frozen, .dg-fz .dg-cell.dg-sel { background: linear-gradient(var(--sel), var(--sel)) var(--bg) !important; }
+.dg-canvas .dg-sizer > .dg-row .dg-cell.dg-frozen { z-index: 3; }
+.dg-canvas .dg-merge.dg-held { z-index: 4; }
+.dg-fz .dg-cell.dg-merge { z-index: 1; }
+.dg-fz .dg-cell.dg-merge.dg-held { z-index: 3; }
+.dg-canvas .dg-pt-frame.dg-held { z-index: 5; }
+.dg-canvas .dg-outline, .dg-canvas .dg-ants { z-index: 6; }

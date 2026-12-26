@@ -70,6 +70,8 @@ try {
       if (u.startsWith('file:') || u.startsWith('data:') || u.startsWith('blob:')) return route.continue()
       fetched.push(u); return route.abort()
     })
+    // (the check for updates at launch is no part of this: off, as in Settings)
+    await ctx.addInitScript(() => { try { localStorage.setItem('bento-auto-check', 'off') } catch { /* no storage */ } })
     const page = await ctx.newPage()
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))

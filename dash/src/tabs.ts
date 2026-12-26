@@ -48,12 +48,17 @@ import type { Patch, Store } from './store.ts'
 import type { Grid } from './grid.ts'
 import type { SetSheetProps } from './rowcol.ts'
 import { renameSheetRefs } from './a1.ts'
+import { isTab } from './placement.ts'
+import { hasProtection } from './protect.ts'
+import { ICONS } from './icons.ts'
 
 /** Remembered per browser, never in the document: this is a viewer preference. */
 const LS_SHUT = 'bento-dash-tabs-shut'
 
 /** Pixels of horizontal movement before a press becomes a reorder. */
 const DRAG_SLOP = 4
+/** what comes this soon after a press, at the same point, is about the tab that was pressed (ms) */
+const AT_ONCE = 700
 
 /** Blank rows a new sheet starts with — enough to type into, few enough to save. */
 const NEW_ROWS = 20
@@ -105,6 +110,10 @@ export function renameSheetPatch(sheet: { id: string; name: string }, name: stri
  * Cell formulas on both kinds of sheet, column expressions and defined names
  * are the three places a qualifier can be written. Each is rewritten through
  * the op that owns it, so undo puts the name AND the formulas back together.
+ *
+ * All but the name are marked `follows`: where live editing keeps the workbook (always, in the app) only
+ * the name is written and sent, and every copy works the text out from which sheet each formula reads. A
+ * name that is taken becomes "Other (2)" there, which a text written here would not know.
  */
 export function renameSheetPatches(doc: DashDoc, sheet: { id: string; name: string }, name: string): Patch[] {
   const head = renameSheetPatch(sheet, name)
@@ -118,6 +127,10 @@ export function renameSheetPatches(doc: DashDoc, sheet: { id: string; name: stri
     return next === f ? null : next
   }
   for (const s of doc.sheets) {
+    const rules = (s as { validations?: Array<{ rule?: { formula?: unknown } }> }).validations
+    if (Array.isArray(rules) && rules.some((r) => fix(r?.rule?.formula) !== null)) {
+      out.push({ op: 'setSheetProps', sheet: s.id, props: { validations: rules.map((r) => { const f = fix(r?.rule?.formula); return f === null ? r : { ...r, rule: { ...r.rule, formula: f } } }) }, follows: true })
+    }
     if (s.kind === 'canvas') {
       const cells: Record<string, CanvasSheet['cells'][string]> = {}
       let n = 0
@@ -125,12 +138,12 @@ export function renameSheetPatches(doc: DashDoc, sheet: { id: string; name: stri
         const f = fix(c?.f)
         if (f !== null) { cells[k] = { ...c, f }; n++ }
       }
-      if (n) out.push({ op: 'setCanvasCells', sheet: s.id, cells })
+      if (n) out.push({ op: 'setCanvasCells', sheet: s.id, cells, follows: true })
     } else if (s.kind === 'table') {
       const t = s as TableSheet
       for (const c of t.columns) {
         const f = fix(c.formula)
-        if (f !== null) out.push({ op: 'setColumn', sheet: t.id, col: c.id, patch: { formula: f } })
+        if (f !== null) out.push({ op: 'setColumn', sheet: t.id, col: c.id, patch: { formula: f }, follows: true })
       }
       const keys: string[] = []
       const v: NonNullable<TableSheet['cells']>[string][] = []
@@ -138,7 +151,7 @@ export function renameSheetPatches(doc: DashDoc, sheet: { id: string; name: stri
         const f = fix(c?.f)
         if (f !== null) { keys.push(k); v.push({ ...c, f }) }
       }
-      if (keys.length) out.push({ op: 'setOverrides', sheet: t.id, keys, v })
+      if (keys.length) out.push({ op: 'setOverrides', sheet: t.id, keys, v, follows: true })
     }
   }
   if (doc.names) {
@@ -148,7 +161,7 @@ export function renameSheetPatches(doc: DashDoc, sheet: { id: string; name: stri
       const ref = fix(d?.ref)
       if (ref !== null) { names[k] = { ...d, ref }; changed = true }
     }
-    if (changed) out.push({ op: 'setDocProps', props: { names } })
+    if (changed) out.push({ op: 'setDocProps', props: { names }, follows: true })
   }
   return out
 }
@@ -286,6 +299,39 @@ export function moveSheetPatches(doc: DashDoc, id: string, dest: number): Patch[
   return [{ op: 'reorderSheets', order }]
 }
 
+/**
+ * The sheets the strip shows, in document order: every sheet but a table
+ * placed on a grid (it is drawn inside its grid, docs/dash-unified.md),
+ * except the one on screen, whose tab shows while it is open.
+ */
+export function stripIds(doc: DashDoc, current: string | null | undefined): string[] {
+  return doc.sheets.filter((s) => s.id === current || isTab(doc, s)).map((s) => s.id)
+}
+
+/**
+ * A move made in the STRIP, as a move in `doc.sheets`.
+ *
+ * `gap` counts gaps between the tabs ON SCREEN (`shown`, from `stripIds`), and
+ * `doc.sheets` also holds the placed tables the strip leaves out — so a
+ * document index read off the strip lands the tab in the wrong place, or
+ * swaps it with a sheet nobody can see and the drag visibly does nothing. The
+ * sheet goes immediately before the shown tab it was dropped in front of (or
+ * after the last shown tab); hidden sheets keep their places. A move that
+ * leaves the strip's order unchanged writes nothing.
+ */
+export function stripMovePatches(doc: DashDoc, id: string, shown: readonly string[], gap: number): Patch[] {
+  const from = shown.indexOf(id)
+  if (from < 0) return []
+  const rest = shown.filter((x) => x !== id)
+  const k = Math.max(0, Math.min(dropIndex(from, gap), rest.length))
+  if (k === from) return []
+  const order = doc.sheets.map((s) => s.id).filter((x) => x !== id)
+  const at = k < rest.length ? order.indexOf(rest[k]) : order.indexOf(rest[rest.length - 1]) + 1
+  if (at < 0) return []
+  order.splice(at, 0, id)
+  return order.every((x, i) => x === doc.sheets[i]?.id) ? [] : [{ op: 'reorderSheets', order }]
+}
+
 /** Move one place left or right. What the context menu offers when there is no
  *  mouse to drag with — a touch screen has no drag gesture that does not fight
  *  the strip's own scrolling. */
@@ -318,7 +364,7 @@ export function duplicateSheetPatches(
   const copy = structuredClone(src) as Sheet & { comments?: unknown; steps?: unknown[] }
   const newId = mintSheetId(doc, opts.seed)
   copy.id = newId
-  copy.name = mintSheetName(doc, t('{name} (copy)').replace('{name}', src.name))
+  copy.name = mintSheetName(doc, t('{name} (copy)', { name: src.name }))
   delete copy.comments
   // Provenance, in the same shape an import writes: a dash sheet always answers
   // "where did this come from?", and "it is a copy of that one" is an answer.
@@ -376,6 +422,15 @@ export function deleteSheetPlan(
 }
 
 /**
+ * What Delete asks. The count is filled before the name: t() fills one
+ * placeholder after another, so text a person typed goes last, where nothing
+ * can be spliced into it (a sheet may be called "{n}").
+ */
+export const deleteQuestion = (sheet: Sheet, shared = false): string => (isTable(sheet)
+  ? t('Delete "{name}" and its {n} rows?', { n: String(rowsOf(sheet)), name: sheet.name })
+  : t('Delete "{name}"?', { name: sheet.name })) + (shared ? `\n\n${t('This workbook is shared: people who already have it may still have this sheet.')}` : '')
+
+/**
  * The sheet ctrl+PgUp / ctrl+PgDn lands on, or null at the end of the workbook.
  *
  * NON-TABLE SHEETS ARE STEPPED OVER, not stopped on: this build cannot open a
@@ -402,7 +457,7 @@ export function describeKind(kind: string): { chip: string; why: string } {
   // sees is "Spreadsheet", the same way select() localises display labels while
   // values stay model words.
   if (kind === 'canvas') return { chip: t('Spreadsheet'), why: t('spreadsheet — cells are typed one by one, and it has no columns') }
-  return { chip: kind, why: t('{kind} sheet — not editable in this build').replace('{kind}', kind) }
+  return { chip: kind, why: t('{kind} sheet — not editable in this build', { kind }) }
 }
 
 // --- WHICH KIND A TAB IS, AT A GLANCE ----------------------------------------
@@ -531,10 +586,16 @@ export function kindMarkSvg(kind: string): string {
 
 /** Every `data-act` in the top bar. */
 export type ActionId =
-  | 'formula' | 'chart' | 'viz3d' | 'pivot' | 'dashboard' | 'story' | 'comment'
+  | 'formula' | 'chart' | 'viz3d' | 'pivot' | 'dashboard' | 'story' | 'comment' | 'table'
+  | 'checkbox'
   | 'undo' | 'redo'
   | 'import' | 'export' | 'import-xlsx' | 'export-xlsx'
   | 'print'
+  | 'sql'
+  | 'goalseek' | 'recalc'
+  | 'flashfill'
+  | 'dedupe' | 'trim'
+  | 'lines' | 'group' | 'ungroup'
   | 'save' | 'about' | 'help'
 
 /**
@@ -564,11 +625,10 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
       ? t('A formula column fills every row of a dataset. This is a spreadsheet — type = in a cell instead.')
       : t('A formula column fills every row of a dataset, and this sheet is not one.'),
   },
+  // of a dataset's columns, or of a spreadsheet's cells (sheetchart.ts)
   chart: {
-    on: ['table'],
-    why: (k) => k === 'canvas'
-      ? t('Charts bind to a dataset’s columns — this is a spreadsheet.')
-      : t('Charts bind to a dataset’s columns, and this sheet has none.'),
+    on: ['table', 'canvas'],
+    why: () => t('Charts are drawn from a sheet’s cells, and this sheet has none.'),
   },
   viz3d: {
     on: ['table'],
@@ -596,11 +656,52 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
       ? t('A comment anchors to a dataset’s cell, which keeps it through a sort — this is a spreadsheet.')
       : t('A comment anchors to a dataset’s cell, and this sheet has none.'),
   },
+  // Insert ▸ Checkbox puts a checkbox in a spreadsheet CELL. A dataset's
+  // checkboxes are its Yes/No columns, which already draw as checkboxes.
+  checkbox: {
+    on: ['canvas'],
+    why: (k) => k === 'table'
+      ? t('A dataset’s checkboxes are its Yes/No columns — set the column’s type to Yes/No.')
+      : t('Checkboxes go in a spreadsheet’s cells, and this sheet has none.'),
+  },
   export: {
     on: ['table'],
     why: (k) => k === 'canvas'
       ? t('A CSV is one header row and one row per row. A spreadsheet has no columns to name — make a range into a dataset first.')
       : t('A CSV is one header row and one row per row, and this sheet has no columns to name.'),
+  },
+  // Insert ▸ Table places a table ON a grid (docs/dash-unified.md); a dataset
+  // is already one table, and a pivot has no cells to place it among.
+  table: {
+    on: ['canvas'],
+    why: (k) => k === 'table'
+      ? t('A table is placed on a spreadsheet’s grid — this sheet is already a dataset.')
+      : t('A table is placed on a spreadsheet’s grid, and this sheet is not one.'),
+  },
+  // Goal Seek changes one CELL to make a formula reach a target. A dataset's
+  // values are typed by column and its formulas fill whole columns, so there
+  // is no single formula cell for it to aim.
+  goalseek: {
+    on: ['canvas'],
+    why: (k) => k === 'table'
+      ? t('Goal Seek changes one cell to make a formula reach a target — this is a dataset. Use it on a spreadsheet.')
+      : t('Goal Seek changes one cell to make a formula reach a target, and this sheet has no cells to change.'),
+  },
+  // …of the workbook, whichever sheet is shown
+  recalc: { on: 'workbook' },
+  // Flash Fill writes a column of cells, and both kinds have one.
+  flashfill: {
+    on: ['table', 'canvas'],
+    why: () => t('Flash Fill fills a column of a dataset or a spreadsheet, and this sheet is neither.'),
+  },
+  // Data ▸ Remove duplicates / Trim whitespace: both kinds hold cells to clean.
+  dedupe: {
+    on: ['table', 'canvas'],
+    why: () => t('Remove duplicates works on a dataset or a spreadsheet, and this sheet is neither.'),
+  },
+  trim: {
+    on: ['table', 'canvas'],
+    why: () => t('Trim whitespace works on a dataset or a spreadsheet, and this sheet is neither.'),
   },
   // Workbook-scoped, every one of them: they are about the FILE, and the sheet
   // in front of the reader cannot make them wrong. Excel disables none of these
@@ -616,6 +717,26 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
   // worksheet either. A greyed Print button is the one control whose absence a
   // reader reads as "this app cannot print".
   print: { on: 'workbook' },
+  // A query reads any sheet by name, whichever one is on screen.
+  sql: { on: 'workbook' },
+  lines: {
+    on: ['table', 'canvas'],
+    why: () => t('Rows and columns are put into a spreadsheet or a dataset. This sheet is worked out from another one.'),
+  },
+  // Data ▸ Group: an outline groups a spreadsheet's rows and columns by
+  // position. A dataset's rows have no fixed place to bracket — they sort.
+  group: {
+    on: ['canvas'],
+    why: (k) => k === 'table'
+      ? t('Grouping rows and columns is for spreadsheets — a dataset’s rows sort, so group them with a pivot instead.')
+      : t('Grouping rows and columns is for spreadsheets, and this sheet is not one.'),
+  },
+  ungroup: {
+    on: ['canvas'],
+    why: (k) => k === 'table'
+      ? t('Grouping rows and columns is for spreadsheets — a dataset’s rows sort, so group them with a pivot instead.')
+      : t('Grouping rows and columns is for spreadsheets, and this sheet is not one.'),
+  },
   save: { on: 'workbook' },
   about: { on: 'workbook' },
   help: { on: 'workbook' },
@@ -705,13 +826,14 @@ export function mountTabs(host: TabsHost): Tabs {
   nav.setAttribute('aria-label', t('Sheets'))
 
   const addBtn = iconButton('dx-tab-add', '＋', t('New sheet'))
+  const moreBtn = iconButton('dx-tab-add-more', '▾', t('More kinds of sheet'))
   const allBtn = iconButton('dx-tab-all', '☰', t('All sheets'))
   const strip = document.createElement('div')
   strip.className = 'dx-tab-strip'
   const showBtn = iconButton('dx-tab-show', '⌃', t('Show sheet tabs ([)'))
   const hideBtn = iconButton('dx-tab-hide', '⌄', t('Hide sheet tabs ([)'))
 
-  nav.append(showBtn, addBtn, allBtn, strip, hideBtn)
+  nav.append(showBtn, addBtn, moreBtn, allBtn, strip, hideBtn)
   host.body.after(nav)
 
   let shut = lsGet(LS_SHUT) === '1'
@@ -765,7 +887,9 @@ export function mountTabs(host: TabsHost): Tabs {
 
   const signature = (): string =>
     `${ro() ? 'r' : 'w'}|${showing()}|` +
-    store.doc.sheets.map((s) => `${s.id}${s.name}${String((s as { kind?: unknown }).kind ?? '')}`).join('')
+    store.doc.sheets.map((s) => `${s.id}${s.name}${String((s as { kind?: unknown }).kind ?? '')}${hasProtection(s) ? 'p' : ''}` +
+      // a table placed on a grid has no tab, so placing or moving one redraws
+      (s.kind === 'table' && s.placed !== undefined ? `@${JSON.stringify(s.placed)}` : '')).join('')
 
   function refresh(force = false): void {
     if (renaming && !force) return
@@ -779,7 +903,11 @@ export function mountTabs(host: TabsHost): Tabs {
     strip.textContent = ''
     const cur = showing()
     addBtn.hidden = ro()
-    for (const sheet of store.doc.sheets) strip.appendChild(tabEl(sheet, sheet.id === cur))
+    // A table PLACED on a grid is not a tab — it is drawn inside its grid
+    // (docs/dash-unified.md). It stays reachable: the ☰ list opens it as its
+    // own sheet, and while it is the sheet on screen its tab shows here.
+    const byId = new Map(store.doc.sheets.map((s) => [s.id, s] as const))
+    for (const id of stripIds(store.doc, cur)) strip.appendChild(tabEl(byId.get(id)!, id === cur))
     scrollActiveIntoView()
   }
 
@@ -809,6 +937,17 @@ export function mountTabs(host: TabsHost): Tabs {
     label.className = 'dx-tab-name'
     label.textContent = sheet.name || t('(untitled sheet)')
     el.appendChild(label)
+
+    // A subtle lock for a protected sheet or one with protected ranges. The
+    // svg is a constant from icons.ts, never document content.
+    if (hasProtection(sheet)) {
+      const lock = document.createElement('span')
+      lock.className = 'dx-tab-lock'
+      lock.title = t('Protected')
+      lock.setAttribute('aria-label', t('Protected'))
+      lock.innerHTML = ICONS.lock
+      el.appendChild(lock)
+    }
 
     // The word: PRINTED on the active tab, hidden on every other one. Either
     // way it comes after the name, so the accessible name reads "Q1 actuals
@@ -888,6 +1027,40 @@ export function mountTabs(host: TabsHost): Tabs {
   const sheetOf = (el: HTMLElement): Sheet | undefined =>
     store.doc.sheets.find((s) => s.id === el.dataset.sheet)
 
+  // --- the tab pressed first ----------------------------------------------------
+  //
+  // Opening a tab makes it wider and the one before it narrower, and may scroll the
+  // strip: between the two clicks of a double click the tabs move, and the second
+  // fell on another tab or beside them all. The name then typed went over the data
+  // of that sheet. So whatever follows a press at the same point at once, a second
+  // click, a right click or a drag, is for the tab that was pressed.
+
+  let pressed: { id: string; x: number; y: number; at: number } | null = null
+  /** the tab an event is about, when it is not the one under the pointer */
+  const meant = (e: MouseEvent): HTMLElement | null => {
+    const p = pressed
+    if (!p || Math.abs(e.clientX - p.x) >= DRAG_SLOP || Math.abs(e.clientY - p.y) >= DRAG_SLOP) return null
+    // (the system may allow a double click more time than this)
+    if (e.timeStamp - p.at > AT_ONCE && e.detail < 2) return null
+    if (tabAt(e)?.dataset.sheet === p.id) return null
+    return [...strip.querySelectorAll<HTMLElement>('.dx-tab')].find((el) => el.dataset.sheet === p.id) ?? null
+  }
+  const act: Record<string, (el: HTMLElement, e: MouseEvent) => void> = { mousedown: startDrag, click: openTab, dblclick: renameTab, contextmenu: menuOf }
+  // on the whole bar: the tabs may have moved out from under the pointer altogether
+  for (const [type, run] of Object.entries(act)) nav.addEventListener(type, (ev) => {
+    const e = ev as MouseEvent
+    if (grid.isPointing()) return
+    const el = meant(e)
+    if (el) { e.preventDefault(); e.stopPropagation(); run(el, e) }
+    if (type !== 'mousedown' || e.button !== 0) return
+    const id = el?.dataset.sheet ?? tabAt(e)?.dataset.sheet
+    pressed = id ? { id, x: el ? pressed!.x : e.clientX, y: el ? pressed!.y : e.clientY, at: e.timeStamp } : null
+  }, true)
+
+  // (whoever scrolls the tabs or types something has begun anew)
+  nav.addEventListener('wheel', () => { pressed = null }, { capture: true, passive: true })
+  window.addEventListener('keydown', () => { pressed = null }, true)
+
   // --- switching ---------------------------------------------------------------
 
   // POINT MODE: a tab clicked while a formula is waiting for a reference puts
@@ -903,10 +1076,9 @@ export function mountTabs(host: TabsHost): Tabs {
     if (grid.pointToSheet(el.dataset.sheet)) suppressClick = true
   }, true)
 
-  strip.addEventListener('click', (e) => {
+  strip.addEventListener('click', (e) => { const el = tabAt(e); if (el) openTab(el); else suppressClick = false })
+  function openTab(el: HTMLElement): void {
     if (suppressClick) { suppressClick = false; return }
-    const el = tabAt(e)
-    if (!el) return
     const sheet = sheetOf(el)
     if (!sheet) return
     // A tab this build cannot open explains itself rather than doing nothing:
@@ -928,11 +1100,11 @@ export function mountTabs(host: TabsHost): Tabs {
     }
     if (sheet.id === showing()) return
     grid.setSheet(sheet.id)
-  })
+  }
 
-  strip.addEventListener('dblclick', (e) => {
-    const el = tabAt(e)
-    if (!el || ro()) return
+  strip.addEventListener('dblclick', (e) => { const el = tabAt(e); if (el) renameTab(el, e) })
+  function renameTab(el: HTMLElement, e: MouseEvent): void {
+    if (ro()) return
     const sheet = sheetOf(el)
     // A NAME IS A NAME WHATEVER THE KIND, and there is no longer any exception.
     // Renaming writes `setSheetProps`, which touches nothing but the name — but
@@ -947,15 +1119,14 @@ export function mountTabs(host: TabsHost): Tabs {
     if (!sheet) return
     e.preventDefault()
     startRename(el, sheet)
-  })
+  }
 
-  strip.addEventListener('contextmenu', (e) => {
-    const el = tabAt(e)
-    if (!el) return
+  strip.addEventListener('contextmenu', (e) => { const el = tabAt(e); if (el) menuOf(el, e) })
+  function menuOf(el: HTMLElement, e: MouseEvent): void {
     e.preventDefault()
     const sheet = sheetOf(el)
     if (sheet) openMenu(el, sheet)
-  })
+  }
 
   // A mouse wheel has no horizontal axis, so without this a twenty-sheet strip
   // is reachable only by dragging its scrollbar. Claimed ONLY when the strip
@@ -1012,10 +1183,9 @@ export function mountTabs(host: TabsHost): Tabs {
 
   let suppressClick = false
 
-  strip.addEventListener('mousedown', (down) => {
+  strip.addEventListener('mousedown', (down) => { const el = tabAt(down); if (el) startDrag(el, down) })
+  function startDrag(el: HTMLElement, down: MouseEvent): void {
     if (down.button !== 0 || ro()) return
-    const el = tabAt(down)
-    if (!el) return
     const id = el.dataset.sheet
     if (!id) return
     const startX = down.clientX
@@ -1044,8 +1214,13 @@ export function mountTabs(host: TabsHost): Tabs {
       // been rebuilt underneath it, so without this the click would land on
       // whatever node took the pressed tab's place.
       suppressClick = true
-      const from = store.doc.sheets.findIndex((s) => s.id === id)
-      commit(moveSheetPatches(store.doc, id, dropIndex(from, gapAt(e.clientX))))
+      // …but only THAT click. When the press and the release land on different
+      // nodes (the strip was rebuilt under the drag) no click comes at all, and
+      // a flag left standing swallowed the reader's next real click on a tab.
+      // The click, when there is one, is dispatched in this same task.
+      setTimeout(() => { suppressClick = false }, 0)
+      // counted in the STRIP, which leaves placed tables out (`stripMovePatches`)
+      commit(stripMovePatches(store.doc, id, stripIds(store.doc, showing()), gapAt(e.clientX)))
       // A DRAGGED TAB BECOMES THE OPEN ONE, which is what Excel and Sheets both
       // do (they select on the press that starts the drag). Without it you can
       // move a sheet you cannot see, and the strip has no reason to scroll the
@@ -1056,7 +1231,7 @@ export function mountTabs(host: TabsHost): Tabs {
     }
     window.addEventListener('mousemove', move)
     window.addEventListener('mouseup', up)
-  })
+  }
 
   /** Which GAP the pointer is over: 0 before the first tab, n after the last. */
   function gapAt(clientX: number): number {
@@ -1130,7 +1305,9 @@ export function mountTabs(host: TabsHost): Tabs {
       menuNote(menu, t('This workbook is open read-only, so its sheets cannot be changed.'))
       return
     }
-    const at = store.doc.sheets.findIndex((s) => s.id === sheet.id)
+    // Left and right as the STRIP reads them: a placed table has no tab to swap with.
+    const shown = stripIds(store.doc, showing())
+    const at = shown.indexOf(sheet.id)
     // NEVER DISABLED. Every sheet has a name and every sheet has a tab to draw
     // the rename box on, including the kinds the grid cannot open.
     menuItem(menu, t('Rename'), () => startRename(el, sheet))
@@ -1143,13 +1320,13 @@ export function mountTabs(host: TabsHost): Tabs {
     })
     sep(menu)
     menuItem(menu, t('Move left'), () => {
-      commit(nudgeSheetPatches(store.doc, sheet.id, -1))
+      commit(stripMovePatches(store.doc, sheet.id, shown, at - 1))
       refresh(true)
     }, at <= 0)
     menuItem(menu, t('Move right'), () => {
-      commit(nudgeSheetPatches(store.doc, sheet.id, 1))
+      commit(stripMovePatches(store.doc, sheet.id, shown, at + 2))
       refresh(true)
-    }, at < 0 || at >= store.doc.sheets.length - 1)
+    }, at < 0 || at >= shown.length - 1)
     sep(menu)
     menuItem(menu, t('Delete'), () => removeSheet(sheet))
   }
@@ -1166,11 +1343,7 @@ export function mountTabs(host: TabsHost): Tabs {
     if ('refuse' in plan) { window.alert(plan.refuse); return }
     // Undoable, so the warning no longer has to say otherwise — but a sheet is
     // a lot of rows to remove on one click, so it still asks.
-    const msg = isTable(sheet)
-      ? t('Delete "{name}" and its {n} rows?')
-        .replace('{name}', sheet.name).replace('{n}', String(rowsOf(sheet)))
-      : t('Delete "{name}"?').replace('{name}', sheet.name)
-    if (!window.confirm(msg)) return
+    if (!window.confirm(deleteQuestion(sheet, !!store.doc.collab && (store.doc.collab as { on?: boolean }).on !== false))) return
     commit(plan.patch)
     if (plan.show && plan.show !== showing()) grid.setSheet(plan.show)
     refresh(true)
@@ -1185,24 +1358,30 @@ export function mountTabs(host: TabsHost): Tabs {
       ? blankSpreadsheet(id, newSheetName(doc, t('Sheet{n}')))
       : blankSheet(id, newSheetName(doc, t('Sheet{n}')), new Date().toISOString())
     commit({ op: 'setSheet', id, sheet })
+    if (host.views?.showing()) host.views.close()
     grid.setSheet(id)
     refresh(true)
+    // A1, focused — the next key types into the new sheet, not into ＋.
+    grid.revealCell(0, 0, { focus: true })
   }
 
-  // THE TWO KINDS ARE OFFERED AT THE POINT OF CREATION, because that is the only
-  // moment the choice is cheap — and a menu of two is the plainest way to teach
-  // that the difference exists at all. A plain click still makes a dataset: it
-  // is what the app was, and what an import produces.
-  addBtn.addEventListener('click', () => {
+  // ＋ ADDS A GRID, as it does in Excel and Sheets: one click, a spreadsheet
+  // named SheetN, the cursor on A1 ready to type. It used to open a chooser
+  // (dataset or spreadsheet) and a plain click made a DATASET — the one thing
+  // nobody coming from a spreadsheet expects ＋ to do. The two kinds are still
+  // offered at the point of creation, one step aside: the ▾ beside ＋, or a
+  // right-click (long-press) on ＋ itself.
+  addBtn.addEventListener('click', () => addSheetOf('canvas'))
+  const kindsMenu = (anchor: HTMLElement): void => {
     if (ro()) return
-    const menu = popover(addBtn)
+    const menu = popover(anchor)
     // Widens the menu and lets its rows wrap — the explanation is the point of
     // this menu, and at the shared 220px it was ellipsed mid-phrase.
     menu.classList.add('dx-tab-menu-kinds')
     const row = (label: string, why: string, kind: 'table' | 'canvas'): void => {
       const b = document.createElement('button')
       b.className = 'dx-tab-menu-row'
-      b.innerHTML = ''
+      b.dataset.kind = kind
       const strong = document.createElement('span')
       strong.className = 'dx-tab-menu-title'
       strong.textContent = label
@@ -1213,9 +1392,12 @@ export function mountTabs(host: TabsHost): Tabs {
       b.addEventListener('click', () => { menu.remove(); addSheetOf(kind) })
       menu.appendChild(b)
     }
-    row(t('Dataset'), t('Typed columns — for volume, joins and charts'), 'table')
-    row(t('Spreadsheet'), t('Typed cells — for a scratch pad, and =SUM anywhere'), 'canvas')
-  })
+    row(t('New spreadsheet'), t('Typed cells — for a scratch pad, and =SUM anywhere'), 'canvas')
+    row(t('New table (dataset)'), t('Typed columns — for volume, joins and charts'), 'table')
+    menu.querySelector('button')?.focus()
+  }
+  moreBtn.addEventListener('click', () => kindsMenu(moreBtn))
+  addBtn.addEventListener('contextmenu', (e) => { e.preventDefault(); kindsMenu(addBtn) })
 
   /**
    * Every sheet in one list — the half of the overflow answer a scrolling strip
@@ -1280,6 +1462,20 @@ export function mountTabs(host: TabsHost): Tabs {
     toggle()
   }, true)
 
+  // Shift+F11 inserts a worksheet in Excel and Sheets alike: the same as ＋.
+  // NOT from a text field or under a dialog (the same guards as `[` and F6):
+  // it would switch the grid behind an open dialog, pull focus out of it, and
+  // the dialog's Add would then land on a sheet no longer on screen.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'F11' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return
+    const target = e.target as HTMLElement | null
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+    if (document.querySelector('.dx-ask-back, .dx-about-back, [aria-modal="true"]')) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    addSheetOf('canvas')
+  }, true)
+
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'PageUp' && e.key !== 'PageDown') return
     if (!(e.ctrlKey || e.metaKey) || e.shiftKey) return
@@ -1328,8 +1524,13 @@ export function mountTabs(host: TabsHost): Tabs {
       (p.sheet === undefined || !isOpenable(p.sheet)))
     if (!doomed) return
     // computed against the document as it still is, which is what makes the
-    // neighbour the RIGHT neighbour
-    const next = sheetAfterDelete(store.doc, cur, cur)
+    // neighbour the RIGHT neighbour — minus every OTHER sheet this same batch
+    // removes: a commit deleting the showing sheet and its neighbour together
+    // (the redo of Start from scratch, a multi-sheet delete) otherwise fled
+    // onto the neighbour and threw the same error one patch later.
+    const gone = new Set(patches.flatMap((p) =>
+      p.op === 'setSheet' && p.id !== cur && (p.sheet === undefined || !isOpenable(p.sheet)) ? [p.id] : []))
+    const next = sheetAfterDelete({ ...store.doc, sheets: store.doc.sheets.filter((s) => !gone.has(s.id)) }, cur, cur)
     if (next && next !== cur) grid.setSheet(next)
   })
 

@@ -25,20 +25,31 @@
 import type { TableSheet } from './model.ts'
 import { readCell } from './store.ts'
 import { sheetQualifiers } from './a1.ts'
+import { columnWords } from './colnames.ts'
 // TEXT() is the column panel's own format engine, and VALUE()/DATEVALUE() are
 // import's own reading of a string. Both are IMPORTS rather than second
 // implementations, deliberately: two answers to "what does #,##0.00 mean", or
 // to "what day is 03/04/2026", is one wrong number waiting for a date change.
-import { formatNumber, readPattern } from './format.ts'
+import { formatNumber, readPattern, textOf as codedText } from './format.ts'
 import { coerce, inferColumn, readEntryNumber } from './import.ts'
 // Dates and times are canonical ISO TEXT, read as moments here — datetime.ts
 // says why the file never holds a serial number.
 import {
-  readTemporal, writeTemporal, temporalArith, compareTemporal, partsOf, dateFromParts,
+  readTemporal, writeTemporal, temporalArith, partsOf, dateFromParts,
   daysInMonth, isoDay, localWallClock, isTemporalPattern, isTimeOnlyPattern,
   type Temporal,
 } from './datetime.ts'
 import { formatTemporalValue } from './format.ts'
+import {
+  asKind, compareText, compareValues, criterionKey, criterionOf, digits15, globAt, globFind, globOf, hasWild, kindOf, momentOf,
+  multipleOf, numberIn, numberText, readMoment, roundAt, settled, serialOf, type Criterion, type Kind,
+} from './xlrules.ts'
+import {
+  failed, fit, slope, intercept, rsq, steyx, rate, nper, ipmt, ppmt, cumulative, sln, ddb, db,
+  effect, nominal, xnpv, xirr, mirr, weekNum, isoWeek, yearfrac, days360, base, decimal, roman,
+  weekendMask, offDay, type Fit, type Num,
+} from './finmath.ts'
+import { sparkSpec, type SparkSpec } from './sparkline.ts'
 
 export type Cell = number | string | boolean | null | FormulaError
 export type Vec = Cell[]
@@ -88,13 +99,25 @@ function lex(src: string, skipped?: (ch: string) => void): Tok[] {
   let i = 0
   const isIdStart = (c: string) => /[A-Za-z_]/.test(c)
   const isId = (c: string) => /[A-Za-z0-9_.]/.test(c)
+  // ARRAY CONSTANTS, `{1,2;3,4}`: `;` and `}` are tokens only INSIDE braces,
+  // so a formula with no `{` lexes exactly as it always has.
+  let braces = 0
   while (i < src.length) {
     const c = src[i]
+    if (c === '{') { braces++; out.push({ t: 'punc', v: c }); i++; continue }
+    if (braces > 0 && (c === '}' || c === ';')) {
+      if (c === '}') braces--
+      out.push({ t: 'punc', v: c }); i++; continue
+    }
     if (/\s/.test(c)) { i++; continue }
     if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(src[i + 1] ?? ''))) {
       let j = i
       while (j < src.length && /[0-9.]/.test(src[j])) j++
-      out.push({ t: 'num', v: Number(src.slice(i, j)) }); i = j; continue
+      // 1.5E+3: read as the number 1.5 and a word, it was worth 1.5
+      const e = /^[eE][+-]?\d+(?![A-Za-z0-9_])/.exec(src.slice(j, j + 8))
+      if (e) j += e[0].length
+      const x = Number(src.slice(i, j))
+      out.push(Number.isFinite(x) ? { t: 'num', v: x } : { t: 'err', v: Number.isNaN(x) ? '#VALUE!' : '#NUM!' }); i = j; continue
     }
     if (c === '"') {
       // The doubled-quote escape was UNREACHABLE: the loop condition excluded
@@ -137,6 +160,9 @@ function lex(src: string, skipped?: (ch: string) => void): Tok[] {
     // anything else is skipped rather than fatal — at EVALUATION. Entry asks
     // `syntaxProblem` first, which reports it instead.
     skipped?.(c)
+    // …except the colon of a range made by a function (`A2:INDEX(…)`), which dash cannot
+    // follow: without it the formula was worked out from its first half.
+    if (c === ':') out.push({ t: 'op', v: c })
     i++
   }
   return out
@@ -150,6 +176,48 @@ type Node =
   | { k: 'call'; name: string; args: Node[] }
   | { k: 'bin'; op: string; l: Node; r: Node }
   | { k: 'neg'; e: Node }
+  /** An argument left EMPTY — `SEQUENCE(3,,5)`. Evaluates to `undefined`, which
+   *  every optional-argument check reads as "not given" (`given`), and which
+   *  arithmetic reads as a blank, Excel's reading of `IF(TRUE,,1)`. */
+  | { k: 'missing' }
+  /** A call ON a value rather than a name — `LAMBDA(x, x+1)(2)`. */
+  | { k: 'invoke'; fn: Node; args: Node[] }
+  /** An already-evaluated value, for a built-in handed to MAP as `SUM`. */
+  | { k: 'val'; v: Cell | Vec }
+  /** an array constant, row-major; `cols` is its width */
+  | { k: 'arr'; v: Cell[]; cols: number }
+
+/**
+ * The functions that may be given an EMPTY argument — `SEQUENCE(3,,5)`,
+ * `TEXTSPLIT(A1,,";")`, `TAKE(A1:C9,,-1)`.
+ *
+ * Excel has TWO readings of an empty argument, and which one applies depends on
+ * the function. The dynamic-array functions read it as NOT GIVEN, so it takes
+ * the default: `SEQUENCE(3,,5)` has one column. The older functions read it as
+ * a blank — 0, "" or FALSE — which is NOT their default: `LEFT("abc",)` is ""
+ * (0 characters, where the default is 1), `MID("abc",,2)` is #VALUE! (start 0),
+ * `IFERROR(1/0,)` is 0, `INDEX(A1:C3,2,)` is the whole of row 2. dash's older
+ * functions read `a[i] ?? default`, so handing them an empty argument computed
+ * the default — a quiet wrong answer where Excel gives another.
+ *
+ * So an empty argument is ACCEPTED only here, where dash reads it exactly as
+ * Excel does (`given`, and IF's own rule that an empty branch is 0); anywhere
+ * else entry refuses it (`syntaxProblem`), an import keeps Excel's value
+ * (`emptyArgumentTo`), and evaluation is #VALUE! rather than a wrong number.
+ * A function joins this list when it reads its empty arguments as Excel does
+ * and the rig (test-dash-lambda.ts) holds it to that.
+ */
+const EMPTY_IS_ZERO = [
+  'PMT', 'PV', 'FV', 'NPER', 'RATE', 'IPMT', 'PPMT', 'VLOOKUP', 'HLOOKUP', 'MATCH', 'INDEX',
+  'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'LEFT', 'RIGHT', 'SUBSTITUTE', 'REPLACE',
+]
+export const EMPTY_ARG_OK: ReadonlySet<string> = new Set([
+  // the older functions, where an empty argument is 0, "" or FALSE and not the default
+  ...EMPTY_IS_ZERO,
+  'XLOOKUP', 'XMATCH', 'IFERROR', 'IFNA',
+  'IF', 'SEQUENCE', 'SORT', 'UNIQUE', 'TEXTSPLIT', 'TEXTBEFORE', 'TEXTAFTER',
+  'TAKE', 'DROP', 'EXPAND', 'TOCOL', 'TOROW', 'WRAPROWS', 'WRAPCOLS',
+])
 
 const PREC: Record<string, number> = {
   '=': 1, '<>': 1, '<': 1, '>': 1, '<=': 1, '>=': 1,
@@ -170,24 +238,18 @@ function parse(src: string): Node {
     if (tk.t === 'err') return { k: 'lit', v: new FormulaError(tk.v) }
     if (tk.t === 'op' && tk.v === '-') return { k: 'neg', e: primary() }
     if (tk.t === 'op' && tk.v === '+') return primary()
+    if (tk.t === 'punc' && tk.v === '{') return arrayConstant()
     if (tk.t === 'punc' && tk.v === '(') {
-      const e = expr(0)
+      let e = expr(0)
+      // `(A1:C6, A8:C11)`, several areas as one reference
+      while (peek()?.t === 'punc' && peek()!.v === ',') { eat(); expr(0); e = { k: 'lit', v: ERR.value('dash cannot take several areas in brackets as one range') } }
       if (peek()?.t === 'punc' && peek()!.v === ')') eat()
-      return e
+      return invocations(e)
     }
     if (tk.t === 'id') {
       if (peek()?.t === 'punc' && peek()!.v === '(') {
         eat()
-        const args: Node[] = []
-        if (!(peek()?.t === 'punc' && peek()!.v === ')')) {
-          for (;;) {
-            args.push(expr(0))
-            if (peek()?.t === 'punc' && peek()!.v === ',') { eat(); continue }
-            break
-          }
-        }
-        if (peek()?.t === 'punc' && peek()!.v === ')') eat()
-        return { k: 'call', name: tk.v.toUpperCase(), args }
+        return invocations({ k: 'call', name: tk.v.toUpperCase(), args: argList() })
       }
       const up = tk.v.toUpperCase()
       if (up === 'TRUE') return { k: 'lit', v: true }
@@ -195,6 +257,66 @@ function parse(src: string): Node {
       return { k: 'ref', name: tk.v }
     }
     return { k: 'lit', v: ERR.value() }
+  }
+
+  /**
+   * The arguments after an opening bracket, through the closing one. An EMPTY
+   * argument is Excel's missing argument (`SEQUENCE(3,,5)`, `IF(A1,,0)`), not
+   * a typo: `F()` is no arguments, `F(,)` is two missing ones.
+   */
+  function argList(): Node[] {
+    const args: Node[] = []
+    const isP = (v: string) => peek()?.t === 'punc' && peek()!.v === v
+    if (isP(')')) { eat(); return args }
+    for (;;) {
+      args.push(isP(',') || isP(')') ? { k: 'missing' } : expr(0))
+      if (isP(',')) { eat(); continue }
+      break
+    }
+    if (isP(')')) eat()
+    return args
+  }
+
+  /** `LAMBDA(x, x+1)(2)` — a bracketed list straight after a call or a group. */
+  function invocations(e: Node): Node {
+    while (peek()?.t === 'punc' && peek()!.v === '(') { eat(); e = { k: 'invoke', fn: e, args: argList() } }
+    return e
+  }
+
+  /**
+   * `{1,2,3}` is a row, `{1;2;3}` a column, `{1,2;3,4}` two rows of two —
+   * Excel's array constant. Excel admits CONSTANTS only (a number with its
+   * sign, text, TRUE/FALSE, an error literal) and so does this; anything else
+   * is #VALUE! here and refused at entry by `syntaxProblem`. A short row is
+   * padded with #N/A, which is what Excel shows where two arrays of different
+   * sizes are paired.
+   */
+  function arrayConstant(): Node {
+    const rows: Cell[][] = [[]]
+    const element = (): Cell => {
+      let sign = 1
+      while (peek()?.t === 'op' && (peek()!.v === '-' || peek()!.v === '+')) { if (eat().v === '-') sign = -sign }
+      const el = eat()
+      if (!el) return ERR.value('an array constant ends early')
+      if (el.t === 'num') return sign * el.v
+      if (sign === 1 && el.t === 'str') return el.v
+      if (sign === 1 && el.t === 'err') return new FormulaError(el.v)
+      if (sign === 1 && el.t === 'id' && /^(?:TRUE|FALSE)$/i.test(el.v)) return el.v.toUpperCase() === 'TRUE'
+      return ERR.value('an array constant holds only numbers, text, TRUE/FALSE and errors')
+    }
+    for (;;) {
+      const nx = peek()
+      if (!nx) break
+      if (nx.t === 'punc' && nx.v === '}') { eat(); break }
+      if (nx.t === 'punc' && nx.v === ',') { eat(); continue }
+      if (nx.t === 'punc' && nx.v === ';') { eat(); rows.push([]); continue }
+      rows[rows.length - 1].push(element())
+    }
+    let cols = 1
+    for (const r of rows) if (r.length > cols) cols = r.length
+    const v: Cell[] = []
+    for (const r of rows) for (let c = 0; c < cols; c++) v.push(c < r.length ? r[c] : ERR.na())
+    return { k: 'arr', v, cols }
   }
 
   /** `x%` is x / 100, binding tighter than anything — `2^50%` is 2^0.5. */
@@ -212,13 +334,17 @@ function parse(src: string): Node {
       const prec = PREC[tk.v]
       if (prec === undefined || prec < min) break
       eat()
-      // ^ is right-associative, everything else left
-      const right = expr(tk.v === '^' ? prec : prec + 1)
+      // left to right, ^ too: Excel's 2^3^2 is 64
+      const right = expr(prec + 1)
       left = { k: 'bin', op: tk.v, l: left, r: right }
     }
     return left
   }
-  return expr(0)
+  const whole = expr(0)
+  // What is left over was once ignored, and the first half answered for the whole.
+  const rest = toks.slice(p).find((t) => !(t.t === 'punc' && t.v === ')'))
+  if (rest) return { k: 'lit', v: ERR.value(rest.v === ':' ? 'dash cannot make a range from the answer of a function yet' : 'dash cannot read the whole of this formula') }
+  return whole
 }
 
 /** Why an expression does not parse — see `syntaxProblem`. */
@@ -263,27 +389,62 @@ export function syntaxProblem(src: string): SyntaxProblem | null {
     if (tk.t === 'num' || tk.t === 'str') p++
     else if (tk.t === 'id') {
       p++
-      if (isP('(')) {
-        p++
-        if (isP(')')) { p++ } else {
-          for (;;) {
-            if (isP(',') || isP(')')) fail('unexpected')    // an empty argument
-            expression()
-            if (isP(',')) { p++; continue }
-            if (isP(')')) { p++; break }
-            if (p >= toks.length) fail('unclosed')
-            fail('unexpected')
-          }
-        }
-      }
+      if (isP('(')) { p++; args(EMPTY_ARG_OK.has(String(tk.v).toUpperCase())) }
     } else if (tk.t === 'punc' && tk.v === '(') {
       p++
       expression()
       if (isP(')')) p++
       else if (p >= toks.length) fail('unclosed')
       else fail('unexpected')
+      // `(LAMBDA(x, x+1))(2)` — a group may be called like a function
+      while (isP('(')) { p++; args(true) }
+    } else if (tk.t === 'punc' && tk.v === '{') {
+      // An array constant: constants only, every row the same width (Excel
+      // refuses `{A1,2}` and `{1,2;3}` at entry, and so does this).
+      p++
+      let width = -1, cur = 0
+      for (;;) {
+        while (isOp('-') || isOp('+')) p++
+        const el = toks[p]
+        if (!el) fail('incomplete')
+        const lit = el.t === 'num' || el.t === 'str' || el.t === 'err' ||
+          (el.t === 'id' && /^(?:TRUE|FALSE)$/i.test(el.v))
+        if (!lit) fail('unexpected')
+        p++; cur++
+        if (isP(',')) { p++; continue }
+        const end = isP('}')
+        if (isP(';') || end) {
+          if (width >= 0 && cur !== width) fail('unexpected')
+          width = cur; cur = 0; p++
+          if (end) break
+          continue
+        }
+        if (p >= toks.length) fail('incomplete')
+        fail('unexpected')
+      }
     } else fail('unexpected')
     while (isOp('%')) p++
+  }
+  // An argument list after its `(`. An EMPTY argument is Excel's missing one
+  // (`SEQUENCE(3,,5)`), accepted where dash reads it as Excel does
+  // (`EMPTY_ARG_OK`) and refused everywhere else; a list straight after a
+  // closing `)` is a call ON that value — `LAMBDA(x, x+1)(2)`.
+  function args(empties: boolean): void {
+    if (isP(')')) { p++ } else {
+      for (;;) {
+        if (isP(',') || isP(')')) {
+          if (!empties) fail('unexpected')
+        } else {
+          if (p >= toks.length) fail('unclosed')
+          expression()
+        }
+        if (isP(',')) { p++; continue }
+        if (isP(')')) { p++; break }
+        if (p >= toks.length) fail('unclosed')
+        fail('unexpected')
+      }
+    }
+    while (isP('(')) { p++; args(true) }
   }
   function expression(): void {
     operand()
@@ -303,17 +464,118 @@ export function syntaxProblem(src: string): SyntaxProblem | null {
   }
 }
 
+/**
+ * The first function in `src` given an empty argument it may not take
+ * (`EMPTY_ARG_OK`), or null. The .xlsx import asks, so `VLOOKUP(A1,B:C,2,)`
+ * keeps the value Excel computed rather than going live as #VALUE!.
+ */
+export function emptyArgumentTo(src: string): string | null {
+  // Read off the TOKENS, not the tree: a cell formula's `A2:B3` is not this
+  // grammar's until cellformula.ts binds it, and the tree of an unbound one
+  // stops at the `:`. A bracket's owner is the word before it (or none, for a
+  // group or a call ON a value, `LAMBDA(x,x)(1,)`, which may take empties).
+  const toks = lex(src, () => {})
+  const owners: Array<string | null> = []
+  for (let i = 0; i < toks.length; i++) {
+    const tk = toks[i]
+    if (tk.t !== 'punc') continue
+    const prev = toks[i - 1]
+    if (tk.v === '(') {
+      owners.push(prev?.t === 'id' ? String(prev.v).toUpperCase() : null)
+      continue
+    }
+    if (tk.v !== ',' && tk.v !== ')') continue
+    const owner = owners[owners.length - 1]
+    const emptyHere = prev?.t === 'punc' && (prev.v === ',' || (prev.v === '(' && tk.v === ','))
+    if (emptyHere && owner && !EMPTY_ARG_OK.has(owner)) return owner
+    if (tk.v === ')') owners.pop()
+  }
+  return null
+}
+
 /** Column names an expression depends on — the edges of the recalc graph. */
 export function dependencies(src: string): string[] {
+  // (nested past what the parser can follow, it reads nothing; `evaluate` says so)
+  try { return namesIn(src) } catch { return [] }
+}
+function namesIn(src: string): string[] { return namesOf(parse(src)) }
+function namesOf(tree: Node): string[] {
   const out = new Set<string>()
-  const walk = (n: Node): void => {
-    if (n.k === 'ref') out.add(n.name)
-    else if (n.k === 'bin') { walk(n.l); walk(n.r) }
-    else if (n.k === 'neg') walk(n.e)
-    else if (n.k === 'call') n.args.forEach(walk)
+  // A name LET or LAMBDA binds is not a column, inside the brackets that bind it.
+  const walk = (n: Node, bound: ReadonlySet<string>): void => {
+    if (n.k === 'bin') {
+      const chain: Node[] = []
+      while (n.k === 'bin') { chain.push(n.r); n = n.l }
+      walk(n, bound)
+      while (chain.length) walk(chain.pop()!, bound)
+      return
+    }
+    if (n.k === 'ref') { if (!bound.has(n.name.toLowerCase())) out.add(n.name) }
+    else if (n.k === 'neg') walk(n.e, bound)
+    else if (n.k === 'invoke') { walk(n.fn, bound); n.args.forEach((a) => walk(a, bound)) }
+    else if (n.k === 'call' && n.name === 'LAMBDA') {
+      const inner = new Set(bound)
+      n.args.forEach((a, i) => {
+        if (a.k === 'ref' && i < n.args.length - 1) inner.add(a.name.toLowerCase())
+        else walk(a, inner)
+      })
+    } else if (n.k === 'call' && n.name === 'LET') {
+      // In letScope's order: a name's VALUE is read before the name binds, so
+      // `LET(price, price*2, price)` reads the COLUMN price — an edge the
+      // recalc graph must have, or the column computes after the formula.
+      const inner = new Set(bound)
+      const last = n.args.length - 1
+      for (let i = 0; i < last; i += 2) {
+        const a = n.args[i]
+        if (i + 1 < last) walk(n.args[i + 1], inner)
+        if (a.k === 'ref') inner.add(a.name.toLowerCase())
+        else walk(a, inner)
+      }
+      if (last >= 0) walk(n.args[last], inner)
+    } else if (n.k === 'call') n.args.forEach((a) => walk(a, bound))
   }
-  walk(parse(src))
+  walk(tree, new Set())
   return [...out]
+}
+
+/**
+ * A column's formula, to be worked out for ONE row: the columns it needs only that row of,
+ * and the parts that read columns whole (`SUM(Price)`, a VLOOKUP), each worked out once.
+ */
+export interface ByRows {
+  names: string[]
+  parts: Array<{ names: string[]; run(ctx: EvalCtx): Cell | Vec }>
+  run(ctx: EvalCtx, parts: Cell[]): Cell
+}
+/** Functions outside `answersByRow` that still answer for each row, given this many arguments. */
+const ROW_TOO: Record<string, number> = { TODAY: 0, NOW: 0, NETWORKDAYS: 2, WORKDAY: 2, 'NETWORKDAYS.INTL': 3, 'WORKDAY.INTL': 3 }
+export function byRows(src: string): ByRows {
+  let tree: Node | null = null
+  try { if (!sheetQualifiers(src).length) tree = parse(src) } catch { /* `evaluate` says what is wrong */ }
+  if (!tree) return { names: [], parts: [], run: (ctx) => evaluate(src, ctx)[0] ?? null }
+  const calc = (n: Node, ctx: EvalCtx): Cell | Vec => {
+    try { return evalNode(n, ctx) ?? 0 } catch (e) { return ERR.value(e instanceof Error ? e.message : String(e)) }
+  }
+  const slots: Array<Node & { k: 'val' }> = [], parts: ByRows['parts'] = []
+  const kept = (n: Node & { k: 'call' }): boolean => answersByRow(n.name) || n.args.length <= (ROW_TOO[n.name] ?? -1)
+  const plain = (n: Node): boolean => n.k === 'bin' ? plain(n.l) && plain(n.r) : n.k === 'neg' ? plain(n.e)
+    : n.k === 'call' ? (n.name === 'LET' || kept(n)) && n.args.every(plain) : n.k !== 'invoke'
+  const take = (n: Node): Node => {
+    if (n.k === 'bin') return { ...n, l: take(n.l), r: take(n.r) }
+    if (n.k === 'neg') return { ...n, e: take(n.e) }
+    if (n.k !== 'invoke' && (n.k !== 'call' || (n.name === 'LET' && plain(n)))) return n
+    if (n.k === 'call' && kept(n)) return { ...n, args: n.args.map(take) }
+    const slot: Node & { k: 'val' } = { k: 'val', v: null }
+    slots.push(slot)
+    parts.push({ names: namesOf(n), run: (ctx) => calc(n, ctx) })
+    return slot
+  }
+  const form = take(tree)
+  return { names: namesOf(form), parts, run: (ctx, vals) => {
+    slots.forEach((s, i) => { s.v = vals[i] })
+    const v = calc(form, ctx)
+    return isVec(v) ? v[0] ?? null : v
+  } }
 }
 
 // --- coercion ---------------------------------------------------------------
@@ -351,29 +613,44 @@ export function dependencies(src: string): string[] {
 //   4. A blank is 0 in arithmetic, a boolean is 1 or 0 — unchanged.
 const num = (v: Cell): number | FormulaError => {
   if (isErr(v)) return v
-  if (v == null || v === '') return 0
+  if (Array.isArray(v)) return v.length === 1 ? num(v[0] ?? null) : ERR.value('one value was expected here, not a range')
+  if (v == null) return 0
   if (typeof v === 'number') return v
   if (typeof v === 'boolean') return v ? 1 : 0
   const r = readEntryNumber(String(v), { prefer: '.' })
   if (r) return r.n
   const t = readTemporal(v)
-  if (t?.kind === 'time') return t.days
-  if (t) {
-    return ERR.value(`"${v}" is a date, not a number. Add or subtract days (A1 + 7), ` +
-      'subtract two dates for the days between them, or take it apart with YEAR, MONTH and DAY.')
-  }
+  if (t) return serialOf(t)
   return ERR.value(`"${v}" is not a number`)
 }
 
 /** Rule 1: what a cell IN A RANGE contributes to an aggregate — a number, or nothing. */
-const rangeNumber = (x: Cell | undefined): number | null => (typeof x === 'number' ? x : null)
-const str = (v: Cell): string => (v == null ? '' : isErr(v) ? v.code : String(v))
+const rangeNumber = (x: Cell | undefined): number | null => numberIn(x)
+/** A value as text — a boolean as Excel spells it, `TRUE`/`FALSE`, so
+ *  `=TRUE&"x"` is "TRUEx" and CONCAT/TEXTJOIN of a flag read as Excel's do. */
+const str = (v: Cell): string =>
+  (v == null ? '' : isErr(v) ? v.code : typeof v === 'boolean' ? (v ? 'TRUE' : 'FALSE') : typeof v === 'number' ? numberText(v) : String(v))
 const bool = (v: Cell): boolean => {
   if (isErr(v)) return false
   if (typeof v === 'boolean') return v
   if (typeof v === 'number') return v !== 0
   return String(v ?? '').toLowerCase() === 'true'
 }
+
+/** A condition, as IF, AND and NOT read one: a number is TRUE unless it is 0, a blank is
+ *  FALSE, a text is not an answer to it, and an error is an error. */
+const cond = (v: Cell | undefined): boolean | FormulaError => {
+  if (isErr(v)) return v
+  if (v === null || v === undefined) return false
+  if (typeof v === 'boolean') return v
+  if (typeof v === 'number') return v !== 0
+  if (/^(?:true|false)$/i.test(v)) return v.toLowerCase() === 'true'
+  const n = numberIn(v)
+  return n === null ? ERR.value(`"${v}" is not TRUE or FALSE`) : n !== 0
+}
+/** A result that is no number: 10^400, or a root of a negative. */
+const finite = (n: number, why = 'the result is too large, or is not a real number'): Cell => (Number.isFinite(n) ? n : new FormulaError('#NUM!', why))
+const NUM_ERR = (why?: string): FormulaError => new FormulaError('#NUM!', why)
 
 // --- the function library ---------------------------------------------------
 // Aggregates take a whole column and return a scalar; everything else is
@@ -442,60 +719,88 @@ const largest = (n: number[]): number => {
 
 const REF = '#REF!'
 
-/** The earliest (`dir` −1) or latest (+1) date or datetime in a range, or null. */
-function extremeMoment(v: Vec, dir: 1 | -1): string | null {
-  let best: { t: Temporal; s: string } | null = null
-  for (const x of v) {
-    const t = readTemporal(x)
-    if (!t || t.kind === 'time') continue
-    if (!best || (dir > 0 ? t.days > best.t.days : t.days < best.t.days)) best = { t, s: String(x).trim() }
-  }
-  return best ? writeTemporal(best.t) : null
+/** The numbers of a range in order, sorted once however often they are asked for: a column
+ *  `RANK(Value, Value)` asks once a row. (A list is never changed once it is made.) */
+const SORTED = new WeakMap<Vec, { n: number[]; kind: Kind }>()
+function inOrder(v: Vec): { n: number[]; kind: Kind } {
+  let had = SORTED.get(v)
+  if (!had) { const g = gather(v); g.n.sort((a, b) => a - b); had = g; SORTED.set(v, had) }
+  return had
 }
+/** How many of a sorted list are below `x`, or (`through`) not above it. */
+function below(s: number[], x: number, through = false): number {
+  let lo = 0, hi = s.length
+  while (lo < hi) { const m = (lo + hi) >> 1; if (through ? s[m] <= x : s[m] < x) lo = m + 1; else hi = m }
+  return lo
+}
+
+/** The numbers of a range and what they are: all times, all dates, or plain numbers. */
+function gather(v: Vec): { n: number[]; kind: Kind } {
+  const n: number[] = []
+  let kind: Kind | null = null
+  for (const x of v) {
+    const y = numberIn(x)
+    if (y === null) continue
+    n.push(y)
+    if (kind === 'number') continue
+    const k = kindOf(x)
+    kind = kind === null || kind === k ? k : 'number'
+  }
+  return { n, kind: kind ?? 'number' }
+}
+/** A statistic that is itself one of the values, or between them: of dates, it is a date. */
+const of = (f: (n: number[]) => Cell) => (v: Vec): Cell => {
+  const g = gather(v), r = f(g.n)
+  return typeof r === 'number' ? asKind(r, g.kind) : r
+}
+const total = (v: Vec): number => { let t = 0; for (const x of v) { const n = typeof x === 'number' ? x : numberIn(x); if (n !== null) t += n } return t }
+const average = (n: number[]): Cell => (n.length ? n.reduce((a, b) => a + b, 0) / n.length : ERR.div0())
 
 const AGG: Record<string, (v: Vec) => Cell> = {
   VAR: (v) => variance(numbersIn(v), true),
   VARP: (v) => variance(numbersIn(v), false),
   STDEVP: (v) => { const r = variance(numbersIn(v), false); return isErr(r) ? r : Math.sqrt(r as number) },
   COUNTUNIQUE: (v) => new Set(v.filter((x) => x != null && x !== '').map((x) => String(x))).size,
-  MODE: (v) => {
-    const n = numbersIn(v)
-    if (!n.length) return ERR.na()
+  MODE: of((n) => {
     const seen = new Map<number, number>()
     let best = n[0]
     let bestC = 0
-    for (const x of n) {
-      const c = (seen.get(x) ?? 0) + 1
-      seen.set(x, c)
-      if (c > bestC) { bestC = c; best = x }
-    }
+    for (const x of n) seen.set(x, (seen.get(x) ?? 0) + 1)
+    // (of two as frequent, the one that comes first)
+    for (const [x, c] of seen) if (c > bestC) { bestC = c; best = x }
     return bestC > 1 ? best : ERR.na()
-  },
-  SUM: (v) => numbersIn(v).reduce((a, b) => a + b, 0),
-  AVERAGE: (v) => { const n = numbersIn(v); return n.length ? n.reduce((a, b) => a + b, 0) / n.length : ERR.div0() },
-  // A range of DATES has a first and a last one, and `MAX(A2:A40)` is how
-  // people ask for it. Numbers win when there are any (rule 1 above); a range
-  // holding no numbers and some dates answers with the earliest/latest date.
-  MIN: (v) => { const n = numbersIn(v); return n.length ? smallest(n) : extremeMoment(v, -1) ?? 0 },
-  MAX: (v) => { const n = numbersIn(v); return n.length ? largest(n) : extremeMoment(v, 1) ?? 0 },
-  COUNT: (v) => numbersIn(v).length,
-  COUNTA: (v) => v.filter((x) => x != null && x !== '').length,
+  }),
+  SUM: total,
+  AVERAGE: of(average),
+  MIN: of((n) => (n.length ? smallest(n) : 0)),
+  MAX: of((n) => (n.length ? largest(n) : 0)),
+  COUNT: (v) => { let k = 0; for (const x of v) if (typeof x === 'number' || numberIn(x) !== null) k++; return k },
+  // an empty TEXT (`=""`) is something in the cell, and counts; COUNTBLANK counts it too
+  COUNTA: (v) => { let k = 0; for (const x of v) if (x !== null && x !== undefined) k++; return k },
   COUNTBLANK: (v) => v.filter((x) => x == null || x === '').length,
-  MEDIAN: (v) => {
-    const n = numbersIn(v).sort((a, b) => a - b)
-    if (!n.length) return ERR.div0()
+  MEDIAN: of((list) => {
+    const n = [...list].sort((a, b) => a - b)
+    if (!n.length) return NUM_ERR('there are no numbers in that range')
     const m = n.length >> 1
     return n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2
-  },
+  }),
   STDEV: (v) => {
     const n = numbersIn(v)
     if (n.length < 2) return ERR.div0()
     const mu = n.reduce((a, b) => a + b, 0) / n.length
     return Math.sqrt(n.reduce((a, b) => a + (b - mu) ** 2, 0) / (n.length - 1))
   },
-  PRODUCT: (v) => numbersIn(v).reduce((a, b) => a * b, 1),
+  PRODUCT: (v) => { const n = numbersIn(v); return n.length ? finite(n.reduce((a, b) => a * b, 1)) : 0 },
 }
 AGG.AVG = AGG.AVERAGE
+// Excel 2010's dotted names, which every newer workbook is written with. They
+// are the same functions — `STDEV.S` is the sample deviation STDEV has always
+// been here, `VAR.P` the population variance VARP is.
+AGG['STDEV.S'] = AGG.STDEV
+AGG['STDEV.P'] = AGG.STDEVP
+AGG['VAR.S'] = AGG.VAR
+AGG['VAR.P'] = AGG.VARP
+AGG['MODE.SNGL'] = AGG.MODE
 
 /** SUMIF/COUNTIF/AVERAGEIF — high-frequency, so worth having in v1. */
 const CONDITIONAL = new Set(['SUMIF', 'COUNTIF', 'AVERAGEIF'])
@@ -512,12 +817,7 @@ const CONDITIONAL = new Set(['SUMIF', 'COUNTIF', 'AVERAGEIF'])
 const MULTI = new Set(['SUMIFS', 'COUNTIFS', 'AVERAGEIFS', 'MINIFS', 'MAXIFS'])
 
 /** Lookups. Vector-shaped, because dash is column-shaped — see LOOKUP_NOTE. */
-const LOOKUPS = new Set(['XLOOKUP', 'VLOOKUP', 'HLOOKUP', 'INDEX', 'MATCH', 'LOOKUP'])
-
-const round = (x: number, dp: number) => {
-  const f = 10 ** dp
-  return Math.round((x + Number.EPSILON * Math.sign(x)) * f) / f
-}
+const LOOKUPS = new Set(['XLOOKUP', 'XMATCH', 'VLOOKUP', 'HLOOKUP', 'INDEX', 'MATCH', 'LOOKUP'])
 
 /** "1st", "2nd", "3rd" — for a message that names which argument was wrong. */
 const ordinalSuffix = (n: number): string => {
@@ -535,7 +835,8 @@ const ordinalSuffix = (n: number): string => {
  * labelled as the fifth largest, and nothing on screen would say the list ran
  * out. Excel refuses here too, for the same reason.
  */
-const nth = (list: number[], kArg: Cell, big: boolean): Cell => {
+const nth = (from: Vec, kArg: Cell, big: boolean): Cell => {
+  const { n: list, kind } = inOrder(from)
   const k = num(kArg)
   if (isErr(k)) return k
   const i = Math.trunc(k)
@@ -544,7 +845,7 @@ const nth = (list: number[], kArg: Cell, big: boolean): Cell => {
       ? `there is no ${i}${ordinalSuffix(i)} value in a list of ${list.length}`
       : 'there are no numbers in that range to rank')
   }
-  return [...list].sort((x, y) => (big ? y - x : x - y))[i - 1]
+  return asKind(list[big ? list.length - i : i - 1], kind)
 }
 
 /** The numbers among some arguments: a RANGE gives only its numbers (rule 1
@@ -565,18 +866,16 @@ const nums = (a: Array<Cell | Vec>): number[] =>
  */
 const RAW: Record<string, (a: Array<Cell | Vec>) => Cell> = {
   NPV: (a) => { const r = num(a[0] as Cell); return isErr(r) ? r : npv(r, nums(a.slice(1))) },
-  IRR: (a) => irr(nums(a)),
-  PERCENTILE: (a) => { const k = num(a[1] as Cell); return isErr(k) ? k : percentile(nums([a[0]]), k) },
-  QUARTILE: (a) => { const q = num(a[1] as Cell); return isErr(q) ? q : percentile(nums([a[0]]), (q as number) / 4) },
-  CORREL: (a) => correl(nums([a[0]]), nums([a[1]])),
+  IRR: (a) => { const g = a[1] === undefined ? 0.1 : num(a[1] as Cell); return isErr(g) ? g : irr(nums([a[0]]), g) },
+  PERCENTILE: (a) => { const k = num(a[1] as Cell); if (isErr(k)) return k; const g = inOrder(asVec(a[0])), v = percentile(g.n, k); return typeof v === 'number' ? asKind(v, g.kind) : v },
+  QUARTILE: (a) => { const q = num(a[1] as Cell); if (isErr(q)) return q; const g = inOrder(asVec(a[0])), v = percentile(g.n, Math.trunc(q) / 4); return typeof v === 'number' ? asKind(v, g.kind) : v },
+  CORREL: (a) => { const p = numberPairs(a[0], a[1]); return isErr(p) ? p : correl(p.xs, p.ys) },
   RANK: (a) => {
     const v = num(a[0] as Cell)
     if (isErr(v)) return v
-    const list = nums([a[1]])
+    const s = inOrder(asVec(a[1])).n, lo = below(s, v), hi = below(s, v, true)
     const desc = a[2] === undefined || num(a[2] as Cell) === 0
-    const sorted = [...list].sort((x, y) => (desc ? y - x : x - y))
-    const i = sorted.findIndex((x) => x === v)
-    return i < 0 ? ERR.na() : i + 1
+    return lo === hi ? ERR.na() : desc ? s.length - hi + 1 : lo + 1
   },
   /**
    * `SUMPRODUCT(a, b, …)` — sum of the element-wise products.
@@ -586,22 +885,18 @@ const RAW: Record<string, (a: Array<Cell | Vec>) => Cell> = {
    * 9-row one is a question with no answer, and padding the short one with
    * zeros would return a total that is wrong by however many rows were missed.
    *
-   * Two house rules, both deliberate and both dash-wide rather than invented
-   * here. TEXT counts as ZERO (Excel's own rule for this function — the whole
-   * term goes to zero, which is what makes `SUMPRODUCT((a="x")*b)` work).
-   * BOOLEANS count as 1 and 0, which is `num()`'s reading everywhere else in
-   * this file — Excel would give 0 for a bare `SUMPRODUCT(a="x")`, a famous
-   * gotcha, and agreeing with `SUM` of the same column matters more than
-   * reproducing it. An ERROR still propagates, as it does in every other total.
+   * TEXT counts as ZERO, and so does a bare TRUE: `SUMPRODUCT(a="x")` is 0 in Excel and
+   * is 0 here; `SUMPRODUCT(--(a="x"))` counts. An ERROR still propagates.
    */
   SUMPRODUCT: (a) => {
     if (!a.length) return ERR.value('SUMPRODUCT needs at least one range')
     const arrays = a.map(asVec)
-    const n = arrays[0].length
-    const odd = arrays.findIndex((x) => x.length !== n)
+    // (as far as every one of them is held: past that a term is 0)
+    const n = Math.min(...arrays.map((x) => x.length)), size = writtenSize(arrays[0])
+    const odd = arrays.findIndex((x) => writtenSize(x) !== size)
     if (odd > 0) {
       return ERR.value(`SUMPRODUCT pairs its ranges row by row, so they must be the ` +
-        `same size — the first covers ${n} cells and the ${odd + 1}${ordinalSuffix(odd + 1)} covers ${arrays[odd].length}`)
+        `same size — the first is ${size} and the ${odd + 1}${ordinalSuffix(odd + 1)} is ${writtenSize(arrays[odd])}`)
     }
     let total = 0
     for (let i = 0; i < n; i++) {
@@ -609,48 +904,60 @@ const RAW: Record<string, (a: Array<Cell | Vec>) => Cell> = {
       for (const arr of arrays) {
         const x = arr[i] ?? null
         if (isErr(x)) return x
-        const v = num(x)
-        // A non-number is zero, so the whole term is zero — Excel's rule.
-        term *= isErr(v) ? 0 : v
+        // Text, and a bare TRUE, is zero, so the whole term is zero — Excel's rule.
+        // `(a="x")*b` is numbers by the time it gets here; `--(a="x")` makes them.
+        term *= numberIn(x) ?? 0
       }
       total += term
     }
     return total
   },
   /** The kth largest / smallest. `k` past the end is #NUM!, never the end. */
-  LARGE: (a) => nth(nums([a[0]]), a[1] as Cell, true),
-  SMALL: (a) => nth(nums([a[0]]), a[1] as Cell, false),
+  LARGE: (a) => nth(asVec(a[0]), a[1] as Cell, true),
+  SMALL: (a) => nth(asVec(a[0]), a[1] as Cell, false),
   TEXTJOIN: (a) => {
-    const sep = str(a[0] as Cell)
-    const skip = bool(a[1] as Cell)
-    const parts = a.slice(2).flatMap((x) => (Array.isArray(x) ? x : [x])).map((x) => str(x as Cell))
-    return (skip ? parts.filter((p) => p !== '') : parts).join(sep)
+    const seps = asVec(a[0]).map(str), skip = cond(asVec(a[1])[0])
+    if (isErr(skip)) return skip
+    const all = a.slice(2).flatMap((x) => (Array.isArray(x) ? x : [x])).map((x) => str(x as Cell))
+    // several delimiters are used in turn
+    const out = (skip ? all.filter((p) => p !== '') : all).reduce((t, p, i) => (i ? t + (seps[(i - 1) % seps.length] ?? '') + p : p), '')
+    return out.length > 32_767 ? ERR.value('the text is longer than the 32,767 characters a cell holds') : out
   },
 }
+RAW['PERCENTILE.INC'] = RAW.PERCENTILE
+RAW['QUARTILE.INC'] = RAW.QUARTILE
+RAW['RANK.EQ'] = RAW.RANK
 
-/**
- * Excel's text wildcards, as a regular expression: `?` is one character, `*` is
- * any run of them, and `~` before any of the three means the character itself.
- *
- * Every other character is ESCAPED. Without that, `SEARCH("(a)", …)` would be
- * read as a regular expression by accident — a group rather than two brackets —
- * and would match text that does not contain what was asked for, which is the
- * one outcome worse than not matching.
- */
-function wildcardRe(pattern: string): RegExp {
-  let out = ''
-  for (let i = 0; i < pattern.length; i++) {
-    const c = pattern[i]
-    if (c === '~' && i + 1 < pattern.length && '~?*'.includes(pattern[i + 1])) {
-      out += pattern[++i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      continue
-    }
-    if (c === '?') { out += '[^]'; continue }
-    if (c === '*') { out += '[^]*'; continue }
-    out += c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  }
-  return new RegExp(out, 'i')
+/** The day a value names: a date, a day number, or a date written out as text. */
+const dateOf = (v: Cell | undefined): Temporal | null => {
+  if (typeof v === 'number') return momentOf(v)
+  return typeof v === 'string' ? readMoment(v) : null
 }
+/** A day Excel has, 1 January 1900 to the end of 9999, as a date. */
+const calendar = (day: number | null): Cell => (day === null || day < -25_567 || day > 2_932_896 ? NUM_ERR('that is not a day between 1900 and 9999') : isoDay(day))
+/** ROUND and its family over a time or a date give one back: MROUND(A1, "0:15"). */
+const sameKind = (v: Cell | undefined, r: Cell): Cell => (typeof r === 'number' && typeof v === 'string' ? asKind(r, kindOf(v)) : r)
+const numbers2 = (a: Cell[], dflt: number, f: (n: number, m: number) => Cell): Cell => {
+  const n = num(a[0]), m = a[1] === undefined ? dflt : num(a[1])
+  return isErr(n) ? n : isErr(m) ? m : sameKind(a[0], f(n, m))
+}
+const one = (a: Cell[], f: (n: number) => Cell): Cell => { const n = num(a[0]); return isErr(n) ? n : f(n) }
+/** CEILING and FLOOR: a negative goes away from zero with a negative multiple. */
+const toMultiple = (up: boolean) => (n: number, m: number): Cell => {
+  if (n === 0) return 0
+  if (m === 0) return up ? 0 : ERR.div0()
+  if (n > 0 && m < 0) return NUM_ERR('a positive number has no negative multiple')
+  return multipleOf(n, m, up ? 'up' : 'down')
+}
+
+/** AND, OR and XOR: how many of the conditions hold. (Over cells, see `logicOver`.) */
+function logic(a: Cell[], f: (held: number, of: number) => boolean): Cell {
+  let held = 0
+  for (const x of a) { const c = cond(x); if (isErr(c)) return c; if (c) held++ }
+  return f(held, a.length)
+}
+const power = (b: number, e: number): Cell =>
+  (b === 0 && e === 0 ? NUM_ERR('0 to the power 0 has no value') : b === 0 && e < 0 ? ERR.div0() : finite(b ** e))
 
 const SCALAR: Record<string, (a: Cell[]) => Cell> = {
   // --- logic
@@ -660,16 +967,17 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
   TRUE: () => true,
   FALSE: () => false,
   IFS: (a) => {
-    for (let i = 0; i + 1 < a.length; i += 2) if (bool(a[i])) return a[i + 1]
+    for (let i = 0; i + 1 < a.length; i += 2) { const c = cond(a[i]); if (isErr(c)) return c; if (c) return a[i + 1] }
     return ERR.na()
   },
   SWITCH: (a) => {
-    for (let i = 1; i + 1 < a.length; i += 2) if (looseEq(a[0], a[i])) return a[i + 1]
+    if (isErr(a[0])) return a[0]
+    for (let i = 1; i + 1 < a.length; i += 2) if ((isErr(a[i]) ? false : compareValues(a[0], a[i]) === 0)) return a[i + 1]
     // an odd trailing argument is the default, as Excel has it
     return a.length % 2 === 0 ? a[a.length - 1] : ERR.na()
   },
-  XOR: (a) => a.filter(bool).length % 2 === 1,
-  IFNA: (a) => (isErr(a[0]) && String(a[0]) === '#N/A' ? a[1] ?? '' : a[0]),
+  XOR: (a) => logic(a, (t) => t % 2 === 1),
+  IFNA: (a) => (isErr(a[0]) && a[0].code === '#N/A' ? (a[1] === undefined ? 0 : a[1] ?? '') : a[0]),
   CHOOSE: (a) => {
     const i = num(a[0])
     if (isErr(i)) return i
@@ -695,17 +1003,22 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
   TEXT: (a) => {
     if (isErr(a[0])) return a[0]
     const fmt = str(a[1])
-    if (!fmt) return ERR.value('TEXT needs a format to print with, like "#,##0.00"')
+    if (!fmt) return ''
+    if (typeof a[0] === 'boolean') return str(a[0])
+    if (typeof a[0] === 'string' && num(a[0]) instanceof FormulaError) return codedText(a[0], fmt) ?? a[0] // text is printed as it is
+    // The full Excel code engine (numfmt.ts) answers first: sections, [Red],
+    // conditions, fractions, exponents, elapsed time. It declines exactly the
+    // cases whose refusals follow.
+    const coded = codedText(a[0], fmt)
+    if (coded !== null) return coded
     // A DATE PATTERN prints a date: `TEXT(A4, "dd mmm yyyy")`. Its value must
     // BE a date (or a time, or — under a clock-only pattern — a number of
     // days, which is what `B1 - A1` over two times gives).
     if (!readPattern(fmt).digits && isTemporalPattern(fmt)) {
-      const shown = formatTemporalValue(a[0], fmt)
+      const n = typeof a[0] === 'string' && !readTemporal(a[0]) ? num(a[0]) : a[0]
+      const day = typeof n === 'number' && !isTimeOnlyPattern(fmt) ? momentOf(n) : null
+      const shown = formatTemporalValue(day ? writeTemporal(day.kind === 'time' ? { kind: 'datetime', days: day.days - 25569 } : day) : n, fmt)
       if (shown !== null) return shown
-      if (typeof a[0] === 'number' && !isTimeOnlyPattern(fmt)) {
-        return ERR.value(`${a[0]} is a number, not a date — dash keeps a date as a date, ` +
-          'not as a serial number. DATE(y, m, d) makes one.')
-      }
       return ERR.value(`"${str(a[0])}" is not a date or a time, so "${fmt}" has nothing to print`)
     }
     if (!readPattern(fmt).digits) {
@@ -725,25 +1038,25 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
    * one import picks, so a formula and a re-import can never disagree about
    * what `1.234` was.
    *
-   * A DATE IS REFUSED rather than turned into a serial number. dash stores a
-   * date as a date (model.ts), so `VALUE("2026-03-04")` has nothing to return —
-   * Excel's answer, 46085, is a number about a calendar dash does not keep.
+   * A date or a time is Excel's number for it: VALUE("16:48") is 0.7.
    */
   VALUE: (a) => {
     const v = a[0]
     if (isErr(v)) return v
     if (typeof v === 'number') return v
-    const s = String(v ?? '').trim()
+    if (v === null || v === undefined) return 0
+    if (typeof v === 'boolean') return ERR.value('TRUE and FALSE are not text that holds a number')
+    const s = v.trim()
     if (s === '') return ERR.value('VALUE was given nothing to read')
+    const when = readMoment(s)
+    if (when) return serialOf(when)
     const inf = inferColumn([s])
     if (inf.type === 'number' || inf.type === 'money' || inf.type === 'percent') {
       const n = coerce(s, inf)
       if (typeof n === 'number') return n
     }
     if (inf.type === 'date' || inf.ambiguous) {
-      return ERR.value(`"${s}" reads as a date, not a number. dash keeps a date as a ` +
-        'date rather than as a serial number, so there is no number here to return — ' +
-        'DATEVALUE reads a date, and DAYS() subtracts two of them.')
+      return ERR.value(`"${s}" can be read as two different days. Write it as 2026-03-04.`)
     }
     return ERR.value(`"${s}" is not a number. VALUE reads the digits a number was ` +
       'typed with — grouping, a currency sign, a trailing %, accounting brackets — ' +
@@ -766,10 +1079,12 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
     if (isErr(v)) return v
     const s = String(v ?? '').trim()
     if (s === '') return ERR.value('DATEVALUE was given nothing to read')
+    const when = readMoment(s)
+    if (when && when.kind !== 'time') return isoDay(Math.floor(when.days))
     const inf = inferColumn([s])
     if (inf.type === 'date') {
       const d = coerce(s, inf)
-      if (typeof d === 'string') return d
+      if (typeof d === 'string' && readTemporal(d)) return d
     }
     if (inf.ambiguous) {
       return ERR.value(`"${s}" is ambiguous: ${inf.ambiguous.detail}. ` +
@@ -783,10 +1098,7 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
    * `SEARCH` is `FIND` with the case ignored and wildcards allowed — `?` for one
    * character, `*` for any run, `~` to mean the character itself.
    *
-   * A MISS IS `#N/A`, matching dash's own FIND rather than Excel's `#VALUE!`.
-   * Two functions in one product that report the same nothing two different
-   * ways is worse than either choice, and #N/A is the more accurate of the two:
-   * the text is not there, which is an absence, not a bad argument.
+   * A miss is #VALUE!, as FIND's is and as Excel's are.
    */
   SEARCH: (a) => {
     const needle = str(a[0])
@@ -796,8 +1108,8 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
     if (from < 1 || from > hay.length + 1) {
       return ERR.value(`SEARCH starts at character 1, and "${hay}" has ${hay.length}`)
     }
-    const i = hay.slice(from - 1).search(wildcardRe(needle))
-    return i < 0 ? ERR.na() : from + i
+    const i = globFind(globOf(needle), hay, Math.trunc(from) - 1)
+    return i < 0 ? ERR.value(`"${needle}" is not in "${hay}"`) : i + 1
   },
   /** `REPLACE(text, start, howMany, with)` — by POSITION. SUBSTITUTE is by text. */
   REPLACE: (a) => {
@@ -810,27 +1122,30 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
     if (n < 0) return ERR.value('a negative number of characters is not a length')
     return s.slice(0, start - 1) + str(a[3]) + s.slice(start - 1 + n)
   },
-  PROPER: (a) => str(a[0]).replace(/\w\S*/g, (w) => w[0].toUpperCase() + w.slice(1).toLowerCase()),
-  REPT: (a) => { const n = num(a[1]); return isErr(n) ? n : n < 0 ? ERR.value('negative count') : str(a[0]).repeat(Math.floor(n)) },
+  // a letter after anything that is not a letter: 2-Way, 76Budget, and It'S, as Excel has it
+  PROPER: (a) => str(a[0]).toLowerCase().replace(/(^|[^\p{L}])(\p{L})/gu, (_, b: string, c: string) => b + c.toUpperCase()),
+  REPT: (a) => { const n = num(a[1]), t = str(a[0]); return isErr(n) ? n : n < 0 ? ERR.value('negative count') : Math.floor(n) * t.length > 32_767 ? ERR.value('the text is longer than the 32,767 characters a cell holds') : t.repeat(Math.floor(n)) },
   DATE: (a) => {
     const y = num(a[0]); const m = num(a[1]); const d = num(a[2])
     if (isErr(y)) return y; if (isErr(m)) return m; if (isErr(d)) return d
-    const day = dateFromParts(y, m, d)
-    return day === null ? ERR.value(`${y}-${m}-${d} is not a day on the calendar`) : isoDay(day)
+    if (y < 0 || y >= 10_000) return NUM_ERR(`${y} is not a year Excel has`)
+    // DATE(108, 1, 2) is in 2008: a year before 1900 is counted from it
+    const day = dateFromParts(y < 1900 ? y + 1900 : y, m, d)
+    return calendar(day)
   },
   /** `TIME(h, m, s)` — a time of day; 25 hours wraps to 01:00, as in Excel. */
   TIME: (a) => {
     const h = num(a[0]); const m = num(a[1] ?? 0); const s = num(a[2] ?? 0)
     if (isErr(h)) return h; if (isErr(m)) return m; if (isErr(s)) return s
     const secs = Math.trunc(h) * 3600 + Math.trunc(m) * 60 + Math.trunc(s)
-    if (secs < 0) return ERR.value('a time of day cannot be negative')
+    if (secs < 0) return NUM_ERR('a time of day cannot be negative')
     return writeTemporal({ kind: 'time', days: secs / 86400 })
   },
   /** `TIMEVALUE("2:30 PM")` — the time a string spells, as a time. */
   TIMEVALUE: (a) => {
     if (isErr(a[0])) return a[0]
     const s = str(a[0]).trim()
-    const t = readTemporal(s) ?? readTemporal(clock12(s))
+    const t = readMoment(s)
     if (!t) return ERR.value(`"${s}" is not a time dash can read — it reads 14:30, 14:30:15 and 2:30 PM`)
     return writeTemporal({ kind: 'time', days: t.kind === 'time' ? t.days : t.days - Math.floor(t.days) })
   },
@@ -838,8 +1153,7 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
     const d = asDate(a[0]); const k = num(a[1] ?? 0)
     if (!d) return notDate(a[0]); if (isErr(k)) return k
     const p = partsOf(d)
-    const day = dateFromParts(p.y, p.mo + Math.trunc(k) + 1, 0)
-    return day === null ? ERR.value() : isoDay(day)
+    return calendar(dateFromParts(p.y, p.mo + Math.trunc(k) + 1, 0))
   },
   /**
    * `EDATE(start, months)` — the same day `months` later, CLAMPED to the end of
@@ -853,8 +1167,7 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
     const total = p.y * 12 + (p.mo - 1) + Math.trunc(k)
     const y = Math.floor(total / 12)
     const mo = total - y * 12 + 1
-    const day = dateFromParts(y, mo, Math.min(p.d, daysInMonth(y, mo)))
-    return day === null ? ERR.value() : isoDay(day)
+    return calendar(dateFromParts(y, mo, Math.min(p.d, daysInMonth(y, mo))))
   },
   DAYS: (a) => {
     const b = asDate(a[0]); const c = asDate(a[1])
@@ -915,56 +1228,93 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
   MINUTE: (a) => { const t = asMoment(a[0]); return t ? partsOf(t).mi : notDate(a[0]) },
   SECOND: (a) => { const t = asMoment(a[0]); return t ? partsOf(t).s : notDate(a[0]) },
   // --- finance. Every rate is PER PERIOD; nothing here divides by twelve for you.
-  PMT: (a) => {
-    const r = num(a[0]); const n = num(a[1]); const p = num(a[2])
-    if (isErr(r)) return r; if (isErr(n)) return n; if (isErr(p)) return p
-    return pmt(r, n, p, a[3] === undefined ? 0 : (num(a[3]) as number), a[4] === undefined ? 0 : (num(a[4]) as number))
-  },
-  FV: (a) => {
-    const r = num(a[0]); const n = num(a[1]); const p = num(a[2])
-    if (isErr(r)) return r; if (isErr(n)) return n; if (isErr(p)) return p
-    return fvOf(r, n, p, a[3] === undefined ? 0 : (num(a[3]) as number), a[4] === undefined ? 0 : (num(a[4]) as number))
-  },
-  PV: (a) => {
-    const r = num(a[0]); const n = num(a[1]); const p = num(a[2])
-    if (isErr(r)) return r; if (isErr(n)) return n; if (isErr(p)) return p
-    return pvOf(r, n, p, a[3] === undefined ? 0 : (num(a[3]) as number), a[4] === undefined ? 0 : (num(a[4]) as number))
-  },
+  PMT: (a) => ann('PMT', a, [undefined, undefined, undefined, 0, 0], ([r, n, p, f, t]) => (n === 0 ? NaN : pmt(r, n, p, f, t))),
+  FV: (a) => ann('FV', a, [undefined, undefined, 0, 0, 0], ([r, n, p, f, t]) => (fvOf(r, n, p, f, t))),
+  PV: (a) => ann('PV', a, [undefined, undefined, 0, 0, 0], ([r, n, p, f, t]) => (pvOf(r, n, p, f, t))),
   // --- statistics over explicit arguments
-  IF: (a) => (bool(a[0]) ? a[1] ?? true : a[2] ?? false),
-  AND: (a) => a.every(bool),
-  OR: (a) => a.some(bool),
-  NOT: (a) => !bool(a[0]),
-  IFERROR: (a) => (isErr(a[0]) ? a[1] ?? '' : a[0]),
-  ISBLANK: (a) => a[0] == null || a[0] === '',
-  ISNUMBER: (a) => typeof a[0] === 'number',
-  ISTEXT: (a) => typeof a[0] === 'string',
+  // An EMPTY branch (`IF(A1,,"no")`) is 0, Excel's; an absent one is TRUE/FALSE.
+  // A branch that reads a BLANK cell is that blank — it used to come back TRUE,
+  // because `?? true` could not tell "not written" from "written, and empty".
+  IF: (a) => {
+    const c = cond(a[0])
+    if (isErr(c)) return c
+    return c ? (a.length > 1 ? (a[1] === undefined ? 0 : a[1]) : true)
+      : (a.length > 2 ? (a[2] === undefined ? 0 : a[2]) : false)
+  },
+  AND: (a) => logic(a, (t, n) => t === n),
+  OR: (a) => logic(a, (t) => t > 0),
+  NOT: (a) => { const c = cond(a[0]); return isErr(c) ? c : !c },
+  IFERROR: (a) => (isErr(a[0]) ? (a[1] === undefined ? 0 : a[1] ?? '') : a[0]),
+  ISBLANK: (a) => a[0] == null,
+  // a date is a number that is shown as one, here as in Excel
+  ISNUMBER: (a) => numberIn(a[0]) !== null,
+  ISTEXT: (a) => typeof a[0] === 'string' && numberIn(a[0]) === null,
   ISERROR: (a) => isErr(a[0]),
-  ABS: (a) => { const n = num(a[0]); return isErr(n) ? n : Math.abs(n) },
-  ROUND: (a) => { const n = num(a[0]); const d = num(a[1] ?? 0); return isErr(n) ? n : isErr(d) ? d : round(n, d) },
-  ROUNDUP: (a) => { const n = num(a[0]); const d = num(a[1] ?? 0); if (isErr(n)) return n; const f = 10 ** (isErr(d) ? 0 : d); return Math.ceil(n * f) / f },
-  ROUNDDOWN: (a) => { const n = num(a[0]); const d = num(a[1] ?? 0); if (isErr(n)) return n; const f = 10 ** (isErr(d) ? 0 : d); return Math.floor(n * f) / f },
-  INT: (a) => { const n = num(a[0]); return isErr(n) ? n : Math.floor(n) },
-  CEILING: (a) => { const n = num(a[0]); return isErr(n) ? n : Math.ceil(n) },
-  FLOOR: (a) => { const n = num(a[0]); return isErr(n) ? n : Math.floor(n) },
-  SIGN: (a) => { const n = num(a[0]); return isErr(n) ? n : Math.sign(n) },
-  SQRT: (a) => { const n = num(a[0]); return isErr(n) ? n : n < 0 ? ERR.value('negative') : Math.sqrt(n) },
-  POWER: (a) => { const b = num(a[0]); const e = num(a[1]); return isErr(b) ? b : isErr(e) ? e : b ** e },
-  MOD: (a) => { const x = num(a[0]); const y = num(a[1]); if (isErr(x)) return x; if (isErr(y)) return y; return y === 0 ? ERR.div0() : x % y },
-  EXP: (a) => { const n = num(a[0]); return isErr(n) ? n : Math.exp(n) },
-  LN: (a) => { const n = num(a[0]); return isErr(n) ? n : n <= 0 ? ERR.value() : Math.log(n) },
-  LOG10: (a) => { const n = num(a[0]); return isErr(n) ? n : n <= 0 ? ERR.value() : Math.log10(n) },
+  /** Any error EXCEPT `#N/A` — Excel's split, so a lookup miss is not counted. */
+  ISERR: (a) => isErr(a[0]) && a[0].code !== '#N/A',
+  /** The `#N/A` error itself, the way a chart is told "no value here". */
+  NA: () => ERR.na(),
+  PI: () => Math.PI,
+  /**
+   * `MROUND(number, multiple)` — the nearest multiple, a half rounding AWAY from
+   * zero (MROUND(7.5, 5) is 10, MROUND(-7.5, -5) is -10). Excel refuses a number
+   * and a multiple of opposite signs with #NUM!, and so does this.
+   */
+  MROUND: (a) => numbers2(a, NaN, (n, m) => {
+    if (m === 0 || n === 0) return 0
+    if (Math.sign(n) !== Math.sign(m)) return NUM_ERR('MROUND needs the number and the multiple to have the same sign')
+    // 15 significant digits first, so 1.3 / 0.1 (12.999…) is 13 and not 12
+    return Number((Math.floor(Number((n / m).toPrecision(15)) + 0.5) * m).toPrecision(15))
+  }),
+  ABS: (a) => one(a, Math.abs),
+  ROUND: (a) => numbers2(a, 0, (n, d) => roundAt(n, d, 'half')),
+  ROUNDUP: (a) => numbers2(a, 0, (n, d) => roundAt(n, d, 'up')),
+  ROUNDDOWN: (a) => numbers2(a, 0, (n, d) => roundAt(n, d, 'down')),
+  INT: (a) => one(a, (n) => sameKind(a[0], Math.floor(n))),
+  CEILING: (a) => numbers2(a, 1, toMultiple(true)),
+  FLOOR: (a) => numbers2(a, 1, toMultiple(false)),
+  SIGN: (a) => one(a, Math.sign),
+  SQRT: (a) => one(a, (n) => (n < 0 ? NUM_ERR('a negative number has no square root') : Math.sqrt(n))),
+  POWER: (a) => { const b = num(a[0]); const e = num(a[1] ?? null); return isErr(b) ? b : isErr(e) ? e : power(b, e) },
+  // the sign is the divisor's: MOD(-3, 2) is 1. Over a time and 1 it is the time of day.
+  MOD: (a) => {
+    const x = num(a[0]); const y = num(a[1] ?? null)
+    if (isErr(x)) return x; if (isErr(y)) return y
+    if (y === 0) return ERR.div0()
+    const m = settled(x - y * Math.floor(x / y), x, y)
+    return y === 1 && typeof a[0] === 'string' && numberIn(a[0]) !== null ? asKind(m, 'time') : m
+  },
+  EXP: (a) => one(a, (n) => finite(Math.exp(n))),
+  LN: (a) => one(a, (n) => (n <= 0 ? NUM_ERR('only a number above 0 has a logarithm') : Math.log(n))),
+  LOG10: (a) => one(a, (n) => (n <= 0 ? NUM_ERR('only a number above 0 has a logarithm') : Math.log10(n))),
   CONCAT: (a) => a.map(str).join(''),
   CONCATENATE: (a) => a.map(str).join(''),
   LEN: (a) => str(a[0]).length,
-  LEFT: (a) => { const n = num(a[1] ?? 1); return str(a[0]).slice(0, isErr(n) ? 1 : n) },
-  RIGHT: (a) => { const n = num(a[1] ?? 1); return isErr(n) ? n : n <= 0 ? '' : str(a[0]).slice(-n) },
-  MID: (a) => { const s = num(a[1] ?? 1); const l = num(a[2] ?? 0); return isErr(s) ? s : isErr(l) ? l : str(a[0]).slice(s - 1, s - 1 + l) },
+  LEFT: (a) => { const n = a[1] === undefined ? 1 : num(a[1]); return isErr(n) ? n : n < 0 ? ERR.value('a negative number of characters is not a length') : str(a[0]).slice(0, Math.trunc(n)) },
+  RIGHT: (a) => { const n = a[1] === undefined ? 1 : num(a[1]), t = str(a[0]); return isErr(n) ? n : n < 0 ? ERR.value('a negative number of characters is not a length') : t.slice(Math.max(0, t.length - Math.trunc(n))) },
+  MID: (a) => { const s = num(a[1] ?? null); const l = num(a[2] ?? null); return isErr(s) ? s : isErr(l) ? l : s < 1 || l < 0 ? ERR.value('MID counts characters from 1, and a length is not negative') : str(a[0]).slice(Math.trunc(s) - 1, Math.trunc(s) - 1 + Math.trunc(l)) },
   LOWER: (a) => str(a[0]).toLowerCase(),
   UPPER: (a) => str(a[0]).toUpperCase(),
-  TRIM: (a) => str(a[0]).trim().replace(/\s+/g, ' '),
-  SUBSTITUTE: (a) => str(a[0]).split(str(a[1])).join(str(a[2])),
-  FIND: (a) => { const i = str(a[1]).indexOf(str(a[0])); return i < 0 ? ERR.na() : i + 1 },
+  // spaces only: a line break or a non-breaking space from a web page stays, as in Excel
+  TRIM: (a) => str(a[0]).replace(/^ +| +$/g, '').replace(/ +/g, ' '),
+  SUBSTITUTE: (a) => {
+    const t = str(a[0]), was = str(a[1]), to = str(a[2])
+    if (was === '') return t
+    if (a[3] === undefined) return t.split(was).join(to)
+    const k = num(a[3])
+    if (isErr(k)) return k
+    if (k < 1) return ERR.value('SUBSTITUTE counts occurrences from 1')
+    let at = -was.length
+    for (let i = 0; i < Math.trunc(k); i++) { at = t.indexOf(was, at + was.length); if (at < 0) return t }
+    return t.slice(0, at) + to + t.slice(at + was.length)
+  },
+  FIND: (a) => {
+    const from = a[2] === undefined ? 1 : num(a[2]), t = str(a[1])
+    if (isErr(from)) return from
+    if (from < 1 || from > t.length + 1) return ERR.value(`FIND starts at character 1, and "${t}" has ${t.length}`)
+    const i = t.indexOf(str(a[0]), Math.trunc(from) - 1)
+    return i < 0 ? ERR.value(`"${str(a[0])}" is not in "${t}"`) : i + 1
+  },
   YEAR: (a) => { const d = asDate(a[0]); return d ? partsOf(d).y : notDate(a[0]) },
   MONTH: (a) => { const d = asDate(a[0]); return d ? partsOf(d).mo : notDate(a[0]) },
   DAY: (a) => { const d = asDate(a[0]); return d ? partsOf(d).d : notDate(a[0]) },
@@ -980,7 +1330,10 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
 export const VOLATILE = new Set(['TODAY', 'NOW'])
 
 /** Dispatched by name in `callFn`: two per-row dates and one unbroadcast holiday list. */
-const WORKDAYS = ['NETWORKDAYS', 'WORKDAY']
+const WORKDAYS = ['NETWORKDAYS', 'WORKDAY', 'NETWORKDAYS.INTL', 'WORKDAY.INTL']
+
+/** Dispatched by name in `callFn`: they read where a reference IS (`position`). */
+const POSITIONAL = ['ROW', 'COLUMN', 'ROWS', 'COLUMNS']
 
 export interface EvalCtx {
   /** column name (or id) → its values */
@@ -988,25 +1341,149 @@ export interface EvalCtx {
   n: number
   /** frozen at commit; a document opened in 2030 shows the number it was saved with */
   now?: string
+  /**
+   * OPTIONAL. Set by a CELL formula's caller to receive what an outermost
+   * `SPARKLINE(...)` should draw (sparkline.ts). The value stays blank; this
+   * is the side channel the picture travels on.
+   */
+  spark?: { root?: unknown; spec?: SparkSpec }
+  /**
+   * OPTIONAL. True for a CELL formula (cellformula.ts), where a value can be a
+   * RECTANGLE: an array constant of more than one value is one, and two
+   * rectangles of different shapes pair by Excel's broadcasting. Absent in a
+   * COLUMN expression, where a vector is one value per row — there, a
+   * multi-value constant is #VALUE! rather than a row-by-row zip that Excel
+   * would never produce. See ARRAY_CONST_NOTE.
+   */
+  grid?: boolean
+  /**
+   * A CELL formula is being evaluated (cellformula.ts), so a vector here is a
+   * RANGE or an array — not a column of rows. The one place that changes an
+   * answer is CONCAT: over a range it joins every cell (`CONCAT(B1:B3)` is
+   * "abc", Excel's answer), while in a column expression `CONCAT(First, Last)`
+   * stays per row.
+   */
+  array?: boolean
+  /** A QUERY's comparison (steps.ts): a quoted number is the number, 1 is TRUE, and an
+   *  empty text is a blank. SQL's reading, which Excel's is not. */
+  loose?: boolean
+  /** The cell being computed (0-based), for ROW() and COLUMN() with no argument. */
+  at?: { row: number; col: number }
+  /**
+   * Names LET and LAMBDA have bound, lower-cased, innermost last written. Read
+   * BEFORE `cols`, so `LET(x, 2, x)` is 2 even on a sheet with a column `x` —
+   * Excel's rule that a LET name shadows everything outside it.
+   */
+  scope?: ReadonlyMap<string, Cell | Vec | Lambda>
+  /** How many LAMBDA calls deep this evaluation is — see `LAMBDA_DEPTH`. */
+  depth?: number
+  /**
+   * LINK MODE: HYPERLINK returns its link_location instead of its label, so
+   * the same formula evaluated twice says what a cell SHOWS and where it GOES.
+   * Only cellformula.ts sets it, and only for a formula that names HYPERLINK.
+   */
+  link?: boolean
+}
+
+/**
+ * A LAMBDA, as a value that can be handed to MAP or bound by LET — never a
+ * CELL value. A lambda that reaches a cell uncalled is `#CALC!`, Excel's answer,
+ * so it is kept out of `Cell` entirely: only the places that take a function
+ * (`lambdaOf`) can ever hold one.
+ *
+ * `builtin` is Excel's eta form, `BYROW(A1:C3, SUM)`: a function NAME where a
+ * LAMBDA would go, meaning "call this with the value".
+ */
+export class Lambda {
+  params: string[]
+  body: Node | null
+  ctx: EvalCtx
+  builtin?: string
+  constructor(params: string[], body: Node | null, ctx: EvalCtx, builtin?: string) {
+    this.params = params; this.body = body; this.ctx = ctx; this.builtin = builtin
+  }
 }
 
 function evalNode(node: Node, ctx: EvalCtx): Cell | Vec {
   switch (node.k) {
     case 'lit': return node.v
+    case 'arr': return arrayValue(node, ctx)
     case 'ref': {
+      const own = ctx.scope?.get(node.name.toLowerCase())
+      if (own !== undefined) return own instanceof Lambda ? uncalled() : own
       const v = ctx.cols.get(node.name) ?? ctx.cols.get(node.name.toLowerCase())
       return v ?? ERR.name(node.name)
     }
+    // `undefined` IS the missing argument — see the node's own note.
+    case 'missing': return undefined as unknown as Cell
+    case 'val': return node.v
+    case 'invoke': {
+      const f = lambdaOf(node.fn, ctx)
+      if (isErr(f)) return f
+      return invoke(f, node.args.map((a) => evalNode(a, ctx)), ctx)
+    }
     case 'neg': {
       const e = evalNode(node.e, ctx)
-      return map1(e, (x) => { const n = num(x); return isErr(n) ? n : -n })
+      const minus = (x: Cell): Cell => { const n = num(x); return isErr(n) ? n : -n }
+      return ctx.grid && isVec(e) && writtenSize(e) !== '1x1' ? elementwise([e], ([x]) => minus(x)) : map1(e, minus)
     }
-    case 'bin': return binop(node.op, evalNode(node.l, ctx), evalNode(node.r, ctx))
+    case 'bin': {
+      // (a sum of thousands is that deep on the left: down it by steps, not by calls)
+      const chain: Array<Node & { k: 'bin' }> = []
+      let first: Node = node
+      while (first.k === 'bin') { chain.push(first); first = first.l }
+      let l = evalNode(first, ctx)
+      for (let i = chain.length - 1; i >= 0; i--) {
+        const op = chain[i].op, r = evalNode(chain[i].r, ctx)
+        l = !ctx.loose ? (ctx.grid ? binopGrid(op, l, r) : binop(op, l, r)) : LOOSE_OPS.has(op) ? carryLoose(op, l, r)
+          : op !== '&' ? binop(op, map1(l, unempty), map1(r, unempty)) : ctx.grid ? binopGrid(op, l, r) : binop(op, l, r)
+      }
+      return l
+    }
     case 'call': return callFn(node, ctx)
   }
 }
 
-const isVec = (v: Cell | Vec): v is Vec => Array.isArray(v)
+const isVec = (v: Cell | Vec | undefined): v is Vec => Array.isArray(v)
+
+/**
+ * ARRAY_CONST_NOTE. What `{…}` evaluates to.
+ *
+ * `{2}` is the SCALAR 2. Excel pairs a 1×1 array with anything as a scalar
+ * (`=A1:A3*{2}` is {2;4;6}), and before array constants were parsed the braces
+ * were skipped, so a stored `x*{2}` has always meant `x*2` — it must not
+ * change value.
+ *
+ * More than one value is a rectangle, which only a CELL formula has room for
+ * (`ctx.grid`). In a column expression each row is one value, and Excel's
+ * answer to `[@x]+{10,20}` in a table is a spill per row, which a column
+ * cannot hold — so it is #VALUE! with a reason, never a zip that pads with 0.
+ */
+function arrayValue(node: Node & { k: 'arr' }, ctx: EvalCtx): Cell | Vec {
+  if (node.v.length === 1) return node.v[0]
+  if (!ctx.grid) {
+    return ERR.value('an array constant with more than one value works only in a cell formula; a column holds one value per row')
+  }
+  const out = node.v.slice()
+  if (node.cols > 1) (out as Vec & Shaped).__cols = node.cols
+  return out
+}
+
+/**
+ * An operator between two RECTANGLES, in a cell formula — Excel's broadcasting.
+ *
+ * Same shape: element by element (identical to `binop`). Different shapes: the
+ * result is max(rows) × max(cols); a side that is one row (or one column) wide
+ * repeats along that axis, and a position past the end of a side that is
+ * neither is #N/A. So `={1,2}+{1;2}` is {2,3;3,4} and `=A1:A3+{10,20}` is 3×2
+ * — Excel's answers. A scalar on either side goes straight to `binop`.
+ */
+function binopGrid(op: string, l: Cell | Vec, r: Cell | Vec): Cell | Vec {
+  if (!isVec(l) && !isVec(r)) return binop(op, l, r)
+  // (two single cells, by far the commonest)
+  if ((!isVec(l) || l.length === 1) && (!isVec(r) || r.length === 1) && [l, r].every((v) => !isVec(v) || writtenSize(v) === '1x1')) return binop(op, l, r)
+  return elementwise([l, r], ([x, y]) => binop(op, x, y) as Cell)
+}
 const at = (v: Cell | Vec, i: number): Cell => (isVec(v) ? v[i] ?? null : v)
 
 /**
@@ -1052,18 +1529,11 @@ function binop(op: string, l: Cell | Vec, r: Cell | Vec): Cell | Vec {
     if (isErr(x)) return x
     if (isErr(y)) return y
     if (op === '&') return str(x) + str(y)
-    if (op === '=') return looseEq(x, y)
-    if (op === '<>') return !looseEq(x, y)
+    if (op === '=') return compareValues(x, y) === 0
+    if (op === '<>') return compareValues(x, y) !== 0
     if (op === '<' || op === '>' || op === '<=' || op === '>=') {
-      // two moments compare as moments — `"9:05" < "12:30"` is TRUE, which
-      // their text is not, and a date against a datetime compares the instant
-      const c = compareTemporal(x, y)
-      if (c !== null) return op === '<' ? c < 0 : op === '>' ? c > 0 : op === '<=' ? c <= 0 : c >= 0
-      const a = typeof x === 'string' && typeof y === 'string' ? x : num(x)
-      const b = typeof x === 'string' && typeof y === 'string' ? y : num(y)
-      if (isErr(a)) return a
-      if (isErr(b)) return b
-      return op === '<' ? a < b : op === '>' ? a > b : op === '<=' ? a <= b : a >= b
+      const c = compareValues(x, y)
+      return op === '<' ? c < 0 : op === '>' ? c > 0 : op === '<=' ? c <= 0 : c >= 0
     }
     if (op === '+' || op === '-') {
       const plain = (v: Cell): number | null => {
@@ -1072,16 +1542,16 @@ function binop(op: string, l: Cell | Vec, r: Cell | Vec): Cell | Vec {
         return isErr(n) ? null : n
       }
       const d = temporalArith(op, x, y, plain(x), plain(y))
-      if (d) return 'refuse' in d ? ERR.value(d.refuse) : d.value
+      if (d) return d.value
     }
     const a = num(x); if (isErr(a)) return a
     const b = num(y); if (isErr(b)) return b
     switch (op) {
-      case '+': return a + b
-      case '-': return a - b
-      case '*': return a * b
-      case '/': return b === 0 ? ERR.div0() : a / b
-      case '^': return a ** b
+      case '+': return finite(settled(a + b, a, b))
+      case '-': return finite(settled(a - b, a, b))
+      case '*': return finite(a * b)
+      case '/': return b === 0 ? ERR.div0() : finite(a / b)
+      case '^': return power(a, b)
       default: return ERR.value(`unknown operator ${op}`)
     }
   }
@@ -1089,25 +1559,242 @@ function binop(op: string, l: Cell | Vec, r: Cell | Vec): Cell | Vec {
   return carryShape(Array.from({ length: n }, (_, i) => one(at(l, i), at(r, i))), l, r)
 }
 
-const looseEq = (x: Cell, y: Cell): boolean => {
-  const c = compareTemporal(x, y)
-  if (c !== null) return c === 0
-  if (typeof x === 'number' || typeof y === 'number') {
-    const a = num(x); const b = num(y)
-    return !isErr(a) && !isErr(b) && a === b
+const unempty = (x: Cell): Cell => (x === '' ? null : x)
+const LOOSE_OPS = new Set(['=', '<>', '<', '>', '<=', '>='])
+function looseCompare(x: Cell, y: Cell): number | FormulaError {
+  const none = (v: Cell): boolean => v == null || v === ''
+  if (none(x) && none(y)) return 0
+  // TRUE is 'true' and 1; a blank is not FALSE
+  if (typeof x === 'boolean' || typeof y === 'boolean') {
+    const yes = (v: Cell): Cell => (typeof v !== 'string' ? v : /^true$/i.test(v) ? true : /^false$/i.test(v) ? false : v)
+    if (none(x)) return -1
+    if (none(y)) return 1
+    x = yes(x); y = yes(y)
   }
-  return String(x ?? '').toLowerCase() === String(y ?? '').toLowerCase()
+  if (typeof x === 'string' && typeof y === 'string') {
+    const a = numberIn(x), b = numberIn(y)
+    return a !== null && b !== null ? a - b : x.toLowerCase() === y.toLowerCase() ? 0 : compareText(x, y)
+  }
+  const a = num(x === '' ? null : x), b = num(y === '' ? null : y)
+  return isErr(a) ? a : isErr(b) ? b : a - b
+}
+function carryLoose(op: string, l: Cell | Vec, r: Cell | Vec): Cell | Vec {
+  const one = (x: Cell, y: Cell): Cell => {
+    if (isErr(x)) return x
+    if (isErr(y)) return y
+    const c = looseCompare(x, y)
+    if (op === '=') return c === 0
+    if (op === '<>') return c !== 0
+    // a word has no place among numbers, and the query says so
+    if (isErr(c)) return c
+    return op === '<' ? c < 0 : op === '>' ? c > 0 : op === '<=' ? c <= 0 : c >= 0
+  }
+  const n = isVec(l) ? l.length : isVec(r) ? r.length : -1
+  return n < 0 ? one(l as Cell, r as Cell) : carryShape(Array.from({ length: n }, (_, i) => one(at(l, i), at(r, i))), l, r)
 }
 
-/** `">100"`, `"North"`, `42` — the criteria form SUMIF/COUNTIF take. */
-function matches(v: Cell, crit: Cell): boolean {
-  const c = str(crit).trim()
-  const m = c.match(/^(<=|>=|<>|<|>|=)\s*(.*)$/)
-  if (!m) return looseEq(v, crit)
-  const [, op, rest] = m
-  const target: Cell = rest === '' ? null : Number.isFinite(Number(rest)) ? Number(rest) : rest
-  const r = binop(op === '=' ? '=' : op, v, target)
-  return bool(r as Cell)
+// --- SUMIF, COUNTIFS and the rest -------------------------------------------------
+//
+// What a criterion means is xlrules.ts's (`criterionOf`). Here: which rows meet all of
+// them, for one criterion or for a list, and what is then worked out from those rows.
+
+interface Pair { range: Vec; crit: Cell | Vec }
+
+/** The size a range was WRITTEN, which is what has to agree; it is clipped to its cells. */
+const writtenSize = (v: Cell | Vec): string => {
+  if (!isVec(v)) return '1x1'
+  const q = written(v)
+  return `${q.rows}x${q.cols}`
+}
+
+/**
+ * `answer(rows)` for each criterion of a list, or once for a single one.
+ *
+ * A list is looked up and not walked: a table column `COUNTIF(Region, Region)` over
+ * 100,000 rows would otherwise be ten thousand million comparisons.
+ */
+function conditional(name: string, pairs: Pair[], target: Vec | null, fn: Fold | 'COUNT'): Cell | Vec {
+  const size = writtenSize(pairs[0].range)
+  if (pairs.some((p) => writtenSize(p.range) !== size) || (target && writtenSize(target) !== size)) {
+    return ERR.value(`${name}'s ranges must be the same size`)
+  }
+  const n = Math.max(target?.length ?? 0, ...pairs.map((p) => p.range.length)), w = written(pairs[0].range)
+  // the empty cells past the last filled one: they meet `""` and `"<>x"` like any other
+  const beyond = Math.max(0, w.rows * w.cols - n)
+  const read = (c: Cell): Criterion | FormulaError => {
+    const k = criterionOf(isErr(c) ? c.code : c, (v) => (isErr(v) ? v.code : null))
+    return typeof k === 'string' ? ERR.value(`"${k}" can be read as two different days. Write it as 2026-03-04.`) : k
+  }
+  const made = pairs.map(() => new Map<Cell, Criterion | FormulaError>())
+  const critOf = (i: number, v: Cell): Criterion | FormulaError => {
+    let k = made[i].get(v)
+    if (!k) { k = read(v); made[i].set(v, k) }
+    return k
+  }
+  const dims = pairs.map((p) => (isVec(p.crit) ? shapeOf(p.crit) : { rows: 1, cols: 1 }))
+  const rows = Math.max(...dims.map((d) => d.rows)), cols = Math.max(...dims.map((d) => d.cols)), asks = rows * cols
+  if (asks > SEQUENCE_MAX) return ERR.spill(`${name} was given more criteria than one formula may place answers for`)
+  const answer = (rows: number[], cs: Criterion[]): Cell =>
+    target ? ofRows(target, fn as Fold)(rows) : rows.length + (beyond && cs.every((c) => c.test(null)) ? beyond : 0)
+  const one = pairs.map((p) => (isVec(p.crit) ? p.crit[0] ?? null : p.crit))
+  const all = (vals: Cell[]): Criterion[] | FormulaError => {
+    const cs: Criterion[] = []
+    for (let i = 0; i < pairs.length; i++) { const c = critOf(i, vals[i]); if (isErr(c)) return c; cs.push(c) }
+    return cs
+  }
+  const walk = (vals: Cell[]): Cell => {
+    const cs = all(vals)
+    if (isErr(cs)) return cs
+    const met: number[] = []
+    for (let i = 0; i < n; i++) if (cs.every((c, q) => c.test(pairs[q].range[i] ?? null))) met.push(i)
+    return answer(met, cs)
+  }
+  if (asks === 1) return walk(one)
+  let work = 0
+  const once = asks <= 8 ? walk : many()
+  lifted.n++
+  const out: Vec = new Array(asks)
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    let off = false
+    const vals = pairs.map((p, i) => {
+      if (!isVec(p.crit)) return p.crit
+      const y = dims[i].rows === 1 ? 0 : r, x = dims[i].cols === 1 ? 0 : c
+      if (y >= dims[i].rows || x >= dims[i].cols) { off = true; return null }
+      return p.crit[y * dims[i].cols + x] ?? null
+    })
+    out[r * cols + c] = off ? ERR.na() : once(vals)
+    // (all of it: half a column of answers could pass for the whole)
+    if (work > WORK_MAX) return ERR.value(`${name} would compare every row with every other, which is too much for this many rows`)
+  }
+  return shaped(out, cols)
+
+  /**
+   * For a long list of criteria. The rows are put in groups by what must be equal, and each
+   * group in order by the one criterion left, with what its first and its last so many rows
+   * come to: then `COUNTIFS(Shop, Shop, Sales, ">"&Sales)` is a lookup for each row.
+   */
+  function many(): (vals: Cell[]) => Cell {
+    const lists: number[] = [], fixed: Array<[number, Criterion]> = []
+    let refused: FormulaError | null = null
+    pairs.forEach((p, i) => {
+      if (isVec(p.crit)) { lists.push(i); return }
+      const c = critOf(i, p.crit)
+      if (isErr(c)) refused ??= c
+      else fixed.push([i, c])
+    })
+    if (refused) return () => refused
+    const base: number[] = []
+    for (let i = 0; i < n; i++) if (fixed.every(([q, c]) => c.test(pairs[q].range[i] ?? null))) base.push(i)
+    const keyMemo = new Map<number, string[]>(), numMemo = new Map<number, Float64Array>()
+    const keysOf = (i: number): string[] => {
+      let k = keyMemo.get(i)
+      if (!k) { const g = pairs[i].range; k = Array.from({ length: n }, (_, r) => { const v = g[r] ?? null; return isErr(v) ? 'x' : criterionKey(v) }); keyMemo.set(i, k) }
+      return k
+    }
+    const numsOf = (i: number): Float64Array => {
+      let k = numMemo.get(i)
+      if (!k) { const g = pairs[i].range; k = Float64Array.from({ length: n }, (_, r) => { const v = numberIn(g[r]); return v === null ? NaN : digits15(v) }); numMemo.set(i, k) }
+      return k
+    }
+    const grouped = new Map<string, Map<string, number[]>>()
+    const groupOf = (keyed: number[], cs: Criterion[]): number[] => {
+      if (!keyed.length) return base
+      const by = keyed.join()
+      let m = grouped.get(by)
+      if (!m) {
+        m = new Map()
+        const ks = keyed.map(keysOf)
+        for (const r of base) { const k = ks.map((x) => x[r]).join('\u001f'), at = m.get(k); if (at) at.push(r); else m.set(k, [r]) }
+        grouped.set(by, m)
+      }
+      return m.get(keyed.map((i) => cs[i].key).join('\u001f')) ?? []
+    }
+    // what may be added up from both ends: plain numbers (of dates, the answer is a date)
+    const simple = !target || (fn === 'SUM' ? !target.some(isErr) : target.every((v) => typeof v === 'number' || (!isErr(v) && numberIn(v) === null)))
+    const join = (a: number, b: number): number => (fn === 'MIN' ? Math.min(a, b) : fn === 'MAX' ? Math.max(a, b) : a + b)
+    const none = fn === 'MIN' ? Infinity : fn === 'MAX' ? -Infinity : 0
+    interface Line { v: number[]; spans: Map<string, [number, number]>; size: number; up: number[]; down: number[]; upN: number[]; downN: number[] }
+    const lines = new Map<string, Line>()
+    const lineOf = (id: string, i: number, rows: number[], order: boolean): Line => {
+      let l = lines.get(id)
+      if (l) return l
+      l = { v: [], spans: new Map(), size: 0, up: [none], down: [], upN: [0], downN: [] }
+      let at = rows
+      if (order) {
+        const x = numsOf(i)
+        at = rows.filter((r) => x[r] === x[r]).sort((p, q) => x[p] - x[q])
+        l.v = at.map((r) => x[r])
+      } else {
+        const x = keysOf(i), m = new Map<string, number[]>()
+        for (const r of rows) { const a = m.get(x[r]); if (a) a.push(r); else m.set(x[r], [r]) }
+        at = []
+        for (const [k, a] of m) { l.spans.set(k, [at.length, at.length + a.length]); for (const r of a) at.push(r) }
+      }
+      l.size = at.length
+      if (target) {
+        const t = at.map((r) => numberIn(target[r]))
+        l.down = new Array(at.length + 1); l.downN = new Array(at.length + 1)
+        l.down[at.length] = none; l.downN[at.length] = 0
+        t.forEach((v, k) => { l!.up.push(v === null ? l!.up[k] : join(l!.up[k], v)); l!.upN.push(l!.upN[k] + (v === null ? 0 : 1)) })
+        for (let k = at.length - 1; k >= 0; k--) { const v = t[k]; l.down[k] = v === null ? l.down[k + 1] : join(v, l.down[k + 1]); l.downN[k] = l.downN[k + 1] + (v === null ? 0 : 1) }
+      }
+      lines.set(id, l)
+      return l
+    }
+    /** what the first `a` rows and those from `b` on come to */
+    const ends = (l: Line, a: number, b: number, cs: Criterion[]): Cell => {
+      if (!target) return a + l.size - b + (beyond && cs.every((c) => c.test(null)) ? beyond : 0)
+      const v = join(l.up[a], l.down[b]), k = l.upN[a] + l.downN[b]
+      return fn === 'SUM' ? v : fn === 'AVERAGE' ? (k ? v / k : ERR.div0()) : k ? v : 0
+    }
+    const testOf = (c: Criterion, i: number): { at: (r: number) => boolean; cost: number } => {
+      if (c.than) {
+        const x = numsOf(i), y = digits15(c.than.n), op = c.than.op
+        return { cost: 1, at: op === '<' ? (r) => x[r] < y : op === '<=' ? (r) => x[r] <= y : op === '>' ? (r) => x[r] > y : (r) => x[r] >= y }
+      }
+      if (c.but !== undefined) { const x = keysOf(i), y = c.but; return { cost: 2, at: (r) => x[r] !== y } }
+      return { cost: 40, at: (r) => c.test(pairs[i].range[r] ?? null) }
+    }
+    const same = new Map<string, Cell>()
+    return (vals) => {
+      const cs = all(vals)
+      if (isErr(cs)) return cs
+      const memo = lists.map((i) => cs[i].key ?? `?${typeof vals[i]}${String(vals[i])}`).join('\u001f')
+      const had = same.get(memo)
+      if (had !== undefined) return had
+      const keyed = lists.filter((i) => cs[i].key !== undefined), rest = lists.filter((i) => cs[i].key === undefined)
+      const rows = groupOf(keyed, cs)
+      const c = rest.length === 1 ? cs[rest[0]] : null
+      let v: Cell
+      if (!rest.length) v = answer(rows, cs)
+      else if (c && simple && rows.length > 16 && (c.than || c.but !== undefined)) {
+        const l = lineOf(`${c.than ? '<' : '!'}${rest[0]}|${keyed.join()}|${keyed.map((i) => cs[i].key).join('\u001f')}`, rest[0], rows, !!c.than)
+        if (c.than) {
+          const x = digits15(c.than.n), op = c.than.op, k = below(l.v, x, op === '<=' || op === '>')
+          v = op[0] === '<' ? ends(l, k, l.size, cs) : ends(l, 0, k, cs)
+        } else { const [a, b] = l.spans.get(c.but!) ?? [l.size, l.size]; v = ends(l, a, b, cs) }
+      } else {
+        const tests = rest.map((i) => testOf(cs[i], i)).sort((a, b) => a.cost - b.cost), met: number[] = []
+        for (const r of rows) if (tests.every((x) => x.at(r))) met.push(r)
+        work += rows.length * tests[0].cost + met.length * 5
+        v = answer(met, cs)
+      }
+      same.set(memo, v)
+      return v
+    }
+  }
+}
+type Fold = 'SUM' | 'AVERAGE' | 'MIN' | 'MAX'
+/** Comparisons one formula may make: a few seconds of them. */
+const WORK_MAX = 200_000_000
+
+/** SUM, AVERAGE, MIN or MAX of the rows that met the criteria. */
+function ofRows(target: Vec, fn: Fold): (rows: number[]) => Cell {
+  return (rows) => {
+    const v: Vec = []
+    for (const i of rows) { const x = target[i] ?? null; if (isErr(x)) return x; v.push(x) }
+    return AGG[fn](v)
+  }
 }
 
 // --- lookups ----------------------------------------------------------------
@@ -1144,12 +1831,29 @@ export interface Shaped {
   /**
    * Which of these values the VIEW is hiding, one flag per element, row-major.
    *
-   * A filter is view state (grid.ts), never document state, so this is the
-   * only way the view can reach an expression at all. Absent = nothing is
+   * A dataset's filter is view state (grid.ts), never document state, so this is
+   * the only way the view can reach an expression at all. A spreadsheet's is in
+   * the document (sheetfilter.ts) and comes the same way. Absent = nothing is
    * hidden, which is the truth on an unfiltered sheet and the whole of what a
    * column expression can ever say.
    */
   __hidden?: boolean[]
+  /** What an array worked out from a range covered, when only its filled part was worked
+   *  out; every cell past that is `__tail` (see `elementwise`). */
+  __full?: { rows: number; cols: number }
+  __tail?: Cell
+  /** Which are in a row folded away or hidden by hand: SUBTOTAL(9, …) counts those and
+   *  SUBTOTAL(109, …) does not. */
+  __folded?: boolean[]
+  /** Which are themselves SUBTOTALs, which a total over them must not count again. */
+  __subtotal?: boolean[]
+  /**
+   * Where a bound reference was WRITTEN (0-based head) and how many rows and
+   * columns it covers as written — before any clipping to the cells a sheet
+   * holds. Set by cellformula.ts; read by ROW, COLUMN, ROWS and COLUMNS, which
+   * ask about the address and never about the cells.
+   */
+  __at?: { row: number; col: number; rows: number; cols: number }
 }
 
 /**
@@ -1167,11 +1871,11 @@ export const markHidden = (v: Vec, mask: boolean[]): Vec => {
   return v
 }
 
-/** The elements a view is showing. Unmarked = all of them. */
-const visibleIn = (v: Cell | Vec): Vec => {
+/** What a SUBTOTAL or AGGREGATE totals of a range. */
+const totalled = (v: Cell | Vec, filtered: boolean, folded: boolean, nested: boolean): Vec => {
   if (!isVec(v)) return [v]
-  const mask = (v as Vec & Shaped).__hidden
-  return mask ? v.filter((_, i) => !mask[i]) : v
+  const { __hidden: h, __folded: f, __subtotal: n } = v as Vec & Shaped
+  return h || f || n ? v.filter((_, i) => !(filtered && h?.[i]) && !(folded && f?.[i]) && !(nested && n?.[i])) : v
 }
 const shapeOf = (v: Vec): { rows: number; cols: number } => {
   const s = v as Vec & Shaped
@@ -1187,6 +1891,98 @@ const shapeOf = (v: Vec): { rows: number; cols: number } => {
  */
 export const vecShape = (v: Vec): { rows: number; cols: number } => shapeOf(v)
 
+/** The size of a range as WRITTEN: `A1:A10` is ten rows though the sheet fills three. */
+const written = (v: Vec): { rows: number; cols: number } => {
+  const s = v as Vec & Shaped, q = shapeOf(v)
+  const w = s.__at ?? s.__full
+  return w ? { rows: Math.max(w.rows, v.length ? q.rows : 0), cols: Math.max(w.cols, v.length ? q.cols : 0) } : q
+}
+const tailOf = (v: Vec): Cell => (v as Vec & Shaped).__tail ?? null
+/** More than this and only the filled part of a range is worked out, with one cell for all
+ *  the empty ones after it: `A:A="x"` is a million of them. */
+const PAD_MAX = 100_000
+
+/** `v` as a full rectangle of `rows` × `cols`, blanks (or its tail) where nothing is held. */
+function padTo(v: Vec, rows: number, cols: number): Vec {
+  const q = shapeOf(v), held = v.length ? q.rows : 0
+  if (held === rows && q.cols === cols) return v
+  const t = tailOf(v), out: Vec = new Array(rows * cols)
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) out[r * cols + c] = r < held && c < q.cols ? v[r * q.cols + c] ?? null : t
+  return shaped(out, cols)
+}
+/** An array with its empty end put back, for whatever has to see those cells. A plain range
+ *  is left as it is: to a total, a blank past the last filled cell is nothing. */
+const whole = (v: Cell | Vec): Cell | Vec => (isVec(v) && (v as Vec & Shaped).__full ? toEnd(v) : v)
+/** The same for a range too, where its blanks are part of the answer. */
+const toEnd = (v: Cell | Vec): Cell | Vec => {
+  if (!isVec(v)) return v
+  const w = written(v)
+  if (!(v as Vec & Shaped).__full && w.rows * w.cols > PAD_MAX) return v
+  return padTo(v, w.rows, w.cols)
+}
+
+const TO_END = new Set(['TRANSPOSE', 'SORT', 'UNIQUE', 'CORREL', 'SLOPE', 'INTERCEPT', 'RSQ', 'STEYX', 'FORECAST', 'FORECAST.LINEAR'])
+
+/** FILTER's list and its conditions, as far as either is filled: `FILTER(A:A, B:B>9)`. The
+ *  empty end is left off when its condition is not met, and put on when it is. */
+function evenly(a: Array<Cell | Vec>): Array<Cell | Vec> {
+  const [v, inc, ...rest] = a
+  if (!isVec(v) || !isVec(inc)) return a.map(whole)
+  const p = written(v), q = written(inc)
+  if (p.rows !== q.rows || q.cols !== 1 || p.rows === 1) return a.map(whole)
+  const t = tailOf(inc), rows = t === null || t === false || t === 0 ? Math.max(1, v.length ? shapeOf(v).rows : 0, inc.length) : p.rows
+  return [padTo(v, rows, p.cols), padTo(inc, rows, 1), ...rest.map(whole)]
+}
+
+/**
+ * How often a range was taken cell by cell where one value belongs. Excel does that only in
+ * an array formula, so a cell that did it has to be written as one (`CellResult.array`).
+ */
+export const lifted = { n: 0 }
+
+/**
+ * A function of single values, over arrays of any shapes: Excel's way. One row or one
+ * column is repeated, and past the end of anything longer is #N/A. Ranges count at the size
+ * they are written, so `A1:A10=""` is ten answers when three cells are filled.
+ */
+function elementwise(args: Array<Cell | Vec>, f: (a: Cell[]) => Cell): Cell | Vec {
+  const dims = args.map((a) => (isVec(a) ? written(a) : null))
+  const rows = Math.max(1, ...dims.map((d) => d?.rows ?? 1)), cols = Math.max(1, ...dims.map((d) => d?.cols ?? 1))
+  if (rows * cols > 1) lifted.n++
+  if (cols > 16_384 || (rows * cols > SEQUENCE_MAX && rows < 1_048_576)) return ERR.spill('that is more cells than one formula may place')
+  // the rows anything is held in, when the rest is one long blank
+  let held = rows
+  if (rows * cols > PAD_MAX && args.every((a, i) => !isVec(a) || dims[i]!.rows === rows || dims[i]!.rows === 1)) {
+    held = Math.max(1, ...args.map((a, i) => (isVec(a) && dims[i]!.rows === rows ? (a.length ? shapeOf(a).rows : 0) : 1)))
+  }
+  const vs = args.map((a, i) => (isVec(a) ? padTo(a, dims[i]!.rows === 1 ? 1 : Math.min(dims[i]!.rows, held), dims[i]!.cols) : a))
+  const calc = (n: number, from: Array<Cell | Vec>): Vec => {
+    const out: Vec = new Array(n * cols)
+    for (let r = 0; r < n; r++) for (let c = 0; c < cols; c++) {
+      let off = false
+      const one = from.map((a, i) => {
+        if (!isVec(a)) return a
+        const d = dims[i]!, y = d.rows === 1 ? 0 : r, x = d.cols === 1 ? 0 : c
+        if (y >= d.rows || x >= d.cols) { off = true; return null }
+        return a[y * d.cols + x] ?? null
+      })
+      out[r * cols + c] = off ? ERR.na() : f(one)
+    }
+    return shaped(out, cols)
+  }
+  const out = calc(held, vs)
+  if (held === rows) return out
+  // one row of the empty part stands for all of it, where every column of it agrees
+  const end = calc(1, args.map((a, i) => (isVec(a) ? (dims[i]!.rows === 1 ? a : Array(dims[i]!.cols).fill(tailOf(a))) : a)))
+  if (end.every((x) => x === end[0])) {
+    ;(out as Vec & Shaped).__full = { rows, cols }
+    if (end[0] !== null) (out as Vec & Shaped).__tail = end[0]
+    return out
+  }
+  if (rows * cols > SEQUENCE_MAX) return ERR.spill('that is more cells than one formula may place')
+  return calc(rows, args.map((a, i) => (isVec(a) ? padTo(a, dims[i]!.rows, dims[i]!.cols) : a)))
+}
+
 /** Row-major cell at (r, c) of a shaped range. */
 const cellAt = (v: Vec, r: number, c: number): Cell => {
   const { cols } = shapeOf(v)
@@ -1194,30 +1990,274 @@ const cellAt = (v: Vec, r: number, c: number): Cell => {
 }
 
 /**
- * First index in `hay` matching `needle`.
+ * MATCH's search, which VLOOKUP, HLOOKUP and LOOKUP share. `mode` 0 is the first cell that
+ * is the value (a text may use `*`, `?`, `~`), 1 the largest that is not above it in a list
+ * going up, -1 the smallest that is not below it in a list going down. Only values of the
+ * same kind are looked at, and blanks and errors never: LOOKUP(2, 1/(A1:A9<>""), B1:B9)
+ * depends on that.
  *
- * EXACT by default, and that is a deliberate departure from VLOOKUP's legacy
- * 4th argument defaulting to TRUE (approximate). An approximate match on
- * UNSORTED data returns a confidently wrong row, and that default has produced
- * more quiet spreadsheet errors than any other single thing in Excel. Ours
- * defaults to exact; approximate is available by asking for it.
+ * A LIST THAT DOES NOT GO UP. Excel halves its way through it and answers with whatever it
+ * lands on. That is refused here, except where every reading agrees: a value above all of
+ * them finds the last (`MATCH(9E307, A:A)`).
  */
-function findIndex(hay: Vec, needle: Cell, approx = false): number {
-  if (!approx) {
-    for (let i = 0; i < hay.length; i++) if (looseEq(hay[i], needle)) return i
-    return -1
+function matchAt(hay: Vec, needle: Cell, mode: number): number | FormulaError {
+  if (isErr(needle)) return needle
+  const want: Cell = needle ?? 0
+  if (mode === 0) {
+    if (typeof want === 'string' && hasWild(want)) {
+      const g = globOf(want)
+      const i = hay.findIndex((x) => typeof x === 'string' && x !== '' && globAt(g, x.toLowerCase()) && numberIn(x) === null)
+      return i < 0 ? ERR.na() : i
+    }
+    for (let i = 0; i < hay.length; i++) { const x = hay[i]; if (x != null && !isErr(x) && compareValues(x, want) === 0) return i }
+    return ERR.na()
   }
-  // approximate: the LAST value <= needle, which assumes ascending order —
-  // Excel's rule, and its documented requirement
-  let best = -1
-  for (let i = 0; i < hay.length; i++) {
-    const c = binop('<=', hay[i], needle)
-    if (c === true) best = i
+  const kind = sortClass(want)
+  const { at, up } = ladder(hay, kind)
+  if (mode < 0) {
+    let best = -1
+    for (const i of at) { if (compareValues(hay[i], want) < 0) break; best = i }
+    return best < 0 ? ERR.na() : best
   }
-  return best
+  // the last one not above it; in a list out of order there is only one if none is above
+  let lo = 0
+  if (up) { let hi = at.length; while (lo < hi) { const m = (lo + hi) >> 1; if (compareValues(hay[at[m]], want) <= 0) lo = m + 1; else hi = m } }
+  else lo = at.some((i) => compareValues(hay[i], want) > 0) ? -1 : at.length
+  const best = lo > 0 ? at[lo - 1] : -1
+  if (lo < 0) return new FormulaError('#N/A', 'the list is not in order, so the nearest value cannot be looked up in it. Sort it, or ask for an exact match (FALSE, or 0 in MATCH)')
+  return best < 0 ? ERR.na() : best
 }
 
+/** Where the values of one kind are in a list, and whether they go up: looked at once. */
+const LADDERS = new WeakMap<Vec, Map<number, { at: number[]; up: boolean }>>()
+function ladder(hay: Vec, kind: number): { at: number[]; up: boolean } {
+  let all = LADDERS.get(hay)
+  if (!all) { all = new Map(); LADDERS.set(hay, all) }
+  let had = all.get(kind)
+  if (!had) {
+    had = { at: [], up: true }
+    for (let i = 0; i < hay.length; i++) {
+      if (sortClass(hay[i]) !== kind) continue
+      if (had.up && had.at.length && compareValues(hay[had.at[had.at.length - 1]], hay[i]) > 0) had.up = false
+      had.at.push(i)
+    }
+    all.set(kind, had)
+  }
+  return had
+}
+
+/** XLOOKUP and XMATCH for a whole column of things to find: each distinct value once. */
+function finder(hay: Vec, mode: number, dir: number, many: boolean): (needle: Cell) => number {
+  if (many && (mode === 1 || mode === -1)) {
+    // the nearest, for many: each kind sorted once, places that tie in the order asked for
+    const sorted = new Map<number, number[]>()
+    return (x) => {
+      const kind = sortClass(x)
+      let at = sorted.get(kind)
+      if (!at) { at = [...ladder(hay, kind).at].sort((p, q) => compareValues(hay[p], hay[q]) || (dir < 0 ? q - p : p - q)); sorted.set(kind, at) }
+      const under = (through: boolean): number => { let lo = 0, hi = at!.length; while (lo < hi) { const m = (lo + hi) >> 1, c = compareValues(hay[at![m]], x); if (through ? c <= 0 : c < 0) lo = m + 1; else hi = m } return lo }
+      const lo = under(false)
+      if (lo < at.length && compareValues(hay[at[lo]], x) === 0) return at[lo]
+      if (mode > 0) return at[lo] ?? -1
+      if (!lo) return -1
+      let k = lo - 1
+      while (k > 0 && compareValues(hay[at[k - 1]], hay[at[k]]) === 0) k--
+      return at[k]
+    }
+  }
+  if (mode !== 0 || !many) return (x) => xmatch(hay, x, mode, dir)
+  const at = new Map<string, number>()
+  for (let i = 0; i < hay.length; i++) { const k = exactKey(hay[i]); if (dir < 0 || !at.has(k)) at.set(k, i) }
+  return (x) => at.get(exactKey(x)) ?? -1
+}
+const exactKey = (v: Cell): string => { const n = numberIn(v); return n !== null ? `n${digits15(n)}` : identity(v) }
+
 const asVec = (v: Cell | Vec): Vec => (Array.isArray(v) ? v : [v])
+const choosesInside = (n: Node): boolean => {
+  for (; n.k === 'bin'; n = n.l) if (choosesInside(n.r)) return true
+  return n.k === 'call' ? BRANCHING.has(n.name) || n.args.some(choosesInside) : n.k === 'neg' && choosesInside(n.e)
+}
+
+/** Was optional argument `i` given? An EMPTY one (`SEQUENCE(3,,5)`) was not. */
+const given = (a: ReadonlyArray<Cell | Vec | undefined>, i: number): boolean => a.length > i && a[i] !== undefined
+
+// --- arrays as rectangles ------------------------------------------------------
+//
+// The array-shaping functions (HSTACK … EXPAND, TEXTSPLIT, the LAMBDA helpers)
+// think in rows and columns, so they read every argument through ONE view of
+// it: `gridOf`. Two facts decide its shape and both are Excel's.
+//
+//   A SCALAR is a 1×1 array — `HSTACK(1, A1:A3)` is legal, and so is
+//   `TAKE(5, 1)`.
+//   A RANGE is the rectangle AS WRITTEN. cellformula.ts clips a range to the
+//   cells a sheet holds before binding it (a sparse sheet must not allocate
+//   `A1:A100000`), and that is right for SUM and wrong here: `TAKE(A1:A10, -1)`
+//   is A10 — a blank — in Excel, not the last FILLED cell. `__at` remembers the
+//   written size, so the clipped tail is put back as blanks. A whole column
+//   (`A:A`) is a million rows as written; past `SEQUENCE_MAX` the clipped
+//   shape stands, which is the only answer a sheet can hold anyway.
+
+interface Grid2 { rows: number; cols: number; at(r: number, c: number): Cell }
+
+function gridOf(v: Cell | Vec | undefined, any = false): Grid2 {
+  if (!isVec(v as Cell | Vec)) {
+    const x = v === undefined ? null : (v as Cell)
+    return { rows: 1, cols: 1, at: () => x }
+  }
+  const vec = v as Vec
+  const { rows, cols } = shapeOf(vec)
+  const w = (vec as Vec & Shaped).__at
+  if (w && (any || w.rows * w.cols <= SEQUENCE_MAX) && (w.rows > rows || w.cols > cols || !vec.length)) {
+    const held = vec.length ? rows : 0
+    return { rows: w.rows, cols: w.cols, at: (r, c) => (r < held && c < cols ? vec[r * cols + c] ?? null : null) }
+  }
+  return { rows, cols, at: (r, c) => vec[r * cols + c] ?? null }
+}
+
+const emptyArray = (fn: string): FormulaError =>
+  new FormulaError('#CALC!', `${fn} came to an empty array — a sheet has no way to show nothing`)
+
+/** A fresh row-major array of `rows × cols`, or `#CALC!` for an empty one (Excel's). */
+function fromGrid(rows: number, cols: number, f: (r: number, c: number) => Cell, fn = 'That'): Cell | Vec {
+  if (rows <= 0 || cols <= 0) return emptyArray(fn)
+  if (rows * cols > SEQUENCE_MAX) return ERR.spill(`${fn} is more cells than one formula may place`)
+  const out: Vec = new Array(rows * cols)
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) out[r * cols + c] = f(r, c)
+  return shaped(out, cols)
+}
+
+/**
+ * A whole-number argument, truncated toward zero as Excel truncates it; `dflt`
+ * when it was left out. An ARRAY where one number belongs is `#VALUE!` rather
+ * than its first value.
+ */
+function intArg(v: Cell | Vec | undefined, dflt: number): number | FormulaError {
+  if (v === undefined) return dflt
+  if (isVec(v)) {
+    if (v.length !== 1) return ERR.value('one number was expected here, not an array')
+    v = v[0] ?? null
+  }
+  const n = num(v as Cell)
+  return isErr(n) ? n : Math.trunc(n)
+}
+
+/** The pad value of WRAPROWS, EXPAND, TEXTSPLIT and friends: given, or `#N/A`. */
+const padOf = (v: Cell | Vec | undefined): Cell =>
+  (v === undefined ? ERR.na() : isVec(v) ? v[0] ?? null : v)
+
+/**
+ * The index lists of CHOOSECOLS/CHOOSEROWS: 1 is the first, -1 the last, and
+ * zero or past either end is `#VALUE!`. An argument may itself be an array of
+ * indexes (`CHOOSECOLS(A1:D9, {1,3})` written as `SEQUENCE(1,2,1,2)`).
+ */
+function pickIndexes(args: Array<Cell | Vec>, size: number, fn: string): number[] | FormulaError {
+  const out: number[] = []
+  for (const a of args) {
+    for (const x of asVec(a)) {
+      const n = intArg(x === undefined ? null : x, 0)
+      if (isErr(n)) return n
+      if (n === 0 || Math.abs(n) > size) return ERR.value(`${fn} asked for number ${n} of ${size}`)
+      out.push(n > 0 ? n - 1 : size + n)
+    }
+  }
+  if (!out.length) return ERR.value(`${fn} needs at least one number to choose`)
+  return out
+}
+
+/** Where `delims` occur in `text`, first to last (`dir` 1) or last to first (-1), without overlapping. */
+function delimHits(text: string, delims: string[], ci: boolean, dir: 1 | -1): Array<[number, number]> {
+  const hay = ci ? text.toLowerCase() : text
+  const ds = ci ? delims.map((d) => d.toLowerCase()) : delims
+  const out: Array<[number, number]> = []
+  if (dir > 0) {
+    for (let i = 0; i <= hay.length;) {
+      let best: [number, number] | null = null
+      for (const d of ds) {
+        const p = hay.indexOf(d, i)
+        if (p < 0) continue
+        if (!best || p < best[0] || (p === best[0] && p + d.length > best[1])) best = [p, p + d.length]
+      }
+      if (!best) break
+      out.push(best)
+      i = best[1] > best[0] ? best[1] : best[1] + 1
+    }
+  } else {
+    for (let j = hay.length; j >= 0;) {
+      let best: [number, number] | null = null
+      for (const d of ds) {
+        if (d.length > j) continue
+        const p = hay.lastIndexOf(d, j - d.length)
+        if (p < 0) continue
+        if (!best || p + d.length > best[1] || (p + d.length === best[1] && p < best[0])) best = [p, p + d.length]
+      }
+      if (!best) break
+      out.push(best)
+      j = best[1] > best[0] ? best[0] : best[0] - 1
+    }
+  }
+  return out
+}
+
+/** The delimiters an argument holds: one text, or an array of them. Blanks are dropped. */
+const delimsOf = (v: Cell | Vec | undefined): string[] | FormulaError => {
+  if (v === undefined) return []
+  const out: string[] = []
+  for (const x of asVec(v)) {
+    if (isErr(x)) return x
+    out.push(str(x))
+  }
+  return out
+}
+
+/** match_mode for the TEXT… functions: 0 matches case, 1 ignores it. */
+function caseMode(v: Cell | Vec | undefined, fn: string): boolean | FormulaError {
+  const m = intArg(v, 0)
+  if (isErr(m)) return m
+  if (m !== 0 && m !== 1) return ERR.value(`${fn}'s match_mode is 0 (match case) or 1 (ignore case)`)
+  return m === 1
+}
+
+/**
+ * TEXTBEFORE and TEXTAFTER, over one text. `instance` counts from the start
+ * when positive and from the END when negative; `matchEnd` makes the end of
+ * the text (or, counting from the end, its start) count as one more delimiter.
+ * An EMPTY delimiter matches at once: nothing before it counting from the start,
+ * all of it counting from the end — Excel's documented reading.
+ */
+function textAround(after: boolean, text: string, delims: string[], instance: number, ci: boolean, matchEnd: boolean, notFound: Cell | Vec | undefined): Cell | Vec {
+  const fn = after ? 'TEXTAFTER' : 'TEXTBEFORE'
+  if (instance === 0) return ERR.value(`${fn}'s instance_num counts from 1 (or from -1 at the end); 0 is neither`)
+  if (Math.abs(instance) > text.length && !delims.includes('')) {
+    return ERR.value(`${fn} was asked for delimiter number ${instance} in a text of ${text.length} characters`)
+  }
+  const dir: 1 | -1 = instance > 0 ? 1 : -1
+  const hits = delimHits(text, delims, ci, dir)
+  if (matchEnd) hits.push(dir > 0 ? [text.length, text.length] : [0, 0])
+  const hit = hits[Math.abs(instance) - 1]
+  if (!hit) return notFound === undefined ? new FormulaError('#N/A', `${fn} did not find the delimiter`) : notFound
+  return after ? text.slice(hit[1]) : text.slice(0, hit[0])
+}
+
+/** `str`, but an error stays an error — the TEXT… functions propagate one. */
+const textOf = (v: Cell): string | FormulaError => (isErr(v) ? v : str(v))
+
+/** Split one text into pieces at any of `delims`. With none, the text is one piece. */
+function splitOn(text: string, delims: string[], ci: boolean): string[] {
+  const ds = delims.filter((d) => d !== '')
+  if (!ds.length) return [text]
+  const out: string[] = []
+  let from = 0
+  for (const [a, b] of delimHits(text, ds, ci, 1)) { out.push(text.slice(from, a)); from = b }
+  out.push(text.slice(from))
+  return out
+}
+
+function textSplit(text: string, colD: string[], rowD: string[], ignoreEmpty: boolean, ci: boolean, pad: Cell): Cell | Vec {
+  let rows = splitOn(text, rowD, ci).map((line) => splitOn(line, colD, ci))
+  if (ignoreEmpty) rows = rows.map((r) => r.filter((x) => x !== '')).filter((r) => r.length)
+  const width = Math.max(0, ...rows.map((r) => r.length))
+  return fromGrid(rows.length, width, (r, c) => (c < rows[r].length ? rows[r][c] : pad), 'TEXTSPLIT')
+}
 
 // --- SUBTOTAL, and the totals row Excel writes ------------------------------
 //
@@ -1236,21 +2276,9 @@ const asVec = (v: Cell | Vec): Vec => (Array.isArray(v) ? v : [v])
 // the same rows, and `scripts/test-dash-functions.ts` asserts that against
 // `aggregate` itself rather than against a total worked out by hand.
 //
-// THE 1xx AND THE 1-11 FORMS ARE THE SAME FUNCTION HERE, and that is a fact
-// about dash rather than a shortcut. In Excel both families skip filtered-out
-// rows and only the 1xx family also skips rows hidden BY HAND; dash has no
-// hand-hidden rows at all (`rowcol.ts hiddenSet` hides COLUMNS, and the view
-// vector is built by the filter), so there is no case that could tell them
-// apart. If manual row hiding is ever built, this is the line that has to grow
-// a second mask — not a second function.
-//
-// NESTED SUBTOTALS ARE NOT EXCLUDED. Excel ignores other SUBTOTAL results
-// inside the range so that a stack of group totals does not double-count.
-// Doing that needs to know which CELLS in the range are themselves SUBTOTALs,
-// which the bound vector does not carry — and dash's own totals row is a column
-// property that sits outside the data range, so the shape that makes Excel need
-// the rule does not arise from anything dash generates. Written down rather
-// than silently absent.
+// Both forms skip rows a FILTER hides. Rows folded away in a group are counted by 1-11 and
+// not by 101-111, and a SUBTOTAL inside the range is never counted again, so a stack of
+// group totals under a grand total adds up. cellformula.ts marks both on the range.
 const SUBTOTAL_FNS: Record<number, string> = {
   1: 'AVERAGE', 2: 'COUNT', 3: 'COUNTA', 4: 'MAX', 5: 'MIN', 6: 'PRODUCT',
   7: 'STDEV', 8: 'STDEVP', 9: 'SUM', 10: 'VAR', 11: 'VARP',
@@ -1276,7 +2304,7 @@ const SHAPED: Record<string, (a: Array<Cell | Vec>) => Cell | Vec> = {
     }
     if (a.length < 2) return ERR.value('SUBTOTAL needs something to total')
     const fn = SUBTOTAL_FNS[k > 100 ? k - 100 : k]
-    const vec = a.slice(1).flatMap(visibleIn)
+    const vec = a.slice(1).flatMap((v) => totalled(v, true, k > 100, true))
     // The same rule the aggregates keep: a COUNT may look at an error without
     // being poisoned, and everything else propagates the first one it meets
     // rather than totalling the cells that happened to work.
@@ -1306,6 +2334,720 @@ const SHAPED: Record<string, (a: Array<Cell | Vec>) => Cell | Vec> = {
     if (rows > 1) (out as Vec & Shaped).__cols = rows
     return out
   },
+  /**
+   * `FILTER(array, include, [if_empty])` — the rows (or, with an include as
+   * wide as the array, the columns) whose include is TRUE. Spills like
+   * TRANSPOSE. Nothing kept and no third argument is `#CALC!`, Excel's answer:
+   * an empty result is not a blank, it is a question with no rows in it.
+   */
+  FILTER: (a) => {
+    // An error IN the array is a value like any other: Excel returns it where
+    // its row is kept and forgets it where the row is dropped. Only an array
+    // that is itself an error, or an error in `include`, fails the call.
+    if (!isVec(a[0] ?? null) && isErr(a[0])) return a[0]
+    const arr = asVec(a[0] ?? null)
+    const { rows, cols } = shapeOf(arr)
+    const inc = asVec(a[1] ?? null)
+    const ish = shapeOf(inc)
+    const byRow = ish.cols === 1 && inc.length === rows
+    const byCol = !byRow && ish.rows === 1 && inc.length === cols
+    if (!byRow && !byCol) {
+      return ERR.value(`FILTER's include must be as tall as the array (${rows} rows) ` +
+        `or as wide as it (${cols} columns); it covers ${inc.length}`)
+    }
+    const keep: number[] = []
+    for (let i = 0; i < inc.length; i++) {
+      const t = truth(inc[i])
+      if (isErr(t)) return t
+      if (t) keep.push(i)
+    }
+    if (!keep.length) {
+      return a.length > 2 ? a[2] : new FormulaError('#CALC!', 'FILTER kept nothing — a third argument says what to show instead')
+    }
+    const out: Vec = []
+    if (byRow) {
+      for (const r of keep) for (let c = 0; c < cols; c++) out.push(cellAt(arr, r, c))
+      return shaped(out, cols)
+    }
+    for (let r = 0; r < rows; r++) for (const c of keep) out.push(cellAt(arr, r, c))
+    return shaped(out, keep.length)
+  },
+  /**
+   * `SORT(array, [sort_index], [sort_order], [by_col])` — rows (or columns) in
+   * order of one of their columns (rows). Excel's order: numbers, then text
+   * (case ignored), then FALSE, TRUE; blanks and errors last whichever way.
+   * STABLE — rows that tie keep the order they came in, as Excel keeps it.
+   */
+  SORT: (a) => {
+    const arr = asVec(a[0] ?? null)
+    const { rows, cols } = shapeOf(arr)
+    const idx = given(a, 1) ? num(a[1] as Cell) : 1
+    const ord = given(a, 2) ? num(a[2] as Cell) : 1
+    if (isErr(idx)) return idx
+    if (isErr(ord)) return ord
+    const byCol = a.length > 3 && bool(a[3] as Cell)
+    const lines = byCol ? cols : rows
+    const width = byCol ? rows : cols
+    const k = Math.trunc(idx)
+    if (k < 1 || k > width) {
+      return ERR.value(`SORT's sort_index is ${k}, and the array is ${width} ${byCol ? 'rows tall' : 'columns wide'}`)
+    }
+    if (ord !== 1 && ord !== -1) return ERR.value('SORT\'s sort_order is 1 (ascending) or -1 (descending)')
+    const get = (line: number, j: number): Cell => (byCol ? cellAt(arr, j, line) : cellAt(arr, line, j))
+    const order = Array.from({ length: lines }, (_, i) => i)
+    order.sort((x, y) => sortCompare(get(x, k - 1), get(y, k - 1), ord) || x - y)
+    const out: Vec = new Array(rows * cols)
+    for (let i = 0; i < lines; i++) {
+      for (let j = 0; j < width; j++) {
+        if (byCol) out[j * cols + i] = get(order[i], j)
+        else out[i * cols + j] = get(order[i], j)
+      }
+    }
+    return shaped(out, cols)
+  },
+  /**
+   * `UNIQUE(array, [by_col], [exactly_once])` — each distinct row once, in the
+   * order it first appears. Case is IGNORED ("North" and "north" are one row,
+   * the first spelling kept), as in Excel. `exactly_once` keeps only the rows
+   * that occur once. Nothing left is `#CALC!`.
+   */
+  UNIQUE: (a) => {
+    const arr = asVec(a[0] ?? null)
+    const { rows, cols } = shapeOf(arr)
+    const byCol = a.length > 1 && bool(a[1] as Cell)
+    const once = a.length > 2 && bool(a[2] as Cell)
+    const lines = byCol ? cols : rows
+    const width = byCol ? rows : cols
+    const get = (line: number, j: number): Cell => (byCol ? cellAt(arr, j, line) : cellAt(arr, line, j))
+    const seen = new Map<string, { first: number; n: number }>()
+    for (let i = 0; i < lines; i++) {
+      let key = ''
+      for (let j = 0; j < width; j++) key += `${identity(get(i, j))}\u001f`
+      const hit = seen.get(key)
+      if (hit) hit.n++
+      else seen.set(key, { first: i, n: 1 })
+    }
+    const kept = [...seen.values()].filter((x) => !once || x.n === 1).map((x) => x.first)
+    if (!kept.length) return new FormulaError('#CALC!', 'UNIQUE found no row that occurs exactly once')
+    if (byCol) {
+      const out: Vec = []
+      for (let j = 0; j < width; j++) for (const i of kept) out.push(get(i, j))
+      return shaped(out, kept.length)
+    }
+    const out: Vec = []
+    for (const i of kept) for (let j = 0; j < width; j++) out.push(get(i, j))
+    return shaped(out, cols)
+  },
+  /** `SEQUENCE(rows, [columns], [start], [step])` — numbers, row by row. */
+  SEQUENCE: (a) => {
+    const r = num((a[0] ?? null) as Cell)
+    const c = given(a, 1) ? num(a[1] as Cell) : 1
+    const start = given(a, 2) ? num(a[2] as Cell) : 1
+    const step = given(a, 3) ? num(a[3] as Cell) : 1
+    for (const x of [r, c, start, step]) if (isErr(x)) return x
+    const rows = Math.trunc(r as number)
+    const cols = Math.trunc(c as number)
+    if (rows < 0 || cols < 0) return ERR.value('SEQUENCE counts rows and columns from 1')
+    if (rows === 0 || cols === 0) return new FormulaError('#CALC!', 'SEQUENCE was asked for no numbers')
+    if (rows * cols > SEQUENCE_MAX) return ERR.spill(`SEQUENCE(${rows}, ${cols}) is more cells than one formula may place`)
+    const out: Vec = new Array(rows * cols)
+    for (let i = 0; i < rows * cols; i++) out[i] = Number(((start as number) + (step as number) * i).toPrecision(15))
+    return shaped(out, cols)
+  },
+  /**
+   * `TEXTSPLIT(text, col_delimiter, [row_delimiter], [ignore_empty], [match_mode], [pad_with])`.
+   * Rows first, then columns; a short row is padded with `pad_with`, `#N/A`
+   * unless given, as Excel pads it. The pieces are TEXT, "1" and not 1. Given
+   * a RANGE of texts it keeps the first piece of each — Excel's answer, since
+   * a sheet cannot hold an array per cell.
+   */
+  TEXTSPLIT: (a) => {
+    const colD = delimsOf(a[1])
+    const rowD = delimsOf(a[2])
+    if (isErr(colD)) return colD
+    if (isErr(rowD)) return rowD
+    if (!colD.some((d) => d !== '') && !rowD.some((d) => d !== '')) {
+      return ERR.value('TEXTSPLIT needs a column or a row delimiter that is not empty')
+    }
+    const ignore = given(a, 3) ? bool(a[3] as Cell) : false
+    const ci = caseMode(a[4], 'TEXTSPLIT')
+    if (isErr(ci)) return ci
+    const pad = padOf(a[5])
+    const t = a[0]
+    if (isVec(t)) {
+      return carryShape(t.map((x) => {
+        const s = textOf(x)
+        if (isErr(s)) return s
+        const r = textSplit(s, colD, rowD, ignore, ci, pad)
+        return isVec(r) ? r[0] ?? null : r
+      }), t)
+    }
+    const s = textOf(t === undefined ? null : t)
+    return isErr(s) ? s : textSplit(s, colD, rowD, ignore, ci, pad)
+  },
+  /** `TEXTBEFORE(text, delimiter, [instance_num], [match_mode], [match_end], [if_not_found])` */
+  TEXTBEFORE: (a) => textAroundArgs(false, a),
+  /** `TEXTAFTER(text, delimiter, [instance_num], [match_mode], [match_end], [if_not_found])` */
+  TEXTAFTER: (a) => textAroundArgs(true, a),
+  /** Side by side. The shorter ones are padded with `#N/A` to the tallest — Excel's. */
+  HSTACK: (a) => {
+    const gs = a.map((v) => gridOf(v))
+    const rows = Math.max(...gs.map((g) => g.rows))
+    const offs: number[] = []
+    let cols = 0
+    for (const g of gs) { offs.push(cols); cols += g.cols }
+    return fromGrid(rows, cols, (r, c) => {
+      let k = gs.length - 1
+      while (offs[k] > c) k--
+      const g = gs[k]
+      return r < g.rows ? g.at(r, c - offs[k]) : ERR.na()
+    }, 'HSTACK')
+  },
+  /** One above the other. The narrower ones are padded with `#N/A` to the widest — Excel's. */
+  VSTACK: (a) => {
+    const gs = a.map((v) => gridOf(v))
+    const cols = Math.max(...gs.map((g) => g.cols))
+    const offs: number[] = []
+    let rows = 0
+    for (const g of gs) { offs.push(rows); rows += g.rows }
+    return fromGrid(rows, cols, (r, c) => {
+      let k = gs.length - 1
+      while (offs[k] > r) k--
+      const g = gs[k]
+      return c < g.cols ? g.at(r - offs[k], c) : ERR.na()
+    }, 'VSTACK')
+  },
+  /** `TAKE(array, rows, [columns])` — from the start, or with a negative count from the end. 0 is `#CALC!`. */
+  TAKE: (a) => takeDrop(a, true),
+  /** `DROP(array, rows, [columns])` — everything but. Dropping it all is `#CALC!`. */
+  DROP: (a) => takeDrop(a, false),
+  /** `CHOOSECOLS(array, col_num1, …)` — negative counts from the right. */
+  CHOOSECOLS: (a) => {
+    const g = gridOf(a[0])
+    const pick = pickIndexes(a.slice(1), g.cols, 'CHOOSECOLS')
+    if (isErr(pick)) return pick
+    return fromGrid(g.rows, pick.length, (r, c) => g.at(r, pick[c]), 'CHOOSECOLS')
+  },
+  /** `CHOOSEROWS(array, row_num1, …)` — negative counts from the bottom. */
+  CHOOSEROWS: (a) => {
+    const g = gridOf(a[0])
+    const pick = pickIndexes(a.slice(1), g.rows, 'CHOOSEROWS')
+    if (isErr(pick)) return pick
+    return fromGrid(pick.length, g.cols, (r, c) => g.at(pick[r], c), 'CHOOSEROWS')
+  },
+  /** `WRAPROWS(vector, wrap_count, [pad_with])` — a row or column, folded into rows. */
+  WRAPROWS: (a) => wrap(a, true),
+  /** `WRAPCOLS(vector, wrap_count, [pad_with])` — a row or column, folded into columns. */
+  WRAPCOLS: (a) => wrap(a, false),
+  /** `TOCOL(array, [ignore], [scan_by_column])` — one column, read row by row unless told otherwise. */
+  TOCOL: (a) => flatten(a, true),
+  /** `TOROW(array, [ignore], [scan_by_column])` — one row. */
+  TOROW: (a) => flatten(a, false),
+  /** `EXPAND(array, rows, [columns], [pad_with])` — grown to a size, padded with `#N/A`. Smaller is `#VALUE!`. */
+  EXPAND: (a) => {
+    const g = gridOf(a[0])
+    const r = intArg(a[1], g.rows)
+    const c = intArg(a[2], g.cols)
+    if (isErr(r)) return r
+    if (isErr(c)) return c
+    if (r < g.rows || c < g.cols) {
+      return ERR.value(`EXPAND makes an array bigger; ${r}×${c} is smaller than the ${g.rows}×${g.cols} it was given`)
+    }
+    const pad = padOf(a[3])
+    return fromGrid(r, c, (i, j) => (i < g.rows && j < g.cols ? g.at(i, j) : pad), 'EXPAND')
+  },
+}
+
+// --- finance, date fractions, regression, bases: the fourth pack ---------------
+//
+// The arithmetic is finmath.ts's, pure and checked number by number against
+// Excel in scripts/test-dash-finance-date-fns.ts. What lives here is only the
+// READING of arguments: which are numbers, which are dates, which are ranges,
+// and which are optional with what default — Excel's, every one.
+
+/** A finmath refusal as the FormulaError a cell shows. */
+const fin = (v: Num | string): Cell => (failed(v) ? new FormulaError(v.e, v.why) : typeof v === 'number' ? finite(v) : v)
+
+/**
+ * The numeric arguments of a function, with Excel's defaults for the optional
+ * ones (`undefined` in `defaults` = required). An argument not written takes
+ * its default; one written as a blank cell is 0, as everywhere else.
+ */
+function numArgs(name: string, a: Cell[], defaults: Array<number | undefined>): number[] | FormulaError {
+  const out: number[] = []
+  for (let i = 0; i < defaults.length; i++) {
+    if (a[i] === undefined) {
+      const d = defaults[i]
+      if (d === undefined) return ERR.value(`${name} needs at least ${defaults.filter((x) => x === undefined).length} arguments`)
+      out.push(d)
+      continue
+    }
+    const n = num(a[i])
+    if (isErr(n)) return n
+    out.push(n)
+  }
+  return out
+}
+
+/** A date argument as a whole day number, or the error explaining why not. */
+const dayArg = (v: Cell): number | FormulaError => {
+  if (isErr(v)) return v
+  const d = asDate(v)
+  return d ? Math.floor(d.days) : notDate(v)
+}
+
+/**
+ * The (x, y) pairs SLOPE, INTERCEPT, RSQ, STEYX and FORECAST read. The two
+ * ranges must be the same size (#N/A otherwise, Excel's), an error in either
+ * propagates, and a position where either is not a number drops the pair.
+ */
+/** Two ranges, number beside number: a row where either is not one is left out of both. */
+function numberPairs(ysArg: Cell | Vec | undefined, xsArg: Cell | Vec | undefined): { xs: number[]; ys: number[] } | FormulaError {
+  const yv = asVec(ysArg ?? null)
+  const xv = asVec(xsArg ?? null)
+  if (yv.length !== xv.length) {
+    return new FormulaError('#N/A', `the y range has ${yv.length} cells and the x range ${xv.length}; they pair up one to one`)
+  }
+  const bad = yv.find(isErr) ?? xv.find(isErr)
+  if (bad) return bad
+  const xs: number[] = []
+  const ys: number[] = []
+  for (let i = 0; i < yv.length; i++) {
+    const y = numberIn(yv[i]), x = numberIn(xv[i])
+    if (y !== null && x !== null) { ys.push(y); xs.push(x) }
+  }
+  return { xs, ys }
+}
+function pairsOf(ysArg: Cell | Vec | undefined, xsArg: Cell | Vec | undefined): Fit | FormulaError {
+  const p = numberPairs(ysArg, xsArg)
+  if (isErr(p)) return p
+  const { xs, ys } = p
+  if (!xs.length) return new FormulaError('#DIV/0!', 'there are no pairs of numbers to fit a line through')
+  return fit(xs, ys)
+}
+
+/** Read one argument of an annuity function set; `type` is 0 or 1 by truth. */
+const ann = (name: string, a: Cell[], d: Array<number | undefined>, f: (n: number[]) => Num | string): Cell => {
+  const n = numArgs(name, a, d)
+  return isErr(n) ? n : fin(f(n))
+}
+
+/** Seven-flag weekend of NETWORKDAYS.INTL / WORKDAY.INTL, or its refusal. */
+const weekendOf = (v: Cell | Vec | undefined): boolean[] | FormulaError => {
+  if (v !== undefined && isVec(v)) v = v[0] ?? null
+  if (isErr(v)) return v
+  if (typeof v === 'boolean') return ERR.value('the weekend is a number or a string like "0000011"')
+  const m = weekendMask(v as number | string | null | undefined)
+  return failed(m) ? new FormulaError(m.e, m.why) : m
+}
+
+Object.assign(SCALAR, {
+  RATE: (a: Cell[]) => ann('RATE', a, [undefined, undefined, undefined, 0, 0, 0.1],
+    ([n, p, pv, f, t, g]) => rate(n, p, pv, f, t, g)),
+  NPER: (a: Cell[]) => ann('NPER', a, [undefined, undefined, undefined, 0, 0],
+    ([r, p, pv, f, t]) => nper(r, p, pv, f, t)),
+  IPMT: (a: Cell[]) => ann('IPMT', a, [undefined, undefined, undefined, undefined, 0, 0],
+    ([r, per, n, pv, f, t]) => ipmt(r, per, n, pv, f, t)),
+  PPMT: (a: Cell[]) => ann('PPMT', a, [undefined, undefined, undefined, undefined, 0, 0],
+    ([r, per, n, pv, f, t]) => ppmt(r, per, n, pv, f, t)),
+  CUMIPMT: (a: Cell[]) => ann('CUMIPMT', a, [undefined, undefined, undefined, undefined, undefined, undefined],
+    ([r, n, pv, s, e, t]) => cumulative(false, r, n, pv, s, e, t)),
+  CUMPRINC: (a: Cell[]) => ann('CUMPRINC', a, [undefined, undefined, undefined, undefined, undefined, undefined],
+    ([r, n, pv, s, e, t]) => cumulative(true, r, n, pv, s, e, t)),
+  SLN: (a: Cell[]) => ann('SLN', a, [undefined, undefined, undefined], ([c, s, l]) => sln(c, s, l)),
+  DDB: (a: Cell[]) => ann('DDB', a, [undefined, undefined, undefined, undefined, 2],
+    ([c, s, l, p, f]) => ddb(c, s, l, p, f)),
+  DB: (a: Cell[]) => ann('DB', a, [undefined, undefined, undefined, undefined, 12],
+    ([c, s, l, p, m]) => db(c, s, l, p, m)),
+  EFFECT: (a: Cell[]) => ann('EFFECT', a, [undefined, undefined], ([r, p]) => effect(r, p)),
+  NOMINAL: (a: Cell[]) => ann('NOMINAL', a, [undefined, undefined], ([r, p]) => nominal(r, p)),
+  /** `WEEKNUM(date, [return_type])` — Excel's system 1 by default, 21 for ISO. */
+  WEEKNUM: (a: Cell[]) => {
+    const d = dayArg(a[0]); if (isErr(d)) return d
+    const t = a[1] === undefined || a[1] === null ? 1 : num(a[1]); if (isErr(t)) return t
+    return fin(weekNum(d, t))
+  },
+  ISOWEEKNUM: (a: Cell[]) => { const d = dayArg(a[0]); return isErr(d) ? d : isoWeek(d) },
+  /** `YEARFRAC(start, end, [basis])` — all five of Excel's day-count bases. */
+  YEARFRAC: (a: Cell[]) => {
+    const s = dayArg(a[0]); if (isErr(s)) return s
+    const e = dayArg(a[1]); if (isErr(e)) return e
+    const b = a[2] === undefined || a[2] === null ? 0 : num(a[2]); if (isErr(b)) return b
+    return fin(yearfrac(s, e, b))
+  },
+  /** `DAYS360(start, end, [method])` — FALSE (default) is the US method, TRUE the European. */
+  DAYS360: (a: Cell[]) => {
+    const s = dayArg(a[0]); if (isErr(s)) return s
+    const e = dayArg(a[1]); if (isErr(e)) return e
+    if (isErr(a[2])) return a[2]
+    return days360(s, e, a[2] === undefined ? false : bool(a[2]))
+  },
+  BASE: (a: Cell[]) => ann('BASE', a, [undefined, undefined, 0], ([n, r, m]) => base(n, r, m)),
+  DECIMAL: (a: Cell[]) => {
+    if (isErr(a[0])) return a[0]
+    const r = num(a[1] ?? null); if (isErr(r)) return r
+    return fin(decimal(str(a[0]), r))
+  },
+  /**
+   * `ROMAN(number, [form])` — form 0 (or TRUE, or omitted) is classic, 1–3
+   * progressively more concise, 4 (or FALSE) simplified: ROMAN(499,4) = "ID".
+   * A logical is read as Excel reads it, not as a number: FALSE is form 4.
+   */
+  ROMAN: (a: Cell[]) => {
+    const n = num(a[0]); if (isErr(n)) return n
+    let f = 0
+    if (a[1] === false) f = 4
+    else if (a[1] !== undefined && a[1] !== null && a[1] !== true) {
+      const v = num(a[1]); if (isErr(v)) return v
+      f = v
+    }
+    return fin(roman(n, f))
+  },
+  /** `NUMBERVALUE(text, [decimal_separator], [group_separator])` — locale-free number reading. */
+  NUMBERVALUE: (a: Cell[]) => {
+    const v = a[0]
+    if (isErr(v)) return v
+    if (typeof v === 'number') return v
+    const dec = a[1] === undefined ? '.' : str(a[1])[0]
+    const grp = a[2] === undefined ? ',' : str(a[2])[0]
+    if (!dec || (grp !== undefined && dec === grp)) return ERR.value('the decimal and group separators must be two different characters')
+    let s = str(v ?? null).replace(/\s+/g, '')
+    if (s === '') return 0
+    let pct = 0
+    while (s.endsWith('%')) { pct++; s = s.slice(0, -1) }
+    const parts = s.split(dec)
+    if (parts.length > 2) return ERR.value(`"${str(v)}" has more than one decimal separator`)
+    if (grp !== undefined && parts[1]?.includes(grp)) return ERR.value(`"${str(v)}" has a group separator after the decimal one`)
+    const whole = grp === undefined ? parts[0] : parts[0].split(grp).join('')
+    const t = parts.length === 2 ? `${whole}.${parts[1]}` : whole
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(t)) return ERR.value(`"${str(v)}" is not a number`)
+    return Number(t) / 100 ** pct
+  },
+  UNICHAR: (a: Cell[]) => {
+    const n = num(a[0]); if (isErr(n)) return n
+    const c = Math.trunc(n)
+    if (c < 1 || c > 0x10ffff) return ERR.value('UNICHAR takes a code point from 1 to 1114111')
+    if (c >= 0xd800 && c <= 0xdfff) return ERR.na()
+    return String.fromCodePoint(c)
+  },
+  UNICODE: (a: Cell[]) => {
+    if (isErr(a[0])) return a[0]
+    const s = str(a[0])
+    return s === '' ? ERR.value('UNICODE needs a character') : s.codePointAt(0)!
+  },
+  /**
+   * `HYPERLINK(link_location, [friendly_name])` — the cell SHOWS the friendly
+   * name (or the location when there is none). Which address it opens is read
+   * by a second evaluation in link mode (`EvalCtx.link`, `HYPERLINK_TARGET`),
+   * and the grid opens it only when it is http, https or mailto.
+   */
+  HYPERLINK: (a: Cell[]) => {
+    if (isErr(a[0])) return a[0]
+    if (a[1] === undefined) return a[0] ?? 0
+    return a[1] === null ? 0 : a[1]
+  },
+} satisfies Record<string, (a: Cell[]) => Cell>)
+
+/** HYPERLINK in link mode: the address, not the label. */
+const HYPERLINK_TARGET = (a: Cell[]): Cell => (isErr(a[0]) ? a[0] : str(a[0] ?? null))
+
+Object.assign(RAW, {
+  /** `XNPV(rate, values, dates)` — dates are dash dates (ISO), one per value. */
+  XNPV: (a: Array<Cell | Vec>) => {
+    const r = num(a[0] as Cell); if (isErr(r)) return r
+    const cf = datedFlows(a[1], a[2]); if (isErr(cf)) return cf
+    return fin(xnpv(r, cf.values, cf.days))
+  },
+  /** `XIRR(values, dates, [guess])` — Newton from 10%, 100 iterations, #NUM! if it does not settle. */
+  XIRR: (a: Array<Cell | Vec>) => {
+    const cf = datedFlows(a[0], a[1]); if (isErr(cf)) return cf
+    const g = a[2] === undefined ? 0.1 : num(a[2] as Cell); if (isErr(g)) return g
+    return fin(xirr(cf.values, cf.days, g))
+  },
+  MIRR: (a: Array<Cell | Vec>) => {
+    const vals = asVec(a[0] ?? null)
+    const bad = vals.find(isErr); if (bad) return bad
+    const fr = num(a[1] as Cell); if (isErr(fr)) return fr
+    const rr = num(a[2] as Cell); if (isErr(rr)) return rr
+    return fin(mirr(nums([a[0]]), fr, rr))
+  },
+  SLOPE: (a: Array<Cell | Vec>) => { const f = pairsOf(a[0], a[1]); return isErr(f) ? f : fin(slope(f)) },
+  INTERCEPT: (a: Array<Cell | Vec>) => { const f = pairsOf(a[0], a[1]); return isErr(f) ? f : fin(intercept(f)) },
+  RSQ: (a: Array<Cell | Vec>) => { const f = pairsOf(a[0], a[1]); return isErr(f) ? f : fin(rsq(f)) },
+  STEYX: (a: Array<Cell | Vec>) => { const f = pairsOf(a[0], a[1]); return isErr(f) ? f : fin(steyx(f)) },
+  /**
+   * `PERCENTRANK.INC(array, x, [significance])` — x's rank as a fraction,
+   * interpolated between neighbours and TRUNCATED (not rounded) to
+   * `significance` digits, Excel's. Outside the range of the data is #N/A.
+   */
+  'PERCENTRANK.INC': (a: Array<Cell | Vec>) => {
+    const s = inOrder(asVec(a[0])).n
+    const x = num(a[1] as Cell); if (isErr(x)) return x
+    const sig = a[2] === undefined ? 3 : num(a[2] as Cell); if (isErr(sig)) return sig
+    const digits = Math.trunc(sig)
+    if (digits < 1) return new FormulaError('#NUM!', 'significance is at least 1 digit')
+    const n = s.length
+    if (!n) return new FormulaError('#NUM!', 'there are no numbers to rank against')
+    if (x < s[0] || x > s[n - 1]) return new FormulaError('#N/A', `${x} is outside the range of the data`)
+    if (n === 1) return 1
+    const lo = below(s, x)
+    const rank = s[lo] === x ? lo / (n - 1) : (lo - 1 + (x - s[lo - 1]) / (s[lo] - s[lo - 1])) / (n - 1)
+    const f = 10 ** digits
+    return Math.floor(Number((rank * f).toPrecision(12))) / f
+  },
+  /** `RANK.AVG(number, ref, [order])` — ties share the AVERAGE of their ranks. */
+  'RANK.AVG': (a: Array<Cell | Vec>) => {
+    const v = num(a[0] as Cell); if (isErr(v)) return v
+    const s = inOrder(asVec(a[1])).n, lo = below(s, v), hi = below(s, v, true)
+    const asc = a[2] !== undefined && num(a[2] as Cell) !== 0
+    const before = asc ? lo : s.length - hi
+    const same = hi - lo
+    return same ? before + (same + 1) / 2 : ERR.na()
+  },
+} satisfies Record<string, (a: Array<Cell | Vec>) => Cell>)
+RAW.PERCENTRANK = RAW['PERCENTRANK.INC']
+
+/** XIRR/XNPV's flows and their dates, position by position; any bad one refuses. */
+function datedFlows(vArg: Cell | Vec | undefined, dArg: Cell | Vec | undefined): { values: number[]; days: number[] } | FormulaError {
+  const vs = asVec(vArg ?? null)
+  const ds = asVec(dArg ?? null)
+  if (vs.length !== ds.length) {
+    return new FormulaError('#NUM!', `there are ${vs.length} values and ${ds.length} dates; each value needs its date`)
+  }
+  const values: number[] = []
+  const days: number[] = []
+  for (let i = 0; i < vs.length; i++) {
+    const v = vs[i]; const d = ds[i]
+    if (isErr(v)) return v
+    if (isErr(d)) return d
+    if (typeof v !== 'number') return ERR.value(`value ${i + 1} is not a number`)
+    const day = dayArg(d)
+    if (isErr(day)) return day
+    values.push(v); days.push(day)
+  }
+  return { values, days }
+}
+
+/**
+ * TREND / GROWTH over one x: the fitted line (or exponential) at `new_x`.
+ * `known_x` defaults to 1, 2, 3…; `new_x` to `known_x`; `const` FALSE forces
+ * the line through the origin (GROWTH: b = 1). The result has new_x's shape.
+ */
+function trendOf(growth: boolean, a: Array<Cell | Vec>): Cell | Vec {
+  const name = growth ? 'GROWTH' : 'TREND'
+  const yv = asVec(a[0] ?? null)
+  const bad = yv.find(isErr); if (bad) return bad
+  const yn = yv.map(numberIn)
+  if (yn.some((y) => y === null)) return ERR.value(`${name}'s known_y's must all be numbers`)
+  const xv: Vec = a[1] === undefined ? yv.map((_, i) => i + 1) : asVec(a[1])
+  if (xv.length !== yv.length) return new FormulaError('#REF!', `${name}: known_y's and known_x's are different sizes`)
+  const xn = xv.map(numberIn)
+  if (xn.some((x) => x === null)) return ERR.value(`${name}'s known_x's must all be numbers`)
+  let ys = yn as number[]
+  const xs = xn as number[]
+  if (growth) {
+    if (ys.some((y) => y <= 0)) return new FormulaError('#NUM!', 'GROWTH fits an exponential, so every known_y must be positive')
+    ys = ys.map(Math.log)
+  }
+  const useConst = a[3] === undefined ? true : bool(a[3] as Cell)
+  let m: number
+  let b: number
+  if (useConst) {
+    const f = fit(xs, ys)
+    const s = slope(f)
+    if (failed(s)) { m = 0; b = f.my } else { m = s; b = f.my - s * f.mx }
+  } else {
+    let sxy = 0; let sxx = 0
+    for (let i = 0; i < xs.length; i++) { sxy += xs[i] * ys[i]; sxx += xs[i] * xs[i] }
+    if (sxx === 0) return ERR.div0()
+    m = sxy / sxx; b = 0
+  }
+  const at1 = (x: Cell): Cell => {
+    if (isErr(x)) return x
+    const n = num(x); if (isErr(n)) return n
+    const y = m * n + b
+    return growth ? Math.exp(y) : y
+  }
+  const nx = a[2] === undefined ? xv : a[2]
+  return isVec(nx) ? carryShape(nx.map(at1), nx) : at1(nx)
+}
+
+const AGGREGATE_FNS: Record<number, string> = {
+  1: 'AVERAGE', 2: 'COUNT', 3: 'COUNTA', 4: 'MAX', 5: 'MIN', 6: 'PRODUCT', 7: 'STDEV',
+  8: 'STDEVP', 9: 'SUM', 10: 'VAR', 11: 'VARP', 12: 'MEDIAN', 13: 'MODE',
+}
+
+Object.assign(SHAPED, {
+  /** `FORECAST(x, known_y, known_x)` — the least-squares line at x; x may be an array. */
+  FORECAST: (a: Array<Cell | Vec>) => {
+    const f = pairsOf(a[1], a[2]); if (isErr(f)) return f
+    const b = slope(f); if (failed(b)) return fin(b)
+    const one = (x: Cell): Cell => {
+      const n = num(x); return isErr(n) ? n : f.my - b * f.mx + b * n
+    }
+    const x = a[0] ?? null
+    return isVec(x) ? carryShape(x.map(one), x) : one(x)
+  },
+  TREND: (a: Array<Cell | Vec>) => trendOf(false, a),
+  GROWTH: (a: Array<Cell | Vec>) => trendOf(true, a),
+  /**
+   * `AGGREGATE(function_num, options, ref1, [ref2 | k])` — SUBTOTAL that can
+   * also IGNORE ERRORS, which is what people use it for. Functions 1–19;
+   * options 0–7, where 2, 3, 6 and 7 skip error values and 1, 3, 5 and 7 skip
+   * rows a filter has hidden (dash has no hand-hidden rows — see SUBTOTAL).
+   * Options 0 to 3 also skip other SUBTOTALs and AGGREGATEs in the range.
+   */
+  AGGREGATE: (a: Array<Cell | Vec>) => {
+    const k = num(a[0] as Cell); if (isErr(k)) return k
+    const o = num(a[1] as Cell); if (isErr(o)) return o
+    const fnN = Math.trunc(k)
+    const opt = Math.trunc(o)
+    if (fnN < 1 || fnN > 19) return ERR.value(`AGGREGATE's function_num is 1 to 19, not ${k}`)
+    if (opt < 0 || opt > 7) return ERR.value(`AGGREGATE's options are 0 to 7, not ${o}`)
+    if (a.length < 3) return ERR.value('AGGREGATE needs something to total')
+    const skipHidden = opt % 2 === 1
+    const skipErrors = opt === 2 || opt === 3 || opt === 6 || opt === 7
+    const pick = (v: Cell | Vec): Vec => {
+      const seen = totalled(v, skipHidden, skipHidden, opt < 4)
+      return skipErrors ? seen.filter((x) => !isErr(x)) : seen
+    }
+    if (fnN <= 13) {
+      const vec = a.slice(2).flatMap(pick)
+      const name = AGGREGATE_FNS[fnN]
+      if (!COUNTING.has(name)) { const bad = vec.find(isErr); if (bad) return bad }
+      return AGG[name](vec)
+    }
+    const vec = pick(a[2])
+    const bad = vec.find(isErr); if (bad) return bad
+    if (a[3] === undefined) return ERR.value(`AGGREGATE ${fnN} needs its k argument`)
+    if (fnN === 14 || fnN === 15) return nth(vec, a[3] as Cell, fnN === 14)
+    const q = num(a[3] as Cell); if (isErr(q)) return q
+    const g = inOrder(vec), v = percentile(g.n, fnN === 16 || fnN === 18 ? q : Math.trunc(q) / 4, fnN > 17)
+    return typeof v === 'number' ? asKind(v, g.kind) : v
+  },
+} satisfies Record<string, (a: Array<Cell | Vec>) => Cell | Vec>)
+SHAPED['FORECAST.LINEAR'] = SHAPED.FORECAST
+
+function textAroundArgs(after: boolean, a: Array<Cell | Vec>): Cell | Vec {
+  const fn = after ? 'TEXTAFTER' : 'TEXTBEFORE'
+  const delims = delimsOf(a[1])
+  if (isErr(delims)) return delims
+  if (!given(a, 1)) return ERR.value(`${fn} needs a delimiter`)
+  const n = intArg(a[2], 1)
+  if (isErr(n)) return n
+  const ci = caseMode(a[3], fn)
+  if (isErr(ci)) return ci
+  const end = given(a, 4) ? bool(a[4] as Cell) : false
+  const notFound = given(a, 5) ? a[5] : undefined
+  const one = (x: Cell): Cell | Vec => {
+    const s = textOf(x === undefined ? null : x)
+    return isErr(s) ? s : textAround(after, s, delims, n, ci, end, notFound)
+  }
+  const t = a[0]
+  if (!isVec(t)) return one(t)
+  return carryShape(t.map((x) => { const r = one(x); return isVec(r) ? r[0] ?? null : r }), t)
+}
+
+function takeDrop(a: Array<Cell | Vec>, take: boolean): Cell | Vec {
+  const fn = take ? 'TAKE' : 'DROP'
+  const g = gridOf(a[0])
+  if (!given(a, 1) && !given(a, 2)) return ERR.value(`${fn} needs a number of rows or columns`)
+  const r = intArg(a[1], take ? g.rows : 0)
+  const c = intArg(a[2], take ? g.cols : 0)
+  if (isErr(r)) return r
+  if (isErr(c)) return c
+  // [first, count] along one axis
+  const span = (n: number, size: number): [number, number] => {
+    const k = Math.min(Math.abs(n), size)
+    if (take) return n >= 0 ? [0, k] : [size - k, k]
+    return n >= 0 ? [k, size - k] : [0, size - k]
+  }
+  const [r0, rn] = span(r, g.rows)
+  const [c0, cn] = span(c, g.cols)
+  return fromGrid(rn, cn, (i, j) => g.at(r0 + i, c0 + j), fn)
+}
+
+function wrap(a: Array<Cell | Vec>, byRow: boolean): Cell | Vec {
+  const fn = byRow ? 'WRAPROWS' : 'WRAPCOLS'
+  const g = gridOf(a[0])
+  if (g.rows > 1 && g.cols > 1) return ERR.value(`${fn} folds a single row or column, and this is ${g.rows}×${g.cols}`)
+  const n = intArg(a[1], 0)
+  if (isErr(n)) return n
+  if (n < 1) return new FormulaError('#NUM!', `${fn}'s wrap_count is at least 1`)
+  const len = g.rows * g.cols
+  const item = (i: number): Cell => (g.rows === 1 ? g.at(0, i) : g.at(i, 0))
+  const pad = padOf(a[2])
+  const lines = Math.ceil(len / n)
+  const cell = (line: number, k: number): Cell => { const i = line * n + k; return i < len ? item(i) : pad }
+  return byRow ? fromGrid(lines, n, cell, fn) : fromGrid(n, lines, (r, c) => cell(c, r), fn)
+}
+
+function flatten(a: Array<Cell | Vec>, toCol: boolean): Cell | Vec {
+  const fn = toCol ? 'TOCOL' : 'TOROW'
+  const g = gridOf(a[0])
+  const ig = intArg(a[1], 0)
+  if (isErr(ig)) return ig
+  if (ig < 0 || ig > 3) return ERR.value(`${fn}'s ignore is 0 (keep all), 1 (skip blanks), 2 (skip errors) or 3 (skip both)`)
+  const byCol = given(a, 2) ? bool(a[2] as Cell) : false
+  const out: Vec = []
+  const outer = byCol ? g.cols : g.rows
+  const inner = byCol ? g.rows : g.cols
+  for (let i = 0; i < outer; i++) {
+    for (let j = 0; j < inner; j++) {
+      const v = byCol ? g.at(j, i) : g.at(i, j)
+      if ((ig & 1) && (v == null || v === '')) continue
+      if ((ig & 2) && isErr(v)) continue
+      out.push(v)
+    }
+  }
+  return toCol ? fromGrid(out.length, 1, (r) => out[r], fn) : fromGrid(1, out.length, (_, c) => out[c], fn)
+}
+
+/** More than this many numbers is refused before it is allocated — a spill caps far lower anyway. */
+const SEQUENCE_MAX = 1_000_000
+
+/** Mark a fresh array with its width (1 stays implicit — see `carryShape`). */
+const shaped = (out: Vec, cols: number): Vec => {
+  if (cols > 1) (out as Vec & Shaped).__cols = cols
+  return out
+}
+
+/**
+ * A value as FILTER's include reads it: TRUE/FALSE, a number (non-zero is
+ * kept), blank is not kept; text is `#VALUE!`, as in Excel — "yes" is not a
+ * yes, and guessing that it is would keep rows nobody asked for.
+ */
+const truth = (v: Cell): boolean | FormulaError => {
+  if (isErr(v)) return v
+  if (v == null || v === '') return false
+  if (typeof v === 'boolean') return v
+  if (typeof v === 'number') return v !== 0
+  return ERR.value(`FILTER's include holds the text "${v}", which is not TRUE or FALSE`)
+}
+
+/** What makes two cells "the same" for UNIQUE: the type, and the text with case folded. */
+const identity = (v: Cell): string => {
+  if (v == null || v === '') return 'e'
+  if (isErr(v)) return `x${v.code}`
+  if (typeof v === 'number') return `n${v}`
+  if (typeof v === 'boolean') return `b${v}`
+  return `s${String(v).toLowerCase()}`
+}
+
+/** Excel's sort classes: numbers, text, booleans; blanks and errors after all of them. */
+const sortClass = (v: Cell): number =>
+  v == null || v === '' ? 4 : isErr(v) ? 5 : typeof v === 'boolean' ? 2 : numberIn(v) !== null ? 0 : 1
+
+/**
+ * The order SORT puts two keys in. `dir` is 1 or -1 and flips only the
+ * classes that HAVE an order — blanks and errors go last in both directions.
+ */
+function sortCompare(x: Cell, y: Cell, dir: number): number {
+  const cx = sortClass(x)
+  const cy = sortClass(y)
+  if (cx >= 4 || cy >= 4) return cx - cy
+  if (cx !== cy) return (cx - cy) * dir
+  return compareValues(x, y) * dir
 }
 
 // --- finance ----------------------------------------------------------------
@@ -1316,34 +3058,36 @@ const SHAPED: Record<string, (a: Array<Cell | Vec>) => Cell | Vec> = {
 // silently divided by twelve.
 
 /** Net present value of `flows`, discounted one period each, first flow at t=1. */
-const npv = (rate: number, flows: number[]): number =>
-  flows.reduce((acc, f, i) => acc + f / (1 + rate) ** (i + 1), 0)
+const npv = (rate: number, flows: number[]): Cell =>
+  rate === -1 ? ERR.div0() : flows.reduce((acc, f, i) => acc + f / (1 + rate) ** (i + 1), 0)
 
 /**
  * Internal rate of return: the rate at which NPV is zero.
  *
- * Bisection, not Newton-Raphson. Newton is faster and diverges on exactly the
- * cash-flow shapes people have (a sign change late in the series), returning a
- * number rather than failing. Bisection over a bracketed range either converges
- * or reports #NUM!, and a refusal is worth more than a plausible rate.
+ * Newton from the guess first, as Excel does, because where the flows change sign twice
+ * there are two rates and Excel's is the one nearest the guess. Where that does not settle,
+ * a search between -99.99% and 1,000%; and if no rate is in it, #NUM! and not a number.
  */
 function irr(flows: number[], guess = 0.1): Cell {
+  if (!flows.some((x) => x > 0) || !flows.some((x) => x < 0)) return NUM_ERR('the cash flows need at least one amount in and one out')
   const f = (r: number) => flows.reduce((a, c, i) => a + c / (1 + r) ** i, 0)
+  const scale = Math.max(...flows.map(Math.abs))
+  let r = guess
+  for (let i = 0; i < 50 && r > -1; i++) {
+    const d = flows.reduce((a, c, k) => a - k * c / (1 + r) ** (k + 1), 0), step = f(r) / d
+    if (!Number.isFinite(step)) break
+    r -= step
+    if (Math.abs(step) < 1e-12 && r > -1 && Math.abs(f(r)) < scale * 1e-7) return r
+  }
   let lo = -0.9999
   let hi = 10
   let flo = f(lo)
-  let fhi = f(hi)
-  if (!Number.isFinite(flo) || !Number.isFinite(fhi) || flo * fhi > 0) {
-    void guess
-    return new FormulaError('#NUM!', 'no rate brackets a sign change in these cash flows')
-  }
+  if (!Number.isFinite(flo) || flo * f(hi) > 0) return NUM_ERR('no rate brackets a sign change in these cash flows')
   for (let i = 0; i < 200; i++) {
-    const mid = (lo + hi) / 2
-    const fm = f(mid)
-    if (Math.abs(fm) < 1e-10) return mid
-    if (flo * fm < 0) { hi = mid; fhi = fm } else { lo = mid; flo = fm }
+    const mid = (lo + hi) / 2, fm = f(mid)
+    if (fm === 0 || hi - lo < 1e-14) return mid
+    if (flo * fm < 0) hi = mid; else { lo = mid; flo = fm }
   }
-  void fhi
   return (lo + hi) / 2
 }
 
@@ -1375,10 +3119,15 @@ const pvOf = (rate: number, nper: number, pmtv: number, fv = 0, type = 0): numbe
  * than being clamped to the maximum, because clamping would silently answer a
  * question nobody asked.
  */
-function percentile(nums: number[], k: number): Cell {
-  if (!nums.length) return ERR.div0()
+function percentile(s: number[], k: number, exc = false): Cell {
+  if (!s.length) return NUM_ERR('there are no numbers in that range')
+  if (exc) {
+    const at = k * (s.length + 1)
+    if (!(k > 0 && k < 1) || at < 1 || at > s.length) return NUM_ERR('there are too few numbers for that percentile')
+    const i = Math.floor(at)
+    return i >= s.length ? s[i - 1] : s[i - 1] + (s[i] - s[i - 1]) * (at - i)
+  }
   if (!(k >= 0 && k <= 1)) return new FormulaError('#NUM!', 'percentile takes a fraction between 0 and 1')
-  const s = [...nums].sort((a, b) => a - b)
   const pos = k * (s.length - 1)
   const lo = Math.floor(pos)
   const hi = Math.ceil(pos)
@@ -1417,25 +3166,15 @@ function correl(xs: number[], ys: number[]): Cell {
 // parses, computes in UTC and formats back — never through the local timezone,
 // which would move a date across midnight for half the world's readers.
 
-/** A date or datetime (never a bare time of day), or null. */
+/** A date or datetime (never a bare time of day), or null. A number is the day it counts. */
 const asDate = (v: Cell): Temporal | null => {
-  const t = readTemporal(v)
-  return t && t.kind !== 'time' ? t : null
+  const t = dateOf(v)
+  return t && t.kind !== 'time' ? t : typeof v === 'number' && t ? { kind: 'datetime', days: t.days - 25_568 } : null
 }
 /** Any moment — a date, datetime or time — for HOUR/MINUTE/SECOND. */
-const asMoment = (v: Cell): Temporal | null => readTemporal(v)
+const asMoment = (v: Cell): Temporal | null => dateOf(v)
 const notDate = (v: Cell | undefined): FormulaError =>
   isErr(v) ? v : ERR.value(`"${str(v ?? null)}" is not a date dash can read. It reads 2026-03-04; DATE(y, m, d) makes one`)
-/** `2:30 PM` → `14:30`, for TIMEVALUE; anything else unchanged. */
-function clock12(s: string): string {
-  const m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap])\.?m\.?$/i)
-  if (!m) return s
-  const h = +m[1]
-  if (h < 1 || h > 12) return s
-  const hh = (h % 12) + (/p/i.test(m[4]) ? 12 : 0)
-  return `${hh}:${m[2]}${m[3] ? `:${m[3]}` : ''}`
-}
-
 /**
  * NETWORKDAYS / WORKDAY's holidays: every date in the argument, as day numbers.
  * Anything in the list that is not a date is ignored, as Excel ignores it.
@@ -1452,7 +3191,7 @@ function holidaySet(v: Cell | Vec | undefined): Set<number> {
 const isWeekend = (day: number): boolean => { const wd = partsOf({ kind: 'date', days: day }).wd; return wd === 0 || wd === 6 }
 
 /** `NETWORKDAYS(start, end, [holidays])` — Mon–Fri between, both ends counted. */
-function networkDays(s: Cell, e: Cell, hol: Set<number>): Cell {
+function networkDays(s: Cell, e: Cell, hol: Set<number>, mask?: boolean[]): Cell {
   const a = asDate(s); const b = asDate(e)
   if (!a) return notDate(s); if (!b) return notDate(e)
   let lo = Math.floor(a.days); let hi = Math.floor(b.days)
@@ -1460,12 +3199,13 @@ function networkDays(s: Cell, e: Cell, hol: Set<number>): Cell {
   if (sign < 0) [lo, hi] = [hi, lo]
   if (hi - lo > 100_000) return new FormulaError('#NUM!', 'NETWORKDAYS counts at most 100,000 days')
   let n = 0
-  for (let d = lo; d <= hi; d++) if (!isWeekend(d) && !hol.has(d)) n++
+  const off = mask ? (d: number) => offDay(d, mask) : isWeekend
+  for (let d = lo; d <= hi; d++) if (!off(d) && !hol.has(d)) n++
   return sign * n
 }
 
 /** `WORKDAY(start, days, [holidays])` — the working day `days` working days on. */
-function workDay(s: Cell, k: Cell, hol: Set<number>): Cell {
+function workDay(s: Cell, k: Cell, hol: Set<number>, mask?: boolean[]): Cell {
   const a = asDate(s)
   if (!a) return notDate(s)
   const n = num(k)
@@ -1474,8 +3214,86 @@ function workDay(s: Cell, k: Cell, hol: Set<number>): Cell {
   if (left > 100_000) return new FormulaError('#NUM!', 'WORKDAY moves at most 100,000 days')
   const step = n < 0 ? -1 : 1
   let d = Math.floor(a.days)
-  while (left > 0) { d += step; if (!isWeekend(d) && !hol.has(d)) left-- }
-  return isoDay(d)
+  // Excel: a week with no working day in it is #VALUE! for WORKDAY.INTL
+  if (mask && mask.every(Boolean)) return ERR.value('a weekend of all seven days leaves no working day to land on')
+  const off = mask ? (x: number) => offDay(x, mask) : isWeekend
+  while (left > 0) { d += step; if (!off(d) && !hol.has(d)) left-- }
+  return calendar(d)
+}
+
+/**
+ * `ROW`, `COLUMN`, `ROWS`, `COLUMNS` — questions about an ADDRESS.
+ *
+ * `ROW(B5)` is 5 whatever B5 holds (cellformula.ts does not even read it, and
+ * does not count it as a dependency, so `=ROW(A1)` in A1 is 1 and not a
+ * cycle). `ROW()` is the row of the cell being computed. A taller reference,
+ * `ROW(A2:A4)`, is the array 2, 3, 4 and spills, as in Excel 365. ROWS and
+ * COLUMNS count the reference as WRITTEN — `ROWS(A1:A10)` is 10 on an empty
+ * sheet — or the shape of an array (`ROWS(SEQUENCE(4))` is 4).
+ */
+function position(name: string, args: Node[], ctx: EvalCtx): Cell | Vec {
+  const col = name.startsWith('COLUMN')
+  if (!args.length) {
+    if (name === 'ROWS' || name === 'COLUMNS') return ERR.value(`${name} needs a range to measure`)
+    if (!ctx.at) {
+      return ERR.value(`${name}() with nothing in the brackets is the ${col ? 'column' : 'row'} of the cell ` +
+        `it is typed in — a column formula has no one cell. ${name}(B5) names one.`)
+    }
+    return (col ? ctx.at.col : ctx.at.row) + 1
+  }
+  const v = evalNode(args[0], ctx)
+  if (isErr(v)) return v
+  const at = isVec(v) ? (v as Vec & Shaped).__at : undefined
+  if (name === 'ROWS' || name === 'COLUMNS') {
+    if (at) return col ? at.cols : at.rows
+    if (!isVec(v)) return 1
+    const s = shapeOf(v)
+    return col ? s.cols : s.rows
+  }
+  if (!at) return ERR.value(`${name} reads where a cell is, so it needs a reference like ${name}(B5)`)
+  const count = col ? at.cols : at.rows
+  const first = (col ? at.col : at.row) + 1
+  if (count === 1) return first
+  if (count > SEQUENCE_MAX) return ERR.spill(`${name} of a whole ${col ? 'row' : 'column'} is more cells than one formula may place`)
+  const out: Vec = Array.from({ length: count }, (_, i) => first + i)
+  return col ? shaped(out, count) : out
+}
+
+/**
+ * XMATCH's search. `mode` 0 is an exact match (case ignored), -1 the exact
+ * value or else the next SMALLER, 1 the exact value or else the next LARGER,
+ * 2 a wildcard match (`?`, `*`, `~`). `dir` 1 searches first-to-last, -1
+ * last-to-first; the binary modes (2, -2) search the same way as 1 and -1 —
+ * on the sorted data they are meant for, the answer is the same.
+ *
+ * Only values of the SAME kind compete for "next smaller": a number is never
+ * the next value after a word.
+ */
+function xmatch(hay: Vec, needle: Cell, mode: number, dir: number): number {
+  const n = hay.length
+  const idx = (k: number): number => (dir < 0 ? n - 1 - k : k)
+  if (mode === 0 || mode === 2) {
+    const g = mode === 2 && typeof needle === 'string' ? globOf(needle) : null
+    for (let k = 0; k < n; k++) {
+      const i = idx(k)
+      const x = hay[i]
+      if (isErr(x)) continue
+      if (g ? typeof x === 'string' && x !== '' && globAt(g, x.toLowerCase()) && numberIn(x) === null : (x == null) === (needle == null) && compareValues(x, needle) === 0) return i
+    }
+    return -1
+  }
+  const kind = sortClass(needle)
+  let best = -1
+  for (let k = 0; k < n; k++) {
+    const i = idx(k)
+    const x = hay[i]
+    if (sortClass(x) !== kind) continue
+    const c = sortCompare(x, needle, 1)
+    if (c === 0) return i
+    if (mode < 0 ? c > 0 : c < 0) continue
+    if (best < 0 || (mode < 0 ? sortCompare(x, hay[best], 1) > 0 : sortCompare(x, hay[best], 1) < 0)) best = i
+  }
+  return best
 }
 
 /** The aggregates that count raw entries rather than numbers — they see every arg as given. */
@@ -1497,11 +3315,14 @@ const RAW_COUNT = new Set(['COUNTA', 'COUNTBLANK', 'COUNTUNIQUE'])
 function aggArgs(name: string, args: Node[], ctx: EvalCtx): Vec | FormulaError {
   const out: Vec = []
   for (const a of args) {
-    const v = evalNode(a, ctx)
+    let v = evalNode(a, ctx)
+    // (a blank that UNIQUE hands on is one of its items)
+    if (name === 'COUNTA' && ctx.array && isVec(v) && a.k === 'call' && ['UNIQUE', 'SORT', 'FILTER'].includes(a.name)) v = v.map((x) => x ?? 0)
     // the common case, one range, is handed over as it is — no copy of 400k cells
-    if (args.length === 1 && isVec(v)) return v
+    if (args.length === 1 && isVec(v)) return name === 'SUM' && !tailOf(v) ? v : whole(v) as Vec
     if (isVec(v)) {
-      for (const x of v) out.push(x)
+      const all = name === 'SUM' && !tailOf(v) ? v : whole(v) as Vec
+      for (const x of all) out.push(x)
       continue
     }
     if (RAW_COUNT.has(name) || isErr(v) || v === null || typeof v === 'number') { out.push(v); continue }
@@ -1515,8 +3336,416 @@ function aggArgs(name: string, args: Node[], ctx: EvalCtx): Vec | FormulaError {
   return out
 }
 
+// --- LET, LAMBDA and the functions that take one ------------------------------
+//
+// NAMES, NOT CELLS. `LET(x, A1*2, x+1)` binds `x` for the brackets it is
+// written in, and `LAMBDA(x, x+1)` is a function made of the same parts. The
+// whole mechanism is one map on the context (`EvalCtx.scope`), read before
+// the column names, so a bound name shadows everything outside it, as Excel's
+// does — and a new map per LET or call, so nothing leaks out of the brackets.
+//
+// A LAMBDA IS NEVER A CELL. Excel shows `#CALC!` for a lambda that reaches a
+// cell without being called, and that is the only thing a cell can do with
+// one; so a lambda is not a `Cell` here at all. It exists only where a function
+// is EXPECTED — the last argument of MAP and its family, the value of a LET
+// name, or straight after itself in brackets — and `lambdaOf` is the one
+// reader of those three places.
+
+/** Excel's own limit on nesting is a stack; this is ours, far past any real formula. */
+const LAMBDA_DEPTH = 1000
+
+/** The helper functions, which take a LAMBDA as their last argument. */
+const HELPERS = ['MAP', 'REDUCE', 'SCAN', 'BYROW', 'BYCOL', 'MAKEARRAY']
+
+/** Functions whose arguments are NAMES or functions, dispatched on the nodes. */
+const BINDERS = ['LET', 'LAMBDA', ...HELPERS]
+
+const uncalled = (): FormulaError =>
+  new FormulaError('#CALC!', 'a LAMBDA is a function, not a value — call it with brackets after it, LAMBDA(x, x+1)(2), or hand it to MAP')
+
+const notLambda = (fn: string): FormulaError =>
+  ERR.value(`${fn} needs a LAMBDA as its last argument, such as LAMBDA(x, x*2)`)
+
+/**
+ * The name a LET or LAMBDA binds, or why it cannot bind it. A reference
+ * (`A1`, which cellformula.ts has already turned into a generated `_a1_` name)
+ * is refused, as Excel refuses it: a name that looks like a cell would read the
+ * cell on one line and the name on the next.
+ */
+function bindable(n: Node, fn: string): string | FormulaError {
+  if (n.k !== 'ref' || n.name.startsWith('_a1_') || n.name.includes('.')) {
+    return ERR.name(`${fn}: a name must be a word that is not a cell address`)
+  }
+  return n.name.toLowerCase()
+}
+
+/** A function where one is expected — a LAMBDA, a LET name holding one, or a built-in's name. */
+function lambdaOf(n: Node, ctx: EvalCtx): Lambda | FormulaError {
+  if (n.k === 'call' && n.name === 'LAMBDA') return makeLambda(n, ctx)
+  if (n.k === 'ref') {
+    const own = ctx.scope?.get(n.name.toLowerCase())
+    if (own instanceof Lambda) return own
+    if (own === undefined && FUNCTIONS.includes(n.name.toUpperCase()) && !BINDERS.includes(n.name.toUpperCase())) {
+      return new Lambda([], null, ctx, n.name.toUpperCase())
+    }
+  }
+  if (n.k === 'call' && n.name === 'LET') {
+    const r = letScope(n, ctx)
+    if (isErr(r)) return r
+    return lambdaOf(n.args[n.args.length - 1], r)
+  }
+  const v = evalNode(n, ctx)
+  return isErr(v) ? v : ERR.value('that is a value, not a function — only a LAMBDA can be called')
+}
+
+function makeLambda(n: Node & { k: 'call' }, ctx: EvalCtx): Lambda | FormulaError {
+  if (!n.args.length) return ERR.value('LAMBDA needs a calculation as its last argument')
+  const params: string[] = []
+  for (const a of n.args.slice(0, -1)) {
+    const name = bindable(a, 'LAMBDA')
+    if (isErr(name)) return name
+    if (params.includes(name)) return ERR.value(`LAMBDA names "${name}" twice`)
+    params.push(name)
+  }
+  const body = n.args[n.args.length - 1]
+  if (body.k === 'missing') return ERR.value('LAMBDA needs a calculation as its last argument')
+  return new Lambda(params, body, ctx)
+}
+
+/**
+ * Call a LAMBDA. The arguments must number exactly the parameters — Excel's
+ * `#VALUE!` otherwise. The body sees the scope it was WRITTEN in plus its own
+ * parameters, never the caller's names: `LET(x, 1, f, LAMBDA(y, x+y), LET(x, 100, f(1)))`
+ * is 2.
+ */
+function invoke(f: Lambda, args: Array<Cell | Vec>, caller: EvalCtx): Cell | Vec {
+  const depth = (caller.depth ?? 0) + 1
+  if (depth > LAMBDA_DEPTH) return new FormulaError('#NUM!', 'LAMBDA calls nested too deep')
+  if (f.builtin) {
+    const node: Node = { k: 'call', name: f.builtin, args: args.map((v) => ({ k: 'val', v })) }
+    return evalNode(node, { ...f.ctx, depth })
+  }
+  if (args.length !== f.params.length) {
+    return ERR.value(`this LAMBDA takes ${f.params.length} value${f.params.length === 1 ? '' : 's'} and was given ${args.length}`)
+  }
+  const scope = new Map(f.ctx.scope ?? [])
+  f.params.forEach((p, i) => scope.set(p, args[i] === undefined ? null : args[i]))
+  return evalNode(f.body!, { ...f.ctx, scope, depth })
+}
+
+/** The context inside a LET, with every name bound in order — or the first error in a name. */
+function letScope(n: Node & { k: 'call' }, ctx: EvalCtx): EvalCtx | FormulaError {
+  if (n.args.length < 3 || n.args.length % 2 === 0) {
+    return ERR.value('LET takes pairs of a name and a value, and then a calculation: LET(x, 2, x*10)')
+  }
+  const scope = new Map(ctx.scope ?? [])
+  const inner: EvalCtx = { ...ctx, scope }
+  for (let i = 0; i + 1 < n.args.length; i += 2) {
+    const name = bindable(n.args[i], 'LET')
+    if (isErr(name)) return name
+    const vn = n.args[i + 1]
+    // A value that IS a function is bound as one, so `f(2)` can call it.
+    const fn = vn.k === 'call' && vn.name === 'LAMBDA' ? makeLambda(vn, inner)
+      : vn.k === 'ref' && inner.scope?.get(vn.name.toLowerCase()) instanceof Lambda ? lambdaOf(vn, inner)
+        : null
+    if (fn && isErr(fn)) return fn
+    const v = fn ?? evalNode(vn, inner)
+    scope.set(name, v === undefined ? null : v)
+  }
+  return inner
+}
+
+/** One result of a lambda that must be ONE value: a 1×1 array is its value, anything wider is `#CALC!`. */
+const single = (v: Cell | Vec, fn: string): Cell => {
+  if (!isVec(v)) return v === undefined ? null : v
+  if (v.length === 1) return v[0] ?? null
+  return new FormulaError('#CALC!', `${fn}'s LAMBDA must return one value for each call, and returned ${v.length} — an array of arrays is not something a sheet can show`)
+}
+
+function helper(name: string, node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
+  const args = node.args
+  if (!args.length) return notLambda(name)
+  const f = lambdaOf(args[args.length - 1], ctx)
+  if (isErr(f)) return f
+  const vals = args.slice(0, -1).map((a) => evalNode(a, ctx))
+  const arity = (n: number): FormulaError | null =>
+    (!f.builtin && f.params.length !== n
+      ? ERR.value(`${name}'s LAMBDA must take ${n} value${n === 1 ? '' : 's'}; this one takes ${f.params.length}`)
+      : null)
+  if (name === 'MAP') {
+    if (!vals.length) return ERR.value('MAP needs an array to map over')
+    const bad = arity(vals.length)
+    if (bad) return bad
+    const gs = vals.map((v) => gridOf(v))
+    // Excel's broadcast: the widest and the tallest win, a single row or
+    // column is repeated across, and anything else short is #N/A.
+    const rows = Math.max(...gs.map((g) => g.rows))
+    const cols = Math.max(...gs.map((g) => g.cols))
+    const pick = (g: Grid2, r: number, c: number): Cell => {
+      const rr = g.rows === 1 ? 0 : r
+      const cc = g.cols === 1 ? 0 : c
+      return rr < g.rows && cc < g.cols ? g.at(rr, cc) : ERR.na()
+    }
+    return fromGrid(rows, cols, (r, c) => single(invoke(f, gs.map((g) => pick(g, r, c)), ctx), name))
+  }
+  if (name === 'REDUCE' || name === 'SCAN') {
+    if (vals.length !== 2) return ERR.value(`${name}(initial_value, array, LAMBDA(accumulator, value, …))`)
+    const bad = arity(2)
+    if (bad) return bad
+    let acc: Cell | Vec = vals[0] === undefined ? null : vals[0]
+    const g = gridOf(vals[1])
+    const out: Vec = []
+    for (let r = 0; r < g.rows; r++) {
+      for (let c = 0; c < g.cols; c++) {
+        acc = invoke(f, [acc, g.at(r, c)], ctx)
+        if (name === 'SCAN') { acc = single(acc, name); out.push(acc) }
+      }
+    }
+    return name === 'SCAN' ? shaped(out, g.cols) : acc
+  }
+  if (name === 'BYROW' || name === 'BYCOL') {
+    if (vals.length !== 1) return ERR.value(`${name}(array, LAMBDA(${name === 'BYROW' ? 'row' : 'column'}, …))`)
+    const bad = arity(1)
+    if (bad) return bad
+    const g = gridOf(vals[0])
+    if (name === 'BYROW') {
+      return fromGrid(g.rows, 1, (r) => single(invoke(f, [fromGrid(1, g.cols, (_, c) => g.at(r, c))], ctx), name))
+    }
+    return fromGrid(1, g.cols, (_, c) => single(invoke(f, [fromGrid(g.rows, 1, (r) => g.at(r, c))], ctx), name))
+  }
+  // MAKEARRAY(rows, columns, LAMBDA(r, c, …))
+  if (vals.length !== 2) return ERR.value('MAKEARRAY(rows, columns, LAMBDA(row, column, …))')
+  const bad = arity(2)
+  if (bad) return bad
+  const r = num(vals[0] as Cell)
+  const c = num(vals[1] as Cell)
+  if (isErr(r)) return r
+  if (isErr(c)) return c
+  const rows = Math.trunc(r)
+  const cols = Math.trunc(c)
+  if (rows < 1 || cols < 1) return ERR.value('MAKEARRAY counts rows and columns from 1')
+  if (rows * cols > SEQUENCE_MAX) return ERR.spill(`MAKEARRAY(${rows}, ${cols}) is more cells than one formula may place`)
+  return fromGrid(rows, cols, (i, j) => single(invoke(f, [i + 1, j + 1], ctx), name))
+}
+
+/** Which arguments of a function over ranges are one value each. */
+const RAW_ONE: Record<string, number[]> = {
+  LARGE: [1], SMALL: [1], PERCENTILE: [1], 'PERCENTILE.INC': [1], QUARTILE: [1], 'QUARTILE.INC': [1],
+  RANK: [0], 'RANK.EQ': [0], 'RANK.AVG': [0], PERCENTRANK: [1], 'PERCENTRANK.INC': [1], NPV: [0], XNPV: [0],
+}
+/** Functions that look at an error instead of passing it on. */
+const ERROR_OK = new Set(['IF', 'IFS', 'IFERROR', 'IFNA', 'SWITCH', 'CHOOSE', 'ISERROR', 'ISERR', 'ISBLANK', 'ISNUMBER', 'ISTEXT'])
+const LOGICAL = new Set(['AND', 'OR', 'XOR'])
+
+/** AND, OR and XOR in a cell: one answer from every condition in every range. Text and
+ *  blanks in a range are passed over; with no condition left there is no answer. */
+function logicOver(name: string, a: Array<Cell | Vec>): Cell {
+  const seen: Cell[] = []
+  for (const v of a) {
+    if (!isVec(v)) { seen.push(v); continue }
+    for (const x of v) if (isErr(x) || typeof x === 'boolean' || numberIn(x) !== null) seen.push(x)
+    // …and of the empty end of `A1:A9<>""`, once (XOR counts, so it needs them all)
+    const t = tailOf(v)
+    if (t !== null && (v as Vec & Shaped).__full) { if (name === 'XOR') return logicOver(name, a.map(whole)); seen.push(t) }
+  }
+  return seen.length ? SCALAR[name](seen) : ERR.value(`${name} was given nothing that is TRUE or FALSE`)
+}
+
+/**
+ * IF and the others that CHOOSE one of their arguments, when there is one question to
+ * decide it: the branch taken is the answer as it is, a whole range too, and the others are
+ * not worked out. Undefined when the question is a list, which goes row by row.
+ */
+const BRANCHING = new Set(['IF', 'IFS', 'IFERROR', 'IFNA', 'SWITCH', 'CHOOSE'])
+function branch(name: string, args: Node[], ctx: EvalCtx): { v: Cell | Vec } | { known: Map<number, Cell | Vec> } {
+  const known = new Map<number, Cell | Vec>()
+  const ask = (i: number): Cell | Vec => { const v = evalNode(args[i], ctx); known.set(i, v); return v }
+  const got = branchOf()
+  return got === undefined ? { known } : { v: got }
+
+  function branchOf(): Cell | Vec | undefined {
+  const single = (v: Cell | Vec): { v: Cell } | null => (!isVec(v) ? { v } : ctx.array && v.length === 1 && writtenSize(v) === '1x1' ? { v: v[0] ?? null } : null)
+  const take = (n: Node | undefined, dflt: Cell): Cell | Vec => (n ? (n.k === 'missing' ? 0 : evalNode(n, ctx)) : dflt)
+  if (!args.length) return undefined
+  if (name === 'IF') {
+    const q = single(ask(0))
+    if (!q) return undefined
+    const c = cond(q.v)
+    return isErr(c) ? c : c ? take(args[1], true) : take(args[2], false)
+  }
+  if (name === 'IFS') {
+    for (let i = 0; i + 1 < args.length; i += 2) {
+      const q = single(ask(i))
+      if (!q) return undefined
+      const c = cond(q.v)
+      if (isErr(c)) return c
+      if (c) return take(args[i + 1], 0)
+    }
+    return ERR.na()
+  }
+  const first = ask(0), q = single(first)
+  if (!q) return undefined
+  if (name === 'IFERROR' || name === 'IFNA') return isErr(q.v) && (name === 'IFERROR' || q.v.code === '#N/A') ? take(args[1], 0) : first
+  if (isErr(q.v)) return q.v
+  if (name === 'CHOOSE') {
+    const n = num(q.v)
+    if (isErr(n)) return n
+    const k = Math.trunc(n)
+    return k >= 1 && k < args.length ? take(args[k], 0) : SCALAR.CHOOSE(args.map((_, i) => (i ? null : q.v)))
+  }
+  for (let i = 1; i + 1 < args.length; i += 2) {
+    const x = single(ask(i))
+    if (!x) return undefined
+    if (!isErr(x.v) && compareValues(q.v, x.v) === 0) return take(args[i + 1], 0)
+  }
+  return args.length % 2 === 0 ? take(args[args.length - 1], 0) : ERR.na()
+  }
+}
+
+/** MATCH, VLOOKUP, HLOOKUP, LOOKUP, INDEX, XLOOKUP and XMATCH. */
+function lookup(name: string, a: Array<Cell | Vec>, ctx: EvalCtx): Cell | Vec {
+  const bad = a.find((v, i) => !isVec(v) && isErr(v) && !(name === 'XLOOKUP' && i === 3))
+  if (bad) return bad as FormulaError
+  const single = (v: Cell | Vec | undefined): Cell => (isVec(v) ? v[0] ?? null : v ?? null)
+  /** once for each thing to find; a list of them gives a list */
+  const each = (f: (x: Cell) => Cell): Cell | Vec => {
+    const v = a[0] ?? null
+    if (isVec(v) && v.length !== 1) lifted.n++
+    return isVec(v) && (v.length !== 1 || !ctx.array) ? carryShape(v.map(f), v) : f(single(v))
+  }
+  const many = isVec(a[0]) && a[0].length > 8
+  const line = (g: Grid2): Vec => Array.from({ length: g.rows * g.cols }, (_, i) => g.at(Math.floor(i / g.cols), i % g.cols))
+
+  if (name === 'MATCH') {
+    const g = gridOf(a[1]), t = a.length > 2 ? num(single(a[2])) : 1
+    if (isErr(t)) return t
+    if (g.rows > 1 && g.cols > 1) return ERR.na()
+    const hay = asVec(a[1])
+    const find = many && t === 0 ? exactly(hay) : null
+    return each((x) => { const i = find && !isErr(x) ? find(x) ?? matchAt(hay, x, 0) : matchAt(hay, x, Math.sign(t)); return isErr(i) ? i : i + 1 })
+  }
+  if (name === 'INDEX') {
+    const g = gridOf(a[0], true)
+    if (a[3] !== undefined && num(single(a[3])) !== 1) return new FormulaError(REF, 'there is one area')
+    const lists = [a[1], a[2]].some((v) => isVec(v) && v.length !== 1)
+    const pick = (r0: Cell, c0: Cell | undefined): Cell | Vec => {
+      let r = num(r0), c = c0 === undefined ? 0 : num(c0)
+      if (isErr(r)) return r
+      if (isErr(c)) return c
+      r = Math.trunc(r); c = Math.trunc(c)
+      // one number, into a single row: it counts along it
+      if (c0 === undefined && g.rows === 1) { c = r; r = 1 }
+      if (r < 0 || c < 0) return ERR.value('INDEX counts rows and columns from 1')
+      if (r > g.rows || c > g.cols) return new FormulaError(REF, 'index is outside the range')
+      if (r && (c || g.cols === 1)) return g.at(r - 1, c ? c - 1 : 0)
+      if (c && g.rows === 1) return g.at(0, c - 1)
+      return fromGrid(r ? 1 : g.rows, c ? 1 : g.cols, (i, j) => g.at(r ? r - 1 : i, c ? c - 1 : j), 'INDEX')
+    }
+    if (!lists) return pick(single(a[1]), a[2] === undefined ? undefined : single(a[2]))
+    const cell = (x: Cell[]): Cell => { const v = pick(x[0], a[2] === undefined ? undefined : x[1]); return isVec(v) ? v[0] ?? null : v }
+    return elementwise([a[1], a[2] ?? null], cell)
+  }
+  if (name === 'XMATCH' || name === 'XLOOKUP') {
+    const look = name === 'XLOOKUP', from = look ? 4 : 2
+    const mode = a[from] === undefined ? 0 : num(single(a[from])), dir = a[from + 1] === undefined ? 1 : num(single(a[from + 1]))
+    if (isErr(mode)) return mode
+    if (isErr(dir)) return dir
+    if (![0, -1, 1, 2].includes(mode)) return ERR.value(`${name}'s match_mode is 0, -1, 1 or 2`)
+    if (![1, -1, 2, -2].includes(dir)) return ERR.value(`${name}'s search_mode is 1, -1, 2 or -2`)
+    const hg = gridOf(a[1])
+    if (hg.rows > 1 && hg.cols > 1) return ERR.value(`${name} looks along one row or one column`)
+    const find = finder(line(hg), mode, dir, many)
+    if (!look) return each((x) => { if (isErr(x)) return x; const i = find(x); return i < 0 ? ERR.na() : i + 1 })
+    const g = gridOf(a[2]), down = hg.cols === 1
+    if ((down ? g.rows : g.cols) !== (down ? hg.rows : hg.cols)) return ERR.value('XLOOKUP needs as many answers as places to look')
+    const miss = (): Cell | Vec => (a[3] === undefined ? ERR.na() : a[3])
+    const listed = isVec(a[0]) && (a[0].length !== 1 || !ctx.array)
+    if (listed) return each((x) => { if (isErr(x)) return x; const i = find(x); return i < 0 ? single(miss()) : down ? g.at(i, 0) : g.at(0, i) })
+    const x = single(a[0])
+    if (isErr(x)) return x
+    const i = find(x)
+    if (i < 0) return miss()
+    // a table of answers gives the whole row (or column)
+    if (down ? g.cols === 1 : g.rows === 1) return down ? g.at(i, 0) : g.at(0, i)
+    return down ? fromGrid(1, g.cols, (_, c) => g.at(i, c)) : fromGrid(g.rows, 1, (r) => g.at(r, i))
+  }
+  if (name === 'LOOKUP') {
+    const g = gridOf(a[1])
+    // over a table: its longer side is searched, and the far edge answers
+    const wide = g.cols > g.rows, table = g.rows > 1 && g.cols > 1
+    const hay = !table ? asVec(a[1]) : wide ? line({ rows: 1, cols: g.cols, at: g.at }) : line({ rows: g.rows, cols: 1, at: g.at })
+    const ans = a[2] !== undefined ? asVec(a[2]) : !table ? hay : wide ? line({ rows: 1, cols: g.cols, at: (_, c) => g.at(g.rows - 1, c) }) : line({ rows: g.rows, cols: 1, at: (r) => g.at(r, g.cols - 1) })
+    return each((x) => { const i = matchAt(hay, x, 1); return isErr(i) ? i : ans[i] ?? null })
+  }
+  // VLOOKUP(value, table, column, [near]) and the same turned on its side
+  const v = name === 'VLOOKUP', g = gridOf(a[1])
+  const near = a[3] === undefined ? true : cond(single(a[3]))
+  if (isErr(near)) return near
+  const size = v ? g.cols : g.rows, held = asVec(a[1]), q = shapeOf(held)
+  // (searched in the cells there are, not to the end of the sheet)
+  const hay: Vec = held.length ? Array.from({ length: v ? q.rows : q.cols }, (_, i) => cellAt(held, v ? i : 0, v ? 0 : i)) : []
+  const find = many && !near ? exactly(hay) : null
+  const get = (x: Cell, k0: Cell): Cell => {
+    const n = num(k0)
+    if (isErr(n)) return n
+    const k = Math.trunc(n)
+    if (k < 1) return ERR.value(`${name} counts from 1`)
+    if (k > size) return new FormulaError(REF, `${v ? 'column' : 'row'} ${k} is outside a ${size}-${v ? 'column' : 'row'} range`)
+    const i = find && !isErr(x) ? find(x) ?? matchAt(hay, x, 0) : matchAt(hay, x, near ? 1 : 0)
+    return isErr(i) ? i : v ? g.at(i, k - 1) : g.at(k - 1, i)
+  }
+  return isVec(a[2]) && a[2].length !== 1 ? elementwise([a[0], a[2]], (x) => get(x[0], x[1])) : each((x) => get(x, single(a[2])))
+}
+/** An index of a list for many exact searches in it; null for what it cannot answer. */
+function exactly(hay: Vec): (x: Cell) => number | FormulaError | null {
+  const at = new Map<string, number>()
+  for (let i = 0; i < hay.length; i++) { const v = hay[i]; if (v == null || isErr(v)) continue; const k = exactKey(v); if (!at.has(k)) at.set(k, i) }
+  return (x) => (typeof x === 'string' && hasWild(x) ? null : at.get(exactKey(x ?? 0)) ?? ERR.na())
+}
+
 function callFn(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
+  const v = callOf(node, ctx)
+  // no number that is not one is ever an answer
+  if (typeof v === 'number') return finite(v)
+  if (isVec(v)) for (let i = 0; i < v.length; i++) if (typeof v[i] === 'number' && !Number.isFinite(v[i])) return carryShape(v.map((x) => (typeof x === 'number' ? finite(x) : x)), v)
+  return v
+}
+function callOf(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
   const name = node.name
+  if (EMPTY_IS_ZERO.includes(name) && node.args.some((a) => a.k === 'missing')) {
+    node = { ...node, args: node.args.map((a) => (a.k === 'missing' ? { k: 'lit', v: null } : a)) }
+  }
+  // An empty argument where dash would read it differently from Excel — see EMPTY_ARG_OK.
+  if (!EMPTY_ARG_OK.has(name) && node.args.some((a) => a.k === 'missing')) {
+    return ERR.value(`dash does not read an empty argument to ${name} yet`)
+  }
+
+  // A LET name holding a LAMBDA is called by name — `LET(f, LAMBDA(x, x*2), f(4))`.
+  const own = ctx.scope?.get(name.toLowerCase())
+  if (own instanceof Lambda) return invoke(own, node.args.map((a) => evalNode(a, ctx)), ctx)
+  if (name === 'LET') {
+    const inner = letScope(node, ctx)
+    if (isErr(inner)) return inner
+    return evalNode(node.args[node.args.length - 1], inner)
+  }
+  if (name === 'LAMBDA') {
+    const f = makeLambda(node, ctx)
+    return isErr(f) ? f : uncalled()
+  }
+  if (HELPERS.includes(name)) return helper(name, node, ctx)
+  if (BRANCHING.has(name)) {
+    const b = branch(name, node.args, ctx)
+    if (!('known' in b)) return b.v
+    // a list of questions, already worked out: worked out again, each IF inside another doubled
+    if (b.known.size) node = { ...node, args: node.args.map((a, i) => (b.known.has(i) ? { k: 'val', v: b.known.get(i)! } : a)) }
+  }
+  if (LOGICAL.has(name) && !ctx.loose) {
+    const a = node.args.map((x) => evalNode(x, ctx))
+    if (ctx.array) return logicOver(name, a)
+    const n = Math.max(-1, ...a.map((v) => (isVec(v) ? v.length : -1)))
+    if (n >= 0) return Array.from({ length: n }, (_, i) => logicOver(name, a.map((v) => (isVec(v) ? [v[i] ?? null] : v))))
+    return logicOver(name, a)
+  }
 
   // The INSTANT is frozen in the document (`ctx.now`, UTC); the reading is the
   // viewer's own clock. It used to print the instant itself —
@@ -1530,21 +3759,74 @@ function callFn(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
   }
   // The holidays argument is a LIST, never broadcast against; the two dates
   // are per row, so a column expression `NETWORKDAYS(Start, End)` works.
-  if (name === 'NETWORKDAYS' || name === 'WORKDAY') {
+  if (WORKDAYS.includes(name)) {
     const args = node.args.map((x) => evalNode(x, ctx))
-    if (args.length < 2) return ERR.value(`${name} needs a start and an ${name === 'WORKDAY' ? 'number of days' : 'end date'}`)
-    const hol = holidaySet(args[2])
-    const f = name === 'NETWORKDAYS' ? networkDays : workDay
+    const isWork = name.startsWith('WORKDAY')
+    if (args.length < 2) return ERR.value(`${name} needs a start and an ${isWork ? 'number of days' : 'end date'}`)
+    // The .INTL forms put a WEEKEND argument before the holidays.
+    const intl = name.endsWith('.INTL')
+    let mask: boolean[] | undefined
+    if (intl) {
+      const m = weekendOf(args[2])
+      if (isErr(m)) return m
+      mask = m
+    }
+    const hol = holidaySet(args[intl ? 3 : 2])
+    const f = isWork ? workDay : networkDays
     const [s, e] = args
-    if (!isVec(s) && !isVec(e)) return f(s, e, hol)
+    if (!isVec(s) && !isVec(e)) return f(s, e, hol, mask)
     const width = Math.max(isVec(s) ? s.length : 0, isVec(e) ? e.length : 0)
-    return carryShape(Array.from({ length: width }, (_, i) => f(at(s, i), at(e, i), hol)), s, e)
+    return carryShape(Array.from({ length: width }, (_, i) => f(at(s, i), at(e, i), hol, mask)), s, e)
+  }
+  // Where a reference IS, not what it holds — cellformula.ts stamps `__at`.
+  if (POSITIONAL.includes(name)) return position(name, node.args, ctx)
+
+  // CONCAT over a RANGE joins every cell of it — `CONCAT(B1:B3)` is "abc" in
+  // Excel, and was spilled one letter per cell here. Only in a cell formula: in
+  // a column expression `CONCAT(First, " ", Last)` is still one row at a time.
+  if (name === 'CONCAT' && ctx.array) {
+    let out = ''
+    for (const x of node.args) {
+      const v = evalNode(x, ctx)
+      for (const c of isVec(v) ? v : [v]) {
+        if (isErr(c)) return c
+        out += str(c)
+      }
+    }
+    return out
+  }
+
+  // A chart in a cell. Its VALUE is blank; what to draw goes out through
+  // `ctx.spark`, and only for the outermost call (sparkline.ts says why).
+  if (name === 'SPARKLINE') {
+    // its options constant `{"charttype","column"}` is read as written, even in
+    // a column expression (ARRAY_CONST_NOTE refuses a rectangle only there)
+    const r = sparkSpec(node.args.map((x) => evalNode(x, x.k === 'arr' ? { ...ctx, grid: true } : ctx)))
+    if ('error' in r) return ERR.value(r.error)
+    if ('propagate' in r) return r.propagate as FormulaError
+    if (ctx.spark && ctx.spark.root === node) ctx.spark.spec = r
+    return null
   }
   // BEFORE the aggregates, and before broadcasting: these read the vectors as
   // they were BOUND — shape, view mask and all — and may hand back a rectangle.
   const shaped = SHAPED[name]
-  if (shaped) return shaped(node.args.map((x) => evalNode(x, ctx)))
+  if (shaped) { const a = node.args.map((x) => evalNode(x, ctx)); return shaped(name === 'FILTER' ? evenly(a) : a.map(TO_END.has(name) ? toEnd : whole)) }
 
+  if (ctx.loose && (name === 'COUNTA' || name === 'ISBLANK') && node.args.length === 1) {
+    const v = map1(evalNode(node.args[0], ctx), unempty)
+    return name === 'COUNTA' ? AGG.COUNTA(asVec(v)) : map1(v, (x) => x == null)
+  }
+  if (name === 'COUNTBLANK') {
+    // the cells past the last filled one are blank too
+    let k = 0
+    for (const x of node.args) {
+      const v = evalNode(x, ctx)
+      if (!isVec(v)) { if (v == null || v === '') k++; continue }
+      const w = written(v), t = tailOf(v)
+      k += v.filter((y) => y == null || y === '').length + (t === null || t === '' ? w.rows * w.cols - v.length : 0)
+    }
+    return k
+  }
   if (AGG[name]) {
     const vec = aggArgs(name, node.args, ctx)
     if (isErr(vec)) return vec
@@ -1554,118 +3836,56 @@ function callFn(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
     }
     return AGG[name](vec)
   }
-  if (CONDITIONAL.has(name)) {
-    const range = evalNode(node.args[0], ctx)
-    const crit = evalNode(node.args[1], ctx)
-    const sumRange = node.args[2] ? evalNode(node.args[2], ctx) : range
-    const rv = isVec(range) ? range : [range]
-    const sv = isVec(sumRange) ? sumRange : [sumRange]
-    const keep: number[] = []
-    rv.forEach((x, i) => { if (matches(x, at(crit, i))) keep.push(i) })
-    if (name === 'COUNTIF') return keep.length
-    const vals = keep.map((i) => rangeNumber(sv[i])).filter((x): x is number => x !== null)
-    if (name === 'SUMIF') return vals.reduce((a, b) => a + b, 0)
-    return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : ERR.div0()
-  }
-  if (MULTI.has(name)) {
-    // SUMIFS(sum, r1, c1, …) / COUNTIFS(r1, c1, …) — count has no sum range.
-    const counting = name === 'COUNTIFS'
-    const target = counting ? null : asVec(evalNode(node.args[0], ctx))
-    const pairsFrom = counting ? 0 : 1
-    const pairs: Array<{ range: Vec; crit: Cell | Vec }> = []
-    for (let i = pairsFrom; i + 1 < node.args.length; i += 2) {
-      pairs.push({
-        range: asVec(evalNode(node.args[i], ctx)),
-        crit: evalNode(node.args[i + 1], ctx),
-      })
-    }
-    if (!pairs.length) return ERR.value(`${name} needs at least one range and criterion`)
-    const rows = Math.max(...pairs.map((p) => p.range.length), target?.length ?? 0)
-    const keep: number[] = []
-    for (let i = 0; i < rows; i++) {
-      // EVERY criterion must hold. `some` here instead of `every` is the bug
-      // that turns a two-condition report into a one-condition one, and the
-      // total still looks like a total.
-      if (pairs.every((p) => matches(p.range[i] ?? null, at(p.crit, i)))) keep.push(i)
-    }
-    if (counting) return keep.length
-    const vals = keep.map((i) => rangeNumber(target![i])).filter((x): x is number => x !== null)
-    if (name === 'SUMIFS') return vals.reduce((a, b) => a + b, 0)
-    if (!vals.length) return name === 'AVERAGEIFS' ? ERR.div0() : 0
-    if (name === 'AVERAGEIFS') return vals.reduce((a, b) => a + b, 0) / vals.length
-    // `smallest`/`largest`, never a spread: `vals` is one entry per SURVIVING
-    // row, so a criterion that keeps most of a large sheet is exactly the shape
-    // that overflows the argument list.
-    return name === 'MINIFS' ? smallest(vals) : largest(vals)
+  if (CONDITIONAL.has(name) || MULTI.has(name)) {
+    // SUMIF(range, criterion, [sum]) but SUMIFS(sum, range, criterion, …)
+    const many = MULTI.has(name), counting = name.startsWith('COUNT')
+    const a = node.args.map((x) => evalNode(x, ctx))
+    if (a.length < (many && !counting ? 3 : 2)) return ERR.value(`${name} needs at least one range and criterion`)
+    const pairs: Pair[] = []
+    for (let i = many && !counting ? 1 : 0; i + 1 < (many ? a.length : 2); i += 2) pairs.push({ range: asVec(a[i]), crit: a[i + 1] })
+    // (a list of criteria is as long as it is written, its blanks included)
+    for (const p of pairs) if (isVec(p.crit)) { const w = written(p.crit); if (w.rows * w.cols > p.crit.length && w.rows * w.cols <= PAD_MAX) p.crit = padTo(p.crit, w.rows, w.cols) }
+    if (many && (a.length - (counting ? 0 : 1)) % 2) return ERR.value(`${name} has a range without its criterion`)
+    if (counting) return conditional(name, pairs, null, 'COUNT')
+    const target = asVec(many ? a[0] : a[2] ?? a[0])
+    const fn = name.startsWith('SUM') ? 'SUM' : name.startsWith('AVERAGE') ? 'AVERAGE' : name === 'MINIFS' ? 'MIN' : 'MAX'
+    return conditional(name, pairs, target, fn)
   }
 
-  if (LOOKUPS.has(name)) {
-    const a = node.args.map((x) => evalNode(x, ctx))
-    if (name === 'MATCH') {
-      const i = findIndex(asVec(a[1]), a[0] as Cell, num((a[2] ?? 0) as Cell) !== 0)
-      return i < 0 ? ERR.na() : i + 1        // 1-based, as Excel reports it
-    }
-    if (name === 'INDEX') {
-      const v = asVec(a[0])
-      const n = num(a[1] as Cell)
-      if (isErr(n)) return n
-      // INDEX(range, row, col) on a shaped range; INDEX(vector, n) otherwise
-      if (node.args.length > 2) {
-        const c = num(a[2] as Cell)
-        if (isErr(c)) return c
-        return cellAt(v, n - 1, c - 1)
-      }
-      return n >= 1 && n <= v.length ? v[n - 1] : new FormulaError(REF, 'index is outside the range')
-    }
-    if (name === 'XLOOKUP') {
-      const i = findIndex(asVec(a[1]), a[0] as Cell)
-      if (i < 0) return a[3] !== undefined ? (a[3] as Cell) : ERR.na()
-      return asVec(a[2])[i] ?? null
-    }
-    if (name === 'LOOKUP') {
-      const i = findIndex(asVec(a[1]), a[0] as Cell, true)
-      return i < 0 ? ERR.na() : asVec(a[2] ?? a[1])[i] ?? null
-    }
-    if (name === 'HLOOKUP') {
-      // The same function turned ninety degrees: search the first ROW, return
-      // from the nth. Rarer than VLOOKUP and it exists for the same reason —
-      // somebody's workbook already says it.
-      const grid = asVec(a[1])
-      const { rows, cols } = shapeOf(grid)
-      const rowN = num(a[2] as Cell)
-      if (isErr(rowN)) return rowN
-      if (rowN < 1 || rowN > rows) {
-        return new FormulaError(REF, `row ${rowN} is outside a ${rows}-row range`)
-      }
-      const firstRow: Vec = []
-      for (let c = 0; c < cols; c++) firstRow.push(cellAt(grid, 0, c))
-      const i = findIndex(firstRow, a[0] as Cell, a[3] !== undefined && bool(a[3] as Cell))
-      return i < 0 ? ERR.na() : cellAt(grid, rowN - 1, i)
-    }
-    // VLOOKUP(value, table, col, [approx])
-    const table = asVec(a[1])
-    const { cols } = shapeOf(table)
-    const colN = num(a[2] as Cell)
-    if (isErr(colN)) return colN
-    if (colN < 1 || colN > cols) return new FormulaError(REF, `column ${colN} is outside a ${cols}-column range`)
-    const firstCol: Vec = []
-    for (let r = 0; r * cols < table.length; r++) firstCol.push(cellAt(table, r, 0))
-    const i = findIndex(firstCol, a[0] as Cell, a[3] !== undefined && bool(a[3] as Cell))
-    return i < 0 ? ERR.na() : cellAt(table, i, colN - 1)
-  }
+  if (LOOKUPS.has(name)) return lookup(name, node.args.map((x) => whole(evalNode(x, ctx))), ctx)
 
   const raw = RAW[name]
-  if (raw) return raw(node.args.map((x) => evalNode(x, ctx)))
+  if (raw) {
+    // (a product with a blank or a 0 in it adds nothing, so its empty end can stay off)
+    const before = lifted.n
+    const given = node.args.map((x) => evalNode(x, ctx))
+    // (SUMPRODUCT takes its arguments as arrays in any formula, though not an IF inside it)
+    if (name === 'SUMPRODUCT' && !node.args.some(choosesInside)) lifted.n = before
+    const a = given.map((v) => (name === 'SUMPRODUCT' && isVec(v) && !numberIn(tailOf(v)) ? v : TO_END.has(name) ? toEnd(v) : whole(v)))
+    if (name === 'TEXTJOIN') for (let i = 2; i < a.length; i++) { const v = a[i]; if (isVec(v)) { const w = written(v); if (w.rows * w.cols <= PAD_MAX) a[i] = padTo(v, w.rows, w.cols) } }
+    for (const v of a) { const bad = isVec(v) ? v.find(isErr) : v; if (isErr(bad)) return bad }
+    // the arguments that are ONE value, given several: SUM(LARGE(A1:A10, {1,2,3}))
+    const i = (RAW_ONE[name] ?? []).find((k) => isVec(a[k]) && (a[k] as Vec).length !== 1)
+    if (i === undefined) return raw(a)
+    const list = a[i] as Vec
+    lifted.n++
+    return carryShape(list.map((x) => raw(a.map((v, k) => (k === i ? x : v)))), list)
+  }
 
-  const fn = SCALAR[name]
+  // Link mode (`EvalCtx.link`): HYPERLINK answers with WHERE it goes.
+  const fn = name === 'HYPERLINK' && ctx.link ? HYPERLINK_TARGET : SCALAR[name]
   if (!fn) return ERR.name(name)
 
   const args = node.args.map((a) => evalNode(a, ctx))
-  // widest vector argument decides the result's length; all-scalar stays scalar
+  // An error in an argument is the answer, except to the functions that ask about one: read
+  // as text, LEN(#N/A) was 4.
+  const f = ERROR_OK.has(name) ? fn : (a: Cell[]): Cell => a.find(isErr) ?? fn(a)
   let width = -1
   for (const a of args) if (isVec(a)) width = Math.max(width, a.length)
-  if (width < 0) return fn(args as Cell[])
-  return carryShape(Array.from({ length: width }, (_, i) => fn(args.map((a) => at(a, i)))), ...args)
+  if (width < 0) return f(args as Cell[])
+  if (!ctx.grid) return carryShape(Array.from({ length: width }, (_, i) => f(args.map((a) => at(a, i)))), ...args)
+  if (width === 1 && args.every((a) => !isVec(a) || writtenSize(a) === '1x1')) return carryShape([f(args.map((a) => at(a, 0)))], ...args)
+  return elementwise(args, f)
 }
 
 /**
@@ -1717,10 +3937,13 @@ export function evaluate(src: string, ctx: EvalCtx): Vec {
   if (crossed) return Array.from({ length: ctx.n }, () => crossed)
   let node: Node
   try { node = parse(src) } catch { return Array.from({ length: ctx.n }, () => ERR.value('could not parse')) }
+  if (ctx.spark && node.k === 'call' && node.name === 'SPARKLINE') ctx.spark.root = node
   let out: Cell | Vec
   try { out = evalNode(node, ctx) } catch (e) {
     out = ERR.value(e instanceof Error ? e.message : String(e))
   }
+  // A missing argument that is the whole answer (`=IF(TRUE,)`) is 0, Excel's.
+  if (out === undefined) out = 0
   return isVec(out) ? out : Array.from({ length: ctx.n }, () => out as Cell)
 }
 
@@ -1734,6 +3957,36 @@ export interface RecalcResult {
   order: string[]
 }
 
+/** What a cell of a dataset with a formula of its own comes to, once that is known. */
+export type Fix = (colId: string, row: number) => Cell | undefined
+
+/**
+ * The cells of a dataset that are not what their column says: one corrected by hand, one
+ * with its own formula. They are kept beside the columns, so whatever reads a column has to
+ * ask here too, or it goes on using the number that was replaced. By column: [row, value].
+ */
+export function corrections(sheet: TableSheet, fix?: Fix): Map<string, Array<[number, Cell]>> {
+  const out = new Map<string, Array<[number, Cell]>>()
+  let rows: Map<number, number> | null = null
+  for (const key in sheet.cells ?? {}) {
+    const o = sheet.cells![key] as { v?: unknown; f?: unknown } | undefined, own = typeof o?.f === 'string' && o.f.trim() !== ''
+    if (!o || !(own || 'v' in o)) continue
+    if (!rows) { rows = new Map(); let r = 0; for (const [start, count] of sheet.rids) for (let i = 0; i < count; i++) rows.set(start + i, r++) }
+    const i = key.lastIndexOf(':'), col = key.slice(0, i), row = rows.get(Number(key.slice(i + 1)))
+    if (i < 0 || row === undefined) continue
+    let v: Cell | undefined
+    if (own) { v = fix?.(col, row); if (v === undefined && !('v' in o)) continue; v ??= (o.v ?? null) as Cell } else v = (o.v ?? null) as Cell
+    const l = out.get(col)
+    if (l) l.push([row, v]); else out.set(col, [[row, v]])
+  }
+  return out
+}
+/** Has a dataset any cell with a formula of its own? */
+export const hasOwnFormulas = (sheet: TableSheet): boolean => {
+  for (const k in sheet.cells ?? {}) { const f = sheet.cells![k]?.f; if (typeof f === 'string' && f.trim() !== '') return true }
+  return false
+}
+
 /**
  * Recompute every formula column in dependency order.
  *
@@ -1741,22 +3994,25 @@ export interface RecalcResult {
  * cycle, and gets `#CYCLE!` rather than a plausible number — measured at 9 ms
  * for a 1M-node graph, so at twelve nodes the sort is free.
  */
-export function recalc(sheet: TableSheet, now?: string): RecalcResult {
+export function recalc(sheet: TableSheet, now?: string, fix?: Fix): RecalcResult {
+  const corrected = corrections(sheet, fix)
   const n = sheet.rids.reduce((a, [, c]) => a + c, 0)
 
   // both id and name resolve, so `[Unit price]` and `unit_price` both work
-  const base = new Map<string, Vec>()
-  const put = (k: string, v: Vec) => { base.set(k, v); base.set(k.toLowerCase(), v) }
+  const base = new Map<string, Vec>(), words = new Map<string, string[]>()
+  for (const [w, i] of columnWords(sheet.columns)) { const id = sheet.columns[i].id; words.set(id, [...words.get(id) ?? [], w]) }
+  const put = (id: string, v: Vec) => { for (const w of words.get(id) ?? []) base.set(w, v) }
   for (const c of sheet.columns) {
     if (c.formula) continue
     const d = sheet.data[c.id]
     const vals: Vec = Array.from({ length: n }, (_, i) => readCell(d, i) as Cell)
-    put(c.id, vals); put(c.name, vals)
+    for (const [row, v] of corrected.get(c.id) ?? []) vals[row] = v
+    put(c.id, vals)
   }
 
   const formulas = sheet.columns.filter((c) => c.formula)
-  const byKey = new Map<string, string>()   // id or name (lowercased) -> colId
-  for (const c of formulas) { byKey.set(c.id.toLowerCase(), c.id); byKey.set(c.name.toLowerCase(), c.id) }
+  const byKey = new Map<string, string>()   // name or id (lowercased) -> colId
+  for (const c of formulas) for (const w of words.get(c.id) ?? []) byKey.set(w, c.id)
 
   const deps = new Map<string, Set<string>>()
   for (const c of formulas) {
@@ -1793,9 +4049,12 @@ export function recalc(sheet: TableSheet, now?: string): RecalcResult {
   const ctx: EvalCtx = { cols: base, n, now }
   for (const id of order) {
     const col = formulas.find((c) => c.id === id)!
-    const v = evaluate(col.formula!, ctx)
+    let v = evaluate(col.formula!, ctx)
+    const own = corrected.get(id)
+    // (a copy: `=Price` answers with Price's own list)
+    if (own) { v = v.slice(); for (const [row, x] of own) v[row] = x }
     values.set(id, v)
-    put(id, v); put(col.name, v)
+    put(id, v)
   }
   for (const id of cycles) {
     values.set(id, Array.from({ length: n }, () => ERR.cycle()))
@@ -1807,7 +4066,43 @@ export function recalc(sheet: TableSheet, now?: string): RecalcResult {
 export const FUNCTIONS: string[] = [
   ...Object.keys(AGG), ...CONDITIONAL, ...MULTI, ...LOOKUPS,
   ...Object.keys(RAW), ...Object.keys(SCALAR), ...Object.keys(SHAPED), ...VOLATILE, ...WORKDAYS,
+  ...POSITIONAL, ...BINDERS,
+  'SPARKLINE',
 ].sort()
+
+// --- is the answer a length of time? ------------------------------------------------
+
+/** Functions whose answer is of the same kind as what they are given, from argument n. */
+const SAME_KIND: Record<string, number[] | 'all'> = {
+  SUM: 'all', AVERAGE: 'all', MIN: 'all', MAX: 'all', MEDIAN: 'all', ABS: [0], ROUND: [0], ROUNDUP: [0], ROUNDDOWN: [0], MROUND: [0],
+  CEILING: [0], FLOOR: [0], MOD: [0], IFERROR: [0], IFNA: [0], IF: [1, 2], SUMIFS: [0], AVERAGEIFS: [0], MINIFS: [0], MAXIFS: [0], SUBTOTAL: [1], AGGREGATE: [2], LARGE: [0], SMALL: [0],
+}
+/**
+ * Does this formula add up or subtract TIMES? Its answer is then a part of a day, 0.35,
+ * and means nothing to the person who typed it until it is shown as 8:24. `isTime` says it
+ * of a reference. Excel gives the cell the format of what the formula refers to; so does the
+ * caller, once, when the formula is typed.
+ */
+export function givesTime(src: string, isTime: (name: string) => boolean): boolean {
+  const of = (n: Node | undefined): boolean => {
+    if (!n) return false
+    if (n.k === 'ref') return isTime(n.name)
+    if (n.k === 'neg') return of(n.e)
+    if (n.k === 'bin') {
+      if (n.op !== '+' && n.op !== '-') return false
+      const plain = (x: Node): boolean => x.k === 'lit' && typeof x.v === 'number'
+      return (of(n.l) && (of(n.r) || plain(n.r))) || (of(n.r) && plain(n.l))
+    }
+    if (n.k !== 'call') return false
+    if (n.name === 'TIME' || n.name === 'TIMEVALUE') return true
+    if (n.name === 'SUMIF' || n.name === 'AVERAGEIF') return of(n.args[2] ?? n.args[0])
+    const at = SAME_KIND[n.name]
+    if (!at) return false
+    const list = at === 'all' ? n.args : at.map((i) => n.args[i]).filter(Boolean)
+    return list.length > 0 && list.every((x) => of(x) || (n.name === 'IF' && x.k === 'lit' && list.some(of)))
+  }
+  try { return of(parse(src)) } catch { return false }
+}
 
 // --- strict syntax check (the formula dialog) --------------------------------
 
@@ -1960,4 +4255,15 @@ export function formulaSyntax(src: string): FormulaSyntaxProblem | null {
     if (e instanceof SyntaxStop) return e.why
     throw e
   }
+}
+
+const CONTROL_FNS: ReadonlySet<string> = new Set(['IF', 'IFS', 'IFERROR', 'IFNA', 'SWITCH', 'AND', 'OR', 'NOT', 'XOR'])
+/**
+ * Does this function, given a column by name, answer row by row? `ROUND(Amount)`
+ * does; `SUM(Amount)` reads the whole column, so it cannot be rewritten as one
+ * row's cell. Anything not known to be row by row says no.
+ */
+export const answersByRow = (fn: string): boolean => {
+  const n = fn.toUpperCase()
+  return !Object.hasOwn(AGG, n) && !Object.hasOwn(RAW, n) && (Object.hasOwn(SCALAR, n) || CONTROL_FNS.has(n))
 }

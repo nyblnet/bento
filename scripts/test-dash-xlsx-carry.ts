@@ -38,7 +38,7 @@
 
 import { readFileSync } from 'node:fs'
 import { writeZip } from '../dash/src/zip.ts'
-import { importXlsx, exportXlsx, installNames, liveFormula } from '../dash/src/xlsx.ts'
+import { importXlsx, exportXlsx, importPatches, installNames, liveFormula } from '../dash/src/xlsx.ts'
 import { readCell } from '../dash/src/store.ts'
 import { parseDoc, type DashDoc, type TableSheet } from '../dash/src/model.ts'
 import { readFrozen } from '../dash/src/rowcol.ts'
@@ -558,6 +558,13 @@ const over = (s: TableSheet, key: string): Record<string, unknown> =>
   ok(doc.names?.TaxRate?.v === 0.4,
     "and one it DOES keeps its own meaning — importing a second workbook must not repoint every formula that used it")
   ok(skipped.join() === 'TaxRate', 'the collision comes back so the caller can say so')
+  {
+    const at = JSON.stringify(doc.names)
+    const ps = importPatches(doc, r.sheets, { ...r.names, Later: { v: 7 } as never })
+    const last = ps.at(-1) as { op: string; props?: { names?: Record<string, unknown> } }
+    ok(ps.length === r.sheets.length + 1 && ps.slice(0, -1).every((p) => p.op === 'setSheet') && last.op === 'setDocProps' && !!last.props?.names?.Later && JSON.stringify(doc.names) === at,
+      'importPatches: one edit holding every sheet and the names, with the document itself untouched')
+  }
   ok(installNames(doc, undefined).length === 0 && doc.names?.Fresh?.v === 0.5,
     'and installing nothing changes nothing')
 }
@@ -586,7 +593,7 @@ console.log('\nBOTH import doors ask for names, and BOTH install them')
   for (const f of ['main.ts', 'dropopen.ts']) {
     const code = src(f)
     ok(/names:\s*true/.test(code), `${f} asks importXlsx to carry defined names`)
-    ok(code.includes('installNames('),
+    ok(code.includes('importPatches(') && code.includes('r.names'),
       `and ${f} INSTALLS them — asking without installing is finding 4 with extra steps`)
   }
 }

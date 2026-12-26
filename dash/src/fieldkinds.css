@@ -1,0 +1,64 @@
+/* Field kinds on a table sheet (fieldkinds.ts). Rows are 20px, so a chip is
+   16px and never wraps: what does not fit is clipped like any cell text. The
+   chip palette is FIXED and indexed by the option's position — a document
+   never supplies a colour here. Translucent hues over the theme's own ink, so
+   one palette reads on the light and the dark ground alike. */
+
+.dk-cell .dg-v { display: inline-flex; align-items: center; max-width: 100%; overflow: hidden; }
+.dk-chips { display: inline-flex; gap: 3px; align-items: center; white-space: nowrap; overflow: hidden; max-width: 100%; }
+.dk-chip {
+  display: inline-block;
+  line-height: 16px;
+  padding: 0 6px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--ink);
+  white-space: nowrap;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dk-k-link .dk-chips { cursor: pointer; }
+.dk-plus {
+  display: inline-block;
+  width: 16px; line-height: 16px;
+  text-align: center;
+  border-radius: 8px;
+  color: var(--muted);
+  cursor: pointer;
+  visibility: hidden;
+}
+.dg-cell.dk-k-link:hover .dk-plus, .dg-cell.dk-k-link.dg-cursor .dk-plus { visibility: visible; }
+.dk-plus:hover { background: var(--hover); color: var(--ink); }
+
+.dk-c0 { background: hsl(210 80% 55% / 0.22); }
+.dk-c1 { background: hsl(145 60% 45% / 0.24); }
+.dk-c2 { background: hsl(35 95% 55% / 0.26); }
+.dk-c3 { background: hsl(0 75% 60% / 0.22); }
+.dk-c4 { background: hsl(270 60% 60% / 0.22); }
+.dk-c5 { background: hsl(180 60% 42% / 0.24); }
+.dk-c6 { background: hsl(320 65% 60% / 0.22); }
+.dk-c7 { background: hsl(55 85% 50% / 0.28); }
+
+.dk-stars { display: inline-flex; gap: 1px; letter-spacing: 0; }
+.dk-star { color: var(--line-strong, #c5ccd6); cursor: default; font-size: 13px; line-height: 16px; }
+.dk-star[role="button"] { cursor: pointer; }
+.dk-star.dk-on { color: #f2a900; }
+.dk-star[role="button"]:hover { transform: scale(1.15); display: inline-block; }
+
+.dk-cell a.dk-link { color: var(--accent-ink, #1a62c9); text-decoration: underline; text-underline-offset: 2px; }
+
+.dk-head { font-size: 11px; color: var(--muted); padding: 4px 9px 2px; text-transform: uppercase; letter-spacing: 0.04em; }
+.dk-note { font-size: var(--fs-ui); color: var(--muted); padding: 6px 9px; max-width: 260px; }
+.dk-float.dk-setup { min-width: 240px; }
+.dk-row { display: flex; flex-direction: column; gap: 3px; padding: 4px 9px; font-size: var(--fs-ui); color: var(--ink-2); }
+.dk-row select { font: inherit; padding: 3px 4px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
+.dx-pop button.dk-apply { margin: 6px 9px 2px; text-align: center; background: var(--accent); color: #1b1b1b; font-weight: 600; }
+
+.dk-float.dk-pick { width: 280px; max-height: 320px; }
+.dk-q { font: inherit; font-size: var(--fs-ui); margin: 2px 2px 4px; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
+.dk-list { overflow-y: auto; display: flex; flex-direction: column; gap: 1px; min-height: 0; }
+.dx-pop button.dk-item { display: flex; align-items: center; gap: 6px; }
+.dk-tick { width: 12px; color: var(--accent); font-weight: 700; flex: none; }
+.dk-item.dk-on .dk-chip { outline: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); }

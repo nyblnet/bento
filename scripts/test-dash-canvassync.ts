@@ -45,6 +45,8 @@ import type { Op, SyncStateJSON } from '../dash/src/sync/crdt.ts'
 import { applyPatch } from '../dash/src/store.ts'
 import type { Patch } from '../dash/src/store.ts'
 import type { CanvasCell, CanvasSheet, DashDoc } from '../dash/src/model.ts'
+import { mergesOf, planMerge, planUnmerge, isHiddenByMerge } from '../dash/src/merge.ts'
+import { planGroup, planCollapse, planShowLevel, groupsOf, outlineOf, isHidden } from '../dash/src/outline.ts'
 
 let failures = 0
 let checks = 0
@@ -310,6 +312,15 @@ function randomMutation(r: Replica, rnd: () => number): Patch[] {
     }
     case 6:
       return [{ op: 'setTitle', title: `Workbook ${Math.floor(rnd() * 1000)}` }]
+    case 7: {
+      // MERGE or UNMERGE (merge.ts) — the patches the grid commits: the
+      // discarded values and the `merges` list in ONE commit
+      const r0 = Math.floor(rnd() * 5)
+      const c0 = Math.floor(rnd() * 3)
+      const box = { top: r0, left: c0, bottom: r0 + Math.floor(rnd() * 2), right: c0 + 1 }
+      if (rnd() < 0.3) { const u = planUnmerge(sh, box); return u ? [u] : [] }
+      return planMerge(sh, box, pick(['center', 'across', 'cells'] as const))?.patches ?? []
+    }
     default:
       return []
   }
@@ -396,6 +407,53 @@ function randomMutation(r: Replica, rnd: () => number): Patch[] {
 
 const pair = () => [new Replica('A'), new Replica('B')] as const
 const cell = (r: Replica, a1: string, sheet = 'c1'): CanvasCell | undefined => cv(r.doc, sheet)?.cells[a1]
+
+{
+  // MERGED CELLS ride on `setSheetProps` — one register for the sheet's whole
+  // `merges` list, as `validations` and `condfmt` do (merge.ts header).
+  console.log('a merge and a concurrent write UNDER it converge, and the covered value reads as hidden…')
+  const [A, B] = pair()
+  const plan = planMerge(cv(A.doc, 'c1')!, { top: 1, left: 0, bottom: 2, right: 1 }, 'center')!
+  const oa = A.commit(plan.patches)
+  const ob = B.commit([{ op: 'setCanvasCells', sheet: 'c1', cells: { C9: { v: 1 }, B3: { v: 4321 } } }])
+  A.receive(ob)
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'merge-vs-write converged')
+  ok(A.stateFingerprint() === B.stateFingerprint(), 'and the sync state with it')
+  const ms = mergesOf(cv(B.doc, 'c1'))
+  ok(JSON.stringify(ms) === JSON.stringify([{ r0: 1, c0: 0, r1: 2, c1: 1 }]), `both replicas hold the merge A2:B3 (${JSON.stringify(ms)})`)
+  ok(cell(A, 'A2')?.align === 'center' && cell(A, 'A2')?.v === 'EMEA', `the anchor kept its value and was centred: ${JSON.stringify(cell(A, 'A2'))}`)
+  ok(isHiddenByMerge(ms, 2, 1), 'B3 — where the concurrent value landed — is covered, so it shows and computes as empty')
+}
+{
+  // KNOWN LIMIT, not a goal: the losing merge's DISCARDED values stay
+  // discarded (they were cleared by their own cell writes, which do not lose).
+  // docs/DECISIONS.md 2026-12-21 (merged cells) records it and the fix it
+  // needs; this row holds only that both replicas agree.
+  console.log('two people merge DIFFERENT ranges of one sheet at once — one list wins, on both…')
+  const [A, B] = pair()
+  const oa = A.commit(planMerge(cv(A.doc, 'c1')!, { top: 0, left: 2, bottom: 0, right: 3 }, 'cells')!.patches)
+  const ob = B.commit(planMerge(cv(B.doc, 'c1')!, { top: 6, left: 0, bottom: 7, right: 1 }, 'cells')!.patches)
+  A.receive(ob)
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'concurrent merges converged')
+  const ma = JSON.stringify(cv(A.doc, 'c1')?.merges)
+  ok(ma === JSON.stringify(cv(B.doc, 'c1')?.merges) && (cv(A.doc, 'c1')?.merges as unknown[]).length === 1,
+    `one register, one list — the documented bargain (${ma})`)
+}
+{
+  console.log('merge, then undo it while a peer formats the anchor — converges, the merge gone everywhere…')
+  const [A, B] = pair()
+  const oa = A.commit(planMerge(cv(A.doc, 'c1')!, { top: 0, left: 0, bottom: 0, right: 1 }, 'center')!.patches)
+  B.receive(oa)
+  const ob = B.commit([{ op: 'setCanvasCells', sheet: 'c1', cells: { A1: { ...cell(B, 'A1')!, bold: true } } }])
+  const ou = A.undo()
+  A.receive(ob)
+  B.receive(ou)
+  ok(A.fingerprint() === B.fingerprint(), 'merge-undo-vs-format converged')
+  ok(!('merges' in cv(A.doc, 'c1')!) && !('merges' in cv(B.doc, 'c1')!), 'no `merges` key left on either replica')
+  ok(cell(A, 'B1')?.v === 'Amount', `the value the merge discarded is back: ${JSON.stringify(cell(A, 'B1'))}`)
+}
 
 {
   // THE FAILURE THIS WORK EXISTS TO FIX. Whole-document snapshots made this
@@ -574,11 +632,23 @@ const cell = (r: Replica, a1: string, sheet = 'c1'): CanvasCell | undefined => c
   // and narrowing it must never remove it.
   console.log('an unmapped patch still raises the snapshot flag…')
   const A = new Replica('A')
-  const ops = A.state.local(A.doc, [{ op: 'setSheet', id: 'c9', sheet: { id: 'c9', name: 'x', kind: 'canvas', cells: {} } } as unknown as Patch])
-  ok(ops.length === 0 && A.state.unsynced, 'setSheet — which no arm handles — flags a whole-state snapshot')
+  // Adding, removing, moving and replacing a sheet are mapped now
+  // (scripts/test-dash-sheetsync.ts); a patch from a later build is not.
+  const again = A.state.local(A.doc, [{ op: 'setSheet', id: 'c2', sheet: { id: 'c2', name: 'x', kind: 'canvas', cells: {} } } as unknown as Patch])
+  ok(again.length === 1 && again[0].op === 'ins' && !A.state.unsynced, 'setSheet replacing a spreadsheet in place mints one sheet insert')
+  const ops = A.state.local(A.doc, [{ op: 'fromTheFuture', sheet: 'c2' } as unknown as Patch])
+  ok(ops.length === 0 && A.state.unsynced, 'a patch no arm handles flags a whole-state snapshot')
+  A.state.unsynced = false
+  const add = A.state.local(A.doc, [{ op: 'setSheet', id: 'c9', sheet: { id: 'c9', name: 'x', kind: 'canvas', cells: {} } } as unknown as Patch])
+  ok(add.length === 1 && add[0].op === 'ins' && !A.state.unsynced, `while ADDING a sheet mints one sheet insert and arms nothing: ${JSON.stringify(add.map((o) => o.op))}`)
   A.state.unsynced = false
   A.state.local(A.doc, [{ op: 'setCanvasCells', sheet: 'c1', cells: { A1: { v: 'x' } } }])
   ok(!A.state.unsynced, 'and a handled spreadsheet patch does not')
+  // REMOVING a sheet is a tombstone, never a snapshot: a snapshot carries no
+  // tomb, so the peer kept the sheet and its next snapshot brought it back.
+  const del = A.state.local(A.doc, [{ op: 'setSheet', id: 'c1' } as unknown as Patch])
+  ok(del.length === 1 && (del[0] as { op: string }).op === 'del' && !A.state.unsynced,
+    'setSheet removing a sheet mints one del op (a tombstone), not a snapshot')
 }
 {
   // A ROW INSERT ON A SPREADSHEET, which is the case this rig cannot exercise
@@ -596,6 +666,48 @@ const cell = (r: Replica, a1: string, sheet = 'c1'): CanvasCell | undefined => c
   const ops = A.state.local(A.doc, [rowIns])
   ok(ops.length === 0, 'no cvc ops were minted over the addresses it would move')
   ok(A.state.unsynced, 'and the whole-state snapshot is armed instead — coarse and correct')
+}
+
+{
+  // GROUP ROWS AND COLUMNS (outline.ts) ride on `setSheetProps` — one register
+  // per AXIS per sheet (`rowOutline`, `colOutline`), the bargain `validations`
+  // and `condfmt` make. Rows against columns never collide.
+  console.log('one person groups and collapses ROWS while another groups COLUMNS — both keep theirs…')
+  const [A, B] = pair()
+  const sa = cv(A.doc, 'c1')!
+  const ga = planGroup(sa, 'rows', 1, 2).patch!
+  const oa1 = A.commit([ga])
+  const g = groupsOf(outlineOf(cv(A.doc, 'c1'), 'rows').levels)[0]
+  const oa2 = A.commit([planCollapse(cv(A.doc, 'c1')!, 'rows', g)!])
+  const ob = B.commit([planGroup(cv(B.doc, 'c1')!, 'cols', 2, 3).patch!])
+  A.receive(ob)
+  B.receive([...oa1, ...oa2])
+  ok(A.fingerprint() === B.fingerprint(), 'rows-vs-columns outline converged')
+  ok(A.stateFingerprint() === B.stateFingerprint(), 'and the sync state with it')
+  ok(isHidden(cv(B.doc, 'c1'), 'rows', 1) && isHidden(cv(B.doc, 'c1'), 'rows', 2), 'B sees rows 2-3 collapsed')
+  ok(JSON.stringify(cv(A.doc, 'c1')?.colOutline) === '{"levels":[[2,3,1]]}', 'A sees the column group')
+}
+{
+  console.log('two people group ROWS of one sheet at once — one outline wins, on both…')
+  const [A, B] = pair()
+  const oa = A.commit([planGroup(cv(A.doc, 'c1')!, 'rows', 0, 1).patch!])
+  const ob = B.commit([planGroup(cv(B.doc, 'c1')!, 'rows', 4, 5).patch!])
+  A.receive(ob)
+  B.receive(oa)
+  ok(A.fingerprint() === B.fingerprint(), 'concurrent row groups converged (one register — the documented bargain)')
+}
+{
+  console.log('collapse to level 1, then undo it while a peer types under the collapsed rows…')
+  const [A, B] = pair()
+  B.receive(A.commit([planGroup(cv(A.doc, 'c1')!, 'rows', 1, 2).patch!]))
+  const oa = A.commit([planShowLevel(cv(A.doc, 'c1')!, 'rows', 1)!])
+  const ob = B.commit([{ op: 'setCanvasCells', sheet: 'c1', cells: { A3: { v: 'typed' } } }])
+  A.receive(ob)
+  B.receive(oa)
+  const ou = A.undo()
+  B.receive(ou)
+  ok(A.fingerprint() === B.fingerprint(), 'collapse + undo + concurrent write converged')
+  ok(!isHidden(cv(B.doc, 'c1'), 'rows', 1) && cell(B, 'A3')?.v === 'typed', 'the rows are shown again and the typed value survived')
 }
 
 console.log(`\n${failures ? `${failures} FAILURES` : 'ALL PASS'} (${checks} checks)`)

@@ -21,7 +21,7 @@
 // 2026 opens in every later build, so "am I running the newest app" is a
 // question about this copy of the reader's software.
 
-import { saveRevision, savingFor, type Acknowledge } from './saving.ts'
+import { fileCopy, saveRevision, savingFor, type Acknowledge } from './saving.ts'
 import {
   APP_VERSION, applyUpdate, applyUpdateInPlace, autoCheckEnabled, canUpdateInPlace,
   checkForUpdates, offlineEnabled, setAutoCheck, setOffline,
@@ -270,7 +270,7 @@ export function openSettings(hooks: SettingsHooks): void {
       }
       const run = canUpdateInPlace()
         ? inPlace()
-        : applyUpdate(rel, store.doc).then(() =>
+        : applyUpdate(rel, fileCopy(store)).then(() =>
           t('Downloaded. Open the new file — this one is unchanged.'))
       void run
         .then((msg) => { upStatus.textContent = msg })

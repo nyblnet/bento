@@ -45,8 +45,10 @@
 // So: a `split` step, declared in model.ts beside the others, executed in
 // steps.ts, and reduced to derives on the one arm where derives are honest.
 
+import { columnId } from './sync/safekey.ts'
 import { coerce, cutField, encodeColumn, inferColumn, splitField, type Inference } from './import.ts'
 import type { CanvasCell, CanvasSheet, Column, ColumnType, Step, TableSheet } from './model.ts'
+import { withoutContent } from './canvascell.ts'
 import { readCell, type Patch } from './store.ts'
 import { PROVENANCE_OPS } from './steps.ts'
 
@@ -91,8 +93,6 @@ export function splitWidth(values: readonly unknown[], spec: SplitSpec): number 
 
 // --- naming ------------------------------------------------------------------
 
-const slug = (s: string, i: number): string =>
-  (s.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `col-${i + 1}`).slice(0, 40)
 
 /**
  * The columns a split of `source` would produce, named from it.
@@ -105,7 +105,7 @@ export function proposedColumns(
   sourceName: string, sourceId: string, n: number,
 ): Array<{ id: string; name: string }> {
   return Array.from({ length: n }, (_, i) => ({
-    id: `${slug(sourceId, i)}-${i + 1}`,
+    id: `${columnId(sourceId, i)}-${i + 1}`,
     name: `${sourceName} ${i + 1}`,
   }))
 }
@@ -467,7 +467,7 @@ export function planCanvasSplit(
       if (k > 0 && had && (had.v != null || (typeof had.f === 'string' && had.f !== ''))) overwrites++
       const text = fields[k] ?? ''
       // Appearance, notes and number formats stay: a split moves CONTENT.
-      const { v: _v, f: _f, ...rest } = (had ?? {}) as Record<string, unknown>
+      const rest = { ...withoutContent(had) } as Record<string, unknown>
       const next = text === '' ? rest : { ...rest, v: text }
       cells[at] = Object.keys(next).length ? (next as CanvasCell) : null
       if (cells[at] === null && had === undefined) delete cells[at]
@@ -479,7 +479,7 @@ export function planCanvasSplit(
   const into = Array.from({ length: width }, (_, i) => ({ id: `f${i}`, name: `Field ${i + 1}` }))
   findings.push(...planSplit(raw, spec, into).findings)
   const patches: Patch[] = Object.keys(cells).length
-    ? [{ op: 'setCanvasCells', sheet: sheet.id, cells }]
+    ? [{ op: 'setCanvasCells', sheet: sheet.id, cells, whole: true }]
     : []
   return { patches, findings, overwrites, width }
 }

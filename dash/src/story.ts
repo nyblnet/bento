@@ -52,13 +52,14 @@
 
 import './story.css'
 import { anim } from '../../kernel/src/anim.ts'
-import { chartSnapshotSvg, mountChart } from '../../kernel/src/charts.ts'
-import { optionFor, type ChartBinding } from './chart.ts'
-import { buildOrder, type ColumnFilter, type Predicate } from './filter.ts'
+import { chartSnapshotSvg } from '../../kernel/src/charts.ts'
+import { mountPlot, optionFor, repairPlot, withRoom, type ChartBinding } from './chart.ts'
+import { buildOrder, toFilters, fromFilters, type ColumnFilter } from './filter.ts'
 import { buildScene, mountViz3d, type Viz3dBinding } from './viz3d.ts'
-import type { DashDoc, TableSheet, Story, StoryStep, StoredFilter, StoredPredicate, StoryCamera, SortKey } from './model.ts'
+import type { DashDoc, TableSheet, Story, StoryStep, StoryCamera, SortKey } from './model.ts'
 import { readCell, type Store } from './store.ts'
 import { t } from './i18n.ts'
+import { openPresenterView } from './storypresent.ts'
 
 type Opt = Record<string, unknown>
 
@@ -180,44 +181,9 @@ export function writeStory(store: Store, story: Story | null): void {
 // --- filters: the JSON bridge ------------------------------------------------
 
 /** Stored → live. Returns null for an op this build cannot evaluate. */
-export function toPredicate(p: StoredPredicate): Predicate | null {
-  switch (p.op) {
-    case 'equals': case 'notEquals':
-    case 'greater': case 'less': case 'greaterOrEqual': case 'lessOrEqual':
-      return { op: p.op, v: (p as { v: unknown }).v } as Predicate
-    case 'contains': case 'notContains': case 'startsWith': case 'endsWith':
-      return { op: p.op, v: String((p as { v: unknown }).v ?? '') } as Predicate
-    case 'between':
-      return { op: 'between', lo: (p as { lo: unknown }).lo, hi: (p as { hi: unknown }).hi }
-    case 'isBlank': case 'notBlank':
-      return { op: p.op }
-    case 'isOneOf': {
-      const values = (p as { values?: unknown }).values
-      return { op: 'isOneOf', set: new Set(Array.isArray(values) ? values : []) }
-    }
-    case 'topN': case 'bottomN': {
-      const n = Number((p as { n?: unknown }).n)
-      return Number.isFinite(n) ? { op: p.op, n } : null
-    }
-    default:
-      // Kept in the document by `normalizeStep`'s spread, not applied here.
-      return null
-  }
-}
-
-/** Live → stored. The `Set` is the only thing that actually changes shape. */
-export function fromPredicate(p: Predicate): StoredPredicate {
-  if (p.op === 'isOneOf') return { op: 'isOneOf', values: [...p.set] }
-  return p as unknown as StoredPredicate
-}
-
-export const toFilters = (stored: StoredFilter[] | undefined): ColumnFilter[] =>
-  (stored ?? [])
-    .map((f) => ({ col: f.col, pred: toPredicate(f.pred) }))
-    .filter((f): f is ColumnFilter => f.pred !== null)
-
-export const fromFilters = (live: ColumnFilter[]): StoredFilter[] =>
-  live.map((f) => ({ col: f.col, pred: fromPredicate(f.pred) }))
+// Stored ⇄ live filters moved to filter.ts (views read them without the
+// story's chart and 3D imports); re-exported here so callers are unchanged.
+export { toPredicate, fromPredicate, toFilters, fromFilters } from './filter.ts'
 
 // --- deriving a step ---------------------------------------------------------
 
@@ -631,6 +597,242 @@ const esc = (s: string): string =>
   String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 
+// --- keys (shared by the single-screen show, the presenter and the audience) -
+
+export type StoryKeyAction = 'next' | 'prev' | 'first' | 'last' | 'black' | 'white' | 'motion' | 'exit'
+
+/**
+ * One key → one presenting verb, the SAME table slides' present mode and
+ * speaker window use (slides/src/present.ts): → Space PageDown forward, ←
+ * PageUp back, Home/End, B black, W white, M motion, Escape out. Presentation
+ * clickers send PageUp/PageDown, which is why those two are not optional.
+ *
+ * A key with a command modifier is never ours — ⌘R still reloads and ⌘W still
+ * closes a tab while a story is on screen.
+ */
+export function storyKeyAction(e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean }): StoryKeyAction | null {
+  if (e.metaKey || e.ctrlKey || e.altKey) return null
+  switch (e.key) {
+    case 'ArrowRight': case 'ArrowDown': case ' ': case 'PageDown': case 'n': case 'N': return 'next'
+    case 'ArrowLeft': case 'ArrowUp': case 'PageUp': case 'p': case 'P': return 'prev'
+    case 'Home': return 'first'
+    case 'End': return 'last'
+    case 'b': case 'B': case '.': return 'black'
+    case 'w': case 'W': case ',': return 'white'
+    case 'm': case 'M': return 'motion'
+    case 'Escape': return 'exit'
+    default: return null
+  }
+}
+
+/** The blank-screen state after pressing `key` ('black' | 'white') while `now` is up. */
+export const toggleBlank = (now: '' | 'black' | 'white', key: 'black' | 'white'): '' | 'black' | 'white' =>
+  now === key ? '' : key
+
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Fn'])
+
+/**
+ * Give a show the WHOLE keyboard of `win` while it is up. `onKey` handles the
+ * mapped keys; every other key, and every paste or cut, is stopped here, in the
+ * window's capture phase — ahead of the document listeners (main.ts hands any
+ * key from a non-field target to the grid), so a stray keystroke during a
+ * presentation can never type into, delete from or undo the workbook behind
+ * the overlay. Unmapped keys keep their browser default (F11, ⌘R, ⌘W still
+ * work), except command-modified ones, whose defaults here would act on the
+ * page behind the show (⌘S save-page, ⌘P print). Bare modifiers pass. A key
+ * typed into a real field inside `root` stays the field's, and focus that
+ * leaves `root` is pulled back to it. Returns the undo.
+ */
+export function claimKeyboard(win: Window, root: HTMLElement, onKey: (e: KeyboardEvent) => void): () => void {
+  const inField = (e: Event): boolean => {
+    const tgt = e.target as HTMLElement | null
+    return !!tgt && root.contains(tgt) && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)
+  }
+  const key = (e: KeyboardEvent) => {
+    if (inField(e)) return
+    onKey(e)
+    if (e.defaultPrevented) { e.stopPropagation(); return }
+    if (MODIFIER_KEYS.has(e.key)) return
+    e.stopPropagation()
+    if (e.ctrlKey || e.metaKey) e.preventDefault()
+  }
+  const clip = (e: Event) => {
+    if (inField(e)) return
+    e.stopPropagation()
+    e.preventDefault()
+  }
+  // Tab must not walk focus out of the show onto the toolbar behind it, where
+  // Enter would press a button that edits the workbook.
+  const focus = (e: FocusEvent) => {
+    const tgt = e.target as Node | null
+    if (root.isConnected && tgt && !root.contains(tgt)) root.focus()
+  }
+  win.addEventListener('keydown', key, true)
+  win.addEventListener('paste', clip, true)
+  win.addEventListener('cut', clip, true)
+  win.addEventListener('focusin', focus, true)
+  return () => {
+    win.removeEventListener('focusin', focus, true)
+    win.removeEventListener('keydown', key, true)
+    win.removeEventListener('paste', clip, true)
+    win.removeEventListener('cut', clip, true)
+  }
+}
+
+// --- the stage: one step, painted into one box --------------------------------
+
+export interface StoryStage {
+  /** paint `step`; `animate` morphs from whatever is on screen when it can */
+  show(step: StoryStep, animate: boolean): void
+  /** repaint the last step at the box's current size, without a transition */
+  refresh(): void
+  /** empty the box and forget the last step (the stage stays usable) */
+  clear(): void
+  destroy(): void
+}
+
+export interface StageOpts {
+  store: Store
+  computed?: (sheetId: string) => Map<string, unknown[]> | undefined
+  /** false: a static snapshot at rest instead of a live chart (no tooltips,
+   *  no wheel-zoom) — for a preview, and for a stage in ANOTHER window, where
+   *  a live chart's tooltip would mount in the presenter's document. */
+  live?: boolean
+  /** read at every transition, so a mid-show toggle takes effect at once */
+  reduce: () => boolean
+}
+
+/**
+ * The renderer behind every story surface. The stage may live in another
+ * window's document (the audience window): everything it creates comes from
+ * `stage.ownerDocument`, so nodes are born in the document they live in.
+ */
+export function createStage(stage: HTMLElement, o: StageOpts): StoryStage {
+  const { store } = o
+  const live = o.live !== false
+  const clock = { t: 0 }
+  let teardown: (() => void) | null = null
+  /** the option currently on screen, for the next transition to morph FROM */
+  let showing: Opt | null = null
+  let last: StoryStep | null = null
+  let dead = false
+
+  const size = () => ({ w: stage.clientWidth || 960, h: stage.clientHeight || 540 })
+
+  const paintFrame = (opt: Opt) => {
+    const { w, h } = size()
+    stage.innerHTML = chartSnapshotSvg({ w, h, option: opt })
+    const svg = stage.querySelector('svg')
+    if (svg) repairPlot(svg, opt)
+  }
+
+  /** Land on an option: a LIVE chart, so tooltips and wheel-zoom work at rest. */
+  const settle = (opt: Opt, fromOpt?: Opt) => {
+    teardown?.()
+    teardown = null
+    if (live) {
+      const { w, h } = size()
+      teardown = mountPlot({ w, h, option: opt }, stage, fromOpt)
+    } else {
+      paintFrame(opt)
+    }
+    showing = opt
+  }
+
+  const settle3d = (sheet: TableSheet, step: StoryStep) => {
+    teardown?.()
+    const computed = o.computed?.(sheet.id)
+    // The 3D scene reads the whole sheet: `buildScene` takes columns, not an
+    // order vector, so a step's filter cannot narrow it. Recorded under KNOWN
+    // GAPS rather than faked by pre-filtering into a synthetic sheet, which
+    // would be a second copy of the data — rule 2.
+    const scene = buildScene(sheet, step.viz!, computed)
+    teardown = mountViz3d(stage, scene, {
+      azimuth: step.camera?.azimuth,
+      elevation: step.camera?.elevation,
+      background: '#0e1420',
+    })
+    showing = null
+  }
+
+  const show = (step: StoryStep, animate: boolean) => {
+    if (dead) return
+    last = step
+    anim.killTweensOf(clock)
+    const sheet = sheetOf(store.doc, step.sheet)
+    if (!sheet) { teardown?.(); teardown = null; showing = null; stage.replaceChildren(); return }
+    if (step.viz) { settle3d(sheet, step); return }
+
+    const bare = stepOption(sheet, step, o.computed?.(sheet.id))
+    const to = bare && withRoom(bare, size().w, size().h) as typeof bare
+    if (!to) {
+      teardown?.(); teardown = null
+      showing = null
+      const d = stage.ownerDocument.createElement('div')
+      d.className = 'ds-empty'
+      d.textContent = t('This step has no chart binding.')
+      stage.replaceChildren(d)
+      return
+    }
+
+    const wantsMorph = animate && !o.reduce() && (step.transition ?? 'morph') === 'morph' && showing
+    if (!wantsMorph) { settle(to); return }
+
+    const aligned = alignOptions(showing!, to)
+    if (!canMorph(aligned)) {
+      // A shape the interpolator refuses — a pie, a type change, too many
+      // points, or a null a line chart would draw as a plunge to zero. Hand
+      // both options to the kernel, which cross-fades and sweeps the new type
+      // in without ever claiming a number.
+      settle(to, live ? showing! : undefined)
+      return
+    }
+    clock.t = 0
+    const a = aligned.from
+    const b = aligned.to
+    anim.to(clock, {
+      t: 1,
+      duration: clampDuration(step.duration),
+      ease: 'power2.inOut',
+      onUpdate: () => { if (!dead) paintFrame(morphOption(a, b, clock.t) as Opt) },
+      onComplete: () => { if (!dead) settle(to) },
+    })
+  }
+
+  return {
+    show,
+    refresh: () => { if (last) show(last, false) },
+    clear: () => {
+      anim.killTweensOf(clock)
+      teardown?.()
+      teardown = null
+      showing = null
+      last = null
+      stage.replaceChildren()
+    },
+    destroy: () => {
+      if (dead) return
+      dead = true
+      anim.killTweensOf(clock)
+      teardown?.()
+      teardown = null
+    },
+  }
+}
+
+/** Fill a caption block — caption text and highlight chips — with textContent only. */
+export function paintCaption(capText: HTMLElement, chips: HTMLElement, step: StoryStep): void {
+  const d = capText.ownerDocument
+  capText.textContent = step.caption ?? ''
+  capText.classList.toggle('empty', !step.caption)
+  chips.replaceChildren(...(step.highlight?.values ?? []).map((v) => {
+    const c = d.createElement('span')
+    c.className = 'ds-chip'
+    c.textContent = v == null ? t('(blank)') : String(v)
+    return c
+  }))
+}
+
 /**
  * Present the story full screen.
  *
@@ -648,6 +850,7 @@ export function presentStory(opts: PresentOpts): StoryPlayer | null {
 
   let index = Math.min(Math.max(opts.from ?? 0, 0), steps.length - 1)
   let reduce = reduceMotionNow()
+  let blank: '' | 'black' | 'white' = ''
 
   const overlay = document.createElement('div')
   overlay.className = 'ds-overlay'
@@ -662,105 +865,34 @@ export function presentStory(opts: PresentOpts): StoryPlayer | null {
     `<span class="ds-count"></span>` +
     `<button class="ds-btn" data-nav="motion" title="${esc(t('Reduced motion (M)'))}">⏸</button>` +
     `<button class="ds-btn" data-nav="close" title="${esc(t('Close (Esc)'))}">✕</button>` +
-    `</div>`
+    `</div>` +
+    `<div class="ds-blank" hidden></div>`
   document.body.appendChild(overlay)
   overlay.classList.toggle('reduce-motion', reduce)
 
-  const stage = overlay.querySelector<HTMLElement>('.ds-stage')!
+  const stageEl = overlay.querySelector<HTMLElement>('.ds-stage')!
   const capText = overlay.querySelector<HTMLElement>('.ds-cap-text')!
   const chips = overlay.querySelector<HTMLElement>('.ds-chips')!
   const dots = overlay.querySelector<HTMLElement>('.ds-dots')!
   const count = overlay.querySelector<HTMLElement>('.ds-count')!
+  const blankEl = overlay.querySelector<HTMLElement>('.ds-blank')!
 
   // Real fullscreen if the browser allows it; a denied request degrades to a
   // fixed overlay filling the tab, which is the same bargain slides makes and
   // is a perfectly good sharing/testing mode.
   void overlay.requestFullscreen?.().catch(() => {})
 
-  const clock = { t: 0 }
-  let teardown: (() => void) | null = null
-  /** the option currently on screen, for the next transition to morph FROM */
-  let showing: Opt | null = null
+  const stage = createStage(stageEl, { store, computed: opts.computed, reduce: () => reduce })
   let closed = false
-
-  const size = () => ({ w: stage.clientWidth || 960, h: stage.clientHeight || 540 })
-
-  const paintFrame = (opt: Opt) => {
-    const { w, h } = size()
-    stage.innerHTML = chartSnapshotSvg({ w, h, option: opt })
-  }
-
-  /** Land on an option: a LIVE chart, so tooltips and wheel-zoom work at rest. */
-  const settle = (opt: Opt, fromOpt?: Opt) => {
-    teardown?.()
-    const { w, h } = size()
-    teardown = mountChart({ w, h, option: opt }, stage, fromOpt)
-    showing = opt
-  }
-
-  const settle3d = (sheet: TableSheet, step: StoryStep) => {
-    teardown?.()
-    const computed = opts.computed?.(sheet.id)
-    // The 3D scene reads the whole sheet: `buildScene` takes columns, not an
-    // order vector, so a step's filter cannot narrow it. Recorded under KNOWN
-    // GAPS rather than faked by pre-filtering into a synthetic sheet, which
-    // would be a second copy of the data — rule 2.
-    const scene = buildScene(sheet, step.viz!, computed)
-    teardown = mountViz3d(stage, scene, {
-      azimuth: step.camera?.azimuth,
-      elevation: step.camera?.elevation,
-      background: '#0e1420',
-    })
-    showing = null
-  }
 
   const render = (animate: boolean) => {
     const step = steps[index]
-    const sheet = sheetOf(store.doc, step.sheet)!
-    anim.killTweensOf(clock)
-
-    capText.textContent = step.caption ?? ''
-    capText.classList.toggle('empty', !step.caption)
-    chips.innerHTML = (step.highlight?.values ?? [])
-      .map((v) => `<span class="ds-chip">${esc(v == null ? t('(blank)') : String(v))}</span>`)
-      .join('')
+    paintCaption(capText, chips, step)
     count.textContent = `${index + 1} / ${steps.length}`
     dots.innerHTML = steps
       .map((_, i) => `<i class="ds-dot${i === index ? ' on' : ''}" data-go="${i}"></i>`)
       .join('')
-
-    if (step.viz) { settle3d(sheet, step); return }
-
-    const to = stepOption(sheet, step, opts.computed?.(sheet.id))
-    if (!to) {
-      teardown?.(); teardown = null
-      showing = null
-      stage.innerHTML = `<div class="ds-empty">${esc(t('This step has no chart binding.'))}</div>`
-      return
-    }
-
-    const wantsMorph = animate && !reduce && (step.transition ?? 'morph') === 'morph' && showing
-    if (!wantsMorph) { settle(to); return }
-
-    const aligned = alignOptions(showing!, to)
-    if (!canMorph(aligned)) {
-      // A shape the interpolator refuses — a pie, a type change, too many
-      // points, or a null a line chart would draw as a plunge to zero. Hand
-      // both options to the kernel, which cross-fades and sweeps the new type
-      // in without ever claiming a number.
-      settle(to, showing!)
-      return
-    }
-    clock.t = 0
-    const a = aligned.from
-    const b = aligned.to
-    anim.to(clock, {
-      t: 1,
-      duration: clampDuration(step.duration),
-      ease: 'power2.inOut',
-      onUpdate: () => { if (!closed) paintFrame(morphOption(a, b, clock.t) as Opt) },
-      onComplete: () => { if (!closed) settle(to) },
-    })
+    stage.show(step, animate)
   }
 
   const goTo = (i: number) => {
@@ -771,14 +903,23 @@ export function presentStory(opts: PresentOpts): StoryPlayer | null {
     render(true)
   }
 
+  const setBlank = (b: '' | 'black' | 'white') => {
+    blank = b
+    blankEl.hidden = !b
+    blankEl.dataset.blank = b
+  }
+
   const onKey = (e: KeyboardEvent) => {
-    const k = e.key
-    if (k === 'Escape') { e.preventDefault(); close(); return }
-    if (k === 'ArrowRight' || k === ' ' || k === 'PageDown') { e.preventDefault(); goTo(index + 1); return }
-    if (k === 'ArrowLeft' || k === 'PageUp') { e.preventDefault(); goTo(index - 1); return }
-    if (k === 'Home') { e.preventDefault(); goTo(0); return }
-    if (k === 'End') { e.preventDefault(); goTo(steps.length - 1); return }
-    if (k === 'm' || k === 'M') { e.preventDefault(); toggleMotion() }
+    const act = storyKeyAction(e)
+    if (!act) return
+    e.preventDefault()
+    if (act === 'exit') close()
+    else if (act === 'next') goTo(index + 1)
+    else if (act === 'prev') goTo(index - 1)
+    else if (act === 'first') goTo(0)
+    else if (act === 'last') goTo(steps.length - 1)
+    else if (act === 'black' || act === 'white') setBlank(toggleBlank(blank, act))
+    else if (act === 'motion') toggleMotion()
   }
 
   const toggleMotion = () => {
@@ -788,12 +929,12 @@ export function presentStory(opts: PresentOpts): StoryPlayer | null {
     // Re-settle: a killed tween would otherwise strand the chart mid-morph, at
     // numbers that are in no step of the story. slides re-settles for exactly
     // this reason (present.ts setReduceMotion).
-    anim.killTweensOf(clock)
     render(false)
   }
 
   overlay.addEventListener('click', (e) => {
     const el = e.target as HTMLElement
+    if (blank && el === blankEl) { setBlank(''); return }
     const nav = el.closest<HTMLElement>('[data-nav]')?.dataset.nav
     if (nav === 'next') goTo(index + 1)
     else if (nav === 'prev') goTo(index - 1)
@@ -808,7 +949,7 @@ export function presentStory(opts: PresentOpts): StoryPlayer | null {
   // transition by dragging a window edge.
   const onResize = () => { if (!closed) render(false) }
   window.addEventListener('resize', onResize)
-  document.addEventListener('keydown', onKey, true)
+  const releaseKeys = claimKeyboard(window, overlay, onKey)
 
   const onFsChange = () => {
     // Leaving fullscreen ENDS the show, the way it does in slides — dropping
@@ -821,10 +962,8 @@ export function presentStory(opts: PresentOpts): StoryPlayer | null {
   function close(): void {
     if (closed) return
     closed = true
-    anim.killTweensOf(clock)
-    teardown?.()
-    teardown = null
-    document.removeEventListener('keydown', onKey, true)
+    stage.destroy()
+    releaseKeys()
     document.removeEventListener('fullscreenchange', onFsChange)
     window.removeEventListener('resize', onResize)
     if (document.fullscreenElement === overlay) void document.exitFullscreen?.().catch(() => {})
@@ -889,6 +1028,8 @@ export function openStoryEditor(src: StorySource): HTMLElement {
         `<span class="ds-n">${i + 1}</span>` +
         `<div class="ds-fields">` +
         `<input class="ds-cap-in" placeholder="${esc(t('Caption'))}" value="${esc(s.caption ?? '')}">` +
+        // the notes' TEXT is set as a property below, never interpolated
+        `<textarea class="ds-notes-in" rows="2" placeholder="${esc(t('Speaker notes'))}"></textarea>` +
         `<span class="ds-meta">${bits}</span>` +
         `</div>` +
         `<button class="ds-btn" data-act="up" title="${esc(t('Move up'))}">↑</button>` +
@@ -907,7 +1048,12 @@ export function openStoryEditor(src: StorySource): HTMLElement {
       `<div class="ds-ed-foot">` +
       `<button class="ds-btn ds-primary" data-act="capture">${esc(t('Capture current view'))}</button>` +
       `<button class="ds-btn" data-act="present"${story.steps.length ? '' : ' disabled'}>${esc(t('Present ▸'))}</button>` +
+      `<button class="ds-btn" data-act="presenter" title="${esc(t('Notes, the next step and a timer here; the story itself in a second window'))}"${story.steps.length ? '' : ' disabled'}>${esc(t('Presenter view'))}</button>` +
       `</div>`
+    el.querySelectorAll<HTMLTextAreaElement>('.ds-notes-in').forEach((ta, i) => {
+      const n = story.steps[i]?.notes
+      ta.value = typeof n === 'string' ? n : ''
+    })
   }
 
   el.addEventListener('click', (e) => {
@@ -935,6 +1081,13 @@ export function openStoryEditor(src: StorySource): HTMLElement {
       presentStory({ store: src.store, story: read(), computed: src.computed })
       return
     }
+    if (act === 'presenter') {
+      el.remove()
+      // the audience window is opened inside THIS click, which is the user
+      // activation a pop-up needs
+      openPresenterView({ store: src.store, story: read(), computed: src.computed })
+      return
+    }
     if (at < 0) return
     if (act === 'up') writeStory(src.store, moveStep(story, at, at - 1))
     else if (act === 'down') writeStory(src.store, moveStep(story, at, at + 1))
@@ -947,10 +1100,14 @@ export function openStoryEditor(src: StorySource): HTMLElement {
   // entry per character with it.
   el.addEventListener('change', (e) => {
     const input = e.target as HTMLInputElement
-    if (!input.classList.contains('ds-cap-in')) return
     const id = input.closest<HTMLElement>('.ds-step')?.dataset.id
     if (!id) return
-    writeStory(src.store, editStep(read(), id, { caption: input.value.trim() }))
+    if (input.classList.contains('ds-cap-in')) {
+      writeStory(src.store, editStep(read(), id, { caption: input.value.trim() }))
+    } else if (input.classList.contains('ds-notes-in')) {
+      // Trailing space only: line breaks inside notes are the presenter's.
+      writeStory(src.store, editStep(read(), id, { notes: input.value.replace(/\s+$/, '') }))
+    }
   })
 
   draw()

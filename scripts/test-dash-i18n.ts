@@ -169,7 +169,7 @@ function checkPackedSet(): { ok: boolean; msg: string } {
  *
  * `pick` says where the English lives inside the parsed literal.
  */
-const INDIRECT: Array<{ arg: string; file: string; name: string; pick: 'values' | 'items' | 'tuple1' }> = [
+const INDIRECT: Array<{ arg: string; file: string; name: string; pick: 'values' | 'items' | 'tuple1' | 'labels' }> = [
   { arg: 'TYPE_LABEL[tp]', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
   { arg: 'AGG_LABEL[v.fn] ?? String(v.fn)', file: 'pivot.ts', name: 'AGG_LABEL', pick: 'values' },
   // The Total picker and the totals menu name each aggregate in words (Sum,
@@ -192,14 +192,19 @@ const INDIRECT: Array<{ arg: string; file: string; name: string; pick: 'values' 
   // The column header renders the SAME table panels.ts wraps in t(); it used to
   // render it raw, so the type chip read "Money" in a Japanese workbook.
   { arg: 'TYPE_LABEL[c.type]', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
+  { arg: 'typeLabel({ type: c.type })', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
   // The dataset Cell section shows the column's type READ-ONLY beside the
   // cell's appearance — the type boundary made visible, so it has to be
   // localized like every other reading of this table.
-  { arg: 'TYPE_LABEL[col.type]', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
+  { arg: 'typeLabel({ type: col.type })', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
   // …and the "this pattern does nothing" note names the type it is refusing to
   // format, so it reads the same table again — a fourth spelling of the same
   // indirection rather than a fourth table.
   { arg: 'TYPE_LABEL[type]', file: 'format.ts', name: 'TYPE_LABEL', pick: 'values' },
+  // The command palette: its registry is plain data (palette.ts COMMANDS) so a
+  // rig can read it without a DOM, and paletteui.ts translates each `label` at
+  // render time. Aliases are deliberately English-only search words.
+  { arg: 'c.label', file: 'palette.ts', name: 'COMMANDS', pick: 'labels' },
 ]
 
 /**
@@ -236,18 +241,21 @@ const KEEP_ENGLISH = new Map<string, string>([
  * correct one. So the correct ones are listed instead, per locale, and stay
  * countable as translated because they are.
  */
+// 'URL' (a field kind) is the word every one of these languages' Excel,
+// Sheets and Airtable use for a web address.
 const SAME_AS_ENGLISH: Record<string, string[]> = {
-  es: ['Total', 'Editor', 'General', 'Series'],
-  fr: ['Auto', 'Date', 'Format', 'Orientation', 'Portrait', 'Source', 'Surface', 'Total', 'Type'],
+  es: ['Total', 'Editor', 'General', 'Series', 'URL'],
+  fr: ['Auto', 'Date', 'Description', 'Format', 'Orientation', 'Portrait', 'Source', 'Surface', 'Total', 'Type', 'URL', 'Page &P', 'Protection'],
   // Japanese and Simplified-Chinese Excel name a new sheet "Sheet2" too, and a
   // name that matches the reader's own Excel is the whole point of the key.
-  ja: ['OK', 'Sheet{n}'],
+  ja: ['OK', 'Sheet{n}', 'URL'],
   'zh-Hans': ['Sheet{n}'],
-  de: ['Dashboard', 'Format', 'Live', 'Name', 'OK', 'Symbol', 'Text', 'Updates'],
-  it: ['Dashboard', 'Editor', 'File', 'Formula', 'Max', 'Min', 'OK', 'vs'],
+  // 'Sparkline' is German Excel's own word for the feature (Einfügen ▸ Sparklines).
+  de: ['Dashboard', 'Format', 'Live', 'Name', 'OK', 'Sparkline', 'Symbol', 'Text', 'Updates', 'URL', 'Pipeline', 'Region'],
+  it: ['Dashboard', 'Editor', 'File', 'Formula', 'Max', 'Min', 'OK', 'Record', 'vs', 'URL', 'Area'],
   // 'Total' and 'Editor' are the same word in Portuguese; 'OK' and 'vs' are
   // borrowed unchanged, as they are in the Italian list above.
-  pt: ['Editor', 'OK', 'Total', 'vs'],
+  pt: ['Editor', 'OK', 'Total', 'vs', 'URL'],
 }
 
 // --- sweeping the source -----------------------------------------------------
@@ -403,6 +411,7 @@ function sweepIndirect(): Set<string> {
     const take = (s: unknown) => { if (typeof s === 'string' && s) keys.add(s) }
     if (spec.pick === 'values') Object.values(v as Record<string, unknown>).forEach(take)
     else if (spec.pick === 'items') (v as unknown[]).forEach(take)
+    else if (spec.pick === 'labels') (v as Array<{ label?: unknown }>).forEach((o) => take(o.label))
     else Object.values(v as Record<string, unknown[]>).forEach((tup) => take(tup[1]))
   }
   return keys

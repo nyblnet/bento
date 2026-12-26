@@ -188,6 +188,22 @@ console.log('\n--- sparse ranges cost what the sheet holds ---------------------
   const s = canvas('S', { A1: 1, A2: '=SUM(A1:XFD1048576)' })
   ok(isErr(cell(book(s), 'S', 'A2')),
     'a range far past any sheet is still refused rather than clipped into an answer — it is a typo whichever sheet it lands on')
+  // (asked from another sheet, where it is no circle)
+  const d = book(canvas('S', { A1: 1 }), canvas('Z', { A1: '=SUM(S!A1:XFC1048575)', A2: '=SUM(S!A1:A1048575)' }))
+  ok(isErr(cell(d, 'Z', 'A1')) && cell(d, 'Z', 'A2') === 1, 'most of the grid in both directions is refused, most of a column is not')
+}
+{
+  const r = book(canvas('S', { A1: 'Costs', A2: 4, A3: 6, B1: '=SUM(A2:A1048576)' }))
+  ok(cell(r, 'S', 'B1') === 10, 'a column from its second row to the last one of the grid is all of it but the heading')
+}
+
+{
+  // One row deleted, and the last row of what it says is one before the grid's: still all of it.
+  const r = book(canvas('S', { A1: 'Costs', A2: 4, A3: 6, B1: '=SUM(A2:A1048575)', B2: '=SUM(A2:A900000)+SUM(A1:F400000)*0', C1: '=COUNTA(A2:XFD3)', C2: '=COUNTA(A2:XEZ90)-COUNTA(A2:XEZ90)+1', E9: '=SUM(A:A)', F9: '=SUM(Q2:XFD3)', G9: '=SUM(2:3)-SUM(A2:F3)' }))
+  ok(cell(r, 'S', 'B1') === 10, 'a tall range that ends a row before the last one of the grid is read as far as the sheet goes')
+  ok(!isErr(cell(r, 'S', 'E9')) && cell(r, 'S', 'E9') === 10 && cell(r, 'S', 'F9') === 0, 'a whole column, and a wide range')
+  const big = canvas('S', { A2: 4, A3: 6, H1: '=SUM(A1:F400000)', H2: '=SUM(A2:A900000)', H3: '=SUM(1:3)-SUM(1:3)' })
+  ok(cell(book(big), 'S', 'H1') === 10 && cell(book(big), 'S', 'H2') === 10, 'a range of 2,400,000 cells over a small sheet has the answer Excel gives')
 }
 
 console.log('\n--- across sheets ------------------------------------------------')

@@ -20,7 +20,8 @@
 // apart HERE, where the DOM is still visible, or an oversized workbook opens
 // as the starter and saves over itself.
 
-import { csvField } from './csvout.ts'
+import { columnWords } from './colnames.ts'
+import { csvOf } from './csvout.ts'
 import './styles.css'
 import { configureApp, appConfig } from '../../kernel/src/app.ts'
 import {
@@ -32,27 +33,39 @@ import {
 import { startTheme } from '../../kernel/src/theme.ts'
 import { putRecovery, pruneOld, onRecoveryOff, recoveryOff } from '../../kernel/src/autosave.ts'
 import { FileWriteBack } from './writeback.ts'
-import { mountAbout, openAbout, openSettings, rememberVersion, checkAtLaunch } from './about.ts'
+import { mountAbout, openAbout, openSettings, openVersionHistory, rememberVersion, checkAtLaunch } from './about.ts'
+import { installPalette } from './paletteui.ts'
+import './palette.css'
+import { freezeThroughPatch } from './panels.ts'
+import { freezeAt, readFrozen } from './rowcol.ts'
 import { runSql, sqlRows } from './sql.ts'
+import { openSqlPanel } from './sqlpanel.ts'
+import { ensureDrawable, firstDrawable } from './placement.ts'
+import { isDerived, refuseDerivedWrites, liveDoc, liveSheet } from './derived.ts'
 import { mountPanels, KIT, type Panels } from './panels.ts'
 import { installStory, closeStoryEditor } from './story.ts'
 import { Dashboard } from './dashboard.ts'
 import { SyncSession } from './sync/session.ts'
+import { mountPresence } from './presenceui.ts'
+import { mountCellHistory } from './cellhistoryui.ts'
 import { ShareUi } from './shareui.ts'
 import { readingCopy, inviteCopy, readerCopy, type ShareKind } from './share.ts'
 import { installTopbar, shutMenus } from './topbar.ts'
 import { ICONS as SHARED } from './icons.ts'
 import { ridBase, ridBlockFor, docForExport } from './model.ts'
 import { setRidBlock } from './rowcol.ts'
-import { importXlsx, installNames, exportXlsx, xlsxFileName } from './xlsx.ts'
+import { importXlsx, importPatches, exportXlsx, xlsxFileName } from './xlsx.ts'
 import { runPivot, mountPivot, defaultPivot, newPivotSheet, isPivotSheet, readPivotSpec, type PivotSheet, type PivotSpec } from './pivot.ts'
 import { buildPivotFields } from './pivotfields.ts'
 import { buildSheetPreview } from './preview.ts'
 import { installPrint, openPrintDialog } from './print.ts'
+import { openGoalSeek } from './goalseekui.ts'
+import { openPageSetup } from './pagesetupui.ts'
 import './ask.css'
 import { openColumnMenu } from './filterui.ts'
 import { installSaveMenu, adoptOpenedDoc, toast, writeExport } from './saveui.ts'
-import { savingFor, saveRevision, type Acknowledge } from './saving.ts'
+import { installNameBox } from './namebox.ts'
+import { fileCopy, savingFor, saveRevision, type Acknowledge } from './saving.ts'
 import { dismissSplash, dismissSplashNow } from './splash.ts'
 import { t, i18nApi } from './i18n.ts'
 import {
@@ -76,27 +89,41 @@ import {
   promoteRange, flattenToSpreadsheet, describeBox, detectHeader, trimBox, currentRegion,
   type CellBox, type CanvasView, type PromoteFinding,
 } from './promote.ts'
-import { cellKey, isFormula, recalcWorkbook, workbookSources } from './cellformula.ts'
+import { calculated, editionOf, recalculate } from './calc.ts'
+import { cellKey, isFormula } from './cellformula.ts'
 import { Store, type Patch, setColumnType } from './store.ts'
+import { installSheetFilter } from './sheetfilterui.ts'
+import { filteredOut, followRow } from './sheetfilter.ts'
+import { installGrowth } from './growthui.ts'
+import { runAt } from './outline.ts'
 import { starterDoc } from './starter.ts'
-import { inferComputedType, retypePatch } from './computedtype.ts'
+import { asNamed, inferComputedType, retypePatch } from './computedtype.ts'
 import { validateDoc } from './validate.ts'
 import { mountHelp } from './help.ts'
 // The grid's three context menus, and the popover every menu in this file is
 // drawn in. They live outside main.ts because main.ts BOOTS ON EVALUATION and
 // so can never be imported by a rig — and a context menu whose items nothing
 // asserts is exactly how findings 5 and 8 shipped. See gridmenu.ts's header.
-import { popover, installGridMenus, type MenuHooks } from './gridmenu.ts'
+import { sheetNames, shiftReader } from './addresses.ts'
+import { working } from './working.ts'
+import { popover, installGridMenus, openCanvasMenu, openCellMenu, type MenuHooks } from './gridmenu.ts'
 import { keyToAction, normalize } from './select.ts'
 import {
   appearancePatch, overrideKeys, ridAt, toggleTarget,
   type AppearanceField, type CellRange,
 } from './cellfmt.ts'
 import { rangeKeys, stylePatch } from './cellprops.ts'
+import { openRemoveDuplicates, trimSelection } from './dedupeui.ts'
 import { mountComments, flatComments } from './comments.ts'
-import { mountRecovery, recoveryOffNotice } from './recovery.ts'
+import { backupCopy, keepUnanswered, mountRecovery, recoveryOffNotice } from './recovery.ts'
+import { withUsedWords } from './words.ts'
 import { mountDropOpen } from './dropopen.ts'
-import { Grid, canvasKey, CANVAS_MAX_ROWS, CANVAS_MAX_COLS } from './grid.ts'
+import { Grid, canvasKey, coerceForColumn, CANVAS_MAX_ROWS, CANVAS_MAX_COLS } from './grid.ts'
+import { placeTable, type PlaceTableArgs } from './placedui.ts'
+import { askConvertToRange, commitConvertToRange, formatOrInsertTable, scriptFormatAsTable, type TableizeHost } from './tableizeui.ts'
+// Flash Fill (⌘E): the program search and both kinds' plans are DOM-free in
+// flashfill.ts, rigged by scripts/test-dash-flashfill.ts.
+import { planCanvasFlashFill, planTableFlashFill } from './flashfill.ts'
 // Paste Special and Text to Columns. Both are DOM-free decisions with their
 // own rigs (scripts/test-dash-pastespecial.ts, scripts/test-dash-tocolumns.ts);
 // what lives in this file is only the gesture that calls them.
@@ -107,14 +134,20 @@ import {
 import { planTableSplit, planCanvasSplit, type SplitSpec } from './tocolumns.ts'
 import { importDelimited } from './import.ts'
 import { TYPE_LABEL } from './format.ts'
+import { appendKindItems, gateKinds } from './fieldkinds.ts'
+import { seenColumns as columnsSeen } from './seencolumns.ts'
 import {
   defaultBinding, bindingFromSelection, renderChart, chartHeading, missingColumns, type ChartBinding,
 } from './chart.ts'
 import { buildChartEditor } from './chartedit.ts'
+import { SheetCharts } from './sheetchartui.ts'
 import { readCell } from './store.ts'
 import { hiddenSet } from './rowcol.ts'
-import { FUNCTIONS, dependencies, recalc, formulaSyntax, type FormulaSyntaxProblem } from './formula.ts'
+import { mountViewBar } from './viewbar.ts'
+import { FUNCTIONS, dependencies, formulaSyntax, type FormulaSyntaxProblem } from './formula.ts'
 import { functionPicker } from './fnpicker.ts'
+import { mountRecordCard, type RecordCard } from './recordcard.ts'
+import { attachFormulaAssist } from './fnassist.ts'
 import { buildScene, defaultViz3d, mountViz3d, VIZ_TITLE, VIZ_KIND_LABEL, type Viz3dBinding, type Viz3dKind } from './viz3d.ts'
 
 // --- topbar icons -----------------------------------------------------------
@@ -137,6 +170,7 @@ const ICON = {
   fx: SVG('<path d="M12 4.5h-1.2a2 2 0 0 0-2 2V16"/><path d="M6.5 9.5h5"/><path d="M13 11l4 5M17 11l-4 5"/>'),
   chart: SVG('<path d="M3.5 16.5h13"/><path d="M6.5 16.5v-5M10 16.5V5.5M13.5 16.5v-8"/>'),
   cube: SVG('<path d="M10 2.8l6 3.4v7.6l-6 3.4-6-3.4V6.2z"/><path d="M4 6.2l6 3.4 6-3.4M10 9.6v7.6"/>'),
+  table: SVG('<rect x="3.2" y="4" width="13.6" height="12" rx="1.6"/><path d="M3.2 8h13.6M3.2 12h13.6M8.5 8v8"/>'),
   pivot: SVG('<rect x="3.2" y="3.2" width="13.6" height="13.6" rx="1.6"/><path d="M3.2 8h13.6M8 3.2v13.6"/>'),
   dashboard: SVG('<rect x="3.2" y="3.2" width="6" height="6" rx="1.2"/><rect x="10.8" y="3.2" width="6" height="6" rx="1.2"/>' +
     '<rect x="3.2" y="10.8" width="6" height="6" rx="1.2"/><rect x="10.8" y="10.8" width="6" height="6" rx="1.2"/>'),
@@ -157,9 +191,17 @@ const ICON = {
   // A printer: the paper going in at the top, the platen, the sheet coming out.
   // Not another arrow — Import and Export own those, and a third would make the
   // menu three rows of the same glyph again.
+  goal: SVG('<circle cx="10" cy="10" r="6.6"/><circle cx="10" cy="10" r="3.4"/><circle cx="10" cy="10" r=".6"/>'),
   print: SVG('<path d="M6 8V3.6h8V8"/><rect x="3.4" y="8" width="13.2" height="5.4" rx="1.2"/>' +
     '<path d="M6 11.6h8v4.8H6z"/>'),
   down: SVG('<path d="M6 8l4 4 4-4"/>'),
+  // A bolt: Excel's Flash Fill glyph.
+  flash: SVG('<path d="M11.2 2.6L4.6 11.2h4.8l-0.8 6.2 6.8-8.8h-4.9z"/>'),
+  // A ticked box — Insert ▸ Checkbox (checkcell.ts).
+  check: SVG('<rect x="3.4" y="3.4" width="13.2" height="13.2" rx="2.4"/><path d="M6.6 10.2l2.4 2.4 4.4-4.8"/>'),
+  // Data ▸ Group / Ungroup: Excel's outline bracket, with a minus / a cross-out
+  group: SVG('<path d="M5 4h-1.6v12H5"/><path d="M8 7h8M8 10h8M8 13h8"/>'),
+  ungroup: SVG('<path d="M5 4h-1.6v12H5"/><path d="M8 7h8M8 13h8"/><path d="M13 9l3 3M16 9l-3 3"/>'),
 } as const
 
 /** A top-bar button: icon + collapsible label, the one shape the bar can shrink. */
@@ -216,6 +258,25 @@ if (envelope) {
   if (res.ok) boot(res.doc, res.repairs.length, res.frozen, !res.doc.template)
   else if (res.err === 'empty') boot(starterDoc(), 0, undefined)   // starter: never checks
   else refuse(res)
+}
+
+/**
+ * A read-only map whose contents are computed the first time anything reads
+ * it, and once. For values that are expensive and usually not needed.
+ */
+function lazyMap<K, V>(compute: () => ReadonlyMap<K, V>): ReadonlyMap<K, V> {
+  let m: ReadonlyMap<K, V> | null = null
+  const got = (): ReadonlyMap<K, V> => (m ??= compute())
+  return {
+    get: (k) => got().get(k),
+    has: (k) => got().has(k),
+    get size() { return got().size },
+    forEach: (fn, self) => got().forEach(fn, self),
+    entries: () => got().entries(),
+    keys: () => got().keys(),
+    values: () => got().values(),
+    [Symbol.iterator]: () => got()[Symbol.iterator](),
+  }
 }
 
 /**
@@ -350,11 +411,18 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   document.title = tabTitle(doc.title)
   dismissSplash()
 
+  const blankAdded = ensureDrawable(doc)
   const store = new Store(doc)
+  gateKinds(store)   // FIRST beforePatch hook: kind columns take only their shape
   if (frozen) store.readOnly = true
   // A template mints a fresh docId on open; a read-only copy locks the store
   // (and with it the title field, which reads store.readOnly below).
   adoptOpenedDoc(doc, store)
+  // A query result is recomputed from its source on every paint (derived.ts),
+  // so typing into it would be an edit the next recompute discards. Refused
+  // HERE, before the sync session's hook, so a refused write is never sent.
+  store.beforePatch(refuseDerivedWrites(store, () =>
+    toast(t('This sheet is a query result and recomputes from its source. Edit the source, or change the query with Data ▸ SQL query…'))))
 
   const app = document.getElementById('app')!
   app.innerHTML =
@@ -400,11 +468,13 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `</div></div>` +
     `<div class="dx-group dx-insert">` +
     barBtn('formula', ICON.fx, t('Formula'), t('Add a formula column')) +
-    barBtn('chart', ICON.chart, t('Chart'), t('Chart the selected columns')) +
+    barBtn('table', ICON.table, t('Table'), t('Insert a new table at the selection')) +
+    barBtn('chart', ICON.chart, t('Chart'), t('Chart the selection')) +
     barBtn('viz3d', ICON.cube, t('3D'), t('Plot three numeric columns in 3D')) +
     barBtn('pivot', ICON.pivot, t('Pivot'), t('Summarise this sheet as a pivot table')) +
     barBtn('dashboard', ICON.dashboard, t('Dashboard'), t('Show or hide the dashboard')) +
     barBtn('story', ICON.story, t('Story'), t('Build a data story from saved views')) +
+    barBtn('checkbox', ICON.check, t('Checkbox'), t('Turn the selected cells into checkboxes, or back')) +
     // COMMENT IS A TOOL, as in slides and spaces — not a floating pill over the
     // grid that was the only way in besides a shortcut nobody could guess.
     barBtn('comment', SHARED.comment, t('Comment'), t('Comment on the selected cell (⌘⌥M)')) +
@@ -420,9 +490,25 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     barBtn('import-xlsx', ICON.imp, t('Import Excel…'), t('Add sheets from an .xlsx workbook')) +
     barBtn('export-xlsx', ICON.exp, t('Export Excel'), t('Download this workbook as .xlsx')) +
     `<div class="dx-menu-sep"></div>` +
+    // Data tools on the sheet in front of the reader (dedupeui.ts).
+    barBtn('dedupe', ICON.data, t('Remove duplicates…'), t('Delete rows that repeat values in the columns you choose')) +
+    barBtn('trim', ICON.data, t('Trim whitespace'), t('Remove leading, trailing and repeated spaces from the selected cells')) +
+    `<div class="dx-menu-sep"></div>` +
     // PAPER IS AN EXPORT, and it belongs with the other three — print.ts says
     // why that needed a page builder rather than a stylesheet.
     barBtn('print', ICON.print, t('Print…'), t('Print the view, or save it as a PDF (⌘P)')) +
+    `<div class="dx-menu-sep"></div>` +
+    barBtn('sql', ICON.data, t('SQL query…'), t('Ask the workbook a question in SQL; the answer can become a live table')) +
+    `<div class="dx-menu-sep"></div>` +
+    // WHAT-IF, where Excel keeps it: Data ▸ What-If Analysis ▸ Goal Seek.
+    barBtn('goalseek', ICON.goal, t('Goal Seek…'), t('Find the value of one cell that makes a formula reach a target')) +
+    barBtn('recalc', ICON.fx, t('Recalculate everything'), t('Work out every formula of the workbook again (Ctrl+Alt+F9)')) +
+    `<div class="dx-menu-sep"></div>` +
+    barBtn('flashfill', ICON.flash, t('Flash Fill'), t('Fill the column from the example typed beside your data (⌘E)')) +
+    `<div class="dx-menu-sep"></div>` +
+    barBtn('lines', ICON.table, t('Rows and columns…'), t('Insert, delete, hide or freeze rows and columns at the selection')) +
+    barBtn('group', ICON.group, t('Group'), t('Group the selected rows or columns (Alt+Shift+→)')) +
+    barBtn('ungroup', ICON.ungroup, t('Ungroup'), t('Ungroup the selected rows or columns (Alt+Shift+←)')) +
     `</div></div>` +
     // Share mounts here (shareui.ts) — between the tools and Save, as in slides.
     `<span class="dx-share-slot"></span>` +
@@ -447,7 +533,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `<b aria-hidden="true">⋯</b></button>` +
     `<div class="dx-menu dx-more-menu"></div></div>` +
     `</header>` +
-    `<div class="dx-formula"><span class="dx-ref">A1</span>` +
+    // THE NAME BOX (namebox.ts): type B2:C4 or a name to go there; type a new
+    // name with a range selected to define it. ▾ lists names and the manager.
+    `<div class="dx-formula"><input class="dx-ref" value="A1" spellcheck="false" autocomplete="off" aria-label="${esc(t('Name Box'))}">` +
+    `<button class="dx-btn dx-nb-trig" type="button" title="${esc(t('Names'))}" aria-label="${esc(t('Names'))}" aria-haspopup="menu">▾</button>` +
     `<span class="dx-fx-mark">fx</span>` +
     `<input class="dx-fx-input" spellcheck="false" placeholder="${t('value or = formula')}">` +
     // THE BRIDGE, and it lives here rather than in the top bar for two reasons.
@@ -459,6 +548,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     `<button class="dx-btn dx-bridge" data-cmd="bridge" hidden style="flex:0 0 auto;margin-inline-start:8px"></button>` +
     `</div>` +
     `<div class="dx-findings" hidden></div>` +
+    // the table's saved views (viewbar.ts) — chips over the grid, Airtable's bar
+    `<div class="dx-viewbar" hidden></div>` +
     `<div class="dx-body"><div class="dx-grid"></div>` +
     `<div class="dx-dash" hidden></div>` +
     // THE PIVOT SHEET, drawn where the grid was. A pivot is a sheet with a tab,
@@ -493,12 +584,26 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   titleEl.value = doc.title
   titleEl.disabled = store.readOnly
 
-  const refEl = app.querySelector<HTMLElement>('.dx-ref')!
+  const refEl = app.querySelector<HTMLInputElement>('.dx-ref')!
   const fxEl = app.querySelector<HTMLInputElement>('.dx-fx-input')!
   const sumEl = app.querySelector<HTMLElement>('.dx-status-sum')!
   const viewEl = app.querySelector<HTMLElement>('.dx-status-view')!
 
-  const grid = new Grid({ el: app.querySelector<HTMLElement>('.dx-grid')!, store, sheetId: doc.sheets[0].id })
+  const grid = new Grid({ el: app.querySelector<HTMLElement>('.dx-grid')!, store, sheetId: firstDrawable(doc)!.id })
+  /**
+   * A dataset's columns as its grid shows them, for what draws them somewhere else (a
+   * chart, a pivot, a story, a dashboard): calculated, with the cells corrected by hand and
+   * the ones with a formula of their own. `grid.computed` belongs to the sheet on screen and
+   * is keyed by column id, so any other sheet is worked out from the document.
+   */
+  const seenMemo = new Map<string, { rev: number; shown: unknown; v: Map<string, unknown[]> }>()
+  const seenColumns = (sheet: TableSheet): Map<string, unknown[]> => {
+    const shown = sheet.id === grid.showingId() ? grid.computed as Map<string, unknown[]> : undefined, had = seenMemo.get(sheet.id)
+    if (had && had.rev === editionOf(store.doc) && had.shown === shown) return had.v
+    const v = shown ?? columnsSeen(store.doc, sheet)
+    seenMemo.set(sheet.id, { rev: editionOf(store.doc), shown, v })
+    return v
+  }
 
   // --- can this action run on the sheet in front of the reader? ---------------
   //
@@ -604,28 +709,36 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // Cached per document change, because the LABEL needs it: a spreadsheet cell
   // holding a formula stores no value, so without the computed map a block of
   // formulas reads as blank and `currentRegion` would stop at its edge.
-  let cvValues: { id: string; values: ReadonlyMap<string, unknown> } | null = null
+  let cvValues: { id: string; values: ReadonlyMap<string, unknown>; spills?: ReadonlyMap<string, unknown> } | null = null
   const canvasView = (cv: CanvasSheet): CanvasView => {
     if (cvValues?.id !== cv.id) {
-      // GUARDED ON THIS SHEET HAVING A FORMULA AT ALL, exactly as
-      // `Grid.cvRefresh` is guarded, and for a sharper reason here: this runs
-      // on every keystroke, and `workbookSources` scans a DATASET sheet rows ×
-      // columns for its cell formulas. A workbook with a 100k-row dataset in it
-      // would pay that scan to re-letter a label.
-      const live = Object.keys(cv.cells).some((k) => isFormula(cv.cells[k]?.f))
-      cvValues = !live ? { id: cv.id, values: new Map() } : {
-        id: cv.id,
-        values: recalcWorkbook(
-          // The dataset on screen supplies its computed columns, so
-          // `=Sales!C2` into a calculated column promotes as its number. The
-          // other sheets' are a cache this build does not have — the same gap
-          // `Grid.cvRefresh` documents, and the same one call site.
-          workbookSources(store.doc, (tb) => (tb.id === grid.showingId() ? grid.computed : undefined)),
-          store.doc.modified,
-        ).get(cv.id)?.values ?? new Map(),
+      // COMPUTED ON FIRST READ, not here. The label runs on every keystroke
+      // and selection change, and most of them stand on a blank cell or on
+      // values that are not formulas, so `currentRegion` never asks for a
+      // computed value; recalculating the workbook anyway cost about a second
+      // per keystroke on a 500k-cell spreadsheet. Same values, same document:
+      // every caller reads the view in the same synchronous turn it asks for
+      // it, and a document change drops this cache.
+      let rc: { values: Map<string, unknown>; spills?: NonNullable<typeof cvValues>['spills'] } | undefined | null = null
+      const compute = () => {
+        if (rc !== null) return rc
+        // GUARDED ON THIS SHEET HAVING A FORMULA AT ALL, exactly as
+        // `Grid.cvRefresh` is guarded, and for a sharper reason here: this runs
+        // on every keystroke, and `workbookSources` scans a DATASET sheet rows ×
+        // columns for its cell formulas. A workbook with a 100k-row dataset in it
+        // would pay that scan to re-letter a label.
+        const live = Object.keys(cv.cells).some((k) => isFormula(cv.cells[k]?.f))
+        return (rc = !live ? undefined : calculated(store.doc).get(cv.id))
+      }
+      cvValues = {
+        id: cv.id, values: lazyMap(() => compute()?.values ?? new Map()),
+        get spills() { return compute()?.spills },
       }
     }
-    return { cells: cv.cells, computed: cvValues.values }
+    const held = cvValues
+    // `spills` stays lazy too: reading it here would run the recalculation the
+    // label exists to avoid.
+    return { cells: cv.cells, computed: held.values, get spills() { return held.spills } }
   }
 
   /**
@@ -646,8 +759,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     const sheet = shownSheet()
     if (sheet?.kind === 'canvas') {
       bridgeBtn.hidden = false
-      bridgeBtn.textContent = t('Make {range} a dataset')
-        .replace('{range}', describeBox(bridgeBox(sheet as CanvasSheet)))
+      bridgeBtn.textContent = t('Make {range} a dataset', { range: describeBox(bridgeBox(sheet as CanvasSheet)) })
       bridgeBtn.title = t('Infer a type for each column and add a dataset sheet. The spreadsheet keeps these cells — the dataset is a copy of them.')
       return
     }
@@ -701,7 +813,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     const trimmed = trimBox(v, box) ?? box
     const guess = detectHeader(v, trimmed)
     const el = popover(x, y, [
-      `<div style="padding:6px 10px;font-weight:600">${esc(t('Make {range} a dataset').replace('{range}', describeBox(trimmed)))}</div>`,
+      `<div style="padding:6px 10px;font-weight:600">${esc(t('Make {range} a dataset', { range: describeBox(trimmed) }))}</div>`,
       `<label style="display:flex;gap:8px;align-items:flex-start;padding:4px 10px 8px;cursor:pointer">`,
       `<input type="checkbox" class="dx-hdr"${guess.header ? ' checked' : ''} style="margin-top:3px">`,
       `<span><span>${esc(t('The first row holds the column names'))}</span>`,
@@ -716,7 +828,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       const id = mintSheetId(store.doc)
       const r = promoteRange(v, box, {
         sheetId: id,
-        name: mintSheetName(store.doc, t('{name} dataset').replace('{name}', cv.name)),
+        name: mintSheetName(store.doc, t('{name} dataset', { name: cv.name })),
         header, from: cv.name, at: new Date().toISOString(),
       })
       // A REFUSAL IS A SENTENCE, never a silence and never a throw: an empty
@@ -739,7 +851,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   function openFlatten(sheet: TableSheet, x: number, y: number): void {
     if (refuseWrite(findingsEl, store)) return
     const el = popover(x, y, [
-      `<div style="padding:6px 10px;font-weight:600">${esc(t('Open "{name}" as a spreadsheet').replace('{name}', sheet.name))}</div>`,
+      `<div style="padding:6px 10px;font-weight:600">${esc(t('Open "{name}" as a spreadsheet', { name: sheet.name }))}</div>`,
       `<label style="display:flex;gap:8px;align-items:center;padding:4px 10px 8px;cursor:pointer">`,
       `<input type="checkbox" class="dx-hdr" checked>`,
       `<span>${esc(t('Write the column names into row 1'))}</span></label>`,
@@ -753,10 +865,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       const id = mintSheetId(store.doc)
       const r = flattenToSpreadsheet(sheet, {
         sheetId: id,
-        name: mintSheetName(store.doc, t('{name} copy').replace('{name}', sheet.name)),
+        name: mintSheetName(store.doc, t('{name} copy', { name: sheet.name })),
         // A calculated column stores no values — without this the copy is a
         // column of blanks under a header that promises numbers.
-        computed: sheet.id === grid.showingId() ? grid.computed : undefined,
+        computed: sheet.id === grid.showingId() ? grid.computed : columnsSeen(store.doc, sheet),
         header,
       })
       addSheet(sheet.id, r.sheet, r.findings)
@@ -764,8 +876,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   }
 
   // --- the formula bar and the status bar, both driven by the selection
+  const nameBox = installNameBox(refEl, app.querySelector<HTMLButtonElement>('.dx-nb-trig')!, store, grid,
+    { notice: (m) => toast(m) })
   grid.onSelectionChange = (summary, ref, value) => {
-    refEl.textContent = ref
+    nameBox.show(ref)
     if (document.activeElement !== fxEl) fxEl.value = value
     sumEl.textContent = summary
     // The label names the RANGE, so it is wrong the moment the selection moves.
@@ -780,9 +894,13 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     fxEl.removeAttribute('aria-invalid')
     document.querySelector('.dx-fx-tip')?.remove()
   }
+  // The same function list, argument tooltip and F4 as the cell editor.
+  attachFormulaAssist(fxEl, (x) => (x === fxEl ? fxEl : null))
   fxEl.addEventListener('focus', () => { fxValueAtFocus = fxEl.value })
   fxEl.addEventListener('input', fxTipClear)
   fxEl.addEventListener('blur', fxTipClear)
+  grid.holdCursor = () => document.activeElement === fxEl
+  fxEl.addEventListener('blur', () => grid.settleCursor())
   fxEl.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault()
@@ -830,6 +948,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // mountPanels above this would break the chaining of grid.onSelectionChange
   // that the comment at its call site is about.
   let panels: Panels | null = null
+  // The record card (recordcard.ts), assigned after mountPanels for the same reason.
+  let recordCard: RecordCard | null = null
   // ALL THREE MENUS, in one call. The cell menu, the row gutter's and the
   // column header's are wired inside gridmenu.ts so that the wiring itself is
   // reachable from `scripts/test-dash-menu.ts` — a menu that exists only in a
@@ -847,6 +967,17 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     filterMenu: (colId, px, py) => openColumnMenu({ store, grid, colId, x: px, y: py }),
   }
   installGridMenus(store, grid, menuHooks)
+  let linesOf: ((l: { sheet: string; axis: 'row' | 'col'; at: number; count: number }) => void) | null = null
+  let seatsOf: ((s: { sheet: string; to: (row: number, col: number) => number }) => void) | null = null
+  // the filter of a spreadsheet (sheetfilterui.ts), and the menu of a dataset's column by the keyboard
+  const sheetFilter = installSheetFilter({
+    store, grid, say: (m, stands) => toast(m, stands), strip: (n) => { if (n) { showFindings(findingsEl, [n]); findingsEl.dataset.of = 'filter' } else if (findingsEl.dataset.of === 'filter') showFindings(findingsEl, []) }, onLines: (f) => { const had = linesOf; linesOf = (l) => { had?.(l); f(l) } }, onSeats: (f) => { seatsOf = f },
+    region: (cv, at) => { const b = currentRegion(canvasView(cv), at); return { r0: b.top, c0: b.left, r1: b.bottom, c1: b.right } },
+  })
+  const filterHere = (): void => {
+    const col = grid.isCanvas ? undefined : grid.visibleColumns()[grid.sel.cursor.col], r = app.querySelector('.dg-cell.dg-cursor')?.getBoundingClientRect()
+    if (col) openColumnMenu({ store, grid, colId: col.id, x: r ? r.left : 80, y: r ? r.bottom : 80 })
+  }
   // What appending a row did to the formulas in it — finding 11. The grid says
   // it because only the grid knows; the strip shows it because that is where
   // every other sentence the document has to make lands, and a toast would be
@@ -889,7 +1020,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // THE GRID IS HIDDEN UNDER A PIVOT, and a key that reached it would type
     // into a cell nobody can see. Only history passes: ⌘Z after moving a field
     // is the undo of that move, and the grid's key map is the one route to it.
-    if (pivotShown && !(keyToAction(e)?.kind === 'undo' || keyToAction(e)?.kind === 'redo')) return
+    if ((pivotShown || viewBar.covers()) && !(keyToAction(e)?.kind === 'undo' || keyToAction(e)?.kind === 'redo')) return
     // A bare printable key REPLACES the selected cell — the most-used gesture
     // in a spreadsheet, and the one that makes a grid feel like one. It has to
     // be tried before keyToAction, which returns null for printable keys
@@ -897,6 +1028,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // does claim. ⇧Space means select-the-row in every spreadsheet, and without
     // that `!keyToAction(e)` it typed a space into the cell instead.
     if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1 && !keyToAction(e)) {
+      // Bare Space on a DATASET row expands the record (Airtable's gesture);
+      // on a spreadsheet it still types a space, and F2 types one anywhere.
+      if (e.key === ' ' && !e.shiftKey && !grid.isCanvas && recordCard?.open()) { e.preventDefault(); return }
       if (grid.typeInto(e.key)) { e.preventDefault(); return }
     }
     // BEFORE `handleKey`, and that ordering is the whole of it: ⌘X clears the
@@ -908,15 +1042,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     }
     if (grid.handleKey(e)) e.preventDefault()
   })
-  grid.onRetype = (col, x, y) => retype(store, col, x, y)
-  // Double-clicking a computed cell. It can only arrive from the dataset grid —
-  // a spreadsheet has no formula COLUMNS — but the sheet is looked up rather
-  // than narrowed, so a repaint that lands between the double-click and this
-  // callback cannot throw.
-  grid.onEditFormula = (col) => {
-    const sheet = dataset('formula')
-    if (sheet) void editFormula(store, sheet, col)
-  }
+  grid.onRetype = (table, col, x, y) => retype(store, table, col, x, y)
+  // Double-clicking a calculated cell, or typing `=` on one: a dataset's, or a table's
+  // that is placed on a spreadsheet.
+  grid.onEditFormula = (col, table, typed) => { void editFormula(store, table, col, typed) }
 
   // --- chart: the NUMBERS are derived at render and never stored; the CHOICE
   // of what to chart is document state (`doc.chart`, model.ts `OpenChart`).
@@ -947,7 +1076,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
 
   const chartSheet = (): TableSheet | null => {
     const s = store.doc.sheets.find((x) => x.id === chartSheetId)
-    return s && s.kind === 'table' ? s : null
+    return s && s.kind === 'table' ? liveSheet(store, s) : null
   }
 
   /**
@@ -1014,9 +1143,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // only while the grid is showing THIS sheet. `grid.computed` is keyed by
       // column id and belongs to `grid.sheet`; handing it to another sheet's
       // chart charts one sheet's formulas under another's column names.
-      sheet.id === shownId
-        ? (grid.computed as Map<string, unknown[]>)
-        : (recalc(sheet, store.doc.modified).values as Map<string, unknown[]>),
+      // Cells corrected by hand, or with a formula of their own, included.
+      seenColumns(sheet),
       {
         // THE VIEW VECTOR — the same one the footer totals read in grid.ts. A
         // sort permutes it and every total is unchanged; a filter shortens it
@@ -1107,6 +1235,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // workbook commits nothing, so the panel is asked directly.
     if (store.readOnly) panels?.refresh()
   }
+  /** charts that sit on a spreadsheet (sheetchartui.ts) */
+  let sheetCharts!: SheetCharts
   const chartEditor = {
     key: 'chart',
     build: (host: HTMLElement, kit: typeof KIT): void => {
@@ -1141,6 +1271,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     vizDown?.(); vizDown = null; viz = null; vizSheetId = null
   })
   app.querySelector('[data-act="chart"]')!.addEventListener('click', () => {
+    if (shownKind() === 'canvas') { sheetCharts.insert(); return }
     const sheet = dataset('chart')
     if (!sheet) return
     vizDown?.(); vizDown = null; viz = null; vizSheetId = null
@@ -1231,9 +1362,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // WHOSE numbers these are, whenever they are not the sheet on screen.
       (sheet.id === shownId ? '' : ` · ${sheet.name}`)
     kindBtn.textContent = t(VIZ_KIND_LABEL[viz.kind])
-    const scene = buildScene(sheet, viz, sheet.id === shownId
-      ? (grid.computed as Map<string, unknown[]>)
-      : (recalc(sheet, store.doc.modified).values as Map<string, unknown[]>),
+    const scene = buildScene(sheet, viz, seenColumns(sheet),
       // THE VIEW VECTOR — the same one the footer totals and the 2D chart read.
       // Its absence is why this plot ignored the filter completely.
       store.order[sheet.id] ?? null)
@@ -1279,6 +1408,11 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
 
   // Comments. AFTER mountPanels, which chains grid.onSheetChange.
   const comments = mountComments({ store, grid, el: app.querySelector<HTMLElement>('.dx-grid')! })
+  recordCard = mountRecordCard({ store, grid, panels, kit: KIT, gridEl: app.querySelector<HTMLElement>('.dx-grid')! })
+  // ⌘1 (Format Cells) and ⇧F2 (comment): Excel's keys for two things the grid
+  // does not own. The panel's Cell section holds the number format and the look.
+  grid.onFormatCells = () => panels?.reveal(t('Cell'))
+  grid.onComment = () => comments.commentOnSelection()
 
   // A SHEET SWITCH IS NEITHER A `doc` NOR A `view` EVENT — `Grid.setSheet` just
   // repaints and calls this hook — so the chart heard nothing about one and kept
@@ -1307,15 +1441,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   }
   const pivotSource = (spec: PivotSpec): TableSheet | null => {
     const s = store.doc.sheets.find((x) => x.id === spec.from)
-    return s && s.kind === 'table' ? s : null
+    return s && s.kind === 'table' ? liveSheet(store, s) : null
   }
-  // `grid.computed` IS KEYED BY COLUMN ID AND BELONGS TO THE SHOWN SHEET — and
-  // under a pivot the grid is hidden on whatever sheet it was last on, which is
-  // only sometimes the source. Off the source, recompute the source's own.
-  const sourceComputed = (src: TableSheet): Map<string, unknown[]> =>
-    src.id === grid.showingId()
-      ? (grid.computed as Map<string, unknown[]>)
-      : (recalc(src, store.doc.modified).values as Map<string, unknown[]>)
   const drawPivot = (): void => {
     const ps = pivotSheet()
     if (!ps) return
@@ -1334,7 +1461,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       return
     }
     srcEl.textContent = t('from {sheet}', { sheet: src.name })
-    const computed = sourceComputed(src)
+    const computed = seenColumns(src)
     pivotDown = mountPivot(pivotBody, runPivot(src, spec, { computed }), { sheet: src, computed })
   }
   const pivotFields = {
@@ -1345,7 +1472,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       const src = pivotSource(readPivotSpec(ps)!)
       buildPivotFields({
         host, kit, sheet: ps, source: src,
-        computed: src ? sourceComputed(src) : undefined,
+        computed: src ? seenColumns(src) : undefined,
         readOnly: store.readOnly,
         // ONE PATCH PER EDIT, so a press of undo takes back exactly the field
         // that moved. `setSheet` replaces the sheet whole; its inverse is the
@@ -1418,6 +1545,15 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // the common case — a keystroke in a cell — costs one string comparison.
   store.on('doc', () => gateActions())
   gateActions(true)
+
+  // Saved views of a table: the chip bar, grid views, kanban and calendar.
+  // AFTER `grid.onViewChange` is set above and after the pivot wiring: it
+  // chains both hooks rather than replacing them.
+  const viewBar = mountViewBar({
+    store, grid,
+    bar: app.querySelector<HTMLElement>('.dx-viewbar')!,
+    gridEl: app.querySelector<HTMLElement>('.dx-grid')!,
+  })
   // The bridge follows the same two events for the same reason, plus one of its
   // own: the computed map it reads is only true of the document that produced
   // it, so an edit anywhere invalidates it. Dropping the cache rather than
@@ -1426,6 +1562,22 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   store.on('doc', () => { cvValues = null; syncBridge() })
   syncBridge()
 
+
+  app.querySelector('[data-act="sql"]')!.addEventListener('click', () => {
+    openSqlPanel({
+      store,
+      current: () => { const s = shownSheet(); return s && s.kind === 'table' ? s : null },
+      open: (id) => grid.setSheet(id),
+    })
+  })
+
+  // Data ▸ Remove duplicates… / Trim whitespace — every decision in dedupe.ts.
+  const dedupeHost = {
+    store, grid, canvasView,
+    say: (m: string[]) => showFindings(findingsEl, m.map((message) => ({ message }))),
+  }
+  app.querySelector('[data-act="dedupe"]')!.addEventListener('click', () => openRemoveDuplicates(dedupeHost))
+  app.querySelector('[data-act="trim"]')!.addEventListener('click', () => trimSelection(dedupeHost))
 
   app.querySelector('[data-act="import-xlsx"]')!.addEventListener('click', () => {
     void pickXlsx(store, findingsEl, grid)
@@ -1470,8 +1622,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // never dirties the file.
   const dashEl = app.querySelector<HTMLElement>('.dx-dash')!
   const dash = new Dashboard({ el: dashEl, store })
-  // a CALLBACK, not a snapshot: Grid.paint REPLACES grid.computed each paint
-  dash.computed = () => grid.computed as Map<string, unknown[]>
+  // for each tile's own sheet: the shown sheet's columns once went to every tile, and
+  // two sheets can have a column of the same id
+  dash.computed = seenColumns
   app.querySelector('[data-act="dashboard"]')!.addEventListener('click', () => {
     const show = dashEl.hidden
     // The dashboard takes the centre, so a pivot that had it gives it back.
@@ -1509,7 +1662,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // Pipeline chart against Sheet 2 and play back a pairing nobody ever saw.
     chart: () => (chartSheetId === grid.showingId() ? binding : null),
     viz: () => viz,
-    computed: (id) => (id === grid.showingId() ? (grid.computed as Map<string, unknown[]>) : undefined),
+    computed: (id) => { const s = store.doc.sheets.find((x) => x.id === id); return s?.kind === 'table' ? seenColumns(liveSheet(store, s as TableSheet) as TableSheet) : undefined },
   })
 
   // ESCAPE CLOSES THE STORY PANEL (review 4.8), as it closes every other
@@ -1538,6 +1691,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         : t('This workbook declares rules this build does not know. It is open read-only so nothing is lost.'),
     })
   }
+  if (blankAdded) notes.push({ message: t('This workbook had no sheet dash can show, so a blank one was added. Everything else in it is kept.') })
   if (repaired) {
     notes.push({ message: t('{n} duplicate or missing id(s) were repaired so references resolve.').replace('{n}', String(repaired)) })
   }
@@ -1546,11 +1700,15 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // --- dirty + autosave
   let dirty = false
   let timer: number | undefined
+  /** edited since the last crash backup */
+  let backupDue = false
   const markDirty = () => {
     dirty = true
+    backupDue = true
     dirtyEl.hidden = false
     clearTimeout(timer)
     timer = window.setTimeout(() => {
+      backupDue = false
       // NEVER write an encrypted workbook's plaintext to IndexedDB. The kernel
       // states the rule in its own header and enforces it in neither place, so
       // every app has to remember — and the second one did not.
@@ -1568,7 +1726,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         // debounced edit would be noise, and the fact does not change during a
         // session — but somebody editing for an hour on the assumption that a
         // crash costs them nothing deserves to know it costs them everything.
-        void putRecovery(store.doc).then((stored) => {
+        void keepUnanswered(store.doc.docId, sync.edited).then((held) => held || putRecovery(backupCopy(store.doc, sync.versions))).then((stored) => {
           // A REFUSED copy (too large for the per-document store) is a different
           // fact from a browser with no storage, and has its own message — see
           // onRecoveryOff below. Saying "this browser will not keep a backup"
@@ -1605,13 +1763,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // Two timers over one stream of edits means two serializations of a workbook
   // that can be tens of MB, and they would race for the one file handle.
   //
-  // NO `stamp` DEP, deliberately. slides stamps `session.stampInto(doc)` into
-  // every write-back so a copy edited offline rejoins as a fork (PLATFORM §5);
-  // dash calls `stampInto` from nowhere at all — not even ⌘S. Wiring it here
-  // and only here would make the automatic save write a DIFFERENT document
-  // from the manual one, which is a worse bug than the one it fixes. Write-back
-  // writes exactly what ⌘S writes. Stamping is dash's to add on both paths at
-  // once; the dep exists in writeback.ts so that change is one line here.
+  // NO `stamp` DEP: the sync state goes in at `saveRevision` (saving.ts), which
+  // ⌘S, the Save menu, an in-place update and this all pass, so an automatic
+  // save writes exactly what a manual one does.
   const writeBack = new FileWriteBack()
   const saving = savingFor(store)
   // What every write that reached the open file owes the screen. `clean` is
@@ -1619,7 +1773,14 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // saving.ts; clearing on resolve is the race this replaced.
   const ack: Acknowledge = {
     adopt: (d) => writeBack.adopt(d),
-    clean: () => { dirty = false; dirtyEl.hidden = true; dirtyEl.title = '' },
+    clean: () => {
+      dirty = false; dirtyEl.hidden = true; dirtyEl.title = ''
+      // Saved and closed before the timer, the backup was of the work BEFORE this
+      // save, and the next opening offered it as if something had been lost.
+      if (backupDue && !isBodySealed()) { backupDue = false
+        void keepUnanswered(store.doc.docId, sync.edited).then((held) => held || putRecovery(backupCopy(store.doc, sync.versions)))
+      }
+    },
   }
   let wbTag: HTMLElement | null = null
   async function runWriteBack(): Promise<void> {
@@ -1640,8 +1801,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       dirty = true
       dirtyEl.hidden = false
       dirtyEl.title = t('The last automatic save to the file failed. Press ⌘S.')
-      toast(t('Could not save to the file automatically — {why}. Your changes are still here; press ⌘S.')
-        .replace('{why}', notice.why))
+      toast(t('Could not save to the file automatically — {why}. Your changes are still here; press ⌘S.', { why: notice.why }))
       return
     }
     // The bytes are on disk. Clearing the dot is the whole point — and it
@@ -1670,7 +1830,107 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // comments. See model.ts's partitioning note.
   const sync = new SyncSession(store)
   setRidBlock(ridBase(ridBlockFor(sync.actor)))
+  sync.onActor = (actor) => setRidBlock(ridBase(ridBlockFor(actor)))
+  // Every file written from here carries the sync state, when it is shared.
+  savingFor(store).stamp = (d) => sync.stampInto(d)
+  savingFor(store).wrote = (d) => sync.wrote(d)
+  sheetFilter.opened(true)
+  // What the others will not get, or not yet. Nothing said so before.
+  sync.onNotice((n) => {
+    if (n.code === 'too-large') toast(t('One change is too large to share live. The others don’t have it. Your later changes still reach them.'))
+    else if (n.code === 'room-full') toast(t('The live session is full, so your latest changes are not reaching the others. They are kept in this workbook.'))
+    else if (n.code === 'left-out') toast(t('Some of what was written on “{name}” before it was deleted could not be brought back.', { name: n.sheet ?? '' }))
+    else if (n.code === 'not-back') toast(t('“{sheet}”: what somebody else had just written in {cells} could not be brought back. Nobody who has it is here.', { sheet: n.sheet ?? '', cells: n.cells?.length ? n.cells.slice(0, 5).join(', ') + (n.cells.length > 5 ? ' …' : '') : t('Comment') }))
+    else if (n.code === 'older-dash') toast(t('This workbook is also open in an older version of dash. What is written there does not arrive here, nor the other way round. Open it there with this version.'), true)
+    else if (n.code === 'older-room') toast(t('The live session holds changes that were made in an older version of dash. They do not arrive here. Save the workbook there, and open that file with this version.'), true)
+    else if (n.code === 'newer-dash') toast(t('This workbook is also open in a newer version of dash. What is written there does not arrive here, nor the other way round. Open it here with that version.'), true)
+    else if (n.code === 'storage-failed') toast(t('Your latest changes have not reached the others yet. Trying again.'))
+  })
+  // A table that grows (growthui.ts). Only its own line in the strip is taken away again.
+  installGrowth({ store, grid, names: () => sync.state, say: (m, stands) => toast(m, stands), strip: (of, n) => { if (n) { showFindings(findingsEl, [n]); findingsEl.dataset.of = of } else if (findingsEl.dataset.of === of) showFindings(findingsEl, []) }, showing: () => (findingsEl.hidden ? null : findingsEl.dataset.of ?? '') })
+  // Rows and columns that come and go under this person's hands (gridshift.ts).
+  const quoted = (list: string[]): string => list.slice(0, 3).map((s) => `“${s}”`).join(', ') + (list.length > 3 ? ' …' : '')
+  sync.onLines((s, own) => {
+    if (!own) linesOf?.(s)
+    const at = grid.sel.cursor[s.axis], typing = !own && document.activeElement === fxEl
+    grid.linesMoved(s, own)
+    if (!typing) return
+    if (s.count < 0 && s.sheet === grid.showingId() && at >= s.at && at < s.at - s.count) {
+      // the cell in the bar is gone: Enter would write into the one that took its place
+      const text = fxEl.value, typed = text !== fxValueAtFocus
+      fxTipClear()
+      fxEl.blur()
+      if (typed) grid.onEditLost?.(s.axis, text)
+      return
+    }
+    if (!fxEl.value.startsWith('=')) return
+    // a formula being typed in the bar points there too
+    const m = shiftReader(s.sheet, s.axis, s.at, s.count, sheetNames(store.doc.sheets)), to = (x: string): string => m.text(x, grid.showingId())
+    const [a, b] = [fxEl.selectionStart ?? 0, fxEl.selectionEnd ?? 0], v = fxEl.value
+    fxEl.value = to(v)
+    fxValueAtFocus = to(fxValueAtFocus)
+    fxEl.setSelectionRange(to(v.slice(0, a)).length, to(v.slice(0, b)).length)
+  })
+  sync.onSeats((s) => {
+    seatsOf?.(s)
+    const typing = document.activeElement === fxEl, went = grid.recordsMoved(s, typing)
+    if (!went) return
+    if (went.to < 0) {
+      if (!typing) return
+      const text = fxEl.value, typed = text !== fxValueAtFocus
+      fxTipClear()
+      fxEl.blur()
+      if (typed) grid.onEditLost?.('row', text)
+      return
+    }
+    if (typing) {
+      const [a, b] = [fxEl.selectionStart ?? 0, fxEl.selectionEnd ?? 0], v = fxEl.value, to = (x: string): string => followRow(x, went.row, went.to)
+      fxEl.value = to(v)
+      fxValueAtFocus = to(fxValueAtFocus)
+      fxEl.setSelectionRange(to(v.slice(0, a)).length, to(v.slice(0, b)).length)
+    }
+    toast(t('Somebody else sorted this list. The cell you were in is {cell} now.', { cell: canvasKey(went.to, went.col) }))
+  })
+  // (theirs stands for everybody; undo brings this person's own order back)
+  sync.onOutsorted = (id) => toast(t('Somebody else sorted “{sheet}” at the same moment, and their order stands. If you need yours, sort again.', { sheet: store.doc.sheets.find((x) => x.id === id)?.name ?? '' }), true)
+  // A formula being typed says the tabs as they were called when it was begun, also when a colleague renames one meanwhile.
+  // `on` is what is typed in: the grid, the bar, a field of a panel, or a whole dialog, which says it after it has closed.
+  let typedIn: unknown = null
+  const begins = (on: unknown): void => { if (on !== typedIn) sync.state.types(false); typedIn = on; sync.state.types(true) }
+  // (going to another window ends nothing)
+  const ends = (on: unknown): void => { if (on !== typedIn || !document.hasFocus()) return; typedIn = null; sync.state.types(false) }
+  grid.onTyping = (on) => (on ? begins(grid) : ends(grid))
+  const fieldOf = (e: Event): Element | null => {
+    const a = e.target instanceof Element ? e.target : null
+    return a === fxEl ? a : a?.closest('.dg-sizer') ? null : a?.closest('[role=dialog]') ?? a?.closest('input, textarea') ?? null
+  }
+  document.addEventListener('focusin', (e) => { const f = fieldOf(e); if (f) begins(f); else if (typedIn instanceof Element && !typedIn.isConnected) ends(typedIn) })
+  // (a letter typed after Enter, in the same field, begins the next one)
+  document.addEventListener('input', () => { if (typedIn) sync.state.types(true) }, true)
+  document.addEventListener('focusout', (e) => {
+    const f = fieldOf(e)
+    if (f?.matches('[role=dialog]')) setTimeout(() => { if (!f.isConnected) ends(f) }); else if (f) ends(f)
+  })
+  sync.onTaken = (s) => showFindings(findingsEl, [{ message: (s.axis === 'type' ? t('Somebody else changed the type of the column you had just typed in. Not in it: {what}.') : s.axis === 'range' ? t('Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.') : s.axis === 'sheet' ? t('Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.') : s.axis === 'row' ? t('Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.') : t('Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.')).replace('{what}', () => quoted(s.said)) }])
+  grid.onEditLost = (axis, text) => {
+    if (text.trim()) showFindings(findingsEl, [{ message: (axis === 'sheet' ? t('Somebody else deleted the sheet you were typing in. You had typed: {what}') : axis === 'row' ? t('Somebody else deleted the row you were typing in. You had typed: {what}') : t('Somebody else deleted the column you were typing in. You had typed: {what}')).replace('{what}', () => `“${text}”`) }])
+    grid.focusGrid()
+  }
+  grid.onSheetGone = () => {
+    if (document.activeElement !== fxEl) return
+    const text = fxEl.value, typed = text !== fxValueAtFocus
+    fxTipClear()
+    fxEl.blur()
+    if (typed) queueMicrotask(() => grid.onEditLost?.('sheet', text))
+  }
+  sync.onKept = (s) => toast((s.axis === 'cell' ? t('Cells kept because somebody else has changed them: {n}') : s.axis === 'row' ? t('Rows kept because somebody else has filled them in: {n}') : t('Columns kept because somebody else has filled them in: {n}')).replace('{n}', String(s.count)))
+  sync.onRefused = () => toast(t('That was not undone: what it was about has been changed, replaced or deleted since.'))
+  sync.onApart = (names) => showFindings(findingsEl, [{ message: t('Rows or columns were moved in this copy without a record of it, so it cannot be merged safely with the shared one. Your version is a tab of its own: {names}').replace('{names}', () => quoted(names)) }])
   ;(window as unknown as Record<string, unknown>).__sync = sync
+  // Cell history + Show changes: read the version timeline and these registers.
+  mountCellHistory({ store, grid, sync, app })
+  // the @mention picker offers live collaborators' names alongside authors
+  comments.peerNames = () => sync.peers().map((p) => p.name)
 
   store.on('doc', markDirty)
   // sharing switched on/off or keys rotated: no data edit, but the file is behind
@@ -1694,11 +1954,24 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // THE SHARE BUTTON AND ITS POPOVER (shareui.ts) — spaces' panel: your name,
   // People, Share a copy, and an explicit Go live. It replaced a one-click
   // "Start live session" chip that went live with no popover at all.
+  // LIVE PRESENCE (presenceui.ts): peers' selections over the grid, their dots
+  // on the tabs, avatars to follow. Our own selection goes out on every move,
+  // deduped and throttled by the session — view state, never the document.
+  sheetCharts = new SheetCharts({ store, grid, panels: () => panels, view: canvasView })
+  const presence = mountPresence({ session: sync, grid, store, toast, goToSheet: (id: string) => grid.setSheet(id) })
+  const sendSel = () => sync.setSelection(grid.showingId(), grid.presenceSel())
+  const selMoved = grid.onSelectionChange
+  grid.onSelectionChange = (summary, ref, value) => { selMoved?.(summary, ref, value); sendSel() }
+  const sheetMoved = grid.onSheetChange
+  grid.onSheetChange = (id) => { sheetMoved?.(id); sendSel() }
+  sendSel()
   const share = new ShareUi({
     store,
+    unsaved: () => dirty,
     session: sync,
     toast,
     goToSheet: (id: string) => grid.setSheet(id),
+    follow: (actor: string) => presence.follow(actor),
     shareCopy: async (kind: ShareKind) => {
       if (kind === 'reading') {
         await writeExport(readingCopy(store.doc), 'viewonly',
@@ -1707,8 +1980,17 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       }
       // A live copy is useless to its recipient unless this copy is live too,
       // so sharing one goes live on the way out — as in spaces and slides.
-      await share.goLive()
-      const out = kind === 'invite' ? await inviteCopy(store.doc) : readerCopy(store.doc)
+      if (!(await share.goLive())) return
+      let out = kind === 'invite' ? await inviteCopy(store.doc) : readerCopy(store.doc)
+      if (out && kind === 'invite') {
+        // the state and the content have to be of one moment
+        for (let at = -1; at !== store.revision;) {
+          at = store.revision
+          out = await inviteCopy(withUsedWords(store.doc))
+          if (!out) break
+          if (at === store.revision) sync.stampInto(out, { edits: false })
+        }
+      }
       if (!out) {
         toast(kind === 'invite'
           ? t('Only the owner of this workbook can invite people')
@@ -1718,10 +2000,12 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       await writeExport(out, kind === 'invite' ? 'invite' : 'viewonly', kind === 'invite'
         ? t('Editor copy saved — recipients join live with edit access')
         : t('Read-only copy saved — it follows the live session, view only'))
+      sync.staysOff(true) // (reset while the file dialog was up: the copy leads nowhere, and this says so in place of “saved”)
     },
   })
   app.querySelector('.dx-share-slot')!.replaceWith(share.wrap)
-  // A workbook that ARRIVED shared — a saved file with its session on, an
+  share.wrap.before(presence.avatars)
+  // A workbook that ARRIVED shared — a file saved after somebody shared it, an
   // invite, a view-only copy — rejoins its room. A fresh workbook and a
   // template do not: `shareEligible` is false until the reader shares.
   share.tryJoin()
@@ -1765,7 +2049,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // boot and thereafter only by its own input handler
       titleEl.value = next.title
       document.title = tabTitle(next.title)
+      sheetFilter.opened()
     },
+    session: sync,
+    opened: () => embedded,
   }
   void mountRecovery(openHost)
   mountDropOpen({
@@ -1867,6 +2154,58 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   })
   // COMMENT, the toolbar tool (it was a floating pill over the grid).
   app.querySelector('[data-act="comment"]')!.addEventListener('click', () => comments.commentOnSelection())
+  // Insert ▸ Table: Format as table over data, a new empty table over nothing (tableizeui.ts)
+  const tableize: TableizeHost = {
+    store, grid, say: toast,
+    report: (f) => showFindings(findingsEl, [...f.filter((x) => x.severity === 'suspicious'), ...f.filter((x) => x.severity !== 'suspicious')]),
+  }
+  app.querySelector('[data-act="table"]')!.addEventListener('click', () => formatOrInsertTable(tableize))
+  grid.onPlacedMenu = (id) => askConvertToRange(tableize, id)
+
+  // ⌘K / ⇧⌘P — THE COMMAND PALETTE (palette.ts, paletteui.ts). Every command
+  // is a route to a door that already exists: a bar button is clicked, a key is
+  // pressed at the grid, and the verbs below call what their menu item calls.
+  const palCol = (): { sheet: TableSheet; colId: string } | null => {
+    const sheet = shownSheet()
+    if (!sheet || sheet.kind !== 'table' || pivotShown) return null
+    const col = grid.visibleColumns()[grid.sel.cursor.col]
+    return col ? { sheet, colId: col.id } : null
+  }
+  const palNewSheet = (kind: 'table' | 'canvas'): void => {
+    app.querySelector<HTMLElement>('.dx-tab-add-more')?.click()
+    document.querySelector<HTMLElement>(`.dx-tab-menu-kinds .dx-tab-menu-row[data-kind="${kind}"]`)?.click()
+  }
+  installPalette({
+    app,
+    readOnly: () => store.readOnly,
+    kind: () => (pivotShown ? 'pivot' : shownKind()),
+    focusGrid: () => grid.focusGrid(),
+    hooks: {
+      settings: () => openSettings(aboutHooks),
+      versionHistory: () => openVersionHistory(aboutHooks),
+      startFromScratch: () => startFromScratch(),
+      newDataset: () => palNewSheet('table'),
+      newSpreadsheet: () => palNewSheet('canvas'),
+      // the panel's "Freeze to here" toggle, and the filter menu's unfreeze
+      freeze: () => { const c = palCol(); if (c) store.commit(freezeThroughPatch(c.sheet, c.colId)) },
+      unfreeze: () => { const c = palCol(); if (c) store.commit(freezeAt(c.sheet, readFrozen(c.sheet).rows, 0) as Patch) },
+      sortAsc: () => { const c = palCol(); if (grid.canvas) sheetFilter.sort('asc'); else if (c) grid.addSort(c.colId, 'asc') },
+      sortDesc: () => { const c = palCol(); if (grid.canvas) sheetFilter.sort('desc'); else if (c) grid.addSort(c.colId, 'desc') },
+      filter: () => { if (grid.canvas) { if (!sheetFilter.open()) sheetFilter.toggle() } else filterHere() },
+      condFmt: () => panels?.reveal(t('Conditional formatting')),
+      validation: () => panels?.reveal(t('Validation')),
+      // the Share menu's own row, its gate and its toast (shareui.ts)
+      goLive: () => share.goLiveNow(),
+      nextChart: () => { if (!sheetCharts.next()) toast(t('There are no charts on this sheet.')) },
+    },
+    can: {
+      freeze: () => (palCol() ? '' : t('This action needs a dataset sheet, and the sheet on screen is not one.')),
+      unfreeze: () => { const c = palCol(); return c && readFrozen(c.sheet).cols > 0 ? '' : t('No columns are frozen.') },
+      goLive: () => share.goLiveRefusal(),
+    },
+  })
+  // Insert ▸ Checkbox (checkcell.ts): pressed twice, it takes them away again.
+  app.querySelector('[data-act="checkbox"]')!.addEventListener('click', () => { grid.setCheckboxes(); grid.focusGrid() })
   // FORMAT, on a phone: the properties panel's own toggle, from the bar.
   app.querySelector('.dx-format-btn')!.addEventListener('click', () => panels?.toggle('right'))
   // …AND AN OBVIOUS CLOSE ON THE PANEL ITSELF. On a phone the drawer covers
@@ -1920,7 +2259,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   syncHistoryButtons()
   app.querySelector('[data-act="export"]')!.addEventListener('click', () => {
     const sheet = dataset('export')
-    if (sheet) exportCsv(store, sheet)
+    // a query result exports what the grid shows, not its creation-time values
+    if (sheet) exportCsv(store, liveSheet(store, sheet))
   })
   // PRINT. `shown` hands over the grid's computed columns for the sheet on
   // screen and nothing else — a formula column is derived, and recalculating it
@@ -1928,7 +2268,12 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // disagree. The dialog reads `store.order` itself, which is the view vector
   // the footer, the chart, Find and the status bar all read.
   const printHost = {
-    store,
+    // Print reads `store.doc` and `store.order`. A query result prints what the
+    // grid shows — its live rows, which are also the rows `order` indexes —
+    // not the values stored when it was made (derived.ts `liveDoc`).
+    store: new Proxy(store, {
+      get: (tgt, k) => k === 'doc' ? liveDoc(tgt.doc, tgt.revision) : Reflect.get(tgt, k, tgt),
+    }),
     shown: () => {
       const s = shownSheet()
       if (!s) return null
@@ -1936,8 +2281,46 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
         ? { id: s.id, computed: grid.computed }
         : { id: s.id }
     },
+    // Page setup (pagesetupui.ts) is reached from the Print dialog and goes
+    // back to it when it closes.
+    pageSetup: () => openPageSetup({
+      store,
+      sheetId: () => shownSheet()?.id ?? null,
+      selection: () => (grid.canvas ? grid.sel.bounds() : null),
+      back: () => openPrintDialog(printHost),
+    }),
   }
   app.querySelector('[data-act="print"]')!.addEventListener('click', () => openPrintDialog(printHost))
+  app.querySelector('[data-act="goalseek"]')!.addEventListener('click', () => {
+    const sheet = shownSheet()
+    if (!sheet || sheet.kind !== 'canvas') {
+      showFindings(findingsEl, [{ message: actionReason('goalseek', shownKind()) }])
+      gateActions(true)
+      return
+    }
+    openGoalSeek({ store, sheetId: sheet.id, cursor: grid.sel?.cursor })
+  })
+  // Every edit works out what hangs on it. This is all of it from nothing, for whoever doubts what they see, and it
+  // says whether anything on the screen was wrong.
+  const recalcAll = (): void => {
+    const wrong = recalculate(store.doc)
+    cvValues = null
+    grid.recalculated()
+    syncBridge()
+    if (!wrong.length) { toast(t('Everything was worked out again. All results are the same as before.')); return }
+    console.error('[bento-calc] results that were not right:', wrong.slice(0, 20).join(', '))
+    showFindings(findingsEl, [{ message: t('Some results on the screen were wrong and are right now ({n} cells). This is a mistake in dash: please report it.', { n: wrong.length }) }])
+  }
+  app.querySelector('[data-act="recalc"]')!.addEventListener('click', recalcAll)
+  document.addEventListener('keydown', (e) => { if (e.key === 'F9' && e.altKey && (e.ctrlKey || e.metaKey) && !e.shiftKey) { e.preventDefault(); recalcAll() } })
+  // Rows and columns without a right click: on a phone, and from the keyboard.
+  app.querySelector('[data-act="lines"]')!.addEventListener('click', () => {
+    const r = app.querySelector('.dg-cell.dg-cursor')?.getBoundingClientRect(), x = r ? r.left : 80, y = r ? Math.min(r.bottom, innerHeight - 320) : 80
+    if (grid.canvas) openCanvasMenu(store, grid, 'lines', x, y, menuHooks)
+    else if (shownKind() === 'table') openCellMenu(store, grid, grid.sel.cursor.row, grid.sel.cursor.col, x, y, menuHooks)
+  })
+  app.querySelector('[data-act="group"]')!.addEventListener('click', () => { grid.outlineCommand('group') })
+  app.querySelector('[data-act="ungroup"]')!.addEventListener('click', () => { grid.outlineCommand('ungroup') })
   // ⌘P, and the browser's own print with it: every route to a printer now
   // builds the real printout rather than a page of application chrome.
   installPrint(printHost)
@@ -1966,6 +2349,30 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // and both of these WRITE CELLS.
     else if (keyToAction(e)?.kind === 'pasteSpecial') { e.preventDefault(); openPasteSpecial() }
     else if (keyToAction(e)?.kind === 'textToColumns') { e.preventDefault(); void textToColumns() }
+    // ⌘T / ctrl+T (and ctrl+L): Format as table — Excel's keys, beside the
+    // other chords that WRITE CELLS. Not from a field or a cell editor.
+    else if (keyToAction(e)?.kind === 'formatTable') {
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+      if (document.querySelector('.dx-about-back')) return
+      e.preventDefault()
+      formatOrInsertTable(tableize)
+    }
+    // ⌘⇧L — the filter of a spreadsheet, on and off; on a dataset, the menu of the column
+    else if (keyToAction(e)?.kind === 'filter') {
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+      e.preventDefault()
+      if (grid.canvas) sheetFilter.toggle(); else filterHere()
+    }
+    // ⌘E — Flash Fill. Not while a field or a cell editor has the caret: there
+    // the chord is the text box's business, as ⌘B is.
+    else if (keyToAction(e)?.kind === 'flashFill') {
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+      e.preventDefault()
+      flashFill()
+    }
     else {
       // ⌘B / ⌘I / ⌘U. Beside `fill` and for the same reason: `Grid.handleKey`
       // routes motion and clipboard, and a style write is neither — it is a
@@ -2005,7 +2412,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       const p = stylePatch(canvas, keys, {
         [field]: toggleTarget(keys.map((k) => canvas.cells[k]), field) ? true : null,
       })
-      if (p) store.commit(p)
+      // a placed table's cells take their look from the table, never per cell
+      const routed = p ? grid.routeCanvasPatches(p, 'look') : []
+      if (routed.length) store.commit(routed)
       return
     }
     let sheet: TableSheet
@@ -2073,11 +2482,15 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     const cv = grid.canvas
     if (cv) {
       const view = canvasView(cv)
-      const rows: ClipCell[][] = []
+      const rows: ClipCell[][] = [], hid = filteredOut(cv)
       for (let r = b.top; r <= b.bottom; r++) {
+        if (runAt(hid, r)) continue // (as ⌘C: what a filter hides is not copied)
         const line: ClipCell[] = []
         for (let c = b.left; c <= b.right; c++) {
           const key = canvasKey(r, c)
+          // Inside a placed table the clip holds what the TABLE shows, and
+          // nothing of the grid cell hidden under it (placedgrid.ts).
+          if (grid.placedAt(r, c)) { line.push({ r, c, v: grid.shownAt(r, c) }); continue }
           const cell = cv.cells[key]
           const fv = view.computed?.get(cellKey(r, c))
           const look = pickLook(cell as Record<string, unknown> | undefined)
@@ -2103,10 +2516,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // four cells.
     const live = !!s.cells && Object.keys(s.cells).some((k) => isFormula(s.cells![k]?.f))
     const results = live
-      ? recalcWorkbook(
-        workbookSources(store.doc, (tb) => (tb.id === grid.showingId() ? grid.computed : undefined)),
-        store.doc.modified,
-      ).get(s.id)?.values ?? new Map<string, unknown>()
+      ? calculated(store.doc).get(s.id)?.values ?? new Map<string, unknown>()
       : new Map<string, unknown>()
     const rows: ClipCell[][] = []
     for (let r = b.top; r <= b.bottom; r++) {
@@ -2285,8 +2695,18 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       showFindings(findingsEl, notes.length ? notes : [{ message: t('Nothing was pasted.') }])
       return
     }
+    // Inside a placed table the paste goes to the TABLE, as the grid's own
+    // paste does; a formats-only paste is not taken there at all.
+    if (cv) patches = grid.routeCanvasPatches(patches, what === 'formats' ? 'look' : 'content')
+    if (!patches.length) {
+      showFindings(findingsEl, [{ message: t('Nothing was pasted.') }])
+      return
+    }
     // ONE commit, so one ⌘Z puts the whole paste back.
-    store.commit(patches)
+    const hidden = grid.hiddenNote(patches), more = cv && what !== 'formats' ? grid.growing(patches) : { patches, done: () => {} }
+    store.commit(more.patches)
+    more.done()
+    if (hidden) notes.push({ message: hidden })
     if (plan.dropped) {
       notes.unshift({
         message: t('{n} cell(s) held an error, not a value, and pasted blank.')
@@ -2308,6 +2728,23 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
    * it. On a SPREADSHEET the selection IS the extent, because there is no
    * column to mean anything.
    */
+  /**
+   * The grid as Text to Columns reads it: inside a placed table, the value the
+   * TABLE shows in the selected column, never the grid cell hidden under it.
+   */
+  function shownColumn(cv: CanvasSheet, b: { top: number; bottom: number; left: number }): CanvasSheet {
+    const seen: CanvasSheet = { ...cv, cells: { ...cv.cells } }, hid = filteredOut(cv)
+    for (let r = b.top; r <= b.bottom; r++) {
+      if (runAt(hid, r)) { delete seen.cells[canvasKey(r, b.left)]; continue } // (what a filter hides is left alone)
+      if (!grid.placedAt(r, b.left)) continue
+      const v = grid.shownAt(r, b.left)
+      const key = canvasKey(r, b.left)
+      if (v == null || v === '') delete seen.cells[key]
+      else seen.cells[key] = { v: v as never }
+    }
+    return seen
+  }
+
   async function textToColumns(): Promise<void> {
     if (store.readOnly) return
     const b = grid.sel.bounds()
@@ -2350,18 +2787,22 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     const spec: SplitSpec = widths.length ? { widths } : { by: got.by }
 
     if (cv) {
-      const out = planCanvasSplit(cv, { top: b.top, bottom: b.bottom, col: b.left }, spec, canvasKey)
+      // what the reader SEES is split, and a placed table's part goes to it
+      const out = planCanvasSplit(shownColumn(cv, b), { top: b.top, bottom: b.bottom, col: b.left }, spec, canvasKey)
+      out.patches = grid.routeCanvasPatches(out.patches)
       if (out.refusal || !out.patches.length) {
         showFindings(findingsEl, [{ message: t('Nothing was split.') }])
         return
       }
+      const hidden = grid.hiddenNote(out.patches)
       // EXCEL WARNS, AND SO DOES THIS. A split's width comes out of the data,
       // so the author cannot see how far right it will reach before it goes.
       if (out.overwrites && !window.confirm(
         t('This split writes over {n} cell(s) that already hold something. Replace them?')
           .replace('{n}', String(out.overwrites)))) return
       store.commit(out.patches)
-      if (out.findings.length) showFindings(findingsEl, out.findings.map((f) => ({ message: f.message })))
+      const said = [...(hidden ? [{ message: hidden }] : []), ...out.findings.map((f) => ({ message: f.message }))]
+      if (said.length) showFindings(findingsEl, said)
       return
     }
     if (!sheet || !col) return
@@ -2371,17 +2812,66 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       return
     }
     if (out.collisions.length && !window.confirm(
-      t('This split writes over the existing columns {cols}. Replace them?')
-        .replace('{cols}', out.collisions.join(', ')))) return
+      t('This split writes over the existing columns {cols}. Replace them?', { cols: out.collisions.join(', ') }))) return
     store.commit(out.patches)
     showFindings(findingsEl, [
       {
-        message: t('“{col}” split into {n} new column(s).')
-          .replace('{col}', col.name)
-          .replace('{n}', String(out.into.length)),
+        message: t('“{col}” split into {n} new column(s).', { n: String(out.into.length), col: col.name }),
       },
       ...out.findings.map((f) => ({ message: f.message })),
     ])
+  }
+
+  app.querySelector('[data-act="flashfill"]')!.addEventListener('click', () => flashFill())
+
+  /**
+   * Flash Fill — Excel's ⌘E.
+   *
+   * The ACTIVE CELL's column is the target. On a SPREADSHEET the region and
+   * the sources come from around it (flashfill.ts, Excel's current region);
+   * on a DATASET the whole column fills from the other columns. Either way it
+   * is ONE commit, so one ⌘Z takes the whole fill back, and a target cell that
+   * already holds anything is never written (Excel's rule).
+   */
+  function flashFill(): void {
+    if (store.readOnly) return
+    const cur = grid.sel.cursor
+    const cv = grid.canvas
+    let out
+    if (cv) {
+      out = planCanvasFlashFill(cv, { row: cur.row, col: cur.col },
+        (r, c) => grid.shownValue(r, c), canvasKey, { rows: CANVAS_MAX_ROWS, cols: CANVAS_MAX_COLS })
+    } else {
+      let sheet: TableSheet
+      try { sheet = grid.sheet } catch { return }
+      const col = shownCols(sheet)[cur.col]
+      if (!col) return
+      out = planTableFlashFill(sheet, col.id, (text, type) => coerceForColumn(text, type as Column['type']))
+    }
+    if (!out.patches.length) {
+      showFindings(findingsEl, [{
+        message: out.refusal === 'no-example' || out.refusal === 'no-source'
+          ? t('Flash Fill needs an example: type the result you want in a cell beside your data, then press ⌘E.')
+          : out.refusal === 'computed-column'
+            ? t('A computed column is defined by its formula; Flash Fill writes values.')
+            : out.refusal === 'nothing-to-fill'
+              ? t('Flash Fill found no empty cells to fill.')
+              : t('Flash Fill didn’t find a pattern. Type one or two more examples and press ⌘E again.'),
+      }])
+      return
+    }
+    // Never into a table placed on this grid: the plan read the grid's cells,
+    // not the table's, and a table fills from its own columns.
+    const patches = cv ? grid.routeCanvasPatches(out.patches, 'look') : out.patches
+    if (!patches.length) { showFindings(findingsEl, [{ message: t('Flash Fill found no empty cells to fill.') }]); return }
+    const hidden = grid.hiddenNote(patches)
+    const was = store.revision
+    store.commit(patches)
+    if (store.revision === was) return // refused (protection), and it said so
+    if (hidden) showFindings(findingsEl, [{ message: hidden }])
+    // what was written, not what was planned: cells under a table were dropped
+    const n = patches.reduce((k, p) => k + (p.op === 'setCanvasCells' ? Object.keys(p.cells).length : p.op === 'setCells' ? p.rids.length : 0), 0)
+    toast(t('Flash Fill changed {n} cells', { n }))
   }
 
   document.addEventListener('paste', (e) => {
@@ -2447,7 +2937,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       ack)
     if (out.kind === 'failed') {
       const err = out.error
-      toast(t('Save failed — {why}').replace('{why}', err instanceof Error ? err.message : String(err)))
+      toast(t('Save failed — {why}', { why: err instanceof Error ? err.message : String(err) }))
       return
     }
     if (out.kind === 'superseded') {
@@ -2461,7 +2951,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     if (r === 'downloaded') {
       toast(t('This browser cannot write files in place, so a copy was saved to your Downloads. The file open here is unchanged.'))
     } else if (r === 'saved-as' && name) {
-      toast(t('Saved to {name}').replace('{name}', name))
+      toast(t('Saved to {name}', { name }))
     } else {
       toast(t('Saved'))
     }
@@ -2475,8 +2965,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   ;(window as unknown as Record<string, unknown>).bento = {
     format: doc.format,
     get doc() { return store.doc },
-    serialize: () => serializeFile(store.doc),
-    serializeAuto: () => serializeAuto(store.doc),
+    serialize: () => serializeFile(fileCopy(store)),
+    serializeAuto: () => serializeAuto(fileCopy(store)),
     undo: () => store.undo(),
     redo: () => store.redo(),
     /** patch the workbook — the same objects the store, undo and future ops use */
@@ -2497,6 +2987,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // and refusing to load a workbook whose columns disagree loses more than
       // loading it and saying so.
       const v = validateDoc(r.doc)
+      ensureDrawable(r.doc)
+      // The same workbook handed back without its keys (they are left out of
+      // "Copy document JSON"): the room is this file's and stays, as in About.
+      if (!r.doc.collab && r.doc.docId === store.doc.docId && store.doc.collab) r.doc.collab = store.doc.collab
       store.replaceDoc(r.doc)
       showFindings(findingsEl, v.findings.filter((f) => f.severity === 'fatal') as never)
       return true
@@ -2522,7 +3016,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
      * is wrong the moment anybody edits a cell.
      */
     sql: (text: string, opts?: { rows?: number }) => {
-      const r = runSql(text, { doc: store.doc })
+      const r = runSql(text, { doc: liveDoc(store.doc, store.revision) })
       showFindings(findingsEl, r.issues.filter((i) => i.severity === 'fatal') as never)
       return {
         ok: r.ok,
@@ -2537,6 +3031,29 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // harness can read the locale it is about to be judged in.
     i18n: i18nApi,
     addComment: () => comments.commentOnSelection(),
+    /**
+     * MERGED CELLS on the open spreadsheet sheet (merge.ts). `ref` selects an
+     * A1 range first (else the current selection is used). When values would
+     * be discarded the reader is asked, unless `discard` answers for them:
+     * true merges anyway, false refuses. Answers whether anything changed.
+     */
+    merge: (mode: 'center' | 'across' | 'cells' = 'center', ref?: string, discard?: boolean): boolean => {
+      if (ref !== undefined && !grid.selectRef(ref)) return false
+      return grid.mergeSelection(mode, discard === undefined ? undefined : () => discard)
+    },
+    unmerge: (ref?: string): boolean => {
+      if (ref !== undefined && !grid.selectRef(ref)) return false
+      return grid.unmergeSelection()
+    },
+    merges: (): string[] => grid.merges(),
+    /** Place a new table on a grid: `{ on?, at?: 'C3', name?, columns?, rows?, totals?, data? }`. */
+    placeTable: (args?: PlaceTableArgs) => placeTable(store, grid, args),
+    /** Format as table: `{ range?: 'A1:C4', header?: boolean, freeze?: boolean }` (default the selection, header guessed; `freeze` agrees to formulas a table cannot keep becoming values). */
+    formatAsTable: (args?: { range?: string; header?: boolean; freeze?: boolean }) => scriptFormatAsTable(store, grid, args),
+    /** Convert to range: the table's name or id. */
+    convertToRange: (table: string) => commitConvertToRange(store, table),
+    /** the Comments panel: every thread in the workbook, filterable */
+    commentsPanel: () => comments.togglePanel(),
     stats: () => ({ rows: rowCount(store.doc), bytes: docBytes(store.doc), budget: docBudget(canWriteInPlace()) }),
   }
 }
@@ -2580,9 +3097,7 @@ function applyImport(store: Store, host: HTMLElement, grid: Grid, text: string, 
     source,
     at: new Date().toISOString(),
   })
-  store.commit({ op: 'setTitle', title: store.doc.title })  // one checkpoint boundary
-  store.doc.sheets.push(r.sheet)
-  store.replaceDoc(store.doc)
+  store.commit(importPatches(store.doc, [r.sheet]))
   grid.setSheet(sheetId)
   showFindings(host, r.findings)
 }
@@ -2592,13 +3107,16 @@ function applyImport(store: Store, host: HTMLElement, grid: Grid, text: string, 
  * because they answer the same question — "what did opening this file decide
  * on my behalf?" — so they get one type rather than one borrowed from import.
  */
-interface Notice { message: string }
+interface Notice { message: string; action?: { label: string; run: () => void }; actions?: Array<{ label: string; run: () => void }> }
 
 function showFindings(host: HTMLElement, findings: Notice[]): void {
+  delete host.dataset.of
   if (!findings.length) { host.hidden = true; host.innerHTML = ''; return }
   host.hidden = false
   host.innerHTML = findings.map((f) =>
-    `<div class="dx-f"><span class="dx-dot">●</span><span>${esc(f.message)}</span></div>`).join('')
+    `<div class="dx-f"><span class="dx-dot">●</span><span>${esc(f.message)}</span>${(f.actions ?? (f.action ? [f.action] : [])).map((a) => `<button class="dx-btn dx-f-act">${esc(a.label)}</button>`).join('')}</div>`).join('')
+  const acts = findings.flatMap((f) => f.actions ?? (f.action ? [f.action] : []))
+  host.querySelectorAll<HTMLElement>('.dx-f-act').forEach((b, i) => b.addEventListener('click', () => { showFindings(host, []); acts[i].run() }))
 }
 
 /** The correctable half of the type row: import guesses, you settle it. */
@@ -2610,18 +3128,18 @@ function showFindings(host: HTMLElement, findings: Notice[]): void {
  * click — which it was not when the click opened a native dialog asking the
  * reader to type the NUMBER of the type they wanted from a list.
  */
-function retype(store: Store, col: Column, x: number, y: number): void {
+/** `sheet` is the one the chip is on: a query result's columns keep their source's
+ *  ids, so finding the sheet by column id retyped the SOURCE. */
+function retype(store: Store, sheet: TableSheet, col: Column, x: number, y: number): void {
   const types: ColumnType[] = ['text', 'number', 'money', 'percent', 'date', 'bool']
   const el = popover(x, y, types.map((tp) =>
     `<button data-t="${tp}"${tp === col.type ? ' class="dx-pop-on"' : ''}>` +
     `${esc(TYPE_LABEL[tp])}${tp === col.type ? ' ✓' : ''}</button>`).join(''))
-  const sheet = store.doc.sheets.find((s) =>
-    s.kind === 'table' && s.columns.some((c) => c.id === col.id)) as TableSheet | undefined
   el.querySelectorAll<HTMLElement>('button').forEach((b) => {
     b.onclick = () => {
       const next = b.dataset.t as ColumnType
       el.remove()
-      if (!sheet || next === col.type) return
+      if (next === col.type) return
       // Through the shared helper, like the panel's dropdown: a type change can
       // be refused, and this menu closes itself before the commit — so without
       // a report the reader picks a type, the menu vanishes, and nothing at all
@@ -2629,6 +3147,9 @@ function retype(store: Store, col: Column, x: number, y: number): void {
       setColumnType(store, sheet.id, col.id, next, toast)
     }
   })
+  // …and the field kinds (link, lookup, rollup, rating…) under them, AFTER the
+  // loop above so its handler does not claim these buttons too
+  if (!isDerived(sheet as Sheet)) appendKindItems(el, store, sheet.id, col.id, x, y, toast)
 }
 
 // --- export -----------------------------------------------------------------
@@ -2645,18 +3166,7 @@ function retype(store: Store, col: Column, x: number, y: number): void {
  * calls this defect out by name.
  */
 function exportCsv(store: Store, sheet: TableSheet): void {
-  // csvout.ts: RFC 4180 quoting AND the formula-injection escape - a text cell
-  // starting = + - @ tab or CR must not run as a formula in whoever opens this.
-  const n = sheet.rids.reduce((a, [, c]) => a + c, 0)
-  const lines = [sheet.columns.map((c) => csvField(c.name)).join(',')]
-  for (let i = 0; i < n; i++) {
-    lines.push(sheet.columns.map((c) => {
-      const d = sheet.data[c.id]
-      const v = d?.enc === 'raw' ? d.v[i] : d?.enc === 'dict' ? (d.idx[i] == null ? null : d.dict[d.idx[i]!]) : null
-      return csvField(v)
-    }).join(','))
-  }
-  const blob = new Blob([lines.join('\r\n')], { type: 'text/csv' })
+  const blob = new Blob([csvOf(store.doc, sheet)], { type: 'text/csv' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = `${suggestedFileName(store.doc).replace(/\.bento\.html$/, '')}.csv`
@@ -2751,11 +3261,11 @@ function formulaProblem(sheet: TableSheet, expr: string): string | null {
   // Names AND ids: the evaluator resolves both, and the starter's own Weighted
   // column is written against ids (`value * prob`) — checking names alone
   // refused the product's example the moment anyone opened it to edit.
-  const known = new Set(sheet.columns.flatMap((c) => [c.name, c.id]))
+  const known = columnWords(sheet.columns)
   const fns = new Set(FUNCTIONS)
-  const unknown = dependencies(expr).filter((d) => !known.has(d) && !fns.has(d.toUpperCase()))
+  const unknown = dependencies(expr).filter((d) => !known.has(d.toLowerCase()) && !fns.has(d.toUpperCase()))
   if (!unknown.length) return null
-  return t('No column called {name} on this sheet.').replace('{name}', `“${unknown[0]}”`)
+  return t('No column called {name} on this sheet.', { name: `“${unknown[0]}”` })
 }
 
 /** What a syntax problem says to the person typing — their words, not the parser's. */
@@ -2792,6 +3302,7 @@ async function addFormula(store: Store, sheet: TableSheet): Promise<void> {
   // exist, presented as the example to follow.
   const nums = sheet.columns.filter((c) => c.type === 'number' || c.type === 'money' || c.type === 'percent')
   const example = nums.length >= 2 ? `${nums[0].name} * ${nums[1].name}` : nums.length === 1 ? `${nums[0].name} * 2` : ''
+  const then = asNamed(sheet)
   const got = await askForm({
     title: t('New formula column'),
     fields: [
@@ -2800,7 +3311,7 @@ async function addFormula(store: Store, sheet: TableSheet): Promise<void> {
     ],
     submit: t('Add column'),
     extra: formulaExtra(sheet),
-    check: (v) => (v.expr.trim() ? formulaProblem(sheet, v.expr) : t('A formula column needs a formula.')),
+    check: (v) => (v.expr.trim() ? formulaProblem(then, v.expr) && formulaProblem(sheet, v.expr) : t('A formula column needs a formula.')),
   })
   if (!got) return
   const id = `f-${Math.floor(Date.now() % 1e8).toString(36)}`
@@ -2812,7 +3323,7 @@ async function addFormula(store: Store, sheet: TableSheet): Promise<void> {
   // type that makes no claim.
   // …and a number computed from Money is Money, with its format and unit, so
   // `Value * 2` prints £8,600 beside £24,800 rather than 8600 beside 24,800.
-  const inferred = inferComputedType(sheet, got.expr)
+  const inferred = inferComputedType(formulaProblem(then, got.expr) ? sheet : then, got.expr)
   store.commit({
     op: 'addColumn', sheet: sheet.id,
     column: {
@@ -2823,17 +3334,21 @@ async function addFormula(store: Store, sheet: TableSheet): Promise<void> {
 }
 
 /** Double-clicking a computed cell edits the expression that produced it. */
-async function editFormula(store: Store, sheet: TableSheet, col: Column): Promise<void> {
+/** `typed` is what somebody has typed so far, the `=` included. */
+async function editFormula(store: Store, sheet: TableSheet, col: Column, typed?: string): Promise<void> {
+  const bare = (x: string): string => x.trim().replace(/^=\s*/, ''), then = asNamed(sheet)
   const got = await askForm({
-    title: t('Formula for “{col}”').replace('{col}', col.name),
-    fields: [{ key: 'expr', label: t('Formula'), value: col.formula ?? '', mono: true }],
+    title: t('Formula for “{col}”', { col: col.name }),
+    fields: [{ key: 'expr', label: t('Formula'), value: typed ?? col.formula ?? '', typed: typed !== undefined, mono: true }],
     hint: t('Leave it empty to turn this back into an ordinary column.'),
     submit: t('Save formula'),
     extra: formulaExtra(sheet),
-    check: (v) => formulaProblem(sheet, v.expr),
+    // (a lone `=` is a formula somebody has begun, and not "no formula")
+    check: (v) => v.expr.trim() === '=' ? t('There’s a problem with this formula: it ends after “{near}”, where a value is missing.', { near: '=' }) : formulaProblem(then, bare(v.expr)) && formulaProblem(sheet, bare(v.expr)),
   })
   if (!got) return
-  if (!got.expr.trim()) {
+  got.expr = bare(got.expr)
+  if (!got.expr) {
     store.commit({ op: 'setColumn', sheet: sheet.id, col: col.id, patch: { formula: undefined } })
     return
   }
@@ -2844,7 +3359,7 @@ async function editFormula(store: Store, sheet: TableSheet, col: Column): Promis
   // moves only while it still matches what the OLD expression produced, which
   // is exactly the case "nobody has touched this".
   const before = inferComputedType(sheet, col.formula ?? '', col.id)
-  const after = inferComputedType(sheet, got.expr, col.id)
+  const after = inferComputedType(formulaProblem(then, got.expr) ? sheet : then, got.expr, col.id)
   store.commit({
     op: 'setColumn', sheet: sheet.id, col: col.id,
     patch: retypePatch(col, before, after, got.expr),
@@ -2883,6 +3398,8 @@ interface AskField {
   key: string
   label: string
   value?: string
+  /** `value` is what the person is in the middle of typing: the caret goes after it */
+  typed?: boolean
   placeholder?: string
   /** formulas and ids are read character by character; prose is not */
   mono?: boolean
@@ -3030,10 +3547,13 @@ function askForm(opts: {
     validate()
     const first = inputs[opts.fields[0].key]
     first?.focus()
-    if (first instanceof HTMLInputElement) first.select()
+    if (first instanceof HTMLInputElement) { if (opts.fields[0].typed) first.setSelectionRange(first.value.length, first.value.length); else first.select() }
   })
 }
 
+
+/** a file this large takes more than a moment to read */
+const LONG_XLSX = 200_000
 
 /** Open a .xlsx. Every worksheet arrives as its own dash sheet. */
 async function pickXlsx(store: Store, host: HTMLElement, grid: Grid): Promise<void> {
@@ -3044,7 +3564,7 @@ async function pickXlsx(store: Store, host: HTMLElement, grid: Grid): Promise<vo
     const f = input.files?.[0]
     if (!f) return
     if (refuseWrite(host, store)) return
-    void f.arrayBuffer().then(async (buf) => {
+    void f.arrayBuffer().then((buf) => working(t('Reading {name}…', { name: f.name }), async () => {
       try {
         // See dropopen.ts for why `names` and `installNames` are one change:
         // the live-formula gate trusts that a name it was told about exists.
@@ -3052,17 +3572,16 @@ async function pickXlsx(store: Store, host: HTMLElement, grid: Grid): Promise<vo
           source: f.name, at: new Date().toISOString(),
           idPrefix: `xl-${Math.floor(Date.now() % 1e8).toString(36)}`,
           names: true,
+          layout: 'auto',   // the same door as a drop: see dropopen.ts
         })
-        store.doc.sheets.push(...r.sheets)
-        installNames(store.doc, r.names)
-        store.replaceDoc(store.doc)
+        if (r.sheets.length) store.commit(importPatches(store.doc, r.sheets, r.names))
         if (r.sheets.length) grid.setSheet(r.sheets[0].id)
         showFindings(host, r.findings as never)
       } catch (e) {
         // A refusal, not a crash: the file on disk is untouched.
         showFindings(host, [{ message: `${t('That .xlsx could not be opened.')} ${e instanceof Error ? e.message : String(e)}` }] as never)
       }
-    })
+    }, buf.byteLength > LONG_XLSX))
   })
   input.click()
 }
@@ -3076,22 +3595,23 @@ async function saveXlsx(
   store: Store, host: HTMLElement,
   shown: { id: string; computed: Map<string, unknown[]> } | null,
 ): Promise<void> {
-  // WHAT IS NOT IN THE FILE HAS TO BE SAID. `exportXlsx` writes dataset sheets
-  // and skips every other kind in silence, so a workbook of two datasets and a
-  // spreadsheet downloads as a plausible-looking .xlsx that is quietly missing a
-  // third of the work. It reports the no-datasets case itself; the dropped ones
+  // WHAT IS NOT IN THE FILE HAS TO BE SAID. `exportXlsx` writes datasets and
+  // spreadsheets and skips every other kind (pivots, dashboards) in silence,
+  // so a workbook with a pivot downloads as a plausible-looking .xlsx that is
+  // quietly missing part of the work. It reports the no-datasets case itself; the dropped ones
   // it does not, and a colleague opening the file has no way to know.
-  const dropped = store.doc.sheets.filter((s) => s.kind !== 'table')
+  const dropped = store.doc.sheets.filter((s) => s.kind !== 'table' && s.kind !== 'canvas')
   if (dropped.length === store.doc.sheets.length) {
     showFindings(host, [{
       message: t('This workbook has no dataset sheet, and .xlsx export writes datasets. Nothing was downloaded.'),
     }])
     return
   }
-  const r = await exportXlsx(store.doc, {
+  const r = await working(t('Writing the Excel file…'), () => exportXlsx(liveDoc(store.doc, store.revision), {
     at: new Date(),
-    computed: shown ? { [shown.id]: shown.computed } : {},
-  })
+    computed: Object.fromEntries(store.doc.sheets.filter((s): s is TableSheet => s.kind === 'table')
+      .map((s) => [s.id, shown?.id === s.id ? shown.computed : columnsSeen(store.doc, s)])),
+  }), store.doc.sheets.reduce((n, s) => n + (s.kind === 'canvas' ? Object.keys(s.cells).length : s.kind === 'table' ? s.columns.length * s.rids.reduce((k, [, c]) => k + c, 0) : 0), 0) > 20_000)
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([r.bytes as BlobPart], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -3102,9 +3622,7 @@ async function saveXlsx(
   showFindings(host, [
     ...(r.findings as unknown as Notice[]),
     ...(dropped.length ? [{
-      message: t('{n} sheet(s) are not datasets and are not in the .xlsx: {names}.')
-        .replace('{n}', String(dropped.length))
-        .replace('{names}', dropped.map((s) => s.name).join(', ')),
+      message: t('{n} sheet(s) are not datasets and are not in the .xlsx: {names}.', { n: String(dropped.length), names: dropped.map((s) => s.name).join(', ') }),
     }] : []),
   ])
 }

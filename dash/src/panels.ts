@@ -34,8 +34,10 @@
 import './panels.css'
 import { t, intlLocale } from './i18n.ts'
 import { lsJson, lsSet } from '../../kernel/src/storage.ts'
-import { TYPE_LABEL, AGG_WORD, formatValue } from './format.ts'
+import { TYPE_LABEL, typeLabel, AGG_WORD, formatValue } from './format.ts'
+import { buildProtectionSection, mountProtection } from './protectui.ts'
 import { buildCellProps, buildNumberFormat, type CellRange, type PanelKit } from './cellprops.ts'
+import { openCellHistory } from './cellhistoryui.ts'
 import {
   appearancePatch, buildAppearanceSection, describeOverrideSelection,
   overrideFormatPatch, overrideKeys, type Appearance, type AppearanceEdit,
@@ -45,10 +47,10 @@ import {
   countViolations, columnRulePatch, boxRef, type DataRule,
 } from './datavalid.ts'
 import { mountTabs, renameSheetPatches, type SheetViews } from './tabs.ts'
-import { inferComputedType, retypePatch } from './computedtype.ts'
+import { asNamed, inferComputedType, retypePatch } from './computedtype.ts'
 import { buildCondFmtSection, condFmtPatch, readCondFmt } from './condfmtui.ts'
 import { toast } from './saveui.ts'
-import type { CanvasSheet, Column, ColumnType, TableSheet } from './model.ts'
+import type { CanvasSheet, Column, ColumnType, Sheet, TableSheet } from './model.ts'
 import { readCell, setColumnType, type Patch, type Store } from './store.ts'
 import type { Grid } from './grid.ts'
 import {
@@ -245,6 +247,10 @@ export function mountPanels(host: PanelsHost): Panels {
   // exactly the shape of bug two people editing one screen produce.
   mountTabs({ store, grid, body, views: host.views })
 
+  // Protected sheets and ranges: the store's guard, the editor gate and the
+  // hatching (protectui.ts). Here for the reason the tabs are: one mount point.
+  const protection = mountProtection(store, grid)
+
   // --- widths and collapse, both remembered ---------------------------------
 
   const widths = { ...PANEL_DEFAULTS } as { right: number }
@@ -413,9 +419,18 @@ export function mountPanels(host: PanelsHost): Panels {
           cursor: grid.sel.cursor,
           readOnly: ro(),
           locale: intlLocale(),
-          commit,
+          // a number format or a look is the TABLE's inside a placed table,
+          // never the grid cell hidden under it (placedgrid.ts)
+          commit: (p) => { const r = grid.routeCanvasPatches(p, 'look'); if (r.length) commit(r) },
           rerender: () => render(true),
           value: grid.cursorValue(),
+          merge: {
+            touches: grid.selectionTouchesMerge(),
+            range: grid.sel.isRange() && grid.sel.extra.length === 0,
+            run: (mode) => { grid.mergeSelection(mode); render(true) },
+            unmerge: () => { grid.unmergeSelection(); render(true) },
+          },
+          history: () => { openCellHistory() },
           message: cellMessage,
           say: (m) => {
             // Shown until the next edit or the next selection — a refusal is
@@ -426,6 +441,7 @@ export function mountPanels(host: PanelsHost): Panels {
           },
         })
         buildCanvasValidationSection(canvas)
+        buildProtection(canvas, grid.sel.ranges() as CellRange[])
         buildWorkbookSection()
         applyAccordion(right)
         return
@@ -441,8 +457,16 @@ export function mountPanels(host: PanelsHost): Panels {
     buildDatasetValidationSection(sheet)
     buildCondFmtColumnSection(sheet)
     buildSheetSection(sheet)
+    buildProtection(sheet)
     buildWorkbookSection()
     applyAccordion(right)
+  }
+
+  function buildProtection(sheet: Sheet, ranges?: CellRange[]): void {
+    buildProtectionSection({
+      host: right, kit: KIT, store, sheet, ranges, readOnly: ro(), commit,
+      refresh: () => protection.refresh(), rerender: () => render(true),
+    })
   }
 
   /**
@@ -481,7 +505,7 @@ export function mountPanels(host: PanelsHost): Panels {
     const cell = sheet.cells?.[cursorKey]
     readonlyRow(right, t('Selection'),
       describeOverrideSelection(keys, `${col.name} ${grid.sel.cursor.row + 1}`))
-    readonlyRow(right, t('Type'), t(TYPE_LABEL[col.type]))
+    readonlyRow(right, t('Type'), t(typeLabel({ type: col.type })))
 
     const own = typeof cell?.format === 'string' && cell.format ? cell.format : undefined
     const colFmt = typeof col.format === 'string' && col.format ? col.format : undefined
@@ -578,6 +602,8 @@ export function mountPanels(host: PanelsHost): Panels {
 
     // One expression for the WHOLE column — shown for a computed column only.
     if (typeof col.formula === 'string' && col.formula) {
+      // (judged by the names it was written with: a colleague may rename a column meanwhile)
+      const then = asNamed(sheet)
       const formula = text(col.formula, (v) => {
         const next = v.trim()
         if (next === (col.formula ?? '')) return
@@ -590,7 +616,7 @@ export function mountPanels(host: PanelsHost): Panels {
         // a type chosen by hand in the dropdown two rows up must not be undone by
         // an unrelated edit here. See computedtype.ts.
         const before = inferComputedType(sheet, col.formula ?? '', col.id)
-        const after = inferComputedType(sheet, next, col.id)
+        const after = inferComputedType(then, next, col.id)
         commit({
           op: 'setColumn', sheet: sheet.id, col: col.id,
           patch: retypePatch(col, before, after, next),
@@ -726,6 +752,10 @@ export function mountPanels(host: PanelsHost): Panels {
         if (p) commit(p as Patch)
       },
     })
+    // Insert ▸ Checkbox, from the panel: Sheets puts it under data validation.
+    const box = KIT.check(grid.cursorIsCheckbox(), (v) => { grid.setCheckboxes(v); render(true) })
+    box.disabled = ro()
+    row(right, t('Checkbox'), box)
   }
 
   function buildSheetSection(sheet: TableSheet): void {

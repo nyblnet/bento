@@ -46,6 +46,7 @@
 // they round-trip untouched by design, and reporting them as damage would teach
 // authors to delete the parts of their file this build is too old to read.
 
+import { columnWords } from './colnames.ts'
 import {
   FORMAT, FORMAT_VERSION, CANVAS_CELL_MAX,
   type CanvasSheet, type Column, type ColumnData, type DashDoc,
@@ -125,13 +126,7 @@ function unknownCalls(src: string): string[] {
  * retries lowercased).
  */
 function columnKeys(sheet: TableSheet): Set<string> {
-  const out = new Set<string>()
-  for (const c of arr(sheet.columns) as Column[]) {
-    if (!isObj(c)) continue
-    if (typeof c.id === 'string') out.add(c.id.toLowerCase())
-    if (typeof c.name === 'string') out.add(c.name.toLowerCase())
-  }
-  return out
+  return new Set(columnWords((arr(sheet.columns) as Column[]).filter((c) => isObj(c))).keys())
 }
 
 /**
@@ -665,7 +660,10 @@ function checkFormulas(
     let rest: string
     try { rest = mapRefs(src, (u) => { refs.push(u); return A1_BOUND }) } catch { continue }
     for (const u of refs) {
-      for (const end of [u.from, u.to]) {
+      // A whole column or row (`A:A`, `1:1`) reaches the sheet's far edge by
+      // definition and is clipped to what the sheet holds — only its first
+      // corner is a position that can be off the sheet.
+      for (const end of u.whole ? [u.from] : [u.from, u.to]) {
         if (!end) continue
         if (outside(end, cols, rids.rows)) {
           add({ ...where, code: 'cell-ref-out-of-range', severity: 'suspicious',
@@ -711,7 +709,10 @@ function checkTotals(
   }
 }
 
-const CF_KINDS = new Set(['cellValue', 'colorScale', 'dataBar', 'topN', 'duplicates', 'formula'])
+const CF_KINDS = new Set([
+  'cellValue', 'colorScale', 'dataBar', 'topN', 'duplicates', 'formula',
+  'topPercent', 'average', 'unique', 'dateOccurring', 'iconSet',
+])
 
 function checkCondFmt(
   sheet: TableSheet, sid: string, colIds: Set<string>, add: (f: Finding) => void,

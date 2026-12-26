@@ -58,8 +58,11 @@ registerHooks({
   },
 })
 
-const { planWriteBack, nextNotice, freshNotice, FileWriteBack } = await import('../dash/src/writeback.ts')
+const writeback = await import('../dash/src/writeback.ts')
+const { planWriteBack, nextNotice, freshNotice, FileWriteBack } = writeback
 const { contentKey } = await import('../dash/src/recovery.ts')
+/** What the file was compared by before sharing counted: content alone. */
+const fileKey = writeback.fileKey ?? contentKey
 const { FORMAT, FORMAT_VERSION } = await import('../dash/src/model.ts')
 type DashDoc = import('../dash/src/model.ts').DashDoc
 type WriteBackDeps = import('../dash/src/writeback.ts').WriteBackDeps
@@ -98,7 +101,7 @@ function workbook(extra: Partial<DashDoc> = {}): DashDoc {
 
   const go = planWriteBack(base)
   ok(go.write === true, 'a writable workbook with a handle and no baseline is written')
-  ok(go.write === true && go.key === contentKey(base.doc),
+  ok(go.write === true && go.key === fileKey(base.doc) && go.key.startsWith(contentKey(base.doc)),
     'and the plan carries recovery.ts\'s OWN content key — one definition of "changed", so the banner and the file can never disagree')
 
   const ro = planWriteBack({ ...base, readOnly: true })
@@ -117,14 +120,25 @@ function workbook(extra: Partial<DashDoc> = {}): DashDoc {
   ok(noFs.write === false && noFs.why === 'no-handle',
     'no File System Access handle (Safari, Firefox, every browser on iOS) means there is no file to write')
 
-  const same = planWriteBack({ ...base, lastWritten: contentKey(base.doc) })
+  const same = planWriteBack({ ...base, lastWritten: fileKey(base.doc) })
   ok(same.write === false && same.why === 'unchanged',
     'identical content is not rewritten — a doc event is not proof of an edit, and the shell can be tens of MB')
 
   const edited = workbook()
   edited.title = 'Q4'
-  ok(planWriteBack({ ...base, doc: edited, lastWritten: contentKey(base.doc) }).write === true,
+  ok(planWriteBack({ ...base, doc: edited, lastWritten: fileKey(base.doc) }).write === true,
     'a real edit after a baseline IS written')
+
+  // …and what the file says about SHARING is part of it: nothing else changes
+  // when sharing is turned on, or when a key reset revokes everyone.
+  const collab = { room: 'r', key: 'k', on: false }
+  const mine = { ...base.doc, collab } as unknown as typeof base.doc
+  for (const [what, x] of [['turned on', { on: true }], ['reset to new keys', { room: 'r2', key: 'k2' }]] as const) {
+    ok(planWriteBack({ ...base, doc: { ...mine, collab: { ...collab, ...x } } as unknown as typeof base.doc, lastWritten: fileKey(mine) }).write === true,
+      `sharing ${what}, with no edit, IS written`)
+  }
+  ok(planWriteBack({ ...base, doc: { ...mine, collab: { ...collab, sync: { v: 1 } } } as unknown as typeof base.doc, lastWritten: fileKey(mine) }).write === false,
+    'control: sync state in the same block is not a change')
 
   // Volatile fields are the whole reason contentKey exists rather than
   // JSON.stringify: `modified` is stamped by a save, so comparing raw JSON
@@ -132,7 +146,7 @@ function workbook(extra: Partial<DashDoc> = {}): DashDoc {
   // file forever, on a loop, with nobody touching the keyboard.
   const stamped = workbook()
   ;(stamped as { modified?: string }).modified = new Date().toISOString()
-  ok(planWriteBack({ ...base, doc: stamped, lastWritten: contentKey(base.doc) }).why === 'unchanged',
+  ok(planWriteBack({ ...base, doc: stamped, lastWritten: fileKey(base.doc) }).why === 'unchanged',
     'a re-stamped `modified` alone does not trigger a rewrite — otherwise saving would arm an endless write loop')
 
   // ORDER. A read-only workbook opened in Safari matches two refusals; the one

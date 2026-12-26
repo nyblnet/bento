@@ -28,8 +28,13 @@
 // agent API. That is why this lands at commit one: retrofitting op-minting
 // means rewriting the store.
 
+import { revertThread } from './commentparts.ts'
+import { cellsOnly, docChanged, linesMoved } from './edition.ts'
+import { applyCanvasShift, type CanvasShift } from './gridshift.ts'
 import { t } from './i18n.ts'
 import { applySheetProps } from './rowcol.ts'
+import { applyHide, type HideLines } from './outline.ts'
+import { moveRecords } from './sheetfilter.ts'
 // The one definition of "what counts as a number" — import's. A second
 // implementation here is how a value converts on import and refuses on a
 // type change, or the other way round.
@@ -63,18 +68,23 @@ const UNDO_BYTES = 24 * 1024 * 1024
  * Every variant is INVERTIBLE: `applyPatch` returns the patch that undoes it,
  * built from the values it displaced. Nothing here reads the whole document.
  */
+/** `follows` (below): what a new name of a tab, a dataset or a column makes of a formula. A live copy needs none of
+ *  it, since every one works out its formulas from what they point to (sync/crdt.ts `local`); a store by itself does. */
 export type Patch =
   /** `dictLen` truncates a dictionary that this edit grew. Without it, undo
    *  restores the values and leaves the orphaned strings behind — the document
    *  is semantically right and no longer byte-identical, and the dictionary
    *  grows forever under editing. */
-  | { op: 'setCells'; sheet: string; col: string; rids: number[]; v: unknown[]; dictLen?: number }
+  | { op: 'setCells'; sheet: string; col: string; rids: number[]; v: unknown[]; dictLen?: number
+      /** (here and on the two like it) The cells belong together, as when Remove duplicates moved them: live editing
+       *  undoes all of them or none. Without it each cell is a thing of its own. Never sent (docs/dash-collab.md §6.4). */
+      whole?: true }
   /** `dropEmpty` removes the `cells` container the forward patch created. An
    *  apply-then-undo that leaves `"cells": {}` behind is not a round trip. */
   | {
       op: 'setOverrides'; sheet: string; keys: string[]
       /** `null` and `undefined` both DELETE; null is the one that survives JSON. */
-      v: Array<CellOverride | null | undefined>; dropEmpty?: boolean
+      v: Array<CellOverride | null | undefined>; dropEmpty?: boolean; whole?: true; follows?: true
     }
   /**
    * `at[i]` is the row POSITION rids[i] takes; omitted means append.
@@ -103,14 +113,18 @@ export type Patch =
       dropEmptyCells?: boolean
     }
   | { op: 'deleteRows'; sheet: string; rids: number[] }
-  | { op: 'setColumn'; sheet: string; col: string; patch: Record<string, unknown>;
+  | { op: 'setColumn'; sheet: string; col: string; patch: Record<string, unknown>; follows?: true;
       /** the pre-conversion bytes, set only on the INVERSE of a type change */
       data?: ColumnData }
   /** `at` is the position; omitted appends. `data` is omitted for a FORMULA
    *  column, which has no stored values — its numbers are derived from its
    *  expression, so storing them would let a file carry a number that
    *  disagrees with the formula that produced it. */
-  | { op: 'addColumn'; sheet: string; column: Column; at?: number; data?: ColumnData }
+  | { op: 'addColumn'; sheet: string; column: Column; at?: number; data?: ColumnData;
+      /** a removed column's `cells` entries, put back with it (as insertRows') */
+      overrides?: Record<string, CellOverride>
+      /** …and what was in rows that somebody else has deleted since: for live editing, when one of them is back */
+      away?: { rids: number[]; v: unknown[]; cells: Record<string, CellOverride> } }
   | { op: 'removeColumn'; sheet: string; col: string }
   | { op: 'reorderColumns'; sheet: string; order: string[] }
   | { op: 'setMeasure'; name: string; measure?: Measure; dropEmpty?: boolean }
@@ -137,7 +151,7 @@ export type Patch =
    * transit. `props: {k: undefined}` is REFUSED rather than treated as a
    * second spelling of delete.
    */
-  | { op: 'setSheetProps'; sheet: string; props: Record<string, unknown>; drop?: string[] }
+  | { op: 'setSheetProps'; sheet: string; props: Record<string, unknown>; drop?: string[]; follows?: true }
   /**
    * Top-level document fields — the story, a dashboard layout, anything
    * additive that belongs to the WORKBOOK rather than to a sheet.
@@ -147,7 +161,7 @@ export type Patch =
    * as a second spelling, because `JSON.stringify` erases it and the delete
    * would reach no other replica.
    */
-  | { op: 'setDocProps'; props: Record<string, unknown>; drop?: string[] }
+  | { op: 'setDocProps'; props: Record<string, unknown>; drop?: string[]; follows?: true }
   /**
    * One dashboard view, by id. `view: undefined` removes it.
    *
@@ -169,7 +183,7 @@ export type Patch =
    * carries the sheet and its POSITION: sheet order is the tab order, and
    * readers must agree on it.
    */
-  | { op: 'setSheet'; id: string; sheet?: Sheet; at?: number }
+  | { op: 'setSheet'; id: string; sheet?: Sheet; at?: number; /** this takes back a delete */ back?: true }
   /**
    * Sheet ORDER, as a permutation of the ids. The tab strip's drag, and
    * `Move left` / `Move right`.
@@ -205,7 +219,12 @@ export type Patch =
    * it is a single LWW register, so two people adding a thread in the same
    * moment keep one of them. Keyed by id, exactly as `setView` is.
    */
-  | { op: 'setComment'; sheet: string; id: string; comment?: Comment; at?: number }
+  /**
+   * `from` marks an UNDO or REDO, and is the thread as the step being reverted
+   * left it (null = it left none). The write then takes back only what is still
+   * that way, so a collaborator's reply survives it (commentparts.ts revertThread).
+   */
+  | { op: 'setComment'; sheet: string; id: string; comment?: Comment; at?: number; from?: Comment | null }
   /**
    * Cells on a SPREADSHEET sheet (`kind: 'canvas'` — the sparse A1 map that has
    * been in the format since commit one).
@@ -226,7 +245,15 @@ export type Patch =
    * nor equal to the same sheet reached another way. `null` is the spelling that
    * survives JSON, which is what a collaborator receives.
    */
-  | { op: 'setCanvasCells'; sheet: string; cells: Record<string, CanvasCell | null> }
+  | { op: 'setCanvasCells'; sheet: string; cells: Record<string, CanvasCell | null>; whole?: true; follows?: true }
+  /** Insert (count > 0) or delete (count < 0) grid rows/columns — gridshift.ts. */
+  | ({ op: 'shiftCanvas' } & CanvasShift)
+  /** A list on a spreadsheet sorted: what lies in row `from[i]` goes to row `rows[i]`, the same rows in another order, in the
+   *  columns c0 to c1. Places are 0-based. A formula goes along as if it were copied there, so only those that read their own row
+   *  or nothing that moves belong in such a list (sheetfilter.ts `planSort`). */
+  | { op: 'sortCells'; sheet: string; c0: number; c1: number; rows: number[]; from: number[] }
+  /** rows or columns of a spreadsheet hidden and shown, 0-based and inclusive */
+  | ({ op: 'hideLines' } & HideLines)
   /**
    * Column widths and row heights on a SPREADSHEET sheet.
    *
@@ -302,6 +329,8 @@ interface Entry {
   inverse: Patch[]
   touched: Touched
   bytes: number
+  /** live editing: which rows and columns its addresses meant (`lineKeeper`) */
+  mark?: unknown
 }
 
 // --- Column encoding -------------------------------------------------------
@@ -368,6 +397,15 @@ export function setColumnType(
   next: ColumnType,
   report: (message: string) => void,
 ): boolean {
+  // A field kind (link, rating, duration…) owns its base type (model.ts
+  // KIND_BASE): a Number under a link turns its rid lists into decimals and
+  // silently drops the links. The kind is left first, through its own menu.
+  const kinded = store.doc.sheets.find((s) => s.id === sheetId && s.kind === 'table') as TableSheet | undefined
+  const kind = kinded?.columns.find((c) => c.id === colId)?.kind
+  if (kind && next !== kinded!.columns.find((c) => c.id === colId)!.type) {
+    report(t('This column is a field kind. Choose “Plain field” in its type menu before changing its type.'))
+    return false
+  }
   try {
     store.commit({ op: 'setColumn', sheet: sheetId, col: colId, patch: { type: next } })
     return true
@@ -445,8 +483,13 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
   switch (p.op) {
     case 'setCells': {
       const sheet = table(doc, p.sheet)
-      const data = sheet.data[p.col]
-      if (!data) throw new Error(`no column data ${p.col}`)
+      let data = sheet.data[p.col]
+      if (!data) {
+        // a column that was computed until its formula was taken away: this is its first value
+        const col = sheet.columns.find((c) => c.id === p.col)
+        if (!col || col.formula) throw new Error(`no column data ${p.col}`)
+        data = sheet.data[p.col] = { enc: 'raw', v: new Array(totalRows(sheet)).fill(null) }
+      }
       const dictLen = data.enc === 'dict' ? data.dict.length : undefined
       const was: unknown[] = []
       p.rids.forEach((rid, i) => {
@@ -459,7 +502,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         data.dict.length = p.dictLen
       }
       return {
-        inverse: { op: 'setCells', sheet: p.sheet, col: p.col, rids: p.rids, v: was, dictLen },
+        inverse: { op: 'setCells', sheet: p.sheet, col: p.col, rids: p.rids, v: was, dictLen, ...(p.whole ? { whole: true } : {}) },
         touched: { sheet: p.sheet, cols: [p.col], rids: p.rids },
       }
     }
@@ -496,9 +539,25 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         else sheet.cells[k] = v
       }
       return {
-        inverse: { op: 'setCanvasCells', sheet: p.sheet, cells: was },
+        inverse: { op: 'setCanvasCells', sheet: p.sheet, cells: was, ...(p.whole ? { whole: true } : {}) },
         touched: { sheet: p.sheet },
       }
+    }
+
+    case 'shiftCanvas': {
+      canvas(doc, p.sheet)
+      const inverse = applyCanvasShift(doc, p)
+      return { inverse, touched: { sheet: p.sheet, structural: true } }
+    }
+
+    case 'sortCells': {
+      moveRecords(canvas(doc, p.sheet), p)
+      return { inverse: { ...p, rows: p.from, from: p.rows }, touched: { sheet: p.sheet } }
+    }
+
+    case 'hideLines': {
+      const sheet = canvas(doc, p.sheet)
+      return { inverse: applyHide(sheet, p), touched: { sheet: p.sheet } }
     }
 
     case 'setCanvasSizes': {
@@ -550,7 +609,8 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         if (v === undefined || v === null) delete sheet.cells![k]
         else sheet.cells![k] = v
       })
-      if (p.dropEmpty && Object.keys(sheet.cells).length === 0) delete sheet.cells
+      // (counted only when nothing was put in: ten thousand corrections one by one took half a minute)
+      if (p.dropEmpty && p.v.every((v) => v === undefined || v === null) && Object.keys(sheet.cells).length === 0) delete sheet.cells
       return {
         inverse: {
           op: 'setOverrides', sheet: p.sheet, keys: p.keys, v: was,
@@ -560,7 +620,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
           // bytes in the file, and a document that no longer matches its own
           // collaborators — the engine normalised it afterwards, but the store
           // should not create the divergence in the first place.
-          dropEmpty: !existed || p.dropEmpty === true,
+          dropEmpty: !existed || p.dropEmpty === true, ...(p.whole ? { whole: true } : {}),
         },
         touched: {
           sheet: p.sheet,
@@ -587,7 +647,23 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       const order = p.rids
         .map((rid, i) => ({ rid, at: Math.max(0, Math.min(p.at?.[i] ?? flat.length + i, flat.length + i)), i }))
         .sort((a, b) => a.at - b.at)
+      // Many at once: room for all of them in one go, and not everything below each of them moved each time.
+      const many = order.length > 32 && order.every((o, n) => !n || order[n - 1].at < o.at)
+      if (many) {
+        const open = <T>(l: T[], put: (n: number) => T): void => {
+          const out: T[] = []
+          let n = 0
+          for (let i = 0; i < l.length || n < order.length;) { if (n < order.length && order[n].at === out.length) out.push(put(n++)); else out.push(l[i++]) }
+          for (let i = 0; i < out.length; i++) l[i] = out[i]
+        }
+        open(flat, (n) => order[n].rid)
+        for (const d of Object.values(sheet.data)) if (d.enc === 'raw') open(d.v, () => null); else if (d.enc === 'dict') open(d.idx as Array<number | null>, () => null)
+      }
       for (const { rid, at, i } of order) {
+        if (many) {
+          for (const [col, d] of Object.entries(sheet.data)) { const v = p.values?.[col]?.[i] ?? null; if (v !== null) writeCell(d, at, v) }
+          continue
+        }
         flat.splice(at, 0, rid)
         for (const [col, d] of Object.entries(sheet.data)) {
           const v = p.values?.[col]?.[i] ?? null
@@ -631,7 +707,11 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       }
       // descending, so each splice leaves the remaining indices valid
       const flat = expandRids(sheet)
-      for (let i = taken.length - 1; i >= 0; i--) {
+      if (taken.length > 32) {
+        const gone = new Set(taken.map((t) => t.at)), close = <T>(l: T[]): void => { let n = 0; for (let i = 0; i < l.length; i++) if (!gone.has(i)) l[n++] = l[i]; l.length = n }
+        close(flat)
+        for (const d of Object.values(sheet.data)) if (d.enc === 'raw') close(d.v); else if (d.enc === 'dict') close(d.idx)
+      } else for (let i = taken.length - 1; i >= 0; i--) {
         flat.splice(taken[i].at, 1)
         for (const d of Object.values(sheet.data)) {
           if (d.enc === 'raw') d.v.splice(taken[i].at, 1)
@@ -679,6 +759,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       const at = p.at ?? sheet.columns.length
       sheet.columns.splice(at, 0, p.column)
       if (p.data) sheet.data[p.column.id] = p.data
+      if (p.overrides) sheet.cells = { ...sheet.cells, ...p.overrides }
       return {
         inverse: { op: 'removeColumn', sheet: p.sheet, col: p.column.id },
         touched: { sheet: p.sheet, cols: [p.column.id], structural: true },
@@ -692,10 +773,20 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       const [column] = sheet.columns.splice(at, 1)
       const data = sheet.data[p.col]
       delete sheet.data[p.col]
+      // its overrides go with it, as a deleted row's do: undoing an added column
+      // is a bare removeColumn, and what was corrected in it stayed behind here
+      // and nowhere else
+      const overrides: Record<string, CellOverride> = {}
+      for (const k of Object.keys(sheet.cells ?? {})) {
+        if (k.slice(0, k.indexOf(':')) !== p.col) continue
+        overrides[k] = sheet.cells![k]
+        delete sheet.cells![k]
+      }
+      if (sheet.cells && !Object.keys(sheet.cells).length) delete sheet.cells
       // the inverse carries the column AND its data, or undoing a delete
       // returns an empty column — the same failure deleteRows had
       return {
-        inverse: { op: 'addColumn', sheet: p.sheet, column, at, ...(data ? { data } : {}) },
+        inverse: { op: 'addColumn', sheet: p.sheet, column, at, ...(data ? { data } : {}), ...(Object.keys(overrides).length ? { overrides } : {}) },
         touched: { sheet: p.sheet, cols: [p.col], structural: true },
       }
     }
@@ -749,7 +840,8 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       }
 
       const nextType = p.patch.type as ColumnType | undefined
-      if (nextType !== undefined && nextType !== col.type) {
+      // (a computed column has no values to convert, and is given none)
+      if (nextType !== undefined && nextType !== col.type && sheet.data[p.col]) {
         const n = totalRows(sheet)
         const src = sheet.data[p.col]
         const rawText: string[] = []
@@ -817,20 +909,23 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
       const sheet = doc.sheets.find((sh) => sh.id === p.sheet) as
         (Sheet & { comments?: Comment[] }) | undefined
       if (!sheet) throw new Error(`no sheet "${p.sheet}"`)
-      const existed = sheet.comments !== undefined
-      sheet.comments ??= []
-      const at = sheet.comments.findIndex((c) => c.id === p.id)
+      if (!Array.isArray(sheet.comments)) sheet.comments = [] // a hand-edited file
+      const at = sheet.comments.findIndex((c) => !!c && c.id === p.id)
       const was = at < 0 ? undefined : sheet.comments[at]
-      if (p.comment === undefined) { if (at >= 0) sheet.comments.splice(at, 1) }
-      else if (at >= 0) sheet.comments[at] = p.comment
+      const next = p.from === undefined ? p.comment : revertThread(was, p.from, p.comment)
+      if (next === undefined) { if (at >= 0) sheet.comments.splice(at, 1) }
+      else if (at >= 0) sheet.comments[at] = next
       else if (typeof p.at === 'number' && p.at >= 0 && p.at <= sheet.comments.length) {
-        sheet.comments.splice(p.at, 0, p.comment)
-      } else sheet.comments.push(p.comment)
+        sheet.comments.splice(p.at, 0, next)
+      } else sheet.comments.push(next)
       // add-then-remove must not leave `comments: []` behind — a round trip
-      // that changes the file is a diff every other reader has to explain
-      if (!existed && sheet.comments.length === 0) delete sheet.comments
+      // that changes the file is a diff every other reader has to explain.
+      // ANY emptying drops the key, not only the first: the inverse of an add
+      // (undo) removes from an array that existed by then, and must still
+      // leave the sheet exactly as it found it.
+      if (sheet.comments.length === 0) delete sheet.comments
       return {
-        inverse: { op: 'setComment', sheet: p.sheet, id: p.id, comment: was, at: at < 0 ? undefined : at },
+        inverse: { op: 'setComment', sheet: p.sheet, id: p.id, comment: was, at: at < 0 ? undefined : at, from: next ?? null },
         touched: { sheet: p.sheet },
       }
     }
@@ -844,7 +939,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         doc.sheets.splice(p.at, 0, p.sheet)
       } else doc.sheets.push(p.sheet)
       return {
-        inverse: { op: 'setSheet', id: p.id, sheet: was, at: at < 0 ? undefined : at },
+        inverse: { op: 'setSheet', id: p.id, sheet: was, at: at < 0 ? undefined : at, ...(was && p.sheet === undefined ? { back: true } : {}) },
         touched: { all: true },
       }
     }
@@ -963,7 +1058,7 @@ export class Store {
   private listeners = new Map<StoreEvent, Set<Listener>>()
   private runCell: string | null = null
   private runTimer: ReturnType<typeof setTimeout> | undefined
-  private pending: { inverse: Patch[]; touched: Touched; bytes: number } | null = null
+  private pending: { inverse: Patch[]; touched: Touched; bytes: number; mark?: unknown } | null = null
   /**
    * Set while a document change is being applied and broadcast.
    *
@@ -990,8 +1085,17 @@ export class Store {
    */
   say: (message: string) => void = () => {}
 
+  /**
+   * Asked FIRST by `commit` and `runEdit` — before the collaboration hook, so a
+   * refused edit is never broadcast — and false refuses the whole edit. The
+   * one seam for protected sheets and ranges (protect.ts, which says what is
+   * guarded and what is exempt). Undo, redo and remote ops do not ask.
+   */
+  guard: ((patches: Patch[]) => boolean) | null = null
+
   constructor(doc: DashDoc) {
     this.doc = doc
+    docChanged(doc)
   }
 
   on(ev: StoreEvent, fn: Listener): () => void {
@@ -1009,6 +1113,9 @@ export class Store {
    * not moved since its snapshot. View changes do not count.
    */
   revision = 0
+
+  /** Draw all of it again: the results may be others, the document is not (it is no edit, and there is nothing to save). */
+  redraw(): void { this.revision++; this.emit('view') }
 
   private emit(ev: StoreEvent): void {
     if (ev === 'doc') this.revision++
@@ -1029,17 +1136,23 @@ export class Store {
    * was to reach through `unknown` and call the PRIVATE `emit`. That works
    * until the day the event names change, and nothing tells you.
    */
-  changedRemotely(touched: Touched = { all: true }): void {
+  changedRemotely(touched: Touched = { all: true }, cells = false, others = true): void {
     this.doc.modified = new Date().toISOString()
+    docChanged(this.doc, cells)
     this.lastTouched = touched
+    this.fromOthers = others
     // NOT a barrier reset: somebody else's edit is not the reader's last
     // action, exactly as it is not an entry in their undo history.
     this.inDocChange++
     try {
       this.emit('doc')
       this.emit('view')
-    } finally { this.inDocChange-- }
+    } finally { this.inDocChange--; this.fromOthers = false }
   }
+  /** Is it being told of an edit that came from elsewhere? */
+  fromOthers = false
+  /** …and the name of who made it, where that is known */
+  whose = ''
 
   /** The last invalidation, for a listener that wants to repaint precisely. */
   lastTouched: Touched = {}
@@ -1063,9 +1176,10 @@ export class Store {
    * The listener runs BEFORE the document changes because the CRDT reads what
    * a delete is about to displace; `afterPatch` is the other half.
    */
-  beforePatch(fn: (patches: Patch[]) => Patch[] | void): () => void {
+  beforePatch(fn: (patches: Patch[]) => Patch[] | void, { undo = false } = {}): () => void {
     this.patchHooks.push(fn)
-    return () => { this.patchHooks = this.patchHooks.filter((f) => f !== fn) }
+    if (undo) this.undoHooks.add(fn)
+    return () => { this.patchHooks = this.patchHooks.filter((f) => f !== fn); this.undoHooks.delete(fn) }
   }
 
   /** Listeners that run once the document HAS changed. */
@@ -1075,6 +1189,8 @@ export class Store {
   }
 
   private patchHooks: Array<(p: Patch[]) => Patch[] | void> = []
+  /** hooks whose answer stands for undo and redo too: see runBefore */
+  private undoHooks = new Set<(p: Patch[]) => Patch[] | void>()
   private appliedHooks: Array<() => void> = []
 
   /**
@@ -1082,16 +1198,34 @@ export class Store {
    * REFUSE a patch it cannot express, and dropping one there would apply half
    * an inverse and leave the undo stack describing a document that no longer
    * exists. An undo must land whole or not at all.
+   *
+   * EXCEPT WHAT IS NOT THERE ANY MORE. In a live session somebody may have
+   * deleted the column an undo writes into. That patch has nowhere to go: it
+   * threw with half the undo applied, or landed here and on nobody else's copy.
+   * The session's hook says which (`{ undo: true }`), and the rest lands.
    */
+  /**
+   * An undo step says `B7`, and in a live session somebody else may have put a row in
+   * above it since. The session notes which lines a step's addresses meant (`mark`, taken
+   * once the edit is in the document), and says what they are now (`now`).
+   */
+  lineKeeper: { mark(run?: unknown): unknown; now(patches: Patch[], mark: unknown): Patch[] } | null = null
+
   private runBefore(list: Patch[], substitute = true): Patch[] {
     let out = list
     for (const fn of this.patchHooks) {
       const next = fn(out)
-      if (substitute && Array.isArray(next)) out = next
+      if ((substitute || this.undoHooks.has(fn)) && Array.isArray(next)) out = next
     }
     return out
   }
 
+  /** What live editing has to add to an edit (a cell somebody typed in a row that is back) is
+   *  in the document before anybody draws or calculates it. */
+  private settled(list: Patch[]): void {
+    for (const p of list) if (p.op === 'shiftCanvas') linesMoved(this.doc, { sheet: p.sheet, axis: p.axis, at: p.at, count: p.count })
+    try { this.runAfter() } finally { docChanged(this.doc, cellsOnly(list)) }
+  }
   private runAfter(): void {
     for (const fn of this.appliedHooks) fn()
   }
@@ -1099,6 +1233,7 @@ export class Store {
   commit(patches: Patch | Patch[]): void {
     if (this.readOnly) return
     this.endRun()
+    if (this.guard && !this.guard(Array.isArray(patches) ? patches : [patches])) return
     const list = this.runBefore(Array.isArray(patches) ? patches : [patches])
     if (!list.length) return
     const inverse: Patch[] = []
@@ -1110,16 +1245,16 @@ export class Store {
       bytes += patchBytes(r.inverse)
       merge(touched, r.touched)
     }
-    this.push({ inverse, touched, bytes })
-    this.touch()
+    this.push({ inverse, touched, bytes, mark: this.lineKeeper?.mark() })
+    this.touch(cellsOnly(list))
     this.lastTouched = touched
     // The reader's last action is a document edit again, so undo has something
     // of theirs to reverse and no reason to hesitate.
     this.viewBarrier = false
     this.inDocChange++
     try {
+      this.settled(list)
       this.emit('doc')
-      this.runAfter()
     } finally { this.inDocChange-- }
   }
 
@@ -1130,6 +1265,7 @@ export class Store {
    */
   runEdit(cellKey: string, patch: Patch | Patch[]): void {
     if (this.readOnly) return
+    if (this.guard && !this.guard(Array.isArray(patch) ? patch : [patch])) return
     if (this.runCell !== cellKey) {
       this.endRun()
       this.runCell = cellKey
@@ -1156,14 +1292,15 @@ export class Store {
       inverses.reverse()
       this.pending!.inverse.push(...inverses)
       this.pending!.bytes = inverses.reduce((n, p) => n + patchBytes(p), 0)
+      this.pending!.mark = this.lineKeeper?.mark(this.pending!.mark)
     }
     merge(this.pending!.touched, r.touched)
-    this.touch()
+    this.touch(cellsOnly(list))
     this.viewBarrier = false
     this.inDocChange++
     try {
+      this.settled(list)
       this.emit('doc')
-      this.runAfter()
     } finally { this.inDocChange-- }
     clearTimeout(this.runTimer)
     this.runTimer = setTimeout(() => this.endRun(), RUN_IDLE_MS)
@@ -1219,6 +1356,8 @@ export class Store {
    * right side to be wrong on, and undoing an edit on the sheet you just left
    * is the same surprise anyway.
    */
+  /** Something on this screen only is another now (a reader's own filter): results and rows are drawn again. Nothing is changed. */
+  seenOtherwise(): void { docChanged(this.doc); this.emit('doc'); this.emit('view') }
   view(mutate: () => void): void {
     if (this.inDocChange) { mutate(); this.emit('view'); return }
     const before = { ...this.order }
@@ -1243,10 +1382,14 @@ export class Store {
   }
 
   /** Model changed without a new undo entry (mid-run). */
-  touch(): void {
+  touch(cells = false): void {
     this.revision++
     this.doc.modified = new Date().toISOString()
+    docChanged(this.doc, cells)
   }
+
+  /** An edit that nobody has asked for (sheetfilterui.ts, on opening): undo does not take it back. */
+  commitForGood(p: Patch): void { const n = this.undoStack.length, redo = [...this.redoStack]; this.commit(p); if (this.undoStack.length > n) this.undoStack.pop(); this.redoStack.splice(0, Infinity, ...redo) }
 
   private push(e: Entry): void {
     this.undoStack.push(e)
@@ -1268,21 +1411,21 @@ export class Store {
     // edit does, and a collaborator has to hear about it. Without this the
     // session could not see them at all and fell back to broadcasting a whole
     // state snapshot. `substitute: false` — see runBefore.
-    this.runBefore(e.inverse, false)
-    for (const p of e.inverse) {
+    const list = this.runBefore(this.lineKeeper ? this.lineKeeper.now(e.inverse, e.mark) : e.inverse, false)
+    for (const p of list) {
       const r = applyPatch(this.doc, p)
       inverse.unshift(r.inverse)
       bytes += patchBytes(r.inverse)
       merge(touched, r.touched)
     }
-    this.touch()
+    this.touch(cellsOnly(list))
     this.lastTouched = touched
     this.inDocChange++
     try {
+      this.settled(list)
       this.emit('doc')
-      this.runAfter()
     } finally { this.inDocChange-- }
-    return { inverse, touched, bytes }
+    return { inverse, touched, bytes, mark: this.lineKeeper?.mark() }
   }
 
   /**
@@ -1312,7 +1455,8 @@ export class Store {
     if (this.blocked(this.undoStack.length > 0)) return false
     const e = this.undoStack.pop()
     if (!e) return false
-    this.redoStack.push(this.invert(e))
+    const back = this.invert(e)
+    if (back.inverse.length) this.redoStack.push(back) // (none: it was refused, which live editing says)
     return true
   }
 
@@ -1322,7 +1466,8 @@ export class Store {
     if (this.blocked(this.redoStack.length > 0)) return false
     const e = this.redoStack.pop()
     if (!e) return false
-    this.undoStack.push(this.invert(e))
+    const back = this.invert(e)
+    if (back.inverse.length) this.undoStack.push(back)
     return true
   }
 
@@ -1340,6 +1485,7 @@ export class Store {
     this.order = {}
     this.viewBarrier = false
     this.lastTouched = { all: true }
+    docChanged(next)
     this.emit('doc')
     this.emit('view')
   }

@@ -49,19 +49,72 @@ jobs:
         # through Region unless asked, puts £ on its axis and undoes its title;
         # 3D sits behind a dev flag; the filter checklist shows £4,300.
         run: node scripts/test-dash-pivotchart-browser.mjs
+      - name: The SQL query panel makes a live table
+        # Data ▸ SQL query… opens a monospace editor; FROM Pip completes to
+        # Pipeline and GROUP BY Reg to Region; Ctrl+Enter previews one row per
+        # region with each column's type; an error shows line and column with a
+        # caret; Create table makes one derived sheet that one undo removes; a
+        # Value typed into Pipeline changes the derived total; typing into the
+        # result is refused; markup in a sheet or column name stays text.
+        run: node scripts/test-dash-sqlpanel-browser.mjs
+      - name: Area, donut, combo and a secondary axis, measured
+        # Made from a selection on the starter data: the area has a filled
+        # path, the donut's centre is in no slice (inner radius > 0), the
+        # combo draws columns and a line, the secondary axis draws % labels
+        # right of the plot; undo, redo, and a save and reopen keep it.
+        run: node scripts/test-dash-chart-kinds-browser.mjs
+      - name: Pivot Show Values As and date grouping from the field editor
+        # % of grand total picked in the Values chip makes the cells sum to
+        # 100.00% (undo/redo one step each); Years + Quarters ticked on a date
+        # field lists Qtr1..Qtr4 under each year in time order; running total
+        # asks for a base field; sort and Top 2 from the chip; all of it
+        # survives a save and reopen.
+        run: node scripts/test-dash-pivot-showas-browser.mjs
       - name: A colour from the document draws only as a colour
         # The built grid opens conditional formats whose colours are a real
         # colour (paints the scale, the text and the bars) and then values that
         # are not colours; every cell is hovered: no handler attribute, nothing
         # runs, nothing is fetched, and the bars still draw.
         run: node scripts/test-dash-colours-browser.mjs
+      - name: =SPARKLINE draws in its cell, and a hostile colour draws nothing harmful
+        # Typed on the starter's spreadsheet: the line spans the cell's width
+        # (measured), a column sparkline is ten red rects; a file whose
+        # sparkline colours are a quote, url() or var() still draws in the
+        # theme colour with no handler, no run, no fetch; 1000 sparklines
+        # scroll at the cost of a SUM sheet plus a few ms.
+        run: node scripts/test-dash-sparkline-browser.mjs
+      - name: Icon sets and top 10% draw on the right cells
+        # The built grid opens a 3-arrows icon set, an icon-only 5-quarters set
+        # and a top-10% rule on a number column: one svg per numeric cell, the
+        # icon Excel's 33/67% cut-offs give its value, measured inside the
+        # cell; no value text under Show Icon Only; exactly INT(n×10%) cells
+        # filled; a set name that is not built in draws nothing and runs nothing.
+        run: node scripts/test-dash-cf-icons-browser.mjs
+      - name: Page setup reaches the paper
+        # Print ▸ Page setup… on a 120-row, 14-column spreadsheet, printed to
+        # PDF and read back page by page: landscape pages are wider than tall,
+        # the title row is on page 2 (and is not without it), Page i of n on
+        # every page, fit all columns puts the last column on page 1, fit
+        # sheet on one page is one page, Legal is 8.5x14in, a print area from
+        # the selection prints only its cells, and a hostile header is text.
+        run: node scripts/test-dash-pagesetup-browser.mjs
       - name: dash first run — boot, audit locale, formula dialog, keyboard
         # A stored x-pseudo or malformed language tag still boots; swept
         # strings (Total, SUM/AVG, chart kind, xlsx/CSV notices) answer to the
-        # audit locale; the formula dialog errors as you type; new sheets are
-        # Sheet3; Tab walks top bar → grid → panel → tabs with the ring, F6
+        # audit locale; the formula dialog errors as you type; one click on ＋
+        # adds a spreadsheet Sheet3 with A1 focused (Shift+F11 too, never from a field or under a dialog), ▾ and a
+        # right-click on ＋ still add a dataset; Tab walks top bar → grid → panel → tabs with the ring, F6
         # walks regions, Tab leaves the grid at its last column.
         run: node scripts/test-dash-firstrun-browser.mjs
+      - name: dash starter — the showcase opens, every part of it, inside the boot budget
+        # The shell with no document boots the showcase (Pipeline, Welcome,
+        # By region, a stored dashboard, a four-step story) with no page error
+        # and its first cell painted inside the boot budget; Welcome's
+        # cross-sheet totals show; every line of its tour fits its cell in
+        # every locale (rendered width); the pivot's grand total is the
+        # dataset's; a click ON a dashboard bar cross-filters the KPIs; the
+        # story presents all four captions; the comment marker opens its thread.
+        run: node scripts/test-dash-starter-browser.mjs
       - name: A column's width and id reach the grid only as values
         # A sheet whose column width, column id and row ids are not what they
         # should be arrives by a live commit, in a saved file and in a frozen
@@ -69,6 +122,12 @@ jobs:
         # nothing reaches the network, the width is the default. Controls with
         # ordinary values keep their 180px width and values.
         run: node scripts/test-dash-attrs-browser.mjs
+      - name: Data ▸ Remove duplicates and Trim whitespace, end to end
+        # One click in a spreadsheet block opens Excel's dialog on its current
+        # region with the header guessed and hostile header text kept as text;
+        # rows close up, the banner says Excel's sentence, one Undo restores
+        # them; the same on a dataset; Trim trims and undoes.
+        run: node scripts/test-dash-dedupe-browser.mjs
       - name: Every dash field wears the suite's one field look
         # Slides' rig, ported: every text field, select and textarea on 17
         # surfaces, light and dark, has the 1px --line border, --field fill,
@@ -85,6 +144,21 @@ jobs:
         # positive control, light and dark; bare checkboxes; a formula over
         # Money is Money and one column never mixes grouping.
         run: node scripts/test-dash-panel-context-browser.mjs
+      - name: The record card opens a row as a form and walks the view
+        # On the starter's Pipeline: Space on a row opens the record in the
+        # panel with every column by name and the row's values (computed
+        # read-only with its formula, a date picker); 12,345 typed into Value
+        # and Enter updates the grid cell and one undo takes it back; Escape
+        # returns focus to the row's cell; J/↓/K follow an active sort; a
+        # hidden column is listed and marked; the gutter ⤢ opens its row; a
+        # comment added in the card anchors to that record.
+        run: node scripts/test-dash-recordcard-browser.mjs
+      - name: Threaded comments, driven like a person
+        # Ctrl+Alt+M comments on a cell; Shift+F2 opens that thread; "@Bo"
+        # offers a known author and a hostile name only as text; edit your
+        # own comment; resolve, and the Comments panel's Open filter hides it
+        # while All and Resolved show it; reopen; Escape closes each layer.
+        run: node scripts/test-dash-comment-threads-browser.mjs
       - name: The grid's core gestures, with a real mouse and keyboard
         # A header click selects the column and never sorts (sort lives in ▾,
         # and the selection follows its row); double-click renames in place;
@@ -92,12 +166,133 @@ jobs:
         # marching ants; point mode inserts references (dataset and
         # spreadsheet, other sheets by tab); Escape closes Story and Pivot.
         run: node scripts/test-dash-gestures-browser.mjs
+      - name: Excel's keys and fill handle, pressed and dragged for real
+        # On a spreadsheet and on a dataset: ⌘arrow / ⌘⇧arrow / ⌘Home / ⌘End,
+        # ⇧Space / ⌘Space, ⌘D and ⌘R (one cell copies from above / the left),
+        # ⌘Enter fills the selection with the typed entry as one undo, ⌘; and
+        # ⌘⇧; stamp static values, Alt+= proposes =SUM over the run above or
+        # left, ⌘` shows formulas without touching the file, F2 puts the caret
+        # at the end, ⇧F2 comments, ⌘1 opens the Cell panel, and the fill
+        # handle continues Mon, January, Q3, dates and 1,2 (ctrl-drag counts a
+        # single number; a double-click fills to the neighbouring column).
+        run: node scripts/test-dash-excelkeys-browser.mjs
+      - name: A data story presents on two screens without leaking notes
+        # From file://, Presenter view opens an about:blank audience window it
+        # owns; PageDown (a clicker) moves the audience to step 2 — caption and
+        # chart — while the presenter shows step 2's notes, the next-step
+        # preview, the counter and timer. The audience document never carries
+        # notes text; B/W cover it (measured), keys in either window drive the
+        # show, reduced motion holds on both, Escape closes both and the
+        # workbook is unchanged.
+        run: node scripts/test-dash-storypresent-browser.mjs
+      - name: Group rows and columns on a spreadsheet, measured
+        # A2:A5 + Alt+Shift+→ groups rows; − takes rows 2-5 out of the grid
+        # and row 6 moves up into row 2's place (getBoundingClientRect), +
+        # restores it; ↓ skips collapsed rows; a nested group adds a level
+        # button, level 1 collapses all, undo reverses a level click; Data ▸
+        # Ungroup removes the bar; C:D by their letters group as columns and
+        # E moves left into C's place when collapsed.
+        run: node scripts/test-dash-outline-browser.mjs
+      - name: dash features that only meet each other
+        # A merged cell draws a sparkline, link, checkbox, colour and dropdown;
+        # a merge over collapsed rows; tables against merges, Trim and
+        # protection; autocomplete, palette and AutoSum side by side.
+        run: node scripts/test-dash-together-browser.mjs
+      - name: every dash workbook opens
+        # A pivot or an unknown kind as the first tab, no sheets at all, holes
+        # where sheets should be: opened as files, and loaded over an open
+        # workbook that has none of their sheets.
+        run: node scripts/test-dash-open-any-browser.mjs
+      - name: dash writes no deleted text into a file
+        # Every button that writes one is pressed and the file is read whole, as
+        # text; so are the crash backup and the version history.
+        run: node scripts/test-dash-words-browser.mjs
+      - name: dash charts a spreadsheet's cells
+        # One press to a chart; moved, sized and edited by mouse, keys and touch;
+        # printed, exported, imported, locked, and under 50,000 cells.
+        run: node scripts/test-dash-sheetchart-browser.mjs
+      - name: dash formulas typed in the app give Excel's answers
+        # Times that add up to hours, a dataset cell typed over with a formula and
+        # the totals and pivot over it, the formulas that used to be wrong.
+        run: node scripts/test-dash-excelresults-browser.mjs
+      - name: an Excel workbook of several sheets stays alive in dash
+        # Both import doors in the built app: a changed input reaches the summary,
+        # what differs from Excel is marked, and typing over it takes the mark away.
+        run: node scripts/test-dash-xlsx-live-browser.mjs
+      - name: what somebody types in dash is what the cell holds
+        # Real keys at a person's pace in the built app: over cut-off columns and
+        # rows, while a colleague edits, with two spaces, over a calculated cell.
+        run: node scripts/test-dash-typing-browser.mjs
+      - name: somebody else's edit does not take the cursor in dash
+        # Two windows, real keys: letters typed in every place there is, an input
+        # method, a drag, the selection and the scroll, between a colleague's edits.
+        run: node scripts/test-dash-two-typing-browser.mjs
+      - name: a name changes in dash and no number on screen does
+        # Two windows, real keys: tabs, datasets and columns renamed, to taken names
+        # too; the cells of both are read as they stand, and in a copy opened afresh.
+        run: node scripts/test-dash-rename-browser.mjs
+      - name: a double click on a tab in dash is for that tab
+        # A real mouse, both clicks at one point, while the tabs change their width;
+        # and a right click or a drag begun just after the first click.
+        run: node scripts/test-dash-tabclick-browser.mjs
+      - name: rows come and go in dash while somebody else is typing
+        # Two windows of one workbook in the built app: the open editor, the undo
+        # and the file follow; and the menu without a right click, on a phone.
+        run: node scripts/test-dash-lines-browser.mjs
+      - name: frozen panes hold and hidden rows are gone, in dash
+        # Measured on the screen; rows picked by their numbers with shift, a drag
+        # and ⌘; and a large .xlsx says that it is being read and written.
+        run: node scripts/test-dash-panes-browser.mjs
+
+      - name: Drive a filtered spreadsheet (hidden rows, totals, saved and opened, a file that an older dash changed)
+        run: node scripts/test-dash-sheetfilter-browser.mjs
+
+      - name: dash — a table grows, in the built app
+        # Typing, Tab, pasting and filling below a table, the way out and undo; two windows at once.
+        run: node scripts/test-dash-grow-browser.mjs
+      - name: dash restores work after a crash into the live workbook
+        # The banner's own buttons in the built app, with a fake relay: an unshared
+        # workbook stays off the network, a shared one sends the work, and a file
+        # somebody else saved since is left as it is.
+        run: node scripts/test-dash-restore-browser.mjs
+      - name: a new dash workbook contacts nobody until it is shared
+        # Every way to make one, saved and reopened twice, opens no socket; every
+        # way to share one turns it on before the copy is written; older files
+        # join as they did; a live window given another workbook leaves the room.
+        # Sockets are recorded, never opened.
+        run: node scripts/test-dash-unshared-browser.mjs
       - name: Typing into a spreadsheet cell reads what was meant
         # The review's keystrokes: 10, $5, 15% then =SUM and =G13*G15 must say
         # 15.15 and 1.5 (they said 30 and 150). ISO and named-month dates are
         # dates, 3/4/2026 stays text, the formula bar shows 100% not 1, and
         # =A11+ is refused in the cell and the bar with the reason shown.
         run: node scripts/test-dash-entryparse-browser.mjs
+      - name: LET, LAMBDA and array functions typed into a spreadsheet cell
+        # =LET(x,6,y,7,x*y), =LAMBDA(x,x+1)(2) and =SEQUENCE(3,,5) are accepted
+        # at entry (an empty argument and a call straight after a LAMBDA were
+        # refused as "cannot go there"), and TEXTSPLIT, HSTACK, TAKE/VSTACK and
+        # MAP paint Excel's spilled answers, #N/A padding included, with only
+        # the anchor written into the document.
+        run: node scripts/test-dash-lambda-browser.mjs
+      - name: HYPERLINK in a spreadsheet cell opens only safe addresses
+        # The label is painted; https and mailto open on the ↗ or Ctrl/Cmd+click
+        # in a new tab with noopener,noreferrer; javascript:, data:, vbscript:
+        # and file: are plain text, carry no href anywhere, and every click
+        # opens nothing — window.open is a recorder, nothing touches the network.
+        run: node scripts/test-dash-hyperlink-browser.mjs
+      - name: In-cell formula help in the cell and the formula bar
+        # =SU drops a listbox under the cell (SUM, SUMIF, SUMPRODUCT…) with
+        # aria-activedescendant on the editor; Tab writes SUM(; the tooltip
+        # bolds number1 then number2; F4 makes E13 $E$13; a click still points;
+        # Enter computes 12; Escape closes the list only; =Total keeps Enter;
+        # the formula bar has the same help; the list follows the theme.
+        run: node scripts/test-dash-fnassist-browser.mjs
+      - name: Checkboxes and dropdown chips in spreadsheet cells
+        # Insert ▸ Checkbox from the toolbar draws real boxes (measured); a
+        # mouse click and Space toggle them and =COUNTIF(…,TRUE) repaints; one
+        # Ctrl+Z undoes one toggle; a list cell paints a chip, Alt+↓ opens the
+        # searchable picker, typing filters, ↓ Enter picks, Escape cancels.
+        run: node scripts/test-dash-checkcell-browser.mjs
       - name: Dates and times in a spreadsheet cell are values
         # In New York time, with the real keyboard and a paste: 2026-03-04,
         # 2026-03-04 22:30, 9:05 and 2:30 PM store canonical values with their
@@ -106,6 +301,117 @@ jobs:
         # paint Excel's answers; NOW() paints the local clock, never the UTC
         # instant; the panel offers Date and time.
         run: node scripts/test-dash-dates-browser.mjs
+      - name: Custom number-format codes in the cell panel
+        # Custom… in the cell panel: the Pattern field previews
+        # #,##0.00;[Red](#,##0.00) while it is typed (text and computed colour),
+        # Enter stores it, and the grid paints (1,234.50) in red; fractions,
+        # [h]:mm, a text section and [Blue] scaling paint; TEXT() agrees; a
+        # bracket that is not a palette colour never reaches the style.
+        run: node scripts/test-dash-numfmt-browser.mjs
+      - name: An Excel model opens as a spreadsheet through Import Excel
+        # The toolbar's Import Excel door, a real .xlsx: the worksheet is a
+        # spreadsheet (not a dataset), its header paints bold, its =SUM shows
+        # Excel's total and recomputes when B5 is edited, and the .xlsx export
+        # writes the formula back as a formula.
+        run: node scripts/test-dash-xlsx-grid-browser.mjs
+      - name: Merged cells paint, select and move as one cell
+        # B2:D3 merged and centred paints ONE cell whose rect matches the
+        # B..D headers and rows 2..3, value centred; a click on D3 selects the
+        # whole merge; arrows step over it; typing writes B2; a formula reads
+        # a covered cell as empty; Unmerge from the cell panel; one undo; a
+        # merge whose anchor is scrolled off still paints; fill into a merge
+        # is refused with Excel's sentence.
+        run: node scripts/test-dash-merge-browser.mjs
+      - name: A table placed on a grid is drawn and edited in place
+        # A table placed at C3: its header, banded rows, totals and one outline
+        # measured with getBoundingClientRect over C3:D8, the grid cell under
+        # it hidden and kept; typing at C5 writes the table (25, coerced) and
+        # =SUM(Sales[Amount]) and =C5 recompute, undo restores; Delete and the
+        # header's refusal; the type chip retypes; a 100k-row table scrolls to
+        # its last row; Insert > Table places one (asking over a filled cell);
+        # a file with no placed table opens with every sheet a tab.
+        run: node scripts/test-dash-placedgrid-browser.mjs
+      - name: Format as table (ctrl+T) and Convert to range in the grid
+        # A 3x4 block typed with the real keyboard; ctrl+T on one cell offers
+        # A1:C4 with headers ticked and makes Table1 placed there, its header
+        # and outline measured with getBoundingClientRect over A1:C4;
+        # =SUM(Table1[Amount]) typed and computed, A1 formulas unchanged;
+        # ctrl+T inside the table refused with Excel's sentence; one ctrl+Z
+        # back to plain cells, one redo; Convert to range from the name tab
+        # restores plain cells, and one ctrl+Z the table.
+        run: node scripts/test-dash-tableize-browser.mjs
+      - name: Table views switch, keep their filter, and boards move cards
+        # On the starter's Pipeline: New view ▸ Kanban stacks by Stage's list
+        # (lanes and counts from the data); a real mouse drag writes one Stage
+        # cell and ⌘Z restores it; a lane's ＋ adds one row; a saved grid view
+        # restores its filter after All rows and after a sheet switch, and
+        # saves a sort into itself; a calendar drag writes the day; rename and
+        # delete write the view list; a spreadsheet tab has no bar.
+        run: node scripts/test-dash-views-browser.mjs
+      - name: Gallery cards lay out and open; a form appends a typed row
+        # On the starter's Pipeline: a gallery draws one card per row, measured
+        # side by side, Small fits more; Customize cards and a cover from the
+        # document's assets; a card opens its record and Open in grid selects
+        # it. A form refuses an empty required field, survives a peer's edit
+        # mid-typing, and Submit appends one row (£1,500 → 1500) that ⌘Z takes away.
+        run: node scripts/test-dash-galleryform-browser.mjs
+      - name: Linked records and field kinds in the grid
+        # Two tables: a link column made from the header chip, two records
+        # picked, chips painted, undo/redo; the mirror's backlinks and a rollup
+        # sum that follows a changed target value; star clicks; a javascript:
+        # URL and a markup-named record painted as text.
+        run: node scripts/test-dash-links-browser.mjs
+      - name: Live peer presence between two dash windows
+        # Two pages on one saved workbook, joined by the session's own
+        # same-machine channel: B's cursor and range are ringed over the same
+        # cells in A (by record on a dataset, through B's own sort), survive
+        # A's scrolling without repainting its grid, dot the right sheet tab,
+        # and A can follow B by avatar until A moves. Nothing reaches the doc;
+        # a hostile frame draws text and no box.
+        run: node scripts/test-dash-presence-browser.mjs
+      - name: Adding, deleting and reordering sheets converges between two copies
+        # Two pages open one file and meet on the BroadcastChannel. A sheet
+        # added through the tab strip's ＋ menu lands in the same place on
+        # both (it used to sort FIRST on the other copy), a reorder travels, a
+        # deleted sheet stays deleted while the other copy keeps editing, and
+        # undo of the delete and of the add follows on both.
+        run: node scripts/test-dash-sheetsync-browser.mjs
+      - name: Goal Seek in the built shell
+        # Data > Goal Seek on a spreadsheet: B1 = A1^2 to 49 by changing A1
+        # gives 7 within 0.001; Excel's refusals in the dialog; Cancel writes
+        # nothing, OK writes one patch that one Undo takes back; greyed with
+        # its reason on a dataset.
+        run: node scripts/test-dash-goalseek-browser.mjs
+      - name: Flash Fill fills a column from one typed example
+        # "John" typed beside "John Smith", ctrl+E: the cells below SHOW Mary,
+        # Ada and Grace, a toast counts 3, one ctrl+Z takes it all back, an
+        # unexplainable example is refused in the strip, and the Data menu's
+        # Flash Fill fills a dataset column.
+        run: node scripts/test-dash-flashfill-browser.mjs
+      - name: The Name Box and the Name Manager, with a real keyboard and mouse
+        # J2 + Enter jumps there; J2:K4 selects exactly those cells (measured
+        # from the painted selection); typing Sales with it selected defines
+        # Scratch!$J$2:$K$4 and =SUM(Sales) reads 21; mid-drag the box reads
+        # 3R x 2C; a name typed on another sheet goes back to its own; R1C1 is
+        # refused with the reason; the manager renames (formulas follow),
+        # deletes (#NAME?), undo restores; Create from selection names columns
+        # from their top-row labels; a note carrying markup is drawn as text.
+        run: node scripts/test-dash-namebox-browser.mjs
+      - name: Cell history and Show changes, in the built shell
+        # A spreadsheet cell typed four times with an autosave version forced
+        # after each: Show edit history lists the three prior values newest
+        # first and names this tab; a second tab's write names its presence
+        # name; Version history's Show changes rings exactly the changed cells
+        # (measured on screen) and Hide clears them.
+        run: node scripts/test-dash-cellhistory-browser.mjs
+      - name: A protected sheet refuses edits to locked cells, and only those
+        # On the built shell: Locked unticked on B2 and the sheet protected
+        # from the panel; typing into A1 is refused before the editor opens
+        # with Excel's message, B2 takes a value, a paste over A1:B2 and Delete
+        # are refused whole; warn mode asks, Cancel keeps A1, Edit anyway writes
+        # it; a protected range from Protect range… warns inside and not out,
+        # and Show protected ranges hatches exactly its cells.
+        run: node scripts/test-dash-protect-browser.mjs
       - name: Release pins in Chromium
         # bento/connect K4 (security §18/§36): this build's pins come from its
         # own bytes, a real file its ⌘S saved, and it boots under them while its
@@ -174,3 +480,39 @@ jobs:
         # document never scrolls sideways while ⋯ carries About, Settings,
         # Language, Help and Share.
         run: node scripts/test-dash-chrome-browser.mjs
+      - name: dash's command palette runs the menus' own actions
+        # Ctrl+K and Ctrl+Shift+P open a modal combobox over a listbox
+        # (aria-activedescendant); "freeze" + Enter freezes the dataset (a
+        # frozen cell measured not moving while the grid scrolls), "insert
+        # sheet" adds a sheet through the ＋ tab's own row, Find opens the find
+        # bar through ⌘F's listener, Chart is greyed with the bar's reason on a
+        # spreadsheet, Escape returns focus to the grid's cursor cell, and in
+        # Japanese both 固定 and "freeze" find Freeze.
+        run: node scripts/test-dash-palette-browser.mjs
+
+  dash-perf-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install browser test runtime
+        # Pinned outside app packages: browser automation is not shipped in documents.
+        run: |
+          npm install --prefix "$RUNNER_TEMP/bento-browser" --no-package-lock --ignore-scripts playwright@1.61.1
+          "$RUNNER_TEMP/bento-browser/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/bento-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Build the tested standalone document
+        run: |
+          npm ci --prefix dash
+          npm run build:single --prefix dash
+      - name: Large sheets stay usable in the built shell
+        # Timed in headless Chromium against generous budgets (ten or more
+        # times this machine's numbers): a 200k-row dataset boots, sorts,
+        # filters and scrolls; a 50k x 10 spreadsheet with 10k formulas boots,
+        # scrolls and recalculates after an edit to the cell they all read;
+        # 20k rows beside a formatted blank column open (about 30 s before
+        # currentRegion stopped rescanning; a 50k x 10 grid did not open).
+        run: node scripts/test-dash-perf-browser.mjs

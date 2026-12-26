@@ -1,0 +1,77 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 The Bento authors */
+/* Live presence (presenceui.ts): peers' selections over the grid, their dots
+   on the sheet tabs, the avatar strip beside Share, and the follow cue.
+   Every colour arrives as --peer / --follow, set only after a hex check. */
+
+/* the overlay: covers the sizer, clips what lies outside it (a peer's range can
+   run past the rows this reader has ruled), and never takes a click */
+.dx-peer-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 3;
+}
+.dx-peer-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--peer, #888);
+  background: color-mix(in srgb, var(--peer, #888) 10%, transparent);
+}
+.dx-peer-cur {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--peer, #888);
+}
+.dx-peer-flag {
+  position: absolute;
+  left: -2px;
+  bottom: 100%;
+  max-width: 160px;
+  padding: 0 5px;
+  border-radius: 3px 3px 3px 0;
+  background: var(--peer, #888);
+  color: #111;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dx-peer-flag.below { bottom: auto; top: 100%; border-radius: 0 3px 3px 3px; }
+
+/* the follow cue: the grid's frame in the followed person's colour */
+.dg-scroll.dx-following { box-shadow: inset 0 0 0 2px var(--follow, var(--sel-ring)); }
+
+/* sheet tabs: who is on which sheet */
+.dx-tab-peers { display: inline-flex; gap: 2px; margin-inline-start: 6px; align-items: center; }
+.dx-tab-peer {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--peer, #888);
+  box-shadow: 0 0 0 1px var(--surface, #fff);
+}
+.dx-tab-peer-more { font-size: 9.5px; color: var(--muted); }
+
+/* the avatar strip beside Share */
+.dx-peers { display: inline-flex; align-items: center; gap: 2px; margin-inline-end: 4px; }
+.dx-peers[hidden] { display: none; }
+.dx-peer-av {
+  width: 24px; height: 24px; padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--surface, #fff);
+  background: var(--peer, #888);
+  color: #111;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.dx-peer-av[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--peer, #888); }
+.dx-peer-av:focus-visible { outline: 2px solid var(--sel-ring); outline-offset: 1px; }
+.dx-peer-more { font-size: 11px; color: var(--muted); padding: 0 2px; }
+@media (max-width: 560px) { .dx-peers { display: none; } }
+/* over a spreadsheet's frozen panes, under its headings (styles.css .dg-fz) */
+.dg-canvas .dx-peer-layer { z-index: 6; }

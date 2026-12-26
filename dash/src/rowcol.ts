@@ -30,6 +30,7 @@
 // same line ("refusing loudly is the point").
 
 import { RID_BLOCK } from './model.ts'
+import { viewHidden } from './activeview.ts'
 import type { Column, ColumnData, ColumnType, TableSheet } from './model.ts'
 import type { Patch, Touched } from './store.ts'
 import { formatValue, TYPE_LABEL } from './format.ts'
@@ -542,8 +543,15 @@ export function applySheetProps(
   const drop: string[] = []
   const dropping = new Set(p.drop ?? [])
 
+  // A DERIVED sheet's `steps` are its query, not a transform history over its
+  // own data: bounded by the query's size, and Update table has to re-point
+  // them through an op the collaboration engine syncs (derived.ts
+  // `updateTablePatches`; `applySteps` is not one). Refused on every other
+  // sheet, as before.
+  const derived = typeof s.from === 'string' && s.from !== ''
+    && (typeof p.props.from !== 'string' || p.props.from !== '') && !dropping.has('from')
   const displace = (k: string): void => {
-    if (STRUCTURAL.has(k)) {
+    if (STRUCTURAL.has(k) && !(k === 'steps' && derived && Array.isArray(p.props.steps))) {
       throw new Error(`setSheetProps may not write "${k}" — structure moves through typed patches`)
     }
     // absent, so the inverse must DELETE rather than restore `undefined`:
@@ -617,6 +625,14 @@ export function freezeAt(sheet: TableSheet, rows: number, cols: number): SheetPa
     : { op: 'setSheetProps', sheet: sheet.id, props: { frozen: { rows: r, cols: c } } }
 }
 
+/** The same for a spreadsheet, which has as many rows and columns as Excel's. */
+export function freezeGrid(sheet: { id: string }, rows: number, cols: number): SheetPatch {
+  const r = clampInt(rows, 0, 1_048_575), c = clampInt(cols, 0, 16_383)
+  return r === 0 && c === 0
+    ? { op: 'setSheetProps', sheet: sheet.id, props: {}, drop: ['frozen'] }
+    : { op: 'setSheetProps', sheet: sheet.id, props: { frozen: { rows: r, cols: c } } }
+}
+
 // --- hidden columns ---------------------------------------------------------
 //
 // Hiding is DOCUMENT data, not view state, and that is the opposite call from
@@ -630,6 +646,9 @@ export function freezeAt(sheet: TableSheet, rows: number, cols: number): SheetPa
 export function hiddenSet(sheet: TableSheet): Set<string> {
   const out = new Set<string>()
   for (const c of sheet.columns) if (c.hidden === true) out.add(c.id)
+  // A saved grid view's hidden fields (views.ts) hide on top of the sheet's
+  // own: one rule, so the grid, Find, comments and print agree on what shows.
+  for (const id of viewHidden(sheet)) out.add(id)
   return out
 }
 

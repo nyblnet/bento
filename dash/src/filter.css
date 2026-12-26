@@ -96,3 +96,20 @@
    stay on screen — the exact defect this menu exists to stop repeating: a
    control that accepts input and ignores it. */
 .dx-pop.dfx [hidden] { display: none !important; }
+
+/* ————— the filter of a spreadsheet: its buttons in the headers, and row numbers that say rows are missing ————— */
+.dg-fbtn {
+  position: absolute; z-index: 5; width: 18px; height: 18px; padding: 0;
+  display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--muted); cursor: pointer;
+}
+.dg-fbtn:hover { color: var(--ink); background: var(--hover); }
+.dg-fbtn.on { color: #fff; background: var(--blue); border-color: var(--blue); }
+.dg-fbtn svg { width: 10px; height: 10px; fill: currentColor; }
+.dg-canvas .dg-gutter.dg-gutter-f { color: var(--blue); font-weight: 600; }
+@media (pointer: coarse) { .dg-fbtn::after { content: ''; position: absolute; inset: -10px; } }
+@media print { .dg-fbtn { display: none; } }
+/* the one thing to press in the menu */
+.dx-pop.dfx button.dfx-apply { width: auto; margin: 4px 9px 5px; text-align: center; background: var(--accent); color: #1e2a3a; font-weight: 600; }
+.dx-pop.dfx button.dfx-apply:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
+.dx-f-act { flex: 0 0 auto; }

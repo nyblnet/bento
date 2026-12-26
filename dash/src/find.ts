@@ -67,8 +67,8 @@ import './find.css'
 import { formatValue } from './format.ts'
 import { readCell, type Patch, type Store } from './store.ts'
 import type { CellOverride, Column, ColumnType, DashDoc, TableSheet } from './model.ts'
-import { recalc, isErr, type Vec } from './formula.ts'
-import { recalcCells, cellKey, type CellSource } from './cellformula.ts'
+import { isErr, type Vec } from './formula.ts'
+import { seenColumns } from './seencolumns.ts'
 import { hiddenSet } from './rowcol.ts'
 import { colToLetters } from './a1.ts'
 import { keyToAction } from './select.ts'
@@ -311,9 +311,7 @@ export function buildTarget(
   const visible = sheet.columns.filter((c) => !hidden.has(c.id))
   const rows = sheet.rids.reduce((a, [, c]) => a + c, 0)
 
-  const comp = computed ?? (sheet.columns.some((c) => c.formula)
-    ? recalc(sheet, doc.modified).values
-    : new Map<string, Vec>())
+  const comp = computed ?? seenColumns(doc, sheet)
 
   const rid = (row: number): number => {
     let i = 0
@@ -330,43 +328,6 @@ export function buildTarget(
     return typeof f === 'string' && f !== '' ? f : undefined
   }
 
-  // Per-cell formula results, over CANONICAL positions — the same addressing
-  // grid.ts uses, because A1 names the document and not one reader's view.
-  let cellValues: Map<string, unknown> = new Map()
-  const hasCellFormulas = (() => {
-    const cells = sheet.cells
-    if (!cells) return false
-    for (const k in cells) if (typeof cells[k]?.f === 'string') return true
-    return false
-  })()
-  if (hasCellFormulas) {
-    const src: CellSource = {
-      rows, cols: sheet.columns.length,
-      formulaAt: (r, c) => {
-        const col = sheet.columns[c]
-        return col ? source(col.id, r) : undefined
-      },
-      valueAt: (r, c) => {
-        const col = sheet.columns[c]
-        if (!col) return null
-        const o = over(col.id, r)
-        if (o && 'v' in o) return o.v as never
-        const v = comp.get(col.id)
-        return (v ? v[r] : readCell(sheet.data[col.id], r)) as never
-      },
-    }
-    const vecs = new Map<string, Vec>()
-    for (const c of sheet.columns) {
-      const v = comp.get(c.id)
-        ?? Array.from({ length: rows }, (_, i) => readCell(sheet.data[c.id], i) as never)
-      vecs.set(c.id, v); vecs.set(c.id.toLowerCase(), v)
-      vecs.set(c.name, v); vecs.set(c.name.toLowerCase(), v)
-    }
-    cellValues = recalcCells(src, doc.modified, vecs).values as Map<string, unknown>
-  }
-
-  const colIndex = new Map(sheet.columns.map((c, i) => [c.id, i]))
-
   return {
     sheetId: sheet.id,
     sheetName: sheet.name,
@@ -379,12 +340,7 @@ export function buildTarget(
     overrideAt: over,
     sourceAt: source,
     valueAt: (colId, row) => {
-      if (cellValues.size) {
-        const k = cellKey(row, colIndex.get(colId) ?? -1)
-        if (cellValues.has(k)) return cellValues.get(k)
-      }
-      const o = over(colId, row)
-      if (o && 'v' in o) return o.v
+      // (`comp` has the cells corrected by hand and the ones with a formula of their own)
       const v = comp.get(colId)
       return v ? v[row] : readCell(sheet.data[colId], row)
     },
@@ -750,16 +706,25 @@ class FindBar implements FindUI {
   /** Every sheet a search may walk — table sheets only; a pivot holds no cells. */
   private targets(): SearchTarget[] {
     const doc = this.store.doc
-    const here = this.grid.sheet
+    const here = this.here()
     const build = (sh: TableSheet): SearchTarget => buildTarget(
       doc, sh, this.store.order[sh.id] ?? null,
-      sh.id === here.id ? (this.grid.computed as Map<string, Vec>) : undefined,
+      sh.id === here?.id ? (this.grid.computed as Map<string, Vec>) : undefined,
     )
-    if (this.scope === 'sheet') return [build(here)]
+    if (this.scope === 'sheet') return here ? [build(here)] : []
     // The sheet on screen goes FIRST, so Enter walks forward from where the
     // reader is rather than from wherever the workbook happens to start.
-    const rest = doc.sheets.filter((s): s is TableSheet => s.kind === 'table' && s.id !== here.id)
-    return [build(here), ...rest.map(build)]
+    const rest = doc.sheets.filter((s): s is TableSheet => s.kind === 'table' && s.id !== here?.id)
+    return [...(here ? [build(here)] : []), ...rest.map(build)]
+  }
+  /** The dataset on screen, if it is one: `grid.sheet` throws on a spreadsheet, and from here that stopped
+   *  everything that listens for a change after this bar, the calculation included. */
+  private here(): TableSheet | undefined {
+    return this.store.doc.sheets.find((s): s is TableSheet => s.kind === 'table' && s.id === this.grid.showingId())
+  }
+  /** Is a spreadsheet among what the reader takes to be searched? Then "No matches" would not be true. */
+  private leavesOut(): boolean {
+    return this.store.doc.sheets.some((s) => s.kind === 'canvas' && (this.scope === 'book' || s.id === this.grid.showingId()))
   }
 
   private run(): void {
@@ -798,7 +763,7 @@ class FindBar implements FindUI {
   lastMs = 0
 
   private marks(): void {
-    const id = this.grid.sheet.id
+    const id = this.grid.showingId()
     const here = this.hits.filter((h) => h.sheetId === id)
     const cur = this.at >= 0 && this.hits[this.at]?.sheetId === id ? this.hits[this.at] : null
     this.grid.setFindMarks(here, cur)
@@ -812,6 +777,11 @@ class FindBar implements FindUI {
     this.countEl.textContent = n === 0
       ? t('No matches')
       : t('{i} of {n}').replace('{i}', String(this.at + 1)).replace('{n}', String(n))
+    if (this.leavesOut()) {
+      if (n === 0) this.countEl.textContent = ''
+      this.noteEl.hidden = false
+      this.noteEl.textContent = t('Find looks in datasets. Spreadsheets are not searched.')
+    }
     this.countEl.classList.toggle('none', n === 0)
     this.countEl.title = t('{n} match(es) in {ms} ms').replace('{n}', String(n))
       .replace('{ms}', String(Math.round(this.lastMs)))
@@ -820,7 +790,7 @@ class FindBar implements FindUI {
     if (cur && this.scope === 'book') {
       this.noteEl.hidden = false
       this.noteEl.textContent = `${cur.sheetName} · ${hitRef(cur)}`
-    } else if (this.noteEl.dataset.sticky !== '1') {
+    } else if (this.noteEl.dataset.sticky !== '1' && !this.leavesOut()) {
       this.noteEl.hidden = true
     }
   }
@@ -853,7 +823,7 @@ class FindBar implements FindUI {
     const h = this.hits[i]
     if (!h) return
     this.noteEl.dataset.sticky = ''
-    if (h.sheetId !== this.grid.sheet.id) {
+    if (h.sheetId !== this.grid.showingId()) {
       this.jumping = true
       try { this.grid.setSheet(h.sheetId) } finally { this.jumping = false }
     }

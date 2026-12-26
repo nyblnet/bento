@@ -1,5 +1,7 @@
 # What breaks when an Excel user opens dash
 
+> Repeated in December 2026: `dash-excel-gap-2026-12.md` has the current state.
+
 A bounce test, 2026-08-18, branch `dash-bounce` off `worktree-bento-dash`
 (`37dbf9a`), against `dash/dist-single/Bento_Dash.bento.html` built from that
 commit — v0.3.0, 361KB compressed. Four `.xlsx` files were authored by hand

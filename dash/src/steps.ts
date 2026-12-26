@@ -65,7 +65,10 @@ import type {
 import { readCell } from './store.ts'
 import { compare, isBlank } from './filter.ts'
 import { planSplit, type SplitSpec } from './tocolumns.ts'
-import { dependencies, evaluate, isErr, recalc, type Cell, type EvalCtx, type Vec } from './formula.ts'
+import { dependencies, evaluate, hasOwnFormulas, isErr, recalc, type Cell, type EvalCtx, type Vec } from './formula.ts'
+import { seenColumns } from './seencolumns.ts'
+import { columnWords } from './colnames.ts'
+import { numberIn } from './xlrules.ts'
 
 // --- what a step run reports --------------------------------------------------
 //
@@ -266,7 +269,7 @@ function matchKey(v: unknown): string {
  * author already said were wrong. Per-cell FORMULAS (`CellOverride.f`) are
  * cellformula.ts's and are not evaluated here; the stored `v` beside them is.
  */
-export function sourceOf(sheet: TableSheet): Source {
+export function sourceOf(sheet: TableSheet, doc?: DashDoc): Source {
   const n = sheet.rids.reduce((a, [, c]) => a + c, 0)
   const byId = new Map<string, Column>()
   for (const c of sheet.columns) byId.set(c.id, c)
@@ -288,6 +291,7 @@ export function sourceOf(sheet: TableSheet): Source {
     return ridRow.get(rid) ?? -1
   }
 
+  const own = !!doc && hasOwnFormulas(sheet)
   const applyOverrides = (colId: string, out: Vec): void => {
     const cells = sheet.cells
     if (!cells) return
@@ -312,9 +316,12 @@ export function sourceOf(sheet: TableSheet): Source {
       const col = byId.get(colId)
       if (!col) return undefined
       let out: Vec
-      if (col.formula) {
-        if (!computed) computed = recalc(sheet, undefined).values
-        out = computed.get(colId) ?? new Array<Cell>(n).fill(null)
+      // Links, lookups and rollups live in other sheets: with the workbook in
+      // hand a query reads the names and totals the grid shows, not record ids.
+      const linked = !!doc && (col.kind === 'link' || col.kind === 'lookup' || col.kind === 'rollup')
+      if (col.formula || linked || own) {
+        if (!computed) computed = doc && (own || sheet.columns.some((c) => c.kind)) ? seenColumns(doc, sheet) : recalc(sheet, undefined).values
+        out = computed.get(colId)?.slice() ?? (col.formula || linked ? new Array<Cell>(n).fill(null) : Array.from({ length: n }, (_, i) => readCell(sheet.data[colId], i) as Cell))
       } else {
         const d: ColumnData | undefined = sheet.data[colId]
         // `pack` is an opaque archive encoding and `readCell` answers null for
@@ -328,7 +335,7 @@ export function sourceOf(sheet: TableSheet): Source {
         out = new Array<Cell>(n)
         for (let i = 0; i < n; i++) out[i] = readCell(d, i) as Cell
       }
-      applyOverrides(colId, out)
+      if (!own) applyOverrides(colId, out)
       stats.sourceCells += n
       cache.set(colId, out)
       return out
@@ -353,6 +360,16 @@ export function columnOf(frame: Frame, ref: string): Column | undefined {
     if (!byFold && (c.id.toLowerCase() === lower || (c.name ?? '').toLowerCase() === lower)) byFold = c
   }
   return byName ?? byFold
+}
+/** …and what a word in an EXPRESSION means there: the column of that name before one of that id, as in every
+ *  formula (colnames.ts), so that a filter goes on reading its column when two change names. */
+function named(frame: Frame): (word: string) => Column | undefined {
+  // (one that a step made is meant by its name, also when a column of the dataset gets that name later)
+  let at: Map<string, number> | undefined, l: Column[] = []
+  return (w) => {
+    if (!at) at = columnWords(l = frame.derived.size ? [...frame.columns.filter((c) => frame.derived.has(c.id)), ...frame.columns.filter((c) => !frame.derived.has(c.id))] : frame.columns)
+    return l[at.get(w.toLowerCase()) ?? -1] ?? columnOf(frame, w)
+  }
 }
 
 /**
@@ -424,14 +441,14 @@ function reindex(frame: Frame, pos: Int32Array): Frame {
 
 /** An expression's context: ONLY the columns it names get materialised. */
 function ctxFor(frame: Frame, src: string, now?: string): EvalCtx {
-  const cols = new Map<string, Vec>()
+  const cols = new Map<string, Vec>(), at = named(frame)
   for (const ref of dependencies(src)) {
-    const v = values(frame, ref)
+    const c = at(ref), v = c && values(frame, c.id)
     if (!v) continue
     cols.set(ref, v)
     cols.set(ref.toLowerCase(), v)
   }
-  return { cols, n: frame.n, now }
+  return { cols, n: frame.n, now, loose: true }
 }
 
 /**
@@ -471,17 +488,17 @@ interface Evaluated {
 function evalRowwise(frame: Frame, src: string, now?: string): Evaluated {
   const rows = frame.rows
   if (rows !== null && !src.includes('(') && frame.n * 2 >= frame.src.n) {
-    const cols = new Map<string, Vec>()
+    const cols = new Map<string, Vec>(), at = named(frame)
     let usable = true
     for (const ref of dependencies(src)) {
-      const c = columnOf(frame, ref)
+      const c = at(ref)
       if (c && frame.derived.has(c.id)) { usable = false; break }
       const v = c ? frame.src.vec(c.id) : undefined
       if (!v) continue // an unknown name errors identically on either path
       cols.set(ref, v)
       cols.set(ref.toLowerCase(), v)
     }
-    if (usable) return { out: evaluate(src, { cols, n: frame.src.n, now }), sourceSpace: true }
+    if (usable) return { out: evaluate(src, { cols, n: frame.src.n, now, loose: true }), sourceSpace: true }
   }
   return { out: evaluate(src, ctxFor(frame, src, now)), sourceSpace: false }
 }
@@ -779,6 +796,12 @@ function fnum(v: Cell): number | null {
   return typeof v === 'number' ? v : null
 }
 
+/** Is there a date or a time in this group? Numbers are asked nothing. */
+function someMoment(vals: Vec, pos: Int32Array, from: number, to: number): boolean {
+  for (let i = from; i < to; i++) { const v = vals[pos[i]]; if (typeof v === 'string' && numberIn(v) !== null) return true }
+  return false
+}
+
 /** Aggregate names this file open-codes, lowercased. */
 const FAST = new Set(['sum', 'count', 'avg', 'average', 'min', 'max'])
 
@@ -809,7 +832,8 @@ const AGG_ALIAS: Record<string, string> = {
 function aggregate(fn: string, vals: Vec | null, pos: Int32Array, from: number, to: number): Cell {
   const key = fn.toLowerCase()
   if (!vals) return to - from
-  if (FAST.has(key)) {
+  // (dates are ordered and averaged by the general path: the first of them was 0 here)
+  if (FAST.has(key) && !(key !== 'count' && someMoment(vals, pos, from, to))) {
     const counting = FAST_COUNTING.has(key)
     let sum = 0
     let count = 0
@@ -847,7 +871,7 @@ function aggregate(fn: string, vals: Vec | null, pos: Int32Array, from: number, 
   for (let i = from; i < to; i++) slice[i - from] = vals[pos[i]] ?? null
   const name = AGG_ALIAS[key] ?? fn.toUpperCase()
   const cols = new Map<string, Vec>([['_g', slice], ['_G', slice]])
-  return evaluate(`${name}(_g)`, { cols, n: slice.length })[0] ?? null
+  return evaluate(`${name}(_g)`, { cols, n: slice.length, loose: true })[0] ?? null
 }
 
 /**
@@ -1028,7 +1052,7 @@ function stepJoin(
         { at, op: 'join', column: leftRef })],
     }
   }
-  const rsrc = sourceOf(other)
+  const rsrc = sourceOf(other, opts.doc)
   const rframe = frameOf(rsrc)
   const rightVals = rightRef ? values(rframe, rightRef) : undefined
   if (!rightVals) {
@@ -1182,7 +1206,7 @@ function stepUnion(
           { at, op: 'union' })],
       }
     }
-    parts.push({ frame: frameOf(sourceOf(other)), label: other.name || other.id })
+    parts.push({ frame: frameOf(sourceOf(other, opts.doc)), label: other.name || other.id })
   }
 
   // Which columns the result has, in this frame's order, then anything new.
@@ -1285,7 +1309,7 @@ function resolveSheet(ref: string, opts: RunOpts): TableSheet | undefined {
 export function runSteps(
   input: TableSheet | Frame, steps: readonly Step[], opts: RunOpts = {},
 ): StepResult {
-  let frame = isFrame(input) ? input : frameOf(sourceOf(input))
+  let frame = isFrame(input) ? input : frameOf(sourceOf(input, opts.doc))
   const issues: StepIssue[] = []
   let ran = 0
   let unresolved = false

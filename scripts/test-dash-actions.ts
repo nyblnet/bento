@@ -170,19 +170,57 @@ console.log('\nthe matrix')
     // Print is workbook-scoped: the dialog prints EITHER kind, and its default
     // scope is the sheet on screen whatever that sheet is.
     'print',
+    // SQL reads any sheet BY NAME, so the sheet on screen cannot make a query
+    // unavailable — a spreadsheet tab can still ask about Pipeline.
+    'sql',
     // (Settings left the bar for About's footer and ⋯ — it is not a bar action)
+    // …and so is working all of it out again
+    'recalc',
     'save', 'about', 'help',
   ]
+  // Goal Seek aims ONE formula cell by changing ONE value cell: a spreadsheet's
+  // cells, which a dataset (typed by column, formulas down whole columns) has not.
+  const spreadsheet: ActionId[] = ['goalseek', 'table', 'checkbox', 'group', 'ungroup']
+  ok(spreadsheet.every((a) => actionApplies(a, 'canvas')),
+    'every spreadsheet action runs on a spreadsheet')
+  ok(spreadsheet.every((a) => KINDS.every((k) => k === 'canvas' || !actionApplies(a, k))),
+    'and on nothing else — not a dataset, a pivot, an unknown kind, or no sheet')
+  ok(/spreadsheet/i.test(actionReason('goalseek', 'table')),
+    'Goal Seek on a dataset says to use it on a spreadsheet')
   ok(dataset.every((a) => actionApplies(a, 'table')),
     'every dataset action runs on a dataset')
-  ok(dataset.every((a) => !actionApplies(a, 'canvas')),
+  // (a chart is drawn from a spreadsheet's cells too: sheetchart.ts)
+  ok(actionApplies('chart', 'canvas') && KINDS.every((k) => k === 'canvas' || k === 'table' || !actionApplies('chart', k)), 'Chart runs on a dataset and on a spreadsheet, and on nothing else')
+  ok(dataset.filter((a) => a !== 'chart').every((a) => !actionApplies(a, 'canvas')),
     'and none of them runs on a spreadsheet — they bind to columns a spreadsheet has not got')
   ok(dataset.every((a) => !actionApplies(a, 'pivot') && !actionApplies(a, '')),
     'nor on a pivot sheet, nor when the grid points at nothing')
   ok(workbook.every((a) => KINDS.every((k) => actionApplies(a, k))),
     'every workbook action runs whatever is on screen')
-  ok(dataset.length + workbook.length === ACTION_IDS.length,
-    `and between them that is the whole table (${dataset.length} + ${workbook.length} = ${ACTION_IDS.length})`)
+  // Insert ▸ Table places a table ON a grid (docs/dash-unified.md); a dataset
+  // is already one table.
+  ok(/dataset/i.test(actionReason('table', 'table')),
+    'Insert ▸ Table on a dataset says the sheet is already a dataset')
+  // Both kinds of SHEET, and no other: Flash Fill writes a column of cells,
+  // which a dataset and a spreadsheet each have and a pivot does not.
+  const sheets: ActionId[] = ['flashfill', 'lines']
+  ok(sheets.every((a) => actionApplies(a, 'table') && actionApplies(a, 'canvas')),
+    'Flash Fill and Insert or delete run on a dataset AND a spreadsheet')
+  ok(sheets.every((a) => !actionApplies(a, 'pivot') && !actionApplies(a, '')),
+    'but not on a pivot sheet, nor when the grid points at nothing')
+  // CELL tools: both grid kinds hold cells to clean (Data ▸ Remove duplicates,
+  // Trim whitespace), and a pivot or nothing at all holds none.
+  const cells: ActionId[] = ['dedupe', 'trim']
+  ok(cells.every((a) => actionApplies(a, 'table') && actionApplies(a, 'canvas')),
+    'every cell tool runs on a dataset AND a spreadsheet')
+  ok(cells.every((a) => !actionApplies(a, 'pivot') && !actionApplies(a, '')),
+    'and on neither a pivot sheet nor nothing')
+  // Insert ▸ Checkbox writes a CELL property (checkcell.ts); a dataset's
+  // checkboxes are its Yes/No columns.
+  // Data ▸ Group: an outline brackets a spreadsheet's rows by POSITION; a
+  // dataset's rows sort, so there is nothing fixed to bracket
+  ok(dataset.length + workbook.length + spreadsheet.length + sheets.length + cells.length === ACTION_IDS.length,
+    `and between them that is the whole table (${dataset.length} + ${workbook.length} + ${spreadsheet.length} + ${sheets.length} + ${cells.length} = ${ACTION_IDS.length})`)
 
   // The two that are easy to get backwards, called out by name. `import-xlsx`
   // ADDS sheets and cannot care what is on screen; `export` (CSV) writes the

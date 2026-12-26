@@ -91,6 +91,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-chart.ts
 
+    - name: bento/dash chart kinds rig
+      # Area, donut and combo are stored as a variant of a kind every earlier
+      # build draws (line, pie, bar), so an older build loses the fill or the
+      # hole and never the data; each maps to a kernel option that says it, a
+      # combo's second axis takes its own series' format, and an unknown kind
+      # is kept and drawn as columns rather than as an empty axis.
+      shell: bento-step {0}
+      run: node scripts/test-dash-chart-kinds.ts
+
     # ── the rest of bento/dash. Each of these asserts a way a spreadsheet can
     # be CONFIDENTLY WRONG, which is the failure that matters here: nobody
     # re-derives a number by hand, so a wrong one is not caught by the person
@@ -103,6 +112,15 @@ runs:
       # on nothing, a PERCENTILE that clamps instead of refusing.
       shell: bento-step {0}
       run: node scripts/test-dash-functions.ts
+
+    - name: bento/dash finance, date-fraction and regression functions
+      # XIRR, RATE, NPER, IPMT/PPMT, depreciation, YEARFRAC's five bases,
+      # WEEKNUM's return types, the .INTL workdays, FORECAST/TREND/GROWTH,
+      # AGGREGATE and BASE/ROMAN — each row against the number Excel's own
+      # documentation prints. And HYPERLINK's address check: only http, https
+      # and mailto may ever be opened, however the scheme is disguised.
+      shell: bento-step {0}
+      run: node scripts/test-dash-finance-date-fns.ts
 
     - name: bento/dash cell formulas
       # Evaluation ORDER. A cell computed before the cell it reads writes a
@@ -126,6 +144,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-names.ts
 
+    - name: bento/dash named ranges UX — Name Box, Name Manager, Create from selection
+      # Excel's naming rules (A1- and R1C1-shaped names refused, 255 chars,
+      # case-insensitive uniqueness), the Name Box grammar (go to a range, go
+      # to a name, define a new one), rename rewriting every formula that uses
+      # it, delete reading #NAME?, labels cleaned into names Excel's way, and
+      # names syncing per entry so two concurrent definitions both survive.
+      shell: bento-step {0}
+      run: node scripts/test-dash-namebox.ts
+
     - name: bento/dash array formulas and spill
       # A spilled cell is COMPUTED, not stored: it must never reach the file,
       # a collision must BLOCK with #SPILL! rather than overwrite, two spills
@@ -135,6 +162,34 @@ runs:
       # spill; a column formula is the columnar answer to the same need.
       shell: bento-step {0}
       run: node scripts/test-dash-spill.ts
+
+    - name: bento/dash LET, LAMBDA, text splitting and array shaping
+      # Excel 365's answers, cell by cell: LET and LAMBDA scope lexically (a
+      # lambda sees the names where it was written — 2, not the dynamic-scope
+      # 101), an uncalled lambda is #CALC!, HSTACK/VSTACK/WRAPROWS/EXPAND/
+      # TEXTSPLIT pad with #N/A, an empty result is #CALC!, an EMPTY argument
+      # is the default (SEQUENCE(3,,5) is 5,6,7), and a .xlsx says
+      # _xlfn.LET(_xlpm.x, …) both ways or Excel opens the cell as #NAME?.
+      shell: bento-step {0}
+      run: node scripts/test-dash-lambda.ts
+
+    - name: bento/dash SPARKLINE — a chart in a cell
+      # Sheets' SPARKLINE(data, [options]): the {"key","value";…} array
+      # constant and a two-column range read alike; the value is BLANK to every
+      # reader and the picture travels beside it; the line/column/winloss/bar
+      # maths; colours are an allowlist of notations (url(), var(), a quote are
+      # dropped); xlsx writes the formula with no cached value and a finding.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sparkline.ts
+
+    - name: bento/dash Goal Seek
+      # Data > Goal Seek: Excel's defaults (100 iterations, 0.001), x^2 = 49
+      # from 1 is 7 and from -1 is -7, a loan's principal and rate against the
+      # closed form, no solution and a changing cell the formula does not read
+      # say "may not have found a solution", Excel's two refusals, and nothing
+      # is written while it searches: OK is one patch, one undo.
+      shell: bento-step {0}
+      run: node scripts/test-dash-goalseek.ts
 
     - name: bento/dash cross-sheet references and what row 1 means
       # Both halves of one boundary. A per-CELL formula reaches another sheet
@@ -170,6 +225,13 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-story.ts
 
+    - name: bento/dash story presenter
+      # Speaker notes survive the file (and an older build's re-save), an
+      # empty note is an absent key, and the presenting keys are slides':
+      # PageUp/PageDown for clickers, B/W blank, modified keys never claimed.
+      shell: bento-step {0}
+      run: node scripts/test-dash-storypresent.ts
+
     - name: bento/dash filter and sort
       shell: bento-step {0}
       run: node scripts/test-dash-filter.ts
@@ -203,6 +265,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-entry.ts
 
+    - name: bento/dash record card writes what the grid writes
+      # Field → editor mapping (number/date/bool/choice/computed, hidden
+      # columns kept), the record's comments, and the same ten entries typed
+      # through the grid's real editor and the card's datasetWrite give
+      # byte-identical workbooks, the same refusal sentence, one undo per field.
+      shell: bento-step {0}
+      run: node scripts/test-dash-recordcard.ts
+
     - name: bento/dash cross-sheet structure
       # Insert a row on Pipeline and =SUM(Pipeline!D1:D8) on Scratch has to
       # widen. a1.ts had the scope rule; Grid.shiftFormulas walked one sheet.
@@ -215,6 +285,14 @@ runs:
       # auth or calls itself an Editor — an allowlist, failing closed.
       shell: bento-step {0}
       run: node scripts/test-dash-share-dirty.ts
+
+    - name: bento/dash live presence
+      # A peer's presence (name, colour, sheet, selection) is cleaned before it
+      # is believed — bounded, finite, hex-only colour, unknown fields dropped —
+      # the `sel` field is additive, the send is throttled, and two live
+      # sessions exchanging selections leave both workbooks and CRDTs untouched.
+      shell: bento-step {0}
+      run: node scripts/test-dash-presence.ts
 
     - name: bento/dash sync inbound
       # A peer cannot set this copy's room, docId, readonly, template,
@@ -229,6 +307,72 @@ runs:
       # wire reaches any object, and a prototype-named actor can't throw.
       shell: bento-step {0}
       run: node scripts/test-dash-snapshot-collab.ts
+
+    - name: bento/dash a written copy holds only the words still in it
+      # A deleted row's text, a typed-over cell's, a removed column's or tab's: read
+      # as raw text in every kind of copy, and undo still brings it back.
+      shell: bento-step {0}
+      run: node scripts/test-dash-words.ts
+
+    - name: bento/dash charts from a spreadsheet's cells
+      # What a selection means by Excel's rules, what is drawn when cells change or
+      # go, two people at once, a hostile file, and Excel charts in and out.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sheetchart.ts
+
+    - name: bento/dash every function answers as Excel does
+      # Microsoft's own worked examples, laid out as their pages say, and what the
+      # pages say in words; each row names its page. Differences are listed, with why.
+      shell: bento-step {0}
+      run: node scripts/test-dash-excel-docs.ts
+
+    - name: bento/dash a corrected dataset cell is the number everything uses
+      # Calculated columns, pivots, stories, CSV and queries went on using the
+      # number that had been typed over.
+      shell: bento-step {0}
+      run: node scripts/test-dash-corrected.ts
+
+    - name: bento/dash work restored after a crash reaches the others
+      # Whole windows against the real relay code: a window crashes, its file is
+      # opened again and its backup restored, before or after joining. Everybody
+      # ends the same, a later edit by somebody else stays, and random lives agree.
+      shell: bento-step {0}
+      run: node scripts/test-dash-restore.ts --lives=60
+
+    - name: bento/dash copies edited apart come together
+      # Whole windows against the real relay code: two saved copies edited apart
+      # and taken live end the same, with both edits; what a file carries and
+      # must not (a file nobody shared, a view-only copy, a stopped one); a
+      # damaged or foreign state opens. Then random lives.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sync-apart.ts
+
+    - name: bento/dash random lives of a shared workbook
+      # The random part alone: edited, saved, closed, copied, opened, live or not,
+      # and every copy that was ever saved ends the same.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sync-apart.ts --lives
+
+    - name: bento/dash what goes between two columns added at one spot
+      # Two people add a column, or a tab, at one place and a third is put between
+      # them: it is there for everybody, and a drag at the same moment still wins.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sync-order.ts
+
+    - name: bento/dash undo and type changes in a live workbook
+      # The real store and session, two windows: an undo whose target somebody
+      # deleted lands the rest of itself and does not throw; a column's
+      # corrections go and come back with it; a type change converts the values
+      # for everybody.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sync-undo.ts
+
+    - name: bento/dash edits too large for one relay frame
+      # Whole windows against the real relay code in memory. A large paste or
+      # import reaches everyone in parts, with the edits after it; what cannot be
+      # delivered stops at itself and its author is told.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sync-large.ts
 
     - name: bento/dash save race (kernel SaveQueue)
       # The unsaved dot goes out only for the revision that was written; a
@@ -252,6 +396,14 @@ runs:
       # actually mount it, which is what makes the rest of it visible.
       shell: bento-step {0}
       run: node scripts/test-dash-condfmtui.ts
+
+    - name: bento/dash conditional formatting — Excel parity, and the .xlsx round trip
+      # Icon sets (percent vs percentile cut-offs, gte, reverse, icon only),
+      # top/bottom N% (INT(count×n%), at least one), above/below average,
+      # unique, the ten date periods (Sunday weeks, year wrap), Stop If True,
+      # and every rule out to .xlsx and back with Excel's priority order.
+      shell: bento-step {0}
+      run: node scripts/test-dash-cf-icons.ts
 
     - name: bento/dash a formula column is typed by what it returns
       # It used to be born `number`, hardcoded: a formula splitting surnames
@@ -284,6 +436,25 @@ runs:
       # and re-running the recorded step reproduces the same bytes.
       shell: bento-step {0}
       run: node scripts/test-dash-tocolumns.ts
+
+    - name: bento/dash Flash Fill
+      # ⌘E learns a string program from the example(s) typed beside the data:
+      # 41 example sets (first/last name, initials, email user, reorder, two
+      # columns into one, digits, area code, case) with Excel's outputs; no
+      # consistent program is a refusal, never a guess; one patch, one undo,
+      # never over a filled cell, on a spreadsheet and on a dataset.
+      shell: bento-step {0}
+      run: node scripts/test-dash-flashfill.ts
+
+    - name: bento/dash remove duplicates and trim whitespace
+      # Excel's Remove Duplicates comparison, case by case: text
+      # case-insensitive and untrimmed, numbers by underlying value, 1 is not
+      # "1", a date is its serial, blanks match. Rows close up within the
+      # range only, formulas travel with their row, a dataset deletes rows
+      # with their overrides, Excel's message word for word, and one undo
+      # restores the document exactly. Trim: TRIM semantics, text only.
+      shell: bento-step {0}
+      run: node scripts/test-dash-dedupe.ts
 
     - name: bento/dash side panels
       shell: bento-step {0}
@@ -340,6 +511,28 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-xlsx-carry.ts
 
+    - name: bento/dash xlsx — a worksheet opens as a spreadsheet
+      # An Excel model (title in A1, =SUM in B6) used to land as a dataset:
+      # the title a column name, the SUM a data row. Now `layout: 'auto'`
+      # lands it as kind 'canvas' with cells at their Excel addresses, live
+      # formulas that recompute, patterns, appearance, alignment, wrap,
+      # widths, heights, frozen panes and range rules; a clean table stays a
+      # dataset. Export writes it back and a re-import is the same sheet.
+      # Also the size guards (past XFD, a hostile <col max>, 200k cells).
+      shell: bento-step {0}
+      run: node scripts/test-dash-xlsx-grid.ts
+    - name: a filtered Excel worksheet, in and out
+      shell: bento-step {0}
+      # Each kind of condition: the rows that Excel hid and no others, the
+      # condition as dash's own where it has one, kept and named where not, and
+      # the same in the file that goes back; SUBTOTAL agrees with Excel's result.
+      run: node scripts/test-dash-xlsx-filter.ts
+    - name: an Excel workbook of several sheets stays alive in dash
+      shell: bento-step {0}
+      # Models of 2 to 14 sheets, and one workbook a rule: other sheets, names,
+      # tables, arrays, and every result held to the one the file stores.
+      run: node scripts/test-dash-xlsx-live.ts
+
     - name: bento/dash WebGL
       shell: bento-step {0}
       run: node scripts/test-dash-gl.ts
@@ -365,6 +558,25 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-canvassync.ts
 
+    - name: dash sheet-structure convergence rig
+      # Adding, deleting and reordering whole sheets through the patches the
+      # app commits (setSheet, reorderSheets, and their undos): every replica
+      # lists the same sheets in the same order, a deleted sheet never comes
+      # back, and an edit racing a delete loses to it — undo of the delete
+      # restores the sheet as its deleter saw it, plus only writes newer than
+      # that restore.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sheetsync.ts
+
+    - name: dash group rows and columns (outline model)
+      # Data ▸ Group on a spreadsheet: group, nested group to Excel's 7-level
+      # limit, ungroup, collapse/expand (an inner collapsed group stays shut),
+      # level buttons, undo byte-for-byte, hostile input validated on read,
+      # unknown keys kept, shiftOutline for row insert/delete, and the .xlsx
+      # outlineLevel/hidden/collapsed codec both ways.
+      shell: bento-step {0}
+      run: node scripts/test-dash-outline.ts
+
     - name: dash validator rig
       # 109 checks over the shapes that read as DATA rather than as damage —
       # a column shorter than the sheet has rows, a dictionary index past the
@@ -381,6 +593,26 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-comments.ts
 
+    - name: dash comment threads rig
+      # What a thread DOES: reply, edit (stamped), delete a reply, resolve by
+      # whom and reopen byte-identically, each one a single-thread setComment
+      # that carries unknown fields through; @mention parsing over hostile
+      # names returns plain segments only; and the races — reply ∥ resolve,
+      # reply ∥ reply, edit ∥ resolve, delete ∥ reply then undo, a part that
+      # beats its thread, snapshot forks, 120 random 3-replica histories —
+      # converge with nothing lost; and an undo takes back only what the
+      # person changed, in both delivery orders. The negative control (the old
+      # whole-array register) runs in the next step, on the old engine.
+      shell: bento-step {0}
+      run: node scripts/test-dash-comment-threads.ts
+
+    - name: bento/dash comment threads with an older build in the room
+      # The real old engine (git archive of main before thread parts) writes its
+      # whole-list register among up-to-date copies: every delivery order ends
+      # in one state, and nothing an up-to-date copy wrote is lost.
+      shell: bento-step {0}
+      run: node scripts/test-dash-comment-oldbuild.ts
+
     - name: dash recovery rig
       # Every branch of the offer/no-offer decision, with no DOM and no
       # IndexedDB in it. A snapshot that cannot be parsed is not offered — a
@@ -388,6 +620,15 @@ runs:
       # dead end wearing a live button.
       shell: bento-step {0}
       run: node scripts/test-dash-recovery.ts
+
+    - name: dash cell history rig
+      # A cell diffed across a synthetic autosave timeline lists each distinct
+      # value once, oldest first, with the snapshot that recorded it; the CRDT
+      # register maps to "you", a live peer's presence name, or "someone not
+      # here" (never a remembered name), converging under concurrent writes;
+      # Show changes marks value and formula edits, never style-only ones.
+      shell: bento-step {0}
+      run: node scripts/test-dash-cellhistory.ts
 
     - name: dash CSV export rig
       # Text starting = + - @ tab or CR is exported with a leading quote, so
@@ -450,6 +691,16 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-sql.ts
 
+    - name: dash SQL query panel rig
+      # The panel's logic without a browser: sheet and column completion by
+      # context, a compile error's offset as line and column, Create table as
+      # ONE setSheet patch of a DERIVED sheet (from + steps + query text) that
+      # one undo removes, the result recomputed from its source on every edit
+      # without writing into the document, last known values for a missing
+      # source, a cycle or an unknown op, and writes into the result refused.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sqlpanel.ts
+
     - name: dash spreadsheet rig
       # Rendering and editing the SPREADSHEET kind — unbounded, sparse, typed
       # per cell. The check that matters is that a formula BELOW the data
@@ -469,6 +720,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-promote.ts
 
+    - name: dash current-region equivalence rig
+      # The block a single click stands in ("Make A1:C40 a dataset") must
+      # answer exactly as the old full rescan did, on seeded random sheets
+      # and at the edge of the address space, while reading each cell about
+      # once: the old scan read 20k rows beside a blank-looking column 20k
+      # times over (about 30 s to open the sheet).
+      shell: bento-step {0}
+      run: node scripts/test-dash-region-equiv.ts
+
     - name: dash fill rig
       # ⌘D and the fill handle. This guards a DATA LOSS bug that shipped:
       # seeding from the computed value wrote error OBJECTS into stored
@@ -478,6 +738,16 @@ runs:
       # references translated.
       shell: bento-step {0}
       run: node scripts/test-dash-fill.ts
+
+    - name: dash Excel keys rig
+      # The rules behind Excel's first-ten-minutes keys, each pinned to the
+      # case Excel gives: AutoSum's range (above, else left, blanks above
+      # skipped, labels stop it), the double-clicked fill handle's reach (the
+      # neighbouring column, never over data), Mon/January/Q4 lists that wrap,
+      # ctrl-drag's inverse fill, ⌘arrow from a BLANK cell landing on the
+      # next block's first cell, ⌘End on the last used cell, and the key map.
+      shell: bento-step {0}
+      run: node scripts/test-dash-excelkeys.ts
 
     - name: dash spreadsheet formula rig
       # Formulas on the SPREADSHEET kind, including cross-sheet references.
@@ -494,6 +764,14 @@ runs:
       # rig fails if an action is kind-scoped without a reason string.
       shell: bento-step {0}
       run: node scripts/test-dash-actions.ts
+
+    - name: dash command palette rig
+      # ⌘K / ⇧⌘P: every palette command routes to a real door (a data-act the
+      # app renders, a chord the key map owns, a hook main.ts supplies through
+      # the menus' own functions), every label is in every catalog, and search
+      # answers the localized label and the English one.
+      shell: bento-step {0}
+      run: node scripts/test-dash-palette.ts
 
     - name: dash cell format and type rig
       # Per-cell number format, coercion and appearance on a SPREADSHEET
@@ -542,6 +820,17 @@ runs:
       # untrusted input, and this path builds HTML by concatenation.
       shell: bento-step {0}
       run: node scripts/test-dash-print.ts
+
+    - name: dash page setup
+      # Excel's Page Setup as an additive sheet field (pagesetup.ts). Every
+      # value is range-checked on read and a header reaches CSS only as an
+      # escaped string; print area, rows to repeat at top (in the thead, so
+      # they repeat), headings, gridlines, centring, custom scale and fit to
+      # pages are properties of the printout's markup; a workbook without a
+      # setup prints byte-for-byte as before; the xlsx print elements go out
+      # in schema order and come back.
+      shell: bento-step {0}
+      run: node scripts/test-dash-pagesetup.ts
 
     - name: dash grid frontier
       # What exists below a dataset's last row: exactly one appender, with
@@ -629,11 +918,14 @@ runs:
       # that it is a valid, self-consistent workbook (a starter that trips
       # validateDoc ships the app's own warning banner to every new reader on
       # first open), and that the NUMBERS are right. The second is the one that
-      # will catch something: the Scratch sheet reads across into the dataset
+      # will catch something: the Welcome sheet reads across into the dataset
       # by ADDRESS, so reordering, inserting or hiding a column silently
-      # re-points two totals on another sheet, and nothing about that is
-      # visible in a diff. The addresses are pinned by column NAME and the
-      # totals computed through the shipping code.
+      # re-points its totals on another sheet, and nothing about that is
+      # visible in a diff. The addresses are pinned by column id and the
+      # totals computed through the shipping code — and the showcase's pivot,
+      # dashboard KPIs and story filters are checked against the same
+      # arithmetic, built in every locale (a translated sheet name must still
+      # be one the formulas can reach).
       shell: bento-step {0}
       run: node scripts/test-dash-starter.ts
 
@@ -691,6 +983,28 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-datavalid.ts
 
+    - name: bento/dash checkboxes and dropdown chips in cells
+      # Insert ▸ Checkbox stores TRUE/FALSE plus an additive `check` field:
+      # formulas see booleans (COUNTIF over the box), insert never destroys a
+      # value, toggling is one undo step with the mixed-selection rule, the
+      # field survives parse and an older build's writer, a toggle racing a
+      # removal converges, Yes/No columns draw as checkboxes, and list
+      # validation paints a fixed-palette chip.
+      shell: bento-step {0}
+      run: node scripts/test-dash-checkcell.ts
+
+    - name: dash — protected sheets and ranges guard every write
+      # Excel's Protect Sheet (cells locked unless marked Unlocked) and Sheets'
+      # protected ranges (warn or block), enforced at the ONE seam every edit
+      # crosses (Store.commit/runEdit). Every op in store.ts's Patch union is
+      # classified guarded or exempt; each guarded op is refused on a
+      # protected sheet and lands on a free one, each exempt op lands on a
+      # fully protected workbook. Unlocked cells, a paste refused whole,
+      # ranges by A1 and by name, block beats warn, Edit anyway once, undo
+      # and a collaborator's op never asked, and the settings converge.
+      shell: bento-step {0}
+      run: node scripts/test-dash-protect.ts
+
     - name: bento/dash typed entry and text in arithmetic
       # 10, $5, 15% typed into a spreadsheet then =SUM said 30 and =G13*G15
       # said 150: typing stored the text, and the engine read "15%" as 15.
@@ -699,6 +1013,15 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-entryparse.ts
 
+    - name: bento/dash in-cell formula help (autocomplete, argument hints, F4)
+      # The text half of the function list, the argument tooltip and F4:
+      # the list opens on a function name only (not in strings, [columns],
+      # 'sheets', after Sheet! or $), prefix matches first; the argument index
+      # counts commas at the call's own depth; repeating groups (SUM's number2,
+      # COUNTIFS' pairs) are marked; F4 cycles A1 → $A$1 → A$1 → $A1 → A1.
+      shell: bento-step {0}
+      run: node scripts/test-dash-fnhint.ts
+
     - name: bento/dash pivot field editor
       # The editor's spec operations (a grouping field in one area, values
       # never the same column and function twice, inputs never mutated) and
@@ -706,6 +1029,16 @@ runs:
       # max — with the pivot's own filters through a JSON round trip.
       shell: bento-step {0}
       run: node scripts/test-dash-pivotfields.ts
+
+    - name: bento/dash pivot show values as, date grouping, sort and Top N
+      # Excel's Show Values As (% of grand/column/row/parent row total,
+      # difference and % difference from previous, running total in, rank)
+      # against hand-computed answers incl. blanks, negatives, #DIV/0! and
+      # #NULL!; date grouping by years/quarters/months/days in time order
+      # across year boundaries; sort by value and Top N with ties; the editor's
+      # operations; and the additive old-build path.
+      shell: bento-step {0}
+      run: node scripts/test-dash-pivot-showas.ts
 
     - name: bento/dash chart from the selection
       # The selected columns are the series; a line through categories with
@@ -753,6 +1086,43 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-dates-oldshell.ts
 
+    - name: dash — Excel number-format codes
+      # numfmt.ts against Excel's TEXT() output, case by case: sections,
+      # [Red]/[ColorN] colours from a fixed palette, [>=100] conditions, 0 # ?
+      # placeholders, grouping and trailing-comma scaling, %, E+00, fractions,
+      # "literals", _x and *x, @, dates, AM/PM, [h]:mm elapsed and .000 seconds,
+      # rounding half away from zero on the 15-digit decimal. Then TEXT(), a
+      # column and a spreadsheet cell through the one engine, and the guards:
+      # no colour outside the palette, bounded codes, nothing throws.
+      shell: bento-step {0}
+      run: node scripts/test-dash-numfmt.ts
+
+    - name: dash — merged cells
+      # Merge & centre, Merge across, Merge cells and Unmerge as patches over
+      # the sheet's optional `merges` (Excel's rules: the upper-left value
+      # survives, the rest are counted before they are discarded, one undo
+      # step); a formula reads a covered cell as empty; the commit this
+      # feature branched from opens, edits and saves a file with merges and
+      # keeps them. A ref that cannot be fetched fails.
+      shell: bento-step {0}
+      run: node scripts/test-dash-merge.ts
+
+    - name: dash — linked records, lookups, rollups and field kinds
+      # docs/dash-unified.md. The mirror side of a link is DERIVED from the one
+      # stored side, edits on either side write the owner, lookup cycles are
+      # reported; durations parse, only http(s)/mailto/tel become links, and
+      # turning a column into a kind (and back) is one undo step, byte for byte.
+      shell: bento-step {0}
+      run: node scripts/test-dash-links.ts
+
+    - name: dash — an older dash keeps the field kinds
+      # dash/src at dash-v0.2.0 and at the main this change branched from open
+      # a workbook with link/lookup/rollup/multi/rating/duration/url columns and
+      # array cells, report no repair, save it back unchanged, and keep every
+      # kind field through an edit beside them. A ref that cannot be fetched fails.
+      shell: bento-step {0}
+      run: node scripts/test-dash-links-oldshell.ts
+
     - name: dash — a table placed inside a grid
       # Tables placed inside a grid (docs/dash-unified.md): the rectangle a
       # table covers, which part of which table a grid cell is, and the parse
@@ -766,6 +1136,17 @@ runs:
       # each row against an unplaced control.
       shell: bento-step {0}
       run: node scripts/test-dash-placed-refs.ts
+
+    - name: dash — a table placed on a grid draws and edits as the table
+      # What each grid cell inside a placed table shows (header names, values,
+      # calculated columns, totals — the same read formulas take), and where a
+      # write goes: typing, paste, fill and Delete reach the TABLE through
+      # setCells with the column's coercion, never the grid cell hidden under
+      # it; =SUM(Sales[Amount]) and an A1 ref recompute. Insert > Table's new
+      # table, a parse round trip, `placed` converging as one LWW register, and
+      # a 100k-row window.
+      shell: bento-step {0}
+      run: node scripts/test-dash-placedgrid.ts
 
     - name: dash — a colour from the document draws only as a colour
       # Each paint path (conditional-format fill and text colour, colour-scale
@@ -782,6 +1163,17 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-structured.ts
 
+    - name: dash — Format as table and Convert to range, in place
+      # A range (or the block a cell stands in) becomes a table PLACED where
+      # it was, and back, each as patches applied with the store's own
+      # applyPatch and the workbook recalculated: formulas pointing in give the
+      # same answer before, during and after; a column of one formula becomes
+      # a calculated column, the rest keep their values; refusals carry codes;
+      # ctrl+T is the key; one undo each way through the real Store; a
+      # concurrent edit converges and the cells reach the peer.
+      shell: bento-step {0}
+      run: node scripts/test-dash-tableize.ts
+
     - name: dash — document strings reach markup only as values
       # parseDoc repairs a column width that is not a number, a column id that
       # cannot sit in markup (its data, cells and totals move with it) and
@@ -790,3 +1182,117 @@ runs:
       # escaping hold at the paint site. Every row has a control.
       shell: bento-step {0}
       run: node scripts/test-dash-attrs.ts
+
+    - name: bento/dash table views
+      # Kanban, calendar and gallery are projections of the grid's own
+      # filtered, sorted rows; moving a card or a record writes one cell.
+      shell: bento-step {0}
+      run: node scripts/test-dash-views.ts
+
+    - name: bento/dash gallery and form views
+      # A gallery's and a form's settings are additive view fields; a cover is
+      # only an image the document carries; Submit is one insertRows typed by
+      # the grid's own coercion, and refuses with the grid's own words.
+      shell: bento-step {0}
+      run: node scripts/test-dash-galleryform.ts
+
+    - name: dash features that only meet each other
+      # Ranges of one written height pair whatever each column holds; FILTER
+      # forgets an error in a row it drops; a table placed on a grid shows and
+      # sums its linked names and rollups and is protected with its grid; the
+      # record card opens pickers for links and reads 1:30:00.
+      shell: bento-step {0}
+      run: node scripts/test-dash-together.ts
+
+    - name: dash — grid rows and columns insert and delete
+      # Insert/delete rows and columns on a grid: cells, sizes, every formula
+      # and name in the workbook, and placed tables move together; undo is
+      # exact; through a table the table gets the row too, or it says why not.
+      shell: bento-step {0}
+      run: node scripts/test-dash-gridshift.ts
+
+    - name: dash — a grid shift reaches every replica
+      # A row insert reaches another replica, and a concurrent edit still
+      # converges — measured, because the snapshot fallback did neither.
+      shell: bento-step {0}
+      run: node scripts/test-dash-gridshift-sync.ts
+
+    - name: dash — three people insert and delete rows and columns at once
+      # Every value and reference is checked against the names of the row and
+      # column its author saw: copies that agree on a wrong place fail too.
+      shell: bento-step {0}
+      run: node scripts/test-dash-lines.ts
+
+    - name: what is deleted keeps its text (every cell against a plain map of the last write to it)
+      shell: bento-step {0}
+      run: node scripts/test-dash-parked.ts
+
+    - name: several people and one alone do everything the app lets them, and nothing is lost or different
+      shell: bento-step {0}
+      run: node scripts/test-dash-people.ts
+
+    - name: dash - a workbook gets its keys when it is first shared
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-dash-first-share.ts
+
+    - name: dash - what was deleted leaves no window, rows and columns
+      shell: bento-step {0}
+      run: node scripts/test-dash-deleted-lines.ts
+
+    - name: what an undo brings back in dash goes back to its place
+      shell: bento-step {0}
+      run: node scripts/test-dash-back.ts
+
+    - name: a tab, a dataset or a column gets another name, and no number changes
+      shell: bento-step {0}
+      run: node scripts/test-dash-rename.ts
+
+    - name: what a peer, a relay or a file says may be anything, and nothing of it stops or changes this copy
+      shell: bento-step {0}
+      run: node scripts/test-dash-hostile.ts
+
+    - name: dash — a range has exactly the rows and columns Excel's would
+      # Inserts, deletes, undo and reopening one after another, against two
+      # numbers per range: a new row has no name for the step above to miss.
+      shell: bento-step {0}
+      run: node scripts/test-dash-lines-exact.ts
+
+    - name: dash — hidden rows, frozen panes, and Excel's value or dash's
+      # Hide, show and undo, SUBTOTAL, paper, .xlsx both ways, and the one step
+      # from the value an Excel file had to dash's formula.
+      shell: bento-step {0}
+      run: node scripts/test-dash-hide.ts
+
+    - name: dash — a filter on a spreadsheet, for everybody
+      # What is stored, SUBTOTAL, rows and columns moved under it, three people at the same moment
+      # in any order, nonsense from a file, a copy and an edit, and 100,000 rows.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sheetfilter.ts
+
+    - name: dash — sorting a list while others type in it
+      # Every value says for which record it was typed, and stands there in the end: sorts, rows and
+      # columns in and out, filters, undo, files and a crash backup, by three people in any order.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sort-people.ts
+
+    - name: dash — a table on a spreadsheet grows when somebody types below it
+      # Three people typing below and around it at the same moment, in any order: every text is
+      # seen once, in the table or beside it, and not under it.
+      shell: bento-step {0}
+      run: node scripts/test-dash-grow.ts
+
+    - name: dash — a build of the sync version before this one
+      # The real one: no room together, and its files open with everything in them.
+      shell: bento-step {0}
+      run: node scripts/test-dash-previous-version.ts
+
+    - name: dash — one calculation for everything on screen, and never an old one
+      # Kept until the workbook changes, by whatever route; complete before anybody draws it.
+      shell: bento-step {0}
+      run: node scripts/test-dash-calc.ts
+
+    - name: dash — everything that holds an address moves with its cells
+      # Each field of the one list, on rows and columns, undone exactly; and no
+      # field of a sheet is missing from the list.
+      shell: bento-step {0}
+      run: node scripts/test-dash-addresses.ts

@@ -40,10 +40,18 @@ import { t } from './i18n.ts'
 import {
   insertRowsAt, deleteRowsAt, insertColumn, deleteColumn, setHidden,
 } from './rowcol.ts'
-import type { Store, Patch } from './store.ts'
-import type { Column, ColumnType, TableSheet } from './model.ts'
+import { applyPatch, type Store, type Patch } from './store.ts'
+import type { Column, ColumnType, DashDoc, TableSheet } from './model.ts'
 import { TYPE_LABEL } from './format.ts'
 import type { Grid } from './grid.ts'
+import { planShift } from './gridshift.ts'
+import { unfiltered } from './sheetfilter.ts'
+import { colToLetters, parseRef } from './a1.ts'
+import { switchPatch, switchable } from './keptcells.ts'
+import { contains, normalize } from './select.ts'
+import { hiddenAt, planHide, planUnhide } from './outline.ts'
+import { freezeGrid, readFrozen } from './rowcol.ts'
+import { working } from './working.ts'
 import {
   blankCondFmtRule, condFmtPatch, describeCondFmtRule, readCondFmt, readOperand,
 } from './condfmtui.ts'
@@ -130,7 +138,7 @@ export function popover(x: number, y: number, html: string): HTMLElement {
  *
  * Exported so there is one answer rather than a second copy of these listeners.
  */
-export function dismissable(el: HTMLElement): true {
+export function dismissable(el: HTMLElement, escaped?: () => void): true {
   const gone = (): boolean => el.parentElement === null
   const onKey = (e: KeyboardEvent): void => {
     if (gone()) { close(); return }
@@ -138,6 +146,7 @@ export function dismissable(el: HTMLElement): true {
     e.preventDefault()
     e.stopPropagation()
     close()
+    escaped?.()
   }
   const off = (e: MouseEvent): void => {
     if (gone() || !el.contains(e.target as Node)) close()
@@ -345,8 +354,9 @@ export function openCellMenu(
   // sheet with one column hidden the old `sheet.columns[ci]` named — and
   // deleted — the column to its right.
   const col = grid.visibleColumns()[ci]
+  const kept = switchable(sheet, keysIn(grid, Object.keys(sheet.cells ?? {}), (k) => { const i = k.indexOf(':'); return [grid.visibleRow(Number(k.slice(i + 1))), grid.visibleColumns().findIndex((c) => c.id === k.slice(0, i))] }))
   const el = popover(x, y,
-    clipboardItems() + sep +
+    clipboardItems() + sep + keptItem(kept.length) +
     `<button data-a="irow-above">${esc(t('Insert row above'))}</button>` +
     `<button data-a="irow-below">${esc(t('Insert row below'))}</button>` +
     `<button data-a="drow">${esc(t('Delete row'))}</button>` +
@@ -362,6 +372,7 @@ export function openCellMenu(
     sep + condFmtItems())
   onPick(el, (a) => {
     if (runClipboard(a, hooks)) return
+    if (a === 'use-here') { const p = switchPatch(sheet, kept); if (p) store.commit(p); return }
     if (runCondFmt(a, store, sheet, col, hooks)) return
     // `row` is a VISIBLE index and every structural op takes a canonical one.
     // They differ the moment somebody sorts, and passing the wrong one deletes
@@ -491,6 +502,132 @@ function deleteColumns(store: Store, grid: Grid, ids: string[]): void {
 }
 
 /**
+ * A SPREADSHEET's menu — cell, row gutter or column letter.
+ *
+ * Built on gridshift's `planShift`, which moves the cells, sizes, every
+ * formula and name in the workbook, and the tables placed on the grid, as ONE
+ * patch list — so one commit, one ⌘Z. A cut that would go through a placed
+ * table adds or removes a row of the table too, as in Excel; what cannot be
+ * done is refused with planShift's reason in the notice strip, never half done.
+ *
+ * `lines`: only the inserts and deletes, for the Data menu. That is the way in
+ * without a right click: on a phone, and from the keyboard.
+ *
+ * The counts come off the selection (the grid selects what was clicked before
+ * this opens), so "Insert 3 rows above" says what it will do. NO hide, no
+ * conditional formats and no sort here: a grid has none of them yet, and a
+ * menu item that cannot work is the failure this file is organised against.
+ */
+export function openCanvasMenu(
+  store: Store, grid: Grid, where: 'cell' | 'row' | 'col' | 'lines', x: number, y: number, hooks: MenuHooks,
+): void {
+  const sheet = grid.canvas
+  if (!sheet) return
+  const b = grid.sel.bounds()
+  // each block of rows, and of columns, that is selected: ⌘ adds more than one
+  const R = spansOf(grid, 'row'), C = spansOf(grid, 'col')
+  const rows = R.reduce((n, [a, z]) => n + z - a + 1, 0), cols = C.reduce((n, [a, z]) => n + z - a + 1, 0)
+  const rn = rowsWord(rows)
+  const seen = R.flatMap(([a, z]) => unfiltered(sheet, a, z)).reduce((n, [a, z]) => n + z - a + 1, 0) // (what a filter hides is not deleted)
+  const cn = colsWord(cols)
+  const item = (a: string, label: string): string => `<button data-a="${a}">${esc(label)}</button>`
+  const lines = (p: Patch | null): void => { if (p && !store.readOnly) store.commit(p) }
+  const rowItems = (both: boolean): string =>
+    item('row-above', t('Insert {n} above').replace('{n}', rn)) +
+    (both && R.length === 1 ? item('row-below', t('Insert {n} below').replace('{n}', rn)) : '') +
+    item('row-del', t('Delete {n}').replace('{n}', rowsWord(seen)))
+  const rowHide = item('row-hide', t('Hide {n}').replace('{n}', rn)) + (R.some(([p, q]) => hiddenAt(sheet, 'rows', p, q).length) ? item('row-show', t('Show hidden rows')) : '')
+  const colHide = item('col-hide', t('Hide {n}').replace('{n}', cn)) + (C.some(([p, q]) => hiddenAt(sheet, 'cols', p, q).length) ? item('col-show', t('Show hidden columns')) : '')
+  const kept = switchable(sheet, keysIn(grid, Object.keys(sheet.cells), (k) => { const r = parseRef(k); return r ? [r.row, r.col] : [-1, -1] }))
+  const fz = readFrozen(sheet as unknown as TableSheet)
+  const unfreeze = fz.rows || fz.cols ? item('unfreeze', t('Unfreeze panes')) : ''
+  const colItems = (both: boolean): string =>
+    item('col-left', t('Insert {n} to the left').replace('{n}', cn)) +
+    (both && C.length === 1 ? item('col-right', t('Insert {n} to the right').replace('{n}', cn)) : '') +
+    item('col-del', t('Delete {n}').replace('{n}', cn))
+  const body = where === 'row'
+    ? rowItems(true) + sep + rowHide + sep + item('freeze-rows', t('Freeze rows 1 to {n}').replace('{n}', String(b.bottom + 1))) + unfreeze + sep + item('clear', t('Clear contents'))
+    : where === 'col'
+      ? colItems(true) + sep + colHide + sep + item('freeze-cols', t('Freeze columns A to {n}').replace('{n}', colToLetters(b.right))) + unfreeze + sep + item('clear', t('Clear contents'))
+      : where === 'lines' ? rowItems(true) + rowHide + sep + colItems(true) + colHide + sep + (b.top || b.left ? item('freeze-here', t('Freeze above and left of {cell}').replace('{cell}', `${colToLetters(b.left)}${b.top + 1}`)) : '') + unfreeze
+      : keptItem(kept.length) + rowItems(false) + sep + colItems(false) + sep +
+        item('fill', t('Fill down')) + item('clear', t('Clear contents')) + sep +
+        (b.top || b.left ? item('freeze-here', t('Freeze above and left of {cell}').replace('{cell}', `${colToLetters(b.left)}${b.top + 1}`)) : '') + unfreeze + (b.top || b.left || unfreeze ? sep : '') +
+        item('paste-special', t('Paste special…'))
+  const el = popover(x, y, (where === 'lines' ? '' : clipboardItems() + sep) + body)
+  onPick(el, (a) => {
+    if (runClipboard(a, hooks)) return
+    if (a === 'row-above') shiftGrid(store, sheet.id, 'row', R.map(([p, q]) => [p, q - p + 1]), hooks)
+    else if (a === 'row-below') shiftGrid(store, sheet.id, 'row', [[b.bottom + 1, rows]], hooks)
+    else if (a === 'row-del') shiftGrid(store, sheet.id, 'row', R.flatMap(([p, q]) => unfiltered(sheet, p, q)).map(([p, q]) => [p, p - q - 1]), hooks) // (not what a filter hides)
+    else if (a === 'col-left') shiftGrid(store, sheet.id, 'col', C.map(([p, q]) => [p, q - p + 1]), hooks)
+    else if (a === 'col-right') shiftGrid(store, sheet.id, 'col', [[b.right + 1, cols]], hooks)
+    else if (a === 'col-del') shiftGrid(store, sheet.id, 'col', C.map(([p, q]) => [p, p - q - 1]), hooks)
+    else if (a === 'use-here') lines(switchPatch(sheet, kept))
+    else if (a === 'row-hide') lines(planHide(sheet, 'rows', R))
+    else if (a === 'col-hide') lines(planHide(sheet, 'cols', C))
+    else if (a === 'row-show') lines(planUnhide(sheet, 'rows', R))
+    else if (a === 'col-show') lines(planUnhide(sheet, 'cols', C))
+    else if (a === 'freeze-rows') lines(freezeGrid(sheet, b.bottom + 1, 0) as Patch)
+    else if (a === 'freeze-cols') lines(freezeGrid(sheet, 0, b.right + 1) as Patch)
+    else if (a === 'freeze-here') lines(freezeGrid(sheet, b.top, b.left) as Patch)
+    else if (a === 'unfreeze') lines(freezeGrid(sheet, 0, 0) as Patch)
+    else if (a === 'fill') grid.fillDownSelection()
+    else if (a === 'clear') grid.clearSelection()
+    else if (a === 'paste-special') hooks.pasteSpecial(x, y)
+  })
+}
+
+/** the blocks of rows, or of columns, that the selection reaches, in order */
+const spansOf = (grid: Grid, axis: 'row' | 'col'): Array<[number, number]> => {
+  const out: Array<[number, number]> = []
+  for (const [a, z] of grid.sel.ranges().map((g): [number, number] => { const n = normalize(g); return axis === 'row' ? [n.top, n.bottom] : [n.left, n.right] }).sort((p, q) => p[0] - q[0])) {
+    const p = out[out.length - 1]
+    if (p && a <= p[1] + 1) p[1] = Math.max(p[1], z); else out.push([a, z])
+  }
+  return out
+}
+/** those of `keys` that are selected */
+const keysIn = (grid: Grid, keys: string[], at: (k: string) => [number, number]): string[] => {
+  const ranges = grid.sel.ranges()
+  return keys.filter((k) => { const [r, c] = at(k); return r >= 0 && c >= 0 && ranges.some((g) => contains(g, r, c)) })
+}
+/** Excel's value was kept in these, and dash has a formula for them (keptcells.ts) */
+const keptItem = (n: number): string => (n ? `<button data-a="use-here">${esc(n === 1 ? t('Use dash’s formula here') : t('Use dash’s formulas in {n} cells', { n }))}</button>${sep}` : '')
+
+/** Inserts or deletes on a grid (`where`: at, and how many), committed whole or refused with the reason. */
+export function shiftGrid(
+  store: Store, sheetId: string, axis: 'row' | 'col', where: Array<[number, number]>, hooks: Pick<MenuHooks, 'notice'>,
+): boolean {
+  if (store.readOnly) return false
+  const go = (): boolean => {
+    // from the last one up, so that those above keep their numbers
+    const from = [...where].sort((p, q) => q[0] - p[0]), all: Patch[] = [], said: string[] = []
+    const doc = from.length > 1 ? structuredClone(store.doc) : store.doc
+    for (const [at, count] of from) {
+      const plan = planShift(doc, sheetId, axis, at, count)
+      if (!plan.ok) { hooks.notice([plan.message]); return false }
+      if (from.length > 1) for (const p of plan.patches) applyPatch(doc, structuredClone(p))
+      all.push(...plan.patches)
+      said.push(...plan.said)
+    }
+    store.commit(all)
+    if (said.length) hooks.notice(said)
+    return true
+  }
+  // everything is worked out again after it (grid.ts `cvRefresh`), which in a sheet of
+  // tens of thousands of formulas takes seconds
+  if (typeof document === 'undefined' || formulasIn(store.doc) < 20_000) return go()
+  void working(where[0][1] > 0 ? t('Inserting and calculating…') : t('Deleting and calculating…'), go)
+  return true
+}
+const formulasIn = (doc: DashDoc): number => {
+  let n = 0
+  for (const s of doc.sheets) if (s.kind === 'canvas') for (const k in s.cells) if (s.cells[k]?.f !== undefined) n++
+  return n
+}
+
+/**
  * THE WIRING, and it lives here rather than in main.ts on purpose.
  *
  * A menu nobody hooked up is the failure mode this whole file is organised
@@ -502,6 +639,7 @@ export function installGridMenus(store: Store, grid: Grid, hooks: MenuHooks): vo
   grid.onContextMenu = (row, ci, x, y) => openCellMenu(store, grid, row, ci, x, y, hooks)
   grid.onRowMenu = (row, x, y) => openRowMenu(store, grid, row, x, y, hooks)
   grid.onColMenu = (colId, x, y) => openColMenu(store, grid, colId, x, y, hooks)
+  grid.onCanvasMenu = (where, x, y) => openCanvasMenu(store, grid, where, x, y, hooks)
   // The header's `+`. It appends at the END, which is the only position the
   // control's position on screen could mean.
   grid.onAddColumn = () => {

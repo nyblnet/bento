@@ -49,6 +49,7 @@ import { openSettings, updateWaiting, type SettingsHooks } from './settings.ts'
 import { APP_VERSION } from '../../kernel/src/update.ts'
 import { canWriteInPlace, isBodySealed, openedFileName } from '../../kernel/src/save.ts'
 import { addVersion, listVersions } from '../../kernel/src/autosave.ts'
+import { showChangesSince } from './cellhistoryui.ts'
 // CIRCULAR, DELIBERATELY, and safe: recovery.ts imports `planReplace` from
 // here. Both directions are used only inside function bodies — nothing at
 // the time either is called, under Node's loader and Vite's bundler alike.
@@ -56,7 +57,10 @@ import { addVersion, listVersions } from '../../kernel/src/autosave.ts'
 // main.ts that a future edit could quietly forget to pass, which would put the
 // two restore paths straight back into disagreeing about reversibility.
 import { offerUndoRestore, restoredWorkbook } from './recovery.ts'
+import { stampFits } from './sheetfilter.ts'
+import { withUsedWords } from './words.ts'
 import { t } from './i18n.ts'
+import { firstDrawable } from './placement.ts'
 import { docBudget, docBytes, parseDoc, rowCount, type DashDoc, type DocMeta , docForExport } from './model.ts'
 
 // The update check and the theme moved to settings.ts with the surface that
@@ -71,10 +75,8 @@ export interface AboutHooks extends SettingsHooks {
   /** Point the grid at another sheet (and repaint it). */
   showSheet: (id: string) => void
   /**
-   * The document changed outside `Store.commit`. Document properties are
-   * written straight onto `doc.meta` (see setMeta), so nothing emits `doc` for
-   * them and the dirty flag would never light — which means "close the tab and
-   * lose it" for a field the author just typed.
+   * The file is behind the screen. (Document properties were once written straight
+   * onto `doc.meta`, where nothing else lit the dirty flag.)
    */
   onDirty: () => void
 }
@@ -105,18 +107,20 @@ export interface ReplacePlan {
 
 /**
  * Decide how to swap in `next` while the grid is showing `showing`.
- * Null means the incoming document has no table sheet — nothing to show, so
+ * Null means the incoming document has no sheet the grid draws — nothing to show, so
  * the swap is refused rather than performed into an empty screen.
  */
 export function planReplace(next: DashDoc, showing: string): ReplacePlan | null {
-  const tables = next.sheets.filter((s) => s.kind === 'table')
-  if (!tables.length) return null
+  // a spreadsheet as well as a dataset: the grid draws both, and a workbook of
+  // nothing but spreadsheets could not be dropped in or restored
+  const first = firstDrawable(next)
+  if (!first) return null
   // Keeping the reader where they were matters more than it looks: the common
   // case is an agent handing back the SAME workbook edited, which keeps every
   // sheet id, and jumping to sheet one on every round trip would be a tell
   // that something was rebuilt underneath.
-  if (tables.some((s) => s.id === showing)) return { show: showing, carry: false }
-  return { show: tables[0].id, carry: true }
+  if (next.sheets.some((s) => s.id === showing && (s.kind === 'table' || s.kind === 'canvas'))) return { show: showing, carry: false }
+  return { show: first.id, carry: true }
 }
 
 const newDocId = (): string =>
@@ -150,6 +154,8 @@ export function duplicateWorkbook(doc: DashDoc, docId: string = newDocId()): Das
   // `template: true` means "every open starts a fresh document". A duplicate is
   // a document, not a template.
   delete clone.template
+  // which rows are which is between the copies of ONE workbook (sync/lines.ts)
+  for (const s of clone.sheets) if (s.kind === 'canvas') delete s.lines
   return clone
 }
 
@@ -191,7 +197,9 @@ export async function rememberVersion(doc: DashDoc): Promise<void> {
   if (isBodySealed()) return
   if (Date.now() - lastVersionAt < VERSION_EVERY_MS) return
   lastVersionAt = Date.now()
-  await addVersion(doc)
+  const out = { ...withUsedWords(doc) }
+  stampFits(out)
+  await addVersion(out)
 }
 
 // --- the dialog ---------------------------------------------------------------
@@ -271,12 +279,13 @@ export function openAbout(hooks: AboutHooks): void {
   card.append(d.h(t('Document properties')))
   const setMeta = (key: string, v: string) => {
     if (store.readOnly) return
-    const meta: DocMeta = store.doc.meta ?? (store.doc.meta = {})
+    const meta: DocMeta = { ...store.doc.meta }
     if (v) meta[key] = v
     else delete meta[key]
-    // an empty object is noise in a file whose bytes are the budget
-    if (!Object.keys(meta).length) delete store.doc.meta
-    store.touch()
+    // An edit like any other: written straight onto the document it reached nobody
+    // in a live workbook, and a copy that came back lost it. An empty object is
+    // noise in a file whose bytes are the budget.
+    store.commit(Object.keys(meta).length ? { op: 'setDocProps', props: { meta } } : { op: 'setDocProps', props: {}, drop: ['meta'] })
     hooks.onDirty()
   }
   const META: Array<[string, string]> = [
@@ -371,7 +380,17 @@ export function openVersionHistory(hooks: AboutHooks): void {
         // a way back AFTER, when the reader can see what they agreed to.
         offerUndoRestore(hooks, before, t('Restored the version from {when}.', { when: stamp }))
       })
-      return b
+      // SHOW CHANGES (cellhistoryui.ts): mark the cells that differ from this
+      // version, without restoring anything. Beside the row, not inside it —
+      // a button inside a button is not a thing.
+      const show = document.createElement('button')
+      show.className = 'dx-btn dx-about-vershow'
+      show.textContent = t('Show changes')
+      show.addEventListener('click', () => { if (showChangesSince(snap.at, snap.json)) close() })
+      const line = document.createElement('div')
+      line.className = 'dx-about-verline'
+      line.append(b, show)
+      return line
     }))
   })
   const foot = d.actions(d.button(t('Close'), close))
@@ -387,7 +406,7 @@ export function openVersionHistory(hooks: AboutHooks): void {
  * copied, or null when the browser refused the clipboard.
  */
 export async function copyDocJson(doc: DashDoc): Promise<string | null> {
-  const text = JSON.stringify(docForExport(doc), null, 2)
+  const text = JSON.stringify(withUsedWords(docForExport(doc)), null, 2)
   try {
     if (!navigator.clipboard) return null
     await navigator.clipboard.writeText(text)

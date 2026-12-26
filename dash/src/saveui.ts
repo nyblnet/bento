@@ -62,6 +62,9 @@ import { duplicateWorkbook, openVersionHistory, openReplaceJson, copyDocJson, ty
 import { ICONS, menuLabel } from './icons.ts'
 import { docBytes, docBudget, type DashDoc } from './model.ts'
 import type { Store } from './store.ts'
+import { stampFits } from './sheetfilter.ts'
+import { withUsedWords } from './words.ts'
+import { mintCollab } from './sync/online.ts'
 import { t } from './i18n.ts'
 
 export interface SaveMenuHost {
@@ -92,14 +95,28 @@ const clone = (doc: DashDoc): DashDoc => JSON.parse(JSON.stringify(doc)) as Dash
 
 let toastTimer: number | undefined
 
-export function toast(message: string): void {
-  document.querySelector('.dxs-toast')?.remove()
+/** One message at a time: a new one replaces the last. One that has to be read (`stands`) stays until it
+ *  could be seen for 8 s, whatever else is said; the others, errors too, come up right above it meanwhile. */
+export function toast(message: string, stands = false): void {
+  const standing = stands ? null : document.querySelector<HTMLElement>('.dxs-toast-stands')
+  for (const old of document.querySelectorAll('.dxs-toast')) if (old !== standing) old.remove()
   const el = document.createElement('div')
-  el.className = 'dxs-toast'
+  el.className = stands ? 'dxs-toast dxs-toast-stands' : 'dxs-toast'
   el.textContent = message
+  if (standing) el.style.bottom = `${window.innerHeight - standing.getBoundingClientRect().top + 8}px`
   document.body.appendChild(el)
   clearTimeout(toastTimer)
-  toastTimer = window.setTimeout(() => el.remove(), 3600)
+  if (!stands) { toastTimer = window.setTimeout(() => el.remove(), 3600); return }
+  // (time in a window that is in the background does not count: nobody sees it there)
+  let left = 8000, since = 0, timer: number | undefined
+  const count = (): void => {
+    clearTimeout(timer)
+    if (since) left -= Date.now() - since
+    since = document.visibilityState === 'visible' ? Date.now() : 0
+    if (!el.isConnected || left <= 0) { el.remove(); document.removeEventListener('visibilitychange', count) } else if (since) timer = window.setTimeout(count, left)
+  }
+  document.addEventListener('visibilitychange', count)
+  count()
 }
 
 /**
@@ -244,7 +261,7 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
     return true
   }
   const failed = (err: unknown): void =>
-    toast(t('Save failed — {why}').replace('{why}', err instanceof Error ? err.message : String(err)))
+    toast(t('Save failed — {why}', { why: err instanceof Error ? err.message : String(err) }))
 
   // FILE operations only, as in slides: everything that goes to OTHER PEOPLE —
   // the reading copy, an invite, a view-only follower — lives in Share.
@@ -281,9 +298,12 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
         // The `null` cast is the same KERNEL GAP dropopen.ts names: nothing
         // needed to RELEASE a handle until a document could stop belonging to
         // its file, and `adoptFileHandle` types its argument non-null.
+        // Its keys come WITH it: minted afterwards they missed the file being
+        // written, and left it marked unsaved the moment it was saved.
+        const collab = await mintCollab()
         await afterPendingWrites(store, () => {
           adoptFileHandle(null as never)
-          store.replaceDoc(duplicateWorkbook(store.doc, newDocId()))
+          store.replaceDoc({ ...duplicateWorkbook(store.doc, newDocId()), collab } as unknown as DashDoc)
         })
         const out = await saveRevision(store, (snap) => saveFile(snap, true),
           (r) => r === 'saved' || r === 'saved-as' ? 'open-file' : r === 'downloaded' ? 'download' : 'nowhere',
@@ -365,6 +385,8 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
  */
 export async function writeExport(doc: DashDoc, suffix: string, done: string): Promise<void> {
   try {
+    doc = { ...withUsedWords(doc) }
+    stampFits(doc)
     const ok = await writeUpdatedFileAs(await serializeAuto(doc), doc, { suffix })
     if (ok) toast(done)
   } catch (err) {

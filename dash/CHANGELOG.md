@@ -16,6 +16,777 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **A new workbook contacts nobody until you share it.** Saving one used to be
+  enough: opening the file again connected it to a live session. Inviting
+  someone, sending a view-only copy or **Go live** turns sharing on, before the
+  copy is written. Files you already have behave as they did.
+- **"Save as new workbook…" leaves the live session.** The window stayed in the
+  old workbook's session and sent it the new one's edits. The same goes for
+  another file dropped onto a live window.
+- **Going live in one window takes the workbook's other windows live too.** They
+  are the same workbook, but the second one's edits were not passed on, and
+  saving it wrote the file as not shared. Stop sharing is still for one window.
+  A window you open later from the file as it was before is live too.
+- **A workbook gets its keys when you first share it.** It had them from the
+  moment it was made, so a copy you had given somebody before could have joined.
+  Such a copy is a workbook of its own now. Save after sharing: until the file
+  has the new keys, closing it asks first. If you forget, sharing the old file
+  again in the same browser leads back to the same people.
+- **Reset access counts for all of this browser.** Your other windows with the
+  workbook switch off and say so, and so does an older file you open later.
+- **Undone rows are whole.** If a colleague had changed a column's type, or deleted
+  a column and undone that, the rows you brought back were empty in it.
+- **Deleted text is no longer in the files.** A deleted row's text, or what a
+  cell said before you typed over it, stayed inside every file dash wrote, a
+  view-only copy for somebody else included. Undo still brings it back. A
+  deleted sheet is in no file either, not in an invite, and is not sent to
+  somebody who joins later. The same goes for deleted rows, columns and comments
+  in a shared workbook. Whoever had the workbook open can still undo it. If
+  somebody was typing there at that moment and nobody who has the text is still
+  there, dash says which cells could not be brought back. Two places still hold
+  such text for a while: a live session, until it next tidies up its edits, and your own
+  file, for changes that have not been sent yet. When you delete a sheet of a
+  shared workbook, dash says that people who already have it may still have it.
+- **You can type in a column whose formula you took away.** Nothing was written
+  there before, and in a shared workbook the others did not see it.
+- **Changing a number column into a Link clears it for you as for everybody.**
+  The numbers stayed in the window of the person who made the change.
+- **A correction in a Link column that reads its own cell says so.** Making a
+  spreadsheet of that dataset failed.
+- **Many rows at once no longer hold up a shared workbook.** Ten thousand rows
+  brought back by an undo took half a minute in the other windows, and twenty
+  thousand rows put in at one place were sent as eighty megabytes.
+- **Offline mode ends a live session in every open window at once,** and each comes back live by itself
+  when you switch it off, with what you typed meanwhile.
+- **Filter a list on a spreadsheet.** Ctrl+Shift+L (⌘⇧L on a Mac) puts a button in each header; so does the
+  command palette. Pick values or a condition and press **Apply filter**. As in
+  Excel and Google Sheets, the rows are hidden for everybody in the workbook, and
+  `SUBTOTAL`, `AGGREGATE` and the status bar count what shows. Several columns can
+  have a condition. Alt+↓ on a header opens its menu, and the whole menu works
+  from the keyboard. Copy, Delete, fill and formatting leave filtered rows alone;
+  a paste goes into the rows as they lie, and dash says how many cells do not
+  show. Sorting orders the rows that show, and hidden ones stay where they are. A
+  row does not come or go while you type: press **Apply again**. If somebody else
+  filters while you work, dash says so, and where the text is that you had just
+  written.
+- **A table grows when you type below or beside it.** On a spreadsheet, what you
+  type, paste or fill into the empty row right below a table becomes a row of it:
+  calculated columns fill themselves, and `Sales[Amount]` follows. In the empty
+  column beside it, it becomes a column; type a heading first and it is the
+  column's name. One undo takes back both; **Keep it out of the table** makes it
+  loose cells again. Tab in the last cell adds a row, above the totals too. If two
+  people type there at the same moment, each gets a row or column. Below a row of
+  totals nothing grows, as in Excel.
+  A new column keeps what you type: a word in a yes/no column stays a word, an
+  `n/a` among numbers leaves them numbers, and `$6.50` below `$5` shows its cents.
+- **Type over a table's heading** on a spreadsheet to rename the column.
+- **Double-click opens a cell again,** on a spreadsheet and in a dataset; it did
+  nothing. In an open cell, a click puts the cursor where you click.
+- **Text under a table is no longer lost from sight.** Cells that a table lies
+  over, because it grew while somebody else wrote there, are named until somebody
+  puts them below it or leaves them there.
+- **Sorting a spreadsheet's list moves its records.** What a colleague types
+  while you sort lands in the record they typed it for, also when they were
+  offline. If you both sort at the same moment, one order stands for everybody
+  and dash tells whoever made the other. A sort of 10,000 rows sends 50 KB; it
+  was over a megabyte. In a list with a formula that reads another row, such as a
+  running total, a sort still writes the cells anew.
+- **A filter goes to Excel and comes back.** The same rows are hidden, and lists,
+  dates, comparisons, text conditions and the largest or smallest are conditions
+  you can change. Others, such as above average or a colour, keep their rows
+  hidden and are named after the import. A filtered worksheet opens as a
+  spreadsheet, also where it would have been a dataset.
+- **Numbers from Excel keep their thousands separator.** The formats `#,##0` and
+  `#,##0.00` were dropped on import, and 1,200.00 showed as 1200. A time in
+  Excel's own `h:mm` shows as 8:30 and no longer as 08:30:00.
+- **A filtered Excel table opens filtered.** A worksheet with an Excel table came in
+  as a dataset, with every row shown. If the table is filtered, or there is anything
+  above, below or beside it, such as a total, the worksheet opens as a spreadsheet
+  with every cell in its place, and the import says so. A total below a table used to
+  become one of its rows.
+- **In a view-only copy you can filter for yourself.** The rows and the totals
+  follow on your screen, dash says "Filtered only for you", and the workbook is
+  as it was. On a protected sheet people can filter if you tick **People may
+  filter**.
+- **An older dash shows every row of a filtered sheet and keeps the filter.** If the
+  workbook was changed there, this version shows every row on opening and says so,
+  to everybody who has it open.
+- **An Excel workbook goes on calculating.** Formulas that read other sheets,
+  defined names, Excel tables and array formulas arrived as fixed numbers. They
+  are live now: change an input on one sheet and the summary on another follows.
+  Every result is compared with the one Excel stored. Where dash comes to an
+  error, or has no such function, Excel's value stays and the cell is marked.
+  Where the result is a different one, the cell is marked with Excel's value, and
+  the import says which cells and both numbers. Names, tables and array formulas
+  go back to Excel, and so do the results, for programs that only show a file. A
+  second import with the same sheet names gets names of its own.
+- **Totals over whole columns are faster.** A hundred SUMIFS over the same 20,000
+  rows read them once.
+- **Formulas give Excel's answers.** Every function is checked against
+  Microsoft's own examples. Results that change: MOD with a negative, `^` twice
+  in a row, ROUND, ROUNDUP and ROUNDDOWN of negatives, FLOOR and CEILING with a
+  multiple, `*` and `?` and `<>` in COUNTIF and its family, SUBSTITUTE with an
+  occurrence, PROPER, IF and AND over an error, IRR with a guess, CORREL with
+  gaps, XLOOKUP's match modes, and VLOOKUP and MATCH without their last
+  argument, which now find the nearest value as Excel does.
+- **Times add up.** `=SUM()` over times was 0. It is hours, shown as hours, and
+  30 hours is 30:00 and not 6:00. Dates count in COUNT, MAX and AVERAGE.
+- **A dataset cell you correct is the one that counts.** Calculated columns, the
+  totals, sorting, pivots, stories, CSV and print used the number you had
+  replaced.
+- **Typing is never cut short.** The sheet redrawing under an open cell ended the
+  entry after a letter or two: in a column or row the window cuts off, when a
+  colleague edited, when the window changed size. The cell stays open now, with
+  the caret where it was. If somebody deletes the row, your words stay until you
+  let them go.
+- **Two spaces are two spaces.** The second was stored as a no-break space, which
+  TRIM, COUNTIF and lookups do not match. Spaces at the start or end of a text in
+  a spreadsheet are kept too, as in Excel.
+- **Typing a value over a calculated cell changes that cell.** It replaced the
+  formula of the whole column, without the first key. The cell gets a mark;
+  Delete calculates it again. `=` opens the column's formula.
+- **TRUE and FALSE are shown as words.** FALSE looked like an empty cell.
+- **A value typed over an imported Excel formula goes back to Excel.** The old
+  formula was exported in its place.
+- **Charts straight from a spreadsheet's cells.** Select cells, or one cell in a
+  block, and press Chart: the chart sits on the sheet, beside the numbers. The
+  panel says which row and column it took for names, and you can change that,
+  type another range, or switch rows and columns. It follows the cells, and says
+  so when they are deleted. Move and size it with the mouse, a finger or the
+  arrow keys; Ctrl+Alt+5 goes to it. Several per sheet, in print and in view-only
+  copies too. Charts in an Excel file come in, and yours go out as real Excel
+  charts; what dash draws differently (stacked, sideways and 3D bars) is said.
+- **The labels of a chart's axes are never cut off**, however long the amounts,
+  on screen and on paper. The `£` of £300,000 was.
+- **An empty cell is a gap in a line chart**, not a drop to zero, and scatter
+  charts draw their points, dates included. Both were wrong for datasets and in
+  stories too.
+- **Work restored after a crash reaches everyone.** In a shared workbook,
+  Restore showed it on your screen only, over what others had done since, and
+  the file could lose it again. Now only your changes are put back. A cell
+  somebody changed since keeps their value, and the bar tells you which and what
+  you had. If the file was saved by somebody else in between, it is left alone
+  and you can open your version as a separate workbook. In any workbook, Restore
+  now keeps what you typed since opening it.
+- **Copies of a shared workbook edited apart come together.** Two people who
+  edited saved copies and went live later each kept their own version for good.
+  The file of a shared workbook now holds what is needed to combine them: which
+  edits it has, and those nobody else has yet. That can include text that was
+  deleted. A workbook you have not shared, one you stopped sharing, and a
+  view-only copy hold none of it.
+- **A column or tab put between two that were added at one spot stays there for
+  everyone.** The others saw it after both.
+- **Bringing back a deleted tab gives everyone the same tab**, with everything
+  that others typed, added or changed in it before they heard that it was deleted.
+- **A large edit reaches everyone, and so does the next one.** A paste or an
+  imported sheet over about 1.4 MB went to nobody, and nothing that person did
+  afterwards arrived either, with no message. It now goes in parts. An edit over
+  40 MB still cannot, and says so; what follows it does arrive.
+- **Imports, pivot fields, charts, dashboards and the workbook's properties
+  reach the others live.** They
+  changed only the copy they were made in. Two people changing one pivot, or
+  the dashboards, at the same moment: the last one wins. An import can now be
+  undone.
+- **Undo is safe in a live workbook.** It never takes away what somebody else
+  wrote. If a colleague has typed over your cell since, or deleted or replaced what
+  the step was about, nothing is undone and dash says so. Of a thousand cells you
+  pasted, the one they changed stays, the others go back, and you are told how
+  many stayed. The next Undo goes on with your step before that. What they did beside it stays: you typed, they coloured the cell,
+  and undo takes back your text and leaves their colour.
+- **A deleted row, column or tab comes back to its place** when you undo, between
+  the rows it stood between, whoever has put rows in or taken some out since. A
+  column comes back with each value in its own row, and a tab that you moved goes
+  back although somebody has added another.
+- **A new name changes no number.** Give a tab, a dataset or a column another
+  name, one that is taken too ("Budget (2)", "Amount2"), or let two change names:
+  every formula, defined name, rule and conditional format goes along, in every
+  open copy, also one that a colleague is typing at that moment. Renaming a
+  dataset or a column used to leave `#REF!`, `#NAME?` or, when names changed
+  places, the other column's total. A dataset with a name of two words can be used
+  in formulas: `='Q3 deals'[Amount]`.
+- **What you type in a dataset is never lost without a word.** If a colleague deletes
+  the row, the column or the dataset at that moment, or makes a spreadsheet of it,
+  dash tells you what it was, and it is there again when they undo that. So are the
+  rows and columns you put in meanwhile, a new name and a new formula. Only when a
+  colleague changes the type of the column at that moment is it gone: you are told
+  what it was, to type it again.
+- **A double click on a tab renames that tab.** The tabs move a little when another
+  one opens, so the second click could fall on the next tab, and the name you typed
+  went over the first cell of that sheet. A right click or a drag right after the
+  first click is for the tab you pressed as well.
+- **Typing the name of a column goes on while a colleague works.** The heading was
+  closed in the middle of the word, with half a name that nobody else got, and the
+  rest went into a cell.
+- **A filter reads the same column after two have changed names.** So does a query.
+- **One bad cell from somebody else no longer stops the page,** and a file that has
+  one opens again.
+- **Changing a column's type converts its values for everybody.** The others
+  kept the old values under the new type.
+- **The automatic save writes a change of sharing or keys** when nothing else
+  was edited.
+- **Every workbook opens.** One whose first tab was a pivot did not open at
+  all, nor one with no sheets or with a kind of sheet this build does not know
+  in front. A workbook with nothing dash can draw gets a blank sheet and says
+  so; everything else in it is kept. A workbook of spreadsheets only can be
+  dropped in and restored from Version history.
+- **The Excel export says what it leaves behind.** Grouped rows and columns, and
+  protection, are named for each sheet that has them.
+- **Comments are threads, like Sheets and Excel 365.** Reply, edit or delete
+  your own comment or reply ("(edited)" shows, and the file records when),
+  resolve (it says who resolved it) and reopen. **Ctrl+Alt+M** (Sheets) and
+  **Shift+F2** (Excel) comment on the selected cell, or open its thread if it
+  has one; Escape closes it. Type **@** to mention a name this workbook knows
+  — a comment author or someone live in the session — picked from a list and
+  shown as a chip (there are no accounts, so nobody is notified). The 💬 pill
+  opens a **Comments panel** listing every thread in the workbook, filtered
+  by Open / Resolved / All, by sheet, and to the ones that mention you; a row
+  jumps to its cell, on its sheet. New fields (`edited`, `resolvedBy`,
+  `resolvedAt`, `mentions`) are optional and older builds keep them.
+- **A reply and a Resolve made at the same moment both survive.** Under live
+  collaboration a thread now merges per part — its text, its resolution and
+  each reply separately — instead of the whole sheet's comments being one
+  value where the last writer won. Undo follows the same rule: it takes back
+  your own change and leaves a reply someone made since, or a thread someone
+  deleted, as it is.
+- **Live sessions need the same sync version on both sides.** It is now 3. This
+  build and an earlier one ignore each other in a shared room instead of
+  drifting apart; files from an earlier build open with everything in them and
+  join the room as a new copy.
+- **Custom number formats speak Excel's whole code language.** Number format ▸
+  Custom… takes any Excel format code and the cell shows exactly what Excel
+  shows: up to four sections (positive;negative;zero;text), `[Red]`/`[Blue]`/
+  `[Color10]` colours, `[>=1000]` conditions, `0 # ?` placeholders, thousands
+  grouping and scaling (`0.0,,"M"` prints 1.2M), percent, `0.00E+00`,
+  fractions (`# ?/?`, `# ??/16`), literal text, `_)` spacing, `@`, and dates
+  and times down to `[h]:mm` elapsed hours and `ss.000`. The sample under the
+  Pattern field previews as the code is typed, in its colour, with example
+  codes to pick from. TEXT() uses the same engine, so it now matches Excel
+  for negatives (`-$1,234.50`, not `$-1,234.50`), rounding (1.005 is 1.01)
+  and every case above; a column imported from .xlsx keeps its code and now
+  displays it rather than an approximation. Separators and month names stay
+  the reader's own. No format change: the code is the `format` string dash
+  already stores, so an older dash keeps it intact.
+
+- **An Excel file opens as a spreadsheet.** Import Excel (and dropping a
+  .xlsx) used to turn every worksheet into a dataset, so a model lost its
+  layout: the title in A1 became a column name and the `=SUM` under the
+  figures became a data row. Now a worksheet that is not one clean table
+  arrives as a spreadsheet with every cell where Excel had it: formulas live
+  in place (Excel's last value and the formula text are kept where dash has
+  no equivalent function yet), number, date and time formats, bold, italic,
+  underline, colours, fills, borders, alignment and wrap, column widths, row
+  heights, the frozen pane and data validation on its own range. A clean
+  table (a header over rows of one type each, no formulas) and every Excel
+  table still arrive as datasets, and so does a sheet over 200,000 filled
+  cells. Export to .xlsx now writes spreadsheets too, with their formulas,
+  formats, widths and heights, so the file goes back to Excel intact.
+  Array formulas (Ctrl+Shift+Enter blocks and Excel 365 spills) keep Excel's
+  results and go back out as array formulas; a spreadsheet formula that
+  points into a dataset is written one row down, past the header Excel gets;
+  editing or clearing a cell whose formula dash could not run means the edit
+  is what goes back to Excel, not the old formula.
+- **Dates with a time keep the time.** A date-and-time cell in Excel's
+  built-in `m/d/yyyy h:mm` format came in as the date alone.
+- **Export respells references to datasets and renamed sheets.** A dataset
+  formula pointing at another dataset (`=Other!B1`) was written a row short,
+  and a sheet renamed for Excel's 31-character limit left its references
+  pointing at the old name.
+- **Accounting-formatted numbers import as numbers.** The `@` in the text
+  section of Excel's accounting format (`…;_(@_)`) was read as "this column is
+  text".
+
+- **Merged cells on a spreadsheet.** Select a range and choose Merge & centre,
+  Merge across, Merge cells or Unmerge cells in the cell panel (or
+  `bento.merge(mode, "B2:D3")` / `bento.unmerge()` from a script). A merge
+  paints as one cell spanning its rectangle with the top-left cell's value and
+  format, still paints when its first column is scrolled off, and selects as
+  one: a click anywhere in it selects all of it, the arrow keys step over it,
+  and typing edits the top-left cell. As in Excel, merging keeps the upper-left
+  value and asks before it discards the others (one undo puts them back), a
+  formula reads a covered cell as empty, and fill or paste that would split a
+  merge is refused with Excel's message. Tab and Enter inside a selected range
+  treat a merge as one stop and wrap past it; an array formula that would
+  spill into a merged cell shows #SPILL!, as in Excel; and Merge refuses a
+  ⌘-click multiple selection ("This action won't work on multiple
+  selections.") rather than merging the box around it, while Unmerge acts on
+  each selected range only. Merges sync between collaborators (two people
+  merging on one sheet at the same moment keep one person's merges — see
+  docs/DECISIONS.md). Stored as an optional `merges` list on the sheet; older
+  builds keep it when they save. Not yet in .xlsx: a workbook still imports
+  as datasets and exports datasets only, so merges wait for the
+  spreadsheet-kind .xlsx path (the `<mergeCells>` reader and writer are ready
+  for it).
+
+- **Gallery and form views.** **＋ New view ▸ Gallery** lays a table's rows
+  out as cards that fill the width (**Card size**: small, medium, large), each
+  titled by the record's primary field with the fields **Customize cards**
+  leaves shown, and a **Cover** image taken from a column naming one of the
+  document's own images (never fetched from the web). A card opens the whole
+  record beside the cards, with **Open in grid** to edit it there.
+  **＋ New view ▸ Form** is a form over the table's fields: **Edit form** sets
+  its title, description, which fields it asks for and in what order, which
+  are required, and each field's help text; **Preview** fills it in. **Submit**
+  adds one row — one undo step, one collaborator op — typed exactly as a cell
+  would be (`£1,500` is 1500, `40%` is 0.4), refusing an empty required field
+  or a value a column rule rejects with the grid's own words, every field at
+  once; the form then clears, whether Submit was clicked or Enter pressed in
+  a field. In **Edit form** a click straight after typing (Required, ↑ ↓, ✕)
+  takes on the first click and keeps the text typed. Typing in a form survives a collaborator's edit
+  landing mid-word. Both are saved on the view as new optional fields, so an
+  older build keeps them. Forms filled in by people without edit access are
+  still to come.
+- **Views on a table: saved grid views, kanban and calendar.** A bar above a
+  table shows "All rows" and every saved view as chips; **＋ New view** makes
+  a grid, kanban or calendar view, and a view's ▾ renames or deletes it. A
+  saved grid view keeps its filter, sort and hidden fields (**Hide fields**),
+  so switching away and back — or to another sheet and back — puts them back,
+  and a filter or sort changed while it is up is saved into it (one undo
+  step). A kanban stacks the rows by a category column (an enum, a column with
+  a list validation such as the starter's Stage, or any text column, chosen
+  under **Stack by**), with a lane per declared value even when empty; drag a
+  card to another lane, or press Alt+←/→ on it, and that one cell is written —
+  one undo step, one collaborator op. **＋ Add a card** adds a row already in
+  its lane. A calendar lays the rows out on a month by a date column; drag one
+  to another day to move it, time of day kept. Views are part of the file and
+  sync; which view is on screen is each reader's own and never an edit. Older
+  builds open the file as before and keep the views untouched.
+
+- **Linked records, lookups and rollups — with a UI.** A table column's type
+  chip now has a *Field kind* section: Link to another record, Lookup, Rollup,
+  Multiple select, URL, Email, Phone number, Rating and Duration (and back to a
+  plain field). A link shows its records as chips; F2, Enter, typing or a click
+  on the chips opens a searchable picker where each tick is one undo step. The
+  linked table gets a backlinks column that is derived, never stored — editing
+  it writes the owning link. Lookups and rollups (sum, average, min, max,
+  count, count values, join, all/any true) recompute when the linked values
+  change. Multiple select shows coloured chips from a fixed palette; Rating is
+  stars you click (click the lit top star to clear); URL, email and phone are
+  links only for http(s), mailto and tel — a `javascript:` URL stays text;
+  Duration shows h:mm:ss and reads 1:30, 90 (minutes) or 1h 30m. Older builds
+  open such files as their base type (text or number) and save them back
+  unchanged. Builds on the data model from #811.
+  Copying a link cell copies its records' names, and pasting names (or
+  typing them in the formula bar) links the matching records; Delete clears
+  the links; a paste over a backlinks cell edits the owning rows. A lookup or
+  rollup refuses typed and pasted values with a message, a formula column can
+  read a lookup, rollup or link the way the cell shows it (as can charts and
+  pivots of another sheet), and the type menu of a field-kind column offers
+  only kinds, so a link can no longer be turned into a Number by mistake.
+  Derived values are computed once per edit, not on every scroll.
+
+- **A row opens as a record card.** On a dataset, press Space on a selected
+  row (or click the ⤢ that appears in the hovered row's gutter) and the
+  properties panel shows that record as a form, as Airtable's expanded record
+  does: every field labelled, with an editor for its type — numbers through the
+  column's format, a date picker, a checkbox, a choice list for a Category or
+  a validation list — hidden columns included and marked, and computed columns
+  read-only with their formula shown. Edits go through exactly the grid's
+  entry rules (the same reading of `£1,200` and `15%`, the same refusal from a
+  reject rule) and each one is one undo. The record's comments are listed with
+  a box to add one. ↑/↓ or J/K step to the previous or next record in the
+  current sort and filter, and Escape closes the card, discarding an unsaved
+  draft as the grid's Escape does, and puts you back on the row. A date field
+  saves when you leave it or press Enter, so typing a year is one edit and one
+  undo, not one per digit. A cell with its own formula shows its source in the
+  field and the grid's result beside it.
+
+- **＋ adds a grid.** One click on ＋ beside the sheet tabs now adds a
+  spreadsheet named SheetN and puts the cursor on A1, ready to type — as in
+  Excel and Google Sheets. Shift+F11 does the same (not while typing in a
+  field or with a dialog open). It used to open a chooser
+  whose plain choice was a dataset; that chooser now sits on the ▾ beside ＋
+  (or a right-click on ＋), offering "New spreadsheet" and "New table
+  (dataset)". Existing datasets are unchanged.
+
+- **A command palette: ⌘K (Ctrl+K), or ⇧⌘P.** Type a few letters of what you
+  want — "freeze", "pivot", "insert sheet", "pdf", "version" — and Enter runs
+  it. Nearly forty commands: new dataset or spreadsheet, formula column, chart,
+  pivot, dashboard, story, comment, find, fill down, paste special, split into
+  columns, sort, sort and filter, freeze and unfreeze, conditional formatting,
+  validation, next and previous sheet, CSV and Excel in and out, print, share,
+  go live, version history, start from scratch, About, Settings and the
+  shortcut card. Each one runs exactly what its menu item or key runs, shows
+  its shortcut, and is greyed with the menu's own reason where it cannot run
+  (Chart on a spreadsheet says why). It finds a command by its name in your
+  language and by its English name and the words Excel and Sheets use; the
+  ones you used last come first. Escape closes it and puts you back in the
+  grid. The shortcut card lists it. Pressed while a cell is being edited, it
+  commits the cell first (an entry the cell refuses keeps its editor, and the
+  palette stays shut); Go live is offered only when the Share menu offers it.
+
+- **See who is where, and follow them.** In a live session each
+  collaborator's selection is outlined over the cells in their colour, with
+  their cursor ringed and their name on a flag; the sheet tabs carry a dot
+  for each person on that sheet; and an avatar strip beside Share follows a
+  person on click — their sheet and their cell, tracked as they move, until
+  you click, type or scroll. Clicking or tabbing to an avatar works while
+  that person is moving: the strip is updated in place, not rebuilt with
+  every update they send. On a dataset the cursor follows the RECORD, so a
+  collaborator sorted differently from you still points at the right row.
+  Presence never enters the file, travels end-to-end encrypted with the rest
+  of the session, and everything a peer sends is checked before it is drawn.
+  "Joined" and "left" are no longer said every time a background tab's
+  heartbeat runs late.
+
+- **Adding, deleting and reordering sheets now converges under collaboration.**
+  A sheet added by one collaborator used to appear FIRST in everyone else's
+  tab strip; a deleted sheet (or one removed by undo or Convert to range)
+  stayed on the other copies and came back to everyone on the next exchange;
+  and dragging a tab to a new place did not reach anyone. Each of these now
+  travels as a small sheet insert / delete / move op (the ones every current
+  collaborator already understands — no sync version change), so every copy
+  shows the same tabs in the same order. A delete wins over an edit made
+  inside that sheet at the same time; undoing the delete brings the sheet
+  back with that edit. Several
+  sheets added or removed in one step (undoing a multi-sheet delete, Start
+  from scratch and its undo) keep their order on every copy too.
+- Deleting the sheet on screen together with its neighbour in one step no
+  longer stops with "grid needs a table sheet": the view moves past both.
+
+- **Excel's keys do what an Excel user's hands expect.** ⌘R (ctrl+R) fills
+  right; ⌘D and ⌘R on a single cell copy the cell above / to the left; ⌘Enter
+  while typing puts the entry into every selected cell (a formula relative to
+  each) as one undo; ⌘; and ⌘⇧; enter today's date and the time as static
+  values; Alt+= proposes =SUM over the numbers above, or to the left; ⌘`
+  shows formulas in their cells (view only, never saved); ⌘1 opens the Cell
+  panel; ⇧F2 comments on a dataset cell; ⌘End goes to the last used cell
+  rather than the empty rows past it; and F2 puts the caret at the end, so
+  typing appends instead of replacing. ⌘↓ from an empty cell now stops on the
+  FIRST cell of the next block, as Excel does (it ran to the block's end).
+- **The fill handle continues Excel's lists.** Mon → Tue, January → February,
+  Jan → Feb, and quarters wrap Q4 → Q1 (they ran on to Q5), in the seed's
+  own capitals. Ctrl-drag (⌥ on a Mac) is Excel's inverse fill — a single
+  number counts up, a series is copied — and double-clicking the handle fills
+  down as far as the neighbouring column goes, stopping before any cell that
+  already holds something.
+- **On a dataset, these keys address the file's cells, not the screen's.**
+  ⌘R and ⌘Enter move a formula's references by the file's columns, hidden
+  ones included, as paste does; Alt+= names the file's rows and columns, and
+  on a sorted or filtered view whose numbers are not one run of the file it
+  proposes an empty =SUM() rather than a range over other cells.
+
+- **Conditional formatting has Excel's icon sets and the rules people miss.**
+  Icon sets (3 arrows, 3 traffic lights, 3 symbols, 4 ratings, 5 quarters,
+  5 ratings) with Excel's default 33/67 (25/50/75, 20/40/60/80) percent
+  cut-offs, editable as percent, percentile or number, plus Reverse and Show
+  Icon Only; top/bottom N **percent** (Excel's INT(count × N%), at least one);
+  above/below average (or equal); unique values; and "a date occurring"
+  (yesterday, today, tomorrow, last 7 days, last/this/next week, last/this/next
+  month; weeks run Sunday to Saturday). Any highlight rule can say **Stop if
+  true**: where it matches, the rules above it do not paint. Icons are drawn
+  from a fixed built-in set with createElementNS. The five new rule kinds are
+  additive — an older build paints nothing for them and keeps them.
+- **Conditional formatting travels in .xlsx, both ways.** Export writes
+  `<conditionalFormatting>` with its `<dxfs>` (cell value, text contains/begins/
+  ends, blanks, top/bottom N and N%, above/below average, duplicate/unique,
+  dates occurring, icon sets, colour scales, data bars), with Excel's priority
+  order and Stop If True; import reads the same back onto columns, including
+  Excel's whole-column ranges (`A:A`, `$B:$B`, `1:1048576`). **Formula rules
+  cross too**: Excel's `=$B2>100`, written for the range's top-left cell, comes
+  in as `[Amount] > 100` (same-row references by column name, relative columns
+  shifted per column, a fixed whole-data range as the column inside SUM/AVERAGE/
+  MIN/MAX/COUNT/MEDIAN, `^` grouped as Excel groups it), and goes back out the
+  same way. On a **date column** a comparison with a date crosses as Excel's
+  serial and comes home as the date. What cannot be carried — formulas outside
+  that subset, a ranking or text rule on dates (Excel ranks the serials; dash
+  ranks numbers), a ranking rule over several columns, a std-dev band, theme
+  colours, a range no reader can place — is counted and named in the import or
+  export notice, never guessed and never dropped in silence.
+- **A formula rule can read the sheet's other columns in the grid and in
+  print.** `value > [Target]` was documented in the rule panel but the grid
+  never bound `[Target]`, so the rule matched nothing.
+
+- **Goal Seek: Data ▸ Goal Seek…** on a spreadsheet, as in Excel's What-If
+  Analysis. Set cell (the selected cell is offered), To value, By changing
+  cell; it finds the number that makes the formula reach the target, starting
+  from what the cell holds (x² = 49 from 1 is 7, from -1 is -7), with Excel's
+  defaults of 100 iterations and 0.001. The status card says "Goal Seeking
+  with Cell B1 found a solution" (or "may not have found a solution") with the
+  target and current value; OK keeps the answer as one edit that one Undo
+  takes back, Cancel writes nothing. It refuses as Excel does — "Cell must
+  contain a formula.", "Cell must contain a value." — and nothing is written,
+  or sent to a collaborator, while it searches.
+  To value is read the way a typed cell is, in your own decimal separator
+  (`0,5` is a half in German; `50%` is 0.5). Each try recomputes only the
+  formulas the Set cell actually reads, so a large workbook stays responsive:
+  a sheet with 20,000 unrelated formulas used to lock the page for over a
+  minute on a search with no answer, and now takes under two seconds.
+
+- **A data story presents on two screens, like a slides deck.** Each story
+  step has speaker notes, edited in the story panel under its caption.
+  **Presenter view** turns this window into the presenter's screen — the
+  current step, a preview of the next one, the notes, an elapsed timer (click
+  to reset) and "Step 2 of 5" — and opens the story itself in a second window
+  for the projector; double-click that window for full screen. It works from
+  a file opened off disk, with no network. The notes never reach the audience
+  window. Keys match slides in both windows and in the single-screen show:
+  → Space PageDown forward, ← PageUp back (what presentation clickers send),
+  Home/End, B black screen, W white screen, M reduced motion, Esc to finish.
+  Reduced motion is honoured on both screens. Older builds keep the notes
+  when they re-save the file.
+- **While a story is on screen, the keyboard belongs to the show.** A key the
+  show does not use — Delete, typing, Enter, Ctrl+Z, a paste — used to fall
+  through to the grid behind it and could edit the workbook mid-presentation.
+  Now it goes nowhere, and Tab stays inside the show.
+
+- **Area, Donut and Combo charts, with a secondary axis.** The chart editor's
+  Type now offers Area (a line filled to the axis), Donut (a pie with Excel's
+  75% hole) and Combo (pick Bar or Line per series; Excel's default — the first
+  series columns, the rest lines). A combo series can go on a secondary axis,
+  drawn on the right in its own format, so £ and % share a chart without the
+  percentages flattening to nothing. An area, like a line, is refused over
+  categories with no order until you say "Draw a line anyway". Undoable like
+  every chart edit. Stored as a `variant` beside the chart's existing `kind`
+  (area → line, donut → pie, combo → bar), so an earlier build still draws the
+  chart, losing only the fill, the hole or the lines; a kind from a later build
+  is kept and drawn as columns.
+
+- **Page setup, as in Excel, saved with the sheet.** Print ▸ Page setup… sets
+  orientation, paper (Letter, A4, Legal, A3), margins and scaling — a custom
+  %, fit all columns on one page, fit all rows on one page, or fit the sheet
+  on one page — plus gridlines, row and column headings, centring on the page
+  and a header and footer with page numbers ("Page 3 of 12", the sheet name,
+  the workbook name, the date). On a spreadsheet sheet it also sets a **print
+  area** (typed, or taken from the selection) and **rows to repeat at top**,
+  which print again at the top of every page. Each choice can be left to the
+  Print dialog instead. The setup is a new optional `pageSetup` field on the
+  sheet (older builds keep it untouched), syncs to collaborators as one value,
+  is one undo step, and goes to and from Excel's `pageSetup`, `printOptions`,
+  `pageMargins` and `headerFooter` on exported and imported datasets.
+  Page numbers print through CSS `@page` margin boxes, which Chromium-based
+  browsers draw; elsewhere the page prints without them.
+  Deferred: exact margins in inches (Excel's are mapped onto narrow, normal
+  and wide), print area and title rows on dataset sheets, page break preview,
+  and Print_Area / Print_Titles in xlsx for spreadsheet sheets until dash
+  exports those sheets to Excel.
+  An Excel "fit to W pages wide by H tall" the presets cannot say (2 by 3,
+  say) shows in the dialog as its own choice and is kept on OK, never
+  rewritten to one page; and fitting to one page wide no longer drops the
+  last column onto a second page when the fitted width rounds a hair over
+  the paper's.
+
+- **Flash Fill (⌘E / ctrl+E, and Data ▸ Flash Fill).** Type "John" beside
+  "John Smith" and press the key: the rest of the column fills with first
+  names. One or two examples are enough for last names, initials (J.S.), the
+  user part of an email, "Smith, John", first + last from two columns, the
+  digits of "Order #12345", an area code, or capitalising. It works on a
+  spreadsheet (the block around the active cell, columns on either side as
+  sources) and on a dataset (the whole column, from the other columns). It is
+  one undo, never writes over a cell that already holds something, says how
+  many cells it changed, and when no pattern explains every example it says
+  "Flash Fill didn’t find a pattern" instead of guessing.
+  A constant word keeps its letters even when one of them begins a source
+  word: "Smith (Sales)" fills "Jones (Sales)", and "Mr. Smith" beside
+  "Mark Smith" fills "Mr. Lovelace", not "Jones (Jalej)" or "Ar. Lovelace".
+
+- **Named ranges, the Excel way: a Name Box, a Name Manager and Create from
+  selection.** The box left of the formula bar is a field now. Type `J2` or
+  `Sheet2!B2:C4` and Enter to go there; type a defined name to select what it
+  names, on whichever sheet it lives; select a range and type a new name to
+  define it (`Sales` → `Scratch!$J$2:$K$4`). While you drag it reads `3R x 2C`,
+  and a selection that is exactly a named range shows the name. Its ▾ lists the
+  names and opens the **Name Manager** (Ctrl+F3: filter, edit name / refers to /
+  comment, delete) and **Create from selection** (Ctrl+Shift+F3: top row, left
+  column, bottom row, right column). Renaming a name rewrites every formula that
+  uses it in one undo step; deleting one leaves them reading `#NAME?`, as Excel
+  does. Names follow Excel's rules — no `A1`- or `R1C1`-shaped names, 255
+  characters, case-insensitive uniqueness — and say why when refused. Defined
+  names now sync per name between collaborators, so two people naming two
+  ranges at once both keep theirs; two people typing the same name in
+  different case end up with one name, the same on every copy. `TRUE`,
+  `FALSE` and names containing a word the sync layer cannot carry
+  (`x.constructor`) are refused, and a rename that would make a dataset's
+  formula read one of its columns instead of the name is refused rather than
+  changing the answer.
+
+- **Pivot tables show values as a share, a difference, a running total or a
+  rank.** Each value in the field editor has Excel's "Show values as": % of
+  grand total, % of column total, % of row total, % of parent row total,
+  difference from previous, % difference from previous, running total in and
+  rank largest to smallest, with a base field where the mode walks one. Blank
+  groups stay blank; a zero denominator is #DIV/0! and a missing base item
+  #NULL!, as in Excel.
+- **Pivot date fields group by years, quarters, months and days.** Tick the
+  levels on a date field in Rows or Columns and it becomes Years › Qtr1..Qtr4
+  (or months, in your language's short names), in time order whatever order
+  the rows are in. Text that is not a date is reported, not guessed.
+- **Sort a pivot row field by its values, and keep only the top N.** Largest
+  first, smallest first, or data order; Top N keeps ties at the cut, and the
+  totals are of the items shown. All of these are new optional fields on the
+  pivot: an older dash opens the file and shows the plain pivot.
+- **Show a pivot value plain and as a percentage side by side.** ⧉ on a value
+  adds it again with another calculation (Sum of Revenue next to Sum of
+  Revenue as % of grand total), and the header names which is which. A sort
+  or Top N follows the value it ranks by — changing Sum to Max keeps it,
+  removing the value clears it — and a menu picks which value it ranks by.
+
+- **Checkboxes and dropdown chips in cells.** Insert ▸ Checkbox (toolbar, or
+  the Checkbox switch in the panel's Validation section) turns the selected
+  spreadsheet cells into checkboxes; pressed again it turns them back. The
+  value is the boolean — blanks become FALSE, existing values are kept — so
+  `=COUNTIF(B2:B20,TRUE)` counts the ticks. Click a box or press Space to
+  toggle (a mixed selection ticks all; all ticked unticks all), one undo step
+  each; Delete unticks a box (it stays a checkbox holding FALSE, as in
+  Sheets, so `=COUNTIF(…,FALSE)` counts every empty box); a formula's box is
+  read-only, and so is a dataset tick set by a per-cell formula. A dataset's Yes/No column draws the
+  same checkbox and toggles the same way. A list-validated value now draws as
+  a coloured chip (a fixed palette by option position), and the ▾ picker has
+  a search field: Alt+↓ opens it, typing filters, ↑/↓ and Enter pick, Escape
+  cancels. Stored as an optional `check: true` on the cell — older builds
+  show the boolean and keep the field.
+
+- **Cell history and Show changes.** "Show edit history" in a spreadsheet
+  cell's properties (or ⌘⌥⇧H / Ctrl+Alt+Shift+H) lists the values the cell
+  held before, newest first, each with the time a kept version recorded it
+  and shown exactly as the formula bar shows it (`50%`, `$300.50`, a typed
+  date — never the stored 0.5 or a spurious apostrophe), and — in a live session — who last wrote it: you, or the name a collaborator
+  is announcing now. Version history gains "Show changes" beside each version:
+  every cell whose value, formula or entered form differs from it (retyping
+  5 as 500% counts; adding decimals does not) is ringed on the grid,
+  with a count and a Hide button. Both read the version timeline this browser
+  already keeps (about one per two minutes of editing) and the sync session's
+  own registers: nothing new is written to the file, to the browser or online,
+  and a password-protected workbook, which keeps no versions, says so.
+
+- **Protect sheets and ranges against accidental edits.** In the properties
+  panel's new Protection section: untick **Locked** on the cells people should
+  still fill in (every cell starts locked, as in Excel), then set **Protect
+  sheet** to *Block edits* (Excel's Protect Sheet: typing, paste, fill,
+  Delete, cut, sort, insert and formatting on a locked cell are refused with
+  Excel's message) or *Show a warning* (Google Sheets' warning mode: "You are
+  trying to edit a protected cell", with **Edit anyway**). **Protect range…**
+  fences an A1 range or a defined name with a description, in either mode,
+  on an unprotected sheet. A protected sheet wears a lock on its tab, and
+  **Show protected ranges** hatches every fenced cell. It is a guard against
+  mistakes and says so: there is no password (Excel's is not security
+  either), anyone who can edit the workbook can turn it off, builds before
+  this one ignore it (and edit freely), and a collaborator's edit is never
+  blocked on arrival. Format: `protect` and `protectedRanges` on the sheet,
+  `unlocked: true` on a cell — all optional, all round-tripped by older
+  builds.
+  Inserting or deleting rows and columns on an unprotected dataset still
+  updates the formulas on a protected sheet that read it, as Excel does; a
+  row or column shift that would move a protected range's cells is refused.
+
+- **A chart in a cell: `=SPARKLINE(data, [options])`.** Google Sheets'
+  function, with its options: `charttype` line (default), column, winloss or
+  bar; `color`, `negcolor`, `highcolor`, `lowcolor`, `firstcolor`,
+  `lastcolor`, `color1`/`color2` (bar), `axis`/`axiscolor`, `linewidth`,
+  `ymin`/`ymax`, `max` (bar), `empty` ("zero"/"ignore"), `nan`
+  ("convert"/"ignore") and `rtl`. Options are written as Sheets writes them —
+  `{"charttype","column";"color","red"}` — or as a two-column range of names
+  and values. The cell's value is blank, so a formula reading it, a CSV and a
+  copy see an empty cell. The drawing follows the theme until a colour is
+  given, and a colour that is not a colour (a `url()`, a quote) is ignored.
+  It draws on spreadsheet sheets; nested inside another function (`IF(…,
+  SPARKLINE(…))`) it is blank. Excel has no SPARKLINE: an xlsx export keeps
+  the formula text, with no value, and says so.
+- **Array constants: `={1,2;3,4}`.** Excel's constant syntax — `,` between
+  columns, `;` between rows, constants only — spills on a spreadsheet and
+  can be handed to a function: `=SUM({1,2,3})` is 6. A one-value constant is
+  a plain value, so a formula written `x*{2}` still means `x*2`. In a cell,
+  two arrays of different shapes pair as in Excel: `={1,2}+{1;2}` is the 2×2
+  {2,3;3,4}, and a position past the end of the shorter one is #N/A. In a
+  table column, which holds one value per row, a constant of more than one
+  value is #VALUE! with a reason. A sparkline over a very long range (200,000
+  values) draws instead of stopping the grid.
+
+- **Formulas help you while you type them, in the cell and the formula
+  bar.** Typing `=SU` drops a list of matching functions under the editor
+  (names that start with what you typed first, with their arguments); ↑/↓
+  walk it, Tab or Enter writes `SUM(`, a click on a row does the same, and
+  Escape closes the list without leaving the edit. When only part of a name
+  matches (`=Total` → SUBTOTAL) nothing is pre-selected, so Enter still
+  commits what you typed. Inside a function's brackets a tooltip shows its
+  signature with the argument you are on in bold — commas in strings, nested
+  calls and `{arrays}` do not count — and F4 cycles the reference at the
+  caret `A1` → `$A$1` → `A$1` → `$A1` → `A1`, both ends of a range and
+  sheet-qualified references included, as in Excel. Clicking a cell or
+  using the arrow keys to put its address in the formula works exactly as
+  before: only typing opens the list, so pointing at `G10` (which is inside
+  `LOG10`) never pops it up over the reference. Nothing in the file
+  changes. (`scripts/test-dash-fnhint.ts`, `scripts/test-dash-fnassist-browser.mjs`)
+
+- **Ask the workbook in SQL, and keep the answer live.** Data ▸ SQL query…
+  opens a query editor: type `SELECT Region, SUM(Value) AS Total FROM
+  Pipeline GROUP BY Region`, press ⌘/Ctrl+Enter and the first 50 rows appear
+  with each column's type. Sheet and column names complete as you type (or
+  on Ctrl+Space), and a mistake is shown where it is — line, column and a
+  caret under it; click it to put the cursor there. **Create table** turns
+  the answer into a new sheet that recomputes from its source: change a deal
+  in Pipeline and the total on the query sheet follows. It is one step to
+  undo, the query is saved in the file, reopening the panel on that sheet
+  loads the query and offers Update table, and typing into the result is
+  refused with a note to edit the source instead. Everything that reads the
+  result sees the live answer, not the one it was created with: a query
+  over it, CSV and Excel export, print, a chart or a pivot of it all agree
+  with the grid. Update table reaches collaborators like any other edit,
+  and a query result cannot read from itself. Older builds open such a
+  file and show the result as it was when last saved.
+- **A new workbook shows you the product, in your language.** An empty file
+  now opens a small sales pipeline that uses everything dash does: a
+  **Pipeline** dataset of 24 deals (a column formula, a totals row that
+  follows the filter, a Stage validation list, a highlight and a data bar,
+  and a comment thread on the biggest deal); a **Welcome** spreadsheet that
+  sums across into it and lists ten things to try, each one a click on this
+  workbook; a **By region** pivot whose grand total is the dataset's; a
+  stored **dashboard** of KPIs, a bar, a pie and a table that filter each
+  other; and a four-step **story**. Sheet names, columns, stages, the tour
+  and the story's captions are written in the reader's language when the
+  file is created, and the formulas that name a translated sheet still add
+  up. It boots as fast as a one-cell workbook. The tour sends you to the
+  dashboard and the story by what they are, “from the top bar”, so it stays
+  true when the bar's tools show icons only.
+- **Clicking a dashboard bar filters.** Clicking ON a bar did nothing — the
+  bar sat over its click target — and only the empty space above it worked.
+- **A comment marker is no longer a Tab stop.** Tab at a dataset's last
+  column landed on a comment marker rows away instead of leaving the grid;
+  the comments pill still lists every thread for the keyboard.
+
+- **Data ▸ Remove duplicates… and Data ▸ Trim whitespace.** Excel's dialog:
+  click anywhere in a block on a spreadsheet (or drag a range), and it offers
+  the block with "My data has headers" guessed and a checkbox per column,
+  labelled with the header text. Values compare as Excel compares them — text
+  ignoring case and never trimmed, numbers by their underlying value (1 and 1.0
+  match; the text "1" does not), a date as its serial, blanks as blanks — the
+  first row of each set is kept, the rest close up within the range, and the
+  banner says "3 duplicate values found and removed; 5 unique values remain."
+  On a dataset it lists the columns and deletes the repeated rows with their
+  hand corrections. One ⌘Z puts every row back. Trim whitespace removes
+  leading, trailing and repeated spaces from the selected text cells (Sheets'
+  Data cleanup). A column-header click or ⌘A is clipped to the used range,
+  so the blank rows below the data are not counted as duplicates, and a range
+  holding part of a spilled array is refused (Excel refuses changing part of
+  an array) rather than moving a spill's values away from their rows.
+- **Big spreadsheets open, scroll and recalculate without stalling.** A
+  spreadsheet with 20k rows beside a formatted but empty column took about
+  30 s to open (95 s measured on a loaded machine), and a 50k x 10 grid with
+  10k formulas did not open in five minutes: finding the block under the
+  cursor for "Make A1:C40 a dataset" re-read a whole column for every row it
+  grew by. It now reads each cell about once and gives the same answer. On
+  the same grid, scrolling no longer lists every cell on each frame to ask
+  whether the sheet is empty, an edit no longer recalculates the workbook a
+  second time just to re-letter that button, and numbers reuse their
+  formatter instead of building one per cell.
+- **A sheet or column name is always shown as typed.** Names holding `$&` came
+  out garbled in questions, notices and the name of a duplicated sheet, and a
+  sheet called `{n}` was asked about as its row count.
+- **Group rows and columns, as in Excel's Data ▸ Group.** On a spreadsheet,
+  select rows (or whole columns by their letters) and press Alt+Shift+→, or
+  Data ▸ Group; Alt+Shift+← or Data ▸ Ungroup takes a level off. Groups nest
+  up to seven levels. An outline bar beside the row numbers (and above the
+  letters) draws each group's bracket with a −/+ button that collapses and
+  expands it, and level buttons 1 2 3 … that show the outline down to that
+  level. Collapsed rows and columns leave the grid, the arrows skip them, an
+  inner group you collapsed stays collapsed when its outer group is expanded,
+  and each click is one undo step. The outline is saved in the workbook and
+  synced to collaborators (`rowOutline` / `colOutline`, optional and additive:
+  an older dash shows every row and keeps the outline through a save). The cursor never sits
+  in a collapsed group: arrows, Enter and Tab step over it. Delete, cut, paste
+  and fill change the hidden cells of a range too, as in Excel, and say how
+  many.
+- **Typing down past the bottom of the window keeps every character.** On a
+  spreadsheet, each entry below the last visible row lost its first letter.
 - **Pivot tables have a field editor, and open like any sheet.** Click a
   pivot's tab and it shows where the grid was, with its fields in the
   properties panel: drag a column (or pick it) into Rows, Columns, Values or
@@ -408,6 +1179,169 @@ The version that came out of watching somebody use 0.2.0.
   and row numbers that are not whole numbers are renumbered — the file still
   opens and no column is lost. A dashboard tile's position and a story step's
   caption are drawn the same way.
+- **Formulas give Excel's answers in more places.** `=AVERAGE(A:A)`,
+  `=SUM(1:1)` and `=SUM(Data!B:B)` work: whole columns and rows were refused
+  with "“:” cannot go there", and now cost the same as the range of cells the
+  sheet actually fills; they stay `A:A` when rows are inserted or a formula is
+  filled down. `=CONCAT(B1:B3)` joins the three cells into one, as Excel does
+  — it spilled one value per cell. New: FILTER, SORT, UNIQUE and SEQUENCE,
+  which spill like TRANSPOSE; XMATCH; ROW, COLUMN, ROWS and COLUMNS; PI, NA,
+  ISERR and MROUND; and the dotted names newer workbooks use (STDEV.S,
+  STDEV.P, VAR.S, VAR.P, MODE.SNGL, PERCENTILE.INC, QUARTILE.INC, RANK.EQ).
+  `TRUE&"x"` is "TRUEx", not "truex". Typing `1,000,000` keeps its grouping
+  and shows 1,000,000 (it showed 1000000), and `1,234.5` shows 1,234.5.
+- **LET, LAMBDA and Excel's newer array and text functions.**
+  `=LET(rate, B1, qty, B2, rate*qty*1.2)` names the parts of a calculation;
+  `=LAMBDA(x, x*1.2)(B4)` is a function written in the cell, and a LET name
+  can hold one and call it. MAP, REDUCE, SCAN, BYROW, BYCOL and MAKEARRAY
+  take a LAMBDA (or a function's name: `=BYROW(A1:C9, SUM)`). TEXTSPLIT,
+  TEXTBEFORE and TEXTAFTER split text with every option Excel has; HSTACK,
+  VSTACK, TAKE, DROP, CHOOSECOLS, CHOOSEROWS, WRAPROWS, WRAPCOLS, TOCOL,
+  TOROW and EXPAND reshape arrays and spill the result, padding with #N/A
+  as Excel does. An empty argument to these and to SEQUENCE, SORT, UNIQUE
+  and IF means the default, as in Excel: `=SEQUENCE(3,,5)` is 5, 6, 7 and
+  `=IF(TRUE,)` is 0. The older functions (LEFT, VLOOKUP, IFERROR…) still
+  refuse an empty argument, because Excel reads it there as 0, not the
+  default. `=IF(TRUE, A9)` over a blank A9 is blank, not TRUE.
+  Exported workbooks write the newer functions with the `_xlfn.` prefix Excel
+  needs (it opened them as #NAME?), and an Excel workbook's LET, LAMBDA,
+  TEXTSPLIT, TAKE and the other functions above import live. XLOOKUP, FILTER
+  and the rest keep Excel's saved value, as before.
+- **Finance, date and trend functions, with Excel's answers.** XIRR and
+  XNPV over dated cash flows; RATE and NPER; IPMT, PPMT, CUMIPMT and
+  CUMPRINC for a loan schedule; SLN, DDB and DB depreciation; EFFECT,
+  NOMINAL and MIRR. YEARFRAC with all five day-count bases, DAYS360, WEEKNUM
+  (every return type, 21 for ISO) and ISOWEEKNUM, and NETWORKDAYS.INTL /
+  WORKDAY.INTL with any weekend. FORECAST (and FORECAST.LINEAR), TREND,
+  GROWTH, SLOPE, INTERCEPT, RSQ and STEYX; PERCENTRANK, RANK.AVG, and
+  AGGREGATE to total a range while ignoring its errors. BASE, DECIMAL, ROMAN
+  (all five forms: ROMAN(499,4) and ROMAN(499,FALSE) are "ID"),
+  NUMBERVALUE, UNICHAR and UNICODE. RATE and XIRR refuse with #NUM! when they
+  do not settle on a rate rather than report one that is not. An Excel
+  workbook's ROMAN, YEARFRAC, XIRR and the rest import live; a TREND or
+  GROWTH keeps Excel's saved value, since dash fits a single x and Excel's
+  multiple regression would otherwise turn into #REF!.
+- **HYPERLINK.** `=HYPERLINK("https://…", "Report")` shows "Report",
+  underlined, with a small ↗ that opens it in a new tab; Ctrl+click (⌘+click)
+  on the cell does the same, and a plain click still just selects. Only
+  http, https and mailto addresses ever open — a `javascript:`, `data:` or
+  `file:` address shows as plain text and no click does anything with it.
+- **A table can sit inside a spreadsheet's grid.** A table placed on a grid
+  draws there: its header row with the column names and type chips, banded
+  rows in the column's own format, its totals row, one outline and a name tab
+  — and it is no longer a tab of its own (the ☰ list still opens it as a
+  sheet). Typing, pasting, filling and Delete inside it write the TABLE, with
+  the column's type, in one undo step; the grid's own cells under it are kept,
+  hidden, never overwritten. `=SUM(Sales[Amount])` and an A1 reference into
+  the table recompute as you type. **Insert ▸ Table** places a new empty table
+  at the selection (asking first if it would hide cells that hold something),
+  and a 100,000-row table scrolls as a dataset does. Files without a placed
+  table open exactly as before. Paste Special, Text to Columns, ⌘B and the
+  Cell panel's formats respect the table too, a copy inside it takes what it
+  shows (never the hidden cells), and dragging a tab past a placed table's
+  place in the workbook moves the tab you see.
+- **Format as table (⌘T / ctrl+T) and Convert to range.** Click in a block
+  of cells (or select a range) and press ⌘T, ctrl+T or ctrl+L — or Insert ▸
+  Table — and dash asks Excel's question, "My table has headers", with its
+  guess filled in. The block becomes a table named Table1, Table2… right where
+  it was, every value kept exactly as it was (a column is typed only when that
+  changes nothing, so `02134` stays `02134` and a column mixing numbers and
+  text still adds up), so every formula that pointed at those cells keeps its
+  answer and `=SUM(Table1[Amount])` works at once. A column whose every cell
+  held the same formula becomes a calculated column; any other formula (one
+  reading a rate cell outside the block, a running total) cannot stay a
+  formula in a table, and dash names those cells and asks before keeping
+  their values instead. One ⌘Z undoes the whole conversion. Right-click a table's name tab
+  for **Convert to range**: its values come back as plain cells, header row
+  included, every formula naming the table rewritten to the cells it meant,
+  again in one undo step (a calculated column over columns called `Q1` or
+  `FY2024` comes back as formulas over the right cells). In a shared session
+  Convert to range, and the undo of Format as table, now remove the table for
+  everyone instead of leaving it on a collaborator's screen, and a dataset with a
+  tab of its own becomes a spreadsheet for everyone too. Once somebody else has
+  worked in that, undoing the conversion is refused, and you are told. A range touching
+  another table is refused with
+  Excel's message. A structured reference such as `Sales[Amount]` can now be
+  typed into a cell (it was refused as a stray bracket). Over empty cells or a
+  single row, Insert ▸ Table still places a new empty table. In a browser tab
+  ⌘T stays the browser's; the toolbar's Table button does the same thing.
+
+- **Rows and columns can be inserted and deleted in a spreadsheet.** Right-click a
+  cell, a row number or a column letter; or use Data ▸ Rows and columns…, which
+  also works on a phone and from the keyboard. Formulas and names in the whole
+  workbook move with the cells, and so do merged cells, validation, protected
+  ranges, groups, the print area, charts and the "Excel had" marks. New rows look
+  like the row above. One Undo puts it all back. Through a table on the sheet, a
+  row is added to or taken from the table too, as in Excel.
+- **Two people can do it at the same time.** What somebody types stays in the row
+  they see, also while another person inserts above it: the open cell, the
+  selection and the formula being typed move along. If somebody deletes the row
+  you were typing in, you are told, with your text. Undo finds its cell after
+  somebody else's insert. A row you put in and somebody else has filled stays when
+  you undo it, and you are told.
+- **Undoing a delete never writes over newer work.** The rows, columns or sheet
+  come back with the last thing anybody wrote in them, also what a colleague
+  typed there after you deleted them. Who is typing in a sheet that somebody else
+  deletes is told, with the text. Two people cannot delete the last two sheets
+  together.
+- **A formula goes on meaning the same cells.** `=SUM(Data!B2:B5)` with its last
+  rows deleted ends earlier, and is whole again when they come back: after undo,
+  after saving and opening, for a colleague, and in whatever order you and others
+  rename, delete and bring back rows and tabs. A formula never slips to another tab that
+  took a deleted one's name; it says `#REF!` until its own is back. The name of a tab that
+  was renamed or deleted, typed anew, is `#REF!` too, as Excel would refuse it. If a script, an
+  AI edit or an earlier version changes the formula in the file, what it wrote counts.
+- **Two people can name two tabs the same at once.** The first keeps the name, the
+  other becomes "Report (2)" for everyone, and every formula reads the tab it was
+  written for.
+- **"Start from scratch…", and turning a dataset into a spreadsheet, reach everyone**,
+  and undo brings all of it back, comments too.
+- **A whole column of a dataset keeps working** when the dataset becomes a
+  spreadsheet, and `=SUM(A2:A1048576)`, a column without its heading, is
+  calculated, also after a row is deleted, filled down or across, and to and from
+  Excel. It said the range was too large.
+- **Find on a spreadsheet no longer stops it.** With the bar open, nothing was
+  calculated or drawn any more after the next edit. Find looks in datasets, and
+  now says so. Nor does the bar lose the cursor any more while you type in it.
+- **A validation rule that reads another tab** follows when that tab is renamed.
+- **Columns called "Constructor" or "Prototype"** reach the others in a shared
+  workbook. The whole table did not.
+- **A damaged or hostile edit cannot stop a workbook.** What arrives from others is
+  checked as closely as a file, and one edit that makes no sense is left out
+  without the ones after it.
+- **Large workbooks calculate faster.** The workbook is worked out once for each
+  change, and no longer once for the grid, once for each chart and once for the
+  region label. Many formulas that read one cell no longer take many times longer.
+- **A dataset column no longer comes back empty** when two people delete it, or
+  give it another type, and undo that at the same time. What others type, name or
+  colour in it while it is deleted and undone stays, also for who catches up later
+  from a saved copy. What is typed while somebody gives a column another type,
+  choices or a link can be lost; its author is told.
+- **After Reset access, the sentence that an older copy is not shared stays long
+  enough to be read,** whatever else is said meanwhile.
+- **An edit works out only what depends on it.** With 100,000 formulas that is
+  0.1 to 0.8 seconds in place of 2.5. Rows put in or deleted, a new tab name, a
+  defined name or an edit of a dataset take 0.8 to 1.6 seconds.
+- **Data ▸ Recalculate everything** (Ctrl+Alt+F9) works out every formula again
+  and says so if a result on the screen was wrong.
+- **Charts of a dataset follow a colleague's edit** at once.
+- **Hide and show rows and columns** from the same menu, on a phone too. Hidden rows
+  are not printed, SUBTOTAL(109) leaves them out, and they go to Excel and come
+  back, with groups. Two people hiding different rows both have their way.
+- **Freeze panes on a spreadsheet.** Freeze rows, columns, or everything above and
+  left of a cell. They stay in place while you scroll. Files that already had
+  frozen panes did not show them on a spreadsheet; now they do.
+- **A hidden column of a dataset goes to Excel**, hidden there too, and the export
+  says so. It used to be left out without a word, and formulas that read the
+  columns after it pointed at the wrong ones.
+- **Several rows at once.** Shift-click or drag over the row numbers, or drag over
+  the column letters. ⌘-click picks rows that are not next to each other, and
+  insert, delete and hide act on those and not on what is between.
+- **Excel's value or dash's.** Where dash calculates another result than the Excel
+  file had, the tip gives both, says which one is shown and that it does not change,
+  and one click uses dash's formula from then on.
+- **Opening and writing a large Excel file says so** while it works.
+- **The last line of a spreadsheet's window is no longer covered** by an empty strip.
 
 ## [0.2.0] — 2026-08-03 (tagged, not published)
 
