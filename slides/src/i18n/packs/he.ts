@@ -411,7 +411,7 @@ export const strings: Catalog = {
   "Your name": "השם שלך",
   "Guest": "אורח",
   "Offline mode is on — nothing leaves this computer.": "מצב לא־מקוון פעיל — שום דבר לא יוצא מהמחשב הזה.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "כרטיסיות במחשב הזה עדיין מסתנכרנות; כבו את המצב הלא־מקוון בחלון האודות כדי לעבוד יחד ברשת.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "כרטיסיות במחשב הזה עדיין מסתנכרנות; כבו את המצב הלא־מקוון בהעדפות כדי לעבוד יחד ברשת.",
   "Offline mode — block all network features (updates, online collaboration)": "מצב לא־מקוון — חסימת כל יכולות הרשת (עדכונים, עבודה משותפת מקוונת)",
   "Offline mode on — nothing leaves this computer": "המצב הלא־מקוון פועל — שום דבר לא יוצא מהמחשב הזה",
   "Offline mode off — online features re-enabled": "המצב הלא־מקוון כבוי — יכולות הרשת הופעלו מחדש",

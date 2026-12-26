@@ -406,7 +406,7 @@ export const strings: Catalog = {
   "Your name": "Jouw naam",
   "Guest": "Gast",
   "Offline mode is on — nothing leaves this computer.": "De offlinemodus staat aan — er verlaat niets deze computer.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Tabbladen op deze computer blijven synchroniseren; schakel de offlinemodus uit in het venster Over om online samen te werken.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Tabbladen op deze computer blijven synchroniseren; schakel de offlinemodus uit bij Voorkeuren om online samen te werken.",
   "Offline mode — block all network features (updates, online collaboration)": "Offlinemodus — blokkeert alle netwerkfuncties (updates, online samenwerken)",
   "Offline mode on — nothing leaves this computer": "Offlinemodus aan — er verlaat niets deze computer",
   "Offline mode off — online features re-enabled": "Offlinemodus uit — onlinefuncties weer ingeschakeld",

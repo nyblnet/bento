@@ -409,7 +409,7 @@ export const strings: Catalog = {
   "Your name": "Twoja nazwa",
   "Guest": "Gość",
   "Offline mode is on — nothing leaves this computer.": "Tryb offline jest włączony — nic nie opuszcza tego komputera.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Karty na tym komputerze nadal się synchronizują; wyłącz tryb offline w oknie „O programie”, aby współpracować online.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Karty na tym komputerze nadal się synchronizują; wyłącz tryb offline w oknie „Preferencje”, aby współpracować online.",
   "Offline mode — block all network features (updates, online collaboration)": "Tryb offline — zablokuj wszystkie funkcje sieciowe (aktualizacje, współpraca online)",
   "Offline mode on — nothing leaves this computer": "Tryb offline włączony — nic nie opuszcza tego komputera",
   "Offline mode off — online features re-enabled": "Tryb offline wyłączony — funkcje online znów działają",

@@ -407,7 +407,7 @@ export const strings: Catalog = {
   "Your name": "Ditt namn",
   "Guest": "Gäst",
   "Offline mode is on — nothing leaves this computer.": "Offlineläget är på — ingenting lämnar den här datorn.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Flikar på den här datorn synkroniseras ändå; stäng av offlineläget i Om-dialogrutan för att samarbeta online.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Flikar på den här datorn synkroniseras ändå; stäng av offlineläget i Inställningar för att samarbeta online.",
   "Offline mode — block all network features (updates, online collaboration)": "Offlineläge — blockera alla nätverksfunktioner (uppdateringar, samarbete online)",
   "Offline mode on — nothing leaves this computer": "Offlineläget på — ingenting lämnar den här datorn",
   "Offline mode off — online features re-enabled": "Offlineläget av — nätverksfunktionerna är på igen",

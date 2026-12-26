@@ -327,8 +327,8 @@ export class Editor {
     session.onOldKeys((own) => {
       this.wireOnlineStatus()
       this.renderSharePanel()
-      const say = () => this.toast(own ? t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }) : t('This copy was made before access was reset, so it is not shared any more. Ask for a new one.'))
-      if (this.presenting) this.afterShow = say; else { say(); this.oldKeysSaid = { say, toast: document.querySelector('.ed-toast') } }
+      const say = () => this.toast(own ? t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') }) : t('This copy was made before access was reset, so it is not shared any more. Ask for a new one.'), undefined, STANDS)
+      if (this.presenting) this.afterShow = say; else { say(); this.oldKeysSaid = { say, toast: standing() } }
     })
     const toasts = new PresenceToasts({
       toast: (kind, name) => this.toast(kind === 'joined' ? t('{name} joined', { name }) : t('{name} left', { name })),
@@ -1968,7 +1968,7 @@ export class Editor {
 
     if (offlineEnabled()) {
       note(t('Offline mode is on — nothing leaves this computer.'))
-      note(t('Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.'))
+      note(t('Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.'))
       return
     }
 
@@ -3317,9 +3317,9 @@ export class Editor {
     lsSet('bento-slideshow-started', '1')
     document.querySelector('.ed-hint-pulse')?.classList.remove('ed-hint-pulse')
     this.canvas.commitTextEdit()
-    const up = document.querySelector('.ed-toast')
+    const up = standing()
     if (up && up === this.oldKeysSaid?.toast) this.afterShow = this.oldKeysSaid.say // hardly seen yet: again when the show ends
-    up?.remove() // never drawn over the show
+    for (const t of document.querySelectorAll('.ed-toast')) t.remove() // never drawn over the show
     this.presenting = true
     return startPresentation(this.store.doc, at, (last) => {
       this.presenting = false
@@ -5561,8 +5561,11 @@ export class Editor {
     openReplaceFontsDialog(this.store, (m) => this.toast(m))
   }
 
+  /** One message at a time: a new one replaces the last. A message of the kind STANDS stays
+   *  its 8 s whatever else is said; the others, errors too, come up right below it meanwhile. */
   toast(message: string, action?: { label: string; run: () => void }, kind?: string) {
-    document.querySelector('.ed-toast')?.remove()
+    const stands = kind === STANDS ? null : standing()
+    for (const old of document.querySelectorAll('.ed-toast')) if (old !== stands) old.remove()
     const t = div('ed-toast')
     if (kind) t.dataset.kind = kind
     t.textContent = message
@@ -5584,12 +5587,34 @@ export class Editor {
       t.style.left = `${canvas.left + canvas.width / 2}px`
     }
     document.body.appendChild(t)
+    if (kind === STANDS) keepReadable(t)
+    else if (stands) t.style.top = `${stands.offsetTop + stands.offsetHeight + 8}px`
     setTimeout(() => t.classList.add('show'))
     setTimeout(() => {
       t.classList.remove('show')
       setTimeout(() => t.remove(), 300)
-    }, action ? 8000 : 2200)
+    }, action || kind === STANDS ? 8000 : 2200)
   }
+}
+
+/** The kind of a toast that has to be read: nothing replaces it (Editor.toast). */
+const STANDS = 'stands'
+const standing = () => document.querySelector<HTMLElement>(`.ed-toast[data-kind="${STANDS}"]`)
+
+/** Keeps it below the notices with buttons (.ed-recover), which lie over the toasts and come and go meanwhile. */
+function keepReadable(t: HTMLElement) {
+  const top = t.offsetTop
+  const place = () => {
+    if (!t.isConnected) return seen.disconnect()
+    const bars = [...document.querySelectorAll('.ed-recover')].map((b) => b.getBoundingClientRect().bottom + 8)
+    t.style.bottom = 'auto'
+    t.style.top = `${Math.max(top, ...bars)}px`
+    const below = document.querySelector<HTMLElement>('.ed-toast:not([data-kind])')
+    if (below && below.style.top) below.style.top = `${t.offsetTop + t.offsetHeight + 8}px`
+  }
+  const seen = new MutationObserver(place)
+  seen.observe(document.body, { childList: true })
+  place()
 }
 
 /**
