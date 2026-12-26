@@ -181,6 +181,8 @@ const same = (ps: Any[], want: number[], m: string, more = true): void => ok(mor
       const g = ps.map((p) => JSON.stringify([gone(p), totals(p)])); return new Set(g).size > 1 ? `other rows: ${g}` : null
     } catch (e) { return `THREW ${String((e as Error).stack).slice(0, 400)}` }
   }
+  const steps = (t: string): Any[] => t.split(' ').map((w) => { const m = /^(.):([a-z]+)(\d)(\d)$/.exec(w)!; return { i: 'abc'.indexOf(m[1]), k: m[2], x: +m[3], y: +m[4] } })
+  for (const t of ['c:in10 b:in70 a:hear72 a:hear02 a:by01', 'a:in70 c:del41 a:in40 a:hear70 a:by61']) eq(play(steps(t)), null, `rows that others have put in, hidden by a condition (${t}): the same for everybody`)
   for (let seed = SEED; seed < SEED + RUNS; seed++) {
     let a = seed * 7919; const n = (k: number): number => { a = (Math.imul(a, 1103515245) + 12345) & 0x7fffffff; return (a >> 8) % k }
     let acts: Any[] = Array.from({ length: 14 }, () => ({ k: KINDS[n(KINDS.length)], i: n(3), x: n(8), y: n(3) })), why = play(acts)
