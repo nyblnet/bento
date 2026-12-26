@@ -77,6 +77,11 @@ The version that came out of watching somebody use 0.2.0.
 - **Numbers from Excel keep their thousands separator.** The formats `#,##0` and
   `#,##0.00` were dropped on import, and 1,200.00 showed as 1200. A time in
   Excel's own `h:mm` shows as 8:30 and no longer as 08:30:00.
+- **A filtered Excel table opens filtered.** A worksheet with an Excel table came in
+  as a dataset, with every row shown. If the table is filtered, or there is anything
+  above, below or beside it, such as a total, the worksheet opens as a spreadsheet
+  with every cell in its place, and the import says so. A total below a table used to
+  become one of its rows.
 - **In a view-only copy you can filter for yourself.** The rows and the totals
   follow on your screen, dash says "Filtered only for you", and the workbook is
   as it was. On a protected sheet people can filter if you tick **People may

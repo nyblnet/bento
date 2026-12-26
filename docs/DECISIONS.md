@@ -24849,6 +24849,9 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
   Excel shows of each cell; a row that shows and is not in the list has been changed since, and goes at "Apply again", as in Excel. A condition that dash does
   not have is kept as `{ op: 'excel', … }`, hides what it hid and goes back as it was, but for colours and icons, which are numbers into Excel's own styles; the import names it. Rows of a folded
   group stay in the group. A worksheet with a condition comes in as a spreadsheet, since a dataset cannot hide rows for everybody.
+- **A real Excel table** (2026-12-26) is a dataset when it is all there is on its worksheet and it is not filtered. Filtered, or with any cell outside its range that says something, the worksheet comes in cell for
+  cell: a dataset hides no rows and has no place for a total below it. The table is then a plain list, and goes back to Excel as one. Above 200,000 cells it is a dataset still, and the import says that the other
+  cells are among its rows or missing.
 - **An older dash** shows every row and keeps the fields, but does not move them. So a file with a filter that hides rows says when a dash that knows filters wrote it (`fits`, the
   document's `modified`). Where it was changed since, or does not say, every row is shown on opening, the conditions stay, and dash says so; that is an edit, for everybody in a shared
   workbook. Whether rows moved is not asked: a hash of the cells was tried, and missed a row put in and another taken out. Opened there and saved without a change, the filter is as it was.

@@ -1675,8 +1675,9 @@ export interface XlsxImportOpts {
    *              in place, formats, widths, heights and frozen panes.
    *   'grid'     every worksheet that can be a spreadsheet is one.
    *
-   * In every mode a worksheet holding an Excel TABLE (ListObject) keeps the
-   * dataset path — that is what a ListObject is — and so does one with more
+   * A worksheet that is one Excel TABLE (ListObject) and nothing else keeps the
+   * dataset path — that is what a ListObject is — unless it is filtered, or a
+   * formula reads what a dataset has no row for; and so does one with more
    * than `GRID_CELL_LIMIT` cells, which is the volume the dataset kind is for.
    */
   layout?: 'dataset' | 'auto' | 'grid'
@@ -1814,6 +1815,8 @@ export async function importXlsx(
   // An Excel table is a dataset here, and a dataset has no row for its headings or its totals
   // and one type in a column. Where a formula reads those, the sheet comes in cell for cell.
   const cellwise = new Set<string>()
+  /** …because the table is filtered, or because there is something on the sheet that is not in it */
+  const filteredTable = new Set<string>(), around = new Set<string>()
   if (opts.layout === 'auto') {
     const at = new Map<string, TableAt>(), whole = new Set<string>()
     for (const s of elements(wbXml, 'sheet')) {
@@ -1824,7 +1827,12 @@ export async function importXlsx(
     if (at.size) for (const a of ahead.values()) for (const c of a.parsed.cells) if (c.f?.includes('[')) mapStructured(c.f, (n, spec, x) => { used.add(n.toLowerCase()); if (/#(?:all|headers|totals)/i.test(spec)) whole.add(n.toLowerCase()); return x })
     for (const s of elements(wbXml, 'sheet')) {
       const name = attr(s.a, 'name') ?? '', a = ahead.get(attr(s.a, 'id') ?? ''), mine = [...at].filter(([, x]) => x.sheet === name)
-      if (!a || !mine.length || a.parsed.cells.length > GRID_CELL_LIMIT) continue
+      if (!a || !mine.length) continue
+      const { top, left, bottom, right } = mine[0][1].box
+      if (a.tables.some((x) => element(x, 'filterColumn')) || filterXml(a.xml, a.tables)?.all('filterColumn').length) filteredTable.add(name)
+      else if (a.parsed.cells.some((c) => (c.row < top || c.row > bottom || c.col < left || c.col > right) && (c.f !== undefined || !blank(String(gridValue(c, styles, epoch1904).v ?? ''))))) around.add(name)
+      if (a.parsed.cells.length > GRID_CELL_LIMIT) continue
+      if (filteredTable.has(name) || around.has(name)) { cellwise.add(name); continue }
       const reads = readBy.get(name.toLowerCase()) ?? [], said: XlsxFinding[] = [], was = new Map<string, number>()
       // `=ROW()-1` numbers the rows of many a table
       const counts = a.parsed.cells.some((c) => c.f !== undefined && (/\b(?:ROW|CELL)\s*\(\s*\)/i.test(c.f) || (COUNTS_PLACES.test(c.f) && readsOf(withoutTables(c.f), name).some((r) => r.sheet === name.toLowerCase() && (r.whole || r.r0 <= mine[0][1].box.top)))))
@@ -1948,6 +1956,7 @@ export async function importXlsx(
     const layout = opts.layout ?? 'dataset'
     const ctx: SheetCtx = { liveNames, drops, tables: tableXml, parsed, reach, live }
     if (layout === 'dataset' || (tableXml.length && !cellwise.has(name))) {
+      if (around.has(name)) findings.push({ code: 'sheet-too-large', sheet: name, message: t('“{sheet}” has {n} filled cells, more than a spreadsheet here holds comfortably, so it came in as a dataset: typed columns built for volume. Cells above, below and beside its Excel table are among the rows, or are missing.', { sheet: name, n: parsed.cells.length }) })
       put(readOneSheet(xml, name, id, shared, styles, epoch1904, findings, opts, ctx))
       continue
     }
@@ -1960,7 +1969,7 @@ export async function importXlsx(
       continue
     }
     // (a sheet with a chart on it stays one a chart can sit on)
-    if (cellwise.has(name)) findings.push({ code: 'table-flattened', sheet: name, message: t('“{sheet}” held an Excel table. It came in as a spreadsheet, with every cell where Excel had it, because formulas count its rows or read its headings, its totals row or a column of mixed values. It no longer grows by itself, and goes back to Excel as plain cells.', { sheet: name }) })
+    if (cellwise.has(name)) findings.push({ code: 'table-flattened', sheet: name, message: filteredTable.has(name) ? t('“{sheet}” held a filtered Excel table. It came in as a spreadsheet, so that the same rows are hidden and every cell is where Excel had it. The table no longer grows by itself, and goes back to Excel as a filtered list.', { sheet: name }) : around.has(name) ? t('“{sheet}” held an Excel table and other cells around it. It came in as a spreadsheet, with every cell where Excel had it. The table no longer grows by itself, and goes back to Excel as plain cells.', { sheet: name }) : t('“{sheet}” held an Excel table. It came in as a spreadsheet, with every cell where Excel had it, because formulas count its rows or read its headings, its totals row or a column of mixed values. It no longer grows by itself, and goes back to Excel as plain cells.', { sheet: name }) })
     // (one that is filtered stays as it is seen: a dataset's rows cannot be hidden)
     if (layout === 'auto' && !cellwise.has(name) && !drawn.charts.length && !filterXml(xml, [])?.all('filterColumn').length && looksTabular(parsed)) {
       // The trial: read it as a dataset into SCRATCH findings and drops, and
