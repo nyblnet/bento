@@ -94,14 +94,28 @@ const clone = (doc: DashDoc): DashDoc => JSON.parse(JSON.stringify(doc)) as Dash
 
 let toastTimer: number | undefined
 
-export function toast(message: string): void {
-  document.querySelector('.dxs-toast')?.remove()
+/** One message at a time: a new one replaces the last. One that has to be read (`stands`) stays until it
+ *  could be seen for 8 s, whatever else is said; the others, errors too, come up right above it meanwhile. */
+export function toast(message: string, stands = false): void {
+  const standing = stands ? null : document.querySelector<HTMLElement>('.dxs-toast-stands')
+  for (const old of document.querySelectorAll('.dxs-toast')) if (old !== standing) old.remove()
   const el = document.createElement('div')
-  el.className = 'dxs-toast'
+  el.className = stands ? 'dxs-toast dxs-toast-stands' : 'dxs-toast'
   el.textContent = message
+  if (standing) el.style.bottom = `${window.innerHeight - standing.getBoundingClientRect().top + 8}px`
   document.body.appendChild(el)
   clearTimeout(toastTimer)
-  toastTimer = window.setTimeout(() => el.remove(), 3600)
+  if (!stands) { toastTimer = window.setTimeout(() => el.remove(), 3600); return }
+  // (time in a window that is in the background does not count: nobody sees it there)
+  let left = 8000, since = 0, timer: number | undefined
+  const count = (): void => {
+    clearTimeout(timer)
+    if (since) left -= Date.now() - since
+    since = document.visibilityState === 'visible' ? Date.now() : 0
+    if (!el.isConnected || left <= 0) { el.remove(); document.removeEventListener('visibilitychange', count) } else if (since) timer = window.setTimeout(count, left)
+  }
+  document.addEventListener('visibilitychange', count)
+  count()
 }
 
 /**

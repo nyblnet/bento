@@ -30,7 +30,7 @@ const SHELL = process.env.DASH_SHELL
   ? pathToFileURL(process.env.DASH_SHELL).href
   : new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url).href
 let checks = 0, failures = 0
-const ok = (c, m) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}`) } else console.log(`  ok    ${m}`) }
+const ok = (c, m, why) => { checks++; if (!c) { failures++; console.log(`  FAIL  ${m}${why === undefined ? '' : ` ${JSON.stringify(why)}`}`) } else console.log(`  ok    ${m}`) }
 
 const dir = mkdtempSync(join(tmpdir(), 'dash-unshared-'))
 const BLOCK = /(<script type="application\/bento\+json" id="bento-doc">)([\s\S]*?)(<\/script>)/
@@ -50,7 +50,8 @@ async function open(url) {
   return openIn(await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true }), url)
 }
 /** …unless it is a second window of the same person's: pass the first one's context. */
-async function openIn(ctx, url) {
+async function openIn(ctx, url, more) {
+  if (more) await ctx.addInitScript(more)
   await ctx.route(/^https?:/, (r) => r.abort())
   await ctx.routeWebSocket(/.*/, (ws) => ws.close())
   await ctx.addInitScript(() => {
@@ -439,6 +440,40 @@ try {
       const O = await openIn(A.context(), before), on = async (p) => (await p.evaluate(() => window.__open.length)); await O.waitForTimeout(2200)
       ok((await on(O)) === 0 && (await word(O)) === 'Share' && /has the keys from before access was reset.*“Reset access…” here/.test(await toast(O)), 'a file saved before the reset, opened now: it stays off, and says why')
       await share(O, 'golive'); await O.waitForTimeout(300); ok((await on(O)) === 0 && !/send someone the file/.test(await toast(O)), '  nor by Go live')
+      await A.context().close()
+    }
+    const said = (p) => p.evaluate(() => [...document.querySelectorAll('.dxs-toast')].map((e) => e.textContent))
+    /** Can the sentence be read: on the screen, whole, over everything and under no other message? */
+    const reads = (p, words) => p.evaluate((words) => {
+      const l = [...document.querySelectorAll('.dxs-toast')], el = l.find((e) => e.textContent.includes(words)), r = el?.getBoundingClientRect()
+      if (!r) return false
+      el.style.pointerEvents = 'auto'
+      const at = [[0.5, 0.5], [0.1, 0.5], [0.9, 0.5], [0.5, 0.1], [0.5, 0.9]].every(([x, y]) => document.elementFromPoint(r.left + r.width * x, r.top + r.height * y) === el)
+      el.style.pointerEvents = ''
+      return at && getComputedStyle(el).opacity === '1' && l.every((e) => e === el || e.getBoundingClientRect().bottom <= r.top)
+    }, words)
+    for (const [what, words, copy] of [['one’s own older file', 'has the keys from before access was reset', (p) => save(p)], ['a copy for others', 'was made before access was reset', (p) => caught(p, () => share(p, 'invite'))]]) for (const first of [false, true]) {
+      // …and it can be read: 8 s in a window that somebody sees, whatever else is said
+      const s = await open(SHELL); await share(s, 'golive'); await s.waitForTimeout(300); const before = file(await copy(s)); await share(s, 'reset'); await s.waitForTimeout(400); const after = file(await save(s))
+      const O = await openIn(s.context(), before, () => {
+        let seen = 'visible'; Object.defineProperty(document, 'visibilityState', { get: () => seen }); window.__see = (v) => { seen = v; document.dispatchEvent(new Event('visibilitychange')) }
+      }), t0 = Date.now(), at = async (ms) => { await O.waitForTimeout(Math.max(0, t0 + ms - Date.now())); return reads(O, words) }
+      if (first) await openIn(s.context(), after)
+      const l = [await at(1000)]; await O.bringToFront(); await O.locator('.dxs-caret').click(); await caught(O, () => O.locator('.dxs-item', { hasText: 'Save a copy' }).click())
+      await O.waitForTimeout(200); l.push((await said(O)).length === 2 && await reads(O, words), await at(6000)); ok(l.every(Boolean), `${what} ${first ? 'opened, and the newer one right after' : 'opened beside the newer one'}: the sentence can be read after 1 and 6 seconds, and beside another message`, l)
+      if (!first) {
+        await O.evaluate(() => window.__see('hidden')); await O.waitForTimeout(5000); const back = await reads(O, words); await O.evaluate(() => window.__see('visible'))
+        const still = await reads(O, words); await O.waitForTimeout(2600); ok(back && still && !(await said(O)).some((x) => x.includes(words)), '  time in the background does not count, and it goes in the end', [back, still, await said(O)])
+      }
+      await s.context().close()
+    }
+    {
+      // access reset in another window while the file dialog of a copy is up
+      const A = await open(SHELL); await share(A, 'golive'); await A.waitForTimeout(300); const f = file(await save(A)), B = await openIn(A.context(), f); await B.waitForTimeout(500)
+      await A.evaluate(() => { window.showSaveFilePicker = () => new Promise((done) => { window.__pick = () => done({ name: 'copy.bento.html', kind: 'file', queryPermission: async () => 'granted', requestPermission: async () => 'granted', createWritable: async () => ({ write: async () => { window.__wrote = true }, close: async () => {}, abort: async () => {} }), getFile: async () => new File([], 'copy.bento.html') }) }) })
+      await share(A, 'invite'); await A.waitForTimeout(600)
+      const up = await A.evaluate(() => !!window.__pick); await share(B, 'reset'); await B.waitForTimeout(500); await A.bringToFront(); await A.evaluate(() => window.__pick?.()); await A.waitForTimeout(600)
+      ok(up && (await A.evaluate(() => window.__wrote === true)) && (await said(A)).join('|').match(/^[^|]*has the keys from before access was reset[^|]*$/), 'access reset while a copy’s file dialog is up: that is all that is said, and not that the copy is saved', await said(A))
       await A.context().close()
     }
     {

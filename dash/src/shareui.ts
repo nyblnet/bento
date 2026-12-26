@@ -43,7 +43,7 @@ export interface ShareUiHost {
   /** is the file on disk behind the screen? */
   unsaved?(): boolean
   /** a transient message the reader must not miss */
-  toast(msg: string): void
+  toast(msg: string, stands?: boolean): void
   /** write a copy for someone else (share.ts builds it) */
   shareCopy(kind: ShareKind): Promise<void>
   /** go to the sheet a collaborator is on */
@@ -106,8 +106,7 @@ export class ShareUi {
     host.session.onShared = () => void this.goLive()
     host.session.onReset = (own) => {
       this.sync()
-      // (on opening after “… joined” of the window beside it, which would take its place; the menu says it too)
-      if (this.joining) setTimeout(() => host.toast(this.resetText(own)), 1200); else host.toast(this.resetText(own))
+      host.toast(this.resetText(own), true) // (it has to be read: nothing takes its place. The menu says it too)
     }
     this.sync()
   }
@@ -409,7 +408,6 @@ export class ShareUi {
     return own ? t('This copy has the keys from before access was reset, so it is not shared: open the file you saved after that, or use “{reset}” here for new keys.', { reset: t('Reset access…') })
       : t('This copy was made before access was reset, so it is not shared any more. Ask for a new one.')
   }
-  private joining = false
 
   /**
    * Join the relay if this workbook ARRIVED shared (or was shared this
@@ -419,8 +417,7 @@ export class ShareUi {
   tryJoin(): void {
     const s = this.host.session
     if (sharingOn(this.host.store) && s.shareEligible() && !onlineTransport()) {
-      this.joining = true
-      try { joinFromDoc(s, this.host.store) } finally { this.joining = false }
+      joinFromDoc(s, this.host.store)
     }
     this.watchStatus()
     this.sync()

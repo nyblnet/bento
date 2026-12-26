@@ -24758,10 +24758,19 @@ Guarded by `scripts/test-reset-stays-off.ts`, and in the built apps by `scripts/
 - **Two people who take back the same thing at the same time** (a column deleted, or given another type) each had the other's edits made again (`returned`), and an insert
   that is made again empties the column. Now what is in the column goes along with it; the delete of a column that this person has put back is not made again; and an insert
   or a delete that was made again (`re` on the edit) nobody repeats, or two copies would do it without end.
-- **A value that is put back or made again is as old as it was** (`from` on the edit, additive). Its stamp has to be a new one, and what somebody typed after the old one, and is
-  still on its way, used to lose against it. Whoever wrote the later stamp makes the newer value again. Undoing a change of type counts as putting back; the change does not.
+- **What a delete or a change of type carried off is as old as it was when it comes back** (`from` on the edit, additive), and so is what somebody makes again. Its stamp has to be a
+  new one, and what a colleague typed after the old one, and is still on its way, used to lose against it. Whoever wrote the later stamp makes the newer value again.
+  **What a person typed or formatted, and their undo or redo of that, is an edit of now.** (Tried: every undo as old as what it puts back. Then what somebody typed and took back
+  came back when a colleague undid something there.)
+- **Known limits,** all rare, and nobody is told but where it says so: a cell that somebody emptied has its value again when others have rows and columns back at that moment (about 3 in 1,000
+  random runs of the people rig, the same in the version before); corrections and formats go when one person deletes a column whose type another changes, and that is made again.
+- How old a value is goes along in the state and the file too (`ages`, additive), and what comes in a copy is compared in the same way as an edit that comes by itself. Nonsense in it
+  is left out, and no more of it is read than the state has registers.
+- **A delete that was made again remembers what it took away,** until its author takes it back: that author had not heard of all of it. The corrections and formats that go with a delete
+  say so (`with`), so that nobody makes them again as somebody's wish to clear them.
 - **What cannot be kept is told.** Of what a colleague does to a dataset at the moment it goes, everything comes back with it. Only what is typed in a
-  column while its type is changed is lost, and they are told what it was: `hv` on the insert says how far its author had heard.
+  column while its type is changed is lost, and they are told what it was: `hv` on the insert says how far its author had heard. So it does on the values that choices, a
+  link … or the undo of that write into a column. A new name given to a column at that moment is lost too, and not told.
 
 ## 2026-12-25 — dash: a deleted sheet leaves no window
 
@@ -24786,6 +24795,8 @@ dash follows the kernel's entry of the same day. Its files are created `on: fals
 - **After Reset access this browser's other windows and older files stay off,** by the kernel's rule and in its words (entry "kernel: after a reset, …";
   `staysOff` in `dash/src/sync/session.ts`, `hasOldKeys` and `ownCopy` in `keys.ts`), and with its 0.3 s where the browser stores nothing. dash tells its windows by its own
   `share` message with `reset`. There is no audience copy in dash.
+- **The sentence that says so stands until it could be seen for 8 s** (`toast(…, true)` in saveui.ts): no other message takes its place, they come up above it, and time in a window in the
+  background does not count.
 - **Reset access where nobody has shared yet** gives the other windows the same new keys, sealed under the old ones: nobody else has either.
 - **A share whose file dialog is cancelled stays live,** as before in dash; `settleShare` is not taken over.
 

@@ -1261,7 +1261,11 @@ The version that came out of watching somebody use 0.2.0.
   region label. Many formulas that read one cell no longer take many times longer.
 - **A dataset column no longer comes back empty** when two people delete it, or
   give it another type, and undo that at the same time. What others type, name or
-  colour in it at that moment stays, and so does a row that somebody takes back.
+  colour in it while it is deleted and undone stays, also for who catches up later
+  from a saved copy. What is typed while somebody gives a column another type,
+  choices or a link can be lost; its author is told.
+- **After Reset access, the sentence that an older copy is not shared stays long
+  enough to be read,** whatever else is said meanwhile.
 - **An edit works out only what depends on it.** With 100,000 formulas that is
   0.1 to 0.8 seconds in place of 2.5. Rows put in or deleted, a new tab name, a
   defined name or an edit of a dataset take 0.8 to 1.6 seconds.

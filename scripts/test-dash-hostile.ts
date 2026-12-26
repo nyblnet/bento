@@ -208,6 +208,37 @@ console.log('\nRules by themselves')
   ok(Object.keys(known('C1048570:2000000')).length === 7, 'a run ends with the sheet', Object.keys(known('C1048570:2000000')).length)
 }
 
+console.log('\nHow old values are said to be (`ages` in a state, `from`, `with`, `re` and `hv` on an edit)')
+{
+  const { Person, shown } = await import('./lib/dash-people.ts') as Any, { SyncSession } = await import('../dash/src/sync/session.ts') as Any, { Store } = await import('../dash/src/store.ts') as Any, { contentHash } = await import('../dash/src/sync/origin.ts') as Any
+  const V = 'v\u001fm', all = [[1, 1e15]], doc = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', modified: 'x', sheets: [{ id: 't', name: 'T', kind: 'table', columns: [{ id: 'm', name: 'M', type: 'number' }], rids: [[1, 3]], nextRid: 4, steps: [], data: { m: { enc: 'raw', v: [1, 2, 3] } }, cells: { 'm:2': { bold: true } } }] })
+  const AGES: Any[] = [5, 'x', {}, [null], [[]], [[1, 2, 3, 4, 5, 6]], [['t', V, 1, 'ann', null, null]], [['t', V, 1, 'ann', [null], [[1, 1, 'e']]]], [['t', V, 1, 'ann', all, [[1e15, 0, '']]]], [['zz', V, 1, 'ann', all, [[1e15, 0, '']]]], Array.from({ length: 300 }, () => ['t', V, 1, 'ann', all, [[1e15, 0, '']]]),
+    [['t', V, 1, 'ann', Array(1e5).fill([1, 1e15]), [[1e15, 0, '']]]], [['t', V, 1e300, 'ann', [[1, 3]], [[3, 1, 'e']]]], [['t', V, 1, '__proto__', [[-5, 1e15]], [[1e15, -7, '__proto__']]]], [['__proto__', 'constructor', 1, 'ann', [[1, 3]], [[3, 1, 'e']]]], [['t', '__proto__', 1, 'ann', [[1, 3]], [[3, 0, 'e']]]], JSON.parse('{"__proto__":[1],"length":1e15}'),
+    [['t', V, 1, 'ann', [['1', '3']], [[3, 0, 'e']]]], [['t', V, 1, 'ann', [[1, 3]], [[Infinity, 1, 'e'], [1, 1.5, 'e'], [3, 99, 'e'], [1e15, 0, {}]]]], Array.from({ length: 1e5 }, (_, i) => [`t${i}`, `v\u001f${i}`, i, 'e', [[i, 1]], [[1, 0, '']]])]
+  const made = (): Any => { const p = new Person('ann', doc()); p.c({ op: 'setCells', sheet: 't', col: 'm', rids: [1], v: [5] }); p.mail(); return p }, was = globalThis.BroadcastChannel
+  globalThis.BroadcastChannel = class { postMessage(): void {} close(): void {} } as Any
+  const bad: Any[] = []
+  for (const [i, ages] of AGES.entries()) for (const how of ['file', 'copy', 'copy, and something undone here']) {
+    const t = performance.now(), a = made(), st = JSON.parse(JSON.stringify(a.sync.toJSON())); st.ages = ages
+    try {
+      if (how === 'file') { st.h = contentHash(a.store.doc); const store = new Store({ ...copy(a.store.doc), collab: { room: 'r', key: 'k', on: true, sync: st } }), s = new SyncSession(store); store.commit({ op: 'setCells', sheet: 't', col: 'm', rids: [2], v: [8] }); if (store.doc.sheets[0].data.m.v.join() !== '5,8,3') bad.push([i, how, store.doc.sheets[0].data.m.v]); s.stop?.() }
+      else { const b = new Person('bob', doc()); if (how !== 'copy') { b.c({ op: 'removeColumn', sheet: 't', col: 'm' }); b.store.undo() } b.merge({ store: a.store, sync: { toJSON: () => st } }); a.hear(b.mail()); b.c({ op: 'setCells', sheet: 't', col: 'm', rids: [2], v: [8] }); JSON.stringify(b.sync.toJSON()); if (!/^[15],8,3$/.test(b.sh('t').data.m.v.join())) bad.push([i, how, b.sh('t').data.m.v]) }
+    } catch (e) { bad.push([i, how, String((e as Error).stack).slice(0, 200)]) }
+    if (performance.now() - t > SLOW) bad.push([i, how, Math.round(performance.now() - t)])
+  }
+  globalThis.BroadcastChannel = was
+  ok(!bad.length, `a file and a copy with nonsense for ages (${AGES.length} kinds): it opens at once, and works`, bad.slice(0, 5))
+  const odd: Any[] = [5, 'x', {}, null, [null], [[]], [[1e15, 0, '']], [[-1, 0, '']], [[1, 1e300, 'e']], [[1, 0, {}]], [['1', '0', 1]], Array(2e4).fill([1e15, 0, 'e']), [[3, 0, '__proto__']], JSON.parse('{"__proto__":{"ann":9},"bob":"x","length":1e15}'), { bob: 1e300, ann: null }], worse: Any[] = []
+  for (const [i, x] of odd.entries()) for (const f of ['from', 'with', 're', 'hv']) {
+    const t = performance.now(), b = new Person('bob', doc()), c = new Person('cat', doc()); b.c({ op: 'setCells', sheet: 't', col: 'm', rids: [1], v: [7] }); b.c({ op: 'removeColumn', sheet: 't', col: 'm' }); b.store.undo(); c.hear(b.mail())
+    const e = (s: number, o: Any): Any => ({ a: 'eve', s, l: s, ...o, [f]: copy(x) })
+    const ops = [e(1, { op: 'cell', sh: 't', col: 'm', rids: [2], v: [20] }), e(2, { op: 'ovr', sh: 't', keys: ['m:3'], v: [{ bg: 'red' }], m: [2] }), e(3, { op: 'del', n: 'c\u001ft\u001fm' }), e(4, { op: 'ins', n: 'c\u001ft\u001fm', ord: 'f', node: { id: 'm', name: 'M', type: 'number' }, enc: 'raw' }), e(5, { op: 'cell', sh: 't', col: 'm', rids: [1, 2, 3], v: [1, 20, 3] }), e(6, { op: 'rdel', sh: 't', rids: [3] }), e(7, { op: 'set', n: 'c\u001ft\u001fm', k: 'name', v: 'Q' })]
+    try { b.hear(ops); c.hear(ops); for (let k = 0; k < 6; k++) { const m = b.mail(); b.hear(c.mail()); c.hear(m) } b.c({ op: 'setTitle', title: 'fine' }); c.hear(b.mail()); if (shown(b) !== shown(c)) worse.push([i, f, 'copies differ']) } catch (e) { worse.push([i, f, String((e as Error).stack).slice(0, 200)]) }
+    if (performance.now() - t > SLOW) worse.push([i, f, Math.round(performance.now() - t)])
+  }
+  ok(!worse.length, `edits with nonsense for it (${odd.length} kinds, each of the four): none throws, none hangs, and two who hear them have the same`, worse.slice(0, 5))
+}
+
 console.log('\nWhat a page could not draw')
 {
   const { parseDoc } = await import('../dash/src/model.ts') as Any, { expandNames, documentNames, recalcWorkbook, workbookSources, cellKey } = await import('../dash/src/cellformula.ts') as Any
