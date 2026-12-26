@@ -23958,3 +23958,17 @@ could be switched on again. Now such a copy stays off.
   moments. `scripts/test-first-share.ts` counts it and does not fail for it.
 
 Guarded by `scripts/test-reset-stays-off.ts`, and in the built apps by `scripts/test-reset-stays-off-browser.mjs`.
+
+## 2026-12-26 · A deck is only written to its own file (bento/slides)
+
+The held file handle belongs to the deck on screen. Whatever puts ANOTHER document in the window sets or clears it, in one step with the
+swap and behind every write already queued (`afterPendingWrites` in `slides/src/saving.ts`, as dash does).
+
+- **A dropped file's handle is held only if it may be written and is not a template.** Otherwise there is none. A template is only read.
+- **A drop is not undoable** (`store.openDoc`). A step back brought the first deck's slides into the second one, which the automatic save
+  then wrote. The first deck's offers (Restore, Version history, the file changed on disk) close with it.
+- **“Duplicate as new deck…” lets go of the original first,** and ⌘S then asks. It used to save a copy and stay on the original's file.
+- **Until such a deck has a file, ⌘S asks with the `bento-copy` picker id and proposes its own name.** `bento-doc` means “the file this
+  window was opened with”, which a host writes without asking. For the same reason “Update this file” is not offered then.
+
+Guarded by `scripts/test-slides-drop-handle-browser.mjs`.

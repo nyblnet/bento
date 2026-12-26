@@ -303,6 +303,13 @@ pre-1.0.
   dialog, Bento downloads the file instead. In a very large deck (over about
   127 MB), automatic saving no longer stops for good when the browser can't
   store the recovery copy.
+- **A deck is only ever saved into its own file.** Dropping a file on the
+  window could make the automatic save write into the wrong one. A template
+  dropped there now stays as it is, and you get a new deck from it. A deck
+  dropped without permission to write no longer lands in the file of the deck
+  that was open: ⌘S asks where to save it. ⌘Z no longer goes back past the
+  drop. And Duplicate as new deck… now writes to the new file, not the
+  original.
 - **The dimmed prompt in an empty text box goes away as soon as you start
   editing it.**
 
