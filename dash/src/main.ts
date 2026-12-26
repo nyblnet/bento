@@ -65,7 +65,7 @@ import { openGoalSeek } from './goalseekui.ts'
 import { openPageSetup } from './pagesetupui.ts'
 import './ask.css'
 import { openColumnMenu } from './filterui.ts'
-import { installSaveMenu, adoptOpenedDoc, toast, writeExport } from './saveui.ts'
+import { installSaveMenu, adoptOpenedDoc, saveFresh, toast, writeExport } from './saveui.ts'
 import { installNameBox } from './namebox.ts'
 import { fileCopy, savingFor, saveRevision, type Acknowledge } from './saving.ts'
 import { dismissSplash, dismissSplashNow } from './splash.ts'
@@ -1843,7 +1843,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // Through the queue, on the snapshot. write-back's own `lastWritten`
     // records the bytes it wrote, so it adopts itself — `adopt` here would
     // also reset its failure state, which is its own to manage.
-    const out = await saveRevision(store, (snap) => writeBack.run(snap, store.readOnly),
+    const out = await saveRevision(store, (snap) => writeBack.run(snap, store.readOnly || saving.fresh !== undefined),
       (r) => r.outcome.kind === 'wrote' ? 'open-file' : 'nowhere',
       { adopt: () => {}, clean: ack.clean })
     if (out.kind !== 'done') return
@@ -2991,7 +2991,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // A DOWNLOAD wrote a copy to Downloads and left the open file stale, so
     // adopting it would tell the next cycle the file is current when it is the
     // one thing that is not.
-    const out = await saveRevision(store, (snap) => saveFile(snap),
+    const out = await saveRevision(store, (snap) => (saving.fresh === undefined ? saveFile(snap) : saveFresh(store, snap)),
       (r) => r === 'saved' || r === 'saved-as' ? 'open-file' : r === 'downloaded' ? 'download' : 'nowhere',
       ack)
     if (out.kind === 'failed') {

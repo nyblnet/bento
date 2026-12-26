@@ -38,6 +38,12 @@ export interface Saving {
    * new version.
    */
   superseded: boolean
+  /**
+   * A workbook that is in no file this window could save into (begun from a template, split off, dropped without leave to write): the
+   * name of the file it came from. The browser, the extension and the apps
+   * take the file on screen for the one to save into, and that is the template. Its first save asks for a file of its own.
+   */
+  fresh?: string
   /** put the sync state into the snapshot about to be written (sync/session.ts
    *  `stampInto`); set by main.ts once there is a session */
   stamp?: (snapshot: DashDoc) => void

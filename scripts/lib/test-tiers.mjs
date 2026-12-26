@@ -97,6 +97,7 @@ export const ENTRIES = [
   { rig: 'test-dash-lines-browser.mjs', tier: 'full', why: 'drives two windows of the built app with real keys (about 45 s here), and after every step each formula on screen against a calculation from nothing. The rules are fast rows in test-dash-lines.ts' },
   { rig: 'test-dash-values-browser.mjs', tier: 'full', why: 'opens a workbook some hundred times, with every field replaced, and every view of it (minutes), which is the point of it' },
   { rig: 'test-dash-values-from-browser.mjs', tier: 'full', why: 'imports two dozen prepared files and opens every view of each (over a minute here), which is the point of it' },
+  { rig: 'test-dash-drop-browser.mjs', tier: 'full', why: 'drives a browser and waits for the automatic save (about 15 s)' },
   { rig: 'test-dash-carry-browser.mjs', tier: 'full', why: 'drives a browser with real keys and a real clipboard (about 15 s here), which is the point of it' },
   { rig: 'test-dash-typing-browser.mjs', tier: 'full', why: 'drives a browser and types every value with real keys at a person\'s pace (about 45 s here), which is the point of it' },
   { rig: 'test-dash-first-share.ts', tier: 'fast', why: 'a workbook gets its keys when it is first shared, in every window, and never again; node only, about 6 seconds' },

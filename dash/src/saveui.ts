@@ -54,7 +54,7 @@
 import './saveui.css'
 import { afterPendingWrites, copyLanding, saveRevision, savingFor, type Acknowledge } from './saving.ts'
 import {
-  saveFile, serializeAuto, writeUpdatedFileAs, canWriteInPlace, adoptFileHandle,
+  saveFile, serializeAuto, writeUpdatedFileAs, canWriteInPlace, adoptFileHandle, hasFileHandle, openedFileName, suggestedFileName,
   isEncryptionActive, setEncryptionPassword,
 } from '../../kernel/src/save.ts'
 import { clearRecovery, clearVersions } from '../../kernel/src/autosave.ts'
@@ -156,6 +156,7 @@ function confirmBudget(doc: DashDoc): boolean {
  *     write path, and the title field is disabled from the same flag.
  */
 export function adoptOpenedDoc(doc: DashDoc, store: Store): void {
+  if (doc.template) savingFor(store).fresh = openedFileName() ?? ''
   forkTemplate(doc)
   applyDocLock(doc, store)
 }
@@ -185,6 +186,18 @@ export function forkTemplate(doc: DashDoc): void {
 
 export function applyDocLock(doc: DashDoc, store: Store): void {
   if (doc.readonly) store.readOnly = true
+}
+
+/** Save where the person says, under a name that is not the template's: into a file that is kept, or as a copy (`saving.ts` `fresh`). */
+export async function saveFresh(store: Store, doc: DashDoc, copy = false): Promise<'saved-as' | 'copied' | 'downloaded' | 'cancelled'> {
+  const saving = savingFor(store), template = saving.fresh
+  if (!copy) adoptFileHandle(null as never) // (an installed app hands over the file it opened: the template)
+  const name = suggestedFileName(doc)
+  const ok = await writeUpdatedFileAs(await serializeAuto(doc), doc, { keepHandle: !copy, purpose: 'copy', suggestedName: name === template ? suggestedFileName(doc, 'new') : name })
+  if (!ok || copy) return ok ? 'copied' : 'cancelled'
+  if (!hasFileHandle()) return 'downloaded'
+  saving.fresh = undefined
+  return 'saved-as'
 }
 
 export interface SaveMenu {
@@ -275,7 +288,7 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
         // but it is acknowledged as 'elsewhere': nothing is adopted as the
         // open file's content and the unsaved dot is left exactly as it was —
         // the original is still the file it describes.
-        const out = await saveRevision(store, (snap) => saveFile(snap, true), copyLanding, host.ack)
+        const out = await saveRevision(store, (snap): Promise<string> => (savingFor(store).fresh === undefined ? saveFile(snap, true) : saveFresh(store, snap, true)), copyLanding, host.ack)
         if (out.kind === 'failed') return failed(out.error)
         if (out.kind === 'done' && out.value !== 'cancelled') toast(t('Copy saved — you are still editing the original'))
       })
@@ -300,13 +313,15 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
         // its file, and `adoptFileHandle` types its argument non-null.
         // Its keys come WITH it: minted afterwards they missed the file being
         // written, and left it marked unsaved the moment it was saved.
-        const collab = await mintCollab()
+        const collab = await mintCollab(), old = openedFileName() ?? ''
         await afterPendingWrites(store, () => {
           adoptFileHandle(null as never)
+          // (nor is the file on screen its file, which is where the next save went)
+          savingFor(store).fresh = old
           store.replaceDoc({ ...duplicateWorkbook(store.doc, newDocId()), collab } as unknown as DashDoc)
         })
-        const out = await saveRevision(store, (snap) => saveFile(snap, true),
-          (r) => r === 'saved' || r === 'saved-as' ? 'open-file' : r === 'downloaded' ? 'download' : 'nowhere',
+        const out = await saveRevision(store, (snap) => saveFresh(store, snap),
+          (r) => r === 'saved-as' ? 'open-file' : r === 'downloaded' ? 'download' : 'nowhere',
           host.ack)
         if (out.kind === 'failed') return failed(out.error)
         if (out.kind !== 'done') return

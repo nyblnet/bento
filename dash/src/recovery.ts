@@ -49,11 +49,11 @@
 import './recovery.css'
 import { withUsedWords } from './words.ts'
 import { addVersion, getRecovery, clearRecovery, clearVersions, recoveryLooksOlder, type Snapshot } from '../../kernel/src/autosave.ts'
-import { adoptFileHandle, isBodySealed } from '../../kernel/src/save.ts'
+import { adoptFileHandle, isBodySealed, openedFileName } from '../../kernel/src/save.ts'
 import { duplicateWorkbook, planReplace } from './about.ts'
 import { parseDoc, type DashDoc } from './model.ts'
 import type { Store } from './store.ts'
-import { afterPendingWrites } from './saving.ts'
+import { afterPendingWrites, savingFor } from './saving.ts'
 import { mintCollab, collabOf } from './sync/online.ts'
 import { contentHash } from './sync/origin.ts'
 import { overlaps, type Overlap } from './sync/restore.ts'
@@ -470,7 +470,7 @@ function offerApart(host: WorkbookHost, backup: DashDoc, at: number, why: string
       if (host.store.doc !== open) return
       done = swapWorkbook(host, { ...duplicateWorkbook(backup), collab } as unknown as DashDoc)
       // the file belongs to the workbook that was here (the cast: see saveui.ts)
-      if (done) { adoptFileHandle(null as never); unanswered = null }
+      if (done) { savingFor(host.store).fresh = openedFileName() ?? ''; adoptFileHandle(null as never); unanswered = null }
     })
     if (!done) { msg.textContent = t('Those changes could not be restored into this workbook.'); apart.remove(); return }
     const now = newBar(t('This is a separate workbook now, with the changes from {when}. It is not shared. Save it under a new name.', { when }))
@@ -514,7 +514,7 @@ export function showRecoveryBanner(
   const open = host.store.doc
   restore.addEventListener('click', () => {
     // shared since the bar came up, or another workbook by now (a rig has no session)
-    if (host.session && host.store.doc !== open) {
+    if ((host.session && host.store.doc !== open) || host.store.doc.docId !== recovered.docId) {
       msg.textContent = t('Those changes could not be restored into this workbook.')
       restore.remove()
       return
@@ -623,7 +623,8 @@ export function offerUndoRestore(host: WorkbookHost, before: DashDoc, message: s
     // If this fails there is nothing useful left to say and nothing to retry —
     // the document on screen is the restored one either way — so the bar goes
     // rather than sitting there with a button that does nothing.
-    swapWorkbook(host, before)
+    // (nor is it the way back into another workbook, or its file)
+    if (host.store.doc.docId === before.docId) swapWorkbook(host, before)
     bar.remove()
   })
 

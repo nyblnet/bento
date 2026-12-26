@@ -268,7 +268,7 @@ export function openSettings(hooks: SettingsHooks): void {
         if (out.kind !== 'done' || !out.value) return t('Cancelled — nothing was changed.')
         return t('Updated. A backup of the old version was downloaded beside it — reload to run {v}.', { v: rel.version })
       }
-      const run = canUpdateInPlace()
+      const run = canUpdateInPlace() && savingFor(store).fresh === undefined
         ? inPlace()
         : applyUpdate(rel, fileCopy(store)).then(() =>
           t('Downloaded. Open the new file — this one is unchanged.'))

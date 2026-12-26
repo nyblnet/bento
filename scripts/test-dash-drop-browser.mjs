@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// A WORKBOOK DROPPED ON THE WINDOW, AND WHAT IS SAVED INTO IT. The browser hands over a file that can be written; what is edited is
+// saved into it by itself. Not so a template: it is a starting point, and somebody's first letter was written over it. Nor may Save, by
+// hand, go into the file that a template or "Save as new workbook" left on screen.
+//
+//   node scripts/test-dash-drop-browser.mjs      (needs dash/dist-single)
+
+import { createRequire } from 'node:module'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
+const path = process.env.DASH_SHELL ?? fileURLToPath(new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url)), shell = readFileSync(path, 'utf8')
+const BLOCK = /<script type="application\/bento\+json" id="bento-doc">[\s\S]*?<\/script>/
+let checks = 0, failures = 0
+const ok = (c, m) => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}`) }
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH })
+try {
+  for (const template of [false, true]) {
+    const ctx = await browser.newContext({ locale: 'en-US' }); await ctx.routeWebSocket(/.*/, (ws) => ws.close())
+    await ctx.route('**/*', (r) => (/^(file|data|blob):/.test(r.request().url()) ? r.continue() : r.abort()))
+    // the file that is dropped, as the browser hands it over: every write into it is kept
+    await ctx.addInitScript(() => {
+      window.wrote = []; let html = ''
+      const handle = { kind: 'file', name: 'in.bento.html', queryPermission: async () => 'granted', requestPermission: async () => 'granted', isSameEntry: async () => false, getFile: async () => new File([html], 'in.bento.html', { lastModified: 1 }), createWritable: async () => ({ write: async (t) => { html = typeof t === 'string' ? t : await new Blob([t]).text(); window.wrote.push(html) }, close: async () => {} }) }
+      DataTransferItem.prototype.getAsFileSystemHandle = async () => handle; window.held = (t) => { html = t }
+    })
+    const p = await ctx.newPage(); p.on('dialog', (d) => d.accept().catch(() => {})); await p.goto(`file://${path}`); await p.waitForFunction(() => window.bento?.doc)
+    const html = shell.replace(BLOCK, () => `<script type="application/bento+json" id="bento-doc">\n${JSON.stringify({ format: 'bento/dash', version: 1, docId: 'dropped', title: 'Letter', ...(template ? { template: true } : {}), sheets: [{ id: 'g', name: 'G', kind: 'canvas', cells: { A1: { v: 'Dear' } } }] })}\n</script>`)
+    await p.evaluate((html) => { window.held(html); const dt = new DataTransfer(); dt.items.add(new File([html], 'in.bento.html', { type: 'text/html' })); document.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })) }, html)
+    await p.waitForFunction(() => window.bento.doc.title === 'Letter', null, { timeout: 8000 })
+    await p.evaluate(() => window.bento.commit({ op: 'setCanvasCells', sheet: 'g', cells: { A2: { v: 'mine' } } }))
+    if (!template) { const wrote = await p.waitForFunction(() => window.wrote.length > 0 && window.wrote.at(-1).includes('mine'), null, { timeout: 15_000 }).then(() => true, () => false); ok(wrote, 'an ordinary workbook: what is typed is saved into it by itself') } else {
+      await p.waitForTimeout(8000)
+      ok(await p.evaluate(() => window.wrote.length) === 0 && await p.evaluate(() => window.bento.doc.docId) !== 'dropped', 'a template: a workbook of its own, and nothing is written into the template')
+    }
+    await ctx.close()
+  }
+
+  {
+    const ctx = await browser.newContext({ locale: 'en-US' }); await ctx.routeWebSocket(/.*/, (ws) => ws.close()); await ctx.route('**/*', (r) => (/^(file|data|blob):/.test(r.request().url()) ? r.continue() : r.abort()))
+    await ctx.addInitScript(() => { DataTransferItem.prototype.getAsFileSystemHandle = async () => { throw new Error('no') }; window.asked = []; window.showSaveFilePicker = async (o) => { window.asked.push([o.id, o.suggestedName]); throw new DOMException('no', 'AbortError') } })
+    const p = await ctx.newPage(); p.on('dialog', (d) => d.accept().catch(() => {})); await p.goto(`file://${path}`); await p.waitForFunction(() => window.bento?.doc)
+    const html = shell.replace(BLOCK, () => `<script type="application/bento+json" id="bento-doc">\n${JSON.stringify({ format: 'bento/dash', version: 1, docId: 'dropped', title: 'Letter', sheets: [{ id: 'g', name: 'G', kind: 'canvas', cells: {} }] })}\n</script>`)
+    await p.evaluate((html) => { const dt = new DataTransfer(); dt.items.add(new File([html], 'in.bento.html', { type: 'text/html' })); document.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })) }, html)
+    await p.waitForFunction(() => window.bento.doc.title === 'Letter', null, { timeout: 8000 }); await p.waitForTimeout(300); await p.keyboard.press('ControlOrMeta+s'); await p.waitForTimeout(900)
+    const asked = await p.evaluate(() => window.asked); ok(JSON.stringify(asked) === '[["bento-copy","Letter.bento.html"]]', `a workbook dropped where its file cannot be written: Save does not ask for the file on screen (${JSON.stringify(asked)})`); await ctx.close()
+  }
+
+  // What was offered for the workbook before is not for the one that was dropped: its undo, the way back from a restore, its versions.
+  {
+    const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1400, height: 900 } }); await ctx.routeWebSocket(/.*/, (ws) => ws.close()); await ctx.route('**/*', (r) => (/^(file|data|blob):/.test(r.request().url()) ? r.continue() : r.abort()))
+    const p = await ctx.newPage(); p.on('dialog', (d) => d.accept().catch(() => {})); await p.goto(`file://${path}`); await p.waitForFunction(() => window.bento?.doc)
+    const book = (n) => shell.replace(BLOCK, () => `<script type="application/bento+json" id="bento-doc">\n${JSON.stringify({ format: 'bento/dash', version: 1, docId: `d-${n}`, title: n, sheets: [{ id: 'g', name: 'G', kind: 'canvas', cells: { A1: { v: n } } }] })}\n</script>`)
+    const drop = async (n) => { await p.evaluate((html) => { const dt = new DataTransfer(); dt.items.add(new File([html], 'in.bento.html', { type: 'text/html' })); document.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })) }, book(n)); await p.waitForFunction((n) => window.bento.doc.title === n, n, { timeout: 8000 }); await p.waitForTimeout(200) }
+    const type = (v) => p.evaluate((v) => window.bento.commit({ op: 'setCanvasCells', sheet: 'g', cells: { A2: { v } } }), v), history = async () => { await p.locator('.dxs-caret').click(); await p.locator('.dxs-menu .dxs-item', { hasText: 'Version history…' }).click(); await p.locator('.dx-about-ver').first().waitFor({ timeout: 5000 }) }
+    const on = () => p.evaluate(() => JSON.stringify([window.bento.doc.docId, window.bento.doc.title, window.bento.doc.sheets[0].cells]))
+    await drop('One'); await type('first'); await p.waitForTimeout(4000)
+    await drop('Two'); const two = await on(); await p.keyboard.press('ControlOrMeta+z'); await p.waitForTimeout(200); ok(await on() === two, 'Undo does not bring the workbook before back into this one')
+    await drop('One'); await history(); const list = await p.locator('.dx-about-ver').count(); await drop('Two'); ok(list > 0 && !await p.locator('.dx-about-ver').count() && await on() === two, 'its open version history is closed')
+    await drop('One'); await p.keyboard.press('ControlOrMeta+k'); await p.keyboard.type('page setup', { delay: 15 }); await p.waitForTimeout(150); await p.keyboard.press('Enter'); await p.waitForTimeout(200); const setup = await p.locator('.dx-ask-back').count(); await drop('Two'); ok(setup === 1 && !await p.locator('.dx-ask-back').count() && await on() === two, 'its page setup is closed too')
+    await drop('One'); await history(); await p.locator('.dx-about-ver').first().click(); await p.waitForTimeout(300); const back = await p.getByRole('button', { name: 'Undo restore' }).count(); await drop('Two'); ok(back === 1 && !await p.getByRole('button', { name: 'Undo restore' }).count() && await on() === two, 'and so is the way back from a restore'); await ctx.close()
+  }
+
+  // Save, pressed by hand, where the browser itself knows the file on screen (the extension, the apps): it asks for "the document" and
+  // is given that file, without a question. A template, and what is split off as a new workbook, must not ask so.
+  for (const [what, template, act] of [['a template opened by a double click', true, null], ['a template that an installed app opened, with its file', true, 'launched'], ['"Save as new workbook"', false, 'new'], ['an ordinary workbook', false, null]]) {
+    const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1400, height: 900 } }); await ctx.routeWebSocket(/.*/, (ws) => ws.close())
+    await ctx.addInitScript(() => {
+      window.wrote = []
+      window.showSaveFilePicker = async (o) => { const name = o.id === 'bento-doc' ? decodeURIComponent(location.pathname.split('/').pop()) : `${o.suggestedName}`; window.asked = o; return { kind: 'file', name, queryPermission: async () => 'granted', requestPermission: async () => 'granted', isSameEntry: async () => false, createWritable: async () => ({ write: async (t) => { window.wrote.push([name, o.id, typeof t === 'string' ? t : await new Blob([t]).text()]) }, close: async () => {} }) } }
+    })
+    await ctx.route('**/*', (r) => (/^(file|data|blob):/.test(r.request().url()) ? r.continue() : r.abort()))
+    const dir = mkdtempSync(join(tmpdir(), 'dash-drop-')), at = join(dir, 'Letter.bento.html')
+    writeFileSync(at, shell.replace(BLOCK, () => `<script type="application/bento+json" id="bento-doc">\n${JSON.stringify({ format: 'bento/dash', version: 1, docId: 'here', title: 'Letter', ...(template ? { template: true } : {}), sheets: [{ id: 'g', name: 'G', kind: 'canvas', cells: { A1: { v: 'Dear' } } }] })}\n</script>`))
+    if (act === 'launched') await ctx.addInitScript((html) => { const h = { kind: 'file', name: decodeURIComponent(location.pathname.split('/').pop()), queryPermission: async () => 'granted', requestPermission: async () => 'granted', isSameEntry: async () => false, getFile: async () => new File([html], 'Letter.bento.html', { lastModified: 1 }), createWritable: async () => ({ write: async (t) => { window.wrote.push([h.name, 'launched', await new Blob([t]).text()]) }, close: async () => {} }) }; Object.defineProperty(window, 'launchQueue', { value: { setConsumer: (f) => { void f({ files: [h] }) } }, configurable: true }) }, readFileSync(at, 'utf8'))
+    const p = await ctx.newPage(); p.on('dialog', (d) => d.accept().catch(() => {})); await p.goto(`file://${at}`); await p.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-cell'))
+    const names = () => p.evaluate(() => window.wrote.map((w) => w[0])), type = (v) => p.evaluate((v) => window.bento.commit({ op: 'setCanvasCells', sheet: 'g', cells: { A2: { v } } }), v), save = async () => { await p.keyboard.press('ControlOrMeta+s'); await p.waitForTimeout(900) }
+    if (act === 'new') { await p.locator('.dxs-caret').click(); await p.waitForTimeout(200); await p.locator('.dxs-menu .dxs-item', { hasText: 'Save as new workbook…' }).click({ timeout: 5000 }); await p.waitForTimeout(1200) }
+    if (act === 'launched') { await type('early'); await p.waitForTimeout(6000); ok(!(await names()).length, `${what}: nothing is saved into it by itself (${await names()})`) }
+    await type('mine'); await save(); const first = await names(); await type('more'); await save(); const all = await names(), last = await p.evaluate(() => window.wrote.at(-1)?.[2].includes('more'))
+    if (template || act) ok(first.length > 0 && !all.includes('Letter.bento.html') && new Set(all).size === 1 && last, `${what}: a file of its own, also for the saves after that (${all.join(', ')})`)
+    else ok(all.length > 1 && all.every((n) => n === 'Letter.bento.html') && last, `${what}: into its file, as ever (${all.join(', ')})`)
+    await ctx.close(); rmSync(dir, { recursive: true, force: true })
+  }
+} finally { await browser.close() }
+console.log(`\n${checks - failures}/${checks} checks passed`)
+process.exit(failures ? 1 : 0)

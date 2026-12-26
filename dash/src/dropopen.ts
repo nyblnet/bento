@@ -53,7 +53,7 @@ import { importXlsx, importPatches } from './xlsx.ts'
 import { parseDoc } from './model.ts'
 import { swapWorkbook, type WorkbookHost } from './recovery.ts'
 import { adoptFileHandle, hasFileHandle, isBodySealed } from '../../kernel/src/save.ts'
-import { afterPendingWrites } from './saving.ts'
+import { afterPendingWrites, savingFor } from './saving.ts'
 import { toast, forkTemplate, applyDocLock } from './saveui.ts'
 import { t } from './i18n.ts'
 import { working } from './working.ts'
@@ -359,6 +359,8 @@ async function openWorkbook(host: DropHost, item: DataTransferItem | undefined, 
   // `forkTemplate` / `applyDocLock` in saveui.ts. Neither `swapWorkbook`
   // caller in recovery.ts needs this — those restore the SAME workbook, not a
   // foreign one.
+  // (and a template is no file to save into: the automatic save wrote somebody's letter over it)
+  if (res.doc.template) writable = false
   forkTemplate(res.doc)
   // THE SWAP AND THE HANDLE CHANGE WAIT FOR EVERY WRITE AHEAD OF THEM
   // (saving.ts). An automatic save of the workbook being replaced may be
@@ -372,6 +374,9 @@ async function openWorkbook(host: DropHost, item: DataTransferItem | undefined, 
     applyDocLock(res.doc, host.store)
     if (writable) adoptFileHandle(handle as never)
     else adoptFileHandle(null as never)
+    // what was offered for the workbook before (a backup, the way back from a restore, its versions, a dialog about it) is not for this one
+    document.querySelectorAll('.dxr-bar, .dx-about-back, .dx-ask-back').forEach((e) => e.remove())
+    savingFor(host.store).fresh = writable ? undefined : name // (nor is the file on screen its file)
     return true
   })
   if (!swapped) {

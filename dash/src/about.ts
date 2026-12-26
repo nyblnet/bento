@@ -343,7 +343,8 @@ export function openVersionHistory(hooks: AboutHooks): void {
   versions.className = 'dx-about-vers'
   card.append(versions)
   card.append(note(t('Versions are kept in this browser only — never in the file, never online. Restoring replaces the whole workbook, and offers one undo.')))
-  void listVersions(store.doc.docId).then((list) => {
+  const whose = store.doc.docId
+  void listVersions(whose).then((list) => {
     if (!list.length) {
       versions.replaceChildren(note(t('No versions kept yet — they accumulate as you edit.')))
       return
@@ -366,6 +367,7 @@ export function openVersionHistory(hooks: AboutHooks): void {
         // And its docId, room, keys and locks are THIS workbook's, not the
         // snapshot's — see FROM_LIVE in recovery.ts for why a stored version
         // is not evidence of any of them.
+        if (store.doc.docId !== whose) { close(); return } // (another workbook by now)
         const restored = restoredWorkbook(snap.json, store.doc)
         if (!restored) { alert(t('That version could not be read.')); return }
         // Held BEFORE the swap: `replaceDoc` empties both undo stacks, so this

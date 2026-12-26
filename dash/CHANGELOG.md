@@ -97,6 +97,11 @@ The version that came out of watching somebody use 0.2.0.
 - **Two people adding a row at the same time get a row each.** The second one was written over the first.
 - **Copy, cut and fill keep the look of a cell.** Its number format, bold, colours, borders and alignment go along, in and between
   spreadsheets and datasets. A date that was filled down showed as raw text.
+- **Work begun from a template is never saved over the template.** Dropped on the window, it was, by itself; opened by a
+  double click it was on the first Save, where an app or the browser extension does the saving. Now that Save asks for a
+  file of its own. The same goes for "Save as new workbook", whose next Save could go into the old file.
+- **Version history and "Undo restore" close when you drop another workbook.** Clicked after that, they put the workbook before
+  into the new one's file.
 - **Totals add up to the cent.** A long ledger that balances is 0 in the totals row, the status bar, a pivot, a metric and a
   chart, and no longer -3.08E-12 or "-0.00"; the order of the rows never changes a total.
 - **A number without a format shows its digits:** 1234.567 and 0.256, no longer
