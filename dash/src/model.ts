@@ -318,6 +318,8 @@ export interface TableSheet {
   comments?: Comment[]
   /** Excel-style page setup, read only through pagesetup.ts `readPageSetup` */
   pageSetup?: PageSetup
+  /** The sheet was hidden in the Excel file it came from. dash shows it; an export hides it again. Additive: an older build keeps it and exports the sheet shown. */
+  excelState?: 'hidden' | 'veryHidden'
   id: string
   name: string
   /** What Excel called the table this came from: `Sales[Amount]` in a formula means it as
@@ -410,6 +412,8 @@ export interface CanvasSheet {
   comments?: Comment[]
   /** Excel-style page setup, read only through pagesetup.ts `readPageSetup` */
   pageSetup?: PageSetup
+  /** The sheet was hidden in the Excel file it came from. dash shows it; an export hides it again. Additive: an older build keeps it and exports the sheet shown. */
+  excelState?: 'hidden' | 'veryHidden'
   id: string
   name: string
   kind: 'canvas'

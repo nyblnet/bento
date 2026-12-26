@@ -31,7 +31,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { writeZip } from '../dash/src/zip.ts'
+import { readZip, writeZip } from '../dash/src/zip.ts'
 import {
   importXlsx, exportXlsx, serialToIso, isoToSerial, classifyFormat, liveFormula,
   escapeXml, unescapeXml, xlsxFileName, _internals,
@@ -296,6 +296,17 @@ async function buildXlsx(opts: {
     'merged ranges are reported — the value stays in the top-left cell, never spread across the range')
   ok(r.sheets.length === 2 && r.findings.some((f) => f.code === 'hidden-sheet'),
     'a hidden sheet is imported (hiding is not deleting) and reported')
+  // …and is hidden again when it goes back, or whoever gets that file sees what somebody had put out of sight
+  const doc = (sheets: unknown[]) => ({ format: 'bento/dash', version: 1, docId: 'h', title: 'h', sheets }) as never
+  const book = async (sheets: unknown[]) => { const x = await exportXlsx(doc(sheets)), z = await readZip(x.bytes); return { x, xml: new TextDecoder().decode(z.get('xl/workbook.xml')!) } }
+  const back = await book([r.sheets[1], r.sheets[0], { ...r.sheets[0], id: 'v', name: 'Very', excelState: 'veryHidden' }])
+  ok(/<sheet name="Hidden"[^>]* state="hidden"/.test(back.xml) && /<sheet name="Very"[^>]* state="veryHidden"/.test(back.xml) && (back.xml.match(/ state=/g) ?? []).length === 2 && back.xml.indexOf('<bookViews><workbookView activeTab="1"/></bookViews>') < back.xml.indexOf('<sheets>') && back.xml.includes('activeTab="1"'),
+    'an export hides it again, a very hidden one too, and opens on one that is shown')
+  ok(back.x.findings.filter((f) => f.code === 'hidden-sheet').map((f) => f.sheet).join() === 'Hidden,Very', 'and names each')
+  const again = await importXlsx(back.x.bytes, {})
+  ok(again.sheets.map((s) => s.excelState ?? '').join() === 'hidden,,veryHidden', 'there and back again, it is the same')
+  const alone = await book([r.sheets[1]])
+  ok(!/ state=/.test(alone.xml) && alone.x.findings.some((f) => f.code === 'hidden-sheet'), 'a workbook of hidden sheets only shows one, which Excel needs, and says so')
   ok(r.findings.some((f) => f.code === 'no-header'),
     'a sheet whose first row is data says so instead of eating a row as a header')
 }

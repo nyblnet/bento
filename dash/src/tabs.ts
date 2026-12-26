@@ -366,6 +366,7 @@ export function duplicateSheetPatches(
   copy.id = newId
   copy.name = mintSheetName(doc, t('{name} (copy)', { name: src.name }))
   delete copy.comments
+  delete (copy as { excelState?: unknown }).excelState // (somebody made it to work in it)
   // Provenance, in the same shape an import writes: a dash sheet always answers
   // "where did this come from?", and "it is a copy of that one" is an answer.
   if (Array.isArray(copy.steps)) {

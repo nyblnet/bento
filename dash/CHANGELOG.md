@@ -102,6 +102,8 @@ The version that came out of watching somebody use 0.2.0.
   file of its own. The same goes for "Save as new workbook", whose next Save could go into the old file.
 - **Version history and "Undo restore" close when you drop another workbook.** Clicked after that, they put the workbook before
   into the new one's file.
+- **Sheets hidden in Excel are hidden again when you export.** They came back shown, so whoever got the file saw
+  what somebody had put out of sight. dash itself shows them, and says so when you import.
 - **Totals add up to the cent.** A long ledger that balances is 0 in the totals row, the status bar, a pivot, a metric and a
   chart, and no longer -3.08E-12 or "-0.00"; the order of the rows never changes a total.
 - **A number without a format shows its digits:** 1234.567 and 0.256, no longer

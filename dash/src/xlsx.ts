@@ -1883,7 +1883,7 @@ export async function importXlsx(
     if (state === 'hidden' || state === 'veryHidden') {
       findings.push({
         code: 'hidden-sheet', sheet: name,
-        message: t('“{sheet}” was hidden in Excel. It was imported anyway, because hiding a sheet doesn’t delete it.', { sheet: name }),
+        message: t('“{sheet}” is hidden in Excel. dash shows it, and so does everybody’s copy of this workbook. An export to Excel hides it again.', { sheet: name }),
       })
     }
     n++
@@ -1905,6 +1905,7 @@ export async function importXlsx(
       const cs = [...xml.matchAll(/<(?:[\w.-]+:)?col\s([^<>]*)>/g)].filter((m) => /\shidden="(?:1|true)"/.test(` ${m[1]}`)).map((m): [number, number] => [Number(/\bmin="(\d+)"/.exec(m[1])?.[1]) - 1, Number(/\bmax="(\d+)"/.exec(m[1])?.[1]) - 1])
       hid.set(name.toLowerCase(), { rows, cols: cs })
       if (drawn.charts.length) found.push({ on: read.kind === 'canvas' ? id : '', name, at: sheets.length + 1, charts: drawn.charts })
+      if (state === 'hidden' || state === 'veryHidden') read.excelState = state
       if (Object.keys(setup).length) (read as unknown as Record<string, unknown>).pageSetup = setup
       // hidden and grouped rows and columns stay so. A dataset hides columns, not rows.
       if (read.kind === 'canvas') {
@@ -3369,6 +3370,14 @@ export async function exportXlsx(
     }
     names.push(name)
   }
+  // Hidden in Excel, hidden again there. One has to be shown, or Excel does not open the file.
+  const states = tables.map((s) => (s.excelState === 'hidden' || s.excelState === 'veryHidden' ? s.excelState : ''))
+  tables.forEach((s, i) => {
+    if (!states[i]) return
+    const only = i === 0 && states.every(Boolean)
+    if (only) states[i] = ''
+    findings.push({ code: 'hidden-sheet', sheet: s.name, message: only ? t('“{sheet}” was hidden in Excel and is shown in the export, because Excel does not open a workbook without a sheet that is shown.', { sheet: s.name }) : t('“{sheet}” was hidden in Excel and is hidden in the export too. Whoever gets the file can show it.', { sheet: s.name }) })
+  })
   const asTables = new Map<string, string>()
   for (const s of tables) {
     if (s.kind !== 'table' || typeof s.tableName !== 'string' || !/^[A-Za-z_][A-Za-z0-9_.]*$/.test(s.tableName) || parseRef(s.tableName)) continue
@@ -3439,8 +3448,9 @@ export async function exportXlsx(
   // a number that disagrees with the formula beside it — the exact thing
   // model.ts refuses to store for formula columns.
   add('xl/workbook.xml', `${DECL}<workbook xmlns="${MAIN_NS}" xmlns:r="${REL_NS}">` +
+    (states[0] ? `<bookViews><workbookView activeTab="${states.indexOf('')}"/></bookViews>` : '') +
     `<sheets>${names.map((nm, i) =>
-      `<sheet name="${escapeXml(nm)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>` +
+      `<sheet name="${escapeXml(nm)}" sheetId="${i + 1}"${states[i] ? ` state="${states[i]}"` : ''} r:id="rId${i + 1}"/>`).join('')}</sheets>` +
     namesXml(doc, refs, filterNames) + '<calcPr calcId="0" fullCalcOnLoad="1"/></workbook>')
 
   add('xl/_rels/workbook.xml.rels',
