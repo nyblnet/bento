@@ -318,6 +318,7 @@ export function violationOf(rule: DataRule, v: unknown): string | null {
   if (rule.kind === 'number') {
     const n = asNumber(v)
     if (n === null) return say(t('Must be a number.'))
+    if (rule.whole === true && !Number.isInteger(n)) return say(t('Must be a whole number.'))
     return rangeWhy(n, numBound(rule.min), numBound(rule.max), say, (x) => String(x))
   }
 
@@ -371,7 +372,7 @@ export function describeRule(rule: DataRule): string {
   if (rule.kind === 'formula') return t('Custom formula (not checked by this build)')
   const lo = rule.min
   const hi = rule.max
-  const what = rule.kind === 'number' ? t('Number')
+  const what = rule.kind === 'number' ? (rule.whole === true ? t('Whole number') : t('Number'))
     : rule.kind === 'date' ? t('Date')
       : rule.kind === 'textLength' ? t('Text length') : rule.kind
   if (lo !== undefined && hi !== undefined) {

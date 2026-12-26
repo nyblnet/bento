@@ -95,7 +95,7 @@ import { boxRef, canvasRules, columnRule, describeRule, refBox } from './dataval
 import { mergeRef, mergesOf, parseMergeRef, type Merge } from './merge.ts'
 import { dxfXml, readCondFmt, readDxfs, writeCondFmt } from './condfmtxlsx.ts'
 import type { CellStyle } from './condfmt.ts'
-import { pageSetupFromXl, pageSetupToXl, type PageSetup } from './pagesetup.ts'
+import { pageSetupFromXl, pageSetupToXl, printNamesXml, printNameToField, type PageSetup } from './pagesetup.ts'
 import { isTemporalPattern, isTimeOnlyPattern } from './datetime.ts'
 
 /**
@@ -120,7 +120,7 @@ export interface XlsxFinding {
   code:
     | 'date-system' | 'date-1900-bug' | 'merged-cells' | 'mixed-types'
     | 'coerce-failed' | 'no-header' | 'duplicate-header' | 'empty-header'
-    | 'formula-not-live' | 'formula-differs' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'rows-shown' | 'hidden-column' | 'protection-dropped' | 'filter' | 'time-of-day'
+    | 'formula-not-live' | 'formula-differs' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'rows-shown' | 'hidden-column' | 'protection-dropped' | 'filter' | 'print-setup' | 'time-of-day'
     | 'leading-blanks' | 'formula-column' | 'chart-dropped' | 'chart-changed' | 'renamed-sheet'
     | 'data-validation' | 'defined-name' | 'header-row' | 'totals-row'
     | 'cell-format' | 'as-spreadsheet' | 'sheet-too-large' | 'conditional-format'
@@ -885,7 +885,7 @@ function toDataRule(
   v: RawValidation, epoch1904: boolean,
 ): { rule: DataRule | null; lost?: string } {
   const on = v.errorStyle === 'stop' ? 'reject' : 'warn'
-  const base = {
+  const base: Pick<DataRule, 'blank' | 'on' | 'message' | 'whole'> = {
     ...(v.allowBlank ? {} : { blank: false as const }),
     on: on as 'reject' | 'warn',
     ...(v.error ? { message: v.error } : {}),
@@ -909,6 +909,12 @@ function toDataRule(
   const isDate = kind === 'date'
   const a = dvBound(v.f1, isDate, epoch1904)
   const b = dvBound(v.f2, isDate, epoch1904)
+  if (v.type === 'whole') {
+    // (for these, "greater than 5" is "6 or more", and nothing is lost by it)
+    base.whole = true
+    if (v.operator === 'greaterThan' && Number.isInteger(a)) return { rule: { kind, min: Number(a) + 1, ...base } }
+    if (v.operator === 'lessThan' && Number.isInteger(a)) return { rule: { kind, max: Number(a) - 1, ...base } }
+  }
   switch (v.operator) {
     case 'between':
       return { rule: { kind, ...(a !== undefined ? { min: a } : {}), ...(b !== undefined ? { max: b } : {}), ...base } }
@@ -1302,6 +1308,22 @@ function readPrintSetupXml(xml: string): PageSetup {
   })
 }
 
+/** What is printed of each sheet, and the rows that stand on every page: names of Excel's own that belong to one sheet. By the sheet's
+ *  place in the workbook. `more`: said in part only (a second area, columns that repeat). */
+function readPrintNames(wbXml: string): Map<number, { setup: PageSetup; more: boolean }> {
+  const out = new Map<number, { setup: PageSetup; more: boolean }>(), block = element(wbXml, 'definedNames')
+  for (const d of block ? elements(block.body, 'definedName') : []) {
+    const name = (attr(d.a, 'name') ?? '').trim(), at = Number(attr(d.a, 'localSheetId') ?? NaN)
+    if (!/^_xlnm\.Print_(?:Area|Titles)$/i.test(name) || !Number.isInteger(at)) continue
+    const body = unescapeXml(d.body).trim(), got = printNameToField(name, body), was = out.get(at) ?? { setup: {}, more: false }
+    // (a comma inside a sheet's name is none between two parts)
+    const parts = body.replace(/'(?:[^']|'')*'/g, '').split(',').length
+    if (/#REF!/i.test(body)) continue
+    out.set(at, { setup: { ...was.setup, ...got }, more: was.more || !got || parts > 1 })
+  }
+  return out
+}
+
 /** The workbook's `<definedNames>`, as far as dash can carry them. */
 function readDefinedNames(wbXml: string, findings: XlsxFinding[], sheets: readonly string[]): NameImport {
   const names: Record<string, DefinedName> = {}
@@ -1318,7 +1340,7 @@ function readDefinedNames(wbXml: string, findings: XlsxFinding[], sheets: readon
 
   for (const d of [...defs.filter((x) => !local(x)), ...defs.filter(local)]) {
     let raw = (attr(d.a, 'name') ?? '').trim()
-    if (!raw || raw.toLowerCase().startsWith('_xlnm')) continue
+    if (!raw || raw.toLowerCase().startsWith('_xlnm')) continue // (Excel's own: `readPrintNames`, `filterXml`)
     const body = respell(unescapeXml(d.body).trim().replace(/^=/, '').trim(), '', { sheets })
     const at = sheets[Number(attr(d.a, 'localSheetId') ?? NaN)], times = seen.get(raw.toLowerCase()) ?? 0
     seen.set(raw.toLowerCase(), times + 1)
@@ -1857,7 +1879,10 @@ export async function importXlsx(
   const usedIds = new Set<string>()
   let n = 0
 
+  const prints = readPrintNames(wbXml)
+  let place = -1
   for (const s of elements(wbXml, 'sheet')) {
+    place++
     const name = attr(s.a, 'name') ?? `Sheet ${n + 1}`
     const rid = attr(s.a, 'id') ?? ''
     const state = attr(s.a, 'state') ?? ''
@@ -1897,6 +1922,11 @@ export async function importXlsx(
     // options and the header/footer, only the fields the file states. Whichever
     // kind of sheet the worksheet lands as, it prints the same.
     const setup = readPrintSetupXml(xml)
+    const printed = prints.get(place)
+    if (printed) {
+      Object.assign(setup, printed.setup)
+      if (printed.more) findings.push({ code: 'print-setup', sheet: name, message: t('“{sheet}” prints several areas, or repeats columns, in Excel. dash carries the first area and the rows that repeat.', { sheet: name }) })
+    }
     const drawn = readCharts(partPath, xml, text)
     became.set(name.toLowerCase(), id)
     if (drawn.more) findings.push({ code: 'chart-dropped', sheet: name, message: t('Charts not imported from “{sheet}” because dash does not draw their kind: {n}.', { sheet: name, n: drawn.more }) })
@@ -1906,6 +1936,7 @@ export async function importXlsx(
       hid.set(name.toLowerCase(), { rows, cols: cs })
       if (drawn.charts.length) found.push({ on: read.kind === 'canvas' ? id : '', name, at: sheets.length + 1, charts: drawn.charts })
       if (state === 'hidden' || state === 'veryHidden') read.excelState = state
+      if (read.kind === 'table') { delete setup.titleRows; delete setup.printArea } // (it prints whole, and its heading on every page)
       if (Object.keys(setup).length) (read as unknown as Record<string, unknown>).pageSetup = setup
       // hidden and grouped rows and columns stay so. A dataset hides columns, not rows.
       if (read.kind === 'canvas') {
@@ -3317,6 +3348,42 @@ function namesXml(doc: DashDoc, refs: ExcelRefs, more: readonly string[] = []): 
   return out.length ? `<definedNames>${out.join('')}</definedNames>` : ''
 }
 
+/**
+ * A duration is seconds here and a part of a day in Excel: an hour and a half went out as 5400, under no format. It goes out as Excel
+ * writes it, 1:30:00, unless a formula counts with the column: that would come to another number, so then it stays seconds, and is said.
+ */
+function durationsAsDays(doc: DashDoc, opts: XlsxExportOpts, findings: XlsxFinding[]): { doc: DashDoc; opts: XlsxExportOpts } {
+  const has = (s: DashDoc['sheets'][number]): s is TableSheet => s.kind === 'table' && (s as TableSheet).columns.some((c) => c.kind === 'duration')
+  if (!doc.sheets.some(has)) return { doc, opts }
+  const all: string[] = Object.values(doc.names ?? {}).map((n) => String(n?.ref ?? '')), own = new Map<string, string[]>()
+  for (const s of doc.sheets) {
+    const l = Object.values((s as TableSheet).cells ?? {}).flatMap((c) => (typeof c?.f === 'string' ? [c.f] : []))
+    if (s.kind === 'table') { l.push(...s.columns.flatMap((c) => (c.formula ? [c.formula] : [])), ...Object.values(s.totals ?? {}).flatMap((x) => (typeof x === 'object' && x?.f ? [x.f] : []))); own.set(s.id, l) }
+    all.push(...l)
+  }
+  // (rather once too often: a word that is the column's name, a sheet's name anywhere)
+  const says = (l: string[], w: string): boolean => !!w && l.some((f) => f.toLowerCase().includes(w.toLowerCase()))
+  const computed = { ...opts.computed }
+  const sheets = doc.sheets.map((s) => {
+    if (!has(s)) return s
+    const read = s.placed !== undefined ? all.length > 0 : says(all, s.name) || says(all, s.tableName ?? '')
+    const days = s.columns.filter((c) => {
+      if (c.kind !== 'duration') return false
+      if (!read && !says(own.get(s.id) ?? [], c.name)) return true
+      findings.push({ code: 'formula-differs', sheet: s.name, column: c.name, message: t('“{column}” goes out as seconds, not as 1:30:00, because formulas count with it. In Excel they come to the same numbers as here.', { column: c.name }) })
+      return false
+    })
+    if (!days.length) return s
+    const ids = new Set(days.map((c) => c.id)), day = (v: unknown): unknown => (typeof v === 'number' ? v / 86400 : v)
+    const data = { ...s.data }, n = s.rids.reduce((k, [, c]) => k + c, 0)
+    for (const id of ids) if (data[id]) data[id] = { enc: 'raw', v: Array.from({ length: n }, (_, r) => day(readCell(s.data[id], r)) as number | null) }
+    const cells = s.cells && Object.fromEntries(Object.entries(s.cells).map(([k, c]) => [k, ids.has(k.slice(0, k.lastIndexOf(':'))) && c && 'v' in c ? { ...c, v: day(c.v) } : c]))
+    if (computed[s.id]) computed[s.id] = new Map([...computed[s.id]].map(([id, l]) => [id, ids.has(id) ? l.map(day) : l]))
+    return { ...s, data, ...(cells ? { cells } : {}), columns: s.columns.map((c) => { if (!ids.has(c.id)) return c; const { kind: _k, ...rest } = c; return { ...rest, type: 'number' as const, format: '[h]:mm:ss' } }) }
+  })
+  return { doc: { ...doc, sheets }, opts: { ...opts, computed } }
+}
+
 export async function exportXlsx(
   doc: DashDoc, opts: XlsxExportOpts = {},
 ): Promise<XlsxExportResult> {
@@ -3326,6 +3393,7 @@ export async function exportXlsx(
     && (hasOwnFormulas(x) || x.columns.some((c) => c.kind === 'link' || c.kind === 'lookup' || c.kind === 'rollup')))
   if (derived.length) opts = { ...opts, computed: { ...opts.computed, ...Object.fromEntries(derived.map((x) => [x.id, seenColumns(doc, x)])) } }
   const findings: XlsxFinding[] = []
+  ;({ doc, opts } = durationsAsDays(doc, opts, findings))
   // A table placed on a spreadsheet goes out where it sits, as cells: written
   // as a sheet of its own, the formulas around it summed blanks.
   // What this file will not carry, said for each sheet it is true of.
@@ -3406,6 +3474,9 @@ export async function exportXlsx(
       : writeSheet(sheet, styles, strings, opts, findings, sheetXml.length, refs)
     sheetXml.push(drawings[sheetXml.length]?.charts.length ? written.xml.replace(/<\/worksheet>$/, '<drawing r:id="rIdD"/></worksheet>') : written.xml)
     tableXml.push(written.table)
+    // What is printed of a spreadsheet, and its rows on every page. A dataset has a heading of its own here, on every page.
+    const at = sheetXml.length - 1, prints = sheet.kind === 'canvas' ? printNamesXml(sheet.pageSetup, names[at], at) : sheet.pageSetup ? printNamesXml({ titleRows: '1:1' }, names[at], at) : ''
+    if (prints) filterNames.push(prints)
     // (the name that Excel gives a filtered range, and looks for)
     if ('filter' in written && typeof written.filter === 'string') filterNames.push(`<definedName name="_xlnm._FilterDatabase" localSheetId="${sheetXml.length - 1}" hidden="1">${escapeXml(`'${names[sheetXml.length - 1].replace(/'/g, "''")}'!${written.filter}`)}</definedName>`)
   }
@@ -4191,7 +4262,7 @@ function ruleXml(
     return (`<dataValidation type="custom" sqref="${sqref}"${common}>` +
       `<formula1>${escapeXml(rule.formula.replace(/^=/, ''))}</formula1></dataValidation>`)
   }
-  const type = rule.kind === 'number' ? 'decimal'
+  const type = rule.kind === 'number' ? (rule.whole === true ? 'whole' : 'decimal')
     : rule.kind === 'date' ? 'date'
       : rule.kind === 'textLength' ? 'textLength' : null
   if (!type) return ''
@@ -4204,8 +4275,10 @@ function ruleXml(
     const n = Number(b)
     return Number.isFinite(n) ? String(n) : null
   }
-  const lo = bound(rule.min)
-  const hi = bound(rule.max)
+  // ("a whole number" is said by limits that every number is within)
+  const free = rule.kind === 'number' && rule.whole === true && rule.min === undefined && rule.max === undefined
+  const lo = free ? '-999999999999999' : bound(rule.min)
+  const hi = free ? '999999999999999' : bound(rule.max)
   // An UNBOUNDED rule ("must be a number", no min or max) has no Excel
   // spelling at all — every `decimal` validation carries an operator and at
   // least one formula. It is dropped rather than invented, because inventing

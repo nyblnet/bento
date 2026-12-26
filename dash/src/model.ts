@@ -1456,6 +1456,8 @@ export interface DataRule {
    *  may be absent, which is how "at least 0" is spelled. */
   min?: number | string
   max?: number | string
+  /** `kind:'number'` — a whole number, Excel's `whole`. Additive: an older build asks for a number only. */
+  whole?: boolean
   /** `kind:'formula'` — carried verbatim, checked only when this build can. */
   formula?: string
   /** ABSENT means an empty cell is allowed (Excel's `ignoreBlank`, defaulted

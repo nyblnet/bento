@@ -441,7 +441,8 @@ export function printNamesXml(raw: unknown, sheetName: string, sheetIndex: numbe
 export function printNameToField(
   name: string, body: string,
 ): { printArea: string } | { titleRows: string } | null {
-  const first = body.replace(/^=/, '').split(',')
+  // (a sheet's name may have a comma, or a doubled quote, in it)
+  const first = body.replace(/^=/, '').match(/(?:'(?:[^']|'')*'|[^,'])+/g) ?? []
   const lower = name.toLowerCase()
   if (lower === '_xlnm.print_area') {
     const ref = (first[0] ?? '').replace(/^.*!/, '').replace(/\$/g, '')

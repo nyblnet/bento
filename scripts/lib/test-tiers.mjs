@@ -160,6 +160,7 @@ export const ENTRIES = [
   { rig: 'test-dash-sqlpanel-browser.mjs', tier: 'full', why: 'drives a browser (about 8 s, two page loads): the SQL panel by real keystrokes; its rules are fast rows in test-dash-sqlpanel.ts' },
   { rig: 'test-dash-goalseek-browser.mjs', tier: 'full', why: 'a browser rig beyond dash\'s one headless load: Goal Seek driven through the Data menu and dialog, about 5 s here; the solver and workbook rows are in test-dash-goalseek.ts (fast)' },
   { rig: 'test-dash-storypresent-browser.mjs', tier: 'full', why: 'the story presenter and its audience pop-up, one file:// load plus the stray-key and Tab rows: about 7 s here, over the fast budget; the notes-never-reach-the-audience and presenting-mutates-nothing guards' },
+  { rig: 'test-dash-xlsx-kept.ts', tier: 'fast', why: 'pure node, about a second: durations, whole-number rules and print names there and back' },
   { rig: 'test-dash-storypresent.ts', tier: 'fast', why: 'pure node, well under a second: speaker-notes round trip and the presenting key table' },
   { rig: 'test-dash-starter-browser.mjs', tier: 'full', why: 'a browser rig beyond dash\'s one headless load: about 15 page loads (three timed boots, then the tour measured in all nine locales), roughly 45 s here; the starter\'s numbers and size are in test-dash-starter.ts (fast)' },
   { rig: 'test-dash-dedupe.ts', tier: 'fast', why: 'Remove duplicates / Trim whitespace decisions in node, no browser (under 1 s)' },

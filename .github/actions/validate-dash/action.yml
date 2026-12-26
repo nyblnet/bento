@@ -232,6 +232,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-storypresent.ts
 
+    - name: bento/dash what an Excel workbook says beside its cells
+      # Durations, rules for whole numbers, the print area and the rows that
+      # repeat on every page go out and come back.
+      shell: bento-step {0}
+      run: node scripts/test-dash-xlsx-kept.ts
+
     - name: bento/dash filter and sort
       shell: bento-step {0}
       run: node scripts/test-dash-filter.ts
