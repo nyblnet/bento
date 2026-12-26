@@ -24770,7 +24770,7 @@ Guarded by `scripts/test-reset-stays-off.ts`, and in the built apps by `scripts/
   say so (`with`), so that nobody makes them again as somebody's wish to clear them.
 - **What cannot be kept is told.** Of what a colleague does to a dataset at the moment it goes, everything comes back with it. Only what is typed in a
   column while its type is changed is lost, and they are told what it was: `hv` on the insert says how far its author had heard. So it does on the values that choices, a
-  link … or the undo of that write into a column. A new name given to a column at that moment is lost too, and not told.
+  link … or the undo of that write into a column. A new name given to a column at that moment is lost too, and told.
 
 ## 2026-12-25 — dash: a deleted sheet leaves no window
 
