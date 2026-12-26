@@ -11,7 +11,7 @@ pre-1.0.
 
 ## [Unreleased]
 
-## [1.4.0] — not released
+## [1.4.0] — 2026-12-26
 
 - **A new deck goes online only when you share it; before, every saved deck
   did.** Up to 1.3.2, a deck connected to the relay from its first save,
