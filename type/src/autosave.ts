@@ -125,7 +125,7 @@ async function runAutosave(ctx: FeatureContext): Promise<void> {
   }
 }
 
-async function checkRecovery(ctx: FeatureContext): Promise<void> {
+async function checkRecovery(ctx: FeatureContext, late?: Snapshot): Promise<void> {
   const doc = ctx.store.doc;
   // A SEALED body: plaintext copies this browser kept for this document in an
   // earlier, unsealed session are never offered (no banner, nothing in
@@ -136,7 +136,7 @@ async function checkRecovery(ctx: FeatureContext): Promise<void> {
     await Promise.all([clearRecovery(doc.docId), clearVersions(doc.docId)]);
     return;
   }
-  const snap = await getRecovery(doc.docId);
+  const snap = late ?? await getRecovery(doc.docId);
   if (!snap) return;
   // A snapshot is foreign input (restoregate.ts): format-checked, and never
   // allowed to bring its own identity. Anything parseDoc refuses is simply
@@ -148,7 +148,7 @@ async function checkRecovery(ctx: FeatureContext): Promise<void> {
   // byte comparison, so volatile churn (modified timestamps, sync state)
   // never trips a false banner.
   if (docContentKey(recovered) === docContentKey(doc)) return;
-  showRecoveryBanner(ctx, snap);
+  showRecoveryBanner(ctx, snap, !!late);
 }
 
 let styleInjected = false;
@@ -187,7 +187,7 @@ export function recoveryBanner(snap: Snapshot, doc: TypeDoc): { older: boolean; 
   return { older, defaultAction: older ? 'keep' : 'restore' };
 }
 
-function showRecoveryBanner(ctx: FeatureContext, snap: Snapshot): void {
+function showRecoveryBanner(ctx: FeatureContext, snap: Snapshot, late = false): void {
   ensureStyle();
   document.querySelector('.t-recover:not(.t-recover-off)')?.remove();
   const bar = document.createElement('div');
@@ -226,13 +226,13 @@ function showRecoveryBanner(ctx: FeatureContext, snap: Snapshot): void {
   // Keeping the file and discarding the recovered copy are the same act; when
   // the copy looks older, it is named for what the person is choosing.
   dismiss.textContent = plan.older ? t('Keep the file') : t('Discard');
-  dismiss.addEventListener('click', () => { void clearRecovery(ctx.store.doc.docId); bar.remove(); });
+  dismiss.addEventListener('click', () => { void clearRecovery(ctx.store.doc.docId, snap.at); bar.remove(); });
   // The DEFAULT is first in the bar and takes focus: keep the file when the copy
   // looks older, restore otherwise.
   if (plan.defaultAction === 'keep') bar.append(msg, dismiss, restore);
   else bar.append(msg, restore, dismiss);
   document.body.appendChild(bar);
-  (plan.defaultAction === 'keep' ? dismiss : restore).focus();
+  if (!late) (plan.defaultAction === 'keep' ? dismiss : restore).focus(); // (late: somebody is typing)
 }
 
 /**
@@ -274,7 +274,7 @@ function wireAutosave(ctx: FeatureContext): void {
   if (ctx.store.doc.readonly) return; // a player file has nothing to protect
   void pruneOld();
   void checkRecovery(ctx);
-  onLateRecovery(docId => { if (docId === ctx.store.doc.docId) return checkRecovery(ctx); });
+  onLateRecovery(snap => { if (snap.docId === ctx.store.doc.docId) return checkRecovery(ctx, snap); });
   onRecoveryOff(docId => { if (docId === ctx.store.doc.docId) showRecoveryOff(); });
   noticeRecovery({
     docId: () => ctx.store.doc.docId,

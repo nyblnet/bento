@@ -237,6 +237,7 @@ ok(after.length === 4, `adding one version gives 4, not 7 — the legacy rows we
   // controls: the ordinary path of each, after all those faults
   await addVersion(doc('v1')); await addVersion(doc('v2'))
   ok((await listVersions('deck-tx')).length === 2, 'control: versions still add and list')
+  await getRecovery('deck-tx') // (a read failed above: a copy nobody could read is not deleted by a save)
   await clearVersions('deck-tx'); await clearRecovery('deck-tx')
   ok((await listVersions('deck-tx')).length === 0 && await getRecovery('deck-tx') === null, 'control: and still delete')
 }
@@ -302,9 +303,18 @@ if (APP === 'bento-slides') {
   const alone = await putRecovery(doc('re-1', 'seven'))
   ok(none === null && alone === false && await there('re-1') === '[["six"],[]]', 'it cannot be read at all, and the app does not ask to hear later: it is not written over unseen')
   const { onLateRecovery = () => () => {} } = autosave as any, offered: any[] = []
-  const quiet = onLateRecovery(async (id: string) => { offered.push([id, (await getRecovery(id))?.title, await there('re-1')]) })
-  const then = await putRecovery(doc('re-1', 'seven')), again = await putRecovery(doc('re-1', 'eight')); quiet()
-  ok(then === true && again === true && JSON.stringify(offered) === JSON.stringify([['re-1', 'six', '[["six"],[]]']]) && await there('re-1') === '[["eight"],[]]', `an app that does is told once, reads it, and only then the next copy takes its place (${JSON.stringify(offered)})`)
+  const quiet = onLateRecovery(async (snap: any) => { offered.push(snap.title); await sleep(50) })
+  // (somebody else in the app reads it first: that is no offer)
+  const read = (await getRecovery('re-1'))?.title, edited = doc('re-1', 'seven'), p1 = putRecovery(edited); edited.title = 'eight'; const p2 = putRecovery(edited)
+  ok(read === 'six' && await p1 === true && await p2 === true && offered.join() === 'six' && await there('re-1') === '[["eight"],[]]', `an app that does is handed it, once, though another part of it read it and two copies come at the same moment; then the newest takes its place (${offered}, ${await there('re-1')})`)
+  const put1 = (await getRecovery('re-1'))
+  await clearRecovery('re-1', 5); const other5 = await there('re-1'); await clearRecovery('re-1', put1?.at)
+  ok(other5 === '[["eight"],[]]' && await there('re-1') === '[[],[]]', `Discard takes the copy that was offered, not a newer one (${other5})`)
+  // saved while the one from before is still unread
+  await putRecovery(doc('re-1', 'EARLIER')); await cut(); plan = ['fail', 'fail', 'fail']; await getRecovery('re-1'); await clearRecovery('re-1'); await sleep(20); pass(70_000); plan = []
+  await getRecovery('re-none'); await sleep(20); const survived = await there('re-1')
+  offered.length = 0; await putRecovery(doc('re-1', 'later')); quiet()
+  ok(survived === '[["EARLIER"],[]]' && offered.join() === 'EARLIER', `a save while it cannot be read does not delete it: it is still offered (${survived}, ${offered})`)
 
   // a document with a password: no plaintext, and what was there goes, whatever the database does
   await cut(); plan = ['fail']; setEncryptionPassword('pw')
@@ -317,6 +327,14 @@ if (APP === 'bento-slides') {
   await cut(); opens = 0
   const refused = [await putRecovery(doc('re-1', 'SECRET')), await getRecovery('re-1')]; await addVersion(doc('re-1', 'SECRET'))
   ok(refused[0] === false && refused[1] === null && opens === 0 && await there('re-1') === '[[],[]]', 'sealed, after the connection was lost: nothing is written, read or opened')
+  // written while the clock was wrong
+  setEncryptionPassword(null); const now = Date.now; Date.now = () => now() + 3_600_000; await putRecovery(doc('re-1', 'FUTURE')); await addVersion(doc('re-1', 'FUTURE')); Date.now = now
+  const future = await there('re-1'); setEncryptionPassword('pw'); await clearRecovery('re-1'); await clearVersions('re-1')
+  ok(future === '[["FUTURE"],["FUTURE"]]' && await there('re-1') === '[[],[]]', `a password takes a copy from the future as well, from a clock that was wrong (${await there('re-1')})`)
+  // carried over once: what was deleted here does not come back from the older shared database
+  setEncryptionPassword(null); { const db = await new Promise<any>((r) => { const q = real.call(indexedDB, EXPECTED_DB); q.onsuccess = () => r(q.result) }); await new Promise<void>((r) => { const t = db.transaction(['recovery', 'versions'], 'readwrite'); t.oncomplete = () => r(); t.objectStore('recovery').clear(); t.objectStore('versions').clear() }); db.close() }
+  await cut(); await getRecovery('re-none'); const back = await getRecovery('deck-uuid-1')
+  ok(back === null, `emptied, and opened again: nothing is carried over a second time (${back?.title})`)
   // the deletion comes late: what was written since is not its business
   setEncryptionPassword(null); for (const id of ['re-1', 're-2']) { await putRecovery(doc(id, 'old')); await addVersion(doc(id, 'old')) }
   await cut(); plan = ['fail', 'fail', 'fail', 'fail']; setEncryptionPassword('pw'); for (const id of ['re-1', 're-2']) { await clearRecovery(id); await clearVersions(id) }

@@ -3641,7 +3641,7 @@ export class Editor {
     this.store.on('doc', () => this.scheduleAutosave())
     onRecoveryOff((docId) => this.noticeRecoveryOff(docId))
     noticeRecovery({ docId: () => this.store.doc.docId, show: (kind) => { this.noCopy = kind }, hide: () => { this.noCopy = null; this.noCopyBar?.bar.remove(); this.noCopyBar = null } })
-    onLateRecovery((docId) => { if (docId === this.store.doc.docId) return this.checkRecovery() })
+    onLateRecovery((snap) => { if (snap.docId === this.store.doc.docId) return this.checkRecovery(snap) })
     onFileChangedOnDisk(({ name }) => this.showDiskChangedBanner(name))
   }
 
@@ -3696,9 +3696,10 @@ export class Editor {
       document.body.appendChild(bar)
       this.noCopyBar = { bar, msg }
     }
-    this.noCopyBar.msg.textContent = kind === 'too-large'
+    const text = kind === 'too-large'
       ? saved ? t('This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.') : t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.')
       : saved ? t('There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.')
+    if (this.noCopyBar.msg.textContent !== text) this.noCopyBar.msg.textContent = text // (a screen reader would say it again)
   }
 
   private async runAutosave() {
@@ -3766,7 +3767,7 @@ export class Editor {
     this.dirtyDot.title = t('Unsaved changes — kept in this browser at {when} and offered back if you reopen. ⌘S downloads an updated copy.', { when })
   }
 
-  private async checkRecovery() {
+  private async checkRecovery(late?: Snapshot) {
     const doc = this.store.doc
     // A sealed document never offers or keeps an unsealed snapshot: anything
     // stored for this docId came from an earlier session that was not sealed,
@@ -3777,14 +3778,14 @@ export class Editor {
       await clearVersions(doc.docId)
       return
     }
-    const snap = await getRecovery(doc.docId)
+    const snap = late ?? await getRecovery(doc.docId)
     if (!snap) return
     // A snapshot is foreign input (restoregate.ts): offered only if it is a
     // document after the untrusted gate, compared as it WOULD be restored
     const gated = gateRestored(snap.json, doc)
     if (!gated) return
     if (docContentKey(gated.doc) === docContentKey(doc)) return // the file already has these edits
-    this.showRecoveryBanner(snap)
+    this.showRecoveryBanner(snap, !!late)
   }
 
   /**
@@ -4163,7 +4164,7 @@ export class Editor {
     })
   }
 
-  private showRecoveryBanner(snap: Snapshot) {
+  private showRecoveryBanner(snap: Snapshot, late = false) {
     document.querySelector('.ed-recover:not(.ed-no-copy)')?.remove()
     const bar = div('ed-recover')
     const when = new Date(snap.at).toLocaleString([], { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })
@@ -4199,13 +4200,13 @@ export class Editor {
       keep.addEventListener('click', () => bar.remove())
       bar.append(msg, keep, restore)
       document.body.appendChild(bar)
-      keep.focus() // keeping the file is the default
+      if (!late) keep.focus() // keeping the file is the default
       return
     }
     const dismiss = document.createElement('button')
     dismiss.className = 'ed-btn'
     dismiss.textContent = t('Discard')
-    dismiss.addEventListener('click', () => { void clearRecovery(this.store.doc.docId); bar.remove() })
+    dismiss.addEventListener('click', () => { void clearRecovery(this.store.doc.docId, snap.at); bar.remove() })
     bar.append(msg, restore, dismiss)
     document.body.appendChild(bar)
   }

@@ -19,7 +19,7 @@ import {
   isBodySealed,
 } from '../../kernel/src/save.ts'
 import { setTabTitle, setNeutralTabTitle } from './tabtitle.ts'
-import { putRecovery, getRecovery, clearRecovery, clearVersions, pruneOld, addVersion, noticeRecovery, onLateRecovery } from '../../kernel/src/autosave.ts'
+import { putRecovery, getRecovery, clearRecovery, clearVersions, pruneOld, addVersion, noticeRecovery, onLateRecovery, type Snapshot } from '../../kernel/src/autosave.ts'
 import { APP_VERSION, applyUpdateInPlace } from '../../kernel/src/update.ts'
 import { t, locale, applyDirection } from './i18n'
 import { i18nApi } from '../../kernel/src/i18n.ts'
@@ -496,7 +496,7 @@ function boot(doc: SpacesDoc, repaired: string[], frozen?: 'policy' | 'version')
   })
   void pruneOld()
   void offerRecovery(doc, store, editor)
-  onLateRecovery((docId) => { if (docId === store.doc.docId) return offerRecovery(store.doc, store, editor) })
+  onLateRecovery((snap) => { if (snap.docId === store.doc.docId) return offerRecovery(store.doc, store, editor, snap) })
   // A host that refuses the recovery copy (too large) turns crash recovery off
   // for this space; say so once, where the save status shows, held long enough
   // to read (slides holds it 8s). Never for a sealed space.
@@ -815,7 +815,7 @@ function banner(text: string, actions: Array<[string, () => void, boolean?, bool
  * that gates down to what is already open never shows a banner at all — like
  * slides' checkRecovery.
  */
-async function offerRecovery(doc: SpacesDoc, store: Store, editor: Editor): Promise<void> {
+async function offerRecovery(doc: SpacesDoc, store: Store, editor: Editor, late?: Snapshot): Promise<void> {
   if (store.readOnly) return // a reading copy, a view-only follower or a frozen file is never rewritten
   // A SEALED SPACE IS NEVER OFFERED A PLAINTEXT COPY, and the ones an unsealed
   // session left for this docId are deleted: the recovery snapshot and every
@@ -827,7 +827,7 @@ async function offerRecovery(doc: SpacesDoc, store: Store, editor: Editor): Prom
     await clearVersions(doc.docId)
     return
   }
-  const snap = await getRecovery(doc.docId)
+  const snap = late ?? await getRecovery(doc.docId)
   if (!snap || !recoveryOffered(snap.json, doc, snap.at)) return
   // What the banner SAYS is recoverynotice.ts: when the snapshot looks older
   // than the file it warns, and "Keep the file" is the default — but the
@@ -842,9 +842,9 @@ async function offerRecovery(doc: SpacesDoc, store: Store, editor: Editor): Prom
       if (!recoverInto(store, snap)) { editor.status(t('That version could not be read')); return }
       editor.repaint()
     },
-    discard: () => { void clearRecovery(doc.docId) },
+    discard: () => { void clearRecovery(doc.docId, snap.at) },
     // a clock-skewed "older" must never cost work: the entry stays
     keep: () => {},
   }
-  banner(spec.text, spec.buttons.map((b) => [b.label, run[b.action], b.primary, b.focus]))
+  banner(spec.text, spec.buttons.map((b) => [b.label, run[b.action], b.primary, b.focus && !late]))
 }

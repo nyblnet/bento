@@ -297,7 +297,7 @@ export function quietBar(text: string): HTMLElement {
   return bar
 }
 
-export async function mountRecovery(host: WorkbookHost): Promise<NoOfferReason | 'offered'> {
+export async function mountRecovery(host: WorkbookHost, late?: Snapshot): Promise<NoOfferReason | 'offered'> {
   const doc = host.store.doc
   // Rule 2, enforced before the read as well as inside `decide`: a sealed
   // body never offers a plaintext copy, and never keeps one. Copies this
@@ -307,11 +307,11 @@ export async function mountRecovery(host: WorkbookHost): Promise<NoOfferReason |
     try { await Promise.all([clearRecovery(doc.docId), clearVersions(doc.docId)]) } catch { /* store unavailable: nothing kept there */ }
     return 'encrypted'
   }
-  let snapshot: Snapshot | null = null
-  try { snapshot = await getRecovery(doc.docId) } catch { return 'none' }
+  let snapshot: Snapshot | null = late ?? null
+  try { snapshot ??= await getRecovery(doc.docId) } catch { return 'none' }
   const d = decide({ snapshot, doc, encrypted: false, readOnly: host.store.readOnly })
   if (!d.offer) return d.why
-  showRecoveryBanner(host, d.doc, d.at, d.older)
+  showRecoveryBanner(host, d.doc, d.at, d.older, undefined, !!late)
   return 'offered'
 }
 
@@ -321,7 +321,9 @@ export async function mountRecovery(host: WorkbookHost): Promise<NoOfferReason |
  */
 export function showRecoveryBanner(
   host: WorkbookHost, recovered: DashDoc, at: number, older = false,
-  clear: (docId: string) => unknown = clearRecovery,
+  clear: (docId: string, at: number) => unknown = clearRecovery,
+  /** it comes in the middle of the work, and a newer copy has taken its place in the store */
+  late = false,
 ): void {
   document.querySelector('.dxr-offer')?.remove() // (not a sentence of quietBar's)
   const bar = document.createElement('div')
@@ -344,7 +346,7 @@ export function showRecoveryBanner(
 
   const restore = btn(older ? t('Restore anyway') : t('Restore'), older ? '' : 'dxr-primary')
   const discard = btn(t('Discard'))
-  const x = closeBtn(bar, t('Dismiss — the changes stay in this browser'))
+  const x = closeBtn(bar, late ? t('Close') : t('Dismiss — the changes stay in this browser'))
 
   restore.addEventListener('click', () => {
     // Held BEFORE the swap: `replaceDoc` empties the undo stacks, so this
@@ -371,7 +373,7 @@ export function showRecoveryBanner(
   })
 
   discard.addEventListener('click', () => {
-    void clear(host.store.doc.docId)
+    void clear(host.store.doc.docId, at)
     bar.remove()
   })
 
@@ -384,7 +386,7 @@ export function showRecoveryBanner(
     keep.addEventListener('click', () => bar.remove())
     bar.append(msg, keep, restore)
     document.body.append(bar)
-    keep.focus?.()
+    if (!late) keep.focus?.()
     return
   }
   bar.append(msg, restore, discard, x)

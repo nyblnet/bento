@@ -1606,8 +1606,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     const text = kind === 'too-large'
       ? saved ? t('This document is too large for a recovery copy in this browser. Only that copy is missing: your changes are saved in the file.') : t('This document is too large for a recovery copy in this browser. Save the file to keep your changes.')
       : saved ? t('There is no room for a recovery copy on this device. Only that copy is missing: your changes are saved in the file.') : t('There is no room for a recovery copy on this device. Save the file to keep your changes.')
-    if (noCopyBar) noCopyBar.querySelector('.dxr-msg')!.textContent = text
-    else noCopyBar = quietBar(text)
+    const msg = noCopyBar?.querySelector('.dxr-msg')
+    if (!msg) noCopyBar = quietBar(text)
+    else if (msg.textContent !== text) msg.textContent = text // (a screen reader would say it again)
   }
   // CRASH RECOVERY OFF, said once per workbook (maintainer wording 2026-10-15,
   // slides' string with "workbook"). The kernel fires this when the
@@ -1788,7 +1789,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     },
   }
   void mountRecovery(openHost)
-  onLateRecovery((docId) => { if (docId === store.doc.docId) return mountRecovery(openHost) })
+  onLateRecovery((snap) => { if (snap.docId === store.doc.docId) return mountRecovery(openHost, snap) })
   mountDropOpen({
     ...openHost,
     importText: (text: string, source: string) => applyImport(store, findingsEl, grid, text, source),

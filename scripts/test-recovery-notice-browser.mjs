@@ -100,11 +100,18 @@ async function app(name) {
       await load(); await edit(p4, 'EARLIER'); const had = await kept(p4)
       await p4.evaluate(() => { sessionStorage.down = '1' }); await load(); await p4.waitForTimeout(1500); const at0 = await restore()
       await p4.evaluate(() => { sessionStorage.down = '0'; window.down = false }); await p4.waitForTimeout(3000); await edit(p4, 'NOW'); const at1 = await restore(), now = await kept(p4)
+      const focus = await p4.evaluate(() => document.activeElement?.tagName === 'BUTTON' ? document.activeElement.textContent.trim() : '')
+      row(focus !== 'Restore' && focus !== 'Keep the file', `and does not take the keyboard from somebody who is typing (${focus || 'none of its buttons'})`)
       row(had === 'EARLIER' && at0 === 'none' && at1 === 'there' && now === 'NOW', `the copy of an earlier visit could not be read at first: it is offered once it can, and the new one is kept (${had}, ${at0}, ${at1}, ${now})`)
       await p4.evaluate(() => { window.refuse = 'large' }); await edit(p4, 'BIG'); const both = [await restore(), (await says(p4)).text.includes(LARGE)]
       row(both.join() === 'there,true', `both at once: Restore is not covered (${both})`)
       await p4.evaluate(() => [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Restore' && x.offsetParent).click()); await p4.waitForTimeout(800)
-      row(await p4.evaluate(() => window.bento.doc.title) === 'EARLIER', 'and brings it back'); await c4.close()
+      row(await p4.evaluate(() => window.bento.doc.title) === 'EARLIER', 'and brings it back')
+      // once more, and discarded: the copy of what is on screen stays (talk and form only close it)
+      await p4.evaluate(() => { window.refuse = null }); await edit(p4, 'OLDER'); await p4.evaluate(() => { sessionStorage.down = '1' }); await load(); await p4.waitForTimeout(1500)
+      await p4.evaluate(() => { sessionStorage.down = '0'; window.down = false }); await p4.waitForTimeout(3000); await edit(p4, 'NEWER')
+      const did = await p4.evaluate(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Discard' && x.offsetParent); b?.click(); return !!b }); await p4.waitForTimeout(500)
+      row(did === !['talk', 'form'].includes(name) && await kept(p4) === 'NEWER', `discarded: what is on screen still has its copy (${did}, ${await kept(p4)})`); await c4.close()
     }
   } catch (e) { row(false, String(e.message).split('\n')[0]) }
   return out

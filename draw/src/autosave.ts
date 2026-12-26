@@ -13,7 +13,7 @@
 // gets, and never brings its own identity or mode: docId, readonly and
 // template are the OPEN FILE's, whatever the snapshot says.
 
-import { addVersion, clearRecovery, getRecovery, pruneOld, putRecovery, onLateRecovery } from '../../kernel/src/autosave.ts'
+import { addVersion, clearRecovery, getRecovery, pruneOld, putRecovery, onLateRecovery, type Snapshot } from '../../kernel/src/autosave.ts'
 import { isBodySealed } from '../../kernel/src/save.ts'
 import { frozenBy, keepIdentity, parseDoc, type DrawDoc } from './model.ts'
 import type { Store } from './store.ts'
@@ -60,20 +60,20 @@ export function wireAutosave(store: Store, offer: (restore: () => void, discard:
   }
   store.on('doc', queue)
   store.on('remote', queue)
-  const check = async (): Promise<void> => {
+  const check = async (late?: Snapshot): Promise<void> => {
     const id = store.doc.docId
     if (isBodySealed()) { await clearRecovery(id); return }
-    const snap = await getRecovery(id)
+    const snap = late ?? await getRecovery(id)
     if (!snap) return
     const recovered = gateRestored(snap.json, store.doc)
     if (!recovered || contentKey(recovered) === contentKey(store.doc)) return
     offer(
       () => { const again = gateRestored(snap.json, store.doc); if (again) store.replaceDoc(again) },
-      () => { void clearRecovery(id) },
+      () => { void clearRecovery(id, snap.at) },
     )
   }
   void check()
-  onLateRecovery((docId) => { if (docId === store.doc.docId) return check() })
+  onLateRecovery((snap) => { if (snap.docId === store.doc.docId) return check(snap) })
 }
 
 /** After a real save the file holds everything: the recovery copy has nothing

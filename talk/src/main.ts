@@ -18,7 +18,7 @@ import {
 } from '../../kernel/src/save.ts'
 import { SaveQueue } from '../../kernel/src/savequeue.ts'
 import { startTheme, setTheme, themeChoice, THEME_CHOICES, type ThemeChoice } from '../../kernel/src/theme.ts'
-import { putRecovery, getRecovery, clearRecovery, pruneOld, noticeRecovery, onLateRecovery } from '../../kernel/src/autosave.ts'
+import { putRecovery, getRecovery, clearRecovery, pruneOld, noticeRecovery, onLateRecovery, type Snapshot } from '../../kernel/src/autosave.ts'
 import { APP_VERSION, checkForUpdates, applyUpdate, offlineEnabled } from '../../kernel/src/update.ts'
 import { docContentKey, FROM_LIVE } from '../../kernel/src/docfields.ts'
 import { joinFromDoc, startSharing, stopSharing, switchOff, shareMark, sharingOn, neverShared, onlineTransport, mintInvite, nextKeys, withKeys, type NextKeys } from '../../kernel/src/sync/online.ts'
@@ -593,14 +593,14 @@ function boot(doc: TalkDoc, repaired: string[], frozen?: 'version'): void {
   // session left for this docId is deleted (this docId's only).
   if (isBodySealed()) void clearRecovery(store.doc.docId)
   else if (!store.readOnly) void checkRecovery()
-  if (!store.readOnly) onLateRecovery((docId) => { if (docId === store.doc.docId) return checkRecovery() })
+  if (!store.readOnly) onLateRecovery((snap) => { if (snap.docId === store.doc.docId) return checkRecovery(snap) })
 
-  async function checkRecovery(): Promise<void> {
-    const snap = await getRecovery(store.doc.docId)
+  async function checkRecovery(late?: Snapshot): Promise<void> {
+    const snap = late ?? await getRecovery(store.doc.docId)
     if (!snap) return
     const recovered = gate(snap.json)
     if (!recovered) return
-    const swept = sweepRecovered(recovered, store.doc) > 0
+    const swept = sweepRecovered(recovered, store.doc) > 0 && !late // (then a newer copy takes its place anyway)
     if (docContentKey(recovered, TALK_FIELDS) === docContentKey(store.doc, TALK_FIELDS)) {
       if (swept) await clearRecovery(store.doc.docId)
       return

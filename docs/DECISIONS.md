@@ -23967,18 +23967,18 @@ What the entry of 2026-12-22 left open.
   minute). A connection that the browser closed (site data cleared, a storage failure), or that another page needs closed, is dropped
   and opened anew. The older shared database is carried over once in a page, so nothing that was deleted comes back.
 - **What could not be read is not written over unseen.** If the copy of an earlier visit cannot be read when the document opens, it is
-  asked for once more, and offered as soon as it can be read (`onLateRecovery`), before the next copy takes its place. An app that
-  does not listen (mail, a collector) keeps the old one for the next opening, and gets no new one until then.
-- **A deletion does not wait, and is made up for.** Setting a password deletes the copies; if there is no database just then, they are
-  deleted as soon as there is one, though a sealed document opens it for nothing else. Only what was there when the deletion was asked
-  for: a copy written since, by this window or another one, stays. The same for the older shared database. After ten tries, some seven
-  minutes, it is left to the next opening of the document. And the seal is asked again right before a copy
-  is written, as opening may take a while.
+  asked for once more. Then the app is handed it as soon as it can be read (`onLateRecovery`), and offers it without taking the keyboard;
+  only after that the next copy takes its place, so closing such an offer, or keeping the file, gives the old one up. A save before that
+  does not delete it. An app that does not listen (mail) keeps the old one for the next opening, and gets no new one until then.
+- **Discard takes the copy that was offered,** by its time, not one written since.
+- **A deletion does not wait, and is made up for.** Setting a password deletes every copy; if there is no database just then, they are
+  deleted as soon as there is one, though a sealed document opens it for nothing else. The same for the older shared database. After ten
+  tries, some seven minutes, it is left to the next opening. A deletion made late in a document without a password takes only what was
+  there when it was asked for. And the seal is asked again right before a copy is written, as opening may take a while.
 - **`putRecovery` still says yes or no; `recoveryFault` says why not:** too large, no room, no store, or refused by a host. For the first
   two, `noticeRecovery` has the app say one quiet sentence, once for a document and a visit; it goes when a later copy is kept. Where
   the app writes the open file by itself and keeps a copy as well (slides, dash), it says that only the copy is missing, as long as that
-  is so. An older copy may still be there; the
-  sentence does not say so. bento/mail does not say it yet.
+  is so. An older copy may still be there; the sentence does not say so. bento/mail does not say it yet.
 - **The size limit, corrected.** 127 MiB belongs to Chromium's newer IndexedDB engine, and a text with one character outside Latin-1
   counts two bytes for each. Measured: 153 and 158 use that engine for data kept in memory, such as private windows, and 158 also for a
   profile on disk when it is switched on; an ordinary profile kept 300 MB, and 149 has no limit in either.

@@ -270,31 +270,36 @@ async function tx<T>(
   }
 }
 
-/** Deletions that could not be made, as there was no connection: a copy that somebody had removed,
- *  by setting a password say, must not stay because of that. Made as soon as there is one, and
- *  only of what was there when it was asked for: another window may have written since. */
-const owed = new Map<string, Map<string, number>>([[RECOVERY, new Map()], [VERSIONS, new Map()]]) // store → docId → when it was asked for
+/** A deletion that was asked for. It is usually made at once, and takes everything there is. Made
+ *  late, as there was no connection, it takes only what was there at `asked`: this window or another
+ *  one may have written since. (A row from the future is from a clock that was wrong.) While the
+ *  document is sealed it always takes everything. `only`: the one copy written at that time. */
+interface Debt { asked: number; late: boolean; only?: number }
+const owed = new Map<string, Map<string, Debt>>([[RECOVERY, new Map()], [VERSIONS, new Map()]]) // store → docId
 let owedTimer: ReturnType<typeof setTimeout> | null = null
 
-/** Delete what one store has of a document from before the deletion was asked for. True if it is gone. */
+/** Make the deletion that is owed. True if there is none any more. */
 function erase(db: IDBDatabase, store: string, docId: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const before = owed.get(store)!.get(docId)
-    if (before === undefined) { resolve(true); return } // a newer copy was written meanwhile
+    const debts = owed.get(store)!, debt = debts.get(docId)
+    if (!debt) { resolve(true); return }
+    const goes = ({ at }: Snapshot) => debt.only !== undefined ? at === debt.only
+      : !debt.late || isBodySealed() || !(at > debt.asked) || at > Date.now()
     try {
       const t = db.transaction(store, 'readwrite'), os = t.objectStore(store)
       // (asked for again meanwhile: that one is still owed)
-      t.oncomplete = () => { if (owed.get(store)!.get(docId) === before) owed.get(store)!.delete(docId); resolve(true) }
+      t.oncomplete = () => { if (debts.get(docId) === debt) debts.delete(docId); resolve(true) }
       t.onerror = t.onabort = () => resolve(false)
-      const only = IDBKeyRange.only(docId), cur = store === RECOVERY ? os.openCursor(only) : os.index('docId').openCursor(only)
-      cur.onsuccess = () => { const c = cur.result; if (c) { if (!((c.value as Snapshot).at > before)) c.delete(); c.continue() } }
+      const mine = IDBKeyRange.only(docId), cur = store === RECOVERY ? os.openCursor(mine) : os.index('docId').openCursor(mine)
+      cur.onsuccess = () => { const c = cur.result; if (c) { if (goes(c.value as Snapshot)) c.delete(); c.continue() } }
     } catch { resolve(false) }
   })
 }
 
-async function eraseAll(store: string, docId: string): Promise<void> {
+async function eraseAll(store: string, docId: string, only?: number): Promise<void> {
   if (typeof indexedDB === 'undefined') return
-  owed.get(store)!.set(docId, Date.now())
+  const debt: Debt = { asked: Date.now(), late: false, only }
+  owed.get(store)!.set(docId, debt)
   tries = 0
   for (let i = 0; i < 2; i++) {
     const opened = openDb(true), db = await opened // it makes what is owed when it opens
@@ -302,6 +307,7 @@ async function eraseAll(store: string, docId: string): Promise<void> {
     if (!db) break
     if (dbPromise === opened) dbPromise = null
   }
+  debt.late = true
   eraseLater()
 }
 
@@ -329,7 +335,7 @@ function eraseLater(): void {
 }
 
 /** The time of a copy written now: later than any deletion asked for before it. */
-const timeOf = (store: string, docId: string): number => Math.max(Date.now(), (owed.get(store)!.get(docId) ?? 0) + 1)
+const timeOf = (store: string, docId: string): number => Math.max(Date.now(), (owed.get(store)!.get(docId)?.asked ?? 0) + 1)
 
 /**
  * A recovery/version snapshot is CONTENT ONLY — `doc.collab` is dropped.
@@ -437,7 +443,7 @@ export async function putRecovery(doc: KernelDoc): Promise<boolean> {
   if (sealedRefusal()) return false
   let json: string
   try { json = contentOnly(doc) } catch (e) { fault(doc.docId, faultOf(e)); return false }
-  const snap: Snapshot = { docId: doc.docId, at: timeOf(RECOVERY, doc.docId), title: doc.title, json }
+  let snap: Snapshot = { docId: doc.docId, at: timeOf(RECOVERY, doc.docId), title: doc.title, json }
   // Under a host with a per-document store (docstore.ts), the recovery copy
   // lives THERE — out of the storage origin every local file shares — and any
   // copy this origin still holds is removed. While that host is present the
@@ -450,7 +456,7 @@ export async function putRecovery(doc: KernelDoc): Promise<boolean> {
     const out = await setJSON(ds, 'recovery', snap)
     if (out !== 'stored') fault(doc.docId, out === 'refused' ? 'refused' : 'unavailable')
     if (out === 'stored') {
-      void eraseAll(RECOVERY, doc.docId)
+      if (!unread.has(doc.docId)) void eraseAll(RECOVERY, doc.docId)
       fault(doc.docId, null)
       return true
     }
@@ -468,11 +474,13 @@ export async function putRecovery(doc: KernelDoc): Promise<boolean> {
   const failed = (): false => { if (may()) fault(doc.docId, faultOf(error)); return false }
   if (unread.has(doc.docId)) {
     // Nobody could be offered the copy from before this page. It is not written over unseen: the app
-    // offers it now. One that does not listen keeps it for the next opening, and gets no new one.
-    const old = await tx<Snapshot>(RECOVERY, 'readonly', (s) => s.get(doc.docId), how)
-    if (old === null || (old && old.json !== json && !lateListeners.size)) return failed()
-    unread.delete(doc.docId)
-    if (old && old.json !== json) for (const fn of lateListeners) { try { await fn(doc.docId) } catch { /* a listener's problem */ } }
+    // offers it now, and every copy waits for that. An app that does not listen keeps it for the next
+    // opening, and gets no new one.
+    let offer = offering.get(doc.docId)
+    if (!offer) offering.set(doc.docId, offer = offerUnread(doc.docId, json, how).finally(() => offering.delete(doc.docId)))
+    if (!await offer) return failed()
+    try { json = contentOnly(doc) } catch (e) { error = e; return failed() } // as it is by now
+    snap = { docId: doc.docId, at: timeOf(RECOVERY, doc.docId), title: doc.title, json }
   }
   if (await tx(RECOVERY, 'readwrite', (s) => s.put(snap), how) == null) return failed()
   fault(doc.docId, null)
@@ -481,14 +489,27 @@ export async function putRecovery(doc: KernelDoc): Promise<boolean> {
 
 /** Documents whose copy could not be read in this page, as the database did not open. */
 const unread = new Set<string>()
-const lateListeners = new Set<(docId: string) => unknown>()
+const lateListeners = new Set<(snap: Snapshot) => unknown>()
+const offering = new Map<string, Promise<boolean>>()
 
-/** Be told that the copy from an earlier visit, which could not be read when the document opened,
- *  can be read now: ask for it (getRecovery) and offer it. The next copy waits for `fn`, and then
- *  takes its place in the store. Returns unsubscribe. */
-export function onLateRecovery(fn: (docId: string) => unknown): () => void {
+/** Be handed the copy from an earlier visit, which could not be read when the document opened, as
+ *  soon as it can be: offer it. A new copy takes its place in the store right after, so `snap` is
+ *  the only one. It comes in the middle of somebody's work: do not take the focus. */
+export function onLateRecovery(fn: (snap: Snapshot) => unknown): () => void {
   lateListeners.add(fn)
   return () => { lateListeners.delete(fn) }
+}
+
+/** May the copy that nobody has seen be replaced now? */
+async function offerUnread(docId: string, json: string, how: Parameters<typeof tx>[3]): Promise<boolean> {
+  const old = await tx<Snapshot>(RECOVERY, 'readonly', (s) => s.get(docId), how)
+  if (old === null) return false
+  if (old && old.json !== json) {
+    if (!lateListeners.size) return false
+    for (const fn of lateListeners) { try { void Promise.resolve(fn(old)).catch(() => {}) } catch { /* a listener's problem */ } }
+  }
+  unread.delete(docId)
+  return true
 }
 
 export async function getRecovery(docId: string): Promise<Snapshot | null> {
@@ -509,7 +530,7 @@ export async function getRecovery(docId: string): Promise<Snapshot | null> {
     snap = await tx<Snapshot>(RECOVERY, 'readonly', (s) => s.get(docId))
   }
   if (snap === null) unread.add(docId)
-  else unread.delete(docId)
+  else if (!lateListeners.size) unread.delete(docId) // (else it is still to be offered: others read it, too)
   return snap ?? null
 }
 
@@ -532,16 +553,20 @@ export function recoveryLooksOlder(snap: Snapshot, doc: { modified?: string | nu
   return s !== undefined && m !== undefined && s < m
 }
 
-export async function clearRecovery(docId: string): Promise<void> {
+/** Delete the recovery copy: after a save, or as the document is sealed now. `at`: only the one of
+ *  that time, for somebody who discards the copy that was offered; a newer one stays. */
+export async function clearRecovery(docId: string, at?: number): Promise<void> {
   const ds = docStore()
   if (ds) {
     try {
       const held = await getJSON<Snapshot>(ds, 'recovery')
-      if (!held || held.docId === docId) await ds.delete('recovery')
+      if (!held || (held.docId === docId && (at === undefined || held.at === at))) await ds.delete('recovery')
     } catch { /* host unavailable: nothing to clear there */ }
   }
+  // a save makes up for the copy of this visit, not for one that nobody has seen
+  if (at === undefined && unread.has(docId) && !isBodySealed()) return
   unread.delete(docId)
-  await eraseAll(RECOVERY, docId)
+  await eraseAll(RECOVERY, docId, at)
   if (isBodySealed()) await purgeLegacyOrOwe(docId, RECOVERY)
 }
 
