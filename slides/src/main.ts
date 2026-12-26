@@ -19,7 +19,7 @@ import { maybeShowReturnGate } from './editor/returngate'
 import { buildSlidePreview } from './preview'
 import { APP_VERSION, checkForUpdates, buildUpdatedFile, applyUpdate, sandboxed } from './update'
 import { i18nApi, t, applyDirection } from './i18n'
-import { parseDoc, type BentoDoc, type TextElement } from './model'
+import { isTemplate, parseDoc, type BentoDoc, type TextElement } from './model'
 import { compactDoc, compactJson } from './compact'
 import { agentCopy } from './envelope'
 import { parseDocInputReport, fitAutoHeights, restack, type LoadReport } from './compactload'
@@ -108,7 +108,7 @@ if (envelope) {
   // Whether this is OUR starter or someone's document is knowable only here —
   // downstream the two are indistinguishable, and the difference is what stops
   // the return gate appearing over real work.
-  bootWith(parsed || starterDoc(), !parsed)
+  bootWith(parsed || starterDoc(), !parsed, !!parsed && isTemplate(embedded!))
 }
 
 /** Encrypted file: ask for the password (looping on failure), then boot. */
@@ -145,7 +145,7 @@ async function passwordGate() {
     reportGuard(guardOpenedDoc(doc)) // the password proves who can read it, not what it holds
     setEncryptionPassword(pass) // saves + updates keep writing encrypted
     gate.remove()
-    bootWith(doc)
+    bootWith(doc, false, isTemplate(json))
   }
   button.addEventListener('click', () => void tryUnlock())
   input.addEventListener('keydown', (e) => {
@@ -154,7 +154,7 @@ async function passwordGate() {
   input.focus()
 }
 
-function bootWith(doc: BentoDoc, docIsFresh = false) {
+function bootWith(doc: BentoDoc, docIsFresh = false, fromTemplate = false) {
   // Every derived value once, before anything renders (derive.ts): palette
   // and token literals, component copies, frame layout, connector endpoints,
   // stack fallbacks. A file saved by this app already carries them, so this
@@ -166,7 +166,7 @@ function bootWith(doc: BentoDoc, docIsFresh = false) {
   derive(doc, deriveMemory(doc))
   if (doc.collab?.role === 'audience') audienceMode(doc)
   else if (doc.readonly) playerMode(doc)
-  else editorMode(doc, docIsFresh)
+  else editorMode(doc, docIsFresh, fromTemplate)
 }
 
 /**
@@ -280,7 +280,7 @@ function playerMode(doc: BentoDoc) {
   start()
 }
 
-function editorMode(doc: BentoDoc, docIsFresh = false) {
+function editorMode(doc: BentoDoc, docIsFresh = false, fromTemplate = false) {
 
 document.title = deckWindowTitle(doc.title)
 
@@ -289,7 +289,7 @@ document.title = deckWindowTitle(doc.title)
 if (doc.fonts?.length) injectFonts(doc)
 
 const store = new Store(doc)
-const editor = new Editor(document.getElementById('app')!, store)
+const editor = new Editor(document.getElementById('app')!, store, fromTemplate)
 
 // A returning visitor who saved from this origin before is told so, rather
 // than handed a silent blank starter that reads as lost work. No-ops off the

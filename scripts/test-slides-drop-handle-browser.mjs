@@ -90,6 +90,11 @@ async function open({ holdA = true, url = '/slides/', init } = {}) {
     edit: async (title) => { await p.locator('.ed-title').fill(title); await p.locator('.ed-title').press('Tab') },
     save: async () => { await p.keyboard.press('ControlOrMeta+s'); await p.waitForTimeout(700) },
     auto: () => p.waitForTimeout(AUTOSAVE),
+    menu: async (label) => { // the arrow beside Save
+      await p.evaluate(() => document.querySelector('.ed-split-caret').click())
+      await p.evaluate((l) => [...document.querySelectorAll('.ed-save-menu .ed-btn')].find((b) => (b.getAttribute('aria-label') ?? b.textContent).startsWith(l)).click(), label)
+      await p.waitForTimeout(900)
+    },
     pick: (name) => p.evaluate((n) => { window.__t.pick = n }, name),
     title: (name) => p.evaluate(async (n) => (await window.__t.read(n))?.title ?? null, name),
     doc: (name) => p.evaluate((n) => window.__t.read(n), name),
@@ -176,8 +181,81 @@ try {
         ? (await navigator.storage.getDirectory()).getFileHandle('A.bento.html') : asked(o)
     })
     await w.drop('B.bento.html', 'Deck B', 'refused')
-    await w.edit('Deck B, edited'); await w.save()
+    await w.edit('Deck B, edited'); await w.menu('Save a copy')
+    ok((await w.t()).picks.every((x) => x.name === 'B.bento.html'), `"Save a copy…" proposes B's name, not the window's (${JSON.stringify((await w.t()).picks)})`)
+    await w.save()
     ok(await w.title('A.bento.html') === 'Deck A', `⌘S does not take the window's file for B's (${await w.title('A.bento.html')})`)
+  })
+
+  // The host's part, as home/bridge.js and the extension play it: it hands over
+  // the window's own file at launch, and again for a `bento-doc` dialog.
+  const host = () => {
+    const own = async () => (await navigator.storage.getDirectory()).getFileHandle('own.bento.html')
+    Object.defineProperty(window, 'launchQueue', { configurable: true, value: {
+      setConsumer: (fn) => { window.__launch = async () => fn({ files: [await own()] }); if (!window.__late) void window.__launch().catch(() => {}) },
+    } })
+    const asked = window.showSaveFilePicker
+    window.showSaveFilePicker = (o) => o.id === 'bento-doc' ? (window.__t.picks.push({ id: o.id }), own()) : asked(o)
+  }
+  /** Open that file as the window's own document. */
+  const openOwn = async (w, name, title) => {
+    const html = await w.p.evaluate(async (name) => {
+      const root = await navigator.storage.getDirectory()
+      const text = await (await (await root.getFileHandle(name)).getFile()).text()
+      const s = await (await root.getFileHandle('own.bento.html', { create: true })).createWritable()
+      await s.write(text); await s.close()
+      return text
+    }, name)
+    await w.p.route(ORIGIN + '/own.bento.html', (r) => r.fulfill({ contentType: 'text/html', body: html }))
+    await w.p.goto(ORIGIN + '/own.bento.html')
+    await w.p.waitForFunction((x) => window.bento?.doc?.title === x, title)
+    await w.p.waitForTimeout(400)
+  }
+  await row('a deck opened under a host (control)', { holdA: false, init: host }, async (w) => {
+    await openOwn(w, 'A.bento.html', 'Deck A')
+    await w.edit('Deck A, edited'); await w.auto()
+    ok(await w.title('own.bento.html') === 'Deck A, edited', 'the automatic save writes its own file from the first edit')
+    await w.edit('Deck A, again'); await w.save()
+    ok(await w.title('own.bento.html') === 'Deck A, again' && (await w.t()).picks.length === 0, 'and so does ⌘S, without asking')
+  })
+  await row('a template opened under a host', { holdA: false, init: host }, async (w) => {
+    await openOwn(w, 'T.bento.html', 'Template T')
+    const kept = async () => { const d = await w.doc('own.bento.html'); return d.template === true && d.title === 'Template T' }
+    await w.edit('own'); await w.auto()
+    ok(await kept(), 'the automatic save leaves the template alone')
+    await w.save()
+    ok(await kept(), 'and so does ⌘S with the dialog cancelled')
+    await w.p.evaluate(() => window.__launch())
+    await w.edit('own'); await w.auto()
+    ok(await kept(), 'also when the host hands the file over late')
+    await w.pick('mine.bento.html'); await w.save()
+    const { picks } = await w.t()
+    ok(await kept() && await w.title('mine.bento.html') === 'own', '⌘S writes the new deck into the file that was chosen')
+    ok(picks.every((x) => x.id === 'bento-copy' && x.name === 'own-copy.bento.html'), `the dialog never proposes the template's own name (${JSON.stringify(picks)})`)
+    await w.edit('My talk'); await w.auto(); await w.edit('My talk 2'); await w.save()
+    ok(await kept() && await w.title('mine.bento.html') === 'My talk 2' && (await w.t()).picks.length === picks.length, 'and both go on there without asking again')
+  })
+  await row('Duplicate as new deck under a host', { holdA: false, init: host }, async (w) => {
+    await openOwn(w, 'A.bento.html', 'Deck A')
+    await w.menu('Duplicate as new deck')
+    await w.edit('New deck'); await w.auto(); await w.save()
+    ok(await w.title('own.bento.html') === 'Deck A', `with the dialog cancelled, neither save goes into the old file (${await w.title('own.bento.html')})`)
+    // the phone apps show their dialog at the first WRITE: cancelled there, the
+    // handle was never good for anything, and the automatic save must not ask again
+    await w.pick('phantom.bento.html')
+    await w.p.evaluate(() => {
+      const cw = FileSystemFileHandle.prototype.createWritable
+      window.__phantom = 0
+      FileSystemFileHandle.prototype.createWritable = async function (...a) {
+        if (this.name !== 'phantom.bento.html') return cw.apply(this, a)
+        window.__phantom++; throw new Error('cancelled')
+      }
+    })
+    await w.save(); await w.edit('New deck, more'); await w.auto()
+    ok(await w.p.evaluate(() => window.__phantom) === 1, 'a dialog cancelled at the write is not opened again by the automatic save')
+    await w.pick('new.bento.html'); await w.save()
+    await w.edit('New deck 2'); await w.auto()
+    ok(await w.title('new.bento.html') === 'New deck 2' && await w.title('own.bento.html') === 'Deck A', 'the new deck goes on in its own file')
   })
 
   await row('a second deck, writing allowed', {}, async (w) => {
@@ -251,6 +329,31 @@ try {
     ok(await w.title('B.bento.html') === 'Deck B', `it cannot put that copy into B's file (${await w.title('B.bento.html')})`)
   })
 
+  await row('the version on disk of the first deck still waiting for its password', {}, async (w) => {
+    const { p } = w
+    // another program puts a sealed file in A's place
+    await p.evaluate(async () => {
+      const b = (n) => btoa(Array.from(n, (x) => String.fromCharCode(x)).join('')), enc = new TextEncoder()
+      const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12))
+      const base = await crypto.subtle.importKey('raw', enc.encode('pw'), 'PBKDF2', false, ['deriveKey'])
+      const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 1000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt'])
+      const d = await window.__t.read('A.bento.html'); d.title = 'A from disk'
+      const data = b(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(d)))))
+      const h = await (await navigator.storage.getDirectory()).getFileHandle('A.bento.html')
+      const s = await h.createWritable()
+      await s.write('<!doctype html><script type="application/bento+json" id="bento-doc">' + JSON.stringify({ format: 'bento/enc', v: 1, it: 1000, salt: b(salt), iv: b(iv), data }) + '</' + 'script>'); await s.close()
+    })
+    await w.edit('Deck A, mine'); await w.auto()
+    await p.locator('.ed-disk-load').click()
+    await p.locator('.ed-disk-pw input').waitFor()
+    ok(true, 'A asks for the password')
+    await w.drop('B.bento.html', 'Deck B')
+    const pw = p.locator('.ed-disk-pw input')
+    if (await pw.count()) { await pw.fill('pw'); await pw.press('Enter'); await p.waitForTimeout(500) }
+    await w.auto()
+    ok(await w.title('B.bento.html') === 'Deck B', `it cannot be loaded into B's file (${await w.title('B.bento.html')})`)
+  })
+
   await row('Version history of the first deck left open', {}, async (w) => {
     const { p } = w
     await p.keyboard.press('ControlOrMeta+k')
@@ -266,12 +369,7 @@ try {
   })
 
   await row('Duplicate as new deck', {}, async (w) => {
-    const { p } = w
-    const dup = async () => {
-      await p.evaluate(() => document.querySelector('.ed-split-caret').click())
-      await p.evaluate(() => [...document.querySelectorAll('.ed-save-menu .ed-btn')].find((b) => (b.getAttribute('aria-label') ?? b.textContent).startsWith('Duplicate as new deck')).click())
-      await p.waitForTimeout(900)
-    }
+    const dup = () => w.menu('Duplicate as new deck')
     const idA = (await w.doc('A.bento.html')).docId
     await dup() // the dialog is cancelled
     await w.edit('New deck'); await w.auto()
