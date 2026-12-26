@@ -191,7 +191,7 @@ function read(sheet: string, key: string, v: unknown, m: Reader): unknown {
       const axis: AxisName = key === 'rowOutline' ? 'row' : 'col', out: Record<string, unknown> = { ...v }
       for (const k of ['levels', 'hidden']) {
         if (!Array.isArray(v[k])) continue
-        const runs = (v[k] as unknown[]).flatMap((e) => {
+        const runs = (k === 'hidden' ? apart(v[k] as unknown[]) : v[k] as unknown[]).flatMap((e) => {
           if (!Array.isArray(e) || !isN(e[0]) || !isN(e[1])) return [e]
           // (a row put in among hidden ones shows; one put into a group is in it)
           if (k === 'hidden') return m.lines(sheet, axis, e[0], e[1]) as unknown[]
@@ -257,10 +257,20 @@ function read(sheet: string, key: string, v: unknown, m: Reader): unknown {
 }
 /** rows that are hidden, one by one: a row put in among them shows, and one that is gone is hidden again when it is back */
 function hiddenLines(runs: unknown[], sheet: string, axis: AxisName, m: Reader): unknown[] {
+  runs = apart(runs)
   const to = runs.flatMap((e) => (Array.isArray(e) && isN(e[0]) && isN(e[1]) ? m.lines(sheet, axis, e[0], e[1]) as unknown[] : [e]))
   const many = (l: unknown[]): number => l.reduce((n: number, e) => (Array.isArray(e) && typeof e[0] === 'number' && typeof e[1] === 'number' ? n + e[1] - e[0] + 1 : n), 0)
   if (!m.ids && many(to) < many(runs)) m.lost++
   return m.ids ? to : joined(to.sort((x, y) => (Array.isArray(x) && Array.isArray(y) ? x[0] - y[0] : 0)))
+}
+/** Runs that lie over each other, which dash never writes, are one: 100,000 times the whole sheet is read row by row once. */
+function apart(runs: unknown[]): unknown[] {
+  const at = (e: unknown): e is [number, number] => Array.isArray(e) && isN(e[0]) && isN(e[1])
+  let end = -1
+  if (runs.every((e) => { if (!at(e)) return true; const ok = e[0] > end; end = Math.max(end, e[1]); return ok })) return runs
+  const out: Array<[number, number]> = []
+  for (const [a, b] of runs.filter(at).sort((x, y) => x[0] - y[0])) { const p = out[out.length - 1]; if (p && a <= p[1]) p[1] = Math.max(p[1], b); else out.push([a, b]) }
+  return out
 }
 /** neighbouring runs that say the same are one, which is how an outline is written */
 function joined(runs: unknown[]): unknown[] {

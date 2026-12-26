@@ -1126,18 +1126,23 @@ export class Store {
    * was to reach through `unknown` and call the PRIVATE `emit`. That works
    * until the day the event names change, and nothing tells you.
    */
-  changedRemotely(touched: Touched = { all: true }, cells = false): void {
+  changedRemotely(touched: Touched = { all: true }, cells = false, others = true): void {
     this.doc.modified = new Date().toISOString()
     docChanged(this.doc, cells)
     this.lastTouched = touched
+    this.fromOthers = others
     // NOT a barrier reset: somebody else's edit is not the reader's last
     // action, exactly as it is not an entry in their undo history.
     this.inDocChange++
     try {
       this.emit('doc')
       this.emit('view')
-    } finally { this.inDocChange-- }
+    } finally { this.inDocChange--; this.fromOthers = false }
   }
+  /** Is it being told of an edit that came from elsewhere? */
+  fromOthers = false
+  /** …and the name of who made it, where that is known */
+  whose = ''
 
   /** The last invalidation, for a listener that wants to repaint precisely. */
   lastTouched: Touched = {}
@@ -1341,6 +1346,8 @@ export class Store {
    * right side to be wrong on, and undoing an edit on the sheet you just left
    * is the same surprise anyway.
    */
+  /** Something on this screen only is another now (a reader's own filter): results and rows are drawn again. Nothing is changed. */
+  seenOtherwise(): void { docChanged(this.doc); this.emit('doc'); this.emit('view') }
   view(mutate: () => void): void {
     if (this.inDocChange) { mutate(); this.emit('view'); return }
     const before = { ...this.order }
@@ -1370,6 +1377,9 @@ export class Store {
     this.doc.modified = new Date().toISOString()
     docChanged(this.doc, cells)
   }
+
+  /** An edit that nobody has asked for (sheetfilterui.ts, on opening): undo does not take it back. */
+  commitForGood(p: Patch): void { const n = this.undoStack.length; this.commit(p); if (this.undoStack.length > n) this.undoStack.pop() }
 
   private push(e: Entry): void {
     this.undoStack.push(e)

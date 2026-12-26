@@ -47,7 +47,7 @@ import { acceptsRef, refText, type Pos } from './pointref.ts'
 import { attachFormulaAssist } from './fnassist.ts'
 import { t } from './i18n.ts'
 import { resizeColumn, autoFitWidth, hiddenSet, readFrozen, insertRowsAt } from './rowcol.ts'
-import { hiddenRows } from './sheetfilter.ts'
+import { countShown, filteredOut, filterOf, hiddenRows, ownFilter, unfiltered } from './sheetfilter.ts'
 import { outlineOf, runAt, visibleFrom, spanShowing, planGroup, planUngroup, planToggle, planShowLevel, type Axis } from './outline.ts'
 import { OutlineBar, type BarAct } from './outlinebar.ts'
 import {
@@ -978,6 +978,9 @@ export class Grid {
     // it (capture), because that handler moves the selection and the blur it
     // causes commits the formula half-typed.
     this.scroller.addEventListener('mousedown', (e) => this.pointMouse(e), true)
+    // (the buttons of a filter lie over the cells, and a press on one is not one on the cell)
+    this.scroller.addEventListener('mousedown', (e) => { if ((e.target as HTMLElement).closest?.('.dg-fbtn')) { e.preventDefault(); e.stopPropagation() } }, true)
+    this.scroller.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest?.('.dg-fbtn') as HTMLElement | null; if (b) { e.stopPropagation(); this.onSheetFilter?.(Number(b.dataset.fcol)) } })
     // In-cell formula help (fnassist.ts): the function list, the argument
     // tooltip and F4, on whichever cell editor is open. Its own rewrite of the
     // text ends any pointing, as a typed key does.
@@ -1296,7 +1299,7 @@ export class Grid {
 
   /** What the status bar should say about this sheet's view, right now. */
   viewStatus(): string {
-    if (this.canvas) return ''
+    if (this.canvas) { const n = countShown(this.canvas); return [n && n.shown < n.all ? viewStatusText(n.shown, n.all, []) : '', ownFilter(this.canvas) ? t('Filtered only for you') : ''].filter(Boolean).join('  ·  ') }
     const s = this.sheet
     return viewStatusText(this.store.order[s.id]?.length ?? null, rowCount(s),
       this.sorts.map((k) => ({
@@ -2284,7 +2287,8 @@ export class Grid {
    */
   private clip: {
     tsv: string
-    block: Array<Array<{ v: unknown; f?: string }>>
+    /** `was`: the formula as it stands where it was taken, for a cut (`f` may have closed up over filtered rows) */
+    block: Array<Array<{ v: unknown; f?: string; was?: string }>>
     /** a CUT, not a copy — see writeClip for why that changes the answer */
     cut?: boolean
   } | null = null
@@ -2365,7 +2369,7 @@ export class Grid {
     }
     if (this.clip && this.clipSheet) {
       // (what was copied on another sheet may point here)
-      for (const l of this.clip.block) for (const c of l) if (c.f !== undefined) c.f = m.text(c.f, this.clipSheet)
+      for (const l of this.clip.block) for (const c of l) { if (c.f !== undefined) c.f = m.text(c.f, this.clipSheet); if (c.was !== undefined) c.was = m.text(c.was, this.clipSheet) }
       if (this.clipSheet === s.sheet) {
         if (row) this.clipTop = m.near(s.sheet, axis, this.clipTop ?? 0); else this.clipLeft = m.near(s.sheet, axis, this.clipLeft ?? 0)
       }
@@ -2398,6 +2402,23 @@ export class Grid {
   }
 
   /** The ants, as a box over the rows; `place` turns a Box into geometry. */
+  /** the menu of a filtered column (sheetfilterui.ts), and the boxes of the tables that lie on this sheet */
+  onSheetFilter?: (col: number) => void
+  placedBoxes(): Box[] { return this.placed.map(({ rect: r }) => ({ top: r.r0, left: r.c0, bottom: r.r1, right: r.c1 })) }
+  /** The buttons in the headers of a filter: a funnel where a condition hides rows. The keyboard has Alt+↓ on the cell. */
+  private filterButtons(s: CanvasSheet, c0: number, c1: number): string {
+    const f = filterOf(s)
+    if (!f || runAt(hiddenRows(s), f.r0)) return ''
+    let out = ''
+    for (let c = Math.max(c0, f.c0); c <= Math.min(c1, f.c1); c++) {
+      const g = this.canvasRect({ top: f.r0, bottom: f.r0, left: c, right: c })
+      if (!g || g.width < 24) continue
+      const on = f.by.some((b) => b.c === c && !b.old), name = String(this.valueAt(f.r0, c) ?? '') || canvasKey(0, c).slice(0, -1)
+      out += `<button class="dg-fbtn${on ? ' on' : ''}" data-fcol="${c}" tabindex="-1" aria-haspopup="dialog" aria-label="${esc(on ? t('Filter “{name}”: rows are hidden', { name }) : t('Filter “{name}”', { name }))}" style="left:${g.left + g.width - 21}px;top:${g.top + Math.max(2, g.height - 21)}px">${on ? '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 2h10L7 7v4L5 10V7z"/></svg>' : '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5h7L6 8.5z"/></svg>'}</button>`
+    }
+    return out
+  }
+
   private antsHtml(place: (b: Box) => { left: number; top: number; width: number; height: number } | null): string {
     const m = this.copyMark
     if (!m || m.sheet !== this.sheetId) return ''
@@ -2438,20 +2459,24 @@ export class Grid {
   copyTsv(): string {
     const b = this.sel.bounds()
     this.clipSheet = this.sheetId
-    const tsv = tsvFromRange((r, c) => this.valueAt(r, c),
+    const cut = this.canvas && filteredOut(this.canvas).length ? unfiltered(this.canvas, b.top, b.bottom) : null
+    const tsv = cut?.length ? cut.map(([p, q]) => tsvFromRange((r, c) => this.valueAt(r, c), { anchor: { row: p, col: b.left }, head: { row: q, col: b.right } } as Range)).join('\n') : tsvFromRange((r, c) => this.valueAt(r, c),
       { anchor: { row: b.top, col: b.left }, head: { row: b.bottom, col: b.right } } as Range)
     const cv = this.canvas
     if (cv) {
       // Visible IS canonical here — there is no order vector to see through —
       // so the offset a paste translates by is measured straight off the
       // selection.
-      const block: Array<Array<{ v: unknown; f?: string }>> = []
-      for (let r = b.top; r <= b.bottom; r++) {
-        const line: Array<{ v: unknown; f?: string }> = []
+      const block: Array<Array<{ v: unknown; f?: string; was?: string }>> = []
+      // (rows that a filter hides are not copied; a formula says what it would where its row lands)
+      for (const [p, q] of cut?.length ? cut : [[b.top, b.bottom]]) for (let r = p; r <= q; r++) {
+        const line: Array<{ v: unknown; f?: string; was?: string }> = []
+        const by = b.top + block.length - r, say = (f: string | undefined): string | undefined => (f && by ? translateCellFormula(f, by, 0) : f)
         for (let c = b.left; c <= b.right; c++) {
           // Inside a placed table the clip is what the TABLE shows: the grid
           // cell hidden under it must not ride out on a copy (placedgrid.ts).
-          line.push({ v: this.cvValueAt(r, c), f: this.placedAt(r, c) ? undefined : cv.cells[canvasKey(r, c)]?.f })
+          const f = this.placedAt(r, c) ? undefined : cv.cells[canvasKey(r, c)]?.f
+          line.push({ v: this.cvValueAt(r, c), f: say(f), was: f })
         }
         block.push(line)
       }
@@ -2520,7 +2545,7 @@ export class Grid {
    * they appear to have moved.
    */
   private writeClip(
-    row: number, ci: number, block: Array<Array<{ v: unknown; f?: string }>>,
+    row: number, ci: number, block: Array<Array<{ v: unknown; f?: string; was?: string }>>,
   ): void {
     const s = this.sheet
     const vis = cols(s)
@@ -2552,7 +2577,7 @@ export class Grid {
           const dRow = cut ? 0 : dataRow(s, rid) - (srcTop + dr)
           const dColIdx = cut ? 0 : s.columns.findIndex((x) => x.id === c.id) - (srcLeft + dc)
           keys.push(key)
-          overs.push({ ...withoutContent(s.cells?.[key]), f: translateCellFormula(cellv.f, dRow, dColIdx) })
+          overs.push({ ...withoutContent(s.cells?.[key]), f: cut ? cellv.was ?? cellv.f : translateCellFormula(cellv.f, dRow, dColIdx) })
         } else {
           const e = byCol.get(c.id) ?? { rids: [], v: [] }
           e.rids.push(rid); e.v.push(cellv.v)
@@ -2576,7 +2601,7 @@ export class Grid {
    * re-points a moved formula at the wrong data.
    */
   private writeCanvasClip(
-    row: number, col: number, block: Array<Array<{ v: unknown; f?: string }>>,
+    row: number, col: number, block: Array<Array<{ v: unknown; f?: string; was?: string }>>,
   ): void {
     const s = this.canvas
     if (!s) return
@@ -2593,7 +2618,7 @@ export class Grid {
         const had = s.cells[key]
         const rest = { ...withoutContent(had) } as CanvasCell
         if (cellv.f !== undefined) {
-          cells[key] = { ...rest, f: translateCellFormula(cellv.f, dRow, dCol) }
+          cells[key] = { ...rest, f: cut ? cellv.was ?? cellv.f : translateCellFormula(cellv.f, dRow, dCol) }
         } else {
           const next: CanvasCell | null = cellv.v == null || cellv.v === ''
             ? (Object.keys(rest).length ? rest : null)
@@ -2656,7 +2681,9 @@ export class Grid {
     // ONE ROW SELECTED: Excel copies the row ABOVE into it — ⌘D on a single
     // cell is "same as the one above", the most-pressed form of the key.
     if (b.bottom <= b.top) {
-      if (b.top > 0) this.fillVertical({ ...b, top: b.top - 1 }, b.top - 1, 'copy')
+      let up = b.top - 1 // (the row above that shows)
+      for (const hid = this.canvas ? filteredOut(this.canvas) : []; up >= 0 && runAt(hid, up);) up--
+      if (up >= 0) this.fillVertical({ ...b, top: up }, up, 'copy')
       return
     }
     this.fillVertical(b, b.top, 'copy')
@@ -2708,7 +2735,9 @@ export class Grid {
     const cv = this.canvas
     if (cv) {
       const cells: Record<string, CanvasCell | null> = {}
+      const hid = filteredOut(cv)
       for (let r = b.top; r <= b.bottom; r++) {
+        if (runAt(hid, r)) continue
         for (let c = b.left; c <= b.right; c++) {
           if (r >= CANVAS_MAX_ROWS || c >= CANVAS_MAX_COLS) continue
           const key = canvasKey(r, c)
@@ -2894,17 +2923,19 @@ export class Grid {
   private fillVertical(b: Box, seedBottom: number, mode: FillMode): void {
     if (this.store.readOnly) return
     if (this.refuseOverMerge(b, false)) return
-    const rows = b.bottom - b.top + 1
-    const seedRows = seedBottom - b.top + 1
+    // (rows that a filter hides are neither read nor written, as in Excel)
+    const at = Array.from({ length: b.bottom - b.top + 1 }, (_, i) => b.top + i), hid = this.canvas ? filteredOut(this.canvas) : [], shown = hid.length ? at.filter((r) => !runAt(hid, r)) : at
+    const rows = shown.length
+    const seedRows = shown.filter((r) => r <= seedBottom).length
     if (seedRows < 1 || rows <= seedRows) return
     // per column: the filled cells, and the seed row each formula came from
     const out = new Map<number, FillCell[]>()
     for (let c = b.left; c <= b.right; c++) {
       const seeds: FillCell[] = []
-      for (let r = b.top; r <= seedBottom; r++) seeds.push(this.sourceAt(r, c))
+      for (let i = 0; i < seedRows; i++) seeds.push(this.sourceAt(shown[i], c))
       out.set(c, fillCells(seeds, rows, mode))
     }
-    if (this.canvas) this.writeCanvasFill(b, seedRows, out)
+    if (this.canvas) this.writeCanvasFill(b, seedRows, out, shown)
     else this.writeTableFill(b, seedRows, out)
   }
 
@@ -2955,21 +2986,22 @@ export class Grid {
   }
 
   /** The same fill on a SPREADSHEET: one cell is `{v}` or `{f}` at an A1 key. */
-  private writeCanvasFill(b: Box, seedRows: number, out: Map<number, FillCell[]>): void {
+  private writeCanvasFill(b: Box, seedRows: number, out: Map<number, FillCell[]>, at?: number[]): void {
     const cv = this.canvas
     if (!cv) return
-    const cells: Record<string, CanvasCell | null> = {}
+    const cells: Record<string, CanvasCell | null> = {}, hid = filteredOut(cv)
     for (const [c, filled] of out) {
       if (c >= CANVAS_MAX_COLS) continue
       for (let i = seedRows; i < filled.length; i++) {
-        const r = b.top + i
+        const r = at?.[i] ?? b.top + i
+        if (runAt(hid, r)) continue // (Excel: only what shows is filled)
         if (r >= CANVAS_MAX_ROWS) continue
         const key = canvasKey(r, c)
         const had = cv.cells[key]
         const rest = { ...withoutContent(had) } as CanvasCell
         const cell = filled[i]
         if (cell.f !== undefined) {
-          cells[key] = { ...rest, f: translateCellFormula(cell.f, r - (b.top + (cell.src ?? 0)), 0) }
+          cells[key] = { ...rest, f: translateCellFormula(cell.f, r - (at?.[cell.src ?? 0] ?? b.top + (cell.src ?? 0)), 0) }
           continue
         }
         if (isErr(cell.v)) continue
@@ -3098,13 +3130,15 @@ export class Grid {
   private selectionSummary(): string {
     const b = this.sel.bounds()
     if (b.bottom <= b.top && b.right <= b.left) return ''
-    const cells = (b.bottom - b.top + 1) * (b.right - b.left + 1)
+    let cells = (b.bottom - b.top + 1) * (b.right - b.left + 1)
     if (cells > SUMMARY_MAX) return `Cells ${fmtNum(cells)}`
     const nums: number[] = []
     // times of day, and numbers their cell shows as hours, add up to hours
     let times = 0
     const shows = (r: number, c: number): string | undefined => (this.canvas ? this.canvas.cells[canvasKey(r, c)] : cols(this.sheet)[c])?.format
+    const hid = this.canvas ? filteredOut(this.canvas) : []
     for (let r = b.top; r <= b.bottom; r++) {
+      if (hid.length && runAt(hid, r)) { cells -= b.right - b.left + 1; continue } // (as in Excel, of a filtered list what shows)
       for (let cc = b.left; cc <= b.right; cc++) {
         const x = this.valueAt(r, cc)
         if (typeof x === 'number' && Number.isFinite(x)) { nums.push(x); if (/^\[h+\]/i.test(shows(r, cc) ?? '')) times++; continue }
@@ -3156,7 +3190,7 @@ export class Grid {
     if (this.editing || this.cvEditing) return false
     if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey && this.clearCopyMark()) return true
     // Alt+↓ opens a list-validated cell's picker (Excel, Sheets).
-    if (e.altKey && !e.metaKey && !e.ctrlKey && e.key === 'ArrowDown' && this.openCursorDropdown()) return true
+    if (e.altKey && !e.metaKey && !e.ctrlKey && e.key === 'ArrowDown' && (this.openFilterHere() || this.openCursorDropdown())) return true
     // Excel's Alt+Shift+→ / ← — Data ▸ Group / Ungroup (outline.ts)
     if (this.canvas && e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey &&
       (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
@@ -3324,7 +3358,7 @@ export class Grid {
         if (what(s.cells[key]) !== what(next)) n++
       }
     }
-    return n ? t('{n} cell(s) in collapsed rows or columns were changed too. Undo puts them back.', { n }) : null
+    return !n ? null : filteredOut(s).length ? t('{n} cell(s) that do not show, in hidden or filtered rows or columns, were changed too. Undo puts them back.', { n }) : t('{n} cell(s) in collapsed rows or columns were changed too. Undo puts them back.', { n })
   }
 
   /**
@@ -3770,7 +3804,7 @@ export class Grid {
     this.host.classList.add('dg-canvas')
     this.olBar.inset(s)
     this.landVisible(s)
-    const ext = this.canvasExtent(s, this.sel.cursor)
+    const ext = this.canvasExtent(s, this.sel.cursor), sifted = filteredOut(s).length ? filterOf(s) : null
     this.sel.resize(ext.rows, ext.cols)
     const ms = this.cvMerges(s)
     this.snapToMerges(ms)
@@ -3888,7 +3922,7 @@ export class Grid {
       }
       ;(i < fr ? band : body).push(
         `<div class="dg-row${i === fr - 1 ? ' dg-freeze-foot' : ''}" role="row" aria-rowindex="${ariaRowIndex(i)}" data-row="${i}" style="top:${rs.top(i)}px${hst}">` +
-        `<div class="dg-cell dg-gutter${rowSel ? ' dg-gutter-on' : ''}" role="rowheader" aria-colindex="1" data-rowhead="${i}"` +
+        `<div class="dg-cell dg-gutter${rowSel ? ' dg-gutter-on' : ''}${sifted && i > sifted.r0 && i <= sifted.r1 ? ' dg-gutter-f' : ''}" role="rowheader" aria-colindex="1" data-rowhead="${i}"` +
         `${hst ? ` style="${hst.slice(1)};line-height:${h - 1}px"` : ''}>${i + 1}` +
         `<span class="dg-rgrip" data-rgrip="${i}" title="${esc(t('Drag to resize the row'))}"></span>` +
         `</div>${pinned.join('')}${pad}${cells.join('')}</div>`)
@@ -3904,7 +3938,8 @@ export class Grid {
     const merged = this.mergeOverlays(s, ms, rs, lefts, ext, { r0: fr ? 0 : r0, r1, c0: fc ? 0 : c0, c1 }, dvRules, sparks, fr)
     this.table.innerHTML = (band.length ? `<div class="dg-fz" style="top:${this.head.offsetHeight || ROW_H}px">${band.join('')}${merged.band}</div>` : '') +
       body.join('') + merged.body +
-      this.canvasOutline(rs, lefts, ext) + this.antsHtml((b) => this.canvasRect(b))
+      this.canvasOutline(rs, lefts, ext) + this.antsHtml((b) => this.canvasRect(b)) + this.filterButtons(s, fc ? 0 : c0, c1)
+    if (this.descEl?.textContent !== this.viewStatus()) this.announceView() // (a filter, from whoever it comes)
     if (sparks.length) this.drawSparks(sparks)
     if (this.placed.length) this.paintPlaced(rs, lefts, ext, { r0, r1, c0, c1 }, ptText)
     this.foot.hidden = true
@@ -4624,8 +4659,20 @@ export class Grid {
   routeCanvasPatches(patches: Patch | readonly Patch[], how: 'content' | 'look' = 'content'): Patch[] {
     const list = Array.isArray(patches) ? patches as readonly Patch[] : [patches as Patch]
     const s = this.canvas
-    if (!s || !this.placed.length) return [...list]
-    return routeCanvasPatches(this.placed, s.id, list, how, coerceForColumn).patches
+    if (!s) return [...list]
+    const seen = how === 'look' ? this.onlyShown(s, list) : [...list]
+    return this.placed.length ? routeCanvasPatches(this.placed, s.id, seen, how, coerceForColumn).patches : seen
+  }
+
+  /** …without the cells of rows that a filter hides: colouring a selection leaves those as they are */
+  private onlyShown(s: CanvasSheet, list: readonly Patch[]): Patch[] {
+    const hid = filteredOut(s)
+    if (!hid.length) return [...list]
+    return list.flatMap((p): Patch[] => {
+      if (p.op !== 'setCanvasCells' || p.sheet !== s.id) return [p]
+      const cells = Object.fromEntries(Object.entries(p.cells).filter(([k]) => { const at = canvasPos(k); return !at || !runAt(hid, at.row) }))
+      return Object.keys(cells).length ? [{ ...p, cells }] : []
+    })
   }
 
   /** What typing `text` in a cell stores. A formula that adds up times is shown in hours,
@@ -4873,7 +4920,7 @@ export class Grid {
     if (!s) return
     const b = this.sel.bounds()
     const cells: Record<string, CanvasCell | null> = {}
-    for (let r = b.top; r <= b.bottom; r++) {
+    for (const [p, q] of unfiltered(s, b.top, b.bottom)) for (let r = p; r <= q; r++) {
       for (let c = b.left; c <= b.right; c++) {
         const key = canvasKey(r, c)
         const had = s.cells[key]
@@ -5003,7 +5050,7 @@ export class Grid {
     const pos = at ?? this.selectedPositions()
     const cv = this.canvas
     if (cv) {
-      const cells = toggleCells(cv, this.checkable(pos))
+      const hid = filteredOut(cv), cells = toggleCells(cv, this.checkable(hid.length ? pos.filter((p) => !runAt(hid, p.row)) : pos))
       if (!Object.keys(cells).length) return false
       this.writeCanvas(cells)
       return true
@@ -5090,6 +5137,13 @@ export class Grid {
    * Alt+↓ on a list-validated cell: open its picker, Excel's and Sheets' key.
    * Returns false when the cursor cell has no dropdown.
    */
+  /** Alt+↓ on a header of a filter. */
+  private openFilterHere(): boolean {
+    const f = this.canvas ? filterOf(this.canvas) : null, at = this.sel.cursor
+    if (!f || at.row !== f.r0 || at.col < f.c0 || at.col > f.c1 || !this.onSheetFilter) return false
+    this.onSheetFilter(at.col)
+    return true
+  }
   openCursorDropdown(): boolean {
     if (this.store.readOnly) return false
     const cell = this.cellEl(this.sel.cursor.row, this.sel.cursor.col)

@@ -358,7 +358,7 @@ export class SyncSession {
     this.remember(ops)
     this.applying = true
     try {
-      if (this.state.apply(this.store.doc, ops).changed) this.afterRemoteChange()
+      if (this.state.apply(this.store.doc, ops).changed) this.afterRemoteChange(false, true)
     } finally {
       this.applying = false
     }
@@ -925,6 +925,8 @@ export class SyncSession {
 
   /** has somebody with an older dash (true), or a newer one, been here? Each is told once. */
   private others = new Set<boolean>()
+  /** whose frame is being read */
+  private from = ''
   private onFrame(f: Frame, relay = false) {
     if (!f || typeof f !== 'object') return
     if (f.pv !== SYNC_V) { // old-protocol frame — ignore
@@ -935,6 +937,7 @@ export class SyncSession {
     // the sender keys the peer map and the follow state: a bounded token or nothing
     if (!isActor(f.a)) return
     if (f.a === this.actor) return
+    this.from = f.a
     switch (f.t) {
       case 'hello': {
         // (somebody else is here, who may have what nobody had)
@@ -1023,14 +1026,19 @@ export class SyncSession {
    * deliberately NOT routed through `store.commit`: a collaborator's edit is
    * not an entry in your undo history.
    */
-  private afterRemoteChange(cells = false) {
+  private afterRemoteChange(cells = false, own = false) {
     // `store.changedRemotely()` is the public verb for exactly this: stamp
     // modified, invalidate everything, emit what an edit emits — without
     // touching the undo stack, because a collaborator's change is not an entry
     // in your history. This used to reach through `unknown` for the PRIVATE
     // `emit`, which works right up until the event names change.
-    const store = this.store as Store & { changedRemotely?: (t?: unknown, cells?: boolean) => void }
-    if (typeof store.changedRemotely === 'function') { store.changedRemotely(undefined, cells); return }
+    const store = this.store as Store & { changedRemotely?: (t?: unknown, cells?: boolean, others?: boolean) => void }
+    if (typeof store.changedRemotely === 'function') {
+      const n = this.peersMap.get(this.from)?.name
+      this.store.whose = n && n !== 'Guest' ? n : ''
+      store.changedRemotely(undefined, cells, !own)
+      return
+    }
     const legacy = this.store as unknown as {
       doc: DashDoc; lastTouched: unknown; emit?: (ev: string) => void
     }

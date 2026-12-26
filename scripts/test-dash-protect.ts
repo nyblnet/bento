@@ -509,6 +509,22 @@ class Replica {
 }
 
 {
+  console.log('the filter of a protected spreadsheet…')
+  const { allowFilterPatch } = await import('../dash/src/protect.ts')
+  const { applyPatch } = await import('../dash/src/store.ts')
+  const doc = baseDoc(), s = doc.sheets[2] as CanvasSheet, on = { op: 'setSheetProps', sheet: s.id, props: { filter: { ref: 'A1:C9', n: 1 }, 'filterBy:a': { n: 1, c: 0, where: { op: 'notEmpty' }, hidden: [[2, 3]] } } } as never
+  applyPatch(doc, protectSheetPatch(s, 'block')!)
+  ok(protectionHits(doc, [on]).length > 0, 'is not to be changed')
+  applyPatch(doc, allowFilterPatch(s, true)!)
+  ok(protectionHits(doc, [on]).length === 0, '…unless its owner lets people filter')
+  ok(protectionHits(doc, [{ op: 'setSheetProps', sheet: s.id, props: { filter: { n: 1 }, name: 'X' } } as never]).length > 0, '…and nothing else goes through with it')
+  applyPatch(doc, protectSheetPatch(s, 'warn')!)
+  ok((s as unknown as { protect: unknown }).protect !== null && JSON.stringify((s as unknown as { protect: unknown }).protect) === '{"mode":"warn","filter":true}', 'another mode keeps that')
+  applyPatch(doc, allowFilterPatch(s, false)!)
+  ok(protectionHits(doc, [on]).length > 0 && allowFilterPatch(s, false) === null, 'and it can be taken back')
+}
+
+{
   console.log('an older build round-trips the fields (additive)…')
   const doc = baseDoc()
   const text = JSON.stringify(doc)

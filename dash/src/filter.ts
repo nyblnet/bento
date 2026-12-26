@@ -634,6 +634,8 @@ export function summarize(get: Get, col: string, order: number[]): Summary {
 // only thing that changes shape on the way in and out.
 
 export function toPredicate(p: StoredPredicate): Predicate | null {
+  // (a value is a word, a number or yes and no: anything else is nonsense in the file, or of a later version)
+  if (['v', 'lo', 'hi', 'n'].some((k) => { const x = (p as unknown as Record<string, unknown>)[k]; return x !== null && typeof x === 'object' })) return null
   switch (p.op) {
     case 'equals': case 'notEquals':
     case 'greater': case 'less': case 'greaterOrEqual': case 'lessOrEqual':
@@ -646,7 +648,7 @@ export function toPredicate(p: StoredPredicate): Predicate | null {
       return { op: p.op }
     case 'isOneOf': {
       const values = (p as { values?: unknown }).values
-      return { op: 'isOneOf', set: new Set(Array.isArray(values) ? values : []) }
+      return { op: 'isOneOf', set: new Set(Array.isArray(values) ? values.filter((x) => x === null || typeof x !== 'object') : []) }
     }
     case 'topN': case 'bottomN': {
       const n = Number((p as { n?: unknown }).n)

@@ -23,22 +23,26 @@
 // ADDITIVE (PLATFORM §3): an older dash shows every row and keeps the fields. Readers check on every read and never
 // repair what is stored.
 
-import { formatRef, parseRange } from './a1.ts'
+import { formatRef, parseRange, rewriteFormulaRefs } from './a1.ts'
 import { buildOrder, fromPredicate, toPredicate, type Predicate } from './filter.ts'
-import type { CanvasSheet, DashDoc, StoredPredicate } from './model.ts'
-import { outlineOf, type Runs } from './outline.ts'
+import { mergesOf } from './merge.ts'
+import type { CanvasCell, CanvasSheet, DashDoc, StoredPredicate } from './model.ts'
+import { outlineOf, runAt, type Runs } from './outline.ts'
 import type { Patch } from './store.ts'
 
 export const FILTER = 'filter', FILTER_BY = 'filterBy:'
 /** What is filtered: headers in row `r0`, the rows after it to `r1`. */
 export interface FilterBox { r0: number; c0: number; r1: number; c1: number }
-export interface ColumnCondition { key: string; c: number; where: StoredPredicate; hidden: Runs }
+/** `old`: its rows show because a dash without filters had changed the workbook. */
+export interface ColumnCondition { key: string; c: number; where: StoredPredicate; hidden: Runs; old?: true }
 export interface SheetFilter extends FilterBox { n: number; by: ColumnCondition[] }
 
 type Fields = Record<string, unknown>
 const isObj = (v: unknown): v is Fields => !!v && typeof v === 'object' && !Array.isArray(v)
 const isN = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
-const fields = (sheet: Pick<CanvasSheet, 'cells'>): Fields => sheet as unknown as Fields
+/** Who may only read can filter for themselves: other fields for this sheet, on this screen. They are in no file and no edit. */
+const own = new WeakMap<object, Fields>()
+const fields = (sheet: Pick<CanvasSheet, 'cells'>): Fields => own.get(sheet) ?? (sheet as unknown as Fields)
 const numberOf = (sheet: Fields): number => { const f = sheet[FILTER]; return isObj(f) && isN(f.n) ? f.n : 0 }
 
 /** The last reading, by what it was read from: the grid asks for every row that it draws. */
@@ -58,7 +62,7 @@ function read(sheet: Pick<CanvasSheet, 'cells'>): { filter: SheetFilter | null; 
     for (const key of keys) {
       const e = s[key]
       if (!isObj(e) || e.n !== n || !isN(e.c) || e.c < r.from.col || e.c > r.to.col || !isObj(e.where)) continue
-      by.set(e.c, { key, c: e.c, where: e.where as StoredPredicate, hidden: inside(outlineOf({ rowOutline: { hidden: e.hidden as Array<[number, number]> } }, 'rows').hidden, r.from.row + 1, r.to.row) })
+      by.set(e.c, { key, c: e.c, where: e.where as StoredPredicate, hidden: inside(outlineOf({ rowOutline: { hidden: e.hidden as Array<[number, number]> } }, 'rows').hidden, r.from.row + 1, r.to.row), ...(e.old === 1 ? { old: true as const } : {}) })
     }
     filter = { r0: r.from.row, c0: r.from.col, r1: r.to.row, c1: r.to.col, n, by: [...by.values()].sort((a, b) => a.c - b.c) }
   }
@@ -89,6 +93,16 @@ export const hiddenRows = (sheet: Pick<CanvasSheet, 'cells'> | undefined): Runs 
 /** Is this a field of a filter? */
 export const isFilterKey = (k: string): boolean => k === FILTER || k.startsWith(FILTER_BY)
 
+/** This reader's own filter on this sheet, or null for the author's. */
+export const ownFilter = (sheet: object): Fields | null => own.get(sheet) ?? null
+export function setOwnFilter(sheet: object, f: Fields | null): void { if (f) own.set(sheet, f); else own.delete(sheet); READ.delete(sheet) }
+/** The fields after an edit of a filter, for somebody who may not make one. */
+export function filterAfter(sheet: CanvasSheet, p: Patch): Fields {
+  const out = Object.fromEntries(Object.entries(fields(sheet)).filter(([k]) => isFilterKey(k)))
+  if (p.op === 'setSheetProps') { Object.assign(out, p.props); for (const k of p.drop ?? []) delete out[k] }
+  return out
+}
+
 // --- edits: each is one patch, so one undo, or null when there is nothing to do ------------
 
 /** What a cell shows, worked out where it is a formula (the caller has it, calc.ts). */
@@ -97,7 +111,7 @@ export type ValueAt = (row: number, col: number) => unknown
 const say = (sheet: CanvasSheet, props: Fields, drop: string[]): Patch => ({ op: 'setSheetProps', sheet: sheet.id, props, ...(drop.length ? { drop } : {}) })
 const stored = (runs: Runs): Array<[number, number]> => runs.map(([a, b]) => [a, b])
 const refOf = (b: FilterBox): string => `${formatRef({ row: b.r0, col: b.c0, absRow: false, absCol: false })}:${formatRef({ row: b.r1, col: b.c1, absRow: false, absCol: false })}`
-const conditions = (sheet: CanvasSheet): string[] => Object.keys(sheet).filter((k) => k.startsWith(FILTER_BY))
+const conditions = (sheet: CanvasSheet): string[] => Object.keys(fields(sheet)).filter((k) => k.startsWith(FILTER_BY))
 
 /** Rows written right below the range since: they are in it when it is applied, as in Excel. */
 function grown(sheet: CanvasSheet, b: FilterBox): number {
@@ -114,14 +128,19 @@ function grown(sheet: CanvasSheet, b: FilterBox): number {
   return r1
 }
 
+/** the last row with a cell in it, or -1 */
+function lastWritten(sheet: Pick<CanvasSheet, 'cells'>): number {
+  let end = 0
+  for (const k of Object.keys(sheet.cells)) { const r = Number(/\d+$/.exec(k)?.[0]); if (r > end) end = r }
+  return end - 1
+}
+
 /** The rows of the range that a condition hides now. One that this build does not know hides what it hid. */
 function out(sheet: CanvasSheet, b: FilterBox, c: number, where: StoredPredicate, valueAt: ValueAt, was: Runs = NONE): Runs {
   const pred = toPredicate(where)
   if (!pred) return was
   // (a filter on whole columns: below the last cell that is written they are all alike, so one of them is asked)
-  let end = b.r0 + 1
-  for (const k of Object.keys(sheet.cells)) { const r = Number(/\d+$/.exec(k)?.[0]); if (r > end) end = r }
-  const n = Math.min(b.r1, end) - b.r0, keep = new Uint8Array(Math.max(0, n)), runs: Runs = []
+  const n = Math.min(b.r1, Math.max(b.r0 + 1, lastWritten(sheet) + 1)) - b.r0, keep = new Uint8Array(Math.max(0, n)), runs: Runs = []
   for (const i of buildOrder(n, (_c, i) => valueAt(b.r0 + 1 + i, c), [{ col: 'c', pred }], [])) keep[i] = 1
   for (let i = 0; i < n; i++) {
     if (keep[i]) continue
@@ -159,7 +178,14 @@ const filtered = (doc: DashDoc): CanvasSheet[] => doc.sheets.filter((s): s is Ca
 export function stampFits(doc: DashDoc): void { if (filtered(doc).length) doc.fits = doc.modified ?? ''; else delete doc.fits }
 /** On opening a file: the edits that show every row where that is so; the conditions stay. */
 export function planUnfit(doc: DashDoc): Patch[] {
-  return doc.fits === (doc.modified ?? '') ? [] : filtered(doc).map((s) => say(s, Object.fromEntries(filterOf(s)!.by.map((b) => [b.key, { ...(fields(s)[b.key] as Fields), hidden: [] }])), []))
+  return doc.fits === (doc.modified ?? '') ? [] : filtered(doc).map((s) => say(s, Object.fromEntries(filterOf(s)!.by.map((b) => [b.key, { ...(fields(s)[b.key] as Fields), hidden: [], old: 1 }])), []))
+}
+/** …and in a workbook that takes the place of this one, before it is there: a backup, a version from the history, a file. One
+ *  made here says nothing about it (`fits` is only in what is written), and is as it is. */
+export function showUnfit(doc: DashDoc): void {
+  if (doc.fits === undefined) return
+  for (const p of planUnfit(doc)) if (p.op === 'setSheetProps') Object.assign(doc.sheets.find((s) => s.id === p.sheet)!, p.props)
+  delete doc.fits
 }
 
 /** Show only the rows whose cell in this column is so; `null` takes the column's condition away. */
@@ -180,7 +206,62 @@ export function planReapply(sheet: CanvasSheet, valueAt: ValueAt): Patch | null 
   const box = { ...f, r1: grown(sheet, f) }, props: Fields = box.r1 > f.r1 ? { [FILTER]: { ...(fields(sheet)[FILTER] as Fields), ref: refOf(box) } } : {}
   for (const b of f.by) {
     const now = out(sheet, box, b.c, b.where, valueAt, b.hidden)
-    if (JSON.stringify(now) !== JSON.stringify(b.hidden)) props[b.key] = { ...(fields(sheet)[b.key] as Fields), hidden: stored(now) }
+    if (b.old || JSON.stringify(now) !== JSON.stringify(b.hidden)) { const { old: _, ...rest } = fields(sheet)[b.key] as Fields; props[b.key] = { ...rest, hidden: stored(now) } }
   }
   return Object.keys(props).length ? say(sheet, props, []) : null
 }
+
+// --- editing with rows filtered out --------------------------------------------------------
+// As in Excel: copying, clearing, filling, colouring and deleting rows leave alone what a FILTER hides. Pasting a block goes
+// into the rows as they lie, and says how many cells do not show. (Rows hidden by hand or folded away are in all of it.)
+
+/** The rows from `top` to `bottom` that the filter does not hide, as blocks. */
+export function unfiltered(sheet: Pick<CanvasSheet, 'cells'>, top: number, bottom: number): Array<[number, number]> {
+  const all: Array<[number, number]> = []
+  let at = top
+  for (const [a, b] of filteredOut(sheet)) {
+    if (b < at) continue
+    if (a > bottom) break
+    if (a > at) all.push([at, a - 1])
+    at = b + 1
+  }
+  if (at <= bottom) all.push([at, bottom])
+  return all
+}
+/** How many rows of the range there are, and how many of them show. */
+export function countShown(sheet: Pick<CanvasSheet, 'cells'>): { shown: number; all: number } | null {
+  const f = filterOf(sheet)
+  if (!f) return null
+  const all = Math.min(f.r1, lastWritten(sheet)) - f.r0, out = filteredOut(sheet).reduce((n, [a, b]) => n + Math.max(0, Math.min(b, f.r0 + all) - a + 1), 0)
+  return { shown: Math.max(0, all - out), all: Math.max(0, all) }
+}
+
+export type SortRefusal = 'merged' | 'table' | 'spill' | null
+/**
+ * Sort the rows of the range that SHOW by one column: the cells of each go to another row that shows, and hidden rows, by
+ * whatever they are hidden, stay where they are (Excel). A formula goes along as if it were copied there. `null`: they are
+ * in this order already.
+ */
+export function planSort(sheet: CanvasSheet, c: number, dir: 'asc' | 'desc', valueAt: ValueAt, blocked?: (box: FilterBox) => SortRefusal): { patch: Patch | null; refusal: SortRefusal } {
+  const f = filterOf(sheet), hid = hiddenRows(sheet)
+  if (!f || c < f.c0 || c > f.c1) return { patch: null, refusal: null }
+  const box = { ...f, r1: grown(sheet, f) }
+  if (mergesOf(sheet).some((m) => m.r1 > box.r0 && m.r0 <= box.r1 && m.c1 >= box.c0 && m.c0 <= box.c1)) return { patch: null, refusal: 'merged' }
+  const why = blocked?.(box)
+  if (why) return { patch: null, refusal: why }
+  const rows: number[] = []
+  for (let r = box.r0 + 1, end = Math.min(box.r1, lastWritten(sheet)); r <= end; r++) if (!runAt(hid, r)) rows.push(r)
+  const order = buildOrder(rows.length, (_c, i) => valueAt(rows[i], c), [], [{ col: 'c', dir }]), cells: Record<string, CanvasCell | null> = {}
+  order.forEach((from, to) => {
+    if (from === to) return
+    for (let k = box.c0; k <= box.c1; k++) {
+      const key = nameOf(rows[to], k), cell = sheet.cells[nameOf(rows[from], k)]
+      if (cell) cells[key] = typeof cell.f === 'string' ? { ...cell, f: moved(cell.f, rows[to] - rows[from]) } : { ...cell }
+      else if (sheet.cells[key]) cells[key] = null
+    }
+  })
+  if (!Object.keys(cells).length) return { patch: null, refusal: null }
+  return { patch: { op: 'setCanvasCells', sheet: sheet.id, cells }, refusal: null }
+}
+const moved = (f: string, by: number): string => (f.startsWith('=') ? `=${rewriteFormulaRefs(f.slice(1), by, 0)}` : f)
+const nameOf = (row: number, col: number): string => formatRef({ row, col, absRow: false, absCol: false })

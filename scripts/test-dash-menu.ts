@@ -576,7 +576,7 @@ console.log('\nevery .dx-pop behaves like a .dx-pop')
     .replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n')
 
   const filterui = src('filterui.ts')
-  ok(/dismissable\(el\)/.test(filterui),
+  ok(/dismissable\(el, /.test(filterui),
     'the column menu takes gridmenu’s dismissal wiring, so Escape closes it like every other menu')
   ok(/className = 'dx-pop/.test(filterui) === /dismissable\(/.test(filterui),
     'and anything wearing the .dx-pop class in that file is wired, not just styled')

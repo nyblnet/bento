@@ -18,7 +18,7 @@ import { ICONS } from './icons.ts'
 import {
   addRangePatch, cellProtection, installGuard, isUnlocked, lockPatch, mintRangeId,
   protectSheetPatch, protectedRanges, rangeBox, removeRangePatch, sheetProtection,
-  type GuardHandle, type Hit, type ProtectMode,
+  type GuardHandle, type Hit, type ProtectMode, allowFilterPatch, mayFilter
 } from './protect.ts'
 import type { Grid } from './grid.ts'
 import type { Patch, Store } from './store.ts'
@@ -182,6 +182,13 @@ export function buildProtectionSection(ctx: ProtectionSectionHost): void {
   mode.disabled = readOnly
   mode.dataset.dpField = 'protect-sheet'
   kit.row(wrap, t('Protect sheet'), mode)
+  if (canvas && sp) {
+    const box = kit.check(mayFilter(sheet), (v) => { const p = allowFilterPatch(sheet, v); if (p) ctx.commit(p); ctx.rerender() })
+    box.disabled = readOnly
+    box.dataset.dpField = 'protect-filter'
+    kit.row(wrap, t('People may filter'), box)
+    kit.note(wrap, t('A filter hides rows for everybody and changes no cell. Sorting stays off, because it does.'))
+  }
 
   if (canvas) {
     const list = protectedRanges(sheet)

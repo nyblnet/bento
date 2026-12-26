@@ -12,6 +12,7 @@
 // whole conversion in either direction), and SAY (why it was refused, in the
 // reader's language).
 
+import { filterOf, planFilterOff } from './sheetfilter.ts'
 import type { CanvasSheet, DashDoc } from './model.ts'
 import type { Store } from './store.ts'
 import type { Grid } from './grid.ts'
@@ -76,7 +77,9 @@ export function commitFormatAsTable(store: Store, gridId: string, box: CellBox, 
   const r = formatAsTable(doc, gridId, box, { sheetId: mintSheetId(doc), name, header, freeze })
   if (!r.ok) return { ok: false, code: r.code, message: r.message, ...(r.cells ? { cells: r.cells } : {}) }
   // ONE commit: the new table and the cells it consumed are one undo step.
-  store.commit(r.patches)
+  // (a filter on those cells has nothing left to filter: the table has its own)
+  const cv = doc.sheets.find((s): s is CanvasSheet => s.id === gridId && s.kind === 'canvas'), f = cv && filterOf(cv), off = f && f.r0 <= box.bottom && f.r1 >= box.top && f.c0 <= box.right && f.c1 >= box.left ? planFilterOff(cv) : null
+  store.commit(off ? [...r.patches, off] : r.patches)
   return { ok: true, id: r.id, name, findings: r.findings }
 }
 

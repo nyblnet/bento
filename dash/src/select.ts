@@ -161,6 +161,7 @@ export type Action =
    * A browser tab keeps ⌘T for itself; an installed window hands it over.
    */
   | { kind: 'formatTable' }
+  | { kind: 'filter' }
   /**
    * FLASH FILL — Excel's ⌘E / ctrl+E. Learns a string program from the
    * example(s) typed beside the data and fills the rest of the column
@@ -347,7 +348,8 @@ export function keyToAction(e: KeyLike): Action | null {
     // Excel's both. Unclaimed it is the browser's bookmark dialog, which is
     // what a spreadsheet user gets today for reaching for fill-down.
     case 'd': return shift ? { kind: 'textToColumns' } : { kind: 'fill' }
-    case 't': case 'l': return shift ? null : { kind: 'formatTable' }
+    // ⌘⇧L is Excel's filter, on and off
+    case 't': case 'l': return shift ? (e.key.toLowerCase() === 'l' ? { kind: 'filter' } : null) : { kind: 'formatTable' }
     // ⌘R is Fill Right in Excel and Sheets both. Unclaimed it reloads the page.
     case 'r': return shift ? null : { kind: 'fillRight' }
     // ⌘; is today and ⌘⇧; is now. With ⇧ held a US layout reports ':', so

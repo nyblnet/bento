@@ -106,7 +106,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: 'text-to-columns', label: 'Split into columns…', aliases: ['text to columns', 'split text', 'delimiter'], route: { key: { key: 'd', mod: true, shift: true } }, write: true },
   { id: 'sort-asc', label: 'Sort A → Z', aliases: ['sort ascending', 'order'], route: { hook: 'sortAsc' }, table: true },
   { id: 'sort-desc', label: 'Sort Z → A', aliases: ['sort descending', 'order'], route: { hook: 'sortDesc' }, table: true },
-  { id: 'filter', label: 'Sort and filter…', aliases: ['filter', 'autofilter', 'hide rows'], route: { hook: 'filter' }, table: true },
+  { id: 'filter', label: 'Sort and filter…', aliases: ['filter', 'autofilter', 'hide rows'], route: { hook: 'filter' } },
   { id: 'freeze', label: 'Freeze up to this column', aliases: ['freeze panes', 'freeze columns', 'lock columns', 'pin columns'], route: { hook: 'freeze' }, table: true, write: true },
   { id: 'unfreeze', label: 'Unfreeze columns', aliases: ['unfreeze panes', 'unlock columns'], route: { hook: 'unfreeze' }, table: true, write: true },
   { id: 'cond-format', label: 'Conditional formatting', aliases: ['highlight cells', 'color scale', 'rules'], route: { hook: 'condFmt' } },

@@ -24847,6 +24847,16 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **An older dash** shows every row and keeps the fields, but does not move them. So a file with a filter that hides rows says when a dash that knows filters wrote it (`fits`, the
   document's `modified`). Where it was changed since, or does not say, every row is shown on opening, the conditions stay, and dash says so; that is an edit, for everybody in a shared
   workbook. Whether rows moved is not asked: a hash of the cells was tried, and missed a row put in and another taken out. Opened there and saved without a change, the filter is as it was.
+  Everybody in the workbook is told, with the name of who opened it where that is known; the conditions carry `old: 1` until they are applied again. A crash backup and a version in the
+  history say the same of themselves, so what this dash wrote comes back with its filter, and what an older one wrote with every row.
+- **Editing under a filter, as in Excel:** copy, cut, paste special, clear, fill (what it reads, too), ⌘Enter, checkboxes, splitting text, formatting and deleting rows leave alone what a filter hides. A paste goes into the rows as they lie and says how many cells do
+  not show. Rows hidden by hand or folded away are in all of it, as before. Sorting puts the cells of the rows that show in order; hidden rows stay where they are, and dash says so. It is
+  refused over merged cells, spilled arrays and placed tables.
+- **Typing in a list while somebody else sorts it:** a sort writes cells, and the later of two edits of one cell stands, so a record can lose the value that the sort had put there. Within 15 seconds
+  whoever sorted is told which cell it was, and whoever typed is told when their text is replaced. Two who worked apart for longer are not told. A sort that moves rows as a whole would solve it; not built.
+- **What dash does on opening is no undo step** (`Store.commitForGood`): undo would hide other rows than were hidden.
+- **Who may only read** can filter on their own screen: other fields for the sheet, in memory only (`setOwnFilter`), in no file and no edit. SUBTOTAL and AGGREGATE follow, and dash says so.
+- **A protected sheet** is not filtered, unless its owner allows it (`protect.filter`, Excel's "Use AutoFilter"). An older dash ignores the field.
 - **dash's `SYNC_V` is 4** (2026-12-26, the coordinator's decision). Version 3 was only in development builds of this branch. They do not move the hidden rows, and passed on a room and a
   file with others hidden. The two take nothing from each other live, neither edits nor the room's snapshot. The version 4 window says that somebody is there with an older dash, or with a newer
   one; a version 3 build cannot be taught to, and says nothing. A FILE of version 3 is read with its state, so that edits its author has not sent yet reach the others; one of version 2

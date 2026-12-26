@@ -60,6 +60,7 @@ import { overlaps, type Overlap } from './sync/restore.ts'
 import type { SyncSession } from './sync/session.ts'
 import type { Op } from './sync/crdt.ts'
 import { FROM_LIVE } from '../../kernel/src/docfields.ts'
+import { showUnfit, stampFits } from './sheetfilter.ts'
 import { t } from './i18n.ts'
 
 // A BACKUP OF THE FILE THAT IS OPEN IS PUT BACK AS EDITS (sync/restore.ts), not as a
@@ -193,7 +194,9 @@ export { FROM_LIVE }
 /** What the backup store is given: the workbook, without deleted text, and the
  *  versions of the file it was made on. The kernel leaves `collab` out. */
 export function backupCopy(doc: DashDoc, versions: string[]): DashDoc {
-  return { ...withUsedWords(doc), [MADE_ON]: versions } as DashDoc
+  const out = { ...withUsedWords(doc), [MADE_ON]: versions } as DashDoc
+  stampFits(out)
+  return out
 }
 /** in a backup only: `restoredWorkbook` takes it out */
 const MADE_ON = 'backupOf'
@@ -225,6 +228,7 @@ export function restoredWorkbook(json: string, live: DashDoc): DashDoc | null {
   const res = parseDoc(json)
   if (!res.ok) return null
   delete (res.doc as unknown as Record<string, unknown>)[MADE_ON]
+  showUnfit(res.doc)
   return keepLiveIdentity(res.doc, live)
 }
 

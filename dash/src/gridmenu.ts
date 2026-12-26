@@ -45,6 +45,7 @@ import type { Column, ColumnType, DashDoc, TableSheet } from './model.ts'
 import { TYPE_LABEL } from './format.ts'
 import type { Grid } from './grid.ts'
 import { planShift } from './gridshift.ts'
+import { unfiltered } from './sheetfilter.ts'
 import { colToLetters, parseRef } from './a1.ts'
 import { switchPatch, switchable } from './keptcells.ts'
 import { contains, normalize } from './select.ts'
@@ -137,7 +138,7 @@ export function popover(x: number, y: number, html: string): HTMLElement {
  *
  * Exported so there is one answer rather than a second copy of these listeners.
  */
-export function dismissable(el: HTMLElement): true {
+export function dismissable(el: HTMLElement, escaped?: () => void): true {
   const gone = (): boolean => el.parentElement === null
   const onKey = (e: KeyboardEvent): void => {
     if (gone()) { close(); return }
@@ -145,6 +146,7 @@ export function dismissable(el: HTMLElement): true {
     e.preventDefault()
     e.stopPropagation()
     close()
+    escaped?.()
   }
   const off = (e: MouseEvent): void => {
     if (gone() || !el.contains(e.target as Node)) close()
@@ -526,13 +528,14 @@ export function openCanvasMenu(
   const R = spansOf(grid, 'row'), C = spansOf(grid, 'col')
   const rows = R.reduce((n, [a, z]) => n + z - a + 1, 0), cols = C.reduce((n, [a, z]) => n + z - a + 1, 0)
   const rn = rowsWord(rows)
+  const seen = R.flatMap(([a, z]) => unfiltered(sheet, a, z)).reduce((n, [a, z]) => n + z - a + 1, 0) // (what a filter hides is not deleted)
   const cn = colsWord(cols)
   const item = (a: string, label: string): string => `<button data-a="${a}">${esc(label)}</button>`
   const lines = (p: Patch | null): void => { if (p && !store.readOnly) store.commit(p) }
   const rowItems = (both: boolean): string =>
     item('row-above', t('Insert {n} above').replace('{n}', rn)) +
     (both && R.length === 1 ? item('row-below', t('Insert {n} below').replace('{n}', rn)) : '') +
-    item('row-del', t('Delete {n}').replace('{n}', rn))
+    item('row-del', t('Delete {n}').replace('{n}', rowsWord(seen)))
   const rowHide = item('row-hide', t('Hide {n}').replace('{n}', rn)) + (R.some(([p, q]) => hiddenAt(sheet, 'rows', p, q).length) ? item('row-show', t('Show hidden rows')) : '')
   const colHide = item('col-hide', t('Hide {n}').replace('{n}', cn)) + (C.some(([p, q]) => hiddenAt(sheet, 'cols', p, q).length) ? item('col-show', t('Show hidden columns')) : '')
   const kept = switchable(sheet, keysIn(grid, Object.keys(sheet.cells), (k) => { const r = parseRef(k); return r ? [r.row, r.col] : [-1, -1] }))
@@ -556,7 +559,7 @@ export function openCanvasMenu(
     if (runClipboard(a, hooks)) return
     if (a === 'row-above') shiftGrid(store, sheet.id, 'row', R.map(([p, q]) => [p, q - p + 1]), hooks)
     else if (a === 'row-below') shiftGrid(store, sheet.id, 'row', [[b.bottom + 1, rows]], hooks)
-    else if (a === 'row-del') shiftGrid(store, sheet.id, 'row', R.map(([p, q]) => [p, p - q - 1]), hooks)
+    else if (a === 'row-del') shiftGrid(store, sheet.id, 'row', R.flatMap(([p, q]) => unfiltered(sheet, p, q)).map(([p, q]) => [p, p - q - 1]), hooks) // (not what a filter hides)
     else if (a === 'col-left') shiftGrid(store, sheet.id, 'col', C.map(([p, q]) => [p, q - p + 1]), hooks)
     else if (a === 'col-right') shiftGrid(store, sheet.id, 'col', [[b.right + 1, cols]], hooks)
     else if (a === 'col-del') shiftGrid(store, sheet.id, 'col', C.map(([p, q]) => [p, p - q - 1]), hooks)

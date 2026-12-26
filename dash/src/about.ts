@@ -57,6 +57,7 @@ import { showChangesSince } from './cellhistoryui.ts'
 // main.ts that a future edit could quietly forget to pass, which would put the
 // two restore paths straight back into disagreeing about reversibility.
 import { offerUndoRestore, restoredWorkbook } from './recovery.ts'
+import { stampFits } from './sheetfilter.ts'
 import { withUsedWords } from './words.ts'
 import { t } from './i18n.ts'
 import { firstDrawable } from './placement.ts'
@@ -196,7 +197,9 @@ export async function rememberVersion(doc: DashDoc): Promise<void> {
   if (isBodySealed()) return
   if (Date.now() - lastVersionAt < VERSION_EVERY_MS) return
   lastVersionAt = Date.now()
-  await addVersion(withUsedWords(doc))
+  const out = { ...withUsedWords(doc) }
+  stampFits(out)
+  await addVersion(out)
 }
 
 // --- the dialog ---------------------------------------------------------------

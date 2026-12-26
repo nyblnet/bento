@@ -58,6 +58,24 @@ The version that came out of watching somebody use 0.2.0.
   thousand rows put in at one place were sent as eighty megabytes.
 - **Offline mode ends a live session in every open window at once,** and each comes back live by itself
   when you switch it off, with what you typed meanwhile.
+- **Filter a list on a spreadsheet.** Ctrl+Shift+L (⌘⇧L on a Mac) puts a button in each header; so does the
+  command palette. Pick values or a condition and press **Apply filter**. As in
+  Excel and Google Sheets, the rows are hidden for everybody in the workbook, and
+  `SUBTOTAL`, `AGGREGATE` and the status bar count what shows. Several columns can
+  have a condition. Alt+↓ on a header opens its menu, and the whole menu works
+  from the keyboard. Copy, Delete, fill and formatting leave filtered rows alone;
+  a paste goes into the rows as they lie, and dash says how many cells do not
+  show. Sorting orders the rows that show, and hidden ones stay where they are. A
+  row does not come or go while you type: press **Apply again**. If somebody else
+  filters while you work, dash says so, and where the text is that you had just
+  written.
+- **In a view-only copy you can filter for yourself.** The rows and the totals
+  follow on your screen, dash says "Filtered only for you", and the workbook is
+  as it was. On a protected sheet people can filter if you tick **People may
+  filter**.
+- **An older dash shows every row of a filtered sheet and keeps the filter.** If the
+  workbook was changed there, this version shows every row on opening and says so,
+  to everybody who has it open.
 - **An Excel workbook goes on calculating.** Formulas that read other sheets,
   defined names, Excel tables and array formulas arrived as fixed numbers. They
   are live now: change an input on one sheet and the summary on another follows.

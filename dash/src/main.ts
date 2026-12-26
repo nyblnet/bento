@@ -91,9 +91,10 @@ import {
 } from './promote.ts'
 import { calculated, editionOf, recalculate } from './calc.ts'
 import { cellKey, isFormula } from './cellformula.ts'
-import { applyPatch, Store, type Patch, setColumnType } from './store.ts'
-import { docChanged } from './edition.ts'
-import { planUnfit } from './sheetfilter.ts'
+import { Store, type Patch, setColumnType } from './store.ts'
+import { installSheetFilter } from './sheetfilterui.ts'
+import { filteredOut } from './sheetfilter.ts'
+import { runAt } from './outline.ts'
 import { starterDoc } from './starter.ts'
 import { asNamed, inferComputedType, retypePatch } from './computedtype.ts'
 import { validateDoc } from './validate.ts'
@@ -965,6 +966,16 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     filterMenu: (colId, px, py) => openColumnMenu({ store, grid, colId, x: px, y: py }),
   }
   installGridMenus(store, grid, menuHooks)
+  let linesOf: ((l: { sheet: string; axis: 'row' | 'col'; at: number; count: number }) => void) | null = null
+  // the filter of a spreadsheet (sheetfilterui.ts), and the menu of a dataset's column by the keyboard
+  const sheetFilter = installSheetFilter({
+    store, grid, say: (m, stands) => toast(m, stands), onLines: (f) => { const had = linesOf; linesOf = (l) => { had?.(l); f(l) } },
+    region: (cv, at) => { const b = currentRegion(canvasView(cv), at); return { r0: b.top, c0: b.left, r1: b.bottom, c1: b.right } },
+  })
+  const filterHere = (): void => {
+    const col = grid.isCanvas ? undefined : grid.visibleColumns()[grid.sel.cursor.col], r = app.querySelector('.dg-cell.dg-cursor')?.getBoundingClientRect()
+    if (col) openColumnMenu({ store, grid, colId: col.id, x: r ? r.left : 80, y: r ? r.bottom : 80 })
+  }
   // What appending a row did to the formulas in it — finding 11. The grid says
   // it because only the grid knows; the strip shows it because that is where
   // every other sentence the document has to make lands, and a toast would be
@@ -1821,13 +1832,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // Every file written from here carries the sync state, when it is shared.
   savingFor(store).stamp = (d) => sync.stampInto(d)
   savingFor(store).wrote = (d) => sync.wrote(d)
-  // A dash that does not know filters has changed the workbook: every row shows, rather than others than were hidden.
-  for (const p of planUnfit(store.doc)) {
-    const s = store.doc.sheets.find((x) => 'sheet' in p && x.id === p.sheet)!
-    if (store.readOnly) { applyPatch(store.doc, p); docChanged(store.doc) } else store.commit(p)
-    toast(t('“{sheet}” was changed in a version of dash that does not know filters. Every row is shown; apply the filter again.', { sheet: s.name }))
-  }
-  delete store.doc.fits
+  sheetFilter.opened(true)
   // What the others will not get, or not yet. Nothing said so before.
   sync.onNotice((n) => {
     if (n.code === 'too-large') toast(t('One change is too large to share live. The others don’t have it. Your later changes still reach them.'))
@@ -1841,6 +1846,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // Rows and columns that come and go under this person's hands (gridshift.ts).
   const quoted = (list: string[]): string => list.slice(0, 3).map((s) => `“${s}”`).join(', ') + (list.length > 3 ? ' …' : '')
   sync.onLines((s, own) => {
+    if (!own) linesOf?.(s)
     const at = grid.sel.cursor[s.axis], typing = !own && document.activeElement === fxEl
     grid.linesMoved(s, own)
     if (!typing) return
@@ -2016,6 +2022,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // boot and thereafter only by its own input handler
       titleEl.value = next.title
       document.title = tabTitle(next.title)
+      sheetFilter.opened()
     },
     session: sync,
     opened: () => embedded,
@@ -2155,13 +2162,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // the panel's "Freeze to here" toggle, and the filter menu's unfreeze
       freeze: () => { const c = palCol(); if (c) store.commit(freezeThroughPatch(c.sheet, c.colId)) },
       unfreeze: () => { const c = palCol(); if (c) store.commit(freezeAt(c.sheet, readFrozen(c.sheet).rows, 0) as Patch) },
-      sortAsc: () => { const c = palCol(); if (c) grid.addSort(c.colId, 'asc') },
-      sortDesc: () => { const c = palCol(); if (c) grid.addSort(c.colId, 'desc') },
-      filter: () => {
-        const c = palCol()
-        const r = app.querySelector('.dg-cell.dg-cursor')?.getBoundingClientRect()
-        if (c) openColumnMenu({ store, grid, colId: c.colId, x: r ? r.left : 80, y: r ? r.bottom : 80 })
-      },
+      sortAsc: () => { const c = palCol(); if (grid.canvas) sheetFilter.sort('asc'); else if (c) grid.addSort(c.colId, 'asc') },
+      sortDesc: () => { const c = palCol(); if (grid.canvas) sheetFilter.sort('desc'); else if (c) grid.addSort(c.colId, 'desc') },
+      filter: () => { if (grid.canvas) { if (!sheetFilter.open()) sheetFilter.toggle() } else filterHere() },
       condFmt: () => panels?.reveal(t('Conditional formatting')),
       validation: () => panels?.reveal(t('Validation')),
       // the Share menu's own row, its gate and its toast (shareui.ts)
@@ -2328,6 +2331,13 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       e.preventDefault()
       formatOrInsertTable(tableize)
     }
+    // ⌘⇧L — the filter of a spreadsheet, on and off; on a dataset, the menu of the column
+    else if (keyToAction(e)?.kind === 'filter') {
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
+      e.preventDefault()
+      if (grid.canvas) sheetFilter.toggle(); else filterHere()
+    }
     // ⌘E — Flash Fill. Not while a field or a cell editor has the caret: there
     // the chord is the text box's business, as ⌘B is.
     else if (keyToAction(e)?.kind === 'flashFill') {
@@ -2445,8 +2455,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     const cv = grid.canvas
     if (cv) {
       const view = canvasView(cv)
-      const rows: ClipCell[][] = []
+      const rows: ClipCell[][] = [], hid = filteredOut(cv)
       for (let r = b.top; r <= b.bottom; r++) {
+        if (runAt(hid, r)) continue // (as ⌘C: what a filter hides is not copied)
         const line: ClipCell[] = []
         for (let c = b.left; c <= b.right; c++) {
           const key = canvasKey(r, c)
@@ -2694,8 +2705,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
    * TABLE shows in the selected column, never the grid cell hidden under it.
    */
   function shownColumn(cv: CanvasSheet, b: { top: number; bottom: number; left: number }): CanvasSheet {
-    const seen: CanvasSheet = { ...cv, cells: { ...cv.cells } }
+    const seen: CanvasSheet = { ...cv, cells: { ...cv.cells } }, hid = filteredOut(cv)
     for (let r = b.top; r <= b.bottom; r++) {
+      if (runAt(hid, r)) { delete seen.cells[canvasKey(r, b.left)]; continue } // (what a filter hides is left alone)
       if (!grid.placedAt(r, b.left)) continue
       const v = grid.shownAt(r, b.left)
       const key = canvasKey(r, b.left)

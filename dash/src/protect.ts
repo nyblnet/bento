@@ -59,6 +59,7 @@ import { parseRange, parseRef } from './a1.ts'
 import type { Patch } from './store.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, Sheet, TableSheet } from './model.ts'
 import { placedOn } from './placement.ts'
+import { isFilterKey } from './sheetfilter.ts'
 
 export type ProtectMode = 'warn' | 'block'
 
@@ -332,6 +333,7 @@ export function protectionHits(doc: DashDoc, patches: readonly Patch[]): Hit[] {
       if (!s) continue
       const keys = [...Object.keys(p.props), ...(p.drop ?? [])]
       if (keys.every((k) => SHEET_PROPS_ALLOWED.has(k))) continue
+      if (keys.every(isFilterKey) && mayFilter(s)) continue
       add(wholeSheetProtection(doc, s))
       // moving a table off a protected range takes its cells out from under it
       if (s.kind === 'table' && keys.includes('placed')) for (const h of rangesOverTable(doc, s, p)) add(h)
@@ -487,6 +489,15 @@ export const decide = (hits: readonly Hit[]): 'allow' | ProtectMode =>
   !hits.length ? 'allow' : hits.some((h) => h.mode === 'block') ? 'block' : 'warn'
 
 // --- writing ----------------------------------------------------------------
+
+/** May people filter this sheet though it is protected? Excel's "Use AutoFilter": no, unless its owner says so. */
+export const mayFilter = (sheet: Sheet): boolean => { const p = (sheet as { protect?: unknown }).protect; return isObj(p) && p.filter === true }
+export function allowFilterPatch(sheet: Sheet, on: boolean): Patch | null {
+  const cur = (sheet as { protect?: unknown }).protect
+  if (!isObj(cur) || mayFilter(sheet) === on) return null
+  const { filter: _, ...rest } = cur
+  return { op: 'setSheetProps', sheet: sheet.id, props: { protect: on ? { ...rest, filter: true } : rest } }
+}
 
 /** Protect (mode) or unprotect (null) a sheet. One register under collab. */
 export function protectSheetPatch(sheet: Sheet, mode: ProtectMode | null): Patch | null {

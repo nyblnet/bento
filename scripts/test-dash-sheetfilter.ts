@@ -8,7 +8,7 @@
 
 ;(globalThis as { bentoCalcCheck?: boolean }).bentoCalcCheck = true // (what is worked out in part is held against all of it)
 const { Person, shown, copy, asked, diff } = await import('./lib/dash-people.ts') as Any
-const { filterOf, filteredOut, hiddenRows, planFilterOn, planFilterOff, planCondition, planReapply, stampFits, planUnfit } = await import('../dash/src/sheetfilter.ts')
+const { filterOf, filteredOut, hiddenRows, planFilterOn, planFilterOff, planCondition, planReapply, stampFits, planUnfit, planSort, unfiltered, countShown } = await import('../dash/src/sheetfilter.ts')
 const { calculated } = await import('../dash/src/calc.ts')
 const { cellKey } = await import('../dash/src/cellformula.ts')
 const { planHide } = await import('../dash/src/outline.ts')
@@ -83,6 +83,18 @@ console.log('one person')
   const p = one(); p.c(planFilterOn(s(p), { r0: 0, c0: 0, r1: 1_048_575, c1: 2 })); by(p, 0, name('Kim')); eq(hiddenRows(s(p)).map(([a, b]) => [a, b]), [[2, 2], [4, 5], [7, 7], [9, 1_048_575]], 'whole columns: the empty rows below go too, as one piece'); by(p, 0, { op: 'notEquals', v: 'Kim' }); eq(hiddenRows(s(p)).map(([a, b]) => [a, b]), [[1, 1], [3, 3], [6, 6], [8, 8]], '…or stay')
 }
 
+console.log('\nsorting, and which rows an edit touches')
+{
+  const sort = (p: Any, c: number, dir: Any): Any => { const r = planSort(s(p), c, dir, values(p)); if (r.patch) p.c(r.patch); return r.refusal }, col = (p: Any, k: string): unknown[] => [2, 3, 4, 5, 6, 7, 8, 9].map((r) => s(p).cells[`${k}${r}`]?.v ?? null)
+  const p = one(), was = JSON.stringify(s(p).cells); p.c({ op: 'setCanvasCells', sheet: 's', cells: { A4: { v: 'Kim', bold: true }, B7: { v: 5 }, D2: { v: 'beside' } } }); on(p); sort(p, 1, 'desc')
+  eq([col(p, 'B'), s(p).cells.A5.bold, s(p).cells.D2.v], [[80, 70, 50, 40, 30, 20, 10, 5], undefined, 'beside'], 'all rows sorted by a number, looks and names with them; what is beside the range stays'); eq([s(p).cells.A6.bold, values(p)(5, 2), s(p).cells.C6.f], [true, 15, '=B6/2'], '…and a formula reads the cells of its own row still')
+  p.store.undo(); by(p, 0, name('Kim')); eq([unfiltered(s(p), 1, 8), countShown(s(p))], [[[1, 1], [3, 3], [6, 6], [8, 8]], { shown: 4, all: 8 }], 'the rows that show, and how many')
+  const hid = (): unknown[] => [3, 5, 6, 8].map((r) => [s(p).cells[`A${r}`].v, s(p).cells[`B${r}`].v]), h = JSON.stringify(hid()); sort(p, 1, 'asc'); eq([[2, 4, 7, 9].map((r) => s(p).cells[`B${r}`].v), JSON.stringify(hid()) === h, gone(p)], [[5, 10, 30, 80], true, [3, 5, 6, 8]], 'filtered: only what shows is sorted, hidden rows stay where they are')
+  const n = p.store.undoStack.length; sort(p, 1, 'asc'); eq(p.store.undoStack.length, n, 'sorted already: no edit'); p.store.undo(); p.store.undo(); p.store.undo(); p.store.undo(); ok(JSON.stringify(s(p).cells) === was, 'each is one undo')
+  const m = one({ merges: [{ r0: 2, c0: 0, r1: 3, c1: 0 }] }); on(m); eq([sort(m, 0, 'asc'), m.store.undoStack.length], ['merged', 1], 'merged cells in the range: refused, nothing is done'); eq(planSort(s(p), 0, 'asc', values(p)).patch, null, 'no filter, no range to sort')
+  const ps = ['ann', 'bob'].map((n) => new Person(n, book())), [a, b] = ps; on(a); b.hear(a.mail()); sort(a, 1, 'desc'); b.c({ op: 'setCanvasCells', sheet: 's', cells: { E3: { v: 'note' } } }); const x = a.mail(), y = b.mail(); a.hear(y); b.hear(x); ok(shown(a) === shown(b) && s(a).cells.E3.v === 'note' && s(a).cells.B2.v === 80, 'one sorts while another writes beside the range: both have both')
+}
+
 console.log('\na file that another dash has changed')
 {
   const p = one(); on(p); by(p, 0, name('Kim')); const file = copy(p.store.doc); stampFits(file); eq(planUnfit(copy(file)), [], 'a file as it was saved: nothing is done to it')
@@ -90,6 +102,10 @@ console.log('\na file that another dash has changed')
   c.A3 = { v: 'Zoe' }; for (const x of 'ABC') delete c[`${x}10`]; moved.modified = '2026-01-02T00:00:00Z' // (…and the last one taken away: as many cells as before, in the same places)
   const st = new Person('eve', copy(moved)), fix = planUnfit(moved); st.c(fix); eq([fix.length, gone(st), filterOf(s(st))!.by.length], [1, [], 1], 'changed by a dash that knows no filter: every row shows, and the condition is still there'); again(st); eq(gone(st), [3, 4, 6, 7, 9], '…to be applied again')
   const none = copy(file); delete none.fits; eq(planUnfit(none).length, 1, 'and so it is where the file does not say who wrote it'); off(p); const plain = copy(p.store.doc); stampFits(plain); ok(!('fits' in plain), 'no filter: nothing about it in the file')
+  const re = planReapply(s(st), values(st)); eq([re, s(st)[Object.keys(s(st)).find((k) => k.startsWith('filterBy:'))!].old], [null, undefined], '…and that it had been shown for that reason is over')
+  const { backupCopy, restoredWorkbook, contentKey } = await import('../dash/src/recovery.ts') as Any, q = one(); on(q); by(q, 0, name('Kim')); q.store.doc.modified = '2026-03-03T00:00:00Z'
+  const kept = restoredWorkbook(JSON.stringify(backupCopy(q.store.doc, [])), q.store.doc); eq([flat(filteredOut(kept.sheets[0])), 'fits' in kept, 'fits' in q.store.doc, contentKey(kept) === contentKey(q.store.doc)], [[3, 5, 6, 8], false, false, true], 'a backup put back: the filter is as it was, and it is the same workbook')
+  const theirs = backupCopy(q.store.doc, []); theirs.modified = '2026-04-04T00:00:00Z'; const shownAll = restoredWorkbook(JSON.stringify(theirs), q.store.doc); eq([flat(filteredOut(shownAll.sheets[0])), filterOf(shownAll.sheets[0])!.by[0].old], [[], true], 'one that a dash without filters has made: every row shows')
   for (const bad of [5, [], { s: 7 }, null, JSON.parse('{"__proto__":"x"}')]) { const d = copy(moved); d.fits = bad; if (planUnfit(d).length !== 1) ok(false, 'nonsense there says nothing', bad) }
 }
 {
@@ -133,6 +149,9 @@ const same = (ps: Any[], want: number[], m: string, more = true): void => ok(mor
   same(ps, [5, 7, 8], 'rows put in and one deleted by others at that moment: the same rows are hidden, and new ones show', ps.every((p) => s(p).cells.A3.v === 'Zoe')); c.store.undo(); settle(ps); same(ps, [5, 7, 8, 10], '…and the deleted one is hidden again when it is back')
 }
 {
+  { const ps = three(), [a, b] = ps; on(a); settle(ps); by(a, 0, name('Kim')); a.c({ op: 'setCanvasCells', sheet: 's', cells: { A2: { v: 'Al' } } }); settle(ps); again(a); by(b, 0, name('Bo')); settle(ps); same(ps, [2, 4, 5, 7, 8, 9], '“Apply again” while another sets a new condition there: the new one holds', true)
+    by(a, 1, over(20)); settle(ps); b.c({ op: 'setCanvasCells', sheet: 's', cells: { B3: { v: 5 }, B6: { v: 6 } } }); settle(ps); again(b); by(a, 1, null); settle(ps); ok(ps.every((p) => JSON.stringify(gone(p)) === JSON.stringify(gone(ps[0]))), '…and while another takes one away: the same rows for everybody') }
+  { const ps = three(), [a, b] = ps; on(a); settle(ps); a.c({ op: 'setSheetProps', sheet: 's', props: { 'filterBy:0001-zz': { n: 1, c: 0, where: { op: 'fromTheFuture', x: 1 }, hidden: [[2, 3]] } } }); settle(ps); again(b); by(a, 1, over(20)); settle(ps); again(b); settle(ps); same(ps, [2, 3, 4], '“Apply again” by who does not know one of the conditions: it hides what it hid, and the other one holds', true) }
   const ps = three(), [a, b, c] = ps; on(a); settle(ps); by(a, 0, name('Kim')); b.c({ op: 'setCanvasCells', sheet: 's', cells: { A2: { v: 'Al' } } }); settle(ps); again(c); settle(ps); same(ps, [2, 3, 5, 6, 8], 'stored rows count until somebody applies it again; then those count')
 }
 {
@@ -176,7 +195,7 @@ console.log('\nvalues that make no sense')
 {
   const runs = Array.from({ length: 1e5 }, (_, i) => [i * 2, i * 2]), junk: Any[] = [null, 5, 'x', [], {}, { n: 1 }, { n: 1, ref: 'A1:C9' }, { n: 1, ref: 'x'.repeat(1e5) }, { n: '1', ref: 'A1:C9' }, { n: 1e300, ref: 'A1:C9' }, { n: 1, ref: 'C9:A1' }, { n: 1, ref: 'A1:XFD1048576' }, { n: 1, ref: {} }, { n: 1, ref: '#REF!' }, JSON.parse('{"__proto__":{"n":1,"ref":"A1:B2"}}')]
   const entries: Any[] = [null, 5, [], {}, { n: 1, c: 0 }, { n: 1, c: 0, where: 5, hidden: [[1, 2]] }, { n: 1, c: 0, where: { op: 'isOneOf', values: 7 }, hidden: 'x' }, { n: 1, c: 0, where: { op: 'contains', v: {} }, hidden: [[1, 1e15], [-5, 3], ['1', '2'], null, [3], [5, 2]] }, { n: 1, c: 1e9, where: { op: 'isBlank' }, hidden: [[1, 2]] }, { n: 1, c: '0', where: { op: 'isBlank' }, hidden: [[1, 2]] },
-    { n: 1, c: 0, where: { op: 'topN', n: 1e300 }, hidden: runs }, { n: 1, c: 0, where: { op: '__proto__' }, hidden: [[0, 1048575]] }, { n: 1, c: 0, where: { op: 'between', lo: [], hi: { a: 1 } }, hidden: Array(1e5).fill([1, 1048575]) }, JSON.parse('{"__proto__":{"n":1,"c":0},"n":1,"c":1,"where":{"op":"equals"},"hidden":[[2,3]]}')]
+    { n: 1, c: 0, where: { op: 'topN', n: 1e300 }, hidden: runs }, { n: 1, c: 0, where: { op: '__proto__' }, hidden: [[0, 1048575]] }, { n: 1, c: 0, where: { op: 'fromTheFuture' }, hidden: Array(1e5).fill([1, 1048575]) }, { n: 1, c: 0, where: { op: 'between', lo: [], hi: { a: 1 } }, hidden: Array(1e5).fill([1, 1048575]) }, JSON.parse('{"__proto__":{"n":1,"c":0},"n":1,"c":1,"where":{"op":"equals"},"hidden":[[2,3]]}')]
   const bad: Any[] = [], use = (p: Any): void => { hiddenRows(s(p)); filterOf(s(p)); calculated(p.store.doc); again(p); by(p, 1, over(20)); p.c({ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 1, count: 1 }); p.store.undo(); off(p); if (gone(p).length) throw new Error('rows are hidden after off'); p.c({ op: 'setCanvasCells', sheet: 's', cells: { A2: { v: 'fine' } } }); if (s(p).cells.A2.v !== 'fine') throw new Error('no edit') }
   const trial = (what: string, f: () => void): void => { const t = performance.now(); try { f() } catch (e) { bad.push([what, String((e as Error).stack).slice(0, 240)]) } const ms = performance.now() - t; if (ms > (what.endsWith('many') ? 6000 : 1500)) bad.push([what, Math.round(ms)]) } // (20,000 fields are 20,000 edits)
   const all = [...junk.map((f, i) => [`filter ${i}`, { filter: f, 'filterBy:a': { n: 1, c: 0, where: { op: 'isBlank' }, hidden: [[2, 3]] } }]), ...entries.map((e, i) => [`condition ${i}`, { filter: { n: 1, ref: 'A1:C9' }, 'filterBy:a': e }]), ['many', { filter: { n: 1, ref: 'A1:C9' }, ...Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`filterBy:${i}`, { n: 1, c: i % 5, where: { op: 'isBlank' }, hidden: [[1, 3]] }])) }]] as Array<[string, Any]>

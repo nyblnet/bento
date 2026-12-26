@@ -259,6 +259,9 @@ try {
   }
 
   ok(errors.length === 0, `no page errors${errors.length ? `: ${errors.join(' | ')}` : ''}`)
+} catch (e) {
+  // (a build without these views stops here: a row, not a crash)
+  ok(false, `the rig ran to its end: ${String(e.message ?? e).split('\n')[0]}`)
 } finally {
   await browser.close()
 }

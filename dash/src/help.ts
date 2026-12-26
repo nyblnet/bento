@@ -98,6 +98,7 @@ const LABELS: Record<string, [Section, string]> = {
   'pasteSpecial': ['clip', 'Paste special — values only, formulas, formats only, transposed'],
   'textToColumns': ['clip', 'Split the selected column into several, on a delimiter or at fixed widths'],
   'formatTable': ['clip', 'Format the selection as a table'],
+  'filter': ['clip', 'Filter the list, or take the filter off'],
 
   'find': ['file', 'Find in the sheet — the grid is windowed, so the browser’s own ⌘F cannot see it all'],
   'findNext': ['file', 'Go to the next match'],

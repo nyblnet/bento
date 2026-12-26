@@ -96,7 +96,7 @@ console.log('routes')
   // menu's sort, the panel's sections, the ＋ tab's rows.
   ok(/freezeThroughPatch\(/.test(call), 'Freeze goes through the panel’s freezeThroughPatch')
   ok(/grid\.addSort\(/.test(call), 'Sort goes through grid.addSort, as the column menu does')
-  ok(/openColumnMenu\(/.test(call), 'Sort and filter… opens the column menu itself')
+  ok(/filter: [^\n]*filterHere\(\)/.test(call) && /const filterHere = [\s\S]{0,400}openColumnMenu\(/.test(main), 'Sort and filter… opens the column menu itself')
   ok(/panels\?\.reveal\(t\('Conditional formatting'\)\)/.test(call), 'Conditional formatting opens the panel section the cell menu opens')
   ok(/\.dx-tab-add/.test(main) && /dx-tab-menu-row/.test(main), 'New dataset / spreadsheet press the ＋ tab’s own menu rows')
 }
