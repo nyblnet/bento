@@ -826,6 +826,7 @@ function readSheetCells(xml: string, shared: string[]): {
       // list rule with its arrow switched the wrong way round.
       hideDropdown: attr(dv.a, 'showDropDown') === '1',
       errorStyle: attr(dv.a, 'errorStyle') ?? 'stop',
+      free: /^(0|false)$/.test(attr(dv.a, 'showErrorMessage') ?? (attr(dv.a, 'errorStyle') === undefined ? '0' : '1')),
       error: attr(dv.a, 'error'),
       f1: f('formula1'),
       f2: f('formula2'),
@@ -881,6 +882,8 @@ interface RawValidation {
   allowBlank: boolean
   hideDropdown: boolean
   errorStyle: string
+  /** it offers values and refuses nothing: Excel does not even warn */
+  free: boolean
   error?: string
   f1?: string
   f2?: string
@@ -915,7 +918,7 @@ function dvBound(raw: string | undefined, isDate: boolean, epoch1904: boolean): 
 function toDataRule(
   v: RawValidation, epoch1904: boolean,
 ): { rule: DataRule | null; lost?: string } {
-  const on = v.errorStyle === 'stop' ? 'reject' : 'warn'
+  const on = v.errorStyle === 'stop' && !v.free ? 'reject' : 'warn'
   const base: Pick<DataRule, 'blank' | 'on' | 'message' | 'whole'> = {
     ...(v.allowBlank ? {} : { blank: false as const }),
     on: on as 'reject' | 'warn',
@@ -2281,6 +2284,7 @@ function readOneSheet(
   // `lastRow - firstRow` is the body's extent, which is what decides whether a
   // rule covered the whole column or a slice of it.
   const dvByCol = validationsByColumn(validations, epoch1904, name, lastRow - firstRow + 1, findings)
+  const offers = new Set(validations.filter((v) => v.free && !v.hideDropdown && v.type === 'list').flatMap((v) => v.sqref.trim().split(/\s+/).flatMap((r) => { const b = refBox(r.replace(/\$/g, '')); return b ? Array.from({ length: Math.min(b.right - b.left + 1, 16384) }, (_, i) => b.left + i) : [] })))
 
   const columns: Column[] = []
   const data: Record<string, ColumnData> = {}
@@ -2403,11 +2407,12 @@ function readOneSheet(
     columns.push({
       id: colId,
       name: bodyStart > 0 && !blank(rawName) ? rawName.trim() : `Column ${ci + 1}`,
-      type: plan.type,
+      type: offers.has(ci) && plan.type === 'text' ? 'enum' : plan.type,
       ...(plan.format ? { format: plan.format } : timed ? { format: 'hh:mm:ss' } : {}),
       ...(plan.failed || lostHere ? { failed: lostHere } : {}),
       ...(widths.has(ci) ? { w: widths.get(ci) } : {}),
-      ...(dvByCol.has(ci) ? { validate: dvByCol.get(ci) } : {}),
+      // (a list that only offers is a category here, and that is how one goes out)
+      ...(dvByCol.has(ci) && !(offers.has(ci) && (plan.type === 'text' || plan.type === 'enum')) ? { validate: dvByCol.get(ci) } : {}),
     })
     data[colId] = { enc: 'raw', v: values as Array<number | string | boolean | null> }
   }
@@ -3859,7 +3864,7 @@ function writeSheet(
   // CT_Worksheet sequence; Excel refuses to open a file that puts it before,
   // with the same "unreadable content" dialog it gives a truncated zip, so the
   // ordering here is a hard requirement rather than tidiness.
-  const dv = writeValidations(cols, rows, sheet.name, findings)
+  const dv = writeValidations(cols, rows, sheet.name, findings, function* (c) { for (let r = 0; r < rows; r++) { const over = overrides[`${c.id}:${rids[r]}`]; yield over && 'v' in over ? over.v : readCell(sheet.data[c.id], r) } })
 
   // CONDITIONAL FORMATTING sits BEFORE `<dataValidations>` in CT_Worksheet.
   const cf = writeCondFmt((sheet as { condfmt?: unknown }).condfmt, cols, rows, (st) => styles.dxf(st), isoToSerial)
@@ -4276,13 +4281,21 @@ function tablePart(
  * refusing real values on the other side. So it is dropped and named.
  */
 function writeValidations(
-  cols: readonly Column[], rows: number, sheetName: string, findings: XlsxFinding[],
+  cols: readonly Column[], rows: number, sheetName: string, findings: XlsxFinding[], valuesOf: (c: Column) => Iterable<unknown>,
 ): string {
   if (!rows) return ''
   const out: string[] = []
   cols.forEach((col, i) => {
     const rule = columnRule(col)
-    if (!rule) return
+    if (!rule) {
+      // A category offers its words, in Excel from a list; it refuses none, here or there. (What Excel cannot hold in one goes without.)
+      if (col.type !== 'enum' || col.kind || col.formula) return
+      const words = new Set<string>()
+      for (const v of valuesOf(col)) { if (typeof v === 'string' && v.trim()) words.add(v.trim()); if (words.size > 100) return }
+      const body = [...words].join(',').replace(/"/g, '""')
+      if (words.size && body.length <= 253 && ![...words].some((w) => w.includes(','))) out.push(`<dataValidation type="list" allowBlank="1" showErrorMessage="0" sqref="${colToLetters(i)}2:${colToLetters(i)}${rows + 1}"><formula1>"${escapeXml(body)}"</formula1></dataValidation>`)
+      return
+    }
     const x = ruleXml(rule, `${colToLetters(i)}2:${colToLetters(i)}${rows + 1}`, sheetName, col.name, findings)
     if (x) out.push(x)
   })
@@ -4298,12 +4311,13 @@ function writeValidations(
 function ruleXml(
   rule: DataRule, sqref: string, sheetName: string, column: string, findings: XlsxFinding[],
 ): string {
-  const common = ` allowBlank="${rule.blank === false ? 0 : 1}"` +
+  // (`showErrorMessage`: without it Excel checks nothing, whatever the style says)
+  const common = ` allowBlank="${rule.blank === false ? 0 : 1}" showErrorMessage="1"` +
     ` errorStyle="${rule.on === 'reject' ? 'stop' : 'warning'}"` +
     ` error="${escapeXml(rule.message ?? describeRule(rule))}"` +
     ` errorTitle="${escapeXml(sheetName)}"`
   if (rule.kind === 'list') {
-    const body = (rule.list ?? []).join(',')
+    const body = (rule.list ?? []).join(',').replace(/"/g, '""')
     // Excel's own limit, and it counts the quotes.
     if (body.length + 2 > 255) {
       findings.push({

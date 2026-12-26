@@ -53,6 +53,18 @@ console.log('\nwhole numbers')
   eq([/type="whole" operator="between"/.test(await back(got.rule)), /type="whole"/.test(await back({ kind: 'number', whole: true, on: 'warn' })), /type="decimal"/.test(await back({ kind: 'number', min: 1, on: 'warn' }))], [true, true, true], 'and goes back as whole, without limits too; one for any number stays decimal')
 }
 
+console.log('\nlists')
+{
+  const cat = { id: 's', name: 'Stage', type: 'enum' }, { x, part } = await out(doc([data([{ id: 'n', name: 'N', type: 'number' }, cat], { n: [1, 2, 3], s: ['Open', 'Won "big"', 'Open'] })])), dv = /<dataValidation [^]*?<\/dataValidation>/.exec(part('xl/worksheets/sheet1.xml'))?.[0] ?? ''
+  eq([dv.includes('sqref="B2:B4"'), dv.includes('showErrorMessage="0"'), /<formula1>"Open,Won (?:""|&quot;&quot;)big(?:""|&quot;&quot;)"<\/formula1>/.test(dv)], [true, true, true], 'a category offers its words from a list in Excel, and refuses none')
+  const r = await importXlsx(x.bytes, { layout: 'dataset' } as Any) as Any
+  eq([r.sheets[0].columns[1].type, r.sheets[0].columns[1].validate, r.sheets[0].columns[0].type], ['enum', undefined, 'number'], 'and comes back as a category without a rule')
+  const comma = await out(doc([data([cat], { s: ['a, b', 'c'] })]))
+  eq(comma.part('xl/worksheets/sheet1.xml').includes('<dataValidation'), false, 'words with a comma in them make no list in Excel')
+  const strict = await out(doc([data([{ ...cat, validate: { kind: 'list', list: ['a', 'b'], on: 'reject' } }], { s: ['a'] })]))
+  eq(/errorStyle="stop"/.test(strict.part('xl/worksheets/sheet1.xml')) && /showErrorMessage="1"/.test(strict.part('xl/worksheets/sheet1.xml')), true, 'a rule that refuses here refuses in Excel too')
+}
+
 console.log('\nwhat is printed')
 {
   const p = { printArea: 'A1:C20', titleRows: '1:2' }, { x, part } = await out(doc([grid({ A1: { v: 1 } }, { id: 'h', name: 'First' }), grid({ A1: { v: 1 } }, { name: "Bob's, 2", pageSetup: p })])), wb = part('xl/workbook.xml')

@@ -110,6 +110,8 @@ The version that came out of watching somebody use 0.2.0.
   Ctrl+Enter fills the selection in a table on a spreadsheet, too.
 - **A table on a spreadsheet looks the same in Excel:** 12% is 12% and no longer 0.12, amounts have their cents, totals look as
   their column does.
+- **Rules that refuse a value do so in Excel too.** They went out without the mark that makes Excel check them. A category
+  column has a list to choose from there.
 - **Links on cells come in from Excel and go back.** Web and mail addresses open from the arrow in the cell, or with
   Ctrl and a click; the right-click menu removes one. Addresses in a dataset are links in the export.
 - **A template you drop on the window stays a template.** What you typed was saved over it.
