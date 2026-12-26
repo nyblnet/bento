@@ -130,7 +130,7 @@ console.log('\ntyping into a placed cell writes the TABLE')
   const r = placedTextPatch(hitAt(doc, 'C5')!, '1,200', coerceForColumn)
   ok('patches' in r && JSON.stringify(r.patches) === JSON.stringify([{ op: 'setCells', sheet: 'sales', col: 'amount', rids: [2], v: [1200] }]),
     `"1,200" at C5 → setCells on the table, rid 2, the number 1200 (${JSON.stringify(r)})`)
-  ok(JSON.stringify(placedTextPatch(hitAt(doc, 'C3')!, 'x', coerceForColumn)) === '{"refused":"header"}', 'the header is refused')
+  ok(JSON.stringify(placedTextPatch(hitAt(doc, 'C3')!, 'x', coerceForColumn)) === `{"patches":[{"op":"setColumn","sheet":"sales","col":"amount","patch":{"name":"x"}}]}` && ['', '=1'].every((x) => JSON.stringify(placedTextPatch(hitAt(doc, 'C3')!, x, coerceForColumn)) === '{"refused":"header"}'), 'typing over a heading names its column; nothing, or a formula, is refused there')
   ok(JSON.stringify(placedTextPatch(hitAt(doc, 'C7')!, '5', coerceForColumn)) === '{"refused":"totals"}', 'the totals row is refused')
   ok(JSON.stringify(placedTextPatch(hitAt(doc, 'E4')!, '5', coerceForColumn)) === '{"patches":[{"op":"setOverrides","sheet":"sales","keys":["total:1"],"v":[{"v":5}],"dropEmpty":true}]}', 'a value in a calculated column is for that cell alone')
   ok(JSON.stringify(placedTextPatch(hitAt(doc, 'E4')!, '=A1', coerceForColumn)) === '{"refused":"computed"}', 'a formula there is the column’s')

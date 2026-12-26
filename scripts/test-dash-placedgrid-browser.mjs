@@ -144,12 +144,13 @@ try {
   ok(await page.evaluate(() => window.bento.doc.sheets.find((s) => s.id === window.__gridId).cells.C3?.v) === 'HIDDEN', 'Delete on the header leaves the hidden grid cell alone')
   ok(await page.evaluate(() => window.bento.doc.sheets.find((s) => s.id === 'sales').columns[0].name) === 'Amount', '…and the column name')
 
-  // the header refuses typing, and says why
+  // a heading refuses a formula, and says why (another name is taken: test-dash-grow-browser.mjs)
   await page.locator('.dg-cell[data-key="C3"] .dg-v').click({ position: { x: 4, y: 8 } })
-  await page.keyboard.type('x')
+  await page.keyboard.type('=1')
+  await page.keyboard.press('Enter')
   await page.waitForTimeout(150)
   const tip = await page.evaluate(() => document.querySelector('.dg-refuse-tip')?.textContent ?? '')
-  ok(/header/i.test(tip), `typing on the header is refused with a reason ("${tip.slice(0, 70)}")`)
+  ok(/heading/i.test(tip), `a formula in a heading is refused with a reason ("${tip.slice(0, 70)}")`)
   await page.keyboard.press('Escape')
 
   // the type chip opens the retype menu for the TABLE's column

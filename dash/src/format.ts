@@ -280,7 +280,7 @@ export function formatValue(v: unknown, col: Pick<Column, 'type' | 'format'> & {
   // resolved by links.ts, since a rid means nothing without its table.
   if (Array.isArray(v)) return v.filter((x) => x != null && x !== '').map(String).join(', ')
   const t: ColumnType = col.type
-  if (t === 'bool') return v ? '✓' : ''
+  if (t === 'bool') return typeof v === 'string' && !/^(?:true|false|yes|no|y|n|0|1|✓|✗)$/i.test(v.trim()) ? v : v ? '✓' : ''
   if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE' // a formula's answer, in a column of something else
   if (t === 'date') return String(v)
   if (t === 'text' || t === 'enum') return String(v)

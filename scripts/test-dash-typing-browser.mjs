@@ -167,6 +167,15 @@ try {
     await q.close()
   })
 
+  await part('a double-click', async () => {
+    // (the first press draws the cells anew, and then the browser sends no dblclick at all: it opened nothing, in either grid)
+    const p = await open(write([grid({ F6: { v: 'one two three' }, H6: { f: '=1+1' } }), table({ id: 'u', name: 'U', rids: [[1, 1]], columns: [{ id: 'k', name: 'Kind', type: 'text', w: 200 }], data: { k: { enc: 'raw', v: ['a'] } }, placed: { on: 'g', r: 0, c: 0 } })])), inside = async (l) => { const q = await l.boundingBox(); return [q.x + 12, q.y + q.height / 2] }
+    const l = []; for (const k of ['F6', 'H6', 'J9', 'A2']) { await cell(p, k).dblclick(); await p.waitForTimeout(80); l.push(await editor(p)); await p.keyboard.press('Escape') } eq(l, ['one two three', '=1+1', '', 'a'], 'opens a cell of a spreadsheet: text, a formula, an empty one, one of a table')
+    await cell(p, 'F6').dblclick(); await p.waitForTimeout(700); await p.mouse.click(...await inside(cell(p, 'F6'))); await p.keyboard.type('X'); const x = await editor(p); await p.waitForTimeout(700); await p.mouse.dblclick(...await inside(cell(p, 'F6'))); await p.keyboard.type('1'); eq([/^o?n?Xn?e? two three$|^oneX? two three$/.test(x) && x.includes('X'), await editor(p)], [true, '1 two three'], 'in an open cell a click puts the caret there, and a double-click takes the word'); await p.keyboard.press('Escape')
+    await p.mouse.dblclick(...await inside(cell(p, 'A1'))); await p.waitForTimeout(80); await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.type('Sort'); await p.keyboard.press('Enter'); eq(await cell(p, 'A1').locator('.dg-v').innerText(), 'Sort', 'on a heading of a table: another name'); await p.close()
+    const q = await open(write([table()])); await at(q, 1, 'k').dblclick(); await q.waitForTimeout(80); eq(await editor(q), await stored(q, 'k', 1), 'opens a cell of a dataset'); await q.keyboard.press('Escape'); const n = await q.evaluate(() => window.bento.doc.sheets[0].rids.reduce((n, [, k]) => n + k, 0)); eq(n, 60, 'and adds no row'); await q.close()
+  })
+
   await part('a cell that came from Excel', async () => {
     const kept = { v: 7, xlsxF: '=NOPE(A1)', xlsxV: 7 }
     let p = await open(write([grid({ A1: { v: 777 }, B1: kept, C1: { f: '=SUM(E1:E2*E1:E2)', xlsxF: '=SUM(E1:E2*E1:E2)', xlsxArray: 'C1' }, E1: { v: 1 }, E2: { v: 2 } })]))

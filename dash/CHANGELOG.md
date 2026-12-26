@@ -77,6 +77,11 @@ The version that came out of watching somebody use 0.2.0.
   loose cells again. Tab in the last cell adds a row, above the totals too. If two
   people type there at the same moment, each gets a row or column. Below a row of
   totals nothing grows, as in Excel.
+  A new column keeps what you type: a word in a yes/no column stays a word, an
+  `n/a` among numbers leaves them numbers, and `$6.50` below `$5` shows its cents.
+- **Type over a table's heading** on a spreadsheet to rename the column.
+- **Double-click opens a cell again,** on a spreadsheet and in a dataset; it did
+  nothing. In an open cell, a click puts the cursor where you click.
 - **Text under a table is no longer lost from sight.** Cells that a table lies
   over, because it grew while somebody else wrote there, are named until somebody
   puts them below it or leaves them there.

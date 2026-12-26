@@ -22,7 +22,7 @@ import { openDialog } from './dialog.ts'
 import { formatRef, parseRef } from './a1.ts'
 import { mintSheetId } from './tabs.ts'
 import { tableRect } from './placement.ts'
-import { coveredCells, newPlacedTable, placedHit, placedList, type NewTableProblem, type NewTableSpec } from './placedgrid.ts'
+import { coveredCells, coveredKeys, newPlacedTable, placedHit, placedList, type NewTableProblem, type NewTableSpec } from './placedgrid.ts'
 
 /** Why a placement was refused, in words. */
 export function problemText(p: NewTableProblem): string {
@@ -65,8 +65,8 @@ export function placeTable(store: Store, grid: Grid, args: PlaceTableArgs = {}):
   const made = newPlacedTable(doc, id, host.id, r, c, args)
   if ('problem' in made) return { ok: false, problem: made.problem }
   // (cells it lies over, which whoever places it was asked about: growthui.ts does not tell of them)
-  const under = coveredCells(host as CanvasSheet, tableRect(made.table, { r, c }))
-  if (under) made.table.placed = { ...made.table.placed!, under }
+  const under = coveredKeys(host as CanvasSheet, tableRect(made.table, { r, c })).slice(0, 2_000).map((k) => grid.nameCell(host.id, k))
+  if (under.length) made.table.placed = { ...made.table.placed!, under }
   store.commit({ op: 'setSheet', id, sheet: made.table })
   return { ok: true, id, name: made.table.name }
 }

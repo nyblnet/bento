@@ -70,7 +70,7 @@ import {
 import { firstDrawable, tableRows, type Judged } from './placement.ts'
 import { grow, rowAtEnd, type GrownPart, type GrowRules } from './growth.ts'
 import {
-  banded, placedExtent, placedHit, placedList, placedReader, placedTextPatch, holdsContent, valuePatches, withoutContent, routeCanvasPatches, routeCanvasWrite,
+  banded, placedExtent, placedHit, placedList, placedReader, placedTextPatch, plainNumber, holdsContent, valuePatches, withoutContent, routeCanvasPatches, routeCanvasWrite,
   type PlacedHit, type PlacedRefusal,
 } from './placedgrid.ts'
 // The data-validation stylesheet is imported HERE rather than in datavalid.ts,
@@ -1575,8 +1575,9 @@ export class Grid {
   private placedSpot(p: { table: string; rid: number; col: string }): Pos | null {
     const j = placedList(this.store.doc, this.sheetId).find((x) => x.table.id === p.table)
     if (!j) return null
-    const r = dataRow(j.table, p.rid), c = j.table.columns.findIndex((x) => x.id === p.col)
-    return r < 0 || c < 0 ? null : { row: j.rect.r0 + 1 + r, col: j.rect.c0 + c }
+    // (-1: the heading)
+    const r = p.rid === -1 ? -1 : dataRow(j.table, p.rid), c = j.table.columns.findIndex((x) => x.id === p.col)
+    return (r < 0 && p.rid !== -1) || c < 0 ? null : { row: j.rect.r0 + 1 + r, col: j.rect.c0 + c }
   }
 
   /** Select from `start` to `end` of an editor's text. */
@@ -3201,7 +3202,7 @@ export class Grid {
   /** Tell the app what is selected, for the formula bar and the status bar. */
   announce(): void {
     const cv = this.canvas
-    if (cv) { const ph = this.placed.length ? placedHit(this.placed, this.sel.cursor.row, this.sel.cursor.col) : null; this.onRecord = ph?.part === 'row' && ph.col ? { table: ph.judged.table.id, rid: ridForDataRow(ph.judged.table, ph.ri), col: ph.col.id } : null; this.wasFree = ph ? { at: '', near: { below: [], right: [] } } : { at: `${this.sheetId} ${canvasKey(this.sel.cursor.row, this.sel.cursor.col)}`, near: this.nextTo(this.sel.cursor.row, this.sel.cursor.col) } }
+    if (cv) { const ph = this.placed.length ? placedHit(this.placed, this.sel.cursor.row, this.sel.cursor.col) : null; this.onRecord = (ph?.part === 'row' || ph?.part === 'header') && ph.col ? { table: ph.judged.table.id, rid: ph.part === 'header' ? -1 : ridForDataRow(ph.judged.table, ph.ri), col: ph.col.id } : null; this.wasFree = ph ? { at: '', near: { below: [], right: [] } } : { at: `${this.sheetId} ${canvasKey(this.sel.cursor.row, this.sel.cursor.col)}`, near: this.nextTo(this.sel.cursor.row, this.sel.cursor.col) } }
     if (!this.onSelectionChange) return
     if (cv) {
       const cur = this.sel.cursor
@@ -4639,6 +4640,7 @@ export class Grid {
       const ci = Number(el.dataset.ci)
       el.onmousedown = (e) => {
         if (e.button !== 0) return
+        if (el.isContentEditable) return // (a press in an open editor puts the caret there)
         e.preventDefault?.()   // keep focusGrid's focus — see the dataset cell's mousedown
         // HYPERLINK: the ↗, or Ctrl/Cmd + click on the cell, opens it (Excel's
         // own "Ctrl+click to follow"); a plain click still just selects.
@@ -4647,6 +4649,9 @@ export class Grid {
         if (e.shiftKey) this.sel.extendTo(row, ci)
         else this.sel.moveTo(row, ci)
         this.paint(); this.announce(); this.focusGrid()
+        // THE SECOND PRESS OPENS THE EDITOR. The first one has just drawn every cell anew, so the browser sees two presses on
+        // two elements and sends no `dblclick`: a double-click opened nothing, in either grid.
+        if (e.detail === 2 && !e.shiftKey) { this.editActive(); return }
         const move = (m: MouseEvent) => {
           const x = (m.target as HTMLElement)?.closest?.('.dg-cell[data-ci]') as HTMLElement | null
           const rowAt = x?.dataset.row ?? x?.parentElement?.dataset.row
@@ -4674,7 +4679,6 @@ export class Grid {
         }
         this.onCanvasMenu?.('cell', e.clientX, e.clientY)
       }
-      el.ondblclick = () => this.editCanvas(row, ci, el)
     })
   }
 
@@ -4765,6 +4769,8 @@ export class Grid {
     if (lost) this.sayWhere?.(s.id, lost)
   }
 
+  /** a name for a cell that stays, wherever its row goes (growthui.ts) */
+  nameCell = (_sheet: string, key: string): string => key
   /** What was written below a table is rows of it now (growthui.ts). */
   onGrown?: (parts: GrownPart[], sheet: string, cells: Record<string, CanvasCell | null>) => void
   /** Does this column take that value? */
@@ -4824,7 +4830,7 @@ export class Grid {
   private onRecord: { table: string; rid: number; col: string } | null = null
   private wasFree: { at: string; near: NextTo } = { at: '', near: { below: [], right: [] } }
   private followRecord(): void {
-    if (!this.store.fromOthers || this.sel.isRange() || !this.canvas) return
+    if (!this.store.fromOthers || !this.canvas) return
     const cur = this.sel.cursor
     // (a free cell below a table, or beside it, where somebody else has just put a row or a column: still the free one next to it)
     if (!this.onRecord && this.wasFree.at === `${this.sheetId} ${canvasKey(cur.row, cur.col)}`) {
@@ -4834,7 +4840,7 @@ export class Grid {
       else if (ph && this.wasFree.near.right.includes(ph.judged.table.id)) this.sel.moveTo(cur.row, ph.judged.rect.c1 + 1)
       return
     }
-    const at = this.onRecord ? this.placedSpot(this.onRecord) : null
+    const at = this.onRecord && !this.sel.isRange() ? this.placedSpot(this.onRecord) : null
     if (at && (at.row !== cur.row || at.col !== cur.col)) this.sel.moveTo(at.row, at.col)
   }
 
@@ -4847,7 +4853,7 @@ export class Grid {
   /** Why a placed cell will not take what was typed, in words. */
   private placedRefusalText(why: PlacedRefusal): string {
     switch (why) {
-      case 'header': return t('This is the table’s header row. Its column names are edited from the table’s own sheet.')
+      case 'header': return t('A table’s heading is a name: it cannot be empty, or a formula.')
       case 'totals': return t('This is the table’s totals row. It is computed from the column.')
       case 'computed': return t('This column is calculated by its formula, so its cells are not typed into.')
       case 'formula': return t('A formula in a table belongs to the whole column. Type a value here, or add a formula column.')
@@ -4868,7 +4874,7 @@ export class Grid {
       const rid = ridForDataRow(ph.judged.table, ph.ri), own = overOwnsValue(ph.judged.table.cells?.[`${ph.col.id}:${rid}`])
       if (seed !== undefined ? seed.startsWith('=') : !own) { this.onEditFormula?.(ph.col, ph.judged.table, seed); return }
     }
-    if (ph.part !== 'row' || !ph.col) {
+    if ((ph.part !== 'row' && ph.part !== 'header') || !ph.col) {
       // Nothing to edit here: say so where the reader is looking, and leave
       // the cell as it was — the refusal tip is the dataset grid's own.
       const why = this.placedRefusalText(ph.part !== 'row' ? ph.part : 'gone')
@@ -4880,7 +4886,7 @@ export class Grid {
       setTimeout(() => { if (this.refuseTip === shown) this.dropRefusalTip() }, 2600)
       return
     }
-    const rid = ridForDataRow(ph.judged.table, ph.ri), was = this.cvSourceAt(row, col)
+    const rid = ph.part === 'header' ? -1 : ridForDataRow(ph.judged.table, ph.ri), was = ph.part === 'header' ? ph.col.name : this.cvSourceAt(row, col)
     this.cvEditing = { row, col, pt: { table: ph.judged.table.id, rid, col: ph.col.id } }
     cell.classList.add('dg-editing')
     cell.contentEditable = 'true'
@@ -5011,6 +5017,8 @@ export class Grid {
       cell.onblur = null
       if (write && inTable) {
         const at = text.trim() ? this.besides(row, col, text, near) : null
+        // (a note that was opened there and emptied: it is gone, and not kept under the table)
+        if (!text.trim() && holdsContent(this.canvas?.cells[key])) this.store.commit({ op: 'setCanvasCells', sheet: this.sheetId, cells: { [key]: null } })
         if (at) { ({ row, col } = at); this.sel.moveTo(row, col) } else if (text.trim()) this.onEditLost?.('row', text)
       } else if (write) {
         const live = this.canvas
@@ -5571,14 +5579,15 @@ export class Grid {
         e.preventDefault?.()   // keep focusGrid's focus — see the dataset cell's mousedown
         this.sel.moveTo(row, ci)
         this.paint(); this.announce(); this.focusGrid()
+        if (e.detail === 2) this.editActive() // (as on a spreadsheet: there is no `dblclick`)
       }
-      el.ondblclick = () => { this.sel.moveTo(row, ci); this.editActive() }
     })
     this.table.querySelectorAll<HTMLElement>('.dg-row[data-rid] .dg-cell[data-ci]').forEach((el) => {
       const row = Number(el.parentElement!.dataset.row)
       const ci = Number(el.dataset.ci)
       el.onmousedown = (e) => {
         if (e.button !== 0) return
+        if (el.isContentEditable) return // (a press in an open editor puts the caret there)
         // OURS, NOT THE BROWSER'S: focusGrid() below puts focus on the cursor
         // cell, and the browser's own mousedown focus step runs AFTER this
         // handler — on a node paint() may just have replaced. On CI's Linux
@@ -5594,6 +5603,7 @@ export class Grid {
         // report and the roving tabindex had no owner. `paint()` runs first so
         // the cell this focuses is the freshly-painted one.
         this.focusGrid()
+        if (e.detail === 2 && !e.shiftKey) { this.editActive(); return } // (as on a spreadsheet, above)
         // drag to extend
         const move = (m: MouseEvent) => {
           const t = (m.target as HTMLElement)?.closest?.('.dg-cell[data-ci]') as HTMLElement | null
@@ -5621,7 +5631,6 @@ export class Grid {
         }
         this.onContextMenu?.(row, ci, e.clientX, e.clientY)
       }
-      el.ondblclick = () => this.edit(Number(el.parentElement!.dataset.rid), el.dataset.col!, el)
     })
   }
 
@@ -6216,7 +6225,10 @@ export function coerceForColumn(text: string, type: ColumnType): unknown {
     const r = readEntryNumber(s, { prefer: viewerDecimal() })
     return r ? r.n : s                      // keep what they typed rather than silently zeroing
   }
-  if (type === 'bool') return /^(y|yes|true|1|✓)$/i.test(s)
+  // (another word is kept, as text in a column of numbers is: `maybe` used to become FALSE without a word)
+  if (type === 'bool') return /^(y|yes|true|1|✓)$/i.test(s) ? true : /^(n|no|false|0|✗)$/i.test(s) ? false : s
+  // what a cell of a spreadsheet reads as a day or a time is one here, and kept the same way
+  if (type === 'date') { const c = coerceInput(undefined, s); return typeof c?.v === 'string' && c.format ? c.v : s }
   return s
 }
 
@@ -6234,7 +6246,7 @@ export type DatasetWrite = { refused: string } | { key: string; patches: Patch[]
 
 /** What `typed` means in `col`: its type's reading, and `1:30:00` in a duration. */
 const typedValue = (typed: string, col: Column): unknown =>
-  (col.kind === 'duration' ? parseDuration(typed) : null) ?? coerceForColumn(typed, col.type)
+  (col.kind === 'duration' ? parseDuration(typed) : null) ?? plainNumber(col, typed) ?? coerceForColumn(typed, col.type)
 
 export function datasetWrite(s: TableSheet, col: Column, rid: number, typed: string): DatasetWrite {
   if (!isFormula(typed)) {

@@ -132,6 +132,8 @@ export interface Column {
   field?: string
   /** `rollup`: how the linked values fold into one. */
   agg?: RollupAgg
+  /** the `format`, or `text`, where dash took it from the column's first values and nobody has chosen one (growth.ts) */
+  seen?: string
   /** `enum`/`multi`: the choices, in display order. */
   options?: string[]
   /** `rating`: the top of the scale (default 5). */
@@ -370,8 +372,8 @@ export interface TableSheet {
    * One flat register under collab: a move is one write. See placement.ts and
    * docs/dash-unified.md.
    */
-  /** `under`: so many cells of that sheet lie under it, and somebody said that they may (growthui.ts) */
-  placed?: { on: string; r: number; c: number; under?: number }
+  /** `under`: cells of that sheet that lie under it, by name, and somebody said that they may (growthui.ts) */
+  placed?: { on: string; r: number; c: number; under?: string[] }
   [extra: string]: unknown
 }
 

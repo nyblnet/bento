@@ -85,14 +85,46 @@ export type PlacedRefusal = 'header' | 'totals' | 'computed' | 'formula' | 'gone
 export function placedTextPatch(
   hit: PlacedHit, text: string, coerce: (text: string, type: ColumnType) => unknown,
 ): { patches: Patch[] } | { refused: PlacedRefusal } {
-  if (hit.part !== 'row') return { refused: hit.part }
   const t = hit.judged.table
   const col = hit.col
+  if (hit.part === 'header' && col && text.trim() && !text.trim().startsWith('=')) {
+    // the heading of a column is its name, and typing over it is a new one, as in Excel
+    const others = new Set(t.columns.filter((c) => c.id !== col.id).map((c) => c.name.trim().toLowerCase())), asked = text.trim()
+    let name = asked
+    for (let i = 2; others.has(name.toLowerCase()); i++) name = `${asked} ${i}`
+    return { patches: name === col.name ? [] : [{ op: 'setColumn', sheet: t.id, col: col.id, patch: { name } }] }
+  }
+  if (hit.part !== 'row') return { refused: hit.part }
   if (!col) return { refused: 'gone' }
   if (text.trim().startsWith('=') && text.trim().length > 1) return { refused: col.formula ? 'computed' : 'formula' }
   const rid = ridOf(t, hit.ri)
   if (rid < 0) return { refused: 'gone' }
-  return { patches: valuePatches(t, col, rid, coerce(text, col.type)) }
+  const v = plainNumber(col, text) ?? coerce(text, col.type)
+  return { patches: [...valuePatches(t, col, rid, v), ...widened(t, col, [v])] }
+}
+
+/** A column that dash called text or a day by its first value (`seen`) holds a number that is typed there later as a number, or it would be
+ *  missing in a sum. Only one that is shown as it was typed: `007` stays text. */
+export const plainNumber = (col: Pick<Column, 'type' | 'seen'>, text: string): number | undefined => { const s = text.trim(); return typeof col.seen === 'string' && (col.type === 'text' || col.type === 'date') && s !== '' && Number.isFinite(Number(s)) && String(Number(s)) === s ? Number(s) : undefined }
+/** `$#,##0` with so many decimals */
+export const withDecimals = (format: string, dp: number): string => format.replace(/0(?:\.0+)?(?=[^0#]*$)/, dp ? `0.${'0'.repeat(dp)}` : '0')
+const decimalsIn = (format: string): number => /0\.(0+)(?=[^0#]*$)/.exec(format)?.[1].length ?? 0
+/** the decimals that these numbers need to be seen, six at most */
+export function decimalsOf(l: readonly unknown[], format: string): number {
+  let dp = 0
+  for (const v of l) if (typeof v === 'number' && Number.isFinite(v)) { const [, frac = ''] = Number((format.includes('%') ? v * 100 : v).toPrecision(12)).toFixed(6).split('.'); dp = Math.max(dp, frac.replace(/0+$/, '').length) }
+  // (`$6.50`, and not `$6.5`, nor `$6.5033`)
+  return dp && /[$€£¥₹]/.test(format) ? 2 : dp
+}
+/** A format that dash took from the first values of a new column (`seen`, growth.ts) gets the decimals that a later one needs. One that
+ *  somebody chose stays. */
+export function widened(t: TableSheet, col: Column, l: readonly unknown[]): Patch[] {
+  const f = col.format
+  if (typeof f !== 'string' || !f || col.seen !== f || f.includes(';')) return []
+  const dp = decimalsOf(l, f)
+  if (dp <= decimalsIn(f)) return []
+  const format = withDecimals(f, dp)
+  return [{ op: 'setColumn', sheet: t.id, col: col.id, patch: { format, seen: format } }]
 }
 
 /**
@@ -144,14 +176,15 @@ export function routeCanvasWrite(
     const v = raw === null || raw === undefined || raw === '' ? null
       : typeof raw === 'number' && (col.type === 'number' || col.type === 'money' || col.type === 'percent') ? raw
         : typeof raw === 'boolean' && col.type === 'bool' ? raw
-          : coerce(String(raw), col.type)
+          : plainNumber(col, String(raw)) ?? coerce(String(raw), col.type)
     const k = `${hit.judged.table.id}\u0000${col.id}`
     const e = byCol.get(k) ?? { sheet: hit.judged.table.id, col: col.id, rids: [], v: [] }
     e.rids.push(rid); e.v.push(v)
     byCol.set(k, e)
   }
   const patches: Patch[] = [...byCol.values()].map((e) => ({ op: 'setCells', sheet: e.sheet, col: e.col, rids: e.rids, v: e.v }))
-  return { canvas, patches: [...patches, ...own], dropped }
+  const wide = [...byCol.values()].flatMap((e) => { const t = list.find((j) => j.table.id === e.sheet)!.table, c = t.columns.find((x) => x.id === e.col)!; return widened(t, c, e.v) })
+  return { canvas, patches: [...patches, ...own, ...wide], dropped }
 }
 
 /**
@@ -325,15 +358,16 @@ export function newPlacedTable(
 }
 
 /** How many of the grid's own cells a rectangle would hide (kept, not deleted). */
-export function coveredCells(s: CanvasSheet, rect: Rect): number {
-  let n = 0
+export const coveredCells = (s: CanvasSheet, rect: Rect): number => coveredKeys(s, rect).length
+export function coveredKeys(s: CanvasSheet, rect: Rect): string[] {
+  const out: string[] = []
   for (const k in s.cells) {
     const p = parseRef(k)
     const cell = s.cells[k]
     if (!p || !contains(rect, p.row, p.col)) continue
-    if (cell && (cell.f !== undefined || ('v' in cell && cell.v !== null && cell.v !== ''))) n++
+    if (cell && (cell.f !== undefined || ('v' in cell && cell.v !== null && cell.v !== ''))) out.push(k)
   }
-  return n
+  return out
 }
 
 /** A1 of a rectangle, for messages: "C3:E5". */

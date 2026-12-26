@@ -1389,7 +1389,7 @@ export class Store {
   }
 
   /** An edit that nobody has asked for (sheetfilterui.ts, on opening): undo does not take it back. */
-  commitForGood(p: Patch): void { const n = this.undoStack.length; this.commit(p); if (this.undoStack.length > n) this.undoStack.pop() }
+  commitForGood(p: Patch): void { const n = this.undoStack.length, redo = [...this.redoStack]; this.commit(p); if (this.undoStack.length > n) this.undoStack.pop(); this.redoStack.splice(0, Infinity, ...redo) }
 
   private push(e: Entry): void {
     this.undoStack.push(e)

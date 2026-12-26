@@ -10,12 +10,13 @@
 // into a sum. It is kept and does not show; `covered` finds it, and the screen names it until somebody says what to do.
 
 import { parseRef } from './a1.ts'
-import { holdsContent } from './canvascell.ts'
-import type { CanvasCell, CanvasSheet, Column, ColumnData, ColumnType, DashDoc, TableSheet } from './model.ts'
+import { canvasShown, holdsContent } from './canvascell.ts'
+import { APPEARANCE_FIELDS, type CanvasCell, type CanvasSheet, type Column, type ColumnData, type ColumnType, type DashDoc, type TableSheet } from './model.ts'
 import { protectionHits } from './protect.ts'
 import { mergeAt, mergesOf } from './merge.ts'
+import { decimalsOf, plainNumber, widened, withDecimals } from './placedgrid.ts'
 import { runAt } from './outline.ts'
-import { hiddenRows } from './sheetfilter.ts'
+import { filterOf, hiddenRows } from './sheetfilter.ts'
 import { readTemporal } from './datetime.ts'
 import { t } from './i18n.ts'
 import { hasTotals, placedOn, tableRows, type Judged } from './placement.ts'
@@ -41,7 +42,7 @@ function valueIn(col: Column | undefined, c: CanvasCell, coerce: Coerce): unknow
   if (col.kind && !['url', 'email', 'phone'].includes(col.kind)) return undefined
   if (col.type === 'bool') return typeof v === 'boolean' ? v : YES_NO.test(String(v).trim()) ? coerce(String(v), 'bool') : undefined
   if (typeof v === 'number' && (col.type === 'number' || col.type === 'money' || col.type === 'percent')) return v
-  return coerce(String(v), col.type)
+  return plainNumber(col, String(v)) ?? coerce(String(v), col.type)
 }
 /** `lines`: a value for each column, by row. The rows are put in at the end. */
 function rowsOf(t: TableSheet, lines: ReadonlyArray<ReadonlyMap<string, unknown>>): { patches: Patch[]; rids: number[] } | null {
@@ -52,8 +53,8 @@ function rowsOf(t: TableSheet, lines: ReadonlyArray<ReadonlyMap<string, unknown>
   return { patches: [{ ...ins, values }], rids: ins.rids }
 }
 
-/** …the rows or the columns that were added to one table, and the cells that they were; `heads`: the cells of their names, where somebody wrote one */
-export interface GrownPart { table: TableSheet; rids: number[]; cols: Column[]; heads: Record<string, string>; keys: string[]; /** what each cell became */ made: Record<string, unknown> }
+/** …the rows or the columns that were added to one table, and the cells that they were; `heads`: where somebody wrote their names */
+export interface GrownPart { table: TableSheet; rids: number[]; cols: Column[]; heads: Record<string, { key: string; cell: CanvasCell }>; keys: string[]; /** what each cell became */ made: Record<string, unknown> }
 export interface Grown { patches: Patch[]; parts: GrownPart[] }
 /** `may`: does the column take this value? `full`: does this place show something that no cell says (a spilled formula)? */
 export interface GrowRules { may?: (col: Column, v: unknown) => boolean; full?: (row: number, col: number) => boolean }
@@ -85,9 +86,9 @@ export function growDown(doc: DashDoc, sheet: string, cells: Cells, coerce: Coer
     }
     const rows = lines.length ? rowsOf(j.table, lines) : null
     // (a protected table does not grow, and what is written beside it stays there)
-    if (!rows || protectionHits(doc, rows.patches).length) continue
+    if (!rows || protectionHits(doc, rows.patches).length || shut(doc, s, used)) continue
     for (const k of used) gone.add(k)
-    patches.push(...rows.patches); parts.push({ table: j.table, rids: rows.rids, cols: [], heads: {}, keys: used, made })
+    patches.push(...rows.patches, ...j.table.columns.flatMap((c) => widened(j.table, c, lines.map((l) => l.get(c.id))))); parts.push({ table: j.table, rids: rows.rids, cols: [], heads: {}, keys: used, made })
   }
   if (!parts.length) return null
   const rest = Object.fromEntries(Object.entries(cells).filter(([k]) => !gone.has(k)))
@@ -98,16 +99,20 @@ export function grow(doc: DashDoc, sheet: string, cells: Cells, coerce: Coerce, 
   return growDown(doc, sheet, cells, coerce, typed, rules) ?? growRight(doc, sheet, cells, rules)
 }
 
-/** What these cells are together, as a column. */
+/** What these cells are together, as a column. Their values stay what they are: a number among words is still added up. */
 function kindOf(l: readonly CanvasCell[]): { type: ColumnType; format?: string } {
-  const format = l.every((c) => c.format === l[0].format) ? l[0].format : undefined
-  if (l.every((c) => typeof c.v === 'number')) return { type: 'number', ...(format ? { format } : {}) }
+  const one = l.every((c) => c.format === l[0].format) ? l[0].format : undefined, numbers = l.filter((c) => typeof c.v === 'number')
+  if (numbers.length && numbers.length * 2 >= l.length) {
+    // (`$5` and `$6.50` are both dollars)
+    const f = numbers.map((c) => c.format ?? ''), base = withDecimals(f[0], 0), same = !!f[0] && !f[0].includes(';') && f.every((x) => withDecimals(x, 0) === base)
+    return { type: 'number', ...(same ? { format: withDecimals(f[0], Math.max(...f.map((x) => /0\.(0+)(?=[^0#]*$)/.exec(x)?.[1].length ?? 0), decimalsOf(numbers.map((c) => c.v), f[0]))) } : one ? { format: one } : {}) }
+  }
   if (l.every((c) => typeof c.v === 'boolean')) return { type: 'bool' }
-  if (l.every((c) => typeof c.v === 'string' && /^\d{4}-\d\d-\d\d/.test(c.v) && !!readTemporal(c.v))) return { type: 'date', ...(format ? { format } : {}) }
+  if (l.every((c) => typeof c.v === 'string' && !!c.format && !!readTemporal(c.v))) return { type: 'date', ...(one ? { format: one } : {}) }
   return { type: 'text' }
 }
 /** The name of a new column that nobody has named: `Qtr 3` after `Qtr 1` and `Qtr 2`, as in Excel. */
-function nextName(columns: readonly Column[], taken: ReadonlySet<string>): string {
+export function nextName(columns: readonly Column[], taken: ReadonlySet<string>): string {
   const [a, b] = columns.slice(-2).map((c) => /^(.*?)(\d{1,9})$/.exec(c.name))
   if (a && b && a[1] === b[1] && Number(b[2]) === Number(a[2]) + 1) { const name = `${b[1]}${Number(b[2]) + 1}`; if (!taken.has(name.toLowerCase())) return name }
   let n = 1
@@ -115,42 +120,47 @@ function nextName(columns: readonly Column[], taken: ReadonlySet<string>): strin
   return `${t('Column')} ${n}`
 }
 
+/** Are these cells where nobody but their owner may write? Then they are written, or refused, as cells. */
+const shut = (doc: DashDoc, s: CanvasSheet, keys: readonly string[]): boolean => protectionHits(doc, [{ op: 'setCanvasCells', sheet: s.id, cells: Object.fromEntries(keys.map((k) => [k, { v: 0 }])) }]).length > 0
+/** the text that a heading shows; '' for none */
+const titleOf = (c: CanvasCell | null | undefined): string => (c && c.f === undefined && ['string', 'number', 'boolean'].includes(typeof c.v) ? canvasShown(c, c.v).trim() : '')
+
 /** `cells` written on this sheet, with the columns that they add to a table right beside them. A heading by itself adds none: with
  *  the first value below it is known what the column holds, and the heading, which lies there by then, is its name. */
 export function growRight(doc: DashDoc, sheet: string, cells: Cells, { full }: GrowRules = {}): Grown | null {
   const s = canvas(doc, sheet), list = s ? placedOn(doc, sheet) : []
   if (!s || !list.length) return null
-  const at = new Map<number, Map<number, [string, CanvasCell]>>(), merged = mergesOf(s)
+  const at = new Map<number, Map<number, [string, CanvasCell]>>(), merged = mergesOf(s), filter = filterOf(s)
   for (const [key, c] of Object.entries(cells)) { const p = says(c) ? parseRef(key) : null; if (p) (at.get(p.col) ?? at.set(p.col, new Map()).get(p.col)!).set(p.row, [key, c!]) }
   for (const j of list) {
     const { r0, r1, c1 } = j.rect, n = tableRows(j.table)
     if (!plain(j.table) || !n) continue
-    const cols: Array<{ column: Column; data: unknown[] }> = [], used: string[] = [], made: Record<string, unknown> = {}, heads: Record<string, string> = {}, clear: Cells = {}, taken = new Set(j.table.columns.map((c) => c.name.trim().toLowerCase())), ids = new Set(j.table.columns.map((c) => c.id))
+    const cols: Array<{ column: Column; data: unknown[] }> = [], used: string[] = [], made: Record<string, unknown> = {}, heads: GrownPart['heads'] = {}, clear: Cells = {}, taken = new Set(j.table.columns.map((c) => c.name.trim().toLowerCase())), ids = new Set(j.table.columns.map((c) => c.id))
     for (let c = c1 + 1; c <= LAST_COL; c++) {
       const here = at.get(c)
       // (a block that is taller than the table, or begins above it, is something else)
       if (!here || here.has(r0 - 1) || here.has(r1 + 1)) break
       const body = [...here].filter(([r]) => r > r0 && r <= r0 + n), headKey = nameAt(r0, c), head = here.get(r0)?.[1] ?? s.cells[headKey]
-      if (!body.length || here.size !== body.length + (here.has(r0) ? 1 : 0) || body.some(([, [, x]]) => x.f !== undefined || x.v === null || typeof x.v === 'object') || (says(head) && (head.f !== undefined || String(head.v).trim() === ''))) break
-      let free = !list.some((x) => x !== j && c >= x.rect.c0 && c <= x.rect.c1 && r0 <= x.rect.r1 && r1 >= x.rect.r0)
-      for (let r = r0; free && r <= r1; r++) if ((merged.length && mergeAt(merged, r, c)) || full?.(r, c) || (r > r0 && says(s.cells[nameAt(r, c)]))) free = false
+      if (!body.length || here.size !== body.length + (here.has(r0) ? 1 : 0) || body.some(([, [, x]]) => x.f !== undefined || !['string', 'number', 'boolean'].includes(typeof x.v) || x.note) || (says(head) && !titleOf(head)) || head?.note) break
+      let free = !list.some((x) => x !== j && c >= x.rect.c0 && c <= x.rect.c1 && r0 <= x.rect.r1 && r1 >= x.rect.r0) && !(filter && c >= filter.c0 && c <= filter.c1 && r0 <= filter.r1 && r1 >= filter.r0)
+      for (let r = r0; free && r <= r1; r++) if ((merged.length && mergeAt(merged, r, c)) || full?.(r, c) || s.cells[nameAt(r, c)]?.note || (r > r0 && says(s.cells[nameAt(r, c)]))) free = false
       if (!free) break
       const { type, format } = kindOf(body.map(([, [, x]]) => x)), columns = [...j.table.columns, ...cols.map((x) => x.column)]
-      let name = says(head) ? String(head.v).trim() : nextName(columns, taken)
-      for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${says(head) ? String(head.v).trim() : t('Column')} ${i}`
+      let name = titleOf(head) || nextName(columns, taken)
+      for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${titleOf(head) || t('Column')} ${i}`
       taken.add(name.toLowerCase())
       let id = `c${ids.size + 1}`
       while (ids.has(id)) id += 'x'
       id += Math.random().toString(36).slice(2, 6) // (two people may each add one)
       ids.add(id)
       const data: unknown[] = Array.from({ length: n }, () => null)
-      for (const [r, [key, x]] of body) { const v = type === 'text' ? String(x.v) : x.v; data[r - r0 - 1] = v; made[key] = v; used.push(key) }
-      if (says(head)) { heads[id] = headKey; if (here.has(r0)) used.push(headKey); else clear[headKey] = null }
-      cols.push({ column: { id, name, type, ...(format ? { format } : {}) }, data })
+      for (const [r, [key, x]] of body) { data[r - r0 - 1] = x.v; made[key] = x.v; used.push(key) }
+      if (says(head)) { heads[id] = { key: headKey, cell: head }; if (here.has(r0)) used.push(headKey); else clear[headKey] = null }
+      cols.push({ column: { id, name, type, ...(format ? { format, seen: format } : type === 'text' ? { seen: type } : {}) }, data })
     }
     if (!cols.length) continue
     const patches: Patch[] = cols.map(({ column, data }, i) => ({ op: 'addColumn', sheet: j.table.id, column, at: j.table.columns.length + i, data: { enc: 'raw', v: data } as ColumnData }))
-    if (protectionHits(doc, patches).length) continue
+    if (protectionHits(doc, patches).length || shut(doc, s, [...used, ...Object.keys(clear)])) continue
     const gone = new Set(used), loose = { ...Object.fromEntries(Object.entries(cells).filter(([k]) => !gone.has(k))), ...clear }
     return { patches: [...(Object.keys(loose).length ? [{ op: 'setCanvasCells', sheet, cells: loose } as Patch] : []), ...patches], parts: [{ table: j.table, rids: [], cols: cols.map((c) => c.column), heads, keys: used, made }] }
   }
@@ -183,27 +193,31 @@ export function outOfTable(doc: DashDoc, sheet: string, part: Pick<GrownPart, 't
     const key = nameAt(j.rect.r0 + 1 + from + i, j.rect.c0 + c), own = j.table.cells?.[`${col.id}:${rids[i]}`]
     if (says(s.cells[key]) || own?.f !== undefined || (col.kind && !['url', 'email', 'phone', 'rating', 'duration'].includes(col.kind) && readCell(j.table.data[col.id], from + i) != null)) return null
     const v = own && holdsContent(own) ? own.v : col.formula ? null : readCell(j.table.data[col.id], from + i)
-    if (v !== null && v !== undefined) cells[key] = was[key]?.cell && was[key].made === v ? was[key].cell : { v } as CanvasCell
+    if (v !== null && v !== undefined) cells[key] = was[key]?.cell && was[key].made === v ? { ...was[key].cell, ...looks(own) } : { ...looks(own), v } as CanvasCell
+    else if (Object.keys(looks(own)).length) cells[key] = looks(own) as unknown as CanvasCell
   }
   return [...deleteRowsAt(j.table, from, n), ...(Object.keys(cells).length ? [{ op: 'setCanvasCells', sheet, cells } as Patch] : [])]
 }
 
-function columnsOut(doc: DashDoc, sheet: string, table: string, cols: readonly Column[], heads: Record<string, string>, was: Record<string, { cell: CanvasCell | null; made: unknown }>): Patch[] | null {
+/** what a cell of a table has besides its value */
+const looks = (own: object | undefined): Record<string, unknown> => Object.fromEntries(Object.entries(own ?? {}).filter(([k, v]) => v !== undefined && (k === 'note' || k === 'format' || (APPEARANCE_FIELDS as readonly string[]).includes(k))))
+function columnsOut(doc: DashDoc, sheet: string, table: string, cols: readonly Column[], heads: GrownPart['heads'], was: Record<string, { cell: CanvasCell | null; made: unknown }>): Patch[] | null {
   const s = canvas(doc, sheet), j = placedOn(doc, sheet).find((x) => x.table.id === table)
   if (!s || !j || !plain(j.table)) return null
   const from = j.table.columns.length - cols.length, cells: Cells = {}, all = j.table.rids.flatMap(([a, k]) => Array.from({ length: k }, (_, i) => a + i))
   if (from < 1 || cols.some((c, i) => j.table.columns[from + i].id !== c.id)) return null
   for (const [i, { id }] of cols.entries()) {
-    const col = j.table.columns[from + i], c = j.rect.c0 + from + i, put = (r: number, v: unknown): boolean => {
+    const col = j.table.columns[from + i], c = j.rect.c0 + from + i, put = (r: number, v: unknown, own?: object): boolean => {
       const key = nameAt(r, c)
       if (says(s.cells[key])) return false
-      if (v !== null && v !== undefined) cells[key] = was[key]?.cell && was[key].made === v ? was[key].cell : { v, ...(col.format && r > j.rect.r0 ? { format: col.format } : {}) } as CanvasCell
+      if (v !== null && v !== undefined) cells[key] = was[key]?.cell && was[key].made === v ? { ...was[key].cell, ...looks(own) } : { ...(col.format && r > j.rect.r0 ? { format: col.format } : {}), ...looks(own), v } as CanvasCell
+      else if (Object.keys(looks(own)).length) cells[key] = looks(own) as unknown as CanvasCell
       return true
     }
     if (col.formula || col.kind) return null
     // (a name that dash made up is none that somebody wrote)
     if (!put(j.rect.r0, heads[id] || col.name !== cols[i].name ? col.name : null)) return null
-    for (let r = 0; r < all.length; r++) { const own = j.table.cells?.[`${id}:${all[r]}`]; if (own?.f !== undefined || !put(j.rect.r0 + 1 + r, own && holdsContent(own) ? own.v : readCell(j.table.data[id], r))) return null }
+    for (let r = 0; r < all.length; r++) { const own = j.table.cells?.[`${id}:${all[r]}`]; if (own?.f !== undefined || !put(j.rect.r0 + 1 + r, own && holdsContent(own) ? own.v : readCell(j.table.data[id], r), own)) return null }
   }
   return [...cols.flatMap((c) => deleteColumn(j.table, c.id)), ...(Object.keys(cells).length ? [{ op: 'setCanvasCells', sheet, cells } as Patch] : [])]
 }
@@ -211,8 +225,10 @@ function columnsOut(doc: DashDoc, sheet: string, table: string, cols: readonly C
 /** Is there anything in this row, as wide as the table? */
 function occupied(s: CanvasSheet, list: readonly Judged[], j: Judged, r: number, full?: (row: number, col: number) => boolean): boolean {
   if (list.some((x) => x !== j && r >= x.rect.r0 && r <= x.rect.r1 && x.rect.c0 <= j.rect.c1 && x.rect.c1 >= j.rect.c0)) return true
-  const merged = mergesOf(s)
-  for (let c = j.rect.c0; c <= j.rect.c1; c++) if ((merged.length && mergeAt(merged, r, c)) || says(s.cells[nameAt(r, c)]) || full?.(r, c)) return true
+  const merged = mergesOf(s), f = filterOf(s)
+  // (a list with a filter of its own is another list)
+  if (f && r >= f.r0 && r <= f.r1 && f.c0 <= j.rect.c1 && f.c1 >= j.rect.c0) return true
+  for (let c = j.rect.c0; c <= j.rect.c1; c++) if (s.cells[nameAt(r, c)]?.note || (merged.length && mergeAt(merged, r, c)) || says(s.cells[nameAt(r, c)]) || full?.(r, c)) return true
   return false
 }
 
@@ -241,7 +257,9 @@ export function covered(doc: DashDoc, sheet: string): CoveredCells[] {
   for (const _ in s!.cells) if (++cells > area) break
   const keys = cells > area ? list.flatMap(({ rect: r }) => Array.from({ length: r.r1 - r.r0 + 1 }, (_, i) => Array.from({ length: r.c1 - r.c0 + 1 }, (_x, k) => nameAt(r.r0 + i, r.c0 + k))).flat()) : Object.keys(s!.cells)
   for (const k of keys) {
-    if (!says(s!.cells[k])) continue
+    // (a note on an empty cell is something that somebody wrote, too)
+    const cell = s!.cells[k] as CanvasCell | undefined
+    if (!says(cell) && !(cell as CanvasCell | undefined)?.note) continue
     const p = parseRef(k), j = p && list.find((x) => p.row >= x.rect.r0 && p.row <= x.rect.r1 && p.col >= x.rect.c0 && p.col <= x.rect.c1)
     if (!j) continue
     const had = out.get(j.table.id)

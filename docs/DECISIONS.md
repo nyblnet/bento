@@ -24872,10 +24872,16 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
   several cells, into another table, or where the table is protected or its rows are worked out: then it is a cell, as before. Text and growth are one undo; Excel has two, and the message's "Keep it out of the table" does
   what its first undo does. Whether filling down grows a table in Excel is not in Microsoft's pages; here it does, like a paste. Who is typing in the free row or column when it becomes somebody else's gets one of their own.
 - **A new column takes its type from its first values.** A heading by itself adds none: it lies beside the table as a cell until there is a value below it, and is the column's name then. Excel adds the column at the heading; here
-  its type would have to be guessed, and to change a type later can cost what a colleague has just typed. Two people who add a column at the same moment have two, and dash's own names for them can be the same.
+  its type would have to be guessed, and to change a type later can cost what a colleague has just typed. Its values stay what they were as cells: numbers with an `n/a` among them are a column of numbers in which `n/a` is text, and a word typed later into a yes/no column
+  stays that word (it became FALSE). The format is taken from the first values too, and gets the decimals that a later one needs, as long as nobody has chosen one (`Column.seen`, additive). A heading cell gives the name as it is
+  shown (`50%`). In a column that
+  dash called text by its first value, a plain number typed later is a number and is added up; `007`, `$6` and days are text there, until its type is changed.
+- **Two people who add a column at the same moment** have two. When both have one name, the window whose column has the greater id renames it (`Price 2`) and says so, which is no undo step, or `Sales[Price]` would add up one of them without a word.
+- **No growth over a note on an empty cell, into protected cells, or into a list with a filter of its own.**
+- **The heading of a placed table can be typed over**, which names its column, as in Excel. It was refused, and a table that names its new columns itself needs it.
 - **What a table grows over** when two people are apart was no part of it, and nobody makes it one: a note would be a record, and a number typed by hand would go into `Sales[Sum]` (the coordinator's point; for one push the
   window that wrote such a cell made a row of it). It is kept and does not show; whoever has the sheet open is told which cells do not, on opening a file too, for as long as nobody puts them below the table or leaves them
-  there (`placed.under`, how many may stay; additive).
+  there (`placed.under`, the names of the cells that may stay; additive). By name and not how many, so that another cell that comes under it later is told.
 - **What dash does on opening is no undo step** (`Store.commitForGood`): undo would hide other rows than were hidden.
 - **Who may only read** can filter on their own screen: other fields for the sheet, in memory only (`setOwnFilter`), in no file and no edit. SUBTOTAL and AGGREGATE follow, and dash says so.
 - **A protected sheet** is not filtered, unless its owner allows it (`protect.filter`, Excel's "Use AutoFilter"). An older dash ignores the field.
