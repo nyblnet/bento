@@ -1769,12 +1769,18 @@ export class Editor {
   }
 
   private async saveAsNewDeck() {
-    const collab = await mintCollab()
-    this.canvas.commitTextEdit()
-    const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
-    clone.docId = newDocId()
-    clone.collab = collab // switched off: a new deck is not shared until someone shares it
-    await this.takeOver(clone, { fileless: { not: currentFileName() ?? this.openedAs ?? openedFileName() } })
+    const collab = await mintCollab() // switched off: a new deck is not shared until someone shares it
+    const not = currentFileName() ?? this.openedAs ?? openedFileName()
+    // copied when its turn comes: what is typed behind a slow write comes along
+    await this.takeOver(() => {
+      // The original's file stays as last saved. An edit its auto-save has not
+      // reached yet is offered back when the original is opened again.
+      if (this.store.dirty) void putRecovery(this.store.doc)
+      const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
+      clone.docId = newDocId()
+      clone.collab = collab
+      return clone
+    }, { fileless: { not } })
     this.syncWindowTitle()
     this.toast(t('This is now a new deck — save it under a new name'))
     void this.save(false)
@@ -3880,15 +3886,16 @@ export class Editor {
    * CLEARED: it is the file of the deck that goes, and left in place it would
    * have this one written over it.
    */
-  private async takeOver(next: import('../model').BentoDoc, to: {
+  private async takeOver(next: () => import('../model').BentoDoc, to: {
     named?: string; handle?: Parameters<typeof adoptFileHandle>[0]; fileless?: Editor['fileless']
   }) {
     await afterPendingWrites(this.saveQueue, () => {
       this.takeOvers++
+      this.canvas.commitTextEdit() // what is being typed belongs to the deck that goes
       adoptFileHandle(to.handle ?? null)
       this.openedAs = to.named
       this.fileless = to.fileless
-      this.store.openDoc(next)
+      this.store.openDoc(next())
     })
     // offers made for the deck that went (Restore, Version history, the file
     // changed on disk) would put its content into this one
@@ -3897,10 +3904,13 @@ export class Editor {
     document.querySelectorAll('.ed-about-overlay, .ed-disk-pw').forEach((el) => el.remove())
   }
 
+  private asking = false
+
   /** Is the open deck's OWN file held? A host hands over the file the window was
    *  opened with whenever it is ready; for a deck without a file that one is let
    *  go again (it is the template). */
   private ownHandle(): boolean {
+    if (this.asking) return false // the first save has its answer, but not yet its file
     if (this.fileless && hasFileHandle()) adoptFileHandle(null)
     return hasFileHandle()
   }
@@ -3975,7 +3985,7 @@ export class Editor {
     // A template is only ever read: parseDoc made a new deck of it, which has no
     // file until ⌘S asks for one.
     const template = !!(parsed as { template?: unknown }).template
-    await this.takeOver(next, {
+    await this.takeOver(() => next, {
       named,
       handle: writable && !template ? handle : null,
       fileless: template ? { not: named } : writable ? undefined : { name: named },
@@ -4314,10 +4324,14 @@ export class Editor {
     if (this.ownHandle() || !this.fileless || !canWriteInPlace()) return saveFile(snapshot, forcePicker)
     const { name, not } = this.fileless
     const titled = suggestedFileName(snapshot)
-    const ok = await writeUpdatedFileAs(await serializeAuto(snapshot), snapshot, {
-      keepHandle: !forcePicker, purpose: 'copy',
-      suggestedName: name ?? (titled === not ? suggestedFileName(snapshot, 'copy') : titled),
-    })
+    let ok = false
+    this.asking = true
+    try {
+      ok = await writeUpdatedFileAs(await serializeAuto(snapshot), snapshot, {
+        keepHandle: !forcePicker, purpose: 'copy',
+        suggestedName: name ?? (titled === not ? suggestedFileName(snapshot, 'copy') : titled),
+      })
+    } finally { this.asking = false }
     if (!ok) return 'cancelled'
     if (forcePicker) return 'copied' // "Save a copy…": this deck still has no file
     if (!hasFileHandle()) return 'downloaded' // the browser blocked the dialog

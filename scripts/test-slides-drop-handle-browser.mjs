@@ -37,7 +37,7 @@ async function open({ holdA = true, url = '/slides/', init } = {}) {
     P.queryPermission = async function () { return t.refuse.includes(this.name) ? 'denied' : 'granted' }
     P.requestPermission = P.queryPermission
     const cw = P.createWritable
-    P.createWritable = async function (...a) { t.writes.push(this.name); return cw.apply(this, a) }
+    P.createWritable = async function (...a) { t.writes.push(this.name); await t.hold; return cw.apply(this, a) }
     window.showSaveFilePicker = async (o) => {
       t.picks.push({ id: o.id, name: o.suggestedName })
       if (!t.pick) throw new DOMException('cancelled', 'AbortError')
@@ -95,6 +95,8 @@ async function open({ holdA = true, url = '/slides/', init } = {}) {
       await p.evaluate((l) => [...document.querySelectorAll('.ed-save-menu .ed-btn')].find((b) => (b.getAttribute('aria-label') ?? b.textContent).startsWith(l)).click(), label)
       await p.waitForTimeout(900)
     },
+    hold: () => p.evaluate(() => { window.__t.hold = new Promise((r) => { window.__t.release = r }) }),
+    release: async () => { await p.evaluate(() => { window.__t.hold = null; window.__t.release() }); await p.waitForTimeout(700) },
     pick: (name) => p.evaluate((n) => { window.__t.pick = n }, name),
     title: (name) => p.evaluate(async (n) => (await window.__t.read(n))?.title ?? null, name),
     doc: (name) => p.evaluate((n) => window.__t.read(n), name),
@@ -350,8 +352,10 @@ try {
     await w.drop('B.bento.html', 'Deck B')
     const pw = p.locator('.ed-disk-pw input')
     if (await pw.count()) { await pw.fill('pw'); await pw.press('Enter'); await p.waitForTimeout(500) }
+    // one more edit, so that whatever is on screen is saved
+    await p.locator('.ed-title').click(); await p.keyboard.press('End'); await p.keyboard.type(' +'); await p.keyboard.press('Tab')
     await w.auto()
-    ok(await w.title('B.bento.html') === 'Deck B', `it cannot be loaded into B's file (${await w.title('B.bento.html')})`)
+    ok(await w.title('B.bento.html') === 'Deck B +', `it cannot be loaded into B's file (${(await w.title('B.bento.html')) ?? 'sealed with A\'s password'})`)
   })
 
   await row('Version history of the first deck left open', {}, async (w) => {
@@ -369,9 +373,18 @@ try {
   })
 
   await row('Duplicate as new deck', {}, async (w) => {
+    const { p } = w
     const dup = () => w.menu('Duplicate as new deck')
     const idA = (await w.doc('A.bento.html')).docId
+    await w.edit('Deck A, just now')
     await dup() // the dialog is cancelled
+    const recovery = await p.evaluate(async (id) => {
+      const db = await new Promise((res) => { const r = indexedDB.open('bento-slides-autosave'); r.onsuccess = () => res(r.result) })
+      const snap = await new Promise((res) => { const r = db.transaction('recovery').objectStore('recovery').get(id); r.onsuccess = () => res(r.result) })
+      db.close()
+      return snap?.title
+    }, idA)
+    ok(recovery === 'Deck A, just now', `an edit made just before is in the original's recovery copy (${recovery})`)
     await w.edit('New deck'); await w.auto()
     const a = await w.doc('A.bento.html')
     ok(a.title === 'Deck A, edited' && a.docId === idA, `with the dialog cancelled, the original's file is left alone (${a.title})`)
@@ -380,6 +393,17 @@ try {
     const n = await w.doc('new.bento.html')
     ok(n?.title === 'New deck 2' && n.docId !== idA, `the new deck is saved, and goes on being saved, in its own file (${n?.title})`)
     ok(await w.title('A.bento.html') === 'Deck A, edited', `never in the original's (${await w.title('A.bento.html')})`)
+    // a slow first write (a phone app has its dialog there), with the automatic
+    // save falling due and the title changing meanwhile
+    await w.pick(null); await dup()
+    await w.pick('slow.bento.html'); await w.hold(); await w.save()
+    await w.edit('Slow deck'); await w.auto(); await w.release()
+    await w.edit('Slow deck 2'); await w.auto()
+    ok(await w.title('slow.bento.html') === 'Slow deck 2', `a first save that takes long keeps its file (${await w.title('slow.bento.html')})`)
+    // typed while the duplicate waits for the old deck's write
+    await w.edit('Slow deck 3'); await w.hold(); await w.save()
+    await w.pick(null); await dup(); await w.edit('Typed meanwhile'); await w.release()
+    ok(await p.evaluate(() => window.bento.doc.title) === 'Typed meanwhile', 'what is typed while a duplicate waits is in it')
     await w.pick('third.bento.html'); await dup()
     await w.edit('Third deck'); await w.auto()
     ok(await w.title('third.bento.html') === 'Third deck' && await w.title('new.bento.html') === 'New deck 2', 'the same when the dialog is answered at once')

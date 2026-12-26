@@ -185,7 +185,7 @@ console.log('\nthe editor writes through the queue')
   const update = body("inPlaceB.addEventListener('click', async () => {", 1200)
   check(/saveRevision\(this\.store, this\.saveQueue,[\s\S]*writeUpdatedFile\(await serializeAuto\(snapshot\)\)/.test(auto), 'auto-save writes the queue\'s snapshot')
   check(/saveRevision\(this\.store, this\.saveQueue,[\s\S]*this\.writeDeck\(snapshot, forcePicker\)/.test(manual)
-    && /saveFile\(snapshot, forcePicker\)[\s\S]*writeUpdatedFileAs\(await serializeAuto\(snapshot\), snapshot,/.test(body('private async writeDeck(', 1100)),
+    && /saveFile\(snapshot, forcePicker\)[\s\S]*writeUpdatedFileAs\(await serializeAuto\(snapshot\), snapshot,/.test(body('private async writeDeck(', 1300)),
     '⌘S and Save a copy write the queue\'s snapshot')
   // Every place that puts a document in the window, and which one it puts there.
   // ANOTHER document goes through Editor.takeOver, which sets or clears the file
@@ -203,7 +203,7 @@ console.log('\nthe editor writes through the queue')
     'main.ts': ['store.replaceDoc(parsed.doc)'], // window.bento.loadDoc: identity kept (`live`)
     'store.ts': ['this.replaceDoc(next)'], // openDoc itself
   }
-  const ANOTHER: Record<string, string[]> = { 'editor/editor.ts': ['this.store.openDoc(next)'] } // takeOver
+  const ANOTHER: Record<string, string[]> = { 'editor/editor.ts': ['this.store.openDoc(next()'] } // takeOver
   const dir = new URL('../slides/src/', import.meta.url)
   const callers = (name: string) => Object.fromEntries((readdirSync(dir, { recursive: true }) as string[])
     .filter((f) => f.endsWith('.ts')).map((f) => f.replaceAll('\\', '/')).sort()
@@ -213,7 +213,7 @@ console.log('\nthe editor writes through the queue')
     const got = JSON.stringify(callers(what))
     check(got === JSON.stringify(want), `${what} is called only from the places listed here (${got})`)
   }
-  check(/adoptFileHandle\(to\.handle \?\? null\)[\s\S]*this\.store\.openDoc\(next\)/.test(body('private async takeOver(', 900)), 'the one way in for another document sets or clears the handle with it')
+  check(/adoptFileHandle\(to\.handle \?\? null\)[\s\S]*this\.store\.openDoc\(next\(\)\)/.test(body('private async takeOver(', 1100)), 'the one way in for another document sets or clears the handle with it')
   check(/saveRevision\(this\.store, this\.saveQueue,[\s\S]*applyUpdateInPlace\(release, snapshot\)/.test(update), 'Update this file writes the queue\'s snapshot')
   // One clear that is not a save is allowed: "Load the version on disk"
   // (loadDiskVersion) makes the deck EQUAL to the file and writes nothing, so

@@ -23972,6 +23972,8 @@ The held file handle belongs to the deck on screen.
   `bento-copy` picker id, because a host answers `bento-doc` with the window's own file; the answer ends the state. “Update this file”
   is not offered until then. A template is only ever read.
 - **A duplicate used to be saved as a copy,** which stayed on the original's file and wrote the new deck there. It lets go first now.
+  The original's file stays exactly as last saved. An edit made just before, which the automatic save had not reached yet, is in the
+  duplicate and in the original's recovery copy, which its file offers when it is opened again (a sealed deck keeps no such copy).
 - **Left:** the kernel itself still hands a template's handle over at launch; an app without this state has to refuse it.
 
 Guarded by `scripts/test-slides-drop-handle-browser.mjs`.
