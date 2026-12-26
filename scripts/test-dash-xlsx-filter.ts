@@ -133,7 +133,7 @@ console.log('\nfiles that make no sense')
 {
   console.log('a worksheet with an Excel table')
   /** Name, Region, Sum below `top`, N and S in turn; `cond`: what the table is filtered by; `more`: other cells, by row */
-  const tableBook = (cond: string, hidden: number[], more: Record<number, string> = {}, top = 1, rows = 8): Promise<Uint8Array> => {
+  const tableBook = (cond: string, hidden: number[], more: Record<number, string> = {}, top = 1, rows = 8, own = ''): Promise<Uint8Array> => {
     const at = new Map<number, string>(Object.entries(more).map(([r, c]) => [Number(r), c])), put = (r: number, c: string): void => { at.set(r, c + (at.get(r) ?? '')) }
     put(top, text(`A${top}`, 'Name') + text(`B${top}`, 'Region') + text(`C${top}`, 'Sum')); for (let i = 1; i <= rows; i++) { const r = top + i; put(r, `${text(`A${r}`, `n${i}`)}${text(`B${r}`, 'NS'[i % 2])}<c r="C${r}"><v>${i * 10}</v></c>`) }
     const ref = `A${top}:C${top + rows}`
@@ -142,7 +142,7 @@ console.log('\nfiles that make no sense')
       '_rels/.rels': `<Relationships xmlns="${P}"><Relationship Id="r1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
       'xl/workbook.xml': `<workbook xmlns="${M}" xmlns:r="${R}"><sheets><sheet name="List" sheetId="1" r:id="r1"/></sheets></workbook>`,
       'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${P}"><Relationship Id="r1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
-      'xl/worksheets/sheet1.xml': `<worksheet xmlns="${M}" xmlns:r="${R}"><sheetData>${[...at].sort((x, y) => x[0] - y[0]).map(([r, c]) => `<row r="${r}"${hidden.includes(r) ? ' hidden="1"' : ''}>${c}</row>`).join('')}</sheetData><tableParts count="1"><tablePart r:id="r1"/></tableParts></worksheet>`,
+      'xl/worksheets/sheet1.xml': `<worksheet xmlns="${M}" xmlns:r="${R}"><sheetData>${[...at].sort((x, y) => x[0] - y[0]).map(([r, c]) => `<row r="${r}"${hidden.includes(r) ? ' hidden="1"' : ''}>${c}</row>`).join('')}</sheetData>${own}<tableParts count="1"><tablePart r:id="r1"/></tableParts></worksheet>`,
       'xl/worksheets/_rels/sheet1.xml.rels': `<Relationships xmlns="${P}"><Relationship Id="r1" Type="${R}/table" Target="../tables/table1.xml"/></Relationships>`,
       'xl/tables/table1.xml': `<table xmlns="${M}" id="1" name="T1" displayName="T1" ref="${ref}"><autoFilter ref="${ref}">${cond}</autoFilter><tableColumns count="3"><tableColumn id="1" name="Name"/><tableColumn id="2" name="Region"/><tableColumn id="3" name="Sum"/></tableColumns></table>`,
     }).map(([name, x]) => ({ name, data: enc.encode(x) })))
@@ -156,6 +156,7 @@ console.log('\nfiles that make no sense')
   for (const [what, cond, hidden, more, top, key] of [['a total below it', '', [], total, 1, 'A12'], ['…and filtered', north, odd, total, 1, 'A12'], ['a word beside it', '', [], { 3: text('F3', 'note') }, 1, 'F3'], ['a title above it', '', [], { 1: text('A1', 'Sales') }, 3, 'A1']] as Any) {
     const r = await come(await tableBook(cond, hidden, more, top)); eq([r.s.kind, r.s.cells?.[key]?.v, r.s.cells?.[`C${top + 8}`]?.v, r.codes.includes('table-flattened')], ['canvas', { A12: 'Total', F3: 'note', A1: 'Sales' }[key as 'A1'], 80, true], `${what}: cell for cell, and that is said`)
   }
+  const two = await come(await tableBook(north, [2, 4, 6, 8, 12], { 11: text('F11', 'x'), 12: text('F12', 'y') }, 1, 8, '<autoFilter ref="F11:F12"><filterColumn colId="0"><filters><filter val="x"/></filters></filterColumn></autoFilter>')); eq([/conditions of its tables are gone/.test(two.said), /goes back to Excel as a filtered list/.test(two.said), [...flat(two.s.rowOutline?.hidden ?? []), ...flat(two.s[Object.keys(two.s).find((k) => k.startsWith('filterBy:')) ?? '']?.hidden ?? [])].sort((x, y) => x - y)], [true, false, [2, 4, 6, 8, 12]], 'more than one filter: the same rows hidden, and dash says that the conditions of the tables are gone')
   const spaces = await come(await tableBook('', [], { 15: '<c r="A15" t="inlineStr"><is><t> </t></is></c><c r="B15" s="0"/>' })); eq(spaces.s.kind, 'table', 'an empty cell below it that only looks different is nothing')
   const big = await come(await tableBook('', [], { 70_005: text('A70005', 'Total') }, 1, 70_000)); eq([big.s.kind, /210,?004 filled cells/.test(big.said), /beside its Excel table are among the rows/.test(big.said)], ['table', true, true], 'too large for a spreadsheet: a dataset still, and dash says where the total is')
 }

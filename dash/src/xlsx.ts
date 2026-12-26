@@ -1816,7 +1816,7 @@ export async function importXlsx(
   // and one type in a column. Where a formula reads those, the sheet comes in cell for cell.
   const cellwise = new Set<string>()
   /** …because the table is filtered, or because there is something on the sheet that is not in it */
-  const filteredTable = new Set<string>(), around = new Set<string>()
+  const filteredTable = new Set<string>(), manyFilters = new Set<string>(), around = new Set<string>()
   if (opts.layout === 'auto') {
     const at = new Map<string, TableAt>(), whole = new Set<string>()
     for (const s of elements(wbXml, 'sheet')) {
@@ -1829,7 +1829,10 @@ export async function importXlsx(
       const name = attr(s.a, 'name') ?? '', a = ahead.get(attr(s.a, 'id') ?? ''), mine = [...at].filter(([, x]) => x.sheet === name)
       if (!a || !mine.length) continue
       const { top, left, bottom, right } = mine[0][1].box
-      if (a.tables.some((x) => element(x, 'filterColumn')) || filterXml(a.xml, a.tables)?.all('filterColumn').length) filteredTable.add(name)
+      const filtered = a.tables.filter((x) => element(x, 'filterColumn')), one = filterXml(a.xml, a.tables)
+      // (`filterXml` takes the worksheet's own, or else that of the one table that has conditions)
+      if (filtered.length && (filtered.length > 1 || !one || one.attr('ref') !== attr(element(filtered[0], 'autoFilter')?.a ?? new Map(), 'ref'))) manyFilters.add(name)
+      if (filtered.length || one?.all('filterColumn').length) filteredTable.add(name)
       else if (a.parsed.cells.some((c) => (c.row < top || c.row > bottom || c.col < left || c.col > right) && (c.f !== undefined || !blank(String(gridValue(c, styles, epoch1904).v ?? ''))))) around.add(name)
       if (a.parsed.cells.length > GRID_CELL_LIMIT) continue
       if (filteredTable.has(name) || around.has(name)) { cellwise.add(name); continue }
@@ -1969,7 +1972,7 @@ export async function importXlsx(
       continue
     }
     // (a sheet with a chart on it stays one a chart can sit on)
-    if (cellwise.has(name)) findings.push({ code: 'table-flattened', sheet: name, message: filteredTable.has(name) ? t('“{sheet}” held a filtered Excel table. It came in as a spreadsheet, so that the same rows are hidden and every cell is where Excel had it. The table no longer grows by itself, and goes back to Excel as a filtered list.', { sheet: name }) : around.has(name) ? t('“{sheet}” held an Excel table and other cells around it. It came in as a spreadsheet, with every cell where Excel had it. The table no longer grows by itself, and goes back to Excel as plain cells.', { sheet: name }) : t('“{sheet}” held an Excel table. It came in as a spreadsheet, with every cell where Excel had it, because formulas count its rows or read its headings, its totals row or a column of mixed values. It no longer grows by itself, and goes back to Excel as plain cells.', { sheet: name }) })
+    if (cellwise.has(name)) findings.push({ code: 'table-flattened', sheet: name, message: manyFilters.has(name) ? t('“{sheet}” held a filtered Excel table and more than one filter; a spreadsheet here has one. The same rows are hidden, as if by hand, but the conditions of its tables are gone, here and back in Excel. Its tables no longer grow by themselves.', { sheet: name }) : filteredTable.has(name) ? t('“{sheet}” held a filtered Excel table. It came in as a spreadsheet, so that the same rows are hidden and every cell is where Excel had it. The table no longer grows by itself, and goes back to Excel as a filtered list.', { sheet: name }) : around.has(name) ? t('“{sheet}” held an Excel table and other cells around it. It came in as a spreadsheet, with every cell where Excel had it. The table no longer grows by itself, and goes back to Excel as plain cells.', { sheet: name }) : t('“{sheet}” held an Excel table. It came in as a spreadsheet, with every cell where Excel had it, because formulas count its rows or read its headings, its totals row or a column of mixed values. It no longer grows by itself, and goes back to Excel as plain cells.', { sheet: name }) })
     // (one that is filtered stays as it is seen: a dataset's rows cannot be hidden)
     if (layout === 'auto' && !cellwise.has(name) && !drawn.charts.length && !filterXml(xml, [])?.all('filterColumn').length && looksTabular(parsed)) {
       // The trial: read it as a dataset into SCRATCH findings and drops, and
