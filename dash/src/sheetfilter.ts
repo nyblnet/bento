@@ -23,7 +23,8 @@
 // ADDITIVE (PLATFORM §3): an older dash shows every row and keeps the fields. Readers check on every read and never
 // repair what is stored.
 
-import { formatRef, parseRange, rewriteFormulaRefs } from './a1.ts'
+import { colToLetters, formatRef, formatSpan, mapRefs, parseRange, qualify, rewriteFormulaRefs } from './a1.ts'
+import { CELL_FIELDS } from './addresses.ts'
 import { buildOrder, fromPredicate, toPredicate, type Predicate } from './filter.ts'
 import { mergesOf } from './merge.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, StoredPredicate } from './model.ts'
@@ -115,23 +116,21 @@ const conditions = (sheet: CanvasSheet): string[] => Object.keys(fields(sheet)).
 
 /** Rows written right below the range since: they are in it when it is applied, as in Excel. */
 function grown(sheet: CanvasSheet, b: FilterBox): number {
-  const rows = new Set<number>()
-  for (const [k, c] of Object.entries(sheet.cells)) {
-    const m = /^([A-Z]{1,3})([1-9]\d*)$/.exec(k)
-    if (!m || !c || (c.v === undefined && c.f === undefined) || Number(m[2]) - 1 <= b.r1) continue
-    let col = 0
-    for (const x of m[1]) col = col * 26 + x.charCodeAt(0) - 64
-    if (col - 1 >= b.c0 && col - 1 <= b.c1) rows.add(Number(m[2]) - 1)
-  }
+  const names = columns(b.c0, Math.min(b.c1, b.c0 + 16_383)), written = (r: number): boolean => names.some((n) => { const c = sheet.cells[n + (r + 1)]; return !!c && (c.v !== undefined || c.f !== undefined) })
   let r1 = b.r1
-  while (rows.has(r1 + 1)) r1++
+  while (written(r1 + 1)) r1++
   return r1
 }
+const columns = (c0: number, c1: number): string[] => Array.from({ length: Math.max(0, c1 - c0 + 1) }, (_, i) => colToLetters(c0 + i))
 
 /** the last row with a cell in it, or -1 */
 function lastWritten(sheet: Pick<CanvasSheet, 'cells'>): number {
   let end = 0
-  for (const k of Object.keys(sheet.cells)) { const r = Number(/\d+$/.exec(k)?.[0]); if (r > end) end = r }
+  for (const k in sheet.cells) {
+    let n = 0
+    for (let i = 0; i < k.length; i++) { const d = k.charCodeAt(i) - 48; if (d >= 0 && d <= 9) n = n * 10 + d }
+    if (n > end) end = n
+  }
   return end - 1
 }
 
@@ -248,6 +247,10 @@ export type SortRefusal = 'merged' | 'table' | 'spill' | null
  * Sort the rows of the range that SHOW by one column: the cells of each go to another row that shows, and hidden rows, by
  * whatever they are hidden, stay where they are (Excel). A formula goes along as if it were copied there. `null`: they are
  * in this order already.
+ *
+ * RECORDS CHANGE PLACES (`sortCells`), and no cell is written: what somebody types meanwhile goes with its record. Only where a
+ * formula in the list reads another row by its place, `=B2+C3`, does the sort write the cells anew, as a copy would: what such
+ * a formula means is not a matter of its own record.
  */
 export function planSort(sheet: CanvasSheet, c: number, dir: 'asc' | 'desc', valueAt: ValueAt, blocked?: (box: FilterBox) => SortRefusal): { patch: Patch | null; refusal: SortRefusal } {
   const f = filterOf(sheet), hid = hiddenRows(sheet)
@@ -259,6 +262,11 @@ export function planSort(sheet: CanvasSheet, c: number, dir: 'asc' | 'desc', val
   const rows: number[] = []
   for (let r = box.r0 + 1, end = Math.min(box.r1, lastWritten(sheet)); r <= end; r++) if (!runAt(hid, r)) rows.push(r)
   const order = buildOrder(rows.length, (_c, i) => valueAt(rows[i], c), [], [{ col: 'c', dir }]), cells: Record<string, CanvasCell | null> = {}
+  const from: number[] = [], to: number[] = []
+  order.forEach((f, t) => { if (f !== t) { from.push(rows[f]); to.push(rows[t]) } })
+  if (!from.length) return { patch: null, refusal: null }
+  const names = columns(box.c0, box.c1)
+  if (from.every((r) => { for (const n of names) { const x = sheet.cells[n + (r + 1)] as Fields | undefined; if (x && (x.f !== undefined || x.xlsxF !== undefined) && CELL_FIELDS.some((f) => typeof x[f] === 'string' && !ownRow(x[f] as string, r))) return false } return true })) return { patch: { op: 'sortCells', sheet: sheet.id, c0: box.c0, c1: box.c1, rows: to, from }, refusal: null }
   order.forEach((from, to) => {
     if (from === to) return
     for (let k = box.c0; k <= box.c1; k++) {
@@ -270,5 +278,45 @@ export function planSort(sheet: CanvasSheet, c: number, dir: 'asc' | 'desc', val
   if (!Object.keys(cells).length) return { patch: null, refusal: null }
   return { patch: { op: 'setCanvasCells', sheet: sheet.id, cells }, refusal: null }
 }
+/** Does this formula read nothing by place but its own row, `$` rows and whole columns? */
+export function ownRow(f: string, row: number): boolean {
+  let own = true
+  mapRefs(f.replace(/^=/, ''), (u) => { if (u.whole !== 'col') for (const x of [u.from, u.to]) if (x && !x.absRow && (u.sheet !== undefined || x.row !== row)) own = false; return u.text })
+  return own
+}
+/** What is being typed in a cell whose record goes to another row: what it says of its own row goes along (as in codec.ts `Own`). */
+export function followRow(f: string, row: number, to: number, on?: string, address = false): string {
+  if (!f.startsWith('=')) return address ? followRow(`=${f}`, row, to, on).slice(1) : f // (`xlsxArray` is `D4:D4`)
+  return `=${mapRefs(f.slice(1), (u) => {
+    const own = (x: typeof u.from): boolean => !x.absRow && x.row === row, go = (x: typeof u.from): typeof u.from => (own(x) ? { ...x, row: to } : x)
+    if ((u.sheet !== undefined && u.sheet.toLowerCase() !== on?.toLowerCase()) || u.whole === 'col' || !(own(u.from) || (u.to && own(u.to)))) return u.text
+    return qualify(u.sheet, u.to ? formatSpan(go(u.from), go(u.to), u.whole) : formatRef(go(u.from)), !!u.to?.twice)
+  })}`
+}
+/** the cells that a sort of records goes over */
+export function* sortedKeys(p: { c0: number; c1: number; rows: readonly number[] }): Iterable<string> { for (const r of p.rows) for (let k = p.c0; k <= p.c1; k++) yield nameOf(r, k) }
+/** what lies in row `from[i]` goes to row `rows[i]` (store.ts `sortCells`) */
+export function moveRecords(sheet: Pick<CanvasSheet, 'cells' | 'name'>, p: { c0: number; c1: number; rows: readonly number[]; from: readonly number[] }): void {
+  const cells = sheet.cells
+  for (const n of columns(p.c0, p.c1)) {
+    const taken = p.from.map((r) => cells[n + (r + 1)] as CanvasCell | undefined)
+    taken.forEach((c, i) => {
+      const r = p.rows[i], key = n + (r + 1)
+      if (!c) { if (cells[key] !== undefined) delete cells[key] } else cells[key] = r !== p.from[i] && CELL_FIELDS.some((f) => (c as unknown as Fields)[f] !== undefined) ? { ...c, ...Object.fromEntries(CELL_FIELDS.flatMap((f) => { const x = (c as unknown as Fields)[f]; return typeof x === 'string' ? [[f, followRow(x, p.from[i], r, sheet.name, true)]] : [] })) } : c
+    })
+  }
+  // (…and a filter hides records: one that somebody applied after the sort that is undone here)
+  const of = sheet as unknown as Fields, to = new Map(p.from.map((r, i) => [r, p.rows[i]]))
+  for (const k of Object.keys(of)) {
+    const e = of[k]
+    if (!k.startsWith(FILTER_BY) || !isObj(e) || !isN(e.c) || e.c < p.c0 || e.c > p.c1 || !Array.isArray(e.hidden)) continue
+    const runs = outlineOf({ rowOutline: { hidden: e.hidden as Array<[number, number]> } }, 'rows').hidden
+    if (!p.from.some((r) => runAt(runs, r))) continue
+    of[k] = { ...e, hidden: carried(runs, (r) => to.get(r) ?? r) }
+  }
+}
+/** rows that are hidden, after each went somewhere else (-1: nowhere) */
+export const carried = (runs: ReadonlyArray<readonly [number, number, ...unknown[]]>, to: (row: number) => number): Array<[number, number]> =>
+  stored(together([NONE, ...runs.flatMap(([a, b]): Runs[] => Array.from({ length: b - a + 1 }, (_, i): Runs => { const r = to(a + i); return r < 0 ? [] : [[r, r, 1]] }))]))
 const moved = (f: string, by: number): string => (f.startsWith('=') ? `=${rewriteFormulaRefs(f.slice(1), by, 0)}` : f)
 const nameOf = (row: number, col: number): string => formatRef({ row, col, absRow: false, absCol: false })

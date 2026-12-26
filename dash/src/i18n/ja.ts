@@ -42,6 +42,8 @@ export const ja: Catalog = {
   "Excel has no such condition as the filter of “{sheet}” on column {columns}. The export hides the same rows, without it.": "「{sheet}」の列 {columns} のフィルターに当たる条件は Excel にありません。書き出しでは条件なしで同じ行を隠します。",
   "Somebody else deleted this column.": "ほかの人がこの列を削除しました。",
   "“{text}”, which you wrote in {cell}, was just replaced by somebody else.": "{cell} に入力した「{text}」は、ほかの人によって置き換えられました。",
+  "Somebody else sorted this list. The cell you were in is {cell} now.": "ほかの人がこのリストを並べ替えました。あなたがいたセルは、今は {cell} です。",
+  "Somebody else sorted “{sheet}” at the same moment, and their order stands. If you need yours, sort again.": "ほかの人が同時に「{sheet}」を並べ替え、その順序が有効になりました。あなたの順序が必要な場合は、もう一度並べ替えてください。",
   "Somebody else wrote in {cell} while you sorted. What the sort had put there is gone: look at that row, or undo the sort.": "並べ替え中に、ほかの人が {cell} に入力しました。並べ替えでそこに入った内容は失われました。その行を確認するか、並べ替えを元に戻してください。",
   "Somebody else changed the filter: {n} of {all} rows show.": "ほかの人がフィルターを変更しました：{all} 行中 {n} 行を表示しています。",
   "Select the list to filter, with its headers in the first row.": "フィルターするリストを、先頭行の見出しを含めて選択してください。",

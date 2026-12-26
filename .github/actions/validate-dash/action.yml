@@ -1269,6 +1269,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-sheetfilter.ts
 
+    - name: dash — sorting a list while others type in it
+      # Every value says for which record it was typed, and stands there in the end: sorts, rows and
+      # columns in and out, filters, undo, files and a crash backup, by three people in any order.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sort-people.ts
+
     - name: dash — a build of the sync version before this one
       # The real one: no room together, and its files open with everything in them.
       shell: bento-step {0}

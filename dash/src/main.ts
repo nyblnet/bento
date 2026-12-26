@@ -93,7 +93,7 @@ import { calculated, editionOf, recalculate } from './calc.ts'
 import { cellKey, isFormula } from './cellformula.ts'
 import { Store, type Patch, setColumnType } from './store.ts'
 import { installSheetFilter } from './sheetfilterui.ts'
-import { filteredOut } from './sheetfilter.ts'
+import { filteredOut, followRow } from './sheetfilter.ts'
 import { runAt } from './outline.ts'
 import { starterDoc } from './starter.ts'
 import { asNamed, inferComputedType, retypePatch } from './computedtype.ts'
@@ -967,9 +967,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   }
   installGridMenus(store, grid, menuHooks)
   let linesOf: ((l: { sheet: string; axis: 'row' | 'col'; at: number; count: number }) => void) | null = null
+  let seatsOf: ((s: { sheet: string; to: (row: number, col: number) => number }) => void) | null = null
   // the filter of a spreadsheet (sheetfilterui.ts), and the menu of a dataset's column by the keyboard
   const sheetFilter = installSheetFilter({
-    store, grid, say: (m, stands) => toast(m, stands), strip: (n) => { if (n) { showFindings(findingsEl, [n]); findingsEl.dataset.of = 'filter' } else if (findingsEl.dataset.of) showFindings(findingsEl, []) }, onLines: (f) => { const had = linesOf; linesOf = (l) => { had?.(l); f(l) } },
+    store, grid, say: (m, stands) => toast(m, stands), strip: (n) => { if (n) { showFindings(findingsEl, [n]); findingsEl.dataset.of = 'filter' } else if (findingsEl.dataset.of) showFindings(findingsEl, []) }, onLines: (f) => { const had = linesOf; linesOf = (l) => { had?.(l); f(l) } }, onSeats: (f) => { seatsOf = f },
     region: (cv, at) => { const b = currentRegion(canvasView(cv), at); return { r0: b.top, c0: b.left, r1: b.bottom, c1: b.right } },
   })
   const filterHere = (): void => {
@@ -1867,6 +1868,28 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     fxValueAtFocus = to(fxValueAtFocus)
     fxEl.setSelectionRange(to(v.slice(0, a)).length, to(v.slice(0, b)).length)
   })
+  sync.onSeats((s) => {
+    seatsOf?.(s)
+    const typing = document.activeElement === fxEl, went = grid.recordsMoved(s, typing)
+    if (!went) return
+    if (went.to < 0) {
+      if (!typing) return
+      const text = fxEl.value, typed = text !== fxValueAtFocus
+      fxTipClear()
+      fxEl.blur()
+      if (typed) grid.onEditLost?.('row', text)
+      return
+    }
+    if (typing) {
+      const [a, b] = [fxEl.selectionStart ?? 0, fxEl.selectionEnd ?? 0], v = fxEl.value, to = (x: string): string => followRow(x, went.row, went.to)
+      fxEl.value = to(v)
+      fxValueAtFocus = to(fxValueAtFocus)
+      fxEl.setSelectionRange(to(v.slice(0, a)).length, to(v.slice(0, b)).length)
+    }
+    toast(t('Somebody else sorted this list. The cell you were in is {cell} now.', { cell: canvasKey(went.to, went.col) }))
+  })
+  // (theirs stands for everybody; undo brings this person's own order back)
+  sync.onOutsorted = (id) => toast(t('Somebody else sorted “{sheet}” at the same moment, and their order stands. If you need yours, sort again.', { sheet: store.doc.sheets.find((x) => x.id === id)?.name ?? '' }), true)
   // A formula being typed says the tabs as they were called when it was begun, also when a colleague renames one meanwhile.
   // `on` is what is typed in: the grid, the bar, a field of a panel, or a whole dialog, which says it after it has closed.
   let typedIn: unknown = null

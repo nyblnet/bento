@@ -120,7 +120,8 @@
 // `setSheetProps` refuses `undefined` on purpose — and the CRDT must be able
 // to.)
 
-import { formatRef, mapNames, mapRefs, renameSheetRefs, sheetQualifiers } from '../a1.ts'
+import { formatRef, mapNames, mapRefs, renameSheetRefs, sheetQualifiers, colToLetters, lettersToCol } from '../a1.ts'
+import { followRow, ownRow } from '../sheetfilter.ts'
 import { CELL_FIELDS, SHEET_FIELDS, fieldOf, formulaKey, readField, writeField, type ColumnNames, type SheetNames } from '../addresses.ts'
 import { judgePlacements } from '../placement.ts'
 import { columnWords, formulaNames, tableWord } from '../colnames.ts'
@@ -134,8 +135,9 @@ import { isUnsafeKey } from './safekey.ts'
 import { MAX_L, heard, later } from './limits.ts'
 import { isCell, isColumn, isSheet, maySet } from './check.ts'
 import { keysOf, lostCell, packLost, pieces, unpackLost } from './pack.ts'
-import { Codec, LOOSE, blocksIn, idsOf, sizeLine, type Lost, type LostCell } from './codec.ts'
-import { MAX_LINES, OWN_LINES, TOP, isBlockId, isLineId, isBeside, isRuns, both, overlap, lineId, readLines, splitId, Lines, Axis, type AxisName, type Block, type Off, type LineId, type LineRun, type LinesJSON } from './lines.ts'
+import { Codec, LOOSE, blocksIn, idsOf, sizeLine, type Lost, type LostCell, keyOf } from './codec.ts'
+import { MAX_LINES, OWN_LINES, TOP, isBlockId, isLineId, isBeside, isRuns, both, holds as holdsLine, overlap, lineId, readLines, splitId, Lines, Axis, type AxisName, type Block, type Off, type LineId, type LineRun, type LinesJSON } from './lines.ts'
+import { isRecs, orderJSON, readGroups, sameSeats, inside as inGroupOf, sorted, tooMany, withMeant, withOrder, type Group, type GroupJSON, type Meant, type Order, type Said, type Seats } from './order.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, Comment, DashDoc, DefinedName, Sheet, TableSheet } from '../model.ts'
 
 /**
@@ -149,12 +151,14 @@ import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, Comment
  * that merged one took the part as delivered and split from the others for good.
  * 4: a filter on a spreadsheet (sheetfilter.ts). A version 3 build does not move
  * the rows that it hides, and passed on a room and a file with others hidden.
- * What version 3 kept in a FILE is read (`READS_V`, origin.ts): it says nothing
+ * 5: a sorted list is an order of its records (order.ts). A version 4 build would put
+ * what is said of a record into another one's row.
+ * What versions 3 and 4 kept in a FILE is read (`READS_V`, origin.ts): it says nothing
  * that is otherwise now, and it holds edits that nobody else has yet.
  * dash's own number: the kernel's SYNC_V is a different format and stays at 2.
  */
-export const SYNC_V = 4
-export const READS_V: readonly unknown[] = [3, SYNC_V]
+export const SYNC_V = 5
+export const READS_V: readonly unknown[] = [3, 4, SYNC_V]
 
 export const DOC_NODE = '@doc'
 
@@ -247,8 +251,10 @@ export function validOp(x: unknown): x is Op {
       && (o.at === undefined || (Number.isSafeInteger(o.at) && o.at <= o.l))
     case 'lst': return str(o.sh) && (o.ax === 'row' || o.ax === 'col') && (o.dead === 0 || o.dead === 1) && list(o.ids) && o.ids.every((r) => list(r)) && !overlap(o.ids as unknown[][])
       && o.ids.every((x) => Array.isArray(x) && isLineId(x[0]) && Number.isSafeInteger(x[1]) && (x as number[])[1] > 0 && (x as number[])[1] <= MAX_LINES[o.ax as AxisName] && (typeof x[0] !== 'number' || (x[0] as number) + (x as number[])[1] <= OWN_LINES[o.ax as AxisName]))
+      && (o.recs === undefined || (o.ax === 'row' && list(o.recs) && (o.recs as unknown[]).every((e) => list(e, 2) && isLineId((e as unknown[])[0]) && isRecs((e as unknown[])[1]))))
       && (o.vals === undefined || (list(o.vals) && (o.vals as unknown[]).every((e) => Array.isArray(e) && e.length === 2 && isStamp(e[0], o.l)
         && !!e[1] && typeof e[1] === 'object' && Object.entries(e[1] as object).every(([k, v]) => isCvKey(k) && (k[0] === 'w' || k[0] === 'h' ? typeof v === 'number' : isCell(v))))))
+    case 'srt': return str(o.sh) && groupsOf(o.v) !== null && (o.on === undefined || isStamp(o.on, o.l))
     case 'hid': return str(o.sh) && (o.ax === 'row' || o.ax === 'col') && [o.hide ?? [], o.show ?? []].every((l) => isRuns(l) && l.length <= HID_RUNS && !overlap(l))
     case 'rins': return str(o.sh) && rids && list(o.ord, o.rids.length) && o.ord.every(str)
       && (o.vals === undefined || (!!o.vals && typeof o.vals === 'object' && Object.values(o.vals).every((v) => list(v, o.rids.length))))
@@ -771,7 +777,12 @@ export interface LstOp extends OpBase {
   /** What its author keeps of them, by register, and since which edit. A copy that has it takes
    *  nothing from here (`place`); one that opened a file without its sync state has not. */
   vals?: Array<[Reg, Record<string, unknown>]>
+  /** rows of a sorted list, deleted: the records that were seen in them (order.ts) */
+  recs?: Array<[LineId, Meant]>
 }
+/** A list on a SPREADSHEET sorted: which record lies in which row from now on, all of the sheet's. The later one stands.
+ *  `on`: the order that its author had, by when it was made. */
+export interface SrtOp extends OpBase { op: 'srt'; sh: string; v: GroupJSON[]; on?: Reg }
 
 /** `b`, on any op: the inserts it names lines of. It waits until they are here. */
 /** Rows or columns hidden and shown again, each by itself; the later word on a line counts.
@@ -780,7 +791,7 @@ export interface LstOp extends OpBase {
 /** in one message; more hidden lines go in several */
 const HID_RUNS = 5000
 export interface HidOp extends OpBase { op: 'hid'; sh: string; ax: AxisName; hide?: LineRun[]; show?: LineRun[] }
-export type Op = (SetOp | HidOp | CellOp | OvrOp | CvCellOp | CvSizeOp | RinsOp | RdelOp | InsOp | DelOp | UndOp | OrdOp | LinOp | LstOp) & { b?: string[] }
+export type Op = (SetOp | HidOp | CellOp | OvrOp | CvCellOp | CvSizeOp | RinsOp | RdelOp | InsOp | DelOp | UndOp | OrdOp | LinOp | LstOp | SrtOp) & { b?: string[] }
 
 // ---------------------------------------------------------------------------
 // serializable state
@@ -1525,7 +1536,7 @@ export class DashSync {
     this.hidWas.col.clear()
     const real = doc.sheets.slice(), attic = { ...this.attic }
     doc.sheets.push(...Object.values(attic))
-    const turns = patches.length > 1 && (patches.some((p) => p.op === 'shiftCanvas' || p.op === 'setSheet') || twice(patches))
+    const turns = patches.length > 1 && (patches.some((p) => p.op === 'shiftCanvas' || p.op === 'sortCells' || p.op === 'setSheet') || twice(patches))
     this.claimed = patches.length > 1 && !turns ? new Set() : null
     this.doc = doc
     const seq = this.seq
@@ -1646,8 +1657,8 @@ export class DashSync {
         const row = node[0] === 'r', a1 = row ? `${keyCol(key)}:${nodeTail(node)}` : cx.addr(self, cvAddr(key)), c = a1 === null ? undefined : (s as { cells?: Record<string, object> }).cells?.[a1]
         if (!c) { this.loose.delete(at); continue }
         // (the text says a place in that sheet as it is; what else is known of it goes along)
-        const e = cx.encCell(c, self, Object.fromEntries(Object.entries(lost as LostCell).map(([f, l]) => [f, cx.unbound(l!)])))
-        this.note(node, key, cx.decCell(e, self).lost)
+        const e = cx.encCell(c, self, Object.fromEntries(Object.entries(lost as LostCell).map(([f, l]) => [f, cx.unbound(l!)])), ofCell(node, key))
+        this.note(node, key, cx.decCell(e, self, ofCell(node, key)).lost)
         const base = this.stamp(), o = (row ? { ...base, op: 'ovr', sh: self, keys: [a1!], v: [e], m: [1] } : { ...base, op: 'cvc', sh: self, keys: [cvAddr(key)], v: [e], m: [1] }) as Op
         this.setReg(node, key, [o.l, o.a])
         const named = [...blocksIn(o)].filter((b) => this.blocks.has(b))
@@ -1866,12 +1877,22 @@ export class DashSync {
         })
         break
       }
+      case 'sortCells': {
+        // Which record lies in which row: one value, and no cell is written.
+        if (!canvasOf(doc, p.sheet)) break
+        const had = this.lines.known(p.sheet).order, st = this.stamp(), x = this.lines
+        const order = sorted(x.known(p.sheet), x.seats(p.sheet), x.of(p.sheet, 'row'), x.of(p.sheet, 'col'), p.c0, p.c1, p.from, p.rows, [st.l, st.a], this.listEnds(p.sheet))
+        push<SrtOp>({ ...st, op: 'srt', sh: p.sheet, v: orderJSON(order)[2], ...(had ? { on: [had.at[0], had.at[1]] as Reg } : {}) })
+        this.put(p.sheet, 'row', { order, l: st.l, a: st.a }, false)
+        this.sortedHere(doc, p, x)
+        break
+      }
       case 'shiftCanvas': {
         // Rows and columns have identities (lines.ts), so this is one small op and no
         // cell is written: what somebody else types meanwhile stays with its row.
         const sheet = canvasOf(doc, p.sheet)
         if (!sheet) break
-        const n = shNode(p.sheet), x = this.lines.of(p.sheet, p.axis), was = this.lines, back = p.count > 0 && !!p.ids
+        const n = shNode(p.sheet), x = this.lines.of(p.sheet, p.axis), was = this.lines, back = p.count > 0 && !!p.ids, seats = was.seats(p.sheet)
         this.keepHidden(sheet, p.axis, p.count < 0 ? p.ids ?? x.runs(p.at, -p.count) : x.runs(MAX_LINES[p.axis] - p.count, p.count), x)
         if (p.count > 0) { // (a redo, after somebody has written in the last row)
           const end = MAX_LINES[p.axis] - p.count, off: Record<string, CanvasCell> = {}
@@ -1888,13 +1909,19 @@ export class DashSync {
         } else {
           p.ids ??= x.runs(p.at, -p.count)
           const dead = p.count < 0 ? 1 : 0, st = this.stamp()
+          // (the records that come back with these rows: if this is taken back in its turn, they go again, wherever they lie)
+          if (!dead && p.axis === 'row' && was.known(p.sheet).order) p.recs = p.ids.flatMap(([id, k]) => { const [src, f] = splitId(id); return Array.from({ length: k }, (_, i) => lineId(src, f + i)) }).map((id): [LineId, Meant] => [id, was.meantWith(p.sheet, id)]).filter(([, l]) => l.length)
           if (dead) this.park(sheet, p.axis, p.ids)
+          const recs = dead && p.axis === 'row' ? p.recs ?? seenIn(was, p.sheet, p.ids) : []
+          if (recs.length) this.put(p.sheet, p.axis, meantStep(recs, st.l, st.a), false)
           for (const [id, k] of p.ids) { const [src, f] = splitId(id); this.put(p.sheet, p.axis, { src, from: f, to: f + k - 1, dead: !!dead, l: st.l, a: st.a }, false) }
           const more = this.offer(p, this.cx(was))
           const vals = dead ? [] : this.parkedIn(n, p.axis, p.ids)
-          push<LstOp>({ ...st, op: 'lst', sh: p.sheet, ax: p.axis, ids: clone(p.ids), dead, ...(vals.length ? { vals } : {}) })
+          push<LstOp>({ ...st, op: 'lst', sh: p.sheet, ax: p.axis, ids: clone(p.ids), dead, ...(vals.length ? { vals } : {}), ...(recs.length ? { recs } : {}) })
           this.mintParked(p.sheet, more, ops)
         }
+        // (the document is as it was until the store has made this: `settleLines`)
+        if (!sameSeats(seats, this.lines.seats(p.sheet))) this.lines = this.lines.holding(p.sheet, seats)
         if (back) delete p.cuts // the state knows what was cut short, whoever has written there since
         // The step's own copy of the cells is not what comes back (rule 4). The store writes what is
         // parked here, with the lines, so the rest of the commit and everybody told of it finds it there.
@@ -2572,7 +2599,7 @@ export class DashSync {
     // Delivered (the sequence advanced, so no gap and no `need` storm) but
     // without effect. Gap-buffered and parked ops replay through here too.
     if (isUnsafeOp(op) || !validOp(op)) return
-    if (op.op !== 'cvc' && op.op !== 'cvz') res.more = true
+    if (op.op !== 'cvc' && op.op !== 'cvz' && op.op !== 'srt') res.more = true
     // One that cannot be carried out takes none of those after it along.
     try { this.effect(doc, op, res) } catch (err) { DashSync.onFailed(err, op) }
   }
@@ -2612,6 +2639,7 @@ export class DashSync {
     switch (op.op) {
       case 'lin': this.applyLin(doc, op, res); break
       case 'lst': this.applyLst(doc, op, res); break
+      case 'srt': this.applySrt(doc, op, res); break
       case 'set': if (op.of !== undefined) this.suspect(op.of); this.applySet(doc, op, res); this.dated(op); break
       case 'cell': this.applyCell(doc, op, res); this.dated(op); break
       case 'ovr': this.applyOvr(doc, op, res); this.dated(op); break
@@ -2685,6 +2713,7 @@ export class DashSync {
     this.doc = doc
     for (const id of this.newNames.splice(0)) delete this.want[id]
     if (this.named) { this.rename(doc, this.named, this.wrote); this.named = null }
+    this.settleMoves(doc)
     this.settleLines(doc, res)
     // a sheet of ours is back, and lines that were gone may be there again
     if (this.backIn.size) this.recut(doc, this.backIn.has('') ? undefined : this.backIn)
@@ -3030,7 +3059,7 @@ export class DashSync {
   /** An edit of a spreadsheet that is not here, or is another kind of sheet here still: whoever made
    *  it had heard of an insert that has not arrived. (Older than the sheet as it is, it is of a
    *  version before.) */
-  private waits(doc: DashDoc, op: CvCellOp | CvSizeOp | LstOp | LinOp): boolean {
+  private waits(doc: DashDoc, op: CvCellOp | CvSizeOp | LstOp | LinOp | SrtOp): boolean {
     const s = doc.sheets.find((x) => x.id === op.sh), b = this.births[shNode(op.sh)]
     if (s?.kind === 'canvas') return false
     if (!s || !b || newer(op.l, op.a, b)) this.pend(shNode(op.sh), op)
@@ -3151,10 +3180,10 @@ export class DashSync {
   }
   /** what is parked for these lines, edit by edit */
   private parkedIn(n: string, ax: AxisName, ids: readonly LineRun[]): Array<[Reg, Record<string, unknown>]> {
-    const by = new Map<string, [Reg, Record<string, unknown>]>(), has = within(ids), cx = this.cx()
+    const by = new Map<string, [Reg, Record<string, unknown>]>(), has = within(ids), cx = this.cx(), lineOf = (k: string): LineId | null | undefined => { const i = idsOf(k); return i && (ax === 'row' ? this.lines.rowOf(nodeSheet(n), i[0], i[1]) : i[1]) }
     for (const [key, e] of Object.entries(this.stash[n] ?? {})) {
       if (!isCvKey(key) || e.v === null || e.v === undefined || !this.parked(n, key)) continue
-      const k = cvAddr(key), id = key[0] === 'g' || key[0] === 'p' ? idsOf(k)?.[ax === 'row' ? 0 : 1] : (key[0] === 'h') === (ax === 'row') ? sizeLine(key[0] + k) : null
+      const k = cvAddr(key), id = key[0] === 'g' || key[0] === 'p' ? lineOf(k) : (key[0] === 'h') === (ax === 'row') ? sizeLine(key[0] + k) : null
       if (id === null || id === undefined || !has(id)) continue
       // (nobody else has it, and the row it is in is still deleted)
       if (this.own.get(`${n} ${key}`) === e && this.where(nodeSheet(n), key, cx) === null) continue
@@ -4909,12 +4938,12 @@ export class DashSync {
       if (!c || typeof c !== 'object' || !CELL_FIELDS.some((f) => off((c as Record<string, unknown>)[f], on))) return c
       // (a step's formula that named no sheet does not mean the one that was called that in between)
       const none = looseIn(this.prior?.get(`${node} ${key}`)), by = none.length ? new Codec(this.lines, { ...was, id: (n) => now.id(n) ?? (none.includes(n) ? undefined : was.id(n)) }) : stood && had && same((c as CanvasCell).f, (had as CanvasCell).f) ? stood : before
-      const d = by.recell(cx, c, on)
+      const d = by.recell(cx, c, on, undefined, ofCell(node, key))
       if (d.lost && node) {
         // (and what was gone in it already)
         // (the step says nothing of it: what is known now, when the text is what that comes to)
         const at = `${node} ${key}`, here = this.lost[node]?.[key] as LostCell | undefined
-        const fits = here && this.prior && !this.prior.has(at) && !this.sure.has(node) && same(cx.decCell(cx.encCell(c, on, here), on).cell, c)
+        const fits = here && this.prior && !this.prior.has(at) && !this.sure.has(node) && same(cx.decCell(cx.encCell(c, on, here, ofCell(node, key)), on, ofCell(node, key)).cell, c)
         const had = (fits ? here : this.prior?.get(at)) as LostCell | undefined
         for (const f of CELL_FIELDS) { const l = d.lost[f], h = had?.[f]; if (h) d.lost[f] = [...h.filter(([i]) => !l?.some(([j]) => i === j)), ...l ?? []].sort((x, y) => x[0] - y[0]) }
         this.asked(node, key, d.lost)
@@ -5094,7 +5123,7 @@ export class DashSync {
         if (kind === 'cell') {
           const cells = (s as { cells?: Record<string, object> } | undefined)?.cells, at = node[0] === 'r' ? `${keyCol(key)}:${nodeTail(node)}` : s ? cx.addr(self, cvAddr(key)) : null, c = at === null ? undefined : cells?.[at]
           if (!c || typeof c !== 'object' || !lostCell(lost)) return false
-          const d = cx.recell(cx, c, self, lost)
+          const d = cx.recell(cx, c, self, lost, ofCell(node, key))
           return !!d.lost && d.cell === c && JSON.stringify(d.lost) === JSON.stringify(lost)
         }
         if (kind === 'name') { const d = doc.names?.[key.slice('names.'.length)]; return !!d && same(cx.decName(lost).v, d) }
@@ -5140,6 +5169,8 @@ export class DashSync {
   succeed(was: DashSync, doc: DashDoc, kept: ReturnType<DashSync['leaving']> = null): void {
     this.onLines = was.onLines
     this.onTaken = was.onTaken
+    this.onSeats = was.onSeats
+    this.onOutsorted = was.onOutsorted
     this.onKept = was.onKept
     this.onRefused = was.onRefused
     this.typing = was.typing
@@ -5249,7 +5280,7 @@ export class DashSync {
     if (v === null || v === undefined || !holds(v, key)) { if (says) this.note(node, key, undefined); return v }
     const cx = this.cx()
     if (kind === 'cell') {
-      const d = cx.decCell(v as object, this.self(node))
+      const d = cx.decCell(v as object, this.self(node), ofCell(node, key))
       if (says) this.note(node, key, d.lost)
       return d.cell
     }
@@ -5264,7 +5295,7 @@ export class DashSync {
     const kind = this.kindOf(node, key)
     if (!kind || v === null || v === undefined || !holds(v, key)) return v
     const lost = this.lost[node]?.[key[1] === NS && key[0] === 'p' ? cvKey(key.slice(2)) : key[1] === NS && key[0] === 'q' ? oKey(key.slice(2)) : key]
-    if (kind === 'cell') return this.cx().encCell(v as object, this.self(node), lost as LostCell | undefined)
+    if (kind === 'cell') return this.cx().encCell(v as object, this.self(node), lost as LostCell | undefined, ofCell(node, key))
     return lost !== undefined ? withHidden(key, clone(lost), kind === 'prop' ? this.cx().encProp(this.self(node), key, v) : undefined) : kind === 'name' ? this.cx().encName(v) : this.cx().encProp(this.self(node), key, v)
   }
   plainly(node: string, lost: unknown): unknown {
@@ -5294,14 +5325,14 @@ export class DashSync {
     const was = this.prior?.get(`${node} ${at}`)
     const known = was === undefined && this.prior && (this.prior.has(`${node} ${at}`) || this.sure.has(node)) ? [] : [was, this.lost[node]?.[at], ...(this.oldLost.get(`${node} ${at}`) ?? []).slice().reverse()].filter((x) => x !== undefined && (x === was || !cx.binds(x, key === 'steps' ? cx.names.from!(self) ?? '' : self))) // (of a name that a sheet, or a column, has now, that one is meant)
     if (kind === 'cell') {
-      const plain = cx.encCell(v as object, self)
+      const own = ofCell(node, key), plain = cx.encCell(v as object, self, undefined, own)
       if (was !== undefined) { // what the step's text means, for certain
-        const e = cx.encCell(v as object, self, was as LostCell), d = cx.decCell(e, self)
+        const e = cx.encCell(v as object, self, was as LostCell, own), d = cx.decCell(e, self, own)
         if (!same(d.cell, v)) this.healed.set(`${node} ${at}`, was)
         return e
       }
       for (const k of known) {
-        const e = cx.encCell(v as object, self, k as LostCell), d = cx.decCell(e, self)
+        const e = cx.encCell(v as object, self, k as LostCell, own), d = cx.decCell(e, self, own)
         if (d.lost && JSON.stringify(d.lost) === JSON.stringify(k) && same(d.cell, v)) return e
       }
       return plain
@@ -5347,7 +5378,7 @@ export class DashSync {
         const kind = this.kindOf(node, key)
         const healed = this.healed.get(`${node} ${key}`)
         if (healed !== undefined) { this.note(node, key, healed); this.backIn.add('') }
-        else if (kind === 'cell') this.note(node, key, e && typeof e === 'object' ? cx.decCell(e, this.self(node)).lost : undefined)
+        else if (kind === 'cell') this.note(node, key, e && typeof e === 'object' ? cx.decCell(e, this.self(node), ofCell(node, key)).lost : undefined)
         else if (kind) this.note(node, key, e && holds(e, key) && (kind === 'name' ? cx.decName(e) : cx.decProp(this.self(node), key, e)).lost ? e : undefined)
       }
       return e
@@ -5469,8 +5500,9 @@ export class DashSync {
     // (a sheet that is not here at all: its lines move too, for the formulas that point into it)
     if (at >= 0 && (sheet || !doc.sheets.some((s) => s.id === sh))) {
       const p: CanvasShift = { op: 'shiftCanvas', sheet: sh, axis, at, count }, was = this.lines
+      const seats = was.seats(sh), told = count < 0 && sheet && was.sorted(sh) ? this.typedHere(sh) : null
       if (count < 0 && sheet) {
-        this.taken(doc, sh, axis, at, -count)
+        if (!told) this.taken(doc, sh, axis, at, -count)
         this.park(sheet, axis, was.of(sh, axis).runs(at, -count))
       }
       if (sheet) this.keepHidden(sheet, axis, count < 0 ? was.of(sh, axis).runs(at, -count) : was.of(sh, axis).runs(MAX_LINES[axis] - count, count), was.of(sh, axis))
@@ -5478,12 +5510,18 @@ export class DashSync {
       this.noteCuts(p, was)
       if (count > 0) this.pushedOff(sh, back, was)
       this.put(sh, axis, step)
+      this.seat(doc, sh, seats, res)
       this.recut(doc, new Set([sh]))
+      if (told) this.takenFrom(sh, axis, at, told)
       res.changed = true
       if (!sheet) return
       this.rehide(doc, sh, axis)
       res.structure = true
+      // (a record that somebody else's sort has put in the row that goes stays, in another: said before the row goes)
+      const rows = was.of(sh, 'row'), then = was.holding(sh, seats)
+      if (axis === 'row' && count < 0) this.saySeats(sh, then, rows, at)
       this.onLines?.({ sheet: sh, axis, at, count }, false)
+      if (axis === 'row' && count > 0) this.saySeats(sh, then)
     } else this.put(sh, axis, step)
   }
   /** At how many steps they are made all at once. (A rig sets it to 1.) */
@@ -5516,8 +5554,11 @@ export class DashSync {
       // what is pushed past the end of the sheet
       const a = this.cx(was), b = this.cx(to), off: Record<string, CanvasCell> = {}
       for (const [k, c] of Object.entries(sheet.cells)) {
-        const id = idsOf(a.key(sh, k))
-        if (id && (to.of(sh, 'row').off(id[0]) || to.of(sh, 'col').off(id[1])) && b.addr(sh, a.key(sh, k)) === null) off[k] = c
+        const key = a.key(sh, k), id = idsOf(key)
+        if (!id || b.addr(sh, key) !== null) continue
+        if (to.of(sh, 'row').off(to.rowOf(sh, id[0], id[1]) ?? id[0]) || to.of(sh, 'col').off(id[1])) { off[k] = c; continue }
+        // (a record that has no row any more, though the row it lay in is there)
+        if (was.sorted(sh) || to.sorted(sh)) this.keepAt(sh, key, c)
       }
       if (Object.keys(off).length) this.pushedOff(sh, { restore: off } as unknown as CanvasShift, was)
     }
@@ -5526,7 +5567,7 @@ export class DashSync {
       const n = shNode(s.id)
       return a.encSheet({ ...s, ...unsaid(this.lost[n], s) } as Sheet, (kind, k, v) => {
         const lost = this.lost[kind === 'over' ? rowNode(s.id, Number(k.slice(k.indexOf(':') + 1))) : n]?.[kind === 'cell' ? cvKey(k) : kind === 'over' ? oKey(k.slice(0, k.indexOf(':'))) : k]
-        return kind === 'prop' ? (lost === undefined ? a.encProp(s.id, k, v) : withHidden(k, lost, a.encProp(s.id, k, v))) : v && typeof v === 'object' ? a.encCell(v, s.id, lost as LostCell | undefined) : v
+        return kind === 'prop' ? (lost === undefined ? a.encProp(s.id, k, v) : withHidden(k, lost, a.encProp(s.id, k, v))) : v && typeof v === 'object' ? a.encCell(v, s.id, lost as LostCell | undefined, kind === 'cell' ? k : undefined) : v
       })
     })
     const names = Object.entries(doc.names ?? {}).map(([k, d]) => [k, this.lost[DOC_NODE]?.[`names.${k}`] ?? a.encName(d)] as const)
@@ -5549,12 +5590,21 @@ export class DashSync {
     for (const { sh, ax } of steps) this.rehide(doc, sh, ax)
     res.changed = res.structure = true
     for (const m of moved) this.onLines?.(m, false)
+    for (const sh of new Set(steps.map((x) => x.sh))) this.saySeats(sh, was)
+  }
+  /** Records lie in other rows than they did: whoever remembers a cell by its place goes along (`to`: the row that what was in
+   *  this cell is in now; -1: in none). `rows`: the places of before; `gone`: the row that is about to go. */
+  onSeats?: (s: { sheet: string; to: (row: number, col: number) => number }) => void
+  saySeats(sh: string, was: Lines, rows = this.lines.of(sh, 'row'), gone = -1): void {
+    if (!this.onSeats || sameSeats(was.seats(sh), this.lines.seats(sh))) return
+    const now = this.lines, cols = now.of(sh, 'col')
+    this.onSeats({ sheet: sh, to: (row, col) => { const c = cols.at(col), r = now.rowOf(sh, was.recordAt(sh, rows.at(row), c), c); return r === null ? gone : rows.pos(r) } })
   }
   /** what an insert pushed past the end of the sheet: kept, for when it fits again */
   private pushedOff(sh: string, back: CanvasShift, was: Lines): void {
     const n = shNode(sh), cx = this.cx(was)
     for (const [a1, c] of Object.entries(back.restore ?? {})) {
-      const k = cx.key(sh, a1), v = clone(cx.encCell(c, sh, this.lost[n]?.[cvKey(k)] as LostCell | undefined))
+      const k = cx.key(sh, a1), v = clone(cx.encCell(c, sh, this.lost[n]?.[cvKey(k)] as LostCell | undefined, k))
       for (const key of [cvKey(k), cvPKey(k)]) this.keep(n, key, v, this.auth(n, key))
     }
   }
@@ -5567,7 +5617,7 @@ export class DashSync {
       const had = this.lost[node]?.[key]
       if (c.k === 'prop' || c.k === 'name') { const l = had ?? this.plainly(node, bare(key, c.k === 'name' ? cx.encName(c.was) : cx.encProp(self, key, c.was))); if (l !== undefined) (this.lost[node] ??= {})[key] = l; continue }
       // every reference of it; `recut` drops the ones that are whole
-      ;(this.lost[node] ??= {})[key] = cx.allOf(c.was, self, had as LostCell | undefined)
+      ;(this.lost[node] ??= {})[key] = cx.allOf(c.was, self, had as LostCell | undefined, ofCell(node, key))
     }
   }
   /** Work out again what a delete cut short, from the identities. */
@@ -5597,7 +5647,7 @@ export class DashSync {
         const cell = at === null ? undefined : cells?.[at]
         if (!cells) continue
         if (!cell) { this.note(node, key, undefined); continue } // (cleared, or kept with its line: `park`)
-        const d = cx.recell(cx, cell, self, lost as LostCell)
+        const d = cx.recell(cx, cell, self, lost as LostCell, ofCell(node, key))
         if (d.cell !== cell) cells[at!] = d.cell
         left = d.lost
       }
@@ -5667,12 +5717,117 @@ export class DashSync {
     this.drainPending(doc, blockNode(op.id), res)
   }
   private applyLst(doc: DashDoc, op: LstOp, res: ApplyResult): void {
+    if (op.recs?.length) this.putSeat(doc, op.sh, meantStep(op.recs, op.l, op.a), res)
     this.mark(doc, op.sh, op.ax, op.ids, !!op.dead, op.l, op.a, res)
     if (op.vals ? this.waits(doc, { ...op, ids: [] }) : !canvasOf(doc, op.sh)) return
     const b = this.placing(doc, op.sh)
     for (const [r, vals] of op.vals ?? []) for (const [k, v] of Object.entries(vals)) this.place(b, k, v, r, 'lost')
     this.unpark(b)
     this.write(doc, b, res)
+  }
+  /** The first and the last column of the list that is filtered here, when one of them is deleted. */
+  private listEnds(sh: string): readonly [LineId, LineId] | undefined {
+    const ref = (this.lost[shNode(sh)]?.filter as { ref?: unknown } | undefined)?.ref
+    if (typeof ref !== 'string') return undefined
+    const c = this.cx().corners(ref)
+    return c ? [c[0][1], c[1][1]] : undefined
+  }
+  /** Somebody has sorted a list. */
+  private applySrt(doc: DashDoc, op: SrtOp, res: ApplyResult): void {
+    if (this.waits(doc, op)) return
+    const groups = groupsOf(op.v), had = this.lines.known(op.sh).order
+    if (!groups) return
+    // (at the same moment as this person, who is told: the later one stands, whole)
+    if (had?.at[1] === this.actor && op.a !== this.actor && newer(op.l, op.a, [had.at[0], had.at[1]]) && !(op.on && !older(op.on[0], op.on[1], [had.at[0], had.at[1]]))) this.onOutsorted?.(op.sh)
+    this.putSeat(doc, op.sh, { order: { at: [op.l, op.a], groups }, l: op.l, a: op.a }, res)
+  }
+  /** somebody else sorted the list of this sheet at the same moment, and theirs stands */
+  onOutsorted?: (sheet: string) => void
+  private putSeat(doc: DashDoc, sh: string, s: LineStep, res: ApplyResult): void {
+    const was = this.lines.seats(sh)
+    this.put(sh, 'row', s)
+    this.seat(doc, sh, was, res)
+    this.saySeats(sh, this.lines.holding(sh, was))
+  }
+  /** Records that lie elsewhere now go there; what is of one that has no row is parked, and what was is put back. */
+  private seat(doc: DashDoc, sh: string, was: Seats, res: ApplyResult): void {
+    const sheet = canvasOf(doc, sh)
+    if (!sheet || sameSeats(was, this.lines.seats(sh))) return
+    const before = this.lines.holding(sh, was), a = this.cx(before), b = this.cx(), n = shNode(sh), cells = sheet.cells, rows = this.lines.of(sh, 'row'), cols = this.lines.of(sh, 'col'), then = before.seats(sh).groups, now = this.lines.seats(sh).groups
+    // (only cells that there are: an order may name every row of the sheet, in every column)
+    interface Go { at: number; to: number; rec: LineId; cell: CanvasCell }
+    const moves = new Map<string, { id: LineId; list: Go[] } | null>(), groups = new Map<string, Map<number, [number, LineId] | null>>()
+    const inside = new Map<string, { id: LineId; by: Map<number, [number, LineId] | null> } | null>()
+    for (const k in cells) {
+      let i = 0
+      while (i < k.length && k.charCodeAt(i) > 57) i++
+      const name = k.slice(0, i)
+      let on = inside.get(name)
+      if (on === undefined) {
+        const c = lettersToCol(name), id = c >= 0 ? cols.at(c) : undefined, g = id === undefined ? -1 : then.findIndex((x) => inGroup(cols, x, id)), h = id === undefined ? -1 : now.findIndex((x) => inGroup(cols, x, id))
+        if (g >= 0 || h >= 0) { const key = `${g} ${h}`; let by = groups.get(key); if (!by) groups.set(key, by = new Map()); on = { id: id!, by } } else on = null
+        inside.set(name, on)
+      }
+      if (!on) continue
+      const at = Number(k.slice(i)) - 1
+      let to = on.by.get(at)
+      if (to === undefined) {
+        const rec = before.recordAt(sh, rows.at(at), on.id), row = this.lines.rowOf(sh, rec, on.id), p = row === null ? -1 : rows.pos(row)
+        on.by.set(at, to = p === at ? null : [p, rec])
+      }
+      if (!to || !cells[k]) continue
+      let m = moves.get(name)
+      if (!m) moves.set(name, m = { id: on.id, list: [] })
+      m.list.push({ at, to: to[0], rec: to[1], cell: cells[k] as CanvasCell })
+    }
+    for (const [name, m] of moves) {
+      const put = new Set<number>()
+      for (const { to: place, rec, cell } of m!.list) {
+        const key = keyOf(rec, m!.id), lost = this.lost[n]?.[cvKey(key)] as LostCell | undefined
+        if (place < 0) { this.keepAt(sh, key, cell, a); continue }
+        put.add(place)
+        if (!lost && !CELL_FIELDS.some((f) => (cell as Record<string, unknown>)[f] !== undefined)) { cells[name + (place + 1)] = cell; continue }
+        const d = a.recell(b, cell, sh, lost, key)
+        cells[name + (place + 1)] = d.cell
+        this.note(n, cvKey(key), d.lost)
+      }
+      for (const { at } of m!.list) if (!put.has(at)) delete cells[name + (at + 1)]
+    }
+    // (what a filter hides are records too)
+    for (const k of Object.keys({ ...sheet, ...this.lost[n] })) {
+      if (!k.startsWith('filterBy:')) continue
+      const v = readField(sheet, k), e = this.lost[n]?.[k] ?? (v === undefined ? undefined : a.encProp(sh, k, v)), d = e === undefined ? undefined : b.decProp(sh, k, e)
+      if (!d) continue
+      writeField(sheet, k, d.v === undefined ? undefined : clone(d.v))
+      this.note(n, k, d.lost ? e : undefined)
+    }
+    const p = this.placing(doc, sh)
+    this.unpark(p)
+    this.write(doc, p, res)
+    res.changed = true
+  }
+  /** parks a cell, both halves, each with its stamp */
+  private keepAt(sh: string, key: string, c: CanvasCell, cx = this.cx()): void {
+    const n = shNode(sh), v = cx.encCell(c, sh, this.lost[n]?.[cvKey(key)] as LostCell | undefined, key)
+    for (const k of [cvKey(key), cvPKey(key)]) this.keep(n, k, v, this.auth(n, k))
+    this.note(n, cvKey(key), undefined)
+  }
+  /** cells of a sorted sheet that this person typed not long ago: which were there before others' edit */
+  private typedHere(sh: string): Map<string, string> {
+    const cx = this.cx(), sheet = canvasOf(this.doc, sh), out = new Map<string, string>(), now = Date.now()
+    for (const [k, when] of this.typed) {
+      const i = k.indexOf(' ')
+      if (k.slice(0, i) !== sh || now - when > 120_000) continue
+      const at = cx.addr(sh, k.slice(i + 1)), c = at === null ? undefined : sheet?.cells[at], v = c?.f ?? c?.v
+      if (v !== undefined && v !== null && v !== '' && this.reg(shNode(sh), cvKey(k.slice(i + 1)))?.[1] === this.actor) out.set(k, String(v).slice(0, 80))
+    }
+    return out
+  }
+  /** …and are not any more: they went with a row */
+  private takenFrom(sh: string, axis: AxisName, at: number, was: Map<string, string>): void {
+    const cx = this.cx(), said: string[] = []
+    for (const [k, v] of was) if (cx.addr(sh, k.slice(k.indexOf(' ') + 1)) === null) { said.push(v); this.typed.delete(k) }
+    if (said.length) this.onTaken?.({ sheet: sh, axis, at, said })
   }
   /** Lines deleted or brought back, group by group as they lie. */
   private mark(doc: DashDoc, sh: string, ax: AxisName, ids: readonly LineRun[], dead: boolean, l: number, a: string, res: ApplyResult): void {
@@ -5683,7 +5838,15 @@ export class DashSync {
       // what is one piece of a source may lie in several places
       for (let k = g.from; k <= g.to;) {
         const x = this.lines.of(sh, ax)
-        if (g.live === g.will) { this.put(sh, ax, { src: g.src, from: k, to: g.to, dead, l, a }); quiet = true; break }
+        if (g.live === g.will) {
+          // (when a line was deleted says who knew, and so which record was meant: at once, the next step goes by what the document says)
+          const was = this.lines.seats(sh)
+          this.put(sh, ax, { src: g.src, from: k, to: g.to, dead, l, a })
+          this.seat(doc, sh, was, res)
+          this.saySeats(sh, this.lines.holding(sh, was))
+          quiet = true
+          break
+        }
         const run = dead ? x : x.withMark(g.src, k, g.to, false, l, a)
         const at = run.pos(lineId(g.src, k)), here = at < 0 ? undefined : run.places(lineId(g.src, k), g.to - k + 1).find(([p]) => p === at)
         // (past the end of the sheet: the rest of its stretch is there too)
@@ -5692,7 +5855,35 @@ export class DashSync {
         k += n
       }
     }
-    if (quiet) { this.recut(doc, new Set([sh])); this.rehide(doc, sh, ax) } // when a line was deleted says who knew
+    if (quiet) { this.recut(doc, new Set([sh])); this.rehide(doc, sh, ax) }
+  }
+  /** Formulas that a sort of this person's moves, where the text that the store makes does not say all, or something else
+   *  than the others will have (`Codec.alike`): written when the store has moved them. */
+  private localMoves: Array<{ sh: string; key: string; made: CanvasCell; cell: CanvasCell; lost?: LostCell }> = []
+  private sortedHere(doc: DashDoc, p: { sheet: string; c0: number; c1: number; rows: number[]; from: number[] }, was: Lines): void {
+    const s = canvasOf(doc, p.sheet)!, a = this.cx(this.lines.holding(p.sheet, was.seats(p.sheet))), b = this.cx(), n = shNode(p.sheet)
+    for (let c = p.c0; c <= p.c1; c++) {
+      const name = colToLetters(c)
+      p.from.forEach((at, i) => {
+        const cell = s.cells[name + (at + 1)] as CanvasCell | undefined
+        if (!cell || !CELL_FIELDS.some((f) => (cell as Record<string, unknown>)[f] !== undefined)) return
+        const key = a.key(p.sheet, name + (at + 1)), had = this.lost[n]?.[cvKey(key)] as LostCell | undefined
+        // (nearly all of them: nothing but their own row, `$` rows and whole columns)
+        if (!had && CELL_FIELDS.every((f) => { const x = (cell as Record<string, unknown>)[f]; return typeof x !== 'string' || ownRow(x, at) })) return
+        const d = a.recell(b, cell, p.sheet, had, key), made = { ...cell } as Record<string, unknown>
+        for (const f of CELL_FIELDS) if (typeof made[f] === 'string') made[f] = followRow(made[f] as string, at, p.rows[i], s.name, true)
+        if (had || d.lost || CELL_FIELDS.some((f) => made[f] !== (d.cell as Record<string, unknown>)[f])) this.localMoves.push({ sh: p.sheet, key, made: made as unknown as CanvasCell, cell: d.cell, lost: d.lost })
+      })
+    }
+  }
+  private settleMoves(doc: DashDoc): void {
+    for (const { sh, key, made, cell, lost } of this.localMoves.splice(0)) {
+      const s = canvasOf(doc, sh), at = s && this.cx().addr(sh, key), is = at ? s!.cells[at] as Record<string, unknown> | undefined : undefined
+      // (the same step may have written something else there)
+      if (!is || CELL_FIELDS.some((f) => is[f] !== (made as Record<string, unknown>)[f])) continue
+      s!.cells[at!] = { ...is, ...Object.fromEntries(CELL_FIELDS.flatMap((f) => (is[f] === undefined ? [] : [[f, (cell as Record<string, unknown>)[f]]]))) } as unknown as CanvasCell
+      this.note(shNode(sh), cvKey(key), lost)
+    }
   }
   /** local shifts waiting for the store to make them, with the lines as they were */
   private localShifts: Array<{ p: CanvasShift; was: Lines; hid: string[] }> = []
@@ -5710,6 +5901,7 @@ export class DashSync {
       applyCanvasShift({ sheets: away } as unknown as DashDoc, q, this.names())
       this.noteCuts(q, was)
     }
+    for (const sh of this.lines.holds) { const seats = this.lines.seats(sh); this.lines = this.lines.freed(sh); this.seat(doc, sh, seats, res) }
     this.recut(doc)
     for (const { p } of shifts) this.rehide(doc, p.sheet, p.axis)
     this.unparkAll(doc, res)
@@ -5736,12 +5928,23 @@ export class DashSync {
           this.applyLin(doc, o, res)
           out.push(this.outward(o))
         }
+      }
+      // (the order they had sorted a list into, before what they deleted then)
+      const then = to.known(t.id), had = this.lines.known(t.id).order
+      if (then.order && (!had || newer(then.order.at[0], then.order.at[1], [had.at[0], had.at[1]]))) {
+        const o: SrtOp = { ...this.stamp(), op: 'srt', sh: t.id, v: orderJSON(then.order)[2], ...(had ? { on: [had.at[0], had.at[1]] as Reg } : {}) }
+        this.applySrt(doc, o, res)
+        out.push(this.outward(o))
+      }
+      for (const ax of ['row', 'col'] as const) {
+        const x = to.of(t.id, ax)
         for (const dead of [true, false]) {
           const st = this.stamp(), now = this.lines.of(t.id, ax)
           const ids = now.affected(dead ? x.dead() : now.dead(), dead, st.l, st.a).filter((g) => g.live === dead && g.will !== g.live)
             .flatMap((g): LineRun[] => (dead ? [[lineId(g.src, g.from), g.to - g.from + 1]] : Array.from({ length: g.to - g.from + 1 }, (_, i): LineRun => [lineId(g.src, g.from + i), 1]).filter(([id]) => x.pos(id) >= 0)))
           if (!ids.length) { this.seq--; this.vv[this.actor] = this.seq; continue }
-          const o: LstOp = { ...st, op: 'lst', sh: t.id, ax, ids, dead: dead ? 1 : 0 }
+          const recs = ax === 'row' && to.sorted(t.id) ? ids.flatMap(([id, k]) => { const [src, f] = splitId(id); return Array.from({ length: k }, (_, i) => lineId(src, f + i)) }).map((id): [LineId, Meant] => [id, to.meantWith(t.id, id)]).filter(([, l]) => l.length) : []
+          const o: LstOp = { ...st, op: 'lst', sh: t.id, ax, ids, dead: dead ? 1 : 0, ...(recs.length ? { recs } : {}) }
           this.applyLst(doc, o, res)
           out.push(this.outward(o))
         }
@@ -5803,6 +6006,12 @@ export class DashSync {
     this.lamport = heard(theirs.lines.clock, this.lamport)
     const steps: Array<{ sh: string; ax: AxisName; s: LineStep }> = []
     let many = false
+    for (const sh of theirs.lines.sheets()) {
+      const k = theirs.lines.known(sh), mine = this.lines.known(sh)
+      if (k.order && (!mine.order || newer(k.order.at[0], k.order.at[1], [mine.order.at[0], mine.order.at[1]]))) steps.push({ sh, ax: 'row', s: { order: k.order, l: k.order.at[0], a: k.order.at[1] } })
+      const meant = [...k.meant].filter(([id, s]) => { const m = mine.meant.get(id); return !m || newer(s.at[0], s.at[1], [m.at[0], m.at[1]]) })
+      if (meant.length) steps.push({ sh, ax: 'row', s: { meant, l: 0, a: '' } })
+    }
     for (const sh of theirs.lines.sheets()) for (const ax of ['row', 'col'] as const) {
       const from = theirs.lines.of(sh, ax)
       let x = this.lines.of(sh, ax)
@@ -5823,7 +6032,8 @@ export class DashSync {
     }
     if (many || steps.length >= DashSync.many) this.relay(doc, steps, res)
     else for (const { sh, ax, s } of steps) {
-      if ('block' in s) this.shift(doc, sh, ax, this.lines.of(sh, ax).withBlock(s.block).pos(lineId(s.block.id, 0)), s.block.n, s, res)
+      if ('order' in s || 'meant' in s) this.putSeat(doc, sh, s, res)
+      else if ('block' in s) this.shift(doc, sh, ax, this.lines.of(sh, ax).withBlock(s.block).pos(lineId(s.block.id, 0)), s.block.n, s, res)
       else if ('ids' in s) this.mark(doc, sh, ax, s.ids, s.dead, s.l, s.a, res)
     }
   }
@@ -6221,11 +6431,27 @@ export class DashSync {
       })
     }
   }
+  /** Two have deleted one record, each in another row, since one of them had not heard of a sort: a row comes back for the
+   *  record that has none (order.ts `tooMany`). Whoever may write says it; two who both do say the same. */
+  private rowsBack(doc: DashDoc): Op[] {
+    const out: Op[] = [], res: ApplyResult = { changed: false, structure: true }
+    for (const s of doc.sheets) {
+      if (s.kind !== 'canvas' || !this.lines.seats(s.id).left) continue
+      const ids = tooMany(this.lines.known(s.id), this.lines.of(s.id, 'row'), this.lines.of(s.id, 'col'))
+      if (!ids.length) continue
+      this.doc = doc
+      const o = this.outward({ ...this.stamp(), op: 'lst', sh: s.id, ax: 'row', ids, dead: 0 })
+      this.applyLst(doc, o as LstOp, res)
+      this.writeLines(doc)
+      out.push(o)
+    }
+    return out
+  }
   returned(doc: DashDoc): Op[] {
     // (a new name after the inserts, which say the old one)
-    const all = this.late.splice(0), late = [...all.filter(({ op }) => op.op !== 'set'), ...all.filter(({ op }) => op.op === 'set')]
-    if (!late.length) return []
-    return this.whole(doc, () => {
+    const all = this.late.splice(0), late = [...all.filter(({ op }) => op.op !== 'set'), ...all.filter(({ op }) => op.op === 'set')], rows = this.rowsBack(doc)
+    if (!late.length) return rows
+    return [...rows, ...this.whole(doc, () => {
       const out: Op[] = [], res: ApplyResult = { changed: false, structure: true }
       // The delete of a column that this person has put back is not made again: whoever made it may have taken it back since,
       // and two people who each repeat the other's end without it. It is there, and can be deleted. (One of a column of a
@@ -6286,7 +6512,7 @@ export class DashSync {
       }
       this.finish(doc)
       return out
-    })
+    })]
   }
   /** what a delete that was made again here had taken away, once what it deleted is in again */
   private bring(doc: DashDoc, sh: string, nodes: string[], make: (o: Op) => Op): void {
@@ -6469,10 +6695,12 @@ export class DashSync {
         case 'setComment': if (!p.comment && filled(cmNode(p.sheet, p.id))) clash = true; out.push(p); break
         case 'shiftCanvas': {
           out.push(p)
-          for (const [id, n] of p.ids ?? (p.count < 0 ? W.of(p.sheet, p.axis).runs(p.at, -p.count) : [])) { const [src, from] = splitId(id); W = stepped(W, p.sheet, p.axis, { src, from, to: from + n - 1, dead: p.count < 0, l: later(late++), a: '' }) }
+          W = setLines(W, p, p.ids ?? (p.count < 0 ? W.of(p.sheet, p.axis).runs(p.at, -p.count) : []), p.count < 0, () => later(late++))
           cx = this.cx(W)
           break
         }
+        // (somebody has sorted since: theirs is the order now)
+        case 'sortCells': { const o = this.lines.known(p.sheet).order; if (o && o.at[1] !== this.actor && o.at[1] !== m.actor && newer(o.at[0], o.at[1], [m.l, m.actor])) clash = true; out.push(p); break }
         default: out.push(p)
       }
     }
@@ -6512,8 +6740,9 @@ export class DashSync {
     this.renamed = this.naming(patches, this.attic)
     let V = m.of.linesAt(m.n), W = this.lines, late = 0 // not stamps: these are only asked where things are
     const out: Patch[] = []
-    const set = (l: Lines, p: CanvasShift, ids: readonly LineRun[], dead: boolean): Lines => ids.reduce((x, [id, n]) => { const [src, k] = splitId(id); return stepped(x, p.sheet, p.axis, { src, from: k, to: k + n - 1, dead, l: later(late++), a: '' }) }, l)
-    for (const p of patches) {
+    const set = (l: Lines, p: CanvasShift, ids: readonly LineRun[], dead: boolean): Lines => setLines(l, p, ids, dead, () => later(late++))
+    for (const one_ of patches) {
+      let p = one_
       if (p.op !== 'shiftCanvas') {
         const q = still ? p : this.reframe(p, this.cx(V), this.cx(W))
         if (q) out.push(q)
@@ -6545,11 +6774,14 @@ export class DashSync {
         if (s0 === s1 && k0 + e[1] === k1) e[1]++; else g.ids.push([id, 1])
       }
       if (dead) groups.reverse()
+      // (the step deletes the records that it deleted then, wherever they lie by now)
+      const sh = p.sheet, V0 = V, W0 = W, recs = p.recs && dead ? p.recs : dead && p.axis === 'row' && (V.sorted(sh) || W.sorted(sh)) ? one.map(([, id]): [LineId, Meant] => [id, W0.seats(sh).groups.map((g) => [g.c[0], g.c[1], V0.recordAt(sh, id, g.c[0])] as const)]).filter(([, l]) => l.length) : undefined
+      if (recs?.length) p = { ...p, recs }
       V = set(V, p, ids, dead)
       W = set(W, p, groups.flatMap((g) => g.ids), dead)
       const away = groups.length ? this.awayOf(p, this.cx(V)) : {}
       groups.forEach((g, i) => {
-        const q: CanvasShift = { op: 'shiftCanvas', sheet: p.sheet, axis: p.axis, at: g.at, count: dead ? -g.n : g.n, ids: g.ids, ...(p.undoes ? { undoes: true } : {}), ...(p.gone ? { gone: true } : {}), ...(!i && Object.keys(away).length ? { away } : {}) }
+        const q: CanvasShift = { op: 'shiftCanvas', sheet: p.sheet, axis: p.axis, at: g.at, count: dead ? -g.n : g.n, ids: g.ids, ...(recs?.length ? { recs: recs.filter(([id]) => holdsLine(g.ids, id)) } : {}), ...(p.undoes ? { undoes: true } : {}), ...(p.gone ? { gone: true } : {}), ...(!i && Object.keys(away).length ? { away } : {}) }
         out.push(q)
       })
       if (kept) this.keptNow.push({ axis: p.axis, count: kept })
@@ -6587,13 +6819,13 @@ export class DashSync {
       if (k[0] === (ax === 'row' ? 'h' : 'w')) { const id = sizeLine(k[0] + cvAddr(k)), at = cx.sizeAt(sh, k[0] + cvAddr(k)); if (id !== null && at !== null && (ax === 'row' ? sheet.rows : sheet.cols)?.[at.slice(1)] !== undefined) out.add(id); continue }
       if (k[0] !== 'g' && k[0] !== 'p') continue
       const at = cx.addr(sh, cvAddr(k)), c = at === null ? undefined : sheet.cells[at], id = idsOf(cvAddr(k))
-      if (c && id && Object.keys(c).some((f) => CV_PRES.has(f) === (k[0] === 'p'))) out.add(id[ax === 'row' ? 0 : 1])
+      if (c && id && Object.keys(c).some((f) => CV_PRES.has(f) === (k[0] === 'p'))) out.add(id[ax === 'row' ? 0 : 1]) // (of a sorted list the record: that is what a step takes back)
     }
     return out
   }
   /** a cell for the lines as they are now; what they cut short of it is remembered, for when it goes out */
   private cut(b: Codec, sh: string, key: string, c: CanvasCell): CanvasCell {
-    const d = b.decCell(c, sh)
+    const d = b.decCell(c, sh, cvAddr(key))
     if (d.lost) this.asked(shNode(sh), key, d.lost)
     return d.cell
   }
@@ -6620,6 +6852,14 @@ export class DashSync {
         if (!some(cols) && !some(rows)) return null
         const { cols: _c, rows: _r, ...rest } = p
         return { ...rest, ...(some(cols) ? { cols } : {}), ...(some(rows) ? { rows } : {}) } as Patch
+      }
+      case 'sortCells': {
+        // The records in the order they had, in the rows that they lie in now.
+        const x = a.axis(p.sheet, 'row'), y = b.axis(p.sheet, 'row'), c = a.axis(p.sheet, 'col'), cols = b.axis(p.sheet, 'col').span(c.at(p.c0), c.at(p.c1))
+        if (!cols) return null
+        const to = p.rows.map((r, i) => [r, p.from[i]]).sort((u, v) => u[0] - v[0]).map(([, f]) => { const rec = a.lines.recordAt(p.sheet, x.at(f), c.at(p.c0)), l = b.lines.rowOf(p.sheet, rec, c.at(p.c0)); return l === null ? -1 : y.pos(l) }).filter((r) => r >= 0)
+        const rows = [...to].sort((u, v) => u - v), some = to.map((f, i) => [f, rows[i]]).filter(([f, r]) => f !== r)
+        return some.length ? { ...p, c0: cols[0], c1: cols[1], from: some.map(([f]) => f), rows: some.map(([, r]) => r) } : null
       }
       case 'hideLines': {
         const x = a.axis(p.sheet, p.axis), y = b.axis(p.sheet, p.axis)
@@ -6736,13 +6976,24 @@ const asType = (v: unknown, type: Column['type'] | undefined): unknown => (type 
   : type === 'number' && typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : v)
 interface Gave { r: Reg; l: number; hv: Record<string, number> }
 interface Mark { of: DashSync; actor: string; /** the first and the last stamp of the step */ from: number; l: number; before: Record<string, string>; roots: Record<string, string>; n: number; sheets: number; names?: Array<[string, string, boolean?]>; tables?: Map<string, Pick<Named, 'columns' | 'tableName'> & { rids: TableSheet['rids'] }>; prior?: Map<string, unknown>; sure?: Set<string> }
-type LineStep = { fresh: true } | { ids: readonly LineRun[]; dead: boolean; l: number; a: string } | { block: Block } | { blocks: readonly Block[] } | { src: string; from: number; to: number; dead: boolean; l: number; a: string }
+type LineStep = { order: Order; l: number; a: string } | { meant: ReadonlyArray<readonly [LineId, Said]>; l: number; a: string } | { fresh: true } | { ids: readonly LineRun[]; dead: boolean; l: number; a: string } | { block: Block } | { blocks: readonly Block[] } | { src: string; from: number; to: number; dead: boolean; l: number; a: string }
 const stepped = (l: Lines, sh: string, ax: AxisName, s: LineStep): Lines => {
   if ('fresh' in s) return l.having(sh, {})
+  if ('order' in s) return l.withKnown(sh, withOrder(l.known(sh), s.order))
+  if ('meant' in s) return l.withKnown(sh, withMeant(l.known(sh), s.meant))
   const x: Axis = l.of(sh, ax)
   if ('blocks' in s) return l.with(sh, ax, x.withBlocks(s.blocks))
   if ('ids' in s) return l.with(sh, ax, x.withRuns(s.ids, s.dead, s.l, s.a))
   return l.with(sh, ax, 'block' in s ? x.withBlock(s.block) : x.withMark(s.src, s.from, s.to, s.dead, s.l, s.a))
+}
+const meantStep = (recs: ReadonlyArray<[LineId, Meant]>, l: number, a: string): LineStep => ({ meant: recs.map(([id, r]): [LineId, Said] => [id, { at: [l, a], recs: r }]), l, a })
+/** the records in these rows as they show, where they are others than the rows' own */
+const seenIn = (l: Lines, sh: string, ids: readonly LineRun[]): Array<[LineId, Meant]> => (l.sorted(sh) ? ids.flatMap(([id, n]) => { const [src, k] = splitId(id); return Array.from({ length: n }, (_, i) => lineId(src, k + i)) }).flatMap((id): Array<[LineId, Meant]> => { const r = l.meantBy(sh, id); return r.length ? [[id, r]] : [] }) : [])
+/** lines put in or taken out by a step of undo, to ask where things are then */
+const setLines = (l: Lines, p: CanvasShift, ids: readonly LineRun[], dead: boolean, next: () => number): Lines => {
+  const at = next(), recs = dead && p.axis === 'row' ? p.recs ?? seenIn(l, p.sheet, ids) : []
+  if (recs.length) l = stepped(l, p.sheet, p.axis, meantStep(recs, at, ''))
+  return ids.reduce((x, [id, n]) => { const [src, k] = splitId(id); return stepped(x, p.sheet, p.axis, { src, from: k, to: k + n - 1, dead, l: at, a: '' }) }, l)
 }
 /** the block an insert brings, or null: it is there already, or it is nobody's (it hangs on a
  *  line that is not there, though it names what it waits for, or on a later one) */
@@ -6777,6 +7028,11 @@ function inFormulas(p: Patch, to: (f: string) => string): Patch {
 const blockActor = (id: string): string => id.slice(0, id.lastIndexOf('.'))
 /** where an op waits for an insert that has not arrived */
 const blockNode = (id: string): string => `l${NS}${id}`
+/** the cell that a register is of, by key */
+const ofCell = (node: string, key: string): string | undefined => (node[0] === 's' && (key[0] === 'g' || key[0] === 'p') && key[1] === NS ? cvAddr(key) : undefined)
+const inGroup = (cols: Axis, g: Group, c: LineId): boolean => inGroupOf(cols, g.c, c)
+const parsed = new WeakMap<object, Group[] | null>()
+const groupsOf = (v: unknown): Group[] | null => { if (!v || typeof v !== 'object') return null; let g = parsed.get(v); if (g === undefined) parsed.set(v, g = readGroups(v)); return g }
 const idsAt = (a1: string): [number, number] | null => idsOf(a1) as [number, number] | null
 /** the same content, however its keys are ordered */
 const same = (x: unknown, y: unknown): boolean => {
@@ -6999,7 +7255,7 @@ class Theirs {
     s = { ...s, ...unsaid(this.lost[n], s) } as Sheet
     return this.cx.encSheet(s, (kind, k, v) => {
       const lost = kind === 'over' ? this.lost[rowNode(id, Number(k.slice(k.indexOf(':') + 1)))]?.[oKey(k.slice(0, k.indexOf(':')))] : this.lost[n]?.[kind === 'cell' ? cvKey(k) : k]
-      return kind === 'prop' ? this.prop(id, k, v, lost) : v && typeof v === 'object' ? this.cx.encCell(v, id, lost as LostCell | undefined) : v
+      return kind === 'prop' ? this.prop(id, k, v, lost) : v && typeof v === 'object' ? this.cx.encCell(v, id, lost as LostCell | undefined, kind === 'cell' ? k : undefined) : v
     })
   }
   /** Every value of one of their spreadsheets, in identities, with the edit that wrote it.
@@ -7030,7 +7286,7 @@ class Theirs {
     // (of a cell: only while it is the last word on it. It may have been cleared since.)
     const parked = e && isCvKey(key) && cmpReg(e.r, r && (!born || regNewer(r, born)) ? r : born ?? [0, '']) !== 0 ? undefined : e?.v
     if (!s) return parked
-    const enc = (c: object | undefined, lost: unknown): unknown => (c ? this.cx.encCell(c, sh, lost as LostCell | undefined) : undefined)
+    const enc = (c: object | undefined, lost: unknown): unknown => (c ? this.cx.encCell(c, sh, lost as LostCell | undefined, ofCell(node, key)) : undefined)
     if (node[0] === 'r') return s.kind === 'table' ? enc(s.cells?.[`${keyCol(key)}:${nodeTail(node)}`], this.lost[node]?.[oKey(keyCol(key))]) : undefined
     if (!isCvKey(key)) return this.prop(sh, key, (s as unknown as Record<string, unknown>)[key], this.lost[node]?.[key])
     if (s.kind !== 'canvas') return parked
@@ -7351,6 +7607,7 @@ export function committable(doc: DashDoc, p: Patch): boolean {
     case 'setCanvasCells':
     case 'setCanvasSizes':
     case 'hideLines':
+    case 'sortCells':
     case 'shiftCanvas': {
       const s = doc.sheets.find((x) => x.id === p.sheet)
       return !!s && s.kind === 'canvas'

@@ -1717,7 +1717,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
     const update = (at: string | undefined, changes: ReadonlyMap<number, readonly string[]>): string[] | null => {
       clock = at
       ready()
-      const from = new Map<string, Place>(), due = new Set<string>(), did: string[] = []
+      const from = new Map<string, Place>(), due = new Set<string>(), did: string[] = [], plain: Place[] = [], told = new Set<number>()
       for (const k of timed) { from.set(k, { k, ...formulas.get(k)! }); due.add(k) }
       for (const [i, l] of changes) for (const key of l) {
         const p = posOf(key), s = sheets[i]
@@ -1725,6 +1725,8 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
         if (s.source.covered?.(p.row, p.col)) continue // (under a table: nobody reads it)
         for (const b of rooms.values()) if (b[0] === i && p.row >= b[1] && p.col >= b[2] && p.row <= b[3] && p.col <= b[4]) return null
         const k = node(i, p.row, p.col), was = formulas.get(k), text = s.source.formulaAt(p.row, p.col), src = text === undefined ? undefined : s.structured ? s.structured(text, p.row) : text
+        // (a value in place of a value has no result; the sheet is to have a new list of them all the same)
+        if (!was && src === undefined) { plain.push({ k, at: i, row: p.row, col: p.col }); if (!told.has(i)) { told.add(i); did.push(k) } continue }
         from.set(k, { k, at: i, row: p.row, col: p.col })
         if (was && was.src === src) continue
         for (const m of [values, links, sparks]) m.delete(k)
@@ -1738,6 +1740,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
       }
       const wide = extents()
       if (wide !== far) { far = wide; for (const k of readers!.recut()) if (formulas.has(k)) { from.set(k, { k, ...formulas.get(k)! }); due.add(k) } }
+      for (const p of plain) if (readers!.read(p.k, p)) from.set(p.k, p) // (of a sort there are hundreds of thousands, and most of them nobody reads)
       return follow(from, due, did) ? did : null
     }
     /** Works out `due` and all that hangs on `from`. False: all of it has to be, and this is of no more use. */
@@ -2097,7 +2100,7 @@ function posOf(key: string): { row: number; col: number } | null {
 export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'>): CellSource {
   const hiddenRows = outlineOf(sheet, 'rows').hidden, out = filteredOut(sheet)
   /** what each cell SAID, and not the cell: one that is changed in place is seen by `renew` too */
-  const cells = new Map<string, { v: unknown; f: unknown }>()
+  const cells = new Map<string, { k: string; v: unknown; f: unknown }>()
   // A cell under a merge that is not its anchor reads as EMPTY, as in Excel —
   // whatever a peer or an import left stored there (merge.ts).
   const merged = mergesOf(sheet)
@@ -2108,7 +2111,7 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'
   let cols = 0
   let extent = 0
   /** …and the same by the key it has in the document (`E6`), for `renew` */
-  const keyed = new Map<string, { v: unknown; f: unknown }>()
+  const keyed = new Map<string, { k: string; v: unknown; f: unknown }>()
 
   // `Object.keys` and an index, not `Object.entries`: the same keys in the same
   // order, without a [key, value] pair allocated per cell — measured 2 to 3x
@@ -2122,8 +2125,8 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'
     // that the file does not say is there. validate.ts reports it.
     if (!p || !cell) continue
     if (merged.length && isHiddenByMerge(merged, p.row, p.col)) continue
-    const said = { v: cell.v, f: cell.f as unknown }
-    cells.set(cellKey(p.row, p.col), said)
+    const said = { k: cellKey(p.row, p.col), v: cell.v, f: cell.f as unknown }
+    cells.set(said.k, said)
     keyed.set(key, said)
     if (p.row >= rows) rows = p.row + 1
     if (p.col >= cols) cols = p.col + 1
@@ -2143,11 +2146,15 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'
       if (had) {
         seen++
         if (had.f === cell.f && Object.is(had.v, cell.v)) continue // (nearly all of them)
+        had.v = cell.v; had.f = cell.f // (`cells` has the same one)
+        out.push(had.k)
+        continue
       }
       const p = posOf(key)
       if (!p || (merged.length && isHiddenByMerge(merged, p.row, p.col))) continue
-      const k = cellKey(p.row, p.col), said = { v: cell.v, f: cell.f as unknown }
-      if (!had) { if (cells.has(k)) return null; seen++ }
+      const k = cellKey(p.row, p.col), said = { k, v: cell.v, f: cell.f as unknown }
+      if (cells.has(k)) return null
+      seen++
       cells.set(k, said)
       keyed.set(key, said)
       out.push(k)

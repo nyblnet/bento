@@ -19,6 +19,7 @@ import { deleteColumn, deleteRowsAt, insertRowsAt } from './rowcol.ts'
 import { shiftCharts } from './sheetchart.ts'
 import { applyPatch, type Patch } from './store.ts'
 import { MAX_LINES, type AxisName, type LineRun } from './sync/lines.ts'
+import type { Meant } from './sync/order.ts'
 import { t } from './i18n.ts'
 
 /** What a shift could not carry in full, as it was: undo puts it back. `key` is a cell's
@@ -46,6 +47,8 @@ export interface CanvasShift {
   /** live editing: which lines these are (sync/crdt.ts puts it here). On an insert, lines
    *  that come BACK; without it they are new. */
   ids?: LineRun[]
+  /** live editing: the records of a sorted list that are deleted with these rows, where they are not those that lie there (sync/order.ts) */
+  recs?: Array<[LineRun[0], Meant]>
   /** live editing: what this step says was in lines that somebody has moved since, by register */
   away?: Record<string, unknown>
   /** this takes back a delete */
@@ -153,7 +156,7 @@ export function applyCanvasShift(doc: DashDoc, p: CanvasShift, names = sheetName
   CUTS.set(p, cuts)
   return {
     op: 'shiftCanvas', sheet: p.sheet, axis: p.axis, at: p.at, count: -p.count,
-    ...(p.ids ? { ids: p.ids } : {}), ...(p.count > 0 ? (p.gone ? {} : { undoes: true }) : p.undoes ? {} : { gone: true }),
+    ...(p.ids ? { ids: p.ids } : {}), ...(p.count > 0 && p.recs ? { recs: p.recs } : {}), ...(p.count > 0 ? (p.gone ? {} : { undoes: true }) : p.undoes ? {} : { gone: true }),
     ...(Object.keys(removed).length ? { restore: removed } : {}),
     ...(Object.keys(removedSizes).length ? { restoreSizes: { [sizes]: removedSizes } } : {}),
     ...(cuts.length ? { cuts } : {}),

@@ -15,7 +15,7 @@ import { t } from './i18n.ts'
 import type { CanvasSheet, ColumnType, TableSheet } from './model.ts'
 import { normalize } from './select.ts'
 import { mapProp, sheetNames, shiftReader } from './addresses.ts'
-import { countShown, filterAfter, filteredOut, filterOf, ownFilter, planCondition, planFilterOff, planFilterOn, planReapply, planShowRow, planSort, planUnfit, setOwnFilter, type FilterBox, type SheetFilter, type ValueAt } from './sheetfilter.ts'
+import { carried, countShown, FILTER_BY, filterAfter, filteredOut, filterOf, ownFilter, planCondition, planFilterOff, planFilterOn, planReapply, planShowRow, planSort, planUnfit, setOwnFilter, type FilterBox, type SheetFilter, type ValueAt } from './sheetfilter.ts'
 import { runAt } from './outline.ts'
 import { cellKey } from './cellformula.ts'
 import { applyPatch, type Patch, type Store } from './store.ts'
@@ -32,6 +32,8 @@ export interface SheetFilterHost {
   strip(n: { message: string; action: { label: string; run: () => void } } | null): void
   /** rows or columns of a spreadsheet were put in or taken out by somebody else */
   onLines(f: (l: { sheet: string; axis: 'row' | 'col'; at: number; count: number }) => void): void
+  /** …or records of a list went to other rows, by somebody else's sort (-1: gone) */
+  onSeats(f: (s: { sheet: string; to: (row: number, col: number) => number }) => void): void
 }
 export interface SheetFilterUi {
   /** on for the list here, or off */
@@ -221,6 +223,20 @@ export function installSheetFilter(h: SheetFilterHost): SheetFilterUi {
     for (const [id, w] of [...wrote]) if (w.sheet === l.sheet) { wrote.delete(id); const k = key(w.key); if (k) wrote.set(`${w.sheet} ${k}`, { ...w, key: k }) }
     if (hides?.sheet === l.sheet) { const k = key(hides.key), was = hides.key; if (!k) { hides = null; h.strip(null) } else if (k !== was) where(l.sheet, k) }
     if (sorted?.sheet === l.sheet) sorted = { ...sorted, cells: new Map([...sorted.cells].flatMap(([k, x]) => { const n = key(k); return n ? [[n, x] as [string, string]] : [] })) }
+  })
+  h.onSeats((l) => { // (after a sort these are where their record is)
+    const key = (k: string): string | null => { const p = canvasPos(k), r = p ? l.to(p.row, p.col) : -1; return !p || r < 0 ? null : canvasKey(r, p.col) }
+    moved.add(l.sheet)
+    const went = [...wrote].filter(([, w]) => w.sheet === l.sheet)
+    for (const [id] of went) wrote.delete(id)
+    for (const [, w] of went) { const k = key(w.key), c = k === null ? undefined : (store.doc.sheets.find((x) => x.id === l.sheet) as CanvasSheet | undefined)?.cells?.[k]; if (k) wrote.set(`${w.sheet} ${k}`, { ...w, key: k, says: typeof c?.f === 'string' && w.says[0] === '=' ? says(c) : w.says }) }
+    if (hides?.sheet === l.sheet) { const k = key(hides.key), was = hides.key; if (!k) { hides = null; h.strip(null) } else if (k !== was) where(l.sheet, k) }
+    if (sorted?.sheet === l.sheet) sorted = null
+    // (what a reader filtered for themselves are records as well)
+    const o = mine.get(l.sheet), s = store.doc.sheets.find((x) => x.id === l.sheet)
+    if (!o || !s) return
+    const to = Object.fromEntries(Object.entries(o).map(([k, v]) => { const e = v as { c?: unknown; hidden?: unknown }; if (!k.startsWith(FILTER_BY) || typeof e?.c !== 'number' || !Array.isArray(e.hidden)) return [k, v]; return [k, { ...e, hidden: carried(e.hidden as Array<[number, number]>, (r) => l.to(r, e.c as number)) }] }))
+    mine.set(l.sheet, to); setOwnFilter(s, to)
   })
   h.onLines((l) => { // (rows the author puts in and takes out move those that this reader's filter hides)
     const o = mine.get(l.sheet), s = store.doc.sheets.find((x) => x.id === l.sheet)

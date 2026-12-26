@@ -228,14 +228,14 @@ try {
       await joins('  and the copy joins it on opening', copy, room)
       ok(await p.evaluate(() => !document.querySelector('.dx-dirty').hidden), '  this file is marked unsaved: it has to learn it is shared')
       const stamped = docIn(copy).collab.sync
-      ok(act === 'invite' ? stamped?.v === 4 && stamped.log === undefined : stamped === undefined, act === 'invite' ? '  the copy carries the sync state, so it can be edited away and come back' : '  the copy carries no sync state')
+      ok(act === 'invite' ? stamped?.v === 5 && stamped.log === undefined : stamped === undefined, act === 'invite' ? '  the copy carries the sync state, so it can be edited away and come back' : '  the copy carries no sync state')
       {
         await edit(p, 'kept'); await p.waitForTimeout(200)
         const own = docIn(await save(p)), api = docIn(await p.evaluate(() => window.bento.serialize()))
-        ok(own.collab.sync?.v === 4 && JSON.stringify(own.collab.sync) === JSON.stringify(api.collab.sync), '  this file carries it once saved, the same however it is written')
+        ok(own.collab.sync?.v === 5 && JSON.stringify(own.collab.sync) === JSON.stringify(api.collab.sync), '  this file carries it once saved, the same however it is written')
         ok(!(await p.evaluate(() => 'sync' in window.bento.doc.collab)), '  and the open workbook does not')
         ok(docIn(await saveMenu(p, 'Save as template…')).collab === undefined, '  a template made from it carries nothing')
-        ok(docIn(await saveMenu(p, 'Save a copy…')).collab.sync?.v === 4, '  “Save a copy…” writes what a save does')
+        ok(docIn(await saveMenu(p, 'Save a copy…')).collab.sync?.v === 5, '  “Save a copy…” writes what a save does')
       }
       await joins('  and once saved it joins too', await save(p), room)
       await p.context().close()

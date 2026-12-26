@@ -47,7 +47,7 @@ import { acceptsRef, refText, type Pos } from './pointref.ts'
 import { attachFormulaAssist } from './fnassist.ts'
 import { t } from './i18n.ts'
 import { resizeColumn, autoFitWidth, hiddenSet, readFrozen, insertRowsAt } from './rowcol.ts'
-import { countShown, filteredOut, filterOf, hiddenRows, ownFilter, unfiltered } from './sheetfilter.ts'
+import { countShown, filteredOut, filterOf, followRow, hiddenRows, ownFilter, unfiltered } from './sheetfilter.ts'
 import { outlineOf, runAt, visibleFrom, spanShowing, planGroup, planUngroup, planToggle, planShowLevel, type Axis } from './outline.ts'
 import { OutlineBar, type BarAct } from './outlinebar.ts'
 import {
@@ -2399,6 +2399,47 @@ export class Grid {
       const l = this.colLefts(cv, at + n + 1)
       if (l[at] - GUTTER_W < this.scroller.scrollLeft) this.scroller.scrollLeft += d * (l[at + n] - l[at])
     }
+  }
+
+  /**
+   * Somebody else sorted a list here, and records lie in other rows. What is being typed goes to the record it was begun
+   * in, and so does the cursor, when it is on one cell: what is typed next is meant for what is seen. A range stays, but
+   * not while somebody types in the bar (`bar`).
+   * Returns the cell it was on and the one it is on now, or null.
+   */
+  recordsMoved(s: { sheet: string; to: (row: number, col: number) => number }, bar = false): { row: number; col: number; to: number } | null {
+    docChanged(this.store.doc)
+    this.cvDirty = true
+    const m = this.copyMark, b = m?.box
+    if (m && b && m.sheet === s.sheet) {
+      let same = true
+      for (let c = b.left; same && c <= Math.min(b.right, b.left + 200); c++) for (let r = b.top; same && r <= Math.min(b.bottom, b.top + 5_000); r++) if (s.to(r, c) !== r) same = false
+      if (!same) this.copyMark = null // (what was copied can still be pasted)
+    }
+    if (s.sheet !== this.sheetId || !this.canvas) return null
+    const e = this.cvEditing, cur = this.sel.cursor, all = this.sel.ranges(), box = this.sel.bounds(), single = all.length === 1 && box.top === box.bottom && box.left === box.right, on = e && !e.pt ? e : single || bar ? cur : null
+    if (!on) return null
+    const { row, col } = on, to = s.to(row, col)
+    if (to === row) return null
+    if (e && !e.pt) {
+      const cell = this.table.querySelector<HTMLElement>('.dg-editing')
+      if (to < 0) {
+        this.cvEditing = null
+        this.editorMoved = null
+        if (cell) { cell.onblur = null; cell.remove(); this.onEditLost?.('row', cell.textContent ?? '') }
+        return null
+      }
+      if (cell) {
+        const text = cell.textContent ?? '', now = followRow(text, row, to), c = now === text ? null : this.caretIn(cell)
+        if (now !== text) { cell.textContent = now; if (c) this.setCaret(cell, followRow(text.slice(0, c.start), row, to).length, followRow(text.slice(0, c.end), row, to).length) }
+        this.editorMoved?.((x) => followRow(x, row, to))
+      }
+      this.point = null
+      e.row = to
+    }
+    // (of a range what is typed in the bar goes to one cell: that one is what is selected then)
+    if (to >= 0 && cur.row === row && cur.col === col && (single || bar)) { if (single) for (const p of [cur, all[0].anchor, all[0].head]) p.row = to; else this.sel.moveTo(to, col) }
+    return { row, col, to }
   }
 
   /** The ants, as a box over the rows; `place` turns a Box into geometry. */

@@ -16,7 +16,7 @@ export const NOT_READ = {
 const unread = (k: string): boolean => (NOT_READ.canvas as readonly string[]).includes(k.slice(0, k.indexOf(':') + 1) || k)
 /** Does this edit change nothing but cells of spreadsheets, and what no formula reads? */
 export function cellsOnly(patches: readonly Patch[]): boolean {
-  return patches.every((p) => p.op === 'setCanvasCells' || p.op === 'setCanvasSizes' || p.op === 'setComment' || p.op === 'setTitle'
+  return patches.every((p) => p.op === 'setCanvasCells' || p.op === 'sortCells' || p.op === 'setCanvasSizes' || p.op === 'setComment' || p.op === 'setTitle'
     || (p.op === 'setSheetProps' && [...Object.keys(p.props), ...(p.drop ?? [])].every(unread)))
 }
 

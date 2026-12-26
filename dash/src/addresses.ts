@@ -31,6 +31,8 @@ export interface Reader {
   span(sheet: string, axis: AxisName, lo: number, hi: number): [number, number] | null
   /** these lines and no others: what is put in among them later is not one of them */
   lines(sheet: string, axis: AxisName, lo: number, hi: number): Array<[number, number]>
+  /** …and of the records that lie in these rows in this column, where a list was sorted (sync/order.ts) */
+  records?(sheet: string, col: number, lo: number, hi: number): Array<[number, number]>
   /** something that sits at a line and is not gone with it */
   near(sheet: string, axis: AxisName, i: number): number
   /** a count of lines from the top, `n` > 0 */
@@ -218,7 +220,7 @@ function read(sheet: string, key: string, v: unknown, m: Reader): unknown {
       if (!isObj(v) || !isN(v.c)) return v
       const c = m.span(sheet, 'col', v.c, v.c)
       if (!c) return undefined
-      return { ...v, c: c[0], ...(Array.isArray(v.hidden) ? { hidden: hiddenLines(v.hidden, sheet, 'row', m) } : {}) }
+      return { ...v, c: c[0], ...(Array.isArray(v.hidden) ? { hidden: hiddenLines(v.hidden, sheet, 'row', m, v.c) } : {}) }
     }
     case 'pageSetup': {
       if (!isObj(v)) return v
@@ -255,10 +257,11 @@ function read(sheet: string, key: string, v: unknown, m: Reader): unknown {
     default: return v
   }
 }
-/** rows that are hidden, one by one: a row put in among them shows, and one that is gone is hidden again when it is back */
-function hiddenLines(runs: unknown[], sheet: string, axis: AxisName, m: Reader): unknown[] {
+/** rows that are hidden, one by one: a row put in among them shows, and one that is gone is hidden again when it is back.
+ *  `col`: what a condition on this column hid are its records, and they stay hidden wherever somebody's sort takes them */
+function hiddenLines(runs: unknown[], sheet: string, axis: AxisName, m: Reader, col?: number): unknown[] {
   runs = apart(runs, axis)
-  const to = runs.flatMap((e) => (Array.isArray(e) && isN(e[0]) && isN(e[1]) ? m.lines(sheet, axis, e[0], e[1]) as unknown[] : [e]))
+  const to = runs.flatMap((e) => (Array.isArray(e) && isN(e[0]) && isN(e[1]) ? (col !== undefined && m.records ? m.records(sheet, col, e[0], e[1]) : m.lines(sheet, axis, e[0], e[1])) as unknown[] : [e]))
   const many = (l: unknown[]): number => l.reduce((n: number, e) => (Array.isArray(e) && typeof e[0] === 'number' && typeof e[1] === 'number' ? n + e[1] - e[0] + 1 : n), 0)
   if (!m.ids && many(to) < many(runs)) m.lost++
   return m.ids ? to : joined(to.sort((x, y) => (Array.isArray(x) && Array.isArray(y) ? x[0] - y[0] : 0)))

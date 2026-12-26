@@ -24860,15 +24860,19 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **Editing under a filter, as in Excel:** copy, cut, paste special, clear, fill (what it reads, too), ⌘Enter, checkboxes, splitting text, formatting and deleting rows leave alone what a filter hides. A paste goes into the rows as they lie and says how many cells do
   not show. Rows hidden by hand or folded away are in all of it, as before. Sorting puts the cells of the rows that show in order; hidden rows stay where they are, and dash says so. It is
   refused over merged cells, spilled arrays and placed tables.
-- **Typing in a list while somebody else sorts it:** a sort writes cells, and the later of two edits of one cell stands, so a record can lose the value that the sort had put there. Within 15 seconds
-  whoever sorted is told which cell it was, and whoever typed is told when their text is replaced. Two who worked apart for longer are not told. A sort that moves rows as a whole would solve it; not built.
+- **A sort moves records, and writes no cell** (2026-12-26, the coordinator's decision; docs/dash-collab.md §6.9f). A cell is known by its record, which goes by the name of the row it began in, and its column. A
+  sort is one value for the sheet: which record lies in which row. So what somebody types while another sorts stands in the record it was typed for, whether they were away for a second or for days, and undo takes
+  it back there. Two sorts at the same moment: the later one stands whole, and whoever made the other is told. A delete says which record it meant, so that record goes and no other: the first plan, that a sort
+  gives way to a delete, was not needed. A filter hides records, wherever a sort that was made at the same moment puts them. Fifty sorts are kept as one.
+- **Where a sort still writes cells:** in a list with a formula that reads another row by its place (a running total). There the later of two edits of one cell stands, and within 15 seconds whoever sorted is told
+  which cell it was. Formulas that read their own row, `$` rows and whole columns move with their record.
 - **What dash does on opening is no undo step** (`Store.commitForGood`): undo would hide other rows than were hidden.
 - **Who may only read** can filter on their own screen: other fields for the sheet, in memory only (`setOwnFilter`), in no file and no edit. SUBTOTAL and AGGREGATE follow, and dash says so.
 - **A protected sheet** is not filtered, unless its owner allows it (`protect.filter`, Excel's "Use AutoFilter"). An older dash ignores the field.
-- **dash's `SYNC_V` is 4** (2026-12-26, the coordinator's decision). Version 3 was only in development builds of this branch. They do not move the hidden rows, and passed on a room and a
-  file with others hidden. The two take nothing from each other live, neither edits nor the room's snapshot. The version 4 window says that somebody is there with an older dash, or with a newer
+- **dash's `SYNC_V` is 5** (2026-12-26, the coordinator's decision). Versions 3 and 4 were only in development builds of this branch. Version 3 does not move the hidden rows, and passed on a room and a
+  file with others hidden; neither knows of a sort that moves records, and each would show a sorted list in its old order with the new values. Two versions take nothing from each other live, neither edits nor the room's snapshot. The newer window says that somebody is there with an older dash, or with a newer
   one, or that the room still holds edits of an older one; a version 3 build cannot be taught to, and says nothing. In a room used by both, each writes its snapshot over the other's, so somebody
-  who joins then may wait for edits until one who has them is there. No such build was released. A FILE of version 3 is read with its state, so that edits its author has not sent yet reach the others; one of version 2
-  opens as a fresh copy, as before. Guarded by `scripts/test-dash-previous-version.ts`, with the real build.
+  who joins then may wait for edits until one who has them is there. No such build was released. A FILE of version 3 or 4 is read with its state, so that edits its author has not sent yet reach the others; one of version 2
+  opens as a fresh copy, as before. Guarded by `scripts/test-dash-previous-version.ts`, with the real builds.
 - **Size:** hidden rows are runs. Every other one of 100,000 rows is 690,000 characters in the file and on the wire, a block of them 70. Guarded by `scripts/test-dash-sheetfilter.ts` and
   `test-dash-sheetfilter-browser.mjs`.

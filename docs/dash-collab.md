@@ -696,6 +696,27 @@ on, also when the renaming is undone.
 
 Held by the random runs `dsnap`, `dtwo`, `dthree`, `droom`, `dkind` and `dkind3` in `scripts/test-dash-people.ts`.
 
+### 6.9f A list that is sorted
+
+A cell's identity is its RECORD and its column. A record goes by the name of the row it began in, and until somebody sorts each lies in its own row. So nothing changes for a sheet that nobody sorted, in
+its file, its edits or its state (`sync/order.ts`).
+
+- **The order is one value for the sheet** (`srt`, and `lines.o` in the file): for each group of columns its records and the rows they lie in, as runs. The later sort stands, whole. It covers what earlier ones
+  left as it was, so neither the state nor the file grows with the number of sorts.
+- **What is typed says the record** it was typed for, by the order its author saw. Everything that is kept by cell (registers, stash, text of deleted rows, undo) does the same.
+- **Formulas:** a reference to the formula's own row is one to its record (`Own`), whole rows and the range of an Excel array formula too. Any other relative row is a place. After a sort such a place may be the
+  row that the formula lies in now, and its text cannot tell the two apart: then it is remembered beside the cell which one was meant (`alike`), as for a reference that a delete cut short. If a formula in the
+  rows that move reads another row, the sort writes cells as before (`planSort`); undo and redo move records all the same, and what the store cannot say in text is written after it (`sortedHere`).
+- **A deleted row** takes along the record that its author saw in it: the delete names it (`recs`, `lines.d`) where it is not the one that began there. If somebody sorted at the same moment, that record lies in
+  another row and another record in this one. Then the record left without a row takes the row left without a record, in order (`seatsOf`). This is worked out from what is known and is no edit, so it does not matter
+  who heard of what first, and an undone delete gives all of it back. If two delete one record, each in another row, two rows went for one record: one comes back, as an edit (`tooMany`, `rowsBack`).
+- **A filter's hidden rows** are named by their records in the filtered column. A filter and a sort at the same moment: the same records are hidden.
+- **Undo of a sort** is a sort. It is refused when somebody else has sorted since.
+- **On the screen** (`onSeats`): an open cell, the text in the bar, the cursor on one cell and a reader's own filter go with their record, and that is said.
+- **Hostile values:** an order in which a record has two rows or none is no order; both lists have an end (`readGroups`, `readMeant`), and only cells that there are cost time (`seat`).
+
+Not moved, as before: comments, row heights, rules and merged cells, which belong to places. Held by `scripts/test-dash-sort-people.ts`: every value says for which record it was typed.
+
 ### 6.9d What another copy may say
 
 A peer, a relay and a file are untrusted, and an edit is looked at as closely as a whole document

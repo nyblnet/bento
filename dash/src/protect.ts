@@ -59,7 +59,7 @@ import { parseRange, parseRef } from './a1.ts'
 import type { Patch } from './store.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, Sheet, TableSheet } from './model.ts'
 import { placedOn } from './placement.ts'
-import { isFilterKey } from './sheetfilter.ts'
+import { isFilterKey, sortedKeys } from './sheetfilter.ts'
 
 export type ProtectMode = 'warn' | 'block'
 
@@ -135,6 +135,7 @@ export const PATCH_POLICY: Record<Patch['op'], OpPolicy> = {
   refreshBinding: 'sheet',
   shiftCanvas: 'structure',
   setCanvasCells: 'cells',
+  sortCells: 'cells',
   setCanvasSizes: 'sheet',
   hideLines: 'sheet',
   setSheetProps: 'props',
@@ -308,13 +309,13 @@ export function protectionHits(doc: DashDoc, patches: readonly Patch[]): Hit[] {
     const policy: OpPolicy = PATCH_POLICY[p.op] ?? 'structure'
     if (policy === 'exempt') continue
     if (carries && isRefRewrite(doc, p)) continue
-    if (policy === 'cells' && p.op === 'setCanvasCells') {
+    if (policy === 'cells' && (p.op === 'setCanvasCells' || p.op === 'sortCells')) {
       const s = sheetById(doc, p.sheet)
       if (!s || s.kind !== 'canvas') continue
       const sp = sheetProtection(s)
       const ranges = resolvedRanges(doc, s)
       if (!sp && !ranges.length) continue
-      for (const key of Object.keys(p.cells)) {
+      for (const key of p.op === 'sortCells' ? sortedKeys(p) : Object.keys(p.cells)) {
         if (sp && !isUnlocked(s.cells[key])) {
           add({ sheet: s.id, sheetName: s.name, by: 'sheet', mode: sp.mode, cell: key })
         }

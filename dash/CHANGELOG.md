@@ -69,6 +69,12 @@ The version that came out of watching somebody use 0.2.0.
   row does not come or go while you type: press **Apply again**. If somebody else
   filters while you work, dash says so, and where the text is that you had just
   written.
+- **Sorting a spreadsheet's list moves its records.** What a colleague types
+  while you sort lands in the record they typed it for, also when they were
+  offline. If you both sort at the same moment, one order stands for everybody
+  and dash tells whoever made the other. A sort of 10,000 rows sends 50 KB; it
+  was over a megabyte. In a list with a formula that reads another row, such as a
+  running total, a sort still writes the cells anew.
 - **A filter goes to Excel and comes back.** The same rows are hidden, and lists,
   dates, comparisons, text conditions and the largest or smallest are conditions
   you can change. Others, such as above average or a colour, keep their rows

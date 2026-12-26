@@ -24,6 +24,7 @@
 
 import { MAX_L } from './limits.ts'
 import { isUnsafeKey } from './safekey.ts'
+import { groupOf, groupsIn, meantIn, meantJSON, NOTHING, orderJSON, readMeant, readOrder, seatsOf, type Known, type MeantJSON, type OrderJSON, type Seats } from './order.ts'
 
 export type LineId = number | string
 /** `n` lines from `id` on, of one source: the sheet's own lines, or one block */
@@ -133,7 +134,9 @@ export interface AxisJSON {
   /** brought back, the same way */
   back?: Array<[LineId, number, number, string, number?]>
 }
-export type LinesJSON = Record<string, { r?: AxisJSON; c?: AxisJSON }>
+/** `o`: the order somebody sorted a list into, `d`: what deletes meant (order.ts) */
+export interface SheetLinesJSON { r?: AxisJSON; c?: AxisJSON; o?: OrderJSON; d?: MeantJSON }
+export type LinesJSON = Record<string, SheetLinesJSON>
 
 /** The rows, or the columns, of one spreadsheet. */
 export class Axis {
@@ -528,6 +531,16 @@ export class Axis {
     }
     return out
   }
+  /** deleted, whoever put it there */
+  isDead(id: LineId): boolean { const [src, k] = splitId(id); return isDead(this.markAt(src, k)) }
+  /** when it was deleted last, and by whom */
+  offAt(id: LineId): Stamp | undefined { const [src, k] = splitId(id); return this.markAt(src, k)?.off }
+  /** a number for each line, deleted ones too, in the order of the sheet; -1: not heard of */
+  rank(id: LineId): number {
+    if (this.plain) return typeof id === 'number' ? id : -1
+    const hit = this.stretch(id)
+    return hit ? hit[0].i * 2 ** 31 + hit[1] - hit[0].from : -1
+  }
   /** has anybody ever deleted this line? */
   wasOff(id: LineId): boolean { const [src, k] = splitId(id); return !!this.markAt(src, k)?.off }
   /** every line that is deleted now */
@@ -622,29 +635,68 @@ export class Axis {
   }
 }
 
+const NO_SEATS: Seats = { groups: [], left: 0 }
+const knownIn = (j: SheetLinesJSON): Known | null => { const order = j.o ? readOrder(j.o) : null, meant = j.d ? readMeant(j.d) : null; return order || meant?.size ? { ...(order ? { order } : {}), meant: meant ?? new Map() } : null }
 const NONE: Record<AxisName, Axis> = { row: new Axis(MAX_LINES.row), col: new Axis(MAX_LINES.col) }
 
 /** Every spreadsheet's rows and columns. Not changed in place either. */
 export class Lines {
   private readonly m: ReadonlyMap<string, Axis>
-  constructor(m: ReadonlyMap<string, Axis> = new Map()) { this.m = m }
-  get plain(): boolean { return !this.m.size }
+  /** which record lies in which row, where somebody has sorted (order.ts) */
+  private readonly o: ReadonlyMap<string, Known>
+  /** …as it showed at some moment, whatever the rest says */
+  private readonly held: ReadonlyMap<string, Seats>
+  constructor(m: ReadonlyMap<string, Axis> = new Map(), o: ReadonlyMap<string, Known> = new Map(), held: ReadonlyMap<string, Seats> = new Map()) { this.m = m; this.o = o; this.held = held }
+  get plain(): boolean { return !this.m.size && !this.o.size }
+  known(sheet: string): Known { return this.o.get(sheet) ?? NOTHING }
+  private readonly seats_ = new Map<string, Seats>()
+  seats(sheet: string): Seats {
+    if (!this.o.has(sheet) && !this.held.has(sheet)) return NO_SEATS
+    let s = this.held.get(sheet) ?? this.seats_.get(sheet)
+    if (!s) this.seats_.set(sheet, s = seatsOf(this.known(sheet), this.of(sheet, 'row'), this.of(sheet, 'col')))
+    return s
+  }
+  /** the records and rows of the columns that this one is among */
+  private readonly groups_ = new Map<string, Map<LineId, Seats['groups'][number] | undefined>>()
+  private group(sheet: string, col: LineId): Seats['groups'][number] | undefined {
+    const s = this.seats(sheet)
+    if (!s.groups.length) return undefined
+    let m = this.groups_.get(sheet)
+    if (!m) this.groups_.set(sheet, m = new Map())
+    if (!m.has(col)) m.set(col, groupOf(s.groups, this.of(sheet, 'col'), col))
+    return m.get(col)
+  }
+  /** the record that lies in this row */
+  recordAt(sheet: string, row: LineId, col: LineId): LineId { return this.group(sheet, col)?.from.get(row) ?? row }
+  /** the row that this record lies in; null: it is deleted */
+  rowOf(sheet: string, rec: LineId, col: LineId): LineId | null { const g = this.group(sheet, col); return !g ? rec : g.gone?.has(rec) ? null : g.to.get(rec) ?? rec }
+  /** the records in a row as somebody sees it, where they are not the row's own */
+  meantBy(sheet: string, row: LineId): Array<[LineId, LineId, LineId]> { return this.seats(sheet).groups.flatMap((g) => { const r = g.from.get(row); return r === undefined || r === row ? [] : [[g.c[0], g.c[1], r] as [LineId, LineId, LineId]] }) }
+  /** …and in a row that is deleted: those that went with it */
+  meantWith(sheet: string, row: LineId): Array<[LineId, LineId, LineId]> { const k = this.known(sheet), rows = this.of(sheet, 'row'), cols = this.of(sheet, 'col'); return groupsIn(k, rows, cols).map((g) => [g.c[0], g.c[1], meantIn(k, rows, cols, g, row)]) }
+  sorted(sheet: string): boolean { return this.seats(sheet).groups.length > 0 }
+  withKnown(sheet: string, k: Known): Lines { return k === this.known(sheet) ? this : new Lines(this.m, new Map(this.o).set(sheet, k), this.held) }
+  /** …and as it showed then, until `freed` */
+  holding(sheet: string, s: Seats): Lines { return new Lines(this.m, this.o, new Map(this.held).set(sheet, s)) }
+  freed(sheet: string): Lines { if (!this.held.has(sheet)) return this; const h = new Map(this.held); h.delete(sheet); return new Lines(this.m, this.o, h) }
+  get holds(): string[] { return [...this.held.keys()] }
   of(sheet: string, axis: AxisName): Axis { return this.m.get(`${axis[0]}${sheet}`) ?? NONE[axis] }
   /** has a row or column of this sheet ever been put in or taken out? */
-  moved(sheet: string): boolean { return this.m.has(`r${sheet}`) || this.m.has(`c${sheet}`) }
-  with(sheet: string, axis: AxisName, x: Axis): Lines { return new Lines(new Map(this.m).set(`${axis[0]}${sheet}`, x)) }
+  moved(sheet: string): boolean { return this.m.has(`r${sheet}`) || this.m.has(`c${sheet}`) || this.o.has(sheet) }
+  with(sheet: string, axis: AxisName, x: Axis): Lines { return new Lines(new Map(this.m).set(`${axis[0]}${sheet}`, x), this.o, this.held) }
   /** …with one sheet's as a file or a peer has them */
-  having(sheet: string, j: { r?: AxisJSON; c?: AxisJSON }): Lines {
-    const m = new Map(this.m)
+  having(sheet: string, j: SheetLinesJSON): Lines {
+    const m = new Map(this.m), o = new Map(this.o), k = knownIn(j)
+    if (k) o.set(sheet, k); else o.delete(sheet)
     for (const [a, axis] of [['r', 'row'], ['c', 'col']] as const) if (j[a]) m.set(`${a}${sheet}`, Axis.fromJSON(axis, j[a])); else m.delete(`${a}${sheet}`)
-    return new Lines(m)
+    return new Lines(m, o)
   }
-  sheetJSON(s: string): { r?: AxisJSON; c?: AxisJSON } {
-    const r = this.of(s, 'row').toJSON(), c = this.of(s, 'col').toJSON()
-    return { ...(Object.keys(r).length ? { r } : {}), ...(Object.keys(c).length ? { c } : {}) }
+  sheetJSON(s: string): SheetLinesJSON {
+    const r = this.of(s, 'row').toJSON(), c = this.of(s, 'col').toJSON(), k = this.known(s)
+    return { ...(Object.keys(r).length ? { r } : {}), ...(Object.keys(c).length ? { c } : {}), ...(k.order ? { o: orderJSON(k.order) } : {}), ...(k.meant.size ? { d: meantJSON(k.meant) } : {}) }
   }
-  get clock(): number { return Math.max(0, ...[...this.m.values()].map((x) => x.clock)) }
-  sheets(): string[] { return [...new Set([...this.m.keys()].map((k) => k.slice(1)))] }
+  get clock(): number { let l = 0; for (const x of this.m.values()) l = Math.max(l, x.clock); for (const k of this.o.values()) { l = Math.max(l, k.order?.at[0] ?? 0); for (const s of k.meant.values()) l = Math.max(l, s.at[0]) } return l }
+  sheets(): string[] { return [...new Set([...[...this.m.keys()].map((k) => k.slice(1)), ...this.o.keys()])] }
 
   toJSON(): LinesJSON {
     const out: LinesJSON = {}
@@ -652,12 +704,14 @@ export class Lines {
     return out
   }
   static fromJSON(j: LinesJSON | undefined): Lines {
-    const m = new Map<string, Axis>()
+    const m = new Map<string, Axis>(), o = new Map<string, Known>()
     for (const [s, x] of Object.entries(j ?? {})) {
+      const k = knownIn(x)
+      if (k) o.set(s, k)
       if (x.r) m.set(`r${s}`, Axis.fromJSON('row', x.r))
       if (x.c) m.set(`c${s}`, Axis.fromJSON('col', x.c))
     }
-    return new Lines(m)
+    return new Lines(m, o)
   }
 }
 
@@ -675,7 +729,7 @@ export const isRuns = (v: unknown): v is LineRun[] => Array.isArray(v) && v.leng
 export const isBeside = (v: unknown): v is LineRun[] => (Array.isArray(v) && Array.isArray(v[0]) && v[0][1] === 0 && typeof v[0][0] === 'string' && isLineId(v[0][0]) ? isRuns(v.slice(1)) : isRuns(v))
 /** What one sheet's file or a peer says of its lines: is it that at all, and does it hang together?
  *  `words`: something said of lines (which are hidden), not the lines themselves. */
-export function readLines(v: unknown, words = false): { r?: AxisJSON; c?: AxisJSON } | null {
+export function readLines(v: unknown, words = false): SheetLinesJSON | null {
   if (!obj(v)) return null
   for (const k of ['r', 'c']) {
     const x = v[k]
@@ -700,5 +754,6 @@ export function readLines(v: unknown, words = false): { r?: AxisJSON; c?: AxisJS
         || (m[4] !== undefined && (!clock(m[4]) || (steps += m[1] as number) > 200_000 || !clock((m[2] as number) + (m[1] as number) * (m[4] as number))))) return null
     }
   }
-  return { ...(obj(v.r) ? { r: v.r as AxisJSON } : {}), ...(obj(v.c) ? { c: v.c as AxisJSON } : {}) }
+  if (!words && ((v.o !== undefined && !(readOrder(v.o) && clock((v.o as unknown[])[0]))) || (v.d !== undefined && !readMeant(v.d)))) return null
+  return { ...(obj(v.r) ? { r: v.r as AxisJSON } : {}), ...(obj(v.c) ? { c: v.c as AxisJSON } : {}), ...(words || v.o === undefined ? {} : { o: v.o as OrderJSON }), ...(words || v.d === undefined ? {} : { d: v.d as MeantJSON }) }
 }

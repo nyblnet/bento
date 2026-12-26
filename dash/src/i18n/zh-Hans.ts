@@ -42,6 +42,8 @@ export const zhHans: Catalog = {
   "Excel has no such condition as the filter of “{sheet}” on column {columns}. The export hides the same rows, without it.": "Excel 没有与“{sheet}”第 {columns} 列的筛选相同的条件。导出会隐藏相同的行，但不含该条件。",
   "Somebody else deleted this column.": "其他人删除了此列。",
   "“{text}”, which you wrote in {cell}, was just replaced by somebody else.": "你在 {cell} 中输入的“{text}”刚刚被其他人替换。",
+  "Somebody else sorted this list. The cell you were in is {cell} now.": "其他人对此列表进行了排序。你原来所在的单元格现在是 {cell}。",
+  "Somebody else sorted “{sheet}” at the same moment, and their order stands. If you need yours, sort again.": "其他人同时对“{sheet}”进行了排序，并以其顺序为准。如需你的顺序，请重新排序。",
   "Somebody else wrote in {cell} while you sorted. What the sort had put there is gone: look at that row, or undo the sort.": "你排序时，其他人在 {cell} 中输入了内容。排序放到那里的内容已丢失：请检查该行，或撤销排序。",
   "Somebody else changed the filter: {n} of {all} rows show.": "其他人更改了筛选：显示 {all} 行中的 {n} 行。",
   "Select the list to filter, with its headers in the first row.": "请选择要筛选的列表，首行须为标题。",

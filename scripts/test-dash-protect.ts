@@ -184,6 +184,9 @@ const GUARDED: Record<string, [Patch, Patch]> = {
   setCanvasCells: [
     { op: 'setCanvasCells', sheet: 'c1', cells: { A1: { v: 'typed' } } },
     { op: 'setCanvasCells', sheet: 'c3', cells: { A1: { v: 'typed' } } }],
+  sortCells: [
+    { op: 'sortCells', sheet: 'c1', c0: 0, c1: 2, rows: [0, 2], from: [2, 0] },
+    { op: 'sortCells', sheet: 'c3', c0: 0, c1: 2, rows: [0, 2], from: [2, 0] }],
   setCanvasSizes: [
     { op: 'setCanvasSizes', sheet: 'c1', cols: { A: 200 } },
     { op: 'setCanvasSizes', sheet: 'c3', cols: { A: 200 } }],

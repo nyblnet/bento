@@ -6,7 +6,7 @@
 //   node scripts/test-dash-comment-oldbuild.ts     (SEEDS=400 for a deeper run)
 //
 // THE QUESTION. A build from before thread parts speaks sync version 2; this one
-// speaks 4 (crdt.ts SYNC_V). In one room the two must ignore each other's live
+// speaks 5 (crdt.ts SYNC_V). In one room the two must ignore each other's live
 // frames and snapshots, both ways; a file the old build saved must open with its
 // threads intact and rejoin as a fresh copy; and the up-to-date copies must
 // always agree. At version 2 they did not: the old build's file kept the part
@@ -235,7 +235,7 @@ const NEWS = await import(pathToFileURL(join(ROOT, 'dash/src/sync/session.ts')).
 const OLDS = await import(pathToFileURL(join(dir, 'dash/src/sync/session.ts')).href)
 const NEWM = await import(pathToFileURL(join(ROOT, 'dash/src/model.ts')).href)
 const OLDM = await import(pathToFileURL(join(dir, 'dash/src/model.ts')).href)
-ok(NEW.crdt.SYNC_V === 4 && OLDB.crdt.SYNC_V === 2, `this build speaks version ${NEW.crdt.SYNC_V}, the old one ${OLDB.crdt.SYNC_V}`)
+ok(NEW.crdt.SYNC_V === 5 && OLDB.crdt.SYNC_V === 2, `this build speaks version ${NEW.crdt.SYNC_V}, the old one ${OLDB.crdt.SYNC_V}`)
 
 const shared = (): any => ({ ...fresh(), collab: { room: 'wR', key: 'k', on: true } })
 class Copy {

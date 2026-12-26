@@ -70,6 +70,14 @@ export class Readers {
       for (let l = Math.max(0, b[1]) + ROWS, r = Math.min(ROWS - 1, b[3]) + ROWS + 1; l < r; l >>= 1, r >>= 1) { if (l & 1) fn(m, l++); if (r & 1) fn(m, --r) }
     }
   }
+  /** does any formula read this cell? */
+  read(k: string, p: { at: number; row: number; col: number }): boolean {
+    if (this.cells.has(k)) return true
+    if (!this.parts.has(`${p.at}:${p.col}`) && !this.parts.has(`${p.at}:-1`)) return false
+    let any = false
+    this.at(p.at, p.row, p.col, () => { any = true })
+    return any
+  }
   private at(at: number, row: number, col: number, fn: (r: Range) => void): void {
     for (const c of [col, -1]) {
       const m = this.parts.get(`${at}:${c}`)

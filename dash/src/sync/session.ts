@@ -260,6 +260,11 @@ export class SyncSession {
       for (const f of this.lineListeners) f(s, own)
     }
     this.state.onTaken = (s) => this.onTaken?.(s)
+    this.state.onOutsorted = (sheet) => this.onOutsorted?.(sheet)
+    this.state.onSeats = (s) => {
+      for (const p of this.peersMap.values()) if (p.sheet === s.sheet && p.sel?.k === 'cv') { const r = s.to(p.sel.r, p.sel.c); if (r >= 0 && p.sel.r0 === p.sel.r1) p.sel = { ...p.sel, r, r0: r, r1: r } }
+      for (const f of this.seatListeners) f(s)
+    }
     this.state.onKept = (s) => this.onKept?.(s)
     this.state.onRefused = () => this.onRefused?.()
     this.readAhead(this.state)
@@ -365,6 +370,10 @@ export class SyncSession {
     this.broadcast({ t: 'ops', a: this.actor, ops })
   }
   /** rows or columns were put in on screen, or taken out; `own`: by this person */
+  /** somebody else sorted a list (crdt.ts) */
+  onSeats(fn: (s: { sheet: string; to: (row: number, col: number) => number }) => void) { this.seatListeners.add(fn) }
+  private seatListeners = new Set<(s: { sheet: string; to: (row: number, col: number) => number }) => void>()
+  onOutsorted?: (sheet: string) => void
   onLines(fn: (s: { sheet: string; axis: 'row' | 'col'; at: number; count: number }, own: boolean) => void) { this.lineListeners.add(fn) }
   private lineListeners = new Set<(s: { sheet: string; axis: 'row' | 'col'; at: number; count: number }, own: boolean) => void>()
   /** …with something in them that this person had just typed */
@@ -1350,6 +1359,7 @@ export class SyncSession {
     for (const s of this.store.doc.sheets) if (s.kind === 'canvas') for (const axis of ['row', 'col'] as const) {
       for (const m of was.lines.of(s.id, axis).stepsTo(r.state.lines.of(s.id, axis))) r.state.onLines?.({ sheet: s.id, axis, ...m }, false)
     }
+    for (const s of this.store.doc.sheets) if (s.kind === 'canvas') r.state.saySeats(s.id, was.lines)
     this.afterRemoteChange()
   }
 

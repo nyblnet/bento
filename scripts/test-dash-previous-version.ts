@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-// SYNC VERSION 3 AND 4. A build of version 3 knows no filter on a spreadsheet and does not move the rows that one hides.
-// The two are in no room together, and this one says so; a FILE of version 3 opens here with everything in it, what its
+// SYNC VERSIONS 3, 4 AND 5. A build of version 3 knows no filter on a spreadsheet and does not move the rows that one hides;
+// one of version 4 does not know that a sorted list is an order of records. They are in no room with this one, and this one says
+// so; a FILE of theirs opens here with everything in it, what its
 // author wrote and nobody has received included, and takes it to the others.
 //
 //   node scripts/test-dash-previous-version.ts
@@ -23,18 +24,9 @@ const g = globalThis as Any; g.WebSocket = class { constructor() { throw new Err
 let checks = 0, failures = 0
 const ok = (c: unknown, m: string, why?: unknown): void => { checks++; if (!c) failures++; console.log(`  ${c ? 'ok  ' : 'FAIL'}  ${m}${c || why === undefined ? '' : `\n        ${(JSON.stringify(why) ?? '').slice(0, 700)}`}`) }
 
-const ROOT = resolve(import.meta.dirname, '..'), OLD = '054e90388efe04b28c5c69db4addc193391d5b6e'
-const has = (): boolean => { try { execFileSync('git', ['-C', ROOT, 'cat-file', '-e', `${OLD}^{commit}`], { stdio: 'ignore' }); return true } catch { return false } }
-for (let i = 0; i < 6 && !has(); i++) { if (i) execFileSync('sleep', [String(i)]); try { const why = shallowFetch(ROOT, ['origin', OLD]); if (why) { console.log(`  (not fetched: ${why})`); break } } catch (e) { console.log(`  (${String((e as Error).message).split('\n')[0]})`) } }
-ok(has(), `the build of version 3 is here (${OLD.slice(0, 9)})`)
-if (failures) process.exit(1)
-const dir = mkdtempSync(join(tmpdir(), 'dash-v3-'))
-process.on('exit', () => rmSync(dir, { recursive: true, force: true }))
-execFileSync('sh', ['-c', 'git -C "$1" archive "$2" dash/src kernel/src | tar -x -C "$3"', 'sh', ROOT, OLD, dir])
+const ROOT = resolve(import.meta.dirname, '..'), OLDS = [[3, '054e90388efe04b28c5c69db4addc193391d5b6e'], [4, '45e8d4cdd492a4c3d83df1434320ef7b3c775d96']] as Array<[number, string]>
 const load = async (root: string): Promise<Any> => { const at = (f: string): string => pathToFileURL(join(root, 'dash/src', f)).href; return { ...(await import(at('store.ts'))), ...(await import(at('model.ts'))), ...(await import(at('sync/session.ts'))), V: (await import(at('sync/crdt.ts'))).SYNC_V } }
-const NEW = await load(ROOT), PREV = await load(dir)
-ok(NEW.V === 4 && PREV.V === 3, 'this build speaks version 4, that one 3', [NEW.V, PREV.V])
-
+const NEW = await load(ROOT)
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T, wait = (ms = 1): Promise<void> => new Promise((r) => setTimeout(r, ms))
 class Copy {
   store: Any; s: Any; out: Any[] = []; told: string[] = []; b: Any
@@ -51,17 +43,29 @@ const settle = async (l: Copy[]): Promise<void> => { for (let i = 0; i < 80; i++
 const FILE = JSON.stringify({ format: 'bento/dash', version: 1, docId: 'd', title: 't', modified: '2026-01-01T00:00:00Z', collab: { on: true, room: 'r', key: 'k' }, sheets: [{ id: 's', name: 'S', kind: 'canvas', cells: { A1: { v: 'Name' }, A2: { v: 'Kim' }, A3: { v: 'Bo' } } }] })
 const quit = (l: Copy[]): void => l.forEach((c) => c.s.destroy?.())
 
+for (const [WAS, OLD] of OLDS) {
+console.log(`\nversion ${WAS} and this one`)
+const has = (OLD: string): boolean => { try { execFileSync('git', ['-C', ROOT, 'cat-file', '-e', `${OLD}^{commit}`], { stdio: 'ignore' }); return true } catch { return false } }
+for (let i = 0; i < 6 && !has(OLD); i++) { if (i) execFileSync('sleep', [String(i)]); try { const why = shallowFetch(ROOT, ['origin', OLD]); if (why) { console.log(`  (not fetched: ${why})`); break } } catch (e) { console.log(`  (${String((e as Error).message).split('\n')[0]})`) } }
+ok(has(OLD), `the build of version ${WAS} is here (${OLD.slice(0, 9)})`)
+if (failures) break
+const dir = mkdtempSync(join(tmpdir(), 'dash-v3-'))
+process.on('exit', () => rmSync(dir, { recursive: true, force: true }))
+execFileSync('sh', ['-c', 'git -C "$1" archive "$2" dash/src kernel/src | tar -x -C "$3"', 'sh', ROOT, OLD, dir])
+const PREV = await load(dir)
+ok(NEW.V === 5 && PREV.V === WAS, `this build speaks version 5, that one ${WAS}`, [NEW.V, PREV.V])
+
 {
   const a = new Copy(NEW, FILE), o = new Copy(PREV, FILE); a.s.hello(); o.s.hello(); await settle([a, o]); a.type('B1', 'new'); o.type('B2', 'old'); await settle([a, o]); a.s.hello(); o.s.hello(); await settle([a, o])
   ok(!a.cells().includes('old') && !o.cells().includes('new'), 'in one room neither takes what the other writes', [a.cells(), o.cells()])
   ok(a.told.join() === 'older-dash', 'and this one says that somebody is there with an older dash, once', a.told); const s = o.s.snapshot(), was = a.cells(); a.s.applySnapshot(clone(s.doc), clone(s.state)); ok(a.cells() === was, 'nor its snapshot of the room')
-  a.s.onFrame({ t: 'hello', a: 'someone', pv: 5, vv: {} }); ok(a.told.join() === 'older-dash,newer-dash', '…and with a newer one'); for (const pv of [null, 'x', {}, 1e300, undefined, NaN]) a.s.onFrame({ t: 'hello', a: 'eve', pv, vv: {} }); ok(a.told.length === 2, 'nonsense for a version says nothing', a.told); quit([a, o])
+  a.s.onFrame({ t: 'hello', a: 'someone', pv: 6, vv: {} }); ok(a.told.join() === 'older-dash,newer-dash', '…and with a newer one'); for (const pv of [null, 'x', {}, 1e300, undefined, NaN]) a.s.onFrame({ t: 'hello', a: 'eve', pv, vv: {} }); ok(a.told.length === 2, 'nonsense for a version says nothing', a.told); quit([a, o])
 }
 {
   // two of version 3 work together; one goes away, writes and saves; then everybody has the new one
   const o = new Copy(PREV, FILE), q = new Copy(PREV, FILE); o.s.hello(); q.s.hello(); await settle([o, q]); o.type('B1', 'together'); q.row(1); await settle([o, q])
   o.type('C1', 'alone'); o.row(2); o.type('B3', 'mine'); o.out.splice(0); const f1 = o.save(), want = o.cells(); q.type('D1', 'theirs'); const f2 = q.save()
-  const a = new Copy(NEW, f1), b = new Copy(NEW, f2); ok(a.cells() === want, 'its file opens here with everything in it', [a.cells(), want]); ok(JSON.parse(a.save()).collab.sync.v === 4, 'and is saved as one of version 4')
+  const a = new Copy(NEW, f1), b = new Copy(NEW, f2); ok(a.cells() === want, 'its file opens here with everything in it', [a.cells(), want]); ok(JSON.parse(a.save()).collab.sync.v === 5, 'and is saved as one of version 5')
   a.s.hello(); b.s.hello(); await settle([a, b]); a.s.hello(); b.s.hello(); await settle([a, b])
   ok(a.cells() === b.cells() && ['together', 'alone', 'mine', 'theirs'].every((x) => a.cells().includes(`=${x}`)), 'what was written alone reaches the other, and theirs comes here', [a.cells(), b.cells()]); quit([o, q, a, b])
 }
@@ -81,6 +85,7 @@ const quit = (l: Copy[]): void => l.forEach((c) => c.s.destroy?.())
     const c = win(NEW, L.online, doc); await L.settle(500); ok(c.told.join() === 'older-room' && c.v('B1') === undefined, 'nobody is there any more, and the room holds what the old one wrote: that is said, once', c.told); ok(c.v('C1') === 'new', '…and what this version wrote arrives', c.v('C1')); c.end()
     const f = win(NEW, L.online, here); await L.settle(500); ok(f.v('B1') === 'old 0' && f.v('C1') === 'new', 'the file of the old one opened here: all of both', [f.v('B1'), f.v('C1')]); ok(f.told.join() === '', '…and nothing is said, since nothing is missing', f.told); f.end()
   }
+}
 }
 console.log(`\n${failures ? `FAILED ${failures} of ${checks}` : `ok: ${checks}`} checks`)
 process.exit(failures ? 1 : 0)

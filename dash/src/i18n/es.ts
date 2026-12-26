@@ -42,6 +42,8 @@ export const es: Catalog = {
   "Excel has no such condition as the filter of “{sheet}” on column {columns}. The export hides the same rows, without it.": "Excel no tiene una condición como el filtro de «{sheet}» en la columna {columns}. La exportación oculta las mismas filas, sin ella.",
   "Somebody else deleted this column.": "Otra persona eliminó esta columna.",
   "“{text}”, which you wrote in {cell}, was just replaced by somebody else.": "Otra persona acaba de reemplazar «{text}», que escribiste en {cell}.",
+  "Somebody else sorted this list. The cell you were in is {cell} now.": "Otra persona ordenó esta lista. La celda en la que estabas ahora es {cell}.",
+  "Somebody else sorted “{sheet}” at the same moment, and their order stands. If you need yours, sort again.": "Otra persona ordenó «{sheet}» en el mismo momento, y ese orden es el que queda. Si necesitas el tuyo, vuelve a ordenar.",
   "Somebody else wrote in {cell} while you sorted. What the sort had put there is gone: look at that row, or undo the sort.": "Otra persona escribió en {cell} mientras ordenabas. Lo que la ordenación había puesto ahí se ha perdido: revisa esa fila o deshaz la ordenación.",
   "Somebody else changed the filter: {n} of {all} rows show.": "Otra persona ha cambiado el filtro: se muestran {n} de {all} filas.",
   "Select the list to filter, with its headers in the first row.": "Seleccione la lista que quiere filtrar, con los encabezados en la primera fila.",
