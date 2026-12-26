@@ -370,7 +370,8 @@ export interface TableSheet {
    * One flat register under collab: a move is one write. See placement.ts and
    * docs/dash-unified.md.
    */
-  placed?: { on: string; r: number; c: number }
+  /** `under`: so many cells of that sheet lie under it, and somebody said that they may (growthui.ts) */
+  placed?: { on: string; r: number; c: number; under?: number }
   [extra: string]: unknown
 }
 

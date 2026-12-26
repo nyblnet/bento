@@ -89,6 +89,8 @@ export const ENTRIES = [
   { rig: 'test-dash-hide.ts', tier: 'fast', why: 'dash rows and columns hidden, shown, frozen, on paper and through .xlsx, and the step from Excel\'s kept value to dash\'s; node only (under 1 s)' },
   { rig: 'test-dash-previous-version.ts', tier: 'fast', why: 'dash of sync version 3, the real build, and this one: rooms and files; node only (about 2 s, and a fetch of one commit)' },
   { rig: 'test-dash-sheetfilter.ts', tier: 'fast', why: 'a filter on a dash spreadsheet: what is stored, totals, several people at once, nonsense and size; node only (about 15 s)' },
+  { rig: 'test-dash-grow.ts', tier: 'fast', why: 'a table on a spreadsheet grows when somebody types below it, three people in any order; node only (about 3 s)' },
+  { rig: 'test-dash-grow-browser.mjs', tier: 'full', why: 'drives the built app (about 15 s): typing, Tab, pasting and filling below a table, two windows at once. The rules are fast rows in test-dash-grow.ts' },
   { rig: 'test-dash-sort-people.ts', tier: 'fast', why: 'a list sorted while others work in it: each value stands in the record it was typed for, three people in any order; node only (about 6 s)' },
   { rig: 'test-dash-sheetfilter-browser.mjs', tier: 'full', why: 'drives the built app (about 15 s here): filtered rows on the screen, saved, opened, and after an older dash has changed the file. The rules are fast rows in test-dash-sheetfilter.ts' },
   { rig: 'test-dash-panes-browser.mjs', tier: 'full', why: 'drives the built app (about 20 s here): frozen panes and hidden rows measured on the screen, selecting by row number, the sign on a large .xlsx. The rules are fast rows in test-dash-hide.ts' },

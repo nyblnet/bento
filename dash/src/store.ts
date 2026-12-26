@@ -331,6 +331,8 @@ interface Entry {
   bytes: number
   /** live editing: which rows and columns its addresses meant (`lineKeeper`) */
   mark?: unknown
+  /** what was added to this step later (`takeIn`): undone before it, and with it */
+  on?: Entry
 }
 
 // --- Column encoding -------------------------------------------------------
@@ -1403,7 +1405,50 @@ export class Store {
     }
   }
 
+  /** The step that somebody is making, or has just made, under a name (growth.ts: a cell that was written). */
+  remember(name: string): void {
+    if (this.again) { this.again.push(name); return }
+    const e = this.pending ?? this.undoStack[this.undoStack.length - 1]
+    if (!e) return
+    // (a cell may be written more than once: when the later step is undone, the one before it is meant again)
+    const l = (this.named.get(name) ?? []).filter((x) => x !== e)
+    this.named.delete(name); this.named.set(name, [...l.slice(-7), e])
+    if (this.named.size > 2_000) this.named.delete(this.named.keys().next().value!)
+  }
+  private named = new Map<string, Entry[]>()
+  private stepNamed(name: string): Entry | undefined { return this.named.get(name)?.filter((e) => e === this.pending || this.undoStack.includes(e)).pop() }
+  /** …while something is undone or done again: that step is not there yet */
+  private again: string[] | null = null
+  /** where the step of this name is among those that can be undone; -1: it is not there */
+  stepOf(name: string): number { const e = this.stepNamed(name); return !e ? -1 : e === this.pending ? this.undoStack.length : this.undoStack.indexOf(e) }
+  /** Something that follows from a step made before: one undo takes back both. A step of its own when that one is not there any more. */
+  takeIn(names: readonly string[], patches: Patch[]): void {
+    this.endRun()
+    const e = names.map((n) => this.stepNamed(n)).find((x) => x), redo = this.redoStack.slice(), last = this.undoStack[this.undoStack.length - 1]
+    this.commit(patches)
+    const made = this.undoStack[this.undoStack.length - 1]
+    if (!made || made === last) return
+    // (nothing that the person did: what they have undone can still be done again)
+    this.redoStack.push(...redo)
+    if (!e || !this.undoStack.includes(e)) return
+    this.undoStack.pop()
+    let on = e
+    while (on.on) on = on.on
+    on.on = made
+    e.bytes += made.bytes
+  }
+
   private invert(e: Entry): Entry {
+    if (e.on) {
+      // the later part first; and the other way round when it is done again
+      const all: Entry[] = []
+      for (let x: Entry | undefined = e; x; x = x.on) { const { on: _, ...one } = x; all.push(one) }
+      const back = all.reverse().map((x) => this.invert(x)).filter((x) => x.inverse.length)
+      if (!back.length) return { inverse: [], touched: {}, bytes: 0 }
+      for (let i = 0; i + 1 < back.length; i++) back[i].on = back[i + 1]
+      back[0].bytes = back.reduce((n, x) => n + x.bytes, 0)
+      return back[0]
+    }
     const inverse: Patch[] = []
     const touched: Touched = {}
     let bytes = 0
@@ -1455,7 +1500,9 @@ export class Store {
     if (this.blocked(this.undoStack.length > 0)) return false
     const e = this.undoStack.pop()
     if (!e) return false
-    const back = this.invert(e)
+    this.again = []
+    let back: Entry
+    try { back = this.invert(e) } finally { this.again = null }
     if (back.inverse.length) this.redoStack.push(back) // (none: it was refused, which live editing says)
     return true
   }
@@ -1466,8 +1513,10 @@ export class Store {
     if (this.blocked(this.redoStack.length > 0)) return false
     const e = this.redoStack.pop()
     if (!e) return false
-    const back = this.invert(e)
-    if (back.inverse.length) this.undoStack.push(back)
+    const names: string[] = this.again = []
+    let back: Entry
+    try { back = this.invert(e) } finally { this.again = null }
+    if (back.inverse.length) { this.undoStack.push(back); for (const n of names) this.remember(n) }
     return true
   }
 

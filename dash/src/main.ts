@@ -94,6 +94,7 @@ import { cellKey, isFormula } from './cellformula.ts'
 import { Store, type Patch, setColumnType } from './store.ts'
 import { installSheetFilter } from './sheetfilterui.ts'
 import { filteredOut, followRow } from './sheetfilter.ts'
+import { installGrowth } from './growthui.ts'
 import { runAt } from './outline.ts'
 import { starterDoc } from './starter.ts'
 import { asNamed, inferComputedType, retypePatch } from './computedtype.ts'
@@ -970,7 +971,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   let seatsOf: ((s: { sheet: string; to: (row: number, col: number) => number }) => void) | null = null
   // the filter of a spreadsheet (sheetfilterui.ts), and the menu of a dataset's column by the keyboard
   const sheetFilter = installSheetFilter({
-    store, grid, say: (m, stands) => toast(m, stands), strip: (n) => { if (n) { showFindings(findingsEl, [n]); findingsEl.dataset.of = 'filter' } else if (findingsEl.dataset.of) showFindings(findingsEl, []) }, onLines: (f) => { const had = linesOf; linesOf = (l) => { had?.(l); f(l) } }, onSeats: (f) => { seatsOf = f },
+    store, grid, say: (m, stands) => toast(m, stands), strip: (n) => { if (n) { showFindings(findingsEl, [n]); findingsEl.dataset.of = 'filter' } else if (findingsEl.dataset.of === 'filter') showFindings(findingsEl, []) }, onLines: (f) => { const had = linesOf; linesOf = (l) => { had?.(l); f(l) } }, onSeats: (f) => { seatsOf = f },
     region: (cv, at) => { const b = currentRegion(canvasView(cv), at); return { r0: b.top, c0: b.left, r1: b.bottom, c1: b.right } },
   })
   const filterHere = (): void => {
@@ -1845,6 +1846,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     else if (n.code === 'newer-dash') toast(t('This workbook is also open in a newer version of dash. What is written there does not arrive here, nor the other way round. Open it here with that version.'), true)
     else if (n.code === 'storage-failed') toast(t('Your latest changes have not reached the others yet. Trying again.'))
   })
+  // A table that grows (growthui.ts). Only its own line in the strip is taken away again.
+  installGrowth({ store, grid, sync: () => sync.state, coerce: coerceForColumn, say: (m, stands) => toast(m, stands), strip: (of, n) => { if (n) { showFindings(findingsEl, [n]); findingsEl.dataset.of = of } else if (findingsEl.dataset.of === of) showFindings(findingsEl, []) }, showing: () => (findingsEl.hidden ? null : findingsEl.dataset.of ?? '') })
   // Rows and columns that come and go under this person's hands (gridshift.ts).
   const quoted = (list: string[]): string => list.slice(0, 3).map((s) => `“${s}”`).join(', ') + (list.length > 3 ? ' …' : '')
   sync.onLines((s, own) => {
@@ -2700,8 +2703,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       return
     }
     // ONE commit, so one ⌘Z puts the whole paste back.
-    const hidden = grid.hiddenNote(patches)
-    store.commit(patches)
+    const hidden = grid.hiddenNote(patches), more = cv && what !== 'formats' ? grid.growing(patches) : { patches, done: () => {} }
+    store.commit(more.patches)
+    more.done()
     if (hidden) notes.push({ message: hidden })
     if (plan.dropped) {
       notes.unshift({
@@ -3103,15 +3107,15 @@ function applyImport(store: Store, host: HTMLElement, grid: Grid, text: string, 
  * because they answer the same question — "what did opening this file decide
  * on my behalf?" — so they get one type rather than one borrowed from import.
  */
-interface Notice { message: string; action?: { label: string; run: () => void } }
+interface Notice { message: string; action?: { label: string; run: () => void }; actions?: Array<{ label: string; run: () => void }> }
 
 function showFindings(host: HTMLElement, findings: Notice[]): void {
   delete host.dataset.of
   if (!findings.length) { host.hidden = true; host.innerHTML = ''; return }
   host.hidden = false
   host.innerHTML = findings.map((f) =>
-    `<div class="dx-f"><span class="dx-dot">●</span><span>${esc(f.message)}</span>${f.action ? `<button class="dx-btn dx-f-act">${esc(f.action.label)}</button>` : ''}</div>`).join('')
-  const acts = findings.flatMap((f) => (f.action ? [f.action] : []))
+    `<div class="dx-f"><span class="dx-dot">●</span><span>${esc(f.message)}</span>${(f.actions ?? (f.action ? [f.action] : [])).map((a) => `<button class="dx-btn dx-f-act">${esc(a.label)}</button>`).join('')}</div>`).join('')
+  const acts = findings.flatMap((f) => f.actions ?? (f.action ? [f.action] : []))
   host.querySelectorAll<HTMLElement>('.dx-f-act').forEach((b, i) => b.addEventListener('click', () => { showFindings(host, []); acts[i].run() }))
 }
 

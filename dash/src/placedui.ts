@@ -64,6 +64,9 @@ export function placeTable(store: Store, grid: Grid, args: PlaceTableArgs = {}):
   const id = mintSheetId(doc)
   const made = newPlacedTable(doc, id, host.id, r, c, args)
   if ('problem' in made) return { ok: false, problem: made.problem }
+  // (cells it lies over, which whoever places it was asked about: growthui.ts does not tell of them)
+  const under = coveredCells(host as CanvasSheet, tableRect(made.table, { r, c }))
+  if (under) made.table.placed = { ...made.table.placed!, under }
   store.commit({ op: 'setSheet', id, sheet: made.table })
   return { ok: true, id, name: made.table.name }
 }

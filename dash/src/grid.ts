@@ -67,7 +67,8 @@ import {
   cutsMerge, expandBox, isHiddenByMerge, mergeAt, mergesOf, planMerge, planUnmerge, touchesMerge,
   type Merge, type MergeMode,
 } from './merge.ts'
-import { firstDrawable, type Judged } from './placement.ts'
+import { firstDrawable, tableRows, type Judged } from './placement.ts'
+import { fits, growDown, rowAtEnd, rowOf, type GrownPart, type GrowRules } from './growth.ts'
 import {
   banded, placedExtent, placedHit, placedList, placedReader, placedTextPatch, holdsContent, valuePatches, withoutContent, routeCanvasPatches, routeCanvasWrite,
   type PlacedHit, type PlacedRefusal,
@@ -573,9 +574,9 @@ export class Grid {
    * guards have to be checked before a keystroke is treated as navigation.
    */
   /** `pt`: the record and column of a placed table, which may move while it is typed in */
-  private get cvEditing(): { row: number; col: number; pt?: { table: string; rid: number; col: string } } | null { return this.cvEditing_ }
+  private get cvEditing(): { row: number; col: number; below?: string[]; pt?: { table: string; rid: number; col: string } } | null { return this.cvEditing_ }
   private set cvEditing(e) { this.cvEditing_ = e; this.typing() }
-  private cvEditing_: { row: number; col: number; pt?: { table: string; rid: number; col: string } } | null = null
+  private cvEditing_: { row: number; col: number; below?: string[]; pt?: { table: string; rid: number; col: string } } | null = null
   /** The canvas sheet's used range, recomputed on `doc` and not on every scroll. */
   private cvUsed = { rows: 0, cols: 0 }
   /** Does the spreadsheet hold any cell at all? Cached with `cvUsed`. */
@@ -722,7 +723,7 @@ export class Grid {
       // holding the OLD sheet's cell — observed reading "North" over an empty
       // spreadsheet. The value under the cursor is a fact about the document,
       // so it is re-read whenever the document changes.
-      if (this.canvas) { this.cvDirty = true; this.paint(); this.announce(); return }
+      if (this.canvas) { this.followRecord(); this.cvDirty = true; this.paint(); this.announce(); return }
       // A structural edit invalidates the order VECTOR: it holds row indices,
       // and insert/delete renumber the rows underneath them. Leaving it alone
       // left the grid drawing blanks and rows in an order matching nothing.
@@ -2243,7 +2244,7 @@ export class Grid {
         if (why !== null) return why
       }
       const next = this.typedCell(had, text)
-      if (next !== null || had !== undefined) this.writeCanvas({ [key]: next })
+      if (next !== null || had !== undefined) this.writeCanvas({ [key]: next }, undefined, text)
       return null
     }
     return this.setActiveDatasetCell(text)
@@ -3197,8 +3198,9 @@ export class Grid {
 
   /** Tell the app what is selected, for the formula bar and the status bar. */
   announce(): void {
-    if (!this.onSelectionChange) return
     const cv = this.canvas
+    if (cv) { const ph = this.placed.length ? placedHit(this.placed, this.sel.cursor.row, this.sel.cursor.col) : null; this.onRecord = ph?.part === 'row' && ph.col ? { table: ph.judged.table.id, rid: ridForDataRow(ph.judged.table, ph.ri), col: ph.col.id } : null; this.wasFree = ph ? { at: '', below: [] } : { at: `${this.sheetId} ${canvasKey(this.sel.cursor.row, this.sel.cursor.col)}`, below: this.tablesAbove(this.sel.cursor.row, this.sel.cursor.col) } }
+    if (!this.onSelectionChange) return
     if (cv) {
       const cur = this.sel.cursor
       this.onSelectionChange(this.selectionSummary(), canvasKey(cur.row, cur.col),
@@ -3268,6 +3270,7 @@ export class Grid {
     // keyboard trap: nothing after it (the panel, the sheet tabs) could be
     // reached with Tab at all. Returning false hands the key to the browser,
     // which moves focus on, as it would out of any other control.
+    if (a.kind === 'tab' && this.rowByTab(a.back)) return true
     if (a.kind === 'tab' && !this.sel.isRange()) {
       let next = this.sel.cursor.col + (a.back ? -1 : 1)
       if (next >= 0 && this.sel.skip) next = this.sel.skip('col', next, a.back ? -1 : 1) // -1: only collapsed columns that way
@@ -4734,7 +4737,7 @@ export class Grid {
   }
 
   /** Write cells into a canvas sheet. One patch, one undo step. */
-  private writeCanvas(cells: Record<string, CanvasCell | null>, run?: string): void {
+  private writeCanvas(cells: Record<string, CanvasCell | null>, run?: string, typed?: string): void {
     const s = this.canvas
     if (!s || this.store.readOnly || !Object.keys(cells).length) return
     // Inside a placed table the write goes to the TABLE, never to the grid
@@ -4744,16 +4747,93 @@ export class Grid {
     // A checkbox left blank by this write (Delete, an emptied editor, a blank
     // paste) holds FALSE, so the box drawn and the value formulas read agree.
     for (const k in routed.canvas) routed.canvas[k] = settleCheck(routed.canvas[k])
-    const list: Patch[] = [...routed.patches]
-    if (Object.keys(routed.canvas).length) list.unshift({ op: 'setCanvasCells', sheet: s.id, cells: routed.canvas })
+    // …and right below one it is a new row of it, text and growth in one step (growth.ts).
+    const grown = this.placed.length ? growDown(this.store.doc, s.id, routed.canvas, coerceForColumn, typed, this.growRules()) : null
+    const list: Patch[] = [...routed.patches, ...grown?.patches ?? []]
+    if (!grown && Object.keys(routed.canvas).length) list.unshift({ op: 'setCanvasCells', sheet: s.id, cells: routed.canvas })
     if (!list.length) return
     const p: Patch | Patch[] = list.length === 1 ? list[0] : list
     const keys = Object.keys(cells), at = keys.length === 1 && cells[keys[0]] ? canvasPos(keys[0]) : null, lost = at && runAt(filteredOut(s), at.row) ? at : null, said = lost ? null : this.hiddenNote(list)
-    if (run) this.store.runEdit(run, p)
+    const n = this.store.revision
+    if (run && !grown) this.store.runEdit(run, p)
     else this.store.commit(p)
     if (said) this.onNotice?.([said])
+    if (grown && this.store.revision !== n) this.onGrown?.(grown.parts, s.id, Object.fromEntries(grown.parts.flatMap((p) => p.keys.map((k) => [k, routed.canvas[k]]))))
     // typed while somebody else's filter took the row away
     if (lost) this.sayWhere?.(s.id, lost)
+  }
+
+  /** What was written below a table is rows of it now (growthui.ts). */
+  onGrown?: (parts: GrownPart[], sheet: string, cells: Record<string, CanvasCell | null>) => void
+  /** Does this column take that value? */
+  takes(c: Column, v: unknown): boolean { return this.refusal(columnRule(c), v) === null }
+  private growRules(): GrowRules {
+    // (a result where no cell says anything is one of a formula that fills several cells)
+    return { may: (c, v) => this.takes(c, v), full: (r, c) => this.cvComputed(r, c) !== undefined }
+  }
+  /** Patches made outside the grid (Paste Special, Text to Columns), with the rows that they add to a table; `done` after the commit says so. */
+  growing(patches: Patch[]): { patches: Patch[]; done: () => void } {
+    const s = this.canvas, was: Record<string, CanvasCell | null> = {}, parts: GrownPart[] = []
+    if (!s || !this.placed.length) return { patches, done: () => {} }
+    const out = patches.flatMap((p): Patch[] => {
+      const g = p.op === 'setCanvasCells' && p.sheet === s.id && !parts.length ? growDown(this.store.doc, s.id, p.cells, coerceForColumn, undefined, this.growRules()) : null
+      if (!g || p.op !== 'setCanvasCells') return [p]
+      parts.push(...g.parts)
+      for (const x of g.parts) for (const k of x.keys) was[k] = p.cells[k]
+      return g.patches
+    })
+    const n = this.store.revision
+    return { patches: out, done: () => { if (parts.length && this.store.revision !== n) this.onGrown?.(parts, s.id, was) } }
+  }
+  /** The cell that is open here is a row of a table now (growth.ts `Covers`): what is typed goes there. */
+  editorInto(table: string, cells: ReadonlyMap<string, { rid: number; col: string }>): void {
+    const e = this.cvEditing, at = e && !e.pt ? cells.get(canvasKey(e.row, e.col)) : undefined
+    if (e && at) e.pt = { table, ...at }
+  }
+  /** What was typed in a cell beside the tables, which is a row of somebody else's by now: a row of its own, or a cell below. Where. */
+  private besides(row: number, col: number, text: string): Pos | null {
+    const s = this.canvas, ph = s && placedHit(placedList(this.store.doc, s.id), row, col)
+    if (!s || !ph) return null
+    const r = rowOf(this.store.doc, s.id, ph.judged.table.id, col, text, coerceForColumn, this.growRules())
+    if (r) { this.store.commit(r.patches); return { row: r.row, col } }
+    for (let to = ph.judged.rect.r1 + 1; to < CANVAS_MAX_ROWS; to++) {
+      const key = canvasKey(to, col)
+      if (placedHit(placedList(this.store.doc, s.id), to, col) || s.cells[key]?.v !== undefined || s.cells[key]?.f !== undefined) continue
+      const next = this.typedCell(s.cells[key], text)
+      if (next) this.store.commit({ op: 'setCanvasCells', sheet: s.id, cells: { [key]: next } })
+      return { row: to, col }
+    }
+    return null
+  }
+  /** Tab in the last cell of a table: a new row, and the cursor at its beginning. As in Excel, with a row of totals too. */
+  private rowByTab(back: boolean): boolean {
+    const s = this.canvas, { row, col } = this.sel.cursor, ph = s && !back && !this.store.readOnly && !this.sel.isRange() && this.placed.length ? placedHit(this.placed, row, col) : null
+    if (!s || !ph || ph.part !== 'row' || col !== ph.judged.rect.c1 || ph.ri !== tableRows(ph.judged.table) - 1) return false
+    const p = rowAtEnd(this.store.doc, s.id, ph.judged.table.id, this.growRules()), n = this.store.revision
+    if (!p) return false
+    this.store.commit(p)
+    if (this.store.revision === n) return false
+    this.sel.moveTo(row + 1, ph.judged.rect.c0)
+    this.scrollIntoView(); this.paint(); this.announce()
+    return true
+  }
+  /** The record of a table that the cursor is on: others put rows in above it, and what is typed next is meant for this one. */
+  /** The tables that this cell lies below: these can grow over it. */
+  private tablesAbove(row: number, col: number): string[] { return this.placed.filter(({ rect: r }) => row > r.r1 && col >= r.c0 && col <= r.c1).map((j) => j.table.id) }
+  private onRecord: { table: string; rid: number; col: string } | null = null
+  private wasFree: { at: string; below: string[] } = { at: '', below: [] }
+  private followRecord(): void {
+    if (!this.store.fromOthers || this.sel.isRange() || !this.canvas) return
+    const cur = this.sel.cursor
+    // (a free cell below a table, where somebody else has just put a row: still the free one below)
+    if (!this.onRecord && this.wasFree.at === `${this.sheetId} ${canvasKey(cur.row, cur.col)}`) {
+      const ph = placedHit(placedList(this.store.doc, this.sheetId), cur.row, cur.col)
+      // (one that got wider, or was put there, lies over what is beside it: the cursor stays where it is)
+      if (ph && this.wasFree.below.includes(ph.judged.table.id)) this.sel.moveTo(ph.judged.rect.r1 + 1, cur.col)
+      return
+    }
+    const at = this.onRecord ? this.placedSpot(this.onRecord) : null
+    if (at && (at.row !== cur.row || at.col !== cur.col)) this.sel.moveTo(at.row, at.col)
   }
 
   /** Put the cursor there, in view, with the keyboard. */
@@ -4842,7 +4922,8 @@ export class Grid {
         this.store.endRun()
       }
       if (move) {
-        if (move === 'right' || move === 'left') this.sel.tab(move === 'left')
+        if (move === 'right' && this.rowByTab(false)) { /* a new row of the table */ }
+        else if (move === 'right' || move === 'left') this.sel.tab(move === 'left')
         else this.sel.enter(move === 'up')
         this.scrollIntoView()
       }
@@ -4873,7 +4954,7 @@ export class Grid {
     const ph = this.placed.length ? placedHit(this.placed, row, col) : null
     if (ph) { this.editPlaced(ph, row, col, cell, seed); return }
     if (this.editGate && !this.editGate(s.id, canvasKey(row, col))) return
-    this.cvEditing = { row, col }
+    this.cvEditing = { row, col, below: this.tablesAbove(row, col) }
     cell.classList.add('dg-editing')
     cell.contentEditable = 'true'
     // A formula cell edits its SOURCE. Showing the computed value would make
@@ -4895,7 +4976,13 @@ export class Grid {
       if (done || !this.cvEditing) return
       const typed = cell.textContent ?? ''
       // where its cell is NOW: somebody else may have put a row in above it
-      const { row, col } = this.cvEditing, key = canvasKey(row, col)
+      let { row, col } = this.cvEditing
+      const key = canvasKey(row, col), pt = this.cvEditing.pt, into = pt ? this.placedSpot(pt) : null
+      // …or it is a row of a table by now: this person's own (`editorInto`), or somebody else's
+      const here = placedHit(placedList(this.store.doc, this.sheetId), row, col), theirs = !pt && !!here
+      // (a table that got wider lies over a cell beside it: that is in this record now, if nothing is there yet)
+      const beside = theirs && here?.part === 'row' && !this.cvEditing.below?.includes(here.judged.table.id) && [null, undefined, ''].includes(this.cvValueAt(row, col) as null)
+      const ours = into ? placedHit(placedList(this.store.doc, this.sheetId), into.row, into.col) : beside ? here : null
       // (opened, and left as it was: nothing was said about it, nor about where it came from)
       if (seed === undefined && typed === was) write = false
       // The refusal, on this kind. Same shape as the dataset path's, and
@@ -4923,14 +5010,20 @@ export class Grid {
       cell.contentEditable = 'false'
       cell.classList.remove('dg-editing')
       cell.onblur = null
-      if (write) {
+      if (write && (ours || theirs)) {
+        const r = ours && (!text.trim() || fits(ours.col ?? undefined, text, coerceForColumn, (c, v) => this.takes(c, v))) ? placedTextPatch(ours, text, coerceForColumn) : null, done_ = !!r && !('refused' in r)
+        if (r && !('refused' in r)) this.store.commit(r.patches)
+        // (what the column does not take is a cell below)
+        const at = done_ ? into ?? { row, col } : text.trim() ? this.besides(into?.row ?? row, into?.col ?? col, text) : null
+        if (at) { ({ row, col } = at); this.sel.moveTo(row, col) }
+      } else if (write) {
         const live = this.canvas
         const next = this.typedCell(live?.cells[key], text)
         // Nothing to say: typing nothing into a cell that holds nothing must
         // not write a key — that is the sparseness promise, and the one place
         // the frontier could start costing bytes.
         if (next !== null || live?.cells[key] !== undefined) {
-          this.writeCanvas({ [key]: next }, key)
+          this.writeCanvas({ [key]: next }, key, text)
           this.store.endRun()
         }
       }
@@ -4948,7 +5041,8 @@ export class Grid {
         const across = move === 'right' || move === 'left'
         const back = move === 'left' || move === 'up'
         if (!this.cycleOverMerges(across, back)) {
-          if (across) this.sel.tab(back)
+          if (move === 'right' && this.rowByTab(false)) { /* a new row of the table */ }
+          else if (across) this.sel.tab(back)
           else this.sel.enter(back)
         }
         this.scrollIntoView()
@@ -5804,7 +5898,8 @@ export class Grid {
         // which lands here, and this was a plain directional move: no run
         // recorded, no homing, and Enter after a row of typing sat in the last
         // column typed. Measured: Gadget⇥3⏎ left the cursor on row 3 col B.
-        if (move === 'right' || move === 'left') this.sel.tab(move === 'left')
+        if (move === 'right' && this.rowByTab(false)) { /* a new row of the table */ }
+        else if (move === 'right' || move === 'left') this.sel.tab(move === 'left')
         else this.sel.enter(move === 'up')
         this.scrollIntoView()
       }

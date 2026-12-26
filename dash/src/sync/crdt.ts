@@ -2003,9 +2003,9 @@ export class DashSync {
           ...(p.values ? { vals: clone(p.values) } : {}),
         })
         if (p.values && Object.keys(p.values).length) this.putIn.push({ sh: p.sheet, rids: p.rids.slice(), s: o.s })
-        p.rids.forEach((rid) => {
+        p.rids.forEach((rid, at) => {
           const n = rowNode(p.sheet, rid)
-          dbg(n, `local rins@${o.l} vals=${JSON.stringify(Object.fromEntries(Object.entries(p.values ?? {}).map(([c, a]) => [c, a[p.rids.indexOf(rid)]])))}`)
+          dbg(n, `local rins@${o.l} vals=${Object.keys(p.values ?? {})}`)
           this.births[n] = [o.l, o.a]
           if (p.rids.length <= 5000) this.gives_(n, [o.l, o.a])
           this.rnamed[n] = Object.keys(p.values ?? {})
@@ -2013,7 +2013,6 @@ export class DashSync {
           // does not carry still belong to the row, and settle() is what puts
           // them back. Dropping them here left the author of an undo showing a
           // blank cell that every collaborator could see filled in.
-          const at = p.rids.indexOf(rid)
           const vals: Record<string, unknown> = {}
           for (const [col, arr] of Object.entries(p.values ?? {})) vals[col] = arr[at]
           this.localRows.push({ sh: p.sheet, rid, birth: [o.l, o.a], named: this.rnamed[n], vals })
@@ -5745,6 +5744,12 @@ export class DashSync {
     if (had?.at[1] === this.actor && op.a !== this.actor && newer(op.l, op.a, [had.at[0], had.at[1]]) && !(op.on && !older(op.on[0], op.on[1], [had.at[0], had.at[1]]))) this.onOutsorted?.(op.sh)
     this.putSeat(doc, op.sh, { order: { at: [op.l, op.a], groups }, l: op.l, a: op.a }, res)
   }
+  /** Was what this cell says written in this window? (growth.ts) */
+  wroteHere(sheet: string, a1: string): boolean { return this.reg(shNode(sheet), cvKey(this.cx().key(sheet, a1)))?.[1] === this.actor }
+  /** a name for a cell that stays, wherever its row goes */
+  nameOfCell(sheet: string, a1: string): string { return this.cx().key(sheet, a1) }
+  cellsNamed(sheet: string): (name: string) => string | null { const cx = this.cx(); return (name) => cx.addr(sheet, name) }
+  placedBy(table: string): string { return String(this.reg(shNode(table), 'placed') ?? '') }
   /** somebody else sorted the list of this sheet at the same moment, and theirs stands */
   onOutsorted?: (sheet: string) => void
   private putSeat(doc: DashDoc, sh: string, s: LineStep, res: ApplyResult): void {

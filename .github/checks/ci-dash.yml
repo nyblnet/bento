@@ -246,6 +246,10 @@ jobs:
 
       - name: Drive a filtered spreadsheet (hidden rows, totals, saved and opened, a file that an older dash changed)
         run: node scripts/test-dash-sheetfilter-browser.mjs
+
+      - name: dash — a table grows, in the built app
+        # Typing, Tab, pasting and filling below a table, the way out and undo; two windows at once.
+        run: node scripts/test-dash-grow-browser.mjs
       - name: dash restores work after a crash into the live workbook
         # The banner's own buttons in the built app, with a fake relay: an unshared
         # workbook stays off the network, a shared one sends the work, and a file

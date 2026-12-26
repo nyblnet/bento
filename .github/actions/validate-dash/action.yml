@@ -1275,6 +1275,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-sort-people.ts
 
+    - name: dash — a table on a spreadsheet grows when somebody types below it
+      # Three people typing below and around it at the same moment, in any order: every text is
+      # seen once, in the table or beside it, and not under it.
+      shell: bento-step {0}
+      run: node scripts/test-dash-grow.ts
+
     - name: dash — a build of the sync version before this one
       # The real one: no room together, and its files open with everything in them.
       shell: bento-step {0}
