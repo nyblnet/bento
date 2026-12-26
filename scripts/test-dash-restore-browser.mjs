@@ -137,7 +137,7 @@ try {
   p = await open(wait); await bar(p).waitFor()
   await p.evaluate(() => {
     const c = new BroadcastChannel('bento-sync-wait-1')
-    c.postMessage({ t: 'ops', a: 'someone', pv: 3, ops: [{ a: 'someone', s: 1, l: 5, op: 'cvc', sh: 'g', keys: ['B1'], v: [{ v: 'theirs' }], m: [3] }] })
+    c.postMessage({ t: 'ops', a: 'someone', pv: 4, ops: [{ a: 'someone', s: 1, l: 5, op: 'cvc', sh: 'g', keys: ['B1'], v: [{ v: 'theirs' }], m: [3] }] })
   })
   await p.waitForTimeout(3300)
   ok((await cells(p)).B1 === 'theirs' && (await inStore(p)).recovery.includes('an hour of work'), 'a colleague’s edit does not write over the backup that is on offer')

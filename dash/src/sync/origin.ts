@@ -12,7 +12,7 @@ import { readCell } from '../store.ts'
 import type { DashDoc, TableSheet, Sheet } from '../model.ts'
 import { readLines } from './lines.ts'
 import { rowCount } from './check.ts'
-import { LOCAL_ONLY_DOC_KEYS, MAX_L, SYNC_V, hasUnsafeKeys, isBook, validOp, type Op, type SyncStateJSON } from './crdt.ts'
+import { LOCAL_ONLY_DOC_KEYS, MAX_L, READS_V, SYNC_V, hasUnsafeKeys, isBook, validOp, type Op, type SyncStateJSON } from './crdt.ts'
 
 /** The shared content: no identity, no keys, and none of what is worked out again
  *  on opening (the row watermark, an empty overlay). */
@@ -101,7 +101,7 @@ const ops = (v: unknown): boolean => v === undefined || (Array.isArray(v) && v.e
  * opening, and the workbook did not open.
  */
 export function readState(j: unknown): SavedSync | null {
-  if (!obj(j) || j.v !== SYNC_V || (j.lamport !== undefined && !int(j.lamport)) || hasUnsafeKeys(j)) return null
+  if (!obj(j) || !READS_V.includes(j.v) || (j.lamport !== undefined && !int(j.lamport)) || hasUnsafeKeys(j)) return null
   const s = j as unknown as SavedSync
   const fine = each(s.vv, int)
     && each(s.regs, (n) => each(n, reg))
@@ -121,5 +121,5 @@ export function readState(j: unknown): SavedSync | null {
     && (s.hid === undefined || (obj(s.hid) && Object.values(s.hid).every((l) => readLines(l, true) !== null)))
     && each(s.lost, (l) => Array.isArray(l) && l.length <= 200_000 && l.every((e) => Array.isArray(e) && typeof e[0] === 'string' && e[0].length < 400))
     && (s.o === undefined || typeof s.o === 'string') && (s.h === undefined || typeof s.h === 'string')
-  return fine ? { ...s, vv: s.vv ?? {} } : null
+  return fine ? { ...s, v: SYNC_V, vv: s.vv ?? {} } : null
 }

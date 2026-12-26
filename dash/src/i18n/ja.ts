@@ -18,6 +18,8 @@ export const ja: Catalog = {
   "Somebody else changed the type of the column you had just typed in. Not in it: {what}.": "入力したばかりの列の種類をほかの人が変更しました。含まれていない内容: {what}。",
   "Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.": "入力したばかりのデータセットをほかの人がスプレッドシートに変換しました。含まれていない内容: {what}。その人が元に戻すと復元されます。",
   "“{sheet}” was changed in a version of dash that does not know filters. Every row is shown; apply the filter again.": "「{sheet}」はフィルターに対応していないバージョンの dash で変更されました。すべての行を表示しています。フィルターを再適用してください。",
+  "This workbook is also open in an older version of dash. What is written there does not arrive here, nor the other way round. Open it there with this version.": "このブックは古いバージョンの dash でも開かれています。そちらで入力した内容はここに届かず、ここでの入力もそちらに届きません。そちらでもこのバージョンで開いてください。",
+  "This workbook is also open in a newer version of dash. What is written there does not arrive here, nor the other way round. Open it here with that version.": "このブックは新しいバージョンの dash でも開かれています。そちらで入力した内容はここに届かず、ここでの入力もそちらに届きません。ここでもそのバージョンで開いてください。",
   "That was not undone: what it was about has been changed, replaced or deleted since.": "元に戻しませんでした。対象がその後に変更、置き換え、または削除されています。",
   "Hidden columns of “{sheet}” are in the file, hidden there too, and anybody can show them: {list}. Delete them first if they should not go along.": "「{sheet}」の非表示の列は、非表示のままファイルに含まれ、誰でも表示できます: {list}。含めたくない場合は先に削除してください。",
   "It holds more than 256 MB once unpacked, which is more than dash opens. In Excel, save the sheets you need as a workbook of their own.": "展開すると256 MBを超え、dashで開ける大きさを超えています。Excelで必要なシートだけを別のブックとして保存してください。",

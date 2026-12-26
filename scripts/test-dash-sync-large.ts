@@ -135,7 +135,7 @@ const sections: Array<[string, (ok: Ok) => Promise<void>]> = [
   const [A, B, b, r] = await pair()
   const enc = new TextEncoder()
   const part = (h: object, body: string) => { const x = enc.encode(`#${JSON.stringify(h)}\n${body}`); return B.tr.takePart?.(x) }
-  const text = '{"t":"ops","a":"zzzzzzzz","pv":3,"ops":[]}'
+  const text = '{"t":"ops","a":"zzzzzzzz","pv":4,"ops":[]}'
   ok(!!part({ a: 'zzzzzzzz', id: 'x', i: 0, n: 1 }, text), 'control: one good part is a whole')
   ok(!part({ a: 'zzzzzzzz', id: 'x', i: 1, n: 2 }, text), 'a second part with no first is dropped')
   ok(!part({ a: 'x'.repeat(500), id: 'x', i: 0, n: 1 }, text) && !part({ a: 5, id: 'x', i: 0, n: 1 }, text), 'so is one from an impossible sender')

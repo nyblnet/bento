@@ -144,7 +144,7 @@ part(async () => {
   ok(A.see() === was && ({} as Any).x === undefined, 'what nobody asked for is not taken')
   const f = A.file(); f.collab.sync.gaps = { 's\u001fg': { 'g\u001fB5': 'x' } }; const C: Any = new Win(f); ok(C.cell('B5') === 'mine', 'a file with marks that are none opens'); C.close()
   A.session.onFrame({ t: 'ops', a: 'old', pv: 2, ops: [{ a: 'old', s: 1, l: 500, op: 'cvc', sh: 'g', keys: ['B5'], v: [{ v: 'old build' }], m: [1] }] }); A.session.onFrame({ t: 'want', a: 'old', pv: 2, list: [] }); const n = relayOf(F).frames.length; await settle(300)
-  ok(SYNC_V === 3 && A.see() === was && relayOf(F).frames.length === n, 'a build of the format before this one (main’s, version 2) in the same room: neither hears the other, nothing is lost and nobody asks')
+  ok(SYNC_V > 2 && A.see() === was && relayOf(F).frames.length === n, 'a build of the format before this one (main’s, version 2) in the same room: neither hears the other, nothing is lost and nobody asks')
   A.close(); B.close()
 })
 part(async () => {

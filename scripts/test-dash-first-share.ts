@@ -106,7 +106,7 @@ for (storing of [true, false]) {
     await done()
   }
   const f = await file(), A = open(f), B = open(f); await settle(); await start(A); const real = Date.now; storing = false; const C = open(await file()); C.c.room = f.collab.room; void C; storing = true
-  B.s.sharedAt = 0; const w = keys(B.c); B.s.transports[0].send({ t: 'share', a: 'x', room: 'zzz', at: real() - 60_000, keys: { room: f.collab.room, i: 'a', d: 'b' }, pv: 3 }); await settle(); ok(keys(A.c) === w && A.c.on, 'word of a share long ago moves nobody'); await done()
+  B.s.sharedAt = 0; const w = keys(B.c); B.s.transports[0].send({ t: 'share', a: 'x', room: 'zzz', at: real() - 60_000, keys: { room: f.collab.room, i: 'a', d: 'b' }, pv: 4 }); await settle(); ok(keys(A.c) === w && A.c.on, 'word of a share long ago moves nobody'); await done()
 }
 
 console.log('\nA file from before, and access that was reset')
@@ -156,7 +156,7 @@ storing = true
 }
 {
   const f = await file(), A = open(f); await settle(); await start(A); const was = keys(A.c), rec = JSON.stringify([...ls].filter(([k]) => k.startsWith('bento-share-') && !k.includes('-was-')))
-  const X = open(f); A.s.toWindows; X.s.transports[0].send({ t: 'share', a: 'x', room: A.c.room.replace(/w[^/]*$/, 'w----------'), at: Date.now(), keys: { room: f.collab.room, i: 'a', d: 'b' }, pv: 3 }); await settle()
+  const X = open(f); A.s.toWindows; X.s.transports[0].send({ t: 'share', a: 'x', room: A.c.room.replace(/w[^/]*$/, 'w----------'), at: Date.now(), keys: { room: f.collab.room, i: 'a', d: 'b' }, pv: 4 }); await settle()
   ok(keys(A.c) === was && A.c.on && JSON.stringify([...ls].filter(([k]) => k.startsWith('bento-share-') && !k.includes('-was-'))) === rec, 'word of a lower room with keys that open nothing: this one stays, and so does the record'); await done()
   const B = open(f); await start(B); setOffline(true); const C = open(f); await settle(); const c = copy(C.c), u = C.unsaved; setOffline(false); ok(c.on === true && c.room === B.c.room && u > 0, 'a window opened from the old file in offline mode: shared as the other one is, and unsaved', c); await done()
   const bad = await file(); bad.collab.key = '!'; const D = open(bad); await start(D); ok(D.c.on === true && D.c.key !== '!' && D.c.room !== bad.collab.room, 'a file whose key is damaged, that nobody has shared: it gets good ones'); await done()

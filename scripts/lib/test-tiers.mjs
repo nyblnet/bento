@@ -87,6 +87,7 @@ export const ENTRIES = [
   { rig: 'test-dash-lines-exact.ts', tier: 'fast', why: 'dash inserts and deletes one after another, every range against a plain positional model; node only (about 2 s)' },
   { rig: 'test-dash-calc.ts', tier: 'fast', why: 'dash one calculation of a workbook for all that show it, kept until it changes by any route, and its cost; node only (about 5 s)' },
   { rig: 'test-dash-hide.ts', tier: 'fast', why: 'dash rows and columns hidden, shown, frozen, on paper and through .xlsx, and the step from Excel\'s kept value to dash\'s; node only (under 1 s)' },
+  { rig: 'test-dash-previous-version.ts', tier: 'fast', why: 'dash of sync version 3, the real build, and this one: rooms and files; node only (about 2 s, and a fetch of one commit)' },
   { rig: 'test-dash-sheetfilter.ts', tier: 'fast', why: 'a filter on a dash spreadsheet: what is stored, totals, several people at once, nonsense and size; node only (about 15 s)' },
   { rig: 'test-dash-sheetfilter-browser.mjs', tier: 'full', why: 'drives the built app (about 15 s here): filtered rows on the screen, saved, opened, and after an older dash has changed the file. The rules are fast rows in test-dash-sheetfilter.ts' },
   { rig: 'test-dash-panes-browser.mjs', tier: 'full', why: 'drives the built app (about 20 s here): frozen panes and hidden rows measured on the screen, selecting by row number, the sign on a large .xlsx. The rules are fast rows in test-dash-hide.ts' },

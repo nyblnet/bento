@@ -109,8 +109,11 @@ const same = (ps: Any[], want: number[], m: string, more = true): void => ok(mor
   const ps = three(), [a, b] = ps; on(a); on(b); by(a, 0, name('Kim')); by(b, 1, over(50)); settle(ps); same(ps, [2, 3, 4, 5, 6, 8], 'both put the filter on at the same moment too: both conditions hold')
 }
 {
-  const ps = three(), [a, b] = ps; on(a); settle(ps); by(a, 0, name('Kim')); by(b, 0, name('Al')); settle(ps); same(ps, [2, 3, 4, 6, 7, 9], 'two conditions on one column: the later one holds, for everybody')
-  b.store.undo(); settle(ps); same(ps, [3, 5, 6, 8], '…undone, the other’s'); by(a, 0, null); settle(ps); same(ps, [], '…and that taken away, none')
+  const ps = three(), [a, b] = ps; on(a); settle(ps); by(a, 0, name('Kim')); by(b, 0, name('Al')); settle(ps); const kim = JSON.stringify(gone(a)) === '[3,5,6,8]'; same(ps, kim ? [3, 5, 6, 8] : [2, 3, 4, 6, 7, 9], 'two conditions on one column at once: one of them holds, the same for everybody')
+  ;(kim ? a : b).store.undo(); settle(ps); same(ps, kim ? [2, 3, 4, 6, 7, 9] : [3, 5, 6, 8], '…undone, the other’s'); by(a, 0, null); settle(ps); same(ps, [], '…and that taken away, none')
+}
+{
+  const real = Date.now, ps = three(), [a, b] = ps; on(a); Date.now = () => real() + 864e5; by(a, 0, name('Kim')); Date.now = real; settle(ps); by(b, 0, name('Al')); settle(ps); same(ps, [2, 3, 4, 6, 7, 9], 'set after one from a computer whose clock is a day ahead: the later one holds')
 }
 {
   const ps = three(), [a, b] = ps; on(a); settle(ps); off(a); by(b, 0, name('Kim')); settle(ps); same(ps, [], 'one takes it off while another sets a condition: it is off', ps.every((p) => filterOf(s(p)) === null))

@@ -6,7 +6,7 @@
 //   node scripts/test-dash-comment-oldbuild.ts     (SEEDS=400 for a deeper run)
 //
 // THE QUESTION. A build from before thread parts speaks sync version 2; this one
-// speaks 3 (crdt.ts SYNC_V). In one room the two must ignore each other's live
+// speaks 4 (crdt.ts SYNC_V). In one room the two must ignore each other's live
 // frames and snapshots, both ways; a file the old build saved must open with its
 // threads intact and rejoin as a fresh copy; and the up-to-date copies must
 // always agree. At version 2 they did not: the old build's file kept the part
@@ -235,7 +235,7 @@ const NEWS = await import(pathToFileURL(join(ROOT, 'dash/src/sync/session.ts')).
 const OLDS = await import(pathToFileURL(join(dir, 'dash/src/sync/session.ts')).href)
 const NEWM = await import(pathToFileURL(join(ROOT, 'dash/src/model.ts')).href)
 const OLDM = await import(pathToFileURL(join(dir, 'dash/src/model.ts')).href)
-ok(NEW.crdt.SYNC_V === 3 && OLDB.crdt.SYNC_V === 2, `this build speaks version ${NEW.crdt.SYNC_V}, the old one ${OLDB.crdt.SYNC_V}`)
+ok(NEW.crdt.SYNC_V === 4 && OLDB.crdt.SYNC_V === 2, `this build speaks version ${NEW.crdt.SYNC_V}, the old one ${OLDB.crdt.SYNC_V}`)
 
 const shared = (): any => ({ ...fresh(), collab: { room: 'wR', key: 'k', on: true } })
 class Copy {
@@ -285,13 +285,13 @@ console.log('\na real version 2 file opens with its threads intact, and rejoins 
   ok(texts(A.thread('file1')) === 'file reply|one|two' && A.thread('file1')!.resolved === true && texts(A.thread(n)) === 'answered' && !A.thread('file2'),
     'by name: replies in order, resolved, and the deleted one gone')
   const st = A.s.state.toJSON()
-  ok(st.v === 3 && !Object.keys(st.vv).length && !Object.keys(st.regs).length, 'its sync state is a fresh one, nothing read from version 2')
+  ok(st.v === NEW.crdt.SYNC_V && !Object.keys(st.vv).length && !Object.keys(st.regs).length, 'its sync state is a fresh one, nothing read from version 2')
   A.s.hello(); B.s.hello(); quiet([A, B])
   ok(said(A) === said(O) && said(B) === said(O), 'two people opening it meet with nothing lost and nothing twice')
   A.reply('file1', 'three'); B.resolve('file1', false); B.reply(n, 'four'); quiet([A, B])
   ok(said(A) === said(B) && texts(A.thread('file1')).endsWith('three') && !A.thread('file1')!.resolved && texts(A.thread(n)) === 'answered|four', 'and carry on together, old threads included')
   const re = new Copy(NEW, A.save())
-  ok(JSON.parse(A.save()).collab.sync.v === 3 && said(re) === said(A) && re.s.state.toJSON().vv[A.s.actor] > 0, 'saved here it carries version 3, and reopens with it')
+  ok(JSON.parse(A.save()).collab.sync.v === NEW.crdt.SYNC_V && said(re) === said(A) && re.s.state.toJSON().vv[A.s.actor] > 0, 'saved here it carries this version, and reopens with it')
   const back = new Copy(OLDB, A.save())
   ok(said(back) === said(A) && back.s.state.toJSON().v === 2 && !Object.keys(back.s.state.toJSON().vv).length, 'and the old build opens that file with every thread, as a fresh copy of its own')
 }
@@ -313,7 +313,7 @@ console.log('\nlive, neither version hears the other')
   const O2 = new Copy(OLDB, text), o2 = JSON.stringify(O2.store.doc)
   A.s.hello(); A.reply('file1', 'y'); A.drop('file2'); A.store.commit({ op: 'setCells', sheet: 'sh1', col: 'a', rids: [2], v: ['new'] }); A.s.shipSnapshot()
   const fromA = A.take()
-  ok(fromA.some((f) => f.t === 'ops') && fromA.some((f) => f.t === 'snap') && fromA.every((f) => f.pv === 3), 'control: this build sent ops and a snapshot, stamped 3')
+  ok(fromA.some((f) => f.t === 'ops') && fromA.some((f) => f.t === 'snap') && fromA.every((f) => f.pv === NEW.crdt.SYNC_V), 'control: this build sent ops and a snapshot, stamped with its version')
   for (const f of fromA) O2.hear(f)
   const mine = A.s.snapshot()
   O2.s.applySnapshot(clone(mine.doc), clone(mine.state))
@@ -344,7 +344,7 @@ const settled = (cs: Copy[]): boolean => {
   return one && new Set(again.map(said)).size === 1 && said(again[0]) === said(cs[0])
 }
 const NS = '\u001f'
-const part = (a: string, l: number, node: string, k: string, v?: unknown): any => ({ t: 'ops', a, pv: 3, ops: [{ a, s: 1, l, op: 'set', n: node, k, ...(v === undefined ? {} : { v }) }] })
+const part = (a: string, l: number, node: string, k: string, v?: unknown): any => ({ t: 'ops', a, pv: NEW.crdt.SYNC_V, ops: [{ a, s: 1, l, op: 'set', n: node, k, ...(v === undefined ? {} : { v }) }] })
 
 console.log('\nreplies nobody could name: malformed ops, and files written by hand')
 {
@@ -449,7 +449,7 @@ console.log('\none frame, one file, one commit')
   const T = JSON.stringify(shared()), node = `m${NS}sh1${NS}file1`
   const ops = Array.from({ length: 4000 }, (_, i) => ({ a: 'X', s: i + 1, l: i + 1, op: 'set', n: node, k: `y${NS}r${i}`, v: { id: `r${i}`, author: 'X', at: AT, text: 't' } }))
   const A = new Copy(NEW, T), t0 = performance.now()
-  A.hear({ t: 'ops', a: 'X', pv: 3, ops })
+  A.hear({ t: 'ops', a: 'X', pv: NEW.crdt.SYNC_V, ops })
   const ms = performance.now() - t0
   ok(A.thread('file1')!.replies!.length === 4001 && ms < 5000, `4,000 replies in one frame do not freeze the app (${Math.round(ms)} ms)`)
   const d = shared(); d.sheets[0].comments[0].id = 'constructor'

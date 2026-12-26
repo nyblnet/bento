@@ -18,8 +18,7 @@
 //
 // `n` says which filter a condition belongs to. Taking a filter off leaves the number behind, so a condition that
 // somebody set at that moment belongs to nothing: off wins. Two for one column (set at the same moment): the one
-// whose id comes later, which begins with the time, counts for everybody, and the other is there again when that
-// one is undone.
+// whose id comes later counts for everybody, and the other is there again when that one is undone.
 //
 // ADDITIVE (PLATFORM §3): an older dash shows every row and keeps the fields. Readers check on every read and never
 // repair what is stored.
@@ -143,8 +142,12 @@ export function planFilterOff(sheet: CanvasSheet): Patch | null {
   return filterOf(sheet) ? say(sheet, { [FILTER]: { n: numberOf(fields(sheet)) } }, conditions(sheet)) : null
 }
 
-let last = 0
-const newId = (): string => { last = Math.max(last + 1, Date.now()); return `${last.toString(36).padStart(9, '0')}${Math.random().toString(36).slice(2, 7)}` }
+/** Higher than every one that is here: who knew of a condition comes after it, whatever the clock of a computer says. Of two
+ *  that did not know of each other, chance decides, for everybody the same. */
+function newId(sheet: CanvasSheet): string {
+  const last = conditions(sheet).reduce((n, k) => { const m = /^([0-9a-z]{4})-/.exec(k.slice(FILTER_BY.length)); return m ? Math.max(n, parseInt(m[1], 36)) : n }, 0)
+  return `${Math.min(last + 1, 36 ** 4 - 1).toString(36).padStart(4, '0')}-${Math.random().toString(36).slice(2, 9)}`
+}
 
 // --- who wrote this file last? -------------------------------------------------------------
 // A dash that does not know filters keeps the fields and moves nothing in them: after it has put a row in, others
@@ -167,7 +170,7 @@ export function planCondition(sheet: CanvasSheet, c: number, pred: Predicate | n
   const drop = conditions(sheet).filter((k) => isObj(fields(sheet)[k]) && (fields(sheet)[k] as Fields).c === c)
   if (!pred) return drop.length ? say(sheet, {}, drop) : null
   const box = { ...f, r1: grown(sheet, f) }, where = fromPredicate(pred)
-  return say(sheet, { ...(box.r1 > f.r1 ? { [FILTER]: { ...(fields(sheet)[FILTER] as Fields), ref: refOf(box) } } : {}), [`${FILTER_BY}${newId()}`]: { n: f.n, c, where, hidden: stored(out(sheet, box, c, where, valueAt)) } }, drop)
+  return say(sheet, { ...(box.r1 > f.r1 ? { [FILTER]: { ...(fields(sheet)[FILTER] as Fields), ref: refOf(box) } } : {}), [`${FILTER_BY}${newId(sheet)}`]: { n: f.n, c, where, hidden: stored(out(sheet, box, c, where, valueAt)) } }, drop)
 }
 
 /** Every condition once more, on what the cells say now. Null when the same rows are hidden. */

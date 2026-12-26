@@ -1834,6 +1834,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     else if (n.code === 'room-full') toast(t('The live session is full, so your latest changes are not reaching the others. They are kept in this workbook.'))
     else if (n.code === 'left-out') toast(t('Some of what was written on “{name}” before it was deleted could not be brought back.', { name: n.sheet ?? '' }))
     else if (n.code === 'not-back') toast(t('“{sheet}”: what somebody else had just written in {cells} could not be brought back. Nobody who has it is here.', { sheet: n.sheet ?? '', cells: n.cells?.length ? n.cells.slice(0, 5).join(', ') + (n.cells.length > 5 ? ' …' : '') : t('Comment') }))
+    else if (n.code === 'older-dash') toast(t('This workbook is also open in an older version of dash. What is written there does not arrive here, nor the other way round. Open it there with this version.'), true)
+    else if (n.code === 'newer-dash') toast(t('This workbook is also open in a newer version of dash. What is written there does not arrive here, nor the other way round. Open it here with that version.'), true)
     else if (n.code === 'storage-failed') toast(t('Your latest changes have not reached the others yet. Trying again.'))
   })
   // Rows and columns that come and go under this person's hands (gridshift.ts).

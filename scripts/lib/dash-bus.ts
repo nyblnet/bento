@@ -10,6 +10,7 @@ export class Chan { static all: Chan[] = []; name: string; onmessage: Any = null
   one(): boolean { const m = this.box.shift(); if (!m) return false; this.onmessage?.({ data: m.d }); return true } }
 ;(globalThis as Any).BroadcastChannel = Chan
 export const { SyncSession } = await import('../../dash/src/sync/session.ts') as Any
+const { SYNC_V } = await import('../../dash/src/sync/crdt.ts') as Any
 export const timers: Any[] = []
 export class Copy { store: Any; ses: Any; ch: Any; notices: Any[] = []; notes: string[] = []; name: string
   constructor(name: string, doc: Any) { this.name = name; const n = Chan.all.length; const c0 = console.warn; this.store = new Store(doc); this.ses = new SyncSession(this.store); this.ch = Chan.all[n]; this.ses.onNotice((x: Any) => this.notices.push(x)); this.ses.onRefused = () => this.notes.push('refused'); this.ses.onApart = (l: Any) => this.notes.push(`apart ${l}`); void c0 }
@@ -21,7 +22,7 @@ export const COLLAB = { room: 'w-1', key: 'k', on: true, owner: 'o', ownerPriv: 
 /** `attic`: files leave out what is deleted, as when the state is too large with it */
 export const mode = { attic: false, actors: 2 }
 class Relay { log: Any[][] = []; snap: Any = null; snapHas: Record<string, number> = {}; on = new Set<One>()
-  put(from: One, ops: Any[]) { this.log.push(Object.assign(copy(ops), { from: from.ses.actor })); from.ses.delivered(ops); for (const o of this.on) if (o !== from) o.box.push({ t: 'ops', a: from.ses.actor, ops: copy(ops), pv: 3 }) } }
+  put(from: One, ops: Any[]) { this.log.push(Object.assign(copy(ops), { from: from.ses.actor })); from.ses.delivered(ops); for (const o of this.on) if (o !== from) o.box.push({ t: 'ops', a: from.ses.actor, ops: copy(ops), pv: SYNC_V }) } }
 export class One { store: Any; ses: Any; box: Any[] = []; tr: Any = null; onframe: Any = null; name: string; relay: Relay
   constructor(name: string, doc: Any, relay: Relay) { this.name = name; this.relay = relay; const n = Chan.all.length; this.store = new Store(doc); this.ses = new SyncSession(this.store); clearInterval(this.ses.heartbeat); for (const c of Chan.all.slice(n)) c.dead = true }
   get live() { return !!this.tr }
@@ -29,7 +30,7 @@ export class One { store: Any; ses: Any; box: Any[] = []; tr: Any = null; onfram
     this.tr = this.ses.addTransport((_d: string, f: Any) => { me.onframe = f; return { kind: 'online', send: (fr: Any) => { if (!r.on.has(me)) return; if (fr.t === 'ops') r.put(me, fr.ops); else if (fr.t === 'snap') { for (const o of r.on) if (o !== me) o.box.push(copy(fr)) } else for (const o of r.on) if (o !== me) o.box.push(copy(fr)) }, close() {} } })
     this.ses.announce(); const seen = new Set<string>()
     if (r.snap) this.ses.applySnapshot(copy(r.snap.doc), copy(r.snap.state), true)
-    for (const ops of r.log) { for (const o of ops) seen.add(`${o.a}:${o.s}`); this.onframe({ t: 'ops', a: (ops as Any).from, ops: copy(ops), pv: 3 }) }
+    for (const ops of r.log) { for (const o of ops) seen.add(`${o.a}:${o.s}`); this.onframe({ t: 'ops', a: (ops as Any).from, ops: copy(ops), pv: SYNC_V }) }
     r.on.add(this); this.ses.onRelayReady(seen, true) }
   leave() { if (!this.tr) return; while (this.hear()); this.relay.on.delete(this); this.ses.removeTransport(this.tr); this.tr = null }
   hear(): boolean { const f = this.box.shift(); if (!f) return false; this.onframe?.(f); return true }

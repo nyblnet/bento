@@ -156,7 +156,7 @@ console.log('\na frame still being decrypted when the room is left never lands')
   const key = await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt'])
   const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
   const iv = crypto.getRandomValues(new Uint8Array(12))
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode('{"t":"bye","a":"aaaaaaaa","pv":3}')))
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode('{"t":"bye","a":"aaaaaaaa","pv":4}')))
   const text = JSON.stringify({ q: 1, i: b64(iv), d: b64(ct) })
   const make = () => {
     const tr = new online.OnlineTransport(c.room, c.key, 'd', (f) => { got.push(f) }, {} as never) as unknown as { key: unknown; onEnvelope(t: string): Promise<void>; close(): void }

@@ -24838,7 +24838,8 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
   this condition hid when it was applied. A row is hidden when any column hides it. So conditions that two people set on two columns at the same moment both hold, and no merge can
   make a condition and its rows disagree. Rows are worked out when somebody applies the filter, as in Excel: a row that is typed in does not go away until "Apply again", and a new
   row shows until then.
-- **Two conditions on one column at the same moment:** the one with the later id (it begins with the time) holds for everybody; the other is there again when that one is undone.
+- **Two conditions on one column at the same moment:** the one with the later id holds for everybody, and the other is there again when that one is undone. An id counts up from those that its
+  author sees, so no computer's clock has a say; between two that did not know of each other chance decides, for everybody the same.
   **A filter taken off while somebody sets a condition is off:** a condition belongs to the filter of its number (`n`), and the number stays behind.
 - **Rows by identity,** like every place in a sheet (`addresses.ts`): what is put in among hidden rows shows, and a hidden row that was deleted is hidden again when it is back.
 - **SUBTOTAL and AGGREGATE:** a row that a filter hides is left out by SUBTOTAL 1-11 and 101-111, and by AGGREGATE with options 1, 3, 5 and 7. Rows hidden by hand stay in
@@ -24846,7 +24847,9 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **An older dash** shows every row and keeps the fields, but does not move them. So a file with a filter that hides rows says when a dash that knows filters wrote it (`fits`, the
   document's `modified`). Where it was changed since, or does not say, every row is shown on opening, the conditions stay, and dash says so; that is an edit, for everybody in a shared
   workbook. Whether rows moved is not asked: a hash of the cells was tried, and missed a row put in and another taken out. Opened there and saved without a change, the filter is as it was.
-- **Rooms:** a released dash has `SYNC_V` 2 and is in no room with this one. Development builds of version 3 from before 2026-12-26 are: they do not move the hidden rows either, and pass
-  on a room or a file with others hidden, and they do not read the sync state of a file with a filter that this one saved. Nobody is to use both in one workbook; `SYNC_V` stays 3 for it.
+- **dash's `SYNC_V` is 4** (2026-12-26, the coordinator's decision). Version 3 was only in development builds of this branch. They do not move the hidden rows, and passed on a room and a
+  file with others hidden. The two take nothing from each other live, neither edits nor the room's snapshot. The version 4 window says that somebody is there with an older dash, or with a newer
+  one; a version 3 build cannot be taught to, and says nothing. A FILE of version 3 is read with its state, so that edits its author has not sent yet reach the others; one of version 2
+  opens as a fresh copy, as before. Guarded by `scripts/test-dash-previous-version.ts`, with the real build.
 - **Size:** hidden rows are runs. Every other one of 100,000 rows is 690,000 characters in the file and on the wire, a block of them 70. Guarded by `scripts/test-dash-sheetfilter.ts` and
   `test-dash-sheetfilter-browser.mjs`.

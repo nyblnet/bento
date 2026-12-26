@@ -147,9 +147,14 @@ import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, Comment
  * 3: comments travel as thread parts (commentsync.ts). A version 2 build keeps
  * a part's register in its saved file and snapshot but not its value, so a copy
  * that merged one took the part as delivered and split from the others for good.
+ * 4: a filter on a spreadsheet (sheetfilter.ts). A version 3 build does not move
+ * the rows that it hides, and passed on a room and a file with others hidden.
+ * What version 3 kept in a FILE is read (`READS_V`, origin.ts): it says nothing
+ * that is otherwise now, and it holds edits that nobody else has yet.
  * dash's own number: the kernel's SYNC_V is a different format and stays at 2.
  */
-export const SYNC_V = 3
+export const SYNC_V = 4
+export const READS_V: readonly unknown[] = [3, SYNC_V]
 
 export const DOC_NODE = '@doc'
 

@@ -91,7 +91,7 @@ export interface Transport {
 export type RefusalCode = 'too-large' | 'storage-failed' | 'room-full' | 'rate-limited'
 
 export interface SyncNotice {
-  code: RefusalCode | 'patch-refused' | 'left-out' | 'not-back'
+  code: RefusalCode | 'patch-refused' | 'left-out' | 'not-back' | 'older-dash' | 'newer-dash'
   /** 'not-back': an undo brought these back without what somebody else had written there */
   cells?: string[]
   /** 'left-out': some of what was written on this sheet is nowhere any more */
@@ -923,9 +923,15 @@ export class SyncSession {
     if (lack.length && lack.every((id) => thin.has(id))) this.asks = ASKS
   }
 
+  /** has somebody with an older dash (true), or a newer one, been here? Each is told once. */
+  private others = new Set<boolean>()
   private onFrame(f: Frame, relay = false) {
     if (!f || typeof f !== 'object') return
-    if (f.pv !== SYNC_V) return // old-protocol frame — ignore
+    if (f.pv !== SYNC_V) { // old-protocol frame — ignore
+      // (but whoever is here now with another version is there in vain, and does not see it: only this one can say so)
+      if ((f.t === 'hello' || f.t === 'p') && isActor(f.a) && Number.isSafeInteger(f.pv) && !this.others.has(f.pv! < SYNC_V)) { this.others.add(f.pv! < SYNC_V); this.emitNotice({ code: f.pv! < SYNC_V ? 'older-dash' : 'newer-dash', permanent: true, ops: 0 }) }
+      return
+    }
     // the sender keys the peer map and the follow state: a bounded token or nothing
     if (!isActor(f.a)) return
     if (f.a === this.actor) return
