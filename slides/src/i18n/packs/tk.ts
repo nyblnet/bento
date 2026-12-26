@@ -437,7 +437,7 @@ export const strings: Catalog = {
   "Your name": "Adyňyz",
   "Guest": "Myhman",
   "Offline mode is on — nothing leaves this computer.": "Awtonom režim açyk — hiç zat şu kompýuterden çykmaýar.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Şu kompýuterdäki goýmalar heniz-de sinhronlaşýar; onlaýn bilelikde işlemek üçin awtonom režimi «Barada» penjiresinden öçüriň.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Şu kompýuterdäki goýmalar heniz-de sinhronlaşýar; onlaýn bilelikde işlemek üçin awtonom režimi «Saýlawlar» penjiresinden öçüriň.",
   "Offline mode — block all network features (updates, online collaboration)": "Awtonom režim — ähli tor mümkinçiliklerini petikle (täzelenmeler, onlaýn hyzmatdaşlyk)",
   "Offline mode on — nothing leaves this computer": "Awtonom režim açyk — hiç zat şu kompýuterden çykmaýar",
   "Offline mode off — online features re-enabled": "Awtonom režim ýapyk — onlaýn mümkinçilikler täzeden işjeňleşdirildi",

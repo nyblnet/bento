@@ -411,7 +411,7 @@ export const strings: Catalog = {
   "Your name": "Nama anda",
   "Guest": "Tetamu",
   "Offline mode is on — nothing leaves this computer.": "Mod luar talian dihidupkan — tiada apa-apa yang keluar dari komputer ini.",
-  "Tabs on this machine still sync; turn offline mode off in the About dialog to collaborate online.": "Tab pada mesin ini masih disegerakkan; matikan mod luar talian dalam dialog Perihal untuk berkolaborasi dalam talian.",
+  "Tabs on this machine still sync; turn offline mode off in Preferences to collaborate online.": "Tab pada mesin ini masih disegerakkan; matikan mod luar talian dalam Keutamaan untuk berkolaborasi dalam talian.",
   "Offline mode — block all network features (updates, online collaboration)": "Mod luar talian — sekat semua ciri rangkaian (kemas kini, kolaborasi dalam talian)",
   "Offline mode on — nothing leaves this computer": "Mod luar talian dihidupkan — tiada apa-apa yang keluar dari komputer ini",
   "Offline mode off — online features re-enabled": "Mod luar talian dimatikan — ciri dalam talian dihidupkan semula",
