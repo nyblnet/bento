@@ -243,6 +243,9 @@ jobs:
         # Measured on the screen; rows picked by their numbers with shift, a drag
         # and ⌘; and a large .xlsx says that it is being read and written.
         run: node scripts/test-dash-panes-browser.mjs
+
+      - name: Drive a filtered spreadsheet (hidden rows, totals, saved and opened, a file that an older dash changed)
+        run: node scripts/test-dash-sheetfilter-browser.mjs
       - name: dash restores work after a crash into the live workbook
         # The banner's own buttons in the built app, with a fake relay: an unshared
         # workbook stays off the network, a shared one sends the work, and a file

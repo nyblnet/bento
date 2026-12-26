@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// A FILTER ON A SPREADSHEET, for everybody (DECISIONS 2026-12-26). A dataset has its own (filter.ts, store.order).
+//
+// THE FORMAT. Optional fields of a spreadsheet:
+//
+//     filter?: { ref?: 'A1:F200', n: 1 }          the range, its first row being the headers
+//     'filterBy:<id>'?: { n: 1, c: 2, where: {op…}, hidden: [[4, 9], [12, 12]] }
+//
+// One field for each filtered column: its condition TOGETHER WITH the rows that it hid when it was applied. A row
+// is hidden when any column hides it. So two people who filter by different columns at the same moment both have
+// their way, and no merge can make a condition and its rows disagree. `c` and `hidden` are 0-based and inclusive, as
+// in `merges` and `rowOutline`; they go along with their column and rows (addresses.ts).
+//
+// WHAT IS STORED COUNTS. Rows are worked out when somebody applies a filter, as in Excel, and not at every edit:
+// everybody hides the same rows, whatever their language or clock, and none goes away under the person who types in
+// it. "Apply again" works them out anew. Rows hidden by hand are another field (outline.ts), and stay it.
+//
+// `n` says which filter a condition belongs to. Taking a filter off leaves the number behind, so a condition that
+// somebody set at that moment belongs to nothing: off wins. Two for one column (set at the same moment): the one
+// whose id comes later, which begins with the time, counts for everybody, and the other is there again when that
+// one is undone.
+//
+// ADDITIVE (PLATFORM §3): an older dash shows every row and keeps the fields. Readers check on every read and never
+// repair what is stored.
+
+import { formatRef, parseRange } from './a1.ts'
+import { buildOrder, fromPredicate, toPredicate, type Predicate } from './filter.ts'
+import type { CanvasSheet, DashDoc, StoredPredicate } from './model.ts'
+import { outlineOf, type Runs } from './outline.ts'
+import type { Patch } from './store.ts'
+
+export const FILTER = 'filter', FILTER_BY = 'filterBy:'
+/** What is filtered: headers in row `r0`, the rows after it to `r1`. */
+export interface FilterBox { r0: number; c0: number; r1: number; c1: number }
+export interface ColumnCondition { key: string; c: number; where: StoredPredicate; hidden: Runs }
+export interface SheetFilter extends FilterBox { n: number; by: ColumnCondition[] }
+
+type Fields = Record<string, unknown>
+const isObj = (v: unknown): v is Fields => !!v && typeof v === 'object' && !Array.isArray(v)
+const isN = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+const fields = (sheet: Pick<CanvasSheet, 'cells'>): Fields => sheet as unknown as Fields
+const numberOf = (sheet: Fields): number => { const f = sheet[FILTER]; return isObj(f) && isN(f.n) ? f.n : 0 }
+
+/** The last reading, by what it was read from: the grid asks for every row that it draws. */
+const READ = new WeakMap<object, { of: unknown[]; filter: SheetFilter | null; hidden: Runs; all: Runs }>()
+const NONE: Runs = []
+
+function read(sheet: Pick<CanvasSheet, 'cells'>): { filter: SheetFilter | null; hidden: Runs; all: Runs } {
+  const s = fields(sheet), keys = isObj(s[FILTER]) ? Object.keys(s).filter((k) => k.startsWith(FILTER_BY)) : [], byHand = outlineOf(sheet as CanvasSheet, 'rows').hidden
+  if (!isObj(s[FILTER])) return { filter: null, hidden: NONE, all: byHand }
+  const of = [s[FILTER], byHand, ...keys.flatMap((k) => [k, s[k]])], had = READ.get(sheet)
+  if (had && had.of.length === of.length && had.of.every((v, i) => v === of[i])) return had
+  keys.sort()
+  const f = s[FILTER], n = numberOf(s), r = typeof f.ref === 'string' ? parseRange(f.ref) : null
+  let filter: SheetFilter | null = null
+  if (r && r.to.row >= r.from.row && r.to.col >= r.from.col) {
+    const by = new Map<number, ColumnCondition>()
+    for (const key of keys) {
+      const e = s[key]
+      if (!isObj(e) || e.n !== n || !isN(e.c) || e.c < r.from.col || e.c > r.to.col || !isObj(e.where)) continue
+      by.set(e.c, { key, c: e.c, where: e.where as StoredPredicate, hidden: inside(outlineOf({ rowOutline: { hidden: e.hidden as Array<[number, number]> } }, 'rows').hidden, r.from.row + 1, r.to.row) })
+    }
+    filter = { r0: r.from.row, c0: r.from.col, r1: r.to.row, c1: r.to.col, n, by: [...by.values()].sort((a, b) => a.c - b.c) }
+  }
+  const hidden = filter ? together(filter.by.map((b) => b.hidden)) : NONE
+  const got = { of, filter, hidden, all: together([byHand, hidden]) }
+  READ.set(sheet, got)
+  return got
+}
+const inside = (runs: Runs, lo: number, hi: number): Runs => (runs.every(([a, b]) => a >= lo && b <= hi) ? runs : runs.flatMap(([a, b, l]): Runs => (b < lo || a > hi ? [] : [[Math.max(a, lo), Math.min(b, hi), l]])))
+/** Every row that one of them has. */
+function together(lists: Runs[]): Runs {
+  const some = lists.filter((l) => l.length)
+  if (some.length < 2) return some[0] ?? NONE
+  const out: Runs = []
+  for (const [a, b] of some.flat().sort((x, y) => x[0] - y[0])) {
+    const p = out[out.length - 1]
+    if (p && a <= p[1] + 1) p[1] = Math.max(p[1], b); else out.push([a, b, 1])
+  }
+  return out
+}
+
+/** The filter on this spreadsheet, or null. Never throws. Not to be written to. */
+export const filterOf = (sheet: Pick<CanvasSheet, 'cells'>): SheetFilter | null => read(sheet).filter
+/** The rows that the filter hides. */
+export const filteredOut = (sheet: Pick<CanvasSheet, 'cells'>): Runs => read(sheet).hidden
+/** The rows that do not show: hidden by hand, folded away in a group, or filtered out. */
+export const hiddenRows = (sheet: Pick<CanvasSheet, 'cells'> | undefined): Runs => (sheet ? read(sheet).all : NONE)
+/** Is this a field of a filter? */
+export const isFilterKey = (k: string): boolean => k === FILTER || k.startsWith(FILTER_BY)
+
+// --- edits: each is one patch, so one undo, or null when there is nothing to do ------------
+
+/** What a cell shows, worked out where it is a formula (the caller has it, calc.ts). */
+export type ValueAt = (row: number, col: number) => unknown
+
+const say = (sheet: CanvasSheet, props: Fields, drop: string[]): Patch => ({ op: 'setSheetProps', sheet: sheet.id, props, ...(drop.length ? { drop } : {}) })
+const stored = (runs: Runs): Array<[number, number]> => runs.map(([a, b]) => [a, b])
+const refOf = (b: FilterBox): string => `${formatRef({ row: b.r0, col: b.c0, absRow: false, absCol: false })}:${formatRef({ row: b.r1, col: b.c1, absRow: false, absCol: false })}`
+const conditions = (sheet: CanvasSheet): string[] => Object.keys(sheet).filter((k) => k.startsWith(FILTER_BY))
+
+/** Rows written right below the range since: they are in it when it is applied, as in Excel. */
+function grown(sheet: CanvasSheet, b: FilterBox): number {
+  const rows = new Set<number>()
+  for (const [k, c] of Object.entries(sheet.cells)) {
+    const m = /^([A-Z]{1,3})([1-9]\d*)$/.exec(k)
+    if (!m || !c || (c.v === undefined && c.f === undefined) || Number(m[2]) - 1 <= b.r1) continue
+    let col = 0
+    for (const x of m[1]) col = col * 26 + x.charCodeAt(0) - 64
+    if (col - 1 >= b.c0 && col - 1 <= b.c1) rows.add(Number(m[2]) - 1)
+  }
+  let r1 = b.r1
+  while (rows.has(r1 + 1)) r1++
+  return r1
+}
+
+/** The rows of the range that a condition hides now. One that this build does not know hides what it hid. */
+function out(sheet: CanvasSheet, b: FilterBox, c: number, where: StoredPredicate, valueAt: ValueAt, was: Runs = NONE): Runs {
+  const pred = toPredicate(where)
+  if (!pred) return was
+  // (a filter on whole columns: below the last cell that is written they are all alike, so one of them is asked)
+  let end = b.r0 + 1
+  for (const k of Object.keys(sheet.cells)) { const r = Number(/\d+$/.exec(k)?.[0]); if (r > end) end = r }
+  const n = Math.min(b.r1, end) - b.r0, keep = new Uint8Array(Math.max(0, n)), runs: Runs = []
+  for (const i of buildOrder(n, (_c, i) => valueAt(b.r0 + 1 + i, c), [{ col: 'c', pred }], [])) keep[i] = 1
+  for (let i = 0; i < n; i++) {
+    if (keep[i]) continue
+    const p = runs[runs.length - 1], row = b.r0 + 1 + i
+    if (p && p[1] === row - 1) p[1] = row; else runs.push([row, row, 1])
+  }
+  // (the row after the last one that is written was among them: the rest is as it is)
+  if (b.r0 + n < b.r1 && !keep[n - 1]) runs[runs.length - 1][1] = b.r1
+  return runs
+}
+
+/** Filter this range from now on: headers in its first row, every row shows. */
+export function planFilterOn(sheet: CanvasSheet, box: FilterBox): Patch {
+  return say(sheet, { [FILTER]: { ref: refOf(box), n: numberOf(fields(sheet)) + 1 } }, conditions(sheet))
+}
+/** Take the filter off: every row shows that is not hidden by hand. */
+export function planFilterOff(sheet: CanvasSheet): Patch | null {
+  return filterOf(sheet) ? say(sheet, { [FILTER]: { n: numberOf(fields(sheet)) } }, conditions(sheet)) : null
+}
+
+let last = 0
+const newId = (): string => { last = Math.max(last + 1, Date.now()); return `${last.toString(36).padStart(9, '0')}${Math.random().toString(36).slice(2, 7)}` }
+
+// --- who wrote this file last? -------------------------------------------------------------
+// A dash that does not know filters keeps the fields and moves nothing in them: after it has put a row in, others
+// would be hidden. So a file with a filter says when it was last changed by one that does (`DashDoc.fits`, in files
+// only). Changed since, or not said at all: nobody can tell whether the rows are still the ones that were hidden.
+
+const filtered = (doc: DashDoc): CanvasSheet[] => doc.sheets.filter((s): s is CanvasSheet => s.kind === 'canvas' && filteredOut(s).length > 0)
+/** …into a copy that is about to be written. */
+export function stampFits(doc: DashDoc): void { if (filtered(doc).length) doc.fits = doc.modified ?? ''; else delete doc.fits }
+/** On opening a file: the edits that show every row where that is so; the conditions stay. */
+export function planUnfit(doc: DashDoc): Patch[] {
+  return doc.fits === (doc.modified ?? '') ? [] : filtered(doc).map((s) => say(s, Object.fromEntries(filterOf(s)!.by.map((b) => [b.key, { ...(fields(s)[b.key] as Fields), hidden: [] }])), []))
+}
+
+/** Show only the rows whose cell in this column is so; `null` takes the column's condition away. */
+export function planCondition(sheet: CanvasSheet, c: number, pred: Predicate | null, valueAt: ValueAt): Patch | null {
+  const f = filterOf(sheet)
+  if (!f || c < f.c0 || c > f.c1) return null
+  // (one of two that were set at the same moment, too)
+  const drop = conditions(sheet).filter((k) => isObj(fields(sheet)[k]) && (fields(sheet)[k] as Fields).c === c)
+  if (!pred) return drop.length ? say(sheet, {}, drop) : null
+  const box = { ...f, r1: grown(sheet, f) }, where = fromPredicate(pred)
+  return say(sheet, { ...(box.r1 > f.r1 ? { [FILTER]: { ...(fields(sheet)[FILTER] as Fields), ref: refOf(box) } } : {}), [`${FILTER_BY}${newId()}`]: { n: f.n, c, where, hidden: stored(out(sheet, box, c, where, valueAt)) } }, drop)
+}
+
+/** Every condition once more, on what the cells say now. Null when the same rows are hidden. */
+export function planReapply(sheet: CanvasSheet, valueAt: ValueAt): Patch | null {
+  const f = filterOf(sheet)
+  if (!f?.by.length) return null
+  const box = { ...f, r1: grown(sheet, f) }, props: Fields = box.r1 > f.r1 ? { [FILTER]: { ...(fields(sheet)[FILTER] as Fields), ref: refOf(box) } } : {}
+  for (const b of f.by) {
+    const now = out(sheet, box, b.c, b.where, valueAt, b.hidden)
+    if (JSON.stringify(now) !== JSON.stringify(b.hidden)) props[b.key] = { ...(fields(sheet)[b.key] as Fields), hidden: stored(now) }
+  }
+  return Object.keys(props).length ? say(sheet, props, []) : null
+}

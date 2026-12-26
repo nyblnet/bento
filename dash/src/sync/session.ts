@@ -31,6 +31,7 @@ import { cameFrom, hasOldKeys, hearReset, keepKeys, keptKeys, neverSharedYet, no
 import { contentHash, readState, sameContent, sheetHash, type SavedSync } from './origin.ts'
 import { mintDiff } from './restore.ts'
 import { shiftReader } from '../addresses.ts'
+import { stampFits } from '../sheetfilter.ts'
 import { lsGet, lsJson } from '../../../kernel/src/storage.ts'
 import { actorColor, cleanPresence, isActor, sameSel, throttle, type PresenceSel } from './presence.ts'
 
@@ -1407,6 +1408,7 @@ export class SyncSession {
   stampInto(doc: DashDoc, { edits = true, budget = SYNC_STAMP_BUDGET } = {}) {
     // (in every file, shared or not: the text of a total cut short does not say what it was)
     delete doc.refs
+    stampFits(doc)
     const c = collabOf(doc), refs = this.state.refs(this.store.doc)
     if (refs) doc.refs = JSON.parse(JSON.stringify(refs))
     if (!c) return

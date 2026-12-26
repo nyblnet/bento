@@ -44,7 +44,7 @@ export const SHEET_FIELDS: Readonly<Record<string, 'address' | 'none' | 'cells' 
   // a spreadsheet's
   cells: 'cells', cols: 'sizes', rows: 'sizes',
   merges: 'address', validations: 'address', protectedRanges: 'address', rowOutline: 'address', colOutline: 'address',
-  pageSetup: 'address', frozen: 'address', 'chartAt:': 'address', 'chartData:': 'address',
+  pageSetup: 'address', frozen: 'address', 'chartAt:': 'address', 'chartData:': 'address', filter: 'address', 'filterBy:': 'address',
   // a dataset's: the columns that an expression names. `formula:` is no field: it stands for `Column.formula`,
   // by the column's id (`formulaKey`).
   condfmt: 'address', steps: 'address', 'formula:': 'address',
@@ -86,9 +86,11 @@ export const REFERENCES: Readonly<Record<string, { by: 'identity' | 'text' | 'no
   // where they stand
   'cell.f': { by: 'identity', why: 'a formula in a spreadsheet' }, 'cell.xlsxF': { by: 'identity', why: 'Excel’s own formula, kept beside a value' }, 'cell.xlsxArray': { by: 'identity', why: 'the block it filled' }, 'cell.hereF': { by: 'identity', why: 'what dash would work out instead' },
   'over.f': { by: 'identity', why: 'a formula in one cell of a dataset' },
+  'DashDoc.fits': { by: 'none', why: 'a time, in files' },
   'DefinedName.ref': { by: 'identity', why: 'and it stays, as #REF!, when all of it is deleted' }, 'DefinedName.xlsx': { by: 'identity', why: 'the same as Excel wrote it' },
   'sheet.merges': { by: 'identity', why: 'both corners' }, 'sheet.validations': { by: 'identity', why: 'the cells, and the formula of the rule' }, 'sheet.protectedRanges': { by: 'identity', why: 'the cells' },
   'sheet.rowOutline': { by: 'identity', why: 'groups by both ends, hidden rows one by one' }, 'sheet.colOutline': { by: 'identity', why: 'the same for columns' }, 'sheet.pageSetup': { by: 'identity', why: 'print area, and rows and columns on every page' },
+  'sheet.filter': { by: 'identity', why: 'the range that is filtered' }, 'sheet.filterBy:': { by: 'identity', why: 'the column, and the rows that its condition hid, one by one' },
   'sheet.frozen': { by: 'identity', why: 'the last row and column that stay' }, 'sheet.chartAt:': { by: 'identity', why: 'the cell it sits on' }, 'sheet.chartData:': { by: 'identity', why: 'what it is drawn from' }, 'sheet.placed': { by: 'identity', why: 'the cell a table begins at' },
   'Column.formula': { by: 'identity', why: 'the columns of its own dataset that it names' }, 'Column.format': { by: 'none', why: 'a pattern' }, 'Column.parsed': { by: 'none', why: 'a pattern' },
   'Column.to': { by: 'identity', why: 'a dataset by its id' }, 'Column.via': { by: 'identity', why: 'a column by its id' }, 'Column.field': { by: 'identity', why: 'a column by its id' },
@@ -207,6 +209,17 @@ function read(sheet: string, key: string, v: unknown, m: Reader): unknown {
       }
       return Object.keys(out).length ? out : undefined
     }
+    case 'filter': {
+      if (!isObj(v) || typeof v.ref !== 'string') return v
+      const { ref: _, ...rest } = v, to = m.text(v.ref, sheet)
+      return to === REF_ERR && v.ref !== REF_ERR ? rest : { ...v, ref: to } // (all of it deleted: no filter)
+    }
+    case 'filterBy:': {
+      if (!isObj(v) || !isN(v.c)) return v
+      const c = m.span(sheet, 'col', v.c, v.c)
+      if (!c) return undefined
+      return { ...v, c: c[0], ...(Array.isArray(v.hidden) ? { hidden: hiddenLines(v.hidden, sheet, 'row', m) } : {}) }
+    }
     case 'pageSetup': {
       if (!isObj(v)) return v
       const out: Record<string, unknown> = { ...v }
@@ -241,6 +254,13 @@ function read(sheet: string, key: string, v: unknown, m: Reader): unknown {
       return isObj(v) && typeof v.on === 'string' && isN(v.r) && isN(v.c) ? { ...v, r: m.near(v.on, 'row', v.r), c: m.near(v.on, 'col', v.c) } : v
     default: return v
   }
+}
+/** rows that are hidden, one by one: a row put in among them shows, and one that is gone is hidden again when it is back */
+function hiddenLines(runs: unknown[], sheet: string, axis: AxisName, m: Reader): unknown[] {
+  const to = runs.flatMap((e) => (Array.isArray(e) && isN(e[0]) && isN(e[1]) ? m.lines(sheet, axis, e[0], e[1]) as unknown[] : [e]))
+  const many = (l: unknown[]): number => l.reduce((n: number, e) => (Array.isArray(e) && typeof e[0] === 'number' && typeof e[1] === 'number' ? n + e[1] - e[0] + 1 : n), 0)
+  if (!m.ids && many(to) < many(runs)) m.lost++
+  return m.ids ? to : joined(to.sort((x, y) => (Array.isArray(x) && Array.isArray(y) ? x[0] - y[0] : 0)))
 }
 /** neighbouring runs that say the same are one, which is how an outline is written */
 function joined(runs: unknown[]): unknown[] {

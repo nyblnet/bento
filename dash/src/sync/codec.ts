@@ -290,7 +290,8 @@ export class Codec {
       upto: (sh, a, k) => { const id = n(k) ? this.axis(sh, a).at(k - 1) : k; return (typeof id === 'number' ? id + 1 : id) as number },
     }
   }
-  private decoder(gone?: LineRun[]): Reader {
+  /** `gone`: takes the lines that are not there; 'field': the field itself remembers them, as it does any place */
+  private decoder(gone?: LineRun[] | 'field'): Reader {
     const m: Reader = {
       lost: 0, still: () => false,
       text: (s, self) => { const d = this.decText(s, self); m.lost += d.lost.length; return d.text },
@@ -308,7 +309,7 @@ export class Codec {
         if (s !== e || j < i) return []
         const out = this.axis(sh, a).places(lo, j - i + 1)
         // the ones that are not there now: kept line by line, not with the field (crdt.ts `hid`)
-        if (out.reduce((k, [p, q]) => k + q - p + 1, 0) < j - i + 1) gone?.push([lo, j - i + 1])
+        if (out.reduce((k, [p, q]) => k + q - p + 1, 0) < j - i + 1) { if (gone === 'field') m.lost++; else gone?.push([lo, j - i + 1]) }
         return out
       },
       near: (sh, a, i) => { if (!isLineId(i)) return i; const x = this.axis(sh, a); if (x.pos(i) < 0) m.lost++; return x.near(i) },
@@ -351,7 +352,7 @@ export class Codec {
   /** `gone`: takes the hidden lines that are not all there */
   decProp(sheet: string, key: string, v: unknown, gone?: LineRun[]): { v: unknown; lost: boolean } {
     if (this.lines.plain && !names(key, v)) return { v, lost: false }
-    const m = this.decoder(gone), out = mapProp(sheet, key, v, m)
+    const m = this.decoder(key.startsWith('filterBy:') ? 'field' : gone), out = mapProp(sheet, key, v, m)
     return { v: out, lost: m.lost > 0 }
   }
   encName(v: unknown): unknown { return !v || typeof v !== 'object' ? v : mapName(v as DefinedName, this.encoder()) }

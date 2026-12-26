@@ -25,6 +25,7 @@ import { isTemporalPattern } from './datetime.ts'
 import { canvasShown } from './canvascell.ts'
 import type { CanvasCell, CanvasSheet, Column, DashDoc, Sheet, TableSheet } from './model.ts'
 import { outlineOf, runAt, type Runs } from './outline.ts'
+import { hiddenRows } from './sheetfilter.ts'
 import { readCell, type Patch } from './store.ts'
 import { isUnsafeKey } from './sync/safekey.ts'
 import { t } from './i18n.ts'
@@ -328,7 +329,7 @@ export function viewOf(ch: SheetChart, data: CellsData, source: { sheet: Sheet; 
   if (all > Math.min(MAX_CELLS, budget.left)) { notes.push(t('This chart takes {n} cells, more than can be drawn. Choose fewer.', { n: all.toLocaleString() })); return gone() }
   budget.left -= all
   const hid = sheet.kind === 'canvas'
-    ? { rows: outlineOf(sheet as CanvasSheet, 'rows').hidden, cols: outlineOf(sheet as CanvasSheet, 'cols').hidden } : { rows: [] as Runs, cols: [] as Runs }
+    ? { rows: hiddenRows(sheet as CanvasSheet), cols: outlineOf(sheet as CanvasSheet, 'cols').hidden } : { rows: [] as Runs, cols: [] as Runs }
   const text = (r: number, c: number): string => { const v = rd.value(r, c); return blank(v) ? '' : canvasShown(rd.cell(r, c), v) }
 
   /** a name or a label in several cells reads as one: “North Oslo” */

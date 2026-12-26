@@ -91,7 +91,9 @@ import {
 } from './promote.ts'
 import { calculated, editionOf, recalculate } from './calc.ts'
 import { cellKey, isFormula } from './cellformula.ts'
-import { Store, type Patch, setColumnType } from './store.ts'
+import { applyPatch, Store, type Patch, setColumnType } from './store.ts'
+import { docChanged } from './edition.ts'
+import { planUnfit } from './sheetfilter.ts'
 import { starterDoc } from './starter.ts'
 import { asNamed, inferComputedType, retypePatch } from './computedtype.ts'
 import { validateDoc } from './validate.ts'
@@ -1819,6 +1821,13 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   // Every file written from here carries the sync state, when it is shared.
   savingFor(store).stamp = (d) => sync.stampInto(d)
   savingFor(store).wrote = (d) => sync.wrote(d)
+  // A dash that does not know filters has changed the workbook: every row shows, rather than others than were hidden.
+  for (const p of planUnfit(store.doc)) {
+    const s = store.doc.sheets.find((x) => 'sheet' in p && x.id === p.sheet)!
+    if (store.readOnly) { applyPatch(store.doc, p); docChanged(store.doc) } else store.commit(p)
+    toast(t('“{sheet}” was changed in a version of dash that does not know filters. Every row is shown; apply the filter again.', { sheet: s.name }))
+  }
+  delete store.doc.fits
   // What the others will not get, or not yet. Nothing said so before.
   sync.onNotice((n) => {
     if (n.code === 'too-large') toast(t('One change is too large to share live. The others don’t have it. Your later changes still reach them.'))

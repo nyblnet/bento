@@ -261,6 +261,8 @@ export const LOCAL_ONLY_DOC_KEYS: ReadonlySet<string> = new Set([
   'collab', 'docId', 'readonly', 'template', 'format', 'version', 'policy',
   // what this copy's formulas point to beyond their text: everybody has their own (§6.9c)
   'refs',
+  // whether a filter fits the cells of this file (sheetfilter.ts)
+  'fits',
   // Volatile and history fields: never content, and the kernel engine's own
   // skipDoc. Dash has no `revisions`/`trail` today; the shared history engine
   // would bring them, and this set must already be right when it does.

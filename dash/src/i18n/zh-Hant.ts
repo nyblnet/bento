@@ -17,6 +17,7 @@ export const zhHant: Catalog = {
   "Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.": "其他人刪除了您剛剛輸入過內容的工作表：{what}。如果對方復原，它會回來。",
   "Somebody else changed the type of the column you had just typed in. Not in it: {what}.": "其他人變更了您剛剛輸入過的欄的類型。其中沒有：{what}。",
   "Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.": "其他人將您剛剛輸入過的資料集轉換成了試算表。其中沒有：{what}。如果對方復原，內容會回來。",
+  "“{sheet}” was changed in a version of dash that does not know filters. Every row is shown; apply the filter again.": "「{sheet}」在不支援篩選的 dash 版本中被變更。現在顯示所有列；請重新套用篩選。",
   "That was not undone: what it was about has been changed, replaced or deleted since.": "未復原：相關內容之後已被變更、取代或刪除。",
   "Hidden columns of “{sheet}” are in the file, hidden there too, and anybody can show them: {list}. Delete them first if they should not go along.": "「{sheet}」的隱藏欄包含在檔案中，在那裡也是隱藏的，任何人都可以將其顯示：{list}。如果不應包含，請先刪除。",
   "It holds more than 256 MB once unpacked, which is more than dash opens. In Excel, save the sheets you need as a workbook of their own.": "解壓縮後超過 256 MB，超出了 dash 能開啟的大小。請在 Excel 中把需要的工作表另存為單獨的活頁簿。",

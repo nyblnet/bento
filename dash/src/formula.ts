@@ -1831,8 +1831,9 @@ export interface Shaped {
   /**
    * Which of these values the VIEW is hiding, one flag per element, row-major.
    *
-   * A filter is view state (grid.ts), never document state, so this is the
-   * only way the view can reach an expression at all. Absent = nothing is
+   * A dataset's filter is view state (grid.ts), never document state, so this is
+   * the only way the view can reach an expression at all. A spreadsheet's is in
+   * the document (sheetfilter.ts) and comes the same way. Absent = nothing is
    * hidden, which is the truth on an unfiltered sheet and the whole of what a
    * column expression can ever say.
    */

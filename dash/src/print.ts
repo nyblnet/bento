@@ -106,6 +106,7 @@ import { formatValue, alignFor, typeLabel } from './format.ts'
 import { readCell, type Store } from './store.ts'
 import { hiddenSet, readFrozen } from './rowcol.ts'
 import { outlineOf, runAt } from './outline.ts'
+import { hiddenRows } from './sheetfilter.ts'
 import { colToLetters } from './a1.ts'
 import { isErr, type Vec } from './formula.ts'
 import { seenColumns } from './seencolumns.ts'
@@ -884,7 +885,7 @@ function canvasMarkup(
   // row inside the area prints once at the top of page one, not twice.
   // What a closed group hides stays off the paper, as in Excel; the letters and
   // numbers in the margins jump over it.
-  const hr = outlineOf(sheet, 'rows').hidden
+  const hr = hiddenRows(sheet)
   const hc = outlineOf(sheet, 'cols').hidden
   const titles = parseTitleRows(eff.setup.titleRows)
   const titleRows: number[] = []

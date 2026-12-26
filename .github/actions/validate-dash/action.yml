@@ -1257,6 +1257,12 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-hide.ts
 
+    - name: dash — a filter on a spreadsheet, for everybody
+      # What is stored, SUBTOTAL, rows and columns moved under it, three people at the same moment
+      # in any order, nonsense from a file, a copy and an edit, and 100,000 rows.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sheetfilter.ts
+
     - name: dash — one calculation for everything on screen, and never an old one
       # Kept until the workbook changes, by whatever route; complete before anybody draws it.
       shell: bento-step {0}

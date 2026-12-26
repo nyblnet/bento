@@ -49,6 +49,7 @@ export const DASH_FIELDS = {
   chart: 'content',
   names: 'content',
   refs: 'content',
+  fits: 'content',
   views: 'content',
   theme: 'content',
   assets: 'content',

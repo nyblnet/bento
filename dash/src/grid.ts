@@ -47,6 +47,7 @@ import { acceptsRef, refText, type Pos } from './pointref.ts'
 import { attachFormulaAssist } from './fnassist.ts'
 import { t } from './i18n.ts'
 import { resizeColumn, autoFitWidth, hiddenSet, readFrozen, insertRowsAt } from './rowcol.ts'
+import { hiddenRows } from './sheetfilter.ts'
 import { outlineOf, runAt, visibleFrom, spanShowing, planGroup, planUngroup, planToggle, planShowLevel, type Axis } from './outline.ts'
 import { OutlineBar, type BarAct } from './outlinebar.ts'
 import {
@@ -3234,7 +3235,7 @@ export class Grid {
    * selected and only its active cell moves, unless all of it is hidden.
    */
   private landVisible(s: CanvasSheet): void {
-    const hr = outlineOf(s, 'rows').hidden
+    const hr = hiddenRows(s)
     const hc = outlineOf(s, 'cols').hidden
     this.sel.skip = hr.length || hc.length
       ? (axis, i, d) => visibleFrom(axis === 'row' ? hr : hc, i, d, axis === 'row' ? 'rows' : 'cols')
@@ -3269,7 +3270,7 @@ export class Grid {
   /** That edit is over: leave a cell that was collapsed out of sight meanwhile. */
   settleCursor(): void {
     const s = this.canvas
-    if (!s || (!runAt(outlineOf(s, 'rows').hidden, this.sel.cursor.row) && !runAt(outlineOf(s, 'cols').hidden, this.sel.cursor.col))) return
+    if (!s || (!runAt(hiddenRows(s), this.sel.cursor.row) && !runAt(outlineOf(s, 'cols').hidden, this.sel.cursor.col))) return
     this.paint()
     this.announce()
   }
@@ -3310,7 +3311,7 @@ export class Grid {
   hiddenNote(patches: Patch[]): string | null {
     const s = this.canvas
     if (!s) return null
-    const hr = outlineOf(s, 'rows').hidden
+    const hr = hiddenRows(s)
     const hc = outlineOf(s, 'cols').hidden
     if (!hr.length && !hc.length) return null
     const what = (c: CanvasCell | null | undefined): string => JSON.stringify([c?.v ?? null, c?.f ?? null])
@@ -3632,7 +3633,7 @@ export class Grid {
     // the frontier has to be rows somebody can step onto: a sheet ruled only as
     // far as a collapsed group's last row would be a floor under the cursor.
     const past = (axis: Axis, need: number, seen: number, slack: number): number => {
-      const hid = outlineOf(s, axis).hidden
+      const hid = axis === 'rows' ? hiddenRows(s) : outlineOf(s, axis).hidden
       const end = Math.max(need + slack, spanShowing(hid, seen + slack, axis))
       const on = visibleFrom(hid, end - 1, 1, axis)
       return on >= end ? on + slack : end
@@ -3658,7 +3659,7 @@ export class Grid {
     // of one, and a GROUPED-AND-COLLAPSED run (outline.ts) is one stretch of
     // height 0 however many rows it hides — a million hidden rows are one entry.
     const segs: Array<[number, number, number]> = []
-    const hid = outlineOf(s, 'rows').hidden
+    const hid = hiddenRows(s)
     for (const [a, b] of hid) if (a < n) segs.push([a, Math.min(b, n - 1), 0])
     for (const k in s.rows ?? {}) {
       const i = Number(k) - 1

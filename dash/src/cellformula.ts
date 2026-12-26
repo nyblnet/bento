@@ -72,6 +72,7 @@ import { isTimeOnlyPattern, readTemporal } from './datetime.ts'
 import { readCell } from './store.ts'
 import type { CanvasSheet, DashDoc, DefinedName, Sheet, TableSheet } from './model.ts'
 import { isHiddenByMerge, mergeAt, mergesOf } from './merge.ts'
+import { filteredOut } from './sheetfilter.ts'
 import { outlineOf, runAt } from './outline.ts'
 import { judgePlacements, type Judged } from './placement.ts'
 import { overlaySource, type PlacedRead } from './placedsource.ts'
@@ -143,6 +144,8 @@ export interface CellSource {
   merged?(row: number, col: number): boolean
   /** OPTIONAL. Is this row folded away in a group, or hidden? SUBTOTAL(109, …) asks. */
   folded?(row: number): boolean
+  /** OPTIONAL. Is this row hidden by a filter? No SUBTOTAL counts it. */
+  filtered?(row: number): boolean
   /** OPTIONAL. Is there a table on this sheet over the cell that is here? */
   covered?(row: number, col: number): boolean
   /** OPTIONAL. …and where they are. */
@@ -864,8 +867,8 @@ export interface CellResult {
   array?: boolean
 }
 
-/** What a total has to know of a cell it reads: is it a SUBTOTAL itself, is its row folded away? */
-export type Mark = (r: ScopedRef) => { subtotal: boolean; folded: boolean }
+/** What a total has to know of a cell it reads: is it a SUBTOTAL itself, is its row folded away, or filtered out? */
+export type Mark = (r: ScopedRef) => { subtotal: boolean; folded: boolean; filtered: boolean }
 const TOTALS = /\b(?:SUBTOTAL|AGGREGATE)\s*\(/i
 
 /** The cells of a dependency that was bound as a box. */
@@ -906,6 +909,7 @@ export function evalCellArray(
       const m = d.cells.map(marked)
       if (m.some((x) => x.subtotal)) (vec as Vec & Shaped).__subtotal = m.map((x) => x.subtotal)
       if (m.some((x) => x.folded)) (vec as Vec & Shaped).__folded = m.map((x) => x.folded)
+      if (m.some((x) => x.filtered)) (vec as Vec & Shaped).__hidden = m.map((x) => x.filtered)
     }
     // A range knows its own shape, which is what VLOOKUP and INDEX(r, row, col)
     // read to tell a 2-column table from a 20-row one.
@@ -1545,7 +1549,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
 
     const markOf = (self: number): Mark => (r) => {
       const at = targetAt(r, self), f = at < 0 ? undefined : formulas.get(node(at, r.row, r.col))
-      return { subtotal: !!f && TOTALS.test(f.src), folded: at >= 0 && !!sheets[at].source.folded?.(r.row) }
+      return { subtotal: !!f && TOTALS.test(f.src), folded: at >= 0 && !!sheets[at].source.folded?.(r.row), filtered: at >= 0 && !!sheets[at].source.filtered?.(r.row) }
     }
 
     /** Why this array result cannot land here, or `null` if it can. */
@@ -2091,7 +2095,7 @@ function posOf(key: string): { row: number; col: number } | null {
  * is the whole cost this kind exists to avoid.
  */
 export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'>): CellSource {
-  const hiddenRows = outlineOf(sheet, 'rows').hidden
+  const hiddenRows = outlineOf(sheet, 'rows').hidden, out = filteredOut(sheet)
   /** what each cell SAID, and not the cell: one that is changed in place is seen by `renew` too */
   const cells = new Map<string, { v: unknown; f: unknown }>()
   // A cell under a merge that is not its anchor reads as EMPTY, as in Excel —
@@ -2180,6 +2184,7 @@ export function canvasCellSource(sheet: Pick<CanvasSheet, 'cells' | 'rowOutline'
     spill: true,
     ...(merged.length ? { merged: (r: number, c: number) => mergeAt(merged, r, c) !== null } : {}),
     ...(hiddenRows.length ? { folded: (r: number) => runAt(hiddenRows, r) !== 0 } : {}),
+    ...(out.length ? { filtered: (r: number) => runAt(out, r) !== 0 } : {}),
     formulaAt: (r, c) => {
       const f = cells.get(cellKey(r, c))?.f
       return typeof f === 'string' && f.trim() !== '' ? f : undefined

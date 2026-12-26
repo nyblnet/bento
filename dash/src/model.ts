@@ -420,6 +420,9 @@ export interface CanvasSheet {
    *  that copies edited apart still mean the same row by the same name. Written by the
    *  app; absent until somebody inserts or deletes. It holds no text. */
   lines?: { r?: unknown; c?: unknown }
+  /** The range that is filtered, for everybody; each column's condition, with the rows that it hid, is a field
+   *  `filterBy:<id>`. Optional and additive: an older build shows every row. See sheetfilter.ts. */
+  filter?: { ref?: string; n: number; [extra: string]: unknown }
   rowOutline?: { levels?: Array<[number, number, number]>; hidden?: Array<[number, number]>; collapsed?: number[]; [extra: string]: unknown }
   colOutline?: { levels?: Array<[number, number, number]>; hidden?: Array<[number, number]>; collapsed?: number[]; [extra: string]: unknown }
   [extra: string]: unknown
@@ -726,6 +729,9 @@ export interface DashDoc {
   /** In a FILE only: what formulas point to where their text cannot say it, a range cut short by a
    *  delete for instance (docs/dash-collab.md §6.9c). No text and no values; the text wins. */
   refs?: unknown
+  /** In a FILE with a filtered spreadsheet only: `modified` as it was when a dash that knows filters wrote it. Where that is
+   *  not so any more, another dash has changed the workbook (sheetfilter.ts `planUnfit`). */
+  fits?: unknown
   /** Minted once at creation/load and NEVER regenerated (PLATFORM §3). */
   docId: string
   title: string

@@ -19,14 +19,19 @@ import { viewerKey } from './format.ts'
 import { VOLATILE } from './formula.ts'
 import { linkedColumns } from './linkedcols.ts'
 import type { CanvasSheet, DashDoc, DefinedName, TableSheet } from './model.ts'
+import { filteredOut } from './sheetfilter.ts'
 
 export { cellsOnly, docChanged, editionOf, NOT_READ, READ } from './edition.ts'
 export type Calculated = Map<string, CellRecalc>
 
+/** a number for what is hidden by a filter: the same one for the same reading of it (sheetfilter.ts) */
+const seen = new WeakMap<object, number>()
+let seenLast = 0
+const same = (o: object): number => { let n = seen.get(o); if (!n) seen.set(o, n = ++seenLast); return n }
 /** What is read beside the cells, as it stands: another one is seen, whoever changed it and whatever they said. */
 const frame = (doc: DashDoc): string => JSON.stringify([viewerKey(), doc.names, doc.sheets.map((s) => {
   const x = s as unknown as Record<string, unknown>
-  return [s.id, s.name, s.kind, x.merges, x.rowOutline, x.placed, x.columns, x.rids]
+  return [s.id, s.name, s.kind, x.merges, x.rowOutline, x.placed, x.columns, x.rids, s.kind === 'canvas' ? same(filteredOut(s as CanvasSheet)) : 0]
 })])
 
 interface Held { edition: number; viewer: string; now: string | undefined; all: Calculated; kept?: Kept; sources: SheetSource[]; frame: string; called: Called }

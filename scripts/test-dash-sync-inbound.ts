@@ -65,7 +65,7 @@ const fresh = (): DashDoc => {
 const HOSTILE: Array<[string, unknown]> = [
   ['collab', EVIL], ['collab.room', 'w-EVIL'], ['docId', 'doc-EVIL'], ['readonly', true],
   ['template', true], ['format', 'bento/slides'], ['version', 99], ['policy', 'evil'],
-  ['modified', '1999-01-01T00:00:00Z'], ['revisions', [{ evil: true }]], ['trail', [{ evil: true }]],
+  ['modified', '1999-01-01T00:00:00Z'], ['revisions', [{ evil: true }]], ['trail', [{ evil: true }]], ['refs', { evil: 1 }], ['fits', 'evil'],
 ]
 const intact = (d: DashDoc, where: string) => {
   const c = (d as { collab?: { room?: string; key?: string; ownerPriv?: string } }).collab
@@ -73,8 +73,8 @@ const intact = (d: DashDoc, where: string) => {
   ok(d.docId === 'doc-mine', `${where}: my docId — got ${d.docId}`)
   ok(!(d as { readonly?: boolean }).readonly && !(d as { template?: boolean }).template, `${where}: not locked, not turned into a template`)
   ok(d.format === 'bento/dash' && d.version === 1 && (d as { policy?: string }).policy === 'bento-dash-1', `${where}: format, version and policy untouched`)
-  ok((d as { modified?: string }).modified !== '1999-01-01T00:00:00Z' && !('revisions' in d) && !('trail' in d),
-    `${where}: modified, revisions and trail not written by the sender`)
+  ok((d as { modified?: string }).modified !== '1999-01-01T00:00:00Z' && !('revisions' in d) && !('trail' in d) && !('refs' in d) && !('fits' in d),
+    `${where}: modified, revisions, trail, refs and fits not written by the sender`)
   // A dotted key does not reach INTO collab (writeKey treats it as a literal
   // top-level name), but it would leave a junk "collab.room" key in the
   // document that the next save writes into the file.
@@ -87,8 +87,8 @@ const evilOps = (from = 1) => [
   { op: 'set' as const, a: 'evil', s: from + HOSTILE.length, l: 20_000, k: 'title', v: 'Retitled by a peer' },
 ]
 
-ok([...LOCAL_ONLY_DOC_KEYS].sort().join() === 'collab,docId,format,modified,policy,readonly,refs,revisions,template,trail,version',
-  'eleven keys belong to the copy, not the room; adding or removing one is a decision')
+ok([...LOCAL_ONLY_DOC_KEYS].sort().join() === 'collab,docId,fits,format,modified,policy,readonly,refs,revisions,template,trail,version',
+  'twelve keys belong to the copy, not the room; adding or removing one is a decision')
 
 console.log('\n1. a relay op (any writer) — the engine')
 {

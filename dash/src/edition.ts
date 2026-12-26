@@ -6,10 +6,10 @@ import type { Moved } from './cellformula.ts'
 import type { Patch } from './store.ts'
 
 /** What a formula reads of a workbook and of a spreadsheet beside the cells: another one is a calculation from nothing. */
-export const READ = { doc: ['names', 'sheets', 'modified'], canvas: ['id', 'name', 'kind', 'cells', 'merges', 'rowOutline', 'placed'] } as const
+export const READ = { doc: ['names', 'sheets', 'modified'], canvas: ['id', 'name', 'kind', 'cells', 'merges', 'rowOutline', 'placed', 'filter', 'filterBy:'] } as const
 /** What none reads. A field that is on neither list fails scripts/test-dash-calc.ts. */
 export const NOT_READ = {
-  doc: ['format', 'version', 'policy', 'refs', 'docId', 'title', 'meta', 'measures', 'story', 'chart', 'views', 'theme', 'assets', 'collab', 'blobs', 'readonly', 'template'],
+  doc: ['format', 'version', 'policy', 'refs', 'fits', 'docId', 'title', 'meta', 'measures', 'story', 'chart', 'views', 'theme', 'assets', 'collab', 'blobs', 'readonly', 'template'],
   canvas: ['comments', 'pageSetup', 'cols', 'rows', 'frozen', 'lines', 'colOutline', 'validations', 'protectedRanges', 'protect', 'tabColor', 'hidden', 'chart:', 'chartAt:', 'chartData:'],
 } as const
 

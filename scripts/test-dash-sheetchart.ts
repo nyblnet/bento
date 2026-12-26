@@ -77,6 +77,7 @@ console.log('what is drawn')
   eq([r.cats[0], r.series[0][1]], ['January', [7, 70, 5, null]], 'an edit moves the chart, through a formula too')
   s.rowOutline = { hidden: [[2, 3]], levels: [[2, 3, 1]] }
   eq(draw(d, ch).cats, ['January', 'Apr'], 'rows a closed group hides are not drawn (Excel)'); delete s.rowOutline
+  Object.assign(s, { filter: { ref: 'A1:H40', n: 1 }, 'filterBy:a': { n: 1, c: 0, where: { op: 'isBlank' }, hidden: [[2, 3]] } }); eq(draw(d, ch).cats, ['January', 'Apr'], '…nor rows that a filter hides'); delete s.filter; delete s['filterBy:a']
   const money = draw(d, { look: { kind: 'bar' }, data: { ...ch.data, series: [ch.data.series[0]] } })
   ok(/\$/.test(money.o.yAxis.axisLabel?.formatter ?? ''), 'the axis has the cells’ format')
   const xy = draw(docOf(sheetOf([['X', 'Y'], [1, 10], [5, 20], [null, 30]])), { look: { kind: 'scatter' }, data: { cats: 'A2:A4', series: [{ id: 's1', values: 'B2:B4' }] } })
