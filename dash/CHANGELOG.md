@@ -118,6 +118,7 @@ The version that came out of watching somebody use 0.2.0.
 - **What an Excel file loses is a list you can weigh.** Different numbers or rules come first, then what is not carried over, then
   what is kept but changed. Before an export dash shows it if something would be lost, and asks; "What the last Excel import
   changed" is in the command palette.
+- **A price less its net and its tax is 0** in the totals, also where the tax was worked out and not rounded.
 - **Links on cells come in from Excel and go back.** Web and mail addresses open from the arrow in the cell, or with
   Ctrl and a click; the right-click menu removes one. Addresses in a dataset are links in the export.
 - **A template you drop on the window stays a template.** What you typed was saved over it.

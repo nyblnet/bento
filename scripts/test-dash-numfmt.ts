@@ -298,6 +298,10 @@ ok(canvasShown({ format: '#,##0.00' } as never, 1234.5) === '1,234.50', 'control
     let lost = 0, columns = 0
     for (const [most, n] of [[4e9, 20000], [5e8, 100000], [2.5e9, 20000], [1e10, 5000], [1e10, 100000]]) for (let i = 0; i < 3; i++) for (const more of [[most], [most, -most]]) { columns++; const l = [...more, ...Array.from({ length: n }, () => Math.round(rnd() * 1e4) * 1.19)]; if (Math.abs(sum(l)! - truly(l)) > 0.005) lost++; if (sum([...l, ...mix(l.map((v) => -v))]) !== 0) lost++ }
     ok(lost === 0, `amounts that are not rounded keep their cents beside a very large one (${lost} of ${columns})`)
+    // a price, its net and its tax, the last one worked out and not rounded: nothing is left over
+    let over = 0
+    for (let i = 0; i < 3000; i++) { const l: number[] = []; for (let k = 0; k < 3; k++) { const g = Math.round(rnd() * 1e6) / 100; l.push(g, -(g * 0.81), -(g * 0.19)) } if (totalOfAll(l).sum !== 0) over++ }
+    ok(over === 0 && totalOfAll([0.1 + 0.2, -0.3]).sum === 0, `price less net less tax is 0 (${over} of 3000 are not)`)
     const { runPivot } = await import('../dash/src/pivot.ts'), { summarize } = await import('../dash/src/filter.ts'), rows = Array.from({ length: 900 }, (_, i) => Math.round((rnd() - 0.5) * 1e7) / 100 + (i % 7 ? 0 : 1 / 3)), g = rows.map((_, i) => 'abc'[i % 3])
     const sheet = { id: 't', kind: 'table', name: 'T', rids: [[1, 900]], columns: [{ id: 'g', name: 'G', type: 'text' }, { id: 'v', name: 'V', type: 'number' }], data: { g: { enc: 'raw', v: g }, v: { enc: 'raw', v: rows } } }
     const text = JSON.stringify(runPivot(sheet as never, { from: 't', rows: ['g'], cols: [], values: [{ col: 'v', fn: 'sum' }, { col: 'v', fn: 'avg' }] } as never)), dash = sum(rows)!, mean = aggregate('avg', (i) => rows[i], 900, null)!

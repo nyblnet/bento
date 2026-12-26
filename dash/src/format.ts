@@ -376,8 +376,10 @@ export class Total {
     this.s = t; this.lost = l; this.n++
     this.sizes += a
     if (this.places > 12 || Math.round(v * TEN[this.places]) / TEN[this.places] === v) return
+    // (a number is what its first 15 digits say, as in Excel: 0.30000000000000004 is somebody's 0.1 + 0.2, and has one decimal)
+    const u = Number(v.toPrecision(15))
     let k = 0 // (from the start: what does with 7 may not do with 9, where the digits end, and the order must not tell)
-    while (k < 13 && Math.round(v * TEN[k]) / TEN[k] !== v) k++
+    while (k < 13 && Math.round(u * TEN[k]) / TEN[k] !== u) k++
     if (k > this.places) this.places = k
   }
   get sum(): number {

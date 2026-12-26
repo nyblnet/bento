@@ -55,6 +55,7 @@ for (const [what, hidden, cond, where, back] of [
   ['starts with a star', [2, 3, 4, 5, 7], fc(0, '<customFilters><customFilter val="a~**"/></customFilters>'), { op: 'startsWith', v: 'a*' }, null],
   ['ends with', [2, 3, 4, 5, 6], fc(0, '<customFilters><customFilter val="*ono"/></customFilters>'), { op: 'endsWith', v: 'ono' }, null],
   ['does not contain', [2, 4, 7], fc(0, '<customFilters><customFilter operator="notEqual" val="*im*"/></customFilters>'), { op: 'notContains', v: 'im' }, null],
+  ['not that day (days with times are before it or after it)', [4], fc(2, '<customFilters><customFilter operator="lessThan" val="46082"/><customFilter operator="greaterThanOrEqual" val="46083"/></customFilters>'), { op: 'notContains', v: '2026-03-01' }, null],
   ['not blank', [5], fc(0, '<customFilters><customFilter operator="notEqual" val=" "/></customFilters>'), { op: 'notBlank' }, null],
   ['top 2', [2, 4, 5, 6], fc(1, '<top10 val="2" filterVal="60"/>'), { op: 'topN', n: 2 }, fc(1, '<top10 val="2"/>')],
   ['bottom 2', [3, 5, 6, 7], fc(1, '<top10 top="0" val="2"/>'), { op: 'bottomN', n: 2 }, null],

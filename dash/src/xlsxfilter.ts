@@ -79,6 +79,11 @@ function condition(fc: Xml, day: ((n: number) => string | null) | null): { where
     const inOrder = (lo: unknown, hi: unknown): boolean => compare(lo, hi) <= 0
     if (and && a?.op === 'greaterOrEqual' && b?.op === 'lessOrEqual' && inOrder(a.v, b.v)) return { where: fromPredicate({ op: 'between', lo: a.v, hi: b.v }) }
     if (and && b?.op === 'greaterOrEqual' && a?.op === 'lessOrEqual' && inOrder(b.v, a.v)) return { where: fromPredicate({ op: 'between', lo: b.v, hi: a.v }) }
+    // (before that day, or from the next: how "does not contain" a day goes out where the days have times, below)
+    if (!and && day && a?.op === 'less' && b?.op === 'greaterOrEqual') {
+      const from = Number(said[0].val), len = Number(said[1].val) - from, at = day(from)
+      if (at !== null && ((Number.isInteger(from) && len === 1) || Math.abs(len - 1 / 1440) < 1e-9)) return { where: fromPredicate({ op: 'notContains', v: at }) }
+    }
     return { where: { op: 'excel', of: 'custom', and, list: said } as unknown as StoredPredicate }
   }
   const top = one('top10')
@@ -150,8 +155,8 @@ export function filterFromXlsx(af: Xml, hid: readonly number[], at: (row: number
       if (blank) values.set(matchKey(null), null)
       where = { op: 'isOneOf', values: [...values.values()] } as unknown as StoredPredicate
     }
-    // (Excel's conditions on text never fit a number, dash's do)
-    const words = /^(?:contains|notContains|startsWith|endsWith)$/.test(where!.op) ? toPredicate(where!) : null, turns = words?.op === 'notContains'
+    // (Excel's conditions on text never fit a number, dash's do; two conditions made one are about days)
+    const words = fc.all('customFilter').length < 2 && /^(?:contains|notContains|startsWith|endsWith)$/.test(where!.op) ? toPredicate(where!) : null, turns = words?.op === 'notContains'
     if (words && cells.some((x) => (typeof x.v === 'number' || x.n !== undefined) && passes(x.v, words) === !turns)) where = { op: 'excel', of: 'custom', and: false, list: fc.all('customFilter').slice(0, 1).map((f) => ({ op: f.attr('operator') ?? 'equal', val: f.attr('val') ?? '' })) } as unknown as StoredPredicate
     const pred = toPredicate(where!), keep = pred && new Set(buildOrder(n, (_c, i) => cells[i].v, [{ col: 'c', pred }], []))
     if (!pred) { unknown.push(c); if (!['custom', 'percent', 'dynamic'].includes(String((where as unknown as Fields).of))) lost.push(c) }
