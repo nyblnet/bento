@@ -122,7 +122,7 @@ export interface XlsxFinding {
   code:
     | 'date-system' | 'date-1900-bug' | 'merged-cells' | 'mixed-types'
     | 'coerce-failed' | 'no-header' | 'duplicate-header' | 'empty-header'
-    | 'formula-not-live' | 'formula-differs' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'rows-shown' | 'hidden-column' | 'protection-dropped' | 'protection-kept' | 'part-dropped' | 'filter' | 'link-dropped' | 'print-setup' | 'time-of-day'
+    | 'formula-not-live' | 'formula-differs' | 'as-seconds' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'rows-shown' | 'hidden-column' | 'protection-dropped' | 'protection-kept' | 'part-dropped' | 'filter' | 'link-dropped' | 'print-setup' | 'time-of-day'
     | 'leading-blanks' | 'formula-column' | 'chart-dropped' | 'chart-changed' | 'renamed-sheet'
     | 'data-validation' | 'defined-name' | 'header-row' | 'totals-row'
     | 'cell-format' | 'as-spreadsheet' | 'sheet-too-large' | 'conditional-format'
@@ -636,31 +636,48 @@ function leftBehind(names: readonly string[], text: (n: string) => string | unde
   return out
 }
 
-/** Where the cells of a worksheet lead, by address; `away`: how many lead where dash does not go (a place in the workbook, a file). */
-function readLinks(xml: string, rels: string | undefined): Map<string, string> & { away: number } {
-  const out = Object.assign(new Map<string, string>(), { away: 0 }), block = element(xml, 'hyperlinks')
+/** a link of a worksheet: the cells it is on, and where it leads; null: where dash does not go (a place in the workbook, a file) */
+interface FoundLink { top: number; left: number; bottom: number; right: number; href: string | null }
+function readLinks(xml: string, rels: string | undefined): FoundLink[] {
+  const out: FoundLink[] = [], block = element(xml, 'hyperlinks')
   if (!block) return out
   const to = rels ? relTargets(rels) : new Map<string, { target: string }>()
   for (const h of elements(block.body, 'hyperlink')) {
     const ref = attr(h.a, 'ref') ?? '', r = parseRange(ref.includes(':') ? ref : `${ref}:${ref}`), href = safeLink(unescapeXml(to.get(attr(h.a, 'id') ?? '')?.target ?? '')), at = attr(h.a, 'location')
-    if (!r || !href || (r.to.row - r.from.row + 1) * (r.to.col - r.from.col + 1) > 10_000) { out.away++; continue }
-    const full = at && !href.includes('#') ? safeLink(`${href}#${unescapeXml(at)}`) ?? href : href
-    for (let row = r.from.row; row <= r.to.row; row++) for (let col = r.from.col; col <= r.to.col; col++) out.set(`${colToLetters(col)}${row + 1}`, full)
+    if (!r) continue
+    out.push({ top: r.from.row, left: r.from.col, bottom: r.to.row, right: r.to.col, href: href && at && !href.includes('#') ? safeLink(`${href}#${unescapeXml(at)}`) ?? href : href })
   }
   return out
 }
 
+/** so many cells are looked at for links; a small file can claim any number of them */
+const LINK_WORK = 300_000
+
 /** A link stays on a spreadsheet's cell. A dataset has them by the column, when what it says is where it leads. How many did not stay. */
-function setLinks(read: TableSheet | CanvasSheet, links: ReadonlyMap<string, string>): number {
-  let left = 0
-  if (read.kind === 'canvas') { for (const [k, link] of links) if (read.cells[k]) read.cells[k] = { ...read.cells[k], link }; else left++; return left }
-  const by = new Map<number, Array<[number, string]>>()
-  for (const [k, link] of links) { const at = parseRef(k); if (at) by.set(at.col, [...(by.get(at.col) ?? []), [at.row, link]]) }
-  for (const [c, l] of by) {
-    const col = read.columns[c], n = read.rids.reduce((x, [, y]) => x + y, 0), same = new Set(l.map((x) => x[1]))
+function setLinks(read: TableSheet | CanvasSheet, links: readonly FoundLink[]): number {
+  let left = 0, work = 0
+  if (read.kind === 'canvas') {
+    for (const l of links) {
+      let kept = false
+      if (l.href) for (let r = l.top; r <= l.bottom && work < LINK_WORK; r++) for (let c = l.left; c <= l.right && work < LINK_WORK; c++) {
+        work++
+        const k = `${colToLetters(c)}${r + 1}`, cell = read.cells[k]
+        if (cell) { cell.link = l.href; kept = true }
+      }
+      if (!kept) left++
+    }
+    return left
+  }
+  const by = new Map<number, { n: number; to: Set<string> }>()
+  for (const l of links) {
+    if (!l.href || work + l.right - l.left >= LINK_WORK) { left++; continue }
+    for (let c = l.left; c <= l.right; c++) { work++; const e = by.get(c) ?? { n: 0, to: new Set() }; e.n++; e.to.add(l.href); by.set(c, e) }
+  }
+  for (const [c, { n: many, to }] of by) {
+    const col = read.columns[c], n = read.rids.reduce((x, [, y]) => x + y, 0)
     const vals = col && (col.type === 'text' || col.type === 'enum') && !col.kind ? Array.from({ length: n }, (_, i) => readCell(read.data[col.id], i)).filter((v) => typeof v === 'string' && v.trim() !== '') : []
-    const kind = (['url', 'email'] as const).find((k) => vals.length && vals.every((v) => { const h = safeHref(k, v); return h !== null && same.has(h) }))
-    if (kind) { col.kind = kind; col.type = 'text' } else left += l.length
+    const kind = (['url', 'email'] as const).find((k) => vals.length && vals.every((v) => { const h = safeHref(k, v); return h !== null && to.has(h) }))
+    if (kind) { col.kind = kind; col.type = 'text' } else left += many
   }
   return left
 }
@@ -913,7 +930,7 @@ function inlineList(f1: string | undefined): string[] | null {
   if (!f1) return null
   const s = f1.trim()
   if (!(s.startsWith('"') && s.endsWith('"') && s.length >= 2)) return null
-  return s.slice(1, -1).split(',').map((x) => x.trim()).filter(Boolean)
+  return s.slice(1, -1).replace(/""/g, '"').split(',').map((x) => x.trim()).filter(Boolean)
 }
 
 /** A bound, as dash stores one. Dates arrive as serials and go in as ISO, so
@@ -1993,7 +2010,7 @@ export async function importXlsx(
         if (why) findings.push({ code: 'protection-dropped', sheet: name, message: t('“{sheet}” is protected in Excel and is not here: {why}.', { sheet: name, why }) })
         else findings.push({ code: 'protection-kept', sheet: name, message: t('“{sheet}” is protected in Excel, and here too, against changes by mistake. A password is not kept: anybody can take the protection off.', { sheet: name }) })
       }
-      const left = links.size || links.away ? setLinks(read, links) + links.away : 0
+      const left = links.length ? setLinks(read, links) : 0
       if (left) findings.push({ code: 'link-dropped', sheet: name, message: t('Links on cells of “{sheet}” that are not kept: {n}. dash keeps web and mail addresses, on spreadsheets and in columns of addresses.', { sheet: name, n: left }) })
       const rows = [...xml.matchAll(/<(?:[\w.-]+:)?row\s([^<>]*)>/g)].filter((m) => /\shidden="(?:1|true)"/.test(` ${m[1]}`)).map((m) => Number(/\br="(\d+)"/.exec(m[1])?.[1]) - 1)
       const cs = [...xml.matchAll(/<(?:[\w.-]+:)?col\s([^<>]*)>/g)].filter((m) => /\shidden="(?:1|true)"/.test(` ${m[1]}`)).map((m): [number, number] => [Number(/\bmin="(\d+)"/.exec(m[1])?.[1]) - 1, Number(/\bmax="(\d+)"/.exec(m[1])?.[1]) - 1])
@@ -2439,6 +2456,7 @@ function readOneSheet(
       id: colId,
       name: bodyStart > 0 && !blank(rawName) ? rawName.trim() : `Column ${ci + 1}`,
       type: offers.has(ci) && plan.type === 'text' ? 'enum' : plan.type,
+      ...(offers.has(ci) && (plan.type === 'text' || plan.type === 'enum') && dvByCol.get(ci)?.list ? { options: dvByCol.get(ci)!.list } : {}),
       ...(plan.format ? { format: plan.format } : timed ? { format: 'hh:mm:ss' } : {}),
       ...(plan.failed || lostHere ? { failed: lostHere } : {}),
       ...(widths.has(ci) ? { w: widths.get(ci) } : {}),
@@ -3428,22 +3446,27 @@ function namesXml(doc: DashDoc, refs: ExcelRefs, more: readonly string[] = []): 
 function durationsAsDays(doc: DashDoc, opts: XlsxExportOpts, findings: XlsxFinding[]): { doc: DashDoc; opts: XlsxExportOpts } {
   const has = (s: DashDoc['sheets'][number]): s is TableSheet => s.kind === 'table' && (s as TableSheet).columns.some((c) => c.kind === 'duration')
   if (!doc.sheets.some(has)) return { doc, opts }
-  const all: string[] = Object.values(doc.names ?? {}).map((n) => String(n?.ref ?? '')), own = new Map<string, string[]>()
-  for (const s of doc.sheets) {
-    const l = Object.values((s as TableSheet).cells ?? {}).flatMap((c) => (typeof c?.f === 'string' ? [c.f] : []))
-    if (s.kind === 'table') { l.push(...s.columns.flatMap((c) => (c.formula ? [c.formula] : [])), ...Object.values(s.totals ?? {}).flatMap((x) => (typeof x === 'object' && x?.f ? [x.f] : []))); own.set(s.id, l) }
-    all.push(...l)
+  // Everything that may count with a cell, wherever it is written: formulas, names, rules, conditions of colours. By the sheet it is on.
+  const own = new Map<string, string[]>(), all: string[] = Object.values(doc.names ?? {}).map((n) => String(n?.ref ?? ''))
+  const said = (x: unknown, l: string[]): void => {
+    if (Array.isArray(x)) for (const y of x) said(y, l)
+    else if (x && typeof x === 'object') for (const [k, y] of Object.entries(x)) { if (typeof y === 'string' && /^(?:f|formula|expr|xlsxF|ref)$/.test(k)) l.push(y); else if (typeof y === 'object') said(y, l) }
   }
-  // (rather once too often: a word that is the column's name, a sheet's name anywhere)
-  const says = (l: string[], w: string): boolean => !!w && l.some((f) => f.toLowerCase().includes(w.toLowerCase()))
+  for (const s of doc.sheets) { const { data: _d, comments: _c, ...rest } = s as TableSheet, l: string[] = []; said(rest, l); own.set(s.id, l); all.push(...l) }
+  // (rather once too often: a sheet's name anywhere; on the sheet itself any address, or the word that is the column's name)
+  const plain = (f: string): string => f.replace(/''/g, "'").toLowerCase()
+  const says = (l: string[], w: string): boolean => !!w && l.some((f) => plain(f).includes(w.toLowerCase()))
+  const address = /\$?[A-Za-z]{1,3}\$?\d|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}/
   const computed = { ...opts.computed }
   const sheets = doc.sheets.map((s) => {
     if (!has(s)) return s
     const read = s.placed !== undefined ? all.length > 0 : says(all, s.name) || says(all, s.tableName ?? '')
     const days = s.columns.filter((c) => {
       if (c.kind !== 'duration') return false
-      if (!read && !says(own.get(s.id) ?? [], c.name)) return true
-      findings.push({ code: 'formula-differs', sheet: s.name, column: c.name, message: t('“{column}” goes out as seconds, not as 1:30:00, because formulas count with it. In Excel they come to the same numbers as here.', { column: c.name }) })
+      const mine = own.get(s.id) ?? [], ruled = c.validate !== undefined || (s.condfmt as Record<string, unknown> | undefined)?.[c.id] !== undefined
+      const below = opts.computed?.[s.id]?.get(c.id)?.some((v) => typeof v === 'number' && v < 0) || Array.from({ length: s.rids.reduce((k, [, x]) => k + x, 0) }, (_, r) => readCell(s.data[c.id], r)).some((v) => typeof v === 'number' && v < 0) || Object.entries(s.cells ?? {}).some(([k, x]) => k.startsWith(`${c.id}:`) && typeof x?.v === 'number' && x.v < 0)
+      if (!read && !ruled && !below && !mine.some((f) => address.test(f)) && !says(mine, c.name)) return true
+      findings.push({ code: 'as-seconds', sheet: s.name, column: c.name, message: t('“{column}” goes out as seconds, not as 1:30:00: formulas or rules may read it, or it has negative times, which Excel does not show. The numbers are the same as here.', { column: c.name }) })
       return false
     })
     if (!days.length) return s
@@ -3961,14 +3984,19 @@ function writeSheet(
 /** A sheet that is protected here is protected there, without a password. One that only warns is not: Excel would refuse. */
 const guardXml = (s: TableSheet | CanvasSheet | DashDoc['sheets'][number]): string => (sheetProtection(s as CanvasSheet)?.mode === 'block' ? `<sheetProtection sheet="1" objects="1" scenarios="1"${mayFilter(s as CanvasSheet) ? ' autoFilter="0"' : ''}/>` : '')
 
+const cutTo = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0, n - 1)}…`)
+/** An address as Excel takes one: no sign in it that a URI may not have, and a % only before two digits. */
+const uri = (href: string): string => href.replace(/%(?![0-9A-Fa-f]{2})/g, '%25').replace(/[[\]|^`{}\\<>"\s]/g, (c) => encodeURIComponent(c))
+
 /** As many as a worksheet of Excel's may have */
 const MAX_LINKS = 65_530
 /** `<hyperlinks>`, and the relationships that say where they lead. */
 function linksXml(all: Iterable<readonly [string, string]>, sheet: string, findings: XlsxFinding[]): { xml: string; rels: string[] } {
   const out: string[] = [], rels: string[] = [], ids = new Map<string, string>()
   let more = 0
-  for (const [ref, href] of all) {
-    if (out.length >= MAX_LINKS) { more++; continue }
+  for (const [ref, raw] of all) {
+    const href = uri(raw)
+    if (out.length >= MAX_LINKS || href.length > 2079) { more++; continue }
     let id = ids.get(href)
     if (!id) { id = `rIdL${ids.size + 1}`; ids.set(href, id); rels.push(`<Relationship Id="${id}" Type="${REL_NS}/hyperlink" Target="${escapeXml(href)}" TargetMode="External"/>`) }
     out.push(`<hyperlink ref="${ref}" r:id="${id}"/>`)
@@ -4327,7 +4355,7 @@ function writeValidations(
     if (!rule) {
       // A category offers its words, in Excel from a list; it refuses none, here or there. (What Excel cannot hold in one goes without.)
       if (col.type !== 'enum' || col.kind || col.formula) return
-      const words = new Set<string>()
+      const words = new Set<string>((Array.isArray(col.options) ? col.options : []).filter((o) => typeof o === 'string' && o.trim() !== '').map((o) => o.trim()))
       for (const v of valuesOf(col)) { if (typeof v === 'string' && v.trim()) words.add(v.trim()); if (words.size > 100) return }
       const body = [...words].join(',').replace(/"/g, '""')
       if (words.size && body.length <= 253 && ![...words].some((w) => w.includes(','))) out.push(`<dataValidation type="list" allowBlank="1" showErrorMessage="0" sqref="${colToLetters(i)}2:${colToLetters(i)}${rows + 1}"><formula1>"${escapeXml(body)}"</formula1></dataValidation>`)
@@ -4351,8 +4379,9 @@ function ruleXml(
   // (`showErrorMessage`: without it Excel checks nothing, whatever the style says)
   const common = ` allowBlank="${rule.blank === false ? 0 : 1}" showErrorMessage="1"` +
     ` errorStyle="${rule.on === 'reject' ? 'stop' : 'warning'}"` +
-    ` error="${escapeXml(rule.message ?? describeRule(rule))}"` +
-    ` errorTitle="${escapeXml(sheetName)}"`
+    // (Excel's own limits; a longer one makes it call the file damaged)
+    ` error="${escapeXml(cutTo(rule.message ?? describeRule(rule), 225))}"` +
+    ` errorTitle="${escapeXml(cutTo(sheetName, 31))}"`
   if (rule.kind === 'list') {
     const body = (rule.list ?? []).join(',').replace(/"/g, '""')
     // Excel's own limit, and it counts the quotes.

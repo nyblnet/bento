@@ -35,7 +35,13 @@ console.log('durations')
     ['a column that counts with it', [data([col, { id: 'h', name: 'Hours', type: 'number', formula: '[Time spent]/3600' }], { u: [5400], h: [null] })], {}],
     ['a cell of another sheet', [data([col], { u: [5400] }), grid({ A1: { f: '=SUM(Data!A1:A1)/3600' } })], {}],
     ['a name', [data([col], { u: [5400] })], { Spent: { ref: 'Data!$A$1:$A$1' } }],
-  ] as Any[]) { const e = await out(doc(sheets, { names })); eq([/<v>5400<\/v>/.test(e.part('xl/worksheets/sheet1.xml')), e.x.findings.some((f: Any) => f.code === 'formula-differs' && f.column === 'Time spent')], [true, true], `${what}: it stays seconds, so that the formula comes to the same, and that is said`) }
+    ['a cell of the same dataset, by address', [data([col, { id: 'n', name: 'N', type: 'number' }], { u: [5400], n: [null] }, { cells: { 'n:1': { f: '=A1/3600' } } })], {}],
+    ['a total of its own', [data([col], { u: [5400] }, { totals: { u: { f: '=SUM(A1:A1)/3600' } } })], {}],
+    ['a sheet with an apostrophe in its name', [data([col], { u: [5400] }, { name: "Bob's hours" }), grid({ A1: { f: "='Bob''s hours'!A1/3600" } })], {}],
+    ['a rule on the column', [data([{ ...col, validate: { kind: 'number', min: 0, max: 28800, on: 'reject' } }], { u: [5400] })], {}],
+    ['a colour by its value', [data([col], { u: [5400] }, { condfmt: { u: [{ kind: 'compare', op: '>', a: 28800, style: { bold: true } }] } })], {}],
+    ['a negative time', [data([col], { u: [5400, -1800] })], {}],
+  ] as Any[]) { const e = await out(doc(sheets, { names })); eq([/<v>5400<\/v>/.test(e.part('xl/worksheets/sheet1.xml')), e.x.findings.some((f: Any) => f.code === 'as-seconds' && f.column === 'Time spent')], [true, true], `${what}: it stays seconds, so that the formula comes to the same, and that is said`) }
   const placed = await out(doc([grid({ A1: { v: 'x' } }), data([col], { u: [5400] }, { placed: { on: 'g', r: 2, c: 2 } })]))
   eq(/<c r="C4"[^>]*><v>0\.0625/.test(placed.part('xl/worksheets/sheet1.xml')), true, 'in a table that sits on a spreadsheet as well')
 }
@@ -59,6 +65,10 @@ console.log('\nlists')
   eq([dv.includes('sqref="B2:B4"'), dv.includes('showErrorMessage="0"'), /<formula1>"Open,Won (?:""|&quot;&quot;)big(?:""|&quot;&quot;)"<\/formula1>/.test(dv)], [true, true, true], 'a category offers its words from a list in Excel, and refuses none')
   const r = await importXlsx(x.bytes, { layout: 'dataset' } as Any) as Any
   eq([r.sheets[0].columns[1].type, r.sheets[0].columns[1].validate, r.sheets[0].columns[0].type], ['enum', undefined, 'number'], 'and comes back as a category without a rule')
+  const more = await importXlsx(await changed(x, 'xl/worksheets/sheet1.xml', (s) => s.replace('"Open,', '"Unused,Open,')), { layout: 'dataset' } as Any) as Any
+  eq([more.sheets[0].columns[1].options, (await out(doc(more.sheets))).part('xl/worksheets/sheet1.xml').includes('Unused')], [['Unused', 'Open', 'Won "big"'], true], 'a word of the list that no row has is still offered, here and back in Excel')
+  const long = (await out(doc([grid({ A1: { v: 1 } }, { name: 'A sheet with quite a long name, longer than Excel has', validations: [{ ref: 'A1:A2', rule: { kind: 'number', min: 1, on: 'reject', message: 'x'.repeat(400) } }] })]))).part('xl/worksheets/sheet1.xml')
+  eq([/ error="([^"]*)"/.exec(long)![1].length, / errorTitle="([^"]*)"/.exec(long)![1].length], [225, 31], 'the words of a rule are cut to what Excel takes')
   const comma = await out(doc([data([cat], { s: ['a, b', 'c'] })]))
   eq(comma.part('xl/worksheets/sheet1.xml').includes('<dataValidation'), false, 'words with a comma in them make no list in Excel')
   const strict = await out(doc([data([{ ...cat, validate: { kind: 'list', list: ['a', 'b'], on: 'reject' } }], { s: ['a'] })]))
@@ -98,6 +108,15 @@ console.log('\nlinks')
   eq([evil.sheets[0].cells.A1.link, evil.findings.some((f: Any) => f.code === 'link-dropped')], [undefined, true], 'nor one to a file')
 
   const cols = [{ id: 'n', name: 'Name', type: 'text' }, { id: 'u', name: 'Site', type: 'text', kind: 'url' }, { id: 'e', name: 'Mail', type: 'text', kind: 'email' }], vals = { n: ['a', 'b', 'c'], u: ['a.example', 'https://b.example/', 'not one'], e: ['x@y.example', null, 'z@y.example'] }
+  // on merged cells, and on one that has nothing in it
+  const merged = await importXlsx(await changed(x, 'xl/worksheets/sheet1.xml', (s) => s.replace('ref="A1"', 'ref="A1:C1"')), { layout: 'grid' } as Any) as Any
+  eq([merged.sheets[0].cells.A1.link, merged.findings.filter((f: Any) => f.code === 'link-dropped').length], [web, 0], 'one over several cells is kept where there is something, and is not counted as lost')
+  const many = await changed(x, 'xl/worksheets/sheet1.xml', (s) => s.replace('</hyperlinks>', '<hyperlink ref="D1:M1000" r:id="rIdL1"/>'.repeat(3000) + '</hyperlinks>')), t0 = performance.now(); await importXlsx(many, { layout: 'grid' } as Any); const ms = performance.now() - t0
+  eq(ms < 1500, true, `three thousand links over ten thousand cells each hold nothing up (${Math.round(ms)} ms)`)
+  const N = 60_000, big = await out(doc([data([{ id: 'u', name: 'Site', type: 'text', kind: 'url' }], { u: Array.from({ length: N }, (_, i) => `https://a.example/${i}`) })])), t1 = performance.now(), b = await importXlsx(big.x.bytes, { layout: 'dataset' } as Any) as Any, ms1 = performance.now() - t1
+  eq([b.sheets[0].columns[0].kind, ms1 < 6000], ['url', true], `nor do sixty thousand addresses (${Math.round(ms1)} ms)`)
+  const odd = (await out(doc([grid({ A1: { v: 1, link: 'https://b.example/%zz|[x]' } })]))).part('xl/worksheets/_rels/sheet1.xml.rels'); eq(/Target="https:\/\/b\.example\/%25zz%7C%5Bx%5D"/.test(odd), true, 'an address goes out as one that Excel takes')
+
   const t = await out(doc([data(cols, vals)]))
   eq([...t.part('xl/worksheets/sheet1.xml').matchAll(/<hyperlink ref="([A-Z0-9]+)"/g)].map((m) => m[1]), ['B2', 'B3', 'C2', 'C4'], 'addresses in a dataset are links in Excel')
   const u = await out(doc([data(cols, { ...vals, u: ['https://a.example/', 'https://b.example/', null] })])), back = await importXlsx(u.x.bytes, { layout: 'dataset' } as Any) as Any

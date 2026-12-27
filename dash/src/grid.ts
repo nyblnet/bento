@@ -2753,7 +2753,7 @@ export class Grid {
     const filled = own?.cut ? null : this.repeated(own ? own.block : parseTsv(text))
     if (filled) {
       const { at, block } = filled
-      if (this.canvas && this.refuseOverMerge({ top: at.top, left: at.left, bottom: at.bottom, right: at.right }, true)) return
+      if (this.canvas && filled.many && this.refuseOverMerge({ top: at.top, left: at.left, bottom: at.bottom, right: at.right }, true)) return
       if (!own) this.writeBlock(at.top, at.left, block as string[][])
       else if (this.canvas) this.writeCanvasClip(at.top, at.left, block as ClipLine[])
       else this.writeClip(at.top, at.left, block as ClipLine[])
@@ -2778,17 +2778,25 @@ export class Grid {
    * What was copied, as often as it fits into a larger selection: Excel's rule, when the selection is a whole number of blocks high and
    * wide. One cell fills all of it. A formula moves with each copy; a row that a filter hides is left alone. Null: it goes in once.
    */
-  private repeated(block: ClipLine[] | string[][]): { at: Box; block: Array<ClipLine | string[]> } | null {
+  private repeated(block: ClipLine[] | string[][]): { at: Box; block: Array<ClipLine | string[]>; many: boolean } | null {
     const at = this.sel.bounds(), h = block.length, w = Math.max(0, ...block.map((l) => l.length))
     const H = at.bottom - at.top + 1, W = at.right - at.left + 1
     if (!h || !w || this.sel.ranges().length > 1 || (H <= h && W <= w) || H % h || W % w || H * W > FILL_MAX) return null
-    const hid = this.canvas ? filteredOut(this.canvas) : []
-    return { at, block: Array.from({ length: H }, (_, r) => (runAt(hid, at.top + r) ? [] : Array.from({ length: W }, (_, c) => {
-      const cell = block[r % h][c % w]
-      if (typeof cell !== 'object' || cell === null) return cell ?? ''
-      const down = r - (r % h), over = c - (c % w)
-      return cell.f === undefined ? cell : { ...cell, f: translateCellFormula(cell.f, down, over ? this.fileColDelta(at.left + (c % w), at.left + c) : 0) }
-    })) as ClipLine) }
+    const cv = this.canvas, hid = cv ? filteredOut(cv) : [], ms = cv ? this.cvMerges(cv) : []
+    // (one merged cell is one cell, and what lies under it holds nothing)
+    if (h * w > 1 && ms.some((m) => m.r0 === at.top && m.r1 === at.bottom && m.c0 === at.left && m.c1 === at.right)) return null
+    const out: Array<ClipLine | string[]> = []
+    for (let r = 0; r < H; r++) {
+      const line: unknown[] = [] // with holes, where nothing is to be written
+      if (!runAt(hid, at.top + r)) for (let c = 0; c < W; c++) {
+        if (ms.length && isHiddenByMerge(ms, at.top + r, at.left + c)) continue
+        const cell = block[r % h][c % w]
+        // (by how far the copy lies from the first; how far that one lies from the original the paste itself knows, hidden columns too)
+        line[c] = typeof cell !== 'object' || cell === null ? cell ?? '' : cell.f === undefined ? cell : { ...cell, f: translateCellFormula(cell.f, r - (r % h), c - (c % w)) }
+      }
+      out.push(line as ClipLine)
+    }
+    return { at, block: out, many: h * w > 1 }
   }
 
   /**
@@ -5217,11 +5225,34 @@ export class Grid {
     cell.onblur = () => finish(true)
     cell.onkeydown = (e) => {
       e.stopPropagation()
-      if (this.editorKey(e, cell, finish)) return // (⌘Enter fills the selection here too)
+      // ⌘Enter fills the selection here too, if every cell of it would take what Enter puts in one
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && this.sel.isRange()) {
+        const why = this.placedRefuses(cell.textContent ?? '')
+        if (why !== null) { e.preventDefault(); this.refuse(cell, why); return }
+      }
+      if (this.editorKey(e, cell, finish)) return
       if (e.key === 'Enter') { e.preventDefault(); finish(true, e.shiftKey ? 'up' : 'down'); return }
       if (e.key === 'Tab') { e.preventDefault(); finish(true, e.shiftKey ? 'left' : 'right'); return }
       if (e.key === 'Escape') { e.preventDefault(); finish(false) }
     }
+  }
+
+  /** Why this text cannot go into one of the selected cells of a placed table, or null. */
+  private placedRefuses(text: string): string | null {
+    const b = this.sel.bounds(), seen = new Set<string>()
+    if ((b.bottom - b.top + 1) * (b.right - b.left + 1) > FILL_MAX) return t('That is too much to fill at once.')
+    for (let c = b.left; c <= b.right; c++) for (let r = b.top; r <= b.bottom; r++) {
+      const hit = placedHit(this.placed, r, c)
+      // (a column answers once for its rows)
+      const k = hit ? `${hit.judged.table.id} ${hit.part} ${hit.col?.id}` : ''
+      if (!hit || seen.has(k)) continue
+      seen.add(k)
+      if (hit.col?.formula && hit.part === 'row') return this.placedRefusalText('computed')
+      if (hit.col && hit.part === 'row') { const why = this.refusal(columnRule(hit.col), coerceForColumn(text, hit.col.type)); if (why !== null) return why }
+      const p = placedTextPatch(hit, text, coerceForColumn)
+      if ('refused' in p) return this.placedRefusalText(p.refused)
+    }
+    return null
   }
 
   /**

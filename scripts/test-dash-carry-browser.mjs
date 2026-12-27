@@ -120,8 +120,12 @@ try {
     await drag(p, 'D1', 'E1'); await key(p, 'Control+c'); await drag(p, 'B12', 'E13'); await key(p, 'Control+v'); eq([await col('B', 12, 13), await col('C', 12, 13), await col('D', 12, 13), await col('E', 12, 13)], [[0.256, 0.256], ['plain', 'plain'], [0.256, 0.256], ['plain', 'plain']], 'two cells, as often as they fit')
     await drag(p, 'B15', 'D15'); await key(p, 'Control+v'); eq([await cv(p, 'B15').then((c) => c?.v), await cv(p, 'D15')], [0.256, null], 'and once where they do not')
     await cell(p, 'E1').click(); await key(p, 'Control+x'); await drag(p, 'G4', 'G6'); await key(p, 'Control+v'); eq([await col('G', 4, 6), await cv(p, 'E1')], [['plain', null, null], null], 'what is cut is moved, once')
+    await p.evaluate(() => window.bento.commit({ op: 'setSheetProps', sheet: 'g', props: { merges: [{ r0: 3, c0: 9, r1: 3, c1: 11 }] } })); await w(p); await cell(p, 'D1').click(); await key(p, 'Control+c'); await cell(p, 'J4').click(); await key(p, 'Control+v'); eq([await cv(p, 'J4').then((c) => c?.v), await cv(p, 'K4'), await cv(p, 'L4')], [0.256, null, null], 'a merged cell is one cell: nothing goes under it')
     await p.evaluate(() => navigator.clipboard.writeText('7')); await drag(p, 'H4', 'H6'); await key(p, 'Control+v'); eq(await col('H', 4, 6), [7, 7, 7], 'a value from another program, too')
     await p.locator('.dx-tab', { hasText: 'Data' }).click(); await at(p, 0, 'p').click(); await key(p, 'Control+c'); await at(p, 1, 'p').click(); await at(p, 3, 'p').click({ modifiers: ['Shift'] }); await key(p, 'Control+v'); const v = await p.evaluate(() => window.bento.doc.sheets.find((x) => x.kind === 'table').data.p.v); eq(new Set(v).size, 1, `in a dataset (${v})`); await p.close()
+    const q = await open(write([table({ rids: [[1, 3]], columns: ['a', 'b', 'c', 'h', 'd', 'e'].map((id) => ({ id, name: id.toUpperCase(), type: 'number', ...(id === 'h' ? { hidden: true } : {}) })), data: Object.fromEntries(['a', 'b', 'c', 'h', 'd', 'e'].map((id, i) => [id, { enc: 'raw', v: [i, i, i] }])), cells: { 'b:1': { f: '=A1' } } })]), clip)
+    await at(q, 0, 'b').click(); await key(q, 'Control+c'); await at(q, 1, 'b').click(); await at(q, 1, 'e').click({ modifiers: ['Shift'] }); await key(q, 'Control+v')
+    eq(await q.evaluate(() => ['b', 'c', 'd', 'e'].map((c) => window.bento.doc.sheets[0].cells[`${c}:2`]?.f)), ['=A2', '=B2', '=D2', '=E2'], 'a hidden column between them is counted once'); await q.close()
   })
 
   await part('a table placed on a sheet', async () => {
@@ -130,6 +134,8 @@ try {
     await cell(p, 'F2').click(); await key(p, 'Control+c'); await cell(p, 'B4').click(); await key(p, 'Control+v'); eq([await stored(p, 'k', 1), await cv(p, 'B4')], ['77', null], 'into it: the value, and nothing in the cell below')
     await drag(p, 'C3', 'C5'); await key(p, 'Control+d'); eq(await p.evaluate(() => window.bento.doc.sheets.find((x) => x.kind === 'table').data.c.v), [0.45, 0.45, 0.45], 'filled inside')
     await drag(p, 'B3', 'B5'); await p.keyboard.type('all', PACE); await key(p, 'Control+Enter'); eq(await p.evaluate(() => window.bento.doc.sheets.find((x) => x.kind === 'table').data.k).then((d) => d.dict ? d.idx.map((i) => d.dict[i]) : d.v), ['all', 'all', 'all'], 'Ctrl+Enter fills the selection')
+    await p.evaluate(() => window.bento.commit({ op: 'setColumn', sheet: 't', col: 'c', patch: { validate: { kind: 'number', max: 1, on: 'reject' } } })); await drag(p, 'C3', 'C5'); await p.keyboard.type('99', PACE); await key(p, 'Control+Enter')
+    eq([await p.evaluate(() => window.bento.doc.sheets.find((x) => x.kind === 'table').data.c.v), await p.locator('.dg-refuse-tip').count(), await editor(p)], [[0.45, 0.45, 0.45], 1, '99'], 'what Enter refuses, Ctrl+Enter refuses, and says so; what was typed is still there'); await key(p, 'Escape')
     await cell(p, 'C3').click(); await key(p, 'Control+c'); await drag(p, 'C4', 'C5'); await key(p, 'Control+v'); eq(await p.evaluate(() => window.bento.doc.sheets.find((x) => x.kind === 'table').data.c.v), [0.45, 0.45, 0.45], 'and a copy fills it'); await p.close()
   })
   eq(errors, [], 'no page errors')
