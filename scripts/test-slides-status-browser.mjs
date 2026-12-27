@@ -145,7 +145,7 @@ try {
     // 2. a multi-selection, one pick, one undo
     const before = strip(await docNow(p))
     await p.click(thumbSel(2))
-    await p.click(thumbSel(3), { modifiers: ['Control'] })
+    await p.click(thumbSel(3), { modifiers: ['ControlOrMeta'] })
     await frame(p)
     const selCount = await p.evaluate(() => document.querySelectorAll('.ed-sidebar .ed-thumb.selected').length)
     await rightClick(p, 3)
@@ -163,7 +163,7 @@ try {
 
     // 3. the same value again is not a step
     await p.click(thumbSel(2))
-    await p.click(thumbSel(3), { modifiers: ['Control'] })
+    await p.click(thumbSel(3), { modifiers: ['ControlOrMeta'] })
     await frame(p)
     await rightClick(p, 2)
     const checked = await p.evaluate(() => document.querySelector('.ed-ctxmenu [data-cmd="slide-status-done"]')?.getAttribute('aria-checked'))
@@ -177,7 +177,7 @@ try {
     await frame(p)
     // a mixed selection checks nothing
     await p.click(thumbSel(1))
-    await p.click(thumbSel(2), { modifiers: ['Control'] })
+    await p.click(thumbSel(2), { modifiers: ['ControlOrMeta'] })
     await frame(p)
     await rightClick(p, 2)
     const mixed = await p.evaluate(() => [...document.querySelectorAll('.ed-ctxmenu [data-cmd^="slide-status-"]')].filter((b) => b.getAttribute('aria-checked') === 'true').length)
@@ -237,7 +237,7 @@ try {
     // 5. ⌘K
     await p.click('.ed-stage-scale', { position: { x: 5, y: 5 } }).catch(() => {})
     await p.keyboard.press('Escape')
-    await p.keyboard.press('Control+k')
+    await p.keyboard.press('ControlOrMeta+k')
     await p.waitForSelector('.ed-cmdk input', { timeout: 3000 })
     await p.keyboard.type('slide status')
     await p.waitForTimeout(100)

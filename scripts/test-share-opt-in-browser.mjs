@@ -88,7 +88,7 @@ async function opens(file) {
   return k
 }
 const start = async (at) => { const x = await page(); await x.p.goto(pathToFileURL(at).href); await x.p.waitForFunction(() => window.bento?.doc, null, { timeout: 20000 }); await x.p.waitForTimeout(700); return x }
-const save = (p) => written(p, () => p.keyboard.press('Control+s'))
+const save = (p) => written(p, () => p.keyboard.press('ControlOrMeta+s'))
 const text = (p) => p.evaluate(() => document.body.innerText)
 
 const APPS = {
