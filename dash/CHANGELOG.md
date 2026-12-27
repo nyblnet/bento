@@ -16,6 +16,10 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **Cut and paste takes along what points at the cells**, as in Excel. A formula that counts
+  with a cell goes on counting with it where you paste it, on every sheet; so do names,
+  charts, the print area, checks on input, conditional formats and pivots. A formula about a
+  cell that you paste over shows `#REF!`. One undo takes back the cut and the paste.
 - **A pivot straight from cells.** Stand in a list on a spreadsheet, or select it, and
   press Pivot. It is live: a number that changes in a cell changes in the pivot, and
   its range moves with rows and columns. A field stays its column when you give it

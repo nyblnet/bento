@@ -344,6 +344,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-fonts.ts
 
+    - name: dash — what points at cells that are cut and pasted goes along
+      shell: bento-step {0}
+      run: node scripts/test-dash-cellmove.ts
+
+    - name: dash — the same while others type
+      shell: bento-step {0}
+      run: node scripts/test-dash-cellmove-people.ts
+
     - name: dash — a pivot straight from cells, which stays about its own rows and columns
       shell: bento-step {0}
       run: node scripts/test-dash-pivotcells.ts

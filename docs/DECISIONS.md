@@ -25068,3 +25068,13 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **Left:** columns picked with Ctrl are not joined; a title above the headings of whole columns, of a range that is selected, or of a list of two columns, becomes a heading; a row of totals under the list is one of its records, as in Excel; two days that a format like `mmm yyyy` shows alike are two groups of one name; when one person deletes a column that the pivot uses, another changes the pivot, and the first undoes, the field stays `#REF!`; when somebody has changed the pivot since, the undo of a paste or of a table that took it along is refused as a whole, as with any other field; one column cut out of the list leaves its field behind; a rule that runs out of time on paper is not named there.
 - **Its own sheet only**, not a place on the spreadsheet. In an .xlsx file a pivot is left out and named, as before.
 - **Sync version 6 is for fonts, conditional formats and pivots from cells together.** Older and newer versions in one room are told so in words, as before; between two previews of these days, both saying 6, nobody is: use the same one.
+
+## 2026-12-27 — dash: what points at cells that are cut goes along
+
+- **Cut and paste between spreadsheets moves the cells, as in Excel** (`dash/src/cellmove.ts`). References to them follow everywhere, with or without `$`, and those of the moved cells among themselves; their other references stay. Until now they went on pointing at the emptied place, and showed another number without a word.
+- **A range follows when all of it moved.** An edge that moved as a whole, straight along, takes its end of the range with it; every other part of a range that goes leaves the range as it is.
+- **A reference to a cell that was pasted over is `#REF!`.** The print area and charts are areas and keep theirs.
+- **The cut and the paste are one step of undo**, when nothing came between them. Pasted once more, the cells are a copy of those that were pasted.
+- **Checks on input go with their cells.** Merged cells, protected ranges, the filter and charts stay where they are.
+- **What somebody types at the same moment stays**, over a formula that follows and in the cell that is cut; a formula that they write about the cells follows too (docs/dash-collab.md §6.9c, rule 8). This is part of sync version 6.
+- **Left:** a dataset's cells have no address, so nothing follows to or from one; nor after Paste Special with rows and columns exchanged, nor in the range of a pivot of which only one column went; a chart whose cells go to another sheet follows when all of them do; what a conditional format names with only one `$` is a distance, and stays one.

@@ -633,8 +633,15 @@ which is deleted at the moment, or that "Data" is a sheet whose name another she
    A word means the column of that NAME before one with that id, in a filter and a query too (`colnames.ts`). Where a name cannot be
    written bare (it has brackets, it is `TRUE`, or LET calls something else that), the column's id is, `[price]`, and
    `[#price]` where that is the name of another. What LET or LAMBDA names is that, and `value` in a rule is the column the rule is on, whatever is called that.
-8. **Copying makes new references.** Copy, cut and paste, fill, and duplicating a sheet take the text
-   as it stands at the target. No identities go along.
+8. **Copying makes new references.** Copy, fill, and duplicating a sheet take the text as it stands at
+   the target. No identities go along. **Cutting and pasting moves the cells** (`dash/src/cellmove.ts`): what
+   points at them is written again where it stands, by the person who moves them. Two things keep that from
+   costing anybody else anything. What is written again, and what a cut empties, has a stamp of its own (`at`
+   in `cvc`), just newer than the one it is made from and older than any other: what somebody types there at
+   the same moment is newer, whatever the clocks say. And the edit that pastes says the move (`mv`, `hv`):
+   whoever had written a formula about those cells without having heard of it writes it again (`followed`),
+   which is an edit of the same kind. A formula in one cell of a dataset has the first through the age of its
+   value (`from`), and not the second; names, charts and rules are one value each, and the later one stays.
 9. **An undo step knows what its text meant** (`prior`): what was known of every place it wrote, at the
    moment before it. It is not guessed from text that looks the same.
 10. **One list** (`REFERENCES` in `addresses.ts`) says of every way to write a reference, and of every

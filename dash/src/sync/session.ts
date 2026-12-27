@@ -1029,7 +1029,7 @@ export class SyncSession {
   /** Edits about something this person had put back already when they were made: made again (`DashSync.returned`). */
   private giveBack(): boolean {
     if (!copyCanWrite(collabOf(this.store.doc))) return false
-    const ops = this.state.returned(this.store.doc)
+    const ops = [...this.state.returned(this.store.doc), ...this.state.followed(this.store.doc, this.log)]
     if (ops.length) { this.remember(ops); this.broadcast({ t: 'ops', a: this.actor, ops }) }
     return ops.length > 0
   }

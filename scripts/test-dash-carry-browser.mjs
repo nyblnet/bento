@@ -79,7 +79,7 @@ try {
     await drag(p, 'A1', 'B1'); await key(p, 'Control+x'); eq([(await cv(p, 'A1')).v ?? null, look(await cv(p, 'A1'))], [null, { ...D, format: 'yyyy-mm-dd hh:mm' }], 'cut, not pasted yet: its look is there still'); await cell(p, 'B1').click(); await key(p, 'Control+v')
     eq([await cv(p, 'A1'), await text(p, 'B1'), await text(p, 'C1'), look(await cv(p, 'B1'))], [null, '2026-03-04 22:30', '1,234.50 €', { ...D, format: 'yyyy-mm-dd hh:mm' }], 'cut and pasted beside: the old place is empty altogether')
     await key(p, 'Control+z'); eq([look(await cv(p, 'A1')), (await cv(p, 'C1')).f], [{ ...D, format: 'yyyy-mm-dd hh:mm' }, '=B1*2'], 'one undo for the paste')
-    await key(p, 'Control+z'); eq((await cv(p, 'A1')).v, '2026-03-04 22:30', 'and one for the cut')
+    eq((await cv(p, 'A1')).v, '2026-03-04 22:30', 'and for the cut: the same one')
     await cell(p, 'A1').click(); await key(p, 'Control+x'); await p.locator('.dx-tab', { hasText: 'Sheet2' }).click(); await cell(p, 'B2').click(); await key(p, 'Control+v'); eq([look(await cv(p, 'B2', 'g2')), await cv(p, 'A1')], [{ ...D, format: 'yyyy-mm-dd hh:mm' }, null], 'to another sheet')
     await cell(p, 'B4').click(); await p.evaluate(() => navigator.clipboard.writeText('x\t7')); await p.keyboard.press('Control+v'); await w(p); eq([await cv(p, 'B4', 'g2'), await cv(p, 'C4', 'g2')], [{ v: 'x' }, { v: 7 }], 'text from elsewhere brings no look'); await p.close()
   })
@@ -88,11 +88,28 @@ try {
     const cut = async (p, a, z) => { await drag(p, a, z); await key(p, 'Control+x') }, G = { bg: '#00ff00', bold: true }
     let p = await open(write([grid({ A1: { v: 5, bold: true }, B1: { ...G }, C1: { v: 7 }, A9: { v: 1, ...G } })]), clip)
     await cut(p, 'A1', 'C1'); await key(p, 'Control+z'); await cell(p, 'A5').click(); await key(p, 'Control+v'); eq([await cv(p, 'B1'), await cv(p, 'A1'), look(await cv(p, 'B5'))], [G, { v: 5, bold: true }, G], 'a cut that was undone takes nothing away'); await p.close()
-    p = await open(write([grid({ A1: { v: 5, ...G } })]), clip); await cell(p, 'A1').click(); await key(p, 'Control+x'); await cell(p, 'C3').click(); await key(p, 'Control+v'); await key(p, 'Control+z'); eq([await cv(p, 'A1'), await cv(p, 'C3')], [G, null], 'pasted and undone'); await cell(p, 'D4').click(); await key(p, 'Control+v'); eq([await cv(p, 'A1'), await cv(p, 'D4')], [null, { v: 5, ...G }], 'and pasted again: it goes along'); await p.close()
+    p = await open(write([grid({ A1: { v: 5, ...G } })]), clip); await cell(p, 'A1').click(); await key(p, 'Control+x'); await cell(p, 'C3').click(); await key(p, 'Control+v'); await key(p, 'Control+z'); eq([await cv(p, 'A1'), await cv(p, 'C3')], [{ v: 5, ...G }, null], 'pasted and undone: it is where it was cut'); await cell(p, 'D4').click(); await key(p, 'Control+v'); eq([await cv(p, 'A1'), await cv(p, 'D4')], [{ v: 5, ...G }, { v: 5, ...G }], 'and pasted again: a copy of it'); await p.close()
     p = await open(write([grid({ A2: { v: 1, bold: true }, A3: { v: 2, bold: true }, A4: { v: 3, bold: true }, A5: { ...G }, A6: { ...G } })]), clip); await cut(p, 'A2', 'A4'); await p.evaluate(() => window.bento.commit({ op: 'shiftCanvas', sheet: 'g', axis: 'row', at: 2, count: -1 })); await cell(p, 'D9').click(); await key(p, 'Control+v')
     eq([await cv(p, 'A2'), await cv(p, 'A3'), await cv(p, 'A4'), await cv(p, 'A5')], [null, null, G, G], 'a row of it deleted meanwhile: the cells below keep theirs'); await p.close()
     p = await open(write([grid({ A1: { v: 5, ...G } }), { id: 'g2', name: 'Sheet2', kind: 'canvas', cells: {} }]), clip); await cell(p, 'A1').click(); await key(p, 'Control+x'); await p.evaluate(() => window.bento.commit({ op: 'setSheetProps', sheet: 'g', props: { protect: { mode: 'block' } } })); await p.locator('.dx-tab', { hasText: 'Sheet2' }).click(); await cell(p, 'B2').click(); await key(p, 'Control+v')
     eq([await cv(p, 'B2', 'g2'), await cv(p, 'A1')], [{ v: 5, ...G }, G], 'a sheet protected meanwhile: the paste is made, and the look stays there too'); await p.close()
+  })
+
+  // (reported 2026-12-27: F1 cut to I5, and G1 went on counting with the empty F1)
+  await part('what points at the cells that are cut goes along', async () => {
+    const F = { F1: { v: 3 }, G1: { f: '=F1+1' }, F2: { f: '=F1*4' }, G2: { f: '=F2+100' }, H1: { f: '=SUM(F1:F2)' } }, two = () => write([grid(F), { id: 'g2', name: 'Sheet2', kind: 'canvas', cells: { A1: { f: '=Sheet1!F1' } } }])
+    const shown = async (p, ...l) => { const o = []; for (const k of l) o.push(await text(p, k)); return o }, step = async (p, a, z) => { await cell(p, a).click(); await key(p, 'Control+x'); await cell(p, z).click(); await key(p, 'Control+v') }
+    let p = await open(two(), clip); await step(p, 'F1', 'I5')
+    eq([await shown(p, 'G1', 'F2', 'G2', 'I5', 'F1'), (await cv(p, 'G1')).f, (await cv(p, 'A1', 'g2')).f], [['4', '12', '112', '3', ''], '=I5+1', '=Sheet1!I5'], 'one cell: every formula shows what it showed, on another sheet too')
+    await key(p, 'Control+z'); eq([await cv(p, 'F1'), await cv(p, 'I5'), (await cv(p, 'G1')).f, (await cv(p, 'A1', 'g2')).f, await shown(p, 'G1', 'G2')], [{ v: 3 }, null, '=F1+1', '=Sheet1!F1', ['4', '112']], 'one undo, and it is as it was')
+    await key(p, 'Control+y'); eq([await cv(p, 'F1'), await cv(p, 'I5'), (await cv(p, 'G1')).f], [null, { v: 3 }, '=I5+1'], 'and redo')
+    await cell(p, 'I8').click(); await key(p, 'Control+v'); eq([await cv(p, 'I8'), await cv(p, 'I5'), (await cv(p, 'G1')).f], [{ v: 3 }, { v: 3 }, '=I5+1'], 'pasted once more it is a copy, and what follows stays with the first'); await p.close()
+    p = await open(two(), clip); await drag(p, 'F1', 'F2'); await key(p, 'Control+x'); await cell(p, 'I5').click(); await key(p, 'Control+v'); eq([(await cv(p, 'I6')).f, (await cv(p, 'H1')).f, await shown(p, 'G1', 'G2', 'H1')], ['=I5*4', '=SUM(I5:I6)', ['4', '112', '15']], 'a block, with a formula in it about itself')
+    await cell(p, 'K1').click(); await key(p, 'Control+v'); eq([(await cv(p, 'K2')).f, (await cv(p, 'G1')).f], ['=K1*4', '=I5+1'], 'and once more: a copy, with its own formulas'); await p.close()
+    p = await open(two(), clip); await step(p, 'F1', 'G1'); eq([await cv(p, 'G1'), (await cv(p, 'F2')).f], [{ v: 3 }, '=G1*4'], 'pasted over a formula about it'); await step(p, 'G1', 'F2'); eq([(await cv(p, 'G2')).f, await text(p, 'G2')], ['=#REF!+100', '#REF!'], 'a cell that is written over: #REF!, and no other number'); await p.close()
+    p = await open(two(), clip); await cell(p, 'F1').click(); await key(p, 'Control+x'); await p.locator('.dx-tab', { hasText: 'Sheet2' }).click(); await cell(p, 'B2').click(); await key(p, 'Control+v'); eq([(await cv(p, 'G1')).f, (await cv(p, 'A1', 'g2')).f, await text(p, 'A1')], ['=Sheet2!B2+1', '=Sheet2!B2', '3'], 'to another sheet'); await p.close()
+    p = await open(two(), clip); await cell(p, 'F1').click(); await key(p, 'Control+x'); await p.evaluate(() => window.bento.commit({ op: 'shiftCanvas', sheet: 'g', axis: 'row', at: 0, count: 1 })); await cell(p, 'I5').click(); await key(p, 'Control+v'); eq([(await cv(p, 'G2')).f, await shown(p, 'G2', 'G3')], ['=I5+1', ['4', '112']], 'a row put in between the cut and the paste'); await p.close()
+    p = await open(two(), clip); await p.locator('.dg-row.dg-head [data-ci="5"], .dg-letter:text-is("F")').first().click(); await key(p, 'Control+x'); await cell(p, 'J1').click(); await key(p, 'Control+v'); eq([(await cv(p, 'G1')).f, (await cv(p, 'H1')).f, await shown(p, 'G1', 'G2', 'H1')], ['=J1+1', '=SUM(J1:J2)', ['4', '112', '15']], 'a whole column'); await p.close()
   })
 
   await part('between a dataset and a spreadsheet', async () => {

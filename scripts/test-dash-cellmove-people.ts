@@ -1,0 +1,123 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The Bento authors
+// ONE PERSON CUTS AND PASTES CELLS WHILE OTHERS TYPE (docs/dash-collab.md §6.9c, rule 8): everybody ends with the same workbook, what was
+// typed is there, and a formula about the cells that went is about their new place, whoever wrote it and when.
+//
+//   node scripts/test-dash-cellmove-people.ts [first seed] [how many]
+//
+// Real Store and SyncSession, windows of one computer; what is done before a wait nobody else has heard of.
+
+import { Win, local, settle, sharedBook, until } from './lib/dash-live-room.ts'
+const { movedCells, planMove } = await import('../dash/src/cellmove.ts')
+const { cellKey, recalcWorkbook, workbookSources } = await import('../dash/src/cellformula.ts')
+local.tabs = true
+type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any
+
+let checks = 0, failures = 0
+const eq = (a: unknown, b: unknown, m: string): void => { checks++; const x = JSON.stringify(a), y = JSON.stringify(b), ok = x === y; if (!ok) failures++; console.log(`  ${ok ? 'ok   ' : 'FAIL '} ${m}${ok ? '' : `: got ${x}, wanted ${y}`}`) }
+const at = (k: string): [number, number] => [Number(k.slice(1)) - 1, k.charCodeAt(0) - 65], a1 = (r: number, c: number): string => `${String.fromCharCode(65 + c)}${r + 1}`
+const grid = (w: Any, id = 'g'): Any => w.doc.sheets.find((s: Any) => s.id === id)
+/** Cut and pasted, as grid.ts does it: two edits, one step of undo. */
+function move(w: Any, box: string, cell: string, from = 'g', to = from): void {
+  const [a, b = a] = box.split(':').map(at), z = at(cell), m: Any = { from, to, rows: [[a[0], b[0], z[0]]], cols: [[a[1], b[1], z[1]]] }, src = grid(w, from).cells, clip: Any = {}, none: Any = {}
+  for (let r = a[0]; r <= b[0]; r++) for (let c = a[1]; c <= b[1]; c++) { const k = a1(r, c); clip[a1(r + z[0] - a[0], c + z[1] - a[1])] = src[k] ? { ...src[k] } : null; if (src[k]) none[k] = null }
+  const had = w.store.lastStep()
+  if (Object.keys(none).length) w.commit({ op: 'setCanvasCells', sheet: from, cells: none, soft: true })
+  const step = w.store.lastStep()
+  w.commit([{ op: 'setCanvasCells', sheet: to, cells: movedCells(w.doc, m, clip), moved: m }, ...planMove(w.doc, m)])
+  if (step && step !== had) w.store.joined(step)
+}
+const put = (w: Any, k: string, v: Any, id = 'g'): void => w.commit({ op: 'setCanvasCells', sheet: id, cells: { [k]: typeof v === 'string' && v[0] === '=' ? { f: v } : { v } } })
+const shows = (w: Any, k: string, id = 'g'): unknown => { const c = grid(w, id).cells[k]; return c?.f ?? c?.v ?? null }
+const value = (w: Any, k: string): unknown => { const [r, c] = at(k); return recalcWorkbook(workbookSources(w.doc)).get('g')?.values.get(cellKey(r, c)) ?? grid(w).cells[k]?.v ?? null }
+async function room(cells: Any, n = 2): Promise<Any[]> {
+  const b = await sharedBook(); b.collab.on = false
+  b.sheets[0].cells = Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, typeof v === 'string' && v[0] === '=' ? { f: v } : { v }])); b.sheets.push({ id: 'o', name: 'Other', kind: 'canvas', cells: {} })
+  const l = Array.from({ length: n }, () => new Win(b)); await settle(20)
+  return l
+}
+const close = (l: Any[]): void => { for (const w of l) w.session.transports.forEach((q: Any) => q.close()) }
+/** `then` with nobody hearing anything of the others; then what each has of the cells asked for, once if it is the same */
+async function both(name: string, cells: Any, then: (A: Any, B: Any, C: Any) => void, ask: string[], want: unknown[], more?: (A: Any, B: Any) => Promise<void>): Promise<void> {
+  const l = await room(cells, 3), [A, B, C] = l
+  then(A, B, C); await until(() => A.see() === B.see() && B.see() === C.see(), 500); await settle(20)
+  eq([A.see() === B.see() && B.see() === C.see(), ...ask.map((k) => shows(A, k))], [true, ...want], name)
+  await more?.(A, B); close(l)
+}
+const F = { F1: 3, G1: '=F1+1', F2: '=F1*4', G2: '=F2+100' }
+
+console.log('one moves cells, and others hear of it')
+await both('everybody has the formulas that follow', F, (A) => move(A, 'F1', 'I5'), ['F1', 'I5', 'G1', 'F2', 'G2'], [null, 3, '=I5+1', '=I5*4', '=F2+100'], async (A, B) => {
+  A.store.undo(); await settle(40); eq([A.see() === B.see(), shows(B, 'F1'), shows(B, 'I5'), shows(B, 'G1')], [true, 3, null, '=F1+1'], 'one undo takes back all of it, for everybody')
+  A.store.redo(); await settle(40); eq([A.see() === B.see(), shows(B, 'F1'), shows(B, 'I5'), shows(B, 'G1')], [true, null, 3, '=I5+1'], 'and redo')
+})
+await both('to another sheet', F, (A) => move(A, 'F1', 'B2', 'g', 'o'), ['F1', 'G1'], [null, '=Other!B2+1'])
+
+console.log('\nsomebody types at the same moment')
+for (const busy of [false, true]) {
+  const later = (A: Any): void => { if (busy) for (let i = 0; i < 5; i++) put(A, 'Z9', i) }, s = busy ? ', by the later clock of the two' : ''
+  await both(`over a formula that follows: what was typed stays${s}`, F, (A, B) => { later(A); move(A, 'F1', 'I5'); put(B, 'G1', 'typed') }, ['G1', 'F2'], ['typed', '=I5*4'])
+  await both(`…a formula about the cell that went: it follows${s}`, F, (A, B) => { later(A); move(A, 'F1', 'I5'); put(B, 'G1', '=F1*7') }, ['G1', 'I5'], ['=I5*7', 3])
+  await both(`…in an empty cell${s}`, F, (A, B) => { later(A); move(A, 'F1', 'I5'); put(B, 'H8', '=SUM($F$1,F2)') }, ['H8'], ['=SUM($I$5,F2)'])
+  await both(`in the cell that is cut: it stays there, and what was cut is where it was pasted${s}`, F, (A, B) => { later(A); move(A, 'F1', 'I5'); put(B, 'F1', 9) }, ['F1', 'I5', 'G1'], [9, 3, '=I5+1'])
+}
+await both('two move two cells that one formula names', { F1: 3, E1: 5, G1: '=F1+E1' }, (A, B) => { move(A, 'F1', 'I5'); move(B, 'E1', 'J7') }, ['G1', 'I5', 'J7'], ['=I5+J7', 3, 5])
+{
+  const l = await room(F), [A, B] = l
+  move(A, 'F1', 'I5'); move(B, 'F1', 'K7'); await settle(60)
+  eq([A.see() === B.see(), value(A, 'G1'), value(A, 'F2')], [true, 4, 12], 'two move the same cell to two places: what counts with it has the value'); close(l)
+}
+await both('a row is put in above it', F, (A, B) => { move(A, 'F1', 'I5'); B.commit({ op: 'shiftCanvas', sheet: 'g', axis: 'row', at: 2, count: 1 }) }, ['I6', 'G1', 'F2'], [3, '=I6+1', '=I6*4'])
+await both('a row is put in, and a formula typed', F, (A, B) => { move(A, 'F1', 'I5'); B.commit({ op: 'shiftCanvas', sheet: 'g', axis: 'row', at: 0, count: 1 }); put(B, 'H8', '=F2') }, ['I6', 'H8'], [3, '=I6'])
+await both('two moves, one after the other, and a formula from before both', F, (A, B) => { move(A, 'F1', 'I5'); move(A, 'I5', 'K9'); put(B, 'H8', '=F1') }, ['H8', 'G1'], ['=K9', '=K9+1'])
+await both('something else is moved to where it was', { ...F, E1: 7 }, (A, B) => { move(A, 'F1', 'I5'); move(A, 'E1', 'F1'); put(B, 'H8', '=F1+E1') }, ['H8', 'G1'], ['=I5+F1', '=I5+1'])
+
+console.log('\nundo, when somebody has typed')
+await both('what somebody typed over such a formula is not taken away', F, (A, B) => { move(A, 'F1', 'I5'); put(B, 'G1', 'typed') }, ['G1'], ['typed'], async (A, B) => { A.store.undo(); await settle(40); eq([A.see() === B.see(), shows(B, 'G1'), [shows(B, 'F1'), shows(B, 'I5')]], [true, 'typed', [null, 3]], 'the undo is refused as a whole') })
+{
+  const l = await room({ F1: 3 }), [A, B] = l
+  put(A, 'G1', '=F1+1'); await settle(20); move(A, 'F1', 'I5'); await settle(30); A.store.undo(); A.store.undo(); await settle(40)
+  eq([A.see() === B.see(), shows(B, 'G1'), shows(B, 'F1')], [true, null, 3], 'the same person’s steps, one after the other'); close(l)
+}
+{
+  const l = await room({ F1: 3 }), [A, B] = l, t = (w: Any): Any => w.doc.sheets.find((s: Any) => s.id === 't').cells?.['b:2']
+  A.commit({ op: 'setOverrides', sheet: 't', keys: ['b:2'], v: [{ f: '=Grid!F1' }] }); await settle(20)
+  for (let i = 0; i < 4; i++) put(A, 'Z9', i)
+  move(A, 'F1', 'I5'); B.commit({ op: 'setOverrides', sheet: 't', keys: ['b:2'], v: [{ v: 77 }] }); await settle(60)
+  eq([A.see() === B.see(), t(A)], [true, { v: 77 }], 'typed over a formula in a dataset at the same moment'); close(l)
+}
+
+console.log('\nat random')
+const rnd = (seed: number) => (): number => { seed = (seed + 0x6D2B79F5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296 }
+const first = Number(process.argv[2] ?? 1), many = Number(process.argv[3] ?? 60)
+let apart = 0, lost = 0, wrong = 0, asked = 0
+for (let seed = first; seed < first + many; seed++) {
+  const R = rnd(seed), n = (k: number): number => Math.floor(R() * k), cells: Any = {}
+  // numbers in A to C, formulas in E to G, and room from J on: what is moved is a number, so each formula can be followed by eye
+  for (let r = 0; r < 6; r++) for (let c = 0; c < 3; c++) cells[a1(r, c)] = 1 + r * 3 + c
+  for (let r = 0; r < 6; r++) for (let c = 4; c < 7; c++) cells[a1(r, c)] = `=${a1(n(6), n(3))}+${a1(n(6), n(3))}*2`
+  const l = await room(cells), typed = new Map<string, [number, string, number]>(), log: string[] = []
+  const know = (w: Any): string[] => Object.entries(grid(w).cells).flatMap(([k, c]: Any) => (typeof c.v === 'number' && c.v < 100 ? [k] : []))
+  for (let turn = 0; turn < 4; turn++) {
+    const free = new Map<string, number>()
+    l.forEach((w, i) => { for (let e = n(3); e >= 0; e--) {
+      const own = know(w), x = R(), k = own[n(own.length)]
+      if (x < 0.4 && k) { const to = a1(n(12), 9 + i * 5 + n(4)); if (grid(w).cells[to]) continue; move(w, k, to); log.push(`${turn}${'AB'[i]} ${k}>${to}`) }
+      else if (x < 0.8 && k) { const spot = a1(n(6), 4 + n(3)); if (free.has(spot) && free.get(spot) !== i) continue; free.set(spot, i); const z = 100 + (++asked), v = grid(w).cells[k].v; put(w, spot, `=${k}+${z}`); typed.set(spot, [v, `+${z}`, i]); log.push(`${turn}${'AB'[i]} ${spot}==${k}+${z}`) }
+      else { const spot = a1(n(6), 4 + n(3)); if (free.has(spot) && free.get(spot) !== i) continue; free.set(spot, i); const v = `t${++asked}`; put(w, spot, v); typed.set(spot, [0, v, i]); log.push(`${turn}${'AB'[i]} ${spot}=${v}`) }
+    } })
+    await until(() => l[0].see() === l[1].see(), 300); await settle(15)
+  }
+  const [A, B] = l, say = (what: string): void => { if (apart + lost + wrong < 6) console.log(`  seed ${seed}: ${what}; ${log.join(', ')}`) }
+  if (A.see() !== B.see()) { apart++; say('the two differ') }
+  for (const [k, [v, end]] of typed) {
+    const is = String(shows(A, k))
+    if (!is.endsWith(end)) { lost++; say(`${k} is ${is}, typed was ${end}`) } else if (v && value(A, k) !== v + Number(end.slice(1))) { wrong++; say(`${k} ${is} is ${value(A, k)}, wanted ${v} ${end}`) }
+  }
+  close(l)
+}
+eq([apart, lost, wrong], [0, 0, 0], `${many} rooms with ${asked} things typed: the same for both, nothing typed is gone, and each formula counts with what it was written about`)
+
+console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `\n${checks} checks, all as they should be`)
+process.exit(failures ? 1 : 0)

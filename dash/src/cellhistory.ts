@@ -185,7 +185,7 @@ export function writerOf(
   peers: ReadonlyArray<{ actor: string; name: string; color: string }>,
 ): Writer | null {
   if (!reg) return null
-  const actor = reg[1]
+  const actor = reg[1].split('!')[0] // (a reference in it has followed a cell since: who wrote the rest)
   if (actor === self) return { kind: 'you' }
   const p = peers.find((x) => x.actor === actor)
   if (p) return { kind: 'peer', name: String(p.name || ''), color: String(p.color || '') }

@@ -104,6 +104,7 @@ import { calculated, editionOf, recalculate } from './calc.ts'
 import { cellKey, isFormula } from './cellformula.ts'
 import { Store, type Patch, setColumnType } from './store.ts'
 import { installSheetFilter } from './sheetfilterui.ts'
+import { movedCells, planMove } from './cellmove.ts'
 import { filteredOut, followRow } from './sheetfilter.ts'
 import { installMenuKeys } from './menukeys.ts'
 import { installGrowth } from './growthui.ts'
@@ -2912,7 +2913,10 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     }
     // ONE commit, so one ⌘Z puts the whole paste back.
     const hidden = grid.hiddenNote(patches), more = cv && what !== 'formats' ? grid.growing(patches) : { patches, done: () => {} }
-    store.commit(more.patches)
+    // (what points at cells that were cut goes along, as with ⌘V)
+    const move = plan.cut && !transpose && what !== 'formats' ? grid.moveTo(cur.row, cur.col) : null, n = store.revision
+    store.commit(move ? [...more.patches.map((p) => (p.op === 'setCanvasCells' && p.sheet === move.to ? { ...p, moved: move, cells: movedCells(store.doc, move, p.cells) } : p)), ...planMove(store.doc, move)] : more.patches)
+    if (move && store.revision !== n) grid.cutPasted(cur.row, cur.col)
     more.done()
     if (hidden) notes.push({ message: hidden })
     if (plan.dropped) {

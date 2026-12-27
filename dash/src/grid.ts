@@ -52,6 +52,7 @@ import { acceptsRef, refText, type Pos } from './pointref.ts'
 import { attachFormulaAssist } from './fnassist.ts'
 import { t } from './i18n.ts'
 import { resizeColumn, autoFitWidth, hiddenSet, readFrozen, insertRowsAt } from './rowcol.ts'
+import { movedText, planMove, shiftRuns, type Move, type Run } from './cellmove.ts'
 import { countShown, filteredOut, filterOf, followRow, hiddenRows, ownFilter, unfiltered } from './sheetfilter.ts'
 import { outlineOf, runAt, visibleFrom, spanShowing, planGroup, planUngroup, planToggle, planShowLevel, type Axis } from './outline.ts'
 import { OutlineBar, type BarAct } from './outlinebar.ts'
@@ -2363,8 +2364,8 @@ export class Grid {
   }
 
   /** Clear every selected cell — one undo step, formula COLUMNS untouched. */
-  clearSelection(): void {
-    if (this.canvas) { this.clearCanvasSelection(); return }
+  clearSelection(soft = false): void {
+    if (this.canvas) { this.clearCanvasSelection(soft); return }
     const s = this.sheet
     const b = this.sel.bounds()
     const block: unknown[][] = []
@@ -2521,6 +2522,8 @@ export class Grid {
     from?: Array<{ name: string; dress: Dress; held: boolean; table?: { sheet: string; at: string } }>
     /** a CUT, not a copy — see writeClip for why that changes the answer */
     cut?: boolean
+    /** the step of undo that emptied the cells: the paste belongs to it */
+    step?: object
   } | null = null
 
   /**
@@ -2533,7 +2536,10 @@ export class Grid {
     const box = this.sel.bounds()
     if (cut) {
       if (this.clip) { this.clip.cut = true; this.clip.from = this.cutFrom(box) }
-      this.clearSelection()
+      const n = this.store.revision
+      this.clearSelection(true)
+      if (this.clip) this.clip.step = this.store.revision === n ? undefined : this.store.lastStep() ?? undefined
+      this.cutRuns = this.canvas ? this.runsCut(box) : null
     }
     // THE MARCHING ANTS. Set AFTER a cut's clear, whose own doc event would
     // otherwise count as "the next edit" and take them straight down again.
@@ -2551,6 +2557,31 @@ export class Grid {
   private keepMark = false
   /** the sheet the clip was taken from */
   private clipSheet = ''
+  /** the rows and columns that were cut from a spreadsheet, each with its place in the block; `all`: whole ones */
+  private cutRuns: { rows: Run[]; cols: Run[]; all?: 'row' | 'col' } | null = null
+  private runsCut(b: Box): NonNullable<Grid['cutRuns']> {
+    const rows: Run[] = [], w = this.sel.ranges().length === 1 ? this.wholeRanges()[0] : undefined
+    let n = 0
+    for (const [p, q] of unfiltered(this.canvas!, b.top, b.bottom)) { rows.push([p, q, n]); n += q - p + 1 }
+    return { rows, cols: [[b.left, b.right, 0]], ...(w?.bottom === CANVAS_MAX_ROWS - 1 ? { all: 'col' as const } : w?.right === CANVAS_MAX_COLS - 1 ? { all: 'row' as const } : {}) }
+  }
+  /** What a paste of cut cells at (row, col) moves; null: it is none, or not from one spreadsheet to another. */
+  moveTo(row: number, col: number): Move | null {
+    const c = this.cutRuns, s = this.canvas
+    if (!s || !c || !this.clip?.cut || !this.store.doc.sheets.some((x) => x.id === this.clipSheet && x.kind === 'canvas') || this.cutUndone()) return null
+    const go = (runs: Run[], at: number, max: number, all: boolean, beyond: (last: number) => boolean): Run[] => {
+      const l = runs.map(([a, b, to]): Run => [a, Math.min(b, a + max - 1 - at - to), to + at]).filter((r) => r[1] >= r[0]), z = l[l.length - 1]
+      // (whole columns: down to the last row, if nothing stands there that the paste leaves alone)
+      if (all && at === 0 && z && z[2] === z[0] && !beyond(z[1])) z[1] = max - 1
+      return l
+    }
+    const used = (f: (p: { row: number; col: number }) => boolean): boolean => Object.keys(s.cells).some((k) => { const p = canvasPos(k); return !!p && f(p) }), w = c.cols.reduce((n, r) => Math.max(n, r[2] + r[1] - r[0]), 0), h = c.rows.reduce((n, r) => Math.max(n, r[2] + r[1] - r[0]), 0)
+    return {
+      from: this.clipSheet, to: s.id,
+      rows: go(c.rows, row, CANVAS_MAX_ROWS, c.all === 'col', (z) => used((p) => p.row > z && p.col >= col && p.col <= col + w)),
+      cols: go(c.cols, col, CANVAS_MAX_COLS, c.all === 'row', (z) => used((p) => p.col > z && p.row >= row && p.row <= row + h)),
+    }
+  }
 
   /** Is something marked as copied? (the rig's and Escape's question) */
   hasCopyMark(): boolean { return this.copyMark !== null }
@@ -2601,6 +2632,7 @@ export class Grid {
       // (what was copied on another sheet may point here)
       for (const l of this.clip.block) for (const c of l) { if (c.f !== undefined) c.f = m.text(c.f, this.clipSheet) }
       if (this.clipSheet === s.sheet) {
+        if (this.cutRuns) { const c = this.cutRuns, k = row ? 'rows' as const : 'cols' as const; c[k] = shiftRuns(c[k], at, count, (row ? CANVAS_MAX_ROWS : CANVAS_MAX_COLS) - 1) }
         if (row) this.clipTop = m.near(s.sheet, axis, this.clipTop ?? 0); else this.clipLeft = m.near(s.sheet, axis, this.clipLeft ?? 0)
       }
     }
@@ -2885,9 +2917,8 @@ export class Grid {
           // getting this backwards silently re-points a moved formula at the
           // wrong data.
           //
-          // NOT DONE, and a real limitation: formulas ELSEWHERE that referenced
-          // the cut cells should follow them to the new location. They do not —
-          // they keep pointing at the old, now-empty positions.
+          // Formulas ELSEWHERE that name the cut cells follow them between
+          // spreadsheets (cellmove.ts). Not here: a dataset's cells have no address.
           const dRow = cut ? 0 : dataRow(s, rid) - (srcTop + dr)
           const dColIdx = cut ? 0 : s.columns.findIndex((x) => x.id === c.id) - (srcLeft + dc)
           keys.push(key)
@@ -3044,7 +3075,7 @@ export class Grid {
   ): void {
     const s = this.canvas
     if (!s) return
-    const cut = this.clip?.cut === true
+    const cut = this.clip?.cut === true, move = this.moveTo(row, col), names = sheetNames(this.store.doc.sheets)
     const dRow = cut ? 0 : row - (this.clipTop ?? row)
     const dCol = cut ? 0 : col - (this.clipLeft ?? col)
     const cells: Record<string, CanvasCell | null> = {}
@@ -3061,7 +3092,7 @@ export class Grid {
         const own = moves.get(`${s.id} ${key}`)
         if (own) { if (own.note === null) delete rest.note; else rest.note = own.note }
         if (cellv.f !== undefined) {
-          cells[key] = { ...rest, f: translateCellFormula(cellv.f, dRow - (cut ? 0 : cellv.up ?? 0), dCol) }
+          cells[key] = { ...rest, f: move ? movedText(move, names, cellv.f, move.from, move.to) : translateCellFormula(cellv.f, dRow - (cut ? 0 : cellv.up ?? 0), dCol) }
         } else {
           const next: CanvasCell | null = cellv.v == null || cellv.v === ''
             ? (Object.keys(rest).length ? rest : null)
@@ -3073,7 +3104,18 @@ export class Grid {
     const h = this.clip?.block.length || 1, w = Math.max(1, ...(this.clip?.block ?? []).map((l) => l.length)), src = this.store.doc.sheets.find((x) => x.id === this.clipSheet), top = this.clipTop, left = this.clipLeft
     const looks = src?.kind === 'canvas' && top !== null && left !== null && !(cut && this.cutUndone())
       ? this.looksAlong(src as CanvasSheet, block.flatMap((line, dr) => line.map((x, dc): Copied => ({ from: [top + (dr % h) + (x.up ?? 0), left + (dc % w)], to: [row + dr, col + dc] })).filter(Boolean)), cut) : []
-    this.writeCanvas(cells, undefined, undefined, [...this.movedOut(new Set(Object.keys(cells))), ...looks, ...(cut && src && top !== null && left !== null && !this.cutUndone() ? pivotsMoved(this.store.doc, src.id, { top, left, bottom: top + h - 1, right: left + w - 1 }, { sheet: s.id, row, col }) : [])], moves)
+    const also = [...this.movedOut(new Set(Object.keys(cells))), ...looks, ...(cut && src && top !== null && left !== null && !this.cutUndone() ? pivotsMoved(this.store.doc, src.id, { top, left, bottom: top + h - 1, right: left + w - 1 }, { sheet: s.id, row, col }) : [])]
+    const n = this.store.revision
+    this.writeCanvas(cells, undefined, undefined, move ? [...also, ...planMove(this.store.doc, move, also)] : also, moves, move ? { moved: move } : {})
+    if (move && this.store.revision !== n) this.cutPasted(row, col, block, cells)
+  }
+  /** One undo takes back the paste and the cut. What was cut is there now: pasted once more, it is a copy of that. */
+  cutPasted(row: number, col: number, block: ClipLine[] = this.clip?.block ?? [], cells: Record<string, CanvasCell | null | undefined> = this.canvas?.cells ?? {}): void {
+    if (!this.clip || !this.canvas) return
+    const { from: _f, step, cut: _c, ...copy } = this.clip
+    if (step) this.store.joined(step)
+    this.clip = { ...copy, block: block.map((l, r) => l.map((c, k) => ({ v: c.v, dress: c.dress, ...(c.note ? { note: c.note } : {}), f: cells[canvasKey(row + r, col + k)]?.f }))) }
+    this.clipSheet = this.canvas.id; this.clipTop = row; this.clipLeft = col; this.cutRuns = null
   }
 
   /** The conditional formats that go along with cells that are copied, cut or filled; none where the sheet does not allow it. */
@@ -5257,7 +5299,7 @@ export class Grid {
   }
 
   /** Write cells into a canvas sheet. One patch, one undo step. */
-  private writeCanvas(cells: Record<string, CanvasCell | null>, run?: string, typed?: string, also: Patch[] = [], moves?: NoteMoves): void {
+  private writeCanvas(cells: Record<string, CanvasCell | null>, run?: string, typed?: string, also: Patch[] = [], moves?: NoteMoves, how: { soft?: true; moved?: Move } = {}): void {
     const s = this.canvas
     if (!s || this.store.readOnly || (!Object.keys(cells).length && !moves?.size)) return
     // Inside a placed table the write goes to the TABLE, never to the grid
@@ -5270,7 +5312,7 @@ export class Grid {
     // …and right below or beside one it is a new row or column of it, text and growth in one step (growth.ts).
     const grown = this.placed.length ? grow(this.store.doc, s.id, routed.canvas, typed === undefined ? coerceForColumn : this.typedFor, typed, this.growRules()) : null
     const list: Patch[] = [...routed.patches, ...grown?.patches ?? []]
-    if (!grown && Object.keys(routed.canvas).length) list.unshift({ op: 'setCanvasCells', sheet: s.id, cells: routed.canvas })
+    if (!grown && Object.keys(routed.canvas).length) list.unshift({ op: 'setCanvasCells', sheet: s.id, cells: routed.canvas, ...how })
     // (a rule that goes along with filled cells and with the row that they become is the latter's)
     const down = list.filter((p) => p.op === 'setSheetProps' && p.sheet === s.id)
     list.push(...also, ...(also.length ? down.map((p) => { list.splice(list.indexOf(p), 1); return p }) : []))
@@ -5618,7 +5660,7 @@ export class Grid {
   }
 
   /** Every selected canvas cell, emptied — one undo step, styles kept. */
-  private clearCanvasSelection(): void {
+  private clearCanvasSelection(soft = false): void {
     const s = this.canvas
     if (!s) return
     const b = this.sel.bounds()
@@ -5634,7 +5676,7 @@ export class Grid {
         cells[key] = canvasCellClear(had)    // for it would be a key to remove
       }
     }
-    this.writeCanvas(cells)
+    this.writeCanvas(cells, undefined, undefined, [], undefined, soft ? { soft: true } : {})
   }
 
   /** A block of text laid down from a visible position — paste, and fill. */

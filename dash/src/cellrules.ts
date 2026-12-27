@@ -238,7 +238,7 @@ export function rangeText(text: string): string | null {
 // --- copied, cut and filled --------------------------------------------------
 
 const meet = (a: Box, b: Box): boolean => a.top <= b.bottom && a.bottom >= b.top && a.left <= b.right && a.right >= b.left
-const without = (a: Box, h: Box): Box[] => (!meet(a, h) ? [a] : [
+export const without = (a: Box, h: Box): Box[] => (!meet(a, h) ? [a] : [
   { ...a, bottom: h.top - 1 }, { ...a, top: h.bottom + 1 },
   { top: Math.max(a.top, h.top), bottom: Math.min(a.bottom, h.bottom), left: a.left, right: h.left - 1 }, { top: Math.max(a.top, h.top), bottom: Math.min(a.bottom, h.bottom), left: h.right + 1, right: a.right },
 ].filter((b) => b.top <= b.bottom && b.left <= b.right))

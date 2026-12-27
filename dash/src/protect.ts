@@ -309,7 +309,7 @@ export function protectionHits(doc: DashDoc, patches: readonly Patch[]): Hit[] {
     // classified it): the strictest policy that still lets a free sheet work.
     const policy: OpPolicy = PATCH_POLICY[p.op] ?? 'structure'
     if (policy === 'exempt') continue
-    if (carries && isRefRewrite(doc, p)) continue
+    if ('along' in p || (carries && isRefRewrite(doc, p))) continue
     if (policy === 'cells' && (p.op === 'setCanvasCells' || p.op === 'sortCells')) {
       const s = sheetById(doc, p.sheet)
       if (!s || s.kind !== 'canvas') continue

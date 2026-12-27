@@ -79,6 +79,8 @@ export const ENTRIES = [
   { rig: 'test-dash-sheetchart.ts', tier: 'fast', why: 'charts from cells, node only (about 3 s here)' },
   { rig: 'test-dash-sheetchart-browser.mjs', tier: 'full', why: 'drives a browser (about 25 s here): ten page loads, one of 100,000 cells. The rules are fast rows in test-dash-sheetchart.ts' },
   { rig: 'test-dash-typeddays.ts', tier: 'fast', why: 'which typed texts are one day and which are two, node only (under 1 s)' },
+  { rig: 'test-dash-cellmove.ts', tier: 'fast', why: 'what follows cells that are cut and pasted, 1,500 random workbooks, node only (about 4 s)' },
+  { rig: 'test-dash-cellmove-people.ts', tier: 'fast', why: 'the same while others type, 60 random rooms of two, node only (about 8 s)' },
   { rig: 'test-dash-pivotcells.ts', tier: 'fast', why: 'what a pivot reads from cells, 150 random rooms of two who move rows and columns, node only (about 2 s)' },
   { rig: 'test-dash-pivotcells-random.ts', tier: 'fast', why: '400 random lists and pivots of them, after every edit against a plain calculation, node only (about 3 s)' },
   { rig: 'test-dash-cellrules.ts', tier: 'fast', why: 'which cells a conditional format of a spreadsheet paints, 150 random rooms of two who move rows and columns, there and back through Excel, node only (about 2 s)' },

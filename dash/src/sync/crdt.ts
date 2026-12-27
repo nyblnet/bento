@@ -120,9 +120,11 @@
 // `setSheetProps` refuses `undefined` on purpose — and the CRDT must be able
 // to.)
 
-import { formatRef, mapNames, mapRefs, renameSheetRefs, sheetQualifiers, colToLetters, lettersToCol } from '../a1.ts'
+import { formatRef, mapNames, mapRefs, qualify, renameSheetRefs, sheetQualifiers, colToLetters, lettersToCol } from '../a1.ts'
 import { followRow, ownRow } from '../sheetfilter.ts'
-import { CELL_FIELDS, SHEET_FIELDS, fieldOf, formulaKey, readField, writeField, type ColumnNames, type SheetNames } from '../addresses.ts'
+import { CELL_FIELDS, SHEET_FIELDS, fieldOf, formulaKey, readField, sheetNames, writeField, type ColumnNames, type SheetNames } from '../addresses.ts'
+import { movedText, type Move } from '../cellmove.ts'
+import { boxText, type Box } from '../cellrules.ts'
 import { judgePlacements } from '../placement.ts'
 import { columnWords, formulaNames, tableWord } from '../colnames.ts'
 import { applyCanvasShift, cutsOf, type CanvasShift } from '../gridshift.ts'
@@ -247,6 +249,8 @@ export function validOp(x: unknown): x is Op {
     case 'cell': return str(o.sh) && str(o.col) && rids && list(o.v, o.rids.length)
     case 'ovr': case 'cvc': return str(o.sh) && keys && list(o.v, o.keys.length) && list(o.m, o.keys.length)
       && o.v.every((c) => c === null || isCell(c))
+      && (o.op === 'ovr' || ((o.at === undefined || (list(o.at, o.keys.length) && o.at.every((r) => list(r, 2) && Number.isSafeInteger(r[0]) && (r[0] as number) > 0 && (r[0] as number) <= Math.max(1, o.l as number) && str(r[1]) && !isUnsafeKey(r[1]))))
+        && (o.mv === undefined || (list(o.mv) && o.mv.length <= 2000 && o.mv.every(isCell)))))
     case 'cvz': return str(o.sh) && keys && list(o.v, o.keys.length) && o.v.every((w) => w === null || typeof w === 'number')
     case 'lin': return str(o.sh) && (o.ax === 'row' || o.ax === 'col') && isBlockId(o.id) && Number.isSafeInteger(o.n) && o.n > 0 && o.n <= MAX_LINES[o.ax as AxisName]
       && (o.after === TOP || isLineId(o.after)) && (o.beside === undefined || isBeside(o.beside))
@@ -606,6 +610,11 @@ const rleHas = (rle: Rle, rid: number): boolean => rleIndex(rle, rid) >= 0
 
 export type Reg = [number, string] // [lamport, actor]
 
+/** A stamp just newer than `r`, and older than any other that is: its actor goes on with who made it now, and when. */
+const just = (r: Reg, l: number, a: string): Reg => [Math.max(1, r[0]), `${r[1].split('!')[0]}!${String(l).padStart(16, '0')}.${a}`]
+/** who wrote it, and when, for a stamp like that too */
+const byOf = (r: Reg): string => { const i = r[1].indexOf('!'); return i < 0 ? r[1] : r[1].slice(i + 18) }
+const whenOf = (r: Reg): number => { const i = r[1].indexOf('!'); return i < 0 ? r[0] : Number(r[1].slice(i + 1, i + 17)) || r[0] }
 const newer = (l: number, a: string, r: Reg | undefined): boolean =>
   !r || l > r[0] || (l === r[0] && a > r[1])
 /**
@@ -703,6 +712,13 @@ export interface OvrOp extends OpBase {
  */
 export interface CvCellOp extends OpBase {
   op: 'cvc'; sh: string; keys: string[]; v: Array<CanvasCell | null>; m: number[]
+  /** The stamp of each content, where it is not that of the edit: a reference that follows a cell that was moved, and what a cut
+   *  empties, are just newer than what they are made from (`just`), so whatever is typed there at the same moment is newer. */
+  at?: Reg[]
+  /** Cells were cut and are pasted here: where from and where to, two and two, as formulas (`followed`)… */
+  mv?: CanvasCell[]
+  /** …and how far their author had heard everybody then */
+  hv?: Record<string, number>
 }
 
 /** SPREADSHEET column widths and row heights. `keys` are already prefixed
@@ -1119,7 +1135,7 @@ export class DashSync {
     if (key === OUTLINE.row || key === OUTLINE.col) { const ax = key === OUTLINE.row ? 'row' : 'col', sh = nodeSheet(node); if (!this.hidWas[ax].has(sh)) this.hidWas[ax].set(sh, this.hidSince(node, ax)) }
     const regs = this.regs[node] ??= {}, was = regs[key]
     // (which of what one person wrote another has written over: undo asks, `whose`)
-    if (was && (was[1] === this.actor) !== (r[1] === this.actor)) (was[1] === this.actor ? this.over : this.under).set(`${node} ${key}`, was[0])
+    if (was && (byOf(was) === this.actor) !== (byOf(r) === this.actor)) (byOf(was) === this.actor ? this.over : this.under).set(`${node} ${key}`, whenOf(was))
     regs[key] = r
   }
   /** By `<node> <key>`: the latest of ours that somebody else wrote over, and the latest of somebody else's that we did. */
@@ -1840,7 +1856,7 @@ export class DashSync {
         // (an undo writes nothing new: what it puts back is as old as it was before what is undone, `was_`)
         const places = placesIn({ op: 'ovr', sh: p.sheet, keys } as unknown as Op), fresh = this.lamport + 1, old = places.map(([n, k]): Reg => { const x = this.reg(n, k); return this.undoing ? (x && this.was_.get(x.join(' '))?.gone ? this.took(x, n, k) : undefined) ?? [fresh, this.actor] : this.ageAt(n, k) })
         const o = push<OvrOp>({
-          ...this.stamp(), op: 'ovr', sh: p.sheet, keys, v: clone(vals), m: masks, ...(this.undoing && old.some((x) => x[0] < fresh) ? { from: runsOf(old) } : {}),
+          ...this.stamp(), op: 'ovr', sh: p.sheet, keys, v: clone(vals), m: masks, ...((this.undoing || p.along) && old.some((x) => x[0] < fresh) ? { from: runsOf(old) } : {}),
           ...(this.goes?.size && vals.every((v) => v === null) && keys.every((k) => { const i = k.indexOf(':') + 1; return this.goes!.has(`${p.sheet} ${k.slice(0, i)}`) || this.goes!.has(`${p.sheet} ${k.slice(i)}`) }) ? { with: 1 as const } : {}),
         })
         keys.forEach((k, i) => {
@@ -1852,6 +1868,7 @@ export class DashSync {
           if (masks[i] & 2) this.setReg(node, oPKey(col), [o.l, o.a])
         })
         if (o.with || (this.undoing && o.from)) this.replaced(o, old, !!o.with)
+        else if (o.from) { this.replaced(o, old); this.dated(o) } // (a reference that follows: what somebody types there meanwhile is newer)
         break
       }
       case 'setCanvasCells': {
@@ -1873,9 +1890,10 @@ export class DashSync {
         }
         if (!keys.length) break
         keys.forEach((k, i) => { keys[i] = cx.key(p.sheet, k); this.wrote.add(`${n} ${cvKey(keys[i])}`) })
-        const o = push<CvCellOp>({ ...this.stamp(), op: 'cvc', sh: p.sheet, keys, v: clone(vals), m: masks })
+        const st = this.stamp(), at = p.along || p.soft ? keys.map((k) => just(this.auth(n, cvKey(k)), st.l, st.a)) : null
+        const o = push<CvCellOp>({ ...st, op: 'cvc', sh: p.sheet, keys, v: clone(vals), m: masks, ...(at ? { at } : {}), ...(p.moved ? { mv: this.saidOf(p.moved), ...this.heardOf() } : {}) })
         keys.forEach((k, i) => {
-          if (masks[i] & 1) this.setReg(n, cvKey(k), [o.l, o.a])
+          if (masks[i] & 1) this.setReg(n, cvKey(k), at ? at[i] : [o.l, o.a])
           if (masks[i] & 2) this.setReg(n, cvPKey(k), [o.l, o.a])
         })
         break
@@ -3054,8 +3072,9 @@ export class DashSync {
   private applyCvCell(doc: DashDoc, op: CvCellOp, res: ApplyResult): void {
     if (this.waits(doc, op)) return
     const b = this.placing(doc, op.sh)
-    op.keys.forEach((k, i) => { for (const half of [1, 2]) if (op.m[i] & half) this.place(b, half === 1 ? cvKey(k) : cvPKey(k), op.v[i], [op.l, op.a]) })
+    op.keys.forEach((k, i) => { for (const half of [1, 2]) if (op.m[i] & half) this.place(b, half === 1 ? cvKey(k) : cvPKey(k), op.v[i], half === 1 && op.at ? op.at[i] : [op.l, op.a]) })
     this.write(doc, b, res)
+    if (op.mv && op.hv && op.a !== this.actor && !this.replaying) this.moves.push(op)
   }
 
   /** An edit of a spreadsheet that is not here, or is another kind of sheet here still: whoever made
@@ -5409,7 +5428,7 @@ export class DashSync {
       case 'cvc': {
         const { sh, m, keys } = o
         this.remember(o)
-        o = { ...o, v: o.v.map((v, i) => say(shNode(sh), cvKey(keys[i]), v, !!(m[i] & 1)) as CanvasCell | null) }
+        o = { ...o, v: o.v.map((v, i) => say(shNode(sh), cvKey(keys[i]), v, !!(m[i] & 1)) as CanvasCell | null), ...(o.mv ? { mv: o.mv.map((c) => cx.encCell(c, sh)) } : {}) }
         break
       }
       case 'ins': {
@@ -6458,6 +6477,52 @@ export class DashSync {
     }
     return out
   }
+  /** moves of cells that somebody else has made, not looked at yet */
+  private moves: CvCellOp[] = []
+  /** a move in formulas, which say the same cells to everybody */
+  private saidOf(m: Move): CanvasCell[] {
+    const names = this.names(), area = (sh: string, r: number, r1: number, c: number, c1: number): CanvasCell => ({ f: `=${qualify(names.name(sh) ?? '', boxText({ top: r, bottom: r1, left: c, right: c1 }))}` })
+    return m.rows.flatMap(([a, b, to]) => m.cols.flatMap(([c, d, on]) => [area(m.from, a, b, c, d), area(m.to, to, to + b - a, on, on + d - c)]))
+  }
+  /**
+   * Somebody has moved cells, and this person had written a formula about them meanwhile, which they had not heard of: it follows them,
+   * as every other one did there. Who wrote the formula says so, and nobody else, so that it is said once. `log`: the edits known here.
+   */
+  followed(doc: DashDoc, log: readonly Op[]): Op[] {
+    const moves = this.moves.splice(0), out: Op[] = []
+    for (const op of moves) {
+      const names = sheetNames(doc.sheets), place = (c: CanvasCell): [string, Box] | null => {
+        const f = this.cx().decCell(c, op.sh).cell.f
+        let at: [string, Box] | null = null
+        if (typeof f === 'string') mapRefs(f, (u) => { const to = u.to ?? u.from, on = u.sheet === undefined ? op.sh : names.id(u.sheet); if (on) at = [on, { top: Math.min(u.from.row, to.row), bottom: Math.max(u.from.row, to.row), left: Math.min(u.from.col, to.col), right: Math.max(u.from.col, to.col) }]; return u.text })
+        return at
+      }
+      const parts: Move[] = []
+      for (let i = 0; i + 1 < op.mv!.length; i += 2) {
+        const a = place(op.mv![i]), b = place(op.mv![i + 1])
+        // (a row put in among them at the same moment: they are no longer the same shape)
+        if (a && b && a[1].bottom - a[1].top === b[1].bottom - b[1].top && a[1].right - a[1].left === b[1].right - b[1].left) parts.push({ from: a[0], to: b[0], rows: [[a[1].top, a[1].bottom, b[1].top]], cols: [[a[1].left, a[1].right, b[1].left]] })
+      }
+      if (!parts.length) continue
+      const cx = this.cx(), cells = new Map<string, Record<string, CanvasCell | null>>()
+      for (const o of [...log, ...out]) {
+        if (o.a !== this.actor || o.op !== 'cvc' || o.s <= (op.hv![this.actor] ?? 0)) continue
+        const s = canvasOf(doc, o.sh)
+        if (s) o.keys.forEach((k, i) => {
+          const v = o.v[i], at = v && o.m[i] & 1 && typeof v.f === 'string' ? cx.addr(o.sh, k) : null, now = at === null ? undefined : s.cells[at]
+          if (typeof now?.f !== 'string' || cx.decCell(v!, o.sh, k).cell.f !== now.f) return
+          const m = parts.find((x) => movedText(x, names, now.f!, o.sh, o.sh, false) !== now.f)
+          if (m) (cells.get(o.sh) ?? cells.set(o.sh, {}).get(o.sh)!)[at!] = { ...now, f: movedText(m, names, now.f, o.sh, o.sh, false) }
+        })
+      }
+      for (const [sheet, c] of cells) {
+        const p: Patch[] = [{ op: 'setCanvasCells', sheet, cells: c, along: true }] // (what its author, or anybody, has typed there since is newer)
+        out.push(...this.local(doc, p))
+        for (const x of p) applyPatch(doc, x)
+      }
+    }
+    return out
+  }
   returned(doc: DashDoc): Op[] {
     // (a new name after the inserts, which say the old one)
     const all = this.late.splice(0), late = [...all.filter(({ op }) => op.op !== 'set'), ...all.filter(({ op }) => op.op === 'set')], rows = this.rowsBack(doc)
@@ -6616,7 +6681,7 @@ export class DashSync {
   /** Who wrote here since a step? `clash`: somebody else, over what the step (or one after it) wrote.
    *  `keep`: somebody else, and it is no business of the step. */
   private whose(m: Mark, node: string, key: string): 'clash' | 'keep' | null {
-    const at = `${node} ${key}`, r = this.reg(node, key), later = !!r && r[1] !== this.actor && r[1] !== m.actor && regNewer(trueReg(r), [m.l, m.actor]) && this.echo.get(at)?.[0] !== r[0]
+    const at = `${node} ${key}`, r = this.reg(node, key), later = !!r && byOf(r) !== this.actor && byOf(r) !== m.actor && regNewer(trueReg(r), [m.l, m.actor]) && this.echo.get(at)?.[0] !== r[0]
     if ((this.over.get(at) ?? -1) >= m.from) return 'clash'
     return later ? (m.of === this && m.l ? 'keep' : 'clash') : (this.under.get(at) ?? -1) > m.l ? 'keep' : null
   }
