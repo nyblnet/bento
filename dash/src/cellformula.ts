@@ -115,6 +115,8 @@ export interface CellSource {
    * two vectors from two ranges are paired BY INDEX.
    */
   clipRange?(range: RangeRef): RangeRef | null
+  /** OPTIONAL. Is this cell worked out, though it has no formula of its own (a calculated column)? */
+  calculated?(row: number, col: number): boolean
   /**
    * OPTIONAL. Set when this sheet exists but its cells cannot be addressed —
    * a pivot's numbers are derived from a spec and live nowhere a position can
@@ -727,8 +729,8 @@ export function bindRefs(src: string, scope: RefScope = NO_SHEETS): { expr: stri
     r.dep.width = box === null ? 0 : Math.abs(box.to.col - box.from.col) + 1
   }
   // `ROW(B5)` asks where B5 IS, not what it holds — see `Dep.positional`.
-  if (/\b(?:ROWS?|COLUMNS?)\s*\(/i.test(expr)) {
-    for (const m of expr.matchAll(/\b(?:ROWS?|COLUMNS?)\s*\(\s*(_a1_\d+)\s*\)/gi)) {
+  if (/\b(?:ROWS?|COLUMNS?|SHEET|ISREF)\s*\(/i.test(expr)) {
+    for (const m of expr.matchAll(/\b(?:ROWS?|COLUMNS?|SHEET|ISREF)\s*\(\s*(_a1_\d+)\s*\)/gi)) {
       const d = deps.find((x) => x.name === m[1])
       if (d && !d.missing) { d.positional = true; d.cells = []; d.box = undefined }
     }
@@ -868,8 +870,9 @@ export interface CellResult {
 }
 
 /** What a total has to know of a cell it reads: is it a SUBTOTAL itself, is its row folded away, or filtered out? */
-export type Mark = (r: ScopedRef) => { subtotal: boolean; folded: boolean; filtered: boolean }
+export type Mark = (r: ScopedRef) => { subtotal: boolean; folded: boolean; filtered: boolean; formula: boolean }
 const TOTALS = /\b(?:SUBTOTAL|AGGREGATE)\s*\(/i
+const ASKS = /\bISFORMULA\s*\(/i
 
 /** The cells of a dependency that was bound as a box. */
 function cellsIn(d: Dep): ScopedRef[] {
@@ -881,7 +884,7 @@ function cellsIn(d: Dep): ScopedRef[] {
 export function evalCellArray(
   src: string,
   read: (r: ScopedRef) => Cell,
-  opts: { now?: string; cols?: Map<string, Vec>; scope?: RefScope; at?: { row: number; col: number }; link?: boolean; mark?: Mark; range?: (d: Dep) => Vec } = {},
+  opts: { now?: string; cols?: Map<string, Vec>; scope?: RefScope; at?: { row: number; col: number }; link?: boolean; mark?: Mark; range?: (d: Dep) => Vec; sheetNo?: (name?: string) => number | undefined } = {},
 ): CellResult {
   const one = (v: Cell): CellResult => ({ value: v, rows: 1, cols: 1 })
   const { expr, deps } = bindRefs(formulaBody(src), opts.scope)
@@ -900,13 +903,14 @@ export function evalCellArray(
   // Column names stay visible, so a cell formula can also say `SUM(amount)`.
   // The generated names are added on top and cannot collide with them.
   const cols = new Map<string, Vec>(opts.cols ?? [])
-  const marked = opts.mark && TOTALS.test(expr) ? opts.mark : null
+  const asks = !!opts.mark && ASKS.test(expr), marked = opts.mark && (asks || TOTALS.test(expr)) ? opts.mark : null
   for (const d of deps) {
     if (d.box && opts.range && !marked) { cols.set(d.name, opts.range(d)); continue }
     if (d.box) d.cells = cellsIn(d)
     const vec: Vec = d.cells.map(read)
     if (marked) {
       const m = d.cells.map(marked)
+      if (asks) (vec as Vec & Shaped).__formula = m.map((x) => x.formula)
       if (m.some((x) => x.subtotal)) (vec as Vec & Shaped).__subtotal = m.map((x) => x.subtotal)
       if (m.some((x) => x.folded)) (vec as Vec & Shaped).__folded = m.map((x) => x.folded)
       if (m.some((x) => x.filtered)) (vec as Vec & Shaped).__hidden = m.map((x) => x.filtered)
@@ -916,6 +920,7 @@ export function evalCellArray(
     if (d.width !== undefined) (vec as Vec & Shaped).__cols = d.width
     // …and where it was written, which is what ROW and COLUMN read.
     if (d.at) (vec as Vec & Shaped).__at = d.at
+    if (d.sheet !== undefined) (vec as Vec & Shaped).__sheet = d.sheet
     cols.set(d.name, vec)
   }
 
@@ -923,7 +928,7 @@ export function evalCellArray(
   // `CONCAT(B1:B3)` joins the three, as Excel does. `at` is this cell, for ROW().
   const spark: { root?: unknown; spec?: SparkSpec } = {}
   lifted.n = 0
-  const out = evaluate(expr, { cols, n: 1, now: opts.now, array: true, at: opts.at, link: opts.link, spark, grid: true })
+  const out = evaluate(expr, { cols, n: 1, now: opts.now, array: true, at: opts.at, link: opts.link, spark, grid: true, sheetNo: opts.sheetNo })
   if (spark.spec && out.length === 1 && out[0] === null) return { ...one(null), spark: spark.spec }
   const array = lifted.n > 0
   if (out.length <= 1) return array ? { ...one(out[0] ?? null), array } : one(out[0] ?? null)
@@ -1132,7 +1137,7 @@ interface Reads { expr: string; boxes: readonly Box[]; odd: boolean }
 interface Start { values: Map<string, Cell>; links: Map<string, string>; sparks: Map<string, SparkSpec>; arrays: Set<string>; from: Map<string, Place>; due: Set<string> }
 interface Place { k: string; at: number; row: number; col: number }
 /** Reads where a cell is, or how it is shown, and not only what is in it: never taken over from before. */
-const PLACED = /\b(?:ROWS?|COLUMNS?|SUBTOTAL|AGGREGATE)\s*\(/i
+const PLACED = /\b(?:ROWS?|COLUMNS?|SUBTOTAL|AGGREGATE|SHEET|ISFORMULA)\s*\(/i
 
 /**
  * A calculation that is kept, for the next edit. `update` takes the cells that are others now, by the position of their
@@ -1549,8 +1554,11 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
 
     const markOf = (self: number): Mark => (r) => {
       const at = targetAt(r, self), f = at < 0 ? undefined : formulas.get(node(at, r.row, r.col))
-      return { subtotal: !!f && TOTALS.test(f.src), folded: at >= 0 && !!sheets[at].source.folded?.(r.row), filtered: at >= 0 && !!sheets[at].source.filtered?.(r.row) }
+      return { subtotal: !!f && TOTALS.test(f.src), formula: !!f || (at >= 0 && !!sheets[at].source.calculated?.(r.row, r.col)), folded: at >= 0 && !!sheets[at].source.folded?.(r.row), filtered: at >= 0 && !!sheets[at].source.filtered?.(r.row) }
     }
+
+    /** SHEET: the place among the tabs, from 1. */
+    const numberOf = (self: number) => (name?: string): number | undefined => { const at = name === undefined ? self : byName.get(sheetKey(name)) ?? -1; return at < 0 ? undefined : at + 1 }
 
     /** Why this array result cannot land here, or `null` if it can. */
     const blocked = (a: Attempt): string | null => {
@@ -1619,7 +1627,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
     /** One formula worked out, and what it comes to written down. */
     const evaluated = (k: string, f: { at: number; row: number; col: number; src: string }): CellResult => {
       const res = evalCellArray(f.src, readerOf(f.at), {
-        now: clock, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, mark: markOf(f.at), range: listOf(f.at),
+        now: clock, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, mark: markOf(f.at), range: listOf(f.at), sheetNo: numberOf(f.at),
       })
       values.set(k, res.value)
       if (res.array) arrays.add(k)
@@ -1627,7 +1635,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
       // address is whatever the formula computes — `HYPERLINK(A1, "Open")`.
       if (namesHyperlink(f.src)) {
         const to = evalCellArray(f.src, readerOf(f.at), {
-          now: clock, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, link: true, range: listOf(f.at),
+          now: clock, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, link: true, mark: markOf(f.at), range: listOf(f.at), sheetNo: numberOf(f.at),
         }).value
         if (typeof to === 'string' && to) links.set(k, to)
       }
@@ -2288,6 +2296,7 @@ export function tableCellSource(
       const f = sheet.cells?.[`${col.id}:${ridAtRow(sheet, r)}`]?.f
       return typeof f === 'string' && f.trim() !== '' ? f : undefined
     },
+    calculated: (r, c) => r < rows && !!columns[c]?.formula && !('v' in (sheet.cells?.[`${columns[c].id}:${ridAtRow(sheet, r)}`] ?? {})),
     valueAt: (r, c) => {
       const col = columns[c]
       if (!col) return null

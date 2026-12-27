@@ -47,9 +47,10 @@ import {
 import {
   failed, fit, slope, intercept, rsq, steyx, rate, nper, ipmt, ppmt, cumulative, sln, ddb, db,
   effect, nominal, xnpv, xirr, mirr, weekNum, isoWeek, yearfrac, days360, base, decimal, roman,
-  weekendMask, offDay, type Fit, type Num,
+  weekendMask, offDay, choose, divisor, logTo, charOf, codeOf, type Fit, type Num,
 } from './finmath.ts'
 import { sparkSpec, type SparkSpec } from './sparkline.ts'
+import { colToLetters, quoteSheet } from './a1.ts'
 
 export type Cell = number | string | boolean | null | FormulaError
 export type Vec = Cell[]
@@ -215,7 +216,7 @@ export const EMPTY_ARG_OK: ReadonlySet<string> = new Set([
   // the older functions, where an empty argument is 0, "" or FALSE and not the default
   ...EMPTY_IS_ZERO,
   'XLOOKUP', 'XMATCH', 'IFERROR', 'IFNA',
-  'IF', 'SEQUENCE', 'SORT', 'UNIQUE', 'TEXTSPLIT', 'TEXTBEFORE', 'TEXTAFTER',
+  'IF', 'SEQUENCE', 'SORT', 'SORTBY', 'ADDRESS', 'UNIQUE', 'TEXTSPLIT', 'TEXTBEFORE', 'TEXTAFTER',
   'TAKE', 'DROP', 'EXPAND', 'TOCOL', 'TOROW', 'WRAPROWS', 'WRAPCOLS',
 ])
 
@@ -756,6 +757,9 @@ const of = (f: (n: number[]) => Cell) => (v: Vec): Cell => {
 const total = (v: Vec): number => { let t = 0; for (const x of v) { const n = typeof x === 'number' ? x : numberIn(x); if (n !== null) t += n } return t }
 const average = (n: number[]): Cell => (n.length ? n.reduce((a, b) => a + b, 0) / n.length : ERR.div0())
 
+/** The k-th root, whole where it is whole. */
+const settledRoot = (p: number, k: number): number => { const r = p ** (1 / k), w = Math.round(r); return w ** k === p ? w : r }
+
 const AGG: Record<string, (v: Vec) => Cell> = {
   VAR: (v) => variance(numbersIn(v), true),
   VARP: (v) => variance(numbersIn(v), false),
@@ -789,6 +793,17 @@ const AGG: Record<string, (v: Vec) => Cell> = {
     if (n.length < 2) return ERR.div0()
     const mu = n.reduce((a, b) => a + b, 0) / n.length
     return Math.sqrt(n.reduce((a, b) => a + (b - mu) ** 2, 0) / (n.length - 1))
+  },
+  SUMSQ: (v) => finite(numbersIn(v).reduce((t, x) => t + x * x, 0)),
+  // (the root of the product, which is exact for whole numbers; by logarithms where that is too large or small)
+  GEOMEAN: (v) => {
+    const n = numbersIn(v), p = n.reduce((a, b) => a * b, 1)
+    if (!n.length || n.some((x) => x <= 0)) return NUM_ERR('a geometric mean is of numbers above 0')
+    return Number.isFinite(p) && p > 1e-290 ? settledRoot(p, n.length) : Math.exp(n.reduce((t, x) => t + Math.log(x), 0) / n.length)
+  },
+  HARMEAN: (v) => {
+    const n = numbersIn(v)
+    return !n.length || n.some((x) => x <= 0) ? NUM_ERR('a harmonic mean is of numbers above 0') : n.length / n.reduce((t, x) => t + 1 / x, 0)
   },
   PRODUCT: (v) => { const n = numbersIn(v); return n.length ? finite(n.reduce((a, b) => a * b, 1)) : 0 },
 }
@@ -855,6 +870,18 @@ const nums = (a: Array<Cell | Vec>): number[] =>
     ? x.map(rangeNumber).filter((n): n is number => n !== null)
     : [num(x as Cell)].filter((n): n is number => typeof n === 'number')))
 
+/** GCD and LCM. A blank is passed over; a text or a TRUE is not a number, in a range too. */
+function wholes(a: Array<Cell | Vec>, least: boolean): Cell {
+  const list: number[] = []
+  for (const x of a) for (const v of isVec(x) ? x : [x]) {
+    if (v === null || v === undefined) continue
+    const n = typeof v === 'boolean' ? ERR.value('TRUE and FALSE are not numbers here') : num(v)
+    if (isErr(n)) return n
+    list.push(n)
+  }
+  return list.length ? divisor(list, least) ?? NUM_ERR(`${least ? 'LCM' : 'GCD'} works with numbers from 0 to 2^53`) : least ? 0 : 0
+}
+
 /**
  * Functions that consume a WHOLE COLUMN, dispatched before SCALAR.
  *
@@ -912,6 +939,8 @@ const RAW: Record<string, (a: Array<Cell | Vec>) => Cell> = {
     }
     return total
   },
+  GCD: (a) => wholes(a, false),
+  LCM: (a) => wholes(a, true),
   /** The kth largest / smallest. `k` past the end is #NUM!, never the end. */
   LARGE: (a) => nth(asVec(a[0]), a[1] as Cell, true),
   SMALL: (a) => nth(asVec(a[0]), a[1] as Cell, false),
@@ -949,6 +978,34 @@ const toMultiple = (up: boolean) => (n: number, m: number): Cell => {
   if (n > 0 && m < 0) return NUM_ERR('a positive number has no negative multiple')
   return multipleOf(n, m, up ? 'up' : 'down')
 }
+
+const mathMultiple = (a: Cell[], how: 'up' | 'down'): Cell => {
+  const mode = a[2] === undefined ? 0 : num(a[2])
+  return isErr(mode) ? mode : numbers2(a, 1, (n, m) =>
+    (n === 0 || m === 0 ? 0 : multipleOf(n, Math.abs(m), n < 0 && mode !== 0 ? (how === 'up' ? 'down' : 'up') : how)))
+}
+/** EVEN and ODD: the next one away from zero, or the number itself. */
+const awayTo = (n: number, odd: 0 | 1): number => {
+  const a = Math.ceil(digits15(Math.abs(n))), k = a % 2 === odd ? a : a + 1
+  return n < 0 ? -k : k
+}
+/** Past this an angle has too few digits left to say where on the circle it is; Excel stops there too. */
+const turn = (n: number, f: (x: number) => number): Cell => (Math.abs(n) >= 2 ** 27 ? NUM_ERR('that angle is too large to place on a circle') : f(n))
+/** COMBIN and PERMUT. */
+const ways = (a: Cell[], sets: boolean): Cell => {
+  const n = num(a[0] ?? null), k = num(a[1] ?? null)
+  if (isErr(n)) return n
+  if (isErr(k)) return k
+  const r = !sets && n < 1 ? null : choose(Math.trunc(n), Math.trunc(k), sets)
+  return r === null ? NUM_ERR('that many cannot be chosen out of that many') : finite(r)
+}
+/** Is it odd? A blank is 0, and a TRUE is not a number. */
+const parity = (v: Cell | undefined, odd: boolean): Cell => {
+  const n = typeof v === 'boolean' ? ERR.value('TRUE and FALSE are not numbers here') : num(v ?? null)
+  return isErr(n) ? n : (Math.trunc(Math.abs(n)) % 2 === 1) === odd
+}
+/** Excel's number for each error. */
+const ERROR_NO: Record<string, number> = { '#NULL!': 1, '#DIV/0!': 2, '#VALUE!': 3, '#REF!': 4, '#NAME?': 5, '#NUM!': 6, '#N/A': 7, '#GETTING_DATA': 8, '#SPILL!': 9, '#CALC!': 14 }
 
 /** AND, OR and XOR: how many of the conditions hold. (Over cells, see `logicOver`.) */
 function logic(a: Cell[], f: (held: number, of: number) => boolean): Cell {
@@ -1252,6 +1309,14 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
   ISERROR: (a) => isErr(a[0]),
   /** Any error EXCEPT `#N/A` — Excel's split, so a lookup miss is not counted. */
   ISERR: (a) => isErr(a[0]) && a[0].code !== '#N/A',
+  ISNA: (a) => isErr(a[0]) && a[0].code === '#N/A',
+  ISLOGICAL: (a) => typeof a[0] === 'boolean',
+  ISNONTEXT: (a) => !(typeof a[0] === 'string' && numberIn(a[0]) === null),
+  ISODD: (a) => parity(a[0], true),
+  ISEVEN: (a) => parity(a[0], false),
+  /** 1 a number (a date, a blank), 2 a text, 4 TRUE or FALSE, 16 an error; 64 is an array (`callOf`). */
+  TYPE: (a) => (isErr(a[0]) ? 16 : typeof a[0] === 'boolean' ? 4 : typeof a[0] === 'string' && numberIn(a[0]) === null ? 2 : 1),
+  'ERROR.TYPE': (a) => (isErr(a[0]) ? ERROR_NO[a[0].code] ?? ERR.na() : ERR.na()),
   /** The `#N/A` error itself, the way a chart is told "no value here". */
   NA: () => ERR.na(),
   PI: () => Math.PI,
@@ -1273,6 +1338,23 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
   INT: (a) => one(a, (n) => sameKind(a[0], Math.floor(n))),
   CEILING: (a) => numbers2(a, 1, toMultiple(true)),
   FLOOR: (a) => numbers2(a, 1, toMultiple(false)),
+  TRUNC: (a) => numbers2(a, 0, (n, d) => roundAt(n, d, 'down')),
+  // Rounded UP is towards the larger number, so -8.1 goes to -8; a mode turns that round
+  // for a negative. The sign of the multiple says nothing.
+  'CEILING.MATH': (a) => mathMultiple(a, 'up'),
+  'FLOOR.MATH': (a) => mathMultiple(a, 'down'),
+  EVEN: (a) => one(a, (n) => awayTo(n, 0)),
+  ODD: (a) => one(a, (n) => awayTo(n, 1)),
+  QUOTIENT: (a) => numbers2(a.map((x) => x ?? 0), NaN, (n, m) => (m === 0 ? ERR.div0() : Math.trunc(digits15(n / m)) || 0)),
+  LOG: (a) => numbers2(a, 10, (n, b) => (n <= 0 || b <= 0 ? NUM_ERR('only a number above 0 has a logarithm') : b === 1 ? ERR.div0() : logTo(n, b))),
+  SIN: (a) => one(a, (n) => turn(n, Math.sin)),
+  COS: (a) => one(a, (n) => turn(n, Math.cos)),
+  TAN: (a) => one(a, (n) => turn(n, Math.tan)),
+  RADIANS: (a) => one(a, (n) => n * Math.PI / 180),
+  DEGREES: (a) => one(a, (n) => finite(n * 180 / Math.PI)),
+  FACT: (a) => one(a, (n) => (n < 0 || n >= 171 ? NUM_ERR('FACT takes 0 to 170') : choose(Math.trunc(n), Math.trunc(n), false)!)),
+  COMBIN: (a) => ways(a, true),
+  PERMUT: (a) => ways(a, false),
   SIGN: (a) => one(a, Math.sign),
   SQRT: (a) => one(a, (n) => (n < 0 ? NUM_ERR('a negative number has no square root') : Math.sqrt(n))),
   POWER: (a) => { const b = num(a[0]); const e = num(a[1] ?? null); return isErr(b) ? b : isErr(e) ? e : power(b, e) },
@@ -1293,6 +1375,33 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
   LEFT: (a) => { const n = a[1] === undefined ? 1 : num(a[1]); return isErr(n) ? n : n < 0 ? ERR.value('a negative number of characters is not a length') : str(a[0]).slice(0, Math.trunc(n)) },
   RIGHT: (a) => { const n = a[1] === undefined ? 1 : num(a[1]), t = str(a[0]); return isErr(n) ? n : n < 0 ? ERR.value('a negative number of characters is not a length') : t.slice(Math.max(0, t.length - Math.trunc(n))) },
   MID: (a) => { const s = num(a[1] ?? null); const l = num(a[2] ?? null); return isErr(s) ? s : isErr(l) ? l : s < 1 || l < 0 ? ERR.value('MID counts characters from 1, and a length is not negative') : str(a[0]).slice(Math.trunc(s) - 1, Math.trunc(s) - 1 + Math.trunc(l)) },
+  EXACT: (a) => str(a[0]) === str(a[1]),
+  /** The text, or an empty one for anything else; N is the number, or 0. */
+  T: (a) => (typeof a[0] === 'string' && numberIn(a[0]) === null ? a[0] : ''),
+  N: (a) => (typeof a[0] === 'boolean' ? Number(a[0]) : numberIn(a[0]) ?? 0),
+  CHAR: (a) => one(a, (n) => (n < 1 || n >= 256 ? ERR.value('CHAR takes 1 to 255; UNICHAR has every character') : charOf(Math.trunc(n)))),
+  CODE: (a) => { const t = str(a[0]); return t === '' ? ERR.value('CODE needs a character') : codeOf(t[0]) },
+  // (the first 32 only: a non-breaking space from a web page stays, as in Excel)
+  CLEAN: (a) => [...str(a[0])].filter((c) => c >= ' ').join(''),
+  FIXED: (a) => {
+    const n = num(a[0]), d = a[1] === undefined ? 2 : num(a[1]), bare = a[2] === undefined ? false : cond(a[2])
+    if (isErr(n)) return n; if (isErr(d)) return d; if (isErr(bare)) return bare
+    const dp = Math.trunc(d)
+    if (dp > 127) return ERR.value('FIXED writes at most 127 decimals')
+    const zeros = Math.min(dp, 20), text = codedText(roundAt(n, dp, 'half'), `${bare ? '0' : '#,##0'}${dp > 0 ? `.${'0'.repeat(zeros)}` : ''}`)
+    return text !== null ? text + '0'.repeat(Math.max(0, dp - zeros)) : ERR.value('that number cannot be written this way')
+  },
+  /** The address of a cell as text: `ADDRESS(2, 3)` is $C$2. */
+  ADDRESS: (a) => {
+    const [r, c, k] = [a[0], a[1], a[2] ?? 1].map((x) => num(x ?? null)), a1 = a[3] === undefined ? true : cond(a[3])
+    if (isErr(r)) return r; if (isErr(c)) return c; if (isErr(k)) return k; if (isErr(a1)) return a1
+    const row = Math.trunc(r), col = Math.trunc(c), kind = Math.trunc(k)
+    if (row < 1 || row > 1_048_576 || col < 1 || col > 16_384) return ERR.value('a sheet has rows 1 to 1048576 and columns 1 to 16384')
+    if (kind < 1 || kind > 4) return ERR.value("ADDRESS's abs_num is 1, 2, 3 or 4")
+    const pinRow = kind < 3, pinCol = kind % 2 === 1
+    const cell = a1 ? `${pinCol ? '$' : ''}${colToLetters(col - 1)}${pinRow ? '$' : ''}${row}` : `R${pinRow ? row : `[${row}]`}C${pinCol ? col : `[${col}]`}`
+    return a[4] === undefined ? cell : `${str(a[4]) && quoteSheet(str(a[4]))}!${cell}`
+  },
   LOWER: (a) => str(a[0]).toLowerCase(),
   UPPER: (a) => str(a[0]).toUpperCase(),
   // spaces only: a line break or a non-breaking space from a web page stays, as in Excel
@@ -1333,7 +1442,7 @@ export const VOLATILE = new Set(['TODAY', 'NOW'])
 const WORKDAYS = ['NETWORKDAYS', 'WORKDAY', 'NETWORKDAYS.INTL', 'WORKDAY.INTL']
 
 /** Dispatched by name in `callFn`: they read where a reference IS (`position`). */
-const POSITIONAL = ['ROW', 'COLUMN', 'ROWS', 'COLUMNS']
+const POSITIONAL = ['ROW', 'COLUMN', 'ROWS', 'COLUMNS', 'SHEET', 'ISREF', 'ISFORMULA']
 
 export interface EvalCtx {
   /** column name (or id) → its values */
@@ -1367,6 +1476,8 @@ export interface EvalCtx {
   /** A QUERY's comparison (steps.ts): a quoted number is the number, 1 is TRUE, and an
    *  empty text is a blank. SQL's reading, which Excel's is not. */
   loose?: boolean
+  /** OPTIONAL. The place of a sheet among the tabs, from 1: of the one named, or of the one the formula is on. */
+  sheetNo?: (name?: string) => number | undefined
   /** The cell being computed (0-based), for ROW() and COLUMN() with no argument. */
   at?: { row: number; col: number }
   /**
@@ -1854,6 +1965,10 @@ export interface Shaped {
    * ask about the address and never about the cells.
    */
   __at?: { row: number; col: number; rows: number; cols: number }
+  /** The sheet a bound reference names, when it names one. SHEET asks. */
+  __sheet?: string
+  /** Which cells hold a formula; bound only for a formula that asks (ISFORMULA). */
+  __formula?: boolean[]
 }
 
 /**
@@ -1921,7 +2036,7 @@ const toEnd = (v: Cell | Vec): Cell | Vec => {
   return padTo(v, w.rows, w.cols)
 }
 
-const TO_END = new Set(['TRANSPOSE', 'SORT', 'UNIQUE', 'CORREL', 'SLOPE', 'INTERCEPT', 'RSQ', 'STEYX', 'FORECAST', 'FORECAST.LINEAR'])
+const TO_END = new Set(['TRANSPOSE', 'SORT', 'SORTBY', 'UNIQUE', 'CORREL', 'SLOPE', 'INTERCEPT', 'RSQ', 'STEYX', 'FORECAST', 'FORECAST.LINEAR'])
 
 /** FILTER's list and its conditions, as far as either is filled: `FILTER(A:A, B:B>9)`. The
  *  empty end is left off when its condition is not met, and put on when it is. */
@@ -2404,6 +2519,43 @@ const SHAPED: Record<string, (a: Array<Cell | Vec>) => Cell | Vec> = {
       }
     }
     return shaped(out, cols)
+  },
+  /**
+   * `SORTBY(array, by1, [order1], [by2, order2], …)` — the rows in the order of other lists
+   * as long as it; the columns, when those lie along a row. Equal rows keep their order.
+   */
+  SORTBY: (a) => {
+    const arr = asVec(a[0] ?? null), { rows, cols } = shapeOf(arr), keys: Array<{ v: Vec; dir: number }> = []
+    let across: boolean | undefined
+    for (let i = 1; i < a.length; i += 2) {
+      const v = asVec(a[i] ?? null), s = shapeOf(v), dir = given(a, i + 1) ? num(asVec(a[i + 1])[0] ?? null) : 1
+      if (isErr(dir)) return dir
+      if (dir !== 1 && dir !== -1) return ERR.value("SORTBY's order is 1 (ascending) or -1 (descending)")
+      const wide = s.rows === 1 && s.cols === cols && (across ?? (rows === 1 || cols > 1))
+      if (!wide && !(s.cols === 1 && s.rows === rows)) return ERR.value(`SORTBY sorts by a list as long as the array: ${rows} rows, or ${cols} columns; it was given ${s.rows} × ${s.cols}`)
+      if (across !== undefined && across !== wide) return ERR.value('SORTBY sorts by rows or by columns, not by both')
+      across = wide
+      keys.push({ v, dir })
+    }
+    if (!keys.length) return ERR.value('SORTBY needs a list to sort by')
+    const order = Array.from({ length: across ? cols : rows }, (_, i) => i)
+    order.sort((x, y) => { for (const k of keys) { const c = sortCompare(k.v[x] ?? null, k.v[y] ?? null, k.dir); if (c) return c } return x - y })
+    return fromGrid(rows, cols, (r, c) => (across ? cellAt(arr, r, order[c]) : cellAt(arr, order[r], c)), 'SORTBY')
+  },
+  /**
+   * `FREQUENCY(data, bins)` — how many numbers are up to each bin and above the one below it,
+   * then how many are above them all. In the order the bins are written; a bin that is there
+   * twice counts once. Text and blanks are passed over.
+   */
+  FREQUENCY: (a) => {
+    for (const v of a) for (const x of isVec(v) ? v : [v]) if (isErr(x)) return x
+    if (a.length < 2) return ERR.value('FREQUENCY needs the numbers and the bins')
+    const data = numbersIn(asVec(a[0])).sort((x, y) => x - y), bins = numbersIn(asVec(a[1]))
+    const out: Vec = new Array(bins.length + 1).fill(0)
+    let done = 0
+    for (const i of bins.map((_, k) => k).sort((x, y) => bins[x] - bins[y] || x - y)) { const n = below(data, bins[i], true); out[i] = n - done; done = n }
+    out[bins.length] = data.length - done
+    return out
   },
   /**
    * `UNIQUE(array, [by_col], [exactly_once])` — each distinct row once, in the
@@ -3232,6 +3384,27 @@ function workDay(s: Cell, k: Cell, hol: Set<number>, mask?: boolean[]): Cell {
  * sheet — or the shape of an array (`ROWS(SEQUENCE(4))` is 4).
  */
 function position(name: string, args: Node[], ctx: EvalCtx): Cell | Vec {
+  if (name === 'ISREF') {
+    const a = args[0]
+    if (a?.k !== 'ref' || ctx.scope?.has(a.name.toLowerCase())) return false
+    const v = ctx.cols.get(a.name) ?? ctx.cols.get(a.name.toLowerCase()), at = (v as Vec & Shaped | undefined)?.__at
+    return !!v && (!at || (at.row + at.rows <= 1_048_576 && at.col + at.cols <= 16_384)) // (XYZ1 is past the last column)
+  }
+  if (name === 'SHEET') {
+    const v = args.length ? evalNode(args[0], ctx) : null
+    if (isErr(v)) return v
+    if (!ctx.sheetNo) return ERR.value('SHEET is asked in a cell, not in a column')
+    const text = isVec(v) ? undefined : v
+    if (args.length && typeof text !== 'string' && !(isVec(v) && (v as Vec & Shaped).__at)) return ERR.na()
+    return ctx.sheetNo(typeof text === 'string' ? text : isVec(v) ? (v as Vec & Shaped).__sheet : undefined) ?? ERR.na()
+  }
+  if (name === 'ISFORMULA') {
+    const v = args.length ? evalNode(args[0], ctx) : null, s = isVec(v) ? v as Vec & Shaped : undefined
+    if (!s?.__at || !s.__formula) return !isVec(v) && isErr(v) ? v : ERR.value('ISFORMULA asks about a cell, like ISFORMULA(B5)')
+    const held: Vec & Shaped = [...s.__formula]
+    held.__cols = s.__cols; held.__at = s.__at
+    return s.__at.rows * s.__at.cols === 1 ? held[0] ?? false : elementwise([held], (x) => x[0] === true)
+  }
   const col = name.startsWith('COLUMN')
   if (!args.length) {
     if (name === 'ROWS' || name === 'COLUMNS') return ERR.value(`${name} needs a range to measure`)
@@ -3317,7 +3490,7 @@ function aggArgs(name: string, args: Node[], ctx: EvalCtx): Vec | FormulaError {
   for (const a of args) {
     let v = evalNode(a, ctx)
     // (a blank that UNIQUE hands on is one of its items)
-    if (name === 'COUNTA' && ctx.array && isVec(v) && a.k === 'call' && ['UNIQUE', 'SORT', 'FILTER'].includes(a.name)) v = v.map((x) => x ?? 0)
+    if (name === 'COUNTA' && ctx.array && isVec(v) && a.k === 'call' && ['UNIQUE', 'SORT', 'SORTBY', 'FILTER'].includes(a.name)) v = v.map((x) => x ?? 0)
     // the common case, one range, is handed over as it is — no copy of 400k cells
     if (args.length === 1 && isVec(v)) return name === 'SUM' && !tailOf(v) ? v : whole(v) as Vec
     if (isVec(v)) {
@@ -3534,7 +3707,7 @@ const RAW_ONE: Record<string, number[]> = {
   RANK: [0], 'RANK.EQ': [0], 'RANK.AVG': [0], PERCENTRANK: [1], 'PERCENTRANK.INC': [1], NPV: [0], XNPV: [0],
 }
 /** Functions that look at an error instead of passing it on. */
-const ERROR_OK = new Set(['IF', 'IFS', 'IFERROR', 'IFNA', 'SWITCH', 'CHOOSE', 'ISERROR', 'ISERR', 'ISBLANK', 'ISNUMBER', 'ISTEXT'])
+const ERROR_OK = new Set(['IF', 'IFS', 'IFERROR', 'IFNA', 'SWITCH', 'CHOOSE', 'ISERROR', 'ISERR', 'ISBLANK', 'ISNUMBER', 'ISTEXT', 'ISNA', 'ISLOGICAL', 'ISNONTEXT', 'TYPE', 'ERROR.TYPE'])
 const LOGICAL = new Set(['AND', 'OR', 'XOR'])
 
 /** AND, OR and XOR in a cell: one answer from every condition in every range. Text and
@@ -3877,6 +4050,12 @@ function callOf(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
   if (!fn) return ERR.name(name)
 
   const args = node.args.map((a) => evalNode(a, ctx))
+  if (ctx.array && isVec(args[0] ?? null) && (name === 'TYPE' || name === 'T' || name === 'N')) {
+    const v = args[0] as Vec & Shaped
+    if (name === 'TYPE' && writtenSize(v) !== '1x1') return 64
+    // of a range T and N take the first cell; of an array, each
+    if (name !== 'TYPE' && v.__at) args[0] = v[0] ?? null
+  }
   // An error in an argument is the answer, except to the functions that ask about one: read
   // as text, LEN(#N/A) was 4.
   const f = ERROR_OK.has(name) ? fn : (a: Cell[]): Cell => a.find(isErr) ?? fn(a)
@@ -4074,7 +4253,7 @@ export const FUNCTIONS: string[] = [
 
 /** Functions whose answer is of the same kind as what they are given, from argument n. */
 const SAME_KIND: Record<string, number[] | 'all'> = {
-  SUM: 'all', AVERAGE: 'all', MIN: 'all', MAX: 'all', MEDIAN: 'all', ABS: [0], ROUND: [0], ROUNDUP: [0], ROUNDDOWN: [0], MROUND: [0],
+  SUM: 'all', AVERAGE: 'all', MIN: 'all', MAX: 'all', MEDIAN: 'all', ABS: [0], ROUND: [0], ROUNDUP: [0], ROUNDDOWN: [0], MROUND: [0], TRUNC: [0], 'CEILING.MATH': [0], 'FLOOR.MATH': [0],
   CEILING: [0], FLOOR: [0], MOD: [0], IFERROR: [0], IFNA: [0], IF: [1, 2], SUMIFS: [0], AVERAGEIFS: [0], MINIFS: [0], MAXIFS: [0], SUBTOTAL: [1], AGGREGATE: [2], LARGE: [0], SMALL: [0],
 }
 /**

@@ -24976,3 +24976,11 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **Two people, one cell, one moment:** a note and a value both stay. A note and a look (bold, colour, format) are one register, so one of the two is lost, also when they worked apart. Both see the same cell.
 - **Excel's threads come in as one text**, who said what, and go back as a note. Its notes go back without their place and size.
 - **What is typed in a cell, the bar or a note counts as unsaved** when another workbook is dropped (`typing` in main.ts). If the place has been protected meanwhile, what was typed is said in the strip (`Store.entering`), as for a deleted row.
+
+## 2026-12-27 — dash: forty plain functions
+
+- **They answer as Microsoft's pages say**, each held to the page's own examples (`scripts/test-dash-excel-docs.ts`). Where a page says nothing, Excel's known habit: `SIN(2^27)` is #NUM!, a blank is even, CHAR and CODE use Windows' 255 characters.
+- **ISFORMULA and SHEET read something beside the values**: whether a cell has a formula, and the order of the tabs. Both are in `PLACED` (`cellformula.ts`) and never taken over from the calculation before. ISFORMULA waits for the cell it asks about; ISREF and SHEET do not, as ROW does not.
+- **A calculated column is a formula to ISFORMULA**, as it is in an Excel table; a cell of it corrected by hand is not.
+- **SHEET counts every tab**, also those an Excel file does not get (a dashboard), so there it may say another number.
+- **Which of them go to an Excel table as formulas** is a list of its own (`excelsafe.ts`), shorter than forty: only those that came out alike in LibreOffice, and none that decides something by the last digit.

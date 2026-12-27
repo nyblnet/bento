@@ -142,6 +142,11 @@ console.log('what a formula reads beside the cells')
     run({ F1: { f: '="Total of "&hdr' } }, [{ op: 'setColumn', sheet: 't', col: 'm', patch: { name: 'AMOUNT' } }], 'Total of AMOUNT', 'a name for the heading of a column that is called otherwise now', (d) => { d.sheets.push(copy(t)); d.names = { hdr: { ref: 'T[[#Headers],[Amount]]' } } })
     run({ A1: { v: 1 }, A3: { v: 3 }, F1: { f: '=SUM(A3:A1)' } }, [{ A2: { v: 2 } }], 6, 'a range written from its last cell, on a sheet with a table', (d) => d.sheets.push({ ...copy(t), placed: { on: 's', r: 20, c: 5 } }))
     run({ ...col, F1: { f: look } }, [{ B1: { v: 1 } }, { op: 'setSheetProps', sheet: 's', props: { rowOutline: { hidden: [[30, 31]] } } }, { A20: { v: 'w' } }], 13, '…also after something else changed in between')
+    run({ A1: { f: '=5' }, F1: { f: '=IF(ISFORMULA(A1),"worked out","typed")' } }, [{ A1: { v: 5 } }], 'typed', 'a formula that is its own value now: ISFORMULA says so, though the cell reads the same')
+    run({ A1: { v: 5 }, F1: { f: '=SUM(--ISFORMULA(A1:A40))' } }, [{ A1: { f: '=5' } }, { A2: { f: '=5' } }], 2, '…and the other way round, in a range')
+    run({ F1: { f: '=SHEET()*10+SHEET(T!A1)' } }, [{ A9: { v: 1 } }, { op: 'reorderSheets', order: ['t', 's'] }], 21, 'the number of a sheet, once the tabs are in another order', (d) => d.sheets.push(copy(t)))
+    run({ F1: { f: '=B3' }, B3: { f: '=place' } }, [{ A9: { v: 1 } }, { op: 'reorderSheets', order: ['t', 's'] }], 2, '…also in a name for SHEET()', (d) => { d.sheets.push(copy(t)); d.names = { place: { ref: 'SHEET()' } } })
+    run({ F1: { f: '=SHEET("New")' } }, [{ A9: { v: 1 } }, { op: 'setSheetProps', sheet: 't', props: { name: 'New' } }], 2, '…and by a name one has only now', (d) => d.sheets.push(copy(t)))
     run({ F1: { f: '=B3' }, B3: { f: '=r' } }, [{ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 1, count: 1 }], 4, 'a name for ROW()', (d) => { d.names = { r: { ref: 'ROW()' } } })
     const st = new Store(book({ F1: { f: '=SUM(T!A1:A3)' } })) as Any
     st.doc.sheets.push(copy(t)); calculated(st.doc)
@@ -213,6 +218,8 @@ console.log('after an edit only what hangs on it is worked out, and comes to wha
       case 'rows': return `=ROWS(${c}:${c})+COLUMNS(2:2)+ROW(${a()})`
       case 'dyn': return `=SUM(INDEX(A1:F20,${1 + n(9)},0))`
       case 'let': return `=LET(x,${a()},SUM(${q})+x)`
+      case 'is': return n(2) ? `=IF(ISFORMULA(${w()}),1,2)+SUM(--ISFORMULA(${q}))` : `=SHEET(${w()})*100+SHEET()`
+      case 'order': return n(2) ? `=INDEX(SORTBY(A1:A9,${c}1:${c}9,-1),${1 + n(9)})` : `=INDEX(FREQUENCY(${q},A1:A3),1)`
       case 'arr': return `=SUMPRODUCT((${c}1:${c}9>2)*1)`
       case 'join': return `=TEXTJOIN(",",TRUE,${q})`
       case 'err': return `=IF(ISERROR(${a()}),1,2)`
@@ -222,7 +229,7 @@ console.log('after an edit only what hangs on it is worked out, and comes to wha
       default: return `=${a()}+${w()}`
     }
   }
-  const CALM = ['sum', 'col', 'count', 'if', 'text', 'div', 'neg', 'name', 'link', 'sub', 'spark', 'now', 'sumif', 'look', 'match', 'match', 'xlook', 'xlook', 'back', 'named', 'table', 'stock', 'placed', 'row', 'err', 'blank', 'rows', 'dyn', 'let', 'arr', 'join', 'add', 'add']
+  const CALM = ['sum', 'col', 'count', 'if', 'text', 'div', 'neg', 'name', 'link', 'sub', 'spark', 'now', 'sumif', 'look', 'match', 'match', 'xlook', 'xlook', 'back', 'named', 'table', 'stock', 'placed', 'row', 'err', 'blank', 'rows', 'dyn', 'let', 'arr', 'join', 'add', 'add', 'is', 'order']
   const VALUES = [0, -0, 1, 2, 3, 7, -4, 2.5, '', 'x', 'Ulm', true, false, null, '5']
   const wrong = (doc: Any): string[] => { const x = calculated(doc), y = calculateAll(doc); return [...y].flatMap(([id, r]) => different(x.get(id), r).map((k) => `${id} ${k}: ${String((x.get(id) as Any)?.values.get(k))} and not ${String((r as Any).values.get(k))}`)) }
   const RUNS = Number(process.env.RUNS ?? 60), SEED = Number(process.env.SEED ?? 1), STEPS = 25

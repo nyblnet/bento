@@ -366,6 +366,11 @@ if (!xlfn) {
     ['XLOOKUP("XLOOKUP(x",A1:A3,B1:B3)', '_xlfn.XLOOKUP("XLOOKUP(x",A1:A3,B1:B3)'],
     ['STDEV.S(A1:A3)+TEXTSPLIT("a,b",",")', '_xlfn.STDEV.S(A1:A3)+_xlfn.TEXTSPLIT("a,b",",")'],
     ['LET(v,"a,b",w,1,v&w)', '_xlfn.LET(_xlpm.v,"a,b",_xlpm.w,1,_xlpm.v&_xlpm.w)'],
+    ['SORTBY(A1:A3,B1:B3,-1)', '_xlfn.SORTBY(A1:A3,B1:B3,-1)'],
+    ['CEILING.MATH(A1,5)', '_xlfn.CEILING.MATH(A1,5)'],
+    ['FLOOR.MATH(-A1,5,1)', '_xlfn.FLOOR.MATH(-A1,5,1)'],
+    ['SHEET()+SHEET("SHEET(1)")', '_xlfn.SHEET()+_xlfn.SHEET("SHEET(1)")'],
+    ['IF(ISFORMULA(A1),1,2)', 'IF(_xlfn.ISFORMULA(A1),1,2)'],
     ["'LET x'!A1+VLOOKUP(1,A1:B2,2)", "'LET x'!A1+VLOOKUP(1,A1:B2,2)"],
   ]
   for (const [dash, file] of cases) {
@@ -402,6 +407,11 @@ if (!xlfn) {
       `<row r="5">${nc('A5', 4)}${nc('B5', 40)}${fc('C5', '_xlfn.XLOOKUP(2.5,A2:A3,B2:B3,,-1)', 20)}</row>` +
       `<row r="6">${nc('A6', 5)}${nc('B6', 50)}${fc('C6', 'VLOOKUP(2,A2:B3,2,)', 20)}</row>` +
       `<row r="7">${nc('A7', 6)}${nc('B7', 60)}${fc('C7', '_xlfn.TEXTBEFORE("a-b","-")&_xlfn.TAKE(B2:B3,-1)', 0)}</row>` +
+      `<row r="8">${nc('A8', 7)}${nc('B8', 7.2)}${fc('C8', '_xlfn.CEILING.MATH(B8,5)', 10)}</row>` +
+      `<row r="9">${nc('A9', 8)}${nc('B9', 7.2)}${fc('C9', '_xlfn.FLOOR.MATH(-B9,5)', -10)}</row>` +
+      `<row r="10">${nc('A10', 9)}${nc('B10', 1)}${fc('C10', '_xlfn.SHEET()', 1)}</row>` +
+      `<row r="11">${nc('A11', 10)}${nc('B11', 1)}<c r="C11" t="b"><f>_xlfn.ISFORMULA(C10)</f><v>1</v></c></row>` +
+      `<row r="12">${nc('A12', 11)}${nc('B12', 1)}${fc('C12', 'SUM(_xlfn.TAKE(_xlfn.SORTBY(B2:B4,A2:A4,-1),1))', 30)}</row>` +
       '</sheetData></worksheet>'],
   ].map(([name, s]) => ({ name, data: enc.encode(s) }))
   const imported = await importXlsx(await writeZip(parts), { idPrefix: 'lx' })
@@ -419,6 +429,8 @@ if (!xlfn) {
     `VLOOKUP(…,2,) — an empty argument, read as FALSE — is live: ${JSON.stringify(at(4))}`)
   ok(at(5).f === '=TEXTBEFORE("a-b","-")&TAKE(B1:B2,-1)',
     `a function dash computes as Excel does still imports live, prefixes off: ${JSON.stringify(at(5))}`)
+  const five = ['=CEILING.MATH(B7,5)', '=FLOOR.MATH(-B8,5)', '=SHEET()', '=ISFORMULA(C9)', '=SUM(TAKE(SORTBY(B1:B3,A1:A3,-1),1))']
+  five.forEach((f, i) => ok(at(6 + i).f === f, `${f} imports live, its prefix off: ${JSON.stringify(at(6 + i))}`))
   const nl = imported.findings.find((x: { code: string }) => x.code === 'formula-not-live') as { message: string } | undefined
   ok(!!nl && /^1 formula /.test(nl.message), `and the import says the one dash lacks stayed as Excel's value: ${nl?.message}`)
   const { liveFormula } = await import('../dash/src/xlsx.ts')
@@ -436,6 +448,7 @@ if (!xlfn) {
   const xml = new TextDecoder().decode(files.get('xl/worksheets/sheet1.xml')!)
   ok(xml.includes('<f>_xlfn.LET(_xlpm.x,B2*2,_xlpm.x+1)</f>'), 'and exports back as _xlfn.LET(_xlpm.x,B2*2,_xlpm.x+1) — what Excel wrote')
   ok(xml.includes('<f>_xlfn.XLOOKUP(2,A2:A3,B2:B3)</f>'), 'and _xlfn.XLOOKUP(2,A2:A3,B2:B3)')
+  for (const f of ['_xlfn.CEILING.MATH(B8,5)', '_xlfn.FLOOR.MATH(-B9,5)', '_xlfn.SHEET()', '_xlfn.ISFORMULA(C10)', '_xlfn.SORTBY(B2:B4,A2:A4,-1)']) ok(xml.includes(f), `and ${f} as Excel wrote it`)
   ok(xml.includes('<f>_xlfn.GROUPBY(A2:A3,B2:B3,SUM)</f>'), 'and the formula dash could not compute goes back with its prefix intact')
 }
 

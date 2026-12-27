@@ -16,6 +16,12 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **Forty more of Excel's functions.** EXACT, CHAR, CODE, CLEAN, T, N, FIXED,
+  ADDRESS; TRUNC, QUOTIENT, EVEN, ODD, CEILING.MATH, FLOOR.MATH, LOG, SIN, COS,
+  TAN, RADIANS, DEGREES, FACT, COMBIN, PERMUT, GCD, LCM, SUMSQ; GEOMEAN, HARMEAN,
+  FREQUENCY, SORTBY; ISNA, ISODD, ISEVEN, ISLOGICAL, ISNONTEXT, ISFORMULA, ISREF,
+  TYPE, ERROR.TYPE and SHEET. They answer as Microsoft's pages say, and go to
+  Excel and come back as formulas.
 - **A new workbook contacts nobody until you share it.** Saving one used to be
   enough: opening the file again connected it to a live session. Inviting
   someone, sending a view-only copy or **Go live** turns sharing on, before the

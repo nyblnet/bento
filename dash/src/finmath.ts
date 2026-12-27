@@ -455,6 +455,51 @@ export function decimal(text: string, radix: number): Num {
   return v
 }
 
+// --- whole numbers and characters ---------------------------------------------
+
+/** The most a whole number can be and still be told from its neighbour. */
+const WHOLE = 2 ** 53
+
+/** n * (n - 1) * … `k` of them, over k! when `sets`; null when there is no such count. */
+export function choose(n: number, k: number, sets: boolean): number | null {
+  if (n < 0 || k < 0 || n < k) return null
+  let r = 1
+  if (!sets) { for (let i = 0; i < k && Number.isFinite(r); i++) r *= n - i; return r }
+  const m = Math.min(k, n - k)
+  // (each step is itself a count, so it is whole until it is past what a number can hold)
+  for (let i = 1; i <= m && Number.isFinite(r); i++) r = r * (n - m + i) / i
+  return r < WHOLE ? Math.round(r) : r
+}
+
+/** GCD or LCM of whole numbers; null when one of them, or the answer, is out of reach. */
+export function divisor(list: readonly number[], least: boolean): number | null {
+  const gcd = (a: number, b: number): number => { while (b) [a, b] = [b, a % b]; return a }
+  let r = least ? 1 : 0
+  for (const x of list) {
+    const n = Math.trunc(x)
+    if (n < 0 || n >= WHOLE) return null
+    if (!least) r = gcd(r, n)
+    else if (n === 0 || r === 0) r = 0
+    else { r = r / gcd(r, n) * n; if (r >= WHOLE) return null }
+  }
+  return r
+}
+
+/** log to a base, whole where it is whole: LOG(125, 5) is 3. */
+export function logTo(x: number, b: number): number {
+  const r = b === 10 ? Math.log10(x) : b === 2 ? Math.log2(x) : Math.log(x) / Math.log(b), k = Math.round(r)
+  return Math.abs(r - k) < 1e-9 && b ** k === x ? k : r
+}
+
+/** The characters 128 to 159 as Windows has them; the rest of the first 256 are Unicode's own. */
+const WINDOWS = '\u20ac\u0081\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\u008d\u017d\u008f\u0090\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\u009d\u017e\u0178'
+export const charOf = (n: number): string => (n >= 128 && n < 160 ? WINDOWS[n - 128] : String.fromCharCode(n))
+/** …and back. A character Windows has no number for is a question mark, 63, as in Excel. */
+export function codeOf(c: string): number {
+  const i = WINDOWS.indexOf(c), n = c.charCodeAt(0)
+  return i >= 0 ? i + 128 : n < 128 || (n >= 160 && n < 256) ? n : 63
+}
+
 /** ROMAN, the classic form (Excel's form 0): 499 is CDXCIX. */
 export function roman(n: number, form = 0): Num | string {
   n = Math.trunc(n)

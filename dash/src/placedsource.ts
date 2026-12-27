@@ -67,6 +67,13 @@ export function overlaySource(base: CellSource, placed: PlacedRead[]): CellSourc
     covered: (r, c) => !!hit(r, c),
     tables: placed.map((p) => p.judged.rect),
     formulaAt: (r, c) => (hit(r, c) ? undefined : base.formulaAt(r, c)),
+    calculated: (r, c) => {
+      const p = hit(r, c), ri = p ? r - p.judged.rect.r0 - 1 : -1
+      if (!p || ri < 0) return false
+      const { table, rect } = p.judged, ci = c - rect.c0
+      if (ri >= table.rids.reduce((a, [, k]) => a + k, 0)) return hasTotals(table) && !!table.columns[ci] && !!table.totals?.[table.columns[ci].id]
+      return p.source.formulaAt(ri, ci) !== undefined || !!p.source.calculated?.(ri, ci)
+    },
     valueAt: (r, c) => {
       const p = hit(r, c)
       if (!p) return base.valueAt(r, c)

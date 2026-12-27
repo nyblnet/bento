@@ -95,7 +95,7 @@ function since(kept: Kept, was: Called, doc: DashDoc, moves: readonly Moved[]): 
   return { kept, moves, moved, other }
 }
 /** a defined name may stand for `ROW()`: no formula says so */
-const PLACE_IN_NAMES = /ROW|COLUMN|SUBTOTAL|AGGREGATE/i
+const PLACE_IN_NAMES = /ROW|COLUMN|SUBTOTAL|AGGREGATE|\bSHEET\s*\(|ISFORMULA/i
 
 /** All of it; `was`: but for what is certain to be what it was. */
 function afresh(doc: DashDoc, edition: number, was?: Was): Calculated {

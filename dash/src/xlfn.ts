@@ -32,6 +32,7 @@ for (const fn of [
   'XOR',
   // Excel 2010/2013/2016 additions dash computes (the finance/date pack).
   'AGGREGATE', 'BASE', 'DECIMAL', 'FORECAST.LINEAR', 'ISOWEEKNUM', 'NETWORKDAYS.INTL',
+  'CEILING.MATH', 'FLOOR.MATH', 'ISFORMULA', 'SHEET', 'SORTBY',
   'NUMBERVALUE', 'PERCENTRANK.INC', 'RANK.AVG', 'UNICHAR', 'UNICODE', 'WORKDAY.INTL',
 ]) PREFIX[fn] = '_xlfn.'
 // The two "worksheet" functions carry a second prefix, and only these two.

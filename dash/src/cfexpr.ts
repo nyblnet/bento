@@ -38,6 +38,7 @@ export interface ExprCol {
 const SCALAR = new Set([
   'AND', 'OR', 'NOT', 'IF', 'ABS', 'INT', 'LEN', 'LEFT', 'RIGHT', 'MID',
   'UPPER', 'LOWER', 'TRIM', 'ISBLANK', 'ISNUMBER', 'ISTEXT', 'ISERROR',
+  'EXACT', 'ISODD', 'ISEVEN', 'ISNA', 'ISNONTEXT', 'ISLOGICAL',
 ])
 /** Aggregates over a whole column, numbers only, text and blanks ignored. */
 const AGG = new Set(['SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT', 'MEDIAN'])

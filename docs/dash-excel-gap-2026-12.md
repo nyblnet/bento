@@ -101,6 +101,8 @@ so do charts since this branch.
 
 ### Functions still missing, most used first
 
+(As of the survey. Added since: the forty plain ones, from EXACT and TRUNC to SORTBY, FREQUENCY and ADDRESS.)
+
 1. **Everyday:** INDIRECT, OFFSET, TRUNC, EXACT, CHAR, CODE, CLEAN, RAND, RANDBETWEEN, ISEVEN, ISODD, ISNA, ISNONTEXT,
    ISLOGICAL, ISFORMULA, QUOTIENT, SUMSQ, LOG, SORTBY, TYPE, N.
 2. **Common in offices and schools:** SIN, COS, TAN and the rest of trigonometry, RADIANS, DEGREES, FACT, COMBIN, GCD, LCM,
