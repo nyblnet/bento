@@ -602,7 +602,8 @@ go('Cat comments on the dataset; Ann makes it a spreadsheet', () => {}, (a) => {
     for (const v of [1, 2]) act(2, 'p', { p: [{ op: 'setCanvasCells', sheet: 'o', cells: { Z9: { v } } }] }) // (the undo is the later one, whoever has which number)
     act(2, 'p', { p: [gone] }); act(0, 'open', { f: 1 }); act(2, 'u')
     const said = JSON.stringify(w.files[1].collab.sync), why = w.end()
-    ok(!why && !said.includes('95') && w.ps.every((p) => p.store.doc.sheets.find((x: Any) => x.id === 's')?.cols.E === 95), 'written on a tab, the tab deleted, the file opened by one colleague and the tab brought back by another: all of it is back', [why, said.includes('95')])
+    ok(!why && !/\b95\b/.test(said) && // (as a number: an id made at random may have the figures)
+      w.ps.every((p) => p.store.doc.sheets.find((x: Any) => x.id === 's')?.cols.E === 95), 'written on a tab, the tab deleted, the file opened by one colleague and the tab brought back by another: all of it is back', [why, said])
   }
   for (const budget of [2 << 20, 0]) {
     const bb = (): Any => ({ format: 'bento/dash', version: 1, docId: 'd', title: 't', collab: { ...COLLAB }, sheets: [{ id: 's', name: 'S', kind: 'canvas', cells: { D1: { f: '=SUM(B2:B5)' }, B2: { v: 1 }, B3: { v: 10 }, B4: { v: 100 }, B5: { v: 1000 } } }] })

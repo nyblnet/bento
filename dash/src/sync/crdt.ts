@@ -6134,7 +6134,7 @@ export class DashSync {
     this.halved = 0
     this.undoing = true
     // Plain values and looks: each cell is a thing of its own, and one that somebody else has written in stays.
-    const each = patches.length > 0 && patches.every((p) => (p.op === 'setCanvasCells' || p.op === 'setCells' || p.op === 'setOverrides') && !p.whole)
+    const each = patches.length > 0 && patches.every((p) => (p.op === 'setCanvasCells' || p.op === 'setCells' || p.op === 'setOverrides') && !p.whole && !('moved' in p))
     let out: Patch[] | null = patches.length && this.possible(doc, patches, m) ? this.remapped(doc, patches, m) : null
     this.renamed = null
     if (this.halved && !each) out = null
@@ -6520,8 +6520,8 @@ export class DashSync {
   }
   /** …of which a file or a snapshot takes the latest, as long as they are short */
   private lastMoves(): CvCellOp[] { let n = 0, i = this.mvs.length; while (i && (n += this.mvs[i - 1].mv!.length) <= MOVES_MAX / 2) i--; return this.mvs.slice(i) }
-  /** by move: formulas of this person that followed it, as they were and as they are */
-  private turned = new Map<string, Array<{ sh: string; k: string; was: string; to: string }>>()
+  /** by move: formulas of this person that followed it, as they were and as they are, in identities: rows come and go */
+  private turned = new Map<string, Array<{ sh: string; k: string; was: CanvasCell; to: CanvasCell }>>()
   /** the move that this one takes back */
   private undoneBy(op: CvCellOp): CvCellOp | undefined {
     const there = JSON.stringify(op.mv!.flatMap((_, i) => [op.mv![i ^ 1]]))
@@ -6580,9 +6580,9 @@ export class DashSync {
       const cx = this.cx(), cells = new Map<string, Record<string, CanvasCell | null>>()
       for (const t of (was && this.turned.get(moveId(was))) ?? []) {
         const at = cx.addr(t.sh, t.k), now = at === null ? undefined : canvasOf(doc, t.sh)?.cells[at]
-        if (now?.f === t.to) (cells.get(t.sh) ?? cells.set(t.sh, {}).get(t.sh)!)[at!] = { ...now, f: t.was }
+        if (now?.f !== undefined && now.f === cx.decCell(t.to, t.sh, t.k).cell.f) (cells.get(t.sh) ?? cells.set(t.sh, {}).get(t.sh)!)[at!] = { ...now, f: cx.decCell(t.was, t.sh, t.k).cell.f }
       }
-      const turned: Array<{ sh: string; k: string; was: string; to: string }> = []
+      const turned: Array<{ sh: string; k: string; was: CanvasCell; to: CanvasCell }> = []
       for (const o of [...log, ...out]) {
         if (o.a !== this.actor || o.op !== 'cvc' || o.s <= (op.hv![this.actor] ?? 0) || (was && !o.at && o.s <= knew)) continue
         const s = canvasOf(doc, o.sh)
@@ -6592,7 +6592,7 @@ export class DashSync {
           const f = this.followOne(parts, names, now.f, o.sh)
           if (f === now.f || cells.get(o.sh)?.[at!]) return
           ;(cells.get(o.sh) ?? cells.set(o.sh, {}).get(o.sh)!)[at!] = { ...now, f }
-          turned.push({ sh: o.sh, k, was: now.f, to: f })
+          turned.push({ sh: o.sh, k, was: cx.encCell({ f: now.f }, o.sh), to: cx.encCell({ f }, o.sh) })
         })
       }
       if (turned.length) this.turned.set(moveId(op), turned)
