@@ -181,7 +181,7 @@ try {
   // ---- the steps of a story, in its panel: a list is counted, and what is no list is not one
   for (const how of ['from-a-file', 'from-a-colleague']) {
     const steps = texts.flatMap((x, i) => [{ length: x }, x, [x], { 0: x }].flatMap((v, j) => ['filters', 'sorts', 'caption', 'notes', 'chart', 'viz', 'id', 'sheet'].map((k) => ({ id: `s${i}${j}${k}`, sheet: 'Data', caption: 'c', [k]: k === 'chart' || k === 'viz' ? { kind: v } : v }))))
-    steps.unshift({ id: 'good', sheet: 'Data', caption: 'c', filters: [{}, {}], sorts: [{}] })
+    steps.unshift({ id: 'good', sheet: 'Data', caption: 'c', filters: ['a', 'b'].map((v) => ({ col: 'c', pred: { op: 'contains', value: v } })), sorts: [{ col: 'c', dir: 'asc' }] })
     const story = { steps }, sheets = [tableOf('Data', { cells: {} })], f = join(dir, `story-${how}.bento.html`)
     writeFileSync(f, shell.replace(BLOCK, () => '<script type="application/bento+json" id="bento-doc">\n' + JSON.stringify({ format: 'bento/dash', version: 1, docId: `zq-story-${how}`, title: 'T', sheets, ...(how === 'from-a-file' ? { story } : {}) }).replace(/</g, '\\u003c') + '\n</scr' + 'ipt>'))
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } }), fetched = []
