@@ -323,16 +323,19 @@ function systemDate(t: { days: number }, time: boolean): string | null {
  *
  * The pattern is the author's (document data); the month and day NAMES are the
  * viewer's, exactly as the separators of a number are (this file's opening).
- * A NUMBER is printed only under a clock-only pattern, as that many days of
- * clock: `B1 - A1` over two times is a duration (0.0625), and a Time cell shows
- * it as 01:30. A number under a date pattern is NOT read as Excel's serial —
- * dash does not keep that calendar (datetime.ts).
+ * A NUMBER under a clock-only pattern is that many days of clock: `B1 - A1`
+ * over two times is a duration (0.0625), and a Time cell shows it as 01:30.
+ * Under a pattern with a day it is the day Excel counts by it, 46000 is
+ * 2025-12-09, as every formula here reads it too. The value stays the number.
+ * Below 1 (Excel's 0-Jan-00) and past the year 9999 it is shown as a number.
  */
 export function formatTemporalValue(v: unknown, fmt: unknown): string | null {
   if (!isTemporalPattern(fmt)) return null
   const f = String(fmt)
   if (typeof v === 'number') {
-    if (!Number.isFinite(v) || !isTimeOnlyPattern(f) || v < 0) return null
+    if (!Number.isFinite(v) || v < 0) return null
+    // (Excel has a 29 February 1900 that never was: up to there it is one day further on)
+    if (!isTimeOnlyPattern(f)) return v < 1 || v >= 2_958_466 ? null : formatTemporal({ kind: 'datetime', days: v - (v < 60 ? 25568 : 25569) }, f, forNumbers())
     return formatTemporal({ kind: 'time', days: v % 1 }, f, forNumbers())
   }
   const t = readTemporal(v)

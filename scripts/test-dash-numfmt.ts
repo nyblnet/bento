@@ -270,8 +270,9 @@ ok(formatValue(1234567, { type: 'money', format: '$0.0,,"M"' }) === '$1.2M', 'an
 ok(canvasShown({ format: '# ??/16' } as never, 2.3125) === '2  5/16', 'a spreadsheet cell shows its custom code')
 ok(canvasShown({ format: '0;-0;0;"Name: "@' } as never, 'Ada') === 'Name: Ada', 'a text cell takes the text section')
 ok(canvasShown({ format: '[h]:mm' } as never, 1.5) === '36:00', 'a duration cell shows elapsed hours')
-ok(canvasShown({ format: 'yyyy-mm-dd' } as never, 46085) !== '2026-03-04',
-  'control: a number under a calendar code is NOT painted as a serial date on the grid')
+for (const [n, f, want] of [[46085, 'yyyy-mm-dd', '2026-03-04'], [46000, 'd-mmm-yy', '9-Dec-25'], [46000.75, 'yyyy-mm-dd hh:mm', '2025-12-09 18:00'], [1, 'yyyy-mm-dd', '1900-01-01'], [59, 'yyyy-mm-dd', '1900-02-28'], [61, 'yyyy-mm-dd', '1900-03-01'], [2958465, 'yyyy-mm-dd', '9999-12-31']] as const)
+  ok(canvasShown({ format: f } as never, n) === want, `${n} under ${f} is the day Excel counts by it, as formulas read it: ${canvasShown({ format: f } as never, n)}`)
+for (const n of [0, 0.5, -3, 2958466, 1e300]) ok(!/19|20|99/.test(canvasShown({ format: 'yyyy-mm-dd' } as never, n)) || n > 1e6, `${n} is no day, and shown as a number: ${canvasShown({ format: 'yyyy-mm-dd' } as never, n)}`)
 ok(canvasShown({ format: '#,##0.00' } as never, 1234.5) === '1,234.50', 'control: a plain pattern prints as before')
 
 // A number without a format: Excel's General, in eleven characters or in as many as the cell has room for

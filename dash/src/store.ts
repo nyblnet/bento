@@ -1455,6 +1455,26 @@ export class Store {
   /** An edit that nobody has asked for (sheetfilterui.ts, on opening): undo does not take it back. */
   commitForGood(p: Patch): void { const n = this.undoStack.length, redo = [...this.redoStack]; this.forGood = true; try { this.commit(p) } finally { this.forGood = false } if (this.undoStack.length > n) this.undoStack.pop(); this.redoStack.splice(0, Infinity, ...redo) }
 
+  /** The step that undo would take back now, to be asked about later (`joined`, `takenBack`). */
+  lastStep(): object | null { this.endRun(); return this.undoStack[this.undoStack.length - 1] ?? null }
+  /** What came right after `step` belongs to it: a row made by typing, and the words. One undo takes back both. */
+  joined(step: object): void {
+    this.endRun()
+    const n = this.undoStack.length, a = this.undoStack[n - 2], b = this.undoStack[n - 1]
+    if (!b || a !== step) return
+    this.undoStack.pop()
+    if (this.later?.step === b) this.later.step = a
+    a.inverse.unshift(...b.inverse); a.bytes += b.bytes; merge(a.touched, b.touched)
+    a.mark = this.lineKeeper?.mark(a.mark)
+  }
+  /** `step` was for something that did not come: it is undone, and there is nothing to redo. */
+  takenBack(step: object): void {
+    if (this.lastStep() !== step) return
+    const n = this.redoStack.length
+    this.undo()
+    this.redoStack.length = Math.min(this.redoStack.length, n)
+  }
+
   private push(e: Entry): void {
     this.undoStack.push(e)
     this.redoStack.length = 0

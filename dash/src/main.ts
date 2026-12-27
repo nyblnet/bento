@@ -153,6 +153,7 @@ import { hiddenSet } from './rowcol.ts'
 import { mountViewBar } from './viewbar.ts'
 import { FUNCTIONS, dependencies, formulaSyntax, type FormulaSyntaxProblem } from './formula.ts'
 import { functionPicker } from './fnpicker.ts'
+import { asked, orderOf, setOrder, slashDay, type DayOrder } from './typeddays.ts'
 import { keyCommands } from './keycmds.ts'
 import { mountRecordCard, type RecordCard } from './recordcard.ts'
 import { attachFormulaAssist } from './fnassist.ts'
@@ -951,6 +952,23 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   }
   /** its cell is gone, and what was typed is said elsewhere */
   const fxDrop = (): void => { fxValueAtFocus = fxEl.value; fxTipClear(); fxEl.blur(); fxAway = false } // (no blur is told while another window is in front)
+  // 3/4/2026 is two days: said once in a workbook, and whoever says which it is has said it for what they type here from then on
+  const askDayOrder = (text: string, to: ((order: DayOrder) => void) | null): void => {
+    const both = slashDay(text), id = store.doc.docId, iso = both?.dmy ?? both?.mdy
+    if (!both || !iso) return
+    const say = (d: string): string => new Intl.DateTimeFormat(intlLocale(), { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${d.slice(0, 10)}T00:00:00Z`))
+    const pick = (order: DayOrder, words: string, day: string | null): { label: string; run: () => void } => ({
+      label: day ? `${words}: ${say(day)}` : words,
+      run: () => { setOrder(id, order); to?.(order); toast(order === 'dmy' ? t('Typed here, the day comes first now.') : t('Typed here, the month comes first now.')) },
+    })
+    showFindings(findingsEl, [{
+      message: to ? t('“{text}” was kept as text, because the day or the month can come first. Type {iso}, or say how you write days in this workbook on this computer.', { text, iso: iso.slice(0, 10) })
+        : t('In a day like {text}, which comes first when you type it in this workbook on this computer?', { text }),
+      actions: [pick('dmy', t('Day first'), both.dmy), pick('mdy', t('Month first'), both.mdy)],
+    }])
+  }
+  grid.dayOrder = () => orderOf(store.doc.docId)
+  grid.onTwoDays = (text, to) => { const id = store.doc.docId; if (asked(id)) return; setOrder(id, 'asked'); askDayOrder(text, to) }
   grid.columnFormula = (sheet, col, text) => {
     const why = columnProblem(sheet, asNamed(sheet), col, text), expr = text.trim().replace(/^=\s*/, '')
     if (why === null && expr !== col.formula) setFormula(store, sheet, col, expr)
@@ -2308,6 +2326,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
       // the Share menu's own row, its gate and its toast (shareui.ts)
       goLive: () => share.goLiveNow(),
       importList: () => { if (!showImport()) toast(t('No Excel file has been imported in this window yet.')) },
+      dayOrder: () => askDayOrder('3/4/2026', null),
       nextChart: () => { if (!sheetCharts.next()) toast(t('There are no charts on this sheet.')) },
     },
     can: {

@@ -336,6 +336,10 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-sheetchart.ts
 
+    - name: dash — days as they are typed, and which of them are two days
+      shell: bento-step {0}
+      run: node scripts/test-dash-typeddays.ts
+
     - name: bento/dash every function answers as Excel does
       # Microsoft's own worked examples, laid out as their pages say, and what the
       # pages say in words; each row names its page. Differences are listed, with why.

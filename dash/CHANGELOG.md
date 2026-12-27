@@ -24,6 +24,14 @@ The version that came out of watching somebody use 0.2.0.
   Ctrl+Shift+9 hide and show rows, F4 does the last format, insert or delete
   again, Ctrl+H is find and replace, and Shift+F3 looks for a function. F5 and
   the keys for the zoom stay the browser's; the list of keys says so.
+- **4-Mar-2026 is a day when you type it**, and 26:30 is 26 and a half hours.
+  3/4/2026 is still text, because it is two days, but now dash says so, once, with
+  a button for each. What you choose holds for what you type in that workbook on
+  that computer; it is not in the file. Pasting reads days as before.
+- **A number under a day format shows as that day**, as in Excel: 46000 is
+  9-Dec-25, on screen, in print and in Excel. Formulas read it so already.
+- **A new row of a dataset and what you type in it are one undo.** Escape, or a
+  value the column refuses, leaves no empty row behind.
 - **Forty more of Excel's functions.** EXACT, CHAR, CODE, CLEAN, T, N, FIXED,
   ADDRESS; TRUNC, QUOTIENT, EVEN, ODD, CEILING.MATH, FLOOR.MATH, LOG, SIN, COS,
   TAN, RADIANS, DEGREES, FACT, COMBIN, PERMUT, GCD, LCM, SUMSQ; GEOMEAN, HARMEAN,

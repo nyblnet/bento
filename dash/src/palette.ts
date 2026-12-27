@@ -53,7 +53,7 @@ export const HOOK_IDS = [
   'settings', 'versionHistory', 'startFromScratch',
   'newDataset', 'newSpreadsheet',
   'freeze', 'unfreeze', 'sortAsc', 'sortDesc', 'filter',
-  'condFmt', 'validation', 'goLive', 'nextChart', 'importList',
+  'condFmt', 'validation', 'goLive', 'nextChart', 'importList', 'dayOrder',
 ] as const
 export type HookId = (typeof HOOK_IDS)[number]
 
@@ -111,6 +111,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: 'unfreeze', label: 'Unfreeze columns', aliases: ['unfreeze panes', 'unlock columns'], route: { hook: 'unfreeze' }, table: true, write: true },
   { id: 'cond-format', label: 'Conditional formatting', aliases: ['highlight cells', 'color scale', 'rules'], route: { hook: 'condFmt' } },
   { id: 'validation', label: 'Validation', aliases: ['data validation', 'dropdown list', 'allowed values'], route: { hook: 'validation' } },
+  { id: 'day-order', label: 'How days like 3/4/2026 are typed…', aliases: ['date order', 'day first', 'month first', 'date format'], route: { hook: 'dayOrder' }, write: true },
   { id: 'next-sheet', label: 'Next sheet', aliases: ['next tab'], route: { key: { key: 'PageDown', mod: true } } },
   { id: 'prev-sheet', label: 'Previous sheet', aliases: ['previous tab'], route: { key: { key: 'PageUp', mod: true } } },
   { id: 'toggle-tabs', label: 'Show or hide the sheet tabs', aliases: ['sheets panel'], route: { key: { key: '[' } } },

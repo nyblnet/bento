@@ -78,6 +78,7 @@ export const ENTRIES = [
   { rig: 'test-dash-words-browser.mjs', tier: 'full', why: 'drives a browser (about 10 s here): every button that writes a file, and the crash backup. The rules are fast rows in test-dash-words.ts' },
   { rig: 'test-dash-sheetchart.ts', tier: 'fast', why: 'charts from cells, node only (about 3 s here)' },
   { rig: 'test-dash-sheetchart-browser.mjs', tier: 'full', why: 'drives a browser (about 25 s here): ten page loads, one of 100,000 cells. The rules are fast rows in test-dash-sheetchart.ts' },
+  { rig: 'test-dash-typeddays.ts', tier: 'fast', why: 'which typed texts are one day and which are two, node only (under 1 s)' },
   { rig: 'test-dash-excel-docs.ts', tier: 'fast', why: 'every function against Microsoft\'s own examples, node only (about 1 s here)' },
   { rig: 'test-dash-corrected.ts', tier: 'fast', why: 'corrected dataset cells in everything that reads the column, node only (about 1 s here)' },
   { rig: 'test-dash-xlsx-live-browser.mjs', tier: 'full', why: 'drives a browser (about 10 s here): the import doors, the marks and typing over them. The answers are fast rows in test-dash-xlsx-live.ts' },

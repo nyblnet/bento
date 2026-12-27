@@ -20,7 +20,7 @@
 // the type as a control, not a label.
 
 import { chartsOn } from './sheetchart.ts'
-import { averaged, formatValue, generalText, Total, totalOfAll, codeColor, alignFor, TYPE_LABEL, typeLabel, AGG_SHORT } from './format.ts'
+import { isSystemDate, readHours, averaged, formatValue, generalText, Total, totalOfAll, codeColor, alignFor, TYPE_LABEL, typeLabel, AGG_SHORT } from './format.ts'
 import { liveSheet, isDerived } from './derived.ts'
 import { computedColumns } from './links.ts'
 import { needsWorkbook, seenColumns } from './seencolumns.ts'
@@ -56,7 +56,8 @@ import {
   cellKey, isFormula, spillExtent, translateCellFormula,
 } from './cellformula.ts'
 import { mountFind, type FindUI, type Hit } from './find.ts'
-import { coerceInput, enteredForm, enteredNumber, isTextFormat, DATE_PATTERN } from './cellprops.ts'
+import { classifyFormat, coerceInput, enteredForm, enteredNumber, isTextFormat, DATE_PATTERN } from './cellprops.ts'
+import { slashDay, typedDay, type DayOrder } from './typeddays.ts'
 import { autoSumRange, dateStamp, fillHandleReach, timeStamp } from './excelkeys.ts'
 import { readEntryNumber } from './import.ts'
 import { derivedFor, withDerived, decorateKinds, kindEdit, kindName, parseDuration, formatDuration } from './fieldkinds.ts'
@@ -1630,11 +1631,24 @@ export class Grid {
    * it into a real row first. False means the write must not happen.
    */
   private newRowAt = -1
+  /** the row that typing has just made: one step with what is typed, and gone again when nothing is */
+  private fresh: { sheet: string; rid: number; step: object } | null = null
+  private settleRow(wrote: boolean): void {
+    const f = this.fresh, s = f && this.store.doc.sheets.find((x): x is TableSheet => x.id === f.sheet && x.kind === 'table'), r = s ? dataRow(s, f!.rid) : -1
+    this.fresh = null
+    if (!f || !s || r < 0) return
+    if (wrote) this.store.joined(f.step)
+    // (somebody else may have filled it meanwhile)
+    else if (s.columns.every((c) => c.formula || c.kind || (readCell(s.data[c.id], r) ?? '') === '')) this.store.takenBack(f.step)
+  }
   private materialiseCursorRow(): boolean {
     if (!this.isFrontier(this.sel.cursor.row)) return true
     // `carry: true` — this is the "add a person" gesture, and finding 11 is
     // about the row it makes. See `carryFormulas`.
-    return this.appendRows(1, true) >= 0
+    const at = this.appendRows(1, true)
+    if (at < 0) return false
+    this.fresh = { sheet: this.sheetId, rid: ridAt(this.store, this.sheet, at), step: this.store.lastStep()! }
+    return true
   }
 
   /**
@@ -2418,14 +2432,17 @@ export class Grid {
       const s = this.sheet, col = c && s.columns.find((x) => x.id === c.id)
       if (col && text.trim().startsWith('=')) return this.columnFormula ? this.columnFormula(s, col, text) : null
       if (col && first < 0) {
-        const why = this.refusal(columnRule(col), coerceForColumn(text, col.type)), row = why === null ? this.appendRows(1, true) : -1
+        const why = this.refusal(columnRule(col), coerceForColumn(this.asDay(text, col), col.type)), row = why === null ? this.appendRows(1, true) : -1
         if (why !== null) return why
         rid = row < 0 ? -1 : ridAt(this.store, this.sheet, row)
+        this.fresh = rid < 0 ? null : { sheet: id, rid, step: this.store.lastStep()! }
       }
       if (!col || dataRow(this.sheet, rid) < 0) { this.onEditLost?.(col ? 'row' : 'col', text); return null }
-      const w = datasetWrite(this.sheet, col, rid, text)
+      const w = datasetWrite(this.sheet, col, rid, this.asDay(text, col))
       if ('refused' in w) return w.refused
       if (w.patches.length) this.entering(text, () => this.store.commit(w.patches))
+      if (this.fresh?.rid === rid) this.settleRow(w.patches.length > 0)
+      this.askRow(text, id, col.id, rid)
       return null
     }
   }
@@ -2442,9 +2459,10 @@ export class Grid {
       const key = canvasKey(cur.row, cur.col)
       const ph = this.placed.length ? placedHit(this.placed, cur.row, cur.col) : null
       if (ph) {
-        const r = placedTextPatch(ph, text, coerceForColumn)
+        const r = placedTextPatch(ph, ph.part === 'row' ? this.asDay(text, ph.col) : text, coerceForColumn)
         if ('refused' in r) return this.placedRefusalText(r.refused)
         this.entering(text, () => this.store.commit(r.patches))
+        if (ph.part === 'row' && ph.col) this.askRow(text, ph.judged.table.id, ph.col.id, ridForDataRow(ph.judged.table, ph.ri))
         return null
       }
       const had = this.canvas.cells[key]
@@ -2452,8 +2470,9 @@ export class Grid {
         const why = formulaRefusal(text.trim())
         if (why !== null) return why
       }
-      const next = this.typedCell(had, text)
+      const next = this.keyedCell(had, text)
       if (next !== null || had !== undefined) this.entering(text, () => this.writeCanvas({ [key]: next }, undefined, text))
+      this.askCells(text, [key])
       return null
     }
     return this.setActiveDatasetCell(text)
@@ -2475,8 +2494,9 @@ export class Grid {
     const rid = ridAt(this.store, this.sheet, this.sel.cursor.row)
     if (rid < 0) return null
     const w = datasetWrite(this.sheet, c, rid, text)
-    if ('refused' in w) return w.refused
+    if ('refused' in w) { this.settleRow(false); return w.refused }
     if (w.patches.length) this.store.commit(w.patches)
+    this.settleRow(w.patches.length > 0)
     return null
   }
 
@@ -3167,11 +3187,14 @@ export class Grid {
           const key = canvasKey(r, c)
           const src = formula && !isTextFormat(cv.cells[key]?.format)
             ? translateCellFormula(text.trim(), r - cur.row, c - cur.col) : text
-          const next = this.typedCell(cv.cells[key], src)
+          // (a table reads what was typed by its column, and not what a loose cell makes of it)
+          const hit = this.placed.length ? placedHit(this.placed, r, c) : null
+          const next = hit && !formula ? { v: this.asDay(text, hit.col) } : this.keyedCell(cv.cells[key], src)
           if (next !== null || cv.cells[key] !== undefined || this.placedAt(r, c)) cells[key] = next
         }
       }
-      this.writeCanvas(this.uncovered(cells))
+      this.writeCanvas(this.uncovered(cells), undefined, formula ? undefined : text)
+      this.askCells(text, Object.keys(cells))
       return
     }
     const vis = cols(this.sheet)
@@ -3182,7 +3205,7 @@ export class Grid {
       const f = formula ? translateCellFormula(text.trim(), 0, this.fileColDelta(cur.col, c)) : undefined
       out.set(c, Array.from({ length: b.bottom - b.top + 1 }, () => f !== undefined
         ? { f, src: cur.row - b.top }
-        : { v: plainNumber(col, text) ?? coerceForColumn(text, col.type) }))
+        : { v: plainNumber(col, text) ?? coerceForColumn(this.asDay(text, col), col.type) }))
     }
     this.writeTableFill(b, 0, out)
   }
@@ -5132,6 +5155,44 @@ export class Grid {
 
   /** What typing `text` in a cell stores. A formula that adds up times is shown in hours,
    *  as in Excel: its answer is a part of a day, and 0.35 says 8:24 to nobody. */
+  /** in which order this person writes days in numbers here, once they have said it (typeddays.ts) */
+  dayOrder: () => DayOrder | null = () => null
+  /** a day that may be two was kept as text; `to` makes it the day that was meant, if it is still there */
+  onTwoDays?: (text: string, to: (order: DayOrder) => void) => void
+  /** what a column makes of a text that was typed */
+  private typedFor = (text: string, type: ColumnType): unknown => coerceForColumn(type === 'date' ? typedDay(text, this.dayOrder()) : text, type)
+  private asDay(text: string, col: Pick<Column, 'type'> | null | undefined): string { return col?.type === 'date' ? typedDay(text, this.dayOrder()) : text }
+  /** What is TYPED in a cell of a spreadsheet, where it means more than the same text pasted: a day (typeddays.ts), and hours past one day. */
+  private keyedCell(had: CanvasCell | undefined, text: string): CanvasCell | null {
+    const plain = !had?.format, kind = plain ? null : classifyFormat(had!.format!).kind
+    if (plain) {
+      const n = readHours(text)
+      if (n !== null && n >= 1) return { ...coerceInput(had, text), v: n, format: /:\d+:/.test(text) ? '[h]:mm:ss' : '[h]:mm' } as CanvasCell
+    }
+    return this.typedCell(had, plain || ((kind === 'date' || kind === 'datetime') && !isSystemDate(had!.format)) ? typedDay(text, this.dayOrder()) : text)
+  }
+  private askCells(text: string, keys: readonly string[]): void {
+    const id = this.sheetId, cv = this.canvas
+    if (!this.onTwoDays || this.dayOrder() || !slashDay(text)) return
+    const names = keys.filter((k) => cv?.cells[k]?.v === text && !isTextFormat(cv.cells[k].format)).map((k) => this.nameCell(id, k))
+    if (names.length) this.onTwoDays(text, (order) => {
+      const s = this.store.doc.sheets.find((x): x is CanvasSheet => x.id === id && x.kind === 'canvas'), at = this.cellsNamed(id), iso = typedDay(text, order), cells: Record<string, CanvasCell | null> = {}
+      for (const n of names) { const k = at(n); if (s && k && s.cells[k]?.v === text) cells[k] = coerceInput(s.cells[k], iso) }
+      if (iso !== text && Object.keys(cells).length) this.store.commit({ op: 'setCanvasCells', sheet: id, cells })
+    })
+  }
+  private askRow(text: string, sheet: string, col: string, rid: number): void {
+    const of = (): { s: TableSheet; c: Column } | null => {
+      const s = this.store.doc.sheets.find((x): x is TableSheet => x.id === sheet && x.kind === 'table'), c = s?.columns.find((x) => x.id === col), r = s ? dataRow(s, rid) : -1
+      return s && c?.type === 'date' && r >= 0 && readCell(s.data[col], r) === text ? { s, c } : null
+    }
+    if (!this.onTwoDays || this.dayOrder() || !slashDay(text) || !of()) return
+    this.onTwoDays(text, (order) => {
+      const on = of(), w = on && datasetWrite(on.s, on.c, rid, typedDay(text, order))
+      if (w && 'patches' in w && typedDay(text, order) !== text) this.store.commit(w.patches)
+    })
+  }
+
   private typedCell(had: CanvasCell | undefined, text: string): CanvasCell | null {
     let next = canvasCellEdit(had, text)
     // (several lines are shown as such, as in Excel)
@@ -5159,7 +5220,7 @@ export class Grid {
     // paste) holds FALSE, so the box drawn and the value formulas read agree.
     for (const k in routed.canvas) routed.canvas[k] = settleCheck(routed.canvas[k])
     // …and right below or beside one it is a new row or column of it, text and growth in one step (growth.ts).
-    const grown = this.placed.length ? grow(this.store.doc, s.id, routed.canvas, coerceForColumn, typed, this.growRules()) : null
+    const grown = this.placed.length ? grow(this.store.doc, s.id, routed.canvas, typed === undefined ? coerceForColumn : this.typedFor, typed, this.growRules()) : null
     const list: Patch[] = [...routed.patches, ...grown?.patches ?? []]
     if (!grown && Object.keys(routed.canvas).length) list.unshift({ op: 'setCanvasCells', sheet: s.id, cells: routed.canvas })
     list.push(...also)
@@ -5210,10 +5271,10 @@ export class Grid {
     const right = near.right.includes(ph.judged.table.id), { r1, c1 } = ph.judged.rect, holds = (k: string): boolean => holdsContent(s.cells[k])
     let to: Pos = right ? { row, col: c1 + 1 } : { row: r1 + 1, col }
     while (placedHit(placedList(doc, s.id), to.row, to.col) || holds(canvasKey(to.row, to.col))) { to = right ? { row, col: to.col + 1 } : { row: to.row + 1, col }; if (to.row >= CANVAS_MAX_ROWS || to.col >= CANVAS_MAX_COLS) return null }
-    const old = canvasKey(row, col), key = canvasKey(to.row, to.col), next = this.typedCell(s.cells[holds(old) ? old : key], text)
+    const old = canvasKey(row, col), key = canvasKey(to.row, to.col), next = this.keyedCell(s.cells[holds(old) ? old : key], text)
     if (!next) return null
     if (holds(old)) { this.store.commit({ op: 'setCanvasCells', sheet: s.id, cells: { [old]: null, [key]: next } }); return to }
-    const g = grow(doc, s.id, { [key]: next }, coerceForColumn, text, this.growRules()), n = this.store.revision
+    const g = grow(doc, s.id, { [key]: next }, this.typedFor, text, this.growRules()), n = this.store.revision
     this.store.commit(g ? g.patches : { op: 'setCanvasCells', sheet: s.id, cells: { [key]: next } })
     if (g && this.store.revision !== n) this.onGrown?.(g.parts, s.id, { [key]: next })
     return to
@@ -5316,6 +5377,7 @@ export class Grid {
       if (done || !this.cvEditing) return
       const typed = cell.textContent ?? ''
       if (seed === undefined && typed === was) write = false
+      let row1: [string, string, number] | null = null
       // Found again in the LIVE document: a peer may have moved the table, or its rows.
       const on = this.placedSpot(this.cvEditing.pt!), live = on ? placedHit(placedList(this.store.doc, this.sheetId), on.row, on.col) : null
       let patches: Patch[] = []
@@ -5324,10 +5386,11 @@ export class Grid {
       if (write && live) {
         if (live.col?.formula && live.part === 'row' && isFormula(typed.trim())) { finish(false); this.onEditFormula?.(live.col, live.judged.table, typed.trim()); return }
         if (live.col && live.part === 'row') {
-          const why = this.refusal(columnRule(live.col), coerceForColumn(typed, live.col.type))
+          row1 = [live.judged.table.id, live.col.id, ridForDataRow(live.judged.table, live.ri)]
+          const why = this.refusal(columnRule(live.col), coerceForColumn(this.asDay(typed, live.col), live.col.type))
           if (why !== null) { this.refuse(cell, why); return }
         }
-        const r = placedTextPatch(live, typed, coerceForColumn)
+        const r = placedTextPatch(live, live.part === 'row' ? this.asDay(typed, live.col) : typed, coerceForColumn)
         if ('refused' in r) { this.refuse(cell, this.placedRefusalText(r.refused)); return }
         patches = r.patches
       }
@@ -5342,6 +5405,7 @@ export class Grid {
       if (patches.length) {
         this.entering(typed, () => this.store.runEdit(`pt:${row}:${col}`, patches))
         this.store.endRun()
+        if (row1) this.askRow(typed, ...row1)
       }
       if (move) {
         if (move === 'right' && this.rowByTab(false)) { /* a new row of the table */ }
@@ -5376,7 +5440,7 @@ export class Grid {
       seen.add(k)
       if (hit.part === 'header') return t('The heading of a table is not filled with its cells. Select the cells below it.') // (a fill gives several columns one name)
       if (hit.col?.formula && hit.part === 'row') return this.placedRefusalText('computed')
-      if (hit.col && hit.part === 'row') { const why = this.refusal(columnRule(hit.col), coerceForColumn(text, hit.col.type)); if (why !== null) return why }
+      if (hit.col && hit.part === 'row') { const why = this.refusal(columnRule(hit.col), coerceForColumn(this.asDay(text, hit.col), hit.col.type)); if (why !== null) return why }
       const p = placedTextPatch(hit, text, coerceForColumn)
       if ('refused' in p) return this.placedRefusalText(p.refused)
     }
@@ -5430,7 +5494,7 @@ export class Grid {
       // deliberately so — the two editors differ only in what a cell IS.
       if (write && !isFormula(typed)) {
         const rule = canvasRuleAt(canvasRules(this.canvas ?? s), row, col)
-        const why = this.refusal(rule, coerceInput((this.canvas ?? s).cells[key], typed)?.v ?? '')
+        const why = this.refusal(rule, this.keyedCell((this.canvas ?? s).cells[key], typed)?.v ?? '')
         if (why !== null) { this.refuse(cell, why); return }
       }
       // A formula that does not PARSE is refused, not committed (finding 3.4).
@@ -5458,13 +5522,14 @@ export class Grid {
         if (at) { ({ row, col } = at); this.sel.moveTo(row, col) } else if (text.trim()) this.onEditLost?.('row', text)
       } else if (write) {
         const live = this.canvas
-        const next = this.typedCell(live?.cells[key], text)
+        const next = this.keyedCell(live?.cells[key], text)
         // Nothing to say: typing nothing into a cell that holds nothing must
         // not write a key — that is the sparseness promise, and the one place
         // the frontier could start costing bytes.
         if (next !== null || live?.cells[key] !== undefined) {
           this.entering(text, () => this.writeCanvas({ [key]: next }, key, text))
           this.store.endRun()
+          this.askCells(text, [key])
         }
       }
       if (move) {
@@ -6318,7 +6383,7 @@ export class Grid {
       const now = live && dataRow(live, rid) >= 0 ? live.columns.find((c) => c.id === colId) : undefined
       if (write && !(live && now)) { this.refuse(cell, goneText()); return }
       if (write && now!.formula && isFormula(typed.trim())) { finish(false); this.onEditFormula?.(now!, live!, typed.trim()); return }
-      const w = write ? datasetWrite(live!, now!, rid, typed) : null
+      const w = write ? datasetWrite(live!, now!, rid, this.asDay(typed, now)) : null
       if (w && 'refused' in w) { this.refuse(cell, w.refused); return }
       cell.classList.remove('dv-refused')
       cell.removeAttribute('title')
@@ -6331,6 +6396,11 @@ export class Grid {
       if (w) {
         this.entering(typed, () => this.store.runEdit(w.key, w.patches))
         this.store.endRun()
+        this.askRow(typed, s.id, colId, rid)
+      }
+      if (this.fresh) {
+        const on = this.fresh.sheet === s.id && this.fresh.rid === rid
+        if (on) this.settleRow(!!w && w.patches.length > 0 && typed.trim() !== ''); else this.fresh = null
       }
       // COMMIT AND MOVE. Enter goes down, Tab goes right — a spreadsheet that
       // leaves the cursor where it was makes you reach for the mouse between
@@ -6613,9 +6683,8 @@ export class Grid {
     // TYPING ON THE APPENDER IS WHAT MAKES IT A ROW. This is the gesture the
     // whole frontier decision is about: click below the numbers, start typing,
     // and a real row appears under the caret instead of the last data cell
-    // being silently overwritten. The append is its own commit and the edit
-    // that follows is another, so ⌘Z takes back the text and a second ⌘Z takes
-    // back the row — which is what "I did two things" should undo as.
+    // being silently overwritten. Row and words are one step of undo, as in Excel,
+    // and with no words there is no row (`settleRow`).
     if (!this.materialiseCursorRow()) return false
     const vis = cols(this.sheet)
     const col = vis[this.sel.cursor.col]

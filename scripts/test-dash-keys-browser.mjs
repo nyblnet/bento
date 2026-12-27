@@ -22,7 +22,7 @@ const file = (doc) => { const f = join(dir, `${doc.docId}.bento.html`); writeFil
 const book = (docId) => ({ format: 'bento/dash', version: 1, docId, title: 'Book', sheets: [
   { id: 'g', name: 'Sheet', kind: 'canvas', cells: { A1: { v: 5 }, A2: { v: 1234.5 }, B1: { v: 'first\nsecond' }, C2: { v: '2026-01-02' } }, rows: { 20: 24 } },
   { id: 't', name: 'Tab', kind: 'table', placed: { on: 'g', r: 6, c: 0 }, rids: [[1, 2]], steps: [], columns: [{ id: 'a', name: 'A', type: 'text' }], data: { a: { enc: 'raw', v: ['x', 'y'] } } },
-  { id: 'd', name: 'Data', kind: 'table', rids: [[1, 2]], steps: [], columns: [{ id: 'a', name: 'A', type: 'text' }, { id: 'n', name: 'N', type: 'number' }], data: { a: { enc: 'raw', v: ['p', 'q'] }, n: { enc: 'raw', v: [1, 2] } } }] })
+  { id: 'd', name: 'Data', kind: 'table', rids: [[1, 2]], steps: [], columns: [{ id: 'a', name: 'A', type: 'text' }, { id: 'n', name: 'N', type: 'number', validate: { kind: 'number', min: 0, max: 100, on: 'reject' } }, { id: 'w', name: 'When', type: 'date' }], data: { a: { enc: 'raw', v: ['p', 'q'] }, n: { enc: 'raw', v: [1, 2] }, w: { enc: 'raw', v: [null, null] } } }] })
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH }), errors = []
 try {
   const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1300, height: 850 }, permissions: ['clipboard-read', 'clipboard-write'] }); await ctx.routeWebSocket(/.*/, (ws) => ws.close()); await ctx.route('**/*', (r) => (/^(file|data|blob):/.test(r.request().url()) ? r.continue() : r.abort()))
@@ -57,6 +57,7 @@ try {
     eq([await shows('A2', 'ControlOrMeta+Shift+Digit1'), await shows('A2', 'ControlOrMeta+Shift+Digit4'), await shows('A2', 'ControlOrMeta+Shift+Digit5'), await shows('A2', 'ControlOrMeta+Shift+Digit6'), await shows('A2', 'ControlOrMeta+Shift+Digit2'), await shows('A2', 'ControlOrMeta+Shift+Backquote')],
       [['#,##0.00', '1,234.50'], ['$#,##0.00', '$1,234.50'], ['0%', '123450%'], ['0.00E+00', '1.23E+03'], ['h:mm AM/PM', '12:00 PM'], [null, '1234.5']], 'Ctrl+Shift+1, 4, 5, 6, 2 and none')
     eq(await shows('C2', 'ControlOrMeta+Shift+Digit3'), ['d-mmm-yy', '2-Jan-26'], 'Ctrl+Shift+3, a date')
+    await go(p, 'H8'); await p.keyboard.type('46000'); await key(p, 'Enter'); eq([await shows('H8', 'ControlOrMeta+Shift+Digit3'), (await at(p, 'H8')).v], [['d-mmm-yy', '9-Dec-25'], 46000], '…and a number is shown as the day it is in Excel, and stays the number')
     await go(p, 'E2', 'F3'); await key(p, 'ControlOrMeta+Shift+Digit7'); eq([await at(p, 'E2'), await at(p, 'F2'), await at(p, 'E3'), await at(p, 'F3')].map((c) => c.border.split('').sort().join('')), ['lt', 'rt', 'bl', 'br'], 'Ctrl+Shift+7: around the selection, not around each cell')
     await go(p, 'A1'); await key(p, 'ControlOrMeta+b'); await go(p, 'A2'); await key(p, 'F4'); eq((await at(p, 'A2')).bold, true, 'F4: bold here too'); await key(p, 'F4'); eq((await at(p, 'A2')).bold, true, '…and it does not go off again')
     await go(p, 'A1'); await key(p, 'ControlOrMeta+Shift+Digit5'); await go(p, 'A2'); await key(p, 'F4'); eq((await at(p, 'A2')).format, '0%', 'F4: the last format')
@@ -74,6 +75,44 @@ try {
     await p.locator('.dg-row .dg-gutter', { hasText: /^2$/ }).first().click({ button: 'right' }); await p.locator('.dx-pop [data-a="row-above"]').click(); await wait(p); eq((await at(p, 'A3'))?.v, 1234.5, 'a row put in from the menu')
     await go(p, 'A1'); await key(p, 'F4'); eq((await at(p, 'A2'))?.v, 5, 'F4 puts in another, above this one')
     const n = async () => JSON.stringify((await sheet(p)).cells); await go(p, 'A9'); await key(p, 'Control+Digit9'); const was = await n(); await go(p, 'A2'); await key(p, 'F4'); eq(await n(), was, 'after a row was hidden F4 puts in none'); await go(p, 'A1'); await key(p, 'ControlOrMeta+b', 'ControlOrMeta+z'); const now = await n(); await go(p, 'A2'); await key(p, 'F4'); eq(await n(), now, 'nor does it do again what was undone')
+    await p.close()
+  }
+
+  console.log('days as they are typed')
+  {
+    const p = await open(book('days')), type = async (k, text) => { await go(p, k); await p.keyboard.type(text); await key(p, 'Enter'); return at(p, k) }, strip = () => p.evaluate(() => { const f = document.querySelector('.dx-findings'); return f && !f.hidden ? [f.innerText.split('\n')[1] ?? f.innerText, [...f.querySelectorAll('.dx-f-act')].map((b) => b.textContent)] : null })
+    eq([await type('E1', '4-Mar-2026'), await type('E2', 'Jan-26'), await type('E3', 'Mar 4'), await type('E4', '26:30'), await type('E5', '26:30:15'), await cell(p, 'E4').innerText()], [{ v: '2026-03-04', format: 'yyyy-mm-dd' }, { v: 'Jan-26' }, { v: 'Mar 4' }, { v: 26.5 / 24, format: '[h]:mm' }, { v: (26.5 * 3600 + 15) / 86400, format: '[h]:mm:ss' }, '26:30'], 'a month by its name is a day; Jan-26 and Mar 4 are text; 26:30 is hours'); eq(await strip(), null, 'and nothing is said about those')
+    eq(await type('F1', '3/4/2026'), { v: '3/4/2026' }, '3/4/2026 stays text'); eq((await strip())?.[1], ['Day first: Apr 3, 2026', 'Month first: Mar 4, 2026'], '…and that is said, with both days on a button')
+    const saved = await p.evaluate(() => JSON.stringify(window.bento.doc))
+    await cell(p, 'A2').click({ button: 'right' }); await key(p, 'Escape'); await p.locator('.dx-f-act').first().click(); await wait(p); eq([await at(p, 'F1'), await strip()], [{ v: '2026-04-03', format: 'yyyy-mm-dd' }, null], 'a button makes it that day')
+    eq([await type('F2', '5/6/2026'), await type('F3', '25/12/26'), await type('F4', '12/25/2026'), await type('F5', '5/6/2026 9:30'), await strip()], [{ v: '2026-06-05', format: 'yyyy-mm-dd' }, { v: '2026-12-25', format: 'yyyy-mm-dd' }, { v: '12/25/2026' }, { v: '2026-06-05 09:30', format: 'yyyy-mm-dd hh:mm' }, null], 'what is typed after it is read that way; no day in that order is text')
+    eq([saved.includes('dmy'), (await p.evaluate(() => JSON.stringify(window.bento.doc))).includes('dmy')], [false, false], 'the workbook does not say so')
+    await tab(p, 'Data'); await p.locator('.dg-cell[data-ci="2"]:not(.dg-h)').first().click(); await p.keyboard.type('7/6/2026'); await key(p, 'Enter'); eq((await sheet(p, 2)).data.w.v[0], '2026-06-07', 'in a column of days too')
+    await p.close()
+    const q = await open(book('days2')); await go(q, 'F1'); await q.keyboard.type('25/12/2026'); await key(q, 'Enter'); eq([await at(q, 'F1'), await q.locator('.dx-f-act').allTextContents()], [{ v: '25/12/2026' }, ['Day first: Dec 25, 2026', 'Month first']], '25/12/2026 is treated like the others')
+    await go(q, 'F2'); await q.keyboard.type('3/4/2026'); await key(q, 'Enter'); await q.locator('.dx-f-act').nth(1).click(); await wait(q); eq([await at(q, 'F1'), await at(q, 'F2')], [{ v: '25/12/2026' }, { v: '3/4/2026' }], 'a button is about the cell it named'); await q.keyboard.press('ControlOrMeta+z'); await go(q, 'F3'); await q.keyboard.type('3/4/2026'); await key(q, 'Enter'); eq((await at(q, 'F3')).v, '2026-03-04', 'the month first')
+    await go(q, 'F4'); await q.evaluate(() => { const d = new DataTransfer(); d.setData('text/plain', '3/4/2026'); document.querySelector('.dg-cursor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) }); await wait(q); eq((await at(q, 'F4'))?.v, '3/4/2026', 'what is pasted is not read by it')
+    await q.close()
+  }
+
+  console.log('what a table makes of it')
+  {
+    const p = await open(book('tables')), v = async (i, c) => (await sheet(p, i)).data[c].v
+    for (const [text, want] of [['25:00', '25:00'], ['4-Mar-2026', '4-Mar-2026'], ['5%', '5%']]) { await go(p, 'A8', 'A9'); await p.keyboard.type(text); await key(p, 'ControlOrMeta+Enter'); eq(await v(1, 'a'), [want, want], `${text} with Ctrl+Enter in a column of text is that text`) }
+    await go(p, 'A9', 'A10'); await p.keyboard.type('25:00'); await key(p, 'ControlOrMeta+Enter'); eq(await v(1, 'a'), ['5%', '25:00', '25:00'], '…also in the row that it adds below')
+    await p.evaluate(() => window.bento.commit({ op: 'setColumn', sheet: 'd', col: 'w', patch: { validate: { kind: 'date', min: '2026-04-01', max: '2026-04-30', on: 'reject' } } })); await tab(p, 'Data')
+    const when = (n) => p.locator('.dg-cell[data-ci="2"]:not(.dg-h)').nth(n).click(); await when(0); await p.keyboard.type('3/4/2026'); await key(p, 'Enter', 'Escape'); await tab(p, 'Sheet'); await go(p, 'H1'); await p.keyboard.type('3/4/2026'); await key(p, 'Enter'); await p.locator('.dx-f-act').first().click(); await wait(p)
+    await tab(p, 'Data'); await when(2); await bar(p).click(); await p.keyboard.type('3/4/2026'); await key(p, 'Enter'); eq((await v(2, 'w'))[2], '2026-04-03', 'a rule of the column is asked about the day that is meant, in the new row by the bar too')
+    await p.close()
+  }
+
+  console.log('the new row of a dataset')
+  {
+    const p = await open(book('row')); await tab(p, 'Data'); const rows = async () => (await sheet(p, 2)).rids.reduce((a, [, n]) => a + n, 0), last = (ci) => p.locator(`.dg-cell[data-ci="${ci}"]:not(.dg-h)`), below = async (ci) => { await last(ci).nth(await rows()).click(); await wait(p) }
+    await below(0); await p.keyboard.type('new'); await key(p, 'Enter'); eq([await rows(), (await sheet(p, 2)).data.a.v[2]], [3, 'new'], 'typed below the last row, it is a row'); await key(p, 'ControlOrMeta+z'); eq(await rows(), 2, 'one undo takes back both'); await key(p, 'ControlOrMeta+Shift+z'); eq([await rows(), (await sheet(p, 2)).data.a.v[2]], [3, 'new'], '…and one redo brings both')
+    await below(0); await p.keyboard.type('x'); await key(p, 'Escape'); eq(await rows(), 3, 'Escape leaves no empty row')
+    await below(1); await p.keyboard.type('500'); await key(p, 'Enter'); await key(p, 'Escape'); eq(await rows(), 3, 'nor does a value that is refused')
+    await below(0); await bar(p).click(); await p.keyboard.type('by the bar'); await key(p, 'Enter'); eq(await rows(), 4, 'by the bar'); await key(p, 'ControlOrMeta+z'); eq(await rows(), 3, 'one undo there too')
     await p.close()
   }
 
