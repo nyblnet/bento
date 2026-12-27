@@ -50,7 +50,7 @@ import {
   weekendMask, offDay, choose, divisor, logTo, charOf, codeOf, type Fit, type Num,
 } from './finmath.ts'
 import { sparkSpec, type SparkSpec } from './sparkline.ts'
-import { colToLetters, quoteSheet } from './a1.ts'
+import { colToLetters } from './a1.ts'
 
 export type Cell = number | string | boolean | null | FormulaError
 export type Vec = Cell[]
@@ -210,7 +210,7 @@ type Node =
  */
 const EMPTY_IS_ZERO = [
   'PMT', 'PV', 'FV', 'NPER', 'RATE', 'IPMT', 'PPMT', 'VLOOKUP', 'HLOOKUP', 'MATCH', 'INDEX',
-  'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'LEFT', 'RIGHT', 'SUBSTITUTE', 'REPLACE',
+  'ROUND', 'ROUNDUP', 'ROUNDDOWN', 'TRUNC', 'QUOTIENT', 'LOG', 'FIXED', 'EXACT', 'LEFT', 'RIGHT', 'SUBSTITUTE', 'REPLACE',
 ]
 export const EMPTY_ARG_OK: ReadonlySet<string> = new Set([
   // the older functions, where an empty argument is 0, "" or FALSE and not the default
@@ -979,6 +979,8 @@ const toMultiple = (up: boolean) => (n: number, m: number): Cell => {
   return multipleOf(n, m, up ? 'up' : 'down')
 }
 
+/** From here on fifteen digits do not reach behind the point: 499999999999999.5 is not rounded before it is cut. */
+const FINE = 1e13
 const mathMultiple = (a: Cell[], how: 'up' | 'down'): Cell => {
   const mode = a[2] === undefined ? 0 : num(a[2])
   return isErr(mode) ? mode : numbers2(a, 1, (n, m) =>
@@ -1338,14 +1340,15 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
   INT: (a) => one(a, (n) => sameKind(a[0], Math.floor(n))),
   CEILING: (a) => numbers2(a, 1, toMultiple(true)),
   FLOOR: (a) => numbers2(a, 1, toMultiple(false)),
-  TRUNC: (a) => numbers2(a, 0, (n, d) => roundAt(n, d, 'down')),
+  TRUNC: (a) => numbers2(a, 0, (n, d) => (Math.abs(n) >= FINE && d === 0 ? Math.trunc(n) : roundAt(n, d, 'down'))),
   // Rounded UP is towards the larger number, so -8.1 goes to -8; a mode turns that round
   // for a negative. The sign of the multiple says nothing.
   'CEILING.MATH': (a) => mathMultiple(a, 'up'),
   'FLOOR.MATH': (a) => mathMultiple(a, 'down'),
   EVEN: (a) => one(a, (n) => awayTo(n, 0)),
   ODD: (a) => one(a, (n) => awayTo(n, 1)),
-  QUOTIENT: (a) => numbers2(a.map((x) => x ?? 0), NaN, (n, m) => (m === 0 ? ERR.div0() : Math.trunc(digits15(n / m)) || 0)),
+  QUOTIENT: (a) => (a.some((x) => typeof x === 'boolean') ? ERR.value('TRUE and FALSE are not numbers here')
+    : numbers2(a.map((x) => x ?? 0), NaN, (n, m) => (m === 0 ? ERR.div0() : Math.trunc(Math.abs(n / m) >= FINE ? n / m : digits15(n / m)) || 0))),
   LOG: (a) => numbers2(a, 10, (n, b) => (n <= 0 || b <= 0 ? NUM_ERR('only a number above 0 has a logarithm') : b === 1 ? ERR.div0() : logTo(n, b))),
   SIN: (a) => one(a, (n) => turn(n, Math.sin)),
   COS: (a) => one(a, (n) => turn(n, Math.cos)),
@@ -1400,7 +1403,7 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
     if (kind < 1 || kind > 4) return ERR.value("ADDRESS's abs_num is 1, 2, 3 or 4")
     const pinRow = kind < 3, pinCol = kind % 2 === 1
     const cell = a1 ? `${pinCol ? '$' : ''}${colToLetters(col - 1)}${pinRow ? '$' : ''}${row}` : `R${pinRow ? row : `[${row}]`}C${pinCol ? col : `[${col}]`}`
-    return a[4] === undefined ? cell : `${str(a[4]) && quoteSheet(str(a[4]))}!${cell}`
+    return a[4] === undefined ? cell : `${/^(?:|(?![A-Z]{1,3}\d+$|R\d*(?:C\d*)?$|C\d*$)[\p{L}_][\p{L}\p{N}_.]*)$/iu.test(str(a[4])) ? str(a[4]) : `'${str(a[4]).replace(/'/g, "''")}'`}!${cell}`
   },
   LOWER: (a) => str(a[0]).toLowerCase(),
   UPPER: (a) => str(a[0]).toUpperCase(),
@@ -3385,8 +3388,17 @@ function workDay(s: Cell, k: Cell, hol: Set<number>, mask?: boolean[]): Cell {
  */
 function position(name: string, args: Node[], ctx: EvalCtx): Cell | Vec {
   if (name === 'ISREF') {
-    const a = args[0]
-    if (a?.k !== 'ref' || ctx.scope?.has(a.name.toLowerCase())) return false
+    let a: Node | undefined = args[0]
+    // (these hand on the cells they are given, not a copy of them)
+    while (a?.k === 'call' && ['INDEX', 'XLOOKUP', 'IF', 'CHOOSE'].includes(a.name)) {
+      if (a.name === 'INDEX' || a.name === 'XLOOKUP') { if (isErr(evalNode(a, ctx))) return false; a = a.args[a.name === 'INDEX' ? 0 : 2]; continue }
+      const q = evalNode(a.args[0] ?? { k: 'lit', v: null }, ctx), c: Cell = isVec(q) ? q[0] ?? null : q, k: boolean | number | FormulaError = a.name === 'IF' ? cond(c) : num(c)
+      if (isErr(k)) return false
+      a = a.args[typeof k === 'boolean' ? (k ? 1 : 2) : Math.trunc(k)]
+    }
+    if (a?.k !== 'ref') return false
+    const own = ctx.scope?.get(a.name.toLowerCase())
+    if (own !== undefined) return isVec(own as Cell | Vec) && !!(own as Vec & Shaped).__at
     const v = ctx.cols.get(a.name) ?? ctx.cols.get(a.name.toLowerCase()), at = (v as Vec & Shaped | undefined)?.__at
     return !!v && (!at || (at.row + at.rows <= 1_048_576 && at.col + at.cols <= 16_384)) // (XYZ1 is past the last column)
   }

@@ -2427,7 +2427,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     else if (el.tagName === 'INPUT' && el.closest('.dg-h, .dx-tab')) el.blur()
     else return
     e.stopPropagation()
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, bubbles: true, cancelable: true }))
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, bubbles: true, cancelable: true }))
     e.preventDefault()
   }, true)
   document.addEventListener('keydown', (e) => {
