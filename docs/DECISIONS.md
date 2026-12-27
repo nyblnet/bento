@@ -24961,7 +24961,7 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **The next row that somebody types in Excel gets the formula** (`calculatedColumnFormula`) where the table's name and headings have no sign that Excel's brackets have a use for. Otherwise the formula names cells.
 - **Rules, lists and colours by value go along.** A rule that is a formula, and a formula in a single cell, do not, and that is said.
 - **A heading is made the same, letter for letter, in the cell and in the table's part** (`headText`): one kind of line break, no tabs.
-- **A total goes out as its own formula** (`totalsRowFunction="custom"`): Excel's kinds of total leave out the rows a filter hides, which would be another number than here.
+- **A total goes out as Excel's own kind** (`sum`, `average`, `min`, `max`, `countNums`, each a `SUBTOTAL`), so that it follows a filter set there. A table on a spreadsheet has no filter here, so the number is the same. Where rows of the table are hidden, which `SUBTOTAL` would leave out and dash does not, or its heading has a sign that Excel's brackets have a use for, it goes out as the sum of the cells.
 - **No table where Excel would not open the file or ask to repair it:** headings empty or alike, no rows, the spreadsheet's own filter reaching into it. Then plain cells, and why.
 - **A table's name is made one that Excel takes** and that nothing else in the file has. A dataset with totals was called `T1` there, which is a cell.
 - **The other way round is as before:** an Excel table with other cells around it comes in as a spreadsheet.

@@ -77,6 +77,7 @@ import { ownColumns } from './colnames.ts'
 import { boundNames, fromXlsxFormula, toXlsxFormula, XLFN_LIVE } from './xlfn.ts'
 import { seenColumns } from './seencolumns.ts'
 import { flattenPlaced } from './tableize.ts'
+import { filteredOut } from './sheetfilter.ts'
 import type { Judged, Rect } from './placement.ts'
 import { comesTo, holdingOf, LONGEST_FORMULA, type Holding } from './excelsafe.ts'
 import { resolveStructured, tableIndex } from './structured.ts'
@@ -4435,6 +4436,8 @@ const isAddress = (name: string): boolean => parseRef(name) !== null || /^(?:r\d
 const headText = (name: unknown): string => String(name ?? '').replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(/[\u0000-\u0009\u000b-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
 const headXml = (name: string): string => escapeXml(headText(name)).replace(/\n/g, '_x000a_')
 
+/** dash's totals, by Excel's name and number for them. (`count` counts numbers here.) */
+const EXCEL_TOTALS: Readonly<Record<string, readonly [string, number]>> = { sum: ['sum', 109], avg: ['average', 101], count: ['countNums', 102], min: ['min', 105], max: ['max', 104] }
 /** 1 March 1900: before it Excel counts days otherwise, and before 1900 not at all */
 const FIRST_DAY = 61
 
@@ -4529,6 +4532,13 @@ function placedParts(flat: ReturnType<typeof flattenPlaced>, nameFor: (wish: str
       for (const [k] of x.at) if (!host.cells[k]) host.cells[k] = {} // (one that shows nothing has its formula all the same)
       for (const [k, y] of x.at) out.set(k, { f: ok ? said : y.f.replace(/^=/, ''), v: y.v })
     }
+    // A total as Excel makes it follows a filter set there, and its cell offers the others. It leaves out rows that are hidden by hand,
+    // too, which are in the total here: then, and where a heading cannot be named, it stays the sum of the cells.
+    const kinds = new Map<number, string>(), away = (a: number, b: number): boolean => a <= rect.r0 + rows && b > rect.r0, shown = !outlineRows(host).kept.some((e) => e.hidden && away(e.first, e.last)) && !filteredOut(host).some(([a, b]) => away(a, b))
+    if (words && shown) for (const [i, c] of cols.entries()) {
+      const k = `${colToLetters(rect.c0 + i)}${rect.r1 + 1}`, x = EXCEL_TOTALS[String(table.totals?.[c.id])], was = out.get(k)
+      if (x && was && totals.has(k) && plain(heads[i])) { kinds.set(i, x[0]); out.set(k, { f: `SUBTOTAL(${x[1]},${name}[${heads[i]}])`, v: was.v }) }
+    }
     for (const [i, c] of cols.entries()) if (typeof c.formula === 'string' && c.formula.trim() && !live.has(i)) {
       findings.push({ code: 'formula-column', sheet: table.name, column: c.name, message: t('“{column}” of “{sheet}” goes out with its values, not its formula ({formula}): in Excel it could come to something else in some row.', { column: c.name, sheet: table.name, formula: c.formula }) })
     }
@@ -4548,9 +4558,8 @@ function placedParts(flat: ReturnType<typeof flattenPlaced>, nameFor: (wish: str
     parts.push({ on: at.on, id, xml: `${DECL}<table xmlns="${MAIN_NS}" id="${id}" name="${escapeXml(name)}" displayName="${escapeXml(name)}" ref="${box(rect.r1)}" headerRowCount="1"${total ? ' totalsRowCount="1"' : ' totalsRowShown="0"'}>` +
       `<autoFilter ref="${box(rect.r0 + rows)}"/><tableColumns count="${cols.length}">` +
       heads.map((h, i) => {
-        const f = column.get(i), sum = total ? host.cells[`${colToLetters(rect.c0 + i)}${rect.r1 + 1}`]?.f : undefined
-        // (the total as the cell has it: Excel's own kinds of total leave out the rows a filter hides, which would be another number)
-        return `<tableColumn id="${i + 1}" name="${headXml(h)}"${sum ? ' totalsRowFunction="custom"' : ''}` + (f || sum ? `>${f ? `<calculatedColumnFormula>${escapeXml(toXlsxFormula(f))}</calculatedColumnFormula>` : ''}${sum ? `<totalsRowFormula>${escapeXml(toXlsxFormula(sum.replace(/^=/, '')))}</totalsRowFormula>` : ''}</tableColumn>` : '/>')
+        const f = column.get(i), kind = kinds.get(i), sum = total && !kind ? host.cells[`${colToLetters(rect.c0 + i)}${rect.r1 + 1}`]?.f : undefined
+        return `<tableColumn id="${i + 1}" name="${headXml(h)}"${kind ? ` totalsRowFunction="${kind}"` : sum ? ' totalsRowFunction="custom"' : ''}` + (f || sum ? `>${f ? `<calculatedColumnFormula>${escapeXml(toXlsxFormula(f))}</calculatedColumnFormula>` : ''}${sum ? `<totalsRowFormula>${escapeXml(toXlsxFormula(sum.replace(/^=/, '')))}</totalsRowFormula>` : ''}</tableColumn>` : '/>')
       }).join('') + '</tableColumns><tableStyleInfo name="TableStyleMedium2" showRowStripes="1"/></table>' })
   }
   return { parts, given, marks }
