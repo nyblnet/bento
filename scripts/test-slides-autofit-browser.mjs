@@ -33,6 +33,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+// End does not move the caret in macOS Chromium's contenteditable; ⌘→ does
+const LINE_END = process.platform === 'darwin' ? 'Meta+ArrowRight' : 'End'
 const SHELL = fileURLToPath(new URL('../slides/dist-single/Bento_Slides.bento.html', import.meta.url))
 let checks = 0
 let failures = 0
@@ -135,7 +137,7 @@ try {
   const b3 = await p.locator(node('a')).boundingBox()
   await p.mouse.dblclick(b3.x + b3.width / 2, b3.y + 10)
   await p.waitForTimeout(120)
-  await p.keyboard.press('Control+a'); await p.keyboard.type('Short')
+  await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.type('Short')
   await p.keyboard.press('Escape'); await p.waitForTimeout(250)
   a = await el('a')
   ok(a.fontSize === 40, `back to the base size (${a.fontSize})`)
@@ -183,7 +185,7 @@ try {
   const hb6 = await p.locator(node('h')).boundingBox()
   await p.mouse.dblclick(hb6.x + hb6.width / 2, hb6.y + 10)
   await p.waitForTimeout(100)
-  await p.keyboard.press('End'); await p.keyboard.type(' and more')
+  await p.keyboard.press(LINE_END); await p.keyboard.type(' and more')
   await p.keyboard.press('Escape'); await p.waitForTimeout(300)
   await select('h')
   const h6 = await el('h')
@@ -204,7 +206,7 @@ try {
   const before7 = await content()
   const palette = async () => {
     await p.evaluate(() => document.activeElement?.blur())
-    await p.keyboard.press('Control+k'); await p.waitForTimeout(150)
+    await p.keyboard.press('ControlOrMeta+k'); await p.waitForTimeout(150)
     await p.keyboard.type('Shrink text'); await p.waitForTimeout(100)
     const item = p.locator('.ed-cmdk-list li[data-cmd="autofit-toggle"]')
     const n = await item.count()
@@ -269,7 +271,7 @@ try {
   const qa = await q.locator(node('a')).boundingBox()
   await q.mouse.dblclick(qa.x + qa.width / 2, qa.y + 10); await q.waitForTimeout(100)
   ok(await q.evaluate(() => !!document.querySelector('.ed-stage-scale .bento-editing')), 'editing the box in the opened deck')
-  await q.keyboard.press('End'); await q.keyboard.type('!')
+  await q.keyboard.press(LINE_END); await q.keyboard.type('!')
   await q.keyboard.press('Escape'); await q.waitForTimeout(300)
   const fitted = await q.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc.slides[0].elements.find((e) => e.id === 'a'))))
   ok(fitted.fontSize < 40, `the box is fitted (${fitted.fontSize})`)
@@ -318,7 +320,7 @@ try {
   const roState = (await roToggle.count()) ? await roToggle.isDisabled() : true
   ok(roState, 'the switch is absent or disabled')
   await r.evaluate(() => document.activeElement?.blur())
-  await r.keyboard.press('Control+k'); await r.waitForTimeout(150)
+  await r.keyboard.press('ControlOrMeta+k'); await r.waitForTimeout(150)
   ok(await r.locator('.ed-cmdk-list li[data-cmd="autofit-toggle"]').count() === 0, 'the palette does not offer it')
   await r.keyboard.press('Escape')
   ok(canon(await r.evaluate(() => JSON.parse(JSON.stringify(window.bento.doc.slides)))) === opened, 'nothing was written')

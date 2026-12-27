@@ -74,7 +74,7 @@ async function press(p, steps) {
 async function save(p) {
   await p.bringToFront()
   const got = p.waitForEvent('download', { timeout: 9000 }).catch(() => null)
-  await p.keyboard.press('Control+s')
+  await p.keyboard.press('ControlOrMeta+s')
   let d = await Promise.race([got, p.waitForTimeout(1500).then(() => null)])
   if (!d) { await p.keyboard.press('Enter'); d = await got }
   if (!d) return null
