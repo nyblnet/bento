@@ -261,7 +261,7 @@ export function validOp(x: unknown): x is Op {
     case 'cell': return str(o.sh) && str(o.col) && rids && list(o.v, o.rids.length)
     case 'ovr': case 'cvc': return str(o.sh) && keys && list(o.v, o.keys.length) && list(o.m, o.keys.length)
       && o.v.every((c) => c === null || isCell(c))
-      && (o.op === 'ovr' || ((o.at === undefined || (list(o.at, o.keys.length) && o.at.every((r) => list(r, 2) && Number.isSafeInteger(r[0]) && (r[0] as number) > 0 && (r[0] as number) <= Math.max(1, o.l as number) && str(r[1]) && (r[1] as string).length <= 200 && !isUnsafeKey(r[1]))))
+      && (o.op === 'ovr' || ((o.at === undefined || (list(o.at, o.keys.length) && o.at.every((r) => list(r, 2) && Number.isSafeInteger(r[0]) && (r[0] as number) > 0 && (r[0] as number) <= Math.max(1, o.l as number) && str(r[1]) && (r[1] as string).endsWith(`!${String(o.l).padStart(16, '0')}.${o.a}`) && (r[1] as string).length <= 200 && (r[1] as string).split('!').length === 2 && !isUnsafeKey(r[1]))))
         && (o.mv === undefined || (isMoves(o.mv) && isHeard(o.hv)))))
     case 'cvz': return str(o.sh) && keys && list(o.v, o.keys.length) && o.v.every((w) => w === null || typeof w === 'number')
     case 'lin': return str(o.sh) && (o.ax === 'row' || o.ax === 'col') && isBlockId(o.id) && Number.isSafeInteger(o.n) && o.n > 0 && o.n <= MAX_LINES[o.ax as AxisName]
@@ -1152,7 +1152,7 @@ export class DashSync {
     if (key === OUTLINE.row || key === OUTLINE.col) { const ax = key === OUTLINE.row ? 'row' : 'col', sh = nodeSheet(node); if (!this.hidWas[ax].has(sh)) this.hidWas[ax].set(sh, this.hidSince(node, ax)) }
     const regs = this.regs[node] ??= {}, was = regs[key]
     // (which of what one person wrote another has written over: undo asks, `whose`)
-    if (was && (byOf(was) === this.actor) !== (byOf(r) === this.actor)) (byOf(was) === this.actor ? this.over : this.under).set(`${node} ${key}`, whenOf(was))
+    if (was && (byOf(was) === this.actor) !== (byOf(r) === this.actor)) (byOf(was) === this.actor ? this.over : this.under).set(`${node} ${key}`, Math.min(whenOf(was), this.lamport))
     regs[key] = r
   }
   /** By `<node> <key>`: the latest of ours that somebody else wrote over, and the latest of somebody else's that we did. */
@@ -1373,7 +1373,7 @@ export class DashSync {
       ...(Object.keys(this.born).length ? { born: this.born } : {}),
       ...(Object.keys(this.attic).length ? { attic: this.attic } : {}),
       ...(Object.keys(this.backs).length ? { backs: this.backs } : {}),
-      ...(this.mvs.length ? { mvs: this.mvs } : {}),
+      ...(this.mvs.length ? { mvs: this.lastMoves() } : {}),
       ...(this.aged.size || this.onlyType.size ? this.agesOut() : {}),
       ...(this.thin.size || this.missing.length ? { thin: [...new Set([...this.thin, ...this.missing])] } : {}),
       ...(this.partial ? { cut: 1 } : {}),
@@ -5224,6 +5224,7 @@ export class DashSync {
     this.under = was.under
     for (const [k, l] of was.outdone) this.outdone.set(k, Math.max(l, this.outdone.get(k) ?? 0))
     this.heardMoves = was.heardMoves
+    this.turned = was.turned
     for (const o of this.mvs) if (!this.heardMoves.has(moveId(o)) && o.s <= (was.vv[o.a] ?? 0)) this.heardMoves.set(moveId(o), { seq: 0, l: -1 })
     this.echo = was.echo
     for (const [k, x] of was.aged) if (!this.aged.has(k)) this.aged.set(k, x)
@@ -6514,9 +6515,13 @@ export class DashSync {
   private moved(op: CvCellOp): boolean {
     if (op.op !== 'cvc' || !op.mv || !op.hv || this.mvs.some((o) => o.a === op.a && o.s === op.s)) return false
     this.mvs.push({ a: op.a, s: op.s, l: op.l, op: 'cvc', sh: op.sh, keys: [], v: [], m: [], mv: op.mv, hv: op.hv })
-    if (this.mvs.length > MOVES_KEPT) for (const o of this.mvs.splice(0, this.mvs.length - MOVES_KEPT)) this.heardMoves.delete(moveId(o))
+    if (this.mvs.length > MOVES_KEPT) for (const o of this.mvs.splice(0, this.mvs.length - MOVES_KEPT)) { this.heardMoves.delete(moveId(o)); this.turned.delete(moveId(o)) }
     return true
   }
+  /** …of which a file or a snapshot takes the latest, as long as they are short */
+  private lastMoves(): CvCellOp[] { let n = 0, i = this.mvs.length; while (i && (n += this.mvs[i - 1].mv!.length) <= MOVES_MAX / 2) i--; return this.mvs.slice(i) }
+  /** by move: formulas of this person that followed it, as they were and as they are */
+  private turned = new Map<string, Array<{ sh: string; k: string; was: string; to: string }>>()
   /** the move that this one takes back */
   private undoneBy(op: CvCellOp): CvCellOp | undefined {
     const there = JSON.stringify(op.mv!.flatMap((_, i) => [op.mv![i ^ 1]]))
@@ -6571,7 +6576,13 @@ export class DashSync {
       if (!parts.length) continue
       // (a move that is taken back: what was typed without knowing of it means what is there again)
       const was = this.undoneBy(op), knew = was ? this.heardMoves.get(moveId(was))?.seq ?? 0 : 0
+      if (was) for (const p of parts) p.whole = true
       const cx = this.cx(), cells = new Map<string, Record<string, CanvasCell | null>>()
+      for (const t of (was && this.turned.get(moveId(was))) ?? []) {
+        const at = cx.addr(t.sh, t.k), now = at === null ? undefined : canvasOf(doc, t.sh)?.cells[at]
+        if (now?.f === t.to) (cells.get(t.sh) ?? cells.set(t.sh, {}).get(t.sh)!)[at!] = { ...now, f: t.was }
+      }
+      const turned: Array<{ sh: string; k: string; was: string; to: string }> = []
       for (const o of [...log, ...out]) {
         if (o.a !== this.actor || o.op !== 'cvc' || o.s <= (op.hv![this.actor] ?? 0) || (was && !o.at && o.s <= knew)) continue
         const s = canvasOf(doc, o.sh)
@@ -6579,9 +6590,12 @@ export class DashSync {
           const v = o.v[i], at = v && o.m[i] & 1 && typeof v.f === 'string' ? cx.addr(o.sh, k) : null, now = at === null ? undefined : s.cells[at]
           if (typeof now?.f !== 'string' || cx.decCell(v!, o.sh, k).cell.f !== now.f) return
           const f = this.followOne(parts, names, now.f, o.sh)
-          if (f !== now.f) (cells.get(o.sh) ?? cells.set(o.sh, {}).get(o.sh)!)[at!] = { ...now, f }
+          if (f === now.f || cells.get(o.sh)?.[at!]) return
+          ;(cells.get(o.sh) ?? cells.set(o.sh, {}).get(o.sh)!)[at!] = { ...now, f }
+          turned.push({ sh: o.sh, k, was: now.f, to: f })
         })
       }
+      if (turned.length) this.turned.set(moveId(op), turned)
       for (const [sheet, c] of cells) {
         const p: Patch[] = [{ op: 'setCanvasCells', sheet, cells: c, along: true }] // (what its author, or anybody, has typed there since is newer)
         out.push(...this.local(doc, p))
@@ -6781,6 +6795,11 @@ export class DashSync {
           for (const [k, c] of Object.entries(p.cells)) {
             const key = cx.key(p.sheet, k), at = cx === now ? k : now.addr(p.sheet, key)
             if (at === null) { if (ask(n, cvKey(key)) || ask(n, cvPKey(key))) clash = true; cells[k] = c; continue } // (in a line that this step brings back)
+            // What went after another cell that somebody else has moved since is no edit of theirs, and what this step says is made to
+            // follow as well (`movedSince`). But a cell that was pasted here and that they have moved on is not here to be taken back.
+            const r = this.reg(n, cvKey(key)), said = `${n} ${cvKey(key)}`, went = !!r && r[1].includes('!') && byOf(r) !== this.actor && typeof cur[at]?.f === 'string' && (['', this.actor].includes(r[1].split('!')[0]) || r[0] < m.from) && (this.outdone.get(said) ?? -1) < m.from
+            if (went && (p.along || p.moved)) { cells[k] = c; continue }
+            if (p.moved && this.whose(m, n, cvKey(key)) === 'clash') clash = true
             const v = halves(cur[at], c ?? null, cvMask(cur[at], c ?? null), n, [cvKey(key), cvPKey(key)], cvMerge)
             if (v !== undefined) cells[k] = v
           }
@@ -6990,8 +7009,8 @@ export class DashSync {
       case 'setCanvasCells': {
         const cells = Object.fromEntries(Object.entries(p.cells).flatMap(([k, c]) => { const key = a.key(p.sheet, k), to = b.addr(p.sheet, key); if (to === null) this.halved++; return to === null ? [] : [[to, c && this.cut(b, p.sheet, cvKey(key), known(p.sheet, 'cell', key, c) as CanvasCell)]] })) as typeof p.cells
         // (a move that is taken back: between the same cells, wherever they are by now; or it is only what was in them)
-        const go = (sh: string, axis: AxisName, lo: number, hi: number): [number, number] | null => { const c = (i: number): number | null => { const to = b.addr(sh, a.key(sh, axis === 'row' ? `A${i + 1}` : `${colToLetters(i)}1`)); return to === null ? null : axis === 'row' ? Number(/\d+$/.exec(to)![0]) - 1 : lettersToCol(/^[A-Z]+/.exec(to)![0]) }, x = c(lo), y = c(hi); return x !== null && y !== null && y - x === hi - lo ? [x, y] : null }
-        const { moved: v, ...rest } = p, runs = (l: Run[], axis: AxisName): Run[] | null => { const out = l.map(([lo, hi, to]): Run | null => { const x = go(v!.from, axis, lo, hi), y = go(v!.to, axis, to, to + hi - lo); return x && y ? [x[0], x[1], y[0]] : null }); return out.every((x) => x !== null) ? out as Run[] : null }, rows = v && runs(v.rows, 'row'), cols = v && runs(v.cols, 'col')
+        const go = (from: boolean, axis: AxisName, lo: number, hi: number): [number, number] | null => { const sh = from ? v!.from : v!.to, i0 = axis === 'row' ? v!.cols[0] : v!.rows[0], other = from ? i0[0] : i0[2], c = (i: number): number | null => { const to = b.addr(sh, a.key(sh, axis === 'row' ? `${colToLetters(other)}${i + 1}` : `${colToLetters(i)}${other + 1}`)); return to === null ? null : axis === 'row' ? Number(/\d+$/.exec(to)![0]) - 1 : lettersToCol(/^[A-Z]+/.exec(to)![0]) }, x = c(lo), y = c(hi); return x !== null && y !== null && y - x === hi - lo ? [x, y] : null }
+        const { moved: v, ...rest } = p, runs = (l: Run[], axis: AxisName): Run[] | null => { const out = l.map(([lo, hi, to]): Run | null => { const x = go(true, axis, lo, hi), y = go(false, axis, to, to + hi - lo); return x && y ? [x[0], x[1], y[0]] : null }); return out.every((x) => x !== null) ? out as Run[] : null }, rows = v && runs(v.rows, 'row'), cols = v && runs(v.cols, 'col')
         return some(cells) ? { ...rest, cells, ...(rows && cols ? { moved: { ...v!, rows, cols } } : {}) } : null
       }
       case 'setCanvasSizes': {

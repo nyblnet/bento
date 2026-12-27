@@ -120,6 +120,24 @@ for (const [what, k, v, want] of [['over a formula that follows', 'G1', 'typed',
   eq([A.see() === B.see(), k === 'H8' ? value(A, 'H8') : shows(A, k)], [true, k === 'H8' ? 21 : want], '…and an undo takes nothing of it away'); close(l)
 }
 
+{
+  const l = await room({ F3: 1, F4: 1, F5: 1, F6: 1, F8: 100, F9: 100, G1: '=SUM(F3:F6)', G2: '=F5' }), [A] = l
+  A.commit({ op: 'setSheetProps', sheet: 'g', props: { 'chart:x': { kind: 'bar' }, 'chartAt:x': { r: 9, c: 9, dx: 0, dy: 0, w: 300, h: 200 }, 'chartData:x': { series: [{ id: 'a', values: 'F5:F6' }] }, pageSetup: { printArea: 'F5:F6' } } })
+  const was = JSON.stringify(grid(A)); move(A, 'F8:F9', 'F5'); A.store.undo(); const one = JSON.stringify(grid(A)); A.store.redo(); A.store.undo()
+  const sorted = (s: string): string => JSON.stringify(Object.entries(JSON.parse(s).cells).sort()) + JSON.stringify(JSON.parse(s)['chartData:x']) + JSON.stringify(JSON.parse(s).pageSetup)
+  eq([sorted(one) === sorted(was), sorted(JSON.stringify(grid(A))) === sorted(was), shows(A, 'G1')], [true, true, '=SUM(F3:F6)'], 'undone, a sum, a chart and a print area that take in the place it was pasted on are as they were'); close(l)
+}
+await both('a range that somebody writes after the move, and the move taken back: it stays', { F1: 1, F2: 10, F3: 100, F4: 1000 }, (A) => move(A, 'F1', 'F5'), [], [], async (A, B) => { put(B, 'H8', '=SUM(F1:F5)'); await settle(30); A.store.undo(); await settle(40); eq([A.see() === B.see(), shows(B, 'H8'), value(B, 'H8')], [true, '=SUM(F1:F5)', 1111], '…with all that is in it') })
+await both('a range whose end followed, and the move taken back', { F1: 1, F5: 5, F7: 70 }, (A, B) => { move(A, 'F5', 'F9'); put(B, 'H8', '=SUM(F1:F5)') }, ['H8'], ['=SUM(F1:F9)'], async (A, B) => { A.store.undo(); await settle(40); eq([A.see() === B.see(), shows(B, 'H8')], [true, '=SUM(F1:F5)'], '…it is as it was written') })
+for (const [what, to] of [['on the sheet', 'g'], ['to another sheet', 'o']] as const) await both(`a row above is deleted at the same moment (${what})`, { C3: 9, A9: 1 }, (A, B, C) => { move(A, 'C3', 'E7', 'g', to); put(B, 'H8', '=C3+1'); C.commit({ op: 'shiftCanvas', sheet: 'g', axis: 'row', at: 0, count: -1 }) }, [], [], async (A, B) => { A.store.undo(); await settle(40); eq([A.see() === B.see(), shows(B, 'C2'), shows(B, 'H7'), value(B, 'H7')], [true, 9, to === 'g' ? '=C2+1' : '=Grid!C2+1', 10], '…and the move taken back') })
+await both('moved on by somebody else, and the first move taken back: it is not there twice', { B2: 5, D1: '=B2' }, (A) => move(A, 'B2', 'J5'), [], [], async (A, B) => { move(B, 'J5', 'K9'); await settle(30); A.store.undo(); await settle(40); eq([A.see() === B.see(), shows(B, 'B2'), shows(B, 'J5'), shows(B, 'K9'), value(B, 'D1')], [true, null, null, 5, 5], '…the undo is refused') })
+for (const heard of [true, false]) await both(`two move two cells of one formula${heard ? ', one after the other' : ''}, and the first takes it back`, { B2: 5, C2: 7, E9: '=B2+C2', E10: '=SUM(B2:C2)' }, (A, B) => { move(A, 'B2', 'J5'); if (!heard) move(B, 'C2', 'K5') }, [], [], async (A, B) => {
+  if (heard) { move(B, 'C2', 'K5'); await settle(30) }
+  A.store.undo(); await settle(40); eq([A.see() === B.see(), shows(B, 'B2'), shows(B, 'E9'), value(B, 'E9')], [true, 5, '=B2+K5', 12], '…only that one goes back')
+  B.store.undo(); await settle(40); eq([A.see() === B.see(), shows(A, 'E9'), value(A, 'E9')], [true, '=B2+C2', 12], '…and then the other')
+})
+await both('a formula that was moved, and what it names moved by somebody else', { B2: 5, C2: '=B2+1' }, (A) => move(A, 'C2', 'C9'), [], [], async (A, B) => { move(B, 'B2', 'K5'); await settle(30); A.store.undo(); await settle(40); eq([A.see() === B.see(), shows(B, 'C2'), shows(B, 'C9')], [true, '=K5+1', null], '…goes back as it is by now') })
+
 console.log('\nwhat comes from somebody else, or in a file, is looked at first')
 {
   // an honest move, and every value in what it adds to the edit replaced in turn: such an edit is dropped whole, and the next one arrives
@@ -135,7 +153,7 @@ console.log('\nwhat comes from somebody else, or in a file, is looked at first')
   const paths = (x: Any, at: Array<string | number> = []): Array<Array<string | number>> => (x && typeof x === 'object' ? [at, ...Object.keys(x).flatMap((q) => paths(x[q], [...at, Array.isArray(x) ? Number(q) : q]))] : [at])
   const place = (r: Any, c: Any, sh = 'g'): Any => ({ f: `\u0001${JSON.stringify(['=#REF!', [[0, [sh, [r, c, 0]]]]])}` })
   const more: Any[] = [{ mv: [place(0, 5)] }, { mv: [{ f: '=Secret!A1' }, { f: '=B2' }] }, { mv: [place(9e9, 5), place(4, 8)] }, { mv: [place(0, 99999), place(4, 8)] }, { mv: [place(0, 5, '__proto__'), place(4, 8)] }, { mv: Array.from({ length: 200_000 }, () => place(0, 5)) }, { mv: [{ ...place(0, 5), v: 'text of a cell' }, place(4, 8)] }, { hv: { a: 'x' } }, { hv: null }]
-  const tries: Array<[number, Any]> = [...(['mv', 'hv'] as const).flatMap((f) => paths(ops[k][f], [f]).flatMap((p) => bads.map((v): [number, Any] => [k, swap(ops[k], p, v)]))), ...paths(ops[rw].at, ['at']).flatMap((p) => bads.map((v): [number, Any] => [rw, swap(ops[rw], p, v)])), ...more.map((m): [number, Any] => [k, { ...cp(ops[k]), ...m }]), [rw, { ...cp(ops[rw]), at: ops[rw].at.map(() => [ops[rw].l + 1e9, 'zz']) }]]
+  const tries: Array<[number, Any]> = [...(['mv', 'hv'] as const).flatMap((f) => paths(ops[k][f], [f]).flatMap((p) => bads.map((v): [number, Any] => [k, swap(ops[k], p, v)]))), ...paths(ops[rw].at, ['at']).flatMap((p) => bads.map((v): [number, Any] => [rw, swap(ops[rw], p, v)])), ...more.map((m): [number, Any] => [k, { ...cp(ops[k]), ...m }]), [rw, { ...cp(ops[rw]), at: ops[rw].at.map(() => [ops[rw].l + 1e9, 'zz']) }], ...[`x!9999999999999999.${ops[rw].a}`, `x!${String(ops[rw].l).padStart(16, '0')}.somebody`, 'x'].map((w): [number, Any] => [rw, { ...cp(ops[rw]), at: ops[rw].at.map(() => [1, w]) }])]
   for (const [i, o] of tries) {
     if (JSON.stringify(o) === JSON.stringify(ops[i])) continue
     tried++
@@ -149,7 +167,7 @@ console.log('\nwhat comes from somebody else, or in a file, is looked at first')
     } catch (e) { if (!threw++) console.log(String((e as Error).stack).slice(0, 400)) }
   }
   eq([threw, half, stuck, ({} as Any).x === undefined, tried > 100], [0, 0, 0, true, true], `${tried} edits with one bad value each: none throws, none is half done, and the next edit arrives`)
-  const [d1, s1] = hear([...cp(ops).map((o: Any, i: number) => (i === rw ? { ...o, at: o.at.map(() => [o.l, '\uffff']) } : o)), { a: ops[0].a, s: ops[n0 - 1].s + 1, l: ops[n0 - 1].l + 1, op: 'cvc', sh: 'g', keys: ops[rw].keys, v: ops[rw].keys.map(() => ({ v: 'later' })), m: ops[rw].keys.map(() => 1) }])
+  const [d1, s1] = hear([...cp(ops).map((o: Any, i: number) => (i === rw ? { ...o, at: o.at.map((r: Any) => [o.l, `\uffff${r[1].slice(r[1].indexOf('!'))}`]) } : o)), { a: ops[0].a, s: ops[n0 - 1].s + 1, l: ops[n0 - 1].l + 1, op: 'cvc', sh: 'g', keys: ops[rw].keys, v: ops[rw].keys.map(() => ({ v: 'later' })), m: ops[rw].keys.map(() => 1) }])
   eq([shows({ doc: d1 }, 'G1'), s1.toJSON().mvs.length], ['later', 1], 'the latest stamp that one can have is older than the next edit')
   // a state: the same, by itself
   const st = cp(A.session.state.toJSON()); let off = 0

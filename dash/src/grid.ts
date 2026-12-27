@@ -2561,12 +2561,15 @@ export class Grid {
   /** what the sheets were called then, which is how the formulas in it name them */
   private clipNames = new Map<string, string>()
   private clipRenamed(): void {
+    const turn: Array<[string, string]> = []
     for (const x of this.store.doc.sheets) {
       const was = this.clipNames.get(x.id)
-      if (was === undefined || was === x.name) continue
-      for (const l of this.clip?.block ?? []) for (const c of l) if (c.f !== undefined) c.f = renameSheetRefs(c.f, was, x.name)
+      if (was !== undefined && was !== x.name) turn.push([was, x.name])
       this.clipNames.set(x.id, x.name)
     }
+    // (first all of them to names that nobody has: two may have changed theirs with each other)
+    const mid = (i: number): string => `\u0002${i}`
+    if (turn.length) for (const l of this.clip?.block ?? []) for (const c of l) if (c.f !== undefined) c.f = turn.reduce((f, [, to], i) => renameSheetRefs(f, mid(i), to), turn.reduce((f, [was], i) => renameSheetRefs(f, was, mid(i)), c.f))
   }
   /** the rows and columns that were cut from a spreadsheet, each with its place in the block; `all`: whole ones */
   private cutRuns: { rows: Run[]; cols: Run[]; all?: 'row' | 'col'; stays?: boolean } | null = null

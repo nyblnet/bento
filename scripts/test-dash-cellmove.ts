@@ -137,5 +137,30 @@ for (let seed = first; seed < first + many; seed++) {
 }
 eq([wrong, compared > many], [0, true], `${many} workbooks: ${compared} formulas show the same as before the move (${left} hang on what was written over or on part of a range)`)
 
+// Several moves in the store of one window, one over the other, also over what a sum, a chart, a name and the print area take in: each undo
+// gives exactly the workbook before that step, and each redo the one after it.
+{
+  const { Store } = await import('../dash/src/store.ts')
+  let bad = 0, steps = 0
+  for (let seed = first; seed < first + Math.min(many, 600); seed++) {
+    const R = rnd(seed * 7919), n = (k: number): number => Math.floor(R() * k), cells: Any = {}, any = (): string => a1(n(8), n(7))
+    const wide = (): string => { const r = n(6), c = n(5); return `${a1(r, c)}:${a1(r + n(3), c + n(3))}` }
+    for (let i = 0; i < 25; i++) cells[any()] = R() < 0.5 ? { v: n(50) } : { f: R() < 0.5 ? `=${any()}+1` : `=SUM(${wide()})` }
+    const props = { 'chartData:x': { series: [{ id: 'a', values: wide() }] }, pageSetup: { printArea: wide() }, validations: [{ ref: wide(), rule: { kind: 'number', min: 1 } }], 'cfRule:x': { ref: wide(), n: 1, rule: { op: 'formula', f: `=$${col(n(7))}$${1 + n(8)}>1`, bg: 'red' } } }
+    const store = new Store(doc(cells, props, {}, { N: { ref: `Sheet1!${any()}` } }) as Any), now = (): string => canon(store.doc.sheets) + canon(store.doc.names), seen = [now()]
+    for (let k = 0; k < 4; k++) {
+      const r = n(7), c = n(6), h = n(2), w = n(2), m: Any = { from: 's', to: R() < 0.8 ? 's' : 'o', rows: [[r, r + h, n(7)]], cols: [[c, c + w, n(6)]] }, src = sheet(store.doc, 's').cells, clip: Any = {}, none: Any = {}
+      for (let y = 0; y <= h; y++) for (let x = 0; x <= w; x++) { const from = a1(r + y, c + x); clip[a1(m.rows[0][2] + y, m.cols[0][2] + x)] = src[from] ?? null; if (src[from]) none[from] = null }
+      store.commit([{ op: 'setCanvasCells', sheet: 's', cells: none, soft: true }] as Any)
+      const step = store.lastStep()!
+      store.commit([{ op: 'setCanvasCells', sheet: m.to, cells: movedCells(store.doc, m, clip), moved: m }, ...planMove(store.doc, m)] as Any)
+      store.joined(step); seen.push(now()); steps++
+    }
+    const go = (what: 'undo' | 'redo', k: number): void => { store[what](); if (now() !== seen[k] && !bad++) console.log(`  seed ${seed}: ${what} ${k}`) }
+    for (let turn = 0; turn < 2; turn++) { for (let k = 3; k >= 0; k--) go('undo', k); for (let k = 1; k <= 4; k++) go('redo', k) }
+  }
+  eq(bad, 0, `${steps} moves one over the other, each undone and made again twice: exactly as before and after`)
+}
+
 console.log(failures ? `\n${failures} of ${checks} checks FAILED` : `\n${checks} checks, all as they should be`)
 process.exit(failures ? 1 : 0)

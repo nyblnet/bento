@@ -19,7 +19,8 @@ import { whatGoesBack, type Patch } from './store.ts'
 
 /** lines `lo` to `hi` (0-based) that begin at `to` now */
 export type Run = [lo: number, hi: number, to: number]
-export interface Move { from: string; to: string; rows: Run[]; cols: Run[] }
+/** `whole`: only what went as a whole follows, and no end of a range alone (a move that is taken back: what it had changed is known) */
+export interface Move { from: string; to: string; rows: Run[]; cols: Run[]; whole?: true }
 
 /** where lines lo to hi are now, if all of them moved together */
 const place = (runs: readonly Run[], lo: number, hi: number): [number, number] | null => { const r = runs.find((x) => x[0] <= lo && x[1] >= hi); return r ? [lo + r[2] - r[0], hi + r[2] - r[0]] : null }
@@ -43,7 +44,7 @@ function unit(m: Move, names: SheetNames, u: RefUnit, self: string, now: string,
   let r: [number, number] = [Math.min(u.from.row, to.row), Math.max(u.from.row, to.row)], c: [number, number] = [Math.min(u.from.col, to.col), Math.max(u.from.col, to.col)], at = on, went = false
   if (on === m.from) {
     const R = place(m.rows, ...r), C = place(m.cols, ...c)
-    if (R && C) { r = R; c = C; at = m.to; went = true } else if (u.to && !u.whole && m.from === m.to) {
+    if (R && C) { r = R; c = C; at = m.to; went = true } else if (u.to && !u.whole && m.from === m.to && !m.whole) {
       const edge = (runs: readonly Run[], x: [number, number]): [number, number] | null => {
         const a = place(runs, x[0], x[0]), b = place(runs, x[1], x[1])
         if (!a === !b) return null
@@ -127,6 +128,7 @@ export function planMove(doc: DashDoc, m: Move, also: Patch[] = [], dead = true)
     for (const k of Object.keys(rec)) {
       const v = also.reduce<unknown>((x, p) => (p.op === 'setSheetProps' && p.sheet === s.id && k in p.props ? p.props[k] : x), rec[k])
       if (!isObj(v)) continue
+      if (m.whole && (k.startsWith('chartData:') || k === 'pageSetup')) continue // (an area, whatever is in it: nothing tells one from before the move)
       if (k.startsWith('chartData:')) {
         const to = chart(m, names, s.id, v)
         if (!same(to, v)) put(s.id, k, to)
@@ -137,7 +139,7 @@ export function planMove(doc: DashDoc, m: Move, also: Patch[] = [], dead = true)
         if (!same(to, v)) put(s.id, k, to)
       } else if (k.startsWith(CELL_RULE) && isObj(v.rule) && typeof v.rule.f === 'string') {
         // the cells that a rule names with both `$`: the others are a distance from the cell that asks (relform.ts)
-        const f = mapRefs(v.rule.f, (u) => { const [a, b] = [u.from, u.to ?? u.from], text = (u.whole === 'col' || (a.absRow && b.absRow)) && (u.whole === 'row' || (a.absCol && b.absCol)) ? unit(m, names, u, s.id, s.id, dead) : u.text; return text.includes('!') ? u.text : text })
+        const f = mapRefs(v.rule.f, (u) => { const [a, b] = [u.from, u.to ?? u.from], text = (u.whole === 'col' || (a.absRow && b.absRow)) && (u.whole === 'row' || (a.absCol && b.absCol)) ? unit(m, names, u, s.id, s.id, dead) : u.text; return text !== REF_ERR && text.includes('!') ? u.text : text })
         if (f !== v.rule.f) put(s.id, k, { ...v, rule: { ...v.rule, f } })
       }
     }
@@ -156,7 +158,7 @@ export function planMove(doc: DashDoc, m: Move, also: Patch[] = [], dead = true)
 function alsoBack(doc: DashDoc, m: Move, step: readonly Patch[]): Patch[] {
   const put = new Set(step.flatMap((p) => (p.op === 'setCanvasCells' ? Object.keys(p.cells).map((k) => `${p.sheet} ${k}`) : p.op === 'setOverrides' ? p.keys.map((k) => `${p.sheet} ${k}`) : p.op === 'setSheetProps' ? [...Object.keys(p.props), ...(p.drop ?? [])].map((k) => `${p.sheet} ${k}`) : p.op === 'setColumn' ? [`${p.sheet} ${p.col}`] : p.op === 'setDocProps' ? Object.keys(p.props) : [])))
   const less = <T,>(sheet: string, l: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(l).filter(([k]) => !put.has(`${sheet} ${k}`)))
-  return planMove(doc, m, [], false).flatMap((p): Patch[] => {
+  return planMove(doc, { ...m, whole: true }, [], false).flatMap((p): Patch[] => {
     if (p.op === 'setCanvasCells') { const cells = less(p.sheet, p.cells); return Object.keys(cells).length ? [{ ...p, cells }] : [] }
     if (p.op === 'setOverrides') { const l = Object.entries(less(p.sheet, Object.fromEntries(p.keys.map((k, i) => [k, p.v[i]])))); return l.length ? [{ ...p, keys: l.map(([k]) => k), v: l.map(([, v]) => v) }] : [] }
     if (p.op === 'setSheetProps') { const props = less(p.sheet, p.props), drop = (p.drop ?? []).filter((k) => !put.has(`${p.sheet} ${k}`)), { drop: _d, ...rest } = p; return Object.keys(props).length || drop.length ? [{ ...rest, props, ...(drop.length ? { drop } : {}) }] : [] }
