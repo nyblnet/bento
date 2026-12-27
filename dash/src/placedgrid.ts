@@ -284,7 +284,7 @@ export function newTableName(doc: DashDoc): string {
 export function tableNameProblem(doc: DashDoc, name: string, self?: string): 'invalid' | 'taken' | null {
   if (!/^[A-Za-z_\\][A-Za-z0-9_.]{0,254}$/.test(name)) return 'invalid'
   // A name that is also a cell address (`AB12`) or R1C1 would be ambiguous.
-  if (parseRef(name) || /^[rRcC]$/.test(name)) return 'invalid'
+  if (parseRef(name) || /^(?:r\d*(?:c\d*)?|c\d*)$/i.test(name)) return 'invalid'
   const low = name.toLowerCase()
   return doc.sheets.some((s) => s.id !== self && (s.name.toLowerCase() === low || (s.kind === 'table' && (s as TableSheet).tableName?.toLowerCase() === low))) ? 'taken' : null
 }

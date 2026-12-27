@@ -24954,7 +24954,10 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 ## 2026-12-27 — dash: a placed table is a table in the Excel file
 
 - **The cells are written with the spreadsheet, and a `<table>` part makes a table of them** (`placedParts` in `dash/src/xlsx.ts`). Formulas elsewhere that name the table keep going out as addresses.
-- **A calculated column goes out as its formula only where that comes to what the table shows in every row**, worked out here before the file is written; else as its values, and that is said. A value typed over one row makes it values.
+- **A calculated column goes out as its formula only where that comes to what the table shows in every row**, worked out before the file is written with days as the numbers they are in Excel (`LEFT(Due,4)` is 2026 here and 4602 there); else as its values, and that is said. A value typed over one row makes it values.
+- **The next row that somebody types in Excel gets the formula** (`calculatedColumnFormula`) where the table's name and headings have no sign that Excel's brackets have a use for. Otherwise the formula names cells.
+- **Rules, lists and colours by value go along.** A rule that is a formula, and a formula in a single cell, do not, and that is said.
+- **A heading is made the same, letter for letter, in the cell and in the table's part** (`headText`): one kind of line break, no tabs.
 - **A total goes out as its own formula** (`totalsRowFunction="custom"`): Excel's kinds of total leave out the rows a filter hides, which would be another number than here.
 - **No table where Excel would not open the file or ask to repair it:** headings empty or alike, no rows, the spreadsheet's own filter reaching into it. Then plain cells, and why.
 - **A table's name is made one that Excel takes** and that nothing else in the file has. A dataset with totals was called `T1` there, which is a cell.

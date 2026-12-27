@@ -77,6 +77,7 @@ import { ownColumns } from './colnames.ts'
 import { boundNames, fromXlsxFormula, toXlsxFormula, XLFN_LIVE } from './xlfn.ts'
 import { seenColumns } from './seencolumns.ts'
 import { flattenPlaced } from './tableize.ts'
+import type { Judged } from './placement.ts'
 import { resolveStructured, tableIndex } from './structured.ts'
 import { filterFromXlsx, filterToXlsx, general, type SeenCell, type Xml } from './xlsxfilter.ts'
 import { formatCode, isNumberCode } from './numfmt.ts'
@@ -3569,21 +3570,21 @@ export async function exportXlsx(
   })
   const asTables = new Map<string, string>()
   for (const s of tables) {
-    if (s.kind !== 'table' || typeof s.tableName !== 'string' || !/^[A-Za-z_][A-Za-z0-9_.]*$/.test(s.tableName) || parseRef(s.tableName)) continue
-    const cols = s.columns.map((c) => c.name.trim().toLowerCase())
+    if (s.kind !== 'table' || typeof s.tableName !== 'string' || !/^[A-Za-z_][A-Za-z0-9_.]*$/.test(s.tableName) || isAddress(s.tableName)) continue
+    const cols = s.columns.map((c) => headText(c.name).trim().toLowerCase())
     if (cols.length && s.rids.length && cols.every(Boolean) && new Set(cols).size === cols.length && ![...asTables.values()].some((n) => n.toLowerCase() === s.tableName!.toLowerCase())
       && !Object.keys(doc.names ?? {}).some((n) => n.toLowerCase() === s.tableName!.toLowerCase())) asTables.set(s.id, s.tableName)
   }
   // No two tables of a file have one name, and none has that of a name or of a cell (T1 is one).
   const takenNames = new Set([...[...asTables.values()], ...Object.keys(doc.names ?? {})].map((n) => n.toLowerCase()))
   const nameFor = (wish: string): string => {
-    const w = wish.trim().replace(/[^\p{L}\p{N}_.]+/gu, '_').slice(0, 200), base = /^[\p{L}_]/u.test(w) && !parseRef(w) && !/^(?:r\d*c?\d*|c\d*)$/i.test(w) ? w : w && /[\p{L}\p{N}]/u.test(w) ? `_${w}` : 'Table1'
+    const w = wish.trim().replace(/[^\p{L}\p{N}_.]+/gu, '_').slice(0, 200), base = /^[\p{L}_]/u.test(w) && !isAddress(w) ? w : w && /[\p{L}\p{N}]/u.test(w) ? `_${w}` : 'Table1'
     let n = base
     for (let i = 2; takenNames.has(n.toLowerCase()); i++) n = `${base}_${i}`
     takenNames.add(n.toLowerCase())
     return n
   }
-  const placedTables = placedParts(flat, nameFor, findings, tables.length)
+  const placedTables = placedParts(flat, nameFor, findings, tables.length, styles)
   const index = tableIndex(doc, new Map()), named = new Set([...asTables.values()].map((n) => n.toLowerCase()))
   const words = documentNames(doc.names)
   const refs: ExcelRefs = {
@@ -3592,6 +3593,7 @@ export async function exportXlsx(
     tables: asTables,
     nameFor,
     given: placedTables.given,
+    marks: placedTables.marks,
     plain: (src, sheet, row) => (src.includes('[') ? mapStructured(src, (name, spec, text) => (named.has(name.toLowerCase()) ? text : resolveStructured(index, name, spec, { sheetId: sheet, row }) ?? text)) : src),
     datasets: new Set(tables.filter((s) => s.kind === 'table').map((s) => s.name.toLowerCase())),
     renamed: tables.map((s, i) => ({ from: s.name, to: names[i] })).filter((r) => r.from !== r.to),
@@ -3746,6 +3748,8 @@ interface ExcelRefs {
   nameFor(wish: string): string
   /** a formula that goes out as it is, and what it came to: by sheet, by cell (the calculated columns of a table on a spreadsheet) */
   given: ReadonlyMap<string, ReadonlyMap<string, { f: string; v: unknown }>>
+  /** the rules and colours of the tables on a spreadsheet, by its id */
+  marks: ReadonlyMap<string, { cf: string; dv: string[] }>
   /** `Sales[Amount]` as cells, for a formula at this row of this sheet, where Excel gets no such table */
   plain(src: string, sheet: string, row: number): string
 }
@@ -3832,7 +3836,7 @@ function writeSheet(
   const out: string[] = []
   let sparklines = 0
   out.push(`<row r="1">${cols.map((c, i) =>
-    `<c r="${colToLetters(i)}1" s="${headStyle}" t="s"><v>${strings.id(c.name)}</v></c>`).join('')}</row>`)
+    `<c r="${colToLetters(i)}1" s="${headStyle}" t="s"><v>${strings.id(headText(c.name))}</v></c>`).join('')}</row>`)
 
   for (let r = 0; r < rows; r++) {
     const cells: string[] = []
@@ -4018,7 +4022,7 @@ function writeSheet(
       `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
       '<sheetFormatPr defaultRowHeight="15"/>' +
       (widths ? `<cols>${widths}</cols>` : '') +
-      `<sheetData>${out.join('')}${totalsXml}</sheetData>${guardXml(sheet)}${cf.xml}${dv}${links.xml}${print.tail}` +
+      `<sheetData>${out.join('')}${totalsXml}</sheetData>${guardXml(sheet)}${cf.xml}${validations(dv)}${links.xml}${print.tail}` +
       (table ? '<tableParts count="1"><tablePart r:id="rIdT"/></tableParts>' : '') +
       '</worksheet>',
     links: links.rels,
@@ -4037,7 +4041,8 @@ const ALLOWED = ['formatCells', 'formatColumns', 'formatRows', 'insertColumns', 
 
 const cutTo = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0, n - 1)}…`)
 /** An address as Excel takes one: no sign in it that a URI may not have, and a % only before two digits. */
-const uri = (href: string): string => (/^[a-z]+:\/\/[^/?#]*/i.exec(href)?.[0] ?? '') + href.replace(/^[a-z]+:\/\/[^/?#]*/i, '').replace(/%(?![0-9A-Fa-f]{2})/g, '%25').replace(/[[\]|^`{}\\<>"\s]/g, (c) => encodeURIComponent(c))
+const V6 = /^[a-z]+:\/\/(?:[^/?#@[\]]*@)?\[[\da-f:.]+\](?::\d+)?(?=[/?#]|$)/i // (the one place where brackets stay)
+const uri = (href: string): string => (V6.exec(href)?.[0] ?? '') + href.replace(V6, '').replace(/%(?![0-9A-Fa-f]{2})/g, '%25').replace(/[[\]|^`{}\\<>"\s]/g, (c) => encodeURIComponent(c))
 
 /** As many as a worksheet of Excel's may have */
 const MAX_LINKS = 65_530
@@ -4308,6 +4313,8 @@ function writeGridSheet(
   const dv = canvasRules(sheet)
     .map((e) => ruleXml(e.rule, e.ref, sheet.name, e.ref, findings))
     .filter(Boolean)
+  const marks = refs.marks.get(sheet.id)
+  dv.push(...(marks?.dv ?? []))
 
   if (sparklines) {
     findings.push({
@@ -4326,8 +4333,8 @@ function writeGridSheet(
       `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
       `<sheetFormatPr defaultRowHeight="15"${sheetFormatPrOutline(sheet)}/>` +
       (widths ? `<cols>${widths}</cols>` : '') +
-      `<sheetData>${out.join('')}</sheetData>${guardXml(sheet)}${filter?.xml ?? ''}${mergeCellsXml(sheet as { merges?: unknown })}` +
-      (dv.length ? `<dataValidations count="${dv.length}">${dv.join('')}</dataValidations>` : '') +
+      `<sheetData>${out.join('')}</sheetData>${guardXml(sheet)}${filter?.xml ?? ''}${mergeCellsXml(sheet as { merges?: unknown })}${marks?.cf ?? ''}` +
+      validations(dv) +
       links.xml + print.tail +
       '</worksheet>',
     links: links.rels,
@@ -4335,59 +4342,123 @@ function writeGridSheet(
   }
 }
 
-/** a heading in a table's part, letter for letter as in its cell */
-const headXml = (name: string): string => escapeXml(name).replace(/\n/g, '_x000a_').replace(/\r/g, '_x000d_')
+/** a name that Excel reads as a cell: AB12, R1C1 */
+const isAddress = (name: string): boolean => parseRef(name) !== null || /^(?:r\d*(?:c\d*)?|c\d*)$/i.test(name)
+
+/** A heading as Excel can have it in the cell and, letter for letter, in the table's part: one kind of line break, no tab, nothing that XML has no sign for. */
+const headText = (name: unknown): string => String(name ?? '').replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(/[\u0000-\u0009\u000b-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
+const headXml = (name: string): string => escapeXml(headText(name)).replace(/\n/g, '_x000a_')
+
+/** What takes a date as a day and comes to the same with the number that Excel has for it */
+const WITH_DAYS = new Set(['YEAR', 'MONTH', 'DAY', 'WEEKDAY', 'WEEKNUM', 'ISOWEEKNUM', 'HOUR', 'MINUTE', 'SECOND', 'EDATE', 'EOMONTH', 'DATEDIF', 'DAYS', 'NETWORKDAYS', 'WORKDAY', 'TODAY', 'NOW', 'DATE', 'IF', 'AND', 'OR', 'NOT', 'MIN', 'MAX', 'ABS', 'ROUND', 'INT', 'IFERROR'])
+/** 1 March 1900: before it Excel counts days otherwise, and before 1900 not at all */
+const FIRST_DAY = 61
+
+type Marks = { cf: string; dv: string[]; priority: number }
+type Given = Map<string, Map<string, { f: string; v: unknown }>>
+
+/**
+ * The calculated columns of a table whose formulas come to what the table shows in every row WHEN EXCEL WORKS THEM OUT, by their place:
+ * worked out here with days and times as the numbers they are in the file (`LEFT(Due,4)` is a year here and 4602 there). Its totals are
+ * worked out with them. A formula of a table reads its own row, so the table alone is enough.
+ */
+function asExcelHas(p: Judged, host: CanvasSheet, mine: ReturnType<typeof flattenPlaced>['formulas'], rows: number): { live: Set<number>; totals: Map<string, unknown> } {
+  const { rect } = p, cells: Record<string, CanvasCell> = {}, days = new Set<number>(), old = new Set<number>()
+  const inFile = (v: unknown, fmt: unknown): unknown => { if (typeof v !== 'string' || !isTemporalPattern(fmt)) return v; const n = numberIn(v); return n === null ? v : n }
+  for (let c = rect.c0; c <= rect.c1; c++) for (let r = rect.r0; r <= rect.r1; r++) {
+    const k = `${colToLetters(c)}${r + 1}`, x = host.cells[k]
+    if (!x) continue
+    const v = r > rect.r0 && r <= rect.r0 + rows ? inFile(x.v, x.format) : x.v
+    if (v !== x.v) { days.add(c); if (typeof v === 'number' && v >= 1 && v < FIRST_DAY || (v as number) < 0) old.add(c) }
+    cells[k] = x.f !== undefined ? { f: x.f } : { v: v as CanvasCell['v'] }
+  }
+  // Which columns a formula reads, and those that they read in turn
+  const reads = new Map(mine.map((m) => { const l = new Set<number>(); mapRefs([...m.at.values()][0].f, (u) => { l.add(u.from.col); return u.text }); return [rect.c0 + m.col, l] as const }))
+  const all = (c: number, seen = new Set<number>()): Set<number> => { for (const x of reads.get(c) ?? []) if (!seen.has(x)) { seen.add(x); all(x, seen) } return seen }
+  const may = mine.filter((m) => {
+    const l = all(rect.c0 + m.col), f = [...m.at.values()][0].f
+    if ([...l].some((c) => old.has(c)) || old.has(rect.c0 + m.col)) return false
+    if (![...l].some((c) => days.has(c))) return true
+    const bare = f.replace(/"(?:[^"]|"")*"/g, '""')
+    return !/"[^"]*\d[^"]*"/.test(f) && !bare.includes('&') && [...bare.matchAll(/([A-Za-z_][\w.]*)\s*\(/g)].every((m) => WITH_DAYS.has(m[1].toUpperCase()))
+  })
+  const work = (with_: typeof mine) => recalcWorkbook(workbookSources({ format: 'bento/dash', version: 1, docId: '', title: '', sheets: [{ ...host, id: 'x', cells: { ...cells, ...Object.fromEntries(with_.flatMap((m) => [...m.at].map(([k, y]) => [k, { f: y.f }] as const))) } } as CanvasSheet] } as unknown as DashDoc)).get('x')?.values
+  const at = (k: string): string => { const q = parseRef(k)!; return cellKey(q.row, q.col) }
+  const same = (a: unknown, b: unknown): boolean => (typeof a === 'number' && typeof b === 'number' ? a === b || Math.abs(a - b) <= 1e-12 * Math.max(Math.abs(a), Math.abs(b)) : isErr(a) || isErr(b) ? String(a) === String(b) : a === b)
+  // Again without those that come to something else, until all agree: another may read the column.
+  let good = may, got = may.length || rect.r1 > rect.r0 + rows ? work(may) : undefined
+  for (;;) {
+    const l = good.filter((m) => [...m.at].every(([k, y]) => {
+      const v = got?.get(at(k)), want = inFile(y.v, host.cells[k]?.format)
+      // (an empty text looks like nothing; nothing itself is 0 in a cell of Excel)
+      return want === null || want === undefined || want === '' ? v === '' : same(v, want)
+    }))
+    if (l.length === good.length) break
+    good = l
+    got = work(good)
+  }
+  const totals = new Map<string, unknown>()
+  for (let c = rect.c0; c <= rect.c1; c++) { const k = `${colToLetters(c)}${rect.r1 + 1}`; if (rect.r1 > rect.r0 + rows && host.cells[k]?.f) totals.set(k, got?.get(at(k)) ?? null) }
+  return { live: new Set(good.map((m) => m.col)), totals }
+}
 
 /**
  * The tables that sit on spreadsheets, as Excel's own: their cells are written with the spreadsheet (`flattenPlaced`), and this is what
  * makes a table of them. One that Excel would not have stays plain cells, and that is said. A calculated column goes out as its formula
- * where that comes to the same in every row, else as its values.
+ * where that comes to the same in every row, else as its values. Rules and colours by value go along either way.
  */
-function placedParts(flat: ReturnType<typeof flattenPlaced>, nameFor: (wish: string) => string, findings: XlsxFinding[], from: number): { parts: Array<{ on: string; id: number; xml: string }>; given: Map<string, Map<string, { f: string; v: unknown }>> } {
-  const parts: Array<{ on: string; id: number; xml: string }> = [], given = new Map<string, Map<string, { f: string; v: unknown }>>()
-  let results: ReturnType<typeof recalcWorkbook> | undefined
-  for (const { table, at, rect } of flat.placed) {
+function placedParts(flat: ReturnType<typeof flattenPlaced>, nameFor: (wish: string) => string, findings: XlsxFinding[], from: number, styles: StyleBook): { parts: Array<{ on: string; id: number; xml: string }>; given: Given; marks: Map<string, Marks> } {
+  const parts: Array<{ on: string; id: number; xml: string }> = [], given: Given = new Map(), marks = new Map<string, Marks>()
+  for (const p of flat.placed) {
+    const { table, at, rect } = p
     const cols = table.columns, rows = table.rids.reduce((n, [, k]) => n + k, 0), host = flat.doc.sheets.find((s) => s.id === at.on) as CanvasSheet
-    const heads = cols.map((c) => c.name), over = parseRange(String((host.filter as { ref?: unknown } | undefined)?.ref ?? ''))
+    const heads = cols.map((c) => headText(c.name)), over = parseRange(String((host.filter as { ref?: unknown } | undefined)?.ref ?? ''))
+    heads.forEach((h, i) => { const k = `${colToLetters(rect.c0 + i)}${rect.r0 + 1}`; if (typeof host.cells[k]?.v === 'string' && host.cells[k].v !== h) host.cells[k] = { ...host.cells[k], v: h } }) // (`flat.doc` is a copy)
     const why = !rows ? t('it has no rows')
-      : !cols.length || heads.some((h) => typeof h !== 'string' || !h.trim() || h.length > 255) || new Set(heads.map((h) => h.trim().toLowerCase())).size !== heads.length ? t('Excel needs every heading of a table filled in and different')
+      : !cols.length || heads.some((h) => !h.trim() || h.length > 255) || new Set(heads.map((h) => h.trim().toLowerCase())).size !== heads.length ? t('Excel needs every heading of a table filled in and different')
         : over && over.from.row <= rect.r1 && (over.to ?? over.from).row >= rect.r0 && over.from.col <= rect.c1 && (over.to ?? over.from).col >= rect.c0 ? t('the filter of the spreadsheet reaches into it')
           : rect.r1 >= SHEET_MAX_ROWS || rect.c1 >= SHEET_MAX_COLS ? t('it goes past the last row or column of Excel') : ''
-    const as = flat.formulas.filter((x) => x.table === table.id)
     if (why) findings.push({ code: 'table-flattened', sheet: table.name, message: t('“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells: {why}.', { sheet: table.name, why }) })
     const name = why ? '' : nameFor(table.tableName ?? table.name), id = from + parts.length + 1
-    // `B3*C3` in row 3 of the table is `Sales[[#This Row],[Qty]]*…`: what Excel fills the next row with
-    const said = (f: string, row: number): string => mapRefs(f.replace(/^=/, ''), (u) => (u.sheet || u.to || u.from.row !== row || u.from.col < rect.c0 || u.from.col > rect.c1 ? u.text : `${name}[[#This Row],[${heads[u.from.col - rect.c0].replace(/['[\]#@]/g, "'$&")}]]`))
-    const live = new Map<number, string>()
-    for (const x of as) {
-      const l = given.get(at.on) ?? new Map<string, { f: string; v: unknown }>()
-      given.set(at.on, l)
-      for (const [k, y] of x.at) l.set(k, { f: why ? y.f.replace(/^=/, '') : said(y.f, parseRef(k)!.row), v: y.v })
-      if (!why) live.set(x.col, said([...x.at][0][1].f, rect.r0 + 1))
+    const mine = flat.formulas.filter((x) => x.table === table.id), { live, totals } = asExcelHas(p, host, mine, rows)
+    const out = given.get(at.on) ?? new Map<string, { f: string; v: unknown }>()
+    given.set(at.on, out)
+    for (const [k, v] of totals) out.set(k, { f: host.cells[k].f!.replace(/^=/, ''), v })
+    // `B3*C3` in row 3 of the table is `Sales[[#This Row],[Qty]]*…`: what Excel fills the next row with. In a name or a heading with a
+    // sign that these brackets have a use for, or with letters that not every reader of them knows, it stays B3*C3, and is not filled.
+    const words = !why && /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name), plain = (h: string): boolean => h === h.trim() && !/['[\]#@\n]|_x[0-9a-f]{4}_/i.test(h), column = new Map<number, string>()
+    for (const x of mine) if (live.has(x.col)) {
+      const [k0, first] = [...x.at][0], row = parseRef(k0)!.row
+      let ok = words
+      const said = mapRefs(first.f.replace(/^=/, ''), (u) => { const h = heads[u.from.col - rect.c0]; if (u.sheet || u.to || u.from.row !== row || h === undefined || !plain(h)) { ok = false; return u.text } return `${name}[[#This Row],[${h}]]` })
+      if (ok) column.set(x.col, said)
+      for (const [k] of x.at) if (!host.cells[k]) host.cells[k] = {} // (one that shows nothing has its formula all the same)
+      for (const [k, y] of x.at) out.set(k, { f: ok ? said : y.f.replace(/^=/, ''), v: y.v })
     }
-    // (a total with what it comes to, for whoever shows the file without working it out)
-    if (rect.r1 > rect.r0 + rows) for (let c = rect.c0; c <= rect.c1; c++) {
-      const k = `${colToLetters(c)}${rect.r1 + 1}`, f = host.cells[k]?.f
-      if (!f) continue
-      results ??= recalcWorkbook(workbookSources(flat.doc), flat.doc.modified)
-      const l = given.get(at.on) ?? new Map<string, { f: string; v: unknown }>()
-      given.set(at.on, l)
-      l.set(k, { f: f.replace(/^=/, ''), v: results.get(at.on)?.values.get(cellKey(rect.r1, c)) ?? null })
-    }
-    for (const [i, c] of cols.entries()) if (typeof c.formula === 'string' && c.formula.trim() && !as.some((x) => x.col === i)) {
+    for (const [i, c] of cols.entries()) if (typeof c.formula === 'string' && c.formula.trim() && !live.has(i)) {
       findings.push({ code: 'formula-column', sheet: table.name, column: c.name, message: t('“{column}” of “{sheet}” goes out with its values, not its formula ({formula}): in the cells of Excel that would not come to the same in every row.', { column: c.name, sheet: table.name, formula: c.formula }) })
     }
+    const single = Object.entries(table.cells ?? {}).filter(([k, c]) => typeof c?.f === 'string' && !cols.find((x) => k.startsWith(`${x.id}:`))?.formula).length
+    if (single) findings.push({ code: 'formula-column', sheet: table.name, message: t('Formulas in single cells of “{sheet}” go out as the values they have now: {n}.', { sheet: table.name, n: single }) })
+    // Rules and colours, where the table sits
+    const m = marks.get(at.on) ?? { cf: '', dv: [], priority: 0 }
+    marks.set(at.on, m)
+    m.dv.push(...writeValidations(cols, rows, table.name, findings, function* (c) { const i = cols.indexOf(c); for (let r = 1; r <= rows; r++) yield host.cells[`${colToLetters(rect.c0 + i)}${rect.r0 + r + 1}`]?.v }, { r: rect.r0, c: rect.c0 }))
+    const cf = writeCondFmt((table as { condfmt?: unknown }).condfmt, cols, rows, (st) => styles.dxf(st), isoToSerial, { r: rect.r0, c: rect.c0, priority: m.priority })
+    m.cf += cf.xml
+    m.priority += cf.xml.split('<cfRule').length - 1
+    if (cf.skipped) findings.push({ code: 'conditional-format', sheet: table.name, message: t('Conditional formatting rules on “{sheet}” left out of the file, having no Excel equivalent here ({why}): {n}.', { n: cf.skipped, sheet: table.name, why: cf.reasons.join(', ') }) })
     if (why) continue
-    const box = (last: number): string => `${colToLetters(rect.c0)}${rect.r0 + 1}:${colToLetters(rect.c1)}${last + 1}`, totals = rect.r1 > rect.r0 + rows
-    parts.push({ on: at.on, id, xml: `${DECL}<table xmlns="${MAIN_NS}" id="${id}" name="${escapeXml(name)}" displayName="${escapeXml(name)}" ref="${box(rect.r1)}" headerRowCount="1"${totals ? ' totalsRowCount="1"' : ' totalsRowShown="0"'}>` +
+    const box = (last: number): string => `${colToLetters(rect.c0)}${rect.r0 + 1}:${colToLetters(rect.c1)}${last + 1}`, total = rect.r1 > rect.r0 + rows
+    parts.push({ on: at.on, id, xml: `${DECL}<table xmlns="${MAIN_NS}" id="${id}" name="${escapeXml(name)}" displayName="${escapeXml(name)}" ref="${box(rect.r1)}" headerRowCount="1"${total ? ' totalsRowCount="1"' : ' totalsRowShown="0"'}>` +
       `<autoFilter ref="${box(rect.r0 + rows)}"/><tableColumns count="${cols.length}">` +
-      cols.map((_c, i) => {
-        const f = live.get(i), total = totals ? host.cells[`${colToLetters(rect.c0 + i)}${rect.r1 + 1}`]?.f : undefined
+      heads.map((h, i) => {
+        const f = column.get(i), sum = total ? host.cells[`${colToLetters(rect.c0 + i)}${rect.r1 + 1}`]?.f : undefined
         // (the total as the cell has it: Excel's own kinds of total leave out the rows a filter hides, which would be another number)
-        return `<tableColumn id="${i + 1}" name="${headXml(heads[i])}"${total ? ' totalsRowFunction="custom"' : ''}` + (f || total ? `>${f ? `<calculatedColumnFormula>${escapeXml(toXlsxFormula(f))}</calculatedColumnFormula>` : ''}${total ? `<totalsRowFormula>${escapeXml(toXlsxFormula(total.replace(/^=/, '')))}</totalsRowFormula>` : ''}</tableColumn>` : '/>')
+        return `<tableColumn id="${i + 1}" name="${headXml(h)}"${sum ? ' totalsRowFunction="custom"' : ''}` + (f || sum ? `>${f ? `<calculatedColumnFormula>${escapeXml(toXlsxFormula(f))}</calculatedColumnFormula>` : ''}${sum ? `<totalsRowFormula>${escapeXml(toXlsxFormula(sum.replace(/^=/, '')))}</totalsRowFormula>` : ''}</tableColumn>` : '/>')
       }).join('') + '</tableColumns><tableStyleInfo name="TableStyleMedium2" showRowStripes="1"/></table>' })
   }
-  return { parts, given }
+  return { parts, given, marks }
 }
 
 const TOTALS_XLSX: Record<string, string> = {
@@ -4411,7 +4482,7 @@ function tablePart(
   sheet: TableSheet, cols: readonly Column[], rows: number,
   index: number, findings: XlsxFinding[], totals: boolean, id: string,
 ): string | undefined {
-  const names = cols.map((c) => c.name.trim())
+  const names = cols.map((c) => headText(c.name).trim())
   const unique = new Set(names.map((n) => n.toLowerCase()))
   if (names.some((n) => !n) || unique.size !== names.length) {
     findings.push({
@@ -4453,26 +4524,29 @@ function tablePart(
  * refusing real values on the other side. So it is dropped and named.
  */
 function writeValidations(
-  cols: readonly Column[], rows: number, sheetName: string, findings: XlsxFinding[], valuesOf: (c: Column) => Iterable<unknown>,
-): string {
-  if (!rows) return ''
+  cols: readonly Column[], rows: number, sheetName: string, findings: XlsxFinding[], valuesOf: (c: Column) => Iterable<unknown>, from?: { r: number; c: number },
+): string[] {
+  if (!rows) return []
   const out: string[] = []
   cols.forEach((col, i) => {
-    const rule = columnRule(col)
+    const rule = columnRule(col), L = colToLetters((from?.c ?? 0) + i), sqref = `${L}${(from?.r ?? 0) + 2}:${L}${(from?.r ?? 0) + rows + 1}`
     if (!rule) {
       // A category offers its words, in Excel from a list; it refuses none, here or there. (What Excel cannot hold in one goes without.)
       if (col.type !== 'enum' || col.kind || col.formula) return
       const words = new Set<string>((Array.isArray(col.options) ? col.options : []).filter((o) => typeof o === 'string' && o.trim() !== '').map((o) => o.trim()))
       for (const v of valuesOf(col)) { if (typeof v === 'string' && v.trim()) words.add(v.trim()); if (words.size > 100) return }
       const body = [...words].join(',').replace(/"/g, '""')
-      if (words.size && body.length <= 253 && ![...words].some((w) => w.includes(','))) out.push(`<dataValidation type="list" allowBlank="1" showErrorMessage="0" sqref="${colToLetters(i)}2:${colToLetters(i)}${rows + 1}"><formula1>"${escapeXml(body)}"</formula1></dataValidation>`)
+      if (words.size && body.length <= 253 && ![...words].some((w) => w.includes(','))) out.push(`<dataValidation type="list" allowBlank="1" showErrorMessage="0" sqref="${sqref}"><formula1>"${escapeXml(body)}"</formula1></dataValidation>`)
       return
     }
-    const x = ruleXml(rule, `${colToLetters(i)}2:${colToLetters(i)}${rows + 1}`, sheetName, col.name, findings)
+    // (its formula is said in the addresses of the file it came from)
+    if (from && rule.kind === 'formula') { findings.push({ code: 'data-validation', sheet: sheetName, column: col.name, message: t('“{column}” of “{sheet}” is checked by a formula. That rule is not in the export, because the table sits on a spreadsheet.', { column: col.name, sheet: sheetName }) }); return }
+    const x = ruleXml(rule, sqref, sheetName, col.name, findings)
     if (x) out.push(x)
   })
-  return out.length ? `<dataValidations count="${out.length}">${out.join('')}</dataValidations>` : ''
+  return out
 }
+const validations = (l: readonly string[]): string => (l.length ? `<dataValidations count="${l.length}">${l.join('')}</dataValidations>` : '')
 
 /**
  * One dash rule as one `<dataValidation>` over `sqref`, or '' when Excel has

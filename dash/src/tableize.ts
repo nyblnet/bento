@@ -368,7 +368,7 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
       const spec = table.totals?.[col.id]
       if (typeof spec !== 'string' || !AGG[spec]) return
       const L = colToLetters(anchor.c + ci)
-      cells[key(anchor.r + n + 1, anchor.c + ci)] = { f: `=${AGG[spec]}(${L}${anchor.r + 2}:${L}${anchor.r + n + 1})`, bold: true, ...(spec === 'count' ? {} : dressOfColumn(col, 0)) }
+      cells[key(anchor.r + n + 1, anchor.c + ci)] = { f: `=${AGG[spec]}(${L}${anchor.r + 2}:${L}${anchor.r + n + 1})`, bold: true, ...(spec === 'count' ? {} : dressOfColumn(col, col.type !== 'date' ? 0 : columnHasClock(table.data[col.id], n) ? '2000-01-01T12:00' : '2000-01-01')) }
     })
   }
   for (const f of flat.findings) if (f.code !== 'copy-not-move' && (f.code !== 'column-formula-flattened' || asValues.has(f.column ?? ''))) findings.push(f)
@@ -442,7 +442,7 @@ export function flattenPlaced(doc: DashDoc, opts: { formulas?: boolean } = {}): 
     tables.push(placed)
     for (const p of r.patches) applyPatch(out, p)
   }
-  return { doc: out, names, placed: tables, formulas: agreeing(out, formulas) }
+  return { doc: out, names, placed: tables, formulas }
 }
 
 /** A calculated column of a placed table as formulas of cells: `at` (A1) → the formula, and what the table shows there. */
@@ -463,22 +463,8 @@ function columnFormulas(p: Judged, cells: Record<string, CanvasCell | null>, sho
   })
 }
 
-/** Those that come to what the table shows in every row. A column and a cell do not calculate alike everywhere:
- *  a cell that is `=B3` shows 0 in Excel where B3 is empty, a column shows nothing. */
-function agreeing(doc: DashDoc, all: PlacedFormula[]): PlacedFormula[] {
-  if (!all.length) return all
-  const tried: DashDoc = { ...doc, sheets: doc.sheets.map((s) => {
-    const mine = all.filter((x) => x.on === s.id)
-    return mine.length ? { ...s, cells: { ...(s as CanvasSheet).cells, ...Object.fromEntries(mine.flatMap((x) => [...x.at].map(([k, y]) => [k, { f: y.f }] as const))) } } as CanvasSheet : s
-  }) }
-  const got = recalcWorkbook(workbookSources(tried), doc.modified)
-  const same = (a: unknown, b: unknown): boolean => (typeof a === 'number' && typeof b === 'number' ? a === b || Math.abs(a - b) <= 1e-12 * Math.max(Math.abs(a), Math.abs(b)) : isErr(a) || isErr(b) ? String(a) === String(b) : a === b)
-  return all.filter((x) => [...x.at].every(([k, y]) => {
-    const p = posOfKey(k), v = got.get(x.on)?.values.get(cellKey(p.row, p.col))
-    // (an empty text looks like nothing; nothing itself is 0 in a cell of Excel)
-    return y.v === null || y.v === undefined || y.v === '' ? v === '' : same(v, y.v)
-  }))
-}
+/** Does a column of dates say a time of day anywhere? */
+const columnHasClock = (d: TableSheet['data'][string] | undefined, n: number): boolean => { for (let r = 0; r < n; r++) if (/\d[T ]\d\d:/.test(String(readCell(d, r) ?? ''))) return true; return false }
 
 /** An address of a web or mail column is one to click as a cell, too. */
 const leads = (kind: unknown, v: unknown): { link?: string } => { const href = kind === 'url' || kind === 'email' ? safeHref(kind, v) : null; return href ? { link: href } : {} }

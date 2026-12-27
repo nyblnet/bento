@@ -667,6 +667,8 @@ export const zhHans: Catalog = {
   "Something in this file was damaged and was left out or changed when it was opened. The file itself still has it. If you write over the file, it is gone.": "此文件中有内容已损坏，打开时被略去或更改。文件本身仍保留着它。如果覆盖该文件，它就会丢失。",
   "This shared workbook is not written the way dash writes one. It is open read-only and is not live, so that nothing in the file is lost, not even edits that were not sent yet. Go on in a colleague’s copy or in an earlier version of the file.": "此共享工作簿的写法与 dash 不同。它以只读方式打开且未连接实时协作，这样文件中的任何内容都不会丢失，包括尚未发送的编辑。请在同事的副本或文件的早期版本中继续工作。",
   "Something in this file was put right when it was opened, such as an id that two things had. It is not saved by itself: Save asks first.": "打开此文件时修正了某些内容，例如重复的标识。它不会自动保存：保存前会先询问。",
+  "Formulas in single cells of “{sheet}” go out as the values they have now: {n}.": "“{sheet}”中单个单元格的公式会以当前值导出：{n} 个。",
+  "“{column}” of “{sheet}” is checked by a formula. That rule is not in the export, because the table sits on a spreadsheet.": "“{sheet}”的“{column}”由公式验证。由于该表格位于电子表格上，此规则不会导出。",
   "Write over the file": "覆盖文件",
   "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "已略去此文件中损坏的值（{n}）：{what}。其余内容都在。如需检查这些值，请保留原文件。",
   "Not entered: {what}": "未输入：{what}",

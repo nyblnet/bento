@@ -667,6 +667,8 @@ export const zhHant: Catalog = {
   "Something in this file was damaged and was left out or changed when it was opened. The file itself still has it. If you write over the file, it is gone.": "此檔案中有內容已損壞，開啟時被略去或變更。檔案本身仍保留著它。如果覆寫該檔案，它就會遺失。",
   "This shared workbook is not written the way dash writes one. It is open read-only and is not live, so that nothing in the file is lost, not even edits that were not sent yet. Go on in a colleague’s copy or in an earlier version of the file.": "此共用活頁簿的寫法與 dash 不同。它以唯讀方式開啟且未連線即時協作，這樣檔案中的任何內容都不會遺失，包括尚未傳送的編輯。請在同事的副本或檔案的較早版本中繼續工作。",
   "Something in this file was put right when it was opened, such as an id that two things had. It is not saved by itself: Save asks first.": "開啟此檔案時修正了某些內容，例如重複的識別碼。它不會自動儲存：儲存前會先詢問。",
+  "Formulas in single cells of “{sheet}” go out as the values they have now: {n}.": "「{sheet}」中個別儲存格的公式會以目前的值匯出：{n} 個。",
+  "“{column}” of “{sheet}” is checked by a formula. That rule is not in the export, because the table sits on a spreadsheet.": "「{sheet}」的「{column}」由公式驗證。由於該表格位於試算表上，此規則不會匯出。",
   "Write over the file": "覆寫檔案",
   "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "已略去此檔案中損壞的值（{n}）：{what}。其餘內容都在。如需檢查這些值，請保留原檔案。",
   "Not entered: {what}": "未輸入：{what}",

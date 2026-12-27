@@ -325,7 +325,7 @@ function dashName(name: string, cols: ReadonlyArray<ExprCol | undefined>): strin
  * `cols` are the EXPORTED columns in sheet order.
  */
 export function dashToExcel(
-  expr: string, ci: number, cols: ReadonlyArray<ExprCol>, rows: number,
+  expr: string, ci: number, cols: ReadonlyArray<ExprCol>, rows: number, from = { r: 0, c: 0 },
 ): string | null {
   try {
     if (typeof expr !== 'string' || !expr.trim()) return null
@@ -344,11 +344,11 @@ export function dashToExcel(
       if (at < 0 || isDateCol(cols[at]) || low === 'value') return refuse()
       return at
     }
-    const ref = (c: Node & { k: 'cell' }): string => `$${colLetters(find(c))}2`
+    const ref = (c: Node & { k: 'cell' }): string => `$${colLetters(from.c + find(c))}${from.r + 2}`
     const col = (r: Node): string => {
       if (r.k !== 'cell') return refuse()
-      const L = colLetters(find(r))
-      return `$${L}$2:$${L}$${rows + 1}`
+      const L = colLetters(from.c + find(r))
+      return `$${L}$${from.r + 2}:$${L}$${from.r + rows + 1}`
     }
     return emit(tree, ref, col)
   } catch (e) {

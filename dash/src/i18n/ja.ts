@@ -667,6 +667,8 @@ export const ja: Catalog = {
   "Something in this file was damaged and was left out or changed when it was opened. The file itself still has it. If you write over the file, it is gone.": "このファイルには破損した部分があり、開くときに除外または変更されました。ファイル自体にはまだ残っています。ファイルを上書きすると失われます。",
   "This shared workbook is not written the way dash writes one. It is open read-only and is not live, so that nothing in the file is lost, not even edits that were not sent yet. Go on in a colleague’s copy or in an earlier version of the file.": "この共有ブックは dash の書き方とは異なる形で書かれています。まだ送信されていない編集も含め、ファイルの内容が失われないよう、読み取り専用で開き、ライブ接続はしていません。同僚のコピーか、ファイルの以前のバージョンで作業を続けてください。",
   "Something in this file was put right when it was opened, such as an id that two things had. It is not saved by itself: Save asks first.": "このファイルを開くときに、重複した ID などが修正されました。自動では保存されません。保存すると、先に確認が表示されます。",
+  "Formulas in single cells of “{sheet}” go out as the values they have now: {n}.": "「{sheet}」の個々のセルにある数式は、現在の値で書き出されます: {n} 件。",
+  "“{column}” of “{sheet}” is checked by a formula. That rule is not in the export, because the table sits on a spreadsheet.": "「{sheet}」の「{column}」は数式で検証されています。テーブルがスプレッドシート上にあるため、この規則は書き出しに含まれません。",
   "Write over the file": "ファイルを上書き",
   "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "このファイルの破損した値を除外しました（{n}）: {what}。それ以外はすべて読み込まれています。調べてもらいたい場合は、ファイルをそのまま保管してください。",
   "Not entered: {what}": "入力されませんでした: {what}",

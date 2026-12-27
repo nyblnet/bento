@@ -41,9 +41,10 @@ function body(list: readonly Listed[]): HTMLElement {
     if (group !== 'differs') (d as HTMLDetailsElement).open = items.length <= OPEN
     head.textContent = `${title(group)} (${items.length})`
     const put = (to: HTMLElement, f: Listed): void => { const li = document.createElement('li'); li.textContent = f.message; to.append(li) } // (text of the file: never as markup)
-    // Of one kind the first few, and how many more there are. What gives other numbers is all there.
+    // Of one kind the first few, and how many more there are. What gives other numbers is all there. (Macros, pictures, notes: each is
+    // another thing.)
     const kinds = new Map<string, Listed[]>()
-    for (const f of items) { const k = f.code ?? '', l = kinds.get(k); if (l) l.push(f); else kinds.set(k, [f]) }
+    for (const f of items) { const k = f.code === 'part-dropped' ? f.message : f.code ?? '', l = kinds.get(k); if (l) l.push(f); else kinds.set(k, [f]) }
     for (const l of kinds.values()) {
       const some = group === 'differs' || l.length <= FEW + 1 ? l.length : FEW
       for (const f of l.slice(0, some)) put(ul, f)

@@ -228,7 +228,7 @@ const cfvo = (type: string, val?: number, gt?: boolean): string =>
  */
 function ruleXml(
   rule: Rule, a: string, dxf: (s: CellStyle | undefined) => number,
-  at: { ci: number; cols: ReadonlyArray<CfCol>; rows: number },
+  at: { ci: number; cols: ReadonlyArray<CfCol>; rows: number; from: { r: number; c: number } },
 ): string | null {
   const style = (rule as { style?: CellStyle }).style
   const numeric = NUMERIC_TYPES.has(at.cols[at.ci]?.type ?? '')
@@ -308,7 +308,7 @@ function ruleXml(
       return `<cfRule type="dataBar" PRI><dataBar>${lo}${hi}<color rgb="${c}"/></dataBar></cfRule>`
     }
     case 'formula': {
-      const f = dashToExcel(rule.expr, at.ci, at.cols, at.rows)
+      const f = dashToExcel(rule.expr, at.ci, at.cols, at.rows, at.from)
       if (f === null) return null
       return `<cfRule type="expression"${d()} PRI><formula>${esc(f)}</formula></cfRule>`
     }
@@ -341,24 +341,26 @@ function forDateExport(rule: Rule, toSerial: (iso: string) => number | null): Ru
  *
  * `cols` are the EXPORTED columns in sheet order (hidden ones are not
  * written, so their rules are not either); data rows are 2…rows+1 under the
- * header. `dxf` registers a style and returns its index in `<dxfs>`.
+ * header; `from`: where the header's first cell is, for a table on a
+ * spreadsheet. `dxf` registers a style and returns its index in `<dxfs>`.
  */
 export function writeCondFmt(
   condfmt: unknown, cols: ReadonlyArray<CfCol>, rows: number,
   dxf: (s: CellStyle | undefined) => number,
   toSerial: (iso: string) => number | null = () => null,
+  from: { r: number; c: number; priority?: number } = { r: 0, c: 0 },
 ): CondFmtOut {
   if (!condfmt || typeof condfmt !== 'object' || rows < 1) return { xml: '', skipped: 0, reasons: [] }
   const map = condfmt as Record<string, unknown>
-  let priority = 0
+  let priority = from.priority ?? 0
   let skipped = 0
   const reasons = new Set<string>()
   const out: string[] = []
   cols.forEach((c, i) => {
     const list = map[c.id]
     if (!Array.isArray(list) || !list.length) return
-    const L = colToLetters(i)
-    const a = `${L}2`
+    const L = colToLetters(from.c + i)
+    const a = `${L}${from.r + 2}`
     const parts: string[] = []
     // last rule first: it is the strongest (header)
     for (let k = list.length - 1; k >= 0; k--) {
@@ -369,7 +371,7 @@ export function writeCondFmt(
         if (!r) { skipped++; reasons.add(t('rules on dates, which Excel compares as numbers')); continue }
         rule = r
       }
-      const x = ruleXml(rule, a, dxf, { ci: i, cols, rows })
+      const x = ruleXml(rule, a, dxf, { ci: i, cols, rows, from })
       if (x === null) {
         skipped++
         reasons.add(rule.kind === 'formula' ? t('formula rules') : t('rules with no Excel spelling'))
@@ -378,7 +380,7 @@ export function writeCondFmt(
       const pri = ` priority="${++priority}"${stopsIfTrue(rule) ? ' stopIfTrue="1"' : ''}`
       parts.push(x.replace(' PRI', pri))
     }
-    if (parts.length) out.push(`<conditionalFormatting sqref="${L}2:${L}${rows + 1}">${parts.join('')}</conditionalFormatting>`)
+    if (parts.length) out.push(`<conditionalFormatting sqref="${L}${from.r + 2}:${L}${from.r + rows + 1}">${parts.join('')}</conditionalFormatting>`)
   })
   return { xml: out.join(''), skipped, reasons: [...reasons] }
 }
