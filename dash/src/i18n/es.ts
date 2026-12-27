@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const es: Catalog = {
+  "Tab inserts · Esc closes": "Tab inserta · Esc cierra",
   "(Blanks)": "(En blanco)",
   "(Select all)": "(Seleccionar todo)",
   "(blank)": "(en blanco)",
