@@ -46,6 +46,20 @@ try {
     await p.keyboard.press('ControlOrMeta+k'); await p.keyboard.type('last Excel import', { delay: 15 }); await p.waitForTimeout(150); await p.keyboard.press('Enter'); await p.waitForTimeout(200); eq((await list(p)).length, 3, 'and it opens again from the commands'); await p.close()
   }
 
+  console.log('\nmany of a kind, and the author')
+  {
+    const x = await exportXlsx({ ...book('m', Array.from({ length: 9 }, (_, i) => ({ ...grid({ A1: { v: i } }, { name: `S${i}` }), id: `s${i}`, ...(i ? { excelState: 'hidden' } : {}) }))), meta: { author: 'Ada <b>Co' } }), drop = (p, b64) => p.evaluate(([b64]) => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'Many.xlsx')); document.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })) }, [b64]), b64 = Buffer.from(x.bytes).toString('base64')
+    const p = await open(file(book('many', [grid({})]))); await drop(p, b64); await p.waitForFunction(() => window.bento.doc.sheets.length > 1, null, { timeout: 8000 }); await p.waitForTimeout(200)
+    eq(await p.evaluate(() => window.bento.doc.meta?.author), 'Ada <b>Co', 'an empty workbook takes the author over')
+    await p.getByRole('button', { name: 'Show the list' }).click()
+    const more = () => p.evaluate(() => { const d = [...document.querySelectorAll('.dxl-changed li details')].find((x) => /hidden in Excel/.test(x.textContent)); return [d?.querySelector('summary').textContent, d?.querySelectorAll('li').length] })
+    const g = p.locator('.dxl-changed > summary'); if (!(await p.evaluate(() => document.querySelector('.dxl-changed').open))) await g.click()
+    const m = await more(); eq([m[0], m[1]], ['And 5 more of this kind', 5], 'eight hidden sheets: three, and how many more')
+    for (const s of await p.locator('.dxl-changed li details summary').all()) await s.click(); eq((await p.evaluate(() => document.querySelector('.dxl-changed').innerText.match(/is hidden in Excel/g).length)), 8, 'and each is there')
+    eq(await p.locator('.dxl-list b').count(), 0, 'the author’s name is text'); await p.close()
+    const q = await open(file(book('own', [grid({ A1: { v: 1 } })]))); await drop(q, b64); await q.waitForFunction(() => window.bento.doc.sheets.length > 1, null, { timeout: 8000 }); eq(await q.evaluate(() => window.bento.doc.meta?.author ?? null), null, 'one with something in it does not'); await q.close()
+  }
+
   console.log('\nan export')
   {
     const url = file(book('exp', [grid({ A1: { v: 1 } }, { protect: { mode: 'warn' } })])), p = await open(url), got = []; p.on('download', (d) => got.push(d.suggestedFilename()))

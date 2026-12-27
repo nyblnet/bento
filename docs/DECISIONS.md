@@ -24950,3 +24950,14 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
   opens as a fresh copy, as before. Guarded by `scripts/test-dash-previous-version.ts`, with the real builds.
 - **Size:** hidden rows are runs. Every other one of 100,000 rows is 690,000 characters in the file and on the wire, a block of them 70. Guarded by `scripts/test-dash-sheetfilter.ts` and
   `test-dash-sheetfilter-browser.mjs`.
+
+## 2026-12-27 — dash: a placed table is a table in the Excel file
+
+- **The cells are written with the spreadsheet, and a `<table>` part makes a table of them** (`placedParts` in `dash/src/xlsx.ts`). Formulas elsewhere that name the table keep going out as addresses.
+- **A calculated column goes out as its formula only where that comes to what the table shows in every row**, worked out here before the file is written; else as its values, and that is said. A value typed over one row makes it values.
+- **A total goes out as its own formula** (`totalsRowFunction="custom"`): Excel's kinds of total leave out the rows a filter hides, which would be another number than here.
+- **No table where Excel would not open the file or ask to repair it:** headings empty or alike, no rows, the spreadsheet's own filter reaching into it. Then plain cells, and why.
+- **A table's name is made one that Excel takes** and that nothing else in the file has. A dataset with totals was called `T1` there, which is a cell.
+- **The other way round is as before:** an Excel table with other cells around it comes in as a spreadsheet.
+- **An Excel file's author** is taken over into a workbook that has no author and nothing in it, and is said, because the name then goes wherever the workbook goes. Names of programs are nobody.
+- No file was opened in Excel itself; LibreOffice and openpyxl read them. Guarded by `scripts/test-dash-xlsx-kept.ts`.

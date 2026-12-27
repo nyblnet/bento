@@ -9,7 +9,7 @@
 import { registerHooks } from 'node:module'
 
 registerHooks({ load: (url, context, next) => (url.endsWith('.css') ? { format: 'module', source: 'export {}', shortCircuit: true } : next(url, context)) })
-const { exportXlsx, importXlsx } = await import('../dash/src/xlsx.ts')
+const { exportXlsx, importXlsx, importedAuthor } = await import('../dash/src/xlsx.ts')
 const { readZip, writeZip } = await import('../dash/src/zip.ts')
 const { violationOf, describeRule } = await import('../dash/src/datavalid.ts')
 
@@ -159,6 +159,44 @@ console.log('\nwhat dash does not carry')
   const parts = [...z].map(([name, d]) => ({ name, data: name === '[Content_Types].xml' ? enc.encode(new TextDecoder().decode(d).replace('</Types>', `<Default Extension="png" ContentType="image/png"/>${away.map(([n, c]) => `<Override PartName="/${n}" ContentType="${c}"/>`).join('')}</Types>`)) : d }))
   const o = await importXlsx(await writeZip([...parts, ...away.map(([name, , s]) => ({ name, data: enc.encode(s) })), { name: 'xl/pictures/a.png', data: enc.encode('x') }]), { layout: 'grid' } as Any) as Any
   eq(o.findings.filter((f: Any) => f.code === 'part-dropped').map((f: Any) => f.message.split(/[ -]/).slice(0, 2).join(' ') + (/: (\d+)\./.exec(f.message)?.[1] ?? '')), ['Macros of', 'Pivot tables1', 'Slicers and2', 'Connections to', 'Pictures do1', 'Notes and1'], 'and wherever in the file they are')
+}
+
+console.log('\na table that sits on a spreadsheet')
+{
+  const cols = [{ id: 'n', name: 'Item', type: 'text' }, { id: 'q', name: "Q'ty [x] #1", type: 'number' }, { id: 'p', name: 'Price', type: 'number' }, { id: 'e', name: 'Net', type: 'number', formula: '[q]*Price' }, { id: 'd', name: 'Due', type: 'date', formula: '' }]
+  const v = { n: ['a', 'b'], q: [1, 2], p: [2.5, 3], d: ['2026-01-02', null] }, on = (more: Any = {}): Any => ({ name: 'Sales', placed: { on: 'g', r: 2, c: 1 }, totals: { e: 'sum' }, ...more })
+  const book = (more: Any = {}, g: Any = {}, names: Any = {}): Any => doc([grid({ A1: { v: 'x' }, H1: { f: '=SUM(Sales[Net])' } }, g), data(cols, v, on(more))], { names })
+  const { x, part } = await out(book()), ws = part('xl/worksheets/sheet1.xml'), tb = part('xl/tables/table2.xml'), net = "Sales[[#This Row],[Q''ty '[x'] '#1]]*Sales[[#This Row],[Price]]"
+  eq([/ name="Sales" displayName="Sales" ref="B3:F6"[^>]* totalsRowCount="1"><autoFilter ref="B3:F5"\/>/.test(tb), tb.includes(`<calculatedColumnFormula>${net}</calculatedColumnFormula><totalsRowFormula>SUM(E4:E5)</totalsRowFormula>`)], [true, true], 'is a table in Excel, where it sits, with its calculated column and its total')
+  eq([ws.includes(`<f>${net}</f><v>2.5</v>`), ws.includes(`<f>${net}</f><v>6</v>`), ws.includes('<f>SUM(E4:E5)</f><v>8.5</v>'), ws.includes('<f>SUM(Grid!E4:E5)</f><v>8.5</v>')], [true, true, true, true], 'the formula is in every row, each with what it comes to')
+  eq([/<tableParts count="1"><tablePart r:id="rIdP2"\/><\/tableParts><\/worksheet>$/.test(ws), /Id="rIdP2"[^>]*table2\.xml/.test(part('xl/worksheets/_rels/sheet1.xml.rels')), part('[Content_Types].xml').includes('/xl/tables/table2.xml'), x.findings], [true, true, true, []], 'the package knows of it, and there is nothing to say')
+  const heads = [...tb.matchAll(/<tableColumn id="\d+" name="([^"]*)"/g)].map((m) => m[1]); eq(heads, ['Item', "Q'ty [x] #1", 'Price', 'Net', 'Due'], 'a heading letter for letter')
+  const back = await importXlsx(x.bytes, { layout: 'auto' } as Any) as Any, c = back.sheets[0].cells; eq([c.B3.v, c.E5.f, c.E6.f, c.H1.f], ['Item', '=$C5*$D5', '=SUM(E4:E5)', '=SUM(Grid!E4:E5)'], 'and back here every cell is where it was, calculating')
+  const drawn = await out(book({}, { 'chart:x': { kind: 'bar' }, 'chartAt:x': { r: 9, c: 1, w: 300, h: 200 }, 'chartData:x': { cats: 'B4:B5', series: [{ id: 'a', values: 'D4:D5', name: 'D3' }] } })), w2 = drawn.part('xl/worksheets/sheet1.xml')
+  eq(/<drawing r:id="rIdD"\/><tableParts /.test(w2), true, 'after what is drawn on the sheet: Excel holds to that order')
+  const why = async (m: Any, g: Any = {}): Promise<unknown> => { const o = await out(book(m, g)); return [o.x.findings.filter((f: Any) => f.code === 'table-flattened').map((f: Any) => /: (.*)\.$/.exec(f.message)?.[1]), o.part('xl/worksheets/sheet1.xml').includes('tablePart')] }
+  eq(await why({ columns: cols.map((k) => (k.id === 'p' ? { ...k, name: 'item ' } : k)) }), [['Excel needs every heading of a table filled in and different'], false], 'two headings alike: plain cells, and why')
+  eq(await why({ rids: [], data: Object.fromEntries(Object.keys(v).map((k) => [k, { enc: 'raw', v: [] }])) }), [['it has no rows'], false], 'no rows: the same')
+  eq(await why({}, { filter: { ref: 'A1:C9' } }), [['the filter of the spreadsheet reaches into it'], false], 'under the filter of the spreadsheet: the same')
+  const says = async (m: Any): Promise<unknown> => { const o = await out(book(m)); return [o.x.findings.map((f: Any) => [f.code, f.column]), /<calculatedColumnFormula>/.test(o.part('xl/tables/table2.xml')), /<c r="E4"[^>]*><v>/.test(o.part('xl/worksheets/sheet1.xml'))] }
+  const said = [[['formula-column', 'Net']], false, true]
+  eq(await says({ cells: { 'e:2': { v: 99 } } }), said, 'a value typed over one row of it: the column goes out as values, and that is said')
+  const other = (formula: string): Any => ({ columns: cols.map((k) => (k.id === 'e' ? { ...k, formula } : k)), data: { ...data(cols, v).data, p: { enc: 'raw', v: [2.5, null] } } })
+  eq(await says(other('Price')), said, 'so it does where Excel would show 0 and dash nothing')
+  eq([(await says(other('IF(Price>1,Price,"")')) as Any)[0], (await says(other('Price*2')) as Any)[0]], [[], []], 'but an empty text is one there too, and nothing times two is 0 in both')
+  eq(await says({ columns: cols.map((k) => (k.id === 'e' ? { ...k, formula: 'Price/SUM(Price)' } : k)) }), said, 'and where it reads the whole column')
+  const called = async (name: string, names: Any = {}): Promise<string | undefined> => / displayName="([^"]*)"/.exec((await out(book({ name }, { cells: {} }, names))).part('xl/tables/table2.xml'))?.[1]
+  eq([await called('T1'), await called('My sales 2026'), await called('2026'), await called('Größe'), await called('R1C1'), await called('Rate', { rate: { value: 1 } })], ['_T1', 'My_sales_2026', '_2026', 'Größe', '_R1C1', 'Rate_2'], 'a name that Excel takes: no address, no space, no name of the workbook')
+  eq(/ displayName="([^"]*)"/.exec((await out(doc([data([{ id: 'a', name: 'A', type: 'number' }], { a: [1, 2] }, { totals: { a: 'sum' } })]))).part('xl/tables/table1.xml'))?.[1], 'Table1', 'a dataset with totals is not called T1 there, which is a cell')
+}
+
+console.log('\nthe author')
+{
+  const { x } = await out(doc([grid({ A1: { v: 1 } })], { meta: { author: 'Ada & Co' } })), who = async (s: string): Promise<unknown> => ((await importXlsx(await changed(x, 'docProps/core.xml', (c) => c.replace('Ada &amp; Co', s)), { layout: 'grid' } as Any)) as Any).author
+  eq([await who('Ada &amp; Co'), await who('  '), await who('openpyxl'), await who('Microsoft Office User')], ['Ada & Co', undefined, undefined, undefined], 'who made the file, and no program')
+  const blank = doc([grid({})]), a = (d: Any, n?: string): unknown => { const r = importedAuthor(d, n); return [(r.patches[0] as Any)?.props.meta, r.findings.map((f) => f.code)] }
+  eq([a({ ...blank, meta: { keywords: 'k' } }, 'Ada'), a(blank), a({ ...blank, meta: { author: 'Ada' } }, 'Ada')], [[{ keywords: 'k', author: 'Ada' }, ['author']], [undefined, []], [undefined, []]], 'an empty workbook takes the author over, and says so')
+  eq([a({ ...blank, meta: { author: 'Bo' } }, 'Ada'), a(doc([grid({ A1: { v: 1 } })]), 'Ada')], [[undefined, ['author']], [undefined, ['author']]], 'one with an author or sheets of its own does not, and says that')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

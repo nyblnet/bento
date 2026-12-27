@@ -125,7 +125,7 @@ export interface XlsxFinding {
     | 'formula-not-live' | 'formula-differs' | 'as-seconds' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'rows-shown' | 'hidden-column' | 'protection-dropped' | 'protection-kept' | 'part-dropped' | 'filter' | 'link-dropped' | 'print-setup' | 'time-of-day'
     | 'leading-blanks' | 'formula-column' | 'chart-dropped' | 'chart-changed' | 'renamed-sheet'
     | 'data-validation' | 'defined-name' | 'header-row' | 'totals-row'
-    | 'cell-format' | 'as-spreadsheet' | 'sheet-too-large' | 'conditional-format'
+    | 'author' | 'cell-format' | 'as-spreadsheet' | 'sheet-too-large' | 'conditional-format'
   sheet?: string
   column?: string
   message: string
@@ -136,8 +136,12 @@ export interface XlsxImportResult {
    *  `CanvasSheet`s (spreadsheets) where a worksheet is not one clean table. */
   sheets: Array<TableSheet | CanvasSheet>
   findings: XlsxFinding[]
+  /** every finding, where `findings` has the first of a kind and how many more: for the list, which folds them itself */
+  all: XlsxFinding[]
   /** The workbook's own title, if `docProps/core.xml` carried one. */
   title?: string
+  /** …and who made it, if that is somebody and not a program */
+  author?: string
   /**
    * The workbook's `<definedNames>`, as `doc.names`. Present only when the
    * caller asked for them (`XlsxImportOpts.names`) — see the DEFINED NAMES
@@ -2143,13 +2147,28 @@ export async function importXlsx(
     throw new ZipError('this workbook contains no worksheets')
   }
 
-  const title = core ? element(core, 'title')?.body : undefined
+  const title = core ? element(core, 'title')?.body : undefined, author = unescapeXml((core ? element(core, 'creator')?.body : undefined) ?? '').replace(/[\u0000-\u001f\s]+/g, ' ').trim().slice(0, 200)
   return {
     sheets,
     findings: condense(findings),
+    all: findings,
     title: title ? unescapeXml(title) : undefined,
+    ...(author && !NOBODY.test(author) ? { author } : {}),
     ...(carryNames && Object.keys(nameImport.names).length ? { names: nameImport.names } : {}),
   }
+}
+
+/** what stands where the author should: a program, or what Windows and Office call somebody who gave no name */
+const NOBODY = /^(?:bento\/dash|openpyxl|xlsxwriter|apache poi|libreoffice|microsoft(?: office)?(?: user)?|windows user|office user|user|unknown|author|admin(?:istrator)?)$/i
+
+/** The author of an Excel file, for the workbook it is brought into: taken over where that has nothing of its own yet and no author; said, either way. */
+export function importedAuthor(doc: DashDoc, author: string | undefined): { patches: Patch[]; findings: XlsxFinding[] } {
+  const own = typeof doc.meta?.author === 'string' ? doc.meta.author.trim() : ''
+  if (!author || own === author) return { patches: [], findings: [] }
+  const empty = !own && doc.sheets.every((s) => s.kind === 'canvas' && !Object.keys((s as CanvasSheet).cells ?? {}).length)
+  return empty
+    ? { patches: [{ op: 'setDocProps', props: { meta: { ...doc.meta, author } } } as Patch], findings: [{ code: 'author', message: t('“{name}” is the author of this workbook now, as in the Excel file. About this workbook changes that.', { name: author }) }] }
+    : { patches: [], findings: [{ code: 'author', message: t('The author of the Excel file, “{name}”, was not taken over, because this workbook has an author or sheets of its own.', { name: author }) }] }
 }
 
 /** How many of one KIND of finding, on one sheet, are worth listing before the
@@ -2189,7 +2208,9 @@ function condense(findings: XlsxFinding[]): XlsxFinding[] {
     if (k === 'charts') { out.push({ code: f.code, message: t('…and {n} more charts that are not as they were.', { n }) }); continue }
     out.push({
       code: f.code, sheet: f.sheet,
-      message: f.sheet
+      message: f.sheet && f.column === undefined
+        ? t('…and {n} more in “{sheet}” with the same note.', { n, sheet: f.sheet })
+        : f.sheet
         ? (n === 1
           ? t('…and 1 more column in “{sheet}” with the same note.', { sheet: f.sheet })
           : t('…and {n} more columns in “{sheet}” with the same note.', { n, sheet: f.sheet }))
@@ -3507,9 +3528,8 @@ export async function exportXlsx(
   if (doc.chart) findings.push({ code: 'chart-dropped', message: t('The chart of a dataset is not in the export. A chart that sits on a spreadsheet is.') })
   if (doc.views?.length) findings.push({ code: 'chart-dropped', message: t('Dashboards are not in the export.') })
   const whole = doc
-  const flat = flattenPlaced(doc)
+  const flat = flattenPlaced(doc, { formulas: true })
   doc = flat.doc
-  for (const name of flat.names) findings.push({ code: 'table-flattened', sheet: name, message: t('“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells.', { sheet: name }) })
   const styles = new StyleBook()
   const strings = new Strings()
   const taken = new Set<string>()
@@ -3554,12 +3574,24 @@ export async function exportXlsx(
     if (cols.length && s.rids.length && cols.every(Boolean) && new Set(cols).size === cols.length && ![...asTables.values()].some((n) => n.toLowerCase() === s.tableName!.toLowerCase())
       && !Object.keys(doc.names ?? {}).some((n) => n.toLowerCase() === s.tableName!.toLowerCase())) asTables.set(s.id, s.tableName)
   }
+  // No two tables of a file have one name, and none has that of a name or of a cell (T1 is one).
+  const takenNames = new Set([...[...asTables.values()], ...Object.keys(doc.names ?? {})].map((n) => n.toLowerCase()))
+  const nameFor = (wish: string): string => {
+    const w = wish.trim().replace(/[^\p{L}\p{N}_.]+/gu, '_').slice(0, 200), base = /^[\p{L}_]/u.test(w) && !parseRef(w) && !/^(?:r\d*c?\d*|c\d*)$/i.test(w) ? w : w && /[\p{L}\p{N}]/u.test(w) ? `_${w}` : 'Table1'
+    let n = base
+    for (let i = 2; takenNames.has(n.toLowerCase()); i++) n = `${base}_${i}`
+    takenNames.add(n.toLowerCase())
+    return n
+  }
+  const placedTables = placedParts(flat, nameFor, findings, tables.length)
   const index = tableIndex(doc, new Map()), named = new Set([...asTables.values()].map((n) => n.toLowerCase()))
   const words = documentNames(doc.names)
   const refs: ExcelRefs = {
     spelled: (src) => expandNames(src, words).expr,
     results: whole.sheets.some((s) => Object.values((s as CanvasSheet).cells ?? {}).some((c) => typeof c?.f === 'string')) ? recalcWorkbook(workbookSources(whole), whole.modified) : undefined,
     tables: asTables,
+    nameFor,
+    given: placedTables.given,
     plain: (src, sheet, row) => (src.includes('[') ? mapStructured(src, (name, spec, text) => (named.has(name.toLowerCase()) ? text : resolveStructured(index, name, spec, { sheetId: sheet, row }) ?? text)) : src),
     datasets: new Set(tables.filter((s) => s.kind === 'table').map((s) => s.name.toLowerCase())),
     renamed: tables.map((s, i) => ({ from: s.name, to: names[i] })).filter((r) => r.from !== r.to),
@@ -3573,9 +3605,12 @@ export async function exportXlsx(
     const written = sheet.kind === 'canvas'
       ? writeGridSheet(sheet, styles, strings, findings, refs)
       : writeSheet(sheet, styles, strings, opts, findings, sheetXml.length, refs)
-    sheetXml.push(drawings[sheetXml.length]?.charts.length ? written.xml.replace(/<\/worksheet>$/, '<drawing r:id="rIdD"/></worksheet>') : written.xml)
+    // (what is drawn, then the tables: Excel holds a worksheet to an order)
+    const mine = placedTables.parts.filter((p) => p.on === sheet.id)
+    const tail = (drawings[sheetXml.length]?.charts.length ? '<drawing r:id="rIdD"/>' : '') + (mine.length ? `<tableParts count="${mine.length}">${mine.map((p) => `<tablePart r:id="rIdP${p.id}"/>`).join('')}</tableParts>` : '')
+    sheetXml.push(tail ? written.xml.replace(/<\/worksheet>$/, () => `${tail}</worksheet>`) : written.xml)
     tableXml.push(written.table)
-    linkRels.push(written.links ?? [])
+    linkRels.push([...mine.map((p) => `<Relationship Id="rIdP${p.id}" Type="${REL_NS}/table" Target="../tables/table${p.id}.xml"/>`), ...(written.links ?? [])])
     // What is printed of a spreadsheet, and its rows on every page. A dataset has a heading of its own here, on every page.
     const at = sheetXml.length - 1, prints = sheet.kind === 'canvas' ? printNamesXml(sheet.pageSetup, names[at], at) : sheet.pageSetup ? printNamesXml({ titleRows: '1:1' }, names[at], at) : ''
     if (prints) filterNames.push(prints)
@@ -3596,6 +3631,7 @@ export async function exportXlsx(
     '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
     sheetXml.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') +
     tableXml.map((t, i) => (t ? `<Override PartName="/xl/tables/table${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>` : '')).join('') +
+    placedTables.parts.map((p) => `<Override PartName="/xl/tables/table${p.id}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>`).join('') +
     drawings.map((d, i) => (d?.charts.length ? `<Override PartName="/xl/drawings/drawing${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>` +
       d.charts.map((_, k) => `<Override PartName="/xl/charts/chart${i + 1}_${k + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`).join('') : '')).join('') +
     '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
@@ -3637,6 +3673,7 @@ export async function exportXlsx(
   // A table is reached through its WORKSHEET's relationships, so the rels part
   // exists only for the sheets that have one.
   tableXml.forEach((t, i) => { if (t) add(`xl/tables/table${i + 1}.xml`, t) })
+  for (const p of placedTables.parts) add(`xl/tables/table${p.id}.xml`, p.xml)
   const relsXml = (list: string[]): string => `${DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.join('')}</Relationships>`
   sheetXml.forEach((_, i) => {
     const list = [...(tableXml[i] ? [`<Relationship Id="rIdT" Type="${REL_NS}/table" Target="../tables/table${i + 1}.xml"/>`] : []), ...(drawings[i]?.charts.length ? [`<Relationship Id="rIdD" Type="${REL_NS}/drawing" Target="../drawings/drawing${i + 1}.xml"/>`] : []), ...linkRels[i]]
@@ -3705,6 +3742,10 @@ interface ExcelRefs {
   spelled(src: string): string
   /** the sheets that go out as an Excel table, by id: what it is called there */
   tables: ReadonlyMap<string, string>
+  /** a name for a table that no other in the file has */
+  nameFor(wish: string): string
+  /** a formula that goes out as it is, and what it came to: by sheet, by cell (the calculated columns of a table on a spreadsheet) */
+  given: ReadonlyMap<string, ReadonlyMap<string, { f: string; v: unknown }>>
   /** `Sales[Amount]` as cells, for a formula at this row of this sheet, where Excel gets no such table */
   plain(src: string, sheet: string, row: number): string
 }
@@ -3963,7 +4004,7 @@ function writeSheet(
       if (href) yield [`${colToLetters(i)}${r + 2}`, href] as const
     }
   })(), sheet.name, findings)
-  const table = totalsXml || refs.tables.has(sheet.id) ? tablePart(sheet, cols, rows, index, findings, !!totalsXml, refs.tables.get(sheet.id)) : undefined
+  const table = totalsXml || refs.tables.has(sheet.id) ? tablePart(sheet, cols, rows, index, findings, !!totalsXml, refs.tables.get(sheet.id) ?? refs.nameFor(`Table${index + 1}`)) : undefined
 
   // PAGE SETUP, in schema order: `<sheetPr>` first of all, the print elements
   // after the validations and before `<tableParts>`. Both are '' for a sheet
@@ -4202,6 +4243,8 @@ function writeGridSheet(
         ? { ...(paint ?? {}), ...(align ? { align } : {}), ...(cell.wrap === true ? { wrap: true } : {}), ...(cell.unlocked === true ? { open: true } : {}) }
         : paint
       const style = code || look ? styles.at(code, look) : 0
+      const given = refs.given.get(sheet.id)?.get(ref)
+      if (given) { cells.push(resultXml(ref, style, formulaXml(given.f, ref, undefined), given.v, cell.format)); continue }
       const live = typeof cell.f === 'string' && cell.f ? cell.f : undefined
       const kept = !live && typeof cell.xlsxF === 'string' && cell.xlsxF && xlsxStill(cell)
         ? cell.xlsxF : undefined
@@ -4292,6 +4335,61 @@ function writeGridSheet(
   }
 }
 
+/** a heading in a table's part, letter for letter as in its cell */
+const headXml = (name: string): string => escapeXml(name).replace(/\n/g, '_x000a_').replace(/\r/g, '_x000d_')
+
+/**
+ * The tables that sit on spreadsheets, as Excel's own: their cells are written with the spreadsheet (`flattenPlaced`), and this is what
+ * makes a table of them. One that Excel would not have stays plain cells, and that is said. A calculated column goes out as its formula
+ * where that comes to the same in every row, else as its values.
+ */
+function placedParts(flat: ReturnType<typeof flattenPlaced>, nameFor: (wish: string) => string, findings: XlsxFinding[], from: number): { parts: Array<{ on: string; id: number; xml: string }>; given: Map<string, Map<string, { f: string; v: unknown }>> } {
+  const parts: Array<{ on: string; id: number; xml: string }> = [], given = new Map<string, Map<string, { f: string; v: unknown }>>()
+  let results: ReturnType<typeof recalcWorkbook> | undefined
+  for (const { table, at, rect } of flat.placed) {
+    const cols = table.columns, rows = table.rids.reduce((n, [, k]) => n + k, 0), host = flat.doc.sheets.find((s) => s.id === at.on) as CanvasSheet
+    const heads = cols.map((c) => c.name), over = parseRange(String((host.filter as { ref?: unknown } | undefined)?.ref ?? ''))
+    const why = !rows ? t('it has no rows')
+      : !cols.length || heads.some((h) => typeof h !== 'string' || !h.trim() || h.length > 255) || new Set(heads.map((h) => h.trim().toLowerCase())).size !== heads.length ? t('Excel needs every heading of a table filled in and different')
+        : over && over.from.row <= rect.r1 && (over.to ?? over.from).row >= rect.r0 && over.from.col <= rect.c1 && (over.to ?? over.from).col >= rect.c0 ? t('the filter of the spreadsheet reaches into it')
+          : rect.r1 >= SHEET_MAX_ROWS || rect.c1 >= SHEET_MAX_COLS ? t('it goes past the last row or column of Excel') : ''
+    const as = flat.formulas.filter((x) => x.table === table.id)
+    if (why) findings.push({ code: 'table-flattened', sheet: table.name, message: t('“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells: {why}.', { sheet: table.name, why }) })
+    const name = why ? '' : nameFor(table.tableName ?? table.name), id = from + parts.length + 1
+    // `B3*C3` in row 3 of the table is `Sales[[#This Row],[Qty]]*…`: what Excel fills the next row with
+    const said = (f: string, row: number): string => mapRefs(f.replace(/^=/, ''), (u) => (u.sheet || u.to || u.from.row !== row || u.from.col < rect.c0 || u.from.col > rect.c1 ? u.text : `${name}[[#This Row],[${heads[u.from.col - rect.c0].replace(/['[\]#@]/g, "'$&")}]]`))
+    const live = new Map<number, string>()
+    for (const x of as) {
+      const l = given.get(at.on) ?? new Map<string, { f: string; v: unknown }>()
+      given.set(at.on, l)
+      for (const [k, y] of x.at) l.set(k, { f: why ? y.f.replace(/^=/, '') : said(y.f, parseRef(k)!.row), v: y.v })
+      if (!why) live.set(x.col, said([...x.at][0][1].f, rect.r0 + 1))
+    }
+    // (a total with what it comes to, for whoever shows the file without working it out)
+    if (rect.r1 > rect.r0 + rows) for (let c = rect.c0; c <= rect.c1; c++) {
+      const k = `${colToLetters(c)}${rect.r1 + 1}`, f = host.cells[k]?.f
+      if (!f) continue
+      results ??= recalcWorkbook(workbookSources(flat.doc), flat.doc.modified)
+      const l = given.get(at.on) ?? new Map<string, { f: string; v: unknown }>()
+      given.set(at.on, l)
+      l.set(k, { f: f.replace(/^=/, ''), v: results.get(at.on)?.values.get(cellKey(rect.r1, c)) ?? null })
+    }
+    for (const [i, c] of cols.entries()) if (typeof c.formula === 'string' && c.formula.trim() && !as.some((x) => x.col === i)) {
+      findings.push({ code: 'formula-column', sheet: table.name, column: c.name, message: t('“{column}” of “{sheet}” goes out with its values, not its formula ({formula}): in the cells of Excel that would not come to the same in every row.', { column: c.name, sheet: table.name, formula: c.formula }) })
+    }
+    if (why) continue
+    const box = (last: number): string => `${colToLetters(rect.c0)}${rect.r0 + 1}:${colToLetters(rect.c1)}${last + 1}`, totals = rect.r1 > rect.r0 + rows
+    parts.push({ on: at.on, id, xml: `${DECL}<table xmlns="${MAIN_NS}" id="${id}" name="${escapeXml(name)}" displayName="${escapeXml(name)}" ref="${box(rect.r1)}" headerRowCount="1"${totals ? ' totalsRowCount="1"' : ' totalsRowShown="0"'}>` +
+      `<autoFilter ref="${box(rect.r0 + rows)}"/><tableColumns count="${cols.length}">` +
+      cols.map((_c, i) => {
+        const f = live.get(i), total = totals ? host.cells[`${colToLetters(rect.c0 + i)}${rect.r1 + 1}`]?.f : undefined
+        // (the total as the cell has it: Excel's own kinds of total leave out the rows a filter hides, which would be another number)
+        return `<tableColumn id="${i + 1}" name="${headXml(heads[i])}"${total ? ' totalsRowFunction="custom"' : ''}` + (f || total ? `>${f ? `<calculatedColumnFormula>${escapeXml(toXlsxFormula(f))}</calculatedColumnFormula>` : ''}${total ? `<totalsRowFormula>${escapeXml(toXlsxFormula(total.replace(/^=/, '')))}</totalsRowFormula>` : ''}</tableColumn>` : '/>')
+      }).join('') + '</tableColumns><tableStyleInfo name="TableStyleMedium2" showRowStripes="1"/></table>' })
+  }
+  return { parts, given }
+}
+
 const TOTALS_XLSX: Record<string, string> = {
   sum: 'sum', avg: 'average', count: 'count', min: 'min', max: 'max',
 }
@@ -4311,7 +4409,7 @@ const TOTALS_XLSX: Record<string, string> = {
  */
 function tablePart(
   sheet: TableSheet, cols: readonly Column[], rows: number,
-  index: number, findings: XlsxFinding[], totals: boolean, called?: string,
+  index: number, findings: XlsxFinding[], totals: boolean, id: string,
 ): string | undefined {
   const names = cols.map((c) => c.name.trim())
   const unique = new Set(names.map((n) => n.toLowerCase()))
@@ -4325,12 +4423,11 @@ function tablePart(
   const columns = cols.map((c, i) => {
     const spec = sheet.totals?.[c.id]
     const fn = typeof spec === 'string' ? TOTALS_XLSX[spec] : undefined
-    return `<tableColumn id="${i + 1}" name="${escapeXml(names[i]).replace(/\n/g, '_x000a_').replace(/\r/g, '_x000d_')}"` +
+    return `<tableColumn id="${i + 1}" name="${headXml(c.name)}"` +
       (totals && i === 0 && !fn ? ' totalsRowLabel="Total"' : '') +
       (fn ? ` totalsRowFunction="${fn}"` : '') + '/>'
   }).join('')
   const right = colToLetters(Math.max(0, cols.length - 1))
-  const id = called ?? `T${index + 1}`
   return `${DECL}<table xmlns="${MAIN_NS}" id="${index + 1}" name="${id}" displayName="${id}"` +
     ` ref="A1:${right}${rows + (totals ? 2 : 1)}" headerRowCount="1"${totals ? ' totalsRowCount="1"' : ' totalsRowShown="0"'}>` +
     `<autoFilter ref="A1:${right}${rows + 1}"/>` +

@@ -408,8 +408,8 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
  * Read literally, a grid lacks the table and shows what the table hides. The
  * same document when nothing is placed; never the caller's own objects.
  */
-export function flattenPlaced(doc: DashDoc): { doc: DashDoc; names: string[] } {
-  const names: string[] = []
+export function flattenPlaced(doc: DashDoc, opts: { formulas?: boolean } = {}): { doc: DashDoc; names: string[]; placed: Judged[]; formulas: PlacedFormula[] } {
+  const names: string[] = [], tables: Judged[] = [], formulas: PlacedFormula[] = []
   let out = doc
   for (const [id, placed] of judgePlacements(doc).honoured) {
     const r = convertToRange(out, id)
@@ -422,6 +422,7 @@ export function flattenPlaced(doc: DashDoc): { doc: DashDoc; names: string[] } {
     for (const p of r.patches) {
       if (p.op !== 'setCanvasCells' || p.sheet !== placed.at.on) continue
       const cells = p.cells as Record<string, CanvasCell | null>
+      if (opts.formulas) formulas.push(...columnFormulas(placed, cells, shown))
       for (let row = r0 + 1; row <= r1; row++) {
         for (let col = c0; col <= c1; col++) {
           const k = key(row, col)
@@ -438,9 +439,45 @@ export function flattenPlaced(doc: DashDoc): { doc: DashDoc; names: string[] } {
     }
     if (out === doc) out = JSON.parse(JSON.stringify(doc)) as DashDoc
     names.push(doc.sheets.find((s) => s.id === id)!.name)
+    tables.push(placed)
     for (const p of r.patches) applyPatch(out, p)
   }
-  return { doc: out, names }
+  return { doc: out, names, placed: tables, formulas: agreeing(out, formulas) }
+}
+
+/** A calculated column of a placed table as formulas of cells: `at` (A1) → the formula, and what the table shows there. */
+export interface PlacedFormula { table: string; on: string; col: number; at: Map<string, { f: string; v: unknown }> }
+
+/** …where every row of it is calculated: a value typed over one is not taken from a formula. (Before the values are written over them.) */
+function columnFormulas(p: Judged, cells: Record<string, CanvasCell | null>, shown: (row: number, col: number) => unknown): PlacedFormula[] {
+  const n = tableRows(p.table), over = new Set(Object.entries(p.table.cells ?? {}).filter(([, c]) => c && ('v' in c || 'f' in c)).map(([k]) => k.slice(0, k.lastIndexOf(':'))))
+  return p.table.columns.flatMap((c, i) => {
+    if (typeof c.formula !== 'string' || !c.formula.trim() || !n || over.has(c.id)) return []
+    const at = new Map<string, { f: string; v: unknown }>()
+    for (let r = p.rect.r0 + 1; r <= p.rect.r0 + n; r++) {
+      const k = key(r, p.rect.c0 + i), f = cells[k]?.f
+      if (typeof f !== 'string') return []
+      at.set(k, { f, v: shown(r, p.rect.c0 + i) })
+    }
+    return [{ table: p.table.id, on: p.at.on, col: i, at }]
+  })
+}
+
+/** Those that come to what the table shows in every row. A column and a cell do not calculate alike everywhere:
+ *  a cell that is `=B3` shows 0 in Excel where B3 is empty, a column shows nothing. */
+function agreeing(doc: DashDoc, all: PlacedFormula[]): PlacedFormula[] {
+  if (!all.length) return all
+  const tried: DashDoc = { ...doc, sheets: doc.sheets.map((s) => {
+    const mine = all.filter((x) => x.on === s.id)
+    return mine.length ? { ...s, cells: { ...(s as CanvasSheet).cells, ...Object.fromEntries(mine.flatMap((x) => [...x.at].map(([k, y]) => [k, { f: y.f }] as const))) } } as CanvasSheet : s
+  }) }
+  const got = recalcWorkbook(workbookSources(tried), doc.modified)
+  const same = (a: unknown, b: unknown): boolean => (typeof a === 'number' && typeof b === 'number' ? a === b || Math.abs(a - b) <= 1e-12 * Math.max(Math.abs(a), Math.abs(b)) : isErr(a) || isErr(b) ? String(a) === String(b) : a === b)
+  return all.filter((x) => [...x.at].every(([k, y]) => {
+    const p = posOfKey(k), v = got.get(x.on)?.values.get(cellKey(p.row, p.col))
+    // (an empty text looks like nothing; nothing itself is 0 in a cell of Excel)
+    return y.v === null || y.v === undefined || y.v === '' ? v === '' : same(v, y.v)
+  }))
 }
 
 /** An address of a web or mail column is one to click as a cell, too. */

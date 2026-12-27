@@ -152,7 +152,7 @@ const placedDoc = (host: object = {}): DashDoc => ({
   const files = await readZip((await exportXlsx(doc, { store: true })).bytes)
   const xml = [...files].filter(([k]) => /worksheets|sharedStrings/.test(k)).map(([, b]) => new TextDecoder().decode(b)).join('')
   ok([...files.keys()].filter((k) => /worksheets\/sheet/.test(k)).length === 1 && xml.includes('Ann') && xml.includes('Amount') && !xml.includes('Table1[') && !xml.includes('HIDDEN'), '.xlsx writes the table where it sits, and no formula names a table the file lacks')
-  ok((await exportXlsx(doc, {})).findings.some((f) => f.code === 'table-flattened'), 'and says so')
+  ok(/ref="B2:C5"/.test(new TextDecoder().decode(files.get('xl/tables/table2.xml')!)) && !(await exportXlsx(doc, {})).findings.some((f) => f.code === 'table-flattened'), 'and it is a table there, so there is nothing to say')
   const lossy = placedDoc({ rowOutline: { levels: [[6, 7, 1]], hidden: [[6, 7]], collapsed: [8] }, protect: { mode: 'block' } })
   const warned = await exportXlsx({ ...lossy, sheets: lossy.sheets.map((s) => ((s as { protect?: unknown }).protect ? { ...s, protect: { mode: 'warn' } } : s)) } as never, {}), shut = await exportXlsx(lossy, { store: true })
   ok([...await readZip(shut.bytes)].some(([k, b]) => /worksheets\/sheet1\.xml$/.test(k) && new TextDecoder().decode(b).includes('<sheetProtection sheet="1"')) && !shut.findings.some((f) => /^protection/.test(f.code)), 'a protected sheet is protected in the file, with the table on it')

@@ -58,7 +58,7 @@ import { openDialog } from './dialog.ts'
 import { leftOut } from './sound.ts'
 import { ridBase, ridBlockFor, docForExport, type Repair } from './model.ts'
 import { setRidBlock } from './rowcol.ts'
-import { importXlsx, importPatches, exportXlsx, xlsxFileName } from './xlsx.ts'
+import { importXlsx, importedAuthor, importPatches, exportXlsx, xlsxFileName } from './xlsx.ts'
 import { runPivot, mountPivot, defaultPivot, newPivotSheet, isPivotSheet, readPivotSpec, type PivotSheet, type PivotSpec } from './pivot.ts'
 import { buildPivotFields } from './pivotfields.ts'
 import { buildSheetPreview } from './preview.ts'
@@ -3689,9 +3689,10 @@ async function pickXlsx(store: Store, host: HTMLElement, grid: Grid): Promise<vo
           names: true,
           layout: 'auto',   // the same door as a drop: see dropopen.ts
         })
-        if (r.sheets.length) store.commit(importPatches(store.doc, r.sheets, r.names))
+        const who = importedAuthor(store.doc, r.author)
+        if (r.sheets.length) store.commit([...importPatches(store.doc, r.sheets, r.names), ...who.patches])
         if (r.sheets.length) grid.setSheet(r.sheets[0].id)
-        showFindings(host, importStrip(f.name, r.findings))
+        showFindings(host, importStrip(f.name, [...r.findings, ...who.findings], [...r.all, ...who.findings]))
       } catch (e) {
         // A refusal, not a crash: the file on disk is untouched.
         showFindings(host, [{ message: `${t('That .xlsx could not be opened.')} ${e instanceof Error ? e.message : String(e)}` }] as never)

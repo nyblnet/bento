@@ -23,6 +23,8 @@ const ORDER: Group[] = ['differs', 'gone', 'changed']
 const title = (g: Group): string => (g === 'differs' ? t('Different numbers or rules') : g === 'gone' ? t('Not carried over') : t('Kept, but changed'))
 /** so many of a group are shown without folding it */
 const OPEN = 6
+/** …and so many of one kind */
+const FEW = 3
 
 export function grouped(list: readonly Listed[]): Array<{ group: Group; items: Listed[] }> {
   return ORDER.map((group) => ({ group, items: list.filter((f) => groupOf(f) === group) })).filter((g) => g.items.length)
@@ -38,7 +40,21 @@ function body(list: readonly Listed[]): HTMLElement {
     d.className = `dxl-group dxl-${group}`
     if (group !== 'differs') (d as HTMLDetailsElement).open = items.length <= OPEN
     head.textContent = `${title(group)} (${items.length})`
-    for (const f of items) { const li = document.createElement('li'); li.textContent = f.message; ul.append(li) } // (text of the file: never as markup)
+    const put = (to: HTMLElement, f: Listed): void => { const li = document.createElement('li'); li.textContent = f.message; to.append(li) } // (text of the file: never as markup)
+    // Of one kind the first few, and how many more there are. What gives other numbers is all there.
+    const kinds = new Map<string, Listed[]>()
+    for (const f of items) { const k = f.code ?? '', l = kinds.get(k); if (l) l.push(f); else kinds.set(k, [f]) }
+    for (const l of kinds.values()) {
+      const some = group === 'differs' || l.length <= FEW + 1 ? l.length : FEW
+      for (const f of l.slice(0, some)) put(ul, f)
+      if (some === l.length) continue
+      const li = document.createElement('li'), more = document.createElement('details'), s = document.createElement('summary'), rest = document.createElement('ul')
+      s.textContent = t('And {n} more of this kind', { n: l.length - some })
+      for (const f of l.slice(some)) put(rest, f)
+      more.append(s, rest)
+      li.append(more)
+      ul.append(li)
+    }
     d.append(head, ul)
     box.append(d)
   }
@@ -96,8 +112,8 @@ export function askExport(docId: string, list: readonly Listed[]): Promise<boole
 // --- the strip above the grid --------------------------------------------------
 
 /** A few lines stand there as they are. Of more, what counts otherwise, and how many there are of the rest: they are in the list. */
-export function importStrip(name: string, list: readonly Listed[]): Array<{ message: string; action?: { label: string; run: () => void } }> {
-  keepImport(name, list)
+export function importStrip(name: string, list: readonly Listed[], all: readonly Listed[] = list): Array<{ message: string; action?: { label: string; run: () => void } }> {
+  keepImport(name, all)
   if (list.length <= 4) return list.map((f) => ({ message: f.message }))
-  return [...list.filter((f) => groupOf(f) === 'differs').map((f) => ({ message: f.message })), { message: summary(list), action: { label: t('Show the list'), run: () => { showImport() } } }]
+  return [...list.filter((f) => groupOf(f) === 'differs').map((f) => ({ message: f.message })), { message: summary(all), action: { label: t('Show the list'), run: () => { showImport() } } }]
 }

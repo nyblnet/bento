@@ -115,6 +115,11 @@ The version that came out of watching somebody use 0.2.0.
 - **A protected Excel sheet stays protected,** with the cells that may be changed, and goes back so. A password is not kept.
 - **What an Excel workbook has and dash does not is named on import:** macros, pivot tables, slicers, connections, pictures and
   notes, with how many.
+- **A table on a spreadsheet is a table in Excel too.** It went out as plain cells. It has its name, its headings with
+  their filter buttons, its totals, and its calculated columns as formulas. Where Excel would not have it, or a formula
+  would come to something else there, dash writes the values and says which.
+- **The author of an Excel file comes along** into an empty workbook, and dash says so. One with an author or sheets of
+  its own keeps what it has.
 - **What an Excel file loses is a list you can weigh.** Different numbers or rules come first, then what is not carried over, then
   what is kept but changed. Before an export dash shows it if something would be lost, and asks; "What the last Excel import
   changed" is in the command palette.
