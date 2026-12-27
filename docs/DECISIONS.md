@@ -25017,6 +25017,7 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **3/4/2026 is not guessed.** It stays text, that is said once in a workbook, and a button for either order makes it that day. 25/12/2026 is treated alike, or a column would be half days and half text. The answer is kept in this browser by `docId` (`bento-dash-days:`), never in the file: it is about who types. The command palette asks again.
 - **Only typing goes by it** (`keyedCell`, `asDay` in grid.ts). Pasting, CSV and filling have the rule they had. With stops or dashes the year needs four digits, as 1.2.10 is as likely a chapter.
 - **Jan-26 and Mar 4 stay text**: no year, or no day.
+- **The name of a month is read in one place** (`monthNamed`, `dash/src/datetime.ts`): whole, or Mar, Sep, Sept. Four readers took the first three letters, and 5 Marble 2026 was a day in March.
 - **A number under a format with a day in it is shown as the day Excel counts by it** (`formatTemporalValue`), and stays the number. This replaces "dash does not keep that calendar": since the formulas read 46000 as 2025-12-09 (`=A1=A2`, YEAR, TEXT), only the cell's face did not. Below 1 and after the year 9999 it is shown as a number; Excel has 0-Jan-00 and #### there.
 - **Hours past a day, 26:30, are a number with `[h]:mm`** in a cell that has no format.
 - **A dataset's new row and the words typed in it are one step of undo**; this replaces "two things, two undos". When no words come, the row is undone and there is nothing to redo, unless somebody else has filled it meanwhile.

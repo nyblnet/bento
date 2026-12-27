@@ -62,6 +62,10 @@ const DAY_S = 86_400
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?Z?)?$/
 const TIME_RE = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?$/
 
+const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+/** `Mar`, `March`, `Sep` and `Sept`: 1 to 12, and 0 for any other word. No Marble, Mayor, Junk or Decor, and no `Marc`. */
+export const monthNamed = (word: string): number => { const w = word.toLowerCase(); return MONTH_NAMES.findIndex((m) => m === w || (w.length === 3 && m.startsWith(w)) || (w === 'sept' && m[0] === 's')) + 1 }
+
 const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 const leap = (y: number): boolean => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
 

@@ -96,6 +96,7 @@
 // which is where the markup it styles is emitted, and every rig that mounts the
 // grid already stubs css because find.ts has always brought one along.
 import { t } from './i18n.ts'
+import { monthNamed } from './datetime.ts'
 import { colToLetters, parseRange, parseRef } from './a1.ts'
 import type {
   CanvasSheet, Column, DataRule, DataRuleKind, RangeValidation, TableSheet,
@@ -280,7 +281,8 @@ const asDay = (v: unknown): number | null => {
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(s)
   const ms = iso
     ? Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]))
-    : Date.parse(s)
+    // (`Date` reads the first three letters of a word: 5 Marble 2026 was a day in March)
+    : (s.match(/[a-z]{3,}/gi) ?? []).some((w) => !monthNamed(w) && monthNamed(w.slice(0, 3))) ? NaN : Date.parse(s)
   return Number.isFinite(ms) ? Math.floor(ms / 86_400_000) : null
 }
 

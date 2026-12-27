@@ -28,6 +28,8 @@ The version that came out of watching somebody use 0.2.0.
   3/4/2026 is still text, because it is two days, but now dash says so, once, with
   a button for each. What you choose holds for what you type in that workbook on
   that computer; it is not in the file. Pasting reads days as before.
+- **5 Marble 2026 is no day in March.** Only a whole name of a month and its short
+  form (Mar, Sep, Sept) are read as one, typed, pasted, in formulas and in rules.
 - **A number under a day format shows as that day**, as in Excel: 46000 is
   9-Dec-25, on screen, in print and in Excel. Formulas read it so already.
 - **A new row of a dataset and what you type in it are one undo.** Escape, or a

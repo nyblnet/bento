@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { watchScreen } from './lib/dash-exact.mjs'
 
 const require = createRequire(import.meta.url)
+const { readZip, writeZip } = await import('../dash/src/zip.ts')
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
 const shell = process.env.DASH_SHELL ?? fileURLToPath(new URL('../dash/dist-single/Bento_Dash.bento.html', import.meta.url))
 const model = (n) => fileURLToPath(new URL(`./fixtures/dash-models/${n}`, import.meta.url))
@@ -30,13 +31,13 @@ try {
     await p.goto(pathToFileURL(shell).href); await p.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-sizer .dg-cell')); return p
   }
   /** The file, dropped on the window. */
-  const drop = async (p, file) => {
+  const drop = async (p, file, bytes = readFileSync(file)) => {
     const n = await p.evaluate(() => window.bento.doc.sheets.length)
     await p.evaluate(([b64, name]) => {
       const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name))
       const el = document.querySelector('.dg-scroll')
       for (const type of ['dragenter', 'dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }))
-    }, [readFileSync(file).toString('base64'), file.split('/').pop()])
+    }, [Buffer.from(bytes).toString('base64'), file.split('/').pop()])
     await p.waitForFunction((n) => window.bento.doc.sheets.length > n, n); await p.waitForTimeout(150)
   }
   const tab = async (p, name) => { await p.locator('.dx-tab', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first().click(); await p.waitForTimeout(80) }
@@ -53,10 +54,19 @@ try {
   eq(await p.locator('.dg-kept, .dg-differs').count(), 0, 'nothing is marked')
   await p.close()
 
+  // (the same workbook with a function that dash does not have, in the place of the INDIRECT that it has now)
+  const lacking = await (async () => {
+    const files = [...await readZip(new Uint8Array(readFileSync(model('hours.xlsx'))))].map(([name, data]) => { const x = new TextDecoder().decode(data), y = x.replace(/INDIRECT\([^)]*\)\+1/, 'ERF(B2)+1'); return { name, data: x === y ? data : new TextEncoder().encode(y) } })
+    return writeZip(files)
+  })()
+
   console.log('what dash cannot work out')
   p = await open(); await drop(p, model('hours.xlsx')); await tab(p, 'Staff')
-  eq([await cell(p, 'B7').innerText(), await cell(p, 'B7').getAttribute('title'), await p.locator('.dg-kept').count()], ['27', 'The value Excel calculated. dash does not work this formula out, so it does not change: =INDIRECT("B"&2)+1', 1], 'keeps Excel’s value, marked, with its formula')
-  eq(await p.evaluate(() => /INDIRECT/.test(document.body.innerText)), true, 'and the import says so')
+  eq([await cell(p, 'B7').innerText(), await p.locator('.dg-kept').count()], ['27', 0], 'INDIRECT is worked out, and nothing is marked')
+  await p.close()
+  p = await open(); await drop(p, 'hours.xlsx', lacking); await tab(p, 'Staff')
+  eq([await cell(p, 'B7').innerText(), await cell(p, 'B7').getAttribute('title'), await p.locator('.dg-kept').count()], ['27', 'The value Excel calculated. dash does not work this formula out, so it does not change: =ERF(B2)+1', 1], 'keeps Excel’s value, marked, with its formula')
+  eq(await p.evaluate(() => /ERF/.test(document.body.innerText)), true, 'and the import says so')
   await type(p, 'B7', '30'); eq([await cell(p, 'C7').innerText(), await p.locator('.dg-kept').count()], ['60', 0], 'typing over it takes the mark away, and what uses it follows')
   await p.close()
 
@@ -74,7 +84,7 @@ try {
   await tab(p, 'Bob\'s Loan (2)'); const was = await cell(p, 'B6').innerText(), amount = (x) => Number(x.replace(/[$,]/g, '')); await type(p, 'B1', '480000')
   eq(Math.abs(amount(await cell(p, 'B6').innerText()) - 2 * amount(was)) < 0.05, true, 'and calculates from its own sheet'); await tab(p, 'Bob\'s Loan'); eq(await cell(p, 'B6').innerText(), was, '…while the first stays as it was')
   await p.close()
-  p = await open({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true }); await drop(p, model('hours.xlsx')); await tab(p, 'Staff')
+  p = await open({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true }); await drop(p, 'hours.xlsx', lacking); await tab(p, 'Staff')
   eq(await p.locator('.dg-kept').count(), 1, 'marked there too')
   await p.close()
   eq(errors, [], 'no page errors')

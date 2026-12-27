@@ -103,6 +103,7 @@
 
 import './cellprops.css'
 import { t } from './i18n.ts'
+import { monthNamed } from './datetime.ts'
 import { formatValue, formatTemporalValue, readPattern, typedNumber, viewerDecimal, shownCode, spacedNumber, dayFirst, isSystemDate, readHours, readSystemDate, showsHours, typedHours, SYSTEM_DATE, SYSTEM_DATE_TIME, TYPE_LABEL } from './format.ts'
 import { readEntryNumber, type EntryNumber } from './import.ts'
 import { formatRef } from './a1.ts'
@@ -281,8 +282,6 @@ export function readTypedNumber(text: string, opts: { strict?: boolean } = {}): 
   return n && flat !== null ? { ...n, group: true } : n
 }
 
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
-
 const iso = (y: number, m: number, d: number): string | null => {
   if (m < 1 || m > 12 || d < 1 || d > 31) return null
   // a real calendar check, so 31 February is refused rather than stored
@@ -308,13 +307,13 @@ export function readTypedDate(text: string): string | null {
   // a named month is never ambiguous: `5 Mar 2026`, `Mar 5, 2026`, `March 2026`
   m = s.match(/^(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})$/)
   if (m) {
-    const mi = MONTHS.indexOf(m[2].slice(0, 3).toLowerCase())
-    return mi < 0 ? null : iso(+m[3], mi + 1, +m[1])
+    const mo = monthNamed(m[2])
+    return mo ? iso(+m[3], mo, +m[1]) : null
   }
   m = s.match(/^([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})$/)
   if (m) {
-    const mi = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase())
-    return mi < 0 ? null : iso(+m[3], mi + 1, +m[2])
+    const mo = monthNamed(m[1])
+    return mo ? iso(+m[3], mo, +m[2]) : null
   }
 
   // d/m/yyyy or m/d/yyyy — ONLY when one of the two cannot be a month

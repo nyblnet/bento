@@ -7,7 +7,7 @@
 //
 // No errors and no arrays: those are formula.ts's.
 
-import { dateFromParts, readTemporal, writeTemporal, type Temporal } from './datetime.ts'
+import { dateFromParts, monthNamed, readTemporal, writeTemporal, type Temporal } from './datetime.ts'
 import { inferColumn, readEntryNumber } from './import.ts'
 import { serialOfDays } from './numfmt.ts'
 
@@ -48,7 +48,6 @@ export function momentOf(n: number): Temporal | null {
   return { kind: Number.isInteger(n) ? 'date' : 'datetime', days }
 }
 
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 /** A date (and time) as text a person or another program writes: `22-May-2011`,
  *  `May 22, 2011 6:35 AM`, `2011/02/23`, and `22/5/2011`, whose day cannot be a month. Null
  *  for what is not one, and for `3/4/2026`, which is two. */
@@ -74,11 +73,10 @@ export function readMoment(s: string): Temporal | null {
   }
   let d = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/.exec(rest)
   if (d) return at(d[1], Number(d[2]), d[3])
-  const month = (w: string): number => { const i = MONTHS.indexOf(w.slice(0, 3).toLowerCase()); return i + 1 }
   d = /^(\d{1,2})[ -]([A-Za-z]{3,9})\.?[ ,-]+(\d{4}|\d{2})$/.exec(rest)
-  if (d) return at(d[3], month(d[2]), d[1])
+  if (d) return at(d[3], monthNamed(d[2]), d[1])
   d = /^([A-Za-z]{3,9})\.? (\d{1,2}),? (\d{4})$/.exec(rest)
-  if (d) return at(d[3], month(d[1]), d[2])
+  if (d) return at(d[3], monthNamed(d[1]), d[2])
   d = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(rest)
   if (!d) return null
   const inf = inferColumn([rest])
