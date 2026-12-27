@@ -1641,6 +1641,7 @@ export const fr: Catalog = {
   "“{sheet}” starts at column {col}. The {n} empty columns before it were kept, so its formulas still point at the right cells.": "« {sheet} » commence à la colonne {col}. Les {n} colonnes vides qui la précèdent ont été gardées : ses formules pointent toujours vers les bonnes cellules.",
   "“{sheet}” prints several areas, or repeats columns, in Excel. dash carries the first area and the rows that repeat.": "« {sheet} » imprime plusieurs zones ou répète des colonnes dans Excel. dash reprend la première zone et les lignes répétées.",
   "“{column}” goes out as seconds, not as 1:30:00: formulas or rules may read it, or it has negative times, which Excel does not show. The numbers are the same as here.": "« {column} » est exportée en secondes et non sous la forme 1:30:00 : des formules ou des règles peuvent la lire, ou elle contient des durées négatives, qu’Excel n’affiche pas. Les nombres sont les mêmes qu’ici.",
+  "The heading of a table is not filled with its cells. Select the cells below it.": "L’en-tête d’un tableau n’est pas rempli avec ses cellules. Sélectionnez les cellules en dessous.",
   "That is too much to fill at once.": "C’est trop pour être rempli en une seule fois.",
   "Must be a whole number.": "Doit être un nombre entier.",
   "Whole number": "Nombre entier",

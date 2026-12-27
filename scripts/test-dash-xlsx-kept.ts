@@ -40,8 +40,12 @@ console.log('durations')
     ['a sheet with an apostrophe in its name', [data([col], { u: [5400] }, { name: "Bob's hours" }), grid({ A1: { f: "='Bob''s hours'!A1/3600" } })], {}],
     ['a rule on the column', [data([{ ...col, validate: { kind: 'number', min: 0, max: 28800, on: 'reject' } }], { u: [5400] })], {}],
     ['a colour by its value', [data([col], { u: [5400] }, { condfmt: { u: [{ kind: 'compare', op: '>', a: 28800, style: { bold: true } }] } })], {}],
+    ['a formula in the column itself', [data([col], { u: [5400] }, { cells: { 'u:1': { f: '=90*60' } } })], {}],
+    ['a whole row', [data([col, { id: 'n', name: 'N', type: 'number' }], { u: [5400], n: [null] }, { cells: { 'n:1': { f: '=SUM(1:1)/3600' } } })], {}],
+    ['a chart of it', [data([col], { u: [5400] }), grid({}, { charts: [{ id: 'c', kind: 'bar', source: { sheet: 'd', cols: ['u'] } }] })], {}],
+    ['a rollup of it', [data([col], { u: [5400] }), { ...data([{ id: 'l', name: 'L', type: 'text', kind: 'link', to: 'd' }], { l: [[1]] }), id: 'e', name: 'Else' }], {}],
     ['a negative time', [data([col], { u: [5400, -1800] })], {}],
-  ] as Any[]) { const e = await out(doc(sheets, { names })); eq([/<v>5400<\/v>/.test(e.part('xl/worksheets/sheet1.xml')), e.x.findings.some((f: Any) => f.code === 'as-seconds' && f.column === 'Time spent')], [true, true], `${what}: it stays seconds, so that the formula comes to the same, and that is said`) }
+  ] as Any[]) { const e = await out(doc(sheets, { names })); eq([/<v>(?:5400|0)?<\/v>|<f>90\*60<\/f>/.test(e.part('xl/worksheets/sheet1.xml')) && !e.part('xl/styles.xml').includes('[h]'), e.x.findings.some((f: Any) => f.code === 'as-seconds' && f.column === 'Time spent')], [true, true], `${what}: it stays seconds, so that the formula comes to the same, and that is said`) }
   const placed = await out(doc([grid({ A1: { v: 'x' } }), data([col], { u: [5400] }, { placed: { on: 'g', r: 2, c: 2 } })]))
   eq(/<c r="C4"[^>]*><v>0\.0625/.test(placed.part('xl/worksheets/sheet1.xml')), true, 'in a table that sits on a spreadsheet as well')
 }
@@ -115,6 +119,8 @@ console.log('\nlinks')
   eq(ms < 1500, true, `three thousand links over ten thousand cells each hold nothing up (${Math.round(ms)} ms)`)
   const N = 60_000, big = await out(doc([data([{ id: 'u', name: 'Site', type: 'text', kind: 'url' }], { u: Array.from({ length: N }, (_, i) => `https://a.example/${i}`) })])), t1 = performance.now(), b = await importXlsx(big.x.bytes, { layout: 'dataset' } as Any) as Any, ms1 = performance.now() - t1
   eq([b.sheets[0].columns[0].kind, ms1 < 6000], ['url', true], `nor do sixty thousand addresses (${Math.round(ms1)} ms)`)
+  const pipe = await out(doc([data([{ id: 'u', name: 'Site', type: 'text', kind: 'url' }], { u: ['https://b.example/?q=a|b', 'https://b.example/c'] })])), pb = await importXlsx(pipe.x.bytes, { layout: 'dataset' } as Any) as Any
+  eq([pb.sheets[0].columns[0].kind, pb.findings.filter((f: Any) => f.code === 'link-dropped').length, (await out(doc([grid({ A1: { v: 1, link: 'http://[::1]/x' } })]))).part('xl/worksheets/_rels/sheet1.xml.rels').includes('http://[::1]/x')], ['url', 0, true], 'also with a sign in it that Excel wants written otherwise')
   const odd = (await out(doc([grid({ A1: { v: 1, link: 'https://b.example/%zz|[x]' } })]))).part('xl/worksheets/_rels/sheet1.xml.rels'); eq(/Target="https:\/\/b\.example\/%25zz%7C%5Bx%5D"/.test(odd), true, 'an address goes out as one that Excel takes')
 
   const t = await out(doc([data(cols, vals)]))

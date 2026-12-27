@@ -57,7 +57,7 @@ export const SHEET_FIELDS: Readonly<Record<string, 'address' | 'none' | 'cells' 
   id: 'none', name: 'none', kind: 'none', comments: 'none', protect: 'none', 'chart:': 'none', tabColor: 'none', hidden: 'none',
   // a dataset's: rows and columns by identity already
   columns: 'none', rids: 'none', nextRid: 'none', data: 'none', source: 'none', totals: 'none',
-  tableName: 'none', tableViews: 'none', view: 'none', views: 'none', filters: 'none', sort: 'none', from: 'none', query: 'none', pivot: 'none', derived: 'none',
+  excelState: 'none', tableName: 'none', tableViews: 'none', view: 'none', views: 'none', filters: 'none', sort: 'none', from: 'none', query: 'none', pivot: 'none', derived: 'none',
 }
 /**
  * WHAT A REFERENCE POINTS TO, for every way to write one and every place it can stand (docs/dash-collab.md §6.9c).

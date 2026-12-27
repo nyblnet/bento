@@ -1654,6 +1654,7 @@ export const pt: Catalog = {
   "“{sheet}” starts at column {col}. The {n} empty columns before it were kept, so its formulas still point at the right cells.": "“{sheet}” começa na coluna {col}. As {n} colunas vazias antes dela foram mantidas, então as fórmulas continuam apontando para as células certas.",
   "“{sheet}” prints several areas, or repeats columns, in Excel. dash carries the first area and the rows that repeat.": "“{sheet}” imprime várias áreas ou repete colunas no Excel. O dash mantém a primeira área e as linhas que se repetem.",
   "“{column}” goes out as seconds, not as 1:30:00: formulas or rules may read it, or it has negative times, which Excel does not show. The numbers are the same as here.": "“{column}” é exportada em segundos, e não como 1:30:00: fórmulas ou regras podem lê-la, ou ela tem tempos negativos, que o Excel não mostra. Os números são os mesmos daqui.",
+  "The heading of a table is not filled with its cells. Select the cells below it.": "O cabeçalho de uma tabela não é preenchido junto com as células. Selecione as células abaixo dele.",
   "That is too much to fill at once.": "É demais para preencher de uma vez.",
   "Must be a whole number.": "Deve ser um número inteiro.",
   "Whole number": "Número inteiro",

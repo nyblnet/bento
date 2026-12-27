@@ -55,8 +55,8 @@ try {
     await go(); await p.locator('.dxl-go').click(); await p.waitForTimeout(500); eq(got.length, 1, 'Download: the file')
     await go(); eq(await asked(), 1, 'the next time it is asked again'); await p.locator('.dxl-card input[type=checkbox]').check(); await p.locator('.dxl-go').click(); await p.waitForTimeout(500); eq(got.length, 2, 'the file, and do not ask again')
     await go(); eq([await asked(), got.length], [0, 3], 'and it is not')
-    await p.evaluate(() => window.bento.commit({ op: 'setSheet', id: 'p', sheet: { id: 'p', name: 'Pivot 2025', kind: 'pivot', pivot: { from: 'g', rows: [], cols: [], values: [] } } })); await go(); eq([await asked(), got.length], [1, 3], 'until something else would be lost'); await p.locator('.dxl-card input[type=checkbox]').check(); await p.locator('.dxl-go').click(); await p.waitForTimeout(500)
-    await p.evaluate(() => window.bento.commit({ op: 'setSheetProps', sheet: 'p', props: { name: 'Pivot 2026' } })); await go(); eq([await asked(), got.length], [1, 4], 'also another one whose name is almost the same'); await p.keyboard.press('Escape'); await p.close()
+    await p.evaluate(() => window.bento.commit({ op: 'setSheet', id: 'p', sheet: { id: 'p', name: '2025', kind: 'pivot', pivot: { from: 'g', rows: [], cols: [], values: [] } } })); await go(); eq([await asked(), got.length], [1, 3], 'until something else would be lost'); await p.locator('.dxl-card input[type=checkbox]').check(); await p.locator('.dxl-go').click(); await p.waitForTimeout(500)
+    await p.evaluate(() => window.bento.commit({ op: 'setSheetProps', sheet: 'p', props: { name: '2026' } })); await go(); eq([await asked(), got.length], [1, 4], 'also another one whose name is almost the same'); await p.keyboard.press('Escape'); await p.close()
     const q = await open(file(book('fine', [grid({ A1: { v: 1 } })]))), all = []; q.on('download', (d) => all.push(1)); await q.evaluate(() => document.querySelector('[data-act="export-xlsx"]').click()); await q.waitForTimeout(700); eq([await q.locator('.dxl-go').count(), all.length], [0, 1], 'nothing lost, nothing asked'); await q.close()
   }
   eq(errors, [], 'no page errors')

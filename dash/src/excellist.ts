@@ -63,8 +63,8 @@ export function showImport(): boolean {
 
 const KEY = 'bento-dash-excel-ok:'
 const hash = (s: string): string => { let h = 5381; for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36) }
-/** what is lost, without how many: three links more are nothing new, another "Report 2026" is (and no name of anybody's is kept in the browser) */
-const keyOf = (f: Listed): string => hash([f.code, f.sheet, f.column, f.message.replace(/([:：(（]\s?)\d+(?=[.)。）])/g, '$1#')].join('\u0001'))
+/** what is lost, by its own words: one more of a kind is asked about again, rather than another "2026" let through (and no name of anybody's is kept in the browser) */
+const keyOf = (f: Listed): string => hash([f.code, f.sheet, f.column, f.message].join('\u0001'))
 const known = (docId: string): Set<string> => { try { return new Set(JSON.parse(localStorage.getItem(KEY + docId) ?? '[]') as string[]) } catch { return new Set() } }
 
 /** True: write the file. Asks only if something counts otherwise or is left out that was not waved through before. */

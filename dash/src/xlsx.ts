@@ -671,12 +671,12 @@ function setLinks(read: TableSheet | CanvasSheet, links: readonly FoundLink[]): 
   const by = new Map<number, { n: number; to: Set<string> }>()
   for (const l of links) {
     if (!l.href || work + l.right - l.left >= LINK_WORK) { left++; continue }
-    for (let c = l.left; c <= l.right; c++) { work++; const e = by.get(c) ?? { n: 0, to: new Set() }; e.n++; e.to.add(l.href); by.set(c, e) }
+    for (let c = l.left; c <= l.right; c++) { work++; const e = by.get(c) ?? { n: 0, to: new Set() }; e.n++; e.to.add(uri(l.href)); by.set(c, e) }
   }
   for (const [c, { n: many, to }] of by) {
     const col = read.columns[c], n = read.rids.reduce((x, [, y]) => x + y, 0)
     const vals = col && (col.type === 'text' || col.type === 'enum') && !col.kind ? Array.from({ length: n }, (_, i) => readCell(read.data[col.id], i)).filter((v) => typeof v === 'string' && v.trim() !== '') : []
-    const kind = (['url', 'email'] as const).find((k) => vals.length && vals.every((v) => { const h = safeHref(k, v); return h !== null && to.has(h) }))
+    const kind = (['url', 'email'] as const).find((k) => vals.length && vals.every((v) => { const h = safeHref(k, v); return h !== null && to.has(uri(h)) }))
     if (kind) { col.kind = kind; col.type = 'text' } else left += many
   }
   return left
@@ -3446,26 +3446,24 @@ function namesXml(doc: DashDoc, refs: ExcelRefs, more: readonly string[] = []): 
 function durationsAsDays(doc: DashDoc, opts: XlsxExportOpts, findings: XlsxFinding[]): { doc: DashDoc; opts: XlsxExportOpts } {
   const has = (s: DashDoc['sheets'][number]): s is TableSheet => s.kind === 'table' && (s as TableSheet).columns.some((c) => c.kind === 'duration')
   if (!doc.sheets.some(has)) return { doc, opts }
-  // Everything that may count with a cell, wherever it is written: formulas, names, rules, conditions of colours. By the sheet it is on.
-  const own = new Map<string, string[]>(), all: string[] = Object.values(doc.names ?? {}).map((n) => String(n?.ref ?? ''))
-  const said = (x: unknown, l: string[]): void => {
-    if (Array.isArray(x)) for (const y of x) said(y, l)
-    else if (x && typeof x === 'object') for (const [k, y] of Object.entries(x)) { if (typeof y === 'string' && /^(?:f|formula|expr|xlsxF|ref)$/.test(k)) l.push(y); else if (typeof y === 'object') said(y, l) }
+  // Rather once too often: anything that calculates on the sheet itself; a name or a formula, rule or colour elsewhere that has the
+  // sheet's or the table's name in it; and whatever points at the sheet by its id (a chart, a link, a rollup).
+  const texts = (x: unknown, l: string[]): string[] => {
+    if (Array.isArray(x)) for (const y of x) texts(y, l)
+    else if (x && typeof x === 'object') for (const [k, y] of Object.entries(x)) { if (typeof y === 'string' && /^(?:f|formula|expr|xlsxF|ref)$/.test(k)) l.push(y.replace(/''/g, "'").toLowerCase()); else texts(y, l) }
+    return l
   }
-  for (const s of doc.sheets) { const { data: _d, comments: _c, ...rest } = s as TableSheet, l: string[] = []; said(rest, l); own.set(s.id, l); all.push(...l) }
-  // (rather once too often: a sheet's name anywhere; on the sheet itself any address, or the word that is the column's name)
-  const plain = (f: string): string => f.replace(/''/g, "'").toLowerCase()
-  const says = (l: string[], w: string): boolean => !!w && l.some((f) => plain(f).includes(w.toLowerCase()))
-  const address = /\$?[A-Za-z]{1,3}\$?\d|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}/
+  const beside = doc.sheets.map((s) => { const { data: _d, comments: _c, ...rest } = s as TableSheet; return { id: s.id, says: texts(rest, []), json: JSON.stringify(rest) } }), named = texts(doc.names ?? {}, [])
   const computed = { ...opts.computed }
   const sheets = doc.sheets.map((s) => {
     if (!has(s)) return s
-    const read = s.placed !== undefined ? all.length > 0 : says(all, s.name) || says(all, s.tableName ?? '')
+    const words = [s.name, s.tableName ?? ''].filter(Boolean).map((w) => w.toLowerCase()), own = beside.find((x) => x.id === s.id)!, any = [...named, ...beside.flatMap((x) => x.says)]
+    const read = own.says.length > 0 || (s.placed !== undefined && any.length > 0) || any.some((f) => words.some((w) => f.includes(w))) || beside.some((x) => x.id !== s.id && x.json.includes(JSON.stringify(s.id)))
     const days = s.columns.filter((c) => {
       if (c.kind !== 'duration') return false
-      const mine = own.get(s.id) ?? [], ruled = c.validate !== undefined || (s.condfmt as Record<string, unknown> | undefined)?.[c.id] !== undefined
+      const ruled = c.validate !== undefined || (s.condfmt as Record<string, unknown> | undefined)?.[c.id] !== undefined
       const below = opts.computed?.[s.id]?.get(c.id)?.some((v) => typeof v === 'number' && v < 0) || Array.from({ length: s.rids.reduce((k, [, x]) => k + x, 0) }, (_, r) => readCell(s.data[c.id], r)).some((v) => typeof v === 'number' && v < 0) || Object.entries(s.cells ?? {}).some(([k, x]) => k.startsWith(`${c.id}:`) && typeof x?.v === 'number' && x.v < 0)
-      if (!read && !ruled && !below && !mine.some((f) => address.test(f)) && !says(mine, c.name)) return true
+      if (!read && !ruled && !below) return true
       findings.push({ code: 'as-seconds', sheet: s.name, column: c.name, message: t('“{column}” goes out as seconds, not as 1:30:00: formulas or rules may read it, or it has negative times, which Excel does not show. The numbers are the same as here.', { column: c.name }) })
       return false
     })
@@ -3986,7 +3984,7 @@ const guardXml = (s: TableSheet | CanvasSheet | DashDoc['sheets'][number]): stri
 
 const cutTo = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0, n - 1)}…`)
 /** An address as Excel takes one: no sign in it that a URI may not have, and a % only before two digits. */
-const uri = (href: string): string => href.replace(/%(?![0-9A-Fa-f]{2})/g, '%25').replace(/[[\]|^`{}\\<>"\s]/g, (c) => encodeURIComponent(c))
+const uri = (href: string): string => (/^[a-z]+:\/\/[^/?#]*/i.exec(href)?.[0] ?? '') + href.replace(/^[a-z]+:\/\/[^/?#]*/i, '').replace(/%(?![0-9A-Fa-f]{2})/g, '%25').replace(/[[\]|^`{}\\<>"\s]/g, (c) => encodeURIComponent(c))
 
 /** As many as a worksheet of Excel's may have */
 const MAX_LINKS = 65_530

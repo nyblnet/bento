@@ -1641,6 +1641,7 @@ export const ja: Catalog = {
   "“{sheet}” starts at column {col}. The {n} empty columns before it were kept, so its formulas still point at the right cells.": "「{sheet}」は {col} 列から始まります。その前の空の列 {n} 個は残したので、数式は正しいセルを指したままです。",
   "“{sheet}” prints several areas, or repeats columns, in Excel. dash carries the first area and the rows that repeat.": "「{sheet}」は Excel で複数の範囲を印刷するか、列を繰り返します。dash は最初の範囲と繰り返す行を引き継ぎます。",
   "“{column}” goes out as seconds, not as 1:30:00: formulas or rules may read it, or it has negative times, which Excel does not show. The numbers are the same as here.": "「{column}」は 1:30:00 ではなく秒数で書き出されます。数式やルールが参照している可能性があるか、Excel で表示できない負の時間が含まれているためです。数値はここと同じです。",
+  "The heading of a table is not filled with its cells. Select the cells below it.": "表の見出しは、セルと一緒には入力されません。その下のセルを選択してください。",
   "That is too much to fill at once.": "一度に入力するには範囲が大きすぎます。",
   "Must be a whole number.": "整数で入力してください。",
   "Whole number": "整数",

@@ -2783,6 +2783,8 @@ export class Grid {
     const H = at.bottom - at.top + 1, W = at.right - at.left + 1
     if (!h || !w || this.sel.ranges().length > 1 || (H <= h && W <= w) || H % h || W % w || H * W > FILL_MAX) return null
     const cv = this.canvas, hid = cv ? filteredOut(cv) : [], ms = cv ? this.cvMerges(cv) : []
+    // (several rows onto rows that a filter hides in part: some of them would be missing; it goes in once)
+    if (h > 1 && Array.from({ length: H }, (_, r) => r).some((r) => runAt(hid, at.top + r))) return null
     // (one merged cell is one cell, and what lies under it holds nothing)
     if (h * w > 1 && ms.some((m) => m.r0 === at.top && m.r1 === at.bottom && m.c0 === at.left && m.c1 === at.right)) return null
     const out: Array<ClipLine | string[]> = []
@@ -3171,6 +3173,9 @@ export class Grid {
       e.preventDefault()
       if (!this.sel.isRange()) { finish(true); return true }
       const text = cell.textContent ?? ''
+      // A table placed here: all of it, or nothing and the reason, wherever the typing began
+      const why = this.canvas && this.placed.length ? this.placedRefuses(text) : null
+      if (why !== null) { this.refuse(cell, why); return true }
       finish(false)
       this.fillSelectionWith(text)
       this.paint()
@@ -5225,11 +5230,7 @@ export class Grid {
     cell.onblur = () => finish(true)
     cell.onkeydown = (e) => {
       e.stopPropagation()
-      // ⌘Enter fills the selection here too, if every cell of it would take what Enter puts in one
-      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && this.sel.isRange()) {
-        const why = this.placedRefuses(cell.textContent ?? '')
-        if (why !== null) { e.preventDefault(); this.refuse(cell, why); return }
-      }
+      // (⌘Enter fills the selection here too)
       if (this.editorKey(e, cell, finish)) return
       if (e.key === 'Enter') { e.preventDefault(); finish(true, e.shiftKey ? 'up' : 'down'); return }
       if (e.key === 'Tab') { e.preventDefault(); finish(true, e.shiftKey ? 'left' : 'right'); return }
@@ -5247,6 +5248,7 @@ export class Grid {
       const k = hit ? `${hit.judged.table.id} ${hit.part} ${hit.col?.id}` : ''
       if (!hit || seen.has(k)) continue
       seen.add(k)
+      if (hit.part === 'header') return t('The heading of a table is not filled with its cells. Select the cells below it.') // (a fill gives several columns one name)
       if (hit.col?.formula && hit.part === 'row') return this.placedRefusalText('computed')
       if (hit.col && hit.part === 'row') { const why = this.refusal(columnRule(hit.col), coerceForColumn(text, hit.col.type)); if (why !== null) return why }
       const p = placedTextPatch(hit, text, coerceForColumn)

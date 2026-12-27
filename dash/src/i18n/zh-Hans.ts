@@ -1641,6 +1641,7 @@ export const zhHans: Catalog = {
   "“{sheet}” starts at column {col}. The {n} empty columns before it were kept, so its formulas still point at the right cells.": "“{sheet}”从 {col} 列开始。它前面的 {n} 个空列已保留，因此其公式仍指向正确的单元格。",
   "“{sheet}” prints several areas, or repeats columns, in Excel. dash carries the first area and the rows that repeat.": "“{sheet}”在 Excel 中打印多个区域或重复列。dash 会保留第一个区域和重复的行。",
   "“{column}” goes out as seconds, not as 1:30:00: formulas or rules may read it, or it has negative times, which Excel does not show. The numbers are the same as here.": "“{column}”以秒数导出，而不是 1:30:00：可能有公式或规则读取它，或者其中有 Excel 无法显示的负时间。数字与此处相同。",
+  "The heading of a table is not filled with its cells. Select the cells below it.": "表格的标题不会与其单元格一起填充。请选择标题下方的单元格。",
   "That is too much to fill at once.": "范围太大，无法一次填充。",
   "Must be a whole number.": "必须是整数。",
   "Whole number": "整数",
