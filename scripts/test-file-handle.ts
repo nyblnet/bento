@@ -445,7 +445,10 @@ console.log('\nlaunchQueue: a pristine New document adopts its handle (B6)')
 // IndexedDB snapshot.
 {
   const ed = readFileSync(join(root, 'slides/src/editor/editor.ts'), 'utf8')
-  ok(/if \(hasFileHandle\(\)\) \{[\s\S]{0,200}?writeUpdatedFile\(/.test(ed),
+  // ownHandle() is hasFileHandle(), less a handle that is not this deck's own
+  // (a template's, handed over at launch)
+  ok(/if \(this\.ownHandle\(\)\) \{[\s\S]{0,200}?writeUpdatedFile\(/.test(ed)
+    && /private ownHandle\(\): boolean \{[\s\S]{0,300}?return hasFileHandle\(\)\n {2}\}/.test(ed),
     'editor autosave calls writeUpdatedFile under hasFileHandle() — the trigger for the write above')
 }
 

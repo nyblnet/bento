@@ -1835,6 +1835,13 @@ function fillRequired(doc: Record<string, unknown>): boolean {
   return (doc.slides as unknown[]).length > 0
 }
 
+/** Is this saved document a template? parseDoc makes a new deck of one and drops
+ *  the mark, and that deck must not be written over the template's file. */
+export function isTemplate(json: string): boolean {
+  if (!json.includes('"template"')) return false
+  try { return !!JSON.parse(json).template } catch { return false }
+}
+
 export function parseDoc(json: string): BentoDoc | null {
   try {
     const doc = JSON.parse(json)

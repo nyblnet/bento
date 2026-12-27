@@ -16,7 +16,7 @@
 // The last section checks the wiring: all three of the editor's writes to the
 // open file go through the queue, and no path clears the dot unconditionally.
 
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { register } from 'node:module'
 register('./lib/ts-resolve-hooks.mjs', import.meta.url)
 const { Store } = await import('../slides/src/store.ts')
@@ -184,7 +184,36 @@ console.log('\nthe editor writes through the queue')
   const manual = body('async save(forcePicker: boolean)')
   const update = body("inPlaceB.addEventListener('click', async () => {", 1200)
   check(/saveRevision\(this\.store, this\.saveQueue,[\s\S]*writeUpdatedFile\(await serializeAuto\(snapshot\)\)/.test(auto), 'auto-save writes the queue\'s snapshot')
-  check(/saveRevision\(this\.store, this\.saveQueue,[\s\S]*saveFile\(snapshot, forcePicker\)/.test(manual), '⌘S and Save a copy write the queue\'s snapshot')
+  check(/saveRevision\(this\.store, this\.saveQueue,[\s\S]*this\.writeDeck\(snapshot, forcePicker\)/.test(manual)
+    && /saveFile\(snapshot, forcePicker\)[\s\S]*writeUpdatedFileAs\(await serializeAuto\(snapshot\), snapshot,/.test(body('private async writeDeck(', 1300)),
+    '⌘S and Save a copy write the queue\'s snapshot')
+  // Every place that puts a document in the window, and which one it puts there.
+  // ANOTHER document goes through Editor.takeOver, which sets or clears the file
+  // handle, ends undo and closes the old deck's offers; replaceDoc is for new
+  // content of the SAME document, whose file it stays. A new caller belongs in
+  // this list, on one side or the other.
+  const SAME: Record<string, string[]> = {
+    'editor/editor.ts': [
+      'this.store.replaceDoc(parsed.doc)', // Replace from JSON: identity kept (`live`)
+      'this.store.replaceDoc(next)', // Load the version on disk: the held file itself
+      'this.store.replaceDoc(gated.doc)', // Restore (recovery copy): identity kept
+      'this.store.replaceDoc(gated.doc)', // Version history: identity kept
+    ],
+    'editor/templategallery.ts': ['store.replaceDoc(parsed.doc)'], // New from template: identity kept (`live`)
+    'main.ts': ['store.replaceDoc(parsed.doc)'], // window.bento.loadDoc: identity kept (`live`)
+    'store.ts': ['this.replaceDoc(next)'], // openDoc itself
+  }
+  const ANOTHER: Record<string, string[]> = { 'editor/editor.ts': ['this.store.openDoc(next()'] } // takeOver
+  const dir = new URL('../slides/src/', import.meta.url)
+  const callers = (name: string) => Object.fromEntries((readdirSync(dir, { recursive: true }) as string[])
+    .filter((f) => f.endsWith('.ts')).map((f) => f.replaceAll('\\', '/')).sort()
+    .map((f) => [f, readFileSync(new URL(f, dir), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
+      .flatMap((l) => l.match(new RegExp(`[\\w.]+\\.${name}\\([^)]*\\)`, 'g')) ?? [])] as const).filter(([, l]) => l.length))
+  for (const [what, want] of [['replaceDoc', SAME], ['openDoc', ANOTHER]] as const) {
+    const got = JSON.stringify(callers(what))
+    check(got === JSON.stringify(want), `${what} is called only from the places listed here (${got})`)
+  }
+  check(/adoptFileHandle\(to\.handle \?\? null\)[\s\S]*this\.store\.openDoc\(next\(\)\)/.test(body('private async takeOver(', 1100)), 'the one way in for another document sets or clears the handle with it')
   check(/saveRevision\(this\.store, this\.saveQueue,[\s\S]*applyUpdateInPlace\(release, snapshot\)/.test(update), 'Update this file writes the queue\'s snapshot')
   // One clear that is not a save is allowed: "Load the version on disk"
   // (loadDiskVersion) makes the deck EQUAL to the file and writes nothing, so
