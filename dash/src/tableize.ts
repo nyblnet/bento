@@ -526,7 +526,7 @@ function columnFormulaToA1(t: TableSheet, expr: string, anchor: { r: number; c: 
   if (unknown) return null
   // `Amount / SUM(Amount)`: the SUM is of the column, and one cell of it is not
   // that. A formula that reads a whole column keeps its values.
-  for (const m of expr.replace(/"[^"]*"/g, '""').matchAll(/([A-Za-z_][A-Za-z0-9_.]*)\s*\(/g)) if (!answersByRow(m[1])) return null
+  for (const m of expr.replace(/"[^"]*"/g, '""').replace(/\[[^\]]*\]/g, '0').matchAll(/([A-Za-z_][A-Za-z0-9_.]*)\s*\(/g)) if (!answersByRow(m[1])) return null
   return (row: number) => {
     const cell = (name: string) => `${colToLetters(anchor.c + colAt(name))}${row + 1}`
     // addresses first: the cells written next are addresses too, and must not

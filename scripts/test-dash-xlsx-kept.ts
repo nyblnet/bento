@@ -10,6 +10,7 @@ import { registerHooks } from 'node:module'
 
 registerHooks({ load: (url, context, next) => (url.endsWith('.css') ? { format: 'module', source: 'export {}', shortCircuit: true } : next(url, context)) })
 const { exportXlsx, importXlsx, importedAuthor } = await import('../dash/src/xlsx.ts')
+const { comesTo, holdingOf } = await import('../dash/src/excelsafe.ts')
 const { readZip, writeZip } = await import('../dash/src/zip.ts')
 const { violationOf, describeRule } = await import('../dash/src/datavalid.ts')
 
@@ -195,9 +196,12 @@ console.log('\na table that sits on a spreadsheet')
   const with_ = async (formula: string, type = 'text', d: unknown[] = ['2026-01-02', '2026-02-03']): Promise<string> => { const o = await out(doc([grid({}), data([...cols.map((k) => (k.id === 'e' ? { ...k, type, formula } : k)), { id: 's', name: 'Said', type: 'text' }], { ...v, d, s: ['2026-01-02', '2026-01-05'] }, on({ totals: {} }))])); return /<c r="E4"[^>]*><f>/.test(o.part('xl/worksheets/sheet1.xml')) ? 'formula' : o.x.findings.map((f: Any) => f.code).join() }
   eq(await Promise.all(made.map((f) => with_(f))), made.map(() => 'formula-column'), 'so does what makes a day itself, or holds one against a day in words')
   eq(await Promise.all(['MONTH(Price)', 'HOUR(Price/9)', 'TEXT(Price,"mmm")', 'Said<"2026-01-04"', 'Item*2', 'VALUE(Item)'].map((f) => with_(f))), Array(6).fill('formula-column'), 'the month of a plain number, and what is an error here, too')
-  eq(await Promise.all(['TEXT(Due,"mmm")', 'TEXT(Price,"0.00")', 'YEAR(DATE(2026,Price,1))'].map((f) => with_(f))), ['formula', 'formula', 'formula'], 'not a day or a number that is written out')
+  eq(await Promise.all(['TEXT([Qty (net)],"000")', 'YEAR(DATE(2026,[Qty (net)],1))', 'IF(MONTH(Due)<=3,"Q1","Q2")', '"Q"&INT((MONTH(Due)+2)/3)', 'YEAR(Due)&""'].map((f) => with_(f))), Array(5).fill('formula'), 'not what is read out of a day, which is a number')
+  eq([await with_('IF(Due="","",Due+30)', 'date', ['2026-01-02', null]), await with_('IFERROR(YEAR(Due),0)', 'number', ['2026-01-02', null])], ['formula', 'formula-column'], 'a day that may be missing: asked for, it is safe; an error that is hidden is not')
+  eq(await Promise.all(['ROUND(Price)', 'POWER(Price)', 'LEN(Item,3)', 'TEXT(Price,"0.00 EUR")', 'TEXT(Price,"0.00")', 'TEXT(Due,"yyyy")', 'MROUND(Price,0.1)', 'DATEDIF(Due,Due,"MD")', 'Price&""', 'IFERROR(Item*1,0)', 'IFERROR(Said*1,0)'].map((f) => with_(f))), Array(11).fill('formula-column'), 'an argument too few or too many, a point in a text, what Excel rounds or counts otherwise, a text as a number')
+  const money = await out(doc([grid({}), data([{ id: 'b', name: 'Betrag', type: 'text' }, { id: 'q', name: 'Qty', type: 'number' }, { id: 'e', name: 'E', type: 'number', formula: 'Betrag*Qty' }], { b: ['1,50', '2,75'], q: [1, 2] }, { placed: { on: 'g', r: 0, c: 0 } })])); eq([money.part('xl/worksheets/sheet1.xml').includes('<f>'), money.x.findings.length], [false, 1], '1,50 in words is 150 in an English Excel: no formula')
   eq(await Promise.all(['YEAR(Due)', 'MONTH(Due)', 'WEEKDAY(Due)'].map((f) => with_(f, 'number', ['2026-01-02', null]))), ['formula-column', 'formula-column', 'formula-column'], 'and the month of no day, which is an error here and January there')
-  eq(await Promise.all(['DATE(2026,Price,1)', 'EDATE(Due,1)', 'EOMONTH(Due,0)'].map((f) => with_(f, 'date'))), ['formula', 'formula', 'formula'], 'a day that is made of others, in a column of days, stays a formula')
+  eq(await Promise.all(['DATE(2026,[Qty (net)],1)', 'EDATE(Due,1)', 'EOMONTH(Due,0)'].map((f) => with_(f, 'date'))), ['formula', 'formula', 'formula'], 'a day that is made of others, in a column of days, stays a formula')
   const clocks = await out(book({ columns: cols.filter((c) => c.id !== 'e'), data: { ...data(cols, v).data, d: { enc: 'raw', v: ['08:30', '23:15'] } }, totals: { d: 'max' } }, { cells: {} })), cw = clocks.part('xl/worksheets/sheet1.xml'); eq(/<c r="E6" s="(\d+)"/.exec(cw)?.[1] !== undefined && !clocks.part('xl/styles.xml').includes('yyyy'), true, 'the latest of times is a time')
   const ruled = async (ref: string, rule: Any = { kind: 'number', min: 0, max: 5, on: 'reject' }): Promise<string[]> => [...(await out(book({ columns: cols.map((k) => (k.id === 'q' ? { ...k, validate: { kind: 'number', min: 1, max: 9, on: 'reject' } } : k)) }, { cells: {}, validations: [{ ref, rule }] }))).part('xl/worksheets/sheet1.xml').matchAll(/<dataValidation [^>]*sqref="([^"]*)"/g)].map((m) => m[1])
   eq([await ruled('A1:Z99'), await ruled('C4:C5')], [['A1:Z2 A3:A6 G3:Z6 A7:Z99', 'C4:C5'], ['C4:C5']], 'a rule of the spreadsheet stops at the table, whose columns have their own')
@@ -217,6 +221,24 @@ console.log('\na table that sits on a spreadsheet')
   const called = async (name: string, names: Any = {}): Promise<string | undefined> => / displayName="([^"]*)"/.exec((await out(book({ name }, { cells: {} }, names))).part('xl/tables/table2.xml'))?.[1]
   eq([await called('T1'), await called('My sales 2026'), await called('2026'), await called('Größe'), await called('R1C1'), await called('Rate', { rate: { value: 1 } })], ['_T1', 'My_sales_2026', '_2026', 'Größe', '_R1C1', 'Rate_2'], 'a name that Excel takes: no address, no space, no name of the workbook')
   eq(/ displayName="([^"]*)"/.exec((await out(doc([data([{ id: 'a', name: 'A', type: 'number' }], { a: [1, 2] }, { totals: { a: 'sum' } })]))).part('xl/tables/table1.xml'))?.[1], 'Table1', 'a dataset with totals is not called T1 there, which is a cell')
+}
+
+console.log('\nwhich formulas Excel works out alike')
+{
+  const col = (l: unknown[], day = false): Any => holdingOf(l.map((v) => ({ v, day }))), C: Any = {
+    A: col([3, 7]), B: col([0.3, 0.2]), C: col([-8, 27]), D: col([46024, 46090], true), E: col([46024, null], true), F: col(['paid', 'open']), G: col(['9:00', '1:10']), H: col([40063813339310]), I: col([true, false]), J: col([5000, 46024], true), K: col(['a\u0007b']), L: col(['x'.repeat(20000)]), M: col([null, 2026]), N: col([1, 12]), O: col(['1,50', 3]), P: col([0.35, 0.9], true),
+  }
+  const to = (f: string): unknown => comesTo(f, (a: string) => C[a[0]]), said = (l: string[]): unknown => l.filter((f) => to(f) !== null), left = (l: string[]): unknown => l.filter((f) => to(f) === null)
+  const yes = ['A1*B1', 'B1-A1-B1', 'ROUND(B1-A1,2)', 'ROUND(B1-A1,2)>0', 'IF(A1-N1>0,"more","less")', 'IF(A1>N1,B1,0)', 'B1/A1', 'A1*100/N1', 'IF(A1=0,0,B1/A1)', 'IFERROR(B1/A1,0)', 'A1^2', 'MOD(N1,2)', 'INT(B1)', 'IF(F1="paid",B1,0)', 'F1&" "&A1', 'UPPER(LEFT(F1,1))', 'YEAR(D1)', 'D1+30', 'D1-D1', 'IF(E1="","",E1+30)', 'EDATE(D1,1)', 'DATE(YEAR(D1)+1,1,1)', 'DATE(2026,N1,1)', 'EOMONTH(DATE(2026,N1,1),0)', 'WEEKDAY(D1,2)', 'D1<DATE(2026,6,1)', 'DATEDIF(D1,D1,"m")', 'IF(I1,1,2)', 'IF(AND(A1>1,N1<3),1,0)', 'HOUR(P1)', 'LEN(F1)', 'ISNUMBER(FIND("a",F1))', 'TEXT(A1,"000")']
+  eq(left(yes.map((f) => (f.startsWith('UPPER') ? 'UPPER(LEFT(F1,1))' : f))), ['UPPER(LEFT(F1,1))'], 'the usual ones do (capitals of a text with an i are others in Turkey)')
+  const not: Array<[string, string[]]> = [
+    ['what a subtraction leaves decides nothing', ['IF(B1-A1-B1<0,1,0)', 'IF(B1-A1=0,1,0)', 'INT(B1-A1)', 'SIGN(B1-A1)', 'ROUNDUP(B1-A1,0)', 'IF(B1-A1,1,0)', '1/(B1-A1)', 'IFERROR(1/(B1-A1-B1),0)', 'SQRT(B1-B1)', 'IF((B1-A1)*2>0,1,0)', 'IF(P1-P1>0.5,1,0)', '(B1-A1)^2']],
+    ['texts that look like a time are compared as one here', ['G1="09:00"', 'IF(G1=G1,1,0)', 'F1&":"&A1=F1', 'F1="1:10"', 'F1<F1']],
+    ['days before 1901 are counted otherwise', ['WEEKDAY(DATE(M1,1,1))', 'DATE(2026,3,1)-DATE(M1,1,1)', 'D1-DATE(1900,1,1)', 'DAY(DATE(1900,2,29))', 'WEEKDAY(EDATE(D1,-1512))', 'YEAR(D1-46000)', 'YEAR(E1+1)', 'EDATE((E1),1)', 'YEAR(MAX(E1,E1))', 'DATE(2026,A1*A1*A1,1)', 'MONTH(A1)', 'IFERROR(YEAR(E1),0)']],
+    ['Excel’s limits', [`F1&"${'q'.repeat(300)}"`, `${'IF(A1>1,'.repeat(70)}1${',0)'.repeat(70)}`, `AND(${Array(300).fill('A1>1').join(',')})`, Array(3000).fill('A1').join('+'), 'A1\u00a0*B1', 'A1*\u3000B1', 'LEN(L1&L1)', 'A1*1234567890123456']],
+    ['what it counts, reads or writes otherwise', ['MOD(H1,10)', 'MOD(B1,0.1)', 'C1^(1/3)', 'IFERROR(POWER(C1,1/3),0)', 'LEN(K1)', 'O1*A1', 'F1*1', 'D1&""', 'B1&""', 'I1+1', 'I1&""', 'TEXT(B1,"0.00")', 'ROUND(B1)', 'LEN(F1,3)', 'A1>F1', 'AND(A1,I1)', 'SUM(A1:A2)', 'NOSUCH(A1)', 'Sheet2!A1', 'A1 B1', '(A1', 'A1)', '']],
+  ]
+  for (const [m, l] of not) eq(said(l), [], m)
 }
 
 console.log('\nthe author')
