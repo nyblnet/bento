@@ -9,7 +9,8 @@ in it. **This is a report. Nothing in it has been built or decided.**
 > **Step 1 of the build order is done** (24 December 2026): the formulas below, times, corrected cells, and a test of
 > every function against Microsoft's examples. The rest of this page is as it was found.
 >
-> **Conditional formatting (step 8) and fonts and sizes (step 9) are built** (27 December 2026).
+> **Conditional formatting (step 8), fonts and sizes (step 9) and a pivot straight from cells (step
+> 10) are built** (27 December 2026).
 
 ## The short answer
 

@@ -19,6 +19,7 @@
 // is only honest if changing the type is one click away, so the header carries
 // the type as a control, not a label.
 
+import { pivotsMoved } from './pivotcells.ts'
 import { chartsOn } from './sheetchart.ts'
 import { isSystemDate, readHours, averaged, formatValue, generalText, Total, totalOfAll, codeColor, alignFor, TYPE_LABEL, typeLabel, AGG_SHORT } from './format.ts'
 import { liveSheet, isDerived } from './derived.ts'
@@ -3072,7 +3073,7 @@ export class Grid {
     const h = this.clip?.block.length || 1, w = Math.max(1, ...(this.clip?.block ?? []).map((l) => l.length)), src = this.store.doc.sheets.find((x) => x.id === this.clipSheet), top = this.clipTop, left = this.clipLeft
     const looks = src?.kind === 'canvas' && top !== null && left !== null && !(cut && this.cutUndone())
       ? this.looksAlong(src as CanvasSheet, block.flatMap((line, dr) => line.map((x, dc): Copied => ({ from: [top + (dr % h) + (x.up ?? 0), left + (dc % w)], to: [row + dr, col + dc] })).filter(Boolean)), cut) : []
-    this.writeCanvas(cells, undefined, undefined, [...this.movedOut(new Set(Object.keys(cells))), ...looks], moves)
+    this.writeCanvas(cells, undefined, undefined, [...this.movedOut(new Set(Object.keys(cells))), ...looks, ...(cut && src && top !== null && left !== null && !this.cutUndone() ? pivotsMoved(this.store.doc, src.id, { top, left, bottom: top + h - 1, right: left + w - 1 }, { sheet: s.id, row, col }) : [])], moves)
   }
 
   /** The conditional formats that go along with cells that are copied, cut or filled; none where the sheet does not allow it. */
@@ -5164,6 +5165,8 @@ export class Grid {
       return { ...b, ...(col ? { bottom: CANVAS_MAX_ROWS - 1 } : {}), ...(row ? { right: CANVAS_MAX_COLS - 1 } : {}) }
     })
   }
+  /** how far down the spreadsheet on screen is filled */
+  usedRows(): number { return this.cvUsed.rows }
   /** Is (row, col) inside a table placed on the grid on screen? */
   placedAt(row: number, col: number): boolean {
     return this.placed.length > 0 && placedHit(this.placed, row, col) !== null

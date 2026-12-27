@@ -27,7 +27,7 @@ const RULES: ReadonlyArray<readonly [string, Must]> = [
   ['sheets.*.condfmt', 'record'], ['sheets.*.condfmt.*', 'records'], ['sheets.*.condfmt.*.*.expr', 'text'], ['sheets.*.comments.*.text', 'text'], ['sheets.*.comments.*.replies.*.text', 'text'],
   ['sheets.*.tableViews', 'records'], ['sheets.*.tableViews.*.hidden', 'list'], ['sheets.*.protectedRanges', 'records'], ['sheets.*.protectedRanges.*.desc', 'text'],
   ['sheets.*.comments', 'notes'], ['sheets.*.comments.*.replies', 'notes'], ['sheets.*.comments.*.mentions', 'list'],
-  ['sheets.*.pivot', 'record'], ['sheets.*.pivot.filters', 'records'],
+  ['sheets.*.pivot', 'record'], ['sheets.*.pivot.cells', 'record'], ['sheets.*.pivot.cells.cols', 'record'], ['sheets.*.pivot.cells.ref', 'text'], ['sheets.*.pivot.filters', 'records'],
 ]
 
 const said = (v: unknown): string => { const s = typeof v === 'string' ? v : JSON.stringify(v) ?? ''; return s.length > 40 ? `${s.slice(0, 40)}…` : s }

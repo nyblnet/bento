@@ -16,6 +16,11 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **A pivot straight from cells.** Stand in a list on a spreadsheet, or select it, and
+  press Pivot. It is live: a number that changes in a cell changes in the pivot, and
+  its range moves with rows and columns. A field stays its column when you give it
+  another heading. Headings that are missing or doubled are named. Write `A:D` as the
+  range, and what you add below is in it.
 - **Conditional formatting on a spreadsheet**, for any range of cells: greater than,
   between, texts, the top ten, above average, duplicates, dates, colour scales, bars,
   icons, and a formula of your own such as `=$C2>100`. It is in the Format panel. Rules

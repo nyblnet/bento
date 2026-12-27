@@ -638,10 +638,8 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
       : t('A 3D plot binds three of a dataset’s columns, and this sheet has none.'),
   },
   pivot: {
-    on: ['table'],
-    why: (k) => k === 'canvas'
-      ? t('A pivot summarises a dataset’s columns — this is a spreadsheet.')
-      : t('A pivot summarises a dataset’s columns, and this sheet has none.'),
+    on: ['table', 'canvas'],
+    why: () => t('A pivot summarises a dataset’s columns, and this sheet has none.'),
   },
   story: {
     on: ['table'],

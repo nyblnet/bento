@@ -30,6 +30,7 @@ if (has()) {
   const old = (p: string): Promise<Any> => import(pathToFileURL(join(dir, 'dash/src', p)).href)
   const M = await old('model.ts'), S = await old('store.ts'), now = await import('../dash/src/model.ts') as Any
   const FIELDS: Record<string, Any> = {
+    'a pivot from cells': { cells: { A1: { v: 'k' }, B1: { v: 'n' }, A2: { v: 'a' }, B2: { v: 2 } }, sheets: [{ id: 'p', name: 'P', kind: 'pivot', pivot: { from: 's', rows: ['c1'], cols: [], values: [{ col: 'c2', fn: 'sum' }], cells: { ref: 'A1:B2', cols: { c1: 'A:A', c2: 'B:B' }, head: false } } }] },
     'conditional formats of a spreadsheet': { cells: { A1: { v: 5 }, A2: { v: 9 } }, sheet: { 'cfRule:a': { n: 1, ref: 'A1:A9', rule: { kind: 'cellValue', op: '>', value: 7, style: { bg: '#ff0000' } } }, 'cfRule:b': { n: 2, ref: 'A:A,C1', rule: { kind: 'formula', f: '=$A1>B$2', style: { bold: true }, stopIfTrue: true } } } },
     'fonts, sizes, struck out, height of the text': { cells: { A1: { v: 'Title', font: 'Georgia', size: 22, strike: true, valign: 'top' }, B1: { v: 1, size: 8 } }, data: { cells: { 'a:1': { font: 'Tahoma', strike: true } } } },
   }

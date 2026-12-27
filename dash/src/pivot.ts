@@ -74,6 +74,9 @@
 //
 // The engine half is pure and runs in node; the DOM half is at the bottom.
 
+import { canvasShown } from './canvascell.ts'
+import { serialOf } from './xlrules.ts'
+import { readTemporal } from './datetime.ts'
 import './pivot.css'
 import type { Column, ColumnData, Sheet, StoredPredicate, TableSheet } from './model.ts'
 import { readCell } from './store.ts'
@@ -474,7 +477,15 @@ function refusePacked(d: ColumnData | undefined, col: string): void {
   }
 }
 
-function groupPlane(d: ColumnData | undefined, computed: unknown[] | undefined, n: number, col: string): GroupPlane {
+const bareFormat = (f: string): string => f.replace(/"[^"]*"|\\.|\[(?!h|m|s)[^\]]*\]/gi, '')
+/** is this the format of a time without a day? */
+export const timeFormat = (f: string): boolean => { const b = bareFormat(f); return /h|s/i.test(b) && !/[yd]/i.test(b) && !/[#0]/.test(b.replace(/\.0+/g, '')) }
+/** What a value of a spreadsheet's column is called: what its cell shows. */
+export const cellLabel = (v: unknown, c: Pick<Column, 'format'> | undefined): string => (isBlank(v) ? label(v) : canvasShown({ format: c?.format } as never, v))
+/** …in a spreadsheet a text is no number, whatever it looks like: 007 is not 7, and 1.10 not 1.1; and 0.1+0.2 is 0.3 there */
+export const cellKeyOf = (v: unknown): string => (isBlank(v) ? ' blank' : typeof v === 'number' ? `n:${Number(v.toPrecision(15))}` : typeof v === 'boolean' ? `b:${v}` : `t:${String(isObj(v) && typeof v.code === 'string' ? v.code : v).trim().toLowerCase()}`)
+
+function groupPlane(d: ColumnData | undefined, computed: unknown[] | undefined, n: number, col: string, keyOf: (v: unknown) => string = matchKey): GroupPlane {
   const code = new Int32Array(n)
   if (!computed && d && d.enc === 'dict') {
     refusePacked(d, col)
@@ -507,7 +518,7 @@ function groupPlane(d: ColumnData | undefined, computed: unknown[] | undefined, 
   for (let i = 0; i < n; i++) {
     const v = read(i)
     if (isBlank(v)) { code[i] = BLANK; continue }
-    const mk = matchKey(v)
+    const mk = keyOf(v)
     let c = seen.get(mk)
     if (c === undefined) { c = seen.size; seen.set(mk, c) }
     code[i] = c
@@ -574,7 +585,7 @@ function dateGroupPlane(read: (row: number) => unknown, n: number, lv: DateLevel
   return { code, orig: (row) => (code[row] === BLANK ? null : labelOf(code[row])), notDates }
 }
 
-function valuePlane(d: ColumnData | undefined, computed: unknown[] | undefined, col: string): ValuePlane {
+function valuePlane(d: ColumnData | undefined, computed: unknown[] | undefined, col: string, asCells = false): ValuePlane {
   if (!computed && d && d.enc === 'dict') {
     refusePacked(d, col)
     const nums = d.dict.map(asNumber)
@@ -595,9 +606,10 @@ function valuePlane(d: ColumnData | undefined, computed: unknown[] | undefined, 
     ? (row: number) => computed[row] ?? null
     : (row: number) => readCell(d, row)
   return {
-    num: (row) => asNumber(read(row)),
+    num: asCells ? (row) => { const v = read(row), d = typeof v === 'string' ? readTemporal(v) : null; return d ? serialOf(d) : typeof v === 'number' && Number.isFinite(v) ? v : null } // (a time or a day is the number that SUM has for it)
+      : (row) => asNumber(read(row)),
     present: (row) => !isBlank(read(row)),
-    key: (row) => { const v = read(row); return isBlank(v) ? null : matchKey(v) },
+    key: (row) => { const v = read(row); return isBlank(v) ? null : asCells ? cellKeyOf(v) : matchKey(v) },
   }
 }
 
@@ -773,6 +785,10 @@ export interface PivotOpts {
    * document in the first place (see the header).
    */
   rows?: number[]
+  /** in a spreadsheet `'5` is a text, and SUM leaves it out: so does a pivot of its cells. In a dataset it is read as the number. */
+  asCells?: boolean
+  /** what a column is called that is not in the sheet any more */
+  nameOf?: (id: string) => string | undefined
 }
 
 const rowsOf = (sheet: TableSheet): number => sheet.rids.reduce((n, [, c]) => n + c, 0)
@@ -796,7 +812,7 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
   const findings: PivotFinding[] = []
   const has = (id: string): boolean =>
     sheet.columns.some((c) => c.id === id) || opts.computed?.has(id) === true
-  const nameOf = (id: string): string => sheet.columns.find((c) => c.id === id)?.name ?? id
+  const nameOf = (id: string): string => sheet.columns.find((c) => c.id === id)?.name ?? opts.nameOf?.(id) ?? id
 
   // A field naming a column that is gone is DROPPED and reported. Keeping it
   // would group every row under one "(blank)", which looks like a pivot and is
@@ -806,7 +822,7 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
     if (has(id)) return true
     findings.push({
       kind: 'missing-column',
-      detail: `the ${where} field "${id}" names a column this sheet no longer has, so it is not being grouped by`,
+      detail: `the ${where} field "${nameOf(id)}" names a column this sheet no longer has, so it is not being grouped by`,
     })
     return false
   })
@@ -817,7 +833,7 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
     if (!has(v.col)) {
       findings.push({
         kind: 'missing-column',
-        detail: `the value "${v.col}" names a column this sheet no longer has`,
+        detail: `the value "${nameOf(v.col)}" names a column this sheet no longer has`,
       })
       return false
     }
@@ -862,7 +878,7 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
   const colLevels = levelsOf(colFields)
   const notDates = new Map<string, number>()
   const planeOf = (lv: Level): GroupPlane => {
-    if (!lv.group) return groupPlane(col(lv.col), comp(lv.col), n, lv.col)
+    if (!lv.group) return groupPlane(col(lv.col), comp(lv.col), n, lv.col, opts.asCells ? cellKeyOf : matchKey)
     refusePacked(col(lv.col), lv.col)
     const c = comp(lv.col)
     const d = col(lv.col)
@@ -874,7 +890,7 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
   }
   const rowPlanes = rowLevels.map(planeOf)
   const colPlanes = colLevels.map(planeOf)
-  const valPlanes = values.map((v) => valuePlane(col(v.col), comp(v.col), v.col))
+  const valPlanes = values.map((v) => valuePlane(col(v.col), comp(v.col), v.col, opts.asCells === true))
   for (const [id, k] of notDates) {
     findings.push({
       kind: 'not-dates',
@@ -892,7 +908,7 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
     if (has(f.col)) return true
     findings.push({
       kind: 'missing-column',
-      detail: `the filter field "${f.col}" names a column this sheet no longer has, so it is not filtering`,
+      detail: `the filter field "${nameOf(f.col)}" names a column this sheet no longer has, so it is not filtering`,
     })
     return false
   })
@@ -901,7 +917,10 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
       const cv = comp(c)
       return cv ? cv[row] ?? null : readCell(col(c), row)
     }
-    rows = buildOrder(n, get, filters, [])
+    // (what the list of a filter has as two is two)
+    const lists = opts.asCells ? filters.flatMap((f) => (f.pred.op === 'isOneOf' ? [{ col: f.col, set: new Set([...f.pred.set].map(cellKeyOf)) }] : [])) : [], rest = lists.length ? filters.filter((f) => f.pred.op !== 'isOneOf') : filters
+    rows = buildOrder(n, get, rest, [])
+    if (lists.length) rows = rows.filter((r) => lists.every((l) => l.set.has(cellKeyOf(get(l.col, r)))))
   } else {
     rows = Array.from({ length: n }, (_, i) => i)
   }
@@ -1225,7 +1244,7 @@ export function runPivot(sheet: TableSheet, spec: PivotSpec, opts: PivotOpts = {
     rowGroups: rowLevels.map((lv) => lv.group),
     colGroups: colLevels.map((lv) => lv.group),
     values,
-    header: buildHeader(columns, colLevels.length, values, nameOf),
+    header: buildHeader(columns, colLevels.length, values, nameOf, opts.asCells ? (v, l) => (colLevels[l]?.group ? label(v) : cellLabel(v, sheet.columns.find((c) => c.id === colLevels[l]?.col))) : undefined),
     columns,
     rows: out,
     scanned,
@@ -1319,7 +1338,7 @@ function median(vals: number[]): number {
  * with nothing in it and the reader could not tell a sum from a count.
  */
 function buildHeader(
-  columns: PivotColumn[], depth: number, values: PivotValue[], nameOf: (id: string) => string,
+  columns: PivotColumn[], depth: number, values: PivotValue[], nameOf: (id: string) => string, say?: (v: unknown, level: number) => string,
 ): PivotHeaderCell[][] {
   const out: PivotHeaderCell[][] = []
   for (let l = 0; l < depth; l++) {
@@ -1348,8 +1367,8 @@ function buildHeader(
       const total = l >= c.codes.length
       row.push({
         label: total
-          ? (c.kind === 'grand' ? t('Grand total') : totalCaption(c.path))
-          : c.path[l],
+          ? (c.kind === 'grand' ? t('Grand total') : totalCaption(c.path, say))
+          : say ? say(c.path[l], l) : c.path[l],
         span: 1,
         kind: c.kind,
         total,
@@ -1368,8 +1387,8 @@ function buildHeader(
   return out
 }
 
-const totalCaption = (path: unknown[]): string =>
-  t('{name} total', { name: label(path[path.length - 1]) })
+const totalCaption = (path: unknown[], say: (v: unknown, level: number) => string = label): string =>
+  t('{name} total', { name: say(path[path.length - 1], path.length - 1) })
 
 /** The caption for a value field. Generated rather than stored, so renaming the
  *  source column renames the pivot's header with it. */
@@ -1461,7 +1480,7 @@ export function drillDown(
  * Returns null rather than an empty pivot when the sheet cannot support one:
  * an empty pivot is indistinguishable from a broken one.
  */
-export function defaultPivot(sheet: TableSheet): PivotSpec | null {
+export function defaultPivot(sheet: TableSheet, distinctOf?: (id: string) => number): PivotSpec | null {
   const n = rowsOf(sheet)
   const cat = sheet.columns.filter((c) => c.type === 'text' || c.type === 'enum' || c.type === 'bool')
   // A near-unique column (an id, a note) makes one group per row, which is the
@@ -1469,7 +1488,7 @@ export function defaultPivot(sheet: TableSheet): PivotSpec | null {
   // where there is one — free, and the reason the encoding is worth having.
   const wide = (c: Column): boolean => {
     const d = sheet.data[c.id]
-    const distinct = d && d.enc === 'dict' ? d.dict.length : n
+    const distinct = distinctOf?.(c.id) ?? (d && d.enc === 'dict' ? d.dict.length : n)
     // The floor keeps a small sheet groupable at all — at eight rows, eight
     // groups is still a table you can read, and refusing it would leave a new
     // workbook with no default pivot for no reason a user could see.
@@ -1517,6 +1536,14 @@ export interface PivotViewOpts {
   sheet: TableSheet
   /** formula columns, as `runPivot` takes them */
   computed?: Map<string, unknown[]>
+  /** from the cells of a spreadsheet: a number is called what its cell shows */
+  asCells?: boolean
+  /** how the numbers of a column are shown, where its cells do not all say the same */
+  formats?: ReadonlyMap<string, string>
+  /** the row of the sheet that a record is in, from 0 */
+  rowOf?: (record: number) => number
+  /** what the host has to say about the source */
+  said?: readonly string[]
   /** clicked a cell — the host may take over instead of the built-in drawer */
   onDrill?: (drill: Drill, row: PivotRow, col: PivotColumn) => void
 }
@@ -1538,7 +1565,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(
  * plain integer format and everything else inherits the source column's — an
  * average of a money column is money, a sum of a percent column is a percent.
  */
-function formatAgg(v: number | null, fn: AggFn, source: Column | undefined, cell?: PivotCell, showAs?: unknown): string {
+function formatAgg(v: number | null, fn: AggFn, source: Column | undefined, cell?: PivotCell, showAs?: unknown, asCells = false): string {
   if (cell?.err) return cell.err
   if (v === null) return ''
   const mode = isObj(showAs) && SHOW_AS.includes(showAs.mode as ShowAs) ? showAs.mode as ShowAs : null
@@ -1551,6 +1578,13 @@ function formatAgg(v: number | null, fn: AggFn, source: Column | undefined, cell
   if (mode === 'rankDesc') return new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 0 }).format(v)
   if (fn === 'count' || fn === 'countDistinct') {
     return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(v)
+  }
+  if (asCells && source?.format) {
+    // hours added up go on after 24, and days added up are no day
+    const hours = timeFormat(source.format), bare = bareFormat(source.format), day = !hours && /[yd]/i.test(bare) && !/[#0]/.test(bare)
+    if (hours) return cellLabel(v, { format: (fn === 'sum' || v < 0 || v >= 1) && !source.format.includes('[') ? (/s/i.test(source.format) ? '[h]:mm:ss' : '[h]:mm') : source.format })
+    // (days between two days, and days added up, are a number)
+    if (day) return fn === 'sum' || mode ? formatValue(v, { type: 'number' }) : cellLabel(v, source)
   }
   return formatValue(v, averaged(source ?? { type: 'number' as const }, fn))
 }
@@ -1567,11 +1601,21 @@ export function mountPivot(host: HTMLElement, res: PivotResult, opts: PivotViewO
   const colOf = (id: string): Column | undefined => sheet.columns.find((c) => c.id === id)
   const nameOf = (id: string): string => colOf(id)?.name ?? id
 
+  const says = (ids: readonly string[]) => (v: unknown, level: number): string => {
+    const c = colOf(ids[level] ?? '')
+    return !opts.asCells || !c || grouped(c.id) ? label(v) : cellLabel(v, c)
+  }
+  const grouped = (id: string): boolean => dateGroups(res.spec.fieldOpts?.[id]?.group).length > 0
+  // (one name for each level: a field of days that is grouped has several)
+  const levels = (ids: readonly string[]): string[] => ids.filter(colOf).flatMap((id) => (grouped(id) ? dateGroups(res.spec.fieldOpts?.[id]?.group).map(() => id) : [id]))
+  const sayRow = says(levels(res.spec.rows)), sayCol = says(levels(res.spec.cols))
+
   host.textContent = ''
   const wrap = el('div', 'dxp')
 
-  if (res.findings.length) {
+  if (res.findings.length || opts.said?.length) {
     const box = el('div', 'dxp-findings')
+    for (const x of opts.said ?? []) box.append(el('div', 'dxp-finding', x))
     for (const f of res.findings) box.append(el('div', 'dxp-finding', f.detail))
     wrap.append(box)
   }
@@ -1632,20 +1676,20 @@ export function mountPivot(host: HTMLElement, res: PivotResult, opts: PivotViewO
     } else if (row.kind === 'subtotal') {
       const th = el('th', 'dxp-rh dxp-total')
       th.colSpan = Math.max(1, res.rowFields.length)
-      th.textContent = totalCaption(row.path)
+      th.textContent = totalCaption(row.path, sayRow)
       tr.append(th)
     } else {
       for (let l = 0; l < Math.max(1, res.rowFields.length); l++) {
         const same = prev && prev.kind === 'leaf' && prev.codes[l] === row.codes[l]
           && prev.codes.slice(0, l).join(',') === row.codes.slice(0, l).join(',')
-        tr.append(el('th', 'dxp-rh', same ? '' : label(row.path[l])))
+        tr.append(el('th', 'dxp-rh', same ? '' : sayRow(row.path[l], l)))
       }
     }
 
     row.cells.forEach((cell, ci) => {
       const c = res.columns[ci]
       const td = el('td', `dxp-c dxp-${c.kind}${row.kind !== 'leaf' ? ' dxp-total' : ''}`)
-      td.textContent = formatAgg(cell.v, c.value.fn, colOf(c.value.col), cell, c.value.showAs)
+      td.textContent = formatAgg(cell.v, c.value.fn, opts.formats?.has(c.value.col) ? { ...colOf(c.value.col)!, format: opts.formats.get(c.value.col) } : colOf(c.value.col), cell, c.value.showAs, opts.asCells)
       if (cell.rows === 0) {
         td.classList.add('dxp-gap')
         // A gap is titled, because an empty cell and a cell holding an empty
@@ -1700,8 +1744,8 @@ export function mountPivot(host: HTMLElement, res: PivotResult, opts: PivotViewO
 
     const head = el('div', 'dxp-drawer-head')
     const parts = [
-      ...row.path.map(label),
-      ...c.path.map(label),
+      ...row.path.map(sayRow),
+      ...c.path.map(sayCol),
       valueName(c.value, nameOf),
     ]
     head.append(el('span', 'dxp-drawer-title', parts.join(' · ')))
@@ -1725,10 +1769,10 @@ export function mountPivot(host: HTMLElement, res: PivotResult, opts: PivotViewO
     const body = el('tbody')
     for (const r of d.rows) {
       const tr = el('tr')
-      tr.append(el('td', 'dxp-drill-n', String(r + 1)))
+      tr.append(el('td', 'dxp-drill-n', String((opts.rowOf?.(r) ?? r) + 1)))
       for (const sc of sheet.columns) {
         const v = opts.computed?.get(sc.id)?.[r] ?? readCell(sheet.data[sc.id], r)
-        tr.append(el('td', '', formatValue(v, sc)))
+        tr.append(el('td', '', opts.asCells ? (isBlank(v) ? '' : cellLabel(v, sc)) : formatValue(v, sc)))
       }
       body.append(tr)
     }

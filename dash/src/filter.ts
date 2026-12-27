@@ -474,6 +474,8 @@ export interface Distinct {
  * and a broken one.
  */
 export interface DistinctOpts {
+  /** which values are one, if not as in a filter of a dataset */
+  key?: (v: unknown) => string
   /** row indices to consider; absent = every row */
   rows?: number[]
   /** case-insensitive substring the value must contain */
@@ -553,7 +555,7 @@ export function distinctValues(
     if (memo.size < memoCap) memo.add(v)
     if (needle && !key(v).includes(needle) &&
       !(opts.display && key(opts.display(v)).includes(needle))) continue
-    const k = matchKey(v)
+    const k = (opts.key ?? matchKey)(v)
     if (seen.has(k)) continue
     if (seen.size >= cap) {
       truncated = true

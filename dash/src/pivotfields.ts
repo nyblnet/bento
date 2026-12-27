@@ -36,11 +36,12 @@
 //   4. AN EDIT NEVER MUTATES ITS INPUT. The spec it is handed is the one inside
 //      `store.doc`; mutating it in place is a change the undo stack never saw.
 
+import { isErr } from './formula.ts'
 import './pivotfields.css'
 import type { Column, TableSheet } from './model.ts'
 import type { PanelKit } from './cellprops.ts'
 import {
-  AGG_FNS, DATE_LEVELS, SHOW_AS, SHOW_AS_NEEDS_BASE, dateGroups, isPivotSheet, readPivotSpec,
+  cellKeyOf, cellLabel, AGG_FNS, DATE_LEVELS, SHOW_AS, SHOW_AS_NEEDS_BASE, dateGroups, isPivotSheet, readPivotSpec,
   type AggFn, type DateLevel, type PivotFieldOpts, type PivotFilter, type PivotSheet, type PivotSpec,
   type PivotValue, type PivotValueRef, type ShowAs,
   refersTo, resolveValueRef, showAsMode, showAsName, valueName, valueRef,
@@ -442,6 +443,10 @@ export interface PivotFieldsHost {
   /** the source's computed columns, for the filter checklist */
   computed?: Map<string, unknown[]>
   readOnly: boolean
+  /** what a field is called whose column is gone */
+  lost?: (id: string) => string | undefined
+  /** made from the cells of a spreadsheet: which ones, and whether the first row names the columns */
+  cells?: { ref: string; head: boolean; setRef(text: string): string | null; setHead(on: boolean): void }
   /** write the next spec. The caller commits ONE patch for it. */
   commit(spec: PivotSpec): void
 }
@@ -472,14 +477,24 @@ export function buildPivotFields(o: PivotFieldsHost): void {
   const spec: PivotSpec = read
   const src = o.source
   const colOf = (id: string): Column | undefined => src?.columns.find((c) => c.id === id)
-  const nameOf = (id: string): string => colOf(id)?.name ?? id
+  const nameOf = (id: string): string => colOf(id)?.name ?? o.lost?.(id) ?? id
   const ro = o.readOnly
+  // (of cells: 007 is not 7, and each value is called what its cell shows)
+  const keyOf = o.lost ? cellKeyOf : matchKey, saysOf = (v: unknown, c: Column | undefined): string => (o.lost ? cellLabel(v, c) : listLabel(v, c))
   const commit = (next: PivotSpec): void => { if (!ro && next !== spec) o.commit(next) }
 
   kit.section(host, t('Pivot table'))
-  kit.readonlyRow(host, t('Source'), src ? src.name : t('(missing sheet)'))
+  kit.readonlyRow(host, t('Source'), src || o.cells ? src?.name ?? '' : t('(missing sheet)'))
+  if (o.cells) {
+    const c = o.cells, said = el('div', 'dp-note'), ref = kit.text(c.ref, (v) => { const why = c.setRef(v); if (why) { ref.value = c.ref; said.textContent = why } }), head = kit.check(c.head, (v) => c.setHead(v))
+    ref.disabled = head.disabled = ro
+    said.setAttribute('role', 'status')
+    kit.row(host, t('Cells'), ref)
+    kit.row(host, t('The first row holds the column names'), head)
+    host.append(said)
+  }
   if (!src) {
-    kit.note(host, t('The sheet this pivot summarised is not in the workbook any more.'))
+    kit.note(host, o.cells ? t('The cells this pivot summarised are not there any more.') : t('The sheet this pivot summarised is not in the workbook any more.'))
     return
   }
 
@@ -694,7 +709,7 @@ export function buildPivotFields(o: PivotFieldsHost): void {
     const fo = spec.fieldOpts?.[col]
     const groups = dateGroups(fo?.group)
     const box = el('div', 'dpf-opts')
-    if (column?.type === 'date') {
+    if (column?.type === 'date' || groups.length) {
       const g = el('span', 'dpf-group')
       g.title = t('Group dates by')
       g.setAttribute('role', 'group')
@@ -789,7 +804,7 @@ export function buildPivotFields(o: PivotFieldsHost): void {
     if (!p) return t('All')
     if (p.op === 'isOneOf') {
       const vals = p.values ?? (p.set ? [...p.set] : [])
-      if (vals.length === 1) return vals[0] === null ? t('(Blanks)') : listLabel(vals[0], colOf(col))
+      if (vals.length === 1) return vals[0] === null ? t('(Blanks)') : saysOf(vals[0], colOf(col))
       return t('{n} selected', { n: vals.length })
     }
     return t('Custom')
@@ -801,21 +816,21 @@ export function buildPivotFields(o: PivotFieldsHost): void {
     const n = src!.rids.reduce((a, [, k]) => a + k, 0)
     const comp = o.computed?.get(col)
     const get = (_c: string, r: number): unknown => (comp ? comp[r] : readCell(src!.data[col], r))
-    const all = distinctValues(get, col, n, FILTER_CAP)
+    const all = distinctValues(get, col, n, FILTER_CAP, o.lost ? { key: keyOf } : {})
     const p = f?.pred as { op?: string; values?: unknown[] } | undefined
     const ticked = new Set<string>(p?.op === 'isOneOf' && Array.isArray(p.values)
-      ? p.values.map(matchKey)
-      : all.values.map(matchKey))
+      ? p.values.map(keyOf)
+      : all.values.map(keyOf))
     const allBox = document.createElement('input')
     allBox.type = 'checkbox'
-    allBox.checked = all.values.every((v) => ticked.has(matchKey(v)))
+    allBox.checked = all.values.every((v) => ticked.has(keyOf(v)))
     allBox.disabled = ro
     const allRow = el('label', 'dpf-check-item dpf-check-all')
     allRow.append(allBox, el('span', '', t('(Select all)')))
     allBox.addEventListener('change', () => commit(setFilterValues(spec, col, allBox.checked ? null : [])))
     box.append(allRow)
     for (const v of all.values) {
-      const k = matchKey(v)
+      const k = keyOf(v)
       const row = el('label', 'dpf-check-item')
       const cb = document.createElement('input')
       cb.type = 'checkbox'
@@ -824,13 +839,14 @@ export function buildPivotFields(o: PivotFieldsHost): void {
       cb.dataset.k = k
       cb.addEventListener('change', () => {
         if (cb.checked) ticked.add(k); else ticked.delete(k)
-        const keep = all.values.filter((x) => ticked.has(matchKey(x)))
+        // (an error by what it says: in a file it is no error any more)
+        const keep = all.values.filter((x) => ticked.has(keyOf(x))).map((x) => (isErr(x) ? String(x) : x))
         // EVERYTHING TICKED IS "(All)", spelled by the absent predicate — not a
         // list of today's values, which would silently exclude every value a
         // later edit adds to the column.
         commit(setFilterValues(spec, col, keep.length === all.values.length && !all.truncated ? null : keep))
       })
-      row.append(cb, el('span', '', k === BLANK_KEY ? t('(Blanks)') : listLabel(v, column)))
+      row.append(cb, el('span', '', v === null || k === BLANK_KEY ? t('(Blanks)') : o.lost && typeof v === 'string' && all.values.some((x) => typeof x === 'number' && saysOf(x, column) === v) ? `'${v}` : saysOf(v, column)))
       box.append(row)
     }
     if (all.truncated) {

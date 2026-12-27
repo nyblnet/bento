@@ -803,6 +803,8 @@ function checkPivots(
     }
     const from = typeof spec.from === 'string' ? spec.from : ''
     const src = tables.get(from)
+    // (made from the cells of a spreadsheet: which columns those are is known when they are read, pivotcells.ts)
+    if (!src && isObj(spec.cells) && sheets.some((x) => isObj(x) && x.id === from && x.kind === 'canvas')) return
     if (!src) {
       add({ code: 'pivot-missing-sheet', severity: 'suspicious', sheet: sid, path: 'pivot.from',
         message: `Pivot sheet ${q(sid)} pivots ${q(from)}, which is not a table sheet in this workbook — it has nothing to aggregate and shows empty.` })

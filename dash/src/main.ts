@@ -62,6 +62,11 @@ import { setRidBlock } from './rowcol.ts'
 import { importXlsx, importedAuthor, importPatches, exportXlsx, xlsxFileName } from './xlsx.ts'
 import { runPivot, mountPivot, defaultPivot, newPivotSheet, isPivotSheet, readPivotSpec, type PivotSheet, type PivotSpec } from './pivot.ts'
 import { buildPivotFields } from './pivotfields.ts'
+import { placedHit, placedList } from './placedgrid.ts'
+import { rangeText } from './cellrules.ts'
+import { mergesOf } from './merge.ts'
+import { readTemporal } from './datetime.ts'
+import { cellSource, errorsIn, firstPivot, headingRow, lostName, pivotCells, pivotRef, pinned, repointed, type CellSource } from './pivotcells.ts'
 import { buildSheetPreview } from './preview.ts'
 import { installPrint, openPrintDialog } from './print.ts'
 import { openGoalSeek } from './goalseekui.ts'
@@ -1545,15 +1550,29 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     const s = store.doc.sheets.find((x) => x.id === pivotShown)
     return s && isPivotSheet(s) ? s : null
   }
+  /** The cells of a spreadsheet as a dataset, for a pivot that is made from them; read again when something in the workbook has changed. */
+  let cellsRead: { key: string; doc: DashDoc; rev: number; v: CellSource | null } | null = null
+  /** `kept`: as they were read last will do */
+  const readCells = (spec: PivotSpec, kept = false): CellSource | null => {
+    const c = pivotCells(spec), s = store.doc.sheets.find((x) => x.id === spec.from)
+    if (!c || s?.kind !== 'canvas') return null
+    const key = JSON.stringify([spec.from, c]), rev = editionOf(store.doc)
+    if (kept && cellsRead?.key === key && cellsRead.doc === store.doc) return cellsRead.v
+    if (cellsRead?.key !== key || cellsRead.rev !== rev || cellsRead.doc !== store.doc || !rev) cellsRead = { key, doc: store.doc, rev, v: cellSource(s, c, calculated(store.doc).get(s.id)?.values, placedList(store.doc, s.id).map((j) => ({ name: j.table.name, ...j.rect }))) }
+    return cellsRead.v
+  }
   const pivotSource = (spec: PivotSpec): TableSheet | null => {
+    if (pivotCells(spec)) return readCells(spec)?.sheet ?? null
     const s = store.doc.sheets.find((x) => x.id === spec.from)
     return s && s.kind === 'table' ? liveSheet(store, s) : null
   }
-  const drawPivot = (): void => {
+  let pivotDue: ReturnType<typeof setTimeout> | undefined, pivotSaid = '', pivotTook = 0
+  const drawPivot = (): void => { const from = performance.now(), ps = pivotSheet(); pivotSaid = ps ? JSON.stringify([ps.id, ps.name, ps.pivot]) : ''; drawPivotNow(); pivotTook = performance.now() - from }
+  const drawPivotNow = (): void => {
     const ps = pivotSheet()
     if (!ps) return
     const spec = readPivotSpec(ps)!
-    const src = pivotSource(spec)
+    const src = pivotSource(spec), cells = pivotCells(spec), there = cells && store.doc.sheets.some((x) => x.id === spec.from && x.kind === 'canvas')
     pivotDown?.(); pivotDown = null
     app.querySelector<HTMLElement>('.dx-pivotview-title')!.textContent = ps.name
     const srcEl = app.querySelector<HTMLElement>('.dx-pivotview-src')!
@@ -1562,30 +1581,46 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
       pivotBody.textContent = ''
       const p = document.createElement('p')
       p.className = 'dxp-empty'
-      p.textContent = t('The sheet this pivot summarised is not in the workbook any more.')
+      p.textContent = there ? t('The cells this pivot summarised are not there any more.') : t('The sheet this pivot summarised is not in the workbook any more.')
       pivotBody.append(p)
       return
     }
-    srcEl.textContent = t('from {sheet}', { sheet: src.name })
-    const computed = seenColumns(src)
-    pivotDown = mountPivot(pivotBody, runPivot(src, spec, { computed }), { sheet: src, computed })
+    srcEl.textContent = t('from {sheet}', { sheet: cells ? `${src.name}!${cells.ref}` : src.name })
+    const computed = cells ? undefined : seenColumns(src)
+    const res = runPivot(src, spec, { computed, asCells: !!cells, ...(cells ? { nameOf: lostName(spec) } : {}) }), read = cells ? readCells(spec) : null, errors = cells ? errorsIn(src, spec, res.source.rows) : null
+    pivotDown = mountPivot(pivotBody, res, { sheet: src, computed, ...(read ? { asCells: true, rowOf: (r: number) => read.rows[r], formats: read.formats, said: [...read.said, ...(errors ? [errors] : [])] } : {}) })
   }
   const pivotFields = {
     key: 'pivot',
     build: (host: HTMLElement, kit: typeof KIT): void => {
       const ps = pivotSheet()
       if (!ps) return
-      const src = pivotSource(readPivotSpec(ps)!)
+      const spec = readPivotSpec(ps)!, cells = pivotCells(spec), src = cells ? readCells(spec, true)?.sheet ?? null : pivotSource(spec), there = store.doc.sheets.some((x) => x.id === spec.from && x.kind === 'canvas')
+      // (one field of the sheet: what somebody else does to its name or its place at the same moment stays)
+      const write = (next: PivotSpec): void => { const cur = pivotSheet(); if (cur && !store.readOnly) store.commit({ op: 'setSheetProps', sheet: cur.id, props: { pivot: next } } as never) }
       buildPivotFields({
         host, kit, sheet: ps, source: src,
-        computed: src ? seenColumns(src) : undefined,
+        computed: src && !cells ? seenColumns(src) : undefined,
         readOnly: store.readOnly,
+        ...(cells ? { lost: lostName(spec) } : {}),
+        ...(cells && there ? { cells: {
+          ref: cells.ref, head: cells.head !== false, setRef: (text) => {
+            // (`Sheet!A1:D9`, as the title above the pivot has it: another spreadsheet too)
+            const bang = text.lastIndexOf('!'), named = bang > 0 ? text.slice(0, bang).trim().replace(/^'(.*)'$/, '$1').replace(/''/g, "'").toLowerCase() : '', on = named ? store.doc.sheets.find((x) => x.kind === 'canvas' && x.name.toLowerCase() === named)?.id : spec.from
+            const ref = on === undefined ? null : rangeText(text.slice(bang + 1))
+            if (!ref || on === undefined || ref.includes(',')) return t('That is no range. Write it like A1:D90, or A:D for whole columns.')
+            if (ref !== cells.ref || on !== spec.from) write(repointed(spec, on, ref, readCells))
+            return null
+          },
+          setHead: (on) => { const { head: _, ...rest } = spec.cells as { head?: unknown }; write({ ...spec, cells: on ? rest : { ...rest, head: false } }) },
+        } } : {}),
         // ONE PATCH PER EDIT, so a press of undo takes back exactly the field
         // that moved. `setSheet` replaces the sheet whole; its inverse is the
         // sheet as it was.
         commit: (spec) => {
           const cur = pivotSheet()
           if (!cur || store.readOnly) return
+          if (cells) { if (src) write(pinned(spec, src)); return }
           store.commit({ op: 'setSheet', id: cur.id, sheet: { ...cur, pivot: spec } as never })
         },
       })
@@ -1621,8 +1656,13 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   // keeping the last numbers it drew on screen.
   store.on('doc', () => {
     if (!pivotShown) return
-    if (!pivotSheet()) closePivot()
-    else drawPivot()
+    const ps = pivotSheet()
+    if (!ps) { closePivot(); return }
+    // an edit of the cells that it is made from: once for all that come together (another pivot at once: what somebody does here is seen)
+    const said = JSON.stringify([ps.id, ps.name, ps.pivot])
+    if (!pivotCells(readPivotSpec(ps)!) || said !== pivotSaid) { drawPivot(); return }
+    // (…and no later than that, however many come. The panel lists the values too)
+    pivotDue ??= setTimeout(() => { pivotDue = undefined; const p = pivotSheet(); if (p && pivotCells(readPivotSpec(p)!)) { drawPivot(); panels?.refresh() } }, Math.min(1500, 100 + 2 * pivotTook))
   })
   store.on('view', () => { if (pivotShown) drawPivot() })
 
@@ -1701,12 +1741,28 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   })
 
   app.querySelector('[data-act="pivot"]')!.addEventListener('click', () => {
-    const from = dataset('pivot')
+    const cv = shownSheet(), cur = grid.sel.cursor
+    // on a spreadsheet: the table that the cell is in, or else the cells themselves
+    const own = cv?.kind === 'canvas' ? placedList(store.doc, cv.id).find((j) => placedHit([j], cur.row, cur.col))?.table : undefined
+    const from = cv?.kind === 'canvas' ? own ?? cv : dataset('pivot')
     if (!from) return
-    const spec = defaultPivot(from)
+    let spec = from.kind === 'table' ? defaultPivot(from) : null, over = ''
+    if (from.kind === 'canvas') {
+      const spilt = calculated(store.doc).get(from.id), more = Object.fromEntries([...spilt?.spills?.keys() ?? []].map((k) => { const [c, r] = k.split(',').map(Number); return [canvasKey(r, c), { v: spilt!.values.get(k) } as CanvasSheet['cells'][string]] }).filter(([k]) => !from.cells[k as string]))
+      // (what a formula fills is there too)
+      const v = canvasView({ ...from, cells: { ...more, ...from.cells } }), all = grid.wholeRanges(), sel = all[all.length - 1], whole = sel.top === 0 && sel.bottom === CANVAS_MAX_ROWS - 1, one1 = mergesOf(from).some((m) => m.r0 === sel.top && m.r1 === sel.bottom && m.c0 === sel.left && m.c1 === sel.right), box = whole ? sel : one1 ? currentRegion(v, { row: sel.top, col: sel.left }) : sel.top === sel.bottom && sel.left === sel.right ? currentRegion(v, { row: sel.top, col: sel.left }) : sel, filled = trimBox(v, whole ? { ...box, bottom: grid.usedRows() } : box), one = filled && whole ? { ...filled, top: 0 } : filled
+      if (one) {
+        // (one cell was picked: a title above the headings is none of them, and that it is left out is said)
+        if (!whole && sel.top === sel.bottom && sel.left === sel.right) { const at = headingRow(one, (r, c) => { const x = v.cells[canvasKey(r, c)]; return x?.f !== undefined ? spilt?.values.get(`${c},${r}`) : x?.v }); if (at > one.top) { over = `${one.top + 1}${at - one.top > 1 ? `–${at}` : ''}`; one.top = at } }
+        // as in Excel the first row has the headings; but a number or a day there says that it has none
+        const head = detectHeader(v, { ...one, bottom: Math.min(one.bottom, one.top + 200) }).header || Array.from({ length: one.right - one.left + 1 }, (_, i) => from.cells[canvasKey(one.top, one.left + i)]?.v).every((x) => x === undefined || x === null || (typeof x === 'string' && !readTemporal(x)) || (typeof x === 'number' && Number.isInteger(x) && x >= 1900 && x <= 2100))
+        const ref = pivotRef(whole ? { ...one, bottom: box.bottom } : one), src = readCells({ from: from.id, rows: [], cols: [], values: [], cells: { ref, cols: {}, ...(head ? {} : { head: false }) } })
+        spec = src && firstPivot(src, ref, head)
+      }
+    }
     if (!spec) {
       showFindings(findingsEl, [{ message:
-        t('This sheet needs a category column and a numeric column to pivot.') } as never])
+        from.kind === 'canvas' ? t('There is nothing in these cells to summarise. Select a list with a row of headings, or one cell in it.') : t('This sheet needs a category column and a numeric column to pivot.') } as never])
       return
     }
     // A PATCH, not replaceDoc: creating a pivot used to clear the undo stack,
@@ -1721,6 +1777,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
       sheet: newPivotSheet(id, mintSheetName(store.doc, `${from.name} — ${t('pivot')}`), spec),
     } as never)
     openPivot(id)
+    if (over) showFindings(findingsEl, [{ message: t('Not in the pivot, being above the headings: row {rows}.', { rows: over }) } as never])
   })
 
   // --- the dashboard. The LAYOUT is document data (doc.views); the SELECTION

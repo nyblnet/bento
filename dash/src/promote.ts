@@ -107,7 +107,7 @@ export interface PromoteFinding {
    */
   severity: 'suspicious' | 'note'
   code:
-    | 'blank-trimmed' | 'header-guessed' | 'duplicate-header' | 'empty-header'
+    | 'pivot-from-table' | 'blank-trimmed' | 'header-guessed' | 'duplicate-header' | 'empty-header'
     | 'empty-column' | 'blank-rows' | 'date-ambiguous' | 'coerce-failed'
     | 'formula-lifted' | 'formula-per-cell' | 'formula-dropped' | 'formula-error'
     | 'copy-not-move' | 'column-formula-flattened' | 'overrides-flattened'

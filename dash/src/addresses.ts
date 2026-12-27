@@ -58,7 +58,7 @@ export const SHEET_FIELDS: Readonly<Record<string, 'address' | 'none' | 'cells' 
   id: 'none', name: 'none', kind: 'none', comments: 'none', protect: 'none', 'chart:': 'none', tabColor: 'none', hidden: 'none',
   // a dataset's: rows and columns by identity already
   columns: 'none', rids: 'none', nextRid: 'none', data: 'none', source: 'none', totals: 'none',
-  excelState: 'none', tableName: 'none', tableViews: 'none', view: 'none', views: 'none', filters: 'none', sort: 'none', from: 'none', query: 'none', pivot: 'none', derived: 'none',
+  excelState: 'none', tableName: 'none', tableViews: 'none', view: 'none', views: 'none', filters: 'none', sort: 'none', from: 'none', query: 'none', pivot: 'address', derived: 'none',
 }
 /**
  * WHAT A REFERENCE POINTS TO, for every way to write one and every place it can stand (docs/dash-collab.md §6.9c).
@@ -96,6 +96,7 @@ export const REFERENCES: Readonly<Record<string, { by: 'identity' | 'text' | 'no
   'sheet.rowOutline': { by: 'identity', why: 'groups by both ends, hidden rows one by one' }, 'sheet.colOutline': { by: 'identity', why: 'the same for columns' }, 'sheet.pageSetup': { by: 'identity', why: 'print area, and rows and columns on every page' },
   'sheet.filter': { by: 'identity', why: 'the range that is filtered' }, 'sheet.filterBy:': { by: 'identity', why: 'the column, and the rows that its condition hid, one by one' },
   'sheet.cfRule:': { by: 'identity', why: 'the cells that a conditional format is about, and what its formula names with a $; what it names without one is a distance from the cell (relform.ts)' },
+  'sheet.pivot': { by: 'identity', why: 'the cells of a spreadsheet that a pivot is made from, and the column that each of its fields is; one from a dataset has ids only' },
   'sheet.frozen': { by: 'identity', why: 'the last row and column that stay' }, 'sheet.chartAt:': { by: 'identity', why: 'the cell it sits on' }, 'sheet.chartData:': { by: 'identity', why: 'what it is drawn from' }, 'sheet.placed': { by: 'identity', why: 'the cell a table begins at' },
   'Column.formula': { by: 'identity', why: 'the columns of its own dataset that it names' }, 'Column.format': { by: 'none', why: 'a pattern' }, 'Column.seen': { by: 'none', why: 'a pattern' }, 'Column.parsed': { by: 'none', why: 'a pattern' },
   'Column.to': { by: 'identity', why: 'a dataset by its id' }, 'Column.via': { by: 'identity', why: 'a column by its id' }, 'Column.field': { by: 'identity', why: 'a column by its id' },
@@ -265,6 +266,11 @@ function read(sheet: string, key: string, v: unknown, m: Reader): unknown {
         ...v, ...(typeof v.cats === 'string' ? { cats: ref(v.cats, on) } : {}),
         series: v.series.map((s) => (isObj(s) ? { ...s, ...(typeof s.values === 'string' ? { values: ref(s.values, on) } : {}), ...(typeof s.name === 'string' ? { name: ref(s.name, on) } : {}) } : s)),
       }
+    }
+    case 'pivot': {
+      const c = isObj(v) ? v.cells : undefined
+      if (!isObj(v) || !isObj(c) || typeof c.ref !== 'string' || typeof v.from !== 'string') return v
+      return { ...v, cells: { ...c, ref: ref(c.ref, v.from), ...(isObj(c.cols) ? { cols: Object.fromEntries(Object.entries(c.cols).map(([k, x]) => [k, typeof x === 'string' ? ref(x, v.from as string) : x])) } : {}) } }
     }
     case 'placed':
       return isObj(v) && typeof v.on === 'string' && isN(v.r) && isN(v.c) ? { ...v, r: m.near(v.on, 'row', v.r), c: m.near(v.on, 'col', v.c) } : v

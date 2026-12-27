@@ -12,8 +12,11 @@
 // whole conversion in either direction), and SAY (why it was refused, in the
 // reader's language).
 
+import { seenColumns } from './seencolumns.ts'
+import { pivotsToCells, pivotsToTable } from './pivotcells.ts'
+import { placedOn, tableRows } from './placement.ts'
 import { filterOf, planFilterOff } from './sheetfilter.ts'
-import type { CanvasSheet, DashDoc } from './model.ts'
+import type { CanvasSheet, DashDoc, TableSheet } from './model.ts'
 import type { Store } from './store.ts'
 import type { Grid } from './grid.ts'
 import { t } from './i18n.ts'
@@ -79,8 +82,12 @@ export function commitFormatAsTable(store: Store, gridId: string, box: CellBox, 
   // ONE commit: the new table and the cells it consumed are one undo step.
   // (a filter on those cells has nothing left to filter: the table has its own)
   const cv = doc.sheets.find((s): s is CanvasSheet => s.id === gridId && s.kind === 'canvas'), f = cv && filterOf(cv), off = f && f.r0 <= box.bottom && f.r1 >= box.top && f.c0 <= box.right && f.c1 >= box.left ? planFilterOff(cv) : null
-  store.commit(off ? [...r.patches, off] : r.patches)
-  return { ok: true, id: r.id, name, findings: r.findings }
+  // …and a pivot that was made from these cells is made from the table
+  const made = r.patches.find((p) => p.op === 'setSheet' && p.id === r.id), at = r.placed, table = made && 'sheet' in made ? made.sheet as TableSheet : undefined
+  const pivots = table ? pivotsToTable(doc, gridId, { top: at.r, left: at.c, right: at.c + table.columns.length - 1, bottom: box.bottom }, table, doc.sheets.some((s) => s.kind === 'pivot') ? calculated(doc).get(gridId)?.values : undefined) : []
+  store.commit([...r.patches, ...(off ? [off] : []), ...pivots])
+  const names = pivots.map((p) => doc.sheets.find((x) => x.id === (p as { sheet: string }).sheet)?.name ?? '').join(', ')
+  return { ok: true, id: r.id, name, findings: pivots.length ? [...r.findings, { severity: 'note', code: 'pivot-from-table', message: t('Made from the whole table now, where a text that reads as a number counts as one, and times and days are in no total: {names}.', { names }) }] : r.findings }
 }
 
 /**
@@ -149,8 +156,10 @@ export function commitConvertToRange(store: Store, ref: string):
   if (!s) return { ok: false, message: 'That is not a table.' }
   const r = convertToRange(doc, s.id)
   if (!r.ok) return r
-  store.commit(r.patches)
-  return { ok: true, findings: r.findings }
+  const own = s.kind === 'table' ? s as TableSheet : null, on = own && doc.sheets.flatMap((h) => (h.kind === 'canvas' ? placedOn(doc, h.id).filter((j) => j.table.id === own.id).map((j) => ({ id: h.id, r: j.rect.r0, c: j.rect.c0 })) : []))[0]
+  const pivots = own ? pivotsToCells(doc, own, on?.id ?? own.id, on ?? { r: 0, c: 0 }, tableRows(own), doc.sheets.some((x) => x.kind === 'pivot') ? seenColumns(doc, own) : undefined) : [], names = pivots.map((p) => doc.sheets.find((x) => x.id === (p as { sheet: string }).sheet)?.name ?? '').join(', ')
+  store.commit([...r.patches, ...pivots])
+  return { ok: true, findings: pivots.length ? [...r.findings, { severity: 'note', code: 'pivot-from-table', message: t('Made from the cells now, where times and days count in a total, and texts and yes or no do not: {names}.', { names }) }] : r.findings }
 }
 
 /** Convert to range, from a placed table's name tab: Excel asks first. */
