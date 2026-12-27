@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Fill the selection right from its left column": "以选区最左列向右填充整个选区",
+  "AutoSum — add up the numbers above, or to the left": "自动求和 — 对上方或左侧的数字求和",
+  "Enter today’s date": "输入今天的日期",
+  "Enter the time now": "输入当前时间",
+  "Show formulas in the cells instead of their results": "在单元格中显示公式而不是结果",
+  "Format the selected cells": "设置所选单元格的格式",
+  "Comment on the active cell": "为活动单元格添加评论",
+  "Double-click the fill square to fill down as far as the column beside it goes. Hold Ctrl (⌥ on a Mac) while dragging it to count up from a single number, or to copy a series instead of continuing it.": "双击填充方块，可向下填充到旁边一列数据的末尾。拖动时按住 Ctrl（Mac 上为 ⌥），可从单个数字开始递增，或复制序列而不是续写。",
+  "Ctrl+Enter (⌘Enter on a Mac) while typing puts the entry into every selected cell.": "输入时按 Ctrl+Enter（Mac 上为 ⌘Enter），会把输入内容填入所有选中的单元格。",
   "(Blanks)": "（空白）",
   "(Select all)": "（全选）",
   "(blank)": "（空白）",

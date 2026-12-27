@@ -1279,6 +1279,10 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
 
   // Comments. AFTER mountPanels, which chains grid.onSheetChange.
   const comments = mountComments({ store, grid, el: app.querySelector<HTMLElement>('.dx-grid')! })
+  // ⌘1 (Format Cells) and ⇧F2 (comment): Excel's keys for two things the grid
+  // does not own. The panel's Cell section holds the number format and the look.
+  grid.onFormatCells = () => panels?.reveal(t('Cell'))
+  grid.onComment = () => comments.commentOnSelection()
 
   // A SHEET SWITCH IS NEITHER A `doc` NOR A `view` EVENT — `Grid.setSheet` just
   // repaints and calls this hook — so the chart heard nothing about one and kept

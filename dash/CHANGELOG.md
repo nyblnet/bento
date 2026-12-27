@@ -12,6 +12,30 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **Excel's keys do what an Excel user's hands expect.** ⌘R (ctrl+R) fills
+  right; ⌘D and ⌘R on a single cell copy the cell above / to the left; ⌘Enter
+  while typing puts the entry into every selected cell (a formula relative to
+  each) as one undo; ⌘; and ⌘⇧; enter today's date and the time as static
+  values; Alt+= proposes =SUM over the numbers above, or to the left; ⌘`
+  shows formulas in their cells (view only, never saved); ⌘1 opens the Cell
+  panel; ⇧F2 comments on a dataset cell; ⌘End goes to the last used cell
+  rather than the empty rows past it; and F2 puts the caret at the end, so
+  typing appends instead of replacing. ⌘↓ from an empty cell now stops on the
+  FIRST cell of the next block, as Excel does (it ran to the block's end).
+- **The fill handle continues Excel's lists.** Mon → Tue, January → February,
+  Jan → Feb, and quarters wrap Q4 → Q1 (they ran on to Q5), in the seed's
+  own capitals. Ctrl-drag (⌥ on a Mac) is Excel's inverse fill — a single
+  number counts up, a series is copied — and double-clicking the handle fills
+  down as far as the neighbouring column goes, stopping before any cell that
+  already holds something.
+- **On a dataset, these keys address the file's cells, not the screen's.**
+  ⌘R and ⌘Enter move a formula's references by the file's columns, hidden
+  ones included, as paste does; Alt+= names the file's rows and columns, and
+  on a sorted or filtered view whose numbers are not one run of the file it
+  proposes an empty =SUM() rather than a range over other cells.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.

@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Fill the selection right from its left column": "選択範囲を左端の列から右方向へコピーする",
+  "AutoSum — add up the numbers above, or to the left": "オート SUM — 上、または左の数値を合計する",
+  "Enter today’s date": "今日の日付を入力する",
+  "Enter the time now": "現在の時刻を入力する",
+  "Show formulas in the cells instead of their results": "セルに結果ではなく数式を表示する",
+  "Format the selected cells": "選択したセルの書式を設定する",
+  "Comment on the active cell": "アクティブなセルにコメントする",
+  "Double-click the fill square to fill down as far as the column beside it goes. Hold Ctrl (⌥ on a Mac) while dragging it to count up from a single number, or to copy a series instead of continuing it.": "フィル用の四角をダブルクリックすると、隣の列のデータが続くところまで下へフィルします。ドラッグ中に Ctrl（Mac では ⌥）を押すと、1 つの数値から 1 ずつ増やしたり、連続データを続けずにコピーしたりできます。",
+  "Ctrl+Enter (⌘Enter on a Mac) while typing puts the entry into every selected cell.": "入力中に Ctrl+Enter（Mac では ⌘Enter）を押すと、選択したすべてのセルにその値が入ります。",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",

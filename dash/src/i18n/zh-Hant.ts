@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Fill the selection right from its left column": "從選取範圍最左欄向右填滿",
+  "AutoSum — add up the numbers above, or to the left": "自動加總 — 加總上方或左側的數字",
+  "Enter today’s date": "輸入今天的日期",
+  "Enter the time now": "輸入目前時間",
+  "Show formulas in the cells instead of their results": "在儲存格中顯示公式而非結果",
+  "Format the selected cells": "設定所選儲存格的格式",
+  "Comment on the active cell": "為作用中的儲存格加上註解",
+  "Double-click the fill square to fill down as far as the column beside it goes. Hold Ctrl (⌥ on a Mac) while dragging it to count up from a single number, or to copy a series instead of continuing it.": "按兩下填滿方塊，即可向下填滿到旁邊一欄資料的結尾。拖曳時按住 Ctrl（Mac 上為 ⌥），可從單一數字開始遞增，或複製數列而不是接續。",
+  "Ctrl+Enter (⌘Enter on a Mac) while typing puts the entry into every selected cell.": "輸入時按 Ctrl+Enter（Mac 上為 ⌘Enter），會將輸入內容填入每個選取的儲存格。",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",
