@@ -73,7 +73,7 @@ try {
     const p = await open(both(), clip)
     await drag(p, 'A1', 'E1'); await key(p, 'Control+c'); await cell(p, 'A5').click(); await key(p, 'Control+v')
     eq([await text(p, 'A5'), await text(p, 'B5'), await text(p, 'C5'), await text(p, 'D5'), await text(p, 'E5')], ['2026-03-04 22:30', '1,234.50 €', '2469.0', '25.6%', 'plain'], 'copied: shown as the original')
-    eq([look(await cv(p, 'A5')), (await cv(p, 'C5')).f, look(await cv(p, 'C5'))], [{ ...D, format: 'yyyy-mm-dd hh:mm' }, '=B5*2', { format: '0.0' }], 'with its look, and the note stays with the original')
+    eq([look(await cv(p, 'A5')), (await cv(p, 'C5')).f, look(await cv(p, 'C5'))], [{ ...D, format: 'yyyy-mm-dd hh:mm' }, '=B5*2', { format: '0.0', note: 'mine' }], 'with its look, and its note, as in Excel')
     await cell(p, 'E1').click(); await key(p, 'Control+c'); await cell(p, 'A2').click(); await key(p, 'Control+v'); eq(await cv(p, 'A2'), { note: 'keep', v: 'plain' }, 'a plain cell pasted over a green one is plain, and the note there stays')
     await cell(p, 'H1').click(); await key(p, 'Control+c'); await cell(p, 'H3').click(); await key(p, 'Control+v'); eq(await cv(p, 'H3'), { v: true, check: true }, 'a checkbox is one')
     await drag(p, 'A1', 'B1'); await key(p, 'Control+x'); eq([(await cv(p, 'A1')).v ?? null, look(await cv(p, 'A1'))], [null, { ...D, format: 'yyyy-mm-dd hh:mm' }], 'cut, not pasted yet: its look is there still'); await cell(p, 'B1').click(); await key(p, 'Control+v')
