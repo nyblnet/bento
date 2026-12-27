@@ -170,6 +170,13 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-story.ts
 
+    - name: bento/dash story presenter
+      # Speaker notes survive the file (and an older build's re-save), an
+      # empty note is an absent key, and the presenting keys are slides':
+      # PageUp/PageDown for clickers, B/W blank, modified keys never claimed.
+      shell: bento-step {0}
+      run: node scripts/test-dash-storypresent.ts
+
     - name: bento/dash filter and sort
       shell: bento-step {0}
       run: node scripts/test-dash-filter.ts

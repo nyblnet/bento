@@ -1135,6 +1135,12 @@ export interface StoryStep {
   /** sheet id. A step whose sheet was deleted is SKIPPED, never guessed at. */
   sheet: string
   caption?: string
+  /**
+   * Speaker notes — ADDITIVE, optional, plain text. Shown only in the
+   * presenter view (storypresent.ts); never painted on the audience window.
+   * An older build keeps it through `normalizeStep`'s spread.
+   */
+  notes?: string
   filters?: StoredFilter[]
   sorts?: SortKey[]
   /** the same binding shape chart.ts uses — columns, not numbers */

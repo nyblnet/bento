@@ -7,6 +7,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const fr: Catalog = {
+  "Speaker notes": "Notes de l’orateur",
+  "Presenter view": "Mode présentateur",
+  "Notes, the next step and a timer here; the story itself in a second window": "Les notes, l’étape suivante et un minuteur ici ; l’histoire elle-même dans une deuxième fenêtre",
+  "Elapsed time — click to reset": "Temps écoulé — cliquez pour réinitialiser",
+  "Audience window": "Fenêtre du public",
+  "Open the audience window": "Ouvrir la fenêtre du public",
+  "Black screen (B)": "Écran noir (B)",
+  "White screen (W)": "Écran blanc (W)",
+  "First step": "Première étape",
+  "Last step": "Dernière étape",
+  "Audience": "Public",
+  "Pop-ups are blocked. Allow pop-ups for this file to open the audience window.": "Les fenêtres pop-up sont bloquées. Autorisez-les pour ce fichier afin d’ouvrir la fenêtre du public.",
+  "No notes for this step.": "Aucune note pour cette étape.",
+  "The audience sees a black screen.": "Le public voit un écran noir.",
+  "The audience sees a white screen.": "Le public voit un écran blanc.",
+  "Step {n} of {total}": "Étape {n} sur {total}",
+  "End of story": "Fin de l’histoire",
   "(Blanks)": "(Vides)",
   "(Select all)": "(Tout sélectionner)",
   "(blank)": "(vide)",
