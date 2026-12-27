@@ -170,6 +170,9 @@ console.log('\nthe matrix')
     // Print is workbook-scoped: the dialog prints EITHER kind, and its default
     // scope is the sheet on screen whatever that sheet is.
     'print',
+    // SQL reads any sheet BY NAME, so the sheet on screen cannot make a query
+    // unavailable — a spreadsheet tab can still ask about Pipeline.
+    'sql',
     // (Settings left the bar for About's footer and ⋯ — it is not a bar action)
     'save', 'about', 'help',
   ]

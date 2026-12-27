@@ -49,6 +49,14 @@ jobs:
         # through Region unless asked, puts £ on its axis and undoes its title;
         # 3D sits behind a dev flag; the filter checklist shows £4,300.
         run: node scripts/test-dash-pivotchart-browser.mjs
+      - name: The SQL query panel makes a live table
+        # Data ▸ SQL query… opens a monospace editor; FROM Pip completes to
+        # Pipeline and GROUP BY Reg to Region; Ctrl+Enter previews one row per
+        # region with each column's type; an error shows line and column with a
+        # caret; Create table makes one derived sheet that one undo removes; a
+        # Value typed into Pipeline changes the derived total; typing into the
+        # result is refused; markup in a sheet or column name stays text.
+        run: node scripts/test-dash-sqlpanel-browser.mjs
       - name: A colour from the document draws only as a colour
         # The built grid opens conditional formats whose colours are a real
         # colour (paints the scale, the text and the bars) and then values that
