@@ -469,7 +469,7 @@ console.log('\n— merges, page setup and the _xlfn spelling travel both ways on
   ok(JSON.stringify(g.merges) === '[{"r0":0,"c0":0,"r1":0,"c1":2},{"r0":0,"c0":4,"r1":3,"c1":4}]', `both good merges stay merged (${JSON.stringify(g.merges)})`)
   const said = r.findings.filter((f) => f.code === 'merged-cells')
   ok(said.length === 1 && said[0].message.includes('B1:D2') && !said[0].message.includes('A1:C1'), 'only the overlapping one is reported')
-  ok(r.findings.some((f) => f.code === 'conditional-format' && /: 1 /.test(f.message)), 'a conditional format a spreadsheet cannot hold is counted')
+  ok(!r.findings.some((f) => f.code === 'conditional-format') && JSON.stringify(Object.entries(g).filter(([k]) => k.startsWith('cfRule:')).map(([, v]) => (v as unknown as { ref: string }).ref)) === '["A1:A9"]', 'the conditional format is there, and nothing said to be left out')
   ok((g as unknown as { pageSetup?: { orientation?: string } }).pageSetup?.orientation === 'landscape', 'page setup is read')
   ok(cell(g, 'A3').f === '=LET(x,2,x*3)', `LET is live, without its prefixes (${cell(g, 'A3').f})`)
   const ws = new TextDecoder().decode((await readZip((await exportXlsx({ title: 't', sheets: [g] } as unknown as DashDoc, { at: new Date(0) })).bytes)).get('xl/worksheets/sheet1.xml'))

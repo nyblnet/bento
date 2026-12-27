@@ -344,6 +344,10 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-fonts.ts
 
+    - name: dash — conditional formats of a spreadsheet, alone, by two people at once, and there and back
+      shell: bento-step {0}
+      run: node scripts/test-dash-cellrules.ts
+
     - name: dash — a workbook of this build in the one before it loses nothing
       shell: bento-step {0}
       run: node scripts/test-dash-older.ts

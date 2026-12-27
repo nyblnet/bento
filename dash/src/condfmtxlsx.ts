@@ -78,14 +78,17 @@ function dateSafe(rule: Rule): boolean {
 
 // --- small XML helpers -------------------------------------------------------
 
-const esc = (s: string): string => s
+// (a character that XML has no way to write is left out: one of them makes the whole file unreadable)
+export const esc = (s: string): string => s
+  .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&apos;')
 
-const unesc = (s: string): string => s
+const point = (n: number): string => (n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '')
+export const unesc = (s: string): string => s
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
-  .replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-  .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+  .replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => point(Number(n)))
+  .replace(/&#x([0-9a-f]+);/gi, (_, n) => point(parseInt(n, 16)))
   .replace(/&amp;/g, '&')
 
 function attrsOf(s: string): Map<string, string> {
@@ -98,7 +101,9 @@ function attrsOf(s: string): Map<string, string> {
 }
 
 /** Every `<name …>…</name>` or `<name …/>` (any namespace prefix but x14's). */
-function* tags(xml: string, name: string): Generator<{ a: Map<string, string>; body: string }> {
+export function* tags(xml: string, name: string): Generator<{ a: Map<string, string>; body: string }> {
+  // (one that nobody closes is looked for to the end of the sheet, each time)
+  if (!new RegExp(`${name}\\s*>|${name}\\b[^>]*/>`).test(xml)) return
   const re = new RegExp(`<((?:[A-Za-z_][\\w.-]*:)?)${name}\\b([^>]*?)(\\/>|>([\\s\\S]*?)<\\/\\1${name}\\s*>)`, 'g')
   for (const m of xml.matchAll(re)) {
     if (m[1] === 'x14:') continue
@@ -116,7 +121,7 @@ function argb(c: unknown): string | null {
 }
 
 /** `FFCC0000` → `#cc0000`; theme/indexed colours → undefined. */
-function hexOf(attrs: Map<string, string> | undefined): string | undefined {
+export function hexOf(attrs: Map<string, string> | undefined): string | undefined {
   const raw = attrs?.get('rgb')
   if (!raw) return undefined
   const hex = raw.length === 8 ? raw.slice(2) : raw.length === 6 ? raw : ''
@@ -139,6 +144,19 @@ export function dxfXml(style: CellStyle | undefined): string {
   // CT_Dxf's order: font, numFmt, fill. A solid dxf fill's colour is bgColor.
   return `<dxf>${font ? `<font>${font}</font>` : ''}` +
     `${bg ? `<fill><patternFill patternType="solid"><bgColor rgb="${bg}"/></patternFill></fill>` : ''}</dxf>`
+}
+
+/** What of the look of each `<dxf>` has no place here, in words. */
+export function dxfsLost(stylesXml: string): string[][] {
+  const block = firstTag(stylesXml, 'dxfs')
+  return block ? [...tags(block.body, 'dxf')].map((d) => {
+    const font = firstTag(d.body, 'font')?.body ?? '', fill = firstTag(d.body, 'fill')?.body ?? '', out: string[] = []
+    const theme = [firstTag(font, 'color'), firstTag(fill, 'bgColor') ?? firstTag(fill, 'fgColor')].some((c) => c && !hexOf(c.a) && (c.a.has('theme') || c.a.has('indexed')))
+    if (theme) out.push(t('colours of the workbook’s theme'))
+    if (/<(?:\w+:)?(?:strike|u)\b(?![^>]*val="(?:0|false|none)")/.test(font)) out.push(t('underline and strikethrough'))
+    if (/<(?:\w+:)?border\b[^>]*[^/]>[\s\S]*style="/.test(d.body)) out.push(t('borders'))
+    return out
+  }) : []
 }
 
 /** styles.xml `<dxfs>` → the dash style each one means. */
@@ -226,7 +244,7 @@ const cfvo = (type: string, val?: number, gt?: boolean): string =>
  * One rule's `<cfRule>` (without priority, which the caller numbers), or null
  * when the rule has no Excel spelling.
  */
-function ruleXml(
+export function ruleXml(
   rule: Rule, a: string, dxf: (s: CellStyle | undefined) => number,
   at: { ci: number; cols: ReadonlyArray<CfCol>; rows: number; from: { r: number; c: number } },
 ): string | null {
@@ -244,7 +262,7 @@ function ruleXml(
         if (text.trim() === '') return null
         const q = literal(text) as string
         const [type, f] = op === 'contains'
-          ? ['containsText', `NOT(ISERROR(SEARCH(${q},${a})))`]
+          ? ['containsText', `NOT(ISERROR(SEARCH(${literal(text.replace(/[~*?]/g, '~$&'))},${a})))`]
           : op === 'startsWith'
             ? ['beginsWith', `LEFT(${a},LEN(${q}))=${q}`]
             : ['endsWith', `RIGHT(${a},LEN(${q}))=${q}`]
@@ -421,7 +439,7 @@ function readThreshold(a: Map<string, string>): IconThreshold | null {
 }
 
 /** The dash rule a `<cfRule>` means, or a reason it has none. */
-function toRule(a: Map<string, string>, body: string, dxfs: readonly CellStyle[]): Rule | { why: 'formula' | 'kind' } {
+export function toRule(a: Map<string, string>, body: string, dxfs: readonly CellStyle[]): Rule | { why: 'formula' | 'kind' } {
   const type = a.get('type') ?? ''
   const di = Number(a.get('dxfId'))
   const style: CellStyle = Number.isInteger(di) && dxfs[di] ? { ...dxfs[di] } : {}
@@ -493,14 +511,14 @@ function toRule(a: Map<string, string>, body: string, dxfs: readonly CellStyle[]
       const cols = [...tags(el.body, 'color')].map((c) => hexOf(c.a))
       if ((vos.length !== 2 && vos.length !== 3) || cols.length !== vos.length || cols.some((c) => !c)) return { why: 'kind' }
       const end = (v: Map<string, string>, edge: 'min' | 'max'): number | undefined | null =>
-        v.get('type') === edge ? undefined : v.get('type') === 'num' ? Number(v.get('val')) : null
+        v.get('type') === edge ? undefined : v.get('type') === 'num' && (v.get('val') ?? '').trim() !== '' && Number.isFinite(Number(v.get('val'))) ? Number(v.get('val')) : null
       const lo = end(vos[0], 'min')
       const hi = end(vos[vos.length - 1], 'max')
       if (lo === null || hi === null) return { why: 'kind' }
       let mid: number | undefined
       if (vos.length === 3) {
         const m = vos[1]
-        if (m.get('type') === 'num') mid = Number(m.get('val'))
+        if (m.get('type') === 'num') { mid = Number(m.get('val')); if (!Number.isFinite(mid)) return { why: 'kind' } }
         else if (!(m.get('type') === 'percent' && Number(m.get('val')) === 50)) return { why: 'kind' }
       }
       return {

@@ -41,6 +41,7 @@
 // again leaves the workbook changed — panels.ts `totalsPatch` makes the same
 // argument at length.
 
+import { readTemporal } from './datetime.ts'
 import './condfmt.css'
 import { t } from './i18n.ts'
 import { colourControl } from './cellfmt.ts'
@@ -271,6 +272,17 @@ export interface CondFmtCtx {
   columns: readonly string[]
   rules: readonly Rule[]
   readOnly: boolean
+  /** the rules of cells of a spreadsheet (cellrules.ts): what they are about can be written, and a formula names cells */
+  cells?: {
+    ref(i: number): string; setRef(i: number, ref: string): string | null; blankFormula(i: number): Rule; problem(f: string): string | null
+    /** which one is open, by its own name: the list is another one with every other selection */
+    at: number; open(i: number): void
+    /** what is typed as a value, read as in a cell; a formula makes the rule one */
+    operand(rule: Rule, which: 'value' | 'to', raw: string): Rule
+    slow(i: number): boolean
+    /** take the rules away from the cells that are selected; null when that is all of their cells */
+    clear: (() => void) | null
+  }
   write(rules: Rule[]): void
   /** rebuild the panel — the rows below the dropdown depend on the kind */
   rerender(): void
@@ -279,9 +291,17 @@ export interface CondFmtCtx {
 export function buildCondFmtSection(ctx: CondFmtCtx): void {
   const { host, kit, rules, readOnly } = ctx
   kit.section(host, t('Conditional formatting'))
-  kit.readonlyRow(host, t('Applies to'), ctx.scope)
-
-  const at = currentIndex(ctx.sheetId, ctx.colId, rules.length)
+  const cells = ctx.cells, at = cells ? cells.at : currentIndex(ctx.sheetId, ctx.colId, rules.length)
+  const open = (i: number): void => { if (cells) cells.open(i); else openRule(ctx.sheetId, ctx.colId, i) }
+  const blank = (k: CfKind): Rule => (k === 'formula' && cells ? cells.blankFormula(at) : blankCondFmtRule(k))
+  if (cells && rules[at]) {
+    const area = kit.text(cells.ref(at), (v) => { const why = cells.setRef(at, v); if (why) { area.value = cells.ref(at); said.textContent = why } }), said = document.createElement('div')
+    area.disabled = readOnly
+    said.className = 'dp-note'
+    said.setAttribute('role', 'status')
+    kit.row(host, t('Applies to'), area)
+    host.appendChild(said)
+  } else kit.readonlyRow(host, t('Applies to'), ctx.scope)
 
   // The other rules, above the one being edited. Only when there is more than
   // one: a single rule needs no navigation, and a list of one reads as though
@@ -293,7 +313,7 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
       const b = document.createElement('button')
       b.className = `dp-btn dp-block${i === at ? ' dp-cf-on' : ''}`
       b.textContent = `${i + 1}. ${describeCondFmtRule(r)}`
-      b.addEventListener('click', () => { openRule(ctx.sheetId, ctx.colId, i); ctx.rerender() })
+      b.addEventListener('click', () => { open(i); ctx.rerender() })
       list.appendChild(b)
     })
     host.appendChild(list)
@@ -319,9 +339,9 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
       if (v === kind) return
       const next = [...rules]
       if (v === 'none') next.splice(at, 1)
-      else if ((CF_KINDS as readonly string[]).includes(v)) next[at] = blankCondFmtRule(v as CfKind)
+      else if ((CF_KINDS as readonly string[]).includes(v)) next[at] = blank(v as CfKind)
       else return
-      openRule(ctx.sheetId, ctx.colId, Math.min(at, Math.max(0, next.length - 1)))
+      open(Math.min(at, Math.max(0, next.length - 1)))
       ctx.write(next)
     },
   )
@@ -347,6 +367,11 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
   const str = (v: unknown): string => (v === undefined || v === null ? '' : String(v))
 
   if (rule.kind === 'cellValue') {
+    const typed = (which: 'value' | 'to', raw: string): void => {
+      if (!cells) { put({ [which]: readOperand(rule.op, raw) }); return }
+      if (readOnly) return
+      const next = [...rules]; next[at] = cells.operand(rule, which, raw); ctx.write(next)
+    }
     const op = kit.select(OPS.map((o) => [o, opLabel(o)] as const), rule.op, (v) => {
       const nextOp = v as CompareOp
       // The operand is re-read under the NEW op, so switching "greater than 40"
@@ -358,12 +383,12 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
     kit.row(host, t('Condition'), op)
 
     if (!NULLARY_OPS.has(rule.op)) {
-      const val = kit.text(str(rule.value), (v) => put({ value: readOperand(rule.op, v) }))
+      const val = kit.text(str(rule.value), (v) => typed('value', v))
       val.disabled = readOnly
       kit.row(host, t('Value'), val)
     }
     if (rule.op === 'between') {
-      const hi = kit.text(str(rule.to), (v) => put({ to: readOperand(rule.op, v) }))
+      const hi = kit.text(str(rule.to), (v) => typed('to', v))
       hi.disabled = readOnly
       // NOT a row labelled "and". A bare conjunction is the worst possible
       // translation key — it is a fragment of an English sentence that no other
@@ -371,6 +396,7 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
       // guess what it joins.
       kit.row(host, t('Upper bound'), hi)
     }
+    if (cells && NUMERIC_OPS.has(rule.op)) for (const v of rule.op === 'between' ? [rule.value, rule.to] : [rule.value]) if (typeof v === 'string' && v.trim() && !readTemporal(v) && !Number.isFinite(Number(v))) kit.note(host, t('“{text}” is no number and no date here, so it is compared as a text.', { text: v.slice(0, 40) }))
     styleRows(host, kit, rule.style, readOnly, putStyle)
   } else if (rule.kind === 'colorScale') {
     // A HAND-EDITED OR IMPORTED RULE MAY HAVE NO `colors` AT ALL, and reading
@@ -413,7 +439,7 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
       pin.disabled = readOnly
       kit.row(host, t('Middle at'), pin)
     }
-    kit.note(host, t('Leave the bounds empty to scale from this column’s own data. Set them and two columns can be coloured on one scale, and compared.'))
+    kit.note(host, cells ? t('Leave the bounds empty to scale from what is in these cells.') : t('Leave the bounds empty to scale from this column’s own data. Set them and two columns can be coloured on one scale, and compared.'))
   } else if (rule.kind === 'dataBar') {
     kit.row(host, t('Bar colour'), colourControl(rule.color, '#F7A600', readOnly,
       (v) => put({ color: v ?? '#F7A600' }), t('Use the default colour')))
@@ -448,7 +474,7 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
     sel2.disabled = readOnly
     kit.row(host, t('Condition'), sel2)
     styleRows(host, kit, rule.style, readOnly, putStyle)
-    kit.note(host, t('The average is of this column’s numbers; text and empty cells are not counted and never highlighted.'))
+    kit.note(host, cells ? t('The average is of the numbers in these cells; text and empty cells are not counted and never highlighted.') : t('The average is of this column’s numbers; text and empty cells are not counted and never highlighted.'))
   } else if (rule.kind === 'unique') {
     styleRows(host, kit, rule.style, readOnly, putStyle)
     kit.note(host, t('Values that appear exactly once, compared the way duplicates are. Empty cells are never unique.'))
@@ -461,6 +487,16 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
   } else if (rule.kind === 'duplicates') {
     styleRows(host, kit, rule.style, readOnly, putStyle)
     kit.note(host, t('Values that LOOK the same count as the same — trimmed, and ignoring case. Empty cells are never duplicates.'))
+  } else if (rule.kind === 'formula' && cells) {
+    const now = String((rule as { f?: unknown }).f ?? ''), f = kit.text(now, (v) => put({ f: v.trim() && !v.trim().startsWith('=') ? `=${v.trim()}` : v.trim() }))
+    f.classList.add('dp-mono')
+    f.disabled = readOnly
+    kit.row(host, t('Formula'), f)
+    const bad = cells.problem(now)
+    if (bad) kit.note(host, bad)
+    if (cells.slow(at)) kit.note(host, t('This rule takes too long to work out, so it paints nothing. A shorter range makes it faster.'))
+    styleRows(host, kit, rule.style, readOnly, putStyle)
+    kit.note(host, t('It is written for the first of these cells, and each cell asks about its own row and column: “=$C2>100” over B2:B40 colours a cell when column C of its row is over 100. A $ holds a row or a column fast.'))
   } else if (rule.kind === 'formula') {
     const f = kit.text(rule.expr, (v) => put({ expr: v }))
     f.classList.add('dp-mono')
@@ -489,10 +525,17 @@ export function buildCondFmtSection(ctx: CondFmtCtx): void {
   add.disabled = readOnly
   add.addEventListener('click', () => {
     const next: Rule[] = [...rules, blankCondFmtRule('cellValue')]
-    openRule(ctx.sheetId, ctx.colId, next.length - 1)
+    open(next.length - 1)
     ctx.write(next)
   })
   host.appendChild(add)
+  if (cells?.clear && !readOnly) {
+    const off = document.createElement('button')
+    off.className = 'dp-btn dp-block'
+    off.textContent = t('Clear the rules of the selected cells')
+    off.addEventListener('click', cells.clear)
+    host.appendChild(off)
+  }
 }
 
 /** min/max, shared by the two rules that take a pinned domain. */

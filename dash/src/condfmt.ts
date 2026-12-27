@@ -129,6 +129,9 @@ export interface ColorScaleRule {
   mid?: number
   max?: number
   colors: ScaleColors
+  /** On a spreadsheet (cellrules.ts): where the ends or the middle are that no number says, as Excel has them: a percentile, or a percent
+   *  of the way from the smallest to the largest. */
+  stops?: Array<{ type: 'percent' | 'percentile'; value: number } | null>
 }
 
 export interface DataBarRule {
@@ -483,6 +486,7 @@ export function condCellCss(cf: CellStyle | null | undefined): string {
   const fg = safeColor(cf.color)
   if (fg) st += `;color:${fg}`
   if (cf.bold) st += ';font-weight:600'
+  if (cf.italic) st += ';font-style:italic'
   // room for the icon on the cell's left, where Excel draws it
   if (cf.icon && isIconSet(cf.icon.set)) st += ';padding-left:22px'
   return st

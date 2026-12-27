@@ -97,7 +97,9 @@ import type {
 } from './model.ts'
 import { boxRef, canvasRules, columnRule, describeRule, refBox } from './datavalid.ts'
 import { mergeRef, mergesOf, parseMergeRef, type Merge } from './merge.ts'
-import { dxfXml, readCondFmt, readDxfs, writeCondFmt } from './condfmtxlsx.ts'
+import { dxfXml, readCondFmt, dxfsLost, readDxfs, writeCondFmt } from './condfmtxlsx.ts'
+import { readCellRules, writeCellRules } from './cellrulesxlsx.ts'
+import { rulesOf } from './cellrules.ts'
 import type { CellStyle } from './condfmt.ts'
 import { safeLink } from './hyperlink.ts'
 import { safeHref } from './kinds.ts'
@@ -453,6 +455,7 @@ interface Styles {
   open?: boolean[]
   /** `<dxfs>` index → the style a conditional format's match wears */
   dxfs?: CellStyle[]
+  dxfLost?: string[][]
 }
 
 /**
@@ -625,7 +628,7 @@ function readStyles(xml: string): Styles {
         : undefined)
     }
   }
-  return { xf, look, layout, open, lost, dxfs: readDxfs(xml) }
+  return { xf, look, layout, open, lost, dxfs: readDxfs(xml), dxfLost: dxfsLost(xml) }
 }
 
 /** a text of several parts, each with a look of its own */
@@ -2198,18 +2201,10 @@ export async function importXlsx(
         continue
       }
     }
-    // Conditional formats belong to a dataset's columns; a spreadsheet has none,
-    // so rules that came this way are counted rather than dropped in silence.
-    const cfRules = [...elements(xml, 'conditionalFormatting')].reduce((n, e) => n + [...elements(e.body, 'cfRule')].length, 0)
-    if (cfRules) {
-      findings.push({
-        code: 'conditional-format', sheet: name,
-        message: t('Conditional formatting rules not imported from “{sheet}”: {n} ({why}). The cells keep their values.', {
-          n: cfRules, sheet: name, why: t('a spreadsheet here has no conditional formats yet'),
-        }),
-      })
-    }
-    put(readGridSheet(parsed, name, id, styles, epoch1904, findings, ctx))
+    const looks = /<(?:\w+:)?conditionalFormatting\b/.test(xml) ? readCellRules(xml, styles.dxfs ?? [], (f) => { const said = fromXlsxFormula(f, XLFN_LIVE); return liveFormula(said).ok ? said : null }, styles.dxfLost) : null
+    if (looks?.partly) findings.push({ code: 'look-dropped', sheet: name, message: t('Conditional formats of “{sheet}” that look different here: {n}. What does not come along: {why}.', { n: looks.partly, sheet: name, why: looks.lacks.join(', ') }) })
+    if (looks?.skipped) findings.push({ code: 'conditional-format', sheet: name, message: t('Conditional formatting rules not imported from “{sheet}”: {n} ({why}). The cells keep their values.', { n: looks.skipped, sheet: name, why: looks.reasons.join(', ') }) })
+    put(Object.assign(readGridSheet(parsed, name, id, styles, epoch1904, findings, ctx), looks?.fields))
   }
   if (calls.size) for (const s of sheets) if (s.kind === 'table' && s.tableName) s.tableName = calls.get(s.tableName.toLowerCase()) ?? s.tableName
   // A formula that points into a dataset counts its rows from under the headings, as one on
@@ -4447,6 +4442,8 @@ function writeGridSheet(
     .map((e) => { const at = without(e.ref, refs.marks.get(sheet.id)?.rects ?? [], e.rule.kind === 'formula'); return at ? ruleXml(e.rule, at, sheet.name, e.ref, findings) : '' })
     .filter(Boolean)
   const marks = refs.marks.get(sheet.id)
+  const looks = writeCellRules(rulesOf(sheet), (st) => styles.dxf(st), (f) => toXlsxFormula(f))
+  if (looks.skipped) findings.push({ code: 'conditional-format', sheet: sheet.name, message: t('Conditional formatting rules on “{sheet}” left out of the file, having no Excel equivalent here ({why}): {n}.', { n: looks.skipped, sheet: sheet.name, why: looks.reasons.join(', ') }) })
   dv.push(...(marks?.dv ?? []))
 
   if (sparklines) {
@@ -4466,7 +4463,7 @@ function writeGridSheet(
       `<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews>` +
       `<sheetFormatPr defaultRowHeight="15"${sheetFormatPrOutline(sheet)}/>` +
       (widths ? `<cols>${widths}</cols>` : '') +
-      `<sheetData>${out.join('')}</sheetData>${guardXml(sheet)}${filter?.xml ?? ''}${mergeCellsXml(sheet as { merges?: unknown })}${marks?.cf ?? ''}` +
+      `<sheetData>${out.join('')}</sheetData>${guardXml(sheet)}${filter?.xml ?? ''}${mergeCellsXml(sheet as { merges?: unknown })}${looks.xml}${marks?.cf ?? ''}` +
       validations(dv) +
       links.xml + print.tail +
       '</worksheet>',
@@ -4607,7 +4604,7 @@ function placedParts(flat: ReturnType<typeof flattenPlaced>, nameFor: (wish: str
     const single = Object.entries(table.cells ?? {}).filter(([k, c]) => typeof c?.f === 'string' && !cols.find((x) => k.startsWith(`${x.id}:`))?.formula).length
     if (single) findings.push({ code: 'formula-column', sheet: table.name, message: t('Formulas in single cells of “{sheet}” go out as the values they have now: {n}.', { sheet: table.name, n: single }) })
     // Rules and colours, where the table sits
-    const m = marks.get(at.on) ?? { cf: '', dv: [], priority: 0, rects: [] }
+    const m = marks.get(at.on) ?? { cf: '', dv: [], priority: writeCellRules(rulesOf(host), () => 0, (f) => f).count, rects: [] }
     marks.set(at.on, m)
     m.rects.push(rect)
     m.dv.push(...writeValidations(cols, rows, table.name, findings, function* (c) { const i = cols.indexOf(c); for (let r = 1; r <= rows; r++) yield host.cells[`${colToLetters(rect.c0 + i)}${rect.r0 + r + 1}`]?.v }, { r: rect.r0, c: rect.c0 }))

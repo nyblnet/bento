@@ -2042,6 +2042,8 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     setTimeout(() => { const said = notThere(store.doc, s); if (said.length) taken({ ...s, said }) }, 2_000)
   }
   const taken = (s: Parameters<NonNullable<typeof sync.onTaken>>[0]): void => showFindings(findingsEl, [{ message: (s.axis === 'type' ? t('Somebody else changed the type of the column you had just typed in. Not in it: {what}.') : s.axis === 'range' ? t('Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.') : s.axis === 'sheet' ? t('Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.') : s.axis === 'row' ? t('Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.') : t('Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.')).replace('{what}', () => quoted(s.said)) }])
+  grid.onSlowRule = () => { toast(t('A conditional format on this sheet takes too long to work out, so it paints nothing. Its rule says so in the Format panel.'), true); panels?.refresh?.() }
+  if (grid.slowRule) setTimeout(() => grid.onSlowRule?.())
   grid.onEditLost = (axis, text) => {
     if (text.trim()) showFindings(findingsEl, [{ message: (axis === 'locked' ? t('This place is protected by now. You had typed: {what}') : axis === 'sheet' ? t('Somebody else deleted the sheet you were typing in. You had typed: {what}') : axis === 'row' ? t('Somebody else deleted the row you were typing in. You had typed: {what}') : t('Somebody else deleted the column you were typing in. You had typed: {what}')).replace('{what}', () => `“${text}”`) }])
     grid.focusGrid()

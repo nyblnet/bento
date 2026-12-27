@@ -14,6 +14,7 @@ import { canvasShown, holdsContent } from './canvascell.ts'
 import { APPEARANCE_FIELDS, type CanvasCell, type CanvasSheet, type Column, type ColumnData, type ColumnType, type DashDoc, type TableSheet } from './model.ts'
 import { protectionHits } from './protect.ts'
 import { mergeAt, mergesOf } from './merge.ts'
+import { rulesDown } from './cellrules.ts'
 import { decimalsOf, plainDigits, plainNumber, widened, withDecimals } from './placedgrid.ts'
 import { runAt } from './outline.ts'
 import { filterOf, hiddenRows } from './sheetfilter.ts'
@@ -97,7 +98,9 @@ export function growDown(doc: DashDoc, sheet: string, cells: Cells, coerce: Coer
 }
 /** …or below them, or else beside them. */
 export function grow(doc: DashDoc, sheet: string, cells: Cells, coerce: Coerce, typed?: string, rules: GrowRules = {}): Grown | null {
-  return growDown(doc, sheet, cells, coerce, typed, rules) ?? growRight(doc, sheet, cells, rules)
+  const down = growDown(doc, sheet, cells, coerce, typed, rules), s = down && canvas(doc, sheet)
+  if (s) for (const x of down.parts) { const j = placedOn(doc, sheet).find((y) => y.table.id === x.table.id); if (j) down.patches.push(...looksDown(doc, s, j, x.rids.length)) }
+  return down ?? growRight(doc, sheet, cells, rules)
 }
 
 /** What these cells are together, as a column. Their values stay what they are: a number among words is still added up. */
@@ -171,12 +174,17 @@ export function growRight(doc: DashDoc, sheet: string, cells: Cells, { full }: G
 const letters = (c: number): string => { let s = ''; for (let n = c + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s }
 const nameAt = (r: number, c: number): string => letters(c) + (r + 1)
 
+/** …and the conditional formats of the sheet that are about its columns are about the new rows too */
+function looksDown(doc: DashDoc, s: CanvasSheet, j: Judged, n: number): Patch[] {
+  const rows = tableRows(j.table), top = j.rect.r0 + 1, props = rows ? rulesDown(s, { top, bottom: top + rows - 1, left: j.rect.c0, right: j.rect.c1 }, n) : {}, p: Patch = { op: 'setSheetProps', sheet: s.id, props }
+  return Object.keys(props).length && !protectionHits(doc, [p]).length ? [p] : []
+}
 /** An empty row at the end of this table (Tab in its last cell), or null when there is no room for one, or it would not show. */
 export function rowAtEnd(doc: DashDoc, sheet: string, table: string, { full }: GrowRules = {}): Patch[] | null {
   const s = canvas(doc, sheet), list = placedOn(doc, sheet), j = list.find((x) => x.table.id === table)
   if (!s || !j || !plain(j.table) || j.rect.r1 >= LAST_ROW || runAt(hiddenRows(s), j.rect.r1 + 1) || occupied(s, list, j, j.rect.r1 + 1, full)) return null
   const p = rowsOf(j.table, [new Map()])?.patches
-  return p && !protectionHits(doc, p).length ? p : null
+  return p && !protectionHits(doc, p).length ? [...p, ...looksDown(doc, s, j, 1)] : null
 }
 
 /** The last rows of a table as cells of the sheet again, where they lie, with all that is in them by now; null when these are not its

@@ -55,6 +55,7 @@
 //   * the protection settings themselves (`protect`, `protectedRanges`) — or
 //     nobody could ever unprotect.
 
+import { rulesDiffer } from './cellrules.ts'
 import { parseRange, parseRef } from './a1.ts'
 import type { Patch } from './store.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, Sheet, TableSheet } from './model.ts'
@@ -336,6 +337,8 @@ export function protectionHits(doc: DashDoc, patches: readonly Patch[]): Hit[] {
       if (keys.every((k) => SHEET_PROPS_ALLOWED.has(k))) continue
       if (keys.every(isFilterKey) && mayFilter(s)) continue
       add(wholeSheetProtection(doc, s))
+      // a conditional format of cells in a protected range
+      if (s.kind === 'canvas') for (const k of keys) if (k.startsWith('cfRule:')) { const l = rulesDiffer((s as unknown as Record<string, unknown>)[k], p.props[k]); for (const { r, box } of resolvedRanges(doc, s)) if (l.some((b) => b.top <= box.bottom && b.bottom >= box.top && b.left <= box.right && b.right >= box.left)) add({ sheet: s.id, sheetName: s.name, by: 'range', mode: modeOf(r.mode), range: r }) }
       // moving a table off a protected range takes its cells out from under it
       if (s.kind === 'table' && keys.includes('placed')) for (const h of rangesOverTable(doc, s, p)) add(h)
       continue

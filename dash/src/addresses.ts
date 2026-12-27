@@ -14,6 +14,7 @@
 import { formatRef, formatSpan, mapRefs, qualify, REF_ERR, type RefUnit } from './a1.ts'
 import type { DefinedName, Sheet } from './model.ts'
 import { MAX_LINES, type AxisName } from './sync/lines.ts'
+import { fromRel, isRel, mapRel, toRel, type At } from './relform.ts'
 
 /** How one reading of the addresses answers. What a line becomes is up to the reader:
  *  another place, or its identity. `lost` counts what could not be said in full: an
@@ -46,7 +47,7 @@ export const SHEET_FIELDS: Readonly<Record<string, 'address' | 'none' | 'cells' 
   // a spreadsheet's
   cells: 'cells', cols: 'sizes', rows: 'sizes',
   merges: 'address', validations: 'address', protectedRanges: 'address', rowOutline: 'address', colOutline: 'address',
-  pageSetup: 'address', frozen: 'address', 'chartAt:': 'address', 'chartData:': 'address', filter: 'address', 'filterBy:': 'address',
+  pageSetup: 'address', frozen: 'address', 'chartAt:': 'address', 'chartData:': 'address', filter: 'address', 'filterBy:': 'address', 'cfRule:': 'address',
   // a dataset's: the columns that an expression names. `formula:` is no field: it stands for `Column.formula`,
   // by the column's id (`formulaKey`).
   condfmt: 'address', steps: 'address', 'formula:': 'address',
@@ -94,6 +95,7 @@ export const REFERENCES: Readonly<Record<string, { by: 'identity' | 'text' | 'no
   'sheet.merges': { by: 'identity', why: 'both corners' }, 'sheet.validations': { by: 'identity', why: 'the cells, and the formula of the rule' }, 'sheet.protectedRanges': { by: 'identity', why: 'the cells' },
   'sheet.rowOutline': { by: 'identity', why: 'groups by both ends, hidden rows one by one' }, 'sheet.colOutline': { by: 'identity', why: 'the same for columns' }, 'sheet.pageSetup': { by: 'identity', why: 'print area, and rows and columns on every page' },
   'sheet.filter': { by: 'identity', why: 'the range that is filtered' }, 'sheet.filterBy:': { by: 'identity', why: 'the column, and the rows that its condition hid, one by one' },
+  'sheet.cfRule:': { by: 'identity', why: 'the cells that a conditional format is about, and what its formula names with a $; what it names without one is a distance from the cell (relform.ts)' },
   'sheet.frozen': { by: 'identity', why: 'the last row and column that stay' }, 'sheet.chartAt:': { by: 'identity', why: 'the cell it sits on' }, 'sheet.chartData:': { by: 'identity', why: 'what it is drawn from' }, 'sheet.placed': { by: 'identity', why: 'the cell a table begins at' },
   'Column.formula': { by: 'identity', why: 'the columns of its own dataset that it names' }, 'Column.format': { by: 'none', why: 'a pattern' }, 'Column.seen': { by: 'none', why: 'a pattern' }, 'Column.parsed': { by: 'none', why: 'a pattern' },
   'Column.to': { by: 'identity', why: 'a dataset by its id' }, 'Column.via': { by: 'identity', why: 'a column by its id' }, 'Column.field': { by: 'identity', why: 'a column by its id' },
@@ -146,6 +148,8 @@ export function mapProp(sheet: string, key: string, v: unknown, m: Reader): unkn
   return JSON.stringify(next) === same ? v : next
 }
 
+/** the first cell of a list of areas */
+const first = (ref: string): At => { let at: At = { row: 0, col: 0 }, had = false; mapRefs(ref, (u) => { if (!had) { had = true; at = { row: u.to ? Math.min(u.from.row, u.to.row) : u.from.row, col: u.to ? Math.min(u.from.col, u.to.col) : u.from.col } } return u.text }); return at }
 /** in a rule of a column this is what it is about, whatever a column is called (condfmt.ts) */
 const VALUE: ReadonlySet<string> = new Set(['value'])
 function read(sheet: string, key: string, v: unknown, m: Reader): unknown {
@@ -211,6 +215,15 @@ function read(sheet: string, key: string, v: unknown, m: Reader): unknown {
         if (c.length) out.collapsed = c; else delete out.collapsed
       }
       return Object.keys(out).length ? out : undefined
+    }
+    case 'cfRule:': {
+      if (!isObj(v) || typeof v.ref !== 'string') return v
+      const to = ref(v.ref)
+      if (to === REF_ERR && v.ref !== REF_ERR) return undefined
+      const f = isObj(v.rule) ? v.rule.f : undefined, form = typeof f === 'string' ? toRel(f, first(v.ref)) : isRel(f) ? f : null
+      if (!form) return { ...v, ref: to }
+      const moved = mapRel(form, (axis, lo, hi) => { const s = m.span(sheet, axis, lo, hi); if (!s) m.lost++; return s })
+      return { ...v, ref: to, rule: { ...(v.rule as object), f: m.ids ? moved : fromRel(moved, first(to)) } }
     }
     case 'filter': {
       if (!isObj(v) || typeof v.ref !== 'string') return v

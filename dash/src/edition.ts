@@ -10,7 +10,7 @@ export const READ = { doc: ['names', 'sheets', 'modified', 'rand'], canvas: ['id
 /** What none reads. A field that is on neither list fails scripts/test-dash-calc.ts. */
 export const NOT_READ = {
   doc: ['format', 'version', 'policy', 'refs', 'fits', 'docId', 'title', 'meta', 'measures', 'story', 'chart', 'views', 'theme', 'assets', 'collab', 'blobs', 'readonly', 'template'],
-  canvas: ['comments', 'pageSetup', 'cols', 'rows', 'frozen', 'lines', 'colOutline', 'validations', 'protectedRanges', 'protect', 'tabColor', 'hidden', 'excelState', 'chart:', 'chartAt:', 'chartData:'],
+  canvas: ['comments', 'pageSetup', 'cols', 'rows', 'frozen', 'lines', 'colOutline', 'validations', 'cfRule:', 'protectedRanges', 'protect', 'tabColor', 'hidden', 'excelState', 'chart:', 'chartAt:', 'chartData:'],
 } as const
 
 const unread = (k: string): boolean => (NOT_READ.canvas as readonly string[]).includes(k.slice(0, k.indexOf(':') + 1) || k)

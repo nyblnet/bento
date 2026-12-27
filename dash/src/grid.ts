@@ -29,6 +29,7 @@ import { isTemporal, readTemporal } from './datetime.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnType, Sheet, TableSheet } from './model.ts'
 import { ALIGNS, appearanceCss } from './cellfmt.ts'
 import { faceCss, fitted, lineCss, ROW_PX } from './fonts.ts'
+import { CellStyles, rulesAlong, rulesOf, type CellRule, type Copied } from './cellrules.ts'
 import { colW } from './model.ts'
 import { protectionHits } from './protect.ts'
 import { alike, dressOf, dressOfColumn, redressed, undressed, type Dress } from './looks.ts'
@@ -1770,7 +1771,16 @@ export class Grid {
     // the only moment the question "did the grid have focus?" can be asked.
     const hadFocus = this.hasFocus()
     const cv = this.canvas
-    if (cv) { this.paintCanvas(cv, hadFocus); return }
+    if (cv) {
+      this.looks?.styles.start()
+      this.paintCanvas(cv, hadFocus)
+      if (this.looks?.styles.gaveUp) { this.looks = null; this.paintCanvas(cv, hadFocus); this.slowRule = true; this.onSlowRule?.() }
+      // the rest of the rules, a part at a time: typing and scrolling go on meanwhile
+      const looks = this.looks
+      clearTimeout(this.looksDue)
+      if (looks?.styles.more) this.looksDue = setTimeout(() => { if (this.looks === looks && !this.cvEditing && !this.composing) this.paint() }, 30)
+      return
+    }
     // …and put back what the spreadsheet path borrowed. A grid that had shown a
     // canvas kept its 16,000-column width and its single-line header CSS the
     // moment it was pointed back at a dataset.
@@ -3059,7 +3069,19 @@ export class Grid {
         }
       })
     })
-    this.writeCanvas(cells, undefined, undefined, this.movedOut(new Set(Object.keys(cells))), moves)
+    const h = this.clip?.block.length || 1, w = Math.max(1, ...(this.clip?.block ?? []).map((l) => l.length)), src = this.store.doc.sheets.find((x) => x.id === this.clipSheet), top = this.clipTop, left = this.clipLeft
+    const looks = src?.kind === 'canvas' && top !== null && left !== null && !(cut && this.cutUndone())
+      ? this.looksAlong(src as CanvasSheet, block.flatMap((line, dr) => line.map((x, dc): Copied => ({ from: [top + (dr % h) + (x.up ?? 0), left + (dc % w)], to: [row + dr, col + dc] })).filter(Boolean)), cut) : []
+    this.writeCanvas(cells, undefined, undefined, [...this.movedOut(new Set(Object.keys(cells))), ...looks], moves)
+  }
+
+  /** The conditional formats that go along with cells that are copied, cut or filled; none where the sheet does not allow it. */
+  private looksAlong(from: CanvasSheet, list: Copied[], cut = false): Patch[] {
+    const to = this.canvas
+    if (!to || (!rulesOf(to).length && !rulesOf(from).length)) return []
+    const l = list.filter((c) => c.to[0] < CANVAS_MAX_ROWS && c.to[1] < CANVAS_MAX_COLS && !this.placedAt(c.to[0], c.to[1]))
+    const out = rulesAlong(from, to, l, cut ? l.map((c) => c.from) : []).map((p) => ({ op: 'setSheetProps', sheet: p.sheet, props: p.props, ...(p.drop.length ? { drop: p.drop } : {}) }) as Patch)
+    return protectionHits(this.store.doc, out).length ? [] : out
   }
 
   /** Canonical top-left of the remembered clip, for measuring the paste offset. */
@@ -3150,7 +3172,7 @@ export class Grid {
       out.set(c, filled)
     }
     const look = (i: number): Dress => this.dressAt(b.top + i, b.left)
-    if (this.canvas) this.writeCanvasFill(b, 0, out, undefined, look)
+    if (this.canvas) this.writeCanvasFill(b, 0, out, undefined, look, (i) => [b.top + i, b.left])
     else this.writeTableFill(b, 0, out, look)
   }
 
@@ -3389,7 +3411,7 @@ export class Grid {
       out.set(c, fillCells(seeds, rows, mode))
     }
     const look = (i: number, c: number): Dress => this.dressAt(shown[i % seedRows], c)
-    if (this.canvas) this.writeCanvasFill(b, seedRows, out, shown, look)
+    if (this.canvas) this.writeCanvasFill(b, seedRows, out, shown, look, (i, c) => [shown[i % seedRows], c])
     else this.writeTableFill(b, seedRows, out, look)
   }
 
@@ -3440,10 +3462,10 @@ export class Grid {
   }
 
   /** The same fill on a SPREADSHEET: one cell is `{v}` or `{f}` at an A1 key. */
-  private writeCanvasFill(b: Box, seedRows: number, out: Map<number, FillCell[]>, at?: number[], look?: (i: number, c: number) => Dress): void {
+  private writeCanvasFill(b: Box, seedRows: number, out: Map<number, FillCell[]>, at?: number[], look?: (i: number, c: number) => Dress, src?: (i: number, c: number) => [number, number]): void {
     const cv = this.canvas
     if (!cv) return
-    const cells: Record<string, CanvasCell | null> = {}, hid = filteredOut(cv)
+    const cells: Record<string, CanvasCell | null> = {}, hid = filteredOut(cv), along: Copied[] = []
     for (const [c, filled] of out) {
       if (c >= CANVAS_MAX_COLS) continue
       for (let i = seedRows; i < filled.length; i++) {
@@ -3451,6 +3473,7 @@ export class Grid {
         if (runAt(hid, r)) continue // (Excel: only what shows is filled)
         if (r >= CANVAS_MAX_ROWS) continue
         const key = canvasKey(r, c)
+        if (src) along.push({ from: src(i, c), to: [r, c] })
         const had = cv.cells[key]
         const rest = redressed(had, look?.(i, c)) as CanvasCell
         const cell = filled[i]
@@ -3466,7 +3489,7 @@ export class Grid {
         if (next !== null || had !== undefined || this.placedAt(r, c)) cells[key] = next
       }
     }
-    this.writeCanvas(cells)
+    this.writeCanvas(cells, undefined, undefined, this.looksAlong(cv, along))
   }
 
   /** Fires after every repaint — how an overlay knows to re-place its markers. */
@@ -4064,6 +4087,7 @@ export class Grid {
     if (!this.cvDirty) return
     this.cvDirty = false
     this.fits = fitted(s)
+    this.looks = null
     // A SPILLED CELL HOLDS NOTHING IN THE DOCUMENT — only the anchor carries
     // the formula — so the used range has to be ruled past the last STORED
     // cell as well. The frontier is only +20 rows past the used range, so a
@@ -4232,6 +4256,20 @@ export class Grid {
     return safeLink(this.cellLinks.get(cellKey(row, col)) ?? this.canvas?.cells[canvasKey(row, col)]?.link)
   }
 
+  /** a conditional format took too long, and paints nothing from now on */
+  onSlowRule: (() => void) | null = null
+  /** …since the page was opened */
+  slowRule = false
+  private looksDue: ReturnType<typeof setTimeout> | undefined
+  /** What the conditional formats of a spreadsheet come to: worked out for the cells that are drawn, and anew after an edit. */
+  private looks: { of: CellRule[]; styles: CellStyles } | null = null
+  private cellLooks(s: CanvasSheet): CellStyles | null {
+    const of = rulesOf(s)
+    if (!of.length) return null
+    if (this.looks?.of !== of) this.looks = { of, styles: new CellStyles(of, { at: (r, c) => this.cvValueAt(r, c), rows: this.cvUsed.rows, cols: this.cvUsed.cols, now: new Date().toISOString() }) } // (today is today, as it is for “a date occurring”)
+    return this.looks.styles
+  }
+
   /** What a canvas cell SHOWS — a formula's result, else the stored value. */
   private cvValueAt(row: number, col: number): unknown {
     const s = this.canvas
@@ -4308,7 +4346,7 @@ export class Grid {
 
     const boxes = this.sel.ranges().map(normalize)
     const body: string[] = [], band: string[] = []
-    const sparks: Array<{ spec: SparkSpec; w: number; h: number }> = []
+    const sparks: Array<{ spec: SparkSpec; w: number; h: number }> = [], looks = this.cellLooks(s)
     // Placed tables' TEXT, filled in with textContent after the rows are
     // built: a table's names and values are document content, and they never
     // pass through markup (placedCellHtml).
@@ -4346,7 +4384,8 @@ export class Grid {
           : ''
         const ph = this.placed.length ? placedHit(this.placed, i, c) : null
         if (ph) {
-          into.push(this.placedCellHtml(ph, v, key, c, this.canvasColW(s, c), hst + pin.st, inSel, isCursor, hit + pin.cls, ptText))
+          // (a rule of the sheet is about these cells too: on paper and in Excel they have its colours)
+          into.push(this.placedCellHtml(ph, v, key, c, this.canvasColW(s, c), hst + pin.st, inSel, isCursor, hit + pin.cls, ptText, looks?.at(i, c) ?? null))
           continue
         }
         const chg = this.changeMarks?.get(s.id)?.has(key) ? ' dg-changed' : ''
@@ -4372,7 +4411,10 @@ export class Grid {
         // loop above calls the same function. Two paint sites with two ideas
         // of what "bold" means is how they drifted the first time.
         st += appearanceCss(cell)
-        const face = this.cvFace(cell, v, i, c, dvRules, this.canvasColW(s, c) - (st.includes('padding-right:24px') ? 16 : 0) - (pin.cls.includes('freeze-edge') ? 1 : 0), !st.includes('padding-right:24px'))
+        // (a rule wins over what the cell says itself, as in Excel)
+        const cf = looks?.at(i, c) ?? null
+        st += condCellCss(cf)
+        const face = this.cvFace(cell, v, i, c, dvRules, this.canvasColW(s, c) - (st.includes('padding-right:24px') ? 16 : 0) - (pin.cls.includes('freeze-edge') ? 1 : 0), !st.includes('padding-right:24px'), cf)
         st += face.css + pin.st
         if (i < fr || c < fc) st = st.replace(/(^|;)background:([^;]+)/g, '$1background:linear-gradient($2,$2) var(--bg)') // (the rest scrolls under it)
         into.push(
@@ -4396,7 +4438,7 @@ export class Grid {
     const surface = this.table.parentElement!
     surface.style.backgroundImage = ''
     this.head.innerHTML = this.canvasHeader(c0, c1, lefts, padLeft, fc)
-    const merged = this.mergeOverlays(s, ms, rs, lefts, ext, { r0: fr ? 0 : r0, r1, c0: fc ? 0 : c0, c1 }, dvRules, sparks, fr)
+    const merged = this.mergeOverlays(s, ms, rs, lefts, ext, { r0: fr ? 0 : r0, r1, c0: fc ? 0 : c0, c1 }, dvRules, sparks, fr, looks)
     this.table.innerHTML = (band.length ? `<div class="dg-fz" style="top:${this.head.offsetHeight || ROW_H}px">${band.join('')}${merged.band}</div>` : '') +
       body.join('') + merged.body +
       this.canvasOutline(rs, lefts, ext) + this.antsHtml((b) => this.canvasRect(b)) + this.filterButtons(s, fc ? 0 : c0, c1)
@@ -4483,7 +4525,7 @@ export class Grid {
    * plain text while each of these was drawn in the row loop alone.
    */
   private cvFace(
-    cell: CanvasCell | undefined, v: unknown, row: number, col: number, dvRules: ReturnType<typeof canvasRules>, px: number, free: boolean,
+    cell: CanvasCell | undefined, v: unknown, row: number, col: number, dvRules: ReturnType<typeof canvasRules>, px: number, free: boolean, cf: CellStyle | null = null,
   ): { cls: string; title: string; css: string; html: string } {
     // a code's section colour (`[Red]`) — a fixed palette value, never file text
     const fc = isErr(v) ? undefined : codeColor(v, cell?.format)
@@ -4494,15 +4536,15 @@ export class Grid {
     // markup carries NO address — the click reads it back (`cvLinkAt`).
     const linked = (cell?.f !== undefined || cell?.link !== undefined) && this.cvLinkAt(row, col) !== null
     const source = this.showFormulas && cell?.f ? cell.f : null // ctrl+` shows the formula, whatever it draws
-    const all = canvasShown(cell, v), fit = inRoom(this.table, v, { type: 'number', format: cell?.format }, oneLine(all), px - (list ? CHIP : 0) - edgeRoom(cell?.border), faceCss(cell), !list && free)
+    const all = canvasShown(cell, v), fit = inRoom(this.table, v, { type: 'number', format: cell?.format }, oneLine(all), px - (list ? CHIP : 0) - (cf?.icon ? 14 : 0) - edgeRoom(cell?.border), faceCss(cf?.bold === true ? { ...cell, bold: true } : cell), !list && free && !cf?.icon)
     const face = source !== null ? esc(source) : this.cellFace(isCheckCell(cell) ? checkState(v) : null,
-      cell?.f !== undefined, rule, v, esc(cell?.wrap && fit.whole === undefined ? all.replace(/\r\n?/g, '\n') : fit.text))
+      cell?.f !== undefined, rule, v, esc(cell?.wrap && fit.whole === undefined ? all.replace(/\r\n?/g, '\n') : cfIconOnly(cf) && !isErr(v) ? '' : fit.text))
     return {
       cls: `${linked ? ' dg-link' : ''}${cell?.note ? ' dg-noted' : ''}${isErr(v) ? ' dg-err' : ''}` +
         `${why !== null ? ` ${INVALID_CLASS}` : ''}${list ? ' dv-list' : ''}${xl?.cls ?? ''}`,
       title: wholeAttr(esc, source === null ? fit.whole : undefined, why !== null ? why : xl ? xl.why : undefined),
       css: (fc ? `;color:${fc}` : '') + (source === null ? fit.css ?? '' : ''),
-      html: `<span class="dg-v">${face}</span>${list ? DROPDOWN_HTML : ''}` +
+      html: `${dataBarHtml(cf)}${cfIconSlot(cf)}<span class="dg-v">${face}</span>${list ? DROPDOWN_HTML : ''}` +
         (linked ? `<span class="dg-linkgo" role="link" title="${esc(t('Open link (or Ctrl+click the cell)'))}">↗</span>` : ''),
     }
   }
@@ -4521,7 +4563,7 @@ export class Grid {
     rs: RowSizes,
     lefts: number[], ext: { rows: number; cols: number },
     win: { r0: number; r1: number; c0: number; c1: number },
-    dvRules: ReturnType<typeof canvasRules>, sparks: Array<{ spec: SparkSpec; w: number; h: number }>, fr = 0,
+    dvRules: ReturnType<typeof canvasRules>, sparks: Array<{ spec: SparkSpec; w: number; h: number }>, fr = 0, looks: CellStyles | null = null,
   ): { band: string; body: string } {
     let out = '', held = ''
     for (const m of ms) {
@@ -4543,8 +4585,9 @@ export class Grid {
       if (width <= 0 || height <= 0) continue // every row or column of it is collapsed
       const list = filterOf(s)
       if (list && m.r0 <= list.r0 && m.r1 >= list.r0 && m.c0 <= list.c1 && m.c1 >= list.c0) st += ';padding-right:24px'
-      const face = this.cvFace(cell, v, m.r0, m.c0, dvRules, width - (st.includes('padding-right:24px') ? 16 : 0), !st.includes('padding-right:24px'))
-      st += appearanceCss(cell) + face.css
+      const cf = looks?.at(m.r0, m.c0) ?? null
+      const face = this.cvFace(cell, v, m.r0, m.c0, dvRules, width - (st.includes('padding-right:24px') ? 16 : 0), !st.includes('padding-right:24px'), cf)
+      st += appearanceCss(cell) + condCellCss(cf) + face.css
       const spark = v === null && !this.showFormulas ? this.cellSparks?.get(cellKey(m.r0, m.c0)) : undefined
       if (spark) sparks.push({ spec: spark, w: width, h: height })
       const chg = this.changeMarks?.get(s.id)?.has(key) ? ' dg-changed' : ''
@@ -4779,7 +4822,7 @@ export class Grid {
    */
   private placedCellHtml(
     ph: PlacedHit, v: unknown, key: string, c: number, w: number, hst: string,
-    inSel: boolean, isCursor: boolean, hit: string, ptText: Array<{ v: string; chip?: string }>,
+    inSel: boolean, isCursor: boolean, hit: string, ptText: Array<{ v: string; chip?: string }>, cf: CellStyle | null = null,
   ): string {
     const col = ph.col
     const part = ph.part === 'header' ? ' dg-pt-h' : ph.part === 'totals' ? ' dg-pt-t' : banded(ph.ri) ? ' dg-pt-r dg-pt-band' : ' dg-pt-r'
@@ -4788,9 +4831,9 @@ export class Grid {
       : isErr(v) ? String(v)
         : ph.part === 'header' || !col ? String(v)
           : formatValue(v, ph.part === 'totals' ? averaged(col, ph.judged.table.totals?.[col.id]) : col)
-    const fit: ReturnType<typeof inRoom> = ph.part === 'header' || !col || isErr(v) ? { text: shown } : inRoom(this.table, v, col, shown, w, ph.part === 'totals')
+    const fit: ReturnType<typeof inRoom> = ph.part === 'header' || !col || isErr(v) ? { text: shown } : inRoom(this.table, v, col, shown, w - (cf?.icon ? 14 : 0), ph.part === 'totals' || cf?.bold === true)
     const idx = ptText.length
-    ptText.push(ph.part === 'header' && col ? { v: oneLine(shown), chip: t('Type: {type}. Click to change it.', { type: TYPE_LABEL[col.type] ?? col.type }) } : { v: oneLine(fit.text) })
+    ptText.push(ph.part === 'header' && col ? { v: oneLine(shown), chip: t('Type: {type}. Click to change it.', { type: TYPE_LABEL[col.type] ?? col.type }) } : { v: cfIconOnly(cf) && !isErr(v) ? '' : oneLine(fit.text) })
     const why = ph.part === 'row' && col && !col.formula ? mistypedWhy(col, v) : null
     const text = ph.part === 'row' && col ? uncountedWhy(col, v) : null
     const lone = ph.part === 'row' && col?.formula !== undefined && overOwnsValue(ph.judged.table.cells?.[`${col.id}:${ridForDataRow(ph.judged.table, ph.ri)}`])
@@ -4798,7 +4841,7 @@ export class Grid {
       `${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}" ` +
       `role="${ph.part === 'header' ? 'columnheader' : 'gridcell'}" aria-colindex="${ariaColIndex(c)}" aria-selected="${inSel}" ` +
       `tabindex="${isCursor ? 0 : -1}" data-ci="${c}" data-key="${key}" data-pt="${idx}" ` +
-      `style="width:${w}px;text-align:${align}${hst}${fit.css ?? ''}"${wholeAttr(esc, fit.whole, text ?? (lone ? loneText() : undefined))}><span class="dg-v"></span></div>`
+      `style="width:${w}px;text-align:${align}${hst}${condCellCss(cf)}${fit.css ?? ''}"${wholeAttr(esc, fit.whole, text ?? (lone ? loneText() : undefined))}>${dataBarHtml(cf)}${cfIconSlot(cf)}<span class="dg-v"></span></div>`
   }
 
   /**
@@ -4817,7 +4860,7 @@ export class Grid {
     this.table.querySelectorAll<HTMLElement>('[data-pt]').forEach((el) => {
       const t0 = ptText[Number(el.dataset.pt)]
       if (!t0) return
-      const v = el.firstElementChild as HTMLElement | null
+      const v = el.querySelector<HTMLElement>('.dg-v')
       if (v) v.textContent = t0.v
       if (t0.chip !== undefined) {
         const chip = document.createElement('span')
@@ -5113,6 +5156,14 @@ export class Grid {
       : { op: 'setCanvasSizes', sheet: s.id, rows: { [key]: px } })
   }
 
+  /** What is selected, a column picked by its letter as the whole column and a row by its number as the whole row: the grid is only
+   *  as long as it has been scrolled. */
+  wholeRanges(): Array<{ top: number; bottom: number; left: number; right: number }> {
+    return this.sel.ranges().map(normalize).map((b) => {
+      const col = b.top === 0 && (this.sel.wholeCols || b.bottom >= this.sel.rows - 1), row = b.left === 0 && b.right >= this.sel.cols - 1
+      return { ...b, ...(col ? { bottom: CANVAS_MAX_ROWS - 1 } : {}), ...(row ? { right: CANVAS_MAX_COLS - 1 } : {}) }
+    })
+  }
   /** Is (row, col) inside a table placed on the grid on screen? */
   placedAt(row: number, col: number): boolean {
     return this.placed.length > 0 && placedHit(this.placed, row, col) !== null
@@ -5217,7 +5268,9 @@ export class Grid {
     const grown = this.placed.length ? grow(this.store.doc, s.id, routed.canvas, typed === undefined ? coerceForColumn : this.typedFor, typed, this.growRules()) : null
     const list: Patch[] = [...routed.patches, ...grown?.patches ?? []]
     if (!grown && Object.keys(routed.canvas).length) list.unshift({ op: 'setCanvasCells', sheet: s.id, cells: routed.canvas })
-    list.push(...also)
+    // (a rule that goes along with filled cells and with the row that they become is the latter's)
+    const down = list.filter((p) => p.op === 'setSheetProps' && p.sheet === s.id)
+    list.push(...also, ...(also.length ? down.map((p) => { list.splice(list.indexOf(p), 1); return p }) : []))
     if (moves) this.renote(list, moves)
     if (!list.length) return
     const p: Patch | Patch[] = list.length === 1 ? list[0] : list

@@ -227,6 +227,9 @@ jobs:
         run: node scripts/test-dash-excellist-browser.mjs
       - name: "dash: notes on cells, in the window"
         run: node scripts/test-dash-notes-browser.mjs
+      - name: dash — conditional formats of a spreadsheet, in a browser
+        run: node scripts/test-dash-cellrules-browser.mjs
+
       - name: dash — fonts and sizes, measured in a browser
         run: node scripts/test-dash-fonts-browser.mjs
       - name: dash — a new line in a cell, and Excel's keys, in a browser

@@ -37,7 +37,13 @@ import { lsJson, lsSet } from '../../kernel/src/storage.ts'
 import { TYPE_LABEL, typeLabel, AGG_WORD, formatValue } from './format.ts'
 import { buildProtectionSection, mountProtection } from './protectui.ts'
 import { fontsIn } from './fonts.ts'
-import { buildCellProps, buildNumberFormat, readAs, type CellRange, type PanelKit } from './cellprops.ts'
+import { CELL_RULE, COMPARED, boxText, boxesOf, farOff, formulaFits, moved, rangeText, rulesOf, rulesOff, tooSlow, type CellRule } from './cellrules.ts'
+import { protectionHits } from './protect.ts'
+import { stopsIfTrue } from './condfmt.ts'
+import { liveFormula } from './xlsx.ts'
+import { colToLetters } from './a1.ts'
+import type { Rule } from './condfmt.ts'
+import { buildCellProps, buildNumberFormat, coerceInput, readAs, type CellRange, type PanelKit } from './cellprops.ts'
 import { openCellHistory } from './cellhistoryui.ts'
 import {
   appearancePatch, buildAppearanceSection, describeOverrideSelection,
@@ -53,7 +59,7 @@ import { buildCondFmtSection, condFmtPatch, readCondFmt } from './condfmtui.ts'
 import { toast } from './saveui.ts'
 import type { CanvasSheet, Column, ColumnType, Sheet, TableSheet } from './model.ts'
 import { readCell, setColumnType, type Patch, type Store } from './store.ts'
-import type { Grid } from './grid.ts'
+import { formulaRefusal, type Grid } from './grid.ts'
 import {
   freezeAt, hiddenSet, readFrozen, resizeColumn, setHidden,
   type SetSheetProps,
@@ -444,6 +450,7 @@ export function mountPanels(host: PanelsHost): Panels {
           },
         })
         buildCanvasValidationSection(canvas)
+        buildCellRulesSection(canvas)
         buildProtection(canvas, grid.sel.ranges() as CellRange[])
         buildWorkbookSection()
         applyAccordion(right)
@@ -692,6 +699,59 @@ export function mountPanels(host: PanelsHost): Panels {
       rules: readCondFmt(sheet, col.id),
       readOnly: ro(),
       write: (rules) => commit(condFmtPatch(sheet, col.id, rules) as Patch),
+      rerender: () => render(true),
+    })
+  }
+
+  /** the rule that is open on each sheet, by its key */
+  const ruleOpen = new Map<string, string>()
+  /** The rules about the cells that are selected, the one that wins last. */
+  function buildCellRulesSection(sheet: CanvasSheet): void {
+    const sel = grid.wholeRanges(), mine = rulesOf(sheet).filter((r) => r.boxes.some((b) => sel.some((s) => b.top <= s.bottom && b.bottom >= s.top && b.left <= s.right && b.right >= s.left)))
+    const raw = (r: CellRule): object => (sheet as unknown as Record<string, object>)[r.key], here = sel.map(boxText).join(','), at = Math.max(0, mine.findIndex((r) => r.key === ruleOpen.get(sheet.id)))
+    const save = (props: Record<string, unknown>, drop?: string[]): Patch => ({ op: 'setSheetProps', sheet: sheet.id, props, ...(drop?.length ? { drop } : {}) } as Patch)
+    const locked = ro() || protectionHits(store.doc, [save({ [`${CELL_RULE}?`]: { n: 0, ref: here, rule: {} } })]).some((h) => h.mode === 'block')
+    // (a new one gets its name before it is there, so that it is the one that is open)
+    let fresh = ''
+    const off = rulesOff(sheet, sel)
+    buildCondFmtSection({
+      host: right, kit: KIT, sheetId: sheet.id, colId: '', scope: here, columns: [], rules: mine.map((r) => r.rule), readOnly: locked,
+      cells: {
+        at,
+        open: (i) => { ruleOpen.set(sheet.id, mine[i]?.key ?? (fresh = `${CELL_RULE}${crypto.randomUUID().slice(0, 8)}`)) },
+        ref: (i) => mine[i].ref,
+        setRef: (i, text) => {
+          const ref = rangeText(text), r = mine[i]
+          if (!ref) return t('That is no range. Write it like B2:B40, or like B2:B40, D2:D40.')
+          commit(save({ [r.key]: moved(r, raw(r), boxesOf(ref)) }))
+          return null
+        },
+        blankFormula: (i) => { const c = mine[i]?.boxes[0] ?? sel[0], one = `${colToLetters(c.left)}${c.top + 1}`; return { kind: 'formula', f: `=${one}>0`, style: { bg: '#fef9c3', color: '#713f12' } } as unknown as Rule },
+        operand: (rule, which, text) => {
+          const s = text.trim(), was = rule as unknown as { op: string; value?: unknown; to?: unknown; style?: unknown }
+          if (!Object.hasOwn(COMPARED, was.op)) return { ...rule, [which]: s === '' ? undefined : text } as Rule
+          if (s.startsWith('=') && s.length > 1) {
+            const c = mine[at].boxes[0], say = (v: unknown): string => (typeof v === 'number' ? String(v) : typeof v === 'string' ? (/^\d{4}-\d\d-\d\d$/.test(v) ? `DATEVALUE("${v}")` : `"${v.replace(/"/g, '""')}"`) : '0')
+            const own = `(${s.slice(1)})`, [a, b] = which === 'value' ? [own, say(was.to)] : [say(was.value), own]
+            return { kind: 'formula', f: `=${COMPARED[was.op](`${colToLetters(c.left)}${c.top + 1}`, a, b)}`, style: was.style, ...(stopsIfTrue(rule) ? { stopIfTrue: true } : {}) } as unknown as Rule
+          }
+          return { ...rule, [which]: s === '' ? undefined : coerceInput(undefined, text)?.v ?? text } as Rule
+        },
+        problem: (f) => {
+          if (!f) return null
+          const far = farOff(f), bad = formulaRefusal(f.replace(/^=/, '')), live = bad ? null : liveFormula(f.replace(/^=/, ''))
+          const what = far ?? (live && !live.ok ? live.fn ?? live.name : null)
+          return bad ?? (what ? t('A rule cannot work out {what}, so it paints nothing.', { what }) : formulaFits(f) ? null : t('A formula here can name cells of this sheet only.'))
+        },
+        slow: (i) => tooSlow(mine[i].rule),
+        clear: Object.keys(off.props).length ? () => commit(save(off.props, off.drop)) : null,
+      },
+      write: (next) => {
+        if (next.length > mine.length) { commit(save({ [fresh || `${CELL_RULE}${crypto.randomUUID().slice(0, 8)}`]: { n: Math.max(0, ...rulesOf(sheet).map((r) => r.n)) + 1, ref: here, rule: next[next.length - 1] } })); return }
+        const i = mine.findIndex((r, k) => r.rule !== next[k])
+        if (i < 0) return
+        commit(next.length < mine.length ? save({}, [mine[i].key]) : save({ [mine[i].key]: { ...raw(mine[i]), rule: next[i] } }))
+      },
       rerender: () => render(true),
     })
   }

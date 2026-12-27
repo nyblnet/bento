@@ -16,6 +16,13 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **Conditional formatting on a spreadsheet**, for any range of cells: greater than,
+  between, texts, the top ten, above average, duplicates, dates, colour scales, bars,
+  icons, and a formula of your own such as `=$C2>100`. It is in the Format panel. Rules
+  move with their rows and columns, go along when you copy, cut or fill, undo in one
+  step, and print (bars and icons do not).
+- **Conditional formats of an Excel file come in and go out again**, in their order and
+  with "stop if true". What dash has no word for is counted and said.
 - **Fonts and sizes.** A cell has a font, a size from 1 to 409, can be struck out
   (Ctrl+5) and says whether its text stands at the top, in the middle or at the
   bottom. A row grows with larger letters and goes down again with them; a height you

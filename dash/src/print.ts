@@ -118,6 +118,7 @@ import {
 } from './grid.ts'
 import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
 import { faceCss, heightFor, heightsOf } from './fonts.ts'
+import { CellStyles, rulesOf } from './cellrules.ts'
 import { inRoom, type OnPaper } from './roomfor.ts'
 import { isHiddenByMerge, mergeAt, mergesOf } from './merge.ts'
 import { flattenPlaced } from './tableize.ts'
@@ -942,6 +943,7 @@ function canvasMarkup(
     return cell && 'v' in cell ? cell.v : null
   }
 
+  const rules = rulesOf(sheet), looks = rules.length ? new CellStyles(rules, { at: (r, c) => valueAt(r, c, sheet.cells[canvasKey(r, c)]), rows: filled.rows, cols: filled.cols, now: new Date().toISOString() }, 20_000) : null
   const merges = mergesOf(sheet)
   /**
    * A chart is put INSIDE the cell its corner is in, so it stays with its row whatever
@@ -977,14 +979,15 @@ function canvasMarkup(
       const cell = covered ? undefined : sheet.cells[canvasKey(r, c)]
       const v = covered ? null : valueAt(r, c, cell)
       let st = `text-align:${canvasAlign(cell, v)};`
-      const bg = styleColor(cell?.bg)
-      const fg = styleColor(cell?.color)
+      const cf = covered ? null : looks?.at(r, c) ?? null
+      const bg = styleColor(cf?.bg) ?? styleColor(cell?.bg)
+      const fg = styleColor(cf?.color) ?? styleColor(cell?.color)
       if (bg) st += `background:${bg};`
       if (fg) st += `color:${fg};`
       // (as on the screen: the face, the size, struck out or underlined, and where it stands)
-      const face = faceCss(cell)
+      const face = faceCss(cf?.bold ? { ...cell, bold: true } : cell)
       if (face) st += `${face.slice(1)};`
-      if (cell?.italic) st += 'font-style:italic;'
+      if (cell?.italic || cf?.italic) st += 'font-style:italic;'
       if (cell?.underline || cell?.strike) st += `text-decoration:${[cell.underline ? 'underline' : '', cell.strike ? 'line-through' : ''].filter(Boolean).join(' ')};`
       if (cell?.valign === 'top' || cell?.valign === 'middle' || cell?.valign === 'bottom') st += `vertical-align:${cell.valign};`
       // several lines as on the screen, and no more of them than the row is high: the pages are counted by that
