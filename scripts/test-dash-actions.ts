@@ -173,6 +173,15 @@ console.log('\nthe matrix')
     // (Settings left the bar for About's footer and ⋯ — it is not a bar action)
     'save', 'about', 'help',
   ]
+  // Goal Seek aims ONE formula cell by changing ONE value cell: a spreadsheet's
+  // cells, which a dataset (typed by column, formulas down whole columns) has not.
+  const spreadsheet: ActionId[] = ['goalseek']
+  ok(spreadsheet.every((a) => actionApplies(a, 'canvas')),
+    'every spreadsheet action runs on a spreadsheet')
+  ok(spreadsheet.every((a) => KINDS.every((k) => k === 'canvas' || !actionApplies(a, k))),
+    'and on nothing else — not a dataset, a pivot, an unknown kind, or no sheet')
+  ok(/spreadsheet/i.test(actionReason('goalseek', 'table')),
+    'Goal Seek on a dataset says to use it on a spreadsheet')
   ok(dataset.every((a) => actionApplies(a, 'table')),
     'every dataset action runs on a dataset')
   ok(dataset.every((a) => !actionApplies(a, 'canvas')),
@@ -181,8 +190,8 @@ console.log('\nthe matrix')
     'nor on a pivot sheet, nor when the grid points at nothing')
   ok(workbook.every((a) => KINDS.every((k) => actionApplies(a, k))),
     'every workbook action runs whatever is on screen')
-  ok(dataset.length + workbook.length === ACTION_IDS.length,
-    `and between them that is the whole table (${dataset.length} + ${workbook.length} = ${ACTION_IDS.length})`)
+  ok(dataset.length + workbook.length + spreadsheet.length === ACTION_IDS.length,
+    `and between them that is the whole table (${dataset.length} + ${workbook.length} + ${spreadsheet.length} = ${ACTION_IDS.length})`)
 
   // The two that are easy to get backwards, called out by name. `import-xlsx`
   // ADDS sheets and cannot care what is on screen; `export` (CSV) writes the

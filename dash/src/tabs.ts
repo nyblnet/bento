@@ -535,6 +535,7 @@ export type ActionId =
   | 'undo' | 'redo'
   | 'import' | 'export' | 'import-xlsx' | 'export-xlsx'
   | 'print'
+  | 'goalseek'
   | 'save' | 'about' | 'help'
 
 /**
@@ -601,6 +602,15 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
     why: (k) => k === 'canvas'
       ? t('A CSV is one header row and one row per row. A spreadsheet has no columns to name — make a range into a dataset first.')
       : t('A CSV is one header row and one row per row, and this sheet has no columns to name.'),
+  },
+  // Goal Seek changes one CELL to make a formula reach a target. A dataset's
+  // values are typed by column and its formulas fill whole columns, so there
+  // is no single formula cell for it to aim.
+  goalseek: {
+    on: ['canvas'],
+    why: (k) => k === 'table'
+      ? t('Goal Seek changes one cell to make a formula reach a target — this is a dataset. Use it on a spreadsheet.')
+      : t('Goal Seek changes one cell to make a formula reach a target, and this sheet has no cells to change.'),
   },
   // Workbook-scoped, every one of them: they are about the FILE, and the sheet
   // in front of the reader cannot make them wrong. Excel disables none of these
