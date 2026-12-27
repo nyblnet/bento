@@ -120,6 +120,57 @@ for (const [what, k, v, want] of [['over a formula that follows', 'G1', 'typed',
   eq([A.see() === B.see(), k === 'H8' ? value(A, 'H8') : shows(A, k)], [true, k === 'H8' ? 21 : want], '…and an undo takes nothing of it away'); close(l)
 }
 
+console.log('\nwhat comes from somebody else, or in a file, is looked at first')
+{
+  // an honest move, and every value in what it adds to the edit replaced in turn: such an edit is dropped whole, and the next one arrives
+  const b = await sharedBook(); b.collab.on = false; b.sheets[0].cells = { F1: { v: 3 }, G1: { f: '=F1+1' } }
+  const { DashSync } = await import('../dash/src/sync/crdt.ts') as Any, cp = (x: Any): Any => JSON.parse(JSON.stringify(x))
+  const A = new Win(b); await settle(10); move(A, 'F1', 'I5')
+  const ops = cp(A.session.log), k = ops.findIndex((o: Any) => o.mv), rw = ops.findIndex((o: Any) => o.at && o.v.some((c: Any) => c?.f)), n0 = ops.length
+  const see = (d: Any): string => JSON.stringify(d.sheets.map((s: Any) => s.cells ? Object.entries(s.cells).sort() : s.id))
+  const hear = (list: Any[]): [Any, Any] => { const d = cp(b), st = new DashSync('me'); st.adopt(d); st.local(d, [{ op: 'setCanvasCells', sheet: 'g', cells: { H8: { f: '=F1*7' } } }]).forEach(() => {}); d.sheets[0].cells.H8 = { f: '=F1*7' }; st.apply(d, cp(list)); st.followed(d, []); return [d, st] }
+  const honest = see(hear(ops)[0]), bads: Any[] = ['<img src=x onerror=alert(1)>', '__proto__', -1, 1.5, 9e15, null, {}, [], [['__proto__', 1]], { __proto__x: 1 }]
+  let threw = 0, half = 0, tried = 0, stuck = 0
+  const swap = (o: Any, path: Array<string | number>, v: Any): Any => { const c = cp(o); let x = c; for (const p of path.slice(0, -1)) x = x[p]; x[path.at(-1)!] = v; return c }
+  const paths = (x: Any, at: Array<string | number> = []): Array<Array<string | number>> => (x && typeof x === 'object' ? [at, ...Object.keys(x).flatMap((q) => paths(x[q], [...at, Array.isArray(x) ? Number(q) : q]))] : [at])
+  const place = (r: Any, c: Any, sh = 'g'): Any => ({ f: `\u0001${JSON.stringify(['=#REF!', [[0, [sh, [r, c, 0]]]]])}` })
+  const more: Any[] = [{ mv: [place(0, 5)] }, { mv: [{ f: '=Secret!A1' }, { f: '=B2' }] }, { mv: [place(9e9, 5), place(4, 8)] }, { mv: [place(0, 99999), place(4, 8)] }, { mv: [place(0, 5, '__proto__'), place(4, 8)] }, { mv: Array.from({ length: 200_000 }, () => place(0, 5)) }, { mv: [{ ...place(0, 5), v: 'text of a cell' }, place(4, 8)] }, { hv: { a: 'x' } }, { hv: null }]
+  const tries: Array<[number, Any]> = [...(['mv', 'hv'] as const).flatMap((f) => paths(ops[k][f], [f]).flatMap((p) => bads.map((v): [number, Any] => [k, swap(ops[k], p, v)]))), ...paths(ops[rw].at, ['at']).flatMap((p) => bads.map((v): [number, Any] => [rw, swap(ops[rw], p, v)])), ...more.map((m): [number, Any] => [k, { ...cp(ops[k]), ...m }]), [rw, { ...cp(ops[rw]), at: ops[rw].at.map(() => [ops[rw].l + 1e9, 'zz']) }]]
+  for (const [i, o] of tries) {
+    if (JSON.stringify(o) === JSON.stringify(ops[i])) continue
+    tried++
+    try {
+      const l = cp(ops); l[i] = o; l.push({ a: ops[0].a, s: ops[n0 - 1].s + 1, l: ops[n0 - 1].l + 1, op: 'cvc', sh: 'g', keys: ops[k].keys, v: [{ v: 'next' }], m: [1] })
+      const [d] = hear(l), c = d.sheets[0].cells
+      if (c.I5?.v !== 'next') stuck++
+      // (dropped: no cell of it, or it was harmless and all of it is there)
+      const l2 = cp(ops); l2[i] = o; const now = see(hear(l2)[0]), none = cp(ops); none[i] = { a: o.a, s: o.s, l: o.l, op: 'set', k: 'modified' }
+      if (now !== honest && now !== see(hear(none)[0]) && !(i === k && now.replace('=I5*7', '=F1*7') === honest.replace('=I5*7', '=F1*7')) && i !== rw) half++
+    } catch (e) { if (!threw++) console.log(String((e as Error).stack).slice(0, 400)) }
+  }
+  eq([threw, half, stuck, ({} as Any).x === undefined, tried > 100], [0, 0, 0, true, true], `${tried} edits with one bad value each: none throws, none is half done, and the next edit arrives`)
+  const [d1, s1] = hear([...cp(ops).map((o: Any, i: number) => (i === rw ? { ...o, at: o.at.map(() => [o.l, '\uffff']) } : o)), { a: ops[0].a, s: ops[n0 - 1].s + 1, l: ops[n0 - 1].l + 1, op: 'cvc', sh: 'g', keys: ops[rw].keys, v: ops[rw].keys.map(() => ({ v: 'later' })), m: ops[rw].keys.map(() => 1) }])
+  eq([shows({ doc: d1 }, 'G1'), s1.toJSON().mvs.length], ['later', 1], 'the latest stamp that one can have is older than the next edit')
+  // a state: the same, by itself
+  const st = cp(A.session.state.toJSON()); let off = 0
+  for (const p of paths(st.mvs, ['mvs'])) for (const v of bads) { const j = swap(st, p, v); try { const x = DashSync.fromJSON('me', j), d = cp(A.doc); x.adopt(d); x.toJSON(); const y = new DashSync('you'), e = cp(b); y.adopt(e); y.mergeSnapshot(e, cp(A.doc), j); y.followed(e, []) } catch { off++ } }
+  eq(off, 0, 'the moves of a state with one bad value each')
+  close([A])
+}
+{
+  const l = await room({ F1: 3, A9: 'words of a cell' }), [A, B] = l
+  A.commit({ op: 'setSheetProps', sheet: 'o', props: { name: 'A private name' } }); move(A, 'F1', 'I5'); move(A, 'A9', 'B2', 'g', 'o'); await settle(30)
+  const t = JSON.stringify(A.session.state.toJSON().mvs)
+  eq([/words|private|Grid/.test(t), JSON.parse(t).length], [false, 2], 'what is kept of moves has addresses, and no text and no name')
+  // the build before knows nothing of them and leaves them out of the file; formulas about F1 written since are about F1
+  put(B, 'F1', 50); put(B, 'H8', '=F1*2'); await settle(30)
+  const file = JSON.parse(JSON.stringify({ d: B.doc, s: B.session.state.toJSON() })), mvs = file.s.mvs; delete file.s.mvs
+  const { DashSync } = await import('../dash/src/sync/crdt.ts') as Any, st = DashSync.fromJSON('later', file.s, file.d); st.adopt(file.d)
+  const log = st.local(file.d, [{ op: 'setCanvasCells', sheet: 'g', cells: { H9: { f: '=F1*3' } } }]); file.d.sheets[0].cells.H9 = { f: '=F1*3' }
+  st.mergeSnapshot(file.d, JSON.parse(JSON.stringify(A.doc)), { ...JSON.parse(JSON.stringify(A.session.state.toJSON())), mvs }); st.followed(file.d, log)
+  eq([file.d.sheets[0].cells.H8.f, file.d.sheets[0].cells.H9.f], ['=F1*2', '=F1*3'], 'an old move that comes again with a state does nothing to what was written since'); close(l)
+}
+
 console.log('\nat random')
 const rnd = (seed: number) => (): number => { seed = (seed + 0x6D2B79F5) | 0; let x = Math.imul(seed ^ (seed >>> 15), 1 | seed); x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x; return ((x ^ (x >>> 14)) >>> 0) / 4294967296 }
 const first = Number(process.argv[2] ?? 1), many = Number(process.argv[3] ?? 60)

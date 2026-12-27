@@ -232,6 +232,18 @@ export function isUnsafeOp(op: Op): boolean {
 
 /** the stamp of an edit no later than `l` */
 const isStamp = (r: unknown, l: number): boolean => Array.isArray(r) && r.length === 2 && Number.isSafeInteger(r[0]) && r[0] >= 0 && r[0] <= l && typeof r[1] === 'string'
+/** Where cells came from and went, two and two: a place in identities (codec.ts), and no text whatever */
+const isMoves = (l: unknown): boolean => Array.isArray(l) && l.length <= MOVES_MAX && l.length % 2 === 0 && l.every((c) => {
+  if (!c || typeof c !== 'object' || Object.keys(c).join() !== 'f' || typeof c.f !== 'string' || c.f.length > 600 || c.f[0] !== '\u0001') return false
+  let v: unknown
+  try { v = JSON.parse(c.f.slice(1)) } catch { return false }
+  const at = Array.isArray(v) && v.length === 2 && v[0] === '=#REF!' && Array.isArray(v[1]) && v[1].length === 1 && Array.isArray(v[1][0]) && v[1][0].length === 2 && v[1][0][0] === 0 ? v[1][0][1] as unknown : null
+  const corner = (x: unknown): boolean => Array.isArray(x) && x.length === 3 && ([['row', x[0]], ['col', x[1]]] as const).every(([ax, i]) => isLineId(i) && (typeof i === 'string' || i < OWN_LINES[ax]))
+  return Array.isArray(at) && at.length >= 2 && at.length <= 4 && typeof at[0] === 'string' && !!at[0] && !isUnsafeKey(at[0]) && at.slice(1).every((x, i) => (i < 2 && corner(x)) || (i === 2 && (x === 'row' || x === 'col')))
+})
+const isHeard = (v: unknown): boolean => !!v && typeof v === 'object' && !Array.isArray(v) && !hasUnsafeKeys(v) && Object.values(v).every((n) => Number.isSafeInteger(n) && n >= 0)
+/** …one that was kept in a state: a move, and nothing beside it */
+const isKeptMove = (o: unknown): o is CvCellOp => validOp(o) && o.op === 'cvc' && !!o.mv && !!o.mv.length && !o.keys.length && !isUnsafeKey(o.a) && !isUnsafeKey(o.sh)
 /** Is this an op at all: the fields its kind needs, and lists that match? One that
  *  is not threw wherever it was applied, for a parked one at every edit. */
 export function validOp(x: unknown): x is Op {
@@ -249,8 +261,8 @@ export function validOp(x: unknown): x is Op {
     case 'cell': return str(o.sh) && str(o.col) && rids && list(o.v, o.rids.length)
     case 'ovr': case 'cvc': return str(o.sh) && keys && list(o.v, o.keys.length) && list(o.m, o.keys.length)
       && o.v.every((c) => c === null || isCell(c))
-      && (o.op === 'ovr' || ((o.at === undefined || (list(o.at, o.keys.length) && o.at.every((r) => list(r, 2) && Number.isSafeInteger(r[0]) && (r[0] as number) > 0 && (r[0] as number) <= Math.max(1, o.l as number) && str(r[1]) && !isUnsafeKey(r[1]))))
-        && (o.mv === undefined || (list(o.mv) && o.mv.length <= MOVES_MAX && o.mv.every(isCell)))))
+      && (o.op === 'ovr' || ((o.at === undefined || (list(o.at, o.keys.length) && o.at.every((r) => list(r, 2) && Number.isSafeInteger(r[0]) && (r[0] as number) > 0 && (r[0] as number) <= Math.max(1, o.l as number) && str(r[1]) && (r[1] as string).length <= 200 && !isUnsafeKey(r[1]))))
+        && (o.mv === undefined || (isMoves(o.mv) && isHeard(o.hv)))))
     case 'cvz': return str(o.sh) && keys && list(o.v, o.keys.length) && o.v.every((w) => w === null || typeof w === 'number')
     case 'lin': return str(o.sh) && (o.ax === 'row' || o.ax === 'col') && isBlockId(o.id) && Number.isSafeInteger(o.n) && o.n > 0 && o.n <= MAX_LINES[o.ax as AxisName]
       && (o.after === TOP || isLineId(o.after)) && (o.beside === undefined || isBeside(o.beside))
@@ -1395,7 +1407,7 @@ export class DashSync {
     s.attic = j.attic ?? {}
     s.backs = j.backs ?? {}
     s.partial = !!j.cut
-    for (const o of Array.isArray(j.mvs) ? j.mvs : []) if (validOp(o) && s.moved(o as CvCellOp)) s.heardMoves.set(moveId(o), { seq: 0, l: -1 })
+    for (const o of Array.isArray(j.mvs) ? j.mvs.slice(-MOVES_KEPT) : []) if (isKeptMove(o) && s.moved(o)) s.heardMoves.set(moveId(o), { seq: 0, l: -1 })
     for (const id of Array.isArray(j.thin) ? j.thin : []) s.suspect(id)
     s.origin = j.o
     s.pending = j.pending ?? {}
@@ -4333,7 +4345,8 @@ export class DashSync {
     rdoc.sheets.forEach((s) => keyComments(s))
     this.lamport = heard(rstate.lamport, this.lamport)
     if (rstate.cut) this.partial = true
-    for (const o of Array.isArray(rstate.mvs) ? rstate.mvs : []) if (validOp(o)) this.moved(o as CvCellOp)
+    // (one that is in what is here already, though it is not kept any more, is no news: formulas written since know of it)
+    for (const o of Array.isArray(rstate.mvs) ? rstate.mvs.slice(-MOVES_KEPT) : []) if (isKeptMove(o) && o.s > (this.vv[o.a] ?? 0)) this.moved(o)
     for (const [a, s] of Object.entries(rstate.vv ?? {})) {
       if ((this.vv[a] ?? 0) < s) {
         this.vv[a] = s
@@ -5211,6 +5224,7 @@ export class DashSync {
     this.under = was.under
     for (const [k, l] of was.outdone) this.outdone.set(k, Math.max(l, this.outdone.get(k) ?? 0))
     this.heardMoves = was.heardMoves
+    for (const o of this.mvs) if (!this.heardMoves.has(moveId(o)) && o.s <= (was.vv[o.a] ?? 0)) this.heardMoves.set(moveId(o), { seq: 0, l: -1 })
     this.echo = was.echo
     for (const [k, x] of was.aged) if (!this.aged.has(k)) this.aged.set(k, x)
     this.was_ = was.was_
@@ -6520,7 +6534,10 @@ export class DashSync {
     for (let i = 0; i + 1 < op.mv!.length; i += 2) {
       const a = place(op.mv![i]), b = place(op.mv![i + 1])
       // (a row put in among them at the same moment: they are no longer the same shape)
-      if (a && b && a[1].bottom - a[1].top === b[1].bottom - b[1].top && a[1].right - a[1].left === b[1].right - b[1].left) parts.push({ from: a[0], to: b[0], rows: [[a[1].top, a[1].bottom, b[1].top]], cols: [[a[1].left, a[1].right, b[1].left]] })
+      if (!a || !b || a[1].bottom - a[1].top !== b[1].bottom - b[1].top || a[1].right - a[1].left !== b[1].right - b[1].left) continue
+      const row: Run = [a[1].top, a[1].bottom, b[1].top], one = parts.find((x) => x.from === a[0] && x.to === b[0] && x.cols[0][0] === a[1].left && x.cols[0][1] === a[1].right && x.cols[0][2] === b[1].left)
+      if (one) one.rows.push(row); else parts.push({ from: a[0], to: b[0], rows: [row], cols: [[a[1].left, a[1].right, b[1].left]] })
+      if (parts.length > 50) return [] // (nothing that somebody cuts has so many shapes)
     }
     return parts
   }
@@ -7069,11 +7086,13 @@ export function withoutSheets<T extends SyncStateJSON>(s: T, ids: string[]): T {
   // (which rows and columns they have had is no content, and what comes later names them)
   const lines = { ...s.lines }
   for (const id of ids) { const l = (attic?.[id] as CanvasSheet | undefined)?.lines; if (l) lines[id] = l as LinesJSON[string] }
+  // (a move from or to one of them says nothing to anybody)
+  const mvs = s.mvs?.filter((o) => !gone.has(o.sh) && !ids.some((id) => o.mv?.some((c) => c.f?.includes(JSON.stringify(id)))))
   return { ...rest, less: [...new Set([...s.less ?? [], ...ids])], ...(Object.keys(lines).length ? { lines } : {}), ...(Object.keys(left).length ? { attic: left } : {}), regs: not(s.regs), births: not(s.births), rpos: not(s.rpos), rnamed: not(s.rnamed), stash: not(s.stash), ...(s.gaps ? { gaps: not(s.gaps) } : {}), base: not(s.base, same),
     tombs: Object.fromEntries(Object.entries(s.tombs).filter(([n]) => n[0] === 's' || !gone.has(nodeSheet(n)))),
     // (a column's id may be made from its name)
     pos: Object.fromEntries(Object.entries(s.pos).filter(([n]) => n[0] === 's' || !gone.has(nodeSheet(n)))),
-    ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(s.pending ? { pending: not(s.pending) } : {}) } as unknown as T
+    ...(s.born ? { born: not(s.born, same) } : {}), ...(s.lost ? { lost: not(s.lost) } : {}), ...(s.pending ? { pending: not(s.pending) } : {}), ...(mvs ? { mvs } : {}) } as unknown as T
 }
 
 /** Is this a workbook at all, with every sheet it says it has? A peer's: nothing of it is believed.
