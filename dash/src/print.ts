@@ -117,6 +117,8 @@ import {
   type TotalSpec,
 } from './grid.ts'
 import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
+import { faceCss, heightFor, heightsOf } from './fonts.ts'
+import { inRoom, type OnPaper } from './roomfor.ts'
 import { isHiddenByMerge, mergeAt, mergesOf } from './merge.ts'
 import { flattenPlaced } from './tableize.ts'
 import type {
@@ -211,6 +213,8 @@ export function pageBox(opts: PrintOptions): { w: number; h: number } {
 /** Base metrics at scale 1. Denser than the screen: paper has no scrollbar and
  *  a row you can see all of is worth more than a row you can click. */
 const FONT_PX = 11
+/** print.css's */
+const PRINT_FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 const ROW_H = 18
 const HEAD_H = 24
 /** The row-number gutter. Narrower than the grid's 52px — no selection to show. */
@@ -244,7 +248,20 @@ const canvasColW = (s: CanvasSheet, ci: number): number => {
     : 100
 }
 
-const canvasRowH = (s: CanvasSheet, r: number): number => {
+/** (a number or a day has the width that it was measured with, roomfor.ts) */
+const noKern = (v: unknown): string => (typeof v === 'number' || (typeof v === 'string' && /\d/.test(v)) ? 'font-kerning:none;' : '')
+
+type High = { rows: Record<string, number> }
+/** The heights of a sheet that is printed. A cell merged over several rows is printed in the first one, which has to be high enough for its letters. */
+function onPaper(sheet: CanvasSheet): High {
+  const high = heightsOf(sheet)
+  for (const m of mergesOf(sheet)) if (m.r1 > m.r0) {
+    const k = String(m.r0 + 1), own = Math.min(heightFor(sheet.cells[canvasKey(m.r0, m.c0)], 1), Array.from({ length: Math.min(40, m.r1 - m.r0 + 1) }, (_, i) => high.rows[String(m.r0 + 1 + i)] ?? GRID_ROW_H).reduce((a, b) => a + b, 0))
+    if (own > (high.rows[k] ?? GRID_ROW_H)) high.rows[k] = own
+  }
+  return high
+}
+const canvasRowH = (s: High, r: number): number => {
   const v = s.rows?.[String(r + 1)]
   return typeof v === 'number' && Number.isFinite(v)
     ? Math.min(400, Math.max(10, Math.round(v)))
@@ -252,7 +269,7 @@ const canvasRowH = (s: CanvasSheet, r: number): number => {
 }
 
 /** The height on paper of what covers `at` on screen, row by row. */
-function paperHeight(s: CanvasSheet, at: { r: number; dy: number; h: number }): number {
+function paperHeight(s: High, at: { r: number; dy: number; h: number }): number {
   let out = 0
   for (let r = at.r, y = at.dy, left = at.h; left > 0 && r < 1048576; r++, y = 0) {
     const own = Number(s.rows?.[String(r + 1)]), on = own > 0 ? own : GRID_ROW_H, take = Math.min(left, Math.max(0, on - y))
@@ -472,7 +489,7 @@ export function collectViews(
       order,
       computed: computed.get(sheet.id),
       cellValues: cells?.get(sheet.id)?.values,
-      ...(sheet.kind === 'canvas' ? { charts: printedCharts(store.doc, store.doc.sheets.find((x) => x.id === sheet.id) as CanvasSheet, (at) => paperHeight(sheet as CanvasSheet, at)) } : {}),
+      ...(sheet.kind === 'canvas' ? { charts: printedCharts(store.doc, store.doc.sheets.find((x) => x.id === sheet.id) as CanvasSheet, (at) => paperHeight(onPaper(sheet as CanvasSheet), at)) } : {}),
       status,
     }
   })
@@ -719,6 +736,7 @@ function tableMarkup(
   const m = metricsFor(plan.scale, plan.tight, eff.headings ? GUTTER_W : 0)
   const g = eff.headings
   const cw = (w: number): number => (plan.tight ? r2(w * m.scale) : Math.round(w * m.scale))
+  const paper: OnPaper = { px: m.font, font: PRINT_FONT }
   const blockH = (opts.header ? CAPTION_H : 0) + m.head + (n + (sheet.totals ? 1 : 0)) * (m.row + ROW_RULE)
   const rids = expandRids(sheet)
 
@@ -802,8 +820,8 @@ function tableMarkup(
         const v = valueAt(c, absolute[k], r, rid)
         const cf = styles.get(c.id)?.[r] ?? null
         const over = sheet.cells?.[`${c.id}:${rid}`]
-        const st = `text-align:${alignFor(c.type)};${cellStyle(cf)}`
-        const shown = isErr(v) ? String(v) : formatValue(v, c)
+        const st = `text-align:${alignFor(c.type)};${cellStyle(cf)}${noKern(v)}`
+        const shown = isErr(v) ? String(v) : inRoom(paper, v, c, formatValue(v, c), cw(colW(c)) + 7 - (over?.note ? 8 : 0), cf?.bold === true, false).text
         cells.push(`<td style="${st}"${isErr(v) ? ' class="dxpr-err"' : ''}>` +
           `${esc(shown)}${over?.note ? '<span class="dxpr-note">•</span>' : ''}</td>`)
       }
@@ -852,13 +870,13 @@ function canvasMarkup(
   doc: DashDoc, view: SheetView, eff: Effective, page: string, when: string,
 ): { html: string; rows: number; blocks: number } {
   const opts = eff.opts
-  const sheet = view.sheet as CanvasSheet
+  const sheet = view.sheet as CanvasSheet, high = onPaper(sheet)
   const used = { ...canvasUsed(sheet) }
   const filled = { ...used }
   // A chart past the last cell prints too: the paper is ruled as far as it reaches.
   const charts = (view.charts ?? []).map((ch) => {
     let r1 = ch.at.r, c1 = ch.at.c
-    for (let h = ch.at.dy + ch.at.h - canvasRowH(sheet, r1); h > 0 && r1 < 1048575; h -= canvasRowH(sheet, r1)) r1++
+    for (let h = ch.at.dy + ch.at.h - canvasRowH(high, r1); h > 0 && r1 < 1048575; h -= canvasRowH(high, r1)) r1++
     for (let w = ch.at.dx + ch.at.w - canvasColW(sheet, c1); w > 0 && c1 < 16383; w -= canvasColW(sheet, c1)) c1++
     // (one a million rows below the last cell is not worth a million empty rows)
     if (r1 - filled.rows < FAR_ROWS && c1 - filled.cols < FAR_COLS) { used.rows = Math.max(used.rows, r1 + 1); used.cols = Math.max(used.cols, c1 + 1) }
@@ -899,20 +917,21 @@ function canvasMarkup(
   // Rows that are not on the paper (closed groups, above the print area) are cut off it.
   for (const ch of charts) {
     ch.row = bodyRows.find((r) => r >= ch.at.r && r <= ch.r1) ?? -1
-    for (let r = ch.at.r; r < ch.row; r++) if (!runAt(hr, r)) { ch.above += canvasRowH(sheet, r); if (!titleSet.has(r)) ch.cut = true }
+    for (let r = ch.at.r; r < ch.row; r++) if (!runAt(hr, r)) { ch.above += canvasRowH(high, r); if (!titleSet.has(r)) ch.cut = true }
   }
   const cols: number[] = []
   for (let c = left; c <= right; c++) if (!runAt(hc, c)) cols.push(c)
   const widths = cols.map((c) => canvasColW(sheet, c))
   const allRows = [...titleRows, ...bodyRows]
-  const bodyH = allRows.reduce((n, r) => n + canvasRowH(sheet, r), 0) + (eff.headings ? HEAD_H : 0)
+  const bodyH = allRows.reduce((n, r) => n + canvasRowH(high, r), 0) + (eff.headings ? HEAD_H : 0)
   const plan = planFor(eff, widths, [], allRows.length, bodyH)
   const m = metricsFor(plan.scale, plan.tight, eff.headings ? GUTTER_W : 0)
   const g = eff.headings
   const cw = (w: number): number => (plan.tight ? r2(w * m.scale) : Math.round(w * m.scale))
+  const paper: OnPaper = { px: m.font, font: PRINT_FONT }
   const rh = (r: number): number => (plan.tight
-    ? r2(canvasRowH(sheet, r) * m.scale)
-    : Math.max(9, Math.round(canvasRowH(sheet, r) * m.scale)))
+    ? r2(canvasRowH(high, r) * m.scale)
+    : Math.max(9, Math.round(canvasRowH(high, r) * m.scale)))
   const blockH = (opts.header ? CAPTION_H : 0) + (g ? m.head : 0) +
     allRows.reduce((n, r) => n + rh(r) + ROW_RULE, 0)
   const multi = plan.blocks.length > 1
@@ -962,15 +981,24 @@ function canvasMarkup(
       const fg = styleColor(cell?.color)
       if (bg) st += `background:${bg};`
       if (fg) st += `color:${fg};`
-      if (cell?.bold) st += 'font-weight:600;'
+      // (as on the screen: the face, the size, struck out or underlined, and where it stands)
+      const face = faceCss(cell)
+      if (face) st += `${face.slice(1)};`
+      if (cell?.italic) st += 'font-style:italic;'
+      if (cell?.underline || cell?.strike) st += `text-decoration:${[cell.underline ? 'underline' : '', cell.strike ? 'line-through' : ''].filter(Boolean).join(' ')};`
+      if (cell?.valign === 'top' || cell?.valign === 'middle' || cell?.valign === 'bottom') st += `vertical-align:${cell.valign};`
       // several lines as on the screen, and no more of them than the row is high: the pages are counted by that
       // (a merged cell is printed in its first row, in one line as ever)
       const lines = cell?.wrap === true && !isErr(v) && !mergeAt(merges, r, c)
       const note = cell?.note ? '<span class="dxpr-note">•</span>' : ''
-      if (lines) st += 'white-space:pre-wrap;overflow-wrap:anywhere;vertical-align:top;line-height:1.35;'
+      // (a number that does not fit is ####, as on the screen: cut short it reads as another one)
+      const all = canvasShown(cell, v), shown = lines || (typeof v !== 'number' && typeof v !== 'string') ? all : inRoom(paper, v, { type: 'number', format: cell?.format }, all, cw(widths[i]) + 7 - (cell?.note ? 8 : 0), face, false).text
+      if (!lines) st += noKern(v)
+      const low = !lines && heightFor(cell, 1) * m.scale > rh(r)
+      if (lines) st += 'white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.35;' + (st.includes('vertical-align') ? '' : 'vertical-align:top;')
       const cls = [chart ? 'dxpr-has-chart' : '', tag === 'th' ? 'dxpr-tcell' : '', isErr(v) ? 'dxpr-err' : ''].filter(Boolean).join(' ')
       return `<${tag} style="${st}"${cls ? ` class="${cls}"` : ''}>` +
-        `${lines ? `<div style="max-height:${rh(r)}px;overflow:hidden">${esc(canvasShown(cell, v).replace(/\r\n?/g, '\n'))}${note}</div>` : `${esc(canvasShown(cell, v))}${note}`}${chart}</${tag}>`
+        `${lines ? `<div style="max-height:${rh(r)}px;overflow:hidden">${esc(canvasShown(cell, v).replace(/\r\n?/g, '\n'))}${note}</div>` : low ? `<div style="max-height:${rh(r)}px;overflow:hidden">${esc(shown)}${note}</div>` : `${esc(shown)}${note}`}${chart}</${tag}>`
     })
     return `<tr${tag === 'th' ? ' class="dxpr-trow"' : ''} style="height:${rh(r)}px">` +
       `${g ? `<td class="dxpr-g">${r + 1}</td>` : ''}${cells.join('')}</tr>`

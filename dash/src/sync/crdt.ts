@@ -153,12 +153,15 @@ import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnData, Comment
  * the rows that it hides, and passed on a room and a file with others hidden.
  * 5: a sorted list is an order of its records (order.ts). A version 4 build would put
  * what is said of a record into another one's row.
- * What versions 3 and 4 kept in a FILE is read (`READS_V`, origin.ts): it says nothing
+ * 6: the font, the size, the struck-out line and the height of a cell's text are part of its
+ * look. A version 5 build takes them for content: whoever made a cell bold there would have
+ * taken its font away for everybody.
+ * What versions 3 to 5 kept in a FILE is read (`READS_V`, origin.ts): it says nothing
  * that is otherwise now, and it holds edits that nobody else has yet.
  * dash's own number: the kernel's SYNC_V is a different format and stays at 2.
  */
-export const SYNC_V = 5
-export const READS_V: readonly unknown[] = [3, 4, SYNC_V]
+export const SYNC_V = 6
+export const READS_V: readonly unknown[] = [3, 4, 5, SYNC_V]
 
 export const DOC_NODE = '@doc'
 

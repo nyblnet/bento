@@ -8,22 +8,33 @@ import { readTemporal } from './datetime.ts'
 import { formatTemporalValue, generalText, isGeneral } from './format.ts'
 import type { Column } from './model.ts'
 
-let widths: { fonts: string; of: [Map<string, number>, Map<string, number>] } | null = null
+let widths: { fonts: string; of: Map<string, Map<string, number>>; n: number } | null = null
+/** `bold`, or the face of the cell as a style (fonts.ts `faceCss`) */
+export type Face = boolean | string
+/** where nothing is laid out yet: a page to be printed, whose letters are this large */
+export interface OnPaper { font: string; px: number }
 /** How wide it is, character by character: each is measured once, in a cell of the grid (`host`: what the cells hang in, whose size they have). */
-export function widthOf(host: HTMLElement, text: string, bold: boolean): number {
+export function widthOf(host: HTMLElement | OnPaper, text: string, bold: Face): number {
+  const paper = 'px' in host ? `;font-family:${host.font};font-size:${host.px}px;font-variant-numeric:tabular-nums` : ''
+  if (paper && (typeof document === 'undefined' || !document.body)) return 0
   const fonts = `${document.fonts?.status ?? ''} ${typeof devicePixelRatio === 'number' ? devicePixelRatio : 1}`
-  if (widths?.fonts !== fonts || widths.of[0].size + widths.of[1].size > 4_000) widths = { fonts, of: [new Map(), new Map()] }
-  const of = widths.of[bold ? 1 : 0]
+  if (widths?.fonts !== fonts || widths.n > 8_000) widths = { fonts, of: new Map(), n: 0 }
+  const face = bold === true ? ';font-weight:600' : bold || '', key = `${paper}${face}`
+  let of = widths.of.get(key)
+  if (!of) widths.of.set(key, of = new Map())
   let n = 0, all = true
   for (const c of text) { const w = of.get(c); if (w === undefined) { all = false; break } n += w }
   if (all) return n
   const probe = document.createElement('div')
-  probe.className = 'dg-cell'
+  if (!paper) probe.className = 'dg-cell'
   probe.setAttribute('aria-hidden', 'true')
-  probe.style.cssText = `position:absolute;visibility:hidden;width:auto;padding:0;border:0;overflow:visible;white-space:pre;font-kerning:none${bold ? ';font-weight:600' : ''}`
-  host.appendChild(probe)
-  for (const c of new Set(text)) if (!of.has(c)) { probe.textContent = c.repeat(20); of.set(c, probe.getBoundingClientRect().width / 20) }
-  probe.remove()
+  probe.style.cssText = `position:absolute;visibility:hidden;width:auto;padding:0;border:0;overflow:visible;white-space:pre;font-kerning:none${face}`
+  // (the size of a cell on paper is a part of the size that the paper has)
+  const on = paper ? document.createElement('div') : host as HTMLElement
+  if (paper) { on.style.cssText = `position:absolute;visibility:hidden${paper}`; document.body.appendChild(on) }
+  on.appendChild(probe)
+  for (const c of new Set(text)) if (!of.has(c)) { probe.textContent = c.repeat(20); of.set(c, probe.getBoundingClientRect().width / 20); widths.n++ }
+  if (paper) on.remove(); else probe.remove()
   n = 0
   for (const c of text) n += of.get(c) ?? 0
   // (nothing is laid out: a hidden page)
@@ -36,10 +47,11 @@ export function widthOf(host: HTMLElement, text: string, bold: boolean): number 
  * included. A number that only just does not fit has the padding too (`css`): a column that Excel has fitted is narrow, and the font
  * here can be a wider one. When in doubt the number is shown.
  */
-export function inRoom(host: HTMLElement, v: unknown, col: Pick<Column, 'type' | 'format'> & { kind?: Column['kind'] }, text: string, px: number, bold: boolean, mayTighten = true): { text: string; whole?: string; css?: string } {
+export function inRoom(host: HTMLElement | OnPaper, v: unknown, col: Pick<Column, 'type' | 'format'> & { kind?: Column['kind'] }, text: string, px: number, bold: Face, mayTighten = true): { text: string; whole?: string; css?: string } {
   const room = px - 17
   // (short enough whatever the font: most of them, and nothing to measure)
-  if (!text || text.length * (typeof v === 'number' ? 10 : 14) <= room) return { text }
+  const z = typeof bold === 'string' ? Number(/font-size:([\d.]+)em/.exec(bold)?.[1] ?? 1) : 1
+  if (!text || text.length * (typeof v === 'number' ? 10 : 14) * z <= room) return { text }
   const day = typeof v === 'string' && (col.type === 'date' ? readTemporal(v) !== null : formatTemporalValue(v, col.format) !== null)
   if (!day && (typeof v !== 'number' || !Number.isFinite(v) || col.kind === 'rating')) return { text }
   const most = mayTighten ? px - 3 : room, w = widthOf(host, text, bold)

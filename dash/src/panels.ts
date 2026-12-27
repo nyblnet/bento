@@ -36,6 +36,7 @@ import { t, intlLocale } from './i18n.ts'
 import { lsJson, lsSet } from '../../kernel/src/storage.ts'
 import { TYPE_LABEL, typeLabel, AGG_WORD, formatValue } from './format.ts'
 import { buildProtectionSection, mountProtection } from './protectui.ts'
+import { fontsIn } from './fonts.ts'
 import { buildCellProps, buildNumberFormat, readAs, type CellRange, type PanelKit } from './cellprops.ts'
 import { openCellHistory } from './cellhistoryui.ts'
 import {
@@ -422,6 +423,8 @@ export function mountPanels(host: PanelsHost): Panels {
           // a number format or a look is the TABLE's inside a placed table,
           // never the grid cell hidden under it (placedgrid.ts)
           commit: (p) => { const r = grid.routeCanvasPatches(p, 'look'); if (r.length) commit(r) },
+          fonts: () => fontsIn(store.doc.sheets as never),
+          inTable: grid.placedAt(grid.sel.cursor.row, grid.sel.cursor.col),
           rerender: () => render(true),
           value: grid.cursorValue(),
           merge: {
@@ -554,6 +557,7 @@ export function mountPanels(host: PanelsHost): Panels {
       kit: KIT,
       cell: cell as Appearance | undefined,
       readOnly: ro(),
+      fonts: () => fontsIn(store.doc.sheets as never),
       write: (edit: AppearanceEdit) => {
         const p = appearancePatch(sheet, keys, edit)
         if (p) commit(p)

@@ -9,6 +9,7 @@
 // in as upright columns side by side, and goes back out as it was while it is still a
 // bar chart.
 
+import { heightsOf } from './fonts.ts'
 import { chartTypeOf, onSecondary, optionFor, seriesTypeOf, type ChartBinding, type ChartType } from './chart.ts'
 import { colToLetters } from './a1.ts'
 import { safeColor } from './color.ts'
@@ -26,7 +27,7 @@ const MAX_FOUND = 200, MAX_XML = 8_000_000
 const COL_W = 100, ROW_H = 20 // grid.ts's own, for a column or row with no size of its own
 const XL_COL_W = 64
 const colPx = (s: CanvasSheet, c: number): number => { const v = s.cols?.[colToLetters(c)]; return typeof v === 'number' && v > 0 ? v : COL_W }
-const rowPx = (s: CanvasSheet, r: number): number => { const v = s.rows?.[String(r + 1)]; return typeof v === 'number' && v > 0 ? v : ROW_H }
+const rowPx = (s: { rows?: Record<string, number> }, r: number): number => { const v = s.rows?.[String(r + 1)]; return typeof v === 'number' && v > 0 ? v : ROW_H }
 const C = 'http://schemas.openxmlformats.org/drawingml/2006/chart'
 const A = 'http://schemas.openxmlformats.org/drawingml/2006/main'
 const XDR = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing'
@@ -256,7 +257,7 @@ export function placeCharts(host: CanvasSheet, found: FoundChart[], find: (name:
 /** Over the same cells as in Excel, whose columns are narrower. */
 function anchored(s: CanvasSheet, f: FoundChart): ChartAt {
   const a = f.anchor
-  const cw = (c: number): number => colPx(s, c), rh = (r: number): number => rowPx(s, r)
+  const high = heightsOf(s), cw = (c: number): number => colPx(s, c), rh = (r: number): number => rowPx(high, r)
   const wide = (c: number, dx: number): number => (s.cols?.[colToLetters(c)] ? dx : dx * COL_W / XL_COL_W)
   const [r, c, dy, dx0] = a.from ?? [0, 0, 0, 0], dx = wide(c, dx0)
   let [w, h] = a.ext ?? [DEFAULT_SIZE.w, DEFAULT_SIZE.h]
@@ -293,6 +294,7 @@ export function chartParts(doc: DashDoc, sheet: CanvasSheet, nameOf: (id: string
   if (!list.length) return null
   const read = workbookReader(doc, null), fixed: string[] = [], dead: string[] = []
   const charts: string[] = [], anchors: string[] = []
+  const high = heightsOf(sheet)
   for (const ch of list) {
     const xml = chartXml(doc, sheet, ch, nameOf, read, fixed, dead)
     if (!xml) { dead.push(ch.look.title || t('Chart {n}', { n: list.indexOf(ch) + 1 })); continue }
@@ -304,7 +306,7 @@ export function chartParts(doc: DashDoc, sheet: CanvasSheet, nameOf: (id: string
     const part = (v: number, i: number, col: boolean): number => (col ? sheet.cols?.[colToLetters(i)] ? v : v * XL_COL_W / COL_W : v)
     let c1 = ch.at.c, x = ch.at.dx + ch.at.w, r1 = ch.at.r, y = ch.at.dy + ch.at.h
     while (x > colPx(sheet, c1) && c1 < 16383) x -= colPx(sheet, c1++)
-    while (y > rowPx(sheet, r1) && r1 < 1048575) y -= rowPx(sheet, r1++)
+    while (y > rowPx(high, r1) && r1 < 1048575) y -= rowPx(high, r1++)
     anchors.push(`<xdr:twoCellAnchor editAs="oneCell">${point('from', ch.at.r, ch.at.c, ch.at.dy, part(ch.at.dx, ch.at.c, true))}${point('to', r1, c1, y, part(x, c1, true))}` +
       `<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${n + 1}" name="Chart ${n}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>` +
       '<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>' +

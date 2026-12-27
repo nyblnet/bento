@@ -340,6 +340,14 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-typeddays.ts
 
+    - name: dash — fonts and sizes, there and back, and no name of a font that asks for anything
+      shell: bento-step {0}
+      run: node scripts/test-dash-fonts.ts
+
+    - name: dash — a workbook of this build in the one before it loses nothing
+      shell: bento-step {0}
+      run: node scripts/test-dash-older.ts
+
     - name: dash — random numbers are the same for everybody, and INDIRECT and OFFSET come after what they read
       shell: bento-step {0}
       run: node scripts/test-dash-chance.ts

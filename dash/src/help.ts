@@ -91,6 +91,7 @@ const LABELS: Record<string, [Section, string]> = {
   'style.bold': ['enter', 'Bold the selected cells — or un-bold them, when every one is already bold'],
   'style.italic': ['enter', 'Italic the selected cells'],
   'style.underline': ['enter', 'Underline the selected cells'],
+  'style.strike': ['enter', 'Strike out the selected cells'],
   'format.1': ['enter', 'Number format: two decimals and thousands'],
   'format.2': ['enter', 'Number format: time'],
   'format.3': ['enter', 'Number format: date'],

@@ -119,7 +119,7 @@ export type Action =
    * cellfmt.ts's patch builders and the grid does not write cells for the
    * panel. Same division `fill` already uses.
    */
-  | { kind: 'style'; field: 'bold' | 'italic' | 'underline' }
+  | { kind: 'style'; field: 'bold' | 'italic' | 'underline' | 'strike' }
   /** Push the top row of the selection down through the rest of it (⌘D, ⌘↵). */
   | { kind: 'fill' }
   /**
@@ -348,7 +348,7 @@ export function keyToAction(e: KeyLike): Action | null {
   // (a digit by its key: with ⇧ held it is another sign on every keyboard. German ⇧7 is `/`, which is the card.)
   const digit = e.key !== '/' ? /^Digit(\d)$/.exec(e.code ?? '')?.[1] : undefined
   switch (digit ?? e.key.toLowerCase()) {
-    case '2': case '3': case '4': case '5': case '6': return shift ? { kind: 'numberFormat', digit: digit ?? e.key } : null
+    case '2': case '3': case '4': case '5': case '6': return shift ? { kind: 'numberFormat', digit: digit ?? e.key } : e.key === '5' && e.ctrlKey ? { kind: 'style', field: 'strike' } : null
     case '~': return { kind: 'numberFormat', digit: '`' }
     case '7': return shift ? { kind: 'outline' } : null
     // (⌘9 is the last tab of a Mac's browser; Excel for the Mac has ⌃9 as well)

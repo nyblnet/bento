@@ -16,6 +16,17 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **Fonts and sizes.** A cell has a font, a size from 1 to 409, can be struck out
+  (Ctrl+5) and says whether its text stands at the top, in the middle or at the
+  bottom. A row grows with larger letters and goes down again with them; a height you
+  set yourself stays, until you double-click the row's edge. They print,
+  go to Excel and come back. A font this computer lacks is shown as a like one, and
+  its name stays.
+- **An Excel file looks more like itself**, and what of its look does not come along
+  is said: colours of its theme, words with a look of their own inside a text,
+  rotated and indented text, thick borders. Rows that Excel made higher stay so.
+- **A number that does not fit prints as ####**, as it shows. On paper it was cut
+  short and read as another number.
 - **Alt+Enter begins a new line in a cell**, while typing in the cell or in the
   formula bar. The row grows with it. The bar shows every line of a text now;
   before, changing one letter there ran the lines together.

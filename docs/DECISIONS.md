@@ -25030,3 +25030,14 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **Not in the formula of a calculated column**: a column has no addresses, and no cell to take a number for. The formula says why. An Excel table with one keeps Excel's values.
 - **An imported RAND is not held against Excel's number**, nor is what hangs on it.
 - **A list of places** (`INDIRECT("'" & H1:H3 & "'!A:A")`, `OFFSET(A1, ROW(1:9) - 1, 0)`) gives one answer for each in SUMIF and its family, SUBTOTAL, COUNTBLANK, N and T, as in Excel; everywhere else it is refused with #VALUE!. `A1:OFFSET(…)` and `A1:INDEX(…)` are refused as before.
+
+## 2026-12-27 — dash: fonts, sizes, struck out, vertical alignment
+
+- **Four new optional fields of a cell's look**, on both kinds of sheet: `font`, `size` (points), `strike`, `valign` (`top`, `middle`, `bottom`). They are in `APPEARANCE_FIELDS`, so copying, filling, sorting and undo treat them like bold.
+- **The name of a font is untrusted** (`dash/src/fonts.ts`). It reaches the page only when it is letters, digits, spaces, dots and dashes, in quotes; any other name is kept for Excel and not drawn. Nothing is fetched for it.
+- **11 points are this grid's usual size**, and other sizes are drawn in proportion to it. What an Excel file calls its usual font and size is ours, whatever they are: only what differs is written to a cell. So a file whose usual font is Arial 10 is shown, and goes out again, in the usual one here.
+- **A row is as high as what is in it, and that is not stored** (`fitted` in fonts.ts): larger letters, or a text of several lines. A height in `rows` was set by hand and stays. This replaces the stored height of the day before ("a new line in a cell"): a stored one was wrong after a sort, a row put in above, somebody else's edit and the next opening. An Excel height without `customHeight` is stored only where Excel found more than dash would, for a long wrapped text; and ours go out without it. The rows of a dataset are all alike: larger letters are drawn there no larger than the row holds, and its panel offers no size.
+- **A cell that says nothing stands in the middle of a high row here, and at the bottom in Excel.** An import writes `bottom` into the cells of high rows; an export writes nothing for a cell that says nothing.
+- **dash's sync version is 6.** A version 5 build takes the four for content: whoever made a cell bold there would take its font away for everybody. Files of versions 3 to 5 are read.
+- **On paper, a number or a day that does not fit is `####`**, as on the screen; it was cut short and read as another one.
+- **Left out and named on import:** colours of the workbook's theme, parts of a text with a look of their own, rotated and indented text, thick and double borders.

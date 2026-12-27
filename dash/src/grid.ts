@@ -28,6 +28,7 @@ import { workbookReader } from './sheetchartread.ts'
 import { isTemporal, readTemporal } from './datetime.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnType, Sheet, TableSheet } from './model.ts'
 import { ALIGNS, appearanceCss } from './cellfmt.ts'
+import { faceCss, fitted, lineCss, ROW_PX } from './fonts.ts'
 import { colW } from './model.ts'
 import { protectionHits } from './protect.ts'
 import { alike, dressOf, dressOfColumn, redressed, undressed, type Dress } from './looks.ts'
@@ -61,7 +62,7 @@ import { slashDay, typedDay, type DayOrder } from './typeddays.ts'
 import { autoSumRange, dateStamp, fillHandleReach, timeStamp } from './excelkeys.ts'
 import { readEntryNumber } from './import.ts'
 import { derivedFor, withDerived, decorateKinds, kindEdit, kindName, parseDuration, formatDuration } from './fieldkinds.ts'
-import { inRoom, wholeAttr, widthOf } from './roomfor.ts'
+import { inRoom, wholeAttr, widthOf, type Face } from './roomfor.ts'
 import { spacedNumber, viewerDecimal } from './format.ts'
 import { calculated, docChanged } from './calc.ts'
 import { cellFormulaProblem, formulaGivesTime } from './cellformula.ts'
@@ -106,9 +107,10 @@ import { checkHtml, checkState, chipHtml, chipIndex, isCheckCell, toggleCells, c
  * constant at build time, and the value in styles.css is only a fallback for
  * anything that renders before the grid mounts.
  */
-const ROW_H = 20
+const ROW_H = ROW_PX
 /** a line of a text of several: 1.35 of its letters */
-const LINE_H = 18
+/** the rows of a dataset are all alike: larger letters are drawn no larger than they hold */
+const IN_ROW = 14
 
 /** A rectangle on the sizer, in px — what an overlay positions by. */
 export interface PeerRect { left: number; top: number; width: number; height: number }
@@ -596,6 +598,8 @@ export class Grid {
   private cvEditing_: { row: number; col: number; near?: NextTo; pt?: { table: string; rid: number; col: string } } | null = null
   /** The canvas sheet's used range, recomputed on `doc` and not on every scroll. */
   private cvUsed = { rows: 0, cols: 0 }
+  /** rows that are higher for what is in them */
+  private fits: ReadonlyMap<number, number> = new Map()
   /** Does the spreadsheet hold any cell at all? Cached with `cvUsed`. */
   private cvAny = false
   private cvDirty = true
@@ -817,36 +821,21 @@ export class Grid {
    */
   private widening(patches: readonly Patch[]): Patch[] {
     if (!this.host.isConnected || this.showFormulas) return []
-    const id = this.sheetId, tall = this.short(patches), need = this.narrow(patches, (key, w) => w === undefined || w === null || this.widened.get(`${id}!${key}`) === w)
-    if (!need.size && !tall.size) return []
+    const id = this.sheetId, need = this.narrow(patches, (key, w) => w === undefined || w === null || this.widened.get(`${id}!${key}`) === w)
+    if (!need.size) return []
     const s = this.canvas ? null : cols(this.sheet)
     const out: Patch[] = s ? [...need].map(([ci, w]) => ({ ...resizeColumn(this.sheet, s[ci].id, w), fits: true }) as Patch)
-      : [need.size ? { op: 'setCanvasSizes', sheet: id, cols: Object.fromEntries([...need].map(([c, w]) => [colToLetters(c), w])), fits: true } as Patch : null,
-        tall.size ? { op: 'setCanvasSizes', sheet: id, rows: Object.fromEntries(tall), fits: true } as Patch : null].filter((p) => p !== null)
+      : [{ op: 'setCanvasSizes', sheet: id, cols: Object.fromEntries([...need].map(([c, w]) => [colToLetters(c), w])), fits: true } as Patch]
     if (protectionHits(this.store.doc, out).length) return []
     for (const [c, w] of need) this.widened.set(`${id}!${s ? s[c].id : colToLetters(c)}`, w)
-    for (const [r, h] of tall) this.widened.set(`${id}!${r}`, h)
     return out
-  }
-  /** The rows too low for a text of several lines that was just written, and the height it needs. A height somebody has set stays. */
-  private short(patches: readonly Patch[]): Map<string, number> {
-    const need = new Map<string, number>(), cv = this.canvas, ms = cv ? mergesOf(cv) : []
-    for (const p of patches) if (cv && p.op === 'setCanvasCells' && p.sheet === cv.id) for (const k in p.cells) {
-      const v = p.cells[k]?.wrap ? p.cells[k]!.v : undefined
-      if (typeof v !== 'string' || !v.includes('\n')) continue
-      const at = ms.length ? canvasPos(k) : null
-      if (at && mergeAt(ms, at.row, at.col)) continue // (no height of one row is the merged cell's)
-      const r = k.replace(/\D+/, ''), has = cv.rows?.[r], h = Math.min(400, v.split('\n').length * LINE_H + 9)
-      if (has === undefined || has === null || this.widened.get(`${cv.id}!${r}`) === has) if (h > Math.max(Number(has ?? ROW_H), need.get(r) ?? 0)) need.set(r, h)
-    }
-    return need
   }
   /** The columns too narrow for what the patches wrote, and the width each needs. `at`: were they that wide. `skip`: not these cells. */
   private narrow(patches: readonly Patch[], free: (key: string, w: unknown) => boolean, at?: number, skip?: ReadonlySet<string>): Map<number, number> {
     const need = new Map<number, number>(), cv = this.canvas, id = this.sheetId
     const left = (t: TableSheet, col: string, r: number): boolean => !skip?.size || ![`${col}:${ridForDataRow(t, r)}`, `:${ridForDataRow(t, r)}`, `${col}:`].some((k) => skip.has(`${t.id} ${k}`))
     /** (`px`: what the cell has now; `more`: what of it is not for the text) */
-    const look = (c: number, v: unknown, col: Pick<Column, 'type' | 'format'> & { kind?: Column['kind'] }, text: () => string, bold: boolean, px: number, more: number, tight: boolean): void => {
+    const look = (c: number, v: unknown, col: Pick<Column, 'type' | 'format'> & { kind?: Column['kind'] }, text: () => string, bold: Face, px: number, more: number, tight: boolean): void => {
       if (v === null || v === undefined || v === '' || typeof v === 'boolean' || isErr(v)) return
       const all = text(), fit = inRoom(this.table, v, col, all, Math.max(px, need.get(c) ?? 0) - more, bold, tight)
       if (fit.whole === undefined || !/^#+$/.test(fit.text)) return
@@ -872,7 +861,7 @@ export class Grid {
           if (!pos || !cell || !open(pos.col) || isCheckCell(cell) || (this.placed.length && placedHit(this.placed, pos.row, pos.col)) || (ms.length && mergeAt(ms, pos.row, pos.col))) continue
           const v = this.cvValueAt(pos.row, pos.col), rule = rules.length ? canvasRuleAt(rules, pos.row, pos.col) : null, chip = !!rule && hasDropdown(rule)
           const head = !!list && pos.row === list.r0 && pos.col >= list.c0 && pos.col <= list.c1
-          look(pos.col, v, { type: 'number', format: cell.format }, () => oneLine(canvasShown(cell, v)), cell.bold === true, at ?? this.canvasColW(cv, pos.col), (chip ? CHIP : 0) + (head ? 16 : 0) + edgeRoom(cell.border) + 1, !chip && !head)
+          look(pos.col, v, { type: 'number', format: cell.format }, () => oneLine(canvasShown(cell, v)), faceCss(cell), at ?? this.canvasColW(cv, pos.col), (chip ? CHIP : 0) + (head ? 16 : 0) + edgeRoom(cell.border) + 1, !chip && !head)
         }
         for (const j of this.placed) if ('sheet' in p && p.sheet === j.table.id) for (let c = j.rect.c0; c <= j.rect.c1; c++) {
           const col = placedHit(this.placed, j.rect.r0, c)?.col
@@ -891,7 +880,7 @@ export class Grid {
       const read = (r: number): unknown => { const fv = this.cellFormulaValue(r, c.id), o = own(r); return fv !== undefined ? fv : o && 'v' in o ? o.v : comp ? comp[r] : readCell(s.data[c.id], r) }
       for (const p of patches) if ('sheet' in p && p.sheet === id) for (const r of rowsIn(p, s, c, read)) if (left(s, c.id, r)) {
         const v = read(r), icon = !!this.styles.get(c.id)?.[r]?.icon
-        look(ci, v, c, () => formatValue(v, c), own(r)?.bold === true, at ?? colW(c), (chip ? CHIP : 0) + (icon ? 14 : 0) + 1, !chip && !icon)
+        look(ci, v, c, () => formatValue(v, c), faceCss(own(r), IN_ROW), at ?? colW(c), (chip ? CHIP : 0) + (icon ? 14 : 0) + 1, !chip && !icon)
       }
     })
     return need
@@ -1913,7 +1902,7 @@ export class Grid {
           // reader who bolded this cell should see it bold. Additive: an
           // override that sets nothing emits nothing, so a conditional
           // format's background survives untouched.
-          st += appearanceCss(over)
+          st += appearanceCss(over, IN_ROW)
           // the column code's section colour (`[Red]`), as formatValue reads it
           const fcc = typeof v === 'number' && alignFor(c.type) === 'right' &&
             !(c.type === 'percent' && !c.format?.includes('%')) ? codeColor(v, c.format) : undefined
@@ -1923,7 +1912,7 @@ export class Grid {
           let cut: string | undefined, fits = ''
           const shown = this.showFormulas && typeof over?.f === 'string' ? over.f
             : this.showFormulas && c.formula ? `= ${c.formula}`
-              : isErr(v) ? String(v) : cfIconOnly(cf) ? '' : ((x) => { cut = x.whole; fits = x.css ?? ''; return x.text })(inRoom(this.table, v, c, formatValue(v, c), colW(c) - (cf?.icon ? 14 : 0) - (lists.has(c.id) ? CHIP : 0) - edgeRoom(over?.border) - (this.freeze(ci).cls.includes('freeze-edge') ? 1 : 0), over?.bold === true || cf?.bold === true, !cf?.icon && !lists.has(c.id)))
+              : isErr(v) ? String(v) : cfIconOnly(cf) ? '' : ((x) => { cut = x.whole; fits = x.css ?? ''; return x.text })(inRoom(this.table, v, c, formatValue(v, c), colW(c) - (cf?.icon ? 14 : 0) - (lists.has(c.id) ? CHIP : 0) - edgeRoom(over?.border) - (this.freeze(ci).cls.includes('freeze-edge') ? 1 : 0), faceCss(cf?.bold === true ? { ...over, bold: true } : over, IN_ROW), !cf?.icon && !lists.has(c.id)))
           const fz = this.freeze(ci)
           // Find's marks. Every match is tinted, the current one is filled: a
           // find that highlights only where it jumped tells you nothing about
@@ -4074,6 +4063,7 @@ export class Grid {
   private cvRefresh(s: CanvasSheet): void {
     if (!this.cvDirty) return
     this.cvDirty = false
+    this.fits = fitted(s)
     // A SPILLED CELL HOLDS NOTHING IN THE DOCUMENT — only the anchor carries
     // the formula — so the used range has to be ruled past the last STORED
     // cell as well. The frontier is only +20 rows past the used range, so a
@@ -4171,6 +4161,8 @@ export class Grid {
       if (hid.length && runAt(hid, i)) continue
       segs.push([i, i, h])
     }
+    this.cvRefresh(s)
+    for (const [i, h] of this.fits) if (i < n && !(hid.length && runAt(hid, i))) segs.push([i, i, h])
     segs.sort((a, b) => a[0] - b[0])
     const prefix = new Array<number>(segs.length + 1).fill(0)
     segs.forEach(([a, b, h], j) => { prefix[j + 1] = prefix[j] + (b - a + 1) * (h - ROW_H) })
@@ -4371,8 +4363,7 @@ export class Grid {
         // Two features that never met — row heights predate wrapping, and each
         // is correct alone. A wrapped cell gets normal leading and sits at the
         // top, which is what wrapping is for.
-        if (h !== ROW_H && !cell?.wrap) st += `;line-height:${h - 1}px`
-        else if (cell?.wrap) st += ';line-height:1.35;align-self:start;padding-top:3px'
+        st += lineCss(cell, h, ROW_H)
         // (the text of a header ends before its filter button: "21" under it read as 2)
         if (list && i === list.r0 && c >= list.c0 && c <= list.c1) st += ';padding-right:24px'
         // The cell's OWN appearance. These were three hand-written lines for
@@ -4394,7 +4385,7 @@ export class Grid {
         `<div class="dg-row${i === fr - 1 ? ' dg-freeze-foot' : ''}" role="row" aria-rowindex="${ariaRowIndex(i)}" data-row="${i}" style="top:${rs.top(i)}px${hst}">` +
         `<div class="dg-cell dg-gutter${rowSel ? ' dg-gutter-on' : ''}${sifted && i > sifted.r0 && i <= sifted.r1 ? ' dg-gutter-f' : ''}" role="rowheader" aria-colindex="1" data-rowhead="${i}"` +
         `${hst ? ` style="${hst.slice(1)};line-height:${h - 1}px"` : ''}>${i + 1}` +
-        `<span class="dg-rgrip" data-rgrip="${i}" title="${esc(t('Drag to resize the row'))}"></span>` +
+        `<span class="dg-rgrip" data-rgrip="${i}" title="${esc(t('Drag to resize the row, double-click to fit it to its text'))}"></span>` +
         `</div>${pinned.join('')}${pad}${cells.join('')}</div>`)
     }
 
@@ -4503,7 +4494,7 @@ export class Grid {
     // markup carries NO address — the click reads it back (`cvLinkAt`).
     const linked = (cell?.f !== undefined || cell?.link !== undefined) && this.cvLinkAt(row, col) !== null
     const source = this.showFormulas && cell?.f ? cell.f : null // ctrl+` shows the formula, whatever it draws
-    const all = canvasShown(cell, v), fit = inRoom(this.table, v, { type: 'number', format: cell?.format }, oneLine(all), px - (list ? CHIP : 0) - edgeRoom(cell?.border), cell?.bold === true, !list && free)
+    const all = canvasShown(cell, v), fit = inRoom(this.table, v, { type: 'number', format: cell?.format }, oneLine(all), px - (list ? CHIP : 0) - edgeRoom(cell?.border), faceCss(cell), !list && free)
     const face = source !== null ? esc(source) : this.cellFace(isCheckCell(cell) ? checkState(v) : null,
       cell?.f !== undefined, rule, v, esc(cell?.wrap && fit.whole === undefined ? all.replace(/\r\n?/g, '\n') : fit.text))
     return {
@@ -4548,7 +4539,7 @@ export class Grid {
       const fk = `${m.r0}:${m.c0}`
       const hit = this.findHits.has(fk) ? (this.findCur === fk ? ' dg-find dg-find-cur' : ' dg-find') : ''
       let st = `left:${left}px;top:${top}px;width:${width}px;height:${height}px;text-align:${canvasAlign(cell, v)}`
-      st += cell?.wrap ? ';line-height:1.35;white-space:pre-wrap;padding-top:3px' : `;line-height:${height - 1}px`
+      st += cell?.wrap ? `${lineCss(cell, height, ROW_H)};white-space:pre-wrap` : lineCss(cell, height, ROW_H) || `;line-height:${height - 1}px`
       if (width <= 0 || height <= 0) continue // every row or column of it is collapsed
       const list = filterOf(s)
       if (list && m.r0 <= list.r0 && m.r1 >= list.r0 && m.c0 <= list.c1 && m.c1 >= list.c0) st += ';padding-right:24px'
@@ -5036,6 +5027,9 @@ export class Grid {
       const i = Number(el.dataset.rgrip)
       el.onmousedown = (e) => {
         e.preventDefault(); e.stopPropagation()
+        // the second press gives a height that was set by hand back: the row is as high as its text again, as in Excel (each press
+        // draws the rows anew, so no `dblclick` comes)
+        if (e.detail === 2) { if (s.rows?.[String(i + 1)] !== undefined) this.setCanvasSize('row', i, null); return }
         const startY = e.clientY
         const startH = rs.height(i)
         const row = el.closest<HTMLElement>('.dg-row')
@@ -5110,7 +5104,7 @@ export class Grid {
   /** A stored column width or row height. `cols` is keyed by LETTER, `rows` by
    *  the 1-based number — the same spelling as an A1 address, so a reader of the
    *  JSON can see which column `"C": 180` is about. */
-  private setCanvasSize(axis: 'col' | 'row', i: number, px: number): void {
+  private setCanvasSize(axis: 'col' | 'row', i: number, px: number | null): void {
     const s = this.canvas
     if (!s || this.store.readOnly) return
     const key = axis === 'col' ? colToLetters(i) : String(i + 1)

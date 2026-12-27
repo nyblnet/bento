@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
-// SYNC VERSIONS 3, 4 AND 5. A build of version 3 knows no filter on a spreadsheet and does not move the rows that one hides;
+// SYNC VERSIONS 3, 4 AND LATER. A build of version 3 knows no filter on a spreadsheet and does not move the rows that one hides;
 // one of version 4 does not know that a sorted list is an order of records. They are in no room with this one, and this one says
 // so; a FILE of theirs opens here with everything in it, what its
 // author wrote and nobody has received included, and takes it to the others.
@@ -53,19 +53,19 @@ const dir = mkdtempSync(join(tmpdir(), 'dash-v3-'))
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }))
 execFileSync('sh', ['-c', 'git -C "$1" archive "$2" dash/src kernel/src | tar -x -C "$3"', 'sh', ROOT, OLD, dir])
 const PREV = await load(dir)
-ok(NEW.V === 5 && PREV.V === WAS, `this build speaks version 5, that one ${WAS}`, [NEW.V, PREV.V])
+ok(NEW.V === 6 && PREV.V === WAS, `this build speaks version 6, that one ${WAS}`, [NEW.V, PREV.V])
 
 {
   const a = new Copy(NEW, FILE), o = new Copy(PREV, FILE); a.s.hello(); o.s.hello(); await settle([a, o]); a.type('B1', 'new'); o.type('B2', 'old'); await settle([a, o]); a.s.hello(); o.s.hello(); await settle([a, o])
   ok(!a.cells().includes('old') && !o.cells().includes('new'), 'in one room neither takes what the other writes', [a.cells(), o.cells()])
   ok(a.told.join() === 'older-dash', 'and this one says that somebody is there with an older dash, once', a.told); const s = o.s.snapshot(), was = a.cells(); a.s.applySnapshot(clone(s.doc), clone(s.state)); ok(a.cells() === was, 'nor its snapshot of the room')
-  a.s.onFrame({ t: 'hello', a: 'someone', pv: 6, vv: {} }); ok(a.told.join() === 'older-dash,newer-dash', '…and with a newer one'); for (const pv of [null, 'x', {}, 1e300, undefined, NaN]) a.s.onFrame({ t: 'hello', a: 'eve', pv, vv: {} }); ok(a.told.length === 2, 'nonsense for a version says nothing', a.told); quit([a, o])
+  a.s.onFrame({ t: 'hello', a: 'someone', pv: 7, vv: {} }); ok(a.told.join() === 'older-dash,newer-dash', '…and with a newer one'); for (const pv of [null, 'x', {}, 1e300, undefined, NaN]) a.s.onFrame({ t: 'hello', a: 'eve', pv, vv: {} }); ok(a.told.length === 2, 'nonsense for a version says nothing', a.told); quit([a, o])
 }
 {
   // two of version 3 work together; one goes away, writes and saves; then everybody has the new one
   const o = new Copy(PREV, FILE), q = new Copy(PREV, FILE); o.s.hello(); q.s.hello(); await settle([o, q]); o.type('B1', 'together'); q.row(1); await settle([o, q])
   o.type('C1', 'alone'); o.row(2); o.type('B3', 'mine'); o.out.splice(0); const f1 = o.save(), want = o.cells(); q.type('D1', 'theirs'); const f2 = q.save()
-  const a = new Copy(NEW, f1), b = new Copy(NEW, f2); ok(a.cells() === want, 'its file opens here with everything in it', [a.cells(), want]); ok(JSON.parse(a.save()).collab.sync.v === 5, 'and is saved as one of version 5')
+  const a = new Copy(NEW, f1), b = new Copy(NEW, f2); ok(a.cells() === want, 'its file opens here with everything in it', [a.cells(), want]); ok(JSON.parse(a.save()).collab.sync.v === 6, 'and is saved as one of version 6')
   a.s.hello(); b.s.hello(); await settle([a, b]); a.s.hello(); b.s.hello(); await settle([a, b])
   ok(a.cells() === b.cells() && ['together', 'alone', 'mine', 'theirs'].every((x) => a.cells().includes(`=${x}`)), 'what was written alone reaches the other, and theirs comes here', [a.cells(), b.cells()]); quit([o, q, a, b])
 }

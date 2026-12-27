@@ -584,7 +584,9 @@ const at = (s: Selection): [number, number] => [s.cursor.row, s.cursor.col]
 {
   const src = readFileSync(new URL('../dash/src/grid.ts', import.meta.url), 'utf8')
   const css = readFileSync(new URL('../dash/src/styles.css', import.meta.url), 'utf8')
-  const fromTs = Number(src.match(/^const ROW_H = (\d+)$/m)?.[1])
+  // (fonts.ts has the number, for the rows that grow; the grid takes it from there)
+  const fonts = readFileSync(new URL('../dash/src/fonts.ts', import.meta.url), 'utf8')
+  const fromTs = Number(/^const ROW_H = ROW_PX$/m.test(src) ? fonts.match(/^export const ROW_PX = (\d+)\b/m)?.[1] : src.match(/^const ROW_H = (\d+)$/m)?.[1])
   const fromCss = Number(css.match(/--row-h:\s*(\d+)px/)?.[1])
   ok(Number.isFinite(fromTs), `grid.ts declares ROW_H (${fromTs})`)
   ok(Number.isFinite(fromCss), `styles.css declares --row-h (${fromCss})`)

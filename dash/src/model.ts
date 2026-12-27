@@ -222,6 +222,10 @@ export interface CellOverride {
   border?: string
   borderColor?: string
   borderStyle?: string
+  strike?: boolean
+  font?: string
+  size?: number
+  valign?: string
   [extra: string]: unknown
 }
 
@@ -453,6 +457,10 @@ export interface CanvasCell {
   border?: string
   borderColor?: string
   borderStyle?: string
+  strike?: boolean
+  font?: string
+  size?: number
+  valign?: string
   /** an in-cell CHECKBOX (Insert ▸ Checkbox): the value is the boolean, this
    *  is only the face. Optional, absent = a plain cell; content, not
    *  appearance — checkcell.ts says why. */
@@ -496,6 +504,12 @@ export interface CanvasCell {
 //                would let a merge produce three sides of one.
 //   borderColor  `#rrggbb`. Absent = the grid's own rule colour.
 //   borderStyle  'solid' | 'dashed' | 'dotted'. Absent = solid.
+//   strike       struck out.
+//   font         a font's name. Untrusted, like every text of a file: fonts.ts
+//                says which are drawn; any other is kept, for Excel.
+//   size         in points, 1 to 409. Absent = the usual one, Excel's 11.
+//   valign       'top' | 'middle' | 'bottom', in a row that is higher than its
+//                text. Absent = one line in the middle, several from the top.
 //
 // EVERY ONE IS OPTIONAL AND ABSENT MEANS OFF (PLATFORM §3). A cleared field is
 // DELETED, never stored as `false` or `''` — otherwise un-bolding a cell leaves
@@ -532,6 +546,7 @@ export interface CanvasCell {
 export const APPEARANCE_FIELDS = [
   'bold', 'italic', 'underline', 'wrap', 'align',
   'color', 'bg', 'border', 'borderColor', 'borderStyle',
+  'strike', 'font', 'size', 'valign',
 ] as const
 
 export type AppearanceField = typeof APPEARANCE_FIELDS[number]

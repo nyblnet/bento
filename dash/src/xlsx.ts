@@ -88,6 +88,7 @@ import { outlineAttrs, outlineFromXlsx, outlineOf, outlineToXlsx, runAt, sheetFo
 import { hasProtection, mayFilter, protectedRanges, sheetProtection } from './protect.ts'
 import { t } from './i18n.ts'
 import { chartParts, placeCharts, readCharts, type ChartParts, type FoundChart, type HiddenCells } from './xlsxchart.ts'
+import { ROW_PX, USUAL, fitted, fontName, fontSize } from './fonts.ts'
 import { SYSTEM_DATE, SYSTEM_DATE_TIME, TYPE_LABEL, formatValue, readPattern, shownCode } from './format.ts'
 import { readCell, type Patch } from './store.ts'
 import type {
@@ -128,7 +129,7 @@ export interface XlsxFinding {
     | 'formula-not-live' | 'formula-differs' | 'as-seconds' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'rows-shown' | 'hidden-column' | 'protection-dropped' | 'protection-kept' | 'part-dropped' | 'filter' | 'link-dropped' | 'print-setup' | 'time-of-day'
     | 'leading-blanks' | 'formula-column' | 'chart-dropped' | 'chart-changed' | 'renamed-sheet'
     | 'data-validation' | 'defined-name' | 'header-row' | 'totals-row'
-    | 'author' | 'notes' | 'cell-format' | 'as-spreadsheet' | 'sheet-too-large' | 'conditional-format'
+    | 'author' | 'notes' | 'cell-format' | 'look-dropped' | 'as-spreadsheet' | 'sheet-too-large' | 'conditional-format'
   sheet?: string
   column?: string
   message: string
@@ -445,7 +446,9 @@ interface Styles {
    * written onto overrides, and only the spreadsheet import (`readGridSheet`)
    * reads this one, so a dataset import is byte-for-byte what it was.
    */
-  layout?: Array<{ align?: 'left' | 'center' | 'right'; wrap?: true } | undefined>
+  layout?: Array<{ align?: 'left' | 'center' | 'right'; valign?: string; wrap?: true } | undefined>
+  /** cellXfs index → what of its look dash does not have (`lookLost`) */
+  lost?: Array<{ turned: boolean; themed: boolean; heavy: boolean }>
   /** cellXfs index → may it be changed on a protected sheet (Excel's Locked taken off) */
   open?: boolean[]
   /** `<dxfs>` index → the style a conditional format's match wears */
@@ -471,12 +474,16 @@ interface Styles {
  *   slightly different colour with no way to notice. Only an explicit
  *   `rgb="FFRRGGBB"` is read.
  *   PATTERN FILLS. dash's `bg` is one colour; a gray125 crosshatch is not one.
- *   FONT FAMILY AND SIZE. dash has neither per cell.
+ *   ROTATED TEXT, INDENTS, and a part of a text with a look of its own. Named
+ *   on import (`lookLost`).
  *   PER-EDGE border colours and weights. dash carries which edges, one colour
  *   and one style for the box, so a cell with a thick red top and a thin grey
  *   bottom keeps its edges and loses the difference between them.
  */
 interface CellLook {
+  strike?: true
+  font?: string
+  size?: number
   bold?: true
   italic?: true
   underline?: true
@@ -524,15 +531,26 @@ function readStyles(xml: string): Styles {
   // Scoped to their own block for the same reason cellXfs is below: `<font>`
   // also appears inside `<dxfs>` (conditional formats), and mixing the two
   // shifts every font id in the workbook.
+  /** fonts and fills in a colour of the workbook's theme (its usual ink aside), and borders that are thick or double */
+  const themed = new Set<string>(), heavy = new Set<number>()
+  const inTheme = (el: { a: Attrs } | undefined): boolean => { const n = el ? attr(el.a, 'theme') : undefined; return n !== undefined && (Number(n) > 1 || Number(attr(el!.a, 'tint') ?? 0) !== 0) }
   const fonts: CellLook[] = []
+  let usual: { name: string | null; size: number | null } | undefined
   const fontBlock = element(xml, 'fonts')
   for (const f of elements(fontBlock ? fontBlock.body : '', 'font')) {
     const look: CellLook = {}
     if (flagOn(f.body, 'b')) look.bold = true
     if (flagOn(f.body, 'i')) look.italic = true
     if (flagOn(f.body, 'u')) look.underline = true
-    const color = rgbOf(element(f.body, 'color'))
+    if (flagOn(f.body, 'strike')) look.strike = true
+    // (the workbook's usual font and size are this grid's usual ones: only what differs is said of a cell)
+    const face = element(f.body, 'name'), name = fontName(face && unescapeXml(attr(face.a, 'val') ?? '')), sz = element(f.body, 'sz'), size = fontSize(Number(sz ? attr(sz.a, 'val') : NaN))
+    usual ??= { name, size }
+    if (name && name !== usual.name) look.font = name
+    if (size !== null && size !== usual.size) look.size = size
+    const ink = element(f.body, 'color'), color = rgbOf(ink)
     if (color) look.color = color
+    else if (ink && (inTheme(ink) || attr(ink.a, 'theme') === '0')) themed.add(`f${fonts.length}`)
     fonts.push(look)
   }
 
@@ -540,6 +558,7 @@ function readStyles(xml: string): Styles {
   const fillBlock = element(xml, 'fills')
   for (const f of elements(fillBlock ? fillBlock.body : '', 'fill')) {
     const pf = element(f.body, 'patternFill')
+    if (pf && attr(pf.a, 'patternType') === 'solid' && inTheme(element(pf.body, 'fgColor'))) themed.add(`b${fills.length}`)
     // Only a SOLID fill is a background dash can hold; a pattern is a texture.
     fills.push(pf && attr(pf.a, 'patternType') === 'solid'
       ? rgbOf(element(pf.body, 'fgColor')) : undefined)
@@ -555,6 +574,7 @@ function readStyles(xml: string): Styles {
       const e = element(b.body, tag)
       const st = e ? attr(e.a, 'style') ?? '' : ''
       if (!e || !st || st === 'none') continue
+      if (/thick|medium|double/i.test(st)) heavy.add(borders.length)
       edges += letter
       color = color ?? rgbOf(element(e.body, 'color'))
       if (!style && /dash/i.test(st)) style = 'dashed'
@@ -574,7 +594,7 @@ function readStyles(xml: string): Styles {
   const block = element(xml, 'cellXfs')
   const xf: string[] = []
   const look: Array<CellLook | undefined> = []
-  const layout: NonNullable<Styles['layout']> = [], open: boolean[] = []
+  const layout: NonNullable<Styles['layout']> = [], open: boolean[] = [], lost: NonNullable<Styles['lost']> = []
   if (block) {
     for (const e of elements(block.body, 'xf')) {
       const id = Number(attr(e.a, 'numFmtId') ?? 0)
@@ -598,25 +618,39 @@ function readStyles(xml: string): Styles {
         : h === 'centerContinuous' ? 'center' : undefined
       const wt = al ? attr(al.a, 'wrapText') : undefined
       const wrap = wt === '1' || wt === 'true'
-      layout.push(align || wrap
-        ? { ...(align ? { align } : {}), ...(wrap ? { wrap: true as const } : {}) }
+      const up = al ? attr(al.a, 'vertical') ?? '' : '', valign = up === 'top' ? up : up === 'center' || up === 'distributed' || up === 'justify' ? 'middle' : undefined
+      lost.push({ turned: !!al && (Number(attr(al.a, 'textRotation') ?? 0) !== 0 || Number(attr(al.a, 'indent') ?? 0) > 0), themed: themed.has(`f${Number(attr(e.a, 'fontId') ?? 0)}`) || themed.has(`b${Number(attr(e.a, 'fillId') ?? 0)}`), heavy: heavy.has(Number(attr(e.a, 'borderId') ?? 0)) })
+      layout.push(align || wrap || valign
+        ? { ...(align ? { align } : {}), ...(valign ? { valign } : {}), ...(wrap ? { wrap: true as const } : {}) }
         : undefined)
     }
   }
-  return { xf, look, layout, open, dxfs: readDxfs(xml) }
+  return { xf, look, layout, open, lost, dxfs: readDxfs(xml) }
 }
 
-function readSharedStrings(xml: string): string[] {
-  const out: string[] = []
+/** a text of several parts, each with a look of its own */
+const inParts = (body: string): boolean => [...elements(body, 'r')].length > 1 && /<(?:\w+:)?rPr\b/.test(body)
+
+function readSharedStrings(xml: string): string[] & { parts?: Set<number> } {
+  const out: string[] & { parts?: Set<number> } = []
   for (const si of elements(xml, 'si')) {
     // A rich-text string is a run of `<r><t>…</t></r>`; a plain one is a single
     // `<t>`. Concatenating every `<t>` handles both, and drops the formatting,
     // which dash has nowhere to put.
     let s = ''
     for (const t of elements(si.body, 't')) s += unescapeXml(t.body)
+    if (inParts(si.body)) (out.parts ??= new Set()).add(out.length)
     out.push(s)
   }
   return out
+}
+
+/** What of the look of a sheet dash leaves out, said once for all of it. */
+function lookLost(p: ReturnType<typeof readSheetCells>, sheet: string, styles: Styles, findings: XlsxFinding[]): void {
+  const n = { turned: 0, themed: 0, heavy: 0 }
+  for (const c of [...p.cells, ...p.styled]) { const x = styles.lost?.[c.s]; if (x) for (const k of ['turned', 'themed', 'heavy'] as const) if (x[k]) n[k]++ }
+  const list = [n.themed ? t('colours of the workbook’s theme ({n})', { n: n.themed }) : '', p.parts ? t('parts of a text that look different ({n})', { n: p.parts }) : '', n.turned ? t('rotated or indented text ({n})', { n: n.turned }) : '', n.heavy ? t('thick or double borders, which are thin here ({n})', { n: n.heavy }) : ''].filter(Boolean)
+  if (list.length) findings.push({ code: 'look-dropped', sheet, message: t('Of the look of “{sheet}”, these do not come along (cells): {list}.', { sheet, list: list.join(', ') }) })
 }
 
 /** Resolve a relationship id against a `.rels` part. */
@@ -792,17 +826,22 @@ interface RawCell {
  * master to each follower is exactly a fill-down, which cellformula.ts already
  * does correctly (including leaving `$`-pinned references alone).
  */
-function readSheetCells(xml: string, shared: string[]): {
+function readSheetCells(xml: string, shared: string[] & { parts?: Set<number> }): {
+  /** cells whose text has parts that look different */
+  parts: number
   cells: RawCell[]; merges: string[]; maxCol: number; widths: Map<number, number>
   validations: RawValidation[]; pane: { rows: number; cols: number }
   /** 0-based row → height in px, for rows the author sized by hand */
   heights: Map<number, number>
+  /** …of rows that Excel made higher for what is in them */
+  fits: Map<number, number>
   /** cells with a style and nothing else — a bordered blank in a form. Capped
    *  at `CELL_FORMAT_BUDGET`: only the spreadsheet import reads them. */
   styled: Array<{ row: number; col: number; s: number }>
 } {
   const cells: RawCell[] = []
-  const heights = new Map<number, number>()
+  let parts = 0
+  const heights = new Map<number, number>(), fits = new Map<number, number>()
   const styled: Array<{ row: number; col: number; s: number }> = []
   const merges: string[] = []
   const validations: RawValidation[] = []
@@ -817,9 +856,10 @@ function readSheetCells(xml: string, shared: string[]): {
     // A row the author SIZED (`customHeight="1"`). Excel's `ht` is in points;
     // dash's row heights are pixels, at 96 dpi a point is 4/3 of one.
     const ht = Number(attr(row.a, 'ht') ?? NaN)
-    if (attr(row.a, 'customHeight') === '1' && Number.isFinite(ht) && ht > 0 &&
+    const byHand = attr(row.a, 'customHeight') === '1' || attr(row.a, 'customHeight') === 'true'
+    if ((byHand || ht > 15.75) && Number.isFinite(ht) && ht > 0 &&
       Number.isFinite(rAttr) && rAttr >= 1 && rAttr <= SHEET_MAX_ROWS) {
-      heights.set(rAttr - 1, Math.max(4, Math.min(800, Math.round(ht * 4 / 3))))
+      ;(byHand ? heights : fits).set(rAttr - 1, Math.max(4, Math.min(800, Math.round(ht * 4 / 3))))
     }
     let cursor = -1
     for (const c of elements(row.body, 'c')) {
@@ -840,12 +880,14 @@ function readSheetCells(xml: string, shared: string[]): {
       if (t === 's') {
         const i = Number(v)
         text = shared[i] ?? ''
+        if (shared.parts?.has(i)) parts++
         v = ''
       } else if (t === 'inlineStr') {
         let str = ''
         const is = element(c.body, 'is')
         for (const tEl of elements(is ? is.body : c.body, 't')) str += unescapeXml(tEl.body)
         text = str
+        if (is && inParts(is.body)) parts++
       } else if (t === 'str' || t === 'e') {
         text = v
       }
@@ -944,7 +986,7 @@ function readSheetCells(xml: string, shared: string[]): {
       pane = { rows: n('ySplit'), cols: n('xSplit') }
     }
   }
-  return { cells, merges, maxCol, widths, validations, pane, heights, styled }
+  return { cells, parts, merges, maxCol, widths, validations, pane, heights, fits, styled }
 }
 
 // --- data validation ----------------------------------------------------------
@@ -2123,6 +2165,7 @@ export async function importXlsx(
       sheets.push(read)
     }
     const parsed = ahead.get(rid)?.parsed ?? readSheetCells(xml, shared)
+    lookLost(parsed, name, styles, findings)
     const layout = opts.layout ?? 'dataset'
     const ctx: SheetCtx = { liveNames, drops, tables: tableXml, parsed, reach, live, shut }
     if (layout === 'dataset' || (tableXml.length && !cellwise.has(name))) {
@@ -3000,6 +3043,16 @@ function readGridSheet(
     if (ri < 0 || ri > lastRow + 50) continue
     rows[String(ri + 1)] = px
   }
+  // A row that Excel made higher by itself is higher here for the same reason (`fitted`), and that is not stored; but dash does not
+  // measure a long text that is wrapped, so where Excel needed more than dash would, its height is kept.
+  const merged = mergesFromXlsx(p.merges), own = fitted({ cells, rows, merges: merged } as never)
+  for (const [ri, px] of p.fits) if (ri <= lastRow && px > (own.get(ri) ?? ROW_PX) + 4) rows[String(ri + 1)] = px
+  // In a high row a cell that says nothing stands at the bottom in Excel, and in the middle here.
+  const high = new Set(merged.filter((m) => m.r1 > m.r0).map((m) => `${colToLetters(m.c0)}${m.r0 + 1}`))
+  for (const [k, cell] of Object.entries(cells)) if (cell.valign === undefined && (cell.v !== undefined || cell.f !== undefined)) {
+    const r = k.replace(/^[A-Z]+/, '')
+    if ((rows[r] ?? own.get(Number(r) - 1) ?? ROW_PX) > ROW_PX + 1 || high.has(k)) cell.valign = 'bottom'
+  }
 
   // Data validation keeps its RANGE here — the canvas kind's rules are A1
   // ranges (`CanvasSheet.validations`), so nothing is widened to a column.
@@ -3269,7 +3322,8 @@ function safeSheetName(name: string, taken: Set<string>): string {
  * per-edge weights) never came in.
  */
 interface Paint {
-  bold?: boolean; italic?: boolean; underline?: boolean
+  bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean
+  font?: string; size?: number; valign?: string
   color?: string; bg?: string
   border?: string; borderColor?: string; borderStyle?: string
   /** written only by the spreadsheet path (`writeGridSheet`), so a dataset's
@@ -3290,6 +3344,11 @@ function paintOf(over: CellOverride | undefined): Paint | undefined {
   if (over.bold === true) p.bold = true
   if (over.italic === true) p.italic = true
   if (over.underline === true) p.underline = true
+  if (over.strike === true) p.strike = true
+  const font = fontName(over.font), size = fontSize(over.size)
+  if (font) p.font = [...font].slice(0, 31).join('').slice(0, 31).replace(/[\ud800-\udbff]$/, '') // (Excel takes no longer name)
+  if (size !== null && size !== USUAL) p.size = size
+  if (over.valign === 'top' || over.valign === 'middle' || over.valign === 'bottom') p.valign = over.valign
   const color = argb(over.color)
   if (color) p.color = color
   const bg = argb(over.bg)
@@ -3313,7 +3372,7 @@ class StyleBook {
    *  start at 2. Getting this wrong is the repair dialog. */
   private fills: Array<string | undefined> = [undefined, undefined]
   private borders: Paint[] = [{}]
-  xfs: Array<{ fmt: number; font: number; fill: number; border: number; align?: string; wrap?: boolean; open?: boolean }> =
+  xfs: Array<{ fmt: number; font: number; fill: number; border: number; align?: string; valign?: string; wrap?: boolean; open?: boolean }> =
     [{ fmt: 0, font: 0, fill: 0, border: 0 }]
   private seen = new Map<string, number>()
   private fontAt = new Map<string, number>()
@@ -3334,7 +3393,7 @@ class StyleBook {
   at(code: string, paint?: Paint): number {
     const sig = paint
       ? `${paint.bold ? 'b' : ''}${paint.italic ? 'i' : ''}${paint.underline ? 'u' : ''}` +
-        `|${paint.color ?? ''}|${paint.bg ?? ''}|${paint.border ?? ''}|${paint.borderColor ?? ''}|${paint.borderStyle ?? ''}` +
+        `${paint.strike ? 's' : ''}|${paint.font ?? ''}|${paint.size ?? ''}|${paint.valign ?? ''}|${paint.color ?? ''}|${paint.bg ?? ''}|${paint.border ?? ''}|${paint.borderColor ?? ''}|${paint.borderStyle ?? ''}` +
         (paint.align || paint.wrap || paint.open ? `|${paint.align ?? ''}|${paint.wrap ? 'w' : ''}|${paint.open ? 'o' : ''}` : '')
       : ''
     const key = `${code}|${sig}`
@@ -3351,6 +3410,7 @@ class StyleBook {
       fill: this.fill(paint),
       border: this.border(paint),
       ...(paint?.align ? { align: paint.align } : {}),
+      ...(paint?.valign ? { valign: paint.valign === 'middle' ? 'center' : paint.valign } : {}),
       ...(paint?.wrap ? { wrap: true } : {}),
       ...(paint?.open ? { open: true } : {}),
     }) - 1
@@ -3359,12 +3419,12 @@ class StyleBook {
   }
 
   private font(p?: Paint): number {
-    if (!p || (!p.bold && !p.italic && !p.underline && !p.color)) return 0
-    const key = `${p.bold ? 'b' : ''}${p.italic ? 'i' : ''}${p.underline ? 'u' : ''}|${p.color ?? ''}`
+    if (!p || (!p.bold && !p.italic && !p.underline && !p.strike && !p.color && !p.font && !p.size)) return 0
+    const key = `${p.bold ? 'b' : ''}${p.italic ? 'i' : ''}${p.underline ? 'u' : ''}${p.strike ? 's' : ''}|${p.color ?? ''}|${p.size ?? ''}|${p.font ?? ''}`
     const hit = this.fontAt.get(key)
     if (hit !== undefined) return hit
     const at = this.fonts.push({
-      bold: p.bold, italic: p.italic, underline: p.underline, color: p.color,
+      bold: p.bold, italic: p.italic, underline: p.underline, strike: p.strike, color: p.color, font: p.font, size: p.size,
     }) - 1
     this.fontAt.set(key, at)
     return at
@@ -3397,8 +3457,8 @@ class StyleBook {
         `<numFmt numFmtId="${164 + i}" formatCode="${escapeXml(c)}"/>`).join('')}</numFmts>`
       : ''
     const fonts = this.fonts.map((f) =>
-      `<font>${f.bold ? '<b/>' : ''}${f.italic ? '<i/>' : ''}${f.underline ? '<u/>' : ''}` +
-      `${f.color ? `<color rgb="${f.color}"/>` : ''}<sz val="11"/><name val="Calibri"/></font>`).join('')
+      `<font>${f.bold ? '<b/>' : ''}${f.italic ? '<i/>' : ''}${f.strike ? '<strike/>' : ''}${f.underline ? '<u/>' : ''}` +
+      `<sz val="${f.size ?? USUAL}"/>${f.color ? `<color rgb="${f.color}"/>` : ''}<name val="${escapeXml(f.font ?? 'Calibri')}"/></font>`).join('')
     const fills = this.fills.map((f, i) =>
       `<fill><patternFill patternType="${i === 1 ? 'gray125' : f ? 'solid' : 'none'}">` +
       `${f ? `<fgColor rgb="${f}"/><bgColor indexed="64"/>` : ''}</patternFill></fill>`).join('')
@@ -3424,8 +3484,8 @@ class StyleBook {
         `<xf numFmtId="${x.fmt}" fontId="${x.font}" fillId="${x.fill}" borderId="${x.border}" xfId="0"` +
         `${x.fmt ? ' applyNumberFormat="1"' : ''}${x.font ? ' applyFont="1"' : ''}` +
         `${x.fill ? ' applyFill="1"' : ''}${x.border ? ' applyBorder="1"' : ''}` +
-        (x.align || x.wrap || x.open
-          ? `${x.align || x.wrap ? ' applyAlignment="1"' : ''}${x.open ? ' applyProtection="1"' : ''}>${x.align || x.wrap ? `<alignment${x.align ? ` horizontal="${x.align}"` : ''}${x.wrap ? ' wrapText="1"' : ''}/>` : ''}${x.open ? '<protection locked="0"/>' : ''}</xf>`
+        (x.align || x.valign || x.wrap || x.open
+          ? `${x.align || x.valign || x.wrap ? ' applyAlignment="1"' : ''}${x.open ? ' applyProtection="1"' : ''}>${x.align || x.valign || x.wrap ? `<alignment${x.align ? ` horizontal="${x.align}"` : ''}${x.valign ? ` vertical="${x.valign}"` : ''}${x.wrap ? ' wrapText="1"' : ''}/>` : ''}${x.open ? '<protection locked="0"/>' : ''}</xf>`
           : '/>')).join('')}</cellXfs>` +
       '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
       `<dxfs count="${this.dxfList.length}">${this.dxfList.join('')}</dxfs></styleSheet>`
@@ -4284,6 +4344,8 @@ function writeGridSheet(
     heights.set(r, Math.round(h * 0.75 * 100) / 100)
     if (!byRow.has(r)) byRow.set(r, [])
   }
+  // (…and those that follow from what is in them, which Excel may fit anew)
+  const fits = fitted(sheet)
 
   // Groups and hidden rows are attributes of the row, which has to be there for that.
   const folded = new Map<number, string>()
@@ -4348,7 +4410,7 @@ function writeGridSheet(
       if (x) cells.push(x)
       else if (style) cells.push(`<c r="${ref}" s="${style}"/>`)
     }
-    const rowAttr = (ht !== undefined ? ` ht="${ht}" customHeight="1"` : '') + (folded.get(r) ?? '')
+    const rowAttr = (ht !== undefined ? ` ht="${ht}" customHeight="1"` : fits.has(r) ? ` ht="${Math.round(fits.get(r)! * 75) / 100}"` : '') + (folded.get(r) ?? '')
     if (cells.length || rowAttr) out.push(`<row r="${r + 1}"${rowAttr}>${cells.join('')}</row>`)
   }
 

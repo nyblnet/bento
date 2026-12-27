@@ -779,6 +779,10 @@ export interface CellPropsHost {
   value?: unknown
   /** MERGED CELLS (merge.ts) — absent where the host cannot merge */
   merge?: MergeHost
+  /** the cell is one of a table that lies here: its look is not set by cell */
+  inTable?: boolean
+  /** the fonts to choose from (fonts.ts `fontsIn`) */
+  fonts?: () => readonly string[]
   /** open Cell history for the cursor cell (cellhistoryui.ts); absent hides the row */
   history?: () => void
 }
@@ -1133,8 +1137,9 @@ export function buildCellProps(ctx: CellPropsHost): void {
   // ONE section builder, drawn identically on the dataset kind — see
   // cellfmt.ts. This kind's own contribution above it is the FORMAT block,
   // which is where its cell types are decided.
-  buildAppearanceSection({ host, kit, cell: cell as Appearance | undefined, readOnly, write: style })
+  buildAppearanceSection({ host, kit, cell: ctx.inTable ? undefined : cell as Appearance | undefined, readOnly: readOnly || ctx.inTable === true, write: style, tall: true, ...(ctx.fonts ? { fonts: ctx.fonts } : {}) })
 
+  if (ctx.inTable) kit.note(host, t('A table on a spreadsheet shows its cells as its columns say, and not each cell by itself.'))
   if (ctx.merge) buildMergeSection(host, kit, ctx.merge, readOnly)
 
   if (ctx.message) kit.note(host, ctx.message)

@@ -252,12 +252,10 @@ console.log('\n5 · a wrapped cell in a tall row shows all of its text')
   //
   // Row heights predate wrapping and each is right alone; they had simply never
   // met. Checked on the source because the collision is in the emitted style.
-  const grid = readFileSync(new URL('../dash/src/grid.ts', import.meta.url), 'utf8')
-    .replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n')
-  ok(/if \(h !== ROW_H && !cell\?\.wrap\)/.test(grid),
+  const { lineCss } = await import('../dash/src/fonts.ts'), grid = readFileSync(new URL('../dash/src/grid.ts', import.meta.url), 'utf8')
+  ok(/lineCss\(cell, h, ROW_H\)/.test(grid) && lineCss({}, 56, 20) === ';line-height:55px' && !lineCss({ wrap: true }, 56, 20).includes('px;align') && !/line-height:55px/.test(lineCss({ wrap: true }, 56, 20)),
     'a tall row only pins line-height when the cell does NOT wrap')
-  ok(/else if \(cell\?\.wrap\)/.test(grid),
-    'and a wrapped cell gets normal leading instead, so every line is visible')
+  ok(/line-height:1\.35/.test(lineCss({ wrap: true }, 56, 20)), 'and a wrapped cell gets normal leading instead, so every line is visible')
 
   const d1: any = (starterDoc() as any).sheets[1].cells.D1
   ok(d1?.wrap === true, 'the starter’s explanatory cell wraps rather than being trimmed to fit')

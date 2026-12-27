@@ -17,7 +17,7 @@ export type Group = 'differs' | 'gone' | 'changed'
 /** What gives other numbers, or lets through what Excel refuses (or the other way round) */
 const DIFFERS = new Set(['formula-differs', 'formula-not-live', 'data-validation', 'defined-name', 'filter', 'coerce-failed', 'mixed-types', 'date-1900-bug'])
 /** What the other program has nothing for, and gets nothing of */
-const GONE = new Set(['part-dropped', 'link-dropped', 'protection-dropped', 'chart-dropped', 'sheet-skipped', 'groups-dropped', 'conditional-format', 'print-setup', 'cell-format', 'formula-column'])
+const GONE = new Set(['part-dropped', 'link-dropped', 'protection-dropped', 'chart-dropped', 'sheet-skipped', 'groups-dropped', 'conditional-format', 'print-setup', 'cell-format', 'look-dropped', 'formula-column'])
 export const groupOf = (f: Listed): Group => (DIFFERS.has(f.code ?? '') ? 'differs' : GONE.has(f.code ?? '') ? 'gone' : 'changed')
 const ORDER: Group[] = ['differs', 'gone', 'changed']
 const title = (g: Group): string => (g === 'differs' ? t('Different numbers or rules') : g === 'gone' ? t('Not carried over') : t('Kept, but changed'))

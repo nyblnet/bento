@@ -63,6 +63,7 @@ import { t } from './i18n.ts'
 import { APPEARANCE_FIELDS, type AppearanceField } from './model.ts'
 import type { CellOverride, Column, TableSheet } from './model.ts'
 import type { Patch } from './store.ts'
+import { FONTS, SIZES, USUAL, VALIGNS, faceCss, fontName, fontSize } from './fonts.ts'
 
 // --- the vocabulary ---------------------------------------------------------
 
@@ -95,10 +96,14 @@ export interface Appearance {
   border?: string
   borderColor?: string
   borderStyle?: string
+  strike?: boolean
+  font?: string
+  size?: number
+  valign?: string
 }
 
 /** A write. `null` CLEARS — and clearing DELETES the key (see `applyAppearance`). */
-export type AppearanceEdit = Partial<Record<AppearanceField, string | boolean | null>>
+export type AppearanceEdit = Partial<Record<AppearanceField, string | number | boolean | null>>
 
 export const ALIGNS = ['left', 'center', 'right'] as const
 export const BORDER_STYLES = ['solid', 'dashed', 'dotted'] as const
@@ -198,18 +203,19 @@ const cssColor = (v: unknown): string | null =>
  * document is untrusted input (docs/PLATFORM.md, and the kernel's own rule
  * since #277). These values are interpolated into a `style="…"` attribute
  * built by string concatenation, so a `bg` of `red;background:url(...)` would
- * be a stylesheet somebody else wrote. Only `#rrggbb`-shaped strings pass.
+ * be a stylesheet somebody else wrote. Only `#rrggbb`-shaped strings pass, and
+ * the name of a font only as fonts.ts lets it.
  */
-export function appearanceCss(cell: Appearance | undefined | null): string {
+export function appearanceCss(cell: Appearance | undefined | null, most?: number): string {
   if (!cell) return ''
   let st = ''
   const bg = cssColor(cell.bg)
   if (bg) st += `;background:${bg}`
   const fg = cssColor(cell.color)
   if (fg) st += `;color:${fg}`
-  if (cell.bold) st += ';font-weight:600'
+  st += faceCss(cell, most)
   if (cell.italic) st += ';font-style:italic'
-  if (cell.underline) st += ';text-decoration:underline'
+  if (cell.underline || cell.strike) st += `;text-decoration:${[cell.underline ? 'underline' : '', cell.strike ? 'line-through' : ''].filter(Boolean).join(' ')}`
   if (cell.wrap) st += ';white-space:pre-wrap;overflow-wrap:anywhere'
   const edges = normaliseEdges(cell.border)
   if (edges) {
@@ -407,6 +413,10 @@ export interface AppearanceCtx {
   cell: Appearance | undefined
   readOnly: boolean
   write(edit: AppearanceEdit): void
+  /** the fonts to choose from: the usual ones and those of the workbook (looked for when the list is opened) */
+  fonts?: () => readonly string[]
+  /** the rows are as high as their text wants (a spreadsheet; those of a dataset are all alike) */
+  tall?: boolean
 }
 
 const alignLabel = (a: string): string =>
@@ -437,8 +447,28 @@ export function buildAppearanceSection(ctx: AppearanceCtx): void {
 
   kit.section(host, t('Appearance'))
 
+  const own = fontName(cell?.font), list: string[] = [...FONTS]
+  if (own && !list.includes(own)) list.unshift(own)
+  const face = kit.select([['', t('Usual font')] as const, ...list.map((f) => [f, f] as const)], own ?? '', (v) => w({ font: v || null }))
+  face.disabled = readOnly
+  const more = (): void => { for (const f of ctx.fonts?.() ?? []) if (![...face.options].some((o) => o.value === f)) { const o = document.createElement('option'); o.value = f; o.textContent = f; face.append(o) } }
+  face.addEventListener('pointerdown', more, { once: true }); face.addEventListener('focus', more, { once: true })
+  kit.row(host, t('Font'), face)
+  if (ctx.tall) {
+    const size = document.createElement('input'), sizes = document.createElement('datalist')
+    size.type = 'number'; size.min = '1'; size.max = '409'; size.step = '0.5'
+    size.value = String(fontSize(cell?.size) ?? USUAL); size.disabled = readOnly
+    sizes.id = 'dash-font-sizes'
+    for (const n of SIZES) { const o = document.createElement('option'); o.value = String(n); sizes.append(o) }
+    size.setAttribute('list', sizes.id)
+    size.addEventListener('change', () => { const n = size.value === '' ? USUAL : Math.min(409, Math.max(1, Number(size.value))); w({ size: n === USUAL || !fontSize(n) ? null : fontSize(n) }) })
+    const both = document.createElement('span')
+    both.className = 'dc-size'; both.append(size, sizes)
+    kit.row(host, t('Font size'), both)
+  }
+
   for (const [field, label] of [
-    ['bold', t('Bold')], ['italic', t('Italic')], ['underline', t('Underline')],
+    ['bold', t('Bold')], ['italic', t('Italic')], ['underline', t('Underline')], ['strike', t('Strikethrough')],
   ] as const) {
     const cb = kit.check(cell?.[field] === true, (v) => w({ [field]: v ? true : null }))
     cb.disabled = readOnly
@@ -453,6 +483,12 @@ export function buildAppearanceSection(ctx: AppearanceCtx): void {
   )
   align.disabled = readOnly
   kit.row(host, t('Align'), align)
+
+  if (ctx.tall) {
+    const v = kit.select([['auto', t('Auto')] as const, ...VALIGNS.map((a) => [a, a === 'top' ? t('Top') : a === 'middle' ? t('Middle') : t('Bottom')] as const)], (VALIGNS as readonly unknown[]).includes(cell?.valign) ? cell!.valign! : 'auto', (x) => w({ valign: x === 'auto' ? null : x }))
+    v.disabled = readOnly
+    kit.row(host, t('Vertical alignment'), v)
+  }
 
   const wrap = kit.check(cell?.wrap === true, (v) => w({ wrap: v ? true : null }))
   wrap.disabled = readOnly
