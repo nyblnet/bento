@@ -138,6 +138,8 @@ console.log('\nprotection')
   eq([part('xl/worksheets/sheet2.xml').includes('sheetProtection'), x.findings.filter((f: Any) => f.code === 'protection-dropped').map((f: Any) => f.sheet)], [false, ['Warned']], 'one that only warns is not, or Excel would refuse, and that is said')
   const r = await importXlsx(x.bytes, { layout: 'grid' } as Any) as Any, c = r.sheets[0].cells
   eq([r.sheets[0].protect, c.A1.unlocked, c.B1.unlocked, c.B2, r.sheets[1].protect, r.findings.filter((f: Any) => f.code === 'protection-kept').length], [{ filter: true }, undefined, true, { unlocked: true }, undefined, 1], 'and comes back so')
+  const some = await importXlsx(await changed(x, 'xl/worksheets/sheet1.xml', (s) => s.replace('scenarios="1"', 'scenarios="1" formatCells="0" insertRows="0" sort="1"')), { layout: 'grid' } as Any) as Any, again = (await out(doc(some.sheets))).part('xl/worksheets/sheet1.xml')
+  eq([some.sheets[0].protect, /<sheetProtection[^>]* formatCells="0" insertRows="0" autoFilter="0"\/>/.test(again), /allows some changes/.test(some.findings.find((f: Any) => f.code === 'protection-kept').message)], [{ filter: true, allow: ['formatCells', 'insertRows'] }, true, true], 'what Excel allows on it all the same is kept for Excel, and said')
   const free = await importXlsx(await changed(x, 'xl/worksheets/sheet1.xml', (s) => s.replace(/<sheetProtection[^>]*>/, '')), { layout: 'grid' } as Any) as Any
   eq([free.sheets[0].protect, free.sheets[0].cells.B1], [undefined, { v: 5 }], 'on a sheet that is not protected nothing is marked')
   const wide = await importXlsx(await changed(x, 'xl/worksheets/sheet1.xml', (s) => s.replace('<sheetData>', `<cols><col min="3" max="3" width="9" style="${/<c r="B2" s="(\d+)"/.exec(ws)![1]}"/></cols><sheetData>`)), { layout: 'grid' } as Any) as Any
@@ -152,6 +154,11 @@ console.log('\nwhat dash does not carry')
   const r = await importXlsx(await writeZip([...[...z].map(([name, d]) => ({ name, data: d })), ...Object.entries(more).map(([name, s]) => ({ name, data: enc.encode(s) }))]), { layout: 'grid' } as Any) as Any
   eq(r.findings.filter((f: Any) => f.code === 'part-dropped').map((f: Any) => f.message.split(/[ -]/).slice(0, 2).join(' ') + (/: (\d+)\./.exec(f.message)?.[1] ?? '')), ['Macros of', 'Pivot tables1', 'Slicers and2', 'Connections to', 'Pictures do1', 'Notes and2'], 'each is named, with how many')
   eq((await importXlsx(x.bytes, { layout: 'grid' } as Any) as Any).findings.filter((f: Any) => f.code === 'part-dropped'), [], 'and nothing is, when there is none')
+  // the same kinds elsewhere, by what [Content_Types].xml says of them: the notes as openpyxl puts them, the others as nobody would
+  const S = 'application/vnd.openxmlformats-officedocument.spreadsheetml.', M = 'application/vnd.ms-excel.', away: Array<[string, string, string]> = [['xl/comments/comment1.xml', `${S}comments+xml`, '<comments><commentList><comment ref="A1"><text/></comment></commentList></comments>'], ['xl/code.bin', 'application/vnd.ms-office.vbaProject', 'x'], ['xl/p/a.xml', `${S}pivotTable+xml`, '<p/>'], ['xl/s/a.xml', `${M}slicer+xml`, '<slicers><slicer name="a"/></slicers>'], ['xl/t/a.xml', `${M}timeline+xml`, '<timelines><timeline name="a"/></timelines>'], ['xl/c/a.xml', `${S}connections+xml`, '<connections/>']]
+  const parts = [...z].map(([name, d]) => ({ name, data: name === '[Content_Types].xml' ? enc.encode(new TextDecoder().decode(d).replace('</Types>', `<Default Extension="png" ContentType="image/png"/>${away.map(([n, c]) => `<Override PartName="/${n}" ContentType="${c}"/>`).join('')}</Types>`)) : d }))
+  const o = await importXlsx(await writeZip([...parts, ...away.map(([name, , s]) => ({ name, data: enc.encode(s) })), { name: 'xl/pictures/a.png', data: enc.encode('x') }]), { layout: 'grid' } as Any) as Any
+  eq(o.findings.filter((f: Any) => f.code === 'part-dropped').map((f: Any) => f.message.split(/[ -]/).slice(0, 2).join(' ') + (/: (\d+)\./.exec(f.message)?.[1] ?? '')), ['Macros of', 'Pivot tables1', 'Slicers and2', 'Connections to', 'Pictures do1', 'Notes and1'], 'and wherever in the file they are')
 }
 
 console.log(`\n${checks - failures}/${checks} checks passed`)

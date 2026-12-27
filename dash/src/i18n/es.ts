@@ -1678,6 +1678,7 @@ export const es: Catalog = {
   "Show the list": "Mostrar la lista",
   "What the last Excel import changed": "Lo que cambió la última importación de Excel",
   "No Excel file has been imported in this window yet.": "Todavía no se ha importado ningún archivo de Excel en esta ventana.",
+  "“{sheet}” is protected in Excel, and here too, against changes by mistake. A password is not kept: anybody can take the protection off. Excel allows some changes there all the same, such as formatting or inserting rows; dash does not, and an export says them again.": "«{sheet}» está protegida en Excel y aquí también, contra cambios por error. La contraseña no se conserva: cualquiera puede quitar la protección. Excel permite allí algunos cambios, como dar formato o insertar filas; dash no, y una exportación los vuelve a incluir.",
   "“{sheet}” is hidden in Excel. dash shows it, and so does everybody’s copy of this workbook. An export to Excel hides it again.": "«{sheet}» está oculta en Excel. dash la muestra, también a todos los que reciban este libro. Al exportar a Excel se vuelve a ocultar.",
   "“{sheet}” was hidden in Excel and is hidden in the export too. Whoever gets the file can show it.": "«{sheet}» estaba oculta en Excel y también lo está en la exportación. Quien reciba el archivo puede mostrarla.",
   "“{sheet}” was hidden in Excel and is shown in the export, because Excel does not open a workbook without a sheet that is shown.": "«{sheet}» estaba oculta en Excel y se muestra en la exportación, porque Excel no abre un libro sin ninguna hoja visible.",

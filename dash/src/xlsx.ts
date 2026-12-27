@@ -623,16 +623,20 @@ export function relTargets(xml: string): Map<string, { target: string; type: str
   return out
 }
 
-/** What a workbook has that is no cell, and that dash does not carry: by the names of its parts. */
+/** What a workbook has that is no cell, and that dash does not carry: by what its parts are said to be (`[Content_Types].xml`), wherever
+ *  they lie: openpyxl puts the notes in `xl/comments/comment1.xml`. By their usual place too, for a file that does not say. */
 function leftBehind(names: readonly string[], text: (n: string) => string | undefined): XlsxFinding[] {
-  const n = (re: RegExp): string[] => names.filter((x) => re.test(x)), out: XlsxFinding[] = [], say = (many: number, message: string): void => { if (many) out.push({ code: 'part-dropped', message }) }
-  say(n(/^xl\/vbaProject\.bin$/i).length, t('Macros of this workbook do not come along. dash has none.'))
-  const pivots = n(/^xl\/pivotTables\/[^/]+\.xml$/i).length; say(pivots, t('Pivot tables come in as the cells they fill, with the numbers they had last: {n}.', { n: pivots }))
-  const slicers = n(/^xl\/(?:slicers|timelines)\/[^/]+\.xml$/i).reduce((k, x) => k + [...elements(text(x) ?? '', 'slicer'), ...elements(text(x) ?? '', 'timeline')].length, 0); say(slicers, t('Slicers and timelines do not come along: {n}.', { n: slicers }))
-  say(n(/^xl\/(?:connections\.xml|queryTables\/)/i).length, t('Connections to other data do not come along. The cells keep what they had last.'))
-  const pictures = n(/^xl\/media\/[^/]+$/i).length; say(pictures, t('Pictures do not come along: {n}.', { n: pictures }))
+  const types = text('[Content_Types].xml') ?? '', said = new Map([...elements(types, 'Override')].map((o) => [(attr(o.a, 'PartName') ?? '').replace(/^\//, '').toLowerCase(), attr(o.a, 'ContentType') ?? '']))
+  const byEnd = new Map([...elements(types, 'Default')].map((o) => [(attr(o.a, 'Extension') ?? '').toLowerCase(), attr(o.a, 'ContentType') ?? '']))
+  const typeOf = (x: string): string => said.get(x.toLowerCase()) ?? byEnd.get(x.slice(x.lastIndexOf('.') + 1).toLowerCase()) ?? ''
+  const n = (type: RegExp, place: RegExp): string[] => names.filter((x) => /^xl\//i.test(x) && !/\/_rels\//.test(x) && (type.test(typeOf(x)) || place.test(x))), out: XlsxFinding[] = [], say = (many: number, message: string): void => { if (many) out.push({ code: 'part-dropped', message }) }
+  say(n(/vbaProject$/i, /^xl\/vbaProject\.bin$/i).length, t('Macros of this workbook do not come along. dash has none.'))
+  const pivots = n(/\.pivotTable\+xml$/i, /^xl\/pivotTables\/[^/]+\.xml$/i).length; say(pivots, t('Pivot tables come in as the cells they fill, with the numbers they had last: {n}.', { n: pivots }))
+  const slicers = n(/\.(?:slicer|timeline)\+xml$/i, /^xl\/(?:slicers|timelines)\/[^/]+\.xml$/i).reduce((k, x) => k + [...elements(text(x) ?? '', 'slicer'), ...elements(text(x) ?? '', 'timeline')].length, 0); say(slicers, t('Slicers and timelines do not come along: {n}.', { n: slicers }))
+  say(n(/\.(?:connections|queryTable)\+xml$/i, /^xl\/(?:connections\.xml|queryTables\/)/i).length, t('Connections to other data do not come along. The cells keep what they had last.'))
+  const pictures = n(/^image\//i, /^xl\/media\/[^/]+$/i).length; say(pictures, t('Pictures do not come along: {n}.', { n: pictures }))
   // (a thread is in the file twice, once as a note for older versions of Excel)
-  const notes = n(/^xl\/comments[^/]*\.xml$/i).reduce((k, x) => k + [...elements(text(x) ?? '', 'comment')].length, 0); say(notes, t('Notes and comments on cells do not come along: {n}.', { n: notes }))
+  const notes = n(/\.comments\+xml$/i, /^xl\/comments[^/]*\.xml$/i).reduce((k, x) => k + [...elements(text(x) ?? '', 'comment')].length, 0); say(notes, t('Notes and comments on cells do not come along: {n}.', { n: notes }))
   return out
 }
 
@@ -2005,9 +2009,11 @@ export async function importXlsx(
     const put = (read: TableSheet | CanvasSheet): void => {
       if (shut) {
         const why = read.kind === 'table' ? t('it is a dataset here') : wide ? t('whole columns or rows of it are open for changes, which dash cannot say') : ''
-        if (!why) (read as { protect?: unknown }).protect = /^(0|false)$/.test(attr(guard!.a, 'autoFilter') ?? '') ? { filter: true } : {}
+        const allow = ALLOWED.filter((k) => /^(0|false)$/.test(attr(guard!.a, k) ?? ''))
+        if (!why) (read as { protect?: unknown }).protect = { ...(/^(0|false)$/.test(attr(guard!.a, 'autoFilter') ?? '') ? { filter: true } : {}), ...(allow.length ? { allow } : {}) }
         else if (read.kind === 'canvas') for (const c of Object.values(read.cells)) delete (c as { unlocked?: unknown }).unlocked
         if (why) findings.push({ code: 'protection-dropped', sheet: name, message: t('“{sheet}” is protected in Excel and is not here: {why}.', { sheet: name, why }) })
+        else if (allow.length) findings.push({ code: 'protection-kept', sheet: name, message: t('“{sheet}” is protected in Excel, and here too, against changes by mistake. A password is not kept: anybody can take the protection off. Excel allows some changes there all the same, such as formatting or inserting rows; dash does not, and an export says them again.', { sheet: name }) })
         else findings.push({ code: 'protection-kept', sheet: name, message: t('“{sheet}” is protected in Excel, and here too, against changes by mistake. A password is not kept: anybody can take the protection off.', { sheet: name }) })
       }
       const left = links.length ? setLinks(read, links) : 0
@@ -3980,7 +3986,13 @@ function writeSheet(
 }
 
 /** A sheet that is protected here is protected there, without a password. One that only warns is not: Excel would refuse. */
-const guardXml = (s: TableSheet | CanvasSheet | DashDoc['sheets'][number]): string => (sheetProtection(s as CanvasSheet)?.mode === 'block' ? `<sheetProtection sheet="1" objects="1" scenarios="1"${mayFilter(s as CanvasSheet) ? ' autoFilter="0"' : ''}/>` : '')
+const guardXml = (s: TableSheet | CanvasSheet | DashDoc['sheets'][number]): string => {
+  if (sheetProtection(s as CanvasSheet)?.mode !== 'block') return ''
+  const said = (s as { protect?: { allow?: unknown } }).protect?.allow, allow = ALLOWED.filter((k) => Array.isArray(said) && said.includes(k))
+  return `<sheetProtection sheet="1" objects="1" scenarios="1"${allow.map((k) => ` ${k}="0"`).join('')}${mayFilter(s as CanvasSheet) ? ' autoFilter="0"' : ''}/>`
+}
+/** What Excel may allow on a protected sheet, by the names of its attributes. dash allows none of it and keeps it (`protect.allow`). */
+const ALLOWED = ['formatCells', 'formatColumns', 'formatRows', 'insertColumns', 'insertRows', 'insertHyperlinks', 'deleteColumns', 'deleteRows', 'sort', 'pivotTables'] as const
 
 const cutTo = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0, n - 1)}…`)
 /** An address as Excel takes one: no sign in it that a URI may not have, and a % only before two digits. */

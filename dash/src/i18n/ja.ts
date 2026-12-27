@@ -1678,6 +1678,7 @@ export const ja: Catalog = {
   "Show the list": "一覧を表示",
   "What the last Excel import changed": "直近の Excel インポートで変わった点",
   "No Excel file has been imported in this window yet.": "このウィンドウではまだ Excel ファイルが読み込まれていません。",
+  "“{sheet}” is protected in Excel, and here too, against changes by mistake. A password is not kept: anybody can take the protection off. Excel allows some changes there all the same, such as formatting or inserting rows; dash does not, and an export says them again.": "「{sheet}」は Excel で保護されており、ここでも誤った変更を防ぐために保護されます。パスワードは保持されないため、誰でも保護を解除できます。Excel では書式設定や行の挿入など一部の変更が許可されていますが、dash では許可されません。書き出すと、その許可は再び含まれます。",
   "“{sheet}” is hidden in Excel. dash shows it, and so does everybody’s copy of this workbook. An export to Excel hides it again.": "「{sheet}」は Excel で非表示になっています。dash では表示され、このブックを受け取った人全員にも見えます。Excel に書き出すと再び非表示になります。",
   "“{sheet}” was hidden in Excel and is hidden in the export too. Whoever gets the file can show it.": "「{sheet}」は Excel で非表示だったため、書き出しでも非表示です。ファイルを受け取った人は表示できます。",
   "“{sheet}” was hidden in Excel and is shown in the export, because Excel does not open a workbook without a sheet that is shown.": "「{sheet}」は Excel で非表示でしたが、表示シートのないブックは Excel で開けないため、書き出しでは表示されます。",

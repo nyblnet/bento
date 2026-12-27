@@ -1678,6 +1678,7 @@ export const zhHant: Catalog = {
   "Show the list": "顯示清單",
   "What the last Excel import changed": "上次 Excel 匯入時的變化",
   "No Excel file has been imported in this window yet.": "此視窗中尚未匯入任何 Excel 檔案。",
+  "“{sheet}” is protected in Excel, and here too, against changes by mistake. A password is not kept: anybody can take the protection off. Excel allows some changes there all the same, such as formatting or inserting rows; dash does not, and an export says them again.": "「{sheet}」在 Excel 中受保護，在這裡也受保護，以防誤改。密碼不會保留：任何人都可以取消保護。Excel 仍允許在其中進行某些變更，例如設定格式或插入列；dash 不允許，匯出時會重新寫入這些許可。",
   "“{sheet}” is hidden in Excel. dash shows it, and so does everybody’s copy of this workbook. An export to Excel hides it again.": "「{sheet}」在 Excel 中是隱藏的。dash 會顯示它，收到此活頁簿的每個人也都能看到。匯出到 Excel 時會再次隱藏。",
   "“{sheet}” was hidden in Excel and is hidden in the export too. Whoever gets the file can show it.": "「{sheet}」在 Excel 中是隱藏的，在匯出檔中也是隱藏的。收到檔案的人可以將其顯示。",
   "“{sheet}” was hidden in Excel and is shown in the export, because Excel does not open a workbook without a sheet that is shown.": "「{sheet}」在 Excel 中是隱藏的，但在匯出檔中會顯示，因為 Excel 無法開啟沒有可見工作表的活頁簿。",
