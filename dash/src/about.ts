@@ -49,6 +49,7 @@ import { openSettings, updateWaiting, type SettingsHooks } from './settings.ts'
 import { APP_VERSION } from '../../kernel/src/update.ts'
 import { canWriteInPlace, isBodySealed, openedFileName } from '../../kernel/src/save.ts'
 import { addVersion, listVersions } from '../../kernel/src/autosave.ts'
+import { showChangesSince } from './cellhistoryui.ts'
 // CIRCULAR, DELIBERATELY, and safe: recovery.ts imports `planReplace` from
 // here. Both directions are used only inside function bodies — nothing at
 // the time either is called, under Node's loader and Vite's bundler alike.
@@ -371,7 +372,17 @@ export function openVersionHistory(hooks: AboutHooks): void {
         // a way back AFTER, when the reader can see what they agreed to.
         offerUndoRestore(hooks, before, t('Restored the version from {when}.', { when: stamp }))
       })
-      return b
+      // SHOW CHANGES (cellhistoryui.ts): mark the cells that differ from this
+      // version, without restoring anything. Beside the row, not inside it —
+      // a button inside a button is not a thing.
+      const show = document.createElement('button')
+      show.className = 'dx-btn dx-about-vershow'
+      show.textContent = t('Show changes')
+      show.addEventListener('click', () => { if (showChangesSince(snap.at, snap.json)) close() })
+      const line = document.createElement('div')
+      line.className = 'dx-about-verline'
+      line.append(b, show)
+      return line
     }))
   })
   const foot = d.actions(d.button(t('Close'), close))

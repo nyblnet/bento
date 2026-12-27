@@ -590,6 +590,9 @@ export class Grid {
    */
   private findHits = new Set<string>()
   private findCur = ''
+  /** "Show changes" (cellhistoryui.ts): A1 keys per spreadsheet id that differ
+   *  from a kept version. View state, never the document's. */
+  private changeMarks: ReadonlyMap<string, ReadonlySet<string>> | null = null
   onSelectionChange?: (summary: string, ref: string, value: string) => void
   onContextMenu?: (row: number, col: number, x: number, y: number) => void
   onFilterMenu?: (colId: string, x: number, y: number) => void
@@ -2621,6 +2624,12 @@ export class Grid {
     this.paint()
   }
 
+  /** Mark the spreadsheet cells "Show changes" found; null clears. */
+  setChangeMarks(m: ReadonlyMap<string, ReadonlySet<string>> | null): void {
+    this.changeMarks = m
+    this.paint()
+  }
+
   clearFindMarks(): void {
     if (!this.findHits.size && !this.findCur) return
     this.findHits = new Set()
@@ -2882,6 +2891,7 @@ export class Grid {
         const hit = this.findHits.has(fk)
           ? (this.findCur === fk ? ' dg-find dg-find-cur' : ' dg-find')
           : ''
+        const chg = this.changeMarks?.get(s.id)?.has(key) ? ' dg-changed' : ''
         let st = `width:${this.canvasColW(s, c)}px;text-align:${canvasAlign(cell, v)}${hst}`
         // A TALL ROW CENTRES ITS TEXT — unless the cell WRAPS, and then this
         // same line hides it. `line-height` set to the row height is how one
@@ -2910,7 +2920,7 @@ export class Grid {
         const dvTitle = why !== null ? ` title="${esc(why)}"` : ''
         cells.push(
           `<div class="dg-cell${cell?.note ? ' dg-noted' : ''}${isErr(v) ? ' dg-err' : ''}` +
-          `${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${dvCls}"${dvTitle} ` +
+          `${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}${chg}${dvCls}"${dvTitle} ` +
           `role="gridcell" aria-colindex="${ariaColIndex(c)}" aria-selected="${inSel}" ` +
           `tabindex="${isCursor ? 0 : -1}" ` +
           `data-ci="${c}" data-key="${key}" style="${st}">` +

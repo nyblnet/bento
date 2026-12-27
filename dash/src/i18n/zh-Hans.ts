@@ -7,6 +7,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Cell history": "单元格历史记录",
+  "(empty)": "（空）",
+  "Now": "当前",
+  "Last changed by you, in this tab.": "最后修改者：你（此标签页）。",
+  "Last changed by {name}.": "最后修改者：{name}。",
+  "a collaborator": "一位协作者",
+  "Last changed by someone who is not here now.": "最后修改者：当前不在场的人。",
+  "A password-protected workbook keeps no local versions, so it has no cell history.": "受密码保护的工作簿不保留本地版本，因此没有单元格历史记录。",
+  "Reading the versions kept in this browser…": "正在读取此浏览器中保留的版本…",
+  "No earlier values of this cell are kept in this browser.": "此浏览器中没有保留此单元格的早期值。",
+  "recorded {when}": "记录于 {when}",
+  "Earlier values come from the versions this browser keeps, about one per two minutes of editing — never from the file, never online.": "早期值来自此浏览器保留的版本，大约每编辑两分钟保留一个——从不来自文件，也从不联网。",
+  "Hide changes": "隐藏更改",
+  "{n} cell(s) changed since {when}": "自 {when} 以来有 {n} 个单元格发生更改",
+  "Show changes": "显示更改",
+  "Show edit history": "显示编辑历史记录",
+  "History": "历史记录",
   "(Blanks)": "（空白）",
   "(Select all)": "（全选）",
   "(blank)": "（空白）",

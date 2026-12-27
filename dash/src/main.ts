@@ -38,6 +38,7 @@ import { mountPanels, KIT, type Panels } from './panels.ts'
 import { installStory, closeStoryEditor } from './story.ts'
 import { Dashboard } from './dashboard.ts'
 import { SyncSession } from './sync/session.ts'
+import { mountCellHistory } from './cellhistoryui.ts'
 import { ShareUi } from './shareui.ts'
 import { readingCopy, inviteCopy, readerCopy, type ShareKind } from './share.ts'
 import { installTopbar, shutMenus } from './topbar.ts'
@@ -1671,6 +1672,8 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   const sync = new SyncSession(store)
   setRidBlock(ridBase(ridBlockFor(sync.actor)))
   ;(window as unknown as Record<string, unknown>).__sync = sync
+  // Cell history + Show changes: read the version timeline and these registers.
+  mountCellHistory({ store, grid, sync, app })
 
   store.on('doc', markDirty)
   // sharing switched on/off or keys rotated: no data edit, but the file is behind

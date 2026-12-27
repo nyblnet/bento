@@ -7,6 +7,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Cell history": "儲存格歷程記錄",
+  "(empty)": "（空白）",
+  "Now": "目前",
+  "Last changed by you, in this tab.": "最後修改者：你（此分頁）。",
+  "Last changed by {name}.": "最後修改者：{name}。",
+  "a collaborator": "一位協作者",
+  "Last changed by someone who is not here now.": "最後修改者：目前不在場的人。",
+  "A password-protected workbook keeps no local versions, so it has no cell history.": "受密碼保護的活頁簿不保留本機版本，因此沒有儲存格歷程記錄。",
+  "Reading the versions kept in this browser…": "正在讀取此瀏覽器中保留的版本…",
+  "No earlier values of this cell are kept in this browser.": "此瀏覽器中沒有保留此儲存格的先前值。",
+  "recorded {when}": "記錄於 {when}",
+  "Earlier values come from the versions this browser keeps, about one per two minutes of editing — never from the file, never online.": "先前的值來自此瀏覽器保留的版本，大約每編輯兩分鐘保留一個——絕不來自檔案，也絕不連線。",
+  "Hide changes": "隱藏變更",
+  "{n} cell(s) changed since {when}": "自 {when} 以來有 {n} 個儲存格變更",
+  "Show changes": "顯示變更",
+  "Show edit history": "顯示編輯歷程記錄",
+  "History": "歷程記錄",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",

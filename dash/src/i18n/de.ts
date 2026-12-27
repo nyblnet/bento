@@ -7,6 +7,23 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "Cell history": "Zellverlauf",
+  "(empty)": "(leer)",
+  "Now": "Jetzt",
+  "Last changed by you, in this tab.": "Zuletzt geändert von Ihnen, in diesem Tab.",
+  "Last changed by {name}.": "Zuletzt geändert von {name}.",
+  "a collaborator": "einer Person aus der Sitzung",
+  "Last changed by someone who is not here now.": "Zuletzt geändert von jemandem, der gerade nicht da ist.",
+  "A password-protected workbook keeps no local versions, so it has no cell history.": "Eine passwortgeschützte Arbeitsmappe behält keine lokalen Versionen und hat daher keinen Zellverlauf.",
+  "Reading the versions kept in this browser…": "Die in diesem Browser gespeicherten Versionen werden gelesen…",
+  "No earlier values of this cell are kept in this browser.": "In diesem Browser sind keine früheren Werte dieser Zelle gespeichert.",
+  "recorded {when}": "erfasst {when}",
+  "Earlier values come from the versions this browser keeps, about one per two minutes of editing — never from the file, never online.": "Frühere Werte stammen aus den Versionen, die dieser Browser behält — etwa eine pro zwei Minuten Bearbeitung —, nie aus der Datei, nie online.",
+  "Hide changes": "Änderungen ausblenden",
+  "{n} cell(s) changed since {when}": "{n} Zelle(n) geändert seit {when}",
+  "Show changes": "Änderungen anzeigen",
+  "Show edit history": "Bearbeitungsverlauf anzeigen",
+  "History": "Verlauf",
   "(Blanks)": "(Leer)",
   "(Select all)": "(Alle auswählen)",
   "(blank)": "(leer)",
