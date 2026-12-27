@@ -181,8 +181,15 @@ console.log('\nthe matrix')
     'nor on a pivot sheet, nor when the grid points at nothing')
   ok(workbook.every((a) => KINDS.every((k) => actionApplies(a, k))),
     'every workbook action runs whatever is on screen')
-  ok(dataset.length + workbook.length === ACTION_IDS.length,
-    `and between them that is the whole table (${dataset.length} + ${workbook.length} = ${ACTION_IDS.length})`)
+  // Both kinds of SHEET, and no other: Flash Fill writes a column of cells,
+  // which a dataset and a spreadsheet each have and a pivot does not.
+  const sheets: ActionId[] = ['flashfill']
+  ok(sheets.every((a) => actionApplies(a, 'table') && actionApplies(a, 'canvas')),
+    'Flash Fill runs on a dataset AND a spreadsheet')
+  ok(sheets.every((a) => !actionApplies(a, 'pivot') && !actionApplies(a, '')),
+    'but not on a pivot sheet, nor when the grid points at nothing')
+  ok(dataset.length + workbook.length + sheets.length === ACTION_IDS.length,
+    `and between them that is the whole table (${dataset.length} + ${workbook.length} + ${sheets.length} = ${ACTION_IDS.length})`)
 
   // The two that are easy to get backwards, called out by name. `import-xlsx`
   // ADDS sheets and cannot care what is on screen; `export` (CSV) writes the

@@ -80,6 +80,7 @@ const LABELS: Record<string, [Section, string]> = {
   'tab': ['enter', 'Commit and move right — inside a selected block, walk the block'],
   'tab.back': ['enter', 'Commit and move left'],
   'fill': ['enter', 'Fill the selection down from its top row'],
+  'flashFill': ['enter', 'Flash Fill — learn from the example typed beside your data and fill the rest of the column'],
   'clear': ['enter', 'Clear the selected cells'],
   'cancel': ['enter', 'Cancel what you are editing'],
 

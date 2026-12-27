@@ -534,7 +534,7 @@ export type ActionId =
   | 'formula' | 'chart' | 'viz3d' | 'pivot' | 'dashboard' | 'story' | 'comment'
   | 'undo' | 'redo'
   | 'import' | 'export' | 'import-xlsx' | 'export-xlsx'
-  | 'print'
+  | 'print' | 'flashfill'
   | 'save' | 'about' | 'help'
 
 /**
@@ -601,6 +601,11 @@ export const ACTIONS: Readonly<Record<ActionId, ActionRule>> = {
     why: (k) => k === 'canvas'
       ? t('A CSV is one header row and one row per row. A spreadsheet has no columns to name — make a range into a dataset first.')
       : t('A CSV is one header row and one row per row, and this sheet has no columns to name.'),
+  },
+  // Flash Fill writes a column of cells, and both kinds have one.
+  flashfill: {
+    on: ['table', 'canvas'],
+    why: () => t('Flash Fill fills a column of a dataset or a spreadsheet, and this sheet is neither.'),
   },
   // Workbook-scoped, every one of them: they are about the FILE, and the sheet
   // in front of the reader cannot make them wrong. Excel disables none of these

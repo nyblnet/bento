@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Flash Fill": "フラッシュ フィル",
+  "Fill the column from the example typed beside your data (⌘E)": "データの隣に入力した例をもとに列を埋めます (⌘E)",
+  "Flash Fill needs an example: type the result you want in a cell beside your data, then press ⌘E.": "フラッシュ フィルには例が必要です。データの隣のセルに目的の結果を入力してから ⌘E を押してください。",
+  "A computed column is defined by its formula; Flash Fill writes values.": "計算列は数式で定義されています。フラッシュ フィルは値を書き込みます。",
+  "Flash Fill found no empty cells to fill.": "フラッシュ フィルで埋める空のセルが見つかりませんでした。",
+  "Flash Fill didn’t find a pattern. Type one or two more examples and press ⌘E again.": "フラッシュ フィルでパターンが見つかりませんでした。例をあと 1〜2 個入力して、もう一度 ⌘E を押してください。",
+  "Flash Fill changed {n} cells": "フラッシュ フィルで {n} 個のセルを変更しました",
+  "Flash Fill fills a column of a dataset or a spreadsheet, and this sheet is neither.": "フラッシュ フィルはデータセットまたはスプレッドシートの列を埋めます。このシートはどちらでもありません。",
+  "Flash Fill — learn from the example typed beside your data and fill the rest of the column": "フラッシュ フィル — データの隣に入力した例から学習し、列の残りを埋めます",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",

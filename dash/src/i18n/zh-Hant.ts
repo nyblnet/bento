@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Flash Fill": "快速填入",
+  "Fill the column from the example typed beside your data (⌘E)": "根據在資料旁輸入的範例填入該欄 (⌘E)",
+  "Flash Fill needs an example: type the result you want in a cell beside your data, then press ⌘E.": "快速填入需要一個範例：在資料旁的儲存格中輸入想要的結果，然後按 ⌘E。",
+  "A computed column is defined by its formula; Flash Fill writes values.": "計算欄由其公式定義；快速填入寫入的是值。",
+  "Flash Fill found no empty cells to fill.": "快速填入沒有找到可填入的空白儲存格。",
+  "Flash Fill didn’t find a pattern. Type one or two more examples and press ⌘E again.": "快速填入找不到模式。請再輸入一兩個範例，然後再按一次 ⌘E。",
+  "Flash Fill changed {n} cells": "快速填入變更了 {n} 個儲存格",
+  "Flash Fill fills a column of a dataset or a spreadsheet, and this sheet is neither.": "快速填入用於填入資料集或試算表中的欄，而此工作表兩者皆非。",
+  "Flash Fill — learn from the example typed beside your data and fill the rest of the column": "快速填入 — 從資料旁輸入的範例中學習，並填入該欄的其餘部分",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",

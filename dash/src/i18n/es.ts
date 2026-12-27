@@ -7,6 +7,15 @@
 import type { Catalog } from '../i18n.ts'
 
 export const es: Catalog = {
+  "Flash Fill": "Relleno rápido",
+  "Fill the column from the example typed beside your data (⌘E)": "Rellenar la columna a partir del ejemplo escrito junto a tus datos (⌘E)",
+  "Flash Fill needs an example: type the result you want in a cell beside your data, then press ⌘E.": "El relleno rápido necesita un ejemplo: escribe el resultado que quieres en una celda junto a tus datos y pulsa ⌘E.",
+  "A computed column is defined by its formula; Flash Fill writes values.": "Una columna calculada se define por su fórmula; el relleno rápido escribe valores.",
+  "Flash Fill found no empty cells to fill.": "El relleno rápido no encontró celdas vacías que rellenar.",
+  "Flash Fill didn’t find a pattern. Type one or two more examples and press ⌘E again.": "El relleno rápido no encontró un patrón. Escribe uno o dos ejemplos más y vuelve a pulsar ⌘E.",
+  "Flash Fill changed {n} cells": "El relleno rápido cambió {n} celdas",
+  "Flash Fill fills a column of a dataset or a spreadsheet, and this sheet is neither.": "El relleno rápido rellena una columna de un conjunto de datos o de una hoja de cálculo, y esta hoja no es ninguna de las dos.",
+  "Flash Fill — learn from the example typed beside your data and fill the rest of the column": "Relleno rápido — aprender del ejemplo escrito junto a tus datos y rellenar el resto de la columna",
   "(Blanks)": "(En blanco)",
   "(Select all)": "(Seleccionar todo)",
   "(blank)": "(en blanco)",
