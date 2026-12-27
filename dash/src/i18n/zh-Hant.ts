@@ -7,6 +7,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "More kinds of sheet": "更多工作表類型",
+  "New spreadsheet": "新增試算表",
+  "New table (dataset)": "新增表格（資料集）",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",

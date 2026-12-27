@@ -7,6 +7,9 @@
 import type { Catalog } from '../i18n.ts'
 
 export const de: Catalog = {
+  "More kinds of sheet": "Weitere Blattarten",
+  "New spreadsheet": "Neues Tabellenblatt",
+  "New table (dataset)": "Neue Tabelle (Datensatz)",
   "(Blanks)": "(Leer)",
   "(Select all)": "(Alle auswählen)",
   "(blank)": "(leer)",

@@ -12,6 +12,16 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **＋ adds a grid.** One click on ＋ beside the sheet tabs now adds a
+  spreadsheet named SheetN and puts the cursor on A1, ready to type — as in
+  Excel and Google Sheets. Shift+F11 does the same (not while typing in a
+  field or with a dialog open). It used to open a chooser
+  whose plain choice was a dataset; that chooser now sits on the ▾ beside ＋
+  (or a right-click on ＋), offering "New spreadsheet" and "New table
+  (dataset)". Existing datasets are unchanged.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.
