@@ -349,7 +349,7 @@ function tokenize(fmt: string): Tok[] {
 }
 
 const nameCache = new Map<string, string[]>()
-function names(locale: string | undefined, what: 'month' | 'weekday', width: 'long' | 'short'): string[] {
+export function names(locale: string | undefined, what: 'month' | 'weekday', width: 'long' | 'short'): string[] {
   const key = `${locale ?? ''}|${what}|${width}`
   const hit = nameCache.get(key)
   if (hit) return hit

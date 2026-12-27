@@ -19,7 +19,7 @@
 // is only honest if changing the type is one click away, so the header carries
 // the type as a control, not a label.
 
-import { formatValue, formatTemporalValue, alignFor, TYPE_LABEL, AGG_SHORT } from './format.ts'
+import { formatValue, formatTemporalValue, shownCode, codeColor, alignFor, TYPE_LABEL, AGG_SHORT } from './format.ts'
 import { isTemporal } from './datetime.ts'
 import type { CanvasCell, CanvasSheet, CellOverride, Column, ColumnType, Sheet, TableSheet } from './model.ts'
 import { appearanceCss } from './cellfmt.ts'
@@ -538,6 +538,9 @@ export function canvasHasFormulas(sheet: CanvasSheet): boolean {
 export function canvasShown(cell: CanvasCell | undefined, v: unknown): string {
   if (isErr(v)) return String(v)
   if (v === undefined || v === null || v === '') return ''
+  // a full Excel code (numfmt.ts): sections, scaling, fractions, [h]:mm, @
+  const coded = shownCode(v, cell?.format)
+  if (coded) return coded.text
   // a date or time under a date/time pattern (`dd mmm yyyy`, `h:mm AM/PM`)
   const moment = formatTemporalValue(v, cell?.format)
   if (moment !== null) return moment
@@ -1538,6 +1541,10 @@ export class Grid {
           // override that sets nothing emits nothing, so a conditional
           // format's background survives untouched.
           st += appearanceCss(over)
+          // the column code's section colour (`[Red]`), as formatValue reads it
+          const fcc = typeof v === 'number' && alignFor(c.type) === 'right' &&
+            !(c.type === 'percent' && !c.format?.includes('%')) ? codeColor(v, c.format) : undefined
+          if (fcc) st += `;color:${fcc}`
           const bar = dataBarHtml(cf)
           const shown = isErr(v) ? String(v) : formatValue(v, c)
           const fz = this.freeze(ci)
@@ -2903,6 +2910,9 @@ export class Grid {
         // loop above calls the same function. Two paint sites with two ideas
         // of what "bold" means is how they drifted the first time.
         st += appearanceCss(cell)
+        // a code's section colour (`[Red]`) — a fixed palette value, never file text
+        const fc = isErr(v) ? undefined : codeColor(v, cell?.format)
+        if (fc) st += `;color:${fc}`
         const rule = dvRules.length ? canvasRuleAt(dvRules, i, c) : null
         const why = rule ? violationOf(rule, v) : null
         const dvCls = (why !== null ? ` ${INVALID_CLASS}` : '') + (rule && hasDropdown(rule) ? ' dv-list' : '')

@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const ja: Catalog = {
+  "Excel format code: positive;negative;zero;text sections, [Red] colours, [>=100] conditions": "Excel の表示形式コード: 正;負;ゼロ;文字列 のセクション、[Red] の色、[>=100] の条件",
   "(Blanks)": "（空白）",
   "(Select all)": "（すべて選択）",
   "(blank)": "(空白)",

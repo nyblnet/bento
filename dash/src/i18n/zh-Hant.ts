@@ -7,6 +7,7 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Excel format code: positive;negative;zero;text sections, [Red] colours, [>=100] conditions": "Excel 格式代碼：正數;負數;零;文字 四個區段，[Red] 色彩，[>=100] 條件",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",

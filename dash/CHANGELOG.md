@@ -12,6 +12,23 @@ There is no server, so a break here would be permanent.
 bento.page; the versions are tagged development milestones, and the README's
 status is the authority. The first published version will say so here.
 
+## [Unreleased]
+
+- **Custom number formats speak Excel's whole code language.** Number format ▸
+  Custom… takes any Excel format code and the cell shows exactly what Excel
+  shows: up to four sections (positive;negative;zero;text), `[Red]`/`[Blue]`/
+  `[Color10]` colours, `[>=1000]` conditions, `0 # ?` placeholders, thousands
+  grouping and scaling (`0.0,,"M"` prints 1.2M), percent, `0.00E+00`,
+  fractions (`# ?/?`, `# ??/16`), literal text, `_)` spacing, `@`, and dates
+  and times down to `[h]:mm` elapsed hours and `ss.000`. The sample under the
+  Pattern field previews as the code is typed, in its colour, with example
+  codes to pick from. TEXT() uses the same engine, so it now matches Excel
+  for negatives (`-$1,234.50`, not `$-1,234.50`), rounding (1.005 is 1.01)
+  and every case above; a column imported from .xlsx keeps its code and now
+  displays it rather than an approximation. Separators and month names stay
+  the reader's own. No format change: the code is the `format` string dash
+  already stores, so an older dash keeps it intact.
+
 ## [0.3.0] — unreleased
 
 The version that came out of watching somebody use 0.2.0.
