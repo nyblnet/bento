@@ -284,10 +284,17 @@ const git = (...a: string[]) => execFileSync('git', ['-C', ROOT, ...a], { encodi
 const has = (ref: string) => { try { git('cat-file', '-e', `${ref}^{commit}`); return true } catch { return false } }
 console.log(`\nadditivity: the previous build (main@${OLD.slice(0, 8)})`)
 if (!has(OLD)) {
-  try {
-    const why = shallowFetch(ROOT, ['origin', OLD])
-    if (why) console.log(`  (not in this clone and not fetched: ${why}. Run: git fetch origin ${OLD})`)
-  } catch (e) { console.log(`  (fetch failed: ${String((e as Error).message).split('\n')[0]})`) }
+  // (other rigs fetch at the same moment, and git lets one of them do it at a time: `shallow.lock`. Three tries, and then it is a failure
+  // all the same)
+  for (let n = 1; n <= 3 && !has(OLD); n++) {
+    try {
+      const why = shallowFetch(ROOT, ['origin', OLD])
+      if (why) { console.log(`  (not in this clone and not fetched: ${why}. Run: git fetch origin ${OLD})`); break }
+    } catch (e) {
+      console.log(`  (fetch ${n} of 3 failed: ${String((e as Error).message).split('\n')[0]})`)
+      if (n < 3) await new Promise((r) => setTimeout(r, n * 3000))
+    }
+  }
 }
 ok(has(OLD), `the old code is here to test against (${OLD.slice(0, 8)}) — a rig that cannot find it proves nothing, so this is a failure, not a skip`)
 if (has(OLD)) {
