@@ -24985,3 +24985,10 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **SHEET counts every tab**, also those an Excel file does not get (a dashboard), so there it may say another number.
 - **Which of them go to an Excel table as formulas** is a list of its own (`excelsafe.ts`), shorter than forty: only those that came out alike in LibreOffice, and none that decides something by the last digit.
 - **Known to be otherwise than in Excel:** ISODD, ISEVEN and QUOTIENT take a range cell by cell, where Excel, as far as we know, says #VALUE!; `ISFORMULA` of its own cell is a circle; SORTBY over whole columns by something worked out (`SORTBY(A:A, LEN(B:B))`) is refused with #VALUE!; an error written into a formula as `#REF!` is the answer of all of it. In a calculated column GCD, LCM, SUMSQ and the means read whole columns, as SUM does here.
+
+## 2026-12-27 — dash: a new line in a cell, and more of Excel's keys
+
+- **A text of several lines typed in a spreadsheet is wrapped**, as Excel does it, and its row grows with it by the same step that widens a column for a number (`widening` in grid.ts): one undo takes both back, a height somebody has set stays. A dataset keeps the line break and shows one line.
+- **The formula bar is a textarea.** An `<input>` dropped the line breaks of what it was given, so a letter changed there joined the lines.
+- **Keys the browser needs are not taken**: F5, and the zoom (Ctrl with 0, minus, plus). So hiding columns, and inserting and deleting, have no key; the card says where they are. ⌘9 on a Mac is the browser's too, ⌃9 is not.
+- **F4 reads the last edit itself** (`lastOf` in `dash/src/keycmds.ts`), so it repeats a look or a format wherever it was set. After anything else it does nothing.

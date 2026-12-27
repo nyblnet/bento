@@ -210,7 +210,7 @@ export function appearanceCss(cell: Appearance | undefined | null): string {
   if (cell.bold) st += ';font-weight:600'
   if (cell.italic) st += ';font-style:italic'
   if (cell.underline) st += ';text-decoration:underline'
-  if (cell.wrap) st += ';white-space:normal;overflow-wrap:anywhere'
+  if (cell.wrap) st += ';white-space:pre-wrap;overflow-wrap:anywhere'
   const edges = normaliseEdges(cell.border)
   if (edges) {
     const style = (BORDER_STYLES as readonly string[]).includes(String(cell.borderStyle))

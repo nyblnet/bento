@@ -106,6 +106,8 @@ import { checkHtml, checkState, chipHtml, chipIndex, isCheckCell, toggleCells, c
  * anything that renders before the grid mounts.
  */
 const ROW_H = 20
+/** a line of a text of several: 1.35 of its letters */
+const LINE_H = 18
 
 /** A rectangle on the sizer, in px — what an overlay positions by. */
 export interface PeerRect { left: number; top: number; width: number; height: number }
@@ -814,14 +816,29 @@ export class Grid {
    */
   private widening(patches: readonly Patch[]): Patch[] {
     if (!this.host.isConnected || this.showFormulas) return []
-    const id = this.sheetId, need = this.narrow(patches, (key, w) => w === undefined || w === null || this.widened.get(`${id}!${key}`) === w)
-    if (!need.size) return []
+    const id = this.sheetId, tall = this.short(patches), need = this.narrow(patches, (key, w) => w === undefined || w === null || this.widened.get(`${id}!${key}`) === w)
+    if (!need.size && !tall.size) return []
     const s = this.canvas ? null : cols(this.sheet)
     const out: Patch[] = s ? [...need].map(([ci, w]) => ({ ...resizeColumn(this.sheet, s[ci].id, w), fits: true }) as Patch)
-      : [{ op: 'setCanvasSizes', sheet: id, cols: Object.fromEntries([...need].map(([c, w]) => [colToLetters(c), w])), fits: true }]
+      : [need.size ? { op: 'setCanvasSizes', sheet: id, cols: Object.fromEntries([...need].map(([c, w]) => [colToLetters(c), w])), fits: true } as Patch : null,
+        tall.size ? { op: 'setCanvasSizes', sheet: id, rows: Object.fromEntries(tall), fits: true } as Patch : null].filter((p) => p !== null)
     if (protectionHits(this.store.doc, out).length) return []
     for (const [c, w] of need) this.widened.set(`${id}!${s ? s[c].id : colToLetters(c)}`, w)
+    for (const [r, h] of tall) this.widened.set(`${id}!${r}`, h)
     return out
+  }
+  /** The rows too low for a text of several lines that was just written, and the height it needs. A height somebody has set stays. */
+  private short(patches: readonly Patch[]): Map<string, number> {
+    const need = new Map<string, number>(), cv = this.canvas, ms = cv ? mergesOf(cv) : []
+    for (const p of patches) if (cv && p.op === 'setCanvasCells' && p.sheet === cv.id) for (const k in p.cells) {
+      const v = p.cells[k]?.wrap ? p.cells[k]!.v : undefined
+      if (typeof v !== 'string' || !v.includes('\n')) continue
+      const at = ms.length ? canvasPos(k) : null
+      if (at && mergeAt(ms, at.row, at.col)) continue // (no height of one row is the merged cell's)
+      const r = k.replace(/\D+/, ''), has = cv.rows?.[r], h = Math.min(400, v.split('\n').length * LINE_H + 9)
+      if (has === undefined || has === null || this.widened.get(`${cv.id}!${r}`) === has) if (h > Math.max(Number(has ?? ROW_H), need.get(r) ?? 0)) need.set(r, h)
+    }
+    return need
   }
   /** The columns too narrow for what the patches wrote, and the width each needs. `at`: were they that wide. `skip`: not these cells. */
   private narrow(patches: readonly Patch[], free: (key: string, w: unknown) => boolean, at?: number, skip?: ReadonlySet<string>): Map<number, number> {
@@ -1125,6 +1142,7 @@ export class Grid {
     // In-cell formula help (fnassist.ts): the function list, the argument
     // tooltip and F4, on whichever cell editor is open. Its own rewrite of the
     // text ends any pointing, as a typed key does.
+    this.scroller.addEventListener('input', (e) => { const c = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('.dg-editing') : null; if (c) lined(c) }, true)
     attachFormulaAssist(this.scroller, (x) => (x as HTMLElement | null)?.closest?.('.dg-editing') ?? null, () => this.endPoint())
     // A CLIPPED CELL HAD NO WAY TO BE READ. `.dg-cell` is
     // `overflow:hidden; text-overflow:ellipsis`, so a value wider than its
@@ -1686,6 +1704,7 @@ export class Grid {
       Object.assign(cell.dataset, drawn.dataset) // its row may have moved
       const refused = cell.classList.contains('dv-refused')
       cell.className = `${drawn.className} dg-editing${refused ? ' dv-refused' : ''}`
+      lined(cell)
       cell.style.cssText = drawn.style.cssText
       drawn.parentElement!.insertBefore(cell, drawn)
       drawn.remove()
@@ -2369,7 +2388,7 @@ export class Grid {
    * the in-cell editor makes, so the bar is not the door that lets `=A11+` in.
    */
   /** The formula bar (main.ts): references can be put into it by a click; is it left with all that was typed in it? */
-  bar: HTMLInputElement | null = null
+  bar: HTMLTextAreaElement | null = null
   leaveBar?: () => boolean
   /** The cell that is open in the grid is left, with what was typed in it. False: it cannot be entered as it is. */
   leaveCell(): boolean {
@@ -3246,9 +3265,12 @@ export class Grid {
         }
         return true
       }
+      case 'numberFormat': case 'outline': case 'hideRows': case 'repeat': case 'insertFunction': this.onCommand?.(a); return true
       default: return false
     }
   }
+  /** the keys that write a format, a line or a formula (keycmds.ts, main.ts) */
+  onCommand?: (a: Action) => void
 
   /**
    * Excel keys INSIDE a cell editor: ⌘Enter commits into the whole selection
@@ -3257,7 +3279,8 @@ export class Grid {
    */
   private editorKey(e: KeyboardEvent, cell: HTMLElement, finish: (write: boolean) => void): boolean {
     const cmd = e.metaKey || e.ctrlKey
-    if (e.key === 'Enter' && cmd && !e.altKey) {
+    if (e.key === 'Enter' && e.altKey) { e.preventDefault(); if (this.cvEditing?.pt?.rid !== -1) this.lineBreak(cell); return true } // (a heading is one line)
+    if (e.key === 'Enter' && cmd) {
       e.preventDefault()
       if (!this.sel.isRange()) { finish(true); return true }
       const text = cell.textContent ?? ''
@@ -3278,6 +3301,16 @@ export class Grid {
       return true
     }
     return false
+  }
+
+  /** Alt+Enter: the next line of the same text. */
+  private lineBreak(cell: HTMLElement): void {
+    const c = this.caretIn(cell), text = cell.textContent ?? '', at = c ?? { start: text.length, end: text.length }
+    this.point = null
+    cell.textContent = `${text.slice(0, at.start)}\n${text.slice(at.end)}`
+    lined(cell)
+    this.setCaret(cell, at.start + 1, at.start + 1)
+    cell.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertLineBreak' }))
   }
 
   /** ⌘1 and ⇧F2 open things the grid does not own; main.ts wires them. */
@@ -4198,7 +4231,7 @@ export class Grid {
   }
 
   /** What a canvas cell IS — the formula source when it has one. The formula bar. */
-  private cvSourceAt(row: number, col: number): string {
+  cvSourceAt(row: number, col: number): string {
     const s = this.canvas
     if (!s) return ''
     const ph = this.placed.length ? placedHit(this.placed, row, col) : null
@@ -4449,7 +4482,7 @@ export class Grid {
     const source = this.showFormulas && cell?.f ? cell.f : null // ctrl+` shows the formula, whatever it draws
     const all = canvasShown(cell, v), fit = inRoom(this.table, v, { type: 'number', format: cell?.format }, oneLine(all), px - (list ? CHIP : 0) - edgeRoom(cell?.border), cell?.bold === true, !list && free)
     const face = source !== null ? esc(source) : this.cellFace(isCheckCell(cell) ? checkState(v) : null,
-      cell?.f !== undefined, rule, v, esc(cell?.wrap && fit.whole === undefined ? all : fit.text))
+      cell?.f !== undefined, rule, v, esc(cell?.wrap && fit.whole === undefined ? all.replace(/\r\n?/g, '\n') : fit.text))
     return {
       cls: `${linked ? ' dg-link' : ''}${cell?.note ? ' dg-noted' : ''}${isErr(v) ? ' dg-err' : ''}` +
         `${why !== null ? ` ${INVALID_CLASS}` : ''}${list ? ' dv-list' : ''}${xl?.cls ?? ''}`,
@@ -4492,7 +4525,7 @@ export class Grid {
       const fk = `${m.r0}:${m.c0}`
       const hit = this.findHits.has(fk) ? (this.findCur === fk ? ' dg-find dg-find-cur' : ' dg-find') : ''
       let st = `left:${left}px;top:${top}px;width:${width}px;height:${height}px;text-align:${canvasAlign(cell, v)}`
-      st += cell?.wrap ? ';line-height:1.35;white-space:normal;padding-top:3px' : `;line-height:${height - 1}px`
+      st += cell?.wrap ? ';line-height:1.35;white-space:pre-wrap;padding-top:3px' : `;line-height:${height - 1}px`
       if (width <= 0 || height <= 0) continue // every row or column of it is collapsed
       const list = filterOf(s)
       if (list && m.r0 <= list.r0 && m.r1 >= list.r0 && m.c0 <= list.c1 && m.c1 >= list.c0) st += ';padding-right:24px'
@@ -5100,7 +5133,10 @@ export class Grid {
   /** What typing `text` in a cell stores. A formula that adds up times is shown in hours,
    *  as in Excel: its answer is a part of a day, and 0.35 says 8:24 to nobody. */
   private typedCell(had: CanvasCell | undefined, text: string): CanvasCell | null {
-    const next = canvasCellEdit(had, text), cv = this.canvas
+    let next = canvasCellEdit(had, text)
+    // (several lines are shown as such, as in Excel)
+    if (typeof next?.v === 'string' && next.v.includes('\n') && !next.wrap) next = { ...next, wrap: true }
+    const cv = this.canvas
     if (!next?.f || next.format || !cv) return next
     const doc = this.store.doc, read = workbookReader(doc, { id: cv.id, value: (r, c) => this.cellValue(r, c) })
     const on = (name: string | undefined) => read(name === undefined ? cv.id : doc.sheets.find((s) => s.name.toLowerCase() === name.toLowerCase())?.id ?? '')
@@ -5268,6 +5304,7 @@ export class Grid {
     cell.classList.add('dg-editing')
     cell.contentEditable = 'true'
     cell.textContent = seed !== undefined ? seed : was
+    lined(cell)
     cell.focus()
     const range = document.createRange()
     range.selectNodeContents(cell)
@@ -5368,6 +5405,7 @@ export class Grid {
     let was = this.cvSourceAt(row, col)
     this.editorMoved = (f) => { was = f(was) }
     cell.textContent = seed !== undefined ? seed : was
+    lined(cell)
     cell.focus({ preventScroll: true }) // a scroll repaints, and the editor with it
     const range = document.createRange()
     range.selectNodeContents(cell)
@@ -6258,6 +6296,7 @@ export class Grid {
         : col.kind === 'duration' && typeof raw === 'number' ? formatDuration(raw)
           : datasetEntered(raw, col)   // the entered form, not the stored number (2.8)
     const was = cell.textContent
+    lined(cell)
     cell.focus()
     const range = document.createRange()
     range.selectNodeContents(cell)
@@ -6702,7 +6741,14 @@ const fmtNum = (n: number): string => {
 
 const esc = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-const isInput = (el: HTMLElement): el is HTMLInputElement => el.tagName === 'INPUT'
+const isInput = (el: HTMLElement): el is HTMLTextAreaElement => el.tagName === 'TEXTAREA'
+/** a text of several lines, in the editor of a cell: it is as tall as they are */
+const lined = (cell: HTMLElement): void => {
+  const text = cell.textContent ?? ''
+  if (text.includes('\n')) cell.classList.add('dg-lines'); else cell.classList.remove('dg-lines')
+  // (a browser has no place for the caret after a line break that is the last thing there; a <br> is no text)
+  if (text.endsWith('\n') && cell.lastChild?.nodeName !== 'BR') cell.append(document.createElement('br'))
+}
 /** what is in the editor: a cell of the grid, or the formula bar */
 const typedOf = (el: HTMLElement): string => (isInput(el) ? el.value : el.textContent ?? '')
 /** one row of what was copied; `up`: see `clip` */

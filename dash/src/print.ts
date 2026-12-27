@@ -117,7 +117,7 @@ import {
   type TotalSpec,
 } from './grid.ts'
 import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
-import { isHiddenByMerge, mergesOf } from './merge.ts'
+import { isHiddenByMerge, mergeAt, mergesOf } from './merge.ts'
 import { flattenPlaced } from './tableize.ts'
 import type {
   CanvasCell, CanvasSheet, Column, DashDoc, Sheet, TableSheet,
@@ -963,9 +963,14 @@ function canvasMarkup(
       if (bg) st += `background:${bg};`
       if (fg) st += `color:${fg};`
       if (cell?.bold) st += 'font-weight:600;'
+      // several lines as on the screen, and no more of them than the row is high: the pages are counted by that
+      // (a merged cell is printed in its first row, in one line as ever)
+      const lines = cell?.wrap === true && !isErr(v) && !mergeAt(merges, r, c)
+      const note = cell?.note ? '<span class="dxpr-note">•</span>' : ''
+      if (lines) st += 'white-space:pre-wrap;overflow-wrap:anywhere;vertical-align:top;line-height:1.35;'
       const cls = [chart ? 'dxpr-has-chart' : '', tag === 'th' ? 'dxpr-tcell' : '', isErr(v) ? 'dxpr-err' : ''].filter(Boolean).join(' ')
       return `<${tag} style="${st}"${cls ? ` class="${cls}"` : ''}>` +
-        `${esc(canvasShown(cell, v))}${cell?.note ? '<span class="dxpr-note">•</span>' : ''}${chart}</${tag}>`
+        `${lines ? `<div style="max-height:${rh(r)}px;overflow:hidden">${esc(canvasShown(cell, v).replace(/\r\n?/g, '\n'))}${note}</div>` : `${esc(canvasShown(cell, v))}${note}`}${chart}</${tag}>`
     })
     return `<tr${tag === 'th' ? ' class="dxpr-trow"' : ''} style="height:${rh(r)}px">` +
       `${g ? `<td class="dxpr-g">${r + 1}</td>` : ''}${cells.join('')}</tr>`

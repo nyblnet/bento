@@ -226,10 +226,19 @@ export type Action =
   | { kind: 'formatCells' }
   | { kind: 'comment' }
   | { kind: 'panel'; side: 'left' | 'right' }
+  /** Excel's formats and lines, by keycmds.ts: ⌘⇧1 to 6 and ⌘⇧`, ⌘⇧7, ⌃9 and ⌃⇧9, F4; ⌘H is find.ts's and ⇧F3 main.ts's. */
+  | { kind: 'numberFormat'; digit: string }
+  | { kind: 'outline' }
+  | { kind: 'hideRows'; show: boolean }
+  | { kind: 'repeat' }
+  | { kind: 'replace' }
+  | { kind: 'insertFunction' }
 
 /** Structurally a KeyboardEvent, so a real event passes straight in. */
 export interface KeyLike {
   key: string
+  /** which key it is, whatever is written on it: ⇧1 is `!` here and `+` there */
+  code?: string
   shiftKey?: boolean
   metaKey?: boolean
   ctrlKey?: boolean
@@ -316,6 +325,8 @@ export function keyToAction(e: KeyLike): Action | null {
      * ⌘? is deliberately NOT help. It is ⌘⇧/ on a US layout, and claiming a
      * modified key we do not implement is how a shortcut becomes a dead key.
      */
+    case 'F3': return shift && !cmd ? { kind: 'insertFunction' } : null
+    case 'F4': return shift || cmd ? null : { kind: 'repeat' }
     case '?': return cmd ? null : { kind: 'help' }
     /**
      * '[' and ']' are IMPLEMENTED IN panels.ts, in the capture phase. They are
@@ -332,7 +343,15 @@ export function keyToAction(e: KeyLike): Action | null {
   // Shift changes the KEY, not just the flag: ⌘⇧Z arrives as 'Z'. Comparing
   // against 'z' without folding case is why redo stops working on the one
   // shortcut users reach for after an undo they did not mean.
-  switch (e.key.toLowerCase()) {
+  // (a digit by its key: with ⇧ held it is another sign on every keyboard. German ⇧7 is `/`, which is the card.)
+  const digit = e.key !== '/' ? /^Digit(\d)$/.exec(e.code ?? '')?.[1] : undefined
+  switch (digit ?? e.key.toLowerCase()) {
+    case '2': case '3': case '4': case '5': case '6': return shift ? { kind: 'numberFormat', digit: digit ?? e.key } : null
+    case '~': return { kind: 'numberFormat', digit: '`' }
+    case '7': return shift ? { kind: 'outline' } : null
+    // (⌘9 is the last tab of a Mac's browser; Excel for the Mac has ⌃9 as well)
+    case '9': return e.ctrlKey ? { kind: 'hideRows', show: shift } : null
+    case 'h': return shift || !e.ctrlKey ? null : { kind: 'replace' }
     case 'a': return { kind: 'selectAll' }
     case 'c': return { kind: 'copy' }
     case 'x': return { kind: 'cut' }
@@ -356,8 +375,8 @@ export function keyToAction(e: KeyLike): Action | null {
     // both spellings of the shifted key are the time.
     case ';': return { kind: 'stamp', what: shift ? 'time' : 'date' }
     case ':': return { kind: 'stamp', what: 'time' }
-    case '`': return shift ? null : { kind: 'showFormulas' }
-    case '1': return shift ? null : { kind: 'formatCells' }
+    case '`': return shift ? { kind: 'numberFormat', digit: '`' } : { kind: 'showFormulas' }
+    case '1': return shift ? { kind: 'numberFormat', digit: '1' } : { kind: 'formatCells' }
     // ⌘E is Excel's Flash Fill on both platforms. ⇧ is not folded in: ⌘⇧E
     // is not Flash Fill anywhere, and a chord we do not mean stays unclaimed.
     case 'e': return shift ? null : { kind: 'flashFill' }
@@ -441,6 +460,8 @@ export function actionSig(a: Action): string {
     // would collapse bold, italic and underline into one line reading "⌘B".
     case 'style': return `style.${a.field}`
     case 'stamp': return `stamp.${a.what}`
+    case 'numberFormat': return `format.${a.digit}`
+    case 'hideRows': return a.show ? 'showRows' : 'hideRows'
     default: return a.kind
   }
 }

@@ -627,6 +627,9 @@ class FindBar implements FindUI {
     // everything there is to see (a dashboard renders its whole content) taking
     // it would be a downgrade, plus a focused field nobody can see.
     if ((a.kind === 'find' || a.kind === 'findNext') && !this.gridVisible()) return
+    // (on a Mac ⌃H is Backspace to whoever types)
+    if (a.kind === 'replace' && /Mac|iPhone|iPad/.test(navigator.platform) && (e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"]')) return
+    if (a.kind === 'replace' && this.gridVisible()) { e.preventDefault(); e.stopPropagation(); this.open(true); this.replacing(); return }
     if (a.kind === 'find') { e.preventDefault(); e.stopPropagation(); this.open(true); return }
     if (a.kind === 'findNext') { e.preventDefault(); e.stopPropagation(); this.step(a.back) }
   }
@@ -635,6 +638,14 @@ class FindBar implements FindUI {
   private gridVisible(): boolean {
     const host = this.root.parentElement
     return !!host && host.offsetParent !== null
+  }
+
+  /** ⌃H: with the field for what comes instead; the caret stays in what is looked for */
+  private replacing(): void {
+    const row = this.root.querySelector<HTMLElement>('.dx-find-rep')
+    if (!row) return
+    row.hidden = false
+    this.root.querySelector('.dx-find-rt')!.classList.add('on')
   }
 
   open(select = true): void {

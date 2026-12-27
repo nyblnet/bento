@@ -1190,6 +1190,9 @@ button.dx-pitem:hover { background: var(--hover); }
   overflow: visible;
   cursor: text;
 }
+/* a text of several lines: as tall as they are, over the rows below */
+.dg-cell.dg-editing.dg-lines { height: auto !important; min-height: 100%; line-height: 1.35 !important; padding-top: 3px; padding-bottom: 4px; align-self: start; z-index: 4; box-shadow: inset 0 0 0 2px var(--accent) !important; }
+.dg-row:has(> .dg-lines) { z-index: 4; }
 .dg-cell.dg-noted { box-shadow: inset 2px 0 0 var(--accent); }
 
 .dg-h { display: flex; align-items: center; gap: 6px; font-weight: 600; }
@@ -1325,8 +1328,22 @@ button.dx-pitem:hover { background: var(--hover); }
   flex: 1 1 auto;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   min-width: 0;
-  align-self: center;
+  align-self: flex-start;
+  position: relative;
+  /* one line, or as many as the text has while somebody is in it, laid over the grid */
+  --lines: 1;
+  --line-h: 18px;
+  box-sizing: border-box;
+  height: calc(var(--lines) * var(--line-h) + 8px);
+  margin-block: 3px calc(3px - (var(--lines) - 1) * var(--line-h));
+  z-index: 8;
+  padding: 3px 6px;
+  line-height: var(--line-h);
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
 }
+.dx-fx-input:focus { overflow: auto; scrollbar-width: none; }
 
 /* ————— status bar —————
    Excel's reads left: what you are looking at; right: what the selection adds

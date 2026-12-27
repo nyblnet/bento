@@ -1257,6 +1257,7 @@ export class Store {
     if (this.guard && !this.guard(Array.isArray(patches) ? patches : [patches])) return
     const list = this.runBefore(Array.isArray(patches) ? patches : [patches])
     if (!list.length) return
+    this.seen?.(list)
     const inverse: Patch[] = []
     const touched: Touched = {}
     let bytes = 0
@@ -1286,6 +1287,8 @@ export class Store {
    * belongs to the same step of undo. Not for undo itself, and not for what comes from somebody else.
    */
   widening: ((patches: readonly Patch[]) => Patch[]) | null = null
+  /** (keycmds.ts) an edit of this window, before it is made: F4 does it again */
+  seen: ((patches: readonly Patch[]) => void) | null = null
   private fit(list: readonly Patch[], step: Entry | null): void {
     this.later = null
     if (this.held && step && !this.forGood) { this.later = { list, step }; return }
@@ -1339,6 +1342,7 @@ export class Store {
     // inverses go on REVERSED, because `invert` replays the list forward.
     const list = this.runBefore(Array.isArray(patch) ? patch : [patch])
     if (!list.length) return
+    this.seen?.(list)
     const inverses: Patch[] = []
     const r = { touched: {} as Touched }
     for (const p of list) {
@@ -1515,6 +1519,7 @@ export class Store {
     if (this.readOnly) return false
     this.endRun()
     if (this.blocked(this.undoStack.length > 0)) return false
+    this.seen?.([])
     const e = this.undoStack.pop()
     if (!e) return false
     const back = this.invert(e)
@@ -1526,6 +1531,7 @@ export class Store {
     if (this.readOnly) return false
     this.endRun()
     if (this.blocked(this.redoStack.length > 0)) return false
+    this.seen?.([])
     const e = this.redoStack.pop()
     if (!e) return false
     const back = this.invert(e)

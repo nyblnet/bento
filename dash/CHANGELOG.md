@@ -16,6 +16,14 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **Alt+Enter begins a new line in a cell**, while typing in the cell or in the
+  formula bar. The row grows with it. The bar shows every line of a text now;
+  before, changing one letter there ran the lines together.
+- **More of Excel's keys.** Ctrl+Shift+1 to 6 give a number format, Ctrl+Shift+`
+  takes it off, Ctrl+Shift+7 draws a border around the selection, Ctrl+9 and
+  Ctrl+Shift+9 hide and show rows, F4 does the last format, insert or delete
+  again, Ctrl+H is find and replace, and Shift+F3 looks for a function. F5 and
+  the keys for the zoom stay the browser's; the list of keys says so.
 - **Forty more of Excel's functions.** EXACT, CHAR, CODE, CLEAN, T, N, FIXED,
   ADDRESS; TRUNC, QUOTIENT, EVEN, ODD, CEILING.MATH, FLOOR.MATH, LOG, SIN, COS,
   TAN, RADIANS, DEGREES, FACT, COMBIN, PERMUT, GCD, LCM, SUMSQ; GEOMEAN, HARMEAN,

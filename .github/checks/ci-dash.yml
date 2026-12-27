@@ -227,6 +227,8 @@ jobs:
         run: node scripts/test-dash-excellist-browser.mjs
       - name: "dash: notes on cells, in the window"
         run: node scripts/test-dash-notes-browser.mjs
+      - name: dash — a new line in a cell, and Excel's keys, in a browser
+        run: node scripts/test-dash-keys-browser.mjs
       - name: a dropped workbook is saved into its file, a template never
         run: node scripts/test-dash-drop-browser.mjs
       - name: The number format and the look of a cell go along (copy, cut, fill)

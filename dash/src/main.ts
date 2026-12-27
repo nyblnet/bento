@@ -73,7 +73,7 @@ import { installSaveMenu, adoptOpenedDoc, saveFresh, toast, writeExport } from '
 import { installNameBox } from './namebox.ts'
 import { copyLanding, fileCopy, savingFor, saveRevision, type Acknowledge } from './saving.ts'
 import { dismissSplash, dismissSplashNow } from './splash.ts'
-import { t, i18nApi } from './i18n.ts'
+import { t, intlLocale, i18nApi } from './i18n.ts'
 import {
   parseDoc, docBytes, docBudget, rowCount, DOC_BUDGET_FSA, DOC_BUDGET_DOWNLOAD, FORMAT,
   type DashDoc, type ParseResult, type Column, type ColumnType, type TableSheet,
@@ -125,7 +125,7 @@ import { mountComments, flatComments } from './comments.ts'
 import { backupCopy, keepUnanswered, mountRecovery, recoveryOffNotice } from './recovery.ts'
 import { withUsedWords } from './words.ts'
 import { mountDropOpen } from './dropopen.ts'
-import { Grid, canvasKey, coerceForColumn, CANVAS_MAX_ROWS, CANVAS_MAX_COLS } from './grid.ts'
+import { Grid, canvasKey, formulaRefusal, coerceForColumn, CANVAS_MAX_ROWS, CANVAS_MAX_COLS } from './grid.ts'
 import { placeTable, type PlaceTableArgs } from './placedui.ts'
 import { askConvertToRange, commitConvertToRange, formatOrInsertTable, scriptFormatAsTable, type TableizeHost } from './tableizeui.ts'
 // Flash Fill (⌘E): the program search and both kinds' plans are DOM-free in
@@ -153,6 +153,7 @@ import { hiddenSet } from './rowcol.ts'
 import { mountViewBar } from './viewbar.ts'
 import { FUNCTIONS, dependencies, formulaSyntax, type FormulaSyntaxProblem } from './formula.ts'
 import { functionPicker } from './fnpicker.ts'
+import { keyCommands } from './keycmds.ts'
 import { mountRecordCard, type RecordCard } from './recordcard.ts'
 import { attachFormulaAssist } from './fnassist.ts'
 import { buildScene, defaultViz3d, mountViz3d, VIZ_TITLE, VIZ_KIND_LABEL, type Viz3dBinding, type Viz3dKind } from './viz3d.ts'
@@ -547,7 +548,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     `<div class="dx-formula"><input class="dx-ref" value="A1" spellcheck="false" autocomplete="off" aria-label="${esc(t('Name Box'))}">` +
     `<button class="dx-btn dx-nb-trig" type="button" title="${esc(t('Names'))}" aria-label="${esc(t('Names'))}" aria-haspopup="menu">▾</button>` +
     `<span class="dx-fx-mark">fx</span>` +
-    `<input class="dx-fx-input" spellcheck="false" placeholder="${esc(t('value or = formula'))}">` +
+    `<textarea class="dx-fx-input" rows="1" spellcheck="false" placeholder="${esc(t('value or = formula'))}"></textarea>` +
     // THE BRIDGE, and it lives here rather than in the top bar for two reasons.
     // It is about the SELECTION, which is what this row is already about — and
     // the toolbar's `data-act` namespace is a closed table in tabs.ts that says
@@ -594,7 +595,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   titleEl.disabled = store.readOnly
 
   const refEl = app.querySelector<HTMLInputElement>('.dx-ref')!
-  const fxEl = app.querySelector<HTMLInputElement>('.dx-fx-input')!
+  const fxEl = app.querySelector<HTMLTextAreaElement>('.dx-fx-input')!
   const sumEl = app.querySelector<HTMLElement>('.dx-status-sum')!
   const viewEl = app.querySelector<HTMLElement>('.dx-status-view')!
 
@@ -889,7 +890,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     { notice: (m) => toast(m) })
   grid.onSelectionChange = (summary, ref, value) => {
     nameBox.show(ref)
-    if (document.activeElement !== fxEl) fxEl.value = value
+    if (document.activeElement !== fxEl) { fxEl.value = value; fxTall() }
     sumEl.textContent = summary
     // The label names the RANGE, so it is wrong the moment the selection moves.
     syncBridge()
@@ -898,6 +899,12 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   // it (finding 3.4) — the same refusal the in-cell editor makes. Escape
   // abandons the edit and puts the cell's own contents back.
   let fxValueAtFocus = '', fxAway = false, fxHeld = '', fxWrite: (text: string) => string | null = () => null
+  /** as many lines as the text has, while somebody is in it; over the grid, which stays where it is */
+  const fxTall = (): void => {
+    const n = document.activeElement === fxEl ? Math.min(8, fxEl.value.split('\n').length) : 1
+    fxEl.style.setProperty('--lines', String(n))
+    if (n === 1) fxEl.scrollTop = 0
+  }
   const fxTipClear = () => {
     fxEl.classList.remove('dv-refused')
     fxEl.removeAttribute('aria-invalid')
@@ -907,7 +914,9 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   attachFormulaAssist(fxEl, (x) => (x === fxEl ? fxEl : null))
   // (back from another window it is the same edit still)
   fxEl.addEventListener('focus', () => { if (fxAway) { fxAway = false; return } fxValueAtFocus = fxEl.value; fxWrite = grid.barWrites() })
-  fxEl.addEventListener('input', fxTipClear)
+  fxEl.addEventListener('input', () => { fxTipClear(); fxTall() })
+  fxEl.addEventListener('focus', fxTall)
+  fxEl.addEventListener('blur', () => setTimeout(fxTall))
   grid.holdCursor = () => document.activeElement === fxEl
   grid.bar = fxEl
   const fxRefused = (why: string): void => {
@@ -983,6 +992,9 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     // (what cannot be entered stays in the bar, and says why; the rest is saved. A print without it would be wrong.)
     if ((e.metaKey || e.ctrlKey) && /^[sp]$/i.test(e.key)) { if (!fxEnter() && e.key.toLowerCase() === 'p') { e.preventDefault(); e.stopPropagation() } return }
     // (nothing typed, nothing entered: somebody else may have written there meanwhile)
+    if (e.key === 'Enter' && e.isComposing) return
+    if (e.key === 'Enter') e.preventDefault()
+    if (e.key === 'Enter' && e.altKey) { fxEl.setRangeText('\n', fxEl.selectionStart, fxEl.selectionEnd, 'end'); grid.pointed(); fxEl.dispatchEvent(new InputEvent('input', { bubbles: true })); return }
     if (e.key === 'Enter' && fxEl.value === fxValueAtFocus) { fxEl.blur(); return }
     if (e.key !== 'Enter') { if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete') grid.pointed(); return }
     const why = fxWrite(fxEl.value)
@@ -1475,6 +1487,15 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   // ⌘1 (Format Cells) and ⇧F2 (comment): Excel's keys for two things the grid
   // does not own. The panel's Cell section holds the number format and the look.
   grid.onFormatCells = () => panels?.reveal(t('Cell'))
+  const keyed = keyCommands(store, grid, menuHooks, intlLocale)
+  store.seen = keyed.seen
+  grid.onCommand = (a) => {
+    if (a.kind === 'numberFormat') keyed.format(a.digit)
+    else if (a.kind === 'outline') keyed.outline()
+    else if (a.kind === 'hideRows') keyed.hideRows(a.show)
+    else if (a.kind === 'repeat') keyed.repeat()
+    else if (a.kind === 'insertFunction') void insertFunction(store, grid)
+  }
   const cellNotes = mountNotes(store, grid, app.querySelector<HTMLElement>('.dx-grid')!)
   grid.onComment = () => remark()
   /** a dataset has threads, a spreadsheet notes */
@@ -2985,7 +3006,8 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   document.addEventListener('paste', (e) => {
     if ((e.target as HTMLElement)?.isContentEditable) return
     const target = e.target as HTMLElement | null
-    if (target && target.tagName === 'INPUT') return
+    // (the formula bar is a textarea, and what is pasted there is for it)
+    if (target && /^(?:INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
     const text = e.clipboardData?.getData('text/plain')
     if (!text && !grid.clipIsNote()) return
     e.preventDefault()
@@ -3485,6 +3507,23 @@ async function editFormula(store: Store, sheet: TableSheet, col: Column, typed?:
     check: (v) => columnProblem(sheet, then, col, v.expr),
   })
   if (got) setFormula(store, sheet, col, bare(got.expr))
+}
+
+/** ⇧F3: a function looked for by name, for the cell of a spreadsheet; for a calculated column, its formula. */
+async function insertFunction(store: Store, grid: Grid): Promise<void> {
+  if (store.readOnly) return
+  if (!grid.canvas) { const c = grid.visibleColumns()[grid.sel.cursor.col]; if (c?.formula) void editFormula(store, grid.sheet, c); return }
+  // (as from the bar: it goes to its cell wherever that is by then)
+  const { row, col } = grid.sel.cursor, had = grid.cvSourceAt(row, col), write = grid.barWrites()
+  const got = await askForm({
+    title: t('Formula for “{col}”', { col: canvasKey(row, col) }),
+    fields: [{ key: 'expr', label: t('Formula'), value: had.startsWith('=') ? had : '=', typed: true, mono: true }],
+    submit: t('Save formula'),
+    extra: (inputs, revalidate) => functionPicker(inputs.expr as HTMLInputElement, [], FUNCTIONS, revalidate),
+    check: (v) => (v.expr.trim() === '=' || !v.expr.trim() ? t('Pick a function, or type a formula.') : v.expr.trim().startsWith('=') ? formulaRefusal(v.expr.trim()) : null),
+  })
+  const why = got && write(got.expr.trim())
+  if (why) grid.onNotice?.([t('Not entered: {what}', { what: `“${got.expr}”. ${why}` })])
 }
 
 function setFormula(store: Store, sheet: TableSheet, col: Column, expr: string): void {

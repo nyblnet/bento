@@ -593,7 +593,7 @@ export function openCanvasMenu(
 }
 
 /** the blocks of rows, or of columns, that the selection reaches, in order */
-const spansOf = (grid: Grid, axis: 'row' | 'col'): Array<[number, number]> => {
+export const spansOf = (grid: Grid, axis: 'row' | 'col'): Array<[number, number]> => {
   const out: Array<[number, number]> = []
   for (const [a, z] of grid.sel.ranges().map((g): [number, number] => { const n = normalize(g); return axis === 'row' ? [n.top, n.bottom] : [n.left, n.right] }).sort((p, q) => p[0] - q[0])) {
     const p = out[out.length - 1]
