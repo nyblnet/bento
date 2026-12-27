@@ -15,7 +15,7 @@ import { mapCell, mapName, sheetNames, type Reader, type SheetNames } from './ad
 import { boxesOf, boxText, CELL_RULE, without, type Box } from './cellrules.ts'
 import type { CanvasCell, CellOverride, DashDoc, DefinedName, RangeValidation } from './model.ts'
 import { fromRel, toRel } from './relform.ts'
-import type { Patch } from './store.ts'
+import { whatGoesBack, type Patch } from './store.ts'
 
 /** lines `lo` to `hi` (0-based) that begin at `to` now */
 export type Run = [lo: number, hi: number, to: number]
@@ -96,10 +96,10 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
  * What else in the workbook has to change when these cells move, besides the cells themselves (grid.ts writes those). `also`: patches that
  * go with it and change properties of sheets too; a value that both are about is changed there.
  */
-export function planMove(doc: DashDoc, m: Move, also: Patch[] = []): Patch[] {
+export function planMove(doc: DashDoc, m: Move, also: Patch[] = [], dead = true): Patch[] {
   const names = sheetNames(doc.sheets), out: Patch[] = [], onto = m.cols.map((c) => m.rows.map((r): Box => ({ top: r[2], bottom: r[2] + r[1] - r[0], left: c[2], right: c[2] + c[1] - c[0] }))).flat()
   const gone = m.cols.map((c) => m.rows.map((r): Box => ({ top: r[0], bottom: r[1], left: c[0], right: c[1] }))).flat(), hit = (l: Box[], row: number, col: number): boolean => l.some((b) => row >= b.top && row <= b.bottom && col >= b.left && col <= b.right)
-  const reader = { lost: 0, text: (s: string, self: string) => (self || s.indexOf('!') >= 0 ? movedText(m, names, s, self) : s) } as unknown as Reader // (`mapCell` and `mapName` ask for no more)
+  const reader = { lost: 0, text: (s: string, self: string) => (self || s.indexOf('!') >= 0 ? movedText(m, names, s, self, self, dead) : s) } as unknown as Reader // (`mapCell` and `mapName` ask for no more)
   const props = new Map<string, Rec>()
   const put = (sheet: string, key: string, v: unknown): void => {
     const p = also.find((x) => x.op === 'setSheetProps' && x.sheet === sheet && key in x.props) as Extract<Patch, { op: 'setSheetProps' }> | undefined
@@ -121,7 +121,7 @@ export function planMove(doc: DashDoc, m: Move, also: Patch[] = []): Patch[] {
       if (keys.length) out.push(s.kind === 'canvas' ? { op: 'setCanvasCells', sheet: s.id, cells: next, along: true, whole: true } : { op: 'setOverrides', sheet: s.id, keys, v: Object.values(next) as CellOverride[], along: true, whole: true })
     }
     for (const c of (s as { columns?: Array<{ id: string; formula?: string }> }).columns ?? []) {
-      const f = typeof c.formula === 'string' ? movedText(m, names, c.formula, s.id) : undefined
+      const f = typeof c.formula === 'string' ? movedText(m, names, c.formula, s.id, s.id, dead) : undefined
       if (f !== undefined && f !== c.formula) out.push({ op: 'setColumn', sheet: s.id, col: c.id, patch: { formula: f }, along: true })
     }
     for (const k of Object.keys(rec)) {
@@ -137,7 +137,7 @@ export function planMove(doc: DashDoc, m: Move, also: Patch[] = []): Patch[] {
         if (!same(to, v)) put(s.id, k, to)
       } else if (k.startsWith(CELL_RULE) && isObj(v.rule) && typeof v.rule.f === 'string') {
         // the cells that a rule names with both `$`: the others are a distance from the cell that asks (relform.ts)
-        const f = mapRefs(v.rule.f, (u) => { const [a, b] = [u.from, u.to ?? u.from], text = (u.whole === 'col' || (a.absRow && b.absRow)) && (u.whole === 'row' || (a.absCol && b.absCol)) ? unit(m, names, u, s.id, s.id, true) : u.text; return text.includes('!') ? u.text : text })
+        const f = mapRefs(v.rule.f, (u) => { const [a, b] = [u.from, u.to ?? u.from], text = (u.whole === 'col' || (a.absRow && b.absRow)) && (u.whole === 'row' || (a.absCol && b.absCol)) ? unit(m, names, u, s.id, s.id, dead) : u.text; return text.includes('!') ? u.text : text })
         if (f !== v.rule.f) put(s.id, k, { ...v, rule: { ...v.rule, f } })
       }
     }
@@ -150,6 +150,18 @@ export function planMove(doc: DashDoc, m: Move, also: Patch[] = []): Patch[] {
     if (next) out.push({ op: 'setDocProps', props: { names: next }, along: true })
   }
   return out
+}
+
+/** Undoing a move puts back what it changed (`step`). What has come to point at the cells since, whoever wrote it, goes back with them. */
+function alsoBack(doc: DashDoc, m: Move, step: readonly Patch[]): Patch[] {
+  const put = new Set(step.flatMap((p) => (p.op === 'setCanvasCells' ? Object.keys(p.cells).map((k) => `${p.sheet} ${k}`) : p.op === 'setOverrides' ? p.keys.map((k) => `${p.sheet} ${k}`) : p.op === 'setSheetProps' ? [...Object.keys(p.props), ...(p.drop ?? [])].map((k) => `${p.sheet} ${k}`) : p.op === 'setColumn' ? [`${p.sheet} ${p.col}`] : p.op === 'setDocProps' ? Object.keys(p.props) : [])))
+  const less = <T,>(sheet: string, l: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(l).filter(([k]) => !put.has(`${sheet} ${k}`)))
+  return planMove(doc, m, [], false).flatMap((p): Patch[] => {
+    if (p.op === 'setCanvasCells') { const cells = less(p.sheet, p.cells); return Object.keys(cells).length ? [{ ...p, cells }] : [] }
+    if (p.op === 'setOverrides') { const l = Object.entries(less(p.sheet, Object.fromEntries(p.keys.map((k, i) => [k, p.v[i]])))); return l.length ? [{ ...p, keys: l.map(([k]) => k), v: l.map(([, v]) => v) }] : [] }
+    if (p.op === 'setSheetProps') { const props = less(p.sheet, p.props), drop = (p.drop ?? []).filter((k) => !put.has(`${p.sheet} ${k}`)), { drop: _d, ...rest } = p; return Object.keys(props).length || drop.length ? [{ ...rest, props, ...(drop.length ? { drop } : {}) }] : [] }
+    return p.op === 'setColumn' ? (put.has(`${p.sheet} ${p.col}`) ? [] : [p]) : p.op === 'setDocProps' ? (put.has('names') ? [] : [p]) : []
+  })
 }
 
 /** What a chart is drawn from. It names one sheet for all of it (`on`): so to another sheet it goes when everything does. */
@@ -194,3 +206,4 @@ function checks(doc: DashDoc, m: Move, names: SheetNames, gone: Box[], onto: Box
   if (come.length) { const l = now.get(m.to) ?? had(m.to); now.set(m.to, [...(Array.isArray(l) ? l : []), ...come]) }
   for (const [id, l] of now) put(id, 'validations', l)
 }
+whatGoesBack(alsoBack)

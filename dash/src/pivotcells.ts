@@ -136,7 +136,9 @@ export function firstPivot(src: CellSource, ref: string, head: boolean): PivotSp
   // the first one that is an amount: not a time of day, when there is anything else, and not the number of an order or a code, which never comes again
   const name = (c: Column): boolean => /^(no|nr|id|code|key|sku|zip|plz|n[º°])\.?$|\S\s+(no|nr|id|code|number|nummer)\.?$|#$/i.test(c.name.trim()) && new Set(l(c.id)).size === l(c.id).length
   const clock = (c: Column): boolean => { const f = src.formats.get(c.id); return !!f && timeFormat(f) }, good = whole.filter((c) => !name(c)), amounts = good.filter((c) => !clock(c))
-  const sum = amounts[0] ?? good.at(-1) ?? sums.find((c) => !name(c)), from = { ...sheet, columns: filled.filter((c) => c.type !== 'number' || c === sum) }, distinct = (id: string): number => new Set(l(id).map((v) => String(v).trim().toLowerCase())).size
+  // (…or comes again, in the lines of one order: the first column, whole numbers without a format, each of them as long as the others)
+  const number = (c: Column): boolean => { const v = l(c.id).filter((x) => x !== null); return c === filled[0] && !c.format && v.every((x) => typeof x === 'number' && Number.isInteger(x) && x >= 100 && String(x).length === String(v[0]).length) }
+  const sum = amounts.find((c) => !number(c)) ?? amounts[0] ?? good.at(-1) ?? sums.find((c) => !name(c)), from = { ...sheet, columns: filled.filter((c) => c.type !== 'number' || c === sum) }, distinct = (id: string): number => new Set(l(id).map((v) => String(v).trim().toLowerCase())).size
   const spec = defaultPivot(from, distinct), again = filled.find((c) => c.type !== 'number' && distinct(c.id) < l(c.id).length) ?? some
   const base = spec ?? { from: sheet.id, rows: [again.id], cols: [], values: [{ col: again.id, fn: 'count' as const }] }
   return pinned({ ...base, cells: { ref, cols: {}, ...(head ? {} : { head: false }) } }, sheet)

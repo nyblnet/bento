@@ -740,6 +740,8 @@ export const ja: Catalog = {
   "Made from the cells now, where times and days count in a total, and texts and yes or no do not: {names}.": "セルから作成されるようになりました。セルでは、時刻と日付は合計に入り、文字列と TRUE/FALSE は入りません: {names}。",
   "Not in the pivot, being above the headings: row {rows}.": "見出しより上にあるためピボットに入っていない行: {rows}。",
   "These cells were cut in another window. The formulas there that count with them do not follow: they point at the emptied place.": "これらのセルは別のウィンドウで切り取られました。そこでこれらを使っている数式は追従せず、空になった場所を参照したままです。",
+  "Some of the cells that were cut have no place there: a heading, a calculated column, or a column of another kind. Nothing was pasted.": "切り取ったセルの一部はそこに入りません(見出し、計算列、または別の種類の列)。何も貼り付けられませんでした。",
+  "Some of what was cut stays in its table: a heading, or a calculated column. The formulas that count with the cut cells do not follow.": "切り取った内容の一部(見出しまたは計算列)はテーブルに残ります。切り取ったセルを使っている数式は追従しません。",
   "Write over the file": "ファイルを上書き",
   "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "このファイルの破損した値を除外しました（{n}）: {what}。それ以外はすべて読み込まれています。調べてもらいたい場合は、ファイルをそのまま保管してください。",
   "Not entered: {what}": "入力されませんでした: {what}",

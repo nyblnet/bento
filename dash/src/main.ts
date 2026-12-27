@@ -66,7 +66,7 @@ import { placedHit, placedList } from './placedgrid.ts'
 import { rangeText } from './cellrules.ts'
 import { mergesOf } from './merge.ts'
 import { readTemporal } from './datetime.ts'
-import { cellSource, errorsIn, firstPivot, headingRow, lostName, pivotCells, pivotRef, pinned, repointed, type CellSource } from './pivotcells.ts'
+import { cellSource, errorsIn, firstPivot, headingRow, lostName, pivotCells, pivotRef, pinned, pivotsMoved, repointed, type CellSource } from './pivotcells.ts'
 import { buildSheetPreview } from './preview.ts'
 import { installPrint, openPrintDialog } from './print.ts'
 import { openGoalSeek } from './goalseekui.ts'
@@ -2669,6 +2669,12 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
 
   /** What ⌘C / ⌘X last took: value, formula and appearance, per cell. */
   let clip: Clip | null = null
+  // (cut and pasted, it is a copy of what is there now)
+  grid.onCutPasted = (row, col) => {
+    const cells = grid.canvas?.cells
+    if (!clip?.cut || !cells) return
+    clip = { kind: 'canvas', rows: clip.rows.map((l, i) => l.map((c, k) => { const { f: _f, ...rest } = c, f = cells[canvasKey(row + i, col + k)]?.f; return { ...rest, r: row + i, c: col + k, ...(isFormula(f) ? { f } : {}) } })) }
+  }
 
   /**
    * Snapshot the selection.
@@ -2915,7 +2921,8 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     const hidden = grid.hiddenNote(patches), more = cv && what !== 'formats' ? grid.growing(patches) : { patches, done: () => {} }
     // (what points at cells that were cut goes along, as with ⌘V)
     const move = plan.cut && !transpose && what !== 'formats' ? grid.moveTo(cur.row, cur.col) : null, n = store.revision
-    store.commit(move ? [...more.patches.map((p) => (p.op === 'setCanvasCells' && p.sheet === move.to ? { ...p, moved: move, cells: movedCells(store.doc, move, p.cells) } : p)), ...planMove(store.doc, move)] : more.patches)
+    if (move && grid.noPlace(cur.row, cur.col)) return
+    store.commit(move ? [...more.patches.map((p) => (p.op === 'setCanvasCells' && p.sheet === move.to ? { ...p, moved: move, cells: movedCells(store.doc, move, p.cells) } : p)), ...pivotsMoved(store.doc, move.from, { top: move.rows[0][0], bottom: move.rows.at(-1)![1], left: move.cols[0][0], right: move.cols[0][1] }, { sheet: move.to, row: cur.row, col: cur.col }), ...planMove(store.doc, move)] : more.patches)
     if (move && store.revision !== n) grid.cutPasted(cur.row, cur.col)
     more.done()
     if (hidden) notes.push({ message: hidden })

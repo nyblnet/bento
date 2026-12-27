@@ -740,6 +740,8 @@ export const fr: Catalog = {
   "Made from the cells now, where times and days count in a total, and texts and yes or no do not: {names}.": "Désormais fait à partir des cellules, où les heures et les jours comptent dans un total, mais pas les textes ni vrai ou faux : {names}.",
   "Not in the pivot, being above the headings: row {rows}.": "Absente du tableau croisé, car au-dessus des en-têtes : ligne {rows}.",
   "These cells were cut in another window. The formulas there that count with them do not follow: they point at the emptied place.": "Ces cellules ont été coupées dans une autre fenêtre. Les formules qui les utilisent là-bas ne suivent pas : elles pointent vers l’emplacement vidé.",
+  "Some of the cells that were cut have no place there: a heading, a calculated column, or a column of another kind. Nothing was pasted.": "Certaines des cellules coupées n’ont pas leur place ici : un en-tête, une colonne calculée ou une colonne d’un autre type. Rien n’a été collé.",
+  "Some of what was cut stays in its table: a heading, or a calculated column. The formulas that count with the cut cells do not follow.": "Une partie de ce qui a été coupé reste dans son tableau : un en-tête ou une colonne calculée. Les formules qui utilisent les cellules coupées ne suivent pas.",
   "Write over the file": "Écraser le fichier",
   "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "Des valeurs endommagées de ce fichier ont été laissées de côté ({n}) : {what}. Tout le reste est là. Gardez le fichier tel quel si vous voulez les faire examiner.",
   "Not entered: {what}": "Non saisi : {what}",

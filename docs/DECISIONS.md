@@ -25076,5 +25076,7 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **A reference to a cell that was pasted over is `#REF!`.** The print area and charts are areas and keep theirs.
 - **The cut and the paste are one step of undo**, when nothing came between them. Pasted once more, the cells are a copy of those that were pasted.
 - **Checks on input go with their cells.** Merged cells, protected ranges, the filter and charts stay where they are.
+- **Undo moves the cells back**, and what has come to point at them since goes back with them, whoever wrote it. Who takes back their own typing after somebody has moved cells gets the formula as it would be now.
+- **A table on the sheet takes cut cells or none of them.** A heading, a calculated column, a formula and a value of another kind have no place there: nothing is pasted, and that is said. What is cut from a heading or a calculated column stays, nothing follows it, and that is said too.
 - **What somebody types at the same moment stays**, over a formula that follows and in the cell that is cut; a formula that they write about the cells follows too (docs/dash-collab.md §6.9c, rule 8). This is part of sync version 6.
 - **Left:** a dataset's cells have no address, so nothing follows to or from one; nor after Paste Special with rows and columns exchanged, nor in the range of a pivot of which only one column went; a chart whose cells go to another sheet follows when all of them do; what a conditional format names with only one `$` is a distance, and stays one.

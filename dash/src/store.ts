@@ -28,7 +28,7 @@
 // agent API. That is why this lands at commit one: retrofitting op-minting
 // means rewriting the store.
 
-import type { Move } from './cellmove.ts'
+import type { Move, Run } from './cellmove.ts'
 import { revertThread } from './commentparts.ts'
 import { cellsOnly, docChanged, linesMoved } from './edition.ts'
 import { applyCanvasShift, type CanvasShift } from './gridshift.ts'
@@ -73,7 +73,7 @@ const UNDO_BYTES = 24 * 1024 * 1024
  *  it, since every one works out its formulas from what they point to (sync/crdt.ts `local`); a store by itself does. */
 /** `along`: a reference that follows cells that were cut and pasted (cellmove.ts). It is no edit of the cell that it stands in: not
  *  asked for where that is protected, and what somebody types there at the same moment stays. `soft`: the latter only. `moved`: the
- *  move itself, on the cells where it was pasted. None of the three is undone or kept. */
+ *  move itself, on the cells where it was pasted; to undo that is to move them back, and what points there by then goes back too (`invert`). */
 export type Patch =
   /** `dictLen` truncates a dictionary that this edit grew. Without it, undo
    *  restores the values and leaves the orphaned strings behind — the document
@@ -331,6 +331,12 @@ export interface Touched {
   all?: boolean
 }
 
+/** a move of cells, the other way */
+const movedBack = (m: Move): Move => { const back = (l: Run[]): Run[] => l.map(([a, b, to]) => [to, to + b - a, a]); return { from: m.to, to: m.from, rows: back(m.rows), cols: back(m.cols) } }
+/** What else goes with cells that are moved back. cellmove.ts says it: that file needs this one, and not the other way round. */
+let goesBack: (doc: DashDoc, m: Move, step: readonly Patch[]) => Patch[] = () => []
+export const whatGoesBack = (f: typeof goesBack): void => { goesBack = f }
+
 interface Entry {
   /** the patches that undo this step, in reverse application order */
   inverse: Patch[]
@@ -558,7 +564,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
         else sheet.cells[k] = v
       }
       return {
-        inverse: { op: 'setCanvasCells', sheet: p.sheet, cells: was, ...(p.whole ? { whole: true } : {}) },
+        inverse: { op: 'setCanvasCells', sheet: p.sheet, cells: was, ...(p.whole ? { whole: true } : {}), ...(p.along ? { along: true } : {}), ...(p.soft ? { soft: true } : {}), ...(p.moved ? { moved: movedBack(p.moved) } : {}) },
         touched: { sheet: p.sheet },
       }
     }
@@ -639,7 +645,7 @@ export function applyPatch(doc: DashDoc, p: Patch): { inverse: Patch; touched: T
           // bytes in the file, and a document that no longer matches its own
           // collaborators — the engine normalised it afterwards, but the store
           // should not create the divergence in the first place.
-          dropEmpty: !existed || p.dropEmpty === true, ...(p.whole ? { whole: true } : {}),
+          dropEmpty: !existed || p.dropEmpty === true, ...(p.whole ? { whole: true } : {}), ...(p.along ? { along: true } : {}),
         },
         touched: {
           sheet: p.sheet,
@@ -1459,6 +1465,8 @@ export class Store {
   /** An edit that nobody has asked for (sheetfilterui.ts, on opening): undo does not take it back. */
   commitForGood(p: Patch): void { const n = this.undoStack.length, redo = [...this.redoStack]; this.forGood = true; try { this.commit(p) } finally { this.forGood = false } if (this.undoStack.length > n) this.undoStack.pop(); this.redoStack.splice(0, Infinity, ...redo) }
 
+  /** Is this step still made, and undo could take it back? */
+  holds(step: object): boolean { return (this.undoStack as object[]).includes(step) }
   /** The step that undo would take back now, to be asked about later (`joined`, `takenBack`). */
   lastStep(): object | null { this.endRun(); return this.undoStack[this.undoStack.length - 1] ?? null }
   /** What came right after `step` belongs to it: a row made by typing, and the words. One undo takes back both. */
@@ -1500,7 +1508,8 @@ export class Store {
     // session could not see them at all and fell back to broadcasting a whole
     // state snapshot. `substitute: false` — see runBefore.
     this.later = null
-    const back = this.lineKeeper ? this.lineKeeper.now(e.inverse, e.mark) : e.inverse
+    const back = this.lineKeeper ? this.lineKeeper.now(e.inverse, e.mark) : e.inverse.slice()
+    for (const p of back.slice()) if (p.op === 'setCanvasCells' && p.moved) back.push(...goesBack(this.doc, p.moved, back))
     const list = this.runBefore(back.some((p) => 'fits' in p) ? back.filter((p) => !('fits' in p) || !this.stillNeeds?.(p, back)) : back, false)
     for (const p of list) {
       const r = applyPatch(this.doc, p)

@@ -640,7 +640,8 @@ which is deleted at the moment, or that "Data" is a sheet whose name another she
    in `cvc`), just newer than the one it is made from and older than any other: what somebody types there at
    the same moment is newer, whatever the clocks say. And the edit that pastes says the move (`mv`, `hv`):
    whoever had written a formula about those cells without having heard of it writes it again (`followed`),
-   which is an edit of the same kind. A formula in one cell of a dataset has the first through the age of its
+   which is an edit of the same kind. An undo is a move too. The state keeps the last hundred moves (`mvs`), for who
+   hears of them that way. A move in more than a thousand pieces is made and not said as one. A formula in one cell of a dataset has the first through the age of its
    value (`from`), and not the second; names, charts and rules are one value each, and the later one stays.
 9. **An undo step knows what its text meant** (`prior`): what was known of every place it wrote, at the
    moment before it. It is not guessed from text that looks the same.

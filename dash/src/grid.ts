@@ -43,7 +43,7 @@ import {
 import { buildOrder, type ColumnFilter } from './filter.ts'
 import { evaluateRules, condCellCss, dataBarHtml, cfIconSlot, cfIconOnly, cfNamedCols, type CellStyle } from './condfmt.ts'
 import { hydrateCfIcons } from './cficons.ts'
-import { colToLetters, parseRef } from './a1.ts'
+import { colToLetters, parseRef, renameSheetRefs } from './a1.ts'
 import { sheetNames, shiftReader } from './addresses.ts'
 import { shiftTableRefs } from './gridshift.ts'
 import { fromExcel } from './keptcells.ts'
@@ -2558,18 +2558,42 @@ export class Grid {
   private keepMark = false
   /** the sheet the clip was taken from */
   private clipSheet = ''
+  /** what the sheets were called then, which is how the formulas in it name them */
+  private clipNames = new Map<string, string>()
+  private clipRenamed(): void {
+    for (const x of this.store.doc.sheets) {
+      const was = this.clipNames.get(x.id)
+      if (was === undefined || was === x.name) continue
+      for (const l of this.clip?.block ?? []) for (const c of l) if (c.f !== undefined) c.f = renameSheetRefs(c.f, was, x.name)
+      this.clipNames.set(x.id, x.name)
+    }
+  }
   /** the rows and columns that were cut from a spreadsheet, each with its place in the block; `all`: whole ones */
-  private cutRuns: { rows: Run[]; cols: Run[]; all?: 'row' | 'col' } | null = null
+  private cutRuns: { rows: Run[]; cols: Run[]; all?: 'row' | 'col'; stays?: boolean } | null = null
   private runsCut(b: Box): NonNullable<Grid['cutRuns']> {
     const rows: Run[] = [], w = this.sel.ranges().length === 1 ? this.wholeRanges()[0] : undefined
     let n = 0
     for (const [p, q] of unfiltered(this.canvas!, b.top, b.bottom)) { rows.push([p, q, n]); n += q - p + 1 }
-    return { rows, cols: [[b.left, b.right, 0]], ...(w?.bottom === CANVAS_MAX_ROWS - 1 ? { all: 'col' as const } : w?.right === CANVAS_MAX_COLS - 1 ? { all: 'row' as const } : {}) }
+    // (a table that lies there keeps its headings, its totals and what it calculates)
+    const stays = this.placed.some((j) => { for (const [p, q] of rows) for (let r = Math.max(p, j.rect.r0); r <= Math.min(q, j.rect.r1); r++) for (let c = Math.max(b.left, j.rect.c0); c <= Math.min(b.right, j.rect.c1); c++) { const h = placedHit([j], r, c); if (h && (h.part !== 'row' || h.col?.formula)) return true } return false })
+    return { rows, cols: [[b.left, b.right, 0]], ...(stays ? { stays } : {}), ...(w?.bottom === CANVAS_MAX_ROWS - 1 ? { all: 'col' as const } : w?.right === CANVAS_MAX_COLS - 1 ? { all: 'row' as const } : {}) }
   }
+  /** Cells that are cut are moved, and those that point at them say so: where a table that lies there would not take one, none are. */
+  noPlace(row: number, col: number): boolean {
+    if (!this.placed.length || !this.clip?.cut || !this.moveTo(row, col)) return false
+    const no = this.clip.block.some((l, dr) => l.some((x, dc) => {
+      const h = placedHit(this.placed, row + dr, col + dc)
+      return !!h && (h.part !== 'row' || !h.col || !!h.col.formula || x.f !== undefined || (x.v !== null && x.v !== undefined && x.v !== '' && !this.takes(h.col, x.v)))
+    }))
+    if (no) this.onNotice?.([t('Some of the cells that were cut have no place there: a heading, a calculated column, or a column of another kind. Nothing was pasted.')])
+    return no
+  }
+  /** Paste Special has what was cut too (main.ts) */
+  onCutPasted?: (row: number, col: number) => void
   /** What a paste of cut cells at (row, col) moves; null: it is none, or not from one spreadsheet to another. */
   moveTo(row: number, col: number): Move | null {
     const c = this.cutRuns, s = this.canvas
-    if (!s || !c || !this.clip?.cut || !this.store.doc.sheets.some((x) => x.id === this.clipSheet && x.kind === 'canvas') || this.cutUndone()) return null
+    if (!s || !c || c.stays || !this.clip?.cut || !this.store.doc.sheets.some((x) => x.id === this.clipSheet && x.kind === 'canvas') || this.cutUndone()) return null
     const go = (runs: Run[], at: number, max: number, all: boolean, beyond: (last: number) => boolean): Run[] => {
       const l = runs.map(([a, b, to]): Run => [a, Math.min(b, a + max - 1 - at - to), to + at]).filter((r) => r[1] >= r[0]), z = l[l.length - 1]
       // (whole columns: down to the last row, if nothing stands there that the paste leaves alone)
@@ -2765,6 +2789,7 @@ export class Grid {
   copyTsv(): string {
     const b = this.sel.bounds()
     this.clipSheet = this.sheetId
+    this.clipNames = new Map(this.store.doc.sheets.map((x) => [x.id, x.name]))
     const cut = this.canvas && filteredOut(this.canvas).length ? unfiltered(this.canvas, b.top, b.bottom) : null
     const tsv = cut?.length ? cut.map(([p, q]) => tsvFromRange((r, c) => this.valueAt(r, c), { anchor: { row: p, col: b.left }, head: { row: q, col: b.right } } as Range)).join('\n') : tsvFromRange((r, c) => this.valueAt(r, c),
       { anchor: { row: b.top, col: b.left }, head: { row: b.bottom, col: b.right } } as Range)
@@ -2973,6 +2998,7 @@ export class Grid {
   }
   /** Was the last cut taken back? Then all that it emptied is there again. */
   private cutUndone(): boolean {
+    if (this.clip?.step && this.store.holds(this.clip.step)) return false // (what is there again somebody has typed)
     const held = (this.clip?.from ?? []).filter((f) => f.held), named = new Map<string, (name: string) => string | null>()
     return held.length > 0 && held.every((f) => {
       const id = f.table?.sheet ?? this.clipSheet, s = this.store.doc.sheets.find((x) => x.id === id) as CanvasSheet | TableSheet | undefined
@@ -3077,6 +3103,8 @@ export class Grid {
   ): void {
     const s = this.canvas
     if (!s) return
+    if (this.noPlace(row, col)) return
+    this.clipRenamed()
     const cut = this.clip?.cut === true, move = this.moveTo(row, col), names = sheetNames(this.store.doc.sheets)
     const dRow = cut ? 0 : row - (this.clipTop ?? row)
     const dCol = cut ? 0 : col - (this.clipLeft ?? col)
@@ -3110,6 +3138,7 @@ export class Grid {
     const n = this.store.revision
     this.writeCanvas(cells, undefined, undefined, move ? [...also, ...planMove(this.store.doc, move, also)] : also, moves, move ? { moved: move } : {})
     if (move && this.store.revision !== n) this.cutPasted(row, col, block, cells)
+    else if (cut && this.cutRuns?.stays && this.store.revision !== n && pointedAt(this.store.doc, this.clipSheet, this.cutRuns.rows, this.cutRuns.cols)) this.onNotice?.([t('Some of what was cut stays in its table: a heading, or a calculated column. The formulas that count with the cut cells do not follow.')])
   }
   /** One undo takes back the paste and the cut. What was cut is there now: pasted once more, it is a copy of that. */
   cutPasted(row: number, col: number, block: ClipLine[] = this.clip?.block ?? [], cells: Record<string, CanvasCell | null | undefined> = this.canvas?.cells ?? {}): void {
@@ -3119,6 +3148,7 @@ export class Grid {
     noteCut(null)
     this.clip = { ...copy, block: block.map((l, r) => l.map((c, k) => ({ v: c.v, dress: c.dress, ...(c.note ? { note: c.note } : {}), f: cells[canvasKey(row + r, col + k)]?.f }))) }
     this.clipSheet = this.canvas.id; this.clipTop = row; this.clipLeft = col; this.cutRuns = null
+    this.onCutPasted?.(row, col)
   }
 
   /** The conditional formats that go along with cells that are copied, cut or filled; none where the sheet does not allow it. */
