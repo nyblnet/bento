@@ -196,8 +196,7 @@ export function viewStatusText(
     parts.push(t('{n} of {all} rows').replace('{n}', String(n)).replace('{all}', String(all)))
   }
   if (sorts.length) {
-    parts.push(t('Sorted by {cols}').replace('{cols}',
-      sorts.map((k) => `${k.name} ${k.dir === 'asc' ? '▲' : '▼'}`).join(', ')))
+    parts.push(t('Sorted by {cols}', { cols: sorts.map((k) => `${k.name} ${k.dir === 'asc' ? '▲' : '▼'}`).join(', ') }))
   }
   return parts.join('  ·  ')
 }
@@ -1038,7 +1037,7 @@ export class Grid {
       // accessible NAME — otherwise the one column hiding rows sounds exactly
       // like the seven that are not.
       const label = filtered
-        ? ` aria-label="${esc(t('{name} (filtered)').replace('{name}', c.name))}"`
+        ? ` aria-label="${esc(t('{name} (filtered)', { name: c.name }))}"`
         : ''
       // The COLUMN header lights with the selection, as the row gutter already
       // did. Excel and Sheets both mark the selected row AND column headers,
@@ -1061,13 +1060,13 @@ export class Grid {
         // being one click away is what makes import's refusal to guess honest.
         `<span class="dg-hstrip">` +
         `<span class="dg-letter" title="${esc(t('Select column'))}">${colToLetters(ci)}</span>` +
-        `<button class="dg-type" data-retype="${esc(c.id)}" title="${esc(t('{type} — click to change').replace('{type}', t(TYPE_LABEL[c.type])))}">${esc(t(TYPE_LABEL[c.type]))}</button>` +
+        `<button class="dg-type" data-retype="${esc(c.id)}" title="${esc(t('{type} — click to change', { type: t(TYPE_LABEL[c.type]) }))}">${esc(t(TYPE_LABEL[c.type]))}</button>` +
         `</span>` +
         `<span class="dg-hmain">` +
         `<span class="dg-name" title="${esc(c.formula ? `= ${c.formula}` : c.name)}">${esc(c.name)}${arrow}</span>` +
         (c.formula ? `<span class="dg-fx" title="${esc('= ' + c.formula)}">fx</span>` : '') +
         ((c.failed ?? 0) + this.mistypedCount(c) > 0
-          ? `<span class="dg-warn" title="${esc(t('{n} value(s) could not be read as {type}').replace('{n}', String((c.failed ?? 0) + this.mistypedCount(c))).replace('{type}', t(TYPE_LABEL[c.type])))}">!</span>`
+          ? `<span class="dg-warn" title="${esc(t('{n} value(s) could not be read as {type}', { n: String((c.failed ?? 0) + this.mistypedCount(c)), type: t(TYPE_LABEL[c.type]) }))}">!</span>`
           : '') +
         `<span class="dg-filter" data-filter="${esc(c.id)}" title="${esc(t('Filter and sort this column'))}">▾</span>` +
         `</span>` +
@@ -1390,12 +1389,10 @@ export class Grid {
     }
     const messages: string[] = []
     if (carried.length) {
-      messages.push(t('The formula in {cols} was carried down to the new row. A column formula would fill every new row, without being asked.')
-        .replace('{cols}', carried.join(', ')))
+      messages.push(t('The formula in {cols} was carried down to the new row. A column formula would fill every new row, without being asked.', { cols: carried.join(', ') }))
     }
     if (stranded.length) {
-      messages.push(t('{cols} holds formulas on single cells that do not repeat down the column, so the new row is empty there. An imported formula stays on the cell it arrived on; give the column a formula and every new row fills itself.')
-        .replace('{cols}', stranded.join(', ')))
+      messages.push(t('{cols} holds formulas on single cells that do not repeat down the column, so the new row is empty there. An imported formula stays on the cell it arrived on; give the column a formula and every new row fills itself.', { cols: stranded.join(', ') }))
     }
     return {
       patches: keys.length

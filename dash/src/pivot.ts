@@ -932,7 +932,7 @@ function buildHeader(
 }
 
 const totalCaption = (path: unknown[]): string =>
-  t('{name} total').replace('{name}', label(path[path.length - 1]))
+  t('{name} total', { name: label(path[path.length - 1]) })
 
 /** The caption for a value field. Generated rather than stored, so renaming the
  *  source column renames the pivot's header with it. */
