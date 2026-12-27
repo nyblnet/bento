@@ -256,6 +256,7 @@ export function openSettings(hooks: SettingsHooks): void {
       // the new version, and nothing here may put the old one back.
       const inPlace = async (): Promise<string> => {
         const out = await saveRevision(store, async (snap) => {
+          if (savingFor(store).ask || savingFor(store).fresh !== undefined) return false // (it may have waited)
           const ok = await applyUpdateInPlace(rel, snap)
           // INSIDE the queued write, not after it resolves: the next queued
           // write starts the moment this one settles, a tick before any code
@@ -268,7 +269,7 @@ export function openSettings(hooks: SettingsHooks): void {
         if (out.kind !== 'done' || !out.value) return t('Cancelled — nothing was changed.')
         return t('Updated. A backup of the old version was downloaded beside it — reload to run {v}.', { v: rel.version })
       }
-      const run = canUpdateInPlace() && savingFor(store).fresh === undefined
+      const run = canUpdateInPlace() && savingFor(store).fresh === undefined && !savingFor(store).ask
         ? inPlace()
         : applyUpdate(rel, fileCopy(store)).then(() =>
           t('Downloaded. Open the new file — this one is unchanged.'))

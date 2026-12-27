@@ -22,6 +22,7 @@
 
 import { validatePlacements } from './placement.ts'
 import { keyComments } from './commentparts.ts'
+import { makeSound, remember } from './sound.ts'
 
 export const FORMAT = 'bento/dash'
 export const FORMAT_VERSION = 1
@@ -826,7 +827,7 @@ export const docBudget = (canWriteInPlace: boolean): number =>
 // --- Parsing -------------------------------------------------------------
 
 export interface Repair {
-  what: 'sheet-id' | 'column-id' | 'column-width' | 'row-ids' | 'duplicate-id' | 'missing-id' | 'doc-id' | 'placement'
+  what: 'damaged' | 'sheet-id' | 'column-id' | 'column-width' | 'row-ids' | 'duplicate-id' | 'missing-id' | 'doc-id' | 'placement'
   id: string
   became: string
 }
@@ -863,7 +864,7 @@ export const newDocId = (): string =>
     : `d-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`
 
 export type ParseResult =
-  | { ok: true; doc: DashDoc; repairs: Repair[]; frozen?: 'policy' | 'version' }
+  | { ok: true; doc: DashDoc; repairs: Repair[]; frozen?: 'policy' | 'version' | 'shared' }
   | { ok: false; err: 'empty' }
   | { ok: false; err: 'unreadable'; detail: string }
   | { ok: false; err: 'json' | 'format' | 'shape'; detail: string; found?: string }
@@ -956,21 +957,6 @@ function hash32(s: string): string {
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 
-/** Cells with nothing in them that stops a page: a pattern that is no text (which an earlier build let a peer
- *  write, and every page that drew the cell stopped) is left out, and what is no cell at all. */
-function soundCells<T>(cells: Record<string, unknown>): Record<string, T> {
-  let out = cells
-  for (const k in cells) {
-    const c = cells[k] as Record<string, unknown> | null
-    if (!isObj(c)) { if (out === cells) out = { ...cells }; delete out[k]; continue }
-    if (c.format === undefined || typeof c.format === 'string') continue
-    if (out === cells) out = { ...cells }
-    const { format: _, ...rest } = c
-    out[k] = rest
-  }
-  return out as Record<string, T>
-}
-
 /**
  * Read a `#bento-doc` body into a document, or say precisely why not.
  *
@@ -1013,6 +999,9 @@ export function parseDoc(json: string): ParseResult {
         : undefined
 
   const repairs: Repair[] = []
+  // (a frozen file is saved as it was, `Saving.letter`: what does not fit is left out of the view alone, and that is no repair)
+  const left = makeSound(raw)
+  if (!frozen) for (const x of left ?? []) repairs.push({ what: 'damaged', id: x.at, became: x.was })
   idSeq = 0
 
   /**
@@ -1050,7 +1039,7 @@ export function parseDoc(json: string): ParseResult {
     }
     const id = claimIn(sheetIds, s.id, 'sh')
     if (s.kind === 'canvas') {
-      return { ...s, id, kind: 'canvas', cells: isObj(s.cells) ? (frozen ? s.cells : soundCells(s.cells)) : {} } as unknown as CanvasSheet
+      return { ...s, id, kind: 'canvas', cells: isObj(s.cells) ? s.cells : {} } as unknown as CanvasSheet
     }
 
     // AN UNRECOGNISED KIND IS PRESERVED VERBATIM, not coerced to a table.
@@ -1113,7 +1102,7 @@ export function parseDoc(json: string): ParseResult {
       data: remap<ColumnData>(s.data, (k) => renamed.get(k) ?? k),
       // `cells` is keyed "<colId>:<rid>" — only the column half moves.
       ...(isObj(s.cells)
-        ? { cells: remap<CellOverride>(frozen ? s.cells : soundCells(s.cells), (k) => {
+        ? { cells: remap<CellOverride>(s.cells, (k) => {
           const i = k.indexOf(':')
           if (i < 0) return k
           const col = k.slice(0, i)
@@ -1152,6 +1141,14 @@ export function parseDoc(json: string): ParseResult {
   if (!frozen) {
     for (const p of validatePlacements(doc)) repairs.push({ what: 'placement', id: p.id, became: p.problem })
   }
+  // (an id or a width that was missing, a workbook without its own id: given, and nothing lost)
+  const more = repairs.some((r) => !['damaged', 'missing-id', 'doc-id', 'column-width'].includes(r.what))
+  // (a number written out as text, a title that was not there: nothing is lost by that, and the file may be saved into as ever)
+  if ((left?.length || more) && !frozen) remember(doc, left ?? [])
+  // The sync state in a file is about the document as it was written. Beside a changed one it is about nothing, and with it go
+  // the edits that were not sent yet: such a file is shown, and stays what it is.
+  const c = isObj(raw.collab) ? raw.collab : {}
+  if (left && !frozen && c.sync !== undefined && c.on !== false) return { ok: true, doc, repairs, frozen: 'shared' }
   return frozen ? { ok: true, doc, repairs, frozen } : { ok: true, doc, repairs }
 }
 

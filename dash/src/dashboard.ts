@@ -1078,7 +1078,7 @@ export class Dashboard {
         `<button class="dbx-chip dbx-chip-clear" data-clear="1">${esc(t('Clear all'))}</button></div>`
       : `<div class="dbx-chips dbx-chips-idle">${esc(t('Click a bar, a slice or a row to filter every tile.'))}</div>`
 
-    const tiles = view.tiles.map((tile) => this.tileHtml(doc, tile)).join('')
+    const tiles = (Array.isArray(view.tiles) ? view.tiles : []).map((tile) => this.tileHtml(doc, tile)).join('')
     this.host.style.setProperty('--dbx-cols', String(Math.max(1, view.w || DEFAULT_COLS)))
     this.host.innerHTML = `${bar}<div class="dbx-grid-wrap">${tiles}</div>`
   }

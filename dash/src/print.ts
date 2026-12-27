@@ -497,6 +497,7 @@ export function styleColor(v: unknown): string | null {
 const AGG_LABEL: Record<string, string> = {
   sum: 'SUM', avg: 'AVG', count: 'COUNT', min: 'MIN', max: 'MAX',
 }
+Object.setPrototypeOf(AGG_LABEL, null) // (a word of the document is looked up in it)
 
 const nf = (n: number): string => n.toLocaleString()
 

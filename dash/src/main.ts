@@ -54,7 +54,9 @@ import { ShareUi } from './shareui.ts'
 import { readingCopy, inviteCopy, readerCopy, type ShareKind } from './share.ts'
 import { installTopbar, shutMenus } from './topbar.ts'
 import { ICONS as SHARED } from './icons.ts'
-import { ridBase, ridBlockFor, docForExport } from './model.ts'
+import { openDialog } from './dialog.ts'
+import { leftOut } from './sound.ts'
+import { ridBase, ridBlockFor, docForExport, type Repair } from './model.ts'
 import { setRidBlock } from './rowcol.ts'
 import { importXlsx, importPatches, exportXlsx, xlsxFileName } from './xlsx.ts'
 import { runPivot, mountPivot, defaultPivot, newPivotSheet, isPivotSheet, readPivotSpec, type PivotSheet, type PivotSpec } from './pivot.ts'
@@ -68,7 +70,7 @@ import './ask.css'
 import { openColumnMenu } from './filterui.ts'
 import { installSaveMenu, adoptOpenedDoc, saveFresh, toast, writeExport } from './saveui.ts'
 import { installNameBox } from './namebox.ts'
-import { fileCopy, savingFor, saveRevision, type Acknowledge } from './saving.ts'
+import { copyLanding, fileCopy, savingFor, saveRevision, type Acknowledge } from './saving.ts'
 import { dismissSplash, dismissSplashNow } from './splash.ts'
 import { t, i18nApi } from './i18n.ts'
 import {
@@ -259,8 +261,8 @@ if (envelope) {
   const res = parseDoc(embedded ?? '')
   // A TEMPLATE is a tyre-kicker's document, not an owner's: it mints a fresh
   // docId on open, so it is not a file anybody has saved yet.
-  if (res.ok) boot(res.doc, res.repairs.length, res.frozen, !res.doc.template)
-  else if (res.err === 'empty') boot(starterDoc(), 0, undefined)   // starter: never checks
+  if (res.ok) boot(res.doc, res.repairs, res.frozen, !res.doc.template, embedded ?? undefined)
+  else if (res.err === 'empty') boot(starterDoc(), [], undefined)   // starter: never checks
   else refuse(res)
 }
 
@@ -317,7 +319,7 @@ async function passwordGate(raw: string): Promise<void> {
     if (!res.ok) { err.textContent = t('Unlocked, but the workbook inside could not be read.'); return }
     setEncryptionPassword(input.value)
     document.body.innerHTML = '<div id="app"></div>'
-    boot(res.doc, res.repairs.length, res.frozen, true)   // encrypted: unambiguously somebody's file
+    boot(res.doc, res.repairs, res.frozen, true, json)   // encrypted: unambiguously somebody's file
   }
   document.querySelector('.dx-unlock')!.addEventListener('click', () => void tryUnlock())
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') void tryUnlock() })
@@ -411,14 +413,16 @@ function tabTitle(title: string): string {
   return isBodySealed() ? appConfig().appName : `${title} — ${appConfig().appName}`
 }
 
-function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', saved = false): void {
+function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'version' | 'shared', saved = false, json?: string): void {
   document.title = tabTitle(doc.title)
   dismissSplash()
 
   const blankAdded = ensureDrawable(doc)
+  if (frozen) delete doc.collab // it does not go live: what is on screen may lack what the file has
   const store = new Store(doc)
   gateKinds(store)   // FIRST beforePatch hook: kind columns take only their shape
-  if (frozen) store.readOnly = true
+  if (frozen) { store.readOnly = true; savingFor(store).letter = json }
+  savingFor(store).ask = !!leftOut(doc)
   // A template mints a fresh docId on open; a read-only copy locks the store
   // (and with it the title field, which reads store.readOnly below).
   adoptOpenedDoc(doc, store)
@@ -1740,7 +1744,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   })
 
   const notes: Notice[] = []
-  if (frozen) {
+  if (frozen && frozen !== 'shared') {
     notes.push({
       message: frozen === 'version'
         ? t('This workbook was written by a newer version of dash. It is open read-only so nothing is lost.')
@@ -1748,6 +1752,27 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     })
   }
   if (blankAdded) notes.push({ message: t('This workbook had no sheet dash can show, so a blank one was added. Everything else in it is kept.') })
+  // A damaged value is left out by itself (sound.ts), and said: it was somebody's, and it is not in the file that is saved from here.
+  const damaged = (): Notice[] => {
+    const l = leftOut(store.doc) ?? [], args = { n: l.length, what: l.slice(0, 12).map((r) => `${r.at} = “${r.was}”`).join(', ') + (l.length > 12 ? ' …' : '') }
+    if (frozen === 'shared' && !l.length) return [{ message: t('This shared workbook is not written the way dash writes one. It is open read-only and is not live, so that nothing in the file is lost, not even edits that were not sent yet. Go on in a colleague’s copy or in an earlier version of the file.') }]
+    if (frozen === 'shared') return [{ message: t('This shared workbook has damaged values ({n}): {what}. It is open read-only and is not live, so that nothing in the file is lost, not even edits that were not sent yet. Go on in a colleague’s copy or in an earlier version of the file.', args) }]
+    if (!l.length && leftOut(store.doc)) return [{ message: t('Something in this file was put right when it was opened, such as an id that two things had. It is not saved by itself: Save asks first.') }]
+    return l.length ? [{ message: t('Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.', args) }] : []
+  }
+  notes.push(...damaged())
+  // …and of a workbook that takes its place: a dropped file, a version, a backup, JSON
+  let whose = store.doc.sheets
+  store.on('doc', () => {
+    if (store.doc.sheets === whose) return
+    whose = store.doc.sheets
+    // (never taken back here: the same file, with sound JSON or an older version put into the window, still has the damage. Another
+    // file does that, dropopen.ts and `saveFresh`, or the person who says "write over it")
+    if (leftOut(store.doc)) savingFor(store).ask = true
+    const n = damaged()
+    if (n.length) showFindings(findingsEl, n)
+  })
+  const repaired = repairs.filter((r) => r.what !== 'damaged').length
   if (repaired) {
     notes.push({ message: t('{n} duplicate or missing id(s) were repaired so references resolve.').replace('{n}', String(repaired)) })
   }
@@ -1840,11 +1865,11 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
   }
   let wbTag: HTMLElement | null = null
   async function runWriteBack(): Promise<void> {
-    if (saving.superseded) return
+    if (saving.superseded || saving.ask) return
     // Through the queue, on the snapshot. write-back's own `lastWritten`
     // records the bytes it wrote, so it adopts itself — `adopt` here would
     // also reset its failure state, which is its own to manage.
-    const out = await saveRevision(store, (snap) => writeBack.run(snap, store.readOnly || saving.fresh !== undefined),
+    const out = await saveRevision(store, (snap) => writeBack.run(snap, store.readOnly || saving.fresh !== undefined || saving.ask),
       (r) => r.outcome.kind === 'wrote' ? 'open-file' : 'nowhere',
       { adopt: () => {}, clean: ack.clean })
     if (out.kind !== 'done') return
@@ -2032,7 +2057,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     follow: (actor: string) => presence.follow(actor),
     shareCopy: async (kind: ShareKind) => {
       if (kind === 'reading') {
-        await writeExport(readingCopy(store.doc), 'viewonly',
+        await writeExport(readingCopy(savingFor(store).letter ? fileCopy(store) : store.doc), 'viewonly',
           t('Reading copy saved — it opens read-only, with none of this workbook’s keys'))
         return
       }
@@ -2985,6 +3010,9 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       toast(t('This file was updated. Reload to run the new version before saving again.'))
       return
     }
+    // What was left out when the file was opened would be gone from it. (Where a save is a download the file stays as it is.)
+    const asks = (): boolean => saving.ask && saving.fresh === undefined && canWriteInPlace()
+    if (asks()) { askWhere(); return }
     // Through the queue (saving.ts): the snapshot is what is written, and the
     // dot goes out only if it is still what is on screen when the write lands.
     // `adopt` — these bytes ARE the file now, so write-back must not rewrite
@@ -2993,7 +3021,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     // A DOWNLOAD wrote a copy to Downloads and left the open file stale, so
     // adopting it would tell the next cycle the file is current when it is the
     // one thing that is not.
-    const out = await saveRevision(store, (snap) => (saving.fresh === undefined ? saveFile(snap) : saveFresh(store, snap)),
+    const out = await saveRevision(store, (snap): Promise<'asks' | Awaited<ReturnType<typeof saveFile>>> => (asks() ? Promise.resolve('asks') : saving.fresh === undefined ? saveFile(snap) : saveFresh(store, snap)), // (once more: it may have waited)
       (r) => r === 'saved' || r === 'saved-as' ? 'open-file' : r === 'downloaded' ? 'download' : 'nowhere',
       ack)
     if (out.kind === 'failed') {
@@ -3007,6 +3035,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     }
     if (out.kind !== 'done') return
     const r = out.value
+    if (r === 'asks') { askWhere(); return }
     if (r === 'cancelled') return          // they closed the picker; they know
     const name = currentFileName()
     if (r === 'downloaded') {
@@ -3016,6 +3045,21 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
     } else {
       toast(t('Saved'))
     }
+  }
+
+  /** Save, of a workbook that was changed when it was read: a copy, or over the file. */
+  function askWhere(): void {
+    const d = openDialog(t('Save')), copy = d.button(t('Save a copy…'), () => {
+      d.close()
+      void saveRevision(store, (snap) => saveFile(snap, true), copyLanding, ack).then((out) => {
+        if (out.kind === 'failed') toast(t('Save failed — {why}', { why: out.error instanceof Error ? out.error.message : String(out.error) }))
+        else if (out.kind === 'done' && out.value !== 'cancelled') toast(t('Copy saved — you are still editing the original'))
+      })
+    })
+    d.card.append(d.h(t('Save')), d.note(t('Something in this file was damaged and was left out or changed when it was opened. The file itself still has it. If you write over the file, it is gone.')),
+      d.actions(copy, d.button(t('Write over the file'), () => { d.close(); saving.ask = false; void doSave() }), d.button(t('Cancel'), d.close)))
+    d.mount()
+    copy.focus()
   }
 
   window.addEventListener('beforeunload', (e) => {
@@ -3045,7 +3089,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // to notice.
       if (refuseWrite(findingsEl, store)) return false
       const r = parseDoc(json)
-      if (!r.ok) return false
+      if (!r.ok || r.frozen) return false
       // Validate and REPORT, never refuse. The document is the user's data,
       // and refusing to load a workbook whose columns disagree loses more than
       // loading it and saying so.
@@ -3055,7 +3099,7 @@ function boot(doc: DashDoc, repaired: number, frozen?: 'policy' | 'version', sav
       // "Copy document JSON"): the room is this file's and stays, as in About.
       if (!r.doc.collab && r.doc.docId === store.doc.docId && store.doc.collab) r.doc.collab = store.doc.collab
       store.replaceDoc(r.doc)
-      showFindings(findingsEl, v.findings.filter((f) => f.severity === 'fatal') as never)
+      showFindings(findingsEl, [...damaged(), ...v.findings.filter((f) => f.severity === 'fatal')] as never)
       return true
     },
     /** Check a workbook against itself — findings, never a refusal. */

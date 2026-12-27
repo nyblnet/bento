@@ -93,6 +93,7 @@ export const AGG_LABEL: Record<AggFn, string> = {
   sum: 'Sum', avg: 'Average', count: 'Count', min: 'Min', max: 'Max',
   median: 'Median', countDistinct: 'Distinct',
 }
+Object.setPrototypeOf(AGG_LABEL, null) // (a word of the document is looked up in it)
 
 /**
  * EXCEL'S "SHOW VALUES AS". The aggregate is computed exactly as before and

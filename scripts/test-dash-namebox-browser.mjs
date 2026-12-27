@@ -120,6 +120,13 @@ try {
     ok(!(await page.evaluate(() => 'R1C1' in (window.bento.doc.names ?? {}))), 'and nothing was defined')
     await page.keyboard.press('Escape')
     ok(await page.locator('.dx-nb-tip').count() === 0, 'Escape clears it')
+
+    // a sheet without cells of its own to go to: the cursor would land on the sheet in view, and typing overwrite that
+    await page.evaluate(() => window.bento.commit({ op: 'setSheet', id: 'pvt', sheet: { id: 'pvt', name: 'Piv', kind: 'pivot', pivot: { from: 'x', rows: [], cols: [], values: [] } } }))
+    const stood = await cursor()
+    await box.click(); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.type('Piv!B2'); await page.keyboard.press('Enter'); await page.waitForTimeout(150)
+    ok(await page.locator('.dx-nb-tip').count() === 1 && await cursor() === stood, `a cell of a pivot is refused, and the cursor stays on ${stood} (on "${await cursor()}")`)
+    await page.keyboard.press('Escape')
     // a word the sync layer refuses as any part of a key, and Excel's TRUE/FALSE
     for (const word of ['a.constructor', 'TRUE']) {
       await nameBox('J2:K4')

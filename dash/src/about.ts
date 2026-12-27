@@ -408,7 +408,9 @@ export function openVersionHistory(hooks: AboutHooks): void {
  * copied, or null when the browser refused the clipboard.
  */
 export async function copyDocJson(doc: DashDoc): Promise<string | null> {
-  const text = JSON.stringify(withUsedWords(docForExport(doc)), null, 2)
+  let out = docForExport(doc)
+  try { out = withUsedWords(out) } catch { /* a file that is only shown, and is copied as it is */ }
+  const text = JSON.stringify(out, null, 2)
   try {
     if (!navigator.clipboard) return null
     await navigator.clipboard.writeText(text)
@@ -446,6 +448,10 @@ export function openReplaceJson(hooks: AboutHooks): void {
     if (!res.ok) {
       outNote.textContent = t('That is not a bento/dash workbook: {why}',
         { why: 'detail' in res ? res.detail : res.err })
+      return
+    }
+    if (res.frozen) {
+      outNote.textContent = t('“{name}” can only be shown, not edited: it is from a newer dash, or it is shared and has damaged values. Open it directly, and nothing in it is lost.', { name: res.doc.title })
       return
     }
     // Undo does NOT reach across this. Store.replaceDoc empties both stacks,

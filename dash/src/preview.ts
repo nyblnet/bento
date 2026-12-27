@@ -227,6 +227,7 @@ function text(v: unknown, col: Pick<Column, 'type' | 'format'>): string {
 const AGG_LABEL: Record<string, string> = {
   sum: 'SUM', avg: 'AVG', count: 'COUNT', min: 'MIN', max: 'MAX',
 }
+Object.setPrototypeOf(AGG_LABEL, null) // (a word of the document is looked up in it)
 
 /**
  * The totals row, or null.

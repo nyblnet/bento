@@ -126,6 +126,8 @@ export function installNameBox(
 
   const go = (sheetId: string, box: Box): boolean => {
     if (sheetId !== grid.showingId()) grid.setSheet(sheetId)
+    // (a pivot, or a sheet that is left only when what is typed there is put right: the cells in view are not the ones named)
+    if (sheetId !== grid.showingId()) return false
     return grid.selectRange(box.top, box.left, box.bottom, box.right)
   }
   const writable = (): boolean => !store.readOnly

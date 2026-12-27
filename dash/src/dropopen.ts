@@ -54,6 +54,7 @@ import { parseDoc } from './model.ts'
 import { swapWorkbook, type WorkbookHost } from './recovery.ts'
 import { adoptFileHandle, hasFileHandle, isBodySealed } from '../../kernel/src/save.ts'
 import { importStrip } from './excellist.ts'
+import { leftOut } from './sound.ts'
 import { afterPendingWrites, savingFor } from './saving.ts'
 import { toast, forkTemplate, applyDocLock } from './saveui.ts'
 import { t } from './i18n.ts'
@@ -347,6 +348,11 @@ async function openWorkbook(host: DropHost, item: DataTransferItem | undefined, 
       { name, why: 'detail' in res ? res.detail : res.err }))
     return
   }
+  // (in this window it would be edited and saved without what this build leaves out of the view)
+  if (res.frozen) {
+    host.notice(t('“{name}” can only be shown, not edited: it is from a newer dash, or it is shared and has damaged values. Open it directly, and nothing in it is lost.', { name }))
+    return
+  }
   // A DROPPED WORKBOOK IS A FOREIGN DOCUMENT ENTERING THIS WINDOW, so it goes
   // through the same adoption boot does. It did not, and that was an
   // enforcement gap rather than a missing nicety: `adoptOpenedDoc` is what
@@ -377,6 +383,8 @@ async function openWorkbook(host: DropHost, item: DataTransferItem | undefined, 
     else adoptFileHandle(null as never)
     // what was offered for the workbook before (a backup, the way back from a restore, its versions, a dialog about it) is not for this one
     document.querySelectorAll('.dxr-bar, .dx-about-back, .dx-ask-back').forEach((e) => e.remove())
+    // another file now: it is asked about if this one was changed when it was read, and only then
+    savingFor(host.store).ask = writable && leftOut(res.doc) !== null
     savingFor(host.store).fresh = writable ? undefined : name // (nor is the file on screen its file)
     return true
   })

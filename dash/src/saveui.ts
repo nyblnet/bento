@@ -52,7 +52,7 @@
 // nobody honours is worse than no tier at all.
 
 import './saveui.css'
-import { afterPendingWrites, copyLanding, saveRevision, savingFor, type Acknowledge } from './saving.ts'
+import { afterPendingWrites, copyLanding, fileCopy, saveRevision, savingFor, type Acknowledge } from './saving.ts'
 import {
   saveFile, serializeAuto, writeUpdatedFileAs, canWriteInPlace, adoptFileHandle, hasFileHandle, openedFileName, suggestedFileName,
   isEncryptionActive, setEncryptionPassword,
@@ -197,6 +197,7 @@ export async function saveFresh(store: Store, doc: DashDoc, copy = false): Promi
   if (!ok || copy) return ok ? 'copied' : 'cancelled'
   if (!hasFileHandle()) return 'downloaded'
   saving.fresh = undefined
+  saving.ask = false // (a file of its own: nobody's damage is in it)
   return 'saved-as'
 }
 
@@ -379,7 +380,7 @@ export function installSaveMenu(host: SaveMenuHost): SaveMenu {
     item(into, done, ICONS.code, t('Copy document JSON'),
       t('Copies this workbook as plain JSON — content only, no live-session keys. Edit it in another tool, then bring it back with Replace from JSON.'),
       async () => {
-        const size = await copyDocJson(store.doc)
+        const size = await copyDocJson(savingFor(store).letter ? fileCopy(store) : store.doc)
         toast(size ? t('Copied — {size} of JSON.', { size }) : t('This browser refused clipboard access.'))
       }, { readOnlyOk: true })
     item(into, done, ICONS.code, t('Replace from JSON…'),

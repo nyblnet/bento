@@ -937,6 +937,9 @@ export class Grid {
     // wired to the sheet behind it. Measured in a browser after both menus
     // landed; neither rig could see it, because each mounts one sheet.
     document.querySelector('.dx-pop')?.remove()
+    // A sheet this grid cannot draw (a pivot, a kind of a later version) is not gone to: a comment on one led here, and nothing was drawn any more.
+    const to = this.store.doc.sheets.find((s) => s.id === id)
+    if (to && to.kind !== 'table' && (to.kind as string) !== 'canvas') return
     // What is being typed belongs to the sheet that is left.
     if (id !== this.sheetId) { if (!this.store.doc.sheets.some((s) => s.id === this.sheetId)) this.onSheetGone?.(); else if (this.leaveBar?.() === false) return }
     if ((this.editing || this.cvEditing) && this.store.doc.sheets.some((s) => s.id === this.sheetId)) {
@@ -1372,7 +1375,7 @@ export class Grid {
       // is deliberately left alone; only the label is repaired, because a
       // footer reading "[object Object] £97,050" is not a statement about
       // anything.
-      const label = typeof spec === 'string' ? t(AGG_SHORT[spec]) : 'fx'
+      const label = typeof spec === 'string' ? (Object.hasOwn(AGG_SHORT, spec) ? t(AGG_SHORT[spec]) : String(spec)) : 'fx'
       const hint = out === null
         // The dash is not an error and must not read as one. It says the
         // population is empty, which is a fact about the VIEW — so the hint

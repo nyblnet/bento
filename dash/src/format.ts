@@ -497,6 +497,9 @@ export const AGG_SHORT: Record<'sum' | 'avg' | 'count' | 'min' | 'max', string> 
   sum: 'sum', avg: 'avg', count: 'count', min: 'min', max: 'max',
 }
 
+// (a word of the document is looked up in these, and `constructor` is in none of them, as it would be in a plain object)
+for (const table of [TYPE_LABEL, AGG_WORD, AGG_SHORT]) Object.setPrototypeOf(table, null)
+
 /** The label for a field kind of the Airtable layer. */
 export const KIND_LABEL: Record<ColumnKind, string> = {
   link: 'Link', lookup: 'Lookup', rollup: 'Rollup', multi: 'Tags',

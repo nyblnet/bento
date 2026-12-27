@@ -237,6 +237,11 @@ runs:
       # repeat on every page go out and come back.
       shell: bento-step {0}
       run: node scripts/test-dash-xlsx-kept.ts
+    - name: bento/dash damaged values
+      # A damaged value costs that value, and never the file: what is left
+      # out when a file is read is named, and the rest stays.
+      shell: bento-step {0}
+      run: node scripts/test-dash-sound.ts
 
     - name: bento/dash filter and sort
       shell: bento-step {0}
