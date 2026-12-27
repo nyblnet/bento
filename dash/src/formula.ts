@@ -50,7 +50,7 @@ import {
   weekendMask, offDay, choose, divisor, logTo, charOf, codeOf, type Fit, type Num,
 } from './finmath.ts'
 import { sparkSpec, type SparkSpec } from './sparkline.ts'
-import { colToLetters } from './a1.ts'
+import { colToLetters, quoteSheet } from './a1.ts'
 
 export type Cell = number | string | boolean | null | FormulaError
 export type Vec = Cell[]
@@ -215,7 +215,7 @@ const EMPTY_IS_ZERO = [
 export const EMPTY_ARG_OK: ReadonlySet<string> = new Set([
   // the older functions, where an empty argument is 0, "" or FALSE and not the default
   ...EMPTY_IS_ZERO,
-  'XLOOKUP', 'XMATCH', 'IFERROR', 'IFNA',
+  'XLOOKUP', 'XMATCH', 'IFERROR', 'IFNA', 'INDIRECT', 'OFFSET',
   'IF', 'SEQUENCE', 'SORT', 'SORTBY', 'ADDRESS', 'UNIQUE', 'TEXTSPLIT', 'TEXTBEFORE', 'TEXTAFTER',
   'TAKE', 'DROP', 'EXPAND', 'TOCOL', 'TOROW', 'WRAPROWS', 'WRAPCOLS',
 ])
@@ -1439,7 +1439,11 @@ const SCALAR: Record<string, (a: Cell[]) => Cell> = {
  * stamped into the document so the file shows the same number to everybody who
  * opens it, and re-running is an explicit act.
  */
-export const VOLATILE = new Set(['TODAY', 'NOW'])
+export const VOLATILE = new Set(['TODAY', 'NOW', 'RAND', 'RANDBETWEEN'])
+/** They answer with a reference that is known only when they are worked out (`EvalCtx.refer`). */
+const POINTERS = ['INDIRECT', 'OFFSET']
+/** Thrown out of an evaluation that needs cells which are not worked out yet: they first, then this one again. */
+export class Wait { on: string[]; constructor(on: string[]) { this.on = on } }
 
 /** Dispatched by name in `callFn`: two per-row dates and one unbroadcast holiday list. */
 const WORKDAYS = ['NETWORKDAYS', 'WORKDAY', 'NETWORKDAYS.INTL', 'WORKDAY.INTL']
@@ -1481,6 +1485,12 @@ export interface EvalCtx {
   loose?: boolean
   /** OPTIONAL. The place of a sheet among the tabs, from 1: of the one named, or of the one the formula is on. */
   sheetNo?: (name?: string) => number | undefined
+  /** OPTIONAL. The next number of RAND in this cell. */
+  rand?: () => number
+  /** OPTIONAL. The cells that an address written as text means now; `only`: its place alone is asked for, and nothing is read. */
+  refer?: (text: string, only: boolean) => Vec | FormulaError
+  /** Where a reference is, is all that is asked: ROW(INDIRECT("1:10")) reads none of them. */
+  only?: boolean
   /** The cell being computed (0-based), for ROW() and COLUMN() with no argument. */
   at?: { row: number; col: number }
   /**
@@ -3396,6 +3406,7 @@ function position(name: string, args: Node[], ctx: EvalCtx): Cell | Vec {
       if (isErr(k)) return false
       a = a.args[typeof k === 'boolean' ? (k ? 1 : 2) : Math.trunc(k)]
     }
+    if (a?.k === 'call' && POINTERS.includes(a.name)) return isVec(evalNode(a, { ...ctx, only: true }))
     if (a?.k !== 'ref') return false
     const own = ctx.scope?.get(a.name.toLowerCase())
     if (own !== undefined) return isVec(own as Cell | Vec) && !!(own as Vec & Shaped).__at
@@ -3403,7 +3414,7 @@ function position(name: string, args: Node[], ctx: EvalCtx): Cell | Vec {
     return !!v && (!at || (at.row + at.rows <= 1_048_576 && at.col + at.cols <= 16_384)) // (XYZ1 is past the last column)
   }
   if (name === 'SHEET') {
-    const v = args.length ? evalNode(args[0], ctx) : null
+    const v = args.length ? placeOf(args[0], ctx) : null
     if (isErr(v)) return v
     if (!ctx.sheetNo) return ERR.value('SHEET is asked in a cell, not in a column')
     const text = isVec(v) ? undefined : v
@@ -3426,7 +3437,7 @@ function position(name: string, args: Node[], ctx: EvalCtx): Cell | Vec {
     }
     return (col ? ctx.at.col : ctx.at.row) + 1
   }
-  const v = evalNode(args[0], ctx)
+  const v = placeOf(args[0], ctx)
   if (isErr(v)) return v
   const at = isVec(v) ? (v as Vec & Shaped).__at : undefined
   if (name === 'ROWS' || name === 'COLUMNS') {
@@ -3442,6 +3453,118 @@ function position(name: string, args: Node[], ctx: EvalCtx): Cell | Vec {
   if (count > SEQUENCE_MAX) return ERR.spill(`${name} of a whole ${col ? 'row' : 'column'} is more cells than one formula may place`)
   const out: Vec = Array.from({ length: count }, (_, i) => first + i)
   return col ? shaped(out, count) : out
+}
+
+/**
+ * What an argument is asked for its PLACE. Only a pointer that stands there itself is told not to
+ * read: `ROWS(UNIQUE(INDIRECT(…)))` needs the cells. The cell INDEX names is a place too.
+ */
+function placeOf(n: Node, ctx: EvalCtx): Cell | Vec {
+  const plain = (): Cell | Vec => evalNode(n, { ...ctx, only: n.k === 'call' && POINTERS.includes(n.name) })
+  // (a fourth argument is the number of an area, and there is only one: INDEX says so)
+  if (n.k !== 'call' || n.name !== 'INDEX' || !n.args[0] || n.args.length > 3) return plain()
+  const of = placeOf(n.args[0], ctx), s = isVec(of) ? of as Vec & Shaped : undefined
+  if (!s?.__at) return plain()
+  const [i, j] = [1, 2].map((k) => { const a = n.args[k] && n.args[k].k !== 'missing' ? evalNode(n.args[k], { ...ctx, only: false }) : 0, x = num(isVec(a) ? a[0] ?? null : a); return isErr(x) || (isVec(a) && a.length > 1) ? -1 : Math.trunc(x) })
+  // (of a single row the one number is the column)
+  const flat = s.__at.rows === 1 && n.args.length < 3, r = flat ? 0 : i, c = flat ? i : j
+  if (i < 0 || j < 0 || r > s.__at.rows || c > s.__at.cols) return plain()
+  const out: Vec & Shaped = []
+  out.__at = { row: s.__at.row + Math.max(0, r - 1), col: s.__at.col + Math.max(0, c - 1), rows: r ? 1 : s.__at.rows, cols: c ? 1 : s.__at.cols }
+  out.__sheet = s.__sheet
+  return out
+}
+
+/** `R2C3`, `R[-1]C` and `R` as A1 writes them, seen from the cell `at`; null for what is none. */
+function fromR1C1(text: string, at: { row: number; col: number }): string | null {
+  const bang = text.lastIndexOf('!'), sheet = text.slice(0, bang + 1)
+  const one = (s: string): string | null => {
+    const m = /^(?:R(\d+|\[-?\d+\])?)?(?:C(\d+|\[-?\d+\])?)?$/i.exec(s)
+    if (!m || !s) return null
+    const n = (x: string | undefined, here: number): number => (x === undefined ? here : x[0] === '[' ? here + Number(x.slice(1, -1)) : Number(x) - 1)
+    const r = /^R/i.test(s) ? n(m[1], at.row) : -1, c = /C(?:\d|\[|$)/i.test(s) ? n(m[2], at.col) : -1
+    if ((/^R/i.test(s) && r < 0) || (/C/i.test(s) && c < 0)) return null
+    return r < 0 ? `${colToLetters(c)}:${colToLetters(c)}` : c < 0 ? `${r + 1}:${r + 1}` : `${colToLetters(c)}${r + 1}`
+  }
+  const parts = text.slice(bang + 1).split(':').map((x) => one(x.trim()))
+  if (parts.length > 2 || parts.some((x) => x === null)) return null
+  const whole = parts.map((x) => x!.split(':')), kind = (x: string[]): string => (x.length < 2 ? 'cell' : /\d/.test(x[0]) ? 'row' : 'column')
+  if (whole.length === 2 && kind(whole[0]) !== kind(whole[1])) return null
+  return `${sheet}${whole.length === 2 && whole[0].length === 2 ? `${whole[0][0]}:${whole[1][0]}` : parts.join(':')}`
+}
+
+/** INDIRECT and OFFSET: the cells they point to, as if they had been written there. */
+function pointed(name: string, args: Node[], ctx: EvalCtx): Cell | Vec {
+  if (!ctx.refer) return ERR.value(`${name} works in a cell, not in the formula of a column`)
+  const one = (i: number): Cell => { const n = args[i], v = !n || n.k === 'missing' ? null : evalNode(n, { ...ctx, only: false }); return isVec(v) ? (v.length === 1 || !v.length ? v[0] ?? null : ERR.value(`${name} takes one value here, not a list`)) : v }
+  const has = (i: number): boolean => !!args[i] && args[i].k !== 'missing'
+  if (name === 'INDIRECT') {
+    const t = one(0), a1 = has(1) ? cond(one(1)) : args.length > 1 ? false : true
+    if (isErr(t)) return t
+    if (isErr(a1)) return a1
+    const text = str(t).trim(), to = a1 ? text : fromR1C1(text, ctx.at ?? { row: 0, col: 0 }) ?? (/^\$?[a-z]{1,3}\$?\d+$|:/i.test(text.slice(text.lastIndexOf('!') + 1)) ? null : text) // (a name is a name in both)
+    return to ? ctx.refer(to, ctx.only === true) : new FormulaError(REF, `“${text}” is no address`)
+  }
+  if (!args[0]) return ERR.value('OFFSET starts from a cell')
+  const from = placeOf(args[0], ctx)
+  if (isErr(from)) return from
+  const s = isVec(from) ? from as Vec & Shaped : undefined
+  if (!s?.__at) return ERR.value('OFFSET starts from a cell, like OFFSET(B2, 1, 0)')
+  const n = [1, 2, 3, 4].map((i) => (has(i) ? num(one(i)) : i === 3 ? s.__at!.rows : i === 4 ? s.__at!.cols : 0)), bad = n.find(isErr)
+  if (bad) return bad
+  const [dr, dc, h, w] = (n as number[]).map(Math.trunc)
+  // (a height of -3 is three rows upwards)
+  const r0 = s.__at.row + dr + Math.min(0, h + 1), c0 = s.__at.col + dc + Math.min(0, w + 1), r1 = r0 + Math.abs(h) - 1, c1 = c0 + Math.abs(w) - 1
+  if (!h || !w || r0 < 0 || c0 < 0 || r1 >= 1_048_576 || c1 >= 16_384) return new FormulaError(REF, 'that is past the edge of the sheet')
+  const one1 = r0 === r1 && c0 === c1 // (one cell is written as one, not as a range of one: a blank one is looked up otherwise)
+  return ctx.refer(`${s.__sheet === undefined ? '' : `${quoteSheet(s.__sheet)}!`}${colToLetters(c0)}${r0 + 1}${one1 ? '' : `:${colToLetters(c1)}${r1 + 1}`}`, ctx.only === true)
+}
+
+/** The errors of INDIRECT and OFFSET that led nowhere, however they are handed on (LET, IF). */
+const LOST = new WeakSet<FormulaError>()
+/** An argument that is asked for cells and comes to an error: is it a place that is none, and not a cell with an error in it? */
+const lostPlace = (n: Node, v: FormulaError): boolean => (n.k === 'call' && POINTERS.includes(n.name)) || (LOST.has(v) && (n.k === 'ref' || (n.k === 'call' && ['IF', 'IFS', 'CHOOSE', 'SWITCH', 'LET'].includes(n.name))))
+
+/** The functions that take a list of references, one after the other: from which argument on. */
+const EACH: Record<string, number> = { SUBTOTAL: 1, COUNTBLANK: 0, N: 0, T: 0, SUMIF: 0, COUNTIF: 0, AVERAGEIF: 0, SUMIFS: 0, COUNTIFS: 0, AVERAGEIFS: 0, MINIFS: 0, MAXIFS: 0 }
+
+/**
+ * `SUMIF(INDIRECT("'" & H1:H3 & "'!A:A"), 8)` is three sums, and `SUBTOTAL(9, OFFSET(A1, ROW(1:3) - 1, 0))`
+ * three totals: one for each place INDIRECT or OFFSET is given. Where no list is given, `once` is the
+ * call with what is worked out already in it: one inside the other would be worked out twice at each step.
+ */
+function eachPlace(node: Node & { k: 'call' }, ctx: EvalCtx): { made: Cell | Vec } | { once: Node & { k: 'call' } } | null {
+  const from = EACH[node.name]
+  if (from === undefined || !ctx.refer || !node.args.some((a, i) => i >= from && a.k === 'call' && POINTERS.includes(a.name))) return null
+  const lists: Vec[] = [], held: Node[] = [], put: ((xs: Cell[], whole?: boolean) => Node)[] = [], family = CONDITIONAL.has(node.name) || MULTI.has(node.name)
+  let many = false
+  const slot = (n: Node, pointer: boolean): ((xs: Cell[], whole?: boolean) => Node) => {
+    if (n.k === 'missing' || n.k === 'lit') return () => n
+    const v = evalNode(n, { ...ctx, only: false })
+    if (!isVec(v)) return () => ({ k: 'lit', v })
+    if (v.length !== 1) many ||= pointer
+    const i = lists.push(v) - 1
+    held.push({ k: 'val', v })
+    return (xs, whole) => (whole ? held[i] : { k: 'lit', v: xs[i] ?? null })
+  }
+  node.args.forEach((a, i) => {
+    if (i >= from && a.k === 'call' && POINTERS.includes(a.name)) {
+      const inner = a.args.map((x, j) => (a.name === 'OFFSET' && !j ? () => x : slot(x, true)))
+      put.push((xs, whole) => ({ ...a, args: inner.map((f) => f(xs, whole)) }))
+    } else if (family && (MULTI.has(node.name) && !node.name.startsWith('COUNT') ? i > 0 && i % 2 === 0 : i % 2 === 1)) put.push(slot(a, false)) // (a criterion goes with its place)
+    else put.push(() => a)
+  })
+  if (!many) return { once: { ...node, args: put.map((f) => f([], true)) } }
+  const on: string[] = []
+  const out = elementwise(lists, (xs) => {
+    try { const v = evalNode({ ...node, args: put.map((f) => f(xs)) }, { ...ctx, only: false }); return isVec(v) ? v[0] ?? null : v } catch (e) {
+      if (!(e instanceof Wait)) throw e
+      for (const k of e.on) on.push(k) // (all that has to come first, at once)
+      return null
+    }
+  })
+  if (on.length) throw new Wait([...new Set(on)])
+  return { made: out }
 }
 
 /**
@@ -3932,6 +4055,25 @@ function callOf(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
     return logicOver(name, a)
   }
 
+  if (name === 'RAND' || name === 'RANDBETWEEN') {
+    if (!ctx.rand) return ERR.value(`${name} works in a cell, not in the formula of a column`)
+    if (name === 'RAND') return ctx.rand()
+    const [a, b] = [0, 1].map((i) => { const v = node.args[i] ? evalNode(node.args[i], ctx) : null; return num(isVec(v) ? v[0] ?? null : v) })
+    if (isErr(a)) return a
+    if (isErr(b)) return b
+    const lo = Math.ceil(a), hi = Math.floor(b)
+    return hi < lo ? NUM_ERR('the first number of RANDBETWEEN is the smaller one') : lo + Math.min(hi - lo, Math.floor(ctx.rand() * (hi - lo + 1)))
+  }
+  if (POINTERS.includes(name)) {
+    const v = pointed(name, node.args, ctx)
+    if (isVec(v) || !isErr(v)) return v
+    const e = new FormulaError(v.code, v.why) // (one of its own: the error may be that of a cell)
+    LOST.add(e)
+    return e
+  }
+  const each = eachPlace(node, ctx)
+  if (each && 'made' in each) return each.made
+  if (each) node = each.once
   // The INSTANT is frozen in the document (`ctx.now`, UTC); the reading is the
   // viewer's own clock. It used to print the instant itself —
   // `2026-11-07T11:57:37.957Z` — and TODAY() its UTC date, which is
@@ -4006,6 +4148,7 @@ function callOf(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
     let k = 0
     for (const x of node.args) {
       const v = evalNode(x, ctx)
+      if (!isVec(v) && isErr(v) && lostPlace(x, v)) return v
       if (!isVec(v)) { if (v == null || v === '') k++; continue }
       const w = written(v), t = tailOf(v)
       k += v.filter((y) => y == null || y === '').length + (t === null || t === '' ? w.rows * w.cols - v.length : 0)
@@ -4027,6 +4170,9 @@ function callOf(node: Node & { k: 'call' }, ctx: EvalCtx): Cell | Vec {
     const a = node.args.map((x) => evalNode(x, ctx))
     if (a.length < (many && !counting ? 3 : 2)) return ERR.value(`${name} needs at least one range and criterion`)
     const pairs: Pair[] = []
+    // (a range that is no range: INDIRECT to nowhere. An error IN a cell is a value like others)
+    const lost = a.find((v, i) => !isVec(v) && isErr(v) && lostPlace(node.args[i], v) && (many && !counting ? i === 0 || i % 2 === 1 : i % 2 === 0))
+    if (lost !== undefined) return lost
     for (let i = many && !counting ? 1 : 0; i + 1 < (many ? a.length : 2); i += 2) pairs.push({ range: asVec(a[i]), crit: a[i + 1] })
     // (a list of criteria is as long as it is written, its blanks included)
     for (const p of pairs) if (isVec(p.crit)) { const w = written(p.crit); if (w.rows * w.cols > p.crit.length && w.rows * w.cols <= PAD_MAX) p.crit = padTo(p.crit, w.rows, w.cols) }
@@ -4131,6 +4277,7 @@ export function evaluate(src: string, ctx: EvalCtx): Vec {
   if (ctx.spark && node.k === 'call' && node.name === 'SPARKLINE') ctx.spark.root = node
   let out: Cell | Vec
   try { out = evalNode(node, ctx) } catch (e) {
+    if (e instanceof Wait) throw e
     out = ERR.value(e instanceof Error ? e.message : String(e))
   }
   // A missing argument that is the whole answer (`=IF(TRUE,)`) is 0, Excel's.
@@ -4257,7 +4404,7 @@ export function recalc(sheet: TableSheet, now?: string, fix?: Fix): RecalcResult
 export const FUNCTIONS: string[] = [
   ...Object.keys(AGG), ...CONDITIONAL, ...MULTI, ...LOOKUPS,
   ...Object.keys(RAW), ...Object.keys(SCALAR), ...Object.keys(SHAPED), ...VOLATILE, ...WORKDAYS,
-  ...POSITIONAL, ...BINDERS,
+  ...POSITIONAL, ...BINDERS, ...POINTERS,
   'SPARKLINE',
 ].sort()
 

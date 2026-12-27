@@ -136,7 +136,7 @@ const MODEL = {
       `<row r="3">${sc('A3', 1, 2)}${sc('B3', 2, 2)}${sc('C3', 7, 2)}${sc('D3', 8, 2)}</row>` +
       `<row r="4">${sc('A4', 3)}${nc('B4', 1200, 3)}${nc('C4', 46023, 4)}${sc('D4', 6, 6)}${nc('E4', 0.5, 7)}<c r="F4" s="8"/></row>` +
       `<row r="5">${sc('A5', 4)}${nc('B5', 300.5, 3)}${nc('C5', 0.15, 5)}<c r="D5" t="b"><v>1</v></c></row>` +
-      `<row r="6">${sc('A6', 5, 2)}${fc('B6', 'SUM(B4:B5)', 1500.5, 9)}${fc('C6', 'OFFSET(A4,0,1)', 1200)}</row>`,
+      `<row r="6">${sc('A6', 5, 2)}${fc('B6', 'SUM(B4:B5)', 1500.5, 9)}${fc('C6', 'ERF(A4)', 1200)}</row>`,
     after: '<dataValidations count="1"><dataValidation type="decimal" operator="between" sqref="B4:B5"><formula1>0</formula1><formula2>10000</formula2></dataValidation></dataValidations>',
   }, {
     name: 'Data',
@@ -273,9 +273,9 @@ console.log('\n— formulas: live in place, or Excel\'s value with the source ke
 ok(cell(grid, 'B6').f === '=SUM(B4:B5)' && !('v' in cell(grid, 'B6')),
   'SUM(B4:B5) is LIVE at B6 with NO shift — on a spreadsheet B4 is B4')
 ok(cell(grid, 'B6').format === cell(grid, 'B4').format && cell(grid, 'B6').bold === true, 'and keeps its pattern and bold')
-ok(cell(grid, 'C6').xlsxF === '=OFFSET(A4,0,1)' && cell(grid, 'C6').v === 1200 && !('f' in cell(grid, 'C6')),
+ok(cell(grid, 'C6').xlsxF === '=ERF(A4)' && cell(grid, 'C6').v === 1200 && !('f' in cell(grid, 'C6')),
   'a function dash lacks keeps Excel\'s cached value and the source verbatim (xlsxF)')
-ok(auto.findings.some((f) => f.code === 'formula-not-live' && f.sheet === 'Budget' && /OFFSET/.test(f.message)),
+ok(auto.findings.some((f) => f.code === 'formula-not-live' && f.sheet === 'Budget' && /ERF/.test(f.message)),
   'and the finding names the function')
 ok(auto.findings.some((f) => f.code === 'as-spreadsheet' && f.sheet === 'Budget'), 'the import says the sheet came in as a spreadsheet')
 {
@@ -434,11 +434,11 @@ console.log('\n— review: an edited or cleared not-live cell does not get its o
   const mk = (c: unknown) => ({ title: 'e', sheets: [{ ...grid, cells: { C6: c } }] } as unknown as DashDoc)
   const ws = async (d: DashDoc) => new TextDecoder().decode((await readZip((await exportXlsx(d, { at: new Date(0) })).bytes)).get('xl/worksheets/sheet1.xml'))
   const w1 = await ws(mk(typed))
-  ok(/<c r="C6"[^>]*><v>99<\/v><\/c>/.test(w1) && !w1.includes('OFFSET'), 'typing 99 over it exports 99, not OFFSET(...) that Excel would recalc back to 1200')
+  ok(/<c r="C6"[^>]*><v>99<\/v><\/c>/.test(w1) && !w1.includes('ERF'), 'typing 99 over it exports 99, not ERF(...) that Excel would recalc back to 1200')
   const w2 = await ws(mk(cleared))
-  ok(!w2.includes('OFFSET'), 'clearing it exports no formula')
+  ok(!w2.includes('ERF'), 'clearing it exports no formula')
   const w3 = await ws(mk(base))
-  ok(/<c r="C6" s="\d+"><f>OFFSET\(A4,0,1\)<\/f><v>1200<\/v><\/c>/.test(w3), 'an untouched one still goes back as Excel wrote it')
+  ok(/<c r="C6" s="\d+"><f>ERF\(A4\)<\/f><v>1200<\/v><\/c>/.test(w3), 'an untouched one still goes back as Excel wrote it')
 }
 
 console.log('\n— review: built-in date-time format 22 keeps its time of day')
@@ -489,7 +489,7 @@ console.log('\n— the format: an older reader keeps what it does not know (PLAT
   ok(!!s && s.kind === 'canvas', 'the imported spreadsheet parses')
   ok(!!s && JSON.stringify(s.frozen) === JSON.stringify(grid.frozen) &&
     JSON.stringify(s.validations) === JSON.stringify(grid.validations) &&
-    (s.cells.C6 as Record<string, unknown>).xlsxF === '=OFFSET(A4,0,1)' &&
+    (s.cells.C6 as Record<string, unknown>).xlsxF === '=ERF(A4)' &&
     (s.cells.C6 as Record<string, unknown>).xlsxV === 1200,
   'frozen, validations, xlsxF and xlsxV are preserved verbatim by parse')
 }

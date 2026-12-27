@@ -17,7 +17,7 @@
 import { colToLetters, mapNames, mapRefs, mapStructured, quoteSheet, sheetQualifiers, type RefUnit } from './a1.ts'
 import { parseSpec } from './structured.ts'
 import { boundNames } from './xlfn.ts'
-import { cellKey, expandNames, documentNames, recalcWorkbook, workbookSources } from './cellformula.ts'
+import { cellKey, expandNames, documentNames, recalcWorkbook, sameCell, workbookSources } from './cellformula.ts'
 import { answersByRow, isErr } from './formula.ts'
 import { numberIn, numberText } from './xlrules.ts'
 import { t } from './i18n.ts'
@@ -270,7 +270,7 @@ export function settle(
     for (const k of c.covers ?? []) cells[k.key] = k.cell as Record<string, unknown>
   }
   let differ: Array<{ c: LiveCell; v: unknown }> = []
-  const moves = live.some((c) => VOLATILE.test(c.src))
+  const moves = live.some((c) => VOLATILE.test(c.src)), rolls = live.some((c) => /\bRAND(?:BETWEEN)?\s*\(/i.test(c.src))
   for (let round = 0; ; round++) {
     const all = recalcWorkbook(workbookSources(doc), doc.modified)
     const wrong: LiveCell[] = []
@@ -278,7 +278,14 @@ export function settle(
     // The day may have turned between Excel's last calculation and the save. A cell that agrees
     // on the day before or after only moved with the date.
     let near: Array<ReturnType<typeof recalcWorkbook>> | null = null
+    // …and what comes of a RAND is another number each time: it is not held against Excel's.
+    let rolled: ReturnType<typeof recalcWorkbook> | null = null
     const turned = (c: LiveCell): boolean => {
+      if (rolls) {
+        rolled ??= recalcWorkbook(workbookSources({ ...doc, rand: 1 } as DashDoc), doc.modified)
+        const k = cellKey(c.row, c.col)
+        if (/\bRAND(?:BETWEEN)?\s*\(/i.test(c.src) || !sameCell(rolled.get(c.sheet.id)?.values.get(k) ?? null, all.get(c.sheet.id)?.values.get(k) ?? null)) return true
+      }
       if (!moves) return false
       near ??= [-1, 1].map((d) => { const day = new Date(Date.parse(saved) + d * 86_400_000).toISOString(); return recalcWorkbook(workbookSources({ ...doc, modified: day } as DashDoc), day) })
       return near.some((a) => agrees(a.get(c.sheet.id)?.values.get(cellKey(c.row, c.col)) ?? null, c.had!, opts.epoch1904))

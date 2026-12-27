@@ -45,6 +45,7 @@ export const DASH_FIELDS = {
   meta: 'content',
   sheets: 'content',
   measures: 'content',
+  rand: 'content',
   story: 'content',
   chart: 'content',
   names: 'content',

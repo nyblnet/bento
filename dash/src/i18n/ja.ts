@@ -695,6 +695,8 @@ export const ja: Catalog = {
   "Typed here, the day comes first now.": "ここでの入力では、日が先になりました。",
   "Typed here, the month comes first now.": "ここでの入力では、月が先になりました。",
   "How days like 3/4/2026 are typed…": "3/4/2026 のような日付の入力方法…",
+  "Other numbers for RAND and RANDBETWEEN, for everybody who has this workbook": "RAND と RANDBETWEEN を別の数にする（このブックを持つ全員に）",
+  "RAND and RANDBETWEEN give everybody the same numbers, and others after each edit. They are made from the workbook, so whoever has it can work them out: do not use them for a draw that matters.": "RAND と RANDBETWEEN は全員に同じ数を示し、編集するたびに別の数になります。数はブックから作られるため、ブックを持つ人は計算で求められます。重要な抽選には使わないでください。",
   "Write over the file": "ファイルを上書き",
   "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "このファイルの破損した値を除外しました（{n}）: {what}。それ以外はすべて読み込まれています。調べてもらいたい場合は、ファイルをそのまま保管してください。",
   "Not entered: {what}": "入力されませんでした: {what}",

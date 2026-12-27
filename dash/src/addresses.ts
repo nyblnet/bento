@@ -88,6 +88,7 @@ export const REFERENCES: Readonly<Record<string, { by: 'identity' | 'text' | 'no
   // where they stand
   'cell.f': { by: 'identity', why: 'a formula in a spreadsheet' }, 'cell.xlsxF': { by: 'identity', why: 'Excel’s own formula, kept beside a value' }, 'cell.xlsxArray': { by: 'identity', why: 'the block it filled' }, 'cell.hereF': { by: 'identity', why: 'what dash would work out instead' },
   'over.f': { by: 'identity', why: 'a formula in one cell of a dataset' },
+  'DashDoc.rand': { by: 'none', why: 'a number from F9' },
   'DashDoc.fits': { by: 'none', why: 'a time, in files' },
   'DefinedName.ref': { by: 'identity', why: 'and it stays, as #REF!, when all of it is deleted' }, 'DefinedName.xlsx': { by: 'identity', why: 'the same as Excel wrote it' },
   'sheet.merges': { by: 'identity', why: 'both corners' }, 'sheet.validations': { by: 'identity', why: 'the cells, and the formula of the rule' }, 'sheet.protectedRanges': { by: 'identity', why: 'the cells' },

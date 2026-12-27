@@ -25020,3 +25020,12 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **A number under a format with a day in it is shown as the day Excel counts by it** (`formatTemporalValue`), and stays the number. This replaces "dash does not keep that calendar": since the formulas read 46000 as 2025-12-09 (`=A1=A2`, YEAR, TEXT), only the cell's face did not. Below 1 and after the year 9999 it is shown as a number; Excel has 0-Jan-00 and #### there.
 - **Hours past a day, 26:30, are a number with `[h]:mm`** in a cell that has no format.
 - **A dataset's new row and the words typed in it are one step of undo**; this replaces "two things, two undos". When no words come, the row is undone and there is nothing to redo, unless somebody else has filled it meanwhile.
+
+## 2026-12-27 — dash: INDIRECT, OFFSET, RAND, RANDBETWEEN
+
+- **A formula that says only when it is worked out what it reads waits for it.** When a cell it needs is not worked out yet, the evaluation stops (`Wait`, formula.ts), that cell comes first and then the formula again, so no half-known value is ever used and a circle is a circle. No formula without INDIRECT or OFFSET is touched by it.
+- **After an edit of cells such a formula is worked out like any other**, by what it read last time. If it reads something else now, all of the workbook is worked out; likewise, in a workbook with one of the two, after rows, sheets or names changed. `scripts/test-dash-calc.ts` holds every partial result against a calculation from nothing.
+- **RAND comes from what the workbook says** (`dash/src/chance.ts`): the cells of its spreadsheets, the cell it is in, and `rand`, a new optional field of the document that F9 sets. So two people end with the same numbers, opening and saving change nothing, and undo brings back the ones from before. It is not a source for secrets or draws, and the help says so.
+- **Not in the formula of a calculated column**: a column has no addresses, and no cell to take a number for. The formula says why. An Excel table with one keeps Excel's values.
+- **An imported RAND is not held against Excel's number**, nor is what hangs on it.
+- **A list of places** (`INDIRECT("'" & H1:H3 & "'!A:A")`, `OFFSET(A1, ROW(1:9) - 1, 0)`) gives one answer for each in SUMIF and its family, SUBTOTAL, COUNTBLANK, N and T, as in Excel; everywhere else it is refused with #VALUE!. `A1:OFFSET(…)` and `A1:INDEX(…)` are refused as before.

@@ -233,6 +233,7 @@ export type Action =
   | { kind: 'repeat' }
   | { kind: 'replace' }
   | { kind: 'insertFunction' }
+  | { kind: 'newRandom' }
 
 /** Structurally a KeyboardEvent, so a real event passes straight in. */
 export interface KeyLike {
@@ -326,6 +327,7 @@ export function keyToAction(e: KeyLike): Action | null {
      * modified key we do not implement is how a shortcut becomes a dead key.
      */
     case 'F3': return shift && !cmd ? { kind: 'insertFunction' } : null
+    case 'F9': return shift || cmd ? null : { kind: 'newRandom' }
     case 'F4': return shift || cmd ? null : { kind: 'repeat' }
     case '?': return cmd ? null : { kind: 'help' }
     /**

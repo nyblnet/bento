@@ -39,7 +39,7 @@ const about = (r: Any): string[] => r.findings.filter((f: Any) => /^(formula|def
 
 console.log('models of several sheets')
 const dir = new URL('./fixtures/dash-models/', import.meta.url)
-const MODELS: Record<string, [number, number]> = { 'budget.xlsx': [224, 0], 'hours.xlsx': [72, 1], 'loan.xlsx': [244, 0], 'sales.xlsx': [433, 0] }
+const MODELS: Record<string, [number, number]> = { 'budget.xlsx': [224, 0], 'hours.xlsx': [73, 0], 'loan.xlsx': [244, 0], 'sales.xlsx': [433, 0] }
 const cellsOf = (r: Any): Any[] => r.sheets.flatMap((s: Any) => Object.values(s.cells ?? {}))
 for (const f of readdirSync(dir).filter((n) => n.endsWith('.xlsx')).sort()) {
   const r = await read(new Uint8Array(readFileSync(new URL(f, dir)))), cs = cellsOf(r)
@@ -54,7 +54,7 @@ for (const f of readdirSync(dir).filter((n) => n.endsWith('.xlsx')).sort()) {
   sheet(r, 'Assumptions').cells.B2.v = 0.5; sheet(r, 'Jan').cells.B4.v = 1_000_000
   eq([at(d, 'Jan', 'C4'), at(d, 'P&L Summary 2026', 'B18'), (at(d, 'P&L Summary 2026', 'B16') as number) > 1_000_000], [500_000, 'Jan', true], 'a changed rate and a changed month reach the summary, by name and by sheet')
   const s = await read(new Uint8Array(readFileSync(new URL('hours.xlsx', dir))))
-  eq([sheet(s, 'Hours').kind, sheet(s, 'Hours').tableName, sheet(s, 'Staff').cells.B7.xlsxF, sheet(s, 'Staff').cells.B7.v, at(docOf(s), 'Staff', 'C7')], ['table', 'Timesheet', '=INDIRECT("B"&2)+1', 27, 54], 'an Excel table keeps its name; a function dash lacks keeps its value, and others go on from it')
+  eq([sheet(s, 'Hours').kind, sheet(s, 'Hours').tableName, sheet(s, 'Staff').cells.B7.f, at(docOf(s), 'Staff', 'B7'), at(docOf(s), 'Staff', 'C7')], ['table', 'Timesheet', '=INDIRECT("B"&2)+1', 27, 54], 'an Excel table keeps its name; INDIRECT is worked out, and others go on from it')
 }
 
 // --------------------------------------------------------------------- cell by cell
@@ -133,13 +133,15 @@ console.log('\ndefined names')
   for (const [f, how] of [[await both(l, g), 'first'], [await both(g, l), 'last']] as Array<[Uint8Array, string]>) {
     const r = await read(f), d = docOf(r)
     sheet(r, 'A').cells.A1.v = 7
-    if (how === 'last') { const k = await read(await book({ sheets: [['A', { A1: 5, C1: 'x' }], ['B', { A1: 7, B1: '=OFFSET(Rate,0,0) → 7', C1: 'x' }]], names: name('Rate', 'A!$A$1') + name('Rate', 'B!$A$1', ' localSheetId="1"') })); eq(sheet(k, 'B').cells.B1.xlsxF, '=OFFSET(Rate_2,0,0)', 'a kept formula means its own sheet’s name') }
+    if (how === 'last') { const k = await read(await book({ sheets: [['A', { A1: 5, C1: 'x' }], ['B', { A1: 7, B1: '=ERF(Rate) → 7', C1: 'x' }]], names: name('Rate', 'A!$A$1') + name('Rate', 'B!$A$1', ' localSheetId="1"') })); eq(sheet(k, 'B').cells.B1.xlsxF, '=ERF(Rate_2)', 'a kept formula means its own sheet’s name') }
     eq([at(d, 'A', 'B1'), at(d, 'B', 'B1'), sheet(r, 'A').cells.B2.f], [14, 15, '=LET(rate,3,rate*rate)'], `a sheet’s own name and the workbook’s, the sheet’s coming ${how} in the file`)
   }
 }
 
 console.log('\nheld to what the file stores')
 {
+  const k = docOf(await read(await book({ sheets: [['A', { A1: 5, B1: '=ERF(A1) → 27', C1: '=B1*2 → 54' }]] })))
+  eq([k.sheets[0].cells.B1.xlsxF, k.sheets[0].cells.B1.v, at(k, 'A', 'C1')], ['=ERF(A1)', 27, 54], 'a function dash lacks keeps its value, and others go on from it')
   const r = await read(await book({ sheets: [['S', {
     A1: 10, A2: 20, B1: '=A1+A2 → 31', B2: '=B1*2 → 62', B3: '=B2+1 → 63', C1: '=A1/0 → 4', C2: '=C1+1 → 5', D1: '=A1/0 → #DIV/0!', E1: '=A1:A2 → 10', F1: '=A9 → 0', G1: '="" → ', H1: '=A1=10 → TRUE', I1: '=1/3 → 0.333333333333333', J1: '=NOPE(1) → 8', K1: '=A1*3',
   }]] })), c = sheet(r, 'S').cells, d = docOf(r)

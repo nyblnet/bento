@@ -695,6 +695,8 @@ export const it: Catalog = {
   "Typed here, the day comes first now.": "Scrivendo qui, ora il giorno viene prima.",
   "Typed here, the month comes first now.": "Scrivendo qui, ora il mese viene prima.",
   "How days like 3/4/2026 are typed…": "Come si scrivono date come 3/4/2026…",
+  "Other numbers for RAND and RANDBETWEEN, for everybody who has this workbook": "Altri numeri per RAND e RANDBETWEEN, per tutti quelli che hanno questa cartella di lavoro",
+  "RAND and RANDBETWEEN give everybody the same numbers, and others after each edit. They are made from the workbook, so whoever has it can work them out: do not use them for a draw that matters.": "RAND e RANDBETWEEN danno a tutti gli stessi numeri, e altri dopo ogni modifica. Nascono dalla cartella di lavoro, quindi chi ce l’ha può calcolarli: non usarli per un’estrazione che conta.",
   "Write over the file": "Sovrascrivi il file",
   "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "I valori danneggiati di questo file sono stati tralasciati ({n}): {what}. Tutto il resto c’è. Conservi il file così com’è se vuole farli esaminare.",
   "Not entered: {what}": "Non inserito: {what}",

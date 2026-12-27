@@ -1512,6 +1512,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     else if (a.kind === 'outline') keyed.outline()
     else if (a.kind === 'hideRows') keyed.hideRows(a.show)
     else if (a.kind === 'repeat') keyed.repeat()
+    else if (a.kind === 'newRandom') keyed.newRandom()
     else if (a.kind === 'insertFunction') void insertFunction(store, grid)
   }
   const cellNotes = mountNotes(store, grid, app.querySelector<HTMLElement>('.dx-grid')!)

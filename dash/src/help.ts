@@ -102,6 +102,7 @@ const LABELS: Record<string, [Section, string]> = {
   'hideRows': ['enter', 'Hide the selected rows'],
   'showRows': ['enter', 'Show the hidden rows in the selection'],
   'repeat': ['enter', 'Do it again on what is selected now, when the last thing was a format, an insert or a delete'],
+  'newRandom': ['enter', 'Other numbers for RAND and RANDBETWEEN, for everybody who has this workbook'],
   'insertFunction': ['enter', 'Look for a function and put it in the cell'],
 
   'copy': ['clip', 'Copy the selection'],
@@ -136,6 +137,7 @@ const TIPS = [
   'A cell that starts with “?” has to be typed that way: press F2 first, because a bare “?” opens this card.',
   'Drag the small square at the corner of the selection to fill — dash continues 1, 2, 3 and Jan, Feb, Mar, and repeats anything it cannot read as a series.',
   'Double-click the fill square to fill down as far as the column beside it goes. Hold Ctrl (⌥ on a Mac) while dragging it to count up from a single number, or to copy a series instead of continuing it.',
+  'RAND and RANDBETWEEN give everybody the same numbers, and others after each edit. They are made from the workbook, so whoever has it can work them out: do not use them for a draw that matters.',
   'Ctrl+Enter (⌘Enter on a Mac) while typing puts the entry into every selected cell.',
   'Alt+Enter (⌥Enter on a Mac) while typing begins a new line in the same cell.',
   'Some of Excel’s keys belong to the browser and stay with it: F5 loads the page again, and Ctrl with 0, minus or plus sets its zoom. Type an address in the Name Box to go there; right-click to insert, delete or hide columns.',

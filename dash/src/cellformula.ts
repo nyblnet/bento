@@ -57,8 +57,9 @@
 // rows together, and that is a wrong number that looks like a right one.
 
 import { Readers, type Box } from './readers.ts'
+import { chance, stateOf } from './chance.ts'
 import {
-  lifted, byRows, corrections, dependencies, evaluate, givesTime, hasOwnFormulas, isErr, recalc, spillError, syntaxProblem, vecShape, FormulaError,
+  lifted, byRows, Wait, corrections, dependencies, evaluate, givesTime, hasOwnFormulas, isErr, recalc, spillError, syntaxProblem, vecShape, FormulaError,
   type Cell, type Fix, type Shaped, type SyntaxProblem, type Vec,
 } from './formula.ts'
 import {
@@ -231,6 +232,8 @@ export interface SheetSource {
    * See structured.ts.
    */
   structured?(src: string, row: number): string
+  /** OPTIONAL. What the workbook says, as one number: RAND goes by it (chance.ts). */
+  state?(): number
   /** set on datasets when one of them has cells with formulas of their own */
   graph?: TableGraph
 }
@@ -433,6 +436,8 @@ export const formulaBody = (src: string): string =>
 export interface NameScope {
   /** Substitution TEXT for a name, case-insensitively. `undefined` = unknown. */
   lookup(name: string): string | undefined
+  /** one of them says INDIRECT or OFFSET */
+  points?: boolean
 }
 
 const NO_NAMES: NameScope = { lookup: () => undefined }
@@ -551,6 +556,7 @@ export function documentNames(
   }
   if (!table.size) return NO_NAMES
   return {
+    ...([...table.values()].some((x) => POINTS.test(x)) ? { points: true } : {}),
     lookup: (w) => (shadowed?.has(w.toLowerCase()) ? undefined : table.get(w.toLowerCase())),
   }
 }
@@ -729,9 +735,9 @@ export function bindRefs(src: string, scope: RefScope = NO_SHEETS): { expr: stri
     r.dep.width = box === null ? 0 : Math.abs(box.to.col - box.from.col) + 1
   }
   // `ROW(B5)` asks where B5 IS, not what it holds — see `Dep.positional`.
-  if (/\b(?:ROWS?|COLUMNS?|SHEET|ISREF)\s*\(/i.test(expr)) {
-    for (const m of expr.matchAll(/\b(?:ROWS?|COLUMNS?|SHEET|ISREF)\s*\(\s*(_a1_\d+)\s*\)/gi)) {
-      const d = deps.find((x) => x.name === m[1])
+  if (/\b(?:ROWS?|COLUMNS?|SHEET|ISREF|OFFSET)\s*\(/i.test(expr)) {
+    for (const m of expr.matchAll(/\b(?:(?:ROWS?|COLUMNS?|SHEET|ISREF)\s*\(\s*(_a1_\d+)\s*\)|OFFSET\s*\(\s*(_a1_\d+)\s*(?=,))/gi)) {
+      const d = deps.find((x) => x.name === (m[1] ?? m[2]))
       if (d && !d.missing) { d.positional = true; d.cells = []; d.box = undefined }
     }
   }
@@ -884,7 +890,7 @@ function cellsIn(d: Dep): ScopedRef[] {
 export function evalCellArray(
   src: string,
   read: (r: ScopedRef) => Cell,
-  opts: { now?: string; cols?: Map<string, Vec>; scope?: RefScope; at?: { row: number; col: number }; link?: boolean; mark?: Mark; range?: (d: Dep) => Vec; sheetNo?: (name?: string) => number | undefined } = {},
+  opts: { now?: string; cols?: Map<string, Vec>; scope?: RefScope; at?: { row: number; col: number }; link?: boolean; mark?: Mark; range?: (d: Dep) => Vec; sheetNo?: (name?: string) => number | undefined; rand?: () => number; refer?: (text: string, only: boolean, stamp: (v: Vec, d: Dep) => Vec, marks: boolean) => Vec | FormulaError } = {},
 ): CellResult {
   const one = (v: Cell): CellResult => ({ value: v, rows: 1, cols: 1 })
   const { expr, deps } = bindRefs(formulaBody(src), opts.scope)
@@ -904,10 +910,8 @@ export function evalCellArray(
   // The generated names are added on top and cannot collide with them.
   const cols = new Map<string, Vec>(opts.cols ?? [])
   const asks = !!opts.mark && ASKS.test(expr), marked = opts.mark && (asks || TOTALS.test(expr)) ? opts.mark : null
-  for (const d of deps) {
-    if (d.box && opts.range && !marked) { cols.set(d.name, opts.range(d)); continue }
-    if (d.box) d.cells = cellsIn(d)
-    const vec: Vec = d.cells.map(read)
+  /** what a function may have to know of a range beside what is in it */
+  const stamp = (vec: Vec, d: Dep): Vec => {
     if (marked) {
       const m = d.cells.map(marked)
       if (asks) (vec as Vec & Shaped).__formula = m.map((x) => x.formula)
@@ -921,14 +925,19 @@ export function evalCellArray(
     // …and where it was written, which is what ROW and COLUMN read.
     if (d.at) (vec as Vec & Shaped).__at = d.at
     if (d.sheet !== undefined) (vec as Vec & Shaped).__sheet = d.sheet
-    cols.set(d.name, vec)
+    return vec
+  }
+  for (const d of deps) {
+    if (d.box && opts.range && !marked) { cols.set(d.name, opts.range(d)); continue }
+    if (d.box) d.cells = cellsIn(d)
+    cols.set(d.name, stamp(d.cells.map(read), d))
   }
 
   // `array`: a vector here is a RANGE, not a column of rows — so
   // `CONCAT(B1:B3)` joins the three, as Excel does. `at` is this cell, for ROW().
   const spark: { root?: unknown; spec?: SparkSpec } = {}
   lifted.n = 0
-  const out = evaluate(expr, { cols, n: 1, now: opts.now, array: true, at: opts.at, link: opts.link, spark, grid: true, sheetNo: opts.sheetNo })
+  const out = evaluate(expr, { cols, n: 1, now: opts.now, array: true, at: opts.at, link: opts.link, spark, grid: true, sheetNo: opts.sheetNo, rand: opts.rand, ...(opts.refer ? { refer: (t: string, only: boolean) => opts.refer!(t, only, stamp, !!marked) } : {}) })
   if (spark.spec && out.length === 1 && out[0] === null) return { ...one(null), spark: spark.spec }
   const array = lifted.n > 0
   if (out.length <= 1) return array ? { ...one(out[0] ?? null), array } : one(out[0] ?? null)
@@ -1146,6 +1155,9 @@ const PLACED = /\b(?:ROWS?|COLUMNS?|SUBTOTAL|AGGREGATE|SHEET|ISFORMULA)\s*\(/i
  */
 export interface Kept { update(now: string | undefined, changes: ReadonlyMap<number, readonly string[]>): Map<string, CellRecalc> | null; /** before the sources are renewed: who reads what, and how much of a range */ ready(): void; /** null when nothing of it can be taken over */ before(): Before | null }
 
+/** Says only when it is worked out what it reads. */
+const POINTS = /\b(?:INDIRECT|OFFSET)\s*\(/i
+
 export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kept?: Kept; was?: Was; /** what `was` came to is in this one */ carried?: boolean }): Map<string, CellRecalc> {
   /** name → the sheet POSITION a reference to that name resolves to. */
   const byName = new Map<string, number>()
@@ -1165,6 +1177,9 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
   const formulas = new Map<string, { at: number; row: number; col: number; src: string }>()
   /** the time a formula reads: the last edit's */
   let clock = now
+  /** the workbook as it says now, for RAND: asked for once in a calculation (chance.ts) */
+  let state: number | null = null
+  const randOf = (f: { at: number; row: number; col: number }) => (): (() => number) => { let n = 0; return () => chance(state ??= sheets[f.at].state?.() ?? 0, sheets[f.at].id ?? sheets[f.at].name, cellKey(f.row, f.col), n++) }
   /** who reads which cell: made for the first edit, so that opening costs nothing more */
   let readers: Readers | null = null
   /** formulas that read the time */
@@ -1175,8 +1190,10 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
     const r1 = d.at!.row + d.at!.rows - 1, c1 = d.at!.col + d.at!.cols - 1
     return [d.width !== undefined && d.at!.rows * d.at!.cols === 1 ? [on, d.at!.row, d.at!.col, r1, c1, 1] : [on, d.at!.row, d.at!.col, r1, c1]]
   })
+  /** what the formulas of `POINTS` read when they were last worked out */
+  const found = new Map<string, Box[]>()
   const readsOf = (k: string, at: number, bound: { expr: string; deps: Dep[] }): void => {
-    readers!.set(k, boxesOf(at, bound))
+    readers!.set(k, [...boxesOf(at, bound), ...found.get(k) ?? []])
     if (TIMED.test(bound.expr)) timed.add(k); else timed.delete(k)
   }
   sheets.forEach((s, i) => {
@@ -1184,6 +1201,8 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
       formulas.set(node(i, f.row, f.col), { at: i, row: f.row, col: f.col, src: s.structured ? s.structured(f.src, f.row) : f.src })
     }
   })
+
+  const points = sheets.some((s) => s.names?.points) || [...formulas.values()].some((f) => POINTS.test(f.src))
 
   // --- datasets with cells that have formulas of their own (see TableGraph)
   const atOf = new Map(sheets.map((s, i) => [s.id ?? s.name, i]))
@@ -1262,6 +1281,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
 
   /** `start`: most of it is known (`carry`). Null when that does not do. */
   const runPass = (prior: Map<string, SpillClaim>, begin?: (reads: (k: string) => Reads, cut: (b: Box) => string) => Start | null): Pass | null => {
+    found.clear()
     // How far each sheet reaches once the PREVIOUS pass's spills are counted.
     // A range over spilled cells must bind them — `SUM(A1:A20)` under a spill
     // that fills A1:A10 on a sheet that stores only A1 would otherwise clip to
@@ -1616,18 +1636,57 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
         v = cellsIn(d).map(readerOf(self))
         ;(v as Vec & Shaped).__cols = d.width
         ;(v as Vec & Shaped).__at = w
+        // (of two sheets with one name, only the first is meant by it)
+        if (at >= 0 && byName.get(sheetKey(sheets[at].name)) === at) (v as Vec & Shaped).__sheet = sheets[at].name
         lists.set(k, v)
       }
       return v
+    }
+
+    /** the steps that are done, where a formula may have to wait for one it did not name */
+    const done = new Set<string>(), settledBoxes = new Set<string>()
+    /** What `text` means to the formula `f`, and a note in `got` that it reads that. */
+    const referOf = (f: { at: number; row: number }, got: Map<string, Box>, first: boolean) => (text: string, only: boolean, stamp: (v: Vec, d: Dep) => Vec, marks: boolean): Vec | FormulaError => {
+      const none = (): FormulaError => new FormulaError('#REF!', `“${text}” is no address here`), named = sheets[f.at].structured
+      let b: ReturnType<typeof bindRefs>
+      try { b = bindRefs(named ? named(text, f.row) : text, scopeOf(f.at)) } catch { return none() }
+      const d = b.deps[0]
+      if (b.deps.length !== 1 || !d.at || d.at.row + d.at.rows > SHEET_ROWS || d.at.col + d.at.cols > SHEET_COLS || d.missing || d.dead || b.expr.trim() !== d.name) return none()
+      const at = d.sheet === undefined ? f.at : byName.get(sheetKey(d.sheet)) ?? -1
+      if (at < 0) return none()
+      if (only) return stamp([], { ...d, cells: [], box: undefined })
+      // (one that is too big is noted too: it is smaller when a cell far down is cleared)
+      for (const x of boxesOf(f.at, b)) got.set(x.join(), x)
+      if (d.tooBig) return ERR_BIG()
+      // (a large range that was looked at once is known to be ready, and is read once for all)
+      const bk = d.box ? boxKey(at, d.box) : ''
+      if (first && !settledBoxes.has(bk)) {
+        const on = new Set<string>()
+        for (const c of d.box ? cellsIn(d) : d.cells) for (const o of ownersOf(c, at)) if (!done.has(o)) on.add(o)
+        if (on.size) throw new Wait([...on])
+        if (bk) settledBoxes.add(bk)
+      }
+      if (d.box && !marks) return listOf(f.at)(d)
+      if (d.box) d.cells = cellsIn(d)
+      return stamp(d.cells.map(readerOf(f.at)), d)
+    }
+    /** `n` steps are to come before this one; one that nobody knew of yet is counted in, with all it needs. */
+    const enrol = (k: string): void => {
+      if (left.has(k)) return
+      const n = [...needs.get(k) ?? []].filter((x) => !done.has(x))
+      left.set(k, n.length)
+      for (const x of n) enrol(x)
+      if (!n.length) queue.push(k)
     }
 
     const order: string[] = []
     const sparks = start?.sparks ?? new Map<string, SparkSpec>(), arrays = start?.arrays ?? new Set<string>()
     const live = new Map<string, SpillClaim>()
     /** One formula worked out, and what it comes to written down. */
-    const evaluated = (k: string, f: { at: number; row: number; col: number; src: string }): CellResult => {
+    const evaluated = (k: string, f: { at: number; row: number; col: number; src: string }, first = false): CellResult => {
+      const got = points ? new Map<string, Box>() : null, more = { rand: randOf(f)(), ...(got ? { refer: referOf(f, got, first) } : {}) }
       const res = evalCellArray(f.src, readerOf(f.at), {
-        now: clock, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, mark: markOf(f.at), range: listOf(f.at), sheetNo: numberOf(f.at),
+        now: clock, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, mark: markOf(f.at), range: listOf(f.at), sheetNo: numberOf(f.at), ...more,
       })
       values.set(k, res.value)
       if (res.array) arrays.add(k)
@@ -1635,17 +1694,19 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
       // address is whatever the formula computes — `HYPERLINK(A1, "Open")`.
       if (namesHyperlink(f.src)) {
         const to = evalCellArray(f.src, readerOf(f.at), {
-          now: clock, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, link: true, mark: markOf(f.at), range: listOf(f.at), sheetNo: numberOf(f.at),
+          now: clock, cols: vectorsFor(f), scope: scopeOf(f.at), at: { row: f.row, col: f.col }, link: true, mark: markOf(f.at), range: listOf(f.at), sheetNo: numberOf(f.at), ...more, rand: randOf(f)(),
         }).value
         if (typeof to === 'string' && to) links.set(k, to)
       }
       if (res.spark) sparks.set(k, res.spark)
+      if (got) { if (got.size) found.set(k, [...got.values()]); else found.delete(k) }
       return res
     }
     // (by a number that goes up: `shift` moves everything behind it, 100,000 times 100,000)
     for (let at = 0; at < queue.length; at++) {
       const k = queue[at]
       const next = (): void => {
+        if (points) done.add(k)
         for (const d of feeds.get(k) ?? []) {
           const rem = (left.get(d) ?? 1) - 1
           left.set(d, rem)
@@ -1654,8 +1715,15 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
       }
       const f = formulas.get(k)
       if (!f) { next(); continue } // a whole column: nothing to work out, it is ready
+      let res: CellResult
+      try { res = evaluated(k, f, true) } catch (e) {
+        if (!(e instanceof Wait)) throw e
+        // it reads cells that are not known yet: they first, and then this one again
+        for (const o of e.on) { enrol(o); link(o, k) }
+        left.set(k, e.on.length)
+        continue
+      }
       order.push(k)
-      const res = evaluated(k, f)
       if (res.cells && sheets[f.at]?.source.spill) {
         const a: Attempt = {
           k, at: f.at, row: f.row, col: f.col, rows: res.rows, cols: res.cols, cells: res.cells,
@@ -1724,6 +1792,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
     }
     const update = (at: string | undefined, changes: ReadonlyMap<number, readonly string[]>): string[] | null => {
       clock = at
+      state = null
       ready()
       const from = new Map<string, Place>(), due = new Set<string>(), did: string[] = [], plain: Place[] = [], told = new Set<number>()
       for (const k of timed) { from.set(k, { k, ...formulas.get(k)! }); due.add(k) }
@@ -1740,7 +1809,10 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
         for (const m of [values, links, sparks]) m.delete(k)
         arrays.delete(k)
         did.push(k)
+        found.delete(k)
         if (src === undefined) { formulas.delete(k); readers!.drop(k); timed.delete(k); due.delete(k) } else {
+          // (the first INDIRECT or OFFSET in the workbook: nobody has looked yet for what it may have to wait for)
+          if (!points && POINTS.test(src)) return null
           formulas.set(k, { at: i, row: p.row, col: p.col, src })
           readsOf(k, i, bindRefs(formulaBody(src), scopeOf(i)))
           due.add(k)
@@ -1762,7 +1834,10 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
         if (rooms.has(k)) return null
         const had = values.get(k), knew = values.has(k)
         links.delete(k); sparks.delete(k); arrays.delete(k)
+        const read = points ? String(found.get(k)) : ''
         const res = evaluated(k, f)
+        // (it points elsewhere now, and what it reads there may not be worked out yet)
+        if (points && String(found.get(k)) !== read) return null
         if (res.cells && sheets[f.at].source.spill) return null
         did.push(k)
         return !knew || !sameCell(had, res.value)
@@ -1890,7 +1965,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
     return true
   }
 
-  const known = keep?.was ? runPass(new Map(), (reads, cut) => carry(keep.was!, reads, cut)) : null
+  const known = keep?.was && !points ? runPass(new Map(), (reads, cut) => carry(keep.was!, reads, cut)) : null
   if (known) keep!.carried = true
   if (keep) delete keep.was // (or each would hold on to all that were before it)
   let pass = known ?? runPass(new Map())!
@@ -1969,8 +2044,8 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string, keep?: { kep
   return out
 }
 
-/** Reads the time of the last edit. */
-const TIMED = /\b(?:NOW|TODAY)\s*\(/i
+/** Reads the time of the last edit, or is another with every edit. */
+const TIMED = /\b(?:NOW|TODAY|RAND|RANDBETWEEN)\s*\(/i
 
 /** The same result: `0` and `-0` are two, and so are two errors that say something else. */
 export const sameCell = (a: unknown, b: unknown): boolean => Object.is(a, b)
@@ -2494,6 +2569,7 @@ export function workbookSources(
         vectors: () => columnVectors(t, comp),
         ...(graphing ? { graph: graphOf(t) } : {}),
         structured: structuredOn(t.id),
+        state: () => stateOf(doc as DashDoc),
         kind: 'dataset',
         names: namesFor(shadow),
       }
@@ -2507,6 +2583,7 @@ export function workbookSources(
         name: s.name,
         source: overlaySource(canvasCellSource(s as CanvasSheet), placedReads(s.id)),
         structured: structuredOn(s.id),
+        state: () => stateOf(doc as DashDoc),
         names: namesFor(),
         kind: 'spreadsheet',
       }

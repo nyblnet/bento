@@ -219,6 +219,9 @@ console.log('after an edit only what hangs on it is worked out, and comes to wha
       case 'dyn': return `=SUM(INDEX(A1:F20,${1 + n(9)},0))`
       case 'let': return `=LET(x,${a()},SUM(${q})+x)`
       case 'is': return n(2) ? `=IF(ISFORMULA(${w()}),1,2)+SUM(--ISFORMULA(${q}))` : `=SHEET(${w()})*100+SHEET()`
+      case 'ind': return [`=INDIRECT("${w().replace(/^=/, '')}")`, `=SUM(INDIRECT("${c}${1 + r0}:${c}${3 + r0}"))+${a()}`, `=IFERROR(INDIRECT("${c}"&${a()}),"nowhere")`, `=COUNT(INDIRECT("${c}:${c}"))`, '=INDIRECT("rate")+1', '=SUM(INDIRECT("Sales[Amount]"))', `=SUMPRODUCT(SUMIF(INDIRECT({"${c}1:${c}4","A2:A5"}),">3"))+${a()}`, `=ROWS(UNIQUE(INDIRECT("${c}1:${c}40")))`][n(8)]
+      case 'off': return [`=OFFSET(${w()},1,0)`, `=SUM(OFFSET(${A1(r0, n(3))},0,0,3,2))`, `=IFERROR(OFFSET(A1,${a()},0),"off")`, `=SUM(OFFSET(${A1(r0, n(3))},0,0,COUNT(${c}1:${c}9)+1,1))`, `=SUM(SUBTOTAL(9,OFFSET(${c}1,ROW(1:3)-1,0)))`, `=IFERROR(SUM(OFFSET(INDEX(${c}1:${c}9,${1 + n(5)}),0,0,40)),"off")`][n(6)]
+      case 'rand': return n(2) ? `=RAND()+${a()}` : `=RANDBETWEEN(1,100)+RAND()`
       case 'order': return n(2) ? `=INDEX(SORTBY(A1:A9,${c}1:${c}9,-1),${1 + n(9)})` : `=INDEX(FREQUENCY(${q},A1:A3),1)`
       case 'arr': return `=SUMPRODUCT((${c}1:${c}9>2)*1)`
       case 'join': return `=TEXTJOIN(",",TRUE,${q})`
@@ -229,7 +232,9 @@ console.log('after an edit only what hangs on it is worked out, and comes to wha
       default: return `=${a()}+${w()}`
     }
   }
-  const CALM = ['sum', 'col', 'count', 'if', 'text', 'div', 'neg', 'name', 'link', 'sub', 'spark', 'now', 'sumif', 'look', 'match', 'match', 'xlook', 'xlook', 'back', 'named', 'table', 'stock', 'placed', 'row', 'err', 'blank', 'rows', 'dyn', 'let', 'arr', 'join', 'add', 'add', 'is', 'order']
+  const CALM = ['sum', 'col', 'count', 'if', 'text', 'div', 'neg', 'name', 'link', 'sub', 'spark', 'now', 'sumif', 'look', 'match', 'match', 'xlook', 'xlook', 'back', 'named', 'table', 'stock', 'placed', 'row', 'err', 'blank', 'rows', 'dyn', 'let', 'arr', 'join', 'add', 'add', 'is', 'order', 'rand']
+  /** …and those that say only when they are worked out what they read: whatever is not an edit of cells is then worked out whole */
+  const POINT = ['ind', 'ind', 'ind', 'off', 'off', 'off'], pointing = (seed: number): boolean => seed % 3 === 1
   const VALUES = [0, -0, 1, 2, 3, 7, -4, 2.5, '', 'x', 'Ulm', true, false, null, '5']
   const wrong = (doc: Any): string[] => { const x = calculated(doc), y = calculateAll(doc); return [...y].flatMap(([id, r]) => different(x.get(id), r).map((k) => `${id} ${k}: ${String((x.get(id) as Any)?.values.get(k))} and not ${String((r as Any).values.get(k))}`)) }
   const RUNS = Number(process.env.RUNS ?? 60), SEED = Number(process.env.SEED ?? 1), STEPS = 25
@@ -237,7 +242,7 @@ console.log('after an edit only what hangs on it is worked out, and comes to wha
   const codes = new Map<string, number>()
   tune.worth = -1
   const run = (seed: number): string | null => {
-    const n = rng(seed), kinds = seed % 5 === 0 ? [...CALM, 'spill', 'spill', 'whole', 'whole', 'sort'] : CALM
+    const n = rng(seed), kinds = seed % 5 === 0 ? [...CALM, 'spill', 'spill', 'whole', 'whole', 'sort'] : pointing(seed) ? [...CALM, ...POINT] : CALM
     // (a circle is worked out whole: most runs have none, as their formulas look only at what is above them)
     const loop = seed % 4 === 0
     const put = (r: number, c: number): Any => {
@@ -250,6 +255,9 @@ console.log('after an edit only what hangs on it is worked out, and comes to wha
       }
       return { f: '=1+1' }
     }
+    // (in some the second sheet has the name of the first, now and then; in some nobody has written an INDIRECT before the first edit)
+    const twins = seed % 7 === 3, later = pointing(seed) && seed % 2 === 0, first = [...kinds]
+    if (later) kinds.splice(0, kinds.length, ...CALM)
     // (`E6`, as dash writes it; some files say `4,5`, which moves with no row)
     const key = (r: number, c: number): string => (seed % 9 ? A1(r, c) : cellKey(r, c))
     const cells: Any = {}, other: Any = {}
@@ -259,7 +267,7 @@ console.log('after an edit only what hangs on it is worked out, and comes to wha
     for (let i = 0; i < 12; i++) far[key(n(40), n(6))] = { f: formula(n, CALM).replace(/(^|[^!A-Za-z0-9."\[/])(\$?[A-I]\d+:[A-I]\d+|[A-I]:[A-I]|\d+:\d+|[A-I]\d+)(?![\w(])/g, '$1S!$2') }
     for (let i = 0; i < 10; i++) other[key(n(6), n(4))] = { v: VALUES[n(VALUES.length)] }
     const doc = book(cells)
-    doc.sheets.push({ id: 'o', name: 'Other', kind: 'canvas', cells: other }, { id: 'far', name: 'Far', kind: 'canvas', cells: far }, table(), { ...table(), id: 'k', name: 'Stock', placed: undefined })
+    doc.sheets.push({ id: 'o', name: twins ? 'S' : 'Other', kind: 'canvas', cells: other }, { id: 'far', name: 'Far', kind: 'canvas', cells: far }, table(), { ...table(), id: 'k', name: 'Stock', placed: undefined })
     doc.names = { rate: { ref: 'Other!$A$1' }, block: { ref: 'S!$A$1:$B$2' }, amt: { ref: 'Stock[Amount]' }, hdr: { ref: 'Sales[[#Headers],[Amount]]' } }
     const person = (name: string): Any => {
       const sync = new DashSync(name) as Any, mine = copy(doc), out: Any[] = []
@@ -272,6 +280,7 @@ console.log('after an edit only what hangs on it is worked out, and comes to wha
     }
     const ann = person('ann'), bob = person('bob')
     calculated(ann.store.doc)
+    if (later) kinds.splice(0, kinds.length, ...first)
     for (let i = 0; i < STEPS; i++) {
       const who = n(4) ? ann : bob, st = who.store, r = n(16), c = n(6), at = key(r, c)
       const cellsOf = (id: string, l: Any): Any => ({ op: 'setCanvasCells', sheet: id, cells: l })
@@ -297,7 +306,7 @@ console.log('after an edit only what hangs on it is worked out, and comes to wha
         ['a column renamed', () => st.commit({ op: 'setColumn', sheet: n(2) ? 'k' : 't', col: 'n', patch: { name: n(2) ? 'Amount' : 'AMOUNT' } })],
         ['rows and a value', () => st.commit([{ op: 'shiftCanvas', sheet: 's', axis: 'row', at: 3, count: 1 }, cellsOf('s', { [key(3, c)]: { v: n(9) } })])],
         ['rows of the dataset', () => st.commit({ op: 'insertRows', sheet: 't', rids: [100 + i], at: [n(4)], values: { k: ['x'], n: [n(9)] } })],
-        ['a tab', () => { const x = st.doc.sheets.find((q: Any) => q.id === (n(2) ? 'o' : 's')); if (x) st.commit({ op: 'setSheetProps', sheet: x.id, props: { name: `Tab${i}` } }) }],
+        ['a tab', () => { const x = st.doc.sheets.find((q: Any) => q.id === (n(2) ? 'o' : 's')); if (x) st.commit({ op: 'setSheetProps', sheet: x.id, props: { name: twins && n(3) ? ['S', 'Other', 'Far'][n(3)] : `Tab${i}` } }) }],
         ['a tab', () => st.commit({ op: 'setSheet', id: `new${i}`, sheet: { id: `new${i}`, name: `New${i}`, kind: 'canvas', cells: { [key(0, 0)]: { f: '=SUM(S!A1:B4)' } } }, at: n(3) })],
         ['a tab gone', () => { if (st.doc.sheets.some((q: Any) => q.id === 'o')) st.commit({ op: 'setSheet', id: 'o' }) }],
         ['tabs in another order', () => st.commit({ op: 'reorderSheets', order: st.doc.sheets.map((q: Any) => q.id).reverse() })],
@@ -318,17 +327,39 @@ console.log('after an edit only what hangs on it is worked out, and comes to wha
       const w = wrong(ann.store.doc)
       if (i === STEPS - 1) for (const x of calculated(ann.store.doc).values()) for (const v of (x as Any).values.values()) { const k = v?.code ?? 'fine'; codes.set(k, (codes.get(k) ?? 0) + 1) }
       if (w.length) return `seed ${seed}, step ${i + 1} (${kind} ${at}): ${w.slice(0, 3).join('; ')}`
-      if (seed % 4 && seed % 5) { const x = rates.get(kind) ?? [0, 0, 0]; x[0] += tune.some - from[0]; x[1] += tune.carried - from[1]; x[2] += tune.all - from[2]; rates.set(kind, x) }
+      if (seed % 4 && seed % 5) { const k = pointing(seed) ? `${kind}, with INDIRECT` : kind; const x = rates.get(k) ?? [0, 0, 0]; x[0] += tune.some - from[0]; x[1] += tune.carried - from[1]; x[2] += tune.all - from[2]; rates.set(k, x) }
       if (who === ann && ann.out.length) { bob.sync.apply(bob.store.doc, copy(ann.out.splice(0))); bob.store.changedRemotely() }
     }
     return null
   }
   for (let s = SEED; s < SEED + RUNS && bad.length < 3; s++) { const x = run(s); if (x) bad.push(x) }
+  {
+    // a sheet reads itself whatever it is called, and a reference written as text is the reference
+    const off: string[] = []
+    for (let s = SEED; s < SEED + RUNS * 4 && off.length < 3; s++) {
+      const n = rng(s + 5_000_000), cells: Any = {}, text: Any = {}, first: Any = {}
+      const NEAR = CALM.filter((k) => !['name', 'now', 'rand', 'look', 'table', 'stock', 'named', 'placed', 'row', 'is', 'blank', 'col', 'rows', 'xlook', 'match'].includes(k))
+      const wrap = (f: string): string => f.replace(/([A-F]\d+(?::[A-F]\d+)?)(?![\w(])/g, (r) => (n(3) ? r : n(3) === 0 ? `OFFSET(${r},0,0)` : n(2) ? `INDIRECT("${r}")` : `LET(q,${r},OFFSET(q,0,0))`))
+      for (let i = 0; i < 40; i++) {
+        const r = n(60), c = n(6), k = A1(r, c)
+        first[k] = { v: 1000 + n(50) }
+        if (n(3) || r < 3) { cells[k] = text[k] = { v: VALUES[n(VALUES.length)] }; continue }
+        let f = formula(n, NEAR); if (/Other/.test(f)) f = `=SUM(A1:C${r})+COUNTIF(INDEX(A1:A3,2),2)`
+        f = f.replace(/([A-F])(\d+)/g, (_, l, d) => `${l}${1 + (Number(d) - 1) % r}`)
+        cells[k] = { f }; text[k] = { f: wrap(f) }
+      }
+      const of = (name: string, own: Any): Any => { const d = book(copy(first)); d.sheets.push({ id: 'z', name, kind: 'canvas', cells: copy(own) }); return calculateAll(d).get('z') }
+      const want = of('Twin', cells)
+      for (const [what, got] of [['of the same name', of('S', cells)], ['by INDIRECT and OFFSET', of('Twin', text)], ['both', of('S', text)]] as [string, Any][]) for (const k of different(want, got)) if (off.length < 3) { const at = Object.keys(cells).find((x) => cellKey(...(((m) => [Number(m[2]) - 1, m[1].charCodeAt(0) - 65])(/([A-Z])(\d+)/.exec(x)!) as [number, number])) === k); off.push(`seed ${s} ${what} ${at}: ${JSON.stringify(cells[at!])} ${JSON.stringify(text[at!])}: ${String(want.values.get(k)?.code ?? want.values.get(k))} and ${String(got.values.get(k)?.code ?? got.values.get(k))}`) }
+    }
+    ok(!off.length, `${RUNS * 4} sheets under a name that is there twice, and with their references as text: the same numbers${off.length ? `: ${off.join(' | ')}` : ''}`)
+  }
   ok(!bad.length, `${RUNS} workbooks changed ${STEPS} times each, by two people${bad.length ? `: ${bad.join(' | ')}` : ''}`)
   const rate = (k: string): number => { const x = rates.get(k) ?? [0, 0, 1]; return (x[0] + x[1]) / Math.max(1, x[0] + x[1] + x[2]) }
   if (process.env.RATES) for (const [k, [a, b, c]] of [...rates].sort()) console.log(`      ${k}: ${a} times what hangs on it, ${b} times most taken over, ${c} times all`)
   if (process.env.RATES) console.log('      results:', JSON.stringify([...codes]))
   ok(['a value', 'far below', 'another sheet', 'somebody else: a value', 'rows', 'a name', 'a dataset', 'merged', 'a tab'].every((k) => rate(k) > 0.9), 'and it is done in part, not all of it each time')
+  ok(rate('a value, with INDIRECT') > 0.6, 'also after a value where INDIRECT and OFFSET are about')
   tune.worth = worth
 }
 

@@ -750,6 +750,8 @@ export interface DashDoc {
   meta?: DocMeta
   sheets: Sheet[]
   measures?: Record<string, Measure>
+  /** OPTIONAL. Set by F9: RAND and RANDBETWEEN give other numbers, the same ones to everybody (chance.ts). */
+  rand?: number
   /** the data story — see the Story block at the foot of this file */
   story?: Story
   /**

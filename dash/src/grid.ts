@@ -3288,7 +3288,7 @@ export class Grid {
         }
         return true
       }
-      case 'numberFormat': case 'outline': case 'hideRows': case 'repeat': case 'insertFunction': this.onCommand?.(a); return true
+      case 'numberFormat': case 'outline': case 'hideRows': case 'repeat': case 'newRandom': case 'insertFunction': this.onCommand?.(a); return true
       default: return false
     }
   }

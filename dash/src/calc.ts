@@ -42,7 +42,7 @@ const WORTH_MS = 12
 export const tune = { worth: WORTH_MS, /** how often each was done, for the rigs */ some: 0, carried: 0, all: 0 }
 
 /** Does a calculated column of a dataset read the time? Those are worked out with the rest only. */
-const timedColumns = (doc: DashDoc): boolean => doc.sheets.some((s) => s.kind === 'table' && (s as TableSheet).columns.some((c) => typeof c.formula === 'string' && [...VOLATILE].some((v) => c.formula!.toUpperCase().includes(v))))
+const timedColumns = (doc: DashDoc): boolean => doc.sheets.some((s) => s.kind === 'table' && (s as TableSheet).columns.some((c) => typeof c.formula === 'string' && [...VOLATILE].some((v) => !v.startsWith('RAND') && c.formula!.toUpperCase().includes(v))))
 
 /** The whole workbook from nothing. What print, export and opening use. */
 export const calculateAll = (doc: DashDoc): Calculated => recalcWorkbook(workbookSources(doc, linkedColumns(doc)), doc.modified)
@@ -95,7 +95,7 @@ function since(kept: Kept, was: Called, doc: DashDoc, moves: readonly Moved[]): 
   return { kept, moves, moved, other }
 }
 /** a defined name may stand for `ROW()`: no formula says so */
-const PLACE_IN_NAMES = /ROW|COLUMN|SUBTOTAL|AGGREGATE|\bSHEET\s*\(|ISFORMULA/i
+const PLACE_IN_NAMES = /ROW|COLUMN|SUBTOTAL|AGGREGATE|\bSHEET\s*\(|ISFORMULA|INDIRECT|OFFSET/i
 
 /** All of it; `was`: but for what is certain to be what it was. */
 function afresh(doc: DashDoc, edition: number, was?: Was): Calculated {

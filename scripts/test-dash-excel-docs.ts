@@ -94,7 +94,7 @@ function verdict(fn: string, formula: string, got: unknown, want: string, from: 
 }
 
 /** Answers that differ from Excel on purpose, each with why. */
-const RANGE = 'A range whose end is the answer of a function; it is refused, not half read. (Step 7 of dash-excel-gap-2026-12.md, with OFFSET and INDIRECT.)'
+const RANGE = 'A range whose end is the answer of a function; it is refused, not half read.'
 const TWO_DAYS = 'The text is two different days, one in the US and one elsewhere, and dash does not guess.'
 const DIFFERENT: Record<string, string> = {
   '=SUM(A2:CHOOSE(2,A3,A4,A5))': RANGE,
@@ -262,6 +262,9 @@ page('SORTBY', people, [['=SORTBY(A1:C5,C1:C5,1,B1:B5,-1)', 'Tom,52,East;Amy,22,
 page('ADDRESS', none, [['=ADDRESS(2,3)', '$C$2'], ['=ADDRESS(2,3,2)', 'C$2'], ['=ADDRESS(2,3,3)', '$C2'], ['=ADDRESS(2,3,4)', 'C2'], ['=ADDRESS(2,3,2,FALSE)', 'R2C[3]'], ['=ADDRESS(2,3,1,FALSE,"[Book1]Sheet1")', "'[Book1]Sheet1'!R2C3"], ['=ADDRESS(2,3,1,FALSE,"EXCEL SHEET")', "'EXCEL SHEET'!R2C3"], ['=ADDRESS(1,1,,,"Sheet2")', 'Sheet2!$A$1'], ['=ADDRESS(1,1,1,TRUE,"Übersicht")', 'Übersicht!$A$1'], ['=ADDRESS(1,1,1,TRUE,"R1C1")', "'R1C1'!$A$1"], ['=ADDRESS(1,1,1,TRUE,"A1")', "'A1'!$A$1"], ["=ADDRESS(1,1,1,TRUE,\"It's\")", "'It''s'!$A$1"], ['=ADDRESS(0,1)', '#VALUE!'], ['=ADDRESS(1,16385)', '#VALUE!'], ['=ADDRESS(1,1,5)', '#VALUE!']])
 page('SHEET', none, [['=SHEET()', '1'], ['=SHEET(A9)', '1'], ['=SHEET("badSheetName")', '#N/A'], ['=SHEET(5)', '#N/A']])
 
+page('INDIRECT', [['Data'], ['B2', '1.333'], ['B3', '45'], ['=1/0', '10'], ['5', '62']], [['=INDIRECT(A2)', '1.333'], ['=INDIRECT(A3)', '45'], ['=INDIRECT("B"&A5)', '62'], ['=INDIRECT("x y")', '#REF!'], ['=INDIRECT("")', '#REF!'], ['=INDIRECT(A4)', '#DIV/0!'], ['=INDIRECT("A1048577")', '#REF!'], ['=INDIRECT("XFE1")', '#REF!'], ['=INDIRECT("R5C2",FALSE)', '62'], ['=SUM(INDIRECT("B2:B5"))', '118.333'], ['=SUM(ROW(INDIRECT("1:9")))', '45'], ['=INDIRECT("B2:B3")', '1.333;45'], ['=INDIRECT("[Other.xlsx]S!A1")', '#REF!']])
+page('OFFSET', [['', 'Data', 'Data'], ['', '4', '10'], ['', '8', '3'], ['', '3', '6'], ['', '5', '7']], [['=OFFSET(D3,-1,-2,1,1)', '4'], ['=SUM(OFFSET(D3:F5,-1,-2,3,3))', '34'], ['=OFFSET(D3,-3,-3)', '#REF!'], ['=SUM(OFFSET(B2,1,0,2))', '11'], ['=SUM(OFFSET(B5,0,0,-2,2))', '21'], ['=OFFSET(B2,1,1)', '3'], ['=OFFSET(B2,,1)', '10'], ['=OFFSET(5,1,1)', '#VALUE!'], ['=OFFSET(B2,0,0,0)', '#REF!'], ['=OFFSET(B2,"x",0)', '#VALUE!'], ['=OFFSET(B2:C3,1,0)', '8,3;3,6'], ['=SUM(OFFSET(B2,0,0,COUNT(B1:B5),1))', '20'], ['=AVERAGE(OFFSET(B1,COUNTA(B1:B5)-1,0,-3,1))', '5.3333']])
+page('RAND', none, [['=AND(RAND()>=0,RAND()<1)', 'TRUE'], ['=RAND()=RAND()', 'FALSE'], ['=AND(RAND()*100>=0,RAND()*100<100)', 'TRUE']]); page('RANDBETWEEN', none, [['=AND(RANDBETWEEN(1,100)>=1,RANDBETWEEN(1,100)<=100)', 'TRUE'], ['=ABS(RANDBETWEEN(-1,1))<=1', 'TRUE'], ['=RANDBETWEEN(3.2,4.9)', '4'], ['=RANDBETWEEN(5,1)', '#NUM!'], ['=RANDBETWEEN("x",1)', '#VALUE!']])
 page('SEQUENCE', none, [['=SEQUENCE(2,3)', '1,2,3;4,5,6'], ['=SEQUENCE(3,,5,-2)', '5;3;1']]); page('LET', none, [['=LET(x, 5, SUM(x, 1))', '6']])
 page('FILTER', fruit, [['=FILTER(A1:B4,B1:B4>25)', 'Cherry,30;Date,40'], ['=FILTER(A1:A4,B1:B4>99,"none")', 'none'], ['=FILTER(A1:A4,B1:B4>99)', '#CALC!'], ['=FILTER(A1:A4,{1;#N/A;0;1})', '#N/A']])
 page('SORT', [['3', 'c'], ['1', 'a'], ['2', 'B']], [['=SORT(A1:B3)', '1,a;2,B;3,c'], ['=SORT(A1:B3,2,-1)', '3,c;2,B;1,a'], ['=SORT({3,1,2},1,1,TRUE)', '1,2,3']]); page('UNIQUE', none, [['=UNIQUE({1;2;1;3})', '1;2;3'], ['=UNIQUE({1;2;1},FALSE,TRUE)', '2'], ['=UNIQUE({"a";"A"})', 'a']])

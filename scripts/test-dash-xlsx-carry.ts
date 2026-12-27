@@ -185,7 +185,7 @@ const over = (s: TableSheet, key: string): Record<string, unknown> =>
   // unchanged and is asserted against a function dash still does not have.
   ok(liveFormula('SUBTOTAL(109,A1:A9)').ok,
     'a table totals row goes LIVE now — dash has SUBTOTAL, and a dead total was the whole complaint')
-  ok(!liveFormula('OFFSET(A1,1,1)').ok,
+  ok(!liveFormula('GROUPBY(A1:A9,B1:B9,SUM)').ok,
     'and the case that was always right is still right: a function dash lacks keeps its cached value')
 }
 

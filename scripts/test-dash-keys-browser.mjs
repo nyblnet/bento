@@ -121,6 +121,7 @@ try {
     const p = await open(book('find'))
     await go(p, 'E5'); await key(p, 'Control+h'); eq([await p.locator('.dx-find-rep').isVisible(), await p.evaluate(() => document.activeElement.className)], [true, 'dx-find-q'], 'Ctrl+H opens both fields'); await key(p, 'Escape')
     await go(p, 'E5'); await key(p, 'Shift+F3'); await p.keyboard.type('MAX(A1:A2)'); await key(p, 'Enter'); await wait(p); eq([await at(p, 'E5'), await cell(p, 'E5').innerText()], [{ f: '=MAX(A1:A2)' }, '1234.5'], 'Shift+F3: a formula for the cell')
+    await go(p, 'E6'); await p.keyboard.type('=RAND()'); await key(p, 'Enter'); const one = await cell(p, 'E6').innerText(); await key(p, 'F9'); const two = await cell(p, 'E6').innerText(); eq([one !== two, typeof (await p.evaluate(() => window.bento.doc.rand))], [true, 'number'], 'F9 gives another random number'); await key(p, 'ControlOrMeta+z'); eq(await cell(p, 'E6').innerText(), one, '…and undo the one from before')
     const left = await p.evaluate(() => [{ key: 'F5', code: 'F5' }, { key: '0', code: 'Digit0', ctrlKey: true }, { key: '-', code: 'Minus', ctrlKey: true }, { key: '=', code: 'Equal', ctrlKey: true }, { key: '+', code: 'Equal', ctrlKey: true, shiftKey: true }, { key: '9', code: 'Digit9', metaKey: true }].map((k) => document.querySelector('.dg-cursor').dispatchEvent(new KeyboardEvent('keydown', { ...k, bubbles: true, cancelable: true }))))
     eq(left, [true, true, true, true, true, true], 'F5, and the keys of the zoom, are left to the browser')
     await p.close()

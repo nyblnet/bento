@@ -32,6 +32,10 @@ The version that came out of watching somebody use 0.2.0.
   9-Dec-25, on screen, in print and in Excel. Formulas read it so already.
 - **A new row of a dataset and what you type in it are one undo.** Escape, or a
   value the column refuses, leaves no empty row behind.
+- **INDIRECT, OFFSET, RAND and RANDBETWEEN**, in the cells of a spreadsheet and in
+  single cells of a dataset. Everybody sees the same random numbers, opening a file
+  changes none, and each edit gives others; F9 gives others too. They are made from
+  the workbook, so do not draw a prize with them.
 - **Forty more of Excel's functions.** EXACT, CHAR, CODE, CLEAN, T, N, FIXED,
   ADDRESS; TRUNC, QUOTIENT, EVEN, ODD, CEILING.MATH, FLOOR.MATH, LOG, SIN, COS,
   TAN, RADIANS, DEGREES, FACT, COMBIN, PERMUT, GCD, LCM, SUMSQ; GEOMEAN, HARMEAN,

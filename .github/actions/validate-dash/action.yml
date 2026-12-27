@@ -340,6 +340,10 @@ runs:
       shell: bento-step {0}
       run: node scripts/test-dash-typeddays.ts
 
+    - name: dash — random numbers are the same for everybody, and INDIRECT and OFFSET come after what they read
+      shell: bento-step {0}
+      run: node scripts/test-dash-chance.ts
+
     - name: bento/dash every function answers as Excel does
       # Microsoft's own worked examples, laid out as their pages say, and what the
       # pages say in words; each row names its page. Differences are listed, with why.

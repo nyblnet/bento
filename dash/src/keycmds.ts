@@ -89,6 +89,8 @@ export interface KeyCommands {
   outline(): void
   hideRows(show: boolean): void
   repeat(): void
+  /** other numbers for every RAND, an edit like any other */
+  newRandom(): void
   /** asked before each edit of this window */
   seen(list: readonly Patch[]): void
 }
@@ -140,6 +142,11 @@ export function keyCommands(store: Store, grid: Grid, hooks: Pick<MenuHooks, 'no
       if (!cv || store.readOnly) return
       const p = (show ? planUnhide : planHide)(cv, 'rows', spansOf(grid, 'row'))
       if (p) commit([p])
+    },
+    newRandom: () => {
+      const rolls = /\bRAND(?:BETWEEN)?\s*\(/i, names = Object.values(store.doc.names ?? {}).some((n) => rolls.test(String(n?.ref ?? '')))
+      if (store.readOnly || !(names || store.doc.sheets.some((s) => (s.kind === 'canvas' || s.kind === 'table') && Object.values(s.cells ?? {}).some((c) => typeof c?.f === 'string' && rolls.test(c.f))))) return
+      store.commit({ op: 'setDocProps', props: { rand: Math.floor(Math.random() * 2 ** 32) } })
     },
     repeat: () => {
       if (!last || store.readOnly) return

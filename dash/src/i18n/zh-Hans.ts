@@ -695,6 +695,8 @@ export const zhHans: Catalog = {
   "Typed here, the day comes first now.": "在此输入时，现在日在前。",
   "Typed here, the month comes first now.": "在此输入时，现在月在前。",
   "How days like 3/4/2026 are typed…": "如何输入 3/4/2026 这样的日期…",
+  "Other numbers for RAND and RANDBETWEEN, for everybody who has this workbook": "为所有持有此工作簿的人换一组 RAND 和 RANDBETWEEN 数字",
+  "RAND and RANDBETWEEN give everybody the same numbers, and others after each edit. They are made from the workbook, so whoever has it can work them out: do not use them for a draw that matters.": "RAND 和 RANDBETWEEN 对每个人给出相同的数字，每次编辑后会变成另一组。它们由工作簿得出，持有工作簿的人可以推算出来：请勿用于重要的抽签。",
   "Write over the file": "覆盖文件",
   "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "已略去此文件中损坏的值（{n}）：{what}。其余内容都在。如需检查这些值，请保留原文件。",
   "Not entered: {what}": "未输入：{what}",
