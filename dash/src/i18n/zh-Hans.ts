@@ -213,7 +213,7 @@ export const zhHans: Catalog = {
   "the filter of the spreadsheet reaches into it": "电子表格的筛选范围延伸到了表格中",
   "it goes past the last row or column of Excel": "它超出了 Excel 的最后一行或最后一列",
   "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells: {why}.": "“{sheet}”是放在电子表格上的表格。导出时会在原位置写成普通单元格：{why}。",
-  "“{column}” of “{sheet}” goes out with its values, not its formula ({formula}): in the cells of Excel that would not come to the same in every row.": "“{sheet}”的“{column}”导出的是值，而不是公式（{formula}）：在 Excel 的单元格中，并非每一行的结果都相同。",
+  "“{column}” of “{sheet}” goes out with its values, not its formula ({formula}): in Excel it could come to something else in some row.": "“{sheet}”的“{column}”导出的是值，而不是公式（{formula}）：在 Excel 中，某些行的结果可能不同。",
   "“{name}” is the author of this workbook now, as in the Excel file. About this workbook changes that.": "“{name}”现在是此工作簿的作者，与 Excel 文件一致。可在“关于此工作簿”中更改。",
   "The author of the Excel file, “{name}”, was not taken over, because this workbook has an author or sheets of its own.": "未采用 Excel 文件的作者“{name}”，因为此工作簿已有自己的作者或工作表。",
   "…and {n} more in “{sheet}” with the same note.": "…“{sheet}”中还有 {n} 项相同的说明。",

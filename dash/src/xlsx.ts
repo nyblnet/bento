@@ -77,7 +77,7 @@ import { ownColumns } from './colnames.ts'
 import { boundNames, fromXlsxFormula, toXlsxFormula, XLFN_LIVE } from './xlfn.ts'
 import { seenColumns } from './seencolumns.ts'
 import { flattenPlaced } from './tableize.ts'
-import type { Judged } from './placement.ts'
+import type { Judged, Rect } from './placement.ts'
 import { resolveStructured, tableIndex } from './structured.ts'
 import { filterFromXlsx, filterToXlsx, general, type SeenCell, type Xml } from './xlsxfilter.ts'
 import { formatCode, isNumberCode } from './numfmt.ts'
@@ -3749,7 +3749,7 @@ interface ExcelRefs {
   /** a formula that goes out as it is, and what it came to: by sheet, by cell (the calculated columns of a table on a spreadsheet) */
   given: ReadonlyMap<string, ReadonlyMap<string, { f: string; v: unknown }>>
   /** the rules and colours of the tables on a spreadsheet, by its id */
-  marks: ReadonlyMap<string, { cf: string; dv: string[] }>
+  marks: ReadonlyMap<string, Marks>
   /** `Sales[Amount]` as cells, for a formula at this row of this sheet, where Excel gets no such table */
   plain(src: string, sheet: string, row: number): string
 }
@@ -4311,7 +4311,7 @@ function writeGridSheet(
     : ''
 
   const dv = canvasRules(sheet)
-    .map((e) => ruleXml(e.rule, e.ref, sheet.name, e.ref, findings))
+    .map((e) => { const at = without(e.ref, refs.marks.get(sheet.id)?.rects ?? [], e.rule.kind === 'formula'); return at ? ruleXml(e.rule, at, sheet.name, e.ref, findings) : '' })
     .filter(Boolean)
   const marks = refs.marks.get(sheet.id)
   dv.push(...(marks?.dv ?? []))
@@ -4342,6 +4342,21 @@ function writeGridSheet(
   }
 }
 
+/** A range of the spreadsheet's own rule without the tables on it, whose cells have the rule of their column: Excel has one for a cell.
+ *  `pinned`: a rule that is a formula, said for the first cell of its range, which has to stay the first. '' : nothing is left. */
+function without(ref: string, rects: readonly Rect[], pinned: boolean): string {
+  const r = parseRange(ref)
+  if (!r) return ref
+  const to = r.to ?? r.from, first: Rect = { r0: Math.min(r.from.row, to.row), c0: Math.min(r.from.col, to.col), r1: Math.max(r.from.row, to.row), c1: Math.max(r.from.col, to.col) }
+  let l = [first]
+  for (const x of rects) l = l.flatMap((a) => (a.r0 > x.r1 || x.r0 > a.r1 || a.c0 > x.c1 || x.c0 > a.c1 ? [a] : [
+    { ...a, r1: x.r0 - 1 }, { r0: Math.max(a.r0, x.r0), r1: Math.min(a.r1, x.r1), c0: a.c0, c1: x.c0 - 1 }, { r0: Math.max(a.r0, x.r0), r1: Math.min(a.r1, x.r1), c0: x.c1 + 1, c1: a.c1 }, { ...a, r0: x.r1 + 1 },
+  ].filter((b) => b.r0 <= b.r1 && b.c0 <= b.c1)))
+  if (l.length === 1 && l[0] === first) return ref
+  if (pinned && l.length && (l[0].r0 !== first.r0 || l[0].c0 !== first.c0)) return ref
+  return l.map((b) => { const p = `${colToLetters(b.c0)}${b.r0 + 1}`, q = `${colToLetters(b.c1)}${b.r1 + 1}`; return p === q ? p : `${p}:${q}` }).join(' ')
+}
+
 /** a name that Excel reads as a cell: AB12, R1C1 */
 const isAddress = (name: string): boolean => parseRef(name) !== null || /^(?:r\d*(?:c\d*)?|c\d*)$/i.test(name)
 
@@ -4350,11 +4365,16 @@ const headText = (name: unknown): string => String(name ?? '').replace(/\r\n?/g,
 const headXml = (name: string): string => escapeXml(headText(name)).replace(/\n/g, '_x000a_')
 
 /** What takes a date as a day and comes to the same with the number that Excel has for it */
-const WITH_DAYS = new Set(['YEAR', 'MONTH', 'DAY', 'WEEKDAY', 'WEEKNUM', 'ISOWEEKNUM', 'HOUR', 'MINUTE', 'SECOND', 'EDATE', 'EOMONTH', 'DATEDIF', 'DAYS', 'NETWORKDAYS', 'WORKDAY', 'TODAY', 'NOW', 'DATE', 'IF', 'AND', 'OR', 'NOT', 'MIN', 'MAX', 'ABS', 'ROUND', 'INT', 'IFERROR'])
+const WITH_DAYS = new Set(['YEAR', 'MONTH', 'DAY', 'WEEKDAY', 'WEEKNUM', 'ISOWEEKNUM', 'HOUR', 'MINUTE', 'SECOND', 'EDATE', 'EOMONTH', 'DATEDIF', 'DAYS', 'NETWORKDAYS', 'WORKDAY', 'TODAY', 'NOW', 'DATE', 'IF', 'AND', 'OR', 'NOT', 'MIN', 'MAX', 'ABS', 'ROUND', 'INT', 'IFERROR', 'TEXT'])
+/** …of which these read a day out of their first argument: of a plain number, or of nothing, they do not say here what Excel says */
+const READS_DAYS = /\b(?:YEAR|MONTH|DAY|WEEKDAY|WEEKNUM|ISOWEEKNUM|HOUR|MINUTE|SECOND|EDATE|EOMONTH|DATEDIF|DAYS|NETWORKDAYS|WORKDAY|TEXT(?=\s*\([^"]*"[^"]*[ymdhs]))\s*\(\s*/gi
+const DAY_IN_WORDS = /"[^"]*(?:\d[-/:]\d|\d\.\d+\.)[^"]*"/
+/** What makes a day or a time out of something else */
+const MAKES_DAYS = /\b(?:DATE|TIME|DATEVALUE|TIMEVALUE|TODAY|NOW|EDATE|EOMONTH|WORKDAY(?:\.INTL)?|VALUE|NUMBERVALUE)\s*\(/i
 /** 1 March 1900: before it Excel counts days otherwise, and before 1900 not at all */
 const FIRST_DAY = 61
 
-type Marks = { cf: string; dv: string[]; priority: number }
+type Marks = { cf: string; dv: string[]; priority: number; rects: Rect[] }
 type Given = Map<string, Map<string, { f: string; v: unknown }>>
 
 /**
@@ -4363,35 +4383,48 @@ type Given = Map<string, Map<string, { f: string; v: unknown }>>
  * worked out with them. A formula of a table reads its own row, so the table alone is enough.
  */
 function asExcelHas(p: Judged, host: CanvasSheet, mine: ReturnType<typeof flattenPlaced>['formulas'], rows: number): { live: Set<number>; totals: Map<string, unknown> } {
-  const { rect } = p, cells: Record<string, CanvasCell> = {}, days = new Set<number>(), old = new Set<number>()
+  const { rect } = p, cells: Record<string, CanvasCell> = {}, days = new Set<number>(), old = new Set<number>(), gaps = new Set<number>(), said = new Set<number>()
   const inFile = (v: unknown, fmt: unknown): unknown => { if (typeof v !== 'string' || !isTemporalPattern(fmt)) return v; const n = numberIn(v); return n === null ? v : n }
   for (let c = rect.c0; c <= rect.c1; c++) for (let r = rect.r0; r <= rect.r1; r++) {
-    const k = `${colToLetters(c)}${r + 1}`, x = host.cells[k]
+    const k = `${colToLetters(c)}${r + 1}`, x = host.cells[k], body = r > rect.r0 && r <= rect.r0 + rows
+    if (body && (x?.v === undefined || x.v === null || x.v === '')) gaps.add(c)
     if (!x) continue
-    const v = r > rect.r0 && r <= rect.r0 + rows ? inFile(x.v, x.format) : x.v
+    const v = body ? inFile(x.v, x.format) : x.v
+    if (body && v === x.v && typeof v === 'string' && (isoToSerial(v) !== null || TIME_TEXT.test(v.trim()))) said.add(c) // (a day in words: a text there, whatever it is compared with)
     if (v !== x.v) { days.add(c); if (typeof v === 'number' && v >= 1 && v < FIRST_DAY || (v as number) < 0) old.add(c) }
     cells[k] = x.f !== undefined ? { f: x.f } : { v: v as CanvasCell['v'] }
   }
   // Which columns a formula reads, and those that they read in turn
   const reads = new Map(mine.map((m) => { const l = new Set<number>(); mapRefs([...m.at.values()][0].f, (u) => { l.add(u.from.col); return u.text }); return [rect.c0 + m.col, l] as const }))
   const all = (c: number, seen = new Set<number>()): Set<number> => { for (const x of reads.get(c) ?? []) if (!seen.has(x)) { seen.add(x); all(x, seen) } return seen }
+  const touches = new Map<(typeof mine)[number], boolean>()
   const may = mine.filter((m) => {
     const l = all(rect.c0 + m.col), f = [...m.at.values()][0].f
     if ([...l].some((c) => old.has(c)) || old.has(rect.c0 + m.col)) return false
-    if (![...l].some((c) => days.has(c))) return true
     const bare = f.replace(/"(?:[^"]|"")*"/g, '""')
+    touches.set(m, [...l, rect.c0 + m.col].some((c) => days.has(c) || said.has(c)) || MAKES_DAYS.test(bare) || DAY_IN_WORDS.test(f) || f.search(READS_DAYS) >= 0 || [...l].some((c) => mine.some((x) => rect.c0 + x.col === c && MAKES_DAYS.test([...x.at.values()][0].f))))
+    if (!touches.get(m)) return true
+    // Of days only what is known to be the same: no day in words, no empty one (an error here, January 1900 there), and shown as a day.
+    if ([...l, rect.c0 + m.col].some((c) => said.has(c)) || [...l].some((c) => days.has(c) && gaps.has(c))) return false
+    for (const m of f.matchAll(READS_DAYS)) {
+      const next = f.slice(m.index + m[0].length), c = /^\$?([A-Z]{1,3})\$?\d+\s*[,)]/i.exec(next)
+      if (!(c ? days.has(lettersToCol(c[1].toUpperCase())) : /^(?:DATE|TODAY|NOW|EDATE|EOMONTH)\s*\(/i.test(next))) return false
+    }
     return !/"[^"]*\d[^"]*"/.test(f) && !bare.includes('&') && [...bare.matchAll(/([A-Za-z_][\w.]*)\s*\(/g)].every((m) => WITH_DAYS.has(m[1].toUpperCase()))
   })
   const work = (with_: typeof mine) => recalcWorkbook(workbookSources({ format: 'bento/dash', version: 1, docId: '', title: '', sheets: [{ ...host, id: 'x', cells: { ...cells, ...Object.fromEntries(with_.flatMap((m) => [...m.at].map(([k, y]) => [k, { f: y.f }] as const))) } } as CanvasSheet] } as unknown as DashDoc)).get('x')?.values
   const at = (k: string): string => { const q = parseRef(k)!; return cellKey(q.row, q.col) }
-  const same = (a: unknown, b: unknown): boolean => (typeof a === 'number' && typeof b === 'number' ? a === b || Math.abs(a - b) <= 1e-12 * Math.max(Math.abs(a), Math.abs(b)) : isErr(a) || isErr(b) ? String(a) === String(b) : a === b)
+  // (a day with its time is a number of eleven digits before the parts of a second)
+  const same = (a: unknown, b: unknown, day: boolean): boolean => (typeof a === 'number' && typeof b === 'number' ? a === b || Math.abs(a - b) <= (day ? 1e-9 : 1e-12 * Math.max(Math.abs(a), Math.abs(b))) : isErr(a) || isErr(b) ? String(a) === String(b) : a === b)
   // Again without those that come to something else, until all agree: another may read the column.
   let good = may, got = may.length || rect.r1 > rect.r0 + rows ? work(may) : undefined
   for (;;) {
     const l = good.filter((m) => [...m.at].every(([k, y]) => {
-      const v = got?.get(at(k)), want = inFile(y.v, host.cells[k]?.format)
+      // (what is no number here may well be one in Excel, which reads more as numbers)
+      if (isErr(y.v) && !/^#(?:DIV\/0!|N\/A)$/.test(String(y.v))) return false
+      const v = inFile(got?.get(at(k)), host.cells[k]?.format), want = inFile(y.v, host.cells[k]?.format)
       // (an empty text looks like nothing; nothing itself is 0 in a cell of Excel)
-      return want === null || want === undefined || want === '' ? v === '' : same(v, want)
+      return want === null || want === undefined || want === '' ? v === '' : same(v, want, touches.get(m) === true)
     }))
     if (l.length === good.length) break
     good = l
@@ -4436,13 +4469,14 @@ function placedParts(flat: ReturnType<typeof flattenPlaced>, nameFor: (wish: str
       for (const [k, y] of x.at) out.set(k, { f: ok ? said : y.f.replace(/^=/, ''), v: y.v })
     }
     for (const [i, c] of cols.entries()) if (typeof c.formula === 'string' && c.formula.trim() && !live.has(i)) {
-      findings.push({ code: 'formula-column', sheet: table.name, column: c.name, message: t('“{column}” of “{sheet}” goes out with its values, not its formula ({formula}): in the cells of Excel that would not come to the same in every row.', { column: c.name, sheet: table.name, formula: c.formula }) })
+      findings.push({ code: 'formula-column', sheet: table.name, column: c.name, message: t('“{column}” of “{sheet}” goes out with its values, not its formula ({formula}): in Excel it could come to something else in some row.', { column: c.name, sheet: table.name, formula: c.formula }) })
     }
     const single = Object.entries(table.cells ?? {}).filter(([k, c]) => typeof c?.f === 'string' && !cols.find((x) => k.startsWith(`${x.id}:`))?.formula).length
     if (single) findings.push({ code: 'formula-column', sheet: table.name, message: t('Formulas in single cells of “{sheet}” go out as the values they have now: {n}.', { sheet: table.name, n: single }) })
     // Rules and colours, where the table sits
-    const m = marks.get(at.on) ?? { cf: '', dv: [], priority: 0 }
+    const m = marks.get(at.on) ?? { cf: '', dv: [], priority: 0, rects: [] }
     marks.set(at.on, m)
+    m.rects.push(rect)
     m.dv.push(...writeValidations(cols, rows, table.name, findings, function* (c) { const i = cols.indexOf(c); for (let r = 1; r <= rows; r++) yield host.cells[`${colToLetters(rect.c0 + i)}${rect.r0 + r + 1}`]?.v }, { r: rect.r0, c: rect.c0 }))
     const cf = writeCondFmt((table as { condfmt?: unknown }).condfmt, cols, rows, (st) => styles.dxf(st), isoToSerial, { r: rect.r0, c: rect.c0, priority: m.priority })
     m.cf += cf.xml

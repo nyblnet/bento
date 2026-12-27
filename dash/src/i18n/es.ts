@@ -213,7 +213,7 @@ export const es: Catalog = {
   "the filter of the spreadsheet reaches into it": "el filtro de la hoja de cálculo llega hasta ella",
   "it goes past the last row or column of Excel": "pasa de la última fila o columna de Excel",
   "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells: {why}.": "«{sheet}» es una tabla colocada en una hoja de cálculo. La exportación la escribe allí como celdas normales: {why}.",
-  "“{column}” of “{sheet}” goes out with its values, not its formula ({formula}): in the cells of Excel that would not come to the same in every row.": "«{column}» de «{sheet}» sale con sus valores, no con su fórmula ({formula}): en las celdas de Excel no daría lo mismo en todas las filas.",
+  "“{column}” of “{sheet}” goes out with its values, not its formula ({formula}): in Excel it could come to something else in some row.": "«{column}» de «{sheet}» sale con sus valores, no con su fórmula ({formula}): en Excel podría dar otra cosa en alguna fila.",
   "“{name}” is the author of this workbook now, as in the Excel file. About this workbook changes that.": "«{name}» figura ahora como autor de este libro, como en el archivo de Excel. Se cambia en «Acerca de este libro».",
   "The author of the Excel file, “{name}”, was not taken over, because this workbook has an author or sheets of its own.": "El autor del archivo de Excel, «{name}», no se ha tomado, porque este libro tiene un autor u hojas propias.",
   "…and {n} more in “{sheet}” with the same note.": "…y {n} más en «{sheet}» con la misma nota.",

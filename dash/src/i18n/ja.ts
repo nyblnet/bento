@@ -213,7 +213,7 @@ export const ja: Catalog = {
   "the filter of the spreadsheet reaches into it": "スプレッドシートのフィルターがテーブルにかかっています",
   "it goes past the last row or column of Excel": "Excel の最後の行または列を超えています",
   "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells: {why}.": "「{sheet}」はスプレッドシート上に置かれたテーブルです。書き出しでは、その位置に通常のセルとして書き込まれます: {why}。",
-  "“{column}” of “{sheet}” goes out with its values, not its formula ({formula}): in the cells of Excel that would not come to the same in every row.": "「{sheet}」の「{column}」は、数式（{formula}）ではなく値で書き出されます。Excel のセルでは、すべての行で同じ結果にはならないためです。",
+  "“{column}” of “{sheet}” goes out with its values, not its formula ({formula}): in Excel it could come to something else in some row.": "「{sheet}」の「{column}」は、数式（{formula}）ではなく値で書き出されます。Excel では、行によって結果が異なる可能性があるためです。",
   "“{name}” is the author of this workbook now, as in the Excel file. About this workbook changes that.": "Excel ファイルと同じく、「{name}」がこのブックの作成者になりました。「このブックについて」で変更できます。",
   "The author of the Excel file, “{name}”, was not taken over, because this workbook has an author or sheets of its own.": "Excel ファイルの作成者「{name}」は引き継がれませんでした。このブックに作成者またはシートがすでにあるためです。",
   "…and {n} more in “{sheet}” with the same note.": "…「{sheet}」に同じ内容があと {n} 件あります。",

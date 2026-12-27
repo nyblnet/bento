@@ -368,7 +368,7 @@ export function convertToRange(doc: DashDoc, tableId: string): ConvertResult {
       const spec = table.totals?.[col.id]
       if (typeof spec !== 'string' || !AGG[spec]) return
       const L = colToLetters(anchor.c + ci)
-      cells[key(anchor.r + n + 1, anchor.c + ci)] = { f: `=${AGG[spec]}(${L}${anchor.r + 2}:${L}${anchor.r + n + 1})`, bold: true, ...(spec === 'count' ? {} : dressOfColumn(col, col.type !== 'date' ? 0 : columnHasClock(table.data[col.id], n) ? '2000-01-01T12:00' : '2000-01-01')) }
+      cells[key(anchor.r + n + 1, anchor.c + ci)] = { f: `=${AGG[spec]}(${L}${anchor.r + 2}:${L}${anchor.r + n + 1})`, bold: true, ...(spec === 'count' ? {} : dressOfColumn(col, col.type !== 'date' ? 0 : sampleDay(n, (r) => computed?.get(col.id)?.[r] ?? readCell(table.data[col.id], r)))) }
     })
   }
   for (const f of flat.findings) if (f.code !== 'copy-not-move' && (f.code !== 'column-formula-flattened' || asValues.has(f.column ?? ''))) findings.push(f)
@@ -463,8 +463,12 @@ function columnFormulas(p: Judged, cells: Record<string, CanvasCell | null>, sho
   })
 }
 
-/** Does a column of dates say a time of day anywhere? */
-const columnHasClock = (d: TableSheet['data'][string] | undefined, n: number): boolean => { for (let r = 0; r < n; r++) if (/\d[T ]\d\d:/.test(String(readCell(d, r) ?? ''))) return true; return false }
+/** A value that looks as the days of a column do: a time, a day, or both. */
+function sampleDay(n: number, at: (r: number) => unknown): string {
+  let day = false, clock = false
+  for (let r = 0; r < n && !(day && clock); r++) { const v = String(at(r) ?? ''); if (/^\d{4}-/.test(v)) day = true; if (/(?:^|[T ])\d{1,2}:\d\d/.test(v)) clock = true }
+  return clock ? (day ? '2000-01-01T12:00' : '12:00') : '2000-01-01'
+}
 
 /** An address of a web or mail column is one to click as a cell, too. */
 const leads = (kind: unknown, v: unknown): { link?: string } => { const href = kind === 'url' || kind === 'email' ? safeHref(kind, v) : null; return href ? { link: href } : {} }

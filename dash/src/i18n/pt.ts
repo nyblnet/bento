@@ -226,7 +226,7 @@ export const pt: Catalog = {
   "the filter of the spreadsheet reaches into it": "o filtro da planilha alcança a tabela",
   "it goes past the last row or column of Excel": "ela passa da última linha ou coluna do Excel",
   "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells: {why}.": "“{sheet}” é uma tabela colocada em uma planilha. A exportação a grava ali como células comuns: {why}.",
-  "“{column}” of “{sheet}” goes out with its values, not its formula ({formula}): in the cells of Excel that would not come to the same in every row.": "“{column}” de “{sheet}” sai com os valores, não com a fórmula ({formula}): nas células do Excel o resultado não seria o mesmo em todas as linhas.",
+  "“{column}” of “{sheet}” goes out with its values, not its formula ({formula}): in Excel it could come to something else in some row.": "“{column}” de “{sheet}” sai com os valores, não com a fórmula ({formula}): no Excel o resultado poderia ser outro em alguma linha.",
   "“{name}” is the author of this workbook now, as in the Excel file. About this workbook changes that.": "“{name}” agora é o autor desta pasta de trabalho, como no arquivo do Excel. Isso se altera em “Sobre esta pasta de trabalho”.",
   "The author of the Excel file, “{name}”, was not taken over, because this workbook has an author or sheets of its own.": "O autor do arquivo do Excel, “{name}”, não foi adotado, porque esta pasta de trabalho já tem um autor ou planilhas próprias.",
   "…and {n} more in “{sheet}” with the same note.": "…e mais {n} em “{sheet}” com a mesma observação.",

@@ -213,7 +213,7 @@ export const zhHant: Catalog = {
   "the filter of the spreadsheet reaches into it": "試算表的篩選範圍延伸到了表格中",
   "it goes past the last row or column of Excel": "它超出了 Excel 的最後一列或最後一欄",
   "“{sheet}” is a table placed on a spreadsheet. The export writes it there as plain cells: {why}.": "「{sheet}」是放在試算表上的表格。匯出時會在原位置寫成一般儲存格：{why}。",
-  "“{column}” of “{sheet}” goes out with its values, not its formula ({formula}): in the cells of Excel that would not come to the same in every row.": "「{sheet}」的「{column}」匯出的是值，而不是公式（{formula}）：在 Excel 的儲存格中，並非每一列的結果都相同。",
+  "“{column}” of “{sheet}” goes out with its values, not its formula ({formula}): in Excel it could come to something else in some row.": "「{sheet}」的「{column}」匯出的是值，而不是公式（{formula}）：在 Excel 中，某些列的結果可能不同。",
   "“{name}” is the author of this workbook now, as in the Excel file. About this workbook changes that.": "「{name}」現在是此活頁簿的作者，與 Excel 檔案一致。可在「關於此活頁簿」中變更。",
   "The author of the Excel file, “{name}”, was not taken over, because this workbook has an author or sheets of its own.": "未採用 Excel 檔案的作者「{name}」，因為此活頁簿已有自己的作者或工作表。",
   "…and {n} more in “{sheet}” with the same note.": "…「{sheet}」中還有 {n} 項相同的說明。",

@@ -24955,6 +24955,8 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 
 - **The cells are written with the spreadsheet, and a `<table>` part makes a table of them** (`placedParts` in `dash/src/xlsx.ts`). Formulas elsewhere that name the table keep going out as addresses.
 - **A calculated column goes out as its formula only where that comes to what the table shows in every row**, worked out before the file is written with days as the numbers they are in Excel (`LEFT(Due,4)` is 2026 here and 4602 there); else as its values, and that is said. A value typed over one row makes it values.
+- **Where days are read or made, only what is known to be the same goes out as a formula** (`WITH_DAYS`, `READS_DAYS`): the month of a day, not of a plain number or of nothing; no day compared with a day in words; no error that Excel may read as a number. Rather values once too often. 4,800 random formulas (some more than once) were held against LibreOffice; what still differs there is LibreOffice's own (TRUE is 1, year 1 is 2001).
+- **A rule of the spreadsheet stops at the table**, whose columns have their own.
 - **The next row that somebody types in Excel gets the formula** (`calculatedColumnFormula`) where the table's name and headings have no sign that Excel's brackets have a use for. Otherwise the formula names cells.
 - **Rules, lists and colours by value go along.** A rule that is a formula, and a formula in a single cell, do not, and that is said.
 - **A heading is made the same, letter for letter, in the cell and in the table's part** (`headText`): one kind of line break, no tabs.
