@@ -97,6 +97,7 @@ export const FN_SIGNATURE: Record<string, string> = {
   SECOND: 'SECOND(time)',
   SIGN: 'SIGN(number)',
   SMALL: 'SMALL(array, k)',
+  SPARKLINE: 'SPARKLINE(data, [options])',
   SQRT: 'SQRT(number)',
   STDEV: 'STDEV(number1, [number2], …)',
   STDEVP: 'STDEVP(number1, [number2], …)',

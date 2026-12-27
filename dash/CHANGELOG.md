@@ -16,6 +16,29 @@ status is the authority. The first published version will say so here.
 
 The version that came out of watching somebody use 0.2.0.
 
+- **A chart in a cell: `=SPARKLINE(data, [options])`.** Google Sheets'
+  function, with its options: `charttype` line (default), column, winloss or
+  bar; `color`, `negcolor`, `highcolor`, `lowcolor`, `firstcolor`,
+  `lastcolor`, `color1`/`color2` (bar), `axis`/`axiscolor`, `linewidth`,
+  `ymin`/`ymax`, `max` (bar), `empty` ("zero"/"ignore"), `nan`
+  ("convert"/"ignore") and `rtl`. Options are written as Sheets writes them —
+  `{"charttype","column";"color","red"}` — or as a two-column range of names
+  and values. The cell's value is blank, so a formula reading it, a CSV and a
+  copy see an empty cell. The drawing follows the theme until a colour is
+  given, and a colour that is not a colour (a `url()`, a quote) is ignored.
+  It draws on spreadsheet sheets; nested inside another function (`IF(…,
+  SPARKLINE(…))`) it is blank. Excel has no SPARKLINE: an xlsx export keeps
+  the formula text, with no value, and says so.
+- **Array constants: `={1,2;3,4}`.** Excel's constant syntax — `,` between
+  columns, `;` between rows, constants only — spills on a spreadsheet and
+  can be handed to a function: `=SUM({1,2,3})` is 6. A one-value constant is
+  a plain value, so a formula written `x*{2}` still means `x*2`. In a cell,
+  two arrays of different shapes pair as in Excel: `={1,2}+{1;2}` is the 2×2
+  {2,3;3,4}, and a position past the end of the shorter one is #N/A. In a
+  table column, which holds one value per row, a constant of more than one
+  value is #VALUE! with a reason. A sparkline over a very long range (200,000
+  values) draws instead of stopping the grid.
+
 - **Pivot tables have a field editor, and open like any sheet.** Click a
   pivot's tab and it shows where the grid was, with its fields in the
   properties panel: drag a column (or pick it) into Rows, Columns, Values or

@@ -70,6 +70,7 @@ import type { CanvasCell, CanvasSheet, DashDoc, DefinedName, Sheet, TableSheet }
 import { judgePlacements, type Judged } from './placement.ts'
 import { overlaySource, type PlacedRead } from './placedsource.ts'
 import { desugar, tableIndex } from './structured.ts'
+import type { SparkSpec } from './sparkline.ts'
 
 /** A position, plus the sheet it is on when the reference named one. */
 export type ScopedRef = CellRef & { sheet?: string }
@@ -302,6 +303,11 @@ export interface CellRecalc {
    * the cell is output rather than input.
    */
   spills: Map<string, SpillClaim>
+  /**
+   * OPTIONAL. position key → what an `=SPARKLINE(...)` cell draws. The cell's
+   * VALUE is blank (in `values`); this is the picture, for the grid only.
+   */
+  sparks?: Map<string, SparkSpec>
 }
 
 export interface SpillClaim {
@@ -707,6 +713,8 @@ export interface CellResult {
   cols: number
   /** row-major, set only when `rows * cols > 1` */
   cells?: Vec
+  /** what to draw, when the formula is `=SPARKLINE(...)` (sparkline.ts) */
+  spark?: SparkSpec
 }
 
 export function evalCellArray(
@@ -739,7 +747,9 @@ export function evalCellArray(
     cols.set(d.name, vec)
   }
 
-  const out = evaluate(expr, { cols, n: 1, now: opts.now })
+  const spark: { root?: unknown; spec?: SparkSpec } = {}
+  const out = evaluate(expr, { cols, n: 1, now: opts.now, spark, grid: true })
+  if (spark.spec && out.length === 1 && out[0] === null) return { ...one(null), spark: spark.spec }
   if (out.length <= 1) return one(out[0] ?? null)
   const shape = vecShape(out)
   return { value: out[0] ?? null, rows: shape.rows, cols: shape.cols, cells: out }
@@ -941,6 +951,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     order: string[]
     cycles: string[]
     claims: Map<string, SpillClaim>
+    sparks: Map<string, SparkSpec>
   }
 
   const anySpill = sheets.some((s) => s.source.spill)
@@ -1142,6 +1153,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
     }
 
     const order: string[] = []
+    const sparks = new Map<string, SparkSpec>()
     const live = new Map<string, SpillClaim>()
     while (queue.length) {
       const k = queue.shift()!
@@ -1151,6 +1163,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
         now, cols: vectorsOf(f.at), scope: scopeOf(f.at),
       })
       values.set(k, res.value)
+      if (res.spark) sparks.set(k, res.spark)
       if (res.cells && sheets[f.at]?.source.spill) {
         const a: Attempt = {
           k, at: f.at, row: f.row, col: f.col, rows: res.rows, cols: res.cols, cells: res.cells,
@@ -1214,7 +1227,7 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
       if (!settled.has(k)) { cycles.push(k); values.set(k, ERR_CYCLE()) }
     }
 
-    return { values, order, cycles, claims }
+    return { values, order, cycles, claims, sparks }
   }
 
   /** Do two passes agree about where every spill landed? */
@@ -1266,6 +1279,10 @@ export function recalcWorkbook(sheets: SheetSource[], now?: string): Map<string,
   for (const [id, v] of pass.values) bucket(id)?.values.set(cellOf(id), v)
   for (const id of pass.order) bucket(id)?.order.push(cellOf(id))
   for (const id of pass.cycles) bucket(id)?.cycles.push(cellOf(id))
+  for (const [id, sp] of pass.sparks) {
+    const b = bucket(id)
+    if (b) (b.sparks ??= new Map()).set(cellOf(id), sp)
+  }
   for (const [id, c] of pass.claims) {
     bucket(id)?.spills.set(cellOf(id), { anchor: cellOf(c.anchor), rows: c.rows, cols: c.cols })
   }
