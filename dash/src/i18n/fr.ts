@@ -739,6 +739,7 @@ export const fr: Catalog = {
   "Made from the whole table now, where a text that reads as a number counts as one, and times and days are in no total: {names}.": "Désormais fait à partir de tout le tableau, où un texte lisible comme un nombre compte comme un nombre, et où les heures et les jours ne sont dans aucun total : {names}.",
   "Made from the cells now, where times and days count in a total, and texts and yes or no do not: {names}.": "Désormais fait à partir des cellules, où les heures et les jours comptent dans un total, mais pas les textes ni vrai ou faux : {names}.",
   "Not in the pivot, being above the headings: row {rows}.": "Absente du tableau croisé, car au-dessus des en-têtes : ligne {rows}.",
+  "These cells were cut in another window. The formulas there that count with them do not follow: they point at the emptied place.": "Ces cellules ont été coupées dans une autre fenêtre. Les formules qui les utilisent là-bas ne suivent pas : elles pointent vers l’emplacement vidé.",
   "Write over the file": "Écraser le fichier",
   "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "Des valeurs endommagées de ce fichier ont été laissées de côté ({n}) : {what}. Tout le reste est là. Gardez le fichier tel quel si vous voulez les faire examiner.",
   "Not entered: {what}": "Non saisi : {what}",

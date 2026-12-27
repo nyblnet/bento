@@ -739,6 +739,7 @@ export const de: Catalog = {
   "Made from the whole table now, where a text that reads as a number counts as one, and times and days are in no total: {names}.": "Jetzt aus der ganzen Tabelle gebildet, in der ein Text, der als Zahl lesbar ist, als Zahl zählt und Uhrzeiten und Tage in keiner Summe sind: {names}.",
   "Made from the cells now, where times and days count in a total, and texts and yes or no do not: {names}.": "Jetzt aus den Zellen gebildet, in denen Uhrzeiten und Tage in einer Summe zählen, Texte und Wahr oder Falsch aber nicht: {names}.",
   "Not in the pivot, being above the headings: row {rows}.": "Nicht in der Pivot-Tabelle, weil über den Überschriften: Zeile {rows}.",
+  "These cells were cut in another window. The formulas there that count with them do not follow: they point at the emptied place.": "Diese Zellen wurden in einem anderen Fenster ausgeschnitten. Die Formeln dort, die mit ihnen rechnen, gehen nicht mit: Sie zeigen auf die geleerte Stelle.",
   "Write over the file": "Datei überschreiben",
   "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "Beschädigte Werte dieser Datei wurden ausgelassen ({n}): {what}. Alles andere ist da. Behalten Sie die Datei unverändert, wenn Sie sie prüfen lassen möchten.",
   "Not entered: {what}": "Nicht eingetragen: {what}",

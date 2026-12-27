@@ -739,6 +739,7 @@ export const zhHans: Catalog = {
   "Made from the whole table now, where a text that reads as a number counts as one, and times and days are in no total: {names}.": "现在基于整个表生成；表中可读作数字的文本按数字计算，时间和日期不计入任何总计：{names}。",
   "Made from the cells now, where times and days count in a total, and texts and yes or no do not: {names}.": "现在基于单元格生成；其中时间和日期计入总计，文本和 TRUE 或 FALSE 不计入：{names}。",
   "Not in the pivot, being above the headings: row {rows}.": "位于标题上方，未包含在数据透视表中的行：{rows}。",
+  "These cells were cut in another window. The formulas there that count with them do not follow: they point at the emptied place.": "这些单元格是在另一个窗口中剪切的。那里使用它们的公式不会跟随，仍指向已清空的位置。",
   "Write over the file": "覆盖文件",
   "Damaged values of this file were left out ({n}): {what}. Everything else is here. Keep the file as it is if you want to have them looked at.": "已略去此文件中损坏的值（{n}）：{what}。其余内容都在。如需检查这些值，请保留原文件。",
   "Not entered: {what}": "未输入：{what}",

@@ -52,7 +52,7 @@ import { acceptsRef, refText, type Pos } from './pointref.ts'
 import { attachFormulaAssist } from './fnassist.ts'
 import { t } from './i18n.ts'
 import { resizeColumn, autoFitWidth, hiddenSet, readFrozen, insertRowsAt } from './rowcol.ts'
-import { movedText, planMove, shiftRuns, type Move, type Run } from './cellmove.ts'
+import { cutElsewhere, movedText, noteCut, planMove, pointedAt, shiftRuns, type Move, type Run } from './cellmove.ts'
 import { countShown, filteredOut, filterOf, followRow, hiddenRows, ownFilter, unfiltered } from './sheetfilter.ts'
 import { outlineOf, runAt, visibleFrom, spanShowing, planGroup, planUngroup, planToggle, planShowLevel, type Axis } from './outline.ts'
 import { OutlineBar, type BarAct } from './outlinebar.ts'
@@ -2541,6 +2541,7 @@ export class Grid {
       if (this.clip) this.clip.step = this.store.revision === n ? undefined : this.store.lastStep() ?? undefined
       this.cutRuns = this.canvas ? this.runsCut(box) : null
     }
+    noteCut(cut && this.cutRuns && this.clip && pointedAt(this.store.doc, this.clipSheet, this.cutRuns.rows, this.cutRuns.cols) ? this.clip.tsv : null)
     // THE MARCHING ANTS. Set AFTER a cut's clear, whose own doc event would
     // otherwise count as "the next edit" and take them straight down again.
     this.copyMark = { sheet: this.sheetId, box }
@@ -2853,6 +2854,7 @@ export class Grid {
     const grid = parseTsv(text)
     if (!grid.length) return
     this.writeBlock(cur.row, cur.col, grid)
+    if (cutElsewhere(text)) this.onNotice?.([t('These cells were cut in another window. The formulas there that count with them do not follow: they point at the emptied place.')])
   }
 
   /**
@@ -3114,6 +3116,7 @@ export class Grid {
     if (!this.clip || !this.canvas) return
     const { from: _f, step, cut: _c, ...copy } = this.clip
     if (step) this.store.joined(step)
+    noteCut(null)
     this.clip = { ...copy, block: block.map((l, r) => l.map((c, k) => ({ v: c.v, dress: c.dress, ...(c.note ? { note: c.note } : {}), f: cells[canvasKey(row + r, col + k)]?.f }))) }
     this.clipSheet = this.canvas.id; this.clipTop = row; this.clipLeft = col; this.cutRuns = null
   }

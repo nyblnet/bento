@@ -74,6 +74,20 @@ export function movedCells(doc: DashDoc, m: Move, cells: Record<string, CanvasCe
   return Object.fromEntries(Object.entries(cells).map(([k, c]) => [k, typeof c?.f === 'string' ? { ...c, f: movedText(m, names, c.f, m.from, m.to) } : c]))
 }
 
+/** Does anything in the workbook count with these cells (0-based runs)? Asked once they are empty. */
+export function pointedAt(doc: DashDoc, from: string, rows: Run[], cols: Run[]): boolean {
+  return planMove(doc, { from, to: '', rows, cols }).some((p) => p.op !== 'setSheetProps' || Object.keys(p.props).some((k) => k.startsWith('chartData:')))
+}
+/**
+ * A CUT IN ONE WINDOW AND THE PASTE IN ANOTHER. The other has the text only: it is a copy there and a deletion here, and nothing follows.
+ * So the window that cuts leaves a note for the others in this browser, when something counted with the cells: a number made from the
+ * text, never the text. The one that pastes the same text says it, once.
+ */
+const NOTE = 'bento-dash-cut'
+const mark = (text: string): string => { let h = 5381; const t = text.replace(/\r/g, '').trimEnd(); for (let i = 0; i < t.length; i++) h = (Math.imul(h, 33) ^ t.charCodeAt(i)) >>> 0; return `${t.length}.${h}` }
+export function noteCut(text: string | null): void { try { if (text === null) localStorage.removeItem(NOTE); else localStorage.setItem(NOTE, mark(text)) } catch { /* no storage: nothing is said */ } }
+export function cutElsewhere(text: string): boolean { try { const is = localStorage.getItem(NOTE) === mark(text); if (is) localStorage.removeItem(NOTE); return is } catch { return false } }
+
 type Rec = Record<string, unknown>
 const isObj = (v: unknown): v is Rec => !!v && typeof v === 'object' && !Array.isArray(v)
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)

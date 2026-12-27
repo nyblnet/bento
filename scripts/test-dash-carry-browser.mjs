@@ -110,6 +110,10 @@ try {
     p = await open(two(), clip); await cell(p, 'F1').click(); await key(p, 'Control+x'); await p.locator('.dx-tab', { hasText: 'Sheet2' }).click(); await cell(p, 'B2').click(); await key(p, 'Control+v'); eq([(await cv(p, 'G1')).f, (await cv(p, 'A1', 'g2')).f, await text(p, 'A1')], ['=Sheet2!B2+1', '=Sheet2!B2', '3'], 'to another sheet'); await p.close()
     p = await open(two(), clip); await cell(p, 'F1').click(); await key(p, 'Control+x'); await p.evaluate(() => window.bento.commit({ op: 'shiftCanvas', sheet: 'g', axis: 'row', at: 0, count: 1 })); await cell(p, 'I5').click(); await key(p, 'Control+v'); eq([(await cv(p, 'G2')).f, await shown(p, 'G2', 'G3')], ['=I5+1', ['4', '112']], 'a row put in between the cut and the paste'); await p.close()
     p = await open(two(), clip); await p.locator('.dg-row.dg-head [data-ci="5"], .dg-letter:text-is("F")').first().click(); await key(p, 'Control+x'); await cell(p, 'J1').click(); await key(p, 'Control+v'); eq([(await cv(p, 'G1')).f, (await cv(p, 'H1')).f, await shown(p, 'G1', 'G2', 'H1')], ['=J1+1', '=SUM(J1:J2)', ['4', '112', '15']], 'a whole column'); await p.close()
+    p = await open(two(), clip); const q = await p.context().newPage(); await q.goto(write([grid({ A1: { v: 1 } })])); await q.waitForFunction(() => window.bento?.doc && document.querySelector('.dg-sizer .dg-cell'))
+    const said = () => q.evaluate(() => document.body.innerText.includes('cut in another window')), other = async () => { await q.bringToFront(); await cell(q, 'C3').click(); await key(q, 'Control+v') }
+    await p.bringToFront(); await cell(p, 'G2').click(); await key(p, 'Control+x'); await other(); eq([await cv(q, 'C3'), await said()], [{ v: 112 }, false], 'cut here and pasted in another window, and nothing counts with it: nothing is said')
+    await p.bringToFront(); await cell(p, 'F1').click(); await key(p, 'Control+x'); await other(); eq([await cv(q, 'C3'), await said()], [{ v: 3 }, true], 'and when something does, that is said there'); await p.context().close()
   })
 
   await part('between a dataset and a spreadsheet', async () => {

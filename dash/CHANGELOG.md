@@ -20,11 +20,13 @@ The version that came out of watching somebody use 0.2.0.
   with a cell goes on counting with it where you paste it, on every sheet; so do names,
   charts, the print area, checks on input, conditional formats and pivots. A formula about a
   cell that you paste over shows `#REF!`. One undo takes back the cut and the paste.
+  Pasted in another window nothing follows, and that is said.
 - **A pivot straight from cells.** Stand in a list on a spreadsheet, or select it, and
   press Pivot. It is live: a number that changes in a cell changes in the pivot, and
   its range moves with rows and columns. A field stays its column when you give it
   another heading. Headings that are missing or doubled are named. Write `A:D` as the
-  range, and what you add below is in it.
+  range, and what you add below is in it. A row with nothing in it is no record; Excel
+  shows a group “(blank)” for it.
 - **Conditional formatting on a spreadsheet**, for any range of cells: greater than,
   between, texts, the top ten, above average, duplicates, dates, colour scales, bars,
   icons, and a formula of your own such as `=$C2>100`. It is in the Format panel. Rules
