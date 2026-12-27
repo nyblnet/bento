@@ -980,7 +980,8 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
       fxEl.blur()
       return
     }
-    if ((e.metaKey || e.ctrlKey) && (e.key === 's' || e.key === 'p')) { if (!fxEnter()) { e.preventDefault(); e.stopPropagation() } return }
+    // (what cannot be entered stays in the bar, and says why; the rest is saved. A print without it would be wrong.)
+    if ((e.metaKey || e.ctrlKey) && /^[sp]$/i.test(e.key)) { if (!fxEnter() && e.key.toLowerCase() === 'p') { e.preventDefault(); e.stopPropagation() } return }
     // (nothing typed, nothing entered: somebody else may have written there meanwhile)
     if (e.key === 'Enter' && fxEl.value === fxValueAtFocus) { fxEl.blur(); return }
     if (e.key !== 'Enter') { if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete') grid.pointed(); return }
@@ -2417,6 +2418,18 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   app.querySelector('[data-act="import"]')!.addEventListener('click', () => {
     void pickCsv(store, findingsEl, grid)
   })
+  // ⌘S and ⌘P while a cell is typed in, or a column or a tab is given its name: entered first, then saved or printed. (Those editors keep
+  // every key to themselves.) What cannot be entered stays open and says why; the rest is saved, and nothing is printed without it.
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase(), el = e.target as HTMLElement | null
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || (k !== 's' && k !== 'p') || !el?.closest) return
+    if (el.closest('.dg-editing')) { if (!grid.leaveCell() && k === 'p') { e.preventDefault(); e.stopPropagation(); return } }
+    else if (el.tagName === 'INPUT' && el.closest('.dg-h, .dx-tab')) el.blur()
+    else return
+    e.stopPropagation()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, bubbles: true, cancelable: true }))
+    e.preventDefault()
+  }, true)
   document.addEventListener('keydown', (e) => {
     const mod = e.metaKey || e.ctrlKey
     if (!mod) return

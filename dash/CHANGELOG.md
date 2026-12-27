@@ -126,6 +126,8 @@ The version that came out of watching somebody use 0.2.0.
 - **A word you are just typing is not lost when you drop another workbook on the window.** In a cell, the formula bar or
   a note: dash asks first, as it does for other unsaved changes. If somebody protects the sheet meanwhile, dash tells you what
   you had typed.
+- **Ctrl+S and Ctrl+P work while you type in a cell.** The text is entered, then the workbook is saved or printed, as in
+  Excel. Before, nothing happened and nothing was said. A formula that is not finished stays open; the rest is saved.
 - **The author of an Excel file comes along** into an empty workbook, and dash says so. One with an author or sheets of
   its own keeps what it has.
 - **What an Excel file loses is a list you can weigh.** Different numbers or rules come first, then what is not carried over, then

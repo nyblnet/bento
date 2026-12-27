@@ -161,7 +161,7 @@ export function mountNotes(store: Store, grid: Grid, gridEl: HTMLElement): Notes
     // (the grid takes keys from anywhere)
     el.addEventListener('keydown', (e) => {
       const mod = e.ctrlKey || e.metaKey
-      if (mod && !e.altKey && /^[sp]$/i.test(e.key)) { if (!keep(text())) { e.preventDefault(); e.stopPropagation() } return } // (then the window's own: it is saved, or printed, with the note)
+      if (mod && !e.altKey && /^[sp]$/i.test(e.key)) { if (!keep(text()) && e.key.toLowerCase() === 'p') { e.preventDefault(); e.stopPropagation() } return } // (then the window's own: it is saved, or printed, with the note; one that cannot be kept stays open)
       e.stopPropagation()
       // (Tab past the last button, or back out of the text: the box is the last thing on the page, and the browser itself comes next)
       const ends = e.key === 'Tab' && document.activeElement === (e.shiftKey ? area : done)
