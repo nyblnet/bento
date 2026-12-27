@@ -486,57 +486,130 @@ export function openListMenu(opts: {
   options: readonly string[]
   current?: unknown
   onPick: (v: string) => void
+  /** Escape, or a click away: nothing was picked. The grid takes focus back. */
+  onCancel?: () => void
 }): HTMLElement {
   closeListMenu()
   const menu = document.createElement('div')
   menu.className = 'dv-menu'
-  menu.setAttribute('role', 'listbox')
   const rect = opts.anchor.getBoundingClientRect()
   menu.style.left = `${Math.round(rect.left)}px`
   menu.style.top = `${Math.round(rect.bottom)}px`
   menu.style.minWidth = `${Math.max(90, Math.round(rect.width))}px`
   const cur = opts.current === null || opts.current === undefined ? '' : listKey(String(opts.current))
-  for (const v of opts.options) {
+
+  // THE SEARCH FIELD, which is what makes this a picker rather than a menu:
+  // Sheets' dropdown chip filters as you type, and a list of forty regions is
+  // not a list anybody scrolls. It holds focus while the menu is open, so the
+  // keys are the picker's — ↑/↓ move, Enter picks, Escape closes — and never
+  // reach the grid (main.ts ignores keys aimed at an input).
+  const search = document.createElement('input')
+  search.type = 'text'
+  search.className = 'dv-search'
+  search.placeholder = t('Search')
+  search.setAttribute('aria-label', t('Search the list'))
+  search.setAttribute('autocomplete', 'off')
+  search.spellcheck = false
+  const list = document.createElement('div')
+  list.className = 'dv-list-opts'
+  list.setAttribute('role', 'listbox')
+  list.id = `dv-list-${++menuSeq}`
+  search.setAttribute('role', 'combobox')
+  search.setAttribute('aria-expanded', 'true')
+  search.setAttribute('aria-controls', list.id)
+
+  const pick = (v: string): void => { done = true; closeListMenu(); opts.onPick(v) }
+  const buttons: HTMLButtonElement[] = []
+  opts.options.forEach((v, i) => {
     const b = document.createElement('button')
     b.type = 'button'
     b.className = 'dv-opt'
+    b.id = `${list.id}-${i}`
+    b.tabIndex = -1
     b.setAttribute('role', 'option')
-    b.textContent = v
+    // The chip's colour beside the name, so the picker and the cell agree.
+    const sw = document.createElement('span')
+    sw.className = 'dv-chip dv-swatch'
+    sw.dataset.dvC = String(i % 8)
+    sw.textContent = v
+    b.appendChild(sw)
     if (listKey(v) === cur) {
       b.classList.add('dv-opt-on')
       b.setAttribute('aria-selected', 'true')
     }
     b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation() })
-    b.addEventListener('click', (e) => {
-      e.preventDefault()
-      e.stopPropagation()
-      closeListMenu()
-      opts.onPick(v)
-    })
-    menu.appendChild(b)
-  }
+    b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); pick(v) })
+    buttons.push(b)
+    list.appendChild(b)
+  })
   // A "clear" entry, because a list rule that allows blanks has no other way
   // to say so from the menu — and typing over the cell to empty it is exactly
   // the gesture the dropdown was supposed to replace.
   const clear = document.createElement('button')
   clear.type = 'button'
   clear.className = 'dv-opt dv-opt-clear'
+  clear.tabIndex = -1
   clear.textContent = t('Clear')
   clear.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation() })
-  clear.addEventListener('click', (e) => {
-    e.preventDefault(); e.stopPropagation(); closeListMenu(); opts.onPick('')
-  })
-  menu.appendChild(clear)
+  clear.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); pick('') })
 
+  // The ACTIVE option: the current value's, else the first. Moved by ↑/↓ over
+  // the options the search leaves visible.
+  let active = Math.max(0, buttons.findIndex((b) => b.classList.contains('dv-opt-on')))
+  const shown = (): number[] => buttons.flatMap((b, i) => (b.hidden ? [] : [i]))
+  const mark = (): void => {
+    buttons.forEach((b, i) => b.classList.toggle('dv-opt-active', i === active && !b.hidden))
+    const b = buttons[active]
+    if (b && !b.hidden) {
+      search.setAttribute('aria-activedescendant', b.id)
+      b.scrollIntoView?.({ block: 'nearest' })
+    } else search.removeAttribute('aria-activedescendant')
+  }
+  search.addEventListener('input', () => {
+    const q = listKey(search.value)
+    buttons.forEach((b, i) => { b.hidden = q !== '' && !listKey(opts.options[i]).includes(q) })
+    const vis = shown()
+    if (!vis.includes(active)) active = vis[0] ?? -1
+    mark()
+  })
+  search.addEventListener('keydown', (e) => {
+    const vis = shown()
+    const at = vis.indexOf(active)
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (!vis.length) return
+      const step = e.key === 'ArrowDown' ? 1 : -1
+      active = vis[Math.min(vis.length - 1, Math.max(0, at < 0 ? 0 : at + step))]
+      mark()
+    } else if (e.key === 'Enter') {
+      e.preventDefault(); e.stopPropagation()
+      if (active >= 0 && !buttons[active]?.hidden) pick(opts.options[active])
+    } else if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault(); e.stopPropagation()
+      closeListMenu()
+    }
+    e.stopPropagation()
+  })
+
+  menu.append(search, list, clear)
   document.body.appendChild(menu)
-  const away = (): void => closeListMenu()
+  let done = false
+  const away = (e: Event): void => {
+    if (e.target instanceof Node && menu.contains(e.target)) return
+    closeListMenu()
+  }
   document.addEventListener('mousedown', away)
   openMenu = () => {
     document.removeEventListener('mousedown', away)
     menu.parentElement?.removeChild(menu)
+    if (!done) opts.onCancel?.()
   }
+  mark()
+  search.focus()
   return menu
 }
+
+let menuSeq = 0
 
 // --- the panel section, drawn once for both kinds ---------------------------
 

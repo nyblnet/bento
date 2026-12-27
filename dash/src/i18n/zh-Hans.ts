@@ -7,6 +7,12 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHans: Catalog = {
+  "Checkbox": "复选框",
+  "Turn the selected cells into checkboxes, or back": "将所选单元格变为复选框，或还原",
+  "A dataset’s checkboxes are its Yes/No columns — set the column’s type to Yes/No.": "数据集的复选框就是它的“是/否”列 — 请将该列的类型设为“是/否”。",
+  "Checkboxes go in a spreadsheet’s cells, and this sheet has none.": "复选框放在电子表格的单元格中，而此工作表没有单元格。",
+  "Search": "搜索",
+  "Search the list": "搜索列表",
   "(Blanks)": "（空白）",
   "(Select all)": "（全选）",
   "(blank)": "（空白）",

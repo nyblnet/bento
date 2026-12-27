@@ -7,6 +7,12 @@
 import type { Catalog } from '../i18n.ts'
 
 export const zhHant: Catalog = {
+  "Checkbox": "核取方塊",
+  "Turn the selected cells into checkboxes, or back": "將所選儲存格變為核取方塊，或還原",
+  "A dataset’s checkboxes are its Yes/No columns — set the column’s type to Yes/No.": "資料集的核取方塊就是它的「是/否」欄 — 請將該欄的類型設為「是/否」。",
+  "Checkboxes go in a spreadsheet’s cells, and this sheet has none.": "核取方塊放在試算表的儲存格中，而此工作表沒有儲存格。",
+  "Search": "搜尋",
+  "Search the list": "搜尋清單",
   "(Blanks)": "（空白）",
   "(Select all)": "（全選）",
   "(blank)": "（空白）",

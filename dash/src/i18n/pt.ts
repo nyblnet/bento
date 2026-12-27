@@ -20,6 +20,12 @@
 import type { Catalog } from '../i18n.ts'
 
 export const pt: Catalog = {
+  "Checkbox": "Caixa de seleção",
+  "Turn the selected cells into checkboxes, or back": "Transformar as células selecionadas em caixas de seleção, ou desfazer",
+  "A dataset’s checkboxes are its Yes/No columns — set the column’s type to Yes/No.": "As caixas de seleção de um conjunto de dados são as suas colunas Sim/Não — defina o tipo da coluna como Sim/Não.",
+  "Checkboxes go in a spreadsheet’s cells, and this sheet has none.": "As caixas de seleção ficam nas células de uma planilha, e esta folha não tem nenhuma.",
+  "Search": "Pesquisar",
+  "Search the list": "Pesquisar na lista",
   "(Blanks)": "(Vazios)",
   "(Select all)": "(Selecionar tudo)",
   "(blank)": "(vazio)",

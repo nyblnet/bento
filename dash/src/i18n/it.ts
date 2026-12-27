@@ -7,6 +7,12 @@
 import type { Catalog } from '../i18n.ts'
 
 export const it: Catalog = {
+  "Checkbox": "Casella di controllo",
+  "Turn the selected cells into checkboxes, or back": "Trasforma le celle selezionate in caselle di controllo, o annulla",
+  "A dataset’s checkboxes are its Yes/No columns — set the column’s type to Yes/No.": "Le caselle di controllo di un set di dati sono le sue colonne Sì/No: imposta il tipo della colonna su Sì/No.",
+  "Checkboxes go in a spreadsheet’s cells, and this sheet has none.": "Le caselle di controllo vanno nelle celle di un foglio di calcolo, e questo foglio non ne ha.",
+  "Search": "Cerca",
+  "Search the list": "Cerca nell’elenco",
   "(Blanks)": "(Vuote)",
   "(Select all)": "(Seleziona tutto)",
   "(blank)": "(vuoto)",

@@ -7,6 +7,12 @@
 import type { Catalog } from '../i18n.ts'
 
 export const es: Catalog = {
+  "Checkbox": "Casilla",
+  "Turn the selected cells into checkboxes, or back": "Convertir las celdas seleccionadas en casillas, o deshacerlo",
+  "A dataset’s checkboxes are its Yes/No columns — set the column’s type to Yes/No.": "Las casillas de un conjunto de datos son sus columnas Sí/No: cambie el tipo de la columna a Sí/No.",
+  "Checkboxes go in a spreadsheet’s cells, and this sheet has none.": "Las casillas van en las celdas de una hoja de cálculo, y esta hoja no tiene.",
+  "Search": "Buscar",
+  "Search the list": "Buscar en la lista",
   "(Blanks)": "(En blanco)",
   "(Select all)": "(Seleccionar todo)",
   "(blank)": "(en blanco)",
