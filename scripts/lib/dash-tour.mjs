@@ -35,6 +35,8 @@ export const tour = async () => {
   for (const e of q('.dg-cell').slice(0, 60)) for (const t of ['mouseover', 'mouseenter', 'mousemove', 'pointerover']) e.dispatchEvent(new MouseEvent(t, { bubbles: true }))
   await w(30); look('sheet, pointed at')
   for (const k of ['A1', 'A3', 'A4', 'A5', 'B2', 'B4', 'C3', 'C4', 'D1', 'B21', 'B22']) { await go(`cell ${k}`, () => click(document.querySelector(`.dg-cell[data-key="${k}"]`))); await open(`cell ${k}, panel`) }
+  await go('note on a cell', () => { const c = document.querySelector('.dg-cell[data-key="A1"]'); click(c); c?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) }, '.dn-card', 30)
+  await go('note being written', () => bento.editNote?.(), '.dn-box textarea', 30); q('.dn-box').forEach((e) => e.remove()); esc()
   await go('panel of a cell', () => click(document.querySelector('.dg-cell[data-key="C3"]')), '.dp-panel')
   for (const [n, s] of [['cell', '.dg-cell[data-key="C3"]'], ['row', '.dg-gutter[data-rowhead="0"]'], ['column', '.dg-h[data-ci="1"]']]) { await go(`menu of a ${n}`, () => context(document.querySelector(s)), '.dx-pop'); esc() }
   await each('list of choices', '.dv-arrow', 1, '.dv-menu, .dx-pop'); await each('filter of a sheet', '.dg-fbtn', 2, '.dx-pop'); await each('column of a placed table', '.dg-pt-chip, .dg-pt-name', 2)

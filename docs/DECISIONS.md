@@ -24967,3 +24967,12 @@ Decided by the owner: a filter that somebody sets on a spreadsheet hides the row
 - **The other way round is as before:** an Excel table with other cells around it comes in as a spreadsheet.
 - **An Excel file's author** is taken over into a workbook that has no author and nothing in it, and is said, because the name then goes wherever the workbook goes. Names of programs are nobody.
 - No file was opened in Excel itself; LibreOffice and openpyxl read them. Guarded by `scripts/test-dash-xlsx-kept.ts`.
+
+## 2026-12-27 — dash: notes on cells
+
+- **A note is `note` of its cell**, a field that the format has had from the start (`dash/src/notes.ts`). A spreadsheet's cells have notes, a dataset's have comment threads; Shift+F2 opens the one or the other. A value of a table on a spreadsheet has notes, its headings and totals have none.
+- **A copied cell brings its note**, as in Excel; values only and formats only do not, nor does a fill. Unlike in Excel, a cell without a note does not take away the note where it is pasted.
+- **What is typed is kept however one leaves.** Where it cannot be (the cell is gone, the sheet is protected) the box stays open with the text. If somebody else wrote in the note meanwhile, both texts stay. The box is left for another note, another workbook, the keyboard's F6 and the closing of the tab only after its text is kept (`leave`). A note that has no place where its cell is pasted stays where it was cut (`noteMoves` in grid.ts works all of them out before anything is written); what has a note does not become a row of the table above it; of cells that are merged the notes are read in the one that shows.
+- **Two people, one cell, one moment:** a note and a value both stay. A note and a look (bold, colour, format) are one register, so one of the two is lost, also when they worked apart. Both see the same cell.
+- **Excel's threads come in as one text**, who said what, and go back as a note. Its notes go back without their place and size.
+- **What is typed in a cell, the bar or a note counts as unsaved** when another workbook is dropped (`typing` in main.ts). If the place has been protected meanwhile, what was typed is said in the strip (`Store.entering`), as for a deleted row.

@@ -981,6 +981,7 @@ export class CommentsUI {
    * surround.
    */
   commentOnSelection(): void {
+    if (this.grid.canvas) { this.grid.onComment?.(); return } // (a spreadsheet's cells have notes)
     const sheet = this.sheet()
     if (!sheet || this.store.readOnly) return
     const anchor = this.selectionAnchor(sheet)

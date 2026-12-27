@@ -79,7 +79,7 @@ export function growDown(doc: DashDoc, sheet: string, cells: Cells, coerce: Coer
         const col = j.table.columns[c - c0], v = valueIn(col, typed === undefined || cell.f !== undefined ? cell : { v: typed }, coerce)
         // (a calculated column fills itself; a formula of a cell's own is nothing that a table takes: then none of this row is)
         if (v === undefined) { if (!col?.formula || (typeof cell.f === 'string' && here.length === 1)) no = true; continue }
-        if (!may(col!, v)) { no = true; continue }
+        if (!may(col!, v) || cell.note) { no = true; continue } // (a row of a table takes the value alone: what has a note stays a cell)
         line.set(col!.id, v); made[key] = v; fits = true
       }
       if (no || !fits) break

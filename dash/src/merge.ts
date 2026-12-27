@@ -216,6 +216,7 @@ export function planMerge(sheet: CanvasSheet, box: MergeBox, mode: MergeMode): M
   const byPos = cellsByPos(sheet)
   const cells: Record<string, CanvasCell | null> = {}
   let discards = 0
+  const noted = [...byPos].flatMap(([at, x]) => (typeof x.cell.note === 'string' && x.cell.note ? [{ row: Number(at.split(':')[0]), col: Number(at.split(':')[1]), x, note: x.cell.note }] : [])).sort((a, b) => a.row - b.row || a.col - b.col)
   for (const m of made) {
     const anchorKey = keyOf(m.r0, m.c0)
     const anchor = byPos.get(`${m.r0}:${m.c0}`)
@@ -240,6 +241,13 @@ export function planMerge(sheet: CanvasSheet, box: MergeBox, mode: MergeMode): M
           discards++
         }
       }
+    }
+    // Notes under it would not be seen: they go to the cell that is.
+    const notes = noted.length ? noted.filter((n) => n.row >= m.r0 && n.row <= m.r1 && n.col >= m.c0 && n.col <= m.c1 && !(n.row === m.r0 && n.col === m.c0)) : noted
+    if (notes.length) {
+      const key = anchor?.key ?? anchorKey, now = (cells[key] ?? anchor?.cell ?? {}) as CanvasCell
+      cells[key] = { ...now, note: [now.note, ...notes.map((n) => n.note)].filter(Boolean).join('\n\n') }
+      for (const { x } of notes) { const { note: _n, ...rest } = (x.key in cells ? cells[x.key] : x.cell) ?? {}; cells[x.key] = Object.keys(rest).length ? rest : null }
     }
     if (mode === 'center') {
       const key = anchor?.key ?? anchorKey

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Bento authors
 // What goes along when a cell is copied, cut or filled: its number format, and how it looks. Excel's rule: the target takes both from
-// the source, also when the source is plain. A note is no look; it stays where it was written.
+// the source, also when the source is plain. A note is no look: it goes along with a copy and a cut (grid.ts
+// `noteMoves`), not with a fill or with a look alone, and one that is there stays where the copied cell has none.
 
 import { APPEARANCE_FIELDS, type CanvasCell, type CellOverride, type Column } from './model.ts'
 import { withoutContent } from './canvascell.ts'
@@ -33,6 +34,9 @@ export function dressOfColumn(col: Pick<Column, 'type' | 'format'> & { kind?: Co
   })()
   return format ? { ...look, format } : look
 }
+
+/** The note that goes along with a copied cell, as in Excel. */
+export const noteOf = (cell: CanvasCell | CellOverride | undefined | null): { note?: string } => (typeof cell?.note === 'string' && cell.note ? { note: cell.note } : {})
 
 /** What a cell keeps of itself when another's value and look are put in it (its note); `dress` undefined: its look too. */
 export function redressed(had: CanvasCell | CellOverride | undefined, dress: Dress | undefined): Record<string, unknown> {

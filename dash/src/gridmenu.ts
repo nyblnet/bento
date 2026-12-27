@@ -36,6 +36,8 @@
 // rows above"), which is Excel's rule and is also the only way the reader can
 // tell, before clicking, what the menu thinks it is about.
 
+import { ridOf } from './placedgrid.ts'
+import { noteAt, notePatch, noteText, type NoteAt } from './notes.ts'
 import { t } from './i18n.ts'
 import {
   insertRowsAt, deleteRowsAt, insertColumn, deleteColumn, setHidden,
@@ -82,6 +84,8 @@ export interface MenuHooks {
     submit?: string
     check?: (values: Record<string, string>) => string | null
   }): Promise<Record<string, string> | null>
+  /** the note of the selected cell, to write in it */
+  editNote(): void
   /** the amber strip — sentences the reader has to be able to re-read */
   notice(messages: string[]): void
   /** the transient confirmation — "a rule was added", and it is visible on screen */
@@ -355,8 +359,11 @@ export function openCellMenu(
   // deleted — the column to its right.
   const col = grid.visibleColumns()[ci]
   const kept = switchable(sheet, keysIn(grid, Object.keys(sheet.cells ?? {}), (k) => { const i = k.indexOf(':'); return [grid.visibleRow(Number(k.slice(i + 1))), grid.visibleColumns().findIndex((c) => c.id === k.slice(0, i))] }))
+  // (new remarks here are comments; a note that came with a file or a paste can be changed and taken away)
+  const noted: NoteAt | null = col ? { sheet: sheet.id, key: `${col.id}:${ridOf(sheet, grid.canonicalRow(row))}`, table: true } : null, has = noteText(store, noted) !== ''
   const el = popover(x, y,
     clipboardItems() + sep + keptItem(kept.length) +
+    (has ? `<button data-a="note">${esc(t('Edit note'))}</button><button data-a="note-del">${esc(t('Delete note'))}</button>${sep}` : '') +
     `<button data-a="irow-above">${esc(t('Insert row above'))}</button>` +
     `<button data-a="irow-below">${esc(t('Insert row below'))}</button>` +
     `<button data-a="drow">${esc(t('Delete row'))}</button>` +
@@ -372,6 +379,8 @@ export function openCellMenu(
     sep + condFmtItems())
   onPick(el, (a) => {
     if (runClipboard(a, hooks)) return
+    if (a === 'note') { hooks.editNote(); return }
+    if (a === 'note-del' && noted) { store.commit(notePatch(store, noted, '')); return }
     if (a === 'use-here') { const p = switchPatch(sheet, kept); if (p) store.commit(p); return }
     if (runCondFmt(a, store, sheet, col, hooks)) return
     // `row` is a VISIBLE index and every structural op takes a canonical one.
@@ -540,6 +549,7 @@ export function openCanvasMenu(
   const colHide = item('col-hide', t('Hide {n}').replace('{n}', cn)) + (C.some(([p, q]) => hiddenAt(sheet, 'cols', p, q).length) ? item('col-show', t('Show hidden columns')) : '')
   const kept = switchable(sheet, keysIn(grid, Object.keys(sheet.cells), (k) => { const r = parseRef(k); return r ? [r.row, r.col] : [-1, -1] }))
   const linkedKeys = keysIn(grid, Object.keys(sheet.cells).filter((k) => sheet.cells[k]?.link !== undefined), (k) => { const r = parseRef(k); return r ? [r.row, r.col] : [-1, -1] })
+  const noted = where === 'cell' ? noteAt(store, sheet, grid.sel.cursor.row, grid.sel.cursor.col) : null, has = noteText(store, noted) !== ''
   const fz = readFrozen(sheet as unknown as TableSheet)
   const unfreeze = fz.rows || fz.cols ? item('unfreeze', t('Unfreeze panes')) : ''
   const colItems = (both: boolean): string =>
@@ -551,14 +561,16 @@ export function openCanvasMenu(
     : where === 'col'
       ? colItems(true) + sep + colHide + sep + item('freeze-cols', t('Freeze columns A to {n}').replace('{n}', colToLetters(b.right))) + unfreeze + sep + item('clear', t('Clear contents'))
       : where === 'lines' ? rowItems(true) + rowHide + sep + colItems(true) + colHide + sep + (b.top || b.left ? item('freeze-here', t('Freeze above and left of {cell}').replace('{cell}', `${colToLetters(b.left)}${b.top + 1}`)) : '') + unfreeze
-      : keptItem(kept.length) + (linkedKeys.length ? item('unlink', t('Remove link')) + sep : '') + rowItems(false) + sep + colItems(false) + sep +
+      : keptItem(kept.length) + (linkedKeys.length ? item('unlink', t('Remove link')) + sep : '') + (noted ? item('note', has ? t('Edit note') : t('New note')) + (has ? item('note-del', t('Delete note')) : '') + sep : '') + rowItems(false) + sep + colItems(false) + sep +
         item('fill', t('Fill down')) + item('clear', t('Clear contents')) + sep +
         (b.top || b.left ? item('freeze-here', t('Freeze above and left of {cell}').replace('{cell}', `${colToLetters(b.left)}${b.top + 1}`)) : '') + unfreeze + (b.top || b.left || unfreeze ? sep : '') +
         item('paste-special', t('Paste special…'))
   const el = popover(x, y, (where === 'lines' ? '' : clipboardItems() + sep) + body)
   onPick(el, (a) => {
     if (runClipboard(a, hooks)) return
-    if (a === 'unlink') store.commit({ op: 'setCanvasCells', sheet: sheet.id, cells: Object.fromEntries(linkedKeys.map((k) => { const { link: _l, ...rest } = sheet.cells[k]; return [k, Object.keys(rest).length ? rest : null] })) })
+    if (a === 'note') hooks.editNote()
+    else if (a === 'note-del' && noted) store.commit(notePatch(store, noted, ''))
+    else if (a === 'unlink') store.commit({ op: 'setCanvasCells', sheet: sheet.id, cells: Object.fromEntries(linkedKeys.map((k) => { const { link: _l, ...rest } = sheet.cells[k]; return [k, Object.keys(rest).length ? rest : null] })) })
     else if (a === 'row-above') shiftGrid(store, sheet.id, 'row', R.map(([p, q]) => [p, q - p + 1]), hooks)
     else if (a === 'row-below') shiftGrid(store, sheet.id, 'row', [[b.bottom + 1, rows]], hooks)
     else if (a === 'row-del') shiftGrid(store, sheet.id, 'row', R.flatMap(([p, q]) => unfiltered(sheet, p, q)).map(([p, q]) => [p, p - q - 1]), hooks) // (not what a filter hides)

@@ -1539,7 +1539,13 @@ export class Store {
   get historyBytes(): number { return this.undoStack.reduce((n, e) => n + e.bytes, 0) }
 
   /** Wholesale replacement (agent load, version restore). The one `all` case. */
+  /** Before another workbook takes this one's place: what is being typed beside the grid is kept in the one it was typed in. */
+  leaving: (() => void) | null = null
+  /** what somebody has typed, while it is entered */
+  entering: string | null = null
+
   replaceDoc(next: DashDoc): void {
+    this.leaving?.()
     this.endRun()
     this.doc = next
     this.undoStack.length = 0

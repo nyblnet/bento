@@ -2406,10 +2406,12 @@ export class Grid {
       if (!col || dataRow(this.sheet, rid) < 0) { this.onEditLost?.(col ? 'row' : 'col', text); return null }
       const w = datasetWrite(this.sheet, col, rid, text)
       if ('refused' in w) return w.refused
-      if (w.patches.length) this.store.commit(w.patches)
+      if (w.patches.length) this.entering(text, () => this.store.commit(w.patches))
       return null
     }
   }
+  /** While `text`, typed in a cell or the bar, is entered: a protected sheet that refuses it says what it was (protectui.ts). */
+  private entering(text: string, write: () => void): void { this.store.entering = text; try { write() } finally { this.store.entering = null } }
   setActiveCell(text: string, cur: Pos = this.sel.cursor): string | null {
     // On a SPREADSHEET a leading `=` is a cell formula, full stop. The dataset
     // path sends it to the COLUMN's expression because that is where a dataset
@@ -2423,7 +2425,7 @@ export class Grid {
       if (ph) {
         const r = placedTextPatch(ph, text, coerceForColumn)
         if ('refused' in r) return this.placedRefusalText(r.refused)
-        this.store.commit(r.patches)
+        this.entering(text, () => this.store.commit(r.patches))
         return null
       }
       const had = this.canvas.cells[key]
@@ -2432,7 +2434,7 @@ export class Grid {
         if (why !== null) return why
       }
       const next = this.typedCell(had, text)
-      if (next !== null || had !== undefined) this.writeCanvas({ [key]: next }, undefined, text)
+      if (next !== null || had !== undefined) this.entering(text, () => this.writeCanvas({ [key]: next }, undefined, text))
       return null
     }
     return this.setActiveDatasetCell(text)
@@ -2477,7 +2479,7 @@ export class Grid {
     /** `up`: so many rows further down is where it was taken than where it lies in the block (filtered rows are left out) */
     block: ClipLine[]
     /** what a cut took away: its look goes when it is pasted (`movedOut`) */
-    from?: Array<{ name: string; dress: Dress; held: boolean }>
+    from?: Array<{ name: string; dress: Dress; held: boolean; table?: { sheet: string; at: string } }>
     /** a CUT, not a copy — see writeClip for why that changes the answer */
     cut?: boolean
   } | null = null
@@ -2524,7 +2526,7 @@ export class Grid {
   /** What the open editor began with has moved too (`linesMoved`). */
   private editorMoved: ((f: (text: string) => string) => void) | null = null
   /** Somebody deleted the row, the column or the sheet this person was typing in. */
-  onEditLost?: (axis: 'row' | 'col' | 'sheet', text: string) => void
+  onEditLost?: (axis: 'row' | 'col' | 'sheet' | 'locked', text: string) => void
   /** …the sheet on screen is not there any more, and another one is about to be shown */
   onSheetGone?: () => void
 
@@ -2707,7 +2709,7 @@ export class Grid {
           // Inside a placed table the clip is what the TABLE shows: the grid
           // cell hidden under it must not ride out on a copy (placedgrid.ts).
           const f = this.placedAt(r, c) ? undefined : cv.cells[canvasKey(r, c)]?.f
-          line.push({ v: this.cvValueAt(r, c), f, dress: this.dressAt(r, c), ...(f && up ? { up } : {}) })
+          line.push({ v: this.cvValueAt(r, c), f, dress: this.dressAt(r, c), ...(f && up ? { up } : {}), ...this.noteAlong(r, c) })
         }
         block.push(line)
       }
@@ -2724,7 +2726,7 @@ export class Grid {
         const col = cols(s)[c]
         const rid = ridAt(this.store, s, r), dr = dataRow(s, rid)
         line.push({
-          v: this.valueAt(r, c), dress: col ? dressOfColumn(col, this.valueAt(r, c), s.cells?.[`${col.id}:${rid}`]) : {},
+          v: this.valueAt(r, c), dress: col ? dressOfColumn(col, this.valueAt(r, c), s.cells?.[`${col.id}:${rid}`]) : {}, ...this.noteAlong(r, c),
           f: col ? this.formulaAtPos(dr, s.columns.findIndex((x) => x.id === col.id)) : undefined,
         })
       }
@@ -2735,6 +2737,11 @@ export class Grid {
     this.clipLeft = s.columns.findIndex((x) => x.id === cols(s)[b.left]?.id)
     return tsv
   }
+
+  /** Is what was copied an empty cell with a note? Then there is no text to paste. */
+  /** What was last copied here, as text; null: nothing. */
+  ownClip(): string | null { return this.clip?.tsv ?? null }
+  clipIsNote(): boolean { return this.clip?.tsv === '' && this.clip.block.some((l) => l.some((c) => c.note !== undefined)) }
 
   pasteTsv(text: string): void {
     const cur = this.sel.cursor
@@ -2861,6 +2868,7 @@ export class Grid {
       patches.push({ op: 'setOverrides', sheet: s.id, keys, v: overs as never, dropEmpty: true })
     }
     patches.push(...this.movedOut(new Set(byCol.size || keys.length ? block.flatMap((line, dr) => line.map((_, dc) => `${vis[ci + dc]?.id}:${ridAt(this.store, s, row + dr)}`)) : [])))
+    this.renote(patches, this.noteMoves(block, (dr, dc) => { const c = vis[ci + dc], rid = c ? ridAt(this.store, s, row + dr) : -1; return c && rid >= 0 ? { sheet: s.id, key: `${c.id}:${rid}`, table: true } : null }))
     if (patches.length) this.store.commit(patches)
   }
   /**
@@ -2872,13 +2880,11 @@ export class Grid {
     const from = this.clip?.cut ? this.clip.from : undefined, s = this.store.doc.sheets.find((x) => x.id === this.clipSheet)
     if (!from?.length || !s || s.kind !== 'canvas' && s.kind !== 'table') return []
     const now = s.kind === 'canvas' ? this.cellsNamed(s.id) : (k: string): string | null => k
-    const at = from.map((f) => { const key = now(f.name); return { ...f, key, cell: key === null ? undefined : s.cells?.[key] as CanvasCell | undefined } })
-    // (what a dataset's cell holds is in its column)
-    const full = (f: { key: string | null; cell?: CanvasCell }): boolean => { if (holdsContent(f.cell)) return true; if (s.kind !== 'table' || !f.key) return false; const i = f.key.lastIndexOf(':'), r = dataRow(s, Number(f.key.slice(i + 1))), d = s.data[f.key.slice(0, i)]; return r >= 0 && !!d && (readCell(d, r) ?? '') !== '' }
-    if (at.some((f) => f.held) && at.every((f) => !f.held || full(f))) return []
+    const at = from.filter((f) => !f.table).map((f) => { const key = now(f.name); return { ...f, key, cell: key === null ? undefined : s.cells?.[key] as CanvasCell | undefined } })
+    if (this.cutUndone()) return []
     const cells: Record<string, CanvasCell | null> = {}
     for (const f of at) {
-      if (f.key === null || (s.id === this.sheetId && onto.has(f.key)) || full(f)) continue
+      if (f.key === null || (s.id === this.sheetId && onto.has(f.key)) || this.fullAt(s, f.key)) continue
       const v = undressed(f.cell)
       if (v !== undefined && alike(dressOf(f.cell), f.dress)) cells[f.key] = v
     }
@@ -2886,6 +2892,71 @@ export class Grid {
     const out: Patch[] = !keys.length ? [] : s.kind === 'canvas' ? [{ op: 'setCanvasCells', sheet: s.id, cells }] : [{ op: 'setOverrides', sheet: s.id, keys, v: Object.values(cells) as never, dropEmpty: true }]
     return protectionHits(this.store.doc, out).length ? [] : out
   }
+  /** Does this cell, by its key, hold anything of its own? (What a dataset's cell holds is in its column.) */
+  private fullAt(s: CanvasSheet | TableSheet, key: string): boolean {
+    if (holdsContent(s.cells?.[key] as CellOverride | undefined)) return true
+    if (s.kind !== 'table') return false
+    const i = key.lastIndexOf(':'), r = dataRow(s as TableSheet, Number(key.slice(i + 1)))
+    return r >= 0 && (readCell((s as TableSheet).data[key.slice(0, i)], r) ?? '') !== ''
+  }
+  /** Was the last cut taken back? Then all that it emptied is there again. */
+  private cutUndone(): boolean {
+    const held = (this.clip?.from ?? []).filter((f) => f.held), named = new Map<string, (name: string) => string | null>()
+    return held.length > 0 && held.every((f) => {
+      const id = f.table?.sheet ?? this.clipSheet, s = this.store.doc.sheets.find((x) => x.id === id) as CanvasSheet | TableSheet | undefined
+      if (!s) return false
+      if (s.kind === 'canvas' && !named.has(id)) named.set(id, this.cellsNamed(id))
+      const key = f.table ? f.table.at : s.kind === 'canvas' ? named.get(id)!(f.name) : f.name
+      return key !== null && this.fullAt(s, key)
+    })
+  }
+
+  // NOTES, when cells are pasted. One rule for a spreadsheet, a table on it and a dataset: each note goes to the cell that its cell was
+  // pasted on; after a cut it leaves the one that it came from; and one that has no place there (a heading, beyond the last column)
+  // stays where it is. Worked out for all of them before anything is written, since what was cut and where it goes may overlap.
+
+  /** The note of the cell on screen at (row, col), to go along with a copy. */
+  private noteAlong(row: number, col: number): { note?: NoteAlong } {
+    const at = this.noteSpot(row, col), text = at ? (this.store.doc.sheets.find((s) => s.id === at.sheet) as CanvasSheet | TableSheet | undefined)?.cells?.[at.key]?.note : undefined
+    return at && typeof text === 'string' && text ? { note: { text, at: { sheet: at.sheet, name: at.table ? at.key : this.nameCell(at.sheet, at.key), table: at.table } } } : {}
+  }
+  /** Where a note of the cell on screen at (row, col) is kept. */
+  private noteSpot(row: number, col: number): { sheet: string; key: string; table: boolean } | null {
+    const cv = this.canvas
+    if (!cv) { const c = cols(this.sheet)[col], rid = c ? ridAt(this.store, this.sheet, row) : -1; return c && rid >= 0 ? { sheet: this.sheet.id, key: `${c.id}:${rid}`, table: true } : null }
+    const p = this.placed.length ? placedHit(this.placed, row, col) : null
+    if (!p) return row < CANVAS_MAX_ROWS && col < CANVAS_MAX_COLS ? { sheet: cv.id, key: canvasKey(row, col), table: false } : null
+    return p.part === 'row' && p.col ? { sheet: p.judged.table.id, key: `${p.col.id}:${ridForDataRow(p.judged.table, p.ri)}`, table: true } : null
+  }
+  private noteMoves(block: ClipLine[], to: (dr: number, dc: number) => { sheet: string; key: string; table: boolean } | null): NoteMoves {
+    const out: NoteMoves = new Map(), here: Array<[NoteAlong, NonNullable<ReturnType<typeof to>>]> = [], stuck: NoteAlong[] = []
+    block.forEach((line, dr) => line.forEach((c, dc) => { const at = c.note ? to(dr, dc) : null; if (at) here.push([c.note!, at]); else if (c.note) stuck.push(c.note) }))
+    if (this.clip?.cut && here.length && !this.cutUndone()) for (const [n] of here) {
+      const s = this.store.doc.sheets.find((x) => x.id === n.at.sheet) as CanvasSheet | TableSheet | undefined, key = !s ? null : n.at.table ? n.at.name : this.cellsNamed(n.at.sheet)(n.at.name)
+      // (somebody has changed it meanwhile, or the sheet is protected by now: it stays)
+      if (s && key !== null && s.cells?.[key]?.note === n.text && !protectionHits(this.store.doc, [n.at.table ? { op: 'setOverrides', sheet: s.id, keys: [key], v: [null] } : { op: 'setCanvasCells', sheet: s.id, cells: { [key]: null } }]).length) out.set(`${s.id} ${key}`, { sheet: s.id, key, table: n.at.table, note: null })
+    }
+    for (const [n, at] of here) out.set(`${at.sheet} ${at.key}`, { ...at, note: n.text })
+    // (another comes to where one had to stay: both)
+    if (this.clip?.cut) for (const n of stuck) { const key = n.at.table ? n.at.name : this.cellsNamed(n.at.sheet)(n.at.name), on = out.get(`${n.at.sheet} ${key}`); if (on?.note) on.note = `${on.note}\n\n${n.text}` }
+    return out
+  }
+  /** …put into what is about to be written. */
+  private renote(list: Patch[], moves: NoteMoves): void {
+    for (const { sheet, key, table, note } of moves.values()) {
+      const with_ = (had: object | null | undefined): Record<string, unknown> | null => { const { note: _n, ...rest } = (had ?? {}) as Record<string, unknown>, next = note === null ? rest : { ...rest, note }; return Object.keys(next).length ? next : null }
+      let done = false
+      for (let i = list.length - 1; i >= 0 && !done; i--) {
+        const p = list[i]
+        if (table && p.op === 'setOverrides' && p.sheet === sheet) { const k = p.keys.lastIndexOf(key); if (k >= 0) { list[i] = { ...p, v: p.v.map((x, n) => (n === k ? with_(x as object | null) : x)) as never, dropEmpty: true }; done = true } }
+        else if (!table && p.op === 'setCanvasCells' && p.sheet === sheet && key in p.cells) { list[i] = { ...p, cells: { ...p.cells, [key]: with_(p.cells[key]) as CanvasCell | null } }; done = true }
+      }
+      if (done) continue
+      const v = with_((this.store.doc.sheets.find((s) => s.id === sheet) as CanvasSheet | TableSheet | undefined)?.cells?.[key])
+      list.push(table ? { op: 'setOverrides', sheet, keys: [key], v: [v] as never, dropEmpty: true } : { op: 'setCanvasCells', sheet, cells: { [key]: v as CanvasCell | null } })
+    }
+  }
+
   /** What a cut is about to empty: the cells by name, how each looks, and whether it holds anything. */
   private cutFrom(b: Box): NonNullable<NonNullable<Grid['clip']>['from']> {
     const out: NonNullable<NonNullable<Grid['clip']>['from']> = [], cv = this.canvas
@@ -2896,6 +2967,11 @@ export class Grid {
         if (!p || p.row < b.top || p.row > b.bottom || p.col < b.left || p.col > b.right || runAt(hid, p.row) || this.placedAt(p.row, p.col)) continue
         out.push({ name: this.nameCell(cv.id, key), dress: dressOf(cv.cells[key]), held: holdsContent(cv.cells[key]) })
       }
+      // (what a table that sits here holds, to tell whether the cut was taken back)
+      for (const j of this.placed) for (let r = Math.max(b.top, j.rect.r0 + 1); r <= Math.min(b.bottom, j.rect.r0 + tableRows(j.table)) && out.length < FILL_MAX; r++) for (let c = Math.max(b.left, j.rect.c0); c <= Math.min(b.right, j.rect.c1); c++) {
+        const at = this.noteSpot(r, c), col = j.table.columns[c - j.rect.c0]
+        if (at?.table && !col?.formula && !runAt(hid, r) && this.fullAt(j.table, at.key)) out.push({ name: this.nameCell(cv.id, canvasKey(r, c)), dress: {}, held: true, table: { sheet: at.sheet, at: at.key } })
+      }
       return out
     }
     const s = this.sheet, vis = cols(s)
@@ -2904,6 +2980,11 @@ export class Grid {
       if (over) out.push({ name, dress: dressOf(over), held: holdsContent(over) || (this.valueAt(r, c) ?? '') !== '' })
     }
     return out
+  }
+  /** `column:row` of a cell of the dataset on screen, by its element. */
+  noteKeyOf(cell: HTMLElement): string | null {
+    const col = cell.dataset.col, r = Number(cell.closest<HTMLElement>('.dg-row')?.dataset.row)
+    return !this.canvas && col && Number.isInteger(r) ? `${col}:${ridAt(this.store, this.sheet, r)}` : null
   }
   /** How the cell on screen looks, for a copy or a fill: in a placed table, as its column shows it. */
   dressAt(row: number, ci: number): Dress {
@@ -2928,14 +3009,18 @@ export class Grid {
     const dRow = cut ? 0 : row - (this.clipTop ?? row)
     const dCol = cut ? 0 : col - (this.clipLeft ?? col)
     const cells: Record<string, CanvasCell | null> = {}
+    const moves = this.noteMoves(block, (dr, dc) => this.noteSpot(row + dr, col + dc))
     block.forEach((line, dr) => {
       line.forEach((cellv, dc) => {
         const r = row + dr
         const c = col + dc
         if (r >= CANVAS_MAX_ROWS || c >= CANVAS_MAX_COLS) return
         const key = canvasKey(r, c)
-        const had = s.cells[key]
+        const had = this.placedAt(r, c) ? undefined : s.cells[key]
         const rest = redressed(had, cellv.dress) as CanvasCell
+        // (a cell with a note does not become a row of the table above it: growth.ts has to see it)
+        const own = moves.get(`${s.id} ${key}`)
+        if (own) { if (own.note === null) delete rest.note; else rest.note = own.note }
         if (cellv.f !== undefined) {
           cells[key] = { ...rest, f: translateCellFormula(cellv.f, dRow - (cut ? 0 : cellv.up ?? 0), dCol) }
         } else {
@@ -2946,7 +3031,7 @@ export class Grid {
         }
       })
     })
-    this.writeCanvas(cells, undefined, undefined, this.movedOut(new Set(Object.keys(cells))))
+    this.writeCanvas(cells, undefined, undefined, this.movedOut(new Set(Object.keys(cells))), moves)
   }
 
   /** Canonical top-left of the remembered clip, for measuring the paste offset. */
@@ -4662,7 +4747,7 @@ export class Grid {
     const why = ph.part === 'row' && col && !col.formula ? mistypedWhy(col, v) : null
     const text = ph.part === 'row' && col ? uncountedWhy(col, v) : null
     const lone = ph.part === 'row' && col?.formula !== undefined && overOwnsValue(ph.judged.table.cells?.[`${col.id}:${ridForDataRow(ph.judged.table, ph.ri)}`])
-    return `<div class="dg-cell dg-pt${lone ? ' dg-lone' : ''}${text !== null ? ' dg-astext' : ''}${part}${isErr(v) ? ' dg-err' : ''}${why !== null ? ` ${INVALID_CLASS}` : ''}` +
+    return `<div class="dg-cell dg-pt${lone ? ' dg-lone' : ''}${ph.part === 'row' && col && ph.judged.table.cells?.[`${col.id}:${ridForDataRow(ph.judged.table, ph.ri)}`]?.note ? ' dg-noted' : ''}${text !== null ? ' dg-astext' : ''}${part}${isErr(v) ? ' dg-err' : ''}${why !== null ? ` ${INVALID_CLASS}` : ''}` +
       `${inSel ? ' dg-sel' : ''}${isCursor ? ' dg-cursor' : ''}${hit}" ` +
       `role="${ph.part === 'header' ? 'columnheader' : 'gridcell'}" aria-colindex="${ariaColIndex(c)}" aria-selected="${inSel}" ` +
       `tabindex="${isCursor ? 0 : -1}" data-ci="${c}" data-key="${key}" data-pt="${idx}" ` +
@@ -5027,9 +5112,9 @@ export class Grid {
   }
 
   /** Write cells into a canvas sheet. One patch, one undo step. */
-  private writeCanvas(cells: Record<string, CanvasCell | null>, run?: string, typed?: string, also: Patch[] = []): void {
+  private writeCanvas(cells: Record<string, CanvasCell | null>, run?: string, typed?: string, also: Patch[] = [], moves?: NoteMoves): void {
     const s = this.canvas
-    if (!s || this.store.readOnly || !Object.keys(cells).length) return
+    if (!s || this.store.readOnly || (!Object.keys(cells).length && !moves?.size)) return
     // Inside a placed table the write goes to the TABLE, never to the grid
     // cell hidden under it (placedgrid.ts `routeCanvasWrite`). One commit
     // either way, so one ⌘Z undoes a paste that straddles a table's edge.
@@ -5042,6 +5127,7 @@ export class Grid {
     const list: Patch[] = [...routed.patches, ...grown?.patches ?? []]
     if (!grown && Object.keys(routed.canvas).length) list.unshift({ op: 'setCanvasCells', sheet: s.id, cells: routed.canvas })
     list.push(...also)
+    if (moves) this.renote(list, moves)
     if (!list.length) return
     const p: Patch | Patch[] = list.length === 1 ? list[0] : list
     const keys = Object.keys(cells), at = keys.length === 1 && cells[keys[0]] ? canvasPos(keys[0]) : null, lost = at && runAt(filteredOut(s), at.row) ? at : null, said = lost ? null : this.hiddenNote(list)
@@ -5217,7 +5303,7 @@ export class Grid {
       cell.classList.remove('dg-editing')
       cell.onblur = null
       if (patches.length) {
-        this.store.runEdit(`pt:${row}:${col}`, patches)
+        this.entering(typed, () => this.store.runEdit(`pt:${row}:${col}`, patches))
         this.store.endRun()
       }
       if (move) {
@@ -5339,7 +5425,7 @@ export class Grid {
         // not write a key — that is the sparseness promise, and the one place
         // the frontier could start costing bytes.
         if (next !== null || live?.cells[key] !== undefined) {
-          this.writeCanvas({ [key]: next }, key, text)
+          this.entering(text, () => this.writeCanvas({ [key]: next }, key, text))
           this.store.endRun()
         }
       }
@@ -6204,7 +6290,7 @@ export class Grid {
       cell.classList.remove('dg-editing')
       cell.onblur = null
       if (w) {
-        this.store.runEdit(w.key, w.patches)
+        this.entering(typed, () => this.store.runEdit(w.key, w.patches))
         this.store.endRun()
       }
       // COMMIT AND MOVE. Enter goes down, Tab goes right — a spreadsheet that
@@ -6620,6 +6706,10 @@ const isInput = (el: HTMLElement): el is HTMLInputElement => el.tagName === 'INP
 /** what is in the editor: a cell of the grid, or the formula bar */
 const typedOf = (el: HTMLElement): string => (isInput(el) ? el.value : el.textContent ?? '')
 /** one row of what was copied; `up`: see `clip` */
-type ClipLine = Array<{ v: unknown; f?: string; up?: number; dress?: Dress }>
+type ClipLine = Array<{ v: unknown; f?: string; up?: number; dress?: Dress; note?: NoteAlong }>
+/** The note of a copied cell, and where it was: a cell by its name, or `column:row` of a table. */
+interface NoteAlong { text: string; at: { sheet: string; name: string; table: boolean } }
+/** What becomes of the note of a cell: its text, or none. */
+type NoteMoves = Map<string, { sheet: string; key: string; table: boolean; note: string | null }>
 /** In a dataset the column says how a number is shown, and a cell's own format would say nothing. */
 const ofTable = (d: Dress | undefined): Dress | undefined => { if (!d) return d; const { format: _f, check: _c, link: _l, ...look } = d; return look }

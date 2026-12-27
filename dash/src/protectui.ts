@@ -53,17 +53,20 @@ export function showBlocked(hits: readonly Hit[]): void {
 }
 
 /** The warn dialog: Sheets' "Show a warning", with Edit anyway. */
-export function showWarning(hits: readonly Hit[], anyway: () => void): void {
+export function showWarning(hits: readonly Hit[], anyway: () => void, not?: () => void): void {
   const d = openDialog(t('Protected'))
   d.card.classList.add('dx-protect-dialog')
   d.card.dataset.protect = 'warn'
   d.card.append(d.h(t('You are trying to edit a protected cell')))
   d.card.append(d.note(t('This part of the sheet is protected so it is not changed by accident.')))
   for (const h of hits.slice(0, 3)) d.card.append(d.note(hitLine(h)))
+  let went = false
   const cancel = d.button(t('Cancel'), d.close)
-  const go = d.button(t('Edit anyway'), () => { d.close(); anyway() })
+  const go = d.button(t('Edit anyway'), () => { went = true; d.close(); anyway() })
   go.dataset.protectAct = 'anyway'
   d.card.append(d.actions(cancel, go))
+  // (Cancel, Escape, a click beside it, another dialog in its place)
+  if (not) new MutationObserver((_, o) => { if (!d.back.isConnected) { o.disconnect(); if (!went) not() } }).observe(document.body, { childList: true })
   d.mount()
   cancel.focus()
 }
@@ -88,7 +91,8 @@ export interface ProtectionUi {
 export function mountProtection(store: Store, grid: Grid): ProtectionUi {
   const later = (fn: () => void): void => { setTimeout(fn, 0) }
   const guard = installGuard(store, (d: ProtectMode, hits: Hit[], patches: Patch[]) => {
-    later(() => d === 'block' ? showBlocked(hits) : showWarning(hits, () => guard.editAnyway(patches)))
+    const text = store.entering, lost = (): void => { if (text?.trim()) grid.onEditLost?.('locked', text) }
+    if (d === 'block') { lost(); later(() => showBlocked(hits)) } else later(() => showWarning(hits, () => guard.editAnyway(patches), lost))
   })
 
   // Block refuses BEFORE the editor opens, as Excel's does on the first key:

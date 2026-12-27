@@ -18,7 +18,7 @@ import { judgePlacements, overlaps, placedOn, tableRect, hasTotals, tableRows, t
 import { flattenToSpreadsheet, promoteRange, type CellBox, type PromoteFinding, type PromoteResult } from './promote.ts'
 import { columnWords, ownColumns } from './colnames.ts'
 import { answersByRow, isErr } from './formula.ts'
-import { placedReader } from './placedgrid.ts'
+import { placedReader, ridOf } from './placedgrid.ts'
 import { optionsIn, safeHref } from './kinds.ts'
 import { dressOfColumn } from './looks.ts'
 import { seenColumns } from './seencolumns.ts'
@@ -145,6 +145,13 @@ export function formatAsTable(
         message: 'This range has no header row, and the row above it is not empty. Add a row of column names, or make room above the range.',
       }
     }
+  }
+  // Its notes go along with the values. A heading has none in a table: its note goes to the first value under it.
+  for (let row = used.top; row <= used.bottom; row++) for (let col = used.left; col <= used.right; col++) {
+    const note = g.cells[key(row, col)]?.note, c = res.sheet.columns[col - used.left], first = res.header ? used.top + 1 : used.top
+    if (typeof note !== 'string' || !note || !c || first > used.bottom) continue
+    const k = `${c.id}:${ridOf(res.sheet, Math.max(row, first) - first)}`, had = (res.sheet.cells ??= {})[k], held = typeof had?.note === 'string' ? had.note : ''
+    res.sheet.cells[k] = { ...had, note: held ? `${held}\n\n${note}` : note }
   }
   const placed = { on: gridId, r, c: used.left }
   // The table is the range now, not a copy of it: drop the copy's provenance.

@@ -21,7 +21,8 @@
 // as the starter and saves over itself.
 
 import { columnWords } from './colnames.ts'
-import { dressOfColumn } from './looks.ts'
+import { dressOfColumn, noteOf } from './looks.ts'
+import { mountNotes } from './notes.ts'
 import { csvOf } from './csvout.ts'
 import './styles.css'
 import { configureApp, appConfig } from '../../kernel/src/app.ts'
@@ -1016,6 +1017,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   // function nobody called is the shape both of the unreachable-feature
   // findings took.
   const menuHooks: MenuHooks = {
+    editNote: () => { cellNotes.edit() },
     askForm: (o) => askForm(o),
     notice: (msgs) => showFindings(findingsEl, msgs.map((message) => ({ message }))),
     toast: (m) => toast(m),
@@ -1472,7 +1474,10 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   // ⌘1 (Format Cells) and ⇧F2 (comment): Excel's keys for two things the grid
   // does not own. The panel's Cell section holds the number format and the look.
   grid.onFormatCells = () => panels?.reveal(t('Cell'))
-  grid.onComment = () => comments.commentOnSelection()
+  const cellNotes = mountNotes(store, grid, app.querySelector<HTMLElement>('.dx-grid')!)
+  grid.onComment = () => remark()
+  /** a dataset has threads, a spreadsheet notes */
+  const remark = (): void => { if (!grid.canvas) comments.commentOnSelection(); else if (!cellNotes.edit()) toast(t('A heading or a total of a table has no note. Its rows can have one.')) }
 
   // A SHEET SWITCH IS NEITHER A `doc` NOR A `view` EVENT — `Grid.setSheet` just
   // repaints and calls this hook — so the chart heard nothing about one and kept
@@ -1997,7 +2002,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
   }
   const taken = (s: Parameters<NonNullable<typeof sync.onTaken>>[0]): void => showFindings(findingsEl, [{ message: (s.axis === 'type' ? t('Somebody else changed the type of the column you had just typed in. Not in it: {what}.') : s.axis === 'range' ? t('Somebody else made a spreadsheet of the dataset you had just typed in. Not in it: {what}. If they undo that, it comes back.') : s.axis === 'sheet' ? t('Somebody else deleted a sheet you had just typed in: {what}. If they undo that, it comes back.') : s.axis === 'row' ? t('Somebody else deleted a row you had just typed in: {what}. If they undo that, it comes back.') : t('Somebody else deleted a column you had just typed in: {what}. If they undo that, it comes back.')).replace('{what}', () => quoted(s.said)) }])
   grid.onEditLost = (axis, text) => {
-    if (text.trim()) showFindings(findingsEl, [{ message: (axis === 'sheet' ? t('Somebody else deleted the sheet you were typing in. You had typed: {what}') : axis === 'row' ? t('Somebody else deleted the row you were typing in. You had typed: {what}') : t('Somebody else deleted the column you were typing in. You had typed: {what}')).replace('{what}', () => `“${text}”`) }])
+    if (text.trim()) showFindings(findingsEl, [{ message: (axis === 'locked' ? t('This place is protected by now. You had typed: {what}') : axis === 'sheet' ? t('Somebody else deleted the sheet you were typing in. You had typed: {what}') : axis === 'row' ? t('Somebody else deleted the row you were typing in. You had typed: {what}') : t('Somebody else deleted the column you were typing in. You had typed: {what}')).replace('{what}', () => `“${text}”`) }])
     grid.focusGrid()
   }
   grid.onSheetGone = () => {
@@ -2143,7 +2148,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     importText: (text: string, source: string) => applyImport(store, findingsEl, grid, text, source),
     notice: (message: string | ReadonlyArray<{ message: string }>) =>
       showFindings(findingsEl, (typeof message === 'string' ? [{ message }] : message) as never),
-    dirty: () => dirty,
+    dirty: () => typing() || dirty,
   })
 
   titleEl.addEventListener('input', () => {
@@ -2237,7 +2242,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     },
   })
   // COMMENT, the toolbar tool (it was a floating pill over the grid).
-  app.querySelector('[data-act="comment"]')!.addEventListener('click', () => comments.commentOnSelection())
+  app.querySelector('[data-act="comment"]')!.addEventListener('click', () => remark())
   // Insert ▸ Table: Format as table over data, a new empty table over nothing (tableizeui.ts)
   const tableize: TableizeHost = {
     store, grid, say: toast,
@@ -2585,6 +2590,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
             ...(isFormula(cell?.f) ? { f: cell!.f } : {}),
             look: look ?? {},
             format: cell?.format ?? null,
+            ...noteOf(cell),
           })
         }
         rows.push(line)
@@ -2669,6 +2675,9 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
       text = null                              // denied, or no clipboard at all
     }
     if (text) { grid.pasteTsv(text); return }
+    // (what was copied here goes in as ⌘V would put it: with its notes, and out of where it was cut)
+    const own = grid.ownClip()
+    if (own !== null && (text === null || own === '')) { grid.pasteTsv(own); return }
     if (clip) { runPasteSpecial('all', false); return }
     showFindings(findingsEl, [{
       message: t('There is nothing to paste. This browser will not hand a menu the system clipboard, so ⌘V pastes what a menu cannot reach.'),
@@ -2965,14 +2974,14 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     const target = e.target as HTMLElement | null
     if (target && target.tagName === 'INPUT') return
     const text = e.clipboardData?.getData('text/plain')
-    if (!text) return
+    if (!text && !grid.clipIsNote()) return
     e.preventDefault()
     // INTO THE CELLS, at the cursor — the gesture every spreadsheet has.
     // This used to route every pasted block into the CSV importer, so ⌘V
     // created a whole new sheet instead of filling the selection, and
     // `grid.pasteTsv` sat there with no callers at all. Importing a file is
     // what the Import button is for; ⌘V is paste.
-    grid.pasteTsv(text)
+    grid.pasteTsv(text ?? '')
   })
 
   async function doSave(): Promise<void> {
@@ -3062,9 +3071,11 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     copy.focus()
   }
 
+  /** What is being typed, in a cell, the bar or a note, is part of the workbook: entered, or (true) a reason to ask before it goes. */
+  function typing(): boolean { return !store.readOnly && (!(document.activeElement !== fxEl || fxEnter()) || !grid.leaveCell() || !cellNotes.leave()) }
   window.addEventListener('beforeunload', (e) => {
     // (what is being typed is part of it: entered, or a reason to ask)
-    const open = !store.readOnly && (!(document.activeElement !== fxEl || fxEnter()) || !grid.leaveCell())
+    const open = typing()
     if ((dirty || open) && !store.readOnly) { e.preventDefault(); e.returnValue = '' }
   })
 
@@ -3137,7 +3148,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     // Matches slides: 'x-pseudo' audits unswept strings without a reload, and a
     // harness can read the locale it is about to be judged in.
     i18n: i18nApi,
-    addComment: () => comments.commentOnSelection(),
+    addComment: () => remark(),
     /**
      * MERGED CELLS on the open spreadsheet sheet (merge.ts). `ref` selects an
      * A1 range first (else the current selection is used). When values would
@@ -3161,6 +3172,7 @@ function boot(doc: DashDoc, repairs: readonly Repair[], frozen?: 'policy' | 'ver
     convertToRange: (table: string) => commitConvertToRange(store, table),
     /** the Comments panel: every thread in the workbook, filterable */
     commentsPanel: () => comments.togglePanel(),
+    editNote: () => cellNotes.edit(),
     stats: () => ({ rows: rowCount(store.doc), bytes: docBytes(store.doc), budget: docBudget(canWriteInPlace()) }),
   }
 }

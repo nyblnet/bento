@@ -168,11 +168,15 @@ export function routeCanvasWrite(
     const col = hit.col
     const rid = hit.part === 'row' ? ridOf(hit.judged.table, hit.ri) : -1
     const raw = cell && 'v' in cell ? cell.v : null
-    if (!col || rid < 0 || typeof cell?.f === 'string') { dropped++; continue }
+    // (a note comes along with what is pasted, also where the value cannot stay)
+    const had = col && rid >= 0 ? hit.judged.table.cells?.[`${col.id}:${rid}`] : undefined, note = typeof cell?.note === 'string' && cell.note && cell.note !== had?.note ? { note: cell.note } : null
+    const keep = (rest: CellOverride | null | undefined): void => { own.push({ op: 'setOverrides', sheet: hit.judged.table.id, keys: [`${col!.id}:${rid}`], v: [note ? { ...rest, ...note } : rest ?? null], dropEmpty: true }) }
+    if (!col || rid < 0) { dropped++; continue }
+    if (typeof cell?.f === 'string') { dropped++; if (note) keep(had); continue }
     // Emptied, a value typed over a calculated cell goes and the cell is calculated again.
-    const had = hit.judged.table.cells?.[`${col.id}:${rid}`], empty = raw === null || raw === undefined || raw === ''
-    if (col.formula && !(empty && holdsContent(had))) { dropped++; continue }
-    if (holdsContent(had)) own.push({ op: 'setOverrides', sheet: hit.judged.table.id, keys: [`${col.id}:${rid}`], v: [withoutContent(had)], dropEmpty: true })
+    const empty = raw === null || raw === undefined || raw === ''
+    if (col.formula && !(empty && holdsContent(had))) { dropped++; if (note) keep(had); continue }
+    if (holdsContent(had) || note) keep(withoutContent(had))
     if (col.formula) continue
     // A value that is already of the column's kind is kept as it is; text is
     // read the way typing it would be.

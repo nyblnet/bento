@@ -99,6 +99,8 @@ export interface ClipCell {
   v?: unknown
   f?: string
   look?: Look
+  /** its note, which goes along with all of a cell */
+  note?: string
   /** the number format; null: it has none. Undefined: nothing is known of it, and the target keeps its own */
   format?: string | null
   r: number
@@ -160,6 +162,7 @@ export interface PlannedCell {
   v?: unknown
   f?: string
   look?: Look
+  note?: string
   /** as `ClipCell.format`; a dataset's column has its own */
   format?: string | null
   /** write the appearance and LEAVE the value and formula exactly as they are */
@@ -224,7 +227,7 @@ export function planPasteSpecial(
         cells.push(at)
         continue
       }
-      if (what === 'all') { at.look = cell.look; at.format = cell.format }
+      if (what === 'all') { at.look = cell.look; at.format = cell.format; if (cell.note !== undefined) at.note = cell.note }
       const wantsFormula = (what === 'formulas' || what === 'all') && cell.f !== undefined
       if (wantsFormula) {
         at.f = cell.f
@@ -334,6 +337,7 @@ export function canvasPastePatches(
     const rest = { ...withoutContent(had) } as Record<string, unknown>
     for (const k of APPEARANCE_FIELDS) delete rest[k]
     formatted(rest as CanvasCell, p.format)
+    if (p.note !== undefined) rest.note = p.note
     const look = p.look ?? pickLook(had as Record<string, unknown> | undefined)
     if (p.f !== undefined) {
       const dRow = plan.cut ? 0 : r - p.sr

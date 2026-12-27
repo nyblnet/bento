@@ -127,7 +127,7 @@ export interface XlsxFinding {
     | 'formula-not-live' | 'formula-differs' | 'as-seconds' | 'hidden-sheet' | 'sheet-skipped' | 'table-flattened' | 'groups-dropped' | 'rows-shown' | 'hidden-column' | 'protection-dropped' | 'protection-kept' | 'part-dropped' | 'filter' | 'link-dropped' | 'print-setup' | 'time-of-day'
     | 'leading-blanks' | 'formula-column' | 'chart-dropped' | 'chart-changed' | 'renamed-sheet'
     | 'data-validation' | 'defined-name' | 'header-row' | 'totals-row'
-    | 'author' | 'cell-format' | 'as-spreadsheet' | 'sheet-too-large' | 'conditional-format'
+    | 'author' | 'notes' | 'cell-format' | 'as-spreadsheet' | 'sheet-too-large' | 'conditional-format'
   sheet?: string
   column?: string
   message: string
@@ -641,8 +641,6 @@ function leftBehind(names: readonly string[], text: (n: string) => string | unde
   const slicers = n(/\.(?:slicer|timeline)\+xml$/i, /^xl\/(?:slicers|timelines)\/[^/]+\.xml$/i).reduce((k, x) => k + [...elements(text(x) ?? '', 'slicer'), ...elements(text(x) ?? '', 'timeline')].length, 0); say(slicers, t('Slicers and timelines do not come along: {n}.', { n: slicers }))
   say(n(/\.(?:connections|queryTable)\+xml$/i, /^xl\/(?:connections\.xml|queryTables\/)/i).length, t('Connections to other data do not come along. The cells keep what they had last.'))
   const pictures = n(/^image\//i, /^xl\/media\/[^/]+$/i).length; say(pictures, t('Pictures do not come along: {n}.', { n: pictures }))
-  // (a thread is in the file twice, once as a note for older versions of Excel)
-  const notes = n(/\.comments\+xml$/i, /^xl\/comments[^/]*\.xml$/i).reduce((k, x) => k + [...elements(text(x) ?? '', 'comment')].length, 0); say(notes, t('Notes and comments on cells do not come along: {n}.', { n: notes }))
   return out
 }
 
@@ -658,6 +656,59 @@ function readLinks(xml: string, rels: string | undefined): FoundLink[] {
     out.push({ top: r.from.row, left: r.from.col, bottom: r.to.row, right: r.to.col, href: href && at && !href.includes('#') ? safeLink(`${href}#${unescapeXml(at)}`) ?? href : href })
   }
   return out
+}
+
+// --- notes ----------------------------------------------------------------------
+
+/** as much as a cell of Excel's holds */
+const LONGEST_NOTE = 32_767
+export interface CellNote { row: number; col: number; text: string }
+
+/** The notes of a worksheet: the old kind in its own part, and a thread (which that part repeats, with a word on old versions of
+ *  Excel before it) as one text, who said what. */
+function readNotes(partPath: string, rels: string | undefined, text: (n: string) => string | undefined, people: ReadonlyMap<string, string>): { notes: CellNote[]; threads: number } {
+  const at = new Map<string, string>(), threads = new Map<string, string[]>()
+  for (const r of rels ? relTargets(rels).values() : []) {
+    const xml = /\/(?:comments|threadedComment)$/.test(r.type) ? text(resolvePart(partPath, r.target)) : undefined
+    if (!xml) continue
+    if (r.type.endsWith('/comments')) for (const c of elements(xml, 'comment')) at.set(attr(c.a, 'ref') ?? '', [...elements(c.body.replace(/<(?:[\w.-]+:)?rPh[\s>][\s\S]*?<\/(?:[\w.-]+:)?rPh>/g, ''), 't')].map((x) => unescapeXml(x.body)).join(''))
+    else for (const c of elements(xml, 'threadedComment')) {
+      const ref = attr(c.a, 'ref') ?? '', who = people.get(attr(c.a, 'personId') ?? '') ?? '', said = unescapeXml(element(c.body, 'text')?.body ?? '')
+      threads.set(ref, [...(threads.get(ref) ?? []), who ? `${who}: ${said}` : said])
+    }
+  }
+  for (const [ref, l] of threads) at.set(ref, l.join('\n'))
+  return { threads: threads.size, notes: [...at].flatMap(([ref, said]) => { const p = parseRef(ref), s = said.replace(/\r\n?/g, '\n').slice(0, 32_767); return p && s.trim() ? [{ row: p.row, col: p.col, text: s }] : [] }) }
+}
+
+/** …onto what was read of the worksheet. `up`: so many rows above a dataset's values are not in it. How many have no cell here. */
+function setNotes(read: TableSheet | CanvasSheet, notes: readonly CellNote[], up: number): number {
+  let left = 0
+  if (read.kind === 'canvas') { for (const n of notes) { const k = `${colToLetters(n.col)}${n.row + 1}`; read.cells[k] = { ...read.cells[k], note: n.text } } return left }
+  const rids = read.rids.flatMap(([a, n]) => Array.from({ length: n }, (_, i) => a + i))
+  for (const n of notes) {
+    const c = read.columns[n.col], rid = rids[n.row - up]
+    if (!c || rid === undefined) { left++; continue }
+    const k = `${c.id}:${rid}`, cells = (read.cells ??= {})
+    cells[k] = { ...cells[k], note: n.text }
+  }
+  return left
+}
+
+/** Notes as Excel has them: the texts, and the old drawing without which it does not show them. */
+function notesXml(l: readonly CellNote[], block: number): { comments: string; vml: string } {
+  const by = [...l].sort((a, b) => a.row - b.row || a.col - b.col)
+  return {
+    comments: `${DECL}<comments xmlns="${MAIN_NS}"><authors><author></author></authors><commentList>` +
+      by.map((n) => `<comment ref="${colToLetters(n.col)}${n.row + 1}" authorId="0"><text><r><t xml:space="preserve">${escapeXml(n.text.slice(0, LONGEST_NOTE))}</t></r></text></comment>`).join('') + '</commentList></comments>',
+    vml: '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">' +
+      `<o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="${Array.from({ length: Math.ceil((l.length + 1) / 1024) }, (_, i) => block + i).join(',')}"/></o:shapelayout><v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>` +
+      by.map((n, i) => {
+        const lines = n.text.split('\n').reduce((k, x) => k + 1 + Math.floor(x.length / 28), 0), high = Math.min(20, Math.max(4, lines + 1)), top = Math.min(Math.max(0, n.row - 1), SHEET_MAX_ROWS - high - 1), left = Math.min(n.col + 1, SHEET_MAX_COLS - 3)
+        return `<v:shape id="_x0000_s${block * 1024 + 1 + i}" type="#_x0000_t202" style="position:absolute;margin-left:80pt;margin-top:5pt;width:144pt;height:${high * 15}pt;z-index:${i + 1};visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto"><v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"><div style="text-align:left"></div></v:textbox>` +
+          `<x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>${left}, 15, ${top}, 2, ${left + 2}, 60, ${top + high}, 4</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>${n.row}</x:Row><x:Column>${n.col}</x:Column></x:ClientData></v:shape>`
+      }).join('') + '</xml>',
+  }
 }
 
 /** so many cells are looked at for links; a small file can claim any number of them */
@@ -1825,6 +1876,8 @@ export async function importXlsx(
     if (r.type.endsWith('/sharedStrings')) sharedPath = resolvePart(wbPath, r.target)
     else if (r.type.endsWith('/styles')) stylesPath = resolvePart(wbPath, r.target)
   }
+  const people = new Map<string, string>()
+  for (const r of rels.values()) if (/\/person$/.test(r.type)) for (const x of elements(text(resolvePart(wbPath, r.target)) ?? '', 'person')) people.set(attr(x.a, 'id') ?? '', unescapeXml(attr(x.a, 'displayName') ?? ''))
   const shared = readSharedStrings(text(sharedPath) ?? '')
   const styles = readStyles(text(stylesPath) ?? '')
 
@@ -2012,7 +2065,13 @@ export async function importXlsx(
     const guard = element(xml, 'sheetProtection'), shut = !!guard && /^(1|true)$/.test(attr(guard.a, 'sheet') ?? '')
     // (a column or a row that is open in one piece: a million cells to say so of, one by one)
     const wide = shut && [...xml.matchAll(/<(?:[\w.-]+:)?(?:col\s[^<>]*?\sstyle|row\s[^<>]*?\ss)="(\d+)"/g)].some((m) => styles.open?.[Number(m[1])])
+    const said = readNotes(partPath, text(resolvePart(partPath, `_rels/${partPath.split('/').pop()}.rels`)), text, people)
     const put = (read: TableSheet | CanvasSheet): void => {
+      if (said.notes.length) {
+        const lost = setNotes(read, said.notes, drops.get(name) ?? 0)
+        if (lost) findings.push({ code: 'part-dropped', sheet: name, message: t('Notes on “{sheet}” that are not kept, because they are not on a value of the dataset: {n}.', { sheet: name, n: lost }) })
+      }
+      if (said.threads) findings.push({ code: 'notes', sheet: name, message: t('Comments with answers on “{sheet}” are notes here, with who said what: {n}.', { sheet: name, n: said.threads }) })
       if (shut) {
         const why = read.kind === 'table' ? t('it is a dataset here') : wide ? t('whole columns or rows of it are open for changes, which dash cannot say') : ''
         const allow = ALLOWED.filter((k) => /^(0|false)$/.test(attr(guard!.a, k) ?? ''))
@@ -3546,6 +3605,7 @@ export async function exportXlsx(
   const sheetXml: string[] = []
   const tableXml: Array<string | undefined> = []
   const linkRels: string[][] = []
+  const noted: CellNote[][] = []
   const names: string[] = []
   const filterNames: string[] = []
 
@@ -3610,10 +3670,14 @@ export async function exportXlsx(
       : writeSheet(sheet, styles, strings, opts, findings, sheetXml.length, refs)
     // (what is drawn, then the tables: Excel holds a worksheet to an order)
     const mine = placedTables.parts.filter((p) => p.on === sheet.id)
-    const tail = (drawings[sheetXml.length]?.charts.length ? '<drawing r:id="rIdD"/>' : '') + (mine.length ? `<tableParts count="${mine.length}">${mine.map((p) => `<tablePart r:id="rIdP${p.id}"/>`).join('')}</tableParts>` : '')
-    sheetXml.push(tail ? written.xml.replace(/<\/worksheet>$/, () => `${tail}</worksheet>`) : written.xml)
+    noted.push(written.notes)
+    const cut = written.notes.filter((n) => n.text.length > LONGEST_NOTE).length
+    if (cut) findings.push({ code: 'part-dropped', sheet: sheet.name, message: t('Notes on “{sheet}” that are longer than Excel takes, and end earlier in the export: {n}.', { sheet: sheet.name, n: cut }) })
+    const tail = (drawings[sheetXml.length]?.charts.length ? '<drawing r:id="rIdD"/>' : '') + (written.notes.length ? '<legacyDrawing r:id="rIdV"/>' : '') + (mine.length ? `<tableParts count="${mine.length}">${mine.map((p) => `<tablePart r:id="rIdP${p.id}"/>`).join('')}</tableParts>` : '')
+    // (a dataset's own table comes after what is drawn, too)
+    sheetXml.push(tail ? written.xml.replace(/(<tableParts count="1"><tablePart r:id="rIdT"\/><\/tableParts>)?<\/worksheet>$/, (_, own: string | undefined) => `${tail}${own ?? ''}</worksheet>`) : written.xml)
     tableXml.push(written.table)
-    linkRels.push([...mine.map((p) => `<Relationship Id="rIdP${p.id}" Type="${REL_NS}/table" Target="../tables/table${p.id}.xml"/>`), ...(written.links ?? [])])
+    linkRels.push([...(written.notes.length ? [`<Relationship Id="rIdN" Type="${REL_NS}/comments" Target="../comments${sheetXml.length}.xml"/>`, `<Relationship Id="rIdV" Type="${REL_NS}/vmlDrawing" Target="../drawings/vmlDrawing${sheetXml.length}.vml"/>`] : []), ...mine.map((p) => `<Relationship Id="rIdP${p.id}" Type="${REL_NS}/table" Target="../tables/table${p.id}.xml"/>`), ...(written.links ?? [])])
     // What is printed of a spreadsheet, and its rows on every page. A dataset has a heading of its own here, on every page.
     const at = sheetXml.length - 1, prints = sheet.kind === 'canvas' ? printNamesXml(sheet.pageSetup, names[at], at) : sheet.pageSetup ? printNamesXml({ titleRows: '1:1' }, names[at], at) : ''
     if (prints) filterNames.push(prints)
@@ -3631,6 +3695,8 @@ export async function exportXlsx(
   add('[Content_Types].xml', `${DECL}<Types xmlns="${CT}">` +
     '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
     '<Default Extension="xml" ContentType="application/xml"/>' +
+    (noted.some((l) => l.length) ? '<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>' : '') +
+    noted.map((l, i) => (l.length ? `<Override PartName="/xl/comments${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>` : '')).join('') +
     '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
     sheetXml.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') +
     tableXml.map((t, i) => (t ? `<Override PartName="/xl/tables/table${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>` : '')).join('') +
@@ -3682,6 +3748,8 @@ export async function exportXlsx(
     const list = [...(tableXml[i] ? [`<Relationship Id="rIdT" Type="${REL_NS}/table" Target="../tables/table${i + 1}.xml"/>`] : []), ...(drawings[i]?.charts.length ? [`<Relationship Id="rIdD" Type="${REL_NS}/drawing" Target="../drawings/drawing${i + 1}.xml"/>`] : []), ...linkRels[i]]
     if (list.length) add(`xl/worksheets/_rels/sheet${i + 1}.xml.rels`, relsXml(list))
   })
+  let block = 1 // (Excel numbers what is drawn in blocks of 1,024, and no two sheets have one)
+  noted.forEach((l, i) => { if (l.length) { const x = notesXml(l, block); block += Math.ceil((l.length + 1) / 1024); add(`xl/comments${i + 1}.xml`, x.comments); add(`xl/drawings/vmlDrawing${i + 1}.vml`, x.vml) } })
   drawings.forEach((d, i) => {
     if (!d?.charts.length) return
     add(`xl/drawings/drawing${i + 1}.xml`, DECL + d.drawing)
@@ -3820,7 +3888,7 @@ function xlsxStill(cell: Record<string, unknown>): boolean {
 function writeSheet(
   sheet: TableSheet, styles: StyleBook, strings: Strings,
   opts: XlsxExportOpts, findings: XlsxFinding[], index: number, refs: ExcelRefs,
-): { xml: string; table?: string; links?: string[] } {
+): { xml: string; table?: string; links?: string[]; notes: CellNote[] } {
   // Hidden columns go along, hidden, as in Excel: formulas elsewhere count on their place.
   const cols = sheet.columns, unseen = cols.filter((c) => c.hidden === true)
   if (unseen.length) findings.push({ code: 'hidden-column', sheet: sheet.name, message: t('Hidden columns of “{sheet}” are in the file, hidden there too, and anybody can show them: {list}. Delete them first if they should not go along.', { sheet: sheet.name, list: unseen.slice(0, 5).map((c) => c.name).join(', ') + (unseen.length > 5 ? ', …' : '') }) })
@@ -4027,6 +4095,7 @@ function writeSheet(
       (table ? '<tableParts count="1"><tablePart r:id="rIdT"/></tableParts>' : '') +
       '</worksheet>',
     links: links.rels,
+    notes: cols.flatMap((c, i) => rids.flatMap((rid, k) => { const n = overrides[`${c.id}:${rid}`]?.note; return typeof n === 'string' && n ? [{ row: k + 1, col: i, text: n }] : [] })),
     ...(table ? { table } : {}),
   }
 }
@@ -4188,7 +4257,7 @@ function outlineRows(sheet: CanvasSheet): { long: number; kept: XlsxOutlineEntry
 function writeGridSheet(
   sheet: CanvasSheet, styles: StyleBook, strings: Strings, findings: XlsxFinding[],
   refs: ExcelRefs,
-): { xml: string; table?: string; filter?: string; links?: string[] } {
+): { xml: string; table?: string; filter?: string; links?: string[]; notes: CellNote[] } {
   const byRow = new Map<number, Array<{ col: number; cell: CanvasCell }>>()
   let sparklines = 0
   let lastRow = 0
@@ -4339,6 +4408,7 @@ function writeGridSheet(
       links.xml + print.tail +
       '</worksheet>',
     links: links.rels,
+    notes: Object.entries(src).flatMap(([k, c]) => { const at = typeof c?.note === 'string' && c.note ? parseRef(k) : null; return at && at.row < SHEET_MAX_ROWS && at.col < SHEET_MAX_COLS ? [{ row: at.row, col: at.col, text: c.note as string }] : [] }),
     ...(filter ? { filter: filter.ref } : {}),
   }
 }
@@ -4436,7 +4506,7 @@ function placedParts(flat: ReturnType<typeof flattenPlaced>, nameFor: (wish: str
     const { table, at, rect } = p
     const cols = table.columns, rows = table.rids.reduce((n, [, k]) => n + k, 0), host = flat.doc.sheets.find((s) => s.id === at.on) as CanvasSheet
     const heads = cols.map((c) => headText(c.name)), over = parseRange(String((host.filter as { ref?: unknown } | undefined)?.ref ?? ''))
-    heads.forEach((h, i) => { const k = `${colToLetters(rect.c0 + i)}${rect.r0 + 1}`; if (typeof host.cells[k]?.v === 'string' && host.cells[k].v !== h) host.cells[k] = { ...host.cells[k], v: h } }) // (`flat.doc` is a copy)
+    heads.forEach((h, i) => { const k = `${colToLetters(rect.c0 + i)}${rect.r0 + 1}`; if (typeof host.cells[k]?.v === 'string' && host.cells[k].v !== h) host.cells[k] = { ...host.cells[k], v: h }; if (host.cells[k]?.note !== undefined) { const { note: _n, ...rest } = host.cells[k]; host.cells[k] = rest } }) // (`flat.doc` is a copy; the note there is ours, on how a column is calculated)
     const why = !rows ? t('it has no rows')
       : !cols.length || heads.some((h) => !h.trim() || h.length > 255) || new Set(heads.map((h) => h.trim().toLowerCase())).size !== heads.length ? t('Excel needs every heading of a table filled in and different')
         : over && over.from.row <= rect.r1 && (over.to ?? over.from).row >= rect.r0 && over.from.col <= rect.c1 && (over.to ?? over.from).col >= rect.c0 ? t('the filter of the spreadsheet reaches into it')
