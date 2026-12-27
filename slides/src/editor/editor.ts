@@ -47,7 +47,7 @@ import { canSuggest } from '../suggest'
 // in this file writes a real file for a person, so all of them must inherit an
 // active password. serializeAuto is the only encryption-aware serializer.
 import { adoptFileHandle, canWriteInPlace, currentFileName, decryptEnvelope, embeddedDocBlock, fileBase, fileChangedOnDisk, hasFileHandle, hostCan, isBodySealed, isEncryptionActive, keepMineOverDisk, onFileChangedOnDisk, openedFileName, parseEnvelope, readDiskVersion, saveFile, serializeAuto, setEncryptionPassword, suggestedFileName, writeUpdatedFile, writeUpdatedFileAs, type EncEnvelope } from '../save'
-import { createSaveQueue, saveRevision } from '../saving'
+import { afterPendingWrites, createSaveQueue, saveRevision } from '../saving'
 import type { SaveQueue } from '../../../kernel/src/savequeue.ts'
 import { noteSavedFromWeb } from './returngate'
 import { addVersion, clearRecovery, clearVersions, docContentKey, getRecovery, listVersions, onRecoveryOff, pruneOld, putRecovery, recoveryLooksOlder, type Snapshot } from '../autosave'
@@ -235,6 +235,12 @@ export class Editor {
   private fileChip?: HTMLElement
   /** Name of a deck opened by DROP when no writable handle came with it. */
   private openedAs?: string
+  /** This deck has no file of its own yet: a new deck made from a template or a
+   *  duplicate, or a dropped file that may not be written. Whatever file the
+   *  window or a host offers for it is another document's, so no save may take
+   *  it: ⌘S asks (writeDeck), and that answer ends this state. `name` is the
+   *  name to propose, else the title's, but never `not`. */
+  private fileless?: { name?: string; not?: string | null }
   private thumbTimer = 0
   /** The slide the list last scrolled into view (highlightSidebar). */
   private thumbRevealed = -1
@@ -254,7 +260,9 @@ export class Editor {
   constructor(
     private root: HTMLElement,
     private store: Store,
+    fromTemplate = false,
   ) {
+    if (fromTemplate) this.fileless = { not: openedFileName() }
     this.build()
     this.wireKeyboard()
     // a slide-list change makes the sidebar selection's indices stale: drop it
@@ -1761,12 +1769,21 @@ export class Editor {
   }
 
   private async saveAsNewDeck() {
-    const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
-    clone.docId = newDocId()
-    clone.collab = await mintCollab() // switched off: a new deck is not shared until someone shares it
-    this.store.replaceDoc(clone)
+    const collab = await mintCollab() // switched off: a new deck is not shared until someone shares it
+    const not = currentFileName() ?? this.openedAs ?? openedFileName()
+    // copied when its turn comes: what is typed behind a slow write comes along
+    await this.takeOver(() => {
+      // The original's file stays as last saved. An edit its auto-save has not
+      // reached yet is offered back when the original is opened again.
+      if (this.store.dirty) void putRecovery(this.store.doc)
+      const clone = JSON.parse(JSON.stringify(this.store.doc)) as import('../model').BentoDoc
+      clone.docId = newDocId()
+      clone.collab = collab
+      return clone
+    }, { fileless: { not } })
+    this.syncWindowTitle()
     this.toast(t('This is now a new deck — save it under a new name'))
-    void this.save(true)
+    void this.save(false)
   }
 
   private async saveAsTemplate() {
@@ -3692,7 +3709,7 @@ export class Editor {
     // and do not flash "Backed up" over a banner saying the file is not being
     // saved. The snapshot above is still the backstop.
     const refusedOnDisk = fileChangedOnDisk()
-    if (hasFileHandle()) {
+    if (this.ownHandle()) {
       if (refusedOnDisk) return
       const out = await saveRevision(this.store, this.saveQueue,
         async (snapshot) => { await writeUpdatedFile(await serializeAuto(snapshot)); return 'saved' as const },
@@ -3828,7 +3845,8 @@ export class Editor {
     // is named by the file it came from — the URL is stale the moment a drop
     // replaces the document, and would otherwise label this deck with the name
     // of the file still sitting in the address bar.
-    const file = currentFileName() ?? this.openedAs ?? openedFileName()
+    const held = this.ownHandle()
+    const file = currentFileName() ?? this.openedAs ?? (this.fileless ? null : openedFileName())
     const named = file && fileBase(file) !== this.store.doc.title
     // Two segments, never three: a tab is narrow, and once a file name is
     // shown the app name is the least informative thing competing for it.
@@ -3853,9 +3871,48 @@ export class Editor {
     // asks first and only then owns a file.
     this.fileChip.title = !canWriteInPlace()
       ? t('⌘S saves a copy — this browser can’t rewrite the file in place')
-      : hasFileHandle()
+      : held
         ? t('⌘S rewrites this file in place')
         : t('⌘S asks where to save, then rewrites that file in place')
+  }
+
+  /** counts them, for work that waits and must not land in the next deck */
+  private takeOvers = 0
+
+  /**
+   * ANOTHER document takes this window: the one way in for it. (Content put into
+   * the SAME document, a restore or Replace from JSON, is store.replaceDoc.)
+   * Behind the writes already queued, and in one step, the held handle is set or
+   * CLEARED: it is the file of the deck that goes, and left in place it would
+   * have this one written over it.
+   */
+  private async takeOver(next: () => import('../model').BentoDoc, to: {
+    named?: string; handle?: Parameters<typeof adoptFileHandle>[0]; fileless?: Editor['fileless']
+  }) {
+    await afterPendingWrites(this.saveQueue, () => {
+      this.takeOvers++
+      this.canvas.commitTextEdit() // what is being typed belongs to the deck that goes
+      adoptFileHandle(to.handle ?? null)
+      this.openedAs = to.named
+      this.fileless = to.fileless
+      this.store.openDoc(next())
+    })
+    // offers made for the deck that went (Restore, Version history, the file
+    // changed on disk) would put its content into this one
+    this.closeDiskBanner()
+    this.recoveryBar?.remove()
+    document.querySelectorAll('.ed-about-overlay, .ed-disk-pw').forEach((el) => el.remove())
+  }
+
+  private asking = false
+
+  /** Is the open deck's OWN file held? A host hands over the file the window was
+   *  opened with whenever it is ready; for a deck without a file that one is let
+   *  go again (it is the template). */
+  private ownHandle(): boolean {
+    if (this.asking) return false // the first save has its answer, but not yet its file
+    if (this.fileless && hasFileHandle()) adoptFileHandle(null)
+    return hasFileHandle()
   }
 
   /**
@@ -3881,6 +3938,7 @@ export class Editor {
     if (!item || !/\.bento\.html$/i.test(named)) return false
     ev.preventDefault()
 
+    this.canvas.commitTextEdit() // what is being typed counts as unsaved
     if (this.store.dirty && !confirm(t('Open {name}? Unsaved changes in this deck will be lost.', { name: named }))) return true
 
     // The handle is the prize; a plain File still opens, just without write-back.
@@ -3924,9 +3982,14 @@ export class Editor {
     const neutralised = guardOpenedDoc(next)
     if (neutralised.length) console.info('[bento] opened file: neutralised', neutralised)
 
-    if (writable) adoptFileHandle(handle)
-    this.openedAs = named
-    this.store.replaceDoc(next)
+    // A template is only ever read: parseDoc made a new deck of it, which has no
+    // file until ⌘S asks for one.
+    const template = !!(parsed as { template?: unknown }).template
+    await this.takeOver(() => next, {
+      named,
+      handle: writable && !template ? handle : null,
+      fileless: template ? { not: named } : writable ? undefined : { name: named },
+    })
     this.canvas.render()
     this.syncWindowTitle()
     this.flashSaved(hasFileHandle() ? t('Opened {name}', { name: named }) : t('Opened {name} — ⌘S will save a copy', { name: named }))
@@ -4001,6 +4064,7 @@ export class Editor {
    *  dropped file is opened (openDroppedDeck), and swap it in as one undoable
    *  step. Writing resumes (accept()) only once it has actually loaded. */
   private async loadDiskVersion(name: string) {
+    const deck = this.takeOvers
     let disk: { html: string; accept(): void }
     try {
       disk = await readDiskVersion()
@@ -4054,6 +4118,7 @@ export class Editor {
       } catch (err) { console.error(err) }
     }
 
+    if (deck !== this.takeOvers) return // another deck was opened meanwhile
     if (password !== undefined) {
       const wasSealed = isBodySealed()
       setEncryptionPassword(password)
@@ -4131,9 +4196,11 @@ export class Editor {
     })
   }
 
+  private recoveryBar?: HTMLElement
+
   private showRecoveryBanner(snap: Snapshot) {
     document.querySelector('.ed-recover')?.remove()
-    const bar = div('ed-recover')
+    const bar = this.recoveryBar = div('ed-recover')
     const when = new Date(snap.at).toLocaleString([], { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })
     // The kernel's SIGNAL (recoveryLooksOlder): the snapshot is older than the
     // file now open. It only changes the words and the default — the snapshot is
@@ -4251,6 +4318,27 @@ export class Editor {
     this.savedTimer = window.setTimeout(() => tag!.classList.remove('show'), holdMs)
   }
 
+  /** saveFile, except for a deck without a file of its own: saveFile (and a host,
+   *  by the `in-place` picker id) would take the window's file for it. */
+  private async writeDeck(snapshot: import('../model').BentoDoc, forcePicker: boolean) {
+    if (this.ownHandle() || !this.fileless || !canWriteInPlace()) return saveFile(snapshot, forcePicker)
+    const { name, not } = this.fileless
+    const titled = suggestedFileName(snapshot)
+    let ok = false
+    this.asking = true
+    try {
+      ok = await writeUpdatedFileAs(await serializeAuto(snapshot), snapshot, {
+        keepHandle: !forcePicker, purpose: 'copy',
+        suggestedName: name ?? (titled === not ? suggestedFileName(snapshot, 'copy') : titled),
+      })
+    } finally { this.asking = false }
+    if (!ok) return 'cancelled'
+    if (forcePicker) return 'copied' // "Save a copy…": this deck still has no file
+    if (!hasFileHandle()) return 'downloaded' // the browser blocked the dialog
+    this.fileless = undefined
+    return 'saved-as'
+  }
+
   /** Resolves true when a file was written (a download is one), false when none
    *  was: the dialog was cancelled, the write failed, the deck was swapped. */
   async save(forcePicker: boolean): Promise<boolean> {
@@ -4262,7 +4350,7 @@ export class Editor {
     // the saved copy can rejoin as a true fork later (offline edits merge both
     // ways) and a save queued behind another carries the state of its own start.
     const out = await saveRevision(this.store, this.saveQueue,
-      (snapshot) => saveFile(snapshot, forcePicker),
+      (snapshot) => this.writeDeck(snapshot, forcePicker),
       () => this.session?.stampInto(this.store.doc))
     if (out.kind === 'discarded' || out.kind === 'cancelled') return false
     if (out.kind === 'failed') {
@@ -5289,7 +5377,8 @@ export class Editor {
           else if (out.kind === 'failed') fail(out.error)
           else { inPlaceB.disabled = false; inPlaceB.textContent = t('Update this file…') }
         })
-        actions.appendChild(inPlaceB)
+        // a deck without a file of its own: "this file" would be another one's
+        if (!this.fileless) actions.appendChild(inPlaceB)
 
         const getB = document.createElement('button')
         getB.className = 'ed-btn'

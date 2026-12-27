@@ -287,6 +287,7 @@ export const ENTRIES = [
   { rig: 'test-slides-morph-tray-browser.mjs', tier: 'full', why: 'drives a browser (about 15 s here): the removed tray measured mid-morph on the starter deck, a looping morph stopped by slide change, Esc and reduced motion, a 600-line morph with paths timed; its layout and duration rules are fast rows in test-slides-morph-config.ts' },
   { rig: 'test-slides-suggest-browser.mjs', tier: 'full', why: 'boots the built shell and drives the picker (about 6 s here): palette, apply, undo and redo, the inspector, a 320px window and a read-only reload; the arranging rules themselves are fast rows in test-slides-suggest.ts' },
   { rig: 'test-slides-fontswap-browser.mjs', tier: 'full', why: 'drives a browser (about 12 s here): six page loads, a save and reopen, a reader copy, a long list at desktop and phone width; the swap rules are fast rows in test-slides-fontswap.ts' },
+  { rig: 'test-slides-drop-handle-browser.mjs', tier: 'full', why: 'drives a browser (about 3 min here): fifteen windows, each waiting out the 2.5 s automatic save several times, and reading real files back' },
   // measured in the quick check itself, four steps at once on the runner (2026-11-28)
   { rig: 'test-tray-index.mjs', tier: 'full', why: '31 to 43 s in the quick check on the runner (4 s alone): builds and indexes a tray of real shells' },
   { rig: 'test-tray-releases.mjs', tier: 'full', why: '20 to 29 s in the quick check on the runner (5 s alone)' },
