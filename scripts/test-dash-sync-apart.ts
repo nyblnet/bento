@@ -7,6 +7,8 @@
 //   SEEDS=3000 STEPS=120 node scripts/test-dash-sync-apart.ts
 //   SEED_ONLY=17 node scripts/test-dash-sync-apart.ts
 //   SEED_FROM=4001 SEEDS=20000 node scripts/test-dash-sync-apart.ts --lives
+//   SEED_ONLY=17 STEPS=70 node scripts/test-dash-sync-apart.ts --lives --shrink   the few steps that a life which ends apart needs
+//   CONVERT=1 …   datasets are turned into spreadsheets too (known to leave copies that know different things)
 //
 // dash never put its sync state into the file it saved. Two people who edited
 // saved copies, closed them and went live each kept their own version for good.
@@ -337,6 +339,9 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   const E: any = new Win(F); E.set('C3', 'x'); E.session.applyRemote(copy(G.session.log)); E.session.applyRemote(copy(P.session.log.filter((o: any) => o.a === P.session.actor))); const z = copy(E.session.snapshot()); G.session.delivered(copy(G.session.log)); G.session.applySnapshot(z.doc, z.state); G.store.undo(); G.session.applyRemote(copy(Q.session.log))
   ok(at(G) === 'SECRET', `and there when the sheet is back and the row has come (${at(G)})`)
   for (const w of [Q, P, G, E]) w.close()
+  // …at once, when the room's state knows the row
+  const K: any = new Win(F), M: any = new Win(F), mine = copy(P.session.log.filter((o: any) => o.a === P.session.actor)); K.session.applyRemote(mine); K.commit({ op: 'setSheet', id: 'g' }); M.set('C3', 'x'); for (const l of [Q.session.log, K.session.log, mine]) M.session.applyRemote(copy(l)); const y = copy(M.session.snapshot()); K.session.delivered(copy(K.session.log)); K.session.applySnapshot(y.doc, y.state)
+  K.session.applyRemote([{ a: 'w', s: 1, l: 99, op: 'und', n: 's\u001fg' }]); ok(at(K) === 'SECRET', `…at once, when the room’s state knows the row (${at(K)})`); K.close(); M.close()
 }
 {
   // …each edit by itself, when those of two sheets wait for one row
@@ -373,9 +378,12 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
   const F: any = await sharedBook(), A: any = new Win(F), B: any = new Win(F), ids = (w: any): string => w.doc.sheets.map((s: any) => s.id).join(), on = (w: any): Promise<boolean> => until(() => w.tr.status === 'open' && !w.tr.inReplay, 4000)
   A.commit({ op: 'setSheet', id: 'g' }); B.set('B1', 1); B.commit({ op: 'setSheet', id: 't' }); const f = copy(B.file()), gone = copy(A.session.log); A.close(); B.close()
   const C: any = new Win(f), D: any = new Win(f); for (const w of [C, D]) { w.session.applyRemote(copy(gone)); w.join() } await on(C); await on(D); const before = [ids(C), ids(D)].join(' '), vain = await until(() => !C.session.askTimer && !D.session.askTimer && C.session.asks >= 2 && D.session.asks >= 2, 40_000)
-  const N: any = new Win(F).join(); await on(N)
+  await settle(3000); const N: any = new Win(F).join(); await on(N)
   ok(before === 'g g' && vain && await until(() => [C, D, N].every((w) => ids(w) === 't'), 25_000), `it is asked for again, and all show the same (${before}; ${[C, D, N].map(ids).join(' ')})`)
   for (const w of [C, D, N]) w.close()
+  // …and a peer that says to have one, and never gives it, is asked once
+  const V: any = new Win(f); let n = 0; V.session.applyRemote(copy(gone)); V.session.ask = () => { n++ }; for (let i = 0; i < 5; i++) V.session.onFrame({ t: 'need', a: 'liar', vv: V.session.state.vv, lack: ['t'], has: { t: 'x' }, pv: SYNC_V })
+  ok(V.session.state.lacking.includes('t') && n === 1, `who says to have it and does not give it is asked once (${n})`); V.close()
 }
 {
   // a row put in where one was deleted, and that one brought back: no two have one place
@@ -386,6 +394,14 @@ console.log('two copies edited apart, saved, closed, reopened and taken live')
     ok(first && rids(A).join() === rids(B).join() && new Set(Object.values(A.session.state.rpos)).size === Object.keys(A.session.state.rpos).length, `${many === 1 ? 'a row' : `${many} rows`} put in between them ${many === 1 ? 'is' : 'are'} there for both (${rids(A).slice(0, 6).join()}; ${rids(B).slice(0, 6).join()})`)
     A.close(); B.close()
   }
+}
+{
+  // a column is taken out, a row too, and both are put back before their authors have heard of it: who opened a file gets the value where they cross
+  const F: any = await sharedBook(), R: any = new Win(F), C: any = new Win(F), own = (w: any): any => copy(w.session.log.filter((o: any) => o.a === w.session.actor)), at = (w: any): any => { const d = table(w).data.b, i = rids(w).indexOf(3); return d.enc === 'dict' ? d.dict[d.idx[i]] : d.v[i] }
+  R.commit({ op: 'deleteRows', sheet: 't', rids: [3] }); C.commit({ op: 'removeColumn', sheet: 't', col: 'b' }); R.session.applyRemote(own(C)); C.store.undo(); R.set('B1', 1); R.set('B2', 1); R.store.undo(); R.store.undo(); R.store.undo(); R.session.delivered(copy(R.session.log)); const O: any = new Win(copy(R.file())), H: any = new Win(F)
+  for (const w of [O, H]) w.session.applyRemote(own(C)); H.session.applyRemote(own(R)); const missing = at(O), l = O.session.state.wants; O.session.receive(H.session.state.give(l))
+  ok(at(H) === 3 && !missing && l.length === 1 && at(O) === 3, `what a row brought is given to who asks, also when something older is known of it (${at(H)}; ${at(O)})`)
+  for (const w of [R, C, O, H]) w.close()
 }
 {
   // two delete a row, one of them has a column that the other has not heard of; the other undoes it. Who has the file only takes the value from a state
@@ -603,7 +619,7 @@ console.log('\nrandom lives')
 {
   const SEEDS = Number(process.env.SEEDS ?? 200), STEPS = Number(process.env.STEPS ?? 70), ONLY = Number(process.env.SEED_ONLY ?? 0), FROM = ONLY || Number(process.env.SEED_FROM ?? 1)
   const prng = (seed: number) => { let t = seed >>> 0; return () => { t += 0x6d2b79f5; let r = Math.imul(t ^ (t >>> 15), 1 | t); r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r; return ((r ^ (r >>> 14)) >>> 0) / 4294967296 } }
-  const F0 = await sharedBook()
+  const F0 = await sharedBook(), CONVERT = !!process.env.CONVERT, planToRange = CONVERT ? (await import('../dash/src/tableize.ts') as any).convertToRange : null
   /** The relay's rules without its encryption and its pace: frames in order, one snapshot, replay. */
   class Room {
     seq = 0; snap: any = null; ops: Array<{ q: number; f: any }> = []; here = new Set<any>()
@@ -630,21 +646,27 @@ console.log('\nrandom lives')
     }
     upload(w: any) { if (w.tr?.box.length) return; this.snap = { q: this.seq, ...copy(w.session.snapshot()) }; this.ops = this.ops.filter((o) => o.q > this.seq) }
   }
+  const shown: string[] = []
   let bad = 0, rebuilt = 0, merged = 0
   const realRandom = Math.random, realWarn = console.warn
   const was = (DashSync as any).replay
   if (was) (DashSync as any).replay = function (...a: any[]) { rebuilt++; return was.apply(DashSync, a) }
   const mergeWas = DashSync.prototype.mergeSnapshot
   DashSync.prototype.mergeSnapshot = function (...a: any[]) { merged++; return (mergeWas as any).apply(this, a) }
-  for (let seed = FROM; seed < FROM + (ONLY ? 1 : SEEDS); seed++) {
-    const rnd = prng(seed * 7919), pick = <T>(xs: T[]): T => xs[Math.floor(rnd() * xs.length)]
-    Math.random = prng(seed * 104729) // the sessions' own names, so that a seed is one life
+  /** `tape`: what was drawn at each step, so that a life can be lived again without some of them. */
+  type Tape = Record<'a' | 'b', Record<number, number[]>>
+  const LAST = 1e6
+  const life = (seed: number, steps: number, opts: { tape?: Tape; replay?: boolean; skip?: Set<number>; say?: boolean; tell?: boolean } = {}): string | null => {
+    const { tape, skip } = opts, say = opts.say ? (what: string, x: unknown, w: any): void => console.log(`  ${String(step).padStart(4)} ${w.session.actor} ${what} ${x}`) : null
+    const drawn = (k: 'a' | 'b', r: () => number) => { const at: Record<number, number> = {}; return () => { const l = tape ? tape[k][step] ??= [] : null, i = at[step] = (at[step] ?? -1) + 1; return !l ? r() : i < l.length ? l[i] : opts.replay ? prng(step * 77 + i)() : (l.push(r()), l[i]) } }
+    let step = -1; const rnd = drawn('a', prng(seed * 7919)), pick = <T>(xs: T[]): T => xs[Math.floor(rnd() * xs.length)]
+    Math.random = drawn('b', prng(seed * 104729)) // the sessions' own names, so that a seed is one life
     const merges = merged
     const room = new Room(); let block = 1
     const start = copy(F0); start.docId = `r${seed}`
     const files: any[] = [start], wins: any[] = []
-    const open = (f: any) => { const w: any = new Win(copy(f)); w.rid = 1000 * ++block; w.n = 0; wins.push(w); return w }
-    const pump = (w: any, n = 1e9) => { while (w.tr?.box.length && n--) w.tr.onFrame(w.tr.box.shift()) }
+    const open = (f: any) => { const w: any = new Win(copy(f)); w.rid = 1000 * ++block; w.n = 0; wins.push(w); if (say) { say('open', files.indexOf(f), w); for (const [o, n] of [[w, 'commit'], [w.store, 'undo'], [w.store, 'redo'], [w, 'file'], [w, 'leave']] as any) { const was = o[n].bind(o); o[n] = (...x: any[]) => { say(n, n === 'file' ? files.length : JSON.stringify(x[0] ?? '').slice(0, 300), w); return was(...x) } } } return w }
+    const pump = (w: any, n = 1e9) => { if (w.tr?.box.length) say?.('reads', w.tr.box.slice(0, n).map((f: any) => f.t + (f.ops ? `(${f.ops.map((o: any) => `${o.op} ${o.a}:${o.s}`).join(', ')})` : '')).join(' '), w); while (w.tr?.box.length && n--) w.tr.onFrame(w.tr.box.shift()) }
     const edit = (w: any) => {
       const d = w.doc, t = pick(d.sheets.filter((s: any) => s.kind === 'table') as any[]), g = pick(d.sheets.filter((s: any) => s.kind === 'canvas') as any[])
       const flat = t ? t.rids.flatMap(([a, n]: any) => Array.from({ length: n }, (_, i) => a + i)) : []
@@ -657,6 +679,7 @@ console.log('\nrandom lives')
       if (k < 0.455) { const s = pick(d.sheets as any[]), c = pick(s.comments ?? []) as any, id = c && rnd() < 0.6 ? c.id : `n${v}`; return w.commit({ op: 'setComment', sheet: s.id, id, comment: rnd() < 0.2 ? undefined : { ...(c?.id === id ? copy(c) : { id, by: 'x', at: '2026-01-01T00:00:00.000Z' }), text: v } }) }
       if (k < 0.47) { const id = `s${v}`; return w.commit({ op: 'setSheet', id, at: Math.floor(rnd() * (d.sheets.length + 1)), sheet: { id, name: id, kind: 'canvas', cells: { A1: { v } } } }) }
       if (k < 0.49 && d.sheets.length > 1) return w.commit({ op: 'setSheet', id: pick(d.sheets as any[]).id })
+      if (CONVERT && t && k < 0.505) { const m = planToRange?.(d, t.id); return m?.ok && w.commit(m.patches) }
       if (k < 0.52) { const o = d.sheets.map((s: any) => s.id); o.unshift(o.pop()); return w.commit({ op: 'reorderSheets', order: o }) }
       if (!t) return
       if (k < 0.66 && live.length && flat.length) return w.commit({ op: 'setCells', sheet: t.id, col: pick(live as any[]).id, rids: [pick(flat)], v: [rnd() < 0.15 ? null : v] })
@@ -669,19 +692,21 @@ console.log('\nrandom lives')
       if (live.length && flat.length) return w.commit({ op: 'setOverrides', sheet: t.id, keys: [`${pick(live as any[]).id}:${pick(flat)}`], v: [rnd() < 0.5 ? { bold: true } : { v, why: 'w' }] })
     }
     open(start)
-    for (let i = 0; i < STEPS; i++) {
+    for (let i = 0; i < steps; i++) {
+      step = i; if (skip?.has(i)) continue
       const w = pick(wins), k = rnd()
       if (!w || k < 0.06) { if (wins.length < 4) open(pick(files)); continue }
       if (k < 0.62) edit(w)
       else if (k < 0.8) pump(w, 1 + Math.floor(rnd() * 3))
       else if (k < 0.86) files.push(w.file())
-      else if (k < 0.92) { if (w.tr) { pump(w); w.leave() } else room.connect(w) }
+      else if (k < 0.92) { if (w.tr) { pump(w); w.leave() } else { say?.('connect', '', w); room.connect(w) } }
       else if (k < 0.96) { files.push(w.file()); w.close(); wins.splice(wins.indexOf(w), 1) } // saved, and closed
-      else if (w.tr && !w.tr.box.length) room.upload(w)
+      else if (w.tr && !w.tr.box.length) { say?.('upload', '', w); room.upload(w) }
     }
+    step = steps
     // everybody saves; every file there ever was is opened, and is live
     for (const w of wins) { files.push(w.file()); w.close() }
-    const all = files.slice(-6).map((f) => open(f))
+    step++; const all = files.slice(-6).filter((_, i) => !skip?.has(LAST + i)).map((f) => open(f)); step++
     for (const w of all) room.connect(w)
     for (let i = 0; i < 6; i++) for (const w of all) pump(w)
     const late = open(start); room.connect(late); pump(late)
@@ -704,18 +729,41 @@ console.log('\nrandom lives')
         const again = all[0].see(); apart = [...all, late].findIndex((w) => w.see() !== again || st(w) !== st(all[0]))
       }
     }
+    let how: string | null = null
     if (apart >= 0) {
-      bad++
-      if (bad <= 3) {
-        const see = all[0].see(), o = [...all, late][apart].see(); let d = 0
-        while (d < see.length && see[d] === o[d]) d++
-        console.log(`    seed ${seed} (${merged - merges} merges): window ${apart} of ${all.length + 1} differs @${d}\n      ${see.slice(Math.max(0, d - 80), d + 120)}\n      ${o.slice(Math.max(0, d - 80), d + 120)}`)
-      }
+      const l = [...all, late], see = l[0].see(), o = l[apart].see(); let d = 0
+      while (d < see.length && see[d] === o[d]) d++
+      // (what differs, so that a life that is cut down stays the same fault)
+      const parts = (w: any): any => { const { sheets, ...rest } = JSON.parse(w.see()); return { rest, tabs: sheets.map((s: any) => s.id), ...Object.fromEntries(sheets.flatMap((s: any) => Object.entries(s).map(([k, v]) => [`${s.kind}.${k}`, v]))) } }, [p, r] = [parts(l[0]), parts(l[apart])]
+      how = see === o ? 'only what is known' : [...new Set([...Object.keys(p), ...Object.keys(r)])].filter((k) => JSON.stringify(p[k]) !== JSON.stringify(r[k])).join()
+      if (opts.tell || say) console.log(`    seed ${seed} (STEPS=${steps}, ${merged - merges} merges): window ${apart} of ${l.length} differs in ${how} @${d}\n      ${see.slice(Math.max(0, d - 80), d + 120)}\n      ${o.slice(Math.max(0, d - 80), d + 120)}`)
+      if (say) for (const w of l) console.log('   ', w.session.actor, st(w).replace(/\\u001f/g, '~').slice(0, 900))
     }
     for (const w of [...all, late]) w.close()
+  
+    return how
   }
+  // Lives that ended apart once (2026-12-28), each for a reason of its own: the rows above have those by themselves.
+  const ONCE: Array<[number, number]> = [[1465, 70], [3902, 70], [7687, 70], [7702, 70], [12979, 70], [15463, 70], [205343, 70], [100516, 140], [105417, 140], [108760, 140], [112261, 140], [301132, 140], [301374, 140], [310266, 140]]
+  if (process.argv.includes('--shrink')) {
+    const tape: Tape = { a: {}, b: {} }, how = life(ONLY, STEPS, { tape, tell: true })
+    const still = (skip: Set<number>): boolean => { try { return life(ONLY, STEPS, { tape, replay: true, skip }) === how } catch { return false } }
+    if (!how || !still(new Set())) { console.log(how ? 'lived again it ends otherwise' : 'it does not end apart'); process.exit(1) }
+    let skip = new Set<number>()
+    const units = [...Array(STEPS).keys(), ...[0, 1, 2, 3, 4, 5].map((i) => LAST + i)]
+    for (let n = 32; n; n >>= 1) for (let go = true; go;) {
+      go = false
+      const left = units.filter((u) => !skip.has(u))
+      for (let i = left.length - n; i > -n; i -= n) { const t = new Set([...skip, ...left.slice(Math.max(0, i), i + n)]); if (t.size > skip.size && still(t)) { skip = t; go = n === 1 } }
+    }
+    console.log(`\n${units.length - skip.size} of ${units.length} steps are needed:`)
+    life(ONLY, STEPS, { tape, replay: true, skip, say: true })
+    process.exit(0)
+  }
+  if (!ONLY) { const again = ONCE.filter(([seed, steps]) => life(seed, steps, { tell: true })); ok(!again.length, `${ONCE.length} lives that ended apart once end the same${again.length ? ` (NOT ${again.join(' ')})` : ''}`); rebuilt = merged = 0 }
+  for (let seed = FROM; seed < FROM + (ONLY ? 1 : SEEDS); seed++) { const how = life(seed, STEPS, { tell: bad < 20 }); if (how) { bad++; if (how !== 'only what is known') shown.push(`${seed}: ${how}`) } }
   Math.random = realRandom; console.warn = realWarn
-  ok(bad === 0, `${ONLY ? 1 : SEEDS} random lives: every copy that was ever saved ends the same (${bad} did not; ${merged} state merges)`)
+  ok(bad === 0, `${ONLY ? 1 : SEEDS} random lives: every copy that was ever saved ends the same (${bad} did not${bad ? `, ${shown.length} of them in what is shown: ${shown.slice(0, 20).join('; ')}` : ''}; ${merged} state merges)`)
   ok(ONLY > 0 || rebuilt > SEEDS, `control: copies did come back to rooms that had moved on (${rebuilt} times)`)
 }
 void RoomSocket; void online

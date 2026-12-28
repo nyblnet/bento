@@ -267,7 +267,7 @@ asked for, edits that wait for a column, and where cells were cut and pasted. Wh
 of the sheet: that came from making the window's own edits again on a sheet that was not there.
 
 When every sheet is deleted, the one deleted last stays (`spare`). A window that has not got that one shows another until it comes,
-asks for it (again when somebody comes who has it), and does not say to the others that its own stays (`staying`, `keepOne`), unless
+asks for it (once more for each who says to have it), and does not say to the others that its own stays (`staying`, `keepOne`), unless
 somebody edits something there: what is typed stays.
 
 One thing is not kept: a file leaves out which columns of a deleted sheet were deleted, since a column's id may be made from its name.

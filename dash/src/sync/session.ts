@@ -231,7 +231,7 @@ export class SyncSession {
     if (this.askedTimer) clearTimeout(this.askedTimer)
     this.askTimer = this.lendTimer = this.wantTimer = this.askedTimer = null
     this.asked.clear()
-    for (const l of [this.gaveNow, this.wantedFor, this.leftOut, this.gaveUp, this.askedFor, this.lent, this.poorer, this.replayed]) l.clear()
+    for (const l of [this.gaveNow, this.wantedFor, this.leftOut, this.gaveUp, this.heardHas, this.askedFor, this.lent, this.poorer, this.replayed]) l.clear()
     this.tainted = false
     this.begun = false
     this.edited = false
@@ -828,6 +828,8 @@ export class SyncSession {
     }, ms)
   }
   private asks = 0
+  /** who said to have a sheet that is not here, and which */
+  private heardHas = new Set<string>()
   /** …and nobody had the rest */
   private gaveUp = new Set<string>()
   /** A sheet is asked for that is not here at all: the room may still hold the edits that made it, and a snapshot
@@ -988,8 +990,9 @@ export class SyncSession {
         if (rest.length < here.length) this.lend(here.filter((id) => !poor.includes(id)))
         const has = f.has && typeof f.has === 'object' ? f.has : {}, mine = this.hashes(rest), other = rest.filter((id) => !Object.hasOwn(has, id) || has[id] !== mine[id])
         if (other.length) this.lendLater(other)
-        // (they have one of which there is nothing here: asked for, also when nobody had it before they came)
-        if (poor.some((id) => Object.hasOwn(has, id) && !this.store.doc.sheets.some((s) => s.id === id))) this.ask(true)
+        // (they have one of which there is nothing here: asked for, also when nobody had it before they came. Once for each of them, or two would ask each other without end)
+        const theirs = poor.filter((id) => Object.hasOwn(has, id) && !this.store.doc.sheets.some((s) => s.id === id)).map((id) => `${f.a} ${this.state.shownSince(id)}`).filter((k) => !this.heardHas.has(k))
+        if (theirs.length && this.heardHas.size < 1000) { for (const k of theirs) this.heardHas.add(k); this.ask(true) }
         // (the answer goes to everybody: no need to ask the same)
         else if (poor.length && poor.every((id) => want.has(id)) && Date.now() - this.askedAt > ASK_AGAIN_MS) { this.askedAt = Date.now(); this.asks = Math.max(this.asks, 1); this.askedFor = new Set(poor.map((id) => this.state.shownSince(id))); this.askLater(ASK_AGAIN_MS) }
         break

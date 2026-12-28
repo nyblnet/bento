@@ -1302,8 +1302,9 @@ export class DashSync {
       const kept = Object.hasOwn(this.stash, n) && Object.hasOwn(this.stash[n], k) ? this.stash[n][k] : undefined, was = this.past.get(`${n} ${k}`)
       // (what is there now is another insert's; a row that is put in says nothing of a column that it does not name)
       const anew = n[0] !== 's' && [...(n[0] === 'r' && isVKey(k) && !this.rowNames(n, keyCol(k)) ? [] : [n]), n[0] === 'r' ? colNode(nodeSheet(n), keyCol(k)) : n].some((x) => !!this.births[x] && regNewer(this.births[x], r)) || (n[0] !== 's' && !!this.withSheet(n) && regNewer(this.withSheet(n)!, r))
-      // (what came with its row or column is as old as that)
-      const said = Object.hasOwn(this.regs, n) && this.regs[n][k] || (n[0] === 'r' || n[0] === 'c' ? this.births[n] : undefined)
+      // (what came with its row or column is as old as that, also when something older is known of it)
+      const at = Object.hasOwn(this.regs, n) && this.regs[n][k], came = n[0] === 'c' || n[0] === 'r' ? this.births[n] : undefined
+      const said = at && !(came && regNewer(came, at) && (n[0] === 'c' || !isVKey(k) || this.rowNames(n, keyCol(k)))) ? at : came
       const v = same(kept) ? kept!.v : same(was) ? was!.v : !anew && said && cmpReg(said, r) === 0 && !kept || (!kept && n[0] === 's' && isCvKey(k) && cmpReg(this.auth(n, k), r) === 0)
         ? isVKey(k) ? (() => { const t = tableOf(this.doc, nodeSheet(n)), i = t ? rleIndex(t.rids, Number(nodeTail(n))) : -1; return t && i >= 0 && t.data[keyCol(k)] ? readCell(t.data[keyCol(k)], i) : undefined })()
           : isCmNode(n) ? remotePart(this.doc, this.stash, n, k, r).v : n[0] === 'c' ? this.kept(n, k, (localNode(this.doc, n) as Record<string, unknown> | undefined)?.[k])
@@ -5305,7 +5306,8 @@ export class DashSync {
       this.own.set(k, v)
     }
     this.stale = true
-    this.whole(doc, () => this.writeLines(doc))
+    // (an edit that was taken along may have waited for a row that the room's state knows)
+    this.whole(doc, () => { const now: ApplyResult = { changed: false, structure: false }; for (const n of Object.keys(this.pending)) if (n[0] === 'l' && this.blocks.has(n.slice(2))) this.drainPending(doc, n, now); this.writeLines(doc) })
     this.checkGaps(doc)
   }
   private stale = false

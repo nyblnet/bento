@@ -25219,10 +25219,13 @@ Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-b
 - **A row's key has the row's number in it,** when it is put in by itself. Two that one person put in at one spot, the first deleted in
   between, had the same key, and a row put in between them later stood elsewhere for everybody else. Many rows at once take a gap
   that no row has used.
+- **Who gives a value that is asked for goes by the newer of two stamps:** the one that is known of the value, and that of the row that
+  brought it. By the older one nobody answered, when a row and a column had been taken out and put back at the same moment.
 - **Sync version 7,** though the format is as it was: a version 6 window can get into these conditions and hand them on. Files of
   versions 3 to 6 are read. One that a version 6 build saved in such a condition keeps the order that it has.
 - **The random lives end with everything deleted shown again,** and compare once more; they compare where columns stand; and of the two
   stamps that a copy may know of a value it has not got they take the newer (the copies agreed; the comparison took the older).
+  A sheet that nobody may have whole is compared by what it shows. `--shrink` cuts a life that ends apart down to the steps it needs.
 - Spaces and slides have no such step (tried with a page and a slide): the kernel merges a state into what is there, and its states
   keep the positions of what is deleted.
 
