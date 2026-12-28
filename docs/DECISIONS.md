@@ -25205,3 +25205,18 @@ Guarded by `scripts/test-unused-pictures.ts` and `scripts/test-unused-pictures-b
 - **The host names are constants, so a rehearsal runs from a renamed copy** (`testnames.mjs`), on a domain that is never under
   `bento.page`. `RUNBOOK.md` is the launch step by step, and `where.mjs` says how far it is; it never asks the roster log by itself,
   whose first answer is permanent.
+
+## 2026-12-28 — bento/id: the rulings of 2026-12-12 are confirmed; accounts and log are stored in the EU
+
+- **Confirmed by the maintainer (2026-12-28):** the log's account-index input; `PQ_SEALS` on from day one; ASCII mail addresses only for
+  now; no new browser sign-in while an incident is open, and the mail stop list holds back only setup links; production bento/home with
+  identity and live sessions, release histories kept for one visit, the "Planned" labels off. The three host names stay.
+- **Every Durable Object of the directory is made in Cloudflare's jurisdiction `eu`,** in one place (`server/directory/src/stores.js`).
+  Permanent from the first request on. The log's object says where it is (`storedIn` in `/v1/log/info`). A platform that cannot name the
+  jurisdiction gets no object; the one exception is a local directory (`DEV=1` and `MAILER=log`), because workerd has none. Its limits
+  are in `server/directory/README.md`, "Where it is kept": the Worker in front may run anywhere, and object ids are logged outside.
+- **Workers Logs are off** for the directory and the sign-in host. They are on by default for a new Worker and not bound to the EU.
+- **The privacy notice describes the log,** its lines after a deletion included, and where the records are kept.
+- **A backup of accounts and log comes before the public launch,** not before the testers.
+
+Guarded by `scripts/test-directory-stores.ts`.

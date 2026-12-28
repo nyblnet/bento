@@ -48,7 +48,7 @@ function namespace(Klass, env) {
   const objs = new Map()
   return {
     objs,
-    idFromName: (n) => n,
+    jurisdiction() { return this }, idFromName: (n) => n,
     get(id) {
       if (!objs.has(id)) {
         const store = new Map()

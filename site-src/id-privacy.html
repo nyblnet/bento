@@ -159,6 +159,20 @@ own services were ever misused, we could find the changes it made and
 offer you a way to undo them. It is not public.
 <b>How long:</b> for the life of the account.</p>
 
+<h2>The log that keeps us honest</h2>
+<p>So that nobody, we included, can change an account unseen, the directory
+adds a line to a log for every change: when it is asked for, when it takes
+effect, and when it is stopped. A line holds what kind of step it was, when, a
+number that stands for your account, and a sealed fingerprint of the change. It
+holds no address, and nobody can work your address out of it.</p>
+<p>We do not publish the lines. What anyone can see is how many there are, and
+a signed fingerprint of them all, which independent witnesses sign too.</p>
+<p><b>How long:</b> for good, also after an account is deleted: a log one could
+take lines out of would prove nothing. Deleting the account deletes the secret
+that ties its lines to what they said, so they can no longer be opened. Only
+the line for the deletion itself stays tied to the deletion record described
+below.</p>
+
 <h2>Signing in bento/home in a browser</h2>
 <p>bento/home in a browser
 makes two keys of its own, which cannot be copied out of that browser, and
@@ -225,6 +239,12 @@ minutes, so it cannot be used again.</p>
 
 <h2>Who processes it</h2>
 <p>__PROCESSORS__</p>
+<p>The directory keeps its records in the European Union, at Cloudflare, and
+works on them there. A request may first be handled by a Cloudflare data centre
+near you, which may be outside the European Union. Cloudflare also notes, for
+its billing and to find faults, the internal number of the record a request
+used. That number is made from a hash of your address, not from anything in the
+record.</p>
 
 <h2>Deleting your account</h2>
 <p>It works like any other change: you ask on the sign-in page with one of

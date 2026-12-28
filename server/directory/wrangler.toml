@@ -33,6 +33,12 @@ routes = [{ pattern = "id.bento.page", custom_domain = true }]
 [secrets]
 required = ["CHALLENGE_KEY", "DIR_KEY_JWK", "DIR_PQ_KEY", "LOG_KEY_JWK", "VRF_KEY", "SES_ACCESS_KEY_ID", "SES_SECRET_ACCESS_KEY"]
 
+# No Workers Logs: they are on by default for a new Worker, would keep request
+# addresses (some hold a person's mail address) for days, and are not bound to
+# the EU. `wrangler tail` shows live lines and keeps none.
+[observability]
+enabled = false
+
 [vars]
 # Amazon SES (ses.js) and its bounce/complaint events (sns.js). Empty = every
 # send refused and every event answered 503: they fail closed until the
@@ -90,6 +96,8 @@ MIN_COUNTERSIGN_AT = ""
 # least one witness off this Cloudflare account is a launch requirement.
 LOG_WITNESSES = "[]"
 
+# Every object is made in the EU jurisdiction, in ONE place: src/stores.js. No
+# setting here can say it, and it can never be changed for an object that exists.
 [[durable_objects.bindings]]
 name = "LEDGER"
 class_name = "Ledger"

@@ -34,6 +34,7 @@ import { floorOf } from './src/floor.js'
 import { logConfig } from './src/rosterlog.js'
 import { sesConfig } from './src/ses.js'
 import { ourTopic } from './src/sns.js'
+import { JURISDICTION } from './src/stores.js'
 
 /** Every secret the directory needs; wrangler.toml's [secrets] required is the same list. */
 export const SECRETS = ['CHALLENGE_KEY', 'DIR_KEY_JWK', 'DIR_PQ_KEY', 'LOG_KEY_JWK', 'VRF_KEY', 'SES_ACCESS_KEY_ID', 'SES_SECRET_ACCESS_KEY']
@@ -75,6 +76,9 @@ export async function checkRows({ toml, secrets = null, now = Date.now() }) {
   for (const k of bad) add('FAIL', `${k} in [vars] is not a quoted string: the directory reads strings only`)
   for (const k of ['DEV', 'DEV_CLOCK_SKEW_MS']) if (k in env) add('FAIL', `${k} is set: it is for a local directory only`)
   for (const k of SECRETS) if (k in vars) add('FAIL', `${k} is in wrangler.toml, which is public: it is a secret. Take it out, and mint a new one`)
+
+  add(JURISDICTION === 'eu' ? 'ok' : 'FAIL', `accounts and log are kept in the jurisdiction "${JURISDICTION}" (src/stores.js): PERMANENT from the first request on, and it is to be "eu"`)
+  add(/^\[observability\]\s*\nenabled = false$/m.test(toml) ? 'ok' : 'FAIL', '[observability] is off in wrangler.toml: Workers Logs would keep request addresses, outside the EU too')
 
   // --- [vars] ---
   if (await reads('MIN_COUNTERSIGN_AT (without it nothing is signed or logged)', () => floorOf(env), true)) {
