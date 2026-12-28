@@ -27,7 +27,7 @@ list of August is done but for the points below; it is in this file's history.
   name belongs in the kernel.
 - **The reason of an error is not shown** at its cell; the engine has one, in English. SQL
   messages are English in every language.
-- **Find does not search spreadsheets.** It says so.
+- **Find does not search pivots**, and says so; `*` and `?` stand for themselves.
 - The shared packer drops `viewport-fit=cover` from the page's viewport line, so an
   iPhone held sideways leaves a margin.
 - Four rules in `panels.css` style nothing (`.dp-left`, `.dp-sheet`, `.dp-add`, `.dp-icon`).

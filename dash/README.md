@@ -79,7 +79,7 @@ change reaches.
 
 ## Not built yet
 
-- Find on spreadsheets; pictures in cells; links to other workbooks.
+- Pictures in cells; links to other workbooks.
 - Pivots as pivots in Excel files: they go out as the values they show.
 - The reason of an error, shown at its cell (the engine knows it, in English), and SQL
   messages in other languages.

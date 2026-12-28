@@ -24,9 +24,10 @@ The first release of bento/dash: spreadsheets, tables and dashboards, in one fil
 - **Spreadsheets with the formulas and keys you know.** More than 230 functions, among them
   XLOOKUP, FILTER, LET and LAMBDA, with help while you type. Fill, insert and
   delete rows and columns, cut and paste, merge, freeze, group, protect, name
-  ranges: formulas follow, as they do in Excel.
+  ranges: formulas follow, as they do in Excel. Find and replace, on one sheet or all.
 - **Datasets: tables where every column has a type.** Money, dates, choices, tags,
-  links to other tables, lookups, ratings. Look at the same rows as a grid, a board, a calendar, a gallery or a form.
+  links to other tables, lookups, ratings. Look at the same rows as a grid, a
+  board, a calendar, a gallery or a form.
 - **Pivots, charts and conditional formats that stay live.** Make them from a
   dataset or straight from cells; change a number and they change. Filters and
   sorting work on both kinds of sheet.
@@ -70,7 +71,6 @@ Good to know before you rely on it:
 - **Formulas are written in English in every language**: `SUM`, not `SUMME`, with commas
   between the parts and a point in numbers. In a cell by itself 12,5 is read as you
   write it. Dates show as 2026-03-14 unless you give them another format.
-- **Find looks in datasets.** It does not search spreadsheets yet.
 - **To work with somebody, send a copy from the Share button.** Keep your own file for
   yourself: once a workbook is shared, it is the owner's file. Save it after you
   share, so that it goes on belonging to the shared workbook.

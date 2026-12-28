@@ -432,6 +432,8 @@ export const ENTRIES = [
   { rig: 'test-dash-pivot-showas.ts', tier: 'fast', why: 'pivot Show Values As, date grouping, sort and Top N against hand-computed Excel answers: pure node, under 1 s' },
   { rig: 'test-dash-pivot-showas-browser.mjs', tier: 'full', why: 'drives the pivot field editor in a browser (about 13 s here: two page loads and a save); the numbers it reaches are held in test-dash-pivot-showas.ts (fast)' },
   { rig: 'test-dash-release.ts', tier: 'fast', why: 'reads five files and the built shell (0.1 s): the release link, the notices, the opening screen and the changelog lead-ins of a shell that cannot be corrected once somebody has it' },
+  { rig: 'test-dash-findcells.ts', tier: 'fast', why: 'find and replace on spreadsheets in node, through the real calculation and a Store with its protection (about 2 s, half of it one sheet of 300,000 cells)' },
+  { rig: 'test-dash-find-browser.mjs', tier: 'full', why: 'drives a browser (about 25 s): the bar by the keyboard, and 100,000 rows searched and replaced; what is found and written is fast in test-dash-findcells.ts' },
   { rig: 'test-dash-cellhistory.ts', tier: 'fast', why: 'dash cell history and Show changes decisions in node, no browser (under 1 s): the timeline diff, the register-to-presence mapping on the real CRDT, and the change marks' },
   { rig: 'test-dash-cellhistory-browser.mjs', tier: 'full', why: 'drives a browser (8 s alone): eight forced autosave versions (four text, four entries whose format is part of what was typed), two tabs on one file, Version history and the grid marks; its decisions are fast rows in test-dash-cellhistory.ts' },
 ]

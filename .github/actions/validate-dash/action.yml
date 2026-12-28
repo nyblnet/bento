@@ -1359,3 +1359,9 @@ runs:
       # lead-ins to show.
       shell: bento-step {0}
       run: node --no-warnings scripts/test-dash-release.ts
+
+    - name: dash — find and replace on a spreadsheet
+      # What is found (its own cells, what a formula fills, the tables on it), what is hidden and only
+      # counted, and that Replace writes what somebody would have typed, and nowhere else.
+      shell: bento-step {0}
+      run: node --no-warnings scripts/test-dash-findcells.ts
