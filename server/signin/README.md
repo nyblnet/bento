@@ -113,8 +113,9 @@ The rules (`public/account-client.js`; each has a rig row):
      no credential ids. So a date is shown only for an account that never
      changed, and only the passkey used on this visit is excluded when a new one
      is made.
-   - An open incident refuses neither today (it refuses new browsers of
-     bento/home). The page has words for it if the directory ever answers so.
+   - **A lost answer is never "nothing changed"**: once the request is sent, only
+     the directory's own refusal says so.
+   - The page has words for a directory that answers `incident` to an addition.
 8. **No recovery code on the web** (X7): no page makes, shows or asks for one.
    The setup page says what a browser-only account loses (X3).
 9. **Delete this account** is a member's assertion over the kernel's `adel.`
@@ -125,6 +126,8 @@ The rules (`public/account-client.js`; each has a rig row):
    it (no account, deleted, a change already waiting, the route not live), so
    no ceremony runs for a request that cannot be taken. An opener's message
    never starts one (rule 5 above). Deleting without a passkey is not built.
+10. **The page acts only on the account it names.** If another tab signed in as
+   somebody else meanwhile, the next press shows that account instead.
 
 ## Directory routes for the pages
 

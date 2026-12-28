@@ -13,8 +13,8 @@
 // is the REAL directory worker and Roster object (server/directory/src) in this
 // process, against an in-memory store, for every route it has (challenge,
 // setup/start, setup, reset/start, reset, the roster read and reset/void), plus the contract stub
-// scripts/lib/id-signin-directory-stub.mjs for the routes it does not have yet
-// (/v1/web/signin*, /v1/web/signout*), which reads the real object's storage.
+// scripts/lib/id-signin-directory-stub.mjs for signing out everywhere
+// (/v1/web/signout*), which reads the real object's storage.
 // Mailed links are taken from the directory's own mail. https://home.bento.page
 // is an opener page. Every other request is refused and every WebSocket is
 // closed; the rig fails if one was opened.
@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url'
 import { siteHandler } from '../server/signin/local.mjs'
 import { offboxGuard } from './lib/offbox-guard.mjs'
 import { signinDirectory } from './lib/id-signin-directory-stub.mjs'
-import { parseRos } from '../kernel/src/roster.ts'
+import { buildRos, parseRos } from '../kernel/src/roster.ts'
 import { directoryLogEnv } from './lib/directory-log-env.mjs'
 
 const pw = await import(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -195,11 +195,20 @@ await ctx.route(`${DIR}/**`, async (route) => {
     if (r.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { ...cors, 'access-control-allow-methods': 'POST' } })
     let body = null
     try { body = JSON.parse(r.postData() || 'null') } catch {}
-    let [status, out] = (await W.stub.handle(u.pathname, { origin, body })) || [404, { error: 'not-found' }]
+    // signing in is the real directory's; signing out everywhere is still the stub's, whose log the rows read
+    let status, out
+    if (u.pathname.startsWith('/v1/web/signin')) {
+      const res = await W.handler(new Request(r.url(), { method: r.method(), headers: { ...(origin ? { origin } : {}), 'content-type': 'text/plain' }, body: r.postData() || '' }))
+      status = res.status; out = await res.json()
+    } else [status, out] = (await W.stub.handle(u.pathname, { origin, body })) || [404, { error: 'not-found' }]
     if (twist === 'short-nonce' && u.pathname === '/v1/web/signin/challenge') out = { nonce: Buffer.alloc(32, 1).toString('base64url') }
     if (twist === 'other-address' && u.pathname === '/v1/web/signin' && status === 200) out = { address: 'mallory@example.com' }
     if (twist === 'not-yet' && u.pathname === '/v1/web/signout/challenge') { status = 501; out = { error: 'not-implemented' } }
     return route.fulfill({ status, headers: cors, body: JSON.stringify(out) })
+  }
+  if (['lost', 'garbled'].includes(twist) && u.pathname === '/v1/roster/request') { // the directory acts, and its answer does not arrive
+    await W.handler(new Request(r.url(), { method: 'POST', headers: { origin, 'content-type': 'text/plain' }, body: r.postData() || '' }))
+    return twist === 'lost' ? route.abort() : route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '<html>' })
   }
   if (twist === 'incident' && u.pathname === '/v1/roster/request') {
     return route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ error: 'incident' }) })
@@ -853,6 +862,50 @@ try {
     W.env.MAILER.send = () => { throw new Error('refused') }
     s = await act(x.p, '#add-approve', ['add-approve', 'working'])
     ok(s[0] === 'failed' && s[1] === 'mail' && !(await W.store(x.e)).get('pend'), `no mail, no change: a notice that cannot be sent stops the addition (${s})`)
+
+    console.log('\n7   the answer is lost after the directory acted: never "nothing changed"')
+    for (const how of ['lost', 'garbled']) {
+      x = await withList('ria')
+      await prove(x.p); await makeOther(x); twist = how
+      s = await act(x.p, '#add-approve', ['add-approve', 'working'])
+      const said = await flat(x.p, '[data-for=failed]')
+      ok(!!(await W.store(x.e)).get('pend') && s[1] === 'no-answer' && /may have gone through/.test(said) && /delete nothing/.test(said) && !/Nothing changed/.test(said) && await x.p.locator('#failed-unused').isHidden(), `an addition that waits at the directory (${how}): the page says it does not know, and to delete nothing (${s})`)
+    }
+    twist = null
+    x = await twoOf('ros')
+    const ros1 = (await parseRos((await W.store(x.e)).get('link:00000000').ros)).value.members[0].pub
+    await act(x.p, await removeBtn(ros1), ['passkeys']); await act(x.p, '#prove-go', ['prove', 'working'])
+    twist = 'lost'
+    s = await act(x.p, '#remove', ['confirm-remove', 'working'])
+    ok((await W.store(x.e)).get('head').members.length === 1 && s[1] === 'no-answer' && !/Nothing changed/.test(await flat(x.p, '[data-for=failed]')), `a removal that took effect at once: the same (${s})`)
+    twist = null
+
+    console.log('\n7   what changed meanwhile')
+    x = await withList('tom')
+    await prove(x.p)
+    const link = await mailedLink('reset', x.e), tq = await ctx.newPage(); await authenticator(tq)
+    await tq.goto(link); await settled(tq); await click(tq, '#make', ['loading', 'ready', 'working']); await tq.close()
+    s = await makeOther(x)
+    ok(s[0] === 'failed' && s[1] === 'pending' && (await x.a.otherCreds()).length === 0 && await x.p.locator('#failed-unused').isHidden(), `a change that began to wait since the list was read: no passkey is made for nothing (${s})`)
+    await act(x.p, '#failed-back', ['failed']); await act(x.p, '#passkeys-ask', ['signed-in'])
+    ok(await x.p.locator('#pk-reset-box').isHidden() && await x.p.locator('#pk-stop-reset').isVisible(), 'while a reset waits, no second link is offered, only the way to stop it')
+    x = await withList('xan')
+    const tabB = addr('yol')
+    await setUp(await (async () => { const q = await ctx.newPage(); await authenticator(q); return q })(), tabB) // another tab, another account
+    const beforeB = W.mails.length
+    s = await act(x.p, '#pk-reset', ['passkeys', 'working'])
+    ok(s[0] === 'signed-in' && (await x.p.locator('#account').textContent()) === tabB && W.mails.length === beforeB, `another tab signed in as somebody else: the press does nothing but show that account (${s}, ${await x.p.locator('#account').textContent()})`)
+    x = await withList('kay')
+    const st = await W.store(x.e), hd = st.get('head'), ck = Buffer.from(await crypto.subtle.exportKey('raw', (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign'])).publicKey)).toString('base64url')
+    st.set('pend', { kind: 'member', mailed: true, ros: buildRos({ address: x.e, seq: 1, prev: hd.hash, members: [...hd.members, { kind: 'ck', pub: ck, quarantined: false }], dirNonce: 'A'.repeat(54), created: Date.now() }), change: { op: 'add', pub: ck, kind: 'ck' }, requestedAt: Date.now(), ripensAt: Date.now() + 7 * DAY })
+    await reopen(x)
+    list = (await flat(x.p, '#pk-waiting')) + (await flat(x.p, '#pk-list'))
+    ok(list.includes(`A new app key, ${await fpOf(ck)}, is waiting. It is added at ${when(st.get('pend').ripensAt)}.`) && list.includes(`App key ${await fpOf(ck)}`), `an app key is called one, as in the mails, with its own time (${list.slice(0, 90)})`)
+    x = await withList('oli')
+    await prove(x.p)
+    await x.p.evaluate(() => { delete AuthenticatorAttestationResponse.prototype.getPublicKey })
+    s = await makeOther(x)
+    ok(s[1] === 'old-browser' && (await x.a.otherCreds()).length === 0, `a browser that cannot say the new key: told before a passkey is made (${s})`)
 
     console.log('\n7   a passkey of another account approves nothing here')
     await reset(); const vic = addr('vic'), wes = addr('wes')

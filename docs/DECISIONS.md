@@ -25289,6 +25289,8 @@ Guarded by `scripts/test-directory-stores.ts`.
   never changed) and points to the emails for the others. Telling more, to the person alone after a sign-in, is the maintainer's to decide.
 - **What waits is shown as waiting,** and offers no second change. The last passkey that can sign is never offered for removal; the
   directory refuses an account with none, and a second change under a waiting one.
-- **An open incident** refuses neither an addition nor a removal asked for here, as before.
+- **Once a request is sent, only the directory's own refusal means that nothing changed.** Without an answer the page says that it does
+  not know, and to delete nothing.
+- **The page acts only on the account it names,** whatever another tab did meanwhile.
 
 Guarded by section 7 of `scripts/test-signin-host-pages.mjs` and by `scripts/test-signin-host.mjs`.

@@ -286,7 +286,7 @@ try {
         const calls = all(f).match(/\bsignInHere\(/g) || []
         // each call named: the last one can only confirm the account this host already holds
         return calls.length === 4 && /await signInHere\(\{ allow: made, expect: link\.address \}\)/.test(f.link) && /await signInHere\(\)\n/.test(f.account) &&
-          /const account = savedAccount\(\), next = afterProof\n\s*if \(!account \|\| !next\) return home\(\)\n\s*show\('working'\)\n\s*await signInHere\(\{ expect: account \}\)\n/.test(f.account)
+          /const account = current\(\), next = afterProof\n\s*if \(!account \|\| !next\) return home\(\)\n\s*show\('working'\)\n\s*await signInHere\(\{ expect: account \}\)\n/.test(f.account)
       },
       'a setup reaches the confirmation only on a 200 from the setup route': (f) => /if \(r\.status !== 200\) throw new Refused\(why\(r, SETUP_FAIL\)\)\n\s*made = r\.credId\n/.test(f.link) && (f.link.match(/made = r\.credId/g) || []).length === 1 && /let made = null\n/.test(f.link) && (f.link.match(/\bmade = /g) || []).length === 2,
       'the account pages answer no message and post none': (f) => !/addEventListener\(\s*['"]message|onmessage|postMessage|\bopener\b|BroadcastChannel|MessageChannel/.test(all(f)),

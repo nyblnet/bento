@@ -59,7 +59,7 @@
   <div data-for="passkeys" hidden>
     <section>
       <h1>Your passkeys</h1>
-      <p>These can sign in to <strong data-account></strong> and approve changes to it. Each has a short name, the same as in our emails. Every email about a change says when each one was added.</p>
+      <p>The keys on <strong data-account></strong>. A passkey signs in and approves changes. Each key has a short name, the same as in our emails. Every email about a change says when each one was added.</p>
       <div id="pk-waiting" class="warn" hidden>
         <p><strong id="pk-waiting-what"></strong></p>
         <p id="pk-waiting-how"></p>
@@ -75,9 +75,10 @@
         <button id="pk-back" type="button">Back</button>
       </div>
     </section>
-    <section>
+    <section id="pk-reset-box">
       <h2>Lost every passkey?</h2>
-      <p>We email a link to <strong data-account></strong> to make a new one. It takes effect 72 hours later and replaces every passkey above.</p>
+      <p>We email a link to <strong data-account></strong> to make a new one. It takes effect 72 hours later and replaces every passkey above, and any change that is waiting.</p>
+      <p class="note">If we sent you a reset link in the last 24 hours, use that one: no second one is sent while it works.</p>
       <div class="actions">
         <button id="pk-reset" type="button">Email me a reset link</button>
       </div>
@@ -144,7 +145,7 @@
 
   <section data-for="removed" hidden>
     <h1>The passkey is removed</h1>
-    <p>Passkey <span class="fp" data-removed></span> is no longer on <strong data-account></strong>. An email about it is on its way.</p>
+    <p>Passkey <span class="fp" data-removed></span> is no longer on <strong data-account></strong>. We email you about it.</p>
     <p class="note">Your device may still offer it. You can delete it there.</p>
     <button id="removed-done" type="button">Back to your passkeys</button>
   </section>

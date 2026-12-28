@@ -412,7 +412,8 @@ async function madeBy(pub, a) {
  * can sign. `since` is a time only when it follows from the answer (an account
  * that never changed: its one passkey is as old as the account); the directory
  * gives no other date. `waiting` is { kind: 'add' | 'remove' | 'reset' |
- * 'deletion' | 'suspended', fp, requestedAt, ripensAt } or null.
+ * 'deletion' | 'suspended', member: the kind of key it is about, pub, fp,
+ * requestedAt, ripensAt } or null.
  */
 export async function passkeysOf(address) {
   let r, j = null
@@ -439,7 +440,7 @@ export async function passkeysOf(address) {
     const added = next.filter((m) => !list.some((x) => x.pub === m.pub)), gone = list.filter((m) => !next.some((x) => x.pub === m.pub))
     const kind = p.kind === 'reset' || p.kind === 'deletion' ? p.kind : p.kind === 'removal' ? 'suspended' : added.length ? 'add' : 'remove'
     const which = kind === 'reset' || kind === 'add' ? added[0] : kind === 'deletion' ? null : gone[0]
-    waiting = { kind, pub: which?.pub ?? null, fp: which ? await fingerprint(which.pub) : '', requestedAt: p.requestedAt, ripensAt: p.ripensAt }
+    waiting = { kind, member: which?.kind ?? null, pub: which?.pub ?? null, fp: which ? await fingerprint(which.pub) : '', requestedAt: p.requestedAt, ripensAt: p.ripensAt }
   }
   return {
     address, seq: j.seq, hash: await hashOf(j.ros), members, waiting,
@@ -454,13 +455,17 @@ export const removable = (view, m) => m.kind === 'pk' && !m.quarantined && !view
 export const roomFor = (view) => !view.waiting && view.members.length < MAX_MEMBERS
 
 /**
- * The new passkey, made and not yet on any account: { nonce, pub, reg }. The
+ * The new passkey, made and not yet on any account: { view, nonce, pub, reg },
+ * `view` being the account as it was read for it. The
  * passkey used on this visit is excluded, so the device that holds it is not
  * offered again. Nothing about it is sent anywhere until approvePasskey.
  */
 export async function makePasskey(address) {
   if (used?.address !== address) throw new Refused('prove')
-  const nonce = await rosterNonce(address)
+  if (typeof globalThis.AuthenticatorAttestationResponse?.prototype?.getPublicKey !== 'function') throw new Refused('old-browser')
+  // read afresh: a change that began to wait meanwhile must not cost a passkey nobody can use
+  const [view, nonce] = await Promise.all([passkeysOf(address), rosterNonce(address)])
+  if (!roomFor(view)) throw new Refused(view.waiting ? 'pending' : 'members')
   let cred
   try {
     cred = await newPasskey(address, nonce, [used.credId])
@@ -468,9 +473,13 @@ export async function makePasskey(address) {
     throw e && e.name === 'InvalidStateError' ? new Refused('already-here') : e
   }
   // an ES256 key's SubjectPublicKeyInfo ends in the 65-byte point
-  const spki = new Uint8Array(cred.response.getPublicKey() ?? 0)
-  if (spki.length < 65 || spki[spki.length - 65] !== 4) throw new Refused('key')
-  return { nonce, pub: b64u(spki.slice(-65)), reg: { clientDataJSON: b64u(cred.response.clientDataJSON), authenticatorData: b64u(cred.response.getAuthenticatorData()) } }
+  let spki, reg
+  try {
+    spki = new Uint8Array(cred.response.getPublicKey() ?? 0)
+    reg = { clientDataJSON: b64u(cred.response.clientDataJSON), authenticatorData: b64u(cred.response.getAuthenticatorData()) }
+  } catch { spki = null }
+  if (!spki || spki.length < 65 || spki[spki.length - 65] !== 4) throw Object.assign(new Refused('key'), { unused: true })
+  return { view, nonce, pub: b64u(spki.slice(-65)), reg }
 }
 
 /** The one request both changes make: the passkey used on this visit signs the next head. */
@@ -481,15 +490,17 @@ async function askChange(view, members, nonce, extra) {
     publicKey: { rpId: RP_ID, challenge: await challengeFor(ros), userVerification: 'required', allowCredentials: [{ type: 'public-key', id: used.credId }], timeout: TIMEOUT },
   })
   const assertion = assertionOf(cred)
-  const r = await post(ROUTES.rosterRequest, { email: view.address, ros, credId: assertion.id, assertion, ...extra })
+  // sent now: without an answer that says what happened, the change may have gone through
+  const r = await post(ROUTES.rosterRequest, { email: view.address, ros, credId: assertion.id, assertion, ...extra }).catch(() => ({ status: 0, body: {} }))
   if (r.status === 200 && r.body.inForce === true) return { inForce: true }
+  if (r.status === 202 && Number.isSafeInteger(r.body.ripensAt)) return { ripensAt: r.body.ripensAt }
   if (r.status === 429) throw new Refused('busy')
-  if (r.status !== 202 || !Number.isSafeInteger(r.body.ripensAt)) throw new Refused(named(r, 'refused'))
-  return { ripensAt: r.body.ripensAt }
+  const refused = r.status >= 400 && r.status < 500 || r.status === 503 && ['mail', 'incident'].includes(r.body.error)
+  throw new Refused(refused ? named(r, 'refused') : 'no-answer')
 }
 
 /** A passkey already on the account approves the new one. It then waits; answers {ripensAt}. */
-export const approvePasskey = (view, made) => askChange(view, [...view.members, { kind: 'pk', pub: made.pub, quarantined: false }], made.nonce, { reg: made.reg })
+export const approvePasskey = (made) => askChange(made.view, [...made.view.members, { kind: 'pk', pub: made.pub, quarantined: false }], made.nonce, { reg: made.reg })
 
 /** Take one passkey off. The one used on this visit goes at once ({inForce: true}); any other waits ({ripensAt}). */
 export async function removePasskey(view, pub) {

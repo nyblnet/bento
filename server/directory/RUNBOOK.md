@@ -172,7 +172,7 @@ from a renamed copy.
      bento/id in it; the same with the second address in another browser.
   3. With the first address: ask for a reset link, make a new passkey. The
      notice arrives, and its link stops the reset. Ask again, and leave it.
-  4. With a third address: "Your passkeys", add one on another device (a phone, a
+  4. Set up a third address as in step 1. "Your passkeys", add one on another device (a phone, a
      security key). The notice arrives, and the page shows it as waiting; try to
      sign in with it: it is refused. Leave it.
   5. Sign out every browser of the second address.

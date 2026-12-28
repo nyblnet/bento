@@ -54,6 +54,10 @@ const FAILED = {
   'stale': 'Your account changed while you were confirming. Nothing changed by this. Look at your passkeys and try again.',
   'superseded': 'Another change to this account came first. Nothing changed by this. Look at your passkeys and try again.',
   'mail': 'We could not send the email about this, and without it nothing is changed. Try again in a few minutes.',
+  'no-answer': 'bento/id did not answer, so this may have gone through or not. Look at your passkeys and your email before you try again, and delete nothing until you know.',
+  'old-browser': 'This browser is too old to add a passkey here. Nothing changed. Update it, or use another one.',
+  'key': 'The new passkey is of a kind bento/id cannot use. Nothing changed on your account.',
+  'members': 'This account has as many passkeys as it can hold. Nothing changed.',
   'incident': 'bento/id is looking into a security problem, so no passkey can be added right now. Your passkeys keep working. Nothing changed. Try again later.',
   'add-cancelled': 'You did not approve the new passkey. Nothing changed on your account.',
   'last': 'That is the only passkey that works on this account, so it can’t be removed. Nothing changed.',
@@ -65,7 +69,8 @@ let view = null, made = null, target = null, afterProof = null
 function fail(e) {
   const reason = e instanceof Refused ? e.reason : e && e.name === 'NotAllowedError' ? 'cancelled' : 'error'
   $('failed-text').textContent = FAILED[reason] || 'Nothing changed. Try again.'
-  $('failed-unused').hidden = made === null
+  // never for a change that may have gone through: the new passkey may be the one that is waiting
+  $('failed-unused').hidden = reason === 'no-answer' || (made === null && !(e instanceof Refused && e.unused))
   made = null
   show('failed', reason)
 }
@@ -77,6 +82,13 @@ function home() {
   for (const el of document.querySelectorAll('[data-account]')) el.textContent = account
   show('signed-in')
 }
+
+/**
+ * The account this page names, while it is still the one this host holds. If
+ * another tab signed in as somebody else, null: the page then goes home and
+ * names the new one, and never acts on an account it does not show.
+ */
+const current = () => { const a = savedAccount(); return a !== null && a === $('account').textContent ? a : null }
 
 async function run(job) {
   if (busy) return
@@ -101,7 +113,7 @@ const ask = (kind) => run(async () => {
 })
 
 const signOutAll = () => run(async () => {
-  const account = savedAccount()
+  const account = current()
   if (!account) return home()
   show('working')
   const at = await signOutEverywhere(account)
@@ -113,7 +125,7 @@ const signOutAll = () => run(async () => {
 let shownReset = null
 
 const askStop = () => run(async () => {
-  const account = savedAccount()
+  const account = current()
   if (!account) return home()
   shownReset = null
   const reset = await waitingReset(account)
@@ -125,7 +137,7 @@ const askStop = () => run(async () => {
 })
 
 const stopIt = () => run(async () => {
-  const account = savedAccount()
+  const account = current()
   const reset = shownReset
   if (!account || !reset) return home()
   show('working')
@@ -137,7 +149,7 @@ const stopIt = () => run(async () => {
 })
 
 const deleteAccount = () => run(async () => {
-  const account = savedAccount()
+  const account = current()
   if (!account) return home()
   show('working')
   const { ripensAt } = await askDeletion(account)
@@ -148,10 +160,13 @@ const deleteAccount = () => run(async () => {
 // --- your passkeys ---
 
 const HOW_TO_STOP = 'The link in the email about it stops it.'
+/** A key in the mails' own words. */
+const noun = (kind) => (kind === 'ck' ? 'app key' : kind === 'pk' ? 'passkey' : 'other key')
+const Noun = (kind) => noun(kind).replace(/^./, (c) => c.toUpperCase())
 const WAITS = {
-  add: (w) => [`A new passkey, ${w.fp}, is waiting. It is added at ${when(w.ripensAt)}.`, `Until then it can’t sign in or approve anything. ${HOW_TO_STOP}`],
-  remove: (w) => [`The removal of passkey ${w.fp} is waiting. It is removed at ${when(w.ripensAt)}.`, `Until then it still works. ${HOW_TO_STOP}`],
-  suspended: (w) => [`Passkey ${w.fp} is suspended. It is removed at ${when(w.ripensAt)}.`, 'It can’t sign in any more. The link in the email about it puts it back.'],
+  add: (w) => [`A new ${noun(w.member)}, ${w.fp}, is waiting. It is added at ${when(w.ripensAt)}.`, `Until then it can’t sign in or approve anything. ${HOW_TO_STOP}`],
+  remove: (w) => [`The removal of the ${noun(w.member)} ${w.fp} is waiting. It is removed at ${when(w.ripensAt)}.`, `Until then it still works. ${HOW_TO_STOP}`],
+  suspended: (w) => [`${Noun(w.member)} ${w.fp} is suspended. It is removed at ${when(w.ripensAt)}.`, 'It can’t sign in any more. The link in the email about it puts it back.'],
   reset: (w) => [`A reset is waiting. At ${when(w.ripensAt)} a new passkey, ${w.fp}, replaces every passkey below.`, 'If you did not ask for it, stop it now.'],
   deletion: (w) => [`This account is waiting to be deleted, at ${when(w.ripensAt)}.`, HOW_TO_STOP],
 }
@@ -168,7 +183,7 @@ function row(name, fp, notes, button) {
 }
 
 async function passkeys() {
-  const account = savedAccount()
+  const account = current()
   if (!account) return home()
   view = await passkeysOf(account)
   const w = view.waiting
@@ -186,13 +201,14 @@ async function passkeys() {
       b.setAttribute('aria-label', `Remove passkey ${m.fp}…`)
       b.addEventListener('click', () => { if (!busy) proven(() => askRemove(m.pub)) })
     }
-    return row(m.kind === 'pk' ? 'Passkey' : m.kind === 'ck' ? 'App key' : 'Other key', m.fp, notes, b)
+    return row(Noun(m.kind), m.fp, notes, b)
   })
-  if (w?.kind === 'add') rows.push(row('Passkey', w.fp, [`Waiting: not added until ${when(w.ripensAt)}. It can’t sign in yet.`], null))
+  if (w?.kind === 'add') rows.push(row(Noun(w.member), w.fp, [`Waiting: not added until ${when(w.ripensAt)}. It can’t sign in yet.`], null))
   $('pk-list').replaceChildren(...rows)
   $('pk-waiting').hidden = !w
   if (w) [$('pk-waiting-what').textContent, $('pk-waiting-how').textContent] = WAITS[w.kind](w)
   $('pk-stop-reset').hidden = w?.kind !== 'reset'
+  $('pk-reset-box').hidden = w?.kind === 'reset' // one waits already, and no second link is mailed under it
   $('pk-one-at-a-time').hidden = !w
   $('pk-last').hidden = !!w || view.live !== 1
   $('pk-full').hidden = !!w || roomFor(view)
@@ -208,7 +224,7 @@ function proven(next) {
 }
 
 const prove = () => run(async () => {
-  const account = savedAccount(), next = afterProof
+  const account = current(), next = afterProof
   if (!account || !next) return home()
   show('working')
   await signInHere({ expect: account })
@@ -228,7 +244,7 @@ function askRemove(pub) {
 }
 
 const removeIt = () => run(async () => {
-  if (!target) return home()
+  if (!target || current() !== view.address) return home()
   const m = target
   target = null
   show('working')
@@ -240,7 +256,7 @@ const removeIt = () => run(async () => {
 })
 
 const makeNew = () => run(async () => {
-  if (!view) return home()
+  if (!view || current() !== view.address) return home()
   made = null
   show('working')
   made = await makePasskey(view.address)
@@ -249,10 +265,10 @@ const makeNew = () => run(async () => {
 })
 
 const approveNew = () => run(async () => {
-  if (!view || !made) return home()
+  if (!made || current() !== made.view.address) return home()
   show('working')
   let r
-  try { r = await approvePasskey(view, made) } catch (e) {
+  try { r = await approvePasskey(made) } catch (e) {
     // a closed prompt sent nothing: the same new passkey can still be approved
     if (!(e instanceof Refused) && e?.name === 'NotAllowedError') { show('add-approve'); $('approve-again').hidden = false; return }
     throw e
@@ -263,7 +279,7 @@ const approveNew = () => run(async () => {
 })
 
 const mailReset = () => run(async () => {
-  const account = savedAccount()
+  const account = current()
   if (!account) return home()
   await startLink('reset', account)
   $('mailed-to').textContent = account
@@ -285,11 +301,11 @@ function start() {
   $('switch').addEventListener('click', signIn)
   $('setup-start').addEventListener('click', () => ask('setup'))
   $('reset-start').addEventListener('click', () => ask('reset'))
-  $('signout-ask').addEventListener('click', () => { if (!busy && savedAccount()) show('confirm-signout') })
+  $('signout-ask').addEventListener('click', () => { if (!busy) current() ? show('confirm-signout') : home() })
   $('signout').addEventListener('click', signOutAll)
   $('stop-ask').addEventListener('click', askStop)
   $('stop').addEventListener('click', stopIt)
-  $('delete-ask').addEventListener('click', () => { if (!busy && savedAccount()) show('confirm-delete') })
+  $('delete-ask').addEventListener('click', () => { if (!busy) current() ? show('confirm-delete') : home() })
   $('delete').addEventListener('click', deleteAccount)
   for (const id of ['signout-cancel', 'mailed-back', 'signout-back', 'failed-back', 'stop-cancel', 'stopped-back', 'delete-cancel', 'delete-back', 'pk-back']) $(id).addEventListener('click', () => { if (!busy) home() })
   home()
