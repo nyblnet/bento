@@ -20,6 +20,9 @@ will say so here.
 
 ## Unreleased
 
+- **A picture you delete leaves the file at the next save,** also while undo could
+  still bring it back; undo does, and the save after that has it again. Saving no
+  longer takes a picture away from somebody else who is in the drawing.
 - **The recovery copy in this browser is more dependable.** When the browser had
   closed its store, or could not open it, no copy was kept until you reopened the
   drawing. Now one is kept again soon after. If the drawing is too large for a
