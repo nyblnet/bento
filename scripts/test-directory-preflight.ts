@@ -34,6 +34,8 @@ import { main as where, whereRows } from '../server/directory/where.mjs'
 // @ts-ignore
 import { domainProblem, renamed } from '../server/directory/testnames.mjs'
 // @ts-ignore
+import { main as backup } from '../server/directory/backup.mjs'
+// @ts-ignore
 import { directoryKeysShape } from './lib/directory-keys-pin.mjs'
 
 let pass = 0, fail = 0
@@ -59,6 +61,7 @@ try {
   const log = await mintLogKeys()
   writeFileSync(f('log.json'), JSON.stringify(log.secrets))
   await run(pqkeys, ['keygen', '--out', f('pq.json')], true)
+  const bk = await run(backup, ['keygen', '--out', f('bk')])
   const lv = await run(lever, ['keygen', '--out', f('lever.jwk')], true)
   const line = (re: RegExp, s: string) => re.exec(s)?.[1] ?? ''
   const pubkeys = line(/^DIR_PUBKEYS = '(.*)'$/m, dk.out)
@@ -74,21 +77,25 @@ try {
   const now = Date.now(), FLOOR = String(now - 3_600_000)
   // the values the maintainer fills in, taken out again: these rows hold before and after wrangler.toml is filled
   let empty = shipped
-  for (const k of ['SES_REGION', 'MAIL_FROM', 'SES_CONFIGURATION_SET', 'SES_EVENTS_TOPIC_ARN', 'MIN_COUNTERSIGN_AT', 'LEVER_PUBKEY']) empty = set(empty, k, '""')
+  for (const k of ['SES_REGION', 'MAIL_FROM', 'SES_CONFIGURATION_SET', 'SES_EVENTS_TOPIC_ARN', 'MIN_COUNTERSIGN_AT', 'LEVER_PUBKEY', 'BACKUP_ENDPOINT', 'BACKUP_REGION', 'BACKUP_BUCKET', 'BACKUP_KEY']) empty = set(empty, k, '""')
+  empty = set(empty, 'BACKUP', '"off"')
   for (const k of ['DIR_PUBKEYS', 'LOG_WITNESSES']) empty = set(empty, k, '"[]"')
   let toml = empty
   for (const [k, v] of Object.entries({
     DIR_PUBKEYS: `'${pubkeys}'`, LEVER_PUBKEY: `"${line(/LEVER_PUBKEY = (\S+)/, lv.out)}"`, SES_REGION: '"eu-west-1"', MAIL_FROM: '"bento/id <id@mail.example.com>"',
     SES_CONFIGURATION_SET: '"bento-id"', SES_EVENTS_TOPIC_ARN: '"arn:aws:sns:eu-west-1:123456789012:bento-id"', MIN_COUNTERSIGN_AT: `"${FLOOR}"`,
+    BACKUP: '"on"', BACKUP_ENDPOINT: '"https://s3.example.eu"', BACKUP_REGION: '"eu-1"', BACKUP_BUCKET: '"bento-id"', BACKUP_KEY: `"${line(/^BACKUP_KEY = "(\S+)"$/m, bk.out)}"`,
   })) toml = set(toml, k, v)
   writeFileSync(f('wrangler.toml'), toml)
   const T = ['--toml', f('wrangler.toml')]
-  const join1 = ['secrets', '--dir-key', f('dir.json'), '--log-keys', f('log.json'), '--pq-key', f('pq.json'), '--out', f('secrets.json'), ...T]
+  const join1 = ['secrets', '--dir-key', f('dir.json'), '--log-keys', f('log.json'), '--pq-key', f('pq.json'), '--backup-key', f('bk/backup-online.json'), '--out', f('secrets.json'), ...T]
   const made = await run(preflight, join1)
   ok(made.code === 0 && (statSync(f('secrets.json')).mode & 0o777) === 0o600, 'P1 the secrets file is written, mode 0600')
   const half = await run(preflight, ['check', '--secrets', f('secrets.json'), ...T])
-  ok(half.code === 1 && /DO NOT DEPLOY: 1 /.test(half.out) && /SES_ACCESS_KEY_ID/.test(half.out), 'P1 with the SES values still empty: DO NOT DEPLOY, naming SES_ACCESS_KEY_ID')
-  const good: Env = { ...JSON.parse(readFileSync(f('secrets.json'), 'utf8')), SES_ACCESS_KEY_ID: 'AKIATESTTESTTESTTEST', SES_SECRET_ACCESS_KEY: 'throwaway-throwaway-throwaway' }
+  ok(half.code === 1 && /DO NOT DEPLOY: 2 /.test(half.out) && /SES_ACCESS_KEY_ID/.test(half.out) && /config BACKUP_ACCESS_KEY_ID/.test(half.out), 'P1 with the SES and bucket values still empty: DO NOT DEPLOY, naming SES_ACCESS_KEY_ID and BACKUP_ACCESS_KEY_ID')
+  const offline = await run(preflight, join1.map((a) => a.replace('backup-online', 'backup-offline').replace('secrets.json', 'never.json')))
+  ok(offline.code === 2 && /the ONLINE one/.test(offline.out), 'P1 the backup\'s OFFLINE key is not taken into the secrets file')
+  const good: Env = { ...JSON.parse(readFileSync(f('secrets.json'), 'utf8')), SES_ACCESS_KEY_ID: 'AKIATESTTESTTESTTEST', SES_SECRET_ACCESS_KEY: 'throwaway-throwaway-throwaway', BACKUP_ACCESS_KEY_ID: 'TESTWRITEKEY', BACKUP_SECRET_ACCESS_KEY: 'bucket-throwaway-throwaway' }
   writeFileSync(f('full.json'), JSON.stringify(good))
   const full = await run(preflight, ['check', '--secrets', f('full.json'), ...T])
   ok(full.code === 0 && /every needed value is there and reads \(1 warnings\)/.test(full.out) && /WARN +LOG_WITNESSES is empty/.test(full.out), 'P1 filled in: exit 0, and the missing witness is still a warning')
@@ -105,6 +112,7 @@ try {
   const wrongSecret: [string, string | undefined][] = [
     ...SECRETS.flatMap((k: string): [string, string | undefined][] => [[k, undefined], [k, '']]),
     ['CHALLENGE_KEY', 'short'], ['DIR_KEY_JWK', '{'], ['DIR_KEY_JWK', JSON.stringify(swapped)], ['DIR_PQ_KEY', 'AAAA'], ['LOG_KEY_JWK', JSON.stringify(swapped)], ['VRF_KEY', 'AAAA'], ['VRF_KEY', 'A'.repeat(43)],
+    ['BACKUP_SIGN_KEY', JSON.stringify(swapped)], ['BACKUP_ACCESS_KEY_ID', 'a b'], ['BACKUP_SECRET_ACCESS_KEY', 'none'],
   ]
   for (const [k, v] of wrongSecret) {
     const s = { ...good }
@@ -123,6 +131,7 @@ try {
     ['DIR_KID', '"dir-2"', 'another key than DIR_KEY_JWK'], ['LEVER_PUBKEY', '"AAAA"', 'not a point'], ['LOG_WITNESSES', '"[{}]"', 'an entry that does not read'], ['LEVER_PUBKEY', `"${b64u(offCurve)}"`, 'not on the curve'], ['LEVER_PUBKEY', `"${pins['dir-1']}"`, 'the directory\'s own key'],
     ['DIR_PUBKEYS', `'${JSON.stringify([{ kid: 'dir-1', pub: pins['dir-1'] }, { kid: 'dir-2', pub: 'AAAA' }])}'`, 'with a second key that is none'],
     ['LOG_ORIGIN', '"example.com/x"', 'another name'], ['LOG_KEY_NAME', '""', 'empty'], ['MAIL_FROM', '"x@mail.id.bento.page"', 'under the passkeys\' name'], ['INCIDENTS', '"x"', 'not a list'],
+    ['BACKUP', '""', 'empty'], ['BACKUP', '"On"', 'misspelled'], ['BACKUP_ENDPOINT', '"http://s3.example.eu"', 'not https'], ['BACKUP_REGION', '""', 'empty'], ['BACKUP_BUCKET', '""', 'empty'], ['BACKUP_KEY', '""', 'empty'], ['BACKUP_KEY', '"AAAA"', 'cut short'],
   ]
   // what one value decides about another: the topic is in the region, the list names the key id
   const also: Record<string, string[]> = { SES_REGION: ['SES_EVENTS_TOPIC_ARN'], DIR_KID: ['DIR_PUBKEYS'], DIR_PQ_KID: ['DIR_PQ_KEY'] }
@@ -143,6 +152,15 @@ try {
   const off = (await checkRows({ toml: set(set(toml, 'PQ_SEALS', '"off"'), 'LEVER_PUBKEY', '""'), secrets: good, now }) as Row[]).filter((r) => r.state === 'WARN').map((r) => r.text)
   ok(off.some((t) => /^PQ_SEALS/.test(t)) && off.some((t) => /^LEVER_PUBKEY/.test(t)), 'P2 seals off, or no lever, is a warning')
 
+  // the testers' phase: the backup is off, on purpose
+  const noBackup = set(toml, 'BACKUP', '"off"'), none1 = { ...good, BACKUP_ACCESS_KEY_ID: 'none', BACKUP_SECRET_ACCESS_KEY: 'none' }
+  const tester = await checkRows({ toml: noBackup, secrets: none1, now }) as Row[], opened = await checkRows({ toml: noBackup, secrets: none1, now, open: true }) as Row[]
+  ok(!tester.some((r) => r.state === 'FAIL') && tester.some((r) => r.state === 'WARN' && /^BACKUP is "off"/.test(r.text)), 'P2 BACKUP "off" is a warning for the testers\' phase')
+  ok(opened.filter((r) => r.state === 'FAIL').map((r) => r.text.slice(0, 15)).join() === 'BACKUP is "off"', 'P2 ... and a FAIL, the only one, with --open')
+  ok(!(await checkRows({ toml, secrets: good, now, open: true }) as Row[]).some((r) => r.state === 'FAIL'), 'P2 with the backup on, --open passes')
+  writeFileSync(f('off.toml'), noBackup)
+  ok((await run(preflight, ['check', '--open', '--toml', f('off.toml')])).code === 1 && (await run(preflight, ['check', '--toml', f('off.toml')])).code === 3, 'P2 the command says the same')
+
   // ---- P3, P4 ----
   writeFileSync(f('shipped.toml'), empty)
   const raw = await run(preflight, ['check', '--secrets', f('full.json'), '--toml', f('shipped.toml')])
@@ -153,7 +171,7 @@ try {
   const read = new Set([...code.matchAll(/\benv\.([A-Z][A-Z0-9_]+)/g)].map((m) => m[1]))
   const bound = new Set([...Object.keys(tomlVars(shipped).vars), ...SECRETS, ...[...shipped.matchAll(/^name = "([A-Z_]+)"$/gm)].map((m) => m[1])])
   // a rig's seams (functions), a local directory's two, and the one that is there only after a rotation
-  const known = new Set(['AWS_FETCH', 'LOG_WITNESS_FETCH', 'DEV', 'DEV_CLOCK_SKEW_MS', 'DIR_RETIRED_KEYS'])
+  const known = new Set(['AWS_FETCH', 'BACKUP_FETCH', 'LOG_WITNESS_FETCH', 'DEV', 'DEV_CLOCK_SKEW_MS', 'DIR_RETIRED_KEYS'])
   const lost = [...read].filter((k) => !bound.has(k) && !known.has(k))
   ok(read.size > 20 && lost.length === 0, `P4 every name the directory reads is in wrangler.toml or is a listed secret (${read.size} read${lost.length ? '; missing: ' + lost : ''})`)
 
@@ -204,7 +222,7 @@ try {
   await run(preflight, ['check', '--secrets', f('broken.json'), ...T])
   writeFileSync(f('odd.json'), JSON.stringify({ ...good, DIR_KEY_JWK: good.DIR_KEY_JWK.slice(1) }))
   await run(preflight, ['check', '--secrets', f('odd.json'), ...T])
-  const secret = [good.CHALLENGE_KEY, good.DIR_PQ_KEY, good.VRF_KEY, JSON.parse(good.DIR_KEY_JWK).d, JSON.parse(good.LOG_KEY_JWK).d, good.SES_SECRET_ACCESS_KEY, JSON.parse(readFileSync(f('lever.jwk'), 'utf8')).d, JSON.parse(readFileSync(f('dir-2.json'), 'utf8')).jwk.d]
+  const secret = [good.CHALLENGE_KEY, good.DIR_PQ_KEY, good.VRF_KEY, JSON.parse(good.DIR_KEY_JWK).d, JSON.parse(good.LOG_KEY_JWK).d, good.SES_SECRET_ACCESS_KEY, JSON.parse(readFileSync(f('lever.jwk'), 'utf8')).d, good.BACKUP_SECRET_ACCESS_KEY, JSON.parse(good.BACKUP_SIGN_KEY).d, JSON.parse(readFileSync(f('bk/backup-offline.json'), 'utf8')).restore.d, JSON.parse(readFileSync(f('dir-2.json'), 'utf8')).jwk.d]
   const text = said.join('\n')
   ok(text.length > 1000 && secret.every((s) => typeof s === 'string' && s.length > 15 && !text.includes(s) && !text.includes(s.slice(0, 12))), 'P5 nothing any tool said carries a secret, or the start of one')
 } finally { rmSync(dir, { recursive: true, force: true }) }

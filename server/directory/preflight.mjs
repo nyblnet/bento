@@ -7,15 +7,18 @@
 // without it answers, and nobody can sign in. It runs the worker's own
 // readers, contacts nobody and changes nothing. README, "The first deploy".
 //
-//   node server/directory/preflight.mjs secrets --dir-key <f> --log-keys <f> --pq-key <f> --out <f>
-//       puts the three minted key files and a fresh CHALLENGE_KEY into one JSON
+//   node server/directory/preflight.mjs secrets --dir-key <f> --log-keys <f> --pq-key <f> --backup-key <f> --out <f>
+//       puts the four minted key files (of the backup's two, the ONLINE one) and a fresh CHALLENGE_KEY into one JSON
 //       file (mode 0600, never over an existing file), for `wrangler deploy
-//       --secrets-file`. The two SES values are left empty in it, to fill in.
+//       --secrets-file`. The two SES values and the bucket's two are left empty
+//       in it, to fill in ("none" for the bucket's while BACKUP is "off").
 //   node server/directory/preflight.mjs check --secrets <f> [--toml wrangler.toml]
 //       checks that file and wrangler.toml's [vars].
 //   node server/directory/preflight.mjs check
 //       wrangler.toml alone (a later deploy: the secrets are at the host, and
 //       wrangler itself refuses a deploy while one of [secrets] required is missing)
+//
+//   check --open            before strangers may come (RUNBOOK, D1): BACKUP "off" is a FAIL
 //
 //   exit 0: every row held; 1: a row failed, do not deploy; 3: none failed but
 //   the secrets were not checked; 2: a usage error.
@@ -35,10 +38,12 @@ import { logConfig } from './src/rosterlog.js'
 import { sesConfig } from './src/ses.js'
 import { ourTopic } from './src/sns.js'
 import { JURISDICTION } from './src/stores.js'
+import { backupKey, signingKeys } from './src/backupseal.js'
+import { backupMode, storeConfig } from './src/backupstore.js'
 import { tomlProblems } from './tomlrules.mjs'
 
 /** Every secret the directory needs; wrangler.toml's [secrets] required is the same list. */
-export const SECRETS = ['CHALLENGE_KEY', 'DIR_KEY_JWK', 'DIR_PQ_KEY', 'LOG_KEY_JWK', 'VRF_KEY', 'SES_ACCESS_KEY_ID', 'SES_SECRET_ACCESS_KEY']
+export const SECRETS = ['CHALLENGE_KEY', 'DIR_KEY_JWK', 'DIR_PQ_KEY', 'LOG_KEY_JWK', 'VRF_KEY', 'SES_ACCESS_KEY_ID', 'SES_SECRET_ACCESS_KEY', 'BACKUP_SIGN_KEY', 'BACKUP_ACCESS_KEY_ID', 'BACKUP_SECRET_ACCESS_KEY']
 /** No bento/id directory existed before this: an earlier floor is seconds for milliseconds, or a slip. */
 const FIRST_FLOOR = Date.parse('2026-01-01T00:00:00Z')
 /** The roster log's name (wrangler.toml): permanent. */
@@ -64,7 +69,7 @@ export function tomlVars(text) {
 }
 
 /** The rows for one configuration: [{ state: 'ok' | 'FAIL' | 'WARN' | 'NOT RUN', text }]. `secrets` null: not given. */
-export async function checkRows({ toml, secrets = null, now = Date.now() }) {
+export async function checkRows({ toml, secrets = null, now = Date.now(), open = false }) {
   const rows = []
   const add = (state, text) => rows.push({ state, text })
   const { vars, bad } = tomlVars(toml)
@@ -122,6 +127,14 @@ export async function checkRows({ toml, secrets = null, now = Date.now() }) {
   if (env.SES_REGION && !env.SES_REGION.startsWith('eu-')) add('WARN', 'SES_REGION is not in the EU')
   if (new RegExp(`@(?:[^@>]*\\.)?${RP_ID.replaceAll('.', '\\.')}>?$`, 'i').test(env.MAIL_FROM ?? '')) add('FAIL', `MAIL_FROM is under ${RP_ID}: no name but the sign-in host may be`)
 
+  const mode = await reads('BACKUP is "on" or "off"', () => backupMode(env)) ? env.BACKUP : null
+  if (mode === 'off') add(open ? 'FAIL' : 'WARN', 'BACKUP is "off": accounts and log are kept once only. It is for the testers, and it has to be on before anybody else comes')
+  if (mode === 'on') {
+    await reads('BACKUP_KEY is the public half of a backup key', () => backupKey(env.BACKUP_KEY))
+    // the bucket's own two values are secrets: looked at below, so a stand-in is enough here
+    await reads('the bucket: BACKUP_ENDPOINT, BACKUP_REGION, BACKUP_BUCKET', () => storeConfig({ ...env, BACKUP_ACCESS_KEY_ID: 'stand-in', BACKUP_SECRET_ACCESS_KEY: 'stand-in-stand-in' }), true)
+  }
+
   // --- secrets ---
   if (!secrets) { add('NOT RUN', `the secrets (${SECRETS.join(', ')}): pass --secrets <file>`); return rows }
   for (const k of Object.keys(secrets)) if (!SECRETS.includes(k)) add('FAIL', `the secrets file holds ${/^[A-Za-z0-9_]{1,64}$/.test(k) ? k : 'a name'} that is no secret of the directory's`)
@@ -143,8 +156,11 @@ export async function checkRows({ toml, secrets = null, now = Date.now() }) {
     try { await logConfig(env) } catch (e) { throw new Error(/^(LOG|VRF|MIN)_[A-Z_]+ [a-z0-9 -]+$/i.test(e.message) ? e.message : 'LOG_KEY_JWK or VRF_KEY is not a key') }
   }, true)
   await reads('mail: SES_REGION, MAIL_FROM, SES_CONFIGURATION_SET and the two SES secrets', () => sesConfig(env), true)
+  await reads('BACKUP_SIGN_KEY is an Ed25519 private key', () => signingKeys(env.BACKUP_SIGN_KEY))
+  if (mode === 'off') for (const k of ['BACKUP_ACCESS_KEY_ID', 'BACKUP_SECRET_ACCESS_KEY']) add(env[k] ? 'ok' : 'FAIL', `${k} is there ("none" while BACKUP is "off": wrangler asks for every secret)`)
+  if (mode === 'on') await reads('the bucket\'s writing key: BACKUP_ACCESS_KEY_ID, BACKUP_SECRET_ACCESS_KEY', () => storeConfig({ BACKUP_ENDPOINT: 'https://a.example', BACKUP_REGION: 'x', BACKUP_BUCKET: 'xxx', BACKUP_ACCESS_KEY_ID: env.BACKUP_ACCESS_KEY_ID, BACKUP_SECRET_ACCESS_KEY: env.BACKUP_SECRET_ACCESS_KEY }), true)
   const priv = [env.DIR_PQ_KEY, env.VRF_KEY]
-  for (const k of ['DIR_KEY_JWK', 'LOG_KEY_JWK']) try { priv.push(JSON.parse(env[k]).d) } catch { /* reported above */ }
+  for (const k of ['DIR_KEY_JWK', 'LOG_KEY_JWK', 'BACKUP_SIGN_KEY']) try { priv.push(JSON.parse(env[k]).d) } catch { /* reported above */ }
   const given = priv.filter((v) => typeof v === 'string' && v)
   add(new Set(given).size === given.length ? 'ok' : 'FAIL', 'no private key is used for two purposes')
   return rows
@@ -174,23 +190,25 @@ export async function main(argv, log = console.log) {
     if (!(await pqHere())) throw new Error(`this Node (${process.version}) has no ${PQ_ALG}, so the keys cannot be checked: use 24.7 or later (.nvmrc)`)
     const toml = readFileSync(opt('--toml') ?? TOML, 'utf8')
     if (argv[0] === 'secrets') {
-      const [dk, lk, pk, out] = ['--dir-key', '--log-keys', '--pq-key', '--out'].map(opt)
-      if (!dk || !lk || !pk || !out) { log('usage: preflight.mjs secrets --dir-key <file> --log-keys <file> --pq-key <file> --out <file>'); return 2 }
+      const [dk, lk, pk, bk, out] = ['--dir-key', '--log-keys', '--pq-key', '--backup-key', '--out'].map(opt)
+      if (!dk || !lk || !pk || !bk || !out) { log('usage: preflight.mjs secrets --dir-key <file> --log-keys <file> --pq-key <file> --backup-key <the online file> --out <file>'); return 2 }
       const dir = keyFile(dk, (j) => j.jwk && typeof j.kid === 'string', 'dirkey.mjs')
       const logs = keyFile(lk, (j) => typeof j.LOG_KEY_JWK === 'string' && typeof j.VRF_KEY === 'string', 'logkeys.mjs')
       const pq = keyFile(pk, (j) => j.alg === PQ_ALG && typeof j.seed === 'string' && typeof j.kid === 'string', 'pqkeys.mjs')
+      const back = keyFile(bk, (j) => typeof j.BACKUP_SIGN_KEY === 'string' && Object.keys(j).length === 1, 'backup.mjs (the ONLINE one: the other never leaves its place)')
       const { vars } = tomlVars(toml)
       for (const [k, kid] of [['DIR_KID', dir.kid], ['DIR_PQ_KID', pq.kid]]) if (vars[k] !== kid) throw new Error(`wrangler.toml's ${k} is not the kid in the key file`)
       const s = {
         CHALLENGE_KEY: b64uEnc(crypto.getRandomValues(new Uint8Array(32))), DIR_KEY_JWK: JSON.stringify(dir.jwk), DIR_PQ_KEY: pq.seed,
         LOG_KEY_JWK: logs.LOG_KEY_JWK, VRF_KEY: logs.VRF_KEY, SES_ACCESS_KEY_ID: '', SES_SECRET_ACCESS_KEY: '',
+        BACKUP_SIGN_KEY: back.BACKUP_SIGN_KEY, BACKUP_ACCESS_KEY_ID: '', BACKUP_SECRET_ACCESS_KEY: '',
       }
       try { writeFileSync(out, JSON.stringify(s, null, 2) + '\n', { mode: 0o600, flag: 'wx' }) } catch { throw new Error(`${out} exists or cannot be created`) }
-      log(`wrote ${out} (mode 0600). It holds every private key of the directory: fill in the two empty SES values, and never put it in the repository`)
+      log(`wrote ${out} (mode 0600). It holds every private key of the directory: fill in the empty values (SES's two, the bucket's two), and never put it in the repository`)
       return 0
     }
-    if (argv[0] !== 'check' || (argv.includes('--secrets') && !opt('--secrets'))) { log('usage: preflight.mjs check [--secrets <file>] [--toml <file>] | secrets …'); return 2 }
-    const rows = await checkRows({ toml, secrets: opt('--secrets') ? readSecrets(opt('--secrets')) : null })
+    if (argv[0] !== 'check' || (argv.includes('--secrets') && !opt('--secrets'))) { log('usage: preflight.mjs check [--open] [--secrets <file>] [--toml <file>] | secrets …'); return 2 }
+    const rows = await checkRows({ toml, secrets: opt('--secrets') ? readSecrets(opt('--secrets')) : null, open: argv.includes('--open') })
     for (const r of rows) log(`  ${r.state.padEnd(7)}  ${r.text}`)
     const n = (s) => rows.filter((r) => r.state === s).length
     if (n('FAIL')) { log(`\nDO NOT DEPLOY: ${n('FAIL')} value(s) missing or wrong (${n('WARN')} warnings)`); return 1 }
