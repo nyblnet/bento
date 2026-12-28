@@ -248,6 +248,8 @@ function numberFormat(locale: string | undefined, dp: number, group: boolean): I
  * Assemble the digits. `Intl` does the punctuation, so the VIEWER's separators
  * apply to the AUTHOR's precision — the split this file exists to make.
  */
+/** a hundred times as much: 0.575 is 57.5, and not 57.49999999999999, which would be shown as 57% */
+const hundred = (n: number): number => Number((n * 100).toPrecision(15))
 function assemble(
   shown: number, p: ReturnType<typeof readPattern>, dp: number, group: boolean,
 ): string {
@@ -273,7 +275,7 @@ export function formatNumber(n: number, fmt: string): string {
   const coded = shownCode(n, fmt)
   if (coded) return coded.text
   const p = readPattern(fmt)
-  const shown = p.pct ? n * 100 : n
+  const shown = p.pct ? hundred(n) : n
   return assemble(shown, p, p.dp ?? (shown % 1 === 0 ? 0 : 2), p.group)
 }
 
@@ -438,7 +440,7 @@ export function formatValue(v: unknown, col: Pick<Column, 'type' | 'format'> & {
   const isPct = p.pct || t === 'percent'
   // (a format that says nothing of digits, `"txt"`: the number as it is)
   if (!p.digits && !isPct && t !== 'money') return generalText(n)
-  const shown = isPct ? n * 100 : n
+  const shown = isPct ? hundred(n) : n
   // Intl.NumberFormat throws for more than 100 fraction digits, so a format
   // string like "0.000…" (long enough) would break the never-throws contract.
   const rawDp = p.dp ?? (t === 'money' ? 2 : isPct ? 0 : shown % 1 === 0 ? 0 : 2)

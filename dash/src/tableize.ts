@@ -13,6 +13,7 @@
 
 import { SHEET_COLS, SHEET_ROWS, colToLetters, formatRef, formatSpan, mapNames, mapRefs, qualify, sameSheet, type RefUnit } from './a1.ts'
 import { cellKey, recalcWorkbook, workbookSources } from './cellformula.ts'
+import { linkedColumns } from './linkedcols.ts'
 import type { CanvasCell, CanvasSheet, DashDoc, TableSheet } from './model.ts'
 import { judgePlacements, overlaps, placedOn, tableRect, hasTotals, tableRows, type Judged } from './placement.ts'
 import { flattenToSpreadsheet, promoteRange, type CellBox, type PromoteFinding, type PromoteResult } from './promote.ts'
@@ -81,7 +82,7 @@ export function formatAsTable(
   if (inside) {
     return { ok: false, findings: [], code: 'overlap', message: `That range overlaps the table "${inside.table.name}".` }
   }
-  const computed = recalcWorkbook(workbookSources(doc)).get(gridId)?.values
+  const computed = recalcWorkbook(workbookSources(doc, linkedColumns(doc))).get(gridId)?.values
   const promote = (cells: Record<string, CanvasCell>) => promoteRange({ cells, computed }, box, {
     sheetId: opts.sheetId, name: opts.name, header: opts.header ?? 'auto', from: g.name, at: opts.at,
   })

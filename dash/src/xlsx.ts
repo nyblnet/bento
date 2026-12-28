@@ -70,6 +70,7 @@ import {
 import {
   cellKey, documentNames, expandNames, nameText, recalcWorkbook, translateCellFormula, validateDefinedName, workbookSources, type CellRecalc, type NameProblem,
 } from './cellformula.ts'
+import { calculateAll } from './calc.ts'
 import { readPivotSpec } from './pivot.ts'
 import { pivotCells } from './pivotcells.ts'
 import { pivotsAsSheets } from './pivotgrid.ts'
@@ -347,8 +348,9 @@ const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/
 export function isoToSerial(iso: string): number | null {
   const m = ISO_RE.exec(iso.trim())
   if (!m) return null
-  const days = (Date.UTC(+m[1], +m[2] - 1, +m[3]) - Date.UTC(1899, 11, 30)) / DAY
-  if (!Number.isFinite(days)) return null
+  const at = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])), days = (at.getTime() - Date.UTC(1899, 11, 30)) / DAY
+  // One that is in no calendar (30 February), or from before 1900, which Excel has no number for: it stays the text that it is.
+  if (!Number.isFinite(days) || +m[1] < 1900 || at.getUTCMonth() !== +m[2] - 1) return null
   const time = (Number(m[4] ?? 0) * 3600 + Number(m[5] ?? 0) * 60 + Number(m[6] ?? 0)) / 86400
   // Below serial 61 Excel's numbering is one AHEAD of a sane epoch, because of
   // the phantom 29 February.
@@ -3636,7 +3638,7 @@ export async function exportXlsx(
   if (derived.length) opts = { ...opts, computed: { ...opts.computed, ...Object.fromEntries(derived.map((x) => [x.id, seenColumns(doc, x)])) } }
   const findings: XlsxFinding[] = []
   // A pivot goes out as the values it shows now, on a plain sheet in its place.
-  const calculated = doc.sheets.some((s) => { const spec = readPivotSpec(s); return !!spec && !!pivotCells(spec) }) ? recalcWorkbook(workbookSources(doc), doc.modified) : undefined
+  const calculated = doc.sheets.some((s) => { const spec = readPivotSpec(s); return !!spec && !!pivotCells(spec) }) ? calculateAll(doc) : undefined
   const pivots = pivotsAsSheets(doc, (id) => calculated?.get(id)?.values, (s) => opts.computed?.[s.id] ?? seenColumns(doc, s), (id) => placedList(doc, id).map((j) => ({ name: j.table.name, ...j.rect })))
   doc = pivots.doc
   if (pivots.plain.length) findings.push({ code: 'pivot-values', message: t('Pivots go out as the values they show now, on a plain sheet, without the pivot itself: {names}.', { names: pivots.plain.join(', ') }) })
@@ -3717,7 +3719,7 @@ export async function exportXlsx(
   const words = documentNames(doc.names)
   const refs: ExcelRefs = {
     spelled: (src) => expandNames(src, words).expr,
-    results: whole.sheets.some((s) => Object.values((s as CanvasSheet).cells ?? {}).some((c) => typeof c?.f === 'string')) ? recalcWorkbook(workbookSources(whole), whole.modified) : undefined,
+    results: whole.sheets.some((s) => Object.values((s as CanvasSheet).cells ?? {}).some((c) => typeof c?.f === 'string')) ? calculateAll(whole) : undefined,
     tables: asTables,
     nameFor,
     given: placedTables.given,

@@ -16,7 +16,7 @@ const node = (tag: string): Any => ({ tag, kids: [], cls: '', textContent: '', c
 const { exportXlsx, importXlsx } = await import('../dash/src/xlsx.ts')
 const { mountPivot, runPivot, SHOW_AS, readPivotSpec } = await import('../dash/src/pivot.ts')
 const { cellSource, pivotCells, lostName } = await import('../dash/src/pivotcells.ts')
-const { recalcWorkbook, workbookSources } = await import('../dash/src/cellformula.ts')
+const { calculateAll } = await import('../dash/src/calc.ts')
 
 let checks = 0, failures = 0
 const eq = (a: unknown, b: unknown, m: string): void => { checks++; const x = JSON.stringify(a), y = JSON.stringify(b), ok = x === y; if (!ok) failures++; console.log(`  ${ok ? 'ok   ' : 'FAIL '} ${m}${ok ? '' : `: got ${x}, wanted ${y}`}`) }
@@ -53,7 +53,7 @@ function shown(c: Cell | undefined): string {
   if (typeof c.v === 'string') return c.v
   const v = c.v, two = (n: number): string => String(n).padStart(2, '0')
   if (/[yhs]/.test(c.code.replace(/"[^"]*"/g, ''))) {
-    const secs = Math.round(v * 86400), d = new Date(Date.UTC(1899, 11, 30) + secs * 1000), h = Math.floor(secs / 3600)
+    const secs = Math.round((v >= 1 && v < 60 && c.code.includes('y') ? v + 1 : v) * 86400), d = new Date(Date.UTC(1899, 11, 30) + secs * 1000), h = Math.floor(secs / 3600)
     return c.code.replace(/\[h\]|yyyy|hh|mm|ss|h|dd/g, (x, i) => (x === '[h]' ? String(h) : x === 'yyyy' ? String(d.getUTCFullYear()) : x === 'hh' ? two(d.getUTCHours()) : x === 'h' ? String(d.getUTCHours()) : x === 'ss' ? two(d.getUTCSeconds()) : x === 'dd' ? two(d.getUTCDate()) : /h\]?:$/.test(c.code.slice(0, i as number)) ? two(d.getUTCMinutes()) : two(d.getUTCMonth() + 1)))
   }
   if (!c.code) return `=${v}`
@@ -78,7 +78,7 @@ function page(host: Any): string[][] {
 }
 const col = (c: number): string => (c >= 26 ? col(Math.floor(c / 26) - 1) : '') + String.fromCharCode(65 + c % 26)
 const draw = (doc: Any, id: string): string[][] => {
-  const ps = doc.sheets.find((s: Any) => s.id === id), spec = readPivotSpec(ps)!, c = pivotCells(spec), of = doc.sheets.find((s: Any) => s.id === spec.from), read_ = c ? cellSource(of, c, recalcWorkbook(workbookSources(doc)).get(of.id)?.values as Any, []) : null, src = read_?.sheet ?? of, host = node('div')
+  const ps = doc.sheets.find((s: Any) => s.id === id), spec = readPivotSpec(ps)!, c = pivotCells(spec), of = doc.sheets.find((s: Any) => s.id === spec.from), read_ = c ? cellSource(of, c, calculateAll(doc).get(of.id)?.values as Any, []) : null, src = read_?.sheet ?? of, host = node('div')
   mountPivot(host, runPivot(src, spec, { asCells: !!c, ...(c ? { nameOf: lostName(spec) } : {}) }), { sheet: src, ...(read_ ? { asCells: true, formats: read_.formats } : {}) })
   return page(host)
 }
@@ -113,6 +113,22 @@ console.log('\na pivot of a dataset')
   for (const fn of ['sum', 'avg', 'min', 'max', 'median', 'count', 'countDistinct']) eq(await compare(book([table(COLS, ROWS), piv({ from: 'd', rows: ['r'], cols: ['b'], values: ['a', 'n', 's', 'h'].map((c) => ({ col: c, fn })) })])), [], `money, numbers, shares and hours: ${fn}`)
 }
 eq(draw(book([table(COLS, ROWS), piv({ from: 'd', rows: ['r'], cols: [], values: [{ col: 'b', fn: 'sum' }] })]), 'p').at(-1), ['Grand total', '3'], 'the sum of a Yes/No column is a number on the page')
+console.log('\nwhat Excel cannot hold or would show otherwise, and linked columns')
+{
+  const one = (c: Any, l: unknown[], more: Any = {}): Any => book([table([{ id: 'k', name: 'K', ...c }, { id: 'v', name: 'V', type: 'number' }], l.map((x, i) => [x, i + 1])), piv({ from: 'd', rows: ['k'], cols: [], values: [{ col: 'v', fn: 'sum' }], ...more })])
+  const col_ = async (d: Any, c: string): Promise<unknown[]> => [...read((await exportXlsx(d, { store: true } as Any)).bytes).sheet('Piv')].filter(([k]) => k[0] === c && k !== `${c}1`).map(([, x]) => (x.t === 'n' ? [x.v, x.code] : x.v))
+  const old = one({ type: 'date' }, ['0001-01-01', '1850-02-10', '1899-12-31', '1900-01-01', '2026-02-30', '2026-03-01'])
+  eq([(await col_(old, 'A')).slice(0, -1), await compare(old)], [['0001-01-01', '1850-02-10', '1899-12-31', [1, 'yyyy-mm-dd'], '2026-02-30', [46082, 'yyyy-mm-dd']], []], 'days that Excel has no number for stay the text that they are')
+  const less = book([table([{ id: 'k', name: 'K', type: 'text' }, { id: 'v', name: 'V', type: 'number', format: 'h:mm' }, { id: 'w', name: 'W', type: 'number', format: 'dddd' }], [['a', -0.0625, 1234.5], ['b', 0.25, 2]]), piv({ from: 'd', rows: ['k'], cols: [], values: [{ col: 'v', fn: 'min' }, { col: 'w', fn: 'min' }] })])
+  eq([(await col_(less, 'B')).slice(0, 2), (await col_(less, 'C')).slice(0, 2), await compare(less)], [['-1:30', [0.25, 'h:mm']], [[1234.5, ''], [2, '']], []], 'hours before 0, and a format of days that the page does not follow')
+  eq([(await col_(one({ type: 'number' }, [4006381333931, 12]), 'A')).slice(0, 2), await compare(one({ type: 'number' }, [4006381333931, 12]))], [[[4006381333931, '0'], [12, '']], []], 'a long number with all of its figures')
+  eq(draw(one({ type: 'percent' }, [0.575, 0.145], { rows: ['v'], values: [{ col: 'k', fn: 'sum' }] }), 'p').slice(1, 3).map((l) => l[1]), ['58%', '15%'], 'half a per cent is rounded up on the page, as in Excel')
+  const T = (id: string, name: string, cols: Any[], rows: Any[][]): Any => ({ ...table(cols, rows), id, name }), linked = (cells: Any): Any => book([T('pp', 'People', [{ id: 's', name: 'Sales', type: 'number' }], [[5], [7]]), T('d', 'Data', [{ id: 'k', name: 'K', type: 'text' }, { id: 'l', name: 'Who', type: 'text', kind: 'link', to: 'pp' }, { id: 'ro', name: 'Roll', type: 'number', kind: 'rollup', via: 'l', field: 's', agg: 'sum' }], [['a', [1]], ['b', [2]], ['a', [1, 2]]]), { id: 'g', name: 'Grid', kind: 'canvas', cells }, piv({ from: 'g', rows: ['a'], cols: [], values: [{ col: 'b', fn: 'sum' }], cells: { ref: 'A1:B3', cols: { a: 'A:A', b: 'B:B' } } })])
+  const l = linked({ A1: { v: 'K' }, B1: { v: 'V' }, A2: { v: 'a' }, B2: { f: '=SUM(Data[Roll])' }, A3: { v: 'b' }, B3: { f: '=Data!C2' } }), f = read((await exportXlsx(l, { store: true } as Any)).bytes)
+  eq([await compare(l), f.sheet('Piv').get('B4')?.v, f.sheet('Grid').get('B2')?.v], [[], 31, 24], 'cells that read a column of a linked table: the pivot of them has the numbers of the page, and so has the cell')
+  const { formatAsTable } = await import('../dash/src/tableize.ts') as Any, made = formatAsTable(l, 'g', { top: 0, left: 0, bottom: 2, right: 1 }, { sheetId: 'n', name: 'New', freeze: true }), t = made.patches?.find((x: Any) => x.op === 'setSheet' && x.sheet)?.sheet
+  eq(t?.data[t.columns[1].id].v, [24, 7], 'and a table made of such cells')
+}
 console.log('\nnothing to show, too much to show, and names')
 {
   const gone = await exportXlsx(book([table(COLS, ROWS), piv({ from: 'zz', rows: ['r'], cols: [], values: [{ col: 'a', fn: 'sum' }] }, 'Lost'), { ...piv({ from: 'd', rows: ['r'], cols: [], values: [] }, 'Bare'), id: 'q' }]), { store: true } as Any)

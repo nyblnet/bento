@@ -18,6 +18,9 @@ import { t } from './i18n.ts'
 
 export interface PivotAsCells { cells: Record<string, CanvasCell>; head: number; side: number; widths: Record<string, number>; rows: number; cols: number }
 
+const isPlain = (f: string): boolean => /^general$/i.test(f.trim())
+/** (without a format Excel says 4.00638E+12 of a number with more than 11 figures) */
+const whole = (v: number, said: string): CanvasCell => (Number.isInteger(v) && Math.abs(v) >= 1e11 && said.replace(/\D/g, '') === String(Math.abs(v)) ? { v, format: '0' } : { v })
 const DAY = /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?$/, TIME = /^\d{2}:\d{2}(:\d{2})?$/
 /** `raw`, shown as `said`: itself where it can be, with the format that shows it so */
 function labelCell(raw: unknown, said: string, c: Column | undefined, asCells: boolean, grouped: boolean): CanvasCell {
@@ -25,7 +28,7 @@ function labelCell(raw: unknown, said: string, c: Column | undefined, asCells: b
   if (isBlank(raw) || grouped) return typeof raw === 'number' && String(raw) === said ? { v: raw } : text
   if (typeof raw === 'boolean') return { v: raw }
   const fits = (x: CanvasCell): CanvasCell => (canvasShown(x, x.v) === said ? x : text)
-  if (typeof raw === 'number') return !Number.isFinite(raw) ? text : asCells && c?.format ? fits({ v: raw, format: c.format }) : { v: raw }
+  if (typeof raw === 'number') return !Number.isFinite(raw) ? text : asCells && c?.format && !isPlain(c.format) ? (raw < 0 && isTemporalPattern(c.format) ? text : fits({ v: raw, format: c.format })) : whole(raw, said)
   if (typeof raw !== 'string') return text
   if (asCells) return isTemporalPattern(c?.format) ? fits({ v: raw, format: c!.format }) : text
   if (c?.type !== 'date') return text
@@ -37,19 +40,21 @@ function labelCell(raw: unknown, said: string, c: Column | undefined, asCells: b
 function valueCell(cell: PivotCell, value: PivotValue, c: Column | undefined, asCells: boolean): CanvasCell | null {
   if (cell.err) return { v: cell.err }
   if (cell.v === null) return null
-  const v = cell.v, mode = showAsMode(value), said = (): CanvasCell => ({ v: formatAgg(v, value.fn, c, cell, value.showAs, asCells) })
+  const v = cell.v, mode = showAsMode(value), page = (): string => formatAgg(v, value.fn, c, cell, value.showAs, asCells), said = (): CanvasCell => ({ v: page() }), bare = (): CanvasCell => whole(v, page())
   if (mode === 'pctGrand' || mode === 'pctCol' || mode === 'pctRow' || mode === 'pctParentRow' || mode === 'pctDiffPrev') return { v, format: '#,##0.00%' }
   if (mode === 'rankDesc' || value.fn === 'count' || value.fn === 'countDistinct') return { v, format: '#,##0' }
   if (asCells && c?.format) {
     const hours = timeLike(v, value.fn, c.format)
     // (Excel shows no time before 0)
     if (hours) return v < 0 ? said() : { v, format: hours }
-    if (dayLike(c.format)) return value.fn === 'sum' || mode ? { v } : v < 0 ? said() : { v, format: c.format }
+    if (dayLike(c.format)) return value.fn === 'sum' || mode ? bare() : v < 0 ? said() : { v, format: c.format }
   }
   if (c?.kind === 'duration') return v < 0 ? said() : { v: Math.round(v) / 86_400, format: '[h]:mm:ss' }
-  if (!c || !['number', 'money', 'percent'].includes(c.type)) return value.fn === 'avg' && (!c || c.type === 'bool') ? { v, format: '0.00' } : { v }
+  if (!c || !['number', 'money', 'percent'].includes(c.type)) return value.fn === 'avg' && (!c || c.type === 'bool') ? { v, format: '0.00' } : bare()
   if (c.type === 'percent' && !c.format?.includes('%')) { const p = readPattern(c.format); return { v, format: `${p.group ? '#,##0' : '0'}${p.dp ? `.${'0'.repeat(Math.min(30, p.dp))}` : ''}%` } }
-  if (isGeneral(c)) return value.fn === 'avg' ? { v, format: '0.00' } : { v }
+  if (isGeneral(c)) return value.fn === 'avg' ? { v, format: '0.00' } : bare()
+  // (a format of days on a column of numbers, which the page does not follow; and hours before 0, which Excel does not show)
+  if (isTemporalPattern(c.format)) { const x = { v, format: c.format }; return canvasShown(x, v) !== page() ? bare() : v < 0 ? said() : x }
   return { v, format: c.format ?? (c.type === 'money' ? '#,##0.00' : undefined) }
 }
 

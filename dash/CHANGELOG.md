@@ -24,6 +24,10 @@ The version that came out of watching somebody use 0.2.0.
 - **A pivot goes along to Excel with the values it shows**, on a plain sheet at its place:
   headings, totals and number formats as on the screen, and days, times and percentages as
   what they are. The list before the export says that the pivot itself stays behind.
+- **To Excel: a day before 1900, or 30 February, stays the text that it is.** It went out as
+  another day. And a cell that reads a column of a linked table goes out with its number.
+- **57.5% is 58%** in a column of percentages without decimals, as in Excel; it was 57%.
+- **Format as table** keeps the numbers of cells that read a linked table.
 - **A pivot of a Yes/No column shows numbers.** The sum of three that are Yes was ✓.
 - **A pivot straight from cells.** Stand in a list on a spreadsheet, or select it, and
   press Pivot. It is live: a number that changes in a cell changes in the pivot, and
