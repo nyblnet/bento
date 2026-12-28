@@ -1242,6 +1242,7 @@ export class DashSync {
   private typedOf(node: string, key: string, r: Reg | undefined): Typed | undefined { const e = this.asTyped[node]?.[key]; return e && r && cmpReg(e.r, r) === 0 ? e : undefined }
   /** `was`: of what type the column was that the value stood in; `names`: what the records are called that it links to */
   private asRead(sh: string, rid: number, col: string, v: unknown, r: Reg | undefined, now: Pick<Column, 'type' | 'kind'> | undefined, was?: ColumnType, names?: string | null): unknown {
+    if (v === null || v === undefined) return v // (nothing stands there, whatever was typed once)
     const n = rowNode(sh, rid), k = vKey(col), e = this.typedOf(n, k, r), typed = e ? e.v : v, from = e ? e.in : was, called = e && !(e.as === null && names) ? e.as : names, type = now?.type
     const note = (x: Omit<Typed, 'r'>): void => { const had = this.asTyped[n]?.[k]; if (r && (!e || (e.as === null && x.as)) && !(had && regNewer(had.r, r))) (this.asTyped[n] ??= {})[k] = { ...x, v: clone(typed), r: clone(r) } }
     // (records of a table that nobody can tell any more, once the column is no link to it: their names. A list of choices: as text)

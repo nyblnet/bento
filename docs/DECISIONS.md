@@ -25342,17 +25342,24 @@ Guarded by `scripts/test-shell-loader.ts`.
   numbers for a moment, came back as `1200.5` where that had been heard, and as typed elsewhere. An undo of an edit from before
   somebody else's change of type writes the value as the column holds it now.
   A column of text may still hold real numbers, and a text typed into a column of numbers stays one, until the type is changed.
+  **A type or a storage that comes from elsewhere has the whole column read again** (`readAgain`), once everything is in: when two people change the
+  type of one column at once, and one of them changes no value by it, the type was of the one and the values of the other. **A
+  dictionary holds nothing but text:** a column that is given a list or a number leaves it, in the store, for everybody alike.
 - **Kinds of columns** change by another way than types (`kindPatches`), and two of them have a stored form of their own. Lists of choices are read
   everywhere, whatever the column is by now. **A link holds row numbers,** which say nothing once the column is no link: written while a
   colleague made the column plain, they stood there as `3, 2`. So an edit of a link's cell carries what the records are called, as its author
   saw them (`names`), and that is what stands in a column that is no link; the numbers count as long as it is one, whatever the records are
-  called by then. A deleted record's name is in no file. **Text in a link column** is looked up each time it is shown (`linkCells`): is
-  one of the names no record's, or two records', it is shown as the text it is and links to nothing. Before, the cell looked empty.
+  called by then. A deleted record's name is in no file: that there was one is said, and who needs it asks, as for any text that a file left out. **Text in a link column** is looked up each time it is shown (`linkCells`): is
+  one of the names no record's, or two records', it is shown as the text it is and links to nothing. Before, the cell looked empty. A
+  paste into a link and a text column made a link go by the same function (`readsNames`): they dropped such names, and took the first of
+  two. How many cells keep their text is said. The other side of a link holds nothing itself: there such a cell is left as it was, and a
+  link from there to a cell with such a text is not made; both are said.
 - **A column made one of dates** says how many times of day it left out, and so does an import.
 - **A deleted tab keeps its place** in a window that takes over a state which has never heard of it.
 - **An edit that waits for a column** is made when a state brings the column, as one that waits for a row was.
 - **Sync version 7,** though the format is as it was: a version 6 window can get into these conditions and hand them on. Files of
   versions 3 to 6 are read. One that a version 6 build saved in such a condition keeps the order that it has.
+- **The random lives have links, lists and every type of column** from seed 10,000,000 on; the ones before it are the lives they were.
 - **The random lives end with everything deleted shown again,** and compare once more; they compare where columns stand; and of the two
   stamps that a copy may know of a value it has not got they take the newer (the copies agreed; the comparison took the older).
   A sheet that nobody may have whole is compared by what it shows. `--shrink` cuts a life that ends apart down to the steps it needs.

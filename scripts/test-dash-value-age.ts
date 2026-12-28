@@ -254,6 +254,17 @@ if (!ONLY && !process.env.OF && PART === 1) {
   const pick = (w: any, v: any): void => w.commit({ op: 'setCells', sheet: 't', col: 'b', rids: [2], v: [v] }), turn_ = (w: any): void => w.store.commit(kindPatches(w.doc, table(w), table(w).columns.find((c: any) => c.id === 'b'), null)), call = (w: any, v: string): void => w.commit({ op: 'setCells', sheet: 'z', col: 'n', rids: [3], v: [v] })
   const is = (what: string, l: any[], want: string): void => { tried++; if (l.some((x) => x !== want)) { failures++; wrong.push(`${what}: ${l.join(' ')}, not ${want}`) } }
   is('the second of two records called Bo is picked while the other renames it', two((A, B) => { pick(A, [3]); call(B, 'Cy') }), '[{"rids":[3]},[3]]')
+  // two change the type of one column at once, and the one of them changes no value by it
+  for (const who of ['p', 'q']) {
+    first = who; type = 'number'
+    const F3 = based(F), [A, B] = people(F3), C = new Win(copy(F3)), to = (w: any, x: string): void => w.commit({ op: 'setColumn', sheet: 't', col: 'b', patch: { type: x } })
+    to(A, 'text'); to(B, 'money'); B.commit({ op: 'setTitle', title: 'x' }); const a = own(A), b = own(B)
+    A.session.applyRemote(copy(b)); B.session.applyRemote(copy(a)); C.session.applyRemote(copy(a)); C.session.applyRemote(copy(b))
+    const l = [A, B, C].map((w) => { const t = table(w), x = t.columns.find((c: any) => c.id === 'b').type; return `${t.data.b.v ? JSON.stringify(t.data.b.v) === (x === 'text' ? '["1","2","3","4"]' : '[1,2,3,4]') : x === 'text'} ${x}` })
+    is(`one makes a column text while the other makes it money (${who} first by name)`, l.map((x) => (x === l[0] ? x.split(' ')[0] : `${x}, not as ${l[0]}`)), 'true')
+    for (const w of [A, B, C]) w.close()
+    type = 'link'; first = 'q'
+  }
   // (an edit that nobody has got yet is in the file as it was made; the name of a record of a deleted table is not even there)
   for (const [what, gone, of] of [['record', { op: 'deleteRows', sheet: 'z', rids: [1] }, (f: any) => f.collab.sync.asTyped], ['table', { op: 'setSheet', id: 'z' }, (f: any) => f]] as Array<[string, any, (f: any) => any]>) {
     const [A] = people(F2); pick(A, [3, 1])
